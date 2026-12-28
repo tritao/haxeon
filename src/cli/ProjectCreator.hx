@@ -5,11 +5,11 @@ import haxe.io.Bytes;
 import haxe.io.Path;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
-import portable.ContentDigest;
 import project.PackageManifest;
 import project.PackageManifest.AppManifest;
 import project.ResolvedProject;
 import project.Sdk;
+import std.crypto.Sha256;
 import std.fs.TempDir;
 import sys.FileSystem;
 import sys.io.File;
@@ -254,8 +254,8 @@ class ProjectCreator {
 					added.push(shown);
 					continue;
 				}
-				var newSha = ContentDigest.makeHex(file.bytes),
-					currentSha = ContentDigest.makeHex(File.getBytes(to));
+				var newSha = Sha256.digest(file.bytes).toHex(),
+					currentSha = Sha256.digest(File.getBytes(to)).toHex();
 				if (currentSha == newSha)
 					continue;
 				var recordedSha = recorded.get(file.relative);
@@ -365,7 +365,7 @@ class ProjectCreator {
 		for (file in rendered) {
 			if (file.relative == AppRunner.RUNNER_VERSION_FILE || file.relative == AppRunner.RUNNER_MANIFEST_FILE)
 				continue;
-			lines.push(ContentDigest.makeHex(file.bytes) + "  " + file.relative);
+			lines.push(Sha256.digest(file.bytes).toHex() + "  " + file.relative);
 		}
 		FileSystem.createDirectory(directory);
 		File.saveContent(Path.join([directory, AppRunner.RUNNER_MANIFEST_FILE]), lines.join("\n") + "\n");

@@ -24,8 +24,8 @@ class ImportOccurrencesMain {
 		warm.compile("Main");
 		warm.update("Main.hx", both);
 		var added = warm.compile("Main"), cold = compiler(both).compile("Main");
-		if (added.artifact.hashLink().hashLinkBytes().flatten()
-			.compare(cold.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+		if (added.artifact.hashLink().hashLinkBytes().toBytes()
+			.compare(cold.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 			throw "Adding the unaliased import differs between warm and cold builds";
 		warm.update("Main.hx", missing);
 		try {
@@ -36,8 +36,8 @@ class ImportOccurrencesMain {
 		}
 		warm.update("Main.hx", both);
 		var restored = warm.compile("Main");
-		if (restored.artifact.hashLink().hashLinkBytes().flatten()
-			.compare(cold.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+		if (restored.artifact.hashLink().hashLinkBytes().toBytes()
+			.compare(cold.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 			throw "Restoring the import differs from a cold build";
 		Sys.println("PASS: aliased and unaliased imports remain distinct across warm edits");
 	}

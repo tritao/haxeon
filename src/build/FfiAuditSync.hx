@@ -6,12 +6,12 @@ import compiler.core.TextDigest;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
 import platform.ProcessRunner;
-import portable.io.Directories;
 import project.FfiManifest.ResolvedFfiAudit;
 import project.LogicalPath;
 import project.MissingPath;
 import project.PackageManifest;
 import project.ResolvedProject;
+import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -435,7 +435,7 @@ class FfiAuditSync {
 
 			if (expectedHash == null)
 				throw new InternalError(missingDepReason ?? 'Failed to compute input digest for $shown');
-			Directories.ensure(Path.directory(outputPath));
+			Files.createDirectory(Path.directory(outputPath)).unwrap();
 			var status = runAudit(auditArguments(item, expectedHash));
 			if (status != 0)
 				throw new InternalError('FFI audit failed for ${display(audit.header)} -> $shown (exit $status)');

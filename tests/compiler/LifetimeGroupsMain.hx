@@ -63,7 +63,7 @@ class LifetimeGroupsMain {
 		expect(shapeTypes != null && shapeTypes.indexOf("Branch") >= 0, "enum carries its lifetime group");
 		var lowered = HlLower.lower(result.ir);
 		lowered.assignLifetimes(name -> LifetimeGroups.groupOf(compiler.state.lifetimeGroups, name));
-		var encoded = HlModuleReader.read(HlWriter.encode(lowered).flatten());
+		var encoded = HlModuleReader.read(HlWriter.encode(lowered));
 		expect([for (section in encoded.sections) if (section.kind == HlWriter.LIFETIME_GROUPS) section].length == 1,
 			"dense HLB module carries LIFETIME_GROUPS debug section");
 		var hlc = new Compiler("stdlib");

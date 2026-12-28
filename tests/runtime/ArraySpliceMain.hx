@@ -26,6 +26,6 @@ class ArraySpliceMain {
 			+ "  var shiftedStrings = [\"first\", \"second\"]; if (shiftedStrings.shift() != \"first\" || shiftedStrings[0] != \"second\") return 8;\n"
 			+ "  return 42;\n"
 			+ "}");
-		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

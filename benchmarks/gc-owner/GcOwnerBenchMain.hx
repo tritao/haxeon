@@ -90,7 +90,7 @@ function main():Int { return 0; }";
 			compiler.update("Main.hx", StringTools.replace(StringTools.replace(moduleSource, "ITER",
 				Std.string(iterations)), "LIVE", Std.string(liveNodes)));
 			var compiled = compiler.compile("Main");
-			var module = LoadedModule.load(BackendArtifacts.hashLink(compiled.artifact).sections.flatten(),
+			var module = LoadedModule.load(BackendArtifacts.hashLink(compiled.artifact).sections.toBytes(),
 				BackendArtifacts.hashLink(compiled.artifact).runtimeIdentity).unwrap();
 			var run = module.requireFunctionId("Main.run");
 			var c0 = Collector.collections().toFloat(),

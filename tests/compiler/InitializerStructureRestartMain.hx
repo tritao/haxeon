@@ -64,7 +64,7 @@ class InitializerStructureRestartMain {
 
 	static function compare(target:Compiler, table:String, edit:Int, packageCode:Bool):Null<String>
 		return bytes(build(target, table, edit, packageCode))
-			.equals(bytes(build(session([], false), table, edit, packageCode)))
+			.sameBytes(bytes(build(session([], false), table, edit, packageCode)))
 			? null : "wrote other bytes than a fresh build";
 
 	static function build(target:Compiler, table:String, edit:Int, packageCode:Bool):CompileResult {

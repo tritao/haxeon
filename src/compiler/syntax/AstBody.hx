@@ -312,7 +312,7 @@ final class AstSpanSlab {
 	}
 
 	/** Holds the span slab packed (8-byte plane transpose + LZ4) and frees the raw slab; returns bytes freed. */
-	public function pack(scratch:portable.Lz4Scratch):Int {
+	public function pack(scratch:compiler.core.Lz4Scratch):Int {
 		var at = raw;
 		if (at.isNull())
 			return 0;
@@ -323,9 +323,10 @@ final class AstSpanSlab {
 			var rawBytes = scratch.raw(size);
 			at.copyToBytes(rawBytes, 0, 0, size);
 			var transposed = scratch.extra(size);
-			portable.Lz4.transpose8(rawBytes, 0, transposed, 0, count);
-			var target = scratch.compressed(portable.Lz4.maxCompressedSize(size)),
-				made = portable.Lz4.compressInto(transposed, size, target, portable.Lz4.COMPACT);
+			std.compression.Lz4Block.transpose8(rawBytes, 0, transposed, 0, count);
+			var target = scratch.compressed(std.compression.Lz4Block.maxCompressedSize(size)),
+				made = std.compression.Lz4Block.compressInto(transposed, size, target,
+					std.compression.Lz4Block.COMPACT);
 			if (made <= 0 || made > size - (size >> 2)) {
 				packsPoorly = true;
 				return 0;
@@ -352,7 +353,7 @@ final class AstSpanSlab {
 			try {
 				var size = count << 3;
 				at = AtomicSlab.alloc(size);
-				portable.Lz4.decompressTranspose8To(stored, 0, stored.length, cast at.asBytes(), count);
+				std.compression.Lz4Block.decompressTranspose8To(stored, 0, stored.length, cast at.asBytes(), count);
 				MemoryFence.full();
 				raw = at;
 			} catch (error:haxe.Exception) {
@@ -593,7 +594,7 @@ final class AstBody {
 	 * Holds the slab packed and frees it, for the body's keeper between builds, when no thread reads the body: one read again
 	 * unpacks itself. Returns the bytes this freed, 0 for a body already packed, a small one, or one that packs poorly.
 	 */
-	public function pack(scratch:portable.Lz4Scratch, ?names:compiler.core.SharedNames):Int {
+	public function pack(scratch:compiler.core.Lz4Scratch, ?names:compiler.core.SharedNames):Int {
 		if (names != null && !namesShared) {
 			namesShared = true;
 			names.within(cast strings);
@@ -618,11 +619,11 @@ final class AstBody {
 				var transposed = scratch.extra(size);
 				if (prefixBytes > 0)
 					transposed.blit(0, raw, 0, prefixBytes);
-				portable.Lz4.transpose4(raw, prefixBytes, transposed, prefixBytes, wordCount, true);
+				std.compression.Lz4Block.transpose4(raw, prefixBytes, transposed, prefixBytes, wordCount, true);
 				source = transposed;
 			}
-			var target = scratch.compressed(portable.Lz4.maxCompressedSize(size)),
-				made = portable.Lz4.compressInto(source, size, target, portable.Lz4.COMPACT);
+			var target = scratch.compressed(std.compression.Lz4Block.maxCompressedSize(size)),
+				made = std.compression.Lz4Block.compressInto(source, size, target, std.compression.Lz4Block.COMPACT);
 			if (made <= 0 || made > size - (size >> 2)) {
 				packsPoorly = true;
 				return freed;
@@ -671,10 +672,11 @@ final class AstBody {
 				at = AtomicSlab.alloc(size);
 				var prefixBytes = intsBase * 4, wordCount = slabIntsEnd - intsBase;
 				if (wordCount > 0)
-					portable.Lz4.decompressTranspose4To(stored, 0, stored.length, cast at.asBytes(), prefixBytes,
+					std.compression.Lz4Block.decompressTranspose4To(stored, 0, stored.length, cast at.asBytes(),
+						prefixBytes,
 						wordCount, true);
 				else
-					portable.Lz4.decompressTo(stored, 0, stored.length, cast at.asBytes(), size);
+					std.compression.Lz4Block.decompressTo(stored, 0, stored.length, cast at.asBytes(), size);
 				MemoryFence.full();
 				slab = at;
 			} catch (error:haxe.Exception) {

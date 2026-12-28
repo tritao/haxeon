@@ -1,8 +1,8 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
-import portable.Collector;
-import portable.io.SegmentedBytes;
+import std.bytes.SegmentedBytes;
+import std.memory.Collector;
 
 /** Repeatedly add and remove the last root of two specializations in one plain compiler session. */
 class GenericChurnMain {

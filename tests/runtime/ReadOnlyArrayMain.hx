@@ -44,7 +44,7 @@ function main():Int {
   if (intsA.length != 0 || copied.length != 1) return 7;
   return 42;
 }');
-		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 
 	static function rejectSource(source:String):Void {

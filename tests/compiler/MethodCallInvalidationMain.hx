@@ -95,8 +95,8 @@ class MethodCallInvalidationMain {
 				fresh.update("Opt.hx", types);
 				fresh.update("Holder.hx", holder(extra));
 				fresh.update("Main.hx", main);
-				if (warm.artifact.hashLink().hashLinkBytes().flatten()
-					.compare(fresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().flatten()) != 0)
+				if (warm.artifact.hashLink().hashLinkBytes().toBytes()
+					.compare(fresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 					throw '$generic$label: the warm module differs from a fresh one';
 			}
 			var start = "public function same(other:T):T return other;";
@@ -136,8 +136,8 @@ class MethodCallInvalidationMain {
 			var fresh = new Compiler("stdlib");
 			fresh.update("Pair.hx", pair);
 			fresh.update("Main.hx", main);
-			if (warm.artifact.hashLink().hashLinkBytes().flatten()
-				.compare(fresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().flatten()) != 0)
+			if (warm.artifact.hashLink().hashLinkBytes().toBytes()
+				.compare(fresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 				throw '$label: the warm module differs from a fresh one';
 		}
 		edit("the first build", "class", "", true);
@@ -184,8 +184,8 @@ class MethodCallInvalidationMain {
 				var fresh = new Compiler("stdlib");
 				fresh.update("Pair.hx", pair);
 				fresh.update("Main.hx", main);
-				if (warm.artifact.hashLink().hashLinkBytes().flatten()
-					.compare(fresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().flatten()) != 0)
+				if (warm.artifact.hashLink().hashLinkBytes().toBytes()
+					.compare(fresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 					throw '${use.label}, $label: the warm module differs from a fresh one';
 			}
 			var limit = "public static inline var LIMIT:Int = 4;";

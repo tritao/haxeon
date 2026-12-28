@@ -37,7 +37,7 @@ class EnumAbstractDeclaredTypeMain {
 			+ "function main():Int return callSwitchLeft() + callSwitchRight() + callEqualLeft() + callNotEqualRight() + passLeft() + passRight() + localLeft() + localRight() + returned() + switchCall() + fields() + switchField() + switchMember();");
 		// The test calls the functions it keeps by name; the build would otherwise inline them into main and drop them.
 		var result = compiler.compile("Main"),
-			live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().toBytes(),
 				result.artifact.hashLink().runtimeIdentity).unwrap();
 		function call(name:String, expected:Int):Void {
 			var actual = live.callInt(live.requireFunctionId("Main." + name));

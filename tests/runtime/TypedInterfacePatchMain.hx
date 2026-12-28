@@ -19,7 +19,7 @@ class TypedInterfacePatchMain {
 		compiler.livePatching = true;
 		compiler.update("Main.hx", source(false, 0));
 		var first = compiler.compile("Main"),
-			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().toBytes(),
 				first.artifact.hashLink().runtimeIdentity).unwrap(),
 			main = live.requireFunctionId("Main.main");
 		if (live.callInt(main) != 2) throw "Initial typed class entry failed";

@@ -539,7 +539,6 @@ class Compiler {
 				ffi.registerInterface(source.path, source.text);
 		}
 		sourceLoader.addStandardLibraryRoot(stdlib);
-		sourceLoader.addPortableLibraryRoot(stdlib);
 		state.inputs.addSourceRoot("standard:" + stdlib);
 	}
 

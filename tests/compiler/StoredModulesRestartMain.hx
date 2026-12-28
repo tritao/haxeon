@@ -892,13 +892,13 @@ class StoredModulesRestartMain {
 		var mainA = "function main():Int return Edited.run();";
 		var firstA = compiler(["CleanNested.hx" => cleanNested, "Edited.hx" => editedV1, "Main.hx" => mainA]);
 		var builtA1 = firstA.compile("Main");
-		HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtA1.artifact)).flatten());
+		HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtA1.artifact)).toBytes());
 		var wholeA = save(firstA, true);
 
 		var restartA = loaded([wholeA], false);
 		update(restartA, ["CleanNested.hx" => cleanNested, "Edited.hx" => editedV2, "Main.hx" => mainA]);
 		var builtA2 = restartA.compile("Main");
-		HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtA2.artifact)).flatten());
+		HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtA2.artifact)).toBytes());
 		matchesFresh(restartA, builtA2, ["CleanNested.hx" => cleanNested, "Edited.hx" => editedV2, "Main.hx" => mainA],
 			"manifest Direction A warm build");
 
@@ -910,13 +910,13 @@ class StoredModulesRestartMain {
 		var mainB = "function main():Int return Edited.run(1);";
 		var firstB = compiler(["Edited.hx" => dirBV1, "Main.hx" => mainB]);
 		var builtB1 = firstB.compile("Main");
-		HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtB1.artifact)).flatten());
+		HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtB1.artifact)).toBytes());
 		var wholeB = save(firstB, true);
 
 		var restartB = loaded([wholeB], false);
 		update(restartB, ["Edited.hx" => dirBV2, "Main.hx" => mainB]);
 		var builtB2 = restartB.compile("Main");
-		HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtB2.artifact)).flatten());
+		HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtB2.artifact)).toBytes());
 		matchesFresh(restartB, builtB2, ["Edited.hx" => dirBV2, "Main.hx" => mainB],
 			"manifest Direction B warm build");
 	}
@@ -1323,7 +1323,7 @@ class StoredModulesRestartMain {
 
 	static function sameBytes(left:compiler.Compiler.CompileResult, right:compiler.Compiler.CompileResult):Bool {
 		return BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(left.artifact))
-			.equals(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(right.artifact)));
+			.sameBytes(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(right.artifact)));
 	}
 
 	static function warnings(target:Compiler, result:compiler.Compiler.CompileResult):String

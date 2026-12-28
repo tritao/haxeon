@@ -1,6 +1,6 @@
 package compiler.core;
 
-import portable.Collector;
+import std.memory.Collector;
 
 /**
  * Phase marks for finding what sets the compiler's peak memory (`scripts/peak-census.sh`), a no-op unless asked for.

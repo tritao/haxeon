@@ -32,8 +32,8 @@ class StructurePrinterWarmEditMain {
 			var remade = printer(compiler, "distance");
 			if (remade == measured || remade.name != measured.name)
 				throw 'the printer of a structure whose field the edit stores as another type is not made again (check: $check)';
-			var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-				freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+			var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+				freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 			if (warmBytes.compare(freshBytes) != 0)
 				throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes, check: $check)';
 		}

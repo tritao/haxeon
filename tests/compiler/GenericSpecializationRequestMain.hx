@@ -114,8 +114,8 @@ class GenericSpecializationRequestMain {
 				if (registry.replayed(name) != true)
 					throw 'missing independent replay of $name';
 			var fresh = setup(prefix).compile("Main");
-			if (built.artifact.hashLink().hashLinkBytes().flatten()
-				.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+			if (built.artifact.hashLink().hashLinkBytes().toBytes()
+				.compare(fresh.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 				throw "moved requests produced different bytes from a fresh build";
 		}
 	}
@@ -141,7 +141,7 @@ class GenericSpecializationRequestMain {
 			"	static function main():Int return first() + second();",
 			"}"
 		]).join("\n"));
-		var emitted = compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var emitted = compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		var result:Map<String, String> = [EMITTED => emitted.toHex()];
 		if (!check)
 			return result;

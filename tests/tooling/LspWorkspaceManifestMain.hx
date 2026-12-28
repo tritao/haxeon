@@ -20,7 +20,7 @@ import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
 import haxe.Json;
 import haxe.io.Path;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import workspace.FileUri;
 
 class LspWorkspaceManifestMain {
@@ -93,7 +93,7 @@ class LspWorkspaceManifestMain {
 			base = sys.FileSystem.absolutePath("out/lsp-linked-workspace");
 		if (Sys.command("rm", ["-f", base]) != 0)
 			throw "could not remove the previous workspace link";
-		FileTree.remove(target);
+		FileTree.removeAll(target).unwrap();
 		for (directory in [
 			target,
 			target + "/app",
@@ -169,10 +169,10 @@ class LspWorkspaceManifestMain {
 				}
 			}
 		} catch (error:Dynamic) {
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw error;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		if (codes.indexOf("E1031") < 0)
 			throw 'a use of another package\'s internal class was not reported: $codes';
 		Sys.println("PASS: the language server reports a use of another package's internal declaration");
@@ -230,10 +230,10 @@ class LspWorkspaceManifestMain {
 			if (changed == null || changed.length != 0)
 				throw 'a documented file still reports: $changed';
 		} catch (error:Dynamic) {
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw error;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: the language server reports an undocumented declaration of a project that requires documentation");
 	}
 
@@ -260,7 +260,7 @@ class LspWorkspaceManifestMain {
 			}));
 		} catch (error:Dynamic) {
 			Sys.putEnv("HAXEON_SOURCE_CACHE", previousCache == null ? "" : previousCache);
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw error;
 		}
 		Sys.putEnv("HAXEON_SOURCE_CACHE", previousCache == null ? "" : previousCache);
@@ -273,7 +273,7 @@ class LspWorkspaceManifestMain {
 			if (text.indexOf("not in the source cache") >= 0 && text.indexOf("haxeon install") >= 0)
 				reported = true;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		if (!reported || sys.FileSystem.exists(base + "/cache/git"))
 			throw 'an uncached Git dependency was not reported offline: $messages';
 		Sys.println("PASS: the language server resolves a project offline and reports a dependency to install");
@@ -290,10 +290,10 @@ class LspWorkspaceManifestMain {
 		try {
 			hxmlOutputDirectoriesAt(base);
 		} catch (failure:Dynamic) {
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw failure;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 	}
 
 	static function hxmlOutputDirectoriesAt(base:String):Void {
@@ -361,10 +361,10 @@ class LspWorkspaceManifestMain {
 		try {
 			haxeonManifestWorkspaceAt(base);
 		} catch (failure:Dynamic) {
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw failure;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 	}
 
 	static function haxeonManifestWorkspaceAt(base:String):Void {

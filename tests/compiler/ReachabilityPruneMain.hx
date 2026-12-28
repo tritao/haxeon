@@ -117,7 +117,7 @@ class ReachabilityPruneMain {
 				expect(layout.materialize(position, remap) == module.functions[position],
 					"one-shot functions already have their final indices");
 		}
-		expect(artifact.hashLinkBytes().equals(result.artifact.hashLink().hashLinkBytes()),
+		expect(artifact.hashLinkBytes().sameBytes(result.artifact.hashLink().hashLinkBytes()),
 			"one-shot and session builds write identical sections");
 		var liveCompiler = new Compiler("stdlib");
 		liveCompiler.livePatching = true;

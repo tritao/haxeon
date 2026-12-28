@@ -93,7 +93,7 @@ class GenericStructFunctionMain {
 					+ Std.random(0x7fffffff)
 					+ (target == "hl" ? ".hl" : ".wasm");
 				File.saveBytes(path, target == "hl"
-					? compiled.artifact.hashLink().hashLinkBytes().flatten()
+					? compiled.artifact.hashLink().hashLinkBytes().toBytes()
 					: new WasmBackend().compile(compiled.ir, {
 						target: target == "wasm32" ? Wasm32 : WasmGc,
 						debugNames: true,

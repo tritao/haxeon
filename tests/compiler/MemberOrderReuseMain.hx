@@ -58,5 +58,5 @@ class MemberOrderReuseMain {
 	}
 
 	static function build(compiler:Compiler):Bytes
-		return compiler.compile("Main", null, false).artifact.hashLink().hashLinkBytes().flatten();
+		return compiler.compile("Main", null, false).artifact.hashLink().hashLinkBytes().toBytes();
 }

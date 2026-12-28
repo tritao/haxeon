@@ -1131,7 +1131,7 @@ class IrBodyMain {
 			var size = input.int(), payload = input.bytes(), kind = i % 3 == 0 ? 0 : 1;
 			if (i < 2) {
 				first.push(payload);
-				var raw = size == 0 ? payload : portable.Lz4.decompress(payload, 0, payload.length, size);
+				var raw = size == 0 ? payload : std.compression.Lz4Block.decompress(payload, 0, payload.length, size);
 				var decoded = IrFunction.ofBody(IrBodyCodec.decodeShared(raw, identities));
 				expect(IrFunctionStateEquality.difference(kind == 0 ? empty : fn, decoded) == null,
 					"compressed IR round trip");

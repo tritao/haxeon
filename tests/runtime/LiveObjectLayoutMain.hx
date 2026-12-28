@@ -154,7 +154,7 @@ class LiveObjectLayoutMain {
 		var compiler = compiler();
 		compiler.update("Main.hx", original());
 		var build = compiler.compile("Main"),
-			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().toBytes(),
 				build.artifact.hashLink().runtimeIdentity).unwrap(),
 			main = live.requireFunctionId("Main.main"),
 			fresh = live.requireFunctionId("Main.fresh"),
@@ -221,7 +221,7 @@ class LiveObjectLayoutMain {
 		var compiler = compiler();
 		compiler.update("Main.hx", boxes(true, false, withItems, "  return 0;\n"));
 		var build = compiler.compile("Main"),
-			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().toBytes(),
 				build.artifact.hashLink().runtimeIdentity).unwrap(),
 			main = live.requireFunctionId("Main.main"),
 			later = live.requireFunctionId("Main.later");
@@ -287,7 +287,7 @@ class LiveObjectLayoutMain {
 		var compiler = compiler();
 		compiler.update("Main.hx", without);
 		var build = compiler.compile("Main"),
-			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().toBytes(),
 				build.artifact.hashLink().runtimeIdentity).unwrap(),
 			rounds = live.requireFunctionId("Main.rounds");
 		expect("starting the worker", live.callInt(live.requireFunctionId("Main.start")),

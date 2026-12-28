@@ -10,8 +10,8 @@ import build.execution.ExecutionPlan;
 import build.native.NativeCMakeProvider;
 import compiler.core.InternalError;
 import haxe.io.Path;
-import portable.io.ShellQuote;
 import project.ResolvedProject;
+import std.process.ShellQuote;
 
 /** A member project's share of the merged plan. */
 class LoweredWorkspaceProject {

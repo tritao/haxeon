@@ -47,7 +47,7 @@ class ContextualTypedLambdaMain {
 		// A formerly valid dependency changing its parameter type must reject.
 		rejected(compiler, source.split("consume(40,").join("consume(\"forty\","));
 		compiler.update("Main.hx", source);
-		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 		Sys.println("PASS: annotated callback context, generic results, optional parameters and incremental rejection");
 	}
 }

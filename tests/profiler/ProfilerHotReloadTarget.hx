@@ -14,7 +14,7 @@ class ProfilerHotReloadTarget {
 		compiler.update("Main.hx", "function main():Int return Work.work();");
 		var initial = compiler.compile("Main"),
 			loaded =
-				LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(initial.artifact)).flatten(),
+				LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(initial.artifact)).toBytes(),
 				BackendArtifacts.hashLink(initial.artifact).runtimeIdentity).unwrap(),
 			workId = loaded.requireFunctionId("Work.work");
 		Sys.sleep(2.0);

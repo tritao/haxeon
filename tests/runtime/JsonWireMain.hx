@@ -76,6 +76,6 @@ function main():Int {
 	  if (onlyJsonAgain.get(1) != "one") return 12;
   return 42;
 }');
-		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

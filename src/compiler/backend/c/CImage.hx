@@ -223,7 +223,7 @@ class CImage {
 		stubbed.typeLifetimes = code.typeLifetimes;
 		stubbed.entryPoint = code.entryPoint;
 		stubbed.functions = [for (fn in code.functions) new HlFunction(fn.type, fn.functionIndex, [], [])];
-		var bytes = HlWriter.encode(stubbed).flatten();
+		var bytes = HlWriter.encode(stubbed);
 		// Room for all of the text, so that the largest file's buffer does not double. A byte of the image or of the names is up to
 		// 19 characters in 8 of a word table; the names are written twice more, and the tables of types about double the image.
 		var reserved = bytes.length;

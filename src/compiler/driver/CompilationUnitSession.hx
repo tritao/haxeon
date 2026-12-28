@@ -5,6 +5,7 @@ import compiler.NullSafetyRule;
 import compiler.compilation.SessionState;
 import compiler.core.Parallel;
 import compiler.core.Paths;
+import compiler.core.WideDigest;
 import compiler.modules.CompilationUnitArtifact;
 import compiler.modules.CompilationUnitArtifact.CompilationUnitHeader;
 import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
@@ -17,8 +18,7 @@ import compiler.modules.CompilationUnitLoader;
 import compiler.modules.ModuleState;
 import compiler.modules.UnitSelector;
 import haxe.io.Path;
-import portable.Collector;
-import portable.WideDigest;
+import std.memory.Collector;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -1078,8 +1078,8 @@ private class UnitSaver {
 
 	/** Collects before the first unit, for what the build left, and then once the units written since have left enough. */
 	function collect():Void {
-		var allocated = Collector.allocatedBytes();
-		if (collectedAt >= 0 && allocated - collectedAt < Collector.heapBytes() * GARBAGE_HEAP_FRACTION)
+		var allocated = Collector.allocatedBytes().toFloat();
+		if (collectedAt >= 0 && allocated - collectedAt < Collector.heapBytes().toFloat() * GARBAGE_HEAP_FRACTION)
 			return;
 		Collector.collect();
 		collectedAt = allocated;

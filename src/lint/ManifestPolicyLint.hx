@@ -5,7 +5,7 @@ import build.WorkspaceManifest.WorkspaceLintPolicy;
 import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.formatter.ProjectFormat;
 import haxe.io.Path;
-import portable.toml.TomlParser;
+import compiler.core.TomlDocument;
 import project.ManifestSchema;
 import project.PackageManifest;
 import project.PackageManifest.ClosureParameters;
@@ -170,7 +170,7 @@ class ManifestPolicyLint {
 			findings.push({path: manifest, line: 1, message: 'unreadable manifest: $error'});
 			return;
 		}
-		var doc:Dynamic = try PackageManifest.expandShorthand(TomlParser.parse(content),
+		var doc:Dynamic = try PackageManifest.expandShorthand(TomlDocument.parse(content),
 			manifest) catch (error:haxe.Exception) {
 				findings.push({path: manifest, line: 1, message: 'unreadable manifest: $error'});
 				return;

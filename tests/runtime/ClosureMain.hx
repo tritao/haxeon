@@ -35,6 +35,6 @@ class ClosureMain {
 			exited = entryBuilder.call("__exit", [mainResult], IrType.Void);
 		entryBuilder.returnValue(exited);
 		program.functions.push(entryBuilder.finish("__entry", IrType.Void, Ordinary));
-		File.saveBytes(Sys.args()[0], HlWriter.encode(HlLower.lower(program)).flatten());
+		File.saveBytes(Sys.args()[0], HlWriter.encode(HlLower.lower(program)));
 	}
 }

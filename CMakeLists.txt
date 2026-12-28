@@ -345,7 +345,7 @@ set(_haxeon_cli_staged "${HAXEON_PROGRAM_STAGING_DIR}/haxeon-cli/haxeon-cli.hl")
 add_custom_command(OUTPUT "${_haxeon_cli_staged}"
   COMMAND "$<TARGET_FILE:hl>" "${HAXEON_BOOTSTRAP_COMPILER}" --build-mode=release --verbosity=quiet --compat=haxe
     --entry=cli.Cli "--stdlib=${CMAKE_SOURCE_DIR}/stdlib" "--output=${_haxeon_cli_staged}"
-    "--root=${CMAKE_SOURCE_DIR}/src" "--root=${CMAKE_SOURCE_DIR}/lib/portable" "--root=${CMAKE_SOURCE_DIR}/stdlib/compat"
+    "--root=${CMAKE_SOURCE_DIR}/src" "--root=${CMAKE_SOURCE_DIR}/stdlib/compat"
     ${_haxeon_package_arguments}
     "--sources-file=${_haxeon_cli_compat_sources_file}" "${CMAKE_SOURCE_DIR}/src/cli/Cli.hx"
   DEPENDS ${_haxeon_cli_sources} ${_haxeon_package_sources} "${_haxeon_cli_compat_sources_file}" "${HAXEON_BOOTSTRAP_COMPILER}" hl
@@ -380,13 +380,13 @@ if(HAXEON_PREBUILT_WORKER)
   # The sources the self-hosted compiler reads, listed as build.CompilerSources.selfHostedArguments lists them: relative
   # to the checkout, in byte order.
   set(_haxeon_worker_source_list ${_haxeon_tree_modules})
-  list(FILTER _haxeon_worker_source_list INCLUDE REGEX "^(src|stdlib|lib/portable)/")
+  list(FILTER _haxeon_worker_source_list INCLUDE REGEX "^(src|stdlib)/")
   list(SORT _haxeon_worker_source_list)
   list(JOIN _haxeon_worker_source_list "\n" _haxeon_worker_source_text)
   set(_haxeon_worker_sources_file "${CMAKE_BINARY_DIR}/haxeon-worker-sources.txt")
   file(CONFIGURE OUTPUT "${_haxeon_worker_sources_file}" CONTENT "${_haxeon_worker_source_text}\n")
   set(_haxeon_worker_inputs ${_haxeon_tree})
-  list(FILTER _haxeon_worker_inputs INCLUDE REGEX "^(src|stdlib|lib/portable)/")
+  list(FILTER _haxeon_worker_inputs INCLUDE REGEX "^(src|stdlib)/")
   list(TRANSFORM _haxeon_worker_inputs PREPEND "${CMAKE_SOURCE_DIR}/")
   list(APPEND _haxeon_worker_inputs ${_haxeon_package_sources})
   set(HAXEON_PREBUILT_WORKER_FILE "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-compiler-server.hl")

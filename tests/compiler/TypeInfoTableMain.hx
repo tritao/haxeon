@@ -176,8 +176,8 @@ class TypeInfoTableMain {
 				fresh.update(path, text);
 			}
 			var built = warm.compile("Main"),
-				expected = fresh.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
-			if (built.artifact.hashLink().hashLinkBytes().flatten().compare(expected) != 0)
+				expected = fresh.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
+			if (built.artifact.hashLink().hashLinkBytes().toBytes().compare(expected) != 0)
 				throw '$what: the warm module differs from a fresh one';
 			return built.retyped;
 		}

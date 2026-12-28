@@ -3,12 +3,11 @@ package project;
 import compiler.NullSafetyRule;
 import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.core.InternalError;
+import compiler.core.TomlDocument;
 import compiler.core.UsageError;
 import haxe.Json;
 import haxe.io.Path;
 import platform.Target;
-import portable.toml.TomlParser;
-import portable.toml.TomlPrinter;
 import project.ManifestSchema.ManifestObject;
 import project.WorkspaceMembers.WorkspaceMember;
 import project.sources.PackageSourceCodec;
@@ -1046,7 +1045,7 @@ class PackageManifest {
 	public static function decode(path:String, content:String):Dynamic {
 		var raw:Dynamic;
 		try {
-			raw = isToml(path) ? TomlParser.parse(content) : Json.parse(content);
+			raw = isToml(path) ? TomlDocument.parse(content) : Json.parse(content);
 		} catch (error:haxe.Exception) {
 			throw new InternalError('Could not parse $path: ${Std.string(error)}');
 		}
@@ -1074,7 +1073,7 @@ class PackageManifest {
 
 	/** A manifest's objects (`decode`, or made by `haxeon create`) as a haxeon.toml's text. */
 	public static function toToml(raw:Dynamic):String
-		return TomlPrinter.print(raw, FIELD_ORDER);
+		return TomlDocument.print(raw, FIELD_ORDER);
 
 	/**
 	 * The haxeon.toml that says what the haxeon.json at `path` says. The result is checked: it must read back to the same values
@@ -1083,7 +1082,7 @@ class PackageManifest {
 	public static function migrateToToml(path:String, content:String):String {
 		parse(path, content);
 		var raw = decode(path, content), text = toToml(raw), tomlPath = Path.withExtension(path, "toml");
-		if (!ManifestSchema.sameValue(raw, TomlParser.parse(text)))
+		if (!ManifestSchema.sameValue(raw, TomlDocument.parse(text)))
 			throw new InternalError('$path cannot be written as TOML without changing it');
 		parse(tomlPath, text);
 		return text;
@@ -2031,7 +2030,7 @@ class PackageManifest {
 		var root = Path.directory(wsFile);
 		var context:WorkspaceContext = try {
 			var content = sys.io.File.getContent(wsFile),
-				parsed:Dynamic = isToml(wsFile) ? TomlParser.parse(content) : Json.parse(content),
+				parsed:Dynamic = isToml(wsFile) ? TomlDocument.parse(content) : Json.parse(content),
 				document = ManifestObject.tryOf(parsed, wsFile);
 			if (document == null) {
 				({

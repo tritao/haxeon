@@ -1,5 +1,5 @@
 import haxe.io.Path;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -72,7 +72,7 @@ class CheckWorkspaceLibrariesMain {
 		expect(all.concat(["-j", "1"]), 1, failing);
 		expect(["--workspace", file], 0, ["Workspace check: 1 projects", "OK"]);
 		expect(['--workspace=$file', "--only", "app", "-j", "2"], 0, ["1 projects", "2 jobs"]);
-		FileTree.remove(Path.join([root, "broken"]));
+		FileTree.removeAll(Path.join([root, "broken"])).unwrap();
 
 		// A manifest that does not parse, and one that does not resolve, fail in their own names too.
 		write("invalid/haxeon.toml", 'version = 1\nnullSafety = "maybe"\n\n[package]\nname = "invalid"\n');
@@ -84,8 +84,8 @@ class CheckWorkspaceLibrariesMain {
 			"FAIL  unresolved (unresolved/haxeon.toml)",
 			"3 passed, 2 failed, 2 skipped"
 		]);
-		FileTree.remove(Path.join([root, "invalid"]));
-		FileTree.remove(Path.join([root, "unresolved"]));
+		FileTree.removeAll(Path.join([root, "invalid"])).unwrap();
+		FileTree.removeAll(Path.join([root, "unresolved"])).unwrap();
 
 		// The options of a check reach each library's.
 		write("base/src/Unused.hx", "package base;\n\nfunction side():Void {\n\tvar unused = 1;\n}\n");
@@ -114,7 +114,7 @@ class CheckWorkspaceLibrariesMain {
 		workspace('exclude = ["base", "shapes", "meta", "schemas", "legacy", "one", "two"]\n');
 		expect(all, 2, ["has no library to check"]);
 		expect(["--help"], 0, ["--libraries", "--workspace FILE"]);
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 		Sys.println("PASS: haxeon check --workspace --libraries checks each library of a workspace");
 	}
 

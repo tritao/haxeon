@@ -29,7 +29,7 @@ class Repl {
 			throw new InternalError("REPL compilation did not produce its entry function");
 		var entry:String = main;
 		return {
-			bytes: BackendArtifacts.hashLinkBytes(result).flatten(),
+			bytes: BackendArtifacts.hashLinkBytes(result).toBytes(),
 			identity: result.runtimeIdentity,
 			entry: entry
 		};

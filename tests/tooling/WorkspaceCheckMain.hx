@@ -1,6 +1,6 @@
 import cli.CliHelp;
 import haxe.io.Path;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -19,10 +19,10 @@ class WorkspaceCheckMain {
 		try {
 			test.run();
 		} catch (error:haxe.Exception) {
-			FileTree.remove(test.root);
+			FileTree.removeAll(test.root).unwrap();
 			throw error;
 		}
-		FileTree.remove(test.root);
+		FileTree.removeAll(test.root).unwrap();
 		Sys.println("PASS: haxeon workspace check reports each project, its warnings and its failures");
 	}
 

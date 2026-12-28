@@ -16,7 +16,7 @@ class StaticInitOrderMain {
 		compiler.update("Consumer.hx",
 			"import Provider; class Consumer { public static var value:Int = Provider.value + 2; } function main():Int { return Consumer.value; }");
 		var result = compiler.compile("Consumer"),
-			live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().toBytes(),
 				result.artifact.hashLink().runtimeIdentity).unwrap();
 		var value = live.callInt(live.requireFunctionId("Consumer.main"));
 		if (value != 42)
@@ -39,7 +39,7 @@ class StaticInitOrderMain {
 		];
 		if (helpers.length < 10)
 			throw "Static initialization was not split into bounded functions";
-		live = LoadedModule.load(chunked.artifact.hashLink().hashLinkBytes().flatten(),
+		live = LoadedModule.load(chunked.artifact.hashLink().hashLinkBytes().toBytes(),
 			chunked.artifact.hashLink().runtimeIdentity).unwrap();
 		if (live.callInt(live.requireFunctionId("Main.main")) != 82)
 			throw "Static initializer order changed across chunks";
@@ -74,7 +74,7 @@ class StaticInitOrderMain {
 			compiler = new Compiler("stdlib");
 			compiler.update("Main.hx", test.source);
 			var ordered = compiler.compile("Main");
-			live = LoadedModule.load(ordered.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(ordered.artifact.hashLink().hashLinkBytes().toBytes(),
 				ordered.artifact.hashLink().runtimeIdentity).unwrap();
 			var value = live.callInt(live.requireFunctionId("Main.main"));
 			if (value != test.expected)
@@ -85,7 +85,7 @@ class StaticInitOrderMain {
 		var fullIr =
 			Frontend.compile('class Seed { public static final value:Int = 0; } class Consumer { public static final values:Array<String> = ["All"].concat([for (value in Provider.values) value]); } class Provider { public static final values:Array<String> = ["Welding"]; } function main():Int return Consumer.values.length;');
 		var full = runBytecode(SuiteOutput.path("static-init-full.hl"),
-			HlWriter.encode(HlLower.lower(fullIr)).flatten());
+			HlWriter.encode(HlLower.lower(fullIr)));
 		if (full.status != 2)
 			throw "Stateless frontend initialized a consumer before its provider: " + full.output;
 		// The first probe has no reads; later probes must not reuse its cached references. A program is typed for its target
@@ -122,7 +122,7 @@ class StaticInitOrderMain {
 				|| writes.indexOf("browser.Browser.categories") < 0
 				|| writes.indexOf("catalog.Catalog.categories") > writes.indexOf("browser.Browser.categories"))
 				throw 'Cross-module comprehension initialized before its provider (incremental=$incremental): $writes';
-			live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().toBytes(),
 				result.artifact.hashLink().runtimeIdentity).unwrap();
 			if (live.callInt(live.requireFunctionId("Main.main")) != (incremental ? 3 : 2))
 				throw "Cross-module comprehension produced the wrong categories";
@@ -139,7 +139,7 @@ class StaticInitOrderMain {
 			'@:nullSafety(Off) class Missing { public static final values:Array<Int> = null; } class Consumer { public static final count:Int = Missing.values.length; } function main():Int return Consumer.count;');
 		var nullResult = compiler.compile("Main");
 		var failed = runBytecode(SuiteOutput.path("static-init-null.hl"),
-			nullResult.artifact.hashLink().hashLinkBytes().flatten());
+			nullResult.artifact.hashLink().hashLinkBytes().toBytes());
 		if (failed.status == 0 || failed.output.indexOf('Cannot dereference null static "Missing.values"') < 0)
 			throw "Null static dereference at startup did not report an error: " + failed.output;
 		Sys.println("PASS: static initializers run in Haxe's order");

@@ -78,7 +78,7 @@ function main():Int {
  return 42;
 }');
 		var path = "out/bytes-ascii-edge.hl";
-		File.saveBytes(path, compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(path, compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 		var status = Sys.command(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]);
 		FileSystem.deleteFile(path);
 		FileSystem.deleteFile(nativePath);

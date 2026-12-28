@@ -37,7 +37,7 @@ class NominalInterfacePatchMain {
 		compiler.update("Contract.hx", contract(1));
 		compiler.update("Main.hx", source(false, 1));
 		var first = compiler.compile("Main"),
-			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().toBytes(),
 				first.artifact.hashLink().runtimeIdentity).unwrap();
 		var retained = live.retainObject(live.requireFunctionId("Main.make"));
 		if (live.callIntObject(live.requireFunctionId("Main.probe"), retained) != 42)
@@ -67,7 +67,7 @@ class NominalInterfacePatchMain {
 		freshCompiler.update("Contract.hx", contract(3));
 		freshCompiler.update("Main.hx", source(true, 3));
 		var fresh = freshCompiler.compile("Main"),
-			reloaded = LoadedModule.load(fresh.artifact.hashLink().hashLinkBytes().flatten(),
+			reloaded = LoadedModule.load(fresh.artifact.hashLink().hashLinkBytes().toBytes(),
 				fresh.artifact.hashLink().runtimeIdentity).unwrap();
 		hl.Gc.major();
 		LoadedModule.retryRetirements();
@@ -79,7 +79,7 @@ class NominalInterfacePatchMain {
 			source(true, 4).split("score():Int").join("score(extra:Int):Int").split(".score()").join(".score(0)")
 			+ "function reject(value:Dynamic):Int return (value is Reader)?1:42;\n");
 		var incompatible = changedCompiler.compile("Main"),
-			replacement = LoadedModule.load(incompatible.artifact.hashLink().hashLinkBytes().flatten(),
+			replacement = LoadedModule.load(incompatible.artifact.hashLink().hashLinkBytes().toBytes(),
 				incompatible.artifact.hashLink().runtimeIdentity).unwrap();
 		if (replacement.callIntObject(replacement.requireFunctionId("Main.reject"),
 			retained) != 42)

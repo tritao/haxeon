@@ -103,7 +103,7 @@ class CText {
 
 	/** The SHA-256 of the text in hexadecimal. */
 	public function digest():String
-		return portable.ContentDigest.makeHex(prefix(storage(), length));
+		return std.crypto.Sha256.digest(prefix(storage(), length)).toHex();
 
 	public function toString():String
 		return storage().getString(0, length);

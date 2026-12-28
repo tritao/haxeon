@@ -57,7 +57,7 @@ class AotBuild {
 		if (compilerSource == null)
 			throw new InternalError('No compiler sources for SDK at $sdk');
 		FileSystem.createDirectory(directory);
-		var roots = ["src", "lib/portable", "stdlib"], sources = [];
+		var roots = ["src", "stdlib"], sources = [];
 		for (root in roots)
 			collectSources(home, root, sources);
 		sources.sort((left, right) -> left < right ? -1 : (left > right ? 1 : 0));

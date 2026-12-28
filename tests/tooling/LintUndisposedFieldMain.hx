@@ -2,8 +2,8 @@ import haxe.Exception;
 import haxe.io.Path;
 import lint.LintCommand;
 import lint.TypedLint;
-import portable.io.FileTree;
 import project.PackageManifest.LintManifest;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -26,10 +26,10 @@ class LintUndisposedFieldMain {
 			testWorkspace(base);
 			testSelection(base);
 		} catch (error:Exception) {
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw error;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: haxeon lint --only undisposed-field names the Disposable fields dispose() forgets, and no others");
 	}
 

@@ -100,9 +100,9 @@ class StructuralWarmEditMain {
 			// A session asked to build again registers its source roots again, which is what makes it build rather than return its
 			// last result.
 			compiler.addSourceRoot("stdlib");
-			var warm = compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+			var warm = compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
 				fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main").artifact.hashLink().hashLinkBytes()
-					.flatten();
+					.toBytes();
 			if (warm.compare(fresh) != 0)
 				throw 'the warm module differs from a fresh one (${warm.length} and ${fresh.length} bytes)';
 		} catch (error:Dynamic) {

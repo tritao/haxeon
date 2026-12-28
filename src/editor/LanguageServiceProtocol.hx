@@ -98,7 +98,7 @@ class LanguageServiceProtocol {
 						changedFunctions: build.changedFunctions,
 						requiresReload: build.requiresReload,
 						patchAvailable: patch != null,
-						moduleBase64: Base64.encode(BackendArtifacts.hashLinkBytes(hashLink).flatten()),
+						moduleBase64: Base64.encode(BackendArtifacts.hashLinkBytes(hashLink).toBytes()),
 						patchBase64: patch == null ? null : Base64.encode(patch),
 						runtimeIdentityBase64: Base64.encode(hashLink.runtimeIdentity),
 						metrics: build.metrics

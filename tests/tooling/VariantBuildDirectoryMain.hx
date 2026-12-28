@@ -2,9 +2,9 @@ import build.execution.ActionFingerprint;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import haxe.io.Path;
-import portable.io.FileTree;
 import project.PackageManifest;
 import project.ProjectDiscovery;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -19,7 +19,7 @@ class VariantBuildDirectoryMain {
 		var base = Path.join([FileSystem.absolutePath("out"), "variant-build-" + Std.random(0x7fffffff)]);
 		checkFingerprint(Path.join([base, "fingerprint"]));
 		checkBuilds(Path.join([base, "builds"]));
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: alternate manifests in one directory build into directories of their own");
 	}
 

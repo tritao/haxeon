@@ -5,20 +5,15 @@ import haxe.io.Path;
 import sys.FileSystem;
 
 /**
- * Where the compiler's own sources are, and how a program is built from them: the `src` directory and the portable package beside
- * it (`lib/portable`). Every place that builds or fingerprints the compiler asks here, so the class path is written once.
- * `common.hxml` lists the same two directories for commands typed or scripted from the repository root. Haxeon alone builds them,
- * with the checked-in compiler (`selfHostedCompiler`).
+ * Where the compiler's own sources are, and how a program is built from them: the `src` directory, over the
+ * standard library. Every place that builds or fingerprints the compiler asks here, so the class path is written once.
+ * `common.hxml` lists the same directory for commands typed or scripted from the repository root. Haxeon alone builds it, with the
+ * checked-in compiler (`selfHostedCompiler`).
  */
 class CompilerSources {
-	/** `source` (a `src` directory) followed by the portable package next to it, when there is one. */
-	public static function roots(source:String):Array<String> {
-		var result = [source],
-			library = Path.join([checkout(source), "lib", "portable"]);
-		if (FileSystem.exists(library))
-			result.push(library);
-		return result;
-	}
+	/** The source roots of the compiler, whose `src` directory is `source`. */
+	public static function roots(source:String):Array<String>
+		return [source];
 
 	/**
 	 * The packages of the checkout the command line and the language server use, by the package their modules are in: HXON's
@@ -129,13 +124,11 @@ class CompilerSources {
 	/**
 	 * The arguments that make the self-hosted compiler build `mainClass` to `output`, run in the checkout, as
 	 * scripts/check-self-hosting.hx builds its entry points. `sourcesFile` is
-	 * written here: the `.hx` files of `src`, `stdlib` and `lib/portable`, relative to the checkout, in byte order.
+	 * written here: the `.hx` files of `src` and `stdlib`, relative to the checkout, in byte order.
 	 */
 	public static function selfHostedArguments(source:String, mainClass:String, output:String,
 			sourcesFile:String):Array<String> {
 		var root = checkout(source), directories = ["src", "stdlib"], files = [];
-		if (FileSystem.exists(Path.join([root, "lib", "portable"])))
-			directories.push("lib/portable");
 		for (directory in directories)
 			collect(root, directory, files);
 		files.sort((left, right) -> left < right ? -1 : (left > right ? 1 : 0));
@@ -158,8 +151,6 @@ class CompilerSources {
 		];
 		if (source == null || FileSystem.exists(Path.join([checkout(source), "stdlib", "compat"])))
 			flags.push("--root=stdlib/compat");
-		if (source == null || FileSystem.exists(Path.join([checkout(source), "lib", "portable"])))
-			flags.push("--root=lib/portable");
 		return flags;
 	}
 

@@ -36,7 +36,7 @@ class AddedClassPatchMain {
 		compiler.livePatching = true;
 		compiler.update("Main.hx", program("", "keys.length", "(x:Int) -> x + offset", ""));
 		var build = compiler.compile("Main"),
-			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().toBytes(),
 				build.artifact.hashLink().runtimeIdentity).unwrap(),
 			mainId = live.requireFunctionId("Main.main");
 		// 3 * 1000 + 15 * 10 + 6
@@ -117,7 +117,7 @@ class AddedClassPatchMain {
 		after = live.callInt(mainId);
 		if (after != expected)
 			throw 'After editing an added class the patched module returned $after instead of $expected';
-		var fresh = LoadedModule.load(edited.artifact.hashLink().hashLinkBytes().flatten(),
+		var fresh = LoadedModule.load(edited.artifact.hashLink().hashLinkBytes().toBytes(),
 			edited.artifact.hashLink().runtimeIdentity).unwrap();
 		var clean = fresh.callInt(fresh.requireFunctionId("Main.main"));
 		fresh.dispose();

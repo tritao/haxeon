@@ -53,7 +53,7 @@ class SectionSpanTextsMain {
 		warm.update("Box.hx", after);
 		var edited = warm.compile("Main", null, false),
 			encoded = edited.metrics.sectionsEncoded ?? "",
-			bytes = edited.artifact.hashLink().hashLinkBytes().flatten();
+			bytes = edited.artifact.hashLink().hashLinkBytes().toBytes();
 		if (!StringTools.startsWith(encoded, "1 of "))
 			throw 'an edit of a generic class encoded $encoded sections, not its own alone';
 		sameAsFresh("a generic class's file", bytes, files, snapshots);
@@ -71,12 +71,12 @@ class SectionSpanTextsMain {
 			],
 			warm = session(files, check);
 		sameAsFresh("two files of one text", warm.compile("Main", null, false).artifact.hashLink().hashLinkBytes()
-			.flatten(), files);
+			.toBytes(), files);
 		for (next in [text + " // other", text]) {
 			files.set("Right.hx", next);
 			warm.update("Right.hx", next);
 			sameAsFresh(next == text ? "two files of one text again" : "one of two files of one text",
-				warm.compile("Main", null, false).artifact.hashLink().hashLinkBytes().flatten(), files);
+				warm.compile("Main", null, false).artifact.hashLink().hashLinkBytes().toBytes(), files);
 		}
 	}
 
@@ -97,16 +97,16 @@ class SectionSpanTextsMain {
 			throw "removing a function made no patch";
 		if (![for (section in HlSectionPatch.decode(patch).content.replaced) section.path].contains("Work"))
 			throw "the patch does not have the section that places the edited file's declarations";
-		if (!placesCodeIn(edited.hashLinkBytes().flatten(), kept))
+		if (!placesCodeIn(edited.hashLinkBytes().toBytes(), kept))
 			throw "the live module's spans do not have the hash of the file as it is";
-		if (!placesCodeIn(edited.hashLinkBytes().flatten(), kept + gone))
+		if (!placesCodeIn(edited.hashLinkBytes().toBytes(), kept + gone))
 			throw "the live module's spans of the removed function do not have the hash of its text";
 	}
 
 	static function sameAsFresh(label:String, warm:Bytes, files:Map<String, String>, snapshots = true):Void {
 		if (warm.compare(session(files, false, snapshots).compile("Main", null,
 			false).artifact.hashLink().hashLinkBytes()
-			.flatten()) != 0)
+			.toBytes()) != 0)
 			throw '$label: the warm module differs from a fresh one';
 	}
 

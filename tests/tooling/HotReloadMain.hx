@@ -66,7 +66,7 @@ class HotReloadMain {
 		var initial = compiler.compile("Main");
 		var liveRevision = initial.revision;
 
-		var loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
+		var loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().toBytes(),
 			initial.artifact.hashLink().runtimeIdentity).unwrap();
 		var valueIndex = loaded.requireFunctionId("Value.value"),
 			readIndex = loaded.requireFunctionId("Probe.read"),
@@ -359,7 +359,7 @@ class HotReloadMain {
 		compiler.update("Main.hx",
 			"class Box { public var value:Int; public function new(value:Int):Void { this.value = value; } } function make():Box { return new Box(40); } function read(box:Box):Int { return box.value; } function fail():Int { throw new Box(1); } function main():Int { return read(make()); }");
 		var initial = compiler.compile("Main"),
-			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
+			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().toBytes(),
 				initial.artifact.hashLink().runtimeIdentity).unwrap();
 		var retained = loaded.retainObject(loaded.requireFunctionId("Main.make"));
 		var retirement = loaded.retirementStatus();
@@ -396,7 +396,7 @@ class HotReloadMain {
 		compiler.update("Main.hx",
 			"function value():Int { return 40; } function make():() -> Int { return value; } function main():Int { return value(); }");
 		var initial = compiler.compile("Main"),
-			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
+			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().toBytes(),
 				initial.artifact.hashLink().runtimeIdentity).unwrap();
 		var makeId = loaded.requireFunctionId("Main.make");
 		var initialClosure = loaded.retainClosure(makeId);
@@ -452,9 +452,9 @@ class HotReloadMain {
 				+ Std.random(1000000);
 		FileSystem.createDirectory(directory);
 		var prefix = directory + "/jit-support-lifetime";
-		File.saveBytes(prefix + "-owner.hl", ownerResult.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(prefix + "-owner.hl", ownerResult.artifact.hashLink().hashLinkBytes().toBytes());
 		File.saveBytes(prefix + "-owner.hli", ownerResult.artifact.hashLink().runtimeIdentity);
-		File.saveBytes(prefix + "-survivor.hl", survivorResult.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(prefix + "-survivor.hl", survivorResult.artifact.hashLink().hashLinkBytes().toBytes());
 		File.saveBytes(prefix + "-survivor.hli", survivorResult.artifact.hashLink().runtimeIdentity);
 		var status = Sys.command(test, [prefix + "-owner", prefix + "-survivor"]);
 		for (name in FileSystem.readDirectory(directory))
@@ -501,12 +501,12 @@ class HotReloadMain {
 				+ Std.random(1000000);
 		FileSystem.createDirectory(directory);
 		var prefix = directory + "/reload-patch";
-		File.saveBytes(prefix + "-initial.hl", initialResult.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(prefix + "-initial.hl", initialResult.artifact.hashLink().hashLinkBytes().toBytes());
 		File.saveBytes(prefix + "-initial.hli", initialResult.artifact.hashLink().runtimeIdentity);
-		File.saveBytes(prefix + "-reloaded.hl", reloadedResult.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(prefix + "-reloaded.hl", reloadedResult.artifact.hashLink().hashLinkBytes().toBytes());
 		File.saveBytes(prefix + "-reloaded.hli", reloadedResult.artifact.hashLink().runtimeIdentity);
 		File.saveBytes(prefix + "-patch.hlp", patchBytes);
-		File.saveBytes(prefix + "-failing.hl", failingResult.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(prefix + "-failing.hl", failingResult.artifact.hashLink().hashLinkBytes().toBytes());
 		File.saveBytes(prefix + "-failing.hli", failingResult.artifact.hashLink().runtimeIdentity);
 		var status = Sys.command(test, [
 			"--reload-patch",
@@ -526,7 +526,7 @@ class HotReloadMain {
 		var compiler = liveCompiler();
 		compiler.update("Main.hx", "function main():Int { return 42; }");
 		var result = compiler.compile("Main"),
-			bytes = result.artifact.hashLink().hashLinkBytes().flatten(),
+			bytes = result.artifact.hashLink().hashLinkBytes().toBytes(),
 			identity = result.artifact.hashLink().runtimeIdentity;
 		for (i in 0...100) {
 			runDisposableGeneration(bytes, identity);
@@ -558,11 +558,11 @@ class HotReloadMain {
 		// The identity names the initializer `__init`.
 		var identity = compiler.backend.hl.persistence.HlRuntimeIdentity.encode(moduleId, 1, true);
 		code.functionNames = ["other"];
-		if (!LoadedModule.load(HlWriter.encode(code).flatten(), identity).match(Err(BadFormat(_))))
+		if (!LoadedModule.load(HlWriter.encode(code), identity).match(Err(BadFormat(_))))
 			throw "runtime identity accepted an initializer the module does not have";
 		// A module whose initializer throws does not load: the runtime retires it once the initializer's frames are gone.
 		code.functionNames = ["__init"];
-		if (!LoadedModule.load(HlWriter.encode(code).flatten(), identity).match(Err(BadFormat(_))))
+		if (!LoadedModule.load(HlWriter.encode(code), identity).match(Err(BadFormat(_))))
 			throw "throwing module initializer unexpectedly loaded";
 	}
 
@@ -594,7 +594,7 @@ class HotReloadMain {
 		var compiler = liveCompiler();
 		compiler.update("Main.hx", unused);
 		var first = compiler.compile("Main");
-		var loaded = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+		var loaded = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().toBytes(),
 			first.artifact.hashLink().runtimeIdentity).unwrap();
 		if (!first.artifact.hashLink().functionIndices.exists("Spare.read")
 			|| !first.artifact.hashLink().functionIndices.exists("Spare.more"))
@@ -623,7 +623,7 @@ class HotReloadMain {
 				"class Odd { public function new() {} public function toString():String return \"boom\"; } "
 				+ 'function fail():Int { throw $thrown; } function main():Int { return fail(); }');
 			var result = compiler.compile("Main").artifact.hashLink(),
-				loaded = LoadedModule.load(result.hashLinkBytes().flatten(), result.runtimeIdentity).unwrap(),
+				loaded = LoadedModule.load(result.hashLinkBytes().toBytes(), result.runtimeIdentity).unwrap(),
 				text = "";
 			try
 				loaded.callInt(loaded.requireFunctionId("Main.fail"))
@@ -647,7 +647,7 @@ class HotReloadMain {
 		compiler.update("Shift.hx", shift);
 		compiler.update("Main.hx", "function main():Int { return Shift.line(); }");
 		var first = compiler.compile("Main"),
-			loaded = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+			loaded = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().toBytes(),
 				first.artifact.hashLink().runtimeIdentity).unwrap();
 		function expectLine(expected:Int, step:String):Void {
 			var line = loaded.callInt(loaded.requireFunctionId("Main.main"));
@@ -689,7 +689,7 @@ class HotReloadMain {
 			program("if (Keep.shape == null) Keep.shape = new Shape(); return Keep.shape.area();"));
 		var first = compiler.compile("Main"),
 			hashLink = first.artifact.hashLink(),
-			loaded = LoadedModule.load(hashLink.hashLinkBytes().flatten(), hashLink.runtimeIdentity).unwrap(),
+			loaded = LoadedModule.load(hashLink.hashLinkBytes().toBytes(), hashLink.runtimeIdentity).unwrap(),
 			main = loaded.requireFunctionId("Main.main"),
 			areaSlot = hashLink.functionIndices.get("Shape.area");
 		if (hashLink.functionIndices.exists("std.text.Format.hex"))
@@ -792,7 +792,7 @@ class HotReloadMain {
 			var compiler = liveCompiler();
 			compiler.update("Main.hx", fixture.before);
 			var initial = compiler.compile("Main");
-			var loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
+			var loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().toBytes(),
 				initial.artifact.hashLink().runtimeIdentity).unwrap(),
 				mainId = loaded.requireFunctionId("Main.main");
 			compiler.update("Main.hx", fixture.after);
@@ -814,7 +814,7 @@ class HotReloadMain {
 		compiler.update("Main.hx",
 			"function helper():Int { return 1; } function main():Int { return 40 + helper() - 1; }");
 		var initial = compiler.compile("Main"),
-			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
+			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().toBytes(),
 				initial.artifact.hashLink().runtimeIdentity).unwrap(),
 			runningMain = loaded.requireFunctionId("Main.main");
 		compiler.acknowledgePublication(initial.revision);
@@ -934,7 +934,7 @@ class HotReloadMain {
 		}
 		compiler.update("Main.hx", source(0));
 		var initial = compiler.compile("Main"),
-			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
+			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().toBytes(),
 				initial.artifact.hashLink().runtimeIdentity).unwrap(),
 			mainId = loaded.requireFunctionId("Main.main"),
 			capacity = loaded.stats().typeCapacity,
@@ -966,7 +966,7 @@ class HotReloadMain {
 			return 'function main():Int { var f:Float = ${step}.25; var s = "symbol-$step"; return (f > $step ? $step : 0) + s.length + ${1000 + step}; }';
 		compiler.update("Main.hx", source(0));
 		var initial = compiler.compile("Main"),
-			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
+			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().toBytes(),
 				initial.artifact.hashLink().runtimeIdentity).unwrap(),
 			mainId = loaded.requireFunctionId("Main.main"),
 			revision = initial.revision;

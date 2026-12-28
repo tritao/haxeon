@@ -24,7 +24,7 @@ class LiveCallerPatchMain {
 			"class Other {\n  public static function twice(v:Int):Int return Main.scale(v) + Main.scale(v);\n}\n");
 		compiler.update("Main.hx", source(0));
 		var build = compiler.compile("Main"),
-			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().toBytes(),
 				build.artifact.hashLink().runtimeIdentity).unwrap(),
 			mainId = live.requireFunctionId("Main.main");
 		// twice(5) = 10 + 10, scale(1) = 2.
@@ -128,7 +128,7 @@ class LiveCallerPatchMain {
 
 	static function fresh(build:Dynamic):Int {
 		var module =
-			LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(build.artifact)).flatten(),
+			LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(build.artifact)).toBytes(),
 			BackendArtifacts.hashLink(build.artifact).runtimeIdentity).unwrap();
 		var value = module.callInt(module.requireFunctionId("Main.main"));
 		module.dispose();

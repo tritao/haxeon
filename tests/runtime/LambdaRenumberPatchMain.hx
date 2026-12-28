@@ -160,7 +160,7 @@ class LambdaRenumberPatchMain {
 		compiler.livePatching = true;
 		compiler.update("Main.hx", source);
 		var build = compiler.compile("Main");
-		var live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+		var live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().toBytes(),
 			build.artifact.hashLink().runtimeIdentity).unwrap();
 		var session = {
 			compiler: compiler,
@@ -192,7 +192,7 @@ class LambdaRenumberPatchMain {
 		var now = session.live.callInt(session.mainId);
 		if (now != stored)
 			throw '$label: stored handlers return $now instead of $stored';
-		var clean = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
+		var clean = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().toBytes(),
 			changed.artifact.hashLink().runtimeIdentity).unwrap();
 		var value = clean.callInt(clean.requireFunctionId("Main.main"));
 		clean.dispose();

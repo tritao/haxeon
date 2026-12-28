@@ -1,4 +1,8 @@
-package portable;
+package runtime;
+
+#if wasm
+#error "runtime.ProcessDebug is not available on Wasm: it debugs native processes"
+#end
 
 import haxe.io.Bytes;
 

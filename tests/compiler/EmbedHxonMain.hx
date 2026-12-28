@@ -209,7 +209,7 @@ class EmbedHxonMain {
 		var hlResult = hlCompiler.compile("Main");
 		var exit = GeneratedProgramRunner.exitCode(hlResult);
 		expect(exit == 42, 'Embed.hxon HashLink test failed with exit code $exit');
-		var hlBytes = hlResult.artifact.hashLink().sections.flatten();
+		var hlBytes = hlResult.artifact.hashLink().sections.toBytes();
 		assertNoRawHxon(hlBytes, "HashLink");
 
 		// Wasm-GC compilation + zero-raw-HXON verification

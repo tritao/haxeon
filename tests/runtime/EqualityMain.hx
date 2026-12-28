@@ -47,6 +47,6 @@ function main():Int {
   if (Hashing.hash(new Point(0.0, 2.0)) != Hashing.hash(new Point(-0.0, 2.0))) return 11;
   return 42;
 }');
-		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

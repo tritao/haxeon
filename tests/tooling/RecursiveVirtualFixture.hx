@@ -17,6 +17,6 @@ class RecursiveVirtualFixture {
 		code.types = [Simple(HlType.I32), Virtual(0, [{name: 1, type: 1}]), Function([], 0)];
 		var operations:Array<HlInstruction> = [LoadInt(0, 0), Return(0)];
 		code.functions = [new HlFunction(2, 0, [0], operations, null)];
-		File.saveBytes(Sys.args()[0], HlWriter.encode(code).flatten());
+		File.saveBytes(Sys.args()[0], HlWriter.encode(code));
 	}
 }

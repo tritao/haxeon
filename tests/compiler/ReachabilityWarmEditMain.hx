@@ -172,8 +172,8 @@ class ReachabilityWarmEditMain {
 				var before = session.state.queries.revision,
 					warm = session.compile("Main"),
 					fresh = newCompiler(files, false).compile("Main");
-				var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-					freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+				var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+					freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				for (key in [IrEntryPrune.DISPATCH_LIVENESS, IrEntryPrune.PRUNE_LIVENESS]) {
@@ -287,8 +287,8 @@ class ReachabilityWarmEditMain {
 				throw '$label: the session keeps no record of what gave each edge first';
 			files.set(path, text);
 			session.update(path, text);
-			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 			if (warm.compare(fresh) != 0)
 				throw '$label: the warm module differs from a fresh one';
 			var after = [
@@ -338,8 +338,8 @@ class ReachabilityWarmEditMain {
 				ran = [for (walk in walks) walk.of(memos).walkCount];
 			files.set("Used.hx", text);
 			session.update("Used.hx", text);
-			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 			if (warm.compare(fresh) != 0)
 				throw '$label: the warm module differs from a fresh one';
 			for (index in 0...walks.length) {
@@ -371,8 +371,8 @@ class ReachabilityWarmEditMain {
 			text = StringTools.replace(text, from, to);
 			files.set("Shapes.hx", text);
 			session.update("Shapes.hx", text);
-			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 			if (warm.compare(fresh) != 0)
 				throw '$label: the warm module differs from a fresh one';
 			// A record made again is a walk afresh.
@@ -424,8 +424,8 @@ class ReachabilityWarmEditMain {
 				text = base(inBase, inSub, inIdle);
 			files.set("Base.hx", text);
 			session.update("Base.hx", text);
-			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 			if (warm.compare(fresh) != 0)
 				throw '$label: the warm module differs from a fresh one';
 			for (index in 0...walks.length) {
@@ -464,8 +464,8 @@ class ReachabilityWarmEditMain {
 					'class Shapes { var x:Null<Int>; $field');
 			files.set("Shapes.hx", text);
 			session.update("Shapes.hx", text);
-			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 			if (warm.compare(fresh) != 0)
 				throw '$label: the warm module differs from a fresh one';
 			if (step.growCount - grew != grown || step.walkCount - ran != walked)
@@ -507,8 +507,8 @@ class ReachabilityWarmEditMain {
 				eligBefore = eligibility.walkCount;
 			files.set("Main.hx", mainText);
 			session.update("Main.hx", mainText);
-			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 			if (warm.compare(fresh) != 0)
 				throw '$label: the warm module differs from a fresh one';
 			if (allInert) {
@@ -548,7 +548,7 @@ class ReachabilityWarmEditMain {
 	static function demandIrGeneration(check:Bool):Void {
 		var files = initialSources(),
 			session = newCompiler(files, check),
-			coldBytes = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			coldBytes = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		if (session.state.lastBuild.demandSkipped <= 0 || session.state.lastBuild.demandLowered <= 0)
 			throw 'demand-ir${check ? ", checked" : ""}: expected positive demandSkipped/demandLowered on cold build';
 		var usedMod = session.state.modules.get("Used");
@@ -569,7 +569,7 @@ class ReachabilityWarmEditMain {
 		oneShot.addSourceRoot("stdlib");
 		for (path => text in files)
 			oneShot.update(path, text);
-		var oneShotBytes = oneShot.compile("Main", null, false).artifact.hashLink().hashLinkBytes().flatten();
+		var oneShotBytes = oneShot.compile("Main", null, false).artifact.hashLink().hashLinkBytes().toBytes();
 		if (oneShot.state.lastBuild.demandSkipped <= 0)
 			throw "demand-ir: one-shot build should skip unreached functions";
 		if (coldBytes.compare(oneShotBytes) != 0)
@@ -580,14 +580,14 @@ class ReachabilityWarmEditMain {
 		files.set("Used.hx", editedUsed);
 		session.update("Used.hx", editedUsed);
 		var bodyResult = session.compile("Main"),
-			bodyBytes = bodyResult.artifact.hashLink().hashLinkBytes().flatten();
+			bodyBytes = bodyResult.artifact.hashLink().hashLinkBytes().toBytes();
 		if (bodyResult.metrics.regeneratedFunctions != 1 || session.state.lastBuild.demandLowered > 2)
 			throw 'demand-ir${check ? ", checked" : ""}: warm body edit regenerated ${bodyResult.metrics.regeneratedFunctions} and lowered ${session.state.lastBuild.demandLowered} functions';
 		var usedAfterBody = session.state.modules.get("Used");
 		var threeAfterBody = usedAfterBody == null ? null : usedAfterBody.units.get("Used.three");
 		if (threeAfterBody == null || threeAfterBody.ir != null || !threeAfterBody.irDeferred)
 			throw 'demand-ir${check ? ", checked" : ""}: warm body edit should keep Used.three deferred';
-		var freshBody = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var freshBody = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		if (bodyBytes.compare(freshBody) != 0)
 			throw 'demand-ir${check ? ", checked" : ""}: warm body edit differs from fresh build';
 
@@ -596,14 +596,14 @@ class ReachabilityWarmEditMain {
 		files.set("Main.hx", callThree);
 		session.update("Main.hx", callThree);
 		var reachResult = session.compile("Main"),
-			reachBytes = reachResult.artifact.hashLink().hashLinkBytes().flatten();
+			reachBytes = reachResult.artifact.hashLink().hashLinkBytes().toBytes();
 		if (reachResult.metrics.retypedFunctions != 1)
 			throw 'demand-ir${check ? ", checked" : ""}: reaching deferred Used.three retyped ${reachResult.metrics.retypedFunctions} functions, expected 1 (Main.main only)';
 		var usedAfterReach = session.state.modules.get("Used");
 		var threeAfterReach = usedAfterReach == null ? null : usedAfterReach.units.get("Used.three");
 		if (threeAfterReach == null || threeAfterReach.ir == null || threeAfterReach.irDeferred)
 			throw 'demand-ir${check ? ", checked" : ""}: Used.three should now have IR and no longer be deferred';
-		var freshReach = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var freshReach = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		if (reachBytes.compare(freshReach) != 0)
 			throw 'demand-ir${check ? ", checked" : ""}: reaching deferred function differs from fresh build';
 
@@ -645,7 +645,7 @@ class ReachabilityWarmEditMain {
 				=> "class Main {\n\tstatic function unused(g:Ghost):Int return g == null ? 0 : 1;\n\tstatic function main():Int { var x:Dynamic = 1; return '$x'.length; }\n}\n"
 		];
 		var stubCold = newCompiler(stubFiles, check);
-		var stubColdBytes = stubCold.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var stubColdBytes = stubCold.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		var ghostMod = stubCold.state.modules.get("Ghost");
 		var detailUnit = ghostMod == null ? null : ghostMod.units.get("Ghost.detail");
 		if (detailUnit == null || detailUnit.ir != null || !detailUnit.irDeferred)
@@ -660,7 +660,7 @@ class ReachabilityWarmEditMain {
 			stubRestart.update(path, text);
 		if (!stubRestart.storeLoaded)
 			throw 'demand-ir stub restart${check ? ", checked" : ""}: query store failed to load';
-		var stubRestartBytes = stubRestart.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var stubRestartBytes = stubRestart.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		if (stubColdBytes.compare(stubRestartBytes) != 0)
 			throw 'demand-ir stub restart${check ? ", checked" : ""}: restarted build differs from cold build';
 	}
@@ -697,8 +697,8 @@ class ReachabilityWarmEditMain {
 			"public var x:Int = 1;\n\tpublic var y:Int = 2;");
 		files.set("WireNested.hx", editedNested);
 		session.update("WireNested.hx", editedNested);
-		var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
-		var fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
+		var fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		if (warm.compare(fresh) != 0)
 			throw 'wire-array-anon${check ? ", checked" : ""}: warm edit (nested class field) differs from fresh';
 
@@ -722,8 +722,8 @@ class ReachabilityWarmEditMain {
 		var editedMain = StringTools.replace(mainWireSource, "d.length + d[0].n.x", "d.length + d[0].n.x + 0");
 		files.set("Main.hx", editedMain);
 		session.update("Main.hx", editedMain);
-		var recovered = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
-		var freshRecovered = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var recovered = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
+		var freshRecovered = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		if (recovered.compare(freshRecovered) != 0)
 			throw 'wire-array-anon${check ? ", checked" : ""}: kept array decoder recovery differs from fresh';
 
@@ -783,9 +783,9 @@ class ReachabilityWarmEditMain {
 		consumer.addSourceRoot("stdlib");
 		for (path => text in unitFiles)
 			consumer.update(path, text);
-		var consumerBytes = consumer.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var consumerBytes = consumer.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		var freshUnitBytes = newCompiler(unitFiles,
-			false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		if (consumerBytes.compare(freshUnitBytes) != 0)
 			throw 'wire-array-anon${check ? ", checked" : ""}: unit-seeded build differs from fresh';
 
@@ -906,8 +906,8 @@ class ReachabilityWarmEditMain {
 			var before = inlining.tarjanRuns;
 			files.set(path, text);
 			session.update(path, text);
-			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-				fresh = newInliningCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+				fresh = newInliningCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 			if (warm.compare(fresh) != 0)
 				throw 'inliner-components, $label: the warm module differs from a fresh one';
 			if (inlining.tarjanRuns - before != expectedTarjan)
@@ -944,9 +944,9 @@ class ReachabilityWarmEditMain {
 			var before = scope.programUnits?.givers;
 			files.set("Limits.hx", text);
 			session.update("Limits.hx", text);
-			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
 				fresh = newCompiler(files, false).compile("Main");
-			if (warm.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+			if (warm.compare(fresh.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 				throw 'constants, $label: the warm module differs from a fresh one';
 			if (GeneratedProgramRunner.exitCode(fresh) != exit)
 				throw 'constants, $label: the program does not return $exit';
@@ -981,8 +981,8 @@ class ReachabilityWarmEditMain {
 			var before = scope.programUnits?.givers;
 			files.set(path, text);
 			session.update(path, text);
-			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 			if (warm.compare(fresh) != 0)
 				throw '$label: the warm module differs from a fresh one';
 			var after = scope.programUnits?.givers;

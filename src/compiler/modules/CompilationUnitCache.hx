@@ -1,13 +1,13 @@
 package compiler.modules;
 
+import compiler.core.WideDigest;
 import compiler.modules.CompilationUnitArtifact.CompilationUnitHeader;
 import compiler.modules.CompilationUnitArtifact.CompilationUnitInterface;
 import compiler.modules.CompilationUnitArtifact.NamedBlob;
 import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDigest;
 import haxe.io.Path;
-import portable.WideDigest;
-import portable.io.Directories;
+import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -243,14 +243,14 @@ class CompilationUnitCache {
 	public function store(artifact:CompilationUnitArtifact):String {
 		var finalPath = artifactPath(artifact.header.unitName, artifact.header.cacheKey);
 		var dir = Path.directory(finalPath);
-		Directories.ensure(dir);
+		Files.createDirectory(dir).unwrap();
 
 		var encoded = CompilationUnitCodec.encodeSegments(artifact);
 		var tempPath = finalPath + '.tmp.${Std.random(1000000000)}.${Std.random(1000000000)}';
 		try {
 			var output = File.write(tempPath, true);
 			try {
-				encoded.writeTo(output);
+				compiler.core.SegmentedOutput.write(encoded, output);
 			} catch (error:haxe.Exception) {
 				output.close();
 				throw error;

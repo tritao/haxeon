@@ -18,13 +18,9 @@ The pinned upstream version and every imported file are recorded in
 license notices. Keep local compatibility edits small and document them next
 to the source entry.
 
-The part of the standard library the compiler is built from lives in
-`lib/portable` and is registered beside this directory: `portable.io`, and `portable.toml` (TOML 1.0 documents, read into the values
-`haxe.Json.parse` gives and written back).
-
 When embedding the compiler, pass this directory to its constructor
 (`new Compiler("stdlib")` from the checkout root). It registers the standard
-and portable libraries; use `addSourceRoot` for application sources. Modules are
+library; use `addSourceRoot` for application sources. Modules are
 then discovered from their imports and type references, loaded only when they
 enter the reachable dependency graph, and retained in the compiler's module
 cache. Explicitly supplied modules take precedence over files in source roots.

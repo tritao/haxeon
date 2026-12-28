@@ -6,8 +6,8 @@ import haxe.crypto.Sha256;
 import haxe.io.Path;
 import platform.ProcessRunner;
 import platform.UserCache;
-import portable.io.Directories;
-import portable.io.FileTree;
+import std.fs.Files;
+import std.fs.FileTree;
 import project.ManifestSchema;
 import project.ManifestSchema.ManifestObject;
 import sys.FileSystem;
@@ -46,7 +46,7 @@ class ArtifactCache {
 					|| Sha256.make(File.getBytes(source)).toHex() != cached.checksum)
 					throw new InternalError("invalid cached output");
 				var temp = AtomicFile.uniqueTemp(action.outputs[index], 'haxeon-cache-$index');
-				Directories.ensure(Path.directory(temp));
+				Files.createDirectory(Path.directory(temp)).unwrap();
 				File.copy(source, temp);
 				temporary.push(temp);
 			}
@@ -77,7 +77,7 @@ class ArtifactCache {
 			return;
 		var temporary = AtomicFile.uniqueTemp(Path.join([cacheRoot, '.artifact-$key']), "tmp");
 		try {
-			Directories.ensure(temporary);
+			Files.createDirectory(temporary).unwrap();
 			var outputs:Array<CachedOutput> = [];
 			for (index in 0...action.outputs.length) {
 				var output = action.outputs[index],
@@ -92,14 +92,14 @@ class ArtifactCache {
 			}
 			AtomicFile.writeText(Path.join([temporary, "manifest.json"]),
 				Json.stringify({version: 2, outputs: outputs}) + "\n");
-			Directories.ensure(cacheRoot);
+			Files.createDirectory(cacheRoot).unwrap();
 			if (!FileSystem.exists(directory))
 				FileSystem.rename(temporary, directory);
 			else
-				FileTree.remove(temporary);
+				FileTree.removeAll(temporary).unwrap();
 		} catch (_:haxe.Exception) {
 			if (FileSystem.exists(temporary))
-				FileTree.remove(temporary);
+				FileTree.removeAll(temporary).unwrap();
 		}
 	}
 

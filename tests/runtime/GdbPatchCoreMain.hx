@@ -12,7 +12,7 @@ class GdbPatchCoreMain {
 		compiler.update("CrashPoint.hx", "function run():Int { PatchCrash.fault(0); return 42; }");
 		compiler.update("Main.hx", "function main():Int { return CrashPoint.run(); }");
 		var initial = compiler.compile("Main"),
-			live = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().toBytes(),
 				initial.artifact.hashLink().runtimeIdentity).unwrap(),
 			runId = live.requireFunctionId("CrashPoint.run");
 		if (live.callInt(runId) != 42)

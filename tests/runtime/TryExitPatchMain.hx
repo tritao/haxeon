@@ -16,7 +16,7 @@ class TryExitPatchMain {
 			+ "; } } function main():Int { var first = Gate.pick(); Gate.open = false; return first * 100 + Gate.pick(); }";
 		compiler.update("Main.hx", program(1, 2));
 		var first = compiler.compile("Main"),
-			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().toBytes(),
 				first.artifact.hashLink().runtimeIdentity).unwrap(),
 			mainId = live.requireFunctionId("Main.main");
 		if (live.callInt(mainId) != 102)

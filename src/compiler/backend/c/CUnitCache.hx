@@ -5,6 +5,7 @@ import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.lower.HlLoweringDecisions;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
+import compiler.core.WideDigest;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -14,7 +15,6 @@ import compiler.query.StoredBackendUnits;
 import haxe.io.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
-import portable.WideDigest;
 
 /** Decoded payload of one cached HLC lowered function unit. Its C text stays where it is stored: `textLength` bytes of `bytes`. */
 typedef HlcCachedUnit = {

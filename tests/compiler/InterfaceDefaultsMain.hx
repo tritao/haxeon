@@ -246,7 +246,7 @@ function main():Int {
 
 	static function execute(result:CompileResult, expected:Int):Void {
 		var path = "out/interface-defaults.hl";
-		File.saveBytes(path, result.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(path, result.artifact.hashLink().hashLinkBytes().toBytes());
 		var child = new sys.io.Process(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]);
 		var output = child.stdout.readAll().toString() + child.stderr.readAll().toString();
 		var status = child.exitCode();

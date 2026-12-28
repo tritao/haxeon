@@ -18,7 +18,7 @@ class LiveOptionalScalarMain {
 			compiler.options = new CompileOptions({inlining: inlining});
 			compiler.update("Main.hx", source(1));
 			var first = compiler.compile("Main"),
-				live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+				live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().toBytes(),
 					first.artifact.hashLink().runtimeIdentity).unwrap(),
 				id = live.requireFunctionId("Main.main");
 			if (live.callInt(id) != 41) throw "initial optional scalar call failed";

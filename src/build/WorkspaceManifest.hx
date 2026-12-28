@@ -4,8 +4,7 @@ import compiler.core.InternalError;
 import compiler.core.UsageError;
 import haxe.Json;
 import haxe.io.Path;
-import portable.toml.TomlParser;
-import portable.toml.TomlPrinter;
+import compiler.core.TomlDocument;
 import project.ManifestSchema;
 import project.ManifestSchema.ManifestObject;
 import project.PackageManifest;
@@ -404,7 +403,7 @@ class WorkspaceManifest {
 	/** The objects and arrays a workspace file holds: TOML for a `.toml` file, else JSON. */
 	public static function decode(path:String, content:String):Dynamic {
 		try {
-			return isToml(path) ? TomlParser.parse(content) : Json.parse(content);
+			return isToml(path) ? TomlDocument.parse(content) : Json.parse(content);
 		} catch (error:haxe.Exception) {
 			throw new InternalError('Invalid workspace file $path: $error');
 		}
@@ -412,7 +411,7 @@ class WorkspaceManifest {
 
 	/** A workspace manifest's objects as `*.workspace.toml` text. */
 	public static function toToml(raw:Dynamic):String
-		return TomlPrinter.print(raw, FIELD_ORDER);
+		return TomlDocument.print(raw, FIELD_ORDER);
 
 	/**
 	 * The `*.workspace.toml` that says what the `*.workspace.json` at `path` says. Checks that the schema is valid, the printed
@@ -421,7 +420,7 @@ class WorkspaceManifest {
 	public static function migrateToToml(path:String, content:String):String {
 		parse(path, content, false);
 		var raw = decode(path, content), text = toToml(raw), tomlPath = Path.withExtension(path, "toml");
-		if (!ManifestSchema.sameValue(raw, TomlParser.parse(text)))
+		if (!ManifestSchema.sameValue(raw, TomlDocument.parse(text)))
 			throw new InternalError('$path cannot be written as TOML without changing it');
 		parse(tomlPath, text, false);
 		return text;

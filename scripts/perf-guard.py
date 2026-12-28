@@ -144,7 +144,7 @@ CODEGEN_BASELINE = os.path.join(ROOT, "tests", "perf", "codegen-baseline.json")
 SMALL_PROJECT = os.path.join(ROOT, "tests", "perf", "small-project")
 CODEGEN_DIR = os.path.join(ROOT, "tests", "perf", "codegen")
 ALL_PARTS = ("self-compile", "incremental", "incremental-scenarios", "small-project", "live", "lsp", "codegen")
-SOURCE_ROOTS = ["src", "lib/portable", "stdlib"]
+SOURCE_ROOTS = ["src", "stdlib"]
 # What the frozen input pins: the program compiled, `src` and the libraries under `lib`. The standard library ships with the compiler,
 # which names its declarations (the runtime's ABI), so it comes from the checkout; a pinned copy would break with the first change
 # that couples the two.
@@ -311,6 +311,8 @@ def program_roots(tree):
     """The source roots of the frozen input at `tree`: `src` and each library under `lib`, as the input's revision lays them out,
     which the checkout's own layout (SOURCE_ROOTS) may have moved on from."""
     libraries = os.path.join(tree, "lib")
+    if not os.path.isdir(libraries):
+        return [os.path.join(tree, "src")]
     return [os.path.join(tree, "src")] + [os.path.join(libraries, name) for name in sorted(os.listdir(libraries))
                                           if os.path.isdir(os.path.join(libraries, name))]
 

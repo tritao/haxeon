@@ -45,7 +45,7 @@ class ProcessOutputCapture {
 			stderrError:Null<haxe.Exception> = null;
 
 		Thread.create(() -> {
-			portable.CurrentThread.setName("haxeon.capture.stdout");
+			std.thread.Thread.nameCurrent("haxeon.capture.stdout");
 			try
 				stdoutBytes = process.stdout.readAll()
 			catch (error:haxe.Exception) {
@@ -55,7 +55,7 @@ class ProcessOutputCapture {
 			stdoutDone.release();
 		});
 		Thread.create(() -> {
-			portable.CurrentThread.setName("haxeon.capture.stderr");
+			std.thread.Thread.nameCurrent("haxeon.capture.stderr");
 			try
 				stderrResult = read(process.stderr, stderrLimit)
 			catch (error:haxe.Exception) {

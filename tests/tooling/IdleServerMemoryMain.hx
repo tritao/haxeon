@@ -1,7 +1,7 @@
 import compiler.core.Parallel;
 import compiler.driver.ProcessMemory;
 import haxe.io.Bytes;
-import portable.Collector;
+import std.memory.Collector;
 
 /**
  * An idle compile server gives back what its pause's own work left (`ProcessMemory.whileIdle`). Writing the query store runs on the
@@ -18,11 +18,11 @@ class IdleServerMemoryMain {
 		var sum = work();
 		if (sum != BLOCKS)
 			throw new haxe.Exception('the pool ran $sum of $BLOCKS pieces');
-		var during = Collector.heapBytes() - before;
+		var during = (Collector.heapBytes() - before).toFloat();
 		if (during < BLOCKS * BLOCK_BYTES / 2)
 			throw new haxe.Exception('the job held only $during bytes, too few to tell');
 		ProcessMemory.whileIdle();
-		var kept = Collector.heapBytes() - before;
+		var kept = (Collector.heapBytes() - before).toFloat();
 		if (kept > BLOCKS * BLOCK_BYTES / 4)
 			throw new haxe.Exception('an idle server keeps ${Math.round(kept / BLOCK_BYTES)} MB of a finished ${BLOCKS} MB job');
 		Sys.println("idle server memory: OK");

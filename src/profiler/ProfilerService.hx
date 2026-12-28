@@ -221,7 +221,7 @@ class ProfilerService {
 			return;
 		workerStarted = true;
 		Thread.create(() -> {
-			portable.CurrentThread.setName("haxeon.profiler");
+			std.thread.Thread.nameCurrent("haxeon.profiler");
 			run();
 		});
 	}

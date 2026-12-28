@@ -2,7 +2,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.NullSafetyRule;
 import compiler.core.Diagnostic;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -148,7 +148,7 @@ class NullSafetyMain {
 			[new NullSafetyRule("probe", Off)], null, library);
 		File.saveContent(library + "/probe/Lib.hx", "package probe;\n@:nullSafety(Off) " + helper);
 		expectFindings("std's own Off metadata", callsProbe, [], null, null, library);
-		FileTree.remove(library);
+		FileTree.removeAll(library).unwrap();
 		expectFindings("Off metadata under a rule", "@:nullSafety(Off) " + unchecked, [],
 			[new NullSafetyRule("", Strict)]);
 		// Loose cannot lower Strict: a call still forgets the field's narrowing.

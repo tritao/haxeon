@@ -1,6 +1,6 @@
 package compiler.query;
 
-import portable.WideDigest;
+import compiler.core.WideDigest;
 
 /**
  * Numbers kept by the 128-bit digest of what they stand for (`WideDigest`), which is not kept: an open-addressed table over flat

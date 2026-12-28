@@ -44,8 +44,6 @@ import compiler.query.QueryKind.QueryRead;
 import compiler.query.WrittenQueryKind;
 import compiler.ir.reuse.IrStageMemos.IrStepKey;
 
-using portable.Arena;
-
 /**
  * A function's inlined form as the inliner's kind keeps it (`IrInlineQueries.forms`): no body when no caller may splice it, and
  * its function's body, not one of its own, when inlining left the function as it was.
@@ -4551,7 +4549,7 @@ class IrCallEdges {
 		// The sites, at most one a row, copied out at their number.
 		var arena = IrScratchArena.worker(),
 			mark = arena.save(),
-			sites = arena.allocInts(body.rowLimit()),
+			sites = arena.alloc<Int>(body.rowLimit()),
 			siteCount = 0,
 			receivers:Null<Array<IrType>> = null,
 			methods:Null<Array<String>> = null;

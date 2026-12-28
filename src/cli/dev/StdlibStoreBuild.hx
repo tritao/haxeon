@@ -6,8 +6,8 @@ import build.HashLinkPath;
 import build.execution.CompilerClient;
 import compiler.core.InternalError;
 import haxe.io.Path;
-import portable.io.Directories;
-import portable.io.FileTree;
+import std.fs.Files;
+import std.fs.FileTree;
 import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
@@ -186,19 +186,19 @@ class StdlibStoreBuild {
 			startedAt = Sys.time();
 
 		try {
-			Directories.ensure(workDir);
+			Files.createDirectory(workDir).unwrap();
 			File.saveContent(seedSource, SEED_SOURCE);
-			Directories.ensure(Path.directory(options.output));
-			FileTree.removeQuietly(stagingOutput);
-			Directories.ensure(stagingOutput);
+			Files.createDirectory(Path.directory(options.output)).unwrap();
+			_ = FileTree.removeAll(stagingOutput);
+			Files.createDirectory(stagingOutput).unwrap();
 			for (target in options.targets) {
 				for (buildMode in options.buildModes) {
 					var pairStartedAt = Sys.time();
 					// Stage each (target, buildMode) pair into its own unit cache directory before merging into
 					// `stagingOutput` so per-unit cache pruning (DEFAULT_MAX_ENTRIES_PER_UNIT) never evicts earlier pairs.
 					var pairUnitCache = Path.join([workDir, 'unit-cache-$target-$buildMode']);
-					FileTree.removeQuietly(pairUnitCache);
-					Directories.ensure(pairUnitCache);
+					_ = FileTree.removeAll(pairUnitCache);
+					Files.createDirectory(pairUnitCache).unwrap();
 					var compileArgs = seedCompileArguments(target, buildMode, workDir, stdlib, pairUnitCache,
 						seedSource);
 					var status = CompilerClient.runOneShotServer(vm, sources, compileArgs, workDir,
@@ -206,25 +206,25 @@ class StdlibStoreBuild {
 						CompilerClient.runtimeLibraryEnvironment(sdk), () -> 1),
 						null, true);
 					if (status != 0) {
-						FileTree.removeQuietly(stagingOutput);
-						FileTree.removeQuietly(workDir);
+						_ = FileTree.removeAll(stagingOutput);
+						_ = FileTree.removeAll(workDir);
 						return status;
 					}
 					mergeUnitCache(pairUnitCache, stagingOutput);
-					FileTree.removeQuietly(pairUnitCache);
+					_ = FileTree.removeAll(pairUnitCache);
 					var elapsedMs = Math.round((Sys.time() - pairStartedAt) * 1000);
 					Sys.println('  seeded $target ($buildMode) in ${elapsedMs} ms');
 				}
 			}
-			FileTree.removeQuietly(options.output);
+			_ = FileTree.removeAll(options.output);
 			FileSystem.rename(stagingOutput, options.output);
-			FileTree.removeQuietly(workDir);
+			_ = FileTree.removeAll(workDir);
 			var totalMs = Math.round((Sys.time() - startedAt) * 1000);
 			Sys.println('Built stdlib unit cache in ${options.output} (targets=${options.targets.join(",")}, build-modes=${options.buildModes.join(",")}, ${totalMs} ms)');
 			return 0;
 		} catch (error:haxe.Exception) {
-			FileTree.removeQuietly(stagingOutput);
-			FileTree.removeQuietly(workDir);
+			_ = FileTree.removeAll(stagingOutput);
+			_ = FileTree.removeAll(workDir);
 			throw error;
 		}
 	}
@@ -237,7 +237,7 @@ class StdlibStoreBuild {
 			if (!FileSystem.isDirectory(srcUnit))
 				continue;
 			var dstUnit = Path.join([destinationRoot, unitDir]);
-			Directories.ensure(dstUnit);
+			Files.createDirectory(dstUnit).unwrap();
 			for (entry in FileSystem.readDirectory(srcUnit)) {
 				var srcFile = Path.join([srcUnit, entry]);
 				if (FileSystem.isDirectory(srcFile))

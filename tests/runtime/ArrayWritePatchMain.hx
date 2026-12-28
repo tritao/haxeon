@@ -15,7 +15,7 @@ class ArrayWritePatchMain {
 			+ "; return slots[1] + slots.length; } } function main():Int { return Slots.run(); }";
 		compiler.update("Main.hx", program(9));
 		var first = compiler.compile("Main"),
-			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().toBytes(),
 				first.artifact.hashLink().runtimeIdentity).unwrap(),
 			mainId = live.requireFunctionId("Main.main");
 		if (live.callInt(mainId) != 12)
@@ -37,7 +37,7 @@ class ArrayWritePatchMain {
 			(value:Int) -> 'import std.bytes.Bytes; function main():Int {var a=[0,0,0];a.resize(0);var b=Bytes.alloc(1);a.push($value);b.set(0,a[0]);return b.get(0);}';
 		fastCompiler.update("Main.hx", fastProgram(9));
 		var initialFast = fastCompiler.compile("Main");
-		var fastLive = LoadedModule.load(initialFast.artifact.hashLink().hashLinkBytes().flatten(),
+		var fastLive = LoadedModule.load(initialFast.artifact.hashLink().hashLinkBytes().toBytes(),
 			initialFast.artifact.hashLink().runtimeIdentity).unwrap();
 		var fastMain = fastLive.requireFunctionId("Main.main");
 		if (fastLive.callInt(fastMain) != 9)

@@ -20,7 +20,7 @@ import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
 import haxe.Json;
 import haxe.io.Path;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import workspace.FileUri;
 
 class BlockingLanguageService extends LanguageService {
@@ -502,7 +502,7 @@ class LspProtocolMain {
 			"watchProtocol.project.configurationFor(Path.join([alternateRoot, \"Alternate.hx\"]))").file
 			!= secondConfigPath)
 			throw "explicit Haxe build selection did not override path ownership";
-		FileTree.remove(watchRoot);
+		FileTree.removeAll(watchRoot).unwrap();
 		var folderRoot = Path.join([temporaryRoot, "haxeon-lsp-folders-" + runId]),
 			folderA = Path.join([folderRoot, "folder-a"]),
 			folderB = Path.join([folderRoot, "folder-b"]),
@@ -609,7 +609,7 @@ class LspProtocolMain {
 		for (reported in unconfiguredUris)
 			if (StringTools.startsWith(reported, packagesUri))
 				throw 'workspace diagnostics analysed a package of the SDK: $reported';
-		FileTree.remove(folderRoot);
+		FileTree.removeAll(folderRoot).unwrap();
 		var source = "function main():Int { var answer = 42; return answer; }",
 			uri = "file:///workspace/Main.hx";
 		var opened = protocol.handle(Json.stringify({

@@ -11,11 +11,11 @@ import compiler.WarningRule;
 import compiler.core.Diagnostic;
 import haxe.io.Path;
 import platform.TargetLayout;
-import portable.io.FileTree;
 import project.CompilerInputs;
 import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.Sdk;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 import workspace.EditorSources;
@@ -109,7 +109,7 @@ class WarningSettingMain {
 		var configuration = workspace.configurationFor(Path.join([app, "src", "Main.hx"]));
 		expect(configuration != null && spell(configuration.warnings.copy()) == spell(inputs.warnings([])),
 			"the language server's configuration has the build's rules");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -213,7 +213,7 @@ class WarningSettingMain {
 		if (base == null || base == "")
 			base = ".";
 		var path = Path.join([base, 'haxeon-$name-${Std.string(Date.now().getTime())}']);
-		FileTree.remove(path);
+		FileTree.removeAll(path).unwrap();
 		FileSystem.createDirectory(path);
 		return FileSystem.fullPath(path);
 	}

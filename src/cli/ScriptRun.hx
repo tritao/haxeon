@@ -4,8 +4,8 @@ import compiler.core.InternalError;
 import compiler.modules.ModulePath;
 import haxe.io.Bytes;
 import haxe.io.Path;
-import portable.ContentDigest;
 import project.PackageManifest;
+import std.crypto.Sha256;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -46,7 +46,7 @@ class ScriptRun {
 			dependencies.set(PackageManifest.parse(neighbour, File.getContent(neighbour)).packageName,
 				project.sources.PackageSource.Path(directory));
 		return new ProgramProject(ProgramProject.directory("scripts", "HAXEON_SCRIPT_CACHE",
-			ContentDigest.makeHex(Bytes.ofString(path)).substr(0, 16)),
+			Sha256.digest(Bytes.ofString(path)).toHex().substr(0, 16)),
 			PackageManifest.program("script-" + module.toLowerCase().split("_").join("-"), entry, [path], [root],
 			true, [],
 			null, dependencies), null, entry);

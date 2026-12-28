@@ -1,6 +1,6 @@
 package compiler.backend.hl;
 
-import portable.Lz4;
+import std.compression.Lz4Block;
 import compiler.backend.Backend;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.Backend.BackendResult;
@@ -24,7 +24,8 @@ class HlBackend implements Backend {
 		// A standalone backend can receive semantic IR, without the frontend's lowering of array allocation.
 		program = compiler.ir.passes.arrays.IrArrayFactory.physical(program);
 		var assembly = HlPlainBuild.assemble(program, options.developmentMetadata != false, options.sources),
-			written = HlSectionWriter.write(assembly.module, [], new compiler.semantic.DeclarationOwners(), Lz4.FAST,
+			written = HlSectionWriter.write(assembly.module, [], new compiler.semantic.DeclarationOwners(),
+				Lz4Block.FAST,
 				false, null, false);
 		// The loader numbers a module of sections itself.
 		var functionIndices:Map<String, Int> = [];
@@ -33,7 +34,7 @@ class HlBackend implements Backend {
 				functionIndices.set(name, written.linkedIndices[index]);
 		return {
 			target: HashLink,
-			bytes: written.bytes.flatten(),
+			bytes: written.bytes.toBytes(),
 			functionIndices: functionIndices
 		};
 	}

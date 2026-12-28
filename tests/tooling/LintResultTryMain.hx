@@ -6,7 +6,7 @@ import haxe.Exception;
 import haxe.io.Path;
 import lint.LintCommand;
 import lint.ResultTryLint;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -25,10 +25,10 @@ class LintResultTryMain {
 			testResultTry(base);
 			testPlacement(base);
 		} catch (e:haxe.Exception) {
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw e;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: result-try lint rule detects, auto-fixes idempotently, respects @lint:off, and skips unsafe cases");
 	}
 

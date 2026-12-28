@@ -23,7 +23,7 @@ class AddedStaticCallerMain {
 		compiler.livePatching = true;
 		compiler.update("Main.hx", program("", "plural(keys.length, \"Item\")"));
 		var build = compiler.compile("Main"),
-			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().toBytes(),
 				build.artifact.hashLink().runtimeIdentity).unwrap(),
 			mainId = live.requireFunctionId("Main.main");
 		if (live.callInt(mainId) != 14)
@@ -55,7 +55,7 @@ class AddedStaticCallerMain {
 		result = live.callInt(mainId);
 		if (result != 14)
 			throw 'After removing the function the patched module returned $result instead of 14';
-		var fresh = LoadedModule.load(undone.artifact.hashLink().hashLinkBytes().flatten(),
+		var fresh = LoadedModule.load(undone.artifact.hashLink().hashLinkBytes().toBytes(),
 			undone.artifact.hashLink().runtimeIdentity).unwrap();
 		result = fresh.callInt(fresh.requireFunctionId("Main.main"));
 		fresh.dispose();

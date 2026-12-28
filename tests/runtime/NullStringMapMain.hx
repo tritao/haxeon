@@ -28,7 +28,7 @@ class NullStringMapMain {
 			var path = temp + "/null-map-" + target + inlining + (target == "hl" ? ".hl" : ".wasm");
 			sys.io.File.saveBytes(path,
 				target == "hl"
-				? result.artifact.hashLink().hashLinkBytes().flatten() : new WasmBackend().compile(result.ir, {
+				? result.artifact.hashLink().hashLinkBytes().toBytes() : new WasmBackend().compile(result.ir, {
 					target: target == "wasm32" ? Wasm32 : WasmGc, debugNames: true, wasmMemoryStats: target == "wasm32",
 					wasmGcAllocationCount: target == "wasm-gc", exports: exports
 				}).bytes);

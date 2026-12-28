@@ -2,7 +2,7 @@ import compiler.formatter.FormatToken.FormatTokenTools;
 import haxe.io.Path;
 import lint.ClassViewLint;
 import lint.LintCommand;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -56,7 +56,7 @@ class LintClassViewMain {
 		File.saveContent(off, "// @lint:off class-view: the subject of this test\nclass Off implements View {}\n");
 		if (LintCommand.run(["--only", "class-view", off]) != 0)
 			throw "lint reported a class in a file that turns the rule off";
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: lint names the classes that implement a description interface, and leaves the rest");
 	}
 

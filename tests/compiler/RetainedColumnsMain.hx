@@ -197,7 +197,7 @@ class RetainedColumnsMain {
 	}
 
 	static function loweredFunctions():Void {
-		var scratch = new portable.Lz4Scratch();
+		var scratch = new compiler.core.Lz4Scratch();
 		for (size in [0, 1, 2, 3, 5, 40, 700]) {
 			var registers = [for (_ in 0...size) random(70000)],
 				assignments = [for (index in 0...size * 3) index % 3 == 0 ? random(90000) : random(300) - 1],

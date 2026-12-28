@@ -27,7 +27,7 @@ class EnumFieldInferenceMain {
 			+ "var mode:Int = Planner.mode; var gear:Int = planner.gear; "
 			+ "return planner.describe() + feed + fallback + idle + chosen + mode * 10000 + gear * 100000; }");
 		var result = compiler.compile("Main"),
-			live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().toBytes(),
 				result.artifact.hashLink().runtimeIdentity).unwrap();
 		var value = live.callInt(live.requireFunctionId("Main.main"));
 		live.dispose();

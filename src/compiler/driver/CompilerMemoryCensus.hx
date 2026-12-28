@@ -3,7 +3,7 @@ package compiler.driver;
 import compiler.Compiler;
 import compiler.backend.hl.incremental.HlModuleAssembler;
 import compiler.driver.CompilerSession;
-import portable.Collector;
+import std.memory.Collector;
 
 private typedef CensusStep = {name:String, release:() -> Void}
 

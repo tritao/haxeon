@@ -1,5 +1,6 @@
 package compiler.backend.c;
 
+import compiler.core.WideDigest;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
 import compiler.ir.codec.CanonicalIrCodec;
@@ -11,7 +12,6 @@ import compiler.query.StoredBackendUnits;
 import haxe.io.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
-import portable.WideDigest;
 
 /**
  * Persisted build-level manifest for the HLC backend (`hlc-manifest`): a 128-bit process-independent structural digest of the
@@ -77,7 +77,8 @@ class CBuildManifest {
 		var packed = payloadBytes;
 		if (packed == null)
 			return [];
-		var raw = payloadCompressed ? portable.Lz4.decompress(packed, 0, packed.length, uncompressedSize) : packed;
+		var raw = payloadCompressed
+			? std.compression.Lz4Block.decompress(packed, 0, packed.length, uncompressedSize) : packed;
 		var decoded = decodeFiles(raw);
 		cachedFiles = decoded;
 		return decoded;
@@ -151,7 +152,7 @@ class CBuildManifest {
 			return {bytes: held, compressed: payloadCompressed, uncompressedSize: uncompressedSize};
 		var raw = encodeFiles(cachedFiles ?? []);
 		uncompressedSize = raw.length;
-		var block = raw.length == 0 ? null : portable.Lz4.compress(raw, portable.Lz4.FAST);
+		var block = raw.length == 0 ? null : std.compression.Lz4Block.compress(raw, std.compression.Lz4Block.FAST);
 		if (block != null && block.length < raw.length) {
 			payloadBytes = block;
 			payloadCompressed = true;

@@ -56,8 +56,8 @@ class LibraryClassInitMain {
 		var actual = GeneratedProgramRunner.exitCode(warm);
 		if (actual != expected)
 			throw '$label: expected exit code $expected, got $actual';
-		if (BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(warm.artifact)).flatten()
-			.compare(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(fresh.artifact)).flatten()) != 0)
+		if (BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(warm.artifact)).toBytes()
+			.compare(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(fresh.artifact)).toBytes()) != 0)
 			throw '$label: the warm module differs from a fresh one';
 	}
 

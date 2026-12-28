@@ -1,6 +1,6 @@
 import haxe.io.Path;
 import lint.LintCommand;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -83,7 +83,7 @@ class LintObjectInitializerAndBooleanMain {
 		if (LintCommand.run(["--only", "redundant-boolean", boolPath]) != 0)
 			throw "lint --only redundant-boolean still reported after --fix";
 
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: object-initializer and redundant-boolean lint rules and --fix work cleanly");
 	}
 }

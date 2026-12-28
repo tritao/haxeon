@@ -4,7 +4,7 @@ import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol;
 import haxe.Json;
 import haxe.io.Path;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 import workspace.FileUri;
@@ -63,10 +63,10 @@ class LspLintMain {
 				"Applying unused-imports quickfix should remove the unused import");
 			assertTrue(fixed.indexOf("class Box") >= 0, "Applying unused-imports quickfix should preserve the rest");
 		} catch (e:haxe.Exception) {
-			FileTree.remove(root);
+			FileTree.removeAll(root).unwrap();
 			throw e;
 		}
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function allPresetAndQuickFixes():Void {
@@ -158,10 +158,10 @@ class LspLintMain {
 			assertTrue(findLintDiagnostic(afterChange, "unused-imports") == null,
 				"unused-imports should disappear after didChange");
 		} catch (e:haxe.Exception) {
-			FileTree.remove(root);
+			FileTree.removeAll(root).unwrap();
 			throw e;
 		}
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function lintOffDirective():Void {
@@ -202,10 +202,10 @@ class LspLintMain {
 			assertTrue(findQuickFix(actions, "result-try") != null,
 				"Active result-try must still offer a quickfix");
 		} catch (e:haxe.Exception) {
-			FileTree.remove(root);
+			FileTree.removeAll(root).unwrap();
 			throw e;
 		}
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function shadowedLocalRename():Void {
@@ -231,10 +231,10 @@ class LspLintMain {
 				end: {line: 4, character: 0}
 			}), "shadowed-local") == null, "a case pattern must not offer a rename");
 		} catch (e:haxe.Exception) {
-			FileTree.remove(root);
+			FileTree.removeAll(root).unwrap();
 			throw e;
 		}
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function incompleteBufferGraceful():Void {
@@ -261,10 +261,10 @@ class LspLintMain {
 			});
 			assertTrue(actions != null, "codeAction on incomplete buffer must succeed without error");
 		} catch (e:haxe.Exception) {
-			FileTree.remove(root);
+			FileTree.removeAll(root).unwrap();
 			throw e;
 		}
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function objectInitializerFixes():Void {
@@ -477,10 +477,10 @@ class LspLintMain {
 			var path = Path.join([root, "src", "Sample.hx"]);
 			test(makeProtocol(root), FileUri.fromPath(path), path);
 		} catch (e:haxe.Exception) {
-			FileTree.remove(root);
+			FileTree.removeAll(root).unwrap();
 			throw e;
 		}
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -634,10 +634,10 @@ class LspLintMain {
 			assertTrue(fixedInline.indexOf("static inline final LIMIT = 10;") >= 0,
 				"Expected prefer-inline-final quickfix rewrite");
 		} catch (e:haxe.Exception) {
-			FileTree.remove(root);
+			FileTree.removeAll(root).unwrap();
 			throw e;
 		}
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function requestCodeActions(protocol:LspProtocol, id:Int, uri:String, range:Dynamic):Array<Dynamic> {

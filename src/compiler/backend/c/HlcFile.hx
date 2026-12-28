@@ -54,7 +54,7 @@ class HlcFile {
 	function get_digest():String {
 		var known = knownDigest;
 		if (known == null)
-			known = knownDigest = portable.ContentDigest.makeHex(held());
+			known = knownDigest = std.crypto.Sha256.digest(held()).toHex();
 		return known;
 	}
 

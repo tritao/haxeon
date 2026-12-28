@@ -1018,7 +1018,7 @@ class TestMain {
 				}
 		if (!nullableEnumHasJump)
 			throw "Nullable enum null checks must lower through HashLink's dedicated null branch";
-		HlWriter.encode(nullableEnumHl).flatten();
+		HlWriter.encode(nullableEnumHl);
 		Sys.println("PASS: nullable enum null checks use dedicated HashLink null branches");
 
 		// A local stored in the entry and read at the end of a long chain: the read looks through every block.
@@ -1200,7 +1200,7 @@ class TestMain {
 		if (!provenanceLines.exists(2) || !provenanceLines.exists(3))
 			throw "SSA IR did not retain expression and statement source lines";
 		var debugCode = HlLower.lower(provenanceProgram),
-			debugBytes = HlWriter.encode(debugCode).flatten();
+			debugBytes = HlWriter.encode(debugCode);
 		if (debugBytes.get(4) != 1)
 			throw "HLB writer did not enable function debug metadata";
 		for (fn in debugCode.functions)
@@ -2822,7 +2822,7 @@ class TestMain {
 		];
 		objectCode.functions = [new HlFunction(3, 0, [1], [LoadInt(0, 0), Return(0)])];
 		objectCode.entryPoint = 0;
-		if (HlWriter.encode(objectCode).flatten().length == 0)
+		if (HlWriter.encode(objectCode).length == 0)
 			throw "HashLink object type did not serialize";
 		var incrementalClass = new Compiler("stdlib");
 		incrementalClass.livePatching = true;
@@ -2855,7 +2855,7 @@ class TestMain {
 
 	static function expectError(code:HlCode, expected:String):Void {
 		try {
-			HlWriter.encode(code).flatten();
+			HlWriter.encode(code);
 			throw 'writer accepted invalid module; expected "$expected"';
 		} catch (error:InternalError) {
 			if (error.message != expected)

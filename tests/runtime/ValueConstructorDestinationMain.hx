@@ -53,7 +53,7 @@ class ValueConstructorDestinationMain {
 		if (target == 'hl') {
 			var census = dir + '/census-' + inlining + '.json';
 			Sys.putEnv('VALUE_CONSTRUCTOR_CENSUS', census);
-			var live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().flatten(),
+			var live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().toBytes(),
 				result.artifact.hashLink().runtimeIdentity).unwrap();
 			var id = live.requireFunctionId('ValueConstructorDestination.main');
 			var status = live.callInt(id);

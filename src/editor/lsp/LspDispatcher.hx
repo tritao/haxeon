@@ -55,13 +55,13 @@ class LspDispatcher {
 		protocol.enableDeferredDiagnostics();
 		protocol.enableProfilerNotifications(emit);
 		Thread.create(() -> {
-			portable.CurrentThread.setName("haxeon.lsp.dispatch");
+			std.thread.Thread.nameCurrent("haxeon.lsp.dispatch");
 			// Requests and diagnostics as the person types: else a loaded machine may answer them from efficiency cores.
-			portable.CurrentThread.setInteractive();
+			std.thread.Thread.setCurrentUrgency(Interactive);
 			run();
 		});
 		Thread.create(() -> {
-			portable.CurrentThread.setName("haxeon.lsp.debounce");
+			std.thread.Thread.nameCurrent("haxeon.lsp.debounce");
 			runDebounce();
 		});
 	}
@@ -158,7 +158,7 @@ class LspDispatcher {
 		try {
 			while (true) {
 				// A request whose analysis overflowed the stack answered with an error; the next one must find the guard page back.
-				portable.CurrentThread.recoverStackOverflow();
+				std.thread.Thread.recoverStackOverflow();
 				var task = dequeue();
 				if (task.stop)
 					break;

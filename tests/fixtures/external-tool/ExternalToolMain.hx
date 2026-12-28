@@ -8,7 +8,7 @@ class ExternalToolMain {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", "function main():Int { return 42; }");
 		var result = compiler.compile("Main");
-		var bytes = BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(result.artifact)).flatten();
+		var bytes = BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(result.artifact)).toBytes();
 		if (bytes.length == 0)
 			throw "empty module";
 		Sys.println("PASS: an external tool builds against the compiler sources through common.hxml (" + bytes.length

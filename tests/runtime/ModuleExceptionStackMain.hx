@@ -42,7 +42,7 @@ class ModuleExceptionStackMain {
 			+ "}\n"
 			+ 'function main():Int return $body;\n');
 		var build = compiler.compile("Main"),
-			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().toBytes(),
 				build.artifact.hashLink().runtimeIdentity).unwrap();
 		var message:Null<String> = null;
 		try {

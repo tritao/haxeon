@@ -1,6 +1,6 @@
 import haxe.io.Path;
 import lint.LintCommand;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -30,7 +30,7 @@ class LintRedundantArgumentNameMain {
 			throw 'lint --fix wrote: $fixed';
 		if (LintCommand.run(["--only", "redundant-argument-name", path]) != 0)
 			throw "lint reported the short form";
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: lint writes a call argument name: name as name:, and leaves every other argument");
 	}
 }

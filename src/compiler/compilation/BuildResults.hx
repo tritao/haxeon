@@ -2,13 +2,13 @@ package compiler.compilation;
 
 import compiler.core.Diagnostic;
 import compiler.core.Source.SourceFile;
+import compiler.core.WideDigest;
 import compiler.modules.ModuleRecordCodec.ModuleRecordReader;
 import compiler.modules.ModuleRecordCodec.ModuleRecordWriter;
 import compiler.modules.ModuleRecordCodec.StaleRecord;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import haxe.io.Path;
-import portable.WideDigest;
 import sys.FileSystem;
 import sys.io.File;
 

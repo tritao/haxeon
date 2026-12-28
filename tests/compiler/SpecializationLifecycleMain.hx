@@ -304,7 +304,7 @@ class SpecializationLifecycleMain {
 
 	static function sameBytes(left:compiler.Compiler.CompileResult, right:compiler.Compiler.CompileResult):Bool
 		return BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(left.artifact))
-			.equals(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(right.artifact)));
+			.sameBytes(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(right.artifact)));
 
 	static function difference(actual:Array<String>, expected:Array<String>):String {
 		var extra = [for (name in actual) if (expected.indexOf(name) < 0) name];

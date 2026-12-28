@@ -1,7 +1,7 @@
 import haxe.io.Path;
 import lint.LintCommand;
 import lint.TypedLint;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -132,7 +132,7 @@ class LintUnboundLocalMain {
 			"has no fix");
 		expectThrows(() -> LintCommand.run(["--only", "unbound-local", mainPath]), "needs the typed lint tool");
 		expectThrows(() -> LintCommand.run(["--only", "nothing", mainPath]), "unbound-local");
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: lint names the locals that settle to Dynamic, only when asked, and none of a failed body");
 	}
 

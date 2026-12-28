@@ -204,7 +204,7 @@ class LibraryCheck {
 		for (group in order)
 			remaining += group.length;
 		function work():Void {
-			portable.CurrentThread.setName("haxeon.check.library");
+			std.thread.Thread.nameCurrent("haxeon.check.library");
 			while (true) {
 				mutex.acquire();
 				var group = order.shift();

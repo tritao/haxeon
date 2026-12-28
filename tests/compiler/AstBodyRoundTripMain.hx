@@ -844,7 +844,7 @@ class AstBodyRoundTripMain {
 	 * threads read at once, each the first to read some of them.
 	 */
 	static function testPacking(bodies:Array<{name:String, body:AstBody}>, path:String):Int {
-		var scratch = new portable.Lz4Scratch(), packed = 0;
+		var scratch = new compiler.core.Lz4Scratch(), packed = 0;
 		var before = [for (entry in bodies) entry.body.decode()];
 		for (index => entry in bodies) {
 			var body = entry.body, freed = body.pack(scratch);

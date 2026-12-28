@@ -189,10 +189,11 @@ class HlLoweredStore extends QueryObjectTable {
 		for (index in 0...requestCount)
 			putInt(made.answer(index, requestCount));
 		if (payloadSize >= COMPRESS_THRESHOLD) {
-			var maxPacked = portable.Lz4.maxCompressedSize(payloadSize);
+			var maxPacked = std.compression.Lz4Block.maxCompressedSize(payloadSize);
 			if (worker.packedScratch.length < maxPacked)
 				worker.packedScratch = haxe.io.Bytes.alloc(maxPacked + (maxPacked >> 2));
-			var packedSize = portable.Lz4.compressInto(buf, payloadSize, worker.packedScratch, portable.Lz4.FAST);
+			var packedSize = std.compression.Lz4Block.compressInto(buf, payloadSize, worker.packedScratch,
+				std.compression.Lz4Block.FAST);
 			if (packedSize > 0 && packedSize < payloadSize) {
 				worker.lastUncompressedSize = payloadSize;
 				worker.emitIntoSlab(worker.packedScratch, packedSize);
@@ -292,10 +293,11 @@ class HlLoweredStore extends QueryObjectTable {
 			putInt(made.answer(index, requestCount));
 		#if hl
 		if (payloadSize >= COMPRESS_THRESHOLD) {
-			var maxPacked = portable.Lz4.maxCompressedSize(payloadSize);
+			var maxPacked = std.compression.Lz4Block.maxCompressedSize(payloadSize);
 			if (packedScratch.length < maxPacked)
 				packedScratch = haxe.io.Bytes.alloc(maxPacked + (maxPacked >> 2));
-			var packedSize = portable.Lz4.compressInto(buf, payloadSize, packedScratch, portable.Lz4.FAST);
+			var packedSize = std.compression.Lz4Block.compressInto(buf, payloadSize, packedScratch,
+				std.compression.Lz4Block.FAST);
 			if (packedSize > 0 && packedSize < payloadSize) {
 				output.int(payloadSize);
 				var view = #if haxeon haxe.io.Bytes.view(packedScratch, 0, packedSize) #else packedScratch.sub(0,
@@ -333,7 +335,7 @@ class HlLoweredStore extends QueryObjectTable {
 		var raw = input.bytesInPlace();
 		var payload = if (uncompressedSize > 0) {
 			#if hl
-			portable.Lz4.decompress(raw, 0, raw.length, uncompressedSize);
+			std.compression.Lz4Block.decompress(raw, 0, raw.length, uncompressedSize);
 			#else
 			throw new InternalError("cannot decompress LZ4 HL lowered payload on this target");
 			#end

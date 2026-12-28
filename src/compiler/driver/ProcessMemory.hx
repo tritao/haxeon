@@ -1,8 +1,8 @@
 package compiler.driver;
 
 import compiler.core.Parallel;
-import portable.Collector;
-import portable.CollectorMode;
+import std.memory.Collector;
+import std.memory.CollectorMode;
 
 /**
  * The garbage collector's policy for a compiler process, chosen by what the process is.
@@ -33,12 +33,12 @@ import portable.CollectorMode;
  * `HAXEON_GC_EVAC_SPARSITY` and `HAXEON_GC_CONCURRENT_MARK` override the default policy at startup.
  */
 class ProcessMemory {
-	static inline final MEGABYTE = 1024.0 * 1024.0;
-	static inline final ONE_SHOT_HEAP_TARGET_BYTES = 440.0 * MEGABYTE;
-	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 192.0 * MEGABYTE;
+	static inline final MEGABYTE = 1024 * 1024;
+	static inline final ONE_SHOT_HEAP_TARGET_BYTES = 440 * MEGABYTE;
+	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 192 * MEGABYTE;
 	static inline final ONE_SHOT_LIVE_RATIO = 0.5;
-	static inline final IDLE_COPY_LIMIT_BYTES = 256.0 * MEGABYTE;
-	static inline final SERVER_MIN_TRIGGER_BYTES = 64.0 * MEGABYTE;
+	static inline final IDLE_COPY_LIMIT_BYTES = 256 * MEGABYTE;
+	static inline final SERVER_MIN_TRIGGER_BYTES = 64 * MEGABYTE;
 
 	/**
 	 * The part of a compile server's live session a request allocates before a collection starts in it. The mark runs beside the
@@ -55,18 +55,18 @@ class ProcessMemory {
 	 * What a server's compaction must give back, in bytes and as a part of the heap, for its pages to move: moving them is a
 	 * second collection of the whole heap, with the process stopped.
 	 */
-	static inline final COMPACT_LEAST_FREED_BYTES = 64.0 * MEGABYTE;
+	static inline final COMPACT_LEAST_FREED_BYTES = 64 * MEGABYTE;
 
 	static inline final COMPACT_LEAST_FREED_FRACTION = 0.125;
 
 	/** What a language server allocates before a pause in its messages is worth a collection: many small requests, or a large one. */
-	static inline final EDITOR_GARBAGE_BYTES = 16.0 * MEGABYTE;
+	static inline final EDITOR_GARBAGE_BYTES = 16 * MEGABYTE;
 
 	/** What a language server's compaction must give back for its pages to move: its session is small, and so is the stop. */
-	static inline final EDITOR_COMPACT_LEAST_FREED_BYTES = 4.0 * MEGABYTE;
+	static inline final EDITOR_COMPACT_LEAST_FREED_BYTES = 4 * MEGABYTE;
 
 	@:processWide("the collector's count of allocated bytes at the last collection between requests, which is the process's")
-	static var allocatedAtRequestEnd = 0.0;
+	static var allocatedAtRequestEnd:Int64 = 0;
 
 	/** Sets the policy of a process that compiles once and exits: called first, as only then may the phase ends compact. */
 	public static function oneShotCompile():Void {
@@ -133,7 +133,8 @@ class ProcessMemory {
 		// A backend's own passes (Wasm's) edit bodies after the IR phase let its spare blocks go.
 		compiler.ir.IrBody.releaseEditScratch();
 		var allocated = Collector.allocatedBytes(),
-			large = allocated - allocatedAtRequestEnd >= Collector.heapBytes() * LARGE_REQUEST_HEAP_FRACTION;
+			large = (allocated - allocatedAtRequestEnd).toFloat()
+				>= Collector.heapBytes().toFloat() * LARGE_REQUEST_HEAP_FRACTION;
 		allocatedAtRequestEnd = allocated;
 		var moved = large
 			&& Collector.compactFreeing(IDLE_COPY_LIMIT_BYTES, COMPACT_LEAST_FREED_BYTES, COMPACT_LEAST_FREED_FRACTION);
@@ -171,10 +172,10 @@ class ProcessMemory {
 	static function applyEnvironmentOverrides():Void {
 		var minTriggerMb = parseFloatEnv("HAXEON_GC_MIN_TRIGGER_MB");
 		if (minTriggerMb != null && minTriggerMb > 0.0)
-			Collector.setMinimumTriggerBytes(minTriggerMb * MEGABYTE);
+			Collector.setMinimumTriggerBytes((minTriggerMb * MEGABYTE).toInt64());
 		var heapTargetMb = parseFloatEnv("HAXEON_GC_HEAP_TARGET_MB");
 		if (heapTargetMb != null && heapTargetMb >= 0.0)
-			Collector.setHeapTargetBytes(heapTargetMb * MEGABYTE);
+			Collector.setHeapTargetBytes((heapTargetMb * MEGABYTE).toInt64());
 		var liveRatio = parseFloatEnv("HAXEON_GC_LIVE_RATIO");
 		if (liveRatio != null && liveRatio >= 0.0)
 			Collector.setLiveTriggerRatio(liveRatio);

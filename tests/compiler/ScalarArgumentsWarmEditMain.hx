@@ -86,8 +86,8 @@ class ScalarArgumentsWarmEditMain {
 			if (current == previous)
 				throw 'Stale Twice.of clone after changing its factor to $factor';
 			previous = current;
-			if (warm.artifact.hashLink().hashLinkBytes().flatten()
-				.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+			if (warm.artifact.hashLink().hashLinkBytes().toBytes()
+				.compare(fresh.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 				throw 'Warm and fresh modules differ for factor $factor';
 		}
 	}
@@ -118,8 +118,8 @@ class ScalarArgumentsWarmEditMain {
 				session.update("Keep.hx", edited);
 				session.addSourceRoot("stdlib");
 				var warm = session.compile("Main"), fresh = newCompiler(files, false).compile("Main");
-				if (warm.artifact.hashLink().hashLinkBytes().flatten()
-					.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+				if (warm.artifact.hashLink().hashLinkBytes().toBytes()
+					.compare(fresh.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 					throw 'Warm and fresh modules differ after editing Keep to: $edited${check ? ", checked" : ""}';
 			}
 			files.set("Keep.hx", keep);
@@ -160,8 +160,8 @@ class ScalarArgumentsWarmEditMain {
 				session.update(edited.file, edited.text);
 				session.addSourceRoot("stdlib");
 				var warm = session.compile("Main"), fresh = newCompiler(files, false).compile("Main");
-				if (warm.artifact.hashLink().hashLinkBytes().flatten()
-					.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+				if (warm.artifact.hashLink().hashLinkBytes().toBytes()
+					.compare(fresh.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 					throw 'Warm and fresh modules differ after the edit of ${edited.file}${check ? ", checked" : ""}';
 				var now = kept.get();
 				// Checking reuse maps them each time, to compare.
@@ -229,8 +229,8 @@ class ScalarArgumentsWarmEditMain {
 				var before = session.state.queries.revision,
 					warm = session.compile("Main"),
 					fresh = newCompiler(files, false).compile("Main");
-				var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-					freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+				var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+					freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				for (name in ["Sum.of", "Twice.of"])

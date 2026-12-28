@@ -12,7 +12,7 @@ being measured. Keep the bootstrap compiler, SDK and benchmark source fixed acro
 export HAXEON_SDK="$PWD/out/sdk"
 mkdir -p out/bench
 out/sdk/bin/hl bootstrap/compiler.hl --target=hl --entry=GenericEditMain \
-  --root=src --root=lib/portable --root=benchmarks/query-stages --root=stdlib \
+  --root=src --root=benchmarks/query-stages --root=stdlib \
   --output=out/bench/generic-edit.hl benchmarks/query-stages/GenericEditMain.hx
 out/sdk/bin/hl out/bench/generic-edit.hl 100 200 6
 out/sdk/bin/hl out/bench/generic-edit.hl 100 200 0
@@ -43,7 +43,7 @@ between contract printing and typing, build `GenericWritesMain` with the same co
 
 ```sh
 out/sdk/bin/hl bootstrap/compiler.hl --target=hl --entry=GenericWritesMain \
-  --root=src --root=lib/portable --root=benchmarks/query-stages --root=stdlib \
+  --root=src --root=benchmarks/query-stages --root=stdlib \
   --output=out/bench/generic-writes.hl benchmarks/query-stages/GenericWritesMain.hx
 out/sdk/bin/hl out/bench/generic-writes.hl 500 500
 out/sdk/bin/hl out/bench/generic-writes.hl 500 1
@@ -74,7 +74,7 @@ of the same source. The program fails on either mismatch.
 export HAXEON_SDK="$PWD/out/sdk"
 mkdir -p out/bench
 out/sdk/bin/hl bootstrap/compiler.hl --target=hl --entry=GenericChurnMain \
-  --root=src --root=lib/portable --root=benchmarks/query-stages --root=stdlib \
+  --root=src --root=benchmarks/query-stages --root=stdlib \
   --output=out/bench/generic-churn.hl benchmarks/query-stages/GenericChurnMain.hx
 out/sdk/bin/hl out/bench/generic-churn.hl 500 2>out/bench/churn.log
 HL_GC_CENSUS_PAGES_ONLY=1 out/sdk/bin/hl out/bench/generic-churn.hl 500 --check-reuse 2>out/bench/churn-checked.log

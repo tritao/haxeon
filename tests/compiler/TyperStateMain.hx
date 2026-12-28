@@ -192,8 +192,8 @@ class TyperStateMain {
 					throw 'the session keeps no specialization $holderInt';
 				if (step.keeps != (kept == before))
 					throw step.keeps ? 'the build typed $holderInt again' : 'the build kept $holderInt';
-				var freshBytes = compilerOf(files).compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-					warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten();
+				var freshBytes = compilerOf(files).compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+					warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes();
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {
@@ -272,8 +272,8 @@ class TyperStateMain {
 					throw 'the build registered $holderInt afresh';
 				if (!step.carried && (after == before || after.registration == before.registration))
 					throw 'the build kept the registration of $holderInt';
-				var freshBytes = compilerOf(files).compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-					warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten();
+				var freshBytes = compilerOf(files).compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+					warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes();
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {
@@ -373,8 +373,8 @@ class TyperStateMain {
 					throw "the build resolved Source's owners afresh";
 				if (!step.carried && after == before)
 					throw "the build kept the owners Source resolved to";
-				var freshBytes = compilerOf(files).compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-					warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten();
+				var freshBytes = compilerOf(files).compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+					warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes();
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {
@@ -420,8 +420,8 @@ class TyperStateMain {
 					files.set("Cell.hx", step.text);
 					compiler.update("Cell.hx", step.text);
 					var warm = compiler.compile("Main");
-					var freshBytes = compilerWith(files).compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-						warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten();
+					var freshBytes = compilerWith(files).compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+						warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes();
 					if (warmBytes.compare(freshBytes) != 0)
 						throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				} catch (error:Dynamic) {
@@ -485,8 +485,8 @@ class TyperStateMain {
 		var fresh = newCompiler();
 		fresh.update("Lib.hx", sources[0]);
 		fresh.update("Main.hx", sources[1]);
-		var freshBytes = fresh.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-			warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten();
+		var freshBytes = fresh.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+			warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes();
 		if (warmBytes.compare(freshBytes) != 0)
 			throw 'the build after the rollback differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 	}

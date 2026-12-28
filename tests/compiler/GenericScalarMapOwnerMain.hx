@@ -113,7 +113,7 @@ class GenericScalarMapOwnerMain {
 			+ (target == "hl" ? ".hl" : ".wasm");
 		File.saveBytes(path,
 			target == "hl"
-			? result.artifact.hashLink().hashLinkBytes().flatten() : new WasmBackend().compile(result.ir,
+			? result.artifact.hashLink().hashLinkBytes().toBytes() : new WasmBackend().compile(result.ir,
 			{
 				target: target == "wasm32" ? Wasm32 : WasmGc,
 				debugNames: true

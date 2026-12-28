@@ -37,7 +37,7 @@ class PackedValuePatchMain {
 			}
 		if (!packed)
 			throw 'the fixture has no packed type';
-		var live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+		var live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().toBytes(),
 			first.artifact.hashLink().runtimeIdentity).unwrap();
 		try {
 			var id = live.requireFunctionId('Main.main');

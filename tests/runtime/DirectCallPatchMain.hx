@@ -60,7 +60,7 @@ class DirectCallPatchMain {
 		compiler.options = new CompileOptions({inlining: false});
 		compiler.update("Main.hx", program(1, false));
 		var build = compiler.compile("Main"),
-			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().toBytes(),
 				build.artifact.hashLink().runtimeIdentity).unwrap();
 		var check = (label:String, v:Int, extra:Bool) -> {
 			for (name => want in expected(v, extra)) {
@@ -118,7 +118,7 @@ class DirectCallPatchMain {
 					throw 'After ${edit.label} the entry of $name is in state ${live.entryState(live.requireFunctionId(name))}, not the atomic jump';
 		}
 		// A full module built from the last source runs the same, so the patched run was not special.
-		var fresh = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+		var fresh = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().toBytes(),
 			build.artifact.hashLink().runtimeIdentity).unwrap();
 		var reloaded = fresh.callInt(fresh.requireFunctionId("Main.callLeaf"));
 		fresh.dispose();

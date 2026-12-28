@@ -281,8 +281,8 @@ class WarmRebuildReuseMain {
 				freshTypes = anonymousTypes(freshCompiler);
 			if (warmTypes != freshTypes)
 				throw 'the warm program has other anonymous types than a fresh one\nwarm:  $warmTypes\nfresh: $freshTypes';
-			var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-				freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+			var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+				freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 			if (warmBytes.compare(freshBytes) != 0)
 				throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			if (expectReuse && !check && warm.artifact.hashLink().module != first.artifact.hashLink().module)
@@ -358,8 +358,8 @@ class WarmRebuildReuseMain {
 			freshCallCompiler.developmentMetadata = false;
 			freshCallCompiler.options = new CompileOptions({compatHaxe: true});
 			var freshCall = freshCallCompiler.compile("Main");
-			if (callEdit.artifact.hashLink().hashLinkBytes().flatten()
-				.compare(freshCall.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+			if (callEdit.artifact.hashLink().hashLinkBytes().toBytes()
+				.compare(freshCall.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 				throw "the release call edit module differs from a fresh build";
 			// Method addition after a skipped->active transition: must keep unchanged stage memos instead of rewriting all of them.
 			var methodEdit = rebuild(compiler, files,
@@ -370,8 +370,8 @@ class WarmRebuildReuseMain {
 			freshMethodCompiler.developmentMetadata = false;
 			freshMethodCompiler.options = new CompileOptions({compatHaxe: true});
 			var freshMethod = freshMethodCompiler.compile("Main");
-			if (methodEdit.artifact.hashLink().hashLinkBytes().flatten()
-				.compare(freshMethod.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+			if (methodEdit.artifact.hashLink().hashLinkBytes().toBytes()
+				.compare(freshMethod.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 				throw "the release method edit module differs from a fresh build";
 			if (methodEdit.metrics.stageRewrites > 100)
 				throw 'the release method edit rewrote ${methodEdit.metrics.stageRewrites} functions (unchanged memos were dropped)';
@@ -439,8 +439,8 @@ class WarmRebuildReuseMain {
 					var fresh = newCompiler(files).withClassIdsOf(compiler);
 					fresh.developmentMetadata = false;
 					fresh.options = new CompileOptions({compatHaxe: true});
-					if (result.artifact.hashLink().hashLinkBytes().flatten()
-						.compare(fresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().flatten()) != 0)
+					if (result.artifact.hashLink().hashLinkBytes().toBytes()
+						.compare(fresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 						throw 'size=$extraModules: $label bytes differ from fresh build';
 				}
 				function sumVisits(label:String, result:CompileResult,
@@ -585,8 +585,8 @@ class WarmRebuildReuseMain {
 				fresh.developmentMetadata = false;
 				fresh.options = new CompileOptions({compatHaxe: true});
 				var expected = fresh.compile("Main");
-				if (result.artifact.hashLink().hashLinkBytes().flatten()
-					.compare(expected.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+				if (result.artifact.hashLink().hashLinkBytes().toBytes()
+					.compare(expected.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 					throw '$label: warm module bytes differ from fresh cold build';
 			}
 
@@ -702,8 +702,8 @@ class WarmRebuildReuseMain {
 				fresh.developmentMetadata = false;
 				fresh.options = new CompileOptions({compatHaxe: true});
 				var expected = fresh.compile("Main");
-				if (result.artifact.hashLink().hashLinkBytes().flatten()
-					.compare(expected.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+				if (result.artifact.hashLink().hashLinkBytes().toBytes()
+					.compare(expected.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 					throw '$label: warm module bytes differ from fresh cold build';
 			}
 
@@ -866,8 +866,8 @@ class WarmRebuildReuseMain {
 					fresh.developmentMetadata = false;
 					fresh.options = new CompileOptions({compatHaxe: true});
 					var expected = fresh.compile("Main");
-					if (result.artifact.hashLink().hashLinkBytes().flatten()
-						.compare(expected.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+					if (result.artifact.hashLink().hashLinkBytes().toBytes()
+						.compare(expected.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 						throw '$label (check=$check): warm module bytes differ from fresh cold build';
 					if (compiler.state.declarationFacts.ownerDecisionsVersion != ownerVer)
 						throw '$label (check=$check): non-T private member edit bumped ownerDecisionsVersion';
@@ -1022,10 +1022,10 @@ class WarmRebuildReuseMain {
 							if (StringTools.contains(name, "Guard." + kept))
 								throw 'the patch carries $name';
 				} else {
-					var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
+					var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
 						freshBytes =
 							newCompiler(files).withClassIdsOf(compiler).compile("Main").artifact.hashLink()
-							.hashLinkBytes().flatten();
+							.hashLinkBytes().toBytes();
 					if (warmBytes.compare(freshBytes) != 0)
 						throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				}
@@ -1061,8 +1061,8 @@ class WarmRebuildReuseMain {
 				throw "the state kept what a validation that was not taken recorded";
 			var warm = rebuild(compiler, files, files -> files.set("Area.hx", areaSource + "\n")),
 				fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
-			var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-				freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+			var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+				freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 			if (warmBytes.compare(freshBytes) != 0)
 				throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 		} catch (error:Dynamic) {
@@ -1109,8 +1109,8 @@ class WarmRebuildReuseMain {
 				files -> files.set("Shapes.hx",
 				"typedef Named = {name:String, ?extra:Int}; typedef Counted = {count:Int};")),
 				fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
-			var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-				freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+			var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+				freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 			if (warmBytes.compare(freshBytes) != 0)
 				throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 		} catch (error:Dynamic) {
@@ -1151,8 +1151,8 @@ class WarmRebuildReuseMain {
 				var warm = rebuild(compiler, files, files -> files.set(fromFirst ? "Zzz.hx" : "Aaa.hx",
 					edited + (fromFirst ? last : first))),
 					fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
-				var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-					freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+				var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+					freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {
@@ -1218,7 +1218,7 @@ class WarmRebuildReuseMain {
 		}
 		// The expression's build moves the program purity every state shares to its own program: undone with it, so a checked build
 		// after it finds the purity of its own program. Its uncommitted stage memos and packing queues must be dropped immediately.
-		if (compiler.compileExpressionInt("Lib.add(1, 2)").artifact.hashLink().hashLinkBytes().flatten().length == 0)
+		if (compiler.compileExpressionInt("Lib.add(1, 2)").artifact.hashLink().hashLinkBytes().toBytes().length == 0)
 			throw "the expression compiled to nothing";
 		check("after an expression compiled on a copy of the state");
 		var stageMemos = compiler.sessionScope.stageMemos;
@@ -1256,8 +1256,8 @@ class WarmRebuildReuseMain {
 		var warm = rebuild(compiler, files, files -> files.set("Lib.hx",
 			StringTools.replace(libSource, "return a + b;", "return b + a;"))),
 			fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
-		var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-			freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+		var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+			freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 		if (warmBytes.compare(freshBytes) != 0)
 			throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 	}
@@ -1384,11 +1384,11 @@ class WarmRebuildReuseMain {
 								throw 'the patch does not carry $name, whose line changed';
 					}
 					if (!live) {
-						var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
+						var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
 							freshBytes =
 								newCompiler(files).withClassIdsOf(compiler).compile("Main").artifact.hashLink()
 								.hashLinkBytes()
-								.flatten();
+								.toBytes();
 						if (warmBytes.compare(freshBytes) != 0)
 							throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 					}
@@ -1428,8 +1428,8 @@ class WarmRebuildReuseMain {
 				var warmClasses = specializedClasses(compiler), freshClasses = specializedClasses(freshCompiler);
 				if (warmClasses != freshClasses)
 					throw 'the warm typed program has other specializations than a fresh one\nwarm:  $warmClasses\nfresh: $freshClasses';
-				var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-					freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+				var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+					freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {
@@ -1467,8 +1467,8 @@ class WarmRebuildReuseMain {
 						files -> files.set(edit.path,
 						StringTools.replace(files.get(edit.path) ?? "", edit.from, edit.to))),
 						fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
-					var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-						freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+					var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+						freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 					if (warmBytes.compare(freshBytes) != 0)
 						throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				} catch (error:Dynamic) {
@@ -1507,8 +1507,8 @@ class WarmRebuildReuseMain {
 						StringTools.replace(files.get(edit.path) ?? "", "{ var n:Named = s; return n.label(); }",
 						"return s == Red ? \"r\" : \"g\";"))),
 						fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
-					var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-						freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+					var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+						freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 					if (warmBytes.compare(freshBytes) != 0)
 						throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				} catch (error:Dynamic) {
@@ -1633,8 +1633,8 @@ class WarmRebuildReuseMain {
 					var warm = rebuild(compiler, files,
 						files -> for (path => text in scenario.edit) files.set(path, text)),
 						fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
-					var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-						freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+					var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+						freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 					if (warmBytes.compare(freshBytes) != 0)
 						throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				} catch (error:Dynamic) {
@@ -1689,8 +1689,8 @@ class WarmRebuildReuseMain {
 				var warm = rebuild(compiler, files,
 					files -> files.set("Other.hx", "class Other { public static function n():Int return 39 + 1; }")),
 					fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
-				var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-					freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+				var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+					freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {
@@ -1720,8 +1720,8 @@ class WarmRebuildReuseMain {
 						StringTools.replace(files.get("Main.hx") ?? "", "Fill.listed(21)", "Fill.listed(\"a\")"));
 				}),
 					fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
-				var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-					freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+				var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+					freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {
@@ -1767,8 +1767,8 @@ class WarmRebuildReuseMain {
 				compiler.addSourceRoot("stdlib");
 				var warm = compiler.compile("Main"),
 					fresh = compilerOf(lazy).withClassIdsOf(compiler).compile("Main");
-				var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-					freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+				var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+					freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {

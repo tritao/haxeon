@@ -418,8 +418,8 @@ class DeclarationChangesMain {
 			var built = restarted.compile("Main", null, false),
 				fresh = setup().compile("Main", null, false),
 				exit = GeneratedProgramRunner.exitCode(built);
-			if (exit != fields + more || built.artifact.hashLink().hashLinkBytes().flatten()
-				.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+			if (exit != fields + more || built.artifact.hashLink().hashLinkBytes().toBytes()
+				.compare(fresh.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 				throw new InternalError('a restart after "$added" describes the class as it was: $exit, not ${fields + more}');
 		}
 		edit("public static function two():Int return 2;", 10);

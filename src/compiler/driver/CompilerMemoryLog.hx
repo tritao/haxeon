@@ -2,7 +2,7 @@ package compiler.driver;
 
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.driver.CompilerSession;
-import portable.Collector;
+import std.memory.Collector;
 import sys.io.File;
 
 /**
@@ -23,14 +23,14 @@ class CompilerMemoryLog {
 		if (path == null)
 			return;
 		var build = ++builds;
-		var heapBefore = Collector.heapBytes(),
+		var heapBefore = Collector.heapBytes().toFloat(),
 			residentBefore = residentGb(),
 			startedAt = Sys.time();
 		Collector.collectFully();
 		var collectedMs = (Sys.time() - startedAt) * 1000.0;
 		var line =
-			'$label heap-before=${gb(heapBefore)} live-after-major=${gb(Collector.heapBytes())} resident-before=$residentBefore resident-after=${residentGb()} '
-			+ 'allocated-total=${gb(Collector.allocatedBytes())} major-ms=${Std.int(collectedMs)}';
+			'$label heap-before=${gb(heapBefore)} live-after-major=${gb(Collector.heapBytes().toFloat())} resident-before=$residentBefore resident-after=${residentGb()} '
+			+ 'allocated-total=${gb(Collector.allocatedBytes().toFloat())} major-ms=${Std.int(collectedMs)}';
 		if (session != null)
 			line += ' modules=' + moduleIdentities(session);
 		line += ' build=$build\n';

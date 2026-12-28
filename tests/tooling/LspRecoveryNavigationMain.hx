@@ -20,7 +20,7 @@ import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
 import haxe.Json;
 import haxe.io.Path;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import workspace.FileUri;
 
 class LspRecoveryNavigationMain {
@@ -372,10 +372,10 @@ class LspRecoveryNavigationMain {
 			if (!service.compiler.modules.exists("AppA") || service.compiler.modules.exists("AppB"))
 				throw "multi-config workspace/diagnostic did not restore the user's active configuration";
 		} catch (failure:Dynamic) {
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw failure;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: two-project workspaces scope sources per configuration and restore active configuration");
 	}
 
@@ -416,10 +416,10 @@ class LspRecoveryNavigationMain {
 			if (!service.isCurrent(protocol.project.compilerPath(loosePath)))
 				throw "in-memory implicit SDK configuration did not resolve bundled package";
 		} catch (failure:Dynamic) {
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw failure;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: loose-file implicit SDK configuration resolves bundled packages purely in memory");
 	}
 
@@ -498,10 +498,10 @@ class LspRecoveryNavigationMain {
 		try {
 			closedFileSourcePositionsAt(base);
 		} catch (failure:Dynamic) {
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw failure;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 	}
 
 	static function closedFileSourcePositionsAt(base:String):Void {

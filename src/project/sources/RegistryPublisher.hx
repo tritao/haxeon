@@ -5,9 +5,9 @@ import compiler.core.TextDigest;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
 import platform.ProcessRunner;
-import portable.io.Directories;
 import project.PackageManifest.PublishManifest;
 import project.sources.RegistryIndex.RegistryPackage;
+import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -43,10 +43,10 @@ class RegistryPublisher {
 		var files = packageFiles(packageRoot, manifest.publish);
 		for (relative => source in files) {
 			var target = Path.join([destination, relative]);
-			Directories.ensure(Path.directory(target));
+			Files.createDirectory(Path.directory(target)).unwrap();
 			File.copy(source, target);
 		}
-		Directories.ensure(destination);
+		Files.createDirectory(destination).unwrap();
 		var published = publishedManifest(absoluteManifest, name, version, registryPackages);
 		File.saveContent(Path.join([destination, Path.withoutDirectory(absoluteManifest)]), published);
 		var checksum = checksumTree(destination);

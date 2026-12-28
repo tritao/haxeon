@@ -1,4 +1,4 @@
-package portable;
+package compiler.core;
 
 /**
  * A 128-bit digest of the parts fed in, in order: MurmurHash3's x86 128-bit mixing over 32-bit words. Wide enough that two

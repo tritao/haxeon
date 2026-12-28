@@ -27,7 +27,7 @@ class HxiSpanMain {
 			+ '\textern fn pick(bias: ptr<const<fixture_bias>>, values: ptr<const<f64>> @in_array("count"), count: u32, picks: ptr<const<fixture_pick>> @in_array("pickCount"), pickCount: u32) -> f64 @symbol("native_fixture_span_pick");\n'
 			+ '}');
 		compiler.update("Main.hx", MAIN);
-		File.saveBytes(output, compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(output, compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 
 	static final MAIN =

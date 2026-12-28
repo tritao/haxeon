@@ -1,6 +1,7 @@
 package compiler.backend.wasm.incremental;
 
 import compiler.backend.Backend.BackendOptions;
+import compiler.core.WideDigest;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
 import compiler.ir.codec.CanonicalIrCodec;
@@ -10,7 +11,6 @@ import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.StoredBackendUnits;
 import haxe.io.Bytes;
-import portable.WideDigest;
 
 /**
  * Persisted build-level manifest for the Wasm backend (`wasm-manifest`, covering `wasm32` and `wasm-gc`): a 128-bit
@@ -71,7 +71,8 @@ class WasmBuildManifest {
 		var packed = payloadBytes;
 		if (packed == null)
 			return Bytes.alloc(0);
-		var raw = payloadCompressed ? portable.Lz4.decompress(packed, 0, packed.length, uncompressedSize) : packed;
+		var raw = payloadCompressed
+			? std.compression.Lz4Block.decompress(packed, 0, packed.length, uncompressedSize) : packed;
 		cachedBytes = raw;
 		return raw;
 	}
@@ -193,7 +194,7 @@ class WasmBuildManifest {
 			return {bytes: held, compressed: payloadCompressed, uncompressedSize: uncompressedSize};
 		var raw = cachedBytes ?? Bytes.alloc(0);
 		uncompressedSize = raw.length;
-		var block = raw.length == 0 ? null : portable.Lz4.compress(raw, portable.Lz4.FAST);
+		var block = raw.length == 0 ? null : std.compression.Lz4Block.compress(raw, std.compression.Lz4Block.FAST);
 		if (block != null && block.length < raw.length) {
 			payloadBytes = block;
 			payloadCompressed = true;

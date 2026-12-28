@@ -1,6 +1,6 @@
 package compiler.core;
 
-import portable.Collector;
+import std.memory.Collector;
 
 typedef AllocationSnapshot = {
 	final bytes:Float;
@@ -21,9 +21,9 @@ typedef PhaseAllocation = {
 class AllocationMeter {
 	public static function sample():AllocationSnapshot {
 		return {
-			bytes: Collector.allocatedBytes(),
-			count: Collector.allocations(),
-			collections: Collector.collections(),
+			bytes: Collector.allocatedBytes().toFloat(),
+			count: Collector.allocations().toFloat(),
+			collections: Collector.collections().toFloat(),
 			markMicros: Collector.markingSeconds() * 1e6
 		};
 	}

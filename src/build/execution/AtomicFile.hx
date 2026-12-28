@@ -2,7 +2,7 @@ package build.execution;
 
 import haxe.io.Bytes;
 import haxe.io.Path;
-import portable.io.Directories;
+import std.fs.Files;
 import sys.FileSystem;
 #if !haxeon
 import sys.io.File;
@@ -47,7 +47,7 @@ class AtomicFile {
 	 * writes through `std.fs.Files.writeAtomicText`, which names its own temporary file, so `tag` is for stock Haxe only.
 	 */
 	public static function writeText(path:String, content:String, tag:String = "tmp"):Void {
-		Directories.ensure(Path.directory(path));
+		Files.createDirectory(Path.directory(path)).unwrap();
 		#if haxeon
 		written(path, std.fs.Files.writeAtomicText(std.fs.Path.of(path), content));
 		#else
@@ -57,7 +57,7 @@ class AtomicFile {
 
 	/** Writes `content` to `path` whole, as `writeText` does text. */
 	public static function writeBytes(path:String, content:Bytes, tag:String = "tmp"):Void {
-		Directories.ensure(Path.directory(path));
+		Files.createDirectory(Path.directory(path)).unwrap();
 		#if haxeon
 		written(path, std.fs.Files.writeAtomic(std.fs.Path.of(path), content));
 		#else

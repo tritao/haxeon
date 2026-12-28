@@ -200,7 +200,7 @@ class ModuleState {
 	 * Holds packed the bodies this module's parses own (`AstBody.pack`), those `releaseBodies` would release: for the session
 	 * between builds, when no thread reads them. Returns the bytes that freed.
 	 */
-	public function packBodies(scratch:portable.Lz4Scratch,
+	public function packBodies(scratch:compiler.core.Lz4Scratch,
 			names:compiler.core.SharedNames):Int {
 		var freed = 0;
 		for (program in [ast, recoveredAst, lastGoodAst])
@@ -263,7 +263,7 @@ class ModuleState {
 	public function loadedDigest():String {
 		var known = loadedTextDigest;
 		if (known == null)
-			loadedTextDigest = known = portable.ContentDigest.makeHex(haxe.io.Bytes.ofString(loadedText));
+			loadedTextDigest = known = std.crypto.Sha256.digest(haxe.io.Bytes.ofString(loadedText)).toHex();
 		return known;
 	}
 

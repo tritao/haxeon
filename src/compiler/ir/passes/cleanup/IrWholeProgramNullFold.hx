@@ -23,10 +23,8 @@ import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrStageMemos.IrStepKey;
 import haxe.ds.ReadOnlyArray;
-import portable.Arena;
-import portable.Arena.ArenaBytes;
-
-using portable.Arena;
+import std.memory.Arena;
+import std.memory.Arena.ArenaSlice;
 
 /**
  * What a function's body gives the folds, kept in place of the body: a session keeps these past the build, and a body held from
@@ -782,9 +780,9 @@ class IrWholeProgramNullFold {
 		// before (-1 for none): a body reads the same few globals and fields over and over.
 		var reading = body.mayContain(IrOpcode.GlobalGet) || body.mayContain(IrOpcode.FieldGet),
 			room = reading ? body.rowLimit() : 0,
-			noted = arena.allocInts(room * IrNullFoldFacts.READ_STRIDE),
-			previous = arena.allocInts(room),
-			buckets = arena.allocInts(reading ? READ_BUCKETS : 0),
+			noted = arena.alloc<Int>(room * IrNullFoldFacts.READ_STRIDE),
+			previous = arena.alloc<Int>(room),
+			buckets = arena.alloc<Int>(reading ? READ_BUCKETS : 0),
 			count = 0;
 		buckets.fill(-1);
 		var writing = body.mayContain(IrOpcode.GlobalSet) || body.mayContain(IrOpcode.FieldSet),
@@ -855,7 +853,7 @@ class IrWholeProgramNullFold {
 	}
 
 	/** Marks in `result`, a byte per value of `body`, the values that are the zero of their type: null, false, 0 or 0.0. */
-	static function collectConstZeroValues(body:IrBody, result:ArenaBytes, arena:Arena):Void {
+	static function collectConstZeroValues(body:IrBody, result:ArenaSlice<UInt8>, arena:Arena):Void {
 		var count = result.length;
 		result.fill(0);
 		var hasNull = body.mayContain(IrOpcode.ConstNull),

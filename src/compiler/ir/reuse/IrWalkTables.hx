@@ -116,7 +116,7 @@ class IrWalkTables {
 			staticFieldsSection.digest(staticFields, f -> f.name,
 			compiler.ir.codec.CanonicalIrCodec.writeStaticFieldEntry),
 			0, 32);
-		var made = portable.ContentDigest.make(combined);
+		var made = std.crypto.Sha256.digest(combined);
 		digested = made;
 		lastDigested = {tables: this, digest: made};
 		return made;
@@ -471,11 +471,11 @@ private class WalkSectionCache<T> {
 			var output = new haxe.io.BytesOutput();
 			output.bigEndian = false;
 			writeEntry(output, item);
-			var entryDigest = portable.ContentDigest.make(output.getBytes());
+			var entryDigest = std.crypto.Sha256.digest(output.getBytes());
 			nextDigests.blit(4 + i * 32, entryDigest, 0, 32);
 			i++;
 		}
-		var sectionDigest = portable.ContentDigest.make(nextDigests);
+		var sectionDigest = std.crypto.Sha256.digest(nextDigests);
 		items = nextItems.copy();
 		entryDigests = nextDigests;
 		cachedDigest = sectionDigest;

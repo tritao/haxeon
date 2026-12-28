@@ -4,9 +4,7 @@ import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmTypeEquality;
 import compiler.backend.wasm.WasmModule;
-import portable.Arena;
-
-using portable.Arena;
+import std.memory.Arena;
 
 /**
  * Shares one local slot among locals of one type whose values are never live at the same time, as binaryen's
@@ -36,18 +34,18 @@ class WasmLocalCoalescing {
 			if (count < 2 || count > MAX_LOCALS)
 				return locals;
 		}
-		var body = scratch.body, words = (count + 31) >> 5, interference = arena.allocInts(count * words);
+		var body = scratch.body, words = (count + 31) >> 5, interference = arena.alloc<Int>(count * words);
 		interference.fill(0);
 		interferenceOf(body, flow, parameters, words, interference, arena);
 		// A slot is named by the first local put in it. `nextInSlot` links a slot's locals from there, `-1` after the last, which
 		// `lastInSlot` has. Slots of one type are tried in the order they were made, `nextOfType` linking them; a type is
 		// named by its first slot, and `types` lists those.
-		var slotOf = arena.allocInts(count),
-			nextInSlot = arena.allocInts(count),
-			lastInSlot = arena.allocInts(count),
-			typeOf = arena.allocInts(count),
-			nextOfType = arena.allocInts(count),
-			types = arena.allocInts(count),
+		var slotOf = arena.alloc<Int>(count),
+			nextInSlot = arena.alloc<Int>(count),
+			lastInSlot = arena.alloc<Int>(count),
+			typeOf = arena.alloc<Int>(count),
+			nextOfType = arena.alloc<Int>(count),
+			types = arena.alloc<Int>(count),
 			typeCount = 0,
 			slotCount = 0;
 		nextInSlot.fill(-1);
@@ -85,7 +83,7 @@ class WasmLocalCoalescing {
 		}
 		// Group slots by Wasm value type so `WasmEncoder.writeLocals` emits one run per distinct type,
 		// ordering hotter type groups and slots first to keep frequent local indices in 1-byte LEB128.
-		var slotRefs = arena.allocInts(count), typeRefs = arena.allocInts(count);
+		var slotRefs = arena.alloc<Int>(count), typeRefs = arena.alloc<Int>(count);
 		slotRefs.fill(0);
 		typeRefs.fill(0);
 		for (instruction in body)
@@ -116,7 +114,7 @@ class WasmLocalCoalescing {
 			reordered = reordered || order[index] != index;
 		if (!reordered)
 			return locals;
-		var merged:Array<WasmLocal> = [], placeOf = arena.allocInts(count);
+		var merged:Array<WasmLocal> = [], placeOf = arena.alloc<Int>(count);
 		for (index in 0...slotCount) {
 			placeOf.set(order[index], index);
 			merged.push(locals[order[index]]);
@@ -165,9 +163,9 @@ class WasmLocalCoalescing {
 			flow = scratch.flow,
 			arena = scratch.arena,
 			count = locals.length,
-			ownerBlock = arena.allocInts(count),
-			firstPos = arena.allocInts(count),
-			lastPos = arena.allocInts(count);
+			ownerBlock = arena.alloc<Int>(count),
+			firstPos = arena.alloc<Int>(count),
+			lastPos = arena.alloc<Int>(count);
 		ownerBlock.fill(-1);
 		firstPos.fill(-1);
 		lastPos.fill(-1);
@@ -270,15 +268,15 @@ class WasmLocalCoalescing {
 		return merged;
 	}
 
-	static inline function interferes(matrix:ArenaInts, words:Int, left:Int, right:Int):Bool
+	static inline function interferes(matrix:ArenaSlice<Int>, words:Int, left:Int, right:Int):Bool
 		return matrix.get(left * words + (right >> 5)) & (1 << (right & 31)) != 0;
 
 	/** Sets the bits of `mask` in the word at `index` of `bits`. */
-	static inline function setBits(bits:ArenaInts, index:Int, mask:Int):Void
+	static inline function setBits(bits:ArenaSlice<Int>, index:Int, mask:Int):Void
 		bits.set(index, bits.get(index) | mask);
 
 	/** Clears the bits of `mask` in the word at `index` of `bits`. */
-	static inline function clearBits(bits:ArenaInts, index:Int, mask:Int):Void
+	static inline function clearBits(bits:ArenaSlice<Int>, index:Int, mask:Int):Void
 		bits.set(index, bits.get(index) & ~mask);
 
 	/**
@@ -286,13 +284,13 @@ class WasmLocalCoalescing {
 	 * written.
 	 */
 	static function interferenceOf(body:Array<WasmInstruction>, flow:WasmControlFlow, parameters:Int, words:Int,
-			matrix:ArenaInts, arena:Arena):Void {
+			matrix:ArenaSlice<Int>, arena:Arena):Void {
 		var blocks = flow.starts.length,
-			liveIn = arena.allocInts(blocks * words),
-			liveOut = arena.allocInts(blocks * words),
-			uses = arena.allocInts(blocks * words),
-			defs = arena.allocInts(blocks * words),
-			live = arena.allocInts(words);
+			liveIn = arena.alloc<Int>(blocks * words),
+			liveOut = arena.alloc<Int>(blocks * words),
+			uses = arena.alloc<Int>(blocks * words),
+			defs = arena.alloc<Int>(blocks * words),
+			live = arena.alloc<Int>(words);
 		liveIn.fill(0);
 		liveOut.fill(0);
 		uses.fill(0);
@@ -411,9 +409,9 @@ class WasmControlFlow {
 		lastCatches.truncate(0);
 		// `nextCatch` links a try to its first `Catch`, and each to the one after it.
 		var length = body.length,
-			endOf = arena.allocInts(length),
-			elseOf = arena.allocInts(length),
-			nextCatch = arena.allocInts(length);
+			endOf = arena.alloc<Int>(length),
+			elseOf = arena.alloc<Int>(length),
+			nextCatch = arena.alloc<Int>(length);
 		endOf.fill(-1);
 		elseOf.fill(-1);
 		nextCatch.fill(-1);
@@ -437,7 +435,7 @@ class WasmControlFlow {
 				default:
 			}
 		// Pass one marks where blocks end; pass two links them, once every position has its block.
-		var blockAt = arena.allocInts(length), ending = arena.allocInts(length);
+		var blockAt = arena.alloc<Int>(length), ending = arena.alloc<Int>(length);
 		ending.fill(0);
 		frames.truncate(0);
 		for (position in 0...length) {
@@ -511,7 +509,7 @@ class WasmControlFlow {
 	}
 
 	/** Adds an edge from the last block of `firstEdge` to the one at `position`, unless it is past the body or already there. */
-	function to(blockAt:ArenaInts, position:Int):Void {
+	function to(blockAt:ArenaSlice<Int>, position:Int):Void {
 		if (position < 0 || position >= blockAt.length)
 			return;
 		var target = blockAt.get(position);
@@ -522,7 +520,7 @@ class WasmControlFlow {
 	}
 
 	/** Where a branch `depth` labels out from the innermost open frame continues: a loop's head or a block's end. */
-	function label(body:Array<WasmInstruction>, endOf:ArenaInts, depth:Int):Int {
+	function label(body:Array<WasmInstruction>, endOf:ArenaSlice<Int>, depth:Int):Int {
 		if (depth >= frames.length)
 			return -1;
 		var opener = frames[frames.length - 1 - depth] >> 1;
@@ -530,7 +528,7 @@ class WasmControlFlow {
 	}
 
 	/** Adds edges to the handlers of every try whose body is open, innermost first. */
-	function handlers(body:Array<WasmInstruction>, nextCatch:ArenaInts, blockAt:ArenaInts):Void {
+	function handlers(body:Array<WasmInstruction>, nextCatch:ArenaSlice<Int>, blockAt:ArenaSlice<Int>):Void {
 		var frame = frames.length - 1;
 		while (frame >= 0) {
 			if (isTryBody(body, frames[frame])) {

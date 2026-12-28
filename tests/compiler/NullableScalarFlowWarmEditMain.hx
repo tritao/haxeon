@@ -80,8 +80,8 @@ class NullableScalarFlowWarmEditMain {
 				var before = session.state.queries.revision,
 					warm = session.compile("Main"),
 					fresh = newCompiler(files, false).compile("Main");
-				var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-					freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+				var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+					freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				for (name in ["Read.of", "Other.of"])

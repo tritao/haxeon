@@ -30,8 +30,8 @@ import platform.OutputCapture;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
 import platform.Target;
-import portable.ContentDigest;
-import portable.io.Directories;
+import std.crypto.Sha256;
+import std.fs.Files;
 import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.ResolvedProject;
@@ -318,7 +318,7 @@ class CliBuildCommands {
 				var done = new sys.thread.Lock();
 				nativeDone = done;
 				sys.thread.Thread.create(() -> {
-					portable.CurrentThread.setName("haxeon.build.native");
+					std.thread.Thread.nameCurrent("haxeon.build.native");
 					try {
 						nativeStatus = AppRunner.prepareNative(project, home, hostPlatform, output, options.quiet);
 					} catch (error:haxe.Exception) {
@@ -375,7 +375,7 @@ class CliBuildCommands {
 					options.quiet);
 			var publishTo = program == null ? null : program.publishTo;
 			if (buildStatus == 0 && publishTo != null && !options.plan) {
-				Directories.ensure(Path.directory(publishTo));
+				Files.createDirectory(Path.directory(publishTo)).unwrap();
 				File.copy(output, publishTo);
 			}
 			reportBuilt(options, executable != null ? executable : publishTo == null ? output : publishTo, buildStatus,
@@ -808,7 +808,7 @@ class CliBuildCommands {
 			key = compilation.directory + "\n" + main + "\n" + (output == null ? "" : output),
 			program = new ProgramProject(
 				ProgramProject.directory("hxml", "HAXEON_HXML_CACHE",
-					ContentDigest.makeHex(Bytes.ofString(key)).substr(0, 16)),
+					Sha256.digest(Bytes.ofString(key)).toHex().substr(0, 16)),
 				// A class path holds any package, as Haxe's do, and legacy Haxe CLI invocations enable Haxe 4 compat.
 				// Use a root off-rule instead of per-file ownPaths so the implicit working-directory class path is never walked.
 				PackageManifest.program(main, main, sources, compilation.classPaths, false, compilation.defines,
@@ -839,7 +839,7 @@ class CliBuildCommands {
 	static function pumpProcessOutput(input:haxe.io.Input, output:haxe.io.Output, outputLock:sys.thread.Mutex,
 			done:sys.thread.Lock):Void {
 		sys.thread.Thread.create(() -> {
-			portable.CurrentThread.setName("haxeon.cli.pump");
+			std.thread.Thread.nameCurrent("haxeon.cli.pump");
 			try {
 				var bytes = haxe.io.Bytes.alloc(8192),
 					count = input.readBytes(bytes, 0, bytes.length);

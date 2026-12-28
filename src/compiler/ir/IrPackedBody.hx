@@ -113,7 +113,7 @@ class IrPackedBody implements IrBodySource {
 	 * `body` packed, or null when it is not a body a packed form can stand for: one not frozen, or whose block another body lends
 	 * it, or with room past its columns or aliases left, which only a body being edited has.
 	 */
-	public static function of(body:IrBody, scratch:portable.Lz4Scratch):Null<IrPackedBody> {
+	public static function of(body:IrBody, scratch:compiler.core.Lz4Scratch):Null<IrPackedBody> {
 		if (!packable(body))
 			return null;
 		var forms:Array<Null<IrPackedBody>> = [null];
@@ -174,7 +174,7 @@ class IrPackedBody implements IrBodySource {
 		}
 		var made:Array<Null<IrPackedBody>> = [];
 		made.resize(present.length);
-		compiler.core.Parallel.forEachWith(starts.length, threads, () -> new portable.Lz4Scratch(),
+		compiler.core.Parallel.forEachWith(starts.length, threads, () -> new compiler.core.Lz4Scratch(),
 			(group, scratch) -> packGroup(present, order, starts[group],
 			group + 1 < starts.length ? starts[group + 1] : order.length, made, scratch));
 		for (place in 0...made.length)
@@ -184,7 +184,7 @@ class IrPackedBody implements IrBodySource {
 
 	/** Packs the bodies `order` names from `start` to `end` together, each form at its body's place in `forms`. */
 	static function packGroup(bodies:Array<IrBody>, order:Array<Int>, start:Int, end:Int,
-			forms:Array<Null<IrPackedBody>>, scratch:portable.Lz4Scratch):Void {
+			forms:Array<Null<IrPackedBody>>, scratch:compiler.core.Lz4Scratch):Void {
 		var most = 0, opcodeWords = 0;
 		for (index in start...end) {
 			var body = bodies[order[index]];
@@ -214,10 +214,10 @@ class IrPackedBody implements IrBodySource {
 		var size = words << 2, prefix = opcodeWords << 2, planes = scratch.extra(size);
 		if (prefix > 0)
 			IrBody.copyBytes(IrBody.blockOf(planes), 0, IrBody.blockOf(raw), 0, prefix);
-		portable.Lz4.transpose4(raw, prefix, planes, prefix, words - opcodeWords, true);
-		var room = portable.Lz4.maxCompressedSize(size),
+		std.compression.Lz4Block.transpose4(raw, prefix, planes, prefix, words - opcodeWords, true);
+		var room = std.compression.Lz4Block.maxCompressedSize(size),
 			target = scratch.compressed(room + 4),
-			made = portable.Lz4.compressInto(planes, size, target, portable.Lz4.COMPACT);
+			made = std.compression.Lz4Block.compressInto(planes, size, target, std.compression.Lz4Block.COMPACT);
 		var compressed = made > 0 && made + 4 < size, columns:Bytes;
 		if (compressed) {
 			target.setInt32(made, opcodeWords);
@@ -392,10 +392,11 @@ class IrPackedBody implements IrBodySource {
 			#if haxeon
 			if (cache.groupBytes.length < size)
 				cache.groupBytes = Bytes.alloc(size + (size >> 2));
-			portable.Lz4.decompressTranspose4To(columns, 0, packed, cache.groupBytes.getData(), opcodeWords << 2,
+			std.compression.Lz4Block.decompressTranspose4To(columns, 0, packed, cache.groupBytes.getData(),
+				opcodeWords << 2,
 				words - opcodeWords, true);
 			#else
-			cache.groupBytes = portable.Lz4.decompressTranspose4(columns, 0, packed, opcodeWords << 2,
+			cache.groupBytes = std.compression.Lz4Block.decompressTranspose4(columns, 0, packed, opcodeWords << 2,
 				words - opcodeWords,
 				true);
 			#end
@@ -679,7 +680,7 @@ class IrPackedBody implements IrBodySource {
 		if (length == 0)
 			return;
 		#if haxeon
-		portable.io.Utf8.write(target, pos, value);
+		Bytes.setString(target, pos, value);
 		#else
 		target.blit(pos, Bytes.ofString(value), 0, length);
 		#end
@@ -1069,11 +1070,11 @@ private class IrPackedText {
 	}
 
 	/** Gives `strings` what was written, compressed where that is smaller. */
-	public function pack(scratch:portable.Lz4Scratch):Void {
+	public function pack(scratch:compiler.core.Lz4Scratch):Void {
 		if (length == 0)
 			return;
-		var target = scratch.compressed(portable.Lz4.maxCompressedSize(length)),
-			made = portable.Lz4.compressInto(bytes, length, target, portable.Lz4.COMPACT);
+		var target = scratch.compressed(std.compression.Lz4Block.maxCompressedSize(length)),
+			made = std.compression.Lz4Block.compressInto(bytes, length, target, std.compression.Lz4Block.COMPACT);
 		var compressed = made > 0 && made < length;
 		strings.bytes = compressed ? target.sub(0, made) : bytes.sub(0, length);
 		strings.size = compressed ? length : 0;
@@ -1135,9 +1136,9 @@ private class IrPackedStringSlot {
 						cap <<= 1;
 					scratch = Bytes.alloc(cap);
 				}
-				portable.Lz4.decompressTo(bytes, 0, bytes.length, scratch.getData(), size);
+				std.compression.Lz4Block.decompressTo(bytes, 0, bytes.length, scratch.getData(), size);
 				#else
-				scratch = portable.Lz4.decompress(bytes, 0, bytes.length, size);
+				scratch = std.compression.Lz4Block.decompress(bytes, 0, bytes.length, size);
 				#end
 				expanded = packed;
 			}

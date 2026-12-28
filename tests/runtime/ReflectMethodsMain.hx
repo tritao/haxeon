@@ -34,6 +34,6 @@ class ReflectMethodsMain {
 			+ "  if (!remove(callbacks, first.apply) || callbacks.length != 1 || !Reflect.compareMethods(callbacks[0], second.apply)) return 6;\n"
 			+ "  return 42;\n"
 			+ "}");
-		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

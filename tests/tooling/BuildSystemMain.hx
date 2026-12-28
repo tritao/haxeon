@@ -57,9 +57,6 @@ import platform.ProcessRunner;
 import platform.Target;
 import platform.TargetLayout;
 import platform.ToolchainInfo;
-import portable.io.Directories;
-import portable.io.FileTree;
-import portable.io.PublishedFile;
 import project.CompilerInputs;
 import project.FfiManifest.FfiImportManifest;
 import project.PackageLockfile;
@@ -78,6 +75,9 @@ import project.sources.RegistryIndex;
 import project.sources.RegistryPublisher;
 import project.sources.RegistrySourceAcquirer;
 import project.sources.SourceAcquirer;
+import std.fs.FileTree;
+import std.fs.Files;
+import std.fs.PublishedFile;
 import sys.FileSystem;
 import sys.io.File;
 #if (target.threaded && !eval)
@@ -111,7 +111,7 @@ class BuildSystemMain {
 		testDigestStore();
 		testDerivedDigests();
 		testPublishedFile();
-		testDirectoryEntries();
+		testTreeRemoval();
 		testServerResponses();
 		testSharedDigestsAcrossExecutions();
 		testWorkerVersionMemo();
@@ -360,7 +360,7 @@ class BuildSystemMain {
 		expect(LintCommand.run([unusedPath]) == 1,
 			"lint must detect unused import resolved through rootPackage");
 
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testCMakeLibraryOutputs():Void {
@@ -408,7 +408,7 @@ class BuildSystemMain {
 			expectThrows(() -> PackageManifest.parse(root + "/invalid.json",
 				'{"version":1,"native":{"cmake":{"source":"native","target":"aggregate",' + declaration + '}}}'),
 				"invalid CMake library declarations must be rejected");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testMissingDeclaredOutputs():Void {
@@ -439,7 +439,7 @@ class BuildSystemMain {
 			expect(failure.exitCode != 0 && !ran,
 				"a missing process output must block dependents in either executor backend");
 		}
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testDirectoryOutputs():Void {
@@ -470,7 +470,7 @@ class BuildSystemMain {
 			Process("fixture", [], root, new Map()), true, false, false, [directory]);
 		expect(!ArtifactCache.isShareable(processAction),
 			"directory outputs are excluded from the portable file artifact cache");
-		FileTree.remove(directory);
+		FileTree.removeAll(directory).unwrap();
 		File.saveContent(directory, "wrong kind");
 		expect(!ActionFingerprint.outputsExist(action), "a file cannot satisfy a directory output");
 		var wrongKind = new ExecutionAction(new ActionId("wrong-output-kind"), [], [], [directory], "directory output",
@@ -480,7 +480,7 @@ class BuildSystemMain {
 		expectThrows(() -> new ExecutionAction(action.id, [], [], [], "invalid", action.action, true, false, false,
 			[directory]),
 			"directory outputs must also appear in declared outputs");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testTargetsAndToolchains():Void {
@@ -532,7 +532,7 @@ class BuildSystemMain {
 			&& gnuLink.indexOf("libfoo.dll.a") >= 0,
 			"MinGW C++ toolchains should use GNU standard, DLL, and import-library arguments");
 		testLinuxNativeInstrumentation(root);
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/** Linux instruments the sources in the native scope with the compiler's flags and links the hooks into each module. */
@@ -660,7 +660,7 @@ class BuildSystemMain {
 		expect(!dependentRan, "a failed dependency must prevent its consumer from executing");
 		expect(!deepDependentRan, "failure should block every level of dependent actions");
 		expect(independentRan, "actions unrelated to the failure should still be allowed to complete");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testExecutorBackendSelection():Void {
@@ -669,7 +669,7 @@ class BuildSystemMain {
 			backend = ExecutionBackendFactory.create(environment, 1, _ -> {});
 		expect(backend.name() == "native",
 			"the native executor should be selected behind a replaceable backend boundary");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -721,7 +721,7 @@ class BuildSystemMain {
 		expect(result.exitCode == 0 && FileSystem.exists(leftDone) && FileSystem.exists(rightDone),
 			'independent external process actions should overlap on host targets (exit ${result.exitCode}, action statuses ${[for (action in result.actions) action.exitCode].join(",")}, '
 			+ 'markers: left=${FileSystem.exists(leftDone)}, right=${FileSystem.exists(rightDone)})');
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	#if (target.threaded && !eval)
@@ -748,7 +748,7 @@ class BuildSystemMain {
 			action("parallel-b", [], "parallel B", invoke)
 		]));
 		expect(result.exitCode == 0 && peakActive == 2, "independent ready actions should overlap on threaded targets");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testDependentStartsWithoutWaitingForSlowSibling():Void {
@@ -773,7 +773,7 @@ class BuildSystemMain {
 		expect(result.exitCode == 0 && result.actions.length == 3, "the work queue should finish every action");
 		expect(!slowFinishedWhenDependentStarted,
 			"a ready dependent should start while a slow sibling still runs, not wait for a wave to end");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testJobServerTokens():Void {
@@ -807,7 +807,7 @@ class BuildSystemMain {
 		expect(!server.acquire(), "a stopped server hands out no tokens");
 		server.release();
 		expect(!FileSystem.exists(Needed.present(server, "server").path), "stopping the server removes its FIFO");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testExecutorSharesJobServerTokens():Void {
@@ -845,7 +845,7 @@ class BuildSystemMain {
 			server.stop();
 		expect(result.exitCode == 0 && result.actions.length == 4, "actions sharing a job server should all complete");
 		expect(peakActive == 2, 'two tokens should cap four workers at two running actions, saw $peakActive');
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testCompilerConcurrencyLimit():Void {
@@ -877,15 +877,15 @@ class BuildSystemMain {
 		]));
 		expect(result.exitCode == 0 && result.actions.length == 3, "limited compiler actions should all still run");
 		expect(peakActive == 1, "maxConcurrentCompilers should serialize compiler actions even with idle workers");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 	#end
 
 	static function testFingerprintsAndSkipping():Void {
-		expect(portable.ContentDigest.makeHex(haxe.io.Bytes.ofString(""))
+		expect(std.crypto.Sha256.digest(haxe.io.Bytes.ofString("")).toHex()
 			== "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
 			"empty content digest must retain the canonical lowercase SHA-256 identity");
-		expect(portable.ContentDigest.makeHex(haxe.io.Bytes.ofString("abc"))
+		expect(std.crypto.Sha256.digest(haxe.io.Bytes.ofString("abc")).toHex()
 			== "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
 			"content digest must preserve the published SHA-256 test vector");
 		var root = temporaryDirectory("fingerprints"),
@@ -969,7 +969,7 @@ class BuildSystemMain {
 				compilerInvocations++;
 				File.saveContent(compilerOutput, File.getContent(discovered));
 				File.saveContent(report, haxe.Json.stringify([
-					["Discovered", discovered, portable.ContentDigest.makeHex(File.getBytes(discovered))],
+					["Discovered", discovered, std.crypto.Sha256.digest(File.getBytes(discovered)).toHex()],
 					["Generated", "ffi/Generated.hx", "generated digest"]
 				]));
 				return 0;
@@ -990,7 +990,7 @@ class BuildSystemMain {
 			"an edit made after the compiler read a module must not be saved as clean");
 		FileSystem.deleteFile(report);
 		expect(!executeReported().actions[0].skipped, "missing dependency reports force compilation");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testPersistentDigestCache():Void {
@@ -1028,7 +1028,7 @@ class BuildSystemMain {
 		local.file(source);
 		local.file(source);
 		expect(local.hashes == 1, "a per-execution cache serves a freshly written file from memory");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/** A value worked out from many files' contents is kept as one digest is, and by the same rule (`ContentDigestCache.derived`). */
@@ -1082,7 +1082,7 @@ class BuildSystemMain {
 		FileSystem.deleteFile(paths[2]);
 		var without = derive(other, "one", paths);
 		expect(derive(other, "one", paths) == without && made == 11, "a value of a missing file is never kept");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/** A published file replaces the one before it as a rename does, whatever is at the destination. */
@@ -1106,7 +1106,7 @@ class BuildSystemMain {
 		expectThrows(() -> PublishedFile.replace(from, directory), "a file is not published over a directory");
 		expect(File.getContent(from) == "staged" && FileSystem.isDirectory(directory),
 			"a refused publication leaves both in place");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testDigestStore():Void {
@@ -1218,7 +1218,7 @@ class BuildSystemMain {
 			has = (key:String) -> trimmed.find(key, "signature", 0, 0, 3.0) != null;
 		expect(has("/file-0") && has("/own") && has("/file-60000") && has("/file-20000") && !has("/file-1")
 			&& !has("/file-10000"), "a save over the limit drops the oldest unused digests");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/** Responses that arrive together, or in pieces, are read one by one. */
@@ -1239,35 +1239,28 @@ class BuildSystemMain {
 		} catch (_:haxe.io.Eof) true, "the end of the connection");
 	}
 
-	static function testDirectoryEntries():Void {
-		var root = temporaryDirectory("directory-entries");
+	static function testTreeRemoval():Void {
+		var root = temporaryDirectory("tree-removal");
 		FileSystem.createDirectory(Path.join([root, "directory"]));
 		File.saveContent(Path.join([root, "file"]), "file");
-		var expected = ["directory:true", "file:false"];
-		if (Sys.systemName() != "Windows") {
+		if (Sys.systemName() != "Windows")
 			for (link => target in ["file-link" => "file", "broken-link" => "missing", "directory-link" => "directory"])
 				expect(Sys.command("ln", ["-s", target, Path.join([root, link])]) == 0, 'cannot link $link');
-			expected = expected.concat(["file-link:false", "broken-link:false", "directory-link:true"]);
-		}
-		var found = [for (entry in Directories.entries(root)) entry.name + ":" + entry.isDirectory];
-		found.sort(Reflect.compare);
-		expected.sort(Reflect.compare);
-		expect(found.join(" ") == expected.join(" "), 'a listing tells directories, and links to them: $found');
 		// A link in the tree is deleted, not what it points to.
-		var outside = temporaryDirectory("directory-entries-outside"), kept = Path.join([outside, "kept"]);
+		var outside = temporaryDirectory("tree-removal-outside"), kept = Path.join([outside, "kept"]);
 		File.saveContent(kept, "kept");
 		if (Sys.systemName() != "Windows")
 			expect(Sys.command("ln", ["-s", outside, Path.join([root, "directory", "outside"])]) == 0,
 				"cannot link outside");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 		expect(!FileSystem.exists(root) && FileSystem.exists(kept), "removing a tree leaves what its links point to");
 		if (Sys.systemName() != "Windows") {
 			expect(Sys.command("ln", ["-s", outside, root]) == 0, "cannot link the root");
-			FileTree.remove(root);
+			FileTree.removeAll(root).unwrap();
 			expect(!FileSystem.exists(root) && FileSystem.exists(kept), "removing a link leaves what it points to");
 		}
-		FileTree.remove(root);
-		FileTree.remove(outside);
+		FileTree.removeAll(root).unwrap();
+		FileTree.removeAll(outside).unwrap();
 		expect(!FileSystem.exists(outside), "a tree is removed whole, and a missing one is no error");
 	}
 
@@ -1307,7 +1300,7 @@ class BuildSystemMain {
 ");
 		expect(!executor().execute(new ExecutionPlan([action])).actions[0].skipped && runs == 3,
 			"a same-size edit right after a build still reruns the action");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -1342,7 +1335,7 @@ class BuildSystemMain {
 		expect(execute().actions[0].skipped && runs == 1, "a recorded fingerprint skips the action");
 		ActionFingerprint.forget(buildRoot, action);
 		expect(!execute().actions[0].skipped && runs == 2, "a forgotten fingerprint reruns the action");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testWorkerVersionMemo():Void {
@@ -1401,7 +1394,7 @@ class BuildSystemMain {
 		File.saveBytes(executable, largeB);
 		expect(prebuiltVersion() != largeVersionA,
 			"a large replacement binary with changed tail selects a new worker");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -1441,7 +1434,7 @@ class BuildSystemMain {
 			"entry points left out by conditional compilation are missing");
 		expect(missing("package app;\nclass Main {") == all,
 			"an entry module that does not parse has none of the entry points");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 
 		// Scoped package-name flat layout: `[package] name = "app"`, `sourceRoots = ["src"]`, `entry = "app.Main"` -> `src/Main.hx`.
 		var flatRoot = temporaryDirectory("live-entry-points-flat");
@@ -1464,7 +1457,7 @@ class BuildSystemMain {
 			"a flat src/Main.hx declaring no package is module Main, not app.Main");
 		expect(missingFlat('package other;\nclass Main {\n\tstatic function main() {}\n\t$points}\n') == all,
 			"a flat src/Main.hx declaring another package is not app.Main");
-		FileTree.remove(flatRoot);
+		FileTree.removeAll(flatRoot).unwrap();
 
 		// Explicit `rootPackage` flat and nested-under-prefix layouts (even with `scopeSourceRoots = false`).
 		var rooted = temporaryDirectory("live-entry-points-root-package");
@@ -1481,7 +1474,7 @@ class BuildSystemMain {
 			'package acme.studio;\nclass Main {\n\tstatic function main() {}\n\t${StringTools.replace(points, "close", "finish")}}\n');
 		expect(LiveHostBuild.missingEntryPoints(rootedProject).join(",") == "close",
 			"rootPackage flat src/Main.hx reports missing entry points");
-		FileTree.remove(rooted);
+		FileTree.removeAll(rooted).unwrap();
 
 		var rootedSub = temporaryDirectory("live-entry-points-root-package-sub");
 		writePackage(rootedSub,
@@ -1494,7 +1487,7 @@ class BuildSystemMain {
 			'package acme.studio.app;\nclass Main {\n\tstatic function main() {}\n\t$points}\n');
 		expect(LiveHostBuild.missingEntryPoints(rootedSubProject).join(",") == "",
 			"rootPackage subpackage src/app/Main.hx resolves acme.studio.app.Main");
-		FileTree.remove(rootedSub);
+		FileTree.removeAll(rootedSub).unwrap();
 
 		// Without `rootPackage` and with `scopeSourceRoots = false`, `src/Main.hx` is not `app.Main`.
 		var unscoped = temporaryDirectory("live-entry-points-unscoped");
@@ -1507,7 +1500,7 @@ class BuildSystemMain {
 		File.saveContent(unscopedMain, 'package app;\nclass Main {\n\tstatic function main() {}\n\t$points}\n');
 		expect(LiveHostBuild.missingEntryPoints(unscopedProject).join(",") == all,
 			"an unscoped source root does not resolve app.Main from flat src/Main.hx");
-		FileTree.remove(unscoped);
+		FileTree.removeAll(unscoped).unwrap();
 	}
 
 	/** The watch snapshot stats each Haxe file under the source roots and the manifest, and nothing else. */
@@ -1545,7 +1538,7 @@ class BuildSystemMain {
 		File.saveContent(Path.join([root, "src", "Main.hx"]), "class Main { static function main() {} }
 ");
 		expect(!WatchRun.same(files, WatchRun.snapshot(project)), "an edit changes the snapshot");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	#if (target.threaded && !eval)
@@ -1602,7 +1595,7 @@ class BuildSystemMain {
 		expect(Sys.getEnv(WatchEvents.ENVIRONMENT) == WatchEvents.pathFor(program),
 			"the watched app learns the events file from its environment");
 		FileSystem.deleteFile(WatchEvents.pathFor(program));
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 	#end
 
@@ -1666,7 +1659,7 @@ class BuildSystemMain {
 		var blocked = new WatchEventLines(root, 3);
 		blocked.add("dropped");
 		blocked.close();
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testWatchChangeClassification():Void {
@@ -1749,7 +1742,7 @@ class BuildSystemMain {
 			"an action that declares itself unshareable is never cached");
 		expect(build.execution.ArtifactCache.isShareable(fileAction),
 			"shareability comes from the action, not from its name");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -1804,7 +1797,7 @@ class BuildSystemMain {
 		expect(execute().exitCode == 0 && links == 3, "a library beside the declared outputs counts as produced");
 		File.saveContent(Path.join([root, "out", "notes.txt"]), "other extension");
 		expect(execute().exitCode == 0 && links == 3, "files of other kinds beside the outputs do not");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	#if (target.threaded && !eval)
@@ -1872,7 +1865,7 @@ class BuildSystemMain {
 		holderDone.wait();
 		expect(result.exitCode == 0 && File.getContent(log) == "q+q-w+w-",
 			'with one worker, a step waiting for another build\'s lock gives its slot to a ready action: ${File.getContent(log)}');
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/** A compile, the long action at the end of a short chain, starts before the steps of longer chains. */
@@ -1898,7 +1891,7 @@ class BuildSystemMain {
 		expect(result.actions[0].id.key() == "z-compile",
 			"a ready compile starts before the steps of a longer chain: "
 			+ [for (r in result.actions) r.id.key()].join(", "));
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -1972,7 +1965,7 @@ class BuildSystemMain {
 		if (!windows)
 			expect(overlapped && FileSystem.exists(marker),
 				"with 2 workers, a ready native process action must not starve behind 2 ready compiler actions");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 	#end
 
@@ -2120,7 +2113,7 @@ class BuildSystemMain {
 		// Told where to report a held lock, a run reports it instead of waiting; a wait-only run then waits and runs nothing.
 		var busy = Path.join([root, "busy"]), reported = Path.join([root, "reported.lock"]);
 		started = millisecondsFromNow(0);
-		FileTree.remove(slowOutput);
+		FileTree.removeAll(slowOutput).unwrap();
 		var holder = holding(reported, started);
 		expect(runSlow(reported, started, ["HAXEON_LOCK_BUSY" => busy]) == 0 && FileSystem.exists(busy),
 			"a held lock is reported to the executor rather than waited for");
@@ -2129,7 +2122,7 @@ class BuildSystemMain {
 		holder.wait();
 		expect(runs() == 17, "neither the report nor the wait runs the step");
 		#end
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -2205,7 +2198,7 @@ class BuildSystemMain {
 		File.saveContent(marker, "0 " + version + "\n");
 		lowered();
 		expect(FileSystem.exists(marker), "lowering keeps a successful probe of this CMake version");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -2304,7 +2297,7 @@ class BuildSystemMain {
 		var unseeded = Path.join([root, "unseeded"]);
 		expect(configure(unseeded) == 0 && detected(unseeded),
 			"a seed that another CMake version recorded is not used");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -2410,7 +2403,7 @@ class BuildSystemMain {
 			&& FileSystem.exists(Path.join([lostRoot, "liblost-ffi.dll"])),
 			"a package that lost its CMake project loses the libraries it published and their record, nothing else");
 		expect(prune().length == 0, "the next build has nothing to prune");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -2490,7 +2483,7 @@ class BuildSystemMain {
 			ExecutionAction.create(new ActionId("merged"), [], [], ["out"], "merged",
 				Process("cmake", ["-P", "other.cmake"], root, new Map()), new ActionFlags().delegated())
 		]), "actions with one identity and different commands are a conflict");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/** The checkout's copy of a script in `cmake/`, the one under test, rather than an SDK's copy of it. */
@@ -2549,9 +2542,9 @@ class BuildSystemMain {
 			&& File.getContent(secondOutput) == "same input\n"
 			&& (Sys.systemName() == "Windows" || (FileSystem.stat(secondOutput).mode & 0x40) != 0),
 			"portable process artifacts should restore from the global cache with executable permissions");
-		FileTree.remove(cache);
-		FileTree.remove(firstRoot);
-		FileTree.remove(secondRoot);
+		FileTree.removeAll(cache).unwrap();
+		FileTree.removeAll(firstRoot).unwrap();
+		FileTree.removeAll(secondRoot).unwrap();
 	}
 
 }

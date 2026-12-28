@@ -4,9 +4,7 @@ import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlFunction.HlInstruction;
 import compiler.backend.hl.HlType.HlValueKind;
 import compiler.core.InternalError;
-import portable.Arena;
-
-using portable.Arena;
+import std.memory.Arena;
 
 /**
  * What of a module is new since one already validated whose tables it extends, with its functions in the same places
@@ -235,7 +233,7 @@ class HlValidator {
 				found = false;
 			for (section in code.debugSections)
 				if (section.kind == HlWriter.SOURCE_SNAPSHOTS && section.version == 1) {
-					if (encoded != null && !section.payload.equals(encoded))
+					if (encoded != null && section.payload.compare(encoded) != 0)
 						throw new InternalError("HLB source snapshot section does not match its model");
 					found = true;
 				}
@@ -440,7 +438,7 @@ class HlValidator {
 				// Only the instructions between the trap and its handler may be reached: one slot each for the trap depth it
 				// was reached at (-1 until then), and for its turn on the work stack, which holds each one once.
 				arena.reset();
-				var span = handler - position - 1, depthAt = arena.allocInts(span), work = arena.allocInts(span);
+				var span = handler - position - 1, depthAt = arena.alloc<Int>(span), work = arena.alloc<Int>(span);
 				depthAt.fill(-1);
 				var top = reach(fn, position, handler, depthAt, work, 0, position + 1, 0);
 				while (top > 0) {
@@ -488,7 +486,8 @@ class HlValidator {
 	 * Notes that the walk from the trap at `trap`, whose handler is at `handler`, reaches `at` with `depth` inner traps open,
 	 * and pushes it on `work` above its `top` the first time; returns the new top. Throws when `at` is not between the two.
 	 */
-	static function reach(fn:HlFunction, trap:Int, handler:Int, depthAt:ArenaInts, work:ArenaInts, top:Int, at:Int,
+	static function reach(fn:HlFunction, trap:Int, handler:Int, depthAt:ArenaSlice<Int>, work:ArenaSlice<Int>, top:Int,
+			at:Int,
 			depth:Int):Int {
 		if (at <= trap || at >= handler)
 			throw new InternalError('Instruction $at runs inside the trap at $trap but is not between it and its handler at $handler '

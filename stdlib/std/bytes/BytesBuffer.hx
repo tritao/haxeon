@@ -53,6 +53,16 @@ class BytesBuffer {
 		pos = 0;
 
 	/**
+	 * Forgets what was added after the first `length` bytes, which must be added ones, keeping the storage: for a trial encoding
+	 * that is taken back. It ends the views `asView` made, as `reset` does.
+	 */
+	public function truncate(length:Int):Void {
+		if (length < 0 || length > pos)
+			outsideBounds();
+		pos = length;
+	}
+
+	/**
 	 * Lets go of storage past `maxCapacity` bytes that the bytes added do not need, keeping those bytes: for a buffer that is kept but
 	 * idle, so that one huge encoding does not hold its memory. It ends the views `asView` made, as `reset` does.
 	 */
@@ -225,6 +235,24 @@ class BytesBuffer {
 		pos = at;
 	}
 
+	/**
+	 * Puts the number of bytes from `start` to the end before them, in unsigned LEB128 as `writeVarUInt` writes it: a part is
+	 * written in place, from what `length` was, and moves by the few bytes its size takes. Parts nest. For a size of a fixed
+	 * width, `reserve` it and `patchInt32` it, which moves nothing.
+	 */
+	public function insertSize(start:Int):Void {
+		if (start < 0 || start > pos)
+			outsideBounds();
+		var size = pos - start, width = 1;
+		while (width < 5 && size >>> (7 * width) != 0)
+			width++;
+		var dst = room(5), end = pos + width;
+		dst.blit(start + width, dst, start, size);
+		pos = start;
+		writeVarUInt(size);
+		pos = end;
+	}
+
 	/** Writes `s` in UTF-8, without its length and without making its bytes first. */
 	public inline function writeUtf8(s:String):Void
 		addString(s);
@@ -266,6 +294,16 @@ class BytesBuffer {
 	/** The backing storage (valid up to `length`), without copying or marking it shared. */
 	public inline function rawBytes():Bytes
 		return b;
+
+	/**
+	 * A copy of the bytes added so far, in storage of exactly their size, and empties the buffer, keeping its own storage: for
+	 * results that are kept, made one after another in one buffer.
+	 */
+	public function takeBytes():Bytes {
+		var taken = b.sub(0, pos);
+		pos = 0;
+		return taken;
+	}
 
 	/** The bytes added so far, without copying them. */
 	public function getBytes():Bytes {

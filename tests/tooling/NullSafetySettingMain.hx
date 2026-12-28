@@ -15,11 +15,11 @@ import compiler.driver.CompilerSession;
 import compiler.service.LanguageService;
 import haxe.io.Path;
 import platform.TargetLayout;
-import portable.io.FileTree;
 import project.CompilerInputs;
 import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.Sdk;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 import workspace.EditorSources;
@@ -136,7 +136,7 @@ class NullSafetySettingMain {
 			configuration.scopeId, configuration.defines.copy(), configuration.ffi,
 			configuration.ffiIdentity, configuration.nullSafety.copy());
 		expect(service.compiler.options.nullSafety.length == 4, "the language service's compiler takes them");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -180,7 +180,7 @@ class NullSafetySettingMain {
 			"the unit passes its package's null-safety rules: " + flags("--null-safety="));
 		expect(flags("--warning=") == "--warning=unused-local=off:Example --warning=unused-local=off:Value",
 			"the unit passes its package's warning levels: " + flags("--warning="));
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -273,7 +273,7 @@ class NullSafetySettingMain {
 			expect(text.indexOf("Null safety") < 0, '$what respects the kit\'s off null-safety rule: $text');
 			expect(text.indexOf("W1005") < 0, '$what leaves out the unused local the kit turns off: $text');
 		}
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -294,7 +294,7 @@ class NullSafetySettingMain {
 		rules.sort(Reflect.compare);
 		expect(rules.join(" ") == "off:Fixture off:Helper off:Main off:parts",
 			"a listed package's rules cover what its roots hold: " + rules.join(" "));
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testHaxeMacro():Void {
@@ -331,7 +331,7 @@ class NullSafetySettingMain {
 			"a command line is off by default");
 		var message = failure(() -> HaxeArguments.parse(["-main", "Main", "--macro", "include('app')"], directory));
 		expect(message.indexOf("--macro include('app')") >= 0, "another macro is still unsupported: " + message);
-		FileTree.remove(directory);
+		FileTree.removeAll(directory).unwrap();
 	}
 
 	static function failure(run:() -> Void):String {
@@ -355,7 +355,7 @@ class NullSafetySettingMain {
 		if (base == null || base == "")
 			base = ".";
 		var path = Path.join([base, 'haxeon-$name-${Std.string(Date.now().getTime())}']);
-		FileTree.remove(path);
+		FileTree.removeAll(path).unwrap();
 		FileSystem.createDirectory(path);
 		return FileSystem.fullPath(path);
 	}

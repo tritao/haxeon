@@ -18,7 +18,7 @@ class WorkerNullAccessMain {
 					revision == 0 ? input : StringTools.replace(input, "return 42;", "return 43;"));
 				var result = compiler.compile("WorkerNullAccess");
 				var path = "out/worker-null-access.hl";
-				File.saveBytes(path, result.artifact.hashLink().hashLinkBytes().flatten());
+				File.saveBytes(path, result.artifact.hashLink().hashLinkBytes().toBytes());
 				var child = new sys.io.Process(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]);
 				var output = child.stdout.readAll().toString() + child.stderr.readAll().toString();
 				var status = child.exitCode();

@@ -137,7 +137,7 @@ class QueryStoreFiles {
 	 */
 	public static function segment(path:String):Bytes {
 		#if hl
-		var mapped = portable.StoreNatives.map(path);
+		var mapped = runtime.StoreNatives.map(path);
 		if (mapped != null)
 			return mapped;
 		#end
@@ -153,7 +153,7 @@ class QueryStoreFiles {
 		#if hl
 		for (file in files(directory))
 			if (file.id == id)
-				return portable.StoreNatives.map(file.path);
+				return runtime.StoreNatives.map(file.path);
 		#end
 		return null;
 	}
@@ -168,10 +168,10 @@ class QueryStoreFiles {
 			return null;
 		try {
 			var result = use(bytes);
-			portable.StoreNatives.unmap(bytes);
+			runtime.StoreNatives.unmap(bytes);
 			return result;
 		} catch (error:haxe.Exception) {
-			portable.StoreNatives.unmap(bytes);
+			runtime.StoreNatives.unmap(bytes);
 			throw error;
 		}
 	}
@@ -181,7 +181,7 @@ class QueryStoreFiles {
 		if (segments == null)
 			return;
 		for (bytes in segments)
-			portable.StoreNatives.unmap(bytes);
+			runtime.StoreNatives.unmap(bytes);
 	}
 
 	/**
@@ -190,7 +190,7 @@ class QueryStoreFiles {
 	 */
 	public static function mappedBytes():Float {
 		#if hl
-		return portable.StoreNatives.mappedBytes();
+		return runtime.StoreNatives.mappedBytes();
 		#else
 		return 0;
 		#end
@@ -202,7 +202,7 @@ class QueryStoreFiles {
 	 */
 	public static function evictMapped():Void {
 		#if hl
-		portable.StoreNatives.evictMapped();
+		runtime.StoreNatives.evictMapped();
 		#end
 	}
 
@@ -301,7 +301,7 @@ class QueryStoreFiles {
 		stores.sort((left, right) -> left.used < right.used ? -1 : left.used > right.used ? 1 : 0);
 		for (store in stores)
 			if (now - store.used > keptSeconds || total > keptBytes) {
-				var releaseLock = portable.StoreNatives.tryLock(haxe.io.Path.join([store.directory, LOCK]));
+				var releaseLock = tryLock(haxe.io.Path.join([store.directory, LOCK]));
 				if (releaseLock == null)
 					continue;
 				remove(store.directory, files(store.directory));
@@ -375,11 +375,18 @@ class QueryStoreFiles {
 		return all.slice(start - 1, end);
 	}
 
+	/** Takes the lock of `file` without waiting; returns its release, or null when another process holds it. */
+	static function tryLock(file:String):Null<() -> Void>
+		return switch std.fs.FileLock.tryAcquire(file) {
+			case Ok(held) if (held != null): () -> held.release();
+			case _: null;
+		}
+
 	/** Takes the store's lock, waiting while another process holds it; returns its release, or null after the wait. */
 	static function lock(directory:String):Null<() -> Void> {
 		var file = haxe.io.Path.join([directory, LOCK]), deadline = Sys.time() + LOCK_WAIT_SECONDS;
 		while (true) {
-			var releaseLock = portable.StoreNatives.tryLock(file);
+			var releaseLock = tryLock(file);
 			if (releaseLock != null)
 				return releaseLock;
 			if (Sys.time() >= deadline)

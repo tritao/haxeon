@@ -1,10 +1,10 @@
 package compiler.formatter;
 
 import compiler.core.InternalError;
+import compiler.core.TomlDocument;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import haxe.Json;
 import haxe.io.Path;
-import portable.toml.TomlParser;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -144,7 +144,7 @@ class ProjectFormat {
 	public static function read(manifest:String):Null<FormatConfig> {
 		var isToml = Path.extension(manifest).toLowerCase() == "toml", raw:Dynamic;
 		try
-			raw = isToml ? TomlParser.parse(File.getContent(manifest)) : Json.parse(File.getContent(manifest))
+			raw = isToml ? TomlDocument.parse(File.getContent(manifest)) : Json.parse(File.getContent(manifest))
 		catch (error:haxe.Exception)
 			throw new InternalError('$manifest: not valid ${isToml ? "TOML" : "JSON"}: $error');
 		var section:Dynamic = Reflect.field(raw, "format");

@@ -163,6 +163,44 @@ function sections():Int {
 	return throws(() -> buffer.patchByte(0, 0)) ? 0 : 34;
 }
 
+/** A size put before what it measures, at each width it can take, and nested; and taking back or taking out what was written. */
+function sizes():Int {
+	var large = Bytes.alloc(300000);
+	for (index in 0...large.length)
+		large.set(index, index * 7);
+	var buffer = new BytesBuffer(1);
+	for (count in [0, 1, 127, 128, 16383, 16384, 300000]) {
+		buffer.reset();
+		buffer.writeByte(9);
+		var outer = buffer.length;
+		buffer.writeByte(8);
+		var inner = buffer.length;
+		buffer.addBytes(large, 0, count);
+		buffer.insertSize(inner);
+		buffer.writeByte(7);
+		buffer.insertSize(outer);
+		var part = new BytesBuffer(), expected = new BytesBuffer();
+		part.writeByte(8);
+		part.writeVarUInt(count);
+		part.addBytes(large, 0, count);
+		part.writeByte(7);
+		expected.writeByte(9);
+		expected.writeVarUInt(part.length);
+		expected.add(part.getBytes());
+		if (buffer.takeBytes().compare(expected.getBytes()) != 0 || buffer.length != 0)
+			return 35;
+	}
+	buffer.writeUtf8("kept, dropped");
+	buffer.truncate(4);
+	buffer.writeByte(33);
+	var taken = buffer.takeBytes();
+	buffer.writeUtf8("next!");
+	if (taken.toString() != "kept!" || buffer.getBytes().toString() != "next!")
+		return 36;
+	return throws(() -> buffer.truncate(6)) && throws(() -> buffer.truncate(-1)) && throws(() -> buffer.insertSize(6))
+		&& throws(() -> buffer.insertSize(-1)) ? 0 : 37;
+}
+
 /** What `getBytes` gave never changes: a patch, a write after `reset` and a `trim` leave it alone. */
 function snapshots():Int {
 	var buffer = new BytesBuffer();
@@ -283,7 +321,7 @@ function steadyState():Int {
 }
 
 function main():Int {
-	for (check in [numbers, variableLength, parts, sections, snapshots, trims, output, views, steadyState]) {
+	for (check in [numbers, variableLength, parts, sections, sizes, snapshots, trims, output, views, steadyState]) {
 		var failure = check();
 		if (failure != 0)
 			return failure;

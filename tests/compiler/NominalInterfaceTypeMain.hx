@@ -27,7 +27,7 @@ class NominalInterfaceTypeMain {
 				if (temp == null) temp = "out";
 				var path = temp + "/nominal-interface-" + target + inlining + (target == "hl" ? ".hl" : ".wasm");
 				sys.io.File.saveBytes(path,
-					target == "hl" ? result.artifact.hashLink().hashLinkBytes().flatten()
+					target == "hl" ? result.artifact.hashLink().hashLinkBytes().toBytes()
 					: new WasmBackend().compile(result.ir, {
 						target: target == "wasm32" ? Wasm32 : WasmGc, debugNames: true
 					}).bytes);

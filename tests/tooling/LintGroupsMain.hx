@@ -10,9 +10,9 @@ import lint.LintCommand;
 import lint.SilentCatchLint;
 import lint.TypedLint;
 import lint.UnwrapInTryLint;
-import portable.io.FileTree;
 import project.PackageManifest;
 import project.PackageManifest.LintManifest;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -38,10 +38,10 @@ class LintGroupsMain {
 			testRuleRegistryAndCliHelpSync(base);
 			testValidationErrors(base);
 		} catch (e:haxe.Exception) {
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw e;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: lint groups, --all, --only, --exclude, multi-rule --fix, and [lint] manifest config work");
 	}
 

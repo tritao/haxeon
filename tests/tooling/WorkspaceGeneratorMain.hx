@@ -52,7 +52,6 @@ import platform.ProcessRunner;
 import platform.Target;
 import platform.TargetLayout;
 import platform.ToolchainInfo;
-import portable.io.FileTree;
 import project.CompilerInputs;
 import project.FfiManifest.FfiImportManifest;
 import project.PackageLockfile;
@@ -70,6 +69,7 @@ import project.sources.RegistryIndex;
 import project.sources.RegistryPublisher;
 import project.sources.RegistrySourceAcquirer;
 import project.sources.SourceAcquirer;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 #if (target.threaded && !eval)
@@ -136,7 +136,7 @@ class WorkspaceGeneratorMain {
 		}
 		expect(gpuIdx >= 0 && spatialIdx > gpuIdx && sceneIdx > spatialIdx,
 			'compile-unit:scene must emit transitive packages in canonical dependency-first order (gpu=$gpuIdx, spatial=$spatialIdx, scene=$sceneIdx)');
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -256,7 +256,7 @@ class WorkspaceGeneratorMain {
 			&& [for (dep in singleDaemon[0].dependencies) dep.key()].indexOf(singleDaemon[0].id.key()) < 0,
 			"single-project sharedNative lowering must deduplicate intra-project shared CMake tree without self-dependency");
 
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testWorkspaceManifestToml():Void {
@@ -388,7 +388,7 @@ class WorkspaceGeneratorMain {
 		expect(offlineToml.indexOf("[[projects]]\npath = \"missing/haxeon.toml\"\nname = \"missing\"\n") >= 0,
 			"WorkspaceManifest.migrateToToml must validate schema without requiring disk paths");
 
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testGenerateManifestValidation():Void {
@@ -692,7 +692,7 @@ schema "rig" {
 		var runStatus = ProcessRunner.run(hl, [appOutput], app1Dir, CompilerClient.runtimeLibraryEnvironment(sdk()));
 		expect(runStatus == 0,
 			'Compiled module using generated WidgetHxonGenerated must run cleanly (exit=$runStatus)');
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testWorkspaceCheckSubcommand():Void {
@@ -820,7 +820,7 @@ schema "rig" {
 		expect(badRun.status != 0,
 			'haxeon workspace check --only app_bad must fail when a member has a type error');
 
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testCheckSkipsMissingNativeInputs():Void {
@@ -1012,7 +1012,7 @@ schema "rig" {
 		expect(buildPlan.status != 0 && buildPlanErr.indexOf("native CMake input") >= 0,
 			'haxeon build --plan must fail with missing native CMake input error (exit=${buildPlan.status}):\n$buildPlanErr');
 
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -1184,7 +1184,7 @@ schema "rig" {
 		expect(hostPlan.status != 0 && hostPlanOut.indexOf("native CMake") >= 0,
 			'host haxeon build --plan must still fail on missing native CMake inputs (exit=${hostPlan.status}):\n$hostPlanOut');
 
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 }

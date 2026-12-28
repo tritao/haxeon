@@ -36,6 +36,6 @@ class BytesViewMain {
 				stores++;
 		if (stores != 1)
 			throw 'Expected only the loop byte store inline, found $stores';
-		File.saveBytes(Sys.args()[0], artifact.hashLinkBytes().flatten());
+		File.saveBytes(Sys.args()[0], artifact.hashLinkBytes().toBytes());
 	}
 }

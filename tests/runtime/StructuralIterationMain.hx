@@ -57,7 +57,7 @@ class StructuralIterationMain {
 						debugNames: true
 					}).bytes);
 			}
-			var live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().flatten(),
+			var live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().toBytes(),
 				result.artifact.hashLink().runtimeIdentity).unwrap();
 			var value = live.callInt(live.requireFunctionId("Main.main"));
 			live.dispose();

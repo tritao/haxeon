@@ -31,6 +31,6 @@ class JsonMain {
 			+ "  var again = Json.stringify({ x: shared, y: shared });\n"
 			+ "  return again.length == 25 ? 42 : 8;\n"
 			+ "}");
-		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

@@ -28,13 +28,12 @@ import compiler.driver.DiagnosticPrinter;
 import compiler.driver.ProcessMemory;
 import compiler.driver.QueryStoreFiles;
 import compiler.driver.Verbosity;
-import compiler.driver.WholeNumber;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import haxe.io.Path;
 import lint.TypedLint;
-import portable.Collector;
-import portable.io.PublishedFile;
+import std.memory.Collector;
+import std.fs.PublishedFile;
 import std.process.Environment;
 import std.random.SecureRandom;
 import sys.FileSystem;
@@ -254,7 +253,7 @@ class CompilerServer {
 							// The worker's costs, at `detailed`.
 							if (parsed.verbosity.atLeast(Verbosity.Detailed)) {
 								send(client,
-									Message('worker allocations: bytes=${WholeNumber.text(Collector.allocatedBytes() - bytesBefore)} count=${WholeNumber.text(Collector.allocations() - allocationsBefore)} heap=${WholeNumber.text(Collector.heapBytes())}'));
+									Message('worker allocations: bytes=${Collector.allocatedBytes() - bytesBefore} count=${Collector.allocations() - allocationsBefore} heap=${Collector.heapBytes()}'));
 								send(client,
 									Message('compiler: ${Math.round((Sys.time() - started) * 1000)} ms, ${served.retyped} functions retyped'));
 							}

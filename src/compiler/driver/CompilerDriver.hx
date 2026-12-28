@@ -324,7 +324,7 @@ class CompilerDriver {
 						var bytes = outputBytes;
 						if (bytes == null)
 							throw new InternalError("Missing Wasm output bytes");
-						portable.ContentDigest.makeHex(bytes);
+						std.crypto.Sha256.digest(bytes).toHex();
 					} else BackendArtifacts.hashLink(result.artifact).buildId;
 					File.saveContent(request.output + ".build-id", buildId);
 					compilerSession.descriptors.write(request.output, publishedPath, result.nativeTypeDescriptors);
@@ -704,7 +704,7 @@ class CompilerDriver {
 	static function cBuildId(files:Array<HlcFile>):String {
 		var lines = [for (file in files) file.path + " " + file.digest];
 		lines.sort(Reflect.compare);
-		return portable.ContentDigest.makeHex(Bytes.ofString("haxeon-c-build-v1\n" + lines.join("\n")));
+		return std.crypto.Sha256.digest(Bytes.ofString("haxeon-c-build-v1\n" + lines.join("\n"))).toHex();
 	}
 
 	/**
@@ -850,7 +850,7 @@ class CompilerDriver {
 	/**
 	 * Renames over an existing file. On Windows a rename fails while another process has the destination open, as the
 	 * live host briefly has the stamp every tick, so this retries for up to half a second before giving up. `rename` replaces
-	 * the file, where the plain rename would wait for the new one to be written out (`portable.io.PublishedFile`).
+	 * the file, where the plain rename would wait for the new one to be written out (`std.fs.PublishedFile`).
 	 */
 	public static function replaceFile(from:String, to:String, ?rename:(String, String) -> Void):Void {
 		var move = rename ?? FileSystem.rename;

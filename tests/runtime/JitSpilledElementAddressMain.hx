@@ -114,6 +114,6 @@ class JitSpilledElementAddressMain {
 			code.functions.push(address(size));
 		code.functions.push(entry());
 		code.entryPoint = ENTRY;
-		File.saveBytes(Sys.args()[0], HlWriter.encode(code).flatten());
+		File.saveBytes(Sys.args()[0], HlWriter.encode(code));
 	}
 }

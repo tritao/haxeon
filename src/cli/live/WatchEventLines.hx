@@ -34,7 +34,7 @@ class WatchEventLines {
 		#if (target.threaded && !eval)
 		if (path != null)
 			sys.thread.Thread.create(function() {
-				portable.CurrentThread.setName("haxeon.watch.events");
+				std.thread.Thread.nameCurrent("haxeon.watch.events");
 				while (!flush(false))
 					Sys.sleep(FLUSH_SECONDS);
 			});

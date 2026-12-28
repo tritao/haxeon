@@ -21,6 +21,6 @@ class ExceptionMain {
 			+ " && error.stack.length > 0 && StringTools.startsWith(error.details(), 'Exception: root') && error.details().indexOf('Next Exception: 42') > 0 && CallStack.exceptionStack().length > 0 ? 42 : 0;\n"
 			+ "  }\n"
 			+ "}");
-		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

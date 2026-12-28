@@ -94,9 +94,15 @@ function send(buffer:BytesBuffer, items:Array<Item>, output:Writer):Result<Void,
   without making `Bytes` of either.
 - `reserve(count)` answers where the bytes it makes room for start, and `patchInt32` and `patchByte` write there later, so a part goes
   after its length in the same buffer. Until then those bytes hold anything.
+- `insertSize(start)` puts the size of what was added from `start` before it, in LEB128; `truncate(length)` takes back what was added
+  after `length`. `takeBytes()` copies out what was added and empties the buffer, for results that are kept.
 - `asView()` reads what was added in place, and `writeTo(output)` writes it to a `std.io.Writer`. Neither copies it nor shares the
   storage, as `getBytes()` does. Make the view once the writing is done: every method that changes the buffer (`add...`, `write...`,
   `patch...`, `reserve`, `ensure`, `reset`, `trim`) may move its storage, and so ends the views made before
   ([E1037](ERRORS.md#e1037-borrowed-view-escapes)).
 - `reset()` empties the buffer and keeps its storage. `trim(maxCapacity)` lets go of what is past `maxCapacity` bytes (by default 65,536), for a
   buffer that waits for its next use.
+
+A large result put together from parts, such as a file written section by section, fits `std.bytes.SegmentedBytes` better: it never
+moves what was added, and `addShared` takes a whole `Bytes` without copying it. `toBytes()` joins the segments, or
+`segmentBytes(index)` and `segmentLength(index)` give them one by one to write out.

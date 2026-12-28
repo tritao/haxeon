@@ -177,7 +177,7 @@ function main():Int {
 	if (f5[0].name != "min" || f5[0].value != null || f5[1].name != "max" || f5[1].value != null) return 7;
 	return 42;
 }');
-		var runtimeBytes = runtimeCompiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var runtimeBytes = runtimeCompiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		var runtimePath = "out/native-annotations-runtime.hl";
 		File.saveBytes(runtimePath, runtimeBytes);
 		var sdkDir = Sys.getEnv("HAXEON_SDK");

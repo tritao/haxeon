@@ -31,12 +31,12 @@ class PluginMain {
 		var mainSource = loadFixture(compiler, "Main.hx", "pragtical/app/Main.hx");
 
 		var first = compiler.compile("Main");
-		File.saveBytes(output, first.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(output, first.artifact.hashLink().hashLinkBytes().toBytes());
 		// The program's modules: the six fixtures and the standard library modules they reach.
 		if (first.metrics.modules <= 6 || first.requiresReload || first.artifact.hashLink().patchBytes != null)
 			throw "Initial plugin workload did not compile as a stable module";
 		var disposedModules = 0,
-			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().toBytes(),
 				first.artifact.hashLink().runtimeIdentity).unwrap(),
 			domain = new PluginSlot("search", function(module:Dynamic):Void {
 				disposedModules++;
@@ -119,7 +119,7 @@ class PluginMain {
 			"throw \"activation failed\";");
 		compiler.update("Main.hx", activationFailureSource);
 		var activationFailure = compiler.compile("Main"),
-			activationCandidate = LoadedModule.load(activationFailure.artifact.hashLink().hashLinkBytes().flatten(),
+			activationCandidate = LoadedModule.load(activationFailure.artifact.hashLink().hashLinkBytes().toBytes(),
 				activationFailure.artifact.hashLink().runtimeIdentity).unwrap();
 		try {
 			domain.reload(loadedPlugin(activationCandidate),
@@ -135,7 +135,7 @@ class PluginMain {
 			"throw \"restore failed\";");
 		compiler.update("Main.hx", restoreFailureSource);
 		var restoreFailure = compiler.compile("Main"),
-			restoreCandidate = LoadedModule.load(restoreFailure.artifact.hashLink().hashLinkBytes().flatten(),
+			restoreCandidate = LoadedModule.load(restoreFailure.artifact.hashLink().hashLinkBytes().toBytes(),
 				restoreFailure.artifact.hashLink().runtimeIdentity).unwrap();
 		try {
 			domain.reload(loadedPlugin(restoreCandidate),
@@ -150,7 +150,7 @@ class PluginMain {
 		var structural = compiler.compile("Main");
 		if (!structural.requiresReload || structural.artifact.hashLink().patchBytes != null)
 			throw "Plugin editor-layout edit did not require a domain reload";
-		var replacement = LoadedModule.load(structural.artifact.hashLink().hashLinkBytes().flatten(),
+		var replacement = LoadedModule.load(structural.artifact.hashLink().hashLinkBytes().toBytes(),
 			structural.artifact.hashLink().runtimeIdentity).unwrap(),
 			replacementPlugin = loadedPlugin(replacement);
 		domain.reload(replacementPlugin, replacement);

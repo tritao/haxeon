@@ -90,7 +90,7 @@ class IrIdentityWriter {
 		var endAt = base + offsets[IrBodyCodec.STRING_ENDS], textAt = base + offsets[IrBodyCodec.STRING_BYTES], end = 0;
 		for (text in strings) {
 			#if haxeon
-			portable.io.Utf8.write(bytes, textAt + end, text);
+			Bytes.setString(bytes, textAt + end, text);
 			end += text.byteLength();
 			#else
 			bytes.blit(textAt + end, text, 0, text.length);

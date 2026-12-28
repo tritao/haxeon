@@ -41,7 +41,7 @@ function main():Int {
   if (((x + y) : Int) != 42 || ((-x) : Int) != -20 || !(x < y)) return 6;
   return 42;
 }');
-		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 		rejectBadComparison();
 		rejectAmbiguousOperator();
 	}

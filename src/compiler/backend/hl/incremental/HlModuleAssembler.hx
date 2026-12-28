@@ -329,11 +329,11 @@ class HlModuleAssembler {
 			written:Array<compiler.backend.hl.HlSectionWriter.HlWrittenSection>):Void {
 		if (livePatching) {
 			published.sections = cache;
-			var scratch:Null<portable.Lz4Scratch> = null;
+			var scratch:Null<compiler.core.Lz4Scratch> = null;
 			for (entry in published.entries)
 				if (entry.fn.bodyDecoded()) {
 					if (scratch == null)
-						scratch = new portable.Lz4Scratch();
+						scratch = new compiler.core.Lz4Scratch();
 					entry.fn.pack(scratch, true);
 				}
 		}

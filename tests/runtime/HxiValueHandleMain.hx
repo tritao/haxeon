@@ -19,6 +19,6 @@ class HxiValueHandleMain {
 		compiler.update("Main.hx",
 			'import ValueHandles; function main():Int { var first = ValueHandles.createOwned(); var borrowed:value_handle = ValueHandles.borrowed(); if (borrowed.rawValue != first.rawValue || first.isClosed()) return 1; if (!first.close() || first.close() || !first.isClosed() || ValueHandles.releaseCount() != 1) return 2; var second = ValueHandles.createOut(); if (second.rawValue != 2 || !second.close() || ValueHandles.releaseCount() != 2) return 3; return 42; }');
 		compiler.compile("Main");
-		File.saveBytes(output, compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(output, compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

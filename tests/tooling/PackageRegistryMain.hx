@@ -53,7 +53,6 @@ import platform.ProcessRunner;
 import platform.Target;
 import platform.TargetLayout;
 import platform.ToolchainInfo;
-import portable.io.FileTree;
 import project.CompilerInputs;
 import project.FfiManifest.FfiImportManifest;
 import project.PackageLockfile;
@@ -71,6 +70,7 @@ import project.sources.RegistryIndex;
 import project.sources.RegistryPublisher;
 import project.sources.RegistrySourceAcquirer;
 import project.sources.SourceAcquirer;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 #if (target.threaded && !eval)
@@ -256,7 +256,7 @@ class PackageRegistryMain {
 		writePackage(child, '{"version":1,"package":{"name":"child"},"dependencies":{"cycle":{"path":".."}}}', []);
 		expectThrows(() -> ProjectDiscovery.discover(Path.join([cycle, "haxeon.toml"])),
 			"path dependency cycles should be reported");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/** A package with shaders, and one that reads it, take no unit: their generated modules are the project's. */
@@ -280,7 +280,7 @@ class PackageRegistryMain {
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared),
 			units = [for (a in plan.artifacts) if (a.id.kind == ArtifactKind.CompilationUnit) a.id.packageId];
 		expect(units.join(",") == "plain", 'only plain should compile as a unit, got ${units.join(",")}');
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/** A unit is lowered after the units it reads, whatever their names: the plan keeps its artifacts in key order. */
@@ -315,7 +315,7 @@ class PackageRegistryMain {
 			alphaAct = Needed.present(findUnit("alpha"), "alpha unit action");
 		expect([for (id in alphaAct.dependencies) id.key()].indexOf(zetaAct.id.key()) >= 0,
 			"alpha's unit must depend on zeta's, which sorts after it");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testCompilationUnitDagActions():Void {
@@ -421,7 +421,7 @@ class PackageRegistryMain {
 		];
 		expect(coreWsUnits.length == 1,
 			'WorkspaceBuild.lower must deduplicate shared core CompilationUnit action (got ${coreWsUnits.length})');
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -442,7 +442,7 @@ class PackageRegistryMain {
 		expect(dependencies.length == 2 && dependencies[0].indexOf("first.h") >= 0
 			&& dependencies[1].indexOf("second.h") >= 0,
 			"native dependency scanning should follow recursive local includes");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testFfiProjectIntegration():Void {
@@ -483,7 +483,7 @@ class PackageRegistryMain {
 			&& executionText.indexOf("projection.sources") >= 0
 			&& executionText.indexOf("Compile Haxe package") >= 0,
 			"project FFI recipes should become build artifacts before Haxe compilation");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/** The one translation of a project into compiler inputs, which the build renders and the language server reads. */
@@ -604,7 +604,7 @@ class PackageRegistryMain {
 			"an edit compiles against the baseline, which is one of its inputs");
 		expect(module == ProjectBuild.androidModulePath(project, androidTarget),
 			"the CLI and Gradle find the module where the build writes it");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -648,11 +648,11 @@ class PackageRegistryMain {
 				"offline resolution follows the lockfile's commit for a ref");
 		} catch (error:Dynamic) {
 			Sys.putEnv("HAXEON_SOURCE_CACHE", previousCache == null ? "" : previousCache);
-			FileTree.remove(root);
+			FileTree.removeAll(root).unwrap();
 			throw error;
 		}
 		Sys.putEnv("HAXEON_SOURCE_CACHE", previousCache == null ? "" : previousCache);
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testPackageSourceModel():Void {
@@ -704,7 +704,7 @@ class PackageRegistryMain {
 			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n\n[dependencies]\ntools-preview = { path = "../tools/missing.toml" }\n');
 		expectThrows(() -> ProjectDiscovery.resolve(Path.join([app, "haxeon.toml"])),
 			"a path dependency naming a missing manifest file is an error");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testLaunchIdentity():Void {
@@ -735,7 +735,7 @@ class PackageRegistryMain {
 		expect(rebuilt != added, "a module with another build id changes the identity");
 		File.saveContent(command, "another vm");
 		expect(identity() != rebuilt, "another executable changes the identity");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testPackageCompatibility():Void {
@@ -792,7 +792,7 @@ class PackageRegistryMain {
 			"haxeon.toml"
 		])),
 			"unsupported Haxelib compiler parameters should be diagnosed");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testRegistryAdapter():Void {
@@ -823,7 +823,7 @@ class PackageRegistryMain {
 		File.saveContent(Path.join([foo, ".haxeon-checksum"]), "tampered\n");
 		expectThrows(() -> resolver.resolve(Path.join([app, "haxeon.toml"])),
 			"registry source checksums should be verified on every use");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/** A dependency written as a bare version range comes from the registry named `haxeon`, in a JSON and in a TOML manifest. */
@@ -854,7 +854,7 @@ class PackageRegistryMain {
 			expect(entry != null && PackageSourceCodec.equal(entry.source, registrySource),
 				'a bare version range in $manifest should lock as a haxeon registry source');
 		}
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testRegistryPublisher():Void {
@@ -873,7 +873,7 @@ class PackageRegistryMain {
 		expectThrows(() -> RegistryPublisher.publish(Path.join([packageRoot, "haxeon.toml"]), registryRoot, "published",
 			"1.0.0", []),
 			"registry publication should reject replacing an existing version");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/**
@@ -950,7 +950,7 @@ class PackageRegistryMain {
 			&& Needed.present(fromRelease.lockfile.get("bar"), "fromRelease.lockfile.get(\"bar\")").resolvedRevision
 			== "0.3.0",
 			"the published packages should resolve from the release's registry, with checksums");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/** A locked registry version an upgrade removed is picked again within the range, unless the resolution is strict. */
@@ -977,7 +977,7 @@ class PackageRegistryMain {
 			"a locked registry version that is gone should be picked again within the range");
 		expectThrows(() -> resolver.resolve(manifest, old, true, null, null, true),
 			"a strict resolution should refuse a locked registry version that is gone");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/** `[patch.haxeon]` resolves a registry dependency from a directory, without changing the dependency. */
@@ -998,7 +998,7 @@ class PackageRegistryMain {
 			&& Needed.present(project.packages.get("foo"), "project.packages.get(\"foo\")").root
 			== Path.normalize(FileSystem.fullPath(local)),
 			"[patch.haxeon] should resolve the package from its directory");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testResolverDelegatesAcquisition():Void {
@@ -1012,7 +1012,7 @@ class PackageRegistryMain {
 		expect(acquirer.calls == 1
 			&& Needed.present(project.packages.get("foo"), "project.packages.get(\"foo\")").source != null,
 			"package resolution should delegate source acquisition and retain the source identity");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testAlternateRootManifest():Void {
@@ -1026,7 +1026,7 @@ class PackageRegistryMain {
 			&& project.manifest.entry == "app.TestMain"
 			&& project.rootPackage.manifest.entry == "app.TestMain",
 			"the requested root manifest must define the root package and build entry");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testLockfileRoundTrip():Void {

@@ -61,8 +61,8 @@ class SourceManifestChangeMain {
 		save(dir, "Extra.hx", "class Extra { public static function value():Int return 4; }");
 		files.push("Extra.hx");
 		var restored = buildSame(session, dir, files, "the file restored after a failed build", roots);
-		expect(restored.result.artifact.hashLink().hashLinkBytes().flatten()
-			.compare(used.result.artifact.hashLink().hashLinkBytes().flatten()) == 0,
+		expect(restored.result.artifact.hashLink().hashLinkBytes().toBytes()
+			.compare(used.result.artifact.hashLink().hashLinkBytes().toBytes()) == 0,
 			"the build after the failed one is the build before it");
 
 		// Removing the file with its reader's use.
@@ -222,8 +222,8 @@ class SourceManifestChangeMain {
 		expect(warm.reused, label + ": the session stays warm");
 		var warmResult:CompileResult = Needed.present(warm.result, "warm.result"),
 			coldResult:CompileResult = Needed.present(cold.result, "cold.result");
-		expect(warmResult.artifact.hashLink().hashLinkBytes().flatten()
-			.compare(coldResult.artifact.hashLink().hashLinkBytes().flatten()) == 0,
+		expect(warmResult.artifact.hashLink().hashLinkBytes().toBytes()
+			.compare(coldResult.artifact.hashLink().hashLinkBytes().toBytes()) == 0,
 			label + ": the warm module is a new session's");
 		return {result: warmResult, reused: warm.reused};
 	}

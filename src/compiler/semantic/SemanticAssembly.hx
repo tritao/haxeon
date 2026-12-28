@@ -1,6 +1,6 @@
 package compiler.semantic;
 
-import portable.Collector;
+import std.memory.Collector;
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.Maps;
@@ -328,7 +328,7 @@ class SemanticAssembly {
 		var missing:Map<Int, compiler.semantic.DeclarationFacts.LostUnit> = [];
 		context.state.storedModules.restore(context.state, names, rollbackModules, missing,
 			context.forceDemandUnits);
-		var allocatedAtStart = Collector.allocatedBytes();
+		var allocatedAtStart = Collector.allocatedBytes().toFloat();
 		var contributionReuseMs = 0.0, contributionRebuildMs = 0.0;
 		var modules = context.state.modules;
 		var functions:Array<AstFunction> = [],
@@ -2428,7 +2428,7 @@ class SemanticAssembly {
 			contributionReuseMs: contributionReuseMs,
 			contributionRebuildMs: contributionRebuildMs,
 			invalidationMs: invalidatedAt - canonicalizedAt,
-			allocatedBytes: Collector.allocatedBytes() - allocatedAtStart,
+			allocatedBytes: Collector.allocatedBytes().toFloat() - allocatedAtStart,
 			scannedBodies: scannedBodies
 		};
 		return result;

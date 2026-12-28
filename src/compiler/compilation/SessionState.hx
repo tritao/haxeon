@@ -361,7 +361,7 @@ class SessionState {
 		if (!sessionScope.bodiesToPack)
 			return 0;
 		sessionScope.bodiesToPack = false;
-		var scratch = new portable.Lz4Scratch(),
+		var scratch = new compiler.core.Lz4Scratch(),
 			names = new compiler.core.SharedNames(),
 			freed = 0,
 			semantic = semanticProgram;

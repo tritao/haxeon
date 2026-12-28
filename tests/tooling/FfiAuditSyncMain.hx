@@ -7,10 +7,10 @@ import compiler.core.UsageError;
 import compiler.ffi.hxi.HxiParser;
 import haxe.Exception;
 import haxe.io.Path;
-import portable.io.FileTree;
 import project.PackageManifest;
 import project.PackageManifest.FfiAuditManifest;
 import project.ProjectDiscovery;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -30,10 +30,10 @@ class FfiAuditSyncMain {
 			testSyncCheckTopologicalAndAutoDiscover(base);
 			testBuildAutoCheckHook(base);
 		} catch (e:haxe.Exception) {
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw e;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: [[ffi.audit]], content-hashed .hxi stamps, haxeon ffi sync, and build auto-check work");
 	}
 

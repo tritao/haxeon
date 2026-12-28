@@ -1,6 +1,9 @@
-package portable.io;
+package std.fs;
 
-import sys.FileSystem;
+#if wasm
+#error "std.fs.PublishedFile is not available on Wasm, whose filesystem is in memory: use Files.rename"
+#end
+import std.fs.Files;
 
 /**
  * Putting a finished file in the place of the one before it, for a requester that waits on it. A rename over an existing file
@@ -12,27 +15,15 @@ import sys.FileSystem;
 class PublishedFile {
 	/** Renames `from` over `to`, atomically to whoever opens `to`; throws when it cannot. */
 	public static function replace(from:String, to:String):Void {
-		#if (haxeon && hl)
-		// The rename says why it could not.
-		if (nativePublish(from, to))
-			return;
-		#end
-		FileSystem.rename(from, to);
+		if (!nativePublish(from, to))
+			// The rename says why it could not.
+			Files.rename(from, to).unwrap();
 	}
 
 	/** Starts writing the contents of the file at `path` out, without waiting; does nothing where the system has no way to. */
-	public static function startWriting(path:String):Void {
-		#if (haxeon && hl)
-		nativeStartWriteback(path);
-		#end
-	}
-
-	#if (haxeon && hl)
-	@:hlNative("haxeon_runtime", "__fs_publish")
-	static function nativePublish(from:String, to:String):Bool
-		return false;
-
 	@:hlNative("haxeon_runtime", "__fs_start_writeback")
-	static function nativeStartWriteback(path:String):Void {}
-	#end
+	public static extern function startWriting(path:String):Void;
+
+	@:hlNative("haxeon_runtime", "__fs_publish")
+	static extern function nativePublish(from:String, to:String):Bool;
 }

@@ -68,7 +68,7 @@ class LiveSignaturePatchMain {
 		compiler.update("Main.hx", program(1));
 		var first = compiler.compile("Main");
 		var build:Dynamic = first,
-			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().toBytes(),
 				first.artifact.hashLink().runtimeIdentity).unwrap(),
 			mainId = live.requireFunctionId("Main.main");
 		// The kept point sums 3, a new one 5, the stored scaler doubles 4, and scale(1) is 2.
@@ -134,7 +134,7 @@ class LiveSignaturePatchMain {
 
 	static function runFresh(build:Dynamic):Int {
 		var fresh =
-			LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(build.artifact)).flatten(),
+			LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(build.artifact)).toBytes(),
 			BackendArtifacts.hashLink(build.artifact).runtimeIdentity).unwrap();
 		var value = fresh.callInt(fresh.requireFunctionId("Main.main"));
 		fresh.dispose();

@@ -924,13 +924,13 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	/** The digest of `value` as `write` writes it to a store. */
 	static function digestOf<R>(write:(R, compiler.ir.codec.IrFunctionTable,
 		compiler.query.QueryStore.QueryStoreWriter) -> Void,
-			value:R, table:compiler.ir.codec.IrFunctionTable):portable.WideDigest {
+			value:R, table:compiler.ir.codec.IrFunctionTable):compiler.core.WideDigest {
 		var output = compiler.query.QueryStore.QueryStoreWriter.digesting();
 		write(value, table, output);
 		return output.takeDigest();
 	}
 
-	static function sameDigests(left:portable.WideDigest, right:portable.WideDigest):Bool
+	static function sameDigests(left:compiler.core.WideDigest, right:compiler.core.WideDigest):Bool
 		return left.first == right.first && left.second == right.second && left.third == right.third
 			&& left.fourth == right.fourth;
 

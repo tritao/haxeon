@@ -1,4 +1,4 @@
-import portable.Collector;
+import std.memory.Collector;
 import std.thread.Thread;
 
 /** A tree node: a small object with pointers, as a compiler's syntax and IR are made of. */

@@ -444,7 +444,7 @@ class SharedHelperOwnershipMain {
 			+ "Omega.check(new Key(3, 4), new Key(3, 4)) && !Omega.check(new Key(3, 4), new Key(3, 5)) ? 42 : 1;";
 
 	static function bytes(result:compiler.Compiler.CompileResult):haxe.io.Bytes
-		return result.artifact.hashLink().hashLinkBytes().flatten();
+		return result.artifact.hashLink().hashLinkBytes().toBytes();
 
 	static function run(module:haxe.io.Bytes, path:String, where:String):Void {
 		sys.io.File.saveBytes(path, module);

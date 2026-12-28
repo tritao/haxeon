@@ -437,7 +437,7 @@ class LiveClosureGuardMain {
 		compiler.options = new CompileOptions({inlining: inlining});
 		compiler.update("Main.hx", source);
 		var build = compiler.compile("Main");
-		var live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+		var live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().toBytes(),
 			build.artifact.hashLink().runtimeIdentity).unwrap();
 		return {
 			compiler: compiler,

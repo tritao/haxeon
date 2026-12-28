@@ -1,7 +1,7 @@
 package compiler.ir.analysis;
 
-import portable.Arena;
-import portable.Arena.ArenaMark;
+import std.memory.Arena;
+import std.memory.Arena.ArenaMark;
 
 /**
  * The calling thread's arena for the flat tables an analysis of one function needs while it runs: bit rows by block, lists built
@@ -11,7 +11,7 @@ import portable.Arena.ArenaMark;
  *
  * ```haxe
  * var arena = IrScratchArena.worker(), mark = arena.save();
- * var rows = arena.allocInts(blocks * words);
+ * var rows = arena.alloc<Int>(blocks * words);
  * rows.fill(0); // reused memory holds what was last written there
  * ...
  * IrScratchArena.release(arena, mark);

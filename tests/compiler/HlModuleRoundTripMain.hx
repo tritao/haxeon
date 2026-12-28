@@ -43,7 +43,7 @@ class HlModuleRoundTripMain {
 			default: continue;
 		}];
 		expect(counterIds.join(",") == "7", "Counter's object type carries its class id");
-		var encoded = HlWriter.encode(code), bytes = encoded.flatten(), module = HlModuleReader.read(bytes);
+		var bytes = HlWriter.encode(code), module = HlModuleReader.read(bytes);
 		expect(module.strings.join("\n") == code.strings.join("\n"), "the string table reads back");
 		expect(module.ints.join(",") == code.ints.join(","), "the integer table reads back");
 		expect(module.floats.join(",") == code.floats.join(","), "the float table reads back");
@@ -87,12 +87,12 @@ class HlModuleRoundTripMain {
 		var output = Path.join([work, "main.hl"]);
 		FileSystem.createDirectory(output);
 		var failed = false;
-		try HlWriter.saveSegments(encoded, output) catch (_:Dynamic) failed = true;
+		try HlWriter.writeFile(code, output) catch (_:Dynamic) failed = true;
 		expect(failed && FileSystem.isDirectory(output) && FileSystem.readDirectory(work).length == 1,
 			"a failed publication leaves the directory intact and removes its temporary file");
 		FileSystem.deleteDirectory(output);
 		File.saveContent(output, "previous module");
-		HlWriter.saveSegments(encoded, output);
+		HlWriter.writeFile(code, output);
 		expect(File.getBytes(output).compare(bytes) == 0,
 			"streaming replaces an existing module with its exact encoding");
 		FileSystem.deleteFile(output);

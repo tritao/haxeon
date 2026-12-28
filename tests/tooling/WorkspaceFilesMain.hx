@@ -4,8 +4,8 @@ import haxe.io.Path;
 import lint.LintCommand;
 import lint.TypedLint;
 import lint.TypedLint.TypedLintReport;
-import portable.io.FileTree;
 import project.PathGlob;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 import workspace.WorkspaceFiles;
@@ -29,7 +29,7 @@ class WorkspaceFilesMain {
 		checkProjectRules(Path.join([base, "projects"]));
 		checkFormat(Path.join([base, "format"]));
 		checkHelp();
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: lint --workspace and fmt --workspace cover a workspace's files in one pass");
 	}
 

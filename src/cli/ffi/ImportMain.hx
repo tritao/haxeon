@@ -7,9 +7,9 @@ import compiler.ffi.cxx.CxxProjection;
 import compiler.ffi.cxx.CxxThunkGenerator;
 import compiler.ffi.hxi.HxiWriter;
 import haxe.io.Path;
-import portable.io.Directories;
 import project.FfiManifest.FfiImportManifest;
 import project.FfiManifest.ResolvedFfiImport;
+import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -168,7 +168,7 @@ class ImportMain {
 			var cxx = cxxResult;
 			if (cxx == null)
 				throw new InternalError("--cxx-thunks requires --language=c++");
-			Directories.ensure(Path.directory(cxxThunksPath));
+			Files.createDirectory(Path.directory(cxxThunksPath)).unwrap();
 			File.saveContent(cxxThunksPath, CxxThunkGenerator.source(cxx.model));
 		}
 		if (haxeOutputDir != null) {
@@ -176,7 +176,7 @@ class ImportMain {
 			var cxx = cxxResult;
 			if (cxx == null)
 				throw new InternalError("--haxe-out requires --language=c++");
-			Directories.ensure(haxeOutputDir);
+			Files.createDirectory(haxeOutputDir).unwrap();
 			var projectionFiles:Array<String> = [];
 			for (projection in CxxProjection.sources(cxx.model, cxx.hxi, null, cxx.plans)) {
 				var projectionPath = Path.join([haxeOutputDir, projection.file]);
@@ -185,7 +185,7 @@ class ImportMain {
 			}
 			if (haxeSourceManifestPath != null) {
 				projectionFiles.sort(Reflect.compare);
-				Directories.ensure(Path.directory(haxeSourceManifestPath));
+				Files.createDirectory(Path.directory(haxeSourceManifestPath)).unwrap();
 				File.saveContent(haxeSourceManifestPath, projectionFiles.join("\n") + "\n");
 			}
 		}

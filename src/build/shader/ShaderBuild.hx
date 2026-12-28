@@ -7,8 +7,8 @@ import haxe.Json;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
 import platform.ProcessRunner;
-import portable.io.Directories;
 import project.ManifestSchema.ManifestObject;
+import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -128,7 +128,7 @@ class ShaderBuild {
 		for (path in previous)
 			if (!before.exists(path) && FileSystem.exists(path))
 				before.set(path, digest(path));
-		Directories.ensure(directory);
+		Files.createDirectory(directory).unwrap();
 		try {
 			var result = ProcessRunner.capture(driver, [
 				"--source",

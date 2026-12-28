@@ -18,7 +18,7 @@ import compiler.modules.UnitSelector.RequiredFunctions;
 import compiler.modules.UnitSelector.UnitSelection;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
-import portable.WideDigest;
+import compiler.core.WideDigest;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.DeclarationFacts.LostUnit;
 import compiler.semantic.GeneratedNames;
@@ -175,7 +175,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	 * this `StoredModules` instance's incremental capture state.
 	 */
 	public function saveUnitSegment(state:SessionState, storeIdentity:String,
-			selection:UnitSelection):portable.io.SegmentedBytes {
+			selection:UnitSelection):std.bytes.SegmentedBytes {
 		var boot = new UnitInitializers(state.typedDeclarations);
 		var unit = new StoredModules(), subset = selection.modules, functions = selection.functions;
 		unit.leftOut = selection.leftOut;

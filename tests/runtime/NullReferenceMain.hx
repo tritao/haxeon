@@ -21,7 +21,7 @@ class NullReferenceMain {
 			+ "  return text == null && nullString() == null && nullArray() == null && nullMap() == null\n"
 			+ "    && nullFunction() == null && nullObject() == null ? 42 : 1;\n"
 			+ "}");
-		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 
 		for (primitive in ["Int", "Bool", "Float"]) {
 			var rejectedPrimitive = false;

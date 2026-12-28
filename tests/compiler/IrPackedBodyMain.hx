@@ -77,10 +77,10 @@ class IrPackedBodyMain {
 		];
 		var locs = [locA, locA, locA, locA, locB, locB, locB, locC, locC];
 		var fn = new compiler.backend.hl.HlFunction(0, 1, [0, 1], ops, locs);
-		var digestBefore = new portable.WideDigest(), anchorsBefore:Map<Int, Int> = [];
+		var digestBefore = new compiler.core.WideDigest(), anchorsBefore:Map<Int, Int> = [];
 		fn.digestDebugLocations(digestBefore, anchorsBefore, true);
 		digestBefore.finish();
-		var scratch = new portable.Lz4Scratch();
+		var scratch = new compiler.core.Lz4Scratch();
 		fn.pack(scratch, true);
 		if (fn.bodyDecoded())
 			throw "HlFunction.pack did not release its body and RLE-packable debug locations";
@@ -92,7 +92,7 @@ class IrPackedBodyMain {
 		for (i in 0...expectedSlots.length)
 			if (slots[i] != expectedSlots[i])
 				throw 'referenced slot $i: expected ${expectedSlots[i]}, got ${slots[i]}';
-		var digestAfter = new portable.WideDigest(), anchorsAfter:Map<Int, Int> = [];
+		var digestAfter = new compiler.core.WideDigest(), anchorsAfter:Map<Int, Int> = [];
 		fn.digestDebugLocations(digestAfter, anchorsAfter, true);
 		digestAfter.finish();
 		if (digestBefore.first != digestAfter.first || digestBefore.second != digestAfter.second
@@ -126,10 +126,10 @@ class IrPackedBodyMain {
 		var edited = StringTools.replace(sumSource, "p.x + p.y", "p.x + p.y + 7");
 		files.set("Sum.hx", edited);
 		session.update("Sum.hx", edited);
-		var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		var freshSession = newCompiler(files, false);
 		freshSession.developmentMetadata = false;
-		var fresh = freshSession.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var fresh = freshSession.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		if (warm.compare(fresh) != 0)
 			throw "warm release build after IrInlinedForm packing differs from fresh build";
 	}
@@ -184,7 +184,7 @@ class IrPackedBodyMain {
 		var memos = session.sessionScope.stageMemos, made = memos.madeToPack.copy(), packable:Array<IrFunction> = [];
 		if (made.length == 0)
 			throw "the build made no form to pack";
-		var scratch = new portable.Lz4Scratch();
+		var scratch = new compiler.core.Lz4Scratch();
 		for (fn in made) {
 			var body = fn.encodedBody(), form = IrPackedBody.of(body, scratch);
 			if (form == null)
@@ -240,8 +240,8 @@ class IrPackedBodyMain {
 		session.sessionScope.stageMemos.pack();
 		files.set(path, text);
 		session.update(path, text);
-		var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-			fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+			fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		if (warm.compare(fresh) != 0)
 			throw 'after packing, the warm build of an edit to $path (checking reuse: $check) differs from a fresh one';
 	}
@@ -286,10 +286,11 @@ class IrPackedBodyMain {
 		for (zigzag in [false, true]) {
 			var transposed = haxe.io.Bytes.alloc(total);
 			transposed.blit(0, raw, 0, prefix);
-			portable.Lz4.transpose4(raw, prefix, transposed, prefix, words, zigzag);
-			var compressed = portable.Lz4.compress(transposed, portable.Lz4.FAST);
+			std.compression.Lz4Block.transpose4(raw, prefix, transposed, prefix, words, zigzag);
+			var compressed = std.compression.Lz4Block.compress(transposed, std.compression.Lz4Block.FAST);
 			if (compressed != null) {
-				var decoded = portable.Lz4.decompressTranspose4(compressed, 0, compressed.length, prefix, words,
+				var decoded = std.compression.Lz4Block.decompressTranspose4(compressed, 0, compressed.length, prefix,
+					words,
 					zigzag);
 				if (decoded.compare(raw) != 0)
 					throw 'Lz4.decompressTranspose4 mismatch (zigzag=$zigzag)';
@@ -308,8 +309,8 @@ class IrPackedBodyMain {
 		var editedBig = StringTools.replace(big, "var s = 0;", "var s = 1;");
 		files.set("Big.hx", editedBig);
 		session.update("Big.hx", editedBig);
-		var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-			fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+			fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		if (warm.compare(fresh) != 0)
 			throw "after AstBody slab+span packing, warm rebuild differs from fresh build";
 	}
@@ -319,7 +320,7 @@ class IrPackedBodyMain {
 	 * across empty pools, sparse temporaries, UTF-8 text, and large LZ4-compressible binding tables.
 	 */
 	static function packedStringPoolRoundTrip():Void {
-		var scratch = new portable.Lz4Scratch();
+		var scratch = new compiler.core.Lz4Scratch();
 		// 1. All-empty string pools store null `strings`.
 		var emptyBuilder = new compiler.ir.IrBuilder();
 		emptyBuilder.returnValue(emptyBuilder.constInt(7));

@@ -1,8 +1,8 @@
 package build.execution;
 
+import compiler.core.WideDigest;
 import haxe.io.Path;
-import portable.ContentDigest;
-import portable.WideDigest;
+import std.crypto.Sha256;
 import sys.FileSystem;
 import sys.io.File;
 #if (target.threaded && !eval)
@@ -134,7 +134,7 @@ class ContentDigestCache {
 			throw error;
 		}
 		unlock();
-		var digest = ContentDigest.makeHex(File.getBytes(path));
+		var digest = Sha256.digest(File.getBytes(path)).toHex();
 		acquire();
 		try {
 			hashes++;
@@ -350,7 +350,7 @@ class ContentDigestCache {
 										break;
 									var item = order[slot];
 									try
-										missDigests[item] = ContentDigest.makeHex(File.getBytes(misses[item].path))
+										missDigests[item] = Sha256.digest(File.getBytes(misses[item].path)).toHex()
 									catch (_:haxe.Exception) {}
 								}
 							} catch (_:haxe.Exception) {}
@@ -376,7 +376,7 @@ class ContentDigestCache {
 		if (!hashedInParallel) {
 			for (i in 0...misses.length)
 				try
-					missDigests[i] = ContentDigest.makeHex(File.getBytes(misses[i].path))
+					missDigests[i] = Sha256.digest(File.getBytes(misses[i].path)).toHex()
 				catch (_:haxe.Exception) {}
 		}
 		// Record every hashed miss in original deterministic order under a single lock acquisition.

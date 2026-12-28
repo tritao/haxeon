@@ -148,7 +148,6 @@ The rest of the repository:
 | Path | Holds |
 |---|---|
 | `stdlib/` | Standard library: Haxe compatibility APIs, `haxeon.*`, `std.*` (including modules and plugins in `std/code/` and dynamic calls in `std/ffi/`) and runtime support in `runtime/`. |
-| `lib/portable/` | The compiler's second class path (`common.hxml`): `portable.io`, `portable.toml`, and the bridges through which the compiler core reaches the host (`portable.Collector`). Only it and `stdlib/` declare natives. |
 | `native/` | C sources: the runtime compiled into the HashLink VM (`runtime/`), the runtime linked into every `wasm32` module (`wasm/`), and code both share. |
 | `vendor/` | Pinned dependencies: the HashLink fork with the patchable runtime and JIT, the HashLink debugger, libffi, NativeKit, and the vendored `format` library. |
 | `bootstrap/` | The checked-in compiler, `compiler.hl`, and its digest, `stage0.txt`. It builds everything else ([below](#how-haxeon-builds-itself)). |

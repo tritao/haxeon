@@ -34,7 +34,7 @@ private typedef HlcEmitInputs = {
 /** What one thread lowers with: its own lowering state, fingerprint digest and texts, reused from file to file. */
 private typedef HlcEmitWorker = {
 	final lower:CFunctionLower;
-	final digest:portable.WideDigest;
+	final digest:compiler.core.WideDigest;
 
 	/** The functions of the file being made. */
 	final functions:CText;
@@ -630,7 +630,7 @@ class CModule {
 		var module = this;
 		compiler.core.Parallel.forEachWith(groups.length, threads, () -> ({
 			lower: new CFunctionLower(module),
-			digest: new portable.WideDigest(),
+			digest: new compiler.core.WideDigest(),
 			functions: new CText(),
 			file: new CText(),
 			unit: new CText()

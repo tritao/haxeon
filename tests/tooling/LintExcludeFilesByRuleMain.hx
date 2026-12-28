@@ -4,7 +4,7 @@ import cli.CliHelp;
 import haxe.io.Path;
 import lint.LintCommand;
 import lint.TypedLint;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 import workspace.WorkspaceFiles;
@@ -32,7 +32,7 @@ class LintExcludeFilesByRuleMain {
 		checkTypedWorkspace(Path.join([base, "typed-workspace"]));
 		if ((CliHelp.command("lint") ?? "").indexOf("[lint.excludeFilesByRule]") < 0)
 			throw "haxeon lint --help does not mention [lint.excludeFilesByRule]";
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: [lint.excludeFilesByRule] leaves files out of single lint rules");
 	}
 

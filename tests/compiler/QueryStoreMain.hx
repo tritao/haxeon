@@ -1,4 +1,5 @@
 import compiler.core.InternalError;
+import compiler.core.WideDigest;
 import compiler.driver.QueryStoreFiles;
 import compiler.query.ComputedQueryKind;
 import compiler.query.Digest;
@@ -9,7 +10,6 @@ import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.QueryStore.QueryValueCodec;
 import compiler.query.QueryStore.StoreUnreadable;
-import portable.WideDigest;
 
 /** A boxed value: identity tells a value kept by early cutoff from an equal one computed again. */
 private class Total {
@@ -334,7 +334,9 @@ class QueryStoreMain {
 			var result = @:privateAccess owned.finish([1, 1]);
 			expect(result.bytes().compare(reference) == 0, "owned buffer padding and checksums for " + count);
 			if (count >= block)
-				expect(result.segments.segmentBytes(2) == packed, "the segment keeps the transferred buffer");
+				expect([for (index in 0...result.segments.segmentCount) result.segments.segmentBytes(index)]
+					.contains(packed),
+					"the segment keeps the transferred buffer");
 		}
 	}
 

@@ -100,7 +100,7 @@ class EnumTagPatchMain {
 		sys.FileSystem.deleteFile(invalidPath);
 		if (status == 0 || (output + error).indexOf("Invalid scalar enum cache global") < 0)
 			throw "VM did not reject a forged scalar enum cache global: " + output + error;
-		var live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+		var live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().toBytes(),
 			first.artifact.hashLink().runtimeIdentity).unwrap();
 		var retained = live.retainObject(live.requireFunctionId("Main.make"));
 		if (live.callIntObject(live.requireFunctionId("Main.probe"), retained) != 41)
@@ -115,7 +115,7 @@ class EnumTagPatchMain {
 		hl.Gc.major();
 		if (live.callIntObject(live.requireFunctionId("Main.probe"), retained) != 42)
 			throw "A retained object lost scalar enum metadata after patching";
-		var fresh = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
+		var fresh = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().toBytes(),
 			changed.artifact.hashLink().runtimeIdentity).unwrap();
 		if (fresh.callInt(fresh.requireFunctionId("Main.main")) != 42)
 			throw "Reloaded enum tag metadata failed";

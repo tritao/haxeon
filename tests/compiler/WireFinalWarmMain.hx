@@ -34,8 +34,8 @@ class WireFinalWarmMain {
 			var warm = make(initial);
 			warm.compile("Main");
 			warm.update("WireRecord.hx", edited);
-			var warmBytes = warm.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
-			var coldBytes = make(edited).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			var warmBytes = warm.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
+			var coldBytes = make(edited).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 			if (warmBytes.compare(coldBytes) != 0)
 				throw "Warm and cold wire modules differ";
 			File.saveBytes(warmPath, warmBytes);

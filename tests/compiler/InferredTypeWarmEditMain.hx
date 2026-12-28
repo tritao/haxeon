@@ -102,8 +102,8 @@ class InferredTypeWarmEditMain {
 			var warm = compiler.compile("Main", null, false), fresh = new Compiler("stdlib");
 			fresh.update("Main.hx", main);
 			fresh.update("Held.hx", held);
-			if (warm.artifact.hashLink().hashLinkBytes().flatten()
-				.compare(fresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().flatten()) != 0)
+			if (warm.artifact.hashLink().hashLinkBytes().toBytes()
+				.compare(fresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 				throw 'a specialized class whose method became "$body" differs from a fresh build';
 		}
 	}
@@ -239,9 +239,9 @@ class InferredTypeWarmEditMain {
 				// its last result.
 				compiler.addSourceRoot("stdlib");
 				var warm = compiler.compile("Main", null, indexSemantics).artifact.hashLink().hashLinkBytes()
-					.flatten(),
+					.toBytes(),
 					fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main").artifact.hashLink()
-						.hashLinkBytes().flatten();
+						.hashLinkBytes().toBytes();
 				if (warm.compare(fresh) != 0)
 					throw 'the warm module differs from a fresh one (${warm.length} and ${fresh.length} bytes)';
 			}
@@ -270,9 +270,9 @@ class InferredTypeWarmEditMain {
 			for (path => text in files)
 				compiler.update(path, text);
 			compiler.addSourceRoot("stdlib");
-			var warm = compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+			var warm = compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
 				fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main").artifact.hashLink().hashLinkBytes()
-					.flatten();
+					.toBytes();
 			if (warm.compare(fresh) != 0)
 				throw 'the warm module differs from a fresh one (${warm.length} and ${fresh.length} bytes)';
 		} catch (error:Dynamic) {
@@ -335,9 +335,9 @@ class InferredTypeWarmEditMain {
 				throw "the warm build accepts an inherited inferred method whose signature broke an interface";
 			files.set("IfaceBase.hx", "class IfaceBase { public function new() {} public function value() return 2; }");
 			compiler.update("IfaceBase.hx", files.get("IfaceBase.hx"));
-			var warm = compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+			var warm = compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
 				fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main").artifact.hashLink().hashLinkBytes()
-					.flatten();
+					.toBytes();
 			if (warm.compare(fresh) != 0)
 				throw 'the warm module differs from a fresh one (${warm.length} and ${fresh.length} bytes)';
 		} catch (error:Dynamic) {

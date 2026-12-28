@@ -2,7 +2,7 @@ package compiler.backend.hl;
 
 import compiler.backend.hl.HlType.HlValueKind;
 import compiler.core.InternalError;
-import portable.Lz4;
+import std.compression.Lz4Block;
 
 /** In-memory representation of one complete HashLink bytecode module. */
 class HlCode {
@@ -115,16 +115,16 @@ class HlDebugSection {
 	/** The header flags, less HlWriter.COMPRESSED, which the writer sets when it compresses the payload. */
 	public final flags:Int;
 
-	/** The LZ4 level the writer compresses the payload at (Lz4.FAST or HC's 1 to 12), or null to store it as it is. */
+	/** The LZ4 level the writer compresses the payload at (Lz4Block.FAST or HC's 1 to 12), or null to store it as it is. */
 	public final compression:Null<Int>;
 
-	public var payload(get, never):portable.io.SegmentedBytes;
+	public var payload(get, never):haxe.io.Bytes;
 
-	final stored:Null<portable.io.SegmentedBytes>;
-	final produce:Null<() -> portable.io.SegmentedBytes>;
+	final stored:Null<haxe.io.Bytes>;
+	final produce:Null<() -> haxe.io.Bytes>;
 
-	function new(kind:Int, version:Int, flags:Int, compression:Null<Int>, stored:Null<portable.io.SegmentedBytes>,
-			produce:Null<() -> portable.io.SegmentedBytes>) {
+	function new(kind:Int, version:Int, flags:Int, compression:Null<Int>, stored:Null<haxe.io.Bytes>,
+			produce:Null<() -> haxe.io.Bytes>) {
 		this.kind = kind;
 		this.version = version;
 		this.flags = flags;
@@ -134,9 +134,9 @@ class HlDebugSection {
 	}
 
 	public static function of(kind:Int, version:Int, flags:Int, payload:haxe.io.Bytes, ?compression:Int):HlDebugSection
-		return new HlDebugSection(kind, version, flags, compression, portable.io.SegmentedBytes.ofBytes(payload), null);
+		return new HlDebugSection(kind, version, flags, compression, payload, null);
 
-	public static function lazy(kind:Int, version:Int, flags:Int, @:escaping produce:() -> portable.io.SegmentedBytes,
+	public static function lazy(kind:Int, version:Int, flags:Int, @:escaping produce:() -> haxe.io.Bytes,
 			?compression:Int):HlDebugSection
 		return new HlDebugSection(kind, version, flags, compression, null, produce);
 
@@ -144,7 +144,7 @@ class HlDebugSection {
 	public function hasPayload():Bool
 		return stored != null || produce != null;
 
-	function get_payload():portable.io.SegmentedBytes {
+	function get_payload():haxe.io.Bytes {
 		if (stored != null)
 			return stored;
 		var encode = produce;

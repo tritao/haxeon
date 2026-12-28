@@ -14,6 +14,6 @@ class CxxOwnedMain {
 		compiler.update("CxxOwnedFixtureFunctions.hx",
 			File.getContent(projectionDirectory + "/CxxOwnedFixtureFunctions.hx"));
 		compiler.update("Main.hx", File.getContent(Sys.getCwd() + "/tests/runtime/CxxOwnedProgram.hx"));
-		File.saveBytes(output, compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(output, compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

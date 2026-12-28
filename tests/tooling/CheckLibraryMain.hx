@@ -1,5 +1,5 @@
 import haxe.io.Path;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -48,7 +48,7 @@ class CheckLibraryMain {
 		FileSystem.createDirectory(Path.join([base, "empty/src"]));
 		expect(["check", "--project", Path.join([base, "empty"])], 1, "has nothing to check");
 		expect(["check", "--project", Path.join([base, "absent"])], 2, "Project file not found");
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: haxeon check types every module of a library without an entry");
 	}
 

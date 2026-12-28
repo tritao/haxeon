@@ -55,7 +55,7 @@ class ThreadInvarianceMain {
 			throw 'a $what differs from a build on one thread (${actual.length} and ${expected.length} bytes)';
 
 	static function bytes(compiler:Compiler, session:Bool):Bytes
-		return compiler.compile("Main", null, session).artifact.hashLink().hashLinkBytes().flatten();
+		return compiler.compile("Main", null, session).artifact.hashLink().hashLinkBytes().toBytes();
 
 	static function newCompiler(files:Map<String, String>, session:Bool):Compiler {
 		var compiler = new Compiler("stdlib");

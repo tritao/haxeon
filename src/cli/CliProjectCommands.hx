@@ -15,7 +15,6 @@ import compiler.driver.Verbosity;
 import haxe.io.Path;
 import platform.BuildOutput;
 import platform.Target;
-import portable.io.FileTree;
 import project.PackageLockfile;
 import project.PackageManifest;
 import project.PackageResolver;
@@ -27,6 +26,7 @@ import project.sources.PackageSourceTools;
 import project.sources.RegistryIndex;
 import project.sources.RegistryPublisher;
 import project.sources.SourceCache;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -348,7 +348,7 @@ class CliProjectCommands {
 		var removed = 0;
 		for (directory in directories)
 			if (FileSystem.exists(directory)) {
-				FileTree.remove(directory);
+				FileTree.removeAll(directory).unwrap();
 				Sys.println('Removed ${Cli.displayPath(directory)}');
 				removed++;
 			}

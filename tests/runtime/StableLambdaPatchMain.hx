@@ -29,7 +29,7 @@ class StableLambdaPatchMain {
 			+ "function main():Int { return Ui.first() * 100 + Ui.second(); }\n";
 		compiler.update("Main.hx", program("", "", 2));
 		var build = compiler.compile("Main"),
-			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().toBytes(),
 				build.artifact.hashLink().runtimeIdentity).unwrap(),
 			mainId = live.requireFunctionId("Main.main");
 		if (live.callInt(mainId) != 209)

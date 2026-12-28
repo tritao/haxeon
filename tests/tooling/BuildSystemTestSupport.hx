@@ -4,12 +4,12 @@ import build.execution.ExecutionPlan;
 import driver.TestPaths;
 import haxe.Json;
 import haxe.io.Path;
-import portable.io.Directories;
-import portable.io.FileTree;
 import project.PackageManifest;
 import project.Sdk;
 import project.sources.PathSourceAcquirer;
 import project.sources.SourceAcquirer;
+import std.fs.FileTree;
+import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -33,7 +33,7 @@ class BuildSystemTestSupport {
 		// The epoch in milliseconds does not fit in an Int, so the timestamp stays a Float; a stale directory
 		// left by an interrupted run is removed rather than making createDirectory fail.
 		var path = Path.join([base, 'haxeon-build-$name-${Std.string(Date.now().getTime())}-${Std.random(1000000)}']);
-		FileTree.remove(path);
+		FileTree.removeAll(path).unwrap();
 		FileSystem.createDirectory(path);
 		return TestPaths.fullPath(path);
 	}
@@ -50,7 +50,7 @@ class BuildSystemTestSupport {
 	}
 
 	public static function ensureDirectory(path:String):Void
-		Directories.ensure(path);
+		Files.createDirectory(path).unwrap();
 
 	public static function expectThrows(invoke:Void->Void, message:String):Void {
 		var threw = false;

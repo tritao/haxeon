@@ -1,11 +1,19 @@
-import portable.toml.TomlDateTime;
-import portable.toml.TomlError;
-import portable.toml.TomlParser;
-import portable.toml.TomlPrinter;
+import compiler.core.TomlDocument;
+import compiler.core.TomlDocument.TomlDocumentError;
+import std.toml.TomlDateTime;
 
-// TOML 1.0 (lib/portable/toml): every value type, table forms and their redefinition rules, errors with line and column, and printing back.
-function main():Int {
-	var document:Dynamic = TomlParser.parse([
+/** Manifests read through `TomlDocument`: every TOML value as plain data, errors with line and column, and printing back. */
+class TomlDocumentMain {
+	static function main():Void {
+		var failure = check();
+		if (failure != 0)
+			throw 'TomlDocument check $failure failed';
+		Sys.println("PASS: TomlDocument");
+	}
+}
+
+function check():Int {
+	var document:Dynamic = TomlDocument.parse([
 		"# A comment",
 		"title = \"TOML \\\"example\\\" \\u00e9\\U0001F642\" # trailing comment",
 		"literal = 'C:\\Users\\nodejs'",
@@ -159,8 +167,8 @@ function main():Int {
 	for (index in 0...invalid.length) {
 		var item = invalid[index], position = null, message = null;
 		try {
-			TomlParser.parse(item[0]);
-		} catch (error:TomlError) {
+			TomlDocument.parse(item[0]);
+		} catch (error:TomlDocumentError) {
 			position = '${error.line}:${error.column}';
 			message = error.reason;
 		}
@@ -169,7 +177,7 @@ function main():Int {
 	}
 
 	// Printing: the document reads back to the same values, sections and inline tables where expected.
-	var printed = TomlPrinter.print(TomlParser.parse([
+	var printed = TomlDocument.print(TomlDocument.parse([
 		"version = 1",
 		"name = \"tab\\there \\\"quoted\\\" é\"",
 		"list = [\"a\", \"b\"]",
@@ -205,13 +213,13 @@ function main():Int {
 	].join("\n");
 	if (printed != expected)
 		return 30;
-	var reread:Dynamic = TomlParser.parse(printed);
+	var reread:Dynamic = TomlDocument.parse(printed);
 	if (reread.name != "tab\there \"quoted\" é" || reread.large != 5000000000.0
 		|| Reflect.field(reread.dependencies, "needs quotes").path != "../x" || reread.native.cmake.source != "cmake")
 		return 31;
 
 	// Printing arrays of tables (`[[section]]`) and arrays of arrays (multi-line).
-	var workspacePrinted = TomlPrinter.print(TomlParser.parse([
+	var workspacePrinted = TomlDocument.print(TomlDocument.parse([
 		"version = 1",
 		"[layering]",
 		"layers = [[\"low\"], [\"mid\", \"high\"]]",
@@ -250,14 +258,14 @@ function main():Int {
 	].join("\n");
 	if (workspacePrinted != workspaceExpected)
 		return 32;
-	var rereadWorkspace:Dynamic = TomlParser.parse(workspacePrinted),
+	var rereadWorkspace:Dynamic = TomlDocument.parse(workspacePrinted),
 		rereadProjects:Array<Dynamic> = cast rereadWorkspace.projects,
 		rereadLayers:Array<Dynamic> = cast rereadWorkspace.layering.layers;
 	if (rereadProjects.length != 2 || rereadProjects[0].name != "a"
 		|| (rereadProjects[1].tags:Array<Dynamic>)[0] != "slow" || rereadLayers.length != 2
 		|| (rereadLayers[1]:Array<Dynamic>)[1] != "high")
 		return 33;
-	return 42;
+	return 0;
 }
 
 function dateIs(value:Dynamic, kind:TomlDateTimeKind, text:String):Bool {

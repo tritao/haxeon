@@ -1,6 +1,10 @@
 package std.fs;
 
 import std.fs.Files;
+#if !wasm
+import std.process.Command;
+import std.process.Environment;
+#end
 
 /*
  * Directory tree operations, called as `FileTree.walk(root)` after `import std.fs.FileTree;`. Each operation returns a
@@ -20,10 +24,20 @@ function walk(root:Path):Result<Array<String>, FileError> {
 
 /**
  * Deletes `path` and everything beneath it recursively; succeeds with `Ok()` when nothing is at `path`.
- * A symbolic link is removed itself without following it.
+ * A symbolic link is removed itself without following it. A Git checkout is deleted too: Git writes its objects read-only and
+ * Windows deletes no read-only file, so when it refuses one the tree's read-only attributes are cleared.
  */
-function removeAll(path:Path):Result<Void, FileError>
-	return Files.removeTree(path);
+function removeAll(path:Path):Result<Void, FileError> {
+	final removed = Files.removeTree(path);
+	#if !wasm
+	if (removed.isErr() && Environment.operatingSystem() == Windows) {
+		final everything = path.toString().replace("/", "\\") + "\\*";
+		_ = Command("attrib").args(["-R", everything, "/S", "/D"]).status();
+		return Files.removeTree(path);
+	}
+	#end
+	return removed;
+}
 
 /**
  * Copies `from` to `to` recursively. When `from` is a directory, creates `to` and its subdirectories and copies all

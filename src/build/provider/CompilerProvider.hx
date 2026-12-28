@@ -14,7 +14,7 @@ import compiler.core.UsageError;
 import platform.ProcessRunner;
 import platform.Target.TargetOs;
 import platform.TargetLayout;
-import portable.io.Directories;
+import std.fs.Files;
 import project.CompilerInputs;
 import project.PackageManifest.ClosureParameters;
 import project.ResolvedProject;
@@ -265,7 +265,7 @@ class CompilerProvider {
 		var session = context.session;
 		if (context.live && !context.selfHosted && session != null)
 			session.liveWarmup = function():Int {
-				Directories.ensure(haxe.io.Path.directory(sourceManifest));
+				Files.createDirectory(haxe.io.Path.directory(sourceManifest)).unwrap();
 				File.saveContent(sourceManifest, sourcePaths.join("\n") + "\n");
 				// Only a resident worker can keep what it compiles; with none there is nothing to warm.
 				return CompilerClient.run(command, compilerDigest, reported, context.environment.buildRoot,
@@ -277,7 +277,7 @@ class CompilerProvider {
 			var running = context.session;
 			if (context.live && running != null)
 				running.liveCompiled = true;
-			Directories.ensure(haxe.io.Path.directory(sourceManifest));
+			Files.createDirectory(haxe.io.Path.directory(sourceManifest)).unwrap();
 			File.saveContent(sourceManifest, sourcePaths.join("\n") + "\n");
 			var api = context.api, collect = api == null ? null : api.collect;
 			if (collect != null) {
@@ -484,12 +484,12 @@ class CompilerProvider {
 
 		var reported = arguments.concat(context.reportStyle.arguments());
 		var invoke = function():Int {
-			Directories.ensure(haxe.io.Path.directory(sourceManifest));
+			Files.createDirectory(haxe.io.Path.directory(sourceManifest)).unwrap();
 			File.saveContent(sourceManifest, sourcePaths.join("\n") + "\n");
 			var status = CompilerClient.compile(command, compilerDigest, reported, context.environment.buildRoot,
 				resolvedPackage.root, stampPath, target, context.session, context.compilerProfilePort);
 			if (status == 0 && !sys.FileSystem.exists(stampPath)) {
-				Directories.ensure(haxe.io.Path.directory(stampPath));
+				Files.createDirectory(haxe.io.Path.directory(stampPath)).unwrap();
 				File.saveContent(stampPath, resolvedPackage.name + "\n");
 			}
 			return status;

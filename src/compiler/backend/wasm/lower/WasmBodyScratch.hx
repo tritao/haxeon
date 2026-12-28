@@ -2,7 +2,7 @@ package compiler.backend.wasm.lower;
 
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.lower.WasmLocalCoalescing.WasmControlFlow;
-import portable.Arena;
+import std.memory.Arena;
 
 /**
  * What the passes over one function body at a time (`WasmOptimizer`, `WasmLocalCoalescing`) reuse from one function to the next,

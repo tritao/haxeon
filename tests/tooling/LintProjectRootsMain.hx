@@ -1,6 +1,6 @@
 import haxe.io.Path;
 import lint.LintCommand;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -32,7 +32,7 @@ class LintProjectRootsMain {
 			if (status != 0 || File.getContent(mainPath) != main)
 				throw 'lint sorted a run whose order decides what Circle means (files: ${arguments.length})';
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: lint resolves each file against its own project, whatever else is listed");
 	}
 

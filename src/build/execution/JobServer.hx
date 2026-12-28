@@ -1,7 +1,7 @@
 package build.execution;
 
 import haxe.io.Path;
-import portable.io.Directories;
+import std.fs.Files;
 import sys.FileSystem;
 #if haxeon
 import std.bytes.Bytes;
@@ -55,7 +55,7 @@ class JobServer {
 			return null;
 		var fifo = Path.join([directory, "jobserver-" + Std.string(Std.random(1000000000)) + ".fifo"]);
 		try {
-			Directories.ensure(directory);
+			Files.createDirectory(directory).unwrap();
 			if (Sys.command("mkfifo", ["-m", "600", fifo]) != 0) {
 				removeFifo(fifo);
 				return null;

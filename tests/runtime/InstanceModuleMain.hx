@@ -12,7 +12,7 @@ class InstanceModuleMain {
 		if (!result.artifact.hashLink().functionIndices.exists("Box.new")
 			|| !result.artifact.hashLink().functionIndices.exists("Box.get"))
 			throw "Incremental compiler did not retain instance methods";
-		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
 		Sys.println("PASS: incremental instance class compiled");
 	}
 }

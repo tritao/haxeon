@@ -24,8 +24,10 @@ def compiler_args(source):
     for package in ("driver", "tools"):
         entry = f"src/compiler/{package}/CompilerMain.hx"
         if (source / entry).is_file():
+            # A revision from before 2026-12-28 has a second class path.
+            portable = ["--root=lib/portable"] if (source / "lib/portable").is_dir() else []
             return ["--target=hl", f"--entry=compiler.{package}.CompilerMain",
-                    "--root=src", "--root=lib/portable", "--root=stdlib", entry]
+                    "--root=src", *portable, "--root=stdlib", entry]
     raise FileNotFoundError(f"No Haxeon compiler entry point under {source}")
 
 

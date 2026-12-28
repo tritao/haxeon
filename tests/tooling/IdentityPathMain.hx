@@ -2,7 +2,7 @@ import cli.IdentityPath;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -82,7 +82,7 @@ class Main {
 		expect(IdentityPath.report(text, "Main", "Main").indexOf("0 edges") >= 0,
 			"a module reaches itself in zero edges");
 
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 		Sys.println("PASS: identity-path (" + checks + " checks)");
 	}
 

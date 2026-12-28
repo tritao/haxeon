@@ -4,7 +4,9 @@ import compiler.backend.hl.HlType.HlValueKind;
 import haxe.Exception;
 import haxe.io.Bytes;
 import haxe.io.BytesBuffer;
-import portable.Lz4;
+#if haxeon
+import std.compression.Lz4Block;
+#end
 
 /**
  * The loader's link of an HLB 9 module of sections (`hl_code_link`, vendor/hashlink/src/link.c), done ahead of time: the HLB 11
@@ -415,7 +417,7 @@ class HlStaticLink {
 			var size = uindex(), packed = end - pos;
 			if (Std.int(size / 255) > packed)
 				malformed("invalid compressed data");
-			var decoded = try Lz4.decompress(data, pos, packed,
+			var decoded = try #if haxeon Lz4Block.decompress #else HlBlockDecoder.decompress #end(data, pos, packed,
 				size) catch (_:Exception) malformed("invalid compressed data");
 			parts[1] += pos - s.start;
 			s.data = decoded;

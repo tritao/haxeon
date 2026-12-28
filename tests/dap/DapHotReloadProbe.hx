@@ -20,7 +20,7 @@ class DapHotReloadProbe {
 		compiler.update("Value.hx", StringTools.replace(StringTools.replace(source, "var result = 43;", "var result = 42;"), "\t", "  "));
 		compiler.update("Main.hx", "function main():Int { return Value.value(); }");
 		var initial = compiler.compile("Main");
-		var loaded = LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(initial.artifact)).flatten(), BackendArtifacts.hashLink(initial.artifact).runtimeIdentity).unwrap();
+		var loaded = LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(initial.artifact)).toBytes(), BackendArtifacts.hashLink(initial.artifact).runtimeIdentity).unwrap();
 		var functionIndex = loaded.requireFunctionId("Value.value");
 		checkpoint("loaded");
 		var initialValue = loaded.callInt(functionIndex);

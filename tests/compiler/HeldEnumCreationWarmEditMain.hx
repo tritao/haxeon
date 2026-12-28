@@ -69,8 +69,8 @@ class HeldEnumCreationWarmEditMain {
 			var result = compiler.compile("Main"), freshResult = newCompiler(files, false).compile("Main");
 			if (typedCreators(freshResult.retyped) != step.creators)
 				throw 'a fresh build ${step.creators ? "has no" : "types an"} enum creator: $where';
-			var warm = result.artifact.hashLink().hashLinkBytes().flatten(),
-				fresh = freshResult.artifact.hashLink().hashLinkBytes().flatten();
+			var warm = result.artifact.hashLink().hashLinkBytes().toBytes(),
+				fresh = freshResult.artifact.hashLink().hashLinkBytes().toBytes();
 			if (warm.compare(fresh) != 0)
 				throw 'the warm module differs from a fresh one: $where';
 			sys.io.File.saveBytes(path, warm);

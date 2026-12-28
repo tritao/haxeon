@@ -88,7 +88,7 @@ class SourceInlineEnumMain {
 					temp = "out";
 				var path = temp + "/first-" + target + inlining + (target == "hl" ? ".hl" : ".wasm");
 				var bytes = target == "hl"
-					? result.artifact.hashLink().hashLinkBytes().flatten()
+					? result.artifact.hashLink().hashLinkBytes().toBytes()
 					: new WasmBackend().compile(result.ir, {
 						target: target == "wasm32" ? Wasm32 : WasmGc,
 						debugNames: true,
@@ -140,7 +140,7 @@ class SourceInlineEnumMain {
 		var path = root + "/generic-enum-" + target + "-" + inlining + "-" + Std.random(0x7fffffff)
 			+ (target == "hl" ? ".hl" : ".wasm");
 		sys.io.File.saveBytes(path, target == "hl"
-			? compiled.artifact.hashLink().hashLinkBytes().flatten()
+			? compiled.artifact.hashLink().hashLinkBytes().toBytes()
 			: new WasmBackend().compile(compiled.ir, {
 				target: target == "wasm32" ? Wasm32 : WasmGc,
 				debugNames: true,
@@ -173,7 +173,7 @@ class SourceInlineEnumMain {
 		var path = root + "/native-map-enum-" + target + "-" + inlining + "-" + Std.random(0x7fffffff)
 			+ (target == "hl" ? ".hl" : ".wasm");
 		if (target == "hl") {
-			sys.io.File.saveBytes(path, compiled.artifact.hashLink().hashLinkBytes().flatten());
+			sys.io.File.saveBytes(path, compiled.artifact.hashLink().hashLinkBytes().toBytes());
 			var vm = TestHashLink.directory(),
 				process = new sys.io.Process(vm == null ? TestHashLink.vm() : vm + "/hl", [path]),
 				error = process.stderr.readAll().toString(),

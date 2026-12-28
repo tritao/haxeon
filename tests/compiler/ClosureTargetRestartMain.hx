@@ -151,7 +151,7 @@ class ClosureTargetRestartMain {
 
 	static function sameBytes(left:CompileResult, right:CompileResult):Bool
 		return BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(left.artifact))
-			.equals(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(right.artifact)));
+			.sameBytes(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(right.artifact)));
 
 	static function expect(value:Bool, message:String):Void
 		if (!value)

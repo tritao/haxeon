@@ -111,8 +111,8 @@ class GenericCallContractMain {
 			files.set("Bag.hx", source);
 			c.update("Bag.hx", source);
 			var built = c.compile("Main"), fresh = setup().compile("Main");
-			if (GeneratedProgramRunner.exitCode(built) != exit || built.artifact.hashLink().hashLinkBytes().flatten()
-				.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+			if (GeneratedProgramRunner.exitCode(built) != exit || built.artifact.hashLink().hashLinkBytes().toBytes()
+				.compare(fresh.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 				throw '$label (inlining=$inlining): emitted code differs from fresh or returned the wrong value';
 			// Fields' initializers are not among the functions typed again, but among what the build invalidated.
 			var again = [for (entry in built.invalidations) entry.artifact];
@@ -169,8 +169,8 @@ class GenericCallContractMain {
 			files.set(path, text);
 			c.update(path, text);
 			var built = c.compile("Main"), fresh = setup().compile("Main");
-			if (GeneratedProgramRunner.exitCode(built) != exit || built.artifact.hashLink().hashLinkBytes().flatten()
-				.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+			if (GeneratedProgramRunner.exitCode(built) != exit || built.artifact.hashLink().hashLinkBytes().toBytes()
+				.compare(fresh.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 				throw '$label (inlining=$inlining): emitted code differs from fresh or returned the wrong value';
 			if (kept != null && built.retyped.contains(kept))
 				throw '$label (inlining=$inlining): typed $kept again: ${built.retyped}';
@@ -225,8 +225,8 @@ class GenericCallContractMain {
 			files.set("Lib.hx", source);
 			c.update("Lib.hx", source);
 			var built = c.compile("Main"), fresh = setup().compile("Main");
-			if (GeneratedProgramRunner.exitCode(built) != exit || built.artifact.hashLink().hashLinkBytes().flatten()
-				.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+			if (GeneratedProgramRunner.exitCode(built) != exit || built.artifact.hashLink().hashLinkBytes().toBytes()
+				.compare(fresh.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 				throw '$label (inlining=$inlining): emitted code differs from fresh or returned the wrong value';
 			for (name in CALLERS)
 				if (built.retyped.contains(name) != retype)

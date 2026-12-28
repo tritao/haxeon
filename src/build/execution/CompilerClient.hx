@@ -19,10 +19,10 @@ import haxe.io.Path;
 import platform.BuildOutput;
 import platform.ProcessRunner;
 import platform.UserCache;
-import portable.io.Directories;
-import portable.io.FileTree;
 import project.ManifestSchema.ManifestObject;
 import project.Sdk;
+import std.fs.FileTree;
+import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.FileSeek;
@@ -145,7 +145,7 @@ class CompilerClient {
 			return "directory:" + path;
 		var stat = FileSystem.stat(path);
 		if (stat.size <= BINARY_SAMPLE_BYTES * 2)
-			return "full:" + path + ":" + portable.ContentDigest.makeHex(File.getBytes(path));
+			return "full:" + path + ":" + std.crypto.Sha256.digest(File.getBytes(path)).toHex();
 		var input = File.read(path, true);
 		try {
 			var sample = Bytes.alloc(BINARY_SAMPLE_BYTES * 2);
@@ -154,7 +154,7 @@ class CompilerClient {
 			input.readFullBytes(sample, BINARY_SAMPLE_BYTES, BINARY_SAMPLE_BYTES);
 			input.close();
 			return "sampled:" + path + ":" + stat.dev + ":" + stat.ino + ":" + stat.size + ":"
-				+ stat.mtime.getTime() + ":" + stat.ctime.getTime() + ":" + portable.ContentDigest.makeHex(sample);
+				+ stat.mtime.getTime() + ":" + stat.ctime.getTime() + ":" + std.crypto.Sha256.digest(sample).toHex();
 		} catch (error:haxe.Exception) {
 			try
 				input.close()
@@ -623,7 +623,7 @@ class CompilerClient {
 				File.copy(artifact, temporary);
 				AtomicFile.replaceFile(temporary, artifact, PUBLISH_RETRY_SECONDS);
 			} catch (_:haxe.Exception) {
-				FileTree.removeQuietly(temporary);
+				_ = FileTree.removeAll(temporary);
 			}
 			return FileSystem.exists(artifact);
 		} catch (_:haxe.Exception) {
@@ -646,7 +646,7 @@ class CompilerClient {
 			temporary = artifact + ".tmp." + Std.string(Std.random(0x3fffffff)),
 			built = Path.join([temporary, "program.hl"]);
 		try {
-			Directories.ensure(temporary);
+			Files.createDirectory(temporary).unwrap();
 			var selfHosted = build.CompilerSources.selfHostedCompiler(sources),
 				status:Int,
 				prebuilt = mainClass != build.CompilerSources.WORKER_MAIN ? null : prebuiltChecked
@@ -671,9 +671,9 @@ class CompilerClient {
 			if (build.CompilerSources.identity(home, sources) == identity)
 				File.saveContent(artifact + TextDigest.PROGRAM_IDENTITY_SUFFIX, identity);
 			AtomicFile.replaceFile(built, artifact, PUBLISH_RETRY_SECONDS);
-			FileTree.removeQuietly(temporary);
+			_ = FileTree.removeAll(temporary);
 		} catch (error:haxe.Exception) {
-			FileTree.removeQuietly(temporary);
+			_ = FileTree.removeAll(temporary);
 			throw error;
 		}
 	}
@@ -1045,14 +1045,14 @@ class CompilerClient {
 				status = poll();
 			}
 			close();
-			FileTree.removeQuietly(script);
+			_ = FileTree.removeAll(script);
 			return status;
 		} catch (error:haxe.Exception) {
-			FileTree.removeQuietly(script);
+			_ = FileTree.removeAll(script);
 			throw error;
 		}
 		#else
-		FileTree.removeQuietly(script);
+		_ = FileTree.removeAll(script);
 		// In stock Haxe's interpreter, which runs the bootstrap driver, `run` compiles one-shot, so nothing starts a worker here.
 		throw new InternalError("Only a HashLink build of the CLI starts a compiler worker on Windows");
 		#end
@@ -1065,7 +1065,7 @@ class CompilerClient {
 	 */
 	static function preparedSessionDirectory():String {
 		var directory = sessionDirectory();
-		Directories.ensure(Path.directory(directory));
+		Files.createDirectory(Path.directory(directory)).unwrap();
 		#if haxeon
 		switch std.fs.Files.createPrivateDirectory(std.fs.Path.of(directory)) {
 			case Ok(_):
@@ -1073,7 +1073,7 @@ class CompilerClient {
 				throw new InternalError('Could not make the compiler session directory $directory private: ${error.describe()}');
 		}
 		#else
-		Directories.ensure(directory);
+		Files.createDirectory(directory).unwrap();
 		#end
 		return FileSystem.fullPath(directory);
 	}
@@ -1407,7 +1407,7 @@ class CompilerClient {
 					|| (logName.match(entry) && !FileSystem.exists(Path.withExtension(path, "json")))
 					|| temporaryName.match(entry);
 				if (stale && FileSystem.stat(path).mtime.getTime() < cutoff)
-					FileTree.removeQuietly(path);
+					_ = FileTree.removeAll(path);
 			} catch (_:haxe.Exception) {}
 		}
 	}

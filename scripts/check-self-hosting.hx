@@ -56,7 +56,7 @@ function main() {
 	println("PASS: the compiler builds itself to a fixed point");
 
 	var entrySources = '$work/entry-sources.txt';
-	Files.writeText(entrySources, sourceList(root, ["src", "stdlib", "lib/portable"])).unwrap();
+	Files.writeText(entrySources, sourceList(root, ["src", "stdlib"])).unwrap();
 	var gapEntries = [for (entry in entryGaps.keys()) entry], entries = buildingEntries.concat(gapEntries);
 	var statuses = Script.runAll([
 		for (entry in entries)
@@ -64,7 +64,7 @@ function main() {
 				command: hl,
 				arguments: [
 					'$work/stage-1.hl', toolMode, "--compat=haxe", '--entry=$entry', "--root=src", "--root=stdlib",
-					"--root=stdlib/compat", "--root=lib/portable",
+					"--root=stdlib/compat",
 					"--package-root=std.document=packages/document/src", "--escaping-closures=packages/document/src",
 					"--package-root=std.expression=packages/expression/src",
 					"--escaping-closures=packages/expression/src",

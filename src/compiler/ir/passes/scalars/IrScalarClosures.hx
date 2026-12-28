@@ -28,9 +28,7 @@ import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
-import portable.Arena.ArenaInts;
-
-using portable.Arena;
+import std.memory.Arena.ArenaSlice;
 
 /** HashLink's scalar argument/result convention applied to typed, non-erased closures. */
 class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
@@ -1532,7 +1530,7 @@ class IrClosureUses {
 	}
 
 	/** Writes an event at `at`, and gives where the next entry goes. */
-	static inline function noteEvent(events:ArenaInts, at:Int, kind:Int, type:Int):Int {
+	static inline function noteEvent(events:ArenaSlice<Int>, at:Int, kind:Int, type:Int):Int {
 		events.set(at, kind);
 		events.set(at + 1, type);
 		return at + 2;
@@ -1550,7 +1548,7 @@ class IrClosureUses {
 	static function read(body:IrBody, useCounts:Array<Int>):IrClosureUses {
 		var uses = new IrClosureUses(), arena = IrScratchArena.worker(), mark = arena.save();
 		// The entries, copied out at their number: a row notes two events of two at most, or one of up to four.
-		var events = arena.allocInts(body.rowLimit() * 4), count = 0;
+		var events = arena.alloc<Int>(body.rowLimit() * 4), count = 0;
 		// Most functions make no signature query, and need no map of them.
 		var signatureQueries:Null<Map<Int, Bool>> = null,
 			counts = IrPassScratch.filledInts(useCounts, body.valueLimit(), 0);

@@ -352,9 +352,10 @@ class IrFunctionTable extends QueryObjectTable {
 		var idBytes = identities.toBytes();
 		#if hl
 		if (idBytes.length >= 128) {
-			var maxPacked = portable.Lz4.maxCompressedSize(idBytes.length);
+			var maxPacked = std.compression.Lz4Block.maxCompressedSize(idBytes.length);
 			var packed = haxe.io.Bytes.alloc((maxPacked + 3) & ~3);
-			var packedSize = portable.Lz4.compressInto(idBytes, idBytes.length, packed, portable.Lz4.FAST);
+			var packedSize = std.compression.Lz4Block.compressInto(idBytes, idBytes.length, packed,
+				std.compression.Lz4Block.FAST);
 			if (packedSize > 0 && packedSize < idBytes.length) {
 				output.int(idBytes.length);
 				output.ownedBytes(packed, packedSize);
@@ -492,7 +493,7 @@ class IrFunctionTable extends QueryObjectTable {
 		var idRaw = input.bytesInPlace();
 		var idBytes = if (idUncompressedSize > 0) {
 			#if hl
-			portable.Lz4.decompress(idRaw, 0, idRaw.length, idUncompressedSize);
+			std.compression.Lz4Block.decompress(idRaw, 0, idRaw.length, idUncompressedSize);
 			#else
 			throw new InternalError("cannot decompress LZ4 IR identity table on this target");
 			#end
@@ -673,7 +674,8 @@ private class IrStoredBody implements compiler.ir.IrFunction.IrBodySource {
 		var bytes = this.bytes, identities = this.identities;
 		if (bytes == null || identities == null)
 			throw new InternalError('query store body $number has neither its bytes nor a decoded form');
-		var raw = uncompressedSize > 0 ? portable.Lz4.decompress(bytes, 0, bytes.length, uncompressedSize) : bytes;
+		var raw = uncompressedSize > 0
+			? std.compression.Lz4Block.decompress(bytes, 0, bytes.length, uncompressedSize) : bytes;
 		var made = IrBodyCodec.decodeShared(raw, identities);
 		decoded = made;
 		this.bytes = null;
@@ -743,7 +745,8 @@ private class IrEvictedBody implements IrBodySource {
 	public function body():compiler.ir.IrBody {
 		var bytes = segment.bytes;
 		var made = IrBodyCodec.decodeShared(uncompressedSize > 0
-			? portable.Lz4.decompress(bytes, at, length, uncompressedSize) : bytes.sub(at, length), segment.identities);
+			? std.compression.Lz4Block.decompress(bytes, at, length, uncompressedSize) : bytes.sub(at, length),
+			segment.identities);
 		made.storeEpoch = storeEpoch;
 		made.storeNumber = storeNumber;
 		return made;

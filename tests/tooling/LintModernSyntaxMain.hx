@@ -9,7 +9,7 @@ import lint.EscapingMetadataLint;
 import lint.LintCommand;
 import lint.ObjectInitShorthandLint;
 import lint.SingleArmSwitchLint;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -38,10 +38,10 @@ class LintModernSyntaxMain {
 			testSingleArmSubjectPrecedence(base);
 			testSingleArmBeforeElse(base);
 		} catch (e:haxe.Exception) {
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw e;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: modern-syntax lint rules detect, auto-fix idempotently, respect @lint:off, and skip unsafe cases");
 	}
 

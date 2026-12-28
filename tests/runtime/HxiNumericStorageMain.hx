@@ -131,7 +131,7 @@ function main():Int {
 		for (fn in result.ir.functions)
 			if (fn.name.indexOf("BatchBuffer.") >= 0)
 				throw "Unused buffer helpers must not reach the final program";
-		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
 		// A later compile can demand a previously unused buffer and its methods.
 		var replacement = Sys.args().indexOf("--replace-program") >= 0;
 		// The replacement adds a static variable, which a running module cannot take, so it reloads: added methods alone
@@ -171,8 +171,8 @@ function main():Int {
 				default:
 			}
 		File.saveBytes(Sys.args()[0] + ".incremental.hl",
-			incremental.artifact.hashLink().hashLinkBytes().flatten());
+			incremental.artifact.hashLink().hashLinkBytes().toBytes());
 		if (replacement)
-			File.saveBytes(Sys.args()[0], incremental.artifact.hashLink().hashLinkBytes().flatten());
+			File.saveBytes(Sys.args()[0], incremental.artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

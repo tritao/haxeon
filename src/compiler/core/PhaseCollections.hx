@@ -1,6 +1,6 @@
 package compiler.core;
 
-import portable.Collector;
+import std.memory.Collector;
 
 /**
  * Collections at the ends of a compile's phases. At the end of a phase its data is dead and the live set is smallest, so a
@@ -12,19 +12,19 @@ import portable.Collector;
  * boundary also compacts, where the process allows it (`ProcessMemory.oneShotCompile`).
  */
 class PhaseCollections {
-	static inline final MEGABYTE = 1024.0 * 1024.0;
+	static inline final MEGABYTE = 1024 * 1024;
 
 	/** What a boundary copies at most: the copies are mapped before the pages they leave are released, at the end of a phase. */
-	static inline final COPY_LIMIT_BYTES = 32.0 * MEGABYTE;
+	static inline final COPY_LIMIT_BYTES = 32 * MEGABYTE;
 
 	/** Copy budget for a server's large/cold phase compaction. */
-	static inline final SERVER_COPY_LIMIT_BYTES = 128.0 * MEGABYTE;
+	static inline final SERVER_COPY_LIMIT_BYTES = 128 * MEGABYTE;
 
 	/** Only compact a server phase once its heap is large enough to matter. */
-	static inline final SERVER_MIN_HEAP_BYTES = 256.0 * MEGABYTE;
+	static inline final SERVER_MIN_HEAP_BYTES = 256 * MEGABYTE;
 
 	/** Moving survivors must reclaim at least this much of the heap to repay the second collection. */
-	static inline final SERVER_LEAST_FREED_BYTES = 64.0 * MEGABYTE;
+	static inline final SERVER_LEAST_FREED_BYTES = 64 * MEGABYTE;
 
 	static inline final SERVER_LEAST_FREED_FRACTION = 0.125;
 

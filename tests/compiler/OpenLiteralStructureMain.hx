@@ -103,8 +103,8 @@ class OpenLiteralStructureMain {
 			c.update("Main.hx", lines.join("\n"));
 			c.compile("Main");
 		}];
-		var forward = modules[0].artifact.hashLink().hashLinkBytes().flatten(),
-			backward = modules[1].artifact.hashLink().hashLinkBytes().flatten();
+		var forward = modules[0].artifact.hashLink().hashLinkBytes().toBytes(),
+			backward = modules[1].artifact.hashLink().hashLinkBytes().toBytes();
 		if (forward.compare(backward) != 0)
 			throw '$label: the reverse typing order gives other bytes';
 		var exit = GeneratedProgramRunner.exitCode(modules[0]);

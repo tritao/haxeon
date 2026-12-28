@@ -95,7 +95,7 @@ class WasmGcTypePlan {
 				{text: IrTypeIdentity.text(IrTypeIds.type(typeId)), sig: sigId}
 		];
 		entries.sort((left, right) -> Reflect.compare(left.text, right.text));
-		var digest = new portable.WideDigest();
+		var digest = new compiler.core.WideDigest();
 		digest.int(entries.length);
 		for (entry in entries) {
 			digest.string(entry.text);
@@ -107,7 +107,7 @@ class WasmGcTypePlan {
 
 	/** 128-bit digest of all active enum IDs, for backend unit-cache invalidation. */
 	public function enumIdsDigest():Array<Int> {
-		var digest = new portable.WideDigest();
+		var digest = new compiler.core.WideDigest();
 		digest.int(activeEnums.length);
 		for (index in 0...activeEnums.length) {
 			digest.string(activeEnums[index].name);

@@ -435,7 +435,7 @@ class IrFunction {
 	public final version:Int;
 
 	@:processWide("numbers function objects under a data-owning lock; a number is never given twice and names only the object it was given to")
-	static final versions = new portable.Locked<{last:Int}>({last: 0});
+	static final versions = new std.thread.Guarded<{last:Int}>({last: 0});
 
 	/** A number no function object has, for a memo that numbers what it made besides functions (`IrInliner`). */
 	public static function newVersion():Int

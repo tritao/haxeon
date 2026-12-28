@@ -45,8 +45,8 @@ def pauses(path):
 
 def sources(program, work):
     if program == "self":
-        files = sorted(str(p.relative_to(ROOT)) for d in ("src", "lib", "stdlib") for p in (ROOT / d).rglob("*.hx"))
-        entry, roots = "compiler.driver.CompilerMain", ["src", "lib/portable"]
+        files = sorted(str(p.relative_to(ROOT)) for d in ("src", "stdlib") for p in (ROOT / d).rglob("*.hx"))
+        entry, roots = "compiler.driver.CompilerMain", ["src"]
     else:
         base = Path(program).resolve() / "src"
         files = sorted(str(p) for p in base.rglob("*.hx"))

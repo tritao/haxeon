@@ -3,7 +3,7 @@ package lint;
 import build.WorkspaceManifest;
 import build.WorkspaceManifest.WorkspaceLintPolicy;
 import haxe.Json;
-import portable.toml.TomlParser;
+import compiler.core.TomlDocument;
 import sys.io.File;
 import workspace.WorkspaceFiles;
 
@@ -68,7 +68,7 @@ class NoCompatLint {
 			return;
 		}
 		var doc:Dynamic = try {
-			StringTools.endsWith(manifest, ".toml") ? TomlParser.parse(content) : Json.parse(content);
+			StringTools.endsWith(manifest, ".toml") ? TomlDocument.parse(content) : Json.parse(content);
 		} catch (error:haxe.Exception) {
 			findings.push({path: manifest, line: 1, message: 'unreadable manifest: $error'});
 			return;

@@ -2,7 +2,7 @@ import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import haxe.Json;
-import portable.ContentDigest;
+import std.crypto.Sha256;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -48,7 +48,7 @@ class CompilerInputsMain {
 			firstValue = Needed.present(first.get("Value"), "Value input row");
 		expect(firstMain[1] == FileSystem.fullPath(main),
 			"explicit sources report physical paths rather than diagnostic paths");
-		expect(firstValue[2] == ContentDigest.makeHex(File.getBytes(value)), "the digest is the module text's");
+		expect(firstValue[2] == Sha256.digest(File.getBytes(value)).toHex(), "the digest is the module text's");
 		// Compared normalized: a module found under a root is reported by the root it was found under, and on Windows the
 		// root's separators are back slashes.
 		var valuePath = haxe.io.Path.normalize(firstValue[1]);
@@ -60,7 +60,7 @@ class CompilerInputsMain {
 		expect(againValue[2] == firstValue[2], "an unchanged compile reports the same digests");
 		File.saveContent(value, "class Value { public static function get():Int { return 8; } }");
 		var editedValue = Needed.present(compile().get("Value"), "edited Value input row");
-		expect(editedValue[2] == ContentDigest.makeHex(File.getBytes(value)), "an edit changes the digest");
+		expect(editedValue[2] == Sha256.digest(File.getBytes(value)).toHex(), "an edit changes the digest");
 		File.saveContent(shadow, "class Value { public static function get():Int { return 9; } }");
 		var message:Null<String> = null;
 		try {

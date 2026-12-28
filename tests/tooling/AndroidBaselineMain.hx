@@ -5,7 +5,7 @@ import compiler.driver.CompilerSession;
 import compiler.driver.LiveRefusal;
 import haxe.Json;
 import haxe.crypto.Base64;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -98,7 +98,7 @@ class AndroidBaselineMain {
 		catch (_:Dynamic)
 			unlive = true;
 		expect(unlive, "a baseline requires a live compile");
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 		Sys.println("Android baseline tests passed");
 	}
 

@@ -21,7 +21,7 @@ class AddedFunctionPatchMain {
 		compiler.livePatching = true;
 		compiler.update("Main.hx", program("", ""));
 		var build = compiler.compile("Main"),
-			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().toBytes(),
 				build.artifact.hashLink().runtimeIdentity).unwrap(),
 			mainId = live.requireFunctionId("Main.main");
 		if (live.callInt(mainId) != 2)
@@ -53,7 +53,7 @@ class AddedFunctionPatchMain {
 			if (result != edit.expected)
 				throw 'After ${edit.label} the patched module returned $result instead of ${edit.expected}';
 			// A rejected patch falls back to loading the same build's full module, which must run on its own.
-			var fresh = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
+			var fresh = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().toBytes(),
 				changed.artifact.hashLink().runtimeIdentity).unwrap(),
 				reloaded = fresh.callInt(fresh.requireFunctionId("Main.main"));
 			fresh.dispose();

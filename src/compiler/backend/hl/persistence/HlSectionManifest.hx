@@ -1,13 +1,13 @@
 package compiler.backend.hl.persistence;
 
 import compiler.backend.hl.HlSectionWriter.HlSectionFingerprint;
+import compiler.core.WideDigest;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
 import compiler.ir.codec.IrFunctionTable;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.semantic.DeclarationOwners;
-import portable.WideDigest;
 
 /**
  * Per-section metadata persisted alongside `StoredHlSections`, sufficient to decide whether a section is unchanged on a

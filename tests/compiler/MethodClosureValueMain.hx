@@ -59,7 +59,7 @@ class MethodClosureValueMain {
 					temp = "out";
 				var path = temp + "/method-" + target + inlining + (target == "hl" ? ".hl" : ".wasm");
 				var bytes = target == "hl"
-					? result.artifact.hashLink().hashLinkBytes().flatten()
+					? result.artifact.hashLink().hashLinkBytes().toBytes()
 					: new WasmBackend().compile(result.ir, {
 						target: target == "wasm32" ? Wasm32 : WasmGc,
 						debugNames: true,

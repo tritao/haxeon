@@ -21,7 +21,7 @@ function main():Int {
 	compiler.update("Probe.hx",
 		"class Box { public static function answer():Int return 42; } function main():Int return Box.answer() + Helper.answer(0);");
 	var build = compiler.compile("Probe");
-	var module = LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(build.artifact)).flatten(),
+	var module = LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(build.artifact)).toBytes(),
 		BackendArtifacts.hashLink(build.artifact).runtimeIdentity).unwrap();
 	var id = module.functionId("Probe.main");
 	if (id == null)
@@ -63,7 +63,7 @@ function main():Int {
 	if (next == null)
 		throw new std.Exception("incremental thread produced no compile result");
 	var replacement =
-		LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(next.artifact)).flatten(),
+		LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(next.artifact)).toBytes(),
 		BackendArtifacts.hashLink(next.artifact).runtimeIdentity).unwrap();
 	var nextId = replacement.functionId("Probe.main");
 	if (nextId == null)

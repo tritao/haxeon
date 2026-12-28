@@ -5,12 +5,12 @@ import compiler.core.TextDigest;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
 import platform.ProcessRunner;
-import portable.io.Directories;
 import project.ManifestSchema;
 import project.PackageCompatibility;
 import project.PackageId;
 import project.PackageManifest;
 import project.sources.RegistryIndex.MissingRelease;
+import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -111,9 +111,9 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 		var bytes = File.getBytes(archive);
 		if (Sha256.make(bytes).toHex() != checksum)
 			throw new InternalError('Registry release "$packageId" failed checksum verification');
-		Directories.ensure(Path.directory(destination));
+		Files.createDirectory(Path.directory(destination)).unwrap();
 		var temporary = destination + '.extract-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}';
-		Directories.ensure(temporary);
+		Files.createDirectory(temporary).unwrap();
 		var command = StringTools.endsWith(archive, ".zip") ? "unzip" : "tar",
 			arguments = command == "unzip" ? ["-q", archive, "-d", temporary] : ["-xzf", archive, "-C", temporary],
 			status = ProcessRunner.run(command, arguments, temporary, new Map());

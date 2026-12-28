@@ -2,9 +2,9 @@ package editor.debug;
 
 import editor.debug.Api;
 import haxe.io.Bytes;
-import portable.ProcessDebug;
+import runtime.ProcessDebug;
 
-/** The debugged process through this machine's debugging primitives (`portable.ProcessDebug`), from the one thread that attached. */
+/** The debugged process through this machine's debugging primitives (`runtime.ProcessDebug`), from the one thread that attached. */
 class HostApi implements Api {
 	final pid:Int;
 	final is64:Bool;

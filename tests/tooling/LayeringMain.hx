@@ -2,7 +2,7 @@ import haxe.io.Path;
 import lint.LayeringLint;
 import lint.LintCommand;
 import lint.NoCompatLint;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -75,7 +75,7 @@ class LayeringMain {
 		checkSplitPackagesRule(base);
 		checkNoCompatRule(base);
 		checkCombinedWorkspaceCli(base);
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: lint layering, forbid, forbid-transitive, unused-dependencies, undeclared-dependencies, split-packages, and no-compat report each check cleanly");
 	}
 

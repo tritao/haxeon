@@ -122,7 +122,7 @@ class StringEscapesMain {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", source);
 		var result = compiler.compile("Main"),
-			live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().toBytes(),
 				result.artifact.hashLink().runtimeIdentity).unwrap();
 		for (index in 0...cases.length) {
 			var actual = live.callInt(live.requireFunctionId('Main.case$index'));

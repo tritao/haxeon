@@ -2,7 +2,7 @@ import compiler.core.InternalError;
 import haxe.Exception;
 import haxe.io.Path;
 import lint.LintCommand;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -22,10 +22,10 @@ class LintQualityRulesMain {
 			testPolicyAndMaintainability(base);
 			testEnhancedExistingRules(base);
 		} catch (e:Exception) {
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw e;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: LintQualityRulesMain");
 	}
 

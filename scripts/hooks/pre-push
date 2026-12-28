@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Refuses a push whose commits leave a Haxe file unformatted, with unused imports or with its imports out of order, which
-# CI's format check would fail, or that change the compiler's sources (src/, lib/portable/, stdlib/) so that the compiler no
+# CI's format check would fail, or that change the compiler's sources (src/, stdlib/) so that the compiler no
 # longer compiles them (tests/integration/test-self-build.sh, about a minute with the tool compiler rebuilt); such a push also
 # type-checks the performance guard's frozen inputs with that compiler (scripts/perf-guard.py --check-inputs, about half a
 # minute), since a new language rule their code breaks leaves the guard measuring nothing. A push that changes a file
-# under src/ or lib/portable/ also type-checks every module and every tests/compiler main
+# under src/ also type-checks every module and every tests/compiler main
 # (tests/integration/test-type-check-all.sh, a few seconds): a module no entry point reaches, or a main that imports what
 # was removed, fails there rather than in the test driver. A push that changes a Haxe file of a package or of the standard library type-checks every
 # module of each, and each example with a web page for wasm32 (tests/integration/test-package-modules.sh, about two minutes): a
@@ -46,10 +46,10 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 	else
 		base=$remote_sha
 	fi
-	[ -n "$(git diff --name-only "$base..$local_sha" -- src lib/portable)" ] && type_check=1
+	[ -n "$(git diff --name-only "$base..$local_sha" -- src)" ] && type_check=1
 	[ -n "$(git diff --name-only "$base..$local_sha" -- vendor/nativekit 'packages/*/bindings' 'packages/*/tools/update-haxeon-*' \
 		'packages/*/native/tools/update-haxeon-*' 'packages/*/tools/audit-haxeon-abi.sh')" ] && bindings=1
-	[ -n "$(git diff --name-only "$base..$local_sha" -- src lib/portable stdlib native vendor/hashlink bootstrap)" ] && bootstrap=1
+	[ -n "$(git diff --name-only "$base..$local_sha" -- src stdlib native vendor/hashlink bootstrap)" ] && bootstrap=1
 	[ -n "$(git diff --name-only "$base..$local_sha" -- packages vendor/nativekit)" ] && packages=1
 	[ -n "$(git diff --name-only "$base..$local_sha" -- docs/guides docs/reference docs/learn docs/coming-from)" ] && docs=1
 	[ -n "$(git diff --name-only --diff-filter=d "$base..$local_sha" -- '*.hx')" ] || continue
@@ -58,7 +58,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 		continue
 	fi
 	"$root/scripts/haxeon" dev format --check --range "$base..$local_sha" || status=1
-	[ -n "$(git diff --name-only "$base..$local_sha" -- src lib/portable stdlib)" ] && self_build=1
+	[ -n "$(git diff --name-only "$base..$local_sha" -- src stdlib)" ] && self_build=1
 	[ -n "$(git diff --name-only --diff-filter=d "$base..$local_sha" -- 'packages/*.hx' 'stdlib/*.hx')" ] && package_modules=1
 	[ -n "$(git diff --name-only --diff-filter=d "$base..$local_sha" -- 'stdlib/std/*.hx' 'packages/ui/src/*.hx' \
 		'packages/editor/src/*.hx')" ] && integer_text=1

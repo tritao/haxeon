@@ -18,7 +18,7 @@ class MapValuesMain {
 			+ 'var action = function() return options[selectedIndex]; return action(); }; '
 			+ 'return choose() == "One" ? 0 : 2; } }');
 		var result = compiler.compile("Main");
-		var live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().flatten(),
+		var live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().toBytes(),
 			result.artifact.hashLink().runtimeIdentity).unwrap();
 		var code = live.callInt(live.requireFunctionId("Main.main"));
 		live.dispose();

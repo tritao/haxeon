@@ -34,13 +34,13 @@ class NullableAbstractWarmMain {
 		var warm = make(initial);
 		warm.compile("Main");
 		warm.update("Wrap.hx", edited);
-		var a = warm.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-			b = make(edited).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var a = warm.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+			b = make(edited).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		if (a.compare(b) != 0)
 			throw "warm/cold differ after changing abstract representation";
 		warm.update("Wrap.hx", initial);
-		var c = warm.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-			d = make(initial).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var c = warm.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+			d = make(initial).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		if (c.compare(d) != 0)
 			throw "warm/cold differ after restoring abstract representation";
 		var path = Path.join([temp, "nullable-abstract-warm-" + Std.random(1000000000) + ".hl"]);

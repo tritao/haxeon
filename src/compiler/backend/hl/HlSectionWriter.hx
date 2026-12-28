@@ -1,6 +1,6 @@
 package compiler.backend.hl;
 
-import portable.Lz4;
+import std.compression.Lz4Block;
 import compiler.core.InternalError;
 import compiler.core.Parallel;
 import compiler.core.SourceAnchor;
@@ -15,12 +15,11 @@ import compiler.backend.hl.incremental.HlRequestKeys;
 import compiler.backend.hl.incremental.HlSymbolRequest.HlRemap;
 import compiler.backend.hl.incremental.HlSymbolTable;
 import compiler.ir.pipeline.StaticInitializationOrder;
-import portable.WideDigest;
+import compiler.core.WideDigest;
 import compiler.semantic.DeclarationOwners;
 import compiler.semantic.DeclarationOwners.DeclarationLineage;
 import haxe.io.Bytes;
-import portable.io.ByteSink;
-import portable.io.SegmentedBytes;
+import std.bytes.SegmentedBytes;
 
 /** An HLB 9 module (`HlSectionWriter.write`) and the function indices the loader gives it. */
 typedef HlSectionOutput = {
@@ -165,7 +164,7 @@ class HlSectionWriter {
 	/**
 	 * Writes `code` as HLB 9. `modules` gives the content hash of each module's file by the module's path, and `declarations`
 	 * the module that declares each type: together they decide every home. `compression` is the LZ4 level of the sections
-	 * (Lz4), or null to store them as they are; without the HashLink natives they are stored as they are. A section of
+	 * (Lz4Block), or null to store them as they are; without the HashLink natives they are stored as they are. A section of
 	 * `previous` (the last build's) whose encoding would read the same is kept. `checkReuse` encodes the kept sections again to
 	 * check they are the same, and links the result as the loader does (`HlStaticLink`). Without `memoize`, for a compile no
 	 * later build follows, the sections' reads are not taken and the cache returned keeps none. `patchable`, for a module a live
@@ -183,7 +182,7 @@ class HlSectionWriter {
 			cache = HlSectionCache.following(previous, writer.format(), modules, declarations);
 		var output = writer.encode(cache, modules, declarations, checkReuse, memoize, manifestPlan, manifestDigests);
 		if (checkReuse)
-			HlStaticLink.link(output.bytes.flatten());
+			HlStaticLink.link(output.bytes.toBytes());
 		return output;
 	}
 
@@ -1104,7 +1103,7 @@ class HlSectionWriter {
 		if (entry < 0)
 			throw new InternalError("The entry of a module of sections is a native");
 		var head = new HlWriter();
-		head.output.writeString("HLB");
+		head.output.writeUtf8("HLB");
 		head.output.writeByte(VERSION);
 		head.writeUnsignedIndex(hasDebug ? FILE_DEBUG : 0);
 		head.writeUnsignedIndex(paths.length);
@@ -1120,10 +1119,10 @@ class HlSectionWriter {
 		}
 		head.writeSizedString(paths[functionHomes[entry]]);
 		head.writeSizedString(functionKey(entry));
-		var prefix = head.bytes(), module = new ByteSink();
-		module.appendShared(prefix);
+		var prefix = head.bytes(), module = new SegmentedBytes();
+		module.addShared(prefix);
 		for (section in written)
-			module.appendShared(section.bytes);
+			module.addShared(section.bytes);
 		var layout = laidOut ? new HlSectionLayout(relocations.serial, relocations.functionIndices,
 			relocations.functionTypes, paths, sectionIds,
 			functionHomes, typeHomes, globalHomes, code.types.length, code.globals.length, code.natives,
@@ -1173,8 +1172,8 @@ class HlSectionWriter {
 			}
 		}
 		return {
-			bytes: module.finish(),
-			buildId: portable.ContentDigest.makeHex(prefix),
+			bytes: module,
+			buildId: std.crypto.Sha256.digest(prefix).toHex(),
 			linkedIndices: linked,
 			relinked: relinked,
 			cache: cache.next(entries, layout),
@@ -1206,7 +1205,7 @@ class HlSectionWriter {
 		}
 		var linked = linkManifest(manifest, null, null);
 		var head = new HlWriter();
-		head.output.writeString("HLB");
+		head.output.writeUtf8("HLB");
 		head.output.writeByte(VERSION);
 		head.writeUnsignedIndex(hasDebug ? FILE_DEBUG : 0);
 		head.writeUnsignedIndex(paths.length);
@@ -1222,13 +1221,13 @@ class HlSectionWriter {
 		}
 		head.writeSizedString(paths[manifest.entrySection]);
 		head.writeSizedString(manifest.entryFunction);
-		var prefix = head.bytes(), module = new ByteSink();
-		module.appendShared(prefix);
+		var prefix = head.bytes(), module = new SegmentedBytes();
+		module.addShared(prefix);
 		for (section in written)
-			module.appendShared(section.bytes);
+			module.addShared(section.bytes);
 		return {
-			bytes: module.finish(),
-			buildId: portable.ContentDigest.makeHex(prefix),
+			bytes: module,
+			buildId: std.crypto.Sha256.digest(prefix).toHex(),
 			linkedIndices: linked,
 			relinked: true,
 			cache: cache.next(entries, null),
@@ -1447,16 +1446,16 @@ private class SectionEncoder {
 	 * What a section is written in, each grown to the largest section this encoder writes and then used again: its payload, the
 	 * heads that go into it once they are complete, and the header before a compressed one.
 	 */
-	final bodyWriter = new HlWriter(true);
+	final bodyWriter = new HlWriter();
 
-	final headsWriter = new HlWriter(true);
-	final sectionWriter = new HlWriter(true);
+	final headsWriter = new HlWriter();
+	final sectionWriter = new HlWriter();
 
 	/**
 	 * The writer of a section's debug payloads (`writeDebugSections`), each written here first because its length goes before it,
 	 * and the lists a section's payloads are written from: kept for every section, so that their buffers are grown once.
 	 */
-	final debugWriter = new HlWriter(true);
+	final debugWriter = new HlWriter();
 
 	final spanGroups:Array<compiler.backend.hl.HlWriter.HlOpcodeSourceSpanGroup> = [];
 	final lifetimeGroups:Array<compiler.backend.hl.HlCode.HlTypeLifetimes> = [];
@@ -2370,7 +2369,7 @@ private class SectionEncoder {
 		])
 			w.writeUnsignedIndex(count);
 		w.writeStrings(t.names);
-		heads.output.flushTo(out);
+		heads.moveInto(w);
 		for (index in t.ints)
 			out.writeInt32(code.ints[index]);
 		for (index in t.floats)
@@ -2397,14 +2396,13 @@ private class SectionEncoder {
 			throw new InternalError("A module section without a path");
 		var compression = writer.compression;
 		if (compression == null)
-			return out.flattenAndReset();
+			return out.takeBytes();
 		// The payload and its block are this worker's scratch; the section is the one buffer that outlives the encoding.
-		var size = out.length, payload = out.storage();
-		blockScratch = grownScratch(blockScratch, Lz4.maxCompressedSize(size));
-		var packed = Lz4.compressInto(payload, size, blockScratch, compression), header = sectionWriter;
+		var size = out.length, payload = out.rawBytes();
+		blockScratch = grownScratch(blockScratch, Lz4Block.maxCompressedSize(size));
+		var packed = Lz4Block.compressInto(payload, size, blockScratch, compression), header = sectionWriter;
 		header.writeUnsignedIndex(HlSectionWriter.SECTION_CODE);
 		header.writeUnsignedIndex(HlSectionWriter.SECTION_CODE_VERSION);
-		// Without the LZ4 natives (the Haxe interpreter) nothing is packed, and the payload is stored as it is.
 		if (packed > 0) {
 			header.writeUnsignedIndex(HlSectionWriter.SECTION_LZ4);
 			header.writeUnsignedIndex(size);
@@ -2414,9 +2412,10 @@ private class SectionEncoder {
 			body = packed > 0 ? blockScratch : payload,
 			bodyLength = packed > 0 ? packed : size,
 			encoded = Bytes.alloc(headerLength + bodyLength);
-		header.output.moveTo(encoded, 0);
+		encoded.blit(0, header.output.rawBytes(), 0, headerLength);
+		header.output.reset();
 		encoded.blit(headerLength, body, 0, bodyLength);
-		out.clear();
+		out.reset();
 		return encoded;
 	}
 
@@ -2467,8 +2466,10 @@ private class SectionEncoder {
 			forget();
 			tables.reset();
 		}
-		for (written in [bodyWriter, headsWriter, sectionWriter, debugWriter])
-			written.output.release();
+		for (written in [bodyWriter, headsWriter, sectionWriter, debugWriter]) {
+			written.output.reset();
+			written.output.trim(0);
+		}
 		blockScratch = NO_SCRATCH;
 	}
 
@@ -2515,7 +2516,7 @@ private class SectionEncoder {
 			writeDebugSection(w, HlWriter.LIFETIME_GROUPS, 1);
 		}
 		if (carried) {
-			payload.writeSourceSnapshots(snapshots, false);
+			payload.writeSourceSnapshots(snapshots);
 			writeDebugSection(w, HlWriter.SOURCE_SNAPSHOTS, 1);
 		}
 		// The functions' locations and bodies are the module's: the lists name them only while the section is written.
@@ -2530,7 +2531,7 @@ private class SectionEncoder {
 		w.writeUnsignedIndex(version);
 		w.writeUnsignedIndex(0);
 		w.writeUnsignedIndex(payload.length);
-		payload.flushTo(w.output);
+		debugWriter.moveInto(w);
 	}
 
 	/** The types of the section (`HlSectionTables.types`) with its indices, made once for its reads and its encoding. */

@@ -22,6 +22,23 @@ function ofString(text:String, encoding:Encoding = Utf8):Bytes {
 	return bytes;
 }
 
+#if wasm
+/** The UTF-8 of `text`, to read and never to write: elsewhere it is the string's own bytes, on Wasm a copy. */
+inline function overString(text:String):Bytes
+	return ofString(text);
+#else
+/**
+ * The UTF-8 of `text` where the string holds it, without a copy: to read and never to write, as a write would change the text
+ * under everything that holds it. `text.utf8Bytes()` reads single bytes without an object; this is for what takes `Bytes`.
+ */
+@:hlNative("haxeon_runtime", "__bytes_over_string")
+extern function overString(text:String):Bytes;
+#end
+
+/** Writes `text` in UTF-8 to `bytes` from `pos`, where there must be room for its `byteLength()` bytes. */
+@:hlNative("haxeon_runtime", "__bytes_set_utf8")
+extern function setString(bytes:Bytes, pos:Int, text:String):Void;
+
 /** The bytes a string of hexadecimal digits spells, two digits a byte, in either case; throws for any other text. */
 function ofHex(text:String):Bytes {
 	// Hexadecimal is ASCII, so a byte of any other character is no digit.

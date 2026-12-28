@@ -4,8 +4,8 @@ import build.execution.ContentDigestCache;
 import compiler.core.TextDigest;
 import haxe.io.Path;
 import platform.BuildOutput;
-import portable.io.Directories;
 import project.Sdk;
+import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -195,11 +195,12 @@ class AotCompiler {
 	}
 
 	static function listTree(root:String, relative:String, lines:Array<String>, paths:Array<Null<String>>):Void {
-		var entries = Directories.entries(relative == "" ? root : root + "/" + relative);
+		var entries = Files.list(relative == "" ? root : root + "/" + relative).unwrap();
 		entries.sort((left, right) -> left.name < right.name ? -1 : (left.name > right.name ? 1 : 0));
 		for (entry in entries) {
 			var child = relative == "" ? entry.name : relative + "/" + entry.name, path = root + "/" + child;
-			if (entry.isDirectory)
+			// A link to a directory counts as one: the kind of any other entry came with its name, without asking for each file's.
+			if (entry.kind == Directory || (entry.kind == SymbolicLink && FileSystem.isDirectory(path)))
 				listTree(root, child, lines, paths);
 			else {
 				lines.push(child);

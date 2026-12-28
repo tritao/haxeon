@@ -63,8 +63,8 @@ class NonNullWarmEditMain {
 		files.set("Main.hx", main);
 		compiler.update("Main.hx", main);
 		compiler.addSourceRoot("stdlib");
-		var unchangedFacts = compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
-		if (unchangedFacts.compare(newCompiler(files).compile("Main").artifact.hashLink().hashLinkBytes().flatten())
+		var unchangedFacts = compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
+		if (unchangedFacts.compare(newCompiler(files).compile("Main").artifact.hashLink().hashLinkBytes().toBytes())
 			!= 0)
 			throw 'a literal edit with unchanged $what facts differs from a fresh build';
 		files.set(path, StringTools.replace(files.get(path) ?? "", from, to));
@@ -79,7 +79,7 @@ class NonNullWarmEditMain {
 			throw 'the edit made no read checked$label: ${nullChecks(first)} null checks before, ${nullChecks(fresh)} after';
 		if (nullChecks(warm) != nullChecks(fresh))
 			throw 'the warm build kept the reader lowered with the value never null$label: ${nullChecks(warm)} null checks, a fresh build has ${nullChecks(fresh)}';
-		var warmBytes = warmBuild.hashLinkBytes().flatten(), freshBytes = freshBuild.hashLinkBytes().flatten();
+		var warmBytes = warmBuild.hashLinkBytes().toBytes(), freshBytes = freshBuild.hashLinkBytes().toBytes();
 		if (warmBytes.compare(freshBytes) != 0)
 			throw 'the warm module differs from a fresh one$label (${warmBytes.length} and ${freshBytes.length} bytes)';
 	}

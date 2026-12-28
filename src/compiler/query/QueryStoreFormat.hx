@@ -108,7 +108,7 @@ class QueryStoreFormat {
 		put(0);
 		#if haxeon
 		for (name in names) {
-			portable.io.Utf8.write(result, blobAt + offset, name);
+			Bytes.setString(result, blobAt + offset, name);
 			offset += name.byteLength();
 			put(offset);
 		}
@@ -202,9 +202,9 @@ class QueryStoreFormat {
 	}
 
 	#if hl
-	static final nativeChecksumFile:(String, Bytes) -> Bool = portable.StoreNatives.checksumFile;
-	static final nativeChecksumRounds:(Bytes, Bytes, Int, Int) -> Void = portable.StoreNatives.checksumRounds;
-	static final nativeChecksumEnd:(Bytes, Bytes, Int, Int, Bytes) -> Void = portable.StoreNatives.checksumEnd;
+	static final nativeChecksumFile:(String, Bytes) -> Bool = runtime.StoreNatives.checksumFile;
+	static final nativeChecksumRounds:(Bytes, Bytes, Int, Int) -> Void = runtime.StoreNatives.checksumRounds;
+	static final nativeChecksumEnd:(Bytes, Bytes, Int, Int, Bytes) -> Void = runtime.StoreNatives.checksumEnd;
 	#end
 
 	/** The checksum of the file at `path` as `SegmentChecksum.of` gives it of the file's bytes; null when it cannot be read. */

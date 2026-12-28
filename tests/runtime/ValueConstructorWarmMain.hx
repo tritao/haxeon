@@ -36,8 +36,8 @@ class ValueConstructorWarmMain {
 		c.addSourceRoot('stdlib');
 		var result = c.compile('Main');
 		var fresh = compiler(after, false).compile('Main');
-		if (result.artifact.hashLink().hashLinkBytes().flatten()
-			.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+		if (result.artifact.hashLink().hashLinkBytes().toBytes()
+			.compare(fresh.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 			throw 'warm module differs';
 		if (StringTools.startsWith(result.metrics.reuse, 'ir'))
 			throw 'reused IR after constructor edit';
@@ -59,7 +59,7 @@ class ValueConstructorWarmMain {
 		checking = true;
 		var live = compiler(six, true);
 		var initial = live.compile('Main');
-		var module = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
+		var module = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().toBytes(),
 			initial.artifact.hashLink().runtimeIdentity).unwrap();
 		var id = module.functionId('Main.main');
 		if (id == null)

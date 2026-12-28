@@ -5,8 +5,8 @@ import haxe.Json;
 import haxe.io.Path;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
-import portable.io.Directories;
 import project.Sdk;
+import std.fs.Files;
 import std.fs.TempDir;
 import sys.FileSystem;
 import sys.io.File;
@@ -107,7 +107,7 @@ class HeapInspector {
 		var output = process.stdout.readAll().toString() + process.stderr.readAll().toString();
 		var status = ProcessStatus.wait(process);
 		process.close();
-		Directories.ensure(Path.directory(reportPath));
+		Files.createDirectory(Path.directory(reportPath)).unwrap();
 		File.saveContent(reportPath, output);
 		if (status != 0) {
 			Sys.stderr().writeString('Heap inspection failed; see $reportPath\n');

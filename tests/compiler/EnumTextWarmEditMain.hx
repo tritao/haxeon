@@ -72,9 +72,9 @@ class EnumTextWarmEditMain {
 				compiler.update(file, text);
 			}
 			var where = '${step.label} (check: $check, inline: $inlining)';
-			var warm = compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+			var warm = compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
 				fresh = newCompiler(files, false,
-					inlining).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+					inlining).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 			if (warm.compare(fresh) != 0)
 				throw 'the warm module differs from a fresh one: $where';
 			sys.io.File.saveBytes(path, warm);

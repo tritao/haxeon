@@ -3,8 +3,8 @@ package cli;
 import compiler.core.InternalError;
 import haxe.Json;
 import haxe.io.Path;
-import portable.io.Directories;
-import portable.io.ShellQuote;
+import std.fs.Files;
+import std.process.ShellQuote;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -51,7 +51,7 @@ class ProfileCapture {
 		directory = Path.directory(capture);
 		name = Path.withoutExtension(Path.withoutDirectory(capture));
 		port = allocatePort();
-		Directories.ensure(directory);
+		Files.createDirectory(directory).unwrap();
 		// capture.json describes one capture, so a directory holds one capture; recording the same path again replaces it.
 		var manifest = Path.join([directory, "capture.json"]);
 		if (FileSystem.exists(manifest)) {

@@ -1,6 +1,6 @@
 import haxe.io.Path;
 import lint.LintCommand;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -28,7 +28,7 @@ class LintFixNonAsciiMain {
 				'// Größe → ü\nimport a.Alpha;\nimport zz.Zed;\n\n${StringTools.replace(body, "enabled: enabled", "enabled:")}';
 		if (fixed != wanted)
 			throw 'lint --fix wrote:\n$fixed';
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: lint --fix removes, sorts and shortens at the right place after non-ASCII text");
 	}
 }

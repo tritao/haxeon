@@ -1425,7 +1425,7 @@ class WarmEditCatalogueMain {
 		return try {
 			var result = compiler.compile("Main");
 			// A live build's bytes are its patch against the session's module, not a program a fresh build writes.
-			compiler.livePatching ? haxe.io.Bytes.alloc(0) : result.artifact.hashLink().hashLinkBytes().flatten();
+			compiler.livePatching ? haxe.io.Bytes.alloc(0) : result.artifact.hashLink().hashLinkBytes().toBytes();
 		} catch (error:Dynamic) throw '$step: ${Std.string(error)}';
 
 	static function same(warm:haxe.io.Bytes, fresh:haxe.io.Bytes, step:String):Void

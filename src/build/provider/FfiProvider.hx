@@ -12,7 +12,7 @@ import platform.Target;
 import platform.Target.TargetAbi;
 import platform.Target.TargetArch;
 import platform.Target.TargetOs;
-import portable.io.Directories;
+import std.fs.Files;
 import project.FfiManifest.ResolvedFfiImport;
 import project.ResolvedPackage;
 import project.ResolvedProject;
@@ -84,7 +84,7 @@ class FfiProvider {
 			}
 			if (!quiet)
 				BuildOutput.line('haxeon: updating stale FFI interface $shown ($staleReason)...');
-			Directories.ensure(Path.directory(outputPath));
+			Files.createDirectory(Path.directory(outputPath)).unwrap();
 			var status = runAudit(FfiAuditSync.auditArguments(item, expectedHash));
 			if (status != 0)
 				throw new InternalError('FFI audit failed for ${display(audit.header)} -> $shown (exit $status)');

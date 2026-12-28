@@ -37,6 +37,6 @@ class StringConstantsMain {
 		for (text in texts(fixedResult.artifact.hashLink().module))
 			if (liveTexts.filter(other -> other == text).length != 1)
 				throw 'A live module should hold the literal "$text" as one constant, as a fixed one does: $liveTexts';
-		File.saveBytes(Sys.args()[0], fixedResult.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(Sys.args()[0], fixedResult.artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

@@ -6,7 +6,7 @@ import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
 import haxe.Json;
 import haxe.io.Path;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 import workspace.FileUri;
@@ -46,7 +46,7 @@ class LspHxonMain {
 		formatting();
 		otherRequests();
 		deferred();
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 		Sys.println("PASS: HXON documents have diagnostics, definitions, renames, hovers, completion and formatting");
 	}
 
@@ -64,7 +64,7 @@ class LspHxonMain {
 	/** A server over the workspace, written afresh. */
 	static function workspace():LspProtocol {
 		if (FileSystem.exists(root))
-			FileTree.remove(root);
+			FileTree.removeAll(root).unwrap();
 		write("plans/house.hxon", HOUSE);
 		write("plans/other.hxon", OTHER);
 		write("plans/catalog/walls.hxon", CATALOG);

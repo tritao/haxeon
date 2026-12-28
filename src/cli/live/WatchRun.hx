@@ -8,13 +8,13 @@ import haxe.Json;
 import haxe.io.Path;
 import platform.OutputCapture;
 import platform.Target;
-import portable.io.ShellQuote;
 import project.PackageManifest;
 import project.ResolvedProject;
 import project.ShaderInputs;
 import std.fs.WatchEvent;
 import std.fs.Watcher;
 import std.process.Environment;
+import std.process.ShellQuote;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -673,7 +673,7 @@ class WatchRun {
 
 	static function digestOrNull(path:String):Null<String> {
 		try {
-			return portable.ContentDigest.makeHex(File.getBytes(path));
+			return std.crypto.Sha256.digest(File.getBytes(path)).toHex();
 		} catch (_:haxe.Exception) {
 			return null;
 		}

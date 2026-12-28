@@ -6,12 +6,12 @@ import compiler.backend.hl.HlFunction.HlDebugLocation;
 import compiler.backend.hl.HlFunction.HlInstruction;
 import compiler.backend.hl.HlType.HlValueKind;
 import compiler.core.InternalError;
+import compiler.core.SegmentedOutput;
 import compiler.core.SourceAnchor.SourceAnchors;
 import haxe.io.Bytes as HaxeBytes;
-import portable.Lz4;
-import portable.io.ByteSink;
-import portable.io.SegmentedBytes;
-import portable.io.Utf8.lengthOf as utf8Length;
+import std.bytes.BytesBuffer;
+import std.bytes.SegmentedBytes;
+import std.compression.Lz4Block;
 import sys.io.File;
 
 /** The source locations of one function's opcodes, by the function's index; `locations[i]` belongs to opcode i. */
@@ -26,7 +26,7 @@ typedef HlOpcodeSourceSpanGroup = {
 /** A debug section's header flags and payload as a module stores them. */
 private typedef HlStoredSection = {
 	final flags:Int;
-	final payload:SegmentedBytes;
+	final payload:HaxeBytes;
 }
 
 /** Serializes the in-memory HashLink model using canonical HLB encodings. */
@@ -39,10 +39,10 @@ class HlWriter {
 	/** The lifetime groups of types (docs/adr/0037): a placement hint the VM reads at load, which other readers skip. */
 	public static inline final LIFETIME_GROUPS = 4;
 
-	/** A debug section flag: the payload is its decoded size (an unsigned index) followed by one LZ4 block (Lz4). */
+	/** A debug section flag: the payload is its decoded size (an unsigned index) followed by one LZ4 block (Lz4Block). */
 	public static inline final COMPRESSED = 1;
 
-	final output:ByteSink;
+	final output = new BytesBuffer();
 	var hasDebug:Bool = false;
 	var debugFiles:Array<String> = [];
 	var debugFileIndices:Map<String, Int> = [];
@@ -61,35 +61,38 @@ class HlWriter {
 	/** In a module section, the section's index of each table entry the functions name (`HlSectionWriter`); null in a dense module. */
 	var local:Null<HlSectionIndices>;
 
-	/** A writer of a result that is kept, or with `scratch` one that is emptied and used again (a contiguous `ByteSink`). */
-	public function new(scratch = false)
-		output = new ByteSink(scratch);
+	public function new() {}
 
-	/** Appends bytes that are never changed again (section payloads, source snapshots) without copying them. */
-	function writeShared(bytes:HaxeBytes):Void
-		output.appendShared(bytes);
-
-	/** What this writer wrote, as one buffer: for the small results (an index, a function, a section header). */
+	/** What this writer wrote, which it empties: a writer makes one result after another in one buffer. */
 	function bytes():HaxeBytes
-		return output.finish().flatten();
+		return output.takeBytes();
+
+	/** Moves what this writer wrote to the end of `target`'s output, and leaves this one empty. */
+	function moveInto(target:HlWriter):Void {
+		target.output.addBytes(output.rawBytes(), 0, output.length);
+		output.reset();
+	}
 
 	/**
 	 * The module as one dense HLB 8 module: what an AOT image holds (`CImage`), and what a test writes of a module it lowered by
 	 * itself. A build's module is written as sections (`HlSectionWriter`), which the loader links. The functions' names, when the
 	 * module has them, go in a function identities section, by which the loader names them.
 	 */
-	public static function encode(code:HlCode):SegmentedBytes {
+	public static function encode(code:HlCode):HaxeBytes {
 		if (code.relocations != null)
 			throw new compiler.core.InternalError("A build's module is written as sections");
 		HlValidator.validate(code);
 		var writer = new HlWriter();
 		writer.writeCode(code);
-		return writer.output.finish();
+		return writer.bytes();
 	}
 
 	/** Validate before opening the destination, preserving an older file on validation failure. */
-	public static function writeFile(code:HlCode, path:String):Void
-		saveSegments(encode(code), path);
+	public static function writeFile(code:HlCode, path:String):Void {
+		var module = new SegmentedBytes();
+		module.addShared(encode(code));
+		saveSegments(module, path);
+	}
 
 	/** Writes a module to `path` through a temporary file beside it, so a reader never sees half a module. */
 	public static function saveSegments(module:SegmentedBytes, path:String):Void {
@@ -97,7 +100,7 @@ class HlWriter {
 			destination = File.write(temporary, true),
 			open = true;
 		try {
-			module.writeTo(destination);
+			SegmentedOutput.write(module, destination);
 			open = false;
 			destination.close();
 			sys.FileSystem.rename(temporary, path);
@@ -308,7 +311,7 @@ class HlWriter {
 		}
 
 	function writePrefix(code:HlCode):Void {
-		output.writeString("HLB");
+		output.writeUtf8("HLB");
 		output.writeByte(HlCode.VERSION);
 		writeUnsignedIndex(hasDebug ? 1 : 0);
 		writeUnsignedIndex(code.ints.length);
@@ -361,11 +364,11 @@ class HlWriter {
 	function writeDebugSections(code:HlCode):Void {
 		var named = code.functionNames.length == code.functions.length && code.functions.length > 0,
 			sections = named
-				? [HlDebugSection.of(FUNCTION_IDENTITIES, 1, 0, encodeFunctionIdentities(code), Lz4.HIGH)]
+				? [HlDebugSection.of(FUNCTION_IDENTITIES, 1, 0, encodeFunctionIdentities(code), Lz4Block.HIGH)]
 				.concat(code.debugSections) : code.debugSections;
 		if (code.typeLifetimes.length > 0)
 			sections = sections.concat([
-				HlDebugSection.of(LIFETIME_GROUPS, 1, 0, encodeLifetimes(code.typeLifetimes, index -> index).flatten())
+				HlDebugSection.of(LIFETIME_GROUPS, 1, 0, encodeLifetimes(code.typeLifetimes, index -> index))
 			]);
 		writeUnsignedIndex(sections.length);
 		for (section in sections) {
@@ -376,23 +379,20 @@ class HlWriter {
 			writeUnsignedIndex(section.version);
 			writeUnsignedIndex(stored.flags);
 			writeUnsignedIndex(stored.payload.length);
-			output.appendSegments(stored.payload);
+			output.add(stored.payload);
 		}
 	}
 
-	/** A section's header flags and payload as the module stores them: compressed when it asks to be and the natives are there. */
+	/** A section's header flags and payload as the module stores them: compressed when it asks to be. */
 	static function storedSection(section:HlDebugSection):HlStoredSection {
 		var payload = section.payload, level = section.compression;
 		if (level == null)
 			return {flags: section.flags, payload: payload};
-		var decoded = payload.flatten();
-		var block = Lz4.compress(decoded, level);
-		if (block == null)
-			return {flags: section.flags, payload: payload};
+		var block = Lz4Block.compress(payload, level);
 		var writer = new HlWriter();
-		writer.writeUnsignedIndex(decoded.length);
-		writer.writeShared(block);
-		return {flags: section.flags | COMPRESSED, payload: writer.output.finish()};
+		writer.writeUnsignedIndex(payload.length);
+		writer.output.add(block);
+		return {flags: section.flags | COMPRESSED, payload: writer.bytes()};
 	}
 
 	/**
@@ -419,11 +419,11 @@ class HlWriter {
 
 	/** Encode the locations that lowering already keeps grouped by function: one mapping per opcode. */
 	public static function encodeOpcodeSourceSpanGroups(groups:Array<HlOpcodeSourceSpanGroup>,
-			sources:SourceAnchors):SegmentedBytes {
+			sources:SourceAnchors):HaxeBytes {
 		var writer = new HlWriter();
 		writer.sources = sources;
 		writer.writeOpcodeSourceSpanGroups(groups);
-		return writer.output.finish();
+		return writer.bytes();
 	}
 
 	/** Writes what `encodeOpcodeSourceSpanGroups` encodes, for locations whose anchors are of this writer's `sources`. */
@@ -550,10 +550,10 @@ class HlWriter {
 	 * indices as `index` maps them.
 	 */
 	public static function encodeLifetimes(groups:Array<compiler.backend.hl.HlCode.HlTypeLifetimes>,
-			index:(Int) -> Int):SegmentedBytes {
+			index:(Int) -> Int):HaxeBytes {
 		var writer = new HlWriter();
 		writer.writeLifetimes(groups, index);
-		return writer.output.finish();
+		return writer.bytes();
 	}
 
 	/** Writes what `encodeLifetimes` encodes. */
@@ -567,18 +567,14 @@ class HlWriter {
 		}
 	}
 
-	public static function encodeSourceSnapshots(snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>):SegmentedBytes {
+	public static function encodeSourceSnapshots(snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>):HaxeBytes {
 		var writer = new HlWriter();
-		writer.writeSourceSnapshots(snapshots, true);
-		return writer.output.finish();
+		writer.writeSourceSnapshots(snapshots);
+		return writer.bytes();
 	}
 
-	/**
-	 * Writes what `encodeSourceSnapshots` encodes. Source contents are never changed after they are read, so a result that is kept
-	 * takes them `shared`, without copying them; a writer that is emptied into another one copies them, which leaves it its buffer.
-	 */
-	public function writeSourceSnapshots(snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>,
-			shared:Bool):Void {
+	/** Writes what `encodeSourceSnapshots` encodes. */
+	public function writeSourceSnapshots(snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>):Void {
 		var ordered = snapshots;
 		if (snapshots.length > 1) {
 			ordered = snapshots.copy();
@@ -592,16 +588,13 @@ class HlWriter {
 				throw new InternalError("Invalid HLB source snapshot");
 			output.writeInt32(snapshot.sourceHash);
 			writeUnsignedIndex(snapshot.content.length);
-			if (shared)
-				writeShared(snapshot.content);
-			else
-				output.write(snapshot.content);
+			output.add(snapshot.content);
 		}
 	}
 
 	function writeSizedString(value:String):Void {
-		writeUnsignedIndex(utf8Length(value));
-		output.writeString(value);
+		writeUnsignedIndex(value.byteLength());
+		output.writeUtf8(value);
 	}
 
 	/** A string table: the size of its text, each string and a zero byte, then their sizes. */
@@ -611,11 +604,11 @@ class HlWriter {
 			total += checkedLength(value) + 1;
 		output.writeInt32(total);
 		for (value in strings) {
-			output.writeString(value);
+			output.writeUtf8(value);
 			output.writeByte(0);
 		}
 		for (value in strings)
-			writeUnsignedIndex(utf8Length(value));
+			writeUnsignedIndex(value.byteLength());
 	}
 
 	/**
@@ -626,7 +619,7 @@ class HlWriter {
 		var total = 0;
 		for (index in indices) {
 			if (checked != null && index < checked.length && checked[index]) {
-				total += utf8Length(strings[index]) + 1;
+				total += strings[index].byteLength() + 1;
 				continue;
 			}
 			total += checkedLength(strings[index]) + 1;
@@ -638,11 +631,11 @@ class HlWriter {
 		}
 		output.writeInt32(total);
 		for (index in indices) {
-			output.writeString(strings[index]);
+			output.writeUtf8(strings[index]);
 			output.writeByte(0);
 		}
 		for (index in indices)
-			writeUnsignedIndex(utf8Length(strings[index]));
+			writeUnsignedIndex(strings[index].byteLength());
 	}
 
 	/** How many bytes `value` takes in a string table, which ends each with a zero and so can hold none with one. */
@@ -650,7 +643,7 @@ class HlWriter {
 		for (index in 0...value.length)
 			if (StringTools.fastCodeAt(value, index) == 0)
 				throw new InternalError("HashLink String cannot contain NUL; use Bytes for binary data");
-		return utf8Length(value);
+		return value.byteLength();
 	}
 
 	function writeType(type:HlTypeDef):Void {

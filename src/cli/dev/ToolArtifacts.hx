@@ -7,10 +7,10 @@ import haxe.io.Bytes;
 import haxe.io.Path;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
-import portable.ContentDigest;
-import portable.io.Directories;
-import portable.io.FileTree;
 import project.Sdk;
+import std.crypto.Sha256;
+import std.fs.FileTree;
+import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -125,7 +125,7 @@ class ToolArtifacts {
 			text.add('root $root\n');
 			digestTree(absolute, "", text);
 		}
-		return ContentDigest.makeHex(Bytes.ofString(text.toString()));
+		return Sha256.digest(Bytes.ofString(text.toString())).toHex();
 	}
 
 	/** Every file below `directory`, in a fixed order, as its relative path and content digest. */
@@ -143,7 +143,7 @@ class ToolArtifacts {
 	}
 
 	static function digestFile(path:String):String
-		return ContentDigest.makeHex(File.getBytes(path));
+		return Sha256.digest(File.getBytes(path)).toHex();
 
 	static function collectHaxeSources(directory:String, into:Array<String>):Void {
 		var entries = FileSystem.readDirectory(directory);
@@ -177,7 +177,7 @@ class ToolArtifacts {
 				'--stdlib=${absolutePath("stdlib")}',
 				'--output=$built'
 			];
-		Directories.ensure(work);
+		Files.createDirectory(work).unwrap();
 		for (root in commonClassPaths().concat(request.classPaths))
 			arguments.push('--root=${absolutePath(root)}');
 		var stdlibCompat = absolutePath("stdlib/compat");
@@ -201,7 +201,7 @@ class ToolArtifacts {
 			try
 				FileSystem.rename(built, output)
 			catch (_:haxe.Exception) {} // Another caller may have built and moved the equivalent output meanwhile.
-		FileTree.removeQuietly(work);
+		_ = FileTree.removeAll(work);
 		if (status != 0 || !FileSystem.exists(output))
 			throw new InternalError('Building ${request.main} with Haxeon failed (exit $status)');
 	}
@@ -277,7 +277,7 @@ class ToolArtifacts {
 			if (StringTools.startsWith(entry, ".")) {
 				if (now - time > PRUNE_AGE_SECONDS)
 					if (FileSystem.isDirectory(path))
-						FileTree.removeQuietly(path);
+						_ = FileTree.removeAll(path);
 					else
 						removeQuietly(path);
 			} else if (StringTools.startsWith(entry, main + "-")

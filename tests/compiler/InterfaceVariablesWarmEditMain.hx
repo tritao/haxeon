@@ -63,8 +63,8 @@ class InterfaceVariablesWarmEditMain {
 			for (path => text in files)
 				compiler.update(path, text);
 			compiler.addSourceRoot("stdlib");
-			var warm = compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-				fresh = newCompiler(files).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			var warm = compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+				fresh = newCompiler(files).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 			if (warm.compare(fresh) != 0)
 				throw 'the warm module differs from a fresh one (${warm.length} and ${fresh.length} bytes)';
 		} catch (error:Dynamic) {

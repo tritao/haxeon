@@ -12,7 +12,7 @@ import compiler.modules.ModuleOutline;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import compiler.modules.SharedHelperModule;
-import portable.WideDigest;
+import compiler.core.WideDigest;
 import compiler.semantic.LambdaName;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.ModuleScope;

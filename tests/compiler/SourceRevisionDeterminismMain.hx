@@ -23,7 +23,7 @@ class SourceRevisionDeterminismMain {
 				c.update('Part$i.hx', sources[i]);
 			return c;
 		}
-		var expected = make(1).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var expected = make(1).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		for (threads in [1, 3]) {
 			var warm = make(threads);
 			warm.compile("Main");
@@ -40,7 +40,7 @@ class SourceRevisionDeterminismMain {
 				throw "Incomplete body parsed successfully";
 			for (i in 0...sources.length)
 				warm.update('Part$i.hx', sources[i]);
-			var recovered = warm.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			var recovered = warm.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 			if (expected.compare(recovered) != 0)
 				throw 'Parse recovery with $threads workers changed the compiled program';
 		}
@@ -69,8 +69,8 @@ class SourceRevisionDeterminismMain {
 				var incremental = create(source);
 				incremental.compile("Main");
 				incremental.update("Main.hx", edited);
-				var warm = incremental.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
-				var cold = create(edited).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+				var warm = incremental.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
+				var cold = create(edited).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 				if (warm.compare(cold) != 0)
 					throw 'Source metadata differs after editing case ${cases.indexOf(source)}: $edited';
 			}
@@ -102,8 +102,8 @@ class SourceRevisionDeterminismMain {
 				var result = incremental.compile("Main");
 				if (result.retyped.indexOf("Explicit.call") >= 0)
 					throw "Unrelated caller was invalidated";
-				var warm = result.artifact.hashLink().hashLinkBytes().flatten();
-				var cold = program(edited).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+				var warm = result.artifact.hashLink().hashLinkBytes().toBytes();
+				var cold = program(edited).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 				if (warm.compare(cold) != 0)
 					throw "Cross-module default source metadata differs: " + caller;
 			}

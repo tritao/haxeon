@@ -10,10 +10,8 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmTypeEquality;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
-import portable.Arena;
-import portable.io.ByteSink;
-
-using portable.Arena;
+import std.bytes.BytesBuffer;
+import std.memory.Arena;
 
 /** Small target-level cleanup passes over a lowered function body, safe before an external Wasm optimizer. */
 class WasmOptimizer {
@@ -76,7 +74,7 @@ class WasmOptimizer {
 	/** Renumbers the locals of the body in `scratch` without those no instruction uses; returns the ones left. */
 	static function dropUnusedLocals(scratch:WasmBodyScratch, locals:Array<WasmLocal>,
 			parameters:Int):Array<WasmLocal> {
-		var body = scratch.body, count = locals.length, slots = scratch.arena.allocInts(count), used = 0;
+		var body = scratch.body, count = locals.length, slots = scratch.arena.alloc<Int>(count), used = 0;
 		slots.fill(-1);
 		for (instruction in body)
 			switch instruction {
@@ -174,7 +172,7 @@ class WasmOptimizer {
 	 *
 	 * The bodies are written one after another in `scratch`, a contiguous sink whose content is dropped, and compared there.
 	 */
-	public static function foldIdenticalFunctions(module:WasmModule, scratch:ByteSink):Int {
+	public static function foldIdenticalFunctions(module:WasmModule, scratch:BytesBuffer):Int {
 		var importCount = module.imports.length;
 		if (module.functions.length < 2)
 			return 0;
@@ -189,7 +187,7 @@ class WasmOptimizer {
 					lastOpaque = i;
 			// Where each body lies in `scratch`: a canonical one's stays there.
 			var starts = [for (_ in 0...count) 0], ends = [for (_ in 0...count) 0];
-			scratch.clear();
+			scratch.reset();
 			var typeIndices:Array<Int> = [for (i in 0...count) module.typeIndex(module.functions[i].type)];
 			var buckets:Map<Int, Array<Int>> = [];
 			var canonical:Array<Int> = [for (i in 0...count) i];
@@ -203,20 +201,20 @@ class WasmOptimizer {
 				var end = scratch.length;
 				starts[i] = start;
 				ends[i] = end;
-				var hash = bodyHash(typeIndices[i], scratch.storage(), start, end);
+				var hash = bodyHash(typeIndices[i], scratch.rawBytes(), start, end);
 				var bucket = buckets.get(hash);
 				var match = -1;
 				if (bucket != null) {
 					for (candidate in bucket) {
 						if (typeIndices[candidate] == typeIndices[i]
-							&& sameRange(scratch.storage(), starts[candidate], ends[candidate], start, end)) {
+							&& sameRange(scratch.rawBytes(), starts[candidate], ends[candidate], start, end)) {
 							match = candidate;
 							break;
 						}
 					}
 				}
 				if (match >= 0) {
-					scratch.clear(start);
+					scratch.truncate(start);
 					if (i > lastOpaque) {
 						canonical[i] = match;
 						folded++;
@@ -306,7 +304,7 @@ class WasmOptimizer {
 	 * appended `i32` parameters. Each original function stays at its existing index as a tiny forwarding stub,
 	 * preserving function indices, table slots, exports, and patch metadata. `scratch` is as in `foldIdenticalFunctions`.
 	 */
-	public static function foldParameterizedFunctions(module:WasmModule, scratch:ByteSink):Int {
+	public static function foldParameterizedFunctions(module:WasmModule, scratch:BytesBuffer):Int {
 		var importCount = module.imports.length;
 		var count = module.functions.length;
 		if (count < 2)
@@ -314,7 +312,7 @@ class WasmOptimizer {
 		var typeIndices:Array<Int> = [for (i in 0...count) module.typeIndex(module.functions[i].type)];
 		// The skeleton of a function is its body with every constant written as 0; each lies in `scratch` from `starts` to `ends`.
 		var starts = [for (_ in 0...count) 0], ends = [for (_ in 0...count) 0];
-		scratch.clear();
+		scratch.reset();
 		var constPositions:Array<Null<Array<Int>>> = [for (_ in 0...count) null];
 		var constValues:Array<Null<Array<Int>>> = [for (_ in 0...count) null];
 		var buckets:Map<Int, Array<Int>> = [];
@@ -333,7 +331,7 @@ class WasmOptimizer {
 			starts[i] = scratch.length;
 			WasmEncoder.writeFunctionBody(scratch, fn, true);
 			ends[i] = scratch.length;
-			var hash = bodyHash(typeIndices[i], scratch.storage(), starts[i], ends[i]);
+			var hash = bodyHash(typeIndices[i], scratch.rawBytes(), starts[i], ends[i]);
 			var bucket = buckets.get(hash);
 			if (bucket == null)
 				buckets.set(hash, [i]);
@@ -371,7 +369,7 @@ class WasmOptimizer {
 					if (typeIndices[rep] == typeIndices[idx]
 						&& module.functions[rep].body.length == fn.body.length
 						&& repPos != null && repPos.length == pos.length
-						&& sameRange(scratch.storage(), starts[rep], ends[rep], starts[idx], ends[idx])) {
+						&& sameRange(scratch.rawBytes(), starts[rep], ends[rep], starts[idx], ends[idx])) {
 						var samePos = true;
 						for (k in 0...pos.length)
 							if (repPos[k] != pos[k]) {
@@ -536,11 +534,11 @@ class WasmOptimizer {
 	}
 
 	/** How many bytes the body of `fn` takes, written after what `scratch` holds, which it leaves as it was. */
-	static function encodedLength(scratch:ByteSink, fn:WasmFunction):Int {
+	static function encodedLength(scratch:BytesBuffer, fn:WasmFunction):Int {
 		var start = scratch.length;
 		WasmEncoder.writeFunctionBody(scratch, fn);
 		var length = scratch.length - start;
-		scratch.clear(start);
+		scratch.truncate(start);
 		return length;
 	}
 
@@ -637,8 +635,8 @@ class WasmOptimizer {
 			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Bool {
 		var body = scratch.body,
 			arena = scratch.arena,
-			readCounts = arena.allocInts(count),
-			writes = arena.allocInts(count);
+			readCounts = arena.alloc<Int>(count),
+			writes = arena.alloc<Int>(count);
 		readCounts.fill(0);
 		writes.fill(0);
 		for (instruction in body)
@@ -651,7 +649,7 @@ class WasmOptimizer {
 			}
 		// What becomes of the instruction at each position: one of the constants below, or, from `MOVED` on, the read replaced by the
 		// computation that starts at the rest, which ends before the write in `movedEnds`.
-		var edits = arena.allocInts(body.length), movedEnds = arena.allocInts(body.length), changed = false;
+		var edits = arena.alloc<Int>(body.length), movedEnds = arena.alloc<Int>(body.length), changed = false;
 		edits.fill(KEPT);
 		// A rewrite leaves the instructions up to here alone for the rest of this round, so no later one moves a value
 		// across a range an earlier one counted on.
@@ -1009,8 +1007,8 @@ class WasmOptimizer {
 			frames = scratch.frames,
 			index = 0,
 			length = body.length,
-			elses = scratch.arena.allocInts(length),
-			ends = scratch.arena.allocInts(length),
+			elses = scratch.arena.alloc<Int>(length),
+			ends = scratch.arena.alloc<Int>(length),
 			changed = false;
 		controlBounds(body, frames, elses, ends);
 		frames.truncate(0);
@@ -1299,8 +1297,8 @@ class WasmOptimizer {
 	 * -1 where there is none. One walk finds them all, as looking ahead from each opener costs a nested body its length times its
 	 * depth. `openers` is scratch.
 	 */
-	static function controlBounds(body:Array<WasmInstruction>, openers:Array<Int>, elses:ArenaInts,
-			ends:ArenaInts):Void {
+	static function controlBounds(body:Array<WasmInstruction>, openers:Array<Int>, elses:ArenaSlice<Int>,
+			ends:ArenaSlice<Int>):Void {
 		elses.fill(-1);
 		ends.fill(-1);
 		openers.truncate(0);
@@ -1325,7 +1323,7 @@ class WasmOptimizer {
 	 * to the `End` of its target frame without executing any intervening instruction.
 	 */
 	static function isFallthroughBr(body:Array<WasmInstruction>, brPos:Int, depth:Int,
-			frames:Array<Int>, ends:ArenaInts):Bool {
+			frames:Array<Int>, ends:ArenaSlice<Int>):Bool {
 		if (depth < 0 || depth >= frames.length)
 			return false;
 		for (k in 0...depth + 1) {
@@ -1352,7 +1350,7 @@ class WasmOptimizer {
 
 	/** `isFallthroughBr` of a branch inside an `if` without a value, which `frames` does not have yet. */
 	static function isFallthroughInIf(body:Array<WasmInstruction>, brPos:Int, depth:Int, frames:Array<Int>,
-			ends:ArenaInts):Bool {
+			ends:ArenaSlice<Int>):Bool {
 		frames.push(VOID_IF);
 		var result = isFallthroughBr(body, brPos, depth, frames, ends);
 		frames.pop();

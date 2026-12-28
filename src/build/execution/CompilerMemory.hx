@@ -112,9 +112,9 @@ class CompilerMemory {
 		// on POSIX unlink before unlock so no concurrent waiter can lock the unlinked inode.
 		if (Sys.systemName() == "Windows") {
 			lock.release();
-			portable.io.FileTree.removeQuietly(path);
+			_ = std.fs.FileTree.removeAll(path);
 		} else {
-			portable.io.FileTree.removeQuietly(path);
+			_ = std.fs.FileTree.removeAll(path);
 			lock.release();
 		}
 	}

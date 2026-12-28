@@ -209,9 +209,9 @@ class StructurePropertiesMain {
 
 		// --reverse-typing-order must be byte-identical.
 		var normalBytes = newCompiler(files, false,
-			false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		var reverseBytes = newCompiler(files, false,
-			true).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			true).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		if (normalBytes.compare(reverseBytes) != 0)
 			throw 'accessor structure build differed under --reverse-typing-order (${normalBytes.length} vs ${reverseBytes.length} bytes)';
 
@@ -223,15 +223,15 @@ class StructurePropertiesMain {
 
 			cur.set("Main.hx", mainV2);
 			session.update("Main.hx", mainV2);
-			var warm1 = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
-			var fresh1 = newCompiler(cur, false, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			var warm1 = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
+			var fresh1 = newCompiler(cur, false, false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 			if (warm1.compare(fresh1) != 0)
 				throw 'warm body edit differed from fresh build (checkReuse=$check)';
 
 			cur.set("Model.hx", typesV2);
 			session.update("Model.hx", typesV2);
-			var warm2 = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
-			var fresh2 = newCompiler(cur, false, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			var warm2 = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
+			var fresh2 = newCompiler(cur, false, false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 			if (warm2.compare(fresh2) != 0)
 				throw 'warm accessor edit differed from fresh build (checkReuse=$check)';
 		}

@@ -33,7 +33,7 @@ compiles_add() {
 }
 
 compiles_add "$repo_dir/bootstrap/compiler.hl" "bootstrap/compiler.hl" --root="$repo_dir/stdlib/compat"
-(cd "$repo_dir" && find src lib stdlib -name '*.hx' | LC_ALL=C sort) > "$work/sources.txt"
+(cd "$repo_dir" && find src stdlib -name '*.hx' | LC_ALL=C sort) > "$work/sources.txt"
 if ! (cd "$repo_dir" && "$haxeon_hl" bootstrap/compiler.hl --build-mode=release --compat=haxe --entry=compiler.driver.CompilerMain \
 	--root=src --root=stdlib --root=stdlib/compat --sources-file="$work/sources.txt" --output="$work/compiler.hl") > "$work/build.log" 2>&1; then
 	tail -n 40 "$work/build.log" >&2

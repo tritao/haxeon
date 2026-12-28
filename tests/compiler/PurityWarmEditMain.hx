@@ -284,9 +284,9 @@ class PurityWarmEditMain {
 			change(files);
 			for (path => text in files)
 				compiler.update(path, text);
-			var warm = compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+			var warm = compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
 				fresh = newCompiler(files,
-					false).withClassIdsOf(compiler).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+					false).withClassIdsOf(compiler).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 			if (warm.compare(fresh) != 0)
 				throw 'the warm module differs from a fresh one (${warm.length} and ${fresh.length} bytes)';
 		} catch (error:Dynamic) {
@@ -309,9 +309,9 @@ class PurityWarmEditMain {
 				step.change(files);
 				for (path => text in files)
 					compiler.update(path, text);
-				var warm = compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+				var warm = compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
 					fresh = newCompiler(files,
-						false).withClassIdsOf(compiler).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+						false).withClassIdsOf(compiler).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 				if (warm.compare(fresh) != 0)
 					throw 'the warm module differs from a fresh one (${warm.length} and ${fresh.length} bytes)';
 			} catch (error:Dynamic) {

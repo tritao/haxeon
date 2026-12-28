@@ -16,7 +16,7 @@ import compiler.modules.CompilationUnitLoader;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import platform.UserCache;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -244,11 +244,11 @@ class CompilationUnitReuseMain {
 			testWarmCacheKeepsClosureTargets(Path.join([tmpRoot, "closures"]));
 		} catch (error:Dynamic) {
 			if (FileSystem.exists(tmpRoot))
-				FileTree.remove(tmpRoot);
+				FileTree.removeAll(tmpRoot).unwrap();
 			throw error;
 		}
 		if (FileSystem.exists(tmpRoot))
-			FileTree.remove(tmpRoot);
+			FileTree.removeAll(tmpRoot).unwrap();
 		trace("ok: compilation unit reuse tests passed");
 	}
 
@@ -634,7 +634,7 @@ class CompilationUnitReuseMain {
 		var first = compiler.driver.QueryStoreFiles.read(directory);
 
 		// A cache miss exports a filtered snapshot and renumbers objects while the project store still has the old numbers.
-		FileTree.remove(cache);
+		FileTree.removeAll(cache).unwrap();
 		File.saveContent(main, STDLIB_APP_V2);
 		CompilerDriver.compile(request, _ -> {}, session);
 		var edited = File.getBytes(output);
@@ -643,7 +643,7 @@ class CompilationUnitReuseMain {
 		var next = compiler.driver.QueryStoreFiles.read(directory);
 		assert(next.tip != first.tip && next.segments.length == 1, "unit export must force a fresh project baseline");
 
-		FileTree.remove(cache);
+		FileTree.removeAll(cache).unwrap();
 		var restarted = CompilerDriver.compile(request, _ -> {}, new CompilerSession(COMPILER_VERSION));
 		assert(restoredModules(restarted) > 0, "project baseline must restore without a unit cache");
 		assert(edited.compare(File.getBytes(output)) == 0, "project restart after unit export changed the output");
@@ -684,7 +684,7 @@ class CompilationUnitReuseMain {
 		var second = build();
 		assert(second != first && coreUnits() == 2, "an edited package module must save its unit again");
 
-		FileTree.remove(cache);
+		FileTree.removeAll(cache).unwrap();
 		saveMain(3);
 		assert(build() != second && coreUnits() == 1, "units gone from the cache must be saved again");
 	}
@@ -1276,7 +1276,7 @@ class CompilationUnitReuseMain {
 			assert(!StringTools.startsWith(needed.module, "chain"),
 				'the standard library unit must not need the program\'s ${needed.module}');
 
-		FileTree.remove(Path.join([long.cache, "chain4"]));
+		FileTree.removeAll(Path.join([long.cache, "chain4"])).unwrap();
 		var result = long.build(long.cache);
 		assert(restoredModules(result) > 0, "a build that lacks one unit must restore the others");
 		assert(long.output(long.cache).compare(long.output("off")) == 0,
@@ -1323,9 +1323,9 @@ class CompilationUnitReuseMain {
 				'--unit-cache=$cache'
 			].concat(flags).concat([main]).concat(paths)), _ -> {}, new CompilerSession(COMPILER_VERSION));
 		function allocated(cache:String):Float {
-			var before = portable.Collector.allocatedBytes();
+			var before = std.memory.Collector.allocatedBytes();
 			build(cache);
-			return portable.Collector.allocatedBytes() - before;
+			return (std.memory.Collector.allocatedBytes() - before).toFloat();
 		}
 		var cache = Path.join([workDir, "units"]);
 		// The first build of a process fills its shared tables.
@@ -2174,7 +2174,7 @@ class CompilationUnitReuseMain {
 
 	static function sameBytes(left:compiler.Compiler.CompileResult, right:compiler.Compiler.CompileResult):Bool
 		return BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(left.artifact))
-			.equals(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(right.artifact)));
+			.sameBytes(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(right.artifact)));
 
 	static function runIr(result:compiler.Compiler.CompileResult):Int
 		return new IrInterpreter(result.ir).run("Main.main");

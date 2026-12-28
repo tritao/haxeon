@@ -78,6 +78,6 @@ function main():Int {
 	return 42;
 }
 ');
-		File.saveBytes(output, compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(output, compiler.compile("Main").artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

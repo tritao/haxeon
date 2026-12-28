@@ -87,7 +87,7 @@ class DebugMetadataMain {
 			throw "Fixture did not verify assignment positions in the presence of encoded labels";
 		Sys.println("PASS: HL assignments use encoded opcode positions, including labels");
 
-		var bytes = HlWriter.encode(code).flatten(),
+		var bytes = HlWriter.encode(code),
 			suffix = encodedAssignmentSuffix(fn);
 		if (bytes.get(3) != compiler.backend.hl.HlCode.VERSION
 			|| code.debugSections.length != 1
@@ -105,13 +105,13 @@ class DebugMetadataMain {
 			if (identities[0][index].qualifiedName != code.functionNames[index]
 				|| identities[0][index].stableId != code.functions[index].functionIndex)
 				throw "A dense module names a function otherwise than the lowering";
-		if (bytes.compare(HlWriter.encode(code).flatten()) != 0)
+		if (bytes.compare(HlWriter.encode(code)) != 0)
 			throw "HLB debug section encoding is not deterministic";
 		if (!contains(bytes, suffix))
 			throw "HLB output did not serialize canonical debug assignment triples";
 		Sys.println("PASS: HLB serializes deterministic local and function debug metadata");
 
-		var spans = opcodeSpans(code.debugSections[0].payload.flatten());
+		var spans = opcodeSpans(code.debugSections[0].payload);
 		for (compiledFunction in code.functions) {
 			var positions = HlWriter.layout(compiledFunction.opcodes),
 				actual = spans.get(compiledFunction.functionIndex),
@@ -168,10 +168,10 @@ class DebugMetadataMain {
 				if (section.kind == HlWriter.SOURCE_SNAPSHOTS) section
 		];
 		if (sections.length != 1 || sections[0].version != 1
-			|| !sections[0].payload.equals(HlWriter.encodeSourceSnapshots(snapshots)))
+			|| sections[0].payload.compare(HlWriter.encodeSourceSnapshots(snapshots)) != 0)
 			throw "Compiler did not emit the canonical source snapshot section";
-		if (result.artifact.hashLink().hashLinkBytes().flatten()
-			.compare(result.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+		if (result.artifact.hashLink().hashLinkBytes().toBytes()
+			.compare(result.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 			throw "HLB source snapshot encoding is not deterministic";
 		Sys.println("PASS: compiler emits deterministic content-addressed source snapshots");
 	}

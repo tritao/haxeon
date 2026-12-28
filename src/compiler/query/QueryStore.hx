@@ -1,6 +1,7 @@
 package compiler.query;
 
 import compiler.core.InternalError;
+import compiler.core.WideDigest;
 import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
 import compiler.query.QueryStoreFormat.BlockChecksum;
@@ -8,7 +9,6 @@ import compiler.query.QueryStoreFormat.QueryStoreFormat;
 import compiler.query.QueryStoreIdentity.NameTableReader;
 import compiler.query.QueryStoreIdentity.NameTableWriter;
 import haxe.io.Bytes;
-import portable.WideDigest;
 
 /**
  * How a kind's keys, dense ids of one process, are written to a store and found again in another (ADR 0025 decision 3): `write`
@@ -481,7 +481,7 @@ class QueryStoreWriter {
  * table). It is written to a file piece by piece (`writeTo`), or laid out in one buffer (`bytes`) for a store kept in memory.
  */
 class QueryStoreSegment {
-	public final segments:portable.io.SegmentedBytes;
+	public final segments:std.bytes.SegmentedBytes;
 
 	/** The segment's size in bytes. */
 	public final length:Int;
@@ -503,16 +503,18 @@ class QueryStoreSegment {
 		pieces.push(tail);
 		pieceLengths.push(tail.length);
 		length = prologue.length + bodyLength + tail.length;
-		segments = new portable.io.SegmentedBytes(pieces, pieceLengths, length);
+		segments = new std.bytes.SegmentedBytes();
+		for (index in 0...pieces.length)
+			segments.addShared(pieces[index], pieceLengths[index]);
 	}
 
 	/** Writes the segment to `output`. */
 	public function writeTo(output:haxe.io.Output):Void
-		segments.writeTo(output);
+		compiler.core.SegmentedOutput.write(segments, output);
 
 	/** The segment in one buffer. */
 	public function bytes():Bytes
-		return segments.flatten();
+		return segments.toBytes();
 }
 
 /** Reads what `QueryStoreWriter` wrote; positions are in the body. */

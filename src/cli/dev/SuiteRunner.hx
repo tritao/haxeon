@@ -5,10 +5,10 @@ import cli.dev.SuiteManifest.SuiteFilter;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import platform.ProcessStatus;
-import portable.io.Directories;
-import portable.io.FileTree;
-import portable.io.ShellQuote;
 import project.Sdk;
+import std.fs.FileTree;
+import std.fs.Files;
+import std.process.ShellQuote;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.FileOutput;
@@ -65,7 +65,7 @@ class SuiteRunner {
 		this.home = home;
 		this.options = options;
 		this.directory = directory;
-		Directories.ensure(directory);
+		Files.createDirectory(directory).unwrap();
 		summary = File.write(Path.join([directory, "summary.txt"]));
 	}
 
@@ -282,7 +282,7 @@ class SuiteRunner {
 		}
 		if (options.gate && suite.lane == null && suite.pool == null)
 			console('${prefix()}${suite.name}');
-		Directories.ensure(suiteOutput(suite));
+		Files.createDirectory(suiteOutput(suite)).unwrap();
 		var began = Sys.time(),
 			status = runScript(script(suite), log, stream),
 			seconds = Std.int(Sys.time() - began),
@@ -542,6 +542,6 @@ class SuiteRunner {
 		var runs = FileSystem.readDirectory(root).filter(entry -> FileSystem.isDirectory(Path.join([root, entry])));
 		runs.sort((a, b) -> a < b ? 1 : a > b ? -1 : 0);
 		for (index in KEPT_RUNS - 1...runs.length)
-			FileTree.remove(Path.join([root, runs[index]]));
+			FileTree.removeAll(Path.join([root, runs[index]])).unwrap();
 	}
 }

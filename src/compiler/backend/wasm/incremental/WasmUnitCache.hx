@@ -14,7 +14,7 @@ import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
 import compiler.query.StoredBackendUnits;
-import portable.WideDigest;
+import compiler.core.WideDigest;
 import compiler.backend.wasm.WasmEncoder;
 import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmTypeIdPlan;
@@ -78,9 +78,9 @@ class WasmUnitCache {
 		digest.bool(options.wasmGcAllocationCount == true);
 		digest.bool(options.wasmHostStacks == true);
 		digest.bytes(CanonicalIrCodec.encodeTables(program));
-		var tables = new portable.io.ByteSink(true);
+		var tables = new std.bytes.BytesBuffer();
 		WasmEncoder.writeTypeGroups(tables, module.types);
-		digest.byteRange(tables.storage(), 0, tables.length);
+		digest.byteRange(tables.rawBytes(), 0, tables.length);
 		digest.int(module.imports.length);
 		for (imported in module.imports) {
 			digest.string(imported.module);
@@ -92,9 +92,9 @@ class WasmUnitCache {
 		digest.int(module.memoryMin == null ? -1 : module.memoryMin);
 		digest.int(module.memoryMax == null ? -1 : module.memoryMax);
 		if (module.globals.length > 0) {
-			tables.clear();
+			tables.reset();
 			WasmEncoder.writeGlobals(tables, module.globals);
-			digest.byteRange(tables.storage(), 0, tables.length);
+			digest.byteRange(tables.rawBytes(), 0, tables.length);
 		}
 		digest.int(module.imports.length);
 		digest.int(module.functions.length);
@@ -193,7 +193,7 @@ class WasmUnitCache {
 		var count = pending.length;
 		var threads = count >= PARALLEL_MIN_FUNCTIONS ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
 		if (threads <= 1) {
-			var scratch = new portable.io.ByteSink(true);
+			var scratch = new std.bytes.BytesBuffer();
 			for (entry in pending) {
 				var fn = module.functionAt(entry.functionIndex);
 				var bytes = WasmEncoder.encodeFunctionBody(fn, scratch);
@@ -205,7 +205,7 @@ class WasmUnitCache {
 			var pendingEntries = pending;
 			var fns = [for (entry in pendingEntries) module.functionAt(entry.functionIndex)];
 			var encoded:Array<Null<haxe.io.Bytes>> = [for (_ in 0...count) null];
-			compiler.core.Parallel.forEachWith(count, threads, () -> new portable.io.ByteSink(true),
+			compiler.core.Parallel.forEachWith(count, threads, () -> new std.bytes.BytesBuffer(),
 				(index, scratch) -> {
 					encoded[index] = WasmEncoder.encodeFunctionBody(fns[index], scratch);
 				}, 16);

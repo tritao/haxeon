@@ -4,7 +4,7 @@ import haxe.Exception;
 import haxe.io.Path;
 import lint.LintCommand;
 import lint.TypedLint;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -99,10 +99,10 @@ class LintSharedMutableStaticMain {
 			if (LintCommand.run(["--only", "shared-mutable-static", off]) != 0)
 				throw new Exception("lint reported a static in a file that turns the rule off");
 		} catch (error:haxe.Exception) {
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw error;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 	}
 
 	static function testTypedPass():Void {
@@ -470,10 +470,10 @@ class LintSharedMutableStaticMain {
 			if (status != 1 || typedCalls != 1)
 				throw new Exception('Expected LintCommand status=1 and typedCalls=1, got status=$status calls=$typedCalls');
 		} catch (error:haxe.Exception) {
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw error;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 	}
 
 	static function assertTypedFindings(label:String, mainPath:String, report:TypedLint.TypedLintReport,

@@ -143,9 +143,18 @@ extension only starts it. So **0 modules in `src/`** need stock Haxe, against th
 amendment kept. `src/import.hx`, `compiler.core.StockArrays` and the forks in `Maps` are gone with it, as are the extension's
 JavaScript build of the adapter, its native Node module and the `hashlink-debugger` submodule, whose sources the port descends from.
 
-Its debugger reaches the other process through `portable.ProcessDebug` (`native/runtime/process_debug.c`). Stock Haxe remains what
+Its debugger reaches the other process through `runtime.ProcessDebug` (`native/runtime/process_debug.c`). Stock Haxe remains what
 programs are compared with, and what builds HashLink's `hlmem` for `haxeon heap inspect`
 ([DEVELOPMENT.md](../DEVELOPMENT.md#where-stock-haxe-is-still-used) lists the uses).
+
+## Amendment: one standard library (2026-12-28)
+
+`lib/portable` is gone. It existed so that both compilers could build the compiler, and once only Haxeon did, it was a second standard
+library beside the first. Its parts are now `std` modules that every program can use (`std.bytes.SegmentedBytes`,
+`std.compression.Lz4Block`, `std.fs.FileStamp`, `std.fs.PublishedFile`, `std.process.ShellQuote`), or are replaced by what `std` had
+(`BytesBuffer`, `Files`, `FileTree`, `Sha256`, `Guarded`, `Thread`, `Collector`, `std.toml`), or, where only the compiler has a use for
+them, are in `compiler.core` (`WideDigest`, `Lz4Scratch`, `TomlDocument`, which reads TOML into the values `haxe.Json.parse` gives).
+Only `stdlib/` declares natives (`runtime.StoreNatives`, `runtime.ProcessDebug`).
 
 ## Consequences
 

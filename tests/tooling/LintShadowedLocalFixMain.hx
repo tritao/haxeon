@@ -4,7 +4,7 @@ import compiler.formatter.ProjectFormat;
 import haxe.Exception;
 import haxe.io.Path;
 import lint.LintCommand;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -47,10 +47,10 @@ class LintShadowedLocalFixMain {
 			names();
 			refusals();
 		} catch (e:Exception) {
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw e;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: shadowed-local --fix renames the uses of the inner local only, and leaves what it cannot prove");
 	}
 

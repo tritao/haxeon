@@ -103,7 +103,7 @@ process otherwise numbers them as the writer did, which hides an id one process 
 The `perf-guard` suite (`scripts/perf-guard.py`) builds the compiler from the checkout in release mode and measures that build
 compiling a frozen input: the compiler's sources at the revision `input_revision` in `tests/perf/self-compile-baseline.json`
 names, extracted with `git archive`, so every checkout is measured on the same program and a change that adds code does not
-grow its own input. Only the program is pinned (`src` and `lib/portable`): the standard library comes from the checkout,
+grow its own input. Only the program is pinned (`src`, and `lib/portable` while the pinned revision has it): the standard library comes from the checkout,
 because it ships with the compiler, which names its declarations; a pinned copy breaks with the first change coupling the two. It measures allocated bytes and collections (from the driver's allocation phases), live data at the
 phase boundaries (from a heap census taken there in a second run), peak RSS (an outcome of the collection schedule, so gated
 loosely), and
@@ -394,16 +394,19 @@ haxeon dev aot                              the CLI and the compiler through C, 
 
 ### What `src/` may use
 
-`src/`, `lib/portable/` and the tests may use anything the checked-in compiler compiles: `struct`, `Arena`, `BytesView`,
+`src/` and the tests may use anything the checked-in compiler compiles: `struct`, `Arena`, `BytesView`,
 `StringView`, `@:noGc`, `std.*`. `#if haxeon` is always true there, so a fork for stock Haxe is dead code to delete when you touch
 it: no module of `src/` (0 of them) is built by stock Haxe, for any target. Two limits remain:
 
 - **The seed compiles it.** A feature added to the compiler can be used in the compiler's sources only once
   `bootstrap/compiler.hl` has it, so refresh the seed (`haxeon dev bootstrap`) first. The `bootstrap-loads` suite fails otherwise.
-- **`compiler.*`, `build.*` and `lib/portable` import no package** of `build.CompilerSources.PACKAGES`: the bootstrap builds without them.
+- **`compiler.*` and `build.*` import no package** of `build.CompilerSources.PACKAGES`: the bootstrap builds without them.
 
 The debugger of the VS Code extension is part of `src/` too (`editor/debug/`, `haxeon debug-adapter`), so it links module sections
 with the compiler's own `HlStaticLink`.
+
+There is one standard library, `stdlib/std`, for the compiler and for programs: what the compiler needs and any program could use goes
+there, with its tests in `tests/programs`, and what only the compiler needs goes in `compiler.core`.
 
 ### Where stock Haxe is still used
 
@@ -427,7 +430,7 @@ A CI job that runs one of them passes `haxe: true` to `.github/actions/setup-hos
 Run these from the checkout root:
 
 - `tests/integration/test-type-check-all.sh` (suite `type-check-all`, in CI and in the pre-push hook) type-checks every module of
-  `src/` and `lib/portable/` and every `tests/compiler` main in one pass of a few seconds, whether or not an entry point reaches it.
+  `src/` and every `tests/compiler` main in one pass of a few seconds, whether or not an entry point reaches it.
 - `haxeon scripts/check-self-hosting.hx` is the check to run after a compiler change, and CI runs it. The seed comes from
   `haxeon dev tool-path compiler.driver.CompilerMain`: the checked-in compiler builds it from the sources.
   Each stage builds the next. Stages 2 and 3 must have identical bytecode and `.functions` files. The check also
@@ -438,7 +441,7 @@ Run these from the checkout root:
   two agree byte for byte. The command builds the VM alone (`haxeon-vm`) first; the script needs the VM built, and not the CLI,
   so it is the one that works when the checked-in compiler cannot build the CLI. `--seed=PATH` then starts it from another compiler.
 - `tests/integration/test-bootstrap-loads.sh` (suite `bootstrap-loads`, in CI, and in the pre-push hook for a push that changes
-  `src/`, `lib/portable/`, `stdlib/`, `native/` or `vendor/hashlink`) checks that the checked-in compiler still loads, compiles a
+  `src/`, `stdlib/`, `native/` or `vendor/hashlink`) checks that the checked-in compiler still loads, compiles a
   program that runs, and builds the compiler from the sources into one that does too. The change that breaks it refreshes it.
 - With `--self` either one builds just once and compares both output files to the compiler that made them, without refreshing
   anything.
@@ -478,7 +481,7 @@ the same builds even if the sources change while it runs.
 
 ## Building the compiler's sources from outside (the contract)
 
-The class paths of the compiler are listed once, in `common.hxml` (`src` and `lib/portable`). Anything that builds or runs these
+The class paths of the compiler are listed once, in `common.hxml` (`src`). Anything that builds or runs these
 sources, in this repository or in another one (the editor's project-module builds do), builds them with this checkout's Haxeon and adds
 only its own class paths. Stock Haxe does not compile them:
 
@@ -488,7 +491,7 @@ only its own class paths. Stock Haxe does not compile them:
 ```
 
 Do not list `src` (or any other directory of this tree) by hand: a source that moves to a directory `common.hxml` does not list breaks
-every external tool, and a hand-written list is exactly what missed `lib/portable` when `portable.io` moved there. A tool that caches its
+every external tool, and a hand-written list goes stale without anyone noticing. A tool that caches its
 build by hashing sources must hash the directories `common.hxml` names, not a fixed pair. `tests/integration/test-external-tool-build.sh`
 builds and runs a small external tool this way and is part of the wave gate.
 
@@ -564,7 +567,7 @@ release's archive directory is laid out as a checkout's `out/sdk`.
 The CLI prefers a current executable, then current shipped bytecode on the VM (`build.AotCompiler.program`).
 In a checkout, `build.execution.CompilerClient` can also reuse a prebuilt worker or build missing bytecode
 from source with `bootstrap/compiler.hl`.
-A checkout matches the stamps against the digest of its `src/`, `lib/portable/` and `stdlib/`. A release
+A checkout matches the stamps against the digest of its `src/` and `stdlib/`. A release
 ships no compiler sources, as its compiler cannot change: it matches them against the digest its manifest records
 (`compiler-sources`).
 

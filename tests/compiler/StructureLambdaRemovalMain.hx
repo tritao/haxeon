@@ -74,7 +74,7 @@ class StructureLambdaRemovalMain {
 	static function compare(target:Compiler, text:String, packageCode:Bool, inlining:Bool):Null<String> {
 		var warm = bytes(build(target, text, packageCode)),
 			fresh = bytes(build(session([], false, inlining), text, packageCode));
-		return warm.equals(fresh) ? null : 'wrote ${warm.length} bytes, a fresh build ${fresh.length}';
+		return warm.sameBytes(fresh) ? null : 'wrote ${warm.length} bytes, a fresh build ${fresh.length}';
 	}
 
 	static function build(target:Compiler, text:String, packageCode:Bool):CompileResult {

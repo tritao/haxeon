@@ -4,7 +4,7 @@ import haxe.Exception;
 import haxe.io.Path;
 import lint.LegacyPropertyLint;
 import lint.LintCommand;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -24,10 +24,10 @@ class LintLegacyPropertyMain {
 			testSafeSkips(base);
 			testModernSilent(base);
 		} catch (e:haxe.Exception) {
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw e;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: legacy-property lint flags, auto-fixes all 4 forms idempotently, and safely skips non-trivial cases");
 	}
 

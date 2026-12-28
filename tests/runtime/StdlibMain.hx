@@ -173,7 +173,7 @@ class StdlibMain {
 			throw 'core source binding "$symbol" was not emitted';
 		for (symbol in bytesSymbols.keys())
 			throw 'haxe.io.Bytes source binding "$symbol" was not emitted';
-		File.saveBytes(output, result.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(output, result.artifact.hashLink().hashLinkBytes().toBytes());
 
 		var invalid = new Compiler("stdlib");
 		invalid.options = new CompileOptions({compatHaxe: true});

@@ -226,7 +226,7 @@ class UnitKindEditsMain {
 		};
 
 	static function bytes(result:CompileResult):haxe.io.Bytes
-		return result.artifact.hashLink().hashLinkBytes().flatten();
+		return result.artifact.hashLink().hashLinkBytes().toBytes();
 
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
 		var session = new Compiler("stdlib");

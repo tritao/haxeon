@@ -3,10 +3,10 @@ package project.sources;
 import compiler.core.InternalError;
 import haxe.io.Path;
 import platform.ProcessRunner;
-import portable.io.Directories;
 import project.ManifestSchema.ManifestObject;
 import project.PackageId;
 import project.PackageManifest;
+import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -42,11 +42,11 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 			archive = Path.join([archiveRoot, '$name-$version.tar.gz']);
 		if (!FileSystem.exists(archive))
 			throw new InternalError('Haxelib package "$name@$version" is not in the Haxeon cache; place its archive at $archive or publish its source directory');
-		Directories.ensure(Path.directory(destination));
+		Files.createDirectory(Path.directory(destination)).unwrap();
 		var temporary = destination + '.extract-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}';
 		if (FileSystem.exists(temporary))
 			throw new InternalError('Temporary Haxelib extraction already exists: $temporary');
-		Directories.ensure(temporary);
+		Files.createDirectory(temporary).unwrap();
 		var command = StringTools.endsWith(archive, ".zip") ? "unzip" : "tar",
 			arguments = command == "unzip" ? ["-q", archive, "-d", temporary] : ["-xzf", archive, "-C", temporary],
 			status = ProcessRunner.run(command, arguments, temporary, new Map());

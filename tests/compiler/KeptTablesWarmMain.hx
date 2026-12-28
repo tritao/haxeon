@@ -151,8 +151,8 @@ class KeptTablesWarmMain {
 					fresh = newCompiler(files, false).withClassIdsOf(compiler).compile("Main");
 				if (warm.artifact.hashLink()
 					.hashLinkBytes()
-					.flatten()
-					.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+					.toBytes()
+					.compare(fresh.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
 					failures.push('${step.name}: the warm module differs from a fresh one');
 				if (warm.metrics.movedFunctions != 0)
 					failures.push('${step.name}: ${warm.metrics.movedFunctions} kept functions have other indices');

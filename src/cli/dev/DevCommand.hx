@@ -53,8 +53,8 @@ import project.Sdk;
  *       (TestRegistration).
  *
  *   haxeon dev check-host-bindings
- *       Fail on a native binding or a HashLink type outside stdlib/ and lib/portable/ (and the tests of the VM and the
- *       bindings themselves): the host is reached through std or lib/portable (HostBindings).
+ *       Fail on a native binding or a HashLink type outside stdlib/ (and the tests of the VM and the
+ *       bindings themselves): the host is reached through std (HostBindings).
  */
 class DevCommand {
 	/** Runs the command in `arguments` on the checkout the SDK at `sdk` was built from. */
@@ -258,7 +258,7 @@ class DevCommand {
 		},
 		{
 			usage: "check-host-bindings",
-			summary: "Fail on a native binding or a HashLink type outside stdlib/ and lib/portable/ (and the tests of the VM and bindings)"
+			summary: "Fail on a native binding or a HashLink type outside stdlib/ (and the tests of the VM and bindings)"
 		},
 	];
 

@@ -2,6 +2,7 @@ package compiler.modules;
 
 import compiler.compilation.SessionState;
 import compiler.core.Paths;
+import compiler.core.WideDigest;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.modules.CompilationUnitArtifact.CompilationUnitImplementation;
 import compiler.modules.CompilationUnitArtifact.CompilationUnitInterface;
@@ -28,8 +29,7 @@ import compiler.types.TypedAst.TypedNative;
 import compiler.types.TypedDeclarations.ModuleTypedDeclarations;
 import haxe.io.Bytes;
 import haxe.io.Path;
-import portable.WideDigest;
-import portable.io.ByteSink;
+import std.bytes.BytesBuffer;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -204,8 +204,7 @@ class CompilationUnitBuilder {
 
 	/**
 	 * Computes the deterministic source digest for the standard library at `stdlibPath` (including
-	 * its `compat/` compatibility root and sibling `lib/portable` root when present, matching
-	 * `ModuleSourceLoader.addStandardLibraryRoot` and `addPortableLibraryRoot`).
+	 * its `compat/` compatibility root when present, matching `ModuleSourceLoader.addStandardLibraryRoot`).
 	 */
 	public static function computeStdlibSourceDigest(stdlibPath:String):UnitDigest
 		return scanStdlib(stdlibPath, null, false).sourceDigest;
@@ -230,10 +229,6 @@ class CompilationUnitBuilder {
 			hasher);
 		if (hasCompat)
 			collectDirectorySources(compat, null, entries, seen, null, null, null, loadedModules, hasher);
-		var portable = Path.join([Path.directory(trimmed), "lib", "portable"]);
-		if (FileSystem.exists(portable) && FileSystem.isDirectory(portable))
-			collectDirectorySources(trimTrailingSlashes(portable), null, entries, seen, null, null, null,
-				loadedModules, hasher);
 		entries.sort((left, right) -> Reflect.compare(left.name, right.name));
 		var moduleNames = includeModuleNames ? [for (entry in entries) entry.name] : [];
 		return {sourceDigest: finishSortedHashedSources(entries), moduleNames: moduleNames};
@@ -290,7 +285,7 @@ class CompilationUnitBuilder {
 		var unitUnitNames:Map<String, Bool> = [];
 		var resolvedDecls = indexedDeclarations ?? indexModuleDeclarations(unitModules, state.typedDeclarations);
 
-		var outlineSink = new ByteSink();
+		var outlineSink = new BytesBuffer();
 		var digest = new WideDigest();
 		for (modIndex in 0...unitModules.length) {
 			var mod = unitModules[modIndex];
@@ -477,7 +472,7 @@ class CompilationUnitBuilder {
 		return null;
 	}
 
-	static function encodeOutline(outline:Null<ModuleOutline>, sink:ByteSink):Bytes {
+	static function encodeOutline(outline:Null<ModuleOutline>, sink:BytesBuffer):Bytes {
 		if (outline == null)
 			return Bytes.alloc(0);
 		writeStringList(sink, outline.dependencies);
@@ -487,19 +482,25 @@ class CompilationUnitBuilder {
 		writeStringList(sink, outline.classes);
 		writeStringList(sink, outline.resolvableClasses);
 		writeStringList(sink, outline.resolvableEnums);
-		sink.writeLengthPrefixedString(outline.entryPoint);
-		sink.writeLengthPrefixedString(outline.offeredKey);
+		writeText(sink, outline.entryPoint);
+		writeText(sink, outline.offeredKey);
 		var nameDigest = new Digest();
 		outline.nameParts.feed(nameDigest);
 		sink.writeInt32(nameDigest.first);
 		sink.writeInt32(nameDigest.second);
-		return sink.flattenAndReset();
+		return sink.takeBytes();
 	}
 
-	static function writeStringList(sink:ByteSink, values:Array<String>):Void {
+	/** `text` in UTF-8, its size in bytes first. */
+	static function writeText(sink:BytesBuffer, text:String):Void {
+		sink.writeInt32(text.byteLength());
+		sink.writeUtf8(text);
+	}
+
+	static function writeStringList(sink:BytesBuffer, values:Array<String>):Void {
 		sink.writeInt32(values.length);
 		for (value in values)
-			sink.writeLengthPrefixedString(value);
+			writeText(sink, value);
 	}
 
 	/** Build the class digest text and exported signatures from the same member descriptions. */

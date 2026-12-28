@@ -47,7 +47,7 @@ class ModuleVariablesMain {
 		var result = try compiled(sources).compile("Main") catch (error:CompileError)
 			throw '$label failed to compile: ${error.diagnostic.format()}',
 			build = result.artifact.hashLink(),
-			live = LoadedModule.load(BackendArtifacts.hashLinkBytes(build).flatten(), build.runtimeIdentity).unwrap(),
+			live = LoadedModule.load(BackendArtifacts.hashLinkBytes(build).toBytes(), build.runtimeIdentity).unwrap(),
 			value = live.callInt(live.requireFunctionId("Main.main"));
 		live.dispose();
 		if (value != expected)

@@ -12,7 +12,7 @@ import compiler.modules.CompilationUnitCache;
 import compiler.modules.CompilationUnitCodec;
 import haxe.io.Bytes;
 import haxe.io.Path;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -212,11 +212,11 @@ class CompilationUnitArtifactMain {
 			assert(!cache.exists(unitName, key), "removed artifact must no longer exist");
 		} catch (error:Dynamic) {
 			if (FileSystem.exists(tmpRoot))
-				FileTree.remove(tmpRoot);
+				FileTree.removeAll(tmpRoot).unwrap();
 			throw error;
 		}
 		if (FileSystem.exists(tmpRoot))
-			FileTree.remove(tmpRoot);
+			FileTree.removeAll(tmpRoot).unwrap();
 	}
 
 	static function testCachePrune():Void {
@@ -343,11 +343,11 @@ class CompilationUnitArtifactMain {
 				'expected 2 remaining artifacts within budget $byteBudget, got $remainingCount ($remainingBytes bytes)');
 		} catch (error:Dynamic) {
 			if (FileSystem.exists(tmpRoot))
-				FileTree.remove(tmpRoot);
+				FileTree.removeAll(tmpRoot).unwrap();
 			throw error;
 		}
 		if (FileSystem.exists(tmpRoot))
-			FileTree.remove(tmpRoot);
+			FileTree.removeAll(tmpRoot).unwrap();
 	}
 
 	static function buildUnitVariant(unitName:String, tag:String, payloadBytes:Int):CompilationUnitArtifact {

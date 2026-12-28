@@ -9,7 +9,7 @@ import compiler.driver.Verbosity;
 import haxe.io.Path;
 import platform.BuildOutput;
 import platform.ProcessRunner;
-import portable.io.Directories;
+import std.fs.Files;
 import sys.FileSystem;
 #if (target.threaded && !eval)
 import sys.thread.Lock;
@@ -363,7 +363,7 @@ class Executor implements ExecutionBackend {
 					dependencyFingerprints =
 						[for (dependency in action.dependencies) fingerprints.get(dependency.key())];
 				Thread.create(function() {
-					portable.CurrentThread.setName("haxeon.build.action");
+					std.thread.Thread.nameCurrent("haxeon.build.action");
 					// Always report and release: an exception escaping this thread would leave the
 					// scheduler waiting on the lock forever.
 					var server = jobServer,
@@ -465,7 +465,7 @@ class Executor implements ExecutionBackend {
 			TextDigest.sha256(action.id.key() + "\n" + startedMs + "\n" + Std.random(0x3fffffff)).substr(0,
 				16) + ".busy"
 		]);
-		Directories.ensure(Path.directory(busy));
+		Files.createDirectory(Path.directory(busy)).unwrap();
 		while (true) {
 			removeQuietly(busy);
 			var status = ProcessRunner.run(command, arguments, cwd, withVariable(launch, "HAXEON_LOCK_BUSY", busy));
@@ -687,7 +687,7 @@ class Executor implements ExecutionBackend {
 			var directory = haxe.io.Path.directory(output);
 			if (directory == "" || directory == "." || sys.FileSystem.exists(directory))
 				continue;
-			Directories.ensure(directory);
+			Files.createDirectory(directory).unwrap();
 		}
 	}
 }

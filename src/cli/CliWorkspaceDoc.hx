@@ -13,8 +13,8 @@ import compiler.driver.Verbosity;
 import haxe.io.Path;
 import platform.BuildOutput;
 import platform.Target;
-import portable.io.Directories;
-import portable.io.FileTree;
+import std.fs.Files;
+import std.fs.FileTree;
 import project.PackageManifest;
 import project.ResolvedPackage;
 import project.ResolvedProject;
@@ -127,12 +127,12 @@ class CliWorkspaceDoc {
 			"doc",
 			"batch-" + StringTools.hex(Std.random(0x3fffffff), 8)
 		]);
-		Directories.ensure(work);
+		Files.createDirectory(work).unwrap();
 		var status = try answer(options, packages, work, minimal) catch (error:haxe.Exception) {
-			FileTree.remove(work);
+			FileTree.removeAll(work).unwrap();
 			throw error;
 		};
-		FileTree.remove(work);
+		FileTree.removeAll(work).unwrap();
 		if (minimal && status == 0) {
 			var tenths = Math.round((Sys.time() - started) * 10);
 			BuildOutput.line('Described ${packages.length} packages in ${Std.int(tenths / 10)}.${tenths % 10} s');

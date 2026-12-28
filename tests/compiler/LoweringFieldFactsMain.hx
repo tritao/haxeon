@@ -111,8 +111,8 @@ class LoweringFieldFactsMain {
 		var warm = compiler.compile("Main"),
 			fresh = newCompiler(files, false).compile("Main"),
 			label = ' ($what${check ? ", checked" : ""})',
-			warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-			freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+			warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+			freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 		if (warmBytes.compare(freshBytes) != 0)
 			throw 'the warm module differs from a fresh one$label (${warmBytes.length} and ${freshBytes.length} bytes)';
 		var lowered = warm.metrics.moduleFunctions - warm.metrics.linkedFunctions;

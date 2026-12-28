@@ -230,7 +230,8 @@ class HlFunction {
 		if (size == 0)
 			return HlBody.readFrom(stored, 0, stored.length, true);
 		var prefix = packedPrefix;
-		var decoded = portable.Lz4.decompressTranspose4(stored, 0, stored.length, prefix, (size - prefix) >> 2, true);
+		var decoded = std.compression.Lz4Block.decompressTranspose4(stored, 0, stored.length, prefix,
+			(size - prefix) >> 2, true);
 		return HlBody.readFrom(decoded, 0, size, false);
 	}
 
@@ -303,10 +304,11 @@ class HlFunction {
 			buffer = Bytes.alloc(tablesSize + (tablesSize >> 1));
 			tablesBuffer.value = buffer;
 		}
-		portable.Lz4.decompressTranspose4To(stored, 0, stored.length, buffer.getData(), 0, tablesSize >> 2, true);
+		std.compression.Lz4Block.decompressTranspose4To(stored, 0, stored.length, buffer.getData(), 0, tablesSize >> 2,
+			true);
 		return buffer;
 		#else
-		return portable.Lz4.decompressTranspose4(stored, 0, stored.length, 0, tablesSize >> 2, true);
+		return std.compression.Lz4Block.decompressTranspose4(stored, 0, stored.length, 0, tablesSize >> 2, true);
 		#end
 	}
 
@@ -327,7 +329,7 @@ class HlFunction {
 	/**
 	 * Feeds the function's debug locations into `d` with canonicalized anchor numbers (matching `HlSectionWriter.sameCode`).
 	 */
-	public function digestDebugLocations(d:portable.WideDigest, anchorMap:Map<Int, Int>, spans:Bool):Void {
+	public function digestDebugLocations(d:compiler.core.WideDigest, anchorMap:Map<Int, Int>, spans:Bool):Void {
 		var count = debugLocationCount();
 		d.int(count);
 		if (count == 0)
@@ -365,7 +367,7 @@ class HlFunction {
 	 * (`unpack`) only lets them go. When `keepReferencedSlots` is true (live patching), the distinct referenced function slots
 	 * are cached before releasing `columns` so `HlModuleAssembler.referencesAny` never decodes the body.
 	 */
-	public function pack(scratch:portable.Lz4Scratch, keepReferencedSlots:Bool = false):Void {
+	public function pack(scratch:compiler.core.Lz4Scratch, keepReferencedSlots:Bool = false):Void {
 		packTables(scratch);
 		var held = columns;
 		if (held == null || held.length == 0)
@@ -380,10 +382,11 @@ class HlFunction {
 			var transposed = scratch.extra(size);
 			transposed.blit(0, raw, 0, prefix);
 			if (wordCount > 0)
-				portable.Lz4.transpose4(raw, prefix, transposed, prefix, wordCount, true);
-			var room = portable.Lz4.maxCompressedSize(size),
+				std.compression.Lz4Block.transpose4(raw, prefix, transposed, prefix, wordCount, true);
+			var room = std.compression.Lz4Block.maxCompressedSize(size),
 				target = scratch.compressed(room),
-				made = portable.Lz4.compressInto(transposed, size, target, portable.Lz4.COMPACT);
+				made = std.compression.Lz4Block.compressInto(transposed, size, target,
+					std.compression.Lz4Block.COMPACT);
 			if (made > 0 && made < size) {
 				packed = target.sub(0, made);
 				packedSize = size;
@@ -409,7 +412,7 @@ class HlFunction {
 	 * Holds the registers, the debug assignments and the debug locations as one block: each a word, the assignments as steps from
 	 * the one before and the locations as steps from the last, which mostly are small.
 	 */
-	function packTables(scratch:portable.Lz4Scratch):Void {
+	function packTables(scratch:compiler.core.Lz4Scratch):Void {
 		var registers = heldRegisters, assignments = heldAssignments, locations = knownDebugLocations;
 		if (registers == null || assignments == null || locations == null)
 			return;
@@ -441,9 +444,9 @@ class HlFunction {
 			at += 4;
 		}
 		var transposed = scratch.extra(size);
-		portable.Lz4.transpose4(raw, 0, transposed, 0, words, true);
-		var target = scratch.compressed(portable.Lz4.maxCompressedSize(size)),
-			made = portable.Lz4.compressInto(transposed, size, target, portable.Lz4.COMPACT);
+		std.compression.Lz4Block.transpose4(raw, 0, transposed, 0, words, true);
+		var target = scratch.compressed(std.compression.Lz4Block.maxCompressedSize(size)),
+			made = std.compression.Lz4Block.compressInto(transposed, size, target, std.compression.Lz4Block.COMPACT);
 		if (made > 0 && made < size) {
 			tables = target.sub(0, made);
 			tablesSize = size;

@@ -2,8 +2,8 @@ package cli;
 
 import haxe.io.Path;
 import platform.UserCache;
-import portable.io.FileTree;
 import project.PackageManifest;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -66,7 +66,7 @@ class ProgramProject {
 					? Std.parseFloat(File.getContent(stamp)) : FileSystem.stat(directory).mtime.getTime() / 1000;
 			if (Math.isNaN(lastRun) || now - lastRun > UNUSED_SECONDS)
 				try
-					FileTree.remove(directory)
+					FileTree.removeAll(directory).unwrap()
 				catch (_:haxe.Exception) {} // in use by another run, or already gone: the next run tries again
 		}
 	}

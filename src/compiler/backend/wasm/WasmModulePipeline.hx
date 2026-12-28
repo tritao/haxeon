@@ -160,7 +160,7 @@ class WasmModulePipeline {
 		if (unitCache != null)
 			unitCache.finalize(module);
 		// One buffer for every encoding of the module's functions: to compare them, then for the module itself.
-		var scratch = new portable.io.ByteSink(true);
+		var scratch = new std.bytes.BytesBuffer();
 		WasmOptimizer.foldIdenticalFunctions(module, scratch);
 		WasmOpportunityCensus.report(module, censusTarget, options.irCensus == true);
 		WasmOptimizer.coalesceDataSegments(module);

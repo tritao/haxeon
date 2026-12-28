@@ -11,6 +11,6 @@ class ArrayBoundsMain {
 		compiler.update("Main.hx",
 			"function main():Int { var values:Array<Int> = array_int_alloc(1); return values[1]; }");
 		var result = compiler.compile("Main");
-		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

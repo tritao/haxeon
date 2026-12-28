@@ -17,9 +17,9 @@ import haxe.io.Path;
 import lint.SharedLint.LintMember;
 import platform.Target;
 import platform.TargetLayout;
-import portable.io.FileTree;
 import project.ProjectDiscovery;
 import project.ResolvedProject;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -44,10 +44,10 @@ class WorkspaceSharedGeneratorsMain {
 		try {
 			test.run();
 		} catch (error:haxe.Exception) {
-			FileTree.remove(test.root);
+			FileTree.removeAll(test.root).unwrap();
 			throw error;
 		}
-		FileTree.remove(test.root);
+		FileTree.removeAll(test.root).unwrap();
 		Sys.println("PASS: a workspace's projects share the modules [[generate]] items make");
 	}
 
@@ -132,9 +132,9 @@ class WorkspaceSharedGeneratorsMain {
 		expect(own != shared, "two packages of one name have two modules");
 		expect(!generate(gamma).skipped && defaultIn(own) == 9 && defaultIn(shared) == 1 && generate(alpha).skipped,
 			"neither package's module replaces the other's");
-		FileTree.remove(Path.join([root, "gamma"]));
-		FileTree.remove(Path.join([root, "other"]));
-		FileTree.remove(Path.join([root, "build"]));
+		FileTree.removeAll(Path.join([root, "gamma"])).unwrap();
+		FileTree.removeAll(Path.join([root, "other"])).unwrap();
+		FileTree.removeAll(Path.join([root, "build"])).unwrap();
 	}
 
 	/** Without a workspace, a project's module is in its own build directory, whatever the target. */
@@ -164,10 +164,10 @@ class WorkspaceSharedGeneratorsMain {
 			expect(isolated.length == 1 && isolated[0].indexOf("/generators/genlib-") >= 0,
 				"a build with --build-dir makes the module there: " + isolated.join(", "));
 		} catch (error:haxe.Exception) {
-			FileTree.remove(elsewhere);
+			FileTree.removeAll(elsewhere).unwrap();
 			throw error;
 		}
-		FileTree.remove(elsewhere);
+		FileTree.removeAll(elsewhere).unwrap();
 
 		var check = ["workspace", "check", "--workspace", "demo.workspace.toml", "--jobs", "4"];
 		succeed([["check", "--project", "alpha"], ["check", "--project", "beta"], check]);

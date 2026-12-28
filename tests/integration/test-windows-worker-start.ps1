@@ -30,7 +30,7 @@ try {
 
     $Builds = @()
     # The sources the self-hosted compiler reads, as CompilerSources.selfHostedArguments lists them, and this main.
-    $Sources = @(foreach ($Root in "src", "stdlib", "lib/portable") {
+    $Sources = @(foreach ($Root in "src", "stdlib") {
         Get-ChildItem -Path $Root -Recurse -File -Filter *.hx |
             ForEach-Object { $_.FullName.Substring($RepoDir.Length + 1).Replace("\", "/") }
     }) + $Main
@@ -39,7 +39,7 @@ try {
     [IO.File]::WriteAllText($SourcesFile, ($Sources -join "`n") + "`n")
     $SelfHosted = Join-Path $Work "self-hosted.hl"
     Invoke-Checked "The self-hosted build" $Hl @("bootstrap/compiler.hl", "--build-mode=release", "--compat=haxe",
-        "--entry=WindowsWorkerStartMain", "--root=src", "--root=stdlib", "--root=stdlib/compat", "--root=lib/portable", "--root=tests/tooling",
+        "--entry=WindowsWorkerStartMain", "--root=src", "--root=stdlib", "--root=stdlib/compat", "--root=tests/tooling",
         "--sources-file=$SourcesFile", "--output=$SelfHosted")
     $Builds += $SelfHosted
 

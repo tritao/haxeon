@@ -26,7 +26,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXECUTABLE = os.path.join(ROOT, "out", "aot", "haxeon-aot")
 DATA = os.path.join(ROOT, "out", "aot", "profile.data")
-SOURCE_ROOTS = ["src", "lib/portable", "stdlib"]
+SOURCE_ROOTS = ["src", "stdlib"]
 ENTRY = "compiler.driver.CompilerMain"
 RUNTIME = "[runtime]"
 

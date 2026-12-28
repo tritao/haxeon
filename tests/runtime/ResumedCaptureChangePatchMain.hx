@@ -44,7 +44,7 @@ class ResumedCaptureChangePatchMain {
 		compiler.update("Main.hx", capturing("return x + firstStyle.value;"));
 		var build = compiler.compile("Main");
 		compiler.acknowledgePublication(build.revision);
-		var live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+		var live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().toBytes(),
 			build.artifact.hashLink().runtimeIdentity).unwrap(),
 			mainId = live.requireFunctionId("Main.main");
 		var before = live.callInt(mainId);

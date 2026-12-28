@@ -2,7 +2,7 @@ import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import haxe.io.Path;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -55,10 +55,10 @@ class UnitUnreachedEnumMain {
 		try {
 			check(root);
 		} catch (error:haxe.Exception) {
-			FileTree.remove(root);
+			FileTree.removeAll(root).unwrap();
 			throw error;
 		}
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 		Sys.println("PASS: a library's unit leaves out specializations of types its program does not load");
 	}
 

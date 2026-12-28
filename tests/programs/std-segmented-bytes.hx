@@ -70,6 +70,48 @@ function main():Int {
 		if (joined.get(i) != (i & 0xFF))
 			return 14;
 
+	// Shared segments are the very bytes given, few bytes are copied, and segments join without a copy.
+	var large = Bytes.alloc(5000);
+	for (index in 0...large.length)
+		large.set(index, index * 13);
+	var parts = new SegmentedBytes();
+	parts.addByte(1);
+	parts.addShared(large);
+	parts.addShared(piece);
+	parts.addString("é🐝");
+	parts.addShared(large, 4999);
+	if (parts.length != 1 + 5000 + 16 + 6 + 4999 || parts.segmentCount != 4)
+		return 17;
+	if (parts.segmentBytes(1) != large || parts.segmentLength(1) != 5000 || parts.segmentBytes(3) != large
+		|| parts.segmentLength(3) != 4999 || parts.segmentLength(2) != 22)
+		return 18;
+	var flat = parts.toBytes();
+	if (flat.sub(1, 5000).compare(large) != 0 || flat.getString(5017, 6) != "é🐝"
+		|| flat.sub(5023, 4999).compare(large.sub(0, 4999)) != 0)
+		return 19;
+	var whole = new SegmentedBytes();
+	whole.addSegments(parts);
+	whole.addSegments(new SegmentedBytes());
+	if (whole.segmentBytes(1) != large || !whole.sameBytes(parts))
+		return 20;
+
+	// Equal bytes are the same however they are divided, and one that differs is not.
+	var copied = new SegmentedBytes(7), differing = new SegmentedBytes(), changed = flat.sub(0, flat.length);
+	copied.addBytes(flat);
+	changed.set(changed.length - 1, changed.get(changed.length - 1) ^ 1);
+	differing.addShared(changed);
+	if (!copied.sameBytes(parts) || !parts.sameBytes(copied) || differing.sameBytes(parts) || empty.sameBytes(parts)
+		|| !empty.sameBytes(new SegmentedBytes()))
+		return 21;
+
+	// A string at a chunk's end.
+	var texts = new SegmentedBytes(8);
+	texts.addString("");
+	texts.addString("abcdé");
+	texts.addString("🐝x");
+	if (texts.toBytes().toString() != "abcdé🐝x" || texts.length != 11)
+		return 22;
+
 	// Misuse errors throw Exception.
 	if (!throws(() -> new SegmentedBytes(0)) || !throws(() -> new SegmentedBytes(-4)))
 		return 15;
@@ -77,6 +119,8 @@ function main():Int {
 		|| !throws(() -> builder.addBytes(piece, 0, -1))
 		|| !throws(() -> builder.addBytes(piece, 10, 10)))
 		return 16;
+	if (!throws(() -> builder.addShared(large, 5001)))
+		return 23;
 
 	return 42;
 }

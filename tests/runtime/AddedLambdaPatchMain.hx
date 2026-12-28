@@ -37,7 +37,7 @@ class AddedLambdaPatchMain {
 		compiler.livePatching = true;
 		compiler.update("Main.hx", program("", "x * scale"));
 		var build = compiler.compile("Main"),
-			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().toBytes(),
 				build.artifact.hashLink().runtimeIdentity).unwrap(),
 			mainId = live.requireFunctionId("Main.main");
 		var before = live.callInt(mainId);
@@ -56,7 +56,7 @@ class AddedLambdaPatchMain {
 		var after = live.callInt(mainId);
 		if (after != 4248)
 			throw 'The patched module returned $after instead of 4248';
-		var fresh = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
+		var fresh = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().toBytes(),
 			changed.artifact.hashLink().runtimeIdentity).unwrap();
 		var clean = fresh.callInt(fresh.requireFunctionId("Main.main"));
 		fresh.dispose();

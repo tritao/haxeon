@@ -5,8 +5,8 @@ import compiler.core.TextDigest;
 import haxe.Json;
 import haxe.io.Path;
 import platform.ProcessRunner;
-import portable.io.Directories;
 import project.ManifestSchema.ManifestObject;
+import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -225,7 +225,7 @@ class ActionFingerprint {
 				continue;
 			}
 			try {
-				var report = File.getBytes(path), reported = portable.ContentDigest.makeHex(report);
+				var report = File.getBytes(path), reported = std.crypto.Sha256.digest(report).toHex();
 				if (compiledInputs) {
 					fields.add('compiler-inputs:$reported');
 					continue;
@@ -313,7 +313,7 @@ class ActionFingerprint {
 	public static function save(buildRoot:String, action:ExecutionAction, fingerprint:String):Void {
 		var path = recordPath(buildRoot, action),
 			directory = Path.directory(path);
-		Directories.ensure(directory);
+		Files.createDirectory(directory).unwrap();
 		File.saveContent(path, Json.stringify({fingerprint: fingerprint}) + "\n");
 	}
 

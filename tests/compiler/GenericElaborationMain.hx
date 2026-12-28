@@ -134,8 +134,8 @@ class GenericElaborationMain {
 	}
 
 	static function sameBytes(label:String, warm:CompileResult, fresh:CompileResult):Void {
-		var left = warm.artifact.hashLink().hashLinkBytes().flatten(),
-			right = fresh.artifact.hashLink().hashLinkBytes().flatten();
+		var left = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+			right = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 		if (left.compare(right) != 0)
 			throw '$label: the warm rebuild gives other bytes than a fresh build';
 	}

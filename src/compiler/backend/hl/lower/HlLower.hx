@@ -33,7 +33,7 @@ import compiler.backend.hl.HlFunction;
 import compiler.backend.hl.HlOp;
 import compiler.backend.hl.HlFunction.HlDebugLocation;
 import compiler.backend.hl.HlCode.HlDebugSection;
-import portable.Lz4;
+import std.compression.Lz4Block;
 import compiler.backend.hl.HlType;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.incremental.HlSymbolTable;
@@ -1562,7 +1562,7 @@ class HlLower {
 					body: fn.body
 				}];
 				HlWriter.encodeOpcodeSourceSpanGroups(spanGroups, sources);
-			}, Lz4.FAST));
+			}, Lz4Block.FAST));
 			allocationAfterSpanGroups = AllocationMeter.sample();
 		}
 		var debugDoneAt = Sys.time() * 1000.0;

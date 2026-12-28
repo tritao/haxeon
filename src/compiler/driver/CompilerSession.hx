@@ -35,7 +35,7 @@ import compiler.types.analysis.ScopeScratch;
 import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.Path;
-import portable.FileStamp;
+import std.fs.FileStamp;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -493,7 +493,7 @@ class CompilerSession {
 	}
 
 	static function digest(bytes:Bytes):String
-		return portable.ContentDigest.makeHex(bytes);
+		return std.crypto.Sha256.digest(bytes).toHex();
 
 	/** Notes a live publication whose history `recordLiveState` writes once the session is idle. */
 	public function recordLivePublication(output:String, marker:String):Void
@@ -657,7 +657,7 @@ class CompilerSession {
 		queryStoreTip = QueryStoreFiles.NO_TIP;
 		// Reclaim the build's dead pages (including old-generation typed/semantic/backend state) before streaming so the
 		// writer's buffers do not raise the cold peak.
-		portable.Collector.collectFully();
+		std.memory.Collector.collectFully();
 		var written = QueryStoreFiles.save(store, tip, QUERY_STORE_SEGMENTS,
 			(whole, output) -> queries.stream(named, whole, output));
 		// Another process held the store: the next save writes what this one would have.
@@ -1059,7 +1059,7 @@ class CompilerSession {
 	 * on top of them.
 	 */
 	function liveStateKey(marker:String, configuration:String):String {
-		return marker + " " + portable.ContentDigest.makeHex(Bytes.ofString(configuration + "\n" + program()));
+		return marker + " " + std.crypto.Sha256.digest(Bytes.ofString(configuration + "\n" + program())).toHex();
 	}
 
 	static inline function settledText(path:String, known:Null<SourceRead>):Null<String> {

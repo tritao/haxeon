@@ -131,7 +131,7 @@ class BenchmarkMain {
 			compiler = fixtureCompiler(),
 			build = compiler.compile("Main"),
 			compileDone = stamp(),
-			bytes = HlWriter.encode(build.module).flatten(),
+			bytes = HlWriter.encode(build.module),
 			module = LoadedModule.load(bytes, build.runtimeIdentity).unwrap();
 		module.dispose();
 		return sample(started, compileDone, stamp(), bytes.length, build.metrics.retypedFunctions,
@@ -149,7 +149,7 @@ class BenchmarkMain {
 	static function bodyEditPatch():Sample {
 		var compiler = fixtureCompiler(),
 			initial = compiler.compile("Main"),
-			module = LoadedModule.load(HlWriter.encode(initial.module).flatten(), initial.runtimeIdentity).unwrap(),
+			module = LoadedModule.load(HlWriter.encode(initial.module), initial.runtimeIdentity).unwrap(),
 			source = fixture("pragtical/plugins/SearchPlugin.hx");
 		compiler.update("pragtical/plugins/SearchPlugin.hx",
 			StringTools.replace(source, "state.cursor + 1", "state.cursor + 2"));
@@ -166,7 +166,7 @@ class BenchmarkMain {
 	static function signatureEditReload():Sample {
 		var compiler = fixtureCompiler(),
 			initial = compiler.compile("Main"),
-			module = LoadedModule.load(HlWriter.encode(initial.module).flatten(), initial.runtimeIdentity).unwrap(),
+			module = LoadedModule.load(HlWriter.encode(initial.module), initial.runtimeIdentity).unwrap(),
 			plugin = fixture("pragtical/plugins/SearchPlugin.hx");
 		plugin = StringTools.replace(plugin, "public function find():Int", "public function find(step:Int):Int");
 		plugin = StringTools.replace(plugin, "state.cursor + 1", "state.cursor + step");
@@ -178,7 +178,7 @@ class BenchmarkMain {
 	static function structuralEditReload():Sample {
 		var compiler = fixtureCompiler(),
 			initial = compiler.compile("Main"),
-			module = LoadedModule.load(HlWriter.encode(initial.module).flatten(), initial.runtimeIdentity).unwrap(),
+			module = LoadedModule.load(HlWriter.encode(initial.module), initial.runtimeIdentity).unwrap(),
 			editor = fixture("pragtical/api/Editor.hx");
 		compiler.update("pragtical/api/Editor.hx",
 			StringTools.replace(editor, "public var documents:Array<Document>;",
@@ -190,7 +190,7 @@ class BenchmarkMain {
 		var started = stamp(),
 			build = compiler.compile("Main"),
 			compileDone = stamp(),
-			bytes = HlWriter.encode(build.module).flatten(),
+			bytes = HlWriter.encode(build.module),
 			module = LoadedModule.load(bytes, build.runtimeIdentity).unwrap(),
 			done = stamp();
 		oldModule.dispose();
@@ -202,7 +202,7 @@ class BenchmarkMain {
 	static function patchSoak(iterations:Int, mode:String):Dynamic {
 		var compiler = fixtureCompiler(),
 			initial = compiler.compile("Main"),
-			module = LoadedModule.load(HlWriter.encode(initial.module).flatten(), initial.runtimeIdentity).unwrap(),
+			module = LoadedModule.load(HlWriter.encode(initial.module), initial.runtimeIdentity).unwrap(),
 			source = fixture("pragtical/plugins/SearchPlugin.hx"),
 			revision = initial.revision,
 			samples:Array<Sample> = [];
@@ -333,9 +333,9 @@ class BenchmarkMain {
 		}
 		var build = compiler.compile("Main"),
 			compileDone = stamp(),
-			artifactBytes = scenario == "cold_compile" ? HlWriter.encode(build.module).flatten()
+			artifactBytes = scenario == "cold_compile" ? HlWriter.encode(build.module)
 				.length : build.patchBytes != null ? build.patchBytes.length : build.changedFunctions.length == 0
-				&& !build.requiresReload ? 0 : HlWriter.encode(build.module).flatten().length;
+				&& !build.requiresReload ? 0 : HlWriter.encode(build.module).length;
 		return sample(started, compileDone, compileDone, artifactBytes, build.metrics.retypedFunctions,
 			build.metrics.regeneratedFunctions, build.metrics);
 	}

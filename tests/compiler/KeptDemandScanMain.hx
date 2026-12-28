@@ -49,8 +49,8 @@ class KeptDemandScanMain {
 		for (path => text in files)
 			compiler.update(path, text);
 		var warm = compiler.compile("Main"), fresh = newCompiler(files, false).compile("Main");
-		var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-			freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+		var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+			freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 		if (warmBytes.compare(freshBytes) != 0)
 			throw '$label: the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 		if (warm.metrics.retypedFunctions < retyped)

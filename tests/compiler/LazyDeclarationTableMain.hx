@@ -328,7 +328,7 @@ class LazyDeclarationTableMain {
 		}
 		function sameBytes(a:compiler.Compiler.CompileResult, b:compiler.Compiler.CompileResult):Bool
 			return BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(a.artifact))
-				.equals(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(b.artifact)));
+				.sameBytes(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(b.artifact)));
 
 		var first = new Compiler("stdlib");
 		first.livePatching = false;

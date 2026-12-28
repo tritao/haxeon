@@ -620,7 +620,7 @@ const scenarios = {
   threadBreakpoints: ["DapThreadRaceProbe"],
   // The probe builds the compiler, whose sources are built as the compiler's own build does: on the haxe compatibility layer,
   // without null safety.
-  hotReload: ["DapHotReloadProbe", [join(root, "src"), join(root, "lib/portable")], {compat: ["haxe"], nullSafety: "off"}]
+  hotReload: ["DapHotReloadProbe", [join(root, "src")], {compat: ["haxe"], nullSafety: "off"}]
 };
 const runs = {interaction, scopes, stepping, watchpoints, logpoints, exceptions, functionBreakpoints,
   topLevelFunctionBreakpoints, inlineFunctions, threads, threadBreakpoints,

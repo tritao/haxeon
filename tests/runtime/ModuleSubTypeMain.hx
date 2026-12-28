@@ -28,6 +28,6 @@ class ModuleSubTypeMain {
 		flat.update("Stock.hx", STOCK);
 		flat.update("Main.hx", MAIN);
 		var result = flat.compile("Main");
-		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

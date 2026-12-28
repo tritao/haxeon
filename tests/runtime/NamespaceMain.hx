@@ -16,6 +16,6 @@ class NamespaceMain {
 		if (!result.artifact.hashLink().functionIndices.exists("left.Item.new")
 			|| !result.artifact.hashLink().functionIndices.exists("right.Item.new"))
 			throw "qualified nominal declarations collided";
-		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

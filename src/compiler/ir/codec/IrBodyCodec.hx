@@ -158,10 +158,11 @@ class IrBodyCodec {
 				if (rawScratch.length < size)
 					rawScratch = haxe.io.Bytes.alloc(size + (size >> 2));
 				codec.fill(rawScratch, 0);
-				var maxPacked = portable.Lz4.maxCompressedSize(size);
+				var maxPacked = std.compression.Lz4Block.maxCompressedSize(size);
 				if (packedScratch.length < maxPacked)
 					packedScratch = haxe.io.Bytes.alloc(maxPacked + (maxPacked >> 2));
-				var packedSize = portable.Lz4.compressInto(rawScratch, size, packedScratch, portable.Lz4.FAST);
+				var packedSize = std.compression.Lz4Block.compressInto(rawScratch, size, packedScratch,
+					std.compression.Lz4Block.FAST);
 				if (packedSize > 0 && packedSize < size) {
 					output.int(size);
 					var view = #if haxeon haxe.io.Bytes.view(packedScratch, 0, packedSize) #else packedScratch.sub(0,
@@ -422,7 +423,7 @@ class IrBodyCodec {
 	 */
 	public static function codeFingerprint(fn:IrFunction):String
 		return haxe.crypto.Base64
-			.encode(portable.ContentDigest.make(new IrBodyCodec(new IrIdentityWriter(true, false), false)
+			.encode(std.crypto.Sha256.digest(new IrBodyCodec(new IrIdentityWriter(true, false), false)
 			.alone(fn.encodedBody())));
 
 	final fingerprint:Bool;
@@ -2185,10 +2186,11 @@ private class SharedCompressWorker {
 
 	function compressRaw(size:Int):Void {
 		if (size >= IrBodyCodec.COMPRESS_THRESHOLD) {
-			var maxPacked = portable.Lz4.maxCompressedSize(size);
+			var maxPacked = std.compression.Lz4Block.maxCompressedSize(size);
 			if (packedScratch.length < maxPacked)
 				packedScratch = haxe.io.Bytes.alloc(maxPacked + (maxPacked >> 2));
-			var packedSize = portable.Lz4.compressInto(rawScratch, size, packedScratch, portable.Lz4.FAST);
+			var packedSize = std.compression.Lz4Block.compressInto(rawScratch, size, packedScratch,
+				std.compression.Lz4Block.FAST);
 			if (packedSize > 0 && packedSize < size) {
 				lastUncompressedSize = size;
 				emitIntoSlab(packedScratch, packedSize);

@@ -375,7 +375,7 @@ class QueryDatabase {
 			throw new compiler.core.InternalError("a query store is loaded into a new database");
 		function unmapAll():Void {
 			for (bytes in segments)
-				portable.StoreNatives.unmap(bytes);
+				runtime.StoreNatives.unmap(bytes);
 		}
 		var readers:Array<compiler.query.QueryStore.QueryStoreReader> = [], last = 0, maxRev = 0, maxInputRev = 1;
 		for (bytes in segments) {
@@ -684,7 +684,7 @@ class QueryDatabase {
 		var segments = mappedSegments;
 		releaseLoaded();
 		for (bytes in segments)
-			portable.StoreNatives.unmap(bytes);
+			runtime.StoreNatives.unmap(bytes);
 	}
 
 	/**

@@ -4,7 +4,7 @@ import haxe.Exception;
 import haxe.io.Path;
 import lint.LintCommand;
 import lint.RedundantNewLint;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -23,10 +23,10 @@ class LintRedundantNewMain {
 			testLintOff(base);
 			testSafeSkips(base);
 		} catch (e:haxe.Exception) {
-			FileTree.remove(base);
+			FileTree.removeAll(base).unwrap();
 			throw e;
 		}
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: redundant-new lint detects, auto-fixes idempotently, respects @lint:off, and skips unsafe cases");
 	}
 

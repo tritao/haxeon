@@ -58,8 +58,8 @@ class CompilerSessionMain {
 				modeSession);
 		expect(reused.metrics.retypedFunctions == 0, "a reused session types nothing again");
 		expect(freshStart.metrics.retypedFunctions > 0, "a fresh session types everything again");
-		expect(reused.artifact.hashLink().hashLinkBytes().flatten()
-			.compare(freshStart.artifact.hashLink().hashLinkBytes().flatten()) == 0,
+		expect(reused.artifact.hashLink().hashLinkBytes().toBytes()
+			.compare(freshStart.artifact.hashLink().hashLinkBytes().toBytes()) == 0,
 			"a fresh session builds the same module");
 		if (Sys.systemName() != "Windows") {
 			// Settle a regular file, then replace it with a link to a different file of the same size.
@@ -185,7 +185,7 @@ class CompilerSessionMain {
 		expect(edited.metrics.declarationMs == 0.0 && edited.metrics.shapeConnectionMs == 0.0
 			&& edited.metrics.signatureTypingMs == 0.0,
 			"an explicitly typed class-method body edit must reuse validated declarations");
-		expect(File.getBytes(output).compare(edited.artifact.hashLink().hashLinkBytes().flatten()) == 0,
+		expect(File.getBytes(output).compare(edited.artifact.hashLink().hashLinkBytes().toBytes()) == 0,
 			"cached HashLink function encoding must match canonical serialization");
 		// With inlining, Main.main contains Value.get, so it must be rebuilt when Value.get changes.
 		var mainReused = functionByName(initial, "Main.main") == functionByName(edited, "Main.main");

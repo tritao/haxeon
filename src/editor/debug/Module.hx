@@ -271,7 +271,8 @@ class Module {
 			if (flags & 1 != 0) {
 				var compressed = new haxe.io.BytesInput(payload);
 				var size = readUnsignedIndex(compressed);
-				payload = portable.Lz4.decompress(payload, compressed.position, payload.length - compressed.position,
+				payload = std.compression.Lz4Block.decompress(payload, compressed.position,
+					payload.length - compressed.position,
 					size);
 			}
 			sections.push({kind: kind, version: version, payload: payload});

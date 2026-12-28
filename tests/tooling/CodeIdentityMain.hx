@@ -1,7 +1,7 @@
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -167,7 +167,7 @@ class Main {
 		expect(changed(v1, build(sessionV, "sv2", ["--define=compiler-version=2"])) == all.join(","),
 			"a session rebuild with a new compiler version");
 
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 		Sys.println("PASS: code identities (" + checks + " checks)");
 	}
 

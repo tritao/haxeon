@@ -14,11 +14,8 @@ import compiler.ir.IrValueId;
 import compiler.ir.Ir;
 import compiler.ir.IrPassScratch.IrNonNullScratch;
 import compiler.ir.IrPassScratch.IrValueMarks;
-import portable.Arena;
-import portable.Arena.ArenaBytes;
-import portable.Arena.ArenaInts;
-
-using portable.Arena;
+import std.memory.Arena;
+import std.memory.Arena.ArenaSlice;
 
 /** Must facts at instruction entry; SSA values are never invalidated by a call or a store. */
 class IrNonNullFacts {
@@ -300,7 +297,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 				positions[arg] = count++;
 		}
 		var nulls = arena.allocBytes(valueCount),
-			tests = arena.allocInts(valueCount),
+			tests = arena.alloc<Int>(valueCount),
 			fresh = scratch.fresh,
 			catchBlocks:Null<Array<Bool>> = null,
 			hasConstNull = false,
@@ -472,7 +469,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 		words = (count + 31) >>> 5;
 		var before = filledInts(scratch.before, words, 0), after = filledInts(scratch.after, words, 0);
 		if (body.blockCount() == 1 && catchBlocks == null && graph.predecessorCount(body.blockId(0)) == 0) {
-			var facts = before, proven = scratch.provenRows, noRows = arena.allocInts(0);
+			var facts = before, proven = scratch.provenRows, noRows = arena.alloc<Int>(0);
 			enter(facts);
 			activeFacts = facts;
 			var id = body.blockId(0), row = body.firstRow(0), terminator = body.terminatorRow(0);
@@ -490,12 +487,12 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 		}
 		// A block is walked again only when what it starts from may have changed: an edge into it changed what it carries. The
 		// walk that reaches the fixed point is the last one of each block; without a visitor, the rows it proves are kept there.
-		var incoming = arena.allocInts(hasVisitor ? blockCount * words : 0),
-			outgoing = arena.allocInts(blockCount * words),
+		var incoming = arena.alloc<Int>(hasVisitor ? blockCount * words : 0),
+			outgoing = arena.alloc<Int>(blockCount * words),
 			pending = arena.allocBytes(blockCount),
-			rank = arena.allocInts(blockCount),
-			blockProvenStart = arena.allocInts(blockCount),
-			blockProvenCount = arena.allocInts(blockCount),
+			rank = arena.alloc<Int>(blockCount),
+			blockProvenStart = arena.alloc<Int>(blockCount),
+			blockProvenCount = arena.alloc<Int>(blockCount),
 			blockProven = scratch.blockProven,
 			order = graph.order;
 		hasRows = true;
@@ -625,7 +622,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 					set(facts, body.argument(index), true);
 	}
 
-	static function isNull(nulls:ArenaBytes, value:Int):Bool
+	static function isNull(nulls:ArenaSlice<UInt8>, value:Int):Bool
 		return value >= 0 && value < nulls.length && nulls.get(value) != 0;
 
 	function position(value:Int):Int
@@ -653,7 +650,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 	function hasRow(block:Int):Bool
 		return hasRows && graph.isReachable(block);
 
-	function loadEdge(facts:Array<Int>, from:Int, fact:Int, outgoing:ArenaInts):Void {
+	function loadEdge(facts:Array<Int>, from:Int, fact:Int, outgoing:ArenaSlice<Int>):Void {
 		if (hasRow(from))
 			for (word in 0...words)
 				facts[word] = outgoing.get(from * words + word);
@@ -663,7 +660,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 			set(facts, fact, true);
 	}
 
-	function intersectEdge(facts:Array<Int>, from:Int, fact:Int, outgoing:ArenaInts):Void {
+	function intersectEdge(facts:Array<Int>, from:Int, fact:Int, outgoing:ArenaSlice<Int>):Void {
 		var factIndex = fact >= 0 ? position(fact) : -1,
 			factWord = factIndex < 0 ? -1 : factIndex >>> 5,
 			factBit = factIndex < 0 ? 0 : 1 << (factIndex & 31),
@@ -676,8 +673,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 		}
 	}
 
-	function transfer(row:Int, facts:Array<Int>, block:Int, allowPhi:Bool, outgoing:ArenaInts,
-			tests:ArenaInts):Void {
+	function transfer(row:Int, facts:Array<Int>, block:Int, allowPhi:Bool, outgoing:ArenaSlice<Int>,
+			tests:ArenaSlice<Int>):Void {
 		var receiver = IrNonNullFacts.checkedRow(body, row), opcode = body.opcode(row);
 		// A dereference that completed proves its receiver non-null: on every target a null receiver throws.
 		if (receiver.exists())
@@ -712,7 +709,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 		}
 	}
 
-	function edgeFact(from:Int, to:Int, tests:ArenaInts):Int {
+	function edgeFact(from:Int, to:Int, tests:ArenaSlice<Int>):Int {
 		if (!graph.contains(from))
 			return -1;
 		var term = body.terminatorRow(graph.indexOf(from));
@@ -725,7 +722,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 		return -1;
 	}
 
-	function edgeHas(from:Int, to:Int, value:Int, outgoing:ArenaInts, tests:ArenaInts):Bool {
+	function edgeHas(from:Int, to:Int, value:Int, outgoing:ArenaSlice<Int>, tests:ArenaSlice<Int>):Bool {
 		if (hasRow(from)) {
 			var index = position(value);
 			if (index >= 0 && (outgoing.get(from * words + (index >>> 5)) & (1 << (index & 31))) != 0)
@@ -738,7 +735,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 	static inline function nonNullWhen(value:Int, onTrue:Bool):Int
 		return (value << 1) | (onTrue ? 1 : 0);
 
-	static function testOf(tests:ArenaInts, condition:Int):Int
+	static function testOf(tests:ArenaSlice<Int>, condition:Int):Int
 		return condition >= 0 && condition < tests.length ? tests.get(condition) : -1;
 
 	static inline function filledInts(values:Array<Int>, count:Int, value:Int):Array<Int>

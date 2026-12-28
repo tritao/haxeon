@@ -16,11 +16,11 @@ import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import haxe.io.Path;
 import platform.TargetLayout;
-import portable.io.FileTree;
 import project.CompilerInputs;
 import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.Sdk;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -196,10 +196,10 @@ class WarningsAsErrorsMain {
 				&& storedFailure.diagnostics[0].severity.match(Error),
 				"stored build answered with --warnings-as-errors fails with error W1005");
 		} catch (error:haxe.Exception) {
-			FileTree.remove(root);
+			FileTree.removeAll(root).unwrap();
 			throw error;
 		}
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function testInputsAndWorkspaceLowering():Void {
@@ -266,10 +266,10 @@ class WarningsAsErrorsMain {
 					'workspace check --warnings-as-errors: ${member.name} must have --warnings-as-errors');
 			}
 		} catch (error:haxe.Exception) {
-			FileTree.remove(root);
+			FileTree.removeAll(root).unwrap();
 			throw error;
 		}
-		FileTree.remove(root);
+		FileTree.removeAll(root).unwrap();
 	}
 
 	static function compilerArgsOf(plan:ExecutionPlan):Array<String> {
@@ -326,7 +326,7 @@ class WarningsAsErrorsMain {
 			rawBase = Sys.getEnv("TEMP");
 		var base:String = rawBase != null && rawBase != "" ? rawBase : (Sys.systemName() == "Windows" ? "." : "/tmp");
 		var path = Path.join([base, 'haxeon-$name-${Std.string(Date.now().getTime())}']);
-		FileTree.remove(path);
+		FileTree.removeAll(path).unwrap();
 		FileSystem.createDirectory(path);
 		return FileSystem.fullPath(path);
 	}

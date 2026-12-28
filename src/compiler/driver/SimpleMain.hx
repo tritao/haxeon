@@ -32,7 +32,7 @@ class SimpleMain {
 		compiler.reportWarnings(result.moduleNames, warnings -> for (warning in warnings)
 			Sys.stderr().writeString(warning.format() + "\n"));
 		File.saveBytes(outputPath,
-			BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(result.artifact)).flatten());
+			BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(result.artifact)).toBytes());
 		Sys.println('compiled $sourcePath -> $outputPath');
 	}
 

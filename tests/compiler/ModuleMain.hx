@@ -178,7 +178,7 @@ class ModuleMain {
 			|| resumedBuild.artifact.hashLink().runtimeIdentity.sub(4,
 			16).compare(compacted.artifact.hashLink().runtimeIdentity.sub(4, 16)) != 0)
 			throw "Serialized compiler identity did not survive restart";
-		File.saveBytes(output, compacted.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(output, compacted.artifact.hashLink().hashLinkBytes().toBytes());
 
 		var missing = liveCompiler();
 		missing.update("Main.hx", "function main():Int { return Missing.value(); }");

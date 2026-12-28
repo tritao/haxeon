@@ -32,7 +32,7 @@
 # connection) runs alone, outside the pools: beside others it would fail for their load.
 
 # The checks of the whole tree: they read the sources and write in directories of their own. Longest first, as the pools below.
-# Every module of src/ and lib/portable/, and every tests/compiler main, type-checks, not only what an entry point reaches
+# Every module of src/, and every tests/compiler main, type-checks, not only what an entry point reaches
 # (tests/integration/test-type-check-all.sh).
 type-check-all                   quick,ci    pool=quick-checks shard=checks -- bash tests/integration/test-type-check-all.sh
 format-check                     ci          pool=quick-checks unless-env=SKIP_FORMAT_CHECK shard=checks,one-platform -- scripts/haxeon dev format --check
@@ -55,11 +55,11 @@ integer-text                     ci          pool=quick-checks shard=checks -- s
 null-safety-setting              ci          pool=quick-checks shard=checks -- scripts/haxeon tests/integration/test-null-safety-setting.hx
 # Every first-party package stays clean under its own [lint] rules, the typed correctness rules included.
 packages-lint                    quick,ci    pool=quick-checks shard=checks -- scripts/haxeon lint packages/*/src
-# No @:nullSafety(Off) or @:nullSafety(false) in compiler/CLI, first-party packages, portable library, or stdlib/std
+# No @:nullSafety(Off) or @:nullSafety(false) in compiler/CLI, first-party packages, or stdlib/std
 # (stdlib/compat keeps legacy Haxe 4 compat shims), and no untyped/Reflect or @:privateAccess/@:access(...) in first-party
 # packages or stdlib/std.
-no-null-safety-off               quick,ci    pool=quick-checks shard=checks -- scripts/haxeon lint --only no-null-safety-off src packages stdlib/std lib
-# Only stdlib/ and lib/portable/ bind natives or name hl.* types, but the tests of the VM and the bindings themselves and
+no-null-safety-off               quick,ci    pool=quick-checks shard=checks -- scripts/haxeon lint --only no-null-safety-off src packages stdlib/std
+# Only stdlib/ binds natives or names hl.* types, but the tests of the VM and the bindings themselves and
 # third-party sources (src/cli/dev/HostBindings.hx lists them with why).
 host-bindings                    quick,ci    pool=quick-checks shard=checks -- scripts/haxeon dev check-host-bindings
 no-untyped                       quick,ci    pool=quick-checks shard=checks -- scripts/haxeon lint --only no-untyped packages stdlib/std

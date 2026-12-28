@@ -5,7 +5,7 @@ import compiler.syntax.Parser;
 import haxe.io.Path;
 import lint.LintCommand;
 import lint.LocalBindingLint;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -72,7 +72,7 @@ class LintPreferFinalShadowedLocalMain {
 		FileSystem.createDirectory(base);
 		preferFinal(base);
 		shadowedLocal(base);
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: prefer-final declares final exactly the locals never rebound; shadowed-local names hidden locals");
 	}
 

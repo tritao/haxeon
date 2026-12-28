@@ -149,7 +149,7 @@ class ValueEqualityRestartMain {
 
 	static function sameBytes(left:compiler.Compiler.CompileResult, right:compiler.Compiler.CompileResult):Bool
 		return BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(left.artifact))
-			.equals(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(right.artifact)));
+			.sameBytes(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(right.artifact)));
 
 	static function run(result:compiler.Compiler.CompileResult):Int
 		return new IrInterpreter(result.ir).run("Main.main");

@@ -1,7 +1,7 @@
 import haxe.io.Path;
 import lint.LintCommand;
 import lint.TypedLint;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -78,7 +78,7 @@ class LintFunctionLambdaMain {
 			+ "\tpublic static extern function shown(x:Int):Void;\n}\n");
 		if (LintCommand.run(["--only", "function-lambda", overload]) != 0)
 			throw "lint reported an @:overload form as a function lambda";
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: lint writes a function lambda as an arrow where the two mean the same, and reports the rest");
 	}
 }

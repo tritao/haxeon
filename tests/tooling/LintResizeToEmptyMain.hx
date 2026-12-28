@@ -1,6 +1,6 @@
 import haxe.io.Path;
 import lint.LintCommand;
-import portable.io.FileTree;
+import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -32,7 +32,7 @@ class LintResizeToEmptyMain {
 			'// @lint:off resize-to-empty: the subject of this test\nfunction main() {\n\tvalues.resize(0);\n}\n');
 		if (LintCommand.run(["--only", "resize-to-empty", off]) != 0)
 			throw "lint reported resize(0) in a file that turns the rule off";
-		FileTree.remove(base);
+		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: lint writes resize(0) as truncate(0), and leaves every other resize");
 	}
 }

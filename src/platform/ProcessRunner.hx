@@ -3,8 +3,8 @@ package platform;
 import compiler.core.InternalError;
 import haxe.io.Bytes;
 import haxe.io.Path;
-import portable.io.Directories;
-import portable.io.ShellQuote;
+import std.fs.Files;
+import std.process.ShellQuote;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -131,12 +131,12 @@ class ProcessRunner {
 			keptError = new haxe.io.BytesOutput();
 		var readers = new Lock();
 		Thread.create(function() {
-			portable.CurrentThread.setName("haxeon.process.stdout");
+			std.thread.Thread.nameCurrent("haxeon.process.stdout");
 			copyOutput(process.stdout, keep ? keptOutput : forwardOutput ? BuildOutput.progress() : null, !keep);
 			readers.release();
 		});
 		Thread.create(function() {
-			portable.CurrentThread.setName("haxeon.process.stderr");
+			std.thread.Thread.nameCurrent("haxeon.process.stderr");
 			copyOutput(process.stderr, keep ? keptError : forwardOutput ? Sys.stderr() : null, !keep);
 			readers.release();
 		});
@@ -364,11 +364,11 @@ class ProcessRunner {
 					closeChild(child, true);
 			}
 			Thread.create(function() {
-				portable.CurrentThread.setName("haxeon.process.capture.stderr");
+				std.thread.Thread.nameCurrent("haxeon.process.capture.stderr");
 				finishReader(true, readStream(child.stderr));
 			});
 			Thread.create(function() {
-				portable.CurrentThread.setName("haxeon.process.capture.stdout");
+				std.thread.Thread.nameCurrent("haxeon.process.capture.stdout");
 				finishReader(false, readStream(child.stdout));
 			});
 			var deadline = Sys.time() + timeoutSeconds, waited = 0;
@@ -428,7 +428,7 @@ class ProcessRunner {
 				closeChild(child, status == null);
 		} else {
 			Thread.create(function() {
-				portable.CurrentThread.setName("haxeon.process.capture.stderr");
+				std.thread.Thread.nameCurrent("haxeon.process.capture.stderr");
 				stderrBytes = readStream(child.stderr);
 				readers.release();
 			});
@@ -590,7 +590,7 @@ class ProcessRunner {
 
 	static function createWaveDirectory(base:String):String {
 		var parent = Path.join([base, ".haxeon", "process-waves"]);
-		Directories.ensure(parent);
+		Files.createDirectory(parent).unwrap();
 		while (true) {
 			waveCounter++;
 			var candidate = Path.join([

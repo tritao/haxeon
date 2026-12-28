@@ -24,6 +24,6 @@ class CastTypeMain {
 		compiler.update("app/Measure.hx", MEASURE);
 		compiler.update("app/Main.hx", MAIN);
 		var result = compiler.compile("app.Main");
-		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().flatten());
+		File.saveBytes(Sys.args()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
 	}
 }

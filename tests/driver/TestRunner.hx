@@ -442,7 +442,6 @@ class TestRunner {
 		];
 		for (path in [
 			"src",
-			"lib/portable",
 			"tests",
 			"tests/compiler",
 			"tests/runtime",

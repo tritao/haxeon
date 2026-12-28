@@ -124,8 +124,8 @@ class StructureStorageWarmEditMain {
 				var before = session.state.queries.revision;
 				var warm = session.compile("Main", null, indexSemantics),
 					fresh = newCompiler(files, false).compile("Main");
-				var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
-					freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+				var warmBytes = warm.artifact.hashLink().hashLinkBytes().toBytes(),
+					freshBytes = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one after edit $index of $what '
 						+ '(${warmBytes.length} and ${freshBytes.length} bytes, check: $check)';

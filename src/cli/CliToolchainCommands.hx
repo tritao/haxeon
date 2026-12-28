@@ -9,10 +9,10 @@ import haxe.io.Path;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
 import platform.Target;
-import portable.io.Directories;
 import project.PackageManifest.AppManifest;
 import project.ResolvedProject;
 import project.Sdk;
+import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -160,10 +160,10 @@ class CliToolchainCommands {
 				"\r", "\\r"), "\n", "\\n") + "\n";
 		var path = requested == null ? Path.join([generated, "inputs.properties"]) : requested,
 			assets = Path.join([generated, "assets"]);
-		Directories.ensure(assets);
+		Files.createDirectory(assets).unwrap();
 		for (suffix in ["", ".hli", ".hcs"])
 			File.copy(module + suffix, Path.join([assets, suffix == "" ? "app.hl" : "app" + suffix]));
-		Directories.ensure(Path.directory(path));
+		Files.createDirectory(Path.directory(path)).unwrap();
 		File.saveContent(path, property("generated", generated) + property("id", app.id) + property("name",
 			app.name) + property("version", app.version)
 			+ property("assets", assets)
@@ -197,7 +197,7 @@ class CliToolchainCommands {
 		var generated = Path.join([androidDirectory, "app", "build", "outputs", "apk", "debug", "app-debug.apk"]);
 		if (!FileSystem.exists(generated))
 			throw new InternalError('Gradle succeeded but did not create $generated');
-		Directories.ensure(Path.directory(output));
+		Files.createDirectory(Path.directory(output)).unwrap();
 		File.copy(generated, output);
 		Sys.println('Built android -> $output');
 		return 0;

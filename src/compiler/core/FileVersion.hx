@@ -1,10 +1,10 @@
 package compiler.core;
 
 import haxe.io.Bytes;
-import portable.FileStamp;
+import std.fs.FileStamp;
 
 /**
- * Reads of a file that one state of it answers: the file's stamp (`portable.FileStamp`), equal before and after a read, means
+ * Reads of a file that one state of it answers: the file's stamp (`std.fs.FileStamp`), equal before and after a read, means
  * nothing wrote it meanwhile, so the read need not be repeated to compare.
  */
 class FileVersion {
@@ -51,7 +51,7 @@ class FileVersion {
 		if (std.fs.FileObservation.isRecording())
 			return null;
 		var before = FileStamp.read(path);
-		if (before == null || !holds(path, portable.io.Utf8.bytesOf(text)))
+		if (before == null || !holds(path, std.bytes.Bytes.overString(text)))
 			return null;
 		var after = FileStamp.read(path);
 		return after != null && before.compare(after) == 0 ? before : null;

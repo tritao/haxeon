@@ -12,7 +12,7 @@ import sys.io.Process;
 /**
  * `haxeon dev check-host-bindings`: fails when a Haxe file of the checkout binds a native (`@:hlNative`) or names a
  * HashLink type (`hl.*`) outside the places that own them. The compiler, its tools, the packages and the scripts reach the
- * host through the standard library or `lib/portable` (ADR 0006): each binding has one home there. The files are those git tracks; strings and
+ * host through the standard library: each binding has one home there. The files are those git tracks; strings and
  * comments do not count, and every branch of a file's conditional compilation does, read once for each combination of
  * the defines the file tests.
  */
@@ -20,7 +20,6 @@ class HostBindings {
 	/** The places a binding may be, by path prefix, and why. */
 	static final EXEMPT = [
 		"stdlib/" => "the standard library, where bindings live",
-		"lib/portable/" => "the bridges the compiler core takes under both compilers",
 		"vendor/" => "third-party sources",
 		"tests/compiler/" => "tests of the compiler, natives and their rules among them",
 		"tests/differential/" => "programs compared across targets, the HashLink-only parts included",
@@ -46,7 +45,7 @@ class HostBindings {
 			Sys.stderr().writeString('FAIL: $problem\n');
 		if (problems.length > 0) {
 			Sys.stderr()
-				.writeString('FAIL: reach the host through std.* (Haxeon-only code) or lib/portable (the compiler core)\n');
+				.writeString('FAIL: reach the host through std.*\n');
 			return 1;
 		}
 		Sys.println('PASS: the ${files.length} checked Haxe files bind no natives and name no hl.* types');

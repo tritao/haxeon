@@ -65,8 +65,8 @@ class EqualityConformanceMain {
 				throw 'Expected custom == E1025, got ${diagnostic == null ? "success" : diagnostic.diagnostic.message}';
 		}
 		warm.update("Id.hx", operatorSource(false));
-		var warmBytes = warm.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
-		var coldBytes = operatorCompiler(false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var warmBytes = warm.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
+		var coldBytes = operatorCompiler(false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 		if (warmBytes.compare(coldBytes) != 0)
 			throw "Warm and cold modules differ after removing custom ==";
 	}

@@ -34,7 +34,7 @@ class LiveStringConstantsPatchMain {
 		var build = compiler.compile("Main");
 		if (build.artifact.hashLink().module.constants.length < 2)
 			throw 'A live module should hold its literals as constants, got ${build.artifact.hashLink().module.constants.length}';
-		var live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+		var live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().toBytes(),
 			build.artifact.hashLink().runtimeIdentity).unwrap(),
 			mainId = live.requireFunctionId("Main.main");
 		expect(live.callInt(mainId) == 2000,
@@ -83,7 +83,7 @@ class LiveStringConstantsPatchMain {
 			expect(result == edit.expected,
 				'After ${edit.label} the patched module returned $result instead of ${edit.expected}');
 			// A rejected patch falls back to loading the same build's full module, which must run on its own.
-			var fresh = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
+			var fresh = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().toBytes(),
 				changed.artifact.hashLink().runtimeIdentity).unwrap(),
 				reloaded = fresh.callInt(fresh.requireFunctionId("Main.main"));
 			fresh.dispose();

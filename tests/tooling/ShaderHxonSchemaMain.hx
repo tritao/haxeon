@@ -6,10 +6,10 @@ import compiler.core.UsageError;
 import editor.lsp.LspProtocol;
 import haxe.Json;
 import haxe.io.Path;
-import portable.io.FileTree;
 import std.document.Block;
 import std.document.Document;
 import std.expression.Context;
+import std.fs.FileTree;
 import std.schema.Schema;
 import sys.FileSystem;
 import sys.io.File;
@@ -473,10 +473,10 @@ class ShaderHxonSchemaMain {
 			expect(brokenItems.length >= 2, 'Expected >=2 LSP diagnostics on broken .material.hxon, got: $messages');
 			expect(messages.indexOf("nope") >= 0 && messages.indexOf("roughnes") >= 0,
 				'Expected LSP diagnostics to flag invalid variant and typo uniform, got: $messages');
-			FileTree.remove(root);
+			FileTree.removeAll(root).unwrap();
 		} catch (error:haxe.Exception) {
 			if (FileSystem.exists(root))
-				FileTree.remove(root);
+				FileTree.removeAll(root).unwrap();
 			throw error;
 		}
 	}

@@ -9,7 +9,7 @@ import compiler.syntax.Lexer;
 import compiler.syntax.Token;
 import haxe.Json;
 import haxe.io.Path;
-import portable.toml.TomlParser;
+import compiler.core.TomlDocument;
 import project.ManifestSchema.ManifestObject;
 import project.PackageManifest;
 import sys.FileSystem;
@@ -297,7 +297,7 @@ class LayeringLint {
 	function applyPolicy(policyPath:String):Array<LayeringUnit> {
 		var document:Dynamic = try {
 			var content = File.getContent(policyPath);
-			WorkspaceManifest.isToml(policyPath) ? TomlParser.parse(content) : Json.parse(content);
+			WorkspaceManifest.isToml(policyPath) ? TomlDocument.parse(content) : Json.parse(content);
 		} catch (error:haxe.Exception)
 			throw new InternalError('Invalid layering policy $policyPath: $error');
 		var policy:Dynamic = Reflect.field(document, "layering");

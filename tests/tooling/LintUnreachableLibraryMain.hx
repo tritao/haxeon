@@ -1,7 +1,7 @@
 import haxe.io.Path;
 import lint.LintCommand;
 import lint.TypedLint;
-import portable.io.Directories;
+import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -843,7 +843,7 @@ class LintUnreachableLibraryMain {
 
 	static function write(root:String, rel:String, content:String):Void {
 		var path = Path.join([root, rel]);
-		Directories.ensure(Path.directory(path));
+		Files.createDirectory(Path.directory(path)).unwrap();
 		File.saveContent(path, content);
 	}
 

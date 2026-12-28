@@ -83,7 +83,7 @@ class HashLinkBackendSession implements BackendSession {
 	 * that follow read only those of a changed section again. Called with `SessionState.packBodies`, off the edit's path,
 	 * where the session's host has a moment for it (`SessionScope.packedBetweenBuilds`).
 	 */
-	public function packLowered(scratch:portable.Lz4Scratch):Void {
+	public function packLowered(scratch:compiler.core.Lz4Scratch):Void {
 		var tables = loweredTables;
 		if (tables != null)
 			for (lowered in tables.lowered)
@@ -165,7 +165,7 @@ class HashLinkBackendSession implements BackendSession {
 
 	/** Why a module assembled from the same inputs differs from `previous`, or null when it is the same module. */
 	public function difference(previous:BackendAssemblyResult, fresh:BackendAssemblyResult):Null<String>
-		return BackendArtifacts.hashLink(previous.artifact).sections.equals(BackendArtifacts.hashLink(fresh.artifact)
+		return BackendArtifacts.hashLink(previous.artifact).sections.sameBytes(BackendArtifacts.hashLink(fresh.artifact)
 			.sections) ? null : "module sections differ";
 
 	/**
@@ -299,7 +299,7 @@ class HashLinkBackendSession implements BackendSession {
 					modules: modules,
 					declarations: declarations,
 					lifetimeGroupOf: lifetimeGroupOf,
-					compression: portable.Lz4.FAST
+					compression: std.compression.Lz4Block.FAST
 				};
 		}
 		var assemblerCopiedAt = Sys.time() * 1000.0;
@@ -381,7 +381,7 @@ class HashLinkBackendSession implements BackendSession {
 		// index there. A plain build keeps its sections in the lowered cache, a live one with the published functions; a compile that
 		// keeps no session memoizes none for a next build.
 		var written = compiler.backend.hl.HlSectionWriter.write(assembly.module, modules, declarations,
-			portable.Lz4.FAST,
+			std.compression.Lz4Block.FAST,
 			context.options.checkReuse, previousSections, context.livePatching || session != null,
 			context.livePatching, manifestPlan, assembly.manifestDigests);
 		if (plainBuild && queries != null) {
@@ -395,15 +395,15 @@ class HashLinkBackendSession implements BackendSession {
 		}
 		candidateAssembler.wroteSections(assembly.unchanged, written.cache, written.written);
 		if (plainBuild && session != null && !session.packedBetweenBuilds)
-			packLowered(new portable.Lz4Scratch());
+			packLowered(new compiler.core.Lz4Scratch());
 		if (context.options.checkReuse)
 			checkBuildId(written.bytes, written.buildId);
 		if (freshModule != null) {
 			var afresh = compiler.backend.hl.HlSectionWriter.write(freshModule, modules, declarations,
-				portable.Lz4.FAST,
+				std.compression.Lz4Block.FAST,
 				false,
 				null, false);
-			if (!afresh.bytes.equals(written.bytes)) {
+			if (!afresh.bytes.sameBytes(written.bytes)) {
 				var detail = 'sections ${written.written.length} vs ${afresh.written.length}';
 				var count = written.written.length < afresh.written.length
 					? written.written.length : afresh.written.length;
@@ -562,8 +562,8 @@ class HashLinkBackendSession implements BackendSession {
 	 * `--check-reuse` of the build id, which digests what precedes the sections only: across this session's builds it changes
 	 * exactly when the module's bytes do, as their SHA-256 would.
 	 */
-	function checkBuildId(bytes:portable.io.SegmentedBytes, buildId:String):Void {
-		var content = portable.ContentDigest.makeHex(bytes.flatten()),
+	function checkBuildId(bytes:std.bytes.SegmentedBytes, buildId:String):Void {
+		var content = std.crypto.Sha256.digest(bytes.toBytes()).toHex(),
 			knownId = buildIdsByContent.get(content),
 			knownContent = contentsByBuildId.get(buildId);
 		if ((knownId != null && knownId != buildId) || (knownContent != null && knownContent != content))
@@ -763,7 +763,7 @@ class HashLinkBackendSession implements BackendSession {
 		if (snapshots && code.sourceTexts.length > 0) {
 			code.sourceSnapshots = code.sourceTexts;
 			code.debugSections.push(compiler.backend.hl.HlCode.HlDebugSection.lazy(HlWriter.SOURCE_SNAPSHOTS, 1, 0,
-				() -> HlWriter.encodeSourceSnapshots(code.sourceSnapshots), portable.Lz4.FAST));
+				() -> HlWriter.encodeSourceSnapshots(code.sourceSnapshots), std.compression.Lz4Block.FAST));
 		}
 		return nextCache;
 	}

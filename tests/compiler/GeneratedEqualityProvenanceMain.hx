@@ -44,8 +44,8 @@ class GeneratedEqualityProvenanceMain {
 					c.compile("Main");
 					c.update(path, updated);
 					var warmResult = c.compile("Main");
-					var warm = warmResult.artifact.hashLink().hashLinkBytes().flatten(),
-						cold = create(edited).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+					var warm = warmResult.artifact.hashLink().hashLinkBytes().toBytes(),
+						cold = create(edited).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 					if (warm.compare(cold) != 0)
 						throw 'Shared helper provenance differs after editing $path (prefix=$prefix): $valueType';
 				}
