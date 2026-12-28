@@ -445,12 +445,15 @@ class PurityInference {
 		return role;
 	}
 
-	/** Whether value-class method `name` (`fn`) writes nothing of its receiver (`ReceiverMutationInference`). */
+	/**
+	 * Whether value-class method `name` (`fn`) writes nothing of its receiver (`ReceiverMutationInference`). A module function,
+	 * whose declaration holds its whole name, has none, though the key of one beside its module's own type reads as a method's.
+	 */
 	public static function readOnlyReceiver(name:String, fn:AstFunction, classes:Map<String, AstClass>,
 			abstracts:Map<String, AstAbstract>, aliases:Map<String, AstTypeAlias>):Bool {
 		var owner = compiler.core.QualifiedName.parent(name),
 			declaration = owner == null ? null : classes.get(owner);
-		return declaration != null && !fn.isStatic && isValueClass(declaration)
+		return declaration != null && !fn.isStatic && fn.name != name && isValueClass(declaration)
 			&& ReceiverMutationInference.isReadOnly(declaration, fn,
 			type -> isScalarValue(type, abstracts, aliases, 0));
 	}

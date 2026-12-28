@@ -218,6 +218,7 @@ class PurityWarmEditMain {
 		]);
 		memo(failures);
 		noReturnReentry(failures);
+		moduleFunctionBesideStruct(failures);
 		if (failures.length > 0)
 			throw failures.join("\n");
 		Sys.println("PASS: a warm build after an edit that changes purity equals a fresh one");
@@ -251,6 +252,26 @@ class PurityWarmEditMain {
 			{
 				label: "the module with a no-return function re-enters the program",
 				change: files -> files.set("Main.hx", mainUsingAbort)
+			}
+		]);
+	}
+
+	/** A module function beside its module's own struct has the key of a method of it, but no receiver to answer for. */
+	static function moduleFunctionBesideStruct(failures:Array<String>):Void {
+		var span =
+			"struct Span {
+		public var length:Int;
+		public function wide():Bool return isWide(length);
+	}
+	function isWide(size:Int):Bool return size > 2;",
+			main =
+				"class Main {
+		static function main():Int return new Span(3).wide() ? 1 : 0;
+	}";
+		session(failures, ["Span.hx" => span, "Main.hx" => main], [
+			{
+				label: "a module function beside a struct changes",
+				change: files -> files.set("Span.hx", StringTools.replace(span, "size > 2", "size > 4"))
 			}
 		]);
 	}
