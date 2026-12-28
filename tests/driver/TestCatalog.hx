@@ -164,6 +164,7 @@ class TestCatalog {
 		"StoredModulesRestartMain",
 		"ClosureTargetRestartMain",
 		"InitializerStructureRestartMain",
+		"StructureLambdaRemovalMain",
 		"CompilationUnitArtifactMain",
 		"CompilationUnitReuseMain",
 		"UnitUnreachedEnumMain",

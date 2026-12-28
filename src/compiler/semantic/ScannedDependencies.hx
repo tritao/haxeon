@@ -145,13 +145,18 @@ class StoredReferences {
 			if (same)
 				return false;
 		}
+		return leftOutOf(later).length > 0;
+	}
+
+	/** What these name that `later`, the same body's references after an edit, does not. */
+	public function leftOutOf(later:StoredReferences):Array<String> {
 		var kept:Map<String, Bool> = [];
 		for (index in 0...later.values.length)
 			kept.set(later.part(index) + later.values[index], true);
-		for (index in 0...values.length)
-			if (!kept.exists(part(index) + values[index]))
-				return true;
-		return false;
+		return [
+			for (index in 0...values.length)
+				if (!kept.exists(part(index) + values[index])) values[index]
+		];
 	}
 
 	inline function part(index:Int):String

@@ -557,7 +557,11 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 						input.skipSection(); // the outline
 						StoredParse.read(input);
 						input.text(); // canonical scope
-						readUnits(input, new ModuleRecordReader(input, fileOf), helpers, true);
+						var reader = new ModuleRecordReader(input, fileOf);
+						// What the bodies named before the edit: one that names less now may have been the last to reach a library body.
+						state.writableState(name, rollback).writableSessionRecord().bodyReferences =
+							readBodyReferences(input, reader);
+						readUnits(input, reader, helpers, true);
 					} catch (_:StaleRecord) {
 						// The first source-bound header may be stale. Earlier complete units are still usable.
 					}
@@ -738,6 +742,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		output.endSection(outlineStart);
 		StoredParse.write(output, state);
 		output.text(state.canonicalScope());
+		// Before the units, whose spans an edited module's record may no longer give.
+		writeBodyReferences(output, writer, state.sessionRecord);
 		// Put compiler-owned helpers first so an edited module can read them before any stale source span.
 		var helpers:Array<String> = [], specializations:Array<String> = [], names:Array<String> = [];
 		for (name => unit in state.units.all) {
@@ -805,8 +811,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		// A module the session never wrote a record for has none to store.
 		var record = state.sessionRecord ?? new ModuleSessionRecord(),
 			inferredSignatures = record.inferredSignatures,
-			declarationTypeDigests = record.declarationTypeDigests,
-			bodyReferences = record.bodyReferences;
+			declarationTypeDigests = record.declarationTypeDigests;
 		var signatures = [for (key in inferredSignatures.keys()) key];
 		signatures.sort(Reflect.compare);
 		output.count(signatures.length);
@@ -841,18 +846,6 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			writer.diagnostics(state.typingWarnings.get(key));
 		}
 		writer.diagnostics(state.parseWarnings);
-		var referencing = [for (key in bodyReferences.keys()) key];
-		referencing.sort(Reflect.compare);
-		output.count(referencing.length);
-		for (key in referencing) {
-			var references = bodyReferences.get(key);
-			if (references == null)
-				continue;
-			output.text(key);
-			writer.texts(references.values);
-			output.count(references.typesStart);
-			output.count(references.methodsStart);
-		}
 		var structures = state.structures();
 		output.flag(structures != null);
 		if (structures != null) {
@@ -890,6 +883,35 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	}
 
 	/** A unit's lint facts (`ModuleUnit.lintFacts`): each a tag and its fields, the unit being the one they are written with. */
+	static function writeBodyReferences(output:QueryStoreWriter, writer:ModuleRecordWriter,
+			record:Null<ModuleSessionRecord>):Void {
+		if (record == null) {
+			output.count(0);
+			return;
+		}
+		var bodyReferences = record.bodyReferences,
+			referencing = [for (key in bodyReferences.keys()) key];
+		referencing.sort(Reflect.compare);
+		output.count(referencing.length);
+		for (key in referencing) {
+			var references = bodyReferences.get(key) ?? StoredReferences.EMPTY;
+			output.text(key);
+			writer.texts(references.values);
+			output.count(references.typesStart);
+			output.count(references.methodsStart);
+		}
+	}
+
+	static function readBodyReferences(input:QueryStoreReader,
+			reader:ModuleRecordReader):Map<String, StoredReferences> {
+		var bodyReferences:Map<String, StoredReferences> = [];
+		for (_ in 0...input.count()) {
+			var key = input.text(), values = reader.texts(), typesStart = input.count();
+			bodyReferences.set(key, new StoredReferences(values, typesStart, input.count()));
+		}
+		return bodyReferences;
+	}
+
 	static function writeLintFacts(output:QueryStoreWriter, writer:ModuleRecordWriter,
 			facts:Null<Array<LintFact>>):Void {
 		output.flag(facts != null);
@@ -1016,7 +1038,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		}
 		var reader = new ModuleRecordReader(input, fileOf),
 			parse = StoredParse.read(input),
-			canonicalScope = input.text();
+			canonicalScope = input.text(),
+			bodyReferences = readBodyReferences(input, reader);
 		var units:Array<RestoredUnit> = [];
 		readUnits(input, reader, units, false);
 		var inferredSignatures:Map<String, InferredSignature> = [];
@@ -1039,11 +1062,6 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			typingWarnings.set(key, reader.diagnostics() ?? []);
 		}
 		var parseWarnings = reader.diagnostics() ?? [];
-		var bodyReferences:Map<String, StoredReferences> = [];
-		for (_ in 0...input.count()) {
-			var key = input.text(), values = reader.texts(), typesStart = input.count();
-			bodyReferences.set(key, new StoredReferences(values, typesStart, input.count()));
-		}
 		var structures:Null<ModuleStructures> = null;
 		if (input.flag()) {
 			var structureUnits = reader.texts();

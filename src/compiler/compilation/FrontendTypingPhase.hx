@@ -1204,7 +1204,9 @@ class FrontendTypingPhase {
 			generation = context.state.irGeneration,
 			lowering = context.state.loweringFacts,
 			staleHelpers = new SymbolMap<Bool>(),
-			reached:Null<SymbolMap<Bool>> = null;
+			reached:Null<SymbolMap<Bool>> = null,
+			typedReach:Null<Map<String, Bool>> = null;
+		final invalidatedBefore = invalidated.copy();
 		function sourceUnit(fn:TypedFunction):String
 			return fn.origin == null ? fn.name : LambdaName.outermost(fn.origin);
 		function inProgram(holder:ModuleState, unitName:String, fn:TypedFunction):Bool {
@@ -1231,7 +1233,20 @@ class FrontendTypingPhase {
 			var wholeReach = assembly.wholeReach;
 			if (!holder.packageCode || wholeReach == null)
 				return true;
-			return wholeReach.exists(source);
+			if (wholeReach.exists(source))
+				return true;
+			// The demand walk reads what a body's text names; only typing told of the others a body uses (an operation's helper),
+			// which an unchanged body does not have typed again.
+			var typed = typedReach;
+			if (typed == null) {
+				var walk = new ProgramUnits.RestoredReach(context.state, assembly.owners,
+					assembly.canonicalProgram.classes, invalidatedBefore, wholeReach);
+				for (current in program.functions)
+					walk.followTyped(current);
+				typed = walk.reached;
+				typedReach = typed;
+			}
+			return typed.exists(source);
 		}
 		function select(unitName:String, fn:TypedFunction):Void {
 			if (ModuleFunctionEdges.shared(fn)) {

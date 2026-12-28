@@ -1330,6 +1330,13 @@ class RestoredReach {
 		walk(found);
 	}
 
+	/** Follows what `fn`, typed by this build and not among the units the modules hold yet, reaches. */
+	public function followTyped(fn:TypedFunction):Void {
+		live(fn.name);
+		compiler.types.typing.ProgramTyper.ReachedBodies.reachesOfFunction(fn, live, create);
+		walk(_ -> {});
+	}
+
 	function live(name:String):Void
 		if (!seen.exists(name)) {
 			seen.set(name, true);

@@ -1901,13 +1901,37 @@ class SemanticAssembly {
 		// A changed body that names less than its last scan found can have been the last to reach a library body, unless the last walk
 		// that reached everything found something else name first all it no longer names.
 		var namedLess = false;
+		// The last segments of the names of the library bodies a restarted session kept, and of what holds them: of what an edited body
+		// no longer names only these can make one leave, and the walk that finds out needs every module's syntax.
+		var keptLibrary:Null<Map<String, Bool>> = null;
+		function namesKeptLibrary(name:String):Bool {
+			var segments = keptLibrary;
+			if (segments == null) {
+				segments = [];
+				keptLibrary = segments;
+				for (declared => module in owners) {
+					var state = modules.get(module);
+					if (state == null || !state.packageCode || !kept(declared))
+						continue;
+					var path = declared.split("."), last = path[path.length - 1];
+					segments.set(StringTools.startsWith(last, "get_") || StringTools.startsWith(last, "set_")
+						? last.substr(4) : last, true);
+					segments.set(last, true);
+					if (path.length > 1)
+						segments.set(path[path.length - 2], true);
+				}
+			}
+			return segments.exists(name.substr(name.lastIndexOf(".") + 1));
+		}
 		if (!reachMayDrop)
 			for (name => references in walk.scanned) {
 				var owner = owners.get(name),
 					state = owner == null ? null : modules.get(owner),
 					before = state == null ? null : state.bodyReferencesOf(name),
 					known = givers;
-				if (before != null && before.anyLeftOutOf(references))
+				if (before != null && before.anyLeftOutOf(references)
+					&& (known != null || before.scannedAt != 0
+					|| before.leftOutOf(references).filter(namesKeptLibrary).length > 0))
 					namedLess = true;
 				if (known != null ? !DemandedBodies.keepsFirsts(known, name, references) : namedLess) {
 					reachMayDrop = true;
