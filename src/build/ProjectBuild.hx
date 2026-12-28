@@ -12,6 +12,7 @@ import build.native.NativeCache;
 import build.provider.GeneratorProvider;
 import build.provider.ShaderProvider;
 import compiler.core.InternalError;
+import compiler.driver.LiveHistoryFile;
 import compiler.driver.ReportStyle;
 import compiler.driver.Verbosity;
 import project.ResolvedProject;
@@ -222,7 +223,7 @@ class ProjectBuild {
 	 * still holds the history finds nothing changed.
 	 */
 	static function compileUnrecordedModule(plan:ExecutionPlan, environment:BuildEnvironment, output:String):Void {
-		if (compiler.driver.CompilerSession.hasRecordedLiveState(output))
+		if (LiveHistoryFile.isRecorded(output))
 			return;
 		for (action in plan.actions)
 			if (action.action.match(Compiler(_, _, _, _, _)) && action.outputs.indexOf(output) >= 0)

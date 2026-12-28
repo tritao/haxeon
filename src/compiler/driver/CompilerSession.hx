@@ -534,27 +534,6 @@ class CompilerSession {
 		return unrecordedPublication != null;
 
 	/**
-	 * Whether the history of the module published at `output` is recorded beside it (`recordLiveState`), for a later session to
-	 * resume. Until then only the session that published it can patch it. It does not say that a given compiler resumes it.
-	 */
-	public static function hasRecordedLiveState(output:String):Bool {
-		var state = output + ".live.state", marker = output + ".live.full";
-		if (!FileSystem.exists(state) || !FileSystem.exists(marker))
-			return false;
-		// The history is megabytes; its key, which starts with the marker (`liveStateKey`), is its first line.
-		var expected = Bytes.ofString(File.getContent(marker) + " ");
-		if (FileSystem.stat(state).size < expected.length)
-			return false;
-		var input = File.read(state, true);
-		var read = try input.read(expected.length) catch (error:haxe.Exception) {
-			input.close();
-			throw error;
-		}
-		input.close();
-		return read.compare(expected) == 0;
-	}
-
-	/**
 	 * The compiler that published the module now at the request's output, when its recorded history is for exactly that
 	 * module (the whole module is on disk, its `.live.full` marker names the recorded revision) under this configuration
 	 * and compiler. Anything else (no history, a stale or partial module, another compiler) starts a new module.
