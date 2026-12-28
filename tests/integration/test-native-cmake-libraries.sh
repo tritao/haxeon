@@ -102,6 +102,39 @@ echo 'extern int tiny_alpha(void); int tiny_beta(void) { return 41 + tiny_alpha(
 run_expected 44
 grep -q 'compile-project:tiny-app.*clean (fingerprint match)' "$fixture/run.log"
 
+# A variant is another build of the same libraries, which only the root project picks.
+mkdir -p "$fixture/tiny/small"
+sed 's/tiny_native/tiny_small/' "$fixture/tiny/native/CMakeLists.txt" > "$fixture/tiny/small/CMakeLists.txt"
+cp "$fixture/tiny/native/alpha.c" "$fixture/tiny/small/alpha.c"
+echo 'extern int tiny_alpha(void); int tiny_beta(void) { return 60 + tiny_alpha(); }' > "$fixture/tiny/small/beta.c"
+cat >> "$fixture/tiny/haxeon.toml" <<'TOML'
+
+[native.variants.small.cmake]
+source = "small"
+target = "tiny_small"
+libraries = ["tiny_alpha", "tiny_beta"]
+TOML
+run_expected 44
+cp "$fixture/app/haxeon.toml" "$fixture/app/plain.toml"
+printf '\n[nativeVariants]\ntiny = "small"\n' >> "$fixture/app/haxeon.toml"
+run_expected 63
+expect_refused() {
+  cp "$fixture/app/plain.toml" "$fixture/app/haxeon.toml"
+  printf '\n[nativeVariants]\n%s\n' "$1" >> "$fixture/app/haxeon.toml"
+  if "$repo_dir/scripts/haxeon" build --project="$fixture/app/haxeon.toml" >"$fixture/variant.log" 2>&1; then
+    echo "expected nativeVariants $1 to be refused" >&2
+    exit 1
+  fi
+  if ! grep -q "$2" "$fixture/variant.log"; then
+    cat "$fixture/variant.log" >&2
+    exit 1
+  fi
+}
+expect_refused 'tiny = "large"' 'large'
+expect_refused 'absent = "small"' 'absent'
+cp "$fixture/app/plain.toml" "$fixture/app/haxeon.toml"
+run_expected 44
+
 # A target that succeeds without producing a promised library is a failed build.
 # perl, not sed -i: macOS's sed takes the next argument as a backup suffix.
 perl -pi -e 's/"tiny_alpha", "tiny_beta"/"tiny_alpha", "tiny_beta", "never_built"/' "$fixture/tiny/haxeon.toml"
@@ -110,4 +143,4 @@ if "$repo_dir/scripts/haxeon" build --verbosity=normal --project="$fixture/app/h
   exit 1
 fi
 grep -q "did not produce required output .*$(haxeon_shared_library never_built)" "$fixture/missing.log"
-echo "PASS: aggregate CMake targets share linked library state, repair outputs, and reject incomplete builds"
+echo "PASS: aggregate CMake targets share linked library state, repair outputs, have variants, and reject incomplete builds"

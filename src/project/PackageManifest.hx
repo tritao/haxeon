@@ -24,15 +24,27 @@ class NativeManifest {
 	public final cargo:Null<NativeCargoManifest>;
 	public final supportedTargets:Array<String>;
 
+	/**
+	 * Other builds of the package's libraries by name (`[native.variants.NAME]`), each with the same functions under the same
+	 * library names, or with part of them. A root project picks one with `nativeVariants`.
+	 */
+	public final variants:Map<String, NativeCMakeManifest>;
+
 	public function new(sources:Array<String>, includeDirs:Array<String>, ?standard:String, ?cmake:NativeCMakeManifest,
-			?supportedTargets:Array<String>, ?cargo:NativeCargoManifest) {
+			?supportedTargets:Array<String>, ?cargo:NativeCargoManifest,
+			?variants:Map<String, NativeCMakeManifest>) {
 		this.sources = sources.copy();
 		this.includeDirs = includeDirs.copy();
 		this.standard = standard;
 		this.cmake = cmake;
 		this.cargo = cargo;
 		this.supportedTargets = supportedTargets == null ? ["host", "android"] : supportedTargets.copy();
+		this.variants = variants == null ? [] : variants;
 	}
+
+	/** These libraries as the variant `cmake` builds them. */
+	public function withVariant(cmake:NativeCMakeManifest):NativeManifest
+		return new NativeManifest([], [], null, cmake, supportedTargets, null, variants);
 
 	/** Whether this native provider declares support for `target` in `native.targets`. */
 	public function supportsTarget(target:Target):Bool {
@@ -693,6 +705,13 @@ class PackageManifest {
 	public final shaderVariants:Map<String, Map<String, Array<String>>>;
 	public final dependencies:Map<String, PackageDependency>;
 	public final native:Null<NativeManifest>;
+
+	/**
+	 * `nativeVariants`: for each package named, the variant of its native libraries this project is built with
+	 * (`NativeManifest.variants`). Only the root project's choice applies.
+	 */
+	public final nativeVariants:Map<String, String>;
+
 	public final ffi:Null<FfiManifest>;
 	public final compatibility:PackageCompatibility;
 
@@ -731,7 +750,8 @@ class PackageManifest {
 			?patches:Map<String, Map<String, String>>, ?shaderVariants:Map<String, Map<String, Array<String>>>,
 			?friends:Array<String>, documentationRequired:Bool = false, ?warnings:Array<compiler.WarningRule>,
 			?closureParameters:ClosureParameters, ?compat:Array<String>, ?lint:LintManifest,
-			?generators:Array<GenerateManifest>, warningsAsErrors:Bool = false) {
+			?generators:Array<GenerateManifest>, warningsAsErrors:Bool = false,
+			?nativeVariants:Map<String, String>) {
 		this.version = version;
 		this.closureParameters = closureParameters ?? ClosureParameters.Escaping;
 		this.warnings = warnings == null ? [] : warnings.copy();
@@ -757,6 +777,7 @@ class PackageManifest {
 		this.shaderVariants = shaderVariants == null ? [] : shaderVariants;
 		this.dependencies = dependencies;
 		this.native = native;
+		this.nativeVariants = nativeVariants == null ? [] : nativeVariants;
 		this.ffi = ffi;
 		this.compatibility = compatibility;
 		this.instrument = instrument == null ? new InstrumentManifest() : instrument;
@@ -780,7 +801,15 @@ class PackageManifest {
 			compatibility, inlineEnabled, nullSafety, nullSafetyRules, instrument, app, packageVersion, publish,
 			patches,
 			shaderVariants, friends, documentationRequired, warnings, closureParameters, compat, lint, generators,
-			warningsAsErrors);
+			warningsAsErrors, nativeVariants);
+
+	/** This manifest with `native` as its native libraries: a variant of them the root project picked. */
+	public function withNative(native:NativeManifest):PackageManifest
+		return new PackageManifest(version, packageName, entry, legacySources, sourceRoots, unscopedSourceRoots,
+			scopeSourceRoots, rootPackage, workspace, target, defines, outputDir, dependencies, native, ffi,
+			compatibility, inlineEnabled, nullSafety, nullSafetyRules, instrument, app, packageVersion, publish,
+			patches, shaderVariants, friends, documentationRequired, warnings, closureParameters, compat, lint,
+			generators, warningsAsErrors, nativeVariants);
 
 	/** This manifest with inlining on or off, as `inline` sets it. */
 	public function withInlining(enabled:Bool):PackageManifest
@@ -788,7 +817,8 @@ class PackageManifest {
 			scopeSourceRoots, rootPackage, workspace, target, defines, outputDir, dependencies, native, ffi,
 			compatibility, enabled,
 			nullSafety, nullSafetyRules, instrument, app, packageVersion, publish, patches, shaderVariants, friends,
-			documentationRequired, warnings, closureParameters, compat, lint, generators, warningsAsErrors);
+			documentationRequired, warnings, closureParameters, compat, lint, generators, warningsAsErrors,
+			nativeVariants);
 
 	/** This manifest with Haxe 4 compatibility (`compat = ["haxe"]`, ADR 0047) enabled or disabled. */
 	public function withCompatHaxe(enabled:Bool):PackageManifest {
@@ -800,7 +830,7 @@ class PackageManifest {
 			compatibility,
 			inlineEnabled, nullSafety, nullSafetyRules, instrument, app, packageVersion, publish, patches,
 			shaderVariants, friends, documentationRequired, warnings, closureParameters, next, lint, generators,
-			warningsAsErrors);
+			warningsAsErrors, nativeVariants);
 	}
 
 	/** The manifest `haxeon create` writes and every lookup prefers. */
@@ -894,7 +924,7 @@ class PackageManifest {
 		"target",
 		"defines", "compat", "inline", "nullSafety", "closureParameters", "warnings", "warningsAsErrors",
 		"outputDir", "package", "app",
-		"dependencies", "patch", "native",
+		"dependencies", "patch", "native", "nativeVariants",
 		"ffi",
 		"generate",
 		"format", "lint", "compatibility", "publish", "instrument", "shaderVariants"
@@ -984,27 +1014,8 @@ class PackageManifest {
 				cmake:Null<NativeCMakeManifest> = null,
 				cargoTable = nativeData.optionalObject("cargo", "native.cargo"),
 				cargo:Null<NativeCargoManifest> = null;
-			if (cmakeTable != null) {
-				var cmakeData = cmakeTable.within('$path native.cmake'),
-					library = cmakeData.optionalNullableString("library"),
-					libraries = cmakeData.stringArray("libraries", []);
-				if (cmakeData.has("libraries")) {
-					if (library != null)
-						throw new InternalError('$path native.cmake cannot combine "library" and "libraries"');
-					if (libraries.length == 0)
-						throw new InternalError('$path native.cmake "libraries" must not be empty');
-				}
-				var names = library == null ? libraries : [library],
-					seen = new Map<String, Bool>();
-				for (name in names) {
-					ManifestSchema.validatePathSegment(name, '$path native.cmake library name');
-					if (seen.exists(name))
-						throw new InternalError('$path native.cmake contains duplicate library "$name"');
-					seen.set(name, true);
-				}
-				cmake = new NativeCMakeManifest(cmakeData.requiredString("source"), cmakeData.requiredString("target"),
-					cmakeData.stringArray("inputs", []), library, libraries);
-			}
+			if (cmakeTable != null)
+				cmake = parseNativeCMake(cmakeTable.within('$path native.cmake'));
 			if (cargoTable != null) {
 				var cargoData = cargoTable.within('$path native.cargo'),
 					library = cargoData.requiredString("library");
@@ -1025,7 +1036,8 @@ class PackageManifest {
 				} catch (error:haxe.Exception) {
 					throw new InternalError('$path "native.targets" contains an invalid target "$supportedTarget": ${Std.string(error)}');
 				}
-			native = new NativeManifest(nativeSources, includeDirs, standard, cmake, supportedTargets, cargo);
+			native = new NativeManifest(nativeSources, includeDirs, standard, cmake, supportedTargets, cargo,
+				parseNativeVariants(nativeData, path));
 		}
 		var ffiData = raw.optionalObject("ffi"),
 			ffi:Null<FfiManifest> = null;
@@ -1054,7 +1066,63 @@ class PackageManifest {
 			packageData == null ? [] : packageData.stringArray("friends", []),
 			packageData != null && parseDocumentation(packageData, path), parseWarnings(raw, path),
 			parseClosureParameters(raw, path), parseCompat(raw, path), parseLintTable(raw, path, wsDefaults),
-			parseGenerators(raw, path), warningsAsErrors);
+			parseGenerators(raw, path), warningsAsErrors, parseNativeVariantChoices(raw, path));
+	}
+
+	static function parseNativeCMake(table:ManifestObject):NativeCMakeManifest {
+		var library = table.optionalNullableString("library"),
+			libraries = table.stringArray("libraries", []);
+		if (table.has("libraries")) {
+			if (library != null)
+				throw new InternalError('${table.context} cannot combine "library" and "libraries"');
+			if (libraries.length == 0)
+				throw new InternalError('${table.context} "libraries" must not be empty');
+		}
+		var names = library == null ? libraries : [library],
+			seen = new Map<String, Bool>();
+		for (name in names) {
+			ManifestSchema.validatePathSegment(name, '${table.context} library name');
+			if (seen.exists(name))
+				throw new InternalError('${table.context} contains duplicate library "$name"');
+			seen.set(name, true);
+		}
+		return new NativeCMakeManifest(table.requiredString("source"), table.requiredString("target"),
+			table.stringArray("inputs", []), library, libraries);
+	}
+
+	/** `[native.variants.NAME.cmake]`: the other builds of a package's native libraries. */
+	static function parseNativeVariants(nativeData:ManifestObject, path:String):Map<String, NativeCMakeManifest> {
+		var variants:Map<String, NativeCMakeManifest> = [],
+			table = nativeData.optionalObject("variants", "native.variants");
+		if (table == null)
+			return variants;
+		for (name in table.keys()) {
+			var context = '$path native.variants.$name';
+			ManifestSchema.validatePathSegment(name, '$path native variant name');
+			var variant = ManifestObject.tryOf(table.rawField(name), context);
+			if (variant == null)
+				throw new UsageError('$context must be a table');
+			for (key in variant.keys())
+				if (key != "cmake")
+					throw new UsageError('$context has unknown setting "$key" (known: cmake)');
+			var cmake = variant.optionalObject("cmake");
+			if (cmake == null)
+				throw new UsageError('$context requires "cmake"');
+			variants.set(name, parseNativeCMake(cmake.within('$context.cmake')));
+		}
+		return variants;
+	}
+
+	/** `[nativeVariants]`: package names to the variant of each that the project is built with. */
+	static function parseNativeVariantChoices(raw:ManifestObject, path:String):Map<String, String> {
+		var choices:Map<String, String> = [],
+			table = raw.optionalObject("nativeVariants");
+		if (table != null) {
+			var data = table.within('$path nativeVariants');
+			for (name in data.keys())
+				choices.set(name, data.requiredString(name));
+		}
+		return choices;
 	}
 
 	static function parseGenerators(raw:ManifestObject, path:String):Array<GenerateManifest> {
@@ -1542,6 +1610,13 @@ class PackageManifest {
 			resolve(native, ["sources", "includeDirs"]);
 			resolve(Reflect.field(native, "cmake"), ["source", "inputs"]);
 			resolve(Reflect.field(native, "cargo"), ["manifest", "inputs"]);
+			var variants:Dynamic = Reflect.field(native, "variants");
+			if (ManifestSchema.isObject(variants))
+				for (name in Reflect.fields(variants)) {
+					var variant:Dynamic = Reflect.field(variants, name);
+					if (ManifestSchema.isObject(variant))
+						resolve(Reflect.field(variant, "cmake"), ["source", "inputs"]);
+				}
 		}
 		var ffi:Dynamic = Reflect.field(raw, "ffi");
 		if (ManifestSchema.isObject(ffi)) {

@@ -190,6 +190,16 @@ class PackageResolver {
 				ffiProjections:Array<String> = [],
 				ffiImports:Array<ResolvedFfiImport> = [],
 				ffiAudits:Array<ResolvedFfiAudit> = [];
+			var variantName = rootManifest.nativeVariants.get(manifest.packageName);
+			if (variantName != null) {
+				var libraries = manifest.native,
+					variant = libraries == null ? null : libraries.variants.get(variantName);
+				if (libraries == null || variant == null)
+					throw new UsageError('nativeVariants asks for "$variantName" of package "${manifest.packageName}", which has '
+						+ (libraries == null || !libraries.variants.keys().hasNext() ? "no native variants" : "only "
+						+ [for (name in libraries.variants.keys()) '"$name"'].join(", ")));
+				manifest = manifest.withNative(libraries.withVariant(variant));
+			}
 			var native = manifest.native;
 			if (native != null) {
 				var requirePackageNative = requireNativeInputs
@@ -351,6 +361,9 @@ class PackageResolver {
 		var resolvedLockfile = new PackageLockfile(lockEntries);
 		if (locked && lockfile != null)
 			lockfile.validateGraph(resolvedLockfile, repicked);
+		for (name in rootManifest.nativeVariants.keys())
+			if (!nameToManifest.exists(name))
+				throw new UsageError('nativeVariants names package "$name", which the project does not depend on');
 		// Keep a single lock graph across platforms, but give each build only the packages it uses.
 		var all = new ResolvedPackageGraph(ordered), included:Map<String, Bool> = [];
 		function include(resolved:ResolvedPackage):Void {
