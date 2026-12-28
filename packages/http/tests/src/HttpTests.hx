@@ -109,7 +109,7 @@ import std.thread.Thread;
 		server.onRequest(request -> _ = answer(request));
 		var client = HttpClient.create(events, true).unwrap();
 		defer client.dispose();
-		var get = (path:String) -> client.sendAsync(new HttpRequest(HttpMethod.Get,
+		var get = (path:String) -> client.send(new HttpRequest(HttpMethod.Get,
 			'http://127.0.0.1:${server.port}$path'));
 		AsyncRuntime.run(events, async () -> {
 			var first = (await get("/first")).unwrap();
@@ -121,7 +121,7 @@ import std.thread.Thread;
 		});
 		var port = server.port;
 		server.dispose();
-		var refused = AsyncRuntime.run(events, () -> client.sendAsync(new HttpRequest(HttpMethod.Get,
+		var refused = AsyncRuntime.run(events, () -> client.send(new HttpRequest(HttpMethod.Get,
 			'http://127.0.0.1:$port/')));
 		Expect.that(refused.match(Err(Network(ConnectionFailed(_)))), "nobody listens");
 	});
@@ -253,10 +253,7 @@ import std.thread.Thread;
 			});
 			socket.onClose((code, reason) -> {
 				log.push('closed $code $reason ${socket.closed}');
-				Expect.that(switch socket.sendText("late") {
-					case Err(Network(Closed)): true;
-					case _: false;
-				});
+				Expect.that(taken(socket.sendText("late")).match(Err(Network(Closed))));
 			});
 			_ = socket.sendText("welcome");
 		});
@@ -299,7 +296,7 @@ import std.thread.Thread;
 			_ = Expect.throws(() -> _ = socket.close(1005));
 			_ = Expect.throws(() -> _ = socket.close(4000, "é".repeat(62)));
 			Expect.that(socket.close(4000, "bye").isOk());
-			Expect.that(socket.sendText("late").isErr());
+			Expect.that(taken(socket.sendText("late")).isErr());
 		});
 		_ = withWebSocket(events, server, "", client -> {
 			client.expect(0x82, "last");
@@ -340,41 +337,33 @@ import std.thread.Thread;
 		Expect.equal(codes.join(" "), "1009 1007 1002 1006");
 	});
 
-/** A program that sends faster than its client reads is told to wait, and when to go on. */
+/** A program that awaits each message it sends goes no faster than its client reads, after `onRequest` too. */
 @:test function httpServerWebSocketDrains():Void
 	withServer((events, server) -> {
 		var block = Bytes.alloc(65536);
-		var total = 400, sent = 0, waits = 0, drains = 0;
+		var total = 400, sent = 0, waits = 0;
+		async function push(socket:HttpWebSocket):Future<Void> {
+			while (sent < total) {
+				var sending = socket.sendBinary(block);
+				if (!sending.isComplete())
+					waits++;
+				(await sending).unwrap();
+				sent++;
+			}
+			socket.close().unwrap();
+		}
 		server.onRequest(request -> {
 			var options = new HttpWebSocketOptions();
 			options.writeHighWaterBytes = 100000;
-			var socket = request.upgradeWebSocket(options).unwrap();
-			var push = () -> {
-				while (sent < total) {
-					switch socket.sendBinary(block) {
-						case Ok(_): sent++;
-						case Err(Busy):
-							waits++;
-							return;
-						case Err(error):
-							Expect.that(false, error.describe());
-							return;
-					}
-				}
-				_ = socket.close();
-			};
-			socket.onWriteDrain(() -> {
-				drains++;
-				push();
-			});
-			push();
+			_ = push(request.upgradeWebSocket(options).unwrap());
 		});
 		_ = withWebSocket(events, server, "", client -> {
 			for (_ in 0...total)
 				Expect.equal(client.receive(0x82).length, block.length);
 			_ = client.receive(0x88);
 		});
-		Expect.that(waits > 0 && drains == waits, 'waits=$waits drains=$drains');
+		Expect.equal(sent, total);
+		Expect.that(waits > 0, "nothing had to wait");
 	});
 
 /** A request that is no WebSocket handshake can't be upgraded, and is answered as any other. */
@@ -406,7 +395,7 @@ import std.thread.Thread;
 		}));
 		var client = HttpClient.create(events, true).unwrap();
 		defer client.dispose();
-		var get = (path:String) -> client.sendAsync(new HttpRequest(HttpMethod.Get,
+		var get = (path:String) -> client.send(new HttpRequest(HttpMethod.Get,
 			'http://127.0.0.1:${server.port}$path'));
 		var count = 5, started = 0, answered = 0;
 		// Opened by the last of the requests: were they served one after another, none would get past it.
@@ -422,9 +411,9 @@ import std.thread.Thread;
 			await gate.future;
 			Expect.equal(answered, 0);
 			await Timers.delay(5);
-			scoped var socket = (await TcpSocket.connectAsync("127.0.0.1", echo.address.port)).unwrap();
-			(await socket.writeAllAsync(Bytes.ofString(request.path))).unwrap();
-			var echoed = (await socket.readAsync()).unwrap().toString();
+			scoped var socket = (await TcpSocket.connect("127.0.0.1", echo.address.port)).unwrap();
+			(await socket.writeAll(Bytes.ofString(request.path))).unwrap();
+			var echoed = (await socket.read()).unwrap().toString();
 			var leaf = (await get('/leaf?${request.query}')).unwrap().body.toString();
 			answered++;
 			request.respondText(200, '$echoed $leaf').unwrap();
@@ -498,8 +487,8 @@ import std.thread.Thread;
 			late.complete();
 		});
 		AsyncRuntime.run(events, async () -> {
-			var client = (await TcpSocket.connectAsync("127.0.0.1", server.port)).unwrap();
-			(await client.writeAllAsync(Bytes.ofString("GET / HTTP/1.1\r\nHost: h\r\nX-Kept: kept\r\n\r\n"))).unwrap();
+			var client = (await TcpSocket.connect("127.0.0.1", server.port)).unwrap();
+			(await client.writeAll(Bytes.ofString("GET / HTTP/1.1\r\nHost: h\r\nX-Kept: kept\r\n\r\n"))).unwrap();
 			await Timers.delay(20);
 			client.dispose();
 			await late.future;
@@ -511,21 +500,21 @@ import std.thread.Thread;
 @:test function httpServerWebSocketAsync():Void
 	withServer((events, server) -> {
 		var log:Array<String> = [];
-		server.onWebSocketAsync("/socket", async socket -> {
+		server.onWebSocket("/socket", async socket -> {
 			log.push(socket.request.headerValue("X-Name") ?? "absent");
 			// The client sends its first messages meanwhile.
 			await Timers.delay(30);
 			while (true) {
-				switch (await socket.receiveAsync()).unwrap() {
+				switch (await socket.receive()).unwrap() {
 					case null: break;
 					case Text("last"): log.push("last");
-					case Text(text): (await socket.sendTextAsync('$text!')).unwrap();
-					case Binary(bytes): (await socket.sendBinaryAsync(bytes)).unwrap();
+					case Text(text): (await socket.sendText('$text!')).unwrap();
+					case Binary(bytes): (await socket.sendBinary(bytes)).unwrap();
 				}
 			}
 			log.push('${socket.closeCode} ${socket.closeReason}');
-			Expect.that((await socket.receiveAsync()).unwrap() == null);
-			Expect.that((await socket.sendTextAsync("late")).match(Err(Network(Closed))));
+			Expect.that((await socket.receive()).unwrap() == null);
+			Expect.that((await socket.sendText("late")).match(Err(Network(Closed))));
 		});
 		AsyncRuntime.run(events, async () -> {
 			var head = await onWebSocket(server, "X-Name: ana\r\n", client -> {
@@ -563,9 +552,9 @@ import std.thread.Thread;
 	withServer((events, server) -> {
 		var ends:Array<String> = [], failures = 0;
 		server.onError((_, _) -> failures++);
-		server.onWebSocketAsync("/socket", async socket -> {
+		server.onWebSocket("/socket", async socket -> {
 			while (true) {
-				switch await socket.receiveAsync() {
+				switch await socket.receive() {
 					case Ok(Text("return")): return;
 					case Ok(Text("throw")): throw new Exception("asked to");
 					case Ok(null):
@@ -594,7 +583,7 @@ import std.thread.Thread;
 		});
 		Expect.equal(ends.join(", "), "failed 1006, failed 1002");
 		// A subprotocol that the client does not offer.
-		server.onWebSocketAsync("/socket", _ -> Future.resolvedVoid(), new HttpWebSocketOptions("chat"));
+		server.onWebSocket("/socket", _ -> Future.resolvedVoid(), new HttpWebSocketOptions("chat"));
 		var refused = exchangeRaw(events, server,
 			Bytes.ofString("GET /socket HTTP/1.1\r\nHost: h\r\nUpgrade: websocket\r\n"
 			+ "Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"));
@@ -609,11 +598,11 @@ import std.thread.Thread;
 		var options = new HttpWebSocketOptions();
 		options.receiveHighWaterBytes = 100000;
 		var ended = new Promise<Void>();
-		server.onWebSocketAsync("/socket", async socket -> {
+		server.onWebSocket("/socket", async socket -> {
 			await Timers.delay(100);
 			most = sent;
 			for (index in 0...total >> 1) {
-				switch (await socket.receiveAsync()).unwrap() {
+				switch (await socket.receive()).unwrap() {
 					case Binary(bytes) if (bytes.length == size && bytes.get(0) == index & 0xff): received++;
 					case other: Expect.that(false, 'message $index: $other');
 				}
@@ -641,7 +630,7 @@ import std.thread.Thread;
 		Expect.that(most < total, "the client did not have to wait");
 	});
 
-/** `sendBinaryAsync` waits for a client that reads slowly, and keeps the order of calls that were not awaited. */
+/** `sendBinary` waits for a client that reads slowly, and keeps the order of calls that were not awaited. */
 @:test function httpServerWebSocketAsyncDrains():Void
 	withServer((events, server) -> {
 		var total = 300, waits = 0, cancelled = false;
@@ -653,12 +642,12 @@ import std.thread.Thread;
 			for (index in 0...total) {
 				var block = Bytes.alloc(65536);
 				block.set(0, index & 0xff);
-				var one = socket.sendBinaryAsync(block);
+				var one = socket.sendBinary(block);
 				if (!one.isComplete())
 					waits++;
 				sending.push(one);
 			}
-			var dropped = socket.sendTextAsync("never sent");
+			var dropped = socket.sendText("never sent");
 			cancelled = dropped.cancel();
 			for (one in await Future.all(sending))
 				one.unwrap();
@@ -671,6 +660,13 @@ import std.thread.Thread;
 		});
 		Expect.that(waits > 0 && cancelled, 'waits=$waits cancelled=$cancelled');
 	});
+
+/** What a send that had not to wait answered. */
+function taken(sending:Future<Result<Void, NativeKitError>>):Result<Void, NativeKitError>
+	return switch sending.outcome {
+		case Success(result): result;
+		case other: throw new Exception('the send is not over: $other');
+	};
 
 function closeBody(code:Int, reason:String):Bytes {
 	var text = Bytes.ofString(reason), body = Bytes.alloc(2 + text.length);
@@ -859,7 +855,7 @@ private class HttpLoopback {
 			request.body = Bytes.ofString('{"ticket":true}');
 			request.timeoutSeconds = 3;
 			request.maxResponseBytes = 4096;
-			var buffered = client.send(request);
+			var buffered = client.exchange(request);
 			var headersOk = false, completeOk = false;
 			buffered.response.onComplete(outcome -> switch outcome {
 				case Success(Ok(response)): headersOk = response.statusCode == 201 && response.body.length == 0;
@@ -880,7 +876,9 @@ private class HttpLoopback {
 			await(events, buffered);
 
 			request.streaming = true;
-			var streamed = client.send(request);
+			// Its body would be lost: only an exchange gives it.
+			_ = Expect.throws(() -> _ = client.send(request));
+			var streamed = client.exchange(request);
 			var body = new StringBuilder();
 			streamed.onData(piece -> body.append(piece.toString()));
 			var streamOk = false;
@@ -981,7 +979,7 @@ private class HttpServerSmoke {
 			// 1) Basic GET + query + header
 			var getReq = new HttpRequest(HttpMethod.Get, '$baseUrl/ping?v=42').header("X-Probe", "ok");
 			getReq.timeoutSeconds = 5;
-			var getEx = client.send(getReq);
+			var getEx = client.exchange(getReq);
 			var getOk = false;
 			getEx.complete.onComplete(outcome -> switch outcome {
 				case Success(Ok(resp)): getOk = resp.statusCode == 200 && resp.body.toString() == "pong:v=42:ok";
@@ -1000,7 +998,7 @@ private class HttpServerSmoke {
 			var postReq = new HttpRequest(HttpMethod.Post, '$baseUrl/upload');
 			postReq.body = uploadBytes;
 			postReq.timeoutSeconds = 5;
-			var postEx = client.send(postReq);
+			var postEx = client.exchange(postReq);
 			var uploadOk = false;
 			postEx.complete.onComplete(outcome -> switch outcome {
 				case Success(Ok(resp)):
@@ -1012,7 +1010,7 @@ private class HttpServerSmoke {
 			// 3) Zero-copy Range file response (206 Partial Content)
 			var rangeReq = new HttpRequest(HttpMethod.Get, '$baseUrl/file').header("Range", "bytes=1024-3071");
 			rangeReq.timeoutSeconds = 5;
-			var rangeEx = client.send(rangeReq);
+			var rangeEx = client.exchange(rangeReq);
 			var rangeOk = false;
 			rangeEx.complete.onComplete(outcome -> switch outcome {
 				case Success(Ok(resp)):
@@ -1033,7 +1031,7 @@ private class HttpServerSmoke {
 			// 4) SSE streamed response
 			var sseReq = new HttpRequest(HttpMethod.Get, '$baseUrl/sse');
 			sseReq.timeoutSeconds = 5;
-			var sseEx = client.send(sseReq);
+			var sseEx = client.exchange(sseReq);
 			var sseOk = false;
 			sseEx.complete.onComplete(outcome -> switch outcome {
 				case Success(Ok(resp)):

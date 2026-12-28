@@ -12,7 +12,7 @@ import std.async.Promise;
 import std.bytes.Bytes;
 
 /**
- * One HTTP request in flight (`HttpClient.send`). `response` settles when the status and headers arrive, and
+ * One HTTP request in flight (`HttpClient.exchange`). `response` settles when the status and headers arrive, and
  * `complete` when the request ends: with the whole body, or, for a streaming request, after the last of it reached
  * `onData`. A failure settles both with its `NativeKitError`; a cancelled request settles them `Cancelled`.
  */

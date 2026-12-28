@@ -98,12 +98,13 @@ function echo(events:EventPump):Void {
 
 - `TcpServer.listen` and `IpcServer.listen` listen, and give each connection to `onConnection`. `TcpSocket.connect` and
   `IpcPipe.connect` answer a `Future` of one. An `IpcPipe` is a Unix domain socket, or a named pipe on Windows.
-- A connection gives what arrives to `onData`, or leaves it to be taken with `read` when `onReadable` says so. `onEnd` is
-  the end of what the peer sends, and `onClose` of the connection, with what broke it or null.
+- A connection gives what arrives to `onData`. `onEnd` is the end of what the peer sends, and `onClose` of the connection,
+  with what broke it or null.
 - What is not read stays with NativeKit up to `readHighWaterBytes`; then its peer has to wait. `write` takes all bytes or
   none: `Err(Busy)` says that `writeHighWaterBytes` wait already, and `onWriteDrain` when to go on.
 - `UdpSocket.open`, `send` and `onMessage` exchange datagrams; `joinGroup` and `setBroadcast` reach many at once.
 - `Dns.resolve` answers a `Future` of a name's addresses.
+- What answers a `Future` without being given a pump uses the thread's own, `EventPump.current()`.
 
 Failures are `NativeKitError`s. Everything open closes with the runtime.
 
@@ -124,10 +125,10 @@ import std.bytes.Bytes;
 async function echo(peer:TcpSocket):Future<Void> {
 	scoped var socket = peer;
 	while (true) {
-		final bytes = (await socket.readAsync()).unwrap();
+		final bytes = (await socket.read()).unwrap();
 		if (bytes.length == 0)
 			break;
-		(await socket.writeAllAsync(bytes)).unwrap();
+		(await socket.writeAll(bytes)).unwrap();
 	}
 	socket.shutdown().unwrap();
 }
@@ -137,29 +138,29 @@ function main():Void {
 	defer runtime.dispose();
 	AsyncRuntime.run(runtime.events, async () -> {
 		scoped var server = TcpServer.listen(runtime.events).unwrap();
-		final accepting = server.acceptAsync();
-		scoped var client = (await TcpSocket.connectAsync("127.0.0.1", server.address.port)).unwrap();
+		final accepting = server.accept();
+		scoped var client = (await TcpSocket.connect("127.0.0.1", server.address.port)).unwrap();
 		final echoing = echo((await accepting).unwrap());
-		(await client.writeAllAsync(Bytes.ofString("hello"))).unwrap();
-		println((await client.readAsync()).unwrap().toString());
+		(await client.writeAll(Bytes.ofString("hello"))).unwrap();
+		println((await client.read()).unwrap().toString());
 		client.shutdown().unwrap();
 		await echoing;
 	});
 }
 ```
 
-- `TcpSocket.connectAsync`, `Dns.resolveAsync` (addresses as text) and `HttpClient.sendAsync` (`send(request).complete`)
-  start something; the first two use the thread's own pump, `EventPump.current()`.
-- `readAsync` answers the next bytes, none at the end of what the peer sends. `writeAllAsync` waits for room where `write`
-  answers `Err(Busy)`. `TcpServer.acceptAsync` answers the next connection. Each goes in place of the handler that does the
-  same, one call at a time, except that writes queue.
-- A connection read with `readAsync` is released with `dispose`, or `scoped`.
+- `TcpServer.accept` answers the next connection, in place of `onConnection`, and `read` the next bytes, in place of
+  `onData`: none at the end of what the peer sends. One call at a time.
+- `writeAll` waits for room where `write` answers `Err(Busy)`. Calls in progress send in order.
+- A connection read with `read` is released with `dispose`, or `scoped`.
+- `HttpClient.send` (`haxeon-http`) answers the whole response to a request. `HttpClient.exchange` answers the request in
+  flight, an `HttpExchange`: its `response` settles with the headers, and `onData` gets the pieces of a streaming body.
 - `AsyncRuntime.run` answers the value of work that has one.
 - The work can name `runtime` because it is no `scoped` binding, which no closure may capture.
 
 ### An HTTP server with `await`
 
-`HttpServer.onRequestAsync` (`haxeon-http`) takes a handler that can `await` before it answers, and `onWebSocketAsync` one
+`HttpServer.onRequestAsync` (`haxeon-http`) takes a handler that can `await` before it answers, and `onWebSocket` one
 for the WebSockets of a path. The server goes on with other requests meanwhile, all on the thread that polls:
 
 ```haxe ignore
@@ -175,10 +176,10 @@ import std.async.Timers;
 /** Answers each message of a client, until it closes the connection. */
 async function chat(socket:HttpWebSocket):Future<Void> {
 	while (true) {
-		switch (await socket.receiveAsync()).unwrap() {
+		switch (await socket.receive()).unwrap() {
 			case null: return;
-			case Text(text): (await socket.sendTextAsync('you said $text')).unwrap();
-			case Binary(bytes): (await socket.sendBinaryAsync(bytes)).unwrap();
+			case Text(text): (await socket.sendText('you said $text')).unwrap();
+			case Binary(bytes): (await socket.sendBinary(bytes)).unwrap();
 		}
 	}
 }
@@ -189,7 +190,7 @@ function main():Void {
 	AsyncRuntime.run(runtime.events, async () -> {
 		final server = HttpServer.start(runtime.events, new HttpServerOptions("127.0.0.1", 8080)).unwrap();
 		final stopped = new Promise<Void>();
-		server.onWebSocketAsync("/chat", chat);
+		server.onWebSocket("/chat", chat);
 		server.onRequestAsync(async request -> {
 			await Timers.delay(100);
 			_ = request.respondText(200, 'Hello from ${request.path}');
@@ -206,10 +207,11 @@ function main():Void {
   without it.
 - A client can leave while a handler waits. Answering it is then `Err(Network(Closed))`, and `HttpServerRequest.onClose`
   tells of it at once. The handler is not cancelled.
-- `receiveAsync` answers messages in order, those that came while the handler was busy too, and null once the connection was
+- `receive` answers messages in order, those that came while the handler was busy too, and null once the connection was
   closed in order. A client that sends faster than they are received has to wait, from
-  `HttpWebSocketOptions.receiveHighWaterBytes` on. `sendTextAsync` and `sendBinaryAsync` wait where `sendText` answers
-  `Err(Busy)`. The connection is closed when the handler ends.
+  `HttpWebSocketOptions.receiveHighWaterBytes` on. `sendText` and `sendBinary` send at once while there is room, and else
+  wait for the client to read: a future that is not complete can be cancelled to drop its message. The connection is closed
+  when the handler ends.
 - `HttpWebSocket.request` has the request's headers and query. A server that trusts cookies has to check `Origin` before it
   accepts: call `request.upgradeWebSocket` in `onRequestAsync` instead.
 

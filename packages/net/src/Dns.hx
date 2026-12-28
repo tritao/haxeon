@@ -2,7 +2,6 @@ package haxeon.net;
 
 import haxeon.platform.NativeKitError;
 import haxeon.platform.NativeKitStatus;
-import haxeon.platform.event.EventPump;
 import haxeon.platform.interop.DisposalRegistration;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitIo;
@@ -19,12 +18,13 @@ class Dns {
 
 	/**
 	 * The addresses of `host`, as the system finds them (its hosts file, DNS), with `port` for a socket to use. A name
-	 * without any is `Err(Network(HostNotFound))`; an address is itself. The future settles in `EventPump.poll`. Cancelling
-	 * it settles it, though the system's own lookup may go on for a while, which the runtime's shutdown waits for.
+	 * without any is `Err(Network(HostNotFound))`; an address is itself. The future settles as this thread's event pump
+	 * (`EventPump.current`) polls; without a pump this throws. Cancelling it settles it, though the system's own lookup may
+	 * go on for a while, which the runtime's shutdown waits for.
 	 */
-	public static function resolve(events:EventPump, host:String, port:Int = 0,
+	public static function resolve(host:String, port:Int = 0,
 			family:AddressFamily = Any):Future<Result<Array<NetAddress>, NativeKitError>> {
-		IoRouter.requirePump(events, "Dns.resolve");
+		var events = IoRouter.currentPump("Dns.resolve");
 		NetAddress.checkPort(port, "Dns.resolve");
 		IoRouter.install(events);
 		var started = NativeKitIo.nk_dns_resolve(host, switch family {
@@ -46,19 +46,6 @@ class Dns {
 		});
 		lookups.set('$request', Lookup(promise, registration, port));
 		return promise.future;
-	}
-
-	/**
-	 * The addresses of `host` as text, looked up as `resolve` does through this thread's event pump (`EventPump.current`),
-	 * for `await`. Throws where there is no pump.
-	 */
-	public static async function resolveAsync(host:String,
-			family:AddressFamily = Any):Future<Result<Array<String>, NativeKitError>> {
-		final found = await resolve(IoRouter.currentPump("Dns.resolveAsync"), host, 0, family);
-		return switch found {
-			case Ok(addresses): Ok([for (address in addresses) address.host()]);
-			case Err(error): Err(error);
-		};
 	}
 
 	/** Copies the addresses of a finished lookup, before the pump releases its event, and answers how to deliver them. */

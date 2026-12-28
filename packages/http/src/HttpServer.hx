@@ -21,7 +21,7 @@ import std.log.Logger;
 /**
  * NativeKit's HTTP/1.1 server built on a private libuv I/O loop and llhttp (ADR 0020).
  * Incoming requests are delivered through `events.poll()` to the registered `onRequest` handler, or with `await` to the
- * `onRequestAsync` and `onWebSocketAsync` ones.
+ * `onRequestAsync` and `onWebSocket` ones.
  */
 class HttpServer implements Disposable {
 	static final activeServers:Map<Int, HttpServer> = [];
@@ -36,7 +36,7 @@ class HttpServer implements Disposable {
 
 	final shutdown:DisposalRegistration;
 	var requestHandler:Null<(HttpServerRequest) -> Void> = null;
-	/** What `onWebSocketAsync` registered, by path; null without any. */
+	/** What `onWebSocket` registered, by path; null without any. */
 	var webSocketRoutes:Null<Map<String, (HttpServerRequest) -> Void>> = null;
 	var errorHandler:Null<(HttpServerRequest, Exception) -> Void> = null;
 	var disposed = false;
@@ -70,7 +70,11 @@ class HttpServer implements Disposable {
 		});
 	}
 
-	/** Sets the callback invoked for each incoming HTTP request. */
+	/**
+	 * Sets the callback for each incoming HTTP request, which it answers before it returns or gives to what will. This is the
+	 * fast path: nothing is made for a request but the request, and what `handler` throws comes out of `EventPump.poll`. An
+	 * `async` function belongs to `onRequestAsync`: here nothing would answer the request when it fails.
+	 */
 	public function onRequest(escaping handler:(HttpServerRequest) -> Void):Void {
 		ensureLive();
 		requestHandler = handler;
@@ -98,7 +102,7 @@ class HttpServer implements Disposable {
 	 * A page of any site can open a WebSocket with the user's cookies. A server that trusts those has to check the `Origin`
 	 * header first: do that in `onRequestAsync`, and call `HttpServerRequest.upgradeWebSocket` there.
 	 */
-	public function onWebSocketAsync(path:String, escaping handler:(HttpWebSocket) -> Future<Void>,
+	public function onWebSocket(path:String, escaping handler:(HttpWebSocket) -> Future<Void>,
 			?options:HttpWebSocketOptions):Void {
 		ensureLive();
 		var routes = webSocketRoutes ?? (webSocketRoutes = []);
@@ -106,7 +110,7 @@ class HttpServer implements Disposable {
 	}
 
 	/**
-	 * Sets the callback for what the handlers of `onRequestAsync` and `onWebSocketAsync` throw, called once the request was
+	 * Sets the callback for what the handlers of `onRequestAsync` and `onWebSocket` throw, called once the request was
 	 * ended. Without one, it is logged as an error (`std.log`).
 	 */
 	public function onError(escaping handler:(HttpServerRequest, Exception) -> Void):Void {

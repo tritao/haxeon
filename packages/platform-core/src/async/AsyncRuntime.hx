@@ -11,7 +11,7 @@ import std.async.Future;
  * final runtime = Runtime.startHeadless();
  * defer runtime.dispose();
  * AsyncRuntime.run(runtime.events, async () -> {
- * 	println(await Dns.resolveAsync("example.com"));
+ * 	println((await Dns.resolve("example.com")).unwrap());
  * });
  * ```
  */

@@ -15,14 +15,16 @@ import std.bytes.Bytes;
 import std.collections.Deque;
 
 /**
- * A client's WebSocket (RFC 6455), from `HttpServerRequest.upgradeWebSocket`. Its handlers run in `EventPump.poll`, as the
- * request's do; set `onMessage` before the handler that upgraded the request returns, for messages without a handler are
- * dropped. Sending works from any thread. NativeKit answers Pings and the client's Close by itself.
+ * A client's WebSocket (RFC 6455), from `HttpServer.onWebSocket` or `HttpServerRequest.upgradeWebSocket`. `receive`,
+ * `sendText` and `sendBinary` answer futures, which settle as the event pump polls; use them on the thread that does.
+ * NativeKit answers Pings and the client's Close by itself.
  *
- * With `await`, `receiveAsync`, `sendTextAsync` and `sendBinaryAsync` take the place of handlers, on the thread that polls.
- * Messages then wait until they are received. NativeKit stops reading the client when
+ * Messages wait until they are received. NativeKit stops reading the client when
  * `HttpWebSocketOptions.receiveHighWaterBytes` of them do, so a program that receives slowly slows its client instead of
  * filling memory; it also hears of the client's Close only once it received what came before.
+ *
+ * A program that would rather be called gives `onMessage` a handler in place of `receive`. After `HttpServer.onRequest`, set
+ * it, or call `receive`, before the handler that upgraded the request returns: messages for neither are dropped.
  */
 class HttpWebSocket {
 	/** Whether the connection ended. */
@@ -38,19 +40,18 @@ class HttpWebSocket {
 	public final request:HttpServerRequest;
 
 	var messageHandler:Null<(Bytes, Bool) -> Void> = null;
-	var drainHandler:Null<() -> Void> = null;
 	var closeHandler:Null<(Int, String) -> Void> = null;
 
-	/** Whether messages without a handler wait for `receiveAsync`, rather than being dropped. */
+	/** Whether messages without a handler wait for `receive`, rather than being dropped. */
 	var keeping:Bool;
 	/**
 	 * Copies of the events of the messages that wait. They are decoded only when received, for that is what tells NativeKit
 	 * that a message no longer waits.
 	 */
 	final waiting = Deque<Event>();
-	/** The `receiveAsync` that waits for a message. */
+	/** The `receive` that waits for a message. */
 	var pendingReceive:Null<Promise<Result<Null<HttpWebSocketMessage>, NativeKitError>>> = null;
-	/** The `sendTextAsync` and `sendBinaryAsync` calls that wait for room, in order. */
+	/** The `sendText` and `sendBinary` calls that wait for room, in order. */
 	final pendingSends:Array<PendingSend> = [];
 	/** What broke the connection, once it is closed. */
 	var failure:Null<NativeKitError> = null;
@@ -62,8 +63,8 @@ class HttpWebSocket {
 	}
 
 	/**
-	 * Registers `handler(bytes, isText)` for each whole message, starting with those that wait for `receiveAsync`. A text's
-	 * bytes are valid UTF-8.
+	 * Registers `handler(bytes, isText)` for each whole message, starting with those that wait for `receive`. A text's bytes
+	 * are valid UTF-8.
 	 */
 	public function onMessage(escaping handler:(Bytes, Bool) -> Void):Void {
 		messageHandler = handler;
@@ -78,17 +79,17 @@ class HttpWebSocket {
 	}
 
 	/**
-	 * The client's next message, for `await`, in the order they came. Null says that the connection was closed in order, by
-	 * either side: `closeCode` and `closeReason` say how. One that was lost or broke the protocol is an `Err`.
+	 * The client's next message, in the order they came. Null says that the connection was closed in order, by either side:
+	 * `closeCode` and `closeReason` say how. One that was lost or broke the protocol is an `Err`.
 	 *
 	 * Messages that come between two calls wait. Those that come before the first one do too when `HttpServer.onRequestAsync`
-	 * or `onWebSocketAsync` gave the request; after `onRequest`, call this before the handler returns. One call at a time, and
+	 * or `onWebSocket` gave the request; after `onRequest`, call this before the handler returns. One call at a time, and
 	 * not beside `onMessage`. Cancelling it loses no message.
 	 */
-	public function receiveAsync():Future<Result<Null<HttpWebSocketMessage>, NativeKitError>> {
+	public function receive():Future<Result<Null<HttpWebSocketMessage>, NativeKitError>> {
 		if (messageHandler != null || pendingReceive != null) {
-			throw BindingError.invalidState("HttpWebSocket.receiveAsync",
-				"Messages go to onMessage or to one receiveAsync at a time");
+			throw BindingError.invalidState("HttpWebSocket.receive",
+				"Messages go to onMessage or to one receive at a time");
 		}
 		keeping = true;
 		var next = nextReceived();
@@ -108,20 +109,20 @@ class HttpWebSocket {
 	}
 
 	/**
-	 * Sends a text message, for `await`: where `sendText` answers `Err(Busy)`, this waits for room. It settles when the
-	 * message was taken to be sent, not when it arrived, so awaiting each call slows a program down to its client. Calls in
-	 * progress send in order. Cancelling one that waits sends nothing. Await it before `close`.
+	 * Sends a text message, at once if there is room: the future is then complete already. Else, with
+	 * `HttpWebSocketOptions.writeHighWaterBytes` still to be sent, it waits for the client to read. It settles when the message
+	 * was taken to be sent, not when it arrived, so awaiting each call slows a program down to its client. Await it before
+	 * `close`.
+	 *
+	 * Calls in progress send in order, and hold their messages in memory. To drop a message rather than wait, cancel a future
+	 * that is not complete: nothing of it is sent.
 	 */
-	public function sendTextAsync(text:String):Future<Result<Void, NativeKitError>>
-		return sendAsync(HttpServerWsOpcode.Text, Bytes.ofString(text), "HttpWebSocket.sendTextAsync");
+	public function sendText(text:String):Future<Result<Void, NativeKitError>>
+		return send(HttpServerWsOpcode.Text, Bytes.ofString(text), "HttpWebSocket.sendText");
 
-	/** Sends a binary message, for `await`; otherwise as `sendTextAsync`. */
-	public function sendBinaryAsync(bytes:Bytes):Future<Result<Void, NativeKitError>>
-		return sendAsync(HttpServerWsOpcode.Binary, bytes, "HttpWebSocket.sendBinaryAsync");
-
-	/** Registers `handler` to fire when sending is possible again after it answered `Err(Busy)`. */
-	public function onWriteDrain(escaping handler:() -> Void):Void
-		drainHandler = handler;
+	/** Sends a binary message; otherwise as `sendText`. */
+	public function sendBinary(bytes:Bytes):Future<Result<Void, NativeKitError>>
+		return send(HttpServerWsOpcode.Binary, bytes, "HttpWebSocket.sendBinary");
 
 	/**
 	 * Registers `handler(code, reason)` for the end of the connection. The code is the client's, `1005` when it gave none,
@@ -130,14 +131,6 @@ class HttpWebSocket {
 	 */
 	public function onClose(escaping handler:(Int, String) -> Void):Void
 		closeHandler = handler;
-
-	/** Sends a text message. `Err(Busy)` says it was not queued because the client reads too slowly: see `onWriteDrain`. */
-	public function sendText(text:String):Result<Void, NativeKitError>
-		return send(HttpServerWsOpcode.Text, Bytes.ofString(text), "HttpWebSocket.sendText");
-
-	/** Sends a binary message; otherwise as `sendText`. */
-	public function sendBinary(bytes:Bytes):Result<Void, NativeKitError>
-		return send(HttpServerWsOpcode.Binary, bytes, "HttpWebSocket.sendBinary");
 
 	/** Sends a Ping with up to 125 bytes. Its Pong is not reported; `HttpWebSocketOptions.pingIntervalMs` finds lost clients. */
 	public function ping(?bytes:Bytes):Result<Void, NativeKitError>
@@ -152,7 +145,7 @@ class HttpWebSocket {
 		return answer(NativeKitNet.nk_http_server_ws_close(handle, code, Bytes.ofString(reason)),
 			"HttpWebSocket.close");
 
-	function send(opcode:HttpServerWsOpcode, bytes:Bytes, operation:String):Result<Void, NativeKitError>
+	function trySend(opcode:HttpServerWsOpcode, bytes:Bytes, operation:String):Result<Void, NativeKitError>
 		return answer(NativeKitNet.nk_http_server_ws_send(handle, opcode, bytes), operation);
 
 	/** The handle ends with the connection, maybe before the program hears of it: that too is a closed connection. */
@@ -164,14 +157,14 @@ class HttpWebSocket {
 			case _: Err(NativeKitStatus.error(status, operation, NativeKit.nk_last_error()));
 		};
 
-	function sendAsync(opcode:HttpServerWsOpcode, bytes:Bytes,
+	function send(opcode:HttpServerWsOpcode, bytes:Bytes,
 			operation:String):Future<Result<Void, NativeKitError>> {
 		if (pendingSends.length == 0) {
-			var sent = send(opcode, bytes, operation);
+			var sent = trySend(opcode, bytes, operation);
 			if (!sent.match(Err(Busy)))
 				return Future.resolved(sent);
 		}
-		var pending = PendingSend(() -> send(opcode, bytes, operation));
+		var pending = PendingSend(() -> trySend(opcode, bytes, operation));
 		var forget = () -> _ = pendingSends.remove(pending);
 		pending.promise.setControls(() -> {
 			forget();
@@ -181,7 +174,7 @@ class HttpWebSocket {
 		return pending.promise.future;
 	}
 
-	/** Whether a message that comes now is to be kept for `receiveAsync`. */
+	/** Whether a message that comes now is to be kept for `receive`. */
 	internal function keepsMessages():Bool
 		return keeping && messageHandler == null;
 
@@ -206,7 +199,7 @@ class HttpWebSocket {
 		return Ok(decoded.out_message.get_opcode() == HttpServerWsOpcode.Text ? Text(bytes.toString()) : Binary(bytes));
 	}
 
-	/** What there is for `receiveAsync`, or null for nothing yet. */
+	/** What there is for `receive`, or null for nothing yet. */
 	function nextReceived():Null<Result<Null<HttpWebSocketMessage>, NativeKitError>> {
 		var message = takeWaiting();
 		if (message != null) {
@@ -221,7 +214,7 @@ class HttpWebSocket {
 		return error == null ? Ok(null) : Err(error);
 	}
 
-	/** Gives the `receiveAsync` in progress what there is for it. */
+	/** Gives the `receive` in progress what there is for it. */
 	internal function settleReceive():Void {
 		var receiving = pendingReceive;
 		if (receiving == null)
@@ -245,7 +238,7 @@ class HttpWebSocket {
 		if (messageHandler != null)
 			messageHandler(bytes, isText);
 
-	/** Room to send: for the calls that wait first, then for the program. */
+	/** Room to send, for the calls that wait. */
 	internal function notifyDrain():Void {
 		var thrown:Null<Exception> = null;
 		while (pendingSends.length > 0) {
@@ -258,8 +251,6 @@ class HttpWebSocket {
 				thrown = thrown ?? error;
 			}
 		}
-		if (pendingSends.length == 0 && drainHandler != null)
-			drainHandler();
 		if (thrown != null)
 			throw thrown;
 	}
@@ -287,7 +278,7 @@ class HttpWebSocket {
 	}
 }
 
-/** One `sendTextAsync` or `sendBinaryAsync` that waits. */
+/** One `sendText` or `sendBinary` that waits. */
 private class PendingSend {
 	public final promise = Promise<Result<Void, NativeKitError>>();
 

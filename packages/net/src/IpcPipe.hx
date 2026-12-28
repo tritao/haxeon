@@ -20,12 +20,12 @@ class IpcPipe extends StreamSocket {
 		super(events, owned.rawValue);
 
 	/**
-	 * Connects to the `IpcServer` at `path`. The future settles in `EventPump.poll`, with `NotFound` or a failed connection
-	 * where nobody listens; cancelling it gives up.
+	 * Connects to the `IpcServer` at `path`. The future settles as this thread's event pump (`EventPump.current`) polls, with
+	 * `NotFound` or a failed connection where nobody listens; without a pump this throws. Cancelling it gives up.
 	 */
-	public static function connect(events:EventPump, path:String,
+	public static function connect(path:String,
 			?options:IpcConnectOptions):Future<Result<IpcPipe, NativeKitError>> {
-		IoRouter.requirePump(events, "IpcPipe.connect");
+		var events = IoRouter.currentPump("IpcPipe.connect");
 		var created = NativeKitIo.nk_pipe_connect((options ?? IpcConnectOptions()).nativeValue(path));
 		return switch NativeKitStatus.made(created.status, "IpcPipe.connect", NativeKit.nk_last_error(),
 			() -> IpcPipe(events, created.out_pipe)) {

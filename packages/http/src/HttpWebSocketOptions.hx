@@ -13,7 +13,7 @@ class HttpWebSocketOptions {
 	/** The largest message accepted, over all its fragments (`0` is 1 MiB). A larger one closes the connection with `1009`. */
 	public var maxMessageBytes:Int64 = 0;
 
-	/** Pending bytes at which sending answers `Err(Busy)` (`0` uses the server's `responseHighWaterBytes`). */
+	/** Bytes still to be sent at which sending waits for the client to read (`0` uses the server's `responseHighWaterBytes`). */
 	public var writeHighWaterBytes:Int64 = 0;
 
 	/** Received bytes waiting for `EventPump.poll` at which the client is no longer read (`0` is 256 KiB). */

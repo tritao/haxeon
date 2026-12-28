@@ -23,12 +23,13 @@ class TcpSocket extends StreamSocket {
 		super(events, owned.rawValue);
 
 	/**
-	 * Connects to `host`, a name or an address, whose addresses are tried in turn. The future settles in `EventPump.poll`;
-	 * cancelling it gives up. A `port` outside 0 to 65535 throws.
+	 * Connects to `host`, a name or an address, whose addresses are tried in turn. The future settles as this thread's event
+	 * pump (`EventPump.current`) polls; without a pump this throws, as it does for a `port` outside 0 to 65535. Cancelling it
+	 * gives up. Dispose of the socket at the end, unless `onData` reads it.
 	 */
-	public static function connect(events:EventPump, host:String, port:Int,
+	public static function connect(host:String, port:Int,
 			?options:TcpConnectOptions):Future<Result<TcpSocket, NativeKitError>> {
-		IoRouter.requirePump(events, "TcpSocket.connect");
+		var events = IoRouter.currentPump("TcpSocket.connect");
 		var created = NativeKitIo.nk_tcp_connect((options ?? TcpConnectOptions()).nativeValue(host, port));
 		return switch NativeKitStatus.made(created.status, "TcpSocket.connect", NativeKit.nk_last_error(),
 			() -> TcpSocket(events, created.out_tcp)) {
@@ -36,14 +37,6 @@ class TcpSocket extends StreamSocket {
 				case Err(error): Future.resolved(Err(error));
 			};
 	}
-
-	/**
-	 * Connects as `connect` does, through this thread's event pump (`EventPump.current`), for `await`. Throws where there is
-	 * no pump. Dispose of the socket at the end, unless `onData` reads it.
-	 */
-	public static function connectAsync(host:String, port:Int,
-			?options:TcpConnectOptions):Future<Result<TcpSocket, NativeKitError>>
-		return connect(IoRouter.currentPump("TcpSocket.connectAsync"), host, port, options);
 
 	/** Whether small writes are sent at once (`TCP_NODELAY`), as they are by default, or may wait to be joined. */
 	public function setNoDelay(enabled:Bool):Result<Void, NativeKitError>

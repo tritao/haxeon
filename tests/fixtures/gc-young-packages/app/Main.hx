@@ -62,8 +62,7 @@ class Main {
 				.header("X-Round", '$round');
 			request.timeoutSeconds = 10;
 			var text:Null<String> = null, failure:Null<String> = null;
-			final exchange = client.send(request);
-			exchange.complete.onComplete(outcome -> switch outcome {
+			client.send(request).onComplete(outcome -> switch outcome {
 				case Success(Ok(response)): text = response.body.toString();
 				case other: failure = '$other';
 			});

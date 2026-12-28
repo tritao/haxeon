@@ -39,7 +39,7 @@ class NativeKitHttpTransport implements HttpTransport implements std.Disposable 
 				outgoing.header(field.name, field.value);
 			outgoing.body = Bytes.ofString(request.body);
 			outgoing.streaming = true;
-			return NativeKitStreamRequest(client.send(outgoing), sink);
+			return NativeKitStreamRequest(client.exchange(outgoing), sink);
 		} catch (error:Exception) {
 			return NativeKitStreamRequest.deferredFailure(events, sink, "Could not start the HTTP request: " + error);
 		}

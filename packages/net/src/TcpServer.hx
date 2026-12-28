@@ -12,7 +12,7 @@ import nativekit.ffi.NativeKitTypes.Result as NativeResult;
 import std.async.Future;
 import std.async.Promise;
 
-/** Listens for TCP connections, and gives each to `onConnection` in `EventPump.poll`, or to `acceptAsync`. */
+/** Listens for TCP connections, and gives each to `accept`, or to `onConnection` in `EventPump.poll`. */
 class TcpServer implements Disposable {
 	/** The address the server listens on, with the port the system chose for port 0. */
 	public final address:NetAddress;
@@ -20,7 +20,7 @@ class TcpServer implements Disposable {
 	final key:Int;
 	final registration:DisposalRegistration;
 	var connectionHandler:Null<(TcpSocket) -> Void> = null;
-	/** The `acceptAsync` that waits for a connection. */
+	/** The `accept` that waits for a connection. */
 	var pendingAccept:Null<Promise<Result<TcpSocket, NativeKitError>>> = null;
 	var disposed = false;
 
@@ -52,15 +52,15 @@ class TcpServer implements Disposable {
 	}
 
 	/**
-	 * The next connection, for `await`, in place of `onConnection`: `Err(Network(Closed))` once the server is disposed. One
-	 * call at a time, on the thread that polls. Cancelling it takes no connection.
+	 * The next connection, in place of `onConnection`: `Err(Network(Closed))` once the server is disposed. One call at a
+	 * time, on the thread that polls. Cancelling it takes no connection.
 	 */
-	public function acceptAsync():Future<Result<TcpSocket, NativeKitError>> {
+	public function accept():Future<Result<TcpSocket, NativeKitError>> {
 		if (connectionHandler != null || pendingAccept != null) {
-			throw BindingError.invalidState("TcpServer.acceptAsync",
-				"Connections go to onConnection or to one acceptAsync at a time");
+			throw BindingError.invalidState("TcpServer.accept",
+				"Connections go to onConnection or to one accept at a time");
 		}
-		var waiting = accept();
+		var waiting = takeConnection();
 		if (waiting != null)
 			return Future.resolved(waiting);
 		var promise = Promise<Result<TcpSocket, NativeKitError>>();
@@ -93,7 +93,7 @@ class TcpServer implements Disposable {
 		return disposed;
 
 	/** The next connection that waits, or null for none. */
-	function accept():Null<Result<TcpSocket, NativeKitError>> {
+	function takeConnection():Null<Result<TcpSocket, NativeKitError>> {
 		var accepted = NativeKitIo.nk_tcp_listener_accept(owned.borrow());
 		return switch accepted.status {
 			case NativeResult.Ok:
@@ -106,12 +106,12 @@ class TcpServer implements Disposable {
 		};
 	}
 
-	/** Gives the `acceptAsync` in progress what there is for it. */
+	/** Gives the `accept` in progress what there is for it. */
 	function settleAccept():Void {
 		var waiting = pendingAccept;
 		if (waiting == null)
 			return;
-		var accepted = accept();
+		var accepted = takeConnection();
 		if (accepted == null)
 			return;
 		pendingAccept = null;
@@ -124,7 +124,7 @@ class TcpServer implements Disposable {
 			final handler = connectionHandler;
 			if (handler == null)
 				return;
-			var socket = switch accept() {
+			var socket = switch takeConnection() {
 				case Ok(connection): connection;
 				case _: return;
 			};

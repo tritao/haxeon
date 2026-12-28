@@ -6,7 +6,7 @@ import nativekit.ffi.NativeKitNetTypes.HttpRequestOptions;
 import nativekit.ffi.NativeKitNetTypes.NativeHttpHeader;
 import std.bytes.Bytes;
 
-/** An HTTP request to send with `HttpClient.send`. */
+/** An HTTP request to send with `HttpClient.send` or `HttpClient.exchange`. */
 class HttpRequest {
 	/** The method. */
 	public final method:HttpMethod;
@@ -22,7 +22,7 @@ class HttpRequest {
 
 	/**
 	 * Whether the response body arrives in pieces as it is received (`HttpExchange.onData`) rather than whole in the
-	 * completed response.
+	 * completed response. Such a request is for `HttpClient.exchange`.
 	 */
 	public var streaming:Bool = false;
 

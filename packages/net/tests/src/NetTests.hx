@@ -205,7 +205,7 @@ import std.time.Instant;
 		Expect.equal(wrong, 0);
 	});
 
-/** `onReadable` and `read` take bytes at the program's own pace, up to the end. */
+/** `read` takes bytes at the program's own pace, up to the end, and goes on to answer it. */
 @:test function tcpPull():Void
 	withEvents(events -> {
 		scoped var server = TcpServer.listen(events).unwrap();
@@ -214,22 +214,16 @@ import std.time.Instant;
 			socket.shutdown().unwrap();
 		});
 		var client = connect(events, server);
-		var parts:Array<String> = [], ended = false;
-		client.onReadable(() -> {
-			while (true) {
-				var bytes = client.read(4).unwrap();
-				if (bytes == null)
-					return;
-				if (bytes.length == 0) {
-					ended = true;
-					return;
-				}
-				parts.push(bytes.toString());
-			}
-		});
-		pump(events, () -> ended);
+		var parts:Array<String> = [];
+		while (true) {
+			var bytes = settled(events, client.read(4)).unwrap();
+			if (bytes.length == 0)
+				break;
+			parts.push(bytes.toString());
+		}
 		Expect.equal(parts.join(""), "abcdefghij");
 		Expect.that(parts.all(part -> part.length <= 4));
+		Expect.equal(settled(events, client.read()).unwrap().length, 0);
 		client.dispose();
 	});
 
@@ -244,7 +238,7 @@ import std.time.Instant;
 		});
 		var right = 0, closed = 0;
 		for (index in 0...count) {
-			TcpSocket.connect(events, "127.0.0.1", server.address.port).onComplete(outcome -> {
+			TcpSocket.connect("127.0.0.1", server.address.port).onComplete(outcome -> {
 				var socket = connectedOf(outcome);
 				var text = "";
 				socket.onData(bytes -> text += bytes.toString());
@@ -273,18 +267,18 @@ import std.time.Instant;
 		server.dispose();
 		server.dispose();
 		Expect.that(server.isDisposed());
-		Expect.that(switch settled(events, TcpSocket.connect(events, "127.0.0.1", port)) {
+		Expect.that(switch settled(events, TcpSocket.connect("127.0.0.1", port)) {
 			case Err(Network(ConnectionFailed(_))): true;
 			case _: false;
 		}, "nobody listens");
-		Expect.that(switch settled(events, TcpSocket.connect(events, "no-such-host.invalid", 80)) {
+		Expect.that(switch settled(events, TcpSocket.connect("no-such-host.invalid", 80)) {
 			case Err(Network(HostNotFound)): true;
 			case _: false;
 		}, "an unknown name");
-		Expect.that(refuses(() -> _ = TcpSocket.connect(events, "127.0.0.1", 65536)), "a port outside the range");
+		Expect.that(refuses(() -> _ = TcpSocket.connect("127.0.0.1", 65536)), "a port outside the range");
 
 		scoped var other = TcpServer.listen(events).unwrap();
-		var cancelled = TcpSocket.connect(events, "127.0.0.1", other.address.port);
+		var cancelled = TcpSocket.connect("127.0.0.1", other.address.port);
 		Expect.that(cancelled.cancel());
 		Expect.that(some(cancelled.outcome).match(Cancelled));
 
@@ -294,7 +288,7 @@ import std.time.Instant;
 		client.dispose();
 		client.dispose();
 		Expect.that(client.closed && isClosed(client.writeText("late")) && isClosed(client.shutdown()));
-		Expect.that(client.read().isErr() && client.setNoDelay(true).isErr());
+		Expect.that(settled(events, client.read()).match(Err(Network(Closed))) && client.setNoDelay(true).isErr());
 		settle(events, 0.1);
 		Expect.that(!told, "dispose told onClose");
 	});
@@ -398,7 +392,7 @@ import std.time.Instant;
 			pipe.onData(bytes -> pipe.write(bytes).unwrap());
 			pipe.onEnd(pipe.dispose);
 		});
-		var pipe = settled(events, IpcPipe.connect(events, path)).unwrap();
+		var pipe = settled(events, IpcPipe.connect(path)).unwrap();
 		var text = "", closed = false;
 		pipe.onData(bytes -> text += bytes.toString());
 		pipe.onClose(_ -> closed = true);
@@ -409,7 +403,7 @@ import std.time.Instant;
 		pump(events, () -> closed);
 		server.dispose();
 		Expect.that(!Files.metadata(path).isOk(), "the socket file is still there");
-		Expect.that(switch settled(events, IpcPipe.connect(events, path)) {
+		Expect.that(switch settled(events, IpcPipe.connect(path)) {
 			case Err(NotFound), Err(Network(ConnectionFailed(_))): true;
 			case _: false;
 		}, "nobody listens");
@@ -418,14 +412,14 @@ import std.time.Instant;
 /** Names resolve to addresses with the port asked for, an address to itself, and an unknown name to an error. */
 @:test function dnsResolve():Void
 	withEvents(events -> {
-		var local = settled(events, Dns.resolve(events, "localhost", 8080, IPv4)).unwrap();
+		var local = settled(events, Dns.resolve("localhost", 8080, IPv4)).unwrap();
 		Expect.that(local.length > 0 && local.all(address -> !address.isV6() && address.port == 8080));
 		Expect.that(local.any(address -> address.host() == "127.0.0.1"));
-		var itself = settled(events, Dns.resolve(events, "::1")).unwrap();
+		var itself = settled(events, Dns.resolve("::1")).unwrap();
 		Expect.equal([for (address in itself) address.toString()].join(" "), "[::1]:0");
-		Expect.that(settled(events, Dns.resolve(events, "no-such-host.invalid")).match(Err(Network(HostNotFound))));
+		Expect.that(settled(events, Dns.resolve("no-such-host.invalid")).match(Err(Network(HostNotFound))));
 		// Several at once, each with its own answer.
-		var many = [for (index in 1...20) Dns.resolve(events, '127.0.0.$index', index)];
+		var many = [for (index in 1...20) Dns.resolve('127.0.0.$index', index)];
 		pump(events, () -> many.all(lookup -> lookup.isComplete()));
 		for (index => lookup in many)
 			Expect.equal(settled(events, lookup).unwrap()[0].toString(), '127.0.0.${index + 1}:${index + 1}');
@@ -436,7 +430,7 @@ import std.time.Instant;
 	var left:Array<Future<Result<Array<NetAddress>, NativeKitError>>> = [];
 	var server:Null<TcpServer> = null, socket:Null<TcpSocket> = null, udp:Null<UdpSocket> = null;
 	withEvents(events -> {
-		var cancelled = Dns.resolve(events, "localhost");
+		var cancelled = Dns.resolve("localhost");
 		_ = cancelled.cancel();
 		pump(events, cancelled.isComplete);
 		Expect.that(some(cancelled.outcome).match(Cancelled) || some(cancelled.outcome).match(Success(_)));
@@ -444,7 +438,7 @@ import std.time.Instant;
 		server = listening;
 		socket = connect(events, listening);
 		udp = UdpSocket.open(events).unwrap();
-		left.push(Dns.resolve(events, "localhost"));
+		left.push(Dns.resolve("localhost"));
 	});
 	Expect.that(some(left[0].outcome).match(Cancelled));
 	Expect.that(some(server).isDisposed() && some(socket).closed && some(udp).isDisposed());
@@ -477,16 +471,16 @@ import std.time.Instant;
 			threw = true;
 		}
 		Expect.that(threw, "the headless library watches files");
-		Expect.that(settled(events, Dns.resolve(events, "127.0.0.1")).isOk());
+		Expect.that(settled(events, Dns.resolve("127.0.0.1")).isOk());
 	});
 
 /** Names, a server and its client, written with `await` and run without a polling loop. */
 @:test function asyncEcho():Void
 	withEvents(events -> {
 		var text = AsyncRuntime.run(events, async () -> {
-			var hosts = (await Dns.resolveAsync("localhost", IPv4)).unwrap();
-			Expect.that(hosts.contains("127.0.0.1"), hosts.join(" "));
-			Expect.that((await Dns.resolveAsync("no-such-host.invalid")).match(Err(Network(HostNotFound))));
+			var hosts = (await Dns.resolve("localhost", family: IPv4)).unwrap();
+			Expect.that(hosts.any(address -> address.host() == "127.0.0.1"), hosts.join(" "));
+			Expect.that((await Dns.resolve("no-such-host.invalid")).match(Err(Network(HostNotFound))));
 
 			scoped var server = TcpServer.listen(events).unwrap();
 			var serving = echoClients(server, 2);
@@ -511,23 +505,23 @@ import std.time.Instant;
 		var limits = new TcpConnectOptions();
 		limits.writeHighWaterBytes = 65536;
 		async function send():Future<Void> {
-			scoped var client = (await TcpSocket.connectAsync("127.0.0.1", port, limits)).unwrap();
+			scoped var client = (await TcpSocket.connect("127.0.0.1", port, limits)).unwrap();
 			for (part in 0...pieces) {
 				var bytes = Bytes.alloc(piece);
 				for (index in 0...piece)
 					bytes.set(index, patternAt(part * piece + index));
-				(await client.writeAllAsync(bytes)).unwrap();
+				(await client.writeAll(bytes)).unwrap();
 				sent++;
 			}
 			client.shutdown().unwrap();
-			Expect.equal((await client.readAsync()).unwrap().length, 0);
+			Expect.equal((await client.read()).unwrap().length, 0);
 		}
 		AsyncRuntime.run(events, async () -> {
 			var sending = send();
-			scoped var reader = (await server.acceptAsync()).unwrap();
+			scoped var reader = (await server.accept()).unwrap();
 			var received = 0, wrong = 0;
 			while (true) {
-				var bytes = (await reader.readAsync(50000)).unwrap();
+				var bytes = (await reader.read(50000)).unwrap();
 				if (bytes.length == 0)
 					break;
 				Expect.that(bytes.length <= 50000);
@@ -551,36 +545,36 @@ import std.time.Instant;
 	withEvents(events -> AsyncRuntime.run(events, async () -> {
 		var server = TcpServer.listen(events).unwrap();
 		var port = server.address.port;
-		var accepting = server.acceptAsync();
-		Expect.that(refuses(() -> _ = server.acceptAsync()), "two accepts at once");
+		var accepting = server.accept();
+		Expect.that(refuses(() -> _ = server.accept()), "two accepts at once");
 		Expect.that(accepting.cancel() && some(accepting.outcome).match(Cancelled));
 
 		var limits = new TcpConnectOptions();
 		limits.writeHighWaterBytes = 1;
-		var client = (await TcpSocket.connectAsync("127.0.0.1", port, limits)).unwrap();
-		var peer = (await server.acceptAsync()).unwrap();
-		var reading = peer.readAsync();
-		Expect.that(refuses(() -> _ = peer.readAsync()), "two reads at once");
+		var client = (await TcpSocket.connect("127.0.0.1", port, limits)).unwrap();
+		var peer = (await server.accept()).unwrap();
+		var reading = peer.read();
+		Expect.that(refuses(() -> _ = peer.read()), "two reads at once");
 		Expect.that(reading.cancel() && some(reading.outcome).match(Cancelled));
-		(await client.writeAllAsync(Bytes.ofString("kept"))).unwrap();
-		Expect.equal((await peer.readAsync(2)).unwrap().toString(), "ke");
-		Expect.equal((await peer.readAsync(9)).unwrap().toString(), "pt");
+		(await client.writeAll(Bytes.ofString("kept"))).unwrap();
+		Expect.equal((await peer.read(2)).unwrap().toString(), "ke");
+		Expect.equal((await peer.read(9)).unwrap().toString(), "pt");
 
 		// More than the system's buffers hold, so that the ones after it wait.
-		(await client.writeAllAsync(Bytes.alloc(33554432))).unwrap();
-		var waits = [for (_ in 0...2) client.writeAllAsync(Bytes.alloc(1))];
+		(await client.writeAll(Bytes.alloc(33554432))).unwrap();
+		var waits = [for (_ in 0...2) client.writeAll(Bytes.alloc(1))];
 		Expect.that(waits.all(write -> !write.isComplete()));
 		Expect.that(waits[0].cancel() && !waits[1].isComplete());
-		var last = client.readAsync();
+		var last = client.read();
 		client.dispose();
 		Expect.that(isClosed(await waits[1]));
-		Expect.that((await last).match(Err(Network(Closed))) && (await client.readAsync()).match(Err(Network(Closed))));
+		Expect.that((await last).match(Err(Network(Closed))) && (await client.read()).match(Err(Network(Closed))));
 		peer.dispose();
 
-		accepting = server.acceptAsync();
+		accepting = server.accept();
 		server.dispose();
 		Expect.that((await accepting).match(Err(Network(Closed))));
-		Expect.that((await TcpSocket.connectAsync("127.0.0.1", port)).match(Err(Network(ConnectionFailed(_)))));
+		Expect.that((await TcpSocket.connect("127.0.0.1", port)).match(Err(Network(ConnectionFailed(_)))));
 	}));
 
 /** The runtime's pump is the thread's loop: timers settle in `poll`, a failure reaches the caller, and it ends with it. */
@@ -606,40 +600,42 @@ import std.time.Instant;
 		Expect.that(start.elapsed() < 0.9, "a wake was missed");
 	});
 	Expect.that(EventPump.current() == null && AsyncLoop.current() == null);
-	Expect.that(refuses(() -> _ = TcpSocket.connectAsync("127.0.0.1", 1)), "there is no pump");
+	Expect.that(refuses(() -> _ = TcpSocket.connect("127.0.0.1", 1)), "there is no pump to connect through");
+	Expect.that(refuses(() -> _ = IpcPipe.connect("nowhere")), "there is no pump to connect a pipe through");
+	Expect.that(refuses(() -> _ = Dns.resolve("localhost")), "there is no pump to look up through");
 }
 
 /** Accepts `count` clients, and sends back what each sends until its end. */
 async function echoClients(server:TcpServer, count:Int):Future<Int> {
 	var clients:Array<Future<Bool>> = [];
 	for (_ in 0...count)
-		clients.push(echo((await server.acceptAsync()).unwrap()));
+		clients.push(echo((await server.accept()).unwrap()));
 	return (await Future.all(clients)).length;
 }
 
 async function echo(peer:TcpSocket):Future<Bool> {
 	scoped var socket = peer;
 	while (true) {
-		var bytes = (await socket.readAsync()).unwrap();
+		var bytes = (await socket.read()).unwrap();
 		if (bytes.length == 0)
 			return socket.shutdown().isOk();
-		(await socket.writeAllAsync(bytes)).unwrap();
+		(await socket.writeAll(bytes)).unwrap();
 	}
 }
 
 /** Sends each of `parts` once the one before came back; answers all that came. */
 async function converse(address:NetAddress, parts:Array<String>):Future<String> {
-	scoped var socket = (await TcpSocket.connectAsync(address.host(), address.port)).unwrap();
+	scoped var socket = (await TcpSocket.connect(address.host(), address.port)).unwrap();
 	var received = new BytesBuffer(), sent = 0;
 	for (part in parts) {
 		var bytes = Bytes.ofString(part);
 		sent += bytes.length;
-		(await socket.writeAllAsync(bytes)).unwrap();
+		(await socket.writeAll(bytes)).unwrap();
 		while (received.length < sent)
-			received.add((await socket.readAsync()).unwrap());
+			received.add((await socket.read()).unwrap());
 	}
 	socket.shutdown().unwrap();
-	Expect.equal((await socket.readAsync()).unwrap().length, 0);
+	Expect.equal((await socket.read()).unwrap().length, 0);
 	return received.getBytes().toString();
 }
 
@@ -679,7 +675,7 @@ function settled<T>(events:EventPump, future:Future<Result<T, NativeKitError>>):
 }
 
 function connect(events:EventPump, server:TcpServer, ?options:TcpConnectOptions):TcpSocket
-	return settled(events, TcpSocket.connect(events, "localhost", server.address.port, options)).unwrap();
+	return settled(events, TcpSocket.connect("localhost", server.address.port, options)).unwrap();
 
 function connectedOf(outcome:std.async.Outcome<Result<TcpSocket, NativeKitError>>):TcpSocket
 	return switch outcome {

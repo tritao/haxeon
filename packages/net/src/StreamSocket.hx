@@ -17,12 +17,12 @@ import std.bytes.Bytes;
 /**
  * What a `TcpSocket` and an `IpcPipe` have in common: a connection that carries bytes both ways.
  *
- * Handlers run in `EventPump.poll`, and are set on the thread that polls. Received bytes come to `onData`, or are taken
- * with `read` when `onReadable` tells of them. Unread ones stay with NativeKit, which stops reading the socket at its
- * high-water mark, so a program that reads slowly (or called `pause`) slows its peer instead of filling memory. `write`,
- * `shutdown` and `read` work from any thread.
+ * `read` and `writeAll` answer futures, which settle as the event pump polls. A program that would rather be called gives
+ * `onData` a handler in place of `read`. Unread bytes stay with NativeKit, which stops reading the socket at its high-water
+ * mark, so a program that reads slowly (or called `pause`) slows its peer instead of filling memory.
  *
- * With `await`, `readAsync` and `writeAllAsync` take the place of handlers, on the thread that polls.
+ * `write` never waits: it takes all bytes or answers `Err(Busy)`, and `onWriteDrain` tells when to go on. It and `shutdown`
+ * work from any thread, the rest on the one that polls, where handlers run.
  *
  * A connection read with `onData` releases itself after `onClose`. Any other, and one to be given up early, is released
  * with `dispose`; the runtime's shutdown does it for those left. Using a connection that is over is no mistake, as it can
@@ -37,13 +37,12 @@ abstract class StreamSocket implements Disposable {
 	final registration:DisposalRegistration;
 	var connectHandler:Null<(Result<Void, NativeKitError>) -> Void> = null;
 	var dataHandler:Null<(Bytes) -> Void> = null;
-	var readableHandler:Null<() -> Void> = null;
 	var drainHandler:Null<() -> Void> = null;
 	var endHandler:Null<() -> Void> = null;
 	var closeHandler:Null<(Null<NativeKitError>) -> Void> = null;
-	/** The `readAsync` that waits for bytes. */
+	/** The `read` that waits for bytes. */
 	var pendingRead:Null<PendingRead> = null;
-	/** The `writeAllAsync` calls that wait for room, in order. */
+	/** The `writeAll` calls that wait for room, in order. */
 	final pendingWrites:Array<PendingWrite> = [];
 	var paused = false;
 	/** Everything the peer sent was read. */
@@ -68,13 +67,6 @@ abstract class StreamSocket implements Disposable {
 		dataHandler = handler;
 		drain();
 	}
-
-	/**
-	 * Registers `handler` for bytes to `read`, in place of `onData`. It runs again only after `read` answered null, so read
-	 * until then.
-	 */
-	public function onReadable(escaping handler:() -> Void):Void
-		readableHandler = handler;
 
 	/** Registers `handler` to run when writing is possible again after it answered `Err(Busy)`. */
 	public function onWriteDrain(escaping handler:() -> Void):Void
@@ -114,18 +106,6 @@ abstract class StreamSocket implements Disposable {
 	}
 
 	/**
-	 * Takes up to `maxBytes` (1 or more) of what arrived. Null says that nothing is there yet, and no bytes that the peer
-	 * sends no more.
-	 */
-	public function read(maxBytes:Int = 65536):Result<Null<Bytes>, NativeKitError> {
-		var buffer = Bytes.alloc(maxBytes.max(1));
-		var count = try readInto(buffer);
-		if (count == null)
-			return Ok(null);
-		return Ok(count == buffer.length ? buffer : buffer.sub(0, count));
-	}
-
-	/**
 	 * Sends `bytes`, all or none of them: `Err(Busy)` says that none were taken, because too many wait for the peer to read
 	 * them. Go on at `onWriteDrain`. `Ok` says that they were taken, not that they arrived.
 	 */
@@ -133,14 +113,14 @@ abstract class StreamSocket implements Disposable {
 		return answer(writeNative(bytes), "write");
 
 	/**
-	 * The next bytes that arrive, 1 to `maxBytes` of them (64 KiB at most), for `await`. No bytes say that the peer sends no
-	 * more; a connection that broke, or was disposed, is an `Err`. One call at a time, and not beside `onData`. Cancelling
-	 * it loses no bytes.
+	 * The next bytes that arrive, 1 to `maxBytes` of them (64 KiB at most). No bytes say that the peer sends no more; a
+	 * connection that broke, or was disposed, is an `Err`. One call at a time, and not beside `onData`. Cancelling it loses
+	 * no bytes.
 	 */
-	public function readAsync(maxBytes:Int = 65536):Future<Result<Bytes, NativeKitError>> {
+	public function read(maxBytes:Int = 65536):Future<Result<Bytes, NativeKitError>> {
 		if (dataHandler != null || pendingRead != null) {
-			throw BindingError.invalidState("StreamSocket.readAsync",
-				"What arrives goes to onData or to one readAsync at a time");
+			throw BindingError.invalidState("StreamSocket.read",
+				"What arrives goes to onData or to one read at a time");
 		}
 		var arrived = take(maxBytes);
 		if (arrived != null)
@@ -159,11 +139,11 @@ abstract class StreamSocket implements Disposable {
 	}
 
 	/**
-	 * Sends all of `bytes`, for `await`: where `write` answers `Err(Busy)`, this waits for room. It settles when they were
-	 * taken to be sent, not when they arrived, so awaiting each call slows a program down to its peer. Calls in progress send
-	 * in order. Cancelling one that waits sends none of it. Await it before `shutdown`.
+	 * Sends all of `bytes`: where `write` answers `Err(Busy)`, this waits for room. It settles when they were taken to be
+	 * sent, not when they arrived, so awaiting each call slows a program down to its peer. Calls in progress send in order.
+	 * Cancelling one that waits sends none of it. Await it before `shutdown`.
 	 */
-	public function writeAllAsync(bytes:Bytes):Future<Result<Void, NativeKitError>> {
+	public function writeAll(bytes:Bytes):Future<Result<Void, NativeKitError>> {
 		if (pendingWrites.length == 0) {
 			var written = write(bytes);
 			if (!written.match(Err(Busy)))
@@ -270,11 +250,9 @@ abstract class StreamSocket implements Disposable {
 			drain();
 		else if (pendingRead != null)
 			settleRead();
-		else if (!released && readableHandler != null)
-			readableHandler();
 	}
 
-	/** What arrived, for `readAsync`, or null for nothing yet. */
+	/** What arrived, for `read`, or null for nothing yet. */
 	function take(maxBytes:Int):Null<Result<Bytes, NativeKitError>> {
 		var shared = maxBytes >= IoRouter.scratch.length;
 		var buffer = shared ? IoRouter.scratch : Bytes.alloc(maxBytes.max(1));
@@ -286,7 +264,7 @@ abstract class StreamSocket implements Disposable {
 		};
 	}
 
-	/** Gives the `readAsync` in progress what there is for it. */
+	/** Gives the `read` in progress what there is for it. */
 	function settleRead():Void {
 		var waiting = pendingRead;
 		if (waiting == null)
@@ -298,7 +276,7 @@ abstract class StreamSocket implements Disposable {
 		waiting.promise.complete(arrived);
 	}
 
-	/** Room to write: for the `writeAllAsync` calls first, then for the program. */
+	/** Room to write: for the `writeAll` calls first, then for the program. */
 	function drained():Void {
 		while (pendingWrites.length > 0) {
 			var next = pendingWrites[0];
@@ -316,7 +294,7 @@ abstract class StreamSocket implements Disposable {
 			drainHandler();
 	}
 
-	/** Ends the `readAsync` and `writeAllAsync` calls that a connection which is over leaves. */
+	/** Ends the `read` and `writeAll` calls that a connection which is over leaves. */
 	function settleOver():Void {
 		var error = failure ?? Network(Closed);
 		var writes = pendingWrites.splice(0, pendingWrites.length);
@@ -415,7 +393,6 @@ abstract class StreamSocket implements Disposable {
 		IoRouter.detach(key);
 		registration.detach();
 		dataHandler = null;
-		readableHandler = null;
 		drainHandler = null;
 		endHandler = null;
 		closeHandler = null;
@@ -424,14 +401,14 @@ abstract class StreamSocket implements Disposable {
 	}
 }
 
-/** One `readAsync` that waits. */
+/** One `read` that waits. */
 private class PendingRead {
 	public final promise = Promise<Result<Bytes, NativeKitError>>();
 
 	public function new(public final maxBytes:Int) {}
 }
 
-/** One `writeAllAsync` that waits. */
+/** One `writeAll` that waits. */
 private class PendingWrite {
 	public final promise = Promise<Result<Void, NativeKitError>>();
 

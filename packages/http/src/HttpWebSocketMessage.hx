@@ -2,7 +2,7 @@ package haxeon.http;
 
 import std.bytes.Bytes;
 
-/** One whole message of a WebSocket's client, from `HttpWebSocket.receiveAsync`. */
+/** One whole message of a WebSocket's client, from `HttpWebSocket.receive`. */
 enum HttpWebSocketMessage {
 	/** A text message. */
 	Text(text:String);
