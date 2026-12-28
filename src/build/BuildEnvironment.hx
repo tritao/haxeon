@@ -2,7 +2,9 @@ package build;
 
 import haxe.io.Path;
 import platform.Target;
+import platform.TargetLayout;
 import platform.ToolchainInfo;
+import project.ResolvedProject;
 import sys.FileSystem;
 
 enum abstract BuildProfile(String) from String to String {
@@ -14,6 +16,10 @@ enum abstract BuildProfile(String) from String to String {
 class BuildEnvironment {
 	public final projectRoot:String;
 	public final buildRoot:String;
+
+	/** `ResolvedProject.generatorDirectory` for a project's build, else the build root's own. */
+	public final generatorDirectory:String;
+
 	public final target:Target;
 	public final profile:BuildProfile;
 	public final toolchain:ToolchainInfo;
@@ -23,15 +29,28 @@ class BuildEnvironment {
 
 	public function new(projectRoot:String, buildRoot:String, profile:BuildProfile = BuildProfile.Debug, ?target:Target,
 			?toolchain:ToolchainInfo,
-			?instrument:project.PackageManifest.InstrumentManifest) {
+			?instrument:project.PackageManifest.InstrumentManifest, ?generatorDirectory:String) {
 		var canonicalRoot = FileSystem.fullPath(projectRoot);
 		this.projectRoot = Path.normalize(canonicalRoot);
 		this.buildRoot = Path.normalize(Path.isAbsolute(buildRoot) ? buildRoot : Path.join([canonicalRoot, buildRoot]));
+		this.generatorDirectory = generatorDirectory == null
+			? TargetLayout.generatorsBelow(this.buildRoot) : generatorDirectory;
 		this.target = target == null ? Target.detectHost() : target;
 		this.profile = profile;
 		this.toolchain = toolchain == null ? ToolchainInfo.detect(this.target) : toolchain;
 		this.instrument = instrument;
 	}
+
+	/**
+	 * The environment of a build of `project` alone; an instrumented one has a build root of its own
+	 * (`ProjectBuild.outputDirectory`). Whatever reads a project's build outputs starts here too, so that it looks where the
+	 * build writes them.
+	 */
+	public static function ofProject(project:ResolvedProject, profile:BuildProfile, target:Target,
+			instrument:Bool = false):BuildEnvironment
+		return new BuildEnvironment(project.root, ProjectBuild.outputDirectory(project, instrument), profile, target,
+			null,
+			instrument ? project.manifest.instrument : null, project.generatorDirectory);
 
 	public static function fromCurrentDirectory(buildDirectory:String = "out",
 			profile:BuildProfile = BuildProfile.Debug):BuildEnvironment {

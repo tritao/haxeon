@@ -596,29 +596,10 @@ class CompilerClient {
 	static function lockBuild(directory:String, key:String, waitSeconds:Float = 120):() -> Void
 		return lockFile(directory, buildLockName(key), waitSeconds);
 
-	/** Acquires an OS file lock at `directory`/`fileName`. Keep lock files so callers always lock the same inode. */
-	static function lockFile(directory:String, fileName:String, waitSeconds:Float = 120):() -> Void {
-		#if haxeon
-		var path = std.fs.Path.of(Path.join([directory, fileName])), deadline = Sys.time() + waitSeconds;
-		while (true) {
-			switch std.fs.FileLock.tryAcquire(path) {
-				case Ok(null):
-				case Ok(lock):
-					if (lock != null) {
-						var acquired:std.fs.FileLock = lock;
-						return () -> acquired.release();
-					}
-				case Err(error):
-					throw new InternalError('Could not lock ${path.toString()}: ${error.describe()}');
-			}
-			if (Sys.time() >= deadline)
-				throw new InternalError("Timed out waiting for compiler session startup or cleanup");
-			Sys.sleep(0.05);
-		}
-		#else
-		return () -> {};
-		#end
-	}
+	/** Acquires an OS file lock at `directory`/`fileName`. */
+	static function lockFile(directory:String, fileName:String, waitSeconds:Float = 120):() -> Void
+		return ProcessLock.acquire(Path.join([directory, fileName]), "compiler session startup or cleanup",
+			waitSeconds);
 
 	/**
 	 * Refreshes the modification time of a reused bytecode artifact so `removeStaleFiles` (24 h cutoff) will not drop it

@@ -4,6 +4,7 @@ import compiler.core.InternalError;
 import compiler.core.UsageError;
 import haxe.io.Path;
 import platform.Target;
+import platform.TargetLayout;
 import project.FfiManifest.FfiImportManifest;
 import project.FfiManifest.ResolvedFfiAudit;
 import project.FfiManifest.ResolvedFfiImport;
@@ -405,8 +406,10 @@ class PackageResolver {
 		for (resolved in used)
 			if (resolved.name == rootPackage.name)
 				rootPackage = resolved;
+		var workspaceBuildRoot = PackageManifest.enclosingBuildRoot(absoluteManifest);
 		return new ResolvedProject(projectRoot, absoluteManifest, rootPackage.manifest, rootPackage,
-			new ResolvedPackageGraph(used), resolvedLockfile);
+			new ResolvedPackageGraph(used), resolvedLockfile, null,
+			workspaceBuildRoot == null ? null : TargetLayout.generatorsBelow(workspaceBuildRoot));
 	}
 
 	/**

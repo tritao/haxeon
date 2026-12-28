@@ -51,7 +51,7 @@ haxeon migrate --workspace materia.workspace.json
 `haxeon clean` removes what builds wrote for the project: its `outputDir` (and `outputDir-instrument`, the instrumented
 build's) and its tests project's. An alternate manifest (`--project haxeon.checks.toml`) has its own, `build/checks` by default;
 cleaning the `haxeon.toml` beside it removes all of `build`, that one included. What projects share stays: the compiler workers, the native CMake cache, the artifact
-cache and the package source cache. An `outputDir` that would hold the project itself is refused, never removed.
+cache, the package source cache and a workspace's `buildDir`, with the modules of `[[generate]]` items. An `outputDir` that would hold the project itself is refused, never removed.
 
 ## doctor
 

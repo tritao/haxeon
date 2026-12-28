@@ -68,5 +68,6 @@ class ActionMerge {
 		return switch action.action {
 			case Process(command, arguments, cwd, _): 'process $command ${arguments.join(" ")} in $cwd';
 			case Compiler(command, arguments, cwd, _, _): 'compiler $command ${arguments.join(" ")} in $cwd';
+			case InProcess(arguments, _): 'in-process ${arguments.join(" ")}';
 		};
 }

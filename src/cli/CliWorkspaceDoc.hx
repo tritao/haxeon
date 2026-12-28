@@ -287,7 +287,7 @@ private class DocPackages {
 				throw new UsageError('Two packages are named "$name", and would be described in one file: ${known.manifestPath} and $manifestPath');
 			var directory = options.buildDirectory;
 			if (directory != null)
-				project = project.withBuildDirectory(Path.join([directory, fileName(name)]));
+				project = project.withBuildDirectory(Path.join([directory, fileName(name)]), directory);
 			names.push(name);
 			byName.set(name, {
 				name: name,

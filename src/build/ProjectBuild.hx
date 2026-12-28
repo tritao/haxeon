@@ -120,8 +120,7 @@ class ProjectBuild {
 
 	/** Where an Android build writes its module, with `.hli` and `.hcs` beside it. */
 	public static function androidModulePath(project:ResolvedProject, target:Target):String
-		return new TargetLayout(new BuildEnvironment(project.root, outputDirectory(project, false),
-			BuildProfile.Release,
+		return new TargetLayout(BuildEnvironment.ofProject(project, BuildProfile.Release,
 			target)).hashLinkModulePath("app");
 
 	/** Builds `project` into `output` with the SDK at `home`, as `options` say. */
@@ -145,9 +144,7 @@ class ProjectBuild {
 		if (instrument)
 			defines = defines.concat(instrumentDefines(project));
 		var skipUnsupportedWasmNative = buildTarget.isWasm() && !nativesFromHost;
-		var environment = new BuildEnvironment(project.root, outputDirectory(project, instrument), BuildProfile.Release,
-			buildTarget, null,
-			instrument ? project.manifest.instrument : null),
+		var environment = BuildEnvironment.ofProject(project, BuildProfile.Release, buildTarget, instrument),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target,
 				(nativesFromHost || scope == Check
 				|| scope == CompilerOnly) ? NativeArtifactDemand.None : NativeArtifactDemand.Shared,
@@ -292,9 +289,9 @@ class ProjectBuild {
 					var dependencies = action.dependencies.filter(id -> ShaderProvider.owns(id)
 						|| GeneratorProvider.owns(id) || compiles.exists(id.key()));
 					actions.push(action.with({dependencies: dependencies, fingerprintDependencies: false}));
-				case Process(_, _, _, _) if (ShaderProvider.owns(action.id) || GeneratorProvider.owns(action.id)):
-					actions.push(action);
-				case Process(_, _, _, _):
+				case Process(_, _, _, _) | InProcess(_, _):
+					if (ShaderProvider.owns(action.id) || GeneratorProvider.owns(action.id))
+						actions.push(action);
 			}
 		if (actions.length == 0)
 			throw new InternalError("Build plan has no compiler action");

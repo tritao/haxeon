@@ -2,10 +2,12 @@ package project;
 
 import compiler.NullSafetyRule;
 import compiler.NullSafetyRule.NullSafetyMode;
+import compiler.core.TextDigest;
 import haxe.io.Path;
 import platform.Target;
 import platform.TargetLayout;
 import project.PackageManifest.ClosureParameters;
+import project.ResolvedPackage.ResolvedGenerator;
 
 /** A source root whose files belong to a package: `X.hx` directly under it is the module `<packageName>.X`. */
 typedef PackageSourceRoot = {
@@ -23,8 +25,11 @@ typedef GeneratedFfiInputs = {
 	final projectionManifest:Null<String>;
 }
 
-/** One build-graph source generator (`[[generate]]`), as an earlier build action emits it under the build layout. */
+/** The files of one build-graph source generator (`[[generate]]`), which an earlier build action makes (`CompilerInputs.generatedSource`). */
 typedef GeneratedSourceInputs = {
+	/** The item's own directory, which holds the rest. */
+	final directory:String;
+
 	final sourceRoot:String;
 	final manifestPath:String;
 	final outputPath:String;
@@ -205,15 +210,10 @@ class CompilerInputs {
 				});
 			}
 			for (gen in resolvedPackage.generators) {
-				var sourceRoot = layout.generatorSourcesRoot(resolvedPackage.name, gen.config.name);
+				var generated = generatedSource(resolvedPackage, gen, layout);
 				if (resolvedPackage.name != project.rootPackage.name)
-					dependencyRoots.push(sourceRoot);
-				generatedSources.push({
-					sourceRoot: sourceRoot,
-					manifestPath: layout.generatorManifestPath(resolvedPackage.name, gen.config.name),
-					outputPath: layout.generatorOutputPath(resolvedPackage.name, gen.config.name,
-						gen.config.packageName)
-				});
+					dependencyRoots.push(generated.sourceRoot);
+				generatedSources.push(generated);
 			}
 		}
 		sources.sort(Reflect.compare);
@@ -232,6 +232,29 @@ class CompilerInputs {
 					new compiler.SourcePackages.SourcePackage(resolvedPackage.name, resolvedPackage.root,
 					resolvedPackage.manifest.friends)
 			], escapingClosures, compatHaxe, project.manifest.warningsAsErrors);
+	}
+
+	/**
+	 * Where the module that `generator`, a `[[generate]]` item of `resolvedPackage`, declares is made. Every command, the
+	 * linter and the language server ask here, so they all name one file.
+	 *
+	 * Projects that share the directory can depend on different packages of one name, such as two releases of a registry's, so
+	 * a package's directory is told apart by its manifest too: by the path from here, which another checkout of the workspace
+	 * has as well.
+	 */
+	public static function generatedSource(resolvedPackage:ResolvedPackage, generator:ResolvedGenerator,
+			layout:TargetLayout):GeneratedSourceInputs {
+		var manifest = PackageManifest.relativePath(layout.generatorDirectory(), resolvedPackage.manifestPath),
+			directory = layout.generatorRoot(resolvedPackage.name + "-" + TextDigest.sha256(manifest).substr(0, 8),
+				generator.config.name),
+			sourceRoot = Path.join([directory, "src"]);
+		return {
+			directory: directory,
+			sourceRoot: sourceRoot,
+			manifestPath: Path.join([directory, "generated.sources"]),
+			outputPath: Path.join([sourceRoot].concat(generator.config.packageName.split("."))
+				.concat([generator.config.name + ".hx"]))
+		};
 	}
 
 	/**

@@ -1,12 +1,19 @@
+import build.BuildEnvironment;
+import build.BuildEnvironment.BuildProfile;
 import haxe.Json;
 import haxe.io.Path;
 import lint.TypedLint;
+import platform.Target;
+import platform.TargetLayout;
+import project.CompilerInputs;
+import project.ProjectDiscovery;
+import project.ResolvedProject;
 import sys.FileSystem;
 import sys.io.File;
 
 /**
  * `TypedLint` materializes `[[generate]]` source outputs declared by a project and its transitive path dependencies
- * (fingerprint-cached) and includes their generated source roots, so packages importing generated `hxon-schema` modules
+ * and includes their generated source roots, so packages importing generated `hxon-schema` modules
  * type cleanly without a prior `haxeon build` or `haxeon check`, still catch typed lint violations, and regenerate when
  * the schema input changes.
  */
@@ -126,30 +133,27 @@ class LintGeneratedSourcesMain {
 			if (!StringTools.startsWith(first.lines[0], expectedPrefix))
 				throw 'Expected finding starting with "$expectedPrefix", got "${first.lines[0]}"';
 
-			var appGenHx = Path.join([appDir, "build/host/generators/app/AppHxonSchema/src/app/gen/AppHxonSchema.hx"]),
-				appStamp = Path.join([appDir, "build/host/generators/app/AppHxonSchema/input.sha256"]),
-				libGenHx = Path.join([
-					appDir,
-					"build/host/generators/schemalib/LibHxonSchema/src/schemalib/gen/LibHxonSchema.hx"
-				]),
-				libStamp = Path.join([appDir, "build/host/generators/schemalib/LibHxonSchema/input.sha256"]);
-			for (path in [appGenHx, appStamp, libGenHx, libStamp])
-				if (!FileSystem.exists(path))
-					throw 'Expected materialized generator artifact "$path" to exist';
+			var generated = CompilerInputs.of(project(appDir), layoutOf(appDir)).generatedSources,
+				paths = [for (source in generated) source.outputPath];
+			if (paths.length != 2)
+				throw 'Expected a module of the project and one of its dependency, got ${paths.join(", ")}';
+			for (path in paths)
+				if (!StringTools.startsWith(path, Path.join([appDir, "build/generators/"])) || !FileSystem.exists(path))
+					throw 'Expected materialized generator artifact "$path" to exist in the project\'s build directory';
+			var appGenHx = Lambda.find(paths, path -> StringTools.endsWith(path, "/src/app/gen/AppHxonSchema.hx"));
+			if (appGenHx == null)
+				throw 'Expected AppHxonSchema.hx among ${paths.join(", ")}';
 
-			// 2. Warm run: fingerprint cache hit leaves generated files and stamps untouched.
-			var appDigestBefore = File.getContent(appStamp),
-				libDigestBefore = File.getContent(libStamp),
-				appMtimeBefore = FileSystem.stat(appGenHx).mtime.getTime();
+			// 2. Warm run: modules that are up to date are left untouched. A file that is replaced is another inode.
+			var appModuleBefore = File.getContent(appGenHx),
+				appInodesBefore = inodes(paths);
 			var second = TypedLint.find("no-typedef-mutation", [docPath], "/");
 			if (second.failed || second.lines.length != 1)
 				throw 'Expected warm lint run to match cold run, got failed=${second.failed}:\n${second.lines.join("\n")}';
-			if (File.getContent(appStamp) != appDigestBefore || File.getContent(libStamp) != libDigestBefore)
-				throw 'Expected fingerprint stamps to stay unchanged on warm run';
-			if (FileSystem.stat(appGenHx).mtime.getTime() != appMtimeBefore)
-				throw 'Expected warm run not to rewrite AppHxonSchema.hx';
+			if (inodes(paths) != appInodesBefore)
+				throw 'Expected warm run not to rewrite the generated modules';
 
-			// 3. Schema edit invalidates the fingerprint, regenerates AppHxonSchema.hx, and types the new field cleanly.
+			// 3. A schema edit regenerates AppHxonSchema.hx, and types the new field cleanly.
 			File.saveContent(appSchemaPath, [
 				'schema "doc" {',
 				'  block "doc" {',
@@ -181,10 +185,10 @@ class LintGeneratedSourcesMain {
 				throw 'Expected DocView.hx to type cleanly after schema edit, got failed=true:\n${third.lines.join("\n")}';
 			if (third.lines.length != 1 || !StringTools.startsWith(third.lines[0], expectedPrefix))
 				throw 'Expected 1 finding after schema edit, got:\n${third.lines.join("\n")}';
-			if (File.getContent(appStamp) == appDigestBefore)
-				throw 'Expected AppHxonSchema fingerprint stamp to update after schema edit';
+			if (File.getContent(appGenHx) == appModuleBefore)
+				throw 'Expected AppHxonSchema.hx to change after schema edit';
 
-			Sys.println("PASS: TypedLint materializes own and transitive [[generate]] sources and caches by fingerprint");
+			Sys.println("PASS: TypedLint materializes own and transitive [[generate]] sources and rewrites only what changed");
 		}
 		catch (error:Dynamic) {
 			removeTree(base);
@@ -192,6 +196,16 @@ class LintGeneratedSourcesMain {
 		}
 		removeTree(base);
 	}
+
+	static function project(directory:String):ResolvedProject
+		return ProjectDiscovery.discover(Path.join([directory, "haxeon.toml"]));
+
+	static function layoutOf(directory:String):TargetLayout
+		return new TargetLayout(BuildEnvironment.ofProject(project(directory), BuildProfile.Debug,
+			Target.detectHost()));
+
+	static function inodes(paths:Array<String>):String
+		return [for (path in paths) Std.string(FileSystem.stat(path).ino)].join(" ");
 
 	static function write(base:String, path:String, content:String):Void {
 		var full = Path.join([base, path]);

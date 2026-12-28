@@ -368,12 +368,16 @@ typedef WorkspaceDefaults = {
 }
 
 /**
- * Cached `[defaults]`, `[dependencies]`, `members` and `exclude` from an enclosing `*.workspace.toml` / `*.workspace.json`.
+ * Cached `buildDir`, `[defaults]`, `[dependencies]`, `members` and `exclude` from an enclosing `*.workspace.toml` / `*.workspace.json`.
  * `dependencies` holds those the file declares; the libraries its `members` match are looked for when a package names one.
  */
 typedef WorkspaceContext = {
 	final path:String;
 	final root:String;
+
+	/** Where the workspace's builds go (`workspaceBuildRoot`); null for a file that cannot be read. */
+	final buildRoot:Null<String>;
+
 	final defaults:Null<WorkspaceDefaults>;
 	final dependencies:Map<String, project.sources.PackageSource>;
 	final members:Array<String>;
@@ -1724,6 +1728,16 @@ class PackageManifest {
 		return wsContext == null ? null : wsContext.defaults;
 	}
 
+	/** Where the builds of the workspace file `document`, in the directory `root`, go: its `buildDir`, or the default. */
+	public static function workspaceBuildRoot(document:ManifestObject, root:String):String
+		return Path.normalize(Path.join([root, document.nullableString("buildDir") ?? "build/workspace"]));
+
+	/** The build root of the nearest workspace file enclosing the manifest at `path`, or null without a readable one. */
+	public static function enclosingBuildRoot(path:String):Null<String> {
+		var wsContext = findWorkspaceContext(path);
+		return wsContext == null ? null : wsContext.buildRoot;
+	}
+
 	/** `[defaults.lint]`: the `preset`, `enable` and `disable` that packages start from, or null when the table is left out. */
 	static function parseWorkspaceLint(defaults:ManifestObject,
 			path:String):Null<{
@@ -2023,6 +2037,7 @@ class PackageManifest {
 				({
 					path: wsFile,
 					root: root,
+					buildRoot: null,
 					defaults: null,
 					dependencies: new Map(),
 					members: [],
@@ -2033,6 +2048,7 @@ class PackageManifest {
 				({
 					path: wsFile,
 					root: root,
+					buildRoot: workspaceBuildRoot(document, root),
 					defaults: parseWorkspaceDefaults(document, wsFile),
 					dependencies: parseWorkspaceDependencies(document, wsFile),
 					members: WorkspaceMembers.patterns(document, "members"),
@@ -2044,6 +2060,7 @@ class PackageManifest {
 			({
 				path: wsFile,
 				root: root,
+				buildRoot: null,
 				defaults: null,
 				dependencies: new Map(),
 				members: [],
@@ -2092,7 +2109,7 @@ class PackageManifest {
 		];
 
 	/** Relative path from normalized absolute directory `fromDir` to normalized absolute path `toPath`. */
-	static function relativePath(fromDir:String, toPath:String):String {
+	public static function relativePath(fromDir:String, toPath:String):String {
 		var fromNorm = Path.removeTrailingSlashes(Path.normalize(fromDir)),
 			toNorm = Path.removeTrailingSlashes(Path.normalize(toPath));
 		if (fromNorm == toNorm)

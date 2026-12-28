@@ -430,14 +430,12 @@ class CompilerProvider {
 			}
 			ffiOwners(pkg, context.layout, arguments);
 			for (gen in pkg.generators) {
-				var genRoot = context.layout.generatorSourcesRoot(pkg.name, gen.config.name),
-					genManifest = context.layout.generatorManifestPath(pkg.name, gen.config.name),
-					genOutput = context.layout.generatorOutputPath(pkg.name, gen.config.name, gen.config.packageName);
-				arguments.push("--root=" + genRoot);
-				arguments.push("--dependency-root=" + genRoot);
-				arguments.push("--sources-file=" + genManifest);
-				inputs.push(genManifest);
-				inputs.push(genOutput);
+				var generated = CompilerInputs.generatedSource(pkg, gen, context.layout);
+				arguments.push("--root=" + generated.sourceRoot);
+				arguments.push("--dependency-root=" + generated.sourceRoot);
+				arguments.push("--sources-file=" + generated.manifestPath);
+				inputs.push(generated.manifestPath);
+				inputs.push(generated.outputPath);
 			}
 			for (src in pkg.sources) {
 				sourcePaths.push(src);

@@ -47,6 +47,7 @@ class ExecutionPlan {
 		return switch action.action {
 			case Process(_, _, _, _): "process";
 			case Compiler(_, _, _, _, _): "compiler";
+			case InProcess(_, _): "in-process";
 		};
 
 	function topologicalOrder(supplied:Array<ExecutionAction>):Array<ExecutionAction> {

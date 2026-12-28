@@ -8,6 +8,10 @@ import platform.Target.TargetOs;
 /** What of a build decides where its outputs go; a `build.BuildEnvironment` is one. */
 typedef LayoutEnvironment = {
 	final buildRoot:String;
+
+	/** Where `[[generate]]` items' sources go, which builds with other build roots may share. */
+	final generatorDirectory:String;
+
 	final target:Target;
 	final toolchain:ToolchainInfo;
 }
@@ -120,26 +124,17 @@ class TargetLayout {
 			"lib" + safeFfiName(name) + environment.toolchain.sharedLibrarySuffix
 		]);
 
-	public function generatorRoot(packageName:String, name:String):String
-		return Path.join([
-			environment.buildRoot,
-			targetDirectory(),
-			"generators",
-			safeFfiName(packageName),
-			safeFfiName(name)
-		]);
+	/** The directory of all `[[generate]]` items, the same for every target: what an item makes does not depend on one. */
+	public function generatorDirectory():String
+		return environment.generatorDirectory;
 
-	public function generatorSourcesRoot(packageName:String, name:String):String
-		return Path.join([generatorRoot(packageName, name), "src"]);
+	/** The directory of the item `name` of the package that `packageKey` tells from all others (`CompilerInputs.generatedSource`). */
+	public function generatorRoot(packageKey:String, name:String):String
+		return Path.join([environment.generatorDirectory, safeFfiName(packageKey), safeFfiName(name)]);
 
-	public function generatorManifestPath(packageName:String, name:String):String
-		return Path.join([generatorRoot(packageName, name), "generated.sources"]);
-
-	public function generatorOutputPath(packageName:String, name:String, packagePath:String):String {
-		var segments = [generatorSourcesRoot(packageName, name)].concat(packagePath.split("."));
-		segments.push(name + ".hx");
-		return Path.join(segments);
-	}
+	/** The `generatorDirectory` of builds in `buildRoot`, a project's or a workspace's. */
+	public static function generatorsBelow(buildRoot:String):String
+		return Path.join([buildRoot, "generators"]);
 
 	public function targetDirectory():String
 		return directoryFor(environment.target);

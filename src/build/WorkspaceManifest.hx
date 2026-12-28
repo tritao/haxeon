@@ -447,7 +447,7 @@ class WorkspaceManifest {
 			throw new InternalError('Workspace file $absolute must contain a table');
 		if (version != null && !isVersionOne(version))
 			throw new InternalError('Workspace file $absolute must declare "version": 1 or leave it out, not "$version"');
-		var buildDir = document.nullableString("buildDir"),
+		var buildRoot = PackageManifest.workspaceBuildRoot(document, root),
 			entries = document.optionalArray("projects") ?? [],
 			memberPatterns = WorkspaceMembers.patterns(document, "members"),
 			excludePatterns = WorkspaceMembers.patterns(document, "exclude"),
@@ -521,10 +521,7 @@ class WorkspaceManifest {
 				}
 			}
 		}
-		return new WorkspaceManifest(absolute, root, Path.normalize(Path.join([
-			root,
-			buildDir == null ? "build/workspace" : buildDir
-		])), projects, defaults, dependencies, members);
+		return new WorkspaceManifest(absolute, root, buildRoot, projects, defaults, dependencies, members);
 	}
 
 	static function isVersionOne(version:Dynamic):Bool {

@@ -520,6 +520,7 @@ class TestCatalog {
 		"BuildSystemMain",
 		"PackageRegistryMain",
 		"WorkspaceGeneratorMain",
+		"WorkspaceSharedGeneratorsMain",
 		"FfiAuditSyncMain",
 		"NullSafetySettingMain",
 		"WarningSettingMain",

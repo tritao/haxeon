@@ -54,6 +54,8 @@ class ActionFingerprint {
 			case Compiler(command, arguments, cwd, environment, _):
 				appendCommand(fields, command, arguments, cwd, environment, digests);
 				appendCompilerInputs(fields, arguments, digests, compiledInputs);
+			case InProcess(arguments, _):
+				appendArguments(fields, arguments);
 		}
 		// Walk the inputs once, then resolve all discovered file digests in one pass (only hashing uncached misses in parallel).
 		var tokens:Array<WalkToken> = [], files:Array<String> = [];
@@ -106,6 +108,8 @@ class ActionFingerprint {
 				appendCommandLine(fields, command, arguments, cwd, environment);
 			case Compiler(command, arguments, cwd, environment, _):
 				appendCommandLine(fields, command, arguments, cwd, environment);
+			case InProcess(arguments, _):
+				appendArguments(fields, arguments);
 		}
 		var seen = new Map<String, Bool>(), normalizedOthers = new Map<String, Bool>();
 		for (path in otherOutputs.keys())
@@ -181,12 +185,15 @@ class ActionFingerprint {
 		return Sys.systemName() == "Windows" ? normalized.toLowerCase() : normalized;
 	}
 
+	static function appendArguments(fields:FingerprintFields, arguments:Array<String>):Void
+		for (argument in arguments)
+			fields.add('argument:$argument');
+
 	static function appendCommandLine(fields:FingerprintFields, command:String, arguments:Array<String>, cwd:String,
 			environment:Map<String, String>):Void {
 		fields.add('command:$command');
 		fields.add('cwd:$cwd');
-		for (argument in arguments)
-			fields.add('argument:$argument');
+		appendArguments(fields, arguments);
 		var keys = [for (key in environment.keys()) key];
 		keys.sort(Reflect.compare);
 		for (key in keys)
@@ -274,6 +281,8 @@ class ActionFingerprint {
 				appendPortableCommand(fields, command, arguments, environment, action, digests);
 			case Compiler(command, arguments, _, environment, _):
 				appendPortableCommand(fields, command, arguments, environment, action, digests);
+			case InProcess(arguments, _):
+				appendArguments(fields, [for (argument in arguments) portableArgument(argument, action)]);
 		}
 		var inputIndex = 0;
 		for (input in action.inputs) {
@@ -406,8 +415,7 @@ class ActionFingerprint {
 		fields.add('tool:$executable');
 		if (FileSystem.exists(executable) && !FileSystem.isDirectory(executable))
 			fields.add('tool-content:${digests.file(executable)}');
-		for (argument in arguments)
-			fields.add('argument:$argument');
+		appendArguments(fields, arguments);
 		for (name in [
 			"PATH",
 			"CC",

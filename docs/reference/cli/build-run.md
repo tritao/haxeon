@@ -51,7 +51,8 @@ application's `outputDir`; unchanged native source actions are skipped on later 
 `--build-dir PATH` keeps them, and every other output and record of the build, in
 PATH instead, so a build of a project writes nothing beside its sources: a CI job
 or another build system (CMake building an example, say) gives each build a
-directory of its own.
+directory of its own. That includes the modules of `[[generate]]` items, which projects
+of a workspace otherwise [share](#workspace).
 `--no-inline` compiles without inlining, whatever the project's `inline` says: a check that code does not depend on
 it, which `haxeon test --no-inline` runs on a package's tests.
 CMake package builds are delegated on every invocation, allowing CMake to check
@@ -630,6 +631,12 @@ inputs = ["../fixtures"]
   ([lint](test-quality.md#lint)).
 - CMake packages are identified by (source, target), not package name, so projects that request the same native
   tree share one configure, one build, and one set of runtime libraries.
+- The module a package's `[[generate]]` item makes is one file, `generators/PACKAGE-ID/NAME/src/...` in the file's `buildDir`
+  (default `build/workspace`), for every project below the file that uses the package. `haxeon build`, `run`, `test` and `check` of
+  one project, the workspace commands, `haxeon lint` and the language server all make or read it there, for every target, so a
+  compile server that has compiled the module for one project has it for the next. Builds may run at the same time. ID tells
+  packages of one name apart. A project outside any workspace has the module in its `outputDir`, and one built with `--build-dir`
+  in that directory.
 - `--jobs N` (default: CPU count) sets the total job limit and `--compilers N` (default 3) bounds simultaneous
   compiles, each of which holds a compiler heap. Across all build roots, Haxeon keeps at most
   `HAXEON_COMPILER_WORKERS` (default 4) and retires the least recently used batch workers beyond them. On Linux it also

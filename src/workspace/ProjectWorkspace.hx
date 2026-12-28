@@ -182,7 +182,7 @@ class ProjectWorkspace {
 	public var implicitConfiguration(default, null):Null<HaxeProjectConfiguration>;
 
 	/**
-	 * When true, `configurationFromResolved` materializes `[[generate]]` outputs (fingerprint-cached) before collecting
+	 * When true, `configurationFromResolved` brings `[[generate]]` outputs up to date before collecting
 	 * generated source roots, so typed linting can analyze packages with generated modules without a prior build.
 	 */
 	public var materializeGenerators:Bool = false;
@@ -737,9 +737,7 @@ class ProjectWorkspace {
 	function configurationFromResolved(file:String, resolved:project.ResolvedProject, recordGlobalState:Bool,
 			?extraRoots:ReadOnlyArray<String>):HaxeProjectConfiguration {
 		var target = Target.parse(resolved.manifest.target),
-			layout = new TargetLayout(new BuildEnvironment(resolved.root,
-				ProjectBuild.outputDirectory(resolved, false),
-				BuildProfile.Debug, target)),
+			layout = new TargetLayout(BuildEnvironment.ofProject(resolved, BuildProfile.Debug, target)),
 			inputs = CompilerInputs.of(resolved, layout),
 			spelling = new LinkSpelling(Path.directory(file)),
 			roots:Array<String> = [],
@@ -751,6 +749,7 @@ class ProjectWorkspace {
 		function local(path:String):String
 			return spelling.respell(normalize(path));
 		if (recordGlobalState) {
+			outputDirectories.set(Paths.key(local(resolved.generatorDirectory)), true);
 			for (value in resolved.packages.packages) {
 				var packageRoot = local(value.root);
 				outputDirectories.set(Paths.key(resolve(packageRoot, value.manifest.outputDir)), true);

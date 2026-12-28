@@ -146,7 +146,7 @@ class ArtifactCache {
 			return false;
 		return switch action.action {
 			case Process(_, _, _, _): true;
-			case Compiler(_, _, _, _, _): false;
+			case Compiler(_, _, _, _, _) | InProcess(_, _): false;
 		};
 	}
 

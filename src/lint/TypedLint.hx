@@ -351,8 +351,7 @@ class TypedLint {
 		for (member in projectEntries) {
 			var project = ProjectDiscovery.resolveWith(resolver, member.manifestPath, null, null, false),
 				target = Target.parse(project.manifest.target),
-				layout = new TargetLayout(new BuildEnvironment(project.root, project.buildDirectory,
-					BuildProfile.Debug, target)),
+				layout = new TargetLayout(BuildEnvironment.ofProject(project, BuildProfile.Debug, target)),
 				depCount = project.packages.packages.length,
 				entryModule = project.manifest.entry,
 				memberIndex = members.length,

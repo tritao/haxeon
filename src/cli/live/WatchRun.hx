@@ -291,7 +291,9 @@ class WatchRun {
 			case Ok(opened): opened;
 			case Err(_): return null;
 		};
-		var refused = watcher.exclude(std.fs.Path.of(project.buildDirectory)).isErr();
+		var refused = false;
+		for (output in [project.buildDirectory, project.generatorDirectory])
+			refused = refused || watcher.exclude(std.fs.Path.of(output)).isErr();
 		for (directory in directories)
 			refused = refused || watcher.add(std.fs.Path.of(directory.path), directory.recursive).isErr();
 		if (refused)

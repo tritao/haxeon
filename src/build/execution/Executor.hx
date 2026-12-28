@@ -147,7 +147,7 @@ class Executor implements ExecutionBackend {
 							waveResults.set(action.id.key(),
 								new ActionResult(action.id, 1, false, false, null, Std.string(error)));
 						}
-					case Compiler(_, _, _, _, _):
+					case Compiler(_, _, _, _, _) | InProcess(_, _):
 						waveResults.set(action.id.key(),
 							executeAction(action, dependencyFingerprints, fingerprint, true));
 				}
@@ -556,7 +556,7 @@ class Executor implements ExecutionBackend {
 	static function isCompiler(action:ExecutionAction):Bool
 		return switch action.action {
 			case Compiler(_, _, _, _, _): true;
-			case Process(_, _, _, _): false;
+			case Process(_, _, _, _) | InProcess(_, _): false;
 		};
 
 	public function name():String
@@ -598,11 +598,15 @@ class Executor implements ExecutionBackend {
 			if (isCacheable(action))
 				ActionFingerprint.forget(environment.buildRoot, action);
 			ensureOutputDirectories(action);
+			var unchanged = false;
 			var status = switch action.action {
 				case Process(command, arguments, cwd, variables):
 					runProcess(action, command, arguments, cwd, variables, outsideSlot);
 				case Compiler(_, _, _, _, invoke):
 					invoke();
+				case InProcess(_, run):
+					unchanged = !run();
+					0;
 			};
 			if (status == 0)
 				requireOutputs(action);
@@ -619,7 +623,7 @@ class Executor implements ExecutionBackend {
 					artifactCache.publish(action, ActionFingerprint.globalKey(action, environment.target.toString(),
 						dependencyFingerprints, digests));
 			}
-			return new ActionResult(action.id, status, false, false, fingerprint,
+			return new ActionResult(action.id, status, unchanged, false, fingerprint,
 				status == 0 ? null : 'Action exited with status $status');
 		} catch (error:haxe.Exception) {
 			return new ActionResult(action.id, 1, false, false, null, Std.string(error));
@@ -675,6 +679,7 @@ class Executor implements ExecutionBackend {
 		return !action.alwaysRun && switch action.action {
 			case Process(_, _, _, _): action.outputs.length > 0;
 			case Compiler(_, _, _, _, _): action.outputs.length > 0;
+			case InProcess(_, _): false;
 		};
 
 	static function ensureOutputDirectories(action:ExecutionAction):Void {

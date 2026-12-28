@@ -5,6 +5,12 @@ import compiler.core.InternalError;
 enum ActionKind {
 	Process(command:String, arguments:Array<String>, cwd:String, environment:Map<String, String>);
 	Compiler(command:String, arguments:Array<String>, cwd:String, environment:Map<String, String>, invoke:() -> Int);
+
+	/**
+	 * Work this process does itself, as it takes less time than starting another. `run` checks what is there and answers whether
+	 * it changed anything, so the action runs on every build (`alwaysRun`); `arguments` tell it from other work with its id.
+	 */
+	InProcess(arguments:Array<String>, run:() -> Bool);
 }
 
 /** The fields `ExecutionAction.with` replaces; each one left out keeps the action's own. */

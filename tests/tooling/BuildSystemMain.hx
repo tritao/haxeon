@@ -2397,7 +2397,7 @@ class BuildSystemMain {
 					for (argument in arguments)
 						StringTools.endsWith(argument, "haxeon-publish.cmake") ? publish : argument
 				], cwd, variables), new ActionFlags().delegated());
-			case Compiler(_, _, _, _, _): throw "the prune step is a process";
+			case Compiler(_, _, _, _, _) | InProcess(_, _): throw "the prune step is a process";
 		}
 		expect(new Executor(environment, 1, _ -> {}).execute(new ExecutionPlan([action])).exitCode == 0,
 			"the prune step succeeds");
