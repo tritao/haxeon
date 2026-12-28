@@ -693,7 +693,9 @@ class IrValueArrayPlaceMethods {
 						}
 						call(out, request(typeOf(operand(0)), source.symbol(row).name, aliasPath(operand(0))), args,
 							where);
-					case IrOpcode.Call if (compiler.semantic.GeneratedNames.isSpecialization(source.symbol(row).name)
+					// A specialization's method, or the body of the method whose value defaults this dispatch entry fills.
+					case IrOpcode.Call if ((source.kind.match(DefaultArgumentsEntry)
+						|| compiler.semantic.GeneratedNames.isSpecialization(source.symbol(row).name))
 						&& source.operandCount(row) > 0 && aliases.exists(operand(0))):
 						var args = [array, index];
 						for (position in 1...source.operandCount(row)) {

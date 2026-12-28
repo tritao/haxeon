@@ -84,13 +84,7 @@ class WasmScalarAbi {
 					instanceMethods.set(method.functionName.symbolId(), true);
 			}
 		for (fn in program.functions)
-			if ((switch fn.kind {
-				case GenericSpecialization(_): true;
-				default: false;
-			})
-				&& fn.arguments.length > 0
-				&& fn.arguments[0].name == "this"
-				&& values.isValue(fn.arguments[0].type))
+			if (isUnlistedValueMethod(fn))
 				instanceMethods.set(fn.symbol.symbolId(), true);
 		// An optional-flow clone of a value method still mutates its receiver. Treating it as an ordinary
 		// direct function would pass the receiver by value and silently discard its writes.
@@ -133,13 +127,7 @@ class WasmScalarAbi {
 					methodNames.push(method.functionName.name);
 			}
 		for (fn in program.functions)
-			if ((switch fn.kind {
-				case GenericSpecialization(_): true;
-				default: false;
-			})
-				&& fn.arguments.length > 0
-				&& fn.arguments[0].name == "this"
-				&& values.isValue(fn.arguments[0].type))
+			if (isUnlistedValueMethod(fn))
 				methodNames.push(fn.name);
 		for (fn in program.functions)
 			if ((switch fn.kind {
@@ -247,6 +235,18 @@ class WasmScalarAbi {
 		if (planClosures)
 			planScalarClosures();
 	}
+
+	/**
+	 * Whether `fn` is a value's method that its class's table does not name: a specialization, a method with a default that a value
+	 * cannot leave out, whose table entry is the one that fills it (`DefaultArgumentsEntry`), or the copy of either that takes its
+	 * nullable scalars split. Its writes to the receiver are the caller's to see, as those of a method in the table are.
+	 */
+	function isUnlistedValueMethod(fn:IrFunction):Bool
+		return switch fn.kind {
+			case Ordinary, GenericSpecialization(_), DefaultArgumentsEntry, NullableScalarArguments(_):
+				fn.arguments.length > 0 && fn.arguments[0].name == "this" && values.isValue(fn.arguments[0].type);
+			default: false;
+		};
 
 	function scalarizable(type:IrType):Bool {
 		if (!values.isValue(type))
@@ -773,8 +773,34 @@ class WasmScalarAbi {
 		return false;
 	}
 
-	/** Values without an exposed place can defer receiver writes across a reentrant method call. */
+	/**
+	 * Values without an exposed place can defer receiver writes across a reentrant method call: the function's own arguments and
+	 * the values it makes, which a call on the scalar ABI does too, as it puts the result together from its lanes. Whether a
+	 * method call is on that ABI depends on its receiver's isolation, so those results are added until no call gives another.
+	 */
 	function isolatedValues(body:IrBody):Map<Int, Bool> {
+		var made:Map<Int, Bool> = [], result = isolatedAmong(body, made), changed = true;
+		while (changed) {
+			changed = false;
+			for (row in body.rows())
+				switch body.opcode(row) {
+					case IrOpcode.Call | IrOpcode.MethodCall if (body.output(row).exists()
+						&& !made.exists(body.output(row))
+						&& values.isValue(body.valueType(body.output(row)))
+						&& (body.opcode(row) == IrOpcode.Call || values.isValue(body.valueType(body.operand(row, 0))))
+						&& scalarCallee(body, row, result) != null):
+						made.set(body.output(row), true);
+						changed = true;
+					default:
+				}
+			if (changed)
+				result = isolatedAmong(body, made);
+		}
+		return result;
+	}
+
+	/** `isolatedValues`, with `made` the call results known to be the function's own. */
+	function isolatedAmong(body:IrBody, made:Map<Int, Bool>):Map<Int, Bool> {
 		var roots:Map<Int, Int> = [], valid:Map<Int, Bool> = [], changed = true;
 		var bodyId = SymbolTable.known(body.name);
 		var isValueMethod = !bodyId.isNone() && valueMethods.exists(bodyId);
@@ -792,6 +818,10 @@ class WasmScalarAbi {
 				roots.set(out, out);
 				valid.set(out, true);
 			}
+		for (id in made.keys()) {
+			roots.set(id, id);
+			valid.set(id, true);
+		}
 		while (changed) {
 			changed = false;
 			for (row in body.rows())

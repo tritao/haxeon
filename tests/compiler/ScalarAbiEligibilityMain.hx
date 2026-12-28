@@ -35,13 +35,13 @@ class ScalarAbiEligibilityMain {
 			Provider(I32, compiler.core.Provides.ProviderOperation.OptionalBox),
 			Provider(I32, compiler.core.Provides.ProviderOperation.ValueArrayGet)
 		]) check(kind, true, true);
-		for (kind in [NullableScalarArguments(false), WasmClosureRestore]) check(kind, false, true);
+		for (kind in [NullableScalarArguments(false), NullableScalarArguments(true), WasmClosureRestore])
+			check(kind, false, true);
 		for (kind in [
 			GeneratedHelper,
 			ScalarArguments("original", Ordinary),
 			ScalarArguments("original", OptionalScalar("source", Ordinary)),
 			FreshArguments("original"),
-			NullableScalarArguments(true),
 			OptionalField(Obj(SymbolTable.intern("Owner")), "field", [], IrOptionalFieldRole.FieldRead),
 			NullableScalar(I32, IrNullableScalarRole.Require)
 		]) check(kind, false, false);

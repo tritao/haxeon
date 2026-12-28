@@ -270,9 +270,14 @@ class WasmFlattenValueFields {
 					arguments);
 				body.removeRow(block, row);
 			case IrOpcode.Call
+				if (body.symbol(row).id == IrReceiverCheck.symbol() && aliases.exists(body.operand(row, 0))):
+				// A struct is never null, and its holder is checked where the place is read: a copy would be made only to test it.
+				cursor.emit(IrOpcode.ConstVoid, body.output(row), 0, []);
+				body.removeRow(block, row);
+			case IrOpcode.Call
 				if (body.operandCount(row) > 0
 				&& aliases.exists(body.operand(row, 0))
-				&& isPlaceMethod(placeOf(aliases, body.operand(row, 0)).typeName, body.symbol(row).name)):
+				&& isPlaceMethod(body.symbol(row).name)):
 				var place = placeOf(aliases, body.operand(row, 0));
 				var arguments:Array<IrValueId> = [place.owner];
 				for (index in 1...body.operandCount(row))
@@ -282,7 +287,7 @@ class WasmFlattenValueFields {
 				body.removeRow(block, row);
 			case IrOpcode.InstanceClosure if (aliases.exists(body.operand(row, 0))):
 				var place = placeOf(aliases, body.operand(row, 0)), name = body.symbol(row).name;
-				if (isPlaceMethod(place.typeName, name)) {
+				if (isPlaceMethod(name)) {
 					body.setAux(row, IrSymbol.of(requestMethod(body, place, name)).id);
 					body.setOperand(row, 0, place.owner);
 				} else
@@ -361,23 +366,14 @@ class WasmFlattenValueFields {
 		return null;
 	}
 
-	function isPlaceMethod(owner:String, name:String):Bool {
-		if (compiler.semantic.GeneratedNames.isSpecialization(name)) {
-			var id = SymbolTable.known(name);
-			var fn = id.isNone() ? null : originals.get(id);
-			return fn != null && fn.arguments.length > 0 && fn.arguments[0].name == "this";
-		}
-		var current:Null<String> = owner;
-		while (current != null) {
-			var object = declarationOf(current);
-			if (object == null)
-				return false;
-			for (method in object.methods)
-				if (method.functionName.name == name)
-					return true;
-			current = object.base;
-		}
-		return false;
+	/**
+	 * Whether the function `name` is a value's method, which works on its receiver's place: every function that takes the value's
+	 * `this`. The class's table names one function for a method, not the copies of it with defaults filled or nullable values split.
+	 */
+	function isPlaceMethod(name:String):Bool {
+		var id = SymbolTable.known(name), fn = id.isNone() ? null : originals.get(id);
+		return fn != null && fn.arguments.length > 0 && fn.arguments[0].name == "this"
+			&& values.isValue(fn.arguments[0].type);
 	}
 
 	static function valueName(type:IrType):String
