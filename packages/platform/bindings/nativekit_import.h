@@ -27,6 +27,7 @@
 #include "nativekit_pty.h"
 #include "nativekit_net.h"
 #include "nativekit_http_server.h"
+#include "nativekit_io.h"
 
 /* NativeKit reserves button indices through LAST (7). GTK's button_from_gdk
  * also produces 5 and 6, although the public header names only 0..4 and 7.
@@ -37,7 +38,7 @@ enum __attribute__((annotate("hxi:enum:nk_pointer_button"))) {
 };
 
 /* nk_result also carries the finite HTTP/transport error domains in event.result
- * and receive results. Keep the closed projection complete using header values. */
+ * and receive results, and the I/O domain of nativekit_io.h. Keep the closed projection complete using header values. */
 enum __attribute__((annotate("hxi:enum:nk_result"))) {
     NK_RESULT_HTTP_DNS = NK_HTTP_ERROR_DNS,
     NK_RESULT_HTTP_CONNECTION = NK_HTTP_ERROR_CONNECTION,
@@ -59,7 +60,13 @@ enum __attribute__((annotate("hxi:enum:nk_result"))) {
     NK_RESULT_TRANSPORT_WOULD_BLOCK = NK_TRANSPORT_ERROR_WOULD_BLOCK,
     NK_RESULT_TRANSPORT_CLOSED = NK_TRANSPORT_ERROR_CLOSED,
     NK_RESULT_TRANSPORT_ADDRESS_IN_USE = NK_TRANSPORT_ERROR_ADDRESS_IN_USE,
-    NK_RESULT_TRANSPORT_RECEIVE_OVERFLOW = NK_TRANSPORT_ERROR_RECEIVE_OVERFLOW
+    NK_RESULT_TRANSPORT_RECEIVE_OVERFLOW = NK_TRANSPORT_ERROR_RECEIVE_OVERFLOW,
+    NK_RESULT_IO_DNS = NK_IO_ERROR_DNS,
+    NK_RESULT_IO_CONNECTION = NK_IO_ERROR_CONNECTION,
+    NK_RESULT_IO_TIMEOUT = NK_IO_ERROR_TIMEOUT,
+    NK_RESULT_IO_CLOSED = NK_IO_ERROR_CLOSED,
+    NK_RESULT_IO_ADDRESS_IN_USE = NK_IO_ERROR_ADDRESS_IN_USE,
+    NK_RESULT_IO_WOULD_BLOCK = NK_IO_ERROR_WOULD_BLOCK
 };
 
 #endif

@@ -653,6 +653,10 @@ interface NativeKit @target("portable") @library("nativekit") {
 		 * The backend can run a native HTTP/1.1 server on NativeKit's private I/O loop.
 		 */
 		NK_CAP_HTTP_SERVER = 140737488355328;
+		/**
+		 * The backend has the TCP, UDP, pipe and host name functions of nativekit_io.h.
+		 */
+		NK_CAP_ASYNC_IO = 281474976710656;
 	}
 	/**
 	 * Flags carried by nk_clipboard_changed_event.
@@ -1233,6 +1237,32 @@ interface NativeKit @target("portable") @library("nativekit") {
 		 * nk_http_server_ws_event_message.
 		 */
 		NK_EVENT_HTTP_SERVER_WS_MESSAGE = 974;
+		/**
+		 * A TCP or pipe listener has connections to accept; source is the listener.
+		 */
+		NK_EVENT_IO_ACCEPT = 980;
+		/**
+		 * A TCP or pipe connection was made; source is the connection.
+		 */
+		NK_EVENT_IO_CONNECTED = 981;
+		/**
+		 * A connection or UDP socket has something to read, or a connection's peer sends no more.
+		 */
+		NK_EVENT_IO_DATA = 982;
+		/**
+		 * A connection or UDP socket that would have blocked can be written to again.
+		 */
+		NK_EVENT_IO_WRITE_DRAIN = 983;
+		/**
+		 * A connection is over: event.result is NK_OK when both sides finished, else why it could not
+		 * be made or broke.
+		 */
+		NK_EVENT_IO_CLOSED = 984;
+		/**
+		 * nk_dns_resolve() finished; request_id identifies it. Read the addresses with
+		 * nk_dns_event_address.
+		 */
+		NK_EVENT_DNS_COMPLETE = 985;
 		/**
 		 * A native task reported copied progress data.
 		 */
@@ -2442,6 +2472,12 @@ interface NativeKit @target("portable") @library("nativekit") {
 	 * Signed result returned by NativeKit operations.
 	 */
 	enum nk_result : i32 {
+		NK_RESULT_IO_WOULD_BLOCK = -305;
+		NK_RESULT_IO_ADDRESS_IN_USE = -304;
+		NK_RESULT_IO_CLOSED = -303;
+		NK_RESULT_IO_TIMEOUT = -302;
+		NK_RESULT_IO_CONNECTION = -301;
+		NK_RESULT_IO_DNS = -300;
 		NK_RESULT_TRANSPORT_RECEIVE_OVERFLOW = -208;
 		NK_RESULT_TRANSPORT_ADDRESS_IN_USE = -207;
 		NK_RESULT_TRANSPORT_CLOSED = -206;

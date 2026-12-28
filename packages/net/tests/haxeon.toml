@@ -1,0 +1,16 @@
+version = 1
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+outputDir = "build"
+
+[package]
+name = "net-tests"
+
+[dependencies]
+haxeon-net = { path = ".." }
+haxeon-platform = { path = "../../platform" }
+
+# These tests open no window: they run on NativeKit without its GUI libraries, as a server would.
+[nativeVariants]
+haxeon-nativekit = "headless"

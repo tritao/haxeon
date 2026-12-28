@@ -10,6 +10,11 @@ name = "haxeon-nativekit"
 [native]
 cmake = { target = "haxeon_nativekit", libraries = ["nativekit", "nativekit_gpu"], source = "." }
 
+# For programs without windows (nativeVariants = { haxeon-nativekit = "headless" }): the event queue, the HTTP client and
+# server and the sockets, linked to no desktop library. It has part of the functions of nativekit, under the same library name.
+[native.variants.headless]
+cmake = { target = "haxeon_nativekit_headless", libraries = ["nativekit"], source = "headless" }
+
 [lint]
 preset = "all"
 enable = [

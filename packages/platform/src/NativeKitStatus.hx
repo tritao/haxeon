@@ -73,21 +73,23 @@ class NativeKitStatus {
 			case NativeResult.ErrorCancelled, NativeResult.HttpCanceled,
 				NativeResult.TransportCanceled: Answer(Cancelled);
 			case NativeResult.ErrorQueueFull, NativeResult.HttpWouldBlock,
-				NativeResult.TransportWouldBlock: Answer(Busy);
+				NativeResult.TransportWouldBlock, NativeResult.IoWouldBlock: Answer(Busy);
 			case NativeResult.ErrorPayloadTooLarge, NativeResult.HttpResponseLimit,
 				NativeResult.TransportReceiveOverflow:
 				Answer(TooLarge);
 			case NativeResult.ErrorOutOfMemory: Answer(OutOfMemory);
 			case NativeResult.ErrorSurfaceLost: Answer(SurfaceLost);
-			case NativeResult.HttpDns, NativeResult.TransportDns: Answer(Network(HostNotFound));
+			case NativeResult.HttpDns, NativeResult.TransportDns, NativeResult.IoDns: Answer(Network(HostNotFound));
 			case NativeResult.HttpConnection,
-				NativeResult.TransportConnection: Answer(Network(ConnectionFailed(reason)));
-			case NativeResult.HttpTimeout, NativeResult.TransportTimeout: Answer(Network(TimedOut));
+				NativeResult.TransportConnection, NativeResult.IoConnection: Answer(Network(ConnectionFailed(reason)));
+			case NativeResult.HttpTimeout, NativeResult.TransportTimeout,
+				NativeResult.IoTimeout: Answer(Network(TimedOut));
 			case NativeResult.HttpTls: Answer(Network(TlsFailed(reason)));
 			case NativeResult.HttpProtocol, NativeResult.TransportProtocol: Answer(Network(ProtocolViolation(reason)));
-			case NativeResult.TransportClosed, NativeResult.HttpServerClosed: Answer(Network(Closed));
+			case NativeResult.TransportClosed, NativeResult.HttpServerClosed,
+				NativeResult.IoClosed: Answer(Network(Closed));
 			case NativeResult.TransportAddressInUse,
-				NativeResult.HttpServerAddressInUse: Answer(Network(AddressInUse));
+				NativeResult.HttpServerAddressInUse, NativeResult.IoAddressInUse: Answer(Network(AddressInUse));
 			case NativeResult.HttpRedirect: Answer(Network(TooManyRedirects));
 			case NativeResult.HttpProxy: Answer(Network(ProxyFailed(reason)));
 			case NativeResult.ErrorUnknown: Answer(Failed(status.rawValue, reason));

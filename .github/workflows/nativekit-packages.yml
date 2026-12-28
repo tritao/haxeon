@@ -36,11 +36,16 @@ jobs:
           ./packages/platform/tools/update-haxeon-hxi.sh --check
           ./packages/platform/tools/update-haxeon-net-hxi.sh --check
           ./packages/platform/tools/update-haxeon-vulkan-hxi.sh --check
+          ./packages/net/tools/update-haxeon-io-hxi.sh --check
           ./packages/gpu/tools/update-haxeon-hxi.sh --check
           ./packages/canvas/tools/update-haxeon-hxi.sh --check
           ./packages/ui/tools/update-haxeon-hxi.sh --check
       - name: Build the VM
         run: ./scripts/build-native.sh
+      - name: Run the net tests on NativeKit without its GUI libraries, on the VM and compiled
+        run: |
+          scripts/haxeon test --project packages/net
+          scripts/haxeon test --project packages/net --build-mode release
       - name: Run the platform, GPU and canvas tests
         run: |
           xvfb-run -a scripts/haxeon test --project packages/platform

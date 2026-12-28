@@ -1,0 +1,41 @@
+{
+	"interface": "NativeKitIo",
+	"package": "nativekit.ffi",
+	"modules": {
+		"functions": "NativeKitIo",
+		"types": "NativeKitIoTypes",
+		"constants": "NativeKitIoConstants"
+	},
+	"dependencyModules": {
+		"NativeKit": "nativekit.ffi.NativeKit"
+	},
+	"dependencyTypeModules": {
+		"NativeKit": "nativekit.ffi.NativeKitTypes"
+	},
+	"typePrefix": "nk_",
+	"enumNames": {
+		"nk_io_error": "IoError",
+		"nk_io_family": "IoFamily",
+		"nk_io_stream_flags": "IoStreamFlags",
+		"nk_tcp_flags": "TcpFlags",
+		"nk_pipe_flags": "PipeFlags",
+		"nk_udp_flags": "UdpFlags"
+	},
+	"typeNames": {
+		"nk_event": "NativeKitTypes.Event",
+		"nk_result": "NativeKitTypes.Result",
+		"nk_tcp_listener": "TcpListenerHandle",
+		"nk_tcp": "TcpHandle",
+		"nk_udp": "UdpHandle",
+		"nk_pipe_listener": "PipeListenerHandle",
+		"nk_pipe": "PipeHandle",
+		"nk_io_address": "NativeIoAddress",
+		"nk_io_stream_info": "NativeIoStreamInfo",
+		"nk_tcp_listen_options": "NativeTcpListenOptions",
+		"nk_tcp_connect_options": "NativeTcpConnectOptions",
+		"nk_pipe_listen_options": "NativePipeListenOptions",
+		"nk_pipe_connect_options": "NativePipeConnectOptions",
+		"nk_udp_options": "NativeUdpOptions",
+		"nk_udp_info": "NativeUdpInfo"
+	}
+}

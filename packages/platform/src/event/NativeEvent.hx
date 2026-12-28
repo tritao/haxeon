@@ -87,10 +87,15 @@ internal class NativeEvent {
 			|| kind == EventKind.HttpServerWriteDrain || kind == EventKind.HttpServerRequestClosed
 			|| kind == EventKind.HttpServerWsMessage;
 
+	static function isIoKind(kind:EventKind):Bool
+		return kind == EventKind.IoAccept || kind == EventKind.IoConnected || kind == EventKind.IoData
+			|| kind == EventKind.IoWriteDrain || kind == EventKind.IoClosed || kind == EventKind.DnsComplete;
+
 	/** Decodes the held event, without releasing it. */
 	public function decode(?httpHandler:(Event) -> Null<() -> Void>,
 			?audioHandler:(Event) -> Null<() -> Void>,
-			?httpServerHandler:(Event) -> Null<() -> Void>):Delivery {
+			?httpServerHandler:(Event) -> Null<() -> Void>,
+			?ioHandler:(Event) -> Null<() -> Void>):Delivery {
 		if (kind == EventKind.HttpHeaders || kind == EventKind.HttpComplete || kind == EventKind.HttpDataAvailable
 			|| kind == EventKind.HttpProgress) {
 			if (httpHandler != null) {
@@ -104,6 +109,11 @@ internal class NativeEvent {
 			var deliver = httpServerHandler(event);
 			return deliver == null ? Nothing : Handled(deliver);
 		}
+		if (ioHandler != null && isIoKind(kind)) {
+			ensureOpen();
+			var deliver = ioHandler(event);
+			return deliver == null ? Nothing : Handled(deliver);
+		}
 		if (audioHandler != null && isAudioKind(kind)) {
 			ensureOpen();
 			var deliver = audioHandler(event);
@@ -115,9 +125,10 @@ internal class NativeEvent {
 	/** Decodes and releases the held event, including when decoding throws. */
 	public function take(?httpHandler:(Event) -> Null<() -> Void>,
 			?audioHandler:(Event) -> Null<() -> Void>,
-			?httpServerHandler:(Event) -> Null<() -> Void>):Delivery {
+			?httpServerHandler:(Event) -> Null<() -> Void>,
+			?ioHandler:(Event) -> Null<() -> Void>):Delivery {
 		defer release();
-		return decode(httpHandler, audioHandler, httpServerHandler);
+		return decode(httpHandler, audioHandler, httpServerHandler, ioHandler);
 	}
 
 	/** Releases the native payload. Returns false when nothing is held. */

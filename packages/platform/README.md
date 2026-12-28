@@ -172,7 +172,8 @@ button (`yesLabel`); `messageDialog` answers a `MessageAnswer` with the button a
 ## HTTP
 
 NativeKit's HTTP client (`HttpClient`, `HttpRequest`, `HttpExchange`, `HttpResponse`, `HttpHeader`, `HttpProgress`)
-lives in the `haxeon-http` package (`packages/http`, `package haxeon.http`), which answers through `EventPump`.
+lives in the `haxeon-http` package (`packages/http`, `package haxeon.http`), which answers through `EventPump`. TCP, UDP,
+local pipes and host names, answered in the same way, are the `haxeon-net` package's (`packages/net`).
 
 ## Source layout and naming
 

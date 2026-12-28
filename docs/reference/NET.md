@@ -57,3 +57,67 @@ Every socket closes with `close()`, a `scoped` binding or the collector; using a
 
 Haxe's `sys.net.Socket` and `sys.net.Host` are adapters over `std.net`, with Haxe's behaviour: an IPv4 TCP socket, and
 the first IPv4 address of a name (stdlib/UPSTREAM.md).
+
+## Without blocking: `haxeon-net`
+
+The sockets above block the thread that uses them. The `haxeon-net` package (`packages/net`) has ones that do not: NativeKit
+moves the bytes on a thread of its own, and tells the program in `EventPump.poll`, with its window and HTTP events. One
+thread serves any number of connections.
+
+```haxe ignore
+import haxeon.net.TcpServer;
+import haxeon.platform.event.EventPump;
+import std.bytes.Bytes;
+
+/** Sends back what each client sends. */
+function echo(events:EventPump):Void {
+	var server = TcpServer.listen(events).unwrap();
+	println('listening on ${server.address}');
+	server.onConnection(socket -> {
+		var held:Null<Bytes> = null;
+		function send(bytes:Bytes):Void {
+			// A client that sends without reading has to wait, rather than fill memory.
+			if (socket.write(bytes).match(Err(Busy))) {
+				held = bytes;
+				socket.pause();
+			}
+		}
+		socket.onWriteDrain(() -> {
+			var waiting = held;
+			held = null;
+			if (waiting != null)
+				send(waiting);
+			if (held == null)
+				socket.resume();
+		});
+		socket.onData(send);
+		socket.onEnd(() -> _ = socket.shutdown());
+	});
+}
+```
+
+- `TcpServer.listen` and `IpcServer.listen` listen, and give each connection to `onConnection`. `TcpSocket.connect` and
+  `IpcPipe.connect` answer a `Future` of one. An `IpcPipe` is a Unix domain socket, or a named pipe on Windows.
+- A connection gives what arrives to `onData`, or leaves it to be taken with `read` when `onReadable` says so. `onEnd` is
+  the end of what the peer sends, and `onClose` of the connection, with what broke it or null.
+- What is not read stays with NativeKit up to `readHighWaterBytes`; then its peer has to wait. `write` takes all bytes or
+  none: `Err(Busy)` says that `writeHighWaterBytes` wait already, and `onWriteDrain` when to go on.
+- `UdpSocket.open`, `send` and `onMessage` exchange datagrams; `joinGroup` and `setBroadcast` reach many at once.
+- `Dns.resolve` answers a `Future` of a name's addresses.
+
+Failures are `NativeKitError`s. Everything open closes with the runtime.
+
+## Programs without windows
+
+NativeKit links the system's desktop libraries: GTK, WebKit and what they need, on Linux. A program that uses only
+`haxeon-net`, `haxeon-http` and the parts of `haxeon-platform` without windows does without them when its manifest says so:
+
+```toml
+[nativeVariants]
+haxeon-nativekit = "headless"
+```
+
+The library is still called `libnativekit`, but holds only NativeKit's event queue, tasks, timers, resources, HTTP and
+sockets. Opening a window, or anything else it lacks, throws where the program does it. `haxeon-canvas`, `haxeon-audio` and
+`haxeon-credentials` build on the whole NativeKit, and refuse to with this variant. `ldd` on the program's `libnativekit.so`
+shows the difference.

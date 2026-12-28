@@ -47,6 +47,8 @@ class EventPump {
 	var httpServerHandler:Null<(Event) -> Null<() -> Void>> = null;
 	/** Optional native audio event decoder installed by `haxeon-audio`. */
 	var audioHandler:Null<(Event) -> Null<() -> Void>> = null;
+	/** Optional native socket, pipe and host name event decoder installed by `haxeon-net`. */
+	var ioHandler:Null<(Event) -> Null<() -> Void>> = null;
 	/** Cleanups registered by extensions (such as `HttpClient`) that abandon in-flight work on runtime shutdown. */
 	final shutdowns = DisposalRegistry();
 	/** The notifications showing, by request id. */
@@ -98,7 +100,7 @@ class EventPump {
 		activeEvent.hold();
 		if (isCoalescablePointerMove(activeEvent))
 			return deliver(coalesceActivePointerMove());
-		return deliver(activeEvent.take(httpHandler, audioHandler, httpServerHandler));
+		return deliver(activeEvent.take(httpHandler, audioHandler, httpServerHandler, ioHandler));
 	}
 
 	static function isCoalescablePointerMove(native:NativeEvent):Bool
@@ -116,7 +118,7 @@ class EventPump {
 		if (isMatchingPointerMove(activeEvent, source, flags))
 			return coalesceActivePointerMove();
 		deferredFlags = activeEvent.flags;
-		deferred = activeEvent.take(httpHandler, audioHandler, httpServerHandler);
+		deferred = activeEvent.take(httpHandler, audioHandler, httpServerHandler, ioHandler);
 		return pending;
 	}
 
@@ -141,16 +143,16 @@ class EventPump {
 			}
 			var latest:Delivery;
 			try {
-				latest = activeEvent.take(httpHandler, audioHandler, httpServerHandler);
+				latest = activeEvent.take(httpHandler, audioHandler, httpServerHandler, ioHandler);
 			} catch (error:Exception) {
 				lookaheadEvent.release();
 				throw error;
 			}
 			deferredFlags = lookaheadEvent.flags;
-			deferred = lookaheadEvent.take(httpHandler, audioHandler, httpServerHandler);
+			deferred = lookaheadEvent.take(httpHandler, audioHandler, httpServerHandler, ioHandler);
 			return latest;
 		}
-		return activeEvent.take(httpHandler, audioHandler, httpServerHandler);
+		return activeEvent.take(httpHandler, audioHandler, httpServerHandler, ioHandler);
 	}
 
 	function swapBuffers():Void {
@@ -227,6 +229,12 @@ class EventPump {
 	internal function setHttpServerHandler(escaping handler:Null<(Event) -> Null<() -> Void>>):Void {
 		ensureLive();
 		httpServerHandler = handler;
+	}
+
+	/** Installs the decoder for the events of native sockets, pipes and host names before release (used by `haxeon-net`). */
+	internal function setIoHandler(escaping handler:Null<(Event) -> Null<() -> Void>>):Void {
+		ensureLive();
+		ioHandler = handler;
 	}
 
 	/** Installs the decoder for native audio events before release (used by `haxeon-audio`). */
@@ -315,6 +323,7 @@ class EventPump {
 		httpHandler = null;
 		httpServerHandler = null;
 		audioHandler = null;
+		ioHandler = null;
 		listeners = [];
 		sourceListeners.clear();
 		shutdowns.releaseAll();
