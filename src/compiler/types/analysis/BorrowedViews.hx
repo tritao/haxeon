@@ -6,15 +6,18 @@ import compiler.core.DiagnosticCode;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstMetadata;
+import compiler.syntax.AsyncPlan;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.AnonymousField;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedArgument;
+import compiler.types.TypedAst.TypedCapture;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedBody;
+import compiler.types.analysis.BorrowedViewFlow.EndedOwner;
 
 /**
  * Which types are borrowed views (docs/design/BORROWED_VIEWS.md): structs and abstracts declared `@:borrowedView`, whose values
@@ -30,6 +33,9 @@ class BorrowedViews {
 
 	/** The answers so far, by the declaration's symbol. */
 	final known:SymbolMap<Bool> = new SymbolMap<Bool>();
+
+	/** What each cleanup of an `async` body ends, by its closure's name (`recordCleanup`). */
+	final cleanups:Map<String, Array<EndedOwner>> = [];
 
 	public function new(declarations:DeclarationIndex)
 		this.declarations = declarations;
@@ -117,13 +123,15 @@ class BorrowedViews {
 
 	/**
 	 * Fails (`E1037`) where a function's or a lambda's `body`, as typed, would let a borrowed view outlive the memory it reads: held in
-	 * something else, converted to `Dynamic` or an interface, thrown, captured by a closure that is not only borrowed, or returned
-	 * or assigned past the `scoped` binding it was made from. `borrowedIds` are the arguments the typer recorded as borrowed.
+	 * something else, converted to `Dynamic` or an interface, thrown, captured by a closure that is not only borrowed, returned
+	 * or assigned past the `scoped` binding it was made from, or read after its owner ended or after an `await`
+	 * (`BorrowedViewFlow`). `borrowedIds` are the arguments the typer recorded as borrowed; `captures` are a lambda's, and `plan`
+	 * its states when it is the step of an `async` body.
 	 *
 	 * A body no type of which is or holds a view, which nearly every body is, is only asked for its types.
 	 */
 	public function check(body:TypedBody, arguments:Array<TypedArgument>, result:CompilerType,
-			borrowedIds:Null<Array<Int>>, span:SourceSpan):Void {
+			borrowedIds:Null<Array<Int>>, span:SourceSpan, ?captures:Array<TypedCapture>, ?plan:AsyncPlan):Void {
 		var found = false;
 		for (argument in arguments)
 			if (holdsView(argument.type))
@@ -137,10 +145,44 @@ class BorrowedViews {
 			}
 		if (!found)
 			return;
-		var borrowed = new haxe.ds.ObjectMap<TypedExpression, Bool>();
-		new BorrowedViewEscapes(this, borrowed).run(borrowedIds == null
-			? body.decode() : body.decodeWithBorrowed(borrowedIds, borrowed));
+		var borrowed = new haxe.ds.ObjectMap<TypedExpression, Bool>(), captured = capturedLocals(captures);
+		var statements = borrowedIds == null ? body.decode() : body.decodeWithBorrowed(borrowedIds, borrowed);
+		new BorrowedViewEscapes(this, borrowed, captured).run(statements);
+		var given = [for (argument in arguments) if (isView(argument.type)) argument.local];
+		if (captures != null)
+			for (capture in captures)
+				if (captureView(capture) != null)
+					given.push(capture.local);
+		BorrowedViewFlow.check(this, statements, given, captured, plan);
 	}
+
+	/** Records what `body`, the closure `name` that a `defer` or `scoped var` of an `async` body became, ends when it runs. */
+	public function recordCleanup(name:String, body:TypedBody, captures:Array<TypedCapture>):Void
+		cleanups.set(name, BorrowedViewFlow.endedBy(this, body.decode(), capturedLocals(captures)));
+
+	public function cleanupEnds(name:String):Array<EndedOwner>
+		return cleanups.get(name) ?? [];
+
+	static function capturedLocals(captures:Null<Array<TypedCapture>>):Map<String, TypedLocal>
+		return captures == null ? [] : [for (capture in captures) capture.field => capture.local];
+
+	/** The slot of an `async` body that `value` is, itself and not what it holds: only the lowering names one. */
+	public function asyncSlot(value:TypedExpression, captured:Map<String, TypedLocal>):Null<TypedLocal> {
+		var local = switch value.expression {
+			case TLocal(local): local;
+			case TCaptured(name): captured.get(name);
+			default: null;
+		};
+		return local != null && local.asyncSlot != null ? local : null;
+	}
+
+	/** The view that `capture` captures, itself or in the slot an `async` body keeps it in, or null for anything else. */
+	public function captureView(capture:TypedCapture):Null<CompilerType>
+		return isView(capture.type) ? capture.type : capture.local.asyncSlot == null ? null
+			: switch Monomorphs.follow(capture.type) {
+				case TArray(element) if (isView(element)): element;
+				default: null;
+			};
 }
 
 /** A `scoped var`: its name, and how many blocks deep it is declared, for what may not outlive it. */
@@ -153,6 +195,7 @@ private typedef ScopedOwner = {
 private class BorrowedViewEscapes {
 	final views:BorrowedViews;
 	final borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>;
+	final captured:Map<String, TypedLocal>;
 
 	/** The body's scoped bindings. */
 	final owners:Map<TypedLocal, ScopedOwner> = [];
@@ -168,8 +211,10 @@ private class BorrowedViewEscapes {
 	/** Whether the last pass of `bind` learned of an origin. */
 	var bound = false;
 
-	public function new(views:BorrowedViews, borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>) {
+	public function new(views:BorrowedViews, borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>,
+			captured:Map<String, TypedLocal>) {
 		this.views = views;
+		this.captured = captured;
 		this.borrowed = borrowed;
 	}
 
@@ -292,6 +337,9 @@ private class BorrowedViewEscapes {
 
 	function statement(item:TypedStatement):Void {
 		switch item {
+			// An `async` body's local, in the array that is its slot: what is put there and read from it is checked where it is.
+			case TVar(local, _, _) if (local.asyncSlot != null):
+				return;
 			case TDeclare(_, type, span) if (views.holdsView(type)):
 				BorrowedViews.fail(type, "is stored in a container", span);
 			case TThrow(value, _) if (views.isView(value.type)):
@@ -320,6 +368,8 @@ private class BorrowedViewEscapes {
 	}
 
 	function expression(value:TypedExpression):Void {
+		if (views.asyncSlot(value, captured) != null)
+			return;
 		if (views.holdsView(value.type))
 			BorrowedViews.fail(value.type, "is stored in a container", value.span);
 		switch value.expression {
@@ -336,9 +386,17 @@ private class BorrowedViewEscapes {
 					BorrowedViews.fail(result.type,
 						'is the result of a block that ends the scoped binding "${origin.name}" it reads', result.span);
 			case TLambda(_, _, captures) if (!borrowed.exists(value)):
-				for (capture in captures)
-					if (views.isView(capture.type))
-						BorrowedViews.fail(capture.type, "is captured by a closure that may outlive it", value.span);
+				var made = value.span.generatedReason;
+				// The step of an `async` body is the body itself, which is checked as one (`BorrowedViewFlow`).
+				if (made == null || !StringTools.startsWith(made, "async:step:"))
+					for (capture in captures) {
+						var type = views.captureView(capture);
+						if (type != null)
+							BorrowedViews.fail(type, made != null && StringTools.startsWith(made, "async:defer:")
+								? "is read by a `defer` of an `async` function, which may run after an `await`"
+								: "is captured by a closure that may outlive it",
+								value.span);
+					}
 			default:
 		}
 		TypedChildren.ofExpression(value.expression, expression, block);

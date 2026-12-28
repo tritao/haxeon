@@ -2,14 +2,15 @@ import compiler.Compiler;
 import compiler.core.Diagnostic;
 
 /**
- * docs/design/BORROWED_VIEWS.md, phase 1: a value of a `@:borrowedView` type reads memory another value owns, so it lives in
+ * docs/design/BORROWED_VIEWS.md, phases 1 and 2: a value of a `@:borrowedView` type reads memory another value owns, so it lives in
  * locals, arguments and results. E1037 names each use that could keep it longer: a field, a global, an array, a map, a
  * structure, an enum case, a type argument, `Dynamic`, an interface, a throw, a closure that is not only borrowed, and a return
- * or an assignment past the `scoped` binding it was made from. A type without the mark is untouched.
+ * or an assignment past the `scoped` binding it was made from, and a read after its owner ended or after an `await`. A type without the mark is untouched.
  */
 class BorrowedViewsMain {
 	static final PRELUDE = [
 		"import std.bytes.Bytes;",
+		"import std.async.Future;",
 		"class Memory implements Disposable {",
 		"  public final bytes:Bytes = Bytes.alloc(16);",
 		"  public function new() for (index in 0...16) bytes.set(index, index);",
@@ -36,6 +37,14 @@ class BorrowedViewsMain {
 		"function keep(@:escaping action:() -> Int):() -> Int return action;",
 		"function apply(action:() -> Int):Int return action();",
 		"function same<T>(value:T):T return value;",
+		"class Arena implements Disposable {",
+		"  final bytes:Bytes = Bytes.alloc(16);",
+		"  public function new() for (index in 0...16) bytes.set(index, index);",
+		"  public function view():View return new View(bytes, 0, 16);",
+		"  public function reset():Void {}",
+		"  public function trim():Void {}",
+		"  public function dispose():Void {}",
+		"}",
 	].join("\n");
 
 	/** Uses that keep nothing, each a function whose result `main` adds up. */
@@ -70,6 +79,84 @@ class BorrowedViewsMain {
 		"function pairs(view:View):Int { var pair = new Pair(view, view.slice(1, 1)); return pair.first.length + pair.second.get(0); }",
 	].join("\n");
 
+	static final PAIR = "@:borrowedView struct Pair { public final first:View; public final second:View;"
+		+ " public function new(first:View, second:View) { this.first = first; this.second = second; } }";
+
+	static final ASYNC = "function tick():Future<Int> return Future.resolved(1); ";
+
+	/** Uses that are over before the memory ends or an `await` begins, and views made again after. */
+	static final ENDS = [
+		ASYNC,
+		"function again():Int {",
+		"  var arena = new Arena(), view = arena.view(), total = view.get(1);",
+		"  arena.reset();",
+		"  view = arena.view();",
+		"  total += view.get(2);",
+		"  arena.dispose();",
+		"  return total;",
+		"}",
+		"function frames():Int {",
+		"  var arena = new Arena(), total = 0;",
+		"  defer arena.dispose();",
+		"  for (round in 0...3) { var view = arena.view(); total += view.get(round); arena.reset(); }",
+		"  var first:Null<View> = null;",
+		"  while (total < 9) { arena.reset(); first = arena.view(); total += first.get(3); }",
+		"  return total;",
+		"}",
+		"function apart(kept:Arena):View {",
+		"  var other = new Arena(), view = kept.view(), short = other.view();",
+		"  defer other.dispose();",
+		"  view = view.slice(short.get(4), 2);",
+		"  other.reset();",
+		"  return view;",
+		"}",
+		"function covers(arena:Arena, first:Bool):Int {",
+		"  var view = arena.view();",
+		"  arena.reset();",
+		"  switch first { case true: view = arena.view(); case false: view = arena.view().slice(1, 1); }",
+		"  return view.get(0);",
+		"}",
+		"async function empties(arena:Arena):Future<Int> {",
+		"  var view:Null<View> = arena.view(), total = view == null ? 0 : view.get(1);",
+		"  view = null;",
+		"  total += await tick();",
+		"  return view == null ? total : 0;",
+		"}",
+		"function leaves(arena:Arena, ends:Bool):Int {",
+		"  var view = arena.view();",
+		"  if (ends) { arena.reset(); return 0; }",
+		"  return view.get(5);",
+		"}",
+		"async function before(arena:Arena, given:View):Future<Int> {",
+		"  var view = arena.view(), total = view.get(1) + given.get(1);",
+		"  total += await tick();",
+		"  var fresh = arena.view();",
+		"  total += fresh.get(2) + apply(() -> fresh.get(3));",
+		"  view = fresh.slice(4, 2);",
+		"  return total + view.get(0);",
+		"}",
+		"async function rounds(arena:Arena):Future<Int> {",
+		"  var total = 0;",
+		"  for (n in 0...3) {",
+		"    var view = arena.view();",
+		"    if (view.get(n) > 0) total += view.get(n);",
+		"    total += await tick();",
+		"    arena.reset();",
+		"  }",
+		"  return total;",
+		"}",
+		"async function cleans(arena:Arena):Future<Int> {",
+		"  scoped var own = new Arena();",
+		"  defer arena.reset();",
+		"  var total = await tick();",
+		"  { scoped var other = new Arena(); total += other.view().get(2); }",
+		"  try { total += await tick() + own.view().get(1); } catch (_:Int) {}",
+		"  var view = arena.view(), mine = own.view();",
+		"  return total + view.get(3) + mine.get(4);",
+		"}",
+		"function value(future:Future<Int>):Int return switch future.outcome { case Success(value): value; default: -1000; }",
+	].join("\n");
+
 	static final MAIN = [
 		"function main():Int {",
 		"  var memory = new Memory(), view = memory.view();",
@@ -86,6 +173,20 @@ class BorrowedViewsMain {
 		// An exit code has eight bits.
 		if (exit != (37 + 2 + 16 + 120 + 4 + 1 + 120 + 16 + 17) % 256)
 			throw 'the borrowing program computed $exit';
+
+		var ending = new Compiler("stdlib");
+		ending.update("Main.hx", [
+			PRELUDE,
+			ENDS,
+			"function main():Int { var arena = new Arena(); return again() + frames() + apart(arena).get(0)",
+			"  + leaves(arena, false) + leaves(arena, true) + value(before(arena, arena.view())) + value(rounds(arena))",
+			"  + value(cleans(arena)) + covers(arena, false) + value(empties(arena)); }"
+		].join("\n"));
+		// again 1 + 2; frames 3 + 3 + 3; apart 4; leaves 5; before 2 + 1 + 5 + 4; rounds 3 + 3; cleans 1 + 2 + 2 + 3 + 4; covers 1;
+		// empties 1 + 1.
+		exit = GeneratedProgramRunner.exitCode(ending.compile("Main"));
+		if (exit != 3 + 9 + 4 + 5 + 12 + 6 + 12 + 1 + 2)
+			throw 'the program whose owners end computed $exit';
 
 		// Declarations.
 		reject("class Holder { var kept:View; public function new(view:View) kept = view; }", "stored in field");
@@ -136,9 +237,121 @@ class BorrowedViewsMain {
 		reject("function argument(view:View):Int { { scoped var memory = new Memory(); view = memory.view(); }"
 			+ " return view.length; }", "assigned to a variable that outlives");
 
-		// The library's view.
+		// Owners that end.
+		for (method in ["dispose", "reset", "trim"]) {
+			var end = 'is used after "arena.$method()"';
+			reject('function ends():Int { var arena = new Arena(), view = arena.view(); arena.$method(); return view.length; }',
+				end);
+			reject('function lent(arena:Arena):Int { var view = arena.view(); arena.$method(); return sum(view); }',
+				end);
+		}
+		reject("function part(arena:Arena):Int { var part = arena.view().slice(1, 2); arena.reset(); return part.get(0); }",
+			'is used after "arena.reset()"');
+		reject("function copied(arena:Arena):Int { var view = arena.view(), other = view; arena.reset(); return other.get(0); }",
+			"is used after");
+		reject("function held(arena:Arena):Int { var pair = new Pair(arena.view(), arena.view()); arena.reset();"
+			+ " return pair.first.length; } " + PAIR, "is used after");
+		reject("function maybe(arena:Arena, ends:Bool):Int { var view = arena.view(); if (ends) arena.reset();"
+			+ " return view.length; }", "is used after");
+		reject("function either(arena:Arena, kind:Int):Int { var view = arena.view(); switch kind { case 1: arena.reset();"
+			+ " default: } return view.length; }", "is used after");
+		reject("function rounds(arena:Arena):Int { var view = arena.view(), total = 0;"
+			+ " for (_ in 0...3) { total += view.get(0); arena.reset(); } return total; }", "is used after");
+		reject("function whiles(arena:Arena):Int { var view = arena.view(), total = 0;"
+			+ " while (total < 9) { total += view.length; arena.reset(); } return total; }", "is used after");
+		reject("function goesOn(arena:Arena):Int { var view = arena.view(), total = 0;"
+			+ " for (n in 0...3) { total += view.get(0); if (n == 1) { arena.reset(); continue; } } return total; }",
+			"is used after");
+		reject("function leaves(arena:Arena):Int { var view = arena.view();"
+			+ " while (true) { if (view.length > 3) { arena.reset(); break; } } return view.length; }",
+			"is used after");
+		reject("function caught(arena:Arena):Int { var view = arena.view();"
+			+ " try { arena.reset(); throw 1; } catch (_:Int) { return view.length; } }", "is used after");
+		reject("function alias(arena:Arena):Int { var view = arena.view(), same = arena; same.reset(); return view.length; }",
+			"is used after");
+		reject("function lambda(arena:Arena):Int { var view = arena.view(); arena.reset(); return apply(() -> view.length); }",
+			"is used after");
+		reject("function within(arena:Arena):Int return apply(() -> { var view = arena.view(); arena.reset(); return view.length; });",
+			'"arena.reset()"');
+		reject("class Frame { final arena = new Arena(); public function new() {}"
+			+ " public function run():Int { var view = arena.view(); arena.reset(); return view.length; } }",
+			'is used after "this.arena.reset()"');
+
+		reject("final shared = new Arena(); function module():Int { var view = shared.view(); shared.reset(); return view.length; }",
+			'is used after "shared.reset()"');
+		reject("class Holder implements Disposable { public final arena = new Arena(); public function new() {}"
+			+ " public function dispose():Void arena.dispose(); }"
+			+ " function through(holder:Holder):Int { var view = holder.arena.view(); holder.dispose(); return view.length; }",
+			'is used after "holder.dispose()"');
+
+		// `defer`.
+		reject("function past():View { var arena = new Arena(); defer arena.dispose(); return arena.view(); }",
+			'is returned past the `defer` that calls "arena.dispose()"');
+		reject("function local():View { var arena = new Arena(), view = arena.view(); defer { arena.dispose(); }"
+			+ " var part = view.slice(1, 2); return part; }", "is returned past the `defer`");
+		reject("function inner(arena:Arena):Int { var view = arena.view(); { defer arena.reset(); view = arena.view(); }"
+			+ " return view.length; }", "is used after");
+		reject("function order(arena:Arena):Int { var view = arena.view(); defer sum(view); arena.reset(); return 1; }",
+			"is used after");
+
+		// `await`.
+		reject(ASYNC
+			+ "async function over(arena:Arena):Future<Int> { var view = arena.view(); await tick(); return view.length; }",
+			"is used after an `await`");
+		reject(ASYNC + "async function given(view:View):Future<Int> { await tick(); return view.length; }",
+			"is used after an `await`");
+		reject(ASYNC + "async function argument(arena:Arena):Future<Int> return both(arena.view(), await tick());"
+			+ " function both(view:View, value:Int):Int return view.length + value;", "is used after an `await`");
+		reject(ASYNC + "async function receiver(arena:Arena):Future<Int> return arena.view().get(await tick());",
+			"is used after an `await`");
+		reject(ASYNC + "async function rounds(arena:Arena):Future<Int> { var view = arena.view(), total = 0;"
+			+ " for (n in 0...3) { total += view.get(n); await tick(); } return total; }", "is used after an `await`");
+		reject(ASYNC + "async function branch(arena:Arena, waits:Bool):Future<Int> { var view = arena.view();"
+			+ " if (waits) await tick(); return view.length; }", "is used after an `await`");
+		reject(ASYNC + "async function handler(arena:Arena):Future<Int> { var view = arena.view();"
+			+ " try { await tick(); throw 1; } catch (_:Int) { return view.length; } }", "is used after an `await`");
+		reject(ASYNC + "async function lambda(arena:Arena):Future<Int> { var view = arena.view(); await tick();"
+			+ " return apply(() -> view.length); }", "is used after an `await`");
+		reject(ASYNC + "function made(arena:Arena):() -> Future<Int> return async () -> { var view = arena.view();"
+			+ " await tick(); return view.length; };", "is used after an `await`");
+		reject(ASYNC
+			+ "async function kept(arena:Arena):Future<Int> { var view = arena.view(), read = () -> view.length;"
+			+ " await tick(); return read(); }", "captured by a closure");
+		reject(ASYNC + "async function deferred(arena:Arena):Future<Int> { var view = arena.view(); defer sum(view);"
+			+ " return await tick(); }", "is read by a `defer`");
+		reject(ASYNC
+			+ "async function array(arena:Arena):Future<Int> { var all = [arena.view()]; await tick(); return 0; }",
+			"stored in a container");
+		// What ends an owner does so in an `async` body too.
+		reject(ASYNC + "async function ends():Future<Int> { await tick(); var arena = new Arena(), view = arena.view();"
+			+ " arena.reset(); return view.length; }", 'is used after "arena.reset()"');
+		reject(ASYNC + "async function block(arena:Arena):Future<Int> { await tick(); var view = arena.view();"
+			+ " { scoped var other = new Arena(); view = other.view(); } return view.length; }",
+			'is used after "other.dispose()"');
+		reject(ASYNC + "async function late(arena:Arena):Future<Int> { await tick(); var view = arena.view();"
+			+ " if (view.length > 1) { defer arena.reset(); view = arena.view(); } return view.length; }",
+			'is used after "arena.reset()"');
+
+		// The library's views.
 		reject("function mapped(path:String):Null<std.fs.MappedFile.MappedView> {"
 			+ " scoped var file = std.fs.MappedFile.openRead(path).unwrap(); return file.view(); }", "returned past");
+
+		for (made in ["allocBytes(4)", "allocInts(4)", "allocFloats(4)", "alloc<Int>(4)"]) {
+			var type = ["B" => "ArenaBytes", "I" => "ArenaInts", "F" => "ArenaFloats",
+				"<" => "ArenaSlice<Int>"].get(made.charAt(5));
+			reject('function ends():Int { var arena = new std.memory.Arena(), view = arena.$made; arena.reset();'
+				+ ' return view.length; }', 'is used after "arena.reset()"');
+			reject('function past():Int { var arena = new std.memory.Arena(); return [arena.$made].length; }',
+				"stored in a container");
+			reject('function boxed(arena:std.memory.Arena):Dynamic return arena.$made;', "converted to Dynamic");
+			reject('class Holder { var kept:std.memory.Arena.$type; public function new() {} }',
+				"stored in field");
+			reject('function past():std.memory.Arena.$type { scoped var arena = new std.memory.Arena(); return arena.$made; }',
+				"returned past");
+			reject(ASYNC
+				+ 'async function over(arena:std.memory.Arena):Future<Int> { var view = arena.$made; await tick();'
+				+ ' return view.length; }', "is used after an `await`");
+		}
 
 		// Without the mark the same type may be kept, and marking it fails who keeps it.
 		var keeping = "class Holder { var kept:View; public function new(view:View) kept = view; }\n"

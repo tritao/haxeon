@@ -41,7 +41,8 @@ function ofHex(text:String):Bytes {
  *
  * The view and the array share the memory, so a write to either is seen through both, until the array grows: its elements
  * then lie elsewhere, and the view keeps the memory it has. Make the view where it is used rather than keeping one. An array
- * that shrinks leaves zeros where the removed elements were. The view keeps its memory alive by itself.
+ * that shrinks leaves zeros where the removed elements were. The view keeps its memory alive by itself,
+ * so it is no `@:borrowedView`: one that is kept is stale at worst, and never of memory that is gone.
  *
  * `T` is a struct whose fields are all numbers, Bools or structs of them: any other struct, one that holds a String or an
  * object among them, is a compile error. An array of numbers throws. Only HashLink has the view; `ofStructs` copies, on every

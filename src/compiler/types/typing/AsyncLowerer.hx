@@ -87,14 +87,14 @@ class AsyncLowerer {
 		this.settleFnLocal = temporaries.make("__async_settleFn");
 		this.cancelPromiseFnLocal = temporaries.make("__async_cancelPromiseFn");
 		this.stopPromiseFnLocal = temporaries.make("__async_stopPromiseFn");
-		this.stateLocal = temporaries.make("__async_state");
+		this.stateLocal = temporaries.make(AsyncPlan.STATE);
 		this.cancelledLocal = temporaries.make("__async_cancelled");
 		this.cancelActiveLocal = temporaries.make("__async_cancelActive");
 		this.runningLocal = temporaries.make("__async_running");
 		this.pendingLocal = temporaries.make("__async_pending");
 		this.stepLocal = temporaries.make("__async_step");
-		this.cleanupsLocal = temporaries.make("__async_cleanups");
-		this.unwindLocal = temporaries.make("__async_unwind");
+		this.cleanupsLocal = temporaries.make(AsyncPlan.CLEANUPS);
+		this.unwindLocal = temporaries.make(AsyncPlan.UNWIND);
 		this.caughtExLocal = temporaries.make("__async_ex");
 		this.states.push([]);
 		this.plan.states.push(new AsyncState());
@@ -262,7 +262,7 @@ class AsyncLowerer {
 
 	function allocSlot(prefix:String, elementType:Null<AstType>, s:SourceSpan):TemporaryLocal {
 		var slot = temporaries.make('__async_${prefix}_${nextId++}');
-		slot.asyncSlot = new AsyncSlot(plan);
+		slot.asyncSlot = new AsyncSlot(plan, prefix);
 		var arrayType:Null<AstType> = (elementType == null || elementType.match(InferredType)) ? null
 			: ArrayType(elementType);
 		hoistedDecls.push(TemporaryDeclaration(slot, arrayType, ArrayLiteral([], s), s));

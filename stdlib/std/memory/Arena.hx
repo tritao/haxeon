@@ -26,9 +26,10 @@ internal extern function nativeRelease(chunk:Bytes):Void;
  * under large chunks goes back to the system at once: all of it with `trim` and `dispose`, and with `reset` what the
  * chunks after the first held, which are then filled afresh. An arena reset often should start as large as a round needs.
  *
- * Nothing checks that a view is used only in its scope: after a `restore` or `reset` that ends it, the view reads and
- * writes whatever was allocated over it since, and after a `trim` or `dispose` that gave its chunk back it reads what it
- * held or throws. It never reaches memory outside its chunk. Reused memory is not cleared, though after a `reset` it may be
+ * The views are borrowed: they stay in locals, arguments and results, and reading one after a `reset`, `trim` or `dispose` of
+ * its arena, or an `await`, is an error (E1037) where the compiler sees the call. It does not see one made in another
+ * function, nor what a `restore` ends: after those, the view reads and writes whatever was allocated over it since, and after
+ * a `trim` or `dispose` that gave its chunk back it reads what it held or throws. It never reaches memory outside its chunk. Reused memory is not cleared, though after a `reset` it may be
  * zero; a chunk's own is zero when it is made. Every target has the same arena. It belongs to one thread.
  *
  * Using a disposed arena throws, as do an allocation of a negative size and an alignment that is not a power of two up
@@ -357,6 +358,7 @@ struct ArenaMark {
  * numbers are little-endian, and a position or range outside the view throws. Copying a view copies where it points,
  * never the bytes.
  */
+@:borrowedView
 struct ArenaBytes {
 	/** The chunk the bytes lie in. */
 	final chunk:Bytes;
@@ -442,6 +444,7 @@ struct ArenaBytes {
  * `length` 32-bit integers an `Arena` allocated, read and written in place as an array's are; an index outside them
  * throws. Copying a view copies where it points, never the integers.
  */
+@:borrowedView
 struct ArenaInts {
 	/** The chunk the integers lie in. */
 	final chunk:Bytes;
@@ -483,6 +486,7 @@ struct ArenaInts {
  * `length` 64-bit floats an `Arena` allocated, read and written in place as an array's are; an index outside them
  * throws. Copying a view copies where it points, never the floats.
  */
+@:borrowedView
 struct ArenaFloats {
 	/** The chunk the floats lie in. */
 	final chunk:Bytes;
@@ -527,6 +531,7 @@ struct ArenaFloats {
  * slice copies where it points, never the values. It is an abstract of the struct `ArenaSliceView`, so its methods are
  * made for each `T`, and a slice is no object.
  */
+@:borrowedView
 abstract ArenaSlice<T>(ArenaSliceView) {
 	/** The number of values. */
 	public var length:Int {
@@ -563,6 +568,7 @@ abstract ArenaSlice<T>(ArenaSliceView) {
 }
 
 /** Where an `ArenaSlice`'s values lie: the slice is one of these, a struct, so making one makes no object. */
+@:borrowedView
 struct ArenaSliceView {
 	/** The chunk the values lie in. */
 	internal final chunk:Bytes;

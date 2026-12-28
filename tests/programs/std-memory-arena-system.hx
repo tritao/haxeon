@@ -25,6 +25,17 @@ function resident():Int {
 	return -1;
 }
 
+/**
+ * `arena.trim()` out of the caller's sight: a view may not be read after it where the compiler sees the call (E1037), and this
+ * test reads one to see that it is outside its chunk.
+ */
+function shrink(arena:Arena):Void
+	arena.trim();
+
+/** `arena.reset()`, likewise. */
+function restart(arena:Arena):Void
+	arena.reset();
+
 /** Allocates 128 MiB in 1 MiB pieces and writes every page of it. */
 function fill(arena:Arena):ArenaBytes {
 	var last = arena.allocBytes(1 << 20);
@@ -49,14 +60,14 @@ function main():Int {
 	var view = fill(arena);
 	if (measured && resident() - base < 120)
 		return 1;
-	arena.reset();
+	restart(arena);
 	// Only the first chunk stays resident, and the arena keeps its capacity.
 	if (measured && resident() - base > 8 || arena.capacityBytes() < 128 << 20)
 		return 2;
 	var again = fill(arena);
 	if (again.get(0) != 1 || again.get(again.length - 1) != 1 || measured && resident() - base < 120)
 		return 3;
-	arena.trim();
+	shrink(arena);
 	if (measured && resident() - base > 8 || arena.capacityBytes() != 65536)
 		return 4;
 	// A view of a chunk given back is outside it rather than over memory that is gone.

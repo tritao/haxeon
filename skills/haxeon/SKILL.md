@@ -182,7 +182,7 @@ interface Titles { @:id(1) function title(request:Item):String; }
 ## Native boundaries
 
 - **Binary:** HL strings can reject NUL. `std.bytes.Bytes.view(b, off, len)` aliases; `b.sub(off, len)` copies. For text use `std.encoding.Base64.encode(b)`. `b.setStruct(off, v)`/`b.getStruct<T>(off)` copy portable fields little-endian; `Bytes.sizeOf<T>()` includes padding that writes leave untouched.
-- **Scratch:** one `std.memory.Arena` per thread. `final mark = arena.save(); defer arena.restore(mark); final tmp = arena.alloc<Particle>(n);` for `T:Portable`. Stale views can alias later allocations.
+- **Scratch:** one `std.memory.Arena` per thread. `final mark = arena.save(); defer arena.restore(mark); final tmp = arena.alloc<Particle>(n);` for `T:Portable`. Its views, as `MappedView`, are `@:borrowedView`: never stored, nor read after the arena's `reset`/`trim`/`dispose` or an `await` (E1037). After `restore`, stale views alias later allocations unreported.
 - **Pointers** (`runtime.memory`): `final arena = new NativeArena(); defer arena.dispose(); final p:RawPtr<Int32> = arena.alloc(4);`. Alignment ≤16 bytes; no marks. Reset/dispose invalidates all pointers. `offset` counts elements, `byteOffset` bytes.
   - `T:Flat` excludes managed references; `T:Portable` also excludes pointers and ABI-dependent widths. Require layouts with `@:flat`/`@:portable`. Edit flat structs via `p.ref.field`; `load()`/`store(v)` copy.
   - Lend `@:scoped s:Span<Int32>` and read `s.get(i)`. `NativeSpan.borrow(fn)` keeps the owner open; retain via `.toArray()`. On HL use `final out:RawPtr<Int32> = RawPtr.frameBytes(4);` for a C out-parameter: positive literal, no escape or managed pointers.

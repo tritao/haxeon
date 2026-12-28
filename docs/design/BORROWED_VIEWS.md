@@ -1,12 +1,13 @@
 # Borrowed views (design note)
 
-Status: designed 2026-12-28. Phase 1 has landed: the `@:borrowedView` mark, its checker (`E1037`,
-`src/compiler/types/analysis/BorrowedViews.hx`) and one marked type, `std.fs.MappedView`. Phases 2 to 4 (section 6) are
-proposals.
+Status: designed 2026-12-28. Phases 1 and 2 have landed: the `@:borrowedView` mark, its checker (`E1037`,
+`src/compiler/types/analysis/BorrowedViews.hx`), the check of what is read after its memory ended (`BorrowedViewFlow.hx`), and the
+marked types: `std.fs.MappedView` and the arena's `ArenaBytes`, `ArenaInts`, `ArenaFloats` and `ArenaSlice<T>`. Phases 3 and 4
+(section 6) are proposals.
 
 **Problem.** A view reads memory another value owns: a file's mapping, an arena's chunk, an array's lane. Kept in a field, it
-outlives its owner's `dispose()` or `reset()`. Today that is a run-time matter: a mapped view throws, and an arena view kept
-across `reset()` reads whatever the arena holds next, which nothing reports ([ARENAS.md](../reference/ARENAS.md)). It also
+outlives its owner's `dispose()` or `reset()`. Without the mark that is a run-time matter: a mapped view throws, and an arena view
+kept across `reset()` reads whatever the arena holds next, which nothing reports ([ARENAS.md](../reference/ARENAS.md)). It also
 costs speed and memory: a mapping whose bytes may have been kept cannot be unmapped at `dispose()`, only evicted.
 
 **Decision.** A type can be declared a *borrowed view*. Its values live on the stack only: in locals, arguments and results. The
@@ -53,6 +54,10 @@ written or inferred.
 | Conversion to `Dynamic` or an interface | rejected |
 | `throw` | rejected |
 | A capture by any other closure: returned, stored, passed `@:escaping`, or held in a local | rejected |
+| A read after the owner's `dispose()`, `reset()` or `trim()`, on any way there, a loop's next round included | rejected |
+| A result that reads an owner a `defer` of the function ends | rejected |
+| A read after an `await`, of a view made before it | rejected |
+| A view used up before an `await`, or made after it | allowed |
 
 Two of these are stricter than safety needs, for a simpler rule:
 
@@ -96,8 +101,51 @@ A view's *origin* is the innermost `scoped` binding its value could read:
 The view may go wherever its origin is still open. With no `scoped` origin it may be returned: its owner is the caller's, or
 the collector's.
 
-`defer file.dispose()` gives no origin. It is a statement about a value and not about a binding, and the function may have other
-plans for it.
+### Owners that end sooner
+
+`scoped` is one way for memory to end. The checker also follows the body in the order it runs, and knows at each point which
+views may have ended:
+
+```haxe
+function frames(arena:Arena):Int {
+	var kept = arena.allocInts(4), total = 0;
+	for (round in 0...3) {
+		var scratch = arena.allocInts(8);  // made in each round
+		total += scratch.length;
+		total += kept.length;              // E1037: used after "arena.reset()", in the second round
+		arena.reset();
+	}
+	return total;
+}
+```
+
+- **Owners.** A view reads every object its making names: `arena` for `arena.allocInts(4)`, `this.arena` for a field's, and what
+  `view` reads for `view.slice(1, 2)`. Unlike a `scoped` origin this belongs to the value and not to the local, so a view assigned
+  again reads its new owner alone.
+- **What ends one.** A call of `dispose()`, `reset()` or `trim()` on the owner, on a local that is another name of it, or on an
+  object it was reached through (`holder.dispose()` for `holder.arena`). The names are the rule: there is no mark for a method
+  that ends memory.
+- **When.** After the call, on any way: past a branch that made it, in a loop's next round, in a `catch` of its `try`. A `defer` ends
+  its owner where its block does, so a view cannot be returned past `defer arena.dispose()`.
+
+### `await`
+
+The locals of an `async` function are kept in its frame on the heap over an `await`, during which any code may run, so each view
+ends there. One made before an `await` may be read until it, and one made after is new:
+
+```haxe
+async function send(arena:Arena, socket:Socket):Future<Int> {
+	var head = arena.allocBytes(4);
+	head.setInt32(0, 7);
+	await socket.write(head.toBytes());  // read before it waits
+	var body = arena.allocBytes(8);      // a new view
+	return body.length;                  // `head.length` would be E1037
+}
+```
+
+An operand that waits for a later one is held too: `head.get(await next())` is rejected. A parameter that is a view is like a
+local, so passing one to an `async` function is safe: the function runs to its first `await` at once and may not read it after.
+A `defer` that reads a view is rejected in an `async` function that awaits, as it runs after.
 
 ## 4. With `T:Portable`
 
@@ -112,31 +160,47 @@ the type argument, so `ArenaSlice<Vertex>` is a view whatever `Vertex` is.
 
 ## 5. What is not caught
 
-- **`reset()` and `dispose()` while a view is live.** `var v = arena.allocBytes(8); arena.reset(); v.get(0)` type-checks. It is a use
-  after the end of a region within one function, which takes lifetimes or a borrow checker. The mark narrows the bug from anywhere
-  in the program to one stack, and `MappedView` still throws.
-- **An owner reached through another object.** A view made through a wrapper that was given the `scoped` value has no known origin.
-- **`defer x.dispose()`** (section 3).
-- **`await`.** A view held across an `await` lives in the function's frame on the heap. It is not rejected yet; C# rejects it.
+- **An end out of sight.** `finish(arena)`, where `finish` calls `arena.dispose()`, and the same call in a closure: a signature does not
+  say what a function ends. This is what lifetimes or effects in signatures would add.
+- **`arena.restore(mark)`.** It ends the views made since `save()` and not those before it, and the checker does not know which are
+  which, so it takes none to end.
+- **An owner reached through another object.** A view made through a wrapper that was given the owner has no known owner but
+  the wrapper. An owner that is an array's element has none.
+- **An owner given another value.** After `arena = new Arena()` nothing names the first one, and its views are not followed.
 - **Reflection and native code** see the struct's fields.
 
-None of these is memory-unsafe for the types marked so far, whose reads are bounds-checked against an owner that knows it has ended.
+None of these is memory-unsafe for the types marked so far. A mapped view asks its owner, which knows it has ended. An arena view is
+checked against its own chunk, so at worst it reads what the arena holds there now, or throws when the chunk is gone.
 
 ## 6. Phases
 
 1. **Landed.** The mark, the rules of section 2, and `MappedView`. The type is new, so no code breaks.
    `MappedFile.view()` can unmap at `dispose()` because of it; `bytes()`, whose result may be kept, cannot.
-2. **Arena views**: `ArenaBytes`, `ArenaInts`, `ArenaFloats`, `ArenaSlice<T>`. This breaks code: ARENAS.md documents that they may be
-   put in typed arrays and boxed, and tests do. It takes a deprecation first: the same check as a warning on these types for
-   a release, then the mark. Code that keeps an array of slices keeps offsets instead, or says `toBytes()`.
-3. **`Span<T>`** becomes a struct with the mark. `@:scoped` on its parameters then says nothing the type does not, and `E1036` is
-   retired in favour of `E1037`. `NativeSpan` stays the class that may be stored. The FFI's `_span` companions keep their
-   signatures.
-4. **`Bytes.viewStructs`** gives a `Bytes`, which cannot be marked: it is the type everyone stores. It needs a result of its own, a
-   `BytesView` that takes the reading half of `Bytes`, with `toBytes()` to keep a copy. The present function stays, for native
-   calls that take `Bytes`, until those take a `BytesView`.
+2. **Landed.** Reads after an owner ended and after an `await` (section 3), and the arena views: `ArenaBytes`, `ArenaInts`,
+   `ArenaFloats`, `ArenaSlice<T>` and the struct it is made of. A deprecation was planned first, the check as a warning for a
+   release. Nothing in the repository kept one but tests, so the mark came at once. Code elsewhere that keeps an array of slices
+   keeps offsets instead, or says `toBytes()`. `ArenaMark` is not marked: it is a position, which `restore` checks.
+3. **`runtime.memory.Span<T>`** becomes a struct with the mark. `@:scoped` on its parameters then says nothing the type does not, and
+   `E1036` is retired in favour of `E1037`. `NativeSpan` stays the class that may be stored. The FFI's `_span` companions keep
+   their signatures.
+4. **`Bytes.viewStructs`** could give a `BytesView`, with the reading half of `Bytes` and `toBytes()` to keep a copy, once native
+   calls that take `Bytes` take one of those.
 
-`await` and the `T:Borrowed` constraint can come with any of them.
+The `T:Borrowed` constraint can come with either.
+
+### What stays unmarked
+
+The mark is for a view whose memory can end while the view is there. These keep theirs alive, so one that is stored is never wrong
+about whose memory it reads:
+
+- **`std.collections.Span` and `ReadonlySpan`** hold their `Array`, which the collector keeps for as long as the span is. They are a
+  public part of APIs that store them: `LayoutTransaction` in `haxeon-ui` has four as fields. At worst one is stale, when the
+  array it reads has grown or shrunk, and it checks its bounds against the array.
+- **`Bytes.viewStructs<T>`** gives a `Bytes` that keeps the array's memory alive, also after the array grew and left it
+  ([UNBOXED_STRUCT_ARRAYS.md](UNBOXED_STRUCT_ARRAYS.md), "It cannot dangle"). It is what a buffer upload or a C function takes,
+  and `Bytes` itself is the type everyone stores.
+- **`MappedFile.bytes()`** and **`Bytes.view`**, likewise: the mapping is not unmapped while its `Bytes` are held.
+- **`runtime.memory.Span`** may read native memory and is confined already, by `@:scoped` (`E1036`), until phase 3.
 
 ## 7. How it is checked
 
@@ -144,6 +208,9 @@ None of these is memory-unsafe for the types marked so far, whose reads are boun
   with the body.
 - **Bodies**: once per source function, on the typed body, and once per lambda. A body names its types in one table, which is
   scanned first; only a body with a view in it is decoded and walked. A specialization is not checked again.
+- **What ended**: the same bodies are walked once more in the order they run, each loop until a round adds nothing. An `async` body is
+  met lowered, as the states of a `switch`; its step's plan (`AsyncPlan`) says which states begin after an `await`, and the array
+  that holds a local over one is read as the local.
 - **Type arguments**: where a generic function is specialized, at the call.
 - **Incremental compiles**: a body that uses a type has read the declaration, mark included, so adding the mark to a type checks its
   users again, in other modules too (`tests/compiler/BorrowedViewsMain.hx`).

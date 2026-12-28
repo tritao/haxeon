@@ -32,8 +32,8 @@ function smooth(arena:Arena, samples:Array<Float>):Float {
 | `alloc<T>(count)` | an `ArenaSlice<T>` of `count` values of the flat type `T`, each `Bytes.sizeOf<T>()` bytes, aligned to `Bytes.alignOf<T>()` |
 | `usedBytes()`, `capacityBytes()` | the bytes allocated (with alignment padding) and the bytes the chunks hold |
 
-The views are struct values: a chunk, an offset and a length. Copying a view, including into a typed array, copies
-those fields, not the bytes. Converting a view to `Dynamic` boxes it. `ArenaBytes` reads and
+The views are struct values: a chunk, an offset and a length. Copying a view copies those fields, not the bytes. They are
+[borrowed views](#what-a-view-may-not-do), which stay in locals, arguments and results. `ArenaBytes` reads and
 writes as `Bytes` do (`get`, `set`, `getInt32`, `setInt32`, `getDouble`, `setDouble`, `fill`, `blit`, `view` for part of
 it, `toBytes` for a copy); `ArenaInts` and `ArenaFloats` read and write by index as an array does (`get`, `set`, `fill`,
 `length`). A position or index outside a view throws, even where its chunk goes on.
@@ -100,9 +100,27 @@ scope. Using a disposed arena throws.
 
 ## What a view may not do
 
-A view is not tied to the scope it was allocated in. After the `restore` or `reset` that ends that scope, it reads and
-writes what was allocated over it since; after a `trim` or `dispose` that gave its chunk back, it reads what it held (a
-small chunk stays until the view goes) or throws (a large one is gone). It never reaches memory outside its own chunk. An
+A view reads memory the arena owns, so its types are `@:borrowedView` and the compiler rejects
+([E1037](ERRORS.md#e1037-borrowed-view-escapes)) what would read one after that memory ended:
+
+- keeping it: in a field, a global, an array, map or structure, an enum case, `Dynamic`, or a closure that is not only borrowed;
+- reading it after `reset()`, `trim()` or `dispose()` on its arena, in a loop's next round too;
+- returning it past the arena's `scoped var` or `defer arena.dispose()`;
+- reading it after an `await` that it was made before.
+
+```haxe
+var kept = arena.allocInts(4);
+arena.reset();
+kept.get(0);                // E1037: used after "arena.reset()"
+kept = arena.allocInts(4);  // a new view, which may be read
+```
+
+To keep what a view reads, copy it (`toBytes()`, or the values into an array). To keep a place in the arena, keep the arena
+and the numbers it takes to make the view again.
+
+The compiler does not see an end inside another function (`finish(arena)`), nor which views a `restore` ends. After one of those, a
+view reads and writes what was allocated over it since; after a `trim` or `dispose` that gave its chunk back, it reads what it held
+(a small chunk stays until the view goes) or throws (a large one is gone). It never reaches memory outside its own chunk. An
 arena belongs to one thread.
 
 A `reset` that gives overflow back costs a system call per chunk, and each page is made afresh when it is next written.

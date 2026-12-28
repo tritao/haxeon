@@ -11,6 +11,16 @@ function throws(action:() -> Void):Bool {
 	return false;
 }
 
+/**
+ * `arena.reset()` and `arena.dispose()` out of the caller's sight: a view may not be read after them where the compiler sees the
+ * call (E1037), and these tests read one to see what it finds.
+ */
+function restart(arena:Arena):Void
+	arena.reset();
+
+function finish(arena:Arena):Void
+	arena.dispose();
+
 /** Bump allocation and alignment in one chunk, and the views' reads, writes and bounds. */
 function bumpAndAlign():Int {
 	var arena = new Arena(64);
@@ -208,7 +218,7 @@ function resetAndTrim():Int {
 	var capacity = arena.capacityBytes();
 	if (capacity <= 64)
 		return 81;
-	arena.reset();
+	restart(arena);
 	if (arena.usedBytes() != 0 || arena.capacityBytes() != capacity)
 		return 82;
 	var reused = arena.allocInts(4);
@@ -239,10 +249,10 @@ function disposal():Int {
 	var view = arena.allocInts(2);
 	view.set(1, 8);
 	var mark = arena.save();
-	arena.dispose();
+	finish(arena);
 	if (!arena.isDisposed())
 		return 51;
-	arena.dispose();
+	finish(arena);
 	if (!throws(() -> arena.allocBytes(1)) || !throws(() -> arena.allocBytes(0)) || !throws(() -> arena.allocInts(0))
 		|| !throws(() -> arena.allocFloats(1)) || !throws(() -> arena.save()) || !throws(() -> arena.restore(mark))
 		|| !throws(() -> arena.reset()) || !throws(() -> arena.trim()) || !throws(() -> arena.usedBytes())

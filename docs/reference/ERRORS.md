@@ -351,12 +351,21 @@ The same code reports `@:scoped` on a parameter that is not a span.
 
 ## E1037: Borrowed view escapes
 
-A type declared `@:borrowedView`, such as `std.fs.MappedView`, reads memory another value owns, so its values live in locals,
-arguments and results only. This use could keep one longer: a field (but one of another `@:borrowedView` struct), a global, an
+A type declared `@:borrowedView`, such as `std.fs.MappedView` or an arena's `ArenaBytes`, `ArenaInts`, `ArenaFloats` and
+`ArenaSlice<T>`, reads memory another value owns, so its values live in locals, arguments and results only. This use could keep one longer: a field (but one of another `@:borrowedView` struct), a global, an
 enum case, an array, map or structure, a type argument (`Result<View, E>`, `identity<View>`), a conversion to `Dynamic` or an
 interface, a `throw`, or a capture by a closure that is not only borrowed. A view made from a `scoped` binding cannot be
 returned, or assigned to a variable declared outside the binding's block, either. Copy what must be kept
 (`view.toBytes()`), or keep the owner and make the view again where it is read.
+
+The same code reports a view that is read after its memory may have ended:
+
+- **"is used after "arena.reset()""**: the owner's `dispose()`, `reset()` or `trim()` was called on some way to this read, in an earlier
+  round of a loop perhaps. Make the view after the call, or read what is needed before it.
+- **"is returned past the `defer` that calls ..."**: the `defer` runs before the caller has the view. Return a copy, or let the caller
+  own the arena or file.
+- **"is used after an `await`"**: an `async` function's locals are kept on the heap while it waits, where a view may not be. Finish
+  with the view before the `await`, or make it again after. An operand counts: in `view.get(await next())` the view waits.
 
 ## E2001: Missing module or type
 

@@ -515,8 +515,14 @@ class ClosureTyper {
 					kept.set(field, escape);
 			kept;
 		} else new Map();
-		if (compactBody != null && usedBuilder != null)
-			session.borrowedViews.check(compactBody, lambdaArguments, TVoid, usedBuilder.lastBorrowedExprIds, span);
+		if (compactBody != null && usedBuilder != null) {
+			var made = span.generatedReason, states = typedBodyScope.places.asyncFacts;
+			session.borrowedViews.check(compactBody, lambdaArguments, TVoid, usedBuilder.lastBorrowedExprIds, span,
+				captures, states == null ? null : states.plan);
+			if (made != null
+				&& (StringTools.startsWith(made, "async:defer:") || StringTools.startsWith(made, "async:scoped:")))
+				session.borrowedViews.recordCleanup(lambdaName, compactBody, captures);
+		}
 		if (session.recordsLambdaTrailingValues && span.generatedReason == null
 			&& AstPredicates.endsInExpressionBlock(body, start, count))
 			session.output.records.lintFacts().lambdaTrailingValues.push({

@@ -5,11 +5,16 @@ final class AsyncSlot {
 	/** The body whose steps read and write it as their own. */
 	public final plan:AsyncPlan;
 
+	/** The local's name in the source, or what the lowering keeps in it. */
+	public final name:String;
+
 	/** Whether a closure writes it, so that any call may: otherwise only the steps of `plan` do. */
 	public var closureWritten = false;
 
-	public function new(plan:AsyncPlan)
+	public function new(plan:AsyncPlan, name:String) {
 		this.plan = plan;
+		this.name = name;
+	}
 }
 
 /** What flow analysis needs of one state of an `async` body beside its statements. */
@@ -31,6 +36,15 @@ final class AsyncState {
  * the others, so what one proved of a local reaches the next only through this (`compiler.types.analysis.AsyncFacts`).
  */
 final class AsyncPlan {
+	/** What the name of each local the lowering makes begins with. */
+	public static inline final PREFIX = "__async_";
+
+	/** The locals a lowered body keeps its state's number, its registered cleanups and the function that runs them in. */
+	public static inline final STATE = "__async_state";
+
+	public static inline final CLEANUPS = "__async_cleanups";
+	public static inline final UNWIND = "__async_unwind";
+
 	public final states:Array<AsyncState> = [];
 
 	/** The slots each loop within a state writes, by the loop's position (`recordLoop`). */

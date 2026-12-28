@@ -91,14 +91,21 @@ function eviction(file:MappedFile, expected:Bytes):Int {
 	return 0;
 }
 
+/**
+ * `file.dispose()` out of the caller's sight: a view may not be read after it where the compiler sees the call (E1037), and
+ * `disposal` reads one to see that it throws.
+ */
+function finish(file:MappedFile):Void
+	file.dispose();
+
 /** After `dispose` views throw; `Bytes` the file gave out stay readable. */
 function disposal(path:Path, expected:Bytes):Int {
 	var file = open(path);
 	var view = file.view(100, 10);
 	if (view.get(0) != expected.get(100))
 		return 21;
-	file.dispose();
-	file.dispose();
+	finish(file);
+	finish(file);
 	if (!file.isDisposed() || !throws(() -> file.view()) || !throws(() -> file.bytes())
 		|| !throws(() -> file.evict()) || !throws(() -> file.adviseRandom()))
 		return 22;
