@@ -614,7 +614,8 @@ class ExpressionNativeDescriptorTyper {
 
 	static function isBuiltInMetadata(name:String):Bool
 		return switch name {
-			case "access" | "allow" | "annotation" | "arrayAccess" | "assertLayout" | "borrowed" | "cNative"
+			case "access" | "allow" | "annotation" | "arrayAccess" | "assertLayout" | "borrowed" | "borrowedView"
+				| "cNative"
 				| "escaping" | "expose"
 				| "flat"
 				| "forward" | "from" | "hiddenUnless" | "hlNative" | "hlType" | "id" | "isVar" | "keep" | "nonBlocking"

@@ -1607,7 +1607,7 @@ final class TypedBodyBuilder {
 		exprStack.truncate(0);
 		lastBorrowedExprIds.truncate(0);
 		borrowedSource = borrowed;
-		trackingBorrowed = borrowed != null;
+		trackingBorrowed = true;
 	}
 
 	public function abort():Void {

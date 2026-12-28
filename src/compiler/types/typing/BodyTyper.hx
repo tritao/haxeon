@@ -548,6 +548,9 @@ class BodyTyper implements BodyTyping {
 				checkEscapes(checked, closureParameters, scopedParameters, borrowed, context.lambdaKeeps());
 			}
 		}
+		if (specializedName == null && !partial && compactBody != null)
+			session.borrowedViews.check(compactBody, arguments, result, typedBody.builder?.lastBorrowedExprIds,
+				fn.span);
 		if (inference != null) {
 			closeSignature(declaration, functionName, argumentTypes, result);
 			var map = settleFrame(monomorphs);
@@ -1008,6 +1011,8 @@ class BodyTyper implements BodyTyping {
 				borrowed) : compactBody.decode();
 			checkEscapes(checked, closureParameters, scopedParameters, borrowed, context.lambdaKeeps());
 		}
+		session.borrowedViews.check(compactBody, body.arguments, body.result, body.borrowedExprIds,
+			body.declaration.span);
 		compiler.types.analysis.LostStructChanges.checkBody(compactBody, body.arguments, session.relations,
 			session.warn);
 	}

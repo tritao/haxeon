@@ -61,16 +61,20 @@ class ProgramDeclarationValidator {
 				main.span));
 	}
 
-	static function validateTypedEnumMemoryTypes(typedEnums:Array<TypedEnum>, partialKept:Bool,
+	static function validateTypedEnumMemoryTypes(session:TypingSession, typedEnums:Array<TypedEnum>, partialKept:Bool,
 			partialIndex:Null<ProgramTyperReuse.PartialKeptIndex>):Void {
 		for (enumDecl in typedEnums)
 			if (!partialKept || partialIndex == null || partialIndex.needsEnum(enumDecl.name, enumDecl.span))
 				for (caseDecl in enumDecl.cases)
-					for (parameter in caseDecl.params)
+					for (parameter in caseDecl.params) {
+						if (session.borrowedViews.mentionsView(parameter))
+							compiler.types.analysis.BorrowedViews.fail(parameter,
+								'is stored in enum case "${enumDecl.name}.${caseDecl.name}"', caseDecl.span);
 						if (NativeLayout.containsNativeMemoryOnlyType(parameter))
 							BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 								'C types and native records cannot be stored in a Haxe enum',
 								caseDecl.span);
+					}
 	}
 
 	static function validateTypedInterfaceMemoryTypes(programInterfaces:Array<AstInterface>,

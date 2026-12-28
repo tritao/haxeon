@@ -56,6 +56,10 @@ class GenericInstantiation {
 			|| compiler.types.DeclarationIndex.isEmpty(presetSubstitutions))
 			? [] : [for (parameter => type in presetSubstitutions) parameter => type];
 		var semanticExpected = instantiateId(baseName, fn, argumentIds, span, scope, substitutions);
+		// The function is checked once, for any type its parameters stand for, so none of them may be one it must not keep.
+		for (type in substitutions)
+			if (session.borrowedViews.mentionsView(type))
+				compiler.types.analysis.BorrowedViews.fail(type, 'is a type argument of "$baseName"', span);
 		var concrete:Array<CompilerType> = [],
 			specializedArguments = fn.arguments.copy();
 		var semanticArgumentIds:Array<TypedExprId> = [];

@@ -349,6 +349,15 @@ function, converted to `Dynamic` or an interface, used as the receiver of a meth
 call (`span.toArray()`), or mark the callee's parameter `@:scoped`. One error names every such parameter of the function.
 The same code reports `@:scoped` on a parameter that is not a span.
 
+## E1037: Borrowed view escapes
+
+A type declared `@:borrowedView`, such as `std.fs.MappedView`, reads memory another value owns, so its values live in locals,
+arguments and results only. This use could keep one longer: a field (but one of another `@:borrowedView` struct), a global, an
+enum case, an array, map or structure, a type argument (`Result<View, E>`, `identity<View>`), a conversion to `Dynamic` or an
+interface, a `throw`, or a capture by a closure that is not only borrowed. A view made from a `scoped` binding cannot be
+returned, or assigned to a variable declared outside the binding's block, either. Copy what must be kept
+(`view.toBytes()`), or keep the owner and make the view again where it is read.
+
 ## E2001: Missing module or type
 
 A module dependency or a type within a module could not be resolved. Check its spelling, package path, module contents, and project source roots or dependencies.

@@ -137,7 +137,8 @@ var magic = view.getInt32(0);
 ```
 
 - `view(offset, length)` is a `MappedView`: `get`, `getInt32` and the other typed reads, `slice`, `copyTo` and `toBytes`. It
-  copies nothing, and any read after `dispose()` throws.
+  copies nothing, and it is a borrowed view ([error E1037](ERRORS.md#e1037-borrowed-view-escapes)): it stays in locals,
+  arguments and results, and cannot be returned past a `scoped` file. Any read after `dispose()` throws.
 - `bytes()` is the file as `Bytes`, for code that takes them. They may be kept, so once they are asked for `dispose()` only gives
   the pages back, and the mapping goes with the last of the `Bytes`.
 - `evict(offset, length)` gives a range's pages back to the system now: they leave the process's resident memory, and are read

@@ -668,7 +668,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		if (keptTyped != null && !partialKept)
 			typedClasses = [for (cached in typedClasses) if (cached.specializationOrigin == null) cached];
 		if (keptTyped == null || partialKept) {
-			ProgramDeclarationValidator.validateTypedEnumMemoryTypes(typedEnums, partialKept, partialIndex);
+			ProgramDeclarationValidator.validateTypedEnumMemoryTypes(session, typedEnums, partialKept, partialIndex);
 			ProgramDeclarationValidator.validateTypedInterfaceMemoryTypes(program.interfaces, typedInterfaces,
 				partialKept, lazyPartial, partialIndex);
 		}
@@ -1644,6 +1644,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			if (!requestedValue && !isNativeValue && NativeLayout.containsNativeMemoryOnlyType(type))
 				BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 					'C types and native records can only appear in value structs or native value record fields',
+					field.span);
+			// A borrowed view may hold another, being no longer lived than what it is made from. A specialization is made for
+			// code that names it, which is where a view as its type argument is an error.
+			if (specialization == null
+				&& (compiler.types.analysis.BorrowedViews.has(classDecl.metadata) && !field.isStatic
+				? session.borrowedViews.holdsView(type) : session.borrowedViews.mentionsView(type)))
+				compiler.types.analysis.BorrowedViews.fail(type, 'is stored in field "${classDecl.name}.${field.name}"',
 					field.span);
 			var initializer:Null<TypedBody> = null,
 				initializerContextWarnings:Null<Array<Diagnostic>> = null,

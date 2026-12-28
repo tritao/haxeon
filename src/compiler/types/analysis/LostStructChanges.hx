@@ -56,7 +56,7 @@ class LostStructChanges {
 	}
 
 	/** A local's name as written: `sourceName`, or the suffix after `:` of a binding id `$l<number>:<name>`. */
-	static function displayName(local:TypedLocal):String {
+	public static function displayName(local:TypedLocal):String {
 		if (local.sourceName != null)
 			return local.sourceName;
 		return compiler.ir.gen.DebugNames.stripLocalPrefix(local.text);

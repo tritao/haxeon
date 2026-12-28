@@ -348,6 +348,7 @@ class TestCatalog {
 		"EscapingClosuresMain",
 		"EscapingByDefaultMain",
 		"ScopedSpansMain",
+		"BorrowedViewsMain",
 		"TypingWarningsMain",
 		"CheckBuildParityMain",
 		"AnalyzeNullSafetyMain",

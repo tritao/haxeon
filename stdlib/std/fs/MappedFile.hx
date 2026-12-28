@@ -147,8 +147,10 @@ class MappedFile implements Disposable {
 /**
  * `length` bytes of a `MappedFile`, read in place as `Bytes` are: positions count from the view's start, numbers are
  * little-endian, and a position or range outside the view throws, as does any read once the file is disposed. Making or
- * slicing one copies nothing.
+ * slicing one copies nothing. A borrowed view: it stays in locals, arguments and results, and cannot be stored, converted to
+ * `Dynamic` or returned past a `scoped` file.
  */
+@:borrowedView
 struct MappedView {
 	/** The file it reads. */
 	final file:MappedFile;

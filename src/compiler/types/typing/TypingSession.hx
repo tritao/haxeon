@@ -239,6 +239,9 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	inline function get_externals():Map<String, {arguments:Array<CompilerType>, result:CompilerType}>
 		return env.externals;
 
+	/** Which types are borrowed views, and the check of what bodies do with them. */
+	public var borrowedViews(default, null):compiler.types.analysis.BorrowedViews;
+
 	public var classDecls:compiler.semantic.DeclarationTable<compiler.syntax.Ast.AstClass>;
 	public var interfaceDecls:compiler.semantic.DeclarationTable<compiler.syntax.Ast.AstInterface>;
 	public var enumDecls:compiler.semantic.DeclarationTable<compiler.syntax.Ast.AstEnum>;
@@ -1326,6 +1329,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		var declarations = workerSource != null ? env.declarations.workerClone(workerReads) : env.declarations;
 		this.declarations = declarations;
 		this.relations = workerSource != null ? new TypeRelations(declarations) : env.relations;
+		this.borrowedViews = new compiler.types.analysis.BorrowedViews(declarations);
 		this.classDecls = declarations.classes;
 		this.interfaceDecls = declarations.interfaces;
 		this.enumDecls = declarations.enums;
@@ -1525,6 +1529,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		env.bindSemantic(semantic);
 
 		declarations = env.declarations;
+		borrowedViews = new compiler.types.analysis.BorrowedViews(declarations);
 		// Every reader of a declaration's type asks the program's table from here on.
 		types = new DeclarationTypeTable(declarations.declaredTypes, semantic, defaultValueType, this, typing,
 			moduleKeys, checkKeys);
@@ -1556,6 +1561,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		env.bindNominalDeclarations();
 		interfaceDecls = env.interfaceDecls;
 		classDecls = env.classDecls;
+		borrowedViews = new compiler.types.analysis.BorrowedViews(declarations);
 	}
 
 	/** `@:pure` on a function, or on the class of a static method, promises no observable writes.

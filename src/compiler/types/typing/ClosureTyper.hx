@@ -509,6 +509,8 @@ class ClosureTyper {
 					kept.set(field, escape);
 			kept;
 		} else new Map();
+		if (compactBody != null && usedBuilder != null)
+			session.borrowedViews.check(compactBody, lambdaArguments, TVoid, usedBuilder.lastBorrowedExprIds, span);
 		if (session.recordsLambdaTrailingValues && span.generatedReason == null
 			&& AstPredicates.endsInExpressionBlock(body, start, count))
 			session.output.records.lintFacts().lambdaTrailingValues.push({
