@@ -161,11 +161,20 @@ class HxiAbi {
 	}
 
 	function placeFields(types:Array<HxiType>, resolving:Map<String, Bool>):Null<HxiRecordLayout> {
-		var offsets:Array<Int> = [], cursor = 0, align = 1;
+		var fields:Array<HxiTypeLayout> = [];
 		for (type in types) {
 			var field = typeLayout(type, resolving);
 			if (field == null || field.size <= 0 || field.align <= 0)
 				return null;
+			fields.push(field);
+		}
+		return place(fields);
+	}
+
+	/** Lays out a record of `fields`: every record's layout, a generic struct's included (`FlatLayouts`), is worked out here. */
+	public static function place(fields:Array<HxiTypeLayout>):HxiRecordLayout {
+		var offsets:Array<Int> = [], cursor = 0, align = 1;
+		for (field in fields) {
 			cursor = alignUp(cursor, field.align);
 			if (cursor > 0x7FFFFFFF - field.size)
 				throw new InternalError("Native record layout exceeds the supported size");

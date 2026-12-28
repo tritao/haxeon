@@ -25,6 +25,7 @@ class BytesStructMain {
 		rejected('Bytes.sizeOf<String>()', "E1003", "String is a reference");
 		rejected('Bytes.sizeOf<Pair<String>>()', "E1003", 'field "Pair<String>.first" is String, a reference');
 		rejected('Bytes.sizeOf<Pair<Pair<Null<Int>>>>()', "E1003", 'first.first" is Null<Int>, nullable');
+		rejected('Bytes.sizeOf<Pair<runtime.memory.RawPtr<Int>>>()', "E1003", "a pointer");
 		rejected('bytes.getStruct<Box>(0)', "E1003", "Box is a class, whose values are references");
 		rejected('bytes.getStruct<Dynamic>(0)', "E1003", "Dynamic is a reference");
 		rejected('bytes.setStruct(0, [1, 2])', "E1003", "Array<Int> is a reference");

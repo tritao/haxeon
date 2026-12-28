@@ -1,5 +1,9 @@
 import std.bytes.Bytes;
 import std.memory.Arena;
+#if !wasm
+import runtime.memory.NativeArena;
+import runtime.memory.RawPtr;
+#end
 
 /** Whether `action` throws an `Exception`. */
 function throws(action:() -> Void):Bool {
@@ -119,6 +123,35 @@ struct Both<A, B> {
 	public function new(tag:UInt8, value:T) {
 		this.tag = tag;
 		this.value = value;
+	}
+}
+
+/** A property computed on each read takes no room, generic or not. */
+struct Computed {
+	public var first:Int;
+	public var twice(get, never):Int;
+	public var last:UInt8;
+
+	function get_twice():Int
+		return first * 2;
+
+	public function new(first:Int, last:UInt8) {
+		this.first = first;
+		this.last = last;
+	}
+}
+
+struct ComputedOf<T> {
+	public var first:T;
+	public var constant(get, never):Int;
+	public var last:UInt8;
+
+	function get_constant():Int
+		return 5;
+
+	public function new(first:T, last:UInt8) {
+		this.first = first;
+		this.last = last;
 	}
 }
 
@@ -368,6 +401,66 @@ function genericStructs():Int {
 	return 0;
 }
 
+/** Whether `sizeof` and `alignof` say of `T` what `Bytes` does, in each specialization. */
+function agrees<T:Portable>():Bool
+	return sizeof<T>() == Bytes.sizeOf<T>() && alignof<T>() == Bytes.alignOf<T>()
+		&& sizeof<Both<UInt8, T>>() == Bytes.sizeOf<Both<UInt8, T>>()
+		&& alignof<Both<UInt8, T>>() == Bytes.alignOf<Both<UInt8, T>>()
+		&& offsetof<Both<UInt8, T>>("b") == Bytes.alignOf<T>();
+
+/** One layout, whoever asks: `sizeof`, `alignof`, `offsetof` and `Bytes`, of generic structs as of others. */
+function oneLayout():Int {
+	if (sizeof<Both<Int, Float>>() != 16 || sizeof<Both<Int, Float>>() != Bytes.sizeOf<Both<Int, Float>>()
+		|| alignof<Both<Int, Float>>() != 8 || alignof<Both<Int, Float>>() != Bytes.alignOf<Both<Int, Float>>()
+		|| offsetof<Both<Int, Float>>("a") != 0 || offsetof<Both<Int, Float>>("b") != 8)
+		return 81;
+	if (sizeof<Tagged<Pair16>>() != 6 || alignof<Tagged<Pair16>>() != 2 || offsetof<Tagged<Pair16>>("value") != 2
+		|| sizeof<Labelled>() != 12 || alignof<Labelled>() != 4 || offsetof<Labelled>("label") != 8
+		|| sizeof<Both<Labelled, UInt8>>() != 16 || offsetof<Both<Labelled, UInt8>>("b") != 12)
+		return 82;
+	if (!agrees<Int>() || !agrees<Float>() || !agrees<UInt8>() || !agrees<Pair16>() || !agrees<Mixed>()
+		|| !agrees<Empty>() || !agrees<Labelled>() || !agrees<Tagged<Pair16>>() || !agrees<Both<Int, Float>>()
+		|| !agrees<Computed>() || !agrees<ComputedOf<Float32>>())
+		return 83;
+	if (sizeof<Computed>() != 8 || offsetof<Computed>("last") != 4 || sizeof<ComputedOf<Int>>() != 8
+		|| offsetof<ComputedOf<Int>>("last") != 4)
+		return 84;
+	return 0;
+}
+
+#if !wasm
+/** Values stored through a `RawPtr` lie where `offsetof` says, one `sizeof` apart. */
+function rawPointers():Int {
+	final memory = new NativeArena();
+	defer memory.dispose();
+	final pairs:RawPtr<Both<Int, Float>> = memory.alloc(3 * sizeof<Both<Int, Float>>());
+	for (index in 0...3)
+		pairs.offset(index).store(new Both<Int, Float>(index + 1, index + 0.5));
+	final second = pairs.byteOffset(sizeof<Both<Int, Float>>());
+	final number:RawPtr<Int> = second.castTo();
+	final fraction:RawPtr<Float> = second.byteOffset(offsetof<Both<Int, Float>>("b")).castTo();
+	if (second.load().a != 2 || second.load().b != 1.5 || number.load() != 2 || fraction.load() != 1.5
+		|| pairs.load().b != 0.5 || pairs.offset(2).load().a != 3)
+		return 91;
+	final labels:RawPtr<Labelled> = memory.alloc(2 * sizeof<Labelled>());
+	labels.offset(1).store(new Labelled(new Both<UInt8, Int>(4, -7), 9));
+	final label:RawPtr<UInt8> = labels.byteOffset(sizeof<Labelled>() + offsetof<Labelled>("label")).castTo();
+	if (labels.offset(1).load().both.b != -7 || label.load() != 9)
+		return 92;
+	final tagged:RawPtr<Tagged<Pair16>> = memory.alloc(sizeof<Tagged<Pair16>>());
+	tagged.store(new Tagged<Pair16>(3, new Pair16(-300, 8)));
+	if (tagged.load().tag != 3 || tagged.load().value.wide != -300 || tagged.load().value.narrow != 8)
+		return 93;
+	// A pointer is flat, as wide as the target's, though no slice or `Bytes` takes it.
+	final links:RawPtr<Both<UInt8, RawPtr<Float>>> = memory.alloc(2 * sizeof<Both<UInt8, RawPtr<Float>>>());
+	links.offset(1).store(new Both<UInt8, RawPtr<Float>>(6, fraction));
+	if (offsetof<Both<UInt8, RawPtr<Float>>>("b") != sizeof<RawPtr<Float>>() || links.offset(1).load().a != 6
+		|| links.offset(1).load().b.load() != 1.5)
+		return 94;
+	return 0;
+}
+#end
+
 /** One frame of a loop: particles allocated, moved and summed, as a game keeps its scratch state. */
 function frame(arena:Arena, round:Int):Float {
 	var particles = arena.alloc<Particle>(64);
@@ -404,7 +497,18 @@ function steadyState():Int {
 }
 
 function main():Int {
-	for (check in [layouts, roundTrips, bounds, slices, scopes, generic, genericStructs, steadyState]) {
+	for (check in [layouts,
+		roundTrips,
+		bounds,
+		slices,
+		scopes,
+		generic,
+		genericStructs,
+		oneLayout,
+	#if !wasm
+	rawPointers,
+	#end
+	steadyState]) {
 		var failure = check();
 		if (failure != 0)
 			return failure;

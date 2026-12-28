@@ -45,8 +45,9 @@ class ExpressionNativeDescriptorTyper {
 		var resolved = typer.session.declarations.resolve(type, span, typer.session.currentContext.typeSubstitutions);
 		if (kind == TypeInfo)
 			return typeNativeTypeInfoId(typer, resolved, span);
-		// A type parameter's layout is its representation's: the elaboration pass makes the query (`layoutQuery`).
-		if (deferredLayout(resolved))
+		// The layout of a type parameter, or of a struct that holds one, is its representation's: the elaboration pass makes the
+		// query (`layoutQueryId`).
+		if (typer.session.flatLayouts.namesParameter(resolved))
 			return typer.bodyTyper.activeBuilder.emitParameterOperationIds(LayoutQuery(kind, resolved, field), 0, 0,
 				TInt, span);
 		return layoutQueryId(typer, kind, resolved, field, span);
@@ -57,30 +58,36 @@ class ExpressionNativeDescriptorTyper {
 			resolved:CompilerType, field:Null<String>, span:SourceSpan):TypedExprId {
 		if (kind == TypeInfo)
 			return typeNativeTypeInfoId(typer, resolved, span);
-		var size:Int;
-		var recordName:Null<String> = switch resolved {
-			case TInstance(NominalKind.NativeValue, name, _): name.name;
-			case TInstance(NominalKind.Class, name, _) if (isFlatStructById(typer, name)): name.name;
-			case _: null;
-		};
-		if (recordName != null)
-			return typeRecordLayoutQueryId(typer, recordName, kind, field, span);
+		var b = typer.bodyTyper.activeBuilder;
 		if (kind == OffsetOf)
-			fail(DiagnosticCode.NATIVE_OR_CATCH, "offsetof requires a flat struct or native value record type", span);
-		var hxiType = try NativeLayout.fieldType(resolved) catch (_:haxe.Exception) {
-			fail(DiagnosticCode.NATIVE_OR_CATCH, 'Type "$resolved" has no fixed native ABI layout', span);
-			cast null;
-		}, layout = HxiAbi.forTarget(typer.session.nativeAbiTarget).layout(hxiType);
+			return b.emitIntLiteral(fieldOffset(typer, resolved, field, span), TInt, span);
+		var layout = typer.session.flatLayouts.layout(resolved);
 		if (layout == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.NATIVE_OR_CATCH,
-				'Type "$resolved" has no fixed native ABI layout for "${typer.session.nativeAbiTarget}"', span));
-		size = switch kind {
-			case SizeOf: layout.size;
-			case AlignOf: layout.align;
-			case OffsetOf: 0;
-			case TypeInfo: throw new InternalError("typeInfo was dispatched before scalar layout query handling");
-		};
-		return typer.bodyTyper.activeBuilder.emitIntLiteral(size, TInt, span);
+				'Type "${SemanticSignature.display(resolved)}" has no fixed native ABI layout for "${typer.session.nativeAbiTarget}"',
+				span));
+		return b.emitIntLiteral(kind == SizeOf ? layout.size : layout.align, TInt, span);
+	}
+
+	/** Where the field `field` of `type`, a flat struct or a native record, lies. */
+	static function fieldOffset(typer:ExpressionTyper, type:CompilerType, field:Null<String>, span:SourceSpan):Int {
+		var layouts = typer.session.flatLayouts,
+			flat = layouts.structLayout(type),
+			native = layouts.nativeLayout(type);
+		if (flat == null && native == null)
+			fail(DiagnosticCode.NATIVE_OR_CATCH, "offsetof requires a flat struct or native value record type", span);
+		if (field == null)
+			fail(DiagnosticCode.NATIVE_OR_CATCH, "offsetof requires a field name", span);
+		if (flat != null) {
+			for (candidate in flat.fields)
+				if (candidate.name == field)
+					return candidate.offset;
+		} else if (native != null)
+			for (candidate in native.fields)
+				if (candidate.name == field)
+					return candidate.offset;
+		throw new CompileError(new Diagnostic(DiagnosticCode.NATIVE_OR_CATCH,
+			'Record "${SemanticSignature.display(type)}" has no field "$field"', span));
 	}
 
 	/**
@@ -92,14 +99,6 @@ class ExpressionNativeDescriptorTyper {
 	static function deferredLayout(type:CompilerType):Bool
 		return type.match(TTypeParameter(_, _));
 
-	static function isFlatStructById(typer:ExpressionTyper, id:DeclarationId):Bool {
-		var declaration = typer.session.classDecls.headerById(id.symbol);
-		return declaration != null
-			&& (declaration.isStruct == true || hasCRepresentation(declaration))
-			&& StructProperties.satisfies(typer.session.declarations, TInstance(NominalKind.Class, id, []),
-			StructProperties.FLAT_TYPE_NAME);
-	}
-
 	static function hasCRepresentation(declaration:compiler.syntax.Ast.AstClass):Bool {
 		for (metadata in declaration.metadata)
 			if (metadata.name == "repr" && metadata.arguments.length == 1)
@@ -109,30 +108,6 @@ class ExpressionNativeDescriptorTyper {
 					case _:
 				}
 		return false;
-	}
-
-	static function typeRecordLayoutQueryId(typer:ExpressionTyper, name:String,
-			kind:compiler.syntax.Ast.NativeLayoutQueryKind, field:Null<String>, span:SourceSpan):TypedExprId {
-		var layout = typer.session.nativeLayoutsByName.get(name);
-		if (layout == null)
-			throw new CompileError(new Diagnostic(DiagnosticCode.NATIVE_OR_CATCH,
-				'Record "$name" has no layout for ABI target "${typer.session.nativeAbiTarget}"', span));
-		var size = switch kind {
-			case SizeOf: layout.size;
-			case AlignOf: layout.alignment;
-			case OffsetOf:
-				if (field == null)
-					fail(DiagnosticCode.NATIVE_OR_CATCH, "offsetof requires a field name", span);
-				var found:Null<Int> = null;
-				for (candidate in layout.fields)
-					if (candidate.name == field)
-						found = candidate.offset;
-				if (found == null)
-					fail(DiagnosticCode.NATIVE_OR_CATCH, 'Record "$name" has no field "$field"', span);
-				cast found;
-			case TypeInfo: throw new InternalError("typeInfo was dispatched before scalar layout query handling");
-		};
-		return typer.bodyTyper.activeBuilder.emitIntLiteral(size, TInt, span);
 	}
 
 	/** The type of `typeInfo<T>()`'s value, which the module that makes it declares. */

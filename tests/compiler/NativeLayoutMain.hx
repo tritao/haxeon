@@ -355,6 +355,41 @@ class NativeLayoutMain {
 		expectError('@:value @:repr("C") class Pair { public var x:Int32; } function bad():Int return offsetof<Pair>("missing");',
 			'has no field "missing"');
 		expectError('function bad():Int return sizeof<String>();', "no fixed native ABI layout");
+		// An edit of a generic struct, or of what one holds, in another module folds the queries again.
+		var genericCompiler = new Compiler("stdlib"),
+			shapes = (field:String,
+				property:String) -> 'struct Inner { public var a:$field; public function new() a = 0; }\n'
+				+ 'struct Box<T> { public var tag:UInt8; public var twice$property; public var value:T;'
+				+ ' function get_twice():Int return 2; public function new(value:T) { tag = 0; this.value = value; } }';
+		genericCompiler.update("Main.hx",
+			'import Shapes.Inner; import Shapes.Box; function size<T>():Int return sizeof<Box<T>>();\n'
+			+ 'function main():Int return sizeof<Box<Inner>>() * 1000 + offsetof<Box<Inner>>("value") * 100 + size<Inner>();');
+		for (edit in [
+			{field: "UInt8", property: "(get, never):Int", main: 2102},
+			{field: "Int64", property: "(get, never):Int", main: 16816},
+			{field: "Int", property: "(get, never):Int", main: 8408},
+			{field: "Int", property: ":Int = 2", main: 12812}
+		]) {
+			genericCompiler.update("Shapes.hx", shapes(edit.field, edit.property));
+			var exit = GeneratedProgramRunner.exitCode(genericCompiler.compile("Main"));
+			expect(exit == edit.main % 256, 'a generic layout after the edit to ${edit.field} gave $exit');
+		}
+		// A generic struct has a layout for each instance, but is no C type: no record native code is given holds one.
+		var both = "struct Both<A, B> { public var a:A; public var b:B; } ";
+		expectError(both + '@:value @:repr("C") class Bad { public var both:Both<Int, Float>; }',
+			"has no fixed layout");
+		expectError(both + 'function bad():Int return sizeof<Both<Int, String>>();', "no fixed native ABI layout");
+		expectError(both + 'function bad():Int return offsetof<Both<Int, Float>>("c");', 'has no field "c"');
+		for (target in ["portable-abi32", "portable-abi64"]) {
+			var typed = Frontend.typeFile(new SourceFile("generic-layout.hx",
+				both + "typedef Link = Both<UInt8, runtime.memory.RawPtr<Int>>; "
+				+ "function size():Int return sizeof<Link>(); function offset():Int return offsetof<Link>('b');"),
+				Frontend.DEFAULT_TARGET, true, target);
+			var word = target == "portable-abi32" ? 4 : 8;
+			expect(constantReturn(typed.functions, "size") == 2 * word
+				&& constantReturn(typed.functions, "offset") == word,
+				'a generic struct must be laid out for $target');
+		}
 		expectError('function bad():Int return offsetof<Int32>("x");',
 			"requires a flat struct or native value record type");
 		expectError('function bad():Int return typeInfo<String>().size;',

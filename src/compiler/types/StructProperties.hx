@@ -2,6 +2,8 @@ package compiler.types;
 
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstField;
+import compiler.syntax.Ast.AstFieldAccess;
+import compiler.syntax.Ast.AstMetadata;
 import compiler.syntax.Ast.AstType;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
@@ -197,19 +199,32 @@ class StructProperties {
 		return false;
 	}
 
-	public static function hasStorage(field:AstField):Bool {
-		if (hasDirectAccess(field.readAccess) || hasDirectAccess(field.writeAccess))
+	/** Whether `field` holds a value: a property that only calls its accessors does not, unless it is `@:isVar`. */
+	public static function hasStorage(field:AstField):Bool
+		return storesValue(field.readAccess, field.writeAccess, field.metadata);
+
+	/** Whether a field of these accesses and `metadata` holds a value (`hasStorage`). */
+	public static function storesValue(readAccess:Null<AstFieldAccess>, writeAccess:Null<AstFieldAccess>,
+			metadata:Array<AstMetadata>):Bool {
+		if (hasDirectAccess(readAccess) || hasDirectAccess(writeAccess))
 			return true;
-		for (metadata in field.metadata)
-			if (metadata.name == "isVar")
+		for (entry in metadata)
+			if (entry.name == "isVar")
 				return true;
 		return false;
 	}
 
-	static function hasDirectAccess(access:Null<compiler.syntax.Ast.AstFieldAccess>):Bool
+	static function hasDirectAccess(access:Null<AstFieldAccess>):Bool
 		return switch access {
 			case GetAccess, SetAccess, NeverAccess: false;
 			default: true;
+		};
+
+	/** Whether `type` is a `RawPtr`, which is flat as the address it is, whatever it points to. */
+	public static function isRawPointerType(type:CompilerType):Bool
+		return switch type {
+			case TAbstract(name, _, _): isRawPointer(name.name);
+			default: false;
 		};
 
 	static function isRawPointer(name:String):Bool

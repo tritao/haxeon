@@ -17,6 +17,8 @@ import compiler.types.TypedBody.TypedExprId;
 import compiler.semantic.SemanticSignature;
 import compiler.core.StdlibNames;
 import compiler.types.typing.BodyTyping;
+import compiler.types.typing.FlatLayouts;
+import compiler.types.typing.FlatLayouts.FlatStructLayout;
 import compiler.types.typing.TypeRepresentation;
 import compiler.types.typing.TypingSession;
 
@@ -111,7 +113,7 @@ class RawMemoryCalls {
 					fail(DiagnosticCode.NATIVE_OR_CATCH,
 						"Native records are address-only and cannot be stored by value", span);
 				if (flatValueRecordName(pointee) == null && !TypeRepresentation.mentionsTypeParameter(pointee)
-					&& calls.bytesStructs.structSize(pointee) == null)
+					&& flatStruct(pointee) == null)
 					nativeMemoryLayout(pointee, span);
 				var valueId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 0, scope, pointee), pointee,
 					"RawPtr.store value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
@@ -190,19 +192,14 @@ class RawMemoryCalls {
 			case _: null;
 		};
 
+	/** The layout of `type` when it is a flat struct or an abstract of one: it is read and written field by field where it has no native one. */
+	function flatStruct(type:CompilerType):Null<FlatStructLayout>
+		return session.flatLayouts.structLayout(FlatLayouts.stored(type));
+
 	function nativePointerStride(type:CompilerType, span:SourceSpan):Int {
-		var name = flatValueRecordName(type);
-		if (name != null) {
-			var layout = session.nativeLayoutsByName.get(name);
-			if (layout == null)
-				fail(DiagnosticCode.NATIVE_OR_CATCH,
-					'Flat value "$name" has no layout for ABI target "${session.nativeAbiTarget}"', span);
-			else
-				return layout.size;
-		}
-		var structSize = calls.bytesStructs.structSize(type);
-		if (structSize != null)
-			return structSize;
+		var layout = session.flatLayouts.layout(type);
+		if (layout != null)
+			return layout.size;
 		if ((switch (type) {
 			case TDynamic: true;
 			default: false;
@@ -268,7 +265,7 @@ class RawMemoryCalls {
 		return switch name {
 			case "load" if (flatValueRecordName(pointee) != null):
 				b.emitCallIds("$rawptr.load.flat", b.commitExprIds([receiverId]), 1, pointee, span);
-			case "load" if (calls.bytesStructs.structSize(pointee) != null):
+			case "load" if (flatStruct(pointee) != null):
 				calls.bytesStructs.pointerLoadId(pointee, receiverId, span);
 			case "load":
 				var layout = nativeMemoryLayout(pointee, span);
@@ -279,7 +276,7 @@ class RawMemoryCalls {
 				]), 3, pointee, span);
 			case "store" if (flatValueRecordName(pointee) != null):
 				b.emitCallIds("$rawptr.store.flat", b.commitExprIds([receiverId, argumentIds[1]]), 2, TVoid, span);
-			case "store" if (calls.bytesStructs.structSize(pointee) != null):
+			case "store" if (flatStruct(pointee) != null):
 				calls.bytesStructs.pointerStoreId(pointee, receiverId, argumentIds[1], span);
 			case "store":
 				b.emitCallIds("$rawptr.store", b.commitExprIds([

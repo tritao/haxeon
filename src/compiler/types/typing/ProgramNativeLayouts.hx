@@ -246,12 +246,17 @@ class ProgramNativeLayouts {
 				declaration.span);
 		visiting.set(keySym, true);
 		var nested:Map<String, HxiTypeLayout> = [];
-		for (field in declaration.fields)
-			if (!field.isStatic)
-				collectNestedNativeDeclarations(session, field.type, target, classes, layouts, visiting, nested,
-					field.span);
-		var layout:TypedNativeLayout = try NativeLayout.record(target, name, [for (field in declaration.fields)
-			if (!field.isStatic) {
+		// A property without storage takes no room, as in a generic struct (`FlatLayouts`).
+		var stored = [
+			for (field in declaration.fields)
+				if (!field.isStatic
+				&& StructProperties.storesValue(field.readAccess, field.writeAccess, field.metadata)) field
+		];
+		for (field in stored)
+			collectNestedNativeDeclarations(session, field.type, target, classes, layouts, visiting, nested,
+				field.span);
+		var layout:TypedNativeLayout = try NativeLayout.record(target, name, [for (field in stored)
+			{
 				name: field.name, type: StructProperties.isTagEnum(session.declarations,
 					field.type) ? TInt : field.type, span: field.span
 			}], nested, declaration.span) catch (error:haxe.Exception) {

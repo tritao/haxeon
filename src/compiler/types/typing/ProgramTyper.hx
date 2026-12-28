@@ -1771,7 +1771,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			specializationOrigin: specialization == null ? null : specialization.origin,
 			specializationArguments: specialization == null ? null : specialization.typeArguments,
 			isValue: isValue,
-			// A generic struct, and one that holds one, has no layout to give native code; `Bytes` works its layout out.
+			// A generic struct, and one that holds one, has no layout to give native code; `FlatLayouts` works its layout out.
 			isFlat: propertyFacts.native,
 			isPortable: propertyFacts.portable && propertyFacts.native,
 			isNativeValue: isNativeValue,

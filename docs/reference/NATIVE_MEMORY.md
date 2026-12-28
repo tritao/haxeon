@@ -180,6 +180,11 @@ alignof<Vec2>();
 offsetof<Vec2>("y");
 ```
 
+A generic struct has a layout for each instance whose fields are flat: `sizeof<Pair<Int, Float>>()` is 16, and `sizeof<Pair<UInt8, T>>()`
+in a generic function is that of each `T`. `Bytes.sizeOf`, `Bytes.alignOf`, `RawPtr` and an arena's slices use the same layout. A
+property without storage takes no room in any struct. A generic struct is no C type: a `@:repr("C")` record cannot hold
+one, and `RawPtr.ref` needs a struct without one, so use `load()` and `store(value)`.
+
 Use `@:assertLayout(size, "field", offset, ...)` on a native record to
 check its size and selected field offsets during type checking. It uses the
 same target ABI as `sizeof` and `offsetof`. This is useful when a generated

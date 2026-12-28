@@ -1283,6 +1283,14 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	inline function get_representation():TypeRepresentation
 		return requireInitialized(_representation, "representation");
 
+	var _flatLayouts:Null<FlatLayouts> = null;
+
+	/** Where flat values lie in memory. */
+	public var flatLayouts(get, never):FlatLayouts;
+
+	inline function get_flatLayouts():FlatLayouts
+		return requireInitialized(_flatLayouts, "flatLayouts");
+
 	public var currentContext(get, never):TypingContext;
 
 	inline function get_currentContext():TypingContext
@@ -1339,6 +1347,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		this._monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
 		var representation = new TypeRepresentation(this);
 		this._representation = representation;
+		this._flatLayouts = new FlatLayouts(this);
 		this._enumRepresentations = new EnumRuntimeRepresentations(this);
 		var nullSafety = new NullSafety(this);
 		this._nullSafety = nullSafety;

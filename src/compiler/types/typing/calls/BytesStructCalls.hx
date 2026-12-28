@@ -7,6 +7,7 @@ import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
+import compiler.ffi.NativeLayout;
 import compiler.semantic.SemanticSignature;
 import compiler.types.Monomorphs;
 import compiler.types.StructProperties;
@@ -19,23 +20,19 @@ import compiler.types.TypedBody.TypedExprKind;
 import compiler.types.TypedBody.TypedStmtId;
 import compiler.types.analysis.Scope;
 import compiler.types.typing.BodyTyping;
+import compiler.types.typing.FlatLayouts;
+import compiler.types.typing.FlatLayouts.FlatFieldLayout;
 import compiler.types.typing.TypeRepresentation;
 import compiler.types.typing.TypingSession;
-
-/** The size and alignment of a flat struct in `Bytes`, and where each of its stored fields lies. */
-private typedef FlatStructLayout = {
-	final size:Int;
-	final align:Int;
-	final fields:Array<{name:String, type:CompilerType, offset:Int}>;
-}
 
 /**
  * A flat value in `Bytes` (`CallResolver`): `Bytes.sizeOf<T>()` and `Bytes.alignOf<T>()`, its layout's size and alignment,
  * and `bytes.getStruct<T>(pos)` and `bytes.setStruct<T>(pos, value)`, which check the value's range once and then read or
  * write each field at its offset with the Bytes methods, little-endian, a nested struct's fields in place. A flat value is
  * a number, a Bool, a struct whose fields are all flat, for its type arguments when it is generic, or an abstract of one:
- * nothing a collector traces, and the same layout on every target. For a type parameter the elaboration pass makes the operation for the type it stands
- * for (`operation`), so the code is plain field and Bytes code on every backend.
+ * nothing a collector traces, and the same layout on every target. Where each lies is what `sizeof` says too (`FlatLayouts`).
+ * For a type parameter the elaboration pass makes the operation for the type it stands for (`operation`), so the code is plain
+ * field and Bytes code on every backend.
  */
 class BytesStructCalls {
 	static inline final SIZE_OF = StdlibNames.BYTES + ".sizeOf";
@@ -141,11 +138,10 @@ class BytesStructCalls {
 	 */
 	function flatLayout(name:String, type:CompilerType, span:SourceSpan):{size:Int, align:Int} {
 		var shown = SemanticSignature.display(type),
-			held = stored(type),
-			scalar = scalarKind(held);
-		if (scalar != null)
-			return {size: scalar.size, align: scalar.size};
-		var declaration = structDeclaration(held);
+			held = FlatLayouts.stored(type);
+		if (scalarKind(held) != null)
+			return knownLayout(held);
+		var declaration = session.flatLayouts.structDeclaration(held);
 		if (declaration == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.TYPE_CONSTRAINT,
 				'Bytes.$name needs a flat type (a number, a Bool or a struct of them), and $shown is ${kind(held)}',
@@ -155,61 +151,23 @@ class BytesStructCalls {
 			fail(DiagnosticCode.TYPE_CONSTRAINT,
 				'Bytes.$name needs a flat type (a number, a Bool or a struct of them), and $shown is not one: field "${unsupported.path}" ${unsupported.reason}',
 				span);
-		var layout = structLayout(held, declaration);
-		return {size: layout.size, align: layout.align};
+		return knownLayout(held);
 	}
 
-	/**
-	 * The layout of the flat struct `type`, an instance of `declaration`, and its stored fields with their types and offsets. A
-	 * generic struct, or one that holds one, has no native layout: its own is worked out by the rule those follow, each field at
-	 * the next multiple of its alignment, and the size a multiple of the largest.
-	 */
-	function structLayout(type:CompilerType, declaration:compiler.syntax.Ast.AstClass):FlatStructLayout {
-		var fields = storedFields(type, declaration);
-		var native = declaration.typeParameters.length == 0 ? session.nativeLayoutsByName.get(declaration.name) : null;
-		if (native != null)
-			return {
-				size: native.size,
-				align: native.alignment,
-				fields: [for (field in fields)
-					{name: field.name, type: field.type, offset: fieldOffset(native, declaration.name, field.name)}]
-			};
-		var size = 0, align = 1, placed:Array<{name:String, type:CompilerType, offset:Int}> = [];
-		for (field in fields) {
-			var held = stored(field.type),
-				scalar = scalarKind(held),
-				nested = structDeclaration(held),
-				part = if (scalar != null) {size: scalar.size, align: scalar.size}
-					else if (nested != null) {
-						var layout = structLayout(held, nested);
-						{size: layout.size, align: layout.align};
-					} else throw new InternalError('Flat struct field "${field.name}" has no layout');
-			size = roundUp(size, part.align);
-			placed.push({name: field.name, type: field.type, offset: size});
-			size += part.size;
-			if (part.align > align)
-				align = part.align;
-		}
-		return {size: fields.length == 0 ? 1 : roundUp(size, align), align: align, fields: placed};
+	/** The layout of `type`, known to be flat. */
+	function knownLayout(type:CompilerType):{size:Int, align:Int} {
+		var layout = session.flatLayouts.layout(type);
+		return layout == null ? throw new InternalError('Flat value has no layout: $type') : {
+			size: layout.size,
+			align: layout.align
+		};
 	}
 
-	static inline function roundUp(size:Int, align:Int):Int
-		return Std.int((size + align - 1) / align) * align;
-
-	/** What an abstract `type` holds, through every abstract; another type itself. */
-	static function stored(type:CompilerType):CompilerType
-		return switch type {
-			case TAbstract(_, _, representation): stored(representation);
-			default: type;
-		};
-
-	/** The declaration of `type` when it is a struct, else null. */
-	function structDeclaration(type:CompilerType):Null<compiler.syntax.Ast.AstClass>
-		return switch type {
-			case TInstance(NominalKind.Class, id, _) if (session.relations.isStruct(type)):
-				session.classDecls.getById(id.symbol);
-			default: null;
-		};
+	/** The stored fields of the flat struct `type`, and where each lies. */
+	function placedFields(type:CompilerType):Array<FlatFieldLayout> {
+		var layout = session.flatLayouts.structLayout(type);
+		return layout == null ? throw new InternalError('Flat struct has no layout: $type') : layout.fields;
+	}
 
 	/** What `type`, which is not flat, is instead, for the diagnostics. */
 	function kind(type:CompilerType):String
@@ -218,6 +176,7 @@ class BytesStructCalls {
 			case TInstance(NominalKind.Class, _, _): "a class, whose values are references";
 			case TInstance(NominalKind.Enum, _, _): "an enum";
 			case TNullable(_): "nullable, so a reference";
+			case TAbstract(_, _, _): "a pointer";
 			case TString | TBytes | THlBytes | TDynamic | TArray(_) | TMap(_, _) | TFunction(_, _,
 				_) | TIterator(_) | TAnonymous(_, _) | TInstance(_, _, _):
 				"a reference";
@@ -230,15 +189,15 @@ class BytesStructCalls {
 	 */
 	function unsupportedField(type:CompilerType, path:String, visiting:Array<String>):Null<{path:String,
 		reason:String}> {
-		var declaration = structDeclaration(type), key = SemanticSignature.type(type);
+		var declaration = session.flatLayouts.structDeclaration(type), key = SemanticSignature.type(type);
 		if (declaration == null || visiting.indexOf(key) >= 0)
 			return {path: path, reason: "contains itself"};
-		for (field in storedFields(type, declaration)) {
+		for (field in session.flatLayouts.storedFields(type, declaration)) {
 			var fieldPath = path + "." + field.name,
-				fieldType = stored(field.type);
+				fieldType = FlatLayouts.stored(field.type);
 			if (scalarKind(fieldType) != null)
 				continue;
-			if (structDeclaration(fieldType) == null)
+			if (session.flatLayouts.structDeclaration(fieldType) == null)
 				return {path: fieldPath, reason: 'is ${SemanticSignature.display(field.type)}, ${kind(fieldType)}'};
 			var nested = unsupportedField(fieldType, fieldPath, visiting.concat([key]));
 			if (nested != null)
@@ -247,35 +206,18 @@ class BytesStructCalls {
 		return null;
 	}
 
-	/** The stored fields of the struct `type`, an instance of `declaration`, with their types. */
-	function storedFields(type:CompilerType,
-			declaration:compiler.syntax.Ast.AstClass):Array<{
-				name:String,
-				type:CompilerType
-			}>
-		return [
-			for (field in declaration.fields)
-				if (!field.isStatic && StructProperties.hasStorage(field))
-				{
-					name: field.name,
-					type: declaration.typeParameters.length == 0
-						? session.declarations.types.fieldType(declaration.name, field)
-						: session.representation.resolveField(type, field.name, field.span).semantic
-				}
-		];
-
 	/**
-	 * How a number or Bool of `type` is held in bytes, or null for another type: its size (its alignment too), the Bytes
-	 * methods that read and write it (a byte, `UInt16`, `Int32`, `Int64`, `Float` or `Double`) and the type they carry.
+	 * How a number or Bool of `type` is held in bytes, or null for another type: the Bytes methods that
+	 * read and write it (a byte, `UInt16`, `Int32`, `Int64`, `Float` or `Double`) and the type they carry.
 	 */
-	static function scalarKind(type:CompilerType):Null<{size:Int, read:String, write:String, carrier:CompilerType}>
+	static function scalarKind(type:CompilerType):Null<{read:String, write:String, carrier:CompilerType}>
 		return switch type {
-			case TBool | TNativeScalar("i8" | "u8"): {size: 1, read: "get", write: "set", carrier: TInt};
-			case TNativeScalar("i16" | "u16"): {size: 2, read: "getUInt16", write: "setUInt16", carrier: TInt};
-			case TInt | TNativeScalar("u32"): {size: 4, read: "getInt32", write: "setInt32", carrier: TInt};
-			case TInt64 | TNativeScalar("u64"): {size: 8, read: "getInt64", write: "setInt64", carrier: TInt64};
-			case TNativeScalar("f32"): {size: 4, read: "getFloat", write: "setFloat", carrier: TFloat};
-			case TFloat: {size: 8, read: "getDouble", write: "setDouble", carrier: TFloat};
+			case TBool | TNativeScalar("i8" | "u8"): {read: "get", write: "set", carrier: TInt};
+			case TNativeScalar("i16" | "u16"): {read: "getUInt16", write: "setUInt16", carrier: TInt};
+			case TInt | TNativeScalar("u32"): {read: "getInt32", write: "setInt32", carrier: TInt};
+			case TInt64 | TNativeScalar("u64"): {read: "getInt64", write: "setInt64", carrier: TInt64};
+			case TNativeScalar("f32"): {read: "getFloat", write: "setFloat", carrier: TFloat};
+			case TFloat: {read: "getDouble", write: "setDouble", carrier: TFloat};
 			default: null;
 		};
 
@@ -351,11 +293,11 @@ class BytesStructCalls {
 				default: bodyTyper.elaborateCastId(carriedId, type, span, false);
 			};
 		}
-		var declaration = structDeclaration(type);
+		var declaration = session.flatLayouts.structDeclaration(type);
 		if (declaration == null)
 			throw new InternalError('Bytes struct read of a type that is no flat struct: $type');
 		var madeId = bindId(b, "made", b.emitNewIds(declaration.name, false, 0, 0, type, span));
-		for (field in structLayout(type, declaration).fields)
+		for (field in placedFields(type))
 			b.pushStmt(b.emitFieldAssignId(madeId, field.name,
 				session.representation.storedFieldId(b, type, field.name,
 				readId(b, field.type, bytesId, positionId, offset + field.offset, span), span), span));
@@ -387,22 +329,12 @@ class BytesStructCalls {
 				[atId(b, positionId, offset, span), carriedId], span), span));
 			return;
 		}
-		var declaration = structDeclaration(type);
+		var declaration = session.flatLayouts.structDeclaration(type);
 		if (declaration == null)
 			throw new InternalError('Bytes struct write of a type that is no flat struct: $type');
-		for (field in structLayout(type, declaration).fields)
+		for (field in placedFields(type))
 			writeId(b, field.type, fieldId(b, type, field.name, field.type, valueId, span), bytesId, positionId,
 				offset + field.offset, span);
-	}
-
-	/**
-	 * The size of `type` when it is a flat struct, or an abstract of one, else null. `RawPtr` asks for one that has no native layout,
-	 * being generic or holding one that is: it lies in raw memory as in `Bytes`, so an array of them is the same in either.
-	 */
-	public function structSize(type:CompilerType):Null<Int> {
-		var held = stored(Monomorphs.follow(type)), declaration = structDeclaration(held);
-		return declaration == null || unsupportedField(held, "", []) != null ? null
-			: structLayout(held, declaration).size;
 	}
 
 	/**
@@ -418,31 +350,39 @@ class BytesStructCalls {
 		return b.emitBlockSince(stmtMark, makeId(b, type, scalars, span), type, span);
 	}
 
+	/** Fails for a native record, which is read and written through its address only, field by field. */
+	static function requireValue(type:CompilerType, span:SourceSpan):Void
+		if (NativeLayout.isNativeValue(type))
+			fail(DiagnosticCode.NATIVE_OR_CATCH,
+				'Native records are address-only and cannot be loaded or stored by value: ${SemanticSignature.display(type)}',
+				span);
+
 	/** Adds each scalar of `type` at `pointerId + offset` to `scalars`, in field order, those of nested structs in place. */
 	function loadScalars(b:TypedBodyBuilder, type:CompilerType, pointerId:TypedExprId, offset:Int,
 			scalars:Array<TypedExprId>, span:SourceSpan):Void {
-		var held = stored(type), declaration = structDeclaration(held);
-		if (declaration == null) {
+		var held = FlatLayouts.stored(type);
+		if (session.flatLayouts.structDeclaration(held) == null) {
+			requireValue(held, span);
 			scalars.push(bindId(b, "scalar",
 				calls.rawMemory.rawPointerOperationId("load", [pointerAtId(b, pointerId, held, offset, span)], span)));
 			return;
 		}
-		for (field in structLayout(held, declaration).fields)
+		for (field in placedFields(held))
 			loadScalars(b, field.type, pointerId, offset + field.offset, scalars, span);
 	}
 
 	/** A value of `type` of the scalars `loadScalars` read, taken from the end of `scalars`. */
 	function makeId(b:TypedBodyBuilder, type:CompilerType, scalars:Array<TypedExprId>, span:SourceSpan):TypedExprId {
 		switch type {
-			case TAbstract(_, _, representation):
+			case TAbstract(_, _, representation) if (!StructProperties.isRawPointerType(type)):
 				return b.emitCastId(makeId(b, representation, scalars, span), type, span);
 			default:
 		}
-		var declaration = structDeclaration(type);
+		var declaration = session.flatLayouts.structDeclaration(type);
 		if (declaration == null)
 			return scalars.pop() ?? throw new InternalError('A flat struct has fewer scalars than fields: $type');
 		var madeId = bindId(b, "made", b.emitNewIds(declaration.name, false, 0, 0, type, span));
-		for (field in structLayout(type, declaration).fields)
+		for (field in placedFields(type))
 			b.pushStmt(b.emitFieldAssignId(madeId, field.name,
 				session.representation.storedFieldId(b, type, field.name, makeId(b, field.type, scalars, span), span),
 				span));
@@ -464,18 +404,19 @@ class BytesStructCalls {
 	function storeScalars(b:TypedBodyBuilder, type:CompilerType, valueId:TypedExprId, pointerId:TypedExprId, offset:Int,
 			span:SourceSpan):Void {
 		switch type {
-			case TAbstract(_, _, representation):
+			case TAbstract(_, _, representation) if (!StructProperties.isRawPointerType(type)):
 				storeScalars(b, representation, b.emitCastId(valueId, representation, span), pointerId, offset, span);
 				return;
 			default:
 		}
-		var declaration = structDeclaration(type);
+		var declaration = session.flatLayouts.structDeclaration(type);
 		if (declaration == null) {
+			requireValue(type, span);
 			b.pushStmt(b.emitExpressionStmtId(calls.rawMemory.rawPointerOperationId("store",
 				[pointerAtId(b, pointerId, type, offset, span), valueId], span), span));
 			return;
 		}
-		for (field in structLayout(type, declaration).fields)
+		for (field in placedFields(type))
 			storeScalars(b, field.type, fieldId(b, type, field.name, field.type, valueId, span), pointerId,
 				offset + field.offset, span);
 	}
@@ -496,14 +437,6 @@ class BytesStructCalls {
 			span:SourceSpan):TypedExprId {
 		var physical = session.representation.resolveField(type, name, span).physical;
 		return session.representation.boundaryCastId(b, b.emitField(valueId, name, physical, span), fieldType);
-	}
-
-	static function fieldOffset(layout:compiler.types.TypedAst.TypedNativeLayout, structName:String,
-			field:String):Int {
-		for (candidate in layout.fields)
-			if (candidate.name == field)
-				return candidate.offset;
-		throw new InternalError('Flat struct "$structName" has no layout for field "$field"');
 	}
 
 	static function atId(b:TypedBodyBuilder, positionId:TypedExprId, offset:Int, span:SourceSpan):TypedExprId
