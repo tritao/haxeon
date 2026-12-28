@@ -47,6 +47,7 @@ pool-blocks                      ci          -- tests/integration/test-pool-bloc
 gc-flush-scan                    ci          -- bash tests/integration/test-gc-flush-scan.sh
 gc-cards                         ci          -- bash tests/integration/test-gc-cards.sh
 gc-young                         ci          -- bash tests/integration/test-gc-young.sh
+gc-young-natives                 ci          -- bash tests/integration/test-gc-young-natives.sh
 gc-native-threads                ci          -- bash tests/integration/test-gc-native-threads.sh
 gc-lines                         ci          -- bash tests/integration/test-gc-lines.sh
 gc-move-prereqs                  ci          -- bash tests/integration/test-gc-move-prereqs.sh

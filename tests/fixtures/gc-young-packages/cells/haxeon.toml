@@ -1,0 +1,8 @@
+version = 1
+sourceRoots = ["src"]
+
+[package]
+name = "cells"
+
+[native]
+sources = ["native/cells.c"]

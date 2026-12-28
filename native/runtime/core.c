@@ -1,3 +1,4 @@
+#define HL_GC_WRITE_FAMILY "runtime/core"
 #include "runtime.h"
 
 HL_PRIM bool HL_NAME(__math_is_nan)( double value ) {
@@ -227,7 +228,8 @@ HL_PRIM void HL_NAME(__runtime_fail)( int kind, vstring *message ) {
 	vdynamic *box = NULL;
 	if( message != NULL ) {
 		box = hl_alloc_dynamic(&hlt_bytes);
-		box->v.ptr = (vbyte *)hx_string_ustr(message);
+		// The conversion may allocate and collect, which makes the box an old block.
+		hl_gc_store_ref(&box->v.ptr,(void *)hx_string_ustr(message),&hlt_bytes);
 	}
 	hl_throw_error(kind, box);
 }

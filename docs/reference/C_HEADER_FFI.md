@@ -1016,10 +1016,13 @@ A `.hdll` whose primitives store collector pointers into collector blocks must
 make each such store through the write barrier (the helpers of `gc_write.h`, such
 as `hl_gc_store_ref`, or `hl_gc_write_barrier`), and says so by writing
 `HL_GC_BARRIER_STORES` at file scope in one of its sources; a library that stores
-none can say so too. With young collections on (`HL_GC_YOUNG=1`), loading a
-library that does not turns them off for the rest of the process, and the VM says
-which library did once. Calls through `@:cNative` see no collector blocks and need
-nothing.
+none can say so too. A block counts as old once any collection has run after it was
+made, one inside the same primitive included: allocate, then allocate again, then
+store into the first needs the barrier. A library that does not declare it keeps
+young collections off for the rest of the process, also where they would turn on by
+themselves (programs compiled ahead of time on Linux x86-64); with `HL_GC_YOUNG=1`
+the VM says once which library did. Calls through `@:cNative` see no collector
+blocks and need nothing.
 
 Use NativeKit's public C ABI for bindings to its shipped libraries. The UI library
 hides the C++ symbols for its internal `nkui::DisplayList` class.

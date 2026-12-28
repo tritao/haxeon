@@ -289,7 +289,8 @@ static void hx_bytes_owned_utf8_remove_range( hx_bytes *bytes, int offset, int l
 	for( int index = 0; index < bytes->owned_utf8_count; index++ ) {
 		hx_bytes_owned_utf8 entry = bytes->owned_utf8[index];
 		if( hx_bytes_owned_utf8_overlaps(entry.offset,offset,length) ) continue;
-		bytes->owned_utf8[write++] = entry;
+		bytes->owned_utf8[write].offset = entry.offset;
+		hl_gc_store_ref(&bytes->owned_utf8[write++].value,entry.value,&hlt_bytes);
 	}
 	bytes->owned_utf8_count = write;
 }

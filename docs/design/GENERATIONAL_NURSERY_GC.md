@@ -125,7 +125,34 @@ before.
   and evacuation are left out of the default.
 - **Nothing moves**, so conservative stack roots, interior pointers and addresses held by C stay valid.
 
-The `.hdll`s of our packages do not carry the declaration yet, so programs that load them keep full collections only.
+### Natives
+
+An earlier version of this document said that our packages' `.hdll`s keep programs on full collections. They do not:
+the packages have none.
+
+| Natives | How they are called | Checked by the loader | Stores into collector blocks |
+|---|---|---|---|
+| NativeKit and the packages over it (platform, http, gpu, canvas, audio, ui, credentials, animation) | `@:cNative`: plain C functions in `.so` files | no, and need not be | none: they see numbers and addresses, never a HashLink value |
+| The runtime (`native/runtime`, `native/ffi`) and `std` | compiled into the VM and every program | no | many; audited, below |
+| A package's own `[native] sources` with `DEFINE_PRIM` | a `.hdll` | yes | the package's to declare; the only ones here are test fixtures |
+
+The runtime therefore has to be right without anyone checking its declaration. It does not make one: the symbol would be
+the executable's, where the loader looks for the declaration of a host program's own natives and would take it for theirs.
+
+Reading every store of `native/runtime`, `native/ffi`, `native/watch` and `native/aot` found two that could lose blocks, both a
+primitive that allocates, allocates again and stores the second block into the first, which a collection in between had made
+old:
+
+- `__fs_list` stored each name into the listing without the barrier. `HL_GC_YOUNG_VERIFY=2` reported it.
+- `__runtime_fail` stored its converted message into a box the same way. Found by reading; no run showed a loss.
+
+Three more overwrote or moved references without the barrier: `__net_poll`, `structCopy` and `__store_unmap`. A young
+collection does not lose anything by those; a concurrent mark could. All five now use `hl_gc_store_ref`. The rest either
+used the helpers, stored into memory outside the collector, or filled a block with no allocation since it was made.
+
+The card checker could not find the first two: it looks at collections between primitives.
+`tests/integration/test-gc-young-natives.sh` runs them with a collection every few allocations, and a program over http,
+platform and a package with a `.hdll`, both compiled ahead of time and on the JIT.
 
 ### Evidence
 
@@ -143,8 +170,7 @@ The `.hdll`s of our packages do not carry the declaration yet, so programs that 
 | `aot-programs`, `aot-programs-release` | 731 of 731 pass in each |
 | `aot-programs-sanitized` (ASan and UBSan) | 730 pass, 1 skipped by the suite |
 
-There is no permanent regression test for switching: `tests/` was outside this task. Running `test-gc-young.sh`'s fixtures
-with `HL_GC_YOUNG=auto HL_GC_YOUNG_AUTO_TEST=1 HL_GC_YOUNG_VERIFY=2` would be one, and should be added.
+`tests/integration/test-gc-young-natives.sh` is the permanent test for switching: 0 misses, ahead of time and on the JIT.
 
 ## Results
 
@@ -211,8 +237,7 @@ HL_GC_YOUNG_AUTO_TEST=1 HL_GC_YOUNG_VERIFY=2 HL_GC_MIN_TRIGGER=262144 HLC_BUILD_
 A copying nursery would reclaim dead young blocks for free and keep allocation on contiguous memory. Barriers are not what
 is missing. In order of value for the effort:
 
-1. **Declare the packages' natives** (`HL_GC_BARRIER_STORES` in NativeKit and the other `.hdll`s, after an audit of their
-   stores). Until then programs that load them get nothing from this change.
+1. **Audit the natives.** Done: [Natives](#natives).
 2. **Skip the barrier for stores into a fresh object** (`src/compiler`, `CFunctionLower.hx`, `jit_emit.c`). A constructor's
    stores cannot make an old-to-young pointer if no safepoint lies between the allocation and the store. The barrier cost
    6% (ahead of time) to 12% (JIT) of a program that does little but store pointers. This also makes a lower switching
@@ -228,6 +253,6 @@ is missing. In order of value for the effort:
    across an allocation must pin it.
 5. **Contiguous nursery blocks per thread**, about the size of the L2 cache, with an address-range test in the barrier.
 
-Recommended: 1 and 2 first, then a mostly-copying prototype. Measure how much stacks pin before paying for stack maps.
+Recommended: 2 first, then a mostly-copying prototype. Measure how much stacks pin before paying for stack maps.
 Go on only if it beats this version on `binarytrees` 18: with 17 of its 24 collections already young, what is left to win is
 mostly allocation locality.

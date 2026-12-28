@@ -1,3 +1,4 @@
+#define HL_GC_WRITE_FAMILY "runtime/fs"
 #include "runtime.h"
 
 /* std.fs's natives (std.fs.FileNatives): fs_system.c's operations for HashLink. Each takes a root first, null for the
@@ -223,20 +224,25 @@ typedef struct {
 	vstring *markers[4];
 } hx_fs_listing;
 
+/* Making a name may run a collection, after which the array is an old block: it takes the name through the barrier. */
+static void hx_fs_listing_add( hx_fs_listing *listing, vstring *value ) {
+	hl_gc_store_ref(&listing->items[listing->count++],value,hl_string_type);
+}
+
 static void hx_fs_listed( void *context, const void *name, int length, int kind ) {
 	hx_fs_listing *listing = (hx_fs_listing *)context;
 	hx_directory_entries_reserve(&listing->array,&listing->items,&listing->capacity,listing->count + 2,listing->count);
 #ifdef HL_WIN
-	listing->items[listing->count++] = hx_string_of_ustr_units((const uchar *)name,length);
+	hx_fs_listing_add(listing,hx_string_of_ustr_units((const uchar *)name,length));
 #else
 	char *text = (char *)malloc((size_t)length + 1);
 	if( text == NULL ) hl_error("Could not allocate a file name");
 	memcpy(text,name,(size_t)length);
 	text[length] = 0;
-	listing->items[listing->count++] = hx_string_from_utf8(text);
+	hx_fs_listing_add(listing,hx_string_from_utf8(text));
 	free(text);
 #endif
-	listing->items[listing->count++] = listing->markers[kind];
+	hx_fs_listing_add(listing,listing->markers[kind]);
 }
 
 /* The entries of a directory as name and kind (std.fs.EntryKind as one character: "f", "d", "l", "o"), in the order

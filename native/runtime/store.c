@@ -1,3 +1,4 @@
+#define HL_GC_WRITE_FAMILY "runtime/store"
 #include "runtime.h"
 
 #ifndef HL_WIN
@@ -267,7 +268,7 @@ HL_PRIM void HL_NAME(__store_unmap)(hx_bytes *bytes) {
 	store_unmap(mapping);
 	bytes->data = NULL;
 	bytes->length = 0;
-	bytes->owner = NULL;
+	hl_gc_store_ref(&bytes->owner, NULL, &hlt_abstract);
 }
 DEFINE_PRIM(_VOID,__store_unmap,_ABSTRACT(hx_bytes));
 

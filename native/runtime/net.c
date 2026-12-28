@@ -1,3 +1,4 @@
+#define HL_GC_WRITE_FAMILY "runtime/net"
 #include "runtime.h"
 
 /*
@@ -528,9 +529,9 @@ HL_PRIM bool HL_NAME(__net_poll)( varray *read, varray *write, varray *others, i
 			short happened = wanted[at].revents;
 			bool hit = list == 2 ? events[2] != 0 && (happened & events[2]) != 0
 				: (happened & (events[list] | POLLHUP | POLLERR)) != 0;
-			if( hit && wanted[at].fd != HX_NET_INVALID ) sockets[kept++] = sockets[index];
+			if( hit && wanted[at].fd != HX_NET_INVALID ) hl_gc_store_ref(&sockets[kept++],sockets[index],lists[list]->at);
 		}
-		if( kept < size ) sockets[kept] = NULL;
+		if( kept < size ) hl_gc_store_ref(&sockets[kept],NULL,lists[list]->at);
 	}
 	free(wanted);
 	return true;
