@@ -65,6 +65,14 @@ class IrIdentityWriter {
 		return result;
 	}
 
+	/**
+	 * A reader of `table`, what `toBytes` made of this table, for the process that wrote it: it has the ids of this process each index
+	 * stands for, and of the table's bytes only the strings, which are the smaller part.
+	 */
+	public function resolved(table:Bytes):IrIdentityReader
+		return IrIdentityReader.ofResolved(table, typeIndices.ids(typeEnds.length), symbolIndices.ids(symbols.length),
+			anchorIndices.ids(anchors.length), [for (index in 0...positions.length) positions[index]]);
+
 	/** Puts the length of each table in its section of `lengths`. */
 	function measure(lengths:Array<Int>):Void {
 		lengths[IrBodyCodec.STRING_ENDS] = strings.length;
@@ -245,6 +253,15 @@ private class IdIndices {
 		return known == null ? -1 : known;
 	}
 
+	/** The ids by index, of the `count` given one: what `get` inverts, of a dense table. */
+	public function ids(count:Int):Array<Int> {
+		var result = [for (_ in 0...count) -1];
+		for (id in 0...byId.length)
+			if (byId[id] != 0)
+				result[byId[id] - 1] = id;
+		return result;
+	}
+
 	public function set(id:Int, index:Int):Void {
 		if (!dense) {
 			byKey.set(id, index);
@@ -292,6 +309,26 @@ class IrIdentityReader {
 		return new IrIdentityReader(bytes, offsets, lengths);
 	}
 
+	/** A reader of `table` with every index but the strings' resolved (`IrIdentityWriter.resolved`), holding a copy of the strings alone. */
+	@:allow(compiler.ir.codec)
+	static function ofResolved(table:Bytes, types:Array<Int>, symbols:Array<Int>, anchors:Array<Int>,
+			positions:Array<Int>):IrIdentityReader {
+		var offsets:Array<Int> = [], lengths:Array<Int> = [];
+		IrBodyCodec.readSections(table, offsets, lengths);
+		var ends = lengths[IrBodyCodec.STRING_ENDS] * 4, size = lengths[IrBodyCodec.STRING_BYTES];
+		var strings = Bytes.alloc(ends + size);
+		strings.blit(0, table, offsets[IrBodyCodec.STRING_ENDS], ends);
+		strings.blit(ends, table, offsets[IrBodyCodec.STRING_BYTES], size);
+		offsets[IrBodyCodec.STRING_ENDS] = 0;
+		offsets[IrBodyCodec.STRING_BYTES] = ends;
+		var reader = new IrIdentityReader(strings, offsets, lengths);
+		reader.types = types;
+		reader.symbols = symbols;
+		reader.anchors = anchors;
+		reader.positions = positions;
+		return reader;
+	}
+
 	@:allow(compiler.ir.codec)
 	function new(bytes:Bytes, offsets:Array<Int>, lengths:Array<Int>) {
 		this.bytes = bytes;
@@ -306,12 +343,25 @@ class IrIdentityReader {
 		positionCount = Std.int(lengths[IrBodyCodec.POSITION_TABLE] / IrBodyCodec.POSITION_STRIDE);
 	}
 
+	/**
+	 * Orders what was written before a cache, or a text, is stored where other threads read it without a lock: bodies of one table
+	 * are decoded on several threads at once (`IrFunctionTable.evict`). Two that miss the same entry each store the same.
+	 */
+	static inline function publish():Void {
+		#if haxeon
+		runtime.memory.MemoryFence.full();
+		#end
+	}
+
 	public function text(index:Int):String {
 		if (index < 0 || index >= stringCount)
 			throw new InternalError('IR body names string $index, which it does not have');
 		var cache = strings;
-		if (cache == null)
-			strings = cache = [for (_ in 0...stringCount) null];
+		if (cache == null) {
+			cache = [for (_ in 0...stringCount) null];
+			publish();
+			strings = cache;
+		}
 		var known = cache[index];
 		if (known != null)
 			return known;
@@ -319,6 +369,7 @@ class IrIdentityReader {
 		if (start < 0 || end < start || end > lengths[IrBodyCodec.STRING_BYTES])
 			throw new InternalError("Invalid IR body string table");
 		var text = bytes.getString(offsets[IrBodyCodec.STRING_BYTES] + start, end - start);
+		publish();
 		cache[index] = text;
 		return text;
 	}
@@ -327,8 +378,11 @@ class IrIdentityReader {
 		if (index < 0 || index >= typeCount)
 			throw new InternalError('IR body names type $index, which it does not have');
 		var cache = types;
-		if (cache == null)
-			types = cache = [for (_ in 0...typeCount) -1];
+		if (cache == null) {
+			cache = [for (_ in 0...typeCount) -1];
+			publish();
+			types = cache;
+		}
 		var known = cache[index];
 		if (known >= 0)
 			return known;
@@ -350,8 +404,11 @@ class IrIdentityReader {
 		if (index < 0 || index >= symbolCount)
 			throw new InternalError('IR body names symbol $index, which it does not have');
 		var cache = symbols;
-		if (cache == null)
-			symbols = cache = [for (_ in 0...symbolCount) -1];
+		if (cache == null) {
+			cache = [for (_ in 0...symbolCount) -1];
+			publish();
+			symbols = cache;
+		}
 		var known = cache[index];
 		if (known >= 0)
 			return known;
@@ -364,8 +421,11 @@ class IrIdentityReader {
 		if (index < 0 || index >= anchorCount)
 			throw new InternalError('IR body names anchor $index, which it does not have');
 		var cache = anchors;
-		if (cache == null)
-			anchors = cache = [for (_ in 0...anchorCount) -1];
+		if (cache == null) {
+			cache = [for (_ in 0...anchorCount) -1];
+			publish();
+			anchors = cache;
+		}
 		var known = cache[index];
 		if (known >= 0)
 			return known;
@@ -395,8 +455,11 @@ class IrIdentityReader {
 		if (index < 0 || index >= positionCount)
 			throw new InternalError('IR body names position $index, which it does not have');
 		var cache = positions;
-		if (cache == null)
-			positions = cache = [for (_ in 0...positionCount) -1];
+		if (cache == null) {
+			cache = [for (_ in 0...positionCount) -1];
+			publish();
+			positions = cache;
+		}
 		var known = cache[index];
 		if (known >= 0)
 			return IrPosition.ofInt(known);

@@ -8,7 +8,7 @@
 			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
 		},
 		"first_noop_allocated_bytes": {
-			"value": 23546536,
+			"value": 2482360,
 			"tolerance": 0.02,
 			"why": "The first rebuild after the cold build, with nothing changed: deterministic. It should cost what the next no-op costs; while it does more, a fix shows here as an improvement.",
 			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
@@ -19,7 +19,7 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"noop_allocated_bytes": {
-			"value": 1720720,
+			"value": 1204312,
 			"tolerance": 0.02,
 			"why": "A no-op rebuild of a warm session: deterministic; it reads and compares the sources and reuses the module.",
 			"raise_reason": "frozen inputs moved to 98f38fcbe530: frozen inputs moved to 98f38fcbe530: the old ones no longer type-check since 5a4249238, which ends what a test told of a field where a getter or a closure in a field is called"
@@ -40,7 +40,7 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 114115280,
+			"value": 110301792,
 			"tolerance": 0.02,
 			"why": "A body-only edit of the entry module: deterministic for a given source tree.",
 			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
@@ -91,7 +91,7 @@
 			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 81878760,
+			"value": 78633232,
 			"tolerance": 0.02,
 			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree.",
 			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
@@ -107,7 +107,7 @@
 			"why": "As body_edit_stage_rewrites, after the signature edit."
 		},
 		"server_live_bytes": {
-			"value": 912470835,
+			"value": 884998144,
 			"tolerance": 0.03,
 			"why": "The session's live data at the end of the last build, from a heap census there: deterministic to a fraction of a megabyte."
 		},
@@ -120,6 +120,11 @@
 			"value": 918972006,
 			"tolerance": 0.03,
 			"why": "As server_live_bytes, at the end of the last body edit after the signature edit: what a declaration change replaced must not stay held. It stands above server_live_bytes by the versions the session still holds, which is to come down."
+		},
+		"idle_server_live_bytes": {
+			"value": 795240038,
+			"tolerance": 0.03,
+			"why": "As late_server_live_bytes, once the server found no request for its pause: it has then written its query store, and its functions read their IR bodies from the mapped segment instead of holding them packed (CompilerSession.saveAndEvictDeferred). What a server costs a machine while nobody builds."
 		},
 		"noop_instructions": {
 			"value": 12745614,

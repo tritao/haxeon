@@ -166,8 +166,10 @@ class CompilerServer {
 					}
 					// Writing the store allocates a large part of the session's size and leaves all of it as garbage, which nothing
 					// else would collect before the next build, however long the server then waits.
-					if (saveQueryStore(session))
+					if (saveQueryStore(session, false, true)) {
 						compacts = true;
+						evicts = true;
+					}
 					if (Sys.time() >= idleDeadline)
 						break;
 					if (compacts) {
@@ -802,10 +804,12 @@ class CompilerServer {
 	 * Writes the query store the last build left to write (`CompilerSession.deferQueryStore`); returns whether it wrote it. `last`
 	 * says that the process ends after it.
 	 */
-	static function saveQueryStore(session:CompilerSession, last = false):Bool {
+	static function saveQueryStore(session:CompilerSession, last = false, waits = false):Bool {
 		if (!session.hasDeferredQueryStore())
 			return false;
-		var started = Sys.time(), unwritten = session.saveDeferredQueryStore(last);
+		var started = Sys.time(),
+			unwritten = waits ? session.saveAndEvictDeferred()
+				: session.saveDeferredQueryStore(last);
 		Sys.println(unwritten == null
 			? 'wrote the query store: ${Math.round((Sys.time() - started) * 1000)} ms' : "query store not written: "
 			+ unwritten);

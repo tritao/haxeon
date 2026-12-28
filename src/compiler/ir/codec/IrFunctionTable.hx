@@ -2,6 +2,7 @@ package compiler.ir.codec;
 
 import compiler.core.InternalError;
 import compiler.ir.IrFunction;
+import compiler.ir.IrFunction.IrBodySource;
 import compiler.ir.codec.IrIdentities.IrIdentityReader;
 import compiler.ir.codec.IrIdentities.IrIdentityWriter;
 import compiler.query.QueryStore.QueryObjectTable;
@@ -54,6 +55,18 @@ class IrFunctionTable extends QueryObjectTable {
 	var pending:Array<IrFunction> = [];
 
 	var pendingBodies:Array<compiler.ir.IrBody> = [];
+
+	/**
+	 * Whether the next segment's functions are held once it is written (`written`), for a caller that then lets go of their bodies
+	 * (`evict`): a store written for a process that ends, or by a build about to go on, holds none.
+	 */
+	public var keepsWritten = false;
+
+	/** The functions of the last segment written, until `evict` or `forgetWritten`; none unless `keepsWritten` was set. */
+	var written:Array<IrFunction> = [];
+
+	/** The identities of the last segment written, as `written` is held: this process's ids, which its bodies are read by. */
+	var writtenIdentities:Null<IrIdentityReader> = null;
 
 	/** While loading, the functions (materialized lazily on first `loadedAt`) and bodies by number. */
 	var loaded:Array<Null<IrFunction>> = [];
@@ -143,12 +156,22 @@ class IrFunctionTable extends QueryObjectTable {
 	 * packed or stored is not decoded for it; a body decoded to be written is not the one a later read gives, so its number is
 	 * noted with the form the function holds too.
 	 */
-	function numberOfBodyOf(fn:IrFunction):Int {
+	public function numberOfBodyOf(fn:IrFunction):Int {
 		var known = fn.bodyNumberIn(epoch);
 		if (known >= 0)
 			return known;
 		var number = numberOfBody(fn.encodedBody());
 		fn.bodyNumberedIn(epoch, number);
+		return number;
+	}
+
+	/** The number of the body `source` holds, as `numberOfBodyOf` gives a function's: a body numbered already is not decoded for it. */
+	public function numberOfSource(source:IrBodySource):Int {
+		var known = source.numberIn(epoch);
+		if (known >= 0)
+			return known;
+		var number = numberOfBody(source.body());
+		source.numberedIn(epoch, number);
 		return number;
 	}
 
@@ -357,11 +380,126 @@ class IrFunctionTable extends QueryObjectTable {
 			output.int(version);
 			output.int(numbersByVersion[version] - 1);
 		}
+		written = keepsWritten ? pending : [];
+		writtenIdentities = keepsWritten ? identities.resolved(idBytes) : null;
 		pending = [];
 		pendingBodies = [];
 		versions = [];
 		versionStamp++;
 		writing = null;
+	}
+
+	/** Lets go of the functions of the last segment written (`keepsWritten`), when their bodies stay as they are. */
+	public function forgetWritten():Void {
+		keepsWritten = false;
+		written = [];
+		writtenIdentities = null;
+	}
+
+	/**
+	 * Has the functions of the last segment written (`keepsWritten`) read their bodies from it, instead of holding them: `input` is
+	 * at this table in the segment, whose bytes `segment` are mapped from its file, so the process's memory holds neither. A body
+	 * is then decoded at each read, as a packed one is. `others` is given what a source is replaced by (null for one of another
+	 * segment), for the holders of bodies that are not functions: the forms packed together share their bytes, which stay until
+	 * the last lets go. Returns how many bodies the segment holds. Called between builds, when no other thread reads a function.
+	 */
+	public function evict(segment:haxe.io.Bytes, input:QueryStoreReader,
+			others:(evicted:(IrBodySource) -> Null<IrBodySource>) -> Void):Int {
+		var functions = written, identities = writtenIdentities;
+		forgetWritten();
+		var first = input.int(), bodyCount = input.int();
+		if (identities == null || first + bodyCount != nextBody || bodyCount < 0)
+			throw new InternalError("the segment to read function bodies from is not the last one written");
+		input.int();
+		input.int();
+		var evicted:Array<Null<IrBodySource>> = [],
+			held:Null<IrEvictedSegment> = null,
+			at:Array<Int> = [],
+			lengths:Array<Int> = [];
+		evicted.resize(bodyCount);
+		at.resize(bodyCount);
+		lengths.resize(bodyCount);
+		readBodies(input, bodyCount, identities, (index, bytes, end) -> {
+			lengths[index] = bytes.length;
+			at[index] = end - ((bytes.length + 3) & ~3);
+		}, (index, size, headers, headerOffset, opcodeOffset, identities) -> {
+			var shared = held;
+			if (shared == null)
+				held = shared = new IrEvictedSegment(segment, headers, identities);
+			evicted[index] = new IrEvictedBody(shared, epoch, first + index, at[index], lengths[index], size,
+				opcodeOffset);
+		});
+		var replacement = (source:IrBodySource) -> {
+			var index = source.numberIn(epoch) - first;
+			return index >= 0 && index < bodyCount ? evicted[index] : null;
+		};
+		for (fn in functions)
+			fn.replaceSource(replacement);
+		others(replacement);
+		return bodyCount;
+	}
+
+	/**
+	 * Reads the bodies of a segment, from their sizes to their identities: gives `body` each body's bytes with where they end in the
+	 * segment, then `header` each body's uncompressed size (0 for one stored as it is) and place in the headers. Returns the identities:
+	 * `known`, for a caller that has them, else the segment's.
+	 */
+	static function readBodies(input:QueryStoreReader, bodyCount:Int, known:Null<IrIdentityReader>,
+			body:(Int, haxe.io.Bytes, Int) -> Void,
+			header:(Int, Int, haxe.io.Bytes, Int, Int, IrIdentityReader) -> Void):IrIdentityReader {
+		var uncompressedSizes:Array<Int> = [];
+		uncompressedSizes.resize(bodyCount);
+		for (index in 0...bodyCount) {
+			var uncompressedSize = input.int();
+			if (uncompressedSize < 0)
+				throw new InternalError("invalid uncompressed IR body size in query store");
+			uncompressedSizes[index] = uncompressedSize;
+			var bytes = input.bytesInPlace();
+			body(index, bytes, input.tell());
+		}
+		var headersBytes = input.bytesInPlace();
+		var identities = known ?? readIdentities(input);
+		var headerPos = 0, headersLength = headersBytes.length;
+		for (index in 0...bodyCount) {
+			if (headerPos + 24 > headersLength)
+				throw new InternalError("truncated IR body header in query store");
+			var kindLen = headersBytes.getInt32(headerPos + 20);
+			if (kindLen < 0 || kindLen > (headersLength - headerPos - 24) >> 2)
+				throw new InternalError("invalid IR body header kind length in query store");
+			var argCountAt = headerPos + 24 + kindLen * 4;
+			if (argCountAt + 4 > headersLength)
+				throw new InternalError("truncated IR body header in query store");
+			var argCount = headersBytes.getInt32(argCountAt);
+			if (argCount < 0 || argCount > Std.int((headersLength - argCountAt - 4) / 12))
+				throw new InternalError("invalid IR body header argument count in query store");
+			var opcodeOffset = argCountAt + 4 + argCount * 12,
+				nextPos = opcodeOffset + IrBodyCodec.OPCODE_SET_BYTES;
+			if (nextPos > headersLength)
+				throw new InternalError("truncated IR body header in query store");
+			header(index, uncompressedSizes[index], headersBytes, headerPos, opcodeOffset, identities);
+			headerPos = nextPos;
+		}
+		if (headerPos != headersLength)
+			throw new InternalError("trailing IR body header data in query store");
+		return identities;
+	}
+
+	/** Reads the identities of a segment's bodies, which follow their headers. */
+	static function readIdentities(input:QueryStoreReader):IrIdentityReader {
+		var idUncompressedSize = input.int();
+		if (idUncompressedSize < 0)
+			throw new InternalError("invalid uncompressed IR identity table size in query store");
+		var idRaw = input.bytesInPlace();
+		var idBytes = if (idUncompressedSize > 0) {
+			#if hl
+			portable.Lz4.decompress(idRaw, 0, idRaw.length, idUncompressedSize);
+			#else
+			throw new InternalError("cannot decompress LZ4 IR identity table on this target");
+			#end
+		} else {
+			idRaw;
+		};
+		return IrIdentityReader.of(idBytes);
 	}
 
 	function load(input:QueryStoreReader):Void {
@@ -380,58 +518,15 @@ class IrFunctionTable extends QueryObjectTable {
 			loadedBodyBase = 0;
 			loadedFuncBase = 0;
 		}
-		var uncompressedSizes:Array<Int> = [];
 		var bodies:Array<Null<haxe.io.Bytes>> = [];
-		uncompressedSizes.resize(bodyCount);
 		bodies.resize(bodyCount);
-		for (index in 0...bodyCount) {
-			var uncompressedSize = input.int();
-			if (uncompressedSize < 0)
-				throw new InternalError("invalid uncompressed IR body size in query store");
-			uncompressedSizes[index] = uncompressedSize;
-			bodies[index] = input.bytesInPlace();
-		}
-		var headersBytes = input.bytesInPlace();
-		var idUncompressedSize = input.int();
-		if (idUncompressedSize < 0)
-			throw new InternalError("invalid uncompressed IR identity table size in query store");
-		var idRaw = input.bytesInPlace();
-		var idBytes = if (idUncompressedSize > 0) {
-			#if hl
-			portable.Lz4.decompress(idRaw, 0, idRaw.length, idUncompressedSize);
-			#else
-			throw new InternalError("cannot decompress LZ4 IR identity table on this target");
-			#end
-		} else {
-			idRaw;
-		};
-		var identities = IrIdentityReader.of(idBytes);
-		reading = identities;
-		var headerPos = 0, headersLength = headersBytes.length;
 		loadedBodies.resize(bodyBase + bodyCount);
-		for (index in 0...bodyCount) {
-			if (headerPos + 24 > headersLength)
-				throw new InternalError("truncated IR body header in query store");
-			var kindLen = headersBytes.getInt32(headerPos + 20);
-			if (kindLen < 0 || kindLen > (headersLength - headerPos - 24) >> 2)
-				throw new InternalError("invalid IR body header kind length in query store");
-			var argCountAt = headerPos + 24 + kindLen * 4;
-			if (argCountAt + 4 > headersLength)
-				throw new InternalError("truncated IR body header in query store");
-			var argCount = headersBytes.getInt32(argCountAt);
-			if (argCount < 0 || argCount > Std.int((headersLength - argCountAt - 4) / 12))
-				throw new InternalError("invalid IR body header argument count in query store");
-			var opcodeOffset = argCountAt + 4 + argCount * 12,
-				nextPos = opcodeOffset + IrBodyCodec.OPCODE_SET_BYTES;
-			if (nextPos > headersLength)
-				throw new InternalError("truncated IR body header in query store");
-			var bodyNumber = bodyBase + index;
-			loadedBodies[bodyNumber] = new IrStoredBody(this, epoch, bodyNumber, cast bodies[index],
-				uncompressedSizes[index], headersBytes, headerPos, opcodeOffset, identities);
-			headerPos = nextPos;
-		}
-		if (headerPos != headersLength)
-			throw new InternalError("trailing IR body header data in query store");
+		reading = readBodies(input, bodyCount, null, (index, bytes, _) -> bodies[index] = bytes,
+			(index, size, headers, headerOffset, opcodeOffset, identities) -> {
+				var bodyNumber = bodyBase + index;
+				loadedBodies[bodyNumber] = new IrStoredBody(this, epoch, bodyNumber, cast bodies[index], size, headers,
+					headerOffset, opcodeOffset, identities);
+			});
 		storedBodies += bodyCount;
 		nextBody = loadedBodies.length;
 		loaded.resize(funcBase + count);
@@ -597,6 +692,73 @@ private class IrStoredBody implements compiler.ir.IrFunction.IrBodySource {
 
 	/** Nothing to note: every read gives the one decoded body, which carries its number. */
 	public function numberedIn(epoch:Int, number:Int):Void {}
+
+	public function matchesHeader(other:compiler.ir.IrBody):Bool
+		return true;
+}
+
+/** What the bodies read from one written segment share (`IrFunctionTable.evict`): its mapped bytes, the bodies' headers and identities. */
+private class IrEvictedSegment {
+	public final bytes:haxe.io.Bytes;
+	public final headers:haxe.io.Bytes;
+	public final identities:IrIdentityReader;
+
+	public function new(bytes:haxe.io.Bytes, headers:haxe.io.Bytes, identities:IrIdentityReader) {
+		this.bytes = bytes;
+		this.headers = headers;
+		this.identities = identities;
+	}
+}
+
+/**
+ * A body this process made and wrote to its store, read back from there (`IrFunctionTable.evict`). Each read decodes a new body and
+ * keeps nothing, as `IrPackedBody`'s does, so readers on several threads share only the segment's identities; each decode carries
+ * the body's number, so the next segment does not write it again.
+ */
+private class IrEvictedBody implements IrBodySource {
+	final segment:IrEvictedSegment;
+	var storeEpoch:Int;
+	var storeNumber:Int;
+
+	/** Where the body is in the segment, its length there, and its length decompressed, 0 for a body stored as it is. */
+	final at:Int;
+
+	final length:Int;
+	final uncompressedSize:Int;
+
+	/** Where the set of its opcodes is in the segment's headers. */
+	final opcodeOffset:Int;
+
+	public function new(segment:IrEvictedSegment, storeEpoch:Int, storeNumber:Int, at:Int, length:Int,
+			uncompressedSize:Int, opcodeOffset:Int) {
+		this.segment = segment;
+		this.storeEpoch = storeEpoch;
+		this.storeNumber = storeNumber;
+		this.at = at;
+		this.length = length;
+		this.uncompressedSize = uncompressedSize;
+		this.opcodeOffset = opcodeOffset;
+	}
+
+	public function body():compiler.ir.IrBody {
+		var bytes = segment.bytes;
+		var made = IrBodyCodec.decodeShared(uncompressedSize > 0
+			? portable.Lz4.decompress(bytes, at, length, uncompressedSize) : bytes.sub(at, length), segment.identities);
+		made.storeEpoch = storeEpoch;
+		made.storeNumber = storeNumber;
+		return made;
+	}
+
+	public function mayContain(opcode:compiler.ir.IrOpcode):Bool
+		return segment.headers.getInt32(opcodeOffset + opcode.setWord() * 4) & opcode.setBit() != 0;
+
+	public function numberIn(epoch:Int):Int
+		return storeEpoch == epoch ? storeNumber : -1;
+
+	public function numberedIn(epoch:Int, number:Int):Void {
+		storeEpoch = epoch;
+		storeNumber = number;
+	}
 
 	public function matchesHeader(other:compiler.ir.IrBody):Bool
 		return true;

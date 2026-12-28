@@ -376,6 +376,18 @@ class IrFunction {
 	}
 
 	/**
+	 * Holds the body as what `replacement` gives for the source this function has, unless that is null, and lets go of the source:
+	 * for a session whose store holds the body too (`IrFunctionTable.evict`). Called between builds, as `holdPacked` is.
+	 */
+	public function replaceSource(replacement:(IrBodySource) -> Null<IrBodySource>):Void {
+		var source = storedBody, next = source == null ? null : replacement(source);
+		if (next != null) {
+			storedBody = next;
+			knownBody = null;
+		}
+	}
+
+	/**
 	 * The number the store table of `epoch` gave this function's body, or -1 when it gave none, without decoding a body the
 	 * function holds packed or stored.
 	 */

@@ -728,6 +728,24 @@ class QueryDatabase {
 		return null;
 	}
 
+	/**
+	 * The first object table of `segment`, a segment of a store of `identity`, with the reader at its start; null when the segment is
+	 * not a store of this version or of `identity`, or its first table is not `name`. For objects read again from a store this
+	 * process wrote, without a load (`compiler.ir.codec.IrFunctionTable.evict`).
+	 */
+	public static function storedFirstTable(identity:String, segment:haxe.io.Bytes,
+			name:String):Null<compiler.query.QueryStore.QueryStoreReader> {
+		var input = compiler.query.QueryStore.QueryStoreReader.open(segment);
+		if (input == null || input.header.length != 2 || input.text() != identity)
+			return null;
+		for (_ in 0...input.int()) {
+			input.text();
+			input.int();
+			input.skipSection();
+		}
+		return input.int() > 0 && input.text() == name ? input : null;
+	}
+
 	/** Runs `fn` without recording its reads into any enclosing recording frame. */
 	public function untracked<T>(fn:() -> T):T {
 		enter(-1, -1, false);

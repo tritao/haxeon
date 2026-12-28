@@ -145,6 +145,20 @@ class QueryStoreFiles {
 	}
 
 	/**
+	 * The mapped bytes of the segment of `directory` called `id` (a tip `save` gave), or null when it is gone or cannot be mapped: for a
+	 * process that reads again what it wrote, in place of holding it. The file is never written again, and its mapping outlives its
+	 * name, so a store another process replaces or evicts leaves the bytes readable.
+	 */
+	public static function mappedSegment(directory:String, id:String):Null<Bytes> {
+		#if hl
+		for (file in files(directory))
+			if (file.id == id)
+				return portable.StoreNatives.map(file.path);
+		#end
+		return null;
+	}
+
+	/**
 	 * Opens the segment at `path`, passes its bytes to `use`, and deterministically releases any OS memory mapping before
 	 * returning or rethrowing. Returns `null` when the segment cannot be opened.
 	 */

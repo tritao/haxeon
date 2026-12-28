@@ -23,8 +23,10 @@ import compiler.ffi.hxi.HxiInterfaceOrder;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrSsaVariables.IrBuilderScratch;
+import compiler.ir.codec.IrFunctionTable;
 import compiler.ir.passes.objects.IrDevirtualization;
 import compiler.modules.CodeIdentityTable;
+import compiler.query.QueryDatabase;
 import compiler.query.QueryStore.SegmentChecksum;
 import compiler.query.QueryStore.StoreUnreadable;
 import compiler.query.QueryStore.StoredQueries;
@@ -774,6 +776,36 @@ class CompilerSession {
 			} catch (error:haxe.Exception)
 				return traceFailures(request) ? error.details() : error.message;
 		return null;
+	}
+
+	/** How many bodies the segment the last `saveAndEvictDeferred` wrote holds for the session; 0 when none left its memory. */
+	public var evictedBodies(default, null) = 0;
+
+	/**
+	 * Writes the query store as `saveDeferredQueryStore` does, for a host that then waits, and has the session read the IR bodies the
+	 * segment holds from its mapped file (`IrStageMemos.evict`), rather than keep them packed in memory. A segment that cannot be
+	 * mapped or read leaves them where they are.
+	 */
+	public function saveAndEvictDeferred():Null<String> {
+		evictedBodies = 0;
+		var current = compiler, identity = configuration, before = queryStoreTip;
+		if (current == null || identity == null)
+			return saveDeferredQueryStore();
+		var functions = current.state.storedFunctions;
+		functions.keepsWritten = true;
+		var unwritten = saveDeferredQueryStore(), store = queryStore;
+		if (unwritten == null && store != null && queryStoreTip != QueryStoreFiles.NO_TIP && queryStoreTip != before)
+			try {
+				var segment = QueryStoreFiles.mappedSegment(store, queryStoreTip),
+					input = segment == null
+						? null : QueryDatabase.storedFirstTable(storeIdentity(identity), segment,
+						IrFunctionTable.NAME);
+				if (segment != null && input != null)
+					evictedBodies = current.sessionScope.stageMemos.evict(segment, input);
+			} catch (error:haxe.Exception)
+				Sys.stderr().writeString("IR bodies stay in memory: " + error.message + "\n");
+		functions.forgetWritten();
+		return unwritten;
 	}
 
 	/**

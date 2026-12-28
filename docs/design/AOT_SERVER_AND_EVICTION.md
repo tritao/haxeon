@@ -126,6 +126,8 @@ collection has no test of its own, as only a large program shows it.
   would then parse every file again.
 - **Typed bodies and the demand snapshot.** Nothing is left to evict.
 
+The IR bodies are evicted since, at a pause and from the query store: [SERVER_MEMORY.md](SERVER_MEMORY.md), step 6.
+
 ## What is left
 
 Under 150 MB for 1000 units means live data near 65 MB: AOT holds 84 MB outside the collector's pages. That is under a quarter of

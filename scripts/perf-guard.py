@@ -547,7 +547,7 @@ class CompileServer:
         if reports:
             # The census at the end of each build (`write-done`) collects first and reports the live data per size class only;
             # the explanation of each build's invalidation names what it retyped and regenerated.
-            env.update(HAXEON_PEAK_CENSUS="write-done", HL_GC_CENSUS_PAGES_ONLY="1", HAXEON_EXPLAIN_INVALIDATION="1")
+            env.update(HAXEON_PEAK_CENSUS="write-done,pause-done", HL_GC_CENSUS_PAGES_ONLY="1", HAXEON_EXPLAIN_INVALIDATION="1")
         env.update(environment or {})
         self.log = open(log_path, "w")
         self.offset = 0
@@ -637,6 +637,20 @@ class CompileServer:
             raise SystemExit(f"perf-guard: the {label} build reported no {', '.join(missing)}; server log: {self.log_path}")
         return build
 
+    def paused_live_bytes(self):
+        """The live data once the server found no request for its pause (CompilerServer.PAUSE_SECONDS): it then writes its query
+        store and reads its IR bodies from there. The sessions' builds follow each other sooner, so none pauses before."""
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline:
+            with open(self.log_path) as source:
+                source.seek(self.offset)
+                for row in source.read().splitlines():
+                    words = row.split()
+                    if words[:3] == ["census", "pause-done", "total"] and "live" in words:
+                        return round(float(words[words.index("live") + 1]) * 1024 * 1024)
+            time.sleep(0.2)
+        raise SystemExit(f"perf-guard: the server reported no live data after a pause; server log: {self.log_path}")
+
     def refused(self, label, code):
         """One build whose sources hold an error: it must fail with the diagnostic `code`."""
         self.settle()
@@ -696,6 +710,7 @@ def measure_incremental(hl, compiler, out, frozen, aot):
         for index in range(LATE_BODY_EDITS):
             edit(tree, BODY_EDIT, forward=index % 2 == 0)
             builds.append(session.compile(f"late body edit {index + 1}"))
+        idle_live = session.paused_live_bytes()
     finally:
         session.stop()
     for build in builds:
@@ -713,6 +728,7 @@ def measure_incremental(hl, compiler, out, frozen, aot):
     metrics["server_live_bytes"] = settled[-1]["live_bytes"]
     metrics["server_live_growth_bytes"] = settled[-1]["live_bytes"] - settled[0]["live_bytes"]
     metrics["late_server_live_bytes"] = builds[-1]["live_bytes"]
+    metrics["idle_server_live_bytes"] = idle_live
     metrics.update(measure_edit_cost(hl, server, frozen, out))
     metrics.update(measure_edit_scaling(hl, server, out))
     aot.ready()

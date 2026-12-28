@@ -267,6 +267,14 @@ class IrStageMemos {
 		packQueued = null;
 	}
 
+	/**
+	 * Has every form the last store segment holds read from it (`IrFunctionTable.evict`), the stages' and the inliner's: what `pack`
+	 * packed then leaves the heap. Called between builds, after `pack` and the write.
+	 */
+	public function evict(segment:haxe.io.Bytes, input:compiler.query.QueryStore.QueryStoreReader):Int
+		return table.evict(segment, input,
+			evicted -> inlineQueries.forms.eachValue(form -> form.replaceSource(evicted)));
+
 	/** Releases build-local scratch buffers between requests so scratch retains 0 bytes. */
 	public function releaseScratch():Void {
 		releaseRunBuffers();

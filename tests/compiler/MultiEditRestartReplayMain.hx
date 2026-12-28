@@ -25,6 +25,7 @@ import sys.io.File;
  *      (0 parsed, 0 retyped) -> compiles edit B -> saves delta -> third session loads store -> compiles settled (0 parsed,
  *      0 retyped), all byte-identical to fresh cold builds
  *  10. Full multi-edit replay under `--shift-store-ids --check-reuse`
+ *  11. One session whose IR bodies leave its memory for the store at each pause, over the same kinds of edit
  */
 class MultiEditRestartReplayMain {
 	static final INITIAL_MATH_OPS = "class MathOps {\n"
@@ -87,6 +88,8 @@ class MultiEditRestartReplayMain {
 		try {
 			runMultiEditSequence(baseRoot + "/plain", false);
 			runServerDiskHandoff(baseRoot + "/handoff");
+			runEvictedSession(baseRoot + "/evicted", []);
+			runEvictedSession(baseRoot + "/evicted-checked", [CompileOptions.CHECK_REUSE]);
 			runRestartedClassIds(baseRoot + "/class-ids");
 			runRestartedValueLayout(baseRoot + "/value-layout");
 			runRestartedDroppedSpecialization(baseRoot + "/dropped-specialization");
@@ -386,6 +389,77 @@ class MultiEditRestartReplayMain {
 		expect(resS3Settled.metrics.retypedFunctions == 0,
 			'handoff/session3-settled: expected 0 retypedFunctions, got ${resS3Settled.metrics.retypedFunctions}');
 		expectSameBytes(coldB, File.getBytes(warmOut), "handoff/session3-settled");
+	}
+
+	/**
+	 * A compile server's session across pauses (`CompilerSession.saveAndEvictDeferred`): after each, the IR bodies it wrote are read from
+	 * the segment, and every build made from them, of a body, a signature, a new module and the first text again, is the fresh one. More
+	 * pauses than a store has segments write it whole again from evicted bodies; the store must stay one a process starts from.
+	 */
+	static function runEvictedSession(root:String, options:Array<String>):Void {
+		var src = root + "/src", stores = root + "/stores", warmOut = root + "/warm.hl", coldOut = root + "/cold.hl";
+		FileSystem.createDirectory(root);
+		FileSystem.createDirectory(src);
+		var mathPath = src + "/MathOps.hx", extraPath = src + "/Extra2.hx", mainPath = src + "/Main.hx";
+		File.saveContent(mathPath, INITIAL_MATH_OPS);
+		File.saveContent(src + "/Model.hx", INITIAL_MODEL);
+		File.saveContent(src + "/Extra1.hx", INITIAL_EXTRA1);
+		File.saveContent(extraPath, INITIAL_EXTRA2);
+		File.saveContent(mainPath, INITIAL_MAIN);
+		function request(output:String, cache:String, options:Array<String>)
+			return CompilerArguments.parse([
+				"--target=hl",
+				"--entry=Main",
+				"--root=" + src,
+				"--output=" + output,
+				"--build-cache=" + cache,
+				"--keep-ir"
+			].concat(options)
+				.concat([mainPath]));
+		function buildCold(step:String, expected:Int):Bytes {
+			var actual = runIr(CompilerDriver.compile(request(coldOut, "off", []), _ -> {}, new CompilerSession()));
+			expect(actual == expected, 'evicted/$step (cold): expected $expected, got $actual');
+			return File.getBytes(coldOut);
+		}
+		var session = new CompilerSession();
+		function build(step:String, expected:Int, pauses:Bool):Void {
+			var warm = request(warmOut, stores, options),
+				actual = runIr(CompilerDriver.compile(warm, _ -> {}, session));
+			expect(actual == expected, 'evicted/$step (warm): expected $expected, got $actual');
+			expectSameBytes(buildCold(step, expected), File.getBytes(warmOut), 'evicted/$step');
+			session.deferQueryStore(warm);
+			session.betweenBuilds();
+			if (pauses) {
+				var unwritten = session.saveAndEvictDeferred();
+				expect(unwritten == null, 'evicted/$step: the store was not written: $unwritten');
+				#if haxeon
+				expect(session.evictedBodies > 0, 'evicted/$step: no body left the session for the store');
+				#end
+			}
+		}
+		build("cold", 167, true);
+		File.saveContent(mathPath, StringTools.replace(INITIAL_MATH_OPS, "helper(x) + 1", "helper(x) + 15"));
+		build("body", 181, true);
+		// An edit between pauses leaves its bodies packed beside the evicted ones.
+		File.saveContent(mathPath, StringTools.replace(INITIAL_MATH_OPS, "helper(x) + 1", "helper(x) + 135"));
+		build("body-unpaused", 301, false);
+		File.saveContent(extraPath,
+			"class Extra2 {\n  public static function value(mult:Int):Int return 20 * mult;\n}\n");
+		File.saveContent(mainPath, StringTools.replace(INITIAL_MAIN, "Extra2.value()", "Extra2.value(3)"));
+		build("signature", 341, true);
+		File.saveContent(src + "/Bonus.hx", "class Bonus {\n  public static function value():Int return 5;\n}\n");
+		File.saveContent(mainPath,
+			StringTools.replace(INITIAL_MAIN, "Extra2.value()", "Extra2.value(3) + Bonus.value()"));
+		build("new-module", 346, true);
+		for (round in 0...14) {
+			File.saveContent(mathPath,
+				StringTools.replace(INITIAL_MATH_OPS, "helper(x) + 1", "helper(x) + " + (1000 + round)));
+			build('round-$round', 1211 + round, true);
+		}
+		var restarted = runIr(CompilerDriver.compile(request(warmOut, stores, options), _ -> {},
+			new CompilerSession()));
+		expect(restarted == 1224, 'evicted/restarted: expected 1224, got $restarted');
+		expectSameBytes(buildCold("restarted", 1224), File.getBytes(warmOut), "evicted/restarted");
 	}
 
 	/**

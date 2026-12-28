@@ -56,8 +56,8 @@ class IrInlinedForm {
 
 	var known:Null<IrBody>;
 
-	/** The packed form of `known` between builds (`holdPacked`), decoded on demand in `body()`. */
-	var packed:Null<compiler.ir.IrPackedBody> = null;
+	/** The packed form of `known` between builds (`holdPacked`), or the store's (`replaceSource`), decoded on demand in `body()`. */
+	var packed:Null<compiler.ir.IrFunction.IrBodySource> = null;
 
 	/**
 	 * The function the form was made from, when inlining left its body as it was: the form's body is that function's, read from
@@ -141,6 +141,26 @@ class IrInlinedForm {
 			packed = form;
 		if (packed != null)
 			known = null;
+	}
+
+	/** Holds the form's own body as `replacement` gives for its packed form, unless that is null (`IrFunction.replaceSource`). */
+	public function replaceSource(replacement:(compiler.ir.IrFunction.IrBodySource) -> Null<compiler.ir.IrFunction.IrBodySource>):Void {
+		var held = packed, next = held == null ? null : replacement(held);
+		if (next != null) {
+			packed = next;
+			known = null;
+		}
+	}
+
+	/** The number `table` has for the form's body, given now when it has none, and -1 without a body: decoded only to be written. */
+	public function numberIn(table:compiler.ir.codec.IrFunctionTable):Int {
+		var from = source, held = packed;
+		if (from != null)
+			return table.numberOfBodyOf(from);
+		if (held != null)
+			return table.numberOfSource(held);
+		var own = body();
+		return own == null ? -1 : table.numberOfBody(own);
 	}
 
 	/**
@@ -430,8 +450,7 @@ class IrInlineQueries {
 
 	function writeForm(table:compiler.ir.codec.IrFunctionTable, form:IrInlinedForm, slot:Int,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
-		var body = form.body();
-		output.int(body == null ? -1 : table.numberOfBody(body));
+		output.int(form.numberIn(table));
 		output.int(form.splices ? 1 : 0);
 		output.int(form.allocationMask);
 		var input = slot < inputs.length ? inputs[slot] : 0;

@@ -372,3 +372,33 @@ that edit comes.
 
 With this the session's live data after body edits is 749.7 MB (the guard's recorded figure before it: 823.0) and 771.8 MB after
 the later edits (872.8).
+
+### Step 6: packed bodies leave memory while a server waits
+
+A kind released on its own showed where the live data was (self-compile, 841 MiB after two body edits): typed bodies 0.3 MiB, as a build
+already drops them; syntax 23.5; the IR stages' memos 208.8, of them about 108 MiB of packed bodies with their names. The bodies are in the
+query store too, which a server writes at its first pause (10 s, `HAXEON_COMPILER_PAUSE_SECONDS`).
+
+- **At the pause, the session reads its IR bodies from the segment it just wrote** (`CompilerSession.saveAndEvictDeferred`,
+  `IrFunctionTable.evict`). The segment is mapped, its pages are given back to the system, and a function holds only where its body lies.
+  A read decodes the body and keeps nothing, as a packed one's does. The next segment does not write such a body again; a store written
+  whole reads them all once and moves them to the new segment.
+- **All holders of a body move together.** Forms packed together share their bytes, so the inliner's forms are replaced as well.
+- **The table of names and positions stays small.** This process gave the ids, so it keeps them by index and only the strings of the
+  written table: reading the table back took 34 MB, more than a third of the gain.
+- **A form is numbered without decoding it**, so a body the inliner and a function both hold is written once: 19,800 of 147,500 bodies
+  fewer, and a first segment 12 MB smaller.
+- A segment that cannot be mapped leaves the bodies packed. A server that is never idle, or keeps no store, gains nothing.
+
+| self-compile, after a pause | before | after |
+| --- | --- | --- |
+| live, first build | 837 MB | 740 MB |
+| live, four body edits later | 844 MB | 748 MB |
+| live, after a signature and a body edit | 857 MB | 766 MB |
+| resident, first build | 1,088 MB | 977 MB |
+
+(Census MB, of 2^20 bytes.) The output is byte for byte the same. A signature edit from evicted bodies allocates 2.21 GB against 1.80, as
+each decode reads the store's form; its wall time and a body edit's are within the noise of the runs. The guard keeps the figure
+(`idle_server_live_bytes`).
+
+Syntax is not evicted: it is the smaller part, and `AOT_SERVER_AND_EVICTION.md` has why a type added anywhere reads it all again.

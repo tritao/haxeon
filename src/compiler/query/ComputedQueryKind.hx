@@ -842,6 +842,12 @@ class ComputedQueryKind<V> extends QueryKindBase {
 					visit(readMade(slot, position));
 	}
 
+	/** Gives `visit` every value the kind holds decoded, for work between builds that leaves each the same to its readers. */
+	public function eachValue(visit:(V) -> Void):Void
+		for (value in values)
+			if (value != null)
+				visit(value);
+
 	/** What the memos of the keys `include` takes read. */
 	public function readsOfKeys(include:(Int) -> Bool):Map<Int, Bool> {
 		ensureLoaded();
