@@ -5,18 +5,21 @@ import compiler.NullSafetyRule;
 import compiler.abi.PatchPlanner.AbiChange;
 import std.code.LoadedModule;
 import std.code.Patch;
+import std.memory.Collector;
 
 /**
  * Edits that add fields to running classes patch the module: objects made before the patch get the fields, with their
  * declaration initializers, through a base class too and in a singleton a closure holds. Removing a field patches as well,
  * a field added back runs its initializer again, an initializer that throws is reported, other threads never see an
- * object the migration has not reached, and the edits a patch cannot make say why they reload.
+ * object the migration has not reached, also while the collector marks concurrently, and the edits a patch cannot make say why they
+ * reload.
  */
 class LiveObjectLayoutMain {
 	static function main():Void {
 		addsFields();
 		readdsFields();
 		migratesWhileThreadsRun();
+		migratesDuringConcurrentMarks();
 		refuses("a field changes type", edited(),
 			edit("ticks:Int = 100", "ticks:Float = 100.0", "ticks++;", "ticks += 1.0;", "return total + ticks;",
 			"return total + Math.trunc(ticks);"), ObjectFieldTypeChanged("App.ticks"));
@@ -310,6 +313,23 @@ class LiveObjectLayoutMain {
 		if (unsetMade > 5)
 			throw '$unsetMade objects made while the patches applied lack the added field; at most one per patch may';
 		live.dispose();
+	}
+
+	/**
+	 * Finding a patch's instances marks the heap from scratch, which must drop a concurrent mark under way: finishing that one
+	 * after freed blocks this compiler and its program still held. A compile or language server's process marks concurrently.
+	 */
+	static function migratesDuringConcurrentMarks():Void {
+		var concurrent = Collector.concurrentMark(), trigger = Collector.minimumTriggerBytes();
+		if (!Collector.setConcurrentMark(true))
+			return; // The settings this process runs with rule it out.
+		Collector.setMinimumTriggerBytes(4 << 20);
+		for (_ in 0...2) {
+			addsFields();
+			migratesWhileThreadsRun();
+		}
+		Collector.setMinimumTriggerBytes(trigger);
+		Collector.setConcurrentMark(concurrent);
 	}
 
 	/** Waits until the worker of `migratesWhileThreadsRun` has done `count` rounds, failing if it stops or takes over 10 s. */
