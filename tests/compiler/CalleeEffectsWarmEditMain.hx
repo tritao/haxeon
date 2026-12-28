@@ -91,14 +91,14 @@ class CalleeEffectsWarmEditMain {
 					files.set(edit.file, edit.text);
 					session.update(edit.file, edit.text);
 					var fresh = compilerOf(files, false).compile("Main"),
-						expected = fresh.artifact.hashLink().hashLinkBytes().flatten();
+						expected = fresh.artifact.hashLink().hashLinkBytes().toBytes();
 					if (hoists(fresh.ir.functions) != edit.hoists)
 						failures.push('$label: the field read ${edit.hoists ? "stays in" : "leaves"} the loop');
-					var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+					var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 					if (warm.compare(expected) != 0)
 						failures.push('$label: the warm module differs from a fresh one');
 					var restarted = compilerOf(files, check,
-						stored).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+						stored).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
 					if (restarted.compare(expected) != 0)
 						failures.push('$label: the module after a restart differs from a fresh one');
 				} catch (error:Dynamic)
