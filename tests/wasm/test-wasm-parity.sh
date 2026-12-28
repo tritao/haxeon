@@ -273,6 +273,17 @@ while IFS=$'\t' read -r case_name _; do
 			--target=wasm32 --wasm-runtime-neutral --output="$output" --entry="$case_name" --root=tests/programs \
 			"tests/programs/$case_name.hx"
 	fi
+	# A collection at every allocation finds the reference a safepoint does not root: one only a handler or a deferred
+	# action reads after a suspended or caught call, a lambda's captured receiver.
+	case $case_name in
+	async-await | generic-inferred-results | super-in-closures)
+		output="$parity_output_dir/wasm-parity-stress-$case_name.wasm"
+		rm -f "$output"
+		haxeon_compile_logged_async "$parity_output_dir/wasm-parity-logs/stress-$case_name.log" \
+			--target=wasm32 --wasm-gc-stress --output="$output" --entry="$case_name" --root=tests/programs \
+			"tests/programs/$case_name.hx"
+		;;
+	esac
 done < "$root_dir/tests/programs/expected-exits.tsv"
 
 if ((${#cases[@]} + ${#manifest_cases[@]} + ${#inline_cases[@]} == 0)); then
@@ -900,6 +911,15 @@ async function run(name, target, program = name) {
       if (neutral.failure !== undefined)
         failures.push(`${name} (wasm32 runtime-neutral): ${neutral.failure}`);
       neutralRuns++;
+    }
+    if (fs.existsSync(path.join(outputDir, "wasm-parity-logs", `stress-${name}.log`))) {
+      const stress = await run(name, "stress");
+      if (stress.failure === undefined && stress.exit !== expected)
+        stress.failure = `expected ${expected}, got ${stress.exit}`;
+      if (stress.failure !== undefined)
+        failures.push(`${name} (wasm32 stress GC): ${stress.failure}`);
+      else
+        console.log(`PASS: ${name} on wasm32, collecting at every allocation`);
     }
   }
   for (const inline of [0, 1]) {

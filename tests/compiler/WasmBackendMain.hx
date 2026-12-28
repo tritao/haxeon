@@ -583,6 +583,31 @@ class WasmBackendMain {
 		for (index in 0...manyRootArguments.length)
 			if (manyLiveReferences[index] != manyRootArguments[index].id)
 				throw "Wasm GC-root bitsets did not preserve deterministic reference ordering";
+		// Only the handler reads `kept`, so the calls of the blocks after the one the try begins in root it for the handler alone.
+		var handledProgram =
+			Frontend.compile("class Marker { public function new() {} public function tag():Int return 42; } function risky(n:Int):Int { if (n > 1) throw 'x'; return n; } function main():Int { var kept = new Marker(); try { if (risky(0) == 0) risky(1); return risky(2); } catch (_:Dynamic) return kept.tag(); }",
+			"wasm32"),
+			handlerCalls = 0;
+		for (fn in handledProgram.functions)
+			if (fn.name == "Main.main") {
+				var body = fn.body, kept = -1;
+				for (row in IrRows.of(fn, IrOpcode.NewObject))
+					if (body.symbol(row).name == "Marker")
+						kept = body.output(row);
+				for (point in WasmGcRoots.analyze(fn))
+					for (block in 0...body.blockCount())
+						if (body.blockId(block) == point.block) {
+							var rows = IrRows.instructions(fn, block);
+							if (point.instruction < rows.length && body.opcode(rows[point.instruction]) == IrOpcode.Call
+								&& body.symbol(rows[point.instruction]).name == "Main.risky") {
+								handlerCalls++;
+								if (point.liveReferences.indexOf(kept) < 0)
+									throw "A call inside a try must root what only its handler reads";
+							}
+						}
+			}
+		if (handlerCalls != 3)
+			throw 'The handler root fixture has $handlerCalls calls inside its try, expected 3';
 		var referenceProgram =
 			Frontend.compile("function sum(value:Int):Int { var result = 0; while (value > 0) { result = result + value; value = value - 1; } return result; } function main():Int return sum(3);",
 			"wasm32");

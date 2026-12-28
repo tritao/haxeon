@@ -19,7 +19,10 @@ typedef WasmSafepoint = {
 
 typedef WasmAnalysisVisitor = (IrFunction, Array<WasmSafepoint>) -> Void;
 
-/** Computes precise managed-reference roots from SSA liveness at safepoints. */
+/**
+ * Computes precise managed-reference roots from SSA liveness at safepoints. What a handler reads is live all through its try, in
+ * every block the handler is active in: an exception enters it from any call there.
+ */
 class WasmGcRoots {
 	public static inline final SECTION_VERSION:Int = 1;
 
@@ -27,7 +30,7 @@ class WasmGcRoots {
 		return analyzeWithFields(fn.encodedBody(), allocatingFields(program));
 
 	static function analyzeWithFields(body:IrBody, fields:Map<String, Bool>):Array<WasmSafepoint> {
-		var graph = new IrBodyGraph().reset(body),
+		var graph = new IrBodyGraph().reset(body, true),
 			referenceIds:Array<Int> = [],
 			seenReferences:Map<Int, Bool> = [];
 		for (index in 0...body.argumentCount())
