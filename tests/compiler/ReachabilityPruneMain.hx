@@ -46,8 +46,34 @@ class ReachabilityPruneMain {
 		}
 	}
 
+	/**
+	 * A static array nothing reads is not made: its allocation leaves with its store. One that is read is made, and so is what an
+	 * unread one's initializer calls, or a length that is only known when it runs.
+	 */
+	static function unreadArrays():Void {
+		for (live in [false, true]) {
+			var session = new Compiler("stdlib");
+			session.livePatching = live;
+			session.options = new compiler.CompileOptions({checkReuse: true, verifyIr: true});
+			session.update("Main.hx",
+				"class Tables { public static final empty:Array<String> = []; public static final cells = new Array<Int>(9); "
+				+ "public static final read = new Array<Int>(3); public static final sized = new Array<Int>(Count.next()); } "
+				+ "class Count { static var calls = 0; public static function next():Int return ++calls; "
+				+ "public static function made():Int return calls; } "
+				+ "function main():Int { Tables.read[1] = 38; return Tables.read[1] + Tables.read.length + Count.made(); }");
+			var result = session.compile("Main", null, false), dropped = result.ir.uninitializedGlobals;
+			for (name in ["empty", "cells"])
+				expect(dropped.exists('Tables.$name'), 'the unread array $name is not made (live: $live)');
+			for (name in ["read", "sized"])
+				expect(!dropped.exists('Tables.$name'), 'the array $name is made (live: $live)');
+			expect(GeneratedProgramRunner.exitCode(result) == 42,
+				'the program without its unread arrays runs (live: $live)');
+		}
+	}
+
 	static function main():Void {
 		libraryDispatch();
+		unreadArrays();
 		thrownText();
 		var adapter = new Compiler("stdlib");
 		adapter.options = new compiler.CompileOptions({checkReuse: true, verifyIr: true});

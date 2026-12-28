@@ -535,7 +535,7 @@ class IrEntryPrune {
 
 	/**
 	 * `fn` without its stores to statics `read` does not name whose value only rows that observe nothing compute
-	 * (`IrDeadPureValues.unobservableOpcode`), and without those rows once nothing else uses them; null when it has no such store.
+	 * (`IrDeadPureValues.unobservableRow`), and without those rows once nothing else uses them; null when it has no such store.
 	 * The statics whose stores it removed join `removed`, but for a store of the zero value every global starts with: without it
 	 * the static holds what its initializer gives. With `trims`, a session's, the rewrite is last build's when `fn` is the same
 	 * and each static it stores is read as it was then.
@@ -619,7 +619,7 @@ class IrEntryPrune {
 		return body.opcode(row) == IrOpcode.GlobalSet && !read.exists(body.symbol(row).symbolId())
 			&& pure(body, body.operand(row, 0), scratch);
 
-	/** Whether a body of one block returns without doing anything: every row but its return is unobservable (`IrDeadPureValues.unobservableOpcode`). */
+	/** Whether a body of one block returns without doing anything: every row but its return is unobservable (`IrDeadPureValues.unobservableRow`). */
 	static function doesNothing(body:IrBody):Bool {
 		if (body.blockCount() != 1)
 			return false;
@@ -627,7 +627,7 @@ class IrEntryPrune {
 		if (terminator < 0 || body.opcode(terminator) != IrOpcode.Return)
 			return false;
 		while (row >= 0) {
-			if (row != terminator && !IrDeadPureValues.unobservableOpcode(body.opcode(row)))
+			if (row != terminator && !IrDeadPureValues.unobservableRow(body, row))
 				return false;
 			row = body.nextRow(row);
 		}
@@ -693,7 +693,7 @@ class IrEntryPrune {
 			var row = body.definingRow(next);
 			if (row < 0)
 				continue;
-			if (!IrDeadPureValues.unobservableOpcode(body.opcode(row)))
+			if (!IrDeadPureValues.unobservableRow(body, row))
 				return false;
 			for (index in 0...body.operandCount(row)) {
 				var operand = body.operand(row, index);

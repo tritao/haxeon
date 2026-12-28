@@ -181,7 +181,7 @@ and the erasure's own devirtualization silently did not happen. Erased-owner nam
 - **Roots.** `main` (or the entry), the static initializers and `__init`, the exported functions, and every `@:keep` / `@:expose` function. The
   callbacks of natives and the toString methods come from the existing walk.
 - **Unread statics.** After the walk, the static initializers lose their stores to statics no reached function reads, when only rows that
-  observe nothing compute the value (constants, `null`, string constants): no run can tell the difference. An initializer left with nothing
+  observe nothing compute the value (constants, `null`, string constants, a new array of a constant length): no run can tell the difference. An initializer left with nothing
   to do is removed with its call from `__init`, so a static nobody reads leaves the program with the classes only its type names, and with
   its source file. `IrProgram.uninitializedGlobals` names the statics left without a value other than the zero every global starts with;
   a live build records them in its runtime ABI, and an edit that starts reading one reloads (`GlobalInitialized`), since a running module

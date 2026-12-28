@@ -22,10 +22,16 @@ internal inline final EXACT_DIGITS = 800;
  */
 internal inline final LIMBS = 192;
 
-/** The digits read, and the halfway point: natural numbers, the count of limbs first, then the limbs, least first. */
-internal final decimal = [for (_ in 0...LIMBS + 1) 0];
+/** The length of a number's array: its count of limbs and the limbs. */
+internal inline final CELLS = LIMBS + 1;
 
-internal final halfway = [for (_ in 0...LIMBS + 1) 0];
+/**
+ * The digits read, and the halfway point: natural numbers, the count of limbs first, then the limbs, least first. Each is one
+ * allocation of a constant length, so a program that reads no float leaves them out (`compiler.ir.analysis.IrEntryPrune`).
+ */
+internal final decimal = new Array<Int>(CELLS);
+
+internal final halfway = new Array<Int>(CELLS);
 
 /** Starts a number without digits. */
 @:noGc internal function begin():Void

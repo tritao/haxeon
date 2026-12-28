@@ -3,7 +3,9 @@ package compiler.ir.passes.cleanup;
 import compiler.ir.IrBody;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
+import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrValueId;
+import compiler.ir.passes.arrays.IrArrayFactory;
 
 /** Remove unused computations that cannot observe memory, allocate, call, or throw. */
 class IrDeadPureValues {
@@ -24,6 +26,23 @@ class IrDeadPureValues {
 	public static function unobservableOpcode(opcode:IrOpcode):Bool
 		return opcode == IrOpcode.ConstString || opcode == IrOpcode.ToDyn || removableOpcode(opcode);
 
+	/**
+	 * Whether the row does nothing but compute its value: its opcode says so (`unobservableOpcode`), or it makes a new array of a
+	 * constant length, which starts as zeros.
+	 */
+	public static function unobservableRow(body:IrBody, row:Int):Bool {
+		var opcode = body.opcode(row);
+		return opcode == IrOpcode.Call ? allocatesConstantLength(body, row) : unobservableOpcode(opcode);
+	}
+
+	static function allocatesConstantLength(body:IrBody, row:Int):Bool {
+		var name = body.symbol(row).name;
+		if (name != IrArrayFactory.NAME && !IrReceiverCheck.allocatesArray(name))
+			return false;
+		var length = body.definingRow(body.operand(row, 0));
+		return length >= 0 && body.opcode(length) == IrOpcode.ConstInt && body.aux(length) >= 0;
+	}
+
 	static function removableToDyn(body:IrBody, row:Int):Bool
 		return switch body.valueType(body.operand(row, 0)) {
 			case Dyn, SharedRef, Virtual(_), Structure(_), Bytes, Array(_), Enum(_), Function(_, _), Nullable(_),
@@ -31,11 +50,11 @@ class IrDeadPureValues {
 			default: false;
 		};
 
-	/** On a body, in place; whether it removed anything. With `allocations`, unused `unobservableOpcode` rows go as well. */
+	/** On a body, in place; whether it removed anything. With `allocations`, unused `unobservableRow` rows go as well. */
 	public static function runBody(body:IrBody, scratch:IrPassScratch, allocations = false):Bool {
 		inline function removable(row:Int):Bool {
 			var opcode = body.opcode(row);
-			return allocations ? unobservableOpcode(opcode) : (removableOpcode(opcode)
+			return allocations ? unobservableRow(body, row) : (removableOpcode(opcode)
 				|| (opcode == IrOpcode.ToDyn && removableToDyn(body, row)));
 		}
 		var live = scratch.marked, pending = scratch.pendingIds;
@@ -47,12 +66,17 @@ class IrDeadPureValues {
 				if (live.add(value))
 					pending.push(value);
 			}
-		// Terminators are not removable, so their operands are marked with every other row that stays.
+		// Terminators are not removable, so their operands are marked with every other row that stays. So is what such a row makes,
+		// used or not: whether a row may go is read here alone, while every row it reads is still there.
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (!removable(row))
+				if (!removable(row)) {
 					markOperands(row);
+					var output = body.output(row);
+					if (output.exists())
+						live.add(output);
+				}
 				row = body.nextRow(row);
 			}
 		}
@@ -73,7 +97,7 @@ class IrDeadPureValues {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var next = body.nextRow(row), output = body.output(row);
-				if (output.exists() && !live.has(output) && removable(row)) {
+				if (output.exists() && !live.has(output)) {
 					body.removeRow(block, row);
 					removed = true;
 				}
