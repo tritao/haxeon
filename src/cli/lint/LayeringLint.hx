@@ -3,6 +3,7 @@ package cli.lint;
 import build.WorkspaceManifest;
 import build.WorkspaceManifest.WorkspaceLintPolicy;
 import cli.PathGlob;
+import cli.WorkspaceFiles;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.syntax.ConditionalCompilation;
@@ -138,13 +139,20 @@ class LayeringLint {
 	/** Workspace-level `[lint.allowUnusedDependencies]`: unit pattern -> allowed unreferenced dependency names. */
 	final unusedDepAllowlist:Array<{unitPattern:String, deps:Array<String>}> = [];
 
+	/** Workspace `[lint] exclude` directories used to skip reporting on excluded manifests. */
+	var excludedFiles:Null<WorkspaceFiles> = null;
+
 	final findings:Array<{path:String, line:Int, message:String}> = [];
+
+	final workspace:WorkspaceManifest;
 
 	/** The directory of the workspace file, which path entries are relative to, with a trailing slash. */
 	final root:String;
 
-	function new(workspace:WorkspaceManifest)
+	function new(workspace:WorkspaceManifest) {
+		this.workspace = workspace;
 		root = Path.addTrailingSlash(Path.normalize(workspace.root));
+	}
 
 	/** Checks the workspace at `workspacePath` against the policy in `policyPath`, prints each finding, and returns 1 if any. */
 	public static function run(workspacePath:String, policyPath:String):Int {
@@ -320,9 +328,12 @@ class LayeringLint {
 	 */
 	function loadSplitPackagePolicy(workspacePath:String, policyPath:String):Void {
 		var denied:Null<Bool> = null,
+			excludes:Array<String> = [],
 			paths = policyPath == workspacePath ? [workspacePath] : [policyPath, workspacePath];
 		for (path in paths) {
 			var policy = WorkspaceLintPolicy.load(path);
+			for (entry in policy.list("exclude"))
+				excludes.push(entry);
 			denied = denied ?? policy.denies("split-packages");
 			for (entry in policy.allowed("split-packages")) {
 				allowedSplitPackages.set(entry, true);
@@ -332,13 +343,20 @@ class LayeringLint {
 				allowedSplitPackages.set(name, true);
 		}
 		deniesSplitPackages = denied ?? true;
+		excludedFiles = new WorkspaceFiles(workspace, excludes);
 	}
 
-	/** Loads workspace-level `[lint.allowUnusedDependencies]` from `policyPath` and `workspacePath`. */
+	function isExcludedUnit(unit:LayeringUnit):Bool
+		return excludedFiles != null && excludedFiles.excludes(unit.manifest);
+
+	/** Loads workspace-level `[lint.allowUnusedDependencies]` and `[lint] exclude` from `policyPath` and `workspacePath`. */
 	function loadUnusedDependencyAllowlist(workspacePath:String, policyPath:String):Void {
 		var paths = policyPath == workspacePath ? [workspacePath] : [policyPath, workspacePath];
+		var excludes:Array<String> = [];
 		for (path in paths) {
 			var policy = WorkspaceLintPolicy.load(path);
+			for (entry in policy.list("exclude"))
+				excludes.push(entry);
 			var keys = [for (k in policy.allowUnusedDependencies.keys()) k];
 			keys.sort(Reflect.compare);
 			for (unitPattern in keys) {
@@ -349,6 +367,7 @@ class LayeringLint {
 				});
 			}
 		}
+		excludedFiles = new WorkspaceFiles(workspace, excludes);
 	}
 
 	/** Rejects a non-path package pattern that places `*` anywhere except the end. */
@@ -626,6 +645,8 @@ class LayeringLint {
 		for (unit in units) {
 			if ((unitSourceCounts.get(unit.manifest) ?? 0) == 0)
 				continue;
+			if (isExcludedUnit(unit))
+				continue;
 			var used = usedDeps.get(unit.manifest);
 			for (dependency in unit.dependencies) {
 				var target = unitAt(dependency.manifest);
@@ -655,8 +676,9 @@ class LayeringLint {
 				continue;
 			var entries = [
 				for (entry in owners)
-					if (!ManifestPolicyLint.matchesAllowlist(allowedSplitUnits, entry.unit.name, entry.unit.manifest,
-					root))
+					if (!isExcludedUnit(entry.unit)
+						&& !ManifestPolicyLint.matchesAllowlist(allowedSplitUnits, entry.unit.name,
+							entry.unit.manifest, root))
 					entry
 			];
 			if (entries.length > 1) {

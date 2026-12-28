@@ -308,6 +308,38 @@ class LayeringMain {
 		var cleanWs = Path.join([root, "clean.workspace.toml"]);
 		if (cli.lint.LintCommand.run(["--only", "unused-dependencies", "--workspace", cleanWs]) != 0)
 			throw "expected --only unused-dependencies to exit 0 after allowlisting";
+
+		// Dependencies inside [lint] exclude directories (`./sub` and `vendor`) are not reported for their own unused
+		// deps, while non-excluded units (including ones in a nested `sub/` dir) and dependencies pointing INTO excluded
+		// dirs are still checked.
+		var exRoot = Path.join([base, "unused-deps-exclude"]);
+		library(exRoot, "leaf-unused", []);
+		source(exRoot, "leaf-unused", "leaf/Leaf.hx", "package leaf;\nclass Leaf {}\n");
+		write(exRoot, "sub/pkg/haxeon.toml",
+			'version = 1\n[package]\nname = "sub-pkg"\n[dependencies]\nleaf-unused = { path = "../../leaf-unused" }\n');
+		source(exRoot, "sub/pkg", "subpkg/SubPkg.hx", "package subpkg;\nclass SubPkg {}\n");
+		write(exRoot, "vendor/dep/haxeon.toml",
+			'version = 1\n[package]\nname = "vendor-dep"\n[dependencies]\nleaf-unused = { path = "../../leaf-unused" }\n');
+		source(exRoot, "vendor/dep", "vendordep/VendorDep.hx", "package vendordep;\nclass VendorDep {}\n");
+		write(exRoot, "nested/sub/haxeon.toml",
+			'version = 1\n[package]\nname = "nested-sub"\n[dependencies]\nleaf-unused = { path = "../../leaf-unused" }\n');
+		source(exRoot, "nested/sub", "nestedsub/NestedSub.hx", "package nestedsub;\nclass NestedSub {}\n");
+		write(exRoot, "consumer/haxeon.toml",
+			'version = 1\nentry = "consumer.Main"\n[package]\nname = "consumer"\n[dependencies]\n'
+			+ 'sub-pkg = { path = "../sub/pkg" }\n'
+			+ 'vendor-dep = { path = "../vendor/dep" }\n'
+			+ 'nested-sub = { path = "../nested/sub" }\n');
+		source(exRoot, "consumer", "consumer/Main.hx",
+			"package consumer;\nimport subpkg.SubPkg;\nimport nestedsub.NestedSub;\nfunction main() {}\n");
+		write(exRoot, "ex.workspace.toml",
+			'version = 1\n[lint]\nexclude = ["./sub", "vendor"]\n'
+			+ '[[projects]]\npath = "consumer/haxeon.toml"\nname = "consumer"\n');
+		var exWs = Path.join([exRoot, "ex.workspace.toml"]);
+		var exFound = cli.lint.LayeringLint.checkUnusedDependenciesOnly(exWs);
+		if (exFound.length != 2
+			|| exFound[0].indexOf('consumer declares dependency "vendor-dep"') < 0
+			|| exFound[1].indexOf('nested-sub declares dependency "leaf-unused"') < 0)
+			throw 'unused-dependencies exclude: expected consumer->vendor-dep and nested-sub->leaf-unused, got:\n${exFound.join("\n")}';
 	}
 	static function checkSplitPackagesRule(base:String):Void {
 		// Standalone split-packages works without any [layering] section at all.
@@ -378,6 +410,41 @@ class LayeringMain {
 			conflict = error.message;
 		if (conflict.indexOf('by the older key "allowSplitPackages"') < 0)
 			throw 'split-packages by [layering] allowSplitPackages and [lint.deny]: expected a conflict, got "$conflict"';
+
+		// Units inside [lint] exclude directories (`./sub`, `vendor`) are skipped by split-packages, while
+		// non-excluded units (including ones in a nested `sub/` dir) are still checked.
+		var exSplitRoot = Path.join([base, "split-exclude"]);
+		write(exSplitRoot, "sub/a/haxeon.toml", 'version = 1\n[package]\nname = "sub-a"\n');
+		source(exSplitRoot, "sub/a", "shared/A.hx", "package shared;\nclass A {}\n");
+		write(exSplitRoot, "sub/b/haxeon.toml", 'version = 1\n[package]\nname = "sub-b"\n');
+		source(exSplitRoot, "sub/b", "shared/B.hx", "package shared;\nclass B {}\n");
+		write(exSplitRoot, "vendor/c/haxeon.toml", 'version = 1\n[package]\nname = "vendor-c"\n');
+		source(exSplitRoot, "vendor/c", "shared/C.hx", "package shared;\nclass C {}\n");
+		write(exSplitRoot, "nested/sub/haxeon.toml", 'version = 1\n[package]\nname = "nested-sub"\n');
+		source(exSplitRoot, "nested/sub", "real/One.hx", "package real;\nclass One {}\n");
+		write(exSplitRoot, "other/haxeon.toml", 'version = 1\n[package]\nname = "other"\n');
+		source(exSplitRoot, "other", "real/Two.hx", "package real;\nclass Two {}\n");
+		write(exSplitRoot, "app/haxeon.toml",
+			'version = 1\nentry = "app.Main"\n[package]\nname = "app"\n[dependencies]\n'
+			+ 'sub-a = { path = "../sub/a" }\nsub-b = { path = "../sub/b" }\n'
+			+ 'vendor-c = { path = "../vendor/c" }\nnested-sub = { path = "../nested/sub" }\n'
+			+ 'other = { path = "../other" }\n');
+		source(exSplitRoot, "app", "app/Main.hx", "package app;\nfunction main() {}\n");
+		write(exSplitRoot, "ex.workspace.toml",
+			'version = 1\n[lint]\nexclude = ["./sub", "vendor"]\n'
+			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
+		var exSplitWs = Path.join([exSplitRoot, "ex.workspace.toml"]);
+		var exSplitFound = cli.lint.LayeringLint.checkSplitPackagesOnly(exSplitWs);
+		if (exSplitFound.length != 1 || exSplitFound[0].indexOf("package real is split across") < 0)
+			throw 'split-packages exclude: expected only real split, got:\n${exSplitFound.join("\n")}';
+		// Also verify full LayeringLint.check respects [lint] exclude for split-packages.
+		write(exSplitRoot, "ex-layering.workspace.toml",
+			'version = 1\n[layering]\nlayers = [["app"]]\n[lint]\nexclude = ["./sub", "vendor"]\n'
+			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
+		var exLayerWs = Path.join([exSplitRoot, "ex-layering.workspace.toml"]);
+		var exLayerFound = cli.lint.LayeringLint.check(exLayerWs, exLayerWs);
+		if (exLayerFound.length != 1 || exLayerFound[0].indexOf("package real is split across") < 0)
+			throw 'layering split-packages exclude: expected only real split, got:\n${exLayerFound.join("\n")}';
 	}
 
 	static function checkNoCompatRule(base:String):Void {
