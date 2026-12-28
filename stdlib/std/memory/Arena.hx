@@ -2,6 +2,8 @@ package std.memory;
 
 import std.bytes.Bytes;
 import std.bytes.BytesView;
+import std.memory.ArenaList;
+import std.memory.ArenaList.ArenaListView;
 
 #if wasm
 /**
@@ -59,7 +61,7 @@ final class Arena implements Disposable {
 	 * What each chunk is read through, in the order allocations use them: the first `count` are over the chunks held, the others
 	 * empty. All there can ever be are made with the arena (`mostChunks`), so that growing makes none.
 	 */
-	final chunks:Array<Bytes> = [];
+	internal final chunks:Array<Bytes> = [];
 
 	/** How many chunks the arena holds. */
 	var count = 0;
@@ -82,7 +84,7 @@ final class Arena implements Disposable {
 	final initialCapacity:Int;
 
 	/** The index of the chunk allocations come from. */
-	var current = 0;
+	internal var current = 0;
 
 	/** The last chunk allocations reached since the last `reset`: those after it hold nothing `reset` has to give back. */
 	var reached = 0;
@@ -148,6 +150,19 @@ final class Arena implements Disposable {
 			invalidCount(count);
 		var at = place(count * stride, Bytes.alignOf<T>());
 		return ArenaSlice<T>(chunk, at, count);
+	}
+
+	/**
+	 * An empty list of the flat type `T`, which grows in this arena as values are pushed. It has room for `capacity` values, which
+	 * may be 0, before it has to.
+	 */
+	@:noGc public function list<T:Portable>(capacity:Int):ArenaList<T> {
+		var header = alloc<Int>(ArenaListView.HEADER),
+			view = ArenaListView(this, current, header.place());
+		var values = alloc<T>(capacity);
+		view.store(ArenaListView.LENGTH, 0);
+		view.move(capacity, current, values.place());
+		return ArenaList<T>(view);
 	}
 
 	/** The arena's position now, for `restore` to give back everything allocated after it. */
@@ -230,7 +245,7 @@ final class Arena implements Disposable {
 	}
 
 	/** Where `byteLength` bytes aligned to `align` start in `chunk`, after moving the position past them. */
-	@:noGc inline function place(byteLength:Int, align:Int):Int {
+	@:noGc internal inline function place(byteLength:Int, align:Int):Int {
 		// Positions stay below MAX_BYTES, so with a valid alignment the rounding cannot overflow.
 		var at = (position + align - 1) & -align;
 		if (byteLength >= 0 && align > 0 && align <= MAX_ALIGNMENT && (align & (align - 1)) == 0
@@ -424,6 +439,10 @@ abstract ArenaSlice<T>(ArenaSliceView) {
 	/** Whether there are no values. */
 	@:noGc public inline function isEmpty():Bool
 		return this.length == 0;
+
+	/** Where in its chunk the first value starts. */
+	@:noGc internal inline function place():Int
+		return this.offset;
 
 	/** The value at `index`. */
 	@:noGc public inline function get(index:Int):T {

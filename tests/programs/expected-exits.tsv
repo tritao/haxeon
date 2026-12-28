@@ -925,8 +925,10 @@ builtin-statics	42
 std-text-parse-allocations	42
 std-events	42
 std-bytes-view	42
+std-string-view	42
 std-mapped-file	42
 std-memory-arena	42
+std-arena-list	42
 std-memory-arena-structs	42
 std-memory-arena-system	42
 no-gc-island	42

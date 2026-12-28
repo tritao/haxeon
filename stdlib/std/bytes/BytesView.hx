@@ -16,10 +16,10 @@ import std.bytes.BytesBounds.outsideBounds;
 @:borrowedView
 struct BytesView {
 	/** What the bytes are read through. Whoever ends their memory leaves it empty, so its own bounds check fails after that. */
-	final bytes:Bytes;
+	internal final bytes:Bytes;
 
 	/** Where in `bytes` the view starts. */
-	final offset:Int;
+	internal final offset:Int;
 
 	/** The number of bytes. */
 	public final length:Int;

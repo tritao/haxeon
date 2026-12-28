@@ -66,7 +66,7 @@ internal class FloatTextTableData {{
 	public static inline final MIN_EXPONENT = {MIN_EXPONENT};
 	public static inline final MAX_EXPONENT = {MAX_EXPONENT};
 
-	public static inline function address():Int {{
+	@:noGc public static inline function address():Int {{
 		return RuntimeData.address([
 {body}
 		]);

@@ -355,7 +355,9 @@ private class NoGcWalk {
 		switch value.expression {
 			case TIntLiteral(_), TInt64Literal(_, _), TFloatLiteral(_), TStringLiteral(_), TBoolLiteral(_),
 				TNullLiteral, TUnreachable, TVoidLiteral, TLocal(_), TStaticField(_, _),
-				TBreakExpression, TContinueExpression, TPostfixLocal(_, _), TPostfixStaticField(_, _, _):
+				TBreakExpression, TContinueExpression, TPostfixLocal(_, _), TPostfixStaticField(_, _, _),
+				// Data of the program's image, for the runtime's tables.
+				TRuntimeDataAddress(_):
 			case TEnumIndex(_), TEnumField(_, _, _), TNullableWrap(_), TCopy(_, _), TIntToFloat(_), TIntToInt64(_),
 				TFloatToInt(_), TNoReturn(_), TSub(_, _), TMul(_, _), TDiv(_, _), TMod(_, _), TBitAnd(_, _),
 				TBitXor(_, _), TBitOr(_, _), TShiftLeft(_, _), TShiftRight(_, _), TUnsignedShiftRight(_, _),
@@ -457,7 +459,7 @@ private class NoGcWalk {
 				fail("calls a string operation that may allocate", value.span);
 			case TTypeTest(_, _, _):
 				fail("tests a value's type, which boxes it", value.span);
-			case TRuntimeDataAddress(_), TCaptured(_), TPostfixCaptured(_, _), TClassRef(_):
+			case TCaptured(_), TPostfixCaptured(_, _), TClassRef(_):
 				fail("uses an operation not known to allocate nothing", value.span);
 		}
 	}

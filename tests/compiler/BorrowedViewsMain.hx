@@ -338,9 +338,16 @@ class BorrowedViewsMain {
 		reject("function mapped(path:String):Null<std.bytes.BytesView> {"
 			+ " scoped var file = std.fs.MappedFile.openRead(path).unwrap(); return file.view(); }", "returned past");
 
-		for (made in ["allocBytes(4)", "alloc<Int>(4)", "allocBytes(4).asView()"]) {
-			var type = made == "alloc<Int>(4)" ? "std.memory.Arena.ArenaSlice<Int>"
-				: made == "allocBytes(4)" ? "std.memory.Arena.ArenaSlice<UInt8>" : "std.bytes.BytesView";
+		for (made in [
+			"allocBytes(4)",
+			"alloc<Int>(4)",
+			"allocBytes(4).asView()",
+			"list<Int>(4)",
+			"list<Int>(4).asSlice()"
+		]) {
+			var type = made == "list<Int>(4)" ? "std.memory.ArenaList<Int>"
+				: made == "allocBytes(4)" ? "std.memory.Arena.ArenaSlice<UInt8>"
+				: made.indexOf("asView") >= 0 ? "std.bytes.BytesView" : "std.memory.Arena.ArenaSlice<Int>";
 			reject('function ends():Int { var arena = new std.memory.Arena(), view = arena.$made; arena.reset();'
 				+ ' return view.length; }', 'is used after "arena.reset()"');
 			reject('function past():Int { var arena = new std.memory.Arena(); return [arena.$made].length; }',
@@ -355,17 +362,38 @@ class BorrowedViewsMain {
 				+ ' return view.length; }', "is used after an `await`");
 		}
 
+		// A text over an arena's bytes, and what is cut from it, end with the arena; a list may not grow after.
+		for (made in ["", ".trim()", ".slice(1, 2)"]) {
+			var text = 'std.text.StringView.ofUtf8(arena.allocBytes(4).asView())$made';
+			reject('function ends():Int { var arena = new std.memory.Arena(), view = $text; arena.reset();'
+				+ ' return view.parseInt(0); }', 'is used after "arena.reset()"');
+			reject('function past():std.text.StringView { scoped var arena = new std.memory.Arena(); return $text; }',
+				"returned past");
+			reject('function deferred():std.text.StringView { var arena = new std.memory.Arena(); defer arena.dispose();'
+				+ ' return $text; }', "is returned past");
+		}
+		reject("function grows():Void { var arena = new std.memory.Arena(), list = arena.list<Int>(4); arena.reset(); list.push(1); }",
+			'is used after "arena.reset()"');
+
 		// A part of an array or of bytes, whose memory the collector keeps, is as confined.
-		for (made in ["Span.of(all)", "ReadonlySpan.of(all)", "bytes.view()", "bytes.view(1, 2).slice(0, 1)"]) {
-			var type = made.charAt(0) == "S" ? "Span<Int>" : made.charAt(0) == "R"
+		for (made in [
+			"Span.of(all)",
+			"ReadonlySpan.of(all)",
+			"bytes.view()",
+			"bytes.view(1, 2).slice(0, 1)",
+			"std.text.StringView.ofUtf8(bytes.view())"
+		]) {
+			var type = made.indexOf("StringView") >= 0 ? "std.text.StringView" : made.charAt(0) == "S"
+				? "Span<Int>" : made.charAt(0) == "R"
 				? "ReadonlySpan<Int>" : "std.bytes.BytesView",
 				given = "all:Array<Int>, bytes:std.bytes.Bytes";
 			reject('class Keeps { var kept:$type; public function new() {} }', "stored in field");
 			reject('function past($given):Int return [$made].length;', "stored in a container");
 			reject('function boxed($given):Dynamic return $made;', "converted to Dynamic");
-			reject('function later($given):() -> Int { var view = $made; return () -> view.length; }', "captured");
+			reject('function later($given):() -> Int { var view = $made; return () -> view.isEmpty() ? 0 : 1; }',
+				"captured");
 			reject(ASYNC
-				+ 'async function over($given):Future<Int> { var view = $made; await tick(); return view.length; }',
+				+ 'async function over($given):Future<Int> { var view = $made; await tick(); return view.isEmpty() ? 0 : 1; }',
 				"is used after an `await`");
 		}
 

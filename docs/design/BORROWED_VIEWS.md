@@ -2,12 +2,14 @@
 
 Status: designed 2026-12-28. All phases have landed: the `@:borrowedView` mark, its checker (`E1037`,
 `src/compiler/types/analysis/BorrowedViews.hx`), the check of what is read after its memory ended (`BorrowedViewFlow.hx`), and the
-marked types, one for each kind of memory:
+marked types, one for each kind of memory, and two that read them as text or as a list:
 
 | View | Reads | Made by |
 |---|---|---|
 | `std.bytes.BytesView` | any bytes, read-only | `bytes.view()`, `BytesView.of`, `MappedFile.view()`, `ArenaSlice.asView()`, `BytesView.viewStructs` |
 | `std.memory.ArenaSlice<T>` | an arena's memory, as flat values, read and written | `Arena.alloc<T>`, `allocBytes` |
+| `std.memory.ArenaList<T>` | a list of flat values that grows in an arena | `Arena.list<T>` |
+| `std.text.StringView` | any bytes, as UTF-8 text | `StringView.ofUtf8` |
 | `std.collections.Span<T>`, `ReadonlySpan<T>` | part of an `Array<T>`, whatever `T` is | `Span.of`, `array.asSpan()` |
 
 **Problem.** A view reads memory another value owns: a file's mapping, an arena's chunk, an array's lane. Kept in a field, it

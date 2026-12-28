@@ -52,6 +52,12 @@ class NoGcIslandsMain {
 			+ " items.set(0, Vec(1.0, 2.0)); var first = items.get(0); arena.restore(mark); return first.x; }",
 		"@:noGc function ends(arena:Arena):Int { var bytes = arena.allocBytes(8), total = bytes.asView().getInt32(4);"
 			+ " arena.reset(); total += arena.alloc<Int>(4).length; arena.trim(); arena.dispose(); return total; }",
+		"@:noGc function lists(arena:Arena):Int { var list = arena.list<Int>(0); for (index in 0...20) list.push(index);"
+			+ " list.set(0, list.pop()); var last = list.get(0) + list.asSlice().length + list.capacity; list.clear();"
+			+ " return last + (list.isEmpty() ? 1 : 0); }",
+		"@:noGc function reads(data:BytesView):Float { var text = std.text.StringView.ofUtf8(data).trim();"
+			+ " if (text.startsWithLiteral('n=') && !text.endsWithLiteral('x') && !text.equalsLiteral('n=')) text = text.slice(2, 1);"
+			+ " return text.parseFloat() + text.parseInt(-1) + text.indexOfByte(44) + text.byteLength(); }",
 		"@:noGc function defers(box:Box):Int { defer box.value = 0; return box.value; }",
 		"class Lock implements Disposable { public function new() {} @:noGc public function dispose():Void {} }\n"
 			+ "@:noGc function locked(lock:Lock):Int { scoped var held = lock; return 1; }",
@@ -162,6 +168,9 @@ class NoGcIslandsMain {
 		reject(compiler, "@:noGc function f():Int return Arena(64).usedBytes();",
 			"creates a std.memory.Arena, an object");
 		reject(compiler, "@:noGc function f(data:Bytes):Bytes return data.sub(0, 1);", "which is not @:noGc");
+		reject(compiler,
+			"@:noGc function f(data:BytesView):String return std.text.StringView.ofUtf8(data).toString();",
+			"which is not @:noGc");
 		reject(compiler, "@:noGc function f(value:Dynamic):Int return value.size;", "converts Dynamic to Int");
 		// Declared by the type, and in a constructor's field initializers.
 		reject(compiler, "@:noGc class Voice { public function new() {} public function f():Array<Int> return [1]; }",

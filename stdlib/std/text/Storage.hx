@@ -3,13 +3,13 @@ package std.text;
 // Reading a String at its storage offsets, which are what a `TextIndex` holds (ADR 0012): bytes of UTF-8 on every
 // target. Every offset given is at a code point boundary, as `isBoundary` checks. A byte that starts no UTF-8 sequence
 // stands for itself.
-@:hlNative("haxeon_runtime", "__string_byte_at")
+@:hlNative("haxeon_runtime", "__string_byte_at") @:noGc
 internal extern function byteAt(text:String, offset:Int):Int;
 
 @:hlNative("haxeon_runtime", "__string_byte_slice")
 internal extern function byteSlice(text:String, start:Int, end:Int):String;
 
-@:hlNative("haxeon_runtime", "__string_utf8_length")
+@:hlNative("haxeon_runtime", "__string_utf8_length") @:noGc
 internal extern function utf8Length(text:String):Int;
 
 /** The storage offset where `text` ends. */
@@ -81,7 +81,7 @@ internal function findLast(text:String, needle:String, before:Int):Int {
 }
 
 /** How many bytes `text` takes as UTF-8. */
-internal inline function byteLength(text:String):Int
+@:noGc internal inline function byteLength(text:String):Int
 	return utf8Length(text);
 
 internal function matchesAt(text:String, needle:String, at:Int, length:Int):Bool {

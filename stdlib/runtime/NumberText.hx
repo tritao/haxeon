@@ -1,8 +1,10 @@
 package runtime;
 
 #if wasm
+import runtime.FloatBytes;
 import runtime.FloatText;
 #end
+import std.bytes.Bytes;
 
 /*
  * Text to numbers as the runtime reads them, for `std.text.Numbers` and the compatibility package's `Std`.
@@ -16,6 +18,10 @@ import runtime.FloatText;
  */
 @:hlNative("haxeon_runtime", "__std_parse_float")
 extern function parseFloat(value:String):Float;
+
+/** `parseFloat` of the ASCII text in the `length` bytes of `bytes` from `offset`, a range inside them; it allocates nothing. */
+@:hlNative("haxeon_runtime", "__bytes_parse_float") @:noGc
+extern function parseFloatBytes(bytes:Bytes, offset:Int, length:Int):Float;
 #else
 /**
  * The number `value` starts with, after leading whitespace, rounded correctly to the nearest double (`"2.5px"` gives 2.5),
@@ -23,6 +29,10 @@ extern function parseFloat(value:String):Float;
  */
 inline function parseFloat(value:String):Float
 	return FloatText.parse(value);
+
+/** `parseFloat` of the ASCII text in the `length` bytes of `bytes` from `offset`, a range inside them; it allocates nothing. */
+@:noGc inline function parseFloatBytes(bytes:Bytes, offset:Int, length:Int):Float
+	return FloatBytes.parse(bytes, offset, length);
 
 #end
 

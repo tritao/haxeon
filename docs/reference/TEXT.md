@@ -60,6 +60,41 @@ function main():Int {
 }
 ```
 
+## Text in bytes
+
+`std.text.StringView` is UTF-8 text read where its bytes lie: in `Bytes`, a [mapped file](FILES.md#mapped-files) or an
+[arena](ARENAS.md), through a [`BytesView`](BYTES.md#reading-in-place). Making, slicing, trimming and comparing one copies no byte and makes no object,
+so a parser or a router can run in a [`@:noGc`](ERRORS.md#e1038-allocation-in-a-nogc-function) function.
+
+```haxe
+import std.bytes.BytesView;
+import std.text.StringView;
+
+/** The length a header line such as `Content-Length: 42` gives, or -1. */
+@:noGc function contentLength(line:BytesView):Int {
+	var text = StringView.ofUtf8(line), colon = text.indexOfByte(":".code);
+	if (colon < 0 || !text.slice(0, colon).equalsLiteral("Content-Length"))
+		return -1;
+	return text.slice(colon + 1, text.byteLength() - colon - 1).trim().parseInt(-1);
+}
+```
+
+| Call | Answers |
+| --- | --- |
+| `StringView.ofUtf8(bytes)`, `text.asView()` | the text a `BytesView` holds, and its bytes again |
+| `byteLength()`, `isEmpty()`, `byteAt(index)`, `indexOfByte(byte)` | the size in bytes, a byte, and where the first such byte is, or -1 |
+| `slice(start, length)` | part of it, in bytes; a range outside the text throws |
+| `trim()`, `trimLeft()`, `trimRight()` | the text without the ASCII whitespace around it, before it or after it |
+| `startsWith(view)`, `endsWith(view)`, `equals(view)` | compares it with another view |
+| `startsWithLiteral(text)`, `endsWithLiteral(text)`, `equalsLiteral(text)` | compares it with a `String` |
+| `parseInt(invalid)` | the `Int` the whole text is, as `Int.parse` reads it in decimal, or `invalid` |
+| `parseFloat()` | the `Float` the whole text is, as `Float.parse` reads it, or NaN |
+| `toString()` | a `String` to keep, the one call that allocates |
+
+- Positions count bytes, and nothing checks that the bytes are UTF-8 or that a `slice` cuts between characters.
+- It is a borrowed view ([error E1037](ERRORS.md#e1037-borrowed-view-escapes)): it stays in locals, arguments and results.
+- A `String` has no `StringView`: reaching its bytes would make an object. The `Literal` methods read one in place.
+
 ## Regular expressions
 
 `std.regex.Regex.compile(pattern)` answers `Ok(regex)` or `Err(error)`: `Syntax(message, at)` for a pattern that is not

@@ -28,9 +28,10 @@ function smooth(arena:Arena, samples:Array<Float>):Float {
 | `new Arena(initialCapacity)` | an arena whose first chunk has `initialCapacity` bytes (64 KiB unless given) |
 | `alloc<T>(count)` | an `ArenaSlice<T>` of `count` values of the flat type `T`, a number or a struct, each `Bytes.sizeOf<T>()` bytes, aligned to `Bytes.alignOf<T>()` |
 | `allocBytes(byteLength, align = 8)` | an `ArenaSlice<UInt8>` of `byteLength` bytes, starting at a multiple of `align`, a power of two up to 4096 |
+| `list<T>(capacity)` | an empty [`ArenaList<T>`](#a-list-that-grows), which grows in the arena |
 | `usedBytes()`, `capacityBytes()` | the bytes allocated (with alignment padding) and the bytes the chunks hold |
 
-`ArenaSlice<T>` is the one view an arena gives. It is a struct value: a chunk, an offset and a length. Copying a slice copies those
+`ArenaSlice<T>` is the one view of memory an arena gives. It is a struct value: a chunk, an offset and a length. Copying a slice copies those
 fields, not the values. It is a [borrowed view](#what-a-view-may-not-do), which stays in locals, arguments and results.
 
 | On an `ArenaSlice<T>` | Does |
@@ -50,6 +51,37 @@ On native targets a chunk of 64 KiB or more is memory of the system's (`mmap`, `
 written, and a smaller one is `malloc`'s. Either goes back as soon as the arena gives it up, without a collection. Arenas
 dropped without `dispose` keep theirs until a collection; once all arenas hold 256 MiB, the next chunk brings it. On Wasm a chunk is the
 collector's memory.
+
+## A list that grows
+
+`arena.list<T>(capacity)` is a `std.memory.ArenaList<T>`: a list of the flat type `T` whose values, length and place all lie in the arena. It
+makes no object, and all of it is `@:noGc`.
+
+```haxe
+import std.memory.Arena;
+import std.memory.ArenaList;
+
+@:noGc function evens(values:ArenaSlice<Int>, into:ArenaList<Int>):Void
+	for (index in 0...values.length)
+		if (values.get(index) & 1 == 0)
+			into.push(values.get(index));
+```
+
+| On an `ArenaList<T>` | Does |
+| --- | --- |
+| `length`, `capacity`, `isEmpty()` | how many values it holds, and how many before it grows |
+| `push(value)`, `pop()` | adds a value at the end; removes the last and gives it. `pop()` of an empty list throws |
+| `get(index)`, `set(index, value)` | reads and writes as an array does; an index outside the list throws |
+| `clear()` | removes every value, keeping the room |
+| `asSlice()` | the values as an `ArenaSlice<T>`, the faster way to read many |
+
+- A copy is the same list, not another: a function given one may push to it, and the caller sees the values.
+- A `push` into a full list allocates twice the room from the arena and copies the values there. What it leaves behind goes back with
+  the rest, at a `reset` or a `restore`, and is at most as much as the list then holds. A `capacity` that is enough avoids it.
+- A slice from `asSlice()` stays over the storage the list had. After the list has grown, take it again.
+- **A list made before a `save()` must not grow before the `restore(mark)`**: its new storage would be given back with the rest, and
+  allocated over. The compiler does not see this. Give it the capacity it needs first, or make it after the mark.
+- It is a [borrowed view](#what-a-view-may-not-do), as a slice is.
 
 ## Flat structs
 
@@ -111,7 +143,7 @@ allocates.
 
 ## What a view may not do
 
-A view reads memory the arena owns, so `ArenaSlice` and `BytesView` are `@:borrowedView` and the compiler rejects
+A view reads memory the arena owns, so `ArenaSlice`, `ArenaList` and `BytesView` are `@:borrowedView` and the compiler rejects
 ([E1037](ERRORS.md#e1037-borrowed-view-escapes)) what would read one after that memory ended:
 
 - keeping it: in a field, a global, an array, map or structure, an enum case, `Dynamic`, or a closure that is not only borrowed;

@@ -14,11 +14,11 @@ extern class RuntimeData {
 	 * Where the module data `hexChunks` spell, in hexadecimal, is placed: an address to give `loadI32`. The compiler
 	 * places the data once.
 	 */
-	@:hlNative("haxeon_runtime", "__runtime_data_address")
+	@:hlNative("haxeon_runtime", "__runtime_data_address") @:noGc
 	public static function address(hexChunks:Array<String>):Int;
 
 	/** Read the little-endian 32-bit word at an address inside data returned by `address`. */
-	@:hlNative("haxeon_runtime", "__wasm_memory_load_i32")
+	@:hlNative("haxeon_runtime", "__wasm_memory_load_i32") @:noGc
 	public static function loadI32(address:Int):Int;
 
 	/**

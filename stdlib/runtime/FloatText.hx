@@ -5,6 +5,7 @@ package runtime;
 #end
 
 import runtime.FloatBits;
+import runtime.FloatExact;
 import runtime.FloatTextTableData;
 import runtime.RuntimeData;
 
@@ -14,9 +15,8 @@ import runtime.RuntimeData;
  * vendor/hashlink/src/std/float_text.c, ported like this from rsc/fpfmt (BSD-3-Clause, The Go Authors); the two are kept
  * in step, and their tables come from scripts/generate-float-text-tables.py.
  *
- * Formatting allocates only the string it returns. Parsing allocates nothing, except for a number of more than 19
- * significant digits whose first 19 leave it beside a halfway point between two doubles: that is decided exactly, in big
- * integers.
+ * Formatting allocates only the string it returns. Parsing allocates nothing: a number of more than 19 significant digits whose
+ * first 19 leave it beside a halfway point between two doubles is decided exactly, in big integers made once (`FloatExact`).
  */
 
 @:hlNative("haxeon_runtime", "__string_byte_at")
@@ -119,15 +119,10 @@ function parse(text:String):Float {
 	}
 	if (count == 0)
 		return negative ? -0.0 : 0.0;
-	var result:Float;
-	if ((count < 19 ? count : 19) - 1 + exponent >= 309)
-		result = Float.POSITIVE_INFINITY;
-	else {
-		result = parseScaled(d, exponent);
-		// A nonzero digit past the 19th puts the value strictly between d and d + 1; when those round apart, decide exactly.
-		if (cut && parseScaled(d + 1, exponent) != result)
-			result = parseExact(text, start, end, count, exponent, result);
-	}
+	var result = cutToDouble(d, count, exponent);
+	// A nonzero digit past the 19th puts the value strictly between d and d + 1; when those round apart, decide exactly.
+	if (cut && cutToDouble(d + 1, count, exponent) != result)
+		result = parseExact(text, start, end, exponent, result);
 	return negative ? -result : result;
 }
 
@@ -214,8 +209,12 @@ internal function layout(negative:Bool, d:Int64, exponent:Int):String {
 	return text;
 }
 
+/** d * 10^exponent rounded to the nearest double, d the first 19 digits at most of `count`; infinity past the greatest one. */
+@:noGc internal function cutToDouble(d:Int64, count:Int, exponent:Int):Float
+	return (count < 19 ? count : 19) - 1 + exponent >= 309 ? Float.POSITIVE_INFINITY : parseScaled(d, exponent);
+
 /** d * 10^p rounded to the nearest double; d is nonzero. */
-internal function parseScaled(d:Int64, p:Int):Float {
+@:noGc internal function parseScaled(d:Int64, p:Int):Float {
 	if (p < FloatTextTableData.MIN_EXPONENT)
 		return 0.0;
 	if (p > FloatTextTableData.MAX_EXPONENT)
@@ -237,58 +236,28 @@ internal function parseScaled(d:Int64, p:Int):Float {
 	return FloatBits.fromInt64((m - hidden) | ((biased:Int64) << 52));
 }
 
-/** Digits past this many only matter as a sticky bit: a halfway point between doubles has fewer significant digits. */
-internal inline final EXACT_DIGITS = 800;
-
 /**
- * Between the adjacent doubles `low` and its successor, the one nearest the digits of `text` from `start` to `end` (count
- * significant ones, the first 19 scaled by 10^exponent), by comparing them exactly with the halfway point between the two.
+ * Between the adjacent doubles `low` and its successor, the one nearest the digits of `text` from `start` to `end`, the first
+ * 19 significant ones scaled by 10^exponent, by comparing them exactly with the halfway point between the two.
  */
-internal function parseExact(text:String, start:Int, end:Int, count:Int, exponent:Int, low:Float):Float {
-	var decimal = [0], taken = 0, more = false;
+internal function parseExact(text:String, start:Int, end:Int, exponent:Int, low:Float):Float {
+	var taken = 0, more = false;
+	FloatExact.begin();
 	for (position in start...end) {
 		var code = byteAt(text, position);
 		if (code == ".".code || taken == 0 && code == "0".code)
 			continue;
-		if (taken < EXACT_DIGITS) {
-			multiplyAdd(decimal, 10, code - "0".code);
+		if (taken < FloatExact.EXACT_DIGITS) {
+			FloatExact.digit(code - "0".code);
 			taken++;
 		} else
 			more = more || code != "0".code;
 	}
-	var scale = exponent + 19 - taken;
-	var bits = FloatBits.toInt64(low), field = (bits >>> 52).toInt();
-	var m = bits & 0xFFFFFFFFFFFFF, e = -1074;
-	if (field != 0) {
-		m = m | 0x10000000000000;
-		e = field - 1075;
-	}
-	m = m * 2 + 1;
-	var halfway = [for (shift in [0, 16, 32, 48])(m >>> shift).toInt() & 0xFFFF];
-	// decimal * 10^scale against halfway * 2^(e - 1), each side's powers moved to where they are positive.
-	var twoDecimal = 0, twoHalfway = 0;
-	if (scale >= 0) {
-		multiplyPowerOfFive(decimal, scale);
-		twoDecimal += scale;
-	} else {
-		multiplyPowerOfFive(halfway, -scale);
-		twoHalfway -= scale;
-	}
-	if (e - 1 >= 0)
-		twoHalfway += e - 1;
-	else
-		twoDecimal += 1 - e;
-	var common = twoDecimal < twoHalfway ? twoDecimal : twoHalfway;
-	shiftLeft(decimal, twoDecimal - common);
-	shiftLeft(halfway, twoHalfway - common);
-	var order = compare(decimal, halfway);
-	if (order < 0 || order == 0 && !more && (bits.toInt() & 1) == 0)
-		return low;
-	return FloatBits.fromInt64(bits + 1);
+	return FloatExact.nearest(exponent + 19 - taken, more, low);
 }
 
 /** unround(x * 2^e * 10^p) for left-justified x, where s = -(e + log2Pow10(p) + 3): the value over 4, with a sticky bit. */
-internal function uscale(x:Int64, p:Int, s:Int):Int64 {
+@:noGc internal function uscale(x:Int64, p:Int, s:Int):Int64 {
 	var entry = FloatTextTableData.address() + (p - FloatTextTableData.MIN_EXPONENT) * 16;
 	var low = word(entry), high = word(entry + 8), one:Int64 = 1, zero:Int64 = 0;
 	var hi = multiplyHigh(x, high), mid = x * high, sticky = one;
@@ -301,17 +270,17 @@ internal function uscale(x:Int64, p:Int, s:Int):Int64 {
 	return (s < 64 ? hi >>> s : zero) | sticky;
 }
 
-internal inline function word(address:Int):Int64
+@:noGc internal inline function word(address:Int):Int64
 	return Int64.fromHalves(RuntimeData.loadI32(address + 4), RuntimeData.loadI32(address));
 
 /** Whether `left` is below `right`, both read as unsigned. */
-internal inline function unsignedLess(left:Int64, right:Int64):Bool {
+@:noGc internal inline function unsignedLess(left:Int64, right:Int64):Bool {
 	var a:UInt64 = cast left, b:UInt64 = cast right;
 	return a < b;
 }
 
 /** The high 64 bits of the unsigned 128-bit product of x and y. */
-internal function multiplyHigh(x:Int64, y:Int64):Int64 {
+@:noGc internal function multiplyHigh(x:Int64, y:Int64):Int64 {
 	var mask:Int64 = 0xFFFFFFFF;
 	var x0 = x & mask, x1 = x >>> 32, y0 = y & mask, y1 = y >>> 32;
 	var p00 = x0 * y0, p01 = x0 * y1, p10 = x1 * y0, p11 = x1 * y1;
@@ -319,7 +288,7 @@ internal function multiplyHigh(x:Int64, y:Int64):Int64 {
 	return p11 + (middle >>> 32) + (p01 >>> 32);
 }
 
-internal function bitLength(x:Int64):Int {
+@:noGc internal function bitLength(x:Int64):Int {
 	var high = (x >>> 32).toInt(), word = high != 0 ? high : x.toInt(), length = high != 0 ? 32 : 0;
 	while (word != 0) {
 		word >>>= 1;
@@ -328,20 +297,20 @@ internal function bitLength(x:Int64):Int {
 	return length;
 }
 
-internal inline function floor(u:Int64):Int64
+@:noGc internal inline function floor(u:Int64):Int64
 	return u >>> 2;
 
-internal inline function ceil(u:Int64):Int64
+@:noGc internal inline function ceil(u:Int64):Int64
 	return (u + 3) >>> 2;
 
-internal inline function roundHalfEven(u:Int64):Int64
+@:noGc internal inline function roundHalfEven(u:Int64):Int64
 	return (u + 1 + ((u >>> 2) & 1)) >>> 2;
 
 /** floor(x * log10(2)) and floor(x * log2(10)) */
-internal inline function log10Pow2(x:Int):Int
+@:noGc internal inline function log10Pow2(x:Int):Int
 	return (x * 78913) >> 18;
 
-internal inline function log2Pow10(x:Int):Int
+@:noGc internal inline function log2Pow10(x:Int):Int
 	return (x * 108853) >> 15;
 
 internal inline function isDigit(code:Int):Bool
@@ -354,63 +323,4 @@ internal function hasWord(text:String, length:Int, at:Int, word:String):Bool {
 			return false;
 	}
 	return true;
-}
-
-// Natural numbers as little-endian arrays of 16-bit limbs, for `parseExact`.
-
-internal function multiplyAdd(value:Array<Int>, factor:Int, addend:Int):Void {
-	var carry = addend;
-	for (index in 0...value.length) {
-		carry += value[index] * factor;
-		value[index] = carry & 0xFFFF;
-		carry >>>= 16;
-	}
-	if (carry != 0)
-		value.push(carry);
-}
-
-internal function multiplyPowerOfFive(value:Array<Int>, power:Int):Void {
-	while (power >= 6) {
-		multiplyAdd(value, 15625, 0);
-		power -= 6;
-	}
-	var factor = 1;
-	while (power-- > 0)
-		factor *= 5;
-	if (factor > 1)
-		multiplyAdd(value, factor, 0);
-}
-
-internal function shiftLeft(value:Array<Int>, shift:Int):Void {
-	var bits = shift & 15;
-	if (bits != 0) {
-		var carry = 0;
-		for (index in 0...value.length) {
-			var shifted = (value[index] << bits) | carry;
-			value[index] = shifted & 0xFFFF;
-			carry = shifted >>> 16;
-		}
-		if (carry != 0)
-			value.push(carry);
-	}
-	for (_ in 0...shift >> 4)
-		value.unshift(0);
-}
-
-internal function compare(left:Array<Int>, right:Array<Int>):Int {
-	var leftLength = significantLength(left), rightLength = significantLength(right);
-	if (leftLength != rightLength)
-		return leftLength < rightLength ? -1 : 1;
-	var index = leftLength;
-	while (index-- > 0)
-		if (left[index] != right[index])
-			return left[index] < right[index] ? -1 : 1;
-	return 0;
-}
-
-internal function significantLength(value:Array<Int>):Int {
-	var length = value.length;
-	while (length > 0 && value[length - 1] == 0)
-		length--;
-	return length;
 }
