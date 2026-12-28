@@ -75,7 +75,7 @@ ptrace-stopped server and writing process memory while the target is running.
 
 ## DAP module projection
 
-The HashLink debug adapter exposes every HLD3 module through the standard DAP
+`haxeon debug-adapter` exposes every HLD3 module through the standard DAP
 `modules` request. The HLD3 identity pointer becomes the stable DAP module ID,
 and `version` contains the decimal module revision. In addition to the standard
 address range and symbol status, the adapter advertises columns for the numeric

@@ -104,6 +104,7 @@ class Cli {
 				case "heap": HeapInspector.run(arguments);
 				case "hl-stat": runCompilerRole("hl-stat", "cli.diagnostics.ModuleStatCommand", arguments);
 				case "lsp": languageServer(arguments);
+				case "debug-adapter": debugAdapter(arguments);
 				case "ffi": ffi(arguments);
 				case "dev": cli.dev.DevCommand.run(arguments, haxeonHome());
 				case "__generate-shaders": ShaderBuild.run(arguments, haxeonHome());
@@ -185,6 +186,11 @@ class Cli {
 		return runCompilerRole("lsp", "editor.lsp.LspMain", ['--stdlib=${Sdk.stdlib(home)}'].concat(arguments));
 	}
 
+	/** `haxeon debug-adapter`: the debug adapter, given the command that builds the projects it launches. */
+	static function debugAdapter(arguments:Array<String>):Int
+		return runCompilerRole("debug-adapter", "editor.debug.DebugAdapterMain",
+			['--haxeon=${HashLinkPath.executable(haxeonHome(), "haxeon")}'].concat(arguments));
+
 	/** `path` as the user would type it: relative to the directory the command was run from when it lies below it. */
 	public static function displayPath(path:String):String {
 		var normalized = Path.normalize(path), base = Path.normalize(invokedFrom);
@@ -233,7 +239,7 @@ class Cli {
 		var help = CliHelp.command(command);
 		if (help == null)
 			return null;
-		var forwards = ["lsp", "ffi", "dev", "heap", "lint", "help"].indexOf(command) >= 0
+		var forwards = ["lsp", "debug-adapter", "ffi", "dev", "heap", "lint", "help"].indexOf(command) >= 0
 			|| (command == "run" && arguments.length > 0 && ScriptRun.isScript(arguments[0]));
 		for (argument in (forwards ? arguments.slice(0, 1) : arguments)) {
 			if (argument == "--")

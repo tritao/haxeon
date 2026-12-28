@@ -73,8 +73,9 @@ Directory watching follows: `std.fs` takes the runtime's watcher, and the packag
 HashLink comes into this repository with its history (`git subtree add`, not squashed, so the fork's 476 commits keep
 their blame), under `native/vm`, and the fork is archived. A change across the compiler, the runtime and the VM is one
 commit; no pin moves, no worktree needs submodule clones of its own, and the published VM cannot fall behind a pin.
-`git subtree pull` still takes an upstream change when one is wanted. `hashlink-debugger` stays a submodule: it is a
-separate tool with its own releases.
+`git subtree pull` still takes an upstream change when one is wanted. `hashlink-debugger` stayed a submodule,
+as a separate tool with its own releases, until the debugger became part of the CLI (`src/editor/debug/`, ADR 0006's last
+amendment).
 
 It waits for the work in flight on the fork to land, since every session moves at once.
 

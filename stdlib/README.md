@@ -18,7 +18,7 @@ The pinned upstream version and every imported file are recorded in
 license notices. Keep local compatibility edits small and document them next
 to the source entry.
 
-The portable part of the standard library, which the compiler's own stock Haxe build compiles as well, lives in
+The part of the standard library the compiler is built from lives in
 `lib/portable` and is registered beside this directory: `portable.io`, and `portable.toml` (TOML 1.0 documents, read into the values
 `haxe.Json.parse` gives and written back).
 

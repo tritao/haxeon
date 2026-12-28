@@ -22,7 +22,8 @@ function main() {
 		"compiler.driver.CompilerMain", "compiler.driver.SimpleMain", "cli.ffi.ImportMain",
 		"cli.ffi.AuditMain",
 		"cli.ffi.CheckMain", "cli.ffi.ProjectMain", "editor.EditorServiceMain",
-		"cli.CompilerServer", "cli.dev.BuildMain", "cli.Cli", "editor.lsp.LspMain", "cli.LintMain"
+		"cli.CompilerServer", "cli.dev.BuildMain", "cli.Cli", "editor.lsp.LspMain", "cli.LintMain",
+		"editor.debug.DebugAdapterMain"
 	];
 	var entryGaps:Map<String, String> = [];
 	var root = Files.canonical(Path.of(Script.directory()).join("..")).unwrap().toString(),

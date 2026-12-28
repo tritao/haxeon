@@ -1,6 +1,7 @@
 import {stat} from "node:fs/promises";
 import {join} from "node:path";
 import * as vscode from "vscode";
+import {resolveCli} from "./cli";
 
 const type = "haxeon";
 const launch = {type, name: "Launch Haxeon", request: "launch"};
@@ -31,20 +32,24 @@ export function registerDebugger(context: vscode.ExtensionContext): void {
           return undefined;
         }
         if (process.arch !== "x64" || !["linux", "darwin", "win32"].includes(process.platform)) {
-          void vscode.window.showErrorMessage("The bundled HashLink debugger requires x64 Linux, macOS, or Windows.");
+          void vscode.window.showErrorMessage("The Haxeon debugger requires x64 Linux, macOS, or Windows.");
           return undefined;
         }
-        configuration.cli = vscode.workspace.getConfiguration("haxeon", folder?.uri)
-          .get<string>("server.path", "haxeon");
         return configuration;
       }
     }),
     vscode.debug.registerDebugConfigurationProvider(type, {provideDebugConfigurations}, vscode.DebugConfigurationProviderTriggerKind.Dynamic),
     vscode.debug.registerDebugAdapterDescriptorFactory(type, {
-      createDebugAdapterDescriptor() {
-        return new vscode.DebugAdapterExecutable(process.execPath, [context.asAbsolutePath("dist/adapter.js")], {
-          env: {...process.env, ELECTRON_RUN_AS_NODE: "1"}
-        });
+      createDebugAdapterDescriptor(session) {
+        const configured = vscode.workspace.getConfiguration("haxeon", session.workspaceFolder?.uri).get<string>("server.path", "haxeon");
+        const folders = session.workspaceFolder ? [session.workspaceFolder] : vscode.workspace.workspaceFolders ?? [];
+        const haxeon = resolveCli(configured, folders.map(folder => folder.uri.fsPath));
+        if (!haxeon.found) {
+          throw new Error(`Could not find Haxeon executable "${configured}". Install Haxeon or set "haxeon.server.path".`);
+        }
+        return haxeon.needsShell
+          ? new vscode.DebugAdapterExecutable(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", haxeon.command, "debug-adapter"])
+          : new vscode.DebugAdapterExecutable(haxeon.command, ["debug-adapter"]);
       }
     })
   );

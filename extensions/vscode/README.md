@@ -25,7 +25,7 @@ See [`haxeon lsp`](../../docs/reference/cli/tools.md#lsp).
 2. Press **F5**. If VS Code asks for a debugger, select **Haxeon**.
 
 The extension builds the host development target and starts either the desktop app runner or the HashLink VM
-with the debugger waiting. The bundled adapter supports source breakpoints, stepping, call stacks, and variables.
+with the debugger waiting. The debug adapter, `haxeon debug-adapter`, supports source breakpoints, stepping, call stacks, and variables.
 The adapter runs on x64 Linux, Windows, and Intel macOS. On macOS, the target and debugger need the OS permissions
 for native debugging.
 
@@ -37,9 +37,9 @@ Attaching requires permission to debug the already running process. Linux ptrace
 
 ## Build the extension from source
 
-From this directory, run `npm ci && npm run build`. The build uses the checkout's bootstrapped Haxe compiler
-or Haxe 4.3.7 on `PATH` and fetches the pinned Haxe dependencies through Git. Press F5 from this directory
-to run the Extension Development Host. VSIX packaging includes the compiled adapter and native bindings.
+From this directory, run `npm ci && npm run build`, then press F5 to run the Extension Development Host. The
+language server and the debug adapter are commands of the `haxeon` that `haxeon.server.path` names, so the extension
+contains neither.
 
 ## Profile a running program
 

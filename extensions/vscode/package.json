@@ -32,15 +32,13 @@
   "main": "./dist/extension.js",
   "scripts": {
     "compile": "tsc -p ./ && esbuild src/webview/profiler.ts --bundle --format=iife --platform=browser --target=es2022 --minify --outfile=dist/profilerWebview.js",
-    "build": "npm run compile && node scripts/build-adapter.cjs",
+    "build": "npm run compile",
     "vscode:prepublish": "npm run build",
     "check": "tsc -p ./ --noEmit && tsc -p ./tsconfig.webview.json",
     "test": "node scripts/test-cli-resolve.cjs && node scripts/test-explorer-parse.cjs"
   },
   "dependencies": {
-    "vscode-languageclient": "^9.0.1",
-    "vscode-debugadapter": "1.51.0",
-    "vscode-debugprotocol": "1.51.0"
+    "vscode-languageclient": "^9.0.1"
   },
   "devDependencies": {"@types/node": "^22.10.0", "@types/vscode": "^1.90.0", "esbuild": "^0.28.2", "typescript": "^5.7.2"},
   "contributes": {

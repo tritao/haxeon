@@ -135,6 +135,18 @@ Stock Haxe still compiles `compiler.backend.hl.HlStaticLink` and the few modules
 JavaScript ([DEVELOPMENT.md](../DEVELOPMENT.md#what-src-may-use) lists them). The other remaining `#if haxeon` forks are dead code,
 removed as their files are touched.
 
+## Amendment: no module of `src/` needs stock Haxe (2026-12-28)
+
+The VS Code debug adapter was the last program stock Haxe built from `src/`. It is now `haxeon debug-adapter`, a role of the CLI's
+own program, written in Haxeon in `src/editor/debug/` and speaking the Debug Adapter Protocol over standard input and output; the
+extension only starts it. So **0 modules in `src/`** need stock Haxe, against the eleven (with `portable.Lz4`) the previous
+amendment kept. `src/import.hx`, `compiler.core.StockArrays` and the forks in `Maps` are gone with it, as are the extension's
+JavaScript build of the adapter, its native Node module and the `hashlink-debugger` submodule, whose sources the port descends from.
+
+Its debugger reaches the other process through `portable.ProcessDebug` (`native/runtime/process_debug.c`). Stock Haxe remains what
+programs are compared with, and what builds HashLink's `hlmem` for `haxeon heap inspect`
+([DEVELOPMENT.md](../DEVELOPMENT.md#where-stock-haxe-is-still-used) lists the uses).
+
 ## Consequences
 
 - The `#if haxeon` forks and the portable-root rule end, the stdlib and value types become available to the

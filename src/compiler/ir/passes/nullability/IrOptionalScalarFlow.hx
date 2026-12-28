@@ -18,7 +18,6 @@ import compiler.ir.IrObjectTable;
 import compiler.ir.IrProviders;
 import compiler.ir.IrSymbol;
 import compiler.core.InternalError;
-import compiler.core.Maps;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.core.Provides.ProviderOperation;

@@ -8,7 +8,7 @@ Proposed.
 
 ## Context
 
-**JIT builds** are debugged by the HashLink debugger: the VS Code extension's adapter (`vendor/hashlink-debugger`) reads
+**JIT builds** are debugged by `haxeon debug-adapter` (`src/editor/debug/`), which the VS Code extension starts: it reads
 the module's debug sections, speaks HLD3 to the VM (`docs/internals/HLD3_DEBUG_PROTOCOL.md`), and on Linux traces every
 thread of the program and stops them together. A build for a debugger (`haxeon run --debug-port`) compiles without
 inlining, as `--no-inline` does: the HL debug sections map each opcode to one source position and know nothing of inlined

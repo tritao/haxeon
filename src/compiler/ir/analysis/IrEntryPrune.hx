@@ -1,6 +1,5 @@
 package compiler.ir.analysis;
 
-import compiler.core.Maps;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;

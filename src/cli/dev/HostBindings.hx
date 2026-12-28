@@ -12,8 +12,7 @@ import sys.io.Process;
 /**
  * `haxeon dev check-host-bindings`: fails when a Haxe file of the checkout binds a native (`@:hlNative`) or names a
  * HashLink type (`hl.*`) outside the places that own them. The compiler, its tools, the packages and the scripts reach the
- * host through the standard library, in code only Haxeon builds, or through `lib/portable`, in the code stock Haxe builds
- * too (ADR 0006, its 2026-12-09 amendment): each binding has one home there. The files are those git tracks; strings and
+ * host through the standard library or `lib/portable` (ADR 0006): each binding has one home there. The files are those git tracks; strings and
  * comments do not count, and every branch of a file's conditional compilation does, read once for each combination of
  * the defines the file tests.
  */

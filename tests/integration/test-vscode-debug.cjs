@@ -9,12 +9,11 @@ const {promisify} = require("node:util");
 
 const root = resolve(__dirname, "../..");
 const cli = join(root, "scripts/haxeon");
-const adapter = join(root, "extensions/vscode/dist/adapter.js");
 const probes = join(root, "tests/dap");
 
 /** A debug adapter session over stdio: requests, the events it sends, and its end. */
 function open() {
-  const session = spawn(process.execPath, [adapter], {stdio: ["pipe", "pipe", "inherit"]});
+  const session = spawn(cli, ["debug-adapter"], {stdio: ["pipe", "pipe", "inherit"]});
   const exited = once(session, "exit");
   const messages = [];
   let sequence = 0;
@@ -109,7 +108,7 @@ async function scenario(cwd, args, body) {
   const debug = open();
   try {
     await debug.request("initialize", {adapterID: "haxeon", linesStartAt1: true, columnsStartAt1: true, pathFormat: "path"});
-    await debug.request("launch", {cwd, cli, args});
+    await debug.request("launch", {cwd, args});
     await debug.event("initialized");
     await body(debug);
     await debug.terminated();
@@ -173,16 +172,17 @@ async function run(cwd, attach = false, overrideModule = false) {
       target = spawn("python3", ["-c", `
 import ctypes, os, sys
 PR_SET_PTRACER = 0x59616d61
-if ctypes.CDLL(None).prctl(PR_SET_PTRACER, int(sys.argv[1]), 0, 0, 0):
+PR_SET_PTRACER_ANY = ctypes.c_ulong(-1)
+if ctypes.CDLL(None).prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0):
     sys.exit("Could not permit the test adapter to trace the target")
-os.execv(sys.argv[2], sys.argv[2:])
-`, String(debug.session.pid), plan.command, ...plan.arguments], {
+os.execv(sys.argv[1], sys.argv[1:])
+`, plan.command, ...plan.arguments], {
         cwd: plan.cwd, env: {...process.env, ...plan.environment}, stdio: ["ignore", "ignore", "inherit"]
       });
       targetExited = once(target, "exit");
       await debug.request("attach", {cwd, port, program});
     } else {
-      await debug.request("launch", {cwd, cli, args: ["41"]});
+      await debug.request("launch", {cwd, args: ["41"]});
     }
     await debug.event("initialized");
     const breakpoints = await debug.setBreakpoints(source, [{line: 5}]);
@@ -525,7 +525,10 @@ async function threadBreakpoints(cwd) {
     const hits = [];
     while (true) {
       const message = await debug.take(message => message.event === "stopped" || message.event === "terminated");
-      if (message.event === "terminated") break;
+      if (message.event === "terminated") {
+        debug.terminated = async () => message;
+        break;
+      }
       const {threadId} = message.body;
       const {stackFrames} = await debug.request("stackTrace", {threadId});
       assert.equal(stackFrames[0].line, line, JSON.stringify(stackFrames));

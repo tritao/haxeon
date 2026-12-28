@@ -45,8 +45,7 @@ Concrete open gaps, follow-ups, and deferred work. Longer-term direction is in
   resolution), keeping the rest of `src/` internal.
 - **Remove the stock-Haxe forks.** Haxeon alone builds `src/` and `lib/portable/`
   ([ADR 0006](docs/adr/0006-haxeon-only-compiler-source.md)), so their `#if haxeon`
-  branches are dead code, except in what the VS Code debug adapter compiles
-  (listed in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#what-src-may-use)).
+  branches are dead code.
 - **Rename internal `@:hlNative` metadata.** Alias `@:hlNative("haxeon_runtime", ...)` in
   `stdlib/` to a target-neutral name such as `@:runtimeNative` (keeping
   `@:hlNative` as a `--compat=haxe` alias).

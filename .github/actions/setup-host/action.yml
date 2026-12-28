@@ -4,7 +4,7 @@ inputs:
   haxe:
     description: >-
       "true" also installs stock Haxe in .tools/haxe. Haxeon builds itself, so only a job that compares it with stock Haxe
-      (differential tests, benchmarks) or builds the VS Code debug adapter needs it.
+      (differential tests, benchmarks) needs it.
     default: "false"
 runs:
   using: composite

@@ -1,6 +1,5 @@
 package compiler.ir.analysis;
 
-import compiler.core.Maps;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolId;

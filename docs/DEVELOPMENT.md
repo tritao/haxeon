@@ -396,19 +396,18 @@ haxeon dev aot                              the CLI and the compiler through C, 
 
 `src/`, `lib/portable/` and the tests may use anything the checked-in compiler compiles: `struct`, `Arena`, `BytesView`,
 `StringView`, `@:noGc`, `std.*`. `#if haxeon` is always true there, so a fork for stock Haxe is dead code to delete when you touch
-it (outside the last limit's modules). Three limits remain:
+it: no module of `src/` (0 of them) is built by stock Haxe, for any target. Two limits remain:
 
 - **The seed compiles it.** A feature added to the compiler can be used in the compiler's sources only once
   `bootstrap/compiler.hl` has it, so refresh the seed (`haxeon dev bootstrap`) first. The `bootstrap-loads` suite fails otherwise.
 - **`compiler.*`, `build.*` and `lib/portable` import no package** of `build.CompilerSources.PACKAGES`: the bootstrap builds without them.
-- **The VS Code debug adapter is JavaScript**, which Haxeon has no target for, so stock Haxe builds it, with
-  `compiler.backend.hl.HlStaticLink`. That module and what it reaches stay code that both compile, and keep their `#if haxeon`
-  forks: `HlType`, `HlOpcode` and `HlOpcodeSchema` beside it, `InternalError`, `Maps`, `Paths`, `Source`, `SourceAnchor` and
-  `StockArrays` in `compiler.core`, and `portable.Lz4`. The `vscode-debug` suite fails when one no longer does.
+
+The debugger of the VS Code extension is part of `src/` too (`editor/debug/`, `haxeon debug-adapter`), so it links module sections
+with the compiler's own `HlStaticLink`.
 
 ### Where stock Haxe is still used
 
-Only to compare with it, and for that adapter. It is not installed by default:
+To compare with it, and to build tools from `vendor/`. It is not installed by default:
 
 ```sh
 cmake -DHAXEON_BOOTSTRAP_STEP=haxe -P cmake/Bootstrap.cmake     # .tools/haxe
@@ -420,7 +419,6 @@ cmake -DHAXEON_BOOTSTRAP_STEP=haxe -P cmake/Bootstrap.cmake     # .tools/haxe
 | `jit-catch-registers`, `packages/gpu/tools/test-shader-build.sh` | The VM runs stock Haxe's bytecode; stock Haxe reads generated records. |
 | `benchmarks/cross-lang`, `benchmarks/compile-speed` | Stock Haxe is one of the measured languages. |
 | `haxeon heap inspect` | Builds HashLink's own `hlmem` from `vendor/`. |
-| `extensions/vscode/scripts/build-adapter.cjs` | The adapter is JavaScript. |
 
 A CI job that runs one of them passes `haxe: true` to `.github/actions/setup-host`; no other job installs it.
 

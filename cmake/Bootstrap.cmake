@@ -7,8 +7,7 @@ cmake_minimum_required(VERSION 3.24)
 # stdio so git submodule update never runs behind a piped stdin. The native preset's configure and build follow.
 #
 # Haxeon builds itself with its checked-in compiler (bootstrap/compiler.hl), so stock Haxe is no part of the toolchain. What
-# compares Haxeon with it (the differential tests, the benchmarks) and the VS Code debug adapter's build use a pinned one, which
-# is fetched only with -DHAXEON_BOOTSTRAP_HAXE=ON (or that environment variable set to 1), or alone:
+# compares Haxeon with it (the differential tests, the benchmarks) uses a pinned one, which is fetched only with -DHAXEON_BOOTSTRAP_HAXE=ON (or that environment variable set to 1), or alone:
 # `cmake -DHAXEON_BOOTSTRAP_STEP=haxe -P cmake/Bootstrap.cmake`.
 
 get_filename_component(HAXEON_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
@@ -104,7 +103,7 @@ endif()
 # from its submodule. The Windows preset compiles libffi in its own tree (cmake/libffi-msvc.cmake).
 function(bootstrap_sources)
   run_checked("Submodule initialization"
-    "${GIT_EXECUTABLE}" submodule update --init vendor/hashlink vendor/hashlink-debugger vendor/libffi)
+    "${GIT_EXECUTABLE}" submodule update --init vendor/hashlink vendor/libffi)
   if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Windows")
     list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
     include(libffi)

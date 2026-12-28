@@ -386,6 +386,15 @@ class CliHelp {
 					]
 				},
 				{
+					name: "debug-adapter",
+					summary: "The debug adapter, over standard input and output",
+					details: [
+						"Usage: haxeon debug-adapter",
+						"",
+						"Speaks the Debug Adapter Protocol: an editor starts one for each debugging session. Requires x64."
+					]
+				},
+				{
 					name: "ffi",
 					summary: "Import C or C++ headers as HXI, audit their ABI across targets, check HXI interfaces, or print their Haxe",
 					details: [

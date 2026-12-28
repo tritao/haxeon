@@ -1,6 +1,5 @@
 package compiler.ir;
 
-import compiler.core.Maps;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolKeyIterator;

@@ -1,0 +1,1752 @@
+import editor.debug.AdapterLoop.LoopTimer;
+import editor.debug.Api;
+import editor.debug.DapConnection.DapRequest;
+import editor.debug.DapProtocol;
+import editor.debug.bytecode.Data;
+import std.process.ExitStatus;
+using editor.debug.bytecode.Tools;
+
+enum VarValue {
+	VScope(k:Int);
+	VValue(v:Value, evalName:Null<String>);
+	VUnkownFile(file:String);
+	VCompiledSource(content:haxe.io.Bytes);
+	VObjFields(v:Value, o:editor.debug.bytecode.Data.ObjPrototype, evalName:Null<String>);
+	VStatics(cl:String);
+	VStack(stack:Array<Debugger.StackInfo>);
+}
+
+typedef DataBreakpointHandle = {
+	var id:String;
+	var address:Debugger.Address;
+	var ownerThread:Null<Int>;
+	var ownerFrame:Null<Pointer>;
+}
+
+typedef ActiveDataBreakpoint = {
+	var handle:DataBreakpointHandle;
+	var watch:Debugger.WatchPoint;
+}
+
+typedef SourceBreakpoint = {
+	var line:Int;
+	var column:Null<Int>;
+	var condition:Null<String>;
+	var logMessage:Null<String>;
+}
+
+/** What `haxeon run --launch-plan` writes. **/
+typedef LaunchPlan = {
+	var command:String;
+	var arguments:Array<String>;
+	var cwd:String;
+	var program:String;
+	var classPaths:Array<String>;
+	var environment:Dynamic;
+}
+
+/**
+	The debug adapter: answers the client's requests (`DapConnection`) with the debugger (`Debugger`). A launch builds the project with
+	`haxeon run --launch-plan`, starts what the plan says with the VM held for a debugger, and connects to its debug port.
+ **/
+class DebugAdapter {
+
+	static var UID = 0;
+	static inline final CONNECTION_TIMEOUT = 10.0;
+	static inline final DEFAULT_PORT = 6112;
+	static inline final NOT_DEBUGGING = "No program is being debugged";
+
+	final haxeon:String;
+	final loop:AdapterLoop;
+	final client = new DapConnection();
+
+	var isSessionActive(default, set):Bool = false;
+	var stepInTargetIds:Map<Int, Int> = [];
+	var nextStepInTargetId = 1;
+	var breakOnlyActive(default, set):Bool = false;
+
+	/** The build of a launch, while it runs. **/
+	var building:Null<TargetProcess>;
+	/** The launched program; null when attached to one. **/
+	var proc:Null<TargetProcess>;
+	var disconnected = false;
+	var workspaceDirectory = "";
+	var classPath:Array<String> = [];
+	var programPath = "";
+	var moduleEventsReady = false;
+	var reportedModuleStates:Map<String, String> = [];
+
+	/** The debugger while it is attached to the program. **/
+	var attached:Null<Debugger>;
+	/** `attached`, where a request needs it. **/
+	var dbg(get, never):Debugger;
+	var timer:Null<LoopTimer>;
+	var shouldRun = false;
+
+	var varsValues:Map<Int, VarValue> = [];
+	var dataBreakpointGeneration = 1;
+	var nextDataBreakpointId = 0;
+	var dataBreakpointHandles:Map<String, DataBreakpointHandle> = [];
+	final breakPos:Map<String, Array<SourceBreakpoint>> = [];
+	var activeDataBreakpoints:Array<ActiveDataBreakpoint> = [];
+	var retiringDataBreakpoints:Array<ActiveDataBreakpoint> = [];
+	var isPause = false;
+	var threads:Map<Int, Bool> = [];
+
+	static final isWindows = Sys.systemName() == "Windows";
+
+	/** `haxeon` is the command that builds the projects to launch. **/
+	public function new(haxeon:String) {
+		this.haxeon = haxeon;
+		loop = new AdapterLoop(function(error) errorMessage("Debugger error: " + error.message
+			+ haxe.CallStack.toString(error.stack)));
+	}
+
+	function get_dbg():Debugger
+		return attached ?? throw new haxe.Exception(NOT_DEBUGGING);
+
+	/** Serves the client until it disconnects or closes its end. **/
+	public function serve() {
+		client.listen(loop, handle, shutdown);
+		loop.run();
+	}
+
+	function handle(request:DapRequest) {
+		try dispatch(request) catch (error:haxe.Exception) client.fail(request, error.message);
+	}
+
+	function dispatch(request:DapRequest) {
+		var args = request.arguments;
+		switch (request.command) {
+			case "initialize": initializeRequest(request);
+			case "launch": launchRequest(request, cast args);
+			case "attach": attachRequest(request, cast args);
+			case "disconnect": disconnectRequest(request);
+			case command if (attached == null): withoutDebugger(request, command);
+			case "breakpointLocations": breakpointLocationsRequest(request, cast args);
+			case "setBreakpoints": setBreakPointsRequest(request, cast args);
+			case "setFunctionBreakpoints": setFunctionBreakPointsRequest(request, cast args);
+			case "setExceptionBreakpoints": setExceptionBreakPointsRequest(request, cast args);
+			case "dataBreakpointInfo": dataBreakpointInfoRequest(request, cast args);
+			case "setDataBreakpoints": setDataBreakpointsRequest(request, cast args);
+			case "configurationDone": configurationDoneRequest(request);
+			case "threads": threadsRequest(request);
+			case "stackTrace": stackTraceRequest(request, cast args);
+			case "scopes": scopesRequest(request, cast args);
+			case "variables": variablesRequest(request, cast args);
+			case "setVariable": setVariableRequest(request, cast args);
+			case "evaluate": evaluateRequest(request, cast args);
+			case "source": sourceRequest(request, cast args);
+			case "loadedSources": loadedSourcesRequest(request);
+			case "modules": modulesRequest(request, cast args);
+			case "exceptionInfo": exceptionInfoRequest(request, cast args);
+			case "continue": continueRequest(request);
+			case "next": stepRequest(request, cast args, function() return dbg.step(Next));
+			case "stepOut": stepRequest(request, cast args, function() return dbg.step(Out));
+			case "stepIn": stepInRequest(request, cast args);
+			case "stepInTargets": stepInTargetsRequest(request, cast args);
+			case "pause": pauseRequest(request);
+			case "OnSessionActive":
+				isSessionActive = true;
+				client.respond(request);
+			case "OnSessionInactive":
+				isSessionActive = false;
+				client.respond(request);
+			case command: client.fail(request, 'The debug adapter does not know the request "$command"');
+		}
+	}
+
+	/** A request while nothing is debugged: the program ended, or was launched without debugging. **/
+	function withoutDebugger(request:DapRequest, command:String) {
+		switch (command) {
+			case "threads": client.respond(request, {threads: []});
+			case "configurationDone": client.respond(request);
+			case "setBreakpoints", "setFunctionBreakpoints", "setDataBreakpoints":
+				var args:{?breakpoints:Array<Dynamic>} = cast request.arguments;
+				var requested = args.breakpoints ?? [];
+				client.respond(request, {breakpoints: [for (_ in requested) {verified: false}]});
+			case "setExceptionBreakpoints": client.respond(request);
+			default: client.fail(request, NOT_DEBUGGING);
+		}
+	}
+
+	function set_isSessionActive(b:Bool) {
+		if (b != isSessionActive) {
+			if (breakOnlyActive)
+				setBreakPos(b);
+		}
+		return isSessionActive = b;
+	}
+
+	function set_breakOnlyActive(b:Bool) {
+		if (b != breakOnlyActive) {
+			if (!isSessionActive)
+				setBreakPos(!b);
+		}
+		return breakOnlyActive = b;
+	}
+
+	function initializeRequest(request:DapRequest) {
+		client.respond(request, {
+			supportsConfigurationDoneRequest: true,
+			supportsFunctionBreakpoints: true,
+			supportsConditionalBreakpoints: true,
+			supportsLogPoints: true,
+			supportsEvaluateForHovers: true,
+			supportsSetVariable: true,
+			supportsDataBreakpoints: true,
+			supportsExceptionInfoRequest: true,
+			supportsBreakpointLocationsRequest: true,
+			supportsStepInTargetsRequest: true,
+			supportsLoadedSourcesRequest: true,
+			supportsModulesRequest: true,
+			additionalModuleColumns: [
+				{attributeName: "revision", label: "Revision", type: "number"},
+				{attributeName: "activeRegions", label: "Active patches", type: "number"},
+				{attributeName: "retiredRegions", label: "Retired patches", type: "number"},
+				{attributeName: "sourceSnapshots", label: "Sources", type: "number"}
+			],
+			exceptionBreakpointFilters: [
+				{filter: "all", label: "Stop on all exceptions"},
+				{filter: "activeOnly", label: "Break only active process"}
+			]
+		});
+	}
+
+	function breakpointLocationsRequest(request:DapRequest, args:BreakpointLocationsArguments) {
+		var locations:Array<BreakpointLocation> = [];
+		final path = args.source.path;
+		if (path != null && sys.FileSystem.exists(path))
+			for (file in getLocalFiles(path))
+				for (location in dbg.getBreakpointLocations(file, args.line, args.column, args.endLine, args.endColumn))
+					if (sourceSnapshotMatches(path, location.sourceHash)
+						&& !Lambda.exists(locations, function(existing:BreakpointLocation) return existing.line
+						== location.line && existing.column == location.column
+						&& existing.endLine == location.endLine && existing.endColumn == location.endColumn))
+						locations.push({
+							line: location.line,
+							column: location.column,
+							endLine: location.endLine,
+							endColumn: location.endColumn
+						});
+		client.respond(request, {breakpoints: locations});
+	}
+
+	function sourceContentHash(path:String):Null<Int>
+		return try Module.hashSource(sys.io.File.getBytes(path)) catch (_:haxe.Exception) null;
+
+	inline function sourceSnapshotMatches(path:String, expectedHash:Int):Bool {
+		if (expectedHash == 0) return true;
+		var actualHash = sourceContentHash(path);
+		return actualHash != null && actualHash == expectedHash;
+	}
+
+	inline function staleSourceMessage(path:String):String
+		return 'Source differs from the compiled snapshot: $path';
+
+	function launchRequest(request:DapRequest, args:LaunchArguments) {
+		var cwd = args.cwd;
+		if (cwd == null) {
+			client.fail(request, "Set the launch configuration's cwd to the project's directory.");
+			return;
+		}
+		var debugging = args.noDebug != true;
+		var port = debugging ? availablePort() : 0;
+		var scratch = switch (std.fs.TempDir.create("debug-launch-")) {
+			case Ok(directory): directory;
+			case Err(error): throw new haxe.Exception("Could not create a temporary directory: " + error.describe());
+		};
+		var planFile = scratch.path.join("launch.json").toString();
+		var command = ["run", "--color=never", "--launch-plan", planFile];
+		if (debugging) command = command.concat(["--debug-port", "" + port]);
+		command.push("--");
+		building = TargetProcess.start(loop, haxeon, command.concat(args.args ?? []), cwd, null,
+			{output: function(text, error) output(text, error ? "stderr" : "stdout"),
+			closed: function(status) {
+				building = null;
+				var plan:Null<LaunchPlan> = null;
+				if (status.succeeded()) plan = cast haxe.Json.parse(sys.io.File.getContent(planFile));
+				scratch.dispose();
+				if (disconnected)
+					client.fail(request, "cancelled");
+				else if (plan == null)
+					launchFailed(request, "Project build failed (" + status.describe() + "). See the Debug Console.");
+				else
+					launch(request, plan, debugging, port);
+			}
+		});
+	}
+
+	function launchFailed(request:DapRequest, message:String) {
+		client.fail(request, message);
+		client.event("terminated");
+	}
+
+	/** A port of this machine nothing listens on. **/
+	static function availablePort():Int {
+		var address = new std.net.SocketAddress(std.net.IpAddress.loopback(), 0);
+		return switch (std.net.TcpListener.bind(address)) {
+			case Ok(listener):
+				var bound = listener.localAddress();
+				listener.dispose();
+				switch (bound) {
+					case Ok(address): address.port;
+					case Err(_): throw new haxe.Exception("Could not allocate a local debug port.");
+				}
+			case Err(_): throw new haxe.Exception("Could not allocate a local debug port.");
+		}
+	}
+
+	function setExceptionBreakPointsRequest(request:DapRequest, args:SetExceptionBreakpointsArguments) {
+		if (Sys.systemName() != "Mac") {
+			// TODO: Fix issue with corrupted memory on Mac
+			dbg.breakOnThrow = args.filters.indexOf("all") >= 0;
+		}
+		breakOnlyActive = args.filters.indexOf("activeOnly") >= 0;
+		client.respond(request);
+	}
+
+	function exceptionInfoRequest(request:DapRequest, args:ThreadArguments) {
+		var body:Dynamic = null;
+		if (args.threadId != dbg.currentThread)
+			dbg.setCurrentThread(args.threadId);
+		if (!dbg.hasException()) {
+			failRequest(request, "Thread is not stopped on an exception");
+			return;
+		}
+		var exception = dbg.getException();
+		if (exception == null) {
+			var message = "The exception value could not be decoded";
+			if (dbg.exceptionDecodeError != null)
+				message += ": " + dbg.exceptionDecodeError;
+			body = {
+				exceptionId: "Unknown exception",
+				description: message,
+				breakMode: "always",
+				details: {
+					message: message,
+					typeName: "Unknown exception",
+					fullTypeName: "Unknown exception",
+					stackTrace: [for (frame in dbg.getBackTrace()) frame.file + ":" + frame.line].join("\n")
+				}
+			};
+			client.respond(request, body);
+			return;
+		}
+		var typeName = dbg.eval.typeStr(exception.t);
+		if (typeName.charCodeAt(0) == '$'.code) typeName = typeName.substr(1);
+		var message = switch (exception.v) {
+			case VString(value, _):
+				typeName = "String";
+				value;
+			default:
+				var field = dbg.eval.readField(exception, "message");
+				switch (field == null ? null : field.v) {
+					case VString(value, _): value;
+					default: dbg.eval.valueStr(exception);
+				}
+		};
+		var stackTrace = [for (frame in dbg.getBackTrace()) frame.file + ":" + frame.line].join("\n");
+		body = {
+			exceptionId: typeName,
+			description: message,
+			breakMode: "always",
+			details: {
+				message: message,
+				typeName: typeName,
+				fullTypeName: typeName,
+				stackTrace: stackTrace
+			}
+		};
+		client.respond(request, body);
+	}
+
+	function formatDirPath(path:String) {
+		path = haxe.io.Path.addTrailingSlash(haxe.io.Path.normalize(path));
+		// capitalize the drive letter on Windows
+		if (isWindows && haxe.io.Path.isAbsolute(path)) {
+			path = path.charAt(0).toUpperCase() + path.substr(1);
+		}
+		return path;
+	}
+
+	function setClassPath(classPath:Array<String>) {
+		// make sure the paths have the format we expect
+		this.classPath = classPath.map((path) -> formatDirPath(path));
+		if (classPath.length > 0) {
+			var stdPath = this.classPath[classPath.length - 1];
+			this.classPath.insert(classPath.length - 1, stdPath + "/hl/_std/");
+		}
+		this.classPath.push(""); // for absolute paths
+	}
+
+	function attachRequest(request:DapRequest, args:AttachArguments) {
+		var cwd = args.cwd == null ? Sys.getCwd() : sys.FileSystem.absolutePath(args.cwd);
+		inline function inProject(path:String) return haxe.io.Path.isAbsolute(path) ? path : haxe.io.Path.join([
+			cwd,
+			path
+		]);
+		var port = args.port ?? DEFAULT_PORT;
+		if (port < 1 || port > 65535) {
+			client.fail(request, "Specify a debug port from 1 to 65535.");
+			return;
+		}
+		setProgram(cwd, inProject(args.program ?? "build/host/main.hl"),
+			[for (root in args.sourceRoots ?? ["src"]) inProject(root)]);
+		startDebug(port, function(error) {
+			if (error == null) {
+				started(request);
+				return;
+			}
+			failRequest(request, error);
+			client.event("terminated");
+		});
+	}
+
+	function setProgram(cwd:String, program:String, classPaths:Array<String>) {
+		programPath = program;
+		setClassPath(classPaths);
+		workspaceDirectory = formatDirPath(cwd);
+		Sys.setCwd(workspaceDirectory);
+	}
+
+	/** The debugger is connected and the program held: the client sends its breakpoints next. **/
+	function started(request:DapRequest) {
+		client.event("initialized");
+		moduleEventsReady = true;
+		publishModuleEvents();
+		client.respond(request);
+	}
+
+	function failRequest(request:DapRequest, message:String) {
+		errorMessage("ERROR : " + message);
+		client.fail(request, message);
+	}
+
+	/**
+		Translate a classpath-relative file into a workspace-relative (or absolute) path.
+		Returns null if not found
+	 **/
+	function getFilePath(file:String):Null<String> {
+		if (sys.FileSystem.exists(workspaceDirectory + file))
+			return workspaceDirectory + file;
+		for (c in classPath)
+			if (sys.FileSystem.exists(c + file))
+				return c + file;
+		return null;
+	}
+
+	static final r_trace = ~/^([A-Za-z0-9_.\/]+):([0-9]+): /;
+	static final r_call = ~/^Called from [^(]+\(([A-Za-z0-9_.\/\\:]+) line ([0-9]+)\)/;
+
+	/** What the program printed that is not a whole line yet. **/
+	var partialLine = "";
+
+	/** Reports what the program printed, a line at a time so that a trace or a stack frame links to its source. **/
+	function programOutput(text:String, error:Bool) {
+		if (error) {
+			output(text, "stderr");
+			return;
+		}
+		var lines = (partialLine + text).split("\r\n").join("\n").split("\n");
+		partialLine = lines.pop() ?? "";
+		for (line in lines) processLine(line);
+		if (partialLine != "") {
+			// a program that prints a progress a little at a time shows it after a moment
+			var held = partialLine;
+			loop.delay(0.2, function() if (partialLine == held) flushOutput());
+		}
+	}
+
+	function flushOutput() {
+		if (partialLine != "") output(partialLine, "stdout");
+		partialLine = "";
+	}
+
+	function processLine(str:String) {
+		var reg = r_trace.match(str) ? r_trace : r_call.match(str) ? r_call : null;
+		var path = reg == null ? null : getFilePath(reg.matched(1));
+		if (reg == null || path == null)
+			output(str + "\n", "stdout");
+		else
+			client.event("output", {
+				category: "stdout",
+				output: str + "\n",
+				source: {name: reg.matched(1), path: path},
+				line: Std.parseInt(reg.matched(2)),
+				column: 1
+			});
+	}
+
+	function output(text:String, category:String)
+		client.event("output", {category: category, output: text});
+
+	function launch(request:DapRequest, plan:LaunchPlan, debugging:Bool, port:Int) {
+		setProgram(plan.cwd, plan.program, plan.classPaths);
+		var environment = new Map<String, String>();
+		for (name in Reflect.fields(plan.environment)) {
+			var value:Null<String> = Reflect.field(plan.environment, name);
+			if (value != null)
+				environment.set(name, value);
+		}
+		var target:TargetProcess;
+		try {
+			target = TargetProcess.start(loop, plan.command, plan.arguments, plan.cwd, environment,
+				{output: programOutput,
+				closed: function(status) {
+					DebugTrace.write("adapter", "target_close", {status: status.describe()});
+					flushOutput();
+					switch (status) {
+						case Exited(code): client.event("exited", {exitCode: code});
+						case Signaled(signal):
+							errorMessage("The program was ended by " + status.describe());
+							client.event("exited", {exitCode: 128 + signal});
+					}
+					stopDebug();
+					client.event("terminated");
+				}
+			});
+		} catch (error:haxe.Exception) {
+			launchFailed(request, error.message);
+			return;
+		}
+		proc = target;
+		if (!debugging) {
+			client.respond(request);
+			return;
+		}
+		startDebug(port, function(error) {
+			if (error == null)
+				started(request);
+			else {
+				target.terminate();
+				failRequest(request, error);
+			}
+		});
+	}
+
+	/** Connects the debugger to the program at `port` and attaches it; then calls `done`, with a message when it could not. **/
+	function startDebug(port:Int, @:escaping done:Null<String>->Void) {
+		var debugger:Debugger;
+		try debugger = new Debugger(loop, sys.io.File.getBytes(programPath)) catch (error:haxe.Exception) {
+			done("Could not load debug bytecode at " + programPath + ": " + error.message);
+			return;
+		}
+		debugger.onDebugMappingsChanged = function() {
+			var invalidated = activeDataBreakpoints;
+			activeDataBreakpoints = [];
+			retiringDataBreakpoints = retiringDataBreakpoints.concat(invalidated);
+			dataBreakpointHandles = new Map();
+			dataBreakpointGeneration++;
+			if (invalidated.length > 0) loop.delay(0, function() {
+				if (attached == null) return;
+				for (active in invalidated) {
+					dbg.unwatch(active.watch.addr);
+					retiringDataBreakpoints.remove(active);
+				}
+				errorMessage("Data breakpoints were cleared after hot reload; resolve and set them again.");
+			});
+			if (moduleEventsReady) publishModuleEvents();
+		};
+		var connectStart = haxe.Timer.stamp();
+		var notified = false;
+		debugger.connectTries(port, CONNECTION_TIMEOUT, function(connected) {
+			if (disconnected) return;
+			if (!connected) {
+				var reason = proc != null && proc.exited
+					? "process has exited" : "no answer after " + Std.int(haxe.Timer.stamp() - connectStart) + "s";
+				done("Failed to connect on debug port " + port + " (" + reason + ")");
+				return;
+			}
+			var pid = debugger.processId;
+			if (proc != null && pid != proc.pid) {
+				debugger.end();
+				done("The debug port belongs to a different process");
+				return;
+			}
+			if (proc != null) proc.traced = true;
+			if (!debugger.init(new HostApi(pid, debugger.is64))) {
+				if (proc != null) proc.traced = false;
+				debugger.end();
+				done("Failed to attach the debugger to the program" + (Sys.systemName() == "Linux"
+					? ". Linux lets a debugger attach only to what it started, unless /proc/sys/kernel/yama/ptrace_scope is 0."
+					: "."));
+				return;
+			}
+			attached = debugger;
+			syncThreads();
+			done(null);
+		}, function() {
+			if (disconnected || (proc != null && proc.exited))
+				return false;
+			if (!notified && haxe.Timer.stamp() - connectStart > CONNECTION_TIMEOUT * 0.5) {
+				notified = true;
+				output("Waiting for the program to open debug port " + port + "...\n", "console");
+			}
+			return true;
+		});
+	}
+
+	function configurationDoneRequest(request:DapRequest) {
+		shouldRun = true;
+		if (timer == null)
+			timer = loop.every(0.016, function() {
+				if (attached != null && (shouldRun || dbg.stoppedThread == null)) {
+					shouldRun = false;
+					run();
+				}
+			});
+		client.respond(request);
+	}
+
+	function stopDebug() {
+		if (timer != null) {
+			timer.cancel();
+			timer = null;
+		}
+		var debugger = attached;
+		if (debugger == null) return;
+		debugger.end();
+		attached = null;
+		if (proc != null) proc.traced = false;
+	}
+
+	function stackStr(f:Debugger.StackInfo) {
+		if (f.context != null) {
+			var clName = f.context.obj.name.split(".");
+			var field = f.context.field;
+			for (i in 0...clName.length)
+				if (clName[i].charCodeAt(0) == "$".code)
+					clName[i] = clName[i].substr(1);
+			if (field == "__constructor__")
+				field = "new";
+			return clName.join(".") + "." + field;
+		}
+		return f.functionName == null ? "<local function>" : f.functionName;
+	}
+
+	function run() {
+		if (attached == null)
+			return true;
+		dbg.customTimeout = 0;
+		var ret = false;
+		var count = 0;
+		while (true) {
+			var msg = dbg.run();
+			DebugTrace.write("adapter", "wait_result", {result: Std.string(msg)});
+			handleWait(msg);
+			switch (msg) {
+				case Timeout:
+					break;
+				case Error, Breakpoint, Exit, Watchbreak, StackOverflow:
+					ret = true;
+					break;
+				case Handled, SingleStep:
+					// wait a bit (prevent locking the process until next tick when many events are pending)
+					dbg.customTimeout = 0.1;
+					// prevent small loop with conditional breakpoint locking the adapter process
+					count++;
+					if (count > 100) {
+						shouldRun = true;
+						break;
+					}
+			}
+		}
+		if (attached != null)
+			dbg.customTimeout = null;
+		return ret;
+	}
+
+	function syncThreads() {
+		var prev = threads.copy();
+		threads = new Map();
+		for (t in dbg.getThreads()) {
+			// skipped stopped thread with no stack (thread allocated for breaking on windows)
+			if (t == dbg.currentThread && t != dbg.mainThread && !dbg.hasStack()) {
+				continue;
+			}
+			if (!prev.remove(t)) {
+				client.event("thread", {reason: "started", threadId: t});
+			}
+			threads.set(t, true);
+		}
+		for (t in prev.keys()) {
+			client.event("thread", {reason: "exited", threadId: t});
+		}
+	}
+
+	function handleWait(msg:Api.WaitResult) {
+		if (msg == Watchbreak && discardStaleDataBreakpoint()) {
+			isPause = false;
+			return;
+		}
+		switch (msg) {
+			case Breakpoint, Watchbreak:
+				var hasException = dbg.hasException();
+				if (msg == Breakpoint && !hasException && !isPause && handleLogpoint()) {
+					shouldRun = true;
+					isPause = false;
+					return;
+				}
+				var exc = dbg.getException();
+				var str:Null<String> = null;
+				if (exc != null) {
+					str = switch (exc.v) {
+						case VString(str, _): str;
+						default: dbg.eval.valueStr(exc);
+					};
+				}
+
+				var reason = if (msg == Watchbreak)
+					"data breakpoint"
+					else if (hasException)
+					"exception"
+					else if (isPause)
+					"paused"
+					else "breakpoint";
+				var tid = dbg.currentThread;
+				syncThreads();
+				beforeStop();
+				if (tid != dbg.mainThread && !dbg.hasStack()) {
+					tid = dbg.mainThread;
+					dbg.setCurrentThread(tid);
+				}
+				if (hasException && exc == null)
+					str = "Exception value unavailable";
+				sendStopped(reason, tid, str);
+			case Error, StackOverflow:
+				var error = msg == Error ? "Access Violation" : "Stack Overflow";
+				syncThreads();
+				beforeStop();
+				sendStopped("exception", dbg.currentThread, error);
+			case Exit:
+				dbg.resume();
+				stopDebug();
+				// a launched program's end is reported once its output has been
+				if (proc == null) client.event("terminated");
+			case Handled, Timeout:
+			// nothing
+			default:
+				errorMessage("??? " + msg);
+		}
+		isPause = false;
+	}
+
+	function sendStopped(reason:String, threadId:Int, ?text:String)
+		client.event("stopped", {
+			reason: reason,
+			threadId: threadId,
+			text: text,
+			description: text,
+			allThreadsStopped: true
+		});
+
+	function handleLogpoint():Bool {
+		if (!dbg.hasStack()) return false;
+		var frame = dbg.getStackFrame();
+		for (file => points in breakPos) {
+			if (!sameSourceFile(file, frame.file)) continue;
+			for (point in points)
+				if (point.line == frame.line && point.logMessage != null) {
+					output(formatLogMessage(point.logMessage) + "\n", "console");
+					return true;
+				}
+		}
+		return false;
+	}
+
+	function sameSourceFile(first:String, second:String):Bool {
+		first = first.split("\\").join("/").toLowerCase();
+		second = second.split("\\").join("/").toLowerCase();
+		return first == second || StringTools.endsWith(first, "/" + second)
+			|| StringTools.endsWith(second, "/" + first);
+	}
+
+	function formatLogMessage(message:String):String {
+		var output = new StringBuf();
+		var pos = 0;
+		while (pos < message.length) {
+			var code = message.charCodeAt(pos);
+			if (code == '{'.code && pos + 1 < message.length && message.charCodeAt(pos + 1) == '{'.code) {
+				output.add("{");
+				pos += 2;
+				continue;
+			}
+			if (code == '}'.code && pos + 1 < message.length && message.charCodeAt(pos + 1) == '}'.code) {
+				output.add("}");
+				pos += 2;
+				continue;
+			}
+			if (code != '{'.code) {
+				output.add(message.charAt(pos));
+				pos++;
+				continue;
+			}
+			var end = findLogExpressionEnd(message, pos + 1);
+			if (end < 0) {
+				output.add(message.substr(pos));
+				break;
+			}
+			var expression = StringTools.trim(message.substring(pos + 1, end));
+			if (expression == "")
+				output.add("{}");
+			else try {
+				var value = dbg.getValue(expression);
+				output.add(value == null ? "null" : dbg.eval.valueStr(value));
+			} catch (e:haxe.Exception) {
+				output.add("<error: " + e.message + ">");
+			}
+			pos = end + 1;
+		}
+		return output.toString();
+	}
+
+	function findLogExpressionEnd(message:String, start:Int):Int {
+		var depth = 1;
+		var quote:Null<Int> = null;
+		var escaped = false;
+		for (pos in start...message.length) {
+			var code = message.charCodeAt(pos);
+			if (quote != null) {
+				if (escaped) escaped = false;
+				else if (code == '\\'.code) escaped = true;
+				else if (code == quote) quote = null;
+				continue;
+			}
+			if (code == '"'.code || code == '\''.code) {
+				quote = code;
+				continue;
+			}
+			if (code == '{'.code) depth++;
+			else if (code == '}'.code && --depth == 0) return pos;
+		}
+		return -1;
+	}
+
+	function discardStaleDataBreakpoint() {
+		var address = dbg.watchBreak;
+		if (address == null) return false;
+		for (active in retiringDataBreakpoints)
+			if (active.handle.address.ptr == address.ptr) {
+				dbg.unwatch(active.watch.addr);
+				retiringDataBreakpoints.remove(active);
+				dbg.resume();
+				return true;
+			}
+		for (active in activeDataBreakpoints) {
+			var handle = active.handle;
+			if (handle.address.ptr != address.ptr || handle.ownerFrame == null) continue;
+			var ownerAlive = dbg.currentThread == handle.ownerThread;
+			if (ownerAlive) {
+				ownerAlive = false;
+				for (frame in dbg.getBackTrace())
+					if (frame.ebp == handle.ownerFrame) {
+						ownerAlive = true;
+						break;
+					}
+			}
+			if (ownerAlive) return false;
+			dbg.unwatch(active.watch.addr);
+			activeDataBreakpoints.remove(active);
+			dbg.resume();
+			return true;
+		}
+		return false;
+	}
+
+	function beforeStop() {
+		varsValues = new Map();
+	}
+
+	function getLocalFiles(file:String):Array<String> {
+		file = file.split("\\").join("/");
+		var filePath = file.toLowerCase();
+		var matches = [];
+		if (StringTools.startsWith(filePath, workspaceDirectory.toLowerCase()))
+			matches.push(file.substr(workspaceDirectory.length));
+		for (c in classPath)
+			if (StringTools.startsWith(filePath, c.toLowerCase()))
+				matches.push(file.substr(c.length));
+		return matches;
+	}
+
+	function setBreakPointsRequest(request:DapRequest, args:SetBreakpointsArguments) {
+		var sourcePath = args.source.path ?? "", requested = args.breakpoints ?? [];
+		var files = getLocalFiles(sourcePath);
+		if (files.length == 0) {
+			client.respond(request, {breakpoints: [for (a in requested) {
+				line: a.line,
+				verified: false,
+				message: "Could not resolve file " + sourcePath
+			}]});
+			return;
+		}
+		var accepted:Map<String, Array<SourceBreakpoint>> = [for (f in files) f => []];
+		for (f => points in accepted)
+			breakPos.set(f, points);
+		var bps:Array<Breakpoint> = [];
+		for (bp in requested) {
+			var line = -1;
+			var stale = false;
+			var found = false;
+			for (f => points in accepted) {
+				var location = dbg.checkBreakpointLocation(f, bp.line, bp.column);
+				if (location != null) {
+					line = location.line;
+					if (!sourceSnapshotMatches(sourcePath, location.sourceHash)) {
+						stale = true;
+						continue;
+					}
+					points.push({line: line, column: bp.column, condition: bp.condition, logMessage: bp.logMessage});
+					bps.push({
+						line: line,
+						column: location.column,
+						endLine: location.endLine,
+						endColumn: location.endColumn,
+						verified: true,
+						message: null
+					});
+					found = true;
+					break;
+				}
+			}
+			if (!found)
+				bps.push({
+					line: bp.line,
+					verified: false,
+					message: stale ? staleSourceMessage(sourcePath) : "No code found here"
+				});
+		}
+		if (!breakOnlyActive || isSessionActive)
+			setBreakPos(true);
+		client.respond(request, {breakpoints: bps});
+	}
+
+	function setBreakPos(active:Bool) {
+		if (attached == null)
+			return;
+		var forcePaused = false;
+		if (dbg.stoppedThread == null) {
+			// On Linux, ptrace needs to be in ptrace-stop state in order to read/write
+			forcePaused = true;
+			safe(() -> dbg.pause());
+		}
+		for (f in breakPos.keys())
+			dbg.clearBreakpoints(f);
+		if (active) {
+			for (f => bps in breakPos) {
+				for (bp in bps) {
+					var location = dbg.checkBreakpointLocation(f, bp.line, bp.column);
+					var path = getFilePath(f);
+					if (location != null && path != null && !sourceSnapshotMatches(path, location.sourceHash)) {
+						errorMessage(staleSourceMessage(path) + "; breakpoint was not installed.");
+						continue;
+					}
+					dbg.addBreakpoint(f, bp.line, bp.condition, bp.column);
+				}
+			}
+		}
+		if (forcePaused)
+			shouldRun = true;
+	}
+
+	function threadsRequest(request:DapRequest) {
+		var body:Dynamic = null;
+		var threads = [];
+		if (attached != null) {
+			for (t in dbg.getThreads()) {
+				if (!this.threads.exists(t)) continue;
+				threads.push({
+					name: t == dbg.mainThread ? "Main thread" : dbg.getThreadName(t),
+					id: t
+				});
+			}
+		}
+		body = {
+			threads: threads
+		};
+		client.respond(request, body);
+	}
+
+	function setThread(tid:Int) {
+		if (tid != dbg.currentThread) dbg.setCurrentThread(tid);
+	}
+
+	function stackTraceRequest(request:DapRequest, args:ThreadArguments) {
+		setThread(args.threadId);
+		var bt = dbg.getBackTrace();
+		var start = args.startFrame == null ? 0 : args.startFrame;
+		var levels = args.levels == null ? bt.length : args.levels;
+		var count = levels + start > bt.length ? bt.length - start : levels;
+		var frames:Array<StackFrame> = [for (i in 0...count) {
+			var f = bt[start + i];
+			if (f.file == Debugger.NATIVE_FRAME) {
+				{id: start + i, name: f.file, line: 0, column: 0}
+			} else {
+				var file = getFilePath(f.file);
+				var stale = file != null && !sourceSnapshotMatches(file, f.sourceHash);
+				var compiled = dbg.getSourceSnapshot(f.sourceHash);
+				var sourceReference = compiled != null && (file == null || stale)
+					? allocValue(VCompiledSource(compiled)) : 0;
+				{
+					id: start + i,
+					name: stackStr(f),
+					source: {
+						name: haxe.io.Path.withoutDirectory(f.file),
+						path: file == null ? null : (isWindows ? file.split("/").join("\\") : file),
+						sourceReference: sourceReference != 0
+							? sourceReference : (file == null ? allocValue(VUnkownFile(f.file)) : 0),
+						origin: file != null && stale ? staleSourceMessage(file)
+							: (file == null && compiled != null ? "compiled source snapshot" : null),
+						presentationHint: stale ? "deemphasize" : null
+					},
+					line: f.line,
+					column: f.column,
+					endLine: f.endLine,
+					endColumn: f.endColumn
+				};
+			}
+		}];
+		if (frames.length == 0) {
+			frames.push({
+				id: start + 0,
+				name: "Empty Stack",
+				line: 0,
+				column: 0
+			});
+		}
+		client.respond(request, {stackFrames: frames, totalFrames: bt.length});
+	}
+
+	function allocValue(v:VarValue):Int {
+		var id = ++UID;
+		varsValues.set(id, v);
+		return id;
+	}
+
+	function allocDataBreakpoint(address:Debugger.Address, ownerThread:Null<Int>, ownerFrame:Null<Pointer>) {
+		for (handle in dataBreakpointHandles)
+			if (handle.address.ptr == address.ptr && handle.ownerThread == ownerThread
+				&& handle.ownerFrame == ownerFrame)
+				return handle.id;
+		var id = dataBreakpointGeneration + ":" + (++nextDataBreakpointId);
+		dataBreakpointHandles.set(id, {id: id, address: address, ownerThread: ownerThread, ownerFrame: ownerFrame});
+		return id;
+	}
+
+	function scopesRequest(request:DapRequest, args:FrameArguments) {
+		dbg.currentStackFrame = args.frameId;
+		var args = dbg.getCurrentVars(true);
+		var locals = dbg.getCurrentVars(false);
+		var hasThis = args.indexOf("this") >= 0 || locals.indexOf("this") >= 0;
+		var scopes:Array<Scope> = [{
+			name: "Locals",
+			variablesReference: allocValue(VScope(dbg.currentStackFrame)),
+			expensive: false,
+			namedVariables: args.length + locals.length
+		}];
+		if (hasThis) {
+			try {
+				var vthis = dbg.getValue("this");
+				var fields = vthis == null ? null : dbg.eval.getFields(vthis);
+				if (vthis != null && fields != null)
+					scopes.push({
+						name: "Members",
+						variablesReference: allocValue(VValue(vthis, "this")),
+						expensive: false,
+						namedVariables: fields.length
+					});
+			} catch (e:haxe.Exception) {
+				errorMessage(e.message);
+			}
+		}
+		var cl = dbg.getCurrentClass();
+		if (cl != null) {
+			try {
+				var fields = dbg.getClassStatics(cl);
+				for (f in fields.copy()) {
+					var v:Null<Value> = null;
+					try v = dbg.getValue(cl + "." + f, true) catch (e:haxe.Exception) {
+						errorMessage(e.message + " (" + cl + "." + f + ")");
+						continue;
+					}
+					if (v == null || v.t.match(HFun(_)))
+						fields.remove(f);
+				}
+				if (fields.length > 0)
+					scopes.push({
+						name: "Statics",
+						variablesReference: allocValue(VStatics(cl)),
+						expensive: false,
+						namedVariables: fields.length
+					});
+			} catch (e:haxe.Exception) {
+				errorMessage(e.message);
+			}
+		}
+		var exception = dbg.getVMExceptionStack();
+		if (exception != null)
+			scopes.push({
+				name: "Exception Stack",
+				variablesReference: allocValue(VStack(exception)),
+				expensive: false
+			});
+		client.respond(request, {scopes: scopes});
+	}
+
+	function makeVar(name:String, value:Null<Value>, ?evalName:String):Variable {
+		if (value == null)
+			return {name: name, value: "Unknown variable", variablesReference: 0};
+		var tstr = dbg.eval.typeStr(value.t);
+		var pstr = switch (value.hint) {
+			case HPointer:
+				var p = dbg.eval.getPtr(value);
+				p == null ? "" : " " + p.toString();
+			default: "";
+		}
+		switch (value.v) {
+			case VPointer(_):
+				var fields = dbg.eval.getFields(value);
+				if (fields != null && fields.length > 0)
+					return {
+						name: name,
+						type: tstr,
+						value: tstr + pstr,
+						evaluateName: evalName ?? "#" + tstr,
+						variablesReference: allocValue(VValue(value, evalName)),
+						namedVariables: fields.length
+					};
+			case VEnum(c, values, _) if (values.length > 0):
+				var str = c + "(" + [for (v in values) switch (v.v) {
+					case VEnum(c, values, _) if (values.length == 0): c;
+					case VPointer(_), VEnum(_, _, _), VArray(_, _, _, _), VMap(_, _, _, _, _), VBytes(_, _, _): "...";
+					default: dbg.eval.valueStr(v);
+				}].join(", ") + ")";
+				return {
+					name: name,
+					type: tstr,
+					value: str + pstr,
+					evaluateName: evalName ?? "#" + str,
+					variablesReference: allocValue(VValue(value, evalName)),
+					namedVariables: values.length
+				};
+			case VArray(_, len, _, _), VMap(_, len, _, _, _):
+				var str = dbg.eval.valueStr(value);
+				return {
+					name: name,
+					type: tstr,
+					value: str + pstr,
+					evaluateName: evalName ?? "#" + str,
+					variablesReference: len == 0 ? 0 : allocValue(VValue(value, evalName)),
+					indexedVariables: len
+				};
+			case VBytes(len, _, _):
+				switch (value.hint) {
+					case HReadBytes(t, _):
+						var str = dbg.eval.valueStr(value);
+						return {
+							name: name,
+							type: dbg.eval.typeStr(t),
+							value: str,
+							evaluateName: evalName ?? "#" + str,
+							variablesReference: 0
+						};
+					default:
+				}
+				if (len < 0) {
+					var str = dbg.eval.valueStr(value);
+					return {
+						name: name,
+						type: tstr,
+						value: str + pstr,
+						evaluateName: evalName ?? "#" + str,
+						variablesReference: 0
+					};
+				}
+				var str = tstr + ":" + len;
+				return {
+					name: name,
+					type: tstr,
+					value: str + pstr,
+					evaluateName: evalName ?? "#" + str,
+					variablesReference: allocValue(VValue(value, evalName)),
+					indexedVariables: (len + 15) >> 4
+				};
+			case VClosure(f, _, _):
+				var str = dbg.eval.funStr(f, value.hint == HPointer);
+				return {
+					name: name,
+					type: tstr,
+					value: str + pstr,
+					evaluateName: evalName ?? "#" + str,
+					variablesReference: allocValue(VValue(value, evalName)),
+					indexedVariables: 2
+				};
+			case VInlined(fields):
+				var str = dbg.eval.valueStr(value);
+				return {
+					name: name,
+					type: tstr,
+					value: str,
+					evaluateName: evalName ?? "#" + str,
+					variablesReference: fields.length == 0 ? 0 : allocValue(VValue(value, evalName)),
+					namedVariables: fields.length
+				};
+			case VMapPair(_, _):
+				var str = dbg.eval.valueStr(value);
+				return {
+					name: name,
+					type: tstr,
+					value: str + pstr,
+					evaluateName: evalName ?? "#" + str,
+					variablesReference: allocValue(VValue(value, evalName)),
+					namedVariables: 2
+				};
+			case VString(_, _):
+				if (value.hint == HNone)
+					value.hint = HNoEscape;
+			default:
+		}
+		var str = dbg.eval.valueStr(value);
+		return {name: name, type: tstr, value: str + pstr, evaluateName: evalName ?? "#" + str, variablesReference: 0};
+	}
+
+	function variablesRequest(request:DapRequest, args:VariablesArguments) {
+		var body:Dynamic = null;
+		var vref = varsValues.get(args.variablesReference) ?? throw new haxe.Exception("Unknown variables reference");
+		var vars:Array<Variable> = [];
+		body = {variables: vars};
+		switch (vref) {
+			case VScope(k):
+				dbg.currentStackFrame = k;
+				var vnames = dbg.getCurrentVars(true).concat(dbg.getCurrentVars(false));
+				for (v in vnames) {
+					try {
+						var value = dbg.getValue(v);
+						if (v == "$ret") v = "(return)";
+						vars.push(makeVar(v, value, v));
+					} catch (e:haxe.Exception) {
+						vars.push({
+							name: v,
+							value: e.message,
+							variablesReference: 0
+						});
+					}
+				}
+			case VValue(v, evalName), VObjFields(v, _, evalName):
+				switch (v.v) {
+					case VPointer(_):
+
+						var fields:Array<String>;
+						switch ([vref, v.t]) {
+							case [VObjFields(_, p, _), _]:
+								fields = [for (f in p.fields) if (f.name != "") f.name];
+							case [_, HObj(o)]:
+								var p = o.tsuper;
+								while (p != null)
+									switch (p) {
+										case HObj(o):
+											if (o.fields.length > 0)
+												vars.unshift({
+													name: o.name,
+													type: "",
+													value: "",
+													variablesReference: allocValue(VObjFields(v, o, evalName))
+												});
+											p = o.tsuper;
+										default:
+											break;
+									}
+								fields = [for (f in o.fields) if (f.name != "") f.name];
+							default:
+								fields = dbg.eval.getFields(v) ?? [];
+						}
+
+						for (f in fields) {
+							try {
+								var value = dbg.eval.readField(v, f);
+								vars.push(makeVar(f, value, evalName == null ? null : evalName + "." + f));
+							} catch (e:haxe.Exception) {
+								vars.push({
+									name: f,
+									value: e.message,
+									variablesReference: 0
+								});
+							}
+						}
+					case VArray(_, len, get, _):
+						var start = args.start == null ? 0 : args.start;
+						var count = args.count == null ? len - start : args.count;
+						for (i in start...start + count) {
+							try {
+								var value = get(i);
+								vars.push(makeVar("" + i, value, evalName == null ? null : evalName + "[" + i + "]"));
+							} catch (e:haxe.Exception) {
+								vars.push({
+									name: "" + i,
+									value: e.message,
+									variablesReference: 0
+								});
+							}
+						}
+					case VBytes(len, read, _):
+						var max = (len + 15) >> 4;
+						var start = args.start == null ? 0 : args.start;
+						var count = args.count == null ? max - start : args.count;
+
+						for (i in start...start + count) {
+							var p = i * 16;
+							var size = p + 16 > len ? len - p : 16;
+							var b = haxe.io.Bytes.alloc(size);
+							for (k in 0...size)
+								b.set(k, read(p + k));
+							vars.push({name: "" + p, value: "0x" + b.toHex().toUpperCase(), variablesReference: 0});
+						}
+					case VEnum(_, values, _):
+						for (i in 0...values.length)
+							try {
+								var value = values[i];
+								vars.push(makeVar("" + i, value, evalName == null ? null : evalName + ".$" + i));
+							} catch (e:haxe.Exception) {
+								vars.push({
+									name: "" + i,
+									value: e.message,
+									variablesReference: 0
+								});
+							}
+					case VMap(tkey, len, getKey, getValue, _):
+						var start = args.start == null ? 0 : args.start;
+						var count = args.count == null ? len - start : args.count;
+						if (len > 0) getKey(len - 1); // fetch all
+						for (i in start...start + count) {
+							try {
+								var key = getKey(i);
+								var value = getValue(i);
+								if (tkey == HDyn) {
+									vars.push(makeVar("" + i, new Value(VMapPair(key, value), tkey),
+										evalName == null ? null : evalName + ".$" + i));
+								} else
+									vars.push(makeVar(dbg.eval.valueStr(key), value,
+										evalName == null ? null : evalName + ".$" + i + ".$value"));
+							} catch (e:haxe.Exception) {
+								vars.push({
+									name: "" + i,
+									value: e.message,
+									variablesReference: 0
+								});
+							}
+						}
+					case VMapPair(key, value):
+						vars.push(makeVar("key", key, evalName == null ? null : evalName + ".$key"));
+						vars.push(makeVar("value", value, evalName == null ? null : evalName + ".$value"));
+					case VClosure(_, context, _):
+						if (context != null)
+							switch (context.t) {
+								case HEnum(e) if (StringTools.startsWith(e.name ?? "", "$")):
+									vars.push({
+										name: "Context",
+										value: "",
+										variablesReference: allocValue(VValue(context, ""))
+									});
+								default:
+									vars.push(makeVar("Context", context));
+							}
+						var stack = dbg.getClosureStack(v.v);
+						if (stack.length > 0)
+							vars.push({
+								name: "Stack",
+								value: "",
+								variablesReference: allocValue(VStack(stack))
+							});
+					case VInlined(fields):
+						for (f in fields)
+							try {
+								var value = dbg.eval.readField(v, f.name);
+								vars.push(makeVar(f.name, value, evalName == null ? null : evalName + "." + f.name));
+							} catch (e:haxe.Exception) {
+								vars.push({
+									name: f.name,
+									value: e.message,
+									variablesReference: 0
+								});
+							}
+					default:
+						vars.push({
+							name: "TODO",
+							value: dbg.eval.typeStr(v.t),
+							variablesReference: 0
+						});
+				}
+			case VStatics(cl):
+				for (f in dbg.getClassStatics(cl)) {
+					var v = dbg.getValue(cl + "." + f, true);
+					if (v == null || v.t.match(HFun(_))) continue;
+					vars.push(makeVar(f, v, cl + "." + f));
+				}
+			case VStack(stack):
+				for (i in 0...stack.length) {
+					var st = stack[i];
+					vars.push({
+						name: "" + i,
+						value: stackStr(st) + " (" + getFilePath(st.file) + ":" + st.line + ")",
+						variablesReference: 0
+					});
+				}
+			case VUnkownFile(_), VCompiledSource(_):
+				throw new haxe.Exception("assert");
+		}
+		client.respond(request, body);
+	}
+
+	function pauseRequest(request:DapRequest) {
+		client.respond(request);
+		if (dbg.stoppedThread != null) {
+			// already paused, stop all threads
+			for (tid in threads.keys())
+				if (tid != dbg.currentThread)
+					client.event("stopped", {reason: "paused", threadId: tid, allThreadsStopped: false});
+			return;
+		}
+		isPause = true;
+		safe(() -> handleWait(dbg.pause()));
+	}
+
+	/** Ends a launched program, or lets one it attached to go on, and then the adapter. **/
+	function disconnectRequest(request:DapRequest) {
+		shutdown();
+		client.respond(request);
+	}
+
+	function shutdown() {
+		disconnected = true;
+		if (building != null) building.terminate();
+		stopDebug();
+		if (proc != null) proc.abandon();
+		loop.stop();
+	}
+
+	function safe(f:Void->Void) {
+		try {
+			f();
+		} catch (e:haxe.Exception) {
+			errorMessage("***** ERRROR ***** " + e + haxe.CallStack.toString(haxe.CallStack.exceptionStack()));
+		}
+	}
+
+	function stepRequest(request:DapRequest, args:ThreadArguments, step:Void->WaitResult) {
+		client.respond(request);
+		setThread(args.threadId);
+		safe(() -> handleWait(step()));
+	}
+
+	function stepInRequest(request:DapRequest, args:ThreadArguments) {
+		var targetPos = args.targetId == null ? null : stepInTargetIds.get(args.targetId);
+		stepInTargetIds = [];
+		stepRequest(request, args,
+			function() return targetPos == null ? dbg.step(Into) : dbg.stepIntoTarget(targetPos));
+	}
+
+	function continueRequest(request:DapRequest) {
+		client.respond(request, {allThreadsContinued: true});
+		// resumed by the timer, which then waits
+		shouldRun = true;
+	}
+
+	function sourceRequest(request:DapRequest, args:SourceArguments) {
+		switch (varsValues.get(args.sourceReference)) {
+			case VCompiledSource(content):
+				client.respond(request, {content: content.toString(), mimeType: "text/x-haxe"});
+			case VUnkownFile(file):
+				client.respond(request, {content: "Unknown file " + file});
+			default:
+				throw new haxe.Exception("assert");
+		}
+	}
+
+	function loadedSourcesRequest(request:DapRequest) {
+		var sources:Array<Source> = [];
+		for (source in dbg.getLoadedSourceSnapshots()) {
+			var file = getFilePath(source.path),
+				stale = file != null && !sourceSnapshotMatches(file, source.sourceHash);
+			sources.push({
+				name: haxe.io.Path.withoutDirectory(source.path),
+				path: file == null ? null : (isWindows ? file.split("/").join("\\") : file),
+				sourceReference: file != null && !stale ? 0 : allocValue(VCompiledSource(source.content)),
+				origin: file == null ? "compiled source snapshot" : (stale ? staleSourceMessage(file) : null),
+				presentationHint: stale ? "deemphasize" : null
+			});
+		}
+		client.respond(request, {sources: sources});
+	}
+
+	function dapModules():Array<DebugModule> {
+		var result:Array<DebugModule> = [], index = 0;
+		for (info in dbg.getModules()) {
+			var primary = index++ == 0;
+			result.push({
+				id: info.id,
+				name: primary ? haxe.io.Path.withoutDirectory(programPath) : "HashLink module " + info.id,
+				path: primary ? programPath : null,
+				isOptimized: false,
+				isUserCode: true,
+				version: Std.string(info.revision),
+				symbolStatus: info.sourceSnapshots > 0
+					? "Debug symbols and compiled sources loaded" : "Debug symbols loaded",
+				addressRange: info.addressRange,
+				revision: info.revision,
+				activeRegions: info.activeRegions,
+				retiredRegions: info.retiredRegions,
+				sourceSnapshots: info.sourceSnapshots
+			});
+		}
+		return result;
+	}
+
+	function publishModuleEvents():Void {
+		var next:Map<String, String> = [];
+		for (item in dapModules()) {
+			var id = item.id,
+				state = item.version + ":" + item.activeRegions + ":" + item.retiredRegions + ":"
+					+ item.sourceSnapshots;
+			next.set(id, state);
+			var previous = reportedModuleStates.get(id);
+			if (previous == null) client.event("module", {reason: "new", module: item});
+			else if (previous != state) client.event("module", {reason: "changed", module: item});
+		}
+		for (id in reportedModuleStates.keys())
+			if (!next.exists(id)) client.event("module", {
+				reason: "removed",
+				module: {id: id, name: "HashLink module " + id}
+			});
+		reportedModuleStates = next;
+	}
+
+	function modulesRequest(request:DapRequest, args:ModulesArguments) {
+		var all = dapModules(), start = args.startModule == null ? 0 : args.startModule;
+		if (start < 0) start = 0;
+		if (start > all.length) start = all.length;
+		var count = args.moduleCount == null || args.moduleCount == 0 ? all.length - start : args.moduleCount;
+		if (count < 0) count = 0;
+		var end = start + count > all.length ? all.length : start + count;
+		client.respond(request, {modules: all.slice(start, end), totalModules: all.length});
+	}
+
+	static var KEYWORDS = [for (k in [
+		// ref: haxe/src/core/ast.ml/s_keyword, without null/true/false/this
+		"function", "class", "static", "var", "if", "else", "while", "do", "for", "break", "return", "continue",
+		"extends", "implements", "import", "switch", "case", "default",
+		"private", "public", "try", "catch", "new", "throw", "extern", "enum", "in", "interface", "untyped", "cast",
+		"override", "typedef", "dynamic", "package", "inline",
+		"using", "abstract", "macro", "final", "operator", "overload",
+		]) k => true];
+
+	function evaluateRequest(request:DapRequest, args:EvaluateArguments) {
+		var body:Dynamic = null;
+		dbg.currentStackFrame = args.frameId ?? 0;
+		try {
+			// ?ident => hover on optional param (most likely)
+			if (~/^\?[A-Za-z0-9_]+$/.match(args.expression))
+				args.expression = args.expression.substr(1);
+			if (KEYWORDS.exists(args.expression)) {
+				// Do nothing
+			} else if (args.expression.charCodeAt(0) == '@'.code) {
+				// Advanced commands based on address
+				switch (args.expression.charCodeAt(1)) {
+					case ':'.code:
+					// skip metadata hover, such as @:privateAccess
+					case 'd'.code:
+						// @d + ptr: try to evaluate pointer as Dynamic value
+						var p = new Pointer(Value.parseInt64(args.expression.substr(2)));
+						var value = dbg.eval.convertVal(p, HDyn);
+						value.hint = HPointer;
+						var v = makeVar("", value);
+						body = {
+							result: v.value,
+							type: v.type,
+							variablesReference: v.variablesReference,
+							namedVariables: v.namedVariables,
+							indexedVariables: v.indexedVariables
+						};
+					case 'f'.code:
+						// @f + ptr: try to evaluate pointer as FunRepr
+						var p = new Pointer(Value.parseInt64(args.expression.substr(2)));
+						var index = dbg.functionFromAddr(p);
+						body = {
+							result: dbg.eval.funStr(index == null ? FUnknown(p) : FIndex(index, p), true),
+							variablesReference: 0
+						};
+					default:
+				}
+			} else if (args.expression.charCodeAt(0) == '#'.code) {
+				// Fake evalName for Copy value request
+				body = {
+					result: args.expression.substr(1),
+					variablesReference: 0
+				};
+			} else {
+				var value = dbg.getValue(args.expression);
+				var ext = Value.extractHint(args.expression);
+				var v = makeVar(ext.expr, value, ext.expr);
+				body = {
+					result: v.value,
+					type: v.type,
+					variablesReference: v.variablesReference,
+					namedVariables: v.namedVariables,
+					indexedVariables: v.indexedVariables
+				};
+			}
+		} catch (e:haxe.Exception) {
+			body = {
+				result: e.message,
+				variablesReference: 0
+			};
+		}
+		client.respond(request, body);
+	}
+
+	function setVariableRequest(request:DapRequest, args:SetVariableArguments) {
+		try {
+			var value = switch (varsValues.get(args.variablesReference)) {
+				case VScope(k):
+					// a local can be kept in a register as well as in memory
+					dbg.currentStackFrame = k;
+					dbg.setValue(args.name, args.value);
+				default:
+					var ptr = getVarAddress(args.variablesReference, args.name);
+					if (ptr == null) throw new haxe.Exception("Can't get address for " + args.name);
+					var value = dbg.eval.eval(args.value);
+					if (value != null) dbg.eval.setPtr(ptr, value);
+					value;
+			}
+			if (value == null) throw new haxe.Exception("Can't evaluate " + args.value);
+			client.respond(request, makeVar(args.name, value));
+		} catch (e:haxe.Exception) {
+			failRequest(request, e.message);
+		}
+	}
+
+	function setFunctionBreakPointsRequest(request:DapRequest, args:SetFunctionBreakpointsArguments) {
+		var forcePaused = dbg.stoppedThread == null;
+		if (forcePaused) safe(() -> dbg.pause());
+		dbg.clearFunctionBreakpoints();
+		var breakpoints:Array<Breakpoint> = [];
+		for (requested in args.breakpoints) {
+			var result = dbg.addFunctionBreakpoint(requested.name, requested.condition);
+			breakpoints.push({verified: result.verified, message: result.message});
+		}
+		client.respond(request, {breakpoints: breakpoints});
+		if (forcePaused) shouldRun = true;
+	}
+
+	function setDataBreakpointsRequest(request:DapRequest, args:SetDataBreakpointsArguments) {
+		var current = activeDataBreakpoints.copy();
+		var results:Array<Breakpoint> = [];
+		for (a in args.breakpoints) {
+			if (a.dataId == null) {
+				results.push({verified: false, message: "Missing data breakpoint identifier"});
+				continue;
+			}
+			var handle = dataBreakpointHandles.get(a.dataId);
+			if (handle == null) {
+				results.push({verified: false, message: "Data breakpoint identifier is no longer valid"});
+				continue;
+			}
+			var alreadyActive = false;
+			for (active in current) {
+				if (active.handle.id == handle.id) {
+					current.remove(active);
+					alreadyActive = true;
+					break;
+				}
+			}
+			if (alreadyActive) {
+				results.push({verified: true});
+				continue;
+			}
+			try {
+				var watch = dbg.watch(handle.address);
+				activeDataBreakpoints.push({handle: handle, watch: watch});
+				results.push({verified: true});
+			} catch (e:haxe.Exception) {
+				errorMessage(e.message);
+				results.push({verified: false, message: e.message});
+			}
+		}
+		for (active in current) {
+			activeDataBreakpoints.remove(active);
+			dbg.unwatch(active.watch.addr);
+		}
+		client.respond(request, {breakpoints: results});
+	}
+
+	function getVarAddress(varRef:Int, name:String):Null<Debugger.Address> {
+		var ref = varsValues.get(varRef);
+		if (ref == null)
+			return null;
+		var addr = switch (ref) {
+			case VScope(k):
+				dbg.currentStackFrame = k;
+				return dbg.getRef(name);
+			case VValue(v, _) | VObjFields(v, _, _):
+				if (v.v.match(VArray(_, _, _, _)))
+					dbg.eval.readArrayAddress(v, Std.parseInt(name) ?? -1);
+				else
+					dbg.eval.readFieldAddress(v, name);
+			case VStatics(cl):
+				var value = dbg.getValue(cl, true);
+				if (value == null) return null;
+				dbg.eval.readFieldAddress(value, name);
+			default:
+				return null;
+		}
+		return switch (addr) {
+			case AAddr(ptr, t): {ptr: ptr, t: t};
+			default: null;
+		};
+	}
+
+	function dataBreakpointInfoRequest(request:DapRequest, args:DataBreakpointInfoArguments) {
+		var body:Dynamic = null;
+		try {
+			var ptr = getVarAddress(args.variablesReference ?? 0, args.name);
+			if (ptr != null) {
+				var ownerThread:Null<Int> = null;
+				var ownerFrame:Null<Pointer> = null;
+				var desc = switch (varsValues.get(args.variablesReference ?? 0)) {
+					case VScope(frame):
+						ownerThread = dbg.currentThread;
+						ownerFrame = dbg.getStackFrame(frame).ebp;
+						"local " + args.name;
+					case VValue(v, _) if (v.v.match(VArray(_, _, _, _))): "[" + args.name + "]";
+					default: "field " + args.name;
+				}
+				body = {
+					dataId: allocDataBreakpoint(ptr, ownerThread, ownerFrame),
+					description: "Write " + desc + ":" + ptr.ptr.toString(),
+					accessTypes: ["write"]
+				};
+			}
+		} catch (e:haxe.Exception) {
+			body = {
+				dataId: null,
+				description: e.message
+			};
+		}
+		client.respond(request, body);
+	}
+
+	function stepInTargetsRequest(request:DapRequest, args:FrameArguments) {
+		stepInTargetIds = [];
+		var targets:Array<StepInTarget> = [];
+		for (target in dbg.getStepInTargets(args.frameId)) {
+			var id = nextStepInTargetId++;
+			stepInTargetIds.set(id, target.pos);
+			targets.push({id: id, label: target.label});
+		}
+		client.respond(request, {targets: targets});
+	}
+
+	function errorMessage(msg:String) {
+		output(msg + "\n", "stderr");
+	}
+}

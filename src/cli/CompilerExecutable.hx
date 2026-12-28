@@ -8,6 +8,7 @@ import cli.ffi.AuditMain;
 import cli.ffi.CheckMain;
 import cli.ffi.ImportMain;
 import cli.ffi.ProjectMain;
+import editor.debug.DebugAdapterMain;
 import editor.lsp.LspMain;
 import haxe.io.Path;
 import platform.ProcessStatus;
@@ -20,6 +21,7 @@ import project.Sdk;
  *   haxeon-aot cli ARGUMENTS  the CLI (`cli.Cli`), which the `haxeon` launcher runs (native/haxeon_main.c)
  *   haxeon-aot serve STATE    a compile server (`cli.CompilerServer`), as `hl worker.hl STATE`
  *   haxeon-aot lsp            the language server on standard input and output (`LspMain`), as `haxeon lsp`
+ *   haxeon-aot debug-adapter  the debug adapter on standard input and output (`DebugAdapterMain`), as `haxeon debug-adapter`
  *   haxeon-aot lint ...       the lint rules that need the compiler's analysis (`LintMain`), as `haxeon lint` runs them
  *   haxeon-aot ffi-import ... the C and C++ header importer (`ImportMain`), as `haxeon ffi import`
  *   haxeon-aot ffi-audit ...  the cross-target C ABI auditor (`AuditMain`), as `haxeon ffi audit`
@@ -46,6 +48,8 @@ class CompilerExecutable {
 				cli.CompilerServer.run(arguments.slice(1));
 			case "lsp":
 				Sys.exit(LspMain.run(arguments.slice(1)));
+			case "debug-adapter":
+				Sys.exit(DebugAdapterMain.run(arguments.slice(1)));
 			case "lint":
 				Sys.exit(LintMain.run(arguments.slice(1)));
 			case "ffi-import":

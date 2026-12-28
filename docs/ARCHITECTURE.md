@@ -92,6 +92,7 @@ Entry points under `src/`:
 |---|---|
 | `compiler/driver/SimpleMain.hx` | The command-line compiler that produces a complete HashLink module. The test driver compiles its program cases with it. |
 | `editor/lsp/LspMain.hx` | The Language Server Protocol server, over stdio. |
+| `editor/debug/DebugAdapterMain.hx` | The Debug Adapter Protocol server, over stdio. |
 | `editor/EditorServiceMain.hx` | A JSON-lines language service for a Pragtical host process. |
 | `cli/ffi/ImportMain.hx` | The C and C++ header importer, which writes HXI. |
 | `cli/ffi/AuditMain.hx` | The cross-target C ABI auditor. |
@@ -114,7 +115,7 @@ starts the LSP server, `editor/` imports nothing of `cli/`). `profiler/` uses on
 | `build/` | Project builds (`ProjectBuild`), build plans and the artifact cache, the client of the compiler worker, and the native CMake build. |
 | `workspace/` | The files of a workspace and the projects that own them, for lint and the editor: source discovery, `ProjectWorkspace`. |
 | `lint/` | The lint rules and `haxeon lint` (`LintCommand`). |
-| `editor/` | Editor adapters: the JSON-lines protocol, and the LSP server's pieces (`lsp/`). |
+| `editor/` | Editor adapters: the JSON-lines protocol, the LSP server's pieces (`lsp/`), and the debugger with its DAP server (`debug/`). |
 | `cli/` | The project CLI (`Cli`), the live host, the Android build and patch commands, the FFI tools (`ffi/`), the heap inspector, and `cli/dev`: the `haxeon dev` commands for this checkout, with the build and bootstrap workflow (`cli.dev.BuildMain`). |
 | `profiler/` | The profiler session: capture decoding, symbolization and aggregation, and its view (`ProfilerService`, `ProfilerViewModel`). |
 

@@ -179,7 +179,7 @@ NUL-terminated strings, then each length).
   3.67 MB to 3.36 MB with local indices.
 - Load: starting the compiler (load, link, JIT) takes 4.517 G instructions against 4.367 G (+3.4%); stored sections take
   4.496 G, so LZ4 costs about 21 M. Wall 0.94 s against 0.90 s.
-- The static link of the file takes 1.1 s on node (the debugger) and well under a second on HashLink.
+- The static link of the file took 1.1 s on node (where the debugger then ran) and well under a second on HashLink.
 
 ## 2. Loader
 
@@ -415,7 +415,7 @@ None of these can come from a correct compiler. The compiler-side linker (see 5)
 |---|---|
 | VM loader (`code.c`, `main.c`, `hlruntime.c`) | `hl_code_link` for HLB 9. The dense reader stays |
 | JIT, `module.c`, `debugger.c`, `prof.c`, hlprof, `jit_gdb.c` | None: they read the linked `hl_code`. Function names come from keys |
-| hashlink-debugger (`hld/Module.hx`) | Reads the `.hl` file itself (`format.hl.Reader`), and a runtime module's bytes through `debug_hlb`. Done in slice 2: `Module.load` links an HLB 9 file with `HlStaticLink` (it imports only `haxe`, so it runs on JavaScript) and reads the dense module, with identities, spans and snapshots |
+| The debugger (`src/editor/debug/Module.hx`) | Reads the `.hl` file itself (`editor.debug.bytecode.Reader`), and a runtime module's bytes through `debug_hlb`. Done in slice 2: `Module.load` links an HLB 9 file with `HlStaticLink` and reads the dense module, with identities, spans and snapshots |
 | HLD3 protocol, DAP | Unchanged fields. The findex is the runtime's, and the stable id is minted by the loader |
 | Patch loader (`hlpatch.c`) | HLP 14 (see 4) |
 | AOT (`CImage`, `CModule`, `native/aot/hlc_main.c`) | Gets its indices from a compiler-side link (`HlStaticLink`: the loader's algorithm in Haxe, one pass in a cold build) and keeps writing a dense image. Slice 2 leaves it on the dense module the lowering still makes; it moves to the static link when that module goes (slice 3) |

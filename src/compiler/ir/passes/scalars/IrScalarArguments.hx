@@ -1,6 +1,5 @@
 package compiler.ir.passes.scalars;
 
-import compiler.core.Maps;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrPosition;

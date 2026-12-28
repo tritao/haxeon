@@ -31,6 +31,15 @@ The schema is `NAME.schema.hxon` beside `NAME.hxon`, else the nearest one in the
 any `*.schema.hxon`, or the `input` of a manifest's `[[generate]]`. Units and functions belong to the host, so a value
 that depends on them is not judged. A document without a schema has only its syntax and `#id`s checked.
 
+## debug-adapter
+
+`haxeon debug-adapter` debugs a project's program with the Debug Adapter Protocol, over standard input and output. The VS Code
+extension starts it with the `haxeon` that `haxeon.server.path` names; another editor's DAP client can start it the same way.
+
+It answers `launch`, which runs the project with `haxeon run` and the debugger waiting, and `attach`, to a program started with
+`haxeon run --debug-port PORT`. The guide in `extensions/vscode/README.md` describes both. It runs on x64 Linux,
+Windows and Intel macOS, and debugs programs on the VM, not executables built ahead of time.
+
 ## ffi
 
 ### import

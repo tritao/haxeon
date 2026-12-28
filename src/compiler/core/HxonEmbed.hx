@@ -9,8 +9,6 @@ import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import haxe.io.Path;
 
-using compiler.core.StockArrays;
-
 /** One file of an embedded document: its path from the directory of the source that embeds it, and its text. */
 typedef HxonEmbedFile = {
 	final name:String;

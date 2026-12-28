@@ -121,9 +121,10 @@ function main() {
 		fail('the script printed: $output');
 
 	// The tools that carry the compiler, which a release runs as roles of its compiler's program.
-	println("== haxeon lint (a typed rule), haxeon lsp, haxeon ffi audit, and haxeon dev's refusal");
+	println("== haxeon lint (a typed rule), haxeon lsp, haxeon debug-adapter, haxeon ffi audit, and haxeon dev's refusal");
 	must("haxeon lint --only unbound-local", haxeon, ["lint", "--only", "unbound-local", "src/Main.hx"], console);
 	checkLsp(haxeon, console);
+	checkDebugAdapter(haxeon, console);
 	if (onPath("clang")) {
 		var header = join([projects, "point.h"]);
 		Files.writeText(header,
@@ -303,36 +304,51 @@ function appRound(root:String, haxeon:String, projects:String):Void {
 		fail('NativeKit was built in $trees trees of the native cache, not one');
 }
 
-/** Verifies `haxeon lsp` starts, answers an LSP `initialize` request with server capabilities, and exits cleanly. */
-function checkLsp(haxeon:String, cwd:String):Void {
-	var process = switch Command(haxeon).args(["lsp"]).directory(cwd).stdin(Pipe).stdout(Pipe).stderr(Pipe).group()
+/** Starts `haxeon ROLE`, sends it `messages` in the framing LSP and DAP share, and returns what it answered once it ended. */
+function converse(haxeon:String, role:String, messages:Array<String>, cwd:String) {
+	var process = switch Command(haxeon).args([role]).directory(cwd).stdin(Pipe).stdout(Pipe).stderr(Pipe).group()
 		.spawn() {
 			case Ok(child): child;
 			case Err(error):
-				smokeFail('haxeon lsp could not be started: ${error.describe()}');
+				smokeFail('haxeon $role could not be started: ${error.describe()}');
 		};
-	function frame(payload:String):String
-		return 'Content-Length: ${payload.byteLength()}\r\n\r\n$payload';
-	var init =
-		'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}';
-	var shutdown = '{"jsonrpc":"2.0","id":2,"method":"shutdown","params":null}';
-	var exitNotification = '{"jsonrpc":"2.0","method":"exit","params":null}';
 	var input = process.stdin;
 	if (input != null) {
-		input.writeText(frame(init) + frame(shutdown) + frame(exitNotification)).unwrap();
+		input.writeText([for (message in messages) 'Content-Length: ${message.byteLength()}\r\n\r\n$message'].join(""))
+			.unwrap();
 		input.close();
 	}
 	var finished = switch process.waitForOutput(60) {
 		case Ok(result): result;
 		case Err(error):
 			process.close();
-			smokeFail('haxeon lsp did not finish cleanly: ${error.describe()}');
+			smokeFail('haxeon $role did not finish cleanly: ${error.describe()}');
 	};
 	process.close();
+	return finished;
+}
+
+/** Verifies `haxeon lsp` starts, answers an LSP `initialize` request with server capabilities, and exits cleanly. */
+function checkLsp(haxeon:String, cwd:String):Void {
+	var finished = converse(haxeon, "lsp", [
+		'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}',
+		'{"jsonrpc":"2.0","id":2,"method":"shutdown","params":null}', '{"jsonrpc":"2.0","method":"exit","params":null}'
+	], cwd);
 	var status = code(finished.status);
 	var out = finished.stdout.toString();
 	if (status != 0 || out.indexOf('"capabilities"') < 0)
 		fail('haxeon lsp failed (status $status): $out${finished.stderr.toString()}');
+}
+
+/** `haxeon debug-adapter` answers `initialize` and ends when the client disconnects. */
+function checkDebugAdapter(haxeon:String, cwd:String):Void {
+	var requests = [
+		'{"seq":1,"type":"request","command":"initialize","arguments":{"adapterID":"haxeon"}}',
+		'{"seq":2,"type":"request","command":"disconnect","arguments":{}}'
+	];
+	var finished = converse(haxeon, "debug-adapter", requests, cwd);
+	if (code(finished.status) != 0 || finished.stdout.toString().indexOf('"supportsConfigurationDoneRequest"') < 0)
+		fail('haxeon debug-adapter failed: ${finished.stdout.toString()}${finished.stderr.toString()}');
 }
 
 /** Creates a console project in `directory`, adds `dependency` and writes its Main.hx. */
