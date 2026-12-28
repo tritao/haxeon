@@ -622,42 +622,68 @@ class SessionState {
 
 	/**
 	 * Drops what this state, a build's that is about to be taken, keeps of the modules `previous`, the state it was made from, had
-	 * removed (`Compiler.removeModule`): nothing asks for it again, so no sweep of what builds use would find it. What is
-	 * numbered by name for the session or the process (facts, symbols, types, function keys) stays, as other records hold the
-	 * numbers. Not for a session that can return to a published state holding the modules.
+	 * removed (`Compiler.removeModule`): nothing asks for it again, so no sweep of what builds use would find it. What another
+	 * module declares now, as a type moved to it does, stays, and so does what is numbered by name for the session or the process
+	 * (facts, symbols, types, function keys), as other records hold the numbers (`compiler.driver.CompilerSession.outgrown`). Not
+	 * for a session that can return to a published state holding the modules.
 	 */
 	public function forgetRemovedModules(previous:SessionState):Void {
-		var hashLink = sessionScope.hlFunctions;
+		var gone:Map<String, Bool> = [], units:Map<String, IrSymbol> = [], any = false;
 		for (name => removed in previous.removedModules) {
 			if (modules.exists(name))
 				continue;
-			var canonical = previous.canonicalOf(name), declared:Array<String> = [];
-			if (canonical != null) {
-				for (decl in canonical.classes)
-					declared.push(decl.name);
-				for (decl in canonical.interfaces)
-					declared.push(decl.name);
-				for (decl in canonical.enums)
-					declared.push(decl.name);
-				for (decl in canonical.abstracts)
-					declared.push(decl.name);
-				for (decl in canonical.aliases)
-					declared.push(decl.name);
-			}
+			any = true;
+			var canonical = previous.canonicalOf(name), declared = canonical == null ? [] : declaredTypes(canonical);
 			declarationFacts.forgetModule(name, declared);
+			sessionScope.moduleGraphFacts.forget(inputs.moduleId(name));
 			for (type in declared)
-				types.forget(type);
-			for (_ => unit in removed.units.all) {
+				gone.set(type, true);
+			for (unitName => unit in removed.units.all) {
 				var fn = unit.ir;
-				if (fn == null)
-					continue;
-				var key = fn.symbol.functionKey();
-				sessionScope.unitIrFacts.forget(key);
-				sessionScope.demandEdges.forget(key);
-				hashLink.natives.forget(key);
-				hashLink.sharedCalls.forget(key);
+				if (fn != null)
+					units.set(unitName, fn.symbol);
 			}
 		}
+		if (!any)
+			return;
+		for (name => module in modules) {
+			var canonical = canonicalOf(name);
+			if (canonical != null)
+				for (type in declaredTypes(canonical))
+					gone.remove(type);
+			for (unit in module.units.all.keys())
+				units.remove(unit);
+		}
+		for (type in gone.keys()) {
+			types.forget(type);
+			loweringFacts.forget(type);
+			irObjects.forget(IrSymbol.of(type).id);
+		}
+		var hashLink = sessionScope.hlFunctions;
+		for (symbol in units) {
+			var key = symbol.functionKey();
+			sessionScope.unitIrFacts.forget(key);
+			sessionScope.demandEdges.forget(key);
+			hashLink.natives.forget(key);
+			hashLink.sharedCalls.forget(key);
+			// A kind's sweep looks for memos no build uses only once the kind gained a key, which a deletion gives none.
+			irGeneration.forget(symbol.id);
+			staticReferences.forget(symbol.id);
+		}
+	}
+
+	/** The names of the types `canonical` declares. */
+	static function declaredTypes(canonical:CanonicalModule):Array<String> {
+		var names = [for (decl in canonical.classes) decl.name];
+		for (decl in canonical.interfaces)
+			names.push(decl.name);
+		for (decl in canonical.enums)
+			names.push(decl.name);
+		for (decl in canonical.abstracts)
+			names.push(decl.name);
+		for (decl in canonical.aliases)
+			names.push(decl.name);
+		return names;
 	}
 
 	/** Whether two lists hold the same typed fields, in order: a typed field is never changed once made. */

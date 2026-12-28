@@ -104,7 +104,7 @@
 		"module_add_delete_live_growth_blocks": {
 			"value": 2944,
 			"tolerance": 0.1,
-			"why": "As module_add_delete_live_growth_bytes, in live blocks, which do not rise and fall: runs agree to about ten. It is not zero: a session keeps about 490 blocks of each deleted module (names, symbols and type ids, which it numbers once and never reuses), against about 2960 for one that stays in the program, and must not keep more."
+			"why": "As module_add_delete_live_growth_bytes, in live blocks, which do not rise and fall: runs agree to about ten. It is not zero: a session keeps about 490 blocks of each deleted module (names, symbols and type ids, which it numbers once and never reuses), against about 2960 for one that stays in the program, and must not keep more. They go when the server, at a pause, ends and is replaced from its store (CompilerSession.outgrown), which these six cycles are too few for; tests/integration/test-compiler-server.sh checks that a replaced server keeps none."
 		}
 	}
 }

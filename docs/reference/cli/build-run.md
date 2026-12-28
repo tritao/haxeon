@@ -81,7 +81,9 @@ On Linux, macOS and Windows, host and `wasm32` builds reuse a private compiler w
 CLI invocations. Small source edits retain semantic compiler state; changes to the
 source manifest, roots, defines, or FFI configuration reset it. Workers are keyed by the compiler build,
 project root, build root, output path, and backend target. Workers exit after
-`HAXEON_COMPILER_IDLE_SECONDS` (default 90) without a request. Every build root
+`HAXEON_COMPILER_IDLE_SECONDS` (default 90) without a request. A worker that has seen many modules deleted or renamed
+also exits at a pause between builds, and the next build starts a new one from the build cache; a live session keeps its
+worker. Every build root
 shares one per-user session directory (`$XDG_CACHE_HOME/haxeon/compiler`,
 `%LOCALAPPDATA%\haxeon\compiler` on Windows, or `HAXEON_COMPILER_SESSION_DIR`) holding worker programs, connection metadata, and
 logs, so the resident limits below apply to the whole machine. Compiler activity removes dead connection

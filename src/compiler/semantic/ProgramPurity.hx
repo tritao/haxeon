@@ -273,13 +273,17 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		return keys;
 	}
 
-	/** Sorted names of the answers kept for what the program no longer declares, pure ones then never-returning ones. */
+	/**
+	 * Sorted names of the answers kept for what the program no longer declares, pure ones then never-returning ones; without those
+	 * nothing read, for a store that leaves out the facts nothing names (`DeclarationFacts.leavesOut`).
+	 */
 	public function sortedOutsideKeys():{pure:Array<String>, noReturn:Array<String>} {
 		var current = answersKind.value(0);
 		if (current == null)
 			return {pure: [], noReturn: []};
-		var pureKeys = [for (key in current.outsidePure.keys()) key],
-			noReturnKeys = [for (key in current.outsideNoReturn.keys()) key];
+		var pureKeys = [for (key in current.outsidePure.keys()) if (!facts.leavesOut(FactAspect.Purity, key)) key],
+			noReturnKeys =
+				[for (key in current.outsideNoReturn.keys()) if (!facts.leavesOut(FactAspect.NoReturn, key)) key];
 		pureKeys.sort(Reflect.compare);
 		noReturnKeys.sort(Reflect.compare);
 		return {pure: pureKeys, noReturn: noReturnKeys};

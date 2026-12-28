@@ -834,6 +834,14 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		usedAt = revision;
 	}
 
+	override function eachRead(visit:(Int) -> Void):Void {
+		ensureLoaded();
+		for (slot in 0...given)
+			if (keys[slot] >= 0 && verifiedAt[slot] != 0)
+				for (position in 0...readsMade(slot))
+					visit(readMade(slot, position));
+	}
+
 	/** What the memos of the keys `include` takes read. */
 	public function readsOfKeys(include:(Int) -> Bool):Map<Int, Bool> {
 		ensureLoaded();
@@ -1142,6 +1150,13 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			return kindName + "(a dropped key)";
 		var key = keys[slot];
 		return kindName + "(" + (keyName == null ? Std.string(key) : keyName(key)) + ")";
+	}
+
+	/** Drops `key`'s memo, if it has one, for a key whose subject left the session: no build asks for it again under that identity. */
+	public function forget(key:Int):Void {
+		var slot = slotOf(key);
+		if (slot >= 0)
+			drop(slot);
 	}
 
 	/**

@@ -325,7 +325,103 @@ with tempfile.TemporaryDirectory(prefix='haxeon-compiler-server-') as directory:
         run(19, 'job.hl')
         left = set(p.name for p in states.glob('*.json')) - started
         assert not left, f'a build with CI set left a worker: {left}'
-        print('PASS: compiler worker reuse, retirement limits, error recovery, suggestion isolation, sidecars, disconnect cancellation, restart, one-shot server, and compiled one-shot fallback')
+        # Modules added and deleted under names of their own, as in a long session of an editor or a watch. What names them stays
+        # numbered in the worker, so once most of what it names is gone it ends at a pause, and the next one starts from its store as
+        # if they had never been: the live heap after a build is the same however many modules went before.
+        churned = root / 'churn'
+        churned.mkdir()
+        entry = churned / 'Main.hx'
+        store = root / 'churn-store'
+        def program(module=None, value=1):
+            entry.write_text('class Main { public static function main():Int return ' + str(value)
+                             + (f' + {module}.run(3)' if module else '') + '; }\n')
+        def module(name):
+            types = ''.join(f'class {name}Part{part} {{ var held:Int; public function new(held:Int) this.held = held; '
+                            f'public function sum(depth:Int):Int return depth <= 0 ? {part} : held + sum(depth - 1); '
+                            f'public function twice(by:Int):Int return sum(by) + sum(by + {part}); }}\n' for part in range(12))
+            (churned / f'{name}.hx').write_text(types + f'class {name} {{ public static function run(by:Int):Int return '
+                + ' + '.join(f'new {name}Part{part}(by).twice(by)' for part in range(12)) + '; }\n')
+
+        class Churn:
+            """A worker with a short pause, its log, and the live heap its census reports after each build."""
+            def __init__(self, label, live=False):
+                self.label, self.live, self.state, self.log = label, live, root / (label + '.json'), root / (label + '.log')
+                programs = list(states.glob('*.hl'))
+                command = [str(hashlink / 'hl'), str(programs[0])] if programs else [str(hashlink / 'haxeon-aot'), 'serve']
+                settings = dict(env, HAXEON_COMPILER_PAUSE_SECONDS='2', HAXEON_COMPILER_DEAD_NAMES='300',
+                                HAXEON_PEAK_CENSUS='request-done', HL_GC_CENSUS_PAGES_ONLY='1', HAXEON_IR_THREADS='4',
+                                HAXEON_SECTION_THREADS='4')
+                with self.log.open('w') as log:
+                    self.process = subprocess.Popen(command + [str(self.state)], env=settings, stdin=subprocess.DEVNULL,
+                                                    stdout=log, stderr=subprocess.STDOUT)
+                deadline = time.monotonic() + 30
+                while not self.state.exists() and self.process.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                assert self.state.exists(), f'{label}: the worker did not start: {self.log.read_text()}'
+                self.descriptor = json.loads(self.state.read_text())
+            def build(self):
+                arguments = ['--target=hl', '--entry=Main', '--root=' + str(churned), '--output=' + str(churned / 'main.hl'),
+                             '--build-cache=' + str(store), '--verbosity=detailed'] + (['--live'] if self.live else [])
+                arguments += [str(path) for path in sorted(churned.glob('*.hx'))]
+                with socket.create_connection(('127.0.0.1', self.descriptor['port']), timeout=120) as client:
+                    body = json.dumps({'token': self.descriptor['token'], 'arguments': arguments}).encode()
+                    client.sendall(struct.pack('<i', len(body)) + body)
+                    with client.makefile() as responses:
+                        output = [json.loads(line) for line in responses]
+                assert output[-1]['status'] == 0, output
+                return int(re.search(r'compiler: \d+ ms, (\d+) functions retyped',
+                                     '\n'.join(response.get('message', '') for response in output))[1])
+            def heaps(self):
+                found = re.findall(r'^census request-done total .* live ([\d.]+) MB .* live blocks (\d+)$', self.log.read_text(), re.M)
+                return [(int(blocks), float(size)) for size, blocks in found]
+            def churn(self, first, count):
+                for number in range(first, first + count):
+                    module(f'Churned{number}')
+                    program(f'Churned{number}')
+                    self.build()
+                    (churned / f'Churned{number}.hx').unlink()
+                    program()
+                    self.build()
+            def retired(self, seconds):
+                try:
+                    return self.process.wait(timeout=seconds) == 0
+                except subprocess.TimeoutExpired:
+                    return False
+
+        cycles, settled, retyped = 8, [], []
+        for generation in range(4):
+            program()
+            session = Churn(f'churn-{generation}')
+            try:
+                retyped.append(session.build())
+                # The first pause: a worker just started has nothing to end for.
+                assert not session.retired(3), f'a worker ended before anything was deleted: {session.log.read_text()}'
+                session.churn(generation * cycles, cycles)
+                assert session.retired(30), f'the worker kept the names of {cycles} deleted modules: {session.log.read_text()}'
+                assert not session.state.exists(), 'a worker that ended left its rendezvous'
+                settled.append(session.heaps()[0])
+            finally:
+                stop(session.state)
+                session.process.wait(timeout=30)
+        # The first worker had no store. Every other starts from one, after 8, 16 and 24 deleted modules.
+        assert retyped[0] > 0 and retyped[1:] == [0, 0, 0], f'a worker that replaced another typed functions again: {retyped}'
+        blocks, sizes = [heap[0] for heap in settled[1:]], [heap[1] for heap in settled[1:]]
+        assert max(blocks) - min(blocks) <= 2 * cycles, f'deleted modules left live blocks behind: {settled}'
+        assert max(sizes) - min(sizes) <= 0.2, f'deleted modules left live memory behind: {settled}'
+        assert not any(b'Churned1Part' in segment.read_bytes() for segment in store.rglob('*.segment')), \
+            'the store names a module deleted long before'
+        print(f'live heap of a worker (blocks, MB) after {cycles}, {2 * cycles} and {3 * cycles} deleted modules: {settled[1:]}')
+        # The identities a live worker published are a running program's: however much is deleted, it stays.
+        program()
+        session = Churn('churn-live', live=True)
+        try:
+            session.build()
+            session.churn(100, cycles)
+            assert not session.retired(6), f'a live worker ended: {session.log.read_text()}'
+        finally:
+            stop(session.state)
+            session.process.wait(timeout=30)
+        print('PASS: compiler worker reuse, retirement limits, module churn, error recovery, suggestion isolation, sidecars, disconnect cancellation, restart, one-shot server, and compiled one-shot fallback')
     finally:
         for state in states.glob('*.json'):
             stop(state)

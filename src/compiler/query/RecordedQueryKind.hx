@@ -177,6 +177,9 @@ class RecordedQueryKind extends QueryKindBase {
 		return false;
 	}
 
+	override function eachRead(visit:(Int) -> Void):Void
+		forEachResult((_, held) -> for (read in held.reads) visit(read));
+
 	/**
 	 * The keys a store's segment holds results of, in order: every key with a result for a whole store (`since` 0), else every key
 	 * written, dropped or undone after revision `since`, whose result a segment writes, or writes as dropped.

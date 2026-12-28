@@ -136,6 +136,17 @@ class QueryKindBase {
 	public function sweep(since:Int):Int
 		return 0;
 
+	/** Gives `visit` every read (`QueryRead`) the kind's memos or results hold, for `QueryDatabase.forgetUnread`. */
+	@:allow(compiler.query.QueryDatabase)
+	function eachRead(visit:(Int) -> Void):Void {}
+
+	/**
+	 * Lets go of the keys no memo of the database reads, before the last store its process writes (`QueryDatabase.forgetUnread`): the
+	 * store would name them to the process that replaces this one, and that one to the next.
+	 */
+	@:allow(compiler.query.QueryDatabase)
+	function forgetUnread(database:QueryDatabase):Void {}
+
 	/** Drops the memos computed after revision `since`: a rollback undid results they may have read (`QueryDatabase.rollBack`). Returns whether any memo was dropped. */
 	@:allow(compiler.query.QueryDatabase)
 	function forgetComputedAfter(since:Int):Bool
@@ -672,6 +683,12 @@ class QueryKind<V> extends QueryKindBase {
 			return database.revision;
 		return ensure(database, key, false).changedAt;
 	}
+
+	override function eachRead(visit:(Int) -> Void):Void
+		for (memo in memos)
+			if (memo != null)
+				for (read in memo.reads)
+					visit(read);
 
 	override public function sweep(since:Int):Int {
 		if (compute == null)

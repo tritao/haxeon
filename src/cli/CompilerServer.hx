@@ -120,7 +120,7 @@ class CompilerServer {
 			editorQueries = new compiler.service.EditorQueries();
 		listener.bind(new Host("127.0.0.1"), 0);
 		listener.listen(32);
-		var idleSeconds = idleTimeout();
+		var idleSeconds = idleTimeout(), pauseSeconds = pauseTimeout(), deadNames = deadNamesKept();
 		// `idleSeconds` also tells clients how often to ping, and that this worker understands pings.
 		var descriptor = CompilerServerProtocol.encodeState({
 			port: listener.host().port,
@@ -152,9 +152,18 @@ class CompilerServer {
 				// followed the build for a while, off the edit's path.
 				var wait = Math.max(0, idleDeadline - Sys.time());
 				if (compacts || evicts || session.hasUnrecordedLiveState() || session.hasDeferredQueryStore())
-					wait = Math.min(wait, PAUSE_SECONDS);
+					wait = Math.min(wait, pauseSeconds);
 				if (Socket.select([listener], [], [], wait).read.length == 0) {
 					recordLiveState(session);
+					// A session that outgrew its program ends here, as it would once idle: the next request starts a worker from the
+					// store this one leaves. An owned worker is its owner's to end, and a live one holds its host's history.
+					if (!live && !once && owner == null && session.outgrown(deadNames)) {
+						saveQueryStore(session, true);
+						if (!session.hasDeferredQueryStore()) {
+							Sys.println("retiring: the session names many deleted declarations");
+							break;
+						}
+					}
 					// Writing the store allocates a large part of the session's size and leaves all of it as garbage, which nothing
 					// else would collect before the next build, however long the server then waits.
 					if (saveQueryStore(session))
@@ -772,11 +781,30 @@ class CompilerServer {
 	 **/
 	static inline final PAUSE_SECONDS = 10.0;
 
-	/** Writes the query store the last build left to write (`CompilerSession.deferQueryStore`); returns whether it wrote it. */
-	static function saveQueryStore(session:CompilerSession):Bool {
+	/** `PAUSE_SECONDS`, or `HAXEON_COMPILER_PAUSE_SECONDS`, which a test shortens. */
+	static function pauseTimeout():Float {
+		var value = Sys.getEnv("HAXEON_COMPILER_PAUSE_SECONDS"),
+			parsed = value == null ? Math.NaN : Std.parseFloat(value);
+		return parsed > 0 ? parsed : PAUSE_SECONDS;
+	}
+
+	/** How many facts of deleted declarations a session may keep before a pause ends its process (`CompilerSession.outgrown`). */
+	static inline final DEAD_NAMES_KEPT = 8192;
+
+	/** `DEAD_NAMES_KEPT`, or `HAXEON_COMPILER_DEAD_NAMES`, which a test lowers. */
+	static function deadNamesKept():Int {
+		var value = Sys.getEnv("HAXEON_COMPILER_DEAD_NAMES"), parsed = value == null ? null : Std.parseInt(value);
+		return parsed == null || parsed < 1 ? DEAD_NAMES_KEPT : parsed;
+	}
+
+	/**
+	 * Writes the query store the last build left to write (`CompilerSession.deferQueryStore`); returns whether it wrote it. `last`
+	 * says that the process ends after it.
+	 */
+	static function saveQueryStore(session:CompilerSession, last = false):Bool {
 		if (!session.hasDeferredQueryStore())
 			return false;
-		var started = Sys.time(), unwritten = session.saveDeferredQueryStore();
+		var started = Sys.time(), unwritten = session.saveDeferredQueryStore(last);
 		Sys.println(unwritten == null
 			? 'wrote the query store: ${Math.round((Sys.time() - started) * 1000)} ms' : "query store not written: "
 			+ unwritten);

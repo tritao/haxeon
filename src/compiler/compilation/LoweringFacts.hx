@@ -122,6 +122,13 @@ class LoweringFacts {
 			kind.snapshotKeys(key -> taken().exists(QueryRead.of(kind.index, kind.slotOf(key))))];
 	}
 
+	/** Drops the facts of type `name`, whose module left the session: `publish` puts every fact it finds again, needed or not. */
+	public function forget(name:String):Void {
+		var key = IrSymbol.of(name).id;
+		for (kind in [openness, owners, layouts])
+			kind.forget(key);
+	}
+
 	/** Puts `value` as the fact of `key` in `kind`; whether it changed a fact the kind held. */
 	static function put(kind:ComputedQueryKind<String>, queries:QueryDatabase, key:Int, value:String):Bool {
 		var before = kind.kept(key);

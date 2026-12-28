@@ -185,6 +185,7 @@ class CompilerSession {
 	/** Drops the compiler and the session's caches, leaving only `queryStore` and `queryStoreTip` for the caller. */
 	function clearSessionState():Void {
 		compiler = null;
+		factsSeen = -1;
 		savedUnits = null;
 		seededUnits = [];
 		writtenBaseline = null;
@@ -581,9 +582,11 @@ class CompilerSession {
 	/**
 	 * Writes the session's query store (`request.queryStore`), after a build of `request` succeeded: a segment of what changed,
 	 * or the whole database when the directory holds no store the session is in step with, or too many segments to load quickly.
-	 * Then removes the stores of other identities past their age or the stores' size (`QueryStoreFiles.evict`).
+	 * Then removes the stores of other identities past their age or the stores' size (`QueryStoreFiles.evict`). With `last`, it is
+	 * the whole database without what only the names of deleted declarations keep (`QueryDatabase.forgetUnread`), for the process
+	 * that takes this one's place.
 	 */
-	public function saveQueryStore(request:CompilerRequest):Bool {
+	public function saveQueryStore(request:CompilerRequest, last = false):Bool {
 		var current = compiler, identity = configuration;
 		if (current == null || identity == null || !request.queryStore.match(ReadWrite(_)))
 			return true;
@@ -591,8 +594,10 @@ class CompilerSession {
 		if (store == null)
 			return true;
 		var queries = current.state.queries;
+		if (last)
+			queries.forgetUnread();
 		current.state.storedModules.capture(current.state);
-		var previous = savedTip(store, queries);
+		var previous = last ? QueryStoreFiles.NO_TIP : savedTip(store, queries);
 		if (previous != QueryStoreFiles.NO_TIP && !queries.changedSinceSave())
 			return true;
 		var named = storeIdentity(identity);
@@ -725,13 +730,44 @@ class CompilerSession {
 	public static function traceFailures(request:CompilerRequest):Bool
 		return request.options.checkReuse || request.verbosity.atLeast(Verbosity.Diagnostic);
 
-	/** Writes the query store `deferQueryStore` left unwritten, if any; gives why it could not be written, or null. */
-	public function saveDeferredQueryStore():Null<String> {
+	/** How many declaration facts the session had when `outgrown` last looked; -1 before it did. */
+	var factsSeen = -1;
+
+	/**
+	 * Whether the session holds so many names of deleted declarations that a process started from its store in its place is worth
+	 * having: `least` or more of its declaration facts are of nothing any more, and they are a quarter as many as those that are.
+	 *
+	 * What a declaration was numbered by (facts, symbols, types, function keys) stays for as long as the process, as memos and IR
+	 * hold the numbers: a number given again would make one that missed its deletion read another declaration's answer. So a
+	 * session is replaced rather than renumbered, and only one a store can be started from: never one that publishes, whose
+	 * identities a running program holds. The facts are counted only once `least` were named since the last look, so a session
+	 * that names nothing new costs a comparison.
+	 */
+	public function outgrown(least:Int):Bool {
+		var active = compiler;
+		if (active == null || (queryStore == null && unsavedStore == null) || active.publicationStatus().tracking)
+			return false;
+		var facts = active.state.declarationFacts, count = facts.factCount(), before = factsSeen;
+		// None before the first build that needs them loads those of a store.
+		if (count == 0 || (before >= 0 && count - before < least))
+			return false;
+		factsSeen = count;
+		if (before < 0)
+			return false;
+		var unread = facts.countUnread();
+		return unread >= least && unread * 4 >= count - unread;
+	}
+
+	/**
+	 * Writes the query store `deferQueryStore` left unwritten, if any; gives why it could not be written, or null. With `last`, the
+	 * store is the one the process that takes this one's place starts from (`saveQueryStore`).
+	 */
+	public function saveDeferredQueryStore(last = false):Null<String> {
 		var request = unsavedStore;
 		unsavedStore = null;
 		if (request != null)
 			try {
-				if (!saveQueryStore(request)) {
+				if (!saveQueryStore(request, last)) {
 					unsavedStore = request;
 					return "another process held the store lock";
 				}

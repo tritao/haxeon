@@ -1047,13 +1047,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		}
 		var kept = [for (id in records) if (seen.get(id) != 0) id];
 		// 1 is a reachable read with its historical stamp. 2 needs only its identity.
-		var keyCount = pending.length;
-		function retain(id:Int):Void {
-			if (seen.get(id) == 0) {
+		function retain(id:Int):Void
+			if (seen.get(id) == 0)
 				seen.set(id, 2);
-				keyCount++;
-			}
-		}
 		prints.visitKeys(include, retain);
 		purity.visitReads(include, retain);
 		for (id in kept) {
@@ -1085,15 +1081,75 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 						ahead.push(target);
 					}
 		}
-		// Each key packs the original 24-bit query slot and the eight-bit aspect.
-		output.int(compiler.query.QueryStoreFormat.QueryStoreFormat.KEYS_LISTED);
-		output.int(keyCount);
-		for (id in 0...aspects.length)
-			if (seen.get(id) != 0) {
-				output.int((id << 8) | aspects[id]);
-				output.text(nameOf(id));
-			}
+		writeListed(output, seen);
 		writeMemos(output, 0, kept, seen);
+	}
+
+	/** Writes the names of the facts `seen` marks. Each key packs the original 24-bit query slot and the eight-bit aspect. */
+	function writeListed(output:compiler.query.QueryStore.QueryStoreWriter, seen:haxe.io.Bytes):Void {
+		var listed = [for (id in 0...aspects.length) if (seen.get(id) != 0) id];
+		output.int(compiler.query.QueryStoreFormat.QueryStoreFormat.KEYS_LISTED);
+		output.int(listed.length);
+		for (id in listed) {
+			output.int((id << 8) | aspects[id]);
+			output.text(nameOf(id));
+		}
+	}
+
+	/**
+	 * The facts something kept still names, by id 1, else 0: those the units, the purity nodes and any memo of the database read, the
+	 * units with a record and the specializations they ask for, the facts the modules' prints are of, and all of these go through. A
+	 * fact in none of them says nothing to a later build: named again, it is as new.
+	 */
+	function reached():haxe.io.Bytes {
+		var seen = haxe.io.Bytes.alloc(aspects.length), pending:Array<Int> = [];
+		function visit(id:Int):Void
+			if (seen.get(id) == 0) {
+				seen.set(id, 1);
+				pending.push(id);
+			}
+		database.eachReadOf(this, visit);
+		forEachResult((id, held) -> {
+			visit(id);
+			var unit:UnitReads = cast held, specializations = unit.specializations;
+			if (specializations != null)
+				for (specialization in specializations)
+					visit(specialization);
+		});
+		prints.visitAllKeys(visit);
+		while (pending.length > 0) {
+			var id = pending[pending.length - 1];
+			pending.truncate(pending.length - 1);
+			var through = throughOf(id);
+			if (through != null)
+				for (target in through)
+					visit(target);
+		}
+		return seen;
+	}
+
+	/** How many facts nothing names any more (`reached`): those of the declarations that left the program, but for the last few. */
+	public function countUnread():Int {
+		// What a memo the store still holds reads is read too.
+		database.flushLazyLoads();
+		var seen = reached(), unread = 0;
+		for (id in 0...aspects.length)
+			if (seen.get(id) == 0)
+				unread++;
+		return unread;
+	}
+
+	/** What the next segment, a whole one, holds of the facts (`forgetUnread`); null for all of them. */
+	var writtenOnly:Null<haxe.io.Bytes> = null;
+
+	/** The facts keep their numbers, which are the database's reads: only the store written next leaves out those nothing names. */
+	override function forgetUnread(_:compiler.query.QueryDatabase):Void
+		writtenOnly = reached();
+
+	/** Whether the store written next leaves out the fact `aspect` of `name` (`forgetUnread`). */
+	public function leavesOut(aspect:FactAspect, name:String):Bool {
+		var only = writtenOnly, id = only == null ? -1 : known(aspect, name);
+		return only != null && (id < 0 || id >= only.length || only.get(id) == 0);
 	}
 
 	/**
@@ -1107,6 +1163,15 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		if (identity == null)
 			return;
 		final resolvedIdentity = identity;
+		var only = writtenOnly;
+		writtenOnly = null;
+		if (only != null && since == 0 && only.length == aspects.length) {
+			writeListed(output, only);
+			// A segment after this one would extend a table of every fact.
+			storedKeys.forget();
+			writeMemos(output, 0, storedSince(0), only);
+			return;
+		}
 		if (since == 0 || !storedKeys.writeChanges(output, aspects.length, id -> {
 			output.flag(true);
 			resolvedIdentity.write(id, output);

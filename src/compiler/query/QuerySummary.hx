@@ -455,23 +455,45 @@ class QuerySummary extends QueryKindBase {
 		return false;
 	}
 
+	/** By key, whether the next segment, a whole one, names it (`forgetUnread`); null for every key. */
+	var writtenOnly:Null<haxe.io.Bytes> = null;
+
+	/** Leaves out of the store written next the keys no contribution names and no memo reads. */
+	override function forgetUnread(database:QueryDatabase):Void {
+		var named = haxe.io.Bytes.alloc(keyLimit);
+		for (key in 0...keyLimit)
+			if (key < counts.length && counts[key] > 0)
+				named.set(key, 1);
+		database.eachReadOf(this, read -> if (read > 0 && read <= keyLimit) named.set(read - 1, 1));
+		writtenOnly = named;
+	}
+
 	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
 		var identity = keyIdentity, writeKey = this.writeKey, writeItem = this.writeItem, writeFrom = this.writeFrom;
 		if (identity == null || writeKey == null || writeItem == null || writeFrom == null)
 			return;
 		// Every key, with the revision it changed at: the reads of the memos a segment holds name keys by these places.
 		output.int(keyLimit);
+		// One nothing names (`forgetUnread`) keeps its place and says nothing.
+		var only = since == 0 ? writtenOnly : null;
+		writtenOnly = null;
 		for (key in 0...keyLimit) {
+			var named = only == null || only.get(key) != 0;
+			output.flag(named);
+			if (!named)
+				continue;
 			writeKey(key, output);
 			output.int(changes[key + 1]);
 		}
 		output.int(changes[0]);
 		for (key in 0...keyLimit)
-			writeItem(key, output);
+			if (only == null || only.get(key) != 0)
+				writeItem(key, output);
+		// A whole store has no earlier segment whose contributions a retraction would take back.
 		var written = [
 			for (contributor in 0...givenAt.length)
 				if (givenAt[contributor] > since || (since == 0 && pooledAt[contributor] != 0)
-				|| (retractedAt[contributor] > since && pooledAt[contributor] == 0)) contributor
+				|| (since != 0 && retractedAt[contributor] > since && pooledAt[contributor] == 0)) contributor
 		];
 		output.int(written.length);
 		for (contributor in written) {
@@ -496,8 +518,9 @@ class QuerySummary extends QueryKindBase {
 		loadedKeys = [];
 		loadedChanges = [];
 		for (_ in 0...input.count()) {
-			loadedKeys.push(readKey(input));
-			loadedChanges.push(input.int());
+			var named = input.flag();
+			loadedKeys.push(named ? readKey(input) : -1);
+			loadedChanges.push(named ? input.int() : 0);
 		}
 		loadedWhole = input.int();
 		loadedMemosAt = input.tell();
@@ -517,7 +540,7 @@ class QuerySummary extends QueryKindBase {
 		if (saved == 0)
 			return 0;
 		var at = saved - 1;
-		return at < loadedKeys.length ? loadedKeys[at] + 1 : -1;
+		return at < loadedKeys.length && loadedKeys[at] >= 0 ? loadedKeys[at] + 1 : -1;
 	}
 
 	/** Takes the segment's contributions, in place of what an earlier segment gave for the same contributors, then its revisions. */
@@ -528,7 +551,8 @@ class QuerySummary extends QueryKindBase {
 			throw new InternalError("summary " + kindName + " is not persisted");
 		input.seek(loadedMemosAt);
 		for (key in loadedKeys)
-			readItem(key, input);
+			if (key >= 0)
+				readItem(key, input);
 		// The revisions a contribution changes keys at here are replaced by those the segment holds, below.
 		var revision = 0;
 		var entryCount = input.int();
@@ -557,7 +581,7 @@ class QuerySummary extends QueryKindBase {
 				pool.push(count);
 				for (_ in 0...count) {
 					var saved = input.int();
-					if (saved < 0 || saved >= loadedKeyCount)
+					if (saved < 0 || saved >= loadedKeyCount || loadedKeys[saved] < 0)
 						throw new InternalError("summary " + kindName + " names a key its segment does not hold");
 					pool.push(loadedKeys[saved]);
 				}
@@ -594,6 +618,8 @@ class QuerySummary extends QueryKindBase {
 		// The revisions the keys changed at in the process that wrote the segment, which the readers it holds were verified against.
 		for (index in 0...loadedKeys.length) {
 			var key = loadedKeys[index];
+			if (key < 0)
+				continue;
 			if (key >= keyLimit)
 				keyLimit = key + 1;
 			if (key + 1 >= changes.length) {

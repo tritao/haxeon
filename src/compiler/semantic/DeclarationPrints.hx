@@ -253,6 +253,11 @@ class ModulePrintTables {
 			}
 	}
 
+	/** The fact of every print the tables hold, the modules' own and those only compared with. */
+	public function visitAllKeys(visit:(Int) -> Void):Void
+		for (table in [kind, validation])
+			table.eachValue(held -> for (key in held.keys) visit(key >> 2));
+
 	/** Compare eager source against its previous declarations without treating it as restored. */
 	public function validationOf(module:String):Null<ModulePrints>
 		return validation.value(idOf(module));

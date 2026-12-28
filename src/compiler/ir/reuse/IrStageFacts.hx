@@ -996,12 +996,24 @@ class IrStageFacts extends QueryKindBase {
 		}
 		if (live - read <= read + 1024)
 			return 0;
+		return dropAllBut(id -> verifiedAt[id] >= since || keepsSpace(spaceOf[id], since));
+	}
+
+	/** A fact no memo reads is worked out by the stage that next asks for it. */
+	override function forgetUnread(database:QueryDatabase):Void {
+		var read = haxe.io.Bytes.alloc(spaceOf.length);
+		database.eachReadOf(this, id -> read.set(id, 1));
+		dropAllBut(id -> read.get(id) != 0);
+	}
+
+	/** Drops the facts `keeps` does not accept, with the texts only they name; returns how many. */
+	function dropAllBut(keeps:(Int) -> Bool):Int {
 		var dropped = 0, kept:Map<Int, Bool> = [];
 		for (id in 0...spaceOf.length) {
 			var space = spaceOf[id];
 			if (space < 0)
 				continue;
-			if (verifiedAt[id] >= since || keepsSpace(space, since)) {
+			if (keeps(id)) {
 				kept.set(values[id], true);
 				continue;
 			}

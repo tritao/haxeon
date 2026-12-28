@@ -302,6 +302,26 @@ class QueryDatabase {
 		savedAt = revision;
 	}
 
+	/**
+	 * Lets go of what no memo reads (`QueryKindBase.forgetUnread`), for a process about to write its last store, whole, and end:
+	 * the names of what left the program, whose numbers a running session keeps, stay behind with the process. Everything the
+	 * store holds is loaded first, as a memo not loaded has reads too.
+	 */
+	public function forgetUnread():Void {
+		if (frames.length > 0)
+			throw new compiler.core.InternalError("a query database is compacted between builds");
+		flushLazyLoads();
+		for (kind in kinds)
+			kind.forgetUnread(this);
+	}
+
+	/** Gives `visit` the key of every read of `kind` that a memo or a result of the database holds, as often as it is held. */
+	public function eachReadOf(kind:QueryKindBase, visit:(Int) -> Void):Void {
+		var index = kind.index;
+		for (reader in kinds)
+			reader.eachRead(read -> if (QueryKind.QueryRead.kind(read) == index) visit(QueryKind.QueryRead.key(read)));
+	}
+
 	/** Write the body. Only a completed project save establishes a new baseline. */
 	function write(output:compiler.query.QueryStore.QueryStoreWriter, identity:String, whole:Bool,
 			?sections:Array<QuerySnapshotSection>):Void {
@@ -634,7 +654,7 @@ class QueryDatabase {
 	}
 
 	/** Materializes all remaining deferred kinds and object tables before saving a store segment. */
-	function flushLazyLoads():Void {
+	public function flushLazyLoads():Void {
 		if (pendingLazyCount == 0 && loadedSegments.length == 0)
 			return;
 		for (kind in segmentKinds)

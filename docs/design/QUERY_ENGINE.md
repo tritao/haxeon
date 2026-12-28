@@ -211,6 +211,15 @@ unit invalidation asks the facts' own index of who read what (`RecordedQueryKind
   more than that sweep left (no-op and body edits add no key). Roots that keep memos a build did not use (the language
   server's open documents) come with their first user. Memory is reported per build: the worker's resident size after a warm
   build (ADR 0003, Consequences).
+- **Deleted modules.** A build that takes a deletion drops what was keyed by the module and by what it declared
+  (`SessionState.forgetRemovedModules`), but for what another module declares now. Names stay: a fact, a symbol, a type or a
+  function key is numbered once for the process, and memos, IR bodies and per-thread tables hold the bare number, so a number
+  given again would make one of them that missed the deletion read another declaration's answer. A module of a few classes
+  leaves about 490 small blocks. They go with the process: at a pause, a compile server that holds many declaration facts
+  nothing reads (`CompilerSession.outgrown`: at least 8,192, and a quarter of the live ones) writes its store whole
+  without what nothing reads (`QueryDatabase.forgetUnread`) and ends, as it does once idle; the next request starts a worker
+  from that store, which types nothing again. A server that ever built a live module is never replaced so, as a running
+  program holds the identities it published, nor is one its starter owns.
 - **Scratch regions** (ADR 0004 section 6) come per query kind once that kind's outputs are proven owned and release is
   cheap.
 
