@@ -46,7 +46,7 @@ class WasmEncoder {
 			customName = module.customName;
 		var output = scratch ?? new BytesBuffer();
 		output.reset();
-		output.writeInt32(0x6D736100); // "\0asm"
+		output.writeInt32(0x6D736100); // The magic: a zero byte, then "asm".
 		output.writeInt32(1);
 		var start = beginSection(output, 1);
 		writeTypeGroups(output, module.types);
