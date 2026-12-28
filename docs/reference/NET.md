@@ -107,6 +107,56 @@ function echo(events:EventPump):Void {
 
 Failures are `NativeKitError`s. Everything open closes with the runtime.
 
+### With `await`
+
+`AsyncRuntime.run` (`haxeon-platform-core`) polls the pump until asynchronous work ends, so a program needs neither handlers
+nor a polling loop:
+
+```haxe ignore
+import haxeon.net.TcpServer;
+import haxeon.net.TcpSocket;
+import haxeon.platform.async.AsyncRuntime;
+import haxeon.platform.core.Runtime;
+import std.async.Future;
+import std.bytes.Bytes;
+
+/** Sends back what one client sends. */
+async function echo(peer:TcpSocket):Future<Void> {
+	scoped var socket = peer;
+	while (true) {
+		final bytes = (await socket.readAsync()).unwrap();
+		if (bytes.length == 0)
+			break;
+		(await socket.writeAllAsync(bytes)).unwrap();
+	}
+	socket.shutdown().unwrap();
+}
+
+function main():Void {
+	final runtime = Runtime.startHeadless();
+	defer runtime.dispose();
+	AsyncRuntime.run(runtime.events, async () -> {
+		scoped var server = TcpServer.listen(runtime.events).unwrap();
+		final accepting = server.acceptAsync();
+		scoped var client = (await TcpSocket.connectAsync("127.0.0.1", server.address.port)).unwrap();
+		final echoing = echo((await accepting).unwrap());
+		(await client.writeAllAsync(Bytes.ofString("hello"))).unwrap();
+		println((await client.readAsync()).unwrap().toString());
+		client.shutdown().unwrap();
+		await echoing;
+	});
+}
+```
+
+- `TcpSocket.connectAsync`, `Dns.resolveAsync` (addresses as text) and `HttpClient.sendAsync` (`send(request).complete`)
+  start something; the first two use the thread's own pump, `EventPump.current()`.
+- `readAsync` answers the next bytes, none at the end of what the peer sends. `writeAllAsync` waits for room where `write`
+  answers `Err(Busy)`. `TcpServer.acceptAsync` answers the next connection. Each goes in place of the handler that does the
+  same, one call at a time, except that writes queue.
+- A connection read with `readAsync` is released with `dispose`, or `scoped`.
+- `AsyncRuntime.evaluate` is `run` for work with a value.
+- The work can name `runtime` because it is no `scoped` binding, which no closure may capture.
+
 ## Programs without windows
 
 NativeKit links the system's desktop libraries: GTK, WebKit and what they need, on Linux. A program that uses only

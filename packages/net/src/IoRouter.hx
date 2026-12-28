@@ -39,6 +39,11 @@ internal class IoRouter {
 			throw BindingError.invalidArgument(operation, "Sockets answer through an event pump");
 	}
 
+	/** The event pump of this thread, for an operation that is given none. */
+	public static function currentPump(operation:String):EventPump
+		return EventPump.current() ?? throw BindingError.invalidState(operation,
+			"This thread has no event pump: start a Runtime on it, or call this from AsyncRuntime.run");
+
 	static function decodeEvent(event:Event):() -> Void {
 		var kind = event.get_kind();
 		if (kind == EventKind.DnsComplete)

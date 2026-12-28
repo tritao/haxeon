@@ -126,7 +126,13 @@ class ClosureTyper {
 					case TInstance(compiler.types.Type.NominalKind.Class, decl, args)
 						if (decl.name == compiler.core.StdlibNames.FUTURE && args.length == 1):
 						innerType = args[0];
+						// As for a lambda that is not async, a body without a value makes a callback's open `T` Void.
+						if (compiler.types.Monomorphs.isUnbound(innerType) && !AsyncLowerer.hasValueReturn(decoded))
+							compiler.types.Monomorphs.close(innerType, TVoid);
 						isVoid = compiler.types.Monomorphs.follow(innerType).match(TVoid);
+						// A callback's open `T` is known only once the body is typed, as an unannotated lambda's result is: a promise
+						// made before would be one of an unknown type, shared by every such lambda.
+						isInferredValue = compiler.types.Monomorphs.isUnbound(innerType);
 					default:
 						fail(DiagnosticCode.TYPE_CONSTRAINT,
 							'An `async` function must return `std.async.Future<T>`, got `${compiler.semantic.SemanticSignature.type(followedRes)}`',

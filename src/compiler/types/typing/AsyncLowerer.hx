@@ -1,5 +1,8 @@
 package compiler.types.typing;
 
+import compiler.core.Diagnostic;
+import compiler.core.Diagnostic.CompileError;
+import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
@@ -14,6 +17,7 @@ import compiler.syntax.Ast.TemporaryNumbers;
 import compiler.syntax.AsyncPlan;
 import compiler.syntax.AsyncPlan.AsyncSlot;
 import compiler.syntax.AsyncPlan.AsyncState;
+import compiler.syntax.Parser;
 
 /**
  * Target-agnostic stackless state-machine lowerer for `async` functions and lambdas (ADR 0045).
@@ -518,6 +522,19 @@ class AsyncLowerer {
 		}
 	}
 
+	/**
+	 * Whether the parser made this return of the last expression of an arrow function, rather than the program. Where the
+	 * result is `Future<Void>`, that expression is a statement.
+	 */
+	static function isImplicitReturn(expression:AstExpression, s:SourceSpan):Bool
+		return Parser.expressionSpan(expression).start == s.start;
+
+	static function requireImplicitReturn(expression:AstExpression, s:SourceSpan):Void {
+		if (!isImplicitReturn(expression, s))
+			throw new CompileError(new Diagnostic(DiagnosticCode.TYPE_CONSTRAINT,
+				'An `async` function that returns `std.async.Future<Void>` cannot return a value', s));
+	}
+
 	function emitCompleteValueStmts(valExpr:AstExpression, s:SourceSpan, out:Array<AstStatement>):Void {
 		if (isInferredValue) {
 			var resSlotVar = TemporaryVariable(resultSlotLocal, s);
@@ -878,8 +895,15 @@ class AsyncLowerer {
 
 	function rewriteSyncOnlyStmts(statements:Array<AstStatement>):Array<AstStatement> {
 		var out:Array<AstStatement> = [];
-		for (stmt in statements)
-			out.push(rewriteSyncOnlyStmt(stmt));
+		for (stmt in statements) {
+			switch stmt {
+				case Return(expression, s) if (isVoid && isImplicitReturn(expression, s)):
+					out.push(Expression(rewriteSyncOnlyExpr(expression), s));
+					out.push(Return(Call(StdlibNames.FUTURE + ".resolvedVoid", [], s), s));
+				default:
+					out.push(rewriteSyncOnlyStmt(stmt));
+			}
+		}
 		return out;
 	}
 
@@ -1219,6 +1243,10 @@ class AsyncLowerer {
 							emitCompleteVoidStmts(s, states[currentState]);
 							return;
 						default:
+							requireImplicitReturn(expression, s);
+							emit(Expression(hoistExpr(expression, env), s));
+							emitCompleteVoidStmts(s, states[currentState]);
+							return;
 					}
 				}
 				var valExpr = hoistExpr(expression, env);
@@ -2210,7 +2238,12 @@ class AsyncLowerer {
 				}
 
 			case Return(expression, s):
-				emitCompleteValueStmts(rewriteExpr(expression, env), s, out);
+				if (isVoid) {
+					requireImplicitReturn(expression, s);
+					out.push(Expression(rewriteExpr(expression, env), s));
+					emitCompleteVoidStmts(s, out);
+				} else
+					emitCompleteValueStmts(rewriteExpr(expression, env), s, out);
 
 			case ReturnVoid(s):
 				emitCompleteVoidStmts(s, out);

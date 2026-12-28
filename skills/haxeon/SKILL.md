@@ -150,7 +150,7 @@ function readUnder(dir:Path, name:Path):Result<String, FileError> {
 
 - `std.time`: `Instant.now().after(seconds)` for deadlines; persist `Clock.unixTime()`. UTC `DateTime.of(y, m, d)` (months 1–12) and `DateTime.parseIso(s)` return Results; emit `.toIso()`.
 - Inject `TimeSource` (`MonotonicTime.shared` or `new ManualTime()` with `.advance(seconds)`). Use `time.now().secondsSince(start)` and `!time.now().isBefore(deadline)`. `Instant.elapsed()` always reads the OS clock.
-- `std.async.Promise<T>` exposes `.future`. Complete on the owner's tick; `Promise<Void>` takes `complete()`. No scheduler moves work; `onComplete` can run inline.
+- `std.async.Promise<T>` exposes `.future`. Complete on the owner's tick; `Promise<Void>` takes `complete()`. No scheduler moves work; `onComplete` can run inline. From `main`, `AsyncLoop.run(async () -> { … })` runs to the end (`evaluate` for a value); over NativeKit `AsyncRuntime.run(runtime.events, …)`, with `TcpSocket.connectAsync`/`readAsync`/`writeAllAsync` and `HttpClient.sendAsync`.
   - `future.cancel()` only requests via `promise.setControls(...)`. `promise.cancel()` settles as Cancelled. `future.stopObserving()` settles as Stopped without cancelling work.
 - `std.thread.Thread.spawn("index.scan", () -> scan())`; `.join()` returns or rethrows. `Channel<T>` capacity 0 is unbounded. On the owner tick prefer `trySend`/`tryReceive` and handle Results.
   - `Guarded<T>`: `with(fn)` for values, `withVoid(fn)` for mutations, `tryWith(fn)` to avoid blocking, `replace(next)` to swap.

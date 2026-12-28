@@ -20,13 +20,47 @@ requests cancellation once and sets `isCancellationRequested()`. The
 producer still owns settlement. `stopObserving()` settles the future as
 `Stopped` and runs the detach hook to release tracking.
 
-Futures create no threads and have no scheduler. Use a future on its owning
+Futures have no scheduler of their own. Use a future on its owning
 thread. Producers deliver asynchronous work from the owner's poll or tick,
 such as `EventPump.poll`, `RpcConnection.poll`, or a UI frame. Work completed
 elsewhere must post to the owner before settling the promise. For example,
 NativeKit delivers completion events through `EventPump.poll`, where the
 platform's `Requests` registry settles promises. Callbacks run on the owner
 as part of settlement or immediate registration.
+
+## Running to the end
+
+`main` is not asynchronous. `AsyncLoop.run` calls asynchronous work and runs its thread's events until the work's future
+settles; `AsyncLoop.evaluate` does it for work with a value, and answers that:
+
+```haxe
+import std.async.AsyncLoop;
+import std.async.Timers;
+
+function main():Void {
+	AsyncLoop.run(async () -> {
+		await Timers.delay(10);
+		println("later");
+	});
+}
+```
+
+What the work throws reaches the caller, and work that ends `Cancelled` or `Stopped` throws. `AsyncLoop.runUntil(future)`
+answers the `Outcome` of a future that exists already.
+
+The events come from the thread's `EventDriver`, an interface with `pumpOnce`, `wait` and `schedule`. A library with an
+event loop implements it and calls `AsyncLoop.install`; the standard library depends on none. NativeKit's `EventPump` is the
+driver of the thread that started its runtime. A thread without one gets a queue for the time of the run, which is enough
+for timers and workers. `AsyncLoop.current()` is the driver, and a `Scheduler` for `Future.offThread`.
+
+- `Timers.delay` settles through the driver of the thread that called it, when that is pumped. Without a driver, it settles
+  on a thread of the timer's own.
+- `Future.offThread` settles through the driver when `run` is turning it, and else as its documentation says.
+
+On Wasm the host's events come only after the program returned, so nothing there can wait for one: work that would have to
+makes `run` throw. Start it and return instead; the host's timers and events go on with it.
+
+With `haxeon-net` and `haxeon-http`, see `AsyncRuntime.run` in [NET.md](NET.md#with-await).
 
 For repeated synchronous notifications use `std.events.EventEmitter<T>` instead. Keep the emitter private
 and expose its `event` so subscribers can `connect(handler)` or `connectOnce(handler)`. Both return a

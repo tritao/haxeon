@@ -5,6 +5,7 @@ import runtime.wasm.Callbacks;
 import runtime.wasm.HaxeonHost;
 #else
 import std.thread.AtomicBool;
+import std.thread.Mutex;
 import std.thread.Semaphore;
 import std.thread.Thread;
 #end
@@ -14,7 +15,9 @@ import std.thread.Thread;
  *
  * On Wasm targets, timers use the host's `setTimeout` / `clearTimeout` bridge (`runtime.wasm.HaxeonHost`).
  * On native targets, each pending delay waits on a cancellable `std.thread.Semaphore` in a background
- * thread so `future.cancel()` wakes immediately without waiting for the full delay duration.
+ * thread so `future.cancel()` wakes immediately without waiting for the full delay duration. The future settles on the
+ * thread that asked for the delay, as its event loop is pumped, when it has one (`AsyncLoop.current`), and else on the
+ * background thread.
  */
 class Timers {
 	/**
@@ -56,6 +59,8 @@ class Timers {
 		}
 		final wake = Semaphore(0);
 		final settled = AtomicBool(false);
+		final driver = AsyncLoop.current();
+		if (driver == null) promise.future.guard = Mutex();
 		promise.setControls(() -> {
 			if (settled.compareExchange(false, true)) {
 				wake.release();
@@ -67,8 +72,13 @@ class Timers {
 		});
 		final timeoutSeconds = delayMs / 1000.0;
 		Thread.spawn("std.async.Timers.delay", () -> {
-			if (!wake.tryAcquire(timeoutSeconds) && settled.compareExchange(false, true))
-				promise.complete();
+			if (wake.tryAcquire(timeoutSeconds)) return;
+			final fire = () -> {
+				if (settled.compareExchange(false, true))
+					promise.complete();
+			};
+			if (driver == null) fire();
+			else driver.schedule(fire);
 		});
 		#end
 		return promise.future;

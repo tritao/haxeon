@@ -9,9 +9,14 @@ import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.Event;
 import nativekit.ffi.NativeKitTypes.EventKind;
 import nativekit.ffi.NativeKitTypes.Handle;
+import std.async.AsyncLoop;
+import std.async.EventDriver;
 
-/** The managed owner of NativeKit's native event queue. */
-class EventPump {
+/**
+ * The managed owner of NativeKit's native event queue. It is the event loop of the thread that made it for `std.async`
+ * (`AsyncLoop`): timers settle in its `poll`, and `AsyncRuntime.run` polls it while asynchronous work goes on.
+ */
+class EventPump implements EventDriver {
 	/** The asynchronous requests answered through this pump. */
 	public final requests:Requests;
 	/**
@@ -53,6 +58,8 @@ class EventPump {
 	/** The notifications showing, by request id. */
 	final notifications:Map<String, NotificationRoute> = [];
 	final sourceListeners:Map<Int, Array<SourceRoute>> = [];
+	/** Its place as the thread's event loop, until it shuts down. */
+	final installation:Disposable;
 	var disposed:Bool = false;
 
 	@:allow(haxeon.platform.core.Runtime)
@@ -60,7 +67,12 @@ class EventPump {
 		requests = Requests();
 		activeEvent = NativeEvent(activeBuffer);
 		lookaheadEvent = NativeEvent(lookaheadBuffer);
+		installation = AsyncLoop.install(this);
 	}
+
+	/** The pump that is this thread's event loop: its runtime's, or the one `AsyncRuntime.run` was given. Null without one. */
+	public static function current():Null<EventPump>
+		return AsyncLoop.current() as? EventPump;
 
 	/**
 	 * Creates an event pump for an externally initialized NativeKit runtime (one without a `Runtime` instance polling
@@ -202,6 +214,14 @@ class EventPump {
 		NativeKit.nk_wake_events();
 	}
 
+	/** `post`, as a `Scheduler`. */
+	public function schedule(escaping task:() -> Void):Void
+		post(task);
+
+	/** `poll`, as an `EventDriver`. */
+	public function pumpOnce():Bool
+		return poll();
+
 	/** Runs what was posted; whether there was anything. */
 	function runPosted():Bool {
 		postedGuard.acquire();
@@ -211,9 +231,21 @@ class EventPump {
 		}
 		var actions = posted.splice(0, posted.length);
 		postedGuard.release();
-		for (action in actions)
-			action();
-		return actions.length > 0;
+		var done = 0;
+		try {
+			for (action in actions) {
+				done++;
+				action();
+			}
+		} catch (error:Exception) {
+			// The rest goes on at the next poll, before what was posted since.
+			postedGuard.acquire();
+			for (index => action in actions.slice(done))
+				posted.insert(index, action);
+			postedGuard.release();
+			throw error;
+		}
+		return true;
 	}
 
 	/** Installs the decoder for native HTTP events before release (used by `haxeon-http`). */
@@ -253,6 +285,12 @@ class EventPump {
 			case Nothing:
 			case _: return;
 		}
+		// NativeKit does not see what was posted since the last poll, whose wake is over.
+		postedGuard.acquire();
+		var ready = posted.length > 0;
+		postedGuard.release();
+		if (ready)
+			return;
 		if (timeoutSeconds == Math.POSITIVE_INFINITY)
 			NativeKit.nk_wait_events_checked();
 		else
@@ -315,6 +353,7 @@ class EventPump {
 	@:allow(haxeon.platform.core.Runtime)
 	private function runtimeShutdown():Void {
 		disposed = true;
+		installation.dispose();
 		deferred = Nothing;
 		deferredFlags = 0;
 		httpHandler = null;

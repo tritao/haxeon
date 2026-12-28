@@ -48,6 +48,19 @@ class Dns {
 		return promise.future;
 	}
 
+	/**
+	 * The addresses of `host` as text, looked up as `resolve` does through this thread's event pump (`EventPump.current`),
+	 * for `await`. Throws where there is no pump.
+	 */
+	public static async function resolveAsync(host:String,
+			family:AddressFamily = Any):Future<Result<Array<String>, NativeKitError>> {
+		final found = await resolve(IoRouter.currentPump("Dns.resolveAsync"), host, 0, family);
+		return switch found {
+			case Ok(addresses): Ok([for (address in addresses) address.host()]);
+			case Err(error): Err(error);
+		};
+	}
+
 	/** Copies the addresses of a finished lookup, before the pump releases its event, and answers how to deliver them. */
 	internal static function decode(event:Event):() -> Void {
 		var key = '${event.get_request_id()}';

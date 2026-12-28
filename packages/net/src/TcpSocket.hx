@@ -37,6 +37,14 @@ class TcpSocket extends StreamSocket {
 			};
 	}
 
+	/**
+	 * Connects as `connect` does, through this thread's event pump (`EventPump.current`), for `await`. Throws where there is
+	 * no pump. Dispose of the socket at the end, unless `onData` reads it.
+	 */
+	public static function connectAsync(host:String, port:Int,
+			?options:TcpConnectOptions):Future<Result<TcpSocket, NativeKitError>>
+		return connect(IoRouter.currentPump("TcpSocket.connectAsync"), host, port, options);
+
 	/** Whether small writes are sent at once (`TCP_NODELAY`), as they are by default, or may wait to be joined. */
 	public function setNoDelay(enabled:Bool):Result<Void, NativeKitError>
 		return StreamSocket.answer(NativeKitIo.nk_tcp_set_no_delay(owned.borrow(), enabled), "TcpSocket.setNoDelay");

@@ -6,11 +6,14 @@ import haxeon.http.HttpServer;
 import haxeon.http.HttpServerOptions;
 import haxeon.http.HttpServerRequest;
 import haxeon.http.HttpWebSocketOptions;
+import haxeon.platform.async.AsyncRuntime;
 import haxeon.platform.core.Runtime;
 import haxeon.platform.event.EventPump;
 import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitNetTypes.HttpMethod;
 import nativekit.ffi.NativeKitTypes.InitOptions;
+import std.async.Future;
+import std.async.Timers;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
 import std.fs.Files;
@@ -88,6 +91,33 @@ import std.thread.Thread;
 		}
 		var answer = exchangeRaw(events, server, head);
 		Expect.that(answer.endsWith("café") && answer.contains("Content-Type: text/x-name\r\n"), answer);
+	});
+
+/** Requests sent with `await`, one after another and at once, to a server that awaits before it answers. */
+@:test function httpAsync():Void
+	withServer((events, server) -> {
+		async function answer(request:HttpServerRequest):Future<Void> {
+			await Timers.delay(1);
+			_ = request.respondText(request.path == "/lost" ? 404 : 200, 'for ${request.path}');
+		}
+		server.onRequest(request -> _ = answer(request));
+		var client = HttpClient.create(events, true).unwrap();
+		defer client.dispose();
+		var get = (path:String) -> client.sendAsync(new HttpRequest(HttpMethod.Get,
+			'http://127.0.0.1:${server.port}$path'));
+		AsyncRuntime.run(events, async () -> {
+			var first = (await get("/first")).unwrap();
+			Expect.equal('${first.statusCode} ${first.body.toString()}', "200 for /first");
+			Expect.equal((await get("/lost")).unwrap().statusCode, 404);
+			var many = await Future.all([for (index in 0...10) get('/$index')]);
+			for (index => response in many)
+				Expect.equal(response.unwrap().body.toString(), 'for /$index');
+		});
+		var port = server.port;
+		server.dispose();
+		var refused = AsyncRuntime.evaluate(events, () -> client.sendAsync(new HttpRequest(HttpMethod.Get,
+			'http://127.0.0.1:$port/')));
+		Expect.that(refused.match(Err(Network(ConnectionFailed(_)))), "nobody listens");
 	});
 
 /** Two servers share a port when both ask for it, and only then. */

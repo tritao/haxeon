@@ -471,6 +471,7 @@ gc-shared-graph	42
 captured-call-reassignment	42
 async-Future	42
 async-await	42
+async-lambda-results	42
 async-narrowing	42
 rpc-lifecycle	42
 rpc-service	42
@@ -961,6 +962,7 @@ std-worker-pool	42
 std-columns	42
 std-aead	42
 std-async-combinators	42
+std-async-loop	42
 std-async-scope	42
 std-async-timers	42
 std-crypto	42

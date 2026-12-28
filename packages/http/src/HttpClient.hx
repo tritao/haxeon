@@ -11,6 +11,7 @@ import nativekit.ffi.NativeKitNetConstants;
 import nativekit.ffi.NativeKitNetTypes.HttpClientOptions;
 import nativekit.ffi.NativeKitNetTypes.OwnedHttpClientHandle;
 import nativekit.ffi.NativeKitTypes.Event;
+import std.async.Future;
 
 /**
  * NativeKit's HTTP client. Each request it sends answers through its `HttpExchange`, which the event pump settles as
@@ -59,6 +60,13 @@ class HttpClient implements Disposable {
 		activeExchanges.set(exchange.key(), exchange);
 		return exchange;
 	}
+
+	/**
+	 * Sends `request` and answers its finished response, for `await`: `send(request).complete`. Cancelling the future stops
+	 * the request. A streaming request needs its `HttpExchange`, so use `send`.
+	 */
+	public function sendAsync(request:HttpRequest):Future<Result<HttpResponse, NativeKitError>>
+		return send(request).complete;
 
 	public function dispose():Void {
 		if (disposed)

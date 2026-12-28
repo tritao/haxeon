@@ -492,6 +492,7 @@ reflect-object-dispatch
 reflect-string-fields
 reflect-typed-objects
 async-Future
+async-lambda-results
 async-narrowing
 rpc-lifecycle
 rpc-service
@@ -508,6 +509,7 @@ service-dispatch
 service-dispatch-async
 service-dispatch-constraints
 service-dispatch-progress
+std-async-loop
 sha256
 short-circuit
 single-argument-lambda

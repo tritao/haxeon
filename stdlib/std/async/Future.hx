@@ -18,7 +18,8 @@ class Future<T> {
 	var cancellationRequested:Bool = false;
 	var callbacks:Null<Array<Outcome<T>->Void>> = null;
 	#if !wasm
-	/** Orders `onComplete` with `finish` when a worker settles the future itself (`offThread` without a scheduler). */
+	/** Orders `onComplete` with `finish` when another thread settles the future itself (`offThread`, `Timers`). */
+	@:allow(std.async.Timers)
 	var guard:Null<Mutex> = null;
 	#end
 	/** The settled outcome once complete, or `null` while pending. */
@@ -174,8 +175,9 @@ class Future<T> {
 	 * or with `Err` of the exception it threw: a failure on the worker reaches the observers as a value.
 	 *
 	 * `deliverOn` settles the future, so every callback runs where that scheduler runs its tasks: give it the owner's
-	 * (`UiHostContext.scheduler` in a UI). Without it the future settles on the worker, and a callback runs there, or on
-	 * the thread registering it when the work has already ended.
+	 * (`UiHostContext.scheduler` in a UI, `AsyncLoop.current()` elsewhere). Without it, a call from work that `AsyncLoop.run`
+	 * runs settles there; else the future settles on the worker, and a callback runs there, or on the thread registering it
+	 * when the work has already ended.
 	 *
 	 * `work` gets a token to poll, cancelled by the future's `cancel` or by `token`. `cancel` settles the future as
 	 * `Cancelled` at once; after `token` alone is cancelled it does so when `work` ends. Either way the result is dropped.
@@ -188,6 +190,7 @@ class Future<T> {
 			?token:CancellationToken, ?name:String):Future<Result<T, Exception>> {
 		if (work == null) throw Exception("Future.offThread requires work");
 		if (token != null && token.isCancelled()) return cancelled();
+		final target:Null<Scheduler> = deliverOn ?? AsyncLoop.running();
 		final source = CancellationSource();
 		final promise = Promise<Result<T, Exception>>();
 		promise.setControls(() -> {
@@ -205,13 +208,13 @@ class Future<T> {
 				link?.dispose();
 				promise.resolve(source.isCancelled() ? Cancelled : ended);
 			};
-			if (deliverOn == null) settle();
-			else deliverOn.schedule(settle);
+			if (target == null) settle();
+			else target.schedule(settle);
 		};
 		#if wasm
 		run();
 		#else
-		if (deliverOn == null) promise.future.guard = Mutex();
+		if (target == null) promise.future.guard = Mutex();
 		try Thread.spawn(name ?? "async-worker", run) catch (error:Exception) {
 			link?.dispose();
 			throw error;
