@@ -10,12 +10,7 @@ import compiler.syntax.AstBody.AstBodyArgument;
 import compiler.syntax.AstBody.AstBodyCold;
 import compiler.syntax.AstBody.AstBodyLambda;
 import compiler.syntax.AstBody.AstBodyBuilder;
-#if haxeon
 import compiler.core.AtomicSlab;
-#else
-import compiler.syntax.AstBody.AstByteBuffer;
-import compiler.syntax.AstBody.AstIntBuffer;
-#end
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstStatement;
@@ -30,7 +25,6 @@ private final class CanonicalChanges {
 	public inline function new() {}
 }
 
-#if haxeon
 /**
  * The block a thread's patchers write in, one after another. A body's references are appended as they are found, so a block of
  * the body's own would move as it grows and keep room to spare: it is copied out once, at its exact size (`ColumnarPatcher.finish`).
@@ -66,7 +60,6 @@ private final class PatchScratch {
 		}
 	}
 }
-#end
 
 /**
  * Copy-on-write patcher for columnar `AstBody` canonicalization.
@@ -75,14 +68,9 @@ private final class PatchScratch {
  */
 private final class ColumnarPatcher {
 	public final body:AstBody;
-	#if haxeon
 	var slab:AtomicSlab = AtomicSlab.nullSlab();
 	var slabIntsEnd:Int = 0;
 	var slabIntCap:Int = 0;
-	#else
-	public var bytes:Null<AstByteBuffer> = null;
-	public var ints:Null<AstIntBuffer> = null;
-	#end
 	public var strings:Null<Array<String>> = null;
 	public var types:Null<Array<compiler.syntax.Ast.AstType>> = null;
 	public var lambdas:Null<Array<AstBodyLambda>> = null;
@@ -93,7 +81,6 @@ private final class ColumnarPatcher {
 	}
 
 	public function ensureColumns():Void {
-		#if haxeon
 		if (slab.isNull()) {
 			var end = body.slabIntsEnd, scratch = PatchScratch.worker();
 			if (scratch.words >= end && !scratch.slab.isNull()) {
@@ -109,47 +96,22 @@ private final class ColumnarPatcher {
 				slab.copyFrom(0, body.columns(), 0, end * 4);
 			slabIntsEnd = end;
 		}
-		#else
-		if (ints == null) {
-			bytes = body.copyBytes();
-			ints = body.copyInts();
-		}
-		#end
 	}
 
 	public inline function setExprKind(id:AstExprId, kind:AstExprKind):Void {
-		#if haxeon
 		slab.setByte(id, kind);
-		#else
-		var buf = bytes;
-		if (buf != null)
-			buf[id] = kind;
-		#end
 	}
 
 	public inline function setExprInt(offset:Int, value:Int):Void {
-		#if haxeon
 		slab.setInt(body.intsBase + offset, value);
-		#else
-		var buf = ints;
-		if (buf != null)
-			buf[offset] = value;
-		#end
 	}
 
 	public inline function setStmtInt(offset:Int, value:Int):Void {
-		#if haxeon
 		slab.setInt(offset, value);
-		#else
-		var buf = ints;
-		if (buf != null)
-			buf[offset] = value;
-		#end
 	}
 
 	public function appendPool2(a:Int, b:Int):Int {
 		ensureColumns();
-		#if haxeon
 		var end = slabIntsEnd;
 		var needed = end + 2;
 		if (needed > slabIntCap) {
@@ -166,13 +128,6 @@ private final class ColumnarPatcher {
 		slab.setInt(end + 1, b);
 		slabIntsEnd = needed;
 		return end - body.poolBase;
-		#else
-		var outInts = ints;
-		var metaOffset = outInts.length - body.poolBase;
-		outInts.push(a);
-		outInts.push(b);
-		return metaOffset;
-		#end
 	}
 
 	public function internString(s:String):Int {
@@ -238,77 +193,39 @@ private final class ColumnarPatcher {
 	}
 
 	public inline function exprKindAt(id:AstExprId):AstExprKind {
-		#if haxeon
 		return !slab.isNull() ? slab.getByte(id) : body.exprKindAt(id);
-		#else
-		return bytes != null ? bytes[id] : body.exprKindAt(id);
-		#end
 	}
 
 	public inline function exprArg0At(id:AstExprId):Int {
-		#if haxeon
 		return !slab.isNull() ? slab.getInt(body.intsBase + id * AstBody.EXPR_STRIDE) : body.exprArg0At(id);
-		#else
-		return ints != null ? ints[id * AstBody.EXPR_STRIDE] : body.exprArg0At(id);
-		#end
 	}
 
 	public inline function exprArg1At(id:AstExprId):Int {
-		#if haxeon
 		return !slab.isNull() ? slab.getInt(body.intsBase + id * AstBody.EXPR_STRIDE + 1) : body.exprArg1At(id);
-		#else
-		return ints != null ? ints[id * AstBody.EXPR_STRIDE + 1] : body.exprArg1At(id);
-		#end
 	}
 
 	public inline function exprAuxAt(id:AstExprId):Int {
-		#if haxeon
 		return !slab.isNull() ? slab.getInt(body.intsBase + id * AstBody.EXPR_STRIDE + 2) : body.exprAuxAt(id);
-		#else
-		return ints != null ? ints[id * AstBody.EXPR_STRIDE + 2] : body.exprAuxAt(id);
-		#end
 	}
 
 	public inline function poolAt(offset:Int):Int {
-		#if haxeon
 		return !slab.isNull() ? slab.getInt(body.poolBase + offset) : body.poolAt(offset);
-		#else
-		return ints != null ? ints[body.poolBase + offset] : body.poolAt(offset);
-		#end
 	}
 
 	public inline function stringAt(index:Int):String
 		return strings != null ? strings[index] : body.strings[index];
 
 	public function release():Void {
-		#if haxeon
 		if (!slab.isNull())
 			PatchScratch.worker().give(slab, slabIntCap);
 		slab = AtomicSlab.nullSlab();
 		slabIntsEnd = 0;
 		slabIntCap = 0;
-		#else
-		if (bytes != null) {
-			bytes.release();
-			bytes = null;
-		}
-		if (ints != null) {
-			ints.release();
-			ints = null;
-		}
-		#end
 	}
 
 	public function finish():AstBody {
-		#if haxeon
 		if (slab.isNull())
 			return body;
-		#else
-		var outInts = ints;
-		var outBytes = bytes;
-		if (outInts == null || outBytes == null)
-			return body;
-		#end
 		var origCold = body.cold;
 		var nextCold:Null<AstBodyCold> = if (types == null && lambdas == null) {
 			origCold;
@@ -318,20 +235,12 @@ private final class ColumnarPatcher {
 				origCold == null ? null : origCold.switchCases, origCold == null ? null : origCold.switchExprCases,
 				lambdas != null ? lambdas : (origCold == null ? null : origCold.lambdas));
 		};
-		#if haxeon
 		var outEnd = slabIntsEnd, outSlab = AtomicSlab.alloc(outEnd * 4);
 		outSlab.copyFrom(0, slab, 0, outEnd * 4);
 		release();
 		return AstBody.fromSlab(outSlab, body.spans, body.intsBase, outEnd, body.spanCount, body.exprCount,
 			body.stmtBase, body.poolBase, body.extraSpanBase, body.rootStart, body.rootCount,
 			strings != null ? strings : body.strings, body.floats, nextCold);
-		#else
-		bytes = null;
-		ints = null;
-		return AstBody.fromColumns(outBytes, outInts, body.spans, body.exprCount, body.stmtBase, body.poolBase,
-			body.extraSpanBase, body.rootStart, body.rootCount, strings != null ? strings : body.strings, body.floats,
-			nextCold);
-		#end
 	}
 }
 

@@ -81,7 +81,7 @@ class SourceFile {
 			hash = viewOf.hash;
 			secondHash = viewOf.secondHash;
 		} else {
-			bytes = #if haxeon std.bytes.Bytes.overString(text) #else haxe.io.Bytes.ofString(text) #end;
+			bytes = std.bytes.Bytes.overString(text);
 			byteLength = bytes.length;
 			lineStarts = [0];
 			var contentHash:Int = cast 0x811C9DC5;

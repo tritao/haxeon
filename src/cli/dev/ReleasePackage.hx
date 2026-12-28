@@ -13,9 +13,7 @@ import project.sources.RegistryIndex;
 import project.sources.RegistryPublisher;
 import project.sources.RegistrySourceAcquirer;
 import project.sources.SourceCache;
-#if haxeon
 import std.fs.Files;
-#end
 import sys.FileSystem;
 import sys.io.File;
 
@@ -266,15 +264,11 @@ class ReleasePackage {
 		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));
 
 	static function copyTree(from:String, to:String):Void {
-		#if haxeon
 		switch Files.copyTree(from, to) {
 			case Ok():
 			case Err(error):
 				throw new InternalError('Could not copy $from to $to: ${error.describe()}');
 		}
-		#else
-		cmake(Sys.getCwd(), ["-E", "copy_directory", from, to]);
-		#end
 	}
 
 	static function cmake(home:String, arguments:Array<String>):Void {

@@ -30,12 +30,6 @@ class ProcessOutputCapture {
 			throw new InternalError("Process stderr limit cannot be negative");
 		if (timeoutSeconds != null && timeoutSeconds <= 0)
 			throw new InternalError("Process timeout must be positive");
-		#if eval
-		// Haxe eval can stall when both blocking Process pipes are read from separate threads.
-		if (timeoutSeconds != null)
-			throw new InternalError("Haxe eval process capture does not support timeouts");
-		return captureSequential(command, arguments, stderrLimit);
-		#else
 		var process = new Process(command, arguments),
 			stdoutDone = new Lock(),
 			stderrDone = new Lock(),
@@ -102,37 +96,7 @@ class ProcessOutputCapture {
 			stderrTruncated: stderrResult.truncated,
 			exitCode: resolvedExitCode
 		};
-		#end
 	}
-
-	#if eval
-	static function captureSequential(command:String, arguments:Array<String>,
-			stderrLimit:Null<Int>):ProcessCaptureResult {
-		var process = new Process(command, arguments),
-			stdoutBytes:Null<Bytes> = null,
-			stderrResult:Null<CapturedBytes> = null,
-			exitCode:Null<Int> = null;
-		try {
-			stdoutBytes = process.stdout.readAll();
-			stderrResult = read(process.stderr, stderrLimit);
-			exitCode = process.exitCode();
-		} catch (error:haxe.Exception) {
-			kill(process);
-			process.close();
-			throw new InternalError('Could not capture output from "$command": $error');
-		}
-		process.close();
-		if (stdoutBytes == null || stderrResult == null || exitCode == null)
-			throw new InternalError('Process "$command" completed without returning all captured output');
-		var resolvedExitCode:Int = exitCode;
-		return {
-			stdout: stdoutBytes.toString(),
-			stderr: stderrResult.bytes.toString(),
-			stderrTruncated: stderrResult.truncated,
-			exitCode: resolvedExitCode
-		};
-	}
-	#end
 
 	static function read(input:haxe.io.Input, limit:Null<Int>):CapturedBytes {
 		var chunk = Bytes.alloc(16 * 1024),

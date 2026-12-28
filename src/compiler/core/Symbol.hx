@@ -271,11 +271,7 @@ abstract SymbolMap<V>(Map<Int, V>) {
 		return cast this.copy();
 
 	public inline function isEmpty():Bool {
-		#if haxeon
 		return this.size() == 0;
-		#else
-		return !this.keys().hasNext();
-		#end
 	}
 
 	public inline function keys():SymbolKeyIterator

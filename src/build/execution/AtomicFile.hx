@@ -4,9 +4,6 @@ import haxe.io.Bytes;
 import haxe.io.Path;
 import std.fs.Files;
 import sys.FileSystem;
-#if !haxeon
-import sys.io.File;
-#end
 
 /**
  * Files published whole: written under a name of their own beside the destination and renamed into place, so a concurrent
@@ -43,48 +40,23 @@ class AtomicFile {
 	}
 
 	/**
-	 * Writes `content` to `path` whole, creating its directory; the temporary file is removed when anything fails. Haxeon
-	 * writes through `std.fs.Files.writeAtomicText`, which names its own temporary file, so `tag` is for stock Haxe only.
+	 * Writes `content` to `path` whole, creating its directory; the temporary file is removed when anything fails.
 	 */
-	public static function writeText(path:String, content:String, tag:String = "tmp"):Void {
+	public static function writeText(path:String, content:String):Void {
 		Files.createDirectory(Path.directory(path)).unwrap();
-		#if haxeon
-		written(path, std.fs.Files.writeAtomicText(std.fs.Path.of(path), content));
-		#else
-		writeTemporary(path, tag, temporary -> File.saveContent(temporary, content));
-		#end
+		written(path, Files.writeAtomicText(std.fs.Path.of(path), content));
 	}
 
 	/** Writes `content` to `path` whole, as `writeText` does text. */
-	public static function writeBytes(path:String, content:Bytes, tag:String = "tmp"):Void {
+	public static function writeBytes(path:String, content:Bytes):Void {
 		Files.createDirectory(Path.directory(path)).unwrap();
-		#if haxeon
-		written(path, std.fs.Files.writeAtomic(std.fs.Path.of(path), content));
-		#else
-		writeTemporary(path, tag, temporary -> File.saveBytes(temporary, content));
-		#end
+		written(path, Files.writeAtomic(std.fs.Path.of(path), content));
 	}
 
-	#if haxeon
 	static function written(path:String, result:Result<Void, std.fs.FileError>):Void
 		switch result {
 			case Ok():
 			case Err(error):
 				throw new haxe.Exception('cannot write "$path": ${error.describe()}');
 		}
-	#else
-	static function writeTemporary(path:String, tag:String, write:(String) -> Void):Void {
-		var temporary = uniqueTemp(path, tag);
-		try {
-			write(temporary);
-			replaceFile(temporary, path);
-		} catch (error:haxe.Exception) {
-			try
-				if (FileSystem.exists(temporary))
-					FileSystem.deleteFile(temporary)
-			catch (_:haxe.Exception) {}
-			throw error;
-		}
-	}
-	#end
 }

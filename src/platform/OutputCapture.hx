@@ -17,9 +17,7 @@ class OutputCapture {
 	static var listener:Null<(String) -> Void> = null;
 	static var pending:BytesBuffer = new BytesBuffer();
 
-	#if (target.threaded && !eval)
 	static final mutex = new sys.thread.Mutex();
-	#end
 
 	/** Sends every line printed from now on to `lines`, until `end`. */
 	public static function begin(@:escaping lines:(String) -> Void):Void {
@@ -80,14 +78,10 @@ class OutputCapture {
 	}
 
 	static inline function lock():Void {
-		#if (target.threaded && !eval)
 		mutex.acquire();
-		#end
 	}
 
 	static inline function unlock():Void {
-		#if (target.threaded && !eval)
 		mutex.release();
-		#end
 	}
 }

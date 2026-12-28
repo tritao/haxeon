@@ -230,6 +230,8 @@ class Reader {
 		return [];
 	}
 
+	/** The opcode `op` of `args`, which `readOp` read: the list of a call's registers or a switch's cases is never null. */
+	@:noWarning("dynamic-non-null")
 	static function opcode(op:Int, args:Array<Dynamic>):Opcode
 		return Type.createEnumIndex(Opcode, op, args);
 

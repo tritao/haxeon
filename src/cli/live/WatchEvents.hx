@@ -81,13 +81,7 @@ class WatchEvents {
 	/** Appends whole event lines in one open, write and close. A failure is swallowed: the events file never breaks a build. */
 	public static function append(path:String, text:String):Void {
 		try {
-			#if haxeon
 			File.appendContent(path, text);
-			#else
-			var output = File.append(path, false);
-			output.writeString(text);
-			output.close();
-			#end
 		} catch (_:haxe.Exception) {}
 	}
 }

@@ -1,10 +1,8 @@
 package compiler.query;
 
-import compiler.core.InternalError;
-#if haxeon
 import compiler.core.AtomicSlab;
+import compiler.core.InternalError;
 import runtime.memory.RawPtr;
-#end
 
 /**
  * A growable column of `Int`s a session keeps from one build to the next (a memo's revisions, the slot of a key, the version a value
@@ -18,8 +16,6 @@ import runtime.memory.RawPtr;
  * Neighbours mostly hold about the same value (what one build made has its revision, slots count up), so a column whose runs of 64
  * entries fit fewer bytes each on its own is held so: each run has a base and a width of its own, and one whose entries are all the same
  * has no bytes besides. A write that does not fit its run encodes that run again, at the end of the block.
- *
- * On stock Haxe it is the array, never narrowed.
  */
 abstract NarrowColumn(NarrowColumnStorage) {
 	public var length(get, never):Int;
@@ -122,7 +118,6 @@ class NarrowColumnIterator {
 		return column[index++];
 }
 
-#if haxeon
 private class NarrowColumnStorage {
 	/** Columns shorter than this are not worth narrowing. */
 	static inline final LEAST = 48;
@@ -524,44 +519,3 @@ private class NarrowColumnStorage {
 	function outside(index:Int):InternalError
 		return new InternalError('A column of $length entries has no entry $index');
 }
-#else
-private class NarrowColumnStorage {
-	final values:Array<Int> = [];
-
-	public var length(get, never):Int;
-
-	public function new() {}
-
-	inline function get_length():Int
-		return values.length;
-
-	public inline function get(index:Int):Int
-		return values[index];
-
-	public function set(index:Int, value:Int):Void {
-		if (index > values.length)
-			resize(index);
-		values[index] = value;
-	}
-
-	public inline function push(value:Int):Void
-		values.push(value);
-
-	/** Not `Array.resize` alone: the Haxe interpreter fills what it adds with null. */
-	public function resize(required:Int):Void {
-		var from = values.length;
-		values.resize(required);
-		for (index in from...required)
-			values[index] = 0;
-	}
-
-	public inline function reserve(required:Int):Void {}
-
-	public function narrow(expected:Int):Void {}
-
-	public function settle():Void {}
-
-	public function bytes():Int
-		return values.length * 4;
-}
-#end

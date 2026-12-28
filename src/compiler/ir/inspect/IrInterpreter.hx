@@ -15,7 +15,6 @@ import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.IrVerifier;
-import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.passes.scalars.IrScalarWordBits;
@@ -736,15 +735,14 @@ class IrInterpreter {
 	}
 
 	/**
-	 * Whether `input` is a box of a 64-bit integer, which stock Haxe tests through the abstract's own function. Under Haxeon an
-	 * Int is an Int64 too, as it widens to one, so its box is told apart.
+	 * Whether `input` is a box of a 64-bit integer. An Int is an Int64 too, as it widens to one, so its box is told apart.
 	 */
 	public static function isInt64(input:Dynamic):Bool
-		return #if haxeon input is haxe.Int64 && !(input is Int) #else haxe.Int64.isInt64(input) #end;
+		return input is haxe.Int64 && !(input is Int);
 
-	/** Whether `input` is a Bytes object: haxe.io.Bytes is std.bytes.Bytes under Haxeon, a typedef that is not a runtime type. */
+	/** Whether `input` is a Bytes object: haxe.io.Bytes is std.bytes.Bytes, a typedef that is not a runtime type. */
 	static function isBytes(input:Dynamic):Bool
-		return #if haxeon input is std.bytes.Bytes #else (input is haxe.io.Bytes) #end;
+		return input is std.bytes.Bytes;
 
 	/** An `I32` read as unsigned, zero-extended, or an `I64` as it is. */
 	static function unsignedWide(input:Dynamic, type:IrType):haxe.Int64

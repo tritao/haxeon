@@ -5,9 +5,7 @@ import haxe.io.Path;
 import std.crypto.Sha256;
 import sys.FileSystem;
 import sys.io.File;
-#if (target.threaded && !eval)
 import sys.thread.Mutex;
-#end
 
 /** A file's digest, here and in a `DigestStore`. */
 typedef DigestEntry = {
@@ -57,9 +55,7 @@ class ContentDigestCache {
 	final entries:Map<String, DigestEntry> = [];
 	final persistent:Bool;
 	final store:DigestStore;
-	#if (target.threaded && !eval)
 	final mutex = new Mutex();
-	#end
 
 	/** Covers one-second timestamp resolution plus clock skew between this machine and a network drive. */
 	public var racyMarginSeconds = 3.0;
@@ -80,7 +76,6 @@ class ContentDigestCache {
 	public function save():Void
 		store.save();
 
-	#if (target.threaded && !eval)
 	static inline final MAX_GLOBAL_PREFETCH_THREADS = 8;
 	static final prefetchSlotMutex = new Mutex();
 	static var activePrefetchThreads = 0;
@@ -101,7 +96,6 @@ class ContentDigestCache {
 		activePrefetchThreads -= count;
 		prefetchSlotMutex.release();
 	}
-	#end
 
 	/**
 	 * The lock covers the lookups and the bookkeeping, not the read and the hash: threads hashing different files (an action's
@@ -321,7 +315,6 @@ class ContentDigestCache {
 			return {digests: resolved, settled: settled};
 		var missDigests:Array<Null<String>> = [for (_ in 0...misses.length)(null:Null<String>)];
 		var hashedInParallel = false;
-		#if (target.threaded && !eval)
 		// Parallelize when there are many files or enough bytes to outweigh thread startup.
 		var byCount = Std.int(misses.length / 16),
 			byBytes = totalMissBytes >= 512.0 * 1024.0 ? Std.int((totalMissBytes + 256.0 * 1024.0 - 1.0)
@@ -372,7 +365,6 @@ class ContentDigestCache {
 			} else if (granted > 0)
 				releasePrefetchSlots(granted);
 		}
-		#end
 		if (!hashedInParallel) {
 			for (i in 0...misses.length)
 				try
@@ -415,24 +407,18 @@ class ContentDigestCache {
 
 	/**
 	 * Takes the digests of uncached `paths` with up to `threads` files read at once (bounded globally across the process), so
-	 * that `file` finds them here afterwards. Without threads this does nothing.
+	 * that `file` finds them here afterwards.
 	 */
 	public function prefetch(paths:Array<String>, threads:Int = 8):Void {
-		#if (target.threaded && !eval)
 		resolveAll(paths, threads);
-		#end
 	}
 
 	inline function unlock():Void {
-		#if (target.threaded && !eval)
 		mutex.release();
-		#end
 	}
 
 	inline function acquire():Void {
-		#if (target.threaded && !eval)
 		mutex.acquire();
-		#end
 	}
 
 	/** Neither timestamp is within the margin of the hash, so a later same-size edit could not have hidden behind it. */
@@ -442,9 +428,7 @@ class ContentDigestCache {
 	}
 
 	inline function release(digest:String):String {
-		#if (target.threaded && !eval)
 		mutex.release();
-		#end
 		return digest;
 	}
 }

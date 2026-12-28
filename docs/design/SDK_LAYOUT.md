@@ -32,7 +32,7 @@ archive of it. Haxeon's home is always an SDK root, found from the executable (`
 <sdk>/
   haxeon-sdk.toml          the manifest: version, target, and where the roots below are
   bin/                     haxeon, hl, haxeon-aot, and the CLI and compiler bytecode they run
-  lib/<target>/            libhl (JIT), libhl-aot, libhaxeon-app, libffi
+  lib/<target>/            libhl (JIT), libhl-aot, libhl-debug, libhaxeon-app, libffi
   include/                 the runtime headers
   cmake/                   HaxeonConfig.cmake and HaxeonConfigVersion.cmake: find_package(Haxeon); HaxeonTarget.cmake: the target triple
   src/                     haxeon_app.c, hlc_main.c, hlc_stack.c

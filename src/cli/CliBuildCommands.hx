@@ -308,7 +308,6 @@ class CliBuildCommands {
 			// For HL bytecode app builds, native package targets do not depend on main.hl, so configure and build them
 			// concurrently with Haxe compilation when multiple jobs are allowed. The final AppRunner.build step runs after
 			// both finish to link/copy the executable, module, and build id.
-			#if (target.threaded && !eval)
 			var overlapNative = app != null && !options.plan && !options.compilerOnly && !aheadOfTime
 				&& options.jobs > 1 && AppRunner.nativeTargets(project).length > 0;
 			var nativeDone:Null<sys.thread.Lock> = null;
@@ -328,7 +327,6 @@ class CliBuildCommands {
 					done.release();
 				});
 			}
-			#end
 			var buildStatus = try ProjectBuild.build(project, home, output, {
 				defines: options.defines,
 				warnings: options.warnings,
@@ -351,14 +349,11 @@ class CliBuildCommands {
 				scriptModule: program == null ? null : program.scriptModule,
 				consoleProgram: consoleRelease
 			}) catch (error:haxe.Exception) {
-				#if (target.threaded && !eval)
 				if (nativeDone != null)
 					nativeDone.wait();
-				#end
 				releaseQuietOutput(options, true);
 				throw error;
 			}
-			#if (target.threaded && !eval)
 			if (nativeDone != null) {
 				nativeDone.wait();
 				var error = nativeError;
@@ -369,7 +364,6 @@ class CliBuildCommands {
 				if (buildStatus == 0 && nativeStatus != 0)
 					buildStatus = nativeStatus;
 			}
-			#end
 			if (app != null && buildStatus == 0 && !options.plan && !options.compilerOnly)
 				buildStatus = AppRunner.build(project, home, hostPlatform, output, aheadOfTime,
 					options.quiet);

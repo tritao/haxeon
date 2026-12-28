@@ -8,8 +8,6 @@ package cli.live;
 	that lock. A writer thread appends what has gathered every `FLUSH_SECONDS` in one write, so a reader still sees the
 	build's output while it runs, and `close` appends the rest before the build's result event is written. Writes go
 	through `WatchEvents.append`: one that fails drops those lines and never reaches the build.
-
-	Without threads (the interpreter) each line is appended as it comes, as before.
  **/
 class WatchEventLines {
 	public static inline final FLUSH_SECONDS = 0.1;
@@ -17,7 +15,6 @@ class WatchEventLines {
 	final path:Null<String>;
 	final build:Int;
 
-	#if (target.threaded && !eval)
 	/** Guards `pending` and `closed`; held only for memory work, since `add` runs under the capture lock. */
 	final state = new sys.thread.Mutex();
 
@@ -26,19 +23,16 @@ class WatchEventLines {
 
 	var pending = new StringBuf();
 	var closed = false;
-	#end
 
 	public function new(path:Null<String>, build:Int) {
 		this.path = path;
 		this.build = build;
-		#if (target.threaded && !eval)
 		if (path != null)
 			sys.thread.Thread.create(function() {
 				std.thread.Thread.nameCurrent("haxeon.watch.events");
 				while (!flush(false))
 					Sys.sleep(FLUSH_SECONDS);
 			});
-		#end
 	}
 
 	/** Queues one printed line. This is the `OutputCapture` listener: it must not touch the file. */
@@ -46,25 +40,18 @@ class WatchEventLines {
 		if (path == null)
 			return;
 		var text = WatchEvents.encode("output-line", build, null, line);
-		#if (target.threaded && !eval)
 		state.acquire();
 		if (!closed)
 			pending.add(text);
 		state.release();
-		#else
-		WatchEvents.append(path, text);
-		#end
 	}
 
 	/** Appends what is still queued and stops the writer. Call after `OutputCapture.end`, before the build's result event. */
 	public function close():Void {
-		#if (target.threaded && !eval)
 		if (path != null)
 			flush(true);
-		#end
 	}
 
-	#if (target.threaded && !eval)
 	/** Appends the queued lines in one write. True once the batch is closed. */
 	function flush(last:Bool):Bool {
 		writing.acquire();
@@ -80,5 +67,4 @@ class WatchEventLines {
 		writing.release();
 		return done;
 	}
-	#end
 }

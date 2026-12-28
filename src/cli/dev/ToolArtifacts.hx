@@ -220,7 +220,6 @@ class ToolArtifacts {
 	/** Runs a build whose output is diagnostics: both of its streams go to stderr, because stdout carries the resolved path. */
 	static function runForwardingToStderr(command:String, arguments:Array<String>):Int {
 		var process = new Process(command, arguments);
-		#if (target.threaded && !eval)
 		var done = new sys.thread.Lock(),
 			stderrLock = new sys.thread.Mutex();
 		sys.thread.Thread.create(() -> {
@@ -233,10 +232,6 @@ class ToolArtifacts {
 			copyTo(process.stderr, Sys.stderr(), stderrLock)
 		catch (_:haxe.Exception) {}
 		done.wait();
-		#else
-		copyTo(process.stdout, Sys.stderr(), null);
-		copyTo(process.stderr, Sys.stderr(), null);
-		#end
 		var status = ProcessStatus.wait(process);
 		process.close();
 		return status;

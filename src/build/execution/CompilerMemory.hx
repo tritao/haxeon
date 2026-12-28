@@ -106,7 +106,6 @@ class CompilerMemory {
 			catch (_:haxe.Exception) {}
 	}
 
-	#if haxeon
 	static function releaseAndRemove(lock:std.fs.FileLock, path:String):Void {
 		// Windows opens lock handles without FILE_SHARE_DELETE, so the handle must close before unlinking;
 		// on POSIX unlink before unlock so no concurrent waiter can lock the unlinked inode.
@@ -118,11 +117,9 @@ class CompilerMemory {
 			lock.release();
 		}
 	}
-	#end
 
 	/** Notes that a compile of `output` expected to take `expected` runs, until the result is called. */
 	public static function reserve(directory:String, output:String, expected:Float):() -> Void {
-		#if haxeon
 		// A client that looks for abandoned files can hold a new file's lock for a moment: another name is taken then.
 		for (_ in 0...8) {
 			var nonce = StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase(),
@@ -134,14 +131,12 @@ class CompilerMemory {
 				case _:
 			}
 		}
-		#end
 		return () -> {};
 	}
 
 	/** The compiles under way, by output, with what each is expected to take. Removes the files of clients that ended. */
 	public static function running(directory:String):Map<String, Float> {
 		var result:Map<String, Float> = [];
-		#if haxeon
 		var name = runningName();
 		for (entry in FileSystem.readDirectory(directory)) {
 			if (!name.match(entry))
@@ -158,7 +153,6 @@ class CompilerMemory {
 					result.set(output, known == null ? expected : Math.max(known, expected));
 			}
 		}
-		#end
 		return result;
 	}
 

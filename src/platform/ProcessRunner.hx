@@ -4,24 +4,18 @@ import compiler.core.InternalError;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import std.fs.Files;
-import std.process.ShellQuote;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
-#if (target.threaded && !eval)
 import sys.thread.Lock;
 import sys.thread.Mutex;
 import sys.thread.Thread;
-#end
 
 /** The only build-layer boundary that starts external processes. */
 class ProcessRunner {
-	static var waveCounter = 0;
 	static final emptyBytes = Bytes.alloc(0);
 
-	#if (target.threaded && !eval)
 	static final launchMutex = new Mutex();
-	#end
 
 	/**
 	 * A copy of an environment variable, read while no launch is changing the environment. On HashLink for Windows,
@@ -30,7 +24,6 @@ class ProcessRunner {
 	 * actions execute reads the environment through here.
 	 */
 	public static function environmentValue(name:String):Null<String> {
-		#if (target.threaded && !eval)
 		launchMutex.acquire();
 		var value:Null<String> = null;
 		try {
@@ -41,9 +34,6 @@ class ProcessRunner {
 		}
 		launchMutex.release();
 		return value;
-		#else
-		return copyOf(Sys.getEnv(name));
-		#end
 	}
 
 	/**
@@ -53,7 +43,6 @@ class ProcessRunner {
 	public static function applyEnvironment(updates:Map<String, String>):Void {
 		if (updates == null)
 			return;
-		#if (target.threaded && !eval)
 		launchMutex.acquire();
 		try {
 			for (key in updates.keys()) {
@@ -66,13 +55,6 @@ class ProcessRunner {
 			throw error;
 		}
 		launchMutex.release();
-		#else
-		for (key in updates.keys()) {
-			var value = updates.get(key);
-			if (value != null && Sys.getEnv(key) != value)
-				Sys.putEnv(key, value);
-		}
-		#end
 	}
 
 	/** A String with its own storage, so that it outlives the environment entry it was read from. */
@@ -91,7 +73,6 @@ class ProcessRunner {
 	public static function run(command:String, arguments:Array<String>, cwd:Null<String>,
 			environment:Map<String, String>,
 			forwardOutput:Bool = true):Int {
-		#if (target.threaded && !eval)
 		var oldEnvironment = new Map<String, Null<String>>(),
 			previousDirectory:Null<String> = null,
 			launched:Null<Process> = null;
@@ -149,133 +130,6 @@ class ProcessRunner {
 			keepText(keptError, true);
 		}
 		return status == null ? 1 : status;
-		#else
-		var previousDirectory = Sys.getCwd(), oldEnvironment = new Map<String, Null<String>>(), status = 1;
-		var failure:Null<haxe.Exception> = null;
-		try {
-			if (cwd != null
-				&& cwd != ""
-				&& Path.normalize(FileSystem.fullPath(cwd)) != Path.normalize(FileSystem.fullPath(previousDirectory)))
-				Sys.setCwd(cwd);
-			if (environment != null)
-				for (key => value in environment) {
-					oldEnvironment.set(key, copyOf(Sys.getEnv(key)));
-					Sys.putEnv(key, value);
-				}
-			if (forwardOutput) {
-				status = Sys.command(command, arguments);
-			} else {
-				var process = new sys.io.Process(command, arguments);
-				process.stdout.readAll();
-				process.stderr.readAll();
-				var exitCode = process.exitCode();
-				status = exitCode == null ? 1 : exitCode;
-				process.close();
-			}
-		} catch (error:haxe.Exception) {
-			failure = error;
-		}
-		for (key in oldEnvironment.keys()) {
-			var previous = oldEnvironment.get(key);
-			Sys.putEnv(key, previous == null ? "" : previous);
-		}
-		if (Path.normalize(FileSystem.fullPath(Sys.getCwd())) != Path.normalize(FileSystem.fullPath(previousDirectory)))
-			Sys.setCwd(previousDirectory);
-		if (failure != null)
-			throw failure;
-		return status;
-		#end
-	}
-
-	/** Runs a ready process wave concurrently, including eval runtimes with blocking process waits. */
-	public static function runConcurrent(tasks:Array<{
-		command:String,
-		arguments:Array<String>,
-		cwd:String,
-		environment:Map<String, String>
-	}>, workerCount:Int, buildRoot:String):Array<Int> {
-		if (tasks.length == 0)
-			return [];
-		#if (target.threaded && !eval)
-		return [
-			for (task in tasks)
-				run(task.command, task.arguments, task.cwd, task.environment)
-		];
-		#else
-		if (tasks.length == 1 || workerCount <= 1 || (Sys.systemName() != "Linux" && Sys.systemName() != "Mac"))
-			return [
-				for (task in tasks)
-					run(task.command, task.arguments, task.cwd, task.environment)
-			];
-		var waveDirectory = createWaveDirectory(buildRoot),
-			scriptPath = Path.join([waveDirectory, "run.sh"]),
-			statuses:Array<Int> = [];
-		var script = new StringBuf();
-		script.add("#!/bin/sh\nset +e\n");
-		for (index in 0...tasks.length) {
-			var task = tasks[index],
-				stdoutPath = Path.join([waveDirectory, 'stdout-$index']),
-				stderrPath = Path.join([
-					waveDirectory,
-					'stderr-$index'
-				]),
-				command = [
-					for (key in sortedKeys(task.environment))
-						ShellQuote.posix('$key=${task.environment.get(key)}')
-				];
-			command.push(ShellQuote.posix(task.command));
-			for (argument in task.arguments)
-				command.push(ShellQuote.posix(argument));
-			script.add("(\n");
-			var cwd = task.cwd == null || task.cwd == "" ? Sys.getCwd() : FileSystem.fullPath(task.cwd);
-			script.add('  cd ${ShellQuote.posix(cwd)} || exit 126\n');
-			script.add('  exec env ${command.join(" ")}\n');
-			script.add(') > ${ShellQuote.posix(stdoutPath)} 2> ${ShellQuote.posix(stderrPath)} &\n');
-			script.add('pid_$index=$!\n');
-		}
-		for (index in 0...tasks.length) {
-			var statusPath = Path.join([waveDirectory, 'status-$index']),
-				pidVariable = 'pid_$index',
-				statusVariable = 'status_$index',
-				pidReference = "$" + pidVariable,
-				statusReference = "$" + statusVariable;
-			script.add('wait "$pidReference"\n');
-			script.add('$statusVariable=$?\n');
-			script.add('printf \'%s\\n\' "$statusReference" > ${ShellQuote.posix(statusPath)}\n');
-		}
-		script.add("exit 0\n");
-		File.saveContent(scriptPath, script.toString());
-		var launchFailure:Null<String> = null;
-		try {
-			run("/bin/sh", [scriptPath], waveDirectory, new Map());
-		} catch (error:haxe.Exception) {
-			launchFailure = Std.string(error);
-		}
-		for (index in 0...tasks.length) {
-			var stdoutPath = Path.join([waveDirectory, 'stdout-$index']),
-				stderrPath = Path.join([waveDirectory, 'stderr-$index']),
-				statusPath = Path.join([waveDirectory, 'status-$index']),
-				stdout = FileSystem.exists(stdoutPath) ? File.getBytes(stdoutPath) : Bytes.alloc(0),
-				stderr = FileSystem.exists(stderrPath) ? File.getBytes(stderrPath) : Bytes.alloc(0),
-				statusText = FileSystem.exists(statusPath) ? StringTools.trim(File.getContent(statusPath)) : "",
-				status = launchFailure == null ? Std.parseInt(statusText) : 127;
-			if (stdout.length > 0)
-				Sys.stdout().writeBytes(stdout, 0, stdout.length);
-			if (stderr.length > 0)
-				Sys.stderr().writeBytes(stderr, 0, stderr.length);
-			if (launchFailure != null)
-				Sys.stderr().writeString(launchFailure + "\n");
-			else if (status == null) {
-				Sys.stderr().writeString('Process batch did not record an exit status for action ${index + 1}\n');
-				status = 1;
-			}
-			statuses.push(status == null ? 1 : status);
-		}
-		Sys.stdout().flush();
-		Sys.stderr().flush();
-		removeWaveDirectory(waveDirectory);
-		return statuses;
-		#end
 	}
 
 	/**
@@ -291,7 +145,6 @@ class ProcessRunner {
 				timedOut:Bool,
 				error:Null<String>
 			} {
-		#if (target.threaded && !eval)
 		var process:Null<Process> = null,
 			previousDirectory:Null<String> = null;
 		launchMutex.acquire();
@@ -446,41 +299,6 @@ class ProcessRunner {
 			timedOut: timedOut,
 			error: timedOut ? 'Timed out after ${timeoutSeconds}s running $command' : null
 		};
-		#else
-		var previousDirectory = Sys.getCwd();
-		try {
-			if (cwd != null
-				&& cwd != ""
-				&& Path.normalize(FileSystem.fullPath(cwd)) != Path.normalize(FileSystem.fullPath(previousDirectory)))
-				Sys.setCwd(cwd);
-			var process = new Process(command, arguments),
-				stdoutBytes = readStream(process.stdout),
-				stderrBytes = readStream(process.stderr),
-				status = process.exitCode();
-			process.close();
-			if (Path.normalize(FileSystem.fullPath(Sys.getCwd()))
-				!= Path.normalize(FileSystem.fullPath(previousDirectory)))
-				Sys.setCwd(previousDirectory);
-			return {
-				status: status == null ? 1 : status,
-				stdout: stdoutBytes,
-				stderr: stderrBytes,
-				timedOut: false,
-				error: null
-			};
-		} catch (error:haxe.Exception) {
-			if (Path.normalize(FileSystem.fullPath(Sys.getCwd()))
-				!= Path.normalize(FileSystem.fullPath(previousDirectory)))
-				Sys.setCwd(previousDirectory);
-			return {
-				status: 127,
-				stdout: emptyBytes,
-				stderr: emptyBytes,
-				timedOut: false,
-				error: Std.string(error)
-			};
-		}
-		#end
 	}
 
 	public static function capture(command:String, arguments:Null<Array<String>>,
@@ -500,7 +318,6 @@ class ProcessRunner {
 		return try input.readAll() catch (_:haxe.Exception) emptyBytes;
 	}
 
-	#if (target.threaded && !eval)
 	static function reapChild(child:Process, maxWaitSeconds:Float):Null<Int> {
 		var code:Null<Int> = try child.exitCode(false) catch (_:haxe.Exception) null;
 		if (code != null || maxWaitSeconds <= 0)
@@ -579,44 +396,5 @@ class ProcessRunner {
 				output.flush();
 		} catch (_:haxe.Exception) {}
 	}
-	#end
 
-	#if (!target.threaded || eval)
-	static function sortedKeys(environment:Map<String, String>):Array<String> {
-		var result = [for (key in environment.keys()) key];
-		result.sort(Reflect.compare);
-		return result;
-	}
-
-	static function createWaveDirectory(base:String):String {
-		var parent = Path.join([base, ".haxeon", "process-waves"]);
-		Files.createDirectory(parent).unwrap();
-		while (true) {
-			waveCounter++;
-			var candidate = Path.join([
-				parent,
-				'wave-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}-$waveCounter'
-			]);
-			if (FileSystem.exists(candidate))
-				continue;
-			try {
-				FileSystem.createDirectory(candidate);
-				return candidate;
-			} catch (_:haxe.Exception) {
-				if (!FileSystem.exists(candidate))
-					throw new InternalError('Could not create process wave directory $candidate');
-			}
-		}
-		return parent;
-	}
-
-	static function removeWaveDirectory(directory:String):Void {
-		for (entry in FileSystem.readDirectory(directory)) {
-			var path = Path.join([directory, entry]);
-			if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
-				FileSystem.deleteFile(path);
-		}
-		FileSystem.deleteDirectory(directory);
-	}
-	#end
 }

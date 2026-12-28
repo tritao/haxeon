@@ -47,7 +47,6 @@ class FileVersion {
 	 * write overlapped the read: what `readVersionedSource` finds of a file that did not change, without making its text again.
 	 */
 	public static function versionOfText(path:String, text:String):Null<Bytes> {
-		#if haxeon
 		if (std.fs.FileObservation.isRecording())
 			return null;
 		var before = FileStamp.read(path);
@@ -55,12 +54,8 @@ class FileVersion {
 			return null;
 		var after = FileStamp.read(path);
 		return after != null && before.compare(after) == 0 ? before : null;
-		#else
-		return null;
-		#end
 	}
 
-	#if haxeon
 	/** What `holds` reads a file through, one per thread, kept so that a build that reads every source again allocates none. */
 	@:processWide("a scratch buffer per thread, which no read outlives")
 	static final buffers = new sys.thread.Tls<Null<Bytes>>();
@@ -88,5 +83,4 @@ class FileVersion {
 			at += count;
 		}
 	}
-	#end
 }

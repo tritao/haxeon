@@ -21,7 +21,7 @@
  */
 #include "runtime.h"
 
-/* Debugging another process, for the debug adapter (portable.ProcessDebug, src/editor/debug): attaching, waiting for its stops,
+/* Debugging another process, for the debug adapter (runtime.ProcessDebug, src/editor/debug): attaching, waiting for its stops,
    and its memory and registers, on x64 Linux (ptrace), Windows and macOS. It descends from HashLink's src/std/debug.c, by way of
    hashlink-debugger's native module; the VM's own copy of that file traces one thread only on Linux. Addresses and register
    values are 64-bit integers here, as they are another process's. Everything must be called from the thread that attached. */

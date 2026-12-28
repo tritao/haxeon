@@ -68,7 +68,7 @@ class HlcDirectory {
 	}
 
 	static inline function part(bytes:Bytes, position:Int, count:Int):Bytes
-		return #if haxeon Bytes.view(bytes, position, count) #else bytes.sub(position, count) #end;
+		return Bytes.view(bytes, position, count);
 
 	/** Removes the C sources of an earlier build that are not among `files`. */
 	public function removeOthers(files:Array<HlcFile>):Void {

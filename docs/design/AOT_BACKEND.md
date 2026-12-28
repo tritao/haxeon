@@ -380,6 +380,10 @@ A program has only what it uses of the VM library (`libhl-aot`, about 1.8 MB) an
   libraries beside it (`EXPORTS`, which `haxeon build` and `haxeon_add_app` pass). A plain C library that the program names
   with `@library` and that is not the build's, such as the system's, does not call the VM and does not count; a build of
   `cmake/aot` for one that does passes `-DEXPORTS=ON`.
+- **Debugging another process.** What calls `ptrace`, Windows' debug API or Mach's exception ports (`process_debug.c`, HashLink's
+  `std/debug.c` and its `mdbg`) is in no `libhl-aot` but in `libhl-debug`, which every program links after its own objects and
+  never whole. So it is only in a program that uses `runtime.ProcessDebug`, whose registrations `image.c` names, also when the
+  rest of the VM stays: `haxeon-aot` has it, for `haxeon debug-adapter`.
 
 Measured on Linux x86-64 with gcc 13, release builds, in bytes: `hello-server` is the program of
 `tests/integration/test-headless-server.sh`, and hello-world prints one line.

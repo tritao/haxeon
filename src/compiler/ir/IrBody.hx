@@ -8,12 +8,8 @@ import compiler.ir.IrFunction;
 import compiler.ir.SourceProvenance;
 import compiler.ir.SourceProvenance.SourceLocation;
 
-#if haxeon
 /** The block an `IrBody`'s columns lie in: a pointer-free collector slab read as 32-bit words and trailing opcode bytes. */
 typedef IrBodyBlock = AtomicSlab;
-#else
-typedef IrBodyBlock = haxe.io.Bytes;
-#end
 
 /**
  * A function body as a table (docs/design/IR_CORE_COLUMNS.md): one row per instruction or terminator with its 1-byte opcode
@@ -46,7 +42,7 @@ typedef IrBodyBlock = haxe.io.Bytes;
 @:allow(compiler.ir.IrBodyBuilder)
 @:allow(compiler.ir.codec.IrBodyCodec)
 @:allow(compiler.ir.IrPackedBody)
-class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
+class IrBody extends runtime.memory.Span<Int> {
 	/**
 	 * The auxiliary field of an `ArraySet` into storage its function has just made with the array's own element type (a
 	 * literal's, a comprehension's), which needs no conversion where an array of Dynamic or nullable elements may be a view of
@@ -162,13 +158,6 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	/** Number of blocks in `BLOCKS` (its length / `BLOCK_STRIDE`), cached to avoid division. */
 	var numBlocks = 0;
-
-	#if !haxeon
-	/** The block the columns lie in and its size in words; on Haxeon the body is a span over it, with the same fields. */
-	var base:IrBodyBlock = EMPTY_BLOCK;
-
-	var length = 0;
-	#end
 
 	// Where each column starts in the block, in words (`ROW_DATA` at 0; the opcodes' bytes from word `opcodesAt`).
 	var operandPoolAt = 0;
@@ -291,9 +280,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	function new(builder:Null<IrBodyBuilder>, name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool,
 			retention:IrRetention, ?shared:IrBody, ?draft:IrBodyBuilder, ?stored:IrBodyColumns, ?names:IrBody,
 			nonNullMask:Int = 0, ?packed:IrPackedBody) {
-		#if haxeon
 		super(EMPTY_BLOCK.asInts(), 0, AtomicSlab.nullSlab().asOwner());
-		#end
 		this.name = name;
 		this.kind = kind;
 		this.result = result;
@@ -470,7 +457,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	static final EMPTY_STRINGS:Array<String> = [];
 
 	/** No block, which a body without columns has: it is never read, as every column of it is empty, nor written. */
-	static final EMPTY_BLOCK:IrBodyBlock = #if haxeon AtomicSlab.nullSlab() #else haxe.io.Bytes.alloc(0) #end;
+	static final EMPTY_BLOCK:IrBodyBlock = AtomicSlab.nullSlab();
 
 	/**
 	 * A frozen body over the columns a store held (`IrBodyCodec`), laid out in one block. Its rows are in block order, each
@@ -489,8 +476,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		if (column.length > 0)
 			column.release();
 
-	// The block, as words and bytes, on each compiler.
-	#if haxeon
+	// The block, as words and bytes.
 	inline function currentBlock():IrBodyBlock
 		return AtomicSlab.fromInts(base);
 
@@ -538,53 +524,6 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		var data:runtime.memory.RawPtr<UInt8> = cast bytes.getData();
 		return data;
 	}
-
-	#else
-	inline function currentBlock():IrBodyBlock
-		return base;
-
-	static inline function allocateBlock(words:Int):IrBodyBlock
-		return haxe.io.Bytes.alloc(words << 2);
-
-	static inline function freeBlock(block:IrBodyBlock):Void {}
-
-	static inline function load(block:IrBodyBlock, at:Int):Int
-		return block.getInt32(at << 2);
-
-	static inline function store(block:IrBodyBlock, at:Int, value:Int):Void
-		block.setInt32(at << 2, value);
-
-	static inline function loadByte(block:IrBodyBlock, at:Int):Int
-		return block.get(at);
-
-	static inline function storeByte(block:IrBodyBlock, at:Int, value:Int):Void
-		block.set(at, value);
-
-	static inline function copyBytes(target:IrBodyBlock, targetAt:Int, source:IrBodyBlock, sourceAt:Int, size:Int):Void
-		target.blit(targetAt, source, sourceAt, size);
-
-	static function writeColumn(block:IrBodyBlock, at:Int, from:IrColumn):Void
-		for (index in 0...from.length)
-			store(block, at + index, from[index]);
-
-	static function writeByteColumn(block:IrBodyBlock, at:Int, from:IrByteColumn):Void
-		for (index in 0...from.length)
-			storeByte(block, at + index, from[index]);
-
-	inline function word(at:Int):Int {
-		if (at < 0 || at >= length)
-			throw new InternalError('IR body $name has no word $at in its block of $length words');
-		return load(base, at);
-	}
-
-	inline function useBlock(block:IrBodyBlock, words:Int):Void {
-		base = block;
-		length = words;
-	}
-
-	static inline function blockOf(bytes:haxe.io.Bytes):IrBodyBlock
-		return bytes;
-	#end
 
 	/**
 	 * Throws when `index` is outside a column of `length` entries, column `column`: as every column lies inside the block, a
@@ -1014,47 +953,25 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	/** Makes `into` hold what integer column `column` holds. */
 	function readColumn(column:Int, into:IrColumn):Void {
 		var count = columnLength(column), at = columnAt(column);
-		#if haxeon
 		into.assignRaw(base, at, count);
-		#else
-		into.resize(count);
-		for (index in 0...count)
-			into[index] = load(base, at + index);
-		#end
 	}
 
 	/** Makes `into` hold the opcodes. */
 	function readOpcodes(into:IrByteColumn):Void {
-		#if haxeon
 		into.assignRaw(currentBlock().asBytes(), opcodesAt << 2, opcodesLength);
-		#else
-		into.resize(opcodesLength);
-		for (index in 0...opcodesLength)
-			into[index] = loadByte(base, (opcodesAt << 2) + index);
-		#end
 	}
 
 	/** Copies integer column `column` into `target` from byte `at`, as little-endian 32-bit integers. */
 	function writeColumnTo(column:Int, target:haxe.io.Bytes, at:Int):Void {
 		var count = columnLength(column), from = columnAt(column);
-		#if haxeon
 		if (count > 0)
 			currentBlock().copyToBytes(target, at, from << 2, count << 2);
-		#else
-		for (index in 0...count)
-			target.setInt32(at + (index << 2), load(base, from + index));
-		#end
 	}
 
 	/** Copies the opcodes into `target` from byte `at`, a byte each. */
 	function writeOpcodesTo(target:haxe.io.Bytes, at:Int):Void {
-		#if haxeon
 		if (opcodesLength > 0)
 			currentBlock().copyToBytes(target, at, opcodesAt << 2, opcodesLength);
-		#else
-		for (index in 0...opcodesLength)
-			target.set(at + index, loadByte(base, (opcodesAt << 2) + index));
-		#end
 	}
 
 	/**
@@ -2480,7 +2397,7 @@ private class IrEditBlock {
 	public static final spares = new sys.thread.Tls<Null<Array<IrEditBlock>>>();
 
 	public var words = 0;
-	public var block:IrBodyBlock = #if haxeon AtomicSlab.nullSlab() #else haxe.io.Bytes.alloc(0) #end;
+	public var block:IrBodyBlock = AtomicSlab.nullSlab();
 
 	function new() {}
 

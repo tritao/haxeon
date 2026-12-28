@@ -28,9 +28,7 @@ class GeneratorBuild {
 	 */
 	static final made:Map<String, {input:String, module:String}> = [];
 
-	#if (target.threaded && !eval)
 	static final madeMutex = new sys.thread.Mutex();
-	#end
 
 	/** What tells `generator` from every other item, and says all that its module is made of but the content of its input. */
 	public static function arguments(generator:ResolvedGenerator):Array<String> {
@@ -51,13 +49,9 @@ class GeneratorBuild {
 		if (!FileSystem.exists(inputPath) || FileSystem.isDirectory(inputPath))
 			throw new UsageError('Generator input file not found: $inputPath');
 		var item = arguments(generator).join("\n"), input = File.getContent(inputPath);
-		#if (target.threaded && !eval)
 		madeMutex.acquire();
-		#end
 		var last = made.get(item);
-		#if (target.threaded && !eval)
 		madeMutex.release();
-		#end
 		if (last != null && last.input == input)
 			return last.module;
 		var module = switch config.kind {
@@ -67,13 +61,9 @@ class GeneratorBuild {
 			default:
 				throw new UsageError('Unsupported generator kind "${config.kind}"');
 		};
-		#if (target.threaded && !eval)
 		madeMutex.acquire();
-		#end
 		made.set(item, {input: input, module: module});
-		#if (target.threaded && !eval)
 		madeMutex.release();
-		#end
 		return module;
 	}
 

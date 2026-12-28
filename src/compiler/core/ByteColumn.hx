@@ -1,14 +1,12 @@
 package compiler.core;
 
-#if haxeon
 import runtime.memory.CollectedBlocks;
 import runtime.memory.RawPtr;
 import runtime.memory.Span;
-#end
 
 /**
  * A growable 1-byte unsigned column (discriminants/opcodes fitting in `0..255`), storing 1 byte per entry
- * in a pointer-free collector block (`Span<UInt8>` on Haxeon, `Array<Int>` on stock Haxe).
+ * in a pointer-free collector block (`Span<UInt8>`).
  */
 abstract ByteColumn(ByteColumnStorage) {
 	public var length(get, never):Int;
@@ -57,7 +55,6 @@ abstract ByteColumn(ByteColumnStorage) {
 	public inline function writeTo(target:haxe.io.Bytes, at:Int):Void
 		this.writeTo(target, at);
 
-	#if haxeon
 	/** Copies the column's bytes to `target` from byte `at`, which must have room for them: a block of another layout. */
 	public inline function writeToRaw(target:RawPtr<UInt8>, at:Int):Void
 		this.writeToRaw(target, at);
@@ -65,27 +62,17 @@ abstract ByteColumn(ByteColumnStorage) {
 	/** Makes the column hold the `count` bytes of `source` from byte `at`, copying them. */
 	public inline function assignRaw(source:RawPtr<UInt8>, at:Int, count:Int):Void
 		this.assignRaw(source, at, count);
-	#end
 
 	/** A byte column of the `count` bytes of `bytes` from byte `at`, which must hold them: a stored column read as it lies. */
 	public static function ofBytes(bytes:haxe.io.Bytes, at:Int, count:Int):ByteColumn {
 		if (at < 0 || count < 0 || at + count > bytes.length)
 			throw new InternalError('A byte column of $count entries from $at is outside its ${bytes.length} bytes');
-		#if haxeon
 		var storage = new ByteColumnStorage();
 		storage.take(bytes, at, count);
 		return cast storage;
-		#else
-		var column = new ByteColumn();
-		column.resize(count);
-		for (index in 0...count)
-			column[index] = bytes.get(at + index);
-		return column;
-		#end
 	}
 }
 
-#if haxeon
 private class ByteColumnStorage extends Span<UInt8> {
 	public var capacity = 0;
 
@@ -209,59 +196,3 @@ private class ByteColumnStorage extends Span<UInt8> {
 		capacity = 0;
 	}
 }
-
-#else
-private class ByteColumnStorage {
-	final values:Array<Int> = [];
-
-	public var length(get, never):Int;
-
-	public function new() {}
-
-	inline function get_length():Int
-		return values.length;
-
-	public inline function get(index:Int):Int
-		return values[index];
-
-	public inline function set(index:Int, value:Int):Int
-		return values[index] = value;
-
-	public inline function push(value:Int):Int
-		return values.push(value);
-
-	public function resize(length:Int):Void
-		values.resize(length);
-
-	public function reserve(capacity:Int):Void {}
-
-	public function assign(from:ByteColumnStorage):Void {
-		values.resize(from.length);
-		for (index in 0...from.length)
-			values[index] = from.values[index];
-	}
-
-	public function appendFrom(from:ByteColumnStorage):Void {
-		var count = from.length;
-		if (count == 0)
-			return;
-		var start = values.length;
-		values.resize(start + count);
-		for (index in 0...count)
-			values[start + index] = from.values[index];
-	}
-
-	public function copy():ByteColumnStorage {
-		var result = new ByteColumnStorage();
-		result.assign(this);
-		return result;
-	}
-
-	public function writeTo(target:haxe.io.Bytes, at:Int):Void
-		for (index in 0...values.length)
-			target.set(at + index, values[index]);
-
-	public function release():Void
-		values.truncate(0);
-}
-#end

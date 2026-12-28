@@ -237,7 +237,7 @@ class CodeIdentityTable {
 		var known = cachedVersion;
 		if (known != null)
 			return known;
-		#if (haxeon && hl)
+		#if hl
 		// An executable is tens of megabytes, too much to read at every start only to know it.
 		var linked = std.process.ProgramIdentity.linked();
 		if (linked != null) {

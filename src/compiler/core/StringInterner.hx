@@ -12,13 +12,7 @@ class StringInterner {
 	public function new() {}
 
 	static inline function hash(name:String):Int {
-		#if haxeon
 		var h = std.Hashing.hash(name);
-		#else
-		var h = 0;
-		for (i in 0...name.length)
-			h = h * 31 + StringTools.fastCodeAt(name, i);
-		#end
 		return h ^ (h >>> 16);
 	}
 

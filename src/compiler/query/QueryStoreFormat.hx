@@ -78,14 +78,8 @@ class QueryStoreFormat {
 	static function encodeTrailer(header:Array<Int>, sectionLengths:Array<Int>, blockChecksums:Array<Int>,
 			names:Array<String>, trailerAt:Int):Bytes {
 		var blobSize = 0;
-		#if haxeon
 		for (name in names)
 			blobSize += name.byteLength();
-		#else
-		var encoded = [for (name in names) Bytes.ofString(name)];
-		for (name in encoded)
-			blobSize += name.length;
-		#end
 		var size = 4 * (6 + header.length + sectionLengths.length + blockChecksums.length + names.length) + blobSize;
 		var result = Bytes.alloc(size), at = 0;
 		function put(value:Int):Void {
@@ -106,19 +100,11 @@ class QueryStoreFormat {
 		var blobAt = size - 4 - blobSize;
 		var offset = 0;
 		put(0);
-		#if haxeon
 		for (name in names) {
 			Bytes.setString(result, blobAt + offset, name);
 			offset += name.byteLength();
 			put(offset);
 		}
-		#else
-		for (name in encoded) {
-			result.blit(blobAt + offset, name, 0, name.length);
-			offset += name.length;
-			put(offset);
-		}
-		#end
 		at = blobAt + blobSize;
 		put(trailerAt);
 		return result;

@@ -8,7 +8,7 @@ import haxe.io.Bytes;
 
 /**
  * Host bindings for debugging another process (`native/runtime/process_debug.c`): the debug adapter's (`editor.debug`), kept in
- * `lib/portable` so `src/` binds no natives. One process at a time, and always from the thread that started it: the systems tie a
+ * `stdlib/` so `src/` binds no natives. One process at a time, and always from the thread that started it: the systems tie a
  * debugged process to the thread that attached. x64 Linux, Windows and macOS; elsewhere `start` answers false.
  */
 class ProcessDebug {

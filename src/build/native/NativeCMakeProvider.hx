@@ -695,9 +695,7 @@ class NativeCMakeProvider {
 		return name + "--" + target;
 	}
 
-	#if (target.threaded && !eval)
 	static final ninjaVersionsMutex = new sys.thread.Mutex();
-	#end
 	static final ninjaVersions = new Map<String, String>();
 
 	/**
@@ -713,25 +711,17 @@ class NativeCMakeProvider {
 
 	/** Output of `ninja --version`, or null when the executable cannot run. Empty/failed probes are not cached. */
 	static function ninjaVersion(executable:String):Null<String> {
-		#if (target.threaded && !eval)
 		ninjaVersionsMutex.acquire();
 		var version = ninjaVersions.get(executable);
 		ninjaVersionsMutex.release();
-		#else
-		var version = ninjaVersions.get(executable);
-		#end
 		if (version != null)
 			return version;
 		var output = HostCommand.text(executable, ["--version"]);
 		if (output == null || output.length == 0)
 			return null;
-		#if (target.threaded && !eval)
 		ninjaVersionsMutex.acquire();
 		ninjaVersions.set(executable, output);
 		ninjaVersionsMutex.release();
-		#else
-		ninjaVersions.set(executable, output);
-		#end
 		return output;
 	}
 

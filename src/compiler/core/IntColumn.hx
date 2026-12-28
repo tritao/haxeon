@@ -1,18 +1,15 @@
 package compiler.core;
 
-#if haxeon
 import runtime.memory.CollectedBlocks;
 import runtime.memory.RawPtr;
 import runtime.memory.Span;
-#end
 
 /**
  * A growable column of 32-bit integers in a block of memory the collector owns, which holds no pointers.
  * Used across compiler layers (`TypedBody`, `IrBody`, `HlBody`, etc.): a block is copied, written, and read as it lies.
  *
- * On Haxeon the storage is a span (`runtime.memory.Span`), so a read checks its index against the length and loads in
- * place in one operation, as an array read does (ADR 0029); growing gives the column a larger block. On stock Haxe the
- * storage is an `Array<Int>`, with the same operations.
+ * The storage is a span (`runtime.memory.Span`), so a read checks its index against the length and loads in
+ * place in one operation, as an array read does (ADR 0029); growing gives the column a larger block.
  */
 abstract IntColumn(IntColumnStorage) {
 	public var length(get, never):Int;
@@ -86,7 +83,7 @@ abstract IntColumn(IntColumnStorage) {
 
 	/**
 	 * Empties the column and gives its block back to the collector at once, for the holder of its only reference: no other column
-	 * may share the block. On stock Haxe it empties the column.
+	 * may share the block.
 	 */
 	public inline function release():Void
 		this.release();
@@ -113,7 +110,6 @@ abstract IntColumn(IntColumnStorage) {
 	public inline function writeSliceTo(start:Int, count:Int, target:haxe.io.Bytes, at:Int):Void
 		this.writeSliceTo(start, count, target, at);
 
-	#if haxeon
 	/** Copies the column's entries to `target` from entry `at`, which must have room for them: a block of another layout. */
 	public inline function writeToRaw(target:RawPtr<Int>, at:Int):Void
 		this.writeToRaw(target, at);
@@ -121,7 +117,6 @@ abstract IntColumn(IntColumnStorage) {
 	/** Makes the column hold the `count` entries of `source` from entry `at`, copying them. */
 	public inline function assignRaw(source:RawPtr<Int>, at:Int, count:Int):Void
 		this.assignRaw(source, at, count);
-	#end
 
 	/**
 	 * A column of the `count` little-endian 32-bit integers of `bytes` from byte `at`, which must hold them: a stored column
@@ -130,17 +125,9 @@ abstract IntColumn(IntColumnStorage) {
 	public static function ofBytes(bytes:haxe.io.Bytes, at:Int, count:Int):IntColumn {
 		if (at < 0 || count < 0 || at + count * 4 > bytes.length)
 			throw new InternalError('An integer column of $count entries from $at is outside its ${bytes.length} bytes');
-		#if haxeon
 		var storage = new IntColumnStorage();
 		storage.take(bytes, at, count);
 		return cast storage;
-		#else
-		var column = new IntColumn();
-		column.resize(count);
-		for (index in 0...count)
-			column[index] = bytes.getInt32(at + index * 4);
-		return column;
-		#end
 	}
 
 	/** A column holding `values`. */
@@ -153,8 +140,7 @@ abstract IntColumn(IntColumnStorage) {
 	}
 }
 
-#if haxeon
-/** What an `IntColumn` is on Haxeon: a span over a block of its own, which `owner` and `base` both start. */
+/** What an `IntColumn` is: a span over a block of its own, which `owner` and `base` both start. */
 private class IntColumnStorage extends Span<Int> {
 	public var capacity = 0;
 
@@ -428,129 +414,6 @@ class IntColumnPacker {
 		return cast IntColumnStorage.sliceFrom(slab, offset, storage);
 	}
 }
-
-#else
-
-/** What an `IntColumn` is on stock Haxe: an array. */
-private class IntColumnStorage {
-	final values:Array<Int> = [];
-
-	public var length(get, never):Int;
-
-	public function new() {}
-
-	inline function get_length():Int
-		return values.length;
-
-	public inline function get(index:Int):Int
-		return values[index];
-
-	public inline function set(index:Int, value:Int):Int
-		return values[index] = value;
-
-	public inline function push(value:Int):Int
-		return values.push(value);
-
-	public inline function push2(a:Int, b:Int):Void {
-		values.push(a);
-		values.push(b);
-	}
-
-	public inline function push3(a:Int, b:Int, c:Int):Void {
-		values.push(a);
-		values.push(b);
-		values.push(c);
-	}
-
-	public inline function push4(a:Int, b:Int, c:Int, d:Int):Void {
-		values.push(a);
-		values.push(b);
-		values.push(c);
-		values.push(d);
-	}
-
-	public inline function push5(a:Int, b:Int, c:Int, d:Int, e:Int):Void {
-		values.push(a);
-		values.push(b);
-		values.push(c);
-		values.push(d);
-		values.push(e);
-	}
-
-	public inline function push6(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int):Void {
-		values.push(a);
-		values.push(b);
-		values.push(c);
-		values.push(d);
-		values.push(e);
-		values.push(f);
-	}
-
-	public function appendFrom(from:IntColumnStorage):Void {
-		var count = from.length;
-		if (count == 0)
-			return;
-		var start = values.length;
-		values.resize(start + count);
-		for (index in 0...count)
-			values[start + index] = from.values[index];
-	}
-
-	public function resize(length:Int):Void
-		values.resize(length);
-
-	public function reserve(capacity:Int):Void {}
-
-	public function assign(from:IntColumnStorage):Void {
-		values.resize(from.length);
-		for (index in 0...from.length)
-			values[index] = from.values[index];
-	}
-
-	public function assignSlice(from:IntColumnStorage, start:Int, count:Int):Void {
-		values.resize(count);
-		for (index in 0...count)
-			values[index] = from.values[start + index];
-	}
-
-	public function writeTo(target:haxe.io.Bytes, at:Int):Void
-		for (index in 0...values.length)
-			target.setInt32(at + index * 4, values[index]);
-
-	public function writeSliceTo(start:Int, count:Int, target:haxe.io.Bytes, at:Int):Void
-		for (index in 0...count)
-			target.setInt32(at + index * 4, values[start + index]);
-
-	public function copy():IntColumnStorage {
-		var result = new IntColumnStorage();
-		result.assign(this);
-		return result;
-	}
-
-	public function release():Void
-		values.truncate(0);
-
-	public function splice(start:Int, count:Int):Void
-		values.splice(start, count);
-
-	public function insert(at:Int, value:Int):Void
-		values.insert(at, value);
-
-	public function insert3(at:Int, a:Int, b:Int, c:Int):Void {
-		values.insert(at, c);
-		values.insert(at, b);
-		values.insert(at, a);
-	}
-}
-
-/** Stock-Haxe fallback: copies each column individually. */
-class IntColumnPacker {
-	public function new(_:Int) {}
-
-	public inline function pack(source:IntColumn):IntColumn
-		return source.copy();
-}
-#end
 
 /** The entries of an `IntColumn`, in order. */
 class IntColumnIterator {

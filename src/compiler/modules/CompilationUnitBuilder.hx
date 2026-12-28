@@ -857,9 +857,7 @@ private class SourceHasher {
 	public var first(default, null):Int = 0;
 	public var second(default, null):Int = 0;
 	public var length(default, null):Int = 0;
-	#if haxeon
 	var scratch:Null<Bytes>;
-	#end
 
 	public function new() {}
 
@@ -887,7 +885,6 @@ private class SourceHasher {
 	}
 
 	public function hashFile(path:String):Void {
-		#if haxeon
 		// Input recording needs the complete bytes and the read-failure notifications from File.getBytes.
 		if (!std.fs.FileObservation.isRecording()) {
 			var buffer = scratch;
@@ -896,11 +893,9 @@ private class SourceHasher {
 			hashStream(path, buffer);
 			return;
 		}
-		#end
 		hashBytes(File.getBytes(path));
 	}
 
-	#if haxeon
 	function hashStream(path:String, buffer:Bytes):Void {
 		scoped var file = switch std.fs.FileHandle.open(path, Read) {
 			case Ok(handle): handle;
@@ -917,5 +912,4 @@ private class SourceHasher {
 			add(buffer, count);
 		}
 	}
-	#end
 }

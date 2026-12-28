@@ -172,7 +172,10 @@ add_library(haxeon_app STATIC ${_haxeon_vm_objects} $<TARGET_OBJECTS:hl_jit_obje
 set_target_properties(haxeon_app PROPERTIES OUTPUT_NAME haxeon-app)
 
 # The VM library of executables compiled ahead of time (the SDK's lib/<target>/libhl-aot): hlvm with no JIT. Its objects are hlvm's
-# but for the JIT's, whose entry points jit_none.c gives as a VM without the JIT (hl_module_init_aot only).
+# but for the JIT's, whose entry points jit_none.c gives as a VM without the JIT (hl_module_init_aot only), and those that debug
+# another process (ptrace, Mach's exception ports, Windows' debug API), which are a library of their own (libhl-debug): a program
+# that loads a HashLink library links all of libhl-aot, and only one that calls runtime.ProcessDebug, as haxeon-aot does for
+# `haxeon debug-adapter`, or HashLink's own debug natives needs these.
 add_library(hlvm_jit_none OBJECT ${HL_NO_JIT_SOURCES})
 target_include_directories(hlvm_jit_none PRIVATE vendor/hashlink/src)
 # In one library with libhl, whose functions are then not a DLL's imports.
@@ -185,13 +188,18 @@ add_library(hlc_zlib OBJECT
   vendor/hashlink/include/zlib/inflate.c vendor/hashlink/include/zlib/inftrees.c vendor/hashlink/include/zlib/zutil.c)
 target_compile_definitions(hlc_zlib PRIVATE Z_PREFIX)
 set_target_properties(hlc_zlib PROPERTIES C_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON)
-add_library(hlvm_aot STATIC ${_haxeon_vm_objects} $<TARGET_OBJECTS:hlvm_jit_none> $<TARGET_OBJECTS:hlc_zlib>)
+set(_process_debug_objects "/(runtime/process_debug|std/debug|mdbg/[a-zA-Z_]+)[.]c[.]o")
+add_library(hlvm_aot STATIC $<FILTER:${_haxeon_vm_objects},EXCLUDE,${_process_debug_objects}>
+  $<TARGET_OBJECTS:hlvm_jit_none> $<TARGET_OBJECTS:hlc_zlib>)
 set_target_properties(hlvm_aot PROPERTIES OUTPUT_NAME hl-aot)
+add_library(hlvm_debug STATIC $<FILTER:${_haxeon_vm_objects},INCLUDE,${_process_debug_objects}>)
+set_target_properties(hlvm_debug PROPERTIES OUTPUT_NAME hl-debug LINKER_LANGUAGE C)
 
-# What a `--target=hlc` build's C compiles against (docs/design/AOT_BACKEND.md): the VM library without the JIT (hl-aot) and the
-# pinned libffi (ffi), which the runtime's dispatch of the C calls that are not direct uses, in lib/<target>, the target it was
-# built for as platform.Target spells it (OS-ARCH-ABI, macos-ARCH); the runtime headers and the generated C's fixed part
-# (native/aot/hlc_prelude.h) in include/; and the entry point the generated C links with in src/.
+# What a `--target=hlc` build's C compiles against (docs/design/AOT_BACKEND.md), in lib/<target>, the target it was built for as
+# platform.Target spells it (OS-ARCH-ABI, macos-ARCH): the VM library without the JIT (hl-aot), what debugs another process
+# (hl-debug) and the pinned libffi (ffi), which the runtime's dispatch of the C calls that are not direct uses; the runtime
+# headers and the generated C's fixed part (native/aot/hlc_prelude.h) in include/; and the entry point the generated C links
+# with in src/.
 haxeon_target_triple(_sdk_target)
 set(_sdk_headers
   vendor/hashlink/src/hl.h vendor/hashlink/src/hlc.h vendor/hashlink/src/hlmodule.h vendor/hashlink/src/hlsystem.h
@@ -267,6 +275,7 @@ endif()
 set(_sdk_files)
 haxeon_stage_library(_sdk_files "${_sdk_lib}" hlvm hl)
 haxeon_stage_library(_sdk_files "${_sdk_lib}" hlvm_aot hl-aot)
+haxeon_stage_library(_sdk_files "${_sdk_lib}" hlvm_debug hl-debug)
 haxeon_stage_library(_sdk_files "${_sdk_lib}" haxeon_app haxeon-app)
 if(HAXEON_ENABLE_FFI)
   haxeon_stage_library(_sdk_files "${_sdk_lib}" haxeon_pinned_libffi ffi)

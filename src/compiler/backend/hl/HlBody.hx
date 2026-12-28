@@ -257,8 +257,8 @@ class HlBody {
 		var opcodeCount = count(at, 1), padded = (opcodeCount + 3) & ~3;
 		if (at + 4 + padded > limit)
 			throw new InternalError("truncated HashLink body");
-		var opcodes = #if haxeon viewOpcodes ? Bytes.view(source, at + 4,
-			opcodeCount) : source.sub(at + 4, opcodeCount) #else source.sub(at + 4, opcodeCount) #end;
+		var opcodes = viewOpcodes ? Bytes.view(source, at + 4,
+			opcodeCount) : source.sub(at + 4, opcodeCount);
 		at += 4 + padded;
 		var columns:Array<IrColumn> = [];
 		for (_ in 0...5) {

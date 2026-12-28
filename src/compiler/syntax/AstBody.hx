@@ -5,9 +5,7 @@ import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast;
 import haxe.ds.ReadOnlyArray;
-#if haxeon
 import runtime.memory.MemoryFence;
-#end
 
 /** Index into an `AstBody`'s expression rows, or `NONE` (-1). */
 enum abstract AstExprId(Int) from Int to Int {
@@ -268,25 +266,6 @@ final class AstBodyCold {
 }
 
 /**
- * A function's body (docs/adr/0038): its statements, shared by the copies of the function by identity. One owner makes
- * it and may release it once nothing reads it again; reading a released body is an internal error, never an empty
- * function.
- *
- * Stored as flat, pointer-free columns (made by `AstBody.encode(statements)` or `AstBodyBuilder.finish()`), which every
- * reader walks directly; `decode` rebuilds the statements for the few that need them:
- * - On Haxeon, `bytes` and `ints` are packed into a single contiguous `NOPTR` collector slab (`slab`), and `spans`
- *   is stored in a flat `NOPTR` `Int64` block (`spans`, shared copy-on-write across canonicalization):
- *   - `slab`: `[exprKind[0..exprCount), stmtKind[0..stmtCount), pad(0..3), exprInts, stmtInts, intPool]`
- *   - `spans`: unboxed 64-bit `SourceSpan` values `[exprSpans[0..exprCount), stmtSpans[0..stmtCount), extraSpans...]`
- * - `strings`: deduplicated string pool
- * - `floats`: deduplicated float pool
- * - `cold`: sparse side-tables allocated only when the body contains types, temporaries, catches, switches, or lambdas.
- *
- * A body a session keeps is read again by few builds, so its keeper holds the slab packed between them (`pack`): compressed, and
- * the slab freed. The readers never see that: the first to read a packed body unpacks it (`columns`), on whichever thread it is.
- */
-#if haxeon
-/**
  * Shared holder for an `AstBody`'s 64-bit `SourceSpan` column, shared copy-on-write between a parsed body and its canonical
  * copy so packing compresses and releases the raw slab once for both.
  */
@@ -364,8 +343,25 @@ final class AstSpanSlab {
 		return at;
 	}
 }
-#end
 
+/**
+ * A function's body (docs/adr/0038): its statements, shared by the copies of the function by identity. One owner makes
+ * it and may release it once nothing reads it again; reading a released body is an internal error, never an empty
+ * function.
+ *
+ * Stored as flat, pointer-free columns (made by `AstBody.encode(statements)` or `AstBodyBuilder.finish()`), which every
+ * reader walks directly; `decode` rebuilds the statements for the few that need them:
+ * - The kinds and integers are packed into a single contiguous `NOPTR` collector slab (`slab`), and `spans`
+ *   is stored in a flat `NOPTR` `Int64` block (`spans`, shared copy-on-write across canonicalization):
+ *   - `slab`: `[exprKind[0..exprCount), stmtKind[0..stmtCount), pad(0..3), exprInts, stmtInts, intPool]`
+ *   - `spans`: unboxed 64-bit `SourceSpan` values `[exprSpans[0..exprCount), stmtSpans[0..stmtCount), extraSpans...]`
+ * - `strings`: deduplicated string pool
+ * - `floats`: deduplicated float pool
+ * - `cold`: sparse side-tables allocated only when the body contains types, temporaries, catches, switches, or lambdas.
+ *
+ * A body a session keeps is read again by few builds, so its keeper holds the slab packed between them (`pack`): compressed, and
+ * the slab freed. The readers never see that: the first to read a packed body unpacks it (`columns`), on whichever thread it is.
+ */
 @:lifetime(syntax)
 final class AstBody {
 	public static inline final EXPR_STRIDE = 3;
@@ -379,11 +375,6 @@ final class AstBody {
 	/** The code of `AstReference.BARE` among a call's reference codes. */
 	public static inline final BARE_REFERENCE = 1;
 
-	#if !haxeon
-	static final EMPTY_BYTES = new AstByteBuffer();
-	static final EMPTY_INTS = new AstIntBuffer();
-	static final EMPTY_SPANS:ReadOnlyArray<SourceSpan> = [];
-	#end
 	@:allow(compiler.syntax.AstBodyBuilder)
 	static final EMPTY_STRINGS:ReadOnlyArray<String> = [];
 	@:allow(compiler.syntax.AstBodyBuilder)
@@ -391,7 +382,6 @@ final class AstBody {
 
 	var released:Bool;
 
-	#if haxeon
 	/** A slab under this many bytes stays as it is: packing it frees less than its packed form's own object takes. */
 	static inline final PACK_MIN = 256;
 
@@ -418,11 +408,6 @@ final class AstBody {
 	var slabIntsEnd:Int;
 	@:allow(compiler.semantic)
 	var spanCount:Int;
-	#else
-	public var bytes:AstByteBuffer;
-	public var ints:AstIntBuffer;
-	public var spans:ReadOnlyArray<SourceSpan>;
-	#end
 	public var exprCount:Int;
 	public var stmtBase:Int;
 	public var poolBase:Int;
@@ -439,7 +424,6 @@ final class AstBody {
 
 	function new() {
 		this.released = false;
-		#if haxeon
 		this.slab = AtomicSlab.nullSlab();
 		this.packed = null;
 		this.packsPoorly = false;
@@ -447,11 +431,6 @@ final class AstBody {
 		this.intsBase = 0;
 		this.slabIntsEnd = 0;
 		this.spanCount = 0;
-		#else
-		this.bytes = EMPTY_BYTES;
-		this.ints = EMPTY_INTS;
-		this.spans = EMPTY_SPANS;
-		#end
 		this.exprCount = 0;
 		this.stmtBase = 0;
 		this.poolBase = 0;
@@ -463,7 +442,6 @@ final class AstBody {
 		this.cold = null;
 	}
 
-	#if haxeon
 	@:allow(compiler.syntax.AstBodyBuilder)
 	@:allow(compiler.semantic)
 	static function fromSlab(slab:AtomicSlab, spans:Null<AstSpanSlab>, intsBase:Int, slabIntsEnd:Int,
@@ -487,38 +465,10 @@ final class AstBody {
 		body.cold = cold;
 		return body;
 	}
-	#else
-	@:allow(compiler.syntax.AstBodyBuilder)
-	@:allow(compiler.semantic)
-	static function fromColumns(bytes:AstByteBuffer, ints:AstIntBuffer, spans:ReadOnlyArray<SourceSpan>,
-			exprCount:Int,
-			stmtBase:Int, poolBase:Int, extraSpanBase:Int, rootStart:Int, rootCount:Int,
-			strings:ReadOnlyArray<String>,
-			floats:ReadOnlyArray<Float>, cold:Null<AstBodyCold>):AstBody {
-		var body = new AstBody();
-		body.bytes = bytes;
-		body.ints = ints;
-		body.spans = spans;
-		body.exprCount = exprCount;
-		body.stmtBase = stmtBase;
-		body.poolBase = poolBase;
-		body.extraSpanBase = extraSpanBase;
-		body.rootStart = rootStart;
-		body.rootCount = rootCount;
-		body.strings = strings;
-		body.floats = floats;
-		body.cold = cold;
-		return body;
-	}
-	#end
 
 	/** An empty `AstBody`, which allocates no storage. */
 	public static inline function empty():AstBody {
-		#if haxeon
 		return fromSlab(AtomicSlab.nullSlab(), null, 0, 0, 0, 0, 0, 0, 0, 0, 0, EMPTY_STRINGS, EMPTY_FLOATS, null);
-		#else
-		return fromColumns(EMPTY_BYTES, EMPTY_INTS, EMPTY_SPANS, 0, 0, 0, 0, 0, 0, EMPTY_STRINGS, EMPTY_FLOATS, null);
-		#end
 	}
 
 	/** Encodes `statements` into a compact columnar `AstBody`, optionally reusing `builder`'s scratch buffers. */
@@ -528,16 +478,6 @@ final class AstBody {
 		var active = builder != null ? builder : new AstBodyBuilder();
 		return active.encode(statements);
 	}
-
-	#if !haxeon
-	@:allow(compiler.semantic)
-	function copyBytes():AstByteBuffer
-		return bytes.copy();
-
-	@:allow(compiler.semantic)
-	function copyInts():AstIntBuffer
-		return ints.copy();
-	#end
 
 	/** Whether this body has no root statements. */
 	public inline function isEmpty():Bool {
@@ -561,24 +501,12 @@ final class AstBody {
 	public function release():Void {
 		var wasReleased = released;
 		released = true;
-		#if haxeon
 		slab = wasReleased ? AtomicSlab.nullSlab() : slab.freeIfNonNull();
 		packed = null;
 		spans = null;
 		intsBase = 0;
 		slabIntsEnd = 0;
 		spanCount = 0;
-		#else
-		if (!wasReleased) {
-			if (bytes.length > 0)
-				bytes.release();
-			if (ints.length > 0)
-				ints.release();
-		}
-		bytes = EMPTY_BYTES;
-		ints = EMPTY_INTS;
-		spans = EMPTY_SPANS;
-		#end
 		exprCount = 0;
 		stmtBase = 0;
 		poolBase = 0;
@@ -599,7 +527,6 @@ final class AstBody {
 			namesShared = true;
 			names.within(cast strings);
 		}
-		#if haxeon
 		var freed = 0;
 		var spanBlock = spans;
 		if (spanBlock != null)
@@ -633,13 +560,9 @@ final class AstBody {
 		at.free();
 		slab = AtomicSlab.nullSlab();
 		return freed + size;
-		#else
-		return 0;
-		#end
 	}
 
 	// Inline column accessors.
-	#if haxeon
 	/**
 	 * The slab, unpacked first when the body is held packed. Threads that read a packed body at once unpack it one at a time; a
 	 * reader that finds the slab takes no lock, so the store that shows the slab comes after a fence: what the block holds is
@@ -729,49 +652,6 @@ final class AstBody {
 
 	public inline function extraSpanAt(offset:Int):SourceSpan
 		return cast spanSlab().getInt64(extraSpanBase + offset);
-	#else
-	public inline function exprKindAt(id:AstExprId):AstExprKind
-		return bytes[id];
-
-	public inline function exprSpanAt(id:AstExprId):SourceSpan
-		return spans[id];
-
-	public inline function exprArg0At(id:AstExprId):Int
-		return ints[id * EXPR_STRIDE];
-
-	public inline function exprArg1At(id:AstExprId):Int
-		return ints[id * EXPR_STRIDE + 1];
-
-	public inline function exprAuxAt(id:AstExprId):Int
-		return ints[id * EXPR_STRIDE + 2];
-
-	public inline function stmtCount():Int
-		return bytes.length - exprCount;
-
-	public inline function stmtKindAt(id:AstStmtId):AstStmtKind
-		return bytes[exprCount + id] & STMT_KIND_MASK;
-
-	public inline function isFinalDeclaration(id:AstStmtId):Bool
-		return bytes[exprCount + id] >= FINAL_DECLARATION;
-
-	public inline function stmtSpanAt(id:AstStmtId):SourceSpan
-		return spans[exprCount + id];
-
-	public inline function stmtArg0At(id:AstStmtId):Int
-		return ints[stmtBase + id * STMT_STRIDE];
-
-	public inline function stmtArg1At(id:AstStmtId):Int
-		return ints[stmtBase + id * STMT_STRIDE + 1];
-
-	public inline function stmtArg2At(id:AstStmtId):Int
-		return ints[stmtBase + id * STMT_STRIDE + 2];
-
-	public inline function poolAt(offset:Int):Int
-		return ints[poolBase + offset];
-
-	public inline function extraSpanAt(offset:Int):SourceSpan
-		return spans[extraSpanBase + offset];
-	#end
 
 	public inline function typeAt(index:Int):AstType
 		return decodeTypeAt(index);
@@ -781,11 +661,7 @@ final class AstBody {
 
 	/** Approximate encoded byte footprint of the flat columns (`bytes` + `ints` + `spans`). */
 	public function encodedBytes():Int {
-		#if haxeon
 		return extraSpanBase + (slabIntsEnd - intsBase) * 4 + spanCount * 8;
-		#else
-		return bytes.length + ints.length * 4 + spans.length * 8;
-		#end
 	}
 
 	// Zero-allocation traversal primitives.
@@ -1693,7 +1569,6 @@ final class AstBodyBuilder {
 		switchExprCases = null;
 		lambdas = null;
 
-		#if haxeon
 		var intsBase = AtomicSlab.intSlotsForBytes(extraBase);
 		var totalInts = pBase + intPool.length;
 		var slabIntsEnd = intsBase + totalInts;
@@ -1725,31 +1600,6 @@ final class AstBodyBuilder {
 
 		return AstBody.fromSlab(slab, spanBlock, intsBase, slabIntsEnd, totalSpans, eCount, intsBase + sBase,
 			intsBase + pBase, extraBase, rootStart, rootCount, outStrings, outFloats, cold);
-		#else
-		var bytes = new AstByteBuffer();
-		bytes.reserve(extraBase);
-		bytes.appendFrom(exprKinds);
-		bytes.appendFrom(stmtKinds);
-
-		var ints = new AstIntBuffer();
-		ints.reserve(pBase + intPool.length);
-		ints.appendFrom(exprInts);
-		ints.appendFrom(stmtInts);
-		ints.appendFrom(intPool);
-
-		var totalSpans = extraBase + extraSpans.length;
-		var spans:Array<SourceSpan> = [];
-		spans.resize(totalSpans);
-		for (i in 0...eCount)
-			spans[i] = exprSpans[i];
-		for (i in 0...sCount)
-			spans[eCount + i] = stmtSpans[i];
-		for (i in 0...extraSpans.length)
-			spans[extraBase + i] = extraSpans[i];
-
-		return AstBody.fromColumns(bytes, ints, spans, eCount, sBase, pBase, extraBase, rootStart, rootCount,
-			outStrings, outFloats, cold);
-		#end
 	}
 
 	// Interning helpers.
@@ -2906,19 +2756,11 @@ abstract AstByteBuffer(AstByteBufferStorage) {
 	public inline function release():Void
 		this.release();
 
-	#if haxeon
 	public inline function rawSlab():AtomicSlab
 		return this.slab;
 
 	public inline function copyFromRaw(src:AtomicSlab, byteOffset:Int, count:Int):Void
 		this.copyFromRaw(src, byteOffset, count);
-	#else
-	public inline function copy():AstByteBuffer
-		return cast this.copy();
-
-	public inline function appendFrom(from:AstByteBuffer):Void
-		this.appendFrom(cast from);
-	#end
 }
 
 /** Mutable 32-bit int scratch buffer used by `AstBodyBuilder` and `ModuleCanonicalizer.ColumnarPatcher`. */
@@ -2969,19 +2811,11 @@ abstract AstIntBuffer(AstIntBufferStorage) {
 	public inline function release():Void
 		this.release();
 
-	#if haxeon
 	public inline function rawSlab():AtomicSlab
 		return this.slab;
 
 	public inline function copyFromRaw(src:AtomicSlab, byteOffset:Int, count:Int):Void
 		this.copyFromRaw(src, byteOffset, count);
-	#else
-	public inline function copy():AstIntBuffer
-		return cast this.copy();
-
-	public inline function appendFrom(from:AstIntBuffer):Void
-		this.appendFrom(cast from);
-	#end
 }
 
 /** Mutable 64-bit `SourceSpan` scratch buffer used by `AstBodyBuilder`. */
@@ -3013,13 +2847,10 @@ abstract AstSpanBuffer(AstSpanBufferStorage) {
 	public inline function release():Void
 		this.release();
 
-	#if haxeon
 	public inline function rawSlab():AtomicSlab
 		return this.slab;
-	#end
 }
 
-#if haxeon
 private final class AstByteBufferStorage {
 	public var slab:AtomicSlab = AtomicSlab.nullSlab();
 	public var length:Int = 0;
@@ -3262,142 +3093,3 @@ private final class AstSpanBufferStorage {
 		capacity = 0;
 	}
 }
-#else
-private final class AstByteBufferStorage {
-	final values:Array<Int> = [];
-
-	public var length(get, never):Int;
-
-	public function new() {}
-
-	inline function get_length():Int
-		return values.length;
-
-	public inline function get(index:Int):Int
-		return values[index];
-
-	public inline function set(index:Int, value:Int):Int
-		return values[index] = value;
-
-	public inline function push(value:Int):Int
-		return values.push(value);
-
-	public inline function reserve(_:Int):Void {}
-
-	public inline function truncate(len:Int):Void
-		values.truncate(len);
-
-	public inline function release():Void
-		values.truncate(0);
-
-	public function copy():AstByteBufferStorage {
-		var out = new AstByteBufferStorage();
-		out.values.resize(values.length);
-		for (i in 0...values.length)
-			out.values[i] = values[i];
-		return out;
-	}
-
-	public function appendFrom(from:AstByteBufferStorage):Void {
-		for (v in from.values)
-			values.push(v);
-	}
-}
-
-private final class AstIntBufferStorage {
-	final values:Array<Int> = [];
-
-	public var length(get, never):Int;
-
-	public function new() {}
-
-	inline function get_length():Int
-		return values.length;
-
-	public inline function get(index:Int):Int
-		return values[index];
-
-	public inline function set(index:Int, value:Int):Int
-		return values[index] = value;
-
-	public inline function push(value:Int):Int
-		return values.push(value);
-
-	public inline function push2(a:Int, b:Int):Void {
-		values.push(a);
-		values.push(b);
-	}
-
-	public inline function push3(a:Int, b:Int, c:Int):Void {
-		values.push(a);
-		values.push(b);
-		values.push(c);
-	}
-
-	public inline function push4(a:Int, b:Int, c:Int, d:Int):Void {
-		values.push(a);
-		values.push(b);
-		values.push(c);
-		values.push(d);
-	}
-
-	public inline function push6(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int):Void {
-		values.push(a);
-		values.push(b);
-		values.push(c);
-		values.push(d);
-		values.push(e);
-		values.push(f);
-	}
-
-	public inline function reserve(_:Int):Void {}
-
-	public inline function resize(required:Int):Void
-		values.resize(required);
-
-	public inline function truncate(len:Int):Void
-		values.truncate(len);
-
-	public inline function release():Void
-		values.truncate(0);
-
-	public function copy():AstIntBufferStorage {
-		var out = new AstIntBufferStorage();
-		out.values.resize(values.length);
-		for (i in 0...values.length)
-			out.values[i] = values[i];
-		return out;
-	}
-
-	public function appendFrom(from:AstIntBufferStorage):Void {
-		for (v in from.values)
-			values.push(v);
-	}
-}
-
-private final class AstSpanBufferStorage {
-	final values:Array<SourceSpan> = [];
-
-	public var length(get, never):Int;
-
-	public function new() {}
-
-	inline function get_length():Int
-		return values.length;
-
-	public inline function get(index:Int):SourceSpan
-		return values[index];
-
-	public inline function set(index:Int, value:SourceSpan):SourceSpan
-		return values[index] = value;
-
-	public inline function push(value:SourceSpan):Int
-		return values.push(value);
-
-	public inline function truncate(len:Int):Void
-		values.truncate(len);
-
-	public inline function release():Void
-		values.truncate(0);
-}
-#end

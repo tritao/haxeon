@@ -219,12 +219,6 @@ class IrFunctionStateEquality {
 
 	static function sameFloat(a:Float, b:Float):Bool {
 		// IEEE equality equates -0 with +0 and cannot distinguish NaN payloads; the state codec preserves their bits.
-		#if haxeon
 		return runtime.FloatBits.toInt64(a) == runtime.FloatBits.toInt64(b);
-		#else
-		var x = haxe.io.FPHelper.doubleToI64(a),
-			y = haxe.io.FPHelper.doubleToI64(b);
-		return x.high == y.high && x.low == y.low;
-		#end
 	}
 }

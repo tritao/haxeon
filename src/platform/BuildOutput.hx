@@ -9,10 +9,8 @@ package platform;
  */
 class BuildOutput {
 	static var captured:Null<Array<String>> = null;
-	#if (target.threaded && !eval)
 	/** Actions run on several threads, and each one's output arrives as it finishes. */
 	static final keeping = new sys.thread.Mutex();
-	#end
 
 	/** Whether CLI status lines use ANSI colour sequences (set from the command's `--color` and terminal detection). */
 	public static var color = false;
@@ -40,14 +38,10 @@ class BuildOutput {
 
 	/** Whether lines are kept rather than printed: an external process's output then comes here too. */
 	public static function capturing():Bool {
-		#if (target.threaded && !eval)
 		keeping.acquire();
 		var active = captured != null;
 		keeping.release();
 		return active;
-		#else
-		return captured != null;
-		#end
 	}
 
 	/** A line for standard error: a diagnostic or a failure. */
@@ -62,39 +56,27 @@ class BuildOutput {
 	}
 
 	static function tryKeep(text:String):Bool {
-		#if (target.threaded && !eval)
 		keeping.acquire();
-		#end
 		var lines = captured;
 		if (lines != null)
 			lines.push(text);
-		#if (target.threaded && !eval)
 		keeping.release();
-		#end
 		return lines != null;
 	}
 
 	/** Keeps the lines from now on instead of printing them. */
 	public static function capture():Void {
-		#if (target.threaded && !eval)
 		keeping.acquire();
-		#end
 		captured = [];
-		#if (target.threaded && !eval)
 		keeping.release();
-		#end
 	}
 
 	/** Stops keeping lines and returns those kept. */
 	public static function release():Array<String> {
-		#if (target.threaded && !eval)
 		keeping.acquire();
-		#end
 		var lines = captured == null ? [] : captured;
 		captured = null;
-		#if (target.threaded && !eval)
 		keeping.release();
-		#end
 		return lines;
 	}
 

@@ -136,7 +136,6 @@ class FormatCommand {
 	static function quiet(command:String, arguments:Array<String>):Int {
 		var process = new Process(command, arguments), errors = new StringBuf();
 		// Both streams are drained at once, so neither fills its pipe while the other is read.
-		#if (target.threaded && !eval)
 		var done = new sys.thread.Lock();
 		sys.thread.Thread.create(() -> {
 			errors.add(process.stderr.readAll().toString());
@@ -144,10 +143,6 @@ class FormatCommand {
 		});
 		var output = process.stdout.readAll().toString();
 		done.wait();
-		#else
-		var output = process.stdout.readAll().toString();
-		errors.add(process.stderr.readAll().toString());
-		#end
 		var status = ProcessStatus.wait(process);
 		process.close();
 		if (status != 0)

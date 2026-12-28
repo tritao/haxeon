@@ -227,9 +227,7 @@ class LanguageService {
 	final editorSources:Map<String, {text:String, physicalPath:Null<String>}> = [];
 	final compilerPathByPhysical:Map<String, String> = [];
 	final physicalPathByModule:Map<String, String> = [];
-	#if (target.threaded && !eval)
 	final editorSourcesMutex = new sys.thread.Mutex();
-	#end
 	final configurationCompilers:Map<String, Compiler> = [];
 	final configurationScopes:Map<String, Null<Array<String>>> = [];
 	final configurationOrder:Array<String> = [];
@@ -321,27 +319,19 @@ class LanguageService {
 	 */
 	public function loadedSource(physicalPath:String):Null<String> {
 		var key = comparablePhysicalPath(physicalPath);
-		#if (target.threaded && !eval)
 		editorSourcesMutex.acquire();
-		#end
 		var compilerPath = compilerPathByPhysical.get(key),
 			entry = compilerPath == null ? null : editorSources.get(compilerPath),
 			text = entry == null ? null : entry.text;
-		#if (target.threaded && !eval)
 		editorSourcesMutex.release();
-		#end
 		return text;
 	}
 
 	/** Whether `path` is already loaded with the exact same `source` and `physicalPath` in both the service and active compiler. */
 	public function hasUnchangedSource(path:String, source:String, ?physicalPath:String):Bool {
-		#if (target.threaded && !eval)
 		editorSourcesMutex.acquire();
-		#end
 		var known = editorSources.get(path);
-		#if (target.threaded && !eval)
 		editorSourcesMutex.release();
-		#end
 		if (known == null || known.text != source || !Paths.equals(known.physicalPath ?? path, physicalPath ?? path))
 			return false;
 		var state = compiler.modules.get(ModulePath.fromFile(path));
@@ -354,27 +344,19 @@ class LanguageService {
 		var state = compiler.modules.get(module);
 		if (state != null)
 			return state.source.physicalPath ?? state.source.path;
-		#if (target.threaded && !eval)
 		editorSourcesMutex.acquire();
-		#end
 		var found = physicalPathByModule.get(module);
-		#if (target.threaded && !eval)
 		editorSourcesMutex.release();
-		#end
 		return found;
 	}
 
 	/** The modules known across loaded editor sources and the active compiler, those with a source file (`ModuleState.isSourceFile`). */
 	public function knownModules():Array<String> {
 		var seen:Map<String, Bool> = [];
-		#if (target.threaded && !eval)
 		editorSourcesMutex.acquire();
-		#end
 		for (module in physicalPathByModule.keys())
 			seen.set(module, true);
-		#if (target.threaded && !eval)
 		editorSourcesMutex.release();
-		#end
 		for (name => state in compiler.modules)
 			if (state.isSourceFile())
 				seen.set(name, true);
@@ -495,9 +477,7 @@ class LanguageService {
 		requireOwnCompiler();
 		var moduleName = ModulePath.fromFile(path),
 			nextKey = comparablePhysicalPath(physicalPath ?? path);
-		#if (target.threaded && !eval)
 		editorSourcesMutex.acquire();
-		#end
 		var known = editorSources.get(path);
 		if (known != null) {
 			var previousKey = comparablePhysicalPath(known.physicalPath ?? path);
@@ -507,9 +487,7 @@ class LanguageService {
 		editorSources.set(path, {text: source, physicalPath: physicalPath});
 		compilerPathByPhysical.set(nextKey, path);
 		physicalPathByModule.set(moduleName, physicalPath ?? path);
-		#if (target.threaded && !eval)
 		editorSourcesMutex.release();
-		#end
 		var previous = compiler.modules.get(moduleName),
 			previousRevision = previous == null ? 0 : previous.revision,
 			activeState:Null<ModuleState> = null;
@@ -533,9 +511,7 @@ class LanguageService {
 	public function remove(path:String):Bool {
 		requireOwnCompiler();
 		var name = ModulePath.fromFile(path);
-		#if (target.threaded && !eval)
 		editorSourcesMutex.acquire();
-		#end
 		var known = editorSources.get(path);
 		editorSources.remove(path);
 		if (known != null) {
@@ -546,9 +522,7 @@ class LanguageService {
 			if (physicalPathByModule.get(name) == physical)
 				physicalPathByModule.remove(name);
 		}
-		#if (target.threaded && !eval)
 		editorSourcesMutex.release();
-		#end
 		for (candidate in configurationCompilers)
 			if (candidate != compiler)
 				candidate.remove(path);
@@ -681,17 +655,13 @@ class LanguageService {
 	function replayScopedSources(target:Compiler, scope:Null<Array<String>>):Int {
 		var changed = 0,
 			inScopeModules:Map<String, Bool> = [];
-		#if (target.threaded && !eval)
 		editorSourcesMutex.acquire();
-		#end
 		var snapshot = [for (path => source in editorSources) {
 			path: path,
 			text: source.text,
 			physicalPath: source.physicalPath
 		}];
-		#if (target.threaded && !eval)
 		editorSourcesMutex.release();
-		#end
 		for (entry in snapshot)
 			if (inSourceScope(scope, entry.physicalPath)) {
 				var moduleName = ModulePath.fromFile(entry.path);

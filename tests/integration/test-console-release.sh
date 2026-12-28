@@ -175,6 +175,11 @@ HAXE
 if [[ $os == linux ]]; then
 	exported=$(nm -D --defined-only "$executable")
 	grep -q ' hl_regexp_match$' <<< "$exported" || { echo "a program that opens libraries does not export the VM" >&2; exit 1; }
+	# But not what debugs another process, which only a program that uses runtime.ProcessDebug has.
+	if nm -D "$executable" | grep -E ' (ptrace|(hlp|hx)___debug_[a-z_]+|hlp?_debug_start)(@|$)' >&2; then
+		echo "a program that debugs no process has the functions that do" >&2
+		exit 1
+	fi
 	# A program that loads none has only what it uses.
 	((plain_size * 2 < loading_size)) || { echo "a plain program of $plain_size bytes has the VM it does not use ($loading_size with a library)" >&2; exit 1; }
 fi

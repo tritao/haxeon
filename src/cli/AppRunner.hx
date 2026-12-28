@@ -3,7 +3,6 @@ package cli;
 import build.ProjectBuild;
 import build.native.CMakeInvocation;
 import build.native.MsvcEnvironment;
-import build.native.NativeCMakeProvider;
 import compiler.core.UsageError;
 import haxe.io.Path;
 import platform.ProcessRunner;

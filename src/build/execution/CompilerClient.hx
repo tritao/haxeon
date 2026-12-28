@@ -196,7 +196,7 @@ class CompilerClient {
 		// compiled CLI uses one there.
 		if (serverMode == "0"
 			|| (Sys.systemName() != "Linux" && Sys.systemName() != "Mac"
-			&& Sys.systemName() != "Windows") #if eval || Sys.systemName() == "Windows" #end)
+			&& Sys.systemName() != "Windows"))
 			return fallback();
 		var retried = false;
 		// Ends the compile's reservation (`admit`), made once for both tries.
@@ -359,7 +359,7 @@ class CompilerClient {
 			arguments:Array<String>, buildRoot:String, fallback:() -> Int, ?session:build.BuildSession,
 			waitForFlush:Bool = false, ?profilePort:Int, ?outputKey:String):Int {
 		if ((Sys.systemName() != "Linux" && Sys.systemName() != "Mac"
-			&& Sys.systemName() != "Windows") #if eval || Sys.systemName() == "Windows" #end)
+			&& Sys.systemName() != "Windows"))
 			return fallback();
 		var home = sources.home, compilerSource = sources.compilerSource;
 		var connection:Null<Connection> = null;
@@ -1022,7 +1022,6 @@ class CompilerClient {
 		var shell = ProcessRunner.environmentValue("ComSpec");
 		if (shell == null || shell.length == 0)
 			shell = "cmd.exe";
-		#if haxeon
 		try {
 			var command = new std.process.Command(shell).args(["/d", "/c", script]).directory(home)
 				.stdin(Discard).stdout(Discard).stderr(Discard).detached();
@@ -1051,11 +1050,6 @@ class CompilerClient {
 			_ = FileTree.removeAll(script);
 			throw error;
 		}
-		#else
-		_ = FileTree.removeAll(script);
-		// In stock Haxe's interpreter, which runs the bootstrap driver, `run` compiles one-shot, so nothing starts a worker here.
-		throw new InternalError("Only a HashLink build of the CLI starts a compiler worker on Windows");
-		#end
 	}
 
 	/**
@@ -1066,15 +1060,11 @@ class CompilerClient {
 	static function preparedSessionDirectory():String {
 		var directory = sessionDirectory();
 		Files.createDirectory(Path.directory(directory)).unwrap();
-		#if haxeon
 		switch std.fs.Files.createPrivateDirectory(std.fs.Path.of(directory)) {
 			case Ok(_):
 			case Err(error):
 				throw new InternalError('Could not make the compiler session directory $directory private: ${error.describe()}');
 		}
-		#else
-		Files.createDirectory(directory).unwrap();
-		#end
 		return FileSystem.fullPath(directory);
 	}
 

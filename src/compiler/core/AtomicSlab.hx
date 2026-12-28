@@ -1,11 +1,8 @@
 package compiler.core;
 
-#if haxeon
 import runtime.memory.CollectedBlocks;
 import runtime.memory.RawPtr;
-#end
 
-#if haxeon
 /**
  * Zero-overhead handle to a pointer-free (`NOPTR`) collector slab allocated via `CollectedBlocks`.
  *
@@ -117,19 +114,3 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr < UInt8 > to RawPtr<UInt8> {
 	public inline function fillBytes(byteOffset:Int, byteCount:Int, value:Int):Void
 		CollectedBlocks.fill(this, byteOffset, byteCount, value);
 }
-#else
-/** Stock-Haxe companion providing the alignment helpers shared with the `#if haxeon` `AtomicSlab`. */
-class AtomicSlab {
-	/** Rounds `byteCount` up to the next multiple of 4 bytes. */
-	public static inline function align4(byteCount:Int):Int
-		return (byteCount + 3) & ~3;
-
-	/** Rounds `byteCount` up to the next multiple of 8 bytes. */
-	public static inline function align8(byteCount:Int):Int
-		return (byteCount + 7) & ~7;
-
-	/** Number of 32-bit `Int` slots needed to cover `byteCount` bytes (`(byteCount + 3) >> 2`). */
-	public static inline function intSlotsForBytes(byteCount:Int):Int
-		return (byteCount + 3) >> 2;
-}
-#end

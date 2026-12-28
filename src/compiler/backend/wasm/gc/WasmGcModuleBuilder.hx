@@ -3,7 +3,6 @@ package compiler.backend.wasm.gc;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.core.InternalError;
-import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.analysis.IrReachability;

@@ -1,7 +1,6 @@
 package build.native;
 
 import haxe.io.Path;
-import platform.ProcessRunner;
 import platform.Target;
 import platform.Target.TargetOs;
 import project.Sdk;

@@ -165,8 +165,7 @@ class IrBodyCodec {
 					std.compression.Lz4Block.FAST);
 				if (packedSize > 0 && packedSize < size) {
 					output.int(size);
-					var view = #if haxeon haxe.io.Bytes.view(packedScratch, 0, packedSize) #else packedScratch.sub(0,
-						packedSize) #end;
+					var view = haxe.io.Bytes.view(packedScratch, 0, packedSize);
 					output.bytes(view);
 				} else {
 					output.int(0);

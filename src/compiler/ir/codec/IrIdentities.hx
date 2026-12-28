@@ -20,14 +20,10 @@ class IrIdentityWriter {
 	final fingerprint:Bool;
 	final stringIndices = new compiler.core.StringInterner();
 	var emptyStringIndex = -1;
-	#if haxeon
 	var strings(get, never):Array<String>;
 
 	inline function get_strings():Array<String>
 		return stringIndices.names;
-	#else
-	final strings:Array<Bytes> = [];
-	#end
 	var stringSize = 0;
 	final typeIndices:IdIndices;
 	final typeEnds = new IrColumn();
@@ -89,13 +85,8 @@ class IrIdentityWriter {
 		// Write each name once, directly into its final section, with the cumulative byte offset alongside.
 		var endAt = base + offsets[IrBodyCodec.STRING_ENDS], textAt = base + offsets[IrBodyCodec.STRING_BYTES], end = 0;
 		for (text in strings) {
-			#if haxeon
 			Bytes.setString(bytes, textAt + end, text);
 			end += text.byteLength();
-			#else
-			bytes.blit(textAt + end, text, 0, text.length);
-			end += text.length;
-			#end
 			bytes.setInt32(endAt, end);
 			endAt += 4;
 		}
@@ -114,13 +105,7 @@ class IrIdentityWriter {
 		var written = fingerprint ? IrTypeCodec.withoutOrdinals(text) : text;
 		var before = strings.length, index = stringIndices.intern(written);
 		if (index == before) {
-			#if haxeon
 			stringSize += written.byteLength();
-			#else
-			var bytes = Bytes.ofString(written);
-			strings.push(bytes);
-			stringSize += bytes.length;
-			#end
 		}
 		if (text.length == 0)
 			emptyStringIndex = index;
@@ -348,9 +333,7 @@ class IrIdentityReader {
 	 * are decoded on several threads at once (`IrFunctionTable.evict`). Two that miss the same entry each store the same.
 	 */
 	static inline function publish():Void {
-		#if haxeon
 		runtime.memory.MemoryFence.full();
-		#end
 	}
 
 	public function text(index:Int):String {

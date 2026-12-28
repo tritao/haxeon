@@ -5,9 +5,7 @@ import compiler.core.WideDigest;
 import haxe.io.Bytes;
 import platform.UserCache;
 import sys.io.File;
-#if (target.threaded && !eval)
 import sys.thread.Mutex;
-#end
 
 /**
  * Content digests kept on disk across processes, behind every `ContentDigestCache`, so a build does not read and hash the files
@@ -55,9 +53,7 @@ class DigestStore {
 	static inline final KEPT_ENTRIES = 45000;
 
 	static var sharedStore:Null<DigestStore> = null;
-	#if (target.threaded && !eval)
 	static final sharedMutex = new Mutex();
-	#end
 
 	final path:String;
 
@@ -75,9 +71,7 @@ class DigestStore {
 
 	final digest = new WideDigest();
 	var dirty = false;
-	#if (target.threaded && !eval)
 	final mutex = new Mutex();
-	#end
 
 	/** Seconds since the epoch, for dropping old entries; replaceable so a test can age the store. */
 	public var clock:() -> Float = Sys.time;
@@ -91,15 +85,11 @@ class DigestStore {
 	 * measurement (scripts/perf-guard.py) that must not depend on, or change, what the user's builds have stored.
 	 */
 	public static function shared():DigestStore {
-		#if (target.threaded && !eval)
 		sharedMutex.acquire();
-		#end
 		if (sharedStore == null)
 			sharedStore = new DigestStore(sharedPath());
 		var store = sharedStore;
-		#if (target.threaded && !eval)
 		sharedMutex.release();
-		#end
 		return store;
 	}
 
@@ -339,14 +329,10 @@ class DigestStore {
 	}
 
 	inline function lock():Void {
-		#if (target.threaded && !eval)
 		mutex.acquire();
-		#end
 	}
 
 	inline function unlock():Void {
-		#if (target.threaded && !eval)
 		mutex.release();
-		#end
 	}
 }

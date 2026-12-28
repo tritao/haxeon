@@ -4,7 +4,6 @@ import std.compression.Lz4Block;
 import compiler.core.InternalError;
 import compiler.core.Parallel;
 import compiler.core.SourceAnchor;
-import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.backend.hl.HlCode.HlNative;

@@ -8,48 +8,32 @@ private class PoolWorker {
 	public var job:Null<() -> Void> = null;
 	public var done:Null<Lock> = null;
 	public var stopped = false;
-	#if haxeon
 	final thread:std.thread.Thread<Void>;
-	#end
 
 	public function new() {
-		#if haxeon
 		thread = std.thread.Thread.spawn("compiler.worker", loop);
-		#else
-		sys.thread.Thread.create(loop);
-		#end
 	}
 
-	/** Asks the worker, parked between jobs, to end; `awaitEnd` waits for it. `ended` is released as it ends. */
-	public function stop(ended:Lock):Void {
+	/** Asks the worker, parked between jobs, to end; `awaitEnd` waits for it. */
+	public function stop():Void {
 		stopped = true;
-		done = ended;
 		wake.release();
 	}
 
 	/**
-	 * Waits until the worker has ended. Under Haxeon the thread is joined, which also waits until it has left the runtime: until
+	 * Waits until the worker has ended. The thread is joined, which also waits until it has left the runtime: until
 	 * then a collection scans its stack, where its jobs left values it would keep, more or fewer as the thread happens to be
-	 * further along leaving. Stock Haxe's threads cannot be joined, so that build waits only for `ended`.
+	 * further along leaving.
 	 */
-	public function awaitEnd(ended:Lock):Void {
-		#if haxeon
+	public function awaitEnd():Void {
 		thread.join();
-		#else
-		ended.wait();
-		#end
 	}
 
 	function loop():Void {
 		while (true) {
 			wake.wait();
-			if (stopped) {
-				var signal = done;
-				done = null;
-				if (signal != null)
-					signal.release();
+			if (stopped)
 				return;
-			}
 			runOnce();
 		}
 	}
@@ -264,12 +248,11 @@ class Parallel {
 		var stopping = pool.copy();
 		pool.truncate(0);
 		poolLock.release();
-		var ended = new Lock();
 		try {
 			for (worker in stopping)
-				worker.stop(ended);
+				worker.stop();
 			for (worker in stopping)
-				worker.awaitEnd(ended);
+				worker.awaitEnd();
 		} catch (error:haxe.Exception) {
 			poolLock.acquire();
 			poolBusy = false;

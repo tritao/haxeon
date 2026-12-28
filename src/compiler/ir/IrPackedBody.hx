@@ -389,17 +389,11 @@ class IrPackedBody implements IrBodySource {
 				opcodeWords = columns.getInt32(packed);
 			// No group until this one is expanded whole.
 			cache.group = null;
-			#if haxeon
 			if (cache.groupBytes.length < size)
 				cache.groupBytes = Bytes.alloc(size + (size >> 2));
 			std.compression.Lz4Block.decompressTranspose4To(columns, 0, packed, cache.groupBytes.getData(),
 				opcodeWords << 2,
 				words - opcodeWords, true);
-			#else
-			cache.groupBytes = std.compression.Lz4Block.decompressTranspose4(columns, 0, packed, opcodeWords << 2,
-				words - opcodeWords,
-				true);
-			#end
 			cache.group = columns;
 		}
 		return cache.groupBytes;
@@ -669,21 +663,13 @@ class IrPackedBody implements IrBodySource {
 	}
 
 	static inline function utf8Length(value:String):Int {
-		#if haxeon
 		return value.byteLength();
-		#else
-		return Bytes.ofString(value).length;
-		#end
 	}
 
 	static inline function writeUtf8(target:Bytes, pos:Int, value:String, length:Int):Void {
 		if (length == 0)
 			return;
-		#if haxeon
 		Bytes.setString(target, pos, value);
-		#else
-		target.blit(pos, Bytes.ofString(value), 0, length);
-		#end
 	}
 
 	/**

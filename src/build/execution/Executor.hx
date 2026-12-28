@@ -11,13 +11,11 @@ import platform.BuildOutput;
 import platform.ProcessRunner;
 import std.fs.Files;
 import sys.FileSystem;
-#if (target.threaded && !eval)
 import sys.thread.Lock;
 import sys.thread.Mutex;
 import sys.thread.Thread;
-#end
 
-/** Dependency-aware executor with a deterministic wavefront scheduler. */
+/** Dependency-aware executor with a work-queue scheduler. */
 class Executor implements ExecutionBackend {
 	final environment:BuildEnvironment;
 	final workerCount:Int;
@@ -66,147 +64,11 @@ class Executor implements ExecutionBackend {
 				planOutputs.set(haxe.io.Path.normalize(output), true);
 		}
 		startedMs = millisecondsNow();
-		#if (target.threaded && !eval)
 		var result = executeQueued(plan);
-		#else
-		var result = executeWaves(plan);
-		#end
 		// Kept now, not when the process ends: a watch session or the program `haxeon run` starts may run for hours.
 		if (saveDigests)
 			digests.save();
 		return result;
-	}
-
-	/** Single-threaded targets run ready actions in barrier-separated waves. */
-	function executeWaves(plan:ExecutionPlan):ExecutionResult {
-		var started = Sys.time() * 1000.0;
-		var pending = new Map<String, ExecutionAction>(),
-			completed = new Map<String, ActionResult>(),
-			fingerprints = new Map<String, String>(),
-			results:Array<ActionResult> = [];
-		for (action in plan.actions)
-			pending.set(action.id.key(), action);
-
-		while (pending.iterator().hasNext()) {
-			stopAfterFailure(pending, completed, results);
-			var propagated = true;
-			while (propagated) {
-				var newlyBlocked:Array<{action:ExecutionAction, failure:ActionResult}> = [];
-				for (action in pending) {
-					var failure = failedDependency(action, completed);
-					if (failure != null)
-						newlyBlocked.push({action: action, failure: failure});
-				}
-				newlyBlocked.sort((left, right) -> Reflect.compare(left.action.id.key(), right.action.id.key()));
-				propagated = newlyBlocked.length > 0;
-				for (blocked in newlyBlocked) {
-					var result = new ActionResult(blocked.action.id, blocked.failure.exitCode, false, true, null,
-						'Blocked by failed dependency ${blocked.failure.id}');
-					completed.set(blocked.action.id.key(), result);
-					results.push(result);
-					pending.remove(blocked.action.id.key());
-				}
-			}
-			var ready = [for (action in pending) if (dependenciesSucceeded(action, completed)) action];
-			ready.sort((left, right) -> Reflect.compare(left.id.key(), right.id.key()));
-			if (ready.length == 0 && pending.iterator().hasNext())
-				throw new InternalError("Execution plan has unresolved dependencies");
-			if (ready.length == 0)
-				break;
-			var wave = ready.slice(0, workerCount),
-				waveResults = new Map<String, ActionResult>();
-			for (action in wave)
-				announce(action);
-			var processActions:Array<{action:ExecutionAction, fingerprint:Null<String>}> = [],
-				processTasks:Array<{
-					command:String,
-					arguments:Array<String>,
-					cwd:String,
-					environment:Map<String, String>
-				}> = [];
-			for (action in wave) {
-				var dependencyFingerprints =
-					[for (dependency in action.dependencies) fingerprints.get(dependency.key())];
-				var fingerprint = fingerprintFor(action, dependencyFingerprints);
-				if (fingerprint != null && isUpToDate(action, fingerprint, dependencyFingerprints)) {
-					waveResults.set(action.id.key(), new ActionResult(action.id, 0, true, false, fingerprint));
-					continue;
-				}
-				switch action.action {
-					case Process(command, arguments, cwd, variables):
-						try {
-							ensureOutputDirectories(action);
-							processTasks.push({
-								command: command,
-								arguments: arguments,
-								cwd: cwd,
-								environment: withBuildStart(action, variables)
-							});
-							processActions.push({action: action, fingerprint: fingerprint});
-						} catch (error:haxe.Exception) {
-							waveResults.set(action.id.key(),
-								new ActionResult(action.id, 1, false, false, null, Std.string(error)));
-						}
-					case Compiler(_, _, _, _, _) | InProcess(_, _):
-						waveResults.set(action.id.key(),
-							executeAction(action, dependencyFingerprints, fingerprint, true));
-				}
-			}
-			if (processTasks.length > 0) {
-				var statuses:Array<Int>;
-				try {
-					statuses = ProcessRunner.runConcurrent(processTasks, workerCount, environment.buildRoot);
-				} catch (error:haxe.Exception) {
-					statuses = [for (_ in processTasks) 1];
-					for (item in processActions)
-						waveResults.set(item.action.id.key(),
-							new ActionResult(item.action.id, 1, false, false, null, Std.string(error)));
-				}
-				for (index in 0...processActions.length) {
-					var item = processActions[index];
-					if (waveResults.exists(item.action.id.key()))
-						continue;
-					var status = statuses[index];
-					try {
-						if (status == 0)
-							requireOutputs(item.action);
-						if (status == 0)
-							item.fingerprint = producedFingerprint(item.action,
-								[for (dependency in item.action.dependencies) fingerprints.get(dependency.key())],
-								item.fingerprint);
-						if (status == 0 && isCacheable(item.action)) {
-							var savedFingerprint = item.fingerprint;
-							if (savedFingerprint != null)
-								ActionFingerprint.save(environment.buildRoot, item.action, savedFingerprint);
-							if (ArtifactCache.isShareable(item.action))
-								artifactCache.publish(item.action,
-									ActionFingerprint.globalKey(item.action, environment.target.toString(),
-									[for (dependency in item.action.dependencies) fingerprints.get(dependency.key())],
-									digests));
-						}
-						waveResults.set(item.action.id.key(),
-							new ActionResult(item.action.id, status, false, false, item.fingerprint,
-							status == 0 ? null : 'Action exited with status $status'));
-					} catch (error:haxe.Exception) {
-						waveResults.set(item.action.id.key(),
-							new ActionResult(item.action.id, 1, false, false, null, Std.string(error)));
-					}
-				}
-			}
-			for (action in wave) {
-				var result = waveResults.get(action.id.key());
-				if (result == null)
-					throw new InternalError('Action ${action.id} finished its wave without a result');
-				completed.set(action.id.key(), result);
-				results.push(result);
-				pending.remove(action.id.key());
-				var actionFingerprint = result.fingerprint;
-				if (actionFingerprint != null)
-					fingerprints.set(action.id.key(), actionFingerprint);
-				finishedLine(action, result);
-			}
-		}
-		return new ExecutionResult(results, Sys.time() * 1000.0 - started);
 	}
 
 	function announce(action:ExecutionAction):Void
@@ -265,7 +127,6 @@ class Executor implements ExecutionBackend {
 	 */
 	public var jobServer:Null<JobServer>;
 
-	#if (target.threaded && !eval)
 	/**
 	 * Work-queue scheduler. Whenever a worker is free, the ready action on the longest remaining chain
 	 * starts, so a slow action never idles the other workers behind a wave barrier.
@@ -431,7 +292,6 @@ class Executor implements ExecutionBackend {
 		}
 		return new ExecutionResult(results, Sys.time() * 1000.0 - started);
 	}
-	#end
 
 	function withJobServer(action:ExecutionAction, variables:Map<String, String>):Map<String, String> {
 		var server = jobServer;
@@ -638,8 +498,7 @@ class Executor implements ExecutionBackend {
 	}
 
 	/**
-	 * Fingerprints hash tool binaries and inputs, which is expensive (a 30 MB compiler takes ~25 s to
-	 * hash under the Haxe interpreter). Only cacheable actions and actions others depend on use one;
+	 * Fingerprints hash tool binaries and inputs, which is expensive. Only cacheable actions and actions others depend on use one;
 	 * every other action always runs, so it gets none. An action that always runs (`alwaysRun`) is never checked, so it is
 	 * fingerprinted only after it ran, by what it produced (`producedFingerprint`): a delegated CMake build does not wait for
 	 * a walk of its whole source tree.

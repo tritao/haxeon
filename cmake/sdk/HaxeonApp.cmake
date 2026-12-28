@@ -121,7 +121,8 @@ endif()
 # The program has only what it uses of the VM: the C names each native it calls, so the linker drops the rest. A HashLink
 # library (.hdll) finds the VM's functions by name in the executable, which then has all of them and exports them: when the
 # program loads one, or opens libraries by names it has at run time (natives.txt, which the compiler writes), or with
-# EXPORTS, for a program with native libraries of its own beside it.
+# EXPORTS, for a program with native libraries of its own beside it. What debugs another process (Haxeon::debug) is never among
+# them: it is linked only where the C names its natives (runtime.ProcessDebug).
 function(haxeon_add_c_executable target)
   cmake_parse_arguments(PARSE_ARGV 1 C "DEVELOPMENT;EXPORTS" "SOURCES_DIR" "")
   if(NOT C_SOURCES_DIR)
@@ -157,6 +158,8 @@ function(haxeon_add_c_executable target)
   if(WIN32)
     target_compile_definitions(${target} PRIVATE HL_IMPORT=extern)
   endif()
+  # Before the VM, whose functions it calls.
+  target_link_libraries(${target} PRIVATE Haxeon::debug)
   if(NOT C_EXPORTS)
     target_link_libraries(${target} PRIVATE Haxeon::aot)
     if(APPLE)

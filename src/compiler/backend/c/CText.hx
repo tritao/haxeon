@@ -16,7 +16,7 @@ class CText {
 
 	static final POWERS = [1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000];
 
-	var buffer = new BytesBuffer(#if haxeon FIRST_BYTES #end);
+	var buffer = new BytesBuffer(FIRST_BYTES);
 
 	/** How many bytes the text has. */
 	public var length(get, never):Int;
@@ -66,33 +66,20 @@ class CText {
 
 	/** Makes room for `count` more bytes at once, for a text whose size is about known. */
 	public function reserve(count:Int):Void {
-		#if haxeon
 		buffer.ensure(count);
-		#end
 	}
 
 	/** Empties the text, keeping up to `KEPT_BYTES` of storage for the next one. */
 	public function clear():Void {
-		#if haxeon
 		if (buffer.rawBytes().length <= KEPT_BYTES)
 			buffer.reset();
 		else
 			buffer = new BytesBuffer(FIRST_BYTES);
-		#else
-		buffer = new BytesBuffer();
-		#end
 	}
 
 	/** The bytes the text is in, `length` of them from the start; only to read, and only until the text changes. */
 	public function storage():Bytes {
-		#if haxeon
 		return buffer.rawBytes();
-		#else
-		var bytes = buffer.getBytes();
-		buffer = new BytesBuffer();
-		buffer.addBytes(bytes, 0, bytes.length);
-		return bytes;
-		#end
 	}
 
 	/** A copy of the text, of its exact length. */
@@ -113,6 +100,5 @@ class CText {
 		return if (count == bytes.length)
 			bytes;
 	else
-	#if haxeon
-	Bytes.view(bytes, 0, count) #else bytes.sub(0, count) #end;
+		Bytes.view(bytes, 0, count);
 }

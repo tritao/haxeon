@@ -300,15 +300,14 @@ class HlLoweredStore extends QueryObjectTable {
 				std.compression.Lz4Block.FAST);
 			if (packedSize > 0 && packedSize < payloadSize) {
 				output.int(payloadSize);
-				var view = #if haxeon haxe.io.Bytes.view(packedScratch, 0, packedSize) #else packedScratch.sub(0,
-					packedSize) #end;
+				var view = haxe.io.Bytes.view(packedScratch, 0, packedSize);
 				output.bytes(view);
 				return;
 			}
 		}
 		#end
 		output.int(0);
-		var rawView = #if haxeon haxe.io.Bytes.view(buf, 0, payloadSize) #else buf.sub(0, payloadSize) #end;
+		var rawView = haxe.io.Bytes.view(buf, 0, payloadSize);
 		output.bytes(rawView);
 	}
 

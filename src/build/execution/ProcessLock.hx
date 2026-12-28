@@ -9,10 +9,9 @@ class ProcessLock {
 	/**
 	 * Takes the lock of the file at `path`, creating it and its directory, and returns what releases it. Waits up to
 	 * `waitSeconds` for a process that holds it to finish `work`, as the error of a wait in vain calls it. The file stays, so
-	 * callers always lock the same inode. Stock Haxe, which has no file locks, takes none.
+	 * callers always lock the same inode.
 	 */
 	public static function acquire(path:String, work:String, waitSeconds:Float = 120):() -> Void {
-		#if haxeon
 		Files.createDirectory(Path.directory(path)).unwrap();
 		var file = std.fs.Path.of(path), deadline = Sys.time() + waitSeconds;
 		while (true) {
@@ -30,8 +29,5 @@ class ProcessLock {
 				throw new InternalError('Timed out waiting for $work');
 			Sys.sleep(0.05);
 		}
-		#else
-		return () -> {};
-		#end
 	}
 }
