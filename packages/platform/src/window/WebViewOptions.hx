@@ -1,7 +1,7 @@
 package haxeon.platform.window;
 
-import nativekit.ffi.NativeKitTypes.WebviewFlags;
-import nativekit.ffi.NativeKitTypes.WebviewOptions as NativeWebViewOptions;
+import nativekit.ffi.NativeKitWindowTypes.WebviewFlags;
+import nativekit.ffi.NativeKitWindowTypes.WebviewOptions as NativeWebViewOptions;
 
 /** Logical bounds, flags, and initial URL for an owned child WebView. */
 class WebViewOptions {

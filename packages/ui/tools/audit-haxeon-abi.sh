@@ -19,11 +19,12 @@ cd "$repo_dir"
     --library=nativekit_ui \
     --interface=NativeKitUI \
     --depends=NativeKit \
+    --depends=NativeKitWindow \
     --dependency-hxi="$haxeon_dir/packages/platform-core/bindings/nativekit.hxi" \
+    --dependency-hxi="$haxeon_dir/packages/platform/bindings/nativekit-window.hxi" \
     --include="$module_dir/native/include" \
     --include="$module_dir/bindings" \
     --include="$repo_dir/include" \
-    --exclude-header="$repo_dir/include/nativekit.h" \
     --source-label=bindings/nativekit_ui_import.h \
     "$@" \
     "$module_dir/bindings/nativekit_ui_import.h"

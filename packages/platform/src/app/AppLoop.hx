@@ -172,7 +172,7 @@ class AppLoop implements Disposable {
 		}
 		if (!advance(false)) return false;
 		if (!started || stopped || surfaceLost || pending.length > 0) return true;
-		var size = nativekit.ffi.NativeKit.nk_surface_get_framebuffer_size(surface.nativeHandle());
+		var size = nativekit.ffi.NativeKitWindow.nk_surface_get_framebuffer_size(surface.nativeHandle());
 		if (size.status != NativeResult.Ok)
 			fail(NativeKitStatus.failure(size.status, "AppLoop.stepFrame", "Could not query the framebuffer"));
 		else draw(size.out_width, size.out_height, timeSeconds);
@@ -232,7 +232,7 @@ class AppLoop implements Disposable {
 			if (surface.browserFrameRequested) {
 				surface.browserFrameRequested = false;
 				if (frameWidth == 0 && !loop.batchExhausted && !stopped && !surfaceLost && pending.length == 0) {
-					var size = nativekit.ffi.NativeKit.nk_surface_get_framebuffer_size(surface.nativeHandle());
+					var size = nativekit.ffi.NativeKitWindow.nk_surface_get_framebuffer_size(surface.nativeHandle());
 					if (size.status == NativeResult.Ok && size.out_width > 0 && size.out_height > 0)
 						queueFrame(size.out_width, size.out_height);
 					else

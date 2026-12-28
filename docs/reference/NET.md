@@ -184,8 +184,10 @@ function main():Void {
 
 Both build on `haxeon-platform-core`: the runtime without windows, the event pump, tasks, resources, file watching and
 NativeKit's errors. `Window`, `WebView`, `App` and `Notification` are `haxeon-platform`'s, so a program that does not depend
-on it cannot name them. The generated bindings (`nativekit.ffi.NativeKit`) still have every function, and one that the
-library lacks throws where the program calls it.
+on it cannot name them. The generated bindings are split the same way: `nativekit.ffi.NativeKit` has the core's functions,
+and those of windows, dialogs, the clipboard and the rest of the desktop are in `nativekit.ffi.NativeKitWindow`, which
+comes with `haxeon-platform`. File watching, transports and pseudo-terminals are in the core's bindings but not in the
+library without windows, where calling one throws.
 
 Each package says what it uses of NativeKit in its `nativeFeatures`, and a program gets the smallest NativeKit that has
 what all of its packages use ([MANIFEST.md](MANIFEST.md)). With `"io"` alone that is one without windows, still called

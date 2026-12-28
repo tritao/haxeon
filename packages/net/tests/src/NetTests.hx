@@ -15,8 +15,8 @@ import haxeon.platform.core.Runtime;
 import haxeon.platform.event.EventPump;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitConstants;
+import nativekit.ffi.NativeKitTypes.FileWatchOptions;
 import nativekit.ffi.NativeKitTypes.InitOptions;
-import nativekit.ffi.NativeKitTypes.WindowOptions;
 import std.async.AsyncLoop;
 import std.async.Future;
 import std.async.Timers;
@@ -469,14 +469,14 @@ import std.time.Instant;
 			Expect.that(!maps.contains(name), '$name is loaded');
 	});
 
-/** What the headless variant lacks throws where the program calls it, and leaves the rest working. */
-@:test function windowsThrow():Void
+/** What the headless variant lacks, such as a file watcher, throws where the program calls it and leaves the rest working. */
+@:test function missingFunctionsThrow():Void
 	withEvents(events -> {
 		var threw = false;
-		try _ = NativeKit.nk_window_create(new WindowOptions()) catch (_:Exception) {
+		try _ = NativeKit.nk_file_watch_create(new FileWatchOptions()) catch (_:Exception) {
 			threw = true;
 		}
-		Expect.that(threw, "a window opened");
+		Expect.that(threw, "the headless library watches files");
 		Expect.that(settled(events, Dns.resolve(events, "127.0.0.1")).isOk());
 	});
 

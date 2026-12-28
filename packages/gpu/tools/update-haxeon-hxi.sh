@@ -28,12 +28,12 @@ fi
     --library=nativekit_gpu \
     --interface=NativeKitGpu \
     --depends=NativeKit \
+    --depends=NativeKitWindow \
     --dependency-hxi="$platform_dir/bindings/nativekit.hxi" \
+    --dependency-hxi="$haxeon_dir/packages/platform/bindings/nativekit-window.hxi" \
     --include="$nativekit_dir/modules/gpu/include" \
     --include="$gpu_dir/bindings" \
     --include="$nativekit_dir/include" \
-    --exclude-header="$nativekit_dir/include/nativekit.h" \
-    --exclude-header="$nativekit_dir/include/nativekit_graphics.h" \
     --source-label=bindings/nativekit_gpu_import.h \
     --output="$destination" \
     "$gpu_dir/bindings/nativekit_gpu_import.h"

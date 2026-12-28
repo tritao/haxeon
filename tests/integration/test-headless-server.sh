@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A server over haxeon-http says nothing about windows in its manifest, and gets none: NativeKit's headless build is chosen for
-# it, the types of windows are not in its scope, and its release is one executable that runs alone in an empty directory
+# it, neither the types of windows nor their raw C bindings are in its scope, and its release is one executable that runs alone in an empty directory
 # (docs/reference/NET.md, "Programs without windows").
 set -euo pipefail
 
@@ -64,6 +64,22 @@ for type in window.Window window.WebView app.App system.Notification; do
 		fail "haxeon.platform.$type is in a server's scope"
 	fi
 	grep -q "$type" "$work/gui.log" || fail "haxeon.platform.$type fails for another reason" "$work/gui.log"
+done
+
+# The raw C bindings are split the same way: the server has those of sockets and files, and not those of windows.
+check_ffi() {
+	printf 'import nativekit.ffi.%s;\nfunction main():Void { %s }\n' "$1" "$2" > "$work/gui/src/Main.hx"
+	"$repo_dir/scripts/haxeon" check --project "$work/gui" > "$work/gui.log" 2>&1
+}
+check_ffi NativeKit '_ = NativeKit.nk_api_version();' || fail "the core's raw bindings are not in scope" "$work/gui.log"
+for module in NativeKitWindow NativeKitWindowTypes NativeKitVulkan; do
+	! check_ffi "$module" '' || fail "nativekit.ffi.$module is in a server's scope"
+	grep -q "$module" "$work/gui.log" || fail "nativekit.ffi.$module fails for another reason" "$work/gui.log"
+done
+for name in nk_window_create nk_webview_create nk_clipboard_read_text nk_notification_show nk_tray_create \
+	nk_dialog_message; do
+	! check_ffi NativeKit "_ = NativeKit.$name;" || fail "NativeKit.$name is in a server's scope"
+	grep -q "$name" "$work/gui.log" || fail "NativeKit.$name fails for another reason" "$work/gui.log"
 done
 
 case $(uname -s) in

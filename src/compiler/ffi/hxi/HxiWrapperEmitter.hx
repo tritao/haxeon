@@ -218,7 +218,7 @@ class HxiWrapperEmitter {
 					byteWrapperResult, abi, byteIndex, profile);
 			}
 			if (projectedFunction.checked != null)
-				emitCheckedResultWrapper(output, model, fn.name, publicName, parameters, argumentTypes,
+				emitCheckedResultWrapper(output, model, declarations, fn.name, publicName, parameters, argumentTypes,
 					projectedFunction.checked, abi, profile);
 			var spanInputs = spanCompanionInputs(fn.semantics);
 			if (spanInputs != null)
@@ -227,7 +227,8 @@ class HxiWrapperEmitter {
 		}
 	}
 
-	static function emitCheckedResultWrapper(output:StringBuf, model:HxiInterface, nativeName:String, publicName:String,
+	static function emitCheckedResultWrapper(output:StringBuf, model:HxiInterface,
+			declarations:Map<String, HxiDeclaration>, nativeName:String, publicName:String,
 			parameters:Array<compiler.ffi.hxi.HxiModel.HxiParameter>, rawArgumentTypes:Array<String>,
 			planned:ProjectedCheckedFunction, abi:HxiAbi,
 			profile:HxiProjectionProfile):Void {
@@ -276,10 +277,11 @@ class HxiWrapperEmitter {
 				case Named(name): name;
 				case _: throw new InternalError('Result policy applied to non-enum result for "$nativeName"');
 			},
-				success = HxiNameValidator.resultSuccessMember(model.declarations, resultName, policy.successValue,
+				success = HxiNameValidator.resultSuccessMember(declarations, resultName, policy.successValue,
 				profile),
-				diagnostic = policy.diagnosticFunction == null
-				? "null" : HxiNameValidator.projectedFunctionName(policy.diagnosticFunction, profile),
+				diagnosticFunction = policy.diagnosticFunction,
+				diagnostic = diagnosticFunction == null ? "null" : diagnosticFunction.indexOf(".") >= 0
+				? diagnosticFunction : HxiNameValidator.projectedFunctionName(diagnosticFunction, profile),
 				checkedName = planned.name;
 
 		output.add('/** Calls $publicName and throws what the failure function of its result policy gives when its result is not successful. */\n');

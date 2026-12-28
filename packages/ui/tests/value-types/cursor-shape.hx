@@ -1,6 +1,6 @@
 import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
-import nativekit.ffi.NativeKitTypes.NativeCursorShape;
+import nativekit.ffi.NativeKitWindowTypes.NativeCursorShape;
 
 private class CursorShapeProbe {
 	public static function run():Int {

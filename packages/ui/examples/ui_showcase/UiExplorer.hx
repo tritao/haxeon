@@ -57,6 +57,7 @@ import inspector.InspectionOverlay;
 import inspector.InspectorPanel;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindowTypes;
 import pages.DecorationsPage;
 import pages.EffectsPage;
 import pages.ListsPage;

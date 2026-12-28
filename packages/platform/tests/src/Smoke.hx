@@ -7,9 +7,9 @@ import haxeon.platform.window.FrameTick;
 import haxeon.platform.window.SurfaceFrame;
 import haxeon.platform.window.SurfaceOptions;
 import haxeon.platform.window.WindowOptions;
-import nativekit.ffi.NativeKitTypes.FileDialogOptions as NativeFileDialogOptions;
-import nativekit.ffi.NativeKitTypes.TextInputState as NativeTextInputState;
-import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
+import nativekit.ffi.NativeKitWindowTypes.FileDialogOptions as NativeFileDialogOptions;
+import nativekit.ffi.NativeKitWindowTypes.TextInputState as NativeTextInputState;
+import nativekit.ffi.NativeKitWindowTypes.WindowOptions as NativeWindowOptions;
 import std.async.Outcome;
 import std.async.Promise;
 
@@ -20,7 +20,12 @@ import NativeKitFileWatchTests;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindow;
+import nativekit.ffi.NativeKitWindowConstants;
+import nativekit.ffi.NativeKitWindowTypes;
 import std.test.Expect;
+
+using haxeon.platform.async.DesktopRequests;
 
 class Smoke {
 	/** The number of the first check that failed, or 42 when all passed. */
@@ -50,8 +55,8 @@ class Smoke {
 		// Counted inputs project their count from the managed array or buffer.
 		// Exercise both structure arrays and byte buffers through the real ABI.
 		var textRanges = [new AccessibilityTextRange(), new AccessibilityTextRange()];
-		if (NativeKit.nk_surface_accessibility_set_text_ranges(SurfaceHandle.invalid(),
-			NativeKitConstants.NK_ACCESSIBILITY_ROOT, textRanges) != Result.ErrorInvalidHandle) {
+		if (NativeKitWindow.nk_surface_accessibility_set_text_ranges(SurfaceHandle.invalid(),
+			NativeKitWindowConstants.NK_ACCESSIBILITY_ROOT, textRanges) != Result.ErrorInvalidHandle) {
 			return 23;
 		}
 		if (NativeKit.nk_transport_send(TransportHandle.invalid(),
@@ -64,7 +69,7 @@ class Smoke {
 			return 25;
 		var resultErrorOk = false;
 		try
-			NativeKit.nk_window_show_checked(WindowHandle.invalid(), true)
+			NativeKitWindow.nk_window_show_checked(WindowHandle.invalid(), true)
 		catch (error:BindingError)
 			resultErrorOk = error.kind == BindingErrorKind.Disposed && error.operation == "nk_window_show"
 			&& error.diagnostic != null;
@@ -87,7 +92,7 @@ class Smoke {
 			eventOk = false;
 		} catch (_:Exception) {}
 		var payloadOk = true;
-		if (NativeKit.nk_clipboard_set_text("nativekit ffi") == Result.Ok) {
+		if (NativeKitWindow.nk_clipboard_set_text("nativekit ffi") == Result.Ok) {
 			var completed = false;
 			var requests = events.requests;
 			var future = requests.readClipboardText();
@@ -129,10 +134,10 @@ class Smoke {
 			payloadOk = payloadOk && !successAfterStop && stoppedCount == 1;
 
 		}
-		var fileArrayResult = NativeKit.nk_clipboard_set_files(["/tmp/nativekit-a", "/tmp/nativekit-b"]);
+		var fileArrayResult = NativeKitWindow.nk_clipboard_set_files(["/tmp/nativekit-a", "/tmp/nativekit-b"]);
 		if (fileArrayResult != Result.Ok && fileArrayResult != Result.ErrorUnsupported)
 			return 14;
-		var resourceArrayResult = NativeKit.nk_clipboard_set_resources([
+		var resourceArrayResult = NativeKitWindow.nk_clipboard_set_resources([
 			resource("file:///tmp/nativekit-a", "text/plain", "nativekit-a")
 		]);
 		if (resourceArrayResult != Result.Ok && resourceArrayResult != Result.ErrorUnsupported)
@@ -198,8 +203,8 @@ class Smoke {
 		}
 		textState.compositionStart = null;
 		textState.compositionEnd = null;
-		if (textState.nativeValue().get_composition_start() != NativeKitConstants.NK_TEXT_POSITION_NONE
-			|| textState.nativeValue().get_composition_end() != NativeKitConstants.NK_TEXT_POSITION_NONE) {
+		if (textState.nativeValue().get_composition_start() != NativeKitWindowConstants.NK_TEXT_POSITION_NONE
+			|| textState.nativeValue().get_composition_end() != NativeKitWindowConstants.NK_TEXT_POSITION_NONE) {
 			return 11;
 		}
 
@@ -276,14 +281,14 @@ class Smoke {
 			windowOk = !windowCreated && ('$error').contains("(-4)");
 			if (windowCreated) dialogCancellationOk = false;
 		}
-		var primary = NativeKit.nk_monitor_get_primary();
+		var primary = NativeKitWindow.nk_monitor_get_primary();
 		var monitorOk = primary.status == Result.ErrorUnsupported;
 		if (primary.status == Result.Ok) {
-			var name = NativeKit.nk_monitor_get_name(primary.out_monitor);
+			var name = NativeKitWindow.nk_monitor_get_name(primary.out_monitor);
 			monitorOk = primary.out_monitor.isValid() && name.status == Result.Ok && name.buffer != null;
 		}
 
-		var diagnosticOk = NativeKit.nk_window_destroy(WindowHandle.invalid()) == Result.ErrorInvalidHandle
+		var diagnosticOk = NativeKitWindow.nk_window_destroy(WindowHandle.invalid()) == Result.ErrorInvalidHandle
 			&& NativeKit.nk_last_error() != null;
 		var fileWatchOk = NativeKitFileWatchTests.run(events);
 		var lifetimeOk = NativeKitLifetimeTests.run(events);

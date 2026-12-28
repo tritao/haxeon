@@ -5,9 +5,10 @@ import haxeon.ui.style.StyleType;
 import haxeon.ui.style.Density;
 import std.reactive.ReactiveRuntime;
 import haxeon.platform.window.Surface;
-import nativekit.ffi.NativeKitTypes.WindowDecorationRegion as NativeWindowDecorationRegion;
 import nativekit.ffi.NativeKitTypes;
-import nativekit.ffi.NativeKitTypes.NativeCursorShape;
+import nativekit.ffi.NativeKitWindowTypes;
+import nativekit.ffi.NativeKitWindowTypes.NativeCursorShape;
+import nativekit.ffi.NativeKitWindowTypes.WindowDecorationRegion as NativeWindowDecorationRegion;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutSession.RenderPlanReuse;
@@ -18,6 +19,7 @@ import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.FontCollection;
 import nativekit.ffi.NativeKit;
+import nativekit.ffi.NativeKitWindow;
 import haxeon.ui.core.RenderNode.CursorShape as UiCursorShape;
 import haxeon.ui.semantics.AccessibilityBridge;
 import haxeon.ui.semantics.AccessibilityProjection;
@@ -1799,7 +1801,7 @@ class UiContext implements Disposable {
 			index += 6;
 		}
 		var window:WindowHandle = cast decorationWindow;
-		NativeKit.nk_window_set_decoration_regions_checked(window, regions);
+		NativeKitWindow.nk_window_set_decoration_regions_checked(window, regions);
 		sentDecorations.truncate(0);
 		for (value in frameDecorations) sentDecorations.push(value);
 	}
@@ -1842,7 +1844,7 @@ class UiContext implements Disposable {
 		if (decorationWindow == null || !supportsWindowDecorations()) return;
 		try {
 			var window:WindowHandle = cast decorationWindow;
-			NativeKit.nk_window_set_decoration_regions_checked(window, []);
+			NativeKitWindow.nk_window_set_decoration_regions_checked(window, []);
 		} catch (_:Exception) {
 			// Context disposal must remain best-effort if the host already destroyed the window.
 		}

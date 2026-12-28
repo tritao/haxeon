@@ -1,7 +1,7 @@
 package haxeon.platform.system;
 
-import nativekit.ffi.NativeKitTypes.NotificationFlags;
-import nativekit.ffi.NativeKitTypes.NotificationOptions as NativeNotificationOptions;
+import nativekit.ffi.NativeKitWindowTypes.NotificationFlags;
+import nativekit.ffi.NativeKitWindowTypes.NotificationOptions as NativeNotificationOptions;
 
 /** What a desktop notification shows (`Notification.show`). */
 class NotificationOptions {

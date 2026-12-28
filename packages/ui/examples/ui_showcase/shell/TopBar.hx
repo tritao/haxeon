@@ -12,7 +12,7 @@ import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.WindowChrome;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Row;
-import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
+import nativekit.ffi.NativeKitWindowTypes.WindowDecorationRegionKind;
 
 /** Top-level branding and global Explorer actions. */
 class TopBar {

@@ -9,7 +9,7 @@ import haxeon.ui.Paint;
 import haxeon.ui.TextLayout;
 import haxeon.ui.TextStyle;
 import haxeon.ui.TextRuns;
-import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
+import nativekit.ffi.NativeKitWindowTypes.WindowDecorationRegionKind;
 import haxeon.ui.LayoutAnchor;
 import haxeon.ui.LayoutContent;
 import haxeon.ui.LayoutPlacer;
@@ -1830,7 +1830,7 @@ private enum HandlerPhase {
 typedef CachePolicy = NativeKitUI.UiLayoutCachePolicy;
 
 /** Platform-independent cursor intent for a render node. */
-typedef CursorShape = nativekit.ffi.NativeKitTypes.NativeCursorShape;
+typedef CursorShape = nativekit.ffi.NativeKitWindowTypes.NativeCursorShape;
 
 /** Controls whether a render node contributes itself, its descendants, or neither to hit testing. */
 enum HitTestBehavior {

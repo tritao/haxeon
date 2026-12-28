@@ -20,7 +20,7 @@ import haxeon.ui.TextLayout.TextRangeRect;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.host.UiOverlay;
-import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
+import nativekit.ffi.NativeKitWindowTypes.WindowOptions as NativeWindowOptions;
 import std.builtin.FloatMethods;
 import std.test.Expect;
 import std.text.StringBuilder;
@@ -30,6 +30,7 @@ import haxeon.ui.Paint;
 
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindowTypes;
 import haxeon.ui.Color;
 import haxeon.ui.Canvas;
 import haxeon.ui.DisplayList;
@@ -5978,10 +5979,11 @@ class FrameworkSmoke {
 		bridge.publishCaret(owner, new Rect(Math.NaN, 20, 1, 16));
 		if (bridge.published == null || bridge.published.cursorX != 10)
 			throw new Exception("A NaN caret overwrote the published caret");
-		bridge.publishCaret(owner, new Rect(10, 20, 1, 16), nativekit.ffi.NativeKitTypes.TextInputType.Text,
-			nativekit.ffi.NativeKitTypes.TextInputFlags.Multiline);
+		bridge.publishCaret(owner, new Rect(10, 20, 1, 16), nativekit.ffi.NativeKitWindowTypes.TextInputType.Text,
+			nativekit.ffi.NativeKitWindowTypes.TextInputFlags.Multiline);
 		if (bridge.published == null
-			|| bridge.published.flags.rawValue != nativekit.ffi.NativeKitTypes.TextInputFlags.Multiline.rawValue) {
+			|| bridge.published.flags.rawValue != nativekit.ffi.NativeKitWindowTypes.TextInputFlags.Multiline.rawValue)
+			{
 			throw new Exception("publishCaret did not forward optional TextInputFlags");
 		}
 		bridge.deactivate(owner);

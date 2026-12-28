@@ -11,6 +11,7 @@ import haxeon.ui.host.UiHostError.UiHostStage;
 import haxeon.ui.host.UiSurfaceBinding;
 import haxeon.ui.style.Density;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindowTypes;
 import std.profile.ProfileCounter;
 import std.profile.ProfileRecording;
 import std.profile.ProfileSpan;

@@ -1,7 +1,12 @@
 # Haxeon bindings
 
-`nativekit.hxi` is the reviewed semantic binding for the public NativeKit
-C ABI on supported 64-bit desktop targets. The C headers remain authoritative. The file
+`nativekit.hxi` is the reviewed semantic binding for what of the public NativeKit
+C ABI needs no window: lifecycle, events, tasks, time, resources, file watching,
+transports and pseudo-terminals. The rest is `NativeKitWindow`
+(`packages/platform/bindings/nativekit-window.hxi`), which depends on it.
+`tools/audit-haxeon-abi.sh` says which declarations are the core's; the window
+interface takes every other one. The core keeps the types of event payloads,
+as its event pump decodes the events of windows too. The C headers remain authoritative. The file
 records verified portable structure layouts plus ownership and parameter
 directions that cannot yet be inferred safely from ordinary C declarations.
 Its logical `@library("nativekit")` name resolves to the platform's native
@@ -14,15 +19,14 @@ provide small manifests only for library-specific exceptions.
 
 The `nk_result` projection policy preserves raw result-returning functions and
 generates a matching `*_checked` helper. For example,
-`NativeKit.nk_window_show(...)` remains available while
-`NativeKit.nk_window_show_checked(...)` throws what
+`NativeKitWindow.nk_window_show(...)` remains available while
+`NativeKitWindow.nk_window_show_checked(...)` throws what
 `haxeon.platform.NativeKitStatus.failure` gives for a failed result: a
 `BindingError` for the caller's mistake, else a `NativeKitException` holding the
 `NativeKitError`. Functions with annotated output parameters return their typed
 output values from the checked helper.
 
-The binding deliberately begins with lifecycle, event polling, diagnostics,
-window handles, and monitor-name lookup. `@out`, `@inout`, and
+`@out`, `@inout`, and
 `@out_buffer("size")` keep raw pointers private in the generated module: Haxe
 code receives typed result objects, fixed-layout structure values, and managed
 variable-length bytes. Extend this reviewed surface alongside integration
@@ -60,7 +64,8 @@ UTF-8 inputs are marked in the authoritative C headers with `NK_UTF8` or
 strings, so the binding import header does not redeclare public functions.
 
 `Requests` is a request registry owned by the event pump; it never polls
-the native queue. Access it as `runtime.events.requests`. The Haxe UI connects a
+the native queue. `DesktopRequests` of `haxeon-platform` adds those of the
+clipboard, dialogs and web views. Access it as `runtime.events.requests`. The Haxe UI connects a
 context to the same pump with `UiSurfaceBinding.attach(context, window, surface,
 events)`, which routes its input and clipboard reads until disposed.
 

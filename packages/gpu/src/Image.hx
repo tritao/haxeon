@@ -6,6 +6,7 @@ import haxeon.gpu.Readback;
 
 import nativekit.ffi.NativeKitGpu;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindowTypes;
 
 import haxeon.platform.interop.GraphicsImageRef;
 import std.bytes.Bytes;

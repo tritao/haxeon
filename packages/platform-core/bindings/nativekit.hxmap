@@ -7,28 +7,12 @@
     "constants": "NativeKitConstants"
   },
   "typePrefix": "nk_",
-  "enumValuePrefixes": [
-    "NK_NOTIFICATION_"
-  ],
   "typeNames": {
-    "nk_window": "WindowHandle",
-    "nk_surface": "SurfaceHandle",
-    "nk_surface_frame": "SurfaceFrameHandle",
-    "nk_surface_frame_step": "SurfaceFrameStepHandle",
-    "nk_webview": "WebViewHandle",
-    "nk_view": "ViewHandle",
-    "nk_monitor": "MonitorHandle",
-    "nk_cursor": "CursorHandle",
-    "nk_joystick": "JoystickHandle",
-    "nk_mobile_host": "MobileHostHandle",
     "nk_resource_stream": "ResourceStreamHandle",
     "nk_task": "TaskHandle",
     "nk_transport": "TransportHandle",
     "nk_pty": "PtyHandle",
     "nk_listener": "ListenerHandle",
-    "nk_menu": "MenuHandle",
-    "nk_menu_item": "MenuItemHandle",
-    "nk_tray": "TrayHandle",
     "nk_resource_cache": "ResourceCacheHandle",
     "nk_resource_asset": "ResourceAssetHandle",
     "nk_resource": "ResourceValue"
@@ -42,15 +26,9 @@
     }
   },
   "enumNames": {
-    "nk_resource_asset_load_state": "ResourceAssetLoadState",
-    "nk_cursor_shape": "NativeCursorShape",
-    "nk_accessibility_role": "NativeAccessibilityRole",
-    "nk_accessibility_orientation": "NativeAccessibilityOrientation"
+    "nk_resource_asset_load_state": "ResourceAssetLoadState"
   },
   "enumValueNames": {
-    "nk_cursor_shape": {
-      "NK_CURSOR_IBEAM": "Text"
-    },
     "nk_result": {
       "NK_RESULT_HTTP_DNS": "HttpDns",
       "NK_RESULT_HTTP_CONNECTION": "HttpConnection",

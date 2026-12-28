@@ -157,15 +157,15 @@ class HxiProjectionProfileValidator {
 		}
 		for (name in HxiHaxeEmitter.sortedKeys(profile.resultPolicies)) {
 			var entry = 'resultPolicies.$name',
-				declaration = local.get(name),
+				declaration = declarations.get(name),
 				policy = requiredResultPolicy(profile.resultPolicies, name, path),
 				values = switch declaration {
 					case Enumeration(_, _, _, values, _): values;
 					case null:
-						HxiHaxeEmitter.profileError(path, '$entry references an unknown result enum in this interface');
+						HxiHaxeEmitter.profileError(path, '$entry references an unknown result enum');
 						[];
 					case _:
-						HxiHaxeEmitter.profileError(path, '$entry does not refer to an enum in this interface');
+						HxiHaxeEmitter.profileError(path, '$entry does not refer to an enum');
 						[];
 				};
 			if (!Lambda.exists(values, value -> value.name == policy.successValue))
@@ -180,7 +180,10 @@ class HxiProjectionProfileValidator {
 				HxiHaxeEmitter.profileError(path, '$entry.checkedSuffix must not be empty');
 			HxiHaxeEmitter.validateFunctionPath(path, '$entry.failure', policy.failure);
 			var diagnosticFunction = policy.diagnosticFunction;
-			if (diagnosticFunction != null) {
+			// One with a dot is a Haxe function, as `failure` is: that of an interface this one depends on.
+			if (diagnosticFunction != null && diagnosticFunction.indexOf(".") >= 0)
+				HxiHaxeEmitter.validateFunctionPath(path, '$entry.diagnosticFunction', diagnosticFunction);
+			else if (diagnosticFunction != null) {
 				if (HxiHaxeEmitter.isOmitted(omitted, diagnosticFunction))
 					HxiHaxeEmitter.profileError(path,
 						'$entry cannot use omitted diagnostic function "$diagnosticFunction"');

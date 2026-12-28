@@ -24,7 +24,7 @@ internal struct ScopeRootBoundary {
 	var cursor:Null<CursorShape> = null;
 	var tabIndex:Int = 0;
 	var commandScope:Null<String> = null;
-	var windowDecoration:Null<nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind> = null;
+	var windowDecoration:Null<nativekit.ffi.NativeKitWindowTypes.WindowDecorationRegionKind> = null;
 	var windowDecorationCursor:Null<CursorShape> = null;
 	var hitTestBehavior:HitTestBehavior = HitTestBehavior.Auto;
 	var focusTrap:Bool = false;

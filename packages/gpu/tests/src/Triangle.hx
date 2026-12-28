@@ -48,7 +48,8 @@ import nativekit.ffi.NativeKitGpu;
 import haxeon.platform.NativeKitError;
 import nativekit.ffi.NativeKitTypes;
 import nativekit.ffi.NativeKitTypes.RenderThread;
-import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
+import nativekit.ffi.NativeKitWindowTypes;
+import nativekit.ffi.NativeKitWindowTypes.WindowOptions as NativeWindowOptions;
 import shaders.Fixture;
 
 class Triangle {

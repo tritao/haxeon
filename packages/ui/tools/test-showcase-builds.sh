@@ -40,6 +40,8 @@ for target in hl wasm32 wasm-gc; do
             --ffi-projection="$root/packages/platform-core/bindings/nativekit.hxmap" \
             --ffi-interface="$root/packages/platform-core/bindings/nativekit-net.hxi" \
             --ffi-projection="$root/packages/platform-core/bindings/nativekit-net.hxmap" \
+            --ffi-interface="$root/packages/platform/bindings/nativekit-window.hxi" \
+            --ffi-projection="$root/packages/platform/bindings/nativekit-window.hxmap" \
             --ffi-interface="$root/packages/canvas/bindings/nativekit-canvas.hxi" \
             --ffi-projection="$root/packages/canvas/bindings/nativekit-canvas.hxmap" \
             --ffi-interface="$ui/bindings/nativekit-ui.hxi" --ffi-projection="$ui/bindings/nativekit-ui.hxmap" \

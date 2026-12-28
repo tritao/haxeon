@@ -66,7 +66,7 @@ class RootModifier {
 	 * Makes the root a window decoration region (`RenderNode.setWindowDecoration`), such as a title bar to drag the window
 	 * by, with `windowDecorationCursor` as its pointer shape when set.
 	 */
-	public var windowDecoration:Null<nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind> = null;
+	public var windowDecoration:Null<nativekit.ffi.NativeKitWindowTypes.WindowDecorationRegionKind> = null;
 
 	/** The pointer shape over a window decoration region; see `windowDecoration`. */
 	public var windowDecorationCursor:Null<CursorShape> = null;
@@ -174,7 +174,7 @@ class AppliedModifier {
 	final tabIndex:Int;
 	final commandScope:Null<String>;
 	final cursor:Null<CursorShape>;
-	final windowDecoration:Null<nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind>;
+	final windowDecoration:Null<nativekit.ffi.NativeKitWindowTypes.WindowDecorationRegionKind>;
 	final windowDecorationCursor:Null<CursorShape>;
 	@:allow(haxeon.ui.core.RootModifier) var handlerStart = 0;
 	@:allow(haxeon.ui.core.RootModifier) var resolvedStart = 0;

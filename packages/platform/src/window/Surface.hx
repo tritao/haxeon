@@ -8,12 +8,13 @@ import haxeon.platform.event.EventSubscription;
 import haxeon.platform.event.PlatformEvent;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.Handle;
-import nativekit.ffi.NativeKitTypes.OwnedSurfaceHandle;
 import nativekit.ffi.NativeKitTypes.Result as NativeResult;
-import nativekit.ffi.NativeKitTypes.SurfaceFrameCallbackCallback;
-import nativekit.ffi.NativeKitTypes.SurfaceFrameMode;
-import nativekit.ffi.NativeKitTypes.SurfaceFrameTarget;
-import nativekit.ffi.NativeKitTypes.SurfaceHandle;
+import nativekit.ffi.NativeKitWindow;
+import nativekit.ffi.NativeKitWindowTypes.OwnedSurfaceHandle;
+import nativekit.ffi.NativeKitWindowTypes.SurfaceFrameCallbackCallback;
+import nativekit.ffi.NativeKitWindowTypes.SurfaceFrameMode;
+import nativekit.ffi.NativeKitWindowTypes.SurfaceFrameTarget;
+import nativekit.ffi.NativeKitWindowTypes.SurfaceHandle;
 import haxeon.platform.app.PlatformClock;
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitStatus;
@@ -130,7 +131,7 @@ class Surface implements Disposable {
 		var handlerBridge = SurfaceFrameHandler(handler);
 		var callback = SurfaceFrameCallbackCallback(handlerBridge.invoke);
 		try
-			NativeKit.nk_surface_set_frame_callback_checked(value, callback)
+			NativeKitWindow.nk_surface_set_frame_callback_checked(value, callback)
 		catch (error:Exception) {
 			callback.close();
 			throw error;
@@ -150,7 +151,7 @@ class Surface implements Disposable {
 	/** Sets the surface's bounds in logical window pixels. */
 	public function setBounds(x:Int, y:Int, width:Int, height:Int):Void {
 		ensureLive();
-		NativeKit.nk_surface_set_bounds_checked(value, x, y, width, height);
+		NativeKitWindow.nk_surface_set_bounds_checked(value, x, y, width, height);
 	}
 
 	/** Acquires the surface target for render-executor submission. */
@@ -158,7 +159,7 @@ class Surface implements Disposable {
 		ensureLive();
 		var target = SurfaceFrameTarget();
 		target.struct_size = SurfaceFrameTarget.byteSize();
-		var acquired = NativeKit.nk_surface_acquire_frame(value, target);
+		var acquired = NativeKitWindow.nk_surface_acquire_frame(value, target);
 		if (acquired.status != NativeResult.Ok)
 			throw NativeKitStatus.failure(acquired.status, "surface.acquireFrame", NativeKit.nk_last_error());
 		return SurfaceFrame(this, acquired.out_frame, acquired.out_target);
@@ -168,7 +169,7 @@ class Surface implements Disposable {
 	public function captureFrameTiming(?callbackSeconds:Float):SurfaceFrameTiming {
 		ensureLive();
 		var started = callbackSeconds ?? PlatformClock.now();
-		var feedback = NativeKit.nk_surface_get_presentation_feedback(value, -1);
+		var feedback = NativeKitWindow.nk_surface_get_presentation_feedback(value, -1);
 		if (feedback.status == NativeResult.ErrorUnsupported)
 			return SurfaceFrameTiming(this, null, started);
 		if (feedback.status != NativeResult.Ok)
@@ -180,7 +181,7 @@ class Surface implements Disposable {
 	function presentationSeconds(frameId:Int64):Null<Float> {
 		if (disposed)
 			return null;
-		var feedback = NativeKit.nk_surface_get_presentation_feedback(value, frameId);
+		var feedback = NativeKitWindow.nk_surface_get_presentation_feedback(value, frameId);
 		if (feedback.status == NativeResult.ErrorUnsupported)
 			return null;
 		if (feedback.status != NativeResult.Ok)
@@ -197,7 +198,7 @@ class Surface implements Disposable {
 	/** Selects continuous or on-demand callbacks for this surface. */
 	public function setFrameMode(mode:SurfaceFrameMode):Void {
 		ensureLive();
-		NativeKit.nk_surface_set_frame_mode_checked(value, mode);
+		NativeKitWindow.nk_surface_set_frame_mode_checked(value, mode);
 	}
 
 	/**
@@ -206,7 +207,7 @@ class Surface implements Disposable {
 	 */
 	public function setFrameOverlap(enabled:Bool):Void {
 		ensureLive();
-		NativeKit.nk_surface_set_frame_overlap_checked(value, enabled);
+		NativeKitWindow.nk_surface_set_frame_overlap_checked(value, enabled);
 	}
 
 	/** Queues a redraw, including when the surface is in on-demand mode. */
@@ -218,7 +219,7 @@ class Surface implements Disposable {
 			return;
 		}
 		#end
-		NativeKit.nk_surface_request_frame_checked(value);
+		NativeKitWindow.nk_surface_request_frame_checked(value);
 	}
 
 	/** Registers a resource that must be released before this surface. */
@@ -233,7 +234,7 @@ class Surface implements Disposable {
 		clearFrameCallback();
 		dependents.releaseAll();
 		if (ownsHandle)
-			NativeKit.nk_surface_destroy_checked(value);
+			NativeKitWindow.nk_surface_destroy_checked(value);
 		disposed = true;
 		owner?.detach();
 	}
@@ -257,7 +258,7 @@ class Surface implements Disposable {
 			subscription.releasedAfterDetach();
 			return;
 		}
-		NativeKit.nk_surface_set_frame_callback_checked(value, null);
+		NativeKitWindow.nk_surface_set_frame_callback_checked(value, null);
 		frameSubscription = null;
 		subscription.releasedAfterDetach();
 	}

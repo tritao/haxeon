@@ -3,7 +3,7 @@ import haxeon.platform.app.Runtime;
 import haxeon.ui.host.UiHost;
 import haxeon.ui.host.UiHostOptions;
 import nativekit.ffi.NativeKitGpu;
-import nativekit.ffi.NativeKitTypes.GraphicsApi;
+import nativekit.ffi.NativeKitWindowTypes.GraphicsApi;
 import std.process.Environment;
 import testing.ExplorerSoak;
 

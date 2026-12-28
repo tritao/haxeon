@@ -2,8 +2,10 @@ package haxeon.ui.core;
 
 import haxeon.platform.NativeKitError;
 import haxeon.platform.async.Requests;
-import nativekit.ffi.NativeKit;
+import nativekit.ffi.NativeKitWindow;
 import std.async.Future;
+
+using haxeon.platform.async.DesktopRequests;
 
 /**
  * The clipboard text fields copy to and paste from. Reads go through the requests of the event pump the context is
@@ -37,7 +39,7 @@ class ClipboardService implements Disposable {
 	/** Copies UTF-8 text to the system clipboard. */
 	public function writeText(text:String):Void {
 		ensureLive();
-		NativeKit.nk_clipboard_set_text_checked(text ?? "");
+		NativeKitWindow.nk_clipboard_set_text_checked(text ?? "");
 	}
 
 	/**

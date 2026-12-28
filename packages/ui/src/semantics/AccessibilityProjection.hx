@@ -13,7 +13,7 @@ import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityAction;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
-import nativekit.ffi.NativeKitConstants;
+import nativekit.ffi.NativeKitWindowConstants;
 
 /**
  * The accessibility tree as NativeKit holds it, kept between frames and changed where a frame changed it (ADR 0011,
@@ -47,7 +47,7 @@ internal class AccessibilityProjection {
 	static final NoClip:Rect = Rect(0.0, 0.0, 0.0, 0.0);
 
 	/** The parent id of a top-level node. */
-	static inline final Top:Int = NativeKitConstants.NK_ACCESSIBILITY_ROOT;
+	static inline final Top:Int = NativeKitWindowConstants.NK_ACCESSIBILITY_ROOT;
 
 	/** The owner of a node outside the projected tree, as below a focus trap's root. */
 	static inline final Outside:Int = -1;

@@ -24,13 +24,13 @@ import haxeon.ui.host.UiHostError.UiHostStage;
 import haxeon.ui.host.UiHostOptions;
 import haxeon.ui.host.UiHostRuntime;
 import haxeon.ui.host.UiHostRuntime.UiHostLifecycle;
-import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.EventKind;
 import nativekit.ffi.NativeKitTypes.ResourceFlags;
 import nativekit.ffi.NativeKitTypes.ResourceValue;
 import nativekit.ffi.NativeKitTypes.Result as NativeResult;
-import nativekit.ffi.NativeKitTypes.SurfaceFrameMode;
-import nativekit.ffi.NativeKitTypes.WindowFlags;
+import nativekit.ffi.NativeKitWindow;
+import nativekit.ffi.NativeKitWindowTypes.SurfaceFrameMode;
+import nativekit.ffi.NativeKitWindowTypes.WindowFlags;
 import std.async.Future;
 import std.bytes.Bytes;
 
@@ -211,7 +211,7 @@ internal class HostedUiApp implements App implements std.Disposable {
 	}
 
 	public function ready():Void {
-		var size = NativeKit.nk_window_get_size(context.window);
+		var size = NativeKitWindow.nk_window_get_size(context.window);
 		if (size.status == NativeResult.Ok && size.out_width > 0 && size.out_height > 0) {
 			logicalWidth = size.out_width;
 			logicalHeight = size.out_height;
@@ -239,7 +239,7 @@ internal class HostedUiApp implements App implements std.Disposable {
 
 	public function frame(tick:FrameTick, acquired:SurfaceFrame):Void {
 		if (ui.state != UiHostLifecycle.Running) return;
-		var size = NativeKit.nk_window_get_size(context.window);
+		var size = NativeKitWindow.nk_window_get_size(context.window);
 		if (size.status == NativeResult.Ok && size.out_width > 0 && size.out_height > 0) {
 			logicalWidth = size.out_width;
 			logicalHeight = size.out_height;

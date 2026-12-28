@@ -33,6 +33,7 @@ fi
     --include="$repo_dir/include" \
     --exclude-header="$repo_dir/include/nativekit.h" \
     --exclude-header="$repo_dir/include/nativekit_resource.h" \
+    --exclude-header="$repo_dir/include/nativekit_dialog.h" \
     --source-label=bindings/nativekit_audio_import.h \
     --output="$destination" \
     "$module_dir/bindings/nativekit_audio_import.h"

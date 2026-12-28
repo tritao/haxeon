@@ -7,7 +7,9 @@ import haxeon.ui.core.RenderNode.CursorShape as UiCursorShape;
 import haxeon.ui.core.UiEvent;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
-import nativekit.ffi.NativeKitTypes.NativeCursorShape;
+import nativekit.ffi.NativeKitWindow;
+import nativekit.ffi.NativeKitWindowTypes;
+import nativekit.ffi.NativeKitWindowTypes.NativeCursorShape;
 import std.bytes.Bytes;
 
 /** Routes decoded NativeKit window input into one Haxe UiContext. Hosts connect a context with `UiSurfaceBinding`. */
@@ -84,7 +86,8 @@ internal class NativeInputAdapter {
 				// NativeKit exposes physical capture through the window's pointer
 				// mode. Logical capture remains authoritative when a backend does
 				// not support the platform operation.
-				NativeKit.nk_window_set_cursor_mode_checked(window, captured ? CursorMode.Captured : CursorMode.Normal);
+				NativeKitWindow.nk_window_set_cursor_mode_checked(window,
+					captured ? CursorMode.Captured : CursorMode.Normal);
 			} catch (_:Exception) {
 				// Unsupported capture must not interrupt logical event routing.
 			}
@@ -172,7 +175,7 @@ internal class NativeInputAdapter {
 					var button = context.events.capturedPointerButton();
 					try {
 						if (button != null) {
-							context.pointerReenter(NativeKit.nk_pointer_button_get_state_checked(window,
+							context.pointerReenter(NativeKitWindow.nk_pointer_button_get_state_checked(window,
 								NativeKitTypes.NativeKitTypesEnumDecoders.decodePointerButton(button))
 								== InputAction.Press, pointerX / coordinateScale, pointerY / coordinateScale);
 						}
@@ -352,7 +355,7 @@ internal class NativeCursorController {
 		var owner = cursors.get(key);
 		if (owner == null || owner.isClosed()) {
 			try {
-				owner = NativeKit.nk_cursor_create_standard_checked(key);
+				owner = NativeKitWindow.nk_cursor_create_standard_checked(key);
 				cursors.set(key, owner);
 			} catch (_:Exception) {
 				available = false;
@@ -388,7 +391,7 @@ internal class NativeCursorController {
 
 	function setNativeCursor(cursor:CursorHandle):Bool {
 		try {
-			NativeKit.nk_window_set_cursor_checked(window, cursor);
+			NativeKitWindow.nk_window_set_cursor_checked(window, cursor);
 			return true;
 		} catch (_:Exception) {
 			available = false;

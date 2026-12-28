@@ -5,6 +5,8 @@ import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitStatus;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindow;
+import nativekit.ffi.NativeKitWindowTypes;
 
 /**
  * Immutable surface target acquired for a deferred render submission.
@@ -23,7 +25,7 @@ class SurfaceFrame {
 	/** Presents the submitted frame and releases its platform transaction. */
 	public function present():Void {
 		ensureOpen();
-		var status = NativeKit.nk_surface_present_frame(value);
+		var status = NativeKitWindow.nk_surface_present_frame(value);
 		if (status != Result.ErrorWrongThread) finished = true;
 		if (status != Result.Ok)
 			throw NativeKitStatus.failure(status, "surfaceFrame.present", NativeKit.nk_last_error());
@@ -33,7 +35,7 @@ class SurfaceFrame {
 	/** Cancels the frame and releases its platform transaction. */
 	public function cancel():Void {
 		ensureOpen();
-		var status = NativeKit.nk_surface_cancel_frame(value);
+		var status = NativeKitWindow.nk_surface_cancel_frame(value);
 		if (status != Result.Ok)
 			throw NativeKitStatus.failure(status, "surfaceFrame.cancel", NativeKit.nk_last_error());
 		finished = true;
@@ -67,7 +69,7 @@ class SurfaceFrame {
 				throw BindingError.invalidArgument("SurfaceFrame.submit", "Frame step must not be null");
 			handles.push(step.nativeHandle().rawValue);
 		}
-		NativeKit.nk_surface_frame_submit_checked(value, handles);
+		NativeKitWindow.nk_surface_frame_submit_checked(value, handles);
 		finished = true;
 		submitted = true;
 		for (step in steps)

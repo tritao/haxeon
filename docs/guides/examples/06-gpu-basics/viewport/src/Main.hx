@@ -7,6 +7,7 @@ import haxeon.platform.window.SurfaceFrame;
 import haxeon.platform.window.WindowOptions;
 import haxeon.ui.host.UiOverlay;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindowTypes;
 
 function main():Void
 	Runtime.launch(runtime -> ViewportApp(runtime));

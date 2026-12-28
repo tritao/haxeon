@@ -12,6 +12,8 @@ import haxeon.ui.Renderer.RendererStats;
 import haxeon.ui.host.UiHostOptions;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindow;
+import nativekit.ffi.NativeKitWindowTypes;
 import std.async.Scheduler;
 
 /** Live, platform-neutral services available to a hosted application. */
@@ -196,7 +198,7 @@ class UiHostContext {
 class DesktopUiHostContext extends UiHostContext {
 	/** Borrowed window handle for application-owned native dialogs. */
 	public final window:WindowHandle;
-	/** The host's window, for the requests that take one, such as `events.requests.messageDialog` and `openResource`. */
+	/** The host's window, for the `DesktopRequests` that take one, such as `messageDialog` and `openResource`. */
 	public final platformWindow:Window;
 	/** Borrowed main graphics surface used to create compatible auxiliary renderers. */
 	public final surface:SurfaceHandle;
@@ -230,7 +232,7 @@ class WindowControls {
 
 	/** Controls for `window`, closing through `host`'s confirmation flow. */
 	internal function new(final window:WindowHandle, final host:UiHostContext) {
-		var state = NativeKit.nk_window_get_state(window);
+		var state = NativeKitWindow.nk_window_get_state(window);
 		check(state.status, "window.state");
 		observe(state.out_state.get_flags());
 	}
@@ -245,10 +247,10 @@ class WindowControls {
 		host.requestFrame();
 	}
 	/** Minimizes the window. */
-	public function minimize():Void check(NativeKit.nk_window_minimize(window), "window.minimize");
+	public function minimize():Void check(NativeKitWindow.nk_window_minimize(window), "window.minimize");
 	/** Maximizes the window, or restores it when it is maximized. */
 	public function toggleMaximize():Void {
-		check(maximized ? NativeKit.nk_window_restore(window) : NativeKit.nk_window_maximize(window),
+		check(maximized ? NativeKitWindow.nk_window_restore(window) : NativeKitWindow.nk_window_maximize(window),
 			"window.maximize");
 	}
 	/** Asks to close the window, through the application's close confirmation (`UiHostContext.requestClose`). */

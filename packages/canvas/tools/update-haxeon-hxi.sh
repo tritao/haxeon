@@ -26,12 +26,12 @@ fi
     --library=nativekit_canvas \
     --interface=NativeKitCanvas \
     --depends=NativeKit \
+    --depends=NativeKitWindow \
     --dependency-hxi="$haxeon_dir/packages/platform-core/bindings/nativekit.hxi" \
+    --dependency-hxi="$haxeon_dir/packages/platform/bindings/nativekit-window.hxi" \
     --include="$repo_dir/modules/canvas/include" \
     --include="$module_dir/bindings" \
     --include="$repo_dir/include" \
-    --exclude-header="$repo_dir/include/nativekit.h" \
-    --exclude-header="$repo_dir/include/nativekit_graphics.h" \
     --source-label=bindings/nativekit_canvas_import.h \
     --output="$destination" \
     "$module_dir/bindings/nativekit_canvas_import.h"

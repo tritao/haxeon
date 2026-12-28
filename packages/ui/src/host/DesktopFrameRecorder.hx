@@ -13,9 +13,10 @@ import haxeon.ui.core.UiInspector.UiNodeSnapshot;
 import haxeon.ui.host.UiApplication;
 import haxeon.ui.host.UiHostOptions;
 import nativekit.ffi.NativeKit;
-import nativekit.ffi.NativeKitTypes.NativeWindowKind;
 import nativekit.ffi.NativeKitTypes.Result;
-import nativekit.ffi.NativeKitTypes.WindowHandle;
+import nativekit.ffi.NativeKitWindow;
+import nativekit.ffi.NativeKitWindowTypes.NativeWindowKind;
+import nativekit.ffi.NativeKitWindowTypes.WindowHandle;
 import std.fs.Files;
 import std.json.Json;
 import std.json.JsonField;
@@ -430,7 +431,7 @@ internal class DesktopFrameRecorder {
 		Files.writeText(directory + "/frame-timeline.jsonl",
 			[for (frame in frameHistory) Json.print(frameJson(frame))].join("\n") + "\n").unwrap();
 		if (Environment.operatingSystem() == OperatingSystem.Linux) {
-			var nativeWindow = NativeKit.nk_window_get_native(window);
+			var nativeWindow = NativeKitWindow.nk_window_get_native(window);
 			if (nativeWindow.status != Result.Ok) {
 				Files.writeText(directory + "/screenshot-error.txt", NativeKit.nk_last_error() + "\n").unwrap();
 			} else if (nativeWindow.out_native.get_kind() == NativeWindowKind.X11) {

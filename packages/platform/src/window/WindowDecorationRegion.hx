@@ -1,8 +1,8 @@
 package haxeon.platform.window;
 
-import nativekit.ffi.NativeKitTypes.NativeCursorShape;
-import nativekit.ffi.NativeKitTypes.WindowDecorationRegion as NativeWindowDecorationRegion;
-import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
+import nativekit.ffi.NativeKitWindowTypes.NativeCursorShape;
+import nativekit.ffi.NativeKitWindowTypes.WindowDecorationRegion as NativeWindowDecorationRegion;
+import nativekit.ffi.NativeKitWindowTypes.WindowDecorationRegionKind;
 
 /** A native window-chrome hit region, measured in logical client coordinates. */
 class WindowDecorationRegion {

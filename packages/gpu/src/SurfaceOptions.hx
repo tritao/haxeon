@@ -2,8 +2,8 @@ package haxeon.gpu;
 
 import haxeon.platform.window.SurfaceOptions as PlatformSurfaceOptions;
 import nativekit.ffi.NativeKitGpu;
-import nativekit.ffi.NativeKitTypes.GraphicsApi;
-import nativekit.ffi.NativeKitTypes.SurfaceFlags;
+import nativekit.ffi.NativeKitWindowTypes.GraphicsApi;
+import nativekit.ffi.NativeKitWindowTypes.SurfaceFlags;
 
 /** Configures a platform surface for the GPU adapter's default backend. */
 class SurfaceOptions {

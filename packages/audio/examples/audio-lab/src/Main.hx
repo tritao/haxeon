@@ -8,7 +8,7 @@ import haxeon.platform.window.SurfaceFrame;
 import haxeon.platform.window.WindowOptions;
 import haxeon.ui.host.UiOverlay;
 import haxeon.ui.widgets.FrameworkErrorView;
-import nativekit.ffi.NativeKitTypes.WindowFlags;
+import nativekit.ffi.NativeKitWindowTypes.WindowFlags;
 
 function main():Void
 	Runtime.launch(runtime -> new AudioLabApp(runtime));

@@ -5,16 +5,18 @@
     "functions": "NativeKitVulkan"
   },
   "dependencyModules": {
-    "NativeKit": "nativekit.ffi.NativeKit"
+    "NativeKit": "nativekit.ffi.NativeKit",
+    "NativeKitWindow": "nativekit.ffi.NativeKitWindow"
   },
   "dependencyTypeModules": {
-    "NativeKit": "nativekit.ffi.NativeKitTypes"
+    "NativeKit": "nativekit.ffi.NativeKitTypes",
+    "NativeKitWindow": "nativekit.ffi.NativeKitWindowTypes"
   },
   "typePrefix": "nk_",
   "functionPrefix": "nk_vulkan_",
   "functionCase": "camel",
   "typeNames": {
-    "nk_window": "NativeKitTypes.WindowHandle",
+    "nk_window": "NativeKitWindowTypes.WindowHandle",
     "nk_result": "NativeKitTypes.Result"
   }
 }

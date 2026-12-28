@@ -3,9 +3,10 @@ package haxeon.platform.interop;
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitStatus;
 import nativekit.ffi.NativeKit;
-import nativekit.ffi.NativeKitTypes.GraphicsApi;
-import nativekit.ffi.NativeKitTypes.GraphicsImage;
 import nativekit.ffi.NativeKitTypes.Result;
+import nativekit.ffi.NativeKitWindow;
+import nativekit.ffi.NativeKitWindowTypes.GraphicsApi;
+import nativekit.ffi.NativeKitWindowTypes.GraphicsImage;
 
 /** An explicitly retained, backend-neutral sampled graphics image reference. */
 class GraphicsImageRef implements Disposable {
@@ -41,7 +42,7 @@ class GraphicsImageRef implements Disposable {
 			throw BindingError.invalidArgument("GraphicsImageRef.fromBorrowedHandle",
 				"Graphics image dimensions must be positive");
 		}
-		NativeKit.nk_graphics_image_retain_checked(value);
+		NativeKitWindow.nk_graphics_image_retain_checked(value);
 		return GraphicsImageRef(value, width, height, api);
 	}
 
@@ -53,7 +54,7 @@ class GraphicsImageRef implements Disposable {
 		if (id == 0)
 			throw BindingError.invalidArgument("GraphicsImageRef.fromBorrowedId", "Graphics image ID must be non-zero");
 		var value = GraphicsImage(id);
-		var queried = NativeKit.nk_graphics_image_get_info(value);
+		var queried = NativeKitWindow.nk_graphics_image_get_info(value);
 		if (queried.status != Result.Ok)
 			throw NativeKitStatus.failure(queried.status, "GraphicsImageRef.fromBorrowedId", NativeKit.nk_last_error());
 		return fromBorrowedHandle(value, width, height, queried.out_info.get_api());
@@ -69,7 +70,7 @@ class GraphicsImageRef implements Disposable {
 	public function dispose():Void {
 		if (disposed)
 			return;
-		NativeKit.nk_graphics_image_release_checked(value);
+		NativeKitWindow.nk_graphics_image_release_checked(value);
 		disposed = true;
 	}
 

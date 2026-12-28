@@ -53,7 +53,7 @@ class UiOverlay implements Disposable {
 		var ctx = UiContext(null, overlay.fonts);
 		overlay.context = ctx;
 		overlay.binding = UiSurfaceBinding.attach(ctx, window, surface, events);
-		var size = nativekit.ffi.NativeKit.nk_window_get_size(window.nativeHandle());
+		var size = nativekit.ffi.NativeKitWindow.nk_window_get_size(window.nativeHandle());
 		if (size.status == nativekit.ffi.NativeKitTypes.Result.Ok && size.out_width > 0)
 			overlay.resize(size.out_width, size.out_height, size.out_width, size.out_height);
 		overlay.resizeSubscription = surface.onResize(overlay.resize);

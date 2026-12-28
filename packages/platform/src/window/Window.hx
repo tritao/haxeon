@@ -12,14 +12,15 @@ import nativekit.ffi.NativeKitTypes.Handle;
 import nativekit.ffi.NativeKitTypes.InputAction;
 import nativekit.ffi.NativeKitTypes.Key;
 import nativekit.ffi.NativeKitTypes.Modifiers;
-import nativekit.ffi.NativeKitTypes.OwnedWindowHandle;
-import nativekit.ffi.NativeKitTypes.SurfaceOptions as NativeSurfaceOptions;
-import nativekit.ffi.NativeKitTypes.WebviewOptions as NativeWebViewOptions;
-import nativekit.ffi.NativeKitTypes.WindowDecorationRegion as NativeWindowDecorationRegion;
-import nativekit.ffi.NativeKitTypes.WindowHandle;
+import nativekit.ffi.NativeKitWindow;
+import nativekit.ffi.NativeKitWindowTypes.OwnedWindowHandle;
+import nativekit.ffi.NativeKitWindowTypes.SurfaceOptions as NativeSurfaceOptions;
+import nativekit.ffi.NativeKitWindowTypes.WebviewOptions as NativeWebViewOptions;
+import nativekit.ffi.NativeKitWindowTypes.WindowDecorationRegion as NativeWindowDecorationRegion;
+import nativekit.ffi.NativeKitWindowTypes.WindowHandle;
 
 /** Owns one NativeKit top-level window and resources created inside it. */
-class Window implements Disposable implements WindowOwner {
+class Window implements Disposable {
 	final value:WindowHandle;
 	final children = DisposalRegistry();
 	var owner:Null<DisposalRegistration>;
@@ -82,7 +83,7 @@ class Window implements Disposable implements WindowOwner {
 	/** Raw ABI entrypoint for native window chrome integrations. */
 	public function setDecorationRegionsNative(regions:Array<NativeWindowDecorationRegion>):Void {
 		ensureLive();
-		NativeKit.nk_window_set_decoration_regions_checked(value, regions);
+		NativeKitWindow.nk_window_set_decoration_regions_checked(value, regions);
 	}
 
 	/** Adds a drawing surface, disposed with the window. */
@@ -92,7 +93,7 @@ class Window implements Disposable implements WindowOwner {
 	/** Adds a surface from a generated options record. */
 	public function createSurfaceNative(options:NativeSurfaceOptions):Surface {
 		ensureCanCreate();
-		var surface = Surface.adopt(NativeKit.nk_surface_create_checked(Handle(value.rawValue), options), events);
+		var surface = Surface.adopt(NativeKitWindow.nk_surface_create_checked(Handle(value.rawValue), options), events);
 		surface.attachOwner(children.register(surface.dispose));
 		return surface;
 	}
@@ -104,7 +105,7 @@ class Window implements Disposable implements WindowOwner {
 	/** Adds a web view from a generated options record. */
 	public function createWebViewNative(options:NativeWebViewOptions):WebView {
 		ensureCanCreate();
-		var webview = WebView(NativeKit.nk_webview_create_checked(Handle(value.rawValue), options));
+		var webview = WebView(NativeKitWindow.nk_webview_create_checked(Handle(value.rawValue), options));
 		webview.attachOwner(children.register(webview.dispose));
 		return webview;
 	}
@@ -122,7 +123,7 @@ class Window implements Disposable implements WindowOwner {
 		disposing = true;
 		try {
 			children.releaseAll();
-			NativeKit.nk_window_destroy_checked(value);
+			NativeKitWindow.nk_window_destroy_checked(value);
 		} catch (error:Exception) {
 			disposing = false;
 			throw error;

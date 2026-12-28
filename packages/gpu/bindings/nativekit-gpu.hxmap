@@ -5,13 +5,15 @@
 		"functions": "NativeKitGpu"
 	},
 	"dependencyModules": {
-		"NativeKit": "nativekit.ffi.NativeKit"
+		"NativeKit": "nativekit.ffi.NativeKit",
+		"NativeKitWindow": "nativekit.ffi.NativeKitWindow"
 	},
 	"dependencyTypeModules": {
-		"NativeKit": "nativekit.ffi.NativeKitTypes"
+		"NativeKit": "nativekit.ffi.NativeKitTypes",
+		"NativeKitWindow": "nativekit.ffi.NativeKitWindowTypes"
 	},
 	"enumNames": {
-		"nk_graphics_api": "NativeKitTypes.GraphicsApi",
+		"nk_graphics_api": "NativeKitWindowTypes.GraphicsApi",
 		"nkgpu_result": "GpuStatus",
 		"nkgpu_backend": "Backend",
 		"nkgpu_vertex_format": "NativeVertexFormat",
@@ -60,11 +62,11 @@
 		}
 	},
 	"typeNames": {
-		"nk_graphics_image": "NativeKitTypes.GraphicsImage",
+		"nk_graphics_image": "NativeKitWindowTypes.GraphicsImage",
 		"nk_handle": "NativeKitTypes.Handle",
-		"nk_surface_frame_target": "NativeKitTypes.SurfaceFrameTarget",
-		"nk_surface_frame_step": "NativeKitTypes.SurfaceFrameStepHandle",
-		"nk_window": "NativeKitTypes.WindowHandle",
-		"nk_surface": "NativeKitTypes.SurfaceHandle"
+		"nk_surface_frame_target": "NativeKitWindowTypes.SurfaceFrameTarget",
+		"nk_surface_frame_step": "NativeKitWindowTypes.SurfaceFrameStepHandle",
+		"nk_window": "NativeKitWindowTypes.WindowHandle",
+		"nk_surface": "NativeKitWindowTypes.SurfaceHandle"
 	}
 }

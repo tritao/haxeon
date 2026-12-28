@@ -1,8 +1,8 @@
 package haxeon.platform.window;
 
 import haxeon.platform.BindingError;
-import nativekit.ffi.NativeKit;
-import nativekit.ffi.NativeKitTypes.SurfaceFrameStepHandle;
+import nativekit.ffi.NativeKitWindow;
+import nativekit.ffi.NativeKitWindowTypes.SurfaceFrameStepHandle;
 
 /** Owns module-prepared frame work until it is submitted or disposed. */
 class SurfaceFrameStep implements Disposable {
@@ -28,7 +28,7 @@ class SurfaceFrameStep implements Disposable {
 	public function dispose():Void {
 		if (consumed)
 			return;
-		NativeKit.nk_surface_frame_step_destroy_checked(handle);
+		NativeKitWindow.nk_surface_frame_step_destroy_checked(handle);
 		consumed = true;
 	}
 }

@@ -1,9 +1,9 @@
 package haxeon.platform.system;
 
-import nativekit.ffi.NativeKit;
-import nativekit.ffi.NativeKitTypes.ColorScheme;
 import nativekit.ffi.NativeKitTypes.Result as NativeResult;
-import nativekit.ffi.NativeKitTypes.SystemAppearance;
+import nativekit.ffi.NativeKitWindow;
+import nativekit.ffi.NativeKitWindowTypes.ColorScheme;
+import nativekit.ffi.NativeKitWindowTypes.SystemAppearance;
 
 /** How the user set up the platform's look: a dark color scheme, high contrast, and their text size. */
 struct Appearance implements Equatable {
@@ -30,7 +30,7 @@ struct Appearance implements Equatable {
 	public static function current():Null<Appearance> {
 		var native = SystemAppearance();
 		native.struct_size = SystemAppearance.byteSize();
-		if (NativeKit.nk_system_get_appearance(native) != NativeResult.Ok) return null;
+		if (NativeKitWindow.nk_system_get_appearance(native) != NativeResult.Ok) return null;
 		var scale:Float = native.text_scale;
 		return Appearance(native.color_scheme == ColorScheme.Dark, native.high_contrast != 0,
 			scale > 0.0 && scale.isFinite() ? scale : 1.0);

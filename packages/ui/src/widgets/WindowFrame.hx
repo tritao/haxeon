@@ -10,7 +10,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.Shared;
 import haxeon.ui.core.View;
 import haxeon.ui.host.UiHostContext;
-import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
+import nativekit.ffi.NativeKitWindowTypes.WindowDecorationRegionKind;
 
 /** Invisible native resize regions, disabled while maximized or fullscreen. */
 struct WindowFrame implements View implements Equatable {

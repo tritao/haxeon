@@ -1,7 +1,7 @@
 package haxeon.platform.window;
 
 import haxeon.platform.window.Surface;
-import nativekit.ffi.NativeKitTypes.SurfaceFrameCallbackCallback;
+import nativekit.ffi.NativeKitWindowTypes.SurfaceFrameCallbackCallback;
 
 /** Registration token for one retained NativeKit frame callback. */
 class SurfaceFrameSubscription implements Disposable {

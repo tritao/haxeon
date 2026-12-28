@@ -1,8 +1,8 @@
 package haxeon.platform.dialog;
 
-import nativekit.ffi.NativeKitTypes.MessageButtons;
-import nativekit.ffi.NativeKitTypes.MessageDialogOptions as NativeMessageDialogOptions;
-import nativekit.ffi.NativeKitTypes.MessageKind;
+import nativekit.ffi.NativeKitWindowTypes.MessageButtons;
+import nativekit.ffi.NativeKitWindowTypes.MessageDialogOptions as NativeMessageDialogOptions;
+import nativekit.ffi.NativeKitWindowTypes.MessageKind;
 
 /** Message text, presentation kind, and buttons for a native dialog. */
 class MessageDialogOptions {

@@ -5,20 +5,17 @@ import std.async.Outcome;
 import std.async.Promise;
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitError;
-import haxeon.platform.window.ScriptHost;
-import haxeon.platform.window.WindowOwner;
-import haxeon.platform.dialog.FileDialogOptions;
-import haxeon.platform.dialog.MessageAnswer;
-import haxeon.platform.dialog.MessageDialogOptions;
 import haxeon.platform.event.Completion;
 import haxeon.platform.event.Delivery;
 import haxeon.platform.event.PlatformEvent;
 import haxeon.platform.resource.Resource;
 import nativekit.ffi.NativeKit;
-import nativekit.ffi.NativeKitTypes.Handle;
 import nativekit.ffi.NativeKitTypes.ResourceStreamHandle;
 
-/** One registry owns completion, cancellation, and detachment for every request and task. */
+/**
+ * One registry owns completion, cancellation, and detachment for every request and task. What asks a desktop, such as the
+ * clipboard or a dialog, is `DesktopRequests` of `haxeon-platform`.
+ */
 class Requests {
 	final entries:Map<String, NativeRequestEntry> = [];
 	var pendingCount:Int = 0;
@@ -26,69 +23,6 @@ class Requests {
 
 	@:allow(haxeon.platform.event.EventPump)
 	private function new() {}
-
-	/** Reads the clipboard's text. */
-	public function readClipboardText():Future<Result<String, NativeKitError>> {
-		ensureLive();
-		return registerRequest(NativeKit.nk_clipboard_read_text_checked(), (value, _) -> switch value {
-			case Answered(ClipboardText(_, text)): settled(text);
-			case _: wrongEvent("clipboard text read");
-		});
-	}
-
-	/** Reads the clipboard's file paths. */
-	public function readClipboardFiles():Future<Result<Array<String>, NativeKitError>> {
-		ensureLive();
-		return registerRequest(NativeKit.nk_clipboard_read_files_checked(), (value, _) -> switch value {
-			case Answered(ClipboardFiles(_, paths)): settled(paths);
-			case _: wrongEvent("clipboard file read");
-		});
-	}
-
-	/** Reads the clipboard's resources. */
-	public function readClipboardResources():Future<Result<Array<Resource>, NativeKitError>> {
-		ensureLive();
-		return registerRequest(NativeKit.nk_clipboard_read_resources_checked(), (value, _) -> switch value {
-			case Answered(ClipboardResources(_, items)): settled(items);
-			case _: wrongEvent("clipboard resource read");
-		});
-	}
-
-	/** Asks the user to pick resources to open. */
-	public function openResource(parent:WindowOwner,
-			options:FileDialogOptions):Future<Result<Array<Resource>, NativeKitError>> {
-		ensureLive();
-		if (parent == null || options == null) {
-			throw BindingError.invalidArgument("Requests.openResource",
-				"Parent and options cannot be null");
-		}
-		return resourceDialog(NativeKit.nk_dialog_open_resource_checked(Handle(parent.nativeHandle().rawValue),
-			options.nativeValue()));
-	}
-
-	/** Asks the user where to save. */
-	public function saveResource(parent:WindowOwner,
-			options:FileDialogOptions):Future<Result<Array<Resource>, NativeKitError>> {
-		ensureLive();
-		if (parent == null || options == null) {
-			throw BindingError.invalidArgument("Requests.saveResource",
-				"Parent and options cannot be null");
-		}
-		return resourceDialog(NativeKit.nk_dialog_save_resource_checked(Handle(parent.nativeHandle().rawValue),
-			options.nativeValue()));
-	}
-
-	/** Asks the user to pick a directory. */
-	public function selectResourceDirectory(parent:WindowOwner,
-			options:FileDialogOptions):Future<Result<Array<Resource>, NativeKitError>> {
-		ensureLive();
-		if (parent == null || options == null) {
-			throw BindingError.invalidArgument("Requests.selectResourceDirectory",
-				"Parent and options cannot be null");
-		}
-		return resourceDialog(NativeKit.nk_dialog_select_resource_directory_checked(Handle(parent.nativeHandle()
-			.rawValue), options.nativeValue()));
-	}
 
 	/** Reads all of `resource`'s bytes; cancelling the future stops the load. */
 	public function loadResource(resource:Resource):Future<Result<std.bytes.Bytes, NativeKitError>> {
@@ -108,36 +42,6 @@ class Requests {
 			case Answered(ResourceCommit(_, downloadInitiated)): settled(downloadInitiated);
 			case _: wrongEvent("resource commit");
 		});
-	}
-
-	/** Shows a message dialog and resolves with the button chosen, and its checkbox's state. */
-	public function messageDialog(parent:WindowOwner,
-			options:MessageDialogOptions):Future<Result<MessageAnswer, NativeKitError>> {
-		ensureLive();
-		if (parent == null || options == null) {
-			throw BindingError.invalidArgument("Requests.messageDialog",
-				"Parent and options cannot be null");
-		}
-		var request = NativeKit.nk_dialog_message_checked(Handle(parent.nativeHandle().rawValue),
-			options.nativeValue());
-		return registerRequest(request, (value, cancellationRequested) -> switch value {
-			case Answered(DialogMessage(_, answer)): cancellationRequested ? Outcome.Cancelled : settled(answer);
-			case _: wrongEvent("message dialog");
-		}, () -> NativeKit.nk_dialog_cancel_checked(request));
-	}
-
-	/** Runs `script` in a web view and resolves with its result as JSON. */
-	public function evaluateWebView(webview:ScriptHost, script:String):Future<Result<String, NativeKitError>> {
-		ensureLive();
-		if (webview == null || script == null) {
-			throw BindingError.invalidArgument("Requests.evaluateWebView",
-				"WebView and script cannot be null");
-		}
-		return registerRequest(NativeKit.nk_webview_eval_checked(webview.nativeHandle(), script),
-			(value, _) -> switch value {
-				case Answered(WebViewEvaluation(_, json)): settled(json);
-				case _: wrongEvent("WebView evaluation");
-			});
 	}
 
 	/**
@@ -170,14 +74,8 @@ class Requests {
 		}, task.cancel);
 	}
 
-	function resourceDialog(request:Int64):Future<Result<Array<Resource>, NativeKitError>> {
-		return registerRequest(request, (value, _) -> switch value {
-			case Answered(DialogResources(_, items)): settled(items);
-			case _: wrongEvent("resource dialog");
-		}, () -> NativeKit.nk_dialog_cancel_checked(request));
-	}
-
-	function registerRequest<T>(request:Int64, escaping decode:(Delivery, Bool) -> Outcome<T>,
+	/** Follows the native request `request`, whose `decode` is told whether its future was asked to cancel. */
+	internal function registerRequest<T>(request:Int64, escaping decode:(Delivery, Bool) -> Outcome<T>,
 			?cancelNative:() -> Void):Future<T> {
 		if (request == 0) {
 			throw BindingError.invalidArgument("Requests.registerRequest",
@@ -269,7 +167,8 @@ class Requests {
 	/** How many requests have not completed. */
 	public function pending():Int return pendingCount;
 
-	function ensureLive():Void {
+	/** Throws when the runtime these requests are of has ended. */
+	internal function ensureLive():Void {
 		if (disposed) throw BindingError.disposed("Requests", "Requests have been disposed with their runtime");
 	}
 
@@ -295,14 +194,15 @@ class Requests {
 	}
 
 	/** A request's answer as its future's outcome: `Cancelled` when it was cancelled or the user dismissed it. */
-	static function settled<T>(answer:Result<T, NativeKitError>):Outcome<Result<T, NativeKitError>>
+	internal static function settled<T>(answer:Result<T, NativeKitError>):Outcome<Result<T, NativeKitError>>
 		return switch answer {
 			case Err(NativeKitError.Cancelled): Outcome.Cancelled;
 			case _: Success(answer);
 		};
 
+	/** An answer `name` cannot have: a bug of the binding. */
 	@:noReturn
-	static function wrongEvent<T>(name:String):Outcome<T>
+	internal static function wrongEvent<T>(name:String):Outcome<T>
 		throw BindingError.invalidData("Requests.decode", 'NativeKit $name completed with the wrong event');
 }
 

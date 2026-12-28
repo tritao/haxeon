@@ -17,6 +17,7 @@ import haxeon.ui.core.NativeInputAdapter;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.style.StyleEnvironment.EnvironmentColorScheme;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindowTypes;
 
 /**
  * Connects a UI context to the platform: the window and surface it draws in, and the event pump that feeds it. A

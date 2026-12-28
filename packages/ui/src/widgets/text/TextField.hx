@@ -1351,10 +1351,10 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			window.selectionEnd,
 			editor.compositionStart,
 			editor.compositionEnd,
-			nativekit.ffi.NativeKitTypes.TextInputType.Text,
+			nativekit.ffi.NativeKitWindowTypes.TextInputType.Text,
 			multiline
-			? nativekit.ffi.NativeKitTypes.TextInputFlags.Multiline
-			: nativekit.ffi.NativeKitTypes.TextInputFlags.empty(),
+			? nativekit.ffi.NativeKitWindowTypes.TextInputFlags.Multiline
+			: nativekit.ffi.NativeKitWindowTypes.TextInputFlags.empty(),
 			caretRect,
 			selectionGeometry,
 			compositionGeometry,

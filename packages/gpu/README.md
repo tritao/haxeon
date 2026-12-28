@@ -27,7 +27,7 @@ disposal also detaches the handler.
 Continuous callbacks are the default. For on-demand rendering, call
 `surface.setFrameMode(SurfaceFrameMode.OnDemand)` and use
 `surface.requestFrame()` whenever the surface needs a redraw.
-`SurfaceFrameMode` is available from `nativekit.ffi.NativeKitTypes`.
+`SurfaceFrameMode` is available from `nativekit.ffi.NativeKitWindowTypes`.
 
 Use `Renderer.withFrame(draw)` to begin and end a frame around draw commands.
 It tries to abort an interrupted frame before rethrowing the original error.

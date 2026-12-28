@@ -7,8 +7,8 @@ import haxeon.platform.window.Surface;
 import haxeon.ui.Rect;
 import haxeon.ui.TextLayout.TextRangeRect;
 import nativekit.ffi.NativeKitTypes.Result;
-import nativekit.ffi.NativeKitTypes.TextInputFlags;
-import nativekit.ffi.NativeKitTypes.TextInputType;
+import nativekit.ffi.NativeKitWindowTypes.TextInputFlags;
+import nativekit.ffi.NativeKitWindowTypes.TextInputType;
 import std.bytes.Bytes;
 import std.reactive.Signal;
 

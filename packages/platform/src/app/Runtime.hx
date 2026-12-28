@@ -9,7 +9,8 @@ import haxeon.platform.window.WindowOptions;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.InitOptions;
 import nativekit.ffi.NativeKitTypes.RenderThread;
-import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
+import nativekit.ffi.NativeKitWindow;
+import nativekit.ffi.NativeKitWindowTypes.WindowOptions as NativeWindowOptions;
 
 /**
  * Owns one initialized NativeKit generation and all windows created through it. A program without windows needs only what it
@@ -86,7 +87,7 @@ class Runtime extends haxeon.platform.core.Runtime {
 	/** Opens a window from a generated options record. */
 	public function createWindowNative(options:NativeWindowOptions):Window {
 		ensureLive();
-		var window = Window(NativeKit.nk_window_create_checked(options), events);
+		var window = Window(NativeKitWindow.nk_window_create_checked(options), events);
 		window.attachOwner(owned.register(window.dispose));
 		return window;
 	}

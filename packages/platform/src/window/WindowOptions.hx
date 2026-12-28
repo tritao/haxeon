@@ -1,8 +1,8 @@
 package haxeon.platform.window;
 
-import nativekit.ffi.NativeKitTypes.WindowFlags;
-import nativekit.ffi.NativeKitTypes.WindowKind;
-import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
+import nativekit.ffi.NativeKitWindowTypes.WindowFlags;
+import nativekit.ffi.NativeKitWindowTypes.WindowKind;
+import nativekit.ffi.NativeKitWindowTypes.WindowOptions as NativeWindowOptions;
 
 /** Initial logical size, title, ownership, and flags for a window. */
 class WindowOptions {

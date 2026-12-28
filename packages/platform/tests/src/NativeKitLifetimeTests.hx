@@ -12,8 +12,8 @@ import haxeon.platform.window.SurfaceOptions;
 import haxeon.platform.window.WebViewOptions;
 import haxeon.platform.window.WindowOptions;
 import nativekit.ffi.NativeKitTypes;
-import nativekit.ffi.NativeKitTypes.FileDialogOptions as NativeFileDialogOptions;
-import nativekit.ffi.NativeKitTypes.SurfaceOptions as NativeSurfaceOptions;
+import nativekit.ffi.NativeKitWindowTypes.FileDialogOptions as NativeFileDialogOptions;
+import nativekit.ffi.NativeKitWindowTypes.SurfaceOptions as NativeSurfaceOptions;
 import std.async.Outcome;
 import std.async.Promise;
 

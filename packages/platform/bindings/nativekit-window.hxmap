@@ -1,0 +1,64 @@
+{
+  "interface": "NativeKitWindow",
+  "package": "nativekit.ffi",
+  "modules": {
+    "functions": "NativeKitWindow",
+    "types": "NativeKitWindowTypes",
+    "constants": "NativeKitWindowConstants"
+  },
+  "dependencyModules": {
+    "NativeKit": "nativekit.ffi.NativeKit"
+  },
+  "dependencyTypeModules": {
+    "NativeKit": "nativekit.ffi.NativeKitTypes"
+  },
+  "callbackErrorType": "NativeKitWindowCallbackError",
+  "typePrefix": "nk_",
+  "enumValuePrefixes": [
+    "NK_NOTIFICATION_"
+  ],
+  "typeNames": {
+    "nk_accessibility_action": "NativeKitTypes.AccessibilityAction",
+    "nk_event": "NativeKitTypes.Event",
+    "nk_handle": "NativeKitTypes.Handle",
+    "nk_input_action": "NativeKitTypes.InputAction",
+    "nk_key": "NativeKitTypes.Key",
+    "nk_message_result": "NativeKitTypes.MessageResult",
+    "nk_pointer_button": "NativeKitTypes.PointerButton",
+    "nk_resource": "NativeKitTypes.ResourceValue",
+    "nk_result": "NativeKitTypes.Result",
+    "nk_task_fn": "NativeKitTypes.TaskFn",
+    "nk_window_state": "NativeKitTypes.WindowState",
+    "nk_window": "WindowHandle",
+    "nk_surface": "SurfaceHandle",
+    "nk_surface_frame": "SurfaceFrameHandle",
+    "nk_surface_frame_step": "SurfaceFrameStepHandle",
+    "nk_webview": "WebViewHandle",
+    "nk_view": "ViewHandle",
+    "nk_monitor": "MonitorHandle",
+    "nk_cursor": "CursorHandle",
+    "nk_joystick": "JoystickHandle",
+    "nk_mobile_host": "MobileHostHandle",
+    "nk_menu": "MenuHandle",
+    "nk_menu_item": "MenuItemHandle",
+    "nk_tray": "TrayHandle"
+  },
+  "enumNames": {
+    "nk_cursor_shape": "NativeCursorShape",
+    "nk_accessibility_role": "NativeAccessibilityRole",
+    "nk_accessibility_orientation": "NativeAccessibilityOrientation"
+  },
+  "enumValueNames": {
+    "nk_cursor_shape": {
+      "NK_CURSOR_IBEAM": "Text"
+    }
+  },
+  "resultPolicies": {
+    "nk_result": {
+      "successValue": "NK_OK",
+      "diagnosticFunction": "nativekit.ffi.NativeKit.nk_last_error",
+      "failure": "haxeon.platform.NativeKitStatus.failure",
+      "checkedSuffix": "_checked"
+    }
+  }
+}

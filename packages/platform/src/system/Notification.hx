@@ -2,6 +2,7 @@ package haxeon.platform.system;
 
 import haxeon.platform.event.EventPump;
 import nativekit.ffi.NativeKit;
+import nativekit.ffi.NativeKitWindow;
 import std.async.Future;
 import std.async.Outcome;
 import std.async.Promise;
@@ -32,7 +33,7 @@ class Notification {
 	public static function show(events:EventPump, options:NotificationOptions):Result<Notification, NativeKitError> {
 		if (events == null || options == null || options.title == null || options.title.length == 0)
 			throw BindingError.invalidArgument("Notification.show", "A notification needs an event pump and a title");
-		var started = NativeKit.nk_notification_show(options.nativeValue());
+		var started = NativeKitWindow.nk_notification_show(options.nativeValue());
 		return NativeKitStatus.made(started.status, "Notification.show", NativeKit.nk_last_error(), () -> {
 			var notification = Notification(events, started.out_request);
 			notification.listen();
@@ -52,7 +53,7 @@ class Notification {
 	public function close():Void {
 		if (ended)
 			return;
-		NativeKitStatus.check(NativeKit.nk_notification_close(request), "Notification.close",
+		NativeKitStatus.check(NativeKitWindow.nk_notification_close(request), "Notification.close",
 			NativeKit.nk_last_error());
 	}
 

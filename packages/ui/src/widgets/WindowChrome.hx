@@ -5,7 +5,7 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Child;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
-import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
+import nativekit.ffi.NativeKitWindowTypes.WindowDecorationRegionKind;
 
 /**
 	Annotates a view with native window-chrome behavior after it has been built.

@@ -3,7 +3,7 @@ package haxeon.canvas;
 import haxeon.platform.interop.GraphicsImageRef;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitCanvas;
-import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindowTypes;
 
 /** Typed compositable surface produced by NativeKit's renderer. */
 class GraphicsSurface extends CanvasResource {

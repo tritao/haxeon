@@ -18,6 +18,7 @@ import haxeon.ui.TextStyle;
 
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindow;
 import std.bytes.Bytes;
 
 // Starts a NativeKit runtime; a Wasm test run has no native libraries.
@@ -129,13 +130,13 @@ import std.bytes.Bytes;
 		if (failure != null)
 			return Expect.fail("check 16");
 		var size = ready && rendered < 3 && submitted == null
-			? NativeKit.nk_surface_get_framebuffer_size(surface.nativeHandle()) : null;
+			? NativeKitWindow.nk_surface_get_framebuffer_size(surface.nativeHandle()) : null;
 		if (size != null && size.status != Result.Ok)
 			return Expect.fail("check 14");
 		// A ready surface's framebuffer size is 0 while it has no frames, as on macOS until the window server reports
 		// its window visible: the next turn asks again.
 		if (size != null && size.out_width > 0 && size.out_height > 0) {
-			var scale = NativeKit.nk_window_get_scale(window.nativeHandle());
+			var scale = NativeKitWindow.nk_window_get_scale(window.nativeHandle());
 			if (scale.status != Result.Ok || scale.out_scale <= 0.0)
 				return Expect.fail("check 15");
 			var frame = new FrameInfo(256.0, 192.0, size.out_width, size.out_height, scale.out_scale);

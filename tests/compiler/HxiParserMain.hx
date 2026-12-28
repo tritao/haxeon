@@ -351,6 +351,17 @@ class HxiParserMain {
 			&& derived.source.text.indexOf("import library.base.Types;") >= 0
 			&& derived.source.text.indexOf("Base.Handle") >= 0,
 			"dependency type mappings should accept qualified Haxe type paths");
+		var dependentPolicyCompiler = newCompiler();
+		dependentPolicyCompiler.addFfiInterface("policy_base.hxi",
+			'interface policy_base @target("x86_64-linux-gnu") @library("base") { enum status : i32 { STATUS_OK = 0; STATUS_BAD = 1; } extern fn last_error() -> utf8; }');
+		dependentPolicyCompiler.addFfiInterface("policy_derived.hxi",
+			'interface policy_derived @target("x86_64-linux-gnu") @library("derived") @depends("policy_base") { extern fn open() -> status; }');
+		dependentPolicyCompiler.addFfiProjection("policy_derived.hxmap",
+			'{"interface":"policy_derived","resultPolicies":{"status":{"successValue":"STATUS_OK","diagnosticFunction":"library.Base.last_error","failure":"library.Errors.failure","checkedSuffix":"_checked"}}}');
+		var dependentPolicy = dependentPolicyCompiler.modules.get("policy_derived");
+		expect(dependentPolicy != null && dependentPolicy.source.text.indexOf("function open_checked()") >= 0
+			&& dependentPolicy.source.text.indexOf("var __diagnostic = library.Base.last_error();") >= 0,
+			"a result policy should cover an enum and a diagnostic function of a dependency");
 		expectProfileError(() -> {
 			var compiler = newCompiler();
 			compiler.addFfiProjection("unknown-before.hxmap",

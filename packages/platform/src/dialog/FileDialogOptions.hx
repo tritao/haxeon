@@ -1,7 +1,7 @@
 package haxeon.platform.dialog;
 
-import nativekit.ffi.NativeKitTypes.DialogFlags;
-import nativekit.ffi.NativeKitTypes.FileDialogOptions as NativeFileDialogOptions;
+import nativekit.ffi.NativeKitWindowTypes.DialogFlags;
+import nativekit.ffi.NativeKitWindowTypes.FileDialogOptions as NativeFileDialogOptions;
 
 /** Title, initial resource location, suggested name, flags, and chooser filters. */
 class FileDialogOptions {

@@ -27,10 +27,11 @@ cd "$platform_dir"
     --library=nativekit \
     --interface=NativeKitVulkan \
     --depends=NativeKit \
+    --depends=NativeKitWindow \
     --dependency-hxi="$haxeon_dir/packages/platform-core/bindings/nativekit.hxi" \
+    --dependency-hxi="$haxeon_dir/packages/platform/bindings/nativekit-window.hxi" \
     --include="$nativekit_dir/include" \
     --source-label=include/nativekit_vulkan.h \
-    --exclude-header="$nativekit_dir/include/nativekit.h" \
     --output="$destination" \
     "$nativekit_dir/include/nativekit_vulkan.h"
 

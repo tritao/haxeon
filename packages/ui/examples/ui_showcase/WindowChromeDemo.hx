@@ -4,8 +4,8 @@ import haxeon.platform.event.PlatformEvent;
 import haxeon.platform.window.Surface;
 import haxeon.platform.window.SurfaceFrameSubscription;
 import haxeon.platform.window.Window;
-import nativekit.ffi.NativeKitTypes.SurfaceOptions as NativeSurfaceOptions;
-import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
+import nativekit.ffi.NativeKitWindowTypes.SurfaceOptions as NativeSurfaceOptions;
+import nativekit.ffi.NativeKitWindowTypes.WindowOptions as NativeWindowOptions;
 
 import haxeon.platform.NativeKitStatus;
 import haxeon.ui.CornerRadii;
@@ -31,6 +31,8 @@ import haxeon.ui.widgets.text.Text;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitGpu;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindow;
+import nativekit.ffi.NativeKitWindowTypes;
 
 /** Owns the second native window used by the custom window-chrome showcase. */
 class WindowChromeDemo implements Disposable {
@@ -221,9 +223,9 @@ class WindowChromeDemo implements Disposable {
 	}
 
 	function placeNear(demoWindow:Window, owner:Window):Void {
-		var position = NativeKit.nk_window_get_position(owner.nativeHandle());
+		var position = NativeKitWindow.nk_window_get_position(owner.nativeHandle());
 		if (position.status != Result.Ok) return;
-		var status = NativeKit.nk_window_set_bounds(demoWindow.nativeHandle(),
+		var status = NativeKitWindow.nk_window_set_bounds(demoWindow.nativeHandle(),
 			position.out_x + WINDOW_POSITION_OFFSET,
 			position.out_y + WINDOW_POSITION_OFFSET,
 			width,
@@ -240,7 +242,7 @@ class WindowChromeDemo implements Disposable {
 		limits.set_min_height(MIN_HEIGHT);
 		limits.set_max_width(0);
 		limits.set_max_height(0);
-		var status = NativeKit.nk_window_set_size_limits(demoWindow.nativeHandle(), limits);
+		var status = NativeKitWindow.nk_window_set_size_limits(demoWindow.nativeHandle(), limits);
 		if (status != Result.Ok) {
 			throw NativeKitStatus.failure(status, "window.set_size_limits",
 				NativeKit.nk_last_error());

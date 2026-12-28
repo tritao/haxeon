@@ -193,17 +193,16 @@ class HxiNameValidator {
 		throw new InternalError('Missing HXI function "$name"');
 	}
 
-	public static function resultSuccessMember(declarations:Array<HxiDeclaration>, enumName:String, nativeValue:String,
-			profile:HxiProjectionProfile):String {
-		for (declaration in declarations)
-			switch declaration {
-				case Enumeration(name, _, _, values, _) if (name == enumName):
-					var prefix = enumValuePrefix(values, profile, name);
-					for (value in values)
-						if (value.name == nativeValue)
-							return enumValueName(value.name, prefix, name, profile);
-				case _:
-			}
+	public static function resultSuccessMember(declarations:Map<String, HxiDeclaration>, enumName:String,
+			nativeValue:String, profile:HxiProjectionProfile):String {
+		switch declarations.get(enumName) {
+			case Enumeration(name, _, _, values, _):
+				var prefix = enumValuePrefix(values, profile, name);
+				for (value in values)
+					if (value.name == nativeValue)
+						return enumValueName(value.name, prefix, name, profile);
+			case _:
+		}
 		throw new InternalError('Missing success enum value "$enumName.$nativeValue"');
 	}
 

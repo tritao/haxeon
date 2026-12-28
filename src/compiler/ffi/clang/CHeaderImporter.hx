@@ -32,13 +32,17 @@ class CHeaderImporter {
 	@:processWide("the headers of one import, cleared when the next begins, so an edited header is read again; a concurrent import only re-reads")
 	static final sourceFiles:Map<String, SourceFile> = [];
 
-	/** `dependencyDeclarations`, the declarations of the interfaces it depends on, let every struct's layout be checked. */
+	/**
+	 * `dependencyDeclarations`, the declarations of the interfaces it depends on, let every struct's layout be checked.
+	 * `filter` takes a part of the header's declarations.
+	 */
 	public static function importHeader(header:String, target:String, includes:Array<String>, clang:String = "clang",
 			?library:String, ?interfaceName:String,
 			?dependencies:Array<String>, ?excludedHeaders:Array<String>,
-			?dependencyDeclarations:Map<String, HxiDeclaration>, ?defines:Array<String>):HxiInterface {
+			?dependencyDeclarations:Map<String, HxiDeclaration>, ?defines:Array<String>,
+			?filter:CDeclarationFilter):HxiInterface {
 		return importHeaderModel(header, target, includes, clang, library, interfaceName, dependencies, excludedHeaders,
-			defines, null, dependencyDeclarations);
+			defines, null, dependencyDeclarations, filter);
 	}
 
 	/** C importer entry point with the shared Clang frontend options. */
@@ -53,7 +57,8 @@ class CHeaderImporter {
 	static function importHeaderModel(header:String, target:String, includes:Array<String>, clang:String,
 			?library:String, ?interfaceName:String,
 			?dependencies:Array<String>, ?excludedHeaders:Array<String>, ?defines:Array<String>,
-			?compileCommands:String, ?dependencyDeclarations:Map<String, HxiDeclaration>):HxiInterface {
+			?compileCommands:String, ?dependencyDeclarations:Map<String, HxiDeclaration>,
+			?filter:CDeclarationFilter):HxiInterface {
 		sourceCache.clear();
 		sourceFiles.clear();
 		ClangAstTools.beginImport();
@@ -83,7 +88,7 @@ class CHeaderImporter {
 				excluded.push(ClangAstTools.pathKey(FileSystem.fullPath(excludedHeader)));
 		for (include in includes)
 			roots.push(FileSystem.fullPath(include));
-		collect(frontend.ast, declarations, roots, FileSystem.fullPath(header), excluded);
+		collect(frontend.ast, declarations, roots, FileSystem.fullPath(header), excluded, filter);
 		for (declaration in declarations) {
 			if (ClangAstTools.stringField(declaration, "kind") != "EnumDecl")
 				continue;
@@ -217,7 +222,7 @@ class CHeaderImporter {
 	}
 
 	static function collect(node:Dynamic, output:Array<Dynamic>, roots:Array<String>, currentFile:String,
-			excluded:Array<String>):String {
+			excluded:Array<String>, filter:Null<CDeclarationFilter>):String {
 		if (node == null)
 			return currentFile;
 		var locationFile:Null<String> = ClangAstTools.locationPath(node);
@@ -240,14 +245,17 @@ class CHeaderImporter {
 			&& !StringTools.startsWith(name, "__")
 			&& (kind == "TypedefDecl" || kind == "RecordDecl" || kind == "FunctionDecl" || kind == "EnumDecl"
 			|| kind == "EnumConstantDecl"));
-		if (userDeclaration && isUserDeclaration(node, roots, currentFile)
-			&& excluded.indexOf(ClangAstTools.pathKey(currentFile)) < 0)
-			output.push(node);
+		if (userDeclaration && isUserDeclaration(node, roots, currentFile)) {
+			var inExcludedHeader = excluded.indexOf(ClangAstTools.pathKey(currentFile)) >= 0,
+				declared = annotatedEnumName ?? annotatedFlagsName ?? name;
+			if (filter == null || declared == null ? !inExcludedHeader : filter.takes(declared, inExcludedHeader))
+				output.push(node);
+		}
 		var inner:Null<Array<Dynamic>> = ClangAstTools.arrayField(node, "inner");
 		if (inner != null
 			&& !(kind == "EnumDecl" && (name != null || annotatedEnumName != null || annotatedFlagsName != null)))
 			for (child in inner)
-				currentFile = collect(child, output, roots, currentFile, excluded);
+				currentFile = collect(child, output, roots, currentFile, excluded, filter);
 		return currentFile;
 	}
 

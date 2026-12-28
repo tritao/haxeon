@@ -88,6 +88,15 @@ source location belongs to a supplied dependency header, leaving references to
 those types for the dependency HXI to provide. This keeps the raw artifact and
 the composed Haxe module free of duplicate declarations.
 
+`haxeon ffi audit` can also split one header between interfaces. A declaration that
+an interface given as `--dependency-hxi` has is left to it, without naming its
+header. `--exclude-declaration=PATTERN` leaves out the declarations a name matches,
+where `*` stands for any characters, and `--keep-declaration=PATTERN` takes one
+all the same, from an excluded header too. NativeKit's headers are split so:
+`packages/platform-core` takes what a program without windows can call
+(`NativeKit`), and `packages/platform` the rest (`NativeKitWindow`). A handle and
+the function that destroys it belong in one interface.
+
 ## Using an interface in a project
 
 List generated interfaces and optional projection maps in `haxeon.toml`, then run
@@ -209,7 +218,7 @@ secondary declarations, or import a package with `import nativekit.ffi.*;`.
 For HXI dependencies whose functions and types are projected into different
 modules, `dependencyModules` selects the function module and
 `dependencyTypeModules` imports the corresponding type module. Secondary types
-can then be referenced as `NativeKitTypes.WindowHandle`.
+can then be referenced as `NativeKitWindowTypes.WindowHandle`.
 
 A projection can also define a conventional checked-result surface without
 changing the raw result-returning ABI function:
@@ -238,6 +247,9 @@ annotated output values, the checked helper returns the one value after success,
 or the result value of the unchecked call when there are several; the raw status remains available through the original projected function.
 `resultPolicies` belongs to `.hxmap` because success conventions, diagnostics,
 and what a failure throws are language-facing policy, not ABI facts.
+
+The enum may be a dependency's. `diagnosticFunction` is then usually its function
+too, named by its Haxe path, such as `nativekit.ffi.NativeKit.nk_last_error`.
 
 ## Calls and types
 

@@ -1,6 +1,7 @@
 package compiler.ffi.hxi;
 
 import compiler.core.InternalError;
+import compiler.ffi.clang.CDeclarationFilter;
 import compiler.ffi.clang.CHeaderImporter;
 import compiler.ffi.hxi.HxiModel;
 import compiler.ffi.hxi.HxiWriter;
@@ -30,7 +31,8 @@ class HxiAudit {
 	public static function audit(header:String, targets:Array<String>, includes:Array<String>, ?profile:String,
 			?library:String, ?interfaceName:String,
 			?dependencies:Array<String>, ?excludedHeaders:Array<String>,
-			?dependencyInterfaces:Array<HxiInterface>, ?defines:Array<String>):HxiAuditReport {
+			?dependencyInterfaces:Array<HxiInterface>, ?defines:Array<String>,
+			?filter:CDeclarationFilter):HxiAuditReport {
 		if (targets.length < 2)
 			throw new InternalError("FFI audit requires at least two targets");
 		if (profile != null && !knownProfile(profile))
@@ -47,7 +49,7 @@ class HxiAudit {
 		for (target in targets) {
 			try {
 				var model = CHeaderImporter.importHeader(header, target, includes, "clang", library, interfaceName,
-					dependencies, excludedHeaders, visibleDeclarations, defines);
+					dependencies, excludedHeaders, visibleDeclarations, defines, filter);
 				HxiValidator.validateComposition(model, dependencyInterfaces == null ? [] : dependencyInterfaces);
 				var abi = HxiAbi.forInterface(model, visibleDeclarations);
 				HxiNativeSignature.lower(model, abi, visibleDeclarations);
@@ -84,9 +86,9 @@ class HxiAudit {
 	public static function canonical(header:String, target:String, includes:Array<String>, ?library:String,
 			?interfaceName:String, ?sourceLabel:String,
 			?excludedHeaders:Array<String>, ?dependencies:Array<String>, profile:String = "portable-abi64",
-			?defines:Array<String>, ?inputsSha256:String):String {
+			?defines:Array<String>, ?inputsSha256:String, ?filter:CDeclarationFilter):String {
 		var model = CHeaderImporter.importHeader(header, target, includes, "clang", library, interfaceName,
-			dependencies, excludedHeaders, null, defines),
+			dependencies, excludedHeaders, null, defines, filter),
 			label = sourceLabel == null ? header : sourceLabel;
 		if (!knownProfile(profile))
 			throw new InternalError('Unknown FFI audit profile "$profile"');
@@ -187,7 +189,7 @@ class HxiAudit {
 			}
 	}
 
-	static function declarationName(value:HxiDeclaration):String
+	public static function declarationName(value:HxiDeclaration):String
 		return switch value {
 			case Opaque(name, _) | Alias(name, _, _) | Handle(name, _, _, _) | Constant(name, _, _) | Structure(name, _,
 				_) | Enumeration(name, _, _, _, _) | Callback(name, _, _, _, _) | Function(name, _, _, _, _, _, _,

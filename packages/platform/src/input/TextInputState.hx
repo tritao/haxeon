@@ -1,10 +1,10 @@
 package haxeon.platform.input;
 
-import nativekit.ffi.NativeKitConstants;
-import nativekit.ffi.NativeKitTypes.TextInputAction;
-import nativekit.ffi.NativeKitTypes.TextInputFlags;
-import nativekit.ffi.NativeKitTypes.TextInputState as NativeTextInputState;
-import nativekit.ffi.NativeKitTypes.TextInputType;
+import nativekit.ffi.NativeKitWindowConstants;
+import nativekit.ffi.NativeKitWindowTypes.TextInputAction;
+import nativekit.ffi.NativeKitWindowTypes.TextInputFlags;
+import nativekit.ffi.NativeKitWindowTypes.TextInputState as NativeTextInputState;
+import nativekit.ffi.NativeKitWindowTypes.TextInputType;
 
 /** Managed IME state. Text positions use NativeKit's document coordinate convention. */
 class TextInputState {
@@ -67,8 +67,8 @@ class TextInputState {
 			document_length = documentLength,
 			selection_start = selectionStart,
 			selection_end = selectionEnd,
-			composition_start = compositionStart ?? NativeKitConstants.NK_TEXT_POSITION_NONE,
-			composition_end = compositionEnd ?? NativeKitConstants.NK_TEXT_POSITION_NONE,
+			composition_start = compositionStart ?? NativeKitWindowConstants.NK_TEXT_POSITION_NONE,
+			composition_end = compositionEnd ?? NativeKitWindowConstants.NK_TEXT_POSITION_NONE,
 			input_type = inputType,
 			flags,
 			action,

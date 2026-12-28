@@ -19,6 +19,7 @@ import haxeon.ui.host.UiHostError.UiHostStage;
 import haxeon.ui.style.Density;
 import haxeon.ui.widgets.controls.Button;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindowTypes;
 import std.test.Expect;
 import std.time.Instant;
 

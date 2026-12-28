@@ -29,7 +29,8 @@ Audio, GPU, and Canvas depend on platform. NativeKit is built once, by the `nati
 and canvas each build their NativeKit module on it (`nativekit_add_module`, in
 `nativekit/cmake/NativeKitPackage.cmake`), so a program or app using several of them has one NativeKit core.
 Platform adds windows, web views, notifications and the application loop to platform-core, which has the event pump, the
-runtime without windows, the errors and the base bindings, under the same `haxeon.platform` modules. HTTP and net depend on
+runtime without windows, the errors and the base bindings, under the same `haxeon.platform` modules. The raw C bindings are
+split with them: `nativekit.ffi.NativeKit` is platform-core's, and `nativekit.ffi.NativeKitWindow` is platform's. HTTP and net depend on
 platform-core only, so a server or command-line tool gets a NativeKit without GTK or any other desktop library, and its
 release is one executable ([NET.md](../docs/reference/NET.md#programs-without-windows)).
 UI depends on platform, GPU, canvas, editor, and nativekit. The editor

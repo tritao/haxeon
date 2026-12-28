@@ -5,6 +5,8 @@ import haxeon.platform.event.PlatformEvent;
 
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindow;
+import nativekit.ffi.NativeKitWindowTypes;
 import std.fs.Files;
 import std.json.Json;
 import std.json.JsonValue;
@@ -244,10 +246,10 @@ internal class ScriptedInput {
 
 	/** Sets the window's logical size, keeping its position; the surface-resize event follows through the pump. */
 	static function resize(window:WindowHandle, width:Int, height:Int):Void {
-		var position = NativeKit.nk_window_get_position(window);
+		var position = NativeKitWindow.nk_window_get_position(window);
 		if (position.status != NativeKitTypes.Result.Ok)
 			throw Exception("Window position query failed: " + NativeKit.nk_last_error());
-		if (NativeKit.nk_window_set_bounds(window, position.out_x, position.out_y, width, height)
+		if (NativeKitWindow.nk_window_set_bounds(window, position.out_x, position.out_y, width, height)
 			!= NativeKitTypes.Result.Ok) {
 			throw Exception("Scripted resize failed: " + NativeKit.nk_last_error());
 		}

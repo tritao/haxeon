@@ -47,6 +47,7 @@ write_fragment() {
     local interfaces=(
         "$root/packages/platform-core/bindings/nativekit.hxi"
         "$root/packages/platform-core/bindings/nativekit-net.hxi"
+        "$root/packages/platform/bindings/nativekit-window.hxi"
         "$root/packages/gpu/bindings/nativekit-gpu.hxi"
         "$root/packages/canvas/bindings/nativekit-canvas.hxi"
         "$root/packages/ui/bindings/nativekit-ui.hxi"

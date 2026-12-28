@@ -7,6 +7,7 @@ import haxeon.platform.window.SurfaceFrame;
 import haxeon.ui.FontCollection;
 import haxeon.ui.host.UiHostError.UiHostStage;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindowTypes;
 
 /**
  * Runs a UI application on a surface its embedder owns and drives, such as an Android activity's. The embedder makes

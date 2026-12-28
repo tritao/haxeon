@@ -11,10 +11,11 @@ import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
 import haxeon.ui.semantics.Semantics.LiveSemantics;
 import nativekit.ffi.NativeKit;
-import nativekit.ffi.NativeKitConstants;
-import nativekit.ffi.NativeKitTypes.AccessibilityNode;
-import nativekit.ffi.NativeKitTypes.AccessibilityUpdate;
-import nativekit.ffi.NativeKitTypes.AccessibilityUpdateFlags;
+import nativekit.ffi.NativeKitWindow;
+import nativekit.ffi.NativeKitWindowConstants;
+import nativekit.ffi.NativeKitWindowTypes.AccessibilityNode;
+import nativekit.ffi.NativeKitWindowTypes.AccessibilityUpdate;
+import nativekit.ffi.NativeKitWindowTypes.AccessibilityUpdateFlags;
 import std.bytes.Bytes;
 
 /** Projects Haxe semantics and resolved geometry into NativeKit's virtual tree. */
@@ -26,7 +27,7 @@ internal class AccessibilityBridge implements Disposable {
 	/** The scale the records were sent with; another scale moves every node's native bounds. */
 	var sentScale:Float = 1.0;
 	/** The focus last sent. */
-	var sentFocus:Int = NativeKitConstants.NK_ACCESSIBILITY_ROOT;
+	var sentFocus:Int = NativeKitWindowConstants.NK_ACCESSIBILITY_ROOT;
 	/** The records one `send` passes on, kept so that a frame sending nothing allocates nothing. */
 	final sending:Array<AccessibilitySnapshotNode> = [];
 	// Only synchronous sends borrow this storage. Publicly returned batches own their records.
@@ -39,7 +40,7 @@ internal class AccessibilityBridge implements Disposable {
 	public function new(final surface:Surface) {
 		if (surface == null || surface.isDisposed())
 			throw Exception("Accessibility projection requires a live NativeKit surface");
-		NativeKit.nk_surface_accessibility_clear_checked(surface.nativeHandle());
+		NativeKitWindow.nk_surface_accessibility_clear_checked(surface.nativeHandle());
 		disposed = false;
 	}
 
@@ -72,7 +73,7 @@ internal class AccessibilityBridge implements Disposable {
 		var removed = sentOnce ? projection.removed : [];
 		prepareUpdate(nativeUpdate, nativeNodes, sent, focus, coordinateScale);
 		removedIds = packRemoved(removed, removedIds);
-		NativeKit.nk_surface_accessibility_update_with_removed_ids_checked(surface.nativeHandle(),
+		NativeKitWindow.nk_surface_accessibility_update_with_removed_ids_checked(surface.nativeHandle(),
 			nativeUpdate, removedIds);
 		sentOnce = true;
 		sentScale = coordinateScale;
@@ -101,11 +102,11 @@ internal class AccessibilityBridge implements Disposable {
 			if (!currentIds.exists(id)) {
 				// Removal is recursive: a node whose parent goes too leaves with it.
 				var parentId = item.parentId;
-				if (parentId == NativeKitConstants.NK_ACCESSIBILITY_ROOT || currentIds.exists(parentId))
+				if (parentId == NativeKitWindowConstants.NK_ACCESSIBILITY_ROOT || currentIds.exists(parentId))
 					removed.push(id);
 			}
 		}
-		var focusTarget = NativeKitConstants.NK_ACCESSIBILITY_ROOT;
+		var focusTarget = NativeKitWindowConstants.NK_ACCESSIBILITY_ROOT;
 		for (item in snapshot) {
 			if (item.id == focus && !item.states.contains(AccessibilityState.Disabled)) {
 				focusTarget = item.id;
@@ -166,7 +167,7 @@ internal class AccessibilityBridge implements Disposable {
 		if (disposed)
 			return;
 		if (!surface.isDisposed())
-			NativeKit.nk_surface_accessibility_clear_checked(surface.nativeHandle());
+			NativeKitWindow.nk_surface_accessibility_clear_checked(surface.nativeHandle());
 		disposed = true;
 	}
 

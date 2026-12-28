@@ -1,6 +1,6 @@
 package haxeon.platform.dialog;
 
-import nativekit.ffi.NativeKitTypes.DialogFilter;
+import nativekit.ffi.NativeKitWindowTypes.DialogFilter;
 
 /** One named group of file patterns accepted by a resource dialog. */
 class FileDialogFilter {

@@ -4,6 +4,7 @@
   "callbackErrorType": "NativeKitUICallbackError",
   "dependencyModules": {
     "NativeKit": "nativekit.ffi.NativeKit",
+    "NativeKitWindow": "nativekit.ffi.NativeKitWindow",
     "NativeKitCanvas": "nativekit.ffi.NativeKitCanvas"
   },
   "enumNames": {
@@ -14,10 +15,10 @@
   },
   "typeNames": {
     "nk_handle": "nativekit.ffi.NativeKitTypes.Handle",
-    "nk_surface": "nativekit.ffi.NativeKitTypes.SurfaceHandle",
-    "nk_surface_frame": "nativekit.ffi.NativeKitTypes.SurfaceFrameHandle",
-    "nk_surface_frame_step": "nativekit.ffi.NativeKitTypes.SurfaceFrameStepHandle",
-    "nk_graphics_image": "nativekit.ffi.NativeKitTypes.GraphicsImage",
+    "nk_surface": "nativekit.ffi.NativeKitWindowTypes.SurfaceHandle",
+    "nk_surface_frame": "nativekit.ffi.NativeKitWindowTypes.SurfaceFrameHandle",
+    "nk_surface_frame_step": "nativekit.ffi.NativeKitWindowTypes.SurfaceFrameStepHandle",
+    "nk_graphics_image": "nativekit.ffi.NativeKitWindowTypes.GraphicsImage",
     "nkcanvas_result": "nativekit.ffi.NativeKitCanvas.CanvasStatus",
     "nkcanvas_font_family": "nativekit.ffi.NativeKitCanvas.CanvasFontFamily",
     "nkcanvas_text_alignment": "nativekit.ffi.NativeKitCanvas.CanvasTextAlignment",

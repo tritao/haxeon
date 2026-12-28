@@ -24,8 +24,9 @@ import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.scroll.ScrollView.ScrollAxis;
-import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindowConstants;
+import nativekit.ffi.NativeKitWindowTypes;
 import std.reactive.Signal;
 
 /** Rows taller together than the viewport scrolling them. */
@@ -580,7 +581,7 @@ private class NativeAccessibilityMirror {
 		var removed = first ? [] : projection.removed;
 		var removedSet = new Map<Int, Bool>();
 		for (id in removed) {
-			if (id == NativeKitConstants.NK_ACCESSIBILITY_ROOT || !nodes.exists(id) || removedSet.exists(id))
+			if (id == NativeKitWindowConstants.NK_ACCESSIBILITY_ROOT || !nodes.exists(id) || removedSet.exists(id))
 				throw new Exception('$stepName: NativeKit rejected removal of unknown/duplicate node $id');
 			var pending = [id];
 			while (pending.length > 0) {
@@ -604,12 +605,12 @@ private class NativeAccessibilityMirror {
 			return kept == null ? -1 : kept.parentId;
 		}
 		for (node in sent) {
-			if (node.parentId != NativeKitConstants.NK_ACCESSIBILITY_ROOT) {
+			if (node.parentId != NativeKitWindowConstants.NK_ACCESSIBILITY_ROOT) {
 				if (!existsNow(node.parentId))
 					throw new Exception('$stepName: invalid parent chain for node ${node.id} -> missing parent ${node.parentId}');
 				var ancestor = node.parentId;
 				var steps = 0;
-				while (ancestor != NativeKitConstants.NK_ACCESSIBILITY_ROOT) {
+				while (ancestor != NativeKitWindowConstants.NK_ACCESSIBILITY_ROOT) {
 					if (ancestor == node.id || steps++ > 10000)
 						throw new Exception('$stepName: invalid parent chain (cycle) for node ${node.id} -> parent ${node.parentId}');
 					ancestor = parentOfNow(ancestor);

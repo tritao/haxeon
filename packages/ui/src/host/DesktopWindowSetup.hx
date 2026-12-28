@@ -7,6 +7,8 @@ import haxeon.ui.host.UiHostContext;
 import haxeon.ui.host.UiHostOptions;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindow;
+import nativekit.ffi.NativeKitWindowTypes;
 import std.StackTrace;
 import std.bytes.Bytes;
 import std.fs.FileHandle;
@@ -75,7 +77,7 @@ internal class DesktopWindowSetup {
 				images.push(image);
 				offset += icon.pixels.length;
 			}
-			if (NativeKit.nk_window_set_icons(window, pixels, images) != Result.Ok)
+			if (NativeKitWindow.nk_window_set_icons(window, pixels, images) != Result.Ok)
 				throw Exception("Window icons failed: " + NativeKit.nk_last_error());
 		}
 		// A saved placement is applied while the window is still hidden, so it opens there without a jump.
@@ -83,18 +85,20 @@ internal class DesktopWindowSetup {
 		// window was on; moving there can change the scale, so the bounds are set once more at the new one.
 		var placement = options.placement;
 		if (placement != null && placement.width > 0 && placement.height > 0 && onSomeMonitor(placement)) {
-			var scale = NativeKit.nk_window_get_scale(window);
-			NativeKit.nk_window_set_bounds(window, placement.x, placement.y, placement.width, placement.height);
-			var moved = NativeKit.nk_window_get_scale(window);
-			if (scale.status == Result.Ok && moved.status == Result.Ok && moved.out_scale != scale.out_scale)
-				NativeKit.nk_window_set_bounds(window, placement.x, placement.y, placement.width, placement.height);
+			var scale = NativeKitWindow.nk_window_get_scale(window);
+			NativeKitWindow.nk_window_set_bounds(window, placement.x, placement.y, placement.width, placement.height);
+			var moved = NativeKitWindow.nk_window_get_scale(window);
+			if (scale.status == Result.Ok && moved.status == Result.Ok && moved.out_scale != scale.out_scale) {
+				NativeKitWindow.nk_window_set_bounds(window, placement.x, placement.y, placement.width,
+					placement.height);
+			}
 		}
 		// A window maximized from the start still has the bounds it opened with to save.
 		restoredPlacement = readPlacement();
 		if (customChrome)
 			context.windowControls = WindowControls(window, context);
 		context.windowActive = () -> {
-			var state = NativeKit.nk_window_get_state(window);
+			var state = NativeKitWindow.nk_window_get_state(window);
 			return state.status == Result.Ok && state.out_state.flags.contains(WindowStateFlags.Active);
 		};
 		context.windowPlacement = currentPlacement;
@@ -105,14 +109,14 @@ internal class DesktopWindowSetup {
 	 * the application is ready to draw.
 	 */
 	public function show():Void {
-		if (NativeKit.nk_window_show(window, true) != Result.Ok)
+		if (NativeKitWindow.nk_window_show(window, true) != Result.Ok)
 			throw Exception("Window show failed: " + NativeKit.nk_last_error());
 		var placement = options.placement;
 		if (placement != null && placement.maximized)
-			NativeKit.nk_window_maximize(window);
+			NativeKitWindow.nk_window_maximize(window);
 		// Windows does not bring a new window forward by itself; without this a reopened window lands behind.
 		if (options.activate)
-			NativeKit.nk_window_activate(window);
+			NativeKitWindow.nk_window_activate(window);
 	}
 
 	/** Keeps the custom title bar current: call it with each event the host receives. */
@@ -127,7 +131,7 @@ internal class DesktopWindowSetup {
 
 	/** Where the window is now, for the application to save; null while minimized or fullscreen. */
 	function currentPlacement():Null<WindowPlacement> {
-		var state = NativeKit.nk_window_get_state(window);
+		var state = NativeKitWindow.nk_window_get_state(window);
 		if (state.status != Result.Ok) return null;
 		var flags = state.out_state.flags;
 		if (flags.contains(WindowStateFlags.Minimized) || flags.contains(WindowStateFlags.Fullscreen)) return null;
@@ -145,29 +149,31 @@ internal class DesktopWindowSetup {
 		var minimumWidth = (options.minimumWidth * zoom).ceil().toInt(),
 			minimumHeight = (options.minimumHeight * zoom).ceil().toInt();
 		var limits = WindowSizeLimits {min_width = minimumWidth, min_height = minimumHeight};
-		if (NativeKit.nk_window_set_size_limits(window, limits) != Result.Ok)
+		if (NativeKitWindow.nk_window_set_size_limits(window, limits) != Result.Ok)
 			throw Exception("Window size limits failed: " + NativeKit.nk_last_error());
 		// New limits alone need not resize a window that is already smaller.
-		var size = NativeKit.nk_window_get_size(window);
+		var size = NativeKitWindow.nk_window_get_size(window);
 		if (size.status != Result.Ok) throw Exception("Window size query failed: " + NativeKit.nk_last_error());
 		var width = size.out_width.max(minimumWidth), height = size.out_height.max(minimumHeight);
 		if (width != size.out_width || height != size.out_height) {
-			var position = NativeKit.nk_window_get_position(window);
+			var position = NativeKitWindow.nk_window_get_position(window);
 			if (position.status != Result.Ok)
 				throw Exception("Window position query failed: " + NativeKit.nk_last_error());
-			if (NativeKit.nk_window_set_bounds(window, position.out_x, position.out_y, width, height) != Result.Ok)
+			if (NativeKitWindow.nk_window_set_bounds(window, position.out_x, position.out_y, width,
+				height) != Result.Ok) {
 				throw Exception("Window minimum resize failed: " + NativeKit.nk_last_error());
+			}
 		}
 	}
 
 	/** The outer bounds in logical pixels, which a later run can pass back as the placement. */
 	function readPlacement():Null<WindowPlacement> {
-		var position = NativeKit.nk_window_get_position(window);
-		var size = NativeKit.nk_window_get_size(window);
+		var position = NativeKitWindow.nk_window_get_position(window);
+		var size = NativeKitWindow.nk_window_get_size(window);
 		if (position.status != Result.Ok || size.status != Result.Ok) return null;
 		// The size is the client area's; the bounds set on the next run are the outer frame's.
 		var width = size.out_width, height = size.out_height;
-		var frame = NativeKit.nk_window_get_frame_extents(window);
+		var frame = NativeKitWindow.nk_window_get_frame_extents(window);
 		if (frame.status == Result.Ok) {
 			width += frame.out_extents.left + frame.out_extents.right;
 			height += frame.out_extents.top + frame.out_extents.bottom;
@@ -177,13 +183,13 @@ internal class DesktopWindowSetup {
 
 	/** Whether `bounds`, set on this window, would overlap a connected monitor; yes when they cannot be listed. */
 	function onSomeMonitor(bounds:WindowPlacement):Bool {
-		var scale = NativeKit.nk_window_get_scale(window);
+		var scale = NativeKitWindow.nk_window_get_scale(window);
 		var monitors = Bytes.alloc(16 * 4);
 		var count = Bytes.alloc(4);
 		count.setInt32(0, 16);
-		if (scale.status != Result.Ok || NativeKit.nk_monitor_list(monitors, count) != Result.Ok) return true;
+		if (scale.status != Result.Ok || NativeKitWindow.nk_monitor_list(monitors, count) != Result.Ok) return true;
 		for (index in 0...count.getInt32(0)) {
-			var geometry = NativeKit.nk_monitor_get_geometry(MonitorHandle(monitors.getInt32(index * 4)));
+			var geometry = NativeKitWindow.nk_monitor_get_geometry(MonitorHandle(monitors.getInt32(index * 4)));
 			if (geometry.status != Result.Ok) continue;
 			var monitor = geometry.out_geometry;
 			// Windows reports monitors at the system scale and a window's bounds at the window's own scale.

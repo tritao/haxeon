@@ -15,7 +15,7 @@ import haxeon.ui.icons.IconName;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.SizedBox;
-import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
+import nativekit.ffi.NativeKitWindowTypes.WindowDecorationRegionKind;
 
 /**
  * A native drag surface with accessible window controls, which are client regions. An interactive view in `content` is part of

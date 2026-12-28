@@ -17,8 +17,11 @@ haxeon-platform-core = { path = "../platform-core" }
 haxeon-nativekit = ["io", "ui"]
 
 [ffi]
-interfaces = [{ path = "bindings/nativekit-vulkan.hxi", platforms = ["linux", "windows", "macos", "android", "ios"] }]
-projections = ["bindings/nativekit-vulkan.hxmap"]
+interfaces = [
+  "bindings/nativekit-window.hxi",
+  { path = "bindings/nativekit-vulkan.hxi", platforms = ["linux", "windows", "macos", "android", "ios"] },
+]
+projections = ["bindings/nativekit-window.hxmap", "bindings/nativekit-vulkan.hxmap"]
 
 [lint]
 preset = "all"

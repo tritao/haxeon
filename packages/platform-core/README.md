@@ -13,7 +13,7 @@ scoped var runtime = Runtime.startHeadless();
 A program with no other user of NativeKit is built with one that links no desktop library, and its release on Linux and macOS is
 one executable ([NET.md](../../docs/reference/NET.md#programs-without-windows)).
 
-`bindings/` holds the interfaces of `nativekit.h` and `nativekit_net.h`; `tools/update-haxeon-hxi.sh` and
-`tools/update-haxeon-net-hxi.sh` regenerate them, and check them with `--check`. The events of windows are among
-`PlatformEvent`'s cases, as the pump decodes every event, and `Requests` can open a dialog over a window; only
-`haxeon-platform` has a window to give it. The tests are `packages/platform/tests`.
+`bindings/` holds the interfaces of what needs no window (`NativeKit`) and of `nativekit_net.h` (`NativeKitNet`);
+`tools/update-haxeon-hxi.sh` and `tools/update-haxeon-net-hxi.sh` regenerate them, and check them with `--check`. The C
+functions of windows and the desktop are `NativeKitWindow`, of `haxeon-platform`. The events of windows are among
+`PlatformEvent`'s cases, as the pump decodes every event, so the types of their payloads are here. The tests are `packages/platform/tests`.

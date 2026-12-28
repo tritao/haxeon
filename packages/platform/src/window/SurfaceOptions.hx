@@ -1,9 +1,9 @@
 package haxeon.platform.window;
 
 import haxeon.platform.window.Surface;
-import nativekit.ffi.NativeKitTypes.GraphicsApi;
-import nativekit.ffi.NativeKitTypes.SurfaceFlags;
-import nativekit.ffi.NativeKitTypes.SurfaceOptions as NativeSurfaceOptions;
+import nativekit.ffi.NativeKitWindowTypes.GraphicsApi;
+import nativekit.ffi.NativeKitWindowTypes.SurfaceFlags;
+import nativekit.ffi.NativeKitWindowTypes.SurfaceOptions as NativeSurfaceOptions;
 
 /** Graphics API, logical bounds, sharing, and flags for a window surface. */
 class SurfaceOptions {

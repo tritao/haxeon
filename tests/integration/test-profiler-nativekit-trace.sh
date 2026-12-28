@@ -21,7 +21,8 @@ mkdir -p "$scratch/src"
 cat > "$scratch/src/TraceProbe.hx" <<'HAXE'
 import haxeon.platform.app.Runtime;
 import nativekit.ffi.NativeKit;
-import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindow;
+import nativekit.ffi.NativeKitWindowTypes;
 
 class TraceProbe {
 	static function main():Int {
@@ -47,10 +48,10 @@ class TraceProbe {
 		var subscription = surface.onFrame(function(width, height) {
 			frames++;
 			// Keep requesting, as an animating UI does.
-			NativeKit.nk_surface_request_frame(surface.nativeHandle());
+			NativeKitWindow.nk_surface_request_frame(surface.nativeHandle());
 		});
-		NativeKit.nk_surface_set_frame_mode(surface.nativeHandle(), SurfaceFrameMode.OnDemand);
-		NativeKit.nk_surface_request_frame(surface.nativeHandle());
+		NativeKitWindow.nk_surface_set_frame_mode(surface.nativeHandle(), SurfaceFrameMode.OnDemand);
+		NativeKitWindow.nk_surface_request_frame(surface.nativeHandle());
 		for (i in 0...300) {
 			NativeKit.nk_wait_events_timeout(0.01);
 			while (runtime.events.poll()) {}
@@ -87,6 +88,8 @@ cmake --build "$scratch/nativekit" > "$scratch/nativekit-build.log" 2>&1 || {
 		--ffi-projection="$core_dir/bindings/nativekit.hxmap" \
 		--ffi-interface="$core_dir/bindings/nativekit-net.hxi" \
 		--ffi-projection="$core_dir/bindings/nativekit-net.hxmap" \
+		--ffi-interface="$platform_dir/bindings/nativekit-window.hxi" \
+		--ffi-projection="$platform_dir/bindings/nativekit-window.hxmap" \
 		--ffi-interface="$platform_dir/bindings/nativekit-vulkan.hxi" \
 		--ffi-projection="$platform_dir/bindings/nativekit-vulkan.hxmap" \
 		"$scratch/src/TraceProbe.hx" "$core_dir"/src/*.hx

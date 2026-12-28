@@ -33,8 +33,9 @@ import haxeon.ui.widgets.layout.Stack;
 import haxeon.ui.widgets.overlays.Dialog;
 import haxeon.ui.widgets.overlays.Menu;
 import haxeon.ui.widgets.text.Text;
-import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitWindowConstants;
+import nativekit.ffi.NativeKitWindowTypes;
 
 /** Headless deterministic contract checks for the Haxe accessibility layer. */
 class AccessibilityContract {
@@ -80,20 +81,20 @@ class AccessibilityContract {
 			|| !atomic.nativeUpdate.get_flags().contains(AccessibilityUpdateFlags.Focus)) {
 			return 4;
 		}
-		var allRemoved = AccessibilityBridge.buildUpdate([], sent, NativeKitConstants.NK_ACCESSIBILITY_ROOT);
+		var allRemoved = AccessibilityBridge.buildUpdate([], sent, NativeKitWindowConstants.NK_ACCESSIBILITY_ROOT);
 		var removedId = tabsSnapshot[0].id;
 		if (allRemoved.nativeUpdate.get_node_count() != 0 || allRemoved.removedNodeCount != 1
 			|| allRemoved.removedNodeIds.length != 4 || allRemoved.removedNodeIds.get(0) != (removedId & 0xff)
 			|| allRemoved.removedNodeIds.get(1) != ((removedId >>> 8) & 0xff) || allRemoved.removedNodeIds.get(2)
 			!= ((removedId >>> 16) & 0xff) || allRemoved.removedNodeIds.get(3) != ((removedId >>> 24) & 0xff)
-			|| allRemoved.nativeUpdate.get_focus() != NativeKitConstants.NK_ACCESSIBILITY_ROOT) {
+			|| allRemoved.nativeUpdate.get_focus() != NativeKitWindowConstants.NK_ACCESSIBILITY_ROOT) {
 			return 5;
 		}
 		var nativeNodes = AccessibilityBridge.buildNodes(tabsSnapshot);
 		var firstNativeRole = nativeNodes[0].get_role();
 		if (nativeNodes.length != tabsSnapshot.length
 			|| nativeNodes[0].get_struct_size() != AccessibilityNode.byteSize()
-			|| firstNativeRole != nativekit.ffi.NativeKitTypes.NativeAccessibilityRole.TabList) {
+			|| firstNativeRole != nativekit.ffi.NativeKitWindowTypes.NativeAccessibilityRole.TabList) {
 			return 6;
 		}
 		// The native tree keeps what it is not sent: an unchanged tree sends no node, a changed label just its node.
@@ -347,13 +348,14 @@ class AccessibilityContract {
 		var nativeRow:Null<AccessibilityNode> = null;
 		for (node in metadataNative) {
 			var nativeRole = node.get_role();
-			if (nativeRole == nativekit.ffi.NativeKitTypes.NativeAccessibilityRole.Cell) nativeCell = node;
-			else if (nativeRole == nativekit.ffi.NativeKitTypes.NativeAccessibilityRole.Grid) nativeGrid = node;
-			else if (nativeRole == nativekit.ffi.NativeKitTypes.NativeAccessibilityRole.Row) nativeRow = node;
+			if (nativeRole == nativekit.ffi.NativeKitWindowTypes.NativeAccessibilityRole.Cell) nativeCell = node;
+			else if (nativeRole == nativekit.ffi.NativeKitWindowTypes.NativeAccessibilityRole.Grid) nativeGrid = node;
+			else if (nativeRole == nativekit.ffi.NativeKitWindowTypes.NativeAccessibilityRole.Row) nativeRow = node;
 		}
 		if (nativeCell == null || nativeGrid == null
 			|| nativeRow == null || nativeGrid.get_row_count() != 2 || nativeGrid.get_column_count() != 3
-			|| nativeGrid.get_orientation() != nativekit.ffi.NativeKitTypes.NativeAccessibilityOrientation.Horizontal
+			|| nativeGrid.get_orientation()
+			!= nativekit.ffi.NativeKitWindowTypes.NativeAccessibilityOrientation.Horizontal
 			|| nativeCell.get_row_index() != 1 || nativeCell.get_column_index() != 2 || nativeCell.get_row_span() != 1
 			|| nativeCell.get_column_span() != 1 || nativeRow.get_hierarchy_level() != 1) {
 			return 14;
@@ -366,7 +368,7 @@ class AccessibilityContract {
 			|| disabledSnapshot[0].states.contains(AccessibilityState.Focusable)
 			|| !disabledSnapshot[0].actions.isEmpty() || AccessibilityBridge.buildUpdate(disabledSnapshot,
 			new Map(),
-			disabledSnapshot[0].id).nativeUpdate.get_focus() != NativeKitConstants.NK_ACCESSIBILITY_ROOT) {
+			disabledSnapshot[0].id).nativeUpdate.get_focus() != NativeKitWindowConstants.NK_ACCESSIBILITY_ROOT) {
 			return 15;
 		}
 		var disabledTree = context.submit(new DisabledSemanticContainer(), frame);

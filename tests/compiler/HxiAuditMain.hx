@@ -1,5 +1,7 @@
+import compiler.ffi.clang.CDeclarationFilter;
 import compiler.ffi.hxi.HxiAbi;
 import compiler.ffi.hxi.HxiAudit;
+import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiParser;
 
 class HxiAuditMain {
@@ -36,6 +38,34 @@ class HxiAuditMain {
 		if (Needed.present(canonical.documentation.get("audit_open"),
 			"canonical.documentation.get(\"audit_open\")").raw.indexOf("fixture handle") < 0)
 			throw "canonical audit output should preserve Doxygen comments";
+		checkParts(targets);
 		Sys.println("PASS: C header ABI audit compares normalized target models");
 	}
+
+	/** One header may be two interfaces: a filter picks each part's declarations, and leaves a dependency's to it. */
+	static function checkParts(targets:Array<String>):Void {
+		var header = "tests/ffi/audit_portable.h",
+			base = part(header, new CDeclarationFilter(["audit_*"], ["audit_opt*"])),
+			names = [for (declaration in base.declarations) HxiAudit.declarationName(declaration)];
+		if (names.join(",") != "audit_options")
+			throw 'an excluded name should be left out unless it is kept, got $names';
+		if (part(header, new CDeclarationFilter([], ["audit_handle"]), [header]).declarations.length != 1)
+			throw "a kept name should be taken from an excluded header";
+		var owned = [for (declaration in base.declarations) HxiAudit.declarationName(declaration) => declaration],
+			filter = new CDeclarationFilter([], ["*"], owned),
+			rest = part(header, filter, null, ["base"]);
+		if (rest.declarations.length != 2
+			|| Lambda.exists(rest.declarations, value -> HxiAudit.declarationName(value) == "audit_options"))
+			throw "what a dependency declares should be left to it";
+		if (!HxiAudit.audit(header, targets, ["tests/ffi"], "portable-abi64", "audit", "rest", ["base"], null, [base],
+			null, filter).identical)
+			throw "a part should be audited with the types of its dependency";
+	}
+
+	static function part(header:String, filter:CDeclarationFilter, ?excludedHeaders:Array<String>,
+			?dependencies:Array<String>):HxiInterface
+		return HxiParser.parse("part.hxi",
+			HxiAudit.canonical(header, "x86_64-linux-gnu", ["tests/ffi"], "audit",
+			dependencies == null ? "base" : "rest", null, excludedHeaders, dependencies, "portable-abi64", null, null,
+			filter));
 }
