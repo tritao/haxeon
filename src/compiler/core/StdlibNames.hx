@@ -94,6 +94,9 @@ class StdlibNames {
 	/** The module declaring `std.bytes.Bytes`, whose methods the platform implements (`haxe.io.Bytes` names it too). */
 	public static inline final BYTES = "std.bytes.Bytes";
 
+	/** The buffer whose writes end the views of it (`BorrowedViewFlow`). */
+	public static inline final BYTES_BUFFER = "std.bytes.BytesBuffer";
+
 	public static inline final BYTES_ALLOC = "std.bytes.Bytes.alloc";
 	public static inline final BYTES_SUB = "std.bytes.BytesBounds.sub";
 	public static inline final BYTES_GET = "std.bytes.BytesBounds.get";
@@ -546,6 +549,7 @@ class StdlibNames {
 		INT64_USHR,
 		INT64_COMPARE,
 		BYTES,
+		BYTES_BUFFER,
 		BYTES_ALLOC,
 		BYTES_SUB,
 		BYTES_GET,

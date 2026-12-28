@@ -4,6 +4,7 @@ import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
+import compiler.core.StdlibNames;
 import compiler.syntax.AsyncPlan;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -112,8 +113,8 @@ private typedef ViewLoop = {
 
 /**
  * Follows the views of one body in the order it runs, and fails (`E1037`) where one is read after the memory it reads may have
- * ended: after its owner's `dispose()`, `reset()` or `trim()`, called there or by a `defer`, and after an `await`, over which the
- * function's locals are kept in memory (docs/design/BORROWED_VIEWS.md, section 3).
+ * ended: after its owner's `dispose()`, `reset()` or `trim()`, or a write to the `BytesBuffer` it reads, called there or by a `defer`,
+ * and after an `await`, over which the function's locals are kept in memory (docs/design/BORROWED_VIEWS.md, section 3).
  *
  * An `async` body is met as its lowering leaves it (`AsyncLowerer`): the states of a `switch`, with each local in a one-element
  * array (`TypedLocal.asyncSlot`), which is read here as the local it stands for.
@@ -383,14 +384,24 @@ class BorrowedViewFlow {
 			known.aliases.remove(local);
 	}
 
-	/** The call of `method` on `owner`, which ends the views of its memory if it is one that does. */
-	function called(owner:TypedExpression, method:String):Void {
-		if (method != "dispose" && method != "reset" && method != "trim")
+	/** The call of `name`, a method with its class's name before it, on `owner`: it ends the views of its memory if it is one that does. */
+	function called(owner:TypedExpression, name:String):Void {
+		var method = bareName(name);
+		if (method != "dispose" && method != "reset" && method != "trim" && !changesBuffer(name, method))
 			return;
 		var path = pathOf(owner);
 		if (path != null)
 			ends(path, method);
 	}
+
+	/**
+	 * Whether `name` is a method of `BytesBuffer` that changes its bytes, or may move them to larger storage: a view made before reads
+	 * the storage of then. `writeTo` writes them elsewhere, and leaves them as they are.
+	 */
+	static function changesBuffer(name:String, method:String):Bool
+		return StringTools.startsWith(name, StdlibNames.BYTES_BUFFER + ".") && method != "writeTo"
+			&& (method == "ensure" || method == "reserve" || StringTools.startsWith(method, "write")
+			|| StringTools.startsWith(method, "add") || StringTools.startsWith(method, "patch"));
 
 	function ends(path:String, method:String):Void {
 		var known = facts;
@@ -778,10 +789,10 @@ class BorrowedViewFlow {
 				toTask(bareName(name), arguments.slice(1));
 			case TMethodCall(object, name, _):
 				TypedChildren.ofExpression(value.expression, expression, block);
-				called(object, bareName(name));
+				called(object, name);
 			case TCall(name, arguments) if (arguments.length > 0):
 				TypedChildren.ofExpression(value.expression, expression, block);
-				called(arguments[0], bareName(name));
+				called(arguments[0], name);
 			default:
 				TypedChildren.ofExpression(value.expression, expression, block);
 		}

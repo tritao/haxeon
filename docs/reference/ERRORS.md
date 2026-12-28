@@ -362,7 +362,7 @@ returned, or assigned to a variable declared outside the binding's block, either
 The same code reports a view that is read after its memory may have ended:
 
 - **"is used after "arena.reset()""**: the owner's `dispose()`, `reset()` or `trim()` was called on some way to this read, in an earlier
-  round of a loop perhaps. Make the view after the call, or read what is needed before it.
+  round of a loop perhaps. Any write to a `BytesBuffer` (`"buffer.writeByte()"`) ends its views too, as it may move the bytes. Make the view after the call, or read what is needed before it.
 - **"is returned past the `defer` that calls ..."**: the `defer` runs before the caller has the view. Return a copy, or let the caller
   own the arena or file.
 - **"is used after an `await`"**: an `async` function's locals are kept on the heap while it waits, where a view may not be. Finish

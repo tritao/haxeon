@@ -228,16 +228,18 @@ function output():Int {
 	return total;
 }
 
-/** A view stays right while more is written, though that moves the storage. */
+/** A view made after the writes, which moved the storage, reads all of them. One made before is an error (`BorrowedViewsMain`). */
 function views():Int {
 	var buffer = new BytesBuffer(4);
 	buffer.writeInt32(0x01020304);
-	var view = buffer.asView(), part = view.slice(1, 2);
+	if (buffer.asView().length != 4)
+		return 73;
 	for (_ in 0...1000)
 		buffer.writeInt32(-1);
-	if (view.length != 4 || view.getInt32(0) != 0x01020304 || sum(part) != 5)
+	var view = buffer.asView(), part = view.slice(1, 2);
+	if (view.length != 4004 || view.getInt32(4000) != -1 || view.getInt32(0) != 0x01020304 || sum(part) != 5)
 		return 71;
-	if (!throws(() -> view.get(4)) || !throws(() -> buffer.asView().get(4004)))
+	if (!throws(() -> view.get(4004)) || !throws(() -> part.get(2)))
 		return 72;
 	return 0;
 }

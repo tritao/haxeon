@@ -62,6 +62,7 @@ written or inferred.
 | `throw` | rejected |
 | A capture by any other closure: returned, stored, passed `@:escaping`, or held in a local | rejected |
 | A read after the owner's `dispose()`, `reset()` or `trim()`, on any way there, a loop's next round included | rejected |
+| A read of a `BytesBuffer`'s view after a write to the buffer | rejected |
 | A result that reads an owner a `defer` of the function ends | rejected |
 | A read after an `await`, of a view made before it | rejected |
 | A view used up before an `await`, or made after it | allowed |
@@ -132,6 +133,10 @@ function frames(arena:Arena):Int {
 - **What ends one.** A call of `dispose()`, `reset()` or `trim()` on the owner, on a local that is another name of it, or on an
   object it was reached through (`holder.dispose()` for `holder.arena`). The names are the rule: there is no mark for a method
   that ends memory.
+- **What ends a buffer's.** For `std.bytes.BytesBuffer` also every method that changes it: `add...`, `write...`, `patch...`,
+  `reserve` and `ensure`. Each may move the bytes to larger storage, or away from what `getBytes()` shared, and leave the view with
+  the old. That one write moves nothing is not seen, so the view is made after the last. `writeTo`, `getBytes`, `rawBytes` and
+  `length` end none, and `buffer.writeView(buffer.asView())` reads its view before it writes.
 - **When.** After the call, on any way: past a branch that made it, in a loop's next round, in a `catch` of its `try`. A `defer` ends
   its owner where its block does, so a view cannot be returned past `defer arena.dispose()`.
 

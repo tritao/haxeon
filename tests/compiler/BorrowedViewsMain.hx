@@ -76,8 +76,12 @@ class BorrowedViewsMain {
 		"  { scoped var other = new Memory(); var short = other.view(); kept = kept.slice(short.get(1), 2); }",
 		"  return kept;",
 		"}",
-		"function buffered(buffer:BytesBuffer):Int { buffer.reset(); var view = buffer.asView(); buffer.writeByte(1);",
-		"  return view.length + buffer.asView().get(0); }",
+		"function buffered(buffer:BytesBuffer, other:BytesBuffer):Int { buffer.reset(); buffer.writeByte(1);",
+		"  buffer.writeView(buffer.asView());",
+		"  var view = buffer.asView(); other.writeView(view); other.writeByte(view.get(0)); buffer.getBytes();",
+		"  view.length + buffer.rawBytes().length;",
+		"  buffer.writeByte(2); view = buffer.asView();",
+		"  return view.length + view.get(2) + other.length; }",
 		"function callback(read:(View) -> Int):Int { scoped var memory = new Memory(); return read(memory.view()); }",
 		"@:borrowedView struct Pair { public final first:View; public final second:View;",
 		"  public function new(first:View, second:View) { this.first = first; this.second = second; } }",
@@ -166,17 +170,19 @@ class BorrowedViewsMain {
 		"function main():Int {",
 		"  var memory = new Memory(), view = memory.view();",
 		"  return locals() + chooses(view, true).length + nullable(view) + nullable(null) + rebinds(view)",
-		"    + lends(view) + inner(memory).get(0) + callback(sum) + callback(other -> other.length) + pairs(view);",
+		"    + lends(view) + inner(memory).get(0) + callback(sum) + callback(other -> other.length) + pairs(view)",
+		"    + buffered(new BytesBuffer(), new BytesBuffer());",
 		"}",
 	].join("\n");
 
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", [PRELUDE, BORROWS, MAIN].join("\n"));
-		// locals 4+5+6+7 + 15; chooses 2; nullable 16; rebinds 120; lends 3 + 1; inner 1; callback 120 + 16; pairs 16 + 1.
+		// locals 4+5+6+7 + 15; chooses 2; nullable 16; rebinds 120; lends 3 + 1; inner 1; callback 120 + 16; pairs 16 + 1;
+		// buffered 3 + 2 + 3.
 		var exit = GeneratedProgramRunner.exitCode(compiler.compile("Main"));
 		// An exit code has eight bits.
-		if (exit != (37 + 2 + 16 + 120 + 4 + 1 + 120 + 16 + 17) % 256)
+		if (exit != (37 + 2 + 16 + 120 + 4 + 1 + 120 + 16 + 17 + 8) % 256)
 			throw 'the borrowing program computed $exit';
 
 		var ending = new Compiler("stdlib");
@@ -250,9 +256,31 @@ class BorrowedViewsMain {
 			reject('function lent(arena:Arena):Int { var view = arena.view(); arena.$method(); return sum(view); }',
 				end);
 		}
-		for (end in ["reset", "trim"])
-			reject('function buffered(buffer:BytesBuffer):Int { var view = buffer.asView(); buffer.$end(); return view.length; }',
-				'is used after "buffer.$end()"');
+		// Whatever changes a buffer may move its storage, and leave a view with the old one.
+		for (call in [
+			"reset()", "trim()", "ensure(8)", "reserve(4)", "patchByte(0, 1)", "patchInt32(0, 1)", "add(bytes)",
+			"addByte(1)", "addBytes(bytes, 0, 1)", "addString(\"a\")", "addUInt16(1)", "addInt32(1)", "addInt64(1)",
+			"addFloat(1)", "addDouble(1)", "writeByte(1)", "writeUInt16(1)", "writeInt32(1)", "writeUInt32(1)",
+			"writeInt64(1)", "writeFloat(1)", "writeDouble(1)", "writeVarUInt(1)", "writeVarInt(1)", "writeUtf8(\"a\")",
+			"writeView(bytes.view())"
+		]) {
+			var end = 'is used after "buffer.${call.substr(0, call.indexOf("("))}()"';
+			reject('function buffered(buffer:BytesBuffer, bytes:Bytes):Int { var view = buffer.asView(); buffer.$call;'
+				+ ' return view.length; }', end);
+		}
+		reject("function part(buffer:BytesBuffer):Int { var part = buffer.asView().slice(0, 1); buffer.writeByte(1);"
+			+ " return part.get(0); }", 'is used after "buffer.writeByte()"');
+		reject("function itself(buffer:BytesBuffer):Int { var view = buffer.asView(); buffer.writeView(view); return view.length; }",
+			'is used after "buffer.writeView()"');
+		reject("function rounds(buffer:BytesBuffer):Void { var view = buffer.asView();"
+			+ " for (_ in 0...2) buffer.writeByte(view.get(0)); }", 'is used after "buffer.writeByte()"');
+		reject("class Encoder { final buffer = new BytesBuffer(); public function new() {}"
+			+ " public function run():Int { var view = buffer.asView(); buffer.reserve(4); return view.length; } }",
+			'is used after "this.buffer.reserve()"');
+		reject("function written(buffer:BytesBuffer):View2 { defer buffer.writeByte(1); return buffer.asView(); }"
+			+ " typedef View2 = std.bytes.BytesView;", 'is returned past the `defer` that calls "buffer.writeByte()"');
+		reject("typedef Old = BytesBuffer; function old(buffer:Old):Int { var view = buffer.asView();"
+			+ " buffer.addByte(1); return view.length; }", 'is used after "buffer.addByte()"');
 		reject("function part(arena:Arena):Int { var part = arena.view().slice(1, 2); arena.reset(); return part.get(0); }",
 			'is used after "arena.reset()"');
 		reject("function copied(arena:Arena):Int { var view = arena.view(), other = view; arena.reset(); return other.get(0); }",

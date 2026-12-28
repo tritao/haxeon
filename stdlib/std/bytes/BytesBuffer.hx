@@ -252,8 +252,9 @@ class BytesBuffer {
 	}
 
 	/**
-	 * The bytes added so far, to read where they lie. Views of a buffer end at its `reset` and `trim`. One read after more was
-	 * added has the same bytes; one read after a patch may have them patched or not.
+	 * The bytes added so far, to read where they lie. Whatever changes the buffer ends its views: each `add`, `write`, `patch`,
+	 * `reserve`, `ensure`, `reset` and `trim`, as it may move the storage and leave a view with the old. Reading one afterwards is an
+	 * error where the compiler sees it (E1037), so make the view once the writing is done.
 	 */
 	@:noGc public function asView():BytesView
 		return BytesView(b, 0, pos);
