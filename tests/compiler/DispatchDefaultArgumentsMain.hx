@@ -12,10 +12,16 @@ import sys.io.File;
 class DispatchDefaultArgumentsMain {
 	static final FIXTURE = "tests/fixtures/dispatch-default-arguments/Main.hx";
 
+	/** The same census of nullable scalars and structs, through loops, calls, defaults and a struct's own methods. */
+	static final NULLABLES = "tests/fixtures/unboxed-null-defaults/Main.hx";
+
 	static function main():Void {
-		var source = File.getContent(FIXTURE);
+		var source = File.getContent(FIXTURE), nullables = File.getContent(NULLABLES);
 		for (target in ["hl", "wasm32", "wasm-gc"])
-			for (inlining in [false, true]) check(source, target, inlining);
+			for (inlining in [false, true]) {
+				check(source, target, inlining);
+				check(nullables, target, inlining);
+			}
 		checkIncremental(source);
 		Sys.println("PASS: calls of a method with value defaults pass explicit arguments unboxed, and dispatch again once overridden");
 	}

@@ -65,6 +65,22 @@ class NoGcIslandsMain {
 		// A library's island, specialized for a struct whose constructor is no island: reading one from memory does not call it.
 		"struct Odd { public var x:Int; public function new(x:Int) { this.x = plain(x); } }\n"
 			+ "function odd(arena:Arena):Int { var all = arena.alloc<Odd>(2); all.set(0, new Odd(1)); return all.get(0).x; }",
+		// `Null<T>` is a flag and a value in locals, arguments, results and fields, and a default reaches its method unboxed.
+		"@:noGc function counts(value:Null<Int>):Null<Int> { var last = value; for (at in 0...3) last = last == null ? at : null;"
+			+ " return last ?? value; }",
+		"@:noGc function ratio(value:Null<Float>, flag:Null<Bool>, wide:Null<Int64>):Float"
+			+ " return (value ?? 1.0) + (flag == true ? 1 : 0) + (wide == null ? 1 : 0);",
+		"@:noGc function placed(value:Null<Vec>):Null<Vec> { var at = value; for (round in 0...3) at = at == null ? Vec(1.0, 2.0) : null;"
+			+ " return at; }\n@:noGc function long(value:Null<Vec>):Float return value == null ? 0.0 : value.length();",
+		"@:noGc function nullable<T>(value:T, given:Bool):Null<T> return given ? value : null;\n"
+			+ "@:noGc function nullables():Float return (nullable(4, true) ?? 1) + (nullable(Vec(1.0, 1.0), false)?.x ?? 2.0);",
+		"class Marks { public var last:Null<Int> = null; public var at:Null<Vec> = null; public function new() {} }\n"
+			+ "@:noGc function marks(to:Marks):Int { to.at = Vec(1.0, 2.0); to.last = 5; return to.last ?? 0; }",
+		"@:noGc class Steps { public function new() {} public function by(count:Int = 2, ?scale:Float):Float return count * (scale ?? 1.0); }\n"
+			+ "@:noGc function steps(all:Steps):Float return all.by() + all.by(3) + all.by(3, 0.5);",
+		"@:noGc function viewing(data:Bytes, file:MappedFile):Int return data.view().length + data.view(1).length + data.view(1, 2).length"
+			+ " + file.view().length + file.view(1).length + file.view(1, 2).length;",
+		"@:noGc function aligned(arena:Arena):Int return arena.allocBytes(3).length + arena.allocBytes(3, 64).length;",
 		"function outside():Array<Int> { var made = [plain(1)]; made.push(2); return made; }"
 	];
 
@@ -85,8 +101,48 @@ class NoGcIslandsMain {
 		reject(compiler, "@:noGc function f(value:Int):Dynamic return value;",
 			"converts Int to Dynamic, which boxes it");
 		reject(compiler, "@:noGc function f(value:Box):Sized return value;", "converts Box to Sized, which boxes it");
-		reject(compiler, "@:noGc function f(value:Int):Null<Int> return value;", "returns Null<Int>");
-		reject(compiler, "@:noGc function f(value:Null<Vec>):Int return 1;", "takes Null<Vec>");
+		// Where a `Null<T>` is held in its box: a static field, an array's element, an enum's payload and a native function.
+		reject(compiler,
+			"class Kept { public static var at:Null<Int> = null; }\n@:noGc function f(to:Int):Void Kept.at = to;",
+			'holds Null<Int> in static field "Kept.at"');
+		reject(compiler,
+			"class Kept { public static var at:Null<Vec> = null; }\n@:noGc function f():Bool return Kept.at == null;",
+			'holds Null<Vec> in static field "Kept.at"');
+		reject(compiler, "@:noGc function f(all:Array<Null<Int>>):Int return all[0] ?? 1;",
+			"holds Null<Int> in an array's element");
+		reject(compiler, "@:noGc function f(all:Array<Null<Int>>, value:Int):Void all[0] = value;",
+			"holds Null<Int> in an array's element");
+		reject(compiler,
+			"enum Held { Some(value:Null<Int>); }\n@:noGc function f(held:Held):Int return switch held { case Some(value): value ?? 1; };",
+			"holds Null<Int> in an enum value's payload");
+		reject(compiler, "@:hlNative(\"lib\", \"take\") @:noGc extern function take(value:Null<Int>):Int;\n"
+			+ "@:noGc function f(value:Int):Int return take(value);",
+			'passes or takes Null<Int> from "Main.take", a native function');
+		reject(compiler, "@:hlNative(\"lib\", \"give\") @:noGc extern function give():Null<Float>;\n"
+			+ "@:noGc function f():Float return give() ?? 1.0;",
+			'passes or takes Null<Float> from "Main.give", a native function');
+		reject(compiler, "@:noGc function f(value:Null<Int>):Dynamic return value;", "converts Null<Int> to Dynamic");
+		reject(compiler, "class Cell<T> { public var value:Null<T> = null; public function new() {}"
+			+ " @:noGc public function put(to:Null<T>):Void value = to; }\n@:noGc function f(cell:Cell<Int>):Void cell.put(1);",
+			"to Null<Dynamic>");
+		// Shapes of nullable structs the optimizer keeps in a box.
+		reject(compiler,
+			"struct Placed { public var at:Null<Vec>; }\n@:noGc function f():Bool return Placed(null).at == null;",
+			'makes a Placed, whose field "at" is a nullable struct');
+		reject(compiler,
+			"struct Placed { public var at:Null<Vec>; }\n@:noGc function f(to:Placed, by:Vec):Void to.at = by;",
+			'changes a Placed, whose field "at" is a nullable struct');
+		reject(compiler, "struct Drift { public var x:Float; @:noGc public function go():Void x += 1.0; }\n"
+			+ "@:noGc function f(value:Null<Drift>):Void if (value != null) value.go();",
+			'calls "Drift.go", which may change its receiver, on a nullable struct');
+		reject(compiler, "struct Drift { public var x:Float; @:noGc public function go():Void x += 1.0; }\n"
+			+ "@:noGc function next(at:Int):Null<Drift> return at == 0 ? null : Drift(at);\n"
+			+ "@:noGc function f(at:Int):Float { var value = next(at); if (value == null) return 0.0; value.go(); return value.x; }",
+			'calls "Drift.go", which may change its receiver, on a nullable struct');
+		reject(compiler,
+			"struct Near { public var x:Float; @:noGc public function to(?other:Near):Float return other?.x ?? x; }\n"
+			+ "@:noGc function f(all:Array<Near>, by:Null<Near>):Float return all[0].to(by);",
+			"on an array's element");
 		reject(compiler, "@:noGc function f():Shape return Circle(1.0);", "constructs a Shape with a payload");
 		reject(compiler, "@:noGc function f():Shape return Dot;", "uses a case of Shape as a value");
 		reject(compiler, "@:noGc function f():Result<Int, String> return Ok(1);", "with a payload");
@@ -117,7 +173,6 @@ class NoGcIslandsMain {
 			"is @:noGc but");
 		// In a generic function, whether or not anything calls it, and in what a specialization makes of it.
 		reject(compiler, "@:noGc function f<T>(value:T):Array<T> return [value];", "creates an array");
-		reject(compiler, "@:noGc function f<T>(value:T):Null<T> return value;", "returns Null<T>");
 		// Shapes of struct code the optimizer keeps in a box.
 		reject(compiler,
 			"@:noGc function f(by:Vec):Float { var sum = Vec(0.0, 0.0); for (index in 0...4) sum = sum.add(by); return sum.x; }",

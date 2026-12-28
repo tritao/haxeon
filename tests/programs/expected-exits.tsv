@@ -929,6 +929,7 @@ std-memory-arena	42
 std-memory-arena-structs	42
 std-memory-arena-system	42
 no-gc-island	42
+unboxed-null-defaults	42
 generic-null-comparison	42
 hex-literal-contexts	42
 jit-tracked-phi-renaming	42

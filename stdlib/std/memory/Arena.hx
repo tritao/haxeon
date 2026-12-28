@@ -25,8 +25,8 @@ internal extern function nativeRelease(chunk:Bytes):Void;
 #end
 
 /**
- * A bump allocator for scratch memory: `alloc<T>` hands out flat values, numbers among them, and `allocBytes` and `allocAligned`
- * bytes, as `ArenaSlice` views. A view is a struct, so an allocation moves a position and makes no object. Everything but making an arena is
+ * A bump allocator for scratch memory: `alloc<T>` hands out flat values, numbers among them, and `allocBytes` bytes, as
+ * `ArenaSlice` views. A view is a struct, so an allocation moves a position and makes no object. Everything but making an arena is
  * `@:noGc`: on native targets its memory is the system's, outside the collector's heap, and growing takes nothing from the
  * collector either. The first chunk has `initialCapacity` bytes; each later one is twice the last, or as large as an
  * allocation that needs more.
@@ -129,16 +129,10 @@ final class Arena implements Disposable {
 	}
 
 	/**
-	 * `byteLength` bytes, starting at a multiple of 8 within their chunk. They are zero the first time a chunk hands them out, and
-	 * hold what was last written there when reused.
+	 * `byteLength` bytes, starting at a multiple of `align`, a power of two up to 4096, within their chunk. They are zero the first
+	 * time a chunk hands them out, and hold what was last written there when reused.
 	 */
-	@:noGc public function allocBytes(byteLength:Int):ArenaSlice<UInt8> {
-		var at = place(byteLength, 8);
-		return ArenaSlice<UInt8>(chunk, at, byteLength);
-	}
-
-	/** `allocBytes`, starting at a multiple of `align`, a power of two up to 4096. */
-	@:noGc public function allocAligned(byteLength:Int, align:Int):ArenaSlice<UInt8> {
+	@:noGc public function allocBytes(byteLength:Int, align:Int = 8):ArenaSlice<UInt8> {
 		var at = place(byteLength, align);
 		return ArenaSlice<UInt8>(chunk, at, byteLength);
 	}

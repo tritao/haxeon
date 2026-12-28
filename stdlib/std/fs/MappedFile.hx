@@ -73,7 +73,7 @@ class MappedFile implements Disposable {
 	}
 
 	/** The whole file, or `count` bytes of it from `offset`, to read in place. A range outside the file throws. */
-	public function view(offset:Int = 0, ?count:Int):BytesView {
+	@:noGc public function view(offset:Int = 0, ?count:Int):BytesView {
 		var held = live(), size = count ?? length - offset;
 		if (offset < 0 || size < 0 || offset > length - size)
 			outsideFile();

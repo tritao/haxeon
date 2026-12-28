@@ -40,7 +40,8 @@ class, since a call through the base may reach it.
 | An array, map or structure literal, a comprehension, `push`, `unshift`, a map write or read, other collection methods | makes or grows a container, or boxes a key |
 | String `+` and interpolation, `substring`, `charAt` and the like | a new string |
 | Conversion to or from `Dynamic`, a structure or a function type, and to an interface; a type test | boxes |
-| `Null<Int>`, `Null<Struct>` and the like, as a local, argument, result or value | boxed where the optimizer cannot split it |
+| `Null<Int>`, `Null<Struct>` and the like in a static field, an array's element, an enum's payload, an erased generic or a native function's arguments | held in a box there ([ADR 0023](../adr/0023-nullable-scalars-unboxed.md)) |
+| A struct with a `Null<Struct>` field, made or changed whole; a method that may change its receiver, called on a `Null<Struct>` | boxed: section 4 |
 | An enum case with a payload, `Ok(x)` and `Err(e)` included | an object |
 | An enum case without one, as a value | an object the program's first use of the case makes. Matching on it is allowed |
 | A closure, or a function used as a value | see below |
@@ -58,6 +59,8 @@ of the callee would change it. A verified island cannot rest on it, and all clos
 
 - Arithmetic, comparison, control flow, loops over ranges and arrays, `switch`, `defer`, and `scoped var` when `dispose()` is `@:noGc`.
 - Structs: made, passed, returned, copied, changed. A struct's generated constructor needs no mark when its defaults are literals.
+- `Null` of a number, a `Bool` or a struct, in locals, arguments, results and a class's fields: a flag and a value, on no heap. `??`, `?.`,
+  `== null` and a check that narrows one make no box.
 - Fields of objects that exist, elements of arrays that exist, `Bytes` reads and writes. Matching an enum value and reading its payload.
 - String literals, `==` and `length`.
 - Calls of `@:noGc` functions, generic ones included: they are checked as written and again for each specialization.
@@ -73,14 +76,14 @@ It allocates its message, but the island has ended by then. An index out of boun
 leave the island and allocate the exception. An island that runs to its end allocates nothing.
 
 **Library marks.** `Math` but `random`; the arithmetic methods of `Int`, `Float` and `Int64`; `Bytes` reads, writes, `fill`, `blit` and
-`compare`; `BytesView` but `getString` and `toBytes`; `ArenaSlice`; and `Arena`, all but its constructor. `bytes.view()` and
-`MappedFile.view()` are not marked, as their count is a `Null<Int>`: `BytesView.of(bytes, offset, length)` is.
+`compare`; `bytes.view()` and `MappedFile.view()`; `BytesView` but `getString` and `toBytes`; `ArenaSlice`; and `Arena`, all but its
+constructor.
 
 **Defaults.** A method call passes an argument that has a default as `Null<T>`, since the method that runs fills it in
-(`DefaultArguments`). An island can so not call a method with a default of a value type, even to give the argument. That is why
-`allocBytes(n)` and `allocAligned(n, align)` are two methods.
+(`DefaultArguments`). That is a flag and a value too, so an island calls a method with defaults and leaves arguments out or gives
+them: `bytes.view()`, `arena.allocBytes(n)` and `arena.allocBytes(n, 64)`.
 
-**Arenas.** The same `alloc<T>`, `allocBytes` and `allocAligned` serve an island and any other code, whether or not the arena has to
+**Arenas.** The same `alloc<T>` and `allocBytes` serve an island and any other code, whether or not the arena has to
 grow:
 
 | | On the collector's heap |
@@ -117,6 +120,11 @@ development and release builds:
 }
 ```
 
+- A struct with a `Null<Struct>` field, `items[i].method(at)` with a `Null<Struct>` `at`, and a method that may change its receiver called on a
+  `Null<Struct>`: rejected, as they can be named. Pass the parts, or copy the value to a local of the struct's own type first.
+- A live build, which `haxeon run --watch` makes: a call through an interface or of an overridden method passes and returns its nullable
+  numbers in boxes, so that a reload may replace the class (ADR 0023). **Accepted, and boxes there only.** A plain build of the same
+  program makes none.
 - `--no-inline`, a debugging switch, boxes in more places.
 
 So an island whose structs matter is measured, as `tests/programs/no-gc-island.hx` does:
@@ -127,7 +135,10 @@ island();
 if (Collector.allocations() != before) ...
 ```
 
-The guarantee was measured on HashLink only. On Wasm the same rules are checked, but nothing counts allocations there.
+The guarantee was measured on HashLink, in the VM and as native code. On Wasm the same rules are checked, and
+`tests/compiler/DispatchDefaultArgumentsMain.hx` counts no allocation there, on wasm32 and Wasm GC, for nullable numbers and structs in
+loops, calls, defaults, struct methods and interface calls. One shape is known to box on Wasm alone: a method with a default that returns a
+`Null<Struct>`, called on a struct in a class's field, one or two boxes for each call.
 
 ## 5. Cost
 

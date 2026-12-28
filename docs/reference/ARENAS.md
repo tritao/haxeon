@@ -27,8 +27,7 @@ function smooth(arena:Arena, samples:Array<Float>):Float {
 | --- | --- |
 | `new Arena(initialCapacity)` | an arena whose first chunk has `initialCapacity` bytes (64 KiB unless given) |
 | `alloc<T>(count)` | an `ArenaSlice<T>` of `count` values of the flat type `T`, a number or a struct, each `Bytes.sizeOf<T>()` bytes, aligned to `Bytes.alignOf<T>()` |
-| `allocBytes(byteLength)` | an `ArenaSlice<UInt8>` of `byteLength` bytes, starting a multiple of 8 bytes into its chunk |
-| `allocAligned(byteLength, align)` | the same, starting at a multiple of `align`, a power of two up to 4096 |
+| `allocBytes(byteLength, align = 8)` | an `ArenaSlice<UInt8>` of `byteLength` bytes, starting at a multiple of `align`, a power of two up to 4096 |
 | `usedBytes()`, `capacityBytes()` | the bytes allocated (with alignment padding) and the bytes the chunks hold |
 
 `ArenaSlice<T>` is the one view an arena gives. It is a struct value: a chunk, an offset and a length. Copying a slice copies those

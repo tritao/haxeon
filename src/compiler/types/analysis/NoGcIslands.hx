@@ -18,8 +18,11 @@ import compiler.types.TypeRelations;
 import compiler.types.TypedAst.ParameterOperation;
 import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedAst.TypedSwitchArm;
 import compiler.types.TypedBody;
+import compiler.types.typing.DiffIntrinsics;
 import compiler.types.typing.TypingSession;
 
 /**
@@ -148,10 +151,7 @@ class NoGcIslands {
 		if (fn.isAsync == true)
 			walk.fail("is `async`, whose state is kept on the heap", fn.span);
 		for (argument in arguments)
-			if (walk.boxed(argument.type))
-				walk.fail('takes ${SemanticSignature.display(argument.type)}, which may be boxed', fn.span);
-		if (walk.boxed(result))
-			walk.fail('returns ${SemanticSignature.display(result)}, which may be boxed', fn.span);
+			walk.declares(argument.local, argument.type);
 		if (body != null)
 			walk.run(body);
 	}
@@ -166,7 +166,10 @@ class NoGcIslands {
 			new NoGcWalk(this, '${owner.name}.$field').run(initializer);
 	}
 
-	/** `Null<S>` for a scalar or a struct, whose value is boxed wherever the optimizer cannot split it (ADR 0023). */
+	/**
+	 * `Null<S>` for a scalar or a struct. Locals, arguments, results and fields hold one as a flag and a value, on no heap; the
+	 * places the walk names with `inBox` hold it boxed (ADR 0023).
+	 */
 	public function boxes(type:CompilerType):Bool
 		return switch Monomorphs.follow(type) {
 			case TNullable(element):
@@ -180,6 +183,40 @@ class NoGcIslands {
 	/** Whether a value of `type` is a struct, or an abstract of one. */
 	public function isStruct(type:CompilerType):Bool
 		return session.relations.isValueClass(TypeRelations.abstractRepresentation(Monomorphs.follow(type)));
+
+	/**
+	 * The field that makes `type`, a struct or `Null` of one, hold a `Null<Struct>`, in itself or in a struct it holds, or null when
+	 * none does. Measured: the optimizer splits a `Null<Struct>`, but keeps in a box a struct with another inside it that is made or
+	 * stored whole.
+	 */
+	public function optionalField(type:CompilerType):Null<String> {
+		var held = Monomorphs.follow(type);
+		held = TypeRelations.abstractRepresentation(switch held {
+			case TNullable(element): Monomorphs.follow(element);
+			default: held;
+		});
+		if (!session.relations.isValueClass(held))
+			return null;
+		for (entry in DiffIntrinsics.conformanceFields(session, held)) {
+			var fieldType = Monomorphs.follow(entry.type);
+			if (session.relations.isNullableValueClass(fieldType))
+				return entry.field.name;
+			var nested = optionalField(fieldType);
+			if (nested != null)
+				return '${entry.field.name}.$nested';
+		}
+		return null;
+	}
+
+	/** Whether the struct's method `name` writes a field of its receiver, itself or through a method it calls. */
+	public inline function changesReceiver(name:String):Bool
+		return !session.isReadOnlyReceiver(name);
+
+	/** Whether `name` is a native function, which takes and returns a nullable value in its box. */
+	public function isNative(name:String):Bool {
+		var fn = session.signatures.get(GeneratedNames.specializationOrigin(name));
+		return fn != null && fn.isExtern == true;
+	}
 
 	/** `callable`, for the walk. */
 	public inline function mayCall(name:String):Bool
@@ -208,10 +245,18 @@ private class NoGcWalk {
 	/** How many loops the walk is in. */
 	var loops = 0;
 
+	/** The locals and arguments declared as `Null` of a struct, by name: where one is known not to be null it is read as the struct. */
+	final nullable:Map<String, Bool> = [];
+
 	public function new(islands:NoGcIslands, name:String) {
 		this.islands = islands;
 		this.name = name;
 	}
+
+	/** Notes the declared `type` of `local` (`nullable`). */
+	public function declares(local:TypedLocal, type:CompilerType):Void
+		if (boxed(type) && holdsStruct(type))
+			nullable.set(local.text, true);
 
 	public function run(body:TypedBody):Void
 		block(body.decode());
@@ -234,8 +279,6 @@ private class NoGcWalk {
 
 	function statement(item:TypedStatement):Void
 		switch item {
-			case TDeclare(_, type, span) if (boxed(type)):
-				fail('holds ${SemanticSignature.display(type)}, which may be boxed', span);
 			case TThrow(_, span):
 				fail("throws, which allocates the exception: call a `@:noReturn @:noGc` function, or return a code",
 					span);
@@ -243,6 +286,8 @@ private class NoGcWalk {
 				fail("has a `try`, which allocates where it is entered: catch in the caller", span);
 			case TMapAssign(_, _, _, span):
 				fail("writes a map, which may grow", span);
+			case TDeclare(local, type, _):
+				declares(local, type);
 			case TAssign(_, value, span) if (loops > 0 && islands.isStruct(value.type)):
 				// Measured: the value a local has from one round to the next is a box where the optimizer cannot split it.
 				fail('assigns a whole ${SemanticSignature.display(value.type)} to a local in a loop, which may box it:'
@@ -251,6 +296,20 @@ private class NoGcWalk {
 				// Measured: a static field holds its struct in a box, which a whole assignment makes anew.
 				fail('assigns a whole ${SemanticSignature.display(value.type)} to static field "$owner.$field", which boxes it:'
 					+ " assign its fields", span);
+			case TStaticFieldAssign(owner, field, value, span) if (boxed(value.type)):
+				inBox(value.type, 'static field "$owner.$field"', span);
+			case TIndexAssign(_, _, value, span) if (boxed(value.type)):
+				inBox(value.type, "an array's element", span);
+			case TAssign(_, value, span), TFieldAssign(_, _, value, span), TIndexAssign(_, _, value, span)
+				if (islands.optionalField(value.type) != null):
+				nestedOptional("stores", value.type, span);
+			case TFieldAssign(object, _, value, span) if (islands.isStruct(object.type)
+				&& islands.optionalField(object.type) != null && boxed(value.type)):
+				nestedOptional("changes", object.type, span);
+			case TSwitch(_, cases, _, _, _):
+				for (switchCase in cases)
+					payloads(switchCase.arms);
+				TypedChildren.ofStatement(item, expression, block);
 			case TWhile(condition, body, _):
 				loop(() -> {
 					expression(condition);
@@ -273,6 +332,9 @@ private class NoGcWalk {
 						expression(iterable);
 				}
 				loop(() -> block(body));
+			case TVar(local, value, _):
+				declares(local, value.type);
+				expression(value);
 			default:
 				TypedChildren.ofStatement(item, expression, block);
 		}
@@ -283,7 +345,12 @@ private class NoGcWalk {
 
 	function expression(value:TypedExpression):Void {
 		if (boxed(value.type))
-			fail('holds ${SemanticSignature.display(value.type)}, which may be boxed', value.span);
+			switch value.expression {
+				case TIndex(_, _), TPostfixIndex(_, _, _): inBox(value.type, "an array's element", value.span);
+				case TStaticField(owner, field): inBox(value.type, 'static field "$owner.$field"', value.span);
+				case TEnumField(_, _, _): inBox(value.type, "an enum value's payload", value.span);
+				default:
+			}
 		// Every kind is listed or rejected: a new one is rejected until it is known to allocate nothing.
 		switch value.expression {
 			case TIntLiteral(_), TInt64Literal(_, _), TFloatLiteral(_), TStringLiteral(_), TBoolLiteral(_),
@@ -293,8 +360,12 @@ private class NoGcWalk {
 				TFloatToInt(_), TNoReturn(_), TSub(_, _), TMul(_, _), TDiv(_, _), TMod(_, _), TBitAnd(_, _),
 				TBitXor(_, _), TBitOr(_, _), TShiftLeft(_, _), TShiftRight(_, _), TUnsignedShiftRight(_, _),
 				TNegate(_), TNot(_), TLess(_, _), TLessEqual(_, _), TEqual(_, _), TAnd(_, _), TOr(_, _),
-				TConditional(_, _, _), TBlockExpression(_, _), TSwitchExpression(_, _, _), TTuple(_),
+				TConditional(_, _, _), TBlockExpression(_, _), TTuple(_),
 				TArrayLength(_), TStringLength(_), TPostfixIndex(_, _, _):
+				children(value);
+			case TSwitchExpression(_, cases, _):
+				for (switchCase in cases)
+					payloads(switchCase.arms);
 				children(value);
 			case TAdd(_, _):
 				if (Monomorphs.follow(value.type).match(TString))
@@ -320,17 +391,26 @@ private class NoGcWalk {
 			case TNew(typeName, arguments, hasConstructor):
 				if (!islands.isStruct(value.type))
 					fail('creates a ${SemanticSignature.display(value.type)}, an object', value.span);
+				nestedOptional("makes", value.type, value.span);
 				if (hasConstructor && !islands.mayCall(typeName + ".new"))
 					notIsland(typeName + ".new", value.span);
 				expressions(arguments);
 			case TCall(called, arguments), TCNativeCall(called, arguments):
 				if (!islands.mayCall(called))
 					notIsland(called, value.span);
+				if (islands.isNative(called))
+					for (passed in arguments.concat([value]))
+						if (boxed(passed.type))
+							fail('passes or takes ${SemanticSignature.display(passed.type)} from "$called", a native function, which boxes it',
+								passed.span);
 				expressions(arguments);
 			case TMethodCall(object, called, arguments):
 				if (!islands.mayCall(called))
 					notIsland(called, value.span);
 				elementCall(object, arguments, value);
+				if (islands.changesReceiver(called) && isNarrowed(object))
+					fail('calls "$called", which may change its receiver, on a nullable struct, which may box it:'
+						+ " copy it to a local of the struct's own type first", value.span);
 				expression(object);
 				expressions(arguments);
 			case TSuperCall(owner, arguments):
@@ -382,6 +462,25 @@ private class NoGcWalk {
 		}
 	}
 
+	/** Fails for a `Null<S>` a pattern binds from an enum value's payload (`inBox`). */
+	function payloads(arms:Array<TypedSwitchArm>):Void
+		for (arm in arms)
+			for (binding in arm.bindings)
+				if (boxed(binding.type))
+					inBox(binding.type, "an enum value's payload", arm.span);
+
+	/** Fails for a `Null<S>` read from or written to `place`, which holds the box: a write makes one, and so may a use of a read. */
+	function inBox(type:CompilerType, place:String, span:SourceSpan):Void
+		fail('holds ${SemanticSignature.display(type)} in $place, which boxes it: keep it in a local or a field', span);
+
+	/** Fails when `type` is a struct that holds a `Null<Struct>` (`NoGcIslands.optionalField`), which `how` says the island does. */
+	function nestedOptional(how:String, type:CompilerType, span:SourceSpan):Void {
+		var field = islands.optionalField(type);
+		if (field != null)
+			fail('$how a ${SemanticSignature.display(type)}, whose field "$field" is a nullable struct, which may box it:'
+				+ " pass the parts as arguments", span);
+	}
+
 	function children(value:TypedExpression):Void
 		TypedChildren.ofExpression(value.expression, expression, block);
 
@@ -396,9 +495,9 @@ private class NoGcWalk {
 	function elementCall(object:TypedExpression, arguments:Array<TypedExpression>, call:TypedExpression):Void {
 		if (!islands.isStruct(object.type) || !isElement(object))
 			return;
-		var passes = islands.isStruct(call.type);
+		var passes = holdsStruct(call.type);
 		for (argument in arguments)
-			if (islands.isStruct(argument.type))
+			if (holdsStruct(argument.type))
 				passes = true;
 		if (passes)
 			fail("calls a method that takes or returns a struct on an array's element, which may box it: copy the element"
@@ -406,9 +505,28 @@ private class NoGcWalk {
 				call.span);
 	}
 
-	static function isElement(value:TypedExpression):Bool
+	/** Whether `type` is a struct or `Null` of one. */
+	function holdsStruct(type:CompilerType):Bool
+		return switch Monomorphs.follow(type) {
+			case TNullable(element): islands.isStruct(element);
+			case held: islands.isStruct(held);
+		};
+
+	/** Whether `value`, a struct, is a `Null<Struct>` known not to be null, or a part of one. */
+	function isNarrowed(value:TypedExpression):Bool
+		return switch value.expression {
+			case TLocal(local): nullable.exists(local.text);
+			case TCast(inner), TAbiCast(inner), TCopy(inner, _):
+				islands.boxes(inner.type) ? holdsStruct(inner.type) : isNarrowed(inner);
+			case TField(object, _) if (holdsStruct(object.type)): isNarrowed(object);
+			default: false;
+		};
+
+	/** Whether `value`, a struct, is an array's element or a part of one. */
+	function isElement(value:TypedExpression):Bool
 		return switch value.expression {
 			case TIndex(_, _): true;
+			case TField(object, _) if (islands.isStruct(object.type)): isElement(object);
 			case TCopy(inner, _), TCast(inner): isElement(inner);
 			case TBlockExpression(_, result): isElement(result);
 			default: false;

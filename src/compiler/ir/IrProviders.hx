@@ -41,7 +41,7 @@ class IrProviders {
 					case ProviderOperation.Hash: true;
 					default: false;
 				}
-			case SourceLambda, GenericSpecialization(_): true;
+			case SourceLambda, GenericSpecialization(_), DefaultArgumentsEntry: true;
 			default: false;
 		};
 

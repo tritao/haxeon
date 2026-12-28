@@ -4,11 +4,13 @@ import std.fs.Files;
 import std.fs.MappedFile;
 import std.fs.TempDir;
 import std.memory.Arena;
+#if !wasm
 import std.memory.Collector;
+#end
 
 /**
  * `@:noGc` functions (docs/design/NO_GC_ISLANDS.md) run many times, and what the collector's heap was asked for counted around
- * them: no object and no byte.
+ * them: no object and no byte. Wasm has no such count: it runs the islands for their results.
  */
 struct Particle {
 	public var x:Float;
@@ -111,9 +113,31 @@ struct Particle {
 	return last;
 }
 
+/** Views and allocations whose range or alignment is left out or given. */
+@:noGc function defaults(file:MappedFile, data:Bytes, arena:Arena, count:Null<Int>):Int {
+	var mark = arena.save();
+	defer arena.restore(mark);
+	var bytes = arena.allocBytes(count ?? 32, 64);
+	bytes.setBytes(0, data.view(4, 8));
+	return file.view().length + file.view(200).length + file.view(1,
+		2).get(1) + data.view().length + data.view(250).length
+		+ bytes.get(1) + arena.allocBytes(5).length;
+}
+
 /** The islands calling one another. */
-@:noGc function frame(items:Array<Particle>, arena:Arena, view:BytesView, filter:Filter, data:Bytes):Float
+@:noGc function frame(items:Array<Particle>, arena:Arena, file:MappedFile, filter:Filter, data:Bytes):Float {
+	var view = file.view();
+	if (defaults(file, data, arena, null) != 256 + 56 + 2 + 256 + 6 + 5 + 5
+		|| defaults(file, data, arena, 100000) != 586)
+		return Math.NaN;
 	return step(items) + scratch(arena, 64) + (checksum(view) & 15) + filtered(filter, data);
+}
+
+function objectCount():Int64
+	return #if wasm 0 #else Collector.allocations() #end;
+
+function byteCount():Int64
+	return #if wasm 0 #else Collector.allocatedBytes() #end;
 
 function main():Int {
 	var items = [for (index in 0...32) Particle(index, index, 0)];
@@ -128,22 +152,22 @@ function main():Int {
 	scoped var file = MappedFile.openRead(path).unwrap();
 	var filter = LowPass(0.5), total = 0.0;
 
-	var objects = Collector.allocations(), bytes = Collector.allocatedBytes();
+	var objects = objectCount(), bytes = byteCount();
 	for (_ in 0...1000)
-		total += frame(items, arena, file.view(), filter, data);
-	var madeBytes = Collector.allocatedBytes() - bytes, madeObjects = Collector.allocations() - objects;
+		total += frame(items, arena, file, filter, data);
+	var madeBytes = byteCount() - bytes, madeObjects = objectCount() - objects;
 
 	println('$madeObjects objects, $madeBytes bytes');
 	if (madeObjects != 0 || madeBytes != 0)
 		return 1;
 	// Making an arena takes objects from the collector; growing it does not, however often.
 	var growing = [for (_ in 0...20) Arena(64)], grown = 0;
-	objects = Collector.allocations();
-	bytes = Collector.allocatedBytes();
+	objects = objectCount();
+	bytes = byteCount();
 	for (index in 0...growing.length)
 		grown += grows(growing[index]);
-	madeBytes = Collector.allocatedBytes() - bytes;
-	madeObjects = Collector.allocations() - objects;
+	madeBytes = byteCount() - bytes;
+	madeObjects = objectCount() - objects;
 	println('growing: $madeObjects objects, $madeBytes bytes');
 	if (madeObjects != 0 || madeBytes != 0 || grown != 20 * (1 + 28 + 200000))
 		return 5;

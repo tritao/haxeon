@@ -811,8 +811,13 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		return result;
 	}
 
+	/**
+	 * The class of each value whose own class is known, by value id: an object made here, and every value object, as nothing extends
+	 * a value class. A value object in an array's element is left out: a method called on it works on the element itself, which
+	 * `IrValueArrayPlaceMethods` finds by the method call.
+	 */
 	function exactTypes(body:IrBody, rows:Array<Int>):Map<Int, String> {
-		var result:Map<Int, String> = [], changed = true;
+		var result = valueTypes(body, rows), changed = true;
 		while (changed) {
 			changed = false;
 			for (row in rows) {
@@ -849,6 +854,43 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 				}
 			}
 		}
+		return result;
+	}
+
+	/** The value class of each value object of `body` that is no array element's place (`exactTypes`). */
+	function valueTypes(body:IrBody, rows:Array<Int>):Map<Int, String> {
+		var elements:Map<Int, Bool> = [], changed = true;
+		for (row in rows)
+			if (body.output(row).exists()
+				&& body.position(row).generatedReason() == IrGenerator.ArrayValuePlaceReason)
+				elements.set(body.output(row), true);
+		while (changed) {
+			changed = false;
+			for (row in rows)
+				switch body.opcode(row) {
+					case IrOpcode.FieldGet | IrOpcode.SafeCast | IrOpcode.ToDyn | IrOpcode.Upcast | IrOpcode.ExactCast
+						| IrOpcode.Phi if (!elements.exists(body.output(row))):
+						for (index in 0...body.operandCount(row))
+							if (elements.exists(body.operand(row, index))) {
+								elements.set(body.output(row), true);
+								changed = true;
+								break;
+							}
+					default:
+				}
+		}
+		var result:Map<Int, String> = [];
+		function add(value:IrValueId):Void
+			switch body.valueType(value) {
+				case Obj(nameSym) if (!elements.exists(value) && isValueName(nameSym.name())):
+					result.set(value, nameSym.name());
+				default:
+			}
+		for (index in 0...body.argumentCount())
+			add(body.argument(index));
+		for (row in rows)
+			if (body.output(row).exists())
+				add(body.output(row));
 		return result;
 	}
 
@@ -1080,8 +1122,11 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	static function operandsFrom(body:IrBody, row:Int, from:Int):Array<IrValueId>
 		return [for (index in from...body.operandCount(row)) body.operand(row, index)];
 
-	/** A receiver that is only read can be reconstructed from optional components without changing place semantics. */
-	function snapshotOnlyReceiver(fn:IrFunction, allowWrites:Bool = false):Bool {
+	/**
+	 * A receiver that is only read can be reconstructed from optional components without changing place semantics. A method called
+	 * on it, or on a value it holds, is asked the same; `asked` names those already being asked, whose writes are found there.
+	 */
+	function snapshotOnlyReceiver(fn:IrFunction, allowWrites:Bool = false, ?asked:Array<String>):Bool {
 		var body = fn.encodedBody();
 		if (body.argumentCount() == 0 || !body.isThisValue(body.argument(0)))
 			return false;
@@ -1105,6 +1150,21 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 						case IrOpcode.FieldGet:
 						case IrOpcode.FieldSet if (allowWrites && roots.exists(body.operand(row, 0))
 							&& !roots.exists(body.operand(row, 1))):
+						case IrOpcode.MethodCall | IrOpcode.Call if (index == 0):
+							var name = body.symbol(row).name,
+								target = body.opcode(row) == IrOpcode.Call
+									? name : aliasMethod(body.valueType(body.operand(row, 0)), name),
+								path = (asked ?? []).concat([fn.name]);
+							if (target == null)
+								return false;
+							for (other in 1...body.operandCount(row))
+								if (roots.exists(body.operand(row, other)))
+									return false;
+							if (path.indexOf(target) < 0) {
+								var called = callee(target);
+								if (called == null || !snapshotOnlyReceiver(called, allowWrites, path))
+									return false;
+							}
 						default:
 							return false;
 					}
@@ -1731,8 +1791,16 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 					case IrOpcode.Call if (hasAlias(operandsFrom(body, row, 0), alias)):
 						boundaryCall(IrOpcode.Call, out, body.aux(row), boundaryArguments(operandsFrom(body, row, 0)));
 					case IrOpcode.MethodCall if (alias.exists(operand(0))):
-						var actual = boundaryArguments(operandsFrom(body, row, 1));
-						boundaryCall(IrOpcode.MethodCall, out, body.aux(row), [aliasValue(operand(0))].concat(actual));
+						var target = aliasMethod(typeOf(operand(0)), body.symbol(row).name);
+						if (target != null && isCandidate(target))
+							emitCall(out, target,
+								[for (argument in operandsFrom(body, row, 0)) alias.exists(argument)
+								? aliasValue(argument) : argument]);
+						else {
+							var actual = boundaryArguments(operandsFrom(body, row, 1));
+							boundaryCall(IrOpcode.MethodCall, out, body.aux(row),
+								[aliasValue(operand(0))].concat(actual));
+						}
 					case IrOpcode.CallClosure if (bindings.exists(operand(0))
 						&& !bindingOf(operand(0)).receiver.exists()
 						&& callee(bindingOf(operand(0)).name) != null && !hasAlias(operandsFrom(body, row, 1), alias)):

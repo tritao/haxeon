@@ -26,7 +26,7 @@ function bumpAndAlign():Int {
 	var arena = new Arena(64);
 	if (arena.usedBytes() != 0 || arena.capacityBytes() != 64)
 		return 1;
-	var bytes = arena.allocAligned(3, 1);
+	var bytes = arena.allocBytes(3, 1);
 	var words = arena.allocBytes(8);
 	var ints = arena.alloc<Int>(2);
 	var floats = arena.alloc<Float>(1);
@@ -54,14 +54,14 @@ function bumpAndAlign():Int {
 	// A neighbour's bytes are untouched by the checked writes above.
 	if (bytes.get(2) != 7 || ints.get(0) != 123456789)
 		return 6;
-	var aligned = arena.allocAligned(1, 16);
+	var aligned = arena.allocBytes(1, 16);
 	if (arena.usedBytes() != 33 || aligned.length != 1)
 		return 7;
 	var empty = arena.allocBytes(0);
 	if (empty.length != 0 || !throws(() -> empty.get(0)))
 		return 8;
-	if (!throws(() -> arena.allocAligned(1, 3)) || !throws(() -> arena.allocAligned(1, 0))
-		|| !throws(() -> arena.allocAligned(1, 8192)) || !throws(() -> arena.allocBytes(-1))
+	if (!throws(() -> arena.allocBytes(1, 3)) || !throws(() -> arena.allocBytes(1, 0))
+		|| !throws(() -> arena.allocBytes(1, 8192)) || !throws(() -> arena.allocBytes(-1))
 		|| !throws(() -> arena.alloc<Int>(-1)) || !throws(() -> arena.alloc<Float>(0x7FFFFFFF)))
 		return 9;
 	if (!throws(() -> new Arena(0)) || !throws(() -> new Arena(-4)))
@@ -133,9 +133,9 @@ function growth():Int {
 	var doubling = new Arena(1 << 20);
 	doubling.allocBytes(1 << 20);
 	doubling.allocBytes(1);
-	doubling.allocAligned((2 << 20) - 1, 1);
+	doubling.allocBytes((2 << 20) - 1, 1);
 	doubling.allocBytes(1);
-	doubling.allocAligned((4 << 20) - 1, 1);
+	doubling.allocBytes((4 << 20) - 1, 1);
 	doubling.allocBytes(1);
 	if (doubling.capacityBytes() != (1 + 2 + 4 + 8) << 20)
 		return 26;
@@ -277,7 +277,7 @@ function frame(arena:Arena, round:Int):Float {
 	var ints = arena.alloc<Int>(256);
 	var floats = arena.alloc<Float>(128);
 	var mark = arena.save();
-	var scratch = arena.allocAligned(3000, 16);
+	var scratch = arena.allocBytes(3000, 16);
 	for (index in 0...ints.length)
 		ints.set(index, index + round);
 	for (index in 0...floats.length)

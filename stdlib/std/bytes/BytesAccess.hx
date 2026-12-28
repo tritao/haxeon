@@ -45,7 +45,7 @@ import std.bytes.BytesView;
 
 /**
  * The `length` bytes from `offset`, the whole by default, to read in place: a borrowed view, which copies nothing and cannot be
- * kept. `BytesView.of` is the form a `@:noGc` function can call.
+ * kept.
  */
-function view(bytes:Bytes, offset:Int = 0, ?length:Int):BytesView
+@:noGc function view(bytes:Bytes, offset:Int = 0, ?length:Int):BytesView
 	return BytesView.of(bytes, offset, length ?? bytes.length - offset);

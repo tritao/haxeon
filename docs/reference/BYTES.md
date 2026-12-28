@@ -65,8 +65,8 @@ function body(packet:Bytes):Int
   into `Bytes`, and `toBytes()` copies all of it.
 - It is a borrowed view ([error E1037](ERRORS.md#e1037-borrowed-view-escapes)): it stays in locals, arguments and results. To
   keep bytes, copy them or use the static `Bytes.view(bytes, offset, length)`, which makes `Bytes` that share the memory.
-- All of its methods but `getString` and `toBytes` can be called from a [`@:noGc`](ERRORS.md#e1038-allocation-in-a-nogc-function) function, which makes one with
-  `BytesView.of(bytes, offset, length)`.
+- All of its methods but `getString` and `toBytes` can be called from a [`@:noGc`](ERRORS.md#e1038-allocation-in-a-nogc-function) function, and so can
+  `bytes.view()`.
 - `BytesView.viewStructs(array)` is the memory of an array of flat structs, on HashLink and native targets.
 
 ## Buffers

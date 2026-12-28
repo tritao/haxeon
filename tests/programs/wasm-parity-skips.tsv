@@ -25,7 +25,8 @@ test-shards	skip	A harness for HashLink test programs: it reads Sys.args and tim
 sha256	gc-linear-memory	C crypto uses validated linear scratch memory on the GC backend
 sha256-string-digests	gc-linear-memory	C crypto uses validated linear scratch memory on the GC backend
 typeinfo-nested-records	gc-linear-memory	digests descriptors with the C crypto, which uses validated linear scratch memory on the GC backend
-no-gc-island	native-only	Counts the collector's allocations, which only HashLink reports
+no-gc-island	gc-linear-memory	println hands UTF-8 text to the host through linear scratch memory on the GC backend
+unboxed-null-defaults	gc-linear-memory	println hands UTF-8 text to the host through linear scratch memory on the GC backend
 std-memory-arena-system	native-only	Counts the collector's collections and the process's resident memory; std-memory-arena covers arenas on both Wasm targets
 gc-dump-paths	native-only	Censuses and heap dumps are HashLink's collector's
 stdlib-io-sockets	skip	sys.net sockets are HashLink-only; Wasm has no socket host

@@ -374,8 +374,12 @@ A function declared `@:noGc`, itself or by its type, may not allocate on the col
 
 - **"creates ..."**, **"makes a closure"**, **"concatenates strings"**, **"constructs ... with a payload"**: move it to the caller and pass the
   result in.
-- **"converts ... which boxes it"**, **"holds Null<Int>, which may be boxed"**: keep the value's own type, or use a sentinel. An
-  argument with a default, as `align` in `f(size:Int, align:Int = 8)`, is passed to a method as `Null<Int>`: make it two methods.
+- **"converts ... which boxes it"**: keep the value's own type.
+- **"holds Null<Int> in ..."**, **"passes or takes Null<Int> from ..., a native function"**: a `Null` of a number or a struct is unboxed in locals,
+  arguments, results and a class's fields, but not in a static field, an array's element, an enum's payload or a native function's
+  arguments. Keep it in the first, or use a sentinel in the second.
+- **"whose field "at" is a nullable struct"**: pass the parts as arguments. **"may change its receiver, on a nullable struct"**: copy it to a
+  local of the struct's own type, and call the method on that.
 - **"calls "f", which is not @:noGc"**: mark `f` too, if it holds to the rules.
 - **"throws"**, **"has a `try`"**: throw from a function declared `@:noReturn @:noGc`, and catch in the caller.
 - **"assigns a whole Vec to a local in a loop"**, **"on an array's element"**: the struct would be boxed. Assign its fields, or use a new local.
