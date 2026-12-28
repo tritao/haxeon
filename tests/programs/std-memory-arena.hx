@@ -342,6 +342,88 @@ function writesAround(arena:Arena, kind:Int, end:Arena->Void):Void {
 	}
 }
 
+/**
+ * A loop over 100 values which calls `end` on its arena after the 50th access: the 51st throws. A release build asks once before a loop
+ * whether the chunk is held only when nothing in it may give the chunk back. `done[0]` counts the accesses made.
+ */
+function endsMidLoop(arena:Arena, kind:Int, end:Arena->Void, done:Array<Int>):Int {
+	var ints = arena.alloc<Int>(20000), sum = 0;
+	switch kind {
+		case 0:
+			for (index in 0...100) {
+				sum += ints.get(index);
+				done[0]++;
+				if (index == 49)
+					end(arena);
+			}
+		case 1:
+			for (index in 0...100) {
+				ints.set(index, index);
+				done[0]++;
+				if (index == 49)
+					end(arena);
+			}
+		case 2:
+			for (index in 0...100) {
+				ints.set(index, ints.get(index) + 1);
+				done[0]++;
+				if (index == 49)
+					end(arena);
+			}
+		case 3:
+			var view = ints.asView();
+			for (index in 0...100) {
+				sum += view.get(index);
+				done[0]++;
+				if (index == 49)
+					end(arena);
+			}
+		default:
+			// The inner loop gives nothing back, so it may ask once each time it is entered, but not once for all.
+			for (row in 0...10) {
+				for (index in 0...10)
+					sum += ints.get(row * 10 + index);
+				done[0] += 10;
+				if (row == 4)
+					end(arena);
+			}
+	}
+	return sum;
+}
+
+/** `endsMidLoop` with calls the compiler sees through: `finish`, which it may inline, and one that disposes only in time. */
+function finishesMidLoop(arena:Arena, done:Array<Int>):Int {
+	var ints = arena.alloc<Int>(20000), sum = 0;
+	for (index in 0...100) {
+		sum += ints.get(index);
+		done[0]++;
+		finishAt(arena, index, 49);
+	}
+	return sum;
+}
+
+function finishAt(arena:Arena, index:Int, last:Int):Void
+	if (index == last)
+		finish(arena);
+
+/** The sum of a loop that gives nothing back and allocates on the way, from an arena nothing else holds. */
+function sumWhileAllocating():Int {
+	var ints = filled(), sum = 0;
+	var kept:Array<Array<Int>> = [];
+	for (index in 0...ints.length) {
+		sum += ints.get(index);
+		kept = [[index, sum]];
+	}
+	return sum + kept.length;
+}
+
+function filled():ArenaSlice<Int> {
+	var ints = new Arena(1 << 20).alloc<Int>(200000);
+	for (index in 0...ints.length)
+		ints.set(index, 1);
+	return ints;
+}
+
 /** A disposed arena throws on use; disposing again does nothing; a view of one throws too. */
 function disposal():Int {
 	var arena = new Arena(64);
@@ -372,7 +454,18 @@ function disposal():Int {
 		if (!throws(() -> writesAround(new Arena(64), kind, finish))
 			|| !throws(() -> writesAround(new Arena(64), kind, regrown)))
 			return 110 + kind;
+	for (kind in 0...5)
+		for (end in [finish, regrown]) {
+			var done = [0];
+			if (!throws(() -> _ = endsMidLoop(new Arena(64), kind, end, done)) || done[0] != 50)
+				return 120 + kind;
+		}
+	var done = [0];
+	if (!throws(() -> _ = finishesMidLoop(new Arena(64), done)) || done[0] != 50)
+		return 125;
 	#end
+	if (sumWhileAllocating() != 200001)
+		return 126;
 	var scopedUsed = 0;
 	{
 		scoped var scratch = new Arena(64);

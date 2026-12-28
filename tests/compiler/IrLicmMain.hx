@@ -1,3 +1,4 @@
+import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -89,6 +90,13 @@ class IrLicmMain {
 				symbol: "__bytes_length",
 				arguments: [ManagedBytes],
 				result: I32
+			},
+			{
+				name: StdlibNames.BYTES_HELD,
+				library: "haxeon_runtime",
+				symbol: "__bytes_held",
+				arguments: [ManagedBytes, I32],
+				result: RawPtr
 			},
 			{
 				name: "__string_equal",
@@ -1603,7 +1611,97 @@ class IrLicmMain {
 			"FieldGet after opaque call in loop must NOT be CSEd or hoisted across the call");
 	}
 
+	/**
+	 * `__bytes_held` leaves a loop only when nothing there gives memory back, and where something may collect only when its answer is
+	 * compared to null and not read through. Two that ask the same become one.
+	 */
+	static function testHoistBytesHeld():Void {
+		for (work in ["none", "call", "allocate"])
+			for (reads in [false, true]) {
+				var b = new IrBuilder();
+				var buf = b.argument("buf", ManagedBytes),
+					n = b.argument("n", I32),
+					box = b.argument("box", Obj(SymbolTable.intern("Box"))),
+					list = b.argument("list", Array(I32));
+				var entry = b.currentBlock(),
+					header = b.createBlock(),
+					step = b.createBlock(),
+					load = b.createBlock(),
+					again = b.createBlock(),
+					latch = b.createBlock(),
+					exit = b.createBlock(),
+					gone = b.createBlock();
+				var zero = b.constInt(0), one = b.constInt(1);
+				b.jump(header);
+				b.select(header);
+				var indices:Array<IrPhiInput> = [{block: entry.id, value: zero}],
+					sums:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+				var i = b.phi(I32, indices), sum = b.phi(I32, sums);
+				b.branch(b.less(i, n), step, exit);
+				b.select(step);
+				var held = b.call(StdlibNames.BYTES_HELD, [buf, n], RawPtr);
+				b.branch(b.equal(held, b.constNull(RawPtr)), gone, load);
+				b.select(load);
+				var value = reads ? b.memoryLoad(b.pointerOffset(held, i), I32, 1, false) : one;
+				switch work {
+					case "call": b.call("opaque_box", [box], I32);
+					case "allocate": b.call("__array_push_i32", [list, i], I32);
+					default:
+				}
+				var second = b.call(StdlibNames.BYTES_HELD, [buf, n], RawPtr);
+				b.branch(b.equal(second, b.constNull(RawPtr)), gone, again);
+				b.select(again);
+				b.jump(latch);
+				b.select(latch);
+				indices.push({block: latch.id, value: b.add(i, one)});
+				sums.push({block: latch.id, value: b.add(sum, value)});
+				b.jump(header);
+				b.select(gone);
+				b.returnValue(b.constInt(-1));
+				b.select(exit);
+				b.returnValue(sum);
+				var program = makeProgram([b.finish("held", I32, Ordinary), makeHelperOpaque()]);
+				program.functions = IrFunctionStages.apply(IrPostInlineCleanup.STAGE,
+					new IrPostInlineCleanup(IrObjectTable.ofIndex(IrProgramIndex.of(program)), new IrPassScratch(),
+					null,
+					false, false, false, false, false, false, false, false, program),
+					program.functions);
+				IrVerifier.verify(program);
+				var body = program.functions[0].encodedBody(),
+					before = countHeld(body, entry.id),
+					total = 0;
+				for (block in 0...body.blockCount())
+					total += countHeld(body, body.blockId(block));
+				var label = '__bytes_held with $work, reads=$reads';
+				switch work {
+					case "none":
+						expect(before == 1 && total == 1, '$label: one before the loop, got $before of $total');
+					case "call":
+						expect(before == 0 && total == 2, '$label: both stay, got $before of $total');
+					default:
+						expect(before == 1 && total == (reads ? 2 : 1),
+							'$label: only what is not read through moves, got $before of $total');
+				}
+			}
+	}
+
+	static function countHeld(body:IrBody, blockId:Int):Int {
+		var count = 0;
+		for (block in 0...body.blockCount()) {
+			if (body.blockId(block) != blockId)
+				continue;
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (body.opcode(row) == IrOpcode.Call && body.symbol(row).name == StdlibNames.BYTES_HELD)
+					count++;
+				row = body.nextRow(row);
+			}
+		}
+		return count;
+	}
+
 	public static function main():Void {
+		testHoistBytesHeld();
 		testIntegerPressure();
 		testHoistProfitability();
 		testHoistPureArithmetic();

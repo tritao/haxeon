@@ -2,6 +2,7 @@ package compiler.ir.passes;
 
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrEffectQueries;
+import compiler.ir.analysis.IrEffectQueries.IrHeldEffect;
 import compiler.ir.analysis.IrLoopBounds;
 import compiler.ir.analysis.IrLoopBounds.IrLoopBoundsTables;
 import compiler.ir.analysis.IrLoopForest;
@@ -55,6 +56,10 @@ import compiler.ir.reuse.IrStageMemos;
  *    unconditionally in the loop header before any trapping or side-effecting instruction.
  * 6. `GlobalGet(g)` is hoisted only when nothing in the loop can write global `g` (no `GlobalSet` of `g`,
  *    no unknown writes/calls, and if the output is an object type, no `FieldSet` in the loop).
+ * 7. `__bytes_held(bytes, end)`, which answers null rather than trap, is hoisted only when nothing in the loop can give the
+ *    memory back (`IrEffectQueries.heldEffect`): a call not known better may. What throws on a null answer stays in the loop.
+ *    Where something may collect, it is hoisted only if the answer is compared to null and never read through: the pointer
+ *    does not keep the memory's owner, whose finalizer frees it.
  */
 @:allow(compiler.ir.passes.IrBodyLicm)
 @:allow(compiler.ir.passes.cleanup.IrPostInlineCleanup)
@@ -336,6 +341,9 @@ class IrBodyLicm {
 	var liveFloats = 0;
 	var hoistedRefToDyn = 0;
 	var loopCalls = 0;
+
+	/** The most any instruction of the loop may do to memory `__bytes_held` answered for; -1 until one is asked about. */
+	var loopHeldEffect = -1;
 	var products:Array<Int> = [];
 	final loopTables = new IrLoopBoundsTables([]);
 
@@ -516,6 +524,7 @@ class IrBodyLicm {
 		liveFloats = 0;
 		hoistedRefToDyn = 0;
 		loopCalls = 0;
+		loopHeldEffect = -1;
 		// Summarize loop memory effects across all rows currently in the loop.
 		var arraysStable = true;
 		var hasUnknownFieldWrite = false;
@@ -829,6 +838,15 @@ class IrBodyLicm {
 					return KIND_NONE;
 				return KIND_PURE;
 			}
+			if (IrEffectQueries.isBytesHeld(body, row)) {
+				if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
+					return KIND_NONE;
+				if (loopHeldEffect < 0)
+					loopHeldEffect = summarizeHeldEffect(body, graph, objects);
+				if (loopHeldEffect == IrHeldEffect.Keeps
+					|| (loopHeldEffect == IrHeldEffect.Collects && isOnlyComparedToNull(body, out)))
+					return KIND_PURE;
+			}
 			return KIND_NONE;
 		}
 
@@ -882,6 +900,47 @@ class IrBodyLicm {
 		}
 
 		return KIND_NONE;
+	}
+
+	/** The most any instruction now in the loop may do to memory `__bytes_held` answered for. */
+	function summarizeHeldEffect(body:IrBody, graph:IrBodyGraph, objects:Null<IrObjectTable>):Int {
+		var most:Int = IrHeldEffect.Keeps;
+		for (id in loopBlocks) {
+			var row = body.firstRow(graph.indexOf(id));
+			while (row >= 0) {
+				if (currentBlock[row] == id) {
+					var effect:Int = IrEffectQueries.heldEffect(body, row, objects);
+					if (effect > most)
+						most = effect;
+				}
+				row = body.nextRow(row);
+			}
+			if (dirtyPreheaderMark[id] == dirtyStamp)
+				for (k in 0...moveRow.length)
+					if (moveDest[k] == id && currentBlock[moveRow[k]] == id) {
+						var effect:Int = IrEffectQueries.heldEffect(body, moveRow[k], objects);
+						if (effect > most)
+							most = effect;
+					}
+			if (most == IrHeldEffect.Ends)
+				break;
+		}
+		return most;
+	}
+
+	/** Whether every use of `value` compares it to null. */
+	static function isOnlyComparedToNull(body:IrBody, value:IrValueId):Bool {
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				for (i in 0...body.operandCount(row))
+					if (body.operand(row, i) == value && (body.opcode(row) != IrOpcode.Equal
+						|| !IrEffectQueries.isConstNull(body, body.operand(row, 1 - i))))
+						return false;
+				row = body.nextRow(row);
+			}
+		}
+		return true;
 	}
 
 	function allOperandsInvariant(body:IrBody, graph:IrBodyGraph, loops:IrLoopForest, loop:Int, preheader:Int,

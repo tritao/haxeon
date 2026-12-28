@@ -13,6 +13,7 @@ import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrEffectQueries;
+import compiler.ir.analysis.IrEffectQueries.IrHeldEffect;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrPipelineContext;
@@ -304,6 +305,7 @@ class IrBodyGvn {
 	static inline final BIT_PURE_CALL = 1 << 27;
 	static inline final BIT_SAFE_CAST = 1 << 28;
 	static inline final BIT_TO_DYN = 1 << 29;
+	static inline final BIT_BYTES_HELD = 1 << 30;
 
 	static final OPCODE_BIT:Array<Int> = buildOpcodeBits();
 
@@ -379,6 +381,11 @@ class IrBodyGvn {
 	var localFieldVals:Array<Int> = [];
 	var localGlobalSyms:Array<Int> = [];
 	var localGlobalVals:Array<Int> = [];
+
+	// `__bytes_held` answers of the block that nothing since may have changed.
+	var localHeldBytes:Array<Int> = [];
+	var localHeldEnds:Array<Int> = [];
+	var localHeldVals:Array<Int> = [];
 
 	// Recorded eliminations for `apply`.
 	var elimBlock:Array<Int> = [];
@@ -465,6 +472,8 @@ class IrBodyGvn {
 				var bit = OPCODE_BIT[op];
 				if (bit == 0 && op == IrOpcode.Call && isCsePureCall(body, row))
 					bit = BIT_PURE_CALL;
+				else if (op == IrOpcode.Call && IrEffectQueries.isBytesHeld(body, row))
+					bit = BIT_BYTES_HELD;
 				if (bit != 0) {
 					seenTwice |= seenOnce & bit;
 					seenOnce |= bit;
@@ -596,6 +605,7 @@ class IrBodyGvn {
 		localFieldVals.truncate(0);
 		localGlobalSyms.truncate(0);
 		localGlobalVals.truncate(0);
+		clearLocalHeld();
 
 		var term = body.terminatorRow(blockIdx);
 		var branchCond = (term >= 0 && body.opcode(term) == IrOpcode.Branch) ? (body.operand(term, 0):Int) : -1;
@@ -619,6 +629,10 @@ class IrBodyGvn {
 			var bit = OPCODE_BIT[op];
 			if (bit == 0 && op == IrOpcode.Call && isCsePureCall(body, row))
 				bit = BIT_PURE_CALL;
+			else if (op == IrOpcode.Call && IrEffectQueries.isBytesHeld(body, row))
+				bit = BIT_BYTES_HELD;
+			if (localHeldVals.length > 0 && IrEffectQueries.heldEffect(body, row, objects) != IrHeldEffect.Keeps)
+				clearLocalHeld();
 			var out = body.output(row);
 			var outId:Int = out;
 
@@ -735,6 +749,18 @@ class IrBodyGvn {
 						lastPure++;
 					} else {
 						insert(IrOpcode.Call, outTypeId, symId, a, b, outId);
+					}
+				} else if (bit == BIT_BYTES_HELD) {
+					// Asked again with nothing between that gives memory back or collects: the same answer, and as good a pointer.
+					var bytes = resolveCanon(body.operand(row, 0)), end = resolveCanon(body.operand(row, 1));
+					var prev = lookupLocalHeld(bytes, end);
+					if (prev >= 0) {
+						recordElimination(blockIdx, row, outId, prev);
+						lastPure++;
+					} else {
+						localHeldBytes.push(bytes);
+						localHeldEnds.push(end);
+						localHeldVals.push(outId);
 					}
 				} else if (bit == BIT_SAFE_CAST) {
 					if (!isExcludedObject(body, out, objects)) {
@@ -855,6 +881,19 @@ class IrBodyGvn {
 			}
 		}
 		return found;
+	}
+
+	function lookupLocalHeld(bytes:Int, end:Int):Int {
+		for (i in 0...localHeldVals.length)
+			if (localHeldBytes[i] == bytes && localHeldEnds[i] == end)
+				return localHeldVals[i];
+		return -1;
+	}
+
+	inline function clearLocalHeld():Void {
+		localHeldBytes.truncate(0);
+		localHeldEnds.truncate(0);
+		localHeldVals.truncate(0);
 	}
 
 	inline function clearLocalFields():Void {

@@ -109,6 +109,18 @@ function readsAround(file:MappedFile):Int {
 	return before + view.getInt32(0);
 }
 
+/** A loop that ends the file after its 50th read: the 51st throws. `done[0]` counts the reads made. */
+function endsMidLoop(file:MappedFile, done:Array<Int>):Int {
+	var view = file.view(100, 100), sum = 0;
+	for (index in 0...100) {
+		sum += view.get(index);
+		done[0]++;
+		if (index == 49)
+			finish(file);
+	}
+	return sum;
+}
+
 /** After `dispose` views throw; `Bytes` the file gave out stay readable. */
 function disposal(path:Path, expected:Bytes):Int {
 	var file = open(path);
@@ -131,6 +143,9 @@ function disposal(path:Path, expected:Bytes):Int {
 		return 23;
 	if (!throws(() -> _ = readsAround(open(path))))
 		return 26;
+	var done = [0];
+	if (!throws(() -> _ = endsMidLoop(open(path), done)) || done[0] != 50)
+		return 27;
 	#end
 	if (file.length != expected.length)
 		return 23;

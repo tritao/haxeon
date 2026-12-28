@@ -169,7 +169,8 @@ once that the chunk still reaches the slice's end (`__bytes_held`); the value is
 `trim` and `dispose` leave a chunk empty, and it may be filled again with a smaller one. It does not depend on the index.
 
 It also closes a hole. The optimizer takes `__bytes_length` of one `Bytes` to never change, so in a release build a read, a `dispose()` in another function and
-a second read gave 0 instead of throwing. The runtime's own check kept it inside memory. `__bytes_held` is asked at every access, and
+a second read gave 0 instead of throwing. The runtime's own check kept it inside memory. `__bytes_held` is asked at every access (but see
+[below](#the-held-test-before-the-loop)), and
 `std-memory-arena` tests this. `BytesView`, which `asView()` and a mapped file's `view()` give, asks it at every read too (`BytesView.at`), and so does what
 reads through one, as `StringView` does; `std-memory-arena` and `std-mapped-file` test it. On 64 KiB of plain `Bytes`, ns for each read, before and after:
 `get` 0.39 and 0.39 ahead of time, 1.50 and 1.98 on the JIT; `getInt32` 0.53 and 0.60, 3.41 and 3.59.
@@ -186,6 +187,39 @@ reads through one, as `StringView` does; `std-memory-arena` and `std-mapped-file
 | `Array<Int>`, each | 0.20 | 0.20 | 0.40 | 0.40 |
 
 Dependent reads ahead of time are 7% slower. On the JIT, where the compiler runs, a view still costs several times an array's read, so the advice below stands.
+
+### The held test before the loop
+
+Done 2026-12-28, after `b77791907c`. `IrLicm` asks `__bytes_held` once before a loop when the `Bytes` and the end do not change in it and nothing in it
+can give the memory back; `IrGvn` makes two that ask the same in one block into one, as for a `get` and a `set`. What throws on a null answer stays in
+the loop. `IrEffectQueries.heldEffect` judges each instruction:
+
+- **It may give the memory back**: every call that is not a runtime function known not to. Such a loop asks at each access, as before. There is no
+  summary of what a function does at this stage, so a call to a harmless one counts too unless it was inlined.
+- **It may collect**: an allocation. A raw pointer does not keep the arena, whose finalizer frees the chunk, so the test moves only when its answer is
+  compared to null and never read through. That is `BytesView`'s use of it, not `ArenaSlice`'s.
+- **Neither**: arithmetic, loads and stores, `Bytes` accessors. A thread stops for another's collection only where it allocates or blocks.
+
+A slice's access also counts its place from the chunk's start in one step. In two, HashLink made the first a native call for each element.
+
+`std-memory-arena` and `std-mapped-file` end the memory in the middle of a loop, in another function, and the next access throws. With calls taken as
+harmless, the first crashes. This runs in release builds, and in development on `@:noGc` functions only: other loops of a plain `haxeon run` ask each time.
+
+The same loops, before and after on one machine **under load** (load average 40 to 55). Each figure is the lowest of the batches of 2,000 rounds, 40 on the
+JIT and 30 ahead of time, taken in turns, so they do not compare with the medians above. `Array<Int>`, whose code is the same, shows how far to trust them: 0.39 and 0.60 on the JIT.
+
+| Loop | AOT before | AOT after | JIT before | JIT after |
+|---|---:|---:|---:|---:|
+| `set` each `Int` | 0.48 | 0.32 | 2.34 | 1.11 |
+| `get` each `Int` | 0.48 | 0.35 | 3.04 | 1.25 |
+| `get` and `set` each `Int` | 0.44 | 0.35 | 4.72 | 1.43 |
+| `get` a struct of two `Float` | 0.49 | 0.39 | 3.64 | 2.58 |
+| `get` the `Int` the last one names | 1.78 | 1.61 | 2.86 | 2.08 |
+| `BytesView.get` each byte | 0.43 | 0.36 | 2.70 | 1.26 |
+| `BytesView.getInt32` each `Int` | 0.64 | 0.53 | 4.93 | 3.76 |
+| `Array<Int>`, each | 0.20 | 0.20 | 0.60 | 0.39 |
+
+Ahead of time the difference is within noise. On the JIT a view of `Int` now costs about three times an array's read.
 
 ## What did not pay
 
@@ -208,7 +242,9 @@ file out as it is made, which came later, removed both.
 
 ## Next
 
-1. **A view as cheap as an array on the JIT.** What is left there is the test that the chunk is held, asked again for each element.
+1. **A view as cheap as an array on the JIT.** The test that the chunk is held is
+   [out of the loop](#the-held-test-before-the-loop). What is left is the index, tested against both ends where an array's is proven inside, and the null
+   test. A struct of more than one field also makes its address with a native call (`__hl_bytes_offset`), which only a single load or store folds away.
 
 ### Phase 2: syntax and typed bodies in arenas
 

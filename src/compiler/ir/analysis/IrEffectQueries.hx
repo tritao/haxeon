@@ -1,13 +1,30 @@
 package compiler.ir.analysis;
 
+import compiler.core.StdlibNames;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrIntrinsic;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.scalars.IrScalarWordBits;
+
+/** What an instruction may do to the memory `__bytes_held` answered for (`IrEffectQueries.heldEffect`), the least first. */
+enum abstract IrHeldEffect(Int) to Int {
+	/** It neither gives memory back nor lets the collector run: the answer and the pointer both stay good. */
+	var Keeps = 0;
+
+	/**
+	 * It may collect, but gives nothing back itself: the answer stays good, the pointer only while something else holds the `Bytes`,
+	 * as a raw pointer does not and the memory's finalizer frees it.
+	 */
+	var Collects = 1;
+
+	/** It may give the memory back (`dispose`, `trim`), or run code that does: every call not known better. */
+	var Ends = 2;
+}
 
 /**
  * Shared pure-expression, scalar-type, and runtime-call effect queries for IR optimization and analysis passes
@@ -221,6 +238,100 @@ class IrEffectQueries {
 					|| isPureScalarMathCall(body, row, sym.name)
 					|| readsValueArray(sym)
 					|| isLengthPreservingRuntimeCall(sym.name, allowMap);
+			default:
+				false;
+		};
+
+	/** Whether `row` asks the runtime where a `Bytes` is while it has its first `end` bytes (`__bytes_held`), which never traps. */
+	public static inline function isBytesHeld(body:IrBody, row:Int):Bool
+		return body.opcode(row) == IrOpcode.Call && body.symbol(row).name == StdlibNames.BYTES_HELD
+			&& body.operandCount(row) == 2;
+
+	/**
+	 * What `row` may do to memory `__bytes_held` answered for. Only what is known to be harmless is less than `Ends`. A thread stops
+	 * for another's collection only where it allocates or blocks, so an instruction that does neither keeps the pointer too.
+	 */
+	public static function heldEffect(body:IrBody, row:Int, objects:Null<IrObjectTable>):IrHeldEffect
+		return switch body.opcode(row) {
+			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
+				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.StaticDataAddress, IrOpcode.PointerOffset,
+				IrOpcode.MemoryLoad, IrOpcode.MemoryStore, IrOpcode.SpanGet, IrOpcode.IntToFloat, IrOpcode.IntToInt64,
+				IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat, IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt,
+				IrOpcode.FloatToFloat, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.ArraySize,
+				IrOpcode.EnumIndex, IrOpcode.Unreachable, IrOpcode.Return, IrOpcode.Throw, IrOpcode.Rethrow,
+				IrOpcode.Jump, IrOpcode.Branch, IrOpcode.Switch:
+				IrHeldEffect.Keeps;
+			case IrOpcode.GlobalGet, IrOpcode.EnumField, IrOpcode.ArrayGet:
+				isPlainWord(body.valueType(body.output(row))) ? IrHeldEffect.Keeps : IrHeldEffect.Collects;
+			case IrOpcode.FieldGet:
+				keepsFieldAccess(body, body.operand(row, 0), body.output(row),
+					objects) ? IrHeldEffect.Keeps : IrHeldEffect.Collects;
+			case IrOpcode.FieldSet:
+				if (!isObject(body.valueType(body.operand(row, 0))))
+					IrHeldEffect.Ends;
+				else
+					keepsFieldAccess(body, body.operand(row, 0), body.operand(row, 1),
+						objects) ? IrHeldEffect.Keeps : IrHeldEffect.Collects;
+			case IrOpcode.ArraySet:
+				IrBoundsCheckElimination.unchecked(body.aux(row))
+					&& isPlainWord(body.valueType(body.operand(row, 2))) ? IrHeldEffect.Keeps : IrHeldEffect.Collects;
+			case IrOpcode.Call:
+				var sym = body.symbol(row);
+				if (sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
+					| IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
+					|| isBytesHeld(body, row) || isBytesAccess(sym.name) || isPureScalarMathCall(body, row, sym.name))
+					IrHeldEffect.Keeps;
+				else if (sym.hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY) || keepsValueArrayElements(sym)
+					|| isLengthPreservingRuntimeCall(sym.name, false) || isFieldPreservingArrayCall(sym.name))
+					IrHeldEffect.Collects;
+				else
+					IrHeldEffect.Ends;
+			case IrOpcode.Equal, IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd,
+				IrOpcode.BitXor, IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight,
+				IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
+				IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod:
+				keepsArrayLengths(body, row) ? IrHeldEffect.Keeps : IrHeldEffect.Ends;
+			default:
+				keepsArrayLengths(body, row, false, false) ? IrHeldEffect.Collects : IrHeldEffect.Ends;
+		};
+
+	static function isObject(type:IrType):Bool
+		return switch type {
+			case Obj(_), Nullable(Obj(_)): true;
+			default: false;
+		};
+
+	/** Whether a value of `type` is a word that is copied as it is: no box is made for it, and it is no value object. */
+	static function isPlainWord(type:IrType):Bool
+		return switch type {
+			case Bytes, ManagedBytes, RawPtr, Array(_): true;
+			default: isScalar(type);
+		};
+
+	/** Whether reading or writing `value` in a field of `object` moves one word. */
+	static function keepsFieldAccess(body:IrBody, object:IrValueId, value:IrValueId,
+			objects:Null<IrObjectTable>):Bool {
+		if (!isObject(body.valueType(object)))
+			return false;
+		if (isPlainWord(body.valueType(value)))
+			return true;
+		if (objects == null)
+			return false;
+		return switch body.valueType(value) {
+			case Obj(_):
+				var descriptor = objects.getById(body.valueSymbolId(value));
+				descriptor != null && !descriptor.isValue;
+			default: false;
+		};
+	}
+
+	/** The runtime's reads, writes and copies of `Bytes` in place, which allocate nothing. */
+	static function isBytesAccess(name:String):Bool
+		return switch name {
+			case "__bytes_length", "__bytes_get", "__bytes_get_data", "__bytes_get_i32", "__bytes_get_float",
+				"__bytes_get_double", "__bytes_try_set", "__bytes_try_set_i32", "__bytes_try_set_float",
+				"__bytes_try_set_double", "__bytes_try_blit", "__bytes_compare":
+				true;
 			default:
 				false;
 		};
