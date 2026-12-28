@@ -137,12 +137,12 @@
 			"why": "Peak resident set (VmHWM) of the delegated `LspMain` process on the VM while checking and editing the full app + haxeon-ui workspace."
 		},
 		"lsp_ui_lsp_steady_rss_bytes": {
-			"value": 208000000,
+			"value": 172363776,
 			"tolerance": 0.12,
 			"why": "Steady resident set (VmRSS) of the delegated `LspMain` process at the end of warm edits; stays flat and low because check-session delegation never constructs a local LanguageService."
 		},
 		"lsp_ui_server_peak_rss_bytes": {
-			"value": 732000000,
+			"value": 638754816,
 			"tolerance": 0.12,
 			"why": "Peak resident set (VmHWM) of the shared `CompilerServer` check-session process serving both `haxeon check` and `LspMain` on the 576-module app + haxeon-ui workspace."
 		},
@@ -152,7 +152,7 @@
 			"why": "Steady resident set (VmRSS) of the shared `CompilerServer` check-session process at the end of interleaved warm edits."
 		},
 		"lsp_ui_server_live_bytes": {
-			"value": 209190912,
+			"value": 199544013,
 			"tolerance": 0.03,
 			"why": "Deterministic GC heap live bytes of the shared `CompilerServer` after settled interleaved LSP + `haxeon check` edits (`HAXEON_PEAK_CENSUS=request-done`, pages only). Repeats to the census's 0.1 MB step across runs and machines."
 		},

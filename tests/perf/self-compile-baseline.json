@@ -1,32 +1,36 @@
 {
 	"about": "scripts/perf-guard.py: the compiler, built in release mode from the checkout, compiling the frozen input (its sources at input_revision, the same for every checkout, with the checkout's standard library). Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it, and move input_revision only with a re-baseline. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
-	"input_revision": "98f38fcbe53002736696bb26cf00d06fda9fc48f",
+	"input_revision": "6e9b1673da140b0fe3d3a4714697aedabccde18b",
 	"metrics": {
 		"allocated_bytes": {
-			"value": 3896767672,
+			"value": 4110221976,
 			"tolerance": 0.02,
-			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates."
+			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates.",
+			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
 		},
 		"collections": {
-			"value": 17,
+			"value": 19,
 			"tolerance_abs": 1,
 			"why": "Phase-end collections (CompileOptions.phaseCollections) plus the byte trigger as a safety net; one extra collection can come from crossing a trigger boundary.",
-			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
+			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
 		},
 		"live_bytes_tables": {
-			"value": 167143014,
+			"value": 182871654,
 			"tolerance": 0.03,
-			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
+			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth.",
+			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
 		},
 		"live_bytes_ir": {
-			"value": 232364442,
+			"value": 260466278,
 			"tolerance": 0.03,
-			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
+			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth.",
+			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
 		},
 		"live_bytes_backend": {
-			"value": 157810688,
+			"value": 176160768,
 			"tolerance": 0.03,
-			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
+			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth.",
+			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
 		},
 		"peak_rss_bytes": {
 			"value": 818151424,

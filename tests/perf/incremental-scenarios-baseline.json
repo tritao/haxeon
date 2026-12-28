@@ -42,7 +42,7 @@
 			"why": "The C files whose content a one-file body edit of the program as C changes, added and removed ones too: the edited module's and build_id.c, which holds the build's id. Each one more is a file the C compiler compiles again on every edit, so there is no slack."
 		},
 		"hlc_body_edit_allocated_bytes": {
-			"value": 220543456,
+			"value": 103604512,
 			"tolerance": 0.03,
 			"why": "What the server allocates for that edit (its worker allocations), which emits the C of the whole program and writes what changed. Deterministic to about half a percent."
 		},
@@ -57,7 +57,7 @@
 			"why": "The edited function and what is typed with it: the target does not widen an edit. Deterministic."
 		},
 		"wasm_gc_body_edit_allocated_bytes": {
-			"value": 517290472,
+			"value": 224235904,
 			"tolerance": 0.03,
 			"why": "What the server allocates for a one-file body edit of the program as a Wasm-GC module (its worker allocations). Deterministic to about half a percent."
 		},
