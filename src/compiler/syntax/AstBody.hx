@@ -1679,12 +1679,11 @@ final class AstBodyBuilder {
 			|| switchExprCases != null || lambdas != null) ? new AstBodyCold(types, temporaries, catches, switchCases,
 			switchExprCases, lambdas) : null;
 
-		var outStrings = scratchStrings.length == 0 ? AstBody.EMPTY_STRINGS : scratchStrings;
-		var outFloats = scratchFloats.length == 0 ? AstBody.EMPTY_FLOATS : scratchFloats;
-		if (scratchStrings.length > 0)
-			scratchStrings = [];
-		if (scratchFloats.length > 0)
-			scratchFloats = [];
+		// Copies of the exact length: the lists they are gathered in grow by doubling, once for every body the builder makes.
+		var outStrings = scratchStrings.length == 0 ? AstBody.EMPTY_STRINGS : scratchStrings.copy();
+		var outFloats = scratchFloats.length == 0 ? AstBody.EMPTY_FLOATS : scratchFloats.copy();
+		scratchStrings.truncate(0);
+		scratchFloats.truncate(0);
 		types = null;
 		temporaries = null;
 		catches = null;

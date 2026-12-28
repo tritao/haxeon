@@ -84,6 +84,9 @@ private class ScopeDefinitions {
 	var first:Null<LocalBinding> = null;
 	var valueList:Null<Array<LocalBinding>> = null;
 
+	/** An empty list for `valueList` (`reset`). */
+	var spareList:Null<Array<LocalBinding>> = null;
+
 	var byName:Null<Map<String, LocalBinding>> = null;
 
 	/** The first value defined with each local. */
@@ -138,6 +141,19 @@ private class ScopeDefinitions {
 		return null;
 	}
 
+	/** Forgets every value, for another scope's. */
+	public function reset():Void {
+		first = null;
+		var list = valueList;
+		if (list != null) {
+			list.truncate(0);
+			spareList = list;
+			valueList = null;
+		}
+		byName = null;
+		byLocal = null;
+	}
+
 	/** Adds `value`, whose name this scope does not define yet. */
 	public function add(value:LocalBinding):Void {
 		var list = valueList;
@@ -147,7 +163,15 @@ private class ScopeDefinitions {
 				first = value;
 				return;
 			}
-			valueList = [single, value];
+			list = spareList;
+			if (list == null)
+				list = [single, value];
+			else {
+				spareList = null;
+				list.push(single);
+				list.push(value);
+			}
+			valueList = list;
 			first = null;
 			return;
 		}
@@ -198,7 +222,27 @@ private class ScopeAssigned {
 	var values:Null<Array<Bool>> = null;
 	var map:Null<Map<TypedLocal, Bool>> = null;
 
+	/** Empty lists for `locals` and `values` (`reset`). */
+	var spareLocals:Null<Array<TypedLocal>> = null;
+	var spareValues:Null<Array<Bool>> = null;
+
 	public function new() {}
+
+	/** Forgets every local, for another scope's. */
+	public function reset():Void {
+		local0 = null;
+		value0 = false;
+		var list = locals, flags = values;
+		if (list != null && flags != null) {
+			list.truncate(0);
+			flags.truncate(0);
+			spareLocals = list;
+			spareValues = flags;
+		}
+		locals = null;
+		values = null;
+		map = null;
+	}
 
 	public function set(local:TypedLocal, value:Bool):Void {
 		var m = map;
@@ -214,8 +258,21 @@ private class ScopeAssigned {
 				value0 = value;
 				return;
 			}
-			locals = [first, local];
-			values = [value0, value];
+			var flags = spareValues;
+			list = spareLocals;
+			if (list == null || flags == null) {
+				locals = [first, local];
+				values = [value0, value];
+			} else {
+				spareLocals = null;
+				spareValues = null;
+				list.push(first);
+				list.push(local);
+				flags.push(value0);
+				flags.push(value);
+				locals = list;
+				values = flags;
+			}
 			local0 = null;
 			return;
 		}
@@ -335,14 +392,17 @@ typedef LoopLocals = {
 }
 
 class Scope {
-	final parent:Null<Scope>;
+	var parent:Null<Scope>;
 	final facts:FlowFacts;
 
 	/** The places the function's flow facts name, shared by every scope of it (`FlowPlaces`). */
-	public final places:FlowPlaces;
+	public var places(default, null):FlowPlaces;
+
+	/** A recycled scope's own places, emptied, for when it is a function's outermost scope again. */
+	var sparePlaces:Null<FlowPlaces> = null;
 
 	/** The outermost scope of the function or lambda, which holds its bindings by declaration (`bindingOf`); null on the root itself. */
-	final rootScope:Null<Scope>;
+	var rootScope:Null<Scope>;
 
 	inline function root():Scope
 		return rootScope == null ? this : rootScope;
@@ -364,7 +424,7 @@ class Scope {
 	 * and body read the first pattern's bindings (`SwitchCaseTyper`), so its own are not entered by declaration.
 	 */
 	public static function alternative(outer:Scope):Scope {
-		var scope = new Scope(outer);
+		var scope = open(outer);
 		scope.entersBindings = false;
 		return scope;
 	}
@@ -381,10 +441,20 @@ class Scope {
 	var captured:Null<ScopeCaptures> = null;
 	var mapKeySources:Null<Map<TypedLocal, compiler.types.TypedBody.TypedExprId>> = null;
 
+	/** Emptied records for the next scope this is reused for (`recycle`). */
+	var spareDefinitions:Null<ScopeDefinitions> = null;
+
+	var spareAssigned:Null<ScopeAssigned> = null;
+	var spareByDeclaration:Null<Map<Int, LocalBinding>> = null;
+
 	function ownDefinitions():ScopeDefinitions {
 		var current = definitions;
 		if (current == null) {
-			current = new ScopeDefinitions();
+			current = spareDefinitions;
+			if (current == null)
+				current = new ScopeDefinitions();
+			else
+				spareDefinitions = null;
 			definitions = current;
 		}
 		return current;
@@ -393,7 +463,11 @@ class Scope {
 	function ownAssigned():ScopeAssigned {
 		var current = assigned;
 		if (current == null) {
-			current = new ScopeAssigned();
+			current = spareAssigned;
+			if (current == null)
+				current = new ScopeAssigned();
+			else
+				spareAssigned = null;
 			assigned = current;
 		}
 		return current;
@@ -413,6 +487,81 @@ class Scope {
 		places = parent == null ? new FlowPlaces() : parent.places;
 		facts = new FlowFacts(parent == null ? null : parent.facts);
 		rootScope = parent == null ? null : parent.root();
+	}
+
+	/**
+	 * A scope below `parent`, or a function's outermost: one an earlier function is done with while the thread types a body that
+	 * lends its scopes (`ScopePool`), else a new one. What may keep a scope past its function makes it with `new`.
+	 */
+	public static function open(?parent:Scope):Scope {
+		var pooled = ScopePool.worker().take();
+		if (pooled == null)
+			return new Scope(parent);
+		pooled.reuse(parent);
+		return pooled;
+	}
+
+	/** Makes this, recycled, what `new Scope(parent)` is. */
+	function reuse(parent:Null<Scope>):Void {
+		this.parent = parent;
+		if (parent == null) {
+			var own = sparePlaces;
+			if (own != null) {
+				places = own;
+				sparePlaces = null;
+			} else
+				places = new FlowPlaces();
+			rootScope = null;
+			facts.reuse(null);
+		} else {
+			places = parent.places;
+			rootScope = parent.root();
+			facts.reuse(parent.facts);
+		}
+	}
+
+	/** The places of a scope between functions, which has none of its own to name. */
+	@:processWide("stands in for the places of recycled scopes, which nothing reads or writes until they are reused")
+	static final NO_PLACES = new FlowPlaces();
+
+	/**
+	 * Makes this, which nothing refers to any more, empty for `open`. It keeps its emptied records, and refers to nothing of the
+	 * function it was in.
+	 */
+	@:allow(compiler.types.analysis.ScopePool)
+	function recycle():Void {
+		var defined = definitions;
+		if (defined != null) {
+			defined.reset();
+			spareDefinitions = defined;
+			definitions = null;
+		}
+		var written = assigned;
+		if (written != null) {
+			written.reset();
+			spareAssigned = written;
+			assigned = null;
+		}
+		var declared = byDeclaration;
+		if (declared != null) {
+			declared.clear();
+			spareByDeclaration = declared;
+			byDeclaration = null;
+		}
+		if (rootScope == null && places != NO_PLACES) {
+			places.reset();
+			sparePlaces = places;
+		}
+		places = NO_PLACES;
+		facts.recycle();
+		parent = null;
+		rootScope = null;
+		receiver = null;
+		entersBindings = true;
+		nextLocalId = 0;
+		captured = null;
+		mapKeySources = null;
+		privacy = null;
 	}
 
 	/** The receiver (`this`) as this scope sees it, or null outside a method. */
@@ -685,7 +834,11 @@ class Scope {
 		if (entersBindings) {
 			var r = root(), table = r.byDeclaration;
 			if (table == null) {
-				table = [];
+				table = r.spareByDeclaration;
+				if (table == null)
+					table = [];
+				else
+					r.spareByDeclaration = null;
 				r.byDeclaration = table;
 			}
 			table.set(value.declaration, value);

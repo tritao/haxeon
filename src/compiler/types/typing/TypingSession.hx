@@ -1906,6 +1906,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			type:CompilerType, span:compiler.core.Source.SourceSpan,
 			@:escaping makeId:(compiler.types.TypedBody.TypedBodyBuilder, Array<CompilerType>,
 		Array<compiler.types.TypedBody.TypedExprId>) -> compiler.types.TypedBody.TypedExprId):compiler.types.TypedBody.TypedExprId {
+		// What makes the code, later, may read a scope of the body.
+		compiler.types.analysis.ScopePool.worker().keep();
 		var decision = new compiler.types.TypedAst.ParameterDecision(types, currentContext, shape, makeId),
 			viewId = compiler.types.TypedAst.ParameterDecision.viewId(b, shape, valueIds, type, span);
 		return b.emitParameterOperationIds(Represented(decision), b.commitExprIds([viewId]), 1, type, span);

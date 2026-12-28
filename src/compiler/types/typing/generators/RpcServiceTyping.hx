@@ -75,7 +75,7 @@ class RpcServiceTyping {
 		var b = body.activeBuilder,
 			receiverType = b.exprTypeAt(receiverId),
 			connection = session.temporary("$rpc:connection"),
-			inner = new Scope(scope),
+			inner = Scope.open(scope),
 			binding = inner.define(connection.name, receiverType, span, true, null, false, null, connection);
 		body.bindCell(binding, receiverType);
 		var connectionValue = TemporaryVariable(connection, span),
@@ -187,7 +187,7 @@ class RpcServiceTyping {
 		}
 		var typedId = body.typeExpressionId(AnnotatedExpression(PrivateAccess, BlockExpression([
 			TemporaryDeclaration(implementation, NamedType(owner), arguments.syntax(0), span)
-		], ArrayLiteral(methods, span), span), span), new Scope(scope));
+		], ArrayLiteral(methods, span), span), span), Scope.open(scope));
 		session.invalidateUnknownCall(scope);
 		return typedId;
 	}

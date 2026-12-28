@@ -100,6 +100,8 @@ class ClosureTyper {
 				type:CompilerType,
 				span:SourceSpan
 			} {
+		// The lambda, and its variants typed later, keep the scope they are made in.
+		compiler.types.analysis.ScopePool.worker().keep();
 		var lambdaSubstitutions = variantSubstitutions
 			?? (generic == null ? outerContext.typeSubstitutions : generic.own);
 		var elaborationMark = generic == null ? null : session.closureConversion.mark(),

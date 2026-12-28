@@ -396,12 +396,12 @@ final class TypedBody {
 	public var strings:Array<String>;
 	public var locals:Array<TypedLocal>;
 	public var types:Array<CompilerType>;
-	public var files:Array<SourceFile>;
+	public var files:ReadOnlyArray<SourceFile>;
 	public var cold:Null<TypedBodyCold>;
 
 	public function new(bytes:ByteColumn, ints:IntColumn, exprCount:Int, stmtBase:Int, poolBase:Int, rootStart:Int,
 			rootCount:Int, floats:Array<Float>, strings:Array<String>, locals:Array<TypedLocal>,
-			types:Array<CompilerType>, files:Array<SourceFile>, cold:Null<TypedBodyCold>) {
+			types:Array<CompilerType>, files:ReadOnlyArray<SourceFile>, cold:Null<TypedBodyCold>) {
 		this.bytes = bytes;
 		this.ints = ints;
 		this.exprCount = exprCount;
@@ -1559,7 +1559,16 @@ final class TypedBodyBuilder {
 	final scratchLocals:Array<TypedLocal> = [];
 	final scratchTypes:Array<CompilerType> = [];
 	final scratchFiles:Array<SourceFile> = [];
+
+	/**
+	 * The pool of the last body all in one file, or of the body this one is made from, which the next body in that file shares:
+	 * nothing writes a finished body's files.
+	 */
+	public var soleFile:ReadOnlyArray<SourceFile> = EMPTY_FILES;
 	static inline final SCALAR_TYPE_SLOTS = 19;
+
+	/** How many of the last entries `internType` looks for a type without a key in. */
+	static inline final RECENT_TYPES = 16;
 
 	final scalarTypeIds:Array<Int> = [for (_ in 0...SCALAR_TYPE_SLOTS) -1];
 	final classTypeMap:Map<Int, Int> = [];
@@ -1925,11 +1934,22 @@ final class TypedBodyBuilder {
 			scratchStrings.length == 0 ? EMPTY_STRINGS : scratchStrings.copy(),
 			scratchLocals.length == 0 ? EMPTY_LOCALS : scratchLocals.copy(),
 			scratchTypes.length == 0 ? EMPTY_TYPES : scratchTypes.copy(),
-			scratchFiles.length == 0 ? EMPTY_FILES : scratchFiles.copy(), coldData);
+			finishedFiles(), coldData);
 
 		stmtStack.truncate(0);
 		detachPools();
 		return body;
+	}
+
+	/** The files of the body being finished, as it keeps them (`soleFile`). */
+	function finishedFiles():ReadOnlyArray<SourceFile> {
+		if (scratchFiles.length == 0)
+			return EMPTY_FILES;
+		if (scratchFiles.length > 1)
+			return scratchFiles.copy();
+		if (soleFile.length != 1 || soleFile[0] != scratchFiles[0])
+			soleFile = [scratchFiles[0]];
+		return soleFile;
 	}
 
 	function detachPools():Void {
@@ -2065,6 +2085,27 @@ final class TypedBodyBuilder {
 			default: -1;
 		};
 
+	/**
+	 * Whether `left` and `right` are one type because they are made of the same parts: the same lists of arguments or fields, by
+	 * identity. Two equal types made apart may not be, as comparing what is in their lists would cost more than an entry.
+	 */
+	static function sameParts(left:CompilerType, right:CompilerType):Bool
+		return switch [left, right] {
+			case [TInt, TInt], [TFloat, TFloat], [TBool, TBool], [TString, TString], [TVoid, TVoid], [
+				TDynamic,
+				TDynamic
+			]: true;
+			case [TNullable(a), TNullable(b)], [TArray(a), TArray(b)], [TIterator(a), TIterator(b)]: sameParts(a, b);
+			case [TMap(a, c), TMap(b, d)]: sameParts(a, b) && sameParts(c, d);
+			case [TInstance(a, c, e),
+				TInstance(b, d, f)]: a == b && c == d && (e == f || (e.length == 0 && f.length == 0));
+			case [TFunction(a, c, e), TFunction(b, d, f)]: a == b && e == f && sameParts(c, d);
+			case [TAnonymous(a, c), TAnonymous(b, d)]: c == d && a == b;
+			case [TTypeParameter(a, c), TTypeParameter(b, d)]: a == b && c == d;
+			case [TMonomorph(a), TMonomorph(b)]: a == b;
+			default: false;
+		};
+
 	function internType(type:CompilerType):Int {
 		var slot = switch type {
 			case TInt: 0;
@@ -2124,7 +2165,11 @@ final class TypedBodyBuilder {
 			}
 			return id;
 		}
-		var id = scratchTypes.length;
+		// A type with arguments or a structure: one made of the same parts again, as reads of one local have, is the same entry.
+		var id = scratchTypes.length, last = id > RECENT_TYPES ? id - RECENT_TYPES : 0, at = id;
+		while (--at >= last)
+			if (sameParts(scratchTypes[at], type))
+				return at;
 		scratchTypes.push(CompilerTypes.canonical(type));
 		return id;
 	}

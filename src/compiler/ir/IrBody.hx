@@ -726,8 +726,11 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	/** Whether the block has room past the entries of its columns, which a packed form (`IrPackedBody`) would drop. */
 	function hasRoom():Bool
-		return length
-			!= rowDataLength + operandPoolLength + intsLength + blocksLength + valuesLength + argumentIdsLength
+		return length != usedWords();
+
+	/** How many words the entries of the columns take. */
+	inline function usedWords():Int
+		return rowDataLength + operandPoolLength + intsLength + blocksLength + valuesLength + argumentIdsLength
 			+ bindingsLength + AtomicSlab.intSlotsForBytes(opcodesLength);
 
 	inline function hasEntries():Bool
@@ -741,10 +744,11 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	/**
 	 * Moves every column to a new block with room for the given entries in each, at least its length, giving the block it had
 	 * to the worker for reuse or back to the collector when it was the body's alone. A draft's blocks are its builder's,
-	 * which keeps the new one for the next draft.
+	 * which keeps the new one for the next draft. A body `growing` takes any spare block of the worker's that fits, one `settling`
+	 * only one with little room past the entries (`sparesLittle`).
 	 */
 	function relayOut(rowData:Int, operandPool:Int, ints:Int, blocks:Int, values:Int, argumentIds:Int, bindings:Int,
-			opcodes:Int, growing:Bool = false):Void {
+			opcodes:Int, growing:Bool = false, settling:Bool = false):Void {
 		var old = currentBlock(),
 			oldSize = length,
 			owned = ownsBlock(),
@@ -756,7 +760,9 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			oldBindings = bindingsAt,
 			oldOpcodes = opcodesAt;
 		var size = layOut(rowData, operandPool, ints, blocks, values, argumentIds, bindings, opcodes);
-		var spare = growing && draftOf == null ? IrEditBlock.find(size, true) : null;
+		var spare = (growing || settling) && draftOf == null ? IrEditBlock.find(size, true) : null;
+		if (settling && spare != null && !sparesLittle(spare.words, size))
+			spare = null;
 		var block:IrBodyBlock;
 		if (spare != null) {
 			block = spare.block;
@@ -1527,12 +1533,13 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	 * This body, frozen, for holders that never edit it. Garbage left by edits costs only as long as the body lives: a body
 	 * `retained` past this compile (a session's caches) is compacted first, so what a session keeps holds only what it reads,
 	 * unless its edits left it as a compaction would (`compactedInPlace`); one the compile drops when it ends is frozen as it is.
+	 * One frozen as it is that a session may still come to keep is `exact`: a block with room to spare has no packed form.
 	 */
-	public function freeze(retained:Bool, ?builder:IrBodyBuilder):IrBody {
+	public function freeze(retained:Bool, ?builder:IrBodyBuilder, exact:Bool = false):IrBody {
 		var result = retained ? prepareForRetention(builder) : this;
 		if (!result.frozen) {
 			result.frozen = true;
-			result.repackIfGrown();
+			result.repackIfGrown(retained || exact);
 			result.shareEmptyColumns();
 		}
 		return result;
@@ -1617,11 +1624,25 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		return true;
 	}
 
-	/** Packs the columns of a frozen body whose edits left its block room to spare back into a block of their exact size. */
-	function repackIfGrown():Void {
-		if (ownsBlock() && hasRoom())
+	/**
+	 * Packs the columns of a frozen body whose edits left its block room to spare: into a block of their `exact` size when a
+	 * cache may hold the body. One the compile drops when it ends keeps a block with little room to spare (`sparesLittle`), its own
+	 * or one the worker has spare, as copying it would allocate as much again for the room of a few rows. A body no edit marked
+	 * is packed exactly, as `freeze(true)` later returns it as it is.
+	 */
+	function repackIfGrown(exact:Bool):Void {
+		if (!ownsBlock() || !hasRoom())
+			return;
+		if (exact || !edited)
 			pack();
+		else if (!sparesLittle(length, usedWords()))
+			relayOut(rowDataLength, operandPoolLength, intsLength, blocksLength, valuesLength, argumentIdsLength,
+				bindingsLength, opcodesLength, false, true);
 	}
+
+	/** Whether a block of `words` words holds columns of `used` with at most a quarter of them to spare. */
+	static inline function sparesLittle(words:Int, used:Int):Bool
+		return words - used <= (used >> 2);
 
 	/** Gives a frozen body without entries `EMPTY_BLOCK`, and empty pools the shared empty ones, so it holds nothing idle. */
 	function shareEmptyColumns():Void {
@@ -2440,15 +2461,18 @@ class IrBodyColumns {
 }
 
 /**
- * Scratch for growing bodies. Each worker keeps at most four blocks per power of two from 64 to 262,144 words (8 MiB in
- * total if every class filled with its largest), until `IrBody.releaseEditScratch`. The largest functions grow through the
- * large classes, one after another, so without them each would allocate its blocks again. Several bodies can grow before any
- * is packed. Keep the larger blocks in each class and take the smallest that fits, so a small block cannot permanently
- * prevent reuse. A slot owns its block exclusively until a growing body takes it. Packed bodies and builder drafts never
- * take a spare.
+ * Scratch for growing bodies, and the blocks edited ones settle in (`IrBody.repackIfGrown`). Each worker keeps blocks by power of
+ * two from 64 to 262,144 words: at most 16 in each class up to 16,384 words and four in each larger one (about 10 MiB in total if
+ * every class filled with its largest), until `IrBody.releaseEditScratch`. The largest functions grow through the large
+ * classes, one after another, so without them each would allocate its blocks again. A body settles only in a block with
+ * little to spare, which one of 16 mostly has and one of four often does not. Several bodies can grow before any is packed.
+ * Keep the larger blocks in each class and take the smallest that fits, so a small block cannot permanently prevent reuse. A
+ * slot owns its block exclusively until a body takes it. Bodies packed for a cache and builder drafts never take a spare.
  */
 private class IrEditBlock {
-	static inline final PER_CLASS = 4;
+	static inline final PER_SMALL_CLASS = 16;
+	static inline final PER_LARGE_CLASS = 4;
+	static inline final SMALL_CLASSES = 9;
 	static inline final CLASSES = 13;
 	static inline final FIRST = 64;
 
@@ -2466,16 +2490,23 @@ private class IrEditBlock {
 			return null;
 		var bins = spares.value;
 		if (bins == null) {
-			bins = [for (_ in 0...CLASSES * PER_CLASS) new IrEditBlock()];
+			bins = [
+				for (_ in 0...SMALL_CLASSES * PER_SMALL_CLASS + (CLASSES - SMALL_CLASSES) * PER_LARGE_CLASS)
+					new IrEditBlock()
+			];
 			spares.value = bins;
 		}
-		var start = 0, limit = FIRST;
+		var kind = 0, limit = FIRST;
 		while (limit < words) {
-			start += PER_CLASS;
+			kind++;
 			limit <<= 1;
 		}
+		var small = kind < SMALL_CLASSES,
+			start = small ? kind * PER_SMALL_CLASS : SMALL_CLASSES * PER_SMALL_CLASS
+				+ (kind - SMALL_CLASSES) * PER_LARGE_CLASS,
+			end = start + (small ? PER_SMALL_CLASS : PER_LARGE_CLASS);
 		var best:Null<IrEditBlock> = null;
-		for (index in start...start + PER_CLASS) {
+		for (index in start...end) {
 			var slot = bins[index];
 			if (taking ? slot.words < words : slot.words >= words)
 				continue;

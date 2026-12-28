@@ -1225,7 +1225,7 @@ class StatementTyper {
 		var builder = b(),
 			typedCatches:Array<TypedBodyCatch> = [],
 			catchScopes:Array<Scope> = [],
-			tryScope = new Scope(scope),
+			tryScope = Scope.open(scope),
 			exceptionalInvalidations = tryScope.trackInvalidations(),
 			span = body.stmtSpanAt(id);
 		var tryMark = builder.markStmts();
@@ -1263,7 +1263,7 @@ class StatementTyper {
 						default:
 							fail(DiagnosticCode.NATIVE_OR_CATCH, "Unsupported catch binding type", cSpan);
 					}
-					var catchScope = new Scope(scope);
+					var catchScope = Scope.open(scope);
 					catchScope.applyInvalidations(exceptionalInvalidations);
 					catchScopes.push(catchScope);
 					var caught = catchScope.define(body.strings[c.name], loweredCatchType,
@@ -1393,7 +1393,7 @@ class StatementTyper {
 		var bodyStartSrc = body.stmtArg1At(id), bodyCountSrc = body.stmtArg2At(id);
 		var span = body.stmtSpanAt(id);
 		LoopFlow.enterColumnar(session, scope, body, bodyStartSrc, bodyCountSrc, predId, null, span);
-		var builder = b(), bodyScope = new Scope(scope), context = session.currentContext;
+		var builder = b(), bodyScope = Scope.open(scope), context = session.currentContext;
 		context.loopDepth++;
 		var bodyMark = builder.markStmts();
 		bodyTyper.typeColumnarBlock(body, bodyStartSrc, bodyCountSrc, bodyScope, result);
@@ -1438,7 +1438,7 @@ class StatementTyper {
 					session.nullSafety.checkIterableId(builder, iterId);
 					LoopFlow.enterColumnar(session, scope, body, bodyStartSrc, bodyCountSrc, AstExprId.NONE, [name],
 						span);
-					var loopScope = new Scope(scope),
+					var loopScope = Scope.open(scope),
 						keyBinding = loopScope.define(name, elem, keySpan);
 					bodyTyper.bindCell(keyBinding, elem);
 					var context = session.currentContext;
@@ -1453,7 +1453,7 @@ class StatementTyper {
 					session.nullSafety.checkIterableId(builder, iterId);
 					LoopFlow.enterColumnar(session, scope, body, bodyStartSrc, bodyCountSrc, AstExprId.NONE, [name],
 						span);
-					var loopScope = new Scope(scope),
+					var loopScope = Scope.open(scope),
 						keyBinding = loopScope.define(name, elem, keySpan);
 					bodyTyper.bindCell(keyBinding, elem);
 					var context = session.currentContext;
@@ -1574,7 +1574,7 @@ class StatementTyper {
 						"For-in requires an iterable or an iterator with hasNext():Bool and next()", span);
 				item;
 		};
-		var loopScope = new Scope(scope);
+		var loopScope = Scope.open(scope);
 		var keyBinding = loopScope.define(name, element, keySpan),
 			valueBinding:Null<LocalBinding> = null;
 		bodyTyper.bindCell(keyBinding, element);
@@ -1803,7 +1803,7 @@ class StatementTyper {
 		if (caseTable != null)
 			for (i in 0...cCount) {
 				var sc = caseTable[cStart + i];
-				var caseScope = new Scope(scope),
+				var caseScope = Scope.open(scope),
 					matches = caseTyper.typePatterns(decodedPatterns[i], body.extraSpanAt(sc.span), typedSubjectId,
 						tupleTypes, constantType, scope, caseScope, sc.guardExpr != AstExprId.NONE, seenCases);
 				var typedGuardId:TypedExprId = TypedExprId.NONE;
@@ -1891,11 +1891,11 @@ class StatementTyper {
 					var nullStart = builder.commitStmts(nullMark);
 					typedCases.push({arms: [nullArm]});
 					builtCases.push(builder.makeSwitchCaseIds([nullArm], nullStart, 1));
-					caseScopes.push(new Scope(scope));
+					caseScopes.push(Scope.open(scope));
 				}
 			}
 		}
-		var defaultScope = new Scope(scope),
+		var defaultScope = Scope.open(scope),
 			defMark = builder.markStmts(),
 			continuing:Array<Scope> = [];
 		bodyTyper.typeColumnarBlock(body, body.poolAt(meta + 2), body.poolAt(meta + 3), defaultScope, result);

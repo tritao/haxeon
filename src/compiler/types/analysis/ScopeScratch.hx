@@ -6,7 +6,8 @@ import compiler.types.analysis.Scope.LoopLocals;
 /**
  * The tables questions about a `Scope` fill and are done with before they return: each thread keeps one, whatever function it types.
  * Whoever fills a table empties it when done, so between questions a scratch holds nothing of any function; none asks another
- * question that needs the same table meanwhile. A scope's own records are never here, as a deferred closure may keep the scope.
+ * question that needs the same table meanwhile. A scope's own records are never here: `ScopePool` reuses those, and only of a
+ * function that no deferred closure keeps a scope of.
  */
 class ScopeScratch {
 	@:processWide("per-thread tables of the questions about scopes, which the typing workers ask")
@@ -41,9 +42,11 @@ class ScopeScratch {
 		return current;
 	}
 
-	/** Drops the calling thread's scratch, for a host between builds. */
-	public static function release():Void
+	/** Drops the calling thread's scratch and its pool of scopes, for a host between builds. */
+	public static function release():Void {
 		threadScratch.value = null;
+		ScopePool.release();
+	}
 
 	static function emptyLoop():LoopLocals
 		return {

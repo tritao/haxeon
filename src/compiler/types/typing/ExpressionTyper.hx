@@ -920,7 +920,7 @@ class ExpressionTyper {
 			deferredDefault:Null<{id:AstExprId, scope:Scope}> = null,
 			seenCases:Map<String, Bool> = [],
 			resultType = expectedType,
-			defaultScope = new Scope(scope),
+			defaultScope = Scope.open(scope),
 			typedDefaultId:TypedExprId = TypedExprId.NONE;
 		if (defaultId != AstExprId.NONE) {
 			if (expectedType == null && isEmptyArrayLiteral(body, defaultId))
@@ -941,7 +941,7 @@ class ExpressionTyper {
 		var caseTyper = new SwitchCaseTyper(bodyTyper);
 		for (rowIndex in 0...rows.length) {
 			var row = rows[rowIndex], caseSpan = body.extraSpanAt(row.span);
-			var caseScope = new Scope(scope),
+			var caseScope = Scope.open(scope),
 				matches = caseTyper.typePatterns(patterns[rowIndex], caseSpan, typedSubjectId, tupleTypes,
 					constantType, scope, caseScope, row.guardExpr != AstExprId.NONE, seenCases);
 			var typedGuardId:TypedExprId = TypedExprId.NONE;
@@ -1011,7 +1011,7 @@ class ExpressionTyper {
 					resultId: branchResultId(b.emitThrowExprId(SwitchNullCoverage.nullAccessId(b, span), span),
 						resolvedResultType, "switch branch")
 				});
-				caseScopes.push(new Scope(scope));
+				caseScopes.push(Scope.open(scope));
 			}
 		}
 		if (typedDefaultId != TypedExprId.NONE)
@@ -1152,7 +1152,7 @@ class ExpressionTyper {
 			fail(DiagnosticCode.TYPE_CONSTRAINT, 'Cannot resolve enum "${StdlibNames.displayName(StdlibNames.RESULT)}"',
 				span);
 		var temporary = session.numberedTemporary("__haxeon_try"),
-			binding = new Scope(scope).define(temporary.name, heldType, span, true, null, false, null,
+			binding = Scope.open(scope).define(temporary.name, heldType, span, true, null, false, null,
 				temporary);
 		bodyTyper.bindCell(binding, heldType);
 		var localId = b.emitLocal(binding.local, heldType, span),

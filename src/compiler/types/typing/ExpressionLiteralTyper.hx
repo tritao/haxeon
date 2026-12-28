@@ -415,7 +415,7 @@ class ExpressionLiteralTyper {
 		var constructedId = typer.typeColumnarExpressionId(body, targetId, scope, targetExpected);
 		var constructedType = b.exprTypeAt(constructedId);
 		var held = session.numberedTemporary("__haxeon_init");
-		var blockScope = new Scope(scope);
+		var blockScope = Scope.open(scope);
 		var binding = blockScope.define(held.name, constructedType, span, true, null, false, null, held);
 		var mark = b.markStmts();
 		b.pushStmt(b.emitVarId(binding.local, constructedId, span));
@@ -459,7 +459,7 @@ class ExpressionLiteralTyper {
 				targetSpan);
 		rejectUpdatedFields(typer, body, id, type, structure);
 		var held = session.numberedTemporary("__haxeon_with"),
-			inner = new Scope(scope),
+			inner = Scope.open(scope),
 			binding = inner.define(held.name, type, span, true, null, false, null, held),
 			mark = b.markStmts();
 		if (structure == null)
@@ -759,7 +759,7 @@ class ExpressionLiteralTyper {
 		typedIterableId = BuiltinMethodCalls.iterationParameterSourceId(b, typedIterableId, scope);
 		var originalIterableId = typedIterableId,
 			walk = BuiltinMethodCalls.mapLoopSourceId(b, typedIterableId, valueName),
-			loopScope = new Scope(scope),
+			loopScope = Scope.open(scope),
 			keyType:Null<CompilerType> = null,
 			bodyExpressions = predicate == null ? [value] : [predicate, value];
 		LoopFlow.enterExpressions(session, scope, bodyExpressions, span, valueName == null ? [keyName] : [
@@ -952,7 +952,7 @@ class ExpressionLiteralTyper {
 		typedIterableId = BuiltinMethodCalls.iterationParameterSourceId(b, typedIterableId, scope);
 		var originalIterableId = typedIterableId,
 			walk = BuiltinMethodCalls.mapLoopSourceId(b, typedIterableId, valueName),
-			loopScope = new Scope(scope),
+			loopScope = Scope.open(scope),
 			itemType:Null<CompilerType> = null;
 		LoopFlow.enterExpressions(session, scope, predicate == null ? [key, value] : [predicate, key, value], span,
 			valueName == null ? [keyName] : [

@@ -27,7 +27,7 @@ The tables an arena could hold are a small part of this, because most were alrea
 
 | Site | MiB | What it is | Outcome |
 |---|---:|---|---|
-| `IrBody.relayOut` | 452 | blocks of a body that grows during edits (266), and the exact copy when it is frozen (186) | larger blocks reused without an arena: 94 less, see below |
+| `IrBody.relayOut` | 452 | blocks of a body that grows during edits (266), and the exact copy when it is frozen (186) | larger blocks reused without an arena: 94 less, see below; later [less of the copy](#scopes-frozen-blocks-and-body-pools) |
 | `IrBody.layOutFull` | 133 | a finished body's block | output |
 | `IntColumn.reserve` | 123 | builder columns and typed bodies | mostly output |
 | `NonNullBodyFlow` | 59 | non-null facts per block, tests, worklist | converted: 33 left |
@@ -160,7 +160,26 @@ This gave 92 MiB, not the 200 to 300 its sites add up to. What is reused is what
 
 Each thread has one of each. They are emptied after every use, so nothing passes from one function to the next, and a server's main thread drops
 them between builds (`CompilerSession.betweenBuilds`), as its workers end. The server's live memory was not measured. `Scope` and `FlowFacts`
-themselves, their maps and their bindings are not reused: a deferred closure keeps its scope (`LocalFunction.declaredIn`), so when one is free is not known.
+themselves were left alone here, as a deferred closure keeps its scope (`LocalFunction.declaredIn`); the next section reuses them where none does.
+
+### Scopes, frozen blocks and body pools
+
+Three changes without an arena, measured together on a self-compile of the same sources (`--target=hl`, release), the output byte for byte the same:
+
+| Threads | Allocated before | After | Peak RSS before | After |
+|---|---:|---:|---:|---:|
+| 1 | 3,721 MiB | 3,480 MiB (-6.5%) | 772 MiB | 766 MiB |
+| 8 | 4,040 MiB | 3,799 MiB (-6.0%) | 791 to 793 MiB | 778 to 784 MiB |
+
+- **Scopes.** `ScopePool` gives a function's scopes, with their maps and flow facts, to the next function of the thread. A function that types a
+  closure, or anything else that reads a scope later, keeps all of its own (`ScopePool.keep`). A thread holds at most 256 of them.
+- **Frozen blocks.** An edited body that no cache will hold keeps its block when at most a quarter of it is spare, or takes a spare block of the worker's
+  that fits as well, and is copied to the exact size only otherwise. Half instead of a quarter allocated 46 MiB less but held about 16 MB more. A body
+  a session may keep is still exact, as one with room has no packed form (`IrPackedBody`). `live_bytes_ir` at the end of the IR stages is 2 to 6 MB higher
+  (250 to 254 before, 255 to 256 after; it varies by a few between runs), and `live_bytes_tables` is the same, 175.3.
+- **Body pools.** The nodes of `AstBody` and `TypedBody` already named types and strings by ids into pools of the body. What was left was around
+  the pools: a pool list copied with room to grow, a list of one file for each body, a type entered again beside an equal one, and a new block for each
+  body `ColumnarPatcher` patches. This gave about 54 MiB.
 
 ### A cheaper view
 
@@ -258,4 +277,5 @@ Part of the way is done: `AstBody` and `TypedBody` already hold their nodes in i
 - **What stands in the way.** A view may not be kept in a field, so a body would hold its arena and offsets and make views as it is read, at
   the access cost above. Bodies also outlive their function: they pass between threads, and a compile server keeps them for the next
   build. Each body kept would be copied out, or its arena kept whole.
-- **First step.** Replace the per-node type and string lists with ids and measure that alone. Move the columns only if they still rank.
+- **First step.** Done: the nodes already held ids, and what the pools around them wasted [is gone](#scopes-frozen-blocks-and-body-pools), about 54 MiB.
+  What the builders still allocate is mostly the finished columns, which outlive the function.

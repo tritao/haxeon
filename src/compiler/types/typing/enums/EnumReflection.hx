@@ -45,7 +45,7 @@ class EnumReflection {
 			b.pushStmt(b.emitExpressionStmtId(valueId, span));
 			return b.emitBlockSince(stmtMark, name(0), TString, span);
 		}
-		var inner = new Scope(scope),
+		var inner = Scope.open(scope),
 			index = bindId(bodyTyper, b, inner, "__haxeon_enum_index" + span.start, b.emitEnumIndexId(valueId, span),
 				TInt, span);
 		b.pushStmt(index.statement);
@@ -58,7 +58,7 @@ class EnumReflection {
 		var b = bodyTyper.activeBuilder,
 			enumDecl = declaration(session, type),
 			result = TArray(TDynamic),
-			inner = new Scope(scope),
+			inner = Scope.open(scope),
 			held = bindId(bodyTyper, b, inner, "__haxeon_enum_value" + span.start, valueId, type, span),
 			stmtMark = b.markStmts();
 		b.pushStmt(held.statement);

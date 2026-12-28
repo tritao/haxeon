@@ -2463,7 +2463,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (body == null) {
 			var own = fn.body;
 			if (!own.frozen)
-				own.freeze(false);
+				own.freeze(false, null, memoizes);
 			return fn;
 		}
 		return IrFunction.ofBody(body.freeze(memoizes, scratch.bodyBuilder), fn);

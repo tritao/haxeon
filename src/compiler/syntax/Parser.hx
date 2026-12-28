@@ -199,14 +199,31 @@ abstract ParserTokens(TokenTable) to TokenTable {
 /** Scratch columns for successive, non-overlapping parses. A finished body owns its columns and source locations. */
 @:allow(compiler.syntax.Parser)
 class ParserScratch {
-	final bodies = new AstBodyBuilder();
-	final standalone = new AstBodyBuilder();
+	// Each made when first asked for: the parser of an interpolated expression writes in the builder of the body around it.
+	var madeBodies:Null<AstBodyBuilder> = null;
+	var madeStandalone:Null<AstBodyBuilder> = null;
 
 	public function new() {}
 
+	function bodies():AstBodyBuilder {
+		var made = madeBodies;
+		if (made == null)
+			made = madeBodies = new AstBodyBuilder();
+		return made;
+	}
+
+	function standalone():AstBodyBuilder {
+		var made = madeStandalone;
+		if (made == null)
+			made = madeStandalone = new AstBodyBuilder();
+		return made;
+	}
+
 	function reset():Void {
-		bodies.reset();
-		standalone.reset();
+		if (madeBodies != null)
+			madeBodies.reset();
+		if (madeStandalone != null)
+			madeStandalone.reset();
 	}
 }
 
@@ -232,8 +249,9 @@ class Parser {
 
 	final tokens:TokenTable;
 	final embedded:Null<compiler.core.EmbeddedText>;
-	final bodyBuilder:AstBodyBuilder;
-	final standaloneBuilder:AstBodyBuilder;
+	final builders:ParserScratch;
+	var bodyBuilder(get, never):AstBodyBuilder;
+	var standaloneBuilder(get, never):AstBodyBuilder;
 	var activeBuilder:AstBodyBuilder;
 	final stmtStack:Array<AstStmtId> = [];
 	final exprStack:Array<AstExprId> = [];
@@ -303,17 +321,22 @@ class Parser {
 
 	var recoveryDiagnostics:Array<compiler.core.Diagnostic> = [];
 
+	inline function get_bodyBuilder():AstBodyBuilder
+		return builders.bodies();
+
+	inline function get_standaloneBuilder():AstBodyBuilder
+		return builders.standalone();
+
 	public function new(tokens:ParserTokens, ?embedded:compiler.core.EmbeddedText, ?inactive:Array<Int>,
-			?scratch:ParserScratch) {
+			?scratch:ParserScratch, ?activeBuilder:AstBodyBuilder) {
 		var buffers = scratch ?? new ParserScratch();
 		if (scratch != null)
 			buffers.reset();
-		bodyBuilder = buffers.bodies;
-		standaloneBuilder = buffers.standalone;
+		builders = buffers;
 		this.tokens = tokens;
 		this.embedded = embedded;
 		this.inactive = inactive ?? [];
-		this.activeBuilder = standaloneBuilder;
+		this.activeBuilder = activeBuilder ?? buffers.standalone();
 		tokenCount = this.tokens.length;
 	}
 
@@ -6604,8 +6627,7 @@ class Parser {
 		// The expression's tokens, at their places in the outer file.
 		var interpolationFile = new compiler.core.Source.SourceFile(outer.file.path, source),
 			lexed = new Lexer(interpolationFile).tokenizeTable();
-		var parser = new Parser(lexed.moved(outer.file, outer.start + offset), embedded);
-		parser.activeBuilder = activeBuilder;
+		var parser = new Parser(lexed.moved(outer.file, outer.start + offset), embedded, null, null, activeBuilder);
 		parser.lambdaMember = lambdaMember;
 		parser.lambdaCounts = lambdaCounts;
 		parser.temporaries = temporaries;

@@ -37,6 +37,7 @@ import compiler.types.analysis.ScopedSpans;
 import compiler.types.analysis.MapEscapeAnalysis;
 import compiler.types.analysis.ControlFlow;
 import compiler.types.analysis.Scope;
+import compiler.types.analysis.ScopePool;
 import compiler.semantic.SemanticProgram.SemanticMethodInfo;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
@@ -415,12 +416,15 @@ class BodyTyper implements BodyTyping {
 			declarations = session.declarations,
 			enclosingFunction = declarations.typingFunction;
 		declarations.typingFunction = name;
+		var pool = ScopePool.worker(), around = pool.begin();
 		try {
 			var typed = typeFunctionBody(fn, owner, isStatic, substitutions, specializedName, abstractReceiver,
 				physicalOwner, ownerTypeArguments, inference);
+			pool.end(around);
 			declarations.typingFunction = enclosingFunction;
 			return typed;
 		} catch (error:haxe.Exception) {
+			pool.abandon(around);
 			declarations.typingFunction = enclosingFunction;
 			// The editor indexes what the body's statements that type give (`TypingSession.typePartialBodies`): a declared body, as
 			// a specialization's is its generic function's. An unannotated one reads the signature the table settled then.
@@ -696,7 +700,7 @@ class BodyTyper implements BodyTyping {
 		if (!compiler.core.Maps.isEmpty(lexicalStorage.exceptionCells))
 			for (binding => name in lexicalStorage.exceptionCells)
 				context.storage.request(binding, '$' + 'cell:' + context.name + ':' + name, ExceptionEdge);
-		var scope = new Scope();
+		var scope = Scope.open();
 		scope.setMapPrivacy(MapEscapeAnalysis.fromResolution(resolution, fn.arguments));
 		context.scope = scope;
 		var isConstructor = owner != null && session.hasClass(owner) && fn.name == "new";
@@ -956,6 +960,7 @@ class BodyTyper implements BodyTyping {
 			receiver:Null<CompilerType> = null,
 			given:Null<{substitutions:Map<String, CompilerType>, receiver:Null<CompilerType>}> = null;
 		partialBody = false;
+		var pool = ScopePool.worker(), around = pool.suspend();
 		try {
 			given = terms();
 			substitutions = given.substitutions;
@@ -1007,6 +1012,7 @@ class BodyTyper implements BodyTyping {
 					scopedParameters: opened.scopedParameters
 				};
 			});
+			pool.resume(around);
 			var made = session.endGenericBody(begun);
 			return new GenericBody(name, fn, owner, isStatic, receiver, substitutions, made.reads, {
 				arguments: typed.arguments,
@@ -1021,6 +1027,7 @@ class BodyTyper implements BodyTyping {
 				scopedParameters: typed.scopedParameters
 			}, null);
 		} catch (error:CompileError) {
+			pool.resume(around);
 			// What it read before it failed is read by what fails with it, as an edit there may fix it.
 			session.rewind(typing);
 			var made = session.endGenericBody(begun);
@@ -1033,6 +1040,9 @@ class BodyTyper implements BodyTyping {
 					owner, isStatic, () -> captured))));
 			}
 			return new GenericBody(name, fn, owner, isStatic, receiver, substitutions, made.reads, null, error);
+		} catch (error:haxe.Exception) {
+			pool.resume(around);
+			throw error;
 		}
 	}
 
@@ -1864,7 +1874,7 @@ class BodyTyper implements BodyTyping {
 				var b = activeBuilder, start = body.stmtArg0At(stmtId), count = body.stmtArg1At(stmtId);
 				validateDeferredBlock(body, start, count, 0);
 				var mark = b.markStmts();
-				typeColumnarBlock(body, start, count, new Scope(scope), result);
+				typeColumnarBlock(body, start, count, Scope.open(scope), result);
 				var typedCount = b.stmtStack.length - mark;
 				var typedStart = b.commitStmts(mark);
 				b.pushStmt(b.emitDefer(typedStart, typedCount, body.stmtSpanAt(stmtId), false));
@@ -1950,7 +1960,7 @@ class BodyTyper implements BodyTyping {
 			default: [call];
 		};
 		var mark = b.markStmts();
-		typeBuiltStatements(cleanup, new Scope(scope), result);
+		typeBuiltStatements(cleanup, Scope.open(scope), result);
 		var count = b.stmtStack.length - mark;
 		var start = b.commitStmts(mark);
 		b.pushStmt(b.emitDefer(start, count, span, true));
@@ -2102,14 +2112,14 @@ class BodyTyper implements BodyTyping {
 			case KVariable:
 				var name = body.strings[body.exprArg0At(cur)];
 				if (name.indexOf(".") >= 0) {
-					var trial = typeColumnarExpressionId(body, id, new Scope(scope));
+					var trial = typeColumnarExpressionId(body, id, Scope.open(scope));
 					activeBuilder.exprTypeAt(trial);
 				} else {
 					var local = referenceBinding(name, body.exprSpanAt(cur), name, scope);
 					local == null ? null : scope.typeOf(local);
 				}
 			case KMember:
-				var trial = typeColumnarExpressionId(body, id, new Scope(scope));
+				var trial = typeColumnarExpressionId(body, id, Scope.open(scope));
 				activeBuilder.exprTypeAt(trial);
 			case KCast:
 				var typeId = body.exprArg1At(cur);
@@ -2337,7 +2347,7 @@ class BodyTyper implements BodyTyping {
 			if (hardExpected.match(TVoid)) {
 				var mark = b.markStmts();
 				typeBuiltStatements(discardResult(body.decodeBlock(stmtsStartSrc, stmtsCountSrc), resultName),
-					new Scope(scope), context.expectedReturnType);
+					Scope.open(scope), context.expectedReturnType);
 				var count = b.stmtStack.length - mark;
 				var start = b.commitStmts(mark);
 				return b.emitBlockExpr(start, count, b.emitVoidLiteral(TVoid, span), TVoid, span);
@@ -2346,7 +2356,7 @@ class BodyTyper implements BodyTyping {
 			if (!locals.exists(resultName))
 				locals.set(resultName, hardExpected);
 		}
-		var blockScope = new Scope(scope);
+		var blockScope = Scope.open(scope);
 		var mark = b.markStmts();
 		typeColumnarBlock(body, stmtsStartSrc, stmtsCountSrc, blockScope, context.expectedReturnType);
 		var count = b.stmtStack.length - mark;

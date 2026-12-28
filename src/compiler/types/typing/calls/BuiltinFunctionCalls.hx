@@ -243,7 +243,7 @@ class BuiltinFunctionCalls {
 				DiagnosticCode.ASSIGNMENT_OR_BINDING),
 			decoder = codecName(valueType, span, codecFormat, false);
 		// The generated decoder throws a `WireFailure`, which `WireFailure.settle` returns as the `Err`.
-		var inner = new Scope(scope), stmtMark = b.markStmts();
+		var inner = Scope.open(scope), stmtMark = b.markStmts();
 		function hold(tempName:String, heldId:TypedExprId):AstExpression {
 			var heldType = b.exprTypeAt(heldId),
 				temporary = session.numberedTemporary(tempName),
@@ -323,7 +323,7 @@ class BuiltinFunctionCalls {
 				case TInstance(NominalKind.Class, methodOwner, [request, response]) if (methodOwner.name == owner):
 					var id = bodyTyper.coerceArgumentId(bodyTyper.typeArgumentId(arguments, 0, scope, TInt), TInt, name,
 						1);
-					var constructorArgumentIds = [id], inner = new Scope(scope), stmtMark = b.markStmts();
+					var constructorArgumentIds = [id], inner = Scope.open(scope), stmtMark = b.markStmts();
 					for (type in [request, response]) {
 						var keyed = session.helperType(type);
 						constructorArgumentIds.push(b.emitFunctionRef(codecName(keyed, span, MessagePack, true),

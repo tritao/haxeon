@@ -250,6 +250,19 @@ final class FlowPlaces {
 
 	public function new() {}
 
+	/** Forgets every place, for another function's. */
+	public function reset():Void {
+		clear(bindings);
+		clear(locals);
+		captured = null;
+		statics = null;
+		asyncFacts = null;
+	}
+
+	static inline function clear(table:Null<Map<TypedLocal, FlowPlace>>):Void
+		if (table != null && !compiler.core.Maps.isEmpty(table))
+			table.clear();
+
 	/** Whether `slot` is a local of the `async` body whose states this function runs, which no closure writes. */
 	public function ownsSlot(slot:TypedLocal):Bool {
 		var written = slot.asyncSlot, facts = asyncFacts;

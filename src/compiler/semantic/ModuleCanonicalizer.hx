@@ -30,6 +30,44 @@ private final class CanonicalChanges {
 	public inline function new() {}
 }
 
+#if haxeon
+/**
+ * The block a thread's patchers write in, one after another. A body's references are appended as they are found, so a block of
+ * the body's own would move as it grows and keep room to spare: it is copied out once, at its exact size (`ColumnarPatcher.finish`).
+ */
+private final class PatchScratch {
+	@:processWide("per-thread block for the canonicalizing workers to patch bodies in")
+	static final threadScratch = new sys.thread.Tls<Null<PatchScratch>>();
+
+	/** The most words kept for the next body: a larger block is freed. */
+	static inline final KEEP = 65536;
+
+	public var slab:AtomicSlab = AtomicSlab.nullSlab();
+	public var words = 0;
+
+	function new() {}
+
+	public static function worker():PatchScratch {
+		var current = threadScratch.value;
+		if (current == null) {
+			current = new PatchScratch();
+			threadScratch.value = current;
+		}
+		return current;
+	}
+
+	/** Gives back a block of `size` words for the next patcher, or frees it when one is kept already or it is large. */
+	public function give(block:AtomicSlab, size:Int):Void {
+		if (!slab.isNull() || size > KEEP)
+			block.free();
+		else {
+			slab = block;
+			words = size;
+		}
+	}
+}
+#end
+
 /**
  * Copy-on-write patcher for columnar `AstBody` canonicalization.
  * Shares `spans`, `floats`, and unchanged cold tables with the source body, cloning `bytes`/`ints`/`strings`/`types`
@@ -57,12 +95,19 @@ private final class ColumnarPatcher {
 	public function ensureColumns():Void {
 		#if haxeon
 		if (slab.isNull()) {
-			var end = body.slabIntsEnd;
-			slab = AtomicSlab.alloc(end * 4);
+			var end = body.slabIntsEnd, scratch = PatchScratch.worker();
+			if (scratch.words >= end && !scratch.slab.isNull()) {
+				slab = scratch.slab;
+				slabIntCap = scratch.words;
+				scratch.slab = AtomicSlab.nullSlab();
+				scratch.words = 0;
+			} else {
+				slabIntCap = end + (end >> 1) + 64;
+				slab = AtomicSlab.alloc(slabIntCap * 4);
+			}
 			if (end > 0)
 				slab.copyFrom(0, body.columns(), 0, end * 4);
 			slabIntsEnd = end;
-			slabIntCap = end;
 		}
 		#else
 		if (ints == null) {
@@ -237,7 +282,9 @@ private final class ColumnarPatcher {
 
 	public function release():Void {
 		#if haxeon
-		slab = slab.freeIfNonNull();
+		if (!slab.isNull())
+			PatchScratch.worker().give(slab, slabIntCap);
+		slab = AtomicSlab.nullSlab();
 		slabIntsEnd = 0;
 		slabIntCap = 0;
 		#else
@@ -272,11 +319,9 @@ private final class ColumnarPatcher {
 				lambdas != null ? lambdas : (origCold == null ? null : origCold.lambdas));
 		};
 		#if haxeon
-		var outSlab = slab;
-		var outEnd = slabIntsEnd;
-		slab = AtomicSlab.nullSlab();
-		slabIntsEnd = 0;
-		slabIntCap = 0;
+		var outEnd = slabIntsEnd, outSlab = AtomicSlab.alloc(outEnd * 4);
+		outSlab.copyFrom(0, slab, 0, outEnd * 4);
+		release();
 		return AstBody.fromSlab(outSlab, body.spans, body.intsBase, outEnd, body.spanCount, body.exprCount,
 			body.stmtBase, body.poolBase, body.extraSpanBase, body.rootStart, body.rootCount,
 			strings != null ? strings : body.strings, body.floats, nextCold);

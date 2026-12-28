@@ -85,7 +85,7 @@ class StringConversion {
 			&& !Lambda.exists(methods,
 			method -> method.name == "toString" && !method.isStatic && method.arguments.length == 0))
 			return TypedExprId.NONE;
-		var inner = new Scope(scope);
+		var inner = Scope.open(scope);
 		function hold(name:String, heldId:TypedExprId):{
 			stmtId:compiler.types.TypedBody.TypedStmtId,
 			localId:TypedExprId,

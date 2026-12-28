@@ -566,7 +566,7 @@ class IrProgram {
 	 */
 	public function freezeBodies():Void
 		for (fn in functions)
-			fn.encodedBody().freeze(false);
+			fn.encodedBody().freeze(false, null, true);
 
 	/** A program with its own function and native lists, sharing everything else with this one. */
 	public function copy():IrProgram {

@@ -37,7 +37,7 @@ class FlowAnalysis {
 
 	public static function narrowedScopeId(scope:Scope, b:TypedBodyBuilder, condId:TypedExprId, truthy:Bool,
 			session:TypingSession):Scope {
-		var result = new Scope(scope);
+		var result = Scope.open(scope);
 		applyConditionNarrowingId(result, b, condId, truthy, session);
 		return result;
 	}

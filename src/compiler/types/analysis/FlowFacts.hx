@@ -36,6 +36,28 @@ private class FactTables {
 
 	public function new() {}
 
+	/**
+	 * Empties the tables for another branch's facts. The maps stay, which is what reusing them saves; clearing an empty one
+	 * could still allocate (`ObjectMap.clear`). What is null by meaning (`forgetsWholesale`) is null again.
+	 */
+	public function reset():Void {
+		clear(refinedTypes);
+		clear(assignmentTypes);
+		clear(stableRefinedTypes);
+		clear(invalidated);
+		clear(views);
+		clear(cleared);
+		invalidatedPrefixes = null;
+		invalidatedNamespaces = null;
+		erasedNamespaces = null;
+		erasedMentions = null;
+		invalidatedFields = null;
+	}
+
+	static inline function clear<V>(table:Null<Map<FlowPlace, V>>):Void
+		if (table != null && !Maps.isEmpty(table))
+			table.clear();
+
 	public function assignments():Map<FlowPlace, Null<CompilerType>> {
 		var table = assignmentTypes;
 		if (table == null)
@@ -86,11 +108,14 @@ private class FactTables {
 
 /** Branch-local facts about places (`FlowPlace`): a binding's value, or a place an expression reads. */
 class FlowFacts {
-	final parent:Null<FlowFacts>;
+	var parent:Null<FlowFacts>;
 	var invalidationSink:Null<FlowFacts>;
 
 	/** Most branches record no fact, so a branch's tables are made with its first one (`own`); until then it has none. */
 	var tables:Null<FactTables> = null;
+
+	/** Emptied tables for the next branch this is reused for to record its facts in (`recycle`). */
+	var spareTables:Null<FactTables> = null;
 
 	/** How many expression-place facts this branch refined: with none along its chain, no expression place resolves. */
 	var expressionRefinements = 0;
@@ -103,11 +128,35 @@ class FlowFacts {
 		invalidationSink = parent == null ? null : parent.invalidationSink;
 	}
 
+	/** Makes this, which nothing refers to any more, empty for `reuse`: it keeps its emptied tables, and refers to nothing. */
+	public function recycle():Void {
+		var used = tables;
+		if (used != null) {
+			used.reset();
+			spareTables = used;
+			tables = null;
+		}
+		parent = null;
+		invalidationSink = null;
+		expressionRefinements = 0;
+		summarizes = false;
+	}
+
+	/** Makes this, recycled, the facts of a branch of `parent`, as a new one is. */
+	public function reuse(parent:Null<FlowFacts>):Void {
+		this.parent = parent;
+		invalidationSink = parent == null ? null : parent.invalidationSink;
+	}
+
 	/** This branch's tables, made on the first fact it records. */
 	function own():FactTables {
 		var current = tables;
 		if (current == null) {
-			current = new FactTables();
+			current = spareTables;
+			if (current == null)
+				current = new FactTables();
+			else
+				spareTables = null;
 			tables = current;
 		}
 		return current;

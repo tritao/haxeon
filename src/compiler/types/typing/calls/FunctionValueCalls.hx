@@ -132,7 +132,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 				fn.span) : session.declarations.types.resultType(fn,
 				substitutions),
 			held = session.numberedTemporary("__haxeon_bound"),
-			inner = new Scope(scope),
+			inner = Scope.open(scope),
 			arguments:Array<AstArgument> = [],
 			passed:Array<AstExpression> = [TemporaryVariable(held, span)];
 		var heldBinding = inner.define(held.name, valueType, span, true, null, false, null, held);

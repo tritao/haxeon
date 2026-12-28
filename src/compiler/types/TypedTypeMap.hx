@@ -179,6 +179,7 @@ class TypedTypeMap {
 	function rewriteBody(body:TypedBody):TypedBody {
 		var dst = new TypedBodyBuilder();
 		dst.begin();
+		dst.soleFile = body.files;
 		var rootStart = rewriteStmts(body, body.rootStart, body.rootCount, dst);
 		return dst.finishDirect(rootStart, body.rootCount);
 	}
