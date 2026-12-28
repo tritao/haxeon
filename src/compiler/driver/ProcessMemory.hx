@@ -59,7 +59,13 @@ class ProcessMemory {
 
 	static inline final COMPACT_LEAST_FREED_FRACTION = 0.125;
 
-	@:processWide("the collector's count of allocated bytes at the last request's end, which is the process's")
+	/** What a language server allocates before a pause in its messages is worth a collection: many small requests, or a large one. */
+	static inline final EDITOR_GARBAGE_BYTES = 16.0 * MEGABYTE;
+
+	/** What a language server's compaction must give back for its pages to move: its session is small, and so is the stop. */
+	static inline final EDITOR_COMPACT_LEAST_FREED_BYTES = 4.0 * MEGABYTE;
+
+	@:processWide("the collector's count of allocated bytes at the last collection between requests, which is the process's")
 	static var allocatedAtRequestEnd = 0.0;
 
 	/** Sets the policy of a process that compiles once and exits: called first, as only then may the phase ends compact. */
@@ -86,9 +92,30 @@ class ProcessMemory {
 		Collector.trim();
 	}
 
-	/** Sets the policy of a language server (`haxeon lsp`), before its first request. */
-	public static function languageServer():Void
+	/** Sets the policy of a language server (`haxeon lsp`), before its first request: called first, as `oneShotCompile` is. */
+	public static function languageServer():Void {
+		Collector.allowMoving();
 		applyProfile("interactive");
+	}
+
+	/**
+	 * Whether the process allocated enough since `whileEditorIdle` last ran to run it again. Between two, a language server's
+	 * garbage stays under the collector's trigger and its heap keeps the pages the largest request filled.
+	 */
+	public static function editorHasGarbage():Bool
+		return Collector.allocatedBytes() - allocatedAtRequestEnd >= EDITOR_GARBAGE_BYTES;
+
+	/**
+	 * Gives back what the last requests and the background work left in a language server's heap, once no message has come for a
+	 * moment (`LspDispatcher`): most of what opening a workspace or indexing it allocates is garbage right after, over pages that
+	 * each keep a little of the session. The worker pool is stopped first, as in `betweenRequests`.
+	 */
+	public static function whileEditorIdle():Void {
+		Parallel.releaseWorkers();
+		Collector.compactFreeing(IDLE_COPY_LIMIT_BYTES, EDITOR_COMPACT_LEAST_FREED_BYTES, 0);
+		Collector.trim();
+		allocatedAtRequestEnd = Collector.allocatedBytes();
+	}
 
 	/**
 	 * Collects between a server's requests, once a compile's response is out, so the next request starts from a fresh

@@ -1195,8 +1195,9 @@ def measure_small_project_mode(out, mode, expected_server):
 # of each edit to the running app's patch-applied event, from the watch-events file (cli.live.WatchEvents) and the reports the build
 # prints at the detailed verbosity. Each app takes LIVE_WARM_EDITS unmeasured body edits (the first edits of a session pay for
 # what it has not compiled yet), then LIVE_BODY_EDITS body edits, whose median is kept, and one signature edit, which recompiles
-# the changed function's callers and patches an adapter in. Edits are LIVE_EDIT_GAP_SECONDS apart, as a user's are, so the
-# server's work between requests is over before the next one. Its stages, from the save:
+# the changed function's callers and patches an adapter in, made LIVE_SIGNATURE_EDITS times (taken back unmeasured in between),
+# whose median is kept too. Edits are LIVE_EDIT_GAP_SECONDS apart, as a user's are, so the server's work between requests is over
+# before the next one. Its stages, from the save:
 #   watch       the watcher noticing the save and waiting for it to settle (rebuild-started)
 #   client      the CLI's build up to the compile request, and the server taking it up: the request's first message,
 #               `loading N sources` (a server still busy with the last request's work holds it here)
@@ -1217,6 +1218,7 @@ LIVE_BASELINE = os.path.join(ROOT, "tests", "perf", "live-baseline.json")
 LIVE_PROJECT = os.path.join(ROOT, "tests", "perf", "live-project")
 LIVE_WARM_EDITS = 2
 LIVE_BODY_EDITS = 5
+LIVE_SIGNATURE_EDITS = 3
 LIVE_EDIT_GAP_SECONDS = 2.0
 LIVE_GROWTH_EDITS = 10
 LIVE_GROWTH_WARM_EDITS = 4
@@ -1675,7 +1677,12 @@ def measure_live_app(app, work, env, mode, owners=False):
             time.sleep(LIVE_EDIT_GAP_SECONDS)
         body = edits[LIVE_WARM_EDITS:]
         path, old, new = app.signature
-        signature = watch.edit(path, old, new)
+        signatures = [watch.edit(path, old, new)]
+        for _ in range(LIVE_SIGNATURE_EDITS - 1):
+            time.sleep(LIVE_EDIT_GAP_SECONDS)
+            watch.edit(path, new, old)
+            time.sleep(LIVE_EDIT_GAP_SECONDS)
+            signatures.append(watch.edit(path, old, new))
         package = []
         if app.package is not None:
             path, old, new = app.package
@@ -1693,22 +1700,26 @@ def measure_live_app(app, work, env, mode, owners=False):
         server = live_server_memory(os.path.join(work, "session"))
     finally:
         watch.stop()
-    for label, stage in [(f"body edit {index + 1}", stage) for index, stage in enumerate(body)] + [("signature edit", signature)] + [
+    for label, stage in [(f"body edit {index + 1}", stage) for index, stage in enumerate(body)] + [
+            (f"signature {index + 1}", stage) for index, stage in enumerate(signatures)] + [
             (label, stage) for label, stage in zip(("package edit", "package edit back"), package)]:
         print(f"perf-guard: live {mode} {app.name:5} {label:14} total {stage['total']:6.0f} ms = "
               + " + ".join(f"{name} {stage[name]:.0f}" for name in LIVE_STAGES)
               + f"; rest {stage['rest']:.0f} ms, {stage['functions']} functions; compile phases "
               + " ".join(f"{name}={value:.0f}" for name, value in stage["phases"].items()) + " (ms)")
     print(f"perf-guard: live {mode} {app.name:5} server {server} (not compared); heap after each edit "
-          + " ".join(f"{stage['heap'] / 1048576.0:.0f}" for stage in edits + [signature]) + " MB")
+          + " ".join(f"{stage['heap'] / 1048576.0:.0f}" for stage in edits + signatures) + " MB")
     middle = sorted(body, key=lambda stage: stage["total"])[len(body) // 2]
     print(f"perf-guard: live {mode} {app.name:5} median body edit {middle['total']:.0f} ms: "
           + ", ".join(f"{name} {median([stage[name] for stage in body]):.0f}" for name in LIVE_STAGES + ("rest",))
           + " (each stage's own median)")
     name = f"{mode}_{app.name}"
+    # One slow save (a busy runner's watcher, the host's tick) is no slower edit: the middle time, as of the body edits. The
+    # functions are the first edit's, made on code no signature edit has touched.
+    signature = sorted(signatures, key=lambda stage: stage["total"])[len(signatures) // 2]
     metrics = {f"{name}_body_edit_ms": round(middle["total"]), f"{name}_signature_edit_ms": round(signature["total"]),
                f"{app.name}_body_edit_functions": middle["functions"],
-               f"{app.name}_signature_edit_functions": signature["functions"]}
+               f"{app.name}_signature_edit_functions": signatures[0]["functions"]}
     metrics.update(measure_live_growth(app, work, env, mode, owners))
     return metrics
 

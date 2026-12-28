@@ -1,6 +1,7 @@
 package editor.lsp;
 
 import compiler.core.InternalError;
+import compiler.driver.ProcessMemory;
 import haxe.Json;
 import sys.thread.Condition;
 import sys.thread.Lock;
@@ -20,6 +21,9 @@ private typedef LspDispatchTask = {
 
 /** Ordered compiler lane with immediate cancellation and debounced diagnostics. */
 class LspDispatcher {
+	/** How long no message comes before the worker gives back memory: longer than the pauses inside a burst of requests. */
+	static inline final IDLE_SECONDS = 0.05;
+
 	final protocol:LspProtocol;
 	final emit:(String) -> Void;
 	final capacity:Int;
@@ -27,6 +31,9 @@ class LspDispatcher {
 	final interactive:Array<LspDispatchTask> = [];
 	final background:Array<LspDispatchTask> = [];
 	final available = new Condition();
+
+	/** Released with every task queued: the wait with a limit that `Condition` has not under every compiler (`settle`). */
+	final arrived = new Lock();
 	final debounceWake = new Lock();
 	final debounceStopped = new Lock();
 	final stopped = new Lock();
@@ -140,7 +147,7 @@ class LspDispatcher {
 			stop: true,
 			generation: 0
 		});
-		available.broadcast();
+		announce();
 		available.release();
 		stopped.wait();
 		debounceStopped.wait();
@@ -275,7 +282,7 @@ class LspDispatcher {
 			stop: false,
 			generation: 0
 		});
-		available.broadcast();
+		announce();
 		available.release();
 	}
 
@@ -293,7 +300,7 @@ class LspDispatcher {
 			stop: false,
 			generation: 0
 		});
-		available.broadcast();
+		announce();
 		available.release();
 	}
 
@@ -306,7 +313,7 @@ class LspDispatcher {
 			background.push(task);
 		else
 			workspaceIndexScheduled = false;
-		available.broadcast();
+		announce();
 		available.release();
 	}
 
@@ -346,7 +353,7 @@ class LspDispatcher {
 			return false;
 		}
 		(highPriority ? interactive : background).push(task);
-		available.broadcast();
+		announce();
 		available.release();
 		return true;
 	}
@@ -357,8 +364,26 @@ class LspDispatcher {
 		available.acquire();
 		if (!finished)
 			background.push(task);
-		available.broadcast();
+		announce();
 		available.release();
+	}
+
+	/** With `available` held, tells the threads waiting for a task that one was queued. */
+	function announce():Void {
+		available.broadcast();
+		arrived.release();
+	}
+
+	/**
+	 * With `available` held and nothing to do: waits a moment for a task and, when none comes, gives back the memory the last ones
+	 * left. Messages are queued meanwhile, and the next one waits for no more than that.
+	 */
+	function settle():Void {
+		while (arrived.wait(0)) {}
+		available.release();
+		if (!arrived.wait(IDLE_SECONDS))
+			ProcessMemory.whileEditorIdle();
+		available.acquire();
 	}
 
 	function dequeue():LspDispatchTask {
@@ -389,7 +414,10 @@ class LspDispatcher {
 				break;
 			}
 			if (diagnosticsPending || background.length == 0) {
-				available.wait();
+				if (ProcessMemory.editorHasGarbage())
+					settle();
+				else
+					available.wait();
 				continue;
 			}
 			// Semantic-token refreshes and debounced diagnostics can unblock the
