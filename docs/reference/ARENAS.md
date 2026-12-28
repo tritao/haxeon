@@ -40,7 +40,11 @@ it, `toBytes` for a copy); `ArenaInts` and `ArenaFloats` read and write by index
 
 Memory comes from chunks of `Bytes`, which hold no pointers, so the collector never scans them. Each new chunk is twice
 the last, up to 4 MiB, and an allocation larger than the next chunk gets one of its own size. A chunk's memory is zero
-when it is made; memory used again keeps what was written there last.
+when it is made; memory used again keeps what was written there last, or is zero after a `reset`.
+
+On native targets a chunk of 64 KiB or more is memory of the system's (`mmap`, `VirtualAlloc`), outside the collector's
+heap, and goes back to the system as soon as the arena gives it up, without a collection. Arenas dropped without
+`dispose` keep theirs until a collection; once such chunks pass 256 MiB, the next one brings it.
 
 ## Flat structs
 
@@ -86,9 +90,9 @@ field; `alloc`'s `T:Portable` bound reports it at the allocation. A struct with 
 | Method | Gives back |
 | --- | --- |
 | `save()`, `restore(mark)` | everything allocated after the mark; marks nest, and restoring an outer one ends the inner |
-| `reset()` | everything, keeping every chunk for the next allocations |
-| `trim()` | everything, and every chunk but the first |
-| `dispose()` | every chunk; the arena may not be used again, but disposing of it twice does nothing |
+| `reset()` | everything, keeping every chunk for the next allocations; the memory large chunks after the first held goes back to the system, and they are filled afresh |
+| `trim()` | everything, and every chunk but the first, large ones to the system at once |
+| `dispose()` | every chunk, large ones to the system at once; the arena may not be used again, but disposing of it twice does nothing |
 
 `restore` throws for a mark of another arena, one saved before the last `reset` or `trim`, or one in a scope an earlier
 `restore` already ended. An arena is `Disposable`, so `scoped var arena = new Arena()` disposes of it at the end of the
@@ -97,9 +101,12 @@ scope. Using a disposed arena throws.
 ## What a view may not do
 
 A view is not tied to the scope it was allocated in. After the `restore` or `reset` that ends that scope, it reads and
-writes what was allocated over it since; after `dispose`, it keeps its chunk alive until the view goes. It never reaches
-memory outside its own chunk, which is why `dispose` leaves the chunks to the collector instead of freeing them. An
+writes what was allocated over it since; after a `trim` or `dispose` that gave its chunk back, it reads what it held (a
+small chunk stays until the view goes) or throws (a large one is gone). It never reaches memory outside its own chunk. An
 arena belongs to one thread.
+
+A `reset` that gives overflow back costs a system call per chunk, and each page is made afresh when it is next written.
+In a loop, start the arena with the capacity a round needs: the first chunk stays as it is.
 
 `runtime.memory.NativeArena` is the other kind: it allocates C-layout records in native memory, for `RawPtr`s handed to
 C, and its `reset` and `dispose` are unchecked ([native memory](NATIVE_MEMORY.md)).

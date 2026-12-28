@@ -533,6 +533,7 @@ std-events
 std-mapped-file
 std-memory-arena
 std-memory-arena-structs
+std-memory-arena-system
 std-process
 stdlib-file-streams
 stdlib-fphelper

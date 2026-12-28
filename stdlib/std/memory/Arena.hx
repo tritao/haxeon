@@ -2,21 +2,34 @@ package std.memory;
 
 import std.bytes.Bytes;
 
+#if !wasm
+@:hlNative("haxeon_runtime", "__arena_chunk")
+internal extern function nativeChunk(length:Int):Bytes;
+
+@:hlNative("haxeon_runtime", "__arena_discard")
+internal extern function nativeDiscard(chunk:Bytes):Void;
+
+@:hlNative("haxeon_runtime", "__arena_release")
+internal extern function nativeRelease(chunk:Bytes):Void;
+#end
+
 /**
  * A bump allocator for scratch memory: bytes, integers, floats and flat values handed out as views (`ArenaBytes`,
  * `ArenaInts`, `ArenaFloats`, `ArenaSlice`) that are structs, so an allocation moves a position and makes no object. Its memory is a few chunks of
- * `Bytes`, which hold no pointers: the collector never scans them, and allocating from an arena never brings a
- * collection nearer. The first chunk has `initialCapacity` bytes; each later one is twice the last, up to 4 MiB, or as
+ * `Bytes`, which hold no pointers: the collector never scans them. On native targets a chunk of 64 KiB or more is memory
+ * of the system's outside the collector's heap, so it does not bring a collection nearer either. The first chunk has `initialCapacity` bytes; each later one is twice the last, up to 4 MiB, or as
  * large as an allocation that needs more.
  *
  * Memory is given back in bulk: `restore` to a `save`d mark ends a nested scope, `reset` ends everything, and both keep
  * the chunks for the allocations that follow, so a loop that allocates and resets the same amount each time allocates
- * no chunk after its first round. `trim` also gives back every chunk but the first, and `dispose` all of them.
+ * no chunk after its first round. `trim` also gives back every chunk but the first, and `dispose` all of them. The memory
+ * under large chunks goes back to the system at once: all of it with `trim` and `dispose`, and with `reset` what the
+ * chunks after the first held, which are then filled afresh. An arena reset often should start as large as a round needs.
  *
  * Nothing checks that a view is used only in its scope: after a `restore` or `reset` that ends it, the view reads and
- * writes whatever was allocated over it since, and after `dispose` it keeps its chunk alive until it goes. It never
- * reaches memory outside its chunk. Reused memory is not cleared; a chunk's own is zero when it is made. Every
- * target has the same arena. It belongs to one thread.
+ * writes whatever was allocated over it since, and after a `trim` or `dispose` that gave its chunk back it reads what it
+ * held or throws. It never reaches memory outside its chunk. Reused memory is not cleared, though after a `reset` it may be
+ * zero; a chunk's own is zero when it is made. Every target has the same arena. It belongs to one thread.
  *
  * Using a disposed arena throws, as do an allocation of a negative size and an alignment that is not a power of two up
  * to 4096.
@@ -27,6 +40,9 @@ class Arena implements Disposable {
 
 	/** The largest alignment an allocation may ask for. */
 	static inline final MAX_ALIGNMENT = 4096;
+
+	/** The least capacity of a chunk with memory of the system's (`makeChunk`). */
+	static inline final SYSTEM_CHUNK = 65536;
 
 	/** The most bytes the arena holds in all its chunks, and so the most one allocation takes. */
 	static inline final MAX_BYTES = 0x7FFFF000;
@@ -48,6 +64,9 @@ class Arena implements Disposable {
 
 	/** The index of the chunk allocations come from. */
 	var current = 0;
+
+	/** The last chunk allocations reached since the last `reset`: those after it hold nothing `reset` has to give back. */
+	var reached = 0;
 
 	/** `chunks[current]`; once disposed, an empty chunk, so that the arena holds none of its chunks. */
 	var chunk:Bytes;
@@ -77,7 +96,7 @@ class Arena implements Disposable {
 		this.initialCapacity = initialCapacity;
 		// The first chunk, entered, as `addChunk` then `enterFirst` would leave it.
 		nextCapacity = grown(initialCapacity);
-		chunk = Bytes.alloc(initialCapacity);
+		chunk = makeChunk(initialCapacity);
 		chunks.push(chunk);
 		usedBefore.push(0);
 		entries.push(++stamps);
@@ -150,9 +169,17 @@ class Arena implements Disposable {
 		position = mark.position;
 	}
 
-	/** Gives back everything allocated, keeping every chunk for what is allocated next. */
+	/**
+	 * Gives back everything allocated, keeping every chunk for what is allocated next, but of the large ones after the first
+	 * only their place: the memory they held goes back to the system.
+	 */
 	public function reset():Void {
 		checkOpen();
+		#if !wasm
+		for (index in 1...reached + 1)
+			if (chunks[index].length >= SYSTEM_CHUNK)
+				nativeDiscard(chunks[index]);
+		#end
 		enterFirst();
 	}
 
@@ -161,7 +188,7 @@ class Arena implements Disposable {
 	 */
 	public function trim():Void {
 		checkOpen();
-		chunks.truncate(1);
+		releaseFrom(1);
 		usedBefore.truncate(1);
 		entries.truncate(1);
 		capacity = chunks[0].length;
@@ -170,13 +197,13 @@ class Arena implements Disposable {
 	}
 
 	/**
-	 * Gives back every chunk: the collector frees each once no view of it is left. The arena may not be used
-	 * afterwards, but disposing of it again does nothing.
+	 * Gives back every chunk: a large one to the system now, a small one once the collector finds no view of it. The arena may
+	 * not be used afterwards, but disposing of it again does nothing.
 	 */
 	public function dispose():Void {
 		if (isDisposed())
 			return;
-		chunks.truncate(0);
+		releaseFrom(0);
 		usedBefore.truncate(0);
 		entries.truncate(0);
 		chunk = Bytes.alloc(0);
@@ -236,6 +263,8 @@ class Arena implements Disposable {
 		usedBefore[index] = usedBefore[current] + position;
 		entries[index] = ++stamps;
 		current = index;
+		if (index > reached)
+			reached = index;
 		chunk = chunks[index];
 		limit = chunk.length;
 		// A chunk starts at an offset every alignment divides.
@@ -251,7 +280,7 @@ class Arena implements Disposable {
 		var size = growNext ? nextCapacity : byteLength;
 		if (size > MAX_BYTES - capacity)
 			throw Exception('an arena holds at most $MAX_BYTES bytes, and $size more would pass it');
-		var allocated = Bytes.alloc(size);
+		var allocated = makeChunk(size);
 		if (growNext)
 			nextCapacity = grown(nextCapacity);
 		chunks.push(allocated);
@@ -260,9 +289,29 @@ class Arena implements Disposable {
 		capacity += size;
 	}
 
+	/** A chunk of `size` zero bytes: the system's memory when it is large, on native targets, else the collector's. */
+	static function makeChunk(size:Int):Bytes {
+		#if !wasm
+		if (size >= SYSTEM_CHUNK)
+			return nativeChunk(size);
+		#end
+		return Bytes.alloc(size);
+	}
+
+	/** Drops the chunks from `first` on, giving the system's memory back now. */
+	function releaseFrom(first:Int):Void {
+		#if !wasm
+		for (index in first...chunks.length)
+			if (chunks[index].length >= SYSTEM_CHUNK)
+				nativeRelease(chunks[index]);
+		#end
+		chunks.truncate(first);
+	}
+
 	/** Allocations start over in the first chunk, whose new stamp takes every other chunk off the path. */
 	function enterFirst():Void {
 		current = 0;
+		reached = 0;
 		chunk = chunks[0];
 		limit = chunk.length;
 		position = 0;
