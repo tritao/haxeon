@@ -740,19 +740,29 @@ class LayeringLint {
 			return;
 		for (reference in references.imports) {
 			var target = resolveImport(unit, reference.path);
-			if (target == null || target == unit)
-				continue;
 			var path = reference.path.join(".");
-			if (unit.library && unit.layer >= 0 && target.layer > unit.layer)
-				report(file, reference.line,
-					'${describe(unit)} ${reference.verb} $path from ${describe(target)}, a higher layer');
-			if (unit.library && !unit.declares(target))
-				report(file, reference.line,
-					'${unit.name} ${reference.verb} $path from ${target.name}, which it does not declare as a dependency');
-			var forbidden = firstForbidMatch(unit, target);
-			if (forbidden != null)
-				report(file, reference.line,
-					'${unit.name} ${reference.verb} $path from ${target.name}, forbidden by [layering.forbid] "${forbidden.source}" -> "${forbidden.target}"');
+			if (target != null && target != unit) {
+				if (unit.library && unit.layer >= 0 && target.layer > unit.layer)
+					report(file, reference.line,
+						'${describe(unit)} ${reference.verb} $path from ${describe(target)}, a higher layer');
+				if (unit.library && !unit.declares(target))
+					report(file, reference.line,
+						'${unit.name} ${reference.verb} $path from ${target.name}, which it does not declare as a dependency');
+			}
+			if (hasForbid) {
+				var forbidTarget = target;
+				if (forbidTarget == null) {
+					var wildcard = reference.path[reference.path.length - 1] == "*";
+					var dotted = wildcard ? reference.path.slice(0, reference.path.length - 1).join(".") : path;
+					forbidTarget = resolveByRootPackage(unit, dotted, wildcard);
+				}
+				if (forbidTarget != null && forbidTarget != unit) {
+					var forbidden = firstForbidMatch(unit, forbidTarget);
+					if (forbidden != null)
+						report(file, reference.line,
+							'${unit.name} ${reference.verb} $path from ${forbidTarget.name}, forbidden by [layering.forbid] "${forbidden.source}" -> "${forbidden.target}"');
+				}
+			}
 		}
 		if (unit.library)
 			for (grant in references.grants) {
@@ -773,7 +783,7 @@ class LayeringLint {
 				if (owners != null)
 					return unit.roots.indexOf(root) >= 0 ? unit : owners[0];
 			}
-			return resolveByRootPackage(unit, path.slice(0, path.length - 1).join("."), true);
+			return null;
 		}
 		var count = path.length;
 		while (count > 0) {
@@ -785,7 +795,7 @@ class LayeringLint {
 			}
 			count--;
 		}
-		return resolveByRootPackage(unit, path.join("."), false);
+		return null;
 	}
 
 	/** Fallback resolution for units that declare `rootPackage` with files placed directly under their source roots. */
