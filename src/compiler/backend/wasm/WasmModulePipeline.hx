@@ -16,6 +16,7 @@ import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
+import compiler.ir.passes.objects.IrTypedDispatch;
 
 typedef WasmMemoryConfig = {
 	final importMemory:Bool;
@@ -75,12 +76,16 @@ class WasmModulePipeline {
 	/**
 	 * Lowers one IR function into `module` at `functionIndex`, reusing a cached encoded body when `unitCache` hits and
 	 * recording newly lowered functions eligible for caching.
+	 *
+	 * A typed dispatcher is always lowered: `WasmTypedInterfaceTables` then moves its instructions to a fallback function and
+	 * puts a table lookup in its place. A cached body has no instructions to move, and what the cache would save is the lookup,
+	 * which calls functions that only this module has at those indices.
 	 */
 	public static function lowerFunctionWithCache(module:WasmModule, unitCache:Null<WasmUnitCache>,
 			deferredCompaction:Map<Int, Bool>, fn:IrFunction, functionIndex:Int,
 			rootPoints:Array<WasmSafepoint>, lower:(WasmFunctionType) -> WasmFunction,
 			?canCache:() -> Bool):Void {
-		if (unitCache != null) {
+		if (unitCache != null && !IrTypedDispatch.isDispatcher(fn.kind)) {
 			var fnType = module.functionType(functionIndex),
 				fp = unitCache.fingerprint(fn, functionIndex, rootPoints),
 				reused = unitCache.tryReuse(fn, functionIndex, fnType, fp);

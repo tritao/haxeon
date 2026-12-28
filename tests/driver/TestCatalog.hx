@@ -160,6 +160,7 @@ class TestCatalog {
 		"DeclarationChangesMain",
 		"IrStoreRestartMain",
 		"BackendUnitCacheRestartMain",
+		"WasmDispatcherRestartMain",
 		"HlcLeafOptMain",
 		"StoredModulesRestartMain",
 		"ClosureTargetRestartMain",

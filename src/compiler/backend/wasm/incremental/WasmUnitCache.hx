@@ -32,7 +32,8 @@ private typedef PendingWasmUnit = {
  * Linear32 and WasmGC module builders.
  *
  * A function is eligible for caching only when lowering it performed zero lazy module mutations (no new functions, types,
- * globals, or data segments appended during `WasmFunctionLower.lower`). After post-lowering passes (`WasmExceptionLowering`,
+ * globals, or data segments appended during `WasmFunctionLower.lower`), and never when it is a typed dispatcher, which is
+ * rewritten after lowering (`WasmModulePipeline.lowerFunctionWithCache`). After post-lowering passes (`WasmExceptionLowering`,
  * `WasmFuelMetering`, GC allocation counting) finish, each eligible function's final binary body (`WasmEncoder.encodeFunctionBody`)
  * is persisted under a 128-bit process-independent fingerprint. On a cache hit, the pre-encoded binary body is installed directly
  * into `WasmFunction.encodedBody`, skipping lowering, post-passes, validation, and body encoding.
