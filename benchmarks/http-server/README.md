@@ -48,37 +48,39 @@ missing is skipped with the reason. Everything it builds goes to `build/`. The R
 
 ## Results
 
-2026-12-28, Intel Core i5-13600K (server on CPU 2, driver on CPU 4, both performance cores), Linux 6.8, `--seconds 1 --warmup 0.6`,
-3 rounds. Other work was running on the machine: some rounds of `node`, `rust` and the JIT lost most of their rate to it (the
-low minimums), and their medians are of the other two.
+2026-12-28, Intel Core i5-13600K (server on CPU 2, driver on CPU 4, both performance cores), Linux 6.8. `plaintext`, `json` and
+`sse_mixed` are medians of 8 rounds of `--seconds 1 --warmup 0.5`, with NativeKit's faster server
+([below](#nativekits-server-before-and-after)). Other work was running on the machine, so read the ranges too. The rows of Dart
+and Python, and the `upload` and `file` tables, are from an earlier 3-round run the same day; NativeKit's change moved
+neither transfer (10 rounds, before and after interleaved).
 
 ### `plaintext`: 256 keep-alive connections
 
 | target | req/s | min-max | of C | p50 ms | p95 ms | p99 ms | CPU µs/req | RSS MiB |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `nativekit-c` | 160,863 | 159,851-163,926 | 100% | 1.59 | 1.61 | 1.87 | 6.19 | 13.4 |
-| `haxeon-aot` | 159,624 | 157,935-161,194 | 99% | 1.60 | 1.69 | 2.09 | 6.27 | 81.5 |
-| `haxeon-jit` | 158,576 | 157,821-158,822 | 99% | 1.60 | 1.66 | 2.46 | 6.24 | 82.6 |
-| `node` | 137,953 | 31,273-139,418 | 86% | 1.80 | 2.01 | 2.43 | 7.25 | 96.9 |
-| `rust` | 290,558 | 51,033-294,144 | 181% | 0.87 | 1.08 | 1.12 | 3.41 | 5.0 |
-| `dotnet` | 140,158 | 138,473-143,740 | 87% | 1.80 | 2.75 | 4.32 | 6.96 | 71.1 |
-| `dart-aot` | 64,433 | 57,704-66,434 | 40% | 3.99 | 4.39 | 5.22 | 15.52 | 16.4 |
-| `dart-jit` | 62,604 | 62,444-65,057 | 39% | 4.02 | 5.82 | 7.99 | 15.70 | 77.3 |
-| `python` | 39,236 | 37,999-39,938 | 24% | 4.47 | 5.36 | 6.68 | 25.49 | 26.8 |
+| `nativekit-c` | 250,732 | 207,952-262,208 | 100% | 0.97 | 1.38 | 2.28 | 3.94 | 13.3 |
+| `haxeon-aot` | 233,294 | 217,840-236,980 | 93% | 1.06 | 1.28 | 1.89 | 4.22 | 81.3 |
+| `haxeon-jit` | 221,364 | 212,894-226,192 | 88% | 1.12 | 1.31 | 2.65 | 4.42 | 82.4 |
+| `node` | 129,208 | 107,048-130,948 | 52% | 1.87 | 2.42 | 5.00 | 7.66 | 81.2 |
+| `rust` | 266,403 | 213,815-290,539 | 106% | 0.93 | 1.07 | 1.29 | 3.65 | 5.0 |
+| `dotnet` | 134,173 | 113,383-139,554 | 54% | 1.85 | 2.97 | 5.15 | 7.23 | 75.0 |
+| `dart-aot` | 64,433 | 57,704-66,434 | 26% | 3.99 | 4.39 | 5.22 | 15.52 | 16.4 |
+| `dart-jit` | 62,604 | 62,444-65,057 | 25% | 4.02 | 5.82 | 7.99 | 15.70 | 77.3 |
+| `python` | 39,236 | 37,999-39,938 | 16% | 4.47 | 5.36 | 6.68 | 25.49 | 26.8 |
 
 ### `json`: 256 keep-alive connections
 
 | target | req/s | min-max | of C | p50 ms | p95 ms | p99 ms | CPU µs/req | RSS MiB |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `nativekit-c` | 147,026 | 140,047-148,896 | 100% | 1.71 | 1.90 | 3.42 | 6.74 | 13.6 |
-| `haxeon-aot` | 138,828 | 138,184-140,159 | 94% | 1.80 | 1.96 | 3.10 | 7.13 | 82.4 |
-| `haxeon-jit` | 127,182 | 38,705-128,293 | 87% | 1.97 | 2.20 | 3.01 | 7.86 | 83.6 |
-| `node` | 112,504 | 24,042-124,493 | 77% | 2.23 | 2.43 | 2.83 | 8.89 | 81.2 |
-| `rust` | 272,302 | 39,676-277,057 | 185% | 0.93 | 0.97 | 1.07 | 3.67 | 5.2 |
-| `dotnet` | 110,756 | 109,510-117,257 | 75% | 2.19 | 3.83 | 5.61 | 8.94 | 79.1 |
-| `dart-aot` | 54,268 | 53,589-55,842 | 37% | 4.70 | 5.20 | 7.24 | 18.43 | 18.9 |
-| `dart-jit` | 54,843 | 42,830-55,022 | 37% | 4.51 | 5.42 | 8.89 | 18.23 | 77.2 |
-| `python` | 25,637 | 25,266-26,130 | 17% | 5.99 | 7.72 | 9.63 | 39.19 | 27.5 |
+| `nativekit-c` | 233,409 | 200,238-258,451 | 100% | 1.00 | 1.70 | 4.00 | 4.13 | 13.4 |
+| `haxeon-aot` | 173,552 | 145,440-179,323 | 74% | 1.42 | 1.79 | 2.71 | 5.67 | 82.2 |
+| `haxeon-jit` | 158,844 | 128,449-163,373 | 68% | 1.55 | 1.97 | 4.09 | 6.14 | 83.3 |
+| `node` | 116,736 | 83,103-120,483 | 50% | 2.07 | 2.85 | 5.47 | 8.37 | 80.8 |
+| `rust` | 261,182 | 185,911-275,879 | 112% | 0.95 | 1.08 | 1.21 | 3.81 | 5.2 |
+| `dotnet` | 109,718 | 83,141-118,359 | 47% | 2.22 | 4.44 | 6.87 | 8.70 | 79.6 |
+| `dart-aot` | 54,268 | 53,589-55,842 | 23% | 4.70 | 5.20 | 7.24 | 18.43 | 18.9 |
+| `dart-jit` | 54,843 | 42,830-55,022 | 23% | 4.51 | 5.42 | 8.89 | 18.23 | 77.2 |
+| `python` | 25,637 | 25,266-26,130 | 11% | 5.99 | 7.72 | 9.63 | 39.19 | 27.5 |
 
 ### `upload`: POST of 32 MiB
 
@@ -112,22 +114,23 @@ low minimums), and their medians are of the other two.
 
 | target | req/s | min-max | of C | p50 ms | p95 ms | p99 ms | CPU µs/req | RSS MiB | KiB/SSE conn |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `nativekit-c` | 149,016 | 148,104-150,054 | 100% | 1.64 | 1.77 | 3.89 | 6.62 | 15.0 | 3.5 |
-| `haxeon-aot` | 148,662 | 147,814-150,761 | 100% | 1.66 | 1.72 | 2.23 | 6.66 | 83.2 | 4.5 |
-| `haxeon-jit` | 140,415 | 30,407-144,611 | 94% | 1.71 | 1.87 | 4.53 | 7.05 | 84.4 | 4.5 |
-| `node` | 136,113 | 16,958-138,005 | 91% | 1.78 | 2.04 | 2.39 | 7.35 | 99.2 | 26.3 |
-| `rust` | 291,427 | 281,149-292,998 | 196% | 0.85 | 0.87 | 0.90 | 3.43 | 10.6 | 11.5 |
-| `dotnet` | 136,897 | 130,802-140,025 | 92% | 1.80 | 2.67 | 4.68 | 7.14 | 77.5 | 36.8 |
-| `dart-aot` | 64,652 | 63,426-64,732 | 43% | 3.90 | 4.18 | 4.47 | 15.47 | 43.6 | 23.0 |
-| `dart-jit` | 66,620 | 59,507-67,008 | 45% | 3.79 | 4.15 | 4.99 | 15.01 | 98.9 | 33.4 |
-| `python` | 40,741 | 40,387-40,884 | 27% | 4.74 | 5.41 | 6.10 | 24.55 | 43.1 | 33.0 |
+| `nativekit-c` | 253,230 | 239,044-259,829 | 100% | 0.93 | 1.17 | 2.05 | 3.85 | 14.5 | 2.9 |
+| `haxeon-aot` | 232,878 | 223,447-238,039 | 92% | 1.04 | 1.29 | 1.84 | 4.23 | 82.9 | 4.0 |
+| `haxeon-jit` | 221,402 | 209,308-226,762 | 87% | 1.10 | 1.31 | 2.24 | 4.45 | 84.0 | 3.9 |
+| `node` | 131,362 | 116,476-138,102 | 52% | 1.82 | 2.17 | 3.98 | 7.56 | 99.2 | 26.6 |
+| `rust` | 275,900 | 231,348-286,117 | 109% | 0.86 | 1.26 | 1.28 | 3.61 | 10.5 | 11.7 |
+| `dotnet` | 134,502 | 130,382-141,208 | 53% | 1.86 | 2.65 | 3.84 | 7.25 | 77.4 | 36.4 |
+| `dart-aot` | 64,652 | 63,426-64,732 | 26% | 3.90 | 4.18 | 4.47 | 15.47 | 43.6 | 23.0 |
+| `dart-jit` | 66,620 | 59,507-67,008 | 26% | 3.79 | 4.15 | 4.99 | 15.01 | 98.9 | 33.4 |
+| `python` | 40,741 | 40,387-40,884 | 16% | 4.74 | 5.41 | 6.10 | 24.55 | 43.1 | 33.0 |
 
 What stands out:
 
-- **Haxe costs little over C**: 1% of the rate for `plaintext`, 6% (AOT) and 13% (JIT) for `json`.
-- **Haxeon is ahead of Node**, on the same libuv and llhttp, in every small-request workload, and behind hyper, which answers on the
-  thread that reads the socket: NativeKit's server is itself at 55% of hyper. See [Phase 2](#phase-2-scope-adr-0020).
-- **Memory.** An idle SSE connection costs 4.5 KiB, against 11.5 (hyper) to 37 (Kestrel). The 65 MiB more than C's that Haxeon
+- **Haxe's share is visible now that C's is smaller**: 7% of C's rate (AOT) and 12% (JIT) for `plaintext`, 26% and 32% for `json`.
+  See [below](#nativekits-server-before-and-after).
+- **Haxeon is ahead of Node**, on the same libuv and llhttp, by 1.8 times for `plaintext` and 1.5 times for `json` (AOT). NativeKit's
+  server is at 94% of hyper for `plaintext`, 89% for `json` and 92% for `sse_mixed`; it was at about 55%.
+- **Memory.** An idle SSE connection costs 4 KiB, against 12 (hyper) to 36 (Kestrel). The 65 MiB more than C's that Haxeon
   has after load is garbage: the collector does not run before 64 MiB of allocation. A program that would rather collect
   sooner calls `std.memory.Collector.setMinimumTriggerBytes`.
 - **Upload** measures the program's loop over the bytes as much as the server. Files never pass through the program, so all
@@ -135,18 +138,53 @@ What stands out:
 - **Python's file rate** is one `sendfile` for the whole file on the connection's own thread. NativeKit goes through libuv's
   thread pool every 256 KiB.
 
-With a second core for the server (`--server-cpus 2,6`, 5 rounds), the I/O loop and the program run at once:
+With a second core for the server (`--server-cpus 2,6`, 5 rounds):
 
 | target | `plaintext` req/s | p99 ms | `json` req/s | p99 ms |
 |---|---:|---:|---:|---:|
-| `nativekit-c` | 193,099 | 1.38 | 181,933 | 1.51 |
-| `haxeon-aot` | 198,740 | 1.33 | 191,206 | 1.68 |
-| `haxeon-jit` | 201,798 | 1.39 | 197,794 | 1.67 |
+| `nativekit-c` | 272,318 | 1.14 | 255,912 | 1.32 |
+| `haxeon-aot` | 214,938 | 2.28 | 177,405 | 2.46 |
+| `haxeon-jit` | 227,144 | 1.43 | 161,849 | 2.67 |
+| `nativekit-c, before` | 159,457 | 2.12 | 147,865 | 2.43 |
+| `haxeon-aot, before` | 158,429 | 1.98 | 138,952 | 2.88 |
 
-That is only 1.2 to 1.5 times one core. The Haxe servers are no slower than C here: the I/O loop sets the rate. A program that is
-a little slower probably finds more events at each wake-up, and so wakes less often.
+That is no more than a tenth above one core, and the server used about one core of CPU time: its two threads mostly take turns, as they
+did before. 272,000 a second is also near the most this driver has reached (291,000, from hyper). An earlier run gave the old
+servers more from the second core (193,000 for `nativekit-c`), so this depends on where the kernel puts the threads.
+
+## NativeKit's server, before and after
+
+The servers built before NativeKit's change, interleaved with those after (8 rounds, one core):
+
+| | before | after | change | CPU µs/req, before | after |
+|---|---:|---:|---:|---:|---:|
+| `plaintext`, C | 149,797 | 250,732 | +67% | 6.53 | 3.94 |
+| `plaintext`, AOT | 148,951 | 233,294 | +57% | 6.59 | 4.22 |
+| `plaintext`, JIT | 140,005 | 221,364 | +58% | 6.80 | 4.42 |
+| `json`, C | 145,597 | 233,409 | +60% | 6.76 | 4.13 |
+| `json`, AOT | 132,650 | 173,552 | +31% | 7.45 | 5.67 |
+| `json`, JIT | 120,740 | 158,844 | +32% | 8.11 | 6.14 |
+| `sse_mixed`, C | 148,360 | 253,230 | +71% | 6.63 | 3.85 |
+| `sse_mixed`, AOT | 147,691 | 232,878 | +58% | 6.69 | 4.23 |
+| `sse_mixed`, JIT | 146,421 | 221,402 | +51% | 6.77 | 4.45 |
+
+Before, each request took about three `write` calls and a context switch: every event woke the program's thread, which
+answered one request and slept again. Now a batch of requests shares a wake-up, and the server makes about one `read`
+and one `write` for each. In a sampling profile of `plaintext`, about three quarters of the C server's time is in system calls.
+[ADR 0020](../../vendor/nativekit/docs/decisions/0020-native-io-loop-and-http-server.md) has the rules.
+
+For `json`, AOT's CPU time beyond C's grew from 0.7 to 1.5 µs a request. Why is not known; the Haxe code is the same.
+
+**A server no longer slows as it runs.** One `nativekit-c` process, `plaintext`:
+
+| | fresh | over 34 s | after | requests by then |
+|---|---:|---:|---:|---:|
+| before | 155,538 | 120,995 | 122,836 | 4.7 million |
+| after | 251,626 | 221,801 | 243,869 | 8.6 million |
 
 ## What the Haxe side cost, before and after
+
+This was measured before NativeKit's change above; the shares of C are of the slower server.
 
 The servers built before the changes to `packages/http` below, interleaved with those after (5 rounds, `--seconds 1`):
 
@@ -188,26 +226,17 @@ Three faults were found on the way and fixed, each with a test in `packages/http
 
 ### NativeKit's own costs first
 
-Nothing here is changed yet; `vendor/nativekit` is as it was. In order of what they matter:
+Handle slots, wake-ups, copies and body reads are done ([above](#nativekits-server-before-and-after)). What is left:
 
-1. **Handle slots are used up.** `HandleRegistry` retires a slot after 4,095 uses, and `insert` looks for a free slot from the
-   first, past every retired one, under the registry's lock. A server gets slower as it runs: after 5.6 million requests
-   `nativekit-c` answered 129,000 a second beside 161,000 for a fresh one on the same core. At 2^20 slots, about 4.3 billion
-   requests, no handle is left and every request gets a 503. It needs a free list, and wider generations or handles for
-   requests that are not the registry's.
-2. **File transfers to slow clients spin.** When `sendfile` answers `EAGAIN`, `on_file_send_step` submits it again at once
+1. **File transfers to slow clients spin.** When `sendfile` answers `EAGAIN`, `on_file_send_step` submits it again at once
    rather than waiting for the socket to be writable. (From reading the code; not measured.)
-3. **A wake-up for every event and every answer.** `push_event` wakes GLib's main context and `respond` calls `uv_async_send`
-   whether or not the other side sleeps. A flag that says so would save the system calls under load.
-4. **Copies and allocations for each request.** The event's payload is packed into a vector and copied again by
-   `EventQueue::poll`, which could hand it over. The bridge, its resource and the posted closure are an allocation or more each.
-5. **`sendfile` in 256 KiB steps**, each a trip through the thread pool. Larger steps, or a non-blocking `sendfile` on the
+2. **`sendfile` in 256 KiB steps**, each a trip through the thread pool. Larger steps, or a non-blocking `sendfile` on the
    loop, would close some of the distance to Python's 9.5 GiB/s.
-6. **`nk_http_server_body_read` erases what it read from the front of a chunk**, moving the rest. An offset would do.
 
 ### Several I/O loops
 
-One I/O loop carries every connection, and the two-core run shows it is what limits a server.
+One I/O loop carries every connection. The two-core run does not show that it limits a server: that needs a driver that can
+load more than one core, so measure that first.
 
 - `nk_http_server_options` gains `io_loops` (0 and 1 mean today's). Each loop is a thread with its own `uv_loop_t`, listener and
   connections, which never move. A request's bridge names its loop, and `respond` posts there. `nk::io::IoLoop` is one
