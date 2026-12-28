@@ -23,6 +23,7 @@ import compiler.driver.CompilerServerProtocol.EditorAnalysis;
 import compiler.driver.CompilerServerProtocol.EditorQuery;
 import compiler.driver.CompilerServerProtocol.LintRequest;
 import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
+import compiler.driver.CompilerServerProtocol.WorkspaceLintRequest;
 import compiler.driver.CompilerSession;
 import compiler.driver.DiagnosticPrinter;
 import compiler.driver.ProcessMemory;
@@ -31,9 +32,11 @@ import compiler.driver.Verbosity;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import haxe.io.Path;
+import lint.LintCompilers;
 import lint.TypedLint;
-import std.memory.Collector;
+import lint.TypedLint.TypedLintReport;
 import std.fs.PublishedFile;
+import std.memory.Collector;
 import std.process.Environment;
 import std.random.SecureRandom;
 import sys.FileSystem;
@@ -115,6 +118,8 @@ class CompilerServer {
 		var token = SecureRandom.bytes(32).toHex();
 		var listener = new Socket(),
 			session = new CompilerSession(),
+			// What lints across projects typed (`LintWorkspace`), kept from one to the next.
+			lintCompilers = new LintCompilers(),
 			// What an editor's queries read of the session (`Query`), kept from one query to the next.
 			editorQueries = new compiler.service.EditorQueries();
 		listener.bind(new Host("127.0.0.1"), 0);
@@ -266,6 +271,12 @@ class CompilerServer {
 								? arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]) : arguments);
 							request = parsed;
 							status = lintConnected(client, parsed, lint, session);
+						case LintWorkspace(lint):
+							hadClient = true;
+							compiled = true;
+							if (once)
+								running = false;
+							status = lintWorkspaceConnected(client, lint, lintCompilers);
 						case Analyze(arguments, analysis):
 							hadClient = true;
 							if (once)
@@ -598,6 +609,34 @@ class CompilerServer {
 				line -> send(client, Diagnostics(line)));
 		if (report == null)
 			return CompilerServerProtocol.LINT_OUTSIDE_PROGRAM;
+		for (line in report.lines)
+			send(client, Message(line));
+		return report.lines.length > 0 || report.failed ? 1 : 0;
+	}
+
+	/**
+	 * Lints across projects with the compilers `kept` has, and leaves it those of this lint; returns the status `haxeon lint` exits
+	 * with, or `LINT_OUTSIDE_PROGRAM`, having sent nothing, when the lint could not be done here.
+	 */
+	static function lintWorkspaceConnected(client:Socket, lint:WorkspaceLintRequest, kept:LintCompilers):Int {
+		var started = Sys.time(), report:TypedLintReport;
+		kept.begin();
+		try {
+			var workspace = lint.workspace, files = lint.files;
+			if (workspace != null)
+				report = TypedLint.findWorkspace(lint.rule, workspace.file, workspace.paths,
+					Path.directory(workspace.file), lint.stdlib, workspace.policy, true, kept);
+			else
+				report = TypedLint.findFiles(lint.rule, files ?? [], lint.stdlib, kept);
+		} catch (error:haxe.Exception) {
+			kept.end();
+			Sys.println('lint ${lint.rule} left to a process of its own: ${Std.string(error)}');
+			return CompilerServerProtocol.LINT_OUTSIDE_PROGRAM;
+		}
+		kept.end();
+		Sys.println('lint ${lint.rule}: ${Math.round((Sys.time() - started) * 1000)} ms, ${kept.reused} compilers reused, ${kept.made} made');
+		for (line in report.errors ?? [])
+			send(client, Diagnostics(line));
 		for (line in report.lines)
 			send(client, Message(line));
 		return report.lines.length > 0 || report.failed ? 1 : 0;

@@ -35,6 +35,11 @@ typedef SharedMutableStatic = {
  * #end`) reads as more deeply nested, so its module-level declarations go unseen rather than its fields being taken for them.
  */
 class SharedMutableStatics {
+	/** What the rule says of a static it finds. */
+	public static function message(shared:SharedMutableStatic):String
+		return 'static ${shared.kind} ${shared.name} can keep state from one job for the next: move it into an object the job '
+			+ 'owns, or say why it may be shared with @:processWide("reason") or @:threadScoped("reason")';
+
 	/** `code` is a file's code tokens, every branch of its conditionals included (`FormatTokenTools.code`). */
 	public static function find(code:Array<FormatToken>):Array<SharedMutableStatic> {
 		var found:Array<SharedMutableStatic> = [], depth = 0;

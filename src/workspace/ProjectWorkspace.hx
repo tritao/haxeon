@@ -591,7 +591,7 @@ class ProjectWorkspace {
 	 * Nearest directory with configuration wins; overlapping folders share its files. A workspace file without one beside it ends
 	 * the search: what is above it configures another project, not the packages below.
 	 */
-	static function nearestConfigurations(start:String):Array<String> {
+	public static function nearestConfigurations(start:String):Array<String> {
 		var directory = start;
 		while (directory.length > 0) {
 			var files:Array<String> = [], workspaceFile = false;

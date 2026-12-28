@@ -9,7 +9,6 @@ import compiler.driver.CompilerServerProtocol.CompilerServerResponse;
 import compiler.driver.CompilerServerProtocol.EditorAnalysis;
 import compiler.driver.CompilerServerProtocol.EditorAnswer;
 import compiler.driver.CompilerServerProtocol.EditorQuery;
-import compiler.driver.CompilerServerProtocol.LintRequest;
 import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
 import compiler.driver.CompilerServerResponses;
 import haxe.Json;
@@ -41,11 +40,13 @@ typedef CheckSessionLink = {
 }
 
 /**
- * A typed lint the compile server of a project's check runs in the session that check keeps, in place of the check
- * (`CompilerClient.lint`): `haxeon lint` builds the project as `haxeon check` does with one of these (`LoweringContext.lint`).
+ * A typed lint a compile server runs (`CompilerClient.lint`): that of a project's check, in the session the check keeps, in place
+ * of the check, for which `haxeon lint` builds the project as `haxeon check` does with one of these (`LoweringContext.lint`); or
+ * one of its own, which lints across the projects of a workspace.
  */
 class ServedLint {
-	public final request:LintRequest;
+	/** What the server is asked, given the check's arguments. */
+	public final request:(arguments:Array<String>) -> CompilerServerRequest;
 
 	/**
 	 * Whether a compile server linted the files: false when none could be reached or started, or when a file is not a source of
@@ -53,7 +54,7 @@ class ServedLint {
 	 */
 	public var served(default, null) = false;
 
-	public function new(request:LintRequest)
+	public function new(escaping request:(arguments:Array<String>) -> CompilerServerRequest)
 		this.request = request;
 
 	/** The status a server answered with, which is the lint's unless it did not serve the files. */
@@ -280,7 +281,7 @@ class CompilerClient {
 					sent = background ? arguments : withQueryStore(arguments, buildRoot, home);
 				socket.setTimeout(600);
 				CompilerServerProtocol.writeRequest(socket.output, connection.token,
-					background ? Background(sent) : lint != null ? Lint(sent, lint.request) : Compile(sent));
+					background ? Background(sent) : lint != null ? lint.request(sent) : Compile(sent));
 				if (release != null)
 					release();
 				release = null;
@@ -705,6 +706,20 @@ class CompilerClient {
 		var arguments = [compiler.driver.CompilerBatch.SHARED, path];
 		return runOneShot(command, sources, arguments, buildRoot, runtimeLibraryEnvironment(sources.home),
 			noCompiler);
+	}
+
+	/**
+	 * Lints as `lint` asks, across the projects of the workspace in `directory` (`CompilerServerProtocol.LintWorkspace`), in a
+	 * compile server the workspace's lints have to themselves, which keeps what they typed until it idles out. The status is
+	 * as `lint`'s.
+	 */
+	public static function lintWorkspace(home:String, directory:String, lint:ServedLint):Int {
+		var compilerSource = Sys.getEnv("HAXEON_COMPILER_SOURCE"),
+			sources = new build.AotCompiler.SourcesDigest(home, compilerSource == null || compilerSource == ""
+				? build.AotCompiler.sources(home) : compilerSource, null),
+			prebuilt = Sdk.source(home) == null ? build.AotCompiler.programOf(sources) : null;
+		return run(prebuilt != null ? prebuilt.command[0] : build.HashLinkPath.executable(home), sources, [],
+			directory, directory, "lint", "lint", () -> 0, null, false, null, lint);
 	}
 
 	/**

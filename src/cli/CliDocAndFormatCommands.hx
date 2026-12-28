@@ -11,6 +11,7 @@ import lint.LintCommand;
 import platform.Target;
 import project.PackageManifest;
 import project.ResolvedProject;
+import project.Sdk;
 import std.document.Document;
 import sys.io.File;
 import workspace.SourceFiles;
@@ -162,11 +163,45 @@ class CliDocAndFormatCommands {
 		if (!target.equals(Target.detectHost()))
 			return null;
 		var cwd = Sys.getCwd(),
-			lint = new build.execution.CompilerClient.ServedLint({
+			linted:compiler.driver.CompilerServerProtocol.LintRequest = {
 				rule: rule,
 				files: [for (file in files) {absolute: Cli.resolvePath(file, cwd), display: file}]
-			}),
+			},
+			lint = new build.execution.CompilerClient.ServedLint(arguments -> Lint(arguments, linted)),
 			status = checkBuild(CliBuildOptions.parse([]), project, target, Sys.time() * 1000.0 - started, null, lint);
+		return lint.served ? status : null;
+	}
+
+	/**
+	 * Lints `files`, sources of any of a workspace's projects, or without them the projects `workspaceFile` lists, narrowed to `paths`
+	 * and under the `[lint]` of `policy`, with `rule` in a compile server that keeps what it typed for the next rule and the next
+	 * lint (`CompilerServerProtocol.LintWorkspace`). Null, having printed no finding, when no server lints them, as for
+	 * `lintInCheckServer`: the command then lints in a process of its own.
+	 */
+	public static function lintInWorkspaceServer(rule:String, workspaceFile:String, files:Null<Array<String>>,
+			paths:Array<String>, policy:Null<String>):Null<Int> {
+		var rules = files == null ? compiler.driver.CompilerServerProtocol.LINT_RULES
+			: compiler.driver.CompilerServerProtocol.WORKSPACE_LINT_RULES;
+		if (rules.indexOf(rule) < 0)
+			return null;
+		var cwd = Sys.getCwd(),
+			workspace = Cli.resolvePath(workspaceFile, cwd),
+			home = Cli.haxeonHome(),
+			request:compiler.driver.CompilerServerProtocol.WorkspaceLintRequest = {
+				rule: rule,
+				stdlib: Cli.resolvePath(Sdk.stdlib(home), cwd),
+				files: files == null ? null : [
+					for (file in files)
+						{absolute: Cli.resolvePath(file, cwd), display: file}
+				],
+				workspace: files != null ? null : {
+					file: workspace,
+					paths: [for (path in paths) Cli.resolvePath(path, cwd)],
+					policy: policy == null ? null : Cli.resolvePath(policy, cwd)
+				}
+			},
+			lint = new build.execution.CompilerClient.ServedLint(_ -> LintWorkspace(request)),
+			status = build.execution.CompilerClient.lintWorkspace(home, Path.directory(workspace), lint);
 		return lint.served ? status : null;
 	}
 

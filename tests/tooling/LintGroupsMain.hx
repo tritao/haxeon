@@ -7,6 +7,7 @@ import haxe.io.Path;
 import lint.CatchCleanupDeferLint;
 import lint.CatchStringLint;
 import lint.LintCommand;
+import lint.LintRegistry;
 import lint.SilentCatchLint;
 import lint.TypedLint;
 import lint.UnwrapInTryLint;
@@ -803,6 +804,39 @@ class LintGroupsMain {
 		for (rule in LintManifest.FILE_RULES)
 			if (!grouped.exists(rule))
 				throw new Exception('rule "$rule" in LintManifest.FILE_RULES is missing from rule group arrays');
+
+		// Registry check: `LintRegistry` implements each rule of FILE_RULES, once in each of its lists, with the fix FIXABLE_RULES says.
+		var registered:Map<String, Bool> = [], typed:Map<String, Bool> = [], steps:Map<Int, String> = [];
+		for (rule in LintRegistry.RULES) {
+			if (registered.exists(rule.name))
+				throw new Exception('rule "${rule.name}" is registered twice');
+			registered.set(rule.name, rule.guidance == null);
+			var fix = rule.fix;
+			if (fix != null) {
+				if (steps.exists(fix.step))
+					throw new Exception('rules "${rule.name}" and "${steps.get(fix.step)}" have one step in the order of fixes');
+				steps.set(fix.step, rule.name);
+			}
+			// `import-order` alone is fixed without a step, after every other rule.
+			if ((fix != null || rule.name == "import-order") != (rule.guidance == null))
+				throw new Exception('rule "${rule.name}" must have either a fix or guidance');
+		}
+		for (rule in LintRegistry.TYPED) {
+			if (typed.exists(rule.name))
+				throw new Exception('typed rule "${rule.name}" is registered twice');
+			typed.set(rule.name, rule.guidance == null);
+		}
+		for (rule in LintManifest.FILE_RULES) {
+			if (!registered.exists(rule) && !typed.exists(rule))
+				throw new Exception('rule "$rule" in LintManifest.FILE_RULES is not in LintRegistry');
+			var fixable = registered.get(rule) == true || typed.get(rule) == true;
+			if (fixable != (LintManifest.FIXABLE_RULES.indexOf(rule) >= 0))
+				throw new Exception('LintRegistry and LintManifest.FIXABLE_RULES disagree about rule "$rule"');
+		}
+		for (rules in [registered, typed])
+			for (rule in rules.keys())
+				if (LintManifest.FILE_RULES.indexOf(rule) < 0)
+					throw new Exception('rule "$rule" in LintRegistry is missing from LintManifest.FILE_RULES');
 
 		// Fixability check: every rule in FILE_RULES must agree between LintManifest.FIXABLE_RULES and LintCommand --fix.
 		var mockTyped = (_:String, _:Array<String>, _:Bool) -> 0;

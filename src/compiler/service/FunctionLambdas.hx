@@ -48,6 +48,12 @@ class FunctionLambdas {
 		return found;
 	}
 
+	/** What the rule says of a lambda it finds. */
+	public static function message(lambda:FunctionLambda):String
+		return 'lambda "function(...)" is written "(...) -> ..."'
+			+ (lambda.proven ? ""
+			: "; it ends in an expression an arrow would return, so --fix converts it where its types show that changes nothing");
+
 	/** Writes `lambda` as an arrow. */
 	public static function convert(edits:SourceEdits, lambda:FunctionLambda):Void
 		edits.replace(lambda.start, lambda.bodyStart, lambda.arrowHead);

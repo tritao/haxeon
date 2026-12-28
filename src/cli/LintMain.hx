@@ -13,11 +13,13 @@ class LintMain {
 
 	/**
 	 * `haxeon lint` names its SDK's standard library first, then whether to fix or run over a workspace:
-	 * `[--stdlib=PATH] [--fix] [--workspace=FILE [--layering=FILE]] RULE [FILE...]`.
+	 * `[--stdlib=PATH] [--fix | --projects] [--workspace=FILE [--layering=FILE]] RULE [FILE...]`.
+	 * `--projects` says that the files are a workspace's, whose projects are typed together (`TypedLint.runFiles`).
 	 */
 	public static function run(arguments:Array<String>):Int {
 		var stdlib = "stdlib",
 			fix = false,
+			projects = false,
 			workspace:Null<String> = null,
 			policy:Null<String> = null,
 			rest:Array<String> = [];
@@ -30,6 +32,8 @@ class LintMain {
 				stdlib = flag.substr("--stdlib=".length);
 			else if (flag == "--fix")
 				fix = true;
+			else if (flag == "--projects")
+				projects = true;
 			else if (StringTools.startsWith(flag, "--workspace="))
 				workspace = flag.substr("--workspace=".length);
 			else if (StringTools.startsWith(flag, "--layering="))
@@ -42,7 +46,7 @@ class LintMain {
 		rest = rest.concat(arguments);
 		if (rest.length == 0) {
 			Sys.stderr()
-				.writeString("Usage: haxeon lint [--stdlib=PATH] [--fix] [--workspace=FILE [--layering=FILE]] RULE [FILE...]\n");
+				.writeString("Usage: haxeon lint [--stdlib=PATH] [--fix | --projects] [--workspace=FILE [--layering=FILE]] RULE [FILE...]\n");
 			return 1;
 		}
 		if (workspace != null) {
@@ -52,6 +56,8 @@ class LintMain {
 			}
 			return TypedLint.runWorkspace(rest[0], workspace, rest.slice(1), Sys.getCwd(), stdlib, policy);
 		}
+		if (projects && !fix && compiler.driver.CompilerServerProtocol.WORKSPACE_LINT_RULES.indexOf(rest[0]) >= 0)
+			return TypedLint.runFiles(rest[0], rest.slice(1), Sys.getCwd(), stdlib);
 		return TypedLint.run(rest[0], rest.slice(1), Sys.getCwd(), stdlib, fix);
 	}
 }

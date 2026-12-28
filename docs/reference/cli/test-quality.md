@@ -370,6 +370,12 @@ it reports on the files that enable it, and checks those no listed project reach
 `haxeon lint FILE` does. Named by `--only`, it instead checks every file of the projects and of what they depend on, and no other,
 less the same files and those `[lint.excludeFilesByRule]` lists for it.
 
+With `--workspace` these rules, but `unreachable`, and `missing-import` without `--fix` share what they type: projects with compatible
+settings are typed together, and a compile server of the workspace's own keeps the typed programs from one rule to the next and
+from one run to the next, so the standard library and shared packages are not typed again for each project or rule. It reads
+changed files again and ends when idle, as the one of `haxeon check` does (`HAXEON_COMPILER_IDLE_SECONDS`). `--no-server`, a
+continuous integration job (`CI`) and `HAXEON_COMPILER_SERVER=0` lint in a process for each rule instead, with the same findings.
+
 `--only` takes rules of every kind together, and the command exits with 1 when any of them reports something:
 
 ```bash

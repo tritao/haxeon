@@ -542,7 +542,8 @@ class CliHelp {
 		lines.push("  --exclude RULE[,RULE...]     Remove named rules or groups from the selected set (repeatable)");
 		lines = lines.concat(wrapWords("  --no-server                  ", "                               ",
 			"Run " + formatEnglishList(CompilerServerProtocol.LINT_RULES)
-			+ " in a process of their own, not in the compile server haxeon check keeps for the files' project"));
+			+ " in a process of their own, not in the compile server haxeon check keeps for the files' project or, with --workspace, the one the workspace's "
+			+ "lints keep; missing-import too, with --workspace"));
 		lines = lines.concat([
 			"  --manifest FILE              A haxeon.toml whose source roots resolve imports",
 			"  --workspace FILE             Lint every .hx file below the workspace file, each by its nearest haxeon.toml's",

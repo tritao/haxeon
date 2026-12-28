@@ -23,6 +23,11 @@ typedef ClassView = {
  * A class implementing them through a superclass is not flagged here: its superclass is, where it is declared.
  */
 class ClassViewLint {
+	/** What the rule says of a class description it finds. */
+	public static function message(item:ClassView):String
+		return 'class "${item.name}" implements ${item.implemented}: a description is a struct, whose '
+			+ 'equality is synthesized from the types of its fields';
+
 	static final Interfaces = ["View", "ScopedView", "Component", "Stateful"];
 
 	public static function find(code:Array<FormatToken>):Array<ClassView> {

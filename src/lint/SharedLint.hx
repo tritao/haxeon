@@ -8,6 +8,7 @@ import compiler.Compiler.AnalysisResult;
 import compiler.SourcePackages;
 import compiler.backend.BackendTargets;
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.TextDigest;
 import compiler.driver.SharedOptions;
 import compiler.ffi.FfiRegistry.FfiConfiguration;
 import compiler.ffi.hxi.HxiInterfaceOrder;
@@ -80,28 +81,18 @@ class LintMember {
 	public function new(name:String, project:ResolvedProject, layout:TargetLayout,
 			sourcesOf:(CompilerInputs) -> Array<LintSource>, ?fileCache:Map<String, String>) {
 		this.name = name;
-		inline function readFile(path:String):String {
-			if (fileCache != null) {
-				var cached = fileCache.get(path);
-				if (cached != null)
-					return cached;
-				var text = File.getContent(path);
-				fileCache.set(path, text);
-				return text;
-			}
-			return File.getContent(path);
-		}
+		this.fileCache = fileCache;
 		var inputs = CompilerInputs.of(project, layout);
 		if (inputs.generatedSources.length > 0)
 			GeneratorBuild.materialize(project, layout);
 		for (path in inputs.ffiInterfaces)
-			interfaces.set(path, readFile(path));
+			interfaces.set(path, textOf(path, fileCache));
 		for (path in inputs.ffiProjections)
-			projections.set(path, readFile(path));
+			projections.set(path, textOf(path, fileCache));
 		for (ffi in inputs.generatedFfi) {
 			if (!FileSystem.exists(ffi.interfacePath))
 				continue;
-			interfaces.set(ffi.interfacePath, readFile(ffi.interfacePath));
+			interfaces.set(ffi.interfacePath, textOf(ffi.interfacePath, fileCache));
 			var projRoot = ffi.projectionRoot;
 			if (projRoot != null && FileSystem.exists(projRoot) && generatedRoots.indexOf(projRoot) < 0)
 				generatedRoots.push(projRoot);
@@ -132,12 +123,34 @@ class LintMember {
 				modules.push(source.module);
 	}
 
+	/** The text of the file at `path`, as this run first read it when its members share what they read. */
+	public function readFile(path:String):String
+		return textOf(path, fileCache);
+
+	static function textOf(path:String, cache:Null<Map<String, String>>):String {
+		if (cache == null)
+			return File.getContent(path);
+		var cached = cache.get(path);
+		if (cached != null)
+			return cached;
+		var text = File.getContent(path);
+		cache.set(path, text);
+		return text;
+	}
+
 	static function isDirectory(path:String):Bool
 		return FileSystem.exists(path) && FileSystem.isDirectory(path);
 
 	/** The `.hx` files of each root read so far (with their declared package), which many members share. */
 	static final listed:Map<String, Array<{rel:String, path:String, declared:String}>> = [];
 
+	/** Forgets what the roots held: a process that lints more than once does so between two runs. */
+	@:allow(lint.SharedLint)
+	static function forgetListed():Void
+		listed.clear();
+
+	final fileCache:Null<Map<String, String>>;
+	var identity:Null<String> = null;
 	var heldFiles:Null<Map<String, String>> = null;
 	var nameUses:Null<NameUses> = null;
 
@@ -212,8 +225,51 @@ class LintMember {
 		return Path.normalize(FileSystem.exists(absolute) ? FileSystem.fullPath(absolute) : absolute);
 	}
 
-	/** A compiler of the member alone, holding its sources. */
-	public function compiler(stdlib:String):Compiler {
+	/**
+	 * What a compiler of the member is made of beside the text of its sources, which `LintCompilers` finds it by: the files its
+	 * roots hold are named, since a new one may take a name another had.
+	 */
+	public function key(stdlib:String):String {
+		var known = identity;
+		if (known != null)
+			return known;
+		var parts = [stdlib, name];
+		function section(entries:Array<String>):Void {
+			parts.push(Std.string(entries.length));
+			for (entry in entries)
+				parts.push(entry);
+		}
+		section(defines);
+		section(options.arguments());
+		section([
+			for (root in roots)
+				'${root.packageName ?? ""}=${root.path}=${root.dependency}'
+		]);
+		for (files in [held(), interfaces, projections]) {
+			var entries = [for (key => value in files) key + "=" + value];
+			entries.sort(Reflect.compare);
+			section(entries);
+		}
+		for (root in generatedRoots)
+			section([root].concat([for (file in LintGroup.filesUnder(root)) file.path + "=" + file.text]));
+		return identity = TextDigest.sha256(parts.join("\n"));
+	}
+
+	/** A compiler of the member alone, holding its sources: the one `warm` keeps for it, if any. */
+	public function compiler(stdlib:String, ?warm:LintCompilers):Compiler {
+		if (warm == null)
+			return makeCompiler(stdlib);
+		var made = warm.take("member\n" + key(stdlib), readFile, () -> makeCompiler(stdlib));
+		// A kept one has the sources of the rule before, which may read other files of the member.
+		addSources(made);
+		return made;
+	}
+
+	function addSources(compiler:Compiler):Void
+		for (source in sources)
+			compiler.update(source.relPath, source.source, source.module, source.path, source.dependency);
+
+	function makeCompiler(stdlib:String):Compiler {
 		var made = new Compiler(stdlib, null, configuration(interfaces, projections));
 		made.configure(name, name, defines);
 		made.options = options;
@@ -228,8 +284,7 @@ class LintMember {
 			if (packageName != null)
 				made.addPackageSourceRoot(packageName, root.path, root.dependency);
 		}
-		for (source in sources)
-			made.update(source.relPath, source.source, source.module, source.path, source.dependency);
+		addSources(made);
 		return made;
 	}
 
@@ -271,6 +326,10 @@ private typedef LintInterface = {
 private class NameUses {
 	/** By file: the capitalized names in it that no `.` precedes, outside comments. */
 	static final read:Map<String, Array<String>> = [];
+
+	/** Forgets the names of the files read, as `LintMember.forgetListed` does the files. */
+	public static function forget():Void
+		read.clear();
 
 	/** The member's own modules of no package. */
 	public final held:Array<String> = [];
@@ -497,7 +556,7 @@ private class LintGroup {
 	}
 
 	/** The `.hx` files under `root`, sorted, each by its path there. */
-	static function filesUnder(root:String, within:String = ""):Array<{path:String, text:String}> {
+	public static function filesUnder(root:String, within:String = ""):Array<{path:String, text:String}> {
 		var result:Array<{path:String, text:String}> = [];
 		if (!FileSystem.exists(root) || !FileSystem.isDirectory(root))
 			return result;
@@ -562,10 +621,36 @@ private class LintGroup {
 	/** The members that need a compiler of their own whatever others are beside them: with a finding, or an error in a file they lint. */
 	public final reporting:Array<LintMember> = [];
 
+	/** The compiler the group last typed with. */
+	var typing:Null<Compiler> = null;
+
+	/** Takes the compiler back from `warm`: what stopped its analysis was no error in a source, so its state may be half made. */
+	public function abandon(warm:LintCompilers):Void {
+		var failed = typing;
+		if (failed != null)
+			warm.discard(failed);
+	}
+
 	/** How many times the group leaves out the members with an error and types the others, before it gives up. */
 	static inline final ATTEMPTS = 8;
 
-	function makeSharedCompiler(stdlib:String):{compiler:Compiler, options:SharedOptions} {
+	/**
+	 * The compiler that holds the sources of every member, with the options they share: the one `warm` keeps for these members, if
+	 * any.
+	 */
+	function sharedCompiler(stdlib:String, ?warm:LintCompilers):{compiler:Compiler, options:SharedOptions} {
+		var generatedRoots = [for (root in standIns) root],
+			options = SharedOptions.merge([for (member in members) member.options], generatedRoots);
+		function make():Compiler
+			return makeCompiler(stdlib, options, generatedRoots);
+		var compiler = warm == null ? make() : warm.take("group\n"
+			+ [for (member in members) member.key(stdlib)].join("\n"), members[0].readFile, make);
+		typing = compiler;
+		addSources(compiler);
+		return {compiler: compiler, options: options};
+	}
+
+	function makeCompiler(stdlib:String, options:SharedOptions, generatedRoots:Array<String>):Compiler {
 		var texts:Map<String, String> = [], profiles:Map<String, String> = [];
 		for (shared in interfaces) {
 			var projection = shared.projectionPath;
@@ -576,12 +661,14 @@ private class LintGroup {
 					profiles.set(projection, member.projections.get(projection) ?? "");
 			}
 		}
-		var generatedRoots = [for (root in standIns) root],
-			options = SharedOptions.merge([for (member in members) member.options], generatedRoots),
-			compiler = new Compiler(stdlib, null, LintMember.configuration(texts, profiles));
+		var compiler = new Compiler(stdlib, null, LintMember.configuration(texts, profiles));
 		compiler.configure("workspace", "workspace", members[0].defines);
 		compiler.options = options.options;
 		addRoots(compiler, generatedRoots);
+		return compiler;
+	}
+
+	function addSources(compiler:Compiler):Void {
 		// Keep `packageCode = false` whenever any member in the group owns the module as a root source.
 		var moduleDependency:Map<String, Bool> = [],
 			sourceByModule:Map<String, LintSource> = [],
@@ -601,15 +688,15 @@ private class LintGroup {
 				compiler.update(source.relPath, source.source, source.module, source.path,
 					moduleDependency.get(mod) == true);
 		}
-		return {compiler: compiler, options: options};
 	}
 
 	/**
 	 * The members whose own analysis would find nothing and fail on nothing. Every member's modules are typed at once: a member
 	 * is clean when its part of that program is the program it has alone (`isOwn`), and no finding `findings` gives is in it.
 	 */
-	public function clean(stdlib:String, findings:(Compiler, AnalysisResult) -> Array<String>):Array<LintMember> {
-		var built = makeSharedCompiler(stdlib),
+	public function clean(stdlib:String, findings:(Compiler, AnalysisResult) -> Array<String>,
+			?warm:LintCompilers):Array<LintMember> {
+		var built = sharedCompiler(stdlib, warm),
 			compiler = built.compiler,
 			options = built.options;
 		var typed = [for (index in 0...members.length) index], result:Null<AnalysisResult> = null;
@@ -644,8 +731,12 @@ private class LintGroup {
 					proven.push(members[index]);
 			}
 		}
-		compiler.retireSources();
-		compiler.close();
+		if (warm != null)
+			warm.release(compiler);
+		else {
+			compiler.retireSources();
+			compiler.close();
+		}
 		return proven;
 	}
 
@@ -656,7 +747,7 @@ private class LintGroup {
 	 */
 	public function analyzeUnreachable(stdlib:String, specByMember:haxe.ds.ObjectMap<LintMember, UnreachableMemberSpec>,
 			onResult:(UnreachableMemberSpec, UnreachableAnalysis) -> Void):Array<UnreachableMemberSpec> {
-		var built = makeSharedCompiler(stdlib),
+		var built = sharedCompiler(stdlib),
 			compiler = built.compiler,
 			options = built.options;
 		var specs = [for (member in members) specByMember.get(member)];
@@ -957,9 +1048,18 @@ class SharedLint {
 	/** After this many members typed with others, typing goes on only while it proves most: a rule may find something everywhere. */
 	static inline final TRIAL = 12;
 
-	/** The members of `members` proven clean; `findings` gives the linted files the rule finds something in. */
+	/** Forgets the files earlier runs of this process read (`LintCompilers.begin`). */
+	public static function forgetFiles():Void {
+		LintMember.forgetListed();
+		NameUses.forget();
+	}
+
+	/**
+	 * The members of `members` proven clean; `findings` gives the linted files the rule finds something in. The compilers that type
+	 * them are left to `warm`, if given, for the next lint.
+	 */
 	public static function clean(members:Array<LintMember>, stdlib:String,
-			findings:(Compiler, AnalysisResult) -> Array<String>):Array<LintMember> {
+			findings:(Compiler, AnalysisResult) -> Array<String>, ?warm:LintCompilers):Array<LintMember> {
 		var proven:Array<LintMember> = [],
 			pending = [for (member in members) if (member.modules.length > 0) member],
 			tried = 0,
@@ -970,10 +1070,12 @@ class SharedLint {
 				if (group.members.length < 2)
 					continue;
 				try {
-					for (member in group.clean(stdlib, findings))
+					for (member in group.clean(stdlib, findings, warm))
 						proven.push(member);
 				} catch (_:haxe.Exception) {
 					// Two members' files under one name, say: each member's own compiler decides.
+					if (warm != null)
+						group.abandon(warm);
 				}
 				for (member in group.reporting)
 					reporting.push(member);

@@ -46,6 +46,29 @@ typedef LintRequest = {
 	final files:Array<LintedFile>;
 }
 
+/**
+ * A read-only typed lint rule over the projects of a workspace (`lint.TypedLint.findWorkspace`), or over files of any number of
+ * projects (`lint.TypedLint.findFiles`), typed with the standard library at `stdlib`. Every path is absolute.
+ */
+typedef WorkspaceLintRequest = {
+	/** One of `CompilerServerProtocol.LINT_RULES`, or with `files` of `WORKSPACE_LINT_RULES`. */
+	final rule:String;
+
+	final stdlib:String;
+
+	/** The files to lint; null to lint the projects `workspace` lists. */
+	final files:Null<Array<LintedFile>>;
+
+	final workspace:Null<LintedWorkspace>;
+}
+
+/** The workspace a `WorkspaceLintRequest` lints: its file, the paths it is narrowed to, if any, and the file of its `[lint]` policy. */
+typedef LintedWorkspace = {
+	final file:String;
+	final paths:Array<String>;
+	final policy:Null<String>;
+}
+
 /** An editor's unsaved text of a file (`path`, absolute), which an analysis reads in place of the file's. */
 typedef SourceOverlay = {
 	final path:String;
@@ -368,6 +391,13 @@ enum CompilerServerRequest {
 	Lint(arguments:Array<String>, lint:LintRequest);
 
 	/**
+	 * Lints across projects, with the compilers the last such lint left (`lint.LintCompilers`), so that one rule after another
+	 * types what the projects share once. The answer is as `Lint`'s, with status `LINT_OUTSIDE_PROGRAM` when the server cannot
+	 * lint them, a workspace that does not load say, and the command's own process is to say why.
+	 */
+	LintWorkspace(lint:WorkspaceLintRequest);
+
+	/**
 	 * Analyses, as an editor asks, in the session a check with the compiler's own arguments (`--no-output`) prepares, which is the
 	 * check's when they are a check's: the language server shares the warm session of `haxeon check` (`editor.lsp.CheckSessions`).
 	 * The overlays are the session's text only while the analysis runs; the session keeps what is on disk. The answer is one
@@ -442,6 +472,12 @@ class CompilerServerProtocol {
 	];
 
 	/**
+	 * The typed lint rules a server lints over files of any project (`LintWorkspace`): `LINT_RULES`, and `missing-import`, which
+	 * has nothing to say of the projects that type.
+	 */
+	public static final WORKSPACE_LINT_RULES = LINT_RULES.concat(["missing-import"]);
+
+	/**
 	 * The status a lint answers when a file it names is not a source of the program the session checks, without linting: the
 	 * command lints the files in a process of its own, which finds each file's project (`lint.TypedLint`).
 	 */
@@ -480,6 +516,7 @@ class CompilerServerProtocol {
 			case Compile(arguments): {token: token, arguments: arguments};
 			case Background(arguments): {token: token, arguments: arguments, background: true};
 			case Lint(arguments, lint): {token: token, arguments: arguments, lint: lint};
+			case LintWorkspace(lint): {token: token, lintWorkspace: lint};
 			case Analyze(arguments, analysis): {token: token, arguments: arguments, analyze: analysis};
 			case Query(arguments, query): {token: token, arguments: arguments, query: query};
 			case Ping: {token: token, ping: true};
@@ -508,6 +545,8 @@ class CompilerServerProtocol {
 			return Shutdown;
 		if (value.ping == true)
 			return Ping;
+		if (value.lintWorkspace != null)
+			return LintWorkspace(readWorkspaceLint(value.lintWorkspace));
 		var items:Null<Array<Dynamic>> = value.arguments;
 		if (items == null)
 			throw new InternalError("Invalid compiler request: no arguments");
@@ -527,9 +566,31 @@ class CompilerServerProtocol {
 	}
 
 	static function readLint(value:Dynamic):LintRequest {
-		var rule:Dynamic = value.rule, items:Dynamic = value.files;
+		var rule:Dynamic = value.rule;
 		if (!(rule is String) || LINT_RULES.indexOf(rule) < 0)
 			throw new InternalError("Invalid lint request: not a rule a server lints");
+		return {rule: rule, files: readLintedFiles(value.files)};
+	}
+
+	static function readWorkspaceLint(value:Dynamic):WorkspaceLintRequest {
+		var rule = requiredString(value.rule), workspace:Dynamic = value.workspace, files:Dynamic = value.files;
+		if ((files == null ? LINT_RULES : WORKSPACE_LINT_RULES).indexOf(rule) < 0)
+			throw new InternalError("Invalid lint request: not a rule a server lints");
+		if ((files == null) == (workspace == null))
+			throw new InternalError("Invalid lint request: it takes files or a workspace");
+		return {
+			rule: rule,
+			stdlib: requiredString(value.stdlib),
+			files: files == null ? null : readLintedFiles(files),
+			workspace: workspace == null ? null : {
+				file: requiredString(workspace.file),
+				paths: [for (path in readList(workspace.paths)) requiredString(path)],
+				policy: optionalString(workspace.policy)
+			}
+		};
+	}
+
+	static function readLintedFiles(items:Dynamic):Array<LintedFile> {
 		if (!(items is Array))
 			throw new InternalError("Invalid lint request: no files");
 		var entries:Array<Dynamic> = cast items, files:Array<LintedFile> = [];
@@ -540,7 +601,7 @@ class CompilerServerProtocol {
 				throw new InternalError("Invalid lint request: a file is not two paths");
 			files.push({absolute: absolute, display: display});
 		}
-		return {rule: rule, files: files};
+		return files;
 	}
 
 	static function readAnalysis(value:Dynamic):EditorAnalysis {

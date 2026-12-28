@@ -222,85 +222,66 @@ class LspLint {
 	}
 
 	function analyze(path:String, source:String, file:SourceFile):Array<LintFinding> {
-		var selected = activeRulesFor(path), off = rulesOff(source);
-		var checkUnused = selected.exists("unused-imports") && !off.exists("unused-imports"),
-			checkOrder = selected.exists("import-order") && !off.exists("import-order"),
-			checkArguments = selected.exists("redundant-argument-name") && !off.exists("redundant-argument-name"),
-			checkLambdas = selected.exists("function-lambda") && !off.exists("function-lambda"),
-			checkResize = selected.exists("resize-to-empty") && !off.exists("resize-to-empty"),
-			checkBooleans = selected.exists("redundant-boolean") && !off.exists("redundant-boolean"),
-			checkInitializers = selected.exists("object-initializer") && !off.exists("object-initializer"),
-			checkStatics = selected.exists("shared-mutable-static") && !off.exists("shared-mutable-static"),
-			checkClassViews = selected.exists("class-view") && !off.exists("class-view"),
-			checkFinals = selected.exists("prefer-final") && !off.exists("prefer-final"),
-			checkShadows = selected.exists("shadowed-local") && !off.exists("shadowed-local"),
-			checkLegacyProperties = selected.exists("legacy-property") && !off.exists("legacy-property"),
-			checkRedundantNew = selected.exists("redundant-new") && !off.exists("redundant-new"),
-			checkEscapingMetadata = selected.exists("escaping-metadata") && !off.exists("escaping-metadata"),
-			checkObjectInitShorthand = selected.exists("object-init-shorthand") && !off.exists("object-init-shorthand"),
-			checkConstructorParams = selected.exists("constructor-params") && !off.exists("constructor-params"),
-			checkSingleArmSwitch = selected.exists("single-arm-switch") && !off.exists("single-arm-switch"),
-			checkResultTry = selected.exists("result-try") && !off.exists("result-try"),
-			checkUnsafeCasts = selected.exists("no-unsafe-cast") && !off.exists("no-unsafe-cast"),
-			checkNanComparison = selected.exists("nan-comparison") && !off.exists("nan-comparison"),
-			checkDuplicateBranch = selected.exists("duplicate-branch") && !off.exists("duplicate-branch"),
-			checkNullCoalesce = selected.exists("prefer-null-coalesce") && !off.exists("prefer-null-coalesce"),
-			checkSafeNav = selected.exists("prefer-safe-navigation") && !off.exists("prefer-safe-navigation"),
-			checkSingleVar = selected.exists("single-declarator-per-var") && !off.exists("single-declarator-per-var"),
-			checkModernFnType = selected.exists("modern-function-type") && !off.exists("modern-function-type"),
-			checkStdlibMethods = selected.exists("prefer-stdlib-methods") && !off.exists("prefer-stdlib-methods"),
-			checkInlineFinal = selected.exists("prefer-inline-final") && !off.exists("prefer-inline-final"),
-			checkRedundantOptParam = selected.exists("redundant-optional-param")
-				&& !off.exists("redundant-optional-param"),
-			checkSamePkgImport = selected.exists("redundant-same-package-import")
-				&& !off.exists("redundant-same-package-import"),
-			checkQualifiedName = selected.exists("redundant-qualified-name") && !off.exists("redundant-qualified-name"),
-			checkArrayPredicates = selected.exists("prefer-array-predicate-helpers")
-				&& !off.exists("prefer-array-predicate-helpers"),
-			checkStdComparison = selected.exists("prefer-std-comparison") && !off.exists("prefer-std-comparison"),
-			checkMapKvIter = selected.exists("prefer-map-key-value-iter") && !off.exists("prefer-map-key-value-iter"),
-			checkMapDoubleLookup = selected.exists("map-double-lookup") && !off.exists("map-double-lookup"),
-			checkRedundantElse = selected.exists("redundant-else-after-jump")
-				&& !off.exists("redundant-else-after-jump"),
-			checkMathSqrt = selected.exists("prefer-math-sqrt") && !off.exists("prefer-math-sqrt"),
-			checkInlineArrayContains = selected.exists("inline-array-contains") && !off.exists("inline-array-contains"),
-			checkOrphanedDoc = selected.exists("orphaned-doc-comment") && !off.exists("orphaned-doc-comment"),
-			checkUnusedParam = selected.exists("unused-parameter") && !off.exists("unused-parameter"),
-			checkMutateIter = selected.exists("mutate-collection-during-iteration")
-				&& !off.exists("mutate-collection-during-iteration"),
-			checkIdentityTernary = selected.exists("identity-ternary") && !off.exists("identity-ternary"),
-			checkControlBraces = selected.exists("consistent-control-braces")
-				&& !off.exists("consistent-control-braces"),
-			checkMixedLogical = selected.exists("mixed-logical-operators") && !off.exists("mixed-logical-operators"),
-			checkNoPrivateAccess = selected.exists("no-private-access") && !off.exists("no-private-access"),
-			checkNoAccessEscape = selected.exists("no-access-escape") && !off.exists("no-access-escape"),
-			checkNoAllowEscape = selected.exists("no-allow-escape") && !off.exists("no-allow-escape"),
-			checkNoUnwrap = selected.exists("no-unwrap") && !off.exists("no-unwrap"),
-			checkNoCheckedCast = selected.exists("no-checked-cast") && !off.exists("no-checked-cast"),
-			checkNoNestedTernary = selected.exists("no-nested-ternary") && !off.exists("no-nested-ternary"),
-			checkNoWildcardImport = selected.exists("no-wildcard-import") && !off.exists("no-wildcard-import"),
-			checkNoChainedAssign = selected.exists("no-chained-assignment") && !off.exists("no-chained-assignment"),
-			checkMaxParams = selected.exists("max-parameters") && !off.exists("max-parameters"),
-			checkMaxFnLines = selected.exists("max-function-lines") && !off.exists("max-function-lines"),
-			checkMaxNesting = selected.exists("max-nesting-depth") && !off.exists("max-nesting-depth"),
-			checkSentinelExtrema = selected.exists("sentinel-extrema-literal")
-				&& !off.exists("sentinel-extrema-literal");
-		if (!checkUnused && !checkOrder && !checkArguments && !checkLambdas && !checkResize && !checkBooleans
-			&& !checkInitializers && !checkStatics && !checkClassViews && !checkFinals && !checkShadows
-			&& !checkLegacyProperties && !checkRedundantNew && !checkEscapingMetadata && !checkObjectInitShorthand
-			&& !checkConstructorParams && !checkSingleArmSwitch && !checkResultTry && !checkUnsafeCasts
-			&& !checkNanComparison && !checkDuplicateBranch && !checkNullCoalesce && !checkSafeNav && !checkSingleVar
-			&& !checkModernFnType && !checkStdlibMethods && !checkInlineFinal && !checkRedundantOptParam
-			&& !checkSamePkgImport && !checkQualifiedName && !checkArrayPredicates && !checkStdComparison
-			&& !checkMapKvIter && !checkMapDoubleLookup && !checkRedundantElse && !checkMathSqrt
-			&& !checkInlineArrayContains && !checkOrphanedDoc && !checkUnusedParam && !checkMutateIter
-			&& !checkIdentityTernary && !checkControlBraces && !checkMixedLogical && !checkNoPrivateAccess
-			&& !checkNoAccessEscape && !checkNoAllowEscape && !checkNoUnwrap && !checkNoCheckedCast
-			&& !checkNoNestedTernary
-			&& !checkNoWildcardImport && !checkNoChainedAssign && !checkMaxParams && !checkMaxFnLines
-			&& !checkMaxNesting && !checkSentinelExtrema)
+		var active = activeRulesFor(path);
+		for (rule in LintCommand.rulesOff(source).keys())
+			active.remove(rule);
+		if (!active.keys().hasNext())
 			return [];
-
+		var checkUnused = active.exists("unused-imports"),
+			checkOrder = active.exists("import-order"),
+			checkArguments = active.exists("redundant-argument-name"),
+			checkLambdas = active.exists("function-lambda"),
+			checkResize = active.exists("resize-to-empty"),
+			checkBooleans = active.exists("redundant-boolean"),
+			checkInitializers = active.exists("object-initializer"),
+			checkStatics = active.exists("shared-mutable-static"),
+			checkClassViews = active.exists("class-view"),
+			checkFinals = active.exists("prefer-final"),
+			checkShadows = active.exists("shadowed-local"),
+			checkLegacyProperties = active.exists("legacy-property"),
+			checkRedundantNew = active.exists("redundant-new"),
+			checkEscapingMetadata = active.exists("escaping-metadata"),
+			checkObjectInitShorthand = active.exists("object-init-shorthand"),
+			checkConstructorParams = active.exists("constructor-params"),
+			checkSingleArmSwitch = active.exists("single-arm-switch"),
+			checkResultTry = active.exists("result-try"),
+			checkUnsafeCasts = active.exists("no-unsafe-cast"),
+			checkNanComparison = active.exists("nan-comparison"),
+			checkDuplicateBranch = active.exists("duplicate-branch"),
+			checkNullCoalesce = active.exists("prefer-null-coalesce"),
+			checkSafeNav = active.exists("prefer-safe-navigation"),
+			checkSingleVar = active.exists("single-declarator-per-var"),
+			checkModernFnType = active.exists("modern-function-type"),
+			checkStdlibMethods = active.exists("prefer-stdlib-methods"),
+			checkInlineFinal = active.exists("prefer-inline-final"),
+			checkRedundantOptParam = active.exists("redundant-optional-param"),
+			checkSamePkgImport = active.exists("redundant-same-package-import"),
+			checkQualifiedName = active.exists("redundant-qualified-name"),
+			checkArrayPredicates = active.exists("prefer-array-predicate-helpers"),
+			checkStdComparison = active.exists("prefer-std-comparison"),
+			checkMapKvIter = active.exists("prefer-map-key-value-iter"),
+			checkMapDoubleLookup = active.exists("map-double-lookup"),
+			checkRedundantElse = active.exists("redundant-else-after-jump"),
+			checkMathSqrt = active.exists("prefer-math-sqrt"),
+			checkInlineArrayContains = active.exists("inline-array-contains"),
+			checkOrphanedDoc = active.exists("orphaned-doc-comment"),
+			checkUnusedParam = active.exists("unused-parameter"),
+			checkMutateIter = active.exists("mutate-collection-during-iteration"),
+			checkIdentityTernary = active.exists("identity-ternary"),
+			checkControlBraces = active.exists("consistent-control-braces"),
+			checkMixedLogical = active.exists("mixed-logical-operators"),
+			checkNoPrivateAccess = active.exists("no-private-access"),
+			checkNoAccessEscape = active.exists("no-access-escape"),
+			checkNoAllowEscape = active.exists("no-allow-escape"),
+			checkNoUnwrap = active.exists("no-unwrap"),
+			checkNoCheckedCast = active.exists("no-checked-cast"),
+			checkNoNestedTernary = active.exists("no-nested-ternary"),
+			checkNoWildcardImport = active.exists("no-wildcard-import"),
+			checkNoChainedAssign = active.exists("no-chained-assignment"),
+			checkMaxParams = active.exists("max-parameters"),
+			checkMaxFnLines = active.exists("max-function-lines"),
+			checkMaxNesting = active.exists("max-nesting-depth"),
+			checkSentinelExtrema = active.exists("sentinel-extrema-literal");
 		var result:Array<LintFinding> = [];
 		var programs:Map<String, Null<AstProgram>> = [];
 		var roots = (checkUnused || checkOrder || checkUnsafeCasts) ? rootsFor(path, source) : [];
@@ -421,7 +402,7 @@ class LspLint {
 						end: clampEnd(file, item.start + item.name.length),
 						severity: 2,
 						unnecessary: false,
-						message: LintCommand.classViewMessage(item),
+						message: ClassViewLint.message(item),
 						fixTitle: null,
 						edits: []
 					});
@@ -434,9 +415,7 @@ class LspLint {
 						end: clampEnd(file, shared.start + shared.name.length),
 						severity: 2,
 						unnecessary: false,
-						message: 'static ${shared.kind} ${shared.name} can keep state from one job '
-							+ 'for the next: move it into an object the job owns, or say why it may be shared with '
-							+ '@:processWide("reason") or @:threadScoped("reason")',
+						message: SharedMutableStatics.message(shared),
 						fixTitle: null,
 						edits: []
 					});
@@ -649,13 +628,8 @@ class LspLint {
 		var astProgram = needsAst ? UnwrapInTryLint.parseProgram(file) : null;
 		if (astProgram != null) {
 			if (checkNanComparison)
-				for (item in (try NanComparisonLint.findInProgram(astProgram) catch (_:haxe.Exception) [])) {
-					var msg = item.selfName != null
-						? 'Self-comparison "${item.selfName} ${item.op} ${item.selfName}" '
-						+ '(if testing Float NaN, use ${item.op == "!=" ? '${item.selfName}.isNaN()' : '!${item.selfName}.isNaN()'} or .isFinite(); otherwise this is a bug)'
-						: 'Comparing with Math.NaN using "${item.op}" is always ${item.op == "==" ? "false" : "true"}; use ${item.op == "==" ? "Math.isNaN(x)" : "!Math.isNaN(x)"} instead';
-					pushDiagnosticOnly(result, file, "nan-comparison", item.start, msg);
-				}
+				for (item in (try NanComparisonLint.findInProgram(astProgram) catch (_:haxe.Exception) []))
+					pushDiagnosticOnly(result, file, "nan-comparison", item.start, NanComparisonLint.message(item));
 
 			if (checkDuplicateBranch)
 				for (item in (try DuplicateBranchLint.findInProgram(astProgram) catch (_:haxe.Exception) []))
@@ -787,9 +761,7 @@ class LspLint {
 					end: lambda.bodyStart,
 					severity: 2,
 					unnecessary: false,
-					message: 'lambda "function(...)" is written "(...) -> ..."'
-						+ (lambda.proven ? ""
-						: "; it ends in an expression an arrow would return, so --fix converts it where its types show that changes nothing"),
+					message: FunctionLambdas.message(lambda),
 					fixTitle: lambda.proven ? 'Convert to arrow lambda' : null,
 					edits: lambda.proven
 						? [{start: lambda.start, end: lambda.bodyStart, newText: lambda.arrowHead}] : []
@@ -806,9 +778,7 @@ class LspLint {
 							end: clampEnd(file, candidate.start + "var".length),
 							severity: 2,
 							unnecessary: false,
-							message: candidate.names.length == 1
-								? 'local "${candidate.names[0]}" is never reassigned; declare it final'
-								: 'locals ${[for (name in candidate.names) '"$name"'].join(", ")} are never reassigned; declare them final',
+							message: LocalBindingLint.finalMessage(candidate),
 							fixTitle: 'Declare as "final"',
 							edits: [{
 								start: candidate.start,
@@ -955,31 +925,6 @@ class LspLint {
 		for (rule in LintManifest.DEFAULT_RULES)
 			map.set(rule, true);
 		return map;
-	}
-
-	/** Parses per-file `// @lint:off RULE` suppression lines (matching `LintCommand.rulesOff`). */
-	static function rulesOff(source:String):Map<String, Bool> {
-		var off:Map<String, Bool> = [];
-		if (source.indexOf("@lint:off") < 0)
-			return off;
-		for (line in source.split("\n")) {
-			var text = StringTools.trim(line);
-			if (StringTools.startsWith(text, "//")) {
-				text = StringTools.trim(text.substr(2));
-				if (StringTools.startsWith(text, "@lint:off ")) {
-					var rule = StringTools.trim(text.substr("@lint:off ".length)), end = 0;
-					while (end < rule.length && rule.charAt(end) != " " && rule.charAt(end) != ":")
-						end++;
-					var name = rule.substr(0, end), expanded = LintManifest.expandRuleOrGroup(name);
-					if (expanded != null)
-						for (entry in expanded)
-							off.set(entry, true);
-					else
-						off.set(name, true);
-				}
-			}
-		}
-		return off;
 	}
 
 	function rootsFor(path:String, source:String):Array<LintRoot> {

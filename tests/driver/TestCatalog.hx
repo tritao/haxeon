@@ -499,6 +499,7 @@ class TestCatalog {
 		"LintGeneratedSourcesMain",
 		"LintMissingImportMain",
 		"LintCompilerServerMain",
+		"LintWorkspaceServerMain",
 		"LintLegacyPropertyMain",
 		"LintRedundantNewMain",
 		"LintModernSyntaxMain",

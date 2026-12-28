@@ -72,19 +72,27 @@ class Cli {
 				case "fmt": CliDocAndFormatCommands.fmt(arguments);
 				case "lint":
 					var stdlib = Sdk.stdlib(haxeonHome()),
-						server = arguments.indexOf(CliDocAndFormatCommands.NO_SERVER) < 0;
+						server = arguments.indexOf(CliDocAndFormatCommands.NO_SERVER) < 0,
+						// The files are then those of its projects, which are typed together.
+						workspace = arguments.indexOf("--workspace") >= 0;
 					LintCommand.run([for (argument in arguments) if (argument != CliDocAndFormatCommands.NO_SERVER)
 						argument],
 						stdlib,
 						(rule, files,
 						fix) -> (server && !fix ? CliDocAndFormatCommands.lintInCheckServer(rule, files) : null)
 						?? runCompilerRole("lint", "cli.LintMain",
-						['--stdlib=$stdlib'].concat(fix ? ["--fix"] : []).concat([rule]).concat(files)),
+						['--stdlib=$stdlib'].concat(fix ? ["--fix"] : workspace
+						? ["--projects"] : []).concat([rule]).concat(files)),
 						(rule, workspaceFile, filterPaths,
-						policyFile) -> runCompilerRole("lint", "cli.LintMain",
+						policyFile) -> (server
+						? CliDocAndFormatCommands.lintInWorkspaceServer(rule, workspaceFile, null, filterPaths,
+						policyFile) : null)
+						?? runCompilerRole("lint", "cli.LintMain",
 						['--stdlib=$stdlib', '--workspace=$workspaceFile']
 						.concat(policyFile == null ? [] : ['--layering=$policyFile'])
-						.concat([rule]).concat(filterPaths)));
+						.concat([rule]).concat(filterPaths)),
+						(rule, workspaceFile, files) -> server
+						? CliDocAndFormatCommands.lintInWorkspaceServer(rule, workspaceFile, files, [], null) : null);
 				case "build": CliBuildCommands.build(arguments, Build);
 				case "check" if (LibraryCheck.requested(arguments)): LibraryCheck.run(arguments);
 				case "check": CliBuildCommands.build(arguments, Check);

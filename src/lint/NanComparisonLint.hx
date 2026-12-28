@@ -21,6 +21,13 @@ class NanComparisonLint {
 
 	function new() {}
 
+	/** What the rule says of a comparison it finds. */
+	public static function message(item:NanComparison):String
+		return item.selfName != null
+			? 'Self-comparison "${item.selfName} ${item.op} ${item.selfName}" '
+			+ '(if testing Float NaN, use ${item.op == "!=" ? '${item.selfName}.isNaN()' : '!${item.selfName}.isNaN()'} or .isFinite(); otherwise this is a bug)'
+			: 'Comparing with Math.NaN using "${item.op}" is always ${item.op == "==" ? "false" : "true"}; use ${item.op == "==" ? "Math.isNaN(x)" : "!Math.isNaN(x)"} instead';
+
 	public static function find(path:String, source:String):Array<NanComparison> {
 		var program = UnwrapInTryLint.parseProgram(new SourceFile(path, source));
 		return program == null ? [] : findInProgram(program);

@@ -69,6 +69,12 @@ typedef LocalBindings = {
  * Bodies are parsed with no defines: the code `#if` leaves out is not walked. A file that does not parse is not judged.
  */
 class LocalBindingLint extends BindingWalker {
+	/** What `prefer-final` says of a statement it finds. */
+	public static function finalMessage(candidate:FinalCandidate):String
+		return candidate.names.length == 1
+			? 'local "${candidate.names[0]}" is never reassigned; declare it final'
+			: 'locals ${[for (name in candidate.names) '"$name"'].join(", ")} are never reassigned; declare them final';
+
 	final source:SourceFile;
 	final inactive:Array<Int>;
 

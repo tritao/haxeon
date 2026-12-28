@@ -36,8 +36,10 @@ import compiler.types.typing.TypingFailure;
 import haxe.io.Path;
 import lint.SharedLint.LintMember;
 import lint.SharedLint.UnreachableMemberSpec;
+import lint.WorkspaceProjects.LintedProject;
 import platform.Target;
 import platform.TargetLayout;
+import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.ResolvedPackage;
 import project.ResolvedProject;
@@ -64,6 +66,20 @@ typedef TypedLintReport = {
 
 	/** Of a workspace: the projects typed with others and found to have nothing to report (`SharedLint`). */
 	final ?cleared:Array<String>;
+
+	/** Of a workspace: the errors that are not findings, as `cannot type` lines; already printed when no server lints it. */
+	final ?errors:Array<String>;
+}
+
+/** What `TypedLint.findProjects` typed. */
+private typedef ProjectsReport = {
+	/** The lines of a rule that makes its own; null when they are to be read from what was collected. */
+	final lines:Null<Array<String>>;
+
+	final linted:Array<String>;
+	final skipped:Array<String>;
+	final failed:Bool;
+	final cleared:Array<String>;
 }
 
 /**
@@ -228,6 +244,17 @@ class TypedLint {
 		return report.lines.length > 0 || report.failed ? 1 : 0;
 	}
 
+	/** `run` for files of a workspace's projects, which are typed together where they can be (`findFiles`). */
+	public static function runFiles(rule:String, paths:Array<String>, base:String, stdlib:String = "stdlib"):Int {
+		var report = findFiles(rule, [for (path in paths) {
+			display: path,
+			absolute: Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]))
+		}], stdlib);
+		for (line in report.lines)
+			Sys.println(line);
+		return report.lines.length > 0 || report.failed ? 1 : 0;
+	}
+
 	/** The lines `run` prints, in file order and then source order, and whether a file's program did not type. */
 	public static function find(rule:String, paths:Array<String>, base:String,
 			stdlib:String = "stdlib"):TypedLintReport {
@@ -271,14 +298,15 @@ class TypedLint {
 	 * owning project (preferring its root package, otherwise the smallest project whose transitive dependencies include it),
 	 * and each project with owned files is analyzed once with full transitive dependencies, package scoping, generated sources,
 	 * and FFI declarations. The projects are first typed together, which clears those with nothing to report (`SharedLint`); only
-	 * the others get a compiler of their own, as every one does without `shareTyping`, which reports the same.
+	 * the others get a compiler of their own, as every one does without `shareTyping`, which reports the same. A compile server
+	 * gives the compilers it kept of the last lint as `warm`; with it the errors are left to the report's `errors`.
 	 */
 	public static function findWorkspace(rule:String, workspaceFile:String, filterPaths:Array<String>, base:String,
-			stdlib:String = "stdlib", ?policyFile:String, shareTyping = true):TypedLintReport {
+			stdlib:String = "stdlib", ?policyFile:String, shareTyping = true, ?warm:LintCompilers):TypedLintReport {
 		if (CompilerServerProtocol.LINT_RULES.indexOf(rule) < 0 && rule != "unreachable")
 			throw new InternalError('Rule "$rule" does not support --workspace (supported: ${CompilerServerProtocol.LINT_RULES.concat(["unreachable"]).join(", ")})');
 		var lint = new TypedLint(rule, stdlib);
-		lint.workspaceDirect = true;
+		lint.quiet = warm != null;
 		var workspace = WorkspaceManifest.load(workspaceFile),
 			workspaceFiles = WorkspaceFiles.load(workspaceFile, policyFile);
 		var normalizedFilters = [
@@ -294,6 +322,100 @@ class TypedLint {
 					return true;
 			return false;
 		}
+		var report = lint.findProjects(WorkspaceProjects.of(rule, workspace, workspaceFiles),
+			path -> !workspaceFiles.excludes(path) && workspaceFiles.excludedRules(path).indexOf(rule) < 0
+			&& matchesFilters(path),
+			shareTyping, warm, workspaceFiles);
+		return {
+			lines: report.lines ?? lint.lines([for (path in report.linted) {display: path, absolute: path}]),
+			failed: report.failed,
+			cleared: report.cleared,
+			errors: lint.errorLines
+		};
+	}
+
+	/**
+	 * What `rule` finds in `files`, sources of a workspace's projects: the files of each project are typed as those of a project the
+	 * workspace lists are (`findProjects`), so that projects share what they type, with each other and through a compile server's `warm`
+	 * with the lint before, and one whose own program types is linted, whatever `find` makes of its files. A
+	 * file's project is that of its nearest haxeon.toml, as `ProjectWorkspace` finds it; the files of another kind of project, of none
+	 * and of one that does not resolve are typed as `find` types them. So are, for `missing-import`, those of the projects with an
+	 * error, since an analysis stops at the first errors it meets; the others name nothing an import would bring in.
+	 */
+	public static function findFiles(rule:String, files:Array<LintedFile>, stdlib:String,
+			?warm:LintCompilers):TypedLintReport {
+		if (CompilerServerProtocol.WORKSPACE_LINT_RULES.indexOf(rule) < 0)
+			throw new InternalError('Rule "$rule" is not one a server lints across projects');
+		var lint = new TypedLint(rule, stdlib),
+			projects:Array<LintedProject> = [],
+			wanted:Map<String, Bool> = [],
+			canonical:Map<String, String> = [],
+			manifests:Map<String, Null<String>> = [],
+			known:Map<String, Bool> = [];
+		lint.quiet = warm != null;
+		for (file in files) {
+			if (lint.stdlibRelative(file.absolute) != null)
+				continue;
+			var directory = Path.directory(file.absolute);
+			if (!manifests.exists(directory))
+				manifests.set(directory, soleManifest(directory));
+			var manifest = manifests.get(directory);
+			if (manifest == null)
+				continue;
+			var path = canonicalPath(file.absolute);
+			canonical.set(file.absolute, path);
+			wanted.set(path, true);
+			if (!known.exists(manifest)) {
+				known.set(manifest, true);
+				projects.push({name: manifest, manifestPath: manifest});
+			}
+		}
+		var report = lint.findProjects(projects, path -> wanted.exists(path), true, warm),
+			typed:Map<String, Bool> = [for (path in report.linted) path => true],
+			placed:Array<LintedFile> = [],
+			rest:Array<String> = [];
+		for (path in report.skipped)
+			typed.remove(path);
+		for (file in files) {
+			var path = canonical.get(file.absolute);
+			if (path != null && typed.exists(path))
+				placed.push({absolute: path, display: file.display});
+			else {
+				placed.push(file);
+				rest.push(file.absolute);
+				lint.linted.set(file.absolute, true);
+			}
+		}
+		var failed = report.failed;
+		if (rest.length > 0) {
+			lint.workspaceDirect = false;
+			if (rule == "missing-import") {
+				for (path in rest)
+					lint.analyze(path);
+			} else if (!lint.analyzeTogether(rest))
+				failed = true;
+		}
+		if (rule == "missing-import" || rule == "discarded-result")
+			failed = lint.errorLines.length > 0;
+		return {lines: lint.lines(placed), failed: failed, cleared: report.cleared, errors: lint.errorLines};
+	}
+
+	/** The haxeon.toml that configures the files in `directory`, null when another file does or shares in it. */
+	static function soleManifest(directory:String):Null<String> {
+		var files = ProjectWorkspace.nearestConfigurations(directory);
+		return files.length == 1 && PackageManifest.isManifestName(Path.withoutDirectory(files[0])) ? files[0] : null;
+	}
+
+	/**
+	 * Types the files of `projects` that `takes` accepts, by their canonical paths, and collects what the rule finds in them
+	 * (`lines`): each file as a source of one project. `linted` are those files, sorted. Without `workspaceFiles`,
+	 * the caller types the files that are left some other way: those of a project that does not resolve are not among them, and
+	 * `skipped` are those this did not judge. `unreachable` reads `workspaceFiles` and answers with its own `lines`.
+	 */
+	function findProjects(projects:Array<LintedProject>, takes:(path:String) -> Bool, shareTyping:Bool,
+			?warm:LintCompilers, ?workspaceFiles:WorkspaceFiles):ProjectsReport {
+		var lint = this;
+		workspaceDirect = true;
 		var members:Array<{
 			name:String,
 			project:ResolvedProject,
@@ -313,9 +435,17 @@ class TypedLint {
 			canonCache.set(path, resolved);
 			return resolved;
 		}
-		for (member in WorkspaceProjects.of(rule, workspace, workspaceFiles)) {
-			var project = ProjectDiscovery.resolveWith(resolver, member.manifestPath, null, null, false),
-				target = Target.parse(project.manifest.target),
+		for (member in projects) {
+			var project:Null<ResolvedProject> = try ProjectDiscovery.resolveWith(resolver, member.manifestPath, null,
+				null,
+				false) catch (error:haxe.Exception) {
+					if (workspaceFiles != null)
+						throw error;
+					null;
+				};
+			if (project == null)
+				continue;
+			var target = Target.parse(project.manifest.target),
 				layout = new TargetLayout(BuildEnvironment.ofProject(project, BuildProfile.Debug, target)),
 				depCount = project.packages.packages.length,
 				entryModule = project.manifest.entry,
@@ -326,9 +456,7 @@ class TypedLint {
 					if (!StringTools.endsWith(src, ".hx"))
 						continue;
 					var abs = cachedCanon(src);
-					if (workspaceFiles.excludes(abs) || workspaceFiles.excludedRules(abs).indexOf(rule) >= 0)
-						continue;
-					if (!matchesFilters(abs))
+					if (!takes(abs))
 						continue;
 					var isEntry = false;
 					var currentEntry = entryModule;
@@ -368,9 +496,17 @@ class TypedLint {
 			allLintedPaths.push(abs);
 		}
 		allLintedPaths.sort(Reflect.compare);
-		if (rule == "unreachable")
-			return findWorkspaceUnreachable(lint, members, ownedByMember, allLintedPaths, workspaceFiles, stdlib,
+		if (rule == "unreachable" && workspaceFiles != null) {
+			var report = findWorkspaceUnreachable(lint, members, ownedByMember, allLintedPaths, workspaceFiles, stdlib,
 				shareTyping, fileCache, canonCache);
+			return {
+				lines: report.lines,
+				linted: allLintedPaths,
+				skipped: [],
+				failed: report.failed,
+				cleared: report.cleared ?? []
+			};
+		}
 		function prepare(memberIndex:Int):LintMember {
 			var entry = members[memberIndex], project = entry.project, owned = ownedByMember[memberIndex];
 			return new LintMember(entry.name, project, entry.layout, inputs -> [for (item in owned) {
@@ -400,16 +536,24 @@ class TypedLint {
 		}], stdlib, (compiler, result) -> [for (finding in lint.findings(compiler, result)) {
 			var path = lint.diskPathOf(finding.span.file);
 			if (lint.linted.exists(path)) path;
-		}]);
+		}], warm);
+		var skipped:Array<String> = [];
 		for (memberIndex in 0...members.length) {
 			if (ownedByMember[memberIndex].length == 0)
 				continue;
-			var member = prepared.get(memberIndex) ?? prepare(memberIndex);
-			if (clean.indexOf(member) >= 0)
+			var known = prepared.get(memberIndex);
+			if (known != null && clean.indexOf(known) >= 0)
 				continue;
+			// The per-file analyses of the rule, or of a project whose inputs are not whole, tell what is wrong.
+			if (workspaceFiles == null && (known == null || rule == "missing-import")) {
+				for (item in ownedByMember[memberIndex])
+					skipped.push(item.path);
+				continue;
+			}
+			var member = known ?? prepare(memberIndex);
 			try {
-				var memberCompiler = member.compiler(stdlib);
-				lint.collect(lint.findings(memberCompiler, LintMember.analyze(memberCompiler, member.modules)));
+				var typed = typeMember(member, warm);
+				lint.collect(lint.findings(typed.compiler, typed.result));
 			} catch (failure:TypingFailure) {
 				lint.collectFailed(failure);
 				lint.reportErrors(failure);
@@ -421,8 +565,33 @@ class TypedLint {
 		}
 		if (rule == "discarded-result")
 			failed = lint.errorLines.length > 0;
-		var files:Array<LintedFile> = [for (path in allLintedPaths) {display: path, absolute: path}];
-		return {lines: lint.lines(files), failed: failed, cleared: [for (member in clean) member.name]};
+		return {
+			lines: null,
+			linted: allLintedPaths,
+			skipped: skipped,
+			failed: failed,
+			cleared: [for (member in clean) member.name]
+		};
+	}
+
+	/**
+	 * Types `member` with a compiler of its own. An analysis that fails tells only of the bodies it typed itself (`TypingFailure`), not
+	 * of those an earlier one did, so a kept compiler is not used for a program that fails: the member is typed with a new one, and
+	 * neither is kept.
+	 */
+	function typeMember(member:LintMember, warm:Null<LintCompilers>):{compiler:Compiler, result:AnalysisResult} {
+		if (warm != null) {
+			var kept = member.compiler(stdlib, warm), isNew = warm.isNew(kept);
+			try
+				return {compiler: kept, result: LintMember.analyze(kept, member.modules)}
+			catch (error:CompileError) {
+				warm.discard(kept);
+				if (isNew)
+					throw error;
+			}
+		}
+		var made = member.compiler(stdlib);
+		return {compiler: made, result: LintMember.analyze(made, member.modules)};
 	}
 
 	/** Derives the relative path, source text, and compiler module identity for `absPath` within `pkg`. */
@@ -1582,9 +1751,7 @@ class TypedLint {
 				reported.set(key, true);
 				out.push({
 					span: new SourceSpan(file, shared.start, shared.start + shared.name.length),
-					message: 'static ${shared.kind} ${shared.name} can keep state from one job '
-						+ 'for the next: move it into an object the job owns, or say why it may be shared with '
-						+ '@:processWide("reason") or @:threadScoped("reason")',
+					message: SharedMutableStatics.message(shared),
 					dedupKey: shared.name
 				});
 			}
