@@ -124,6 +124,28 @@ function header(path:String):Result<std.bytes.Bytes, String> {
   scope, and the collector closes one that was dropped; using a closed handle throws.
 - On Wasm a handle reads and writes a file of the in-memory filesystem; positions are limited to 2 GB there.
 
+## Mapped files
+
+`std.fs.MappedFile` reads a whole file without reading it into memory first: its pages come from the system's file cache as
+they are read, and are nobody's heap.
+
+```haxe
+scoped var file = MappedFile.openRead(path)?;
+file.adviseSequential();
+var view = file.view(0, 16);
+var magic = view.getInt32(0);
+```
+
+- `view(offset, length)` is a `MappedView`: `get`, `getInt32` and the other typed reads, `slice`, `copyTo` and `toBytes`. It
+  copies nothing, and any read after `dispose()` throws.
+- `bytes()` is the file as `Bytes`, for code that takes them. They may be kept, so once they are asked for `dispose()` only gives
+  the pages back, and the mapping goes with the last of the `Bytes`.
+- `evict(offset, length)` gives a range's pages back to the system now: they leave the process's resident memory, and are read
+  from the file again when next touched. `adviseSequential()` and `adviseRandom()` tell the system how the file will be read.
+- A file changed while it is mapped is read as changed, and one cut shorter cannot be read past its new end: map files that are
+  replaced by a rename, or that nothing else writes.
+- On Wasm, which has no mappings, `openRead` reads the file into memory; `evict` and the advice do nothing.
+
 ## Watching directories
 
 A `Watcher` reports what changes under the directories it watches: inotify on Linux, ReadDirectoryChangesW on Windows,

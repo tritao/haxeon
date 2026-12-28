@@ -530,6 +530,7 @@ std-is-of-type
 std-is-of-type-interface-array
 std-is-of-type-interface-dynamic
 std-events
+std-mapped-file
 std-memory-arena
 std-memory-arena-structs
 std-process

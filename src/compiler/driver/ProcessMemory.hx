@@ -114,6 +114,7 @@ class ProcessMemory {
 		Parallel.releaseWorkers();
 		Collector.compactFreeing(IDLE_COPY_LIMIT_BYTES, EDITOR_COMPACT_LEAST_FREED_BYTES, 0);
 		Collector.trim();
+		QueryStoreFiles.evictMapped();
 		allocatedAtRequestEnd = Collector.allocatedBytes();
 	}
 

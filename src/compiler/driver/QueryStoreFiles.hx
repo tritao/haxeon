@@ -178,6 +178,16 @@ class QueryStoreFiles {
 	}
 
 	/**
+	 * Takes the pages of the mapped segments out of the process's resident memory, for a server that waits: a session that started
+	 * from a store read most of it, and reads little of it again. What it does read comes back from the system's page cache.
+	 */
+	public static function evictMapped():Void {
+		#if hl
+		portable.StoreNatives.evictMapped();
+		#end
+	}
+
+	/**
 	 * Writes the segment `write` streams to the output it is given (`QueryDatabase.stream`) after segment `tip`, the last this
 	 * process loaded or wrote: one of what changed since (`write(false, _)`), or a whole one that replaces the store
 	 * (`write(true, _)`) when the store's last segment is another, or the store has `compactAt` segments. The segment is written

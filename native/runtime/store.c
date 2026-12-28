@@ -1,10 +1,15 @@
 #define HL_GC_WRITE_FAMILY "runtime/store"
 #include "runtime.h"
+#include "fs_system.h"
 
-#ifndef HL_WIN
+#ifdef HL_WIN
+#include <windows.h>
+#else
+#include <errno.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <unistd.h>
 #endif
 
@@ -134,12 +139,32 @@ HL_PRIM bool HL_NAME(__store_file_checksum)(vstring *path, vbyte *output) {
 }
 DEFINE_PRIM(_BOOL,__store_file_checksum,_STRING _BYTES);
 
-/* A mapped segment: the collector finalizes it once no Bytes over it is left, which unmaps it. */
+/*
+ * A mapped file: the collector finalizes it once no Bytes over it is left, which unmaps it. Every mapping is on one list, for a
+ * server's pause to give all their pages back (`__store_evict_all`).
+ */
 typedef struct store_mapping {
 	void (*finalize)(void *);
 	void *data;
 	size_t size;
+	struct store_mapping *next, **link;
 } store_mapping;
+
+/*
+ * The list and its lock, held for a few instructions or an eviction and never across an allocation or a safepoint: a finalizer
+ * that waits for it, with the other threads stopped, waits on no thread that is stopped. The collector does not see the list,
+ * which holds no mapping alive: a finalizer takes its mapping off first.
+ */
+static store_mapping *store_mappings = NULL;
+#ifdef HL_WIN
+static SRWLOCK store_lock = SRWLOCK_INIT;
+#define STORE_LOCK() AcquireSRWLockExclusive(&store_lock)
+#define STORE_UNLOCK() ReleaseSRWLockExclusive(&store_lock)
+#else
+static pthread_mutex_t store_lock = PTHREAD_MUTEX_INITIALIZER;
+#define STORE_LOCK() pthread_mutex_lock(&store_lock)
+#define STORE_UNLOCK() pthread_mutex_unlock(&store_lock)
+#endif
 
 /* The bytes of every segment mapped now, for the compile server to report beside the collector's census. */
 static volatile int64 store_mapped = 0;
@@ -147,6 +172,10 @@ static volatile int64 store_mapped = 0;
 static void store_unmap(void *value) {
 	store_mapping *mapping = value;
 	if (mapping->data == NULL) return;
+	STORE_LOCK();
+	*mapping->link = mapping->next;
+	if (mapping->next != NULL) mapping->next->link = mapping->link;
+	STORE_UNLOCK();
 #ifdef HL_WIN
 	UnmapViewOfFile(mapping->data);
 #else
@@ -160,7 +189,10 @@ static void store_unmap(void *value) {
 #endif
 }
 
-/* Opens and maps `path` read-only into a GC-finalized `store_mapping`, or returns NULL (setting `*is_empty` for 0-byte files). */
+/*
+ * Opens and maps `path` read-only into a GC-finalized `store_mapping`, or returns NULL: setting `*is_empty` for 0-byte files, else
+ * after recording why, as std.fs's natives do (`hx_fs_fail`).
+ */
 static store_mapping *store_map_open(vstring *path, bool *is_empty) {
 	*is_empty = false;
 	if (path == NULL) hl_error("Invalid segment path");
@@ -169,9 +201,14 @@ static store_mapping *store_map_open(vstring *path, bool *is_empty) {
 #ifdef HL_WIN
 	HANDLE file = CreateFileW((const wchar_t *)hx_string_ustr(path), GENERIC_READ,
 		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-	if (file == INVALID_HANDLE_VALUE) return NULL;
+	if (file == INVALID_HANDLE_VALUE) {
+		hx_fs_fail(GetLastError());
+		return NULL;
+	}
 	LARGE_INTEGER file_size;
-	if (!GetFileSizeEx(file, &file_size) || file_size.QuadPart > 0x7fffffff) {
+	bool sized = GetFileSizeEx(file, &file_size);
+	if (!sized || file_size.QuadPart > 0x7fffffff) {
+		hx_fs_fail(sized ? ERROR_FILE_TOO_LARGE : GetLastError());
 		CloseHandle(file);
 		return NULL;
 	}
@@ -181,10 +218,10 @@ static store_mapping *store_map_open(vstring *path, bool *is_empty) {
 		return NULL;
 	}
 	HANDLE mapping_handle = CreateFileMappingW(file, NULL, PAGE_READONLY, 0, 0, NULL);
+	if (mapping_handle != NULL) data = MapViewOfFile(mapping_handle, FILE_MAP_READ, 0, 0, 0);
+	if (data == NULL) hx_fs_fail(GetLastError());
+	if (mapping_handle != NULL) CloseHandle(mapping_handle);
 	CloseHandle(file);
-	if (mapping_handle == NULL) return NULL;
-	data = MapViewOfFile(mapping_handle, FILE_MAP_READ, 0, 0, 0);
-	CloseHandle(mapping_handle);
 	if (data == NULL) return NULL;
 	size = (size_t)file_size.QuadPart;
 #else
@@ -194,11 +231,20 @@ static store_mapping *store_map_open(vstring *path, bool *is_empty) {
 		| O_CLOEXEC
 #endif
 	);
+	int error = errno;
 	free(owned);
-	if (descriptor < 0) return NULL;
+	if (descriptor < 0) {
+		hx_fs_fail(error);
+		return NULL;
+	}
 	struct stat status;
-	if (fstat(descriptor, &status) != 0 || !S_ISREG(status.st_mode) || status.st_size < 0 || status.st_size > 0x7fffffff) {
+	error = fstat(descriptor, &status) != 0 ? errno
+		: S_ISDIR(status.st_mode) ? EISDIR
+		: !S_ISREG(status.st_mode) ? ENODEV
+		: status.st_size < 0 || status.st_size > 0x7fffffff ? EFBIG : 0;
+	if (error != 0) {
 		close(descriptor);
+		hx_fs_fail(error);
 		return NULL;
 	}
 	if (status.st_size == 0) {
@@ -207,14 +253,24 @@ static store_mapping *store_map_open(vstring *path, bool *is_empty) {
 		return NULL;
 	}
 	data = mmap(NULL, (size_t)status.st_size, PROT_READ, MAP_PRIVATE, descriptor, 0);
+	error = errno;
 	close(descriptor);
-	if (data == MAP_FAILED) return NULL;
+	if (data == MAP_FAILED) {
+		hx_fs_fail(error);
+		return NULL;
+	}
 	size = (size_t)status.st_size;
 #endif
 	store_mapping *mapping = (store_mapping *)hl_gc_alloc_finalizer(sizeof(store_mapping));
 	mapping->finalize = store_unmap;
 	mapping->data = data;
 	mapping->size = size;
+	STORE_LOCK();
+	mapping->next = store_mappings;
+	mapping->link = &store_mappings;
+	if (store_mappings != NULL) store_mappings->link = &mapping->next;
+	store_mappings = mapping;
+	STORE_UNLOCK();
 #ifdef HL_WIN
 	InterlockedAdd64((volatile LONG64 *)&store_mapped, (LONG64)size);
 #else
@@ -260,14 +316,23 @@ HL_PRIM int HL_NAME(__store_mapping_size)(store_mapping *mapping) {
 }
 DEFINE_PRIM(_I32,__store_mapping_size,_ABSTRACT(store_mapping));
 
-/* Deterministically unmaps `bytes` if it is backed by a `store_mapping` (safe no-op otherwise). */
-HL_PRIM void HL_NAME(__store_unmap)(hx_bytes *bytes) {
-	if (bytes == NULL || bytes->owner == NULL) return;
+/* The mapping `bytes` lies over, as `__store_map` made it, or NULL: not a view of such Bytes, whose owner is the Bytes viewed. */
+static store_mapping *store_mapping_of(hx_bytes *bytes) {
+	if (bytes == NULL || bytes->owner == NULL) return NULL;
 	store_mapping *mapping = (store_mapping *)bytes->owner;
-	if (mapping->finalize != store_unmap) return;
-	store_unmap(mapping);
-	bytes->data = NULL;
+	return mapping->finalize == store_unmap && mapping->data != NULL ? mapping : NULL;
+}
+
+/*
+ * Deterministically unmaps `bytes` if it is backed by a `store_mapping` (safe no-op otherwise). The Bytes is empty first, so a read
+ * of it afterwards is out of bounds; a view made of it (`__bytes_view`) would read memory that is gone, so the caller has none.
+ */
+HL_PRIM void HL_NAME(__store_unmap)(hx_bytes *bytes) {
+	store_mapping *mapping = store_mapping_of(bytes);
+	if (mapping == NULL) return;
 	bytes->length = 0;
+	bytes->data = NULL;
+	store_unmap(mapping);
 	hl_gc_store_ref(&bytes->owner, NULL, &hlt_abstract);
 }
 DEFINE_PRIM(_VOID,__store_unmap,_ABSTRACT(hx_bytes));
@@ -278,6 +343,50 @@ HL_PRIM void HL_NAME(__store_unmap_raw)(store_mapping *mapping) {
 	store_unmap(mapping);
 }
 DEFINE_PRIM(_VOID,__store_unmap_raw,_ABSTRACT(store_mapping));
+
+/*
+ * Gives the pages of a mapping that `length` bytes from `offset` touch back to the system: they leave the resident set now, and the
+ * next read of one brings it back from the file, or from the page cache, where it most often still is. The mapping is read-only, so
+ * a page partly outside the range loses nothing either.
+ */
+static void store_evict_pages(store_mapping *mapping, size_t offset, size_t length) {
+	if (length == 0) return;
+#ifdef HL_WIN
+	/* Unlocking pages that are not locked takes them out of the working set (and fails with ERROR_NOT_LOCKED, as documented);
+	   DiscardVirtualMemory takes private pages only. */
+	VirtualUnlock((char *)mapping->data + offset, length);
+#else
+	size_t page = (size_t)sysconf(_SC_PAGESIZE), start = offset & ~(page - 1);
+	madvise((char *)mapping->data + start, offset + length - start, MADV_DONTNEED);
+#endif
+}
+
+/* `length` bytes of mapped `bytes` from `offset` out of the resident set; nothing for Bytes that `__store_map` did not make. */
+HL_PRIM void HL_NAME(__store_evict)(hx_bytes *bytes, int offset, int length) {
+	hx_bytes_bounds(bytes, offset, length);
+	store_mapping *mapping = store_mapping_of(bytes);
+	if (mapping != NULL) store_evict_pages(mapping, (size_t)offset, (size_t)length);
+}
+DEFINE_PRIM(_VOID,__store_evict,_ABSTRACT(hx_bytes) _I32 _I32);
+
+/* Every mapping of the process out of the resident set, whoever holds it. */
+HL_PRIM void HL_NAME(__store_evict_all)(void) {
+	STORE_LOCK();
+	for (store_mapping *mapping = store_mappings; mapping != NULL; mapping = mapping->next)
+		store_evict_pages(mapping, 0, mapping->size);
+	STORE_UNLOCK();
+}
+DEFINE_PRIM(_VOID,__store_evict_all,_NO_ARG);
+
+/* How mapped `bytes` will be read, for the system's read-ahead: 1 in order, 2 anywhere, else as it reads by default. */
+HL_PRIM void HL_NAME(__store_advise)(hx_bytes *bytes, int access) {
+#ifndef HL_WIN
+	store_mapping *mapping = store_mapping_of(bytes);
+	if (mapping != NULL)
+		madvise(mapping->data, mapping->size, access == 1 ? MADV_SEQUENTIAL : access == 2 ? MADV_RANDOM : MADV_NORMAL);
+#endif
+}
+DEFINE_PRIM(_VOID,__store_advise,_ABSTRACT(hx_bytes) _I32);
 
 /* How many bytes of segments are mapped now (`__store_map`), until the collector finalizes their mappings. */
 HL_PRIM double HL_NAME(__store_mapped_bytes)(void) {

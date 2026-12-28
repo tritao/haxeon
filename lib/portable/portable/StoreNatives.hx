@@ -47,6 +47,13 @@ class StoreNatives {
 	public static inline function mappedBytes():Float
 		return nativeMappedBytes();
 
+	/** Takes the pages of every mapped store file out of resident memory now; a read of one brings it back. */
+	public static inline function evictMapped():Void
+		nativeEvictAll();
+
+	@:hlNative("haxeon_runtime", "__store_evict_all")
+	static function nativeEvictAll():Void {}
+
 	@:hlNative("haxeon_runtime", "__store_mapped_bytes")
 	static function nativeMappedBytes():Float
 		return 0;

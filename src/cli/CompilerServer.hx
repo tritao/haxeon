@@ -145,11 +145,13 @@ class CompilerServer {
 			var idleDeadline = Sys.time() + idleSeconds;
 			// Whether a build ran, or the query store was written, since the heap was compacted.
 			var compacts = false;
+			// Whether a build ran since the store's mapped segments left resident memory (`QueryStoreFiles.evictMapped`).
+			var evicts = false;
 			while (running) {
 				// A live publication's history and the query store are written, and the heap is compacted, once no request has
 				// followed the build for a while, off the edit's path.
 				var wait = Math.max(0, idleDeadline - Sys.time());
-				if (compacts || session.hasUnrecordedLiveState() || session.hasDeferredQueryStore())
+				if (compacts || evicts || session.hasUnrecordedLiveState() || session.hasDeferredQueryStore())
 					wait = Math.min(wait, PAUSE_SECONDS);
 				if (Socket.select([listener], [], [], wait).read.length == 0) {
 					recordLiveState(session);
@@ -164,6 +166,10 @@ class CompilerServer {
 						ProcessMemory.whileIdle();
 						// What the session keeps once the pause's own work is done, beside `request-done`.
 						PeakProbe.mark("pause-done");
+					}
+					if (evicts) {
+						evicts = false;
+						QueryStoreFiles.evictMapped();
 					}
 					continue;
 				}
@@ -353,6 +359,7 @@ class CompilerServer {
 						running = false;
 					if (!once && running) {
 						compacts = !ProcessMemory.betweenRequests();
+						evicts = true;
 					}
 				}
 				if (activity)
