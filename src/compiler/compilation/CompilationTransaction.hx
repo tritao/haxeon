@@ -18,6 +18,15 @@ class DemandBodiesNeeded extends haxe.Exception {
 	}
 }
 
+/**
+ * Internal retry signal raised when a boot function has to be made again from a static field restored without its initializer: the
+ * retry types every declaration again (`CompilationContext.typesStaticInitializers`).
+ */
+class StaticInitializersNeeded extends haxe.Exception {
+	public function new(name:String)
+		super('the boot function "$name" needs static initializers a store restored without');
+}
+
 /** Owns snapshot, rollback, and publication boundaries for one compilation. */
 class CompilationTransaction {
 	final compiler:Compiler;
@@ -37,7 +46,9 @@ class CompilationTransaction {
 	}
 
 	public function run():CompileResult {
-		var attempts = 0, forceDemandUnits:Null<Map<String, Bool>> = null;
+		var attempts = 0,
+			forceDemandUnits:Null<Map<String, Bool>> = null,
+			typesStaticInitializers = false;
 		while (true) {
 			var transactionStartedAt = Sys.time() * 1000.0;
 			compiler.publication.beforeCompile();
@@ -50,6 +61,7 @@ class CompilationTransaction {
 			try {
 				var context = new CompilationContext(compiler, candidate, indexSemantics);
 				context.forceDemandUnits = forceDemandUnits;
+				context.typesStaticInitializers = typesStaticInitializers;
 				var frontendStartedAt = Sys.time() * 1000.0;
 				var result = CompilationPipeline.compile(context, entryModule, token, rollback,
 					transactionStartedAt, snapshotDoneAt, frontendStartedAt,
@@ -81,6 +93,13 @@ class CompilationTransaction {
 				if (!addedNew || ++attempts > 32)
 					throw new compiler.core.InternalError('DemandBodiesNeeded failed to converge after $attempts retries: '
 						+ [for (m in needed.missing) m.module + ":" + m.name].join(", "));
+				continue;
+			} catch (needed:StaticInitializersNeeded) {
+				if (!inPlace)
+					compiler.state.undoUntaken();
+				if (typesStaticInitializers)
+					throw new compiler.core.InternalError(needed.message);
+				typesStaticInitializers = true;
 				continue;
 			} catch (error:haxe.Exception) {
 				// What the build wrote to the session's database and no commit took is undone at once, so the compiler's state reads as

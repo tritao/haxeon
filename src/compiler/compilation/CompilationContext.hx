@@ -93,6 +93,12 @@ class CompilationContext {
 	 */
 	public var forceDemandUnits:Null<Map<String, Bool>> = null;
 
+	/**
+	 * Whether the declarations are typed again rather than taken with the static fields a store restored without their
+	 * initializers: a retry sets it when a boot function is to be made again from one (`StaticInitializersNeeded`).
+	 */
+	public var typesStaticInitializers:Bool = false;
+
 	public final backendOptions:Null<compiler.backend.Backend.BackendOptions>;
 
 	/** The passes and self-checks this compile runs (`CompileOptions`). */

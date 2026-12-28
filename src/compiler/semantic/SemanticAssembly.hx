@@ -438,7 +438,8 @@ class SemanticAssembly {
 			}
 		}
 		var reuseRestartEligible = !context.options.checkReuse && lowers && !refreshUnchangedModules
-			&& !context.livePatching && !context.describesRuntimeAbi() && !context.tolerateUnresolved;
+			&& !context.livePatching && !context.describesRuntimeAbi() && !context.tolerateUnresolved
+			&& !context.typesStaticInitializers;
 		var canTryLazy = reuseRestartEligible
 			&& canReuseRestoredDeclarations && ensureParsed != null && arriving == null
 			&& demandRoots == session.lastBuild.demandRoots && !reachMayDrop

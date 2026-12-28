@@ -16,6 +16,7 @@ import compiler.ir.IrSymbol;
 import compiler.ir.gen.IrGenerator;
 import compiler.ir.passes.objects.IrTypeDescriptors;
 import compiler.ir.pipeline.IrProgramAssembler;
+import compiler.ir.pipeline.IrProgramInitializers;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryRead;
@@ -677,8 +678,13 @@ class FrontendIrAssemblyPhase {
 	 * The boot function `name` made from `from` (`IrProgramAssembler.staticInitializersFrom`), a result in the session's database:
 	 * last build's while it is made from the same typed fields (`SessionState.initializerInputs`) and the facts the types it lowers
 	 * read stay (`LoweringFacts`), else made now.
+	 *
+	 * A field a store restored without its initializer makes no boot function: last build's is taken while it initializes `from`
+	 * and nothing else (`initializesOnly`), else the build is made again with every initializer typed (`StaticInitializersNeeded`).
+	 * A part is named for its position, so another program's part of the same name can initialize other fields.
 	 */
 	public static function bootFunction(build:FrontendBuild, name:String,
+			owners:Array<compiler.types.TypedAst.TypedClass>,
 			from:Array<compiler.types.TypedAst.TypedField>,
 			make:() -> IrFunction, settledLazy:Bool = false):IrFunction {
 		var state = build.context.state,
@@ -688,21 +694,21 @@ class FrontendIrAssemblyPhase {
 			lowering = state.loweringFacts,
 			key = IrSymbol.of(name).id,
 			slot = generation.slotFor(key);
-		var storedInit = settledLazy;
-		if (!storedInit)
-			for (field in from)
-				if (TypedAstTools.hasStrippedInitializer(field)) {
-					storedInit = true;
-					break;
-				}
-		// Fields restored without their initializers make no boot function again: last build's holds while its structures do.
-		if (storedInit) {
+		var stripped = 0;
+		for (field in from)
+			if (TypedAstTools.hasStrippedInitializer(field))
+				stripped++;
+		if (settledLazy || stripped > 0) {
 			var kept = generation.kept(key);
-			if (kept != null && !lowering.staleIr(queries, generation, key, kept))
+			if (kept != null && !lowering.staleIr(queries, generation, key, kept)
+				&& initializesOnly(generation, kept, slot, owners, from))
 				return kept;
+			if (stripped > 0)
+				throw new CompilationTransaction.StaticInitializersNeeded(name);
 		}
 		state.initializerInputs.put(queries, key, from);
-		if (generation.current(queries, slot)) {
+		if (generation.current(queries, slot)
+			&& !IrProgramInitializers.isStaleProbe(generation.value(slot))) {
 			if (queries.checkReuse) {
 				generation.begin(queries, slot);
 				state.initializerInputs.get(queries, key);
@@ -716,6 +722,64 @@ class FrontendIrAssemblyPhase {
 		var made = make();
 		lowering.read(queries, generator.takeReads(), generator.facts);
 		return generation.end(queries, slot, made);
+	}
+
+	/**
+	 * Whether the boot function `kept` initializes `from`, fields of `owners`, in that order and nothing else: it writes the statics
+	 * their probes write, each of which is named for its field. A field that has its initializer (one the build generates again, or
+	 * typed again since) was made a probe of in this build, which has to be the one `kept`, the memo in `slot`, was made with. No
+	 * probe is made of a `static dynamic` method in every build, and its binding writes the method's static alone.
+	 */
+	static function initializesOnly(generation:ComputedQueryKind<IrFunction>, kept:IrFunction, slot:Int,
+			owners:Array<compiler.types.TypedAst.TypedClass>, from:Array<compiler.types.TypedAst.TypedField>):Bool {
+		if (IrProgramInitializers.isStaleProbe(kept))
+			return false;
+		if (StringTools.startsWith(kept.name, IrProgramInitializers.PROBE))
+			return true;
+		var expected:Array<String> = [];
+		for (index in 0...from.length) {
+			var field = from[index],
+				global = owners[index].name + "." + field.name,
+				probe = generation.kept(IrSymbol.of(IrProgramInitializers.PROBE + global).id);
+			if (probe != null && (IrProgramInitializers.isStaleProbe(probe)
+				|| field.initializer != null
+				&& generation.valueChangedRevision(generation.slotOf(IrSymbol.of(probe.name).id))
+				> generation.computedIn(slot)))
+				return false;
+			if (field.isDynamicMethod == true)
+				expected.push(global);
+			else if (probe == null)
+				return false;
+			else
+				IrProgramInitializers.writtenStatics(probe, expected);
+		}
+		var written:Array<String> = [];
+		IrProgramInitializers.writtenStatics(kept, written);
+		return compiler.ir.Ir.IrObjectTools.sameNames(written, expected);
+	}
+
+	/**
+	 * After a build that makes no IR: a static initializer it typed again leaves the boot functions the session holds behind. Its
+	 * probe is replaced by one that says so (`IrProgramInitializers.staleProbe`), which a store keeps, so that a build after a
+	 * restart, which has no initializer to compare, does not take them for this one's.
+	 */
+	public static function markStaleInitializers(build:FrontendBuild):Void {
+		var typed = build.typedNew, state = build.context.state, generation = state.irGeneration;
+		// A session that never made boot functions holds none to leave behind.
+		if (typed == null || build.context.session == null
+			|| generation.kept(IrSymbol.of(IrProgramInitializers.PART + "0").id) == null
+			&& generation.kept(IrSymbol.of(IrProgramInitializers.METHOD + "0").id) == null)
+			return;
+		for (classDecl in typed.classes)
+			for (field in classDecl.fields)
+				if (field.isStatic && field.initializer != null
+					&& (field.isDynamicMethod == true || !field.isInline)) {
+					var name = IrProgramInitializers.PROBE + classDecl.name + "." + field.name,
+						key = IrSymbol.of(name).id,
+						made = state.initializerInputs.kept(key);
+					if (made == null || made.length != 1 || made[0] != field)
+						generation.put(state.queries, key, IrProgramInitializers.staleProbe(name));
+				}
 	}
 
 	/**
@@ -1104,7 +1168,7 @@ class FrontendIrAssemblyPhase {
 			checkReuse) : IrProgramAssembler.staticFieldsFrom(generator, typedNew, descriptors);
 		var initializers = IrProgramAssembler.staticInitializersFrom(generator, typedNew, build.initializationClasses,
 			build.cached, descriptors, generationWarnings, refsOf,
-			(name, from, make) -> bootFunction(build, name, from, make, settledLazy),
+			(name, owners, from, make) -> bootFunction(build, name, owners, from, make, settledLazy),
 			session == null ? null : session.stageMemos.functions,
 			session == null ? null : session.stageMemos.staticInitialization,
 			context.options.checkReuse, keptDescriptors, build.staticInitProbes).concat(liveInitializers);

@@ -101,7 +101,7 @@ class FrontendLoweringPhase {
 						probeName = compiler.ir.pipeline.IrProgramInitializers.PROBE + global,
 						probe:IrFunction;
 					if (forSession)
-						probe = FrontendIrAssemblyPhase.bootFunction(build, probeName, [field],
+						probe = FrontendIrAssemblyPhase.bootFunction(build, probeName, [classDecl], [field],
 							() -> compiler.ir.pipeline.IrProgramInitializers.staticInitializerProbe(generator,
 							classDecl, field),
 							settledLazy);

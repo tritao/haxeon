@@ -7,6 +7,7 @@ import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.IrOpcode;
 import compiler.ir.gen.IrGenerator;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.values.IrInlineValueLayout;
@@ -94,6 +95,32 @@ class IrProgramInitializers {
 	 * initializer's unit is current, and a field belongs to one class. With `kept`, the session's, the boot functions are kept as a
 	 * whole while what they were made of holds (`StaticInitializationKept.heldBoot`); `checks` makes them again and compares.
 	 */
+	/**
+	 * In place of the probe `name`, once its field's initializer was typed again without making IR: no boot function made from
+	 * the field holds. A probe returns nothing, and this one a value, so a store needs no other mark of it.
+	 */
+	public static function staleProbe(name:String):IrFunction {
+		var builder = new IrBuilder();
+		builder.returnValue(builder.constBool(true));
+		return builder.finish(name, Bool, Ordinary);
+	}
+
+	public static inline function isStaleProbe(fn:IrFunction):Bool
+		return fn.result == Bool;
+
+	/** Adds to `into` the name of each static `fn` writes, in order. */
+	public static function writtenStatics(fn:IrFunction, into:Array<String>):Void {
+		var body = fn.encodedBody();
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (body.opcode(row) == IrOpcode.GlobalSet)
+					into.push(body.symbol(row).name);
+				row = body.nextRow(row);
+			}
+		}
+	}
+
 	/** Lowers the static field initializer probe for `classDecl.field` (`PROBE + classDecl.name + "." + field.name`). */
 	public static function staticInitializerProbe(generator:IrGenerator, classDecl:TypedClass,
 			field:TypedField):IrFunction
@@ -105,7 +132,7 @@ class IrProgramInitializers {
 			program:Array<IrFunction>, descriptors:Array<compiler.types.TypeDescriptorContents>,
 			?warnings:Array<compiler.core.Diagnostic>,
 			?references:(IrFunction) -> StaticInitializationOrder.IrStaticReferences,
-			?generated:(String, Array<compiler.types.TypedAst.TypedField>,
+			?generated:(String, Array<TypedClass>, Array<compiler.types.TypedAst.TypedField>,
 		() -> IrFunction) -> IrFunction,
 			?column:IrFunctionIndex.IrFunctionColumn, ?kept:StaticInitializationOrder.StaticInitializationKept,
 			checks:Bool = false,
@@ -119,9 +146,10 @@ class IrProgramInitializers {
 			return kept.reuseBoot(held, ordered, warnings);
 		// The functions made from typed fields, whose generation memos the whole reads (`StaticInitializationKept.keepBoot`).
 		var madeFunctions:Array<IrFunction> = [];
-		function made(key:String, from:Array<compiler.types.TypedAst.TypedField>, make:() -> IrFunction):IrFunction {
+		function made(key:String, owners:Array<TypedClass>, from:Array<compiler.types.TypedAst.TypedField>,
+				make:() -> IrFunction):IrFunction {
 			var generate = generated;
-			var fn = generate == null ? make() : generate(key, from, make);
+			var fn = generate == null ? make() : generate(key, owners, from, make);
 			madeFunctions.push(fn);
 			return fn;
 		}
@@ -135,7 +163,7 @@ class IrProgramInitializers {
 						existing = prebuiltProbes == null ? null : prebuiltProbes.get(globalId);
 					// Named for its field: a probe is never emitted, and a session keeps each by its name.
 					var probe = PROBE + global;
-					probes.set(globalId, existing != null ? existing : made(probe, [field],
+					probes.set(globalId, existing != null ? existing : made(probe, [classDecl], [field],
 						() -> staticInitializerFunction(generator, probe, [classDecl], [field], field.span)));
 				}
 		var classes:Array<compiler.types.TypedAst.TypedClass> = [],
@@ -180,7 +208,7 @@ class IrProgramInitializers {
 			for (field in classDecl.fields)
 				if (field.isStatic && field.isDynamicMethod == true && TypedAstTools.hasInitializer(field)) {
 					var name = METHOD + functions.length;
-					functions.push(made(name, [field],
+					functions.push(made(name, [classDecl], [field],
 						() -> staticInitializerFunction(generator, name, [classDecl], [field], field.span)));
 				}
 		for (classDecl in classes)
@@ -215,7 +243,7 @@ class IrProgramInitializers {
 			var start = offset * 8,
 				end = start + 8 < fields.length ? start + 8 : fields.length,
 				name = PART + offset;
-			functions.push(made(name, fields.slice(start, end),
+			functions.push(made(name, owners.slice(start, end), fields.slice(start, end),
 				() -> staticInitializerFunction(generator, name, owners.slice(start, end), fields.slice(start, end),
 				spans[start])));
 		}

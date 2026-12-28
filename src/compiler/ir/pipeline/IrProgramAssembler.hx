@@ -19,6 +19,7 @@ import compiler.ir.passes.enums.IrEnumRuntimeSpecializations;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.pipeline.IrRuntimeSurface.IrRuntimeNeeds;
 import compiler.types.Type.CompilerType;
+import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedProgram;
 
 /** What an assembly is for, which decides what it may drop and how it lays classes out. */
@@ -327,7 +328,7 @@ class IrProgramAssembler {
 			program:Array<IrFunction>, descriptors:Array<compiler.types.TypeDescriptorContents>,
 			?warnings:Array<compiler.core.Diagnostic>,
 			?references:(IrFunction) -> StaticInitializationOrder.IrStaticReferences,
-			?generated:(String, Array<compiler.types.TypedAst.TypedField>,
+			?generated:(String, Array<TypedClass>, Array<compiler.types.TypedAst.TypedField>,
 		() -> IrFunction) -> IrFunction,
 			?column:IrFunctionIndex.IrFunctionColumn, ?kept:StaticInitializationOrder.StaticInitializationKept,
 			checks:Bool = false,

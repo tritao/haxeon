@@ -286,7 +286,7 @@ class FrontendTypingPhase {
 					nativeOrder = context.state.lastBuild.nativeOrder;
 			}
 			if (keptTyped != null && build.lowerToIr && hasStrippedStaticInitializers(keptTyped.classes)
-				&& hasMissingBootIr(context.state, keptTyped.classes)) {
+				&& (context.typesStaticInitializers || hasMissingBootIr(context.state, keptTyped.classes))) {
 				// Typing every declaration again needs the whole program, and a lazy restart holds only the modules it loaded:
 				// assembly keeps a build lazy only while it has the boot IR.
 				if (lazyRestart)
@@ -777,9 +777,15 @@ class FrontendTypingPhase {
 		return false;
 	}
 
+	/**
+	 * Whether a boot function restored for `classes` is missing, or was made from an initializer typed again since
+	 * (`FrontendIrAssemblyPhase.markStaleInitializers`), while the field it is made from was restored without its initializer.
+	 */
 	public static function hasMissingBootIr(state:SessionState,
 			classes:Array<compiler.types.TypedAst.TypedClass>):Bool {
 		var generation = state.irGeneration;
+		function probeOf(cls:compiler.types.TypedAst.TypedClass, field:compiler.types.TypedAst.TypedField)
+			return generation.kept(IrSymbol.of(IrProgramInitializers.PROBE + cls.name + "." + field.name).id);
 		var checkedPart = false, methodIndex = 0;
 		for (cls in classes)
 			for (field in cls.fields)
@@ -788,14 +794,17 @@ class FrontendTypingPhase {
 						if (generation.kept(IrSymbol.of(IrProgramInitializers.METHOD + methodIndex).id) == null)
 							return true;
 						methodIndex++;
+						var probe = probeOf(cls, field);
+						if (probe != null && IrProgramInitializers.isStaleProbe(probe))
+							return true;
 					} else {
 						if (!checkedPart) {
 							checkedPart = true;
 							if (generation.kept(IrSymbol.of(IrProgramInitializers.PART + "0").id) == null)
 								return true;
 						}
-						if (generation.kept(IrSymbol.of(IrProgramInitializers.PROBE + cls.name + "." + field.name).id)
-							== null)
+						var probe = probeOf(cls, field);
+						if (probe == null || IrProgramInitializers.isStaleProbe(probe))
 							return true;
 					}
 				}

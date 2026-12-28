@@ -46,6 +46,9 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	/** The state to write at the next save (`capture`). */
 	var modules:Null<Map<String, ModuleState>> = null;
 
+	/** Every module of the session `capture` took: those `modules` leaves out can own a file a record names. */
+	var loaded:Null<Map<String, ModuleState>> = null;
+
 	var declarations:Null<TypedDeclarations> = null;
 	var capturedDeclarations:Null<StoredDeclarations> = null;
 	var facts:Null<compiler.semantic.DeclarationFacts> = null;
@@ -126,17 +129,24 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	 * Gives the state the next save writes: the session's committed state. A module whose state is another object than the one the
 	 * store was written from, or one restored from the store, whose record is the one the store holds (a build typed its units again
 	 * to what they were, or left them as restored) is kept as written.
+	 *
+	 * A module no build took at its current text is left out: a restored one stands as built, and typing then takes what its
+	 * static initializers name for typed too (`DemandedBodies.settledModule`).
 	 */
 	public function capture(state:SessionState):Void {
-		var current = state.modules;
+		var current = [
+			for (name => module in state.modules)
+				if (module.lastGoodRevision == module.revision) name => module
+		];
 		modules = current;
+		loaded = state.modules;
 		declarations = state.typedDeclarations;
 		facts = state.declarationFacts;
 		var sources:Null<Map<String, SourceFile>> = null;
 		function held():Map<String, SourceFile> {
 			var known = sources;
 			if (known == null)
-				sources = known = [for (other in current) other.source.path => other.source];
+				sources = known = [for (other in state.modules) other.source.path => other.source];
 			return known;
 		}
 		for (name => module in current) {
@@ -262,7 +272,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			removed = [for (name in written.keys()) if (!current.exists(name)) name];
 		changed.sort(Reflect.compare);
 		removed.sort(Reflect.compare);
-		var sources:Map<String, SourceFile> = [for (state in current) state.source.path => state.source];
+		var sources:Map<String, SourceFile> = [for (state in loaded ?? current) state.source.path => state.source];
 		function held(path:String):Null<SourceFile>
 			return sources.get(path);
 		output.count(changed.length + removed.length);

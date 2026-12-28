@@ -160,6 +160,7 @@ class TestCatalog {
 		"BackendUnitCacheRestartMain",
 		"HlcLeafOptMain",
 		"StoredModulesRestartMain",
+		"ClosureTargetRestartMain",
 		"CompilationUnitArtifactMain",
 		"CompilationUnitReuseMain",
 		"UnitUnreachedEnumMain",

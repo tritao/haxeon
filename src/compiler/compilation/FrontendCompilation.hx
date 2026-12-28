@@ -761,11 +761,13 @@ class FrontendCompilation {
 			}
 			PeakProbe.mark("publish-done");
 			finishTyping(build);
-			if (!lowerToIr)
+			if (!lowerToIr) {
+				FrontendIrAssemblyPhase.markStaleInitializers(build);
 				return {
 					result: result(build, null, build.typingLoweringDoneAt, null, null),
 					build: null
 				};
+			}
 			FrontendIrAssemblyPhase.collectCachedIr(build);
 			checkCancelled(token);
 			PeakProbe.mark("typing-done");
