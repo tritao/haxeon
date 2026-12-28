@@ -212,6 +212,9 @@ private class SharedGroup {
 		var options = shared;
 		if (options == null || !sameProgram(member, active, options, program))
 			return null;
+		// A program with `@:noGc` functions of its own is audited alone, as its own check audits it.
+		if (active.noGcCheck.declared(program))
+			return null;
 		var warnings:Array<Diagnostic> = [];
 		for (name in program) {
 			var state = active.modules.get(name);

@@ -173,7 +173,7 @@ class NativeLayoutMain {
 		descriptorCompiler.configure("type-info-cache", "type-info-cache", ["native-abi-target=portable-abi64"]);
 		descriptorCompiler.update("Record.hx", "struct Record { public var x:Int; }");
 		descriptorCompiler.update("Main.hx",
-			"class Main { static function main():Int return typeInfo<Record>().hash.length; }");
+			"class Main { static function main():Int return typeInfo<Record>().hash.length + (sizeof<Record>() == 8 ? 4242 : 1); }");
 		var firstDescriptorCompile = descriptorCompiler.compile("Main"),
 			firstDescriptorHash = findDescriptorHash(firstDescriptorCompile.artifact.hashLink().module.strings);
 		if (firstDescriptorHash == null)
@@ -186,6 +186,8 @@ class NativeLayoutMain {
 		expect(changedDescriptorHash != firstDescriptorHash
 			&& changedDescriptorCompile.artifact.hashLink().module.strings.indexOf(changedDescriptorHash) >= 0,
 			'changing a struct schema must change the emitted typeInfo hash: before=$firstDescriptorHash after=$changedDescriptorHash retyped=${changedDescriptorCompile.retyped}');
+		expect(changedDescriptorCompile.artifact.hashLink().module.ints.indexOf(4242) >= 0,
+			"changing a struct must change the size its reader's body is given in the same build");
 		expect(changedDescriptorCompile.retyped.indexOf("Main.main") >= 0,
 			"changing a struct schema must retype callers of typeInfo");
 		var descriptorInvalidated = false;

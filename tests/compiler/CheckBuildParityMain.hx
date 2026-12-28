@@ -73,7 +73,26 @@ class CheckBuildParityMain {
 			name: "no entry point",
 			expected: ["failed", "Main.hx:1:1: E1000"],
 			files: ["Main.hx" => "function helper():Int return 1;"]
-		}];
+		},
+		{
+	// Only the optimized code shows it (`compiler.compilation.NoGcCheck`): the value of a recursive enum stays an object.
+	name: "an island the optimizer leaves an object in",
+		expected: ["failed", "Lists.hx:3:57: E1038"],
+		files: [
+			"Main.hx"
+				=> 'function main():Int return switch Lists.f(End) { case Cons(at, _): at; case End: 0; };',
+			"Lists.hx"
+				=> 'enum List { End; Cons(value:Int, next:List); }\nclass Lists {\n\t@:noGc public static function f(tail:List):List return Cons(1, tail);\n}'
+		]},
+		{
+	// A build compiles only what its entry reaches, so its check says nothing of the rest.
+	name: "an island nothing calls",
+		expected: ["ok"],
+		files: [
+			"Main.hx" => 'import Lists;\nfunction main():Int return Lists.one();',
+			"Lists.hx"
+				=> 'enum List { End; Cons(value:Int, next:List); }\nclass Lists {\n\t@:noGc public static function f(tail:List):List return Cons(1, tail);\n\t@:noGc public static function one():Int return 1;\n}'
+		]}];
 
 	static function main():Void {
 		for (program in programs) {
@@ -111,8 +130,9 @@ class CheckBuildParityMain {
 		try {
 			var modules = switch request {
 				case Build: compiler.compile("Main", null, false).moduleNames;
-				case Check: compiler.analyze("Main", null, {requireEntry: true, indexSemantics: false}).moduleNames;
-				case Editor: compiler.analyze("Main", null, {requireEntry: true}).moduleNames;
+				case Check: compiler.analyze("Main", null,
+					{requireEntry: true, indexSemantics: false, auditsNoGc: true}).moduleNames;
+				case Editor: compiler.analyze("Main", null, {requireEntry: true, auditsNoGc: true}).moduleNames;
 			};
 			return "ok\n" + describe(compiler.warnings(modules));
 		} catch (error:CompileError)

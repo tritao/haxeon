@@ -96,6 +96,10 @@ class FfiRegistry {
 		this.removed = removed;
 	}
 
+	/** The sources registered so far, for another compiler of the same program. */
+	public function configuration():FfiConfiguration
+		return new FfiConfiguration(interfaceSources, projectionSources);
+
 	/** Lay out portable interfaces for `profile`; the ones already registered keep theirs, so it cannot change after them. */
 	public function usePortableProfile(profile:String):Void {
 		if (profile == portableProfile)

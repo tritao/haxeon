@@ -8,8 +8,6 @@ import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
 import compiler.doc.DeclarationComments;
 import compiler.doc.Documentation;
-import compiler.ffi.NativeLayout;
-import compiler.ffi.hxi.HxiAbi;
 import compiler.semantic.SemanticSignature;
 import compiler.syntax.Ast.AstAbstract;
 import compiler.syntax.Ast.AstClass;
@@ -695,15 +693,20 @@ class ExpressionNativeDescriptorTyper {
 			doc:Null<String> = null):NativeTypeDescriptorField {
 		var session = typer.session,
 			id = descriptorRecordId(typer, type),
-			name = id == null ? null : id.name,
-			recursive = name != null && visiting.indexOf(name) >= 0,
-			facts = StructProperties.evaluate(session.declarations, type),
-			layout = facts.native ? descriptorLayout(typer, type) : null,
-			// A generic struct is no native layout: described by its type and arguments, not its fields.
+			record = id == null ? null : descriptorRecordType(type),
 			declaration = id == null ? null : session.classDecls.getById(id.symbol),
 			generic = declaration != null && declaration.typeParameters.length > 0,
-			nested = recursive || name == null || declaration == null || generic ? [] : descriptorFields(typer, name,
-				declaration, visiting),
+			// A generic struct is a record of its own for each instantiation.
+			name = id == null ? null : generic && record != null ? SemanticSignature.type(record) : id.name,
+			recursive = name != null && visiting.indexOf(name) >= 0,
+			facts = StructProperties.evaluate(session.declarations, type),
+			layout = facts.flat ? session.flatLayouts.layout(type) : null,
+			// A generic struct is described by its fields when it is flat, by its type and arguments alone otherwise: it may then hold
+			// ever larger instances of itself.
+			described = declaration != null && record != null
+				&& (!generic || StructProperties.evaluate(session.declarations, record).flat),
+			nested = recursive || name == null || declaration == null || record == null || !described ? []
+				: descriptorFields(typer, record, name, declaration, visiting),
 			arguments = descriptorArguments(typer, type, visiting),
 			directId = directDescriptorRecordId(typer, type),
 			directDeclaration = directId == null ? null : session.classDecls.getById(directId.symbol),
@@ -722,7 +725,7 @@ class ExpressionNativeDescriptorTyper {
 			flat: facts.flat,
 			portable: facts.portable,
 			size: layout == null ? null : layout.size,
-			alignment: layout == null ? null : layout.alignment,
+			alignment: layout == null ? null : layout.align,
 			offset: offset,
 			defaultValue: defaultValue,
 			annotations: annotations,
@@ -733,26 +736,33 @@ class ExpressionNativeDescriptorTyper {
 			quantity: AbstractUnits.quantityDescriptor(session, typer.bodyTyper, type),
 			enumValues: descriptorEnumValues(typer, type),
 			doc: doc,
-			record: generic || declaration == null ? null : name,
+			record: described ? name : null,
 			recordAnnotations: recordAnnotations,
 			recordAnnotationValues: recordAnnotationValues,
 			recordDoc: recordDoc
 		};
 	}
 
-	static function descriptorFields(typer:ExpressionTyper, name:String, declaration:AstClass,
+	/** The fields of `record`, an instance of `declaration` known to `visiting` as `key`. */
+	static function descriptorFields(typer:ExpressionTyper, record:CompilerType, key:String, declaration:AstClass,
 			visiting:Array<String>):Array<NativeTypeDescriptorField> {
 		var session = typer.session,
-			layout = session.nativeLayoutsByName.get(name),
+			name = declaration.name,
+			native = session.flatLayouts.nativeLayout(record),
+			flat = native == null ? session.flatLayouts.structLayout(record) : null,
 			offsets:Map<String, Int> = [];
-		if (layout != null)
-			for (field in layout.fields)
+		if (native != null)
+			for (field in native.fields)
 				offsets.set(field.name, field.offset);
-		var nestedVisiting = visiting.concat([name]),
+		if (flat != null)
+			for (field in flat.fields)
+				offsets.set(field.name, field.offset);
+		var nestedVisiting = visiting.concat([key]),
 			fields:Array<NativeTypeDescriptorField> = [];
 		for (field in declaration.fields)
 			if (!field.isStatic && descriptorFieldHasStorage(field) && field.type != null) {
-				var fieldType = session.declarations.resolve(field.type, field.span,
+				var fieldType = declaration.typeParameters.length > 0 ? session.representation.resolveField(record,
+					field.name, field.span).semantic : session.declarations.resolve(field.type, field.span,
 					session.currentContext.typeSubstitutions),
 					fieldAnnotations = [for (metadata in field.metadata) metadata.name],
 					defaultValue = descriptorDefaultValue(typer, name, field.name, fieldType, field.initializer,
@@ -938,22 +948,13 @@ class ExpressionNativeDescriptorTyper {
 			case _: null;
 		};
 
-	static function descriptorLayout(typer:ExpressionTyper, type:CompilerType):Null<{size:Int, alignment:Int}> {
-		var session = typer.session;
-		var recordId = descriptorRecordId(typer, type);
-		if (recordId != null) {
-			var record = session.nativeLayoutsByName.get(recordId.name);
-			return record == null ? null : {size: record.size, alignment: record.alignment};
-		}
-		var nativeType:compiler.ffi.hxi.HxiModel.HxiType;
-		try {
-			nativeType = NativeLayout.fieldType(type);
-		} catch (_:haxe.Exception) {
-			return null;
-		}
-		var layout = HxiAbi.forTarget(session.nativeAbiTarget).layout(nativeType);
-		return layout == null ? null : {size: layout.size, alignment: layout.align};
-	}
+	/** The record `type` is or holds: a struct or native record itself, through `Null` and abstracts. */
+	static function descriptorRecordType(type:CompilerType):CompilerType
+		return switch type {
+			case TNullable(element): descriptorRecordType(element);
+			case TAbstract(_, _, representation): descriptorRecordType(representation);
+			case _: type;
+		};
 
 	static function descriptorRecordId(typer:ExpressionTyper, type:CompilerType):Null<DeclarationId>
 		return switch type {

@@ -105,7 +105,7 @@ struct Both<A, B> {
 }
 
 /** A struct that holds a generic one, laid out as the others are. */
-@:portable struct Labelled {
+@:portable @:assertLayout(12, "both", 0, "label", 8) struct Labelled {
 	public var both:Both<UInt8, Int>;
 	public var label:UInt8;
 
@@ -428,7 +428,118 @@ function oneLayout():Int {
 	return 0;
 }
 
+/** `typeInfo` of a flat generic struct, and of one that holds it, gives the layout `sizeof` and `offsetof` do. */
+function described():Int {
+	final both = typeInfo<Both<Int, Float>>();
+	if (both.size != sizeof<Both<Int, Float>>() || both.alignment != alignof<Both<Int, Float>>()
+		|| both.fields.length != 2 || both.fields[0].name != "a" || both.fields[0].type != "Int"
+		|| both.fields[0].offset != 0 || both.fields[0].size != 4 || both.fields[1].offset != 8
+		|| both.fields[1].size != 8)
+		return 101;
+	final labelled = typeInfo<Labelled>();
+	if (labelled.size != 12 || labelled.alignment != 4 || labelled.fields[1].offset != 8
+		|| labelled.fields[0].offset != 0 || labelled.fields[0].size != 8 || labelled.fields[0].alignment != 4
+		|| labelled.fields[0].fields.length != 2 || labelled.fields[0].fields[1].offset != 4)
+		return 102;
+	final tagged = typeInfo<Tagged<Pair16>>();
+	if (tagged.size != 6 || tagged.alignment != 2 || tagged.fields[1].offset != 2
+		|| tagged.fields[1].fields[1].offset != offsetof<Pair16>("narrow"))
+		return 103;
+	// Two instances in one description are two records.
+	final pair = typeInfo<Both<Both<UInt8, Int>, Both<Float, UInt8>>>();
+	if (pair.size != 24 || pair.fields[1].offset != 8 || pair.fields[0].fields[1].offset != 4
+		|| pair.fields[1].fields[1].offset != 8 || pair.fields[1].fields[0].type != "Float")
+		return 104;
+	// One that holds a reference has no layout.
+	final text = typeInfo<Both<Int, String>>();
+	if (text.size != null || text.alignment != null || text.fields.length != 0)
+		return 105;
+	return 0;
+}
+
 #if !wasm
+/** Counts how often a pointer is asked for. */
+class Asked {
+	public var times:Int = 0;
+
+	final pointer:RawPtr<Both<Int, Float>>;
+
+	public function new(pointer:RawPtr<Both<Int, Float>>)
+		this.pointer = pointer;
+
+	public function next():RawPtr<Both<Int, Float>> {
+		times++;
+		return pointer;
+	}
+}
+
+/** Raises the second field where `T` is known only to the caller. */
+function raise<T>(at:RawPtr<Both<T, Int>>, first:T):T {
+	at.ref.b += 5;
+	at.ref.a = first;
+	return at.ref.a;
+}
+
+/** `RawPtr.ref` reads and writes a field of a generic flat struct where it lies, and no other byte. */
+function references():Int {
+	final memory = new NativeArena();
+	defer memory.dispose();
+	final pairs:RawPtr<Both<Int, Float>> = memory.alloc(2 * sizeof<Both<Int, Float>>());
+	pairs.store(new Both<Int, Float>(1, 1.5));
+	pairs.offset(1).store(new Both<Int, Float>(2, 2.5));
+	pairs.ref.a = 40;
+	pairs.offset(1).ref.b = -0.25;
+	pairs.ref.b *= 2;
+	if (pairs.ref.a != 40 || pairs.ref.b != 3.0 || pairs.load().a != 40 || pairs.load().b != 3.0
+		|| pairs.offset(1).ref.a != 2 || pairs.offset(1).load().b != -0.25)
+		return 111;
+	final asked = new Asked(pairs);
+	if (asked.next().ref.a++ != 40 || asked.times != 1 || pairs.ref.a != 41)
+		return 112;
+	asked.next().ref.a += 2;
+	if (asked.times != 2 || pairs.load().a != 43)
+		return 113;
+	// The value read is a copy.
+	final copy:Both<Int, Float> = pairs.ref;
+	pairs.ref.a = 7;
+	if (copy.a != 43 || copy.b != 3.0)
+		return 114;
+	final labels:RawPtr<Labelled> = memory.alloc(sizeof<Labelled>());
+	labels.store(new Labelled(new Both<UInt8, Int>(1, 2), 3));
+	labels.ref.both.b = -70000;
+	labels.ref.label = 250;
+	if (labels.ref.both.a != 1 || labels.ref.both.b != -70000 || labels.load().both.b != -70000
+		|| labels.load().label != 250)
+		return 115;
+	labels.ref.both = new Both<UInt8, Int>(9, 10);
+	if (labels.load().both.a != 9 || labels.load().both.b != 10 || labels.ref.label != 250)
+		return 116;
+	final tagged:RawPtr<Tagged<Pair16>> = memory.alloc(sizeof<Tagged<Pair16>>());
+	tagged.store(new Tagged<Pair16>(3, new Pair16(-300, 8)));
+	tagged.ref.value.wide = -301;
+	if (tagged.ref.tag != 3 || tagged.ref.value.wide != -301 || tagged.ref.value.narrow != 8)
+		return 117;
+	final counts:RawPtr<Both<UInt8, Int>> = memory.alloc(sizeof<Both<UInt8, Int>>());
+	counts.store(new Both<UInt8, Int>(1, 2));
+	final plain:RawPtr<Both<Pair16, Int>> = memory.alloc(sizeof<Both<Pair16, Int>>());
+	plain.store(new Both<Pair16, Int>(new Pair16(1, 2), 3));
+	if (raise<UInt8>(counts, 200) != 200 || counts.ref.b != 7 || raise(plain, new Pair16(-4, 5)).wide != -4
+		|| plain.load().a.narrow != 5 || plain.load().b != 8)
+		return 118;
+	// A pointer, a Bool and an abstract are fields as any other.
+	final links:RawPtr<Both<Bool, RawPtr<Int>>> = memory.alloc(sizeof<Both<Bool, RawPtr<Int>>>());
+	final number:RawPtr<Int> = memory.alloc(sizeof<Int>());
+	number.store(77);
+	links.ref.a = true;
+	links.ref.b = number;
+	final marks:RawPtr<Both<Meters, Code>> = memory.alloc(sizeof<Both<Meters, Code>>());
+	marks.ref.a = new Meters(2.5);
+	marks.ref.b = Code.Three;
+	if (!links.ref.a || links.ref.b.load() != 77 || marks.ref.a.value() != 2.5 || marks.ref.b != Code.Three)
+		return 119;
+	return 0;
+}
+
 /** Values stored through a `RawPtr` lie where `offsetof` says, one `sizeof` apart. */
 function rawPointers():Int {
 	final memory = new NativeArena();
@@ -505,8 +616,10 @@ function main():Int {
 		generic,
 		genericStructs,
 		oneLayout,
+		described,
 	#if !wasm
 	rawPointers,
+		references,
 	#end
 	steadyState]) {
 		var failure = check();

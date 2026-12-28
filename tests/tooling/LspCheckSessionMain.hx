@@ -66,6 +66,20 @@ class LspCheckSessionMain {
 
 	static final UNPARSED_MAIN = ['package app;', '', 'function main() {', '	trace(Util.size(', ''];
 
+	/** `Util` with an island that types, whose value the optimizer leaves an object. */
+	static final ISLAND_UTIL = [
+		'package app;',
+		'',
+		'enum List { End; Cons(value:Int, next:List); }',
+		'',
+		'function size(text:String):Int',
+		'	return switch linked(End) { case Cons(at, _): at; case End: text.length; };',
+		'',
+		'@:noGc function linked(tail:List):List',
+		'	return Cons(1, tail);',
+		''
+	];
+
 	/** `Util` with a function only an unsaved buffer declares. */
 	static final TWICE_UTIL = [
 		'package app;',
@@ -218,6 +232,18 @@ class LspCheckSessionMain {
 		expectNone("the overlay's dependent", broken, mainFile);
 		expectStatus("a check after an overlay with a type error", request(statePath, Compile(check)), 0);
 		expectClean("the session after that check", analyze(statePath, check, files, []), files);
+
+		// So is what only the build's audit of the optimized code finds in a `@:noGc` function, in the buffer and once saved.
+		var island = analyze(statePath, check, files, [overlay(util, ISLAND_UTIL)]);
+		expectErrorAt("an overlay with an island that keeps an object", island, util, ISLAND_UTIL, 'Cons(1');
+		expectNone("that overlay's dependent", island, mainFile);
+		expectStatus("a check after that overlay", request(statePath, Compile(check)), 0);
+		write(app, "src/app/Util.hx", ISLAND_UTIL);
+		expectStatus("a check of a saved island that keeps an object", request(statePath, Compile(check)), 1);
+		expectErrorAt("the saved island", analyze(statePath, check, files, []), util, ISLAND_UTIL, 'Cons(1');
+		write(app, "src/app/Util.hx", UTIL);
+		expectStatus("a check after the island is gone", request(statePath, Compile(check)), 0);
+		expectClean("the session after the island is gone", analyze(statePath, check, files, []), files);
 
 		// A buffer that does not parse is typed as the parser repairs it, and the session keeps the file's syntax.
 		var unparsed = analyze(statePath, check, files, [overlay(mainFile, UNPARSED_MAIN)]);

@@ -59,7 +59,7 @@ p.byteOffset(bytes)
 p.castTo()             // requires a RawPtr<U> result context
 ```
 
-For a flat struct, `p.ref.child.x = 1` writes directly to a nested field.
+For a flat struct, a generic instance such as `Pair<Int, Float>` included, `p.ref.child.x = 1` writes directly to a nested field.
 In contrast, `var copy = p.load(); copy.child.x = 1;` changes the copy;
 write it back with `p.store(copy)`. For an address-only record, access a field by adding the
 constant returned by `offsetof<T>("field")` and casting to a pointer to the
@@ -182,10 +182,11 @@ offsetof<Vec2>("y");
 
 A generic struct has a layout for each instance whose fields are flat: `sizeof<Pair<Int, Float>>()` is 16, and `sizeof<Pair<UInt8, T>>()`
 in a generic function is that of each `T`. `Bytes.sizeOf`, `Bytes.alignOf`, `RawPtr` and an arena's slices use the same layout. A
-property without storage takes no room in any struct. A generic struct is no C type: a `@:repr("C")` record cannot hold
-one, and `RawPtr.ref` needs a struct without one, so use `load()` and `store(value)`.
+property without storage takes no room in any struct. `RawPtr.ref`, `@:assertLayout` and `typeInfo<T>()` use it too, for an instance and for
+a struct that holds one: `typeInfo<Pair<Int, Float>>()` has the size, alignment and field offsets. A generic struct is no C type: a
+`@:repr("C")` record cannot hold one.
 
-Use `@:assertLayout(size, "field", offset, ...)` on a native record to
+Use `@:assertLayout(size, "field", offset, ...)` on a native record or a flat struct to
 check its size and selected field offsets during type checking. It uses the
 same target ABI as `sizeof` and `offsetof`. This is useful when a generated
 record must match a shader block or a layout defined outside Haxeon.

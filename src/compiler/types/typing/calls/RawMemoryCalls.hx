@@ -255,7 +255,24 @@ class RawMemoryCalls {
 			default: receiverType;
 		};
 
-	/** `RawPtr.load`, `store` or `offset` (`name`) through `argumentIds[0]`, with its pointee's layout. */
+	/**
+	 * Where each scalar of the flat struct `type` lies, as `RawPtr.ref` gives it to the lowering of a struct with no native
+	 * layout: `path:offset:size:signed` for each, a nested struct's under its field's path.
+	 */
+	function scalarPlaces(type:CompilerType, path:String, offset:Int, places:Array<String>, span:SourceSpan):Void {
+		var record = flatStruct(type);
+		if (record == null) {
+			var held = FlatLayouts.stored(type),
+				layout = nativeMemoryLayout(held, span);
+			places.push('$path:$offset:${layout.size}:${layout.signed ? 1 : 0}');
+			return;
+		}
+		for (field in record.fields)
+			scalarPlaces(field.type, path == "" ? field.name : path + "." + field.name, offset + field.offset, places,
+				span);
+	}
+
+	/** `RawPtr.load`, `store`, `offset` or `ref` (`name`) through `argumentIds[0]`, with its pointee's layout. */
 	public function rawPointerOperationId(name:String, argumentIds:Array<TypedExprId>,
 			span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder,
@@ -284,6 +301,17 @@ class RawMemoryCalls {
 					argumentIds[1],
 					b.emitIntLiteral(nativeMemoryLayout(pointee, span).size, TInt, span)
 				]), 3, TVoid, span);
+			case "ref" if (flatValueRecordName(pointee) != null || pointee.match(TTypeParameter(_, _))):
+				b.emitCall1("$rawptr.ref.flat", receiverId, pointee, span);
+			case "ref":
+				if (session.flatLayouts.structLayout(pointee) == null)
+					fail(DiagnosticCode.NATIVE_OR_CATCH,
+						'RawPtr.ref requires a Flat struct pointee; "$pointee" has no writable Flat field layout',
+						span);
+				var places:Array<String> = [];
+				scalarPlaces(pointee, "", 0, places, span);
+				b.emitCall2("$rawptr.ref.flat", receiverId, b.emitStringLiteral(places.join(";"), TString, span),
+					pointee, span);
 			case "offset":
 				b.emitCallIds("$rawptr.offset", b.commitExprIds([
 					receiverId,

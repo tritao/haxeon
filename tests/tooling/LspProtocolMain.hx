@@ -1802,7 +1802,40 @@ class LspProtocolMain {
 		if (lifecycle.handle('{"jsonrpc":"2.0","method":"exit"}').length != 0 || !lifecycle.shouldExit())
 			throw "LSP exit lifecycle was not recorded";
 		checkPhysicalQuantities();
+		checkNoGcAudit();
 		Sys.println("PASS: standard LSP adapter maps compiler language queries");
+	}
+
+	/** What only the optimized code of a `@:noGc` function shows is a diagnostic of its file, until the edit that mends it. */
+	static function checkNoGcAudit():Void {
+		var protocol = LspProtocol.over(new LanguageService("stdlib", null, true)),
+			uri = "file:///workspace/Island.hx",
+			kept =
+				"enum List { End; Cons(value:Int, next:List); }\n\n@:noGc function f(tail:List):List\n\treturn Cons(1, tail);\n",
+			mended = kept.split("return Cons(1, tail)").join("return tail");
+		request(protocol, '{"jsonrpc":"2.0","id":940,"method":"initialize","params":{}}');
+		function errors(published:Array<String>):Array<Dynamic> {
+			for (message in published) {
+				var notification:Dynamic = Json.parse(message);
+				if (notification.method == "textDocument/publishDiagnostics" && notification.params.uri == uri)
+					return notification.params.diagnostics;
+			}
+			throw 'nothing published for the island: $published';
+		}
+		var found = errors(protocol.handle(Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {textDocument: {uri: uri, languageId: "haxe", version: 1, text: kept}}
+		})));
+		if (found.length != 1 || found[0].code != "E1038" || found[0].severity != 1 || found[0].range.start.line != 3
+			|| found[0].range.start.character != 8)
+			throw 'an object the optimizer leaves in an island must be an error of its file: ${Json.stringify(found)}';
+		found = errors(protocol.handle(documentChangeMessage(uri, 2, mended)));
+		if (found.length != 0)
+			throw 'a mended island still has errors: ${Json.stringify(found)}';
+		found = errors(protocol.handle(documentChangeMessage(uri, 3, kept)));
+		if (found.length != 1 || found[0].code != "E1038")
+			throw 'the island broken again has no error: ${Json.stringify(found)}';
 	}
 
 	static function checkPhysicalQuantities():Void {

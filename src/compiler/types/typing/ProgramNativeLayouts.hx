@@ -48,11 +48,17 @@ class ProgramNativeLayouts {
 				byName.set(SymbolTable.intern(classDecl.name), classDecl);
 		for (classDecl in classes)
 			byName.set(SymbolTable.intern(classDecl.name), classDecl);
+		var changed = new SymbolMap<Bool>();
+		if (keptClasses != null)
+			for (classDecl in classes)
+				changed.set(SymbolTable.intern(classDecl.name), true);
 		for (target in targets) {
 			var layouts = new SymbolMap<TypedNativeLayout>();
 			if (keptClasses != null)
 				for (classDecl in keptClasses)
-					if (classDecl.isNativeValue || classDecl.isFlat)
+					// A kept class can be of the declaration an edit replaced: its layout is worked out again.
+					if ((classDecl.isNativeValue || classDecl.isFlat)
+						&& !changed.exists(SymbolTable.intern(classDecl.name)))
 						for (layout in classDecl.nativeLayouts)
 							if (layout.target == target) {
 								layouts.set(SymbolTable.intern(classDecl.name), layout);
@@ -171,7 +177,11 @@ class ProgramNativeLayouts {
 	}
 
 	static function validateLayoutAssertion(session:TypingSession, name:String, metadata:AstMetadata):Void {
-		var layout = session.nativeLayoutsByName.get(name);
+		var native = session.nativeLayoutsByName.get(name),
+			// A flat struct that holds a generic one has no native layout, and lies as every other flat value does.
+			layout:Null<{size:Int, fields:Array<{name:String, offset:Int}>}> = native != null
+				? {size: native.size, fields: [for (field in native.fields) {name: field.name, offset: field.offset}]}
+				: flatLayout(session, name);
 		if (layout == null)
 			BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH, "@:assertLayout requires a native layout", metadata.span);
 		else {
@@ -216,6 +226,18 @@ class ProgramNativeLayouts {
 				}
 			}
 		}
+	}
+
+	static function flatLayout(session:TypingSession, name:String):Null<{
+		size:Int,
+		fields:Array<{name:String,
+			offset:Int}>
+	}> {
+		var record = session.flatLayouts.structLayout(TInstance(NominalKind.Class, DeclarationId.of(name), []));
+		return record == null ? null : {
+			size: record.size,
+			fields: [for (field in record.fields) {name: field.name, offset: field.offset}]
+		};
 	}
 
 	static function requiredNativeLayout(layoutsByTarget:SymbolMap<SymbolMap<TypedNativeLayout>>, target:String,

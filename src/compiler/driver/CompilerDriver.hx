@@ -535,7 +535,8 @@ class CompilerDriver {
 			roots: roots,
 			indexSemantics: false,
 			describesDeclarations: describes,
-			fastCheck: !describes
+			fastCheck: !describes,
+			auditsNoGc: true
 		}),
 			printer = new DiagnosticPrinter(request, compilerSession.sourcePlaces),
 			warned = diagnostics == null ? report : diagnostics;

@@ -20,7 +20,9 @@ import compiler.types.TypedAst.ValueCopyLayout;
 import compiler.ir.IrSsaVariables.IrLocalTypes;
 import compiler.ir.Ir.IrValue;
 import compiler.ir.Ir.IrType;
+import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrObjectField;
+import compiler.ir.Ir.IrObjectFieldNativeLayout;
 import compiler.core.StdlibNames;
 
 /** Value places (optional/flat/array), value copies, array operations, specialized equality, and observable fields. */
@@ -177,42 +179,42 @@ class IrValueAndArrayLowering {
 		return {local: ownerLocal, type: owner.type};
 	}
 
-	static function flatFieldAtPath(gen:IrGenerator, recordName:String, path:Array<String>):{
-		offset:Int,
-		field:IrObjectField
-	} {
-		if (path.length == 0)
-			throw new InternalError('Empty Flat field path for "$recordName"');
-		var currentName = recordName, offset = 0, selected:Null<IrObjectField> = null;
+	static function flatFieldAtPath(gen:IrGenerator, recordName:String, path:Array<String>,
+			places:Null<FlatPlaces>):{
+				offset:Int,
+				field:IrObjectField,
+				layout:IrObjectFieldNativeLayout
+			} {
+		var currentName = recordName, offset = 0;
 		for (index in 0...path.length) {
-			var object = gen.flatValueObject(currentName);
-			if (object == null)
-				throw new InternalError('Missing Flat value layout for "$currentName"');
-			var field:Null<IrObjectField> = null;
-			for (candidate in object.fields)
-				if (candidate.name == path[index]) {
-					field = candidate;
-					break;
-				}
+			var object = flatObject(gen, currentName, places),
+				field = Lambda.find(object.fields, candidate -> candidate.name == path[index]);
 			if (field == null)
 				throw new InternalError('Missing Flat field "$currentName.${path[index]}"');
-			var layout = field.nativeLayout;
-			if (layout == null)
-				throw new InternalError('Missing Flat field layout for "$currentName.${field.name}"');
+			var layout = flatFieldLayout(gen, currentName, field, path.slice(0, index), places);
 			offset += layout.offset;
-			selected = field;
-			if (index + 1 < path.length) {
-				if (!layout.inlineRecord)
-					throw new InternalError('Flat field path traverses non-record field "$currentName.${field.name}"');
-				var nested = flatObjectName(gen, field.type);
-				if (nested == null)
-					throw new InternalError('Flat inline field "$currentName.${field.name}" has no Flat value type');
-				currentName = nested;
-			}
+			if (index + 1 == path.length)
+				return {offset: offset, field: field, layout: layout};
+			if (!layout.inlineRecord)
+				throw new InternalError('Flat field path traverses non-record field "$currentName.${field.name}"');
+			currentName = nestedFlatName(gen, currentName, field, places);
 		}
-		if (selected == null)
-			throw new InternalError('Empty Flat field path for "$recordName"');
-		return {offset: offset, field: selected};
+		throw new InternalError('Empty Flat field path for "$recordName"');
+	}
+
+	/** The object of the Flat value `name`, which has a native layout unless `places` says where its scalars lie. */
+	static function flatObject(gen:IrGenerator, name:String, places:Null<FlatPlaces>):IrObject
+		return (places == null ? gen.flatValueObject(name) : gen.inlineValueObject(name))
+			?? throw new InternalError('Missing Flat value layout for "$name"');
+
+	/**
+	 * How `field`, of the Flat value `owner` at `path` in the value read or written, is stored. With `places` a scalar's offset is
+	 * from that whole value, and a nested value's is 0, so that offsets add up along a path either way.
+	 */
+	static function flatFieldLayout(gen:IrGenerator, owner:String, field:IrObjectField, path:Array<String>,
+			places:Null<FlatPlaces>):IrObjectFieldNativeLayout {
+		var layout = places == null ? field.nativeLayout : places.layout(path.concat([field.name]));
+		return layout ?? throw new InternalError('Missing Flat field layout for "$owner.${field.name}"');
 	}
 
 	static function flatFieldPointer(gen:IrGenerator, pointer:IrValue, offset:Int, builder:IrBuilder):IrValue
@@ -223,29 +225,40 @@ class IrValueAndArrayLowering {
 	 * which a finalizer may own, is not kept by a raw pointer to it.
 	 */
 	static function lowerFlatValueLoad(gen:IrGenerator, name:String, pointer:IrValue, builder:IrBuilder,
-			visiting:Array<String>):IrValue {
+			visiting:Array<String>, ?places:FlatPlaces):IrValue {
 		var scalars:Array<IrValue> = [];
-		loadFlatScalars(gen, name, pointer, builder, visiting, scalars);
+		loadFlatScalars(gen, name, pointer, builder, visiting, scalars, places, []);
 		scalars.reverse();
-		return makeFlatValue(gen, name, builder, scalars);
+		return makeFlatValue(gen, name, builder, scalars, places, []);
+	}
+
+	/** The nested Flat value at `path` in the Flat value `name` at `pointer`, or that whole value for an empty path. */
+	static function lowerFlatValueAtPath(gen:IrGenerator, name:String, path:Array<String>, pointer:IrValue,
+			builder:IrBuilder, places:Null<FlatPlaces>):IrValue {
+		var value = lowerFlatValueLoad(gen, name, pointer, builder, [], places), current = name;
+		for (component in path) {
+			var field = Lambda.find(flatObject(gen, current, places).fields, candidate -> candidate.name == component);
+			if (field == null)
+				throw new InternalError('Missing Flat field "$current.$component"');
+			value = builder.fieldGet(value, component, IrTypeTools.valueType(field.type));
+			current = nestedFlatName(gen, current, field, places);
+		}
+		return value;
 	}
 
 	/** Adds each scalar of the Flat value `name` at `pointer` to `scalars`, in field order, those of nested values in place. */
 	static function loadFlatScalars(gen:IrGenerator, name:String, pointer:IrValue, builder:IrBuilder,
-			visiting:Array<String>, scalars:Array<IrValue>):Void {
+			visiting:Array<String>, scalars:Array<IrValue>, places:Null<FlatPlaces>, path:Array<String>):Void {
 		if (visiting.indexOf(name) >= 0)
 			throw new InternalError('Recursive Flat value layout while loading "$name"');
-		var object = gen.flatValueObject(name);
-		if (object == null)
-			throw new InternalError('Missing Flat value layout for "$name"');
+		var object = flatObject(gen, name, places);
 		var nextVisiting = visiting.concat([name]);
 		for (field in object.fields) {
-			var layout = field.nativeLayout;
-			if (layout == null)
-				throw new InternalError('Missing Flat field layout for "$name.${field.name}"');
+			var layout = flatFieldLayout(gen, name, field, path, places);
 			var fieldPointer = flatFieldPointer(gen, pointer, layout.offset, builder);
 			if (layout.inlineRecord)
-				loadFlatScalars(gen, nestedFlatName(gen, name, field), fieldPointer, builder, nextVisiting, scalars);
+				loadFlatScalars(gen, nestedFlatName(gen, name, field, places), fieldPointer, builder, nextVisiting,
+					scalars, places, path.concat([field.name]));
 			else {
 				if (layout.size != 1 && layout.size != 2 && layout.size != 4 && layout.size != 8)
 					throw new InternalError('Unsupported scalar field width ${layout.size} in Flat value "$name.${field.name}"');
@@ -256,15 +269,14 @@ class IrValueAndArrayLowering {
 	}
 
 	/** A value `name` of the scalars `loadFlatScalars` read, taken from the end of `scalars`. */
-	static function makeFlatValue(gen:IrGenerator, name:String, builder:IrBuilder, scalars:Array<IrValue>):IrValue {
-		var object = gen.flatValueObject(name);
-		if (object == null)
-			throw new InternalError('Missing Flat value layout for "$name"');
+	static function makeFlatValue(gen:IrGenerator, name:String, builder:IrBuilder, scalars:Array<IrValue>,
+			places:Null<FlatPlaces>, path:Array<String>):IrValue {
+		var object = flatObject(gen, name, places);
 		var result = builder.valueInit(name);
 		for (field in object.fields) {
-			var layout = field.nativeLayout,
-				value = layout != null && layout.inlineRecord ? makeFlatValue(gen, nestedFlatName(gen, name, field),
-					builder, scalars) : scalars.pop();
+			var layout = flatFieldLayout(gen, name, field, path, places),
+				value = layout.inlineRecord ? makeFlatValue(gen, nestedFlatName(gen, name, field, places), builder,
+					scalars, places, path.concat([field.name])) : scalars.pop();
 			if (value == null)
 				throw new InternalError('Flat value "$name" has fewer scalars than fields');
 			builder.fieldSet(result, field.name, value);
@@ -272,34 +284,31 @@ class IrValueAndArrayLowering {
 		return result;
 	}
 
-	static function nestedFlatName(gen:IrGenerator, owner:String, field:IrObjectField):String {
-		var nested = flatObjectName(gen, field.type);
+	static function nestedFlatName(gen:IrGenerator, owner:String, field:IrObjectField,
+			places:Null<FlatPlaces>):String {
+		var nested = places == null ? flatObjectName(gen, field.type) : switch field.type {
+			case Obj(name): name.name();
+			case _: null;
+		};
 		if (nested == null)
 			throw new InternalError('Flat inline field "$owner.${field.name}" has no Flat value type');
 		return nested;
 	}
 
 	static function lowerFlatValueStore(gen:IrGenerator, name:String, pointer:IrValue, value:IrValue,
-			builder:IrBuilder,
-			visiting:Array<String>):Void {
+			builder:IrBuilder, visiting:Array<String>, ?places:FlatPlaces, ?at:Array<String>):Void {
 		if (visiting.indexOf(name) >= 0)
 			throw new InternalError('Recursive Flat value layout while storing "$name"');
-		var object = gen.flatValueObject(name);
-		if (object == null)
-			throw new InternalError('Missing Flat value layout for "$name"');
+		var object = flatObject(gen, name, places), path = at ?? [];
 		var nextVisiting = visiting.concat([name]);
 		for (field in object.fields) {
-			var layout = field.nativeLayout;
-			if (layout == null)
-				throw new InternalError('Missing Flat field layout for "$name.${field.name}"');
+			var layout = flatFieldLayout(gen, name, field, path, places);
 			var fieldPointer = flatFieldPointer(gen, pointer, layout.offset, builder),
 				fieldValue = builder.fieldGet(value, field.name, IrTypeTools.valueType(field.type));
-			if (layout.inlineRecord) {
-				var nested = flatObjectName(gen, field.type);
-				if (nested == null)
-					throw new InternalError('Flat inline field "$name.${field.name}" has no Flat value type');
-				lowerFlatValueStore(gen, nested, fieldPointer, fieldValue, builder, nextVisiting);
-			} else {
+			if (layout.inlineRecord)
+				lowerFlatValueStore(gen, nestedFlatName(gen, name, field, places), fieldPointer, fieldValue, builder,
+					nextVisiting, places, path.concat([field.name]));
+			else {
 				if (layout.size != 1 && layout.size != 2 && layout.size != 4 && layout.size != 8)
 					throw new InternalError('Unsupported scalar field width ${layout.size} in Flat value "$name.${field.name}"');
 				builder.memoryStore(fieldPointer, fieldValue, layout.size);

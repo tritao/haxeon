@@ -209,6 +209,7 @@ class NoGcIslandsMain {
 
 		audited(compiler);
 		auditedAgain();
+		auditedInChecks();
 		marksChange();
 		uniform();
 		counted();
@@ -398,6 +399,85 @@ class NoGcIslandsMain {
 		accept(compiler, DEFERRED.split("@:noGc @:keep").join("@:keep"));
 		reject(compiler, DEFERRED, "keeps a Vec in a box");
 		accept(compiler, DEFERRED.split("@:noGc @:keep").join("@:keep"));
+	}
+
+	/**
+	 * An analysis asked to audit (`AnalysisRequest.auditsNoGc`), as `haxeon check` and the editor ask, finds what only the build's
+	 * optimized code shows, at the same place, and compiles nothing for a program with no island of its own.
+	 */
+	static function auditedInChecks():Void {
+		var bad =
+			"enum List { End; Cons(value:Int, next:List); }\n@:noGc function f(tail:List):List return Cons(1, tail);\n",
+			calls = "function main():Int return switch f(End) { case Cons(at, _): at; case End: 0; };",
+			good = "@:noGc function f(at:Int):Int return at + 1;\nfunction main():Int return f(1);";
+		for (target in ["hl", "wasm32", "wasm-gc"]) {
+			function made():Compiler {
+				var compiler = new Compiler("stdlib");
+				if (target != "hl")
+					compiler.configure('checked:$target', 'checked:$target', BackendTargets.defines(target));
+				return compiler;
+			}
+			var build = made(), check = made();
+			build.update("Main.hx", bad + calls);
+			var expected = failure(build);
+			if (expected == null || expected.code != "E1038") {
+				wrong.push('$target: the build accepts what it should reject');
+				continue;
+			}
+			var expectedText = expected.format();
+			function expect(what:String, text:String, error:Bool, audits:Int):Void {
+				check.update("Main.hx", text);
+				var found = checked(check, "Main", []);
+				if ((found == null ? null : found.format()) != (error ? expectedText : null))
+					wrong.push('$target: $what: ${found == null ? "no error" : found.format()}');
+				if (check.noGcCheck.audits != audits)
+					wrong.push('$target: $what: ${check.noGcCheck.audits} audits, not $audits');
+			}
+			// The standard library's islands are not the program's.
+			expect("no island", 'function main():Int return Math.floor(Math.sqrt(4.0));', false, 0);
+			expect("an island", good, false, 1);
+			expect("the same program", good, false, 1);
+			expect("an object kept", bad + calls, true, 2);
+			expect("the same failing program", bad + calls, true, 2);
+			expect("the island mended", good, false, 3);
+			expect("the mark taken away", (bad + calls).split("@:noGc ").join(""), false, 3);
+		}
+		// A build that has no audit has none in its check.
+		var plain = new Compiler("stdlib");
+		plain.options = new CompileOptions({inlining: false});
+		plain.update("Main.hx", bad + calls);
+		if (checked(plain, "Main", []) != null || plain.noGcCheck.audits != 0)
+			wrong.push("a check without inlining audits, as its build does not");
+		// A library has no entry, and an editor's file no `main`: each island is judged as it is written.
+		var library = new Compiler("stdlib"), editor = new Compiler("stdlib");
+		editor.analysisOnly = true;
+		library.update("Lists.hx", bad);
+		editor.update("Lists.hx", bad);
+		for (found in [
+			checked(library, compiler.modules.ModuleReachability.NO_ENTRY, ["Lists"]),
+			checked(editor, "Lists", [])
+		])
+			if (found == null || found.code != "E1038" || found.span.file.path != "Lists.hx")
+				wrong.push('a program with no entry: ${found == null ? "no error" : found.format()}');
+		var lists = editor.modules.get("Lists");
+		if (lists == null
+			|| [for (diagnostic in lists.diagnostics) if (diagnostic.code == "E1038") diagnostic].length != 1)
+			wrong.push("an audit's error stays on its module, once");
+	}
+
+	/** The error a check of `compiler`'s program reports, or null. */
+	static function checked(compiler:Compiler, entry:String, roots:Array<String>):Null<Diagnostic> {
+		try
+			compiler.analyze(entry, null, {
+				requireEntry: entry == "Main",
+				roots: roots,
+				indexSemantics: false,
+				fastCheck: true,
+				auditsNoGc: true
+			})
+		catch (error:CompileError)
+			return error.diagnostic;
+		return null;
 	}
 
 	/** Taking a mark away, in another module, fails the callers that need it; giving it back lets them compile. */

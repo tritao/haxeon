@@ -173,9 +173,13 @@ class KeyPathOperations {
 	static function capturePlaceId(session:TypingSession, b:TypedBodyBuilder, placeId:TypedExprId,
 			span:SourceSpan):TypedExprId
 		return switch b.exprKindAt(placeId) {
-			case KCall if (b.stringAt(b.exprArg0At(placeId)) == "$rawptr.ref.flat" && b.exprAuxAt(placeId) == 1):
-				var pointerId = b.poolAt(b.exprArg1At(placeId));
-				b.emitCall1("$rawptr.ref.flat", holdId(session, b, pointerId, "pointer", span), b.exprTypeAt(placeId),
+			case KCall if (b.stringAt(b.exprArg0At(placeId)) == "$rawptr.ref.flat"):
+				var argsStart = b.exprArg1At(placeId),
+					arguments = [holdId(session, b, b.poolAt(argsStart), "pointer", span)];
+				// The places of a struct with no native layout.
+				if (b.exprAuxAt(placeId) == 2)
+					arguments.push(b.poolAt(argsStart + 1));
+				b.emitCallIds("$rawptr.ref.flat", b.commitExprIds(arguments), arguments.length, b.exprTypeAt(placeId),
 					b.exprSpanAt(placeId));
 			case KField:
 				var parentId = b.exprArg0At(placeId),
@@ -202,7 +206,7 @@ class KeyPathOperations {
 			span:SourceSpan):Void {
 		var scope = session.currentContext.scope;
 		switch b.exprKindAt(placeId) {
-			case KCall if (b.stringAt(b.exprArg0At(placeId)) == "$rawptr.ref.flat" && b.exprAuxAt(placeId) == 1):
+			case KCall if (b.stringAt(b.exprArg0At(placeId)) == "$rawptr.ref.flat"):
 				copyFieldsId(session, b, placeId, valueId, span);
 			// A value local in a cell is replaced whole, as the closures that share the cell see it.
 			case KLocal:

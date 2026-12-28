@@ -95,6 +95,8 @@ function main():Int {
 	if (intPointer.ref.child.count-- != 14 || intPointer.load().child.count != 13) return 3;
 	var counter = new PointerCounter(intPointer);
 	if (counter.next().ref.child.count++ != 13 || counter.calls != 1 || intPointer.load().child.count != 14) return 4;
+	counter.next().ref.child.count += 5;
+	if (counter.calls != 2 || intPointer.load().child.count != 19) return 5;
 	var projected:FlatPacket = pointer.ref;
 	var span:NativeSpan<FlatPacket> = new NativeSpan<FlatPacket>(pointer,
 		2),

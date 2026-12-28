@@ -642,7 +642,8 @@ class CompilerServer {
 						repairsSyntax: true,
 						indexSemantics: false,
 						describesDeclarations: request.options.requireDocumentation,
-						fastCheck: !request.options.requireDocumentation
+						fastCheck: !request.options.requireDocumentation,
+						auditsNoGc: true
 					})
 				catch (error:CompileError)
 					failure = error;

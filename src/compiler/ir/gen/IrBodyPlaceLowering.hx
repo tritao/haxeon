@@ -28,10 +28,17 @@ private typedef BodyArrayValuePlace = {
 	final path:Array<BodyArrayValuePath>;
 }
 
-private typedef BodyFlatProjection = {
+typedef BodyFlatProjection = {
+	/** The pointer, or `NONE` when `held` has it. */
 	final pointer:TypedExprId;
+
+	/** The local a compound assignment holds its pointer in, evaluated once. */
+	final held:Null<TypedLocal>;
 	final recordName:String;
 	final path:Array<String>;
+
+	/** Where the scalars of a record with no native layout lie, null for one that has it. */
+	final places:Null<FlatPlaces>;
 }
 
 /** Value-place, optional-field, array-value-place, flat-pointer projection, and special field mutation lowering from `TypedBody`. */
@@ -41,7 +48,8 @@ class IrBodyPlaceLowering {
 		return switch body.exprKindAt(id) {
 			case KLocal:
 				var local = body.locals[body.exprArg0At(id)];
-				gen.scratch.bodyLocalOptionalPlaces.exists(local) || gen.scratch.cells.exists(local);
+				gen.scratch.bodyLocalOptionalPlaces.exists(local) || gen.scratch.bodyLocalFlatPlaces.exists(local)
+					|| gen.scratch.cells.exists(local);
 			case KCaptured:
 				gen.scratch.cellCaptures.exists(body.strings[body.exprArg0At(id)]);
 			case KIndex:
@@ -83,23 +91,51 @@ class IrBodyPlaceLowering {
 		};
 	}
 
+	static function lowerProjectedPointer(gen:IrGenerator, body:TypedBody, projection:BodyFlatProjection,
+			builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
+		var held = projection.held;
+		return held == null ? IrBodyLowering.lowerExpr(gen, body, projection.pointer, builder, localTypes)
+			: builder.load(held, gen.requireLocalType(localTypes, held, "A held pointer has no local"));
+	}
+
+	static function flatPlacesOf(body:TypedBody, textId:TypedExprId):FlatPlaces {
+		if (body.exprKindAt(textId) != KStringLiteral)
+			throw new InternalError("RawPtr.ref places must be constant");
+		return FlatPlaces.parse(body.strings[body.exprArg0At(textId)]);
+	}
+
+	/** The places the `$rawptr.ref.flat` call `id` carries, for a struct with no native layout; null for one that has it. */
+	static function flatPlacesInBody(body:TypedBody, id:TypedExprId):Null<FlatPlaces> {
+		if (body.exprAuxAt(id) != 2)
+			return null;
+		return flatPlacesOf(body, body.poolAt(body.exprArg1At(id) + 1));
+	}
+
 	static function flatRawPointerProjectionInBody(gen:IrGenerator, body:TypedBody,
 			id:TypedExprId):Null<BodyFlatProjection> {
 		return switch body.exprKindAt(id) {
-			case KCall if (body.strings[body.exprArg0At(id)] == "$rawptr.ref.flat" && body.exprAuxAt(id) == 1):
-				var recordName = IrValueAndArrayLowering.flatValueObjectName(gen, body.types[body.exprTypeAt(id)]);
+			case KCall if (body.strings[body.exprArg0At(id)] == "$rawptr.ref.flat"):
+				var places = flatPlacesInBody(body, id),
+					type = body.types[body.exprTypeAt(id)],
+					recordName = places == null ? IrValueAndArrayLowering.flatValueObjectName(gen, type)
+						: IrValueAndArrayLowering.valueRepresentationName(gen, type);
 				recordName == null ? null : {
 					pointer: body.poolAt(body.exprArg1At(id)),
+					held: null,
 					recordName: recordName,
-					path: []
+					path: [],
+					places: places
 				};
 			case KField:
 				var projection = flatRawPointerProjectionInBody(gen, body, body.exprArg0At(id));
 				projection == null ? null : {
 					pointer: projection.pointer,
+					held: projection.held,
 					recordName: projection.recordName,
-					path: projection.path.concat([body.strings[body.exprArg1At(id)]])
+					path: projection.path.concat([body.strings[body.exprArg1At(id)]]),
+					places: projection.places
 				};
+			case KLocal: gen.scratch.bodyLocalFlatPlaces.get(body.locals[body.exprArg0At(id)]);
 			case KCast | KAbiCast: flatRawPointerProjectionInBody(gen, body, body.exprArg0At(id));
 			default: null;
 		};
@@ -444,8 +480,30 @@ class IrBodyPlaceLowering {
 				lowerArrayValueReceiverInBody(gen, body, innerId, arrayPlace, builder, localTypes),
 				builder, localTypes);
 		} else if (place == null) {
-			gen.initializeLocal(local, IrBodyLowering.lowerExpr(gen, body, initId, builder, localTypes), builder,
-				localTypes);
+			var projection = flatRawPointerProjectionInBody(gen, body, innerId);
+			if (projection == null) {
+				gen.initializeLocal(local, IrBodyLowering.lowerExpr(gen, body, initId, builder, localTypes), builder,
+					localTypes);
+				return;
+			}
+			// Reads of the local are of the value there before the assignment; a write through it reaches the memory.
+			var pointer = lowerProjectedPointer(gen, body, projection, builder, localTypes),
+				held = new TypedLocal(local.text + ":pointer");
+			if (builder.isTerminated())
+				return;
+			localTypes.set(held, pointer.type);
+			builder.store(held, pointer);
+			gen.initializeLocal(local,
+				IrValueAndArrayLowering.lowerFlatValueAtPath(gen, projection.recordName, projection.path, pointer,
+				builder, projection.places), builder, localTypes);
+			gen.scratch.hasFlatPlaces = true;
+			gen.scratch.bodyLocalFlatPlaces.set(local, {
+				pointer: TypedExprId.NONE,
+				held: held,
+				recordName: projection.recordName,
+				path: projection.path,
+				places: projection.places
+			});
 		} else {
 			var owner = prepareBodyOptionalFieldPlace(gen, body, place, builder, localTypes),
 				declaring = IrValueAndArrayLowering.optionalFieldOwner(gen, owner.type, place.field),
@@ -609,21 +667,19 @@ class IrBodyPlaceLowering {
 				}
 			} else if (projection != null) {
 				var field = IrValueAndArrayLowering.flatFieldAtPath(gen, projection.recordName,
-					projection.path.concat([name])),
-					layout = field.field.nativeLayout;
-				if (layout == null)
-					throw new InternalError('Missing Flat field layout for "${field.field.name}"');
-				var ptrVal = IrBodyLowering.lowerExpr(gen, body, projection.pointer, builder, localTypes);
+					projection.path.concat([name]), projection.places),
+					layout = field.layout;
+				var ptrVal = lowerProjectedPointer(gen, body, projection, builder, localTypes);
 				if (builder.isTerminated())
 					return;
 				var assigned = IrBodyLowering.lowerExpr(gen, body, valId, builder, localTypes);
 				if (!builder.isTerminated()) {
 					var address = IrValueAndArrayLowering.flatFieldPointer(gen, ptrVal, field.offset, builder);
 					if (layout.inlineRecord) {
-						var nested = IrValueAndArrayLowering.flatObjectName(gen, field.field.type);
-						if (nested == null)
-							throw new InternalError('Flat inline field "${field.field.name}" has no Flat value type');
-						IrValueAndArrayLowering.lowerFlatValueStore(gen, nested, address, assigned, builder, []);
+						var nested = IrValueAndArrayLowering.nestedFlatName(gen, projection.recordName, field.field,
+							projection.places);
+						IrValueAndArrayLowering.lowerFlatValueStore(gen, nested, address, assigned, builder, [],
+							projection.places, projection.path.concat([name]));
 					} else {
 						if (layout.size != 1 && layout.size != 2 && layout.size != 4 && layout.size != 8)
 							throw new InternalError('Unsupported scalar field width ${layout.size} in Flat value "${projection.recordName}"');
@@ -684,12 +740,12 @@ class IrBodyPlaceLowering {
 		}
 		if (projection != null) {
 			var field = IrValueAndArrayLowering.flatFieldAtPath(gen, projection.recordName,
-				projection.path.concat([name])),
-				layout = field.field.nativeLayout;
-			if (layout == null || layout.inlineRecord
+				projection.path.concat([name]), projection.places),
+				layout = field.layout;
+			if (layout.inlineRecord
 				|| (layout.size != 1 && layout.size != 2 && layout.size != 4 && layout.size != 8))
 				throw new InternalError('Unsupported Flat increment field "${projection.recordName}.${name}"');
-			var pointer = IrBodyLowering.lowerExpr(gen, body, projection.pointer, builder, localTypes),
+			var pointer = lowerProjectedPointer(gen, body, projection, builder, localTypes),
 				address = IrValueAndArrayLowering.flatFieldPointer(gen, pointer, field.offset, builder),
 				oldValue = builder.memoryLoad(address, IrTypeTools.valueType(field.field.type), layout.size,
 					layout.signed),

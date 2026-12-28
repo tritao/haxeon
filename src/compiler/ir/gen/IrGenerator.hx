@@ -43,6 +43,11 @@ private class FunctionScratch {
 	public final bodyLocalOptionalPlaces =
 		new haxe.ds.ObjectMap<TypedLocal, compiler.ir.gen.IrBodyLowering.BodyOptionalFieldPlace>();
 	public var hasOptionalPlaces = false;
+
+	/** The receivers of compound assignments that stand for memory a `RawPtr` points to. */
+	public final bodyLocalFlatPlaces =
+		new haxe.ds.ObjectMap<TypedLocal, compiler.ir.gen.IrBodyPlaceLowering.BodyFlatProjection>();
+	public var hasFlatPlaces = false;
 	public var arrayValuePlaceSerial = 0;
 
 	public var observableAccessSerial = 0;
@@ -71,6 +76,10 @@ private class FunctionScratch {
 			bodyLocalOptionalPlaces.clear();
 			hasOptionalPlaces = false;
 		}
+		if (hasFlatPlaces) {
+			bodyLocalFlatPlaces.clear();
+			hasFlatPlaces = false;
+		}
 		arrayValuePlaceSerial = 0;
 		observableAccessSerial = 0;
 		observableConstructorInitialization = isConstructor;
@@ -94,6 +103,10 @@ private class FunctionScratch {
 		if (hasOptionalPlaces) {
 			bodyLocalOptionalPlaces.clear();
 			hasOptionalPlaces = false;
+		}
+		if (hasFlatPlaces) {
+			bodyLocalFlatPlaces.clear();
+			hasFlatPlaces = false;
 		}
 		if (hasDerivedLocals) {
 			derivedLocals.clear();

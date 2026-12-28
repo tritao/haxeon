@@ -141,6 +141,23 @@ class NativeMemoryMain {
 			'offsetof<Pair>("x") is 0, expected 4');
 		expectCompileError('@:assertLayout(4) class Pair { public var x:Int; } function main():Int return 0;',
 			"@:assertLayout requires a native layout");
+		// A flat struct that holds a generic one is asserted as any other; a C record holds none, nor does one of references lie flat.
+		var both = 'struct Both<A, B> { public var a:A; public var b:B; } ';
+		expectCompileError(both
+			+ '@:assertLayout(13) struct Labelled { public var both:Both<UInt8, Int>; public var label:UInt8; } function main():Int return 0;',
+			"sizeof<Labelled>() is 12, expected 13");
+		expectCompileError(both
+			+ '@:assertLayout(12, "label", 9) struct Labelled { public var both:Both<UInt8, Int>; public var label:UInt8; } function main():Int return 0;',
+			'offsetof<Labelled>("label") is 8, expected 9');
+		expectCompileError(both
+			+ '@:assertLayout(16) struct Named { public var both:Both<UInt8, String>; } function main():Int return 0;',
+			"@:assertLayout requires a native layout");
+		expectCompileError(both
+			+ '@:value @:repr("C") class Held { public var both:Both<UInt8, Int>; } function main():Int return sizeof<Held>();',
+			"Generic struct field \"Both\" has no fixed layout");
+		expectCompileError('import runtime.memory.RawPtr; ' + both
+			+ 'function f(at:RawPtr<Both<Int, String>>):Int return at.ref.a; function main():Int return 0;',
+			"RawPtr.ref requires a Flat struct pointee");
 	}
 
 	static function expectCompileError(source:String, expected:String):Void {

@@ -816,7 +816,8 @@ class LanguageService {
 				tolerateUnresolved: analysisOnly,
 				indexedBodyModules: indexedBodies,
 				repairsSyntax: true,
-				describesDeclarations: documentedPackage != null
+				describesDeclarations: documentedPackage != null,
+				auditsNoGc: true
 			});
 			lastAnalysisBodyOnly = previousSemantic != null && compiler.state.semanticProgram == previousSemantic;
 			// The closure typed whole with it (the workspace's own modules, not package code) has its diagnostics too: a

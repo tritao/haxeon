@@ -708,11 +708,9 @@ class BodyMemberTyper {
 		if (name == "ref") {
 			var pointee = rawPointerPointeeType(typer, objType);
 			if (pointee != null) {
-				if (flatRawPointerPointee(typer, objType) == null && !ExpressionTyper.deferredLayout(pointee))
-					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
-						'RawPtr.ref requires a Flat struct pointee; "$pointee" has no writable Flat field layout',
-						span);
-				return b.emitCall1("$rawptr.ref.flat", objId, pointee, span);
+				if (!TypeRepresentation.mentionsTypeParameter(pointee))
+					return typer.callResolver.rawMemory.rawPointerOperationId("ref", [objId], span);
+				return b.emitParameterOperationIds(RawPointer("ref"), b.commitExprIds([objId]), 1, pointee, span);
 			}
 		}
 		if (b.exprKindAt(objId) == KClassRef) {
@@ -1004,14 +1002,6 @@ class BodyMemberTyper {
 			case _:
 				null;
 		};
-
-	static function flatRawPointerPointee(typer:BodyTyper, type:CompilerType):Null<CompilerType> {
-		var pointee = rawPointerPointeeType(typer, type);
-		return switch pointee {
-			case TInstance(NominalKind.Class, name, []) if (typer.session.hasNativeLayoutById(name.symbol)): pointee;
-			case _: null;
-		};
-	}
 
 	/** Resolve an inline static field to its memoized compile-time value directly into `b`. */
 	static function inlineStaticFieldExpressionId(typer:BodyTyper, b:TypedBodyBuilder, owner:String, name:String,

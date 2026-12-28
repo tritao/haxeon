@@ -116,7 +116,7 @@ left, and the generated helpers it calls. An operation that allocates is `E1038`
 - **What cannot come back is not counted**: a block whose every way leads to a `throw` or to a call that does not return.
 - **Copies are audited too**: a specialization, and a copy that takes structs in registers. The error names the function as declared.
 - **An island inlined into all its callers** is kept until the audit when something in it allocates, and judged as written.
-- **An island nothing reaches** is not compiled, so it is not audited. `@:keep` makes a library's test of one mean something.
+- **An island nothing reaches** from the program's entry is not compiled, so it is not audited. `@:keep` makes a library's test of one mean something.
 - **A result taken whole.** A call through a function value takes a struct in a box, which is the caller's: it is an error when an island makes the
   call, and none when other code does.
 - **Development and release agree.** What a release build's last cleanups do for the whole program, a development build does for the
@@ -137,6 +137,17 @@ What it reports in practice:
   signatures, and its `Result<Struct, Int>` stay unboxed.
 - A struct's method with a default that returns a nullable *number* (`Null<Float>`). On Wasm only its calls on a struct in a class's field
   are errors; one that returns a `Null<Struct>` makes no box.
+
+**`haxeon check` and the editor run it too**, and report the same errors at the same lines as the build (`NoGcCheck`). Unboxing, inlining and
+direct calls are facts of the whole program, so auditing the islands' own code alone could give another answer than the build. A check
+therefore compiles the program from its entry with a second compiler, beside the one that analyses, and writes nothing:
+
+- **Only a program with an island of its own is audited**: one of its modules outside the standard library must declare a `@:noGc` function
+  (comments and strings do not trigger it). The standard library's own islands do not count. Any other program costs one search of each new source text.
+- **A program that does not type** reports its typing errors first, and is audited once they are gone.
+- **A library, or a file no entry reaches**, has no build to agree with. On HashLink each of its islands is compiled as if called from outside, and
+  judged as written; a generic one is judged only for the types its program uses it at. On Wasm only what the program keeps is.
+- **An error of another kind** that only the build finds is left to the build.
 
 **Where it does not run.** The mark is still checked as in section 2, but nothing is audited:
 
@@ -170,6 +181,12 @@ read changes, and only then. The override check looks at classes only when some 
 The audit reads only marked functions, and none in a program without one. In a session its answer is kept as a pass's result is: with the
 function's optimized body and what was read of the functions it calls, so an edit audits again what it changed. A function that
 fails keeps no answer, and fails again until it is changed.
+
+A check or an editor of a program with islands pays for the second compiler: about a build's time for the first audit, then only for what
+an edit changed, and the memory of a second session. In the UI showcase (651 modules, one island added, 2026-12-28, on a busy machine) the
+first check with the audit took 22 s, a check after an edit 2.0 s, and the session's heap grew from about 0.25 to 1.1 GB. The second
+compiler is let go when the last island is. Without an island the same project's repeated check took as long as before the audit existed
+(45 interleaved pairs; fastest 160 ms against 158 ms).
 
 ## 6. With the other marks
 

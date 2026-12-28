@@ -411,6 +411,13 @@ class ModuleSourceLoader {
 		return true;
 	}
 
+	/** What tells this loader's roots from another's. */
+	public function rootsIdentity():String
+		return [
+			for (root in roots)
+				root.path + "|" + (root.packagePrefix ?? "") + "|" + (root.packageCode ? "1" : "0")
+		].join("\n");
+
 	public function copy():ModuleSourceLoader {
 		var result = new ModuleSourceLoader();
 		for (root in roots)

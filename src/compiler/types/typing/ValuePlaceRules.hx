@@ -61,7 +61,8 @@ class ValuePlaceRules {
 				requireWritableId(session, builder, parentId, span);
 			case KParameterOperation:
 				var op = builder.exprParamOpAt(receiverId);
-				if (op != null && op.match(Represented(_)) && builder.exprAuxAt(receiverId) == 1)
+				if (op != null && op.match(RawPointer("ref"))) {}
+				else if (op != null && op.match(Represented(_)) && builder.exprAuxAt(receiverId) == 1)
 					checkPlaceId(session, builder, builder.poolAt(builder.exprArg1At(receiverId)), span);
 				else
 					rejectTemporarySpan(builder.exprSpanAt(receiverId), span);

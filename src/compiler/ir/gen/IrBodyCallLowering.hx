@@ -211,6 +211,13 @@ class IrBodyCallLowering {
 				var owner = gen.environmentType(localTypes, "Captured cell", capName);
 				handledCall = builder.fieldGet(builder.load(TypedLocal.RECEIVER, owner), capName,
 					gen.lowerType(exprType));
+			} else if (name == "$rawptr.ref.flat" && argsCount == 2) {
+				var recordName = IrValueAndArrayLowering.valueRepresentationName(gen, exprType);
+				if (recordName == null)
+					throw new InternalError('RawPtr.ref lost its concrete value record type: $exprType');
+				handledCall = IrValueAndArrayLowering.lowerFlatValueLoad(gen, recordName,
+					IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes), builder, [],
+					IrBodyPlaceLowering.flatPlacesOf(body, body.poolAt(argsStart + 1)));
 			} else if ((name == "$rawptr.load.flat" || name == "$rawptr.ref.flat") && argsCount == 1) {
 				var flatName = IrValueAndArrayLowering.flatValueObjectName(gen, exprType);
 				if (flatName == null)

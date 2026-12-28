@@ -309,6 +309,13 @@ typedef AnalysisRequest = {
 	 * `indexSemantics` is false. False by default.
 	 */
 	final ?fastCheck:Bool;
+
+	/**
+	 * Whether a program that types is then audited as its build audits it, and fails with the build's `E1038` errors for what the
+	 * optimizer leaves on the heap in a `@:noGc` function (`compiler.compilation.NoGcCheck`): `haxeon check` and an editor. One that
+	 * declares no such function costs a search of its new sources for the mark.
+	 */
+	final ?auditsNoGc:Bool;
 }
 
 /**
@@ -451,6 +458,17 @@ class Compiler {
 	/** The FFI interfaces and projections this compiler was given (`addFfiInterface`, `addFfiProjection`). */
 	public final ffi:FfiRegistry;
 
+	/** The standard library this compiler was made with. */
+	final standardLibrary:String;
+
+	/** The build's audit of `@:noGc` functions for this compiler's analyses (`AnalysisRequest.auditsNoGc`). */
+	public var noGcCheck(get, never):compiler.compilation.NoGcCheck;
+
+	var madeNoGcCheck:Null<compiler.compilation.NoGcCheck> = null;
+
+	function get_noGcCheck():compiler.compilation.NoGcCheck
+		return madeNoGcCheck ?? (madeNoGcCheck = new compiler.compilation.NoGcCheck(this));
+
 	final publication = new CompilerPublication();
 
 	/**
@@ -476,6 +494,7 @@ class Compiler {
 	public function new(stdlib:String, ?identityState:Bytes, ?ffiConfiguration:FfiConfiguration,
 			?stored:compiler.query.QueryStore.StoredQueries) {
 		natives = new NativeRegistry(compiler.runtime.CompilerIntrinsics.configuration());
+		standardLibrary = stdlib;
 		var rehydrateAssembler:Null<HlModuleAssembler> = null;
 		if (identityState == null) {
 			moduleId = HlRuntimeIdentity.createModuleId();
@@ -888,7 +907,22 @@ class Compiler {
 			?request:AnalysisRequest):AnalysisResult {
 		sessionUsed = true;
 		refreshInputs();
-		return new AnalysisTransaction(this, entryModule, token, request ?? {}).run();
+		var asked:AnalysisRequest = request ?? {},
+			result = new AnalysisTransaction(this, entryModule, token, asked).run();
+		if (asked.auditsNoGc == true) {
+			var errors = noGcCheck.errors(entryModule, asked.roots ?? [], result.moduleNames, token);
+			if (errors.length > 0) {
+				// As a failed typing does, the errors stay on their modules, where an editor reads them.
+				for (diagnostic in errors) {
+					var found = moduleForPath(diagnostic.span.file.path),
+						module = found == null ? null : writableModule(found.name);
+					if (module != null)
+						module.diagnostics = module.diagnostics.concat([diagnostic]);
+				}
+				throw new CompileError(errors[0], errors.slice(1));
+			}
+		}
+		return result;
 	}
 
 	/**
