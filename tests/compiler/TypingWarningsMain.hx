@@ -1,5 +1,6 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic;
+import compiler.core.Diagnostic.CompileError;
 import compiler.service.LanguageService;
 
 /**
@@ -81,8 +82,58 @@ class TypingWarningsMain {
 		];
 		if (published.length != 1 || !published[0].severity.match(Warning))
 			throw 'the language service did not publish the warning: ${describe(service.diagnostics("Main.hx"))}';
+		warningsKeepFastPaths();
 		Sys.println("PASS: typing warnings survive reuse, leave with their body or a default's copy, and reach the language service");
 	}
+
+	/**
+	 * A warning in one module leaves a check of an unedited program, and of a body edit in another module, on their fast paths,
+	 * which type nothing of the rest again (`AnalysisTransaction.tryFastAnalysis`), and is reported each time. An error does not:
+	 * the module that has it is analyzed until it is gone. Main counts its calls: a body edit of a pure function types its callers
+	 * again.
+	 */
+	static function warningsKeepFastPaths():Void {
+		var compiler = new Compiler("stdlib");
+		compiler.update("Warned.hx",
+			'@:nullSafety(Off) class Warned { public static function read():Int { var m = ["a" => 40]; return m.get("a"); } }');
+		compiler.update("Main.hx", "var calls = 0; function main():Int { calls++; return Warned.read() + 1; }");
+		var expected = checkWarnings(compiler);
+		if (expected.length != 1 || expected[0].code != "W1001")
+			throw 'expected one W1001 warning of a check, got ${describe(expected)}';
+		var semantic = compiler.state.semanticProgram;
+		function expectFast(edit:String):Void {
+			var warnings = checkWarnings(compiler);
+			if (compiler.state.semanticProgram != semantic)
+				throw '$edit analyzed the program again because an unedited module has a warning';
+			if (describe(warnings) != describe(expected))
+				throw '$edit reported other warnings: ${describe(warnings)}';
+		}
+		expectFast("a check without an edit");
+		compiler.update("Main.hx", "var calls = 0; function main():Int { calls++; return Warned.read() + 2; }");
+		expectFast("a check of a body edit");
+		compiler.update("Main.hx", 'var calls = 0; function main():Int { calls++; return "no"; }');
+		var failed = try {
+			checkWarnings(compiler);
+			false;
+		} catch (_:CompileError) true;
+		if (!failed)
+			throw "a check of a body with a type error passed";
+		failed = try {
+			checkWarnings(compiler);
+			false;
+		} catch (_:CompileError) true;
+		if (!failed)
+			throw "a check without an edit forgot the error of the last one";
+	}
+
+	/** The warnings a check of the program reports, as `haxeon check` makes one (`CompilerDriver.checkWithSession`). */
+	static function checkWarnings(compiler:Compiler):Array<Diagnostic>
+		return compiler.warnings(compiler.analyze("Main", null, {
+			requireEntry: true,
+			roots: [],
+			indexSemantics: false,
+			fastCheck: true
+		}).moduleNames);
 
 	static function ruler(implementsMeasured:Bool, mainBody:String):String
 		return 'class Ruler${implementsMeasured ? " implements Measured" : ""} { public function new() {} public function size():Int return 10; }'

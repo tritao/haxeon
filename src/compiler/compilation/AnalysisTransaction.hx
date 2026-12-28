@@ -288,7 +288,7 @@ class AnalysisTransaction {
 				if (dirtyCount > 1)
 					return null;
 				dirtyState = state;
-			} else if (state.diagnostics.length > 0)
+			} else if (hasErrors(state))
 				return null;
 		}
 		if (entryModule != ModuleReachability.NO_ENTRY) {
@@ -315,6 +315,17 @@ class AnalysisTransaction {
 		return trySingleFileBodyFastPath(snapshot, programNames, semantic, typedDeclarations, dirtyState, startedAt);
 	}
 
+	/**
+	 * Whether `state` has an error, which only the full analysis clears. Its warnings stand while it is unchanged: the module
+	 * keeps them, and whoever reports them reads them there (`Compiler.warnings`), so they leave the fast paths open.
+	 */
+	static function hasErrors(state:ModuleState):Bool {
+		for (diagnostic in state.diagnostics)
+			if (diagnostic.severity.match(Error))
+				return true;
+		return false;
+	}
+
 	function tryNoOpFastPath(snapshot:SessionState, programNames:ProgramNames, startedAt:Float):Null<AnalysisResult> {
 		// Ensure requested entry/roots (and any requested indexed body modules) have current semantic models and no released build-cache units.
 		var checkModules:Array<String> = entryModule == ModuleReachability.NO_ENTRY ? [] : [entryModule];
@@ -326,7 +337,7 @@ class AnalysisTransaction {
 				checkModules.push(name);
 		for (name in checkModules) {
 			var state = snapshot.modules.get(name);
-			if (state == null || (indexSemantics && state.semanticModel == null) || state.diagnostics.length > 0)
+			if (state == null || (indexSemantics && state.semanticModel == null) || hasErrors(state))
 				return null;
 			if ((indexSemantics || (readsBodies && (requestedBodies == null || requestedBodies.exists(name))))
 				&& hasReleasedUnits(state, readsBodies))
