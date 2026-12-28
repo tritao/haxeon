@@ -6,17 +6,67 @@ A `std.async.Future<T>` represents one eventual outcome. Consumers register
 | Outcome | Meaning |
 | --- | --- |
 | `Success(value)` | The producer completed with a value. |
+| `Failed(error)` | The operation threw `error`, an `Exception`. |
 | `Cancelled` | The producer settled the operation as cancelled. |
 | `Stopped` | Observation ended. The work may continue. |
 
 An operation whose failures are expected settles a `Future<Result<T, E>>`: its
-error is a value, as in synchronous code. A bug in the producer throws where it
-happens, in the poll or tick that runs it, rather than settling the future.
+error is a value, as in synchronous code. `Failed` is for exceptions, and an
+`await` throws them again.
 
-Where such a bug may not end the event loop, `Supervisor.run(work, failed)` takes what the work throws: at once, or in any
-callback that it registered on a future, as each `await` does. `failed` gets the exception, and the future that `run`
-answers settles as `Cancelled`. `HttpServer.onRequestAsync` runs each request so ([NET.md](NET.md#an-http-server-with-await)).
-A `catch` around an `await` does not see what the awaited function throws after it waited.
+## Exceptions
+
+What an `async` function throws fails its future, whether it throws before its first `await`, after it, or has none. The
+call itself does not throw. The `await` of that future does, so a `try` around it works as around any call:
+
+```haxe
+import std.async.AsyncLoop;
+import std.async.Future;
+import std.async.Timers;
+
+async function failLater():Future<Int> {
+	await Timers.delay(1);
+	throw new Exception("boom");
+}
+
+async function caller():Future<Int> {
+	try {
+		return await failLater();
+	} catch (error:Exception) {
+		return 42;
+	}
+}
+
+function main():Void
+	println(AsyncLoop.run(caller));
+```
+
+- A function that does not catch it fails with the same exception, and so on through every function that waits. The `catch`
+  clauses test its type, a thrown value that is no `Exception` included.
+- `defer` and `scoped var` clean up before the exception goes on. The exception wins over one that a cleanup throws then.
+- Awaiting a future that is `Cancelled` or `Stopped` throws nothing: it ends the function in the same way, after its cleanups,
+  and no `catch` sees it. A cleanup that throws meanwhile makes the function's future `Failed`.
+- A producer that is no `async` function calls `promise.fail(error)`, or answers `Future.failed(error)`.
+- `Future.all` and `Future.race` pass a failure on. `Future.any` fails, with the first failure, only when nothing succeeded.
+
+A failed future has to be observed by the end of the turn that it failed in: by an `await`, `onComplete`, `observe` or one of
+the functions above. Otherwise its exception is reported, once, so that work nobody waits for does not fail in silence:
+
+- within `Supervisor.run`, to its `failed` callback;
+- else out of the thread's `EventDriver`, on its next turn or as `AsyncLoop.run` ends;
+- on a thread with neither, out of the call that settled the future. A future that had failed when the call that made it
+  returned is not reported there: only the future tells.
+
+So work that is to be awaited later, after something else, needs an observer from the start, as `Future.all` is for the
+futures it gets. Code that only wants to know that a future is done uses `whenSettled`, which does not count as observing it,
+and neither does reading `outcome`.
+
+`Supervisor.run(work, failed)` keeps a bug from ending the event loop. `failed` gets what the work's future failed with, the
+unobserved failures of what the work started, and what an `onComplete` callback of the work throws; the future that `run`
+answers then settles as `Cancelled`. `HttpServer.onRequestAsync` runs each request so
+([NET.md](NET.md#an-http-server-with-await)).
+
+## Settling and cancelling
 
 The first terminal outcome wins. An observer added after completion runs
 immediately. A producer can install a cancellation hook and an optional
@@ -58,8 +108,8 @@ function main():Void {
 An async lambda passed for a `() -> Future<T>` makes `T` what its body answers: `Void` when it is empty, ends in a call or
 an `await` that gives nothing, or has a `return;`. No `return` is needed for that.
 
-What the work throws reaches the caller, and work that ends `Cancelled` or `Stopped` throws. `AsyncLoop.runUntil(future)`
-answers the `Outcome` of a future that exists already.
+What the work throws, at once or after it waited, reaches the caller, and work that ends `Cancelled` or `Stopped` throws.
+`AsyncLoop.runUntil(future)` answers the `Outcome` of a future that exists already.
 
 The events come from the thread's `EventDriver`, an interface with `pumpOnce`, `wait` and `schedule`. A library with an
 event loop implements it and calls `AsyncLoop.install`; the standard library depends on none. NativeKit's `EventPump` is the

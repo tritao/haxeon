@@ -66,6 +66,7 @@ class AsyncOwner implements Disposable {
 		final settled = future.outcome;
 		if (settled != null) {
 			if (!disposed && onComplete != null) {
+				_ = future.observe();
 				final handler:(Outcome<T>) -> Void = onComplete;
 				ReactiveRuntime.withoutTracking1(handler, settled);
 			}

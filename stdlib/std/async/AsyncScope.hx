@@ -64,7 +64,7 @@ class AsyncScope {
 		active.push(TrackedChild(id, () -> {
 			future.cancel();
 		}));
-		future.onComplete(_ -> removeChild(id));
+		future.whenSettled(_ -> removeChild(id));
 		return future;
 	}
 
@@ -86,6 +86,7 @@ class AsyncScope {
 	 * Schedules `work` on `scheduler` under this scope, tracking the returned `Future<T>`.
 	 *
 	 * If the scope is already cancelled before `work` runs, the future settles as `Cancelled` without invoking `work`.
+	 * It settles as `Failed` with what `work` throws.
 	 */
 	public function launch<T>(scheduler:Scheduler, escaping work:CancellationToken->T):Future<T> {
 		if (isCancelled()) {
@@ -102,7 +103,13 @@ class AsyncScope {
 				promise.cancel();
 				return;
 			}
-			final result = work(scopeToken);
+			var result:T;
+			try {
+				result = work(scopeToken);
+			} catch (error:Exception) {
+				promise.fail(error);
+				return;
+			}
 			if (!promise.future.isComplete()) {
 				if (isCancelled()) {
 					source.cancel();

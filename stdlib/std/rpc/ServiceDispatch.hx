@@ -159,8 +159,8 @@ typedef AsyncServiceMethodInfo = {
 
 	/**
 	 * Calls the method with a JSON object of arguments. The future has settled already when the arguments are refused
-	 * (`InvalidArgs`) or the method does not return a `Future`. Otherwise it settles with the method's, `Cancelled` and
-	 * `Stopped` included, and `cancel()` cancels that one. An exception the method throws passes through.
+	 * (`InvalidArgs`) or the method does not return a `Future`. Otherwise it settles with the method's, `Failed`, `Cancelled`
+	 * and `Stopped` included, and `cancel()` cancels that one. An exception the method itself throws passes through.
 	 */
 	final invokeJson:JsonValue->Future<Result<JsonValue, DispatchError>>;
 
@@ -258,7 +258,7 @@ internal function describeAsync(name:String, doc:String, readOnly:Bool, inputSch
 					throw error;
 				};
 				// The first to hear of the outcome, so nothing is reported after the caller has it.
-				answer.onComplete(_ -> progress.close());
+				answer.whenSettled(_ -> progress.close());
 			case Err(error): Future.resolved((Err(error):Result<JsonValue, DispatchError>));
 		}
 	return {
@@ -509,6 +509,7 @@ internal function pending<T>(work:Future<T>,
 	final promise = answerTo(work);
 	work.onComplete(outcome -> switch outcome {
 		case Success(value): promise.complete(parsed(answer(value)));
+		case Failed(error): promise.fail(error);
 		case Cancelled: promise.resolve(Cancelled);
 		case Stopped: promise.resolve(Stopped);
 	});
@@ -519,6 +520,7 @@ internal function pendingNothing(work:Future<Void>):Future<Result<JsonValue, Dis
 	final promise = answerTo(work);
 	work.onComplete(outcome -> switch outcome {
 		case Success(): promise.complete(Ok(JsonValue.Null));
+		case Failed(error): promise.fail(error);
 		case Cancelled: promise.resolve(Cancelled);
 		case Stopped: promise.resolve(Stopped);
 	});

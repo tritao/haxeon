@@ -62,6 +62,7 @@ class ClipboardService implements Disposable {
 			switch outcome {
 				case Success(answer): handler(answer);
 				case Cancelled: handler(Err(Cancelled));
+				case Failed(error): throw error;
 				case Stopped:
 			}
 		});

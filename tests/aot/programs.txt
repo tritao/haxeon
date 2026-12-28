@@ -494,6 +494,7 @@ reflect-typed-objects
 async-Future
 async-lambda-results
 async-narrowing
+async-try-catch
 rpc-lifecycle
 rpc-service
 rpc-service-pinned

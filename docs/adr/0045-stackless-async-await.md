@@ -8,7 +8,7 @@ Accepted / Implemented. Stage 1 (syntax, AST, formatter), Stage 2 (typing, stack
 
 ## Context
 
-Haxeon already ships a portable asynchronous runtime in `std.async`: `Future<T>`, `Promise<T>`, `Outcome<T>` (`Success(value)`, `Cancelled`, `Stopped`), `AsyncScope`, `AsyncChannel<T>`, `Scheduler` (`TrampolineScheduler`, `WorkerPoolScheduler`), and `Timers`. RPC clients, HTTP exchanges, platform notifications, and scoped tasks all return `Future<T>`.
+Haxeon already ships a portable asynchronous runtime in `std.async`: `Future<T>`, `Promise<T>`, `Outcome<T>` (`Success(value)`, `Cancelled`, `Stopped`; `Failed(error)` came with stage 4), `AsyncScope`, `AsyncChannel<T>`, `Scheduler` (`TrampolineScheduler`, `WorkerPoolScheduler`), and `Timers`. RPC clients, HTTP exchanges, platform notifications, and scoped tasks all return `Future<T>`.
 
 Composing multi-step async workflows directly with `future.onComplete(...)` callbacks requires manual state threading, makes error propagation (`try` on `Result`) and cleanup (`defer`, `scoped var`) awkward across asynchronous boundaries, and obscures control flow inside deeply nested closures.
 
@@ -42,6 +42,7 @@ Haxeon targets four backends — HashLink JIT, C AOT (`hlc`), `wasm32`, and `was
 - **Stage 1 (implemented):** ADR 0045, contextual `async` and `await` in the parser, `isAsync` on function/lambda AST nodes and `Await` expression node in `Ast` / `AstBody` / `CanonicalDigest` / AST walkers, formatter spacing support, and parser/formatter tests.
 - **Stage 2 (implemented):** Type checking of `async` functions/lambdas and `await` expressions (`Future<T>` unwrapping, inferred return types, diagnostics) and stackless state-machine lowering (`AsyncLowerer`) to `Promise<T>` / `Future<T>`, cooperative cancellation forwarding, `if`/`while`/`do-while`/`for` state splitting, and `Outcome.Cancelled` / `Stopped` propagation.
 - **Stage 3 (implemented):** Full exception-handler dispatch for `try`/`catch` spanning `await` points (including nested `try`/`catch`, `await` in `catch`, and rethrowing), runtime LIFO cleanup stack for `defer` and `scoped var` across `await`, loop `break`/`continue`, `return`, `throw` (original exception wins over cleanup errors), `Outcome.Cancelled`, and `Outcome.Stopped`, `try await` (`Result<T, E>` and `Result<Void, E>`) propagation, `switch` with `await` and pattern bindings, recursive local `async` functions, and `AsyncScope`/`Timers`/`Future.race` integration tests across HL, `wasm32`, and `wasm-gc`.
+- **Stage 4 (implemented):** What an `async` function throws settles its future as `Outcome.Failed`, before or after its first `await`. The state that resumes from the `await` of a failed future throws the exception, under the handlers of the state that waited, so `try`/`catch`, `defer` and `scoped var` see it as in a synchronous call. Before, an exception after the first `await` escaped into the event loop and the future never settled. A failure that nothing observes is reported to the work's `Supervisor` or the `EventDriver` ([ASYNC.md](../reference/ASYNC.md#exceptions)).
 
 ## Consequences
 

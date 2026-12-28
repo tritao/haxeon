@@ -168,7 +168,7 @@ class HttpServer implements Disposable {
 			report(request, error);
 		}).onComplete(outcome -> switch outcome {
 			case Success(_):
-			case Cancelled, Stopped: request.fail();
+			case Failed(_), Cancelled, Stopped: request.fail();
 		});
 	}
 

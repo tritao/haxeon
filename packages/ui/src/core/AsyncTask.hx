@@ -35,12 +35,12 @@ class AsyncTask<T> implements Disposable {
 		get return state.value.match(Loading);
 	}
 
-	/** The latest `Ready` value, or `null` when idle, loading, cancelled, or stopped. Reading tracks `state`. */
+	/** The latest `Ready` value, or `null` when idle, loading, failed, cancelled, or stopped. Reading tracks `state`. */
 	public var value:Null<T> {
 		get {
 			return switch state.value {
 				case Ready(current): current;
-				case Idle | Loading | Cancelled | Stopped: null;
+				case Idle | Loading | Failed(_) | Cancelled | Stopped: null;
 			};
 		}
 	}
@@ -83,7 +83,8 @@ class AsyncTask<T> implements Disposable {
 		}
 		writeState(Loading);
 		scope.track(future);
-		future.onComplete(outcome -> {
+		// The state shows a failure, but it is still the program's to handle.
+		future.whenSettled(outcome -> {
 			if (disposed || runId != generation) return;
 			if (currentScope == scope) currentScope = null;
 			applyOutcome(outcome);
@@ -124,6 +125,7 @@ class AsyncTask<T> implements Disposable {
 	function applyOutcome(outcome:Outcome<T>):Void {
 		final next:AsyncState<T> = switch outcome {
 			case Success(resolved): Ready(resolved);
+			case Failed(error): Failed(error);
 			case Cancelled: Cancelled;
 			case Stopped: Stopped;
 		};

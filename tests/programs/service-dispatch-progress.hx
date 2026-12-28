@@ -154,6 +154,7 @@ class Server {
 				})).onComplete(outcome -> switch outcome {
 				case Success(Ok(value)): send(id, "result", value);
 				case Success(Err(error)): send(id, "error", Text(error.describe()));
+				case Failed(error): send(id, "error", Text(error.message));
 				case Cancelled, Stopped: send(id, "error", Text("cancelled"));
 			});
 		} catch (error:Exception) {

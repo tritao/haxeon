@@ -42,6 +42,7 @@ internal class NativeKitStreamRequest implements Cancelable {
 			switch outcome {
 				case Success(Ok(_)): current.complete();
 				case Success(Err(error)): current.fail("Network error: " + error.describe());
+				case Failed(error): current.fail("The HTTP request failed: " + error.message);
 				case Cancelled: current.fail("The HTTP request was cancelled");
 				case Stopped: current.fail("The HTTP request was abandoned");
 			}

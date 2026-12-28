@@ -59,14 +59,16 @@ class AsyncLoop {
 
 	/**
 	 * Calls `work`, pumps until the future it answers settles, and answers its value: nothing for a `Future<Void>`, as an
-	 * async lambda that ends without a value makes. Throws when it was cancelled or stopped, and what the work throws. Other
-	 * work it started and did not await is left where it is.
+	 * async lambda that ends without a value makes. Throws when it was cancelled or stopped, and what the work throws,
+	 * before or after it waited. Other work it started and did not await is left where it is, but what that threw by then is
+	 * thrown too, when nothing observed it.
 	 *
 	 * `driver` is the current one meanwhile; without it, the one that is current already.
 	 */
 	public static function run<T>(work:() -> Future<T>, ?driver:EventDriver):T {
 		return switch within(driver, (loop, active) -> pump(loop, active, work())) {
 			case Success(value): value;
+			case Failed(error): UnobservedFailure.rethrow(error);
 			case Cancelled: throw cancelled();
 			case Stopped: throw stopped();
 		};
@@ -75,6 +77,19 @@ class AsyncLoop {
 	/** Pumps the current driver until `future` settles, and answers how it did. */
 	public static function runUntil<T>(future:Future<T>):Outcome<T>
 		return within(null, (loop, active) -> pump(loop, active, future));
+
+	/** Throws `failure` from the current driver's next turn, or as `run` ends, if nothing observed it by then. */
+	internal static function reportLater(failure:UnobservedFailure):Void {
+		final driver = current();
+		if (driver == null)
+			return;
+		final loop = threadLoop();
+		loop.unobserved.push(failure);
+		driver.schedule(() -> {
+			loop.unobserved.remove(failure);
+			failure.report();
+		});
+	}
 
 	static function cancelled():Exception
 		return Exception("The asynchronous work was cancelled");
@@ -102,9 +117,12 @@ class AsyncLoop {
 			});
 		}
 		while (true) {
-			final outcome = future.outcome;
-			if (outcome != null)
+			final outcome = future.observe();
+			if (outcome != null) {
+				if (loop.depth == 1 && !outcome.match(Failed(_)))
+					loop.reportUnobserved();
 				return outcome;
+			}
 			if (driver.pumpOnce() || future.isComplete())
 				continue;
 			#if wasm
@@ -137,6 +155,14 @@ private class ThreadLoop {
 	var own:Null<QueueDriver> = null;
 
 	public function new() {}
+
+	/** The failures that wait for the driver's next turn to be reported. */
+	public final unobserved:Array<UnobservedFailure> = [];
+
+	public function reportUnobserved():Void {
+		while (unobserved.length > 0)
+			unobserved.shift()?.report();
+	}
 
 	public function ownQueue():QueueDriver
 		return own ?? (own = QueueDriver());

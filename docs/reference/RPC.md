@@ -32,7 +32,7 @@ function main():Void {
     greeter.greet({name: "Ada"}).onComplete(outcome -> switch outcome {
         case Success(Ok(answer)): Sys.println(answer.text);
         case Success(Err(error)): Sys.println('Greeting failed: ${error.code()}');
-        case Cancelled | Stopped:
+        case Failed(_) | Cancelled | Stopped:
     });
     server.poll();
     client.poll();
@@ -148,7 +148,7 @@ throws for one that engine does not take, such as one with lookahead.
 takes such methods beside the others and gives `AsyncServiceMethodInfo`, whose `invokeJson` returns a
 `Future<Result<JsonValue, DispatchError>>`. The schemas are those of what the future settles with. The answer to refused
 arguments, and that of a method that returns no `Future`, has settled when `invokeJson` returns. Otherwise it settles with
-the method's future, as `Cancelled` or `Stopped` too, and `cancel()` cancels that future.
+the method's future, as `Failed`, `Cancelled` or `Stopped` too, and `cancel()` cancels that future.
 
 ### Progress of a long call
 
@@ -271,7 +271,7 @@ server.register(method, function(request, context) {
 client.call(method, {name: "workspace"}, 1000).onComplete(outcome -> switch outcome {
     case Success(Ok(answer)): Sys.println(answer.text);
     case Success(Err(error)): Sys.println('Call failed: ${error.code()}');
-    case Cancelled | Stopped:
+    case Failed(_) | Cancelled | Stopped:
 });
 ```
 
@@ -325,8 +325,8 @@ their replies are lost.
 Unknown methods, overload and malformed request payloads fail without invoking
 the handler. An exception escaping a handler during dispatch becomes `HandlerFailed`.
 A handler future that settles as `Cancelled` or `Stopped` while the request is active sends
-`HandlerCancelled` or `HandlerStopped`. There is no failed-future outcome: a later exception
-in the producer propagates where it is thrown and does not settle the future.
+`HandlerCancelled` or `HandlerStopped`, and one that settles as `Failed`, as an `async` handler that throws does, sends
+`HandlerFailed`.
 A low-level handler returns an error of its own with `context.fail(Remote(code,
 message, mayHaveRun))`. Malformed envelopes or notifications close the
 connection; `closeError` says why (`ProtocolViolation(code)`). Application callback

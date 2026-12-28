@@ -201,7 +201,7 @@ function main():Void {
 }
 ```
 
-- A handler that throws, or whose future is cancelled, ends its own request only: with a `500` if it had not answered, by
+- A handler that throws, before or after it waited, or whose future is cancelled, ends its own request only: with a `500` if it had not answered, by
   cutting off a stream it had begun, or by closing its WebSocket with `1011`. `onError` gets the exception, which is logged
   without it.
 - A client can leave while a handler waits. Answering it is then `Err(Network(Closed))`, and `HttpServerRequest.onClose`

@@ -107,6 +107,7 @@ private struct LoaderComponent implements Stateful<LoaderState> implements Equat
 			case Idle: "idle";
 			case Loading: "loading";
 			case Ready(v): 'ready:$v';
+			case Failed(error): 'failed:${error.message}';
 			case Cancelled: "cancelled";
 			case Stopped: "stopped";
 		};
@@ -135,7 +136,7 @@ private class EmptyAsyncView implements View {
 			signal.value = v;
 			model.label = v;
 			model.runs++;
-		case Cancelled | Stopped:
+		case Failed(_) | Cancelled | Stopped:
 			signal.value = "aborted";
 	});
 
@@ -208,6 +209,7 @@ private class EmptyAsyncView implements View {
 		case Idle: "idle";
 		case Loading: "loading";
 		case Ready(v): 'ready:$v';
+		case Failed(error): 'failed:${error.message}';
 		case Cancelled: "cancelled";
 		case Stopped: "stopped";
 	});
@@ -292,6 +294,7 @@ private class EmptyAsyncView implements View {
 			case Idle: "idle";
 			case Loading: "loading";
 			case Ready(v): 'ready:$v';
+			case Failed(error): 'failed:${error.message}';
 			case Cancelled: "cancelled";
 			case Stopped: "stopped";
 		});
@@ -312,7 +315,7 @@ private class EmptyAsyncView implements View {
 	var spawnResult = -1;
 	owner.spawn(_ -> Future.resolved(99), outcome -> switch outcome {
 		case Success(v): spawnResult = v;
-		case Cancelled | Stopped: spawnResult = -2;
+		case Failed(_) | Cancelled | Stopped: spawnResult = -2;
 	});
 	Expect.equal(owner.activeCount(), 0);
 	Expect.equal(spawnResult, 99);

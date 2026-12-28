@@ -61,6 +61,7 @@ runtime.events.requests.messageDialog(window, dialog).onComplete(function(outcom
     switch outcome {
         case Success(Ok(answer)): trace(answer.button);
         case Success(Err(error)): trace(error.describe());
+        case Failed(error): trace(error.message);
         case Cancelled: trace("Cancelled");
         case Stopped: trace("Observation stopped");
     }

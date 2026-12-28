@@ -434,6 +434,8 @@ internal class HostedUiApp implements App implements std.Disposable {
 					NativeKitException(InvalidData('${asset.uri} is empty'), "UiHost.loadFont", 0));
 			case Success(Err(error)):
 				ui.fail(UiHostStage.FontLoad, NativeKitException(error, "UiHost.loadFont", 0));
+			case Failed(error):
+				ui.fail(UiHostStage.FontLoad, error);
 			case Cancelled | Stopped:
 		});
 	}

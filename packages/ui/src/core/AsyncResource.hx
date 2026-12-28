@@ -27,7 +27,7 @@ class AsyncResource<T> implements Disposable {
 		inline get return task.loading;
 	}
 
-	/** The latest `Ready` value, or `null` when idle, loading, cancelled, or stopped. Reading tracks `state`. */
+	/** The latest `Ready` value, or `null` when idle, loading, failed, cancelled, or stopped. Reading tracks `state`. */
 	public var value:Null<T> {
 		inline get return task.value;
 	}

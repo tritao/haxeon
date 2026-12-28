@@ -22,6 +22,15 @@ class Promise<T> {
 	/** Settles the future with the value `value`. Does nothing once it has settled. */
 	public function complete(value:T):Void future.finish(Success(value));
 
+	/**
+	 * Settles the future as failed with `error`, which each `await` of it throws. Does nothing once it has settled. Where
+	 * nothing observes the future yet, and no `Supervisor` or `EventDriver` of the thread can report that, throws `error`.
+	 */
+	public function fail(error:Exception):Void {
+		if (error == null) throw Exception("Promise error cannot be null");
+		future.finish(Failed(error));
+	}
+
 	/** Settles the future as cancelled. Does nothing once it has settled. */
 	public function cancel():Void future.finish(Cancelled);
 }

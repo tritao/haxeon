@@ -22,6 +22,7 @@ function watch<T>(name:String, work:() -> Future<T>):Future<T> {
 	final future = Supervisor.run(work, error -> log.push('$name failed: ${error.message}'));
 	future.onComplete(outcome -> log.push(switch outcome {
 		case Success(_): '$name succeeded';
+		case Failed(error): '$name rejected: ${error.message}';
 		case Cancelled: '$name cancelled';
 		case Stopped: '$name stopped';
 	}));

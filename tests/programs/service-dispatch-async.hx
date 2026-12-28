@@ -130,6 +130,7 @@ function shown(answer:Future<Result<JsonValue, DispatchError>>):String
 		case Success(Ok(value)): value.toString();
 		case Success(Err(InvalidArgs(message))): 'invalid: $message';
 		case Success(Err(HandlerError(message, data))): 'failed: $message ${data == null ? "-" : data.toString()}';
+		case Failed(error): 'threw: ${error.message}';
 		case Cancelled: "cancelled";
 		case Stopped: "stopped";
 	}

@@ -24,6 +24,7 @@ inline_cases=(
 	intersection-narrowing
 	indexed-narrowing
 	async-narrowing
+	async-try-catch
 	flattened-comprehension-sources
 	record-update
 	local-generic-function

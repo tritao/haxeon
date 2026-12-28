@@ -42,6 +42,7 @@ class RpcContext<Response> {
 			try {
 				switch outcome {
 					case Success(value): respond(value);
+					case Failed(_): fail(HandlerFailed);
 					case Cancelled: fail(HandlerCancelled);
 					case Stopped: fail(HandlerStopped);
 				}
