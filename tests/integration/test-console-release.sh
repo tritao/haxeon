@@ -95,5 +95,88 @@ if ls "$bin" | grep -E 'nativekit' > /dev/null; then
 	exit 1
 fi
 [[ $(run_alone "$work/tool/$executable" /) == "plain" ]]
+plain_size=$(wc -c < "$executable")
+
+# A HashLink library finds the VM's functions by name in the executable, which has all of them then, whether the program uses
+# them or not: this one allocates with the collector, which the program above has, and matches with the regular expressions it lacks.
+mkdir -p "$work/shout/src" "$work/shout/native"
+cat > "$work/shout/haxeon.toml" <<'TOML'
+version = 1
+sourceRoots = ["src"]
+
+[package]
+name = "shout"
+namespace = "shout"
+
+[native]
+sources = ["native/shout.c"]
+TOML
+cat > "$work/shout/src/Shout.hx" <<'HAXE'
+package shout;
+
+@:hlNative("shout", "digits")
+extern function digits(text:runtime.RawBytes, length:Int):Int;
+HAXE
+cat > "$work/shout/native/shout.c" <<'C'
+#define HL_NAME(n) shout_##n
+#include <hl.h>
+
+typedef struct _ereg ereg;
+HL_API ereg *hl_regexp_new_options( vbyte *text, vbyte *options );
+HL_API bool hl_regexp_match( ereg *e, vbyte *text, int pos, int len );
+HL_API int hl_regexp_matched_pos( ereg *e, int m, int *len );
+
+/* The length of the first run of digits in the Latin-1 `text`. */
+HL_PRIM int HL_NAME(digits)( vbyte *text, int length ) {
+	uchar *wide = (uchar*)hl_gc_alloc_noptr((length + 1) * (int)sizeof(uchar));
+	for( int i = 0; i < length; i++ ) wide[i] = text[i];
+	wide[length] = 0;
+	ereg *e = hl_regexp_new_options((vbyte*)USTR("[0-9]+"), (vbyte*)USTR(""));
+	int found = 0;
+	if( hl_regexp_match(e, (vbyte*)wide, 0, length) ) hl_regexp_matched_pos(e, 0, &found);
+	return found;
+}
+DEFINE_PRIM(_I32, digits, _BYTES _I32);
+C
+cat >> haxeon.toml <<TOML
+
+[dependencies]
+shout = { path = "$work/shout" }
+TOML
+cat > src/Main.hx <<'HAXE'
+import shout.Shout;
+import std.bytes.Bytes;
+
+function main():Int {
+	final text = Bytes.ofString("ab1234c");
+	println("digits " + Shout.digits(text.getData(), text.length));
+	return 0;
+}
+HAXE
+"$haxeon" build --build-mode release
+[[ $(run_alone "$work/tool/$executable" "$work/tool") == "digits 4" ]] || { echo "a HashLink library did not find the VM in the release executable" >&2; exit 1; }
+loading_size=$(wc -c < "$executable")
+
+# So does one that opens libraries by names it has at run time (std.ffi), which may be HashLink libraries.
+sed -i.bak '/^\[dependencies\]/,$d' haxeon.toml
+cat > src/Main.hx <<'HAXE'
+import std.ffi.Library;
+
+function main():Int {
+	println(switch Library.open("no-such-library") {
+		case Ok(_): "opened";
+		case Err(_): "missing";
+	});
+	return 0;
+}
+HAXE
+"$haxeon" build --build-mode release
+[[ $(run_alone "$work/tool/$executable" /) == "missing" ]]
+if [[ $os == linux ]]; then
+	exported=$(nm -D --defined-only "$executable")
+	grep -q ' hl_regexp_match$' <<< "$exported" || { echo "a program that opens libraries does not export the VM" >&2; exit 1; }
+	# A program that loads none has only what it uses.
+	((plain_size * 2 < loading_size)) || { echo "a plain program of $plain_size bytes has the VM it does not use ($loading_size with a library)" >&2; exit 1; }
+fi
 
 echo 'PASS: a console release runs on its own with its native libraries, and an unchanged build leaves it alone'

@@ -46,6 +46,12 @@ set(WITH_DX12 OFF CACHE BOOL "Do not build optional HashLink libraries" FORCE)
 # hl is one self-contained file: libhl (here) and the Haxeon runtime (below) are compiled into it.
 set(HL_LIBHL_IN_VM ON CACHE BOOL "Compile libhl into the hl executable" FORCE)
 
+# Each function and variable in a section of its own, so an executable compiled ahead of time drops what it does not use of
+# the VM library (cmake/sdk/HaxeonApp.cmake). MSVC's /O2 does it for functions already.
+if(NOT MSVC)
+  add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-ffunction-sections> $<$<COMPILE_LANGUAGE:C,CXX>:-fdata-sections>)
+endif()
+
 add_subdirectory(vendor/hashlink hashlink EXCLUDE_FROM_ALL)
 # The SDK this build makes (docs/design/SDK_LAYOUT.md). The build of the preset whose VM the checkout runs (out/cmake/release,
 # out/cmake/windows-msvc on Windows; build.HashLinkPath.forPreset) stages the checkout's own, out/sdk; any other stages one in
@@ -343,12 +349,14 @@ add_custom_target(haxeon-sdk ALL
   ${_sdk_ffi_copy}
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${_sdk_headers} "${HAXEON_SDK_DIR}/include"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/native/app/haxeon_app.c"
-    "${CMAKE_SOURCE_DIR}/native/aot/hlc_main.c" "${CMAKE_SOURCE_DIR}/native/aot/hlc_stack.c" "${HAXEON_SDK_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/native/aot/hlc_main.c" "${CMAKE_SOURCE_DIR}/native/aot/hlc_stack.c"
+    "${CMAKE_SOURCE_DIR}/native/aot/hlc_cxx_terminate.cpp" "${HAXEON_SDK_DIR}/src"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonConfig.cmake"
     "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonApp.cmake" "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonWebHost.cmake"
     "${CMAKE_SOURCE_DIR}/cmake/sdk/haxeon_web_host.c" "${_sdk_generated}/HaxeonConfigVersion.cmake" "${HAXEON_SDK_DIR}/cmake"
   DEPENDS hlvm hlvm_aot haxeon_app ${_sdk_native_scripts} "${CMAKE_SOURCE_DIR}/native/app/haxeon_app.c" "${CMAKE_SOURCE_DIR}/native/aot/hlc_main.c"
-    "${CMAKE_SOURCE_DIR}/native/aot/hlc_stack.c" "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonConfig.cmake"
+    "${CMAKE_SOURCE_DIR}/native/aot/hlc_stack.c" "${CMAKE_SOURCE_DIR}/native/aot/hlc_cxx_terminate.cpp"
+    "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonConfig.cmake"
     "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonApp.cmake" "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonWebHost.cmake"
     "${CMAKE_SOURCE_DIR}/cmake/sdk/haxeon_web_host.c"
   COMMENT "Staging the Haxeon SDK in ${HAXEON_SDK_DIR}"

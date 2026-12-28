@@ -18,7 +18,8 @@ set(NK_BUILD_TESTS OFF CACHE BOOL "Build NativeKit tests" FORCE)
 set(NK_BUILD_EXAMPLES OFF CACHE BOOL "Build NativeKit examples" FORCE)
 add_subdirectory("${NATIVEKIT_SOURCE_DIR}" nativekit EXCLUDE_FROM_ALL)
 if(HAXEON_STATIC_LIBRARIES)
-    set_target_properties(nativekit_io PROPERTIES HAXEON_STATIC_SYMBOLS "^nk_")
+    # The runtime finds these by name, to trace NativeKit (native/runtime/native_trace.c).
+    set_target_properties(nativekit_io PROPERTIES HAXEON_STATIC_SYMBOLS "^nk_(set_trace_sink|time_now_ns)$")
     return()
 endif()
 # The library with windows is configured but not built, and must not claim the same file.

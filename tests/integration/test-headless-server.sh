@@ -88,4 +88,8 @@ answer=$(curl -fsS --max-time 10 "http://127.0.0.1:$port/")
 if [[ -r /proc/$server/maps ]] && grep -E 'libnativekit|libgtk|libgdk|libwebkit|libX11|libwayland|libuv' "/proc/$server/maps"; then
 	fail "the server loaded a library it should not have"
 fi
-echo "PASS: a server without windows is one executable of $(wc -c < "$bin/hello-server") bytes, which answers from an empty directory"
+# It has only what it uses of the VM, NativeKit and the C++ library: 1.2 MB on x86-64, where all of them were 4.7 MB
+# (docs/design/AOT_BACKEND.md, "What an executable links").
+size=$(wc -c < "$bin/hello-server")
+[[ $(uname -s) != Linux ]] || ((size < 2000000)) || fail "the executable is $size bytes, more than it needs"
+echo "PASS: a server without windows is one executable of $size bytes, which answers from an empty directory"

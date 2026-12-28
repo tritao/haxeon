@@ -314,7 +314,7 @@ class CModule {
 	 * The C function a native of `library` is, by the convention of its library's `HL_NAME`: the VM's own natives are `hl_`,
 	 * the Haxeon runtime's `hx_`. Natives of other libraries, which load at run time, are called through the slot table.
 	 */
-	static function nativeSymbol(library:String, name:String):Null<String>
+	public static function nativeSymbol(library:String, name:String):Null<String>
 		return switch library {
 			case "std": "hl_" + name;
 			case "haxeon_runtime": "hx_" + name;
@@ -654,6 +654,7 @@ class CModule {
 		var imageUsage = new HlcUsage(), image = new CImage(this).write(imageUsage);
 		result.push({path: "image.c", content: withDeclarations(image, imageUsage)});
 		markUsed(imageUsage);
+		result.push({path: "natives.txt", content: new CNativeList(code, program, bodies, used.natives).write()});
 		return result;
 	}
 

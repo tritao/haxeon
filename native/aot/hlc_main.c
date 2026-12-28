@@ -11,6 +11,7 @@ HL_API vbyte *hl_sys_exe_path( void );
 extern const unsigned long long hlc_image[]; // the image's bytes as little-endian words
 extern const int hlc_image_size;
 extern void *hlc_functions[];
+extern const hl_native_registration hlc_native_registrations[]; // by position in the native table; NULL for a loaded library's
 extern const int hlc_slot_count;
 extern const int hlc_entry;
 extern const int hlc_global_count;
@@ -189,7 +190,7 @@ int haxeon_app_run( int argc, char *argv[] ) {
 	hl_setup.static_call = hlc_static_call;
 	hl_setup.get_wrapper = hlc_get_wrapper;
 	hl_module *m = hl_module_alloc(code);
-	if( m == NULL || !hl_module_init_aot(m, hlc_functions) ) {
+	if( m == NULL || !hl_module_init_aot(m, hlc_functions, hlc_native_registrations) ) {
 		fprintf(stderr, "hlc: module initialization failed\n");
 		return 70;
 	}

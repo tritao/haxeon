@@ -114,7 +114,7 @@ else()
   endif()
 endif()
 
-#   haxeon_add_c_executable(<target> SOURCES_DIR <dir> [DEVELOPMENT])
+#   haxeon_add_c_executable(<target> SOURCES_DIR <dir> [DEVELOPMENT] [EXPORTS])
 #
 # makes the executable <target> of a program compiled ahead of time (`--target=hlc`): the C the compiler wrote in <dir>, with
 # the SDK's entry points (haxeon_app.c, which run hlc_main.c's haxeon_app_run) and stack capture, linked against the VM without the JIT. A release build (the default) is optimized
@@ -122,14 +122,26 @@ endif()
 # Linux its DWARF is compressed and its symbol table dropped. DEVELOPMENT builds quickly and inlines nothing (-O0,
 # HLC_EXACT_FRAMES), so its frames are the JIT's one for one. Configure with no build type or Release: the flags here set the
 # optimization.
+#
+# The program has only what it uses of the VM: the C names each native it calls, so the linker drops the rest. A HashLink
+# library (.hdll) finds the VM's functions by name in the executable, which then has all of them and exports them: when the
+# program loads one, or opens libraries by names it has at run time (natives.txt, which the compiler writes), or with
+# EXPORTS, for a program with native libraries of its own beside it.
 function(haxeon_add_c_executable target)
-  cmake_parse_arguments(PARSE_ARGV 1 C "DEVELOPMENT" "SOURCES_DIR" "")
+  cmake_parse_arguments(PARSE_ARGV 1 C "DEVELOPMENT;EXPORTS" "SOURCES_DIR" "")
   if(NOT C_SOURCES_DIR)
     message(FATAL_ERROR "haxeon_add_c_executable(${target}) needs SOURCES_DIR, the directory --target=hlc wrote")
   endif()
   file(GLOB _sources CONFIGURE_DEPENDS "${C_SOURCES_DIR}/*.c")
   if(NOT _sources)
     message(FATAL_ERROR "haxeon_add_c_executable(${target}): no C sources in ${C_SOURCES_DIR}; --target=hlc writes them")
+  endif()
+  # Read again when a compile changes it.
+  set(_natives "${C_SOURCES_DIR}/natives.txt")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_natives}")
+  file(STRINGS "${_natives}" _loads REGEX "^(hashlink .*|open)$")
+  if(_loads)
+    set(C_EXPORTS ON)
   endif()
   add_executable(${target} ${_sources} "${HAXEON_SDK_DIR}/src/haxeon_app.c" "${HAXEON_SDK_DIR}/src/hlc_main.c"
     "${HAXEON_SDK_DIR}/src/hlc_stack.c")
@@ -145,13 +157,19 @@ function(haxeon_add_c_executable target)
   endif()
   # The DLL C runtime, as the SDK's libraries are built with.
   set_target_properties(${target} PROPERTIES C_STANDARD 11 C_EXTENSIONS ON MSVC_RUNTIME_LIBRARY MultiThreadedDLL
-    ENABLE_EXPORTS ON)
+    ENABLE_EXPORTS ${C_EXPORTS})
   # libhl is linked statically: its functions are referenced directly, not through a DLL's import table.
   if(WIN32)
     target_compile_definitions(${target} PRIVATE HL_IMPORT=extern)
   endif()
-  # The whole VM: the loader resolves natives by name (hlp_*) in the executable, so nothing of it may be dropped.
-  if(CMAKE_C_COMPILER MATCHES "zig-cc(\\.cmd)?$" AND NOT APPLE AND NOT MSVC)
+  if(NOT C_EXPORTS)
+    target_link_libraries(${target} PRIVATE Haxeon::aot Haxeon::ffi ${HAXEON_APP_SYSTEM_LIBRARIES})
+    if(APPLE)
+      target_link_options(${target} PRIVATE -Wl,-dead_strip)
+    elseif(NOT WIN32)
+      target_link_options(${target} PRIVATE -Wl,--gc-sections)
+    endif()
+  elseif(CMAKE_C_COMPILER MATCHES "zig-cc(\\.cmd)?$" AND NOT APPLE AND NOT MSVC)
     target_link_libraries(${target} PRIVATE -Wl,--whole-archive Haxeon::aot -Wl,--no-whole-archive Haxeon::ffi
       ${HAXEON_APP_SYSTEM_LIBRARIES})
   else()
@@ -165,12 +183,12 @@ function(haxeon_add_c_executable target)
     target_link_options(${target} PRIVATE /DEBUG /INCREMENTAL:NO /OPT:REF /OPT:NOICF /STACK:8388608)
   elseif(WIN32)
     target_link_options(${target} PRIVATE -municode -Wl,--stack,8388608)
-  elseif(APPLE)
+  elseif(APPLE AND C_EXPORTS)
     target_link_options(${target} PRIVATE -Wl,-export_dynamic)
   elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT C_DEVELOPMENT)
     # The DWARF compressed with zlib, which the stack traces inflate and gdb, perf and addr2line read as it is; then the
     # symbol table and .debug_aranges dropped, as the traces name frames from the module image and read only the line
-    # tables and inline records. The dynamic symbols the loader resolves natives by stay.
+    # tables and inline records. The dynamic symbols a HashLink library resolves the VM by stay.
     target_link_options(${target} PRIVATE -Wl,--compress-debug-sections=zlib)
     set(_objcopy "${CMAKE_OBJCOPY}")
     if(NOT _objcopy)
@@ -204,6 +222,8 @@ function(haxeon_add_app target)
   if(APP_MODULE)
     # The SDK's entry points, which run the VM's haxeon_app_run (libhaxeon-app), as a release build's run its program.
     add_executable(${target} "${HAXEON_SDK_DIR}/src/haxeon_app.c")
+    # Native libraries a module loads resolve the VM's API from the executable.
+    set_target_properties(${target} PROPERTIES ENABLE_EXPORTS ON)
     # The whole VM: the module's natives are found by name in the executable, so nothing of it may be dropped.
     if(CMAKE_C_COMPILER MATCHES "zig-cc(\\.cmd)?$" AND NOT APPLE AND NOT MSVC)
       target_link_libraries(${target} PRIVATE -Wl,--whole-archive Haxeon::app -Wl,--no-whole-archive Haxeon::ffi
@@ -218,11 +238,14 @@ function(haxeon_add_app target)
       target_link_options(${target} PRIVATE -municode -Wl,--stack,8388608)
     endif()
   else()
-    haxeon_add_c_executable(${target} SOURCES_DIR "${HAXEON_MODULE_C}")
+    set(_exports)
+    if(APP_NATIVE_TARGETS)
+      set(_exports EXPORTS)
+    endif()
+    haxeon_add_c_executable(${target} SOURCES_DIR "${HAXEON_MODULE_C}" ${_exports})
   endif()
-  # Native libraries a module loads resolve the VM's API from the executable. The SDK's libraries are built with the DLL C
-  # runtime, which the executable must link whatever its configuration.
-  set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${_output}" ENABLE_EXPORTS ON C_STANDARD 11
+  # The SDK's libraries are built with the DLL C runtime, which the executable must link whatever its configuration.
+  set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${_output}" C_STANDARD 11
     MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
   # On Windows an app is a Windows program, in both modes: started from Explorer it opens no console window, and its entry
   # (wWinMain in haxeon_app.c) attaches a terminal's console when it has no output of its own. A runner that wants a console

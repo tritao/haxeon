@@ -43,9 +43,10 @@ for pinned in "$root_dir/.tools/ninja/ninja" "$root_dir/.tools/ninja/ninja.exe";
 	if [[ -x $pinned ]]; then ninja=$pinned; fi
 done
 haxeon_compile --target=hlc --build-mode=release --output="$work/hlc/direct-calls" "${sources[@]}"
+# EXPORTS, as the fixture asks the VM in the executable whether the thread is blocking.
 cmake -S "$root_dir/cmake/aot" -B "$work/hlc/build" -G Ninja -DCMAKE_MAKE_PROGRAM="$ninja" \
 	-DHaxeon_DIR="${HAXEON_SDK:-$root_dir/out/sdk}/cmake" -DC_SOURCES="$work/hlc/direct-calls.c" \
-	-DOUTPUT="$work/hlc/direct-calls" -DDEVELOPMENT=OFF > "$work/hlc-build.log" 2>&1
+	-DOUTPUT="$work/hlc/direct-calls" -DDEVELOPMENT=OFF -DEXPORTS=ON > "$work/hlc-build.log" 2>&1
 cmake --build "$work/hlc/build" >> "$work/hlc-build.log" 2>&1 || { cat "$work/hlc-build.log"; exit 1; }
 check hlc "$work/hlc/direct-calls"
 echo "direct C calls: every shape on hl and hlc"

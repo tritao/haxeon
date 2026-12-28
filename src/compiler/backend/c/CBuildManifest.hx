@@ -24,7 +24,7 @@ import portable.WideDigest;
  * files directly without touching `StoredBackendUnits` or dirtying the query store.
  */
 class CBuildManifest {
-	public static inline final FORMAT = "hlc-manifest-v2";
+	public static inline final FORMAT = "hlc-manifest-v3";
 
 	public final format:String;
 	public final digest:BackendUnitFingerprint;

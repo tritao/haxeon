@@ -242,8 +242,8 @@ symbols): the inline records' sections when a stack's inline chains are first re
 named.
 
 **What a release executable keeps.** The generated C is compiled with `-fvisibility=hidden`, so the dynamic symbol table
-lists only what the loader needs, libhl's natives (it resolves them by name in the executable). A release build on Linux then
-drops the symbol table and `.debug_aranges` (`objcopy --strip-all`, keeping the other DWARF sections): traces name frames
+lists libhl's functions at most, and those only when a native library may look for them (see "What an executable links"). A
+release build on Linux then drops the symbol table and `.debug_aranges` (`objcopy --strip-all`, keeping the other DWARF sections): traces name frames
 from `image.c`'s names and read only the line tables and inline records, and gdb and addr2line find functions from the
 DWARF. A development build keeps all of it, uncompressed.
 
@@ -331,8 +331,8 @@ follows from the compiler, so a compiler of the other ABI finds no libraries.
 The release flags are `-O2 -g1 -fwrapv -fno-strict-aliasing -fno-optimize-sibling-calls -fvisibility=hidden` with
 `-std=gnu11`; `DEVELOPMENT` has `-O0` and `HLC_EXACT_FRAMES` (see Debug information). Haxe's `Int` wraps, and objects are read
 through each other's structs; `-g1` keeps the line tables and inline records the stack traces read and leaves out the
-variables and types, most of the debug information's compile time. The executable links the whole VM library (the loader
-resolves natives by their `hlp_` symbols in the executable itself) and exports its dynamic symbols. On Linux a release build
+variables and types, most of the debug information's compile time. What the executable has of the VM library and of the
+libraries linked into it is what it uses (see "What an executable links"). On Linux a release build
 then links with `--compress-debug-sections=zlib` and drops the symbol table (`objcopy`, see Debug information); with MinGW
 the entry point is `wmain` (`-municode`) and the main thread gets an 8 MB stack. A configuration with a build type other than
 Release or none would add its own optimization flags; the function's come last, but MSVC's Debug checks (`/RTC1`) do not
@@ -344,12 +344,54 @@ with `/std:c11 /O2 /Z7 /MD` (`/Od` and `/DHLC_EXACT_FRAMES` in a development bui
 CodeView records in each object, so parallel compiles share no PDB, and clang-cl keeps only line tables and inline sites
 (`-gline-tables-only`, as `-g1`) and takes gcc's `-fwrapv`, `-fno-strict-aliasing` and `-fno-optimize-sibling-calls`
 (`/clang:`). The link makes `OUTPUT.exe` and `OUTPUT.pdb` with `/DEBUG /INCREMENTAL:NO /OPT:REF /OPT:NOICF /STACK:8388608`
-and `/WHOLEARCHIVE` of the VM library, whose objects export the natives the loader finds by name. The generated C needs no
+and, for a program whose native libraries look for the VM in the executable, `/WHOLEARCHIVE` of the VM library, whose objects
+export its functions. The generated C needs no
 GCC extension there: `hlc.h` spells the section and `noinline` as `__declspec(code_seg)` and `__declspec(noinline)`, and a
 native of the VM or runtime is bound to its symbol by the linker (`#pragma comment(linker, "/alternatename:...")`) instead of
 an asm label. Plain `cl` has no flag for wrapping arithmetic or for keeping sibling calls: it relies on MSVC not exploiting
 signed overflow, and a release build may lose the frame of a function that ends in a tail call, which clang-cl keeps;
 clang-cl is the compiler the Windows release uses.
+
+### What an executable links
+
+A program has only what it uses of the VM library (`libhl-aot`, about 1.8 MB) and of the static libraries of its packages.
+
+- **The VM's and the runtime's natives.** `image.c` names the registration function of each (`hlp_NAME`, in
+  `hlc_native_registrations`, by position in the native table), and `hl_module_init_aot` takes them from there instead of
+  looking for them by name in the executable. The signature check is the loader's. So the linker sees every use, and drops the
+  rest: `libhl-aot` is compiled with `-ffunction-sections -fdata-sections`, and the executable linked with `--gc-sections`
+  (`-dead_strip` on macOS, `/OPT:REF` with MSVC; with MinGW only the archive's unused objects go). The image is never a module
+  of sections, so `hl_code_read_image` does not reach the module linker either.
+- **The functions of a package's static library.** The compile writes `natives.txt` beside the C (`CNativeList`): `c LIBRARY
+  FUNCTION` for each C function a function of the program calls, directly or through the runtime's dispatch, or releases a
+  pointer with. `cmake/haxeon-static-symbols.cmake` lists those that the archive has, and no other, in the table that
+  `static_library.c` finds them in. `HAXEON_STATIC_SYMBOLS` keeps others that nothing in the program names (NativeKit's trace
+  sink). C++ that is linked in brings libstdc++'s `std::terminate` handler with its demangler, 60 KB; `hlc_cxx_terminate.cpp`
+  is one that prints the exception's mangled type.
+- **When the whole VM stays.** A HashLink library (`.hdll`) finds the VM's functions by name in the executable, any of them. So
+  the executable has all of `libhl-aot` and exports it when `natives.txt` says that the program loads such a library
+  (`hashlink LIBRARY`) or opens libraries by names it has at run time (`open`: `std.ffi`), and when the build puts native
+  libraries beside it (`EXPORTS`, which `haxeon build` and `haxeon_add_app` pass). A plain C library that the program names
+  with `@library` and that is not the build's, such as the system's, does not call the VM and does not count; a build of
+  `cmake/aot` for one that does passes `-DEXPORTS=ON`.
+
+Measured on Linux x86-64 with gcc 13, release builds, in bytes: `hello-server` is the program of
+`tests/integration/test-headless-server.sh`, and hello-world prints one line.
+
+| | hello-server before | after | hello-world before | after |
+|---|---:|---:|---:|---:|
+| File | 4,657,184 | 1,208,304 | 2,242,072 | 401,848 |
+| `.text` | 2,832,992 | 686,032 | 1,526,544 | 292,170 |
+| `hlc_text` (the generated functions) | 93,555 | 93,555 | 2,354 | 2,354 |
+| `.rodata` | 379,008 | 147,456 | 244,192 | 43,904 |
+| `.eh_frame`, `.eh_frame_hdr` | 398,292 | 96,956 | 153,436 | 21,408 |
+| `.dynsym`, `.dynstr` | 489,385 | 8,026 | 142,542 | 4,150 |
+| `.rela.dyn` | 163,272 | 41,280 | 58,896 | 3,216 |
+| `.debug_*` (compressed) | 83,329 | 83,813 | 17,053 | 17,001 |
+
+Before, hello-server had 1.84 MB of `libhl-aot`, 0.92 MB of libstdc++ (iostreams and locales, for NativeKit's resource
+functions, which it never calls) and 0.62 MB of `nativekit_io`. The debug information was never much: only the generated C has
+any, already as line tables and inline records.
 
 ## Shipping the compiler and the CLI
 
@@ -502,8 +544,8 @@ initialized or patched, and nothing writes code. `hl_jit_null_field_access`, whi
 moved from `jit.c` to `module.c`. The default `hlvm` and `hl` are unchanged. PCRE's own JIT is not compiled in either
 library. Measured: a hello-world executable's code goes from 1.78 MB to 1.60 MB (stripped file 1.82 MB to 1.65 MB), the
 compiler's from 19.64 MB to 19.47 MB; start-up is the same (about 6 ms for hello-world; a hello-world compile by the AOT
-compiler about 0.1 s either way). The hot reload and debugger code stays, inert: the library is linked whole (the loader
-finds natives by name), and leaving those out would need guards in `module.c` and `hlruntime.c` for a few kilobytes.
+compiler about 0.1 s either way). The library was linked whole then, with the hot reload and debugger code inert in it; see
+"What an executable links" for what became of that.
 
 Type tables as static data: designed, not done (see Runtime image and initialization).
 

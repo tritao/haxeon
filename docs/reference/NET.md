@@ -195,5 +195,6 @@ what all of its packages use ([MANIFEST.md](MANIFEST.md)). With `"io"` alone tha
 on the rest of NativeKit then refuse to build.
 
 `haxeon build --build-mode release` links it into the executable on Linux and macOS, so `build/<platform>/bin/` holds one
-file, which on Linux needs only the C library. The HTTP client is the exception: it loads the system's `libcurl` when a
+file, which on Linux needs only the C library. It has only what the program uses: the server above is about 1.2 MB on Linux
+x86-64. The HTTP client is the exception: it loads the system's `libcurl` when a
 program first uses it. On Windows, `nativekit.dll` ships beside the executable.

@@ -298,6 +298,7 @@ class CompilerProvider {
 		var outputs = context.checkOnly ? [] : aheadOfTime ? [
 			output + ".c/hlc.h",
 			output + ".c/image.c",
+			output + ".c/natives.txt",
 			output + ".inputs.json"
 		] : [
 			output,

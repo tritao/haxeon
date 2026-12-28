@@ -130,6 +130,8 @@ class ConsoleProgram {
 				"-DHaxeon_DIR=" + cmake,
 				"-DC_SOURCES=" + module + ".c",
 				"-DOUTPUT=" + Path.join([shipped, project.rootPackage.name]),
+				// The libraries beside it may be HashLink libraries, which find the VM's functions in the executable.
+				"-DEXPORTS=" + (libraries.length == 0 ? "OFF" : "ON"),
 				// Said even when empty, for a tree configured when a package was linked in.
 				"-DSTATIC_PACKAGES="
 					+ staticPackages(linked)

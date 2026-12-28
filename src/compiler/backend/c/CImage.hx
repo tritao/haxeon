@@ -124,6 +124,26 @@ class CImage {
 		buffer.add('NULL};\nconst int hlc_${kind}_ref_indices[] = {${indices.concat([-1]).join(",")}};\n\n');
 	}
 
+	/**
+	 * `hlc_native_registrations`: the registration function (`hlp_NAME`, `DEFINE_PRIM`) of each native of the VM and the Haxeon
+	 * runtime, by position in the native table, so the linker finds them and keeps no other; null for the natives of a library
+	 * the runtime loads.
+	 */
+	function registrations(buffer:StringBuf):Void {
+		var names = [
+			for (entry in code.natives)
+				CModule.nativeSymbol(code.strings[entry.library], code.strings[entry.name]) == null
+				? null : "hlp_" + code.strings[entry.name]
+		];
+		for (name in names)
+			if (name != null)
+				buffer.add('extern void *$name( const char **sign );\n');
+		buffer.add("void *(*const hlc_native_registrations[])( const char **sign ) = {");
+		for (name in names)
+			buffer.add('\n\t${name ?? "NULL"},');
+		buffer.add("\n\tNULL};\n\n");
+	}
+
 	/** The definition of `bytes` as the array `name`. */
 	static function words(buffer:StringBuf, name:String, bytes:haxe.io.Bytes):Void {
 		// As little-endian 64-bit words, the byte order of every HashLink target: a C compiler reads an eighth of the numbers it
@@ -206,6 +226,7 @@ class CImage {
 		for (slot in named)
 			buffer.add('\n\t{"${module.cNames[slot]}",$slot},');
 		buffer.add("\n\t{NULL,-1}};\n\n");
+		registrations(buffer);
 		trampolines(buffer);
 		// What the files name by stable names, each pointed at by the entry point before anything runs: the type descriptors, the
 		// globals, the natives' pointers and the inline allocation descriptors.
