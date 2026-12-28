@@ -6,7 +6,7 @@ marked types, one for each kind of memory, and two that read them as text or as 
 
 | View | Reads | Made by |
 |---|---|---|
-| `std.bytes.BytesView` | any bytes, read-only | `bytes.view()`, `BytesView.of`, `MappedFile.view()`, `ArenaSlice.asView()`, `BytesView.viewStructs` |
+| `std.bytes.BytesView` | any bytes, read-only | `bytes.view()`, `BytesView.of`, `MappedFile.view()`, `ArenaSlice.asView()`, `BytesBuffer.asView()`, `BytesView.viewStructs` |
 | `std.memory.ArenaSlice<T>` | an arena's memory, as flat values, read and written | `Arena.alloc<T>`, `allocBytes` |
 | `std.memory.ArenaList<T>` | a list of flat values that grows in an arena | `Arena.list<T>` |
 | `std.text.StringView` | any bytes, as UTF-8 text | `StringView.ofUtf8` |

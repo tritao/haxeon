@@ -927,6 +927,7 @@ builtin-statics	42
 std-text-parse-allocations	42
 std-events	42
 std-bytes-view	42
+std-bytes-buffer	42
 std-string-view	42
 std-mapped-file	42
 std-memory-arena	42

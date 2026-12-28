@@ -3,7 +3,10 @@
 package std.bytes;
 
 import std.bytes.BytesBounds.outsideBounds;
+import std.bytes.BytesView;
 import std.bytes.Encoding;
+import std.io.IoError;
+import std.io.Writer;
 
 @:hlNative("haxeon_runtime", "__string_utf8_length")
 internal extern function stringUtf8Length(value:String):Int;
@@ -12,9 +15,16 @@ internal extern function stringUtf8Length(value:String):Int;
 internal extern function bytesSetUtf8(bytes:Bytes, pos:Int, value:String):Void;
 
 /**
- * An append-only buffer of bytes, as in Haxe: build a `Bytes` from pieces, then take it with `getBytes`. Numbers are added
- * little-endian. Haxe leaves using a buffer after `getBytes` undefined; here the bytes taken are shared until the next
- * addition, which copies them first, so what `getBytes` returned never changes and taking costs no copy.
+ * A growing buffer of bytes to write binary data into. Numbers are little-endian.
+ *
+ * As in Haxe, build a `Bytes` from pieces with the `add` methods, then take it with `getBytes`. Haxe leaves using a buffer after
+ * `getBytes` undefined; here the bytes taken are shared until the next change, which copies them first, so what `getBytes`
+ * returned never changes and taking costs no copy.
+ *
+ * To encode again and again, keep one buffer: `reset()` it, write, then hand the bytes on with `writeTo` or read them with
+ * `asView`. Neither copies the bytes nor gives the storage away, so once the storage has grown to the largest encoding, writing
+ * allocates nothing. A part whose length goes before it is written in the same buffer: `reserve` its length, write the part, then
+ * `patchInt32` the length.
  */
 class BytesBuffer {
 	var b:Bytes;
@@ -35,9 +45,24 @@ class BytesBuffer {
 		b = Bytes.alloc(initialCapacity);
 	}
 
-	/** Empties the buffer, keeping its storage for reuse unless `getBytes` shared it. */
-	public function reset():Void
+	/**
+	 * Empties the buffer, keeping its storage for reuse unless `getBytes` shared it. It ends the views `asView` made: reading one
+	 * afterwards is an error where the compiler sees it (E1037), and elsewhere reads what is written next.
+	 */
+	@:noGc public function reset():Void
 		pos = 0;
+
+	/**
+	 * Lets go of storage past `maxCapacity` bytes that the bytes added do not need, keeping those bytes: for a buffer that is kept but
+	 * idle, so that one huge encoding does not hold its memory. It ends the views `asView` made, as `reset` does.
+	 */
+	public function trim(maxCapacity:Int = 65536):Void {
+		if (maxCapacity < 0)
+			throw Exception('BytesBuffer capacity must not be negative, got $maxCapacity');
+		var capacity = pos > maxCapacity ? pos : maxCapacity;
+		if (b.length > capacity)
+			move(capacity);
+	}
 
 	/** Ensures room for `count` more bytes without advancing `length`. */
 	public function ensure(count:Int):Void {
@@ -46,7 +71,10 @@ class BytesBuffer {
 		room(count);
 	}
 
-	/** Reserves `count` bytes, advances `length` by `count`, and returns the starting offset. */
+	/**
+	 * Reserves `count` bytes, advances `length` by `count`, and returns the starting offset, for `patchInt32` or `patchByte` to
+	 * write there later. Until then the bytes hold anything, what a use before `reset` wrote included.
+	 */
 	public function reserve(count:Int):Int {
 		if (count < 0)
 			throw Exception('BytesBuffer count must not be negative, got $count');
@@ -64,7 +92,6 @@ class BytesBuffer {
 	function grow(bytes:Bytes, extra:Int):Bytes {
 		if (extra < 0 || extra > 0x7fffffff - pos)
 			throw Exception("BytesBuffer capacity overflow");
-		shared = false;
 		var needed = pos + extra;
 		var capacity = bytes.length < 64 ? 64 : bytes.length;
 		while (capacity < needed) {
@@ -74,10 +101,16 @@ class BytesBuffer {
 			}
 			capacity *= 2;
 		}
-		var grown = Bytes.alloc(capacity);
-		grown.blit(0, bytes, 0, pos);
-		b = grown;
-		return grown;
+		return move(capacity);
+	}
+
+	/** New storage of `capacity` bytes, which is enough, holding what was added. */
+	function move(capacity:Int):Bytes {
+		var moved = Bytes.alloc(capacity);
+		moved.blit(0, b, 0, pos);
+		b = moved;
+		shared = false;
+		return moved;
 	}
 
 	/** Adds the byte `byte`, its low 8 bits. */
@@ -141,6 +174,93 @@ class BytesBuffer {
 		room(len).blit(this.pos, src, pos, len);
 		this.pos += len;
 	}
+
+	/** Writes the byte `v`, its low 8 bits, as `addByte` does. */
+	public inline function writeByte(v:Int):Void
+		addByte(v);
+
+	/** Writes `v` as 2 bytes, using its low 16 bits. */
+	public inline function writeUInt16(v:Int):Void
+		addUInt16(v);
+
+	/** Writes `v` as 4 bytes. */
+	public inline function writeInt32(v:Int):Void
+		addInt32(v);
+
+	/** Writes the 32 bits of `v`, an unsigned number held in an `Int`, as 4 bytes: those `writeInt32` writes. */
+	public inline function writeUInt32(v:Int):Void
+		addInt32(v);
+
+	/** Writes `v` as 8 bytes. */
+	public inline function writeInt64(v:Int64):Void
+		addInt64(v);
+
+	/** Writes `v` as a 32-bit IEEE float. */
+	public inline function writeFloat(v:Float32):Void
+		addFloat(v);
+
+	/** Writes `v` as a 64-bit IEEE float. */
+	public inline function writeDouble(v:Float):Void
+		addDouble(v);
+
+	/** Writes the 32 bits of `v`, taken as unsigned, in LEB128: seven bits a byte from the lowest, 1 to 5 bytes. */
+	public function writeVarUInt(v:Int):Void {
+		var dst = room(5), at = pos, rest = v;
+		while (rest & ~0x7F != 0) {
+			dst.set(at++, rest & 0x7F | 0x80);
+			rest >>>= 7;
+		}
+		dst.set(at++, rest);
+		pos = at;
+	}
+
+	/** Writes `v` in signed LEB128: seven bits a byte from the lowest, until the rest is the last one's sign, 1 to 5 bytes. */
+	public function writeVarInt(v:Int):Void {
+		var dst = room(5), at = pos, rest = v;
+		while (rest < -64 || rest > 63) {
+			dst.set(at++, rest & 0x7F | 0x80);
+			rest >>= 7;
+		}
+		dst.set(at++, rest & 0x7F);
+		pos = at;
+	}
+
+	/** Writes `s` in UTF-8, without its length and without making its bytes first. */
+	public inline function writeUtf8(s:String):Void
+		addString(s);
+
+	/** Writes the bytes of `view`, which may be of this buffer. */
+	public function writeView(view:BytesView):Void {
+		var count = view.length;
+		view.copyTo(0, room(count), pos, count);
+		pos += count;
+	}
+
+	/** Changes the byte at `offset`, which must be one already added, to the low 8 bits of `value`. */
+	public function patchByte(offset:Int, value:Int):Void
+		patched(offset, 1).set(offset, value);
+
+	/** Changes the 4 bytes from `offset`, which must be ones already added, to `value`, such as a length `reserve` left room for. */
+	public function patchInt32(offset:Int, value:Int):Void
+		patched(offset, 4).setInt32(offset, value);
+
+	/** The storage, writable, once the `count` bytes at `offset` are known to be added ones; throws when they are not. */
+	inline function patched(offset:Int, count:Int):Bytes {
+		if (offset < 0 || offset > pos - count)
+			outsideBounds();
+		return room(0);
+	}
+
+	/**
+	 * The bytes added so far, to read where they lie. Views of a buffer end at its `reset` and `trim`. One read after more was
+	 * added has the same bytes; one read after a patch may have them patched or not.
+	 */
+	@:noGc public function asView():BytesView
+		return BytesView(b, 0, pos);
+
+	/** Writes the bytes added so far to `output`, straight from the storage, and keeps them. */
+	public function writeTo(output:Writer):Result<Void, IoError>
+		return output.write(b, 0, pos);
 
 	/** The backing storage (valid up to `length`), without copying or marking it shared. */
 	public inline function rawBytes():Bytes

@@ -74,3 +74,28 @@ function body(packet:Bytes):Int
 `new BytesBuffer()` starts empty; `addByte`, `add`, `addBytes`, `addString(text, encoding)`, `addInt32`, `addInt64`,
 `addFloat` and `addDouble` append, and `getBytes()` hands out what was added without copying it. The buffer copies its
 bytes before its next addition, so what `getBytes` returned never changes.
+
+To encode many times, keep one buffer. Once its storage has grown to the largest encoding, this allocates nothing:
+
+```haxe
+function send(buffer:BytesBuffer, items:Array<Item>, output:Writer):Result<Void, IoError> {
+	buffer.reset();
+	var start = buffer.reserve(4); // the length, not known yet
+	buffer.writeVarUInt(items.length);
+	for (item in items)
+		buffer.writeInt32(item.id);
+	buffer.patchInt32(start, buffer.length - start - 4);
+	return buffer.writeTo(output);
+}
+```
+
+- `writeByte`, `writeUInt16`, `writeInt32`, `writeUInt32`, `writeInt64`, `writeFloat` and `writeDouble` write numbers, little-endian;
+  `writeVarUInt` and `writeVarInt` write them in unsigned and signed LEB128. `writeUtf8` writes text and `writeView` a `BytesView`,
+  without making `Bytes` of either.
+- `reserve(count)` answers where the bytes it makes room for start, and `patchInt32` and `patchByte` write there later, so a part goes
+  after its length in the same buffer. Until then those bytes hold anything.
+- `asView()` reads what was added in place, and `writeTo(output)` writes it to a `std.io.Writer`. Neither copies it nor shares the
+  storage, as `getBytes()` does.
+- `reset()` empties the buffer and keeps its storage. `trim(maxCapacity)` lets go of what is past `maxCapacity` bytes (by default 65,536), for a
+  buffer that waits for its next use. Both end the views `asView()` made
+  ([E1037](ERRORS.md#e1037-borrowed-view-escapes)).

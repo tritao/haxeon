@@ -10,6 +10,7 @@ import compiler.core.Diagnostic;
 class BorrowedViewsMain {
 	static final PRELUDE = [
 		"import std.bytes.Bytes;",
+		"import std.bytes.BytesBuffer;",
 		"import std.async.Future;",
 		"import std.collections.Span;",
 		"import std.collections.ReadonlySpan;",
@@ -75,6 +76,8 @@ class BorrowedViewsMain {
 		"  { scoped var other = new Memory(); var short = other.view(); kept = kept.slice(short.get(1), 2); }",
 		"  return kept;",
 		"}",
+		"function buffered(buffer:BytesBuffer):Int { buffer.reset(); var view = buffer.asView(); buffer.writeByte(1);",
+		"  return view.length + buffer.asView().get(0); }",
 		"function callback(read:(View) -> Int):Int { scoped var memory = new Memory(); return read(memory.view()); }",
 		"@:borrowedView struct Pair { public final first:View; public final second:View;",
 		"  public function new(first:View, second:View) { this.first = first; this.second = second; } }",
@@ -247,6 +250,9 @@ class BorrowedViewsMain {
 			reject('function lent(arena:Arena):Int { var view = arena.view(); arena.$method(); return sum(view); }',
 				end);
 		}
+		for (end in ["reset", "trim"])
+			reject('function buffered(buffer:BytesBuffer):Int { var view = buffer.asView(); buffer.$end(); return view.length; }',
+				'is used after "buffer.$end()"');
 		reject("function part(arena:Arena):Int { var part = arena.view().slice(1, 2); arena.reset(); return part.get(0); }",
 			'is used after "arena.reset()"');
 		reject("function copied(arena:Arena):Int { var view = arena.view(), other = view; arena.reset(); return other.get(0); }",
