@@ -144,13 +144,27 @@ code. It has two ways to an answer:
 
 - **The islands alone** (`NoGcScope`). An island calls only islands and generated code, and the optimizer decides from its callees how a function
   takes and returns structs. So the islands, what they call and the types they name are lowered as a small program and optimized as a build
-  does it. If none allocates there, none does in the build.
-- **The whole program** (`NoGcCheck.wholeProgram`), lowered on a copy of the session's state that is then dropped. It decides where other code has a
-  say: the first time an island uses an enum with payloads that does not hold itself (it is unboxed only if no code lets it escape); a call another
-  class may override; an island that takes or returns a struct or a nullable number and is also used as a value or called through a base or an
-  interface; and an island found to allocate, which is an error only if the program reaches it. Wasm always takes this way, as its backend moves structs out
-  of their objects. What it told of the code around the islands is kept while that code is the same, so that further edits of the islands
-  are judged alone again.
+  does it. If none allocates there, none does in the build. Where other code has a say, the typed program is asked:
+  - *An enum with payloads* that does not hold itself is unboxed only if no code lets it escape. `NoGcEnums` finds the functions that name a type
+    leading to the enum, makes the IR of those alone, and asks the build's own decision (`IrInlineEnumEligibility`) of them. Its answer is
+    "unboxed" or "not known", never "boxed".
+  - *A call that classes override, or through an interface,* is one of islands too (section 2), so the classes below are taken in with their methods.
+  - *An island that takes or returns a struct or a nullable number* has another form where it is used as a value or called through its class's
+    table. The islands are judged with those uses and without them, and the answer stands when both are the same.
+  - *An island that nothing calls* is not in the build. If the islands do not all pass, those of the project that no typed code names are left out.
+- **The whole program** (`NoGcCheck.wholeProgram`), lowered on a copy of the session's state that is then dropped. What it told of the code around
+  the islands is kept while that code is the same, so that further edits of the islands are judged alone again. It is left for:
+  - The first time an island is found to allocate, unless it is `@:keep` or `@:expose`: that is an error only if the program reaches it. A call in the
+    typed program does not show that, as the optimizer may remove it (a condition that folds, a branch never taken), and to know it is to lower and
+    optimize the callers. Where only code the program never reaches calls it, the build has no error to remember, and each edit asks again.
+  - An enum that is not proven unboxed. Either the program does box it (it becomes `Dynamic`, is thrown or printed), or a pass gives a form of its
+    own to what holds it: a generic class, an anonymous structure, an observable class, a struct with an interface, an override with another
+    signature. No enum is proven where reached code asks for enums by reflection (`Type.getEnum`, `Type.enumParameters` and the like), nor one
+    that more than 3000 functions lead to.
+  - A call through an interface that a struct or a generic class implements, and an island whose two forms differ.
+  - Wasm, always: its backend moves structs out of their objects. So is an instrumented build.
+
+  A program that fails tells nothing of its enums, so while an island fails *because* its enum is boxed, each edit lowers the program again.
 
 With `--check-reuse` a check takes both ways and fails if they differ. Which programs are audited:
 
@@ -204,9 +218,23 @@ program. Times are of the whole command, on a machine with other work, so they v
 | Edit of the marked function | 0.3 to 0.8 s | about 635 MB |
 
 The audit itself is about 20 ms of that when the marked functions can be judged alone. When they cannot (section 4), the session lowers the
-whole program once: 5 s at best on the same sources, up to 20 s on a busy machine, and the process keeps the larger heap, 1.3 to 1.6 GB.
-That happens on the first failure of a function not known to be reached, on the first use of a payload enum, and again after an edit to
-the code around the marked functions; it happens on every check for Wasm.
+whole program: 5 s at best on the same sources, up to 20 s on a busy machine, and the process keeps the larger heap.
+
+What the marked function uses, on Haxeon's own sources with a probe that marks one function (1381 modules, HashLink, 2026-12-28). Each cell is the
+analysis with the audit: the first check after the mark was added, then an edit of the function, then the heap. *Before* is with whole programs for
+every payload enum, overridable call and use as a value; single runs on a shared machine:
+
+| The marked function uses | Before | Now |
+|---|---|---|
+| numbers only | 0.8 s, 31 ms, 760 MB | 0.6 s, 40 ms, 758 MB |
+| `Result<Struct, Error>` | 9.7 s, 9.7 s, 1.9 to 2.5 GB | 0.9 s, 40 ms, 801 MB |
+| an overridden method and an interface's | 11.5 s, 10.8 s, 2.0 to 2.6 GB | 1.5 s, 56 ms, 871 MB |
+| a function that is also used as a value | 11.1 s, 10.8 s, 2.0 to 2.5 GB | 0.6 s, 47 ms, 769 MB |
+| an object: it fails, and is called | 9.3 s, 32 ms, 2.0 GB | 8.5 s, 47 ms, 2.0 GB |
+
+That "nothing is proven that a build boxes" was tried on all of `tests/programs` (975 programs, 54 of which that experiment could not lower): 3646
+enums proven, 114 unboxed by the build and not proven, none proven and boxed. On Haxeon's own sources 49 of the 52 unboxed enums are proven.
+`--check-reuse` compares both ways on every program it checks.
 
 ## 6. With the other marks
 

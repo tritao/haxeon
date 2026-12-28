@@ -213,6 +213,7 @@ class NoGcIslandsMain {
 		for (name in PROGRAMS)
 			checksAlike(name, sys.io.File.getContent('tests/programs/$name.hx'), null);
 		auditedInOneSession();
+		judgedAlone();
 		editorWithClosures();
 		marksChange();
 		uniform();
@@ -541,14 +542,153 @@ class NoGcIslandsMain {
 		step("broken again", bad, true, 6, 1);
 		step("code around it edited", good, false, 7, 1, around.split("value + 1").join("value + 2"), 1);
 		step("that code as it was", good, false, 8, 1, around, 1);
-		step("an enum the program unboxes", steps(1), false, 9, 2);
-		step("its body edited too", steps(2), false, 10, 2);
-		step("no enum", good, false, 11, 2);
+		step("an enum the program unboxes", steps(1), false, 9, 1);
+		step("its body edited too", steps(2), false, 10, 1);
+		step("no enum", good, false, 11, 1);
 		// The session builds what it analysed.
 		try
 			check.compile("Main", null, false)
 		catch (error:CompileError)
 			wrong.push('the build after its audits: ${error.diagnostic.format()}');
+	}
+
+	/** What the programs of `judgedAlone` declare beside their islands. */
+	static final SURROUNDINGS = [
+		"struct Spot { public var x:Float; public var y:Float; }",
+		"enum Fault { Missing; Code(at:Int); }",
+		"enum Turn { Halt; Left(by:Float); }",
+		"@:noGc interface Shape { function at(index:Int):Spot; }",
+		"@:noGc class Round implements Shape { public function new() {} public function at(index:Int):Spot return Spot(index, 1.0);",
+		"  public function sides(index:Int):Int { var sum = 0; for (round in 0...index) sum += round; return sum; } }",
+		"@:noGc class Oval extends Round { public function new() super(); override public function sides(index:Int):Int return index * 2; }",
+		"@:noGc class Square implements Shape { public function new() {} public function at(index:Int):Spot return Spot(1.0, index); }",
+		"final ROUNDS:Array<Round> = [Round(), Oval()];\nfinal SHAPES:Array<Shape> = [Round(), Square()];"
+	].join("\n");
+
+	static final FOUND =
+		"@:noGc function found(at:Int):Result<Spot, Fault> { var sum = at; for (round in 0...3) sum += round;"
+		+ " return sum < 5 ? Err(Code(sum)) : Ok(Spot(sum, 1.0)); }\n"
+		+ "@:noGc function island(at:Int):Float return switch found(at) { case Ok(spot): spot.x; case Err(Code(code)): code; case Err(_): 0.0; };";
+	static final CHAIN = "enum Chain { End; Cons(value:Int, next:Chain); }\n";
+	static final TURNED = "@:noGc function turned(at:Int):Turn { var sum = at; for (round in 0...3) sum += round;"
+		+ " return sum < 5 ? Halt : Left(sum); }\n"
+		+ "@:noGc function island(at:Int):Float return switch turned(at) { case Halt: 0.0; case Left(by): by; };";
+
+	/**
+	 * Islands whose answer other code has a say in, and how many programs were lowered whole after their first check and after the
+	 * check of an edited island. What the typed program tells is not lowered; what it cannot tell is, and again while the build of
+	 * an enum it keeps in objects fails, as only a program that builds tells which enums are.
+	 */
+	static final JUDGED:Array<{what:String, islands:String, whole:Array<Int>}> = [
+		{what: "a Result of a struct and an enum", islands: FOUND, whole: [0, 0]},
+		{what: "an enum of the program's own", islands: TURNED, whole: [0, 0]},
+		{
+			what: "an overridden method",
+			islands: "@:noGc function island(at:Int):Float return ROUNDS[at & 1].sides(at);",
+			whole: [0, 0]
+		},
+		{
+			what: "an interface's method that returns a struct",
+			islands: "@:noGc function island(at:Int):Float return SHAPES[at & 1].at(at).x;",
+			whole: [0, 0]
+		},
+		{
+			what: "a function also used as a value",
+			islands: "@:noGc function moved(spot:Spot, by:Null<Float>):Spot { var sum = 0.0; for (round in 0...3) sum += round;"
+				+ " return Spot(spot.x + sum, by ?? 1.0); }\nfinal MOVES:Array<(Spot, Null<Float>) -> Spot> = [moved];\n"
+				+ "@:noGc function island(at:Int):Float return moved(Spot(at, 2.0), at > 2 ? null : 0.5).x;",
+			whole: [0, 0]
+		},
+		{
+			what: "an enum in a generic class, which the build unboxes",
+			islands: TURNED
+				+ "\nclass Kept<T> { public var value:T; public function new(value:T) this.value = value; }\n"
+				+ "@:keep function kept(at:Int):Kept<Turn> return Kept(turned(at));",
+			whole: [1, 1]
+		},
+		{
+			what: "an enum other code makes a value of any type",
+			islands: TURNED + "\n@:keep function escaped(at:Int):Dynamic return turned(at);",
+			whole: [1, 2]
+		},
+		{
+			what: "an enum other code throws",
+			islands: TURNED + "\n@:keep function thrown(at:Int):Void { final turn = turned(at); throw turn; }",
+			whole: [1, 2]
+		},
+		{
+			what: "an enum in a structure other code prints",
+			islands: TURNED + "\n@:keep function printed(at:Int):String return Std.string({turn: turned(at)});",
+			whole: [1, 2]
+		},
+		{
+			what: "an enum where other code reads enums by reflection",
+			islands: TURNED + "\n@:keep function named(value:Dynamic):Bool return Type.getEnum(value) == null;",
+			whole: [1, 2]
+		},
+		{
+			what: "islands that fail and are called by none but each other",
+			islands: CHAIN
+				+ "@:noGc function island(at:Int):Float return at;\n@:noGc function made(at:Int):Chain return Cons(at, End);\n"
+				+ "@:noGc function unreached(at:Int):Chain return at > 1 ? made(at) : unreached(at + 1);",
+			whole: [0, 0]
+		},
+		{
+			what: "an island that fails and that a function nothing calls does",
+			islands: CHAIN
+				+ "@:noGc function island(at:Int):Float return at;\n@:noGc function made(at:Int):Chain return Cons(at, End);\n"
+				+ "function unreached(at:Int):Bool return made(at).match(End);",
+			whole: [1, 2]
+		},
+		{
+			what: "an island that fails and is called",
+			islands: CHAIN + "@:noGc function made(at:Int):Chain return Cons(at, End);\n"
+				+ "@:noGc function island(at:Int):Float return (made(at).match(End) ? 1.0 : 0.0);",
+			whole: [1, 1]
+		},
+		{
+			what: "an island that fails and is kept",
+			islands: CHAIN + "@:noGc @:keep function made(at:Int):Chain return Cons(at, End);\n"
+				+ "@:noGc function island(at:Int):Float return at;",
+			whole: [0, 0]
+		}
+	];
+
+	/**
+	 * The islands of `JUDGED` are judged as their build does, on the way they are said to be, the first time and after an edit of an
+	 * island; and a session that takes both ways (`--check-reuse`) finds no difference.
+	 */
+	static function judgedAlone():Void {
+		for (judged in JUDGED) {
+			var check = new Compiler("stdlib"), both = new Compiler("stdlib"), build = new Compiler("stdlib");
+			for (compiler in [check, both, build]) {
+				compiler.options = new CompileOptions({checkReuse: compiler == both, compatHaxe: true});
+				compiler.addSourceRoot("stdlib/compat");
+			}
+			for (edit in 0...2) {
+				var text = SURROUNDINGS + "\n"
+					+ judged.islands.split("at:Int):Float return").join('at:Int):Float return $edit + ')
+					+ "\nfunction main():Int return Std.int(island(3));";
+				for (compiler in [check, both, build])
+					compiler.update("Main.hx", text);
+				var built = failure(build),
+					expected = built == null ? null : built.format(),
+					found = checked(check, "Main", []),
+					whole = check.noGcCheck.wholePrograms;
+				if ((found == null ? null : found.format()) != expected)
+					wrong.push('${judged.what}: the check says ${found == null ? "nothing" : found.format()}, the build ${expected ?? "nothing"}');
+				if (built != null && built.code != "E1038")
+					wrong.push('${judged.what}: the program is wrong: $expected');
+				if (whole != judged.whole[edit])
+					wrong.push('${judged.what}, edit $edit: $whole programs were lowered whole, not ${judged.whole[edit]} (${check.noGcCheck.wholeFor ?? "none for the last"})');
+				try {
+					var again = checked(both, "Main", []);
+					if ((again == null ? null : again.format()) != expected)
+						wrong.push('${judged.what}: both ways say ${again == null ? "nothing" : again.format()}, the build ${expected ?? "nothing"}');
+				} catch (error:haxe.Exception)
+					wrong.push('${judged.what}: ${error.message}');
+			}
+		}
 	}
 
 	/** An editor's session makes no objects of closures, which a program that has to be lowered whole has nonetheless. */

@@ -10,6 +10,7 @@ import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.core.Source.SourceFile;
+import compiler.ir.Ir;
 import compiler.ir.analysis.IrNoGcAudit;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleUnits.UnitVersion;
@@ -22,9 +23,19 @@ import compiler.types.TypedAst.TypedInterface;
 import compiler.types.TypedAst.TypedProgram;
 import compiler.types.TypedBody;
 
+/** What a program lowered whole told. */
+private typedef NoGcWhole = {
+	final errors:Array<Diagnostic>;
+
+	/** The enums with payloads it keeps unboxed, and those it keeps in objects; null when it failed before it told. */
+	final unboxed:Null<Map<String, Bool>>;
+
+	final boxed:Null<Map<String, Bool>>;
+}
+
 /**
- * The code around a program's islands when it was lowered whole, and what that told: it stays true while only the islands' bodies
- * change, as they call islands alone.
+ * The code around a program's islands, and what was found of it, by lowering the program or by a proof (`NoGcEnums`): it stays true
+ * while only the islands' bodies change, as they call islands alone.
  */
 @:access(compiler.Compiler)
 private class NoGcSurroundings {
@@ -33,6 +44,9 @@ private class NoGcSurroundings {
 
 	/** The enums with payloads the program keeps unboxed, or null while it was not lowered without an error. */
 	public var unboxed:Null<Map<String, Bool>> = null;
+
+	/** Whether an enum with payloads was proven unboxed: of one that was not, nothing is known. */
+	public final proven:Map<String, Bool>;
 
 	final program:String;
 	final classes:Array<TypedClass>;
@@ -47,8 +61,12 @@ private class NoGcSurroundings {
 	/** The functions beside the islands in each of those modules that declares some. */
 	final beside:Map<String, Map<String, TypedFunction>> = [];
 
-	public function new(host:Compiler, moduleNames:Array<String>, program:String) {
+	/** The islands in classes, whose signatures their classes' layouts tell. */
+	final methods:Map<String, TypedFunction> = [];
+
+	public function new(host:Compiler, moduleNames:Array<String>, program:String, proven:Map<String, Bool>) {
 		this.program = program;
+		this.proven = proven;
 		var typed = host.state.lastTypedProgram;
 		classes = typed == null ? [] : typed.classes;
 		enums = typed == null ? [] : typed.enums;
@@ -66,9 +84,11 @@ private class NoGcSurroundings {
 			for (unit => entry in state.units.all) {
 				var fn = entry.typed;
 				if (fn != null)
-					if (fn.isNoGc == true)
+					if (fn.isNoGc == true) {
 						has = true;
-					else
+						if (fn.owner != null)
+							methods.set(unit, fn);
+					} else
 						others.set(unit, fn);
 			}
 			if (has)
@@ -94,8 +114,14 @@ private class NoGcSurroundings {
 				return false;
 			for (unit => entry in state.units.all) {
 				var fn = entry.typed;
-				if (fn == null || fn.isNoGc == true)
+				if (fn == null)
 					continue;
+				if (fn.isNoGc == true) {
+					var before = fn.owner == null ? fn : methods.get(unit);
+					if (before == null || !sameSignature(before, fn))
+						return false;
+					continue;
+				}
 				var before = others.get(unit);
 				if (before == null || !sameFunction(before, fn))
 					return false;
@@ -113,6 +139,10 @@ private class NoGcSurroundings {
 
 	/** Whether two functions are typed alike at the same place: an edit of a file makes the others in it again. */
 	static function sameFunction(left:TypedFunction, right:TypedFunction):Bool {
+		return left == right || (sameSignature(left, right) && sameBody(left.body, right.body));
+	}
+
+	static function sameSignature(left:TypedFunction, right:TypedFunction):Bool {
 		if (left == right)
 			return true;
 		if (left.arguments.length != right.arguments.length || !TypeRelations.equals(left.result, right.result))
@@ -120,7 +150,7 @@ private class NoGcSurroundings {
 		for (index in 0...left.arguments.length)
 			if (!TypeRelations.equals(left.arguments[index].type, right.arguments[index].type))
 				return false;
-		return sameBody(left.body, right.body);
+		return true;
 	}
 
 	static function sameBody(left:Null<TypedBody>, right:Null<TypedBody>):Bool {
@@ -201,6 +231,9 @@ class NoGcCheck {
 	/** How many of the audited programs were lowered whole (`wholeProgram`). */
 	public var wholePrograms(default, null) = 0;
 
+	/** Why the last program lowered whole was, or null when its islands told alone. */
+	public var wholeFor(default, null):Null<String> = null;
+
 	/** How many programs were audited: none while no program declared an island. */
 	public var audits(default, null) = 0;
 
@@ -246,33 +279,88 @@ class NoGcCheck {
 	 */
 	function judged(main:String, rooted:Array<String>, exports:Array<String>, moduleNames:Array<String>,
 			program:String, token:Null<CancellationToken>):Array<Diagnostic> {
-		var known = around;
-		if (known != null && !known.holds(host, moduleNames, program))
-			known = null;
-		var alone:Null<Array<Diagnostic>> = switch NoGcScope.judge(host, moduleNames, exports,
-			known == null ? null : known.unboxed, token) {
+		var before = around,
+			held = before != null && before.holds(host, moduleNames, program) ? before : null,
+			told = held?.unboxed,
+			proven = held?.proven ?? new Map<String, Bool>(),
+			proof = proofOf(main, exports, moduleNames, token);
+		// Whether the program unboxes an enum, where a whole program told or it is proven; null where it is not known.
+		function unboxes(name:String):Null<Bool> {
+			var whole = told;
+			if (whole != null)
+				return whole.exists(name);
+			var known = proven.get(name);
+			if (known == null) {
+				var active = proof;
+				known = active != null && active.unboxes(name);
+				proven.set(name, known);
+			}
+			return known ? true : null;
+		}
+		wholeFor = null;
+		var alone:Null<Array<Diagnostic>> = switch NoGcScope.judge(host, moduleNames, startOf(main), exports, unboxes,
+			token) {
 				case Clean: [];
 				case Fails(errors, true):
 					var island = IrNoGcAudit.islandOf(errors[0]);
-					exports.contains(island) || (known != null && known.reached.exists(island)) ? errors : null;
-				case Fails(_, _), Depends(_): null;
+					exports.contains(island) || isRoot(island, moduleNames)
+						|| (held != null && held.reached.exists(island))
+						? errors : {wholeFor = '"$island" may not be reached';
+					null;
+					};
+				case Fails(errors, false):
+					wholeFor = 'an island that fails may not in its program: ${errors[0].format()}';
+					null;
+				case Depends(what):
+					wholeFor = proof?.reason == null ? what : '$what: ${proof?.reason}';
+					null;
 			};
-		if (alone != null && !host.options.checkReuse)
+		var needsWhole = alone == null || host.options.checkReuse, known = held;
+		if (known == null && (needsWhole || !Maps.isEmpty(proven)))
+			around = known = new NoGcSurroundings(host, moduleNames, program, proven);
+		if (alone != null && !needsWhole)
 			return alone;
 		wholePrograms++;
-		var whole = wholeProgram(main, rooted, exports, token);
+		var whole = wholeProgram(main, rooted, exports, token), boxed = whole.boxed;
 		if (alone != null && [for (error in alone) error.format()].join("\n") != [
 			for (error in whole.errors)
 				error.format()
 		].join("\n"))
 			throw new InternalError("--check-reuse: the @:noGc functions judged alone and in their program differ");
-		if (known == null)
-			around = known = new NoGcSurroundings(host, moduleNames, program);
-		if (whole.unboxed != null)
-			known.unboxed = whole.unboxed;
-		for (error in whole.errors)
-			known.reached.set(IrNoGcAudit.islandOf(error), true);
+		if (boxed != null)
+			for (name => isProven in proven)
+				if (isProven && boxed.exists(name))
+					throw new InternalError('--check-reuse: "$name" was proven unboxed, and its program boxes it');
+		if (known != null) {
+			if (whole.unboxed != null)
+				known.unboxed = whole.unboxed;
+			for (error in whole.errors)
+				known.reached.set(IrNoGcAudit.islandOf(error), true);
+		}
 		return whole.errors;
+	}
+
+	/** What proves enums unboxed in the program from `main`, or null while the session keeps no typed program. */
+	function proofOf(main:String, exports:Array<String>, moduleNames:Array<String>,
+			token:Null<CancellationToken>):Null<NoGcEnums> {
+		var typed = host.state.lastTypedProgram, facts = host.state.lastProgramFacts;
+		return typed == null || facts == null
+			? null : new NoGcEnums(host, typed, facts, moduleNames,
+			startOf(main), exports, token);
+	}
+
+	/** The function the program from `main` starts at, or null for one that has none. */
+	function startOf(main:String):Null<String>
+		return main == ENTRY ? null : host.state.executableEntryPoint(main);
+
+	/** Whether every build has the island `name`, called or not: it is declared `@:keep` or `@:expose`. */
+	function isRoot(name:String, moduleNames:Array<String>):Bool {
+		for (module in moduleNames) {
+			var state = host.modules.get(module), fn = state == null ? null : state.units.typed(name);
+			if (fn != null)
+				return fn.isKept == true || fn.isExposed == true;
+		}
+		return false;
 	}
 
 	/**
@@ -281,13 +369,10 @@ class NoGcCheck {
 	 * dropped with the copy, with what it wrote to the session's database.
 	 */
 	function wholeProgram(main:String, rooted:Array<String>, exports:Array<String>,
-			token:Null<CancellationToken>):{
-				errors:Array<Diagnostic>,
-				unboxed:Null<Map<String, Bool>>
-			} {
+			token:Null<CancellationToken>):NoGcWhole {
 		var forced:Null<Map<String, Bool>> = null,
 			dropped = host.analysisOnly ? closureMakers() : [],
-			unboxed:Null<Map<String, Bool>> = null,
+			lowered:Null<IrProgram> = null,
 			typesStaticInitializers = false;
 		while (true) {
 			var candidate = main == ENTRY ? host.candidateWithSource(ENTRY + ".hx", "function main():Void {}", ENTRY)
@@ -313,7 +398,7 @@ class NoGcCheck {
 				context.rootModules.truncate(0);
 				for (name in rooted)
 					context.rootModules.push(name);
-				unboxed = lower(context, main, token);
+				lowered = lower(context, main, token);
 				errors = [];
 			} catch (needed:DemandBodiesNeeded) {
 				// A query store restored these without the bodies the lowering reads: they are typed again.
@@ -341,30 +426,40 @@ class NoGcCheck {
 			}
 			host.state.undoUntaken();
 			if (errors != null)
-				return {errors: errors, unboxed: unboxed};
+				return wholeOf(errors, lowered);
 		}
 	}
 
-	/**
-	 * Lowers and optimizes the program, which fails where the audit does: HashLink's is a pass, Wasm's is its backend's. Returns the
-	 * enums with payloads it keeps unboxed.
-	 */
-	static function lower(context:CompilationContext, main:String,
-			token:Null<CancellationToken>):Map<String, Bool> {
-		var frontend = FrontendCompilation.run(context, main, token, context.state.modules.copy(), Sys.time() * 1000.0,
-			true, false),
-			ir = frontend.ir,
-			unboxed:Map<String, Bool> = [];
-		if (ir == null)
-			throw new InternalError("The @:noGc audit's program was not lowered");
-		if (context.isWasmTarget())
-			context.state.backend.assemble(context, ir, frontend.regenerated, token);
-		for (object in ir.objects) {
+	/** What the program `lowered` tells of its enums with `errors`; null for one that failed. */
+	static function wholeOf(errors:Array<Diagnostic>, lowered:Null<IrProgram>):NoGcWhole {
+		if (lowered == null)
+			return {errors: errors, unboxed: null, boxed: null};
+		var unboxed:Map<String, Bool> = [];
+		for (object in lowered.objects) {
 			var held = object.inlineEnum;
 			if (held != null)
 				unboxed.set(held, true);
 		}
-		return unboxed;
+		return {
+			errors: errors, unboxed: unboxed,
+			boxed: [
+				for (declaration in lowered.enums)
+					if (declaration.inlineStorage == null && !unboxed.exists(declaration.name))
+					declaration.name => true
+			]
+		};
+	}
+
+	/** Lowers and optimizes the program, which fails where the audit does: HashLink's is a pass, Wasm's is its backend's. */
+	static function lower(context:CompilationContext, main:String, token:Null<CancellationToken>):IrProgram {
+		var frontend = FrontendCompilation.run(context, main, token, context.state.modules.copy(), Sys.time() * 1000.0,
+			true, false),
+			ir = frontend.ir;
+		if (ir == null)
+			throw new InternalError("The @:noGc audit's program was not lowered");
+		if (context.isWasmTarget())
+			context.state.backend.assemble(context, ir, frontend.regenerated, token);
+		return ir;
 	}
 
 	/**
