@@ -8,8 +8,33 @@
 #include <math.h>
 #include <string.h>
 #include <stddef.h>
+
+/*
+ * A stack trace gives each call its own Haxe line and the frames the C compiler inlined at it, so identical calls of different
+ * lines must stay apart: merged, as an optimizer does most often with throws, one call has the place of only one of them, or of
+ * none. gcc is told with -fno-crossjumping (HaxeonApp.cmake); clang has no such flag, but does not merge the calls of a function
+ * declared `nomerge`, nor those in a statement marked with it, as a call through a pointer is.
+ */
+#if defined(__clang__) && defined(__has_attribute)
+#if __has_attribute(nomerge)
+#define HLC_NOMERGE __attribute__((nomerge))
+#endif
+#endif
+#ifndef HLC_NOMERGE
+#define HLC_NOMERGE
+#define HLC_NOMERGE_BEGIN
+#define HLC_NOMERGE_END
+#else
+#define HLC_NOMERGE_BEGIN _Pragma("clang attribute push(__attribute__((nomerge)), apply_to = function)")
+#define HLC_NOMERGE_END _Pragma("clang attribute pop")
+#endif
+
+/* The VM's functions, hl_throw and the failed checks among them. */
+HLC_NOMERGE_BEGIN
 #include <gc_inline.h>
 #include <float_to_int.h>
+void hl_jit_null_field_access( int fhash );
+HLC_NOMERGE_END
 
 #if defined(__GNUC__)
 #pragma GCC diagnostic ignored "-Wunused-label"
@@ -32,16 +57,15 @@
 #define HLC_NOINLINE
 #endif
 #if defined(__ELF__) && defined(__GNUC__)
-#define HLC_FUNCTION __attribute__((section("hlc_text"))) HLC_NOINLINE
+#define HLC_FUNCTION __attribute__((section("hlc_text"))) HLC_NOINLINE HLC_NOMERGE
 #elif defined(_WIN32) && defined(__GNUC__)
-#define HLC_FUNCTION __attribute__((section(".text$hlc.2"))) HLC_NOINLINE
+#define HLC_FUNCTION __attribute__((section(".text$hlc.2"))) HLC_NOINLINE HLC_NOMERGE
 #elif defined(_WIN32) && defined(_MSC_VER)
-#define HLC_FUNCTION __declspec(code_seg(".text$hlc.2")) HLC_NOINLINE
+#define HLC_FUNCTION __declspec(code_seg(".text$hlc.2")) HLC_NOINLINE HLC_NOMERGE
 #else
-#define HLC_FUNCTION HLC_NOINLINE
+#define HLC_FUNCTION HLC_NOINLINE HLC_NOMERGE
 #endif
 
-void hl_jit_null_field_access( int fhash );
 /* A trampoline pair of one C calling shape (`hlc_signatures` in image.c, which `hlc_main.c` searches by key). */
 typedef struct { const char *key; void *(*call)( void *f, void **a, vdynamic *out ); void *wrap; } hlc_signature;
 static inline double hlc_f64( unsigned int high, unsigned int low ) {

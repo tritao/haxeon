@@ -252,7 +252,9 @@ frame pointers and no symbol table, so it records DWARF call graphs and names th
 
 The mode is the C build's (`haxeon_add_c_executable`'s `DEVELOPMENT`, see Building the C); the C text is the same. Where the C compiler has the flag (gcc), it compiles with `-fno-crossjumping`: it would otherwise
 merge identical calls of different Haxe lines, throws most often, also in inlined copies of one function, into one call
-of one line, losing the others' lines and inlined frames.
+of one line, losing the others' lines and inlined frames. clang merges them too and has no flag against it, so for clang the
+C declares every function it calls `nomerge`, and marks the statements that call through a pointer (`HLC_NOMERGE`,
+`hlc_prelude.h`).
 
 A frame's file is the path the `#line` directive wrote, as the JIT prints the module's debug file. The C compiler's line
 table keeps a path under its working directory relative to it, so `/work/Main.hx` and `Main.hx` read the same there; the

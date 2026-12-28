@@ -876,8 +876,8 @@ class CModule {
 		var name = nativeNames[slot], pointer = nativePointers[slot];
 		buffer.add('extern void *$pointer;\n');
 		if (nativeSymbols[slot] != null)
-			buffer.add('#if defined(__GNUC__)\nextern $result $name($arguments) HLC_SYMBOL("${nativeSymbols[slot]}");\n'
-				+ '#elif defined(_MSC_VER) && defined(_WIN64)\nextern $result $name($arguments);\n'
+			buffer.add('#if defined(__GNUC__)\nextern HLC_NOMERGE $result $name($arguments) HLC_SYMBOL("${nativeSymbols[slot]}");\n'
+				+ '#elif defined(_MSC_VER) && defined(_WIN64)\nextern HLC_NOMERGE $result $name($arguments);\n'
 				+ '#pragma comment(linker, "/alternatename:$name=${nativeSymbols[slot]}")\n#else\n');
 		buffer.add('#define $name (($result (*)($arguments))$pointer)\n');
 		if (nativeSymbols[slot] != null)

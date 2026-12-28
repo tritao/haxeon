@@ -161,6 +161,9 @@ driver-default                   quick,ci    -- scripts/test-driver.sh {jobs}
 aot-programs                     ci          -- TEST_JOBS={jobs} bash tests/aot/test-aot-programs.sh
 # The same in a release build, the -O2 C a release ships, which only the compiler's own build ran otherwise.
 aot-programs-release             ci          -- HLC_BUILD_MODE=release TEST_JOBS={jobs} bash tests/aot/test-aot-programs.sh --aot-compiler
+# The programs that read their own stack traces, in a release build clang makes: it inlines and merges calls otherwise than gcc, and
+# merged two throws of different functions into one (`HLC_NOMERGE`, hlc_prelude.h). Skipped without clang.
+aot-stack-traces-clang           ci          -- if command -v clang >/dev/null; then TOOLCHAIN=clang HLC_BUILD_MODE=release TEST_JOBS={jobs} bash tests/aot/test-aot-programs.sh defer-exception-stack exception-structured nested-call-stack uncaught-inlined-stack package-stack-trace jit-stack-trace; else echo "SKIP: no clang"; fi
 # The same with AddressSanitizer and UndefinedBehaviorSanitizer: undefined behaviour in the generated C, which an optimizer may
 # turn into a wrong result on another compiler or version, fails a program here.
 aot-programs-sanitized           ci          -- TEST_JOBS={jobs} bash tests/aot/test-aot-programs.sh --sanitize --aot-compiler

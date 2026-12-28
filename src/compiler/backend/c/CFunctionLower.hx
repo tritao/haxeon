@@ -598,14 +598,23 @@ class CFunctionLower {
 		return convert(v(value), typeOf(value), to);
 	}
 
-	/** An assignment of `expression`, of type `from`, to `row`'s output, or the bare expression when the output is void. */
-	function assign(row:Int, expression:String, from:Int):Void {
+	/**
+	 * Before a statement that calls through a pointer: clang keeps its call apart from the like calls of other lines
+	 * (`hlc_prelude.h`). A function called by name is declared so.
+	 */
+	static inline final UNMERGED = "HLC_NOMERGE ";
+
+	/**
+	 * An assignment of `expression`, of type `from`, to `row`'s output, or the bare expression when the output is void, with
+	 * `prefix` before the statement.
+	 */
+	function assign(row:Int, expression:String, from:Int, prefix:String = ""):Void {
 		var output = body.output(row);
 		if (!output.exists() || types.isVoid(typeOf(output))) {
-			line(expression + ";");
+			line(prefix + expression + ";");
 			return;
 		}
-		line('${v(output)} = ${types.isVoid(from) ? expression : convert(expression, from, typeOf(output))};');
+		line('$prefix${v(output)} = ${types.isVoid(from) ? expression : convert(expression, from, typeOf(output))};');
 	}
 
 	function nullCheck(row:Int, receiver:IrValueId, ?field:String):Void {
@@ -1882,9 +1891,9 @@ class CFunctionLower {
 		var plain =
 			'(($result (*)(${parameters.length == 0 ? "void" : parameters.join(",")}))$c->fun)(${values.join(",")})';
 		if (types.isVoid(signature.result))
-			line('if( $c->hasValue ) $bound; else $plain;');
+			line('${UNMERGED}if( $c->hasValue ) $bound; else $plain;');
 		else
-			assign(row, '($c->hasValue ? $bound : $plain)', signature.result);
+			assign(row, '($c->hasValue ? $bound : $plain)', signature.result, UNMERGED);
 	}
 
 	function lowerMethodCall(row:Int):Void {
@@ -1907,7 +1916,7 @@ class CFunctionLower {
 					parameters[index])];
 				var pointer =
 					'((${cTypeOf(result)} (*)(${[for (p in parameters) cTypeOf(p)].join(",")}))${v(object)}->t->vobj_proto[$slot])';
-				assign(row, '$pointer(${values.join(",")})', result);
+				assign(row, '$pointer(${values.join(",")})', result, UNMERGED);
 			default:
 				throw unsupported('a method call on ${types.typeName(type)}');
 		}

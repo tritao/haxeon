@@ -92,7 +92,7 @@ endif()
 # The flags generated C is compiled with (docs/design/AOT_BACKEND.md, "Debug information" and "Building the C"): wrapping
 # arithmetic, no type-based aliasing and no sibling calls, which the stack capture relies on (a jump leaves no frame to restore);
 # no cross-jumping where the compiler has the flag, which would merge identical calls of different Haxe lines and lose their
-# inlined frames; line tables and inline records for the stack traces (-g1, CodeView in each object with MSVC) but not the
+# inlined frames (clang has no such flag: hlc_prelude.h declares the functions nomerge for it); line tables and inline records for the stack traces (-g1, CodeView in each object with MSVC) but not the
 # variables and types a debugger shows; generated functions not exported; the generated code's warnings off.
 include(CheckCCompilerFlag)
 if(MSVC)
