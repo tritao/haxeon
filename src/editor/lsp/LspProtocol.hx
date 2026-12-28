@@ -361,7 +361,7 @@ class LspProtocol {
 		else if (activeConfigurationId != null)
 			configureDefault();
 		documentSync.analysisGeneration++;
-		for (module in knownModules())
+		for (module in diagnosedModules())
 			documentSync.pendingDiagnosticTargets.set(module, true);
 		features.clearAllSemanticTokenSnapshots();
 		documentSync.clearAllPullDiagnosticSnapshots();
@@ -476,6 +476,18 @@ class LspProtocol {
 		known.sort(Reflect.compare);
 		return known;
 	}
+
+	/** The modules a pass over the whole workspace diagnoses. */
+	function diagnosedModules():Array<String>
+		return [for (module in knownModules()) {
+			var physical = sourcePhysicalPath(module);
+			if (physical == null || isDiagnosed(project.diskPath(physical)))
+				module;
+		}];
+
+	/** Whether the editor shows diagnostics of the file at `diskPath`: the SDK's own packages have them only when open. */
+	function isDiagnosed(diskPath:String):Bool
+		return !project.isBundledSource(diskPath) || documents.forPath(diskPath) != null;
 
 	/** The file on disk of `module`: its source's, else the one the editor's compiler loaded it from; null for none. */
 	function sourcePhysicalPath(module:String):Null<String> {

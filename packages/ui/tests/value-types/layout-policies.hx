@@ -15,7 +15,7 @@ function main():Int {
 		return 7;
 	}
 	var halfway = StyleValue.opacity(0.0).interpolateTo(StyleValue.opacity(1.0), 0.25);
-	if (StyleValue.numberOf(halfway) != 0.25) return 8;
+	if (!halfway.sameAs(StyleValue.opacity(0.25))) return 8;
 	var effects = StyleValue.effects(EffectChain.empty());
 	if (!StyleValue.effectsOf(effects.interpolateTo(effects, 0.5)).isEqual(EffectChain.empty())) return 9;
 	var discreteRejected = false;

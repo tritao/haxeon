@@ -16,7 +16,7 @@ class PlatformError extends Exception {
 
 	/** An error with `code` from `domain` in `operation`. */
 	public function new(domain:String, code:Int, operation:String, diagnostic:Null<String>) {
-		super('$operation failed ($code) [$domain]${diagnostic == null || diagnostic.length == 0 ? "" : ": " + diagnostic}');
+		super('$operation failed ($code) [$domain]${diagnostic == null || diagnostic.isEmpty() ? "" : ": " + diagnostic}');
 		this.domain = domain;
 		this.code = code;
 		this.operation = operation;

@@ -475,25 +475,29 @@ class Schema {
 	static function known(type:String, depth:Int = 0):Bool {
 		if (depth >= 64) return false;
 		if ((type.startsWith("List<") || type.startsWith("Null<")) && type.endsWith(">"))
-			return known(type.substring(5, type.length - 1), depth + 1);
+			return known(inside(type), depth + 1);
 		return switch type {
 			case "String", "Bool", "Float", "Int", "Any", "Record", "reference": true;
-			default: (type.startsWith("quantity:") && type.length > 9)
-				|| (type.startsWith("reference:") && type.length > 10);
+			default: (type.startsWith("quantity:") && type != "quantity:")
+				|| (type.startsWith("reference:") && type != "reference:");
 		}
 	}
+
+	/** The type in the brackets of `List<>` or `Null<>`. */
+	static function inside(type:String):String
+		return type.splitOnce("<")?.after?.removeSuffix(">") ?? type;
 
 	/** A type without the `List<>` and `Null<>` around it: what a literal in the field can be. */
 	public static function elementType(type:String):String {
 		return (type.startsWith("List<")
-			|| type.startsWith("Null<")) ? elementType(type.substring(5, type.length - 1)) : type;
+			|| type.startsWith("Null<")) ? elementType(inside(type)) : type;
 	}
 
 	/** The block kind a reference type names, empty for a block of any kind, or null for a type of something else. */
 	public static function referenceKind(type:String):Null<String> {
 		final element = elementType(type);
 		if (element == "reference") return "";
-		return element.startsWith("reference:") ? element.substring(10) : null;
+		return element.startsWith("reference:") ? element.removePrefix("reference:") : null;
 	}
 
 	/** What is wrong with the IDs in a value of a reference type, however they were written. */
@@ -516,7 +520,7 @@ class Schema {
 
 	static function accepts(type:String, value:Value):Bool {
 		if (type == "Any") return true;
-		if (type.startsWith("Null<")) return value.match(Nil) || accepts(type.substring(5, type.length - 1), value);
+		if (type.startsWith("Null<")) return value.match(Nil) || accepts(inside(type), value);
 		return switch value {
 			case Number(n, d): d != "" ? type == "quantity:" + d : type == "Float"
 				|| (type == "Int" && n.floor() == n && n >= -2147483648.0 && n <= 2147483647.0);
@@ -524,7 +528,7 @@ class Schema {
 			case Boolean(_): type == "Bool";
 			case Record(_): type == "Record";
 			case List(items): type.startsWith("List<")
-				&& items.all(v -> accepts(type.substring(5, type.length - 1), v));
+				&& items.all(v -> accepts(inside(type), v));
 			case Nil: false;
 		}
 	}
@@ -681,7 +685,8 @@ class Schema {
 			evalContext:Context):Null<String> {
 		if (!accepts(rule.type, value)) {
 			final element = elementType(rule.type);
-			if (known != null && element.startsWith("quantity:") && !measures(known, element.substring(9))) return null;
+			if (known != null && element.startsWith("quantity:") && !measures(known, element.removePrefix("quantity:")))
+				return null;
 			return 'Expected ${rule.type} for $key';
 		}
 		final range = rule.range;
@@ -696,7 +701,7 @@ class Schema {
 					if (known != null) skipRange = true;
 					else return 'Unknown unit $unitName in range of $key';
 				} else {
-					if (element.startsWith("quantity:") && unit.dimension != element.substring(9))
+					if (element.startsWith("quantity:") && unit.dimension != element.removePrefix("quantity:"))
 						return 'Unit $unitName does not match ${rule.type} in range of $key';
 					factor = unit.factor;
 				}
@@ -755,7 +760,7 @@ class Schema {
 			return known != null ? {limit: null, error: null}
 				: {limit: null, error: 'Unknown unit $unitName in $boundKey bound of $key'};
 		}
-		if (element.startsWith("quantity:") && unit.dimension != element.substring(9))
+		if (element.startsWith("quantity:") && unit.dimension != element.removePrefix("quantity:"))
 			return {limit: null, error: 'Unit $unitName does not match $fieldType in $boundKey bound of $key'};
 		return {limit: boundVal * unit.factor, error: null};
 	}

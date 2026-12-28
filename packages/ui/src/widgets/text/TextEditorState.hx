@@ -465,7 +465,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			last = swap;
 		}
 		var caret = first + (value == null ? 0 : value.codePointCount());
-		return applyTransaction(TextEditTransaction(first, last, value, caret, caret, false, -1, -1, 0, null,
+		return applyTransaction(TextEditTransaction(first, last, value, caret, caret, false, -1, -1, 0,
 			kind));
 	}
 
@@ -515,7 +515,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		if (textChanged) {
 			lastEditTransaction = TextEditTransaction(first, last, replacement,
 				selectionStart, selectionEnd, compositionStart >= 0, compositionStart,
-				compositionEnd, selectionFocusAffinity, transaction.compositionAttributes,
+				compositionEnd, selectionFocusAffinity,
 				transaction.historyKind, replacedText);
 		}
 		var appliedEdit = lastEditTransaction;
@@ -618,7 +618,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 				edit.action == TextEditAction.Compose,
 				edit.compositionStart < 0 ? -1 : edit.compositionStart + offset,
 				edit.compositionEnd < 0 ? -1 : edit.compositionEnd + offset,
-				edit.selectionAffinity, null, historyKind));
+				edit.selectionAffinity, historyKind));
 		}
 		#end
 		var previousStart = selectionStart;
@@ -633,7 +633,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 					edit.action == TextEditAction.Delete ? "" : edit.text,
 					edit.selectionStart, edit.selectionEnd, edit.action == TextEditAction.Compose,
 					edit.compositionStart, edit.compositionEnd, edit.selectionAffinity,
-					null, historyKind));
+					historyKind));
 			case TextEditAction.SetSelection:
 				setSelection(edit.selectionStart, edit.selectionEnd, edit.selectionAffinity);
 				setComposition(edit.compositionStart, edit.compositionEnd);
@@ -1528,8 +1528,6 @@ class TextEditTransaction {
 	public final compositionEnd:CodepointOffset;
 	/** Caret affinity for the resulting selection focus. */
 	public final selectionAffinity:Int;
-	/** Optional generic clause metadata for the resulting composition. */
-	internal final compositionAttributes:Null<Array<TextCompositionSpan>>;
 	/** History grouping policy for this transaction. */
 	public final historyKind:TextEditorHistoryKind;
 	/** Text removed by an applied transaction; null for an unannotated request. */
@@ -1540,7 +1538,6 @@ class TextEditTransaction {
 			selectionEnd:CodepointOffset, hasComposition:Bool = false,
 			compositionStart:CodepointOffset = -1, compositionEnd:CodepointOffset = -1,
 			selectionAffinity:Int = 0,
-			?compositionAttributes:Array<TextCompositionSpan> = null,
 			historyKind:TextEditorHistoryKind = TextEditorHistoryKind.Generic,
 			?replacedText:String = null) {
 		this.replacementStart = replacementStart;
@@ -1552,23 +1549,9 @@ class TextEditTransaction {
 		this.compositionStart = compositionStart;
 		this.compositionEnd = compositionEnd;
 		this.selectionAffinity = selectionAffinity;
-		this.compositionAttributes = compositionAttributes;
 		this.historyKind = historyKind ?? TextEditorHistoryKind.Generic;
 		this.replacedText = replacedText;
 	}
-}
-
-/**
- * Generic metadata for one IME composition clause.
- *
- * Ranges use absolute Unicode code-point offsets, like TextEditTransaction. The
- * flags describe semantic state only; themes choose how selected and target
- * clauses are painted.
- */
-internal class TextCompositionSpan {
-
-	public function new(public final start:CodepointOffset, public final end:CodepointOffset,
-			public final selected:Bool = false, public final target:Bool = false) {}
 }
 
 /** Shared editor/terminal pointer policy; adapters own text boundaries and storage. */

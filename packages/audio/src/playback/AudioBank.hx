@@ -72,7 +72,7 @@ class AudioBank implements Disposable {
 	/** Returns a named entry, or null when it has not been registered. */
 	public function find(name:String):Null<AudioBankEntry> {
 		ensureLive();
-		if (name == null || name.length == 0)
+		if (name == null || name.isEmpty())
 			return null;
 		for (entry in entries) {
 			if (entry.name == name)
@@ -203,7 +203,7 @@ class AudioBank implements Disposable {
 	}
 
 	static function validateName(name:String):Void {
-		if (name == null || name.length == 0)
+		if (name == null || name.isEmpty())
 			throw BindingError.invalidArgument("AudioBank.validateName", "Audio bank entry name must not be empty");
 	}
 

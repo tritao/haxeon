@@ -58,6 +58,7 @@ class TreeDiff {
 	}
 
 	/** Classifies `current` against `previous`, visiting both whole: for a comparison outside a frame. */
+	@:allow(LiveTextTests)
 	internal static function compare(previous:Null<RenderNode>, current:Null<RenderNode>):TreeDiff {
 		var previousIndex = IntNodeMap<RenderNode>(64);
 		previous?.walk(node -> previousIndex.set(node.id.value, node));

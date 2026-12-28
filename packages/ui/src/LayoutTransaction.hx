@@ -339,6 +339,7 @@ internal class LayoutTransaction {
 		return intrinsicNodes;
 
 	/** Throws for what writing `root`'s whole tree would reject, without a session to write it into. */
+	@:allow(LayoutSessionSmoke)
 	public static function check(root:RenderNode):Void {
 		LayoutTransaction().collect(null, root, false, false, null);
 	}

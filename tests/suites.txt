@@ -53,8 +53,8 @@ driver-temp                      quick       pool=quick-checks -- scripts/haxeon
 integer-text                     ci          pool=quick-checks shard=checks -- scripts/haxeon tests/integration/test-integer-text.hx
 # nullSafety in haxeon.toml (strict/absent fail, warn is rejected, off stays quiet) and --macro nullSafety(...).
 null-safety-setting              ci          pool=quick-checks shard=checks -- scripts/haxeon tests/integration/test-null-safety-setting.hx
-# Every first-party package stays clean under its own [lint] syntax/opt-in rules.
-packages-lint                    quick,ci    pool=quick-checks shard=checks -- scripts/haxeon lint --exclude correctness packages/*/src
+# Every first-party package stays clean under its own [lint] rules, the typed correctness rules included.
+packages-lint                    quick,ci    pool=quick-checks shard=checks -- scripts/haxeon lint packages/*/src
 # No @:nullSafety(Off) or @:nullSafety(false) in compiler/CLI, first-party packages, portable library, or stdlib/std
 # (stdlib/compat keeps legacy Haxe 4 compat shims), and no untyped/Reflect or @:privateAccess/@:access(...) in first-party
 # packages or stdlib/std.

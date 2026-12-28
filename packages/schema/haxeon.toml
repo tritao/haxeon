@@ -8,4 +8,4 @@ haxeon-expression = { path = "../expression" }
 haxeon-document = { path = "../document" }
 
 [lint]
-disable = ["style", "correctness"]
+disable = ["style"]

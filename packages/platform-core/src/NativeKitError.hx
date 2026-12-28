@@ -57,5 +57,5 @@ enum NativeKitError {
 		}
 
 	static function explained(what:String, reason:String):String
-		return reason.length == 0 ? what : '$what: $reason';
+		return reason.isEmpty() ? what : '$what: $reason';
 }

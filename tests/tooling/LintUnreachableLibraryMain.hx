@@ -22,6 +22,7 @@ class LintUnreachableLibraryMain {
 		testWorkspaceAppAndLibrary(Path.join([base, "workspace"]), false);
 		testWorkspaceAppAndLibrary(Path.join([base, "workspace-dep-only"]), true);
 		testMemberLevelAllow(Path.join([base, "member-allow"]));
+		testReceiverFromDependency(Path.join([base, "given-receiver"]));
 		testWorkspaceCrossManifestCallers(Path.join([base, "workspace-cross-manifest"]));
 		testWorkspaceMultiEntryRoot(Path.join([base, "workspace-multi-entry"]));
 		testSharedMatchesStandalone(Path.join([base, "workspace-shared"]));
@@ -309,6 +310,56 @@ class LintUnreachableLibraryMain {
 		assertExactFindings("member-level @:allow", report.lines, [
 			'function scene.PickResult.deadPrivate is never run from any public API',
 			'function scene.ClassLevelAllowed.unusedPrivateOnClassAllow is never run from any public API'
+		]);
+	}
+
+	/** A library calls a friend's internal methods on an instance its callers give it: nothing in it constructs the class. */
+	static function testReceiverFromDependency(root:String):Void {
+		write(root, "pump/haxeon.toml",
+			'sourceRoots = ["src"]\nrootPackage = "pump"\n\n[package]\nname = "pump"\nfriends = ["client"]\n');
+		write(root, "pump/src/Pump.hx", [
+			'package pump;',
+			'',
+			'class Pump {',
+			'	public function new() {}',
+			'	internal function hook():Int return hooked();',
+			'	function hooked():Int return 1;',
+			'	internal function deadHook():Int return 2;',
+			'}',
+			''
+		].join("\n"));
+		write(root, "client/haxeon.toml",
+			'sourceRoots = ["src"]\nrootPackage = "client"\n\n[package]\nname = "client"\n\n[dependencies]\npump = { path = "../pump" }\n');
+		write(root, "client/src/Client.hx", [
+			'package client;',
+			'',
+			'import pump.Pump;',
+			'',
+			'class Client {',
+			'	public final answer:Int;',
+			'	public function new(pump:Pump) {',
+			'		answer = pump.hook();',
+			'	}',
+			'}',
+			'',
+			'private class NeverMade {',
+			'	public function new() {}',
+			'	public function run():Int return 3;',
+			'}',
+			'',
+			'function runs(made:Null<NeverMade>):Int return made == null ? 0 : made.run();',
+			''
+		].join("\n"));
+		var report = TypedLint.find("unreachable", [
+			Path.join([root, "pump/src/Pump.hx"]),
+			Path.join([root, "client/src/Client.hx"])
+		], "/");
+		if (report.failed)
+			throw 'receiver from a dependency: unreachable lint failed: ${report.lines}';
+		assertExactFindings("receiver from a dependency", report.lines, [
+			'function pump.Pump.deadHook is never run from any public API',
+			'function client._Client.NeverMade.new is never run from any public API',
+			'function client._Client.NeverMade.run is never run from any public API'
 		]);
 	}
 

@@ -22,9 +22,9 @@ enum GpuError {
 	/** The failure in a few words, with the GPU module's explanation where it gave one. */
 	public function describe():String
 		return switch this {
-			case Unsupported(reason): reason.length == 0 ? "not supported" : 'not supported: $reason';
+			case Unsupported(reason): reason.isEmpty() ? "not supported" : 'not supported: $reason';
 			case DeviceLost: "device lost";
 			case OutOfMemory: "out of memory";
-			case Failed(code, reason): reason.length == 0 ? 'failed ($code)' : 'failed ($code): $reason';
+			case Failed(code, reason): reason.isEmpty() ? 'failed ($code)' : 'failed ($code): $reason';
 		}
 }

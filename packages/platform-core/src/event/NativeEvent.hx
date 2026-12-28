@@ -139,8 +139,6 @@ internal class NativeEvent {
 		return true;
 	}
 
-	public function isReleased():Bool return !held;
-
 	function ensureOpen():Void
 		if (!held) throw BindingError.disposed("NativeEvent.ensureOpen",
 			"NativeKit event has already been released");

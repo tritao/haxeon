@@ -97,7 +97,7 @@ class NativeKitStatus {
 	}
 
 	static function explanation(status:NativeResult, diagnostic:Null<String>):String
-		return diagnostic == null || diagnostic.length == 0 ? 'NativeKit result ${status.rawValue}'
+		return diagnostic == null || diagnostic.isEmpty() ? 'NativeKit result ${status.rawValue}'
 			: '$diagnostic (NativeKit result ${status.rawValue})';
 }
 

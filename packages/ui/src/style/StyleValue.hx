@@ -108,29 +108,7 @@ class StyleValue {
 		return inspect();
 	}
 
-	internal static inline function colorOf(value:StyleValue):Color return (cast value:StyleColorValue).value;
-	internal static inline function insetsOf(value:StyleValue):Insets return (cast value:StyleInsetsValue).value;
 	internal static inline function radiiOf(value:StyleValue):CornerRadii return (cast value:StyleRadiiValue).value;
-	internal static inline function axisOf(value:StyleValue):LayoutAxis return (cast value:StyleAxisValue).value;
-	internal static inline function matrixOf(value:StyleValue):Transform2D return (cast value:StyleTransformValue)
-		.value;
-	internal static inline function numberOf(value:StyleValue):Float return (cast value:StyleFloatValue).value;
-	internal static inline function integerOf(value:StyleValue):Int return (cast value:StyleScalarValue).value;
-	internal static inline function directionOf(value:StyleValue):LayoutDirection
-		return StyleScalarValue.toDirection((cast value:StyleScalarValue).value);
-	internal static inline function alignmentXOf(value:StyleValue):LayoutAlignmentX
-		return StyleScalarValue.toAlignX((cast value:StyleScalarValue).value);
-	internal static inline function alignmentYOf(value:StyleValue):LayoutAlignmentY
-		return StyleScalarValue.toAlignY((cast value:StyleScalarValue).value);
-	internal static inline function distributionOf(value:StyleValue):LayoutDistribution
-		return StyleScalarValue.toDistribution((cast value:StyleScalarValue).value);
-	internal static inline function positioningOf(value:StyleValue):LayoutPositioning
-		return StyleScalarValue.toPositioning((cast value:StyleScalarValue).value);
-	internal static inline function wrapModeOf(value:StyleValue):LayoutWrapMode
-		return StyleScalarValue.toWrapMode((cast value:StyleScalarValue).value);
-	internal static inline function selfAlignmentOf(value:StyleValue):LayoutSelfAlignment
-		return StyleScalarValue.toAlignSelf((cast value:StyleScalarValue).value);
-	internal static inline function booleanOf(value:StyleValue):Bool return (cast value:StyleScalarValue).value != 0;
 	internal static inline function decorationsOf(value:StyleValue):DecorationChain
 		return (cast value:StyleReferenceValue<DecorationChain>).value;
 	internal static inline function effectsOf(value:StyleValue):EffectChain

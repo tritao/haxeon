@@ -592,6 +592,23 @@ class LspProtocolMain {
 		folderProtocol.handle(workspaceFolderChange([], [{uri: FileUri.fromPath(folderB), name: "folder-b"}]));
 		if (!folderProtocol.project.hasDiskSource(folderAPath) || !folderProtocol.project.hasDiskSource(folderBPath))
 			throw "removing an overlapping child folder discarded files still owned by its parent";
+		// No folder is a project any more, so names resolve in the SDK's packages; diagnosing those took two minutes.
+		if (folderProtocol.project.implicitConfiguration == null)
+			throw "an unconfigured workspace did not get the SDK's packages";
+		var unconfiguredDiagnostics = request(folderProtocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 437,
+			method: "workspace/diagnostic",
+			params: {previousResultIds: []}
+		})),
+			unconfiguredUris =
+				[for (report in cast(unconfiguredDiagnostics.result.items, Array<Dynamic>))(report.uri:String)];
+		if (unconfiguredUris.indexOf(folderAUri) < 0 || unconfiguredUris.indexOf(folderBUri) < 0)
+			throw "workspace diagnostics omitted the files of an unconfigured folder";
+		var packagesUri = FileUri.fromPath(sys.FileSystem.absolutePath("packages")) + "/";
+		for (reported in unconfiguredUris)
+			if (StringTools.startsWith(reported, packagesUri))
+				throw 'workspace diagnostics analysed a package of the SDK: $reported';
 		FileTree.remove(folderRoot);
 		var source = "function main():Int { var answer = 42; return answer; }",
 			uri = "file:///workspace/Main.hx";

@@ -61,10 +61,6 @@ class ComputedStyle {
 	public function source(property:StylePropertyBase):Null<StyleSource>
 		return StyleSource.ofCode(codeAt(codes, property));
 
-	/** `property`'s value as a declaration, for transitions; null when it is unset. */
-	internal function declaration(property:StylePropertyBase):Null<StyleValue>
-		return has(property) ? property.declarationIn(this) : null;
-
 	/** The value of `property`. */
 	public inline function getColor(property:StyleColorProperty):Color return property.readPath.get(this);
 
@@ -124,12 +120,6 @@ class ComputedStyle {
 			if (ruleStates.contains(source.requiredStates)) matches.push(source);
 		}
 		return matches;
-	}
-
-	// Routing can change the matching rules without changing a value. Never mutate the shared cache entry.
-	internal function forInspection(states:StyleState):ComputedStyle {
-		if (states == ruleStates) return this;
-		return ComputedStyle(values, codes, matchingRules, states);
 	}
 
 	/** Every set value with its source, for inspection. */

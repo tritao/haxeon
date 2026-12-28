@@ -38,9 +38,6 @@ internal class VirtualViewport {
 		}
 	}
 
-	public function contains(index:Int):Bool
-		return index >= first && index < last;
-
 	static function clampOffset(itemCount:Int, itemExtent:Float, viewportExtent:Float,
 			offset:Float):Float {
 		var contentExtent = itemCount * itemExtent;
@@ -91,10 +88,6 @@ internal class VirtualExtentViewport {
 	public private(set) var last:Int = 0;
 	final offsets:Array<Float>;
 
-	public var count:Int {
-		inline get return last - first;
-	}
-
 	public function new(extents:Array<Float>, viewportExtent:Float, offset:Float,
 			leadingOverscan:Int = 1, trailingOverscan:Int = 1) {
 		if (extents == null || viewportExtent <= 0.0 || !finite(viewportExtent) || !finite(offset) || offset < 0.0
@@ -143,9 +136,6 @@ internal class VirtualExtentViewport {
 			throw Exception("Virtual viewport offset index is out of range");
 		return offsets[index];
 	}
-
-	public function contains(index:Int):Bool
-		return index >= first && index < last;
 
 	function upperBound(value:Float):Int {
 		var low = 0;

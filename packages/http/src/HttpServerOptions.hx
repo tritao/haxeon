@@ -63,7 +63,7 @@ class HttpServerOptions {
 
 	internal function nativeValue():NativeHttpServerOptions {
 		var native = NativeHttpServerOptions();
-		if (bindHost != null && bindHost.length > 0)
+		if (bindHost != null && !bindHost.isEmpty())
 			native.set_bind_host(bindHost);
 		if (port > 0)
 			native.set_port(port);

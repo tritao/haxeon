@@ -49,6 +49,7 @@ internal class AccessibilityBridge implements Disposable {
 		return sentOnce && sentScale == scale;
 
 	/** Builds a stable, parent-first snapshot for the current resolved tree. */
+	@:allow(AccessibilityContract)
 	public static function project(root:Null<RenderNode>, focused:Null<NodeId>):Array<AccessibilitySnapshotNode> {
 		var projection = AccessibilityProjection();
 		projection.update(root, focused, haxeon.ui.core.FocusManager.searchTrap(root),
@@ -85,6 +86,7 @@ internal class AccessibilityBridge implements Disposable {
 	 * differ (every record with `sendAll`), in the snapshot's parent-first order, and the removal of every subtree root
 	 * that is gone.
 	 */
+	@:allow(AccessibilityContract)
 	public static function buildUpdate(snapshot:Array<AccessibilitySnapshotNode>,
 			previous:Map<Int, AccessibilitySnapshotNode>, focus:Int, coordinateScale:Float = 1.0,
 			sendAll:Bool = false):AccessibilityUpdateBatch {
@@ -151,6 +153,7 @@ internal class AccessibilityBridge implements Disposable {
 	}
 
 	/** Serializes every record in a semantic snapshot into native ABI structures. */
+	@:allow(AccessibilityContract)
 	public static function buildNodes(snapshot:Array<AccessibilitySnapshotNode>,
 			coordinateScale:Float = 1.0):Array<AccessibilityNode> {
 		var result:Array<AccessibilityNode> = [];

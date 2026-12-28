@@ -1,8 +1,10 @@
 import NativeKitGpuBenchmark;
+import std.time.Instant;
 
 class Benchmark {
-	static function elapsed(start:Float):Float
-		return Date.now().getTime() - start;
+	/** Milliseconds since `start`. */
+	static function elapsed(start:Instant):Float
+		return start.elapsed() * 1000.0;
 
 	static function main():Int {
 		var warmup = 0;
@@ -11,12 +13,12 @@ class Benchmark {
 
 		var iterations = 1000000;
 		var direct = 0;
-		var directStart = Date.now().getTime();
+		var directStart = Instant.now();
 		for (_ in 0...iterations)
 			direct = NativeKitGpuBenchmark.nkgpu_benchmark_call(direct);
 		var directMs = elapsed(directStart);
 
-		var batchStart = Date.now().getTime();
+		var batchStart = Instant.now();
 		var batched = NativeKitGpuBenchmark.nkgpu_benchmark_batch(iterations, 0);
 		var batchMs = elapsed(batchStart);
 
@@ -37,11 +39,11 @@ class Benchmark {
 			commands.setInt32(at + 16, 1);
 		}
 		var commandDirect = 0;
-		var commandDirectStart = Date.now().getTime();
+		var commandDirectStart = Instant.now();
 		for (index in 0...draws)
 			commandDirect = NativeKitGpuBenchmark.nkgpu_benchmark_call(commandDirect ^ index ^ 6 ^ 1);
 		var commandDirectMs = elapsed(commandDirectStart);
-		var commandBatchStart = Date.now().getTime();
+		var commandBatchStart = Instant.now();
 		var commandBatch = NativeKitGpuBenchmark.nkgpu_benchmark_commands(commands,
 			commands.length, 0);
 		var commandBatchMs = elapsed(commandBatchStart);

@@ -278,13 +278,13 @@ internal class StructureTransaction {
 			if (implicit != null) {
 				for (ref in implicit(pair.before)) {
 					if (ref.startsWith("#")) {
-						final dot = ref.indexOf(".");
-						final id = dot < 0 ? ref.substring(1) : ref.substring(1, dot);
+						final target = ref.removePrefix("#");
+						final id = target.splitOnce(".")?.before ?? target;
 						if (erasedIds.exists(id) || renamedIds.exists(id))
 							return Err(problem(pair.before, 'Schema default still references $ref'));
 						continue;
 					}
-					final owner = ref.substring(0, ref.lastIndexOf("."));
+					final owner = ref.splitOnceLast(".")?.before ?? "";
 					if (erased.exists(owner) || moved.exists(owner))
 						return Err(problem(pair.before, 'Schema default still references $ref'));
 				}

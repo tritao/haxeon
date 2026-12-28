@@ -493,11 +493,6 @@ private class SettingsTreeModel implements TreeViewModel {
 		return result;
 	}
 
-	public function rootKeyAt(index:Int):String {
-		if (index < 0 || index >= roots.length) throw Exception("Settings tree root index is out of range");
-		return roots[index];
-	}
-
 	public function childCount(parentKey:String):Int {
 		var under = children.get(parentKey);
 		return under == null ? 0 : under.length;
@@ -532,8 +527,6 @@ private class SettingsTreeModel implements TreeViewModel {
 	}
 
 	public function accessibleLabel(key:String):Null<String> return SettingsCatalog.labelOf(key);
-
-	public function cacheKey():String return contentKey;
 }
 
 private struct SettingsFocusRegion implements View implements Equatable {

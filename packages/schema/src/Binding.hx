@@ -74,11 +74,11 @@ class Binding<T> {
 
 	/** Look up the source block owning a resolved field, including a default. */
 	public function owner(key:String):Null<Block> {
-		final dot = key.lastIndexOf(".");
-		if (dot < 0) return null;
-		final block = blocks.get(key.substring(0, dot));
+		final parts = key.splitOnceLast(".");
+		if (parts == null) return null;
+		final block = blocks.get(parts.before);
 		if (block == null) return null;
-		return fieldProvenance(block, key.substring(dot + 1)) == null ? null : block;
+		return fieldProvenance(block, parts.after) == null ? null : block;
 	}
 
 	/**

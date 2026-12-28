@@ -183,9 +183,6 @@ class LayoutSession implements Disposable {
 		#end
 	}
 
-	/** Every node's resolved geometry from the last solve, in tree order: for tests and tools. */
-	internal function items():Array<ResolvedLayoutItem> return solver.items();
-
 	/**
 	 * Sends NativeKit the tree last laid out by `solve` and its geometry: with `retain`, what the nodes' marks show
 	 * changed since the last publish, else every node. Clears the marks.
@@ -214,6 +211,7 @@ class LayoutSession implements Disposable {
 	}
 
 	/** Lays `root` out, sends it to NativeKit and returns its resolved geometry, in tree order: for tests and tools. */
+	@:allow(LayoutSessionSmoke)
 	internal function submit(root:RenderNode, frame:LayoutFrame, retain:Bool = false):Array<ResolvedLayoutItem> {
 		solve(root, frame, retain);
 		publish(root, frame, retain);

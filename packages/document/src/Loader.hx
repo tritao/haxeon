@@ -143,8 +143,8 @@ internal class Loader {
 		return target != "" && !target.startsWith("/") && !target.contains("\\") && !target.contains(":");
 
 	internal static function directory(path:String):String {
-		final slash = path.lastIndexOf("/");
-		return slash < 0 ? "" : path.substring(0, slash + 1);
+		final parts = path.splitOnceLast("/");
+		return parts == null ? "" : parts.before + "/";
 	}
 
 	/** `target` from `base`, a directory ending in "/" or empty, without "." and with ".." only in front. */

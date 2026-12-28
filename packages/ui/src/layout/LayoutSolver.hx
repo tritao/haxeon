@@ -885,12 +885,6 @@ internal class LayoutSolver {
 		return box != null && box.attached && box.node.nodeId == id ? box : null;
 	}
 
-	/** The node laid out with `id` in the last solve, or null when it is not in that tree. */
-	public function laidOutNode(id:Int):Null<RenderNode> {
-		var box = laidOutBox(id);
-		return box?.node;
-	}
-
 	/** The text the node with ID `id` shows instead of its own, as last laid out; null when it shows all of it. */
 	public function shownText(id:Int):Null<String> {
 		var box = laidOutBox(id);

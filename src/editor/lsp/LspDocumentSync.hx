@@ -307,7 +307,7 @@ class LspDocumentSync {
 			protocol.project.reload(protocol.sources, path -> protocol.documents.forPath(path) != null,
 				protocol.activeConfigurationId);
 			protocol.revalidateActiveConfiguration();
-			for (module in protocol.knownModules())
+			for (module in protocol.diagnosedModules())
 				targets.set(module, true);
 			mutated = true;
 		}
@@ -343,8 +343,8 @@ class LspDocumentSync {
 		protocol.features.clearAllSemanticTokenSnapshots();
 		clearAllPullDiagnosticSnapshots();
 		var currentUris:Map<String, Bool> = [],
-			targets = protocol.knownModules();
-		for (module in targets) {
+			targets = protocol.diagnosedModules();
+		for (module in protocol.knownModules()) {
 			var physical = protocol.sourcePhysicalPath(module);
 			if (physical != null)
 				currentUris.set(protocol.documents.uri(protocol.project.diskPath(physical)), true);
@@ -414,8 +414,10 @@ class LspDocumentSync {
 				if (!state.isSourceFile())
 					continue;
 				if (!modules.exists(name) || groupTargets.exists(name)) {
-					var diskPath = protocol.project.diskPath(state.source.path),
-						open = protocol.documents.forPath(diskPath),
+					var diskPath = protocol.project.diskPath(state.source.path);
+					if (!protocol.isDiagnosed(diskPath))
+						continue;
+					var open = protocol.documents.forPath(diskPath),
 						served = protocol.servedDiagnostics.get(LspProtocol.servedKey(protocol.activeConfigurationId,
 							name));
 					modules.set(name, {
@@ -624,7 +626,10 @@ class LspDocumentSync {
 			if (state.isSourceFile() && (analysed == null || !analysed.exists(name))) {
 				// An open document also shows what its package requires documented; checking every module of a large
 				// package on each analysis would cost more than the editor can spend.
-				var open = protocol.documents.forPath(protocol.project.diskPath(state.source.path));
+				var diskPath = protocol.project.diskPath(state.source.path),
+					open = protocol.documents.forPath(diskPath);
+				if (!protocol.isDiagnosed(diskPath))
+					continue;
 				modules.push({
 					name: name,
 					path: state.source.path,
@@ -746,7 +751,7 @@ class LspDocumentSync {
 				previous.set(LspProtocol.requiredString(item, "uri"), LspProtocol.requiredString(item, "value"));
 		}
 		// The modules of a configuration whose check session runs are analysed there, as the background diagnostics are.
-		var analysed = analyzeTargetsByConfiguration(protocol, protocol.knownModules(), token, false, false),
+		var analysed = analyzeTargetsByConfiguration(protocol, protocol.diagnosedModules(), token, false, false),
 			modules = analysedModules(protocol, analysed.modules);
 		protocol.lastQueryServed = analysed.served > 0 && analysed.analysedHere == 0;
 		modules.sort((left, right) -> Reflect.compare(protocol.project.diskPath(left.path),

@@ -1366,7 +1366,6 @@ class FrameworkSmoke {
 			0,
 			1,
 			0,
-			null,
 			TextEditorHistoryKind.Composition));
 		compositionHistory.applyTransaction(new TextEditTransaction(0,
 			1,
@@ -1377,7 +1376,6 @@ class FrameworkSmoke {
 			0,
 			1,
 			0,
-			null,
 			TextEditorHistoryKind.Composition));
 		compositionHistory.applyTransaction(new TextEditTransaction(0,
 			1,
@@ -1388,7 +1386,6 @@ class FrameworkSmoke {
 			-1,
 			-1,
 			0,
-			null,
 			TextEditorHistoryKind.Composition));
 		if (!compositionHistory.undo() || compositionHistory.text != "" || !compositionHistory.redo()
 			|| compositionHistory.text != "あい") {
@@ -2793,10 +2790,9 @@ class FrameworkSmoke {
 		var middleViewport = new VirtualViewport(100000, 32.0, 350.0, 414.0 * 32.0);
 		var bottomViewport = new VirtualViewport(100000, 32.0, 350.0, 100000.0 * 32.0);
 		if (emptyViewport.count != 0
-			|| topViewport.first != 0 || topViewport.last != 12 || !topViewport.contains(0) || topViewport.contains(12)
+			|| topViewport.first != 0 || topViewport.last != 12
 			|| middleViewport.first != 413 || middleViewport.last != 426 || bottomViewport.first != 99988
-			|| bottomViewport.last != 100000 || !bottomViewport.contains(99999)
-			|| bottomViewport.contains(99987)) {
+			|| bottomViewport.last != 100000) {
 			return 247;
 		}
 		var extentViewport = new VirtualExtentViewport([40.0, 80.0, 120.0, 60.0], 120.0, 120.0);
@@ -2805,8 +2801,8 @@ class FrameworkSmoke {
 		var policyFixed = policy.fixed(100000, 32.0, 350.0, 414.0 * 32.0);
 		var policyVariable = policy.variable([40.0, 80.0, 120.0, 60.0], 120.0, 120.0);
 		if (extentViewport.totalExtent != 300.0 || extentViewport.first != 1
-			|| extentViewport.last != 4 || extentViewport.startOffset(2) != 120.0 || extentViewport.count != 3
-			|| extentAtEnd.offset != 180.0 || !extentAtEnd.contains(3) || policyFixed.first != 412
+			|| extentViewport.last != 4 || extentViewport.startOffset(2) != 120.0
+			|| extentAtEnd.offset != 180.0 || extentAtEnd.first > 3 || extentAtEnd.last != 4 || policyFixed.first != 412
 			|| policyFixed.last != 428
 			|| policyVariable.first != 0 || policyVariable.last != 4) {
 			return 253;

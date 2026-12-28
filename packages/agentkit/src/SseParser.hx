@@ -63,14 +63,11 @@ internal class SseParser {
 			dispatch();
 			return;
 		}
-		if (text.charAt(0) == ":")
+		if (text.startsWith(":"))
 			return;
-		var colon = text.indexOf(":");
-		var field = colon < 0 ? text : text.substr(0, colon);
-		var value = colon < 0 ? "" : text.substr(colon + 1);
-		if (value.charAt(0) == " ")
-			value = value.substr(1);
-		switch field {
+		var parts = text.splitOnce(":");
+		var value = parts == null ? "" : parts.after.removePrefix(" ");
+		switch parts?.before ?? text {
 			case "event":
 				eventName = value;
 				started = true;

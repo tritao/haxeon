@@ -690,8 +690,7 @@ class HxonSession<T> implements std.Disposable {
 			seen.set(depKey, true);
 			final ownerBlock = doc.owner(depKey);
 			if (ownerBlock == null) continue;
-			final dot = depKey.lastIndexOf(".");
-			final depField = dot >= 0 ? depKey.substring(dot + 1) : depKey;
+			final depField = depKey.splitOnceLast(".")?.after ?? depKey;
 			targets.push({
 				key: depKey,
 				blockId: blockIdOf(doc, ownerBlock),

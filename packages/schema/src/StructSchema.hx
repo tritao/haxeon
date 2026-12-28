@@ -394,10 +394,8 @@ class StructSchema {
 		return null;
 	}
 
-	static function shortName(name:String):String {
-		final dot = name.lastIndexOf(".");
-		return dot >= 0 ? name.substring(dot + 1) : name;
-	}
+	static function shortName(name:String):String
+		return name.splitOnceLast(".")?.after ?? name;
 
 	static function findAnnotation(anns:ReadonlyArray<TypeInfoAnnotation>, name:String):Null<TypeInfoAnnotation> {
 		for (ann in anns) {

@@ -19,11 +19,6 @@ class BusEffect implements Disposable {
 		this.value = owned.borrow();
 	}
 
-	internal function nativeHandle():BusEffectHandle {
-		ensureLive();
-		return value;
-	}
-
 	/** Latest applied linear duck gain; read without altering the audio envelope. */
 	public function duckGain():Float {
 		ensureLive();

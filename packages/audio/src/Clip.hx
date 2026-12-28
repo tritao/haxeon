@@ -23,7 +23,7 @@ class Clip implements Disposable {
 
 	/** A clip of the audio file at `path`. */
 	public static function fromFile(path:String):Result<Clip, NativeKitError> {
-		if (path == null || path.length == 0)
+		if (path == null || path.isEmpty())
 			throw BindingError.invalidArgument("Clip.fromFile", "Audio clip path must not be empty");
 		var made = NativeKitAudio.nk_audio_clip_create_from_file(path);
 		return NativeKitStatus.made(made.status, "audio.clip.fromFile", NativeKit.nk_last_error(),

@@ -77,6 +77,7 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 	}
 
 	/** Caller-added overlays belong to the caller, rather than this body's interaction reads. */
+	@:allow(ButtonTests)
 	public function owns(node:RenderNode):Bool return !disposed && root != null && boundary.owns(node);
 
 	/** Logical identity belongs to the store and scoped ID, without a separate identity-holder object. */

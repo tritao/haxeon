@@ -185,12 +185,6 @@ class AudioEmitter implements Disposable {
 			action(voice);
 	}
 
-	function applyTransform(voice:Voice, overrides:Null<AudioPlayOptions>):Void {
-		voice.setPosition(overrides != null && overrides.position != null ? overrides.position : position);
-		voice.setDirection(overrides != null && overrides.direction != null ? overrides.direction : direction);
-		voice.setVelocity(overrides != null && overrides.velocity != null ? overrides.velocity : velocity);
-	}
-
 	function reapDisposedVoices():Void {
 		var index = voices.length - 1;
 		while (index >= 0) {

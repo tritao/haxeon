@@ -34,8 +34,10 @@ internal class Formatter {
 
 	function new(file:SourceFile) {
 		this.file = file;
-		final at = file.text.indexOf("\n");
-		newline = at > 0 && file.text.charCodeAt(at - 1) == 13 ? "\r\n" : "\n";
+		final text = file.text;
+		final at = text.find("\n");
+		newline = (at != null && text.startIndex().isBefore(at)
+			&& text.codePointAt(text.indexBefore(at)) == "\r".code) ? "\r\n" : "\n";
 	}
 
 	public static function format(file:SourceFile):String {
@@ -118,7 +120,9 @@ internal class Formatter {
 		final from = block.open + 1;
 		final to = block.end - 1;
 		final inner = inlined(block, from, to);
-		if (inner != null && (inner == "" || prefix.length + header.length + inner.length + 4 <= WIDTH)) {
+		if (inner != null
+			&& (inner == ""
+			|| prefix.codePointCount() + header.codePointCount() + inner.codePointCount() + 4 <= WIDTH)) {
 			out.append(inner == "" ? "{}" : "{ " + inner + " }");
 			return;
 		}
@@ -190,7 +194,7 @@ internal class Formatter {
 		out.append(lines[0]);
 		for (i in 1...lines.length) {
 			out.append("\n");
-			out.append(lines[i].startsWith(old) ? current + lines[i].substring(old.length) : lines[i]);
+			out.append(lines[i].startsWith(old) ? current + lines[i].removePrefix(old) : lines[i]);
 		}
 	}
 

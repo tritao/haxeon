@@ -342,7 +342,7 @@ class HxonScan {
 		final typed = token?.type;
 		if (!top.header && typed != Text && typed != Identity && mark(index - 1, ".") && index >= 2
 			&& tokens[index - 2].type == Identity) {
-			return ReferenceField(tokens[index - 2].text.substring(1));
+			return ReferenceField(tokens[index - 2].text.removePrefix("#"));
 		}
 		if (top.bracket != "") {
 			if (!value && !mark(index - 1, "[") && !mark(index - 1, "(")) return Nowhere;
@@ -364,7 +364,7 @@ class HxonScan {
 	}
 
 	static function decodeString(literal:String):Null<String> {
-		if (literal.length < 2 || !literal.startsWith("\"") || !literal.endsWith("\"")) return null;
+		if (literal == "\"" || !literal.startsWith("\"") || !literal.endsWith("\"")) return null;
 		return switch Json.parse(literal) {
 			case Ok(value): value.asText();
 			case Err(_): null;
@@ -466,7 +466,7 @@ class HxonScan {
 		var id:Null<String> = null;
 		var label:Null<String> = null;
 		final rawLabels:Array<String> = [];
-		if (at >= 0 && tokens[at].type == Identity) id = tokens[at--].text.substring(1);
+		if (at >= 0 && tokens[at].type == Identity) id = tokens[at--].text.removePrefix("#");
 		while (at >= 0 && tokens[at].type == Text) {
 			final raw = tokens[at--].text;
 			label = raw;
@@ -1068,7 +1068,7 @@ class HxonAssist {
 	/** Rename block `#id` to `newName` inside a parsed `Document`, returning per-file edits. */
 	public static function renameInDocument(document:Document, id:String, newName:String,
 			mainPath:String = ""):Result<Array<HxonRenameEdit>, String> {
-		final name = newName.startsWith("#") ? newName.substring(1) : newName;
+		final name = newName.removePrefix("#");
 		if (name == id) return Ok([]);
 		final target = document.byId(id);
 		if (target == null) return Ok([]);
@@ -1169,9 +1169,8 @@ class HxonAssist {
 
 	/** Normalize an import path relative to the directory of `importerPath`. */
 	public static function resolveImportPath(importerPath:String, target:String):String {
-		final slash = importerPath.lastIndexOf("/");
-		final base = slash < 0 ? "" : importerPath.substring(0, slash + 1);
-		final full = base + target;
+		final directory = importerPath.splitOnceLast("/")?.before;
+		final full = directory == null ? target : directory + "/" + target;
 		final parts:Array<String> = [];
 		for (part in full.split("/")) {
 			if (part == "" || part == ".") continue;
@@ -1280,7 +1279,7 @@ class HxonAssist {
 		}
 		if (space) out.appendChar(32);
 		final flat = out.toString();
-		if (flat.length <= 80) return flat;
+		if (flat.codePointCount() <= 80) return flat;
 		final truncated = new StringBuilder();
 		var count = 0;
 		for (cp in flat.codePoints()) {
@@ -1351,11 +1350,8 @@ class HxonAssist {
 	}
 
 	static function baseName(path:String):String {
-		if (path == "") return "";
-		final slash = path.lastIndexOf("/");
-		final back = path.lastIndexOf("\\");
-		final cut = slash > back ? slash : back;
-		return cut < 0 ? path : path.substring(cut + 1);
+		final name = path.splitOnceLast("/")?.after ?? path;
+		return name.splitOnceLast("\\")?.after ?? name;
 	}
 
 	static function positionAtBytes(bytes:Bytes, offset:Int):SourcePosition {

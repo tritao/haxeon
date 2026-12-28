@@ -31,7 +31,7 @@ class Notification {
 
 	/** Shows a notification of `options`, answering through `events`; `Unsupported` where the platform has none. */
 	public static function show(events:EventPump, options:NotificationOptions):Result<Notification, NativeKitError> {
-		if (events == null || options == null || options.title == null || options.title.length == 0)
+		if (events == null || options == null || options.title == null || options.title.isEmpty())
 			throw BindingError.invalidArgument("Notification.show", "A notification needs an event pump and a title");
 		var started = NativeKitWindow.nk_notification_show(options.nativeValue());
 		return NativeKitStatus.made(started.status, "Notification.show", NativeKit.nk_last_error(), () -> {

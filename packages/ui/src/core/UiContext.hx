@@ -1094,6 +1094,7 @@ class UiContext implements Disposable {
 	}
 
 	/** How far the last frame submission got before it stopped, for a crash report: 0 when it completed. */
+	@:allow(WindowChromeDemo)
 	internal function getDiagnosticStage():Int return diagnosticStage;
 
 	/** Connects this frame's semantic projection to a NativeKit platform surface. */

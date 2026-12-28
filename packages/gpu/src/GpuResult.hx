@@ -70,6 +70,6 @@ internal class GpuResult {
 
 	static function explanation(status:GpuStatus):String {
 		var text = diagnostic();
-		return text.length == 0 ? 'GPU status ${status.rawValue}' : '$text (GPU status ${status.rawValue})';
+		return text.isEmpty() ? 'GPU status ${status.rawValue}' : '$text (GPU status ${status.rawValue})';
 	}
 }

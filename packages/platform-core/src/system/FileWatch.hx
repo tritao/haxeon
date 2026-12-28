@@ -114,8 +114,8 @@ class FileWatch implements Disposable {
 		where the filesystem ignores it. */
 	public static function pathKey(path:String):String {
 		var normalized = path.replace("\\", "/");
-		while (normalized.length > 1 && normalized.endsWith("/"))
-			normalized = normalized.substring(0, normalized.length - 1);
+		while (normalized != "/" && normalized.endsWith("/"))
+			normalized = normalized.removeSuffix("/");
 		return Environment.operatingSystem() == OperatingSystem.Windows ? normalized.toLowerCase() : normalized;
 	}
 

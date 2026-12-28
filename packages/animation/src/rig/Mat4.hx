@@ -5,14 +5,6 @@ internal class Mat4 {
 	public static function identity():Array<Float>
 		return [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 
-	public static function translation(x:Float, y:Float, z:Float):Array<Float> {
-		var m = identity();
-		m[12] = x;
-		m[13] = y;
-		m[14] = z;
-		return m;
-	}
-
 	/** A rigid frame from an origin and unit x and y axes; z completes a right-handed basis. */
 	public static function frame(origin:Array<Float>, x:Array<Float>, y:Array<Float>):Array<Float> {
 		var z = cross(x, y);
@@ -73,9 +65,6 @@ internal class Mat4 {
 		y = normalize([y[0] - x[0] * along, y[1] - x[1] * along, y[2] - x[2] * along]);
 		return frame([m[12], m[13], m[14]], x, y);
 	}
-
-	public static function position(m:Array<Float>):Array<Float>
-		return [m[12], m[13], m[14]];
 
 	public static function dot(a:Array<Float>, b:Array<Float>):Float
 		return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

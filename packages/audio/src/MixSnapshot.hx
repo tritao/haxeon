@@ -24,11 +24,6 @@ class MixSnapshot implements Disposable {
 		return MixSnapshot(made.out_snapshot);
 	}
 
-	internal function nativeHandle():MixSnapshotHandle {
-		ensureLive();
-		return value;
-	}
-
 	/** Captures the bus's configured volume and mute state. */
 	public function captureBus(bus:Bus):Void {
 		ensureLive();

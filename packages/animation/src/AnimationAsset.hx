@@ -134,6 +134,10 @@ class AnimationAsset implements std.Disposable {
 		return -1;
 	}
 
+	/** A clip's name in lower case, without the armature Blender puts before it. */
+	static function plainName(clip:String):String
+		return (clip.splitOnceLast("|")?.after ?? clip).toLowerCase();
+
 	/**
 	 * Returns the clip with this exact name, or else the clip whose action name
 	 * matches ignoring case, or -1. Blender exports clips as "Armature|Action",
@@ -147,13 +151,13 @@ class AnimationAsset implements std.Disposable {
 		var wanted = name.toLowerCase();
 		for (index in 0...clipNames.length) {
 			var clip = clipNames[index];
-			if (clip.substr(clip.lastIndexOf("|") + 1).toLowerCase() == wanted)
+			if (plainName(clip) == wanted)
 				return index;
 		}
 		// Some libraries name a looping clip with a "_Loop" suffix: "walk" finds "Walk_Loop".
 		for (index in 0...clipNames.length) {
 			var clip = clipNames[index];
-			if (clip.substr(clip.lastIndexOf("|") + 1).toLowerCase() == wanted + "_loop")
+			if (plainName(clip) == wanted + "_loop")
 				return index;
 		}
 		return -1;

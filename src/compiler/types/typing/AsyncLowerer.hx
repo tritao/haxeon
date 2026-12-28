@@ -350,7 +350,8 @@ class AsyncLowerer {
 	}
 
 	function emitRethrowException(exVar:AstExpression, s:SourceSpan):AstStatement {
-		return AnnotatedStatement(NullSafetyOff, Throw(MethodCall(exVar, "unwrap", [], s), s), s);
+		return AnnotatedStatement(NullSafetyOff, ThrownValue.generatedStatement(MethodCall(exVar, "unwrap", [], s), s),
+			s);
 	}
 
 	static inline function outcome(name:String, s:SourceSpan):AstExpression

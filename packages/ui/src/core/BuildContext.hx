@@ -599,6 +599,7 @@ class BuildContext {
 	 * Starts building a tree by hand, outside a `UiContext` frame: IDs are claimed afresh, and the store records the
 	 * states the build uses, so `StateStore.endFrame` releases the others.
 	 */
+	@:allow(ComponentScopeTests)
 	internal function beginFrame():Void {
 		claimed.clear();
 		slot = rootSlot;
@@ -723,6 +724,7 @@ class BuildContext {
 	}
 
 	/** Bounded-run diagnostics for retained key path caches. */
+	@:allow(SlotTests)
 	internal function diagnosticKeyCounts():{ids:Int, paths:Int} return {
 		ids: rootSlot.cachedIds(),
 		paths: rootSlot.cachedEntries()
@@ -1502,11 +1504,13 @@ class BuildContext {
 		#end
 	}
 
+	#if haxeon_ui_explain_rebuilds
 	function disagree(key:String, message:String):Void {
 		var seen = inputDisagreements.get(key) ?? 0;
 		inputDisagreements.set(key, seen + 1);
 		if (seen == 0) _ = Stdio.stderr().writeText('explain-rebuilds: $message\n');
 	}
+	#end
 
 	/** Whether `next` equals `previous`, recording the handlers the comparison pairs (`handlerPairs`); unequal, none. */
 	function pairedInputs(previous:View, next:View):Bool {

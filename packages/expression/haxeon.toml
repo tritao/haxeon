@@ -3,4 +3,4 @@ rootPackage = "std.expression"
 publish = false
 
 [lint]
-disable = ["style", "correctness"]
+disable = ["style"]

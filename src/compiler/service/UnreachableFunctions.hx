@@ -394,7 +394,8 @@ class TypedReachabilityIndex {
 		var entryPoint:Null<String> = null;
 		if (entryModule != null && entryModule != ModuleReachability.NO_ENTRY)
 			entryPoint = compiler.state.executableEntryPoint(entryModule);
-		var walk = new TypedReachability(this, programModules, programSet, extra, entryPoint, exported);
+		var walk = new TypedReachability(this, programModules, programSet, extra, entryPoint, exported,
+			libraryModules);
 		var reached = walk.run();
 		return {
 			unreached: UnreachableFunctions.collectUnreached(compiler, checkedModules, reached),
@@ -1355,6 +1356,7 @@ private class TypedReachability {
 	final extra:CollectedRoots;
 	final entryPoint:Null<String>;
 	final exported:Null<Array<String>>;
+	final libraryModules:Null<Map<String, Bool>>;
 
 	/** Per-program subtype, interface implementor, and active class tables. */
 	final subtypes:Map<String, Array<String>> = [];
@@ -1381,13 +1383,14 @@ private class TypedReachability {
 
 	public function new(index:TypedReachabilityIndex, programModules:Array<String>,
 			programSet:Null<Map<String, Bool>>, extra:CollectedRoots, entryPoint:Null<String>,
-			exported:Null<Array<String>>) {
+			exported:Null<Array<String>>, libraryModules:Null<Map<String, Bool>>) {
 		this.index = index;
 		this.programModules = programModules;
 		this.programSet = programSet;
 		this.extra = extra;
 		this.entryPoint = entryPoint;
 		this.exported = exported;
+		this.libraryModules = libraryModules;
 		buildProgramTables();
 	}
 
@@ -1656,6 +1659,20 @@ private class TypedReachability {
 			for (candidate in candidates)
 				if (hasInstances(candidate))
 					enqueueMethod(candidate, method);
+		if (!isInterface && callerSupplies(typeName))
+			enqueueMethod(typeName, method);
+	}
+
+	/**
+	 * Whether instances of `className` come from a library's callers: a class of a dependency, which the library may be given
+	 * (`new HttpClient(events)`) without a construction of it in reach.
+	 */
+	function callerSupplies(className:String):Bool {
+		var own = libraryModules;
+		if (own == null)
+			return false;
+		var info = index.classInfo.get(className);
+		return info != null && info.module != null && !own.exists(info.module);
 	}
 
 	function dispatchDynamic(method:String):Void {

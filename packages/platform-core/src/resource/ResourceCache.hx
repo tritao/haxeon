@@ -42,7 +42,7 @@ class ResourceCache implements Disposable {
 	/** The cached asset for `uri`. Throws when there is none. */
 	public function find(uri:String):ResourceAsset {
 		ensureLive();
-		if (uri == null || uri.length == 0)
+		if (uri == null || uri.isEmpty())
 			throw BindingError.invalidArgument("ResourceCache.find", "Resource cache URI must not be empty");
 		var owned = NativeKit.nk_resource_cache_find_checked(value, uri);
 		return ResourceAsset(owned);
@@ -51,7 +51,7 @@ class ResourceCache implements Disposable {
 	/** Drops the asset for `uri`. */
 	public function remove(uri:String):Void {
 		ensureLive();
-		if (uri == null || uri.length == 0)
+		if (uri == null || uri.isEmpty())
 			throw BindingError.invalidArgument("ResourceCache.remove", "Resource cache URI must not be empty");
 		NativeKit.nk_resource_cache_remove_checked(value, uri);
 	}

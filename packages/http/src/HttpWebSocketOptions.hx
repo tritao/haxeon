@@ -31,7 +31,7 @@ class HttpWebSocketOptions {
 
 	internal function nativeValue():HttpServerWsOptions {
 		var native = HttpServerWsOptions();
-		if (protocol != null && protocol.length > 0)
+		if (protocol != null && !protocol.isEmpty())
 			native.set_protocol(protocol);
 		if (headers.length > 0)
 			native.set_headers(HttpServerRequest.encodeHeaders(headers));

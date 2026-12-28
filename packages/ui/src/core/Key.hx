@@ -93,6 +93,7 @@ class Slot {
 	}
 
 	/** The ID resolved for `localKey` in this slot while it is cached, or null. */
+	@:allow(WidgetIdCacheTests)
 	internal function cachedNodeId(localKey:String):Null<NodeId> {
 		var path = table.findPath(this, localKey);
 		return path?.id;

@@ -23,7 +23,7 @@ class Resource {
 	/** A resource at `uri`, readable unless `flags` say otherwise. */
 	public function new(uri:String, ?mimeType:String, ?displayName:String,
 			?flags:ResourceFlags) {
-		if (uri == null || uri.length == 0)
+		if (uri == null || uri.isEmpty())
 			throw BindingError.invalidArgument("Resource.new", "NativeKit resource URI must not be empty");
 		this.flags = flags ?? ResourceFlags.Readable;
 		this.uri = uri;

@@ -35,7 +35,7 @@ class FrameLimit {
 		for (argument in arguments) {
 			if (argument != "--frames" && !argument.startsWith("--frames="))
 				continue;
-			var value = argument.substr("--frames=".length);
+			var value = argument.removePrefix("--frames=");
 			if (allAsciiDigits(value)) {
 				switch Int.parse(value) {
 					case Ok(number) if (number > 0):

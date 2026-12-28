@@ -128,5 +128,5 @@ class RigMapping {
 
 	/** Drops a namespace prefix such as "mixamorig:". */
 	public static function localName(joint:String):String
-		return joint.substr(joint.lastIndexOf(":") + 1);
+		return joint.splitOnceLast(":")?.after ?? joint;
 }

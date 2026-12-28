@@ -78,7 +78,7 @@ class HttpClient implements Disposable {
 
 	function start(request:HttpRequest, operation:String):HttpExchange {
 		ensureLive(operation);
-		if (request == null || request.url == null || request.url.length == 0)
+		if (request == null || request.url == null || request.url.isEmpty())
 			throw BindingError.invalidArgument(operation, "An HTTP request needs a URL");
 		if (!request.timeoutSeconds.isFinite() || request.timeoutSeconds < 0 || request.timeoutSeconds > 2147483) {
 			throw BindingError.invalidArgument(operation,

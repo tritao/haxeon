@@ -83,10 +83,6 @@ class StyleTarget {
 	public function sameSelector(other:StyleTarget):Bool
 		return this == other || matchesIdentity(other.widgetType, other.id, other.classes);
 
-	/** Whether both targets select on identical type and classes (id and pseudo-state excluded). */
-	internal function sameUnkeyedSelector(other:StyleTarget):Bool
-		return this == other || matchesUnkeyedIdentity(other.widgetType, other.classes);
-
 	/** Whether this target selects on the given identity (pseudo-state excluded). */
 	internal function matchesIdentity(type:String, id:Null<String>, classes:Array<String>):Bool
 		return widgetType == type && this.id == id && sameValues(this.classes, classes);

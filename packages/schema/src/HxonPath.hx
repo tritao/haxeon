@@ -35,7 +35,7 @@ class HxonPath {
 			}
 		}
 		var result = out.toString();
-		while (result.endsWith("_")) result = result.substring(0, result.length - 1);
-		return result.length == 0 ? "_" : result;
+		while (result.endsWith("_")) result = result.removeSuffix("_");
+		return result.isEmpty() ? "_" : result;
 	}
 }

@@ -3,4 +3,4 @@ rootPackage = "haxeon.mcp"
 publish = false
 
 [lint]
-disable = ["style", "correctness"]
+disable = ["style"]

@@ -336,10 +336,10 @@ internal class Parser {
 			if (p <= minimum) return left;
 			if (p == COMPARISON) {
 				// `a < b < c` would compare a boolean with c.
-				if (compared) fail('Comparisons do not chain: join two with "&&"', pos, pos + op.length);
+				if (compared) fail('Comparisons do not chain: join two with "&&"', pos, pos + op.byteLength());
 				compared = true;
 			}
-			pos += op.length;
+			pos += op.byteLength();
 			skip();
 			left = Binary(op, left, expression(p, depth + 1));
 		}

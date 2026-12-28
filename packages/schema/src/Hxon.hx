@@ -178,9 +178,7 @@ internal function collectHeaderKinds(rootKind:String,
 
 internal function hasQuantityAnnotation(node:runtime.TypeInfo.TypeInfoNode):Bool {
 	for (ann in node.annotationValues) {
-		final dot = ann.name.lastIndexOf(".");
-		final short = dot >= 0 ? ann.name.substring(dot + 1) : ann.name;
-		if (short == "Quantity") return true;
+		if (ann.name == "Quantity" || ann.name.endsWith(".Quantity")) return true;
 	}
 	return false;
 }
@@ -499,7 +497,7 @@ internal function render(schema:Schema, json:String, shape:BindShape, records:Ma
 }
 
 internal function identifier(name:String):Bool {
-	if (name.length == 0) return false;
+	if (name.isEmpty()) return false;
 	var first = true;
 	for (c in name.utf16Units()) {
 		if (!(c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (!first && c >= 48 && c <= 57))) return false;

@@ -7,4 +7,4 @@ closureParameters = "escaping"
 haxeon-expression = { path = "../expression" }
 
 [lint]
-disable = ["style", "correctness"]
+disable = ["style"]

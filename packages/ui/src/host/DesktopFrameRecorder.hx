@@ -46,35 +46,12 @@ internal class DesktopFrameRecorder {
 	/** What was allocated from the end of the last frame's record to the start of this frame: event dispatch, polling, presenting. */
 	var betweenFramesBytes:Null<Float> = null;
 	var betweenFramesAllocations:Null<Float> = null;
-	var callbackSeconds = 0.0;
-	var requestReason = "none";
-	var requestSerial = 0;
-	var requestedAt = -1.0;
 	var inputRequestedAt = -1.0;
-	var lastInputDeliveredAt = -1.0;
 	var inputRequestCount = 0;
 	var pointerRequestedAt = -1.0;
 	var latestPointerAt = -1.0;
 	var pointerMoveCount = 0;
-	var inputDispatchSeconds = 0.0;
-	var measuring = false;
-	var phaseStarted = 0.0;
-	var callbackBeforePhase = 0.0;
-	var framesBeforePhase = 0;
-	var backgroundStarted = 0.0;
-	final loopTiming = {
-		loops: 0,
-		waits: 0,
-		pollSeconds: 0.0,
-		backgroundSeconds: 0.0,
-		waitSeconds: 0.0,
-		pollFrameSeconds: 0.0,
-		waitFrameSeconds: 0.0,
-		pollFrames: 0,
-		waitFrames: 0
-	};
 	final eventCounts:Map<String, Int> = Map();
-	final frameRequestCounts:Map<String, Int> = Map();
 
 	var presentation:Null<SurfaceFrameTiming>;
 	var frameStartedAt = 0.0;
@@ -98,10 +75,6 @@ internal class DesktopFrameRecorder {
 	var pointerCount = 0;
 	var textInputRequestedAt = -1.0;
 	var textInputCount = 0;
-	var textInputDispatchSeconds = 0.0;
-	var frameRequestedAt = -1.0;
-	var frameRequestReason = "none";
-	var frameRequestSerial = 0;
 
 	public function new(diagnostics:HostDiagnostics) {
 		capture = diagnostics.capture;
@@ -112,40 +85,29 @@ internal class DesktopFrameRecorder {
 	public function attach(pump:EventPump, window:WindowHandle):Null<EventSubscription> {
 		if (!enabled) return null;
 		return pump.listen(value -> {
+			recordEvent(value);
 			switch value {
 				case PointerMove(source, _, _) if (source.rawValue == window.rawValue):
 					latestPointerAt = PlatformClock.now();
 					if (pointerRequestedAt < 0) pointerRequestedAt = latestPointerAt;
 					pointerMoveCount++;
 				case TextInput(source, _) if (source.rawValue == window.rawValue):
-					lastInputDeliveredAt = PlatformClock.now();
-					if (inputRequestedAt < 0.0) inputRequestedAt = lastInputDeliveredAt;
+					if (inputRequestedAt < 0.0) inputRequestedAt = PlatformClock.now();
 					inputRequestCount++;
 				case _:
 			}
 		});
 	}
 
-	public function event(value:PlatformEvent, name:String):Void {
-		if (!enabled) return;
-		if (name == "TextInput" && lastInputDeliveredAt >= 0.0)
-			inputDispatchSeconds += PlatformClock.now() - lastInputDeliveredAt;
-		increment(eventCounts, name);
-		if (eventHistoryLimit > 0) {
-			eventHistory.push('$value');
-			while (eventHistory.length > eventHistoryLimit) eventHistory.shift();
-		}
+	/** Counts `value` by its kind and keeps it among the last `eventHistoryLimit`. */
+	function recordEvent(value:PlatformEvent):Void {
+		var text = '$value';
+		var kind = text.splitOnce("(")?.before ?? text;
+		eventCounts.set(kind, (eventCounts.get(kind) ?? 0) + 1);
+		if (eventHistoryLimit == 0) return;
+		eventHistory.push(text);
+		if (eventHistory.length > eventHistoryLimit) eventHistory.shift();
 	}
-
-	public function request(reason:String):Void {
-		if (!enabled) return;
-		requestedAt = PlatformClock.now();
-		requestReason = reason;
-		requestSerial++;
-		increment(frameRequestCounts, reason);
-	}
-
-	public function callbackTime():Float return enabled ? PlatformClock.now() : 0.0;
 
 	public function begin(surface:Surface, callbackAt:Float, scriptedFrameCount:Int, scriptedFrameAt:Float,
 			scriptedFrameDeliveredAt:Float, scriptedFrameDispatch:Float):Void {
@@ -172,13 +134,8 @@ internal class DesktopFrameRecorder {
 		pointerMoveCount = 0;
 		textInputRequestedAt = inputRequestedAt;
 		textInputCount = inputRequestCount;
-		textInputDispatchSeconds = inputDispatchSeconds;
 		inputRequestedAt = -1.0;
 		inputRequestCount = 0;
-		inputDispatchSeconds = 0.0;
-		frameRequestedAt = requestedAt;
-		frameRequestReason = requestReason;
-		frameRequestSerial = requestSerial;
 	}
 
 	public function submitted(rendered:Bool):Void {
@@ -190,15 +147,14 @@ internal class DesktopFrameRecorder {
 	public function endRender():Void {
 		if (!enabled) return;
 		collectionSeconds = PlatformClock.now() - collectionStartedAt;
-		callbackSeconds += PlatformClock.now() - frameStartedAt;
 	}
 
 	public function finishedAt():Float return enabled ? PlatformClock.now() : 0.0;
 
 	/** Notes a frame with the content ready (`UiHostOptions.contentReady`). */
 	public function contentReady():Void {
-		// The first frame the capture is ready for starts its clock, whichever limit ends the run: the allocation census and the
-		// loop timing measure from it.
+		// The first frame the capture is ready for starts its clock, whichever limit ends the run: the allocation census
+		// measures from it.
 		if (enabled && startedAt < 0.0) startedAt = frameStartedAt;
 	}
 
@@ -240,8 +196,6 @@ internal class DesktopFrameRecorder {
 			callbackMonotonicSeconds: presentation?.callbackSeconds,
 			submittedMonotonicSeconds: presentation?.submittedSeconds,
 			presentedMonotonicSeconds: displayedAt,
-			requestReason: frameRequestReason,
-			requestSerial: frameRequestSerial,
 			scriptedInputCount: frame.scriptedFrameCount,
 			scriptedInputRequestAgeSeconds: frame.scriptedFrameAt < 0
 				? null : frameStartedAt - frame.scriptedFrameAt,
@@ -251,8 +205,6 @@ internal class DesktopFrameRecorder {
 			textInputCount: textInputCount,
 			textInputRequestAgeSeconds: textInputRequestedAt < 0.0
 				? null : frameStartedAt - textInputRequestedAt,
-			textInputDispatchSeconds: textInputDispatchSeconds,
-			requestAgeSeconds: frameRequestedAt < 0.0 ? null : frameStartedAt - frameRequestedAt,
 			frameSeconds: frameFinishedAt - frameStartedAt,
 			paintSeconds: liveRuntime.lastPaintSeconds,
 			bookkeepingSeconds: 0.0,
@@ -307,50 +259,10 @@ internal class DesktopFrameRecorder {
 		}
 	}
 
-	public function beginPoll(frames:Int):Void {
-		measuring = startedAt >= 0.0;
-		beginPhase(frames);
-	}
-
-	public function endPoll(frames:Int):Void {
-		if (!measuring) return;
-		backgroundStarted = PlatformClock.now();
-		loopTiming.loops++;
-		loopTiming.pollSeconds += backgroundStarted - phaseStarted;
-		loopTiming.pollFrameSeconds += callbackSeconds - callbackBeforePhase;
-		loopTiming.pollFrames += frames - framesBeforePhase;
-	}
-
-	public function endBackground():Void {
-		if (measuring) loopTiming.backgroundSeconds += PlatformClock.now() - backgroundStarted;
-	}
-
-	public function beginWait(frames:Int):Void beginPhase(frames);
-
-	public function endWait(frames:Int):Void {
-		if (!measuring) return;
-		loopTiming.waits++;
-		loopTiming.waitSeconds += PlatformClock.now() - phaseStarted;
-		loopTiming.waitFrameSeconds += callbackSeconds - callbackBeforePhase;
-		loopTiming.waitFrames += frames - framesBeforePhase;
-	}
-
-	function beginPhase(frames:Int):Void {
-		if (!measuring) return;
-		phaseStarted = PlatformClock.now();
-		callbackBeforePhase = callbackSeconds;
-		framesBeforePhase = frames;
-	}
-
 	public function stopCensus():Void {
 		if (!allocationCensusStarted) return;
 		Collector.stopCensus();
 		allocationCensusStarted = false;
-	}
-
-	static function increment(counts:Map<String, Int>, key:String):Void {
-		var previous = counts.get(key);
-		counts.set(key, previous == null ? 1 : previous + 1);
 	}
 
 	/** The state the application reports for a capture, or JSON `null` when it reports none. */
@@ -404,19 +316,7 @@ internal class DesktopFrameRecorder {
 				field("rasterCacheMisses", Integer(stats.rasterCacheMisses))
 			])),
 			field("scheduling", object([
-				field("eventCounts", countsObject(eventCounts)),
-				field("frameRequestCounts", countsObject(frameRequestCounts)),
-				field("hostLoop", object([
-					field("loops", Integer(loopTiming.loops)),
-					field("waits", Integer(loopTiming.waits)),
-					field("pollSeconds", number(loopTiming.pollSeconds)),
-					field("backgroundSeconds", number(loopTiming.backgroundSeconds)),
-					field("waitSeconds", number(loopTiming.waitSeconds)),
-					field("pollFrameSeconds", number(loopTiming.pollFrameSeconds)),
-					field("waitFrameSeconds", number(loopTiming.waitFrameSeconds)),
-					field("pollFrames", Integer(loopTiming.pollFrames)),
-					field("waitFrames", Integer(loopTiming.waitFrames))
-				]))
+				field("eventCounts", countsObject(eventCounts))
 			])),
 			// The timeline's times are on the platform clock, which means nothing to another process: one reading of it
 			// with the Unix time beside it places a time another process took on the same clock.
@@ -480,16 +380,12 @@ internal class DesktopFrameRecorder {
 			field("callbackMonotonicSeconds", optionalNumber(record.callbackMonotonicSeconds)),
 			field("submittedMonotonicSeconds", optionalNumber(record.submittedMonotonicSeconds)),
 			field("presentedMonotonicSeconds", optionalNumber(record.presentedMonotonicSeconds)),
-			field("requestReason", Text(record.requestReason)),
-			field("requestSerial", Integer(record.requestSerial)),
 			field("scriptedInputCount", Integer(record.scriptedInputCount)),
 			field("scriptedInputRequestAgeSeconds", optionalNumber(record.scriptedInputRequestAgeSeconds)),
 			field("scriptedInputDeliveryAgeSeconds", optionalNumber(record.scriptedInputDeliveryAgeSeconds)),
 			field("scriptedInputDispatchSeconds", number(record.scriptedInputDispatchSeconds)),
 			field("textInputCount", Integer(record.textInputCount)),
 			field("textInputRequestAgeSeconds", optionalNumber(record.textInputRequestAgeSeconds)),
-			field("textInputDispatchSeconds", number(record.textInputDispatchSeconds)),
-			field("requestAgeSeconds", optionalNumber(record.requestAgeSeconds)),
 			field("frameSeconds", number(record.frameSeconds)),
 			field("paintSeconds", number(record.paintSeconds)),
 			field("bookkeepingSeconds", number(record.bookkeepingSeconds)),
@@ -612,16 +508,12 @@ private typedef FrameRecord = {
 	callbackMonotonicSeconds:Null<Float>,
 	submittedMonotonicSeconds:Null<Float>,
 	presentedMonotonicSeconds:Null<Float>,
-	requestReason:String,
-	requestSerial:Int,
 	scriptedInputCount:Int,
 	scriptedInputRequestAgeSeconds:Null<Float>,
 	scriptedInputDeliveryAgeSeconds:Null<Float>,
 	scriptedInputDispatchSeconds:Float,
 	textInputCount:Int,
 	textInputRequestAgeSeconds:Null<Float>,
-	textInputDispatchSeconds:Float,
-	requestAgeSeconds:Null<Float>,
 	frameSeconds:Float,
 	paintSeconds:Float,
 	bookkeepingSeconds:Float,
