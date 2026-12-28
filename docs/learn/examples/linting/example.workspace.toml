@@ -16,6 +16,10 @@ name = "borrowed"
 path = "owned/haxeon.toml"
 name = "owned"
 
+[[projects]]
+path = "shared/haxeon.toml"
+name = "shared"
+
 [defaults]
 nullSafety = "strict"
 warningsAsErrors = true

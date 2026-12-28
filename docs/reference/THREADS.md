@@ -1,8 +1,9 @@
 # Threads
 
 `std.thread` runs functions on threads of their own and shares state between them: `Thread`, `Mutex`, `Condition`,
-`Semaphore` and `ThreadLocal`. Wasm runs on one thread: importing `std.thread.Thread` there is a
-compile error. On Wasm a mutex always acquires immediately, and a `ThreadLocal` holds the one thread's value.
+`Semaphore`, `Once` and `ThreadLocal`. Wasm runs on one thread: importing `std.thread.Thread` there is a
+compile error. On Wasm a mutex always acquires immediately, a `Once` makes its value on the first call, and a
+`ThreadLocal` holds the one thread's value.
 A condition wait or a semaphore acquisition that cannot proceed throws instead of blocking indefinitely;
 `Condition.wait` with a nonnegative timeout and `Semaphore.tryAcquire` return false immediately in that case.
 
@@ -74,6 +75,38 @@ one. A release before the acquire counts as much as one after it, so one thread 
 race on who comes first. `tryAcquire(timeoutSeconds)` takes a permit only if one comes within the timeout (by default,
 only one already there). `new Semaphore(permits)` starts with permits in hand, to bound how many threads do something
 at once. Timeouts are measured on the monotonic clock, so a change to the system's time moves none of them.
+
+## Values made once
+
+A `Once<T>` holds a value that is made when it is first needed, by the first thread that asks for it, and never replaced:
+
+```haxe
+import std.collections.ReadonlyArray;
+import std.thread.Once;
+
+class Words {
+	static final ALL = Once<ReadonlyArray<String>>();
+
+	public static function all():ReadonlyArray<String>
+		return ALL.get(() -> loadWords());
+}
+```
+
+| Method | Does |
+| --- | --- |
+| `get(make)` | answers the value, running `make` to make it if there is none yet |
+| `getOrTry(make)` | the same for a `make` that answers a `Result`: an `Err` is answered, and leaves no value |
+| `getOrNull()` | answers the value, or null if there is none yet, without waiting |
+| `isInitialized()` | whether the value has been made, which tells a made null from no value |
+
+Threads that ask while another runs its `make` wait for it, and then share its value; once the value is made, asking takes
+no lock. A `make` that throws leaves no value, so the next call runs its own. A `make` that asks the same `Once` for its
+value, which it has yet to make, throws. Two values whose `make` functions ask for each other can deadlock when
+two threads start from different ends: make one of them without the other.
+
+`Once` guards the making, not the value. Give it a type that does not change, such as a `ReadonlyArray`, a struct or a class
+with only `final` fields, and a value that changes to a `Guarded`. The lint rule `shared-mutable-static` accepts a
+`static final` `Once<T>` when `T` is immutable, and reports it for what `T` holds otherwise ([Linting](../learn/linting.md)).
 
 ## Thread-local values
 

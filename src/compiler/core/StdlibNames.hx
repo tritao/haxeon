@@ -406,6 +406,9 @@ class StdlibNames {
 	public static inline final ASYNC_TASK = "std.async.AsyncTask";
 	public static inline final OUTCOME = "std.async.Outcome";
 
+	/** A value made at most once, which the lint of shared statics judges by the value's type (`TypedSharedMutableStatics`). */
+	public static inline final THREAD_ONCE = "std.thread.Once";
+
 	/** The module the compiler rewrites with each compile's code identities. */
 	public static inline final CODE_IDENTITY_TABLE = "std.build.CodeIdentityTable";
 
@@ -725,6 +728,7 @@ class StdlibNames {
 		FUTURE_STATE,
 		ASYNC_TASK,
 		OUTCOME,
+		THREAD_ONCE,
 		CODE_IDENTITY_TABLE,
 		WASM_HOST_ERROR,
 		WASM_UNCAUGHT,

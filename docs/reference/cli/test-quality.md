@@ -141,8 +141,8 @@ colon: a test whose subject is the `function` form keeps it that way.
 
 These five `default` rules read syntax only and run when no `[lint]` section overrides them.
 
-The opt-in rule `shared-mutable-static` reads syntax too, but runs only when
-`--only shared-mutable-static` names it: it is for code a process runs job after
+The opt-in rule `shared-mutable-static` reads the types of statics, and runs only when
+`--only shared-mutable-static` or `[lint]` `enable` names it: it is for code a process runs job after
 job, or on several threads at once, such as a server or a compiler, where whatever a
 static holds outlives the job that put it there.
 
@@ -155,13 +155,15 @@ src/Cache.hx:4: static var hits can keep state from one job for the next: move i
 ```
 
 It names each static that can change: a `static var` (or a module-level `var`)
-with storage, and a `static final` (or module-level `final`) that starts as an
-empty collection (`[]`) or a new container (`new Map()`, `new StringBuf()`, a
-`Mutex`). An `inline` constant, a `final` holding a constant table or another
-object, a property without storage (`(get, never)`), and a `final` declared
-read-only (`ReadOnlyArray`, `ReadOnlyMap`), which its owners share and cannot
-write into, are not named. A static that is shared by design says why in its
-metadata, and is then not named either:
+with storage, and a `static final` (or module-level `final`) whose type holds
+something that can change: a collection or buffer (`Array`, `Map`, `StringBuf`), a
+`Mutex`, or an object with a `var` field, itself or through its fields. An `inline`
+constant, an object with only `final` fields of such types, a property without storage
+(`(get, never)`), and a `final` declared read-only (`ReadonlyArray`, `ReadonlyMap`),
+which its owners share and cannot write into, are not named. Nor is a
+`std.thread.Once<T>` whose `T` cannot change, which makes its value when it is first
+needed ([Threads](../THREADS.md#values-made-once)). A static that is shared by design
+says why in its metadata, and is then not named either:
 
 ```haxe
 @:processWide("interned names, which never change once added")

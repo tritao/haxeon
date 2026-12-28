@@ -251,6 +251,31 @@ missing quantity
   `std.thread.Mutex` instance receivers with no matching `<receiver>.release()` call in the same function or lambda
   body (including inside `defer`). Calls on `std.thread.Semaphore`, custom classes, or static `Foo.acquire()` helpers
   are not flagged.
+- **`shared-mutable-static`**: reports each static, and each module-level `var` or `final`, that can keep state from one job
+  for the next: a `var`, and a `final` whose type holds something that can change, such as an `Array`, a `Mutex` or a class
+  with a `var` field. Types that cannot change are left alone: a `ReadonlyArray` or `ReadonlyMap` of them, a struct or a
+  class with only `final` fields. A static that is shared by design says why, with `@:processWide("reason")` or
+  `@:threadScoped("reason")`.
+
+  For an immutable static that is too costly to make at startup, hold a `std.thread.Once<T>` rather than a nullable `var`.
+  It makes the value once, even when several threads ask for it first, so the rule looks only at `T`: `Once<Config>` needs
+  no annotation here, where `Once<Array<String>>` would be reported.
+
+  ```haxe
+  class Config {
+  	public function new(public final name:String, public final words:ReadonlyArray<String>) {}
+  }
+
+  class Settings {
+  	static final CONFIG = Once<Config>();
+
+  	public static function config():Config
+  		return CONFIG.get(() -> loadConfig());
+  	// ...
+  }
+  ```
+
+  See [Threads](../reference/THREADS.md#values-made-once) for what `Once` does when making the value fails.
 - **`no-compat`**, **`split-packages`**, **`manifest-policy`**, **`unused-dependencies`** and **`undeclared-dependencies`** (`--only RULE --workspace FILE [--layering FILE]`): check
   the manifests and packages of a workspace against the policies in its `[lint]` section. `unused-dependencies` reports
   declared path dependencies that no `.hx` file in a unit references (skipping units or dependencies with no `.hx` files

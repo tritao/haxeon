@@ -16,6 +16,7 @@ import sys.io.File;
  * mutable state (`var` fields, mutable containers, mutable structs, or mutable enum payloads). It leaves constants,
  * immutable classes/structs/enums, read-only collections of immutable elements, stateless singletons, properties without
  * storage, fields, locals, declarations with a reason, and files that turn the rule off, reporting each finding once.
+ * A `std.thread.Once<T>` is judged by `T` alone: left when `T` is immutable, and named for what `T` holds when it is not.
  */
 class LintSharedMutableStaticMain {
 	static function main():Void {
@@ -139,6 +140,7 @@ class LintSharedMutableStaticMain {
 				'import std.collections.ReadonlyArray;',
 				'import std.collections.ReadonlyMap;',
 				'import std.collections.Set;',
+				'import std.thread.Once;',
 				'',
 				'class MutableBox {',
 				'	public var count:Int = 0;',
@@ -274,8 +276,24 @@ class LintSharedMutableStaticMain {
 				'	}',
 				'}',
 				'',
+				'class LazyTags {',
+				'	public final tags = Once<Array<String>>();',
+				'	public function new() {}',
+				'}',
+				'',
+				'class LazyOrigin {',
+				'	public final origin = Once<Point>();',
+				'	public function new() {}',
+				'}',
+				'',
+				'class Lazy<T> {',
+				'	public final value = Once<T>();',
+				'	public function new() {}',
+				'}',
+				'',
 				'final modRegistry = Registry();',
 				'final modKey = Key("ok", x -> x + 1);',
+				'final modOnce = Once<ReadonlyArray<String>>();',
 				'',
 				'class Cases {',
 				'	static final badBox = MutableBox();',
@@ -295,6 +313,16 @@ class LintSharedMutableStaticMain {
 				'	static final dedupMap = Map<String, Int>();',
 				'	static var dedupVar = 0;',
 				'	@:processWide("") static final badEmptyReason = Registry();',
+				'	static final badOnceArray = new Once<Array<Int>>();',
+				'	static final badOnceBox = new Once<MutableBox>();',
+				'	static final badOnceDeclared:Once<Registry> = Once();',
+				'	static final badOnceStruct = Once<MutablePoint>();',
+				'	static final badOnceNullable = Once<Null<MutableBox>>();',
+				'	static final badOnceElement = Once<ReadonlyArray<MutableBox>>();',
+				'	static final badOnceNested = Once<Once<Set<Int>>>();',
+				'	static final badOnceField = LazyTags();',
+				'	static final badOnceGeneric = Lazy<Array<Int>>();',
+				'	static var badOnceVar = Once<Int>();',
 				'',
 				'	static final okKey = Key("k", x -> x * 2);',
 				'	static final okGenericKey = GenericKey<Int>("n", raw -> raw is Int ? cast raw : null);',
@@ -306,6 +334,15 @@ class LintSharedMutableStaticMain {
 				'	static final okImmNode = ImmutableNode(1, ImmutableNode(2));',
 				'	static final okProvider:Provider = StatelessProvider();',
 				'	static final okGeneric:Holder<Int> = Holder(42);',
+				'	static final okOnceReadonly = new Once<ReadonlyArray<Int>>();',
+				'	static final okOnceStruct = new Once<Point>();',
+				'	static final okOnceClass = new Once<Key>();',
+				'	static final okOnceDeclared:Once<ReadonlyMap<String, Int>> = Once();',
+				'	static final okOnceScalar = Once<Int>();',
+				'	static final okOnceNullable = Once<Null<Color>>();',
+				'	static final okOnceNested = Once<Once<String>>();',
+				'	static final okOnceField = LazyOrigin();',
+				'	static final okOnceGeneric = Lazy<Float>();',
 				'	static inline final OK_INLINE = 7;',
 				'	@:processWide("shared registry by design") static final okProcessWide = Registry();',
 				'	@:threadScoped("cleared per job") static final okThreadScoped = MutableBox();',
@@ -314,6 +351,7 @@ class LintSharedMutableStaticMain {
 				'function main():Void {',
 				'	_ = modRegistry;',
 				'	_ = modKey;',
+				'	_ = modOnce;',
 				'}',
 				''
 			].join("\n"));
@@ -343,6 +381,7 @@ class LintSharedMutableStaticMain {
 				'package clean;',
 				'',
 				'import std.collections.ReadonlyArray;',
+				'import std.thread.Once;',
 				'',
 				'struct Vec2 {',
 				'	public final x:Float;',
@@ -362,6 +401,8 @@ class LintSharedMutableStaticMain {
 				'	static final ORIGIN = Vec2(0.0, 0.0);',
 				'	static final KEY = PureKey("id", n -> n);',
 				'	static final NAMES:ReadonlyArray<String> = ["a", "b"];',
+				'	static final TABLE = new Once<ReadonlyArray<Int>>();',
+				'	static final CENTER = new Once<Vec2>();',
 				'}',
 				'',
 				'function main():Void {}',
@@ -386,11 +427,26 @@ class LintSharedMutableStaticMain {
 				"dedupEmptyArray",
 				"dedupMap",
 				"dedupVar",
-				"badEmptyReason"
+				"badEmptyReason",
+				"badOnceArray",
+				"badOnceBox",
+				"badOnceDeclared",
+				"badOnceStruct",
+				"badOnceNullable",
+				"badOnceElement",
+				"badOnceNested",
+				"badOnceField",
+				"badOnceGeneric",
+				"badOnceVar"
 			];
 
 			var report = TypedLint.find("shared-mutable-static", [mainPath, offPath], "/");
 			assertTypedFindings("TypedLint.find", mainPath, report, expectedNames);
+			// The reason is what the value holds, never the lock, flag or slot `Once` makes it with.
+			expectReason(report, "badOnceArray", "(Array)");
+			expectReason(report, "badOnceBox", '(mutable field "count" on MutableBox)');
+			expectReason(report, "badOnceNested", "(Set)");
+			expectReason(report, "badOnceField", "(Array)");
 
 			var wsReport = TypedLint.findWorkspace("shared-mutable-static", Path.join([base, "demo.workspace.toml"]),
 				[], base, "stdlib");
@@ -441,6 +497,16 @@ class LintSharedMutableStaticMain {
 			actualNames.push(name);
 		}
 		expect(actualNames, expectedNames);
+	}
+
+	static function expectReason(report:TypedLint.TypedLintReport, name:String, reason:String):Void {
+		for (line in report.lines)
+			if (line.indexOf('static final $name ') >= 0) {
+				if (line.indexOf('holds mutable state $reason ') < 0)
+					throw new Exception('expected "$name" to be reported for $reason, got: $line');
+				return;
+			}
+		throw new Exception('"$name" was not reported');
 	}
 
 	static function extractStaticName(message:String):String {

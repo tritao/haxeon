@@ -36,7 +36,7 @@ description: Work on Haxeon .hx code, haxeon.toml/haxeon.json projects, Immix GC
 - **Web:** set app and dependency `platforms` to include `"web"`, not `"wasm32"` or `"wasm"`. Gate unsupported providers here, before typing. Use pre-generated HXI; check with `--profile=portable-abi32`.
 - `haxeon build --target wasm-gc` or `--target wasm32`, not `run`. Serve `build/web/<target>/` over HTTP for apps. Export with `@:expose` or list names in an ejected runner's `web/exports.txt`.
 - `haxeon test --target wasm32 -- --filter NAME` runs under Node; both Wasm targets accept only `--filter`/`-f` after `--`. Development web apps/tests get compiler flag `--wasm-host-stacks` automatically.
-- **Wasm limits:** files are in memory, `Watcher.open()` reports unsupported, array `reserve` is ignored. Guard imports and calls to `Thread`, `ThreadLocal`, processes, `FileLock`, sockets, `SecureRandom` and dynamic libraries with `#if !wasm`. Locks, `Guarded` and `Channel` compile single-threaded.
+- **Wasm limits:** files are in memory, `Watcher.open()` reports unsupported, array `reserve` is ignored. Guard imports and calls to `Thread`, `ThreadLocal`, processes, `FileLock`, sockets, `SecureRandom` and dynamic libraries with `#if !wasm`. Locks, `Guarded`, `Once` and `Channel` compile single-threaded.
 - Share with stock Haxe via `#if haxeon`; run both compilers. For platform-specific declarations use `@:only(hl)` or another backend name.
 
 ## APIs and construction
@@ -156,6 +156,7 @@ function readUnder(dir:Path, name:Path):Result<String, FileError> {
   - `future.cancel()` only requests via `promise.setControls(...)`. `promise.cancel()` settles as Cancelled. `future.stopObserving()` settles as Stopped without cancelling work.
 - `std.thread.Thread.spawn("index.scan", () -> scan())`; `.join()` returns or rethrows. `Channel<T>` capacity 0 is unbounded. On the owner tick prefer `trySend`/`tryReceive` and handle Results.
   - `Guarded<T>`: `with(fn)` for values, `withVoid(fn)` for mutations, `tryWith(fn)` to avoid blocking, `replace(next)` to swap.
+  - Lazy immutable statics: `static final CONFIG = Once<Config>();` read by `CONFIG.get(() -> load())` (`getOrTry` for a `Result`). A throw or `Err` leaves it unmade. Lint `shared-mutable-static` judges `Once<T>` by `T`.
   - Mark callback parameters `@:parallel` to check captures and transitive static access. Snapshot captured maps **before** entering (`keyArray()`/`valueArray()`); walking them inside fails. Write disjoint `out[i]` slots. `@:threadSafe` asserts safety without synchronizing; `spawn` alone doesn't check.
 - `std.events.EventEmitter<T>`: expose `.event`, emit synchronously with `.emit(v)`, dispose the connection from `.connect(handler)`.
 - `std.reactive`: use `Signal<T>.value`, lazy `Derived` or a class implementing prelude `Observable` (`@:unobservable` for caches). Replace tracked structs whole. Use `ReactiveRuntime.withoutTracking(fn)` for incidental reads.

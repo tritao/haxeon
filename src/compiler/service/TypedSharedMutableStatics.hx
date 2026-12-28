@@ -5,12 +5,15 @@ import compiler.Compiler.AnalysisResult;
 import compiler.compilation.ModuleFunctionEdges;
 import compiler.core.QualifiedName;
 import compiler.core.Source.SourceSpan;
+import compiler.core.StdlibNames;
 import compiler.syntax.Ast.AstAbstract;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstEnum;
+import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstField;
 import compiler.syntax.Ast.AstFieldAccess;
 import compiler.syntax.Ast.AstMetadata;
+import compiler.syntax.Ast.AstType;
 import compiler.types.DeclarationIndex;
 import compiler.types.Type.AnonymousField;
 import compiler.types.Type.CompilerType;
@@ -44,7 +47,8 @@ typedef TypedSharedMutableStatic = {
  * module-level `final`) declarations whose resolved type (or concrete initializer type when declared as an interface,
  * superclass, or `Dynamic`/`Any`) transitively holds mutable state (`var` fields, mutable containers, mutable buffers,
  * reactive signals, native handles, or synchronization primitives), unless annotated with `@:processWide("reason")`,
- * `@:threadScoped("reason")`, `@:noWarning`, or `inline`.
+ * `@:threadScoped("reason")`, `@:noWarning`, or `inline`. A write-once wrapper (`std.thread.Once<T>`) is mutable only when
+ * `T` is.
  */
 class TypedSharedMutableStatics {
 	/** Maximum type traversal depth as a safety bound against non-regular polymorphic recursion. */
@@ -97,6 +101,12 @@ class TypedSharedMutableStatics {
 		"std.thread.Monitor",
 		"runtime.ObjectMap"
 	];
+
+	/**
+	 * Classes that store a value at most once and never replace it, so that what they hold is as shareable as the value: their
+	 * mutability depends only on their type arguments, not on the lock, flag, and slot they write it with.
+	 */
+	static final WRITE_ONCE_WRAPPER_CLASSES:haxe.ds.ReadOnlyArray<String> = [StdlibNames.THREAD_ONCE];
 
 	/** Known mutable abstracts whose underlying representation may be opaque or extern. */
 	static final MUTABLE_ABSTRACTS:haxe.ds.ReadOnlyArray<String> = [
@@ -312,14 +322,8 @@ class TypedSharedMutableStatics {
 			return QualifiedName.last(name);
 		var shortName = QualifiedName.last(name);
 		if (READONLY_CONTAINER_ABSTRACTS.indexOf(name) >= 0 || READONLY_CONTAINER_ABSTRACTS.indexOf(shortName) >= 0
-			|| StringTools.startsWith(shortName, "ReadOnly") || StringTools.startsWith(shortName, "Readonly")) {
-			for (arg in arguments) {
-				var argReason = mutableReason(arg, depth + 1);
-				if (argReason != null)
-					return argReason;
-			}
-			return null;
-		}
+			|| StringTools.startsWith(shortName, "ReadOnly") || StringTools.startsWith(shortName, "Readonly"))
+			return argumentsMutableReason(arguments, depth);
 		var key = "abstract:" + name;
 		if (visiting.exists(key)) {
 			hitCycle = true;
@@ -339,6 +343,16 @@ class TypedSharedMutableStatics {
 		var result = mutableReason(rep, depth + 1);
 		visiting.remove(key);
 		return result;
+	}
+
+	/** Why a type that is only as mutable as its type arguments is mutable: the first argument that is. */
+	function argumentsMutableReason(arguments:Array<CompilerType>, depth:Int):Null<String> {
+		for (argument in arguments) {
+			var reason = mutableReason(argument, depth + 1);
+			if (reason != null)
+				return reason;
+		}
+		return null;
 	}
 
 	function anonymousMutableReason(name:String, fields:Array<AnonymousField>, depth:Int):Null<String> {
@@ -425,6 +439,8 @@ class TypedSharedMutableStatics {
 	function classMutableReason(name:String, arguments:Array<CompilerType>, depth:Int):Null<String> {
 		if (MUTABLE_CLASSES.indexOf(name) >= 0)
 			return QualifiedName.last(name);
+		if (WRITE_ONCE_WRAPPER_CLASSES.indexOf(name) >= 0)
+			return argumentsMutableReason(arguments, depth);
 		var canMemo = arguments.length == 0;
 		if (canMemo && classMemo.exists(name))
 			return classMemo.get(name);
@@ -540,15 +556,32 @@ class TypedSharedMutableStatics {
 
 	function declaredOrTypedFieldType(field:TypedField, astField:Null<AstField>,
 			subst:Null<Map<String, CompilerType>>):CompilerType {
-		if (astField != null && astField.type != null && declarations != null) {
-			var resolved = tryResolve(astField.type, astField.span, subst);
-			if (resolved != null)
-				return resolved;
+		if (astField != null && declarations != null) {
+			var written = astField.type;
+			// A generic class's typed fields have its type parameters erased, which the initializer still names.
+			if (written == null && subst != null)
+				written = constructedType(astField.initializer);
+			if (written != null) {
+				var resolved = tryResolve(written, astField.span, subst);
+				if (resolved != null)
+					return resolved;
+			}
 		}
 		return subst == null ? field.type : substituteType(field.type, subst);
 	}
 
-	function tryResolve(type:compiler.syntax.Ast.AstType, span:SourceSpan,
+	/** The type `new Type<T>()` or `Type<T>()` writes, or null for any other initializer. */
+	static function constructedType(initializer:Null<AstExpression>):Null<AstType> {
+		if (initializer == null)
+			return null;
+		return switch initializer {
+			case NewGeneric(name, typeArguments, _, _), GenericCall(Call(name, _, _, _), typeArguments, _):
+				AppliedType(name, typeArguments);
+			default: null;
+		};
+	}
+
+	function tryResolve(type:AstType, span:SourceSpan,
 			subst:Null<Map<String, CompilerType>>):Null<CompilerType> {
 		var index = declarations;
 		if (index == null)

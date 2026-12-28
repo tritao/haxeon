@@ -202,7 +202,7 @@ class IrNoGcAudit extends IrFunctionPass {
 
 	/** The number, as the source names it, that the method call `row` returns or is given as a `Null` that needs a box, or null. */
 	static function boxedNumber(body:IrBody, row:Int):Null<String> {
-		var number = body.output(row) < 0 ? null : numberName(body.valueType(body.output(row)));
+		var number = body.output(row).exists() ? numberName(body.valueType(body.output(row))) : null;
 		for (index in 1...body.operandCount(row))
 			if (number == null) {
 				var passed = body.operand(row, index), made = body.definingRow(passed);
