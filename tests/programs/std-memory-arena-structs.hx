@@ -89,6 +89,44 @@ struct Particle {
 	}
 }
 
+/** A struct of any two flat values, laid out for the ones it is given. */
+struct Both<A, B> {
+	public var a:A;
+	public var b:B;
+
+	@:noGc public function new(a:A, b:B) {
+		this.a = a;
+		this.b = b;
+	}
+}
+
+/** A struct that holds a generic one, laid out as the others are. */
+@:portable struct Labelled {
+	public var both:Both<UInt8, Int>;
+	public var label:UInt8;
+
+	public function new(both:Both<UInt8, Int>, label:UInt8) {
+		this.both = both;
+		this.label = label;
+	}
+}
+
+/** Portable whatever it is given, as its bound says. */
+@:portable struct Tagged<T:Portable> {
+	public var tag:UInt8;
+	public var value:T;
+
+	public function new(tag:UInt8, value:T) {
+		this.tag = tag;
+		this.value = value;
+	}
+}
+
+enum abstract Code(Int) {
+	var One = 1;
+	var Three = 3;
+}
+
 function sample():Mixed
 	return new Mixed(true, -128, -1234567890123, 1.5, -2.25, new Pair16(-32768, 255), 0x7FFFFFFF, 65535, 0xFFFFFFFF,
 		0x8000000000000001, new Meters(12.5));
@@ -272,6 +310,51 @@ function generic():Int {
 	return 0;
 }
 
+/** `value` tagged, as bytes: the layout is that of the instance the generic function is made for. */
+function tagged<T:Portable>(value:T):Bytes {
+	var bytes = Bytes.alloc(Bytes.sizeOf<Tagged<T>>());
+	bytes.setStruct<Tagged<T>>(0, new Tagged<T>(7, value));
+	return bytes;
+}
+
+/** Generic structs in an arena, in a function that allocates nothing. */
+@:noGc function fill(arena:Arena, from:Int):Float {
+	var pairs = arena.alloc<Both<Int, Float>>(4), total = 0.0;
+	for (index in 0...4)
+		pairs.set(index, new Both<Int, Float>(from + index, 0.5));
+	for (index in 0...4) {
+		var pair = pairs.get(index);
+		total += pair.a + pair.b;
+	}
+	return total;
+}
+
+/** A generic struct of flat arguments is flat: each instance has its size, alignment and offsets. */
+function genericStructs():Int {
+	if (Bytes.sizeOf<Both<Int, Float>>() != 16 || Bytes.sizeOf<Both<UInt8, UInt16>>() != 4
+		|| Bytes.alignOf<Both<UInt8, Int64>>() != 8 || Bytes.sizeOf<Both<Particle, UInt8>>() != 16
+		|| Bytes.sizeOf<Both<Both<UInt8, Int>, UInt8>>() != 12 || Bytes.sizeOf<Tagged<Pair16>>() != 6)
+		return 71;
+	var bytes = Bytes.alloc(12);
+	bytes.setStruct(0, new Both<Both<UInt8, Int>, Code>(new Both<UInt8, Int>(200, -5), Code.Three));
+	var read = bytes.getStruct<Both<Both<UInt8, Int>, Code>>(0);
+	if (bytes.get(0) != 200 || bytes.getInt32(4) != -5 || bytes.getInt32(8) != 3 || read.a.a != 200 || read.a.b != -5
+		|| read.b != Code.Three)
+		return 72;
+	var wrapped = tagged(new Pair16(-3, 9));
+	if (wrapped.length != 6 || wrapped.get(0) != 7 || wrapped.getStruct<Tagged<Pair16>>(0).value.wide != -3
+		|| tagged(1.5).getStruct<Tagged<Float>>(0).value != 1.5)
+		return 73;
+	bytes.setStruct(0, new Labelled(new Both<UInt8, Int>(1, 70000), 2));
+	if (Bytes.sizeOf<Labelled>() != 12 || bytes.getInt32(4) != 70000 || bytes.get(8) != 2
+		|| bytes.getStruct<Labelled>(0).both.b != 70000)
+		return 75;
+	var arena = new Arena(1024);
+	if (fill(arena, 10) != 48.0 || arena.usedBytes() != 64)
+		return 74;
+	return 0;
+}
+
 /** One frame of a loop: particles allocated, moved and summed, as a game keeps its scratch state. */
 function frame(arena:Arena, round:Int):Float {
 	var particles = arena.alloc<Particle>(64);
@@ -306,7 +389,7 @@ function steadyState():Int {
 }
 
 function main():Int {
-	for (check in [layouts, roundTrips, bounds, slices, scopes, generic, steadyState]) {
+	for (check in [layouts, roundTrips, bounds, slices, scopes, generic, genericStructs, steadyState]) {
 		var failure = check();
 		if (failure != 0)
 			return failure;

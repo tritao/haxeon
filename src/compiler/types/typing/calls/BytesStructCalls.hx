@@ -22,12 +22,19 @@ import compiler.types.typing.BodyTyping;
 import compiler.types.typing.TypeRepresentation;
 import compiler.types.typing.TypingSession;
 
+/** The size and alignment of a flat struct in `Bytes`, and where each of its stored fields lies. */
+private typedef FlatStructLayout = {
+	final size:Int;
+	final align:Int;
+	final fields:Array<{name:String, type:CompilerType, offset:Int}>;
+}
+
 /**
  * A flat value in `Bytes` (`CallResolver`): `Bytes.sizeOf<T>()` and `Bytes.alignOf<T>()`, its layout's size and alignment,
  * and `bytes.getStruct<T>(pos)` and `bytes.setStruct<T>(pos, value)`, which check the value's range once and then read or
  * write each field at its offset with the Bytes methods, little-endian, a nested struct's fields in place. A flat value is
- * a number, a Bool, a non-generic struct whose fields are all flat, or an abstract of one: nothing a collector traces, and
- * the same layout on every target. For a type parameter the elaboration pass makes the operation for the type it stands
+ * a number, a Bool, a struct whose fields are all flat, for its type arguments when it is generic, or an abstract of one:
+ * nothing a collector traces, and the same layout on every target. For a type parameter the elaboration pass makes the operation for the type it stands
  * for (`operation`), so the code is plain field and Bytes code on every backend.
  */
 class BytesStructCalls {
@@ -148,11 +155,46 @@ class BytesStructCalls {
 			fail(DiagnosticCode.TYPE_CONSTRAINT,
 				'Bytes.$name needs a flat type (a number, a Bool or a struct of them), and $shown is not one: field "${unsupported.path}" ${unsupported.reason}',
 				span);
-		var layout = session.nativeLayoutsByName.get(declaration.name);
-		if (layout == null)
-			throw new InternalError('Flat struct "${declaration.name}" has no layout');
-		return {size: layout.size, align: layout.alignment};
+		var layout = structLayout(held, declaration);
+		return {size: layout.size, align: layout.align};
 	}
+
+	/**
+	 * The layout of the flat struct `type`, an instance of `declaration`, and its stored fields with their types and offsets. A
+	 * generic struct, or one that holds one, has no native layout: its own is worked out by the rule those follow, each field at
+	 * the next multiple of its alignment, and the size a multiple of the largest.
+	 */
+	function structLayout(type:CompilerType, declaration:compiler.syntax.Ast.AstClass):FlatStructLayout {
+		var fields = storedFields(type, declaration);
+		var native = declaration.typeParameters.length == 0 ? session.nativeLayoutsByName.get(declaration.name) : null;
+		if (native != null)
+			return {
+				size: native.size,
+				align: native.alignment,
+				fields: [for (field in fields)
+					{name: field.name, type: field.type, offset: fieldOffset(native, declaration.name, field.name)}]
+			};
+		var size = 0, align = 1, placed:Array<{name:String, type:CompilerType, offset:Int}> = [];
+		for (field in fields) {
+			var held = stored(field.type),
+				scalar = scalarKind(held),
+				nested = structDeclaration(held),
+				part = if (scalar != null) {size: scalar.size, align: scalar.size}
+					else if (nested != null) {
+						var layout = structLayout(held, nested);
+						{size: layout.size, align: layout.align};
+					} else throw new InternalError('Flat struct field "${field.name}" has no layout');
+			size = roundUp(size, part.align);
+			placed.push({name: field.name, type: field.type, offset: size});
+			size += part.size;
+			if (part.align > align)
+				align = part.align;
+		}
+		return {size: fields.length == 0 ? 1 : roundUp(size, align), align: align, fields: placed};
+	}
+
+	static inline function roundUp(size:Int, align:Int):Int
+		return Std.int((size + align - 1) / align) * align;
 
 	/** What an abstract `type` holds, through every abstract; another type itself. */
 	static function stored(type:CompilerType):CompilerType
@@ -161,10 +203,10 @@ class BytesStructCalls {
 			default: type;
 		};
 
-	/** The declaration of `type` when it is a non-generic struct, else null. */
+	/** The declaration of `type` when it is a struct, else null. */
 	function structDeclaration(type:CompilerType):Null<compiler.syntax.Ast.AstClass>
 		return switch type {
-			case TInstance(NominalKind.Class, id, []) if (session.relations.isStruct(type)):
+			case TInstance(NominalKind.Class, id, _) if (session.relations.isStruct(type)):
 				session.classDecls.getById(id.symbol);
 			default: null;
 		};
@@ -172,8 +214,7 @@ class BytesStructCalls {
 	/** What `type`, which is not flat, is instead, for the diagnostics. */
 	function kind(type:CompilerType):String
 		return switch type {
-			case TInstance(NominalKind.Class, _, arguments) if (session.relations.isStruct(type)):
-				arguments.length > 0 ? "a generic struct, which has no fixed layout" : "a struct";
+			case TInstance(NominalKind.Class, _, _) if (session.relations.isStruct(type)): "a struct";
 			case TInstance(NominalKind.Class, _, _): "a class, whose values are references";
 			case TInstance(NominalKind.Enum, _, _): "an enum";
 			case TNullable(_): "nullable, so a reference";
@@ -189,29 +230,38 @@ class BytesStructCalls {
 	 */
 	function unsupportedField(type:CompilerType, path:String, visiting:Array<String>):Null<{path:String,
 		reason:String}> {
-		var declaration = structDeclaration(type);
-		if (declaration == null || visiting.indexOf(declaration.name) >= 0)
+		var declaration = structDeclaration(type), key = SemanticSignature.type(type);
+		if (declaration == null || visiting.indexOf(key) >= 0)
 			return {path: path, reason: "contains itself"};
-		for (field in storedFields(declaration)) {
+		for (field in storedFields(type, declaration)) {
 			var fieldPath = path + "." + field.name,
 				fieldType = stored(field.type);
 			if (scalarKind(fieldType) != null)
 				continue;
 			if (structDeclaration(fieldType) == null)
 				return {path: fieldPath, reason: 'is ${SemanticSignature.display(field.type)}, ${kind(fieldType)}'};
-			var nested = unsupportedField(fieldType, fieldPath, visiting.concat([declaration.name]));
+			var nested = unsupportedField(fieldType, fieldPath, visiting.concat([key]));
 			if (nested != null)
 				return nested;
 		}
 		return null;
 	}
 
-	/** The stored fields of the struct `declaration`, with their types. */
-	function storedFields(declaration:compiler.syntax.Ast.AstClass):Array<{name:String, type:CompilerType}>
+	/** The stored fields of the struct `type`, an instance of `declaration`, with their types. */
+	function storedFields(type:CompilerType,
+			declaration:compiler.syntax.Ast.AstClass):Array<{
+				name:String,
+				type:CompilerType
+			}>
 		return [
 			for (field in declaration.fields)
 				if (!field.isStatic && StructProperties.hasStorage(field))
-				{name: field.name, type: session.declarations.types.fieldType(declaration.name, field)}
+				{
+					name: field.name,
+					type: declaration.typeParameters.length == 0
+						? session.declarations.types.fieldType(declaration.name, field)
+						: session.representation.resolveField(type, field.name, field.span).semantic
+				}
 		];
 
 	/**
@@ -304,12 +354,11 @@ class BytesStructCalls {
 		var declaration = structDeclaration(type);
 		if (declaration == null)
 			throw new InternalError('Bytes struct read of a type that is no flat struct: $type');
-		var layout = session.nativeLayoutsByName.get(declaration.name),
-			madeId = bindId(b, "made", b.emitNewIds(declaration.name, false, 0, 0, type, span));
-		for (field in storedFields(declaration))
+		var madeId = bindId(b, "made", b.emitNewIds(declaration.name, false, 0, 0, type, span));
+		for (field in structLayout(type, declaration).fields)
 			b.pushStmt(b.emitFieldAssignId(madeId, field.name,
-				readId(b, field.type, bytesId, positionId, offset + fieldOffset(layout, declaration.name, field.name),
-				span), span));
+				session.representation.storedFieldId(b, type, field.name,
+				readId(b, field.type, bytesId, positionId, offset + field.offset, span), span), span));
 		return madeId;
 	}
 
@@ -341,18 +390,19 @@ class BytesStructCalls {
 		var declaration = structDeclaration(type);
 		if (declaration == null)
 			throw new InternalError('Bytes struct write of a type that is no flat struct: $type');
-		var layout = session.nativeLayoutsByName.get(declaration.name);
-		for (field in storedFields(declaration))
-			writeId(b, field.type, b.emitField(valueId, field.name, field.type, span), bytesId, positionId,
-				offset + fieldOffset(layout, declaration.name, field.name), span);
+		for (field in structLayout(type, declaration).fields) {
+			var physical = session.representation.resolveField(type, field.name, span).physical;
+			writeId(b, field.type,
+				session.representation.boundaryCastId(b, b.emitField(valueId, field.name, physical, span), field.type),
+				bytesId, positionId, offset + field.offset, span);
+		}
 	}
 
-	static function fieldOffset(layout:Null<compiler.types.TypedAst.TypedNativeLayout>, structName:String,
+	static function fieldOffset(layout:compiler.types.TypedAst.TypedNativeLayout, structName:String,
 			field:String):Int {
-		if (layout != null)
-			for (candidate in layout.fields)
-				if (candidate.name == field)
-					return candidate.offset;
+		for (candidate in layout.fields)
+			if (candidate.name == field)
+				return candidate.offset;
 		throw new InternalError('Flat struct "$structName" has no layout for field "$field"');
 	}
 

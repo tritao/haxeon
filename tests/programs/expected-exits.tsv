@@ -935,6 +935,7 @@ std-memory-arena-system	42
 no-gc-island	42
 unboxed-null-defaults	42
 unboxed-result-structs	42
+struct-generic-nested-zero-alloc	42
 generic-null-comparison	42
 hex-literal-contexts	42
 jit-tracked-phi-renaming	42

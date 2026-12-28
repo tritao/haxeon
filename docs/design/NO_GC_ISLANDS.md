@@ -133,10 +133,10 @@ What it reports in practice:
 - A live build, which `haxeon run --watch` makes: a call through an interface or of an overridden method passes and returns its nullable
   numbers in boxes, so that a reload may replace the class (ADR 0023). **Accepted, and boxes there only.** A plain build of the same
   program makes none.
-- A struct that holds another struct is boxed where it is passed to a function that is not inlined. `StringView` was a struct of a
-  `BytesView` first, and made 30 boxes for each small text parsed; with a `BytesView`'s three fields of its own it makes none.
 - `--no-inline`, a debugging switch, boxes in more places.
 - Wasm, both targets.
+
+A struct that holds another, at any depth, and a generic struct of numbers or structs (`Pair<Vec2, Int64>`, `Box<Box<Vec2>>`) cross a call that is not inlined, and come back from it, as their fields, also as `Null` of one (`tests/programs/struct-generic-nested-zero-alloc.hx` holds that at 0 objects and 0 bytes).
 
 The audit knows the operations of the compiler's IR and the runtime's natives. A function declared `@:noGc` on an `extern` is still a promise. A
 test counts, as `tests/programs/no-gc-island.hx` and `tests/programs/unboxed-result-structs.hx` do:
@@ -149,8 +149,9 @@ if (Collector.allocations() != before) ...
 
 The guarantee was measured on HashLink, in the VM and as native code. On Wasm the same rules are checked, and
 `tests/compiler/DispatchDefaultArgumentsMain.hx` counts no allocation there, on wasm32 and Wasm GC, for nullable numbers and structs in
-loops, calls, defaults, struct methods and interface calls. One shape is known to box on Wasm alone: a method with a default that returns a
-`Null<Struct>`, called on a struct in a class's field, one or two boxes for each call.
+loops, calls, defaults, struct methods and interface calls, nor for generic and nested structs in calls. One shape is known to box on
+Wasm alone: a method with a default that returns a nullable *number* (`Null<Float>`), called on a struct in a class's field, one or two boxes
+for each call. One that returns a `Null<Struct>` makes none.
 
 ## 5. Cost
 

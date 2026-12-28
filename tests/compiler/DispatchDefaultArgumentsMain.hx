@@ -15,12 +15,21 @@ class DispatchDefaultArgumentsMain {
 	/** The same census of nullable scalars and structs, through loops, calls, defaults and a struct's own methods. */
 	static final NULLABLES = "tests/fixtures/unboxed-null-defaults/Main.hx";
 
+	/** The census of generic and nested structs, crossing calls that are not inlined. */
+	static final STRUCTS = "tests/programs/struct-generic-nested-zero-alloc.hx";
+
 	static function main():Void {
-		var source = File.getContent(FIXTURE), nullables = File.getContent(NULLABLES);
+		var source = File.getContent(FIXTURE),
+			nullables = File.getContent(NULLABLES),
+			// The programs run here have no host to print to.
+			structs = StringTools.replace(File.getContent(STRUCTS), "	println(", "	var unprinted = (");
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlining in [false, true]) {
 				check(source, target, inlining);
 				check(nullables, target, inlining);
+				// HashLink's own count is the program's, which `--no-inline` makes a box in (docs/design/NO_GC_ISLANDS.md).
+				if (target != "hl" || inlining)
+					check(structs, target, inlining);
 			}
 		checkIncremental(source);
 		Sys.println("PASS: calls of a method with value defaults pass explicit arguments unboxed, and dispatch again once overridden");

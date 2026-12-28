@@ -171,7 +171,7 @@ class ExpressionNativeDescriptorTyper {
 	/** Descriptors for every source struct and legacy C record in this typed program. */
 	static function nativeTypeDescriptors(typer:ExpressionTyper):Array<NativeTypeDescriptorData> {
 		var session = typer.session;
-		// A generic struct has no native layout to describe: its type parameters' fields hold references.
+		// A generic struct has no native layout to describe: it has one for each instantiation.
 		var names = [
 			for (name in session.classDecls.withoutReads().keys())
 				if (isStructDeclaration(session.classDecls.get(name))
@@ -723,7 +723,7 @@ class ExpressionNativeDescriptorTyper {
 			name = id == null ? null : id.name,
 			recursive = name != null && visiting.indexOf(name) >= 0,
 			facts = StructProperties.evaluate(session.declarations, type),
-			layout = facts.flat ? descriptorLayout(typer, type) : null,
+			layout = facts.native ? descriptorLayout(typer, type) : null,
 			// A generic struct is no native layout: described by its type and arguments, not its fields.
 			declaration = id == null ? null : session.classDecls.getById(id.symbol),
 			generic = declaration != null && declaration.typeParameters.length > 0,

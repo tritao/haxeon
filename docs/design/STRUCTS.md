@@ -1514,10 +1514,9 @@ headers in, and a build check reports headers that are out of date.
 - **Scalar replacement** ([inlining stage 2](INLINING_AND_VALUE_TYPES.md#plan))
   and **construct-in-place** (stage 3). Without them, every struct local on
   HashLink allocates a heap temporary. Both now run inside the inliner
-  (`IrScalarReplacement`; construct-in-place on HashLink, `8e33f0cd`), with one
-  known limit: an object whose class has a value class field is not scalar
-  replaced, which is exactly the nested case (a style holding insets and colors).
-  Lifting that limit is needed before nested structs are recommended for hot code.
+  (`IrScalarReplacement`; construct-in-place on HashLink, `8e33f0cd`), for nested
+  structs too, which make no object in calls that are not inlined either
+  (`struct-generic-nested-zero-alloc.hx`).
 - **Wasm GC representation** (stage 1b above). Without it, structs allocate more
   on Wasm GC than classes do.
 - **Live patching.** A change to a struct's layout is a structural type
@@ -1625,41 +1624,55 @@ needs a calling convention in both JITs. With styles' accessors copied in and re
 ## Generic structs
 
 A struct may have type parameters (`struct Pair<A, B>`, `struct Handler<F>`). It is a value like any other, copied on
-binding and stored inline, with one layout and one body for every instantiation: its type parameters' fields hold
-references, as an erased generic class's do (a number in one is boxed), and generic structs get no specialized owners
-(`TypeRepresentation.genericOwner`). Two rules follow from the shared layout:
+binding and stored inline, with one layout for each way its arguments are stored
+([ADR 0018](../adr/0018-small-arrays.md), decision 3):
 
-- A field of a type parameter is not an inline place. A struct held in one is changed through a local and written back
-  (`var p = pair.first; p.x = 1; pair.first = p;`); writing through it in place is rejected (E1027), as for any temporary
-  copy. So the value in such a field is only ever replaced, and copying the holder shares it safely: the copy layout
-  takes these fields at their stored type, without a nested copy.
-- Its body is typed once with its type parameters as themselves, then elaborated to the shared representation
+- **An argument the struct stores in place shapes the layout.** Where a field has the type parameter as its type, `Null` of
+  it, or an argument that another generic struct stores in place, a number, a `Bool` or a struct is held there unboxed: `Pair<Int, Float>` is an `Int` and a `Float`, `Box<Vec2>` two numbers. Abstracts share the layout of what they
+  hold.
+- **Every other argument is `Dynamic`.** A string, an object or an array is a reference whichever it is, and so is any
+  argument the struct keeps only behind one (`struct Bag<T> { var items:Array<T>; }`). `Pair<String, Int>` and
+  `Pair<Vec, Int>` for a class `Vec` are one layout and one body. That is also what code generic itself calls
+  `Pair<T, Int>` where `T` is a reference, so both name one type.
+
+`TypeRepresentation.structDecisions` decides it, and the specialized owner is made as a generic class's is
+([GENERIC_SPECIALIZATION.md](../internals/GENERIC_SPECIALIZATION.md)). No backend has a part in it: past the typer, an
+instantiation is a struct like another, and its values cross calls as their fields.
+
+- A field that holds a struct argument is an inline place: `pair.first.x = 1` writes it.
+- The body is typed once with its type parameters as themselves, then elaborated for each layout
   (GENERIC_TYPING_ONCE.md; `ProgramTyper` takes that path for every generic struct and class, ADR 0032). So a struct may
   bound its type parameters (`struct Key<T:Equatable>`): the bound holds inside the body (interface calls, constructing
   another instantiation, `==` on an `Equatable` parameter, which reaches the value's own equality) and is checked where
   the struct is instantiated, as for a class.
+- A generic function or class that holds or passes such a struct of its own type parameter is specialized for the
+  arguments that shape it.
+- **A struct cannot hold itself**, through a type argument either: `struct Bad<T> { var next:Bad<T>; }`,
+  `struct Node { var box:Box<Node>; }` and `struct Grow<T> { var next:Grow<Box<T>>; }` are E1022, with the path. `Null` does
+  not end a cycle, an `Array` or a class does. `Box<Box<Int>>` is no cycle.
 
-Generic structs have no native type descriptor: their layout is not a native one. `generic-struct-values.hx` covers
+An instantiation is `Flat` or `Portable` when its fields are for its arguments, and `@:flat` or `@:portable` on the declaration
+holds when the bounds of its type parameters prove it (`@:portable struct Tagged<T:Portable>`). `Bytes.sizeOf`, `getStruct`,
+`setStruct` and `Arena.alloc` take one, laid out by the rule of any flat struct. Generic structs have no native type
+descriptor, and neither they nor a struct holding one has a layout for native code: `sizeof`, `RawPtr` and C functions do not take
+them.
+
+`struct-generic-nested-zero-alloc.hx` counts no allocation for generic and nested structs; `generic-struct-values.hx` covers
 copies, inline fields, arrays, `Null<>`, methods returning another instantiation, presence equality over function types,
-and use inside a generic class; `generic-struct-bounds.hx` covers bounds, in annotated and inferred methods; both run on
+and use inside a generic class; `generic-struct-bounds.hx` covers bounds, in annotated and inferred methods; they run on
 HashLink, Wasm32 and Wasm GC.
 
-A generic struct that is `Equatable` has one equality, at its erased instantiation (every type argument `Dynamic`),
-as it has one layout: a comparison through `Dynamic` finds a value's equality by its runtime type alone, which all
-instantiations share, so a helper per instantiation would be used for the others' values too. Its fields of a type
-parameter compare through `Dynamic`. The program asks for that helper for every such struct it declares, since one
-nested in another (`Key<Key<Int>>`) is compared through the erased type parameter without any source comparison naming
-it. `generic-struct-equatable.hx` covers synthesized and declared equality, nesting and `Dynamic` comparisons.
+A generic struct that is `Equatable` has one equality for each layout: a comparison through `Dynamic` finds a value's
+equality by its runtime type alone, which the instantiations of a layout share, so a helper per instantiation would be used for
+the others' values too. Its fields of an erased type parameter compare through `Dynamic`. The program asks for the helper of the
+references' layout for every such struct it declares, since one nested in another is compared through the erased type
+parameter without any source comparison naming it. `generic-struct-equatable.hx` covers synthesized and declared equality,
+nesting and `Dynamic` comparisons.
 
 A type parameter that must be an object with identity is bounded `T:Reference`
 ([ADR 0013](../adr/0013-reference-bound.md)): a class, an interface extending `Reference`, or a type parameter bounded
 by one satisfies it, and `==` on such a `T` is identity. `Shared` is `struct Shared<T:Reference>`, comparing its value
 with `==`; a struct, string, function, enum or plain interface argument is rejected where it is instantiated.
-
-Limitations, each a TODO:
-
-- **Type-parameter fields are references.** A number or struct in one is boxed, one allocation per value stored. TODO:
-  specialized layouts for scalar or struct arguments, only when a profile shows the boxing.
 
 ## Open questions
 
@@ -1669,4 +1682,3 @@ Limitations, each a TODO:
   already agree with `HxiAbi` for every flat field type? If not, the compiler
   has to insert explicit padding fields when it lowers flat structs inside
   GC objects.
-- **Generic struct limits.** See the TODO list under [Generic structs](#generic-structs).

@@ -1,6 +1,6 @@
 // Generic structs (docs/design/STRUCTS.md, generic structs): a struct with type parameters is a value like any other,
-// copied on binding and stored inline, with one layout for every instantiation, its type parameters' fields held as
-// references (a number boxed).
+// copied on binding and stored inline. A number or a struct it is given is held in place, in a layout of its own; instantiations
+// whose arguments are references share one.
 struct Pair<A, B> {
 	public var first:A;
 	public var second:B;
@@ -48,6 +48,24 @@ struct Owner implements Equatable {
 	public function new(controller:Controller, vertical:Bool) {
 		this.controller = new Shared(controller);
 		this.vertical = vertical;
+	}
+}
+
+abstract Meters(Int) from Int to Int {}
+
+enum abstract Level(Int) {
+	var Low = 1;
+	var High = 3;
+}
+
+/** A struct that holds others of its kind through an array, by itself and in a generic struct. */
+struct Tree {
+	public var kids:Array<Tree>;
+	public var tagged:Array<Pair<Tree, Int>>;
+
+	public function new() {
+		kids = [];
+		tagged = [];
 	}
 }
 
@@ -102,8 +120,7 @@ function main():Int {
 	pairs[1].first = 3;
 	if (pairs[1].first != 3 || second.first != 2)
 		return 7;
-	// A struct argument is copied with its holder: the copy's point is its own. A type parameter's field holds a
-	// reference, not an inline place, so a point in it is changed through a local and written back.
+	// A struct argument is copied with its holder: the copy's point is its own, changed whole or in place.
 	var points = new Pair(new Point(1), 0);
 	var pointsCopy = points;
 	var point = pointsCopy.first;
@@ -111,6 +128,9 @@ function main():Int {
 	pointsCopy.first = point;
 	if (points.first.x != 1 || pointsCopy.first.x != 8)
 		return 8;
+	pointsCopy.first.x += 2;
+	if (points.first.x != 1 || pointsCopy.first.x != 10 || point.x != 8)
+		return 15;
 	// Presence equality over any function type.
 	var left = new Handler((n:Int) -> n + 1), right = new Handler((n:Int) -> n * 2);
 	if (left != right || left.call(41) != 42)
@@ -128,5 +148,15 @@ function main():Int {
 	var box = new Box("k");
 	if (box.item.first != "k" || box.item.second != 0)
 		return 11;
+	// An abstract of a number, and a struct of one, name the number's layout.
+	var levels = new Pair(new Pair<Int, Meters>(200, 5), Level.High), turned = levels.swapped();
+	if (levels.first.first != 200 || levels.first.second != 5 || turned.first != Level.High
+		|| turned.second.second != 5)
+		return 13;
+	var tree = new Tree();
+	tree.kids.push(new Tree());
+	tree.tagged.push(new Pair(new Tree(), 7));
+	if (tree.kids[0].kids.length != 0 || tree.tagged[0].second != 7)
+		return 14;
 	return 42;
 }

@@ -13,7 +13,8 @@ Generic structs and functions can constrain type parameters with the built-in nu
 - `Integer` — signed and unsigned integers, adding bitwise and shift operators (`&`, `|`, `^`, `<<`, `>>`, `>>>`, `~x`)
 - `Floating` — `Float` and `Float32`
 
-Generic structs like `Vec2<T:Numeric>` specialize to unboxed value layouts for each primitive type argument.
+A generic struct holds the numbers and structs it is given unboxed, with or without such a bound: `Vec2<Int>` is two `Int`s, and a
+`Pair<Cell, Float>` a `Cell` and a `Float`. A struct cannot hold itself, through a type argument either.
 
 ```haxe
 struct Cell implements Hashable {

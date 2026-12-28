@@ -23,7 +23,8 @@ class BytesStructMain {
 		rejected('Bytes.alignOf<Outer>()', "E1003", 'field "Outer.inner.items" is Array<Int>, a reference');
 		rejected('Bytes.sizeOf<Maybe>()', "E1003", 'field "Maybe.value" is Null<Int>, nullable');
 		rejected('Bytes.sizeOf<String>()', "E1003", "String is a reference");
-		rejected('Bytes.sizeOf<Pair<Int>>()', "E1003", "a generic struct, which has no fixed layout");
+		rejected('Bytes.sizeOf<Pair<String>>()', "E1003", 'field "Pair<String>.first" is String, a reference');
+		rejected('Bytes.sizeOf<Pair<Pair<Null<Int>>>>()', "E1003", 'first.first" is Null<Int>, nullable');
 		rejected('bytes.getStruct<Box>(0)', "E1003", "Box is a class, whose values are references");
 		rejected('bytes.getStruct<Dynamic>(0)', "E1003", "Dynamic is a reference");
 		rejected('bytes.setStruct(0, [1, 2])', "E1003", "Array<Int> is a reference");
@@ -77,5 +78,14 @@ class BytesStructMain {
 		var result:Int = new IrInterpreter(program).run(Frontend.functionName("main"));
 		if (result != 4 * 1000000 + 24 * 1000 + 56 * 10 + 2)
 			throw 'interpreted layouts gave $result';
+		// A generic struct has a layout for each instance: 1, padding to 4, 4; that and a byte, 9 rounded up to 12.
+		program = Frontend.compile("import std.bytes.Bytes;\n"
+			+ "struct Pair<A, B> { public var a:A; public var b:B; public function new(a:A, b:B) { this.a = a; this.b = b; } }\n"
+			+ "function size<T>():Int return Bytes.sizeOf<Pair<Pair<UInt8, T>, UInt8>>();\n"
+			+ "function main():Int return Bytes.sizeOf<Pair<UInt8, Int>>() * 10000 + size<Int>() * 100"
+			+ " + Bytes.alignOf<Pair<UInt8, Int64>>();\n");
+		result = new IrInterpreter(program).run(Frontend.functionName("main"));
+		if (result != 8 * 10000 + 12 * 100 + 8)
+			throw 'interpreted generic layouts gave $result';
 	}
 }

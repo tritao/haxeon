@@ -23,7 +23,8 @@ class ValueCopy {
 				case TNullable(element): element;
 				default: type;
 			};
-		if (stored.match(TTypeParameter(_, _)))
+		// A copy of a type parameter's value, or of a struct that holds one in place, is made for what the parameter stands for.
+		if (stored.match(TTypeParameter(_, _)) || session.representation.layoutNamesParameter(stored))
 			return b.emitParameterConversionId(valueId, Bind, type, b.exprSpanAt(valueId), b.exprStableFlowAt(valueId));
 		var layout = layoutOf(session, stored, null);
 		return layout == null ? valueId : b.emitCopyId(valueId, layout, nullable ? type : b.exprTypeAt(valueId),
@@ -49,16 +50,19 @@ class ValueCopy {
 				return null;
 		}
 		// Whether it is a value is told by its header: a unit that holds an instance of any other class reads none of its members.
-		var classes = session.declarations.classes, declaration = classes.header(name);
+		var classes = session.declarations.classes,
+			declaration = classes.header(name),
+			// A generic struct may hold another instance of itself (`Box<Box<Vec2>>`), which is no cycle.
+			key = arguments.length == 0 ? name : compiler.semantic.SemanticSignature.type(type);
 		if (declaration == null
 			|| (declaration.isStruct != true && !hasMetadata(declaration, "value"))
 			|| hasMetadata(declaration, "repr")
 			|| declaration.typeParameters.length != arguments.length
-			|| (visiting != null && visiting.indexOf(name) >= 0))
+			|| (visiting != null && visiting.indexOf(key) >= 0))
 			return null;
-		// A generic struct's type parameter field is copied at the type it is stored as, the reference it holds: whatever the
-		// argument, the value in it is only ever replaced, never changed in place (a write through it is rejected), so the
-		// copies may share it.
+		// A generic struct's field is copied at the type it is stored as. One stored in place is copied as any other. One that
+		// holds a reference, in the shared layout, is only ever replaced, never changed in place (a write through it is
+		// rejected), so the copies may share it.
 		var generic = declaration.typeParameters.length > 0;
 		var fields:Array<{name:String, type:CompilerType, nested:Null<ValueCopyLayout>}> = [];
 		for (field in classes.required(name).fields) {
@@ -71,10 +75,11 @@ class ValueCopy {
 				case TNullable(element): element;
 				default: fieldType;
 			};
-			var nested = layoutOf(session, nestedType, visiting == null ? [name] : visiting.concat([name]));
+			var nested = layoutOf(session, nestedType, visiting == null ? [key] : visiting.concat([key]));
 			fields.push({name: field.name, type: fieldType, nested: nested});
 		}
-		return {name: name, fields: fields};
+		var owner = generic ? session.representation.representedOwner(type) : null;
+		return {name: owner == null ? name : owner.name, fields: fields};
 	}
 
 	static function hasMetadata(declaration:compiler.syntax.Ast.AstClass, name:String):Bool {

@@ -742,17 +742,20 @@ class IrInlineEnumEligibility {
 			default:
 		}
 
-	function callablePayload(type:IrType):Void
+	/** `walked`: the structs being walked. One may hold itself through an array, which says nothing new the second time. */
+	function callablePayload(type:IrType, ?walked:Array<String>):Void
 		switch type {
 			case Function(_, _):
 				callableValue(type, "nominal callable payload");
 			case Nullable(inner), Array(inner), Iterator(inner):
-				callablePayload(inner);
+				callablePayload(inner, walked);
 			case Obj(nameSym): var name = nameSym.name();
 				var object = objectTable().get(name);
-				if (object != null && object.isValue)
+				if (object != null && object.isValue && (walked == null || walked.indexOf(name) < 0)) {
+					var within = walked == null ? [name] : walked.concat([name]);
 					for (field in object.fields)
-						callablePayload(IrTypeTools.valueType(field.type));
+						callablePayload(IrTypeTools.valueType(field.type), within);
+				}
 			default:
 		}
 

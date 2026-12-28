@@ -240,10 +240,9 @@ class TypedProgramAssembler {
 	function requestValueEquality(classDecl:TypedClass, origin:Null<String>):Bool {
 		var isEquatableValue = classDecl.isValue && !classDecl.isNativeValue && origin != null;
 		if (isEquatableValue) {
-			// A generic struct's own declaration is of its own type parameters. All its instantiations share one
-			// erased layout, whose fields of a type parameter hold Dynamic values, and that is the runtime type a
-			// Dynamic comparison meets: so its equality is asked for at that erased instantiation, every type
-			// argument Dynamic, even when no source comparison names one.
+			// A generic struct's own declaration is of its own type parameters, and stands for the layout its instantiations
+			// share when they store no argument in place: its equality is asked for at that erased instantiation, every
+			// type argument Dynamic, even when no source comparison names one. A specialization asks for its own.
 			var genericParameters = classDecl.genericParameters;
 			var type = TInstance(NominalKind.Class,
 				DeclarationId.of(classDecl.specializationOrigin ?? classDecl.name),

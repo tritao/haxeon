@@ -1748,10 +1748,16 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	/** Prove that a fresh value and its nested places do not escape. With a proven snapshot-only method, repeated calls
 	 * to that same method are safe; otherwise retain the one-call restriction. The fresh receiver is non-null.
+	 *
+	 * With such a method the receiver may be a struct held in a fresh one (`text.view.get(i)`), which is as private as the value
+	 * that holds it: what is proven is the holder, whose parts may each take such calls and be passed by value to a candidate,
+	 * which reads their slots (`snapshots`).
 	 */
 	function freshReceiver(body:IrBody, receiver:IrValueId, repeatable:Bool = false):Bool {
 		if (!isValue(body.valueType(receiver)))
 			return false;
+		if (repeatable)
+			receiver = holderOf(body, receiver);
 		var aliases = aliasesOf(body, receiver), fresh = false, uses = 0;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -1776,16 +1782,23 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 							case IrOpcode.FieldSet if (aliases.exists(body.operand(row, 0))
 								&& !aliases.exists(body.operand(row, 1))):
 							case IrOpcode.FieldGet if (aliases.exists(body.operand(row, 0))):
-							case IrOpcode.MethodCall if ((body.operand(row, 0):Int) == (receiver:Int)
-								&& !hasAlias(body, row, aliases)
-								&& (!repeatable
-								|| leavesReceiver(resolveMethod(body.valueType(body.operand(row, 0)),
-								body.symbol(row).name)))):
+							case IrOpcode.FieldSet if (repeatable && !aliases.exists(body.operand(row, 0))
+								&& IrScalarReplacement.parentSlotTypeIsInline(body.valueType(body.operand(row, 0)),
+								body.symbol(row).name,
+								IrTypeTools.valueObjectName(body.valueType(body.operand(row, 1))),
+								objectTable())):
+							case IrOpcode.MethodCall if (repeatable):
+								if (!snapshots(resolveMethod(body.valueType(body.operand(row, 0)),
+									body.symbol(row).name),
+									input))
+									return false;
 								uses++;
-							case IrOpcode.Call if (body.operandCount(row) > 0
-								&& (body.operand(row, 0):Int) == (receiver:Int)
-								&& !hasAlias(body, row, aliases)
-								&& (!repeatable || leavesReceiver(body.symbol(row).name))):
+							case IrOpcode.Call if (repeatable):
+								if (!snapshots(body.symbol(row).name, input))
+									return false;
+								uses++;
+							case IrOpcode.MethodCall, IrOpcode.Call if ((body.operand(row, 0):Int) == (receiver:Int)
+								&& !hasAlias(body, row, aliases)):
 								uses++;
 							default:
 								return false;
@@ -1794,6 +1807,38 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			}
 		}
 		return fresh && (uses == 1 || (repeatable && uses > 1));
+	}
+
+	/** The value that holds `place` through the value fields read to reach it, or `place` itself. */
+	function holderOf(body:IrBody, place:IrValueId):IrValueId {
+		var definitions:Map<Int, IrValueId> = [];
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (body.opcode(row) == IrOpcode.FieldGet && isValue(body.valueType(body.output(row)))
+					&& isValue(body.valueType(body.operand(row, 0))))
+					definitions.set(body.output(row), body.operand(row, 0));
+				row = body.nextRow(row);
+			}
+		}
+		var holder = definitions.get(place);
+		while (holder != null) {
+			place = holder;
+			holder = definitions.get(place);
+		}
+		return place;
+	}
+
+	/**
+	 * Whether a call of `name` takes its argument `index` as the slots of a value read before it, and never writes the caller's: a
+	 * candidate's value argument, or the receiver of a method that leaves it (`leavesReceiver`).
+	 */
+	function snapshots(name:Null<String>, index:Int):Bool {
+		if (name == null)
+			return false;
+		var candidate = candidateOf(name);
+		return candidate != null && index < candidate.arguments.length && isValue(candidate.arguments[index].type)
+			&& (index > 0 || candidate.arguments[0].name != "this" || leavesReceiver(name));
 	}
 
 	/**

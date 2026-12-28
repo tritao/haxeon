@@ -66,7 +66,7 @@ A struct `(state, value:T, core:Null<FutureCore<T>>)` would let a settled `Futur
 - **Keeping one costs more.** A `Null<Future<T>>` in a field or a static took 2.9 to 3.9 objects for each store, against none for the reference to a class. Servers, scopes and combinators keep futures so.
 - **Wasm does not compile it.** An interface method that answers the generic struct fails validation: the fallback of its typed dispatch leaves no value on the stack for its one result. RPC service interfaces are full of such methods.
 
-The first is the one that matters: until a generic struct can hold an unboxed `T`, a struct future saves nothing. The change would then be to the representation alone, as no program names it.
+The first was the one that mattered, and it no longer holds: a generic struct now holds a number or a struct unboxed ([STRUCTS.md](../design/STRUCTS.md#generic-structs)). The other two have not been measured again. A change would be to the representation alone, as no program names it.
 
 ## Consequences
 

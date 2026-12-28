@@ -364,7 +364,7 @@ class IrTypeLowering {
 				switch representation {
 					case TInstance(NominalKind.Class, name,
 						_) if (gen.facts.valueClassIds.exists(name.symbol))
-						: Nullable(Obj(SymbolTable.intern(name.name)));
+						: Nullable(lowerType(gen, representation));
 					default: TypeRelations.isReference(element)
 						? lowerType(gen, element) : nullablePrimitive(lowerType(gen, element));
 				}
@@ -400,7 +400,10 @@ class IrTypeLowering {
 			default: lowerType(gen, element);
 		};
 
-	/** Whether `type` reaches its members through the erased owner: a generic class at `Dynamic`; never a generic struct, whose one layout serves every instantiation. */
+	/**
+	 * Whether `type` reaches its members through the erased owner: a generic class at `Dynamic`; never a generic struct, whose layout
+	 * at `Dynamic` is that of every reference.
+	 */
 	static function isErasedGenericOwner(gen:IrGenerator, type:CompilerType):Bool
 		return switch type {
 			case TInstance(NominalKind.Class, name, arguments) if (gen.facts.genericClassIds.exists(name.symbol)

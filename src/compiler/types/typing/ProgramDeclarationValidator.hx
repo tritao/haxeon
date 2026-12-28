@@ -13,6 +13,7 @@ import compiler.core.UnresolvedNameKind;
 import compiler.ffi.NativeLayout;
 import compiler.runtime.BuiltinMethods;
 import compiler.semantic.InterfaceFieldAccessors;
+import compiler.semantic.SemanticSignature;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstEnum;
 import compiler.syntax.Ast.AstFunction;
@@ -549,20 +550,41 @@ class ProgramDeclarationValidator {
 		};
 	}
 
-	/** A nullable value still contains its payload inline, so it cannot break a by-value cycle. */
+	/** How many values may hold each other in place: a generic struct that holds ever larger instances of others never ends. */
+	static inline final MAX_VALUE_DEPTH = 64;
+
+	/**
+	 * Fails when a value of `declaration` would hold itself in place. A nullable value still contains its payload inline, so it
+	 * cannot break a by-value cycle; neither can a type argument, which a generic struct holds in place where its field is of that
+	 * type parameter. `instance` is `declaration`'s type where a field names it, null for the declaration itself, in its own type
+	 * parameters. `visiting` holds the instances around it.
+	 */
 	static function validateFiniteValueLayout(session:TypingSession, declaration:AstClass, visiting:Array<String>,
-			complete:SymbolMap<Bool>):Void {
-		var cycle = visiting.indexOf(declaration.name);
+			complete:SymbolMap<Bool>, ?instance:CompilerType):Void {
+		var own = BodyTyper.declarationTypeSubstitutions(declaration.name, declaration.typeParameters);
+		switch instance {
+			case TInstance(_, _, arguments) if (arguments.length == declaration.typeParameters.length):
+				own = [for (index in 0...arguments.length) declaration.typeParameters[index] => arguments[index]];
+			default:
+		}
+		var shown = instance == null || declaration.typeParameters.length == 0 ? declaration.name
+			: SemanticSignature.display(instance),
+			cycle = visiting.indexOf(shown);
+		// The declaration itself is named as its fields name it.
+		if (cycle < 0 && visiting.length > 0 && visiting[0] == declaration.name && isOwnInstance(declaration, instance))
+			cycle = 0;
 		if (cycle >= 0)
 			BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
-				'Value layout contains a by-value cycle: ${visiting.slice(cycle).concat([declaration.name]).join(" -> ")}',
+				'Value layout contains a by-value cycle: ${visiting.slice(cycle).concat([shown]).join(" -> ")}',
 				declaration.span);
-		var declSym = SymbolTable.intern(declaration.name);
+		if (visiting.length >= MAX_VALUE_DEPTH)
+			BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
+				'Value layout contains a by-value cycle: ${visiting.slice(0, 4).join(" -> ")} -> ...',
+				declaration.span);
+		var declSym = SymbolTable.intern(shown);
 		if (complete.exists(declSym))
 			return;
-		var path = visiting.concat([declaration.name]),
-			// A generic struct's fields may be of its own type parameters, which hold references here (no by-value cycle).
-			own = BodyTyper.declarationTypeSubstitutions(declaration.name, declaration.typeParameters);
+		var path = visiting.concat([shown]);
 		for (field in declaration.fields) {
 			if (field.isStatic || !DiffIntrinsics.hasStoredField(field))
 				continue;
@@ -571,6 +593,22 @@ class ProgramDeclarationValidator {
 		}
 		complete.set(declSym, true);
 	}
+
+	/** Whether `instance` is the generic `declaration` in its own type parameters. */
+	static function isOwnInstance(declaration:AstClass, instance:Null<CompilerType>):Bool
+		return switch instance {
+			case TInstance(_, _, arguments):
+				var own = declaration.typeParameters.length > 0
+					&& arguments.length == declaration.typeParameters.length;
+				for (index in 0...arguments.length)
+					switch arguments[index] {
+						case TTypeParameter(owner, name) if (owner.name == declaration.name
+							&& name == declaration.typeParameters[index]):
+						default: own = false;
+					}
+				own;
+			default: false;
+		};
 
 	static function validateFiniteValueField(session:TypingSession, type:CompilerType, visiting:Array<String>,
 			complete:SymbolMap<Bool>):Void {
@@ -582,7 +620,7 @@ class ProgramDeclarationValidator {
 			case TInstance(NominalKind.Class, name, _) if (session.relations.isValueClass(type)):
 				var nested = session.declarations.classes.getById(name.symbol);
 				if (nested != null)
-					validateFiniteValueLayout(session, nested, visiting, complete);
+					validateFiniteValueLayout(session, nested, visiting, complete, type);
 			default:
 		}
 	}

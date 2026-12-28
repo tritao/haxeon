@@ -90,6 +90,9 @@ four windows. One unpaired sensors-to-hierarchy sample measured 78.4 KiB versus 
 occurred in earlier pairs of identical builds. The remaining action allocations matched the preceding medians. The
 final Wasm GC Showcase counts were 5,896 / 5,896 / 5,896 / 12,622 objects in the same scenario order.
 
+A generic struct is specialized for each argument it stores in place, a number as well as a struct, and takes every other argument as
+`Dynamic` (`TypeRepresentation.structDecisions`, [STRUCTS.md](../design/STRUCTS.md#generic-structs)).
+
 The compiler specializes generic class owners for concrete struct arguments and retains the source owner identity
 through erased views. Typed fields, methods, inherited owners, constrained calls, and typed closures use the concrete
 layout; converting a struct to an interface creates a value-copy box at that boundary. Incremental builds retain

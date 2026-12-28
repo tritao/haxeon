@@ -50,11 +50,15 @@ class IrValueAndArrayLowering {
 			case _: null;
 		};
 
-	static function valueRepresentationName(gen:IrGenerator, type:CompilerType):Null<String>
-		return switch TypeRelations.abstractRepresentation(type) {
-			case TInstance(NominalKind.Class, name, _) if (gen.facts.valueClassIds.exists(name.symbol)): name.name;
+	/** The object that holds a value struct of `type`, a generic one's specialization for its arguments; null for another type. */
+	static function valueRepresentationName(gen:IrGenerator, type:CompilerType):Null<String> {
+		var stored = TypeRelations.abstractRepresentation(type);
+		return switch stored {
+			case TInstance(NominalKind.Class, name, arguments) if (gen.facts.valueClassIds.exists(name.symbol)):
+				(arguments.length == 0 ? null : gen.ownerAlias(stored)) ?? name.name;
 			default: null;
 		};
+	}
 
 	static function isNullableValueType(gen:IrGenerator, type:CompilerType):Bool
 		return switch type {

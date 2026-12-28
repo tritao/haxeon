@@ -13,6 +13,7 @@ import compiler.ffi.NativeLayout;
 import compiler.runtime.PlatformAbi;
 import compiler.semantic.DeclarationReads;
 import compiler.semantic.GenericSpecializationPolicy;
+import compiler.semantic.GenericSpecializationPolicy.SpecializationDecision;
 import compiler.semantic.SemanticSignature;
 import compiler.semantic.SemanticTypeMap;
 import compiler.syntax.Ast.AstArgument;
@@ -74,7 +75,11 @@ private class EnumUseWalk {
 	public final seen:Array<String> = [];
 	public final methods:Array<String> = [];
 
-	public function new() {}
+	/** Whether the search is for a generic struct that holds the parameter in place, rather than for a generic enum. */
+	public final structs:Bool;
+
+	public function new(structs:Bool)
+		this.structs = structs;
 }
 
 /** A search of a body for a type that reaches a generic enum through an owner's type parameter (`enumContainsParameter`). */
@@ -458,7 +463,8 @@ class TypeRepresentation {
 			var semantic = requiredMapValue(semanticSubstitutions, parameter),
 				decision = GenericSpecializationPolicy.decide(fn, parameter, semantic,
 					type -> requiresLayoutSpecialization(type)
-					|| functionUsesGenericEnum(fn, parameter), receiver);
+					|| functionUsesGenericEnum(fn, parameter)
+					|| (isInlineArgument(type) && functionUsesInlineStruct(fn, parameter)), receiver);
 			substitutions.set(parameter, decision.representation);
 			policies.push(decision.policy);
 		}
@@ -466,12 +472,21 @@ class TypeRepresentation {
 	}
 
 	function functionUsesGenericEnum(fn:AstFunction, parameter:String):Bool
-		return kept(enumBodyUses, fn.span.file.path + ":" + fn.span.start + ":" + fn.name + ":" + parameter, () -> {
-			var walk = new EnumUseWalk();
-			var uses = new ParameterEnumUsage(this, parameter, walk).uses(fn);
-			readMethods(walk.methods);
-			uses;
-		});
+		return functionWalks(fn, parameter, false);
+
+	/** Whether `fn` names a generic struct that holds `parameter` in place, whose layout is then the parameter's argument's. */
+	function functionUsesInlineStruct(fn:AstFunction, parameter:String):Bool
+		return functionWalks(fn, parameter, true);
+
+	function functionWalks(fn:AstFunction, parameter:String, structs:Bool):Bool
+		return kept(enumBodyUses,
+			(structs ? "struct:" : "") + fn.span.file.path + ":" + fn.span.start + ":" + fn.name + ":"
+			+ parameter, () -> {
+				var walk = new EnumUseWalk(structs);
+				var uses = new ParameterEnumUsage(this, parameter, walk).uses(fn);
+				readMethods(walk.methods);
+				uses;
+			});
 
 	/**
 	 * The answer `table` keeps under `key`, worked out by `work` the first time it is asked for. A unit that asks records what
@@ -520,19 +535,21 @@ class TypeRepresentation {
 		if (declaration == null || declaration.typeParameters.length == 0
 			|| arguments.length != declaration.typeParameters.length)
 			return null;
-		// A generic struct has one layout, its type parameters' fields held as references (docs/design/STRUCTS.md),
-		// except when constrained to a numeric marker interface (`Numeric`, `Signed`, `Integer`, `Floating`), where
-		// operators and unboxed scalar fields specialize per concrete numeric type.
-		if (declaration.isStruct == true && !hasNumericConstraint(declaration))
+		// A generic struct has a layout of its own for each argument it stores in place, and one for all the others, whose
+		// fields hold references (docs/design/STRUCTS.md). One constrained to a numeric interface (`Numeric`, `Signed`,
+		// `Integer`, `Floating`) is specialized for every argument, as its operators are the argument's.
+		var isStruct = declaration.isStruct == true;
+		if (isStruct && !hasNumericConstraint(declaration) && !storesArgumentInline(declaration, arguments))
 			return null;
 		var reads = session.declarations.reads;
 		if (reads != null)
 			reads.readBySymbol(compiler.semantic.DeclarationFacts.FactAspect.GenericMembers, owner.symbol);
 		var typeConstraints = declaration.typeConstraints,
 			hasTypeConstraints = if (typeConstraints != null) typeConstraints.length > 0 else false;
-		var needsSpecialization = hasTypeConstraints
+		var needsSpecialization = isStruct || hasTypeConstraints
 			|| GenericSpecializationPolicy.isGeneric(declaration);
-		if (typeConstraints != null)
+		// A struct's own representation is `Dynamic` for a bounded argument it does not store in place (`structDecisions`).
+		if (typeConstraints != null && (!isStruct || hasNumericConstraint(declaration)))
 			for (constraint in typeConstraints) {
 				var index = declaration.typeParameters.indexOf(constraint.parameter);
 				if (index >= 0 && (switch (arguments[index]) {
@@ -560,7 +577,9 @@ class TypeRepresentation {
 				case TDynamic: false;
 				default: ownerUsesGenericEnum(declaration, declaration.typeParameters[index])
 					|| ownerNestsInStructure(declaration, declaration.typeParameters[index])
-					|| (heldAsHandle(argument) && ownerHoldsInMap(declaration, declaration.typeParameters[index]));
+					|| (heldAsHandle(argument) && ownerHoldsInMap(declaration, declaration.typeParameters[index]))
+					|| (isInlineArgument(argument) && ownerUsesInlineStruct(declaration,
+					declaration.typeParameters[index]));
 			}))
 				needsSpecialization = true;
 		}
@@ -575,11 +594,8 @@ class TypeRepresentation {
 		var substitutions:Map<String, CompilerType> = [],
 			policies:Array<String> = [],
 			representations:Array<CompilerType> = [];
-		for (index in 0...arguments.length) {
-			var parameter = declaration.typeParameters[index],
-				decision = GenericSpecializationPolicy.decideOwner(declaration, parameter, arguments[index],
-					type -> ownerNeedsLayout(declaration, parameter, type));
-			substitutions.set(parameter, decision.representation);
+		for (index => decision in ownerDecisions(declaration, arguments)) {
+			substitutions.set(declaration.typeParameters[index], decision.representation);
 			policies.push(decision.policy);
 			representations.push(decision.representation);
 		}
@@ -592,8 +608,9 @@ class TypeRepresentation {
 			existing = specSym.isNone() ? null : ownerRequests.get(specSym);
 		var aliasKey = SemanticSignature.type(type);
 		alias(aliasKey, specialization.name, aliases);
-		// The class's own type in a shared body is its representation (`Slot<SharedReference>`), which names the same class.
-		if (GenericSpecializationPolicy.isGeneric(declaration) && policies.indexOf("shape") >= 0) {
+		// The class's own type in a shared body is its representation (`Slot<SharedReference>`), which names the same class; a
+		// struct's names a number for each abstract of one (`structDecisions`).
+		if (isStruct || GenericSpecializationPolicy.isGeneric(declaration) && policies.indexOf("shape") >= 0) {
 			var representationKey = SemanticSignature.type(CompilerTypes.instance(NominalKind.Class, owner,
 				representations));
 			if (representationKey != aliasKey)
@@ -607,6 +624,59 @@ class TypeRepresentation {
 			policies: policies
 		});
 	}
+
+	/** The representation of each of `arguments` in the specialization of the generic class or struct `declaration` for them. */
+	function ownerDecisions(declaration:AstClass,
+			arguments:Array<CompilerType>):Array<SpecializationDecision> {
+		if (declaration.isStruct == true && !hasNumericConstraint(declaration))
+			return structDecisions(declaration, arguments);
+		return [for (index in 0...arguments.length) {
+			var parameter = declaration.typeParameters[index];
+			GenericSpecializationPolicy.decideOwner(declaration, parameter, arguments[index],
+				type -> ownerNeedsLayout(declaration, parameter, type));
+		}];
+	}
+
+	/**
+	 * `ownerDecisions` of a struct: an argument it stores in place keeps its layout, and any other is `Dynamic`, as in the layout
+	 * its instantiations share. Code that knows the argument and code that has it as a type parameter of a class it shares with
+	 * others (`Pair<String, Int>`, and `Pair<T, Int>` in `Box<T>`) then name one layout.
+	 */
+	function structDecisions(declaration:AstClass,
+			arguments:Array<CompilerType>):Array<SpecializationDecision> {
+		var kept = [for (index in 0...arguments.length) isInlineArgument(arguments[index])
+			&& storesInline(declaration, declaration.typeParameters[index])],
+			// A body is typed for its arguments, whose members it then calls directly, only when each bounded one is itself.
+			exact = true;
+		for (index in 0...arguments.length)
+			if (!kept[index] && GenericSpecializationPolicy.isConstrained(declaration,
+				declaration.typeParameters[index]))
+				exact = false;
+		return [for (index in 0...arguments.length)
+			if (!kept[index]) {representation: TDynamic, policy: "shape"} else {
+				representation: storedArgument(arguments[index]),
+				policy: exact && GenericSpecializationPolicy.isConstrained(declaration,
+					declaration.typeParameters[index]) ? GenericSpecializationPolicy.CONSTRAINED : "layout"
+			}];
+	}
+
+	/** The one type that stands for every argument stored as `type` is: a number for its abstracts, a struct at its own representation. */
+	function storedArgument(type:CompilerType):CompilerType
+		return switch type {
+			case TNullable(element): CompilerTypes.nullable(storedArgument(element));
+			case TAbstract(_, _, _), TQuantity(_):
+				switch TypeRelations.abstractRepresentation(type) {
+					case TInt | TInt64 | TFloat | TBool
+						| TQuantity(_): compiler.runtime.RuntimeShape.RuntimeShapes.representative(type);
+					default: type;
+				}
+			case TInstance(NominalKind.Class, id,
+				arguments) if (arguments.length > 0 && session.relations.isStruct(type)):
+				var owner = genericOwner(type);
+				CompilerTypes.instance(NominalKind.Class, id,
+					owner != null ? owner.typeArguments : [for (_ in arguments) TDynamic]);
+			default: type;
+		};
 
 	/**
 	 * Asks again for `owner`, which a type resolved to at the same declarations (`ProgramTypeUses.register`), known by the
@@ -680,11 +750,8 @@ class TypeRepresentation {
 			|| declaration.typeParameters.length != owner.typeArguments.length)
 			return owner;
 		var substitutions:Map<String, CompilerType> = [], policies:Array<String> = [];
-		for (index in 0...owner.typeArguments.length) {
-			var parameter = declaration.typeParameters[index],
-				decision = GenericSpecializationPolicy.decideOwner(declaration, parameter, owner.typeArguments[index],
-					type -> ownerNeedsLayout(declaration, parameter, type));
-			substitutions.set(parameter, decision.representation);
+		for (index => decision in ownerDecisions(declaration, owner.typeArguments)) {
+			substitutions.set(declaration.typeParameters[index], decision.representation);
 			policies.push(decision.policy);
 		}
 		return {
@@ -704,6 +771,7 @@ class TypeRepresentation {
 	function ownerNeedsLayout(owner:AstClass, parameter:String, type:CompilerType):Bool
 		return requiresLayoutSpecialization(type) || ownerUsesGenericEnum(owner, parameter)
 			|| ownerNestsInStructure(owner, parameter) || DeclaredConformance.isEquatableInterface(session, type)
+			|| (isInlineArgument(type) && ownerUsesInlineStruct(owner, parameter))
 			|| (GenericSpecializationPolicy.isGeneric(owner) && keepsParameterExact(owner, parameter));
 
 	/**
@@ -825,13 +893,90 @@ class TypeRepresentation {
 		switch followed {
 			case TInstance(Class, name, arguments) if (arguments.length > 0):
 				var declaration = session.classDecls.headerById(name.symbol);
-				if (declaration == null || (declaration.isStruct == true && !hasNumericConstraint(declaration)))
+				if (declaration == null || (declaration.isStruct == true && !hasNumericConstraint(declaration)
+					&& !storesParameterInline(declaration, arguments)))
 					return false;
 			default:
 				return false;
 		}
 		return !isErasedGenericReceiver(followed) && !isOwnInstance(followed) && session.namesParameter(followed);
 	}
+
+	/** Whether the generic struct `declaration` keeps one of `arguments` in place, so its layout is that argument's. */
+	function storesArgumentInline(declaration:AstClass, arguments:Array<CompilerType>):Bool {
+		for (index in 0...arguments.length)
+			if (isInlineArgument(arguments[index]) && storesInline(declaration, declaration.typeParameters[index]))
+				return true;
+		return false;
+	}
+
+	/** Whether the generic struct `declaration` may keep one of `arguments` in place for some type a type parameter in it stands for. */
+	function storesParameterInline(declaration:AstClass, arguments:Array<CompilerType>):Bool {
+		for (index in 0...arguments.length)
+			if ((isInlineArgument(arguments[index]) || mentionsTypeParameter(arguments[index]))
+				&& storesInline(declaration, declaration.typeParameters[index]))
+				return true;
+		return false;
+	}
+
+	/** Whether `type` is a generic struct whose layout is told by what a type parameter among its arguments stands for. */
+	public function layoutNamesParameter(type:CompilerType):Bool
+		return switch type {
+			case TInstance(NominalKind.Class, id, arguments) if (arguments.length > 0 && anyMentions(arguments)
+				&& session.relations.isStruct(type)):
+				var declaration = session.classDecls.getById(id.symbol);
+				declaration != null && declaration.typeParameters.length == arguments.length
+					&& (hasNumericConstraint(declaration) || storesParameterInline(declaration, arguments));
+			default: false;
+		};
+
+	/** Whether a field of type `type` holds a value in place: a number, a Bool, a value struct, an enum, or a nullable of one. */
+	function isInlineArgument(type:CompilerType):Bool
+		return switch type {
+			case TInt | TInt64 | TFloat | TBool | TQuantity(_): true;
+			case TAbstract(_, _, representation), TNullable(representation): isInlineArgument(representation);
+			default: ownerContainsValue(type);
+		};
+
+	/**
+	 * Whether an instance field of the struct `owner` holds the type parameter `parameter` in place: as its own type, nullable or
+	 * not, or as an argument that another generic struct holds in place.
+	 */
+	function storesInline(owner:AstClass, parameter:String):Bool
+		return kept(signatureUses, "inline:" + owner.name + ":" + parameter,
+			() -> fieldsStoreInline(owner, parameter, []));
+
+	function fieldsStoreInline(owner:AstClass, parameter:String, walked:Array<String>):Bool {
+		var key = owner.name + ":" + parameter;
+		if (walked.indexOf(key) >= 0)
+			return false;
+		walked.push(key);
+		var own = ownParameters(owner.name, owner.typeParameters);
+		for (field in owner.fields) {
+			var type = field.type;
+			if (!field.isStatic && type != null && compiler.types.StructProperties.hasStorage(field)
+				&& typeStoresInline(semanticType(type, field.span, own), owner.name, parameter, walked))
+				return true;
+		}
+		return false;
+	}
+
+	function typeStoresInline(type:CompilerType, owner:String, parameter:String, walked:Array<String>):Bool
+		return switch type {
+			case TTypeParameter(declaration, name): declaration.name == owner && name == parameter;
+			case TNullable(inner), TAbstract(_, _, inner): typeStoresInline(inner, owner, parameter, walked);
+			case TInstance(NominalKind.Class, id,
+				arguments) if (arguments.length > 0 && session.relations.isStruct(type)):
+				var declaration = session.classDecls.getById(id.symbol), found = false;
+				if (declaration != null)
+					for (index in 0...arguments.length)
+						if (!found && typeStoresInline(arguments[index], owner, parameter, walked)
+							&& fieldsStoreInline(declaration, declaration.typeParameters[index], walked))
+							found = true;
+				found;
+			case TInstance(NominalKind.Enum, _, arguments): anyMentionsParameter(arguments, owner, parameter, []);
+			default: false;
+		};
 
 	function hasNumericConstraint(declaration:compiler.syntax.Ast.AstClass):Bool {
 		var constraints = declaration.typeConstraints;
@@ -1403,8 +1548,15 @@ class TypeRepresentation {
 	 * specialization, it is worked out once per build, and each unit that asks reads the methods that decided it.
 	 */
 	function ownerUsesGenericEnum(owner:AstClass, parameter:String):Bool
-		return kept(ownerEnumUses, owner.name + ":" + parameter, () -> {
-			var walk = new EnumUseWalk();
+		return ownerWalks(owner, parameter, false);
+
+	/** Whether a member of `owner` names a generic struct that holds `parameter` in place (`functionUsesInlineStruct`). */
+	function ownerUsesInlineStruct(owner:AstClass, parameter:String):Bool
+		return ownerWalks(owner, parameter, true);
+
+	function ownerWalks(owner:AstClass, parameter:String, structs:Bool):Bool
+		return kept(ownerEnumUses, (structs ? "struct:" : "") + owner.name + ":" + parameter, () -> {
+			var walk = new EnumUseWalk(structs);
 			var found = ownerWalksToGenericEnum(owner, parameter, walk);
 			readMethods(walk.methods);
 			found;
@@ -1448,8 +1600,14 @@ class TypeRepresentation {
 	function enumContainsParameter(type:AstType, parameter:String, walk:EnumUseWalk):Bool return switch type {
 		case AppliedType(name, arguments):
 			var found = false, alias = session.declarations.aliases.get(name), owner = session.classDecls.header(name);
-			if (session.hasEnum(name)) for (argument in arguments) if (AstPredicates.containsSyntaxParameter(argument,
-				parameter)) found = true;
+			if (walk.structs) {
+				if (owner != null && owner.isStruct == true) for (index in 0...arguments.length)
+					if (index < owner.typeParameters.length
+					&& AstPredicates.containsSyntaxParameter(arguments[index], parameter)
+					&& storesInline(session.classDecls.get(name), owner.typeParameters[index])) found = true;
+			} else if (session.hasEnum(name))
+				for (argument in arguments) if (AstPredicates.containsSyntaxParameter(argument,
+					parameter)) found = true;
 			if (alias != null) {
 				var key = "alias:" + name;
 				if (walk.seen.indexOf(key) < 0) {

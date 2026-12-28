@@ -1519,6 +1519,17 @@ class TestMain {
 			'Value layout contains a by-value cycle: Node -> Node');
 		expectCompileError('struct A { public var b:Null<B>; } struct B { public var a:A; } function main():Int return 42;',
 			'Value layout contains a by-value cycle: A -> B -> A');
+		// Through a type argument that a generic struct holds in place, and through ever larger instances, which never end.
+		expectCompileError('struct Bad<T> { public var next:Bad<T>; } function main():Int return 42;',
+			'Value layout contains a by-value cycle: Bad -> Bad<T>');
+		expectCompileError('struct Bad<T> { public var value:T; public var next:Null<Bad<Int>>; } function main():Int return 42;',
+			'Value layout contains a by-value cycle: Bad<Int> -> Bad<Int>');
+		expectCompileError('struct Box<T> { public var value:T; } struct Node { public var box:Box<Node>; } function main():Int return 42;',
+			'Value layout contains a by-value cycle: Node -> Box<Node> -> Node');
+		expectCompileError('struct Box<T> { public var value:T; } struct Grow<T> { public var next:Grow<Box<T>>; } function main():Int return 42;',
+			'Value layout contains a by-value cycle: Grow -> Grow<Box<T>> -> Grow<Box<Box<T>>> -> Grow<Box<Box<Box<T>>>> -> ...');
+		// An instance that holds another of the same struct ends, and a reference ends any.
+		Frontend.compile('struct Box<T> { public var value:T; } struct Deep { public var box:Box<Box<Box<Int>>>; public var kids:Array<Box<Deep>>; } function main():Int return 42;');
 		Frontend.compile('class Link { public var next:Null<Link>; } struct Node { public var link:Link; public var children:Array<Node>; } function main():Int return 42;');
 		expectCompileError('struct Fixed { public final x:Int; public function new(x:Int) this.x = x; } function main():Int { var copy = new Fixed(1); copy.x = 2; return 0; }',
 			'Final field "Fixed.x" can only be assigned through this in the constructor of "Fixed"');

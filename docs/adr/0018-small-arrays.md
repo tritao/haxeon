@@ -56,6 +56,8 @@ on offer; Rust's `smallvec` gets away with it only because Rust moves values rat
    is a fixed array's element type or length, or a struct or scalar stored in a field. This extends the existing
    `layout` specialization from class owners with struct arguments to structs and scalars. Bodies follow their layout,
    as they do for classes today. A type parameter used only behind references keeps the shared layout and body.
+   *Built for structs and scalars stored in a field ([STRUCTS.md](../design/STRUCTS.md#generic-structs)); fixed arrays and integer
+   parameters are not.*
 
 4. **`std.collections.BoundedArray<T, N:Int>`, a struct.** Up to `N` elements inline plus a length, no heap storage.
    Pushing past `N` is an error the caller sees (`push` returns a must-use `Result`, as C++'s `try_push_back` or

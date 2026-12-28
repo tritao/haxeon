@@ -782,7 +782,7 @@ class ProgramBodyTyping {
 						methodSignature(typer, method, classDecl.name, physical,
 						specialization == null ? null : specialization.name);
 				// A generic class's body is typed with its own type parameters, then elaborated to the representation: the erased
-				// class, an owner specialization, or a generic struct's one representation (docs/design/STRUCTS.md). A class's
+				// class, an owner specialization, or the layout a generic struct's references share (docs/design/STRUCTS.md). A class's
 				// specialization for a constrained parameter is typed for its arguments, which reach their members on the
 				// argument (ADR 0032).
 				else if (genericDynamic || (classDecl.typeParameters.length > 0
@@ -906,7 +906,7 @@ class ProgramBodyTyping {
 
 	static function isConstrainedOwnerTemplate(session:TypingSession, name:String):Bool {
 		var declaration = session.classDecls.header(name);
-		// A generic struct is never specialized: its one body is the template's (docs/design/STRUCTS.md).
+		// A generic struct's template is the body its instantiations of references share (docs/design/STRUCTS.md).
 		return declaration != null
 			&& declaration.isStruct != true
 			&& declaration.typeParameters.length > 0

@@ -685,7 +685,9 @@ class WasmScalarAbi {
 
 	/** A receiver can be written back at return when no callback can observe its intermediate state. */
 	function safeReceiver(body:IrBody, candidates:SymbolMap<Bool>):Bool {
-		var aliases:Map<Int, Bool> = [], changed = true;
+		// `results` are what calls on the scalar ABI returned: the function's own values, put together from lanes, so reading one
+		// (as a defaults entry reads its body's nullable struct to return it) runs nothing and shows no place.
+		var aliases:Map<Int, Bool> = [], results:Map<Int, Bool> = [], changed = true;
 		for (index in 0...body.argumentCount())
 			if (values.isValue(body.valueType(body.argument(index))))
 				aliases.set(body.argument(index), true);
@@ -702,6 +704,16 @@ class WasmScalarAbi {
 					aliases.set(out, true);
 					changed = true;
 				}
+				var ownResult = switch body.opcode(row) {
+					case IrOpcode.Call: candidates.exists(body.symbol(row).symbolId());
+					case IrOpcode.FieldGet: results.exists(body.operand(row, 0));
+					default: false;
+				};
+				if (ownResult && body.output(row).exists() && values.isValue(body.valueType(body.output(row)))
+					&& !results.exists(out)) {
+					results.set(out, true);
+					changed = true;
+				}
 			}
 		}
 		for (block in 0...body.blockCount()) {
@@ -709,7 +721,7 @@ class WasmScalarAbi {
 				return false;
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (!safeReceiverRow(body, row, aliases, candidates))
+				if (!safeReceiverRow(body, row, aliases, results, candidates))
 					return false;
 				row = body.nextRow(row);
 			}
@@ -717,13 +729,15 @@ class WasmScalarAbi {
 		return true;
 	}
 
-	function safeReceiverRow(body:IrBody, row:Int, aliases:Map<Int, Bool>, candidates:SymbolMap<Bool>):Bool {
+	function safeReceiverRow(body:IrBody, row:Int, aliases:Map<Int, Bool>, results:Map<Int, Bool>,
+			candidates:SymbolMap<Bool>):Bool {
 		switch body.opcode(row) {
 			case IrOpcode.Phi:
 				for (index in 0...body.operandCount(row))
 					if (aliases.exists(body.operand(row, index)))
 						return false;
 			case IrOpcode.FieldGet, IrOpcode.FieldSet if (aliases.exists(body.operand(row, 0))):
+			case IrOpcode.FieldGet if (results.exists(body.operand(row, 0))):
 			case IrOpcode.ValueInit if (values.isValue(body.valueType(body.output(row)))):
 			case IrOpcode.Call if (candidates.exists(body.symbol(row).symbolId()) && body.operandCount(row) > 0
 				&& aliases.exists(body.operand(row, 0))):

@@ -228,6 +228,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	static final NON_VALUE_FACTS:StructProperties.StructPropertyFacts = {
 		flat: false,
 		portable: false,
+		native: false,
 		flatPath: "",
 		portablePath: ""
 	};
@@ -1770,8 +1771,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			specializationOrigin: specialization == null ? null : specialization.origin,
 			specializationArguments: specialization == null ? null : specialization.typeArguments,
 			isValue: isValue,
-			isFlat: propertyFacts.flat,
-			isPortable: propertyFacts.portable,
+			// A generic struct, and one that holds one, has no layout to give native code; `Bytes` works its layout out.
+			isFlat: propertyFacts.native,
+			isPortable: propertyFacts.portable && propertyFacts.native,
 			isNativeValue: isNativeValue,
 			isNullSafe: isNullSafe,
 			nativeLayouts: [],

@@ -44,16 +44,17 @@ class ValueEqualityGenerator {
 	}
 
 	/**
-	 * A generic struct has one layout for every instantiation, its fields of a type parameter holding Dynamic values
-	 * (docs/design/STRUCTS.md), and a Dynamic comparison finds a value's equality by that runtime type alone. So it has
-	 * one equality, at its erased instantiation, every type argument Dynamic: a helper per instantiation would be
-	 * found for the others' values too, and cast their fields to the wrong type.
+	 * A generic struct has one equality for each of its layouts (docs/design/STRUCTS.md): a comparison through `Dynamic` finds a
+	 * value's equality by its runtime type alone, which every instantiation of one layout shares. That is the specialization's
+	 * own arguments for one that stores its arguments in place, and every argument `Dynamic` for the shared layout.
 	 */
 	static function erasedStructs(session:TypingSession, type:CompilerType):CompilerType
 		return switch type {
 			case TInstance(NominalKind.Class, name,
 				arguments) if (arguments.length > 0 && session.relations.isStruct(type)):
-				TInstance(NominalKind.Class, name, [for (_ in arguments) TDynamic]);
+				var owner = session.representation.genericOwner(type);
+				TInstance(NominalKind.Class, name, owner != null
+					? owner.typeArguments : [for (_ in arguments) TDynamic]);
 			case TNullable(element): TNullable(erasedStructs(session, element));
 			default: type;
 		};

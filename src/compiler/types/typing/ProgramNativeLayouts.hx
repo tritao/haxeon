@@ -131,7 +131,7 @@ class ProgramNativeLayouts {
 		for (entry in valueClasses) {
 			var classDecl = entry.declaration,
 				isFlat = StructProperties.evaluate(session.declarations,
-					TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), [])).flat;
+					TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), [])).native;
 			if (!entry.isNativeValue && !isFlat)
 				continue;
 			records.push({

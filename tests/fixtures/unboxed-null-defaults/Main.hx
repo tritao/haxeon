@@ -10,10 +10,46 @@ struct Vec {
 	public function positive():Null<Vec>
 		return size() > 0 ? Vec(x, y) : null;
 
+	/** With defaults and a nullable result, and it writes to the struct it is called on. */
+	public function shifted(?other:Vec, by:Float = 0.5):Null<Vec> {
+		for (_ in 0...2) x += by;
+		if (other != null) y += other.x;
+		return x > 9.0 ? Vec(y, x) : null;
+	}
+
+	@:noInline public function above(least:Float = 0.5):Null<Vec>
+		return x > least ? Vec(y, x) : null;
+
 	public function size():Float {
 		var sum = 0.0;
 		for (part in 0...2) sum += part == 0 ? x : y;
 		return sum;
+	}
+}
+
+struct Segment {
+	public var from:Vec;
+	public var width:Int;
+}
+
+/** Structs in a class's fields, one of them inside another. */
+class Kept {
+	public var at:Vec = Vec(0.0, 0.0);
+	public var segment:Segment = Segment(Vec(0.0, 0.0), 1);
+
+	public function new() {}
+
+	/** Whether each call writes to its field, and gives the value the field then has. */
+	public function step():Bool {
+		at.x = 0.0;
+		segment.from.x = 8.5;
+		segment.from.y = 1.0;
+		var none = at.shifted(),
+			low = at.above(),
+			high = at.above(2.0),
+			some = segment.from.shifted(Vec(2.0, 0.0));
+		return none == null && at.x == 1.0 && low != null && low.y == 1.0 && high == null && some != null
+			&& some.x == 3.0 && some.y == 9.5 && segment.from.y == 3.0;
 	}
 }
 
@@ -37,9 +73,12 @@ class Every implements Source {
 
 class Census {
 	static final SOURCES:Array<Source> = [new Even(), new Every()];
+	static final KEPT = new Kept();
 
-	public static function prepare():Void
+	public static function prepare():Void {
 		SOURCES[0].next(0);
+		KEPT.step();
+	}
 
 	static function half(value:Int):Null<Int>
 		return value % 2 == 0 ? value >> 1 : null;
@@ -62,7 +101,7 @@ class Census {
 			var source = SOURCES[round & 1], last = source.next(round);
 			if (ratio == 1.0 && source.next(round, last, 2) == (round % 2 == 0 ? round + 200002 : 300000 + round))
 				total += 1;
-			if (at?.positive() != null) total += 1;
+			if (at?.positive() != null && KEPT.step()) total += 1;
 		}
 		return total;
 	}

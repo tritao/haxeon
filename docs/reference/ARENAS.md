@@ -87,8 +87,9 @@ import std.memory.ArenaList;
 
 `Arena.alloc<T:Portable>` requires a target-independent layout. `Flat` alone is not enough: a raw pointer is
 flat but not portable. The `Bytes` operations underlying the slice also need a supported representation:
-fixed-width numbers, `Bool`, abstracts over them or non-generic structs made of these, nested structs included.
-The layout follows `sizeof` and `offsetof`.
+fixed-width numbers, `Bool`, abstracts over them or structs made of these, nested structs included.
+The layout follows `sizeof` and `offsetof`. A generic struct qualifies when its fields do for its arguments: `Pair<UInt8, Int>` is 8
+bytes, and `Pair<String, Int>` is rejected.
 
 ```haxe
 struct Particle {

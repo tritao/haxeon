@@ -11,6 +11,9 @@ import compiler.types.Type.NominalKind;
 typedef StructPropertyFacts = {
 	final flat:Bool;
 	final portable:Bool;
+
+	/** Whether it is flat and has the layout native code is given (`ProgramNativeLayouts`): no generic struct is in it. */
+	final native:Bool;
 	final flatPath:Null<String>;
 	final portablePath:Null<String>;
 }
@@ -71,11 +74,12 @@ class StructProperties {
 			visiting:Array<String>):StructPropertyFacts
 		return switch type {
 			case TInstance(NominalKind.Enum, _, _) | TNullable(_) if (isTagEnum(declarations, type)):
-				{flat: true, portable: true, flatPath: null, portablePath: null};
+				{flat: true, portable: true, native: true, flatPath: null, portablePath: null};
 			case TInt | TInt64 | TBool | TFloat | TQuantity(_):
 				{
 					flat: true,
 					portable: true,
+					native: true,
 					flatPath: null,
 					portablePath: null
 				};
@@ -83,51 +87,78 @@ class StructProperties {
 				{
 					flat: true,
 					portable: false,
+					native: true,
 					flatPath: null,
 					portablePath: path
 				};
 			case TAbstract(_, _, representation):
 				evaluateAt(declarations, representation, path, visiting);
-			case TInstance(NominalKind.Class, name, _):
+			case TInstance(NominalKind.Class, name, arguments):
 				var declaration = declarations.classes.getById(name.symbol);
 				if (declaration == null || !isValueDeclaration(declaration)) invalid(path)
-				else evaluateDeclaration(declarations, declaration, path, visiting);
+				else evaluateDeclaration(declarations, declaration, arguments, path, visiting);
 			case TInstance(NominalKind.NativeValue, name, _):
 				var declaration = declarations.classes.getById(name.symbol);
-				if (declaration == null) invalid(path) else evaluateDeclaration(declarations, declaration, path,
-					visiting);
+				if (declaration == null) invalid(path) else evaluateDeclaration(declarations, declaration, [],
+					path, visiting);
 			case TNativeScalar(name):
 				var portable = !isTargetDependentScalarName(name);
 				{
 					flat: true,
 					portable: portable,
+					native: true,
 					flatPath: null,
+					portablePath: portable ? null : path
+				};
+			// A type parameter is what its bound says of every argument it takes.
+			case TTypeParameter(_, _):
+				var portable = declarations.typeParameterSatisfies(type, constraint(PORTABLE_TYPE_NAME)),
+					flat = portable || declarations.typeParameterSatisfies(type, constraint(FLAT_TYPE_NAME));
+				{
+					flat: flat,
+					portable: portable,
+					native: false,
+					flatPath: flat ? null : path,
 					portablePath: portable ? null : path
 				};
 			case _:
 				invalid(path);
 		};
 
-	static function evaluateDeclaration(declarations:DeclarationIndex, declaration:AstClass, path:String,
-			visiting:Array<String>):StructPropertyFacts {
-		if (visiting.indexOf(declaration.name) >= 0)
+	static inline function constraint(name:String):CompilerType
+		return TInstance(NominalKind.Interface, DeclarationId.of(name), []);
+
+	/** How many structs may hold each other: a generic one that holds ever larger instances of others has no layout. */
+	static inline final MAX_DEPTH = 64;
+
+	static function evaluateDeclaration(declarations:DeclarationIndex, declaration:AstClass,
+			arguments:Array<CompilerType>, path:String, visiting:Array<String>):StructPropertyFacts {
+		// A generic struct may hold another instance of itself (`Pair<Pair<Int, Int>, Int>`), which is no cycle.
+		var key = arguments.length == 0 ? declaration.name
+			: compiler.semantic.SemanticSignature.type(TInstance(NominalKind.Class, DeclarationId.of(declaration.name),
+			arguments));
+		if (visiting.indexOf(key) >= 0 || visiting.length >= MAX_DEPTH)
 			return invalid(path.length == 0 ? declaration.name : path);
 		var nextPath = path.length == 0 ? declaration.name : path,
 			flat = true,
 			portable = true,
+			native = declaration.typeParameters.length == 0,
 			flatPath:Null<String> = null,
 			portablePath:Null<String> = null,
-			nextVisiting = visiting.concat([declaration.name]),
-			// A generic struct's own type parameters, each as itself: a field of one holds a reference, neither flat nor portable.
+			nextVisiting = visiting.concat([key]),
+			// The declaration itself is told of its own type parameters, by their bounds.
 			own:Map<String, CompilerType> = [
-				for (parameter in declaration.typeParameters)
-					parameter => TTypeParameter(DeclarationId.of(declaration.name), parameter)
+				for (index => parameter in declaration.typeParameters)
+					parameter => arguments.length == declaration.typeParameters.length
+					? arguments[index] : TTypeParameter(DeclarationId.of(declaration.name), parameter)
 			];
 		for (field in declaration.fields)
 			if (!field.isStatic && hasStorage(field)) {
 				var fieldPath = nextPath.length == 0 ? field.name : nextPath + "." + field.name,
 					fieldType = declarations.types.fieldType(declaration.name, field, own),
 					facts = evaluateAt(declarations, fieldType, fieldPath, nextVisiting);
+				if (!facts.native)
+					native = false;
 				if (!facts.flat) {
 					flat = false;
 					if (flatPath == null)
@@ -142,6 +173,7 @@ class StructProperties {
 		return {
 			flat: flat,
 			portable: portable && flat,
+			native: native && flat,
 			flatPath: flatPath,
 			portablePath: portable ? null : portablePath == null ? flatPath : portablePath
 		};
@@ -151,6 +183,7 @@ class StructProperties {
 		return {
 			flat: false,
 			portable: false,
+			native: false,
 			flatPath: path,
 			portablePath: path
 		};
