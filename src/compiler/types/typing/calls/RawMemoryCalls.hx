@@ -110,7 +110,8 @@ class RawMemoryCalls {
 				if (NativeLayout.isNativeValue(pointee))
 					fail(DiagnosticCode.NATIVE_OR_CATCH,
 						"Native records are address-only and cannot be stored by value", span);
-				if (flatValueRecordName(pointee) == null && !TypeRepresentation.mentionsTypeParameter(pointee))
+				if (flatValueRecordName(pointee) == null && !TypeRepresentation.mentionsTypeParameter(pointee)
+					&& calls.bytesStructs.structSize(pointee) == null)
 					nativeMemoryLayout(pointee, span);
 				var valueId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 0, scope, pointee), pointee,
 					"RawPtr.store value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
@@ -199,6 +200,9 @@ class RawMemoryCalls {
 			else
 				return layout.size;
 		}
+		var structSize = calls.bytesStructs.structSize(type);
+		if (structSize != null)
+			return structSize;
 		if ((switch (type) {
 			case TDynamic: true;
 			default: false;
@@ -264,6 +268,8 @@ class RawMemoryCalls {
 		return switch name {
 			case "load" if (flatValueRecordName(pointee) != null):
 				b.emitCallIds("$rawptr.load.flat", b.commitExprIds([receiverId]), 1, pointee, span);
+			case "load" if (calls.bytesStructs.structSize(pointee) != null):
+				calls.bytesStructs.pointerLoadId(pointee, receiverId, span);
 			case "load":
 				var layout = nativeMemoryLayout(pointee, span);
 				b.emitCallIds("$rawptr.load", b.commitExprIds([
@@ -273,6 +279,8 @@ class RawMemoryCalls {
 				]), 3, pointee, span);
 			case "store" if (flatValueRecordName(pointee) != null):
 				b.emitCallIds("$rawptr.store.flat", b.commitExprIds([receiverId, argumentIds[1]]), 2, TVoid, span);
+			case "store" if (calls.bytesStructs.structSize(pointee) != null):
+				calls.bytesStructs.pointerStoreId(pointee, receiverId, argumentIds[1], span);
 			case "store":
 				b.emitCallIds("$rawptr.store", b.commitExprIds([
 					receiverId,

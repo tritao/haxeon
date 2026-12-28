@@ -390,12 +390,112 @@ class BytesStructCalls {
 		var declaration = structDeclaration(type);
 		if (declaration == null)
 			throw new InternalError('Bytes struct write of a type that is no flat struct: $type');
-		for (field in structLayout(type, declaration).fields) {
-			var physical = session.representation.resolveField(type, field.name, span).physical;
-			writeId(b, field.type,
-				session.representation.boundaryCastId(b, b.emitField(valueId, field.name, physical, span), field.type),
-				bytesId, positionId, offset + field.offset, span);
+		for (field in structLayout(type, declaration).fields)
+			writeId(b, field.type, fieldId(b, type, field.name, field.type, valueId, span), bytesId, positionId,
+				offset + field.offset, span);
+	}
+
+	/**
+	 * The size of `type` when it is a flat struct, or an abstract of one, else null. `RawPtr` asks for one that has no native layout,
+	 * being generic or holding one that is: it lies in raw memory as in `Bytes`, so an array of them is the same in either.
+	 */
+	public function structSize(type:CompilerType):Null<Int> {
+		var held = stored(Monomorphs.follow(type)), declaration = structDeclaration(held);
+		return declaration == null || unsupportedField(held, "", []) != null ? null
+			: structLayout(held, declaration).size;
+	}
+
+	/**
+	 * The flat struct `type` at the pointer `pointerId`, whose range is the caller's to check. Every scalar of it is read before the
+	 * struct is made, as making it may collect the memory it is read from.
+	 */
+	public function pointerLoadId(type:CompilerType, pointerId:TypedExprId, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			stmtMark = b.markStmts(),
+			scalars:Array<TypedExprId> = [];
+		loadScalars(b, type, bindId(b, "pointer", pointerId), 0, scalars, span);
+		scalars.reverse();
+		return b.emitBlockSince(stmtMark, makeId(b, type, scalars, span), type, span);
+	}
+
+	/** Adds each scalar of `type` at `pointerId + offset` to `scalars`, in field order, those of nested structs in place. */
+	function loadScalars(b:TypedBodyBuilder, type:CompilerType, pointerId:TypedExprId, offset:Int,
+			scalars:Array<TypedExprId>, span:SourceSpan):Void {
+		var held = stored(type), declaration = structDeclaration(held);
+		if (declaration == null) {
+			scalars.push(bindId(b, "scalar",
+				calls.rawMemory.rawPointerOperationId("load", [pointerAtId(b, pointerId, held, offset, span)], span)));
+			return;
 		}
+		for (field in structLayout(held, declaration).fields)
+			loadScalars(b, field.type, pointerId, offset + field.offset, scalars, span);
+	}
+
+	/** A value of `type` of the scalars `loadScalars` read, taken from the end of `scalars`. */
+	function makeId(b:TypedBodyBuilder, type:CompilerType, scalars:Array<TypedExprId>, span:SourceSpan):TypedExprId {
+		switch type {
+			case TAbstract(_, _, representation):
+				return b.emitCastId(makeId(b, representation, scalars, span), type, span);
+			default:
+		}
+		var declaration = structDeclaration(type);
+		if (declaration == null)
+			return scalars.pop() ?? throw new InternalError('A flat struct has fewer scalars than fields: $type');
+		var madeId = bindId(b, "made", b.emitNewIds(declaration.name, false, 0, 0, type, span));
+		for (field in structLayout(type, declaration).fields)
+			b.pushStmt(b.emitFieldAssignId(madeId, field.name,
+				session.representation.storedFieldId(b, type, field.name, makeId(b, field.type, scalars, span), span),
+				span));
+		return madeId;
+	}
+
+	/** Writes `valueId`, of the flat struct `type`, at the pointer `pointerId`, whose range is the caller's to check. */
+	public function pointerStoreId(type:CompilerType, pointerId:TypedExprId, valueId:TypedExprId,
+			span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			stmtMark = b.markStmts(),
+			pointerLocalId = bindId(b, "pointer", pointerId),
+			valueLocalId = bindId(b, "value", valueId);
+		storeScalars(b, type, valueLocalId, pointerLocalId, 0, span);
+		return b.emitBlockSince(stmtMark, b.emitVoidLiteral(TVoid, span), TVoid, span);
+	}
+
+	/** Writes each scalar of `valueId`, of `type`, at `pointerId + offset`, by statements pushed to `b`. */
+	function storeScalars(b:TypedBodyBuilder, type:CompilerType, valueId:TypedExprId, pointerId:TypedExprId, offset:Int,
+			span:SourceSpan):Void {
+		switch type {
+			case TAbstract(_, _, representation):
+				storeScalars(b, representation, b.emitCastId(valueId, representation, span), pointerId, offset, span);
+				return;
+			default:
+		}
+		var declaration = structDeclaration(type);
+		if (declaration == null) {
+			b.pushStmt(b.emitExpressionStmtId(calls.rawMemory.rawPointerOperationId("store",
+				[pointerAtId(b, pointerId, type, offset, span), valueId], span), span));
+			return;
+		}
+		for (field in structLayout(type, declaration).fields)
+			storeScalars(b, field.type, fieldId(b, type, field.name, field.type, valueId, span), pointerId,
+				offset + field.offset, span);
+	}
+
+	/** `pointerId` moved by `offset` bytes, as a pointer to the scalar `type`. */
+	static function pointerAtId(b:TypedBodyBuilder, pointerId:TypedExprId, type:CompilerType, offset:Int,
+			span:SourceSpan):TypedExprId {
+		var pointerType = switch b.exprTypeAt(pointerId) {
+			case TAbstract(declaration, _, representation): CompilerType.TAbstract(declaration, [type], representation);
+			default: throw new InternalError("A raw pointer access on a value that is no RawPtr");
+		};
+		return b.emitCallIds("$rawptr.byteOffset", b.commitExprIds([pointerId, intId(b, offset, span)]), 2, pointerType,
+			span);
+	}
+
+	/** The field `name` of `valueId`, a struct of `type`, as the `fieldType` the struct declares. */
+	function fieldId(b:TypedBodyBuilder, type:CompilerType, name:String, fieldType:CompilerType, valueId:TypedExprId,
+			span:SourceSpan):TypedExprId {
+		var physical = session.representation.resolveField(type, name, span).physical;
+		return session.representation.boundaryCastId(b, b.emitField(valueId, name, physical, span), fieldType);
 	}
 
 	static function fieldOffset(layout:compiler.types.TypedAst.TypedNativeLayout, structName:String,

@@ -352,6 +352,19 @@ function genericStructs():Int {
 	var arena = new Arena(1024);
 	if (fill(arena, 10) != 48.0 || arena.usedBytes() != 64)
 		return 74;
+	// In a slice a struct lies as in `Bytes`: nested ones in place, an enum abstract as its number, neighbours untouched.
+	var nested = arena.alloc<Both<Both<UInt8, Int>, Code>>(3), labels = arena.alloc<Labelled>(2);
+	nested.set(1, new Both<Both<UInt8, Int>, Code>(new Both<UInt8, Int>(201, -6), Code.Three));
+	labels.set(1, new Labelled(new Both<UInt8, Int>(2, 70001), 3));
+	var view = nested.asView(), kept = nested.get(1), label = labels.get(1);
+	if (view.length != 36 || view.get(12) != 201 || view.getInt32(16) != -6 || view.getInt32(20) != 3
+		|| view.getInt32(8) != 0 || view.getInt32(24) != 0 || kept.a.a != 201 || kept.a.b != -6 || kept.b != Code.Three
+		|| label.both.a != 2 || label.both.b != 70001 || label.label != 3 || labels.get(0).both.b != 0)
+		return 76;
+	// The value read is a copy.
+	kept.a.b = 1;
+	if (nested.get(1).a.b != -6)
+		return 77;
 	return 0;
 }
 
@@ -377,8 +390,10 @@ function steadyState():Int {
 	#if !wasm
 	var before = std.memory.Collector.allocations();
 	#end
-	for (round in 1...2000)
+	for (round in 1...2000) {
 		total += frame(arena, round & 255);
+		total += fill(arena, round);
+	}
 	#if !wasm
 	if (std.memory.Collector.allocations() - before != 0)
 		return 61;
