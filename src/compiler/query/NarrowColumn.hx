@@ -127,6 +127,9 @@ private class NarrowColumnStorage {
 	/** Columns shorter than this are not worth narrowing. */
 	static inline final LEAST = 48;
 
+	/** The room up to which a column that lengthens doubles it (`grow`). */
+	static inline final DOUBLED = 4096;
+
 	/** The codes a width of 1 and of 2 bytes holds: `narrow` leaves room above the values for those of the builds to come. */
 	static inline final BYTE_CODES = 256;
 
@@ -239,7 +242,7 @@ private class NarrowColumnStorage {
 	function setSlow(index:Int, value:Int):Void {
 		if (index >= length) {
 			if (index >= capacity)
-				reserve(index + 1 + (width == 4 ? index >> 1 : index >> 4));
+				grow(index + 1 + (width == 4 ? index >> 1 : index >> 4));
 			if (index > length)
 				resize(index);
 			length = index + 1;
@@ -392,7 +395,15 @@ private class NarrowColumnStorage {
 		return true;
 	}
 
-	/** Gives the column room for `required` entries. */
+	/**
+	 * Room for `required` entries in a column that lengthens as a build goes. A short one at least doubles, as each step allocates a
+	 * copy; past `DOUBLED` entries what is left unused costs more than the steps, and the caller says how much it wants.
+	 */
+	inline function grow(required:Int):Void
+		if (required > capacity)
+			reserve(width == 4 && capacity <= DOUBLED && required < capacity << 1 ? capacity << 1 : required);
+
+	/** Gives the column room for `required` entries, and no more. */
 	public function reserve(required:Int):Void {
 		if (required <= capacity)
 			return;
@@ -415,7 +426,7 @@ private class NarrowColumnStorage {
 		if (required < 0)
 			throw outside(required);
 		if (required > length) {
-			reserve(required);
+			grow(required);
 			if (inRuns) {
 				// What a longer column held there is still in the runs.
 				var from = length;

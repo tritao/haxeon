@@ -623,9 +623,11 @@ class QuerySummary extends QueryKindBase {
 			if (key >= keyLimit)
 				keyLimit = key + 1;
 			if (key + 1 >= changes.length) {
-				counts.extend(key + 1);
-				changes.extend(key + 2);
-				inOld.extend(key + 1);
+				// By half again, as the keys come in any order: not a copy of the columns for each.
+				var length = key + 1 + (key >> 1);
+				counts.extend(length);
+				changes.extend(length + 1);
+				inOld.extend(length);
 			}
 			changes[key + 1] = loadedChanges[index];
 		}
