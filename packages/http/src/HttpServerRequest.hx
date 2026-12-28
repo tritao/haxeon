@@ -19,7 +19,7 @@ import std.bytes.Bytes;
 
 /**
  * One incoming HTTP/1.1 request received by `HttpServer`. Inspect metadata, pull request body chunks with backpressure,
- * and answer with a whole response, a streamed/SSE response, or a zero-copy ranged file response.
+ * and answer with a whole response, a streamed/SSE response, a zero-copy ranged file response, or a WebSocket.
  */
 class HttpServerRequest {
 	static inline final ReadChunk = 16384;
@@ -63,6 +63,9 @@ class HttpServerRequest {
 	/** Declared Content-Length, or `-1` when unknown (chunked). */
 	public final contentLength:Int64;
 
+	/** Whether this is a valid WebSocket opening handshake, which `upgradeWebSocket` accepts. */
+	public final isWebSocketUpgrade:Bool;
+
 	var decodedQuery:Null<String> = null;
 	final remoteAddressBytes:Bytes;
 	var decodedRemoteAddress:Null<String> = null;
@@ -83,6 +86,8 @@ class HttpServerRequest {
 	var drainHandler:Null<() -> Void> = null;
 	var closeHandler:Null<(NativeResult) -> Void> = null;
 	var closed = false;
+	/** What the request was upgraded to. */
+	internal var webSocket:Null<HttpWebSocket> = null;
 
 	/** Copies what `view`, which points into the event, says of the request. */
 	@:allow(haxeon.http.HttpServer)
@@ -99,6 +104,7 @@ class HttpServerRequest {
 		var flags = view.get_flags();
 		keepAlive = flags.contains(HttpServerRequestFlags.KeepAlive);
 		hasBody = flags.contains(HttpServerRequestFlags.HasBody);
+		isWebSocketUpgrade = flags.contains(HttpServerRequestFlags.Websocket);
 		contentLength = view.get_content_length();
 	}
 
@@ -234,6 +240,24 @@ class HttpServerRequest {
 		return answer(status, "HttpServerRequest.endStream");
 	}
 
+	/**
+	 * Answers the request with `101 Switching Protocols` and makes its connection a WebSocket. It is `Err(InvalidData)` for
+	 * a request without `isWebSocketUpgrade`, and `Err(NotFound)` when the client did not offer `options.protocol`: the
+	 * request is then still to be answered. A page of any site can open a WebSocket with the user's cookies, so a server
+	 * that trusts those checks the `Origin` header first.
+	 */
+	public function upgradeWebSocket(?options:HttpWebSocketOptions):Result<HttpWebSocket, NativeKitError> {
+		var status = NativeKitNet.nk_http_server_upgrade_websocket(handle,
+			(options ?? HttpWebSocketOptions()).nativeValue());
+		return switch answer(status, "HttpServerRequest.upgradeWebSocket") {
+			case Ok(_):
+				var socket = HttpWebSocket(handle);
+				webSocket = socket;
+				Ok(socket);
+			case Err(error): Err(error);
+		};
+	}
+
 	/** Aborts the request and closes its client connection. */
 	public function abort():Void {
 		if (!closed) {
@@ -275,7 +299,10 @@ class HttpServerRequest {
 		return closeHandler != null;
 
 	internal function notifyDrain():Void {
-		if (!closed && drainHandler != null)
+		if (closed)
+			return;
+		webSocket?.notifyDrain();
+		if (drainHandler != null)
 			drainHandler();
 	}
 
@@ -287,7 +314,7 @@ class HttpServerRequest {
 			closeHandler(result);
 	}
 
-	static function encodeHeaders(list:Array<HttpHeader>):Array<NativeHttpHeader>
+	internal static function encodeHeaders(list:Array<HttpHeader>):Array<NativeHttpHeader>
 		return [for (field in list) {
 			var header = NativeHttpHeader();
 			header.set_name_bytes(Bytes.ofString(field.name));

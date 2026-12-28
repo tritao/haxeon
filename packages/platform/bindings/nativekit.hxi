@@ -1229,6 +1229,11 @@ interface NativeKit @target("portable") @library("nativekit") {
 		 */
 		NK_EVENT_HTTP_SERVER_REQUEST_CLOSED = 973;
 		/**
+		 * An HTTP server request upgraded to a WebSocket received a whole message; decode with
+		 * nk_http_server_ws_event_message.
+		 */
+		NK_EVENT_HTTP_SERVER_WS_MESSAGE = 974;
+		/**
 		 * A native task reported copied progress data.
 		 */
 		NK_EVENT_TASK_PROGRESS = 1100;

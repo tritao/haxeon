@@ -1,9 +1,11 @@
 import haxeon.http.HttpClient;
 import haxeon.http.HttpExchange;
+import haxeon.http.HttpHeader;
 import haxeon.http.HttpRequest;
 import haxeon.http.HttpServer;
 import haxeon.http.HttpServerOptions;
 import haxeon.http.HttpServerRequest;
+import haxeon.http.HttpWebSocketOptions;
 import haxeon.platform.app.Runtime;
 import haxeon.platform.event.EventPump;
 import nativekit.ffi.NativeKitConstants;
@@ -196,6 +198,261 @@ import std.thread.Thread;
 			Expect.that(there.contains(" 201 ") && there.contains("text/x-there") && there.endsWith("there"), there);
 		}
 	});
+
+/** A WebSocket: the handshake with its options, text and binary echoes, fragments around a Ping, and the client's Close. */
+@:test function httpServerUpgradesToWebSocket():Void
+	withServer((events, server) -> {
+		var log:Array<String> = [];
+		var requestClosed = false;
+		server.onRequest(request -> {
+			request.onClose(_ -> requestClosed = true);
+			Expect.that(request.isWebSocketUpgrade);
+			Expect.that(request.upgradeWebSocket(new HttpWebSocketOptions("unknown")).isErr());
+			var options = new HttpWebSocketOptions("chat");
+			options.headers = [new HttpHeader("X-Room", "7")];
+			var socket = request.upgradeWebSocket(options).unwrap();
+			socket.onMessage((bytes, isText) -> {
+				log.push('${isText ? "text" : "binary"} ${bytes.length}');
+				_ = isText ? socket.sendText(bytes.toString() + "!") : socket.sendBinary(bytes);
+			});
+			socket.onClose((code, reason) -> {
+				log.push('closed $code $reason ${socket.closed}');
+				Expect.that(switch socket.sendText("late") {
+					case Err(Network(Closed)): true;
+					case _: false;
+				});
+			});
+			_ = socket.sendText("welcome");
+		});
+		var seen = withWebSocket(events, server, "Sec-WebSocket-Protocol: other, chat\r\n", client -> {
+			client.expect(0x81, "welcome");
+			client.send(0x81, Bytes.ofString("olá"));
+			client.expect(0x81, "olá!");
+			var large = Bytes.alloc(70000);
+			for (index in 0...large.length)
+				large.set(index, index * 7 & 0xff);
+			client.send(0x82, large);
+			Expect.equal(client.receive(0x82).compare(large), 0);
+			client.send(0x01, Bytes.ofString("one "));
+			client.send(0x89, Bytes.ofString("beat"));
+			client.expect(0x8a, "beat");
+			client.send(0x00, Bytes.ofString("two "));
+			client.send(0x80, Bytes.ofString("three"));
+			client.expect(0x81, "one two three!");
+			client.send(0x88, closeBody(1000, "done"));
+			Expect.equal(client.receive(0x88).compare(closeBody(1000, "")), 0);
+			Expect.that(client.ended());
+		});
+		Expect.that(seen.startsWith("HTTP/1.1 101 Switching Protocols\r\n"), seen);
+		Expect.that(seen.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"), seen);
+		Expect.that(seen.contains("Sec-WebSocket-Protocol: chat\r\n") && seen.contains("X-Room: 7\r\n"), seen);
+		Expect.equal(log.join(", "), "text 4, binary 70000, text 13, closed 1000 done true");
+		Expect.that(requestClosed);
+	});
+
+/** The program closes a WebSocket, after what it sent before. */
+@:test function httpServerClosesWebSocket():Void
+	withServer((events, server) -> {
+		var closed = "";
+		server.onRequest(request -> {
+			var socket = request.upgradeWebSocket().unwrap();
+			socket.onClose((code, reason) -> closed = '$code $reason');
+			_ = socket.sendBinary(Bytes.ofString("last"));
+			_ = socket.ping(Bytes.ofString("p"));
+			// Mistakes of the program: a status no endpoint may send, and too long a reason.
+			_ = Expect.throws(() -> _ = socket.close(1005));
+			_ = Expect.throws(() -> _ = socket.close(4000, "é".repeat(62)));
+			Expect.that(socket.close(4000, "bye").isOk());
+			Expect.that(socket.sendText("late").isErr());
+		});
+		_ = withWebSocket(events, server, "", client -> {
+			client.expect(0x82, "last");
+			client.expect(0x89, "p");
+			Expect.equal(client.receive(0x88).compare(closeBody(4000, "bye")), 0);
+			client.send(0x88, closeBody(4000, "seen"));
+			Expect.that(client.ended());
+		});
+		Expect.equal(closed, "4000 seen");
+	});
+
+/** What NativeKit refuses of a client reaches the program as the close code, and a lost connection as 1006. */
+@:test function httpServerFailsWebSocket():Void
+	withServer((events, server) -> {
+		var codes:Array<Int> = [];
+		server.onRequest(request -> {
+			var options = new HttpWebSocketOptions();
+			options.maxMessageBytes = 100;
+			var socket = request.upgradeWebSocket(options).unwrap();
+			socket.onMessage((_, _) -> Expect.that(false, "a refused message was delivered"));
+			socket.onClose((code, _) -> codes.push(code));
+		});
+		var invalid = Bytes.alloc(1);
+		invalid.set(0, 0xff);
+		_ = withWebSocket(events, server, "", client -> {
+			client.send(0x82, Bytes.alloc(101));
+			Expect.equal(client.receive(0x88).compare(closeBody(1009, "")), 0);
+		});
+		_ = withWebSocket(events, server, "", client -> {
+			client.send(0x81, invalid);
+			Expect.equal(client.receive(0x88).compare(closeBody(1007, "")), 0);
+		});
+		_ = withWebSocket(events, server, "", client -> {
+			client.send(0x83, invalid);
+			Expect.equal(client.receive(0x88).compare(closeBody(1002, "")), 0);
+		});
+		_ = withWebSocket(events, server, "", _ -> {});
+		Expect.equal(codes.join(" "), "1009 1007 1002 1006");
+	});
+
+/** A program that sends faster than its client reads is told to wait, and when to go on. */
+@:test function httpServerWebSocketDrains():Void
+	withServer((events, server) -> {
+		var block = Bytes.alloc(65536);
+		var total = 400, sent = 0, waits = 0, drains = 0;
+		server.onRequest(request -> {
+			var options = new HttpWebSocketOptions();
+			options.writeHighWaterBytes = 100000;
+			var socket = request.upgradeWebSocket(options).unwrap();
+			var push = () -> {
+				while (sent < total) {
+					switch socket.sendBinary(block) {
+						case Ok(_): sent++;
+						case Err(Busy):
+							waits++;
+							return;
+						case Err(error):
+							Expect.that(false, error.describe());
+							return;
+					}
+				}
+				_ = socket.close();
+			};
+			socket.onWriteDrain(() -> {
+				drains++;
+				push();
+			});
+			push();
+		});
+		_ = withWebSocket(events, server, "", client -> {
+			for (_ in 0...total)
+				Expect.equal(client.receive(0x82).length, block.length);
+			_ = client.receive(0x88);
+		});
+		Expect.that(waits > 0 && drains == waits, 'waits=$waits drains=$drains');
+	});
+
+/** A request that is no WebSocket handshake can't be upgraded, and is answered as any other. */
+@:test function httpServerRefusesInvalidUpgrades():Void
+	withServer((events, server) -> {
+		server.onRequest(request -> {
+			Expect.that(!request.isWebSocketUpgrade && request.upgradeWebSocket().isErr());
+			_ = request.respond(426, Bytes.ofString("refused"), [new HttpHeader("Sec-WebSocket-Version", "13")]);
+		});
+		for (head in [
+			"",
+			"Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n",
+			"Upgrade: websocket\r\nSec-WebSocket-Version: 8\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+		]) {
+			var answer = exchangeRaw(events, server,
+				Bytes.ofString('GET / HTTP/1.1\r\nHost: h\r\nConnection: Upgrade, close\r\n$head\r\n'));
+			Expect.that(answer.startsWith("HTTP/1.1 426 ") && answer.endsWith("refused"), answer);
+		}
+	});
+
+function closeBody(code:Int, reason:String):Bytes {
+	var text = Bytes.ofString(reason), body = Bytes.alloc(2 + text.length);
+	body.set(0, code >> 8);
+	body.set(1, code & 0xff);
+	body.blit(2, text, 0, text.length);
+	return body;
+}
+
+/**
+ * Upgrades a connection with `extra` headers and runs `script` against it on a thread, polling `events` until that is done
+ * and the server let the connection go. Answers the response's head.
+ */
+function withWebSocket(events:EventPump, server:HttpServer, extra:String, script:(WebSocketClient) -> Void):String {
+	final port = server.port;
+	final steps:(WebSocketClient) -> Void = script;
+	var client = Thread.spawn("websocket-client", () -> {
+		scoped var stream = TcpStream.connectTo("127.0.0.1", port, 5).unwrap();
+		_ = stream.setReadTimeout(5);
+		var socket = new WebSocketClient(stream);
+		var head = socket.upgrade(extra);
+		steps(socket);
+		return head;
+	});
+	while (!client.isFinished() || server.activeConnections() > 0) {
+		events.wait(0.002);
+		while (events.poll()) {}
+	}
+	while (events.poll()) {}
+	return client.join();
+}
+
+/** The client's side of RFC 6455, a frame at a time. */
+private class WebSocketClient {
+	public function new(final stream:TcpStream) {}
+
+	public function upgrade(extra:String):String {
+		stream.write(Bytes.ofString("GET /socket HTTP/1.1\r\nHost: h\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+			+ 'Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n$extra\r\n')).unwrap();
+		var head = new StringBuilder();
+		while (!head.toString().endsWith("\r\n\r\n"))
+			head.append(read(1).toString());
+		return head.toString();
+	}
+
+	/** Sends `payload` as a masked frame whose first byte is `first`. */
+	public function send(first:Int, payload:Bytes):Void {
+		var frame = new BytesBuffer();
+		frame.addByte(first);
+		if (payload.length < 126)
+			frame.addByte(0x80 | payload.length);
+		else {
+			frame.addByte(0x80 | 127);
+			for (index in 0...8)
+				frame.addByte(index < 4 ? 0 : payload.length >> (56 - index * 8) & 0xff);
+		}
+		var mask = [0x12, 0x34, 0x56, 0x78];
+		for (byte in mask)
+			frame.addByte(byte);
+		for (index in 0...payload.length)
+			frame.addByte(payload.get(index) ^ mask[index & 3]);
+		stream.write(frame.getBytes()).unwrap();
+	}
+
+	/** The payload of the next frame, whose first byte must be `first`. */
+	public function receive(first:Int):Bytes {
+		var head = read(2);
+		Expect.equal(head.get(0), first);
+		var size = head.get(1), more = size == 126 ? read(2) : size == 127 ? read(8) : Bytes.alloc(0);
+		if (more.length > 0) {
+			size = 0;
+			for (index in 0...more.length)
+				size = size << 8 | more.get(index);
+		}
+		return read(size);
+	}
+
+	public function expect(first:Int, text:String):Void
+		Expect.equal(receive(first).toString(), text);
+
+	/** Whether the server closed the connection, with nothing before that. */
+	public function ended():Bool
+		return stream.read(Bytes.alloc(1)).unwrapOr(0) == 0;
+
+	function read(size:Int):Bytes {
+		var bytes = Bytes.alloc(size), got = 0;
+		while (got < size) {
+			var piece = Bytes.alloc(size - got), count = stream.read(piece).unwrap();
+			Expect.that(count > 0, "the server closed the connection");
+			bytes.blit(got, piece, 0, count);
+			got += count;
+		}
+		return bytes;
+	}
+}
 
 function withServer(run:(EventPump, HttpServer) -> Void):Void {
 	scoped var runtime = Runtime.startNative(new InitOptions {

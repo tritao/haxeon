@@ -84,7 +84,8 @@ internal class NativeEvent {
 
 	static function isHttpServerKind(kind:EventKind):Bool
 		return kind == EventKind.HttpServerRequest || kind == EventKind.HttpServerBodyData
-			|| kind == EventKind.HttpServerWriteDrain || kind == EventKind.HttpServerRequestClosed;
+			|| kind == EventKind.HttpServerWriteDrain || kind == EventKind.HttpServerRequestClosed
+			|| kind == EventKind.HttpServerWsMessage;
 
 	/** Decodes the held event, without releasing it. */
 	public function decode(?httpHandler:(Event) -> Null<() -> Void>,

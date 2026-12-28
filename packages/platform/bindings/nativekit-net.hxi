@@ -168,6 +168,11 @@ interface NativeKitNet @target("portable") @library("nativekit") @depends("Nativ
 		 * The entire request body had already arrived when headers were dispatched.
 		 */
 		NK_HTTP_SERVER_REQ_BODY_COMPLETE = 8;
+		/**
+		 * The request is a valid RFC 6455 opening handshake: nk_http_server_upgrade_websocket()
+		 * accepts it.
+		 */
+		NK_HTTP_SERVER_REQ_WEBSOCKET = 16;
 	}
 	/**
 	 * Flags for nk_http_server_response.flags.
@@ -194,6 +199,19 @@ interface NativeKitNet @target("portable") @library("nativekit") @depends("Nativ
 		 * Close the TCP connection after nk_http_server_stream_end().
 		 */
 		NK_HTTP_SERVER_STREAM_CLOSE = 4;
+	}
+	/**
+	 * The type of a WebSocket message, by its RFC 6455 opcode.
+	 */
+	enum nk_http_server_ws_opcode : u32 {
+		/**
+		 * UTF-8 text.
+		 */
+		NK_HTTP_SERVER_WS_TEXT = 1;
+		/**
+		 * Arbitrary bytes.
+		 */
+		NK_HTTP_SERVER_WS_BINARY = 2;
 	}
 	enum nk_http_tls_version : u32 {
 		NK_HTTP_TLS_DEFAULT = 0;
@@ -357,6 +375,73 @@ interface NativeKitNet @target("portable") @library("nativekit") @depends("Nativ
 	 */
 	extern fn nk_http_server_stream_write(
 		request: nk_http_server_request,
+		data: ptr<const<void>> @in_array("size"),
+		size: u64
+	) -> nk_result;
+	/**
+	 * Answers a request that has NK_HTTP_SERVER_REQ_WEBSOCKET with 101 Switching Protocols. Its handle
+	 * is then the WebSocket's, until NK_EVENT_HTTP_SERVER_REQUEST_CLOSED, which
+	 * nk_http_server_ws_event_close() decodes. Messages may be sent as soon as this returns.
+	 *
+	 * Returns NK_ERROR_INVALID_DATA when the client's request is no valid opening handshake, and
+	 * NK_ERROR_NOT_FOUND when the client did not offer options->protocol. The request is then
+	 * still unanswered, for the application to refuse (426 with "Sec-WebSocket-Version: 13" tells a
+	 * client of another version what to use).
+	 *
+	 * The I/O thread answers Pings, joins fragments and answers a client's Close by itself.
+	 */
+	extern fn nk_http_server_upgrade_websocket(
+		request: nk_http_server_request,
+		options: ptr<const<nk_http_server_ws_options>>
+	) -> nk_result;
+	/**
+	 * Starts the closing handshake after everything already queued. The connection closes when the
+	 * client answers, or after 5 seconds; messages it sends meanwhile are dropped.
+	 * status_code is 1000 to 1003, 1007 to 1014, 3000 to 4999, or 0 for none. `reason` is up to 123
+	 * bytes of UTF-8, and needs a status.
+	 */
+	extern fn nk_http_server_ws_close(
+		request: nk_http_server_request,
+		status_code: u32,
+		reason: ptr<const<void>> @in_array("reason_size"),
+		reason_size: u64
+	) -> nk_result;
+	/**
+	 * Decodes how a WebSocket ended from its NK_EVENT_HTTP_SERVER_REQUEST_CLOSED event. Returns
+	 * NK_ERROR_INVALID_DATA for a request that was not upgraded.
+	 */
+	extern fn nk_http_server_ws_event_close(
+		event: ptr<const<nk_event>>,
+		out_info: ptr<nk_http_server_ws_close_info> @out
+	) -> nk_result;
+	/**
+	 * Decodes the message of an NK_EVENT_HTTP_SERVER_WS_MESSAGE event. Text is valid UTF-8.
+	 * This also tells NativeKit that the application took this message and those before it: a client
+	 * whose messages are not decoded is no longer read at receive_high_water_bytes.
+	 */
+	extern fn nk_http_server_ws_event_message(
+		event: ptr<const<nk_event>>,
+		out_message: ptr<nk_http_server_ws_message> @out
+	) -> nk_result;
+	/**
+	 * Queues a Ping with up to 125 bytes of payload. As nk_http_server_ws_send() otherwise. The Pong
+	 * is not reported; ping_interval_ms finds clients that are gone.
+	 */
+	extern fn nk_http_server_ws_ping(
+		request: nk_http_server_request,
+		data: ptr<const<void>> @in_array("size"),
+		size: u64
+	) -> nk_result;
+	/**
+	 * Queues one message. Thread-safe; text must be valid UTF-8.
+	 * Returns NK_HTTP_ERROR_WOULD_BLOCK, having queued nothing, when pending writes have reached
+	 * write_high_water_bytes; NK_EVENT_HTTP_SERVER_WRITE_DRAIN is posted once they drain to half of it.
+	 * Returns NK_HTTP_SERVER_ERROR_CLOSED while the WebSocket is closing, and NK_ERROR_INVALID_HANDLE
+	 * once it closed, which may be before the application has polled the event for that.
+	 */
+	extern fn nk_http_server_ws_send(
+		request: nk_http_server_request,
+		opcode: nk_http_server_ws_opcode,
 		data: ptr<const<void>> @in_array("size"),
 		size: u64
 	) -> nk_result;
@@ -676,6 +761,76 @@ interface NativeKitNet @target("portable") @library("nativekit") @depends("Nativ
 		reserved: array<u64, 2>;
 	}
 	/**
+	 * How a WebSocket ended, decoded from its NK_EVENT_HTTP_SERVER_REQUEST_CLOSED; valid until
+	 * nk_event_release().
+	 */
+	struct nk_http_server_ws_close_info {
+		struct_size: u32 @struct_size;
+		request: nk_http_server_request;
+		/**
+		 * The client's close status, 1005 when its Close frame had none, or 1006 when the connection
+		 * was lost without one. When NativeKit failed the connection, the status it sent: 1002, 1007
+		 * or 1009.
+		 */
+		status_code: u32;
+		reason_size: u32;
+		/**
+		 * The client's UTF-8 close reason.
+		 */
+		reason: ptr<const<c_char>> @borrowed @length_field("reason_size");
+		reserved: array<u64, 2>;
+	}
+	/**
+	 * Message view decoded from NK_EVENT_HTTP_SERVER_WS_MESSAGE; valid until nk_event_release().
+	 */
+	struct nk_http_server_ws_message {
+		struct_size: u32 @struct_size;
+		request: nk_http_server_request;
+		opcode: nk_http_server_ws_opcode;
+		reserved0: u32;
+		data: ptr<const<void>> @borrowed @length_field("data_size");
+		data_size: u64;
+		reserved: array<u64, 2>;
+	}
+	/**
+	 * Configuration for a WebSocket upgrade. Zero selects defaults.
+	 */
+	struct nk_http_server_ws_options {
+		struct_size: u32 @struct_size;
+		header_count: u32;
+		/**
+		 * Extra headers for the 101 response. Those the handshake decides are left out.
+		 */
+		headers: ptr<const<nk_http_header>> @borrowed @length_field("header_count");
+		/**
+		 * The subprotocol to select, which must be one the client offered in Sec-WebSocket-Protocol,
+		 * or NULL for none.
+		 */
+		protocol: nullable<utf8>;
+		/**
+		 * Largest message accepted, over all its fragments (0 defaults to 1 MiB). A larger one closes
+		 * the connection with status 1009.
+		 */
+		max_message_bytes: u64;
+		/**
+		 * Pending writes at which nk_http_server_ws_send() answers WOULD_BLOCK (0 defaults to the
+		 * server's response_high_water_bytes).
+		 */
+		write_high_water_bytes: u64;
+		/**
+		 * Received bytes waiting for the application at which the socket is no longer read (0 defaults
+		 * to 256 KiB). Each message counts 64 bytes more than its payload.
+		 */
+		receive_high_water_bytes: u64;
+		/**
+		 * Sends a Ping to a client silent for this many ms, and closes the connection when it stays
+		 * silent for as long again (0 disables both).
+		 */
+		ping_interval_ms: u32;
+		reserved0: u32;
+		reserved: array<u64, 2>;
+	}
+	/**
 	 * Pull-stream state and transfer outcome.
 	 */
 	struct nk_http_stream_info {
@@ -707,7 +862,8 @@ interface NativeKitNet @target("portable") @library("nativekit") @depends("Nativ
 	 */
 	handle nk_http_server : u32 @destroy("nk_http_server_destroy");
 	/**
-	 * One active incoming HTTP/1.1 request/response exchange on a server.
+	 * One active incoming HTTP/1.1 request/response exchange on a server, or the WebSocket it was
+	 * upgraded to with nk_http_server_upgrade_websocket().
 	 */
 	handle nk_http_server_request : u32;
 	/**

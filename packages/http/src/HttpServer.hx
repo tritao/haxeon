@@ -8,6 +8,7 @@ import haxeon.platform.interop.DisposalRegistration;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitNet;
 import nativekit.ffi.NativeKitNetTypes.HttpServerRequestInfo;
+import nativekit.ffi.NativeKitNetTypes.HttpServerWsOpcode;
 import nativekit.ffi.NativeKitNetTypes.OwnedHttpServerHandle;
 import nativekit.ffi.NativeKitTypes.Event;
 import nativekit.ffi.NativeKitTypes.EventKind;
@@ -122,9 +123,33 @@ class HttpServer implements Disposable {
 		var request = activeRequests.get(key);
 		if (request == null)
 			return settled;
+		if (kind == EventKind.HttpServerWsMessage) {
+			// Decoded even without a handler: it tells NativeKit that the message is no longer waiting.
+			var decoded = NativeKitNet.nk_http_server_ws_event_message(event);
+			var socket = request.webSocket;
+			if (decoded.status != NativeResult.Ok || socket == null)
+				return settled;
+			final receiver:HttpWebSocket = socket;
+			var bytes = decoded.out_message.get_data_bytes();
+			var isText = decoded.out_message.get_opcode() == HttpServerWsOpcode.Text;
+			return () -> receiver.notifyMessage(bytes, isText);
+		}
 		if (kind == EventKind.HttpServerRequestClosed) {
 			activeRequests.remove(key);
 			var result = event.get_result();
+			var socket = request.webSocket;
+			if (socket != null) {
+				final receiver:HttpWebSocket = socket;
+				final closing:HttpServerRequest = request;
+				var decoded = NativeKitNet.nk_http_server_ws_event_close(event);
+				var known = decoded.status == NativeResult.Ok;
+				var code = known ? decoded.out_info.get_status_code() : 1006;
+				var reason = known ? HttpText.decodeAll(decoded.out_info.get_reason_bytes()) : "";
+				return () -> {
+					receiver.notifyClosed(code, reason);
+					closing.notifyClosed(result);
+				};
+			}
 			if (request.watchesClose()) {
 				final closing:HttpServerRequest = request;
 				return () -> closing.notifyClosed(result);

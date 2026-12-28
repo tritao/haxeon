@@ -27,7 +27,8 @@
     "nk_http_server_body_flags": "HttpServerBodyFlags",
     "nk_http_server_response_flags": "HttpServerResponseFlags",
     "nk_http_server_stream_flags": "HttpServerStreamFlags",
-    "nk_http_server_file_flags": "HttpServerFileFlags"
+    "nk_http_server_file_flags": "HttpServerFileFlags",
+    "nk_http_server_ws_opcode": "HttpServerWsOpcode"
   },
   "typeNames": {
     "nk_event": "NativeKitTypes.Event",
@@ -51,6 +52,9 @@
     "nk_http_server_body_info": "HttpServerBodyInfo",
     "nk_http_server_response": "HttpServerResponse",
     "nk_http_server_stream_options": "HttpServerStreamOptions",
-    "nk_http_server_file_options": "HttpServerFileOptions"
+    "nk_http_server_file_options": "HttpServerFileOptions",
+    "nk_http_server_ws_options": "HttpServerWsOptions",
+    "nk_http_server_ws_message": "HttpServerWsMessage",
+    "nk_http_server_ws_close_info": "HttpServerWsCloseInfo"
   }
 }
