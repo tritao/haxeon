@@ -139,6 +139,14 @@ interface NativeKitNet @target("portable") @library("nativekit") @depends("Nativ
 		 * Disable SO_REUSEADDR when binding the listening socket.
 		 */
 		NK_HTTP_SERVER_NO_REUSE_ADDR = 1;
+		/**
+		 * Share the port with other servers of the same user that set this flag too, usually one in
+		 * each of several processes: the kernel spreads new connections over them (SO_REUSEPORT on
+		 * Linux, Android and DragonFly BSD, SO_REUSEPORT_LB on FreeBSD). Elsewhere, as on macOS and
+		 * Windows, the flag has no effect: the first server takes the port, and another gets
+		 * NK_HTTP_SERVER_ERROR_ADDRESS_IN_USE.
+		 */
+		NK_HTTP_SERVER_REUSE_PORT = 2;
 	}
 	/**
 	 * Flags reported in nk_http_server_request_info.flags.
@@ -624,6 +632,12 @@ interface NativeKitNet @target("portable") @library("nativekit") @depends("Nativ
 		remote_address_size: u32;
 		remote_port: u16;
 		reserved3: u16;
+		/**
+		 * The header table: for each header in turn four uint64_t in native byte order, its name's
+		 * offset and size and its value's offset and size, and after them the text. Offsets are from
+		 * `headers`. nk_http_server_request_header() reads it; a copy of its headers_size bytes is a
+		 * table too, which bindings can read without a call for each header.
+		 */
 		headers: ptr<const<void>> @borrowed @length_field("headers_size");
 		headers_size: u64;
 		reserved: array<u64, 2>;

@@ -8,6 +8,8 @@ of other runtimes. NativeKit's server is libuv and llhttp behind an event queue
 python3 benchmarks/http-server/run.py                                         # everything, about 5 minutes
 python3 benchmarks/http-server/run.py --targets nativekit-c,haxeon-aot --workloads plaintext,json --rounds 5
 python3 benchmarks/http-server/run.py --compare before=/tmp/kept/http-server-bench    # beside a server built earlier
+python3 benchmarks/http-server/run.py --targets nativekit-c,haxeon-aot,rust --workloads plaintext,json \
+    --server-cpus 12-15 --workers 4 --driver-cpus 0-11 --driver-threads 12 --connections 1024      # four cores for a server
 ```
 
 It needs Linux, `taskset`, a C++20 compiler and, for Haxeon's targets, `scripts/build-native.sh` done. A target whose tools are
@@ -18,7 +20,11 @@ missing is skipped with the reason. Everything it builds goes to `build/`. The R
 
 - **One core each.** `taskset` pins the server, all its threads included, to one fast core, and the driver to another.
   NativeKit's server has two threads, the I/O loop and the program's; here they share that core.
-- **`driver.cpp`** is one epoll thread. Each connection has one request in flight. It compares every answer's status and body
+- **`--workers N`** gives a server N cores: N processes on one port for NativeKit's servers (`HttpServerOptions.reusePort`,
+  `NK_HTTP_SERVER_REUSE_PORT`), `node:cluster` for Node, and a runtime of N threads for hyper; Kestrel uses the CPUs it is given,
+  with the server collector. `--server-cpus` names the CPUs. CPU time and RSS are the sum of all processes.
+- **`driver.cpp`** is an epoll thread, or `--driver-threads N` of them that share the connections evenly and start together. The
+  tables' `busiest driver thread` tells whether the driver was the limit: it is not while that is well below 1. Each connection has one request in flight. It compares every answer's status and body
   with what it expects and fails the round on the first wrong one; a file's bytes are compared once, outside the timing.
 - **Fresh server for each workload and round.** Rounds are the outer loop, so a change in the machine's load falls on every
   target alike. Tables show medians, and `min-max` of the rates.
@@ -40,8 +46,8 @@ missing is skipped with the reason. Everything it builds goes to `build/`. The R
 | `nativekit-c` | C++ on `nk_http_server` |
 | `haxeon-aot` | `HttpServer`, `haxeon build --build-mode=release` |
 | `haxeon-jit` | the same program's release bytecode on the HashLink JIT |
-| `node` | Node 22 `node:http`: libuv and llhttp too |
-| `rust` | hyper 1 on tokio's current-thread runtime |
+| `node` | Node 22 `node:http`: libuv and llhttp too; `node:cluster` with several workers |
+| `rust` | hyper 1 on tokio's current-thread runtime, or its multi-thread one with several workers |
 | `dotnet` | Kestrel, ASP.NET Core 9 minimal API |
 | `dart-aot`, `dart-jit` | `dart:io` `HttpServer`, Dart 3.13 |
 | `python` | Python 3.12 `http.server`, a thread for each connection |
@@ -53,6 +59,9 @@ missing is skipped with the reason. Everything it builds goes to `build/`. The R
 ([below](#nativekits-server-before-and-after)). Other work was running on the machine, so read the ranges too. The rows of Dart
 and Python, and the `upload` and `file` tables, are from an earlier 3-round run the same day; NativeKit's change moved
 neither transfer (10 rounds, before and after interleaved).
+
+The `json` rows of `haxeon-aot` and `haxeon-jit` are from before [a header stopped costing a native call](#json-before-and-after),
+which made them about a fifth and a third faster.
 
 ### `plaintext`: 256 keep-alive connections
 
@@ -126,8 +135,8 @@ neither transfer (10 rounds, before and after interleaved).
 
 What stands out:
 
-- **Haxe's share is visible now that C's is smaller**: 7% of C's rate (AOT) and 12% (JIT) for `plaintext`, 26% and 32% for `json`.
-  See [below](#nativekits-server-before-and-after).
+- **Haxe's share is visible now that C's is smaller**: 7% of C's rate (AOT) and 12% (JIT) for `plaintext`, 26% and 32% for `json`,
+  of which about half [is gone since](#json-before-and-after).
 - **Haxeon is ahead of Node**, on the same libuv and llhttp, by 1.8 times for `plaintext` and 1.5 times for `json` (AOT). NativeKit's
   server is at 94% of hyper for `plaintext`, 89% for `json` and 92% for `sse_mixed`; it was at about 55%.
 - **Memory.** An idle SSE connection costs 4 KiB, against 12 (hyper) to 36 (Kestrel). The 65 MiB more than C's that Haxeon
@@ -148,9 +157,9 @@ With a second core for the server (`--server-cpus 2,6`, 5 rounds):
 | `nativekit-c, before` | 159,457 | 2.12 | 147,865 | 2.43 |
 | `haxeon-aot, before` | 158,429 | 1.98 | 138,952 | 2.88 |
 
-That is no more than a tenth above one core, and the server used about one core of CPU time: its two threads mostly take turns, as they
-did before. 272,000 a second is also near the most this driver has reached (291,000, from hyper). An earlier run gave the old
-servers more from the second core (193,000 for `nativekit-c`), so this depends on where the kernel puts the threads.
+That is no more than a tenth above one core, and the server used about one core of CPU time: its two threads mostly take turns,
+as they did before. 272,000 a second is also near the most this driver has reached (291,000, from hyper). An earlier run gave
+the old servers more from the second core (193,000 for `nativekit-c`), so this depends on where the kernel puts the threads.
 
 ## NativeKit's server, before and after
 
@@ -173,7 +182,7 @@ answered one request and slept again. Now a batch of requests shares a wake-up, 
 and one `write` for each. In a sampling profile of `plaintext`, about three quarters of the C server's time is in system calls.
 [ADR 0020](../../vendor/nativekit/docs/decisions/0020-native-io-loop-and-http-server.md) has the rules.
 
-For `json`, AOT's CPU time beyond C's grew from 0.7 to 1.5 µs a request. Why is not known; the Haxe code is the same.
+For `json`, AOT's CPU time beyond C's was 1.5 µs a request. [The next section](#json-before-and-after) has the cause of half of it.
 
 **A server no longer slows as it runs.** One `nativekit-c` process, `plaintext`:
 
@@ -181,6 +190,73 @@ For `json`, AOT's CPU time beyond C's grew from 0.7 to 1.5 µs a request. Why is
 |---|---:|---:|---:|---:|
 | before | 155,538 | 120,995 | 122,836 | 4.7 million |
 | after | 251,626 | 221,801 | 243,869 | 8.6 million |
+
+## `json`, before and after
+
+The servers built before the change below, interleaved with those after (8 rounds for `json`, 6 for the others, one core,
+`nativekit-c` in the same rounds). The machine was busier than for the tables above, so compare within this table only:
+
+| | before | after | change | CPU µs/req, before | after | C's |
+|---|---:|---:|---:|---:|---:|---:|
+| `json`, AOT | 148,782 | 180,621 | +21% | 6.52 | 5.42 | 4.53 |
+| `json`, JIT | 122,372 | 166,047 | +36% | 8.11 | 5.81 | 4.53 |
+| `plaintext`, AOT | 215,675 | 212,393 | -2% | 4.41 | 4.46 | 4.40 |
+| `plaintext`, JIT | 202,416 | 197,177 | -3% | 4.69 | 4.71 | 4.40 |
+
+`json`'s fastest rounds were 177,425 before and 206,464 after (AOT), 160,284 and 189,299 (JIT), and 249,110 for C. In a
+quieter run with AOT alone it was 172,748 before (5.71 µs) and 198,135 after (5.05 µs), against 238,344 for C (4.14 µs).
+`plaintext`'s differences are within what rounds differ by. `sse_mixed` ran too, but its rounds ranged from 29,000 to 223,000 on
+the busy machine and show nothing either way; its requests are `plaintext`'s.
+
+In a sampling profile of the AOT server, **10% of all samples, about a quarter of the program thread's, were in one call**:
+`headerValue` asking NativeKit for a header. A native function with a `String` parameter is not called directly as one with
+numbers is: each call finds the symbol by its name, parses its signature, boxes the arguments and goes through libffi. That
+costs far more than comparing three header names. What changed:
+
+1. **`headerValue` and `headers` read the copied header table in Haxe**, without a native call. The table's layout is now part of
+   NativeKit's documented C API, with a test on each side. `headerValue` is 1% of the samples.
+2. **`HttpServerRequest.queryValue(name)`** finds and decodes one query value, copying only what it returns. The benchmark's
+   server had its own loop for that, over a copy of the query; it now calls this, so `json`'s "after" includes it.
+3. **`query` is made when asked for**, like `headers`.
+
+What `json` still costs beyond `plaintext` is mostly `std.json`'s encoder, about 0.4 µs a request, and its garbage. AOT is at
+about 85% of C; the aim of 215,000 a second was not reached.
+
+## Several cores
+
+One server on 1, 4 and 8 efficiency cores (CPUs 12 to 19, which have no hyper-threads), 1,024 connections, a driver of 12
+threads on the performance cores, medians of 3 rounds of `--seconds 1`. These cores are less than half as fast as the one in the
+tables above.
+
+`plaintext`, req/s:
+
+| target | 1 core | 4 cores | 8 cores | CPU µs/req, 1 / 4 / 8 | cores used, of 8 |
+|---|---:|---:|---:|---:|---:|
+| `nativekit-c` | 93,981 | 341,261 (3.6x) | 599,102 (6.4x) | 10.7 / 10.3 / 9.8 | 5.9 |
+| `haxeon-aot` | 81,723 | 310,760 (3.8x) | 659,946 (8.1x) | 12.2 / 12.1 / 11.0 | 7.3 |
+| `rust` | 97,291 | 384,582 (4.0x) | 500,700 (5.1x) | 10.3 / 9.8 / 10.5 | 5.3 |
+| `node` | 37,561 | 143,776 (3.8x) | 255,308 (6.8x) | 26.6 / 27.9 / 28.4 | 7.3 |
+| `dotnet` | 29,552 | 125,612 (4.3x) | 218,419 (7.4x) | 33.7 / 31.5 / 33.1 | 6.9 |
+
+`json`, req/s:
+
+| target | 1 core | 4 cores | 8 cores | CPU µs/req, 1 / 4 / 8 | cores used, of 8 |
+|---|---:|---:|---:|---:|---:|
+| `nativekit-c` | 88,899 | 383,339 (4.3x) | 518,458 (5.8x) | 11.3 / 10.4 / 11.4 | 6.1 |
+| `haxeon-aot` | 71,680 | 304,163 (4.2x) | 591,662 (8.3x) | 13.8 / 13.2 / 12.7 | 7.5 |
+| `rust` | 99,368 | 382,794 (3.9x) | 509,867 (5.1x) | 10.1 / 10.5 / 10.9 | 5.5 |
+| `node` | 32,787 | 116,554 (3.6x) | 212,561 (6.5x) | 30.5 / 32.3 / 32.8 | 7.6 |
+| `dotnet` | 21,424 | 85,230 (4.0x) | 127,264 (5.9x) | 46.7 / 46.3 / 49.2 | 5.9 |
+
+- **Processes on one port scale with the cores.** A request costs a Haxeon server the same CPU time on eight cores as on one, and
+  four cores answer about four times as many. Factors above the number of cores are noise.
+- **Do not rank the targets by the 8-core column.** Other work was running on the machine, and `nativekit-c` and `rust` got only 5 to 6
+  of the 8 cores in it. Their CPU time a request is still the lowest. A repeat was noisier still and is not shown.
+- **The driver was not the limit**: its busiest thread was at most 34% busy.
+
+**One process does not use more cores.** Given four of these cores, one `nativekit-c` process answered 79,790 `plaintext`
+requests a second and one `haxeon-aot` 80,549, on 1.2 cores of CPU time: no more than on one core (2 rounds). The I/O loop and
+the program's thread hand each request to each other and mostly take turns.
 
 ## What the Haxe side cost, before and after
 
@@ -235,19 +311,9 @@ Handle slots, wake-ups, copies and body reads are done ([above](#nativekits-serv
 
 ### Several I/O loops
 
-One I/O loop carries every connection. The two-core run does not show that it limits a server: that needs a driver that can
-load more than one core, so measure that first.
-
-- `nk_http_server_options` gains `io_loops` (0 and 1 mean today's). Each loop is a thread with its own `uv_loop_t`, listener and
-  connections, which never move. A request's bridge names its loop, and `respond` posts there. `nk::io::IoLoop` is one
-  instance today and becomes a set; transports keep the first.
-- On Linux every listener binds with libuv's `UV_TCP_REUSEPORT`, and the kernel spreads connections. Where libuv does not
-  support the flag (macOS, Windows), one loop accepts and hands sockets out in turn.
-- `max_connections` and the counters become the server's atomics, checked at accept. Port 0 is bound by the first listener,
-  and the others take the port it got. Destroying the server waits for every loop.
-- The program still answers on one thread, through one queue. That keeps the event model, and serves programs whose handlers
-  are short; beyond it the limit is the program's thread, and the way on is several processes on one port.
-- Measure with this benchmark: `--server-cpus` with 2, 3 and 5 cores, and a driver with as many threads.
+Done, as a process for each core on one port: `HttpServerOptions.reusePort` ([above](#several-cores)). Several I/O loops in one
+process were designed and not built. They would feed the same program thread, which does 35 to 40% of a request's work in a
+Haxeon server, so they could not pass 2.5 to 3 times one core. ADR 0020 has the reasons and when to look again.
 
 ### WebSocket upgrade
 

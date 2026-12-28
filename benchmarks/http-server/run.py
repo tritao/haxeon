@@ -4,11 +4,14 @@
     python3 benchmarks/http-server/run.py                                   # every target it can build, about 5 minutes
     python3 benchmarks/http-server/run.py --targets nativekit-c,haxeon-aot --workloads plaintext,json
     python3 benchmarks/http-server/run.py --compare before='/tmp/before/http-server-bench'
+    python3 benchmarks/http-server/run.py --workloads plaintext,json --server-cpus 12-15 --workers 4 \\
+        --driver-cpus 0-11 --driver-threads 8 --connections 1024             # four cores for each server
 
 README.md describes the workloads and what each number means. A target whose tools are missing is skipped with the reason.
 """
 
 import argparse
+import contextlib
 import json
 import os
 import platform
@@ -132,6 +135,9 @@ BUILDERS = {"nativekit-c": build_nativekit_c, "haxeon-aot": build_haxeon, "haxeo
 
 # --- Running ---
 
+# The servers that use several cores by themselves, told how many by HTTP_BENCH_WORKERS (Kestrel by the CPUs it may use).
+OWN_WORKERS = ["node", "rust", "dotnet"]
+
 def fast_cores():
     """One CPU of each physical core, the fastest cores first and CPU 0's last: it takes most of the machine's interrupts."""
     cores = {}
@@ -146,11 +152,17 @@ def fast_cores():
     return [str(cpu) for _, _, cpu in sorted(cores.values())]
 
 
-class RunningServer:
-    """A server process on its own CPU, from its PORT line until the block ends."""
+def descendants(pid):
+    """`pid` and every process below it."""
+    children = [int(child) for task in Path(f"/proc/{pid}/task").iterdir() for child in (task / "children").read_text().split()]
+    return [pid, *(below for child in children for below in descendants(child))]
 
-    def __init__(self, command, env, cpus, file):
-        self.command = ["taskset", "-c", cpus, *command, str(file)]
+
+class RunningServer:
+    """A server process on its own CPUs, from its PORT line until the block ends. `pids` are its and its children's."""
+
+    def __init__(self, command, env, cpus, *arguments):
+        self.command = ["taskset", "-c", cpus, *command, *map(str, arguments)]
         self.env = env
 
     def __enter__(self):
@@ -163,6 +175,7 @@ class RunningServer:
             raise RuntimeError(f"{shlex.join(self.command)} did not say its port")
         self.port = int(line.split()[1])
         time.sleep(0.1)
+        self.pids = descendants(self.process.pid)
         return self
 
     def __exit__(self, *_):
@@ -171,16 +184,36 @@ class RunningServer:
         self.process.stdout.close()
 
 
-def drive(options, server, workload, file):
+@contextlib.contextmanager
+def running(name, command, env, options, file):
+    """The server's port and processes, with `options.workers` workers: its own, or as many processes sharing a port."""
+    if options.workers == 1 or name in OWN_WORKERS:
+        env = dict(env or os.environ, HTTP_BENCH_WORKERS=str(options.workers))
+        if name == "dotnet" and options.workers > 1:
+            env["DOTNET_gcServer"] = "1"  # A heap for each core, ASP.NET Core's default.
+        with RunningServer(command, env, options.server_cpus, file) as server:
+            yield server.port, server.pids
+        return
+    with contextlib.ExitStack() as stack:
+        port, pids = 0, []
+        for _ in range(options.workers):
+            server = stack.enter_context(RunningServer(command, env, options.server_cpus, file, port))
+            port = server.port
+            pids += server.pids
+        yield port, pids
+
+
+def drive(options, port, pids, workload, file):
     connections = 250 if workload == "sse_mixed" else options.connections
-    load = ["load", server.port, server.process.pid, options.seconds, options.warmup, connections]
+    pids = ",".join(map(str, pids))
+    load = ["--threads", options.driver_threads, "load", port, pids, options.seconds, options.warmup, connections]
     arguments = {
         "plaintext": [*load, 0, "/plaintext", "Hello, World!"],
         "json": [*load, 0, "/json?name=haxeon", '{"message":"Hello, World!","name":"haxeon","id":"bench-42"}',
                  "X-Request-Id: bench-42", "User-Agent: http-server-bench", "Accept: application/json"],
         "sse_mixed": [*load, 500, "/plaintext", "Hello, World!"],
-        "upload": ["upload", server.port, server.process.pid, options.upload_mib * MIB, 5],
-        "file": ["file", server.port, server.process.pid, file, 15],
+        "upload": ["upload", port, pids, options.upload_mib * MIB, 5],
+        "file": ["file", port, pids, file, 15],
     }[workload]
     result = subprocess.run(["taskset", "-c", options.driver_cpus, str(DRIVER), *map(str, arguments)], timeout=60,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -197,8 +230,8 @@ def measure(options, commands, file):
             for workload in options.workloads:
                 print(f"\r\033[Kround {number + 1}/{options.rounds}: {name} {workload}", end="", file=sys.stderr)
                 try:
-                    with RunningServer(command, env, options.server_cpus, file) as server:
-                        result = drive(options, server, workload, file)
+                    with running(name, command, env, options, file) as (port, pids):
+                        result = drive(options, port, pids, workload, file)
                 except (RuntimeError, subprocess.TimeoutExpired) as error:
                     print(f"\r\033[K{name} {workload}: {error}", file=sys.stderr)
                     samples.setdefault(workload, {}).setdefault(name, {"failures": []}).setdefault("failures", []).append(str(error))
@@ -219,13 +252,15 @@ def mib(kib):
     return f"{kib / 1024:.1f}"
 
 
-def columns(workload, median, rounds, reference):
+def columns(options, workload, median, rounds, reference):
     if workload in ("plaintext", "json", "sse_mixed"):
         rates = [sample["rps"] for sample in rounds]
         share = f"{100 * median['rps'] / reference['rps']:.0f}%" if reference else "-"
         cells = [f"{median['rps']:,.0f}", f"{min(rates):,.0f}-{max(rates):,.0f}", share, f"{median['p50_us'] / 1000:.2f}",
                  f"{median['p95_us'] / 1000:.2f}", f"{median['p99_us'] / 1000:.2f}", f"{median['cpu_us_per_request']:.2f}",
                  mib(median["rss_live_kib"])]
+        if options.workers > 1:
+            cells[-1:-1] = [f"{median['cpu_cores']:.1f}", f"{100 * median['busiest_driver_thread']:.0f}%"]
         if workload == "sse_mixed":
             cells.append(f"{(median['rss_watchers_kib'] - median['rss_before_kib']) / 500:.1f}")
         return cells
@@ -241,18 +276,26 @@ HEADERS = {"plaintext": LOAD_HEADERS, "json": LOAD_HEADERS, "sse_mixed": [*LOAD_
            "file": ["200 MiB/s", "206 MiB/s", "peak RSS MiB", "growth MiB"]}
 
 
+def headers(options, workload):
+    names = HEADERS[workload]
+    if options.workers > 1 and workload in ("plaintext", "json", "sse_mixed"):
+        at = names.index("RSS MiB")
+        return [*names[:at], "server cores", "busiest driver thread", *names[at:]]
+    return names
+
+
 def report(options, samples):
     titles = {"plaintext": f"{options.connections} keep-alive connections", "json": f"{options.connections} keep-alive connections",
               "sse_mixed": "500 idle SSE watchers, 250 keep-alive connections on /plaintext",
               "upload": f"POST of {options.upload_mib} MiB", "file": f"{options.file_mib} MiB file, whole and half of it by Range"}
     lines = []
     for workload, targets in samples.items():
-        lines += [f"### `{workload}`: {titles[workload]}", "", "| target | " + " | ".join(HEADERS[workload]) + " |",
-                  "|---|" + "---:|" * len(HEADERS[workload])]
+        lines += [f"### `{workload}`: {titles[workload]}", "", "| target | " + " | ".join(headers(options, workload)) + " |",
+                  "|---|" + "---:|" * len(headers(options, workload))]
         reference = targets.get("nativekit-c", {}).get("median")
         for name, entry in targets.items():
             if "median" in entry:
-                cells = columns(workload, entry["median"], entry["rounds"], reference)
+                cells = columns(options, workload, entry["median"], entry["rounds"], reference)
                 note = f" ({len(entry['failures'])} failed rounds)" if entry.get("failures") else ""
                 lines.append(f"| `{name}`{note} | " + " | ".join(cells) + " |")
             else:
@@ -264,7 +307,7 @@ def report(options, samples):
 def machine(options):
     cpu = re.search(r"model name\s*: (.*)", Path("/proc/cpuinfo").read_text())
     return {"cpu": cpu[1] if cpu else platform.machine(), "kernel": platform.release(), "server_cpus": options.server_cpus,
-            "driver_cpus": options.driver_cpus, "load_average": os.getloadavg()}
+            "driver_cpus": options.driver_cpus, "workers": options.workers, "driver_threads": options.driver_threads, "load_average": os.getloadavg()}
 
 
 def names(allowed):
@@ -291,6 +334,8 @@ def main():
     parser.add_argument("--file-mib", type=int, default=32)
     parser.add_argument("--server-cpus", help="taskset list for the server (default: one fast core)")
     parser.add_argument("--driver-cpus", help="taskset list for the driver (default: another)")
+    parser.add_argument("--workers", type=int, default=1, help="processes or threads of each server, one for each of its cores")
+    parser.add_argument("--driver-threads", type=int, default=1, help="threads of the driver's load workloads")
     parser.add_argument("--json", type=Path, help="write every sample here")
     options = parser.parse_args()
     if sys.platform != "linux":
@@ -298,11 +343,13 @@ def main():
     cores = fast_cores()
     if len(cores) < 2:
         parser.error("needs two physical cores: one for the server, one for the driver")
+    if options.workers > 1 and not (options.server_cpus and options.driver_cpus):
+        parser.error("--workers needs --server-cpus and --driver-cpus")
     options.server_cpus = options.server_cpus or cores[0]
     options.driver_cpus = options.driver_cpus or cores[1]
 
     BUILD.mkdir(exist_ok=True)
-    sh([os.environ.get("CXX", "c++"), "-std=c++20", "-O2", HERE / "driver.cpp", "-o", DRIVER])
+    sh([os.environ.get("CXX", "c++"), "-std=c++20", "-O2", "-pthread", HERE / "driver.cpp", "-o", DRIVER])
     file = BUILD / "payload.bin"
     if not file.is_file() or file.stat().st_size != options.file_mib * MIB:
         file.write_bytes(os.urandom(options.file_mib * MIB))
@@ -321,8 +368,8 @@ def main():
     about = machine(options)
     samples = measure(options, commands, file)
     print(report(options, samples))
-    print(f"{about['cpu']}, Linux {about['kernel']}; server on CPU {about['server_cpus']}, driver on CPU "
-          f"{about['driver_cpus']}; medians of {options.rounds} rounds; load average {about['load_average'][0]:.1f} at the start")
+    print(f"{about['cpu']}, Linux {about['kernel']}; server on CPU {about['server_cpus']} with "
+          f"{options.workers} worker(s), driver on CPU {about['driver_cpus']} with {options.driver_threads} thread(s); medians of {options.rounds} rounds; load average {about['load_average'][0]:.1f} at the start")
     if options.json:
         options.json.write_text(json.dumps({"machine": about, "workloads": samples}, indent=1) + "\n")
     return 1 if any("failures" in entry for targets in samples.values() for entry in targets.values()) else 0

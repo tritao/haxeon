@@ -24,6 +24,9 @@ import std.bytes.Bytes;
 class HttpServerRequest {
 	static inline final ReadChunk = 16384;
 
+	/** The bytes of one header's entry in `headerTable`. */
+	static inline final HeaderEntry = 32;
+
 	/** The HTTP method. */
 	public final method:HttpMethod;
 
@@ -33,8 +36,10 @@ class HttpServerRequest {
 	/** The path component of `target`. */
 	public final path:String;
 
-	/** The query component of `target`, or empty string when absent. */
-	public final query:String;
+	/** The query component of `target`, or empty string when absent. `queryValue` finds one value in it. */
+	public var query:String {
+		get return decodedQuery ?? (decodedQuery = afterPath());
+	}
 
 	/** Copied request headers. They are decoded at the first use, which may be after the request's handler returned. */
 	public var headers:Array<HttpHeader> {
@@ -43,7 +48,7 @@ class HttpServerRequest {
 
 	/** Client IP address literal. */
 	public var remoteAddress:String {
-		get return decodedRemoteAddress ?? (decodedRemoteAddress = HttpText.decode(remoteAddressBytes));
+		get return decodedRemoteAddress ?? (decodedRemoteAddress = HttpText.decodeAll(remoteAddressBytes));
 	}
 
 	/** Client TCP port. */
@@ -58,18 +63,17 @@ class HttpServerRequest {
 	/** Declared Content-Length, or `-1` when unknown (chunked). */
 	public final contentLength:Int64;
 
+	var decodedQuery:Null<String> = null;
 	final remoteAddressBytes:Bytes;
 	var decodedRemoteAddress:Null<String> = null;
 
-	/** NativeKit's header table, copied from the event, which is gone once the handler runs. Only NativeKit reads it. */
+	/**
+	 * NativeKit's header table, copied from the event, which is gone once the handler runs: for each header the offset and
+	 * size of its name and of its value, 8 bytes each, then the text (`nk_http_server_request_info.headers`). It is read
+	 * here rather than by NativeKit because a call for a header costs more than the search for it.
+	 */
 	final headerTable:Bytes;
 	final headerCount:Int;
-	/**
-	 * What NativeKit said of the request, kept to ask it about headers with. The event it pointed into is gone, so nothing
-	 * reads it but `viewHeaders`, which first points it at `headerTable`.
-	 */
-	final info:HttpServerRequestInfo;
-	var infoHasTable = false;
 	var decodedHeaders:Null<Array<HttpHeader>> = null;
 
 	final handle:HttpServerRequestHandle;
@@ -80,16 +84,14 @@ class HttpServerRequest {
 	var closeHandler:Null<(NativeResult) -> Void> = null;
 	var closed = false;
 
-	/** Copies what `view`, which points into the event, says of the request, and keeps it. */
+	/** Copies what `view`, which points into the event, says of the request. */
 	@:allow(haxeon.http.HttpServer)
 	private function new(view:HttpServerRequestInfo) {
-		info = view;
 		handle = view.get_request();
 		method = view.get_method();
-		target = HttpText.decode(view.get_target_bytes());
-		var parts = target.splitOnce("?");
-		path = parts?.before ?? target;
-		query = parts?.after ?? "";
+		target = HttpText.decodeAll(view.get_target_bytes());
+		var mark = target.find("?");
+		path = mark == null ? target : target.slice(target.startIndex(), mark);
 		remoteAddressBytes = view.get_remote_address_bytes();
 		remotePort = view.get_remote_port();
 		headerTable = view.get_headers_bytes();
@@ -107,31 +109,33 @@ class HttpServerRequest {
 			var lower = name.toLowerCase();
 			return decoded.find(header -> header.name.toLowerCase() == lower)?.value;
 		}
-		if (headerCount == 0)
-			return null;
-		var found = NativeKitNet.nk_http_server_request_find_header(viewHeaders(), name);
-		return found.status == NativeResult.Ok ? HttpText.decode(found.out_header.get_value_bytes()) : null;
-	}
-
-	function decodeHeaders():Array<HttpHeader> {
-		var headers:Array<HttpHeader> = [];
+		var wanted = name.utf8Bytes();
 		for (index in 0...headerCount) {
-			var found = NativeKitNet.nk_http_server_request_header(viewHeaders(), index);
-			if (found.status != NativeResult.Ok)
-				continue;
-			var header:NativeHttpHeader = found.out_header;
-			headers.push(HttpHeader(HttpText.decode(header.get_name_bytes()),
-				HttpText.decode(header.get_value_bytes())));
+			if (headerTable.getInt32(index * HeaderEntry + 8) == wanted.length
+				&& HttpText.sameName(headerTable, headerTable.getInt32(index * HeaderEntry), wanted)) {
+				return headerText(index, 16);
+			}
 		}
-		return headers;
+		return null;
 	}
 
-	function viewHeaders():HttpServerRequestInfo {
-		if (!infoHasTable) {
-			info.set_headers_bytes(headerTable);
-			infoHasTable = true;
-		}
-		return info;
+	/**
+	 * Returns the first value `query` has for `name`, or null if absent. As in a form, `+` is a space and `%XX` a byte; a
+	 * value whose escapes do not decode is returned as it was sent.
+	 */
+	public function queryValue(name:String):Null<String>
+		return HttpText.queryValue(target, path.byteLength() + 1, name);
+
+	function afterPath():String
+		return target.splitOnce("?")?.after ?? "";
+
+	function decodeHeaders():Array<HttpHeader>
+		return [for (index in 0...headerCount) HttpHeader(headerText(index, 0), headerText(index, 16))];
+
+	/** The text whose offset and size are at byte `field` of a header's entry. The high halves of both are always zero. */
+	function headerText(index:Int, field:Int):String {
+		var entry = index * HeaderEntry + field;
+		return HttpText.decode(headerTable, headerTable.getInt32(entry), headerTable.getInt32(entry + 8));
 	}
 
 	/** Registers `handler(chunk, eof)` to pull request body chunks as they arrive and immediately drains any buffered bytes. */

@@ -1,4 +1,4 @@
-//! The benchmark's server on hyper 1.x, on a current-thread tokio runtime.
+//! The benchmark's server on hyper 1.x, on a current-thread tokio runtime, or on HTTP_BENCH_WORKERS threads' runtime.
 use std::io::SeekFrom;
 use std::sync::Arc;
 
@@ -107,6 +107,13 @@ async fn serve(path: Arc<str>) -> std::io::Result<()> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::args().nth(1).ok_or("usage: http-server-bench FILE")?.into();
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    Ok(runtime.block_on(serve(path))?)
+    let workers = std::env::var("HTTP_BENCH_WORKERS").map_or(Ok(1), |count| count.parse())?;
+    let mut builder = if workers > 1 {
+        tokio::runtime::Builder::new_multi_thread()
+    } else {
+        tokio::runtime::Builder::new_current_thread()
+    };
+    let runtime = builder.worker_threads(workers).enable_all().build()?;
+    // Spawned, as a multi-threaded runtime runs what it blocks on outside its workers.
+    Ok(runtime.block_on(async { tokio::spawn(serve(path)).await })??)
 }

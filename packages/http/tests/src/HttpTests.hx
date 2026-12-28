@@ -88,6 +88,66 @@ import std.thread.Thread;
 		Expect.that(answer.endsWith("café") && answer.contains("Content-Type: text/x-name\r\n"), answer);
 	});
 
+/** Two servers share a port when both ask for it, and only then. */
+@:test function httpServersShareAPort():Void
+	withServer((events, alone) -> {
+		var options = new HttpServerOptions("127.0.0.1", alone.port);
+		Expect.that(HttpServer.start(events, options).isErr(), "a port in use was given to a second server");
+		options.reusePort = true;
+		Expect.that(HttpServer.start(events, options).isErr(), "a server that did not share its port lost it");
+
+		options.port = 0;
+		var first = HttpServer.start(events, options).unwrap();
+		defer first.dispose();
+		options.port = first.port;
+		switch HttpServer.start(events, options) {
+			case Ok(second):
+				defer second.dispose();
+				Expect.equal(second.port, first.port);
+				var served = [0, 0];
+				for (index => server in [first, second]) {
+					server.onRequest(request -> {
+						served[index]++;
+						_ = request.respondText(200, "shared");
+					});
+				}
+				for (_ in 0...40) {
+					var answer = exchangeRaw(events, first,
+						Bytes.ofString("GET / HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n"));
+					Expect.that(answer.endsWith("shared"), answer);
+				}
+				Expect.equal(served[0] + served[1], 40);
+				Expect.that(served[0] > 0 && served[1] > 0, 'one server took every connection: $served');
+			// Where the kernel does not spread connections, the first server has the port to itself.
+			case Err(_):
+		}
+	});
+
+/** A query's values are found by their whole decoded name, and decoded as a form's. */
+@:test function httpServerReadsQueryValues():Void
+	withServer((events, server) -> {
+		var seen:Array<HttpServerRequest> = [];
+		server.onRequest(request -> {
+			seen.push(request);
+			_ = request.respondText(200, "ok");
+		});
+		_ = exchangeRaw(events, server,
+			Bytes.ofString("GET /q?nam=x&names=y&name=a+b%20c%C3%A9&name=second&flag&empty=&e%2Bq=1=2"
+			+ "&bad=%zz+&&last=end HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n"));
+		_ = exchangeRaw(events, server, Bytes.ofString("GET /q HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n"));
+		Expect.equal(seen.length, 2);
+		var request = seen[0];
+		Expect.equal(request.queryValue("name") ?? "absent", "a b cé");
+		Expect.equal(request.queryValue("flag") ?? "absent", "");
+		Expect.equal(request.queryValue("empty") ?? "absent", "");
+		Expect.equal(request.queryValue("e+q") ?? "absent", "1=2");
+		Expect.equal(request.queryValue("bad") ?? "absent", "%zz+");
+		Expect.equal(request.queryValue("last") ?? "absent", "end");
+		Expect.that(request.queryValue("na") == null);
+		Expect.that(request.queryValue("Name") == null);
+		Expect.that(seen[1].queryValue("name") == null);
+	});
+
 /** A body's end is told once, whether it is read before or after NativeKit's event for it, and so is the request's close. */
 @:test function httpServerEndsBodyOnce():Void
 	withServer((events, server) -> {

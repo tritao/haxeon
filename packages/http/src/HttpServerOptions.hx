@@ -1,5 +1,6 @@
 package haxeon.http;
 
+import nativekit.ffi.NativeKitNetTypes.HttpServerFlags;
 import nativekit.ffi.NativeKitNetTypes.HttpServerOptions as NativeHttpServerOptions;
 
 /** Configuration for starting a native `HttpServer` (ADR 0020). Zero leaves each limit at NativeKit's default. */
@@ -9,6 +10,14 @@ class HttpServerOptions {
 
 	/** TCP port to listen on; `0` requests an OS-assigned ephemeral port. */
 	public var port:Int = 0;
+
+	/**
+	 * Shares `port` with every server of the same user that asks for it too, so that a program can run a process for each
+	 * core: the kernel spreads new connections over them. Start one with port `0` and give the others its `HttpServer.port`.
+	 * Only Linux, Android and FreeBSD do that. Elsewhere this has no effect: the first server takes the port, and `start`
+	 * fails for another as for any port in use.
+	 */
+	public var reusePort:Bool = false;
 
 	/** Listen backlog (`0` uses NativeKit's default). */
 	public var backlog:Int = 0;
@@ -58,6 +67,8 @@ class HttpServerOptions {
 			native.set_bind_host(bindHost);
 		if (port > 0)
 			native.set_port(port);
+		if (reusePort)
+			native.set_flags(HttpServerFlags.ReusePort);
 		if (backlog > 0)
 			native.set_backlog(backlog);
 		if (maxConnections > 0)

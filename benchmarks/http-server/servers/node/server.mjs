@@ -1,4 +1,6 @@
 // The benchmark's server on Node's own node:http: the same libuv and llhttp as NativeKit's, on one thread.
+// HTTP_BENCH_WORKERS=N makes it node:cluster's: a process each, which the primary hands connections to in turn.
+import cluster from "node:cluster";
 import { createReadStream, statSync } from "node:fs";
 import { createServer } from "node:http";
 
@@ -53,4 +55,16 @@ const server = createServer((request, response) => {
 			text(response, 404, "not found");
 	}
 });
-server.listen({ port: 0, host: "127.0.0.1", backlog: 512 }, () => console.log(`PORT ${server.address().port}`));
+const workers = Number(process.env.HTTP_BENCH_WORKERS ?? 1);
+if (workers > 1 && cluster.isPrimary) {
+	let listening = 0;
+	cluster.on("listening", (_, address) => {
+		if (++listening === workers) console.log(`PORT ${address.port}`);
+	});
+	cluster.on("exit", () => process.exit(1));
+	for (let index = 0; index < workers; index++) cluster.fork();
+} else {
+	server.listen({ port: 0, host: "127.0.0.1", backlog: 512 }, () => {
+		if (cluster.isPrimary) console.log(`PORT ${server.address().port}`);
+	});
+}

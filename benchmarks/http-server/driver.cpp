@@ -1,8 +1,11 @@
-// The benchmark's HTTP/1.1 load driver: one thread, epoll, blocking on nothing but the server.
+// The benchmark's HTTP/1.1 load driver: epoll threads, blocking on nothing but the server.
 //
-//   driver load PORT PID SECONDS WARMUP CONNECTIONS SSE TARGET EXPECTED_BODY [HEADER...]
+//   driver [--threads N] load PORT PID[,PID...] SECONDS WARMUP CONNECTIONS SSE TARGET EXPECTED_BODY [HEADER...]
 //   driver upload PORT PID BYTES ROUNDS
 //   driver file PORT PID FILE ROUNDS
+//
+// Each of the N threads (one unless told otherwise) has its own epoll and an equal share of the connections. A server
+// may be several processes on one port: its numbers are their sums.
 //
 // It reads the server's resident set and CPU time from /proc/PID itself, so the numbers are taken while the connections
 // are open and over exactly the measured window. It prints one JSON object, and exits with 1 at the first wrong answer.
@@ -15,6 +18,8 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
+#include <barrier>
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
@@ -25,6 +30,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -44,9 +50,44 @@ uint64_t now_ns() {
 
 struct Server {
     int port;
-    int pid;
+    std::vector<int> pids;
 
+    // The sum over the server's processes.
     uint64_t status_kib(const char *field) const {
+        uint64_t sum = 0;
+        for (const int pid : pids)
+            sum += status_kib(pid, field);
+        return sum;
+    }
+    uint64_t rss_kib() const { return status_kib("VmRSS"); }
+    uint64_t peak_kib() const { return status_kib("VmHWM"); }
+    void reset_peak() const {
+        for (const int pid : pids) {
+            std::ofstream file("/proc/" + std::to_string(pid) + "/clear_refs");
+            if (!(file << "5" << std::flush))
+                fail("cannot reset the server's peak resident set");
+        }
+    }
+    // User and system time of every thread of every process, in seconds.
+    double cpu_seconds() const {
+        unsigned long ticks = 0;
+        for (const int pid : pids) {
+            std::ifstream file("/proc/" + std::to_string(pid) + "/stat");
+            std::string line;
+            std::getline(file, line);
+            const size_t name_end = line.rfind(')');
+            if (name_end == std::string::npos)
+                fail("the server is gone");
+            unsigned long user = 0, system = 0;
+            std::sscanf(line.c_str() + name_end + 2, "%*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %lu %lu", &user,
+                        &system);
+            ticks += user + system;
+        }
+        return static_cast<double>(ticks) / static_cast<double>(sysconf(_SC_CLK_TCK));
+    }
+
+  private:
+    static uint64_t status_kib(int pid, const char *field) {
         std::ifstream file("/proc/" + std::to_string(pid) + "/status");
         const size_t length = std::strlen(field);
         for (std::string line; std::getline(file, line);)
@@ -54,26 +95,13 @@ struct Server {
                 return std::strtoull(line.c_str() + length + 1, nullptr, 10);
         fail("the server is gone");
     }
-    uint64_t rss_kib() const { return status_kib("VmRSS"); }
-    uint64_t peak_kib() const { return status_kib("VmHWM"); }
-    void reset_peak() const {
-        std::ofstream file("/proc/" + std::to_string(pid) + "/clear_refs");
-        if (!(file << "5" << std::flush))
-            fail("cannot reset the server's peak resident set");
-    }
-    // User and system time of every thread, in seconds.
-    double cpu_seconds() const {
-        std::ifstream file("/proc/" + std::to_string(pid) + "/stat");
-        std::string line;
-        std::getline(file, line);
-        const size_t name_end = line.rfind(')');
-        if (name_end == std::string::npos)
-            fail("the server is gone");
-        unsigned long user = 0, system = 0;
-        std::sscanf(line.c_str() + name_end + 2, "%*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %lu %lu", &user, &system);
-        return static_cast<double>(user + system) / static_cast<double>(sysconf(_SC_CLK_TCK));
-    }
 };
+
+double cpu_seconds_of_this_thread() {
+    timespec time{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time);
+    return static_cast<double>(time.tv_sec) + static_cast<double>(time.tv_nsec) / 1e9;
+}
 
 // --- Sockets and responses ------------------------------------------------------------------------------------------
 
@@ -142,42 +170,30 @@ struct Connection {
     std::string received;
 };
 
-int run_load(const Server &server, int argc, char **argv) {
-    if (argc < 6)
-        fail("load needs SECONDS WARMUP CONNECTIONS SSE TARGET EXPECTED_BODY");
-    const double seconds = std::atof(argv[0]), warmup = std::atof(argv[1]);
-    const int count = std::atoi(argv[2]), watchers = std::atoi(argv[3]);
-    const std::string expected = argv[5];
-    std::string request = std::string("GET ") + argv[4] + " HTTP/1.1\r\nHost: 127.0.0.1\r\n";
-    for (int i = 6; i < argc; ++i)
-        request += std::string(argv[i]) + "\r\n";
-    request += "\r\n";
+struct Load {
+    int port;
+    std::string request;
+    std::string expected;
+    double seconds;
+    double warmup;
+};
 
-    const uint64_t rss_before = server.rss_kib();
-    std::vector<int> events_fds;
-    for (int i = 0; i < watchers; ++i) {
-        const int fd = connect_to(server.port);
-        constexpr std::string_view subscribe = "GET /events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
-        send_all(fd, subscribe.data(), subscribe.size());
-        events_fds.push_back(fd);
-    }
-    for (const int fd : events_fds) {
-        std::string text;
-        char buffer[1024];
-        while (text.find("data: ready\n\n") == std::string::npos) {
-            const ssize_t size = recv(fd, buffer, sizeof(buffer), 0);
-            if (size <= 0)
-                fail("an SSE watcher got no event");
-            text.append(buffer, static_cast<size_t>(size));
-        }
-    }
-    const uint64_t rss_watchers = server.rss_kib();
+// What one thread measured, from when it began measuring until it stopped.
+struct ThreadResult {
+    std::vector<uint32_t> latencies;
+    double cpu = 0;
+};
 
+// One thread's connections. Every thread connects before any sends; they measure over the same window, whose ends
+// `at_start` and `at_end` are called at, by the first thread alone.
+template <typename AtStart, typename AtEnd>
+void run_thread(const Load &load, size_t count, std::barrier<> &connected, const std::atomic<uint64_t> &started,
+                ThreadResult &result, bool first, AtStart at_start, AtEnd at_end) {
     const int epoll = epoll_create1(0);
-    std::vector<Connection> connections(static_cast<size_t>(count));
+    std::vector<Connection> connections(count);
     for (size_t i = 0; i < connections.size(); ++i) {
         auto &connection = connections[i];
-        connection.fd = connect_to(server.port);
+        connection.fd = connect_to(load.port);
         fcntl(connection.fd, F_SETFL, O_NONBLOCK);
         epoll_event event{};
         event.events = EPOLLIN;
@@ -188,20 +204,28 @@ int run_load(const Server &server, int argc, char **argv) {
     // Requests are far smaller than a socket's buffer, so one send always takes a whole one.
     const auto send_request = [&](Connection &connection) {
         connection.sent_at = now_ns();
-        if (send(connection.fd, request.data(), request.size(), MSG_NOSIGNAL) != static_cast<ssize_t>(request.size()))
+        if (send(connection.fd, load.request.data(), load.request.size(), MSG_NOSIGNAL) !=
+            static_cast<ssize_t>(load.request.size()))
             fail("a request was not taken whole");
     };
-    std::vector<uint32_t> latencies;
-    latencies.reserve(4'000'000);
-    const uint64_t measure_at = now_ns() + static_cast<uint64_t>(warmup * 1e9);
-    const uint64_t stop_at = measure_at + static_cast<uint64_t>(seconds * 1e9);
-    uint64_t measured_from = 0, now = now_ns();
+    result.latencies.reserve(4'000'000);
+    connected.arrive_and_wait(); // The main thread sets `started` once all have arrived here,
+    connected.arrive_and_wait(); // and this lets them go.
+    const uint64_t measure_at = started + static_cast<uint64_t>(load.warmup * 1e9);
+    const uint64_t stop_at = measure_at + static_cast<uint64_t>(load.seconds * 1e9);
+    bool measuring = false;
     double cpu_from = 0;
     for (auto &connection : connections)
         send_request(connection);
     epoll_event ready[256];
     char buffer[16384];
-    while (now < stop_at) {
+    for (uint64_t now = now_ns(); now < stop_at; now = now_ns()) {
+        if (!measuring && now >= measure_at) {
+            measuring = true;
+            cpu_from = cpu_seconds_of_this_thread();
+            if (first)
+                at_start();
+        }
         const int events = epoll_wait(epoll, ready, 256, 5000);
         if (events == 0)
             fail("no answer for 5 seconds");
@@ -226,34 +250,99 @@ int run_load(const Server &server, int argc, char **argv) {
                     connection.received = text;
                 continue;
             }
-            if (head.status != 200 || text.substr(head.size) != expected)
+            if (head.status != 200 || text.substr(head.size) != load.expected)
                 fail("wrong answer: " + std::string(text));
-            now = now_ns();
-            if (measured_from != 0 && connection.sent_at >= measured_from && now <= stop_at)
-                latencies.push_back(static_cast<uint32_t>(now - connection.sent_at));
+            const uint64_t answered = now_ns();
+            if (answered >= measure_at && answered <= stop_at)
+                result.latencies.push_back(static_cast<uint32_t>(answered - connection.sent_at));
             connection.received.clear();
             send_request(connection);
         }
-        now = now_ns();
-        if (measured_from == 0 && now >= measure_at) {
-            cpu_from = server.cpu_seconds();
-            measured_from = now_ns();
+    }
+    if (first)
+        at_end();
+    result.cpu = cpu_seconds_of_this_thread() - cpu_from;
+    // The connections stay open: the server's memory is read after this, and other threads may still measure.
+}
+
+int run_load(const Server &server, size_t threads, int argc, char **argv) {
+    if (argc < 6)
+        fail("load needs SECONDS WARMUP CONNECTIONS SSE TARGET EXPECTED_BODY");
+    Load load{server.port, std::string("GET ") + argv[4] + " HTTP/1.1\r\nHost: 127.0.0.1\r\n", argv[5],
+              std::atof(argv[0]), std::atof(argv[1])};
+    const auto count = static_cast<size_t>(std::atoi(argv[2]));
+    const int watchers = std::atoi(argv[3]);
+    for (int i = 6; i < argc; ++i)
+        load.request += std::string(argv[i]) + "\r\n";
+    load.request += "\r\n";
+    if (count < threads)
+        fail("a thread would have no connection");
+
+    const uint64_t rss_before = server.rss_kib();
+    std::vector<int> events_fds;
+    for (int i = 0; i < watchers; ++i) {
+        const int fd = connect_to(server.port);
+        constexpr std::string_view subscribe = "GET /events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
+        send_all(fd, subscribe.data(), subscribe.size());
+        events_fds.push_back(fd);
+    }
+    for (const int fd : events_fds) {
+        std::string text;
+        char buffer[1024];
+        while (text.find("data: ready\n\n") == std::string::npos) {
+            const ssize_t size = recv(fd, buffer, sizeof(buffer), 0);
+            if (size <= 0)
+                fail("an SSE watcher got no event");
+            text.append(buffer, static_cast<size_t>(size));
         }
     }
-    const double cpu = server.cpu_seconds() - cpu_from;
-    const uint64_t rss_live = server.rss_kib();
-    const double elapsed = static_cast<double>(now - measured_from) / 1e9;
+    const uint64_t rss_watchers = server.rss_kib();
+
+    std::barrier<> connected(static_cast<std::ptrdiff_t>(threads + 1));
+    std::atomic<uint64_t> started{0};
+    std::vector<ThreadResult> results(threads);
+    double cpu_from = 0, cpu = 0, elapsed = 0;
+    uint64_t rss_live = 0, measured_from = 0;
+    std::vector<std::thread> running;
+    for (size_t i = 0; i < threads; ++i)
+        running.emplace_back([&, i] {
+            run_thread(
+                load, count / threads + (i < count % threads ? 1 : 0), connected, started, results[i], i == 0,
+                [&] {
+                    measured_from = now_ns();
+                    cpu_from = server.cpu_seconds();
+                },
+                [&] {
+                    cpu = server.cpu_seconds() - cpu_from;
+                    elapsed = static_cast<double>(now_ns() - measured_from) / 1e9;
+                    rss_live = server.rss_kib();
+                });
+        });
+    connected.arrive_and_wait();
+    started = now_ns();
+    connected.arrive_and_wait();
+    for (auto &thread : running)
+        thread.join();
+
+    std::vector<uint32_t> latencies;
+    double driver_cpu = 0, busiest = 0;
+    for (const auto &result : results) {
+        latencies.insert(latencies.end(), result.latencies.begin(), result.latencies.end());
+        driver_cpu += result.cpu;
+        busiest = std::max(busiest, result.cpu / load.seconds);
+    }
     std::sort(latencies.begin(), latencies.end());
     if (latencies.empty())
         fail("no request was measured");
     const auto requests = static_cast<double>(latencies.size());
     std::printf("{\"requests\": %zu, \"rps\": %.1f, \"p50_us\": %.1f, \"p95_us\": %.1f, \"p99_us\": %.1f, "
-                "\"cpu_us_per_request\": %.3f, \"cpu_cores\": %.2f, \"rss_before_kib\": %llu, "
-                "\"rss_watchers_kib\": %llu, \"rss_live_kib\": %llu}\n",
-                latencies.size(), requests / elapsed, percentile_us(latencies, 50), percentile_us(latencies, 95),
-                percentile_us(latencies, 99), cpu * 1e6 / requests, cpu / elapsed,
-                static_cast<unsigned long long>(rss_before), static_cast<unsigned long long>(rss_watchers),
-                static_cast<unsigned long long>(rss_live));
+                "\"cpu_us_per_request\": %.3f, \"cpu_cores\": %.2f, \"driver_cores\": %.2f, "
+                "\"busiest_driver_thread\": %.2f, \"rss_before_kib\": %llu, \"rss_watchers_kib\": %llu, "
+                "\"rss_live_kib\": %llu}\n",
+                latencies.size(), requests / load.seconds, percentile_us(latencies, 50), percentile_us(latencies, 95),
+                percentile_us(latencies, 99), cpu * 1e6 / (requests * elapsed / load.seconds), cpu / elapsed,
+                driver_cpu / load.seconds, busiest, static_cast<unsigned long long>(rss_before),
+                static_cast<unsigned long long>(rss_watchers), static_cast<unsigned long long>(rss_live));
     return 0;
 }
 
@@ -372,18 +461,28 @@ int run_file(const Server &server, int argc, char **argv) {
 } // namespace
 
 int main(int argc, char **argv) {
-    if (argc < 4) {
-        std::fprintf(stderr, "usage: driver load|upload|file PORT PID ...\n");
+    int threads = 1;
+    if (argc > 2 && std::string_view(argv[1]) == "--threads") {
+        threads = std::atoi(argv[2]);
+        argc -= 2;
+        argv += 2;
+    }
+    if (argc < 4 || threads < 1) {
+        std::fprintf(stderr, "usage: driver [--threads N] load|upload|file PORT PID[,PID...] ...\n");
         return 2;
     }
     rlimit files{};
     getrlimit(RLIMIT_NOFILE, &files);
     files.rlim_cur = files.rlim_max;
     setrlimit(RLIMIT_NOFILE, &files);
-    const Server server{std::atoi(argv[2]), std::atoi(argv[3])};
+    Server server{std::atoi(argv[2]), {}};
+    for (const char *at = argv[3]; at; at = std::strchr(at, ','))
+        server.pids.push_back(std::atoi(*at == ',' ? ++at : at));
     const std::string_view mode = argv[1];
     if (mode == "load")
-        return run_load(server, argc - 4, argv + 4);
+        return run_load(server, static_cast<size_t>(threads), argc - 4, argv + 4);
+    if (threads != 1)
+        fail("only load has threads");
     if (mode == "upload")
         return run_upload(server, argc - 4, argv + 4);
     if (mode == "file")

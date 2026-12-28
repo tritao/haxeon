@@ -163,8 +163,8 @@ void handle(const nk_event &event) {
 } // namespace
 
 int main(int argc, char **argv) {
-    if (argc != 2) {
-        std::fprintf(stderr, "usage: %s FILE\n", argv[0]);
+    if (argc != 2 && argc != 3) {
+        std::fprintf(stderr, "usage: %s FILE [PORT]\n", argv[0]);
         return 2;
     }
     file_path = argv[1];
@@ -175,6 +175,11 @@ int main(int argc, char **argv) {
     nk_http_server_options options{};
     options.struct_size = sizeof(options);
     options.max_body_bytes = 1ull << 30;
+    // One of several processes on a port, which the first was given 0 for.
+    if (argc == 3) {
+        options.flags = NK_HTTP_SERVER_REUSE_PORT;
+        options.port = static_cast<uint16_t>(std::atoi(argv[2]));
+    }
     nk_http_server server = NK_INVALID_HANDLE;
     check(nk_http_server_create(&options, &server), "server_create");
     nk_http_server_info info{};
