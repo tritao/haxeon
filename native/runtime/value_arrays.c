@@ -34,7 +34,7 @@ typedef struct {
 	vbyte *pending_validity;
 } hx_value_array;
 
-/* HlLower inlines scalar reads of arrays without validity bits (VALUE_ARRAY_ACCESS.md): it resolves a header to its value
+/* HlLower inlines the reads and scalar writes of elements (VALUE_ARRAY_ACCESS.md): it resolves a header to its value
  * array once, by comparing the header's type with these two (a forwarding header's data is the value array), then reads
  * the size, the scalar lane and the stride at these offsets. */
 _Static_assert(sizeof(void*) != 8 || offsetof(hx_value_array, scalar_stride_bits) == 88,
@@ -43,6 +43,8 @@ _Static_assert(sizeof(void*) != 8 || (offsetof(varray, size) == 16 && offsetof(v
 	"HlLower reads an array's size and data at these offsets");
 _Static_assert(sizeof(void*) != 8 || offsetof(hx_value_array, validity) == 104,
 	"HlLower reads the validity lane at this offset");
+_Static_assert(sizeof(void*) != 8 || (offsetof(hx_value_array, references) == 32 && offsetof(hx_value_array, reference_stride) == 92),
+	"HlLower reads the reference lane and its stride at these offsets");
 
 HL_PRIM hl_type *HL_NAME(__value_array_header_type)() {
 	return &hx_value_array_type;

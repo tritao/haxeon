@@ -490,7 +490,7 @@ class CFunctionLower {
 		var id = body.blockId(block);
 		write('b$id:;\n');
 		currentBlock = id;
-		arrayBounds.startBlock();
+		arrayBounds.startBlock(id);
 		var terminator = body.terminatorRow(block), row = body.firstRow(block);
 		if (terminator < 0)
 			throw new InternalError('Reachable IR block $id of ${body.name} has no terminator');
@@ -511,6 +511,7 @@ class CFunctionLower {
 				defineView(body.output(row));
 			row = body.nextRow(row);
 		}
+		arrayBounds.endBlock(id);
 		position(terminator);
 		lowerTerminator(block, terminator);
 	}
@@ -1263,14 +1264,11 @@ class CFunctionLower {
 			case BytesSet:
 				lowerBytesAccess(row, base, false);
 			case ValueArrayRead:
-				// A field of the element nothing reads is dropped: the read beside it checks the element the same way.
-				if (output.exists() && uses[output] == 0 && HlLoweringDecisions.usedReadNearby(body, row, uses))
-					return;
-				var slot = name == HlLoweringDecisions.VALUE_ARRAY_READ_I32
-					? HlLoweringDecisions.inlineValueArraySlot(body, row) : null;
+				var slot = HlLoweringDecisions.inlineValueArraySlot(body, row),
+					used = !output.exists() || uses[output] != 0;
 				if (slot != null)
-					lowerValueArrayRead(row, slot);
-				else
+					lowerValueArrayRead(row, slot, name, used);
+				else if (used || !arrayBounds.isElement(body.operand(row, 0), body.operand(row, 1), true))
 					lowerPlainCall(row, name);
 			case ValueArrayWrite:
 				var stored = HlLoweringDecisions.inlineValueArrayStore(body, row);
@@ -1278,10 +1276,15 @@ class CFunctionLower {
 					lowerValueArrayWrite(row, stored, name);
 				else
 					lowerPlainCall(row, name);
+			case ValueArrayValidate | ValueArrayCheckIndex | ValueArrayMark
+				if (!HlLoweringDecisions.readsInline(body.valueType(body.operand(row, 0)))):
+				lowerPlainCall(row, name);
 			case ValueArrayValidate:
-				// When a read follows, it checks the same element the same way.
-				if (!HlLoweringDecisions.scalarReadFollows(body, row))
-					lowerPlainCall(row, name);
+				requireElement(row, true, name);
+			case ValueArrayCheckIndex:
+				requireElement(row, false, name);
+			case ValueArrayMark:
+				lowerValueArrayMark(row, name);
 			case Plain, StringEqual:
 				if (!lowerDirectBytesCall(row, base) && !lowerDirectRuntimeCall(row, base))
 					lowerPlainCall(row, name);
@@ -1307,46 +1310,76 @@ class CFunctionLower {
 	}
 
 	/**
-	 * A value array element's scalar read, inline as `HlLower.lowerValueArrayRead` writes it: with the array's view resolved,
-	 * an index in range (or proved by its loop) of an element present, the slot is loaded from the scalar lane; anything
-	 * else calls the native, which raises its errors.
+	 * Checks the element an access at `row` names, once for the accesses of it that follow in the block, as
+	 * `HlLower.requireElement` does; when it is not there, `name`, the row's own native, raises the error.
 	 */
-	function lowerValueArrayRead(row:Int, slot:compiler.backend.hl.lower.HlLoweringDecisions.InlineValueSlot):Void {
-		var array = body.operand(row, 0), index = body.operand(row, 1), i = v(index), va = 'va$array';
-		var conditions = [va];
-		if (!inRange(array, index))
-			conditions.push('(unsigned)$i < *(unsigned int*)($va + ${HlLoweringDecisions.ARRAY_SIZE_OFFSET})');
-		if (HlLoweringDecisions.hasValidity(body.valueType(array)))
-			conditions.push('((*(vbyte**)($va + ${HlLoweringDecisions.VALUE_ARRAY_VALIDITY_OFFSET}))[${HlLoweringDecisions.LANE_HEADER_BYTES} + ((unsigned)$i >> 3)] >> ($i & 7) & 1)');
-		var storage = switch slot.width {
-			case 8: slot.signed ? "signed char" : "unsigned char";
-			case 16: slot.signed ? "short" : "unsigned short";
-			default: "int";
-		};
-		var address =
-			'*(vbyte**)($va + ${HlLoweringDecisions.ARRAY_DATA_OFFSET}) + $i * vs$array + ${HlLoweringDecisions.LANE_HEADER_BYTES + (slot.offset >> 3)}';
-		var id = temporaries++;
-		line('if( HLC_LIKELY(${conditions.join(" && ")}) ) { $storage e$id; memcpy(&e$id,$address,sizeof(e$id)); ${target(row)}e$id; }');
-		line('else ${target(row)}${callOf(row, module.requireSlot(HlLoweringDecisions.VALUE_ARRAY_READ_I32))};');
+	function requireElement(row:Int, present:Bool, name:String):Void {
+		var array = body.operand(row, 0), index = body.operand(row, 1);
+		if (arrayBounds.isElement(array, index, present))
+			return;
+		var va = 'va$array', conditions:Array<String> = [];
+		if (!arrayBounds.isElement(array, index, false)) {
+			conditions.push(va);
+			if (!arrayBounds.provenByLoop(array, index, currentBlock))
+				conditions.push('(unsigned)${v(index)} < *(unsigned int*)($va + ${HlLoweringDecisions.ARRAY_SIZE_OFFSET})');
+		}
+		if (present && HlLoweringDecisions.hasValidity(body.valueType(array)))
+			conditions.push(presenceBit(array, index));
+		if (conditions.length > 0)
+			line('if( HLC_UNLIKELY(!(${conditions.join(" && ")})) ) ${callOf(row, module.requireSlot(name))};');
+		arrayBounds.proveElement(array, index, present);
 	}
 
-	/** A value array element's scalar write, inline as `HlLower.lowerValueArrayWrite` writes it; the native raises its errors. */
+	/** Whether the element at `index` of value array `array` was written, as a C condition. */
+	function presenceBit(array:IrValueId, index:IrValueId):String
+		return '((*(vbyte**)(va$array + ${HlLoweringDecisions.VALUE_ARRAY_VALIDITY_OFFSET}))[${HlLoweringDecisions.LANE_HEADER_BYTES} + ((unsigned)${v(index)} >> 3)] >> (${v(index)} & 7) & 1)';
+
+	/** The address of `slot` of the element an access at `row` names, in its scalar or reference lane. */
+	function slotAddress(row:Int, slot:compiler.backend.hl.lower.HlLoweringDecisions.InlineValueSlot):String {
+		var array = body.operand(row, 0), i = v(body.operand(row, 1)), va = 'va$array';
+		return slot.reference
+			? '*(vbyte**)($va + ${HlLoweringDecisions.VALUE_ARRAY_REFERENCES_OFFSET}) + ((size_t)$i * *(int*)($va + ${HlLoweringDecisions.VALUE_ARRAY_REFERENCE_STRIDE_OFFSET}) + ${slot.offset}) * sizeof(void*) + ${HlLoweringDecisions.LANE_HEADER_BYTES}'
+			: '*(vbyte**)($va + ${HlLoweringDecisions.ARRAY_DATA_OFFSET}) + (size_t)$i * vs$array + ${HlLoweringDecisions.LANE_HEADER_BYTES + (slot.offset >> 3)}';
+	}
+
+	/** A value array element's read, inline as `HlLower.lowerValueArrayRead` writes it. */
+	function lowerValueArrayRead(row:Int, slot:compiler.backend.hl.lower.HlLoweringDecisions.InlineValueSlot,
+			name:String,
+			used:Bool):Void {
+		requireElement(row, true, name);
+		if (!used)
+			return;
+		var type = cTypeOf(typeOf(body.output(row)));
+		var storage = slot.reference ? type : switch slot.width {
+			case 8: slot.signed ? "signed char" : "unsigned char";
+			case 16: slot.signed ? "short" : "unsigned short";
+			default: type;
+		};
+		line('{ $storage e; memcpy(&e,${slotAddress(row, slot)},sizeof(e)); ${target(row)}($type)e; }');
+	}
+
+	/** A value array element's scalar write, inline as `HlLower.lowerValueArrayWrite` writes it. */
 	function lowerValueArrayWrite(row:Int, slot:compiler.backend.hl.lower.HlLoweringDecisions.InlineValueSlot,
 			name:String):Void {
-		var array = body.operand(row, 0), index = body.operand(row, 1), i = v(index), va = 'va$array';
-		var condition = inRange(array, index)
-			? va : '$va && (unsigned)$i < *(unsigned int*)($va + ${HlLoweringDecisions.ARRAY_SIZE_OFFSET})';
+		requireElement(row, false, name);
 		var value = body.operand(row, body.operandCount(row) - 1);
 		var storage = switch slot.width {
 			case 8: "unsigned char";
 			case 16: "unsigned short";
 			default: cTypeOf(typeOf(value));
 		};
-		var address =
-			'*(vbyte**)($va + ${HlLoweringDecisions.ARRAY_DATA_OFFSET}) + $i * vs$array + ${HlLoweringDecisions.LANE_HEADER_BYTES + (slot.offset >> 3)}';
-		var id = temporaries++;
-		line('if( HLC_LIKELY($condition) ) { $storage e$id = ($storage)${v(value)}; memcpy($address,&e$id,sizeof(e$id)); }');
-		line('else ${callOf(row, module.requireSlot(name))};');
+		line('{ $storage e = ($storage)${v(value)}; memcpy(${slotAddress(row, slot)},&e,sizeof(e)); }');
+	}
+
+	/** Marks a value array element written, as `HlLower.lowerValueArrayMark` does. */
+	function lowerValueArrayMark(row:Int, name:String):Void {
+		var array = body.operand(row, 0), index = body.operand(row, 1);
+		if (arrayBounds.isElement(array, index, true))
+			return;
+		requireElement(row, false, name);
+		if (HlLoweringDecisions.hasValidity(body.valueType(array)))
+			line('if( !${presenceBit(array, index)} ) ${callOf(row, module.requireSlot(name))};');
+		arrayBounds.proveElement(array, index, true);
 	}
 
 	/**

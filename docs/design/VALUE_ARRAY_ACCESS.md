@@ -2,7 +2,8 @@
 
 Status: steps 1 to 4 are done on HashLink (`HlLower.lowerValueArrayRead`, `valueArrayView`, the validity lane in
 `value_arrays.c`), and scalar writes to arrays without validity bits are inline too (`lowerValueArrayWrite`), so a push makes
-two native calls and a store for each field; step 5, reads and writes as IR operations with their layout, is open.
+two native calls and a store for each field; step 5, reads and writes as IR operations with their layout, is open. Reads of every scalar and
+reference, and one check for all the accesses of an element, came later: [UNBOXED_STRUCT_ARRAYS.md](UNBOXED_STRUCT_ARRAYS.md).
 
 ## Problem
 

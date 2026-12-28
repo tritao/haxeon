@@ -1186,7 +1186,7 @@ class IrLoopBounds {
 			var sym = body.symbol(row);
 			return sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
 				| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH)
-				|| tables.pureCalls.exists(sym.id) || IrEffectQueries.readsValueArray(sym);
+				|| tables.pureCalls.exists(sym.id) || IrEffectQueries.keepsValueArrayElements(sym);
 		}
 		return IrEffectQueries.keepsArraysNonCall(body, row);
 	}

@@ -86,8 +86,14 @@ enum HlCallKind {
 	/** A scalar write of a value array's element: inline when its slot is constant. */
 	ValueArrayWrite;
 
-	/** A value array element's check: dropped when a read of the element follows. */
+	/** A value array element's check: inline, and once for the accesses of one element that follow. */
 	ValueArrayValidate;
+
+	/** The check of a value array write's index: inline as `ValueArrayValidate`, without asking whether the element is written. */
+	ValueArrayCheckIndex;
+
+	/** A value array element becomes written: nothing to do when it is known to be. */
+	ValueArrayMark;
 
 	/** Any other function: called. */
 	Plain;
@@ -196,6 +202,8 @@ class HlLoweringDecisions {
 			case "__bytes_get": BytesGet;
 			case "__bytes_try_set": BytesSet;
 			case VALUE_ARRAY_VALIDATE: ValueArrayValidate;
+			case VALUE_ARRAY_CHECK_INDEX: ValueArrayCheckIndex;
+			case VALUE_ARRAY_MARK: ValueArrayMark;
 			default:
 				if (StringTools.startsWith(name, VALUE_ARRAY_READ))
 					ValueArrayRead;
@@ -216,7 +224,9 @@ class HlLoweringDecisions {
 	/** The runtime's value array natives: the check of an element, and its scalar reads, `VALUE_ARRAY_READ` and a width. */
 	public static inline final VALUE_ARRAY_VALIDATE = "__value_array_validate";
 
-	public static inline final VALUE_ARRAY_READ_I32 = "__value_array_read_i32";
+	public static inline final VALUE_ARRAY_CHECK_INDEX = "__value_array_check_index";
+
+	public static inline final VALUE_ARRAY_MARK = "__value_array_mark";
 
 	/** `ClassId`: the fork's `std.class_id`, an object's dense class id read from its type. */
 	public static inline final CLASS_ID = "__std_class_id";
@@ -225,35 +235,6 @@ class HlLoweringDecisions {
 
 	/** The runtime's writes of a value array's lanes, `VALUE_ARRAY_WRITE` and what they store. */
 	public static inline final VALUE_ARRAY_WRITE = "__value_array_write_";
-
-	/**
-	 * Whether a scalar read of the same element as the read at `position`, whose value is used, is beside it, with nothing
-	 * but constants and reads of that element between: that read checks the element (in range, present) as this one would.
-	 */
-	public static function usedReadNearby(body:IrBody, row:Int, uses:Array<Int>):Bool {
-		return usedReadBeside(body, row, uses, true) || usedReadBeside(body, row, uses, false);
-	}
-
-	/** `usedReadNearby` on one side of `row`: the rows before it, or those after it. */
-	static function usedReadBeside(body:IrBody, row:Int, uses:Array<Int>, before:Bool):Bool {
-		var array = body.operand(row, 0),
-			index = body.operand(row, 1),
-			at = before ? body.previousRow(row) : body.nextRow(row);
-		while (at >= 0) {
-			switch body.opcode(at) {
-				case IrOpcode.ConstInt, IrOpcode.ConstBool:
-				case IrOpcode.Call if (StringTools.startsWith(body.symbol(at).name, VALUE_ARRAY_READ)
-					&& body.operandCount(at) >= 2 && (body.operand(at, 0):Int) == (array:Int)
-					&& (body.operand(at, 1):Int) == (index:Int)):
-					if (uses[body.output(at)] > 0)
-						return true;
-				default:
-					break;
-			}
-			at = before ? body.previousRow(at) : body.nextRow(at);
-		}
-		return false;
-	}
 
 	/**
 	 * The runtime function that gives the element type a sized integer's arrays are allocated with (`arrays.c`), or null for
@@ -311,6 +292,11 @@ class HlLoweringDecisions {
 
 	public static inline final ARRAY_SIZE_OFFSET = 16;
 
+	/** Where a value array keeps its reference lane and how many references an element has there (`value_arrays.c` asserts them). */
+	public static inline final VALUE_ARRAY_REFERENCES_OFFSET = 32;
+
+	public static inline final VALUE_ARRAY_REFERENCE_STRIDE_OFFSET = 92;
+
 	/** Where a value array keeps its validity lane (`value_arrays.c` asserts it). */
 	public static inline final VALUE_ARRAY_VALIDITY_OFFSET = 104;
 	public static inline final ARRAY_DATA_OFFSET = 24;
@@ -324,25 +310,14 @@ class HlLoweringDecisions {
 	/** The type word at the start of an array's storage. */
 	public static inline final LANE_HEADER_BYTES = 8;
 
-	/** How far back from a call its constant arguments are looked for; the IR emits them right before it. */
-	public static inline final CONSTANT_LOOKBACK = 8;
-
-	/** The Int or Bool constant (a Bool as 0 or 1) `value` is, when its definition is just before `index`; else -1. */
-	static function constantBefore(body:IrBody, row:Int, value:IrValueId):Int {
-		var position = body.previousRow(row), remaining = CONSTANT_LOOKBACK;
-		while (position >= 0 && remaining > 0) {
-			if ((body.output(position):Int) == (value:Int))
-				switch body.opcode(position) {
-					case IrOpcode.ConstInt:
-						return body.aux(position);
-					case IrOpcode.ConstBool:
-						return body.aux(position) == 1 ? 1 : 0;
-					default:
-				}
-			position = body.previousRow(position);
-			remaining--;
-		}
-		return -1;
+	/** The Int or Bool constant (a Bool as 0 or 1) `value` is; -1 when it is none. */
+	static function constantOf(body:IrBody, value:IrValueId):Int {
+		var row = body.definingRow(value);
+		return row < 0 ? -1 : switch body.opcode(row) {
+			case IrOpcode.ConstInt: body.aux(row);
+			case IrOpcode.ConstBool: body.aux(row) == 1 ? 1 : 0;
+			default: -1;
+		};
 	}
 
 	/** Whether a value array of `array`'s type is read inline (`hasValidity` tells how). */
@@ -363,17 +338,33 @@ class HlLoweringDecisions {
 		};
 
 	/**
-	 * The slot `__value_array_read_i32` at `index` of `instructions` reads, as constants, when it is read inline
-	 * (`lowerValueArrayRead`); null otherwise.
+	 * The slot the value array read at `row` loads, when it is read inline (`lowerValueArrayRead`): a scalar at a constant offset,
+	 * or a reference, whose `offset` is its field in the reference lane. Null otherwise, for reads of pointers and types.
 	 */
 	public static function inlineValueArraySlot(body:IrBody, row:Int):Null<InlineValueSlot> {
-		if (body.operandCount(row) != 5 || !readsInline(body.valueType(body.operand(row, 0))))
+		var name = body.symbol(row).name;
+		if (!StringTools.startsWith(name, VALUE_ARRAY_READ) || body.operandCount(row) < 3
+			|| !readsInline(body.valueType(body.operand(row, 0))))
 			return null;
-		var offset = constantBefore(body, row, body.operand(row, 2)),
-			width = constantBefore(body, row, body.operand(row, 3)),
-			signed = constantBefore(body, row, body.operand(row, 4));
-		return offset >= 0 && offset % 8 == 0 && signed >= 0 && (width == 8 || width == 16 || width == 32)
-			? {offset: offset, width: width, signed: signed == 1} : null;
+		var offset = constantOf(body, body.operand(row, 2)), signed = 0, width = 0;
+		if (offset < 0)
+			return null;
+		switch name.substring(VALUE_ARRAY_READ.length) {
+			case "ref":
+				return {offset: offset, width: 64, signed: false, reference: true};
+			case "bool": width = 8;
+			case "f32": width = 32;
+			case "f64": width = 64;
+			case "i32" if (body.operandCount(row) == 5):
+				width = constantOf(body, body.operand(row, 3));
+				signed = constantOf(body, body.operand(row, 4));
+				if (signed < 0 || (width != 8 && width != 16 && width != 32))
+					return null;
+			// An Int64 slot is a whole word: a narrower one would need extending.
+			case "i64" if (body.operandCount(row) == 5 && constantOf(body, body.operand(row, 3)) == 64): width = 64;
+			default: return null;
+		}
+		return offset % 8 == 0 ? {offset: offset, width: width, signed: signed == 1, reference: false} : null;
 	}
 
 	/**
@@ -385,9 +376,9 @@ class HlLoweringDecisions {
 		if (!StringTools.startsWith(name, VALUE_ARRAY_WRITE) || body.operandCount(row) < 4
 			|| !readsInline(body.valueType(body.operand(row, 0))))
 			return null;
-		var offset = constantBefore(body, row, body.operand(row, 2)),
+		var offset = constantOf(body, body.operand(row, 2)),
 			width = switch name.substring(VALUE_ARRAY_WRITE.length) {
-				case "i32" | "i64": constantBefore(body, row, body.operand(row, 3));
+				case "i32" | "i64": constantOf(body, body.operand(row, 3));
 				case "f32": 32;
 				case "f64": 64;
 				case "bool": 8;
@@ -397,31 +388,7 @@ class HlLoweringDecisions {
 		if (width == 64 ? name == VALUE_ARRAY_WRITE + "i32" : name == VALUE_ARRAY_WRITE + "i64")
 			return null;
 		return offset >= 0 && offset % 8 == 0 && (width == 8 || width == 16 || width == 32 || width == 64)
-			? {offset: offset, width: width, signed: false} : null;
-	}
-
-	/**
-	 * Whether the first instruction from `start` on that is not a constant reads a scalar of the element `validate` checks.
-	 * The HashLink runtime's scalar reads validate their element as `__value_array_validate` does, with the same errors, so
-	 * a validation right before one adds nothing: a payload-free enum element is read as exactly that pair.
-	 */
-	public static function scalarReadFollows(body:IrBody, row:Int):Bool {
-		if (body.operandCount(row) != 2)
-			return false;
-		var array = body.operand(row, 0), index = body.operand(row, 1), position = body.nextRow(row);
-		while (position >= 0) {
-			switch body.opcode(position) {
-				case IrOpcode.ConstInt, IrOpcode.ConstBool:
-				case IrOpcode.Call:
-					return StringTools.startsWith(body.symbol(position).name, "__value_array_read_")
-						&& body.operandCount(position) >= 2 && (body.operand(position, 0):Int) == (array:Int)
-						&& (body.operand(position, 1):Int) == (index:Int);
-				default:
-					return false;
-			}
-			position = body.nextRow(position);
-		}
-		return false;
+			? {offset: offset, width: width, signed: false, reference: false} : null;
 	}
 
 	/** The native an iterator's `next` calls for elements of type `element`, and what it returns. */
@@ -664,11 +631,18 @@ class HlLoweringDecisions {
 
 /** The symbols of the value array accesses either backend may lower inline, to tell them from other calls by id. */
 class ValueArrayAccessSymbols {
-	final read:Int;
+	final reads:Array<Int>;
+	final checks:Array<Int>;
 	final writes:Array<Int>;
 
 	public function new() {
-		read = compiler.ir.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_READ_I32).id;
+		reads = [for (kind in ["i32", "i64", "f32", "f64", "bool", "ref"])
+			compiler.ir.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_READ + kind).id];
+		checks = [for (name in [
+			HlLoweringDecisions.VALUE_ARRAY_VALIDATE,
+			HlLoweringDecisions.VALUE_ARRAY_CHECK_INDEX,
+			HlLoweringDecisions.VALUE_ARRAY_MARK
+		]) compiler.ir.IrSymbol.of(name).id];
 		writes = [for (scalar in ["i32", "i64", "f32", "f64", "bool"])
 			compiler.ir.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_WRITE + scalar).id];
 	}
@@ -676,14 +650,19 @@ class ValueArrayAccessSymbols {
 	/** Whether the call at `row` is lowered inline, so its array needs a view (`HlLower.valueArrayView`). */
 	public function isInline(body:IrBody, row:Int):Bool {
 		var symbol = body.aux(row);
-		return symbol == read ? HlLoweringDecisions.inlineValueArraySlot(body, row) != null
+		return reads.contains(symbol) ? HlLoweringDecisions.inlineValueArraySlot(body, row) != null
+			: checks.contains(symbol) ? HlLoweringDecisions.readsInline(body.valueType(body.operand(row, 0)))
 			: writes.contains(symbol) && HlLoweringDecisions.inlineValueArrayStore(body, row) != null;
 	}
 }
 
-/** A value array scalar slot read or written inline: its bit offset in the element, its width in bits and whether it is signed. */
+/**
+ * A value array slot read or written inline: its bit offset in the element's scalars, its width in bits and whether it is signed;
+ * or, for a `reference`, its field among the element's references.
+ */
 typedef InlineValueSlot = {
 	final offset:Int;
 	final width:Int;
 	final signed:Bool;
+	final reference:Bool;
 }

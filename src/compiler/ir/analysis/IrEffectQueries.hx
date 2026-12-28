@@ -2,6 +2,7 @@ package compiler.ir.analysis;
 
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrIntrinsic;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
@@ -158,6 +159,23 @@ class IrEffectQueries {
 		var name = sym.name;
 		return StringTools.startsWith(name, "__value_array_read_") || name == "__value_array_validate"
 			|| name == "__value_array_check_index" || name == "__value_array_is_initialized";
+	}
+
+	/**
+	 * Calls that leave every array's size, and the presence of every value array element, as they are: `readsValueArray`, and the
+	 * runtime's writes into an element that is there. They run no code of the program's. `__value_array_clear` is not one: it takes
+	 * an element's presence away.
+	 */
+	public static function keepsValueArrayElements(sym:IrSymbol):Bool {
+		if (readsValueArray(sym))
+			return true;
+		switch sym.intrinsic() {
+			case IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack: return true;
+			default:
+		}
+		var name = sym.name;
+		return StringTools.startsWith(name, "__value_array_write_") || name == "__value_array_mark"
+			|| name == "__value_array_clear_scalar" || name == "__value_array_clear_ref";
 	}
 
 	/**

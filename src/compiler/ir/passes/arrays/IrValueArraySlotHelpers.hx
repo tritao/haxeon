@@ -143,6 +143,21 @@ class IrValueArraySlotHelpers {
 		return found;
 	}
 
+	/** The slot that alone holds the field at `path`, read as a `type`; -1 when the field takes several, or is held as another type. */
+	public function leafSlot(path:Array<String>, type:IrType):Int {
+		var found = -1;
+		for (index in 0...shape.slots.length) {
+			var candidate = shape.slots[index];
+			if (!isPrefix(path, candidate.path, true))
+				continue;
+			if (found >= 0 || candidate.path.length != path.length || candidate.isPresence || candidate.nullablePayload
+				|| !IrVerifier.sameType(candidate.type, type))
+				return -1;
+			found = index;
+		}
+		return found;
+	}
+
 	/** Match all leaves of two value projections, including optional flags and payload slots. */
 	public function copySlots(source:Array<String>, target:Array<String>):Array<IrValueArraySlotCopy> {
 		var result:Array<IrValueArraySlotCopy> = [];

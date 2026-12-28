@@ -78,6 +78,7 @@ Language:
 
 - [LANGUAGE_ROADMAP.md](design/LANGUAGE_ROADMAP.md): planned language and compiler features.
 - [STRUCTS.md](design/STRUCTS.md): structs, inline enums, descriptors (in progress).
+- [UNBOXED_STRUCT_ARRAYS.md](design/UNBOXED_STRUCT_ARRAYS.md): how arrays of structs are stored, and element access at the cost of a field.
 - [UI_LANGUAGE_FEATURES.md](design/UI_LANGUAGE_FEATURES.md): features the reactive UI model needs.
 - [INLINING_AND_VALUE_TYPES.md](design/INLINING_AND_VALUE_TYPES.md): the inliner and scalar replacement.
 - [INTERFACE_VALUES.md](design/INTERFACE_VALUES.md): one interface-value model on every backend.

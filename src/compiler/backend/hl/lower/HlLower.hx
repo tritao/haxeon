@@ -2431,112 +2431,176 @@ class HlLower {
 		};
 
 	/**
-	 * A scalar read of a value array element, inline (`VALUE_ARRAY_ACCESS.md`): with the array's header resolved to its
-	 * value array (`valueArrayView`), an index in range, of an element present (for arrays with validity bits), loads the
-	 * slot from the scalar lane, `index * stride + offset`; anything else calls the native, which raises its errors as
-	 * before.
+	 * Checks the element an access at `row` names, inline and once for the accesses of it that follow in the block
+	 * (`HlArrayBounds.proveElement`): its array's header leads to a value array (`valueArrayView`), the index is in range (unless a
+	 * loop that resizes nothing proved it) and, if `present`, the element was written, for arrays that keep a bit for that. When
+	 * one does not hold it calls `native`, the row's own, which finds the same and raises its error: it never comes back.
 	 */
-	function lowerValueArrayRead(row:Int, output:IrValueId, slot:InlineValueSlot, block:Int,
-			instructions:HlBodyBuilder, registers:Array<Int>, registerTypes:Array<Int>):Void {
-		var body = requireBody();
-		var arrayValue = body.operand(row, 0),
-			indexValue = body.operand(row, 1),
-			_ = requireRegister(arrayValue, registers),
-			index = requireRegister(indexValue, registers),
-			destination = defineRegister(output, registers, registerTypes),
-			view = valueArrayView(arrayValue, instructions, registers, registerTypes),
+	function requireElement(row:Int, present:Bool, native:Int, result:Int, block:Int, instructions:HlBodyBuilder,
+			registers:Array<Int>, registerTypes:Array<Int>):Void {
+		var body = requireBody(), array = body.operand(row, 0), index = body.operand(row, 1);
+		if (arrayBounds.isElement(array, index, present))
+			return;
+		var register = requireRegister(index, registers),
+			view = valueArrayView(array, instructions, registers, registerTypes),
 			slow = freshLabel(),
-			done = freshLabel(),
-			size = temporaryRegister(IrType.I32, registerTypes),
-			data = temporaryRegister(IrType.Bytes, registerTypes),
-			position = temporaryRegister(IrType.I32, registerTypes);
-		instructions.emit(HlOp.JumpNull, view.array, slow);
-		// A loop that runs the index up to the array's length, and resizes nothing, proved it in range.
-		if (!arrayBounds.provenByLoop(arrayValue, indexValue, block)) {
+			ready = freshLabel(),
+			tested = arrayBounds.isElement(array, index, false),
+			ranged = tested || arrayBounds.provenByLoop(array, index, block),
+			asksPresence = present && HlLoweringDecisions.hasValidity(body.valueType(array));
+		if (!tested)
+			if (ranged && !asksPresence)
+				instructions.emit(HlOp.JumpNotNull, view.array, ready);
+			else
+				instructions.emit(HlOp.JumpNull, view.array, slow);
+		if (!ranged) {
+			var size = temporaryRegister(IrType.I32, registerTypes);
 			instructions.emit(HlOp.GetMem, size, view.array,
 				constantRegister(HlLoweringDecisions.ARRAY_SIZE_OFFSET, instructions, registerTypes));
-			instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, index, size, slow);
+			if (asksPresence)
+				instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, register, size, slow);
+			else
+				instructions.emit(HlOp.JumpUnsignedLess, register, size, ready);
 		}
-		// An element of an array with validity bits is read only once it was written; else the native raises its error.
-		if (HlLoweringDecisions.hasValidity(body.valueType(arrayValue))) {
-			var bits = temporaryRegister(IrType.Bytes, registerTypes),
-				byte = temporaryRegister(IrType.I32, registerTypes),
-				byteIndex = temporaryRegister(IrType.I32, registerTypes),
-				bit = temporaryRegister(IrType.I32, registerTypes);
-			instructions.emit(HlOp.GetMem, bits, view.array,
-				constantRegister(HlLoweringDecisions.VALUE_ARRAY_VALIDITY_OFFSET, instructions, registerTypes));
-			instructions.emit(HlOp.UnsignedShiftRight, byteIndex, index,
-				constantRegister(3, instructions, registerTypes));
-			instructions.emit(HlOp.Add, byteIndex, byteIndex,
-				constantRegister(HlLoweringDecisions.LANE_HEADER_BYTES, instructions, registerTypes));
-			instructions.emit(HlOp.GetI8, byte, bits, byteIndex);
-			instructions.emit(HlOp.BitAnd, bit, index, constantRegister(7, instructions, registerTypes));
-			instructions.emit(HlOp.UnsignedShiftRight, byte, byte, bit);
-			instructions.emit(HlOp.BitAnd, byte, byte, constantRegister(1, instructions, registerTypes));
-			instructions.emit(HlOp.JumpEqual, byte, constantRegister(0, instructions, registerTypes), slow);
+		if (asksPresence)
+			instructions.emit(HlOp.JumpNotEqual, presenceBit(register, view, instructions, registerTypes),
+				constantRegister(0, instructions, registerTypes), ready);
+		if (!tested || asksPresence) {
+			instructions.emit(HlOp.Label, slow);
+			instructions.emitPool(HlOp.CallN, result, native, operandRegisters(row, 0, registers));
+			instructions.emit(HlOp.Label, ready);
+		}
+		arrayBounds.proveElement(array, index, present);
+	}
+
+	/** A register that is not 0 when the element at `index` of the value array `view` was written. */
+	function presenceBit(index:Int, view:ValueArrayView, instructions:HlBodyBuilder, registerTypes:Array<Int>):Int {
+		var bits = temporaryRegister(IrType.Bytes, registerTypes),
+			byteIndex = temporaryRegister(IrType.I32, registerTypes),
+			byte = temporaryRegister(IrType.I32, registerTypes),
+			bit = temporaryRegister(IrType.I32, registerTypes);
+		instructions.emit(HlOp.GetMem, bits, view.array,
+			constantRegister(HlLoweringDecisions.VALUE_ARRAY_VALIDITY_OFFSET, instructions, registerTypes));
+		instructions.emit(HlOp.UnsignedShiftRight, byteIndex, index, constantRegister(3, instructions, registerTypes));
+		instructions.emit(HlOp.Add, byteIndex, byteIndex,
+			constantRegister(HlLoweringDecisions.LANE_HEADER_BYTES, instructions, registerTypes));
+		instructions.emit(HlOp.GetI8, byte, bits, byteIndex);
+		instructions.emit(HlOp.BitAnd, bit, index, constantRegister(7, instructions, registerTypes));
+		instructions.emit(HlOp.UnsignedShiftRight, byte, byte, bit);
+		instructions.emit(HlOp.BitAnd, byte, byte, constantRegister(1, instructions, registerTypes));
+		return byte;
+	}
+
+	/**
+	 * Where the slot of the element an access at `row` names lies in the scalar lane, whose base is `data`: `index * stride + offset`,
+	 * after the lane's type word. The product is kept for the element's other slots in the block.
+	 */
+	function scalarSlotPosition(row:Int, slot:InlineValueSlot, view:ValueArrayView, instructions:HlBodyBuilder,
+			registers:Array<Int>, registerTypes:Array<Int>):Int {
+		var body = requireBody(),
+			key = arrayBounds.pair(body.operand(row, 0), body.operand(row, 1)),
+			base = elementOffsets.get(key);
+		if (base == null) {
+			base = temporaryRegister(IrType.I32, registerTypes);
+			instructions.emit(HlOp.Mul, base, requireRegister(body.operand(row, 1), registers), view.strideBytes);
+			elementOffsets.set(key, base);
+		}
+		var position = temporaryRegister(IrType.I32, registerTypes);
+		instructions.emit(HlOp.Add, position, base,
+			constantRegister(HlLoweringDecisions.LANE_HEADER_BYTES + (slot.offset >> 3), instructions, registerTypes));
+		return position;
+	}
+
+	/**
+	 * A read of a value array element's scalar or reference, inline (`VALUE_ARRAY_ACCESS.md`): the element checked (`requireElement`),
+	 * a load from its lane. A read nothing uses (`used`) only checks.
+	 */
+	function lowerValueArrayRead(row:Int, output:IrValueId, slot:InlineValueSlot, native:IrSymbol, used:Bool, block:Int,
+			instructions:HlBodyBuilder, registers:Array<Int>, registerTypes:Array<Int>):Void {
+		var body = requireBody(), array = body.operand(row, 0), index = body.operand(row, 1);
+		if (!used && arrayBounds.isElement(array, index, true))
+			return;
+		var destination = defineRegister(output, registers, registerTypes);
+		requireElement(row, true, requireFunctionBySymbol(native), destination, block, instructions, registers,
+			registerTypes);
+		if (!used)
+			return;
+		var view = valueArrayView(array, instructions, registers, registerTypes),
+			data = temporaryRegister(IrType.Bytes, registerTypes);
+		if (slot.reference) {
+			var stride = temporaryRegister(IrType.I32, registerTypes),
+				position = temporaryRegister(IrType.I32, registerTypes);
+			instructions.emit(HlOp.GetMem, data, view.array,
+				constantRegister(HlLoweringDecisions.VALUE_ARRAY_REFERENCES_OFFSET, instructions, registerTypes));
+			instructions.emit(HlOp.GetMem, stride, view.array,
+				constantRegister(HlLoweringDecisions.VALUE_ARRAY_REFERENCE_STRIDE_OFFSET, instructions, registerTypes));
+			instructions.emit(HlOp.Mul, position, requireRegister(index, registers), stride);
+			instructions.emit(HlOp.ShiftLeft, position, position, constantRegister(3, instructions, registerTypes));
+			instructions.emit(HlOp.Add, position, position,
+				constantRegister(HlLoweringDecisions.LANE_HEADER_BYTES + slot.offset * 8, instructions, registerTypes));
+			instructions.emit(HlOp.GetMem, destination, data, position);
+			return;
 		}
 		instructions.emit(HlOp.GetMem, data, view.array,
 			constantRegister(HlLoweringDecisions.ARRAY_DATA_OFFSET, instructions, registerTypes));
-		instructions.emit(HlOp.Mul, position, index, view.strideBytes);
-		// The lane starts with a type word; the payload follows it.
-		instructions.emit(HlOp.Add, position, position,
-			constantRegister(HlLoweringDecisions.LANE_HEADER_BYTES + (slot.offset >> 3), instructions, registerTypes));
-		switch slot.width {
-			case 8: instructions.emit(HlOp.GetI8, destination, data, position);
-			case 16: instructions.emit(HlOp.GetI16, destination, data, position);
-			default: instructions.emit(HlOp.GetMem, destination, data, position);
+		var position = scalarSlotPosition(row, slot, view, instructions, registers, registerTypes);
+		// A Bool loads as one, at its own width.
+		switch body.valueType(output) {
+			case Bool: instructions.emit(HlOp.GetMem, destination, data, position);
+			default:
+				switch slot.width {
+					case 8: instructions.emit(HlOp.GetI8, destination, data, position);
+					case 16: instructions.emit(HlOp.GetI16, destination, data, position);
+					default: instructions.emit(HlOp.GetMem, destination, data, position);
+				}
 		}
 		if (slot.signed && slot.width < 32) {
 			var shift = constantRegister(32 - slot.width, instructions, registerTypes);
 			instructions.emit(HlOp.ShiftLeft, destination, destination, shift);
 			instructions.emit(HlOp.ShiftRight, destination, destination, shift);
 		}
-		instructions.emit(HlOp.Jump, done);
-		instructions.emit(HlOp.Label, slow);
-		instructions.emitPool(HlOp.CallN, destination, requireFunction(HlLoweringDecisions.VALUE_ARRAY_READ_I32),
-			operandRegisters(row, 0, registers));
-		instructions.emit(HlOp.Label, done);
 	}
 
 	/**
-	 * A scalar write of a value array element, inline as the reads are (`lowerValueArrayRead`): an index out of range, or a header
-	 * that is no value array's, calls the native, which raises. An element is present once its write marks it (`__value_array_mark`),
-	 * so a write asks for no validity bit.
+	 * A scalar write of a value array element, inline as the reads are (`lowerValueArrayRead`). An element is present once its write
+	 * marks it (`__value_array_mark`), so a write asks only that the index is in range.
 	 */
-	function lowerValueArrayWrite(row:Int, output:IrValueId, slot:InlineValueSlot, name:String, block:Int,
+	function lowerValueArrayWrite(row:Int, output:IrValueId, slot:InlineValueSlot, native:IrSymbol, block:Int,
 			instructions:HlBodyBuilder, registers:Array<Int>, registerTypes:Array<Int>):Void {
-		var body = requireBody();
-		var arrayValue = body.operand(row, 0),
-			indexValue = body.operand(row, 1),
-			index = requireRegister(indexValue, registers),
-			source = requireRegister(body.operand(row, body.operandCount(row) - 1), registers),
-			destination = defineRegister(output, registers, registerTypes),
-			view = valueArrayView(arrayValue, instructions, registers, registerTypes),
-			slow = freshLabel(),
-			done = freshLabel(),
-			data = temporaryRegister(IrType.Bytes, registerTypes),
-			position = temporaryRegister(IrType.I32, registerTypes);
-		instructions.emit(HlOp.JumpNull, view.array, slow);
-		if (!arrayBounds.provenByLoop(arrayValue, indexValue, block)) {
-			var size = temporaryRegister(IrType.I32, registerTypes);
-			instructions.emit(HlOp.GetMem, size, view.array,
-				constantRegister(HlLoweringDecisions.ARRAY_SIZE_OFFSET, instructions, registerTypes));
-			instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, index, size, slow);
-		}
+		var body = requireBody(),
+			source = requireRegister(body.operand(row, body.operandCount(row) - 1), registers);
+		requireElement(row, false, requireFunctionBySymbol(native), defineRegister(output, registers, registerTypes),
+			block,
+			instructions, registers, registerTypes);
+		var view = valueArrayView(body.operand(row, 0), instructions, registers, registerTypes),
+			data = temporaryRegister(IrType.Bytes, registerTypes);
 		instructions.emit(HlOp.GetMem, data, view.array,
 			constantRegister(HlLoweringDecisions.ARRAY_DATA_OFFSET, instructions, registerTypes));
-		instructions.emit(HlOp.Mul, position, index, view.strideBytes);
-		instructions.emit(HlOp.Add, position, position,
-			constantRegister(HlLoweringDecisions.LANE_HEADER_BYTES + (slot.offset >> 3), instructions, registerTypes));
+		var position = scalarSlotPosition(row, slot, view, instructions, registers, registerTypes);
 		switch slot.width {
 			case 8: instructions.emit(HlOp.SetI8, data, position, source);
 			case 16: instructions.emit(HlOp.SetI16, data, position, source);
 			default: instructions.emit(HlOp.SetMem, data, position, source);
 		}
-		instructions.emit(HlOp.Jump, done);
-		instructions.emit(HlOp.Label, slow);
-		instructions.emitPool(HlOp.CallN, destination, requireFunction(name), operandRegisters(row, 0, registers));
-		instructions.emit(HlOp.Label, done);
+	}
+
+	/** Marks a value array element written: the native, unless its bit is set, as it is for every write but the first. */
+	function lowerValueArrayMark(row:Int, output:IrValueId, native:IrSymbol, block:Int, instructions:HlBodyBuilder,
+			registers:Array<Int>, registerTypes:Array<Int>):Void {
+		var body = requireBody(), array = body.operand(row, 0), index = body.operand(row, 1);
+		if (arrayBounds.isElement(array, index, true))
+			return;
+		var called = requireFunctionBySymbol(native), result = defineRegister(output, registers, registerTypes);
+		requireElement(row, false, called, result, block, instructions, registers, registerTypes);
+		if (HlLoweringDecisions.hasValidity(body.valueType(array))) {
+			var marked = freshLabel(), view = valueArrayView(array, instructions, registers, registerTypes);
+			instructions.emit(HlOp.JumpNotEqual,
+				presenceBit(requireRegister(index, registers), view, instructions, registerTypes),
+				constantRegister(0, instructions, registerTypes), marked);
+			instructions.emitPool(HlOp.CallN, result, called, operandRegisters(row, 0, registers));
+			instructions.emit(HlOp.Label, marked);
+		}
+		arrayBounds.proveElement(array, index, true);
 	}
 
 	/** A register holding `value`, loaded where it is asked for. */
@@ -3031,7 +3095,7 @@ class HlLower {
 						default:
 					}
 			}
-			arrayBounds.startBlock();
+			arrayBounds.startBlock(id);
 			elementOffsets.clear();
 			valueArrayViews.clear();
 			var row = body.firstRow(block);
@@ -3058,6 +3122,7 @@ class HlLower {
 					assignBindings(firstBinding[output], nextBinding, instructionStart);
 				row = body.nextRow(row);
 			}
+			arrayBounds.endBlock(id);
 			if (terminator < 0)
 				throw new InternalError('Reachable IR block $id has no terminator');
 			var terminatorStart = instructions.length;
@@ -3928,26 +3993,28 @@ class HlLower {
 			case ArrayPush, BytesGet, BytesSet:
 				lowerRuntimeFastPath(row, output, functionName, kind, instructions, registers, registerTypes);
 			case ValueArrayRead:
-				var inlineSlot = functionName == HlLoweringDecisions.VALUE_ARRAY_READ_I32
-					? HlLoweringDecisions.inlineValueArraySlot(body, row) : null;
-				if (uses[output] == 0 && firstBinding[output] < 0
-					&& HlLoweringDecisions.usedReadNearby(body, row, uses)) {
-					// A field of the element nothing reads; the read beside it checks the element the same way.
-				} else if (inlineSlot != null)
-					lowerValueArrayRead(row, output, inlineSlot, block, instructions, registers, registerTypes);
-				else
+				var inlineSlot = HlLoweringDecisions.inlineValueArraySlot(body, row),
+					used = uses[output] != 0 || firstBinding[output] >= 0;
+				if (inlineSlot != null)
+					lowerValueArrayRead(row, output, inlineSlot, functionSym, used, block, instructions, registers,
+						registerTypes);
+				else if (used || !arrayBounds.isElement(body.operand(row, 0), body.operand(row, 1), true))
 					lowerPlainCall(row, output, functionSym, instructions, registers, registerTypes);
 			case ValueArrayWrite:
 				var inlineStore = HlLoweringDecisions.inlineValueArrayStore(body, row);
 				if (inlineStore != null)
-					lowerValueArrayWrite(row, output, inlineStore, functionName, block, instructions, registers,
+					lowerValueArrayWrite(row, output, inlineStore, functionSym, block, instructions, registers,
 						registerTypes);
 				else
 					lowerPlainCall(row, output, functionSym, instructions, registers, registerTypes);
-			case ValueArrayValidate:
-				// When a read follows, it checks the same element the same way (`hx_value_array_check_read`).
-				if (!HlLoweringDecisions.scalarReadFollows(body, row))
-					lowerPlainCall(row, output, functionSym, instructions, registers, registerTypes);
+			case ValueArrayValidate | ValueArrayCheckIndex | ValueArrayMark
+				if (!HlLoweringDecisions.readsInline(body.valueType(body.operand(row, 0)))):
+				lowerPlainCall(row, output, functionSym, instructions, registers, registerTypes);
+			case ValueArrayValidate | ValueArrayCheckIndex:
+				requireElement(row, kind == ValueArrayValidate, requireFunctionBySymbol(functionSym),
+					defineRegister(output, registers, registerTypes), block, instructions, registers, registerTypes);
+			case ValueArrayMark:
+				lowerValueArrayMark(row, output, functionSym, block, instructions, registers, registerTypes);
 			case Plain:
 				switch inlineRuntimeNatives.get(functionSym.id) {
 					case "__string_utf8_length":

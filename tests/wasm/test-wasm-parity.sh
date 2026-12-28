@@ -132,6 +132,7 @@ inline_cases=(
 	struct-array-places
 	struct-array-nullable-places
 	struct-array-nested-nullable
+	struct-array-element-access
 	struct-array-equality
 	struct-array-dynamic-equality
 	struct-array-dynamic-store

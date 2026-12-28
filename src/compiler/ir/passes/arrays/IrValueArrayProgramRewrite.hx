@@ -546,6 +546,8 @@ class IrValueArrayProgramRewrite {
 						roots);
 					changed = true;
 				}
+				changed = IrValueArrayProjection.rewriteBody(body, cachedElem.element, objects, factory.helpers, uses)
+					|| changed;
 				if (optional != null)
 					changed = IrValueArrayOptionalRewrite.rewriteBody(body, cachedElem.element, optional, uses)
 						|| changed;
@@ -1262,6 +1264,8 @@ class IrValueArrayProgramRewrite {
 						IrValueArrayPlaceRewrite.rewriteBody(body, element, objects, factory.helpers, methods, roots);
 						changed = true;
 					}
+					changed = IrValueArrayProjection.rewriteBody(body, element, objects, factory.helpers, uses)
+						|| changed;
 					var components = optional;
 					if (components != null)
 						changed = IrValueArrayOptionalRewrite.rewriteBody(body, element, components, uses) || changed;

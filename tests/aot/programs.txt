@@ -563,6 +563,7 @@ string-utf16-length
 string-utf16-slices
 struct-array-dynamic-equality
 struct-array-dynamic-store
+struct-array-element-access
 struct-array-equality
 struct-array-iterator-escape
 struct-array-lane-policy
