@@ -639,10 +639,10 @@ class LspLintMain {
 				lint.findings(new LspDocument('file:///many/M$index.hx', '/many/M$index.hx', 1, source));
 			assertTrue(@:privateAccess lint.cached.length <= 16, "the texts kept are bounded");
 		} catch (e:haxe.Exception) {
-			FileTree.remove(root);
+			_ = FileTree.removeAll(root);
 			throw e;
 		}
-		FileTree.remove(root);
+		_ = FileTree.removeAll(root);
 	}
 
 	static function qualityRuleQuickFixes():Void {

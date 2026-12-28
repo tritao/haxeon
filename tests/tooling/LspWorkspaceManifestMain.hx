@@ -96,10 +96,10 @@ class LspWorkspaceManifestMain {
 		try {
 			workspaceOfPackagesAt(base);
 		} catch (failure:Dynamic) {
-			FileTree.remove(base);
+			_ = FileTree.removeAll(base);
 			throw failure;
 		}
-		FileTree.remove(base);
+		_ = FileTree.removeAll(base);
 		Sys.println("PASS: a folder with a workspace file loads the project of each document opened in it, and no more");
 	}
 
