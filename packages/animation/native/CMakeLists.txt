@@ -2,10 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 project(animkit_core VERSION 0.1.0 LANGUAGES C CXX)
 
 include(CTest)
-if(NOT DEFINED RK_BUILD_SHARED)
-    set(RK_BUILD_SHARED ON)
-endif()
-option(AK_BUILD_SHARED "Build AnimKit as a shared library" ${RK_BUILD_SHARED})
+option(AK_BUILD_SHARED "Build AnimKit as a shared library" ON)
 
 foreach(AK_SUBMODULE cgltf/cgltf.h stb/stb_image.h ozz-animation/CMakeLists.txt)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/${AK_SUBMODULE}")
@@ -15,7 +12,10 @@ endforeach()
 
 # Only ozz's runtime, offline builder, and geometry libraries are linked. Its
 # own glTF/FBX importers, tools, samples, and tests are disabled.
-set(AK_OWN_BUILD_TESTING ${BUILD_TESTING})
+set(AK_OWN_BUILD_TESTING "${BUILD_TESTING}")
+if(DEFINED BUILD_SHARED_LIBS)
+    set(AK_OWN_BUILD_SHARED_LIBS "${BUILD_SHARED_LIBS}")
+endif()
 set(BUILD_SHARED_LIBS OFF)
 set(ozz_build_tools OFF CACHE BOOL "" FORCE)
 set(ozz_build_fbx OFF CACHE BOOL "" FORCE)
@@ -26,7 +26,12 @@ set(ozz_build_howtos OFF CACHE BOOL "" FORCE)
 set(ozz_build_tests OFF CACHE BOOL "" FORCE)
 set(ozz_build_postfix OFF CACHE BOOL "" FORCE)
 add_subdirectory(vendor/ozz-animation EXCLUDE_FROM_ALL)
-set(BUILD_TESTING ${AK_OWN_BUILD_TESTING})
+set(BUILD_TESTING "${AK_OWN_BUILD_TESTING}")
+if(DEFINED AK_OWN_BUILD_SHARED_LIBS)
+    set(BUILD_SHARED_LIBS "${AK_OWN_BUILD_SHARED_LIBS}")
+else()
+    unset(BUILD_SHARED_LIBS)
+endif()
 foreach(AK_OZZ_TARGET ozz_base ozz_animation ozz_animation_offline ozz_geometry)
     set_target_properties(${AK_OZZ_TARGET} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endforeach()
@@ -58,9 +63,9 @@ set_target_properties(animkit_core PROPERTIES
 
 if(HAXEON_NATIVE_OUTPUT_DIR)
     set_target_properties(animkit_core PROPERTIES
-        LIBRARY_OUTPUT_DIRECTORY "${HAXEON_NATIVE_OUTPUT_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY "${HAXEON_NATIVE_OUTPUT_DIR}"
-        ARCHIVE_OUTPUT_DIRECTORY "${HAXEON_NATIVE_OUTPUT_DIR}")
+        LIBRARY_OUTPUT_DIRECTORY "$<1:${HAXEON_NATIVE_OUTPUT_DIR}>"
+        RUNTIME_OUTPUT_DIRECTORY "$<1:${HAXEON_NATIVE_OUTPUT_DIR}>"
+        ARCHIVE_OUTPUT_DIRECTORY "$<1:${HAXEON_NATIVE_OUTPUT_DIR}>")
 endif()
 
 if(BUILD_TESTING)

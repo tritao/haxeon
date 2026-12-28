@@ -56,6 +56,8 @@ if(NOT TARGET NativeKit::nativekit)
     add_subdirectory("${NKUI_NATIVEKIT_DIR}" "${CMAKE_BINARY_DIR}/nativekit")
 endif()
 
+include("${NKUI_NATIVEKIT_DIR}/cmake/NativeKitCommon.cmake")
+
 if(NOT TARGET NativeKit::nativekit OR NOT TARGET NativeKit::gpu)
     message(FATAL_ERROR "UIKit requires NativeKit::nativekit and NativeKit::gpu")
 endif()
@@ -87,21 +89,13 @@ if(COMMAND nativekit_output_to_package)
 endif()
 add_library(NativeKit::ui ALIAS nativekit_ui)
 target_compile_features(nativekit_ui PRIVATE cxx_std_20)
-if(EMSCRIPTEN AND NKUI_ENABLE_WEB_SIZE_OPTIMIZATION)
-    target_compile_options(nativekit_ui PRIVATE
-        $<$<CONFIG:Release>:-Oz>
-        $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>)
+set(NKUI_SIZE_OPTIMIZATION "")
+if(NOT NKUI_ENABLE_WEB_SIZE_OPTIMIZATION)
+    set(NKUI_SIZE_OPTIMIZATION NO_SIZE_OPTIMIZATION)
 endif()
+nk_configure_library(nativekit_ui EXPORT_NAME ui VERSION "${PROJECT_VERSION}" ${NKUI_SIZE_OPTIMIZATION})
 if(NOT NK_BUILD_TESTS AND NOT NKUI_ENABLE_RELEASE_RENDER_VERIFICATION)
     target_compile_definitions(nativekit_ui PRIVATE $<$<CONFIG:Release>:NKCANVAS_DISABLE_RENDER_VERIFICATION=1>)
-endif()
-if(NK_ENABLE_NO_EXCEPTIONS)
-    target_compile_definitions(nativekit_ui PRIVATE NK_ENABLE_NO_EXCEPTIONS=1)
-    if(MSVC)
-        target_compile_options(nativekit_ui PRIVATE /EHs-c-)
-    else()
-        target_compile_options(nativekit_ui PRIVATE -fno-exceptions)
-    endif()
 endif()
 target_include_directories(nativekit_ui
     PUBLIC
@@ -116,21 +110,9 @@ target_include_directories(nativekit_ui
         "${NKUI_NATIVEKIT_DIR}/modules/gpu/src")
 target_link_libraries(nativekit_ui PUBLIC NativeKit::canvas NativeKit::gpu NativeKit::nativekit)
 target_compile_definitions(nativekit_ui PRIVATE NKUI_BUILDING_LIBRARY)
-if(NK_ENABLE_SANITIZERS AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-    target_compile_options(nativekit_ui PRIVATE
-        -fsanitize=address,undefined -fno-omit-frame-pointer)
-    target_link_options(nativekit_ui PRIVATE -fsanitize=address,undefined)
-endif()
-set_target_properties(nativekit_ui PROPERTIES
-    EXPORT_NAME ui
-    CXX_VISIBILITY_PRESET hidden
-    VISIBILITY_INLINES_HIDDEN YES
-    VERSION ${PROJECT_VERSION}
-    SOVERSION 0)
-
 if(NKUI_ENABLE_SECTION_GC AND
    CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
-    target_compile_options(nativekit_ui PRIVATE -ffunction-sections -fdata-sections)
+    nk_section_options(nativekit_ui)
     if(NK_LIBRARY_TYPE STREQUAL "SHARED" AND NOT APPLE)
         target_link_options(nativekit_ui PRIVATE -Wl,--gc-sections)
     endif()
@@ -244,15 +226,21 @@ if(NK_BUILD_TESTS)
     endif()
 endif()
 
+nk_sanitize_programs()
+
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/HaxeonPrograms.cmake")
     include(cmake/HaxeonPrograms.cmake)
 endif()
 
 if(NOT EMSCRIPTEN)
-    install(TARGETS nativekit_ui EXPORT NativeKitTargets
+    install(TARGETS nativekit_ui EXPORT NativeKitUiTargets
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    # NativeKit's, when it is in this graph: the component `ui` of its package.
+    if(COMMAND nk_install_component)
+        nk_install_component(Ui)
+    endif()
 endif()
 install(FILES
     "${NKCANVAS_SOURCE_DIR}/include/nativekit_canvas.h"

@@ -3,13 +3,18 @@
 # are the C functions the program calls. HaxeonApp.cmake includes this file when the toolchain is Emscripten; a project that
 # builds a host from targets of its own includes it directly.
 #
-#   haxeon_add_web_host(<target> [EXPORTS <file.json>] [NATIVE_TARGETS <target>...] [SOURCES <source>...])
+#   haxeon_add_web_host(<target> [EXPORTS <file.json>] [NATIVE_TARGETS <target>...] [SOURCES <source>...]
+#     [MEMORY_MODE <mode>] [PACKAGES <package>...] [DIRECTORY <directory>])
 #
 # makes <target>, written as host.js and host.wasm in the host directory, host/ of the build directory, which the web runner
 # bundles as it is: anything else a page needs from the host (fonts, say) can be copied there too. Without NATIVE_TARGETS it
 # adds every native package the fragment lists (haxeon_add_native_packages) and links each package's libraries. EXPORTS is the
 # JSON list of the functions the host exports (by default the fragment's HAXEON_WEB_EXPORTS, which `haxeon build` writes from
 # the program's imports). SOURCES adds C or C++ of the app's own to the host.
+#
+# One project can make several hosts of the same packages, which are then compiled once: MEMORY_MODE is the host's own in place
+# of HAXEON_WEB_MEMORY_MODE, PACKAGES the fragment's packages it links in place of all of them, and DIRECTORY where it is
+# written in place of host/, which only one host can have.
 #
 # Host and program share one memory by a contract, which the host directory's haxeon_memory_contract.json describes for the
 # compiler (`--wasm-memory-contract`) and the host's haxeon_memory_contract_* exports describe to haxeon-host.js:
@@ -27,7 +32,10 @@ set(HAXEON_WEB_INITIAL_MEMORY 16777216 CACHE STRING "Initial linear memory bytes
 set(HAXEON_WEB_MAXIMUM_MEMORY 0 CACHE STRING "Maximum linear memory bytes for a host-managed (wasm-gc) web host (0 = Emscripten default)")
 
 function(haxeon_add_web_host target)
-  cmake_parse_arguments(PARSE_ARGV 1 HOST "" "EXPORTS" "NATIVE_TARGETS;SOURCES")
+  cmake_parse_arguments(PARSE_ARGV 1 HOST "" "EXPORTS;MEMORY_MODE;DIRECTORY" "NATIVE_TARGETS;SOURCES;PACKAGES")
+  if(HOST_MEMORY_MODE)
+    set(HAXEON_WEB_MEMORY_MODE "${HOST_MEMORY_MODE}")
+  endif()
   if(NOT EMSCRIPTEN)
     message(FATAL_ERROR "haxeon_add_web_host(${target}) builds with Emscripten: configure with emcmake")
   endif()
@@ -43,9 +51,16 @@ function(haxeon_add_web_host target)
   endif()
   set(_libraries ${HOST_NATIVE_TARGETS})
   if(NOT HOST_NATIVE_TARGETS)
-    haxeon_add_native_packages(TOOLCHAIN_OUTPUT)
+    get_property(_packages_added GLOBAL PROPERTY HAXEON_WEB_PACKAGES_ADDED)
+    if(NOT _packages_added)
+      haxeon_add_native_packages(TOOLCHAIN_OUTPUT)
+      set_property(GLOBAL PROPERTY HAXEON_WEB_PACKAGES_ADDED TRUE)
+    endif()
+    if(NOT HOST_PACKAGES)
+      set(HOST_PACKAGES ${HAXEON_PACKAGES})
+    endif()
     # The libraries a package's manifest names (native.cmake.libraries, or its target), which the program's imports bind.
-    foreach(_package IN LISTS HAXEON_PACKAGES)
+    foreach(_package IN LISTS HOST_PACKAGES)
       foreach(_library IN LISTS HAXEON_PACKAGE_${_package}_LIBRARIES)
         set(_type "")
         if(TARGET ${_library})
@@ -61,6 +76,9 @@ function(haxeon_add_web_host target)
   endif()
 
   set(_directory "${CMAKE_BINARY_DIR}/host")
+  if(HOST_DIRECTORY)
+    set(_directory "${HOST_DIRECTORY}")
+  endif()
   file(MAKE_DIRECTORY "${_directory}")
 
   if(HAXEON_WEB_MEMORY_MODE STREQUAL "partitioned")

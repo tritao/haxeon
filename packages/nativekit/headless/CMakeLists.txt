@@ -12,6 +12,8 @@ if(HAXEON_STATIC_LIBRARIES)
 else()
     set(NK_BUILD_SHARED ON CACHE BOOL "Build NativeKit as a shared library")
 endif()
+# nativekit_io alone: the library with windows is not configured, so nothing here looks for GTK or WebView2.
+set(NK_BUILD_CORE OFF CACHE BOOL "Build the full GUI nativekit library" FORCE)
 set(NK_BUILD_HEADLESS ON CACHE BOOL "Build nativekit_io" FORCE)
 set(NK_BUILD_GPU OFF CACHE BOOL "Build NativeKit's GPU module" FORCE)
 set(NK_BUILD_TESTS OFF CACHE BOOL "Build NativeKit tests" FORCE)
@@ -22,11 +24,6 @@ if(HAXEON_STATIC_LIBRARIES)
     set_target_properties(nativekit_io PROPERTIES HAXEON_STATIC_SYMBOLS "^nk_(set_trace_sink|time_now_ns)$")
     return()
 endif()
-# The library with windows is configured but not built, and must not claim the same file.
-set_target_properties(nativekit PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "$<1:${CMAKE_BINARY_DIR}/unused>"
-    RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_BINARY_DIR}/unused>"
-    ARCHIVE_OUTPUT_DIRECTORY "$<1:${CMAKE_BINARY_DIR}/unused>")
 nativekit_output_to_package(nativekit_io)
 set_target_properties(nativekit_io PROPERTIES OUTPUT_NAME nativekit)
 add_custom_target(haxeon_nativekit_headless DEPENDS nativekit_io)

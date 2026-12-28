@@ -9,9 +9,13 @@ project(haxeon_nativekit LANGUAGES C CXX)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/NativeKitPackage.cmake")
 
 # The core and the GPU module, which UI uses; the other modules are built by the packages that bind them
-# (nativekit_add_module). NativeKit's own tests and examples stay out of an app's build.
+# (nativekit_add_module). NativeKit's own tests and examples stay out of an app's build, as do nativekit_io, which an app
+# has no use for beside nativekit, and the shader tool, which the SDK has.
 set(NK_BUILD_SHARED ON CACHE BOOL "Build NativeKit as a shared library")
 set(NK_BUILD_GPU ON CACHE BOOL "Build NativeKit's GPU module, which the UI package uses" FORCE)
+set(NK_BUILD_CORE ON CACHE BOOL "Build the full GUI nativekit library" FORCE)
+set(NK_BUILD_HEADLESS OFF CACHE BOOL "Build nativekit_io" FORCE)
+set(NK_BUILD_SHADER_TOOLS OFF CACHE BOOL "Build the native GPU shader driver" FORCE)
 set(NK_BUILD_TESTS OFF CACHE BOOL "Build NativeKit tests" FORCE)
 set(NK_BUILD_EXAMPLES OFF CACHE BOOL "Build NativeKit examples" FORCE)
 if(EMSCRIPTEN)

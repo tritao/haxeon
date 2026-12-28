@@ -24,10 +24,10 @@ endif()
 if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
     if(NK_BUILD_TESTS)
         set(NKUI_HASHLINK "${NKUI_HAXEON_DIR}/out/sdk/bin/hl${CMAKE_EXECUTABLE_SUFFIX}")
-        # The libraries a module loads, wherever each platform's build puts them (Windows keeps NativeKit's DLLs
-        # in bin), ahead of whatever the environment had when this tree was configured.
+        # The libraries a module loads, wherever this tree's build puts each, ahead of whatever the environment had
+        # when it was configured.
         set(NKUI_PROGRAM_LIBRARY_DIRS "$<TARGET_FILE_DIR:nativekit_ui>" "$<TARGET_FILE_DIR:NativeKit::canvas>"
-            "$<TARGET_FILE_DIR:nativekit>" "$<TARGET_FILE_DIR:nativekit_gpu>"
+            "$<TARGET_FILE_DIR:NativeKit::nativekit>" "$<TARGET_FILE_DIR:NativeKit::gpu>"
             "${NKUI_HAXEON_DIR}/out" "${NKUI_HAXEON_DIR}/out/sdk/bin")
         if(WIN32)
             set(NKUI_PROGRAM_LIBRARY_VARIABLE PATH)

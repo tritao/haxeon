@@ -36,9 +36,9 @@ function(nativekit_add_module module)
         set(NK_LIBRARY_TYPE SHARED)
     endif()
     set(NK_VENDOR_DIR "${NATIVEKIT_SOURCE_DIR}/vendor")
-    # A module reads NativeKit's headers and version through its project's variables.
-    set(PROJECT_SOURCE_DIR "${NATIVEKIT_SOURCE_DIR}")
-    set(PROJECT_VERSION "${NATIVEKIT_VERSION}")
+    # NK_SOURCE_DIR and the functions its modules are declared with.
+    set(NK_VERSION "${NATIVEKIT_VERSION}")
+    include("${NATIVEKIT_SOURCE_DIR}/cmake/NativeKitCommon.cmake")
     # NativeKit's, when it is in this graph; a module's own tree is never installed.
     if(NOT COMMAND nk_install_component)
         function(nk_install_component name)
@@ -48,16 +48,13 @@ function(nativekit_add_module module)
     nativekit_output_to_package("nativekit_${module}")
 endfunction()
 
-# Sends the libraries to where Haxeon loads the package's from (HAXEON_NATIVE_OUTPUT_DIR), over the runtime directory
-# NativeKit sets for itself on Windows. In an app's graph, which names its libraries' directory in
-# CMAKE_RUNTIME_OUTPUT_DIRECTORY (haxeon_add_native_packages), the Windows DLLs go there, beside the executable.
+# Sends the libraries to where Haxeon loads the package's from (HAXEON_NATIVE_OUTPUT_DIR). An app's graph names its
+# libraries' directory itself (haxeon_add_native_packages), where they go without this.
 function(nativekit_output_to_package)
     if(DEFINED HAXEON_NATIVE_OUTPUT_DIR)
         set_target_properties(${ARGN} PROPERTIES
             LIBRARY_OUTPUT_DIRECTORY "$<1:${HAXEON_NATIVE_OUTPUT_DIR}>"
             RUNTIME_OUTPUT_DIRECTORY "$<1:${HAXEON_NATIVE_OUTPUT_DIR}>"
             ARCHIVE_OUTPUT_DIRECTORY "$<1:${HAXEON_NATIVE_OUTPUT_DIR}>")
-    elseif(WIN32 AND CMAKE_RUNTIME_OUTPUT_DIRECTORY)
-        set_target_properties(${ARGN} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
     endif()
 endfunction()
