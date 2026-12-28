@@ -335,3 +335,70 @@ against the old collector. Two tests fail there with both: `gc_move_stress`, and
 typed blocks with garbage and leaves a pointer to one on its stack (with the old collector, only when marking concurrently).
 
 Not measured: macOS and Windows, where this was not even compiled, machines with fewer or many more processors, and an idle machine.
+
+## Wave 96: the inliner's serial tail
+
+Measured on the same busy machine (load average 4 to 17), alternating the compiler before and after on one frozen copy of its own
+sources, release, to HashLink bytecode. Every run below, before and after, ahead of time on 1, 2, 4 and 8 threads and on the JIT on
+1, 4 and 8, wrote the same bytes (SHA-256 `38d075cb94b69657...`).
+
+Before, ahead of time, minimum of 3 runs (8 threads: of the 7 paired runs, the quietest), ms:
+
+| phase | 1T | 2T | 4T | 8T | 1T/8T | % at 8T |
+|---|---:|---:|---:|---:|---:|---:|
+| Parse | 613 | 329 | 199 | 134 | 4.6x | 3 |
+| Semantic assembly | 443 | 298 | 213 | 184 | 2.4x | 4 |
+| Class bodies | 1,854 | 1,034 | 591 | 390 | 4.8x | 8 |
+| Generated functions (serial) | 333 | 349 | 328 | 355 | 0.9x | 7 |
+| IR generation | 1,354 | 877 | 649 | 566 | 2.4x | 12 |
+| **IR passes** | 3,748 | 2,743 | 2,201 | **1,974** | **1.9x** | **41** |
+| Backend | 1,958 | 1,207 | 803 | 620 | 3.2x | 13 |
+| **Wall** | 10,910 | 7,410 | 5,580 | 4,850 | 2.25x | 100 |
+| GC pauses (collections) | 267 (17) | 268 (18) | 274 (18) | 289 (19) | 0.9x | 6 |
+
+**What was serial.** The inliner runs in waves by call depth, but stopped at eight: the 7,078 functions of the compiler (17%) that lie
+deeper were inlined on the main thread, about 420 ms at any thread count, while the eight waves before them took 70 ms together at 8
+threads. There are now as many waves as the graph is deep (21 here), and the tail takes about 115 ms. A session's waves had the same
+limit and share the change. The null folds after it (`post-inline-prune`) read every function twice on the main thread, 120 ms; a
+one-shot build now reads them on the threads, in 30 ms.
+
+| build | threads | wall ms before | after | | IR passes before | after | runs |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| AOT, self | 1 | 11,430 | 11,470 | 0% | 3,919 | 3,944 | 3 |
+| AOT, self | 2 | 7,415 | 7,305 | -1% | 2,746 | 2,577 | 2 |
+| AOT, self | 4 | 6,060 | 5,560 | -8% | 2,308 | 1,994 | 5 |
+| AOT, self | 8 | 4,900 | 4,700 | -4% | 2,015 | 1,707 (-15%) | 7 |
+| JIT, self | 1 | 14,415 | 14,435 | 0% | 4,790 | 4,799 | 2 |
+| JIT, self | 4 | 6,905 | 6,515 | -6% | 2,669 | 2,281 | 2 |
+| JIT, self | 8 | 6,030 | 5,550 | -8% | 2,367 | 1,962 (-17%) | 3 |
+
+Medians. All 7 AOT pairs at 8 threads were faster after, by 280 ms in the median pair. Peak RSS and collections did not change.
+
+**What was looked at and left alone:**
+
+- **Ending the workers at each phase's end** takes 0.2 to 0.6 ms, 1.5 ms a build over the four ends. Parking them with scrubbed stacks
+  could save no more. The compacting collections there take about 200 ms and are what holds the peak down.
+- **The collector's lock.** An instrumented VM counted, at 8 threads, 1.03 million takes, of which 143,000 waited: 676 ms summed over
+  the threads, about 85 ms each, and 535 ms summed behind collections. Runs of 16 KB for 4 KB waited as often (143,000, 646 ms) and gave
+  no wall time that could be told from noise. `vendor/hashlink` was not changed.
+- **`PreparedEdges` for the null folds' reachability walks**: 69 to about 65 ms each. The walk itself takes the time, not the reading.
+
+**Young collections on the JIT** exist behind `HL_GC_YOUNG=auto`, which makes compiled code mark cards and also turns on the 32 MB trigger
+of small heaps. They are off by default because code compiled without the barrier could never use them. Medians of 9 alternating runs:
+
+| JIT program | wall ms default | auto | CPU ms default | auto | peak RSS MiB default | auto |
+|---|---:|---:|---:|---:|---:|---:|
+| binarytrees 18 | 370 | 380 | 490 | 480 | 93.4 | 69.1 (-26%) |
+| merkletrees 16 | 110 | 110 | 120 | 130 | 74.2 | 46.2 (-38%) |
+| merkletrees 18 | 560 | 570 | 780 | 780 | 106.6 | 85.3 (-20%) |
+| lru 4,000,000 | 240 | 230 | 230 | 230 | 4.7 | 4.7 |
+| the compiler, 8 threads (3 runs) | 5,550 | 5,620 | 21,040 | 21,470 | 783 | 801 (+2%) |
+
+`HL_GC_YOUNG_VERIFY=2` found no missed block in either tree program, nor in a self-compile on 8 threads forced through 6 young collections.
+Making `auto` the JIT's default would pay for small programs. It is a change of its own: it needs the GC suites and live patching run with
+it on, and one-shot compiles better left out.
+
+**Next**, by what is still serial at 8 threads: generated functions (355 ms), inline enum lowering's eligibility (113 ms) and typed dispatch
+(113 ms), and the two walks of the null folds (about 135 ms).
+
+Not measured: a compile server's cold build, whose waves changed too, an idle machine, macOS and Windows.

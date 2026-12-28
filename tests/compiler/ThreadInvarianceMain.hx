@@ -12,6 +12,9 @@ class ThreadInvarianceMain {
 	static inline final UNITS = 100;
 	static inline final RUNS = 3;
 
+	/** How deep the calls between units go: the inliner takes one wave for each level (`IrInliner.wavesByDepth`). */
+	static inline final CALL_DEPTH = 12;
+
 	static function main():Void {
 		var before = Sys.getEnv("HAXEON_IR_THREADS");
 		try {
@@ -69,12 +72,16 @@ class ThreadInvarianceMain {
 
 	/**
 	 * Units whose functions store and read fields, may pass null, and call through an interface: what the phases read on threads
-	 * (`IrNonNullFields`, `IrEdges`). `step` is in a recursive function's body and a field store of each.
+	 * (`IrNonNullFields`, `IrEdges`). Each also starts a chain of calls through `CALL_DEPTH` units, so that every wave of the inliner is
+	 * wide enough for threads. `step` is in a recursive function's body, a field store and the end of the chains.
 	 */
 	static function sources(step:Int):Map<String, String> {
 		var files = ["Shape.hx" => "interface Shape { function area(n:Int):Int; }"], calls = new StringBuf();
 		for (unit in 0...UNITS) {
-			var next = (unit + 1) % UNITS;
+			var next = (unit + 1) % UNITS,
+				chain = [for (level in 0...CALL_DEPTH) '	public static function level$level(n:Int):Int return '
+					+ (level + 1 < CALL_DEPTH
+					? 'Unit$next.level${level + 1}(n + $unit) ^ $level;' : 'n * $step + $unit;')].join("\n");
 			files.set('Unit$unit.hx',
 				'class Unit$unit implements Shape {
 	public var label:String;
@@ -84,8 +91,9 @@ class ThreadInvarianceMain {
 	public function area(n:Int):Int return n > 0 ? area(n - 1) + $step : size + label.length;
 	public static function read(unit:Unit$unit, n:Int):Int return n > 0 ? read(unit, n - 1) : unit.label.length + (unit.note == null ? 0 : 1);
 	public static function other(n:Int):Int return n > 0 ? other(n - 1) : Unit$next.read(new Unit$next(n), $step);
+$chain
 }');
-			calls.add('\t\tshapes.push(new Unit$unit($unit)); total += Unit$unit.other(2);\n');
+			calls.add('\t\tshapes.push(new Unit$unit($unit)); total += Unit$unit.other(2) + Unit$unit.level0(total);\n');
 		}
 		files.set("Main.hx",
 			'class Main {

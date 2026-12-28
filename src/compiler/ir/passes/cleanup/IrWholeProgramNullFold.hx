@@ -1,6 +1,7 @@
 package compiler.ir.passes.cleanup;
 
 import compiler.core.InternalError;
+import compiler.core.Parallel;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolTable;
@@ -20,6 +21,7 @@ import compiler.ir.analysis.IrReachability.IrReachabilityWalk;
 import compiler.ir.analysis.IrEdges;
 import compiler.ir.analysis.IrScratchArena;
 import compiler.ir.codec.IrFunctionStateEquality;
+import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrStageMemos.IrStepKey;
 import haxe.ds.ReadOnlyArray;
@@ -505,14 +507,13 @@ class IrWholeProgramNullFold {
 				facts.push(read);
 				changed.push(index);
 			}
-		} else {
+		} else if (session != null) {
 			facts = [];
 			facts.reserve(functions.length);
-			for (index in 0...functions.length) {
-				var fn = functions[index];
-				facts.push(session == null ? collect(fn, false) : session.facts(fn));
-			}
-		}
+			for (fn in functions)
+				facts.push(session.facts(fn));
+		} else
+			facts = collectAll(functions);
 		var answers:Null<IrNullFoldAnswers> = null;
 		if (last != null && sameWrites && last.answers.sameDeclarations(knownGlobals, excludedObjects,
 			excludedFunctions))
@@ -770,6 +771,18 @@ class IrWholeProgramNullFold {
 			builder.argument(argument.name, argument.type);
 		builder.unreachable();
 		return builder.finish(fn.name, fn.result, fn.kind);
+	}
+
+	/** What the bodies of `functions` give the folds, outside a session: each read alone, on the IR threads where there are many. */
+	static function collectAll(functions:Array<IrFunction>):Array<IrNullFoldFacts> {
+		var count = functions.length,
+			threads = count < IrFunctionStages.PARALLEL_MIN_FUNCTIONS ? 1 : IrFunctionStages.irThreads();
+		if (threads <= 1)
+			return [for (fn in functions) collect(fn, false)];
+		var read:Array<Null<IrNullFoldFacts>> = [];
+		read.resize(count);
+		Parallel.forEachWith(count, threads, () -> 0, (index, _) -> read[index] = collect(functions[index], false));
+		return [for (facts in read) facts ?? throw new InternalError("the null folds read no facts of a function")];
 	}
 
 	/** What the body of `fn` gives the folds, `walked` with the edges a session's walk follows. */

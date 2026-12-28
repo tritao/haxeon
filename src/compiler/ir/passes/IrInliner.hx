@@ -3471,64 +3471,62 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		};
 
 	/**
-	 * Cold-build wave-parallel inlining: groups functions by their depth in the acyclic candidate-callee DAG across SCCs so
-	 * every function in wave `w` only inlines callees already finished in waves `< w`. Both single-threaded and multi-threaded
-	 * runs execute the exact same wave order, keeping `.hl` output byte-identical across thread counts.
+	 * The functions by their depth in the acyclic graph of calls to candidates across components, so that a function of one wave
+	 * only inlines callees of the waves before it. There are as many waves as the graph is deep: a function left out of them would
+	 * be inlined on the main thread alone.
 	 */
-	function finishColdWaves(threads:Int):Void {
-		var count = functions.length;
-		final resolved:IrMethodResolution = methodResolution();
-		resolved.materializeById(programIndex);
-		for (object in program.objects)
-			resolved.subtreeOf(object.name);
-		var prePackets = packetNames();
-		var maxWaves = 8;
-		var levels:Array<Int> = [for (_ in 0...count) -1];
-		var inProgress:Array<Bool> = [for (_ in 0...count) false];
+	function wavesByDepth(resolved:IrMethodResolution):Array<Array<Int>> {
+		var count = functions.length,
+			levels:Array<Int> = [for (_ in 0...count) -1],
+			inProgress:Array<Bool> = [for (_ in 0...count) false];
 		function levelOf(id:Int):Int {
 			var known = levels[id];
-			if (known >= 0)
+			// No cycle crosses components. Were there one, a wave leaves a caller of an unfinished callee to the serial pass.
+			if (known >= 0 || inProgress[id])
 				return known;
-			if (inProgress[id])
-				return maxWaves;
 			inProgress[id] = true;
-			var maxChild = -1, record = edgesOf(id), myComp = components[id];
+			var maxChild = -1, record = edgesOf(id), component = components[id];
 			for (site in record.sites) {
 				var target = if (site >= 0) functionId(site) else {
 					var method = -site - 1,
 						callee = resolveMethodReadOnly(resolved, record.receivers[method], record.methods[method]);
 					callee == null ? -1 : idOfName(callee);
 				};
-				if (target >= 0 && components[target] != myComp && isCandidate(target)) {
-					var childLevel = levelOf(target);
-					if (childLevel > maxChild)
-						maxChild = childLevel;
-					if (maxChild + 1 >= maxWaves)
-						break;
+				if (target >= 0 && components[target] != component && isCandidate(target)) {
+					var level = levelOf(target);
+					if (level > maxChild)
+						maxChild = level;
 				}
 			}
-			inProgress[id] = false;
-			var result = maxChild + 1;
-			if (result > maxWaves)
-				result = maxWaves;
-			levels[id] = result;
-			return result;
+			return levels[id] = maxChild + 1;
 		}
-		var waves:Array<Array<Int>> = [for (_ in 0...maxWaves) []];
+		var waves:Array<Array<Int>> = [];
 		for (id in 0...count) {
-			var lv = levelOf(id);
-			if (lv < maxWaves)
-				waves[lv].push(id);
+			var level = levelOf(id);
+			while (waves.length <= level)
+				waves.push([]);
+			waves[level].push(id);
 		}
+		return waves;
+	}
+
+	/**
+	 * Cold-build wave-parallel inlining, in the waves of `wavesByDepth`. Both single-threaded and multi-threaded
+	 * runs execute the exact same wave order, keeping `.hl` output byte-identical across thread counts.
+	 */
+	function finishColdWaves(threads:Int):Void {
+		final resolved:IrMethodResolution = methodResolution();
+		resolved.materializeById(programIndex);
+		for (object in program.objects)
+			resolved.subtreeOf(object.name);
+		var prePackets = packetNames();
+		var waves = wavesByDepth(resolved);
 		var waveCallees = new IrWaveCopyElisionCallees(idsByKey, pristine, resolved, MaxSubclassWalk),
 			workers = [for (_ in 0...threads) new IrWaveWorker(table)],
 			workerLock = new sys.thread.Mutex(),
 			waveBodies:Array<Null<IrBody>> = [],
 			waveUnchanged:Array<Bool> = [];
-		for (w in 0...maxWaves) {
-			var wave = waves[w];
-			if (wave.length == 0)
-				continue;
+		for (wave in waves) {
 			var waveCount = wave.length;
 			waveBodies.resize(waveCount);
 			waveUnchanged.resize(waveCount);
@@ -3822,44 +3820,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			if (functions[id].bodyDecoded())
 				sourceBody(functions[id]);
 		var prePackets = packetNames();
-		var maxWaves = 8;
-		var levels:Array<Int> = [for (_ in 0...count) -1];
-		var inProgress:Array<Bool> = [for (_ in 0...count) false];
-		function levelOf(id:Int):Int {
-			var known = levels[id];
-			if (known >= 0)
-				return known;
-			if (inProgress[id])
-				return maxWaves;
-			inProgress[id] = true;
-			var maxChild = -1, record = edgesOf(id), myComp = components[id];
-			for (site in record.sites) {
-				var target = if (site >= 0) functionId(site) else {
-					var method = -site - 1,
-						callee = resolveMethodReadOnly(resolved, record.receivers[method], record.methods[method]);
-					callee == null ? -1 : idOfName(callee);
-				};
-				if (target >= 0 && components[target] != myComp && isCandidate(target)) {
-					var childLevel = levelOf(target);
-					if (childLevel > maxChild)
-						maxChild = childLevel;
-					if (maxChild + 1 >= maxWaves)
-						break;
-				}
-			}
-			inProgress[id] = false;
-			var result = maxChild + 1;
-			if (result > maxWaves)
-				result = maxWaves;
-			levels[id] = result;
-			return result;
-		}
-		var waves:Array<Array<Int>> = [for (_ in 0...maxWaves) []];
-		for (id in 0...count) {
-			var lv = levelOf(id);
-			if (lv < maxWaves)
-				waves[lv].push(id);
-		}
+		var waves = wavesByDepth(resolved);
 		var workers = [
 			for (_ in 0...threads)
 				new IrMemoWaveWorker(objects, subclasses, idsByKey, functions, resolved, MaxSubclassWalk)
@@ -3867,10 +3828,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			workerLock = new sys.thread.Mutex(),
 			waveDirty:Array<Int> = [],
 			waveResults:Array<Null<IrMemoWaveResult>> = [];
-		for (w in 0...maxWaves) {
-			var wave = waves[w];
-			if (wave.length == 0)
-				continue;
+		for (wave in waves) {
 			waveDirty.truncate(0);
 			for (id in wave) {
 				if (finished[id])
