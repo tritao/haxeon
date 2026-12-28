@@ -276,6 +276,13 @@ jobs:
           launcher=()
           [[ $RUNNER_OS != Linux ]] || launcher=(xvfb-run -a)
           ${launcher[@]+"${launcher[@]}"} ./scripts/haxeon test --project packages/ui
+      # Counts what a frame allocates, over the whole host loop, and fails above the budgets in HostIdleFrames.hx. It counts
+      # allocations and not time, so a busy runner does not change it; the budgets were measured on Linux.
+      - name: Check the allocations of idle UI frames
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 1
+        run: xvfb-run -a ./scripts/haxeon run --project packages/ui/tests/host-idle -- --frames=480
       # Each scenario's own check decides its status. Scrolling and the soak build, lay out and render every retained
       # frame again in full and compare.
       - name: Run the showcase scenarios

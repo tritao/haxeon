@@ -1,4 +1,5 @@
 #include "runtime.h"
+#include "hlprof.h"
 
 extern vbyte *hl_sys_get_cwd( void );
 extern void hl_sys_profile_span( int code, uchar *name );
@@ -43,12 +44,15 @@ vstring *hx_string_from_platform( vbyte *value ) {
 #endif
 }
 
+/* The VM drops spans and counters while nothing records: checked here too, before the name is copied to the heap for it. */
 HL_PRIM void HL_NAME(__sys_profile_span)( int code, vstring *name ) {
+	if( !hl_prof_on ) return;
 	hl_sys_profile_span(code,(uchar *)hx_string_ustr(name));
 }
 DEFINE_PRIM(_VOID,__sys_profile_span,_I32 _STRING);
 
 HL_PRIM void HL_NAME(__sys_profile_counter)( vstring *name, double value ) {
+	if( !hl_prof_on ) return;
 	hl_sys_profile_counter((uchar *)hx_string_ustr(name),value);
 }
 DEFINE_PRIM(_VOID,__sys_profile_counter,_STRING _F64);

@@ -27,7 +27,8 @@ private typedef PackageTests = {
  *
  * A package's tests project (packages/NAME/tests/haxeon.toml) is run when what runs the tests has `test --project packages/NAME`. Its
  * sources are then run when `haxeon test` starts them, being the entry or marking a function `@:test`, or when one of those names
- * them in turn. Another `.hx` file under a package's tests/ (a compile fixture) is run when a runner names it or its directory.
+ * them in turn. A project nested in a package's tests/ (packages/ui/tests/host-idle), a program with a `main`, is run by
+ * `run --project` of its directory. Another `.hx` file under a package's tests/ (a compile fixture) is run when a runner names it or its directory.
  *
  * tests/unregistered.txt lists the files that are deliberately not run, each with its reason: helpers, manual tools, and tests that
  * fail today or need what CI does not have. A listed file that something runs, or that does not exist, is an error too, so the list
@@ -273,15 +274,20 @@ class TestRegistration {
 		return ~/^packages\/[^\/]+\/tests$/.match(directory) ? Path.directory(directory) : directory;
 	}
 
-	/** The packages/ directories a text runs `test --project` on. */
+	/**
+	 * The packages/ directories a text runs `test --project` on, and the projects nested in a package's tests/ it runs `run --project`
+	 * on, which are programs that check something in their `main`.
+	 */
 	static function testedProjects(text:String):Array<String> {
 		var result:Array<String> = [],
-			pattern = ~/\btest[ \t]+--project[ =]["']?[^ \t\r\n"';]*?(packages\/[A-Za-z0-9_\/.-]+)/,
+			pattern = ~/\b(test|run)[ \t]+--project[ =]["']?[^ \t\r\n"';]*?(packages\/[A-Za-z0-9_\/.-]+)/,
 			position = 0;
 		while (pattern.matchSub(text, position)) {
 			var matched = pattern.matchedPos();
 			position = matched.pos + matched.len;
-			result.push(Path.removeTrailingSlashes(pattern.matched(1)));
+			var project = Path.removeTrailingSlashes(pattern.matched(2));
+			if (pattern.matched(1) == "test" || ~/^packages\/[^\/]+\/tests\/./.match(project))
+				result.push(project);
 		}
 		return result;
 	}
