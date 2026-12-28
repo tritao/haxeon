@@ -248,3 +248,90 @@ Not worth doing: more parse parallelism, more than 8 threads by default, or drop
 
 An idle machine, hosted CI runners, macOS and Windows, a compile server's edits (the new code runs there only when at least 64 functions
 are read again), and the Wasm target's scaling.
+
+## Wave 82 Multi-Thread GC Results
+
+`vendor/hashlink` now makes allocating threads wait for each other less and shares marking evenly. Before that, compiling the compiler on
+8 threads took the global lock 1.84 million times. 417,000 of those found it taken, and every one of them slept: 3.0 s of waiting summed
+over the threads, and as much again behind collections. What changed:
+
+- **Refills.** A thread that finds the lock taken tries again for a few microseconds before it sleeps. A refill that had to wait takes
+  twice as much the next time, from 4 KB (not the 16 KB given above) up to 64 KB, until the next collection. A program's only thread never
+  waits, so it keeps the small runs. A thread that ends gives back what it holds, and the sweeper unmaps pages after it lets go of the lock.
+- **Marking.** A mark thread without work gets the oldest half of a busy one's stack, or sleeps when there is none. Before, a busy thread
+  looked for idle ones once in 65,536 blocks. Heaps of 128 MB and more are marked on half the processors, 4 to 8; smaller ones on 4 at most.
+  `HL_GC_THREADS` still sets the number. Counters of an evacuating mark no longer share cache lines.
+- **After the pause.** With triggers sized by the live heap, as in a one-shot build, every page's free list is rebuilt while all allocating
+  threads wait. That took 291 ms of a self-compile and is in no pause figure. The mark threads do it now, in about 55 ms.
+
+Medians of 3 to 7 runs, with the old and new collector taking turns in the same minutes, and a load average of 4 to 11 from other work.
+The compiler and its arguments are those of `thread-scaling.py`; the runs were driven by a script that alternates the two. All outputs
+were identical, for both collectors and every thread count.
+
+| build | threads | wall ms before | after | | GC pauses ms before | after | context switches before | after | peak RSS MiB before | after |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| AOT, 1,000 units | 1 | 1,641 | 1,543 | -6% | 175 | 102 | 3,000 | 2,500 | 476 | 477 |
+| AOT, 1,000 units | 2 | 1,324 | 1,133 | -14% | 201 | 97 | 9,500 | 3,400 | 482 | 484 |
+| AOT, 1,000 units | 4 | 1,083 | 923 | -15% | 192 | 104 | 25,700 | 6,300 | 482 | 485 |
+| AOT, 1,000 units | 8 | 922 | 819 | -11% | 179 | 106 | 61,500 | 17,300 | 484 | 487 |
+| AOT, self | 1 | 11,683 | 10,653 | -9% | 620 | 292 | 10,700 | 4,600 | 699 | 708 |
+| AOT, self | 2 | 7,913 | 7,311 | -8% | 578 | 306 | 47,200 | 8,300 | 729 | 729 |
+| AOT, self | 4 | 6,295 | 5,697 | -9% | 610 | 354 | 150,000 | 18,900 | 733 | 739 |
+| AOT, self | 8 | 5,829 | 5,089 | -13% | 637 | 373 | 357,800 | 56,100 | 758 | 738 |
+| JIT, 1,000 units | 1 | 2,474 | 2,295 | -7% | 191 | 101 | 2,900 | 2,400 | 534 | 535 |
+| JIT, 1,000 units | 2 | 2,158 | 1,907 | -12% | 204 | 101 | 8,200 | 4,000 | 538 | 540 |
+| JIT, 1,000 units | 4 | 1,752 | 1,445 | -18% | 197 | 98 | 23,000 | 7,800 | 539 | 539 |
+| JIT, 1,000 units | 8 | 1,566 | 1,343 | -14% | 200 | 105 | 53,900 | 21,000 | 541 | 541 |
+| JIT, self | 1 | 14,075 | 13,810 | -2% | 532 | 284 | 8,900 | 4,000 | 753 | 760 |
+| JIT, self | 2 | 9,778 | 9,231 | -6% | 541 | 302 | 32,600 | 8,900 | 768 | 777 |
+| JIT, self | 4 | 7,939 | 7,428 | -6% | 578 | 338 | 98,700 | 23,000 | 775 | 786 |
+| JIT, self | 8 | 6,826 | 6,249 | -8% | 615 | 346 | 269,700 | 65,200 | 780 | 781 |
+
+The gain at one compiler thread is mostly the shorter pauses. **The compiler's own scaling hardly moved** (AOT self at 8 threads: 2.00x to
+2.09x), because what runs on its main thread alone still bounds it. The 1,000-unit JIT rows at 2 to 8 threads are the noisiest: the
+fastest runs at 8 threads were equal (1,287 and 1,304 ms).
+
+`alloc-threads`, ms for the same work on every thread and throughput against one thread (medians of 7):
+
+| | 1 | 2 | 4 | 8 |
+|---|---:|---:|---:|---:|
+| AOT, no allocation | 24 | 2.00x | 3.56x | 31 ms, 6.19x |
+| AOT, allocation, before | 57 | 1.65x | 2.48x | 157 ms, 2.90x |
+| AOT, allocation, after | 54 | 1.83x | 3.43x | 106 ms, **4.08x** |
+| AOT, beside a live heap, before | 58 | 1.66x | 2.25x | 169 ms, 2.75x |
+| AOT, beside a live heap, after | 53 | 1.83x | 2.44x | 109 ms, **3.89x** |
+| JIT, allocation, before | 41 | 1.37x | 1.80x | 119 ms, 2.76x |
+| JIT, allocation, after | 39 | 1.70x | 2.89x | 89 ms, **3.51x** |
+| JIT, beside a live heap, before | 44 | 1.47x | 1.66x | 158 ms, 2.23x |
+| JIT, beside a live heap, after | 41 | 1.74x | 2.41x | 107 ms, **3.07x** |
+
+**The goal of 5x to 7x at 8 threads was not reached.** On this machine it cannot be for fresh memory: a C loop that only touches new pages,
+with no collector, scales 3.68x at 8 threads, as the kernel's page faults do not scale; over memory it already has, 5.96x. Going further
+means handing out memory the process already has instead of new pages.
+
+Programs with one thread (medians of 11):
+
+| program | wall ms before | after | CPU ms before | after |
+|---|---:|---:|---:|---:|
+| binarytrees 18, AOT | 656 | 630 (-4%) | 692 | 774 (**+12%**) |
+| binarytrees 18, JIT | 487 | 430 (-12%) | 539 | 553 (+3%) |
+| merkletrees 17, AOT | 355 | 347 (-2%) | 364 | 400 (**+10%**) |
+| merkletrees 17, JIT | 298 | 283 (-5%) | 315 | 346 (+10%) |
+| lru 100 6000000, AOT | 280 | 279 | 279 | 279 |
+| lru 100 6000000, JIT | 356 | 356 | 356 | 355 |
+
+None got slower, but the two that collect often use more processor time. Their pauses are now under the 10% of the time at which young
+collections turn themselves on, so ahead of time they keep to full collections, marked on 4 threads that are all busy.
+
+What it costs, and what was tried:
+
+- Starting up to four more mark threads added about 0.2 ms to an empty program on the JIT (1.37 to 1.58 ms).
+- Eight mark threads on a small heap took more processor time than four and paused no less, hence the limit at 128 MB.
+- Mark threads that spin for work instead of sleeping used 8 times the processor time on one long list.
+- Giving emptied pages back to the system on several threads within the pause (49 ms for 1,000 units) saved nothing, and was dropped.
+
+Checked with the GC scripts on 4 and 8 mark threads, and the native GC tests under the thread, address and undefined-behaviour sanitizers
+against the old collector. Two tests fail there with both: `gc_move_stress`, and `gc_owner_tlab` under the address sanitizer, which fills
+typed blocks with garbage and leaves a pointer to one on its stack (with the old collector, only when marking concurrently).
+
+Not measured: macOS and Windows, where this was not even compiled, machines with fewer or many more processors, and an idle machine.
