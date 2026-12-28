@@ -302,41 +302,6 @@ class TypedLint {
 			sources:Array<{path:String, pkg:ResolvedPackage, isRoot:Bool}>
 		}> = [];
 		var ownerByFile:Map<String, {index:Int, isEntry:Bool, isRoot:Bool, depCount:Int, pkg:ResolvedPackage}> = [];
-		var projectEntries:Array<{name:String, manifestPath:String}> = [];
-		var seenManifests:Map<String, Bool> = [];
-		for (member in workspace.projects) {
-			var norm = Path.normalize(FileSystem.exists(member.manifestPath)
-				? FileSystem.fullPath(member.manifestPath) : member.manifestPath);
-			if (!seenManifests.exists(norm)) {
-				seenManifests.set(norm, true);
-				projectEntries.push({name: member.name, manifestPath: member.manifestPath});
-			}
-		}
-		// For `unreachable`, also include local workspace `[dependencies]` manifests so library and application packages
-		// listed only in `[dependencies]` (not `[[projects]]`) own and judge their own root sources directly.
-		if (rule == "unreachable") {
-			var depEntries:Array<{name:String, manifestPath:String}> = [];
-			for (depName => source in workspace.dependencies) {
-				var dir:Null<String> = switch source {
-					case Path(path) | Workspace(path): path;
-					default: null;
-				};
-				if (dir == null)
-					continue;
-				var resolvedDir = Path.isAbsolute(dir) ? dir : Path.join([workspace.root, dir]);
-				var manifest = Path.join([resolvedDir, "haxeon.toml"]);
-				if (!FileSystem.exists(manifest))
-					continue;
-				var norm = Path.normalize(FileSystem.fullPath(manifest));
-				if (seenManifests.exists(norm) || workspaceFiles.excludes(norm))
-					continue;
-				seenManifests.set(norm, true);
-				depEntries.push({name: depName, manifestPath: norm});
-			}
-			depEntries.sort((left, right) -> Reflect.compare(left.name, right.name));
-			for (dep in depEntries)
-				projectEntries.push(dep);
-		}
 		var resolver = new project.PackageResolver(ProjectDiscovery.sourceAcquirer(false), true);
 		var fileCache:Map<String, String> = [];
 		var canonCache:Map<String, String> = [];
@@ -348,7 +313,7 @@ class TypedLint {
 			canonCache.set(path, resolved);
 			return resolved;
 		}
-		for (member in projectEntries) {
+		for (member in WorkspaceProjects.of(rule, workspace, workspaceFiles)) {
 			var project = ProjectDiscovery.resolveWith(resolver, member.manifestPath, null, null, false),
 				target = Target.parse(project.manifest.target),
 				layout = new TargetLayout(BuildEnvironment.ofProject(project, BuildProfile.Debug, target)),

@@ -131,7 +131,8 @@ class LintCommand {
 	/**
 	 * Lints the files `arguments` names. `typedRules` runs a typed rule on the expanded files and returns its status: the
 	 * command line runs them in a program that links the compiler (its `lint` role, or the `LintMain` tool), a test in its own
-	 * process. `workspaceTypedRules` runs a read-only typed rule across a workspace manifest (`--workspace FILE`).
+	 * process. `workspaceTypedRules` runs a read-only typed rule across a workspace manifest (`--workspace FILE`), on the files its
+	 * paths name or hold when there are any.
 	 */
 	public static function run(arguments:Array<String>, ?standardLibrary:String,
 			?typedRules:(rule:String, files:Array<String>, fix:Bool) -> Int,
@@ -214,7 +215,8 @@ class LintCommand {
 			return lintFiles(files.sources(paths), files.manifests(),
 				all ? ruleMap(LintManifest.expandRuleOrGroup("all") ?? []) : hasOnly ? onlyRules : null, excludedRules,
 				fix,
-				standardLibrary, typedRules, files.excludedRules);
+				standardLibrary, typedRules, files.excludedRules,
+				workspaceTypedRules == null ? null : projectRunner(workspace, policy, files, workspaceTypedRules));
 		}
 		if (workspace != null || hasWorkspaceRule) {
 			var workspaceList = LintManifest.WORKSPACE_RULES.join("|"),
@@ -299,9 +301,10 @@ class LintCommand {
 	}
 
 	/**
-	 * Whether `--workspace` only lints the workspace's files, each as `haxeon lint FILE` does: with no rule named, with `--all`,
-	 * and when no name in `--only` is a rule the typed lint checks over whole projects (`WORKSPACE_TYPED_RULES`). A group that
-	 * holds one lints files. With such a name, `run` gives the typed rules the projects and the others the files.
+	 * Whether `--workspace` lints the workspace's files, each by the rules it enables: with no rule named, with `--all`, and when
+	 * no name in `--only` is a rule the typed lint checks over whole projects (`WORKSPACE_TYPED_RULES`). Such a rule, enabled by a
+	 * manifest or a group, then checks those files through their projects (`projectRunner`). With such a name, `run` gives the typed
+	 * rules the projects as they are, files outside the workspace's directory included, and the others the files.
 	 */
 	static function lintsWorkspaceFiles(selected:Bool, onlyTokens:Array<String>):Bool {
 		if (selected)
@@ -312,14 +315,39 @@ class LintCommand {
 	}
 
 	/**
+	 * Runs a rule of `WORKSPACE_TYPED_RULES` on those of the files given that the workspace's projects reach, each project typed with
+	 * all it depends on, and returns the status and the files no project reaches, which are left to a run on files.
+	 */
+	static function projectRunner(workspace:String, policy:Null<String>, files:WorkspaceFiles,
+			@:escaping typedRules:(rule:String, workspaceFile:String, filterPaths:Array<String>,
+		policyFile:Null<String>) -> Int):(rule:String, files:Array<String>) -> {
+			status:Int,
+			rest:Array<String>
+		} {
+		var projects:Null<WorkspaceProjects> = null;
+		return (rule, enabled) -> {
+			var known = projects ?? new WorkspaceProjects(workspace, files);
+			projects = known;
+			var selected = known.select(rule, enabled);
+			return {
+				status: runTyped((name, paths, _) -> typedRules(name, workspace, paths, policy), rule, selected.paths,
+					false),
+				rest: selected.rest
+			};
+		};
+	}
+
+	/**
 	 * Lints `files`, resolving imports against the source roots of `manifests` besides each file's own project. `cliSelected` is the
 	 * command line's rules; without them each file loads `[lint]` from its nearest `haxeon.toml`, falling back to `default`. The
-	 * rules `excluded` holds are taken from either, and those `excludedFor` gives for a file from that file.
+	 * rules `excluded` holds are taken from either, and those `excludedFor` gives for a file from that file. `projectRules` runs the
+	 * rules of `WORKSPACE_TYPED_RULES` over the projects of a workspace first, and `typedRules` then has the files it leaves.
 	 */
 	static function lintFiles(files:Array<String>, manifests:Array<String>, cliSelected:Null<Map<String, Bool>>,
 			excludedRules:Map<String, Bool>, fix:Bool, standardLibrary:Null<String>,
 			typedRules:Null<(rule:String, files:Array<String>, fix:Bool) -> Int>,
-			?excludedFor:(path:String) -> Array<String>):Int {
+			?excludedFor:(path:String) -> Array<String>,
+			?projectRules:(rule:String, files:Array<String>) -> {status:Int, rest:Array<String>}):Int {
 		if (cliSelected != null)
 			for (excluded in excludedRules.keys())
 				cliSelected.remove(excluded);
@@ -1052,6 +1080,14 @@ class LintCommand {
 			var ruleFiles = [for (path in files) if ((rulesForFile.get(path) ?? []).exists(rule)) path];
 			if (ruleFiles.length == 0)
 				continue;
+			if (projectRules != null && WORKSPACE_TYPED_RULES.indexOf(rule) >= 0) {
+				var checked = projectRules(rule, ruleFiles);
+				if (checked.status != 0)
+					typedStatus = 1;
+				ruleFiles = checked.rest;
+				if (ruleFiles.length == 0)
+					continue;
+			}
 			if (typedRules == null) {
 				if (rule == "shared-mutable-static")
 					continue;

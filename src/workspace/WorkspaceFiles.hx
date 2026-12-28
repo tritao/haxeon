@@ -33,7 +33,10 @@ class WorkspaceFiles {
 	public static final DEFAULT_EXCLUDED_DIRS = ["build", "out", "vendor", "third_party"];
 
 	final workspace:WorkspaceManifest;
-	final root:String;
+
+	/** The workspace file's directory, absolute. */
+	public final root:String;
+
 	final excludedNames:Map<String, Bool> = [];
 	final excludedPaths:Array<String> = [];
 	final excludedFiles:Array<PathGlob>;

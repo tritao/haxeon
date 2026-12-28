@@ -2,6 +2,8 @@ import cli.CliDocAndFormatCommands;
 import cli.CliHelp;
 import haxe.io.Path;
 import lint.LintCommand;
+import lint.TypedLint;
+import lint.TypedLint.TypedLintReport;
 import portable.io.FileTree;
 import project.PathGlob;
 import sys.FileSystem;
@@ -24,6 +26,7 @@ class WorkspaceFilesMain {
 		checkLint(Path.join([base, "lint"]));
 		checkImports(Path.join([base, "imports"]));
 		checkTypedRules(Path.join([base, "typed"]));
+		checkProjectRules(Path.join([base, "projects"]));
 		checkFormat(Path.join([base, "format"]));
 		checkHelp();
 		FileTree.remove(base);
@@ -189,7 +192,10 @@ class WorkspaceFilesMain {
 		expectStatus(["--workspace", file(root)], 0, "a used import of another package");
 	}
 
-	/** Typed rules a manifest enables get the files of the packages that enable them; those `--only` names get the projects. */
+	/**
+	 * Typed rules a manifest or a group enables get the projects, for the files that enable them, and by themselves the files no
+	 * project reaches (`two`); those `--only` names get the projects alone. A directory stands for its files: here the workspace's, `typed`.
+	 */
 	static function checkTypedRules(root:String):Void {
 		workspace(root, "", "", "one");
 		library(root, "one", '[lint]\nenable = ["mutex-defer-release"]\n');
@@ -203,29 +209,34 @@ class WorkspaceFilesMain {
 				calls.push('$rule ${[for (path in files) Path.withoutDirectory(path)].join(",")}');
 				return status;
 			}, (rule, workspaceFile, paths, policy) -> {
-				calls.push('$rule workspace');
+				calls.push('$rule workspace${[for (path in paths) " " + Path.withoutDirectory(path)].join("")}');
 				return status;
 			});
 		}
 		function expectCalls(arguments:Array<String>, expected:Array<String>):Void
 			if (run(arguments) != status || calls.join("; ") != expected.join("; "))
 				throw 'lint ${arguments.join(" ")}: expected ${expected.join("; ")}, got ${calls.join("; ")}';
-		expectCalls(["--workspace", file(root)], ["mutex-defer-release One.hx"]);
+		expectCalls(["--workspace", file(root)], ["mutex-defer-release workspace typed"]);
 		status = 1;
-		expectCalls(["--workspace", file(root)], ["mutex-defer-release One.hx"]);
+		expectCalls(["--workspace", file(root)], ["mutex-defer-release workspace typed"]);
 		status = 0;
 		expectCalls(["--only", "mutex-defer-release", "--workspace", file(root)], ["mutex-defer-release workspace"]);
 		expectCalls(["--only", "missing-import", "--workspace", file(root)], ["missing-import One.hx,Two.hx"]);
 		expectCalls(["--only", "correctness", "--exclude", "integer-text", "--workspace", file(root)], [
-			"unbound-local One.hx,Two.hx",
-			"unreachable One.hx,Two.hx",
-			"throw-non-exception One.hx,Two.hx",
+			"unbound-local workspace typed",
+			"unbound-local Two.hx",
+			"unreachable workspace typed",
+			"unreachable Two.hx",
+			"throw-non-exception workspace typed",
+			"throw-non-exception Two.hx",
 			"missing-import One.hx,Two.hx"
 		]);
 
 		checkMixedRules(root, expectCalls, found -> status = found);
 
 		// More files than one command line holds go to several runs, each file to one.
+		// No project reaches them, so they are given by themselves.
+		workspace(root, "", "", "two");
 		var count = 300;
 		for (index in 0...count)
 			write(root, 'one/src/Generated${StringTools.lpad(Std.string(index), "0", 70)}.hx', "class G {}\n");
@@ -236,6 +247,75 @@ class WorkspaceFilesMain {
 				given.set(name, true);
 		if (calls.length < 2 || [for (name in given.keys()) name].length != count + 1)
 			throw 'Expected ${count + 1} files over several typed runs, got others over ${calls.length}';
+	}
+
+	/**
+	 * The typed rules of `[defaults.lint]` check a workspace through its projects, each typed with the packages it depends on: they
+	 * report the files that enable the rule alone, and tell apart modules of one name in two projects, which typed together would
+	 * hide one another.
+	 */
+	static function checkProjectRules(root:String):Void {
+		var used = "package demo.PACKAGE;\n\nimport demo.base.Shape;\n\nclass NAME {\n\tstatic var last = 0;\n\n"
+			+ "\tpublic static function make():Shape\n\t\treturn new Shape(++last);\n}\n";
+		function user(path:String, name:String):Void
+			write(root, path, used.split("PACKAGE").join(path.split("/")[0]).split("NAME").join(name));
+		function manifest(name:String, settings:String):Void
+			write(root, '$name/haxeon.toml',
+				'name = "$name"\nrootPackage = "demo.$name"\n'
+				+ (name == "base" ? "" : 'dependencies = ["base"]\n') + settings);
+		write(root, "demo.workspace.toml",
+			'version = 1\nmembers = ["base", "app", "quiet", "alone"]\n\n[defaults.lint]\nenable = ["shared-mutable-static", "discarded-result"]\n\n'
+			+ '[lint.excludeFilesByRule]\nshared-mutable-static = ["app/src/Skipped.hx"]\n'
+			+ [for (name in ["app", "quiet", "first", "second"])
+			'\n[[projects]]\nname = "$name"\npath = "$name/haxeon.toml"\n']
+			.join(""));
+		manifest("base", "");
+		write(root, "base/src/Shape.hx",
+			"package demo.base;\n\nclass Shape {\n\tpublic final size:Int;\n\n\tpublic function new(size:Int)\n\t\tthis.size = size;\n}\n");
+		manifest("app", "");
+		user("app/src/Use.hx", "Use");
+		user("app/src/Skipped.hx", "Skipped");
+		manifest("quiet", '\n[lint]\ndisable = ["shared-mutable-static"]\n');
+		user("quiet/src/Quiet.hx", "Quiet");
+		// A dropped Result is an error of the program too, so it is in the package the other rule does not type.
+		write(root, "quiet/src/Dropped.hx",
+			"package demo.quiet;\n\nfunction parsed():Result<Int, String>\n\treturn Ok(1);\n\nfunction drop():Void {\n\tparsed();\n}\n");
+		// A library no project depends on.
+		manifest("alone", "");
+		user("alone/src/Alone.hx", "Alone");
+		for (name in ["first", "second"]) {
+			write(root, '$name/haxeon.toml', 'name = "$name"\nentry = "Main"\ndependencies = ["base"]\n');
+			write(root, '$name/src/Main.hx', "function main():Void\n\ttrace(Helper.make().size);\n");
+			write(root, '$name/src/Helper.hx',
+				used.split("package demo.PACKAGE;\n\n").join("").split("NAME").join("Helper"));
+		}
+
+		var found:Array<String> = [], full = Path.normalize(FileSystem.fullPath(root));
+		function add(rule:String, report:TypedLintReport):Int {
+			if (report.failed)
+				throw 'lint --workspace did not type for $rule: ${report.lines.join("\n")}';
+			for (line in report.lines)
+				found.push('$rule ${line.substring(full.length + 1, line.indexOf(".hx:") + 3)}');
+			return report.lines.length > 0 ? 1 : 0;
+		}
+		function expectFound(arguments:Array<String>, expected:Array<String>):Void {
+			found = [];
+			var status = LintCommand.run(arguments.concat(["--workspace", file(root)]), null,
+				(rule, files, _) -> add(rule, TypedLint.find(rule, files, full)),
+				(rule, workspaceFile, paths, policy) -> add(rule,
+				TypedLint.findWorkspace(rule, workspaceFile, paths, full, policyFile: policy)));
+			if (found.join("; ") != expected.join("; ") || status != (expected.length > 0 ? 1 : 0))
+				throw 'lint ${arguments.join(" ")}: expected ${expected.join("; ")}, got status $status and ${found.join("; ")}';
+		}
+		var statics = [
+			for (path in ["app/src/Use.hx", "first/src/Helper.hx", "second/src/Helper.hx", "alone/src/Alone.hx"])
+				'shared-mutable-static $path'
+		];
+		expectFound([], ["discarded-result quiet/src/Dropped.hx"].concat(statics));
+		expectFound(["--exclude", "discarded-result"], statics);
+		expectFound([Path.join([root, "first"]), Path.join([root, "quiet/src/Quiet.hx"])],
+			["shared-mutable-static first/src/Helper.hx"]);
+		expectFound(["--exclude", "shared-mutable-static", Path.join([root, "app/src/Use.hx"])], []);
 	}
 
 	/** `--only` with rules of several kinds: each goes to its own pass, and a finding of any gives status 1. */
@@ -253,7 +333,7 @@ class WorkspaceFilesMain {
 		expectCalls(mixed("shared-mutable-static,no-typedef-mutation", []), [typed, "shared-mutable-static workspace"]);
 		// `missing-import` is typed too, but file by file.
 		expectCalls(mixed("no-typedef-mutation,missing-import", [Path.join([root, "one"])]),
-			["missing-import One.hx", typed]);
+			["missing-import One.hx", '$typed one']);
 		expectCalls(mixed("no-compat,shadowed-local", ["--exclude", "shadowed-local"]), []);
 
 		// The typed pass finds nothing here, so status 1 is the file pass's.
