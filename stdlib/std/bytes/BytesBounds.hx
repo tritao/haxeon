@@ -21,7 +21,7 @@ internal extern function decodeRange(bytes:Bytes, pos:Int, len:Int):String;
 // every use of Bytes calls one.
 
 /** The byte at `pos`; outside the bytes, throws. */
-inline function get(bytes:Bytes, pos:Int):Int {
+@:noGc inline function get(bytes:Bytes, pos:Int):Int {
 	var value = __bytes_get(bytes, pos);
 	if (value < 0)
 		outsideBounds();
@@ -30,7 +30,7 @@ inline function get(bytes:Bytes, pos:Int):Int {
 
 #if wasm
 /** The 32-bit integer at `pos`, little-endian; outside the bytes, throws. */
-function getInt32(bytes:Bytes, pos:Int):Int {
+@:noGc function getInt32(bytes:Bytes, pos:Int):Int {
 	if (pos < 0 || pos > bytes.length - 4)
 		outsideBounds();
 	return __bytes_get(bytes, pos)
@@ -40,11 +40,11 @@ function getInt32(bytes:Bytes, pos:Int):Int {
 }
 
 /** The 32-bit float at `pos`, little-endian; outside the bytes, throws. */
-function getFloat(bytes:Bytes, pos:Int):Float
+@:noGc function getFloat(bytes:Bytes, pos:Int):Float
 	return FloatBits.fromInt32(getInt32(bytes, pos));
 
 /** The 64-bit float at `pos`, little-endian; outside the bytes, throws. */
-function getDouble(bytes:Bytes, pos:Int):Float {
+@:noGc function getDouble(bytes:Bytes, pos:Int):Float {
 	if (pos < 0 || pos > bytes.length - 8)
 		outsideBounds();
 	var low = __bytes_get(bytes, pos)
@@ -59,7 +59,7 @@ function getDouble(bytes:Bytes, pos:Int):Float {
 }
 
 /** Writes the 32-bit integer `value` at `pos`, little-endian; outside the bytes, throws. */
-function setInt32(bytes:Bytes, pos:Int, value:Int):Void {
+@:noGc function setInt32(bytes:Bytes, pos:Int, value:Int):Void {
 	if (pos < 0 || pos > bytes.length - 4)
 		outsideBounds();
 	_ = __bytes_try_set(bytes, pos, value);
@@ -69,11 +69,11 @@ function setInt32(bytes:Bytes, pos:Int, value:Int):Void {
 }
 
 /** Writes the 32-bit float `value` at `pos`, little-endian; outside the bytes, throws. */
-function setFloat(bytes:Bytes, pos:Int, value:Float):Void
+@:noGc function setFloat(bytes:Bytes, pos:Int, value:Float):Void
 	setInt32(bytes, pos, FloatBits.toInt32(value));
 
 /** Writes the 64-bit float `value` at `pos`, little-endian; outside the bytes, throws. */
-function setDouble(bytes:Bytes, pos:Int, value:Float):Void {
+@:noGc function setDouble(bytes:Bytes, pos:Int, value:Float):Void {
 	if (pos < 0 || pos > bytes.length - 8)
 		outsideBounds();
 	var bits = FloatBits.toInt64(value);
@@ -90,7 +90,7 @@ function setDouble(bytes:Bytes, pos:Int, value:Float):Void {
 }
 
 /** Compares `left` and `right` lexicographically as unsigned bytes. */
-function compare(left:Bytes, right:Bytes):Int {
+@:noGc function compare(left:Bytes, right:Bytes):Int {
 	var leftLen = left.length;
 	var rightLen = right.length;
 	var len = leftLen < rightLen ? leftLen : rightLen;
@@ -104,46 +104,46 @@ function compare(left:Bytes, right:Bytes):Int {
 }
 #else
 /** The 32-bit integer at `pos`, little-endian; outside the bytes, throws. */
-inline function getInt32(bytes:Bytes, pos:Int):Int {
+@:noGc inline function getInt32(bytes:Bytes, pos:Int):Int {
 	if (pos < 0 || pos > bytes.length - 4)
 		outsideBounds();
 	return __bytes_get_i32(bytes, pos);
 }
 
 /** The 32-bit float at `pos`, little-endian; outside the bytes, throws. */
-inline function getFloat(bytes:Bytes, pos:Int):Float {
+@:noGc inline function getFloat(bytes:Bytes, pos:Int):Float {
 	if (pos < 0 || pos > bytes.length - 4)
 		outsideBounds();
 	return __bytes_get_float(bytes, pos);
 }
 
 /** The 64-bit float at `pos`, little-endian; outside the bytes, throws. */
-inline function getDouble(bytes:Bytes, pos:Int):Float {
+@:noGc inline function getDouble(bytes:Bytes, pos:Int):Float {
 	if (pos < 0 || pos > bytes.length - 8)
 		outsideBounds();
 	return __bytes_get_double(bytes, pos);
 }
 
 /** Writes the 32-bit integer `value` at `pos`, little-endian; outside the bytes, throws. */
-inline function setInt32(bytes:Bytes, pos:Int, value:Int):Void {
+@:noGc inline function setInt32(bytes:Bytes, pos:Int, value:Int):Void {
 	if (!__bytes_try_set_i32(bytes, pos, value))
 		outsideBounds();
 }
 
 /** Writes the 32-bit float `value` at `pos`, little-endian; outside the bytes, throws. */
-inline function setFloat(bytes:Bytes, pos:Int, value:Float):Void {
+@:noGc inline function setFloat(bytes:Bytes, pos:Int, value:Float):Void {
 	if (!__bytes_try_set_float(bytes, pos, value))
 		outsideBounds();
 }
 
 /** Writes the 64-bit float `value` at `pos`, little-endian; outside the bytes, throws. */
-inline function setDouble(bytes:Bytes, pos:Int, value:Float):Void {
+@:noGc inline function setDouble(bytes:Bytes, pos:Int, value:Float):Void {
 	if (!__bytes_try_set_double(bytes, pos, value))
 		outsideBounds();
 }
 
 /** Compares `left` and `right` lexicographically as unsigned bytes. */
-inline function compare(left:Bytes, right:Bytes):Int
+@:noGc inline function compare(left:Bytes, right:Bytes):Int
 	return __bytes_compare(left, right);
 #end
 
@@ -217,5 +217,5 @@ internal function codeUnit(bytes:Bytes, pos:Int, len:Int, index:Int):Int
  * What a method throws for a position or range outside the bytes, a misuse: the writers the runtime checks (`set`,
  * `blit`), the reads and the other methods here.
  */
-function outsideBounds():Void
+@:noReturn @:noGc function outsideBounds():Void
 	throw Exception("the position or range is outside the bytes");

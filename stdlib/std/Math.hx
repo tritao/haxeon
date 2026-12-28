@@ -21,43 +21,43 @@
  */
 package std;
 
-@:pure @:hlNative("haxeon_runtime", "__math_is_nan")
+@:pure @:noGc @:hlNative("haxeon_runtime", "__math_is_nan")
 internal extern function mathIsNaN(value:Float):Bool;
 
-@:pure @:hlNative("haxeon_runtime", "__math_is_finite")
+@:pure @:noGc @:hlNative("haxeon_runtime", "__math_is_finite")
 internal extern function mathIsFinite(value:Float):Bool;
 
-@:pure @:hlNative("haxeon_runtime", "__math_pow")
+@:pure @:noGc @:hlNative("haxeon_runtime", "__math_pow")
 internal extern function mathPow(value:Float, exponent:Float):Float;
 
-@:pure @:hlNative("haxeon_runtime", "__math_cos")
+@:pure @:noGc @:hlNative("haxeon_runtime", "__math_cos")
 internal extern function mathCos(value:Float):Float;
 
-@:pure @:hlNative("haxeon_runtime", "__math_sin")
+@:pure @:noGc @:hlNative("haxeon_runtime", "__math_sin")
 internal extern function mathSin(value:Float):Float;
 
-@:pure @:hlNative("haxeon_runtime", "__math_tan")
+@:pure @:noGc @:hlNative("haxeon_runtime", "__math_tan")
 internal extern function mathTan(value:Float):Float;
 
-@:pure @:hlNative("haxeon_runtime", "__math_abs")
+@:pure @:noGc @:hlNative("haxeon_runtime", "__math_abs")
 internal extern function mathAbs(value:Float):Float;
 
-@:pure @:hlNative("haxeon_runtime", "__math_min")
+@:pure @:noGc @:hlNative("haxeon_runtime", "__math_min")
 internal extern function mathMin(left:Float, right:Float):Float;
 
-@:pure @:hlNative("haxeon_runtime", "__math_max")
+@:pure @:noGc @:hlNative("haxeon_runtime", "__math_max")
 internal extern function mathMax(left:Float, right:Float):Float;
 
-@:pure @:hlNative("haxeon_runtime", "__math_atan2")
+@:pure @:noGc @:hlNative("haxeon_runtime", "__math_atan2")
 internal extern function mathAtan2(y:Float, x:Float):Float;
 
-@:pure @:hlNative("haxeon_runtime", "__math_exp")
+@:pure @:noGc @:hlNative("haxeon_runtime", "__math_exp")
 internal extern function mathExp(value:Float):Float;
 
-@:pure @:hlNative("haxeon_runtime", "__math_log")
+@:pure @:noGc @:hlNative("haxeon_runtime", "__math_log")
 internal extern function mathLog(value:Float):Float;
 
-@:pure @:hlNative("haxeon_runtime", "__math_round")
+@:pure @:noGc @:hlNative("haxeon_runtime", "__math_round")
 internal extern function mathRound(value:Float):Int;
 
 /** Mathematical constants and functions on `Float`, in radians where an angle is meant. */
@@ -82,109 +82,109 @@ class Math {
 	// comparisons are inlined, which is cheaper than a native call.
 	#if wasm
 	/** The smaller of `left` and `right`: NaN when either is NaN, and -0.0 below 0.0. */
-	@:pure public static inline function min(left:Float, right:Float):Float
+	@:pure @:noGc public static inline function min(left:Float, right:Float):Float
 		return mathMin(left, right);
 
 	/** The larger of `left` and `right`: NaN when either is NaN, and 0.0 above -0.0. */
-	@:pure public static inline function max(left:Float, right:Float):Float
+	@:pure @:noGc public static inline function max(left:Float, right:Float):Float
 		return mathMax(left, right);
 	#else
 	/** The smaller of `left` and `right`: NaN when either is NaN, and -0.0 below 0.0. */
-	@:pure public static inline function min(left:Float, right:Float):Float
+	@:pure @:noGc public static inline function min(left:Float, right:Float):Float
 		return left != left || right != right
 			? Math.NaN : (left < right ? left : (right < left ? right : (1 / left < 0 ? left : right)));
 
 	/** The larger of `left` and `right`: NaN when either is NaN, and 0.0 above -0.0. */
-	@:pure public static inline function max(left:Float, right:Float):Float
+	@:pure @:noGc public static inline function max(left:Float, right:Float):Float
 		return left != left || right != right
 			? Math.NaN : (left > right ? left : (right > left ? right : (1 / left < 0 ? right : left)));
 	#end
 
 	/** The absolute value of `value`. */
-	@:pure public static inline function abs(value:Float):Float
+	@:pure @:noGc public static inline function abs(value:Float):Float
 		return mathAbs(value);
 
 	/** Whether `value` is NaN, the one value not equal to itself. */
-	@:pure public static inline function isNaN(value:Float):Bool
+	@:pure @:noGc public static inline function isNaN(value:Float):Bool
 		return mathIsNaN(value);
 
 	/** Whether `value` is neither infinite nor NaN. */
-	@:pure public static inline function isFinite(value:Float):Bool
+	@:pure @:noGc public static inline function isFinite(value:Float):Bool
 		return mathIsFinite(value);
 
 	/** `value` raised to `exponent`. */
-	@:pure public static inline function pow(value:Float, exponent:Float):Float
+	@:pure @:noGc public static inline function pow(value:Float, exponent:Float):Float
 		return mathPow(value, exponent);
 
 	/** The cosine of the angle `value`, in radians. */
-	@:pure public static inline function cos(value:Float):Float
+	@:pure @:noGc public static inline function cos(value:Float):Float
 		return mathCos(value);
 
 	/** The sine of the angle `value`, in radians. */
-	@:pure public static inline function sin(value:Float):Float
+	@:pure @:noGc public static inline function sin(value:Float):Float
 		return mathSin(value);
 
 	/** The tangent of the angle `value`, in radians. */
-	@:pure public static inline function tan(value:Float):Float
+	@:pure @:noGc public static inline function tan(value:Float):Float
 		return mathTan(value);
 
 	/** The square root of `value`: NaN below zero. */
-	@:pure public static inline function sqrt(value:Float):Float
+	@:pure @:noGc public static inline function sqrt(value:Float):Float
 		return __math_sqrt(value);
 
 	/** The angle, in radians from -π to π, from the positive x axis to the point (`x`, `y`). */
-	@:pure public static inline function atan2(y:Float, x:Float):Float
+	@:pure @:noGc public static inline function atan2(y:Float, x:Float):Float
 		return mathAtan2(y, x);
 
 	/** The angle, in radians from 0 to π, whose cosine is `value`: NaN outside -1 to 1. */
-	@:pure public static inline function acos(value:Float):Float
+	@:pure @:noGc public static inline function acos(value:Float):Float
 		return mathAtan2(__math_sqrt(1.0 - value * value), value);
 
 	/** The angle, in radians from -π/2 to π/2, whose sine is `value`: NaN outside -1 to 1. */
-	@:pure public static inline function asin(value:Float):Float
+	@:pure @:noGc public static inline function asin(value:Float):Float
 		return mathAtan2(value, __math_sqrt(1.0 - value * value));
 
 	/** The angle, in radians from -π/2 to π/2, whose tangent is `value`. */
-	@:pure public static inline function atan(value:Float):Float
+	@:pure @:noGc public static inline function atan(value:Float):Float
 		return mathAtan2(value, 1.0);
 
 	/** e raised to `value`. */
-	@:pure public static inline function exp(value:Float):Float
+	@:pure @:noGc public static inline function exp(value:Float):Float
 		return mathExp(value);
 
 	/** Natural logarithm: NaN below zero, negative infinity at zero. */
-	@:pure public static inline function log(value:Float):Float
+	@:pure @:noGc public static inline function log(value:Float):Float
 		return mathLog(value);
 
 	/**
 	 * `value` rounded to the nearest `Int`, halves up (-1.5 gives -1). A value outside the `Int` range gives an
 	 * unspecified result: `fround` keeps it a `Float`.
 	 */
-	@:pure public static inline function round(value:Float):Int
+	@:pure @:noGc public static inline function round(value:Float):Int
 		return mathRound(value);
 
 	/**
 	 * The smallest `Int` not below `value`. A value outside the `Int` range gives an unspecified result: `fceil` keeps
 	 * it a `Float`.
 	 */
-	@:pure public static inline function ceil(value:Float):Int
+	@:pure @:noGc public static inline function ceil(value:Float):Int
 		return __math_ceil(value);
 
 	/**
 	 * The largest `Int` not above `value`. A value outside the `Int` range gives an unspecified result: `ffloor` keeps
 	 * it a `Float`.
 	 */
-	@:pure public static inline function floor(value:Float):Int
+	@:pure @:noGc public static inline function floor(value:Float):Int
 		return __math_floor(value);
 
 	/**
 	 * `value` truncated toward zero to an `Int`. A value outside the `Int` range, or NaN, gives an unspecified result.
 	 */
-	@:pure public static inline function trunc(value:Float):Int
+	@:pure @:noGc public static inline function trunc(value:Float):Int
 		return __std_int_f64(value);
 
 	/** Largest integral Float not above `value`; NaN, infinities, and values from 2^52 are already integral. */
-	@:pure public static function ffloor(value:Float):Float {
+	@:pure @:noGc public static function ffloor(value:Float):Float {
 		if (value == 0.0 || !(Math.abs(value) < 4503599627370496.0))
 			return value;
 		var truncated = value - value % 1.0;
@@ -192,7 +192,7 @@ class Math {
 	}
 
 	/** Smallest integral Float not below `value`. */
-	@:pure public static function fceil(value:Float):Float {
+	@:pure @:noGc public static function fceil(value:Float):Float {
 		if (value == 0.0 || !(Math.abs(value) < 4503599627370496.0))
 			return value;
 		var truncated = value - value % 1.0;
@@ -200,7 +200,7 @@ class Math {
 	}
 
 	/** Nearest integral Float, with halves rounded up like `round`. */
-	@:pure public static function fround(value:Float):Float {
+	@:pure @:noGc public static function fround(value:Float):Float {
 		if (!(Math.abs(value) < 4503599627370496.0))
 			return value;
 		var lower = ffloor(value);

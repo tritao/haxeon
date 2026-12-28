@@ -108,7 +108,7 @@ class MappedFile implements Disposable {
 	}
 
 	/** Whether `dispose` was called. */
-	public function isDisposed():Bool
+	@:noGc public function isDisposed():Bool
 		return mapped == null;
 
 	/**
@@ -129,10 +129,10 @@ class MappedFile implements Disposable {
 	}
 
 	/** The mapping; throws once disposed. */
-	internal function live():Bytes {
+	@:noGc internal function live():Bytes {
 		var held = mapped;
 		if (held == null)
-			throw Exception("the mapped file is disposed");
+			disposedFile();
 		return held;
 	}
 
@@ -161,34 +161,34 @@ struct MappedView {
 	/** The number of bytes. */
 	public final length:Int;
 
-	internal function new(file:MappedFile, offset:Int, length:Int) {
+	@:noGc internal function new(file:MappedFile, offset:Int, length:Int) {
 		this.file = file;
 		this.offset = offset;
 		this.length = length;
 	}
 
 	/** The byte at `position`. */
-	public inline function get(position:Int):Int
+	@:noGc public inline function get(position:Int):Int
 		return file.live().get(at(position, 1));
 
 	/** The unsigned 16-bit integer at `position`. */
-	public inline function getUInt16(position:Int):Int
+	@:noGc public inline function getUInt16(position:Int):Int
 		return file.live().getUInt16(at(position, 2));
 
 	/** The 32-bit integer at `position`. */
-	public inline function getInt32(position:Int):Int
+	@:noGc public inline function getInt32(position:Int):Int
 		return file.live().getInt32(at(position, 4));
 
 	/** The 64-bit integer at `position`. */
-	public inline function getInt64(position:Int):Int64
+	@:noGc public inline function getInt64(position:Int):Int64
 		return file.live().getInt64(at(position, 8));
 
 	/** The 32-bit float at `position`. */
-	public inline function getFloat(position:Int):Float
+	@:noGc public inline function getFloat(position:Int):Float
 		return file.live().getFloat(at(position, 4));
 
 	/** The 64-bit float at `position`. */
-	public inline function getDouble(position:Int):Float
+	@:noGc public inline function getDouble(position:Int):Float
 		return file.live().getDouble(at(position, 8));
 
 	/** The text the `count` bytes from `position` are in UTF-8. */
@@ -202,7 +202,7 @@ struct MappedView {
 	}
 
 	/** Copies `count` bytes from `position` to `targetPosition` of `target`. */
-	public inline function copyTo(position:Int, target:Bytes, targetPosition:Int, count:Int):Void
+	@:noGc public inline function copyTo(position:Int, target:Bytes, targetPosition:Int, count:Int):Void
 		target.blit(targetPosition, file.live(), at(position, count), count);
 
 	/** A copy of the bytes, which outlives the file. */
@@ -210,7 +210,7 @@ struct MappedView {
 		return file.live().sub(offset, length);
 
 	/** Where in the file `count` bytes from `position` of the view start; throws when they are not all inside it. */
-	inline function at(position:Int, count:Int):Int {
+	@:noGc inline function at(position:Int, count:Int):Int {
 		if (position < 0 || count < 0 || position > length - count)
 			outsideFile();
 		return offset + position;
@@ -218,5 +218,9 @@ struct MappedView {
 }
 
 /** What a mapped file throws for a position or range outside it or its view, a misuse. */
-internal function outsideFile():Void
+@:noReturn @:noGc internal function outsideFile():Void
 	throw Exception("the position or range is outside the mapped file or its view");
+
+/** What a mapped file throws when it is used after `dispose`, a misuse. */
+@:noReturn @:noGc internal function disposedFile():Void
+	throw Exception("the mapped file is disposed");

@@ -1,0 +1,197 @@
+import compiler.Compiler;
+import compiler.core.Diagnostic;
+
+/**
+ * docs/design/NO_GC_ISLANDS.md: a function declared `@:noGc`, itself or by its type, allocates nothing on the collector's heap and
+ * calls only functions declared so. E1038 names each expression that could, each call of another function, and each override that
+ * leaves the mark out. A function without the mark is untouched. What the accepted ones allocate is measured by
+ * tests/programs/no-gc-island.hx.
+ */
+class NoGcIslandsMain {
+	static final PRELUDE = [
+		"import std.bytes.Bytes;",
+		"import std.memory.Arena;",
+		"import std.fs.MappedFile;",
+		"import std.async.Future;",
+		"interface Sized { function size():Int; }",
+		"class Box implements Sized {",
+		"  public var value:Int = 0;",
+		"  @:noGc public function new() {}",
+		"  public function size():Int return value;",
+		"}",
+		"struct Vec {",
+		"  public var x:Float;",
+		"  public var y:Float;",
+		"  @:noGc public function add(other:Vec):Vec return Vec(x + other.x, y + other.y);",
+		"  @:noGc public function length():Float return Math.sqrt(x * x + y * y);",
+		"}",
+		"enum Shape { Dot; Circle(radius:Float); }",
+		"function plain(value:Int):Int return value + 1;",
+		"@:noGc function twice(value:Int):Int return value * 2;",
+		"@:noReturn @:noGc function broken(at:Int):Void throw Exception('broken at $at');",
+	].join("\n");
+
+	/** Islands that compile. */
+	static final ACCEPTED = [
+		"@:noGc function sums(items:Array<Vec>):Float { var total = 0.0; for (item in items) total += item.length(); return total; }",
+		"@:noGc function moves(items:Array<Vec>, by:Vec):Void for (index in 0...items.length) {"
+			+ " var item = items[index]; items[index] = item.add(by); items[index].x += 1.0; }",
+		"@:noGc function calls(value:Int):Int return twice(twice(value));",
+		"@:noGc function fails(value:Int):Int { if (value < 0) broken(value); return value; }",
+		"@:noGc function shapes(shape:Shape):Float return switch shape { case Dot: 0.0; case Circle(radius): radius; };",
+		"enum abstract Mode(Int) { var Off = 0; var On = 1; }\n@:noGc function mode(value:Mode):Mode return value == On ? Off : On;",
+		"@:noGc function texts(left:String, right:String):Bool return left == right || left.length > 3 || right == 'x';",
+		"@:noGc function sets(box:Box):Int { box.value += 2; return box.value; }",
+		"@:noGc function wide(value:Int64):Int64 return (value << 3) + 1;",
+		"@:noGc function bytes(data:Bytes):Float { data.setInt32(0, 7); data.fill(8, 8, 0); return data.getDouble(8) + data.get(0); }",
+		"@:noGc function mapped(view:MappedView):Int { var total = 0; for (at in 0...view.length) total += view.get(at); return total; }",
+		"@:noGc function scratch(arena:Arena, count:Int):Float { var mark = arena.save(); var items = arena.take<Vec>(count);"
+			+ " items.set(0, Vec(1.0, 2.0)); var first = items.get(0); arena.restore(mark); return first.x; }",
+		"@:noGc function defers(box:Box):Int { defer box.value = 0; return box.value; }",
+		"class Lock implements Disposable { public function new() {} @:noGc public function dispose():Void {} }\n"
+			+ "@:noGc function locked(lock:Lock):Int { scoped var held = lock; return 1; }",
+		"@:noGc function same<T>(value:T):T return value;\n@:noGc function uses():Int return same(4);",
+		"@:noGc class Voice { var phase = 0.0; public function new() {} public function next():Float { phase += 0.1; return part(); }"
+			+ " function part():Float return Math.sin(phase); }",
+		"@:noGc interface Node { function pull():Float; }\nclass Tone implements Node { public function new() {}"
+			+ " @:noGc public function pull():Float return 1.0; }\n@:noGc function pulls(node:Node):Float return node.pull();",
+		"@:noGc struct Range2 { public var from:Int; public var to:Int; public function size():Int return to - from; }\n"
+			+ "@:noGc function sized():Int return Range2(1, 4).size();",
+		// A library's island, specialized for a struct whose constructor is no island: reading one from memory does not call it.
+		"struct Odd { public var x:Int; public function new(x:Int) { this.x = plain(x); } }\n"
+			+ "function odd(arena:Arena):Int { var all = arena.alloc<Odd>(2); all.set(0, new Odd(1)); return all.get(0).x; }",
+		"function outside():Array<Int> { var made = [plain(1)]; made.push(2); return made; }"
+	];
+
+	static function main():Void {
+		var compiler = new Compiler("stdlib");
+		for (declarations in ACCEPTED)
+			accept(compiler, declarations);
+
+		reject(compiler, "@:noGc function f():Int { var box = new Box(); return box.value; }",
+			"creates a Box, an object");
+		reject(compiler, "@:noGc function f():Int { var all = [1, 2]; return all.length; }", "creates an array");
+		reject(compiler, "@:noGc function f(all:Array<Int>):Void all.push(1);", "may grow");
+		reject(compiler, "@:noGc function f():Int { var all:Map<Int, Int> = [1 => 2]; return 1; }", "creates a map");
+		reject(compiler, "@:noGc function f(all:Map<Int, Int>):Void all[1] = 2;", "writes a map");
+		reject(compiler, "@:noGc function f():Int { var made = {x: 1}; return made.x; }", "creates a structure");
+		reject(compiler, "@:noGc function f(name:String):String return 'hello $name';", "concatenates strings");
+		reject(compiler, "@:noGc function f(name:String):String return name + 'a';", "concatenates strings");
+		reject(compiler, "@:noGc function f(value:Int):Dynamic return value;",
+			"converts Int to Dynamic, which boxes it");
+		reject(compiler, "@:noGc function f(value:Box):Sized return value;", "converts Box to Sized, which boxes it");
+		reject(compiler, "@:noGc function f(value:Int):Null<Int> return value;", "returns Null<Int>");
+		reject(compiler, "@:noGc function f(value:Null<Vec>):Int return 1;", "takes Null<Vec>");
+		reject(compiler, "@:noGc function f():Shape return Circle(1.0);", "constructs a Shape with a payload");
+		reject(compiler, "@:noGc function f():Shape return Dot;", "uses a case of Shape as a value");
+		reject(compiler, "@:noGc function f():Result<Int, String> return Ok(1);", "with a payload");
+		reject(compiler, "@:noGc function f():Int { throw Exception('no'); }", "throws, which allocates the exception");
+		reject(compiler, "@:noGc function f():Int { try { return twice(1); } catch (error:Exception) { return 0; } }",
+			"has a `try`");
+		reject(compiler, "@:noGc async function f():Future<Int> { return 1; }", "is `async`");
+		reject(compiler, "@:noGc function f(value:Int):() -> Int return () -> value;", "makes a closure");
+		reject(compiler, "@:noGc function f(value:Int):Int { var add = (by:Int) -> by + value; return add(1); }",
+			"makes a closure");
+		reject(compiler, "@:noGc function f():Int { var call = twice; return 1; }", "uses a function as a value");
+		reject(compiler, "@:noGc function f(call:() -> Int):Int return call();", "calls a function value");
+		reject(compiler, "@:noGc function f():Int return plain(1);", 'calls "Main.plain", which is not @:noGc');
+		reject(compiler, "@:noGc function f(box:Box):Int return box.size();", 'calls "Box.size", which is not @:noGc');
+		reject(compiler, "@:noGc function f(sized:Sized):Int return sized.size();",
+			'calls "Sized.size", which is not @:noGc');
+		reject(compiler, "@:noGc function f(arena:Arena):Int return arena.allocInts(4).length;",
+			'calls "std.memory.Arena.allocInts", which is not @:noGc');
+		reject(compiler, "@:noGc function f(data:Bytes):Bytes return data.sub(0, 1);", "which is not @:noGc");
+		reject(compiler, "@:noGc function f(value:Dynamic):Int return value.size;", "converts Dynamic to Int");
+		// Declared by the type, and in a constructor's field initializers.
+		reject(compiler, "@:noGc class Voice { public function new() {} public function f():Array<Int> return [1]; }",
+			'"Voice.f" is @:noGc but creates an array');
+		reject(compiler, "@:noGc class Voice { var all:Array<Int> = [1]; public function new() {} }",
+			'"Voice.all" is @:noGc but creates an array');
+		reject(compiler,
+			"struct Holder { public var box:Box = new Box(); }\n@:noGc function f():Int { var made = Holder(); return 1; }",
+			"is @:noGc but");
+		// In a generic function, whether or not anything calls it, and in what a specialization makes of it.
+		reject(compiler, "@:noGc function f<T>(value:T):Array<T> return [value];", "creates an array");
+		reject(compiler, "@:noGc function f<T>(value:T):Null<T> return value;", "returns Null<T>");
+		// Shapes of struct code the optimizer keeps in a box.
+		reject(compiler,
+			"@:noGc function f(by:Vec):Float { var sum = Vec(0.0, 0.0); for (index in 0...4) sum = sum.add(by); return sum.x; }",
+			"assigns a whole Vec to a local in a loop");
+		reject(compiler, "@:noGc function f(all:Array<Vec>, by:Vec):Float return all[0].add(by).x;",
+			"on an array's element");
+		reject(compiler,
+			"class Kept { public static var at:Vec = Vec(0.0, 0.0); }\n@:noGc function f(to:Vec):Void Kept.at = to;",
+			'assigns a whole Vec to static field "Kept.at"');
+		// An override of an island is one.
+		reject(compiler, "class Base { public function new() {} @:noGc public function run():Int return 1; }\n"
+			+ "class Derived extends Base { override public function run():Int return 2; }",
+			"Method run overrides or implements @:noGc Base.run");
+		reject(compiler, "interface Node { @:noGc function pull():Int; }\n"
+			+ "class Tone implements Node { public function new() {} public function pull():Int return 2; }",
+			"Method pull overrides or implements @:noGc Node.pull");
+		reject(compiler, "@:noGc interface Node { function pull():Int; }\n"
+			+ "class Tone implements Node { public function new() {} public function pull():Int return 2; }",
+			"Method pull overrides or implements @:noGc Node.pull");
+
+		marksChange();
+		if (wrong.length > 0)
+			throw wrong.join("\n");
+		Sys.println("PASS: E1038 names each use in a @:noGc function that could allocate on the collector's heap");
+	}
+
+	/** Taking a mark away, in another module, fails the callers that need it; giving it back lets them compile. */
+	static function marksChange():Void {
+		for (declaration in [
+			"@:noGc function helper():Int return 1;",
+			"@:noGc class Helper { public static function helper():Int return 1; }"
+		]) {
+			var call = declaration.indexOf("class") < 0 ? "Other.helper()" : "Helper.helper()",
+				compiler = new Compiler("stdlib");
+			compiler.update("Other.hx", declaration);
+			compiler.update("Main.hx",
+				'import Other;\n@:noGc function island():Int return $call;\nfunction main():Int return island();');
+			compiler.compile("Main");
+			for (round in 0...2) {
+				compiler.update("Other.hx", declaration.split("@:noGc ").join(""));
+				var found = failure(compiler);
+				if (found == null || found.code != "E1038")
+					wrong.push('without its mark, still accepted: $declaration');
+				compiler.update("Other.hx", declaration);
+				found = failure(compiler);
+				if (found != null)
+					wrong.push('with its mark back: ${found.format()}');
+			}
+		}
+	}
+
+	static function source(declarations:String):String
+		return PRELUDE + "\n" + declarations + "\nfunction main():Int return 0;";
+
+	static function failure(compiler:Compiler):Null<Diagnostic> {
+		try
+			compiler.compile("Main")
+		catch (error:CompileError)
+			return error.diagnostic;
+		return null;
+	}
+
+	/** What `accept` and `reject` found wrong, all of it reported at once. */
+	static final wrong:Array<String> = [];
+
+	static function accept(compiler:Compiler, declarations:String):Void {
+		compiler.update("Main.hx", source(declarations));
+		var found = failure(compiler);
+		if (found != null)
+			wrong.push('rejected: $declarations: ${found.format()}');
+	}
+
+	/** Expects `declarations` to be rejected with E1038 in `Main.hx`, with `fragment` in the message. */
+	static function reject(compiler:Compiler, declarations:String, fragment:String):Void {
+		compiler.update("Main.hx", source(declarations));
+		var found = failure(compiler);
+		if (found == null)
+			wrong.push('accepted: $declarations');
+		else if (found.code != "E1038" || found.message.indexOf(fragment) < 0 || found.span.file.path != "Main.hx")
+			wrong.push('expected E1038 "$fragment" for $declarations, got ${found.format()}');
+	}
+}

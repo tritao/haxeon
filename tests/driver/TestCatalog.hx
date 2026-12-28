@@ -350,6 +350,7 @@ class TestCatalog {
 		"EscapingByDefaultMain",
 		"ScopedSpansMain",
 		"BorrowedViewsMain",
+		"NoGcIslandsMain",
 		"TypingWarningsMain",
 		"CheckBuildParityMain",
 		"AnalyzeNullSafetyMain",

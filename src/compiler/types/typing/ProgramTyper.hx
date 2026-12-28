@@ -548,8 +548,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			}
 		var setupDoneAt = Sys.time() * 1000.0;
 		var allocationAfterSetup = AllocationMeter.sample();
-		if (!lazyKept && (keptTyped == null || partialKept || (kept != null && kept.check)))
+		if (!lazyKept && (keptTyped == null || partialKept || (kept != null && kept.check))) {
 			bodyTyper.checkNoReturnOverrides();
+			bodyTyper.checkNoGcOverrides();
+		}
 		var noReturnDoneAt = Sys.time() * 1000.0;
 		var allocationAfterNoReturn = AllocationMeter.sample();
 		// Body typing reads native layouts, and an unannotated declaration's body is typed as soon as its type is first needed.
@@ -1685,6 +1687,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					}
 				}
 			}
+			if (initializer != null && specialization == null && !field.isStatic)
+				bodyTyper.noGcIslands.checkInitializer(classDecl, field.name, initializer);
 			fieldNames.set(fieldSym, true);
 			fields.push(reusedField != null && reusedField.metadata == field.metadata ? reusedField : {
 				name: field.name,

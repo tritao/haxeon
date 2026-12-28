@@ -82,6 +82,9 @@ import compiler.types.typing.enums.EnumReflection;
 @:allow(compiler.types.typing.BodyCallTyper)
 class BodyTyper implements BodyTyping {
 	final session:TypingSession;
+
+	/** The check of functions declared `@:noGc`. */
+	final noGcIslands:compiler.types.analysis.NoGcIslands;
 	/** Encoding finishes before typing can recurse. Each finished body owns its columns. */
 	final syntaxBuilder = new AstBodyBuilder();
 	var _expressionTyper:Null<ExpressionTyper> = null;
@@ -212,6 +215,7 @@ class BodyTyper implements BodyTyping {
 			?existingSession:TypingSession) {
 		this.session = existingSession != null ? existingSession : new TypingSession(externals, specializations,
 			nativeAbiTarget);
+		noGcIslands = new compiler.types.analysis.NoGcIslands(this.session);
 		this.anonymousTypeRegistry = new AnonymousTypeRegistry(session);
 		// A `@:to` function is called as the abstract's other instance methods are, in the body being typed.
 		var conversion = new ConversionResolver(session,
@@ -294,6 +298,17 @@ class BodyTyper implements BodyTyping {
 		if (violation != null)
 			fail(DiagnosticCode.FUNCTION_COMPLETION,
 				'Method ${violation.method.name} overrides or implements @:noReturn ${violation.base} and must be declared @:noReturn too',
+				violation.method.span);
+	}
+
+	/** Every override of a `@:noGc` method is declared too: a call through the base method must still allocate nothing. */
+	function checkNoGcOverrides():Void {
+		var violation =
+			compiler.types.analysis.NoGcIslands.undeclaredOverride(session.classDecls.withoutReads(),
+			session.interfaceDecls.withoutReads());
+		if (violation != null)
+			fail(DiagnosticCode.NO_GC_ALLOCATION,
+				'Method ${violation.method.name} overrides or implements @:noGc ${violation.base} and must be declared @:noGc too',
 				violation.method.span);
 	}
 
@@ -568,8 +583,10 @@ class BodyTyper implements BodyTyping {
 			if (map != null && compactBody != null)
 				compactBody = map.mapTypedBody(compactBody);
 		}
-		if (!partial)
+		if (!partial) {
 			checkCompletionBody(fn, compactBody, result);
+			noGcIslands.check(fn, owner, compactBody, arguments, result);
+		}
 		if (specializedName == null && compactBody != null)
 			compiler.types.analysis.LostStructChanges.checkBody(compactBody, arguments, session.relations,
 				session.warn);
@@ -1013,6 +1030,7 @@ class BodyTyper implements BodyTyping {
 		}
 		session.borrowedViews.check(compactBody, body.arguments, body.result, body.borrowedExprIds,
 			body.declaration.span);
+		noGcIslands.check(body.declaration, body.owner, compactBody, body.arguments, body.result);
 		compiler.types.analysis.LostStructChanges.checkBody(compactBody, body.arguments, session.relations,
 			session.warn);
 	}
@@ -1077,6 +1095,9 @@ class BodyTyper implements BodyTyping {
 					filledByCallee: argument.filledByCallee
 				}],
 				result = elaboration.type(body.result);
+			// How a specialization holds its values, a box included, is known only here.
+			if (specializedName != null)
+				noGcIslands.check(fn, owner, compactBody, arguments, result);
 			session.closureConversion.mapTypesSince(elaborationMark, elaboration);
 			session.elaborateParameterUses(usesMark, elaboration.type);
 			var typeArguments:Null<Array<CompilerType>> = ownerTypeArguments,

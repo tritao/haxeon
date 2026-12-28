@@ -620,7 +620,7 @@ class ExpressionNativeDescriptorTyper {
 				| "flat"
 				| "forward" | "from" | "hiddenUnless" | "hlNative" | "hlType" | "id" | "isVar" | "keep" | "nonBlocking"
 				| "metadata"
-				| "noCompletion" | "noInline" | "nullSafety" | "omitNull" | "op" | "optional" | "portable"
+				| "noCompletion" | "noGc" | "noInline" | "nullSafety" | "omitNull" | "op" | "optional" | "portable"
 				| "privateAccess"
 				| "pure"
 				| "rename" | "renamedFrom" | "repr" | "value" | "wire": true;

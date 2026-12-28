@@ -6,7 +6,7 @@ import std.bytes.Bytes;
 @:hlNative("haxeon_runtime", "__arena_chunk")
 internal extern function nativeChunk(length:Int):Bytes;
 
-@:hlNative("haxeon_runtime", "__arena_discard")
+@:hlNative("haxeon_runtime", "__arena_discard") @:noGc
 internal extern function nativeDiscard(chunk:Bytes):Void;
 
 @:hlNative("haxeon_runtime", "__arena_release")
@@ -143,8 +143,49 @@ class Arena implements Disposable {
 		return ArenaSlice<T>(chunk, at, count);
 	}
 
+	/**
+	 * `allocBytes` from the chunks the arena holds: it never makes a chunk, so it allocates nothing on the collector's heap and
+	 * may be called from a `@:noGc` function. Throws when no chunk has room (`hasRoom`): `Arena(capacity)` makes the room.
+	 */
+	@:noGc public function takeBytes(byteLength:Int, align:Int = 8):ArenaBytes {
+		var at = placeHeld(byteLength, align);
+		return ArenaBytes(chunk, at, byteLength);
+	}
+
+	/** `allocInts` from the chunks the arena holds, as `takeBytes`. */
+	@:noGc public function takeInts(count:Int):ArenaInts {
+		if (count < 0 || count > MAX_BYTES >> 2)
+			invalidCount(count);
+		var at = placeHeld(count << 2, 4);
+		return ArenaInts(chunk, at, count);
+	}
+
+	/** `allocFloats` from the chunks the arena holds, as `takeBytes`. */
+	@:noGc public function takeFloats(count:Int):ArenaFloats {
+		if (count < 0 || count > MAX_BYTES >> 3)
+			invalidCount(count);
+		var at = placeHeld(count << 3, 8);
+		return ArenaFloats(chunk, at, count);
+	}
+
+	/** `alloc` from the chunks the arena holds, as `takeBytes`. */
+	@:noGc public function take<T:Portable>(count:Int):ArenaSlice<T> {
+		var stride = Bytes.sizeOf<T>();
+		if (count < 0 || stride > 0 && count > MAX_BYTES / stride)
+			invalidCount(count);
+		var at = placeHeld(count * stride, Bytes.alignOf<T>());
+		return ArenaSlice<T>(chunk, at, count);
+	}
+
+	/** Whether `takeBytes(byteLength, align)` finds room now. */
+	@:noGc public function hasRoom(byteLength:Int, align:Int = 8):Bool {
+		checkRequest(byteLength, align);
+		return byteLength == 0 || ((position + align - 1) & -align) <= limit - byteLength
+			|| nextWithRoom(byteLength) < chunks.length;
+	}
+
 	/** The arena's position now, for `restore` to give back everything allocated after it. */
-	public function save():ArenaMark {
+	@:noGc public function save():ArenaMark {
 		checkOpen();
 		return ArenaMark(this, current, entries[current], position);
 	}
@@ -154,13 +195,13 @@ class Arena implements Disposable {
 	 * ends the inner ones too. Throws for a mark of another arena, one saved before the last `reset` or `trim`, or one
 	 * in a scope an earlier `restore` already ended.
 	 */
-	public function restore(mark:ArenaMark):Void {
+	@:noGc public function restore(mark:ArenaMark):Void {
 		checkOpen();
 		var index = mark.chunk;
 		if (mark.arena != this || index < 0 || index > current || entries[index] != mark.stamp
 			|| mark.stamp - entries[0] < 0 || mark.position < 0
 			|| mark.position > (index == current ? position : chunks[index].length))
-			throw Exception("the mark is not an open scope of this arena");
+			closedMark();
 		// The chunks after the mark's leave the path: a mark saved in one of them was in a scope that has ended.
 		for (later in index + 1...current + 1)
 			entries[later] = entries[0] - 1;
@@ -174,7 +215,7 @@ class Arena implements Disposable {
 	 * Gives back everything allocated, keeping every chunk for what is allocated next, but of the large ones after the first
 	 * only their place: the memory they held goes back to the system.
 	 */
-	public function reset():Void {
+	@:noGc public function reset():Void {
 		checkOpen();
 		#if !wasm
 		for (index in 1...reached + 1)
@@ -215,17 +256,17 @@ class Arena implements Disposable {
 	}
 
 	/** Whether `dispose` was called. */
-	public function isDisposed():Bool
+	@:noGc public function isDisposed():Bool
 		return limit < 0;
 
 	/** The bytes allocated since the last `reset`, alignment padding included, less what `restore` gave back. */
-	public function usedBytes():Int {
+	@:noGc public function usedBytes():Int {
 		checkOpen();
 		return usedBefore[current] + position;
 	}
 
 	/** The bytes the arena's chunks hold, used or not. */
-	public function capacityBytes():Int {
+	@:noGc public function capacityBytes():Int {
 		checkOpen();
 		return capacity;
 	}
@@ -247,20 +288,55 @@ class Arena implements Disposable {
 	 * has.
 	 */
 	function placeInNextChunk(byteLength:Int, align:Int):Int {
-		checkOpen();
-		if (byteLength < 0 || byteLength > MAX_BYTES)
-			throw Exception('an arena allocation must be from 0 to $MAX_BYTES bytes, not $byteLength');
-		if (align <= 0 || align > MAX_ALIGNMENT || (align & (align - 1)) != 0)
-			throw Exception('an arena alignment must be a power of two up to $MAX_ALIGNMENT, not $align');
+		checkRequest(byteLength, align);
 		// Nothing fits after the aligned position, and nothing needs to: an empty view at the end of the chunk.
 		if (byteLength == 0)
 			return limit;
-		// A chunk too small for this allocation is passed over until the scope that skipped it ends.
+		var index = nextWithRoom(byteLength);
+		if (index == chunks.length)
+			addChunk(byteLength);
+		enter(index, byteLength);
+		return 0;
+	}
+
+	/** `place` in the chunks the arena holds: never makes one, and throws when none has room. */
+	@:noGc function placeHeld(byteLength:Int, align:Int):Int {
+		checkRequest(byteLength, align);
+		var at = (position + align - 1) & -align;
+		if (at <= limit - byteLength) {
+			position = at + byteLength;
+			return at;
+		}
+		if (byteLength == 0)
+			return limit;
+		var index = nextWithRoom(byteLength);
+		if (index == chunks.length)
+			noRoom(byteLength);
+		enter(index, byteLength);
+		return 0;
+	}
+
+	@:noGc function checkRequest(byteLength:Int, align:Int):Void {
+		checkOpen();
+		if (byteLength < 0 || byteLength > MAX_BYTES)
+			invalidLength(byteLength);
+		if (align <= 0 || align > MAX_ALIGNMENT || (align & (align - 1)) != 0)
+			invalidAlignment(align);
+	}
+
+	/**
+	 * The next chunk with `byteLength` bytes, or `chunks.length`. One too small for this allocation is passed over until the
+	 * scope that skipped it ends.
+	 */
+	@:noGc function nextWithRoom(byteLength:Int):Int {
 		var index = current + 1;
 		while (index < chunks.length && chunks[index].length < byteLength)
 			index++;
-		if (index == chunks.length)
-			addChunk(byteLength);
+		return index;
+	}
+
+	/** Allocations go on in chunk `index`, whose first `byteLength` bytes are taken: every alignment divides its start. */
+	@:noGc function enter(index:Int, byteLength:Int):Void {
 		usedBefore[index] = usedBefore[current] + position;
 		entries[index] = ++stamps;
 		current = index;
@@ -268,9 +344,7 @@ class Arena implements Disposable {
 			reached = index;
 		chunk = chunks[index];
 		limit = chunk.length;
-		// A chunk starts at an offset every alignment divides.
 		position = byteLength;
-		return 0;
 	}
 
 	/**
@@ -310,7 +384,7 @@ class Arena implements Disposable {
 	}
 
 	/** Allocations start over in the first chunk, whose new stamp takes every other chunk off the path. */
-	function enterFirst():Void {
+	@:noGc function enterFirst():Void {
 		current = 0;
 		reached = 0;
 		chunk = chunks[0];
@@ -319,15 +393,30 @@ class Arena implements Disposable {
 		entries[0] = ++stamps;
 	}
 
-	function checkOpen():Void {
+	@:noGc function checkOpen():Void {
 		if (isDisposed())
-			throw Exception("the arena is disposed");
+			disposed();
 	}
 
 	static function grown(size:Int):Int
 		return size >= GROWN_CHUNK ? size : (size > GROWN_CHUNK >> 1 ? GROWN_CHUNK : size << 1);
 
-	static function invalidCount(count:Int):Void
+	@:noReturn @:noGc static function closedMark():Void
+		throw Exception("the mark is not an open scope of this arena");
+
+	@:noReturn @:noGc static function disposed():Void
+		throw Exception("the arena is disposed");
+
+	@:noReturn @:noGc static function noRoom(byteLength:Int):Void
+		throw Exception('no chunk the arena holds has room for $byteLength more bytes');
+
+	@:noReturn @:noGc static function invalidLength(byteLength:Int):Void
+		throw Exception('an arena allocation must be from 0 to $MAX_BYTES bytes, not $byteLength');
+
+	@:noReturn @:noGc static function invalidAlignment(align:Int):Void
+		throw Exception('an arena alignment must be a power of two up to $MAX_ALIGNMENT, not $align');
+
+	@:noReturn @:noGc static function invalidCount(count:Int):Void
 		throw Exception('an arena allocation of $count elements is negative or too large');
 }
 
@@ -345,7 +434,7 @@ struct ArenaMark {
 	/** The position in that chunk. */
 	internal final position:Int;
 
-	internal function new(arena:Arena, chunk:Int, stamp:Int, position:Int) {
+	@:noGc internal function new(arena:Arena, chunk:Int, stamp:Int, position:Int) {
 		this.arena = arena;
 		this.chunk = chunk;
 		this.stamp = stamp;
@@ -369,67 +458,67 @@ struct ArenaBytes {
 	/** The number of bytes. */
 	public final length:Int;
 
-	internal function new(chunk:Bytes, offset:Int, length:Int) {
+	@:noGc internal function new(chunk:Bytes, offset:Int, length:Int) {
 		this.chunk = chunk;
 		this.offset = offset;
 		this.length = length;
 	}
 
 	/** The byte at `position`. */
-	public inline function get(position:Int):Int {
+	@:noGc public inline function get(position:Int):Int {
 		if (position < 0 || position >= length)
 			outsideView();
 		return chunk.get(offset + position);
 	}
 
 	/** Sets the byte at `position` to `value`'s low 8 bits. */
-	public inline function set(position:Int, value:Int):Void {
+	@:noGc public inline function set(position:Int, value:Int):Void {
 		if (position < 0 || position >= length)
 			outsideView();
 		chunk.set(offset + position, value);
 	}
 
 	/** The 32-bit integer at `position`. */
-	public inline function getInt32(position:Int):Int {
+	@:noGc public inline function getInt32(position:Int):Int {
 		if (position < 0 || position > length - 4)
 			outsideView();
 		return chunk.getInt32(offset + position);
 	}
 
 	/** Sets the 32-bit integer at `position`. */
-	public inline function setInt32(position:Int, value:Int):Void {
+	@:noGc public inline function setInt32(position:Int, value:Int):Void {
 		if (position < 0 || position > length - 4)
 			outsideView();
 		chunk.setInt32(offset + position, value);
 	}
 
 	/** The 64-bit float at `position`. */
-	public inline function getDouble(position:Int):Float {
+	@:noGc public inline function getDouble(position:Int):Float {
 		if (position < 0 || position > length - 8)
 			outsideView();
 		return chunk.getDouble(offset + position);
 	}
 
 	/** Sets the 64-bit float at `position`. */
-	public inline function setDouble(position:Int, value:Float):Void {
+	@:noGc public inline function setDouble(position:Int, value:Float):Void {
 		if (position < 0 || position > length - 8)
 			outsideView();
 		chunk.setDouble(offset + position, value);
 	}
 
 	/** Sets every byte to `value`'s low 8 bits. */
-	public inline function fill(value:Int):Void
+	@:noGc public inline function fill(value:Int):Void
 		chunk.fill(offset, length, value);
 
 	/** Copies `count` bytes of `source` from `sourcePosition` to `position`. */
-	public inline function blit(position:Int, source:Bytes, sourcePosition:Int, count:Int):Void {
+	@:noGc public inline function blit(position:Int, source:Bytes, sourcePosition:Int, count:Int):Void {
 		if (position < 0 || count < 0 || count > length - position)
 			outsideView();
 		chunk.blit(offset + position, source, sourcePosition, count);
 	}
 
 	/** The `count` bytes from `position`, as a view of the same memory. */
-	public inline function view(position:Int, count:Int):ArenaBytes {
+	@:noGc public inline function view(position:Int, count:Int):ArenaBytes {
 		if (position < 0 || count < 0 || count > length - position)
 			outsideView();
 		return ArenaBytes(chunk, offset + position, count);
@@ -455,28 +544,28 @@ struct ArenaInts {
 	/** The number of integers. */
 	public final length:Int;
 
-	internal function new(chunk:Bytes, offset:Int, length:Int) {
+	@:noGc internal function new(chunk:Bytes, offset:Int, length:Int) {
 		this.chunk = chunk;
 		this.offset = offset;
 		this.length = length;
 	}
 
 	/** The integer at `index`. */
-	public inline function get(index:Int):Int {
+	@:noGc public inline function get(index:Int):Int {
 		if (index < 0 || index >= length)
 			outsideView();
 		return chunk.getInt32(offset + (index << 2));
 	}
 
 	/** Sets the integer at `index`. */
-	public inline function set(index:Int, value:Int):Void {
+	@:noGc public inline function set(index:Int, value:Int):Void {
 		if (index < 0 || index >= length)
 			outsideView();
 		chunk.setInt32(offset + (index << 2), value);
 	}
 
 	/** Sets every integer to `value`. */
-	public inline function fill(value:Int):Void {
+	@:noGc public inline function fill(value:Int):Void {
 		for (index in 0...length)
 			chunk.setInt32(offset + (index << 2), value);
 	}
@@ -497,28 +586,28 @@ struct ArenaFloats {
 	/** The number of floats. */
 	public final length:Int;
 
-	internal function new(chunk:Bytes, offset:Int, length:Int) {
+	@:noGc internal function new(chunk:Bytes, offset:Int, length:Int) {
 		this.chunk = chunk;
 		this.offset = offset;
 		this.length = length;
 	}
 
 	/** The float at `index`. */
-	public inline function get(index:Int):Float {
+	@:noGc public inline function get(index:Int):Float {
 		if (index < 0 || index >= length)
 			outsideView();
 		return chunk.getDouble(offset + (index << 3));
 	}
 
 	/** Sets the float at `index`. */
-	public inline function set(index:Int, value:Float):Void {
+	@:noGc public inline function set(index:Int, value:Float):Void {
 		if (index < 0 || index >= length)
 			outsideView();
 		chunk.setDouble(offset + (index << 3), value);
 	}
 
 	/** Sets every float to `value`. */
-	public inline function fill(value:Float):Void {
+	@:noGc public inline function fill(value:Float):Void {
 		for (index in 0...length)
 			chunk.setDouble(offset + (index << 3), value);
 	}
@@ -534,36 +623,37 @@ struct ArenaFloats {
 @:borrowedView
 abstract ArenaSlice<T>(ArenaSliceView) {
 	/** The number of values. */
-	public var length:Int {
-		inline get return this.length;
-	}
+	public var length(get, never):Int;
 
-	internal inline function new(chunk:Bytes, offset:Int, length:Int)
+	@:noGc inline function get_length():Int
+		return this.length;
+
+	@:noGc internal inline function new(chunk:Bytes, offset:Int, length:Int)
 		this = ArenaSliceView(chunk, offset, length);
 
 	/** The value at `index`. */
-	public inline function get(index:Int):T {
+	@:noGc public inline function get(index:Int):T {
 		if (index < 0 || index >= this.length)
 			outsideView();
 		return this.chunk.getStruct<T>(this.offset + index * Bytes.sizeOf<T>());
 	}
 
 	/** Sets the value at `index` to `value`. */
-	public inline function set(index:Int, value:T):Void {
+	@:noGc public inline function set(index:Int, value:T):Void {
 		if (index < 0 || index >= this.length)
 			outsideView();
 		this.chunk.setStruct<T>(this.offset + index * Bytes.sizeOf<T>(), value);
 	}
 
 	/** The `length` values from `start`, as a slice of the same memory. */
-	public inline function slice(start:Int, length:Int):ArenaSlice<T> {
+	@:noGc public inline function slice(start:Int, length:Int):ArenaSlice<T> {
 		if (start < 0 || length < 0 || length > this.length - start)
 			outsideView();
 		return ArenaSlice<T>(this.chunk, this.offset + start * Bytes.sizeOf<T>(), length);
 	}
 
 	/** Sets every byte of every value to zero: each number zero, each Bool false. */
-	public function clear():Void
+	@:noGc public function clear():Void
 		this.chunk.fill(this.offset, this.length * Bytes.sizeOf<T>(), 0);
 }
 
@@ -579,7 +669,7 @@ struct ArenaSliceView {
 	/** The number of values. */
 	internal final length:Int;
 
-	internal function new(chunk:Bytes, offset:Int, length:Int) {
+	@:noGc internal function new(chunk:Bytes, offset:Int, length:Int) {
 		this.chunk = chunk;
 		this.offset = offset;
 		this.length = length;
@@ -587,5 +677,5 @@ struct ArenaSliceView {
 }
 
 /** What a view's accessors throw for a position, index or range outside the view, a misuse. */
-function outsideView():Void
+@:noReturn @:noGc function outsideView():Void
 	throw Exception("the position or range is outside the arena view");

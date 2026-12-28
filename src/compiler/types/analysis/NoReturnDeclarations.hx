@@ -38,11 +38,22 @@ class NoReturnDeclarations {
 			interfaces:Map<String, AstInterface>):Null<{
 				method:AstFunction,
 				base:String
+			}>
+		return undeclaredOverrideOf(classes, interfaces, (_, method) -> has(method));
+
+	/**
+	 * `undeclaredOverride` for another mark that an override must have too: `marked` says whether a method has it, given its type's
+	 * metadata and the method.
+	 */
+	public static function undeclaredOverrideOf(classes:Map<String, AstClass>, interfaces:Map<String, AstInterface>,
+			marked:(Null<Array<AstMetadata>>, AstFunction) -> Bool):Null<{
+				method:AstFunction,
+				base:String
 			}> {
 		var declared:Map<String, Array<{name:String, key:String}>> = [], any = false;
 		for (name => declaration in interfaces)
 			for (method in declaration.methods)
-				if (has(method)) {
+				if (marked(declaration.documentationMetadata, method)) {
 					var list = declared.get(name);
 					if (list == null)
 						declared.set(name, list = []);
@@ -51,7 +62,7 @@ class NoReturnDeclarations {
 				}
 		for (name => declaration in classes)
 			for (method in declaration.methods)
-				if (!method.isStatic && has(method)) {
+				if (!method.isStatic && declaration.isStruct != true && marked(declaration.metadata, method)) {
 					var list = declared.get(name);
 					if (list == null)
 						declared.set(name, list = []);
@@ -67,7 +78,7 @@ class NoReturnDeclarations {
 			if (bases.length == 0)
 				continue;
 			for (method in classDecl.methods) {
-				if (method.isStatic || method.name == "new" || has(method))
+				if (method.isStatic || method.name == "new" || marked(classDecl.metadata, method))
 					continue;
 				var base = declaredIn(bases, method.name);
 				if (base != null)
@@ -77,7 +88,7 @@ class NoReturnDeclarations {
 		return null;
 	}
 
-	/** The `@:noReturn` methods of what `classDecl` inherits from or implements, as their keys by method name. */
+	/** The marked methods of what `classDecl` inherits from or implements, as their keys by method name. */
 	static function declaringBases(classes:Map<String, AstClass>, interfaces:Map<String, AstInterface>,
 			declared:Map<String, Array<{name:String, key:String}>>, classDecl:AstClass):Array<{
 				name:String,

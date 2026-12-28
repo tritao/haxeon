@@ -537,6 +537,7 @@ std-mapped-file
 std-memory-arena
 std-memory-arena-structs
 std-memory-arena-system
+no-gc-island
 std-process
 stdlib-file-streams
 stdlib-fphelper

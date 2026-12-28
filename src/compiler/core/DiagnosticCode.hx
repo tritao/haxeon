@@ -46,6 +46,7 @@ enum abstract DiagnosticCode(String) to String {
 	var ARRAY_GROWTH = "E1035";
 	var SCOPED_SPAN_ESCAPE = "E1036";
 	var BORROWED_VIEW_ESCAPE = "E1037";
+	var NO_GC_ALLOCATION = "E1038";
 	var MISSING_MODULE = "E2001";
 	var HXI_ERROR = "E3001";
 	var SHADER_ERROR = "E4001";

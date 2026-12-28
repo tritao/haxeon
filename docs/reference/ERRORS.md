@@ -367,6 +367,20 @@ The same code reports a view that is read after its memory may have ended:
 - **"is used after an `await`"**: an `async` function's locals are kept on the heap while it waits, where a view may not be. Finish
   with the view before the `await`, or make it again after. An operand counts: in `view.get(await next())` the view waits.
 
+## E1038: Allocation in a `@:noGc` function
+
+A function declared `@:noGc`, itself or by its type, may not allocate on the collector's heap
+([NO_GC_ISLANDS.md](../design/NO_GC_ISLANDS.md)). The message names what could:
+
+- **"creates ..."**, **"makes a closure"**, **"concatenates strings"**, **"constructs ... with a payload"**: move it to the caller and pass the
+  result in.
+- **"converts ... which boxes it"**, **"holds Null<Int>, which may be boxed"**: keep the value's own type, or use a sentinel.
+- **"calls "f", which is not @:noGc"**: mark `f` too, if it holds to the rules. `Arena.allocInts` and the other `alloc*` may add a chunk:
+  use `takeInts` and the other `take*`.
+- **"throws"**, **"has a `try`"**: throw from a function declared `@:noReturn @:noGc`, and catch in the caller.
+- **"assigns a whole Vec to a local in a loop"**, **"on an array's element"**: the struct would be boxed. Assign its fields, or use a new local.
+- **"overrides or implements @:noGc ..."**: a method that overrides or implements a `@:noGc` one must be declared `@:noGc` too.
+
 ## E2001: Missing module or type
 
 A module dependency or a type within a module could not be resolved. Check its spelling, package path, module contents, and project source roots or dependencies.

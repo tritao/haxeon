@@ -24,7 +24,7 @@ class Int64Methods {
 		`Int64.fromHalves(high, low)`: the `Int64` whose high 32 bits are `high` and low 32 bits are `low`, as a wire or a
 		memory layout splits one.
 	 **/
-	@:pure @:onType public static inline function fromHalves(high:Int, low:Int):Int64
+	@:pure @:noGc @:onType public static inline function fromHalves(high:Int, low:Int):Int64
 		return ((high:Int64) << 32) | ((low:Int64) & 0xFFFFFFFF);
 
 	/**
@@ -55,34 +55,38 @@ class Int64Methods {
 		return Ok(negative ? value : -value);
 	}
 	/** `value.abs()`: `value` without its sign; the minimum stays the minimum. */
-	@:pure public static inline function abs(value:Int64):Int64
+	@:pure @:noGc public static inline function abs(value:Int64):Int64
 		return value < 0 ? -value : value;
 
 	/** `value.min(other)`: the smaller of the two. */
-	@:pure public static inline function min(value:Int64, other:Int64):Int64
+	@:pure @:noGc public static inline function min(value:Int64, other:Int64):Int64
 		return value < other ? value : other;
 
 	/** `value.max(other)`: the larger of the two. */
-	@:pure public static inline function max(value:Int64, other:Int64):Int64
+	@:pure @:noGc public static inline function max(value:Int64, other:Int64):Int64
 		return value > other ? value : other;
 
 	/** `value.clamp(low, high)`: `value` brought within `low` and `high`; `low` above `high` is a misuse: it throws. */
-	@:pure public static function clamp(value:Int64, low:Int64, high:Int64):Int64 {
+	@:pure @:noGc public static function clamp(value:Int64, low:Int64, high:Int64):Int64 {
 		if (low > high)
-			throw Exception('the low bound $low is above the high bound $high');
+			reversedBounds(low, high);
 		return value < low ? low : value > high ? high : value;
 	}
 
 	/** `value.sign()`: -1, 0 or 1, as `value` is below, at or above zero. */
-	@:pure public static inline function sign(value:Int64):Int
+	@:pure @:noGc public static inline function sign(value:Int64):Int
 		return value < 0 ? -1 : value > 0 ? 1 : 0;
 
 	/**
 		`value.toInt()`: the low 32 bits, so a value outside the `Int` range wraps, as `Int` arithmetic does. The compiler
 		expands it to the target's own conversion.
 	 **/
-	@:pure public static extern function toInt(value:Int64):Int;
+	@:pure @:noGc public static extern function toInt(value:Int64):Int;
 
 	/** `value.toFloat()`: the nearest `Float`, exact below 2^53. The compiler expands it to the target's own conversion. */
-	@:pure public static extern function toFloat(value:Int64):Float;
+	@:pure @:noGc public static extern function toFloat(value:Int64):Float;
 }
+
+@:noReturn @:noGc
+internal function reversedBounds(low:Int64, high:Int64):Void
+	throw Exception('the low bound $low is above the high bound $high');

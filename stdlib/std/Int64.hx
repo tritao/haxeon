@@ -10,11 +10,11 @@ package std;
 @:noCompletion typedef BuiltinInt64 = Int64;
 
 /** `value.low`: the low 32 bits, as Haxe's `Int64.low`. The compiler maps the field to this function (`PlatformAbi`). */
-function int64Low(value:Int64):Int
+@:noGc function int64Low(value:Int64):Int
 	return value.toInt();
 
 /** `value.high`: the high 32 bits, as Haxe's `Int64.high`. */
-function int64High(value:Int64):Int
+@:noGc function int64High(value:Int64):Int
 	return shr(value, 32).toInt();
 
 /**
@@ -41,77 +41,77 @@ extern function toStr(value:Int64):String;
 #end
 
 /** Converts to a Float; every integer with |value| < 2^53 is exact. */
-inline function toFloat(value:Int64):Float
+@:noGc inline function toFloat(value:Int64):Float
 	return value.toFloat();
 
 /** `value`, sign-extended. */
-@:hlNative("haxeon_runtime", "__int64_of_int")
+@:hlNative("haxeon_runtime", "__int64_of_int") @:noGc
 extern function ofInt(value:Int):Int64;
 
 /** `value` truncated toward zero. A value outside the range, or NaN, gives an unspecified result. */
-inline function fromFloat(value:Float):Int64
+@:noGc inline function fromFloat(value:Float):Int64
 	return std.builtin.FloatMethods.truncateToInt64(value);
 
 /** The integer whose high 32 bits are `high` and low 32 bits are `low`. */
-@:hlNative("haxeon_runtime", "__int64_make")
+@:hlNative("haxeon_runtime", "__int64_make") @:noGc
 extern function make(high:Int, low:Int):Int64;
 
 /** The low 32 bits of `value`, as an `Int`: `value` itself when it fits. */
-inline function toInt(value:Int64):Int
+@:noGc inline function toInt(value:Int64):Int
 	return value.toInt();
 
 /** `left + right`, wrapping on overflow. */
-@:hlNative("haxeon_runtime", "__int64_add")
+@:hlNative("haxeon_runtime", "__int64_add") @:noGc
 extern function add(left:Int64, right:Int64):Int64;
 
 /** `left - right`, wrapping on overflow. */
-@:hlNative("haxeon_runtime", "__int64_sub")
+@:hlNative("haxeon_runtime", "__int64_sub") @:noGc
 extern function sub(left:Int64, right:Int64):Int64;
 
 /** `-value`; the minimum stays the minimum. */
-@:hlNative("haxeon_runtime", "__int64_neg")
+@:hlNative("haxeon_runtime", "__int64_neg") @:noGc
 extern function neg(value:Int64):Int64;
 
 /** `left * right`, wrapping on overflow. */
-@:hlNative("haxeon_runtime", "__int64_mul")
+@:hlNative("haxeon_runtime", "__int64_mul") @:noGc
 extern function mul(left:Int64, right:Int64):Int64;
 
 /** Truncating division, as Haxe's: dividing by zero throws; the minimum divided by -1 wraps to the minimum. */
-@:hlNative("haxeon_runtime", "__int64_div")
+@:hlNative("haxeon_runtime", "__int64_div") @:noGc
 extern function div(dividend:Int64, divisor:Int64):Int64;
 
 /** The remainder of `div`, with the dividend's sign. */
-@:hlNative("haxeon_runtime", "__int64_mod")
+@:hlNative("haxeon_runtime", "__int64_mod") @:noGc
 extern function mod(dividend:Int64, divisor:Int64):Int64;
 
 /** The bitwise and of `left` and `right`. */
-@:hlNative("haxeon_runtime", "__int64_and")
+@:hlNative("haxeon_runtime", "__int64_and") @:noGc
 extern function and(left:Int64, right:Int64):Int64;
 
 /** The bitwise or of `left` and `right`. */
-@:hlNative("haxeon_runtime", "__int64_or")
+@:hlNative("haxeon_runtime", "__int64_or") @:noGc
 extern function or(left:Int64, right:Int64):Int64;
 
 /** The bitwise exclusive or of `left` and `right`. */
-@:hlNative("haxeon_runtime", "__int64_xor")
+@:hlNative("haxeon_runtime", "__int64_xor") @:noGc
 extern function xor(left:Int64, right:Int64):Int64;
 
 /** `value` shifted left by `shift` bits; 0 for a shift outside 0 to 63. */
-@:hlNative("haxeon_runtime", "__int64_shl")
+@:hlNative("haxeon_runtime", "__int64_shl") @:noGc
 extern function shl(value:Int64, shift:Int):Int64;
 
 /** `value` shifted right by `shift` bits, keeping its sign; 0 or -1 for a shift outside 0 to 63. */
-@:hlNative("haxeon_runtime", "__int64_shr")
+@:hlNative("haxeon_runtime", "__int64_shr") @:noGc
 extern function shr(value:Int64, shift:Int):Int64;
 
 /** `value` shifted right by `shift` bits, filling with zeros; 0 for a shift outside 0 to 63. */
-@:hlNative("haxeon_runtime", "__int64_ushr")
+@:hlNative("haxeon_runtime", "__int64_ushr") @:noGc
 extern function ushr(value:Int64, shift:Int):Int64;
 
 /** -1, 0 or 1 as `left` is less than, equal to or greater than `right`, as signed integers. */
-@:hlNative("haxeon_runtime", "__int64_compare")
+@:hlNative("haxeon_runtime", "__int64_compare") @:noGc
 extern function compare(left:Int64, right:Int64):Int;
 
 /** -1, 0 or 1 as `left` is less than, equal to or greater than `right`, as unsigned integers. */
-@:hlNative("haxeon_runtime", "__int64_unsigned_compare")
+@:hlNative("haxeon_runtime", "__int64_unsigned_compare") @:noGc
 extern function ucompare(left:Int64, right:Int64):Int;

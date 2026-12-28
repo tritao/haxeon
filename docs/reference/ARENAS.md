@@ -98,6 +98,13 @@ field; `alloc`'s `T:Portable` bound reports it at the allocation. A struct with 
 `restore` already ended. An arena is `Disposable`, so `scoped var arena = new Arena()` disposes of it at the end of the
 scope. Using a disposed arena throws.
 
+## In a `@:noGc` function
+
+`alloc*` adds a chunk when none has room, which allocates on the collector's heap whatever the chunk's size, so a
+[`@:noGc`](../design/NO_GC_ISLANDS.md) function cannot call it. `takeBytes`, `takeInts`, `takeFloats` and `take<T>` allocate from the chunks the
+arena holds, and throw when none has room; `hasRoom(byteLength)` asks first. Make the arena as large as the function needs before
+calling it. `save`, `restore` and `reset` are `@:noGc` too; `trim` and `dispose` are not.
+
 ## What a view may not do
 
 A view reads memory the arena owns, so its types are `@:borrowedView` and the compiler rejects

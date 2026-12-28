@@ -1,0 +1,162 @@
+# No-GC islands (design note)
+
+Status: designed 2026-12-28. Phase 1 has landed: the `@:noGc` mark, its checker (`E1038`,
+`src/compiler/types/analysis/NoGcIslands.hx`), the marked parts of the standard library and `Arena.take*`. Phase 2 (section 7) is a
+proposal.
+
+**Problem.** An audio callback, a render or physics tick or a parser's inner loop must not allocate on the collector's heap: one
+hidden box per sample is a collection sooner or later. Whether code allocates is not visible in it, and is lost by an edit three
+calls away.
+
+**Decision.** A function can be declared a *no-GC island*. The compiler rejects (`E1038`) each expression in it that could allocate
+on the collector's heap, and each call of a function that is not an island. The caller, the program and the library stay ordinary
+Haxeon.
+
+**Why islands, not a program without a collector.** The collector is the right default for the rest of a program: the code that
+loads a patch, builds a scene or reports an error is not hot and is simpler with it. A global mode would split the library in two
+and need ownership in every signature. An island needs neither: it borrows what its caller allocated. The same mark is what a tiny
+standalone or Wasm kernel would be made of (section 7).
+
+## 1. The mark
+
+```haxe
+@:noGc function mix(voices:Array<Voice>, out:ArenaFloats):Void { ... }
+@:noGc final class LowPass implements Filter { ... }   // all of its methods and its constructor
+@:noGc extern function fast_sin(x:Float):Float;        // a promise about C code, which nothing checks
+```
+
+It goes on a function, a method or a constructor, or on a class, struct, abstract or interface for all of its methods. A closure
+cannot have it. On an `extern` it is the author's word.
+
+It is a contract for overriding: a method that overrides or implements a `@:noGc` one must be declared so too, itself or by its
+class, since a call through the base may reach it.
+
+## 2. What is rejected
+
+| Use | Why |
+|---|---|
+| `new Class(...)` | an object |
+| An array, map or structure literal, a comprehension, `push`, `unshift`, a map write or read, other collection methods | makes or grows a container, or boxes a key |
+| String `+` and interpolation, `substring`, `charAt` and the like | a new string |
+| Conversion to or from `Dynamic`, a structure or a function type, and to an interface; a type test | boxes |
+| `Null<Int>`, `Null<Struct>` and the like, as a local, argument, result or value | boxed where the optimizer cannot split it |
+| An enum case with a payload, `Ok(x)` and `Err(e)` included | an object |
+| An enum case without one, as a value | an object the program's first use of the case makes. Matching on it is allowed |
+| A closure, or a function used as a value | see below |
+| `throw` | the exception and its stack trace |
+| `try` | 16 bytes each time it is entered: catch in the caller |
+| `async` | the state machine is on the heap |
+| A call of a function that is not `@:noGc`, or of a function value | not verified |
+| A whole struct assigned to a local inside a loop, or to a static field | boxed: section 4 |
+| `items[i].method(struct)`, or one that returns a struct | boxed: section 4 |
+
+**Closures that do not escape** are often removed by the optimizer, and then allocate nothing. That depends on inlining, so an edit
+of the callee would change it. A verified island cannot rest on it, and all closures are rejected.
+
+## 3. What is allowed
+
+- Arithmetic, comparison, control flow, loops over ranges and arrays, `switch`, `defer`, and `scoped var` when `dispose()` is `@:noGc`.
+- Structs: made, passed, returned, copied, changed. A struct's generated constructor needs no mark when its defaults are literals.
+- Fields of objects that exist, elements of arrays that exist, `Bytes` reads and writes. Matching an enum value and reading its payload.
+- String literals, `==` and `length`.
+- Calls of `@:noGc` functions, generic ones included: they are checked as written and again for each specialization.
+
+**Failing.** The body of a `@:noReturn @:noGc` function is not checked: it is how an island gives up.
+
+```haxe
+@:noReturn @:noGc function badRate(rate:Int):Void
+	throw Exception('no such rate: $rate');
+```
+
+It allocates its message, but the island has ended by then. An index out of bounds, a null access and a division by zero are the same: they
+leave the island and allocate the exception. An island that runs to its end allocates nothing.
+
+**Library marks.** `Math` but `random`; the arithmetic methods of `Int`, `Float` and `Int64`; `Bytes` reads, writes, `fill`, `blit` and
+`compare`; `MappedView` reads and `copyTo`; the arena's views but `toBytes`; and `Arena.save`, `restore`, `reset`, `usedBytes`,
+`capacityBytes` and `isDisposed`. `MappedView.slice` is not marked: its count is a `Null<Int>`.
+
+**Arenas.** `Arena.alloc*` is not marked, because it adds a chunk when none has room, and that allocates on the collector's heap at every
+size:
+
+| Chunk | Its memory | On the collector's heap |
+|---|---|---|
+| 64 KiB or more, native | the system's | the `Bytes` that wraps it, the object that releases it, the growth of the arena's lists |
+| under 64 KiB, and every chunk on Wasm | the collector's | the memory too |
+
+`takeBytes`, `takeInts`, `takeFloats` and `take<T>` are `alloc*` without that: they use the chunks the arena holds, of whatever size, and throw
+when none has room. `hasRoom` asks first. The caller makes the arena large enough, outside the island.
+
+## 4. What the check does not prove
+
+The check reads the program as typed, not as optimized. Everything in section 2 is decided there and does not depend on the build. Structs are the
+exception: the optimizer keeps them out of the heap, and in a few shapes it falls back to a box. Measured, on HashLink, in
+development and release builds:
+
+- A struct local assigned whole in a loop (`sum = sum.add(v)`), a struct assigned whole to a static field, and `items[i].add(v)`: rejected, because
+  the shape can be named. Assign the fields, declare a new local in the loop, or copy the element to a local first.
+- Some mixes of a struct local's reassignment, or of several returns, with calls that were not inlined. **These are accepted, and box.** For
+  example, where `add` and `inc` are not inlined:
+
+```haxe
+@:noGc function next(a:Vec, stop:Bool):Vec {
+	if (stop) return a.add(a);
+	var v = a;
+	v.inc();
+	return v;            // 2 boxes
+}
+```
+
+- `--no-inline`, a debugging switch, boxes in more places.
+
+So an island whose structs matter is measured, as `tests/programs/no-gc-island.hx` does:
+
+```haxe
+var before = Collector.allocations();
+island();
+if (Collector.allocations() != before) ...
+```
+
+The guarantee was measured on HashLink only. On Wasm the same rules are checked, but nothing counts allocations there.
+
+## 5. Cost
+
+A function without the mark costs the lookup of its metadata; its body is not decoded. A marked one is walked once, and once more for each
+specialization. The mark is part of a function's signature and of a type's header, so an incremental build checks a caller again when a mark it
+read changes, and only then. The override check looks at classes only when some method is marked.
+
+## 6. With the other marks
+
+They are independent, and each says one thing:
+
+| | Says |
+|---|---|
+| `@:noGc` | what a *function* does: it does not allocate |
+| `@:borrowedView` | what a *value* may do: it does not outlive its memory |
+| `T:Portable` | what a *type* holds: no references, so its bytes can live anywhere |
+| `Arena` | where scratch memory comes from |
+
+An island takes its arrays, arena and mapped view as arguments, works on `Portable` structs through borrowed views, and gives the arena
+back with `defer arena.restore(mark)`.
+
+## 7. Phase 2: a program without a collector
+
+A release executable of one `@:noGc` function and a `main` that calls it, Linux x86-64, 2026-12-28:
+
+| | Bytes |
+|---|---|
+| Executable, as built (compressed debug information, no symbols) | 410,328 |
+| Stripped | 392,560 |
+| Code and data from `gc.c` in it | 174,349: 46% of the 377,762 loaded |
+| Zero-initialized memory from `gc.c` | 1,245,450 of 1,266,060 |
+
+`no-gc-island.hx`, which also uses files, arenas and exceptions, is 607,224 bytes, 558,504 stripped, with 177,985 from `gc.c`. Marking functions does
+not change these numbers. The executable's `hlc_main.c` calls `hl_global_init` and `hl_register_thread`, reads the module's image, and makes the
+runtime's own objects before `main` (20 objects, 936 bytes), so the linker keeps the collector whatever the program does.
+
+Proposals, in the order they pay:
+
+1. **An audit of the optimized code.** After the last pass, any allocation left in an island is an error. It closes section 4. It
+   belongs after optimization, so its errors would depend on the build mode, and a cached body needs its result kept with it.
+2. **`--no-gc-runtime`.** For a program whose `main` is an island: start without the collector, link a stub that stops the program on
+   any allocation, and drop `gc.c`. The upper bound is the table's: about 170 KB of file and 1.2 MB of zeroed memory. Startup's own
+   allocations, and the code that reads the module image, must go first.

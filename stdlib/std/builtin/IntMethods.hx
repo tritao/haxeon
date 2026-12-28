@@ -47,25 +47,29 @@ class IntMethods {
 	}
 
 	/** `value.abs()`: `value` without its sign. */
-	@:pure public static inline function abs(value:Int):Int
+	@:pure @:noGc public static inline function abs(value:Int):Int
 		return value < 0 ? -value : value;
 
 	/** `value.min(other)`: the smaller of the two. */
-	@:pure public static inline function min(value:Int, other:Int):Int
+	@:pure @:noGc public static inline function min(value:Int, other:Int):Int
 		return value < other ? value : other;
 
 	/** `value.max(other)`: the larger of the two. */
-	@:pure public static inline function max(value:Int, other:Int):Int
+	@:pure @:noGc public static inline function max(value:Int, other:Int):Int
 		return value > other ? value : other;
 
 	/** `value.clamp(low, high)`: `value` brought within `low` and `high`; `low` above `high` is a misuse: it throws. */
-	@:pure public static function clamp(value:Int, low:Int, high:Int):Int {
+	@:pure @:noGc public static function clamp(value:Int, low:Int, high:Int):Int {
 		if (low > high)
-			throw Exception('the low bound $low is above the high bound $high');
+			reversedBounds(low, high);
 		return value < low ? low : value > high ? high : value;
 	}
 
 	/** `value.sign()`: -1, 0 or 1, as `value` is below, at or above zero. */
-	@:pure public static inline function sign(value:Int):Int
+	@:pure @:noGc public static inline function sign(value:Int):Int
 		return value < 0 ? -1 : value > 0 ? 1 : 0;
 }
+
+@:noReturn @:noGc
+internal function reversedBounds(low:Int, high:Int):Void
+	throw Exception('the low bound $low is above the high bound $high');
