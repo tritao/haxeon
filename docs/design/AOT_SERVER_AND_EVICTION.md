@@ -141,3 +141,63 @@ today's, so no single cut gets there. By what each could give:
 
 A body edit under 10 ms starts from a no-op of about 6 and an edit of 27 at best. The edit allocates 21 MB for one changed function, so
 the way there is less work over the whole program per build, which perf-guard's edit-scaling slope measures.
+
+## Wave 80 results: compact IR and reuse records
+
+Measured 2026-12-28 against `7b038428e1`, with the programs above. No persisted format changed.
+
+- **Live data after a cold build is 13% lower**: 295.2 → 258.3 MB on the 1000 units, 1065.4 → 927.7 on the self-compile. The 30%
+  aimed at was not reached, nor for the largest row, the IR stage memos (25 and 28%).
+- **Resident memory fell with it**, by 34 to 43 MB on the 1000 units and 131 to 159 on the self-compile.
+- **Edit latency did not change** beyond the noise.
+
+| released, in order | 1000 units, MB | self-compile, MB |
+|---|---|---|
+| **live after the cold build** | **295.2 → 258.3** | **1065.4 → 927.7** |
+| compile result, typed program, source texts, session records | 3.5 → 3.5 | 13.0 → 12.9 |
+| syntax trees, tokens, canonical declarations | 21.1 → 21.0 | 40.7 → 40.7 |
+| generated IR and objects | 4.8 → 3.9 | 12.1 → 10.1 |
+| **IR stage memos** | **71.0 → 53.6** | **297.2 → 214.3** |
+| HashLink functions, assembler and sections | 7.7 → 7.7 | 55.4 → 52.4 |
+| function map, declaration facts and owners | 19.4 → 18.9 | 57.0 → 56.0 |
+| other query kinds | 37.7 → 36.3 | 131.6 → 128.2 |
+| session scope | 3.0 → 2.3 | 8.9 → 7.4 |
+| the rest of the session | 103.4 → 87.4 | 360.1 → 316.7 |
+| the process without a session | 23.7 → 23.7 | 89.0 → 89.0 |
+
+| MB | 1000 units, AOT | 1000 units, VM | self-compile, AOT | self-compile, VM |
+|---|---|---|---|---|
+| RSS after the cold build | 394 → 353 | 456 → 422 | 1254 → 1124 | 1300 → 1166 |
+| RSS after body edits | 416 → 374 | 479 → 442 | 1317 → 1181 | 1368 → 1215 |
+| RSS after signature edits | 400 → 358 | 462 → 427 | 1307 → 1164 | 1366 → 1207 |
+| RSS after the idle pause | 418 → 379 | | | |
+| cold peak | 574 → 553 | 632 → 626 | 2173 → 2134 | 2241 → 2186 |
+| allocated by a cold build | 1200 → 1196 | 1198 → 1193 | 5786 → 5766 | 5779 → 5756 |
+
+| median, ms | 1000 units, AOT | 1000 units, VM | self-compile, AOT | self-compile, VM |
+|---|---|---|---|---|
+| body edit | 25.1 → 24.9 | 27.1 → 28.4 | 98 → 97 | 107 → 104 |
+| signature edit | 328 → 325 | 412 → 411 | 3424 → 3399 | 4058 → 4020 |
+
+Latencies come from the two servers side by side with their edits alternating, on a quiet machine; the server against itself varies by
+as much. Separate runs under load had hidden an 18% slower signature edit in an earlier version of this work.
+
+What changed:
+
+- **The forms of a function are packed together** (`IrPackedBody.packAll`): one stage's is mostly the one before, so they share an LZ4
+  block and one text of names.
+- **Query columns take the bytes their values need** (`NarrowColumn`), 1 to 3 per entry between builds, read in place by one masked load.
+- **Facts are found through one flat index of ids** (`IrStageFacts`), and summaries keep their contributions in one pool
+  (`QuerySummary`).
+- **Lowered functions are packed between builds** (`HashLinkBackendSession.packLowered`), not while an edit waits: 4 to 5% of a signature
+  edit, which pays for reading the packed forms. A build that follows at once waits for it.
+
+A group holds at most 4096 words. At 32768, with small functions sharing groups, live data was 249.4 and 867.3 MB, but a signature edit
+reads most forms of the large functions once each, and every read expanded the whole group: that was the 18%.
+
+perf-guard: server live data is 13% below its baseline, and every allocation metric is within tolerance. Two language-server metrics fail.
+`lsp_ui_warm_check_ms` fails alike on `7b038428e1` (275 ms against 120). `lsp_ui_lsp_steady_rss_bytes` is at its limit (222.3 MB against
+222.2; 213 to 221 before): with one JIT thread the process starts 0.4 MB larger, and the rest is what the threads' heaps leave behind.
+
+What is left is mostly outside the stage memos: HashLink's linked section index (11.5 and 57.5 MB), object inputs (9.3 and 15.9), the
+parallel-safety closures (20.6 on the self-compile), syntax and declaration facts.
