@@ -8,6 +8,7 @@ import compiler.ir.passes.cleanup.IrWholeProgramNullFold.IrNullFoldBuild;
 import compiler.ir.pipeline.IrFunctionPass.IrStageRequest;
 import compiler.ir.reuse.IrWalkMemo.IrMethodDependency;
 import compiler.ir.reuse.IrWalkMemo.IrProviderDependency;
+import compiler.query.NarrowColumn;
 import compiler.query.WrittenQueryKind;
 
 /**
@@ -245,23 +246,25 @@ class IrStageMemos {
 		var made = madeToPack;
 		leaveEnded(made);
 		endedWith = [];
-		var count = made.length;
-		if (count > 0) {
-			var forms:Array<Null<compiler.ir.IrPackedBody>> = [];
-			forms.resize(count);
-			compiler.core.Parallel.forEachWith(count,
-				count < compiler.ir.pipeline.IrFunctionStages.PARALLEL_MIN_FUNCTIONS ? 1
-				: compiler.ir.pipeline.IrFunctionStages.irThreads(),
-				() -> new portable.Lz4Scratch(), (index, scratch) -> forms[index] = made[index].packedForm(scratch));
-			for (index in 0...count)
+		var bodies:Array<Null<compiler.ir.IrBody>> = [], keys:Array<Int> = [];
+		for (fn in made) {
+			bodies.push(fn.bodyToPack());
+			keys.push(fn.symbol.functionKey());
+		}
+		inlineQueries.addToPack(bodies, keys);
+		if (bodies.length > 0) {
+			var forms = compiler.ir.IrPackedBody.packAll(bodies, keys,
+				bodies.length < compiler.ir.pipeline.IrFunctionStages.PARALLEL_MIN_FUNCTIONS ? 1
+				: compiler.ir.pipeline.IrFunctionStages.irThreads());
+			for (index in 0...made.length)
 				made[index].holdPacked(forms[index]);
+			inlineQueries.holdPacked(forms, made.length);
 			made.truncate(0);
 		}
 		for (fn in unpacked)
 			fn.holdPacked(null);
 		unpacked.truncate(0);
 		packQueued = null;
-		inlineQueries.pack();
 	}
 
 	/** Releases build-local scratch buffers between requests so scratch retains 0 bytes. */
@@ -270,6 +273,15 @@ class IrStageMemos {
 		runSlots.truncate(0);
 		runSummaries.truncate(0);
 		packQueued = null;
+		for (stage in queries)
+			stage.narrow();
+		for (summary in summaries)
+			summary.narrow();
+		stageRuns.kind.eachValue(run -> {
+			var slots = run.lastSlots;
+			if (slots != null)
+				slots.narrow();
+		});
 		inlineQueries.releaseScratch();
 	}
 
@@ -1059,13 +1071,13 @@ class IrStageQueries {
 	public final functions:compiler.query.ComputedQueryKind<IrFunction>;
 
 	/** By slot, the version of the function the memo was made from, `FROM_NAME` for a helper made from its name; 0 for none. */
-	var inputs:Array<Int> = [];
+	var inputs = new NarrowColumn();
 
 	/** By slot, the stage's summary of the function the memo was made from, when it is not 0. */
-	var summaries:Array<Int> = [];
+	var summaries = new NarrowColumn();
 
 	/** By slot, whether the rewrite asked for helpers, which `requests` holds. */
-	var asks:Array<Int> = [];
+	var asks = new NarrowColumn();
 
 	var requests:Map<Int, Array<IrStageRequest>> = [];
 
@@ -1084,14 +1096,14 @@ class IrStageQueries {
 	 * function by its name's number, plus one (`partKey`); and by key, the name's number. A kind the stages share, of the few
 	 * functions each derives or adds (`sharedKey`), keeps a part's keys in a map, not in an array as long as the names.
 	 */
-	final parts:SymbolMap<Array<Int>> = new SymbolMap();
+	final parts:SymbolMap<NarrowColumn> = new SymbolMap();
 
 	final sharedParts:SymbolMap<Map<Int, Int>> = new SymbolMap();
 
 	/** 1-entry cache for `readKey` on parted stages (`value-array-rewrite`, `value-array-scalar`). */
 	var lastPartName:Null<String> = null;
 
-	var lastPartKeys:Null<Array<Int>> = null;
+	var lastPartKeys:Null<NarrowColumn> = null;
 
 	final functionsByKey:Array<Int> = [];
 	final partNamesByKey:Array<String> = [];
@@ -1228,30 +1240,29 @@ class IrStageQueries {
 	}
 
 	/** The keys of the functions of part `name` (`partKey`). */
-	public function part(name:String):Array<Int> {
+	public function part(name:String):NarrowColumn {
 		if (!parted)
 			throw new compiler.core.InternalError('stage "${functions.kindName}" is not marked parted');
 		var id = SymbolTable.intern(name), known = parts.get(id);
 		if (known == null) {
-			known = [];
+			known = new NarrowColumn();
 			var named = compiler.ir.IrSymbol.functionKeysGiven();
-			if (named > 0)
-				compiler.query.QueryKind.QueryRead.extend(known, named + (named >> 4));
+			known.extend(named + (named >> 4));
 			parts.set(id, known);
 		}
 		return known;
 	}
 
 	/** The key of the function whose name's number is `named` in the part `name`, whose keys are `keys` (`part`). */
-	public inline function partKey(name:String, keys:Array<Int>, named:Int):Int
+	public inline function partKey(name:String, keys:NarrowColumn, named:Int):Int
 		return named < keys.length && keys[named] != 0 ? keys[named] - 1 : givePartKey(name, keys, named);
 
-	function givePartKey(name:String, keys:Array<Int>, named:Int):Int {
+	function givePartKey(name:String, keys:NarrowColumn, named:Int):Int {
 		var key = functionsByKey.length;
 		functionsByKey.push(named);
 		partNamesByKey.push(name);
 		if (named >= keys.length)
-			compiler.query.QueryKind.QueryRead.extend(keys, named + 1 + (named >> 1));
+			keys.extend(named + 1 + (named >> 1));
 		keys[named] = key + 1;
 		return key;
 	}
@@ -1282,7 +1293,7 @@ class IrStageQueries {
 	}
 
 	/** Whether `fn` is what the stage's memo holds for its name in the part whose keys are `keys` (`part`), or with no part. */
-	public function keeps(keys:Null<Array<Int>>, fn:IrFunction):Bool {
+	public function keeps(keys:Null<NarrowColumn>, fn:IrFunction):Bool {
 		var named = fn.symbol.functionKey(), key = keys == null ? named : named < keys.length ? keys[named] - 1 : -1;
 		return key >= 0 && functions.kept(key) == fn;
 	}
@@ -1313,19 +1324,19 @@ class IrStageQueries {
 	/** Records that the memo in `slot` was made from the input of version `input`, summarized as `summary`, asking for `asked`. */
 	public function made(slot:Int, input:Int, summary:Int, asked:Null<Array<IrStageRequest>>):Void {
 		if (slot >= inputs.length)
-			compiler.query.QueryKind.QueryRead.extend(inputs, functions.capacity());
+			inputs.extend(functions.capacity());
 		inputs[slot] = input;
 		if (summary != 0) {
 			hasSummaries = true;
 			if (slot >= summaries.length)
-				compiler.query.QueryKind.QueryRead.extend(summaries, functions.capacity());
+				summaries.extend(functions.capacity());
 			summaries[slot] = summary;
 		} else if (slot < summaries.length)
 			summaries[slot] = 0;
 		if (asked != null) {
 			hasRequests = true;
 			if (slot >= asks.length)
-				compiler.query.QueryKind.QueryRead.extend(asks, functions.capacity());
+				asks.extend(functions.capacity());
 			asks[slot] = 1;
 			requests.set(slot, asked);
 		} else if (slot < asks.length && asks[slot] != 0) {
@@ -1471,6 +1482,16 @@ class IrStageQueries {
 		return false;
 	}
 
+	/** Holds the columns in as few bytes as their values fit, between builds. */
+	public function narrow():Void {
+		inputs.narrowTo(IrFunction.versionsGiven());
+		summaries.narrow();
+		asks.narrow();
+		visits.narrow();
+		for (keys in parts)
+			keys.narrow();
+	}
+
 	/** Clears slot metadata (`inputs`, `summaries`, `asks`, `requests`) for slots dropped by `sweep()` or rollback. */
 	public function pruneDroppedSlots():Void {
 		var limit = inputs.length;
@@ -1505,11 +1526,11 @@ class IrStageQueries {
 	/** Lets go of every memo (`IrStageMemos.clear`). */
 	public function clear():Void {
 		functions.clear();
-		inputs = [];
-		summaries = [];
+		inputs = new NarrowColumn();
+		summaries = new NarrowColumn();
 		hasSummaries = false;
 		visits.clear();
-		asks = [];
+		asks = new NarrowColumn();
 		requests = [];
 		hasRequests = false;
 		parts.clear();
@@ -1546,7 +1567,7 @@ class IrStageRunState {
 	public var lastInput:Null<Array<IrFunction>> = null;
 	public var lastBaseline:Null<Array<IrFunction>> = null;
 	public var lastOutput:Null<Array<IrFunction>> = null;
-	public var lastSlots:Null<Array<Int>> = null;
+	public var lastSlots:Null<NarrowColumn> = null;
 	public var lastSummaries:Null<Array<Int>> = null;
 	public var lastRequestIndices:Null<Array<Int>> = null;
 	public var lastRunRevision:Int = 0;
@@ -1603,9 +1624,9 @@ class IrContributionSummary<T> {
 	 * contributors. A version names one function object, so the functions themselves are not held: a step that answers from a
 	 * cache collects nothing, and would keep every function an edit replaced since.
 	 */
-	var lastKeys:Null<Array<Int>> = null;
+	var lastKeys:Null<NarrowColumn> = null;
 
-	var lastVersions:Array<Int> = [];
+	var lastVersions = new NarrowColumn();
 
 	/** The stage run (`IrStageRun.number`) whose functions `lastKeys`/`lastVersions` hold, or 0. */
 	var lastRun = 0;
@@ -1715,8 +1736,15 @@ class IrContributionSummary<T> {
 			summary.contribute(database, key, keysOf(read(fn), text), fn.version);
 		}
 		summary.close(database);
-		lastKeys = [for (fn in functions) fn.symbol.functionKey()];
-		lastVersions = [for (fn in functions) fn.version];
+		var keysNow = new NarrowColumn(), versions = new NarrowColumn();
+		keysNow.reserve(count);
+		versions.reserve(count);
+		for (fn in functions) {
+			keysNow.push(fn.symbol.functionKey());
+			versions.push(fn.version);
+		}
+		lastKeys = keysNow;
+		lastVersions = versions;
 		lastRun = run == null ? 0 : run.number;
 		return [for (key in summary.keys(database)) items[key]];
 	}
@@ -1734,6 +1762,15 @@ class IrContributionSummary<T> {
 		// The versions by place are the last collection's: one the function goes back to would read as unchanged.
 		lastKeys = null;
 		lastRun = 0;
+	}
+
+	/** Holds what was last collected in as few bytes as it fits, between builds. */
+	public function narrow():Void {
+		var last = lastKeys, versions = IrFunction.versionsGiven();
+		if (last != null)
+			last.narrow();
+		lastVersions.narrowTo(versions);
+		keys.narrowFrom(versions);
 	}
 
 	/** The revision at which an item last joined or left those some function names. */

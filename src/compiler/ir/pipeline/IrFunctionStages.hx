@@ -11,6 +11,7 @@ import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrStageMemos.IrStageQueries;
 import compiler.ir.reuse.IrWalkTables;
+import compiler.query.NarrowColumn;
 
 /**
  * End-to-end change summary flowing continuously from the frontend through `IrPipeline.assembly`,
@@ -837,7 +838,7 @@ class IrFunctionStages {
 					splicedRemovedFn = origPrevOutput != null && removeAt < origPrevOutput.length
 						? origPrevOutput[removeAt] : null;
 					prevInput.splice(removeAt, 1);
-					prevSlots.splice(removeAt, 1);
+					prevSlots.removeAt(removeAt);
 					if (prevSummaries != null)
 						prevSummaries.splice(removeAt, 1);
 					if (prevBaseline != null)
@@ -932,7 +933,7 @@ class IrFunctionStages {
 					}
 					if (!dupOld && addedList.length <= maxStructDirty) {
 						var alignedInput:Array<IrFunction> = [],
-							alignedSlots:Array<Int> = [],
+							alignedSlots = new NarrowColumn(),
 							alignedSummaries:Null<Array<Int>> = hasSummary ? [] : null,
 							alignedBaseline:Null<Array<IrFunction>> = prevBaseline != null ? [] : null;
 						alignedInput.reserve(count);
@@ -1649,7 +1650,8 @@ class IrFunctionStages {
 				prevOutputSnapshot.insert(splicedRemoveAt, splicedRemovedFn);
 		}
 		if (part == null && !checks) {
-			var cachedSlots:Array<Int> = [];
+			var cachedSlots = new NarrowColumn();
+			cachedSlots.reserve(count + 16);
 			cachedSlots.resize(count);
 			var reqIndices:Null<Array<Int>> = stage.hasRequests ? [] : null;
 			for (index in 0...count) {
@@ -1667,7 +1669,7 @@ class IrFunctionStages {
 			copies += output == null ? count : 2 * count;
 			runState.lastInput = copyWithHeadroom(functions);
 			runState.lastBaseline = output == null ? null : copyWithHeadroom(output);
-			runState.lastSlots = copyWithHeadroom(cachedSlots);
+			runState.lastSlots = cachedSlots;
 			runState.lastSummaries = hasSummary ? sliceWithHeadroom(summaries, count) : null;
 			runState.lastRequestIndices = reqIndices;
 			runState.lastRun = runNumber;

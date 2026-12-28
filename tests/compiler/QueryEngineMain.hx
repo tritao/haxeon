@@ -647,8 +647,9 @@ class QueryEngineMain {
 		given.push(3);
 		counted.open(checked);
 		counted.contribute(checked, 0, given);
-		expect(throwsInternal(() -> counted.close(checked)),
-			"check mode counts again and finds a contribution changed after it was given");
+		counted.close(checked);
+		expect(counted.replaced == 2 && counted.has(checked, 3),
+			"a contribution is copied: its array changed and given again is another, which check mode counts right");
 	}
 
 	/**

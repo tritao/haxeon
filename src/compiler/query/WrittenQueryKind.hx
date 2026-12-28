@@ -76,7 +76,7 @@ class WrittenQueryKind<V> extends QueryKindBase {
 	 * By key, the revision its value was last written, removed or undone at, 0 for none since the kind was made or loaded: what a
 	 * store's next segment writes. A load restores what the store holds, so it writes nothing here.
 	 */
-	var writtenAt:Array<Int> = [];
+	var writtenAt = new NarrowColumn();
 
 	/**
 	 * Writes the kind to a store, its keys named by `identity` and its values written by `write` and read back by `read`, given the
@@ -100,6 +100,12 @@ class WrittenQueryKind<V> extends QueryKindBase {
 		ensureLoaded();
 		return key < values.length ? values[key] : null;
 	}
+
+	/** Gives `visit` every value the kind holds, for work between builds that leaves each the same to its readers. */
+	public function eachValue(visit:(V) -> Void):Void
+		for (value in values)
+			if (value != null)
+				visit(value);
 
 	/** Sets `key`'s value, or removes it (null), in the transaction of the build in progress. */
 	public function write(key:Int, value:Null<V>):Void {
@@ -150,7 +156,7 @@ class WrittenQueryKind<V> extends QueryKindBase {
 	/** Drops every value and what undoes them, for a compile that keeps no session: the values would stay alive. */
 	public function clear():Void {
 		cancelPendingLoad();
-		writtenAt = [];
+		writtenAt = new NarrowColumn();
 		values = [];
 		undoCommits = [];
 		undoKeys = [];
@@ -289,7 +295,7 @@ class WrittenQueryKind<V> extends QueryKindBase {
 			persists: persists(),
 			entries: values.length,
 			liveEntries: live,
-			estimatedBytes: values.length * 8 + writtenAt.length * 4,
+			estimatedBytes: values.length * 8 + writtenAt.bytes(),
 			historyBytes: history,
 			scratchBytes: recordedScratchBytes()
 		};

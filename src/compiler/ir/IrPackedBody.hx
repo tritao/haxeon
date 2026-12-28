@@ -11,6 +11,12 @@ import haxe.io.Bytes;
  * differ by little and compress to a fraction of their words. A read decodes a new body each time and keeps nothing, so readers on
  * several threads share no state. Each decode carries the number a query store gave the body (`IrBody.storeNumber`): the store
  * then writes a packed body once, and holds none of its decodes.
+ *
+ * What the stages made of one function differs little from one stage to the next, so the forms a build made of a function are
+ * packed together (`packAll`): their blocks one after the other in one LZ4 block, each form after the first mostly a match of the
+ * one before. A form holds the bytes its group shares and where its own words lie in them; a decode expands the whole group into
+ * a buffer of its thread, which the next form of the group read there takes its words from. Their names are packed apart, together
+ * too (`IrPackedStrings`): most readers of a form ask for none.
  */
 @:allow(compiler.ir.IrBody)
 class IrPackedBody implements IrBodySource {
@@ -22,47 +28,71 @@ class IrPackedBody implements IrBodySource {
 	static inline final FLAG_VALUE0_NAMED = 32;
 	static inline final STRING_FLAGS_MASK = FLAG_HAS_STRINGS | FLAG_HAS_VALUE_NAMES | FLAG_HAS_BINDINGS
 		| FLAG_VALUE0_IS_THIS | FLAG_VALUE0_NAMED;
+	static inline final FLAG_INLINE_HINT = 64;
+	static inline final FLAG_EDITED = 128;
+
+	/** Where `flags` holds the body's `IrRetention`, in 4 bits, and above it how many words `columns` holds expanded. */
+	static inline final RETENTION_SHIFT = 8;
+
+	static inline final RETENTION_MASK = 0xF;
+
+	static inline final GROUP_WORDS_SHIFT = 12;
+
+	/** The words from which a body stays as it is: more than `flags` can count. */
+	static inline final MOST_WORDS = 1 << 20;
+
+	/**
+	 * The most words the forms packed together lay out before another group is started. A signature edit reads most forms of the large
+	 * functions once each, and a decode of one form expands them all: at 32768 words those edits took 2 to 4% longer.
+	 */
+	static inline final GROUP_WORDS = 4096;
 
 	@:processWide("per-thread 2-slot decode cache and LZ4 scratch buffers for packed IR string pools")
 	static final decodeCache = new sys.thread.Tls<Null<IrPackedStringCache>>();
 
+	@:processWide("the columns of a form until its group is packed")
+	static final NO_COLUMNS = Bytes.alloc(0);
+
 	final name:String;
 	final kind:IrFunctionKind;
 	final result:Int;
-	final inlineHint:Bool;
-	final retention:IrRetention;
 	final nonNullMask:Int;
-	final edited:Bool;
-	final edits:Int;
 	final opcodeSet0:Int;
 	final opcodeSet1:Int;
 	final opcodeSet2:Int;
 	final numBlocks:Int;
-	final rowDataLength:Int;
 	final operandPoolLength:Int;
 	final intsLength:Int;
 	final blocksLength:Int;
 	final valuesLength:Int;
 	final argumentIdsLength:Int;
 	final bindingsLength:Int;
-	final opcodesLength:Int;
 
-	final floats:Array<Float>;
-	final wideRanges:Array<Int>;
+	/** How many rows the body has: as many opcodes, and `IrBody.ROW_STRIDE` words of row data for each. */
+	final rows:Int;
+
+	/** The pools of floats and of overflow operand ranges, null when the body has neither, as nearly every body. */
+	final pools:Null<IrPackedPools>;
 
 	/**
-	 * `strings`, sparse `valueNames`, `bindingIdentities`, and `bindingNames` packed into one pointer-free UTF-8 blob
-	 * (LZ4-compressed when `packedStringsSize > 0`), or null when all four pools are empty. Indexed lazily on demand into
-	 * a per-thread 2-slot cache so passes that never read names allocate nothing and equality checks allocate zero `String`s.
+	 * `strings`, sparse `valueNames`, `bindingIdentities`, and `bindingNames` as one run of UTF-8 text at `stringsAt` in the text of
+	 * the forms packed together, or null when all four pools are empty. Indexed lazily on demand into a per-thread 2-slot cache so
+	 * passes that never read names allocate nothing and equality checks allocate zero `String`s.
 	 */
-	final packedStrings:Null<Bytes>;
+	var strings:Null<IrPackedStrings>;
 
-	final packedStringsSize:Int;
+	/**
+	 * The blocks of the forms packed together as `predict` rewrote them, one after the other, LZ4-compressed when
+	 * `FLAG_COMPRESSED_COLUMNS` is set in `flags`: the same object in each of the forms.
+	 */
+	var columns:Bytes;
 
-	/** The block as `predict` rewrote it, LZ4-compressed when `FLAG_COMPRESSED_COLUMNS` is set in `flags`. */
-	final columns:Bytes;
+	var stringsAt = 0;
 
-	final flags:Int;
+	/** The word in `columns` the body's own start at. */
+	var firstWord = 0;
+
+	var flags:Int;
 
 	/** `IrBody.storeEpoch` and `IrBody.storeNumber` of the body packed, or as the store's table noted them since (`numberedIn`). */
 	var storeEpoch:Int;
@@ -73,61 +103,157 @@ class IrPackedBody implements IrBodySource {
 	 * `body` packed, or null when it is not a body a packed form can stand for: one not frozen, or whose block another body lends
 	 * it, or with room past its columns or aliases left, which only a body being edited has.
 	 */
-	public static function of(body:IrBody, scratch:portable.Lz4Scratch):Null<IrPackedBody>
-		return (!body.frozen || body.released || body.lender != null || body.draftOf != null || body.aliases != null
-			|| body.hasRoom()) ? null : new IrPackedBody(body, scratch);
+	public static function of(body:IrBody, scratch:portable.Lz4Scratch):Null<IrPackedBody> {
+		if (!packable(body))
+			return null;
+		var forms:Array<Null<IrPackedBody>> = [null];
+		packGroup([body], [0], 0, 1, forms, scratch);
+		return forms[0];
+	}
+
+	static function packable(body:IrBody):Bool
+		return body.length < MOST_WORDS && body.frozen && !body.released && body.lender == null && body.draftOf == null
+			&& body.aliases == null
+			&& !body.hasRoom();
+
+	/**
+	 * The packed form of each of `bodies`, null for one that has none (`of`), those with the same key in `keys` (the function they
+	 * are forms of) packed together, on `threads` threads. The bodies are only read.
+	 */
+	public static function packAll(bodies:Array<Null<IrBody>>, keys:Array<Int>,
+			threads:Int):Array<Null<IrPackedBody>> {
+		var forms:Array<Null<IrPackedBody>> = [],
+			order:Array<Int> = [],
+			present:Array<IrBody> = [],
+			places:Array<Int> = [];
+		forms.resize(bodies.length);
+		// The bodies by key, each key's in the order they came: a chain of places by key, walked from its first.
+		var firsts = new haxe.ds.IntMap<Int>(),
+			lasts = new haxe.ds.IntMap<Int>(),
+			next:Array<Int> = [],
+			heads:Array<Int> = [];
+		for (index in 0...bodies.length) {
+			var body = bodies[index];
+			if (body == null || !packable(body))
+				continue;
+			var place = present.length, key = keys[index], last = lasts.get(key);
+			present.push(body);
+			places.push(index);
+			next.push(-1);
+			if (last == null) {
+				firsts.set(key, place);
+				heads.push(place);
+			} else
+				next[last] = place;
+			lasts.set(key, place);
+		}
+		var starts:Array<Int> = [];
+		for (head in heads) {
+			var place = head, words = 0;
+			starts.push(order.length);
+			while (place >= 0) {
+				var length = present[place].length;
+				if (words > 0 && words + length > GROUP_WORDS) {
+					starts.push(order.length);
+					words = 0;
+				}
+				words += length;
+				order.push(place);
+				place = next[place];
+			}
+		}
+		var made:Array<Null<IrPackedBody>> = [];
+		made.resize(present.length);
+		compiler.core.Parallel.forEachWith(starts.length, threads, () -> new portable.Lz4Scratch(),
+			(group, scratch) -> packGroup(present, order, starts[group],
+			group + 1 < starts.length ? starts[group + 1] : order.length, made, scratch));
+		for (place in 0...made.length)
+			forms[places[place]] = made[place];
+		return forms;
+	}
+
+	/** Packs the bodies `order` names from `start` to `end` together, each form at its body's place in `forms`. */
+	static function packGroup(bodies:Array<IrBody>, order:Array<Int>, start:Int, end:Int,
+			forms:Array<Null<IrPackedBody>>, scratch:portable.Lz4Scratch):Void {
+		var words = 0, before:Null<IrPackedBody> = null, group:Array<IrPackedBody> = [], text = new IrPackedText();
+		for (index in start...end) {
+			var body = bodies[order[index]], form = new IrPackedBody(body, before, text);
+			form.firstWord = words;
+			words += body.length;
+			forms[order[index]] = form;
+			group.push(form);
+			before = form;
+		}
+		text.pack(scratch);
+		var size = words << 2,
+			raw = scratch.raw(size),
+			transposed = scratch.extra(size),
+			at = 0;
+		for (index in start...end) {
+			var body = bodies[order[index]];
+			IrBody.copyOut(body.currentBlock(), raw, at << 2, body.length << 2);
+			predict(IrBody.blockOf(raw), at, body.opcodesLength, at + body.valuesAt, body.valuesLength);
+			portable.Lz4.transpose4(raw, at << 2, transposed, at << 2, body.length, true);
+			at += body.length;
+		}
+		var room = portable.Lz4.maxCompressedSize(size),
+			target = scratch.compressed(room),
+			made = portable.Lz4.compressInto(transposed, size, target, portable.Lz4.COMPACT);
+		var compressed = made > 0 && made < size, columns = compressed ? target.sub(0, made) : raw.sub(0, size);
+		for (form in group) {
+			form.columns = columns;
+			form.flags |= words << GROUP_WORDS_SHIFT | (compressed ? FLAG_COMPRESSED_COLUMNS : 0);
+		}
+	}
 
 	/** Releases this thread's decoded string-pool cache and LZ4 decompression scratch buffers. */
 	public static function releaseDecodeScratch():Void
 		decodeCache.value = null;
 
-	function new(body:IrBody, scratch:portable.Lz4Scratch) {
+	/**
+	 * The form of `body` but for its columns, its names put into `text`, unless they are those of `before`, the form packed before
+	 * it, or a body decoded from a form and not renamed since has them there.
+	 */
+	function new(body:IrBody, before:Null<IrPackedBody>, text:IrPackedText) {
 		name = body.name;
 		kind = body.kind;
 		result = body.result;
-		inlineHint = body.inlineHint;
-		retention = body.retention;
 		nonNullMask = body.nonNullMask;
-		edited = body.edited;
-		edits = body.edits;
 		opcodeSet0 = body.opcodeSet0;
 		opcodeSet1 = body.opcodeSet1;
 		opcodeSet2 = body.opcodeSet2;
 		numBlocks = body.numBlocks;
-		rowDataLength = body.rowDataLength;
 		operandPoolLength = body.operandPoolLength;
 		intsLength = body.intsLength;
 		blocksLength = body.blocksLength;
 		valuesLength = body.valuesLength;
 		argumentIdsLength = body.argumentIdsLength;
 		bindingsLength = body.bindingsLength;
-		opcodesLength = body.opcodesLength;
+		rows = body.opcodesLength;
+		if (body.rowDataLength != rows * IrBody.ROW_STRIDE)
+			throw new compiler.core.InternalError('IR body $name has $rows opcodes and ${body.rowDataLength} words of rows');
 		storeEpoch = body.storeEpoch;
 		storeNumber = body.storeNumber;
-		floats = body.floats;
-		wideRanges = body.wideRanges;
-		var size = body.length << 2, raw = scratch.raw(size);
-		IrBody.copyOut(body.currentBlock(), raw, size);
-		predict(IrBody.blockOf(raw), Std.int(rowDataLength / IrBody.ROW_STRIDE), body.valuesAt, valuesLength);
-		var transposed = scratch.extra(size);
-		portable.Lz4.transpose4(raw, 0, transposed, 0, body.length, true);
-		var room = portable.Lz4.maxCompressedSize(size),
-			target = scratch.compressed(room),
-			made = portable.Lz4.compressInto(transposed, size, target, portable.Lz4.COMPACT);
-		var compressed = made > 0 && made < size;
-		columns = compressed ? target.sub(0, made) : raw.sub(0, size);
-		var f = compressed ? FLAG_COMPRESSED_COLUMNS : 0;
+		pools = body.floats.length == 0 && body.wideRanges.length == 0 ? null
+			: new IrPackedPools(body.floats, body.wideRanges);
+		columns = NO_COLUMNS;
+		var kept = (body.inlineHint ? FLAG_INLINE_HINT : 0) | (body.edited ? FLAG_EDITED : 0)
+			| ((body.retention:Int) << RETENTION_SHIFT);
 		var src = body.packedPools;
 		if (src != null && canReusePackedStrings(body, src)) {
-			packedStrings = src.packedStrings;
-			packedStringsSize = src.packedStringsSize;
-			flags = f | (src.flags & STRING_FLAGS_MASK);
+			strings = src.strings;
+			stringsAt = src.stringsAt;
+			flags = kept | (src.flags & STRING_FLAGS_MASK);
 		} else {
-			var packedPool = packStrings(body.stringsForPack(), body.valueNamesForPack(),
-				body.bindingIdentitiesForPack(), body.bindingNamesForPack(), scratch);
-			packedStrings = packedPool.bytes;
-			packedStringsSize = packedPool.uncompressed;
-			flags = f | packedPool.flags;
+			var from = text.length,
+				stringFlags = writeStrings(body.stringsForPack(), body.valueNamesForPack(),
+					body.bindingIdentitiesForPack(),
+					body.bindingNamesForPack(), text);
+			strings = stringFlags == 0 ? null : text.strings;
+			stringsAt = from;
+			if (before != null && before.strings == strings && text.takeBackRepeated(before.stringsAt, from))
+				stringsAt = before.stringsAt;
+			flags = kept | stringFlags;
 		}
 	}
 
@@ -150,15 +276,29 @@ class IrPackedBody implements IrBodySource {
 		return mask;
 	}
 
+	inline function inlineHint():Bool
+		return (flags & FLAG_INLINE_HINT) != 0;
+
+	inline function retention():IrRetention
+		return flags >> RETENTION_SHIFT & RETENTION_MASK;
+
+	/** How many words `columns` holds expanded. */
+	inline function groupWords():Int
+		return flags >>> GROUP_WORDS_SHIFT;
+
 	public function body():IrBody {
-		var made = new IrBody(null, name, kind, result, inlineHint, retention, null, null, null, null, nonNullMask,
-			this);
+		var made = new IrBody(null, name, kind, result, inlineHint(), retention(), null, null, null, null,
+			nonNullMask, this);
 		made.frozen = true;
-		made.edited = edited;
-		made.edits = edits;
+		made.edited = (flags & FLAG_EDITED) != 0;
 		made.storeEpoch = storeEpoch;
 		made.storeNumber = storeNumber;
 		return made;
+	}
+
+	function floatPool():Array<Float> {
+		var held = pools;
+		return held == null ? IrBody.EMPTY_FLOATS : held.floats;
 	}
 
 	public function numberIn(epoch:Int):Int
@@ -169,15 +309,15 @@ class IrPackedBody implements IrBodySource {
 		storeNumber = number;
 	}
 
-	/** Whether `other` shares the same packed string-pool blob by reference. */
+	/** Whether `other` has its names in the same place of the same text. */
 	public inline function sharesPackedStrings(other:IrPackedBody):Bool
-		return packedStrings == other.packedStrings;
+		return strings == other.strings && stringsAt == other.stringsAt;
 
 	/** Conservative header check against a decoded body, rejecting structural mismatches without decompressing `columns`. */
 	public function matchesHeader(other:IrBody):Bool
 		return name == other.name
-			&& inlineHint == other.inlineHint
-			&& retention == other.retention
+			&& inlineHint() == other.inlineHint
+			&& retention() == other.retention
 			&& nonNullMask == other.nonNullMask
 			&& result == other.result
 			&& numBlocks == other.blockCount()
@@ -202,14 +342,76 @@ class IrPackedBody implements IrBodySource {
 		body.opcodeSet1 = opcodeSet1;
 		body.opcodeSet2 = opcodeSet2;
 		body.numBlocks = numBlocks;
-		body.wideRanges = wideRanges;
-		body.layOutFull(rowDataLength, operandPoolLength, intsLength, blocksLength, valuesLength, argumentIdsLength,
-			bindingsLength, opcodesLength);
+		if (pools != null)
+			body.wideRanges = pools.wideRanges;
+		body.layOutFull(rows * IrBody.ROW_STRIDE, operandPoolLength, intsLength, blocksLength, valuesLength,
+			argumentIdsLength, bindingsLength, rows);
 		var size = body.length << 2;
 		if (size == 0)
 			return;
-		IrBody.copyIn(body.currentBlock(), columns, (flags & FLAG_COMPRESSED_COLUMNS) != 0, size);
-		restore(body, Std.int(rowDataLength / IrBody.ROW_STRIDE));
+		var compressed = (flags & FLAG_COMPRESSED_COLUMNS) != 0;
+		if (groupWords() == body.length)
+			IrBody.copyIn(body.currentBlock(), columns, compressed, size);
+		else if (compressed)
+			joinPlanes(expanded(), firstWord << 2, body.currentBlock(), body.length);
+		else
+			IrBody.copyBytes(body.currentBlock(), 0, IrBody.blockOf(columns), firstWord << 2, size);
+		restore(body, rows);
+	}
+
+	/**
+	 * Puts together the `words` words whose 4 byte planes start at byte `from` of `planes` (`Lz4.transpose4`, zigzag), into `block`:
+	 * four words at a time, whose upper bytes are mostly 0. Only the form read is: the rest of its group stays in planes.
+	 */
+	static function joinPlanes(planes:Bytes, from:Int, block:IrBodyBlock, words:Int):Void {
+		inline function put(at:Int, value:Int):Void
+			IrBody.store(block, at, (value >>> 1) ^ -(value & 1));
+		var second = from + words,
+			third = second + words,
+			fourth = third + words,
+			at = 0;
+		while (at + 4 <= words) {
+			var a = planes.getInt32(from + at),
+				b = planes.getInt32(second + at),
+				c = planes.getInt32(third + at),
+				d = planes.getInt32(fourth + at);
+			if ((c | d) == 0) {
+				put(at, a & 0xFF | (b & 0xFF) << 8);
+				put(at + 1, a >>> 8 & 0xFF | b & 0xFF00);
+				put(at + 2, a >>> 16 & 0xFF | b >>> 8 & 0xFF00);
+				put(at + 3, a >>> 24 | b >>> 16 & 0xFF00);
+			} else {
+				put(at, a & 0xFF | (b & 0xFF) << 8 | (c & 0xFF) << 16 | d << 24);
+				put(at + 1, a >>> 8 & 0xFF | b & 0xFF00 | (c & 0xFF00) << 8 | (d & 0xFF00) << 16);
+				put(at + 2, a >>> 16 & 0xFF | b >>> 8 & 0xFF00 | c & 0xFF0000 | (d & 0xFF0000) << 8);
+				put(at + 3, a >>> 24 | b >>> 16 & 0xFF00 | c >>> 8 & 0xFF0000 | d & 0xFF000000);
+			}
+			at += 4;
+		}
+		while (at < words) {
+			put(at, planes.get(from + at) | planes.get(second + at) << 8 | planes.get(third + at) << 16
+				| planes.get(fourth + at) << 24);
+			at++;
+		}
+	}
+
+	/** What `columns` holds compressed, each form's words in planes, in this thread's buffer until it expands another group. */
+	function expanded():Bytes {
+		var cache = threadCache();
+		if (cache.group != columns) {
+			var size = groupWords() << 2;
+			// No group until this one is expanded whole.
+			cache.group = null;
+			#if haxeon
+			if (cache.groupBytes.length < size)
+				cache.groupBytes = Bytes.alloc(size + (size >> 2));
+			portable.Lz4.decompressTo(columns, 0, columns.length, cache.groupBytes.getData(), size);
+			#else
+			cache.groupBytes = portable.Lz4.decompress(columns, 0, columns.length, size);
+			#end
+			cache.group = columns;
+		}
+		return cache.groupBytes;
 	}
 
 	inline function hasStrings():Bool
@@ -437,7 +639,7 @@ class IrPackedBody implements IrBodySource {
 	function slotForRead():IrPackedStringSlot {
 		var slot = threadCache().slotFor(this);
 		if (slot.raw == null)
-			slot.loadRaw(packedStrings, packedStringsSize);
+			slot.loadRaw(strings, stringsAt);
 		return slot;
 	}
 
@@ -494,15 +696,11 @@ class IrPackedBody implements IrBodySource {
 	}
 
 	/**
-	 * Encodes `strings`, sparse `valueNames`, `bindingIdentities`, and `bindingNames` into one pointer-free UTF-8 blob
-	 * (LZ4-compressed when smaller), or `{bytes: null, uncompressed: 0, flags: 0}` when all four pools are empty.
+	 * Writes `strings`, sparse `valueNames`, `bindingIdentities`, and `bindingNames` at the end of `text`; gives the flags that say
+	 * which there are, 0 and nothing written when all four pools are empty.
 	 */
-	static function packStrings(strings:Array<String>, valueNames:Array<String>, bindingIdentities:Array<String>,
-			bindingNames:Array<String>, scratch:portable.Lz4Scratch):{
-				bytes:Null<Bytes>,
-				uncompressed:Int,
-				flags:Int
-			} {
+	static function writeStrings(strings:Array<String>, valueNames:Array<String>, bindingIdentities:Array<String>,
+			bindingNames:Array<String>, text:IrPackedText):Int {
 		var stringCount = strings.length,
 			bindingCount = bindingIdentities.length;
 		var namedCount = 0, lastNamed = -1;
@@ -513,7 +711,7 @@ class IrPackedBody implements IrBodySource {
 			}
 		var valueNameLen = lastNamed + 1;
 		if (stringCount == 0 && namedCount == 0 && bindingCount == 0)
-			return {bytes: null, uncompressed: 0, flags: 0};
+			return 0;
 
 		var stringFlags = 0;
 		if (stringCount > 0)
@@ -555,7 +753,7 @@ class IrPackedBody implements IrBodySource {
 			bindingsOffset = stringsBytes + valueNamesBytes;
 		var size = varintSize(valueNamesOffset) + varintSize(bindingsOffset) + bindingsOffset + bindingsBytes;
 
-		var buf = scratch.raw(size), pos = 0;
+		var pos = text.length, buf = text.room(size);
 		pos = writeVarint(buf, pos, valueNamesOffset);
 		pos = writeVarint(buf, pos, bindingsOffset);
 		pos = writeVarint(buf, pos, stringCount);
@@ -590,23 +788,18 @@ class IrPackedBody implements IrBodySource {
 			writeUtf8(buf, pos, name, nameLen);
 			pos += nameLen;
 		}
-		var room = portable.Lz4.maxCompressedSize(size),
-			target = scratch.compressed(room),
-			made = portable.Lz4.compressInto(buf, size, target, portable.Lz4.COMPACT);
-		if (made > 0 && made < size)
-			return {bytes: target.sub(0, made), uncompressed: size, flags: stringFlags};
-		return {bytes: buf.sub(0, size), uncompressed: 0, flags: stringFlags};
+		return stringFlags;
 	}
 
-	/** Rewrites the words of a block laid out in `raw` as their difference from what `restore` predicts them to be. */
-	static function predict(raw:IrBodyBlock, rows:Int, valuesAt:Int, values:Int):Void {
+	/** Rewrites the words of a block laid out in `raw` from word `first` as their difference from what `restore` predicts them to be. */
+	static function predict(raw:IrBodyBlock, first:Int, rows:Int, valuesAt:Int, values:Int):Void {
 		inline function get(word:Int):Int
 			return IrBody.load(raw, word);
 		inline function set(word:Int, value:Int):Void
 			IrBody.store(raw, word, value);
 		var row = rows;
 		while (row-- > 0) {
-			var at = row * IrBody.ROW_STRIDE;
+			var at = first + row * IrBody.ROW_STRIDE;
 			if (row > 0) {
 				var before = at - IrBody.ROW_STRIDE;
 				set(at + IrBody.ROW_OUTPUT, get(at + IrBody.ROW_OUTPUT) - get(before + IrBody.ROW_OUTPUT));
@@ -645,6 +838,75 @@ class IrPackedBody implements IrBodySource {
 	}
 }
 
+/** The pools few bodies have (`IrPackedBody.pools`). */
+private class IrPackedPools {
+	public final floats:Array<Float>;
+	public final wideRanges:Array<Int>;
+
+	public function new(floats:Array<Float>, wideRanges:Array<Int>) {
+		this.floats = floats;
+		this.wideRanges = wideRanges;
+	}
+}
+
+/** The names of the forms packed together, one form's after the other's, LZ4-compressed when `size` is not 0: what they expand to. */
+private class IrPackedStrings {
+	public var bytes:Bytes;
+	public var size = 0;
+
+	public function new(bytes:Bytes)
+		this.bytes = bytes;
+}
+
+/** The text of the forms being packed together, as they add to it. */
+private class IrPackedText {
+	@:processWide("the text of a group that names nothing")
+	static final NO_TEXT = Bytes.alloc(0);
+
+	public final strings = new IrPackedStrings(NO_TEXT);
+
+	public var length(default, null) = 0;
+
+	var bytes = NO_TEXT;
+
+	public function new() {}
+
+	/** The buffer, with room for `size` bytes after what it holds, which count as written. */
+	public function room(size:Int):Bytes {
+		var needed = length + size;
+		if (needed > bytes.length) {
+			var grown = Bytes.alloc(needed + (length == 0 ? 0 : needed));
+			grown.blit(0, bytes, 0, length);
+			bytes = grown;
+		}
+		length = needed;
+		return bytes;
+	}
+
+	/** Whether what was written from `from` on is what `before` starts, the run before it: if so it is taken back. */
+	public function takeBackRepeated(before:Int, from:Int):Bool {
+		var size = length - from;
+		if (before == from || from - before != size)
+			return false;
+		for (index in 0...size)
+			if (bytes.get(before + index) != bytes.get(from + index))
+				return false;
+		length = from;
+		return true;
+	}
+
+	/** Gives `strings` what was written, compressed where that is smaller. */
+	public function pack(scratch:portable.Lz4Scratch):Void {
+		if (length == 0)
+			return;
+		var target = scratch.compressed(portable.Lz4.maxCompressedSize(length)),
+			made = portable.Lz4.compressInto(bytes, length, target, portable.Lz4.COMPACT);
+		var compressed = made > 0 && made < length;
+		strings.bytes = compressed ? target.sub(0, made) : bytes.sub(0, length);
+		strings.size = compressed ? length : 0;
+	}
+}
+
 private class IrPackedStringSlot {
 	@:processWide("shared empty bytes sentinel for unpopulated packed string slots")
 	static final EMPTY_BYTES = Bytes.alloc(0);
@@ -677,7 +939,10 @@ private class IrPackedStringSlot {
 	public inline function rawBytes():Bytes
 		return raw ?? EMPTY_BYTES;
 
-	public function loadRaw(packed:Null<Bytes>, uncompressedSize:Int):Void {
+	/** The text `scratch` holds expanded, which the next form of its group read here needs no expanding of. */
+	var expanded:Null<IrPackedStrings> = null;
+
+	public function loadRaw(packed:Null<IrPackedStrings>, at:Int):Void {
 		if (packed == null) {
 			raw = EMPTY_BYTES;
 			dataStart = 0;
@@ -685,25 +950,28 @@ private class IrPackedStringSlot {
 			bindingsOffset = 0;
 			return;
 		}
-		var bytes:Bytes;
-		if (uncompressedSize <= 0)
-			bytes = packed;
-		else {
-			#if hl
-			if (scratch.length < uncompressedSize) {
-				var cap = scratch.length == 0 ? 1024 : scratch.length;
-				while (cap < uncompressedSize)
-					cap <<= 1;
-				scratch = Bytes.alloc(cap);
+		var bytes = packed.bytes, size = packed.size;
+		if (size > 0) {
+			if (expanded != packed) {
+				// None until this one is expanded whole.
+				expanded = null;
+				#if hl
+				if (scratch.length < size) {
+					var cap = scratch.length == 0 ? 1024 : scratch.length;
+					while (cap < size)
+						cap <<= 1;
+					scratch = Bytes.alloc(cap);
+				}
+				portable.Lz4.decompressTo(bytes, 0, bytes.length, scratch.getData(), size);
+				#else
+				scratch = portable.Lz4.decompress(bytes, 0, bytes.length, size);
+				#end
+				expanded = packed;
 			}
-			portable.Lz4.decompressTo(packed, 0, packed.length, scratch.getData(), uncompressedSize);
 			bytes = scratch;
-			#else
-			bytes = portable.Lz4.decompress(packed, 0, packed.length, uncompressedSize);
-			#end
 		}
 		raw = bytes;
-		var pos = 0;
+		var pos = at;
 		inline function readVarint():Int {
 			var result = 0, shift = 0;
 			while (true) {
@@ -826,7 +1094,13 @@ private class IrPackedStringCache {
 	final slot1 = new IrPackedStringSlot();
 	var nextVictim = 0;
 
-	public function new() {}
+	/** The columns of the group expanded last (`IrPackedBody.expanded`), and the bytes it expands to. */
+	public var group:Null<Bytes> = null;
+
+	public var groupBytes:Bytes;
+
+	public function new()
+		groupBytes = Bytes.alloc(0);
 
 	public inline function slotFor(packed:IrPackedBody):IrPackedStringSlot {
 		if (slot0.owner == packed)

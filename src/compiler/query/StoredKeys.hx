@@ -37,12 +37,12 @@ class StoredKeys {
 
 	/**
 	 * Compares the last segment's table, `stored`, by its slots the slot each key has in this process, with this process's of `given`
-	 * slots, where `held` is negative for a slot without a key.
+	 * slots, where `held` says whether a slot has a key.
 	 */
-	public function follow(stored:Array<Int>, held:Array<Int>, given:Int):Void {
+	public function follow(stored:Array<Int>, given:Int, held:(Int) -> Bool):Void {
 		wrote(stored.length < given ? stored.length : given);
 		for (slot in 0...slots)
-			if (stored[slot] != (held[slot] < 0 ? -1 : slot))
+			if (stored[slot] != (held(slot) ? slot : -1))
 				changed.push(slot);
 	}
 

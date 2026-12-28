@@ -25,25 +25,30 @@ import haxe.ds.ReadOnlyArray;
  * a restarted build holds a contribution while its function is the one the store holds, without reading the function again.
  */
 class QuerySummary extends QueryKindBase {
-	/** Shared immutable empty contribution for contributors with 0 keys loaded from a store. */
-	static final EMPTY_CONTRIBUTION:ReadOnlyArray<Int> = [];
-
 	final keyName:Null<(Int) -> String>;
 
 	/** How many contributions name each key. */
-	final counts:Array<Int> = [];
+	final counts = new NarrowColumn();
 
 	/**
-	 * By contributor, its contribution, the run that gave it, the revision it was given at (0 for none), and what it was given from
-	 * (`holdsFrom`).
+	 * The contributions, each one's keys after their count, one after the other: a program's functions give a hundred thousand and
+	 * more, most of a key or two. The one at 0 names nothing. A contribution replaced or retracted is garbage until `compact`.
 	 */
-	final contributions:Array<Null<ReadOnlyArray<Int>>> = [];
+	var pool = NarrowColumn.of([0], 1);
 
-	final givenIn:Array<Int> = [];
+	var garbage = 0;
 
-	final givenAt:Array<Int> = [];
+	/**
+	 * By contributor, where its contribution starts in `pool` plus one (0 for none), the run that gave it, the revision it was given
+	 * at (0 for none), and what it was given from (`holdsFrom`).
+	 */
+	final pooledAt = new NarrowColumn();
 
-	final givenFrom:Array<Int> = [];
+	final givenIn = new NarrowColumn();
+
+	final givenAt = new NarrowColumn();
+
+	final givenFrom = new NarrowColumn();
 
 	var contributors = 0;
 	var run = 0;
@@ -51,12 +56,12 @@ class QuerySummary extends QueryKindBase {
 	var opened = false;
 
 	/** By key, the last replacement whose old contribution names it (`replace`). */
-	var inOld:Array<Int> = [];
+	var inOld = new NarrowColumn();
 
 	var replacement = 0;
 
 	/** By contributor, the revision its contribution was retracted at, 0 while it has one: a segment writes a retraction. */
-	final retractedAt:Array<Int> = [];
+	final retractedAt = new NarrowColumn();
 
 	/** One more than the largest key a contribution named: the keys a segment writes. */
 	var keyLimit = 0;
@@ -136,8 +141,50 @@ class QuerySummary extends QueryKindBase {
 		given = 0;
 	}
 
+	/** Whether the contribution at `at` in the pool names `keys`, in their order. */
+	function names(at:Int, keys:ReadOnlyArray<Int>):Bool {
+		if (pool[at] != keys.length)
+			return false;
+		for (index in 0...keys.length)
+			if (pool[at + 1 + index] != keys[index])
+				return false;
+		return true;
+	}
+
+	/** Puts a contribution of `keys` in the pool; returns where. */
+	function keep(keys:ReadOnlyArray<Int>):Int {
+		if (keys.length == 0)
+			return 0;
+		var at = pool.length;
+		pool.push(keys.length);
+		for (key in keys)
+			pool.push(key);
+		return at;
+	}
+
+	/** The keys of the contribution at `at` in the pool. */
+	function keysAt(at:Int):Array<Int>
+		return [for (index in at + 1...at + 1 + pool[at]) pool[index]];
+
+	/** Copies the contributions into a pool of their own, without the garbage. */
+	function compact():Void {
+		var before = pool, kept = new NarrowColumn();
+		kept.reserve(before.length - garbage);
+		kept.push(0);
+		for (contributor in 0...pooledAt.length) {
+			var at = pooledAt[contributor] - 1;
+			if (at <= 0)
+				continue;
+			pooledAt[contributor] = kept.length + 1;
+			for (index in at...at + 1 + before[at])
+				kept.push(before[index]);
+		}
+		pool = kept;
+		garbage = 0;
+	}
+
 	/**
-	 * Gives `contributor`'s contribution: the keys it names, never changed once given. The same array as last run is the same
+	 * Gives `contributor`'s contribution: the keys it names, which are copied. The same keys as last run are the same
 	 * contribution. `from`, when not 0, names what it was made of (`holdsFrom`).
 	 */
 	public function contribute(database:QueryDatabase, contributor:Int, keys:ReadOnlyArray<Int>,
@@ -146,22 +193,23 @@ class QuerySummary extends QueryKindBase {
 			throw new InternalError("summary " + kindName + " takes contributions only while open");
 		if (contributor >= givenIn.length) {
 			var length = contributor + 1 + (contributor >> 1);
-			QueryRead.extend(givenIn, length);
-			QueryRead.extend(givenAt, length);
-			QueryRead.extend(givenFrom, length);
-			QueryRead.extend(retractedAt, length);
-			contributions.resize(length);
+			givenIn.extend(length);
+			givenAt.extend(length);
+			givenFrom.extend(length);
+			retractedAt.extend(length);
+			pooledAt.extend(length);
 		}
 		markGiven(contributor);
 		givenAt[contributor] = database.revision;
 		givenFrom[contributor] = from;
-		var old = contributions[contributor];
-		if (old == keys)
+		var old = pooledAt[contributor] - 1;
+		if (old >= 0 && names(old, keys))
 			return;
-		if (old == null)
+		if (old < 0)
 			contributors++;
-		contributions[contributor] = keys;
-		replace(database.revision, old, keys);
+		var now = keep(keys);
+		pooledAt[contributor] = now + 1;
+		replace(database.revision, old, now);
 	}
 
 	/**
@@ -220,27 +268,29 @@ class QuerySummary extends QueryKindBase {
 			return;
 		if (contributor >= givenIn.length) {
 			var length = contributor + 1 + (contributor >> 1);
-			QueryRead.extend(givenIn, length);
-			QueryRead.extend(givenAt, length);
-			QueryRead.extend(givenFrom, length);
-			QueryRead.extend(retractedAt, length);
-			contributions.resize(length);
+			givenIn.extend(length);
+			givenAt.extend(length);
+			givenFrom.extend(length);
+			retractedAt.extend(length);
+			pooledAt.extend(length);
 		}
 		givenAt[contributor] = database.revision;
 		givenFrom[contributor] = from;
-		var old = contributions[contributor];
-		if (old == keys)
+		var old = pooledAt[contributor] - 1;
+		if (old >= 0 && names(old, keys))
 			return;
-		if (old == null)
+		if (old < 0)
 			contributors++;
-		contributions[contributor] = keys;
-		replace(database.revision, old, keys);
+		var now = keep(keys);
+		pooledAt[contributor] = now + 1;
+		replace(database.revision, old, now);
 	}
 
 	/** The contribution `contributor` gave last, or null. */
 	public function contribution(contributor:Int):Null<ReadOnlyArray<Int>> {
 		ensureLoaded();
-		return contributor < contributions.length ? contributions[contributor] : null;
+		var at = contributor < pooledAt.length ? pooledAt[contributor] - 1 : -1;
+		return at < 0 ? null : keysAt(at);
 	}
 
 	inline function markGiven(contributor:Int):Void {
@@ -256,15 +306,15 @@ class QuerySummary extends QueryKindBase {
 		if (!opened)
 			throw new InternalError("summary " + kindName + " is closed without being open");
 		if (given < contributors)
-			for (contributor in 0...contributions.length) {
-				var old = contributions[contributor];
-				if (old != null && givenIn[contributor] != run) {
-					contributions[contributor] = null;
+			for (contributor in 0...pooledAt.length) {
+				var old = pooledAt[contributor] - 1;
+				if (old >= 0 && givenIn[contributor] != run) {
+					pooledAt[contributor] = 0;
 					givenAt[contributor] = 0;
 					givenFrom[contributor] = 0;
 					retractedAt[contributor] = database.revision;
 					contributors--;
-					replace(database.revision, old, null);
+					replace(database.revision, old, -1);
 				}
 			}
 		opened = false;
@@ -304,97 +354,96 @@ class QuerySummary extends QueryKindBase {
 		return kindName + "(" + (key == 0 ? "all" : keyName == null ? Std.string(key - 1) : keyName(key - 1)) + ")";
 
 	override public function memoryUsage():compiler.query.QueryMemoryClass.QueryKindMemory {
-		var contribInts = 0;
-		for (c in contributions)
-			if (c != null)
-				contribInts += c.length;
-		var bytes = (counts.length + changes.length + givenIn.length + givenAt.length + givenFrom.length
-			+ retractedAt.length + contribInts) * 4 + contributions.length * 8;
+		var bytes = counts.bytes() + changes.bytes() + givenIn.bytes() + givenAt.bytes() + givenFrom.bytes()
+			+ retractedAt.bytes() + pooledAt.bytes() + pool.bytes();
 		return {
 			name: kindName,
 			memoryClass: memoryClass,
 			declared: memoryClassDeclared,
 			persists: persists(),
-			entries: contributions.length,
+			entries: pooledAt.length,
 			liveEntries: contributors,
 			estimatedBytes: bytes,
 			historyBytes: 0,
-			scratchBytes: recordedScratchBytes() + inOld.length * 4
+			scratchBytes: recordedScratchBytes() + inOld.bytes()
 		};
 	}
 
 	override function releaseScratch():Void {
 		super.releaseScratch();
+		if (garbage > pool.length >> 2)
+			compact();
+		pool.narrow();
+		pooledAt.narrowTo(pool.length);
+		counts.narrow();
+		givenIn.narrow();
+		givenAt.narrow();
+		givenFrom.narrow();
+		retractedAt.narrow();
 		if (inOld.length > 0) {
-			inOld = [];
+			inOld = new NarrowColumn();
 			replacement = 0;
 		}
 	}
+
+	/** `releaseScratch` for what contributions were made of (`holdsFrom`), given the greatest number the runs so far can have named. */
+	public function narrowFrom(most:Int):Void
+		givenFrom.narrowTo(most);
 
 	inline function readable():Void
 		if (opened)
 			throw new InternalError("summary " + kindName + " is read while its contributions are open");
 
-	/** Replaces contribution `old` with `keys` (either null for none): a key whose count leaves or reaches 0 changes. */
-	function replace(revision:Int, old:Null<ReadOnlyArray<Int>>, keys:Null<ReadOnlyArray<Int>>):Void {
+	/**
+	 * Replaces the contribution at `old` in the pool with the one at `now` (either -1 for none): a key whose count leaves or reaches
+	 * 0 changes. The old one is garbage after.
+	 */
+	function replace(revision:Int, old:Int, now:Int):Void {
 		replaced++;
-		if (inOld.length == 0 && (old == null || old.length <= 16)) {
-			if (old != null)
-				for (key in old)
-					counts[key]--;
-			if (keys != null)
-				for (key in keys) {
-					if (key >= keyLimit)
-						keyLimit = key + 1;
-					if (key >= counts.length) {
-						var length = key + 1 + (key >> 1);
-						QueryRead.extend(counts, length);
-						QueryRead.extend(changes, length + 1);
-					}
-					if (counts[key]++ == 0 && (old == null || !containsKey(old, key)))
-						changed(key, revision);
-				}
-			if (old != null)
-				for (key in old)
-					if (counts[key] == 0)
-						changed(key, revision);
-			return;
-		}
-		if (inOld.length < counts.length)
-			QueryRead.extend(inOld, counts.length);
-		var mark = ++replacement;
-		if (old != null)
-			for (key in old) {
-				counts[key]--;
+		var pool = this.pool,
+			oldFrom = old + 1,
+			oldTo = old < 0 ? 0 : oldFrom + pool[old],
+			nowFrom = now + 1,
+			nowTo = now < 0 ? 0 : nowFrom + pool[now];
+		var marks = inOld.length != 0 || oldTo - oldFrom > 16;
+		if (marks)
+			inOld.extend(counts.length);
+		var mark = marks ? ++replacement : 0;
+		for (index in oldFrom...oldTo) {
+			var key = pool[index];
+			counts[key]--;
+			if (marks)
 				inOld[key] = mark;
+		}
+		for (index in nowFrom...nowTo) {
+			var key = pool[index];
+			if (key >= keyLimit)
+				keyLimit = key + 1;
+			if (key >= counts.length) {
+				var length = key + 1 + (key >> 1);
+				counts.extend(length);
+				changes.extend(length + 1);
+				if (marks)
+					inOld.extend(length);
 			}
-		if (keys != null)
-			for (key in keys) {
-				if (key >= keyLimit)
-					keyLimit = key + 1;
-				if (key >= counts.length) {
-					var length = key + 1 + (key >> 1);
-					QueryRead.extend(counts, length);
-					QueryRead.extend(changes, length + 1);
-					QueryRead.extend(inOld, length);
-				}
-				if (counts[key]++ == 0 && inOld[key] != mark)
-					changed(key, revision);
-			}
-		if (old != null)
-			for (key in old)
-				if (counts[key] == 0)
-					changed(key, revision);
+			if (counts[key]++ == 0 && !(marks ? inOld[key] == mark : containsKey(oldFrom, oldTo, key)))
+				changed(key, revision);
+		}
+		for (index in oldFrom...oldTo) {
+			var key = pool[index];
+			if (counts[key] == 0)
+				changed(key, revision);
+		}
+		if (old > 0)
+			garbage += oldTo - old;
 	}
 
-	static inline function containsKey(keys:ReadOnlyArray<Int>, target:Int):Bool {
-		var found = false;
-		for (k in keys)
-			if (k == target) {
-				found = true;
-				break;
-			}
-		return found;
+	/** Whether the pool holds `target` between `from` and `to`. */
+	function containsKey(from:Int, to:Int, target:Int):Bool {
+		for (index in from...to)
+			if (pool[index] == target)
+				return true;
+		return false;
 	}
 
 	override function changedSince(since:Int):Bool {
@@ -421,17 +470,18 @@ class QuerySummary extends QueryKindBase {
 			writeItem(key, output);
 		var written = [
 			for (contributor in 0...givenAt.length)
-				if (givenAt[contributor] > since || (since == 0 && contributions[contributor] != null)
-				|| (retractedAt[contributor] > since && contributions[contributor] == null)) contributor
+				if (givenAt[contributor] > since || (since == 0 && pooledAt[contributor] != 0)
+				|| (retractedAt[contributor] > since && pooledAt[contributor] == 0)) contributor
 		];
 		output.int(written.length);
 		for (contributor in written) {
 			identity.write(contributor, output);
-			var keys = contributions[contributor];
-			if (keys == null) {
+			var keptAt = pooledAt[contributor] - 1;
+			if (keptAt < 0) {
 				output.int(-1);
 				continue;
 			}
+			var keys = keysAt(keptAt);
 			output.int(keys.length);
 			output.ints(keys, 0, keys.length);
 			output.int(givenAt[contributor]);
@@ -484,11 +534,11 @@ class QuerySummary extends QueryKindBase {
 		var entryCount = input.int();
 		if (entryCount > givenIn.length) {
 			var length = entryCount + (entryCount >> 4);
-			QueryRead.extend(givenIn, length);
-			QueryRead.extend(givenAt, length);
-			QueryRead.extend(givenFrom, length);
-			QueryRead.extend(retractedAt, length);
-			contributions.resize(length);
+			givenIn.extend(length);
+			givenAt.extend(length);
+			givenFrom.extend(length);
+			retractedAt.extend(length);
+			pooledAt.extend(length);
 		}
 		var names = identity.names;
 		var pages = names != null ? input.resolvePages(names) : null;
@@ -497,47 +547,49 @@ class QuerySummary extends QueryKindBase {
 			var contributor = names != null && pages != null ? input.namedWithPages(names,
 				pages) : identity.read(input),
 				count = input.int();
-			var keys:Null<ReadOnlyArray<Int>> = null, at = 0, from = 0;
+			var now = -1, at = 0, from = 0;
 			if (count == 0) {
-				keys = EMPTY_CONTRIBUTION;
+				now = 0;
 				at = input.int();
 				from = readFrom(input);
 			} else if (count > 0) {
-				var list:Array<Int> = [];
-				list.resize(count);
-				for (i in 0...count) {
+				now = pool.length;
+				pool.push(count);
+				for (_ in 0...count) {
 					var saved = input.int();
 					if (saved < 0 || saved >= loadedKeyCount)
 						throw new InternalError("summary " + kindName + " names a key its segment does not hold");
-					list[i] = loadedKeys[saved];
+					pool.push(loadedKeys[saved]);
 				}
-				keys = list;
 				at = input.int();
 				from = readFrom(input);
 			}
-			if (contributor < 0)
+			if (contributor < 0) {
+				if (count > 0)
+					garbage += count + 1;
 				continue;
+			}
 			if (contributor >= givenIn.length) {
 				var length = contributor + 1 + (contributor >> 1);
-				QueryRead.extend(givenIn, length);
-				QueryRead.extend(givenAt, length);
-				QueryRead.extend(givenFrom, length);
-				QueryRead.extend(retractedAt, length);
-				contributions.resize(length);
+				givenIn.extend(length);
+				givenAt.extend(length);
+				givenFrom.extend(length);
+				retractedAt.extend(length);
+				pooledAt.extend(length);
 			}
-			var old = contributions[contributor];
-			if (old == null && keys == null)
+			var old = pooledAt[contributor] - 1;
+			if (old < 0 && now < 0)
 				continue;
-			if (old == null)
+			if (old < 0)
 				contributors++;
-			else if (keys == null)
+			else if (now < 0)
 				contributors--;
-			contributions[contributor] = keys;
-			givenAt[contributor] = keys == null ? 0 : at;
-			givenFrom[contributor] = keys == null ? 0 : from;
+			pooledAt[contributor] = now + 1;
+			givenAt[contributor] = now < 0 ? 0 : at;
+			givenFrom[contributor] = now < 0 ? 0 : from;
 			retractedAt[contributor] = 0;
-			if (old != null || count > 0)
-				replace(revision, old, keys);
+			if (old >= 0 || count > 0)
+				replace(revision, old, now);
 		}
 		// The revisions the keys changed at in the process that wrote the segment, which the readers it holds were verified against.
 		for (index in 0...loadedKeys.length) {
@@ -545,9 +597,9 @@ class QuerySummary extends QueryKindBase {
 			if (key >= keyLimit)
 				keyLimit = key + 1;
 			if (key + 1 >= changes.length) {
-				QueryRead.extend(counts, key + 1);
-				QueryRead.extend(changes, key + 2);
-				QueryRead.extend(inOld, key + 1);
+				counts.extend(key + 1);
+				changes.extend(key + 2);
+				inOld.extend(key + 1);
 			}
 			changes[key + 1] = loadedChanges[index];
 		}
@@ -567,9 +619,9 @@ class QuerySummary extends QueryKindBase {
 	function checkCounts():Void {
 		var expected:Array<Int> = [];
 		QueryRead.extend(expected, counts.length);
-		for (contribution in contributions)
-			if (contribution != null)
-				for (key in contribution)
+		for (at in pooledAt)
+			if (at != 0)
+				for (key in keysAt(at - 1))
 					if (key < expected.length)
 						expected[key]++;
 					else

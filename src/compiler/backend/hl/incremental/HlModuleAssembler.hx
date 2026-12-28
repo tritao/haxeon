@@ -339,17 +339,6 @@ class HlModuleAssembler {
 		}
 		if (!unchanged || !livePatching)
 			sectionDigests = [for (section in written) section.path => section.digest];
-		// A session keeps every function it lowered for the builds that follow, which read only those of a changed section again.
-		var tables = loweredTables;
-		if (queries != null && !livePatching && tables != null) {
-			var scratch:Null<portable.Lz4Scratch> = null;
-			for (lowered in tables.lowered)
-				if (lowered.fn.bodyDecoded()) {
-					if (scratch == null)
-						scratch = new portable.Lz4Scratch();
-					lowered.fn.pack(scratch);
-				}
-		}
 	}
 
 	/** Whether this assembler has published a module, so an object it published can take added fields. */

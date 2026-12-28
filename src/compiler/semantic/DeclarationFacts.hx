@@ -1242,7 +1242,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	override function finishLoad():Void {
 		super.finishLoad();
-		storedKeys.follow(loadedIds, aspects, names.length);
+		storedKeys.follow(loadedIds, names.length, id -> aspects[id] >= 0);
 	}
 
 	override function endSegment():Void {

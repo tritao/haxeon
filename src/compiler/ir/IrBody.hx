@@ -310,7 +310,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 				wideRanges = shared.wideRanges.copy();
 			useLayoutOf(shared);
 		} else if (packed != null) {
-			floats = packed.floats;
+			floats = packed.floatPool();
 			strings = EMPTY_STRINGS;
 			valueNames = EMPTY_STRINGS;
 			bindingIdentities = EMPTY_STRINGS;
@@ -524,9 +524,9 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		length = words;
 	}
 
-	/** Copies the first `size` bytes of `block` to `target`. */
-	static inline function copyOut(block:IrBodyBlock, target:haxe.io.Bytes, size:Int):Void
-		block.copyToBytes(target, 0, 0, size);
+	/** Copies the first `size` bytes of `block` to `target` from byte `at`. */
+	static inline function copyOut(block:IrBodyBlock, target:haxe.io.Bytes, at:Int, size:Int):Void
+		block.copyToBytes(target, at, 0, size);
 
 	/** `bytes` read and written as a block (`load`, `store`), for as long as they are. */
 	static inline function blockOf(bytes:haxe.io.Bytes):IrBodyBlock {
@@ -582,8 +582,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		length = words;
 	}
 
-	static inline function copyOut(block:IrBodyBlock, target:haxe.io.Bytes, size:Int):Void
-		target.blit(0, block, 0, size);
+	static inline function copyOut(block:IrBodyBlock, target:haxe.io.Bytes, at:Int, size:Int):Void
+		target.blit(at, block, 0, size);
 
 	static inline function blockOf(bytes:haxe.io.Bytes):IrBodyBlock
 		return bytes;

@@ -4,6 +4,7 @@ import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.pipeline.IrFunctionPass.IrFactSource;
+import compiler.query.NarrowColumn;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
@@ -36,8 +37,11 @@ class IrStageFacts extends QueryKindBase {
 	/** The mark of a memo whose reads are registered and that no fact it read marked since (`IrFactVisits`); 0 for one whose reads are not. */
 	public static inline final UNMARKED = -2;
 
-	/** By space and kind (`run`, `id`), the id of each key's fact. */
-	final ids:Array<Array<SymbolMap<Int>>> = [];
+	/** The id of the fact of each space, kind and key (`run`, `id`), but those of a space not indexed (`spaceIndexed`). */
+	var idsByKey = new IrFactIndex();
+
+	/** By fact `idsByKey` has, the symbol of its key. */
+	final symbols = new NarrowColumn();
 
 	final spaces:SymbolMap<Int> = new SymbolMap();
 	final spaceNames:Array<String> = [];
@@ -52,20 +56,20 @@ class IrStageFacts extends QueryKindBase {
 	final runs:Array<Int> = [];
 
 	/** By fact: its space (-1 for a dropped fact), kind, key and value, and the run of its space it was computed in. */
-	final spaceOf:Array<Int> = [];
+	final spaceOf = new NarrowColumn();
 
-	final kinds:Array<Int> = [];
+	final kinds = new NarrowColumn();
 	final keys:Array<String> = [];
-	final values:Array<Int> = [];
-	final computedIn:Array<Int> = [];
+	final values = new NarrowColumn();
+	final computedIn = new NarrowColumn();
 
 	/** The revision of the database each space's run started in, and the run's before it. */
 	final runRevisions:Array<Int> = [];
 
 	final previousRuns:Array<Int> = [];
 
-	/** By space, its facts, whether `ids[space]` is indexed, the last build it short-circuited `markReaders`, and whether any fact returned `UNKNOWN`. */
-	final spaceFacts:Array<Array<Int>> = [];
+	/** By space, its facts, whether `idsByKey` has them, the last build it short-circuited `markReaders`, and whether any fact returned `UNKNOWN`. */
+	final spaceFacts:Array<NarrowColumn> = [];
 
 	final spaceIndexed:Array<Bool> = [];
 	final spaceUnchangedBuild:Array<Int> = [];
@@ -77,10 +81,10 @@ class IrStageFacts extends QueryKindBase {
 	 * keys computed again give again; a reader computed again while the fact held adds its edge again, so the lists are compacted,
 	 * without repeats and without slots whose memo is gone, once they outgrow what they held after the last compaction.
 	 */
-	final readerHead:Array<Int> = [];
+	final readerHead = new NarrowColumn();
 
-	var edgeReader:Array<Int> = [];
-	var edgeNext:Array<Int> = [];
+	var edgeReader = new NarrowColumn();
+	var edgeNext = new NarrowColumn();
 	var edgesKept = 0;
 
 	/**
@@ -176,17 +180,29 @@ class IrStageFacts extends QueryKindBase {
 
 	override function releaseScratch():Void {
 		super.releaseScratch();
+		spaceOf.narrow();
+		kinds.narrow();
+		values.narrow();
+		computedIn.narrow();
+		readerHead.narrow();
+		idsByKey.narrow();
+		symbols.narrow();
+		for (facts in spaceFacts)
+			facts.narrow();
+		edgeReader.settle();
+		edgeNext.settle();
 		if (!compiler.core.Maps.isEmpty(lookedUp))
 			lookedUp = [];
 	}
 
 	override public function memoryUsage():compiler.query.QueryMemoryClass.QueryKindMemory {
-		var spaceFactInts = 0;
+		var spaceFactBytes = 0;
 		for (list in spaceFacts)
-			spaceFactInts += list.length;
-		var bytes = (spaceOf.length + kinds.length + values.length + computedIn.length + verifiedAt.length
-			+ changes.length + readerHead.length + edgeReader.length + edgeNext.length + free.length + spaceFactInts)
-			* 4
+			spaceFactBytes += list.bytes();
+		var bytes = spaceOf.bytes() + kinds.bytes() + values.bytes() + computedIn.bytes() + verifiedAt.bytes()
+			+ changes.bytes() + readerHead.bytes() + edgeReader.bytes() + edgeNext.bytes() + idsByKey.bytes()
+			+ symbols.bytes()
+			+ spaceFactBytes + free.length * 4
 			+ (keys.length + objectsRead.length) * 8 + versionValued.length;
 		var scratch = recordedScratchBytes() + compiler.core.Maps.size(lookedUp) * 24;
 		return {
@@ -214,15 +230,14 @@ class IrStageFacts extends QueryKindBase {
 		var known = spaces.get(stageId);
 		if (known != null)
 			return known;
-		var space = ids.length;
-		ids.push([]);
+		var space = spaceNames.length;
 		spaceNames.push(stage);
 		spaceSymbols.push(stageId);
 		sources.push(null);
 		runs.push(0);
 		runRevisions.push(0);
 		previousRuns.push(0);
-		spaceFacts.push([]);
+		spaceFacts.push(new NarrowColumn());
 		spaceIndexed.push(true);
 		spaceUnchangedBuild.push(0);
 		spaceHasUnknown.push(false);
@@ -280,10 +295,33 @@ class IrStageFacts extends QueryKindBase {
 			return -1;
 		if (!spaceIndexed[space])
 			ensureSpaceIndexed(space);
-		var byKind = ids[space];
-		if (kind < 0 || kind >= byKind.length)
-			return -1;
-		return byKind[kind].get(sym) ?? -1;
+		return known(space, kind, sym);
+	}
+
+	/** The id of the fact whose key is `sym`, of `kind` in `space`, as `idsByKey` has it; -1 for none. */
+	function known(space:Int, kind:Int, sym:SymbolId):Int {
+		var place = idsByKey.first(space, kind, sym);
+		while (true) {
+			var id = idsByKey.at(place);
+			if (id < 0 || (symbols[id] == sym.toInt() && kinds[id] == kind && spaceOf[id] == space))
+				return id;
+			place = idsByKey.after(place);
+		}
+	}
+
+	inline function addToIndex(space:Int, kind:Int, sym:SymbolId, id:Int):Void {
+		symbols[id] = sym.toInt();
+		idsByKey.add(space, kind, sym, id);
+	}
+
+	/** Puts every fact of an indexed space in a new index: after some were dropped, or when the one there is full. */
+	function indexAgain():Void {
+		idsByKey = new IrFactIndex(liveCount);
+		for (space in 0...spaceFacts.length)
+			if (spaceIndexed[space])
+				for (id in spaceFacts[space])
+					if (spaceOf[id] == space)
+						addToIndex(space, kinds[id], SymbolTable.intern(keys[id]), id);
 	}
 
 	/** The id of the fact `key` of `kind` in `space`, made the first time it is named. */
@@ -302,15 +340,13 @@ class IrStageFacts extends QueryKindBase {
 		if (spaceIndexed[space])
 			return;
 		spaceIndexed[space] = true;
-		var byKind = ids[space];
-		for (id in spaceFacts[space]) {
-			if (spaceOf[id] != space)
-				continue;
-			var kind = kinds[id];
-			while (byKind.length <= kind)
-				byKind.push(new SymbolMap());
-			byKind[kind].set(SymbolTable.intern(keys[id]), id);
+		if (idsByKey.isFull(spaceFacts[space].length)) {
+			indexAgain();
+			return;
 		}
+		for (id in spaceFacts[space])
+			if (spaceOf[id] == space)
+				addToIndex(space, kinds[id], SymbolTable.intern(keys[id]), id);
 	}
 
 	inline function rawId(space:Int, kind:Int, key:String):Int
@@ -319,11 +355,8 @@ class IrStageFacts extends QueryKindBase {
 	function rawIdBySymbol(space:Int, kind:Int, sym:SymbolId, key:String):Int {
 		if (!spaceIndexed[space])
 			ensureSpaceIndexed(space);
-		var byKind = ids[space];
-		while (byKind.length <= kind)
-			byKind.push(new SymbolMap());
-		var table = byKind[kind], known = table.get(sym);
-		if (known != null)
+		var known = this.known(space, kind, sym);
+		if (known >= 0)
 			return known;
 		var made = free.pop();
 		if (made == null) {
@@ -338,8 +371,8 @@ class IrStageFacts extends QueryKindBase {
 			if (made >= verifiedAt.length) {
 				// Lengthened by half again: a build that names many new facts must not copy the columns once per fact.
 				var length = made + 1 + (made >> 1);
-				QueryRead.extend(verifiedAt, length);
-				QueryRead.extend(changes, length);
+				verifiedAt.extend(length);
+				changes.extend(length);
 			}
 		} else {
 			spaceOf[made] = space;
@@ -356,7 +389,10 @@ class IrStageFacts extends QueryKindBase {
 		}
 		spaceFacts[space].push(made);
 		liveCount++;
-		table.set(sym, made);
+		if (idsByKey.isFull(1))
+			indexAgain();
+		else
+			addToIndex(space, kind, sym, made);
 		return made;
 	}
 
@@ -628,7 +664,7 @@ class IrStageFacts extends QueryKindBase {
 	}
 
 	function compactReaders():Void {
-		var readers:Array<Int> = [], next:Array<Int> = [], seen:Array<Int> = [];
+		var readers = new NarrowColumn(), next = new NarrowColumn(), seen:Array<Int> = [];
 		for (id in 0...readerHead.length) {
 			var edge = readerHead[id] - 1, head = 0, space = spaceOf[id], stage = space < 0 ? null : readerKinds[space];
 			while (edge >= 0) {
@@ -662,8 +698,8 @@ class IrStageFacts extends QueryKindBase {
 			return;
 		for (id in 0...readerHead.length)
 			readerHead[id] = 0;
-		edgeReader = [];
-		edgeNext = [];
+		edgeReader = new NarrowColumn();
+		edgeNext = new NarrowColumn();
 		edgesKept = 0;
 		readersDirty = false;
 		for (space in 0...readerKinds.length)
@@ -809,8 +845,8 @@ class IrStageFacts extends QueryKindBase {
 		if (count < 0 || count > QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid fact count in query store");
 		if (count > verifiedAt.length) {
-			QueryRead.extend(verifiedAt, count);
-			QueryRead.extend(changes, count);
+			verifiedAt.extend(count);
+			changes.extend(count);
 		}
 		function space():Int {
 			var index = input.int();
@@ -914,7 +950,7 @@ class IrStageFacts extends QueryKindBase {
 	}
 
 	override function finishLoad():Void
-		storedKeys.follow(loadedIds, spaceOf, spaceOf.length);
+		storedKeys.follow(loadedIds, spaceOf.length, id -> spaceOf[id] >= 0);
 
 	override function endSegment():Void
 		loadedIds = [];
@@ -967,11 +1003,6 @@ class IrStageFacts extends QueryKindBase {
 				kept.set(values[id], true);
 				continue;
 			}
-			if (spaceIndexed[space]) {
-				var sym = SymbolTable.known(keys[id]);
-				if (!sym.isNone() || keys[id].length == 0)
-					ids[space][kinds[id]].remove(sym);
-			}
 			var prints = printers.get(spaceSymbols[space]);
 			if (prints != null)
 				prints.dropAnswer(id, kinds[id]);
@@ -987,10 +1018,11 @@ class IrStageFacts extends QueryKindBase {
 		if (dropped > 0) {
 			liveCount -= dropped;
 			for (facts in spaceFacts)
-				facts.truncate(0);
+				facts.resize(0);
 			for (id in 0...spaceOf.length)
 				if (spaceOf[id] >= 0)
 					spaceFacts[spaceOf[id]].push(id);
+			indexAgain();
 			compactReaders();
 			ensureInternedLoaded();
 			interned.retain(number -> kept.exists(number));
@@ -1001,6 +1033,57 @@ class IrStageFacts extends QueryKindBase {
 	/** Whether every fact of `space` is kept: its stage did not run since `since`, or ran and proved them unchanged. */
 	inline function keepsSpace(space:Int, since:Int):Bool
 		return runRevisions[space] < since || spaceUnchangedBuild[space] >= since;
+}
+
+/**
+ * The ids of facts by space, kind and key: one table for them all, open addressed, which holds an id and no key, as the facts'
+ * columns have it. A reader takes the ids from `first` through `after` until one is the fact it looks for or -1.
+ */
+private class IrFactIndex {
+	static inline final LEAST = 64;
+
+	/** By place, an id plus one, 0 for none; as many as a power of two. */
+	final places = new NarrowColumn();
+
+	final mask:Int;
+	var used = 0;
+
+	/** An index with room for `count` facts and an eighth more. */
+	public function new(count = 0) {
+		var size = LEAST;
+		while (size - (size >> 2) < count + (count >> 3))
+			size <<= 1;
+		mask = size - 1;
+		places.resize(size);
+	}
+
+	public inline function isFull(more:Int):Bool
+		return used + more > places.length - (places.length >> 2);
+
+	public inline function first(space:Int, kind:Int, sym:SymbolId):Int {
+		var hash = (sym.toInt() ^ (space << 20) ^ (kind << 28)) * 0x9E3779B1;
+		return (hash ^ hash >>> 15) & mask;
+	}
+
+	public inline function after(place:Int):Int
+		return place + 1 & mask;
+
+	public inline function at(place:Int):Int
+		return places[place] - 1;
+
+	public function add(space:Int, kind:Int, sym:SymbolId, id:Int):Void {
+		var place = first(space, kind, sym);
+		while (places[place] != 0)
+			place = after(place);
+		places[place] = id + 1;
+		used++;
+	}
+
+	public function narrow():Void
+		places.narrow();
+
+	public inline function bytes():Int
+		return places.bytes();
 }
 
 /** The memos of a kind whose keys read a space's facts, which `IrStageFacts.markReaders` marks. */
@@ -1027,10 +1110,14 @@ interface IrFactReaders {
 class IrFactVisits<V> implements IrFactReaders {
 	final kind:compiler.query.ComputedQueryKind<V>;
 
-	var visit:Array<Int> = [];
+	var visit = new NarrowColumn();
 
 	/** Whether any slot in this stage read a query kind other than `IrStageFacts` (`ALWAYS_VISITED`). */
 	public var hasAlwaysVisited(default, null):Bool = false;
+
+	/** Holds the marks in as few bytes as they fit, between builds. */
+	public inline function narrow():Void
+		visit.narrow();
 
 	public function new(kind:compiler.query.ComputedQueryKind<V>)
 		this.kind = kind;
@@ -1069,7 +1156,7 @@ class IrFactVisits<V> implements IrFactReaders {
 				only = false;
 		}
 		if (slot >= visit.length)
-			QueryRead.extend(visit, kind.capacity() > slot ? kind.capacity() : slot + 1);
+			visit.extend(kind.capacity() > slot ? kind.capacity() : slot + 1);
 		if (!only)
 			hasAlwaysVisited = true;
 		visit[slot] = only ? IrStageFacts.UNMARKED : IrStageFacts.ALWAYS_VISITED;
@@ -1077,7 +1164,7 @@ class IrFactVisits<V> implements IrFactReaders {
 
 	/** Forgets every mark, with the memos (`IrStageMemos.clear`). */
 	public function clear():Void {
-		visit = [];
+		visit = new NarrowColumn();
 		hasAlwaysVisited = false;
 	}
 }

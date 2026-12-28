@@ -57,8 +57,11 @@ class QueryKindBase {
 
 	/** Releases build-local scratch buffers (such as deduplication stamps) between requests. */
 	@:allow(compiler.query)
-	function releaseScratch():Void
+	function releaseScratch():Void {
 		clearRecorded();
+		verifiedAt.narrow();
+		changes.narrow();
+	}
 
 	/** Drops every value the kind keeps, for the census that releases the kinds one at a time; nothing where a kind keeps none. */
 	public function dropValues():Void {}
@@ -72,7 +75,7 @@ class QueryKindBase {
 			persists: persists(),
 			entries: 0,
 			liveEntries: 0,
-			estimatedBytes: (verifiedAt.length + changes.length) * 4,
+			estimatedBytes: verifiedAt.bytes() + changes.bytes(),
 			historyBytes: 0,
 			scratchBytes: recordedScratchBytes()
 		};
@@ -91,9 +94,9 @@ class QueryKindBase {
 	 * the revision its memo was last verified at (0 for none) and the revision it last changed at. A verification reads a key
 	 * verified in its revision here without a call (most reads are of such keys); other kinds leave them empty.
 	 */
-	var verifiedAt:Array<Int> = [];
+	var verifiedAt = new NarrowColumn();
 
-	var changes:Array<Int> = [];
+	var changes = new NarrowColumn();
 
 	/**
 	 * Whether `changes` holds every key's change as it stands, with nothing to verify (a summary between its runs, `QuerySummary`):

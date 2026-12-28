@@ -128,11 +128,9 @@ class IrInlinedForm {
 		return held == null || held.frozen;
 	}
 
-	/** Builds the LZ4-packed form of `known` (read-only, safe on worker threads). */
-	public function packedForm(scratch:portable.Lz4Scratch):Null<compiler.ir.IrPackedBody> {
-		var held = known;
-		return held == null || packed != null ? null : compiler.ir.IrPackedBody.of(held, scratch);
-	}
+	/** The body to make a packed form of (`IrPackedBody.packAll`), which `holdPacked` then takes; null when it has one. */
+	public inline function bodyToPack():Null<IrBody>
+		return packed != null ? null : known;
 
 	/** Releases `known` in favor of `form` between builds. */
 	public function holdPacked(form:Null<compiler.ir.IrPackedBody>):Void {
@@ -495,20 +493,21 @@ class IrInlineQueries {
 		return kept;
 	}
 
-	/** Compresses newly kept `IrInlinedForm` bodies between builds so they do not stay unpacked in memory. */
-	public function pack():Void {
-		var count = formsToPack.length;
-		if (count == 0)
-			return;
-		var packed:Array<Null<compiler.ir.IrPackedBody>> = [];
-		packed.resize(count);
-		compiler.core.Parallel.forEachWith(count,
-			count < compiler.ir.pipeline.IrFunctionStages.PARALLEL_MIN_FUNCTIONS ? 1
-			: compiler.ir.pipeline.IrFunctionStages.irThreads(),
-			() -> new portable.Lz4Scratch(),
-			(index, scratch) -> packed[index] = formsToPack[index].packedForm(scratch));
-		for (index in 0...count)
-			formsToPack[index].holdPacked(packed[index]);
+	/**
+	 * Appends the bodies of the forms kept since the last pack, and the key of each one's function, to what the session packs
+	 * between builds (`IrStageMemos.pack`): packed with what the stages made of the same function.
+	 */
+	public function addToPack(bodies:Array<Null<IrBody>>, keys:Array<Int>):Void
+		for (form in formsToPack) {
+			var body = form.bodyToPack();
+			bodies.push(body);
+			keys.push(body == null ? -1 : compiler.ir.IrSymbol.of(body.name).functionKey());
+		}
+
+	/** Holds each form `addToPack` gave as its packed form, those of `packed` from `first`. */
+	public function holdPacked(packed:Array<Null<compiler.ir.IrPackedBody>>, first:Int):Void {
+		for (index in 0...formsToPack.length)
+			formsToPack[index].holdPacked(packed[first + index]);
 		formsToPack.truncate(0);
 	}
 

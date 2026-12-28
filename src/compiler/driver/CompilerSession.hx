@@ -93,6 +93,7 @@ class CompilerSession {
 	public function betweenBuilds():Void {
 		var current = compiler;
 		if (current != null) {
+			current.sessionScope.packedBetweenBuilds = true;
 			current.sessionScope.stageMemos.pack();
 			current.state.packBodies();
 			current.state.declarationFacts.sealFilters();

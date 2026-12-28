@@ -40,9 +40,12 @@ class UninstantiatedTypeNullsMain {
 	/** Compare what a session's summary keeps of the reached functions with a fresh scan after each change. */
 	static function warmEdits(objects:Array<IrObject>, interfaces:Array<IrInterface>, creator:IrFunction,
 			dead:IrFunction):Void {
-		var db = new compiler.query.QueryDatabase();
-		var kept = new compiler.ir
-			.reuse.IrStageMemos.IrContributionSummary<IrTypeCreation>(db.register(new compiler.query.QuerySummary("test type creations")));
+		var db = new compiler.query.QueryDatabase(),
+			summary = new compiler.query.QuerySummary("test type creations");
+		var kept = new compiler.ir.reuse.IrStageMemos.IrContributionSummary<IrTypeCreation>(db.register(summary));
+		// The revision a function was last read at: each read gives its contribution again, though it be the same.
+		function readAt(fn:IrFunction):Int
+			return @:privateAccess summary.givenAt[fn.symbol.functionKey()];
 		var reached = new SymbolMap<Bool>();
 		reached.set(creator.symbol.symbolId(), true);
 		var functions = [creator, dead];
@@ -62,12 +65,11 @@ class UninstantiatedTypeNullsMain {
 			db.commit();
 		}
 		check(false, "only the creator reached");
-		// A contribution kept is the array given: one read again would be another.
-		var first = kept.namedBy(creator);
-		expect(first.length > 0 && kept.namedBy(dead).length == 0, "only a reached function is read");
+		var first = readAt(creator);
+		expect(kept.namedBy(creator).length > 0 && kept.namedBy(dead).length == 0, "only a reached function is read");
 		reached.set(dead.symbol.symbolId(), true);
 		check(true, "a second function reached");
-		expect(kept.namedBy(creator) == first && kept.namedBy(dead).length > 0,
+		expect(readAt(creator) == first && readAt(dead) > first && kept.namedBy(dead).length > 0,
 			"the creator kept, the reached function read");
 		reached.remove(dead.symbol.symbolId());
 		// What a function creates stays valid while the class and interface inheritance edges change.
@@ -97,7 +99,7 @@ class UninstantiatedTypeNullsMain {
 		functions[1] = b.finish(dead.name, Void, Ordinary);
 		check(true, "a call to a function the program does not define");
 		// The caller is not read again: whether its callee is the program's is asked of each run's functions.
-		var calling = kept.namedBy(functions[1]);
+		var calling = readAt(functions[1]);
 		b = new IrBuilder();
 		b.returnVoid();
 		functions.push(b.finish("provider", Void, Ordinary));
@@ -105,7 +107,7 @@ class UninstantiatedTypeNullsMain {
 		check(false, "the callee defined");
 		functions.pop();
 		check(true, "the callee gone again");
-		expect(calling.length > 0 && kept.namedBy(functions[1]) == calling && kept.namedBy(creator) == first,
+		expect(kept.namedBy(functions[1]).length > 0 && readAt(functions[1]) == calling && readAt(creator) == first,
 			"callers read again when a callee came and went");
 	}
 

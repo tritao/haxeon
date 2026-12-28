@@ -1,6 +1,7 @@
 package compiler.ir.reuse;
 
 import compiler.ir.IrFunction;
+import compiler.query.NarrowColumn;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
@@ -35,17 +36,17 @@ class IrFunctionValues<V> extends QueryKindBase {
 	 */
 	var values:Array<Null<V>> = [];
 
-	var from:Array<Int> = [];
-	var askedIn:Array<Int> = [];
-	var keptAt:Array<Int> = [];
-	var keys:Array<Int> = [];
-	var next:Array<Int> = [];
+	var from = new NarrowColumn();
+	var askedIn = new NarrowColumn();
+	var keptAt = new NarrowColumn();
+	var keys = new NarrowColumn();
+	var next = new NarrowColumn();
 
 	/**
 	 * For values loaded lazily from a query store: byte offset + 1 (0 for not lazy), shared per-segment sources, and (only when
 	 * more than one segment loaded into this kind) per-entry source indices.
 	 */
-	var lazyOffsets:Array<Int> = [];
+	var lazyOffsets = new NarrowColumn();
 
 	var lazySources:Array<{
 		reader:compiler.query.QueryStore.QueryStoreReader,
@@ -55,7 +56,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 	var lazySourceIds:Array<Int> = [];
 
 	/** By key, its first entry plus one, 0 for none. */
-	var heads:Array<Int> = [];
+	var heads = new NarrowColumn();
 
 	/** Entries a sweep freed, for the next values kept. */
 	var free:Array<Int> = [];
@@ -96,8 +97,8 @@ class IrFunctionValues<V> extends QueryKindBase {
 		for (v in from)
 			if (v != 0)
 				live++;
-		var bytes = (from.length + askedIn.length + keptAt.length + keys.length + next.length + heads.length
-			+ free.length + lazyOffsets.length + lazySourceIds.length) * 4 + values.length * 8;
+		var bytes = from.bytes() + askedIn.bytes() + keptAt.bytes() + keys.bytes() + next.bytes() + heads.bytes()
+			+ lazyOffsets.bytes() + (free.length + lazySourceIds.length) * 4 + values.length * 8;
 		return {
 			name: kindName,
 			memoryClass: memoryClass,
@@ -205,7 +206,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 			if (key >= heads.length) {
 				// As long as the names numbered, with a little room: half again would leave a third of the column empty.
 				var named = compiler.ir.IrSymbol.functionKeysGiven(), length = key + 1 > named ? key + 1 : named;
-				QueryRead.extend(heads, length + (length >> 4));
+				heads.extend(length + (length >> 4));
 			}
 			var freed = free.pop();
 			if (freed != null)
@@ -297,14 +298,14 @@ class IrFunctionValues<V> extends QueryKindBase {
 		if (from.length == 0 && free.length == 0 && sourceIdx == 0) {
 			var named = compiler.ir.IrSymbol.functionKeysGiven();
 			if (named > heads.length)
-				QueryRead.extend(heads, named + (named >> 4));
+				heads.extend(named + (named >> 4));
 			values.resize(count);
-			QueryRead.extend(from, count);
-			QueryRead.extend(askedIn, count);
-			QueryRead.extend(keptAt, count);
-			QueryRead.extend(keys, count);
-			QueryRead.extend(next, count);
-			QueryRead.extend(lazyOffsets, count);
+			from.extend(count);
+			askedIn.extend(count);
+			keptAt.extend(count);
+			keys.extend(count);
+			next.extend(count);
+			lazyOffsets.extend(count);
 			var out = 0,
 				heads = this.heads,
 				from = this.from,
@@ -319,7 +320,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 					if (key >= heads.length) {
 						var curNamed = compiler.ir.IrSymbol.functionKeysGiven();
 						var length = key + 1 > curNamed ? key + 1 : curNamed;
-						QueryRead.extend(heads, length + (length >> 4));
+						heads.extend(length + (length >> 4));
 					}
 					from[out] = version;
 					askedIn[out] = revision;
@@ -354,19 +355,32 @@ class IrFunctionValues<V> extends QueryKindBase {
 		}
 	}
 
+	override function releaseScratch():Void {
+		super.releaseScratch();
+		// The functions the next build makes have versions greater than all given.
+		from.narrowTo(IrFunction.versionsGiven());
+		askedIn.narrow();
+		keptAt.narrow();
+		keys.narrow();
+		// An entry of a function changed links to the one before it, which most have not.
+		next.narrowTo(from.length);
+		lazyOffsets.narrow();
+		heads.narrow();
+	}
+
 	/** Drops every value, for a session that ends: the values would stay alive. */
 	public function clear():Void {
 		cancelPendingLoad();
 		values = [];
-		from = [];
-		askedIn = [];
-		keptAt = [];
-		keys = [];
-		next = [];
-		lazyOffsets = [];
+		from = new NarrowColumn();
+		askedIn = new NarrowColumn();
+		keptAt = new NarrowColumn();
+		keys = new NarrowColumn();
+		next = new NarrowColumn();
+		lazyOffsets = new NarrowColumn();
 		lazySources = [];
 		lazySourceIds = [];
-		heads = [];
+		heads = new NarrowColumn();
 		free = [];
 		grown = false;
 	}

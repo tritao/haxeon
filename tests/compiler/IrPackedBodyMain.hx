@@ -320,7 +320,7 @@ class IrPackedBodyMain {
 	 */
 	static function packedStringPoolRoundTrip():Void {
 		var scratch = new portable.Lz4Scratch();
-		// 1. All-empty string pools store null `packedStrings`.
+		// 1. All-empty string pools store null `strings`.
 		var emptyBuilder = new compiler.ir.IrBuilder();
 		emptyBuilder.returnValue(emptyBuilder.constInt(7));
 		var emptyFn = emptyBuilder.finish("EmptyPools.f", compiler.ir.Ir.IrType.I32, Ordinary),
@@ -328,8 +328,8 @@ class IrPackedBodyMain {
 			emptyPacked = IrPackedBody.of(emptyBody, scratch);
 		if (emptyPacked == null)
 			throw "empty-pool body failed to pack";
-		@:privateAccess if (emptyPacked.packedStrings != null)
-			throw "empty-pool body should not allocate packedStrings";
+		@:privateAccess if (emptyPacked.strings != null)
+			throw "empty-pool body should not allocate strings";
 		var emptyDecoded = emptyPacked.body();
 		if (!IrFunctionStateEquality.sameBodies(emptyBody, emptyDecoded) || !sameWords(emptyBody, emptyDecoded))
 			throw "empty-pool packed body round-trip mismatch";

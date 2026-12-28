@@ -78,6 +78,19 @@ class HashLinkBackendSession implements BackendSession {
 		assembler.clearArchivedCaches();
 	}
 
+	/**
+	 * Holds packed the functions the last plain build lowered (`HlFunction.pack`): the session keeps them all, and the builds
+	 * that follow read only those of a changed section again. Called with `SessionState.packBodies`, off the edit's path,
+	 * where the session's host has a moment for it (`SessionScope.packedBetweenBuilds`).
+	 */
+	public function packLowered(scratch:portable.Lz4Scratch):Void {
+		var tables = loweredTables;
+		if (tables != null)
+			for (lowered in tables.lowered)
+				if (lowered.fn.bodyDecoded())
+					lowered.fn.pack(scratch);
+	}
+
 	/** Lowering keeps what it made of each function (`HlFunctionQueries`), and lowers again the ones a build changed. */
 	public function readsEveryFunction():Bool
 		return false;
@@ -381,6 +394,8 @@ class HashLinkBackendSession implements BackendSession {
 				queries.storedManifest.invalidate();
 		}
 		candidateAssembler.wroteSections(assembly.unchanged, written.cache, written.written);
+		if (plainBuild && session != null && !session.packedBetweenBuilds)
+			packLowered(new portable.Lz4Scratch());
 		if (context.options.checkReuse)
 			checkBuildId(written.bytes, written.buildId);
 		if (freshModule != null) {

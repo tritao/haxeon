@@ -357,16 +357,14 @@ class IrFunction {
 			knownBody = sourcedBody();
 
 	/**
-	 * The packed form of the body (`IrPackedBody`), made now: null when the function has one already, or its body is not one a
-	 * pack can stand for. It only reads the function, so the workers of a pack may call it for functions no stage is running on.
+	 * The body to make a packed form of (`IrPackedBody.packAll`), which `holdPacked` then takes: null when the function has a
+	 * source for it already.
 	 */
-	public function packedForm(scratch:portable.Lz4Scratch):Null<IrPackedBody> {
-		var known = knownBody;
-		return known == null || storedBody != null ? null : IrPackedBody.of(known, scratch);
-	}
+	public inline function bodyToPack():Null<IrBody>
+		return storedBody != null ? null : knownBody;
 
 	/**
-	 * Holds the body as `packed` (`packedForm`) has it, or as the source it already has, until a build reads it again: for a
+	 * Holds the body as `packed` (`bodyToPack`) has it, or as the source it already has, until a build reads it again: for a
 	 * session that keeps this function past its build. Called between builds (`IrStageMemos.pack`), when no other thread reads
 	 * functions.
 	 */

@@ -43,13 +43,13 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	final ofState:Bool;
 
 	/** By key, its slot plus one; 0 for a key without one. */
-	var slots:Array<Int> = [];
+	var slots = new NarrowColumn();
 
 	/**
 	 * By slot, its key, -1 for a slot given back (`drop`); how many slots were given, and the slots given back, which the next new
 	 * keys take. The columns by slot are as long as `reserve` or the slots given asked for: a stage reserves what it runs on.
 	 */
-	var keys:Array<Int> = [];
+	var keys = new NarrowColumn();
 
 	var given = 0;
 	var free:Array<Int> = [];
@@ -60,8 +60,8 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	// The memos, by slot, besides `verifiedAt` and `changes`: the value, the revision it was computed at, and where in `pool` what
 	// its computation read starts (0 for nothing).
 	var values:Array<Null<V>> = [];
-	var computedAt:Array<Int> = [];
-	var readsAt:Array<Int> = [];
+	var computedAt = new NarrowColumn();
+	var readsAt = new NarrowColumn();
 
 	/**
 	 * The memos' reads (`QueryRead`), each memo's in one run after the count of its reads; the run at 0 is empty, the run of every
@@ -151,7 +151,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	/** For values loaded lazily from a query store: the segment reader, byte offset, and decoder until first read. */
 	var lazyReaders:Array<Null<compiler.query.QueryStore.QueryStoreReader>> = [];
 
-	var lazyOffsets:Array<Int> = [];
+	var lazyOffsets = new NarrowColumn();
 	var lazyDecoders:Array<Null<ComputedValueReader<V>>> = [];
 
 	/**
@@ -185,7 +185,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		this.requiredStoreTable = table;
 		if (keys.length > 0) {
 			lazyReaders.resize(keys.length);
-			QueryRead.extend(lazyOffsets, keys.length);
+			lazyOffsets.extend(keys.length);
 			lazyDecoders.resize(keys.length);
 		}
 		return this;
@@ -381,7 +381,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			return;
 		}
 		if (slot >= readsAt.length)
-			QueryRead.extend(readsAt, keys.length > slot ? keys.length : slot + 1);
+			readsAt.extend(keys.length > slot ? keys.length : slot + 1);
 		readsAt[slot] = value;
 	}
 
@@ -461,7 +461,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		var hintFn = names != null ? names.maxKeyHint : null, hint = hintFn != null ? hintFn() : count;
 		var targetSlots = hint > count ? hint : count;
 		if (slots.length < targetSlots)
-			QueryRead.extend(slots, targetSlots);
+			slots.extend(targetSlots);
 		// The keys are read into the list first, then replaced by their slots.
 		if (dense && names != null)
 			input.readNamedBatch(names, count, loadedSlotOf);
@@ -479,7 +479,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		for (i in 0...count) {
 			var key = loadedSlotOf[i];
 			if (key >= slots.length)
-				QueryRead.extend(slots, key + 1 + (key >> 1));
+				slots.extend(key + 1 + (key >> 1));
 			if (key >= 0 && slots[key] == 0) {
 				keys[i] = key;
 				slots[key] = i + 1;
@@ -605,7 +605,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		for (slot in 0...given)
 			if (keys[slot] >= 0 && verifiedAt[slot] == 0)
 				drop(slot);
-		storedKeys.follow(loadedSlotOf, keys, given);
+		storedKeys.follow(loadedSlotOf, given, slot -> keys[slot] >= 0);
 		if (garbage > pool.length >> 1)
 			compact();
 	}
@@ -646,14 +646,14 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	public function reserve(count:Int, keyCount:Int):Void {
 		ensureLoaded();
 		if (keyCount > slots.length)
-			QueryRead.extend(slots, keyCount);
+			slots.extend(keyCount);
 		if (count > keys.length)
 			grow(count);
 	}
 
 	function giveSlot(key:Int):Int {
 		if (key >= slots.length)
-			QueryRead.extend(slots, key + 1 + (key >> 2));
+			slots.extend(key + 1 + (key >> 2));
 		var slot;
 		if (free.length > 0) {
 			slot = free[free.length - 1];
@@ -671,15 +671,15 @@ class ComputedQueryKind<V> extends QueryKindBase {
 
 	function grow(length:Int):Void {
 		values.resize(length);
-		QueryRead.extend(keys, length);
-		QueryRead.extend(verifiedAt, length);
-		QueryRead.extend(changes, length);
-		QueryRead.extend(computedAt, length);
+		keys.extend(length);
+		verifiedAt.extend(length);
+		changes.extend(length);
+		computedAt.extend(length);
 		if (readsAt.length > 0)
-			QueryRead.extend(readsAt, length);
+			readsAt.extend(length);
 		if (lazy) {
 			lazyReaders.resize(length);
-			QueryRead.extend(lazyOffsets, length);
+			lazyOffsets.extend(length);
 			lazyDecoders.resize(length);
 		}
 	}
@@ -1003,23 +1003,32 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	override public function dropValues():Void
 		clear();
 
+	override function releaseScratch():Void {
+		super.releaseScratch();
+		slots.narrow();
+		keys.narrow();
+		computedAt.narrow();
+		readsAt.narrow();
+		lazyOffsets.narrow();
+	}
+
 	/** Drops every memo and the columns, for a compile that keeps no session: their values would stay alive. */
 	public function clear():Void {
 		cancelPendingLoad();
 		rollbackDrops++;
-		slots = [];
-		keys = [];
+		slots = new NarrowColumn();
+		keys = new NarrowColumn();
 		given = 0;
 		free = [];
 		storedKeys.forget();
 		values = [];
 		lazyReaders = [];
-		lazyOffsets = [];
+		lazyOffsets = new NarrowColumn();
 		lazyDecoders = [];
-		verifiedAt = [];
-		changes = [];
-		computedAt = [];
-		readsAt = [];
+		verifiedAt = new NarrowColumn();
+		changes = new NarrowColumn();
+		computedAt = new NarrowColumn();
+		readsAt = new NarrowColumn();
 		pool = [0];
 		garbage = 0;
 		grown = false;
@@ -1223,8 +1232,9 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		for (slot in 0...given)
 			if (keys[slot] >= 0 && verifiedAt[slot] != 0)
 				live++;
-		var bytes = (slots.length + keys.length + free.length + verifiedAt.length + changes.length + computedAt.length
-			+ readsAt.length + pool.length + lazyOffsets.length) * 4 + (values.length + lazyReaders.length
+		var bytes = slots.bytes() + keys.bytes() + verifiedAt.bytes() + changes.bytes() + computedAt.bytes()
+			+ readsAt.bytes()
+			+ lazyOffsets.bytes() + (free.length + pool.length) * 4 + (values.length + lazyReaders.length
 			+ lazyDecoders.length) * 8;
 		return {
 			name: kindName,

@@ -6,6 +6,7 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrTypeIds;
 import compiler.ir.analysis.IrEdges;
 import compiler.ir.analysis.IrEdges.IrEdgeGivers;
+import compiler.query.NarrowColumn;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
@@ -73,12 +74,12 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	var givenTypes:Array<Int> = [];
 
 	/** The keys of the functions in their order, and by key the function settled last and its summary (none for a walk without). */
-	var order:Array<Int> = [];
+	var order = new NarrowColumn();
 
-	/** The last settled function list in `order`, when all keys are distinct, for O(1) per-index identity skipping. */
-	var lastFunctions:Null<Array<IrFunction>> = null;
+	/** Whether no two functions of `order` have the same key: `functions` then holds the one at each place, by its key. */
+	var distinctKeys = false;
 
-	/** The stage run (`IrStageRun.number`) whose functions `lastFunctions` holds, when a stage's `prepareRun` settled it; else 0. */
+	/** The stage run (`IrStageRun.number`) whose functions `functions` holds, when a stage's `prepareRun` settled it; else 0. */
 	var settledRun = 0;
 
 	/** How many times `settle` compared the positions a stage run said changed alone (`IrStageRun.changed`). */
@@ -102,7 +103,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	/** The memo: the result, the keys its walk read (key 0 first), and the revision it was last verified at. */
 	var result:Null<R> = null;
 
-	final reads:Array<Int> = [];
+	final reads = new NarrowColumn();
 	var verified = 0;
 	var recording = false;
 
@@ -127,7 +128,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	 * By key, the walk that last read the function's keys, shifted left by two, and which it read (1 its summary, 2 its signature),
 	 * so a walk records each read once.
 	 */
-	var readMarks:Array<Int> = [];
+	var readMarks = new NarrowColumn();
 
 	/** Function keys whose presence in the walk's function list was checked (`presence`), invalidating `settleMembership` if one joins or leaves. */
 	final presenceReads:Array<Int> = [];
@@ -267,6 +268,9 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 
 	override function releaseScratch():Void {
 		super.releaseScratch();
+		order.narrow();
+		readMarks.narrow();
+		reads.narrow();
 		if (presenceMarks.length > 0)
 			presenceMarks = [];
 		presenceSparse = null;
@@ -279,9 +283,9 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		for (fn in functions)
 			if (fn != null)
 				live++;
-		var bytes = (order.length + changes.length + reads.length + readMarks.length + presenceReads.length
+		var bytes = order.bytes() + changes.bytes() + reads.bytes() + readMarks.bytes() + (presenceReads.length
 			+ joinedReads.length + givenTypes.length) * 4 + (functions.length + summaries.length
-			+ (lastFunctions == null ? 0 : lastFunctions.length) + given.length) * 8;
+			+ given.length) * 8;
 		return {
 			name: kindName,
 			memoryClass: memoryClass,
@@ -357,18 +361,17 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			membership = count != order.length || methodAdded != null || methodRemoved != null;
 		if (membership && !joins)
 			whole = true;
-		var prev = lastFunctions,
+		var prevCount = distinctKeys ? order.length : -1,
 			changed = run != null && run.since != 0 && run.since == settledRun ? run.changed : null;
-		var told = !whole && prev != null && prev.length == count && changed != null, noted = visits;
+		var told = !whole && prevCount == count && changed != null, noted = visits;
 		if (noted != null)
 			noted.add(kindName, count, told && changed != null ? changed.length : count);
-		// Whichever way it settles, a list it keeps (`lastFunctions`) is this run's functions.
+		// Whichever way it settles, what it keeps (`functions`) is this run's functions.
 		settledRun = run == null ? 0 : run.number;
-		if (whole && !joins && !database.checkReuse && prev != null && tables != null
-			&& (count == prev.length + 1 || prev.length == count + 1)
+		if (whole && !joins && !database.checkReuse && prevCount >= 0 && tables != null
+			&& (count == prevCount + 1 || prevCount == count + 1)
 			&& ((known != null && known.holds(program)) || growth != null)) {
-			var prevList:Array<IrFunction> = prev,
-				prevLen = prevList.length,
+			var prevLen = prevCount,
 				prefixLen = 0,
 				minLen = count < prevLen ? count : prevLen;
 			while (prefixLen < minLen && functions[prefixLen].symbol.functionKey() == order[prefixLen])
@@ -387,8 +390,8 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 							if (k >= length)
 								length = k + 1;
 							kept.resize(length);
-							QueryRead.extend(readMarks, length);
-							QueryRead.extend(changes, 2 * length + 1);
+							readMarks.extend(length);
+							changes.extend(2 * length + 1);
 						}
 						if (read != null && k >= summaries.length)
 							summaries.resize(kept.length);
@@ -397,20 +400,18 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 					settleFunction(addedKey, added, null, false, read, revision);
 					for (index in 0...prefixLen) {
 						var fn = functions[index];
-						if (fn != prevList[index]) {
-							var key = order[index];
+						var key = order[index];
+						if (fn != kept[key]) {
 							ensureKey(key);
 							settleFunction(key, fn, kept[key], false, read, revision);
-							prevList[index] = fn;
 						}
 					}
 					for (index in (prefixLen + 1)...count) {
 						var fn = functions[index], oldIdx = index - 1;
-						if (fn != prevList[oldIdx]) {
-							var key = order[oldIdx];
+						var key = order[oldIdx];
+						if (fn != kept[key]) {
 							ensureKey(key);
 							settleFunction(key, fn, kept[key], false, read, revision);
-							prevList[oldIdx] = fn;
 						}
 					}
 					changes[0] = revision;
@@ -420,7 +421,6 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 					if (grows != null)
 						grows.joined.push(added);
 					order.insert(prefixLen, addedKey);
-					prevList.insert(prefixLen, added);
 					return;
 				}
 			} else if (midCur == 0 && midPrev == 1) {
@@ -431,28 +431,26 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 						if (k >= length)
 							length = k + 1;
 						kept.resize(length);
-						QueryRead.extend(readMarks, length);
-						QueryRead.extend(changes, 2 * length + 1);
+						readMarks.extend(length);
+						changes.extend(2 * length + 1);
 					}
 					if (read != null && k >= summaries.length)
 						summaries.resize(kept.length);
 				}
 				for (index in 0...prefixLen) {
 					var fn = functions[index];
-					if (fn != prevList[index]) {
-						var key = order[index];
+					var key = order[index];
+					if (fn != kept[key]) {
 						ensureKey(key);
 						settleFunction(key, fn, kept[key], false, read, revision);
-						prevList[index] = fn;
 					}
 				}
 				for (index in prefixLen...count) {
 					var fn = functions[index], oldIdx = index + 1;
-					if (fn != prevList[oldIdx]) {
-						var key = order[oldIdx];
+					var key = order[oldIdx];
+					if (fn != kept[key]) {
 						ensureKey(key);
 						settleFunction(key, fn, kept[key], false, read, revision);
-						prevList[oldIdx] = fn;
 					}
 				}
 				changes[0] = revision;
@@ -465,16 +463,14 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 					summaries[removedKey] = null;
 				changes[2 * removedKey + 1] = revision;
 				changes[2 * removedKey + 2] = revision;
-				order.splice(prefixLen, 1);
-				prevList.splice(prefixLen, 1);
+				order.removeAt(prefixLen);
 				return;
 			}
 		}
-		if (!whole && prev != null && prev.length == count) {
-			var prevList:Array<IrFunction> = prev;
+		if (!whole && prevCount == count) {
 			inline function settleAt(index:Int):Void {
 				var fn = functions[index];
-				if (fn != prevList[index]) {
+				if (fn != kept[order[index]]) {
 					var key = fn.symbol.functionKey();
 					if (!whole && order[index] != key)
 						whole = true;
@@ -483,18 +479,14 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 						if (key >= length)
 							length = key + 1;
 						kept.resize(length);
-						QueryRead.extend(readMarks, length);
-						QueryRead.extend(changes, 2 * length + 1);
+						readMarks.extend(length);
+						changes.extend(2 * length + 1);
 					}
 					if (read != null && key >= summaries.length)
 						summaries.resize(kept.length);
 					var last = kept[key];
-					if (last != fn) {
-						if (settleFunction(key, fn, last, false, read, revision))
-							whole = true;
-						if (!whole)
-							prevList[index] = fn;
-					}
+					if (last != fn && settleFunction(key, fn, last, false, read, revision))
+						whole = true;
 				}
 			}
 			if (changed != null) {
@@ -504,7 +496,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 				// Checking reuse, every other position must hold the function it held (a walk that settles whole replaces the list).
 				if (database.checkReuse && !whole)
 					for (index in 0...count)
-						if (functions[index] != prevList[index])
+						if (functions[index] != kept[order[index]])
 							throw new InternalError('--check-reuse: the walk $kindName settled by the changed positions, '
 								+ 'but ${functions[index].name} at $index changed too');
 			} else
@@ -524,8 +516,8 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 					if (key >= length)
 						length = key + 1;
 					kept.resize(length);
-					QueryRead.extend(readMarks, length);
-					QueryRead.extend(changes, 2 * length + 1);
+					readMarks.extend(length);
+					changes.extend(2 * length + 1);
 				}
 				if (read != null && key >= summaries.length)
 					summaries.resize(kept.length);
@@ -546,7 +538,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		changes[0] = revision;
 		if (revision > maxChangedRevision)
 			maxChangedRevision = revision;
-		var now:Array<Int> = [];
+		var now = new NarrowColumn();
 		now.reserve(count + 16);
 		for (fn in functions)
 			now.push(fn.symbol.functionKey());
@@ -588,7 +580,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			}
 		if (!distinct)
 			growth = null;
-		lastFunctions = distinct ? compiler.ir.pipeline.IrFunctionStages.copyWithHeadroom(functions) : null;
+		distinctKeys = distinct;
 	}
 
 	/**
@@ -673,9 +665,12 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 				methodsOf = tables;
 			}
 		}
-		var now = [for (fn in functions) fn.symbol.functionKey()],
+		var now = new NarrowColumn(),
 			inBefore:Array<Int> = [],
 			inNow:Array<Int> = [];
+		now.reserve(functions.length);
+		for (fn in functions)
+			now.push(fn.symbol.functionKey());
 		QueryRead.extend(inBefore, kept.length);
 		QueryRead.extend(inNow, kept.length);
 		for (key in before) {
@@ -829,7 +824,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 				distinct = false;
 				break;
 			}
-		lastFunctions = distinct ? compiler.ir.pipeline.IrFunctionStages.copyWithHeadroom(functions) : null;
+		distinctKeys = distinct;
 		changedIn = revision;
 		joinedInert = true;
 		return true;
@@ -939,7 +934,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		walks++;
 		joinedReads.truncate(0);
 		joinedInert = false;
-		reads.truncate(0);
+		reads.resize(0);
 		reads.push(0);
 		presenceReads.truncate(0);
 		followed = null;
@@ -1209,8 +1204,8 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		}
 		var value = readResult(table, input);
 		if (!valid) {
-			order = [];
-			reads.truncate(0);
+			order = new NarrowColumn();
+			reads.resize(0);
 			presenceReads.truncate(0);
 			return;
 		}
@@ -1220,8 +1215,8 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		functions.resize(length);
 		if (readSummary != null)
 			summaries.resize(length);
-		QueryRead.extend(readMarks, length);
-		QueryRead.extend(changes, 2 * length + 1);
+		readMarks.extend(length);
+		changes.extend(2 * length + 1);
 		var distinct = true;
 		for (index in 0...count) {
 			var key = order[index], fn:IrFunction = cast loadedList[index];
@@ -1231,7 +1226,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			if (readSummary != null)
 				summaries[key] = loadedSummaries[index];
 		}
-		lastFunctions = distinct ? cast loadedList : null;
+		distinctKeys = distinct;
 		settledRun = 0;
 		maxChangedRevision = 0;
 		storedTables = digest;
@@ -1249,13 +1244,13 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		tables = null;
 		given = [];
 		givenTypes = [];
-		order = [];
-		lastFunctions = null;
+		order = new NarrowColumn();
+		distinctKeys = false;
 		settledRun = 0;
 		functions = [];
 		summaries = [];
 		maxChangedRevision = 0;
-		readMarks = [];
+		readMarks = new NarrowColumn();
 		joinedReads.truncate(0);
 		presenceReads.truncate(0);
 		presenceMarks = [];
@@ -1267,7 +1262,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		goOn = null;
 		growth = null;
 		reader = null;
-		reads.truncate(0);
+		reads.resize(0);
 		verified = 0;
 		changes.resize(1);
 		changes[0] = 0;

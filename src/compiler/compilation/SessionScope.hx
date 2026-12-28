@@ -93,6 +93,12 @@ class SessionScope {
 	 */
 	public var bodiesToPack = false;
 
+	/**
+	 * Whether the session's host packs what a build kept once its requester has the answer (`CompilerSession.betweenBuilds`), as it
+	 * did after an earlier build. A build of one that does not, such as a compile no other follows, packs what it lowered itself.
+	 */
+	public var packedBetweenBuilds = false;
+
 	/** What the HashLink backend's steps over the final IR work out from each function (`HlFunctionQueries`). */
 	public final hlFunctions:compiler.backend.hl.incremental.HlFunctionQueries;
 

@@ -85,7 +85,7 @@ class RecordedQueryKind extends QueryKindBase {
 	 * By key, the revision its result was last written, dropped or undone at, 0 for none since the kind was made or loaded: what a
 	 * store's next segment writes (`storedSince`). A load restores what the store holds, so it writes nothing here.
 	 */
-	var writtenAt:Array<Int> = [];
+	var writtenAt = new NarrowColumn();
 
 	// What undoes each write, oldest first: the commit that took it (`OPEN` while none has), its key and the result it replaced.
 	var undoCommits:Array<Int> = [];
@@ -397,7 +397,7 @@ class RecordedQueryKind extends QueryKindBase {
 				readInts += held.reads.length;
 			}
 		var history = (undoCommits.length + undoKeys.length) * 4 + undoResults.length * 8;
-		var bytes = results.length * 8 + (writtenAt.length + groupVersions.length + readInts) * 4 + live * 32;
+		var bytes = results.length * 8 + writtenAt.bytes() + (groupVersions.length + readInts) * 4 + live * 32;
 		return {
 			name: kindName,
 			memoryClass: memoryClass,
@@ -414,6 +414,7 @@ class RecordedQueryKind extends QueryKindBase {
 
 	override function releaseScratch():Void {
 		super.releaseScratch();
+		writtenAt.narrow();
 		if (effective.length > 0) {
 			effective = [];
 			effectiveIn = [];
@@ -594,7 +595,7 @@ class RecordedQueryKind extends QueryKindBase {
 		groupVersions.truncate(0);
 		resultReaders.clear();
 		results = [];
-		writtenAt = [];
+		writtenAt = new NarrowColumn();
 		undoCommits = [];
 		undoKeys = [];
 		undoResults = [];

@@ -352,7 +352,8 @@ class SessionState {
 
 	/**
 	 * Holds packed the syntax bodies the session keeps (`AstBody.pack`): every module's parses and canonical declarations, and
-	 * the semantic program's. Few of them are read by the next build, and one that is unpacks itself. Called between builds,
+	 * the semantic program's; and the functions the backend lowered (`HashLinkBackendSession.packLowered`), which the bytes
+	 * returned leave out. Few of them are read by the next build, and one that is unpacks itself. Called between builds,
 	 * when no thread reads a body: by the session's host once a build's requester has its answer
 	 * (`CompilerSession.betweenBuilds`), else by the next build before it starts. Returns the bytes that freed.
 	 */
@@ -369,6 +370,9 @@ class SessionState {
 			if (canonical != null)
 				freed += canonical.packBodies(scratch);
 		}
+		var hashLink = backend.hashLink();
+		if (hashLink != null)
+			hashLink.packLowered(scratch);
 		return freed;
 	}
 
