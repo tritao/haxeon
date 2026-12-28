@@ -1347,6 +1347,8 @@ class Compiler {
 		}
 		if (snapshot != null)
 			session.storedPipelineSnapshot.record(snapshot);
+		if (oldest == null && !publication.status().tracking)
+			candidate.forgetRemovedModules(state);
 		candidate.queries.sweep();
 		candidate.committed = candidate.queries.commit();
 		// Only live-patching publications roll back to an earlier snapshot; plain sessions only need rollback to the adopted commit.

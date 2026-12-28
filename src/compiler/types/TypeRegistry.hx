@@ -158,6 +158,23 @@ class TypeRegistry {
 		return {descriptor: descriptor, compatibility: compatibility};
 	}
 
+	/**
+	 * Forgets the class `name`, which left the program, and the identities of it and its members: declared again, it is new. Only for
+	 * a session that publishes nothing (`Publication`): a running program holds objects by these identities.
+	 */
+	public function forget(name:String):Void {
+		var known = descriptors.get(name);
+		if (known == null)
+			return;
+		own();
+		descriptors.remove(name);
+		ids.remove("type:" + name);
+		for (field in known.fields)
+			ids.remove("field:" + name + ":" + field.name);
+		for (method in known.methods)
+			ids.remove("method:" + name + ":" + method.name);
+	}
+
 	public function get(name:String):Null<TypeDescriptor>
 		return descriptors.get(name);
 

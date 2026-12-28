@@ -620,6 +620,46 @@ class SessionState {
 			sessionScope.stageMemos.onRollback();
 	}
 
+	/**
+	 * Drops what this state, a build's that is about to be taken, keeps of the modules `previous`, the state it was made from, had
+	 * removed (`Compiler.removeModule`): nothing asks for it again, so no sweep of what builds use would find it. What is
+	 * numbered by name for the session or the process (facts, symbols, types, function keys) stays, as other records hold the
+	 * numbers. Not for a session that can return to a published state holding the modules.
+	 */
+	public function forgetRemovedModules(previous:SessionState):Void {
+		var hashLink = sessionScope.hlFunctions;
+		for (name => removed in previous.removedModules) {
+			if (modules.exists(name))
+				continue;
+			var canonical = previous.canonicalOf(name), declared:Array<String> = [];
+			if (canonical != null) {
+				for (decl in canonical.classes)
+					declared.push(decl.name);
+				for (decl in canonical.interfaces)
+					declared.push(decl.name);
+				for (decl in canonical.enums)
+					declared.push(decl.name);
+				for (decl in canonical.abstracts)
+					declared.push(decl.name);
+				for (decl in canonical.aliases)
+					declared.push(decl.name);
+			}
+			declarationFacts.forgetModule(name, declared);
+			for (type in declared)
+				types.forget(type);
+			for (_ => unit in removed.units.all) {
+				var fn = unit.ir;
+				if (fn == null)
+					continue;
+				var key = fn.symbol.functionKey();
+				sessionScope.unitIrFacts.forget(key);
+				sessionScope.demandEdges.forget(key);
+				hashLink.natives.forget(key);
+				hashLink.sharedCalls.forget(key);
+			}
+		}
+	}
+
 	/** Whether two lists hold the same typed fields, in order: a typed field is never changed once made. */
 	static function sameFields(left:Array<TypedField>, right:Array<TypedField>):Bool {
 		if (left.length != right.length)

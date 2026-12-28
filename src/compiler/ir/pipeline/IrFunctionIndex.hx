@@ -151,8 +151,8 @@ class IrFunctionIndex {
  * Functions by the number of their names, for one list at a time. From the second list on, each entry carries the fill that wrote
  * it, so starting a fill forgets every earlier entry without clearing it, and the storage is kept from one list to the next; a
  * column that only ever holds one list (a pass's own) has no fills. A session keeps one (`IrStageMemos.functions`) that the stages'
- * views and the HashLink backend's share, so a warm build allocates none. It holds at most one function per number, of the lists
- * last written, which the stages' memos hold too.
+ * views and the HashLink backend's share, so a warm build allocates none. It holds at most one function per number, and between
+ * builds only those of the list last written (`forgetEarlier`).
  */
 class IrFunctionColumn {
 	final byKey:Array<Null<IrFunction>> = [];
@@ -193,6 +193,16 @@ class IrFunctionColumn {
 		var known = fills;
 		if (known != null)
 			known.resize(size);
+	}
+
+	/** Lets go of the functions of the lists before the last, which read as absent: those of a program that lost them would stay. */
+	public function forgetEarlier():Void {
+		var known = fills;
+		if (known == null)
+			return;
+		for (key in 0...byKey.length)
+			if (known[key] != fill)
+				byKey[key] = null;
 	}
 
 	public inline function at(key:Int):Null<IrFunction> {

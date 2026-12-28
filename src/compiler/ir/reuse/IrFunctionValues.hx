@@ -385,6 +385,31 @@ class IrFunctionValues<V> extends QueryKindBase {
 		grown = false;
 	}
 
+	/**
+	 * Frees every entry of `key`, a function's whose module left the program: a kind that keeps each key's latest version
+	 * (`keepingLatest`) would keep it for good. A value asked for again is made again.
+	 */
+	public function forget(key:Int):Void {
+		if (pendingDatabase != null || key >= heads.length)
+			return;
+		var link = heads[key];
+		heads[key] = 0;
+		while (link != 0) {
+			var entry = link - 1;
+			link = next[entry];
+			release(entry);
+		}
+	}
+
+	/** Gives back `entry`, no longer in its key's chain. `keptAt` stays: it is read of an entry in use alone, and taking the entry again sets it. */
+	function release(entry:Int):Void {
+		from[entry] = 0;
+		values[entry] = null;
+		lazyOffsets[entry] = 0;
+		next[entry] = 0;
+		free.push(entry);
+	}
+
 	/** Frees the entries no build asked for since `since`, unlinking each from its key's chain. */
 	override public function sweep(since:Int):Int {
 		if (pendingDatabase != null || usedAt < since || !grown)
@@ -405,12 +430,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 						heads[key] = link;
 					else
 						next[previous] = link;
-					// `keptAt` stays as it was: it is read of an entry in use alone, and taking the entry again sets it.
-					from[entry] = 0;
-					values[entry] = null;
-					lazyOffsets[entry] = 0;
-					next[entry] = 0;
-					free.push(entry);
+					release(entry);
 					dropped++;
 				} else
 					previous = entry;

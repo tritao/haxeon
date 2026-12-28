@@ -882,6 +882,28 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	public function removeUnit(id:Int):Void
 		write(id, null);
 
+	/**
+	 * Drops what is kept of module `module`, whose file left the program, and of the types it declared, `types`, in the build's
+	 * transaction: the records of the units its state held, and the lookups of the types' members (`memberId`), which find the
+	 * facts again by their names. The facts stay: their numbers are the database's reads.
+	 */
+	public function forgetModule(module:String, types:Array<String>):Void {
+		for (id in unitCandidates(module)) {
+			var record = unitRecord(id);
+			if (record != null && record.module == module)
+				removeUnit(id);
+		}
+		for (name in types) {
+			for (owners in memberIds)
+				owners.remove(name);
+			var symbol = compiler.core.Symbol.SymbolTable.intern(name).toInt(),
+				row = symbol < memberSymbolRows.length ? memberSymbolRows[symbol] : -1;
+			if (row >= 0)
+				for (aspect in 0...ASPECT_COUNT)
+					memberRows[row * ASPECT_COUNT + aspect] = null;
+		}
+	}
+
 	/** What unit fact `id` read when it was last typed, or null when no unit with a record has that fact. */
 	public inline function unitRecord(id:Int):Null<UnitReads>
 		return id < 0 ? null : cast result(id);

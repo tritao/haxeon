@@ -40,6 +40,9 @@ class InputsReport {
 			places:SourcePlaces):Bytes {
 		var sorted = names.copy();
 		sorted.sort(Reflect.compare);
+		// The rows of a module that left the program are not kept.
+		for (name in [for (name in modules.keys()) if (!compiler.modules.exists(name)) name])
+			modules.remove(name);
 		var report = new BytesBuffer();
 		report.addByte("[".code);
 		for (index in 0...sorted.length) {

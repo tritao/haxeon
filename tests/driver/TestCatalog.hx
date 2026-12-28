@@ -57,6 +57,7 @@ class TestCatalog {
 		"GeneratedDependencyCompletionMain",
 		"RetiredSourceClassMain",
 		"ReturningModuleWarmMain",
+		"DeletedModuleRetentionMain",
 		"NullSafetyOffFieldMain",
 		"KeyPathTypingMain",
 		"KeyPathSpecMain",

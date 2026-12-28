@@ -102,9 +102,9 @@
 			"why": "Growth of the session's live data over six cycles that each add a module of a new name and delete it, from the heap census after each build's request. Six modules that stay in the program add about 2.4 MB, so keeping deleted ones whole fails. The live bytes rise and fall over about six cycles, which the slack absorbs."
 		},
 		"module_add_delete_live_growth_blocks": {
-			"value": 5672,
+			"value": 2944,
 			"tolerance": 0.1,
-			"why": "As module_add_delete_live_growth_bytes, in live blocks, which do not rise and fall: runs agree to about ten. It is not zero: a session keeps about 950 blocks of each deleted module, against about 2960 for one that stays in the program, and must not keep more."
+			"why": "As module_add_delete_live_growth_bytes, in live blocks, which do not rise and fall: runs agree to about ten. It is not zero: a session keeps about 490 blocks of each deleted module (names, symbols and type ids, which it numbers once and never reuses), against about 2960 for one that stays in the program, and must not keep more."
 		}
 	}
 }

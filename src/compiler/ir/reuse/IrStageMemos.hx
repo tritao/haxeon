@@ -270,6 +270,7 @@ class IrStageMemos {
 	/** Releases build-local scratch buffers between requests so scratch retains 0 bytes. */
 	public function releaseScratch():Void {
 		releaseRunBuffers();
+		functions.forgetEarlier();
 		runSlots.truncate(0);
 		runSummaries.truncate(0);
 		packQueued = null;
