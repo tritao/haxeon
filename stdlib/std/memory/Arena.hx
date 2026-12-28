@@ -481,7 +481,7 @@ abstract ArenaSlice<T>(ArenaSliceView) {
 	/**
 	 * Where the chunk is. All the values are inside it while it is held, so an access checks its index and that the chunk still
 	 * reaches the slice's end, which it does not after a `trim` or `dispose`: then this throws. Asked for at each access, as any
-	 * call may give the chunk back; a release build asks once before a loop that makes no such call (`IrLicm`).
+	 * call may give the chunk back; a release build asks once before a loop whose calls are known not to (`IrLicm`).
 	 */
 	@:noGc inline function held():RawPtr<T> {
 		var held = nativeHeld(this.chunk, this.offset + this.length * Bytes.sizeOf<T>());

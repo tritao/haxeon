@@ -694,9 +694,6 @@ class HlLower {
 				case IrType.Dyn: true;
 				default: false;
 			})): ensureNative(runtimeNatives, "__reflect_is_function", [IrType.Dyn], IrType.Bool);
-			case IrOpcode.PointerOffset:
-				ensureNative(runtimeNatives, "__hl_bytes_offset", [IrType.RawPtr, IrType.I32], IrType.RawPtr, "std",
-					"bytes_offset");
 			case IrOpcode.TypeValue:
 				var type = body.typeOperand(row), nested = HlLoweringDecisions.nestedArrayElement(type);
 				while (nested != null) {
@@ -3520,10 +3517,14 @@ class HlLower {
 				// still assembled for a Wasm compilation, but never executes this path.
 				instructions.emit(HlOp.LoadInt, defineRegister(output, registers, registerTypes), internInt(0));
 			case IrOpcode.PointerOffset:
-				if (!folded(output))
-					instructions.emit(HlOp.Call2, defineRegister(output, registers, registerTypes),
-						requireFunction("__hl_bytes_offset"), requireRegister(body.operand(row, 0), registers),
+				// `ORefOffset` steps by the size of what its destination refers to, so a reference to a Bool, the one-byte type a
+				// register can have, steps by bytes: one address instruction, where the VM's `bytes_offset` is a call.
+				if (!folded(output)) {
+					var address = temporaryRegisterType(internReference(IrType.Bool), registerTypes);
+					instructions.emit(HlOp.RefOffset, address, requireRegister(body.operand(row, 0), registers),
 						requireRegister(body.operand(row, 1), registers));
+					instructions.emit(HlOp.UnsafeCast, defineRegister(output, registers, registerTypes), address);
+				}
 			case IrOpcode.MemoryLoad:
 				var size = body.aux(row) >> 1,
 					destination = defineRegister(output, registers, registerTypes),

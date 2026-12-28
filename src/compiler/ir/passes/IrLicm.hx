@@ -3,6 +3,7 @@ package compiler.ir.passes;
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrEffectQueries;
 import compiler.ir.analysis.IrEffectQueries.IrHeldEffect;
+import compiler.ir.analysis.IrFunctionEffects.IrCalleeEffects;
 import compiler.ir.analysis.IrLoopBounds;
 import compiler.ir.analysis.IrLoopBounds.IrLoopBoundsTables;
 import compiler.ir.analysis.IrLoopForest;
@@ -60,6 +61,9 @@ import compiler.ir.reuse.IrStageMemos;
  *    memory back (`IrEffectQueries.heldEffect`): a call not known better may. What throws on a null answer stays in the loop.
  *    Where something may collect, it is hoisted only if the answer is compared to null and never read through: the pointer
  *    does not keep the memory's owner, whose finalizer frees it.
+ *
+ * In 4 to 7, a call of a function of the program does what its summary says (`IrFunctionEffects`), when there is one: a helper
+ * that resizes and writes nothing keeps lengths and fields as a whitelisted runtime call does. The call itself is never hoisted.
  */
 @:allow(compiler.ir.passes.IrBodyLicm)
 @:allow(compiler.ir.passes.cleanup.IrPostInlineCleanup)
@@ -107,19 +111,20 @@ class IrLicm extends IrFunctionPass {
 	}
 
 	/** Rewrites `fn` if any loop-invariant instructions can be hoisted; returns `fn` unchanged otherwise. */
-	public static function rewriteBody(fn:IrFunction, scratch:IrPassScratch, ?objects:IrObjectTable):IrFunction {
+	public static function rewriteBody(fn:IrFunction, scratch:IrPassScratch, ?objects:IrObjectTable,
+			?callees:IrCalleeEffects):IrFunction {
 		var body = fn.encodedBody();
 		if (body.blockCount() <= 1 || !body.mayContain(IrOpcode.Jump))
 			return fn;
 		var engine = worker();
-		var count = engine.analyze(body, scratch.bodyGraph, objects);
+		var count = engine.analyze(body, scratch.bodyGraph, objects, callees);
 		if (count == 0) {
 			engine.releaseLargeBuffers();
 			return fn;
 		}
 		var edited = body.forEditing(scratch.bodyBuilder), before = edited.edits;
 		if (edited != body && body.edited)
-			engine.analyze(edited, scratch.bodyGraph, objects);
+			engine.analyze(edited, scratch.bodyGraph, objects, callees);
 		engine.applyMoves(edited, scratch.bodyGraph);
 		engine.releaseLargeBuffers();
 		if (edited.edits == before)
@@ -191,6 +196,19 @@ class IrLicm extends IrFunctionPass {
 				0;
 		};
 	}
+
+	/** What `mayWrite` has the writes it answers for itself added to, so nothing is. */
+	@:processWide("never written")
+	static final NOTHING_NAMED:Array<Int> = [];
+
+	/** Whether `row` may write a field, a global or raw memory; a call, by the names known alone. */
+	public static function mayWrite(body:IrBody, row:Int):Bool
+		return switch body.opcode(row) {
+			case IrOpcode.FieldSet, IrOpcode.GlobalSet: true;
+			// An array of value objects holds their fields, and which objects are values is not known here.
+			case IrOpcode.ArraySet if (body.valueType(body.operand(row, 2)).match(Obj(_) | Nullable(Obj(_)))): true;
+			default: IrBodyLicm.recordFieldEffect(body, row, null, NOTHING_NAMED, NOTHING_NAMED, null);
+		};
 
 	static function evalObjectIsValue(table:IrObjectTable, key:String):Int {
 		var obj = table.get(key);
@@ -347,6 +365,9 @@ class IrBodyLicm {
 	var products:Array<Int> = [];
 	final loopTables = new IrLoopBoundsTables([]);
 
+	/** What the functions the analyzed body calls do; null where only the calls known by name are. */
+	var callees:Null<IrCalleeEffects> = null;
+
 	var dirtyStamp = 0;
 
 	public var lastPure = 0;
@@ -358,6 +379,7 @@ class IrBodyLicm {
 	}
 
 	public function releaseLargeBuffers():Void {
+		callees = null;
 		if (products.length > MAX_RETAINED_LEN)
 			products = [];
 		if (reads.length > MAX_RETAINED_LEN) {
@@ -386,7 +408,9 @@ class IrBodyLicm {
 	 * Read-only analysis of `body`. Populates `moveRow` / `moveDest` / `currentBlock`
 	 * with rows to hoist, and returns the total number of hoisted rows.
 	 */
-	public function analyze(body:IrBody, graph:IrBodyGraph, objects:Null<IrObjectTable>):Int {
+	public function analyze(body:IrBody, graph:IrBodyGraph, objects:Null<IrObjectTable>,
+			?callees:IrCalleeEffects):Int {
+		this.callees = callees;
 		lastPure = 0;
 		lastArraySize = 0;
 		lastFieldGet = 0;
@@ -528,6 +552,9 @@ class IrBodyLicm {
 		// Summarize loop memory effects across all rows currently in the loop.
 		var arraysStable = true;
 		var hasUnknownFieldWrite = false;
+		// A callee is asked about only where a load could move for its answer.
+		var lengthCallees = body.mayContain(IrOpcode.ArraySize) ? callees : null,
+			fieldCallees = body.mayContain(IrOpcode.FieldGet) || body.mayContain(IrOpcode.GlobalGet) ? callees : null;
 		writtenFields.truncate(0);
 		writtenGlobals.truncate(0);
 
@@ -539,9 +566,10 @@ class IrBodyLicm {
 					countLoopInputs(body, loops, loop, row, id == header);
 					if (isLoopCall(body, row))
 						loopCalls++;
-					if (arraysStable && !IrEffectQueries.keepsArrayLengths(body, row, false, false))
+					if (arraysStable && !IrEffectQueries.keepsArrayLengths(body, row, false, false, lengthCallees))
 						arraysStable = false;
-					if (!hasUnknownFieldWrite && recordFieldEffect(body, row, objects, writtenFields, writtenGlobals))
+					if (!hasUnknownFieldWrite && recordFieldEffect(body, row, objects, writtenFields, writtenGlobals,
+						fieldCallees))
 						hasUnknownFieldWrite = true;
 				}
 				row = body.nextRow(row);
@@ -554,10 +582,11 @@ class IrBodyLicm {
 							countLoopInputs(body, loops, loop, hRow, false);
 							if (isLoopCall(body, hRow))
 								loopCalls++;
-							if (arraysStable && !IrEffectQueries.keepsArrayLengths(body, hRow, false, false))
+							if (arraysStable && !IrEffectQueries.keepsArrayLengths(body, hRow, false, false,
+								lengthCallees))
 								arraysStable = false;
 							if (!hasUnknownFieldWrite
-								&& recordFieldEffect(body, hRow, objects, writtenFields, writtenGlobals))
+								&& recordFieldEffect(body, hRow, objects, writtenFields, writtenGlobals, fieldCallees))
 								hasUnknownFieldWrite = true;
 						}
 					}
@@ -909,7 +938,7 @@ class IrBodyLicm {
 			var row = body.firstRow(graph.indexOf(id));
 			while (row >= 0) {
 				if (currentBlock[row] == id) {
-					var effect:Int = IrEffectQueries.heldEffect(body, row, objects);
+					var effect:Int = IrEffectQueries.heldEffect(body, row, objects, callees);
 					if (effect > most)
 						most = effect;
 				}
@@ -918,7 +947,7 @@ class IrBodyLicm {
 			if (dirtyPreheaderMark[id] == dirtyStamp)
 				for (k in 0...moveRow.length)
 					if (moveDest[k] == id && currentBlock[moveRow[k]] == id) {
-						var effect:Int = IrEffectQueries.heldEffect(body, moveRow[k], objects);
+						var effect:Int = IrEffectQueries.heldEffect(body, moveRow[k], objects, callees);
 						if (effect > most)
 							most = effect;
 					}
@@ -1194,7 +1223,7 @@ class IrBodyLicm {
 	 * or global.
 	 */
 	static function recordFieldEffect(body:IrBody, row:Int, objects:Null<IrObjectTable>, written:Array<Int>,
-			writtenGlobals:Array<Int>):Bool {
+			writtenGlobals:Array<Int>, callees:Null<IrCalleeEffects>):Bool {
 		switch body.opcode(row) {
 			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
 				IrOpcode.ConstString, IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue,
@@ -1252,7 +1281,7 @@ class IrBodyLicm {
 					|| IrEffectQueries.isLengthPreservingRuntimeCall(sym.name, false)
 					|| IrEffectQueries.isFieldPreservingArrayCall(sym.name))
 					return false;
-				return true;
+				return callees == null || callees.mayWrite(body, row);
 			default:
 				return true;
 		}

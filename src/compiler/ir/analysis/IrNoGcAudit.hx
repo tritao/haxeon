@@ -626,7 +626,7 @@ class IrNoGcAudit extends IrFunctionPass {
 	 * By block, whether it is entered and can go on to the function's end or round a loop. One that cannot leads only to a throw or
 	 * to a call that does not return: the island has ended there, whatever it allocates to say so.
 	 */
-	static function blocksThatRun(body:IrBody):Array<Bool> {
+	public static function blocksThatRun(body:IrBody):Array<Bool> {
 		var count = body.blockCount(),
 			entered = [for (_ in 0...count) false],
 			ends = [for (_ in 0...count) false],

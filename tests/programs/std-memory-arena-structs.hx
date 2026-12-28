@@ -588,6 +588,80 @@ function frame(arena:Arena, round:Int):Float {
 }
 
 /** A loop of struct slices allocates nothing from the collector once the arena has its chunks. */
+struct Vec3 {
+	public var x:Float;
+	public var y:Float;
+	public var z:Float;
+
+	public function new(x:Float, y:Float, z:Float) {
+		this.x = x;
+		this.y = y;
+		this.z = z;
+	}
+}
+
+function moveAll(points:ArenaSlice<Vec3>, by:Float):Void
+	for (index in 0...points.length) {
+		var point = points.get(index);
+		points.set(index, new Vec3(point.x + by, point.y - by, point.z * 2.0));
+	}
+
+function sumAll(points:ArenaSlice<Vec3>):Float {
+	var sum = 0.0;
+	for (index in 0...points.length) {
+		var point = points.get(index);
+		sum += point.x + point.y * 10.0 + point.z * 100.0;
+	}
+	return sum;
+}
+
+/** Loops over structs of several fields, at the start of an arena and part of the way in: each field at its own place, the neighbours left alone. */
+function fieldLoops():Int {
+	var arena = new Arena(256), all = arena.alloc<Vec3>(40);
+	for (index in 0...all.length)
+		all.set(index, new Vec3(index, index * 2.0, 1.0));
+	var part = all.slice(3, 30);
+	moveAll(part, 0.5);
+	var expected = 0.0;
+	for (index in 3...33)
+		expected += (index + 0.5) + (index * 2.0 - 0.5) * 10.0 + 200.0;
+	if (sumAll(part) != expected)
+		return 90;
+	for (index in [0, 2, 33, 39]) {
+		var point = all.get(index);
+		if (point.x != index || point.y != index * 2.0 || point.z != 1.0)
+			return 91;
+	}
+	var mixed = arena.alloc<Mixed>(9);
+	for (index in 0...mixed.length)
+		mixed.set(index, sample());
+	for (index in 0...mixed.length)
+		if (!sameMixed(mixed.get(index), sample()))
+			return 92;
+	if (!throws(() -> _ = part.get(30)) || !throws(() -> part.set(-1, new Vec3(0, 0, 0))))
+		return 93;
+	#if !wasm
+	if (!throws(() -> _ = sumsPastItsEnd(new Arena(64), 20)))
+		return 94;
+	#end
+	return 0;
+}
+
+/** Sums structs of an arena that is gone from the one at `last` on. */
+function sumsPastItsEnd(arena:Arena, last:Int):Float {
+	var points = arena.alloc<Vec3>(20000), sum = 0.0;
+	for (index in 0...100) {
+		var point = points.get(index);
+		sum += point.x + point.z;
+		endAt(arena, index, last);
+	}
+	return sum;
+}
+
+function endAt(arena:Arena, index:Int, last:Int):Void
+	if (index == last)
+		arena.dispose();
+
 function steadyState():Int {
 	var arena = new Arena(4096);
 	var total = frame(arena, 0);
@@ -621,7 +695,8 @@ function main():Int {
 	rawPointers,
 		references,
 	#end
-	steadyState]) {
+	fieldLoops,
+		steadyState]) {
 		var failure = check();
 		if (failure != 0)
 			return failure;

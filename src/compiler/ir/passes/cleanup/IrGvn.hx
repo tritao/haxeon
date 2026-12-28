@@ -8,12 +8,15 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
+import compiler.ir.IrPassScratch.IrValueMarks;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrEffectQueries;
 import compiler.ir.analysis.IrEffectQueries.IrHeldEffect;
+import compiler.ir.analysis.IrFunctionEffects;
+import compiler.ir.analysis.IrFunctionEffects.IrCalleeEffects;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrPipelineContext;
@@ -34,12 +37,14 @@ import compiler.ir.reuse.IrStageMemos;
  * 3. Redundant `FieldGet` loads on plain objects (including value objects, across the dominator tree
  *    when no instruction in the function can write that field or perform a value-copy store;
  *    otherwise block-locally between field-write and value-copy barriers).
+ * 4. A call of one or two scalars that gives one, of a function of the program that computes it from them alone
+ *    (`IrFunctionEffects.PURE`), dominated by the same call. Only a call that has returned already answers for another.
  *
  * Soundness invariants:
  * - Functions with exception handlers (`graph.hasTry`) are skipped completely.
  * - `Const*`, trapping arithmetic (`Div`/`Mod`/`UnsignedDiv`/`UnsignedMod`, `FloatToInt`),
- *   `ToVirtual`, boxing `ToDyn` (scalars/value objects), value-object casts, and calls/allocations
- *   are never deduplicated.
+ *   `ToVirtual`, boxing `ToDyn` (scalars/value objects), value-object casts, allocations and calls
+ *   not known pure are never deduplicated.
  * - Comparisons that directly feed their block's `Branch` terminator are preserved so `HlLower`
  *   keeps fused compare+branch instructions.
  * - Replacement values always have the exact same `IrTypeId` as the eliminated instruction's output.
@@ -96,19 +101,20 @@ class IrGvn extends IrFunctionPass {
 	}
 
 	/** Rewrites `fn` if any redundant instructions can be eliminated; returns `fn` unchanged otherwise. */
-	public static function rewriteBody(fn:IrFunction, scratch:IrPassScratch, ?objects:IrObjectTable):IrFunction {
+	public static function rewriteBody(fn:IrFunction, scratch:IrPassScratch, ?objects:IrObjectTable,
+			?callees:IrCalleeEffects):IrFunction {
 		var body = fn.encodedBody();
 		if (body.rowLimit() < 3)
 			return fn;
 		var engine = worker();
-		var count = engine.analyze(body, scratch.bodyGraph, objects, false);
+		var count = engine.analyze(body, scratch.bodyGraph, objects, false, callees);
 		if (count == 0) {
 			engine.releaseLargeBuffers();
 			return fn;
 		}
 		var edited = body.forEditing(scratch.bodyBuilder), before = edited.edits;
 		if (edited != body && body.edited)
-			engine.analyze(edited, scratch.bodyGraph, objects, false);
+			engine.analyze(edited, scratch.bodyGraph, objects, false, callees);
 		engine.apply(edited);
 		engine.releaseLargeBuffers();
 		if (edited.edits == before)
@@ -382,6 +388,12 @@ class IrBodyGvn {
 	var localGlobalSyms:Array<Int> = [];
 	var localGlobalVals:Array<Int> = [];
 
+	/** What the functions the analyzed body calls do; null where only the calls known by name are. */
+	var callees:Null<IrCalleeEffects> = null;
+
+	/** The callees the body gives scalars and takes one from, while it is scanned for a call made twice. */
+	final scalarCallees = new IrValueMarks();
+
 	// `__bytes_held` answers of the block that nothing since may have changed.
 	var localHeldBytes:Array<Int> = [];
 	var localHeldEnds:Array<Int> = [];
@@ -405,6 +417,7 @@ class IrBodyGvn {
 	}
 
 	public function releaseLargeBuffers():Void {
+		callees = null;
 		if (buckets.length > MAX_RETAINED_LEN) {
 			buckets = [];
 			IrPassScratch.filledInts(buckets, INITIAL_BUCKETS, -1);
@@ -442,8 +455,9 @@ class IrBodyGvn {
 	 * Read-only analysis of `body`. Populates `elim*` arrays and returns the number of
 	 * eliminable instructions. When `graphReady` is true, `graph` is already reset for `body`.
 	 */
-	public function analyze(body:IrBody, graph:IrBodyGraph, objects:Null<IrObjectTable>,
-			graphReady:Bool = false):Int {
+	public function analyze(body:IrBody, graph:IrBodyGraph, objects:Null<IrObjectTable>, graphReady:Bool = false,
+			?callees:IrCalleeEffects):Int {
+		this.callees = callees;
 		lastPure = 0;
 		lastArraySize = 0;
 		lastFieldGet = 0;
@@ -463,6 +477,7 @@ class IrBodyGvn {
 		var seenOnce = 0;
 		var seenTwice = 0;
 		var hasFoldableConv = false;
+		scalarCallees.clear();
 		for (block in 0...blockCount) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -474,6 +489,11 @@ class IrBodyGvn {
 					bit = BIT_PURE_CALL;
 				else if (op == IrOpcode.Call && IrEffectQueries.isBytesHeld(body, row))
 					bit = BIT_BYTES_HELD;
+				else if (op == IrOpcode.Call && callees != null && takesScalars(body, row)) {
+					// A callee is asked about only once it is called twice.
+					if (!scalarCallees.add(body.aux(row)) && isPureCallee(body, row))
+						seenTwice |= BIT_PURE_CALL;
+				}
 				if (bit != 0) {
 					seenTwice |= seenOnce & bit;
 					seenOnce |= bit;
@@ -521,10 +541,10 @@ class IrBodyGvn {
 				var bIdx = graph.indexOf(id);
 				var row = body.firstRow(bIdx);
 				while (row >= 0) {
-					if (funcArraysStable && !IrEffectQueries.keepsArrayLengths(body, row))
+					if (funcArraysStable && !IrEffectQueries.keepsArrayLengths(body, row, true, true, callees))
 						funcArraysStable = false;
 					if (!funcHasUnknownFieldWrite
-						&& recordFieldEffect(body, row, objects, funcWrittenFields, funcWrittenGlobals))
+						&& recordFieldEffect(body, row, objects, funcWrittenFields, funcWrittenGlobals, callees))
 						funcHasUnknownFieldWrite = true;
 					if (!funcArraysStable && funcHasUnknownFieldWrite)
 						break;
@@ -627,11 +647,13 @@ class IrBodyGvn {
 				continue;
 			}
 			var bit = OPCODE_BIT[op];
-			if (bit == 0 && op == IrOpcode.Call && isCsePureCall(body, row))
+			if (bit == 0 && op == IrOpcode.Call && (isCsePureCall(body, row)
+				|| (seenTwice & BIT_PURE_CALL != 0 && takesScalars(body, row) && isPureCallee(body, row))))
 				bit = BIT_PURE_CALL;
 			else if (op == IrOpcode.Call && IrEffectQueries.isBytesHeld(body, row))
 				bit = BIT_BYTES_HELD;
-			if (localHeldVals.length > 0 && IrEffectQueries.heldEffect(body, row, objects) != IrHeldEffect.Keeps)
+			if (localHeldVals.length > 0 && IrEffectQueries.heldEffect(body, row, objects,
+				callees) != IrHeldEffect.Keeps)
 				clearLocalHeld();
 			var out = body.output(row);
 			var outId:Int = out;
@@ -826,7 +848,8 @@ class IrBodyGvn {
 	}
 
 	function updateLocalBarriers(body:IrBody, row:Int, objects:Null<IrObjectTable>, funcArraysStable:Bool):Void {
-		if (!funcArraysStable && localArrIds.length > 0 && !IrEffectQueries.keepsArrayLengths(body, row)) {
+		if (!funcArraysStable && localArrIds.length > 0
+			&& !IrEffectQueries.keepsArrayLengths(body, row, true, true, callees)) {
 			localArrIds.truncate(0);
 			localArrVals.truncate(0);
 		}
@@ -956,7 +979,7 @@ class IrBodyGvn {
 				if (!plainArray(body.valueType(body.operand(row, 0))))
 					clearLocalFields();
 			default:
-				if (mayWriteUnknownField(body, row))
+				if (mayWriteUnknownField(body, row, callees))
 					clearLocalFields();
 		}
 	}
@@ -983,7 +1006,7 @@ class IrBodyGvn {
 				if (!plainArray(body.valueType(body.operand(row, 0))))
 					clearLocalGlobals();
 			default:
-				if (mayWriteUnknownField(body, row))
+				if (mayWriteUnknownField(body, row, callees))
 					clearLocalGlobals();
 		}
 	}
@@ -1293,7 +1316,27 @@ class IrBodyGvn {
 		return IrEffectQueries.isPureScalarMathCall(body, row, sym.name);
 	}
 
-	static function mayWriteUnknownField(body:IrBody, row:Int):Bool
+	/** Whether the call `row` is of one or two scalars and gives one: what `IrGvn` keys a call by. */
+	static function takesScalars(body:IrBody, row:Int):Bool {
+		var count = body.operandCount(row), result = body.output(row);
+		if (count < 1 || count > 2 || !result.exists() || !IrEffectQueries.isScalar(body.valueType(result)))
+			return false;
+		for (index in 0...count)
+			if (!IrEffectQueries.isScalar(body.valueType(body.operand(row, index))))
+				return false;
+		return true;
+	}
+
+	/**
+	 * Whether the function the call `row` calls computes its result from its arguments alone, so that a call of it that a same one
+	 * dominates, which returned, gives what that one gave.
+	 */
+	function isPureCallee(body:IrBody, row:Int):Bool {
+		var known = callees;
+		return known != null && known.of(body, row) == IrFunctionEffects.PURE;
+	}
+
+	static function mayWriteUnknownField(body:IrBody, row:Int, callees:Null<IrCalleeEffects>):Bool
 		return switch body.opcode(row) {
 			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
 				IrOpcode.ConstString, IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue,
@@ -1323,7 +1366,8 @@ class IrBodyGvn {
 					|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name)
 					|| IrEffectQueries.readsValueArray(sym)
 					|| IrEffectQueries.isLengthPreservingRuntimeCall(sym.name)
-					|| IrEffectQueries.isFieldPreservingArrayCall(sym.name));
+					|| IrEffectQueries.isFieldPreservingArrayCall(sym.name)
+					|| (callees != null && !callees.mayWrite(body, row)));
 			default:
 				true;
 		};
@@ -1334,7 +1378,7 @@ class IrBodyGvn {
 	 * field or global.
 	 */
 	static function recordFieldEffect(body:IrBody, row:Int, objects:Null<IrObjectTable>, written:Array<Int>,
-			writtenGlobals:Array<Int>):Bool {
+			writtenGlobals:Array<Int>, callees:Null<IrCalleeEffects>):Bool {
 		switch body.opcode(row) {
 			case IrOpcode.FieldSet:
 				var obj = body.operand(row, 0);
@@ -1363,7 +1407,7 @@ class IrBodyGvn {
 			case IrOpcode.ArrayGet:
 				return !plainArray(body.valueType(body.operand(row, 0)));
 			default:
-				return mayWriteUnknownField(body, row);
+				return mayWriteUnknownField(body, row, callees);
 		}
 	}
 }

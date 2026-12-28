@@ -9,6 +9,7 @@ import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrProgramIndex;
+import compiler.ir.IrSymbol;
 import compiler.ir.IrVerifier;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.inspect.IrInterpreter;
@@ -1613,10 +1614,23 @@ class IrLicmMain {
 
 	/**
 	 * `__bytes_held` leaves a loop only when nothing there gives memory back, and where something may collect only when its answer is
-	 * compared to null and not read through. Two that ask the same become one.
+	 * compared to null and not read through. Two that ask the same become one. A call counts for what the program's functions do
+	 * (`IrFunctionEffects`), and for anything where that is not known.
 	 */
 	static function testHoistBytesHeld():Void {
-		for (work in ["none", "call", "allocate"])
+		var stays = [
+			"unsummarized",
+			"frees",
+			"frees_far",
+			"frees_in_circle",
+			"frees_caught",
+			"method",
+			"closure",
+			"native"
+		],
+			allocates = ["push", "allocates_far"];
+		for (work in ["none", "opaque_box", "counts", "calls_in_circle",
+			"frees_then_throws"].concat(allocates).concat(stays))
 			for (reads in [false, true]) {
 				var b = new IrBuilder();
 				var buf = b.argument("buf", ManagedBytes),
@@ -1644,9 +1658,14 @@ class IrLicmMain {
 				b.select(load);
 				var value = reads ? b.memoryLoad(b.pointerOffset(held, i), I32, 1, false) : one;
 				switch work {
-					case "call": b.call("opaque_box", [box], I32);
-					case "allocate": b.call("__array_push_i32", [list, i], I32);
-					default:
+					case "none":
+					case "unsummarized" | "opaque_box": b.call("opaque_box", [box], I32);
+					case "push": b.call("__array_push_i32", [list, i], I32);
+					case "allocates_far": b.call(work, [list, i], I32);
+					case "method": b.methodCall(box, "work", [], I32);
+					case "closure": b.callClosure(b.staticClosure("counts", Function([I32], I32)), [i], I32);
+					case "native": b.call("__release_memory", [i], I32);
+					default: b.call(work, [i], I32);
 				}
 				var second = b.call(StdlibNames.BYTES_HELD, [buf, n], RawPtr);
 				b.branch(b.equal(second, b.constNull(RawPtr)), gone, again);
@@ -1660,29 +1679,162 @@ class IrLicmMain {
 				b.returnValue(b.constInt(-1));
 				b.select(exit);
 				b.returnValue(sum);
-				var program = makeProgram([b.finish("held", I32, Ordinary), makeHelperOpaque()]);
-				program.functions = IrFunctionStages.apply(IrPostInlineCleanup.STAGE,
-					new IrPostInlineCleanup(IrObjectTable.ofIndex(IrProgramIndex.of(program)), new IrPassScratch(),
-					null,
-					false, false, false, false, false, false, false, false, program),
-					program.functions);
-				IrVerifier.verify(program);
+				var program = makeProgram([b.finish("held", I32, Ordinary),
+					makeHelperOpaque()].concat(makeEffectHelpers()));
+				program.natives.push({
+					name: "__release_memory",
+					library: "haxeon_runtime",
+					symbol: "__release_memory",
+					arguments: [I32],
+					result: I32
+				});
+				program.objects[0].methods.push({
+					name: "work",
+					functionName: IrSymbol.of("opaque_box")
+				});
+				cleanUp(program, work != "unsummarized");
 				var body = program.functions[0].encodedBody(),
 					before = countHeld(body, entry.id),
 					total = 0;
 				for (block in 0...body.blockCount())
 					total += countHeld(body, body.blockId(block));
 				var label = '__bytes_held with $work, reads=$reads';
-				switch work {
-					case "none":
-						expect(before == 1 && total == 1, '$label: one before the loop, got $before of $total');
-					case "call":
-						expect(before == 0 && total == 2, '$label: both stay, got $before of $total');
-					default:
-						expect(before == 1 && total == (reads ? 2 : 1),
-							'$label: only what is not read through moves, got $before of $total');
-				}
+				if (stays.contains(work))
+					expect(before == 0 && total == 2, '$label: both stay, got $before of $total');
+				else if (allocates.contains(work))
+					expect(before == 1 && total == (reads ? 2 : 1),
+						'$label: only what is not read through moves, got $before of $total');
+				else
+					expect(before == 1 && total == 1, '$label: one before the loop, got $before of $total');
 			}
+	}
+
+	static function cleanUp(program:IrProgram, knowsCallees:Bool):Void {
+		program.functions = IrFunctionStages.apply(IrPostInlineCleanup.STAGE,
+			new IrPostInlineCleanup(IrObjectTable.ofIndex(IrProgramIndex.of(program)), new IrPassScratch(), null, false,
+			false,
+			false, false, false, false, false, false, program, false, knowsCallees),
+			program.functions);
+		IrVerifier.verify(program);
+	}
+
+	/** Functions of an `Int` that give one, named for what a call of each does; `allocates_far` takes an array as well. */
+	static function makeEffectHelpers():Array<IrFunction> {
+		var made:Array<IrFunction> = [];
+		function helper(name:String, write:(IrBuilder, IrValue) -> IrValue):Void {
+			var b = new IrBuilder(), n = b.argument("n", I32);
+			b.returnValue(write(b, n));
+			made.push(b.finish(name, I32, Ordinary));
+		}
+		// One that calls `next` only for a positive argument, so that the circles end.
+		function circle(name:String, next:String, frees:Bool):Void {
+			var b = new IrBuilder(), n = b.argument("n", I32), more = b.createBlock(), done = b.createBlock();
+			b.branch(b.less(b.constInt(0), n), more, done);
+			b.select(more);
+			b.returnValue(b.call(next, [b.sub(n, b.constInt(1))], I32));
+			b.select(done);
+			b.returnValue(frees ? b.call("__release_memory", [n], I32) : n);
+			made.push(b.finish(name, I32, Ordinary));
+		}
+		helper("counts", (b, n) -> b.mul(n, b.constInt(3)));
+		helper("frees", (b, n) -> b.call("__release_memory", [n], I32));
+		helper("frees_near", (b, n) -> b.add(b.call("counts", [n], I32), b.call("frees", [n], I32)));
+		helper("frees_far", (b, n) -> b.call("frees_near", [n], I32));
+		helper("writes_global", (b, n) -> {
+			b.globalSet("g_val", n);
+			n;
+		});
+		circle("calls_in_circle", "calls_back", false);
+		circle("calls_back", "calls_in_circle", false);
+		circle("frees_in_circle", "frees_back", false);
+		circle("frees_back", "frees_in_circle", true);
+		{
+			var b = new IrBuilder(), list = b.argument("list", Array(I32)), n = b.argument("n", I32);
+			b.returnValue(b.call("__array_push_i32", [list, b.call("counts", [n], I32)], I32));
+			made.push(b.finish("allocates_far", I32, Ordinary));
+		}
+		for (caught in [false, true]) {
+			var b = new IrBuilder(),
+				n = b.argument("n", I32),
+				negative = b.createBlock(),
+				after = b.createBlock(),
+				handler = b.createBlock(),
+				protected = b.createBlock(),
+				leave = b.createBlock();
+			if (caught)
+				b.beginTry(handler, after, false);
+			b.jump(protected);
+			b.select(protected);
+			b.branch(b.less(n, b.constInt(0)), negative, leave);
+			b.select(leave);
+			if (caught)
+				b.endTry(handler, false);
+			b.jump(after);
+			b.select(negative);
+			b.call("__release_memory", [n], I32);
+			b.throwValue(b.constNull(Dyn));
+			b.select(after);
+			b.returnValue(n);
+			b.select(handler);
+			if (caught) {
+				b.caught();
+				b.returnValue(b.constInt(-1));
+			} else
+				b.unreachable();
+			made.push(b.finish(caught ? "frees_caught" : "frees_then_throws", I32, Ordinary));
+		}
+		return made;
+	}
+
+	/**
+	 * A field, a global and an array's length leave a loop whose helper writes and resizes nothing; and a call with the same scalars
+	 * as one that dominates it goes, when its callee computes its result from them alone.
+	 */
+	static function testCalleesKeepLoadsAndRepeat():Void {
+		for (callee in ["counts", "writes_global", "frees"]) {
+			var b = new IrBuilder(),
+				box = b.argument("box", Obj(SymbolTable.intern("Box"))),
+				list = b.argument("list", Array(I32)),
+				n = b.argument("n", I32),
+				entry = b.currentBlock(),
+				header = b.createBlock(),
+				step = b.createBlock(),
+				exit = b.createBlock(),
+				zero = b.constInt(0),
+				start = b.add(b.fieldGet(box, "y", I32), b.arraySize(list));
+			b.jump(header);
+			b.select(header);
+			var indices:Array<IrPhiInput> = [{block: entry.id, value: zero}],
+				sums:Array<IrPhiInput> = [{block: entry.id, value: start}];
+			var i = b.phi(I32, indices), sum = b.phi(I32, sums);
+			b.branch(b.less(i, n), step, exit);
+			b.select(step);
+			var once = b.call(callee, [i], I32), twice = b.call(callee, [i], I32);
+			var loads = b.add(b.add(b.fieldGet(box, "x", I32), b.globalGet("g_val", I32)), b.arraySize(list));
+			indices.push({block: step.id, value: b.add(i, b.constInt(1))});
+			sums.push({block: step.id, value: b.add(sum, b.add(b.add(once, twice), loads))});
+			b.jump(header);
+			b.select(exit);
+			b.returnValue(sum);
+			var program = makeProgram([b.finish("loads", I32, Ordinary)].concat(makeEffectHelpers()));
+			program.natives.push({
+				name: "__release_memory",
+				library: "haxeon_runtime",
+				symbol: "__release_memory",
+				arguments: [I32],
+				result: I32
+			});
+			cleanUp(program, true);
+			var body = program.functions[0].encodedBody();
+			var pure = callee == "counts", left = pure ? 0 : 1;
+			for (load in [IrOpcode.FieldGet, IrOpcode.GlobalGet])
+				expect(countOpcodeInBlock(body, step.id, load) == left,
+					'$callee: opcode $load in the loop $left times');
+			expect(countOpcodeInBlock(body, step.id, IrOpcode.ArraySize) == (callee == "frees" ? 1 : 0),
+				'$callee: the length leaves the loop unless anything may happen there');
+			expect(countOpcodeInBlock(body, step.id, IrOpcode.Call) == (pure ? 1 : 2),
+				'$callee: only a pure call made twice is made once');
+		}
 	}
 
 	static function countHeld(body:IrBody, blockId:Int):Int {
@@ -1702,6 +1854,7 @@ class IrLicmMain {
 
 	public static function main():Void {
 		testHoistBytesHeld();
+		testCalleesKeepLoadsAndRepeat();
 		testIntegerPressure();
 		testHoistProfitability();
 		testHoistPureArithmetic();

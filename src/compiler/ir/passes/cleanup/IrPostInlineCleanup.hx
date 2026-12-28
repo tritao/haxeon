@@ -8,8 +8,11 @@ import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrProgramIndex;
+import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.analysis.IrExactValues;
+import compiler.ir.analysis.IrFunctionEffects;
+import compiler.ir.analysis.IrFunctionEffects.IrCalleeEffects;
 import compiler.ir.passes.IrLicm;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.objects.IrStructureAccess;
@@ -17,6 +20,7 @@ import compiler.ir.passes.objects.IrStructureDemotion;
 import compiler.ir.passes.scalars.IrEscapeSroa;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
+import compiler.ir.pipeline.IrFunctionPass.IrStageRun;
 import compiler.ir.pipeline.IrPipelineContext;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
@@ -50,6 +54,9 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	/** How a shape's record stores a field, keyed `shape\u0001field` (`structureFieldCode`). */
 	static inline final FACT_STRUCTURE_FIELD = 3;
 
+	/** What a call of the function the key names may do (`IrFunctionEffects`), its callees' effects included. */
+	static inline final FACT_CALLEE_EFFECTS = 4;
+
 	/** Pipeline stage factory (`IrPipeline.target`). */
 	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass
 		return make(program, context, false);
@@ -70,7 +77,8 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		var licmStats = envFlagEnabled("HAXEON_IR_LICM_STATS");
 		var gvnStats = envFlagEnabled("HAXEON_IR_GVN_STATS");
 		return new IrPostInlineCleanup(objects, context.passScratch, context.stageMemos, true,
-			preserveBindings, allArrayTypes, sroaStats, sccpStats, bceStats, licmStats, gvnStats, program, noGcOnly);
+			preserveBindings, allArrayTypes, sroaStats, sccpStats, bceStats, licmStats, gvnStats, program, noGcOnly,
+			!noGcOnly && !context.livePatching);
 	}
 
 	static inline function envFlagEnabled(name:String):Bool {
@@ -91,6 +99,15 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	final gvnStatsEnabled:Bool;
 	final program:Null<IrProgram>;
 	final noGcOnly:Bool;
+
+	/**
+	 * Whether calls are judged by what the program's functions do. Not in a live build: a patch may replace a callee while a loop of
+	 * its caller that was compiled for the old one still runs.
+	 */
+	final knowsCallees:Bool;
+
+	/** What each function of the program may do, from `prepare`; null when `knowsCallees` is false. */
+	var effects:Null<Map<Int, Int>> = null;
 
 	var soleBodies:Null<haxe.ds.ObjectMap<IrBody, Bool>> = null;
 	var eliminatedObjects = 0;
@@ -123,7 +140,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			parallelTransform:Bool = false, preserveBindings:Bool = true, allArrayTypes:Bool = true,
 			sroaStatsEnabled:Bool = false, sccpStatsEnabled:Bool = false, bceStatsEnabled:Bool = false,
 			licmStatsEnabled:Bool = false, gvnStatsEnabled:Bool = false, ?program:IrProgram,
-			noGcOnly:Bool = false) {
+			noGcOnly:Bool = false, knowsCallees:Bool = false) {
 		this.objects = objects;
 		this.scratch = scratch;
 		this.memos = memos;
@@ -137,6 +154,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		this.gvnStatsEnabled = gvnStatsEnabled;
 		this.program = program;
 		this.noGcOnly = noGcOnly;
+		this.knowsCallees = knowsCallees && program != null;
 	}
 
 	override public function parallel():Bool
@@ -156,7 +174,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		return noGcOnly;
 
 	override public function hasPrepare():Bool
-		return memos == null;
+		return memos == null || knowsCallees;
 
 	override public function usesParallelIndex():Bool
 		return false;
@@ -171,8 +189,28 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		return noGcOnly && fn.isNoGc() ? 1 : 0;
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
-		if (memos == null)
+		if (memos == null) {
 			soleBodies = IrFunction.soleBodies(functions);
+			if (knowsCallees)
+				effects = IrFunctionEffects.solve(functions);
+		} else
+			prepareEffects(functions, null);
+	}
+
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
+			run:IrStageRun):Void
+		prepareEffects(functions, run);
+
+	function prepareEffects(functions:Array<IrFunction>, run:Null<IrStageRun>):Void {
+		var session = memos, whole = program;
+		if (knowsCallees && session != null && whole != null)
+			effects = IrFunctionEffects.solveInSession(session, whole, functions, run);
+	}
+
+	/** What the calls of the function `reader` reads for do, each one asked about a fact of it in a session. */
+	function calleesOf(reader:IrFactReader):Null<IrCalleeEffects> {
+		var known = effects;
+		return known == null ? null : new IrCalleeEffects(known, memos == null ? null : reader, FACT_CALLEE_EFFECTS);
 	}
 
 	inline function acquireEditable(body:IrBody, s:IrPassScratch):IrBody {
@@ -183,16 +221,22 @@ class IrPostInlineCleanup extends IrFunctionPass {
 
 	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
-		var p = program;
-		return p != null && stage.sameObjects(p.objects);
+		var p = program, known = effects;
+		// Each call also notes what the next run compares with, so both are always made.
+		var sameEffects = known == null || stage.sameExtra(known),
+			sameObjects = p != null && stage.sameObjects(p.objects);
+		return sameEffects && sameObjects;
 	}
 
-	/** Every fact is read off the objects it names: an object's layout, whether it is a value, its methods, a field's storage. */
+	/**
+	 * Every fact but a callee's effects is read off the objects it names: an object's layout, whether it is a value, its methods, a
+	 * field's storage.
+	 */
 	override public function factObjects():Null<IrObjectTable>
 		return memos == null ? null : objects;
 
 	override public function readsObjectsAlone(kind:Int):Bool
-		return true;
+		return kind != FACT_CALLEE_EFFECTS;
 
 	override public function fact(kind:Int, key:String):Int {
 		return switch kind {
@@ -210,6 +254,9 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			case FACT_STRUCTURE_FIELD:
 				var split = key.indexOf("\u0001");
 				structureFieldCode(key.substr(0, split), key.substr(split + 1));
+			case FACT_CALLEE_EFFECTS:
+				var known = effects;
+				known == null ? IrFunctionEffects.UNKNOWN : IrCalleeEffects.bitsOf(known, IrSymbol.known(key));
 			default:
 				0;
 		};
@@ -231,6 +278,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		var edited:Null<IrBody> = null;
 		var mutated = false;
 		var localScratch:Null<IrPassScratch> = null;
+		var callees = calleesOf(reader);
 
 		// 0. Structure accesses on a record made here, which inlining a helper taking a structure exposes, read or write the field
 		// in place, so SRoA below sees the record's fields accessed directly.
@@ -357,12 +405,12 @@ class IrPostInlineCleanup extends IrFunctionPass {
 				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
 			localScratch = s;
 			var gvn = IrGvn.worker();
-			var count = gvn.analyze(currentBody, s.bodyGraph, objects, false);
+			var count = gvn.analyze(currentBody, s.bodyGraph, objects, false, callees);
 			if (count > 0) {
 				if (edited == null) {
 					var thawed = acquireEditable(currentBody, s);
 					if (thawed != currentBody && currentBody.edited)
-						gvn.analyze(thawed, s.bodyGraph, objects, false);
+						gvn.analyze(thawed, s.bodyGraph, objects, false, callees);
 					var before = thawed.edits;
 					gvn.apply(thawed);
 					if (thawed.edits != before) {
@@ -406,12 +454,12 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			var s:IrPassScratch = localScratch != null ? localScratch : (parallel() ? IrPassScratch.worker() : scratch);
 			localScratch = s;
 			var licm = IrLicm.worker();
-			var count = licm.analyze(currentBody, s.bodyGraph, objects);
+			var count = licm.analyze(currentBody, s.bodyGraph, objects, callees);
 			if (count > 0) {
 				if (edited == null) {
 					var thawed = acquireEditable(currentBody, s);
 					if (thawed != currentBody && currentBody.edited)
-						licm.analyze(thawed, s.bodyGraph, objects);
+						licm.analyze(thawed, s.bodyGraph, objects, callees);
 					var before = thawed.edits;
 					licm.applyMoves(thawed, s.bodyGraph);
 					if (thawed.edits != before) {
@@ -453,7 +501,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
 			localScratch = s;
 			var gvn2 = IrGvn.worker();
-			var count2 = gvn2.analyze(edited, s.bodyGraph, objects, true);
+			var count2 = gvn2.analyze(edited, s.bodyGraph, objects, true, callees);
 			if (count2 > 0) {
 				var before = edited.edits;
 				gvn2.apply(edited);

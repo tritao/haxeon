@@ -8,6 +8,7 @@ import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
+import compiler.ir.analysis.IrFunctionEffects.IrCalleeEffects;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 
@@ -22,7 +23,10 @@ enum abstract IrHeldEffect(Int) to Int {
 	 */
 	var Collects = 1;
 
-	/** It may give the memory back (`dispose`, `trim`), or run code that does: every call not known better. */
+	/**
+	 * It may give the memory back (`dispose`, `trim`), or run code that does: every call not known better, by its name or by what
+	 * the program's functions do (`IrFunctionEffects`).
+	 */
 	var Ends = 2;
 }
 
@@ -136,7 +140,8 @@ class IrEffectQueries {
 				case "__bytes_length", "__bytes_get", "__bytes_get_data", "__bytes_get_i32", "__bytes_get_float",
 					"__bytes_get_double", "__bytes_try_set", "__bytes_try_set_i32", "__bytes_try_set_float",
 					"__bytes_try_set_double", "__bytes_try_blit", "__bytes_compare", "__bytes_to_string",
-					"__bytes_alloc", "__bytes_of_string", "__bytes_sub", "__bytes_get_string", "__bytes_of_data":
+					"__bytes_alloc", "__bytes_of_string", "__bytes_sub", "__bytes_get_string", "__bytes_of_data",
+					StdlibNames.BYTES_HELD:
 					true;
 				default:
 					false;
@@ -197,10 +202,11 @@ class IrEffectQueries {
 
 	/**
 	 * Returns true ONLY if `row` cannot run arbitrary user code and cannot resize (shrink OR grow) any array.
-	 * Only BCE-proven in-bounds `ArraySet` (`aux == UNCHECKED_AUX`) is length-preserving.
+	 * Only BCE-proven in-bounds `ArraySet` (`aux == UNCHECKED_AUX`) is length-preserving. With `callees`, a call of a function of
+	 * the program is judged by what it does.
 	 */
-	public static function keepsArrayLengths(body:IrBody, row:Int, allowSafeCast:Bool = true,
-			allowMap:Bool = true):Bool
+	public static function keepsArrayLengths(body:IrBody, row:Int, allowSafeCast:Bool = true, allowMap:Bool = true,
+			?callees:IrCalleeEffects):Bool
 		return switch body.opcode(row) {
 			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
 				IrOpcode.ConstString, IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue,
@@ -237,7 +243,8 @@ class IrEffectQueries {
 					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
 					|| isPureScalarMathCall(body, row, sym.name)
 					|| readsValueArray(sym)
-					|| isLengthPreservingRuntimeCall(sym.name, allowMap);
+					|| isLengthPreservingRuntimeCall(sym.name, allowMap)
+					|| (callees != null && !callees.mayResize(body, row));
 			default:
 				false;
 		};
@@ -249,9 +256,11 @@ class IrEffectQueries {
 
 	/**
 	 * What `row` may do to memory `__bytes_held` answered for. Only what is known to be harmless is less than `Ends`. A thread stops
-	 * for another's collection only where it allocates or blocks, so an instruction that does neither keeps the pointer too.
+	 * for another's collection only where it allocates or blocks, so an instruction that does neither keeps the pointer too. With
+	 * `callees`, a call of a function of the program is judged by what it does.
 	 */
-	public static function heldEffect(body:IrBody, row:Int, objects:Null<IrObjectTable>):IrHeldEffect
+	public static function heldEffect(body:IrBody, row:Int, objects:Null<IrObjectTable>,
+			?callees:IrCalleeEffects):IrHeldEffect
 		return switch body.opcode(row) {
 			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
 				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.StaticDataAddress, IrOpcode.PointerOffset,
@@ -285,7 +294,7 @@ class IrEffectQueries {
 					|| isLengthPreservingRuntimeCall(sym.name, false) || isFieldPreservingArrayCall(sym.name))
 					IrHeldEffect.Collects;
 				else
-					IrHeldEffect.Ends;
+					callees == null ? IrHeldEffect.Ends : callees.heldEffect(body, row, objects);
 			case IrOpcode.Equal, IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd,
 				IrOpcode.BitXor, IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight,
 				IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
@@ -310,9 +319,46 @@ class IrEffectQueries {
 
 	/** Whether reading or writing `value` in a field of `object` moves one word. */
 	static function keepsFieldAccess(body:IrBody, object:IrValueId, value:IrValueId,
-			objects:Null<IrObjectTable>):Bool {
-		if (!isObject(body.valueType(object)))
-			return false;
+			objects:Null<IrObjectTable>):Bool
+		return isObject(body.valueType(object)) && isWord(body, value, objects);
+
+	/**
+	 * Whether every argument of the call `row`, and its result, is one word handed over as it is, so that making the call allocates
+	 * nothing whatever way a backend passes values and optionals.
+	 */
+	public static function passesPlainWords(body:IrBody, row:Int, objects:Null<IrObjectTable>):Bool {
+		for (index in 0...body.operandCount(row))
+			if (!isWord(body, body.operand(row, index), objects))
+				return false;
+		var result = body.output(row);
+		return !result.exists() || body.valueType(result).match(Void) || isWord(body, result, objects);
+	}
+
+	/**
+	 * Whether `row` does nothing but compute a value from its operands, the same each time: it reads and writes no memory, makes
+	 * nothing, and calls nothing but scalar math.
+	 */
+	public static function computesFromOperands(body:IrBody, row:Int):Bool
+		return switch body.opcode(row) {
+			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
+				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.PointerOffset, IrOpcode.IntToFloat,
+				IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat, IrOpcode.UnsignedToFloat,
+				IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Return, IrOpcode.Jump, IrOpcode.Branch,
+				IrOpcode.Switch:
+				true;
+			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
+				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
+				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual, IrOpcode.UnsignedDiv,
+				IrOpcode.UnsignedMod, IrOpcode.Equal:
+				isScalar(body.valueType(body.operand(row, 0))) && isScalar(body.valueType(body.operand(row, 1)));
+			case IrOpcode.Call:
+				isPureScalarMathCall(body, row, body.symbol(row).name);
+			default:
+				false;
+		};
+
+	/** Whether `value` is one word: a plain one, or a reference to an object `objects` knows to be no value. */
+	static function isWord(body:IrBody, value:IrValueId, objects:Null<IrObjectTable>):Bool {
 		if (isPlainWord(body.valueType(value)))
 			return true;
 		if (objects == null)

@@ -803,7 +803,7 @@ class CFunctionLower {
 				assign(row, 'hlc_f64(0x${StringTools.hex(bits.high, 8)}u,0x${StringTools.hex(bits.low, 8)}u)',
 					module.f64);
 			case IrOpcode.PointerOffset:
-				// `__hl_bytes_offset`, which `HlLower` folds into the access when it can.
+				// What `HlLower` folds into the access when it can, and makes with an `ORefOffset` when it cannot.
 				line('${v(output)} = (${cTypeOf(typeOf(output))})((char*)${v(body.operand(row, 0))} + ${v(body.operand(row, 1))});');
 			case IrOpcode.MemoryLoad:
 				loadMemory(output, '(char*)${v(body.operand(row, 0))}', body.aux(row));

@@ -213,8 +213,8 @@ Done 2026-12-28, after `b77791907c`. `IrLicm` asks `__bytes_held` once before a 
 can give the memory back; `IrGvn` makes two that ask the same in one block into one, as for a `get` and a `set`. What throws on a null answer stays in
 the loop. `IrEffectQueries.heldEffect` judges each instruction:
 
-- **It may give the memory back**: every call that is not a runtime function known not to. Such a loop asks at each access, as before. There is no
-  summary of what a function does at this stage, so a call to a harmless one counts too unless it was inlined.
+- **It may give the memory back**: every call that is not a runtime function known not to. Such a loop asks at each access, as before. A call of a
+  function of the program counts for [what that function does](#what-the-functions-a-loop-calls-do).
 - **It may collect**: an allocation. A raw pointer does not keep the arena, whose finalizer frees the chunk, so the test moves only when its answer is
   compared to null and never read through. That is `BytesView`'s use of it, not `ArenaSlice`'s.
 - **Neither**: arithmetic, loads and stores, `Bytes` accessors. A thread stops for another's collection only where it allocates or blocks.
@@ -240,6 +240,39 @@ JIT and 30 ahead of time, taken in turns, so they do not compare with the median
 
 Ahead of time the difference is within noise. On the JIT a view of `Int` now costs about three times an array's read.
 
+### What the functions a loop calls do
+
+Done 2026-12-28, after `be3ddd1df9`. A call that was not inlined kept the held test in its loop, however harmless. `IrFunctionEffects` now says what a
+call of each function may do before it returns: free, allocate, write fields or memory, resize an array, or read anything but its arguments. A function has the
+bits of its own body and of every function it calls; those that call each other share theirs. A method call, a closure, a C function, a native no pass
+knows or a `try` makes it unknown, which may do anything. What it does only on its way to a throw does not count, as that leaves the loop too.
+
+`IrLicm` uses it for the held test, fields, globals and array lengths. A callee that allocates still keeps a pointer that is read through in the loop.
+`IrGvn` uses it for the same loads, and drops a call of one or two scalars that repeats an earlier one when the function reads nothing else. Neither moves a
+call out of a loop, and an unused call is not removed: the bits do not say whether a call throws or ends.
+
+It runs in release builds that are not live, where a patch could replace a callee under a running loop. A session keeps each body's record and the solved
+effects in its query store, and each callee asked about is a fact of the function that asked, so an edit redoes the callers whose answer changed
+(`CalleeEffectsWarmEditMain`). A self-compile takes the same time, within noise, and peaks about 2% higher (919 to 937 MB).
+
+The address of a struct with several fields was a native call on the JIT (`bytes_offset`), as only one load or store could fold it. `HlLower` makes it
+with `ORefOffset` on a reference to a one-byte type: one address instruction. No access of a slice calls a native for its address now.
+
+65,536 elements, 150 rounds, the lowest of 25 batches, ns for each element, one benchmark built by both compilers. The JIT figures are the median of three
+runs and those ahead of time the lower of two, at a load average of 6 to 11 on 20 threads:
+
+| Loop | AOT before | AOT after | JIT before | JIT after |
+|---|---:|---:|---:|---:|
+| `get` a struct of two `Float` | 0.39 | 0.39 | 1.85 | 1.58 |
+| `get` a struct of three `Float` | 0.45 | 0.45 | 2.05 | 1.59 |
+| `set` a struct of three `Float` | 0.42 | 0.41 | 2.15 | 1.36 |
+| `get` and `set` a struct of three `Float` | 0.39 | 0.39 | 3.72 | 1.58 |
+| `get` each `Float`, for comparison | 0.39 | 0.39 | 1.58 | 1.58 |
+| `get` each `Int`, and call a function that is not inlined | 0.68 | 0.55 | 1.48 | 1.09 |
+| The same calls without the slice | 0.30 | 0.29 | 0.79 | 0.72 |
+
+A sum of structs now costs what a sum of single `Float` values does. These do not compare with the tables above, taken under another load.
+
 ## What did not pay
 
 ### Checked views in a hot loop
@@ -263,7 +296,7 @@ file out as it is made, which came later, removed both.
 
 1. **A view as cheap as an array on the JIT.** The test that the chunk is held is
    [out of the loop](#the-held-test-before-the-loop). What is left is the index, tested against both ends where an array's is proven inside, and the null
-   test. A struct of more than one field also makes its address with a native call (`__hl_bytes_offset`), which only a single load or store folds away.
+   test.
 
 ### Phase 2: syntax and typed bodies in arenas
 

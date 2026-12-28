@@ -406,6 +406,62 @@ function finishAt(arena:Arena, index:Int, last:Int):Void
 	if (index == last)
 		finish(arena);
 
+/** Computes a number from two; its loop keeps it a call. */
+function scrambled(value:Int, seed:Int):Int {
+	var result = value * 31 + seed;
+	while (result > 1000)
+		result = (result >>> 1) ^ (result & 7);
+	return result;
+}
+
+/** A loop whose only call is a function that does nothing to any memory: the arena is asked for once, and the sum is the same. */
+function sumOfScrambled(ints:ArenaSlice<Int>):Int {
+	var sum = 0;
+	for (index in 0...ints.length)
+		sum += scrambled(ints.get(index), index);
+	return sum;
+}
+
+/** Calls, some calls away, a function that disposes `arena` once `left` is 0. */
+function countDown(arena:Arena, left:Int):Int {
+	var turns = 0;
+	while (turns < 3)
+		turns++;
+	return left == 0 ? endDeep(arena, 2) : turns;
+}
+
+function endDeep(arena:Arena, depth:Int):Int {
+	if (depth > 0)
+		return endDeep(arena, depth - 1) + 1;
+	arena.dispose();
+	return 0;
+}
+
+function countsDownMidLoop(arena:Arena, done:Array<Int>):Int {
+	var ints = arena.alloc<Int>(20000), sum = 0;
+	for (index in 0...100) {
+		sum += ints.get(index);
+		done[0]++;
+		sum += countDown(arena, 49 - index);
+	}
+	return sum;
+}
+
+/** The sum of a loop whose callee allocates, from an arena nothing else holds: a collection must not take it. */
+function sumWhileCalleeAllocates():Int {
+	var ints = filled(), sum = 0;
+	for (index in 0...ints.length)
+		sum += ints.get(index) + madeLength(index);
+	return sum;
+}
+
+function madeLength(index:Int):Int {
+	var made:Array<Array<Int>> = [];
+	for (turn in 0...2)
+		made.push([index, turn]);
+	return made.length - 2;
+}
+
 /** The sum of a loop that gives nothing back and allocates on the way, from an arena nothing else holds. */
 function sumWhileAllocating():Int {
 	var ints = filled(), sum = 0;
@@ -463,9 +519,21 @@ function disposal():Int {
 	var done = [0];
 	if (!throws(() -> _ = finishesMidLoop(new Arena(64), done)) || done[0] != 50)
 		return 125;
+	done = [0];
+	if (!throws(() -> _ = countsDownMidLoop(new Arena(64), done)) || done[0] != 50)
+		return 127;
 	#end
 	if (sumWhileAllocating() != 200001)
 		return 126;
+	if (sumWhileCalleeAllocates() != 200000)
+		return 128;
+	var numbers = new Arena(1 << 12).alloc<Int>(500), expected = 0;
+	for (index in 0...numbers.length) {
+		numbers.set(index, index * 7);
+		expected += scrambled(index * 7, index);
+	}
+	if (sumOfScrambled(numbers) != expected)
+		return 129;
 	var scopedUsed = 0;
 	{
 		scoped var scratch = new Arena(64);

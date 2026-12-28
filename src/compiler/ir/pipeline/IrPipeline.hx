@@ -210,7 +210,8 @@ class IrPipeline {
 			compiler.ir.passes.nullability.IrOptionalScalarFlow.CHOICE,
 			IrScalarArguments.CHOICE,
 			IrScalarClosures.CHOICE,
-			IrRuntimeSurface.NEEDS_STEP
+			IrRuntimeSurface.NEEDS_STEP,
+			compiler.ir.analysis.IrFunctionEffects.SOLVED
 		];
 		for (walk in compiler.ir.passes.cleanup.IrWholeProgramNullFold.WALKS)
 			steps.push(walk);
@@ -234,7 +235,8 @@ class IrPipeline {
 			IrScalarClosures.USES,
 			compiler.ir.passes.scalars.IrFreshArgumentClones.READS,
 			IrProgramAssembler.RUNTIME_NEEDS,
-			IrEntryPrune.INITIALIZER_SUMMARY
+			IrEntryPrune.INITIALIZER_SUMMARY,
+			compiler.ir.analysis.IrFunctionEffects.BODIES
 		], steps, [
 			IrUninstantiatedTypeNulls.CREATIONS,
 			ENUM_MENTIONS,
