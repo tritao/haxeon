@@ -8,6 +8,10 @@ import haxe.io.Bytes;
 extern function write(bytes:Bytes, pos:Int, value:String):Void;
 #end
 
+/** How many bytes `text` takes in UTF-8. */
+inline function lengthOf(text:String):Int
+	return #if haxeon text.byteLength() #else Bytes.ofString(text).length #end;
+
 #if (haxeon && hl)
 /**
  * The UTF-8 of `text`, to read and never to write: a string holds UTF-8, so these are its own bytes, which a write would change

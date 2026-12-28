@@ -11,6 +11,7 @@ import haxe.io.Bytes as HaxeBytes;
 import portable.Lz4;
 import portable.io.ByteSink;
 import portable.io.SegmentedBytes;
+import portable.io.Utf8.lengthOf as utf8Length;
 import sys.io.File;
 
 /** The source locations of one function's opcodes, by the function's index; `locations[i]` belongs to opcode i. */
@@ -41,7 +42,7 @@ class HlWriter {
 	/** A debug section flag: the payload is its decoded size (an unsigned index) followed by one LZ4 block (Lz4). */
 	public static inline final COMPRESSED = 1;
 
-	final output:ByteSink = new ByteSink();
+	final output:ByteSink;
 	var hasDebug:Bool = false;
 	var debugFiles:Array<String> = [];
 	var debugFileIndices:Map<String, Int> = [];
@@ -60,7 +61,9 @@ class HlWriter {
 	/** In a module section, the section's index of each table entry the functions name (`HlSectionWriter`); null in a dense module. */
 	var local:Null<HlSectionIndices>;
 
-	public function new() {}
+	/** A writer of a result that is kept, or with `scratch` one that is emptied and used again (a contiguous `ByteSink`). */
+	public function new(scratch = false)
+		output = new ByteSink(scratch);
 
 	/** Appends bytes that are never changed again (section payloads, source snapshots) without copying them. */
 	function writeShared(bytes:HaxeBytes):Void
@@ -597,75 +600,57 @@ class HlWriter {
 	}
 
 	function writeSizedString(value:String):Void {
-		var bytes = HaxeBytes.ofString(value);
-		writeUnsignedIndex(bytes.length);
-		output.write(bytes);
+		writeUnsignedIndex(utf8Length(value));
+		output.writeString(value);
 	}
 
+	/** A string table: the size of its text, each string and a zero byte, then their sizes. */
 	function writeStrings(strings:Array<String>):Void {
-		var count = strings.length, total = 0;
-		var lengths:Array<Int> = [];
-		lengths.resize(count);
-		var nonAscii:Null<Array<Null<HaxeBytes>>> = null;
-		for (i in 0...count) {
-			var value = strings[i], len = value.length, ascii = true;
-			for (index in 0...len) {
-				var code = StringTools.fastCodeAt(value, index);
-				if (code == 0)
-					throw new InternalError("HashLink String cannot contain NUL; use Bytes for binary data");
-				if (code >= 0x80)
-					ascii = false;
-			}
-			if (ascii) {
-				lengths[i] = len;
-				total += len + 1;
-			} else {
-				var encoded = HaxeBytes.ofString(value);
-				if (nonAscii == null) {
-					nonAscii = [];
-					nonAscii.resize(count);
-				}
-				nonAscii[i] = encoded;
-				lengths[i] = encoded.length;
-				total += encoded.length + 1;
-			}
-		}
-		output.writeInt32(total);
-		for (i in 0...count) {
-			var encoded = nonAscii == null ? null : nonAscii[i];
-			if (encoded != null)
-				output.write(encoded);
-			else {
-				var value = strings[i];
-				for (index in 0...value.length)
-					output.writeByte(StringTools.fastCodeAt(value, index));
-			}
-			output.writeByte(0);
-		}
-		for (i in 0...count)
-			writeUnsignedIndex(lengths[i]);
-	}
-
-	/** A string's bytes as a string table holds them. */
-	static function encodeString(value:String):HaxeBytes {
-		for (index in 0...value.length)
-			if (value.charCodeAt(index) == 0)
-				throw new InternalError("HashLink String cannot contain NUL; use Bytes for binary data");
-		return HaxeBytes.ofString(value);
-	}
-
-	/** A string table of strings already encoded (`encodeString`). */
-	function writeEncodedStrings(encoded:Array<HaxeBytes>):Void {
 		var total = 0;
-		for (bytes in encoded)
-			total += bytes.length + 1;
+		for (value in strings)
+			total += checkedLength(value) + 1;
 		output.writeInt32(total);
-		for (bytes in encoded) {
-			output.write(bytes);
+		for (value in strings) {
+			output.writeString(value);
 			output.writeByte(0);
 		}
-		for (bytes in encoded)
-			writeUnsignedIndex(bytes.length);
+		for (value in strings)
+			writeUnsignedIndex(utf8Length(value));
+	}
+
+	/**
+	 * The string table of the strings of `strings` at `indices`. `checked` has those already found to be strings a table can hold,
+	 * for a writer of many tables that share them.
+	 */
+	function writeStringsAt(strings:Array<String>, indices:Array<Int>, checked:Null<Array<Bool>>):Void {
+		var total = 0;
+		for (index in indices) {
+			if (checked != null && index < checked.length && checked[index]) {
+				total += utf8Length(strings[index]) + 1;
+				continue;
+			}
+			total += checkedLength(strings[index]) + 1;
+			if (checked != null) {
+				if (index >= checked.length)
+					checked.resize(index + 1);
+				checked[index] = true;
+			}
+		}
+		output.writeInt32(total);
+		for (index in indices) {
+			output.writeString(strings[index]);
+			output.writeByte(0);
+		}
+		for (index in indices)
+			writeUnsignedIndex(utf8Length(strings[index]));
+	}
+
+	/** How many bytes `value` takes in a string table, which ends each with a zero and so can hold none with one. */
+	static function checkedLength(value:String):Int {
+		for (index in 0...value.length)
+			if (StringTools.fastCodeAt(value, index) == 0)
+				throw new InternalError("HashLink String cannot contain NUL; use Bytes for binary data");
+		return utf8Length(value);
 	}
 
 	function writeType(type:HlTypeDef):Void {

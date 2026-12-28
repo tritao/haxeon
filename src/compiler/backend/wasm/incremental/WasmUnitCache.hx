@@ -77,7 +77,9 @@ class WasmUnitCache {
 		digest.bool(options.wasmGcAllocationCount == true);
 		digest.bool(options.wasmHostStacks == true);
 		digest.bytes(CanonicalIrCodec.encodeTables(program));
-		digest.bytes(WasmEncoder.encodeTypes(module.types));
+		var tables = new portable.io.ByteSink(true);
+		WasmEncoder.writeTypeGroups(tables, module.types);
+		digest.byteRange(tables.storage(), 0, tables.length);
 		digest.int(module.imports.length);
 		for (imported in module.imports) {
 			digest.string(imported.module);
@@ -88,8 +90,11 @@ class WasmUnitCache {
 		digest.bool(module.sharedMemory);
 		digest.int(module.memoryMin == null ? -1 : module.memoryMin);
 		digest.int(module.memoryMax == null ? -1 : module.memoryMax);
-		if (module.globals.length > 0)
-			digest.bytes(WasmEncoder.encodeGlobals(module.globals));
+		if (module.globals.length > 0) {
+			tables.clear();
+			WasmEncoder.writeGlobals(tables, module.globals);
+			digest.byteRange(tables.storage(), 0, tables.length);
+		}
 		digest.int(module.imports.length);
 		digest.int(module.functions.length);
 		digest.int(module.globals.length);
@@ -187,9 +192,10 @@ class WasmUnitCache {
 		var count = pending.length;
 		var threads = count >= PARALLEL_MIN_FUNCTIONS ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
 		if (threads <= 1) {
+			var scratch = new portable.io.ByteSink(true);
 			for (entry in pending) {
 				var fn = module.functionAt(entry.functionIndex);
-				var bytes = WasmEncoder.encodeFunctionBody(fn);
+				var bytes = WasmEncoder.encodeFunctionBody(fn, scratch);
 				if (entry.previous != null && entry.previous.bytes.compare(bytes) != 0)
 					throw new InternalError('--check-reuse: cached Wasm unit for ${entry.name} differs from fresh lowering');
 				nextUnits.set(entry.name, StoredBackendUnits.makeUnit(entry.name, entry.fingerprint, bytes));
@@ -198,9 +204,10 @@ class WasmUnitCache {
 			var pendingEntries = pending;
 			var fns = [for (entry in pendingEntries) module.functionAt(entry.functionIndex)];
 			var encoded:Array<Null<haxe.io.Bytes>> = [for (_ in 0...count) null];
-			compiler.core.Parallel.forEachWith(count, threads, () -> 0, (index, _) -> {
-				encoded[index] = WasmEncoder.encodeFunctionBody(fns[index]);
-			}, 16);
+			compiler.core.Parallel.forEachWith(count, threads, () -> new portable.io.ByteSink(true),
+				(index, scratch) -> {
+					encoded[index] = WasmEncoder.encodeFunctionBody(fns[index], scratch);
+				}, 16);
 			for (index in 0...count) {
 				var entry = pendingEntries[index], bytes = encoded[index];
 				if (bytes == null)

@@ -130,7 +130,81 @@ class ByteSinkMain {
 		for (value in [0, 1, -1, 63, 64, -64, -65, 8191, -8192, 2147483647, -2147483648])
 			expect(readSigned() == value, "signed varint " + value);
 		expect(position == bytes.length, "varints consume exactly their bytes");
+		contiguous();
 		Sys.println("PASS: ByteSink and SegmentedBytes");
+	}
+
+	/** A contiguous sink writes what one of segments does, in one buffer that it keeps. */
+	static function contiguous():Void {
+		var sink = new ByteSink(true), segments = new ByteSink(), large = Bytes.alloc(300000);
+		for (index in 0...large.length)
+			large.set(index, index * 7);
+		for (round in 0...2) {
+			sink.clear();
+			for (target in [sink, segments]) {
+				for (index in 0...5000) {
+					target.writeByte(index);
+					target.writeInt32(index * 0x01020304);
+					target.writeFloat(index / 4);
+					target.writeDouble(index / 8);
+					target.writeUnsignedVarint(index * 1000);
+					target.writeSignedVarint(-index);
+				}
+				target.writeString("é🐝");
+				target.writeLengthPrefixedString("ascii");
+				target.appendShared(large);
+			}
+			var expected = segments.flattenAndReset();
+			expect(sink.length == expected.length, "the length of contiguous writes");
+			expect(sink.storage().sub(0, sink.length).compare(expected) == 0, "contiguous writes give the same bytes");
+			expect(sink.finish().flatten().compare(expected) == 0 && sink.length == expected.length,
+				"finish copies a contiguous sink and leaves it");
+		}
+		var kept = sink.storage();
+		large.set(0, 1);
+		expect(sink.flattenAndReset().length > large.length && sink.length == 0, "flattenAndReset empties it");
+		sink.write(large);
+		expect(sink.storage() == kept, "an emptied sink writes into the buffer it had");
+
+		// A size before what it measures, at each length it can take, and nested.
+		for (count in [0, 1, 127, 128, 16383, 16384, 300000]) {
+			sink.clear();
+			sink.writeByte(9);
+			var outer = sink.length;
+			sink.writeByte(8);
+			var inner = sink.length;
+			sink.writeBytes(large, 0, count);
+			sink.endSized(inner);
+			sink.writeByte(7);
+			sink.endSized(outer);
+			var measured = new ByteSink();
+			measured.writeByte(8);
+			measured.writeUnsignedVarint(count);
+			measured.writeBytes(large, 0, count);
+			measured.writeByte(7);
+			var part = measured.finish().flatten(), expected = new ByteSink();
+			expected.writeByte(9);
+			expected.writeUnsignedVarint(part.length);
+			expected.write(part);
+			expect(sink.finish().flatten().compare(expected.finish().flatten()) == 0, 'the size of $count bytes');
+		}
+		sink.clear(3);
+		expect(sink.length == 3, "clear keeps the first bytes");
+		sink.release();
+		sink.writeByte(5);
+		expect(sink.length == 1 && sink.storage().get(0) == 5, "a released sink can be written again");
+		for (misuse in [() -> sink.clear(2), () -> sink.endSized(2), () -> new ByteSink().clear(),
+			() -> new ByteSink().endSized(0),
+			() -> {
+				new ByteSink().storage();
+			}]) {
+			var failed = false;
+			try
+				misuse()
+			catch (_:haxe.Exception)
+				failed = true;
+			expect(failed, "a misuse of a contiguous sink throws");
+		}
 	}
 
 	static function expect(condition:Bool, message:String):Void {

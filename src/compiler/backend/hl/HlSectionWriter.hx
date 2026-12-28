@@ -1442,25 +1442,29 @@ private class SectionEncoder {
 	final writer:HlSectionWriter;
 	final code:HlCode;
 	final relocations:HlRelocations;
-	final bodyWriter = new HlWriter();
-	final headsWriter = new HlWriter();
-	final sectionWriter = new HlWriter();
+
+	/**
+	 * What a section is written in, each grown to the largest section this encoder writes and then used again: its payload, the
+	 * heads that go into it once they are complete, and the header before a compressed one.
+	 */
+	final bodyWriter = new HlWriter(true);
+
+	final headsWriter = new HlWriter(true);
+	final sectionWriter = new HlWriter(true);
 
 	/**
 	 * The writer of a section's debug payloads (`writeDebugSections`), each written here first because its length goes before it,
 	 * and the lists a section's payloads are written from: kept for every section, so that their buffers are grown once.
 	 */
-	final debugWriter = new HlWriter();
+	final debugWriter = new HlWriter(true);
 
 	final spanGroups:Array<compiler.backend.hl.HlWriter.HlOpcodeSourceSpanGroup> = [];
 	final lifetimeGroups:Array<compiler.backend.hl.HlCode.HlTypeLifetimes> = [];
 
 	/**
-	 * A compressed section's payload and its LZ4 block while it is encoded (`sectionBytes`), grown to the largest section this
-	 * encoder writes; the encoder, and with it these, lasts one `HlSectionWriter.encode`.
+	 * A compressed section's LZ4 block while it is encoded (`sectionBytes`), grown to the largest section this encoder writes;
+	 * the encoder, and with it this, lasts one `HlSectionWriter.encode`.
 	 */
-	var payloadScratch:Bytes = NO_SCRATCH;
-
 	var blockScratch:Bytes = NO_SCRATCH;
 
 	/** Where this build's tables hold what the function being collected names. */
@@ -1488,8 +1492,8 @@ private class SectionEncoder {
 	final sharedScratch:Null<HlSectionEncoderScratch>;
 	final tables = new HlSectionTables();
 
-	/** A section lists each string once. Only encoders serving multiple sections can reuse the bytes. */
-	final encodedStrings:Null<Array<Null<Bytes>>>;
+	/** By index of a string, whether it was checked for a string table: an encoder of several sections checks each once. */
+	final checkedStrings:Null<Array<Bool>>;
 
 	/** Reusable 128-bit digester and zero-allocation reader for section fingerprints (`StoredHlSections`). */
 	final sectionDigest = new WideDigest();
@@ -1497,8 +1501,8 @@ private class SectionEncoder {
 
 	final digestReads = new HlSectionReads();
 
-	public function new(writer:HlSectionWriter, cacheStrings:Bool, ?reused:HlSectionEncoderScratch) {
-		encodedStrings = cacheStrings ? [] : null;
+	public function new(writer:HlSectionWriter, severalSections:Bool, ?reused:HlSectionEncoderScratch) {
+		checkedStrings = severalSections ? [] : null;
 		this.writer = writer;
 		code = writer.code;
 		relocations = writer.relocations;
@@ -2371,7 +2375,7 @@ private class SectionEncoder {
 			out.writeInt32(code.ints[index]);
 		for (index in t.floats)
 			out.writeDouble(code.floats[index]);
-		w.writeEncodedStrings([for (index in t.strings) encodedString(index)]);
+		w.writeStringsAt(code.strings, t.strings, checkedStrings);
 		for (type in sectionTypes())
 			w.writeType(type);
 		for (constant in t.constants) {
@@ -2395,11 +2399,9 @@ private class SectionEncoder {
 		if (compression == null)
 			return out.flattenAndReset();
 		// The payload and its block are this worker's scratch; the section is the one buffer that outlives the encoding.
-		var size = out.length;
-		payloadScratch = grownScratch(payloadScratch, size);
-		out.moveTo(payloadScratch, 0);
+		var size = out.length, payload = out.storage();
 		blockScratch = grownScratch(blockScratch, Lz4.maxCompressedSize(size));
-		var packed = Lz4.compressInto(payloadScratch, size, blockScratch, compression), header = sectionWriter;
+		var packed = Lz4.compressInto(payload, size, blockScratch, compression), header = sectionWriter;
 		header.writeUnsignedIndex(HlSectionWriter.SECTION_CODE);
 		header.writeUnsignedIndex(HlSectionWriter.SECTION_CODE_VERSION);
 		// Without the LZ4 natives (the Haxe interpreter) nothing is packed, and the payload is stored as it is.
@@ -2409,11 +2411,12 @@ private class SectionEncoder {
 		} else
 			header.writeUnsignedIndex(0);
 		var headerLength = header.output.length,
-			body = packed > 0 ? blockScratch : payloadScratch,
+			body = packed > 0 ? blockScratch : payload,
 			bodyLength = packed > 0 ? packed : size,
 			encoded = Bytes.alloc(headerLength + bodyLength);
 		header.output.moveTo(encoded, 0);
 		encoded.blit(headerLength, body, 0, bodyLength);
+		out.clear();
 		return encoded;
 	}
 
@@ -2464,7 +2467,8 @@ private class SectionEncoder {
 			forget();
 			tables.reset();
 		}
-		payloadScratch = NO_SCRATCH;
+		for (written in [bodyWriter, headsWriter, sectionWriter, debugWriter])
+			written.output.release();
 		blockScratch = NO_SCRATCH;
 	}
 
@@ -2527,21 +2531,6 @@ private class SectionEncoder {
 		w.writeUnsignedIndex(0);
 		w.writeUnsignedIndex(payload.length);
 		payload.flushTo(w.output);
-	}
-
-	/** The bytes of string `index` of the dense table, encoded once per worker for every section that names it. */
-	function encodedString(index:Int):Bytes {
-		var cache = encodedStrings;
-		if (cache == null)
-			return HlWriter.encodeString(code.strings[index]);
-		if (index >= cache.length)
-			cache.resize(index + 1);
-		var known = cache[index];
-		if (known == null) {
-			known = HlWriter.encodeString(code.strings[index]);
-			cache[index] = known;
-		}
-		return known;
 	}
 
 	/** The types of the section (`HlSectionTables.types`) with its indices, made once for its reads and its encoding. */

@@ -11,6 +11,7 @@ import compiler.backend.wasm.WasmTypes.WasmTypeEquality;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
 import portable.Arena;
+import portable.io.ByteSink;
 
 /** Small target-level cleanup passes over a lowered function body, safe before an external Wasm optimizer. */
 class WasmOptimizer {
@@ -164,8 +165,10 @@ class WasmOptimizer {
 	 * function, iterating to a fixed point so callers whose callees merged can also fold. Preserves all
 	 * pre-encoded functions (`encodedBody != null`) at their original indices, and preserves `tableElements`
 	 * slot numbering (only updating target function indices) so closure identity and patch tables stay intact.
+	 *
+	 * The bodies are written one after another in `scratch`, a contiguous sink whose content is dropped, and compared there.
 	 */
-	public static function foldIdenticalFunctions(module:WasmModule):Int {
+	public static function foldIdenticalFunctions(module:WasmModule, scratch:ByteSink):Int {
 		var importCount = module.imports.length;
 		if (module.functions.length < 2)
 			return 0;
@@ -178,7 +181,9 @@ class WasmOptimizer {
 			for (i in 0...count)
 				if (module.functions[i].encodedBody != null)
 					lastOpaque = i;
-			var encodedBodies:Array<Null<haxe.io.Bytes>> = [for (_ in 0...count) null];
+			// Where each body lies in `scratch`: a canonical one's stays there.
+			var starts = [for (_ in 0...count) 0], ends = [for (_ in 0...count) 0];
+			scratch.clear();
 			var typeIndices:Array<Int> = [for (i in 0...count) module.typeIndex(module.functions[i].type)];
 			var buckets:Map<Int, Array<Int>> = [];
 			var canonical:Array<Int> = [for (i in 0...count) i];
@@ -187,24 +192,25 @@ class WasmOptimizer {
 				var fn = module.functions[i];
 				if (fn.encodedBody != null)
 					continue;
-				var bytes = WasmEncoder.encodeFunctionBody(fn);
-				encodedBodies[i] = bytes;
-				var hash = bodyHash(typeIndices[i], bytes);
+				var start = scratch.length;
+				WasmEncoder.writeFunctionBody(scratch, fn);
+				var end = scratch.length;
+				starts[i] = start;
+				ends[i] = end;
+				var hash = bodyHash(typeIndices[i], scratch.storage(), start, end);
 				var bucket = buckets.get(hash);
 				var match = -1;
 				if (bucket != null) {
 					for (candidate in bucket) {
-						if (typeIndices[candidate] == typeIndices[i]) {
-							var candBytes = encodedBodies[candidate];
-							if (candBytes != null && candBytes.length == bytes.length
-								&& candBytes.compare(bytes) == 0) {
-								match = candidate;
-								break;
-							}
+						if (typeIndices[candidate] == typeIndices[i]
+							&& sameRange(scratch.storage(), starts[candidate], ends[candidate], start, end)) {
+							match = candidate;
+							break;
 						}
 					}
 				}
 				if (match >= 0) {
+					scratch.clear(start);
 					if (i > lastOpaque) {
 						canonical[i] = match;
 						folded++;
@@ -216,7 +222,7 @@ class WasmOptimizer {
 						];
 						stubBody.push(Call(importCount + match));
 						var stubFn = new WasmFunction(fn.name, fn.type, [], stubBody);
-						if (WasmEncoder.encodeFunctionBody(stubFn).length < bytes.length) {
+						if (encodedLength(scratch, stubFn) < end - start) {
 							canonical[i] = match;
 							module.functions[i] = stubFn;
 							folded++;
@@ -282,7 +288,7 @@ class WasmOptimizer {
 					module.tableElements[i] = oldToNew[target];
 			}
 		}
-		totalRemoved += foldParameterizedFunctions(module);
+		totalRemoved += foldParameterizedFunctions(module, scratch);
 		return totalRemoved;
 	}
 
@@ -292,15 +298,17 @@ class WasmOptimizer {
 	 * Outlines defined functions that share the exact same Wasm signature, locals, and instruction skeleton
 	 * except for up to `MAX_PARAM_ICF_CONSTS` distinct `i32.const` columns into one shared helper with
 	 * appended `i32` parameters. Each original function stays at its existing index as a tiny forwarding stub,
-	 * preserving function indices, table slots, exports, and patch metadata.
+	 * preserving function indices, table slots, exports, and patch metadata. `scratch` is as in `foldIdenticalFunctions`.
 	 */
-	public static function foldParameterizedFunctions(module:WasmModule):Int {
+	public static function foldParameterizedFunctions(module:WasmModule, scratch:ByteSink):Int {
 		var importCount = module.imports.length;
 		var count = module.functions.length;
 		if (count < 2)
 			return 0;
 		var typeIndices:Array<Int> = [for (i in 0...count) module.typeIndex(module.functions[i].type)];
-		var skeletons:Array<Null<haxe.io.Bytes>> = [for (_ in 0...count) null];
+		// The skeleton of a function is its body with every constant written as 0; each lies in `scratch` from `starts` to `ends`.
+		var starts = [for (_ in 0...count) 0], ends = [for (_ in 0...count) 0];
+		scratch.clear();
 		var constPositions:Array<Null<Array<Int>>> = [for (_ in 0...count) null];
 		var constValues:Array<Null<Array<Int>>> = [for (_ in 0...count) null];
 		var buckets:Map<Int, Array<Int>> = [];
@@ -308,25 +316,18 @@ class WasmOptimizer {
 			var fn = module.functions[i];
 			if (fn.encodedBody != null || fn.body.length < 16)
 				continue;
-			var body = fn.body;
-			var positions:Array<Int> = [];
-			var values:Array<Int> = [];
-			var masked:Array<WasmInstruction> = [for (p in 0...body.length)
-				switch body[p] {
-					case I32Const(v):
-						positions.push(p);
-						values.push(v);
-						I32Const(0);
-					default:
-						body[p];
-				}];
-			if (positions.length == 0)
+			var body = fn.body, constant = false;
+			for (instruction in body)
+				if (instruction.match(I32Const(_))) {
+					constant = true;
+					break;
+				}
+			if (!constant)
 				continue;
-			var skeleton = WasmEncoder.encodeFunctionBody(new WasmFunction(fn.name, fn.type, fn.locals, masked));
-			skeletons[i] = skeleton;
-			constPositions[i] = positions;
-			constValues[i] = values;
-			var hash = bodyHash(typeIndices[i], skeleton);
+			starts[i] = scratch.length;
+			WasmEncoder.writeFunctionBody(scratch, fn, true);
+			ends[i] = scratch.length;
+			var hash = bodyHash(typeIndices[i], scratch.storage(), starts[i], ends[i]);
 			var bucket = buckets.get(hash);
 			if (bucket == null)
 				buckets.set(hash, [i]);
@@ -338,23 +339,33 @@ class WasmOptimizer {
 		for (bucket in buckets) {
 			if (bucket.length < 2)
 				continue;
+			for (idx in bucket) {
+				var body = module.functions[idx].body, positions:Array<Int> = [], values:Array<Int> = [];
+				for (p in 0...body.length)
+					switch body[p] {
+						case I32Const(v):
+							positions.push(p);
+							values.push(v);
+						default:
+					}
+				constPositions[idx] = positions;
+				constValues[idx] = values;
+			}
 			// Split hash collisions into exact skeleton equivalence classes.
 			var classes:Array<Array<Int>> = [];
 			for (idx in bucket) {
-				var skel = skeletons[idx];
 				var pos = constPositions[idx];
 				var fn = module.functions[idx];
-				if (skel == null || pos == null)
+				if (pos == null)
 					continue;
 				var placed = false;
 				for (cls in classes) {
 					var rep = cls[0];
-					var repSkel = skeletons[rep];
 					var repPos = constPositions[rep];
 					if (typeIndices[rep] == typeIndices[idx]
 						&& module.functions[rep].body.length == fn.body.length
 						&& repPos != null && repPos.length == pos.length
-						&& repSkel != null && repSkel.length == skel.length && repSkel.compare(skel) == 0) {
+						&& sameRange(scratch.storage(), starts[rep], ends[rep], starts[idx], ends[idx])) {
 						var samePos = true;
 						for (k in 0...pos.length)
 							if (repPos[k] != pos[k]) {
@@ -433,16 +444,16 @@ class WasmOptimizer {
 						var memberVals = constValues[memberIdx];
 						if (memberVals == null)
 							continue;
-						oldBytes += WasmEncoder.encodeFunctionBody(memberFn).length;
+						oldBytes += encodedLength(scratch, memberFn);
 						var stubBody:Array<WasmInstruction> = [for (p in 0...baseParamCount) LocalGet(p)];
 						for (col in 0...paramCount)
 							stubBody.push(I32Const(memberVals[columns[col][0]]));
 						stubBody.push(Call(sharedIndex));
 						var stubFn = new WasmFunction(memberFn.name, memberFn.type, [], stubBody);
-						stubBytes += WasmEncoder.encodeFunctionBody(stubFn).length;
+						stubBytes += encodedLength(scratch, stubFn);
 						stubs.push(stubFn);
 					}
-					var newBytes = WasmEncoder.encodeFunctionBody(sharedFn).length + stubBytes + 16;
+					var newBytes = encodedLength(scratch, sharedFn) + stubBytes + 16;
 					if (newBytes >= oldBytes)
 						continue;
 					helperSerial++;
@@ -501,11 +512,30 @@ class WasmOptimizer {
 		return columns;
 	}
 
-	static function bodyHash(typeIndex:Int, bytes:haxe.io.Bytes):Int {
-		var hash = (typeIndex * 16777619) ^ bytes.length;
-		for (i in 0...bytes.length)
+	static function bodyHash(typeIndex:Int, bytes:haxe.io.Bytes, start:Int, end:Int):Int {
+		var hash = (typeIndex * 16777619) ^ (end - start);
+		for (i in start...end)
 			hash = (hash ^ bytes.get(i)) * 16777619;
 		return hash;
+	}
+
+	/** Whether the bytes from `leftStart` to `leftEnd` are those from `start` to `end`. */
+	static function sameRange(bytes:haxe.io.Bytes, leftStart:Int, leftEnd:Int, start:Int, end:Int):Bool {
+		if (leftEnd - leftStart != end - start)
+			return false;
+		for (i in 0...end - start)
+			if (bytes.get(leftStart + i) != bytes.get(start + i))
+				return false;
+		return true;
+	}
+
+	/** How many bytes the body of `fn` takes, written after what `scratch` holds, which it leaves as it was. */
+	static function encodedLength(scratch:ByteSink, fn:WasmFunction):Int {
+		var start = scratch.length;
+		WasmEncoder.writeFunctionBody(scratch, fn);
+		var length = scratch.length - start;
+		scratch.clear(start);
+		return length;
 	}
 
 	/**

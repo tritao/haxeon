@@ -7,10 +7,15 @@ import haxe.io.Bytes;
  * allocation instead of a doubling buffer plus a final copy. `appendShared` takes a whole `Bytes` by reference instead of copying it, for
  * data the caller guarantees is never changed afterwards (an encoding a cache keeps, a source file's contents); the result is a
  * `SegmentedBytes` that refers to such data without a copy. Integers and floats are little endian.
+ *
+ * A *contiguous* sink is an encoder's scratch instead: everything written lies in one buffer that grows and that `clear` keeps, so
+ * the next encoding allocates nothing. Its bytes are read in place (`storage`), and a length can be put before what it measures
+ * once that is written (`endSized`). It copies what is appended as shared.
  */
 class ByteSink {
 	static inline final FIRST_CHUNK = 256;
 	static inline final MAX_CHUNK = 262144;
+	static inline final FIRST_STORAGE = 4096;
 	static inline final SHARED_MINIMUM = 4096;
 	static final NONE:Bytes = Bytes.alloc(0);
 
@@ -21,8 +26,11 @@ class ByteSink {
 	var used = 0;
 	var nextChunk:Int = FIRST_CHUNK;
 
-	/** An empty sink. */
-	public function new() {}
+	final contiguous:Bool;
+
+	/** An empty sink, `contiguous` or, by default, in segments. */
+	public function new(contiguous = false)
+		this.contiguous = contiguous;
 
 	/** Bytes written so far. */
 	public var length(get, never):Int;
@@ -42,12 +50,33 @@ class ByteSink {
 
 	/** Room for the next write, in a chunk allocated only when something is written to it. */
 	inline function room():Void {
-		if (used == chunk.length) {
-			closeChunk();
-			chunk = Bytes.alloc(nextChunk);
-			if (nextChunk < MAX_CHUNK)
-				nextChunk *= 2;
+		if (used == chunk.length)
+			extend();
+	}
+
+	function extend():Void {
+		if (contiguous) {
+			ensure(1);
+			return;
 		}
+		closeChunk();
+		chunk = Bytes.alloc(nextChunk);
+		if (nextChunk < MAX_CHUNK)
+			nextChunk *= 2;
+	}
+
+	/** Makes room for `count` more bytes at once in a contiguous sink; nothing in one of segments. */
+	public function ensure(count:Int):Void {
+		if (!contiguous || count <= chunk.length - used)
+			return;
+		if (count < 0 || count > 0x7FFFFFFF - used)
+			throw new haxe.Exception("ByteSink has no room for so many bytes");
+		var needed = used + count,
+			capacity = chunk.length < FIRST_STORAGE ? FIRST_STORAGE : chunk.length > 0x3FFFFFFF
+				? needed : chunk.length * 2,
+			grown = Bytes.alloc(capacity < needed ? needed : capacity);
+		grown.blit(0, chunk, 0, used);
+		chunk = grown;
 	}
 
 	/** Writes the byte `value`, its low 8 bits. */
@@ -60,6 +89,7 @@ class ByteSink {
 	public function writeBytes(source:Bytes, position:Int, count:Int):Void {
 		if (position < 0 || count < 0 || position + count > source.length)
 			throw new haxe.Exception("ByteSink.writeBytes is outside the source");
+		ensure(count);
 		var remaining = count, from = position;
 		while (remaining > 0) {
 			room();
@@ -85,7 +115,7 @@ class ByteSink {
 		appendPrefix(source, source.length);
 
 	function appendPrefix(source:Bytes, count:Int):Void {
-		if (count < SHARED_MINIMUM) {
+		if (contiguous || count < SHARED_MINIMUM) {
 			writeBytes(source, 0, count);
 			return;
 		}
@@ -119,8 +149,22 @@ class ByteSink {
 		writeByte((value >>> 24) & 0xFF);
 	}
 
+	/** Writes `value` as a 32-bit IEEE float, little-endian. */
+	public function writeFloat(value:Float):Void {
+		ensure(4);
+		if (chunk.length - used >= 4) {
+			chunk.setFloat(used, value);
+			used += 4;
+			return;
+		}
+		var encoded = Bytes.alloc(4);
+		encoded.setFloat(0, value);
+		writeBytes(encoded, 0, 4);
+	}
+
 	/** Writes `value` as a 64-bit IEEE float, little-endian. */
 	public function writeDouble(value:Float):Void {
+		ensure(8);
 		if (chunk.length - used >= 8) {
 			chunk.setDouble(used, value);
 			used += 8;
@@ -146,6 +190,7 @@ class ByteSink {
 			writeInt32(size);
 		if (size == 0)
 			return;
+		ensure(size);
 		if (used == chunk.length && size <= nextChunk)
 			room();
 		// The runtime writes a whole string. Let the usual segmented path handle chunk crossings.
@@ -188,8 +233,52 @@ class ByteSink {
 
 	/** Everything written, as an immutable byte string. The sink can still be written to; later writes are not part of the result. */
 	public function finish():SegmentedBytes {
+		if (contiguous)
+			return SegmentedBytes.ofBytes(chunk.sub(0, used));
 		closeChunk();
 		return total == 0 ? SegmentedBytes.EMPTY : new SegmentedBytes(segments.copy(), lengths.copy(), total);
+	}
+
+	/** The buffer of a contiguous sink, whose first `length` bytes were written: to read, and only until the next write. */
+	public function storage():Bytes {
+		if (!contiguous)
+			throw new haxe.Exception("Only a contiguous ByteSink has one storage");
+		return chunk;
+	}
+
+	/** Forgets everything after the first `length` bytes of a contiguous sink, or everything, and keeps the buffer. */
+	public function clear(length = 0):Void {
+		if (!contiguous || length < 0 || length > used)
+			throw new haxe.Exception("ByteSink.clear is outside what was written");
+		used = length;
+	}
+
+	/** Forgets everything and lets go of the buffers, for a sink that something may still hold once it is not used. */
+	public function release():Void {
+		segments = [];
+		lengths = [];
+		total = 0;
+		chunk = NONE;
+		used = 0;
+		nextChunk = FIRST_CHUNK;
+	}
+
+	/**
+	 * Puts the count of the bytes from `start` to the end before them, as an unsigned LEB128 integer: a part is written in place in
+	 * a contiguous sink, from what `length` was, and moves by the few bytes its count takes. Parts nest.
+	 */
+	public function endSized(start:Int):Void {
+		if (!contiguous || start < 0 || start > used)
+			throw new haxe.Exception("ByteSink.endSized is outside what was written");
+		var count = used - start, prefix = 1;
+		while (prefix < 5 && count >>> (7 * prefix) != 0)
+			prefix++;
+		ensure(prefix);
+		chunk.blit(start + prefix, chunk, start, count);
+		var end = used + prefix;
+		used = start;
+		writeUnsignedVarint(count);
+		used = end;
 	}
 
 	/**

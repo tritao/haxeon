@@ -154,11 +154,13 @@ class WasmModulePipeline {
 			instrument(module);
 		if (unitCache != null)
 			unitCache.finalize(module);
-		WasmOptimizer.foldIdenticalFunctions(module);
+		// One buffer for every encoding of the module's functions: to compare them, then for the module itself.
+		var scratch = new portable.io.ByteSink(true);
+		WasmOptimizer.foldIdenticalFunctions(module, scratch);
 		WasmOpportunityCensus.report(module, censusTarget, options.irCensus == true);
 		WasmOptimizer.coalesceDataSegments(module);
 		return {
-			artifact: {target: options.target, bytes: WasmEncoder.encode(module)},
+			artifact: {target: options.target, bytes: WasmEncoder.encode(module, scratch)},
 			runtimeTypeIds: runtimeTypeIds,
 			reusedFunctions: unitCache == null ? 0 : unitCache.reusedFunctions
 		};
