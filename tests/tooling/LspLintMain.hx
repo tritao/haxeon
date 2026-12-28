@@ -20,6 +20,7 @@ class LspLintMain {
 		singleArmSwitchFixes();
 		unsafeCastFixes();
 		qualityRuleQuickFixes();
+		findingsKeptByText();
 		Sys.println("PASS: LspLintMain");
 	}
 
@@ -571,6 +572,77 @@ class LspLintMain {
 		assertTrue(res.error == null, 'textDocument/diagnostic failed: ${Json.stringify(res)}');
 		assertEqual(res.result.kind, "full", "Expected full diagnostic report");
 		return cast res.result.items;
+	}
+
+	/**
+	 * A text is linted once, for its diagnostics and the code actions of every position the cursor moves to; an edit of any
+	 * document, a file or manifest that changes on disk, and closing the document lint again, and what is kept is bounded.
+	 */
+	static function findingsKeptByText():Void {
+		var root = createTempDir("lsp-lint-cache");
+		try {
+			var manifest = Path.join([root, "haxeon.toml"]),
+				source = "import std.text.StringBuilder;\n\nclass Main {}\n",
+				path = Path.join([root, "src", "Main.hx"]),
+				uri = FileUri.fromPath(path),
+				otherUri = FileUri.fromPath(Path.join([root, "src", "Other.hx"]));
+			FileSystem.createDirectory(Path.join([root, "src"]));
+			File.saveContent(manifest, '[package]\nname = "demo"\n');
+			File.saveContent(path, source);
+			var protocol = makeProtocol(root),
+				lint = @:privateAccess protocol.lint,
+				everywhere = whole(source),
+				id = 5000;
+			function analysesOf(work:() -> Void):Int {
+				var before = lint.analyses;
+				work();
+				return lint.analyses - before;
+			}
+			function unusedImports():Int
+				return [
+					for (action in requestCodeActions(protocol, id++, uri, everywhere))
+						if (findQuickFix([action], "unused-imports") != null) action
+				].length;
+			openDocument(protocol, uri, source);
+			assertEqual(analysesOf(() -> for (_ in 0...5) assertEqual(unusedImports(), 1, "the unused import's fix")),
+				0,
+				"moving the cursor over a linted text");
+			assertEqual(analysesOf(() -> pullDiagnostics(protocol, id++, uri)), 0,
+				"pulling a linted text's diagnostics");
+
+			changeDocument(protocol, uri, 2, "\n\nclass Main {}\n");
+			assertEqual(unusedImports(), 0, "fixes once the edit removed the import");
+			changeDocument(protocol, uri, 3, source);
+			assertEqual(unusedImports(), 1, "fixes once the import is back");
+
+			// What another document or a manifest says may change what is found in this one.
+			assertEqual(analysesOf(() -> {
+				openDocument(protocol, otherUri, "class Other {}\n");
+				unusedImports();
+			}), 2, "a document and another that was opened");
+			assertEqual(analysesOf(() -> for (_ in 0...3) {
+				unusedImports();
+				requestCodeActions(protocol, id++, otherUri, whole("class Other {}\n"));
+			}), 0, "two documents side by side");
+			File.saveContent(manifest, '[package]\nname = "demo"\n\n[lint]\ndisable = ["unused-imports"]\n');
+			protocol.handle(LspTestSupport.watchedFileMessage(FileUri.fromPath(manifest), 2));
+			assertEqual(unusedImports(), 0, "fixes once the manifest turned the rule off");
+
+			for (closed in [uri, otherUri])
+				protocol.handle(Json.stringify({
+					jsonrpc: "2.0",
+					method: "textDocument/didClose",
+					params: {textDocument: {uri: closed}}
+				}));
+			assertEqual(@:privateAccess lint.cached.length, 0, "texts kept once every document is closed");
+			for (index in 0...40)
+				lint.findings(new LspDocument('file:///many/M$index.hx', '/many/M$index.hx', 1, source));
+			assertTrue(@:privateAccess lint.cached.length <= 16, "the texts kept are bounded");
+		} catch (e:haxe.Exception) {
+			FileTree.remove(root);
+			throw e;
+		}
+		FileTree.remove(root);
 	}
 
 	static function qualityRuleQuickFixes():Void {

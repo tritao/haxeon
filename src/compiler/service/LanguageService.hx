@@ -1136,8 +1136,10 @@ class LanguageService {
 	public function documentHighlights(path:String, position:Int, ?token:CancellationToken):Array<DocumentHighlight>
 		return LanguageServiceReferences.documentHighlights(this, path, position, token);
 
-	public function semanticTokens(path:String, ?token:CancellationToken):Array<SemanticToken>
-		return LanguageServiceReferences.semanticTokens(this, path, token);
+	/** The tokens of `path` in order, or, given `from` and `to` (byte offsets), those that touch that range. */
+	public function semanticTokens(path:String, ?token:CancellationToken, from:Int = 0,
+			to:Int = 0x7fffffff):Array<SemanticToken>
+		return LanguageServiceReferences.semanticTokens(this, path, token, from, to);
 
 	public function hover(path:String, position:Int):Null<String>
 		return LanguageServiceNavigation.hover(this, path, position);

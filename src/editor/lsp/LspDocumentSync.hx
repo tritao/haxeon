@@ -185,10 +185,16 @@ class LspDocumentSync {
 		}
 		if (document == null)
 			return [];
+		protocol.lint.invalidate();
+		var problems:Array<String> = [];
 		if (opening) {
+			var known = protocol.project.errors.copy();
 			protocol.openDocumentPaths.set(document.path, true);
 			protocol.project.includeDocument(document.path, document.source, protocol.sources,
 				path -> protocol.documents.forPath(path) != null);
+			for (message in protocol.project.errors)
+				if (known.indexOf(message) < 0)
+					problems.push(LspProtocol.projectProblem(message));
 		}
 		var path = protocol.activateConfiguration(document.path);
 		if (opening)
@@ -202,7 +208,7 @@ class LspDocumentSync {
 			pendingDiagnosticTargets.set(changedModule, true);
 			for (target in protocol.dependentModulesAcrossConfigurations(changedModule))
 				pendingDiagnosticTargets.set(target, true);
-			return [];
+			return problems;
 		}
 		// Diagnostics not deferred are the editor's own compiler's, analysed as the document changes.
 		var local = protocol.localService(),
@@ -237,7 +243,8 @@ class LspDocumentSync {
 				local.analyze(target)
 			catch (_:CompileError) {}
 		}
-		return generation == analysisGeneration ? diagnosticNotifications(protocol, generation) : [];
+		return generation == analysisGeneration
+			? problems.concat(diagnosticNotifications(protocol, generation)) : problems;
 	}
 
 	function closeDocument(protocol:LspProtocol, request:Dynamic):Array<String> {
@@ -249,6 +256,7 @@ class LspDocumentSync {
 		protocol.features.clearSemanticTokenSnapshots(uri);
 		clearPullDiagnosticSnapshot(uri);
 		protocol.documents.close(uri);
+		protocol.lint.invalidate();
 		protocol.openDocumentPaths.remove(document.path);
 		var restored = protocol.project.restore(document.path, protocol.sources);
 		if (protocol.configurationSource == document.path)
@@ -283,6 +291,7 @@ class LspDocumentSync {
 			targets:Map<String, Bool> = [],
 			configurationChanged = false,
 			mutated = false;
+		protocol.lint.invalidate();
 		for (change in changes) {
 			var path = ProjectWorkspace.pathFromUri(LspProtocol.requiredString(change, "uri"));
 			if (protocol.project.isConfiguration(path)) {
@@ -337,6 +346,7 @@ class LspDocumentSync {
 			if (physical != null)
 				previousUris.set(protocol.documents.uri(protocol.project.diskPath(physical)), true);
 		}
+		protocol.lint.invalidate();
 		protocol.project.changeWorkspaceFolders(added, removed, protocol.sources,
 			path -> protocol.documents.forPath(path) != null, protocol.activeConfigurationId);
 		protocol.revalidateActiveConfiguration();

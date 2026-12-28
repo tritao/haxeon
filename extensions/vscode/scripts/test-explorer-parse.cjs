@@ -19,7 +19,11 @@ const {
   discoverTestsInText,
   parseTestOutput,
   findNearestProjectDir,
-  matchFailureForTest
+  matchFailureForTest,
+  mayContainTests,
+  submodulePaths,
+  isExcludedFromScan,
+  forEachLimited
 } = loadTestExplorer();
 
 let passed = 0;
@@ -228,4 +232,63 @@ test("findNearestProjectDir finds nearest haxeon.toml or haxeon.json", () => {
   );
 });
 
-console.log(`All ${passed} tests passed.`);
+test("Skips only texts that cannot hold a test before tokenizing", () => {
+  assert.equal(mayContainTests("class TestHelper { static function test() {} }"), false);
+  for (const source of [
+    "@:test function a():Void {}",
+    "@:test\nfunction a():Void {}",
+    "@:test @:nullSafety(Off) private function a():Void {}",
+    "@:nullSafety(Off) @:test function a():Void {}"
+  ]) {
+    assert.equal(mayContainTests(source), true);
+    assert.equal(discoverTestsInText(source, "/repo/A.hx").length, 1);
+  }
+});
+
+test("Leaves out vendored code, outputs and submodules, and nothing that only shares their names", () => {
+  const submodules = submodulePaths([
+    "[submodule \"haxeon\"]",
+    "\tpath = haxeon",
+    "\turl = https://example.invalid/haxeon.git",
+    "[submodule \"deps/ccd\"]",
+    "\tpath = \"sim/deps/ccd/\"",
+    "\tbranch = path"
+  ].join("\r\n"));
+  assert.deepEqual(submodules, ["haxeon", "sim/deps/ccd"]);
+  for (const excluded of [
+    "haxeon/tests/std/Json.hx",
+    "haxeon\\tests\\std\\Json.hx",
+    "sim/deps/ccd/Test.hx",
+    "core/kit/vendor/lib/Test.hx",
+    "app/build/Test.hx"
+  ]) assert.equal(isExcludedFromScan(excluded, submodules), true, excluded);
+  for (const scanned of [
+    "core/kit/tests/haxeon/Json.hx",
+    "haxeon-extras/Test.hx",
+    "sim/deps/Test.hx",
+    "tests/vendor.hx"
+  ]) assert.equal(isExcludedFromScan(scanned, submodules), false, scanned);
+  // The submodule itself opened as the workspace folder.
+  assert.equal(isExcludedFromScan("tests/std/Json.hx", []), false);
+});
+
+(async () => {
+  let running = 0;
+  let most = 0;
+  const seen = [];
+  await forEachLimited(Array.from({length: 100}, (_, i) => i), 16, async item => {
+    most = Math.max(most, ++running);
+    await new Promise(resolve => setImmediate(resolve));
+    running--;
+    seen.push(item);
+  });
+  await forEachLimited([], 16, async () => assert.fail("nothing to run"));
+  test("Scans every file, a bounded number at a time", () => {
+    assert.equal(new Set(seen).size, 100);
+    assert.equal(most, 16);
+  });
+  console.log(`All ${passed} tests passed.`);
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

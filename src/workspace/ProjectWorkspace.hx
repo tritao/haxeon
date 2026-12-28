@@ -3,6 +3,7 @@ package workspace;
 import build.BuildEnvironment;
 import build.BuildEnvironment.BuildProfile;
 import build.ProjectBuild;
+import build.WorkspaceManifest;
 import build.generator.GeneratorBuild;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
@@ -166,6 +167,16 @@ class ProjectWorkspace {
 	 **/
 	final documentRoots:Map<String, String> = [];
 	final detachedConfigurations:Map<String, HaxeProjectConfiguration> = [];
+
+	/**
+		The folders the editor opened that no project configures but a workspace file does (`*.workspace.toml`, there or above): a
+		directory of packages, not a source root. Nothing in one is read until a document in it is opened, which brings its own
+		project and that project's dependencies (`includeDocument`).
+	 **/
+	final packageFolders:Array<String> = [];
+
+	/** The source roots of documents in `packageFolders` that no project configures, as their package declarations imply. */
+	final looseRoots:Map<String, Bool> = [];
 	var preferredConfigurationId:Null<String>;
 
 	/**
@@ -285,7 +296,8 @@ class ProjectWorkspace {
 
 	public function isConfiguration(path:String):Bool {
 		var name = Path.withoutDirectory(path);
-		return PackageManifest.isManifestName(name) || name == "haxe.json" || StringTools.endsWith(name, ".hxml")
+		return PackageManifest.isManifestName(name) || WorkspaceManifest.isWorkspaceName(name)
+			|| name == "haxe.json" || StringTools.endsWith(name, ".hxml")
 			|| StringTools.endsWith(name, ".hxi")
 			|| StringTools.endsWith(name, ".hxmap");
 	}
@@ -405,10 +417,13 @@ class ProjectWorkspace {
 	function discover(sources:EditorSources, isOpen:(String) -> Bool):Void {
 		var configFiles:Array<String> = [],
 			configuredRoots:Map<String, Bool> = [];
+		packageFolders.truncate(0);
 		for (root in workspaceRootPaths) {
 			var files = nearestConfigurations(root);
 			if (files.length > 0)
 				configuredRoots.set(root, true);
+			else if (inWorkspaceFile(root))
+				packageFolders.push(root);
 			for (file in files)
 				if (configFiles.indexOf(file) < 0)
 					configFiles.push(file);
@@ -427,7 +442,7 @@ class ProjectWorkspace {
 				errors.push('${configuration.file}: Haxelib dependencies are recorded but not yet resolved by this compiler');
 		}
 		for (root in workspaceRootPaths)
-			if (!configuredRoots.exists(root)) {
+			if (!configuredRoots.exists(root) && packageFolders.indexOf(root) < 0) {
 				sourceRoots.push(root);
 				unconfiguredSourceRoots.push(root);
 				presumedOutputRoots.set(Paths.key(normalize(root)), true);
@@ -445,6 +460,9 @@ class ProjectWorkspace {
 			if (sourceRoots.indexOf(classPath) < 0)
 				sourceRoots.push(classPath);
 		for (root in documentRoots.keys())
+			if (sourceRoots.indexOf(root) < 0)
+				sourceRoots.push(root);
+		for (root in looseRoots.keys())
 			if (sourceRoots.indexOf(root) < 0)
 				sourceRoots.push(root);
 		syncSourceRootKeys();
@@ -513,11 +531,22 @@ class ProjectWorkspace {
 				errors.push('$file: ${Std.string(failure)}');
 			}
 		}
-		// A file no project configures keeps its own path, as the editor always named it: its directory may be anything.
 		var normalized = normalize(path);
-		if (nearest.length == 0 || preferredSourceRoot(normalized) != null)
+		if (preferredSourceRoot(normalized) != null)
 			return;
 		var root = ModulePath.packageRoot(Path.directory(normalized), ModulePath.declaredPackage(source));
+		if (nearest.length == 0) {
+			// A file no project configures keeps its own path, as the editor always named it: its directory may be anything. In a
+			// workspace of packages it still finds the files beside it, unless that is the whole workspace.
+			for (folder in packageFolders)
+				if (root != null && !Paths.equals(folder, root) && contains(folder,
+					root) && FileSystem.isDirectory(root)) {
+					looseRoots.set(root, true);
+					addSourceRoots([root], sources, isOpen);
+					return;
+				}
+			return;
+		}
 		if (root == null || !contains(Path.directory(nearest[0]), root) || !FileSystem.isDirectory(root))
 			return;
 		documentRoots.set(root, nearest[0]);
@@ -541,20 +570,44 @@ class ProjectWorkspace {
 			sourceRootKeys.push(Paths.key(root));
 	}
 
-	/** Nearest directory with configuration wins; overlapping folders share its files. */
+	/** Whether `directory`, or one above it, holds a workspace file. */
+	static function inWorkspaceFile(directory:String):Bool {
+		while (directory.length > 0) {
+			if (FileSystem.exists(directory) && FileSystem.isDirectory(directory))
+				for (name in FileSystem.readDirectory(directory))
+					if (WorkspaceManifest.isWorkspaceName(name))
+						return true;
+			var parent = Path.directory(directory);
+			if (parent.length == 2 && parent.charCodeAt(1) == ":".code)
+				parent += "/";
+			if (parent == directory)
+				break;
+			directory = parent;
+		}
+		return false;
+	}
+
+	/**
+	 * Nearest directory with configuration wins; overlapping folders share its files. A workspace file without one beside it ends
+	 * the search: what is above it configures another project, not the packages below.
+	 */
 	static function nearestConfigurations(start:String):Array<String> {
 		var directory = start;
 		while (directory.length > 0) {
-			var files:Array<String> = [];
+			var files:Array<String> = [], workspaceFile = false;
 			if (FileSystem.exists(directory) && FileSystem.isDirectory(directory))
 				for (name in FileSystem.readDirectory(directory))
 					if (PackageManifest.isManifestName(name) || name == "haxe.json"
 						|| StringTools.endsWith(name, ".hxml"))
 						files.push(normalize(Path.join([directory, name])));
+					else if (WorkspaceManifest.isWorkspaceName(name))
+						workspaceFile = true;
 			if (files.length > 0) {
 				files.sort(Reflect.compare);
 				return files;
 			}
+			if (workspaceFile)
+				break;
 			var parent = Path.directory(directory);
 			if (parent.length == 2 && parent.charCodeAt(1) == ":".code)
 				parent += "/";

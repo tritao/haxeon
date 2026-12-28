@@ -144,7 +144,8 @@ class EditorQueries {
 			case SemanticTokens:
 				return {
 					loaded: true,
-					tokens: [for (token in service.semanticTokens(path))
+					tokens: [for (token in end > position ? service.semanticTokens(path, null, position, end)
+						: service.semanticTokens(path))
 						{
 							start: token.span.start,
 							end: token.span.end,

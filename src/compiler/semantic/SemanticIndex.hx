@@ -149,6 +149,12 @@ class SemanticIndex {
 
 	final bindings:Array<PositionBinding> = [];
 
+	/** How many of `bindings`, from the first, are in order of start (`orderBindings`); the rest were bound since. */
+	var orderedBindings = 0;
+
+	/** For each ordered binding, the greatest end of it and those before it: what a search by position (`symbolIdAt`) stops at. */
+	final bindingReach:Array<Int> = [];
+
 	/**
 	 * Where each value a lambda captured comes from, by the lambda's name and the capture's name in it (`TLambda`'s captures, met
 	 * in the function the lambda is written in): a local of that function, or a capture of it when it is a lambda too.
@@ -438,7 +444,6 @@ class SemanticIndex {
 			if (bindCaptured(pending.lambda, pending.name, pending.span))
 				pendingCaptures.splice(index, 1);
 		}
-		bindings.sort((left, right) -> Reflect.compare(left.span.start, right.span.start));
 		checkpoint();
 		cancellation = null;
 		indexingMs += (Sys.time() - started) * 1000.0;
@@ -463,11 +468,42 @@ class SemanticIndex {
 			default: TDynamic;
 		};
 
+	/**
+	 * The symbol bound at `position`, a span's end included: of several spans that hold it, the one that starts first, and of
+	 * those that start together, the one bound first.
+	 */
 	public function symbolIdAt(position:Int):Null<SemanticSymbolId> {
-		for (binding in bindings)
-			if (position >= binding.span.start && position <= binding.span.end)
-				return binding.symbol;
-		return null;
+		orderBindings();
+		// `bindingReach` never falls, so the first binding that reaches `position` is found by halves, and no binding before it
+		// holds the position. It holds it unless it starts after it, as every binding from there on then does.
+		var low = 0, high = bindings.length;
+		while (low < high) {
+			var middle = low + ((high - low) >> 1);
+			if (bindingReach[middle] >= position)
+				high = middle;
+			else
+				low = middle + 1;
+		}
+		return low < bindings.length && bindings[low].span.start <= position ? bindings[low].symbol : null;
+	}
+
+	/**
+	 * Puts what was bound since the last call in its place: `bindings` by start, those of one start as they were bound. The first
+	 * search does it, not the indexing: a module's bodies are indexed one at a time, and most indexes are never searched.
+	 */
+	function orderBindings():Void {
+		if (orderedBindings == bindings.length)
+			return;
+		// A merge sort, for the order of equal starts.
+		haxe.ds.ArraySort.sort(bindings, (left, right) -> left.span.start - right.span.start);
+		bindingReach.truncate(0);
+		var reach = -1;
+		for (binding in bindings) {
+			if (binding.span.end > reach)
+				reach = binding.span.end;
+			bindingReach.push(reach);
+		}
+		orderedBindings = bindings.length;
 	}
 
 	public function symbolAt(position:Int):Null<IndexedSemanticSymbol> {
@@ -477,6 +513,10 @@ class SemanticIndex {
 
 	public function symbol(id:SemanticSymbolId):Null<IndexedSemanticSymbol>
 		return symbols.get(id);
+
+	/** Whether `symbol`, a member this module declares, is a method or a constructor rather than a field. */
+	public function declaresMethod(symbol:IndexedSemanticSymbol):Bool
+		return declaredFunctions.exists(symbol.name);
 
 	public function signature(id:SemanticSymbolId):Null<SemanticSignatureInfo> {
 		var signature = signatures.get(id);
@@ -581,10 +621,15 @@ class SemanticIndex {
 			if (id != null)
 				bind(id, tokens.span(token));
 		}
-		bindings.sort((left, right) -> Reflect.compare(left.span.start, right.span.start));
 		checkpoint();
 		cancellation = null;
 		indexingMs += (Sys.time() - started) * 1000.0;
+	}
+
+	/** Where the symbol `id` was bound first, which for one this module declares is its name there; null when nothing is bound to it. */
+	public function firstLocation(id:SemanticSymbolId):Null<SourceSpan> {
+		var bound = references.get(id);
+		return bound == null || bound.length == 0 ? null : bound[0];
 	}
 
 	public function locations(id:SemanticSymbolId):Array<SourceSpan> {

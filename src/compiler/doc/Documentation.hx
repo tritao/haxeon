@@ -81,6 +81,7 @@ class DocumentationTools {
 		}
 		var candidate:Null<DocumentationComment> = low == 0 ? null : comments[low - 1];
 		return (candidate != null
+			&& !crossesDeclaration(file, candidate.end, span.start)
 			&& isDocumentationGap(file.slice(candidate.end, span.start))) ? candidate.documentation : empty();
 	}
 
@@ -167,6 +168,22 @@ class DocumentationTools {
 		}
 		trimEmpty(body);
 		return {markdown: body.join("\n"), tags: tags};
+	}
+
+	/**
+	 * Whether a `;` or a brace is between `start` and `end` of `file`, which is no `isDocumentationGap`. Most declarations have the
+	 * nearest comment far above them, and this finds it out at the first of those, without a copy of all the text between.
+	 */
+	static function crossesDeclaration(file:SourceFile, start:Int, end:Int):Bool {
+		var bytes = file.bytes;
+		if (end > bytes.length)
+			return false;
+		for (index in start...end) {
+			var code = bytes.get(index);
+			if (code == ";".code || code == "{".code || code == "}".code)
+				return true;
+		}
+		return false;
 	}
 
 	static function isDocumentationGap(gap:String):Bool {

@@ -7,10 +7,10 @@ import compiler.driver.CompilerServerProtocol.EditorAnswer;
 import compiler.driver.CompilerServerProtocol.EditorQueryKind;
 import compiler.driver.CompilerServerProtocol.ServedHierarchyItem;
 import compiler.driver.CompilerServerProtocol.ServedSignature;
-import compiler.driver.CompilerServerProtocol.ServedToken;
 import compiler.service.LanguageService.TextEdit;
 import compiler.service.SyntaxFeatures;
 import editor.lsp.DocumentStore.LspDocument;
+import editor.lsp.LspProtocol.EncodedResult;
 import editor.lsp.LspProtocol.LocalRequirement;
 import editor.lsp.LspProtocol.LspRequestError;
 
@@ -25,6 +25,77 @@ private typedef ActionEdit = {
 	final path:String;
 	final range:Dynamic;
 	final newText:String;
+}
+
+/** The LSP positions of offsets asked for in order, found in one pass over the text instead of a search and a line's scan each. */
+private class PositionCursor {
+	final source:SourceFile;
+	var offset = 0;
+
+	public var line(default, null) = 0;
+
+	/** In UTF-16 units, as LSP counts. */
+	public var character(default, null) = 0;
+
+	public function new(source:SourceFile)
+		this.source = source;
+
+	/** Moves to `target`; one before the last, or outside the text, is looked up on its own (`SourceFile.lspPosition`). */
+	public function moveTo(target:Int):Void {
+		var bytes = source.bytes;
+		if (target < offset || target > bytes.length) {
+			var found = source.lspPosition(target);
+			offset = target;
+			line = found.line;
+			character = found.character;
+			return;
+		}
+		while (offset < target) {
+			var code = bytes.get(offset++);
+			if (code == "\n".code) {
+				line++;
+				character = 0;
+			} else if (code < 0x80 || code >= 0xC0)
+				// A sequence counts at its first byte: two units for the four-byte ones, one for the others.
+				character += code >= 0xF0 ? 2 : 1;
+		}
+	}
+}
+
+/** Encodes tokens added in order, by their offsets in `source`, in LSP's relative encoding. */
+private class SemanticTokenEncoder {
+	public final data:Array<Int> = [];
+
+	final positions:PositionCursor;
+	var previousLine = 0;
+	var previousCharacter = 0;
+
+	public function new(source:SourceFile)
+		positions = new PositionCursor(source);
+
+	/** Adds the token from `start` to `end`; one that is empty, on several lines, or of a type the legend lacks is left out. */
+	public function add(start:Int, end:Int, type:String, modifiers:Array<String>):Void {
+		positions.moveTo(start);
+		var line = positions.line, character = positions.character;
+		positions.moveTo(end);
+		var length = positions.character - character,
+			typeIndex = LspFeatureHandlers.SEMANTIC_TOKEN_TYPES.indexOf(type);
+		if (positions.line != line || length <= 0 || typeIndex < 0)
+			return;
+		var modifierBits = 0;
+		for (modifier in modifiers) {
+			var modifierIndex = LspFeatureHandlers.SEMANTIC_TOKEN_MODIFIERS.indexOf(modifier);
+			if (modifierIndex >= 0)
+				modifierBits |= 1 << modifierIndex;
+		}
+		data.push(line - previousLine);
+		data.push(line == previousLine ? character - previousCharacter : character);
+		data.push(length);
+		data.push(typeIndex);
+		data.push(modifierBits);
+		previousLine = line;
+		previousCharacter = character;
+	}
 }
 
 /** Language feature request handlers (navigation, completion, symbols, actions, hierarchy, formatting, semantic tokens). */
@@ -248,7 +319,53 @@ class LspFeatureHandlers {
 		var document = protocol.document(request);
 		var data = encodedSemanticTokens(protocol, document, token),
 			resultId = rememberSemanticTokens(protocol, document.uri, data);
-		return {data: data, resultId: resultId};
+		return allSemanticTokens(data, resultId);
+	}
+
+	/** A `SemanticTokens` answer: about a hundred thousand numbers for a large file. */
+	static function allSemanticTokens(data:Array<Int>, resultId:String):EncodedResult
+		return new EncodedResult('{"data":${integersJson(data)},"resultId":${haxe.Json.stringify(resultId)}}');
+
+	/** `values`, none of them negative, as a JSON array. */
+	static function integersJson(values:Array<Int>):String {
+		var length = 2;
+		for (value in values) {
+			var rest = value;
+			do {
+				length++;
+				rest = Std.int(rest / 10);
+			} while (rest > 0);
+			length++;
+		}
+		if (values.length > 0)
+			length--;
+		// Written from the end, where each number's last digit is.
+		var text = haxe.io.Bytes.alloc(length), position = length - 1, index = values.length;
+		text.set(position, "]".code);
+		while (index-- > 0) {
+			var rest = values[index];
+			do {
+				var tenth = Std.int(rest / 10);
+				text.set(--position, "0".code + rest - tenth * 10);
+				rest = tenth;
+			} while (rest > 0);
+			if (index > 0)
+				text.set(--position, ",".code);
+		}
+		text.set(0, "[".code);
+		return text.getString(0, length);
+	}
+
+	/**
+	 * The tokens of the range asked for, which an editor shows of the visible lines while the whole file's are on their way. No
+	 * delta is relative to them, so they are not remembered.
+	 */
+	function semanticTokenRange(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
+		var document = protocol.document(request),
+			range = LspProtocol.required(LspProtocol.required(request, "params"), "range"),
+			start = LspProtocol.positionOffset(document, LspProtocol.required(range, "start")),
+			end = LspProtocol.positionOffset(document, LspProtocol.required(range, "end"));
+		return {data: end.toInt() <= start.toInt() ? [] : encodedSemanticTokens(protocol, document, token, start, end)};
 	}
 
 	function semanticTokenDelta(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
@@ -259,7 +376,7 @@ class LspFeatureHandlers {
 			resultId = rememberSemanticTokens(protocol, document.uri, data);
 		if (previous == null || previous.uri != document.uri
 			|| previous.context != semanticTokenContext(protocol, document))
-			return {data: data, resultId: resultId};
+			return allSemanticTokens(data, resultId);
 		var oldTokens = Std.int(previous.data.length / 5), newTokens = Std.int(data.length / 5), prefix = 0;
 		while (prefix < oldTokens && prefix < newTokens && sameSemanticToken(previous.data, data, prefix, prefix)) {
 			token.check();
@@ -282,44 +399,33 @@ class LspFeatureHandlers {
 			deleteCount = (oldEnd - prefix) * 5,
 			replacement = data.slice(start, newEnd * 5);
 		if (replacement.length + 3 >= data.length)
-			return {data: data, resultId: resultId};
+			return allSemanticTokens(data, resultId);
 		return {edits: [{start: start, deleteCount: deleteCount, data: replacement}], resultId: resultId};
 	}
 
-	function encodedSemanticTokens(protocol:LspProtocol, document:LspDocument, token:CancellationToken):Array<Int> {
-		var tokens = protocol.servedOrLocal(document, SemanticTokens, ByteOffset.ZERO, ByteOffset.ZERO, token,
-			NavigationSyntax,
-			served -> served.tokens ?? [],
-			local -> [for (semantic in local.semanticTokens(protocol.compilerPath(document), token))
-			({
-				start: semantic.span.start,
-				end: semantic.span.end,
-				type: semantic.type,
-				modifiers: semantic.modifiers
-			}:ServedToken)]);
-		return encodeSemanticTokens(document, tokens, token);
-	}
-
-	/** `tokens`, offsets into `document`'s text in order, in LSP's relative encoding. */
-	static function encodeSemanticTokens(document:LspDocument, tokens:Array<ServedToken>,
-			token:CancellationToken):Array<Int> {
-		var data:Array<Int> = [], previousLine = 0, previousCharacter = 0;
-		for (semantic in tokens) {
-			token.check();
-			var start:Dynamic = document.position(ByteOffset.of(semantic.start)),
-				end:Dynamic = document.position(ByteOffset.of(semantic.end));
-			if (end.line != start.line)
-				continue;
-			var length = Std.int(end.character - start.character);
-			if (length <= 0 || SEMANTIC_TOKEN_TYPES.indexOf(semantic.type) < 0)
-				continue;
-			appendSemanticToken(data, start.line, start.character, length,
-				semantic.type, semantic.modifiers, previousLine,
-				previousCharacter);
-			previousLine = start.line;
-			previousCharacter = start.character;
-		}
-		return data;
+	/** `document`'s tokens encoded: those from `start` to `end`, or all of them when no range is given. */
+	function encodedSemanticTokens(protocol:LspProtocol, document:LspDocument, token:CancellationToken,
+			?start:ByteOffset, ?end:ByteOffset):Array<Int> {
+		var from = start ?? ByteOffset.ZERO,
+			to = end ?? ByteOffset.ZERO,
+			last = end == null ? document.snapshot.byteLength : end.toInt(),
+			encoder = new SemanticTokenEncoder(document.snapshot);
+		protocol.servedOrLocal(document, SemanticTokens, from, to, token, NavigationSyntax, served -> {
+			for (semantic in served.tokens ?? []) {
+				token.check();
+				// A server from before ranges answers with the whole file's.
+				if (semantic.end > from.toInt() && semantic.start < last)
+					encoder.add(semantic.start, semantic.end, semantic.type, semantic.modifiers);
+			}
+			return true;
+		}, local -> {
+			for (semantic in local.semanticTokens(protocol.compilerPath(document), token, from.toInt(), last)) {
+				token.check();
+				encoder.add(semantic.span.start, semantic.span.end, semantic.type, semantic.modifiers);
+			}
+			return true;
+		});
+		return encoder.data;
 	}
 
 	function codeActions(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Array<Dynamic> {
@@ -874,22 +980,6 @@ class LspFeatureHandlers {
 			start--;
 		}
 		return ByteOffset.of(start);
-	}
-
-	static function appendSemanticToken(data:Array<Int>, line:Int, character:Int, length:Int, type:String,
-			modifiers:Array<String>, previousLine:Int,
-			previousCharacter:Int):Void {
-		var modifierBits = 0;
-		for (modifier in modifiers) {
-			var modifierIndex = SEMANTIC_TOKEN_MODIFIERS.indexOf(modifier);
-			if (modifierIndex >= 0)
-				modifierBits |= 1 << modifierIndex;
-		}
-		data.push(line - previousLine);
-		data.push(line == previousLine ? character - previousCharacter : character);
-		data.push(length);
-		data.push(SEMANTIC_TOKEN_TYPES.indexOf(type));
-		data.push(modifierBits);
 	}
 
 	function rememberSemanticTokens(protocol:LspProtocol, uri:String, data:Array<Int>):String {

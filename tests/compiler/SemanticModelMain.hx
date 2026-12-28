@@ -32,6 +32,8 @@ class SemanticModelMain {
 		new SemanticModel(emptyProgram, emptySource, "Empty", 1, emptyTokens);
 
 		keptResolutions();
+		symbolsByPosition();
+		manySymbolsByPosition();
 		Sys.println("PASS: revision-bound semantic model");
 	}
 
@@ -63,6 +65,65 @@ class SemanticModelMain {
 		model.index.indexTypeReferences(name -> name == "Shape" ? moved : null);
 		expect(!resolutions.hold(none, name -> name == "Shape" ? moved : null, noCase),
 			"the resolutions do not hold once a name resolved to two symbols while indexed");
+	}
+
+	static function emptyModel(source:SourceFile):SemanticModel {
+		var tokens = new Lexer(source).tokenizeTable();
+		return new SemanticModel(new Parser(tokens).parseProgram(), source, "Positions", 1, tokens);
+	}
+
+	/**
+	 * `SemanticIndex.symbolIdAt` answers for every position what a walk of the bindings by start does, whose first that holds the
+	 * position, its end included, wins: nested, overlapping, adjacent, empty and equal spans, bound in any order and between searches.
+	 */
+	static function symbolsByPosition():Void {
+		var source = new SourceFile("Positions.hx", ""),
+			model = emptyModel(source),
+			seed = 12345,
+			bound:Array<{start:Int, end:Int, id:SemanticSymbolId}> = [];
+		function random(limit:Int):Int {
+			seed = (seed * 1103515245 + 12345) & 0x3fffffff;
+			return (seed >> 8) % limit;
+		}
+		for (round in 0...40) {
+			for (_ in 0...1 + random(4)) {
+				var start = random(200),
+					end = start + (random(5) == 0 ? random(80) : random(6)),
+					id:SemanticSymbolId = 'Positions:function:f${bound.length}';
+				@:privateAccess model.index.bind(id, source.span(start, end));
+				bound.push({start: start, end: end, id: id});
+			}
+			for (position in 0...290) {
+				var expected:Null<{start:Int, end:Int, id:SemanticSymbolId}> = null;
+				for (binding in bound)
+					if (binding.start <= position && binding.end >= position
+						&& (expected == null || binding.start < expected.start))
+						expected = binding;
+				var found = model.index.symbolIdAt(position);
+				expect(found == (expected == null ? null : expected.id),
+					'position $position after round $round is $found, not ${expected == null ? null : expected.id}');
+			}
+		}
+	}
+
+	/** Looking up every token of a very large file takes milliseconds; a walk of the bindings for each is ten billion steps. */
+	static function manySymbolsByPosition():Void {
+		var source = new SourceFile("Positions.hx", ""),
+			model = emptyModel(source),
+			count = 100000,
+			id:SemanticSymbolId = "Positions:function:f";
+		for (index in 0...count)
+			@:privateAccess model.index.bind(id, source.span(index * 10, index * 10 + 5));
+		var started = Sys.time(), found = 0;
+		for (index in 0...count) {
+			if (model.index.symbolIdAt(index * 10 + 2) == id)
+				found++;
+			if (model.index.symbolIdAt(index * 10 + 7) != null)
+				found--;
+		}
+		var seconds = Sys.time() - started;
+		expect(found == count, 'found $found of $count bindings');
+		expect(seconds < 5, 'looking up ${count * 2} positions among $count bindings took $seconds s');
 	}
 
 	static function expect(condition:Bool, message:String):Void {

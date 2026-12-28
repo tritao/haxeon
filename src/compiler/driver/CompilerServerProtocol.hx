@@ -93,7 +93,7 @@ enum abstract EditorQueryKind(String) to String {
 	/** Where in the file what the position names is declared and used. */
 	var DocumentHighlights = "documentHighlights";
 
-	/** The file's semantic tokens; the position is not read. */
+	/** The file's semantic tokens: those from the position to the query's `end`, or all of them when the end is not after it. */
 	var SemanticTokens = "semanticTokens";
 
 	/** The fixes of the diagnostics from the position to the query's `end`. */

@@ -206,18 +206,23 @@ class SemanticWorkspace {
 		enumCaseResolutionIndex.clear();
 	}
 
-	public function indexedSymbol(id:SemanticSymbolId):Null<{state:ModuleState, symbol:IndexedSemanticSymbol}> {
+	/** The symbol `id`, with the module that declares it and that module's index. */
+	public function indexedSymbol(id:SemanticSymbolId):Null<{
+		state:ModuleState,
+		symbol:IndexedSemanticSymbol,
+		index:SemanticIndex
+	}> {
 		// A symbol's id starts with its module's name (`SemanticSymbolId`): that module is read first, so a query reads one model.
 		var owner = ownerOf(id),
 			model = owner == null ? null : effectiveModel(owner),
 			symbol = model == null ? null : model.index.symbol(id);
-		if (owner != null && symbol != null)
-			return {state: owner, symbol: symbol};
+		if (owner != null && model != null && symbol != null)
+			return {state: owner, symbol: symbol, index: model.index};
 		for (state in orderedStates()) {
 			var model = effectiveModel(state),
 				symbol = model == null ? null : model.index.symbol(id);
-			if (symbol != null)
-				return {state: state, symbol: symbol};
+			if (model != null && symbol != null)
+				return {state: state, symbol: symbol, index: model.index};
 		}
 		return null;
 	}

@@ -515,6 +515,7 @@ class TestCatalog {
 		"InheritedDocumentationServiceMain",
 		"ProtocolMain",
 		"LspProtocolMain",
+		"LspSemanticTokensMain",
 		"LspRecoveryNavigationMain",
 		"LspWorkspaceManifestMain",
 		"LspHxonMain",

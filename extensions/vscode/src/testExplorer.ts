@@ -44,7 +44,10 @@ interface Token {
 }
 
 const ANSI_PATTERN = /\x1b\[[0-9;]*m/g;
-const EXCLUDE_GLOB = "**/{node_modules,build,out,.git}/**";
+/** Directories no scan for tests enters: build outputs and other projects' code. */
+const EXCLUDED_DIRECTORIES = ["node_modules", "build", "out", ".git", "vendor"];
+/** How many files a scan for tests reads at a time. */
+const SCAN_CONCURRENCY = 16;
 const FUNCTION_MODIFIERS = new Set([
   "public",
   "private",
@@ -269,7 +272,48 @@ function findFunctionEndLine(tokens: Token[], fnIndex: number): number {
   return fnLine;
 }
 
+/** Whether `text` can hold a test at all, without tokenizing it: a test is a function with the metadata `@:test`, written so. */
+export function mayContainTests(text: string): boolean {
+  return text.includes("@:test");
+}
+
+/** The directories of a repository's submodules, relative to it, as the text of its `.gitmodules` lists them. */
+export function submodulePaths(gitmodules: string): string[] {
+  const paths: string[] = [];
+  for (const line of gitmodules.split(/\r?\n/)) {
+    const match = /^\s*path\s*=\s*(.+?)\s*$/.exec(line);
+    if (match) paths.push(match[1].replace(/^"(.*)"$/, "$1").replace(/\/+$/, ""));
+  }
+  return paths;
+}
+
+/**
+ * Whether the file at `relativePath` (from its workspace folder, with either separator) is in a directory no scan for tests
+ * enters: an output, vendored code, or one of `submodules`, which are repositories of their own. A submodule opened as the
+ * workspace folder is scanned, and a directory that only shares a submodule's name is too.
+ */
+export function isExcludedFromScan(relativePath: string, submodules: readonly string[]): boolean {
+  const normalized = relativePath.replace(/\\/g, "/");
+  const directories = normalized.split("/").slice(0, -1);
+  return directories.some(directory => EXCLUDED_DIRECTORIES.includes(directory))
+    || submodules.some(submodule => normalized.startsWith(`${submodule}/`));
+}
+
+/** Runs `work` on each of `items`, at most `limit` at a time. */
+export async function forEachLimited<T>(
+  items: readonly T[],
+  limit: number,
+  work: (item: T) => Promise<void>
+): Promise<void> {
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) await work(items[next++]);
+  };
+  await Promise.all(Array.from({length: Math.min(limit, items.length)}, worker));
+}
+
 export function discoverTestsInText(text: string, filePath: string): DiscoveredTest[] {
+  if (!mayContainTests(text)) return [];
   const tokens = tokenizeHaxe(text);
   const moduleName = extractModuleName(filePath);
   const results: DiscoveredTest[] = [];
@@ -644,11 +688,54 @@ export function registerTestExplorer(context: vscode.ExtensionContext): vscode.T
     }
   };
 
-  const discoverAllTests = async (): Promise<void> => {
-    const folders = vscodeApi.workspace.workspaceFolders;
-    if (!folders || folders.length === 0) return;
-    const files = await vscodeApi.workspace.findFiles("**/*.hx", EXCLUDE_GLOB);
-    await Promise.all(files.map(uri => scanFileUri(uri)));
+  // By workspace folder, read when a scan starts.
+  const submodulesByFolder = new Map<string, string[]>();
+
+  const readSubmodules = async (folder: vscode.WorkspaceFolder): Promise<string[]> => {
+    let paths: string[] = [];
+    try {
+      paths = submodulePaths(await readFile(path.join(folder.uri.fsPath, ".gitmodules"), "utf8"));
+    } catch {
+      // Not a repository's root, or one without submodules.
+    }
+    submodulesByFolder.set(folder.uri.fsPath, paths);
+    return paths;
+  };
+
+  const isScanned = (uri: vscode.Uri): boolean => {
+    const folder = vscodeApi.workspace.getWorkspaceFolder(uri);
+    if (!folder) return true;
+    const relative = path.relative(folder.uri.fsPath, uri.fsPath);
+    return !isExcludedFromScan(relative, submodulesByFolder.get(folder.uri.fsPath) ?? []);
+  };
+
+  const scanChangedFile = (uri: vscode.Uri): void => {
+    if (isScanned(uri)) void scanFileUri(uri);
+  };
+
+  let discovery: Promise<void> | undefined;
+
+  const scanWorkspace = async (): Promise<void> => {
+    for (const folder of vscodeApi.workspace.workspaceFolders ?? []) {
+      // Excluded from the search too, so that it does not walk them.
+      const excluded = [
+        ...EXCLUDED_DIRECTORIES.map(directory => `**/${directory}/**`),
+        ...(await readSubmodules(folder)).map(submodule => `${submodule}/**`)
+      ];
+      const files = await vscodeApi.workspace.findFiles(
+        new vscodeApi.RelativePattern(folder, "**/*.hx"),
+        new vscodeApi.RelativePattern(folder, `{${excluded.join(",")}}`)
+      );
+      await forEachLimited(files.filter(isScanned), SCAN_CONCURRENCY, scanFileUri);
+    }
+  };
+
+  // One scan at a time: the editor asks for the tests while the extension's own first scan still runs.
+  const discoverAllTests = (): Promise<void> => {
+    discovery ??= scanWorkspace().finally(() => {
+      discovery = undefined;
+    });
+    return discovery;
   };
 
   controller.resolveHandler = async item => {
@@ -657,6 +744,7 @@ export function registerTestExplorer(context: vscode.ExtensionContext): vscode.T
     }
   };
   controller.refreshHandler = async () => {
+    await discovery;
     controller.items.replace([]);
     fileToProjectId.clear();
     await discoverAllTests();
@@ -949,8 +1037,8 @@ export function registerTestExplorer(context: vscode.ExtensionContext): vscode.T
   );
 
   const watcher = vscodeApi.workspace.createFileSystemWatcher("**/*.hx");
-  watcher.onDidCreate(uri => void scanFileUri(uri));
-  watcher.onDidChange(uri => void scanFileUri(uri));
+  watcher.onDidCreate(scanChangedFile);
+  watcher.onDidChange(scanChangedFile);
   watcher.onDidDelete(uri => removeFileFromTree(uri.fsPath));
 
   const openDocListener = vscodeApi.workspace.onDidOpenTextDocument(doc => {
@@ -964,8 +1052,10 @@ export function registerTestExplorer(context: vscode.ExtensionContext): vscode.T
       updateFileTests(doc.uri, doc.getText());
     }
   });
-  const workspaceFoldersListener = vscodeApi.workspace.onDidChangeWorkspaceFolders(() => {
-    void discoverAllTests();
+  const workspaceFoldersListener = vscodeApi.workspace.onDidChangeWorkspaceFolders(async () => {
+    // A scan that runs does not know the folders added since.
+    await discovery;
+    await discoverAllTests();
   });
 
   context.subscriptions.push(

@@ -191,8 +191,9 @@ class LanguageServiceReferences {
 		return result;
 	}
 
-	public static function semanticTokens(service:LanguageService, path:String,
-			?token:CancellationToken):Array<SemanticToken> {
+	/** The tokens of `path` in order, or, given `from` and `to` (byte offsets), those that touch that range. */
+	public static function semanticTokens(service:LanguageService, path:String, ?token:CancellationToken,
+			from:Int = 0, to:Int = 0x7fffffff):Array<SemanticToken> {
 		var state = service.stateFor(path),
 			result:Array<SemanticToken> = [];
 		if (state == null)
@@ -212,10 +213,13 @@ class LanguageServiceReferences {
 				unitKeywordStarts, unitNameStarts);
 		if (tokens == null)
 			return result;
-		for (index in 0...tokens.length) {
+		var comments = commentSpans(state.source, from, to), nextComment = 0;
+		for (index in firstTokenEndingAfter(tokens, from)...tokens.length) {
 			var lexical = TokenId.ofRow(index);
 			if (token != null)
 				token.check();
+			if (tokens.start(lexical) >= to)
+				break;
 			// The `=` of a `>=`, which is one operator with its `>`.
 			if (tokens.kind(lexical) == Eof || (index > 0 && tokens.startsGreaterEqual(TokenId.ofRow(index - 1))))
 				continue;
@@ -245,10 +249,12 @@ class LanguageServiceReferences {
 				default: "keyword";
 			};
 			if (type != null) {
-				var indexed = model == null ? null : model.index.symbolAt(tokenStart),
+				// Only identifiers are bound to symbols (`SemanticIndex.declarationToken`, `referenceToken`).
+				var indexed = model == null || extraModifiers != null || tokens.kind(lexical) != Identifier
+					? null : model.index.symbolAt(tokenStart),
 					modifiers = extraModifiers != null ? extraModifiers : [];
-				if (extraModifiers == null && model != null && indexed != null
-					&& semanticDeclaration(model, indexed.id, tokens.span(lexical))) {
+				if (model != null && indexed != null
+					&& boundFirstAt(model, indexed.id, tokenStart, tokens.end(lexical))) {
 					modifiers.push("declaration");
 					if (service.documentationFor(state, indexed.declaration).deprecated)
 						modifiers.push("deprecated");
@@ -259,12 +265,31 @@ class LanguageServiceReferences {
 				}
 				var end = tokens.startsGreaterEqual(lexical)
 					? tokens.end(TokenId.ofRow(index + 1)) : tokens.end(lexical);
+				while (nextComment < comments.length && comments[nextComment].start < tokenStart) {
+					var comment = comments[nextComment++];
+					addSemanticSpan(state.source, comment.start, comment.end, "comment", [], result);
+				}
 				addSemanticSpan(state.source, tokenStart, end, type, modifiers, result);
 			}
 		}
-		addCommentTokens(state.source, result);
-		result.sort((left, right) -> Reflect.compare(left.span.start, right.span.start));
+		while (nextComment < comments.length) {
+			var comment = comments[nextComment++];
+			addSemanticSpan(state.source, comment.start, comment.end, "comment", [], result);
+		}
 		return result;
+	}
+
+	/** The row of the first token that ends after `offset`; `tokens.length` when none does. */
+	static function firstTokenEndingAfter(tokens:TokenTable, offset:Int):Int {
+		var low = 0, high = tokens.length;
+		while (low < high) {
+			var middle = low + ((high - low) >> 1);
+			if (tokens.end(TokenId.ofRow(middle)) <= offset)
+				low = middle + 1;
+			else
+				high = middle;
+		}
+		return low;
 	}
 
 	static function sameSpan(left:SourceSpan, right:SourceSpan):Bool
@@ -360,17 +385,21 @@ class LanguageServiceReferences {
 		var id = model.index.symbolIdAt(position + 1);
 		if (id == null)
 			return "variable";
-		var key = Std.string(id), cached = cache.get(key);
+		var key:String = id, cached = cache.get(key);
 		if (cached != null)
 			return cached;
-		var symbol = model.index.symbol(id);
+		var symbol = model.index.symbol(id), declaring = model.index;
 		if (symbol == null) {
 			var resolved = service.compiler.semanticWorkspace.indexedSymbol(id);
-			if (resolved != null)
+			if (resolved != null) {
 				symbol = resolved.symbol;
+				declaring = resolved.index;
+			}
 		}
-		if (symbol == null)
+		if (symbol == null) {
+			cache.set(key, "variable");
 			return "variable";
+		}
 		var type = switch symbol.kind {
 			case DeclarationKind.Alias, DeclarationKind.Abstract: "type";
 			case DeclarationKind.Class: "class";
@@ -380,8 +409,7 @@ class LanguageServiceReferences {
 			case DeclarationKind.TypeParameter: "typeParameter";
 			case DeclarationKind.Function: "function";
 			case DeclarationKind.Member:
-				service.compiler.semanticWorkspace.indexedSignature(symbol.id) != null ? "method"
-					: Std.string(symbol.id).indexOf(":local:") >= 0 ? "variable" : "property";
+				key.indexOf(":local:") >= 0 ? "variable" : declaring.declaresMethod(symbol) ? "method" : "property";
 		};
 		cache.set(key, type);
 		return type;
@@ -422,62 +450,62 @@ class LanguageServiceReferences {
 		return false;
 	}
 
-	static function semanticDeclaration(model:SemanticModel, id:SemanticSymbolId, span:SourceSpan):Bool {
-		var locations = model.index.locations(id);
-		return locations.length > 0 && sameSpan(locations[0], span);
+	/** Whether the name from `start` to `end` in `model`'s file is the one that declares `id` (`SemanticIndex.firstLocation`). */
+	static function boundFirstAt(model:SemanticModel, id:SemanticSymbolId, start:Int, end:Int):Bool {
+		var first = model.index.firstLocation(id);
+		return first != null && first.start == start && first.end == end;
 	}
 
-	static function addCommentTokens(file:SourceFile, result:Array<SemanticToken>):Void {
-		var source = file.text, position = 0;
-		while (position + 1 < source.length) {
-			var quote = source.charAt(position);
-			if (quote == "\"" || quote == "'") {
+	/** The comments of `file` that touch `from` to `to`, in order. */
+	static function commentSpans(file:SourceFile, from:Int, to:Int):Array<SourceSpan> {
+		var result:Array<SourceSpan> = [], bytes = file.bytes, length = bytes.length, position = 0;
+		while (position + 1 < length && position < to) {
+			var code = bytes.get(position);
+			if (code == "\"".code || code == "'".code) {
 				position++;
-				while (position < source.length) {
-					if (source.charAt(position) == "\\")
-						position += 2;
-					else if (source.charAt(position++) == quote)
+				while (position < length) {
+					var inner = bytes.get(position);
+					position += inner == "\\".code ? 2 : 1;
+					if (inner == code)
 						break;
 				}
 				continue;
 			}
-			if (source.charAt(position) != "/") {
+			var next = bytes.get(position + 1), start = position;
+			if (code == "/".code && next == "/".code) {
+				position += 2;
+				while (position < length && bytes.get(position) != "\n".code)
+					position++;
+			} else if (code == "/".code && next == "*".code) {
+				position += 2;
+				while (position + 1 < length
+					&& !(bytes.get(position) == "*".code && bytes.get(position + 1) == "/".code))
+					position++;
+				position = position + 2 > length ? length : position + 2;
+			} else {
 				position++;
 				continue;
 			}
-			var next = source.charAt(position + 1), start = position;
-			if (next == "/") {
-				position += 2;
-				while (position < source.length && source.charCodeAt(position) != 10)
-					position++;
-				addSemanticSpan(file, file.byteOffsetForStringOffset(start), file.byteOffsetForStringOffset(position),
-					"comment", [], result);
-			} else if (next == "*") {
-				position += 2;
-				while (position + 1 < source.length
-					&& !(source.charAt(position) == "*" && source.charAt(position + 1) == "/"))
-					position++;
-				position = Std.int(Math.min(source.length, position + 2));
-				addSemanticSpan(file, file.byteOffsetForStringOffset(start), file.byteOffsetForStringOffset(position),
-					"comment", [], result);
-			} else
-				position++;
+			if (position > from)
+				result.push(file.span(start, position));
 		}
+		return result;
 	}
 
+	/** Adds the tokens of `start` to `end`, one for each line: they share `modifiers`. */
 	static function addSemanticSpan(file:SourceFile, start:Int, end:Int, type:String, modifiers:Array<String>,
 			result:Array<SemanticToken>):Void {
 		var partStart = start, position = start;
 		while (position < end) {
 			if (file.bytes.get(position) == "\n".code) {
 				if (position > partStart)
-					result.push({span: file.span(partStart, position), type: type, modifiers: modifiers.copy()});
+					result.push({span: file.span(partStart, position), type: type, modifiers: modifiers});
 				partStart = position + 1;
 			}
 			position++;
 		}
 		if (end > partStart)
-			result.push({span: file.span(partStart, end), type: type, modifiers: modifiers.copy()});
+			result.push({span: file.span(partStart, end), type: type, modifiers: modifiers});
 	}
 
 	public static function documentSymbols(service:LanguageService, path:String):Array<DocumentSymbol> {

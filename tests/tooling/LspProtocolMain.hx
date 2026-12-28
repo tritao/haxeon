@@ -147,6 +147,7 @@ class LspProtocolMain {
 			|| !initialized.result.capabilities.diagnosticProvider.workspaceDiagnostics
 			|| initialized.result.capabilities.semanticTokensProvider.legend.tokenTypes[12] != "function"
 			|| !initialized.result.capabilities.semanticTokensProvider.full.delta
+			|| !initialized.result.capabilities.semanticTokensProvider.range
 			|| initialized.result.capabilities.codeActionProvider.codeActionKinds[0] != "quickfix"
 			|| !initialized.result.capabilities.workspaceSymbolProvider.resolveProvider
 			|| !initialized.result.capabilities.inlayHintProvider
@@ -158,7 +159,7 @@ class LspProtocolMain {
 		var watcherRegistration = protocol.handle('{"jsonrpc":"2.0","method":"initialized","params":{}}');
 		if (watcherRegistration.length != 1
 			|| Json.parse(watcherRegistration[0]).method != "client/registerCapability"
-			|| Json.parse(watcherRegistration[0]).params.registrations[0].registerOptions.watchers.length != 8)
+			|| Json.parse(watcherRegistration[0]).params.registrations[0].registerOptions.watchers.length != 9)
 			throw "LSP did not register project and source file watchers";
 		if (protocol.handle('{"jsonrpc":"2.0","id":"haxeon/register-watchers","result":null}').length != 0)
 			throw "LSP did not accept the client watcher-registration response";

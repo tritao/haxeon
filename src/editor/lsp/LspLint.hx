@@ -75,6 +75,13 @@ typedef LintFinding = {
 	final ?reported:Bool;
 }
 
+/** What `LspLint.allFindings` found in one text of a document: `snapshot`, which each edit makes anew. */
+private typedef CachedFindings = {
+	final uri:String;
+	final snapshot:SourceFile;
+	final findings:Array<LintFinding>;
+}
+
 private typedef LintRoot = {
 	final path:String;
 	final packagePrefix:Null<String>;
@@ -102,6 +109,15 @@ private class RecordingEdits extends SourceEdits {
 class LspLint {
 	public static final EMPTY_FINDINGS:Array<LintFinding> = [];
 
+	/** How many documents' findings are kept: those an editor shows side by side, and a few it goes back to. */
+	static inline final CACHED_DOCUMENTS = 16;
+
+	/** The findings of the documents asked for last, the latest at the end (`allFindings`). */
+	final cached:Array<CachedFindings> = [];
+
+	/** How many times the rules ran, for the tests of the cache. */
+	public var analyses(default, null) = 0;
+
 	final stdlib:Null<String>;
 	final openText:Null<(String) -> Null<String>>;
 
@@ -114,8 +130,36 @@ class LspLint {
 	public function findings(document:LspDocument):Array<LintFinding>
 		return allFindings(document).filter(finding -> finding.reported != false);
 
-	/** `findings`, and the rewrites offered without one. */
+	/**
+	 * Drops the findings kept, for `allFindings` to find them again: what they were found from changed. Findings read the
+	 * document, the manifests above it and the modules it imports, open or on disk, so an edit of any file drops them all.
+	 */
+	public function invalidate():Void
+		cached.truncate(0);
+
+	/**
+	 * `findings`, and the rewrites offered without one, kept for the document's text until `invalidate`: the editor asks for the
+	 * code actions at each move of the cursor.
+	 */
 	function allFindings(document:LspDocument):Array<LintFinding> {
+		for (index in 0...cached.length)
+			if (cached[index].uri == document.uri) {
+				var known = cached[index];
+				cached.splice(index, 1);
+				if (known.snapshot != document.snapshot)
+					break;
+				cached.push(known);
+				return known.findings;
+			}
+		var findings = findAll(document);
+		cached.push({uri: document.uri, snapshot: document.snapshot, findings: findings});
+		if (cached.length > CACHED_DOCUMENTS)
+			cached.shift();
+		return findings;
+	}
+
+	function findAll(document:LspDocument):Array<LintFinding> {
+		analyses++;
 		// Lint rules only return Int byte offsets; discard transient SourceFiles registered while lexing/parsing.
 		var mark = SourceFile.registrationMark();
 		try {

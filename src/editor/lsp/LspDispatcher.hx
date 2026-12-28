@@ -29,6 +29,12 @@ class LspDispatcher {
 	final capacity:Int;
 	final debounceSeconds:Float;
 	final interactive:Array<LspDispatchTask> = [];
+
+	/**
+	 * Requests for semantic tokens (`isColoring`). They come after the requests a person waits for by name (a definition, a
+	 * completion) and before every background task: the editor shows an edit's colors once they are answered.
+	 */
+	final coloring:Array<LspDispatchTask> = [];
 	final background:Array<LspDispatchTask> = [];
 	final available = new Condition();
 
@@ -80,9 +86,7 @@ class LspDispatcher {
 				|| method == "textDocument/didClose"
 				|| method == "workspace/didChangeWatchedFiles",
 			requestId:Dynamic = parsed == null ? null : Reflect.field(parsed, "id"),
-			foregroundRequest = requestId != null
-				&& method != "textDocument/semanticTokens/full"
-				&& method != "textDocument/semanticTokens/full/delta",
+			foregroundRequest = requestId != null,
 			resumeDiagnostics = changesDocument
 				|| (foregroundRequest && hasDiagnosticsPending()),
 			workspaceChanged = method == "initialize"
@@ -97,9 +101,13 @@ class LspDispatcher {
 			cancels = changesDocument ? !unchangedOpen : !joinedBackground;
 		if (resumeDiagnostics && cancels)
 			protocol.cancelPendingDiagnostics();
+		// The tokens of the text before an edit are of no use after it: those asked for and not answered yet are given up, so
+		// quick typing leaves no backlog of them.
+		if (method == "textDocument/didChange")
+			protocol.supersedeColoring(parsed);
 		// Registered now rather than when the worker runs it, so a `$/cancelRequest` while it is queued is not lost.
 		if (requestId != null && method != null)
-			protocol.admitRequest(requestId);
+			protocol.admitRequest(requestId, isColoring(method) ? parsed : null);
 		if (!enqueue({
 			message: message,
 			parsed: parsed,
@@ -110,7 +118,7 @@ class LspDispatcher {
 			workspaceIndex: false,
 			stop: false,
 			generation: 0
-		}, method != "textDocument/semanticTokens/full" && method != "textDocument/semanticTokens/full/delta")) {
+		}, isColoring(method) ? coloring : interactive)) {
 			if (requestId != null && method != null)
 				protocol.retireRequest(requestId);
 			return false;
@@ -135,9 +143,9 @@ class LspDispatcher {
 		debounceGeneration++;
 		diagnosticsPending = false;
 		debounceWake.release();
-		for (task in background)
-			if (task.requestId != null && task.method != null)
-				protocol.retireRequest(task.requestId);
+		for (task in coloring)
+			protocol.retireRequest(task.requestId);
+		coloring.truncate(0);
 		background.truncate(0);
 		protocol.cancelPendingDiagnostics();
 		interactive.push({
@@ -268,7 +276,7 @@ class LspDispatcher {
 			available.release();
 			return;
 		}
-		while (!finished && interactive.length + background.length >= capacity)
+		while (!finished && queued() >= capacity)
 			available.wait();
 		if (finished) {
 			available.release();
@@ -344,15 +352,24 @@ class LspDispatcher {
 		debounceStopped.release();
 	}
 
-	function enqueue(task:LspDispatchTask, highPriority:Bool):Bool {
+	/** Whether `method` asks for semantic tokens. */
+	static function isColoring(method:Null<String>):Bool
+		return method == "textDocument/semanticTokens/full" || method == "textDocument/semanticTokens/full/delta"
+			|| method == "textDocument/semanticTokens/range";
+
+	/** With `available` held, how many tasks wait. */
+	function queued():Int
+		return interactive.length + coloring.length + background.length;
+
+	function enqueue(task:LspDispatchTask, queue:Array<LspDispatchTask>):Bool {
 		available.acquire();
-		while (!finished && interactive.length + background.length >= capacity)
+		while (!finished && queued() >= capacity)
 			available.wait();
 		if (finished) {
 			available.release();
 			return false;
 		}
-		(highPriority ? interactive : background).push(task);
+		queue.push(task);
 		announce();
 		available.release();
 		return true;
@@ -403,6 +420,17 @@ class LspDispatcher {
 					break;
 				}
 			}
+			if (coloring.length > 0) {
+				// The visible lines' before a whole file's.
+				var first = 0;
+				for (index in 0...coloring.length)
+					if (coloring[index].method == "textDocument/semanticTokens/range") {
+						first = index;
+						break;
+					}
+				task = coloring.splice(first, 1)[0];
+				break;
+			}
 			var diagnosticIndex = -1;
 			for (index in 0...background.length)
 				if (background[index].diagnostics) {
@@ -420,15 +448,8 @@ class LspDispatcher {
 					available.wait();
 				continue;
 			}
-			// Semantic-token refreshes and debounced diagnostics can unblock the
-			// editor, so keep incremental workspace indexing behind those tasks.
-			var priority = -1;
-			for (index in 0...background.length)
-				if (!background[index].workspaceIndex) {
-					priority = index;
-					break;
-				}
-			var nextBg = priority < 0 ? background.shift() : background.splice(priority, 1)[0];
+			// Only workspace indexing is left: diagnostics were taken above.
+			var nextBg = background.shift();
 			if (nextBg != null) {
 				task = nextBg;
 				break;

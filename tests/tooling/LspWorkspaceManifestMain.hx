@@ -33,6 +33,7 @@ class LspWorkspaceManifestMain {
 		documentedManifestWorkspace();
 		internalAcrossPackages();
 		linkedManifestWorkspace();
+		workspaceOfPackages();
 		Sys.println("PASS: LSP file URIs, path normalization, and manifest workspaces");
 	}
 
@@ -83,6 +84,128 @@ class LspWorkspaceManifestMain {
 			|| Paths.keyContains("//server/share", "//server/share2/Main.hx"))
 			throw "Paths.keyContains failed boundary checks";
 		Sys.println("PASS: Paths normalizes UNC/device and drive-relative paths and rejects empty roots in keyContains");
+	}
+
+	/**
+	 * A folder with a workspace file and no manifest of its own holds packages: opening it reads none of them, and a document
+	 * opened in it brings its own project with that project's dependencies, and nothing else of the folder.
+	 */
+	static function workspaceOfPackages():Void {
+		var base = haxe.io.Path.normalize(sys.FileSystem.fullPath("out")) + "/lsp-packages-"
+			+ Std.random(0x7fffffff);
+		try {
+			workspaceOfPackagesAt(base);
+		} catch (failure:Dynamic) {
+			FileTree.remove(base);
+			throw failure;
+		}
+		FileTree.remove(base);
+		Sys.println("PASS: a folder with a workspace file loads the project of each document opened in it, and no more");
+	}
+
+	static function workspaceOfPackagesAt(base:String):Void {
+		var mainSource = "function main():Int return lib.Value.answer();";
+		var files = [
+			"mono.workspace.toml" => 'version = 1\nmembers = ["kits/*"]\n',
+			"kits/app/haxeon.toml"
+				=> 'version = 1\n\n[package]\nname = "app"\n\n[dependencies]\nlib = { workspace = true }\n',
+			"kits/app/src/Main.hx" => mainSource,
+			"kits/lib/haxeon.toml" => 'version = 1\n\n[package]\nname = "lib"\n',
+			"kits/lib/src/lib/Value.hx"
+				=> "package lib; class Value { public static function answer():Int return 42; }",
+			"kits/other/haxeon.toml" => 'version = 1\n\n[package]\nname = "other"\n',
+			"kits/other/src/other/Unread.hx" => "package other; class Unread {}",
+			"kits/broken/haxeon.toml"
+				=> 'version = 1\n\n[package]\nname = "broken"\n\n[dependencies]\nabsent = { path = "../absent" }\n',
+			"kits/broken/src/Broken.hx" => "class Broken {}",
+			"tools/scripts/Loose.hx" => "function loose():Int return Beside.answer();",
+			"tools/scripts/Beside.hx" => "class Beside { public static function answer():Int return 7; }",
+			"Top.hx" => "class Top {}"
+		];
+		for (relative => text in files) {
+			var path = base + "/" + relative;
+			sys.FileSystem.createDirectory(haxe.io.Path.directory(path));
+			sys.io.File.saveContent(path, text);
+		}
+		// The folder itself, and one inside it that has no manifest either.
+		for (opened in [base, base + "/kits"]) {
+			var protocol = LspProtocol.over(new compiler.service.LanguageService("stdlib", null, true)),
+				project = protocol.project;
+			function problems(messages:Array<String>):Array<String>
+				return [for (raw in messages) {
+					var message:Dynamic = Json.parse(raw);
+					if (message.method == "window/showMessage")
+						Std.string(message.params.message);
+				}];
+			function open(relative:String):Array<String>
+				return protocol.handle(Json.stringify({
+					jsonrpc: "2.0",
+					method: "textDocument/didOpen",
+					params: {
+						textDocument: {
+							uri: FileUri.fromPath(base + "/" + relative),
+							version: 1,
+							languageId: "haxeon",
+							text: files.get(relative)
+						}
+					}
+				}));
+			function held():Array<String>
+				return [
+					for (relative in files.keys())
+						if (StringTools.endsWith(relative, ".hx") && project.hasDiskSource(base + "/" + relative))
+						relative
+				];
+			function expectHeld(expected:Array<String>, moment:String):Void {
+				var found = held();
+				found.sort(Reflect.compare);
+				expected.sort(Reflect.compare);
+				if (found.join(" ") != expected.join(" "))
+					throw 'the server holds $found $moment of $opened, not $expected';
+			}
+			var started = protocol.handle(Json.stringify({
+				jsonrpc: "2.0",
+				id: 891,
+				method: "initialize",
+				params: {rootUri: FileUri.fromPath(opened)}
+			}));
+			if (started.length != 1 || project.configurations.length != 0 || project.implicitConfiguration != null)
+				throw 'opening $opened configured a project or reported ${problems(started)}';
+			expectHeld([], "after the start");
+			var appSources = ["kits/app/src/Main.hx", "kits/lib/src/lib/Value.hx"],
+				shown = problems(open("kits/app/src/Main.hx"));
+			if (shown.length != 0 || project.configurations.length != 1)
+				throw 'opening a document of $opened reported $shown';
+			expectHeld(appSources, "after a document of one package");
+			var definition = request(protocol, Json.stringify({
+				jsonrpc: "2.0",
+				id: 892,
+				method: "textDocument/definition",
+				params: {
+					textDocument: {uri: FileUri.fromPath(base + "/kits/app/src/Main.hx")},
+					position: {line: 0, character: mainSource.indexOf("answer") + 1}
+				}
+			}));
+			if (definition.result == null
+				|| definition.result.uri != FileUri.fromPath(base + "/kits/lib/src/lib/Value.hx"))
+				throw 'a dependency of the workspace resolved to ${Json.stringify(definition.result)}';
+			// The workspace file changes what its packages are: the open documents' projects are read again, and only those.
+			protocol.handle(watchedFileMessage(FileUri.fromPath(base + "/mono.workspace.toml"), 2));
+			expectHeld(appSources, "after its workspace file changed");
+			var broken = problems(open("kits/broken/src/Broken.hx"));
+			if (broken.length != 1 || broken[0].indexOf("absent") < 0)
+				throw 'a document whose project does not resolve reported $broken';
+			if (opened != base)
+				continue;
+			open("tools/scripts/Loose.hx");
+			open("Top.hx");
+			expectHeld(appSources.concat([
+				"kits/broken/src/Broken.hx",
+				"tools/scripts/Loose.hx",
+				"tools/scripts/Beside.hx"
+			]),
+				"after documents of no package");
+		}
 	}
 
 	/** Package discovery resolves symbolic links; a workspace opened through a link must still own its manifest sources. */

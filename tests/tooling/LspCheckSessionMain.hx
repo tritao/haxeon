@@ -1172,6 +1172,14 @@ class LspCheckSessionMain {
 		var tokens:Dynamic = ask("textDocument/semanticTokens/full", 109, {textDocument: {uri: uri}});
 		expect(hasToken(tokens.data, line, lines[line].indexOf("size"), "size".length),
 			'$label: the semantic tokens span the called function, got ${Json.stringify(tokens)}');
+		var ranged:Dynamic = ask("textDocument/semanticTokens/range", 111, {
+			textDocument: {uri: uri},
+			range: {start: {line: line, character: 0}, end: {line: line, character: lines[line].length}}
+		}),
+			rangedData:Array<Int> = ranged.data;
+		expect(hasToken(rangedData, line, lines[line].indexOf("size"), "size".length)
+			&& rangedData.length < cast(tokens.data, Array<Dynamic>).length,
+			'$label: the semantic tokens of a line are the line\'s, got ${Json.stringify(ranged)}');
 		var hints:Array<Dynamic> = ask("textDocument/inlayHint", 110, {textDocument: {uri: uri}, range: whole}),
 			copyLine = lineOf(lines, "var copy");
 		expect([

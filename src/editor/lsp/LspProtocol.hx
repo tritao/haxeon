@@ -21,6 +21,14 @@ import workspace.EditorSources;
 import workspace.ProjectWorkspace;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
 
+/** A request's result already written as JSON: a large one a handler writes faster than `haxe.Json`, which boxes each number. */
+class EncodedResult {
+	public final json:String;
+
+	public function new(json:String)
+		this.json = json;
+}
+
 @:allow(editor.lsp)
 class LspRequestError extends haxe.Exception {
 	public final code:Int;
@@ -109,6 +117,12 @@ class LspProtocol {
 	final hxon:LspHxon;
 
 	final activeRequests:Map<String, CancellationToken> = [];
+
+	/** The document of each request for semantic tokens not answered yet, by request (under `requestMutex`). */
+	final coloringDocuments:Map<String, String> = [];
+
+	/** The requests for semantic tokens an edit of their document cancelled (`supersedeColoring`), under `requestMutex`. */
+	final supersededRequests:Map<String, Bool> = [];
 	final requestMutex = new sys.thread.Mutex();
 	final refreshSupported:Map<String, Bool> = [];
 	final refreshPending:Map<String, String> = [];
@@ -224,6 +238,8 @@ class LspProtocol {
 					token -> documentSync.documentDiagnostic(this, request, token));
 				case "textDocument/semanticTokens/full": cancellable(id,
 					token -> features.semanticTokens(this, request, token));
+				case "textDocument/semanticTokens/range": cancellable(id,
+					token -> features.semanticTokenRange(this, request, token));
 				case "textDocument/semanticTokens/full/delta": cancellable(id,
 					token -> features.semanticTokenDelta(this, request, token));
 				case "textDocument/codeAction": cancellable(id, token -> features.codeActions(this, request, token));
@@ -333,9 +349,13 @@ class LspProtocol {
 			configure(project.implicitConfiguration);
 		var result = [response(id, initializeResult())];
 		for (message in project.errors)
-			result.push(notification("window/showMessage", {type: 1, message: 'Haxe project configuration: $message'}));
+			result.push(projectProblem(message));
 		return result;
 	}
+
+	/** Tells the person of `message`, an error of the workspace's projects (`ProjectWorkspace.errors`). */
+	static function projectProblem(message:String):String
+		return notification("window/showMessage", {type: 1, message: 'Haxe project configuration: $message'});
 
 	function changeConfiguration(request:Dynamic):Array<String> {
 		var params = required(request, "params"),
@@ -343,6 +363,7 @@ class LspProtocol {
 			selected:Dynamic = settings;
 		if (settings != null && Reflect.hasField(settings, "haxeon"))
 			selected = Reflect.field(settings, "haxeon");
+		lint.invalidate();
 		var id:Dynamic = selected == null ? null : Reflect.field(selected, "configuration");
 		if (id != null && !(id is String))
 			return [
@@ -380,6 +401,7 @@ class LspProtocol {
 							{globPattern: "**/*.hxml", kind: 7},
 							{globPattern: "**/haxe.json", kind: 7},
 							{globPattern: "**/haxeon.toml", kind: 7},
+							{globPattern: "**/*.workspace.{toml,json}", kind: 7},
 							{globPattern: "**/haxeon.lock", kind: 7},
 							{globPattern: "**/*.hxi", kind: 7},
 							{globPattern: "**/*.hxon", kind: 7},
@@ -405,6 +427,7 @@ class LspProtocol {
 						tokenTypes: LspFeatureHandlers.SEMANTIC_TOKEN_TYPES,
 						tokenModifiers: LspFeatureHandlers.SEMANTIC_TOKEN_MODIFIERS
 					},
+					range: true,
 					full: {delta: true}
 				},
 				codeActionProvider: {codeActionKinds: ["quickfix"]},
@@ -679,7 +702,13 @@ class LspProtocol {
 			removeRequest(key);
 			return [response(id, result)];
 		} catch (failure:haxe.Exception) {
+			requestMutex.acquire();
+			var superseded = supersededRequests.exists(key);
+			requestMutex.release();
 			removeRequest(key);
+			// "Content modified": the editor asks again for the text it has now.
+			if (superseded && (failure is CancellationError))
+				throw new LspRequestError(-32801, "The document changed");
 			throw failure;
 		}
 	}
@@ -698,13 +727,45 @@ class LspProtocol {
 	/**
 		Registers request `id` as it is queued, before it runs, so a `$/cancelRequest` that arrives while it waits cancels it
 		(`cancellable` then answers it cancelled without analysing anything). `retireRequest` drops it once it is answered.
+		`coloring` is the request itself when it asks for semantic tokens, which an edit of its document cancels too
+		(`supersedeColoring`).
 	 **/
-	public function admitRequest(id:Dynamic):Void {
-		var key = requestKey(id);
+	public function admitRequest(id:Dynamic, ?coloring:Dynamic):Void {
+		var key = requestKey(id),
+			uri = coloring == null ? null : namedDocument(coloring);
 		requestMutex.acquire();
 		if (!activeRequests.exists(key))
 			activeRequests.set(key, new CancellationToken());
+		if (uri != null)
+			coloringDocuments.set(key, uri);
 		requestMutex.release();
+	}
+
+	/**
+		Cancels the requests for semantic tokens of the document that parsed notification `change` edits, queued or running: they
+		are answered "content modified", and the editor asks for the new text's.
+	 **/
+	public function supersedeColoring(change:Dynamic):Void {
+		var uri = namedDocument(change);
+		if (uri == null)
+			return;
+		requestMutex.acquire();
+		for (key => document in coloringDocuments) {
+			var token = document == uri ? activeRequests.get(key) : null;
+			if (token != null) {
+				supersededRequests.set(key, true);
+				token.cancel();
+			}
+		}
+		requestMutex.release();
+	}
+
+	/** The document parsed message `message` names, or null when it names none. */
+	static function namedDocument(message:Dynamic):Null<String> {
+		var params:Dynamic = message == null ? null : Reflect.field(message, "params"),
+			textDocument:Dynamic = params == null ? null : Reflect.field(params, "textDocument"),
+			uri:Dynamic = textDocument == null ? null : Reflect.field(textDocument, "uri");
+		return (uri is String) ? cast uri : null;
 	}
 
 	/** Drops request `id`'s token (`admitRequest`): it was answered, or will never run. */
@@ -714,6 +775,8 @@ class LspProtocol {
 	function removeRequest(key:String):Void {
 		requestMutex.acquire();
 		activeRequests.remove(key);
+		coloringDocuments.remove(key);
+		supersededRequests.remove(key);
 		requestMutex.release();
 	}
 
@@ -995,8 +1058,11 @@ class LspProtocol {
 		return cast field;
 	}
 
-	static function response(id:Dynamic, result:Dynamic):String
+	static function response(id:Dynamic, result:Dynamic):String {
+		if (result is EncodedResult)
+			return '{"jsonrpc":"2.0","id":${Json.stringify(id)},"result":${(cast result : EncodedResult).json}}';
 		return Json.stringify({jsonrpc: "2.0", id: id, result: result});
+	}
 
 	/** The version of the document an edit applies to, or null when that document is not open. */
 	function versionOf(target:Null<LspDocument>):Null<Int>
