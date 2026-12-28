@@ -785,9 +785,21 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		}
 	}
 
-	/** Drops this thread's spare blocks after the IR passes. Bodies still in use own their blocks independently. */
+	/**
+	 * Gives back this thread's spare blocks, after the IR passes and between a server's builds. Bodies still in use own their
+	 * blocks independently. A pool worker's go with its thread (`Parallel.releaseWorkers`).
+	 */
 	public static function releaseEditScratch():Void {
-		IrEditBlock.spares.value = null;
+		var bins = IrEditBlock.spares.value;
+		if (bins != null) {
+			IrEditBlock.spares.value = null;
+			for (slot in bins)
+				if (slot.words > 0) {
+					freeBlock(slot.block);
+					slot.words = 0;
+					slot.block = EMPTY_BLOCK;
+				}
+		}
 		IrPackedBody.releaseDecodeScratch();
 	}
 
@@ -2419,14 +2431,16 @@ class IrBodyColumns {
 }
 
 /**
- * Scratch for growing bodies. Each worker keeps at most four blocks per power of two from 64 to 8192 words
- * (under 256 KiB in total). Several bodies can grow before any is packed. Keep the larger blocks in each
- * class and take the smallest that fits, so a small block cannot permanently prevent reuse. A slot owns
- * its block exclusively until a growing body takes it. Packed bodies and builder drafts never take a spare.
+ * Scratch for growing bodies. Each worker keeps at most four blocks per power of two from 64 to 262,144 words (8 MiB in
+ * total if every class filled with its largest), until `IrBody.releaseEditScratch`. The largest functions grow through the
+ * large classes, one after another, so without them each would allocate its blocks again. Several bodies can grow before any
+ * is packed. Keep the larger blocks in each class and take the smallest that fits, so a small block cannot permanently
+ * prevent reuse. A slot owns its block exclusively until a growing body takes it. Packed bodies and builder drafts never
+ * take a spare.
  */
 private class IrEditBlock {
 	static inline final PER_CLASS = 4;
-	static inline final CLASSES = 8;
+	static inline final CLASSES = 13;
 	static inline final FIRST = 64;
 
 	@:processWide("per-thread spare blocks for IR edits")

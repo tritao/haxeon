@@ -130,6 +130,8 @@ class ProcessMemory {
 	public static function betweenRequests():Bool {
 		Parallel.releaseWorkers();
 		compiler.ir.IrSsaVariables.IrBuilderScratch.trimThreadScratch();
+		// A backend's own passes (Wasm's) edit bodies after the IR phase let its spare blocks go.
+		compiler.ir.IrBody.releaseEditScratch();
 		var allocated = Collector.allocatedBytes(),
 			large = allocated - allocatedAtRequestEnd >= Collector.heapBytes() * LARGE_REQUEST_HEAP_FRACTION;
 		allocatedAtRequestEnd = allocated;

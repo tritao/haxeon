@@ -27,7 +27,7 @@ The tables an arena could hold are a small part of this, because most were alrea
 
 | Site | MiB | What it is | Outcome |
 |---|---:|---|---|
-| `IrBody.relayOut` | 452 | blocks of a body that grows during edits (266), and the exact copy when it is frozen (186) | not scratch of one function; see below |
+| `IrBody.relayOut` | 452 | blocks of a body that grows during edits (266), and the exact copy when it is frozen (186) | larger blocks reused without an arena: 94 less, see below |
 | `IrBody.layOutFull` | 133 | a finished body's block | output |
 | `IntColumn.reserve` | 123 | builder columns and typed bodies | mostly output |
 | `NonNullBodyFlow` | 59 | non-null facts per block, tests, worklist | converted: 33 left |
@@ -95,6 +95,33 @@ The peak was higher in every pair. The cause was not found; wall and CPU time we
 The output is byte for byte the same: the self-compiled `.hl` at 1, 2, 4 and 8 threads, all 1,098 files of the C output, and the `.hl` of the
 1,000-unit program after the cold build and after the edit.
 
+## `IrBody`'s spare blocks
+
+Done 2026-12-28, at `b768fe07f9`. `IrEditBlock` keeps blocks for bodies that grow, four in each power of two. The largest class was 8,192 words,
+and a larger block was allocated each time; now it is 262,144 words (`CLASSES` 13, was 8). A thread's spares are 8 MiB at most, was 256 KiB.
+
+The input is the compiler's sources at that commit. The output has the same SHA-256 in every run, before and after.
+
+| Self-compile | Before | After | Change |
+|---|---:|---:|---:|
+| allocated, 1 thread | 3,868.5 MiB | 3,774.8 MiB | -93.7 MiB (-2.4%) |
+| allocated, 4 threads (median of 3) | 4,068.4 MiB | 3,977.9 MiB | -90.5 MiB (-2.2%) |
+| peak resident, 1 thread | 772 MiB | 778 MiB | single runs |
+| peak resident, 4 threads (median of 3) | 784 MiB | 786 MiB | within noise |
+| wall and CPU | | | within noise |
+
+| Compile server, live data after each build | Before | After |
+|---|---:|---:|
+| cold | 1,442.6 MiB | 1,443.1 MiB |
+| no-op | 818.9 MiB | 818.9 MiB |
+| body edits 1 to 4 | 825.9, 828.4, 828.6, 828.6 MiB | 825.8, 828.4, 828.5, 828.6 MiB |
+| signature edit | 1,161.0 MiB | 1,159.2 MiB |
+| two more body edits | 844.7, 840.7 MiB | 844.7, 840.7 MiB |
+
+**Nothing is kept between builds.** The main thread frees its spares when the IR phase ends (`IrBody.releaseEditScratch`), and again between a
+server's requests (`ProcessMemory.betweenRequests`), as a Wasm backend edits bodies after that phase. A pool worker's end with its thread, which
+every phase's end stops. One spare in each of the large classes instead of four would hold 2 MiB a thread and saved 78 MiB instead of 94; the peak was the same.
+
 ## What did not pay
 
 ### Checked views in a hot loop
@@ -115,15 +142,11 @@ thread and 42 MiB on eight, and saved no measurable time. It was taken back too:
 
 ## Next
 
-1. **`IrBody`'s spare blocks, the largest single gain found.** `IrEditBlock` keeps spare blocks for bodies that grow, up to 8,192 words; a larger
-   block is allocated each time. Raising `CLASSES` from 8 to 13 (262,144 words) in a scratch copy saved a further 93 MiB on one thread, more than all of
-   the above, with the same output and peak. `src/compiler/ir/IrBody.hx` was outside this work's scope. What the spares hold on a
-   compile server between builds needs checking first.
-2. **Unused fields.** `IrNonNullScratch` (`IrPassScratch.hx`, also out of scope) still declares the tables that moved: `nulls`, `testValue`,
+1. **Unused fields.** `IrNonNullScratch` (`IrPassScratch.hx`, also out of scope) still declares the tables that moved: `nulls`, `testValue`,
    `testOnTrue`, `incoming`, `outgoing`, `pending`, `rank`, `blockProvenStart`, `blockProvenCount`.
-3. **C text.** `CFunctionLower.line` and its callers make a string for every C line and then copy it into a growing buffer, about 2 GiB. Writing the
+2. **C text.** `CFunctionLower.line` and its callers make a string for every C line and then copy it into a growing buffer, about 2 GiB. Writing the
    parts straight into a buffer each worker reuses would remove most of it. Watch the peak: see above.
-4. **A cheaper view.** One bounds check per access instead of two would allow the hot tables. That is a change to `std.memory.Arena`.
+3. **A cheaper view.** One bounds check per access instead of two would allow the hot tables. That is a change to `std.memory.Arena`.
 
 ### Phase 2: syntax and typed bodies in arenas
 
