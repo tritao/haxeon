@@ -155,6 +155,7 @@ class EnumConformanceMethods {
 					origin: HelperRequests.subjectOrigin(type),
 					originKind: Helper, typeArguments: null, owner: null,
 					isStatic: true, isConstructor: false, isInline: typed.isInline, isKept: false, isExposed: false,
+					isNoGc: typed.isNoGc,
 					arguments: typed.arguments, result: typed.result, body: typed.body,
 					cells: typed.cells, cellCaptures: typed.cellCaptures, span: typed.span
 				};

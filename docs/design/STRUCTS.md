@@ -534,7 +534,7 @@ compiler change, and **L** spans multiple semantic/runtime boundaries. Update th
 | ID | Remaining work | Size | Needed for the first subset? |
 |---|---|---|---|
 | E1 | Widen the conservative all-typed-use classification to reachable uses while preserving transitive escape checks through enclosing values, owners, containers and callbacks. | M | First subset implemented |
-| E2 | Supply independent canonical native Flat layouts for enum payloads and enclosing fields, then complete live reload checks when a source edit changes an enum representation; production constructors, matches, nulls, joins and snapshots are connected for closed non-native payloads. | M | First subset implemented; native Flat layouts excluded |
+| E2 | Supply independent canonical native Flat layouts for enum payloads and enclosing fields, then complete live reload checks when a source edit changes an enum representation; production constructors, matches, nulls, joins and snapshots are connected for closed payloads, native Flat structs included. | M | First subset implemented; enum-bearing native fields excluded |
 | E3 | Complete allocation-free ordinary class/virtual/bound value calls, including inheritance, without introducing globally sized per-class typed tables. Class and virtual calls are done: a call one function answers takes the scalar ABI directly, and one its subclasses answer differently goes through the class's dispatch entry (`$class-call:`, `IrInterfaceDispatch`), whose arms call the implementations directly, on every target. Bound method values remain. | L | Only for enums crossing those call forms |
 | E4 | Carry nullable struct result presence/scalar/reference leaves through escaping typed closures when those structs contain enums; the reproduced HashLink path still boxes. | M | Only for enums crossing that call form |
 | E6 | Complete nominal Dynamic, reflection, thrown-value and native escape adapters without extra temporary packets. | L | No; exclude unsupported escapes initially |
@@ -658,7 +658,7 @@ on branch edges, since tag-zero packets also exist.
 The initial classification excludes concrete generic enum instances, unsupported ordinary/bound class value methods,
 non-null raw enum comparisons, enum-bearing native/host signatures, Dynamic/reflection/type-descriptor/exception
 escapes (including enclosing values), callable payload signatures and callable array/iterator elements requiring nominal
-adapters. Native Flat struct payloads and enum-bearing native fields wait for independent canonical layout input and recalculated physical offsets; a boxed field's old native offsets must never be reused for a larger packet. These exclusions apply to the
+adapters. Enum-bearing native fields wait for independent canonical layout input and recalculated physical offsets; a boxed field's old native offsets must never be reused for a larger packet. These exclusions apply to the
 whole enum; there is no switch or per-call boxing fallback. Arrays retain their nominal element descriptors and use the
 existing lane association and checked logical reflection bridges. Closure environments are internal typed storage, not
 bound class-method escapes. Registered object-reflection layouts count as escape surfaces even when their helpers are

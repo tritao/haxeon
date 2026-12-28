@@ -372,14 +372,18 @@ The same code reports a view that is read after its memory may have ended:
 
 A function declared `@:noGc`, itself or by its type, may not allocate on the collector's heap. The message names what could:
 
-- **"creates ..."**, **"makes a closure"**, **"concatenates strings"**, **"constructs ... with a payload"**: move it to the caller and pass the
+- **"creates ..."**, **"makes a closure"**, **"concatenates strings"**: move it to the caller and pass the
   result in.
 - **"converts ... which boxes it"**: keep the value's own type.
 - **"holds Null<Int> in ..."**, **"passes or takes Null<Int> from ..., a native function"**: a `Null` of a number or a struct is unboxed in locals,
   arguments, results and a class's fields, but not in a static field, an array's element, an enum's payload or a native function's
   arguments. Keep it in the first, or use a sentinel in the second.
-- **"whose field "at" is a nullable struct"**: pass the parts as arguments. **"may change its receiver, on a nullable struct"**: copy it to a
-  local of the struct's own type, and call the method on that.
+- **"may change its receiver, on a nullable struct"**: copy it to a local of the struct's own type, and call the method on that. **"takes or
+  returns Null<Vec> on an array's element"**: copy the element to a local first.
+- **"keeps a Vec in a box the optimizer could not remove"**, **"keeps a List in an object the optimizer could not remove"**: found in the
+  optimized code, so it may appear in a release build alone or a development build alone. Structs and small enum values, `Ok(x)` included,
+  normally need no box; a recursive enum, or a struct assigned whole while a `defer` reads it, does. Assign the struct's fields, or pass its parts.
+- **"calls "f", whose result is boxed at this call"**: the call takes a struct whole, as one through a function value does. Call `f` directly.
 - **"calls "f", which is not @:noGc"**: mark `f` too, if it holds to the rules.
 - **"throws"**, **"has a `try`"**: throw from a function declared `@:noReturn @:noGc`, and catch in the caller.
 - **"assigns a whole Vec to a local in a loop"**, **"on an array's element"**: the struct would be boxed. Assign its fields, or use a new local.

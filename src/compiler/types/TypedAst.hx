@@ -826,6 +826,9 @@ typedef TypedFunction = {
 	/** True when the function was typed under enforced `@:nullSafety(Strict)` (ADR 0041). */
 	final ?isNullSafe:Bool;
 
+	/** Declared `@:noGc` with a body the rules hold for: its optimized IR is audited (`IrNoGcAudit`). */
+	final ?isNoGc:Bool;
+
 	final arguments:Array<TypedArgument>;
 	final result:CompilerType;
 

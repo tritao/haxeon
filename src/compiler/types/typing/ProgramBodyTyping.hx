@@ -1016,6 +1016,7 @@ class ProgramBodyTyping {
 			isKept: method.isKept,
 			isExposed: method.isExposed,
 			isNullSafe: method.isNullSafe,
+			isNoGc: method.isNoGc,
 			arguments: method.arguments,
 			result: method.result,
 			dispatchEntry: method.dispatchEntry,

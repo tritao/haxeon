@@ -160,6 +160,9 @@ class IrPipeline {
 			compiler.ir.passes.scalars.IrFreshArgumentClones.stage).inRelease(),
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPostInlineCleanup.STAGE,
 			compiler.ir.passes.cleanup.IrPostInlineCleanup.stage).inRelease(),
+		// Nothing after it makes or removes an allocation: what it finds left in a `@:noGc` function is an error.
+		IrFunctionStages.programStage(compiler.ir.analysis.IrNoGcAudit.STAGE,
+			compiler.ir.analysis.IrNoGcAudit.stage).when(compiler.ir.analysis.IrNoGcAudit.audits),
 		new IrStage("opportunity-census", opportunityCensus).when(reportsCensus).keepsPlaces(),
 		IrFunctionStages.programStage(compiler.ir.IrVerifyStage.IrVerifyAnswers.SPACE,
 			verifier).when(verifiesHere),
@@ -1474,11 +1477,14 @@ class IrPipeline {
 
 	static function postInlinePruneWithChanges(program:IrProgram, context:IrPipelineContext,
 			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):IrProgram {
+		var unjudged = compiler.ir.analysis.IrNoGcAudit.unjudged(program, context), roots = context.exportedFunctions;
+		if (unjudged.length > 0)
+			roots = roots == null ? unjudged : roots.concat(unjudged);
 		if (context.isRelease())
-			compiler.ir.passes.cleanup.IrWholeProgramNullFold.run(program, context.exportedFunctions,
+			compiler.ir.passes.cleanup.IrWholeProgramNullFold.run(program, roots,
 				context.passScratch, context.stageMemos, changes);
 		else
-			compiler.ir.passes.cleanup.IrWholeProgramNullFold.pruneOnly(program, context.exportedFunctions,
+			compiler.ir.passes.cleanup.IrWholeProgramNullFold.pruneOnly(program, roots,
 				context.stageMemos, changes);
 		return program;
 	}

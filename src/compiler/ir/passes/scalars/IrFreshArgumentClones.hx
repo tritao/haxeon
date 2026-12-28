@@ -1501,7 +1501,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			var replaced = value < substitution.length && substitution[value] >= 0 ? substitution[value] : value;
 			builder.copyBinding(source, index, IrValueId.of(replaced));
 		}
-		return builder.finishAs(name, FreshArguments(source.name), source.result, false, Reachable);
+		return builder.finishAs(name, FreshArguments(source.name), source.result, false, Reachable,
+			source.nonNullMask & IrBody.NO_GC);
 	}
 
 	/**

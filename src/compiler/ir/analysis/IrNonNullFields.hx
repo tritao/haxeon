@@ -984,7 +984,7 @@ class IrNonNullFields {
 			if (first < 0)
 				continue;
 			var fn = functions[index];
-			if ((fn.nonNullMask & ~IrBody.NON_NULL_RETURN) == 0)
+			if ((fn.nonNullMask & IrBody.NON_NULL_ARGUMENTS) == 0)
 				continue;
 			for (argument in 0...fn.arguments.length)
 				if (fn.hasNonNullArgument(argument) && isReference(fn.arguments[argument].type)) {
@@ -1685,7 +1685,7 @@ class IrNonNullFields {
 				first = -1,
 				isMethod = methods.exists(fnSym),
 				start = isMethod ? 1 : 0;
-			var hasDeclaredArgs = (fn.nonNullMask & ~IrBody.NON_NULL_RETURN) != 0;
+			var hasDeclaredArgs = (fn.nonNullMask & IrBody.NON_NULL_ARGUMENTS) != 0;
 			if (isUserFunction(fn) && fn.retention != IrRetention.Expose && functionIndices.get(fnSym) == index
 				&& !called.exists(fnSym) && (fn.retention == IrRetention.Reachable || hasDeclaredArgs))
 				for (argument in start...fn.arguments.length)

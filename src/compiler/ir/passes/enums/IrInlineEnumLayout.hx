@@ -285,6 +285,13 @@ class IrInlineEnumLayout {
 		default: IrTypeTools.valueType(type);
 	};
 
+	/** The mapped type of `object`'s field. An enum in a C layout has no payload (`ProgramNativeLayouts`), and the layout holds its tag. */
+	function fieldType(object:IrObject, field:IrObjectField):IrType
+		return switch field.type {
+			case Enum(name) if (object.nativeLayout != null): EnumTag(name);
+			default: payloadType(field.type);
+		};
+
 	function payloadValueObject(object:IrObject):String {
 		// Reusing a Wasm C layout here would count nine pointers as five 64-bit words.
 		// The frontend supplies the independently calculated canonical C layouts; never
@@ -297,7 +304,7 @@ class IrInlineEnumLayout {
 		valueCopies.set(object.name, name);
 		var fields:Array<IrObjectField> = [for (field in object.fields) {
 		// A record's field keeps its declared width; only a payload is held in its compute type.
-		name: field.name, type: IrTypeTools.declaresWidth(field.type) ? field.type : payloadType(field.type),
+		name: field.name, type: IrTypeTools.declaresWidth(field.type) ? field.type : fieldType(object, field),
 			nativeLayout: field.nativeLayout}];
 		localObjects.set(SymbolTable.intern(name), {
 			name: name,

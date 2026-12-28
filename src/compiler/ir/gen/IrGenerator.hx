@@ -465,7 +465,7 @@ class IrGenerator {
 		var owner = fn.physicalOwner == null ? fn.owner : fn.physicalOwner,
 			isValueCtor = fn.isConstructor && owner != null && facts.isValueClass(owner),
 			builder = new IrBuilder(),
-			nonNullMask = 0,
+			nonNullMask = fn.isNoGc == true ? compiler.ir.IrBody.NO_GC : 0,
 			strictFn = fn.isNullSafe == true,
 			argIndex = 0;
 		if (!isValueCtor && fn.owner != null && !fn.isStatic) {
@@ -572,7 +572,7 @@ class IrGenerator {
 		var receiverType = implicitReceiverType(fn),
 			hasCells = !compiler.core.Maps.isEmpty(fn.cells),
 			passed:Null<Array<TypedLocal>> = hasCells ? [] : null,
-			nonNullMask = 0,
+			nonNullMask = fn.isNoGc == true ? compiler.ir.IrBody.NO_GC : 0,
 			strictFn = fn.isNullSafe == true,
 			argIndex = 0;
 		if (receiverType != null) {

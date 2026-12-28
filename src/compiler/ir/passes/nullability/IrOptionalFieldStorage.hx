@@ -575,7 +575,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 		return IrFunction.ofOwnedBody(rows.finishAs(name,
 			OptionalField(Obj(SymbolTable.intern(request.owner)), request.field, request.path,
 			IrOptionalFieldRole.PlaceMethod(request.method)), source.result,
-			fn.inlineHint, Reachable));
+			fn.inlineHint, Reachable, source.nonNullMask & IrBody.NO_GC));
 	}
 
 	function getterFor(plan:OptionalFieldPlan, path:Array<String>, requested:IrType):String {

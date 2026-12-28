@@ -1364,7 +1364,7 @@ class IrVerifier {
 			closureCasts:IrVerifyTable<String>, classIds:IrVerifyTable<Int>):Void {
 		if (fn.hasNonNullReturn() && !validDeclaredNonNullType(fn.result))
 			throw new InternalError('IR function ${fn.name} is marked nonNullReturn with non-reference result ${fn.result}');
-		if ((fn.nonNullMask & ~IrBody.NON_NULL_RETURN) != 0) {
+		if ((fn.nonNullMask & IrBody.NON_NULL_ARGUMENTS) != 0) {
 			for (argIndex in 0...30)
 				if (fn.hasNonNullArgument(argIndex)) {
 					if (argIndex >= fn.arguments.length)

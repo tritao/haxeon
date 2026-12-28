@@ -106,6 +106,15 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	/** Bit 0 of `nonNullMask`: declared non-nullable reference return in a `@:nullSafety(Strict)` function (ADR 0041). */
 	public static inline final NON_NULL_RETURN = 1;
 
+	/**
+	 * Bit 31 of `nonNullMask`, which no argument uses: the function is a `@:noGc` one, whose optimized body is audited
+	 * (`IrNoGcAudit`). Every copy of a function in another ABI or for particular calls keeps the bit.
+	 */
+	public static inline final NO_GC = 1 << 31;
+
+	/** The bits of `nonNullMask` that say an argument is not null. */
+	public static inline final NON_NULL_ARGUMENTS = ~(NON_NULL_RETURN | NO_GC);
+
 	public final name:String;
 	public final kind:IrFunctionKind;
 	public final inlineHint:Bool;
@@ -113,7 +122,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	/**
 	 * Declared non-nullability bitmask for a `@:nullSafety(Strict)` function (ADR 0041):
-	 * bit 0 (`NON_NULL_RETURN`) for the return value, bit `index + 1` for argument `index` (`0 <= index < 30`).
+	 * bit 0 (`NON_NULL_RETURN`) for the return value, bit `index + 1` for argument `index` (`0 <= index < 30`), and beside them bit 31, `NO_GC`.
 	 */
 	public final nonNullMask:Int;
 

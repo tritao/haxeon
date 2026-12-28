@@ -1368,7 +1368,8 @@ class IrBodyNullableScalars {
 			builder.operandId(boxed);
 			builder.row(IrOpcode.Return, -1, 0, where);
 		}
-		return builder.finishAs(body.name, body.kind, body.result, false, body.retention);
+		return builder.finishAs(body.name, body.kind, body.result, false, body.retention,
+			body.nonNullMask & IrBody.NO_GC);
 	}
 
 	/**
@@ -1475,7 +1476,7 @@ class IrBodyNullableScalars {
 		}) : body.kind;
 		return builder.finishAs(clone ? pass.specializationOf(body.name) : body.name, kind,
 			IrNullableScalarFlow.splitsResult(own) ? body.typeId(splitResultType(body)) : body.result, body.inlineHint,
-			clone ? IrRetention.Reachable : body.retention);
+			clone ? IrRetention.Reachable : body.retention, body.nonNullMask & IrBody.NO_GC);
 	}
 
 	/** Appends `row` rewritten, or as it is; the next new value's id after it. */

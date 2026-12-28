@@ -450,6 +450,10 @@ class IrFunction {
 	public inline function hasNonNullReturn():Bool
 		return (nonNullMask & IrBody.NON_NULL_RETURN) != 0;
 
+	/** Whether the function is a `@:noGc` one, or a copy of one (`IrBody.NO_GC`). */
+	public inline function isNoGc():Bool
+		return (nonNullMask & IrBody.NO_GC) != 0;
+
 	public inline function hasNonNullArgument(index:Int):Bool
 		return index >= 0 && index < 30 && (nonNullMask & (1 << (index + 1))) != 0;
 

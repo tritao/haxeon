@@ -881,6 +881,7 @@ class BodyTyper implements BodyTyping {
 		var isInline = fn.isInline == true,
 			isKept = hasFunctionMetadata(fn, "keep"),
 			isExposed = hasFunctionMetadata(fn, "expose"),
+			isNoGc = noGcIslands.isChecked(fn, owner),
 			dispatchEntry = (!isConstructor && !takesReceiver && arguments.length == fn.arguments.length
 				&& DefaultArguments.hasDispatchEntryForTyped(fn.arguments, arguments,
 				session.relations)) ? DefaultArguments.dispatchName(name) : null,
@@ -901,6 +902,7 @@ class BodyTyper implements BodyTyping {
 				isKept: isKept,
 				isExposed: isExposed,
 				isNullSafe: isNullSafe,
+				isNoGc: isNoGc,
 				arguments: arguments,
 				result: result,
 				dispatchEntry: dispatchEntry,
@@ -924,6 +926,7 @@ class BodyTyper implements BodyTyping {
 			isKept: isKept,
 			isExposed: isExposed,
 			isNullSafe: isNullSafe,
+			isNoGc: isNoGc,
 			arguments: arguments,
 			result: result,
 			dispatchEntry: dispatchEntry,

@@ -738,7 +738,8 @@ class IrValueArrayPlaceMethods {
 				&& !optionalFresh.exists(value))
 				rows.copyBinding(source, position, value);
 		}
-		return IrFunction.ofOwnedBody(rows.finishAs(name, kind, source.result, source.inlineHint, source.retention));
+		return IrFunction.ofOwnedBody(rows.finishAs(name, kind, source.result, source.inlineHint, source.retention,
+			source.nonNullMask & IrBody.NO_GC));
 	}
 
 	function request(receiverType:IrType, method:String, path:Array<String>):String {
@@ -757,6 +758,16 @@ class IrValueArrayPlaceMethods {
 			});
 		}
 		return name;
+	}
+
+	/** The method that `name`, as `request` makes one, or a copy of it in another ABI, was made of; null for any other name. */
+	public static function methodOf(name:String):Null<String> {
+		var at = name.indexOf(PREFIX);
+		if (at < 0)
+			return null;
+		var encoded = name.substr(name.lastIndexOf(":") + 1),
+			parts:Null<Array<Dynamic>> = haxe.Json.parse(haxe.crypto.Base64.decode(encoded).toString());
+		return parts == null ? null : parts[0];
 	}
 
 	public function resolveMethod(receiverType:IrType, method:String, originals:IrFunctionIndex):String {

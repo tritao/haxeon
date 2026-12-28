@@ -709,6 +709,7 @@ class TypedTypeMap {
 				isKept: fn.isKept,
 				isExposed: fn.isExposed,
 				isNullSafe: fn.isNullSafe,
+				isNoGc: fn.isNoGc,
 				arguments: [for (argument in fn.arguments) {
 					local: local(argument.local), type: map(argument.type), filledByCallee: argument.filledByCallee
 				}],

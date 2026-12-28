@@ -20,6 +20,13 @@ struct Particle {
 	@:noGc public function moved(dx:Float, dy:Float):Particle
 		return Particle(x + dx, y + dy, hits + 1);
 
+	@:noGc public function joined(other:Particle):Particle {
+		var weight = 0.0;
+		for (round in 0...2)
+			weight += round * 0.5;
+		return Particle((x + other.x) * weight, (y + other.y) * weight, hits > other.hits ? hits : other.hits);
+	}
+
 	@:noGc public function energy():Float
 		return Math.sqrt(x * x + y * y);
 }
@@ -124,13 +131,49 @@ struct Particle {
 		+ bytes.get(1) + arena.allocBytes(5).length;
 }
 
+enum Pace {
+	Rest;
+	Walk;
+	Run;
+}
+
+/** A step's pace, or the index of the particle that has none. */
+@:noGc function paceOf(items:Array<Particle>, index:Int):Result<Pace, Int> {
+	var energy = items[index].energy();
+	return energy < 0.0 ? Err(index) : Ok(energy < 1.0 ? Rest : energy < 1e6 ? Walk : Run);
+}
+
+/** Results taken apart by `try`, and enum values without a payload matched. */
+@:noGc function paces(items:Array<Particle>):Result<Int, Int> {
+	var total = 0;
+	for (index in 0...items.length)
+		total += switch try paceOf(items, index) {
+			case Rest: 0;
+			case Walk: 1;
+			case Run: 2;
+		};
+	return Ok(total);
+}
+
+/** A struct local replaced by a method's result in a loop, and a method that takes and returns a struct called on an element. */
+@:noGc function gathered(items:Array<Particle>):Particle {
+	var sum = Particle(0.0, 0.0, 0);
+	for (index in 0...items.length)
+		sum = sum.joined(items[index].joined(sum));
+	return sum;
+}
+
 /** The islands calling one another. */
 @:noGc function frame(items:Array<Particle>, arena:Arena, file:MappedFile, filter:Filter, data:Bytes):Float {
 	var view = file.view();
 	if (defaults(file, data, arena, null) != 256 + 56 + 2 + 256 + 6 + 5 + 5
 		|| defaults(file, data, arena, 100000) != 586)
 		return Math.NaN;
-	return step(items) + scratch(arena, 64) + (checksum(view) & 15) + filtered(filter, data);
+	switch paces(items) {
+		case Ok(total) if (total <= items.length):
+		case _: return Math.NaN;
+	}
+	return gathered(items).x * 0.0 + step(items) + scratch(arena, 64) + (checksum(view) & 15) + filtered(filter, data);
 }
 
 function objectCount():Int64

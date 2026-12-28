@@ -1,3 +1,4 @@
+import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.core.Diagnostic;
 
@@ -87,6 +88,20 @@ class NoGcIslandsMain {
 		"@:noGc function viewing(data:Bytes, file:MappedFile):Int return data.view().length + data.view(1).length + data.view(1, 2).length"
 			+ " + file.view().length + file.view(1).length + file.view(1, 2).length;",
 		"@:noGc function aligned(arena:Arena):Int return arena.allocBytes(3).length + arena.allocBytes(3, 64).length;",
+		// Enum values and structs the optimizer keeps out of the heap, which the audit of the optimized code finds no box of.
+		"@:noGc @:keep function shape(at:Int):Shape return at == 0 ? Dot : Circle(at);",
+		"@:noGc @:keep function result(at:Int):Result<Int, Float> return at == 0 ? Err(0.5) : Ok(at);\n"
+			+ "@:noGc @:keep function chained(at:Int):Result<Int, Float> { var got = try result(at); return Ok(got + 1); }",
+		"@:noGc @:keep function summed(by:Vec):Float { var sum = Vec(0.0, 0.0); for (index in 0...4) sum = sum.add(by); return sum.x; }",
+		"@:noGc @:keep function element(all:Array<Vec>, by:Vec):Float return all[0].add(by).x;",
+		"struct Placed { public var at:Null<Vec>; }\n"
+			+ "@:noGc @:keep function placed(by:Null<Vec>):Float { var made = Placed(by); made.at = Vec(1.0, 2.0); return made.at?.x ?? 1.0; }",
+		// What a function returns to a caller that takes structs whole is boxed for that caller.
+		"@:noGc function origin(at:Float):Vec return Vec(at, at);\nfunction taken():Float { var call = origin; return call(1.0).x; }",
+		"@:noGc function dot(at:Float):Shape return at > 0.0 ? Circle(at) : Dot;\n"
+			+ "function drawn():Float { var call = dot; return switch call(1.0) { case Circle(radius): radius; case _: 0.0; }; }",
+		// Unchecked past the point where the island has failed.
+		"@:noGc @:keep function guarded(at:Int):Int { if (at < 0) broken(at); return at; }",
 		"function outside():Array<Int> { var made = [plain(1)]; made.push(2); return made; }"
 	];
 
@@ -132,12 +147,6 @@ class NoGcIslandsMain {
 			+ " @:noGc public function put(to:Null<T>):Void value = to; }\n@:noGc function f(cell:Cell<Int>):Void cell.put(1);",
 			"to Null<Dynamic>");
 		// Shapes of nullable structs the optimizer keeps in a box.
-		reject(compiler,
-			"struct Placed { public var at:Null<Vec>; }\n@:noGc function f():Bool return Placed(null).at == null;",
-			'makes a Placed, whose field "at" is a nullable struct');
-		reject(compiler,
-			"struct Placed { public var at:Null<Vec>; }\n@:noGc function f(to:Placed, by:Vec):Void to.at = by;",
-			'changes a Placed, whose field "at" is a nullable struct');
 		reject(compiler, "struct Drift { public var x:Float; @:noGc public function go():Void x += 1.0; }\n"
 			+ "@:noGc function f(value:Null<Drift>):Void if (value != null) value.go();",
 			'calls "Drift.go", which may change its receiver, on a nullable struct');
@@ -149,9 +158,9 @@ class NoGcIslandsMain {
 			"struct Near { public var x:Float; @:noGc public function to(?other:Near):Float return other?.x ?? x; }\n"
 			+ "@:noGc function f(all:Array<Near>, by:Null<Near>):Float return all[0].to(by);",
 			"on an array's element");
-		reject(compiler, "@:noGc function f():Shape return Circle(1.0);", "constructs a Shape with a payload");
-		reject(compiler, "@:noGc function f():Shape return Dot;", "uses a case of Shape as a value");
-		reject(compiler, "@:noGc function f():Result<Int, String> return Ok(1);", "with a payload");
+		reject(compiler, "enum Held { Some(value:Null<Int>); }\n@:noGc function f():Held return Some(1);",
+			"holds Null<Int> in an enum value's payload");
+		reject(compiler, "@:noGc function f():Dynamic return Dot;", "converts Shape to Dynamic, which boxes it");
 		reject(compiler, "@:noGc function f():Int { throw Exception('no'); }", "throws, which allocates the exception");
 		reject(compiler, "@:noGc function f():Int { try { return twice(1); } catch (error:Exception) { return 0; } }",
 			"has a `try`");
@@ -182,12 +191,6 @@ class NoGcIslandsMain {
 			"is @:noGc but");
 		// In a generic function, whether or not anything calls it, and in what a specialization makes of it.
 		reject(compiler, "@:noGc function f<T>(value:T):Array<T> return [value];", "creates an array");
-		// Shapes of struct code the optimizer keeps in a box.
-		reject(compiler,
-			"@:noGc function f(by:Vec):Float { var sum = Vec(0.0, 0.0); for (index in 0...4) sum = sum.add(by); return sum.x; }",
-			"assigns a whole Vec to a local in a loop");
-		reject(compiler, "@:noGc function f(all:Array<Vec>, by:Vec):Float return all[0].add(by).x;",
-			"on an array's element");
 		reject(compiler,
 			"class Kept { public static var at:Vec = Vec(0.0, 0.0); }\n@:noGc function f(to:Vec):Void Kept.at = to;",
 			'assigns a whole Vec to static field "Kept.at"');
@@ -202,10 +205,52 @@ class NoGcIslandsMain {
 			+ "class Tone implements Node { public function new() {} public function pull():Int return 2; }",
 			"Method pull overrides or implements @:noGc Node.pull");
 
+		audited(compiler);
+		auditedAgain();
 		marksChange();
 		if (wrong.length > 0)
 			throw wrong.join("\n");
 		Sys.println("PASS: E1038 names each use in a @:noGc function that could allocate on the collector's heap");
+	}
+
+	/** What only the audit of the optimized code can tell (`IrNoGcAudit`): an error at the source of what stayed in the heap. */
+	static function audited(compiler:Compiler):Void {
+		reject(compiler,
+			"enum List { End; Cons(value:Int, next:List); }\n@:noGc @:keep function f(tail:List):List return Cons(1, tail);",
+			"keeps a List in an object the optimizer could not remove");
+		reject(compiler, "enum List { End; Cons(value:Int, next:List); }\n@:noGc @:keep function f():List return End;",
+			"uses a case of List whose first use makes an object");
+		reject(compiler, DEFERRED, '"Main.f" is @:noGc but keeps a Vec in a box the optimizer could not remove');
+		// A copy of the function, in another ABI or for a type, is the function.
+		reject(compiler,
+			"enum List { End; Cons(value:Vec, next:List); }\n@:noGc function f<T>(at:T, by:Vec, tail:List):List return Cons(by.add(by), tail);\n"
+			+ "@:keep function g(tail:List):List return f(1, Vec(1.0, 2.0), tail);",
+			'"Main.f" is @:noGc but keeps a Vec in a box');
+		// Without the mark the same code is anyone's.
+		accept(compiler, DEFERRED.split("@:noGc @:keep").join("@:keep"));
+	}
+
+	static final DEFERRED = "@:noGc @:keep function f(all:Array<Vec>, by:Vec):Float { var sum = by; defer all[0] = sum;"
+		+ " for (index in 0...4) sum = sum.add(by); return sum.x; }";
+
+	/** A session audits an island again when its code or what it calls changes, fails while it fails, and compiles once it does not. */
+	static function auditedAgain():Void {
+		var compiler = new Compiler("stdlib"),
+			good = "@:noGc @:keep function f(at:Int):Shape return Circle(at);",
+			bad = "enum List { End; Cons(value:Int, next:List); }\n@:noGc @:keep function f(at:Int):List return End;";
+		accept(compiler, good);
+		compiler.options = new CompileOptions({checkReuse: true});
+		for (_ in 0...2) {
+			reject(compiler, bad, "a case of List");
+			// The function that failed has no memo: an edit elsewhere finds it again.
+			reject(compiler, bad + "\nfunction other():Int return 1;", "a case of List");
+			accept(compiler, good + "\nfunction other():Int return 2;");
+			accept(compiler, good);
+		}
+		// Only the mark changes.
+		accept(compiler, DEFERRED.split("@:noGc @:keep").join("@:keep"));
+		reject(compiler, DEFERRED, "keeps a Vec in a box");
+		accept(compiler, DEFERRED.split("@:noGc @:keep").join("@:keep"));
 	}
 
 	/** Taking a mark away, in another module, fails the callers that need it; giving it back lets them compile. */

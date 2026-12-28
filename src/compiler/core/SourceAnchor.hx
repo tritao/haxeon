@@ -1,6 +1,7 @@
 package compiler.core;
 
 import compiler.core.Source.SourceFile;
+import compiler.core.Source.SourceSpan;
 import sys.thread.Mutex;
 
 /**
@@ -268,6 +269,15 @@ class SourceAnchors {
 	/** An anchor's file. */
 	public inline function path(anchor:Int):String
 		return SourceAnchor.at(anchor).path;
+
+	/** The bytes `start` to `end` from an anchor, as a span of the build's text of its file; null when the build has none. */
+	public function span(anchor:Int, start:Int, end:Int):Null<SourceSpan> {
+		var file = files.get(path(anchor));
+		if (file == null || !inCurrentText(anchor))
+			return null;
+		var from = offset(anchor);
+		return file.span(from + start, from + end);
+	}
 
 	/** The byte offset in its file that an anchor's positions count from. */
 	public inline function offset(anchor:Int):Int {

@@ -382,9 +382,7 @@ class IrInlineEnumEligibility {
 		for (field in program.staticFields)
 			containerCallable(IrTypeTools.valueType(field.type));
 		for (declaration in program.enums) if (!IrEnumTagStorage.eligible(declaration)) {
-			if (nativePayload(Enum(SymbolTable.intern(declaration.name))))
-				block(declaration.name, "canonical native payload layout");
-			else if (planner.shape(declaration.name) == null)
+			if (planner.shape(declaration.name) == null)
 				block(declaration.name, "recursive or disproportionate layout");
 			// Reference payloads retain nominal callable descriptors; do not rewrite one side of their ABI.
 			for (constructor in declaration.cases)
@@ -544,12 +542,9 @@ class IrInlineEnumEligibility {
 			callableDescriptors.set(fn.name, validCallableDescriptors);
 	}
 
-	/**
-	 * Whether an enum may be held inline as far as its own cases go. One that reaches a native layout is not laid out to find out:
-	 * its record's C layout has no room for another enum's inline form, and it is blocked by name.
-	 */
+	/** Whether an enum may be held inline as far as its own cases go. */
 	function mayHaveShape(name:String):Bool
-		return nativeEnumNames().exists(name) || planner.shape(name) != null;
+		return planner.shape(name) != null;
 
 	function isSelectedEnumDescriptor(type:IrType):Bool
 		return switch type {
@@ -566,44 +561,6 @@ class IrInlineEnumEligibility {
 				object != null && !object.isValue;
 			default: false;
 		};
-
-	// Native structs need the independent canonical layout, not target-specific pointer offsets.
-	// A type has one when a payload or value field it reaches, through enums and value objects, is a value object with a native
-	// layout: the enums that reach one are found once (`nativeEnums`), as a walk of each enum's paths would visit them again.
-	function nativePayload(type:IrType):Bool
-		return switch type {
-			case Enum(nameSym): var name = nameSym.name();
-				nativeEnumNames().exists(name);
-			case Obj(nameSym): var name = nameSym.name();
-				var object = objectTable().get(name);
-				object != null && object.isValue && (object.nativeLayout != null
-					|| Lambda.exists(object.fields, field -> nativePayload(IrTypeTools.valueType(field.type))));
-			case Nullable(inner): nativePayload(inner);
-			default: false;
-		}
-
-	/** The enums whose payloads reach a native layout (`nativePayload`), made on first use. */
-	var nativeEnums:Null<Map<String, Bool>> = null;
-
-	function nativeEnumNames():Map<String, Bool> {
-		var known = nativeEnums;
-		if (known != null)
-			return known;
-		var found:Map<String, Bool> = [];
-		nativeEnums = found;
-		// What an enum reaches grows with what the enums it names reach, until no enum is added.
-		var changed = true;
-		while (changed) {
-			changed = false;
-			for (declaration in declarationMap())
-				if (!found.exists(declaration.name)
-					&& Lambda.exists(declaration.cases, item -> Lambda.exists(item.params, nativePayload))) {
-					found.set(declaration.name, true);
-					changed = true;
-				}
-		}
-		return found;
-	}
 
 	function named(map:Map<String, Int>, name:String):Int {
 		var found = map.get(name);
@@ -700,7 +657,7 @@ class IrInlineEnumEligibility {
 		var found = false;
 		for (part in parts)
 			switch part {
-				case Enum(nameSym) if (!nativePayload(Enum(nameSym)) && planner.shape(nameSym.name()) != null
+				case Enum(nameSym) if (planner.shape(nameSym.name()) != null
 					&& isBaseEnum(nameSym.name())):
 					found = true;
 				default:

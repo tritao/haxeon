@@ -29,8 +29,11 @@ class IrScalarAbiEligibility {
 						// by lanes.
 						ProviderOperation.InterfaceCall, ProviderOperation.ClassCall,
 						// An enum's own method: a direct call takes its receiver's lanes; the table keeps the original.
-						ProviderOperation.CustomMethod: true;
-					// A value array's element boundaries; its constructors, bridge and place methods keep their signatures.
+						ProviderOperation.CustomMethod,
+						// A struct's method specialized for an array's element (`IrValueArrayPlaceMethods`): the array and the index are
+						// its receiver, and the values it takes and returns are its caller's.
+						ProviderOperation.ValueArrayMethod: true;
+					// A value array's element boundaries; its constructors and bridge keep their signatures.
 					case other: IrValueArrayElements.isBoundary(other);
 				}
 			// An inline enum's case helper, which the lowering calls where it does not inline it.

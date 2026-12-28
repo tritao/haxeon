@@ -2,15 +2,16 @@
 
 Status: designed 2026-12-28. Phase 1 has landed: the `@:noGc` mark, its checker (`E1038`,
 `src/compiler/types/analysis/NoGcIslands.hx`), the marked parts of the standard library, and an arena that
-grows without the collector. Phase 2 (section 7) is a
-proposal.
+grows without the collector. So has the audit of the optimized code (section 4, `src/compiler/ir/analysis/IrNoGcAudit.hx`). A program
+without a collector (section 7) is a proposal.
 
 **Problem.** An audio callback, a render or physics tick or a parser's inner loop must not allocate on the collector's heap: one
 hidden box per sample is a collection sooner or later. Whether code allocates is not visible in it, and is lost by an edit three
 calls away.
 
 **Decision.** A function can be declared a *no-GC island*. The compiler rejects (`E1038`) each expression in it that could allocate
-on the collector's heap, and each call of a function that is not an island. The caller, the program and the library stay ordinary
+on the collector's heap, and each call of a function that is not an island. Structs and enum values are values the optimizer keeps out of the
+heap: after the last pass the compiler looks at each island again, and one it left in a box is the same error. The caller, the program and the library stay ordinary
 Haxeon.
 
 **Why islands, not a program without a collector.** The collector is the right default for the rest of a program: the code that
@@ -41,16 +42,15 @@ class, since a call through the base may reach it.
 | String `+` and interpolation, `substring`, `charAt` and the like | a new string |
 | Conversion to or from `Dynamic`, a structure or a function type, and to an interface; a type test | boxes |
 | `Null<Int>`, `Null<Struct>` and the like in a static field, an array's element, an enum's payload, an erased generic or a native function's arguments | held in a box there ([ADR 0023](../adr/0023-nullable-scalars-unboxed.md)) |
-| A struct with a `Null<Struct>` field, made or changed whole; a method that may change its receiver, called on a `Null<Struct>` | boxed: section 4 |
-| An enum case with a payload, `Ok(x)` and `Err(e)` included | an object |
-| An enum case without one, as a value | an object the program's first use of the case makes. Matching on it is allowed |
+| A method that may change its receiver, called on a `Null<Struct>` | boxed: copy it to a local of the struct's own type first |
 | A closure, or a function used as a value | see below |
 | `throw` | the exception and its stack trace |
 | `try` | 16 bytes each time it is entered: catch in the caller |
 | `async` | the state machine is on the heap |
 | A call of a function that is not `@:noGc`, or of a function value | not verified |
-| A whole struct assigned to a local inside a loop, or to a static field | boxed: section 4 |
-| `items[i].method(struct)`, or one that returns a struct | boxed: section 4 |
+| A whole struct assigned to a static field | boxed: assign its fields |
+| `items[i].method(at)` that takes or returns a `Null<Struct>` | boxed: copy the element to a local first |
+| A struct or an enum value that is still in a box after the optimizer | section 4 |
 
 **Closures that do not escape** are often removed by the optimizer, and then allocate nothing. That depends on inlining, so an edit
 of the callee would change it. A verified island cannot rest on it, and all closures are rejected.
@@ -58,9 +58,11 @@ of the callee would change it. A verified island cannot rest on it, and all clos
 ## 3. What is allowed
 
 - Arithmetic, comparison, control flow, loops over ranges and arrays, `switch`, `defer`, and `scoped var` when `dispose()` is `@:noGc`.
-- Structs: made, passed, returned, copied, changed. A struct's generated constructor needs no mark when its defaults are literals.
+- Structs: made, passed, returned, copied, changed, also in a loop (`sum = sum.add(v)`) and as an array's element (`items[i].add(v)`). A struct's generated constructor needs no mark when its defaults are literals.
 - `Null` of a number, a `Bool` or a struct, in locals, arguments, results and a class's fields: a flag and a value, on no heap. `??`, `?.`,
   `== null` and a check that narrows one make no box.
+- Enum values: a case without a payload is a number, and `Ok(x)`, `Err(e)`, `Some(x)` or a case of a small enum of your own is a number
+  and its payload, in locals, arguments, results, fields and `switch`. `try` on a `Result` returns the error and makes nothing.
 - Fields of objects that exist, elements of arrays that exist, `Bytes` reads and writes. Matching an enum value and reading its payload.
 - String literals, `==` and `length`.
 - Calls of `@:noGc` functions, generic ones included: they are checked as written and again for each specialization.
@@ -100,36 +102,44 @@ grow:
   takes all arenas past 256 MiB runs a collection first.
 - **On Wasm** there is no memory but the collector's, and a chunk is that. The mark holds for the rules there, not for the count.
 
-## 4. What the check does not prove
+## 4. The audit of the optimized code
 
-The check reads the program as typed, not as optimized. Everything in section 2 is decided there and does not depend on the build. Structs are the
-exception: the optimizer keeps them out of the heap, and in a few shapes it falls back to a box. Measured, on HashLink, in
-development and release builds:
+The check of section 2 reads the program as typed, and does not depend on the build. It cannot tell whether a struct or an enum value stays out of the
+heap: the optimizer decides that. So after the last pass that makes or removes an allocation, `IrNoGcAudit` reads each island that is
+left, and the generated helpers it calls. An operation that allocates is `E1038`, at the source it came from:
 
-- A struct local assigned whole in a loop (`sum = sum.add(v)`), a struct assigned whole to a static field, and `items[i].add(v)`: rejected, because
-  the shape can be named. Assign the fields, declare a new local in the loop, or copy the element to a local first.
-- Some mixes of a struct local's reassignment, or of several returns, with calls that were not inlined. **These are accepted, and box.** For
-  example, where `add` and `inc` are not inlined:
-
-```haxe
-@:noGc function next(a:Vec, stop:Bool):Vec {
-	if (stop) return a.add(a);
-	var v = a;
-	v.inc();
-	return v;            // 2 boxes
-}
+```
+"mix" is @:noGc but keeps a Vec in a box the optimizer could not remove: assign its fields, or pass its parts
 ```
 
-- A struct with a `Null<Struct>` field, `items[i].method(at)` with a `Null<Struct>` `at`, and a method that may change its receiver called on a
-  `Null<Struct>`: rejected, as they can be named. Pass the parts, or copy the value to a local of the struct's own type first.
+- **What cannot come back is not counted**: a block whose every way leads to a `throw` or to a call that does not return.
+- **Copies are audited too**: a specialization, and a copy that takes structs in registers. The error names the function as declared.
+- **An island inlined into all its callers** is kept until the audit when something in it allocates, and judged as written.
+- **An island nothing reaches** is not compiled, so it is not audited. `@:keep` makes a library's test of one mean something.
+- **A result taken whole.** A call through a function value takes a struct in a box, which is the caller's: it is an error when an island makes the
+  call, and none when other code does.
+- **It depends on the build.** Development and release builds are each audited, with what their own passes leave. An error may
+  appear in one alone.
+
+What it reports in practice:
+
+- A value of a recursive enum (`Cons(1, tail)`), and its case without a payload, which is an object the first use makes.
+- A struct local that a `defer` reads and the function assigns whole.
+- An enum used by the methods or fields of classes behind an interface that has a method returning a struct: such an enum is kept in
+  objects throughout the program.
+
+**Where it does not run.** The mark is still checked as in section 2, but nothing is audited:
+
 - A live build, which `haxeon run --watch` makes: a call through an interface or of an overridden method passes and returns its nullable
   numbers in boxes, so that a reload may replace the class (ADR 0023). **Accepted, and boxes there only.** A plain build of the same
   program makes none.
 - A struct that holds another struct is boxed where it is passed to a function that is not inlined. `StringView` was a struct of a
   `BytesView` first, and made 30 boxes for each small text parsed; with a `BytesView`'s three fields of its own it makes none.
 - `--no-inline`, a debugging switch, boxes in more places.
+- Wasm, both targets.
 
-So an island whose structs matter is measured, as `tests/programs/no-gc-island.hx` does:
+The audit knows the operations of the compiler's IR and the runtime's natives. A function declared `@:noGc` on an `extern` is still a promise. A
+test counts, as `tests/programs/no-gc-island.hx` and `tests/programs/unboxed-result-structs.hx` do:
 
 ```haxe
 var before = Collector.allocations();
@@ -147,6 +157,10 @@ loops, calls, defaults, struct methods and interface calls. One shape is known t
 A function without the mark costs the lookup of its metadata; its body is not decoded. A marked one is walked once, and once more for each
 specialization. The mark is part of a function's signature and of a type's header, so an incremental build checks a caller again when a mark it
 read changes, and only then. The override check looks at classes only when some method is marked.
+
+The audit reads only marked functions, and none in a program without one. In a session its answer is kept as a pass's result is: with the
+function's optimized body and what was read of the functions it calls, so an edit audits again what it changed. A function that
+fails keeps no answer, and fails again until it is changed.
 
 ## 6. With the other marks
 
@@ -177,10 +191,6 @@ A release executable of one `@:noGc` function and a `main` that calls it, Linux 
 not change these numbers. The executable's `hlc_main.c` calls `hl_global_init` and `hl_register_thread`, reads the module's image, and makes the
 runtime's own objects before `main` (20 objects, 936 bytes), so the linker keeps the collector whatever the program does.
 
-Proposals, in the order they pay:
-
-1. **An audit of the optimized code.** After the last pass, any allocation left in an island is an error. It closes section 4. It
-   belongs after optimization, so its errors would depend on the build mode, and a cached body needs its result kept with it.
-2. **`--no-gc-runtime`.** For a program whose `main` is an island: start without the collector, link a stub that stops the program on
-   any allocation, and drop `gc.c`. The upper bound is the table's: about 170 KB of file and 1.2 MB of zeroed memory. Startup's own
-   allocations, and the code that reads the module image, must go first.
+Proposal: **`--no-gc-runtime`.** For a program whose `main` is an island: start without the collector, link a stub that stops the program on
+any allocation, and drop `gc.c`. The upper bound is the table's: about 170 KB of file and 1.2 MB of zeroed memory. Startup's own
+allocations, and the code that reads the module image, must go first.

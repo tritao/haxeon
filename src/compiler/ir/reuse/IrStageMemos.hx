@@ -2656,11 +2656,11 @@ typedef IrOptionalScalarFlowCache = {
 }
 
 typedef IrScalarArgumentsFinishCache = {
-	/** The choice's candidates and receiver-preserving ones, in publication order. */
+	/** The choice's candidates and those with a clone made only when asked for, in publication order. */
 	final candidates:Array<String>;
 	final pinned:Array<String>;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
-	/** The receiver-preserving clones the rewrites asked for, in the order asked. */
+	/** The clones made only when asked for that the rewrites asked for, in the order asked. */
 	final asked:Array<String>;
 	/** The candidate of each clone published, and its version (`IrFunction.version`). */
 	final sources:Array<String>;

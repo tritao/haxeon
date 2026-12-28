@@ -83,7 +83,18 @@ class IrValuePhiScalarization {
 		return hasValuePhi(body, table) ? new IrBodyValuePhis(table, layouts, alwaysPresent,
 			scratch).run(body) : body;
 
-	static function hasValuePhi(body:IrBody, table:IrObjectTable):Bool {
+	/**
+	 * Splits, in `body`, which the caller owns, every value join that means the same with a value of its own per phi, whatever its
+	 * inputs are used for: the outputs split. Unlike `runBody` it does not know that the values then need no object, so the
+	 * caller, once it has rewritten the calls that take them, keeps the body only if none does (`IrScalarArguments`).
+	 * A join of which `excluded` holds an output is left alone.
+	 */
+	public static function splitJoins(body:IrBody, table:IrObjectTable, layouts:IrInlineValueLayout,
+			scratch:IrPassScratch, excluded:Map<Int, Bool>):Array<Int>
+		return new IrBodyValuePhis(table, layouts, null, scratch).splitJoins(body, excluded);
+
+	/** Whether `body` joins values. */
+	public static function hasValuePhi(body:IrBody, table:IrObjectTable):Bool {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -169,6 +180,160 @@ private class IrBodyValuePhis {
 			}
 		}
 		return attempt;
+	}
+
+	/**
+	 * `IrValuePhiScalarization.splitJoins`. The phis that feed one another and their other inputs are one web, split or left whole.
+	 * A phi names the object it takes, so a write through any value of the web is seen through the others; after the split each
+	 * phi holds a copy made on the edge. The two are the same when nothing writes to a value of the web, and otherwise when no
+	 * input is used once its edge is taken (`usedAfter`).
+	 */
+	public function splitJoins(body:IrBody, excluded:Map<Int, Bool>):Array<Int> {
+		dropSingles(body);
+		var webOf:Map<Int, Int> = [], outputs:Array<Int> = [], homes:Map<Int, Int> = [];
+		function web(value:Int):Int {
+			var current = value;
+			while (true) {
+				var next = webOf.get(current);
+				if (next == null || next == current)
+					return current;
+				current = next;
+			}
+		}
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var out = body.output(row);
+				if (out.exists()) {
+					if (body.opcode(row) == IrOpcode.Phi && valueName(body, out) != null) {
+						outputs.push(out);
+						for (index in 0...body.operandCount(row))
+							webOf.set(web(body.operand(row, index)), web(out));
+					}
+					homes.set(out, body.blockId(block));
+				}
+				row = body.nextRow(row);
+			}
+		}
+		if (outputs.length == 0)
+			return [];
+		var graph = scratch.bodyGraph.reset(body, true);
+		// Without static handlers the graph does not say which handler an exception enters.
+		if (graph.hasTry && !graph.staticHandlers)
+			return [];
+		var refused:Map<Int, Bool> = [], written = writtenWebs(body, webOf, web);
+		for (output in outputs) {
+			var row = body.definingRow(IrValueId.of(output)), id = homes.get(output) ?? -1;
+			var valid = !excluded.exists(output) && body.operandCount(row) > 0;
+			for (index in 0...body.operandCount(row)) {
+				var input = body.operand(row, index);
+				if (!valid)
+					break;
+				if (!present(body, input, written.exists(web(output)))
+					|| body.valueTypeId(input) != body.valueTypeId(IrValueId.of(output))
+					|| body.blockIndex(body.auxInt(row, index)) < 0)
+					valid = false;
+				else if (written.exists(web(output))) {
+					collectAliases(body, input);
+					markAfter(graph, id, homes.get(input) ?? -1);
+					valid = !usedAfter(body, row, index, id);
+				}
+			}
+			if (!valid)
+				refused.set(web(output), true);
+		}
+		var plans = [for (output in outputs) if (!refused.exists(web(output))) {
+			output: output,
+			block: homes.get(output) ?? -1
+		}];
+		if (plans.length > 0)
+			split(body, plans);
+		return [for (plan in plans) plan.output];
+	}
+
+	/**
+	 * Whether `input`, a value a join takes, is known to exist and to be this function's own: made here, returned to it or passed to
+	 * it, but not a place in another object, nor the receiver when the web is `written`, which the caller sees. The zero of a local
+	 * declared without a value does not exist.
+	 */
+	static function present(body:IrBody, input:IrValueId, written:Bool):Bool {
+		var row = body.definingRow(input);
+		if (row < 0)
+			return !written || !body.isThisValue(input);
+		return switch body.opcode(row) {
+			case IrOpcode.ValueInit, IrOpcode.Call, IrOpcode.MethodCall, IrOpcode.CallClosure, IrOpcode.Phi: true;
+			default: false;
+		};
+	}
+
+	/** The webs with a value that something may write to: any use but a read of a field, a join and a return. */
+	function writtenWebs(body:IrBody, webOf:Map<Int, Int>, web:(Int) -> Int):Map<Int, Bool> {
+		// The web each value belongs to, itself or as a value field read from one.
+		var owners:Map<Int, Int> = [for (value => _ in webOf) value => web(value)];
+		for (value in [for (value in webOf) value])
+			owners.set(value, web(value));
+		var changed = true, written:Map<Int, Bool> = [];
+		while (changed) {
+			changed = false;
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					if (body.opcode(row) == IrOpcode.FieldGet && valueName(body, body.output(row)) != null
+						&& !owners.exists(body.output(row))) {
+						var owner = owners.get(body.operand(row, 0));
+						if (owner != null) {
+							owners.set(body.output(row), owner);
+							changed = true;
+						}
+					}
+					row = body.nextRow(row);
+				}
+			}
+		}
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				switch body.opcode(row) {
+					case IrOpcode.FieldGet, IrOpcode.Phi, IrOpcode.Return:
+					default:
+						for (index in 0...body.operandCount(row)) {
+							var owner = owners.get(body.operand(row, index));
+							if (owner != null)
+								written.set(owner, true);
+						}
+				}
+				row = body.nextRow(row);
+			}
+		}
+		return written;
+	}
+
+	/**
+	 * Whether a value `collectAliases` marked is used where `markAfter` says the edge of input `at` of the phi `join`, in the block
+	 * of id `home`, has been taken, or by another phi of that edge, which would share the object. A phi uses its inputs at the end
+	 * of the blocks they come from.
+	 */
+	function usedAfter(body:IrBody, join:Int, at:Int, home:Int):Bool {
+		inline function late(id:Int):Bool
+			return id < after.length && after[id];
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block), id = body.blockId(block);
+			while (row >= 0) {
+				var phi = body.opcode(row) == IrOpcode.Phi;
+				for (index in 0...body.operandCount(row))
+					if (aliases.has(body.operand(row, index)))
+						if (phi) {
+							var from = body.auxInt(row, index);
+							if (row != join && id == home && from == body.auxInt(join, at))
+								return true;
+							if (late(from) && (row != join || index != at))
+								return true;
+						} else if (late(id))
+							return true;
+				row = body.nextRow(row);
+			}
+		}
+		return false;
 	}
 
 	/** Inlining nested generated boundaries can leave chains of one-input value phis, which hide allocations from the split. */
