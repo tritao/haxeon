@@ -186,7 +186,8 @@ class ProgramBodyTyping {
 				() -> bodyTyper.typeFunction(fn, null, false, BodyTyper.ownSubstitutions(key, [], key, fn), null,
 				null, null, null, inference));
 		}
-		var owner = info.owner, classDecl = session.classDecls.get(owner);
+		// Finding the owner is no read of its members: only `fn` is typed, and the body records what it names.
+		var owner = info.owner, classDecl = session.classDecls.header(owner);
 		if (classDecl != null) {
 			if (selected && hasOwnSlot(typer, classDecl, fn))
 				return {
@@ -198,7 +199,7 @@ class ProgramBodyTyping {
 				BodyTyper.ownSubstitutions(owner, classDecl.typeParameters, key, fn), null, null, null, null,
 				inference));
 		}
-		var abstractDecl = session.declarations.abstracts.get(owner);
+		var abstractDecl = session.declarations.abstracts.header(owner);
 		if (abstractDecl == null)
 			throw new InternalError('Unannotated function "$key" has no declaration the typer can type');
 		var isConstructor = fn.name == "new";

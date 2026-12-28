@@ -652,7 +652,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 
 	static function applyUnit(unit:RestoredUnit, module:ModuleState, state:SessionState,
 			?forceDemandUnits:Map<String, Bool>):Void {
-		if (unit.irDeferred && forceDemandUnits != null && forceDemandUnits.exists(unit.name)) {
+		// A unit asked for again may have its IR: it is typed for what is made with it, a dispatch entry the store holds the header of.
+		if (forceDemandUnits != null && forceDemandUnits.exists(unit.name)) {
 			if (unit.openedStructures != null)
 				module.units.setOpenedStructures(unit.name, unit.openedStructures);
 			if (unit.lintFacts != null)

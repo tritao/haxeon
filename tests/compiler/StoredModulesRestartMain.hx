@@ -72,6 +72,8 @@ class StoredModulesRestartMain {
 		checkThenBuildAfterRestart();
 		mixedStaticInitializerChunkEditAfterRestart();
 		structureFlipWithStrippedStaticInitAfterRestart();
+		reachedDefaultArgumentMethodAfterRestart();
+		inferredAbstractMemberKeepsReadsAfterRestart();
 		unkeptFlatStructEmbeddingKeptFlatStructAfterRestart();
 		packageCodeStaticClosureEditAfterRestart();
 		manifestDirtySharedPreservesAndAddsLazyGlobals();
@@ -703,6 +705,79 @@ class StoredModulesRestartMain {
 		update(restarted, sourcesV2);
 		var built2 = restarted.compile("Main");
 		matchesFresh(restarted, built2, sourcesV2, "structure flip with stripped static init after lazy restart");
+	}
+
+	/**
+	 * A library method with a value-type default has a dispatch entry (`DefaultArguments`), made only when the method is typed. A
+	 * build that creates the class and never calls the method stores the entry's header alone; when an edit after a restart reaches
+	 * it, the method is typed again for it, so the entry is neither missing from the class's methods nor from the program.
+	 */
+	static function reachedDefaultArgumentMethodAfterRestart():Void {
+		var text = "class Text { var length = 0; public function new() {} "
+			+ "public function add(count:Int, times:Int = 1):Text { length += count * times; return this; } "
+			+ "public function size():Int return length; }";
+		function build(target:Compiler, main:String):compiler.Compiler.CompileResult {
+			target.update("Text.hx", text, null, null, true);
+			target.update("Main.hx", main);
+			return target.compile("Main");
+		}
+		for (after in [
+			"function main():Int return new Text().add(3).add(2, 2).size();",
+			"function main():Int { var add = new Text().add; return add(7, 1).size(); }",
+			"function main():Int { var text:Dynamic = new Text(); return Reflect.field(text, 'length'); }"
+		]) {
+			var fresh = build(compiler([]), after);
+			// The interpreter has no reflection.
+			if (after.indexOf("Reflect") < 0)
+				expect(run(fresh) == 7, "a method with a default argument runs");
+			for (checkReuse in [false, true]) {
+				var first = compiler([]);
+				build(first, "function main():Int return new Text().size();");
+				var whole = save(first, true),
+					restarted = loaded([whole], checkReuse),
+					built = build(restarted, after);
+				expect(sameBytes(fresh, built),
+					'reaching a default-argument method after a restart wrote other bytes than a fresh build: $after');
+				var again = build(loaded([whole, save(restarted, false)], checkReuse), after);
+				expect(sameBytes(fresh, again), 'a second restart wrote other bytes than a fresh build: $after');
+				expect(again.metrics.retypedFunctions == 0 && again.metrics.factsMoved == 0,
+					'a second restart typed ${again.metrics.retypedFunctions} functions and moved ${again.metrics.factsMoved} facts: $after');
+			}
+		}
+	}
+
+	/**
+	 * A parameter whose type an abstract's member leaves to its body or default is inferred when a caller first asks, or known from
+	 * the store after a restart. What the caller read is the same either way, so a restart with no edit moves no fact.
+	 */
+	static function inferredAbstractMemberKeepsReadsAfterRestart():Void {
+		for (parameter in ["n:Int = 7", "n = 7", "n"])
+			for (owner in ["class Holder", "@:generic class Holder<T>"]) {
+				var argument = parameter == "n" ? "7" : "",
+					created = StringTools.endsWith(owner, "<T>") ? "Holder<Int>" : "Holder",
+					sources = [
+						"Column.hx"
+							=> "class Store { public var n = 0; public function new() {} public function add(v:Int):Void n += v; }\n"
+							+ "abstract Column(Store) { public inline function new() this = new Store(); "
+							+ 'public inline function grow($parameter):Void this.add(n); public function size():Int return this.n; }',
+						"Holder.hx" => '$owner { var column = new Column(); public function new() {} '
+							+ 'public function go():Int { column.grow($argument); return column.size(); } }',
+						"Main.hx" => 'function main():Int return new $created().go();'
+					],
+					first = compiler(sources),
+					built = first.compile("Main"),
+					whole = save(first, true);
+				expect(run(built) == 7, "an abstract member with an inferred parameter runs");
+				for (checkReuse in [false, true]) {
+					var restarted = loaded([whole], checkReuse);
+					update(restarted, sources);
+					var result = restarted.compile("Main");
+					expect(result.metrics.factsMoved == 0,
+						'a restart with no edit moved ${result.metrics.factsMoved} facts: grow($parameter) called from $owner');
+					expect(sameBytes(built, result),
+						'a restart with no edit wrote other bytes: grow($parameter) called from $owner');
+				}
+			}
 	}
 
 	/**

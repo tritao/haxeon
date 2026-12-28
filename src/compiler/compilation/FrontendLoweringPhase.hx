@@ -717,6 +717,17 @@ class FrontendLoweringPhase {
 		}
 	}
 
+	/**
+	 * The function whose typing makes `name`, held by `state`: a method's dispatch entry (`DefaultArguments`), a lambda or an adapter
+	 * is no unit of its own, so typing it again is typing that function again. Null for a function typed by itself.
+	 */
+	static function madeWith(state:Null<ModuleState>, name:String):Null<String> {
+		var fn = state == null ? null : state.units.typed(name);
+		return fn == null || compiler.semantic.UnitKind.of(name) != Made || ModuleFunctionEdges.shared(fn)
+			|| fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization || fn.origin == name
+			? null : fn.origin;
+	}
+
 	/** Lowers reached functions on demand (`IrDemandWalk`), or all pending IR when saving a compilation unit. */
 	public static function generatePendingIr(build:FrontendBuild):Void {
 		var context = build.context;
@@ -1131,11 +1142,18 @@ class FrontendLoweringPhase {
 		if (walk.missingBodies.length > 0) {
 			var missing:Array<{module:String, name:String}> = [];
 			for (fnName in walk.missingBodies) {
-				var mod = owners.get(fnName);
-				if (mod == null && fallbackModules != null)
-					mod = fallbackModules.get(compiler.core.Symbol.SymbolTable.intern(fnName));
-				if (mod != null)
-					missing.push({module: mod, name: fnName});
+				var needed:Null<String> = fnName, holder:Null<String> = null;
+				while (needed != null) {
+					var mod = owners.get(needed);
+					if (mod == null && fallbackModules != null)
+						mod = fallbackModules.get(compiler.core.Symbol.SymbolTable.intern(needed));
+					mod = mod ?? holder;
+					if (mod == null)
+						break;
+					missing.push({module: mod, name: needed});
+					holder = mod;
+					needed = madeWith(modules.get(mod), needed);
+				}
 			}
 			throw new CompilationTransaction.DemandBodiesNeeded(missing);
 		}

@@ -5,7 +5,10 @@ import compiler.Compiler.CompileResult;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 
-/** Internal retry signal raised when on-demand IR generation reaches a restored deferred function without a stored body. */
+/**
+ * Internal retry signal raised when on-demand IR generation reaches a restored deferred function without a stored body. `missing`
+ * holds each such function, and the function it is made with when it is no unit of its own: a dispatch entry's method.
+ */
 class DemandBodiesNeeded extends haxe.Exception {
 	public final missing:Array<{module:String, name:String}>;
 
