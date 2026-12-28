@@ -4,7 +4,6 @@ import build.BuildPlanner;
 import build.LoweringContext;
 import build.NativeArtifactDemand.NativeArtifactDemand;
 import build.PlanLowerer;
-import build.TargetLayout;
 import build.WorkspaceBuild;
 import build.WorkspaceManifest;
 import build.execution.ExecutionPlan;
@@ -16,10 +15,12 @@ import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import haxe.io.Path;
+import platform.TargetLayout;
 import portable.io.FileTree;
 import project.CompilerInputs;
 import project.PackageManifest;
 import project.ProjectDiscovery;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -235,7 +236,7 @@ class WarningsAsErrorsMain {
 				new LoweringContext(env, {
 					project: strictProject,
 					output: Path.join([strictProject.buildDirectory, "check", "main"]),
-					compilerHome: build.Sdk.current(),
+					compilerHome: Sdk.current(),
 					checkOnly: true
 				}));
 			expect(compilerArgsOf(strictPlan).indexOf(CompileOptions.WARNINGS_AS_ERRORS) >= 0,
@@ -245,7 +246,7 @@ class WarningsAsErrorsMain {
 			write(root, "ws.workspace.toml",
 				'version = 1\nprojects = [\n  { name = "strict_app", path = "strict_app/haxeon.toml" },\n  { name = "warn_app", path = "warn_app/haxeon.toml" },\n  { name = "clean_app", path = "clean_app/haxeon.toml" }\n]\n');
 			var ws = WorkspaceManifest.load(Path.join([root, "ws.workspace.toml"]));
-			var sdkHome = build.Sdk.current();
+			var sdkHome = Sdk.current();
 			if (sdkHome == null)
 				throw new haxe.Exception("missing SDK");
 

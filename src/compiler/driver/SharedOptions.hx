@@ -5,7 +5,7 @@ import compiler.NullSafetyRule;
 import compiler.SourcePackages;
 
 /**
- * The options of one compiler that types several programs at once (`SharedChecks`, `cli.lint.SharedLint`): what each program's
+ * The options of one compiler that types several programs at once (`SharedChecks`, `lint.SharedLint`): what each program's
  * own options say of its modules, all in one. Whether that left a program's modules as its own options have them is checked
  * module by module (`agree`), as packages may disagree about a path.
  */

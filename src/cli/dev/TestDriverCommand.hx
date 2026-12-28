@@ -1,7 +1,8 @@
 package cli.dev;
 
 import build.HashLinkPath;
-import build.execution.ProcessStatus;
+import platform.ProcessStatus;
+import project.Sdk;
 import sys.FileSystem;
 
 /**
@@ -19,7 +20,7 @@ class TestDriverCommand {
 			jobs = arguments[0];
 			options = arguments.slice(1);
 		}
-		var vm = HashLinkPath.executable(build.Sdk.ofCheckout(home));
+		var vm = HashLinkPath.executable(Sdk.ofCheckout(home));
 		if (!FileSystem.exists(vm)) {
 			Sys.stderr().writeString('Missing $vm; build the native runtime first (scripts/build-native)\n');
 			return 1;

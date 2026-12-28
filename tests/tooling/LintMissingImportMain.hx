@@ -1,6 +1,6 @@
-import cli.lint.LintCommand;
-import cli.lint.TypedLint;
 import haxe.io.Path;
+import lint.LintCommand;
+import lint.TypedLint;
 import sys.FileSystem;
 import sys.io.File;
 

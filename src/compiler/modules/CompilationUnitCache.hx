@@ -7,6 +7,7 @@ import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDigest;
 import haxe.io.Path;
 import portable.WideDigest;
+import portable.io.Directories;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -242,7 +243,7 @@ class CompilationUnitCache {
 	public function store(artifact:CompilationUnitArtifact):String {
 		var finalPath = artifactPath(artifact.header.unitName, artifact.header.cacheKey);
 		var dir = Path.directory(finalPath);
-		ensureDirectory(dir);
+		Directories.ensure(dir);
 
 		var encoded = CompilationUnitCodec.encodeSegments(artifact);
 		var tempPath = finalPath + '.tmp.${Std.random(1000000000)}.${Std.random(1000000000)}';
@@ -500,18 +501,5 @@ class CompilationUnitCache {
 		}
 		var result = buf.toString();
 		return result == "." || result == ".." ? "_unit" : result;
-	}
-
-	static function ensureDirectory(dir:String):Void {
-		if (dir == "" || FileSystem.exists(dir))
-			return;
-		var parent = Path.directory(dir);
-		if (parent != "" && parent != dir && !FileSystem.exists(parent))
-			ensureDirectory(parent);
-		if (!FileSystem.exists(dir))
-			try FileSystem.createDirectory(dir) catch (_:haxe.Exception) {
-				if (!FileSystem.exists(dir))
-					FileSystem.createDirectory(dir);
-			}
 	}
 }

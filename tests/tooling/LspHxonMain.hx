@@ -2,7 +2,6 @@ import LspTestSupport.request;
 import LspTestSupport.watchedFileMessage;
 import compiler.core.Source.SourceFile;
 import editor.lsp.DocumentStore.LspDocument;
-import editor.lsp.FileUri;
 import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
 import haxe.Json;
@@ -10,6 +9,7 @@ import haxe.io.Path;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
+import workspace.FileUri;
 
 /**
  * HXON documents in the language server: diagnostics, definitions, renames, hovers, completion and formatting, in a workspace of a

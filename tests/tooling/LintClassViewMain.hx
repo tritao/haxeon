@@ -1,6 +1,7 @@
-import cli.lint.ClassViewLint;
 import compiler.formatter.FormatToken.FormatTokenTools;
 import haxe.io.Path;
+import lint.ClassViewLint;
+import lint.LintCommand;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
@@ -41,19 +42,19 @@ class LintClassViewMain {
 		FileSystem.createDirectory(base);
 		var path = Path.join([base, "Label.hx"]);
 		File.saveContent(path, "class Label implements View {}\n");
-		if (cli.lint.LintCommand.run(["--only", "class-view", path]) != 1)
+		if (LintCommand.run(["--only", "class-view", path]) != 1)
 			throw "lint did not report a class description";
-		if (cli.lint.LintCommand.run([path]) != 0)
+		if (LintCommand.run([path]) != 0)
 			throw "the opt-in rule ran without --only";
 		var refused = try {
-			cli.lint.LintCommand.run(["--fix", "--only", "class-view", path]);
+			LintCommand.run(["--fix", "--only", "class-view", path]);
 			false;
 		} catch (_:compiler.core.InternalError) true;
 		if (!refused)
 			throw "lint --fix accepted a rule that has no fix";
 		var off = Path.join([base, "Off.hx"]);
 		File.saveContent(off, "// @lint:off class-view: the subject of this test\nclass Off implements View {}\n");
-		if (cli.lint.LintCommand.run(["--only", "class-view", off]) != 0)
+		if (LintCommand.run(["--only", "class-view", off]) != 0)
 			throw "lint reported a class in a file that turns the rule off";
 		FileTree.remove(base);
 		Sys.println("PASS: lint names the classes that implement a description interface, and leaves the rest");

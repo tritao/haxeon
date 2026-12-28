@@ -237,7 +237,7 @@ rename, workspace symbols, call and type hierarchies), found through `<build>/.h
 (`editor.lsp.CheckSessions`). The editor's own compiler stays cold for them: its `LanguageService`, with the compiler and any
 build or base cache it loads, is made only when it first answers a request (`LspProtocol.localService`), and given the
 workspace's sources, the open documents' text and the active configuration only then; until then those are kept in
-`editor.lsp.EditorSources`, from which the session's files and overlays are sent. While a session serves every request, the
+`workspace.EditorSources`, from which the session's files and overlays are sent. While a session serves every request, the
 language server makes no compiler and loads no module.
 
 - **Overlays:** unsaved buffers are the session's text only while the request runs (`CompilerSession.withOverlays`): the text

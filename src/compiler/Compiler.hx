@@ -1,52 +1,52 @@
 package compiler;
 
-import compiler.core.InternalError;
-import compiler.core.Paths;
-import compiler.core.Diagnostic;
-import compiler.core.Diagnostic.CompileError;
-import compiler.core.Source.SourceFile;
-import compiler.ir.Ir.IrProgram;
-import compiler.backend.BackendTarget;
-import compiler.backend.BackendTargets;
-import compiler.ir.Ir.IrType;
-import compiler.syntax.ConditionalCompilation;
-import compiler.types.Typer;
-import compiler.types.Typer.TyperPhaseMetrics;
-import compiler.semantic.GenericSpecializationRegistry;
-import compiler.types.TypedAst.TypedProgram;
-import compiler.backend.hl.incremental.HlModuleAssembler;
-import compiler.backend.hl.persistence.HlRuntimeIdentity;
-import compiler.backend.hl.persistence.HlAssemblerStateCodec;
-import haxe.io.Bytes;
-import compiler.types.Type.CompilerType;
-import compiler.types.TypeRegistry;
-import compiler.core.CancellationToken;
 import compiler.abi.PatchPlanner;
 import compiler.abi.PatchPlanner.AbiChange;
 import compiler.abi.PatchPlanner.PatchDecision;
-import compiler.runtime.NativeRegistry;
-import compiler.runtime.NativeRegistry.NativeDefinition;
+import compiler.backend.BackendTarget;
+import compiler.backend.BackendTargets;
+import compiler.backend.hl.incremental.HlModuleAssembler;
+import compiler.backend.hl.persistence.HlAssemblerStateCodec;
+import compiler.backend.hl.persistence.HlRuntimeIdentity;
 import compiler.compilation.AnalysisTransaction;
 import compiler.compilation.BackendArtifact;
 import compiler.compilation.BackendSession;
-import compiler.compilation.HashLinkBackendSession;
-import compiler.compilation.WasmBackendSession;
 import compiler.compilation.CompilationContext;
 import compiler.compilation.CompilationPipeline;
 import compiler.compilation.CompilationTransaction;
-import compiler.compilation.FrontendCompilation;
 import compiler.compilation.CompilerPublication;
-import compiler.compilation.SessionState;
 import compiler.compilation.CompilerPublication.PublicationStatus;
 import compiler.compilation.CompilerPublication.ReconnectDecision;
 import compiler.compilation.CompilerPublication.ReconnectReason;
-import compiler.modules.ModuleGraph;
-import compiler.modules.ModulePath;
-import compiler.modules.ModuleState;
-import compiler.modules.ModuleSourceLoader;
-import compiler.semantic.SemanticWorkspace;
+import compiler.compilation.FrontendCompilation;
+import compiler.compilation.HashLinkBackendSession;
+import compiler.compilation.SessionState;
+import compiler.compilation.WasmBackendSession;
+import compiler.core.CancellationToken;
+import compiler.core.Diagnostic;
+import compiler.core.Diagnostic.CompileError;
+import compiler.core.InternalError;
+import compiler.core.Paths;
+import compiler.core.Source.SourceFile;
 import compiler.ffi.FfiRegistry;
 import compiler.ffi.FfiRegistry.FfiConfiguration;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.Ir.IrType;
+import compiler.modules.ModuleGraph;
+import compiler.modules.ModulePath;
+import compiler.modules.ModuleSourceLoader;
+import compiler.modules.ModuleState;
+import compiler.runtime.NativeRegistry;
+import compiler.runtime.NativeRegistry.NativeDefinition;
+import compiler.semantic.GenericSpecializationRegistry;
+import compiler.semantic.SemanticWorkspace;
+import compiler.syntax.ConditionalCompilation;
+import compiler.types.Type.CompilerType;
+import compiler.types.TypeRegistry;
+import compiler.types.TypedAst.TypedProgram;
+import compiler.types.Typer;
+import compiler.types.Typer.TyperPhaseMetrics;
+import haxe.io.Bytes;
 
 /** Public alias for a host-native declaration accepted by the compiler. */
 typedef NativeFunction = NativeDefinition;
@@ -454,19 +454,16 @@ class Compiler {
 	var heldSources = new haxe.ds.ObjectMap<SourceFile, Bool>();
 	/** The input revision (`BuildInputs`) the cached result was built at. */
 	var cachedCompileRevision = -1;
-	@:allow(cli.diagnostics.CompilerMemoryCensus)
 	var cachedCompileEntry:Null<String>;
 	var cachedCompileSettings = "";
-	@:allow(cli.diagnostics.CompilerMemoryCensus)
-	@:allow(cli.diagnostics.CompilerMemoryLog)
-	var cachedCompileResult:Null<CompileResult>;
+	public var cachedCompileResult(default, null):Null<CompileResult>;
 
 	/** Whether the store this compiler was made with was loaded: one of another identity or version is not (`QueryDatabase.load`). */
 	public var storeLoaded(default, null) = false;
 
 	/** A compiler starts with the compiler intrinsics: lowering emits them and std calls them by name. */
 	/**
-	 * A compiler of the standard library at `stdlib`: the SDK's (`build.Sdk.stdlib`), or the checkout's for its tools
+	 * A compiler of the standard library at `stdlib`: the SDK's (`project.Sdk.stdlib`), or the checkout's for its tools
 	 * and tests. Every program has it, since the built-in types' methods are declared there (ADR 0020). With `stored`, its query
 	 * database starts from that store (ADR 0025), loaded before anything is set or computed, and `storeLoaded` says whether it was.
 	 */
@@ -1308,6 +1305,12 @@ class Compiler {
 	/** Retraction snapshots currently retained by publication history (`SessionMemoryReport`). */
 	public function publicationSnapshots():Array<SessionState>
 		return publication.snapshots();
+
+	/** Forgets the cached result, so that only its other owners keep it. */
+	public function dropCachedResult():Void {
+		cachedCompileResult = null;
+		cachedCompileEntry = null;
+	}
 
 	/** Estimated bytes retained by `cachedCompileResult`'s serialized sections, or 0 when none is cached. */
 	public function cachedResultBytes():Int {

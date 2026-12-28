@@ -1,11 +1,9 @@
 package cli;
 
 import build.ProjectBuild;
-import build.Target;
 import build.WorkspaceManifest;
 import build.execution.AtomicFile;
 import build.execution.CompilerClient;
-import build.execution.Directories;
 import build.provider.FfiProvider;
 import cli.CliBuildOptions.BuildOptions;
 import compiler.core.InternalError;
@@ -13,6 +11,9 @@ import compiler.core.UsageError;
 import compiler.driver.CompilerBatch;
 import compiler.driver.Verbosity;
 import haxe.io.Path;
+import platform.BuildOutput;
+import platform.Target;
+import portable.io.Directories;
 import portable.io.FileTree;
 import project.PackageManifest;
 import project.ResolvedPackage;
@@ -100,7 +101,7 @@ class CliWorkspaceDoc {
 			throw new UsageError('Option "--standard-library" describes the standard library alone: it takes no "--output-dir"');
 		if (options.selfHosted)
 			throw new UsageError('Option "--self-hosted" describes one project at a time: it takes no "--output-dir"');
-		build.BuildOutput.color = options.style.color;
+		BuildOutput.color = options.style.color;
 		var packages = new DocPackages(options, Cli.resolvePath(outputDirectory, Cli.invokedFrom));
 		if (workspacePath != null)
 			packages.addWorkspace(WorkspaceManifest.load(Cli.resolvePath(workspacePath, Sys.getCwd())));
@@ -116,10 +117,10 @@ class CliWorkspaceDoc {
 			throw new UsageError("No package with Haxe sources to describe");
 		var started = Sys.time(), minimal = !options.quiet && options.verbosity.atLeast(Verbosity.Minimal);
 		if (minimal)
-			build.BuildOutput.line('Describing ${packages.length} packages\u2026');
+			BuildOutput.line('Describing ${packages.length} packages\u2026');
 		FfiProvider.syncProjectsAudits([for (described in packages) described.project],
 			options.frozenFfi || FfiProvider.isCiEnvironment(),
-			args -> Cli.runCompilerRole("ffi-audit", "compiler.ffi.AuditMain", args), Cli.displayPath,
+			args -> Cli.runCompilerRole("ffi-audit", "cli.ffi.AuditMain", args), Cli.displayPath,
 			options.quiet);
 		var work = Path.join([
 			ProjectBuild.outputDirectory(packages[0].project, false),
@@ -134,7 +135,7 @@ class CliWorkspaceDoc {
 		FileTree.remove(work);
 		if (minimal && status == 0) {
 			var tenths = Math.round((Sys.time() - started) * 10);
-			build.BuildOutput.line('Described ${packages.length} packages in ${Std.int(tenths / 10)}.${tenths % 10} s');
+			BuildOutput.line('Described ${packages.length} packages in ${Std.int(tenths / 10)}.${tenths % 10} s');
 		}
 		return status;
 	}
@@ -182,17 +183,16 @@ class CliWorkspaceDoc {
 					status = Std.parseInt(statuses[position]) ?? 1,
 					output = FileSystem.exists(request.log) ? StringTools.rtrim(File.getContent(request.log)) : "";
 				if (output != "")
-					build.BuildOutput.error(output);
+					BuildOutput.error(output);
 				if (status != 0) {
 					failed.push(request.described.name);
 					worst = status;
 				} else if (minimal)
-					build.BuildOutput.line('  ${request.described.name}  ${Cli.displayPath(request.described.output)}');
+					BuildOutput.line('  ${request.described.name}  ${Cli.displayPath(request.described.output)}');
 			}
 		}
 		if (failed.length > 0)
-			build.BuildOutput
-				.error('haxeon doc: ${failed.length} of ${packages.length} packages failed: ${failed.join(", ")}');
+			BuildOutput.error('haxeon doc: ${failed.length} of ${packages.length} packages failed: ${failed.join(", ")}');
 		return worst;
 	}
 }

@@ -1,6 +1,5 @@
 package cli;
 
-import build.Target;
 import compiler.backend.BackendTargets;
 import compiler.core.Source.SourceFile;
 import compiler.core.UsageError;
@@ -11,6 +10,7 @@ import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import haxe.io.Path;
+import platform.Target;
 import project.ResolvedProject;
 import sys.FileSystem;
 import sys.io.File;

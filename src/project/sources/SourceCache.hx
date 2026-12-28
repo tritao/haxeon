@@ -1,11 +1,12 @@
 package project.sources;
 
 import haxe.io.Path;
+import platform.UserCache;
 
 /** Locations for immutable dependency sources, intentionally separate from build outputs. */
 class SourceCache {
 	public static function root():String
-		return build.UserCache.directory("sources", "HAXEON_SOURCE_CACHE");
+		return UserCache.directory("sources", "HAXEON_SOURCE_CACHE");
 
 	public static function gitRoot():String
 		return Path.join([root(), "git"]);

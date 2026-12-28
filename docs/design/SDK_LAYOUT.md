@@ -113,7 +113,7 @@ The VM's directory is fixed, `out/sdk/bin` in a checkout and `bin` in a release:
    `haxeon-release.txt` (a release is an SDK without `source`). Announced to the other sessions: each worktree rebuilds
    once. The VM's static archives (`libhl.a`, the profiler hooks) are in `lib/<target>`; `HAXEON_HASHLINK_DIR` and
    `HL_GC_TEST_LIBRARY_DIR` are gone. The launcher sets `HAXEON_SDK` alone: Haxeon's home is the SDK, everywhere.
-   `build.Sdk` is the one place that knows the layout: the manifest's `source` (`requireSource` for what needs a
+   `project.Sdk` is the one place that knows the layout: the manifest's `source` (`requireSource` for what needs a
    checkout: `haxeon dev`, the pinned Haxe, the compiler's sources, the live host), its `[roots]` (`stdlib`,
    `templates`, `registryRoot`), and the SDK's own directories (`cmakeDirectory`, `includeDirectory`). The compiler, the
    language server and the typed lint rules are given the standard library (`--stdlib=PATH`) instead of finding `stdlib` in

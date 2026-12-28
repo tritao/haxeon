@@ -272,7 +272,7 @@ The editor's own compiler, under `--no-server`, reports the same: its analyses o
 (`AnalysisRequest.describesDeclarations`), which kept the declarations of the text before, and their doc comments with them.
 
 Sixth step (2026-12-16): the editor's own compiler is given the workspace only when it answers. The language server keeps the
-workspace's sources and the open documents' text in `editor.lsp.EditorSources` and hands what changed to its `LanguageService`,
+workspace's sources and the open documents' text in `workspace.EditorSources` and hands what changed to its `LanguageService`,
 with the active configuration, right before that service answers (`LspProtocol.localService`): a request no session serves (a
 file outside the session's program, a session that is gone, a link older than the manifest, `--no-server`). The session gets the
 files and overlays from `EditorSources` alone, so while a session serves every request the editor's compiler loads, parses and

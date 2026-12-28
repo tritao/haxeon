@@ -2,6 +2,7 @@ package build.execution;
 
 import build.execution.ActionResult.ExecutionResult;
 import compiler.core.InternalError;
+import platform.ProcessRunner;
 
 /** Replaceable execution boundary; build semantics stop at ExecutionPlan. */
 interface ExecutionBackend {

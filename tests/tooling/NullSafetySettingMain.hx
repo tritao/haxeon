@@ -4,7 +4,6 @@ import build.BuildPlanner;
 import build.LoweringContext;
 import build.NativeArtifactDemand.NativeArtifactDemand;
 import build.PlanLowerer;
-import build.TargetLayout;
 import build.execution.ExecutionPlan;
 import cli.HaxeArguments;
 import compiler.CompileOptions;
@@ -14,15 +13,17 @@ import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import compiler.service.LanguageService;
-import editor.lsp.EditorSources;
-import editor.lsp.ProjectWorkspace;
 import haxe.io.Path;
+import platform.TargetLayout;
 import portable.io.FileTree;
 import project.CompilerInputs;
 import project.PackageManifest;
 import project.ProjectDiscovery;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
+import workspace.EditorSources;
+import workspace.ProjectWorkspace;
 
 /**
  * A project's `nullSafety` setting: read from haxeon.toml and haxeon.json, made into rules on each package's own paths, passed to
@@ -102,7 +103,7 @@ class NullSafetySettingMain {
 				new LoweringContext(environment, {
 					project: project,
 					output: output,
-					compilerHome: build.Sdk.current(),
+					compilerHome: Sdk.current(),
 					selfHosted: selfHosted
 				}));
 			for (action in plan.actions)
@@ -161,7 +162,7 @@ class NullSafetySettingMain {
 				new LoweringContext(environment, {
 					project: project,
 					output: layout.hashLinkModulePath("main"),
-					compilerHome: build.Sdk.current(),
+					compilerHome: Sdk.current(),
 					selfHosted: false
 				})),
 			unit:Null<Array<String>> = null;
@@ -215,7 +216,7 @@ class NullSafetySettingMain {
 				new LoweringContext(environment, {
 					project: project,
 					output: layout.hashLinkModulePath("main"),
-					compilerHome: build.Sdk.current(),
+					compilerHome: Sdk.current(),
 					selfHosted: false
 				})),
 			unit:Null<Array<String>> = null,

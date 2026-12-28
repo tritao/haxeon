@@ -1,6 +1,7 @@
 package build;
 
 import compiler.core.InternalError;
+import platform.Target;
 import project.PackageManifest.NativeManifest;
 import project.ResolvedProject;
 

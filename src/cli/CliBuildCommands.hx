@@ -1,26 +1,20 @@
 package cli;
 
 import build.AotCompiler;
-import build.BuildOutput;
 import build.BuildScope;
 import build.BuildSession;
 import build.HashLinkPath;
+import build.LiveEntryPoints;
 import build.NativeTargetSupport;
 import build.ProjectBuild;
-import build.Sdk;
-import build.Target;
-import build.provider.FfiProvider;
-import build.execution.OutputCapture;
-import build.execution.ProcessRunner;
-import build.execution.ProcessStatus;
 import build.native.ConsoleProgram;
 import build.native.HostCommand;
 import build.native.ToolchainCheck;
+import build.provider.FfiProvider;
 import cli.CliBuildOptions.BuildCommand;
 import cli.CliBuildOptions.BuildOptions;
 import cli.HaxeArguments.HaxeCompilation;
 import cli.live.AndroidWatch;
-import cli.live.LiveEntryPoints;
 import cli.live.LiveHostBuild;
 import cli.live.WatchRun;
 import cli.live.WatchRun.WatchChange;
@@ -31,10 +25,17 @@ import compiler.driver.Verbosity;
 import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.Path;
+import platform.BuildOutput;
+import platform.OutputCapture;
+import platform.ProcessRunner;
+import platform.ProcessStatus;
+import platform.Target;
 import portable.ContentDigest;
+import portable.io.Directories;
 import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.ResolvedProject;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -180,7 +181,7 @@ class CliBuildCommands {
 			targetInfo = requestedTarget == null ? Target.parse(target) : requestedTarget;
 		if (!options.plan && program == null)
 			FfiProvider.syncProjectAudits(project, options.frozenFfi || FfiProvider.isCiEnvironment(),
-				args -> Cli.runCompilerRole("ffi-audit", "compiler.ffi.AuditMain", args), Cli.displayPath,
+				args -> Cli.runCompilerRole("ffi-audit", "cli.ffi.AuditMain", args), Cli.displayPath,
 				options.quiet);
 		if (command == Check || command == Doc) {
 			if (options.debugPort != null || options.diagnosticsPort != null || options.launchPlan != null)
@@ -374,7 +375,7 @@ class CliBuildCommands {
 					options.quiet);
 			var publishTo = program == null ? null : program.publishTo;
 			if (buildStatus == 0 && publishTo != null && !options.plan) {
-				Cli.ensureDirectory(Path.directory(publishTo));
+				Directories.ensure(Path.directory(publishTo));
 				File.copy(output, publishTo);
 			}
 			reportBuilt(options, executable != null ? executable : publishTo == null ? output : publishTo, buildStatus,

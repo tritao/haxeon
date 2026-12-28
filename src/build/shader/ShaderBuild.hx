@@ -1,13 +1,13 @@
 package build.shader;
 
 import build.execution.AtomicFile;
-import build.execution.Directories;
-import build.execution.ProcessRunner;
 import compiler.core.DiagnosticCode;
 import compiler.core.UsageError;
 import haxe.Json;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
+import platform.ProcessRunner;
+import portable.io.Directories;
 import project.ManifestSchema.ManifestObject;
 import sys.FileSystem;
 import sys.io.File;

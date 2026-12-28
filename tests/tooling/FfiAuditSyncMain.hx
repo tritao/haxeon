@@ -1,9 +1,9 @@
 import build.FfiAuditSync;
 import build.provider.FfiProvider;
 import cli.FfiSyncCommand;
+import cli.ffi.AuditMain;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
-import compiler.ffi.AuditMain;
 import compiler.ffi.hxi.HxiParser;
 import haxe.Exception;
 import haxe.io.Path;

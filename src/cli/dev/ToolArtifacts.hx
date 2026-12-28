@@ -2,14 +2,15 @@ package cli.dev;
 
 import build.CompilerSources;
 import build.HashLinkPath;
-import build.Sdk;
-import build.execution.ProcessRunner;
-import build.execution.ProcessStatus;
 import compiler.core.InternalError;
 import haxe.io.Bytes;
 import haxe.io.Path;
+import platform.ProcessRunner;
+import platform.ProcessStatus;
 import portable.ContentDigest;
+import portable.io.Directories;
 import portable.io.FileTree;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -50,7 +51,7 @@ class ToolArtifacts {
 	 * own bytecode. scripts/check-self-hosting.hx reaches its fixed point in the same mode, so what the bootstrap is built with is
 	 * what the compiler compiling itself tests.
 	 */
-	public static inline final BUILD_MODE = "release";
+	public static inline final BUILD_MODE = CompilerSources.TOOL_BUILD_MODE;
 
 	static inline final KEEP_PER_MAIN = 3;
 	static inline final PRUNE_AGE_SECONDS = 3600.0;
@@ -176,7 +177,7 @@ class ToolArtifacts {
 				'--stdlib=${absolutePath("stdlib")}',
 				'--output=$built'
 			];
-		ensureDirectory(work);
+		Directories.ensure(work);
 		for (root in commonClassPaths().concat(request.classPaths))
 			arguments.push('--root=${absolutePath(root)}');
 		var stdlibCompat = absolutePath("stdlib/compat");
@@ -301,17 +302,6 @@ class ToolArtifacts {
 
 	static function compareNames(a:String, b:String):Int
 		return a < b ? -1 : a > b ? 1 : 0;
-
-	static function ensureDirectory(path:String):Void {
-		if (FileSystem.exists(path))
-			return;
-		ensureDirectory(Path.directory(path));
-		try
-			FileSystem.createDirectory(path)
-		catch (_:haxe.Exception)
-			if (!FileSystem.exists(path))
-			throw new InternalError('Could not create $path');
-	}
 
 	static function removeQuietly(path:String):Void {
 		try

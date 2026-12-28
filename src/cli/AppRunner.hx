@@ -1,16 +1,16 @@
 package cli;
 
 import build.ProjectBuild;
-import build.Sdk;
-import build.Target;
-import build.execution.ProcessRunner;
 import build.native.CMakeInvocation;
 import build.native.MsvcEnvironment;
 import build.native.NativeCMakeProvider;
 import compiler.core.UsageError;
 import haxe.io.Path;
+import platform.ProcessRunner;
+import platform.Target;
 import project.PackageManifest.AppManifest;
 import project.ResolvedProject;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
 

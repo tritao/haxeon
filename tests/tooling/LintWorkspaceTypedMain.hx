@@ -1,8 +1,8 @@
-import build.Target;
 import cli.TestEntry;
-import cli.lint.LintCommand;
-import cli.lint.TypedLint;
 import haxe.io.Path;
+import lint.LintCommand;
+import lint.TypedLint;
+import platform.Target;
 import project.ProjectDiscovery;
 import sys.FileSystem;
 import sys.io.File;

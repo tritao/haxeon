@@ -2,13 +2,14 @@ package build.native;
 
 import build.Artifact;
 import build.LoweringContext;
-import build.Target;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import compiler.core.InternalError;
 import haxe.io.Path;
+import platform.Target;
 import project.ResolvedPackage;
 import project.ResolvedProject;
+import project.Sdk;
 
 /**
  * A console program's release build: the executable compiled ahead of time with the libraries of its native packages beside

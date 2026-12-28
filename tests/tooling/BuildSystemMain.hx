@@ -10,7 +10,6 @@ import build.Artifact;
 import build.ArtifactId;
 import build.BuildEnvironment;
 import build.BuildEnvironment.BuildProfile;
-import build.BuildEnvironment.ToolchainInfo;
 import build.BuildIntent;
 import build.BuildPlan;
 import build.BuildPlanner;
@@ -19,8 +18,6 @@ import build.LoweringContext;
 import build.NativeArtifactDemand.NativeArtifactDemand;
 import build.PlanLowerer;
 import build.ProjectBuild;
-import build.Target;
-import build.TargetLayout;
 import build.WorkspaceBuild;
 import build.WorkspaceBuild.LoweredWorkspace;
 import build.WorkspaceBuild.LoweredWorkspaceProject;
@@ -39,8 +36,6 @@ import build.execution.ExecutionBackend.ExecutionBackendFactory;
 import build.execution.ExecutionPlan;
 import build.execution.Executor;
 import build.execution.JobServer;
-import build.execution.OutputCapture;
-import build.execution.ProcessRunner;
 import build.native.CMakeInvocation;
 import build.native.NativeCMakeProvider;
 import build.native.NativeCache;
@@ -55,6 +50,14 @@ import compiler.driver.CompilerServerResponses;
 import haxe.Json;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
+import lint.LintCommand;
+import platform.BuildOutput;
+import platform.OutputCapture;
+import platform.ProcessRunner;
+import platform.Target;
+import platform.TargetLayout;
+import platform.ToolchainInfo;
+import portable.io.Directories;
 import portable.io.FileTree;
 import portable.io.PublishedFile;
 import project.CompilerInputs;
@@ -65,6 +68,7 @@ import project.PackageManifest;
 import project.PackageManifest.InstrumentManifest;
 import project.PackageResolver;
 import project.ProjectDiscovery;
+import project.Sdk;
 import project.sources.HaxelibSourceAcquirer;
 import project.sources.PackageSourceCodec;
 import project.sources.PackageSourceTools;
@@ -347,13 +351,13 @@ class BuildSystemMain {
 		var widgetPath = Path.join([lib, "src/Widget.hx"]),
 			appMainPath = Path.join([app, "src/Main.hx"]),
 			unusedPath = Path.join([app, "src/UnusedCheck.hx"]);
-		expect(cli.lint.LintCommand.run([widgetPath]) == 0,
+		expect(LintCommand.run([widgetPath]) == 0,
 			"lint must accept used rootPackage import acme.ui.layout.Box");
-		expect(cli.lint.LintCommand.run([appMainPath]) == 0,
+		expect(LintCommand.run([appMainPath]) == 0,
 			"lint must accept used dependency rootPackage import acme.ui.Widget");
 		File.saveContent(unusedPath,
 			"package demo.app;\n\nimport acme.ui.layout.Box;\n\nclass UnusedCheck {\n\tpublic static final x = 1;\n}\n");
-		expect(cli.lint.LintCommand.run([unusedPath]) == 1,
+		expect(LintCommand.run([unusedPath]) == 1,
 			"lint must detect unused import resolved through rootPackage");
 
 		FileTree.remove(root);
@@ -377,7 +381,7 @@ class BuildSystemMain {
 					artifact = new Artifact(new ArtifactId("aggregate", ArtifactKind.NativeSharedLibrary, target)),
 					lowered = build.native.NativeCMakeProvider.lowerPackage(project.rootPackage, [artifact], context),
 					action = lowered.actions[1],
-					prefix = target.os == build.Target.TargetOs.Windows ? "" : "lib";
+					prefix = target.os == TargetOs.Windows ? "" : "lib";
 				expect(action.outputs.length == 2, "aggregate must declare both library outputs");
 				for (name in ["alpha", "beta"])
 					expect([
@@ -1245,7 +1249,7 @@ class BuildSystemMain {
 				expect(Sys.command("ln", ["-s", target, Path.join([root, link])]) == 0, 'cannot link $link');
 			expected = expected.concat(["file-link:false", "broken-link:false", "directory-link:true"]);
 		}
-		var found = [for (entry in build.execution.Directories.entries(root)) entry.name + ":" + entry.isDirectory];
+		var found = [for (entry in Directories.entries(root)) entry.name + ":" + entry.isDirectory];
 		found.sort(Reflect.compare);
 		expected.sort(Reflect.compare);
 		expect(found.join(" ") == expected.join(" "), 'a listing tells directories, and links to them: $found');
@@ -1353,7 +1357,7 @@ class BuildSystemMain {
 			source = Path.join([root, "compiler"]),
 			home = Path.join([root, "home"]);
 		FileSystem.createDirectory(Path.join([home, "stdlib"]));
-		File.saveContent(Path.join([home, build.Sdk.MANIFEST]), '[roots]\nstdlib = "stdlib"\n');
+		File.saveContent(Path.join([home, Sdk.MANIFEST]), '[roots]\nstdlib = "stdlib"\n');
 		FileSystem.createDirectory(source);
 		File.saveContent(Path.join([source, "A.hx"]), "class A {}
 ");
@@ -1608,7 +1612,7 @@ class BuildSystemMain {
 		OutputCapture.begin(line -> lines.push(line));
 		OutputCapture.record("src/A.hx:4:2: E1005: Missing return\r\nsecond ");
 		OutputCapture.record("half\n");
-		build.BuildOutput.line("compiler: 12 ms");
+		BuildOutput.line("compiler: 12 ms");
 		OutputCapture.record("unterminated");
 		OutputCapture.end();
 		OutputCapture.record("not captured\n");
@@ -2210,7 +2214,7 @@ class BuildSystemMain {
 	 **/
 	static function testSeededTreeSkipsDetection():Void {
 		if (Sys.systemName() != "Windows" || !cmakeAvailable()
-			|| !build.native.MsvcEnvironment.ensure(build.Target.TargetArch.X64))
+			|| !build.native.MsvcEnvironment.ensure(TargetArch.X64))
 			return;
 		var ninja = NativeCMakeProvider.ninjaExecutable(sdk());
 		if (ProcessRunner.capture(ninja, ["--version"]).status != 0)
@@ -2457,7 +2461,7 @@ class BuildSystemMain {
 		var probes = [for (action in execution.actions) if (StringTools.startsWith(action.id.key(),
 			"native-cmake-toolchain:")) action];
 		// Shared MSVC trees with Ninja have a probe; elsewhere there is none.
-		var probed = Sys.systemName() == "Windows" && build.native.MsvcEnvironment.ensure(build.Target.TargetArch.X64)
+		var probed = Sys.systemName() == "Windows" && build.native.MsvcEnvironment.ensure(TargetArch.X64)
 			&& ProcessRunner.capture(NativeCMakeProvider.ninjaExecutable(sdk()), ["--version"]).status == 0;
 		expect(probes.length == (probed ? 1 : 0),
 			'every package lowers the toolchain probe; the plan keeps one: ${probes.length}');
@@ -2492,7 +2496,7 @@ class BuildSystemMain {
 	/** The checkout's copy of a script in `cmake/`, the one under test, rather than an SDK's copy of it. */
 	static function checkoutScript(name:String):String {
 		var checkout = Path.join([Sys.getCwd(), "cmake", name]);
-		return FileSystem.exists(checkout) ? checkout : Path.join([build.Sdk.cmakeDirectory(sdk()), name]);
+		return FileSystem.exists(checkout) ? checkout : Path.join([Sdk.cmakeDirectory(sdk()), name]);
 	}
 
 	static function cmakeAvailable():Bool

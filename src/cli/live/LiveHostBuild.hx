@@ -2,8 +2,8 @@ package cli.live;
 
 import build.AotCompiler;
 import build.BuildSession;
+import build.LiveEntryPoints;
 import build.ProjectBuild;
-import build.Sdk;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.driver.ReportStyle;
@@ -15,6 +15,7 @@ import project.CompilerInputs;
 import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.ResolvedProject;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
 

@@ -9,6 +9,7 @@ import build.execution.ExecutionAction.ActionKind;
 import compiler.core.InternalError;
 import haxe.io.Path;
 import project.ResolvedPackage;
+import project.Sdk;
 
 /** Lowers C sources to object files and only the native library artifacts in the plan. */
 class NativeSourcesProvider {
@@ -23,7 +24,7 @@ class NativeSourcesProvider {
 			layout = context.layout,
 			toolchain = new NativeToolchain(environment, context.compilerHome),
 			// The runtime's headers as the SDK installs them, in a release as in a checkout.
-			includeDirs = library.includeDirs.concat([build.Sdk.includeDirectory(context.compilerHome)]),
+			includeDirs = library.includeDirs.concat([Sdk.includeDirectory(context.compilerHome)]),
 			actions:Array<ExecutionAction> = [],
 			artifactActions:Map<String, Array<ActionId>> = [],
 			objectPaths:Map<String, String> = [];

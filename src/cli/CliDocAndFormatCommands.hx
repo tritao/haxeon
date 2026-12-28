@@ -2,17 +2,19 @@ package cli;
 
 import build.NativeTargetSupport;
 import build.ProjectBuild;
-import build.Target;
 import cli.CliBuildOptions.BuildOptions;
-import cli.lint.LintCommand;
 import compiler.core.UsageError;
 import compiler.formatter.Formatter;
 import compiler.formatter.ProjectFormat;
 import haxe.io.Path;
+import lint.LintCommand;
+import platform.Target;
 import project.PackageManifest;
 import project.ResolvedProject;
 import std.document.Document;
 import sys.io.File;
+import workspace.SourceFiles;
+import workspace.WorkspaceFiles;
 
 /** What formatting a file gave: its text, or why it was left as it is. */
 private enum FormatOutcome {

@@ -1,5 +1,6 @@
 package editor.lsp;
 
+import workspace.ProjectWorkspace;
 #if haxeon
 import compiler.core.CancellationToken;
 import compiler.core.Paths;
@@ -22,6 +23,7 @@ import std.schema.HxonAssist.HxonScanPart;
 import std.schema.Schema;
 import sys.FileSystem;
 import sys.io.File;
+import workspace.FileUri;
 
 /** A `.hxon` file as the editor sees it: an open document's text, else the disk's. */
 private typedef HxonFile = {

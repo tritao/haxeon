@@ -1,10 +1,10 @@
-import cli.lint.LintCommand;
-import cli.lint.TypedLint;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import haxe.io.Path;
+import lint.LintCommand;
+import lint.TypedLint;
 import sys.FileSystem;
 import sys.io.File;
 

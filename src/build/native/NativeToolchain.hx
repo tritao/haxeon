@@ -1,8 +1,9 @@
 package build.native;
 
 import build.BuildEnvironment;
-import build.Target.TargetAbi;
-import build.Target.TargetOs;
+import platform.Target.TargetAbi;
+import platform.Target.TargetArch;
+import platform.Target.TargetOs;
 
 /** Small host-only command selector for compiling and linking native C. */
 class NativeToolchain {
@@ -32,7 +33,7 @@ class NativeToolchain {
 	function msvcX64():Bool {
 		var target = environment.target;
 		return target.os == TargetOs.Windows && target.abi == TargetAbi.Msvc
-			&& target.arch == build.Target.TargetArch.X64;
+			&& target.arch == TargetArch.X64;
 	}
 
 	/**
@@ -142,7 +143,7 @@ class NativeToolchain {
 					arguments.push("-fPIC");
 				// The sampling profiler walks native stacks along frame pointers (see cmake/haxeon-frame-pointers.cmake).
 				arguments.push("-fno-omit-frame-pointer");
-				if (environment.target.arch == build.Target.TargetArch.X64)
+				if (environment.target.arch == TargetArch.X64)
 					arguments.push("-mno-omit-leaf-frame-pointer");
 				if (instrumentRoot != null && instruments(source, instrumentRoot))
 					arguments = arguments.concat(instrumentFlags());

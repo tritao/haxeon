@@ -1,10 +1,13 @@
 package build.native;
 
 import build.BuildEnvironment;
-import build.TargetLayout;
 import compiler.core.TextDigest;
 import haxe.io.Path;
+import platform.ProcessRunner;
+import platform.TargetLayout;
+import platform.UserCache;
 import project.ResolvedPackage;
+import project.Sdk;
 import sys.FileSystem;
 
 /**
@@ -49,12 +52,12 @@ class NativeCache {
 		if (environment.instrument != null || configured == "off" || configured == "0" || !cmakeAtLeast())
 			return null;
 		scriptHome = home;
-		var source = build.Sdk.source(home);
+		var source = Sdk.source(home);
 		return canonical(configured != null && configured != "" ? configured : source != null ? Path.join([
 			source,
 			"out",
 			"native-cache"
-		]) : build.UserCache.directory("native"));
+		]) : UserCache.directory("native"));
 	}
 
 	/**
@@ -73,7 +76,7 @@ class NativeCache {
 			var output = HostCommand.text("cmake", [
 				"-DP=" + normalized,
 				"-P",
-				Path.join([build.Sdk.cmakeDirectory(home), "haxeon-real-path.cmake"])
+				Path.join([Sdk.cmakeDirectory(home), "haxeon-real-path.cmake"])
 			]);
 			if (output != null && output != "")
 				real = Path.normalize(output);
@@ -106,7 +109,7 @@ class NativeCache {
 		var output = HostCommand.text("cmake", [
 			"-DPATHS=" + pending.join(";"),
 			"-P",
-			Path.join([build.Sdk.cmakeDirectory(home), "haxeon-real-path.cmake"])
+			Path.join([Sdk.cmakeDirectory(home), "haxeon-real-path.cmake"])
 		]);
 		if (output == null)
 			return;
@@ -153,7 +156,7 @@ class NativeCache {
 	static function toolchainEnvironment():Array<String>
 		return [
 			for (name in toolchainEnvVars)
-				name + "=" + Std.string(build.execution.ProcessRunner.environmentValue(name))
+				name + "=" + Std.string(ProcessRunner.environmentValue(name))
 		];
 
 	/**
@@ -218,7 +221,7 @@ class NativeCache {
 				"-DPROBE_MARK=" + marker,
 				"-DFORGET_PROBE=" + (cmakeVersion == null ? "" : cmakeVersion),
 				"-P",
-				Path.join([build.Sdk.cmakeDirectory(home), "haxeon-locked.cmake"])
+				Path.join([Sdk.cmakeDirectory(home), "haxeon-locked.cmake"])
 			]);
 			if (ran != null)
 				return;

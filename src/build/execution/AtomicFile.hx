@@ -2,6 +2,7 @@ package build.execution;
 
 import haxe.io.Bytes;
 import haxe.io.Path;
+import portable.io.Directories;
 import sys.FileSystem;
 #if !haxeon
 import sys.io.File;

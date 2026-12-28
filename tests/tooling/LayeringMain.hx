@@ -1,4 +1,7 @@
 import haxe.io.Path;
+import lint.LayeringLint;
+import lint.LintCommand;
+import lint.NoCompatLint;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
@@ -89,7 +92,7 @@ class LayeringMain {
 			write(root, "workspace.json",
 				'{"version":1,"projects":[{"path":"core/a/haxeon.toml"}],"layering":{$policy}}');
 			return [
-				for (line in cli.lint.LayeringLint.check(workspace, workspace))
+				for (line in LayeringLint.check(workspace, workspace))
 					line.substr(line.indexOf("haxeon.toml:") + "haxeon.toml:0: ".length)
 			];
 		}
@@ -181,13 +184,13 @@ class LayeringMain {
 
 		// Clean pass with standalone [layering.forbid] (no layers) and unmatched preemptive target globs.
 		var cleanWs = makeWorkspace("clean", forbidPolicy, false);
-		var cleanFound = cli.lint.LayeringLint.check(cleanWs, cleanWs);
+		var cleanFound = LayeringLint.check(cleanWs, cleanWs);
 		if (cleanFound.length != 0)
 			throw 'forbid clean: expected none, got ${cleanFound.join("\n")}';
 
 		// Violations on both application (name glob) and library (path glob + **).
 		var badWs = makeWorkspace("bad", forbidPolicy, true);
-		var badFound = cli.lint.LayeringLint.check(badWs, badWs);
+		var badFound = LayeringLint.check(badWs, badWs);
 		var expectedFragments = [
 			'app depends on humankit-sim, forbidden by [layering.forbid] "app" -> "humankit*"',
 			'engine depends on arm-ctrl, forbidden by [layering.forbid] "core/*" -> "machines/**"',
@@ -201,7 +204,7 @@ class LayeringMain {
 
 		// Transitive import into a rootPackage-scoped forbidden dependency from an application unit.
 		var importWs = makeWorkspace("scoped-import", forbidPolicy, true, true);
-		var importFound = cli.lint.LayeringLint.check(importWs, importWs);
+		var importFound = LayeringLint.check(importWs, importWs);
 		if (!Lambda.exists(importFound,
 			line -> line.indexOf('app imports bimkit.Bim from bimkit, forbidden by [layering.forbid] "app" -> "bimkit"')
 			>= 0))
@@ -211,7 +214,7 @@ class LayeringMain {
 		var badPatternWs = makeWorkspace("bad-pattern", '[layering.forbid]\napp = ["human*kit"]\n', false);
 		var patternErr = "";
 		try
-			cli.lint.LayeringLint.check(badPatternWs, badPatternWs)
+			LayeringLint.check(badPatternWs, badPatternWs)
 		catch (e:compiler.core.InternalError)
 			patternErr = e.message;
 		if (patternErr.indexOf('may hold "*" only at its end') < 0)
@@ -352,16 +355,16 @@ class LayeringMain {
 			'version = 1\n\n[lint.allowUnusedDependencies]\napp = ["allowed-ws"]\n\n'
 			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		var ws = Path.join([root, "demo.workspace.toml"]);
-		var found = cli.lint.LayeringLint.checkUnusedDependenciesOnly(ws);
+		var found = LayeringLint.checkUnusedDependenciesOnly(ws);
 		if (found.length != 1 || found[0].indexOf('app declares dependency "unused-lib"') < 0)
 			throw 'unused-dependencies: expected only unused-lib finding, got:\n${found.join("\n")}';
 
 		// CLI wiring returns 1 on violation, rejects --fix and path filters.
-		if (cli.lint.LintCommand.run(["--only", "unused-dependencies", "--workspace", ws]) != 1)
+		if (LintCommand.run(["--only", "unused-dependencies", "--workspace", ws]) != 1)
 			throw "expected --only unused-dependencies to exit 1 when unused-lib is present";
 		var fixRejected = false;
 		try {
-			cli.lint.LintCommand.run(["--fix", "--only", "unused-dependencies", "--workspace", ws]);
+			LintCommand.run(["--fix", "--only", "unused-dependencies", "--workspace", ws]);
 		} catch (e:compiler.core.InternalError) {
 			fixRejected = e.message.indexOf("has no fix") >= 0;
 		}
@@ -369,7 +372,7 @@ class LayeringMain {
 			throw "expected --fix --only unused-dependencies to fail with 'has no fix'";
 		var pathRejected = false;
 		try {
-			cli.lint.LintCommand.run(["--only", "unused-dependencies", "--workspace", ws, root]);
+			LintCommand.run(["--only", "unused-dependencies", "--workspace", ws, root]);
 		} catch (_:compiler.core.UsageError) {
 			pathRejected = true;
 		}
@@ -381,7 +384,7 @@ class LayeringMain {
 			'version = 1\n\n[lint.allowUnusedDependencies]\napp = ["allowed-ws"]\n"app/" = ["unused-lib"]\n\n'
 			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		var cleanWs = Path.join([root, "clean.workspace.toml"]);
-		if (cli.lint.LintCommand.run(["--only", "unused-dependencies", "--workspace", cleanWs]) != 0)
+		if (LintCommand.run(["--only", "unused-dependencies", "--workspace", cleanWs]) != 0)
 			throw "expected --only unused-dependencies to exit 0 after allowlisting";
 
 		// Dependencies inside [lint] exclude directories (`./sub` and `vendor`) are not reported for their own unused
@@ -410,7 +413,7 @@ class LayeringMain {
 			'version = 1\n[lint]\nexclude = ["./sub", "vendor"]\n'
 			+ '[[projects]]\npath = "consumer/haxeon.toml"\nname = "consumer"\n');
 		var exWs = Path.join([exRoot, "ex.workspace.toml"]);
-		var exFound = cli.lint.LayeringLint.checkUnusedDependenciesOnly(exWs);
+		var exFound = LayeringLint.checkUnusedDependenciesOnly(exWs);
 		if (exFound.length != 2
 			|| exFound[0].indexOf('consumer declares dependency "vendor-dep"') < 0
 			|| exFound[1].indexOf('nested-sub declares dependency "leaf-unused"') < 0)
@@ -517,13 +520,13 @@ class LayeringMain {
 		var cleanRoot = fixture(base, "split-only-clean", POLICY);
 		write(cleanRoot, "bare.workspace.toml", 'version = 1\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		var bareWs = Path.join([cleanRoot, "bare.workspace.toml"]);
-		var foundClean = cli.lint.LayeringLint.checkSplitPackagesOnly(bareWs);
+		var foundClean = LayeringLint.checkSplitPackagesOnly(bareWs);
 		if (foundClean.length != 0)
 			throw 'split-packages clean: expected none, got ${foundClean.join("\n")}';
 
 		// Detects split package across two libraries (both directory-based and declared package header).
 		source(cleanRoot, "high", "low/Extra.hx", "package low;\n\nclass Extra {}\n");
-		var foundSplit = cli.lint.LayeringLint.checkSplitPackagesOnly(bareWs);
+		var foundSplit = LayeringLint.checkSplitPackagesOnly(bareWs);
 		if (foundSplit.length != 1 || foundSplit[0].indexOf("package low is split across") < 0)
 			throw 'split-packages violation: unexpected findings: ${foundSplit.join("\n")}';
 
@@ -532,7 +535,7 @@ class LayeringMain {
 		write(headerRoot, "bare.workspace.toml", 'version = 1\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		source(headerRoot, "high", "FlatExtra.hx", "/* comment */\npackage low;\n\nclass FlatExtra {}\n");
 		var headerFindings =
-			cli.lint.LayeringLint.checkSplitPackagesOnly(Path.join([headerRoot, "bare.workspace.toml"]));
+			LayeringLint.checkSplitPackagesOnly(Path.join([headerRoot, "bare.workspace.toml"]));
 		if (headerFindings.length != 1 || headerFindings[0].indexOf("package low is split across") < 0)
 			throw 'split-packages header violation: unexpected findings: ${headerFindings.join("\n")}';
 
@@ -540,7 +543,7 @@ class LayeringMain {
 		write(cleanRoot, "allowed.workspace.toml",
 			'version = 1\n[lint]\nallowSplitPackages = ["low"]\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		var foundAllowed =
-			cli.lint.LayeringLint.checkSplitPackagesOnly(Path.join([cleanRoot, "allowed.workspace.toml"]));
+			LayeringLint.checkSplitPackagesOnly(Path.join([cleanRoot, "allowed.workspace.toml"]));
 		if (foundAllowed.length != 0)
 			throw 'split-packages allowlist [lint]: expected none, got ${foundAllowed.join("\n")}';
 
@@ -548,7 +551,7 @@ class LayeringMain {
 			'version = 1\n$TOML_POLICY'
 			+ 'allowSplitPackages = ["low"]\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		var allowedLayeringWs = Path.join([cleanRoot, "allowed-layering.workspace.toml"]);
-		var foundAllowedLayering = cli.lint.LayeringLint.check(allowedLayeringWs, allowedLayeringWs);
+		var foundAllowedLayering = LayeringLint.check(allowedLayeringWs, allowedLayeringWs);
 		if (foundAllowedLayering.length != 0)
 			throw 'split-packages allowlist [layering]: expected none, got ${foundAllowedLayering.join("\n")}';
 
@@ -558,8 +561,8 @@ class LayeringMain {
 				'version = 1\n$TOML_POLICY$tables\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 			var path = Path.join([cleanRoot, "tables.workspace.toml"]);
 			for (found in [
-				cli.lint.LayeringLint.checkSplitPackagesOnly(path),
-				cli.lint.LayeringLint.check(path, path)
+				LayeringLint.checkSplitPackagesOnly(path),
+				LayeringLint.check(path, path)
 			])
 				if (found.length != splits)
 					throw 'split-packages with $tables: expected $splits findings, got ${found.join("\n")}';
@@ -605,7 +608,7 @@ class LayeringMain {
 			'version = 1\n[lint]\nexclude = ["./sub", "vendor"]\n'
 			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		var exSplitWs = Path.join([exSplitRoot, "ex.workspace.toml"]);
-		var exSplitFound = cli.lint.LayeringLint.checkSplitPackagesOnly(exSplitWs);
+		var exSplitFound = LayeringLint.checkSplitPackagesOnly(exSplitWs);
 		if (exSplitFound.length != 1 || exSplitFound[0].indexOf("package real is split across") < 0)
 			throw 'split-packages exclude: expected only real split, got:\n${exSplitFound.join("\n")}';
 		// Also verify full LayeringLint.check respects [lint] exclude for split-packages.
@@ -613,7 +616,7 @@ class LayeringMain {
 			'version = 1\n[layering]\nlayers = [["app"]]\n[lint]\nexclude = ["./sub", "vendor"]\n'
 			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		var exLayerWs = Path.join([exSplitRoot, "ex-layering.workspace.toml"]);
-		var exLayerFound = cli.lint.LayeringLint.check(exLayerWs, exLayerWs);
+		var exLayerFound = LayeringLint.check(exLayerWs, exLayerWs);
 		if (exLayerFound.length != 1 || exLayerFound[0].indexOf("package real is split across") < 0)
 			throw 'layering split-packages exclude: expected only real split, got:\n${exLayerFound.join("\n")}';
 	}
@@ -624,7 +627,7 @@ class LayeringMain {
 		write(root, "demo.workspace.toml",
 			'version = 1\n\n[lint]\nforbidCompat = ["haxe"]\nexclude = ["exosuit", "haxeon"]\n\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		// Clean workspace has zero findings.
-		var clean = cli.lint.NoCompatLint.check(ws);
+		var clean = NoCompatLint.check(ws);
 		if (clean.length != 0)
 			throw 'no-compat clean: expected none, got ${clean.join("\n")}';
 
@@ -632,14 +635,14 @@ class LayeringMain {
 		write(root, "vendor/legacy/haxeon.toml", 'version = 1\ncompat = ["haxe"]\n');
 		write(root, "exosuit/app/haxeon.toml", 'version = 1\ncompat = ["haxe"]\n');
 		write(root, "haxeon/pkg/haxeon.toml", 'version = 1\ncompat = ["haxe"]\n');
-		var afterExcluded = cli.lint.NoCompatLint.check(ws);
+		var afterExcluded = NoCompatLint.check(ws);
 		if (afterExcluded.length != 0)
 			throw 'no-compat excluded: expected none, got ${afterExcluded.join("\n")}';
 
 		// Variant TOML and legacy JSON manifests outside excluded dirs are caught with accurate line numbers.
 		write(root, "app/haxeon.live.toml", 'version = 1\nentry = "app.Main"\ncompat = ["haxe"]\n');
 		write(root, "examples/demo/haxeon.json", '{"version": 1,\n"compat": ["haxe"]}\n');
-		var offenders = cli.lint.NoCompatLint.check(ws);
+		var offenders = NoCompatLint.check(ws);
 		var expected = [
 			Path.join([root, "app/haxeon.live.toml"]) + ':3: manifest declares forbidden compat profile "haxe"',
 			Path.join([root, "examples/demo/haxeon.json"]) + ':2: manifest declares forbidden compat profile "haxe"'
@@ -651,7 +654,7 @@ class LayeringMain {
 		var defaultWs = Path.join([root, "default.workspace.toml"]);
 		write(root, "default.workspace.toml",
 			'version = 1\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
-		var defaultOffenders = cli.lint.NoCompatLint.check(defaultWs);
+		var defaultOffenders = NoCompatLint.check(defaultWs);
 		if (defaultOffenders.length < 2)
 			throw 'no-compat default: expected offenders, got ${defaultOffenders.join("\n")}';
 
@@ -659,14 +662,14 @@ class LayeringMain {
 		var allowWs = Path.join([root, "allow.workspace.toml"]);
 		write(root, "allow.workspace.toml",
 			'version = 1\n[lint]\nforbidCompat = []\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
-		if (cli.lint.NoCompatLint.check(allowWs).length != 0)
+		if (NoCompatLint.check(allowWs).length != 0)
 			throw "no-compat empty forbidCompat should report nothing";
 
 		// The same policy in `[lint.deny]`, with the manifests `[lint.allow]` lets keep a profile.
 		function tables(lint:String, expected:Int):Void {
 			write(root, "tables.workspace.toml",
 				'version = 1\n[lint]\nexclude = ["exosuit", "haxeon"]\n$lint\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
-			var found = cli.lint.NoCompatLint.check(Path.join([root, "tables.workspace.toml"]));
+			var found = NoCompatLint.check(Path.join([root, "tables.workspace.toml"]));
 			if (found.length != expected)
 				throw 'no-compat with $lint: expected $expected findings, got ${found.join("\n")}';
 		}
@@ -679,7 +682,7 @@ class LayeringMain {
 
 		// Malformed manifest is reported as unreadable.
 		write(root, "examples/broken/haxeon.toml", 'version = [unclosed\n');
-		var withBroken = cli.lint.NoCompatLint.check(ws);
+		var withBroken = NoCompatLint.check(ws);
 		if (!Lambda.exists(withBroken,
 			line -> line.indexOf("examples/broken/haxeon.toml:1: unreadable manifest:") >= 0))
 			throw 'no-compat broken manifest not reported: ${withBroken.join("\n")}';
@@ -690,16 +693,16 @@ class LayeringMain {
 		var ws = Path.join([root, "demo.workspace.toml"]);
 		write(root, "demo.workspace.toml",
 			'version = 1\n\n$TOML_POLICY\n[lint]\nforbidCompat = ["haxe"]\n\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
-		if (cli.lint.LintCommand.run(["--only", "layering,no-compat", "--workspace", ws]) != 0)
+		if (LintCommand.run(["--only", "layering,no-compat", "--workspace", ws]) != 0)
 			throw "combined clean layering,no-compat should exit 0";
-		if (cli.lint.LintCommand.run(["--only", "split-packages,no-compat", "--workspace", ws]) != 0)
+		if (LintCommand.run(["--only", "split-packages,no-compat", "--workspace", ws]) != 0)
 			throw "combined clean split-packages,no-compat should exit 0";
 		write(root, "app/haxeon.extra.toml", 'version = 1\ncompat = ["haxe"]\n');
-		if (cli.lint.LintCommand.run(["--only", "layering,no-compat", "--workspace", ws]) != 1)
+		if (LintCommand.run(["--only", "layering,no-compat", "--workspace", ws]) != 1)
 			throw "combined layering,no-compat with compat violation should exit 1";
 		var fixRejected = false;
 		try {
-			cli.lint.LintCommand.run(["--fix", "--only", "no-compat", "--workspace", ws]);
+			LintCommand.run(["--fix", "--only", "no-compat", "--workspace", ws]);
 		} catch (e:compiler.core.InternalError) {
 			fixRejected = e.message.indexOf("has no fix") >= 0;
 		}
@@ -707,14 +710,14 @@ class LayeringMain {
 			throw "expected --fix --only no-compat to fail with 'has no fix'";
 		// A rule that reads files runs beside it: the finding of either alone is the command's status.
 		var mixed = ["--only", "no-compat,shadowed-local", "--workspace", ws];
-		if (cli.lint.LintCommand.run(mixed) != 1)
+		if (LintCommand.run(mixed) != 1)
 			throw new haxe.Exception("expected no-compat,shadowed-local to exit 1 for the compat violation");
 		write(root, "app/haxeon.extra.toml", "version = 1\n");
-		if (cli.lint.LintCommand.run(mixed) != 0)
+		if (LintCommand.run(mixed) != 0)
 			throw new haxe.Exception("expected no-compat,shadowed-local to exit 0 on a clean workspace");
 		write(root, "app/src/Shadow.hx",
 			"function shadow():Int {\n\tfinal x = 1;\n\t{\n\t\tfinal x = 2;\n\t\ttrace(x);\n\t}\n\treturn x;\n}\n");
-		if (cli.lint.LintCommand.run(mixed) != 1)
+		if (LintCommand.run(mixed) != 1)
 			throw new haxe.Exception("expected no-compat,shadowed-local to exit 1 for the shadowed local");
 	}
 
@@ -726,10 +729,10 @@ class LayeringMain {
 		change(root);
 		var expanded = [for (line in expected) Path.join([root, StringTools.replace(line, "$" + "{root}", root)])];
 		var ws = Path.join([root, "demo.workspace.toml"]);
-		var foundEmbedded = cli.lint.LayeringLint.check(ws, ws);
+		var foundEmbedded = LayeringLint.check(ws, ws);
 		if (foundEmbedded.join("\n") != expanded.join("\n"))
 			throw 'layering TOML embedded, $name: expected\n${expanded.join("\n")}\nfound\n${foundEmbedded.join("\n")}';
-		var foundSeparate = cli.lint.LayeringLint.check(ws, Path.join([root, "policy.toml"]));
+		var foundSeparate = LayeringLint.check(ws, Path.join([root, "policy.toml"]));
 		if (foundSeparate.join("\n") != expanded.join("\n"))
 			throw 'layering TOML policy, $name: expected\n${expanded.join("\n")}\nfound\n${foundSeparate.join("\n")}';
 	}
@@ -738,7 +741,7 @@ class LayeringMain {
 		var root = fixture(base, name, POLICY);
 		change(root);
 		var expanded = [for (line in expected) Path.join([root, StringTools.replace(line, "$" + "{root}", root)])];
-		var found = cli.lint.LayeringLint.check(Path.join([root, "workspace.json"]),
+		var found = LayeringLint.check(Path.join([root, "workspace.json"]),
 			Path.join([root, "workspace.json"]));
 		if (found.join("\n") != expanded.join("\n"))
 			throw 'layering, $name: expected\n${expanded.join("\n")}\nfound\n${found.join("\n")}';
@@ -747,7 +750,7 @@ class LayeringMain {
 	static function expectError(base:String, name:String, policy:String, message:String):Void {
 		var root = fixture(base, name, policy), workspace = Path.join([root, "workspace.json"]);
 		var error = try {
-			cli.lint.LayeringLint.check(workspace, workspace);
+			LayeringLint.check(workspace, workspace);
 			null;
 		} catch (error:compiler.core.InternalError) error.message;
 		if (error == null || error.indexOf(message) < 0)

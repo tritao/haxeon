@@ -1,8 +1,8 @@
-import cli.lint.LayeringLint;
-import cli.lint.LintCommand;
-import cli.lint.ManifestPolicyLint;
-import cli.lint.NoCompatLint;
 import haxe.io.Path;
+import lint.LayeringLint;
+import lint.LintCommand;
+import lint.ManifestPolicyLint;
+import lint.NoCompatLint;
 import sys.FileSystem;
 import sys.io.File;
 

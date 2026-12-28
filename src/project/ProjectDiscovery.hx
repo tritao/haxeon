@@ -1,8 +1,8 @@
 package project;
 
-import build.Sdk;
-import build.Target;
 import haxe.io.Path;
+import platform.Target;
+import project.Sdk;
 import project.sources.PathSourceAcquirer;
 import project.sources.ProjectSourceAcquirer;
 import project.sources.SourceCache;

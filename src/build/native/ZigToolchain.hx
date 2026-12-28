@@ -1,8 +1,8 @@
 package build.native;
 
-import build.Sdk;
 import compiler.core.UsageError;
 import haxe.io.Path;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
 

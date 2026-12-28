@@ -1,16 +1,18 @@
 package build.provider;
 
 import build.FfiAuditSync;
-import build.Target;
-import build.Target.TargetAbi;
-import build.Target.TargetArch;
-import build.Target.TargetOs;
 import build.LoweringContext;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionKind;
 import compiler.core.InternalError;
 import haxe.io.Path;
+import platform.BuildOutput;
+import platform.Target;
+import platform.Target.TargetAbi;
+import platform.Target.TargetArch;
+import platform.Target.TargetOs;
+import portable.io.Directories;
 import project.FfiManifest.ResolvedFfiImport;
 import project.ResolvedPackage;
 import project.ResolvedProject;
@@ -81,8 +83,8 @@ class FfiProvider {
 				continue;
 			}
 			if (!quiet)
-				build.BuildOutput.line('haxeon: updating stale FFI interface $shown ($staleReason)...');
-			FfiAuditSync.ensureParentDirectory(outputPath);
+				BuildOutput.line('haxeon: updating stale FFI interface $shown ($staleReason)...');
+			Directories.ensure(Path.directory(outputPath));
 			var status = runAudit(FfiAuditSync.auditArguments(item, expectedHash));
 			if (status != 0)
 				throw new InternalError('FFI audit failed for ${display(audit.header)} -> $shown (exit $status)');

@@ -5,6 +5,7 @@ import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import haxe.io.Path;
+import platform.UserCache;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -87,11 +88,11 @@ class StoredBuildResultMain {
 			var defaultResult = CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkDir);
 			var defaultCache = cacheFlags(defaultResult);
 			expect(defaultCache.length == 1 && defaultCache[0] == "--build-cache="
-				+ build.UserCache.directory("queries"),
+				+ UserCache.directory("queries"),
 				"defaults to UserCache queries directory: " + defaultCache.join(", "));
 			var defaultUnit = unitFlags(defaultResult);
 			expect(defaultUnit.length == 1 && defaultUnit[0] == "--unit-cache="
-				+ build.UserCache.directory("unit-cache"),
+				+ UserCache.directory("unit-cache"),
 				"defaults to UserCache unit-cache directory: " + defaultUnit.join(", "));
 
 			// Build cache env vars: HAXEON_BUILD_CACHE > HAXEON_QUERY_STORE.

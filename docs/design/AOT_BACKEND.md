@@ -327,7 +327,7 @@ the CMake package in `cmake/`). After `find_package(Haxeon)`,
 (`haxeon_add_app`, [PROJECT_BUILDS.md](PROJECT_BUILDS.md)), and anything else through `cmake/aot`, a project of a few lines
 that takes the sources directory, the output and the mode on its command line (`haxeon dev aot`, `tests/aot`). The C compiler
 is CMake's choice (`CC`, `-DCMAKE_C_COMPILER`, a toolchain file for MinGW), as is the parallelism and the rebuild of only
-what changed; the SDK's target (`linux-x86_64-gnu`, `macos-arm64`, `windows-x86_64-msvc`, as `build.Target` spells them)
+what changed; the SDK's target (`linux-x86_64-gnu`, `macos-arm64`, `windows-x86_64-msvc`, as `platform.Target` spells them)
 follows from the compiler, so a compiler of the other ABI finds no libraries.
 
 The release flags are `-O2 -g1 -fwrapv -fno-strict-aliasing -fno-optimize-sibling-calls -fvisibility=hidden` with
@@ -403,7 +403,7 @@ any, already as line tables and inline records.
 The CLI (`haxeon`, the VM running `haxeon-cli.hl`) runs the compiler in three roles: one compile (`compiler.tools.CompilerMain`,
 the one-shot fallback), a compile server per project (`tools.CompilerServer`, which `build.execution.CompilerClient`
 starts and reuses), and the tools that carry the compiler: the language server (`editor.lsp.LspMain`, `haxeon lsp`), the typed lint rules
-(`cli.lint.LintMain`) and the FFI tools (`compiler.ffi.ImportMain`, `compiler.ffi.AuditMain`). Under the JIT each is a bytecode build of its own, made from
+(`cli.LintMain`) and the FFI tools (`cli.ffi.ImportMain`, `cli.ffi.AuditMain`). Under the JIT each is a bytecode build of its own, made from
 the checkout's sources with the pinned Haxe and cached (the session directory, `out/tools`), and every start of one JITs all of its
 functions first (about a second for the compiler, and over a second for the CLI itself, on every command).
 
@@ -437,7 +437,7 @@ built from the sources the CLI would otherwise build to bytecode. Its stamp, `ha
 sources (`CompilerSources.roots` and the standard library, by relative path and content, so it does not depend on where the files
 are unpacked); when the executable or the stamp is missing, or the digest differs, the CLI and the compiler run on the VM as
 before. So an edit in a checkout never runs an older CLI or compiler. A release ships no compiler sources, as its compiler cannot
-change: its marker (`haxeon-release.txt`, `build.Sdk`) records the digest of the sources it was made from, and the stamps
+change: its marker (`haxeon-release.txt`, `project.Sdk`) records the digest of the sources it was made from, and the stamps
 are matched against that, so a release always runs what it ships. `haxeon doctor` says which: ok, stale or not built. A build with
 a stale executable says so once, with the command that rebuilds it. Every command asks, so each file's digest comes from the
 user's store of content digests (`build.execution.DigestStore`, behind every `ContentDigestCache`), kept with the file's stat

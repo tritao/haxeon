@@ -69,7 +69,7 @@ class FfiSyncCommand {
 			Sys.println("ffi sync: no [[ffi.audit]] entries found");
 			return 0;
 		}
-		var runner = auditRunner ?? (args -> Cli.runCompilerRole("ffi-audit", "compiler.ffi.AuditMain", args));
+		var runner = auditRunner ?? (args -> Cli.runCompilerRole("ffi-audit", "cli.ffi.AuditMain", args));
 		var result = FfiAuditSync.sync(plan, {
 			check: check,
 			force: force,

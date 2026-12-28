@@ -7,6 +7,9 @@ import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import compiler.driver.Verbosity;
 import haxe.io.Path;
+import platform.BuildOutput;
+import platform.ProcessRunner;
+import portable.io.Directories;
 import sys.FileSystem;
 #if (target.threaded && !eval)
 import sys.thread.Lock;
@@ -48,7 +51,7 @@ class Executor implements ExecutionBackend {
 		this.sharedDigests = sharedDigests;
 		this.environment = environment;
 		this.workerCount = workerCount < 1 ? 1 : workerCount;
-		this.print = print == null ? build.BuildOutput.line : print;
+		this.print = print == null ? BuildOutput.line : print;
 		this.artifactCache = new ArtifactCache();
 	}
 

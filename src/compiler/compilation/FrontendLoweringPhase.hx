@@ -9,6 +9,7 @@ import compiler.core.QualifiedName;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.IrFunction;
 import compiler.ir.IrSymbol;
+import compiler.ir.analysis.PreparedEdges;
 import compiler.ir.gen.IrGenerator;
 import compiler.modules.ModuleState;
 import compiler.semantic.LambdaName;
@@ -161,7 +162,7 @@ class FrontendLoweringPhase {
 				rp = demandRootsAndProbes(build, false),
 				declaredMethods = context.livePatching && !context.isWasmTarget(),
 				scratch = compiler.ir.analysis.IrEdges.scratch(),
-				prepared = new compiler.parallel.PreparedEdges(),
+				prepared = new PreparedEdges(),
 				freeWorkers:Array<IrGenerator> = [],
 				workersLock = new sys.thread.Mutex();
 			var walk = compiler.ir.gen.IrDemandWalk.run(generator, build.objects, build.interfaces, build.irNatives,
@@ -1059,7 +1060,7 @@ class FrontendLoweringPhase {
 
 		var threads = compiler.ir.pipeline.IrFunctionStages.irThreads(),
 			scratch = compiler.ir.analysis.IrEdges.scratch(),
-			prepared = new compiler.parallel.PreparedEdges(),
+			prepared = new PreparedEdges(),
 			previousIr = build.demandPreviousIr,
 			freeWorkers:Array<IrGenerator> = [],
 			workersLock = new sys.thread.Mutex();

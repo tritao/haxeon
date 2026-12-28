@@ -1,10 +1,11 @@
 package project.sources;
 
-import build.execution.ProcessRunner;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
+import platform.ProcessRunner;
+import portable.io.Directories;
 import project.ManifestSchema;
 import project.PackageCompatibility;
 import project.PackageId;
@@ -22,7 +23,7 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 	final cacheRoot:String;
 	final sdkRegistry:Null<String>;
 
-	/** `sdkRegistry` is the SDK's registry directory (`build.Sdk.registryRoot`), consulted first for the `haxeon` registry. */
+	/** `sdkRegistry` is the SDK's registry directory (`project.Sdk.registryRoot`), consulted first for the `haxeon` registry. */
 	public function new(cacheRoot:String, ?sdkRegistry:String) {
 		this.cacheRoot = Path.normalize(cacheRoot);
 		this.sdkRegistry = sdkRegistry;
@@ -110,9 +111,9 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 		var bytes = File.getBytes(archive);
 		if (Sha256.make(bytes).toHex() != checksum)
 			throw new InternalError('Registry release "$packageId" failed checksum verification');
-		ensureDirectory(Path.directory(destination));
+		Directories.ensure(Path.directory(destination));
 		var temporary = destination + '.extract-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}';
-		ensureDirectory(temporary);
+		Directories.ensure(temporary);
 		var command = StringTools.endsWith(archive, ".zip") ? "unzip" : "tar",
 			arguments = command == "unzip" ? ["-q", archive, "-d", temporary] : ["-xzf", archive, "-C", temporary],
 			status = ProcessRunner.run(command, arguments, temporary, new Map());
@@ -142,15 +143,5 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 				return path;
 		}
 		return null;
-	}
-
-	static function ensureDirectory(path:String):Void {
-		if (path == null || path == "" || path == "." || FileSystem.exists(path))
-			return;
-		var parent = Path.directory(path);
-		if (parent != path && parent != "")
-			ensureDirectory(parent);
-		if (!FileSystem.exists(path))
-			FileSystem.createDirectory(path);
 	}
 }

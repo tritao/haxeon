@@ -4,16 +4,16 @@ import build.Artifact;
 import build.Artifact.ArtifactKind;
 import build.BuildEnvironment.BuildProfile;
 import build.LoweringContext;
-import build.Target;
-import build.Target.TargetAbi;
-import build.Target.TargetArch;
-import build.Target.TargetOs;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionFlags;
 import build.execution.ExecutionAction.ActionKind;
 import compiler.core.InternalError;
 import haxe.io.Path;
+import platform.Target;
+import platform.Target.TargetAbi;
+import platform.Target.TargetArch;
+import platform.Target.TargetOs;
 import project.ResolvedPackage;
 
 /** Builds a Rust `cdylib` crate via Cargo and publishes its shared library into the package's native directory. */

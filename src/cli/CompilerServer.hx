@@ -1,9 +1,6 @@
 package cli;
 
 import cli.diagnostics.AllocationCensus;
-import cli.diagnostics.CompilerMemoryCensus;
-import cli.diagnostics.CompilerMemoryLog;
-import cli.lint.TypedLint;
 import compiler.Compiler;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
@@ -17,6 +14,8 @@ import compiler.doc.DocumentationCoverage;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerDriver.FullModuleWrite;
+import compiler.driver.CompilerMemoryCensus;
+import compiler.driver.CompilerMemoryLog;
 import compiler.driver.CompilerRequest;
 import compiler.driver.CompilerRequest.QueryStoreMode;
 import compiler.driver.CompilerServerProtocol;
@@ -33,6 +32,7 @@ import compiler.driver.WholeNumber;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import haxe.io.Path;
+import lint.TypedLint;
 import portable.Collector;
 import portable.io.PublishedFile;
 import std.process.Environment;

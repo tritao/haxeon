@@ -10,7 +10,7 @@
 # thread's stack size. Haxeon::app and Haxeon::aot, whose programs start at the SDK's wide entry points (src/haxeon_app.c), bring
 # MinGW's -municode too.
 #
-# Libraries are per target (`lib/linux-x86_64-gnu/`, `lib/windows-x86_64-msvc/`, ...), named as `build.Target` spells them.
+# Libraries are per target (`lib/linux-x86_64-gnu/`, `lib/windows-x86_64-msvc/`, ...), named as `platform.Target` spells them.
 
 cmake_minimum_required(VERSION 3.24)
 

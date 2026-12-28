@@ -1,9 +1,9 @@
 package project;
 
-import build.Target;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
 import haxe.io.Path;
+import platform.Target;
 import project.FfiManifest.FfiImportManifest;
 import project.FfiManifest.ResolvedFfiAudit;
 import project.FfiManifest.ResolvedFfiImport;

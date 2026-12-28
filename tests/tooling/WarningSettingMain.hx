@@ -4,21 +4,22 @@ import build.BuildPlanner;
 import build.LoweringContext;
 import build.NativeArtifactDemand.NativeArtifactDemand;
 import build.PlanLowerer;
-import build.TargetLayout;
 import build.execution.ExecutionPlan;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.WarningRule;
 import compiler.core.Diagnostic;
-import editor.lsp.EditorSources;
-import editor.lsp.ProjectWorkspace;
 import haxe.io.Path;
+import platform.TargetLayout;
 import portable.io.FileTree;
 import project.CompilerInputs;
 import project.PackageManifest;
 import project.ProjectDiscovery;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
+import workspace.EditorSources;
+import workspace.ProjectWorkspace;
 
 /**
  * A project's `warnings` setting: read from haxeon.toml and haxeon.json, made into rules on each local package's own paths,
@@ -87,7 +88,7 @@ class WarningSettingMain {
 				new LoweringContext(environment, {
 					project: project,
 					output: output,
-					compilerHome: build.Sdk.current(),
+					compilerHome: Sdk.current(),
 					warnings: commandLine
 				})),
 			flags:Array<String> = [];

@@ -9,15 +9,16 @@ import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionFlags;
 import build.execution.ExecutionAction.ActionKind;
-import build.execution.ProcessRunner;
-import build.Target;
-import build.Target.TargetAbi;
-import build.Target.TargetOs;
 import compiler.core.InternalError;
 import haxe.io.Path;
+import platform.ProcessRunner;
+import platform.Target;
+import platform.Target.TargetAbi;
+import platform.Target.TargetOs;
 import project.FfiManifest.ResolvedFfiImport;
 import project.ResolvedPackage;
 import project.ResolvedProject;
+import project.Sdk;
 
 /** Resolved identity and directories of a package's CMake tree. */
 typedef CMakeTree = {
@@ -42,7 +43,7 @@ class NativeCMakeProvider {
 			resolveRealPaths(context);
 		var cached = !context.sharedNative && context.nativeCache != null,
 			home = cached ? NativeCache.canonical(context.compilerHome) : context.compilerHome,
-			scripts = build.Sdk.cmakeDirectory(home),
+			scripts = Sdk.cmakeDirectory(home),
 			layout = context.layout,
 			ninja = ninjaAvailable(context.environment.target, context.compilerHome),
 			ownTree = tree(resolvedPackage, context),
@@ -340,7 +341,7 @@ class NativeCMakeProvider {
 		var instrument = context.environment.instrument,
 			target = context.environment.target;
 		var msvcX64 = target.os == TargetOs.Windows && target.abi == TargetAbi.Msvc
-			&& target.arch == build.Target.TargetArch.X64;
+			&& target.arch == TargetArch.X64;
 		if (instrument == null || !(msvcX64 || target.os == TargetOs.Linux))
 			return [];
 		var home = context.compilerHome;
@@ -514,7 +515,7 @@ class NativeCMakeProvider {
 			"-DPRUNE=" + stale.join(";"),
 			"-DUNPUBLISH=" + unpublished.join(";"),
 			"-P",
-			Path.join([build.Sdk.cmakeDirectory(home), "haxeon-publish.cmake"])
+			Path.join([Sdk.cmakeDirectory(home), "haxeon-publish.cmake"])
 		], context.environment.projectRoot, new Map()), new ActionFlags().delegated());
 	}
 
@@ -704,7 +705,7 @@ class NativeCMakeProvider {
 	 * to on PATH (always, for a release).
 	 */
 	public static function ninjaExecutable(home:String):String {
-		var source = build.Sdk.source(home),
+		var source = Sdk.source(home),
 			binary = Sys.systemName() == "Windows" ? "ninja.exe" : "ninja",
 			pinned = source == null ? null : Path.join([source, ".tools", "ninja", binary]);
 		return pinned != null && sys.FileSystem.exists(pinned) ? pinned : "ninja";

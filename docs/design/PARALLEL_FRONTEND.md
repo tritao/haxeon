@@ -126,7 +126,7 @@ are outside any parallel region.
 
 ## What changed here
 
-1. `compiler.parallel.PreparedEdges`: the edges of functions (`IrEdges.ofTypes`) are read on the threads before a reachability walk follows
+1. `compiler.ir.analysis.PreparedEdges`: the edges of functions (`IrEdges.ofTypes`) are read on the threads before a reachability walk follows
    them. The lowering workers read those of the functions they have just lowered; a one-shot `IrTypeAwareWalk` reads the program's first.
    The walk itself is as before and takes a function's edges by the function, so its order does not depend on the threads.
 2. `IrNonNullFields` reads its per-function facts on the threads. Each worker numbers the fields it meets in a table of its own. The main

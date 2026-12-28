@@ -1,8 +1,9 @@
 package project.sources;
 
-import build.execution.ProcessRunner;
 import compiler.core.InternalError;
 import haxe.io.Path;
+import platform.ProcessRunner;
+import portable.io.Directories;
 import project.ManifestSchema.ManifestObject;
 import project.PackageId;
 import project.PackageManifest;
@@ -41,11 +42,11 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 			archive = Path.join([archiveRoot, '$name-$version.tar.gz']);
 		if (!FileSystem.exists(archive))
 			throw new InternalError('Haxelib package "$name@$version" is not in the Haxeon cache; place its archive at $archive or publish its source directory');
-		ensureDirectory(Path.directory(destination));
+		Directories.ensure(Path.directory(destination));
 		var temporary = destination + '.extract-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}';
 		if (FileSystem.exists(temporary))
 			throw new InternalError('Temporary Haxelib extraction already exists: $temporary');
-		ensureDirectory(temporary);
+		Directories.ensure(temporary);
 		var command = StringTools.endsWith(archive, ".zip") ? "unzip" : "tar",
 			arguments = command == "unzip" ? ["-q", archive, "-d", temporary] : ["-xzf", archive, "-C", temporary],
 			status = ProcessRunner.run(command, arguments, temporary, new Map());
@@ -115,15 +116,5 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 		if (value is Array)
 			return (cast value:Array<Dynamic>).length > 0;
 		return true;
-	}
-
-	static function ensureDirectory(path:String):Void {
-		if (path == null || path == "" || path == "." || FileSystem.exists(path))
-			return;
-		var parent = Path.directory(path);
-		if (parent != path && parent != "")
-			ensureDirectory(parent);
-		if (!FileSystem.exists(path))
-			FileSystem.createDirectory(path);
 	}
 }

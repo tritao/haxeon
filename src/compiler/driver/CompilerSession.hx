@@ -3,6 +3,7 @@ package compiler.driver;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
+import compiler.backend.hl.HlWriter;
 import compiler.backend.wasm.runtime.WasmBuiltinRuntime;
 import compiler.compilation.BackendArtifact.HlArtifact;
 import compiler.compilation.BuildResults;
@@ -11,6 +12,10 @@ import compiler.compilation.SessionState;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
 import compiler.core.Paths;
+import compiler.driver.CompilerRequest.CompileSessionMode;
+import compiler.driver.CompilerRequest.QueryStoreMode;
+import compiler.driver.CompilerServerProtocol.SourceOverlay;
+import compiler.driver.LiveRefusal;
 import compiler.ffi.FfiRegistry.FfiConfiguration;
 import compiler.ffi.FfiRegistry.FfiInterfaceSource;
 import compiler.ffi.FfiRegistry.FfiProjectionSource;
@@ -19,21 +24,16 @@ import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrSsaVariables.IrBuilderScratch;
 import compiler.ir.passes.objects.IrDevirtualization;
-import compiler.backend.hl.HlWriter;
 import compiler.modules.CodeIdentityTable;
 import compiler.query.QueryStore.SegmentChecksum;
 import compiler.query.QueryStore.StoreUnreadable;
 import compiler.query.QueryStore.StoredQueries;
-import compiler.driver.CompilerRequest.CompileSessionMode;
-import compiler.driver.CompilerRequest.QueryStoreMode;
-import compiler.driver.CompilerServerProtocol.SourceOverlay;
 import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import portable.FileStamp;
 import sys.FileSystem;
 import sys.io.File;
-import cli.live.LiveRefusal;
 
 private typedef SourceRead = {
 	final version:Bytes;
@@ -110,13 +110,13 @@ class CompilerSession {
 	}
 
 	@:allow(compiler.driver.SessionMemoryReport)
-	@:allow(cli.diagnostics.CompilerMemoryCensus)
-	@:allow(cli.diagnostics.CompilerMemoryLog)
+	@:allow(compiler.driver.CompilerMemoryCensus)
+	@:allow(compiler.driver.CompilerMemoryLog)
 	function activeCompiler():Null<Compiler>
 		return compiler;
 
 	@:allow(compiler.driver.SessionMemoryReport)
-	@:allow(cli.diagnostics.CompilerMemoryCensus)
+	@:allow(compiler.driver.CompilerMemoryCensus)
 	function cachedSourceReads():Map<String, SourceRead>
 		return sourceReads;
 
@@ -159,7 +159,7 @@ class CompilerSession {
 	 * The last request that built and keeps a query store whose store is not written yet (`deferQueryStore`): the compile server
 	 * writes it once requests pause, and the session before its compiler goes.
 	 */
-	@:allow(cli.diagnostics.CompilerMemoryCensus)
+	@:allow(compiler.driver.CompilerMemoryCensus)
 	var unsavedStore:Null<CompilerRequest> = null;
 
 	public function reset():Void {
@@ -429,7 +429,7 @@ class CompilerSession {
 	}
 
 	/**
-	 * The live host writes `<output>.live.refused` (`cli.live.LiveRefusal`) when `--strict-live` refuses a revision. The app
+	 * The live host writes `<output>.live.refused` (`compiler.driver.LiveRefusal`) when `--strict-live` refuses a revision. The app
 	 * keeps running the older revision, so a patch built on the refused one could never apply, and neither could any after
 	 * it. The compiler takes the refused revisions back before it reads the sources, and this build patches the revision
 	 * the app runs, with the refused edits in it again.

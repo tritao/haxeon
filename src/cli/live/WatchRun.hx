@@ -1,13 +1,14 @@
 package cli.live;
 
 import build.ProjectBuild;
-import build.Target;
-import build.execution.OutputCapture;
 import cli.ProfileCapture;
 import compiler.core.InternalError;
 import compiler.driver.Verbosity;
 import haxe.Json;
 import haxe.io.Path;
+import platform.OutputCapture;
+import platform.Target;
+import portable.io.ShellQuote;
 import project.PackageManifest;
 import project.ResolvedProject;
 import project.ShaderInputs;
@@ -414,14 +415,16 @@ class WatchRun {
 		if (runner)
 			program = ["--haxeon-module=" + program[0]].concat(program.slice(1));
 		var commandArguments = [runtime].concat(runtimeOptions).concat(program);
-		var command = "exec " + commandArguments.map(quote).join(" ") + " > " + quote(logPath) + " 2>&1";
+		var command = "exec " + commandArguments.map(ShellQuote.posix).join(" ") + " > " + ShellQuote.posix(logPath)
+			+ " 2>&1";
 		// macOS strips DYLD_* from what the protected /bin/sh inherits, so the app would not find its native
 		// libraries. Set the search path again inside the shell.
 		var dyldPath = Sys.systemName() == "Mac" ? Sys.getEnv("DYLD_LIBRARY_PATH") : null;
 		if (dyldPath != null && dyldPath.length > 0)
-			command = "export DYLD_LIBRARY_PATH=" + quote(dyldPath) + "; " + command;
+			command = "export DYLD_LIBRARY_PATH=" + ShellQuote.posix(dyldPath) + "; " + command;
 		// Without arguments, Process runs a Windows line through cmd /C, which supplies the outer quotes.
-		var windowsCommand = commandArguments.map(windowsQuote).join(" ") + " > " + windowsQuote(logPath) + " 2>&1";
+		var windowsCommand = commandArguments.map(ShellQuote.windows).join(" ") + " > " + ShellQuote.windows(logPath)
+			+ " 2>&1";
 		releaseLog(logPath);
 		var previous = Sys.getCwd();
 		var process:Null<Process> = null;
@@ -451,12 +454,6 @@ class WatchRun {
 			throw error;
 		}
 	}
-
-	static function quote(value:String):String
-		return "'" + value.split("'").join("'\\''") + "'";
-
-	static function windowsQuote(value:String):String
-		return '"' + value.split('"').join('\\"') + '"';
 
 	static function printLog(path:String, offset:Int):Int {
 		if (!FileSystem.exists(path))

@@ -1,7 +1,7 @@
 package project;
 
-import build.Target;
 import compiler.core.InternalError;
+import platform.Target;
 import project.ManifestSchema.ManifestObject;
 
 /** Resolution-time compatibility requirements carried by a package manifest. */

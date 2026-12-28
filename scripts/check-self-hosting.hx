@@ -19,10 +19,10 @@ function main() {
 	// compile cannot slip into one unnoticed. An entry with a known gap is listed with why it does not build yet; the check
 	// fails once it builds, so the list is cut as gaps close.
 	var buildingEntries = [
-		"compiler.driver.CompilerMain", "compiler.driver.SimpleMain", "compiler.ffi.ImportMain",
-		"compiler.ffi.AuditMain",
-		"compiler.ffi.CheckMain", "compiler.ffi.ProjectMain", "editor.EditorServiceMain",
-		"cli.CompilerServer", "cli.dev.BuildMain", "cli.Cli", "editor.lsp.LspMain", "cli.lint.LintMain"
+		"compiler.driver.CompilerMain", "compiler.driver.SimpleMain", "cli.ffi.ImportMain",
+		"cli.ffi.AuditMain",
+		"cli.ffi.CheckMain", "cli.ffi.ProjectMain", "editor.EditorServiceMain",
+		"cli.CompilerServer", "cli.dev.BuildMain", "cli.Cli", "editor.lsp.LspMain", "cli.LintMain"
 	];
 	var entryGaps:Map<String, String> = [];
 	var root = Files.canonical(Path.of(Script.directory()).join("..")).unwrap().toString(),

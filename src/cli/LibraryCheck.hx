@@ -1,19 +1,21 @@
 package cli;
 
-import build.BuildOutput;
 import build.HashLinkPath;
 import build.WorkspaceManifest;
-import build.execution.ProcessRunner;
 import build.provider.FfiProvider;
 import cli.CliBuildOptions.BuildOptions;
 import compiler.core.UsageError;
 import haxe.io.Path;
+import platform.BuildOutput;
+import platform.ProcessRunner;
 import project.PackageManifest;
 import sys.FileSystem;
 import sys.io.File;
 import sys.thread.Lock;
 import sys.thread.Mutex;
 import sys.thread.Thread;
+import workspace.SourceFiles;
+import workspace.WorkspaceFiles;
 
 /** One library a workspace check found, and how its check ended. */
 private class CheckedLibrary {
@@ -174,7 +176,7 @@ class LibraryCheck {
 				try {
 					var project = CliBuildCommands.resolveProject(options, library.manifestPath, target, false);
 					FfiProvider.syncProjectAudits(project, options.frozenFfi || FfiProvider.isCiEnvironment(),
-						args -> Cli.runCompilerRole("ffi-audit", "compiler.ffi.AuditMain", args), Cli.displayPath);
+						args -> Cli.runCompilerRole("ffi-audit", "cli.ffi.AuditMain", args), Cli.displayPath);
 					library.buildDirectory = project.buildDirectory;
 				} catch (error:haxe.Exception) {
 					library.status = "FAIL";

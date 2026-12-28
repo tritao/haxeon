@@ -11,8 +11,8 @@ import compiler.driver.CompilerServerProtocol.EditorAnswer;
 import compiler.driver.CompilerServerProtocol.EditorQuery;
 import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
 import compiler.driver.CompilerServerProtocol.SourceOverlay;
-import editor.lsp.ProjectWorkspace.HaxeProjectConfiguration;
 import sys.FileSystem;
+import workspace.ProjectWorkspace.HaxeProjectConfiguration;
 
 /**
  * The warm sessions `haxeon check` keeps, in which the language server analyses for its background, pulled and workspace

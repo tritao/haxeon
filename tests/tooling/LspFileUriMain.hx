@@ -1,10 +1,10 @@
 import editor.lsp.DocumentStore;
 import editor.lsp.LspProtocol;
-import editor.lsp.ProjectWorkspace;
 import haxe.Json;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
+import workspace.ProjectWorkspace;
 
 class LspFileUriMain {
 	static function main():Void {

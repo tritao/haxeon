@@ -4,6 +4,7 @@ import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
+import workspace.FileUri;
 
 /** One open LSP document with monotonically versioned text and position conversion. */
 class LspDocument {

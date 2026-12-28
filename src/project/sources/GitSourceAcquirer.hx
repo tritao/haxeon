@@ -1,9 +1,10 @@
 package project.sources;
 
-import build.execution.ProcessRunner;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import haxe.io.Path;
+import platform.ProcessRunner;
+import portable.io.Directories;
 import project.PackageId;
 import sys.FileSystem;
 
@@ -57,7 +58,7 @@ class GitSourceAcquirer implements SourceAcquirer {
 
 	function checkout(url:String, revision:String, destination:String, packageId:PackageId):Void {
 		var parent = Path.directory(destination);
-		ensureDirectory(parent);
+		Directories.ensure(parent);
 		// A short temporary sibling keeps paths under Windows' 260-character limit during clone before renaming to the 64-character
 		// hash; `-c core.longpaths=true` before `clone` enables long paths during `.git` initialization as well as in the new repo.
 		var temporary = Path.join([parent, '.tmp-${Std.random(0x7FFFFFFF)}']);
@@ -106,15 +107,5 @@ class GitSourceAcquirer implements SourceAcquirer {
 				return false;
 		}
 		return true;
-	}
-
-	static function ensureDirectory(path:String):Void {
-		if (path == null || path == "" || path == "." || FileSystem.exists(path))
-			return;
-		var parent = Path.directory(path);
-		if (parent != path && parent != "")
-			ensureDirectory(parent);
-		if (!FileSystem.exists(path))
-			FileSystem.createDirectory(path);
 	}
 }

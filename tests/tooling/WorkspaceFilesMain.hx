@@ -1,12 +1,12 @@
 import cli.CliDocAndFormatCommands;
 import cli.CliHelp;
-import cli.PathGlob;
-import cli.WorkspaceFiles;
-import cli.lint.LintCommand;
 import haxe.io.Path;
+import lint.LintCommand;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
+import workspace.PathGlob;
+import workspace.WorkspaceFiles;
 
 /**
  * `haxeon lint --workspace FILE` and `haxeon fmt --workspace FILE`: both work on the `.hx` files `WorkspaceFiles` finds, without

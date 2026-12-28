@@ -16,6 +16,7 @@ import build.Artifact.ArtifactKind.WasmModule;
 import build.NativeArtifactDemand.NativeArtifactDemand;
 import build.native.ConsoleProgram;
 import compiler.core.InternalError;
+import platform.Target;
 import project.ResolvedProject;
 import project.ShaderInputs;
 

@@ -2,7 +2,9 @@ package build;
 
 import build.BuildEnvironment;
 import build.native.NativeCMakeProvider.CMakeTree;
+import platform.TargetLayout;
 import project.ResolvedProject;
+import project.Sdk;
 
 /** What a check describes, and where it writes the API model (`haxeon doc`). */
 typedef ApiDescription = {

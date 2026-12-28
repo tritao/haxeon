@@ -297,7 +297,7 @@ raised.
 Setup is two CMake invocations, wrapped by a script per shell. Everything after that is the `haxeon` command, spelled the
 same everywhere. It is a native executable the build puts beside `hl`: the same VM, running the CLI's bytecode, which the
 build compiles with the checked-in compiler (`bootstrap/compiler.hl`) and publishes next to it (`native/haxeon_main.c`). It belongs to the SDK the build stages in
-`out/sdk`, which it names in `HAXEON_SDK` and whose manifest names the checkout as its `source` (`build.Sdk`), and needs
+`out/sdk`, which it names in `HAXEON_SDK` and whose manifest names the checkout as its `source` (`project.Sdk`), and needs
 no library path, so its directory can go on `PATH`.
 
 `scripts/haxeon` (Unix) and `scripts\haxeon` (`haxeon.cmd`, `haxeon.ps1`; Windows) run it after bringing it and the CLI's
@@ -505,7 +505,7 @@ one is made, and how the CLI finds what it runs.
 `bin/haxeon` (`native/haxeon_main.c`) finds its own path (`/proc/self/exe`, `_NSGetExecutablePath` or
 `GetModuleFileNameW`, symbolic links resolved). The directory above `bin` is its SDK (docs/design/SDK_LAYOUT.md), which
 must hold `haxeon-sdk.toml`: the launcher names it in `HAXEON_SDK`, and the CLI finds everything else from it and its
-manifest (`build.Sdk`): `bin` is the VM's directory (`build.HashLinkPath`), `bin/haxeon-cli.hl` is the CLI, and the
+manifest (`project.Sdk`): `bin` is the VM's directory (`build.HashLinkPath`), `bin/haxeon-cli.hl` is the CLI, and the
 manifest's `[roots]` name the standard library, the templates and the registry. A checkout's `out/sdk/bin/haxeon` is found
 the same way; its manifest's `source` names the checkout, whose tools and sources the commands that need them read there
 (`Sdk.requireSource`). A release's manifest has no `source`: that is what makes the directory a release. A

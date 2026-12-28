@@ -84,6 +84,9 @@ class CompilerSources {
 	/** The compiler worker's entry point (`CompilerClient` builds it to bytecode when nothing prebuilt is current). */
 	public static inline final WORKER_MAIN = "cli.CompilerServer";
 
+	/** The build mode of every tool built from these sources (`cli.dev.ToolArtifacts.BUILD_MODE` says why). */
+	public static inline final TOOL_BUILD_MODE = "release";
+
 	/** The worker's bytecode the native build compiles beside the VM (HAXEON_PREBUILT_WORKER in CMakeLists.txt). */
 	public static inline final PREBUILT_WORKER = "haxeon-compiler-server.hl";
 
@@ -162,7 +165,7 @@ class CompilerSources {
 	 */
 	public static function selfHostedFlags(mainClass:String, ?source:String):Array<String> {
 		var flags = [
-			"--build-mode=" + cli.dev.ToolArtifacts.BUILD_MODE,
+			"--build-mode=" + TOOL_BUILD_MODE,
 			"--compat=haxe",
 			"--entry=" + mainClass,
 			"--root=src",

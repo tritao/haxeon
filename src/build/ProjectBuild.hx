@@ -15,6 +15,9 @@ import compiler.core.InternalError;
 import compiler.driver.LiveHistoryFile;
 import compiler.driver.ReportStyle;
 import compiler.driver.Verbosity;
+import platform.BuildOutput;
+import platform.Target;
+import platform.TargetLayout;
 import project.ResolvedProject;
 
 /** How `ProjectBuild.build` builds, each left out for its default. */

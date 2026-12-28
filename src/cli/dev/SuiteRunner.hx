@@ -1,11 +1,14 @@
 package cli.dev;
 
-import build.execution.ProcessStatus;
 import cli.dev.SuiteManifest.Suite;
 import compiler.core.InternalError;
 import haxe.io.Bytes;
 import haxe.io.Path;
+import platform.ProcessStatus;
+import portable.io.Directories;
 import portable.io.FileTree;
+import portable.io.ShellQuote;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.FileOutput;
@@ -65,7 +68,7 @@ class SuiteRunner {
 		this.home = home;
 		this.options = options;
 		this.directory = directory;
-		ensureDirectory(directory);
+		Directories.ensure(directory);
 		summary = File.write(Path.join([directory, "summary.txt"]));
 	}
 
@@ -160,7 +163,7 @@ class SuiteRunner {
 	function setUp():Bool {
 		var nativeLog = Path.join([directory, "build-native.log"]);
 		console('${prefix()}building the native runtime and the prebuilt tools');
-		if (runScript('cd ${quote(home)} || exit 2\nscripts/build-native.sh', nativeLog, false) != 0) {
+		if (runScript('cd ${ShellQuote.posix(home)} || exit 2\nscripts/build-native.sh', nativeLog, false) != 0) {
 			console(File.getContent(nativeLog));
 			return false;
 		}
@@ -208,7 +211,7 @@ class SuiteRunner {
 		// Set before any suite starts: no thread reads or writes the environment after this.
 		for (variable in resolved.keys())
 			Sys.putEnv(variable, resolved.get(variable));
-		Sys.putEnv("HAXEON_SDK", build.Sdk.ofCheckout(home));
+		Sys.putEnv("HAXEON_SDK", Sdk.ofCheckout(home));
 		Sys.putEnv("HAXEON_NATIVE_READY", "1");
 		// The suites that require Wasmtime run the one found here, wherever it was found.
 		var wasmtime = wasmtimePath();
@@ -289,7 +292,7 @@ class SuiteRunner {
 		}
 		if (options.gate && suite.lane == null && suite.pool == null)
 			console('${prefix()}${suite.name}');
-		ensureDirectory(suiteOutput(suite));
+		Directories.ensure(suiteOutput(suite));
 		var began = Sys.time(),
 			status = runScript(script(suite), log, stream),
 			seconds = Std.int(Sys.time() - began),
@@ -324,8 +327,8 @@ class SuiteRunner {
 
 	function script(suite:Suite):String {
 		var lines = [
-			'cd ${quote(home)} || exit 2',
-			'export HAXEON_SUITE_OUT=${quote(suiteOutput(suite))}'
+			'cd ${ShellQuote.posix(home)} || exit 2',
+			'export HAXEON_SUITE_OUT=${ShellQuote.posix(suiteOutput(suite))}'
 		];
 		if (suite.freshNative)
 			lines.push("unset HAXEON_NATIVE_READY");
@@ -534,9 +537,6 @@ class SuiteRunner {
 		return null;
 	}
 
-	static function quote(text:String):String
-		return "'" + StringTools.replace(text, "'", "'\\''") + "'";
-
 	/** Keeps the newest runs of `dev test` (gate runs are reports and are kept). */
 	static function pruneRuns(root:String):Void {
 		if (!FileSystem.exists(root))
@@ -545,12 +545,5 @@ class SuiteRunner {
 		runs.sort((a, b) -> a < b ? 1 : a > b ? -1 : 0);
 		for (index in KEPT_RUNS - 1...runs.length)
 			FileTree.remove(Path.join([root, runs[index]]));
-	}
-
-	static function ensureDirectory(path:String):Void {
-		if (FileSystem.exists(path))
-			return;
-		ensureDirectory(Path.directory(path));
-		FileSystem.createDirectory(path);
 	}
 }

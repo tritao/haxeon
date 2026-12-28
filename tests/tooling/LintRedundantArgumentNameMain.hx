@@ -1,4 +1,5 @@
 import haxe.io.Path;
+import lint.LintCommand;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
@@ -19,15 +20,15 @@ class LintRedundantArgumentNameMain {
 		var branches = '\t#if haxeon make(rows: rows) #else make(cells: cells) #end;\n';
 		File.saveContent(path,
 			'function main() {\n\tmake("é→", enabled: enabled, onSubmit: onSubmit);\n$branches\t$kept}\n');
-		if (cli.lint.LintCommand.run(["--only", "redundant-argument-name", path]) != 1)
+		if (LintCommand.run(["--only", "redundant-argument-name", path]) != 1)
 			throw "lint did not report enabled: enabled";
-		if (cli.lint.LintCommand.run(["--fix", "--only", "redundant-argument-name", path]) != 0)
+		if (LintCommand.run(["--fix", "--only", "redundant-argument-name", path]) != 0)
 			throw "lint --fix failed";
 		var fixed = File.getContent(path);
 		var fixedBranches = '\t#if haxeon make(rows:) #else make(cells:) #end;\n';
 		if (fixed != 'function main() {\n\tmake("é→", enabled:, onSubmit:);\n$fixedBranches\t$kept}\n')
 			throw 'lint --fix wrote: $fixed';
-		if (cli.lint.LintCommand.run(["--only", "redundant-argument-name", path]) != 0)
+		if (LintCommand.run(["--only", "redundant-argument-name", path]) != 0)
 			throw "lint reported the short form";
 		FileTree.remove(base);
 		Sys.println("PASS: lint writes a call argument name: name as name:, and leaves every other argument");

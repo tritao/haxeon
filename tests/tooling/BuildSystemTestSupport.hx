@@ -4,8 +4,10 @@ import build.execution.ExecutionPlan;
 import driver.TestPaths;
 import haxe.Json;
 import haxe.io.Path;
+import portable.io.Directories;
 import portable.io.FileTree;
 import project.PackageManifest;
+import project.Sdk;
 import project.sources.PathSourceAcquirer;
 import project.sources.SourceAcquirer;
 import sys.FileSystem;
@@ -15,8 +17,8 @@ import sys.io.File;
 class BuildSystemTestSupport {
 	/** The SDK the builds lower against: the test driver's (`HAXEON_SDK`), else the checkout's. */
 	public static function sdk():String {
-		var current = build.Sdk.current();
-		return current != null ? current : build.Sdk.ofCheckout(Sys.getCwd());
+		var current = Sdk.current();
+		return current != null ? current : Sdk.ofCheckout(Sys.getCwd());
 	}
 
 	public static function action(id:String, dependencies:Array<ActionId>, description:String,
@@ -47,13 +49,8 @@ class BuildSystemTestSupport {
 		}
 	}
 
-	public static function ensureDirectory(path:String):Void {
-		if (path == null || path == "" || path == "." || FileSystem.exists(path))
-			return;
-		ensureDirectory(Path.directory(path));
-		if (!FileSystem.exists(path))
-			FileSystem.createDirectory(path);
-	}
+	public static function ensureDirectory(path:String):Void
+		Directories.ensure(path);
 
 	public static function expectThrows(invoke:Void->Void, message:String):Void {
 		var threw = false;

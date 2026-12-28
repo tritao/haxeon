@@ -17,6 +17,9 @@ import editor.lsp.DocumentStore;
 import editor.lsp.DocumentStore.LspDocument;
 import haxe.Json;
 import profiler.ProfilerService;
+import workspace.EditorSources;
+import workspace.ProjectWorkspace;
+import workspace.ProjectWorkspace.HaxeProjectConfiguration;
 
 @:allow(editor.lsp)
 class LspRequestError extends haxe.Exception {
@@ -65,7 +68,7 @@ class LspProtocol {
 	 * The configuration the editor's compiler is to answer in, given to it when it next answers (`localService`): null for the
 	 * default one. `configurationPending` until it is.
 	 */
-	var localConfiguration:Null<editor.lsp.ProjectWorkspace.HaxeProjectConfiguration> = null;
+	var localConfiguration:Null<HaxeProjectConfiguration> = null;
 
 	var configurationPending = true;
 
@@ -453,7 +456,7 @@ class LspProtocol {
 		return profiler.execute(command, arguments);
 	}
 
-	function configurationForModule(module:String):Null<editor.lsp.ProjectWorkspace.HaxeProjectConfiguration> {
+	function configurationForModule(module:String):Null<HaxeProjectConfiguration> {
 		var physical = sourcePhysicalPath(module);
 		return project.configurationFor(physical == null ? "" : project.diskPath(physical), activeConfigurationId);
 	}
@@ -496,7 +499,7 @@ class LspProtocol {
 	}
 
 	/** The open documents `configuration` owns, as the overlays a check session reads in place of their files. */
-	function openOverlays(configuration:editor.lsp.ProjectWorkspace.HaxeProjectConfiguration):Array<SourceOverlay> {
+	function openOverlays(configuration:HaxeProjectConfiguration):Array<SourceOverlay> {
 		var overlays:Array<SourceOverlay> = [];
 		for (path in openDocumentPaths.keys()) {
 			var document = documents.forPath(path);
@@ -556,7 +559,7 @@ class LspProtocol {
 	 * hierarchy item that is gone) fails the request with its reason. A served query leaves the editor's own compilers as they
 	 * were: its configuration is not activated (`activateConfiguration`), nothing is analysed.
 	 */
-	function servedIn(configuration:editor.lsp.ProjectWorkspace.HaxeProjectConfiguration, query:EditorQuery,
+	function servedIn(configuration:HaxeProjectConfiguration, query:EditorQuery,
 			token:CancellationToken):Null<EditorAnswer> {
 		lastQueryServed = false;
 		var answer = checkSessions.query(configuration, query, token);
@@ -574,7 +577,7 @@ class LspProtocol {
 	 * A query of the program that reads no file (`EditorQueries.readsFile`: workspace symbols, and the calls or types of a hierarchy
 	 * item), answered in the session of `configuration`'s check (`servedIn`).
 	 */
-	function servedProgramQuery(configuration:editor.lsp.ProjectWorkspace.HaxeProjectConfiguration,
+	function servedProgramQuery(configuration:HaxeProjectConfiguration,
 			kind:EditorQueryKind,
 			token:CancellationToken, ?text:String, ?identity:String):Null<EditorAnswer>
 		return servedIn(configuration, {
@@ -588,7 +591,7 @@ class LspProtocol {
 		}, token);
 
 	/** The configuration the editor's compilers answer for now: the active one, else the project's first. */
-	function currentConfiguration():Null<editor.lsp.ProjectWorkspace.HaxeProjectConfiguration> {
+	function currentConfiguration():Null<HaxeProjectConfiguration> {
 		var id = activeConfigurationId,
 			active = id == null ? null : project.configurationById(id);
 		return active != null ? active : project.configurations.length > 0 ? project.configurations[0] : null;
@@ -782,7 +785,7 @@ class LspProtocol {
 	}
 
 	function revalidateActiveConfiguration():Void {
-		var configuration:Null<editor.lsp.ProjectWorkspace.HaxeProjectConfiguration> = null,
+		var configuration:Null<HaxeProjectConfiguration> = null,
 			source = configurationSource;
 		if (source != null)
 			configuration = project.configurationFor(source, activeConfigurationId);
@@ -832,7 +835,7 @@ class LspProtocol {
 	}
 
 	/** Makes `configuration` the active one, which the editor's compiler answers in from its next answer (`localService`). */
-	function configure(configuration:editor.lsp.ProjectWorkspace.HaxeProjectConfiguration):Void {
+	function configure(configuration:HaxeProjectConfiguration):Void {
 		activeConfigurationId = configuration.id;
 		localConfiguration = configuration;
 		configurationPending = true;

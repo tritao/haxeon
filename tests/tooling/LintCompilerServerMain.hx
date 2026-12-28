@@ -1,8 +1,8 @@
-import cli.lint.TypedLint;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerProtocol.LintedFile;
 import compiler.driver.CompilerServerResponses;
 import haxe.io.Path;
+import lint.TypedLint;
 import sys.FileSystem;
 import sys.io.File;
 import sys.net.Host;

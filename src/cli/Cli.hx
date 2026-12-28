@@ -2,21 +2,21 @@ package cli;
 
 import build.AotCompiler;
 import build.HashLinkPath;
-import build.Sdk;
-import build.Target;
 import build.execution.DigestStore;
-import build.execution.ProcessRunner;
 import build.generator.GeneratorBuild;
 import build.shader.ShaderBuild;
 import cli.diagnostics.AllocationReport;
 import cli.diagnostics.HeapInspector;
-import cli.lint.LintCommand;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
 import haxe.io.Path;
+import lint.LintCommand;
+import platform.ProcessRunner;
+import platform.Target;
 import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.ResolvedProject;
+import project.Sdk;
 import sys.FileSystem;
 
 /** Project-facing build and launch commands for Haxeon applications. */
@@ -79,10 +79,10 @@ class Cli {
 						stdlib,
 						(rule, files,
 						fix) -> (server && !fix ? CliDocAndFormatCommands.lintInCheckServer(rule, files) : null)
-						?? runCompilerRole("lint", "cli.lint.LintMain",
+						?? runCompilerRole("lint", "cli.LintMain",
 						['--stdlib=$stdlib'].concat(fix ? ["--fix"] : []).concat([rule]).concat(files)),
 						(rule, workspaceFile, filterPaths,
-						policyFile) -> runCompilerRole("lint", "cli.lint.LintMain",
+						policyFile) -> runCompilerRole("lint", "cli.LintMain",
 						['--stdlib=$stdlib', '--workspace=$workspaceFile']
 						.concat(policyFile == null ? [] : ['--layering=$policyFile'])
 						.concat([rule]).concat(filterPaths)));
@@ -151,11 +151,11 @@ class Cli {
 	static function ffi(arguments:Array<String>):Int {
 		var command = arguments.length == 0 ? "" : arguments.shift();
 		return switch command {
-			case "import": runCompilerRole("ffi-import", "compiler.ffi.ImportMain", arguments);
-			case "audit": runCompilerRole("ffi-audit", "compiler.ffi.AuditMain", arguments);
+			case "import": runCompilerRole("ffi-import", "cli.ffi.ImportMain", arguments);
+			case "audit": runCompilerRole("ffi-audit", "cli.ffi.AuditMain", arguments);
 			case "sync": FfiSyncCommand.run(arguments);
-			case "check": runCompilerRole("ffi-check", "compiler.ffi.CheckMain", arguments);
-			case "project": runCompilerRole("ffi-project", "compiler.ffi.ProjectMain", arguments);
+			case "check": runCompilerRole("ffi-check", "cli.ffi.CheckMain", arguments);
+			case "project": runCompilerRole("ffi-project", "cli.ffi.ProjectMain", arguments);
 			case _: throw new UsageError('Usage: haxeon ffi import|audit|sync|check|project ... (unknown ffi command "$command")');
 		};
 	}
@@ -220,16 +220,6 @@ class Cli {
 
 	public static function resolvePath(path:String, base:String):String {
 		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]));
-	}
-
-	public static function ensureDirectory(path:String):Void {
-		if (path == null || path == "" || path == "." || FileSystem.exists(path))
-			return;
-		var parent = Path.directory(path);
-		if (parent != path && parent != "")
-			ensureDirectory(parent);
-		if (!FileSystem.exists(path))
-			FileSystem.createDirectory(path);
 	}
 
 	public static function executableSuffix():String

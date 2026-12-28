@@ -1,10 +1,10 @@
 package project;
 
-import build.Target;
-import build.TargetLayout;
 import compiler.NullSafetyRule;
 import compiler.NullSafetyRule.NullSafetyMode;
 import haxe.io.Path;
+import platform.Target;
+import platform.TargetLayout;
 import project.PackageManifest.ClosureParameters;
 
 /** A source root whose files belong to a package: `X.hx` directly under it is the module `<packageName>.X`. */
@@ -45,7 +45,7 @@ typedef PackageRules = {
 /**
  * What a resolved project gives the compiler, worked out in one place for every consumer: the build renders it as compiler
  * arguments (`build.provider.CompilerProvider`, for every target, Android's included) and the language server configures its
- * compiler with it (`editor.lsp.ProjectWorkspace`).
+ * compiler with it (`workspace.ProjectWorkspace`).
  */
 class CompilerInputs {
 	/** The compiler's target name (`--target`): `wasm32` for a Wasm build target, otherwise `hl`. */

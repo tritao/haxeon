@@ -1,6 +1,7 @@
 package cli;
 
 import haxe.io.Path;
+import platform.UserCache;
 import portable.io.FileTree;
 import project.PackageManifest;
 import sys.FileSystem;
@@ -39,7 +40,7 @@ class ProgramProject {
 	 * created and marked as used now. The cache's other programs that have not been used for `UNUSED_SECONDS` are removed.
 	 */
 	public static function directory(name:String, variable:Null<String>, key:String):String {
-		var root = build.UserCache.directory(name, variable), directory = Path.join([root, key]);
+		var root = UserCache.directory(name, variable), directory = Path.join([root, key]);
 		// Parents too: the first program makes its cache.
 		if (!FileSystem.exists(directory))
 			FileSystem.createDirectory(directory);

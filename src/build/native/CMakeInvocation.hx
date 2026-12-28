@@ -1,9 +1,10 @@
 package build.native;
 
-import build.Target;
-import build.Target.TargetOs;
-import build.execution.ProcessRunner;
 import haxe.io.Path;
+import platform.ProcessRunner;
+import platform.Target;
+import platform.Target.TargetOs;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -78,7 +79,7 @@ class CMakeInvocation {
 	 * sampling profiler, and instruments when asked (`cmake/haxeon-native.cmake`).
 	 */
 	public static function projectInclude(home:String):String
-		return "-DCMAKE_PROJECT_INCLUDE=" + Path.join([build.Sdk.cmakeDirectory(home), "haxeon-native.cmake"]);
+		return "-DCMAKE_PROJECT_INCLUDE=" + Path.join([Sdk.cmakeDirectory(home), "haxeon-native.cmake"]);
 
 	/**
 	 * On a Windows host ccache is used for MSVC builds with Ninja only: the Visual Studio generator ignores compiler launchers,

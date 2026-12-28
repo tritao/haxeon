@@ -1,27 +1,5 @@
 package editor.lsp;
 
-import cli.lint.BugPreventionLint;
-import cli.lint.ClassViewLint;
-import cli.lint.ConstructorParamsLint;
-import cli.lint.DuplicateBranchLint;
-import cli.lint.EscapingMetadataLint;
-import cli.lint.LegacyPropertyLint;
-import cli.lint.LintCommand;
-import cli.lint.LocalBindingLint;
-import cli.lint.NanComparisonLint;
-import cli.lint.NoUnsafeCastLint;
-import cli.lint.NullIdiomsLint;
-import cli.lint.ObjectInitShorthandLint;
-import cli.lint.PolicyAndMaintainabilityLint;
-import cli.lint.PolicyAndMaintainabilityLint.PolicyAstWalker;
-import cli.lint.RedundantNewLint;
-import cli.lint.ResultTryLint;
-import cli.lint.SingleArmSwitchLint;
-import cli.lint.StdlibIdiomsLint;
-import cli.lint.StdlibIdiomsLint.StdlibFinding;
-import cli.lint.StyleIdiomsLint;
-import cli.lint.StyleIdiomsLint.StyleFinding;
-import cli.lint.UnwrapInTryLint;
 import compiler.core.Source.SourceFile;
 import compiler.formatter.FormatToken;
 import compiler.formatter.FormatToken.FormatTokenTools;
@@ -45,6 +23,28 @@ import compiler.syntax.Token;
 import compiler.syntax.TokenTable;
 import editor.lsp.DocumentStore.LspDocument;
 import haxe.io.Path;
+import lint.BugPreventionLint;
+import lint.ClassViewLint;
+import lint.ConstructorParamsLint;
+import lint.DuplicateBranchLint;
+import lint.EscapingMetadataLint;
+import lint.LegacyPropertyLint;
+import lint.LintCommand;
+import lint.LocalBindingLint;
+import lint.NanComparisonLint;
+import lint.NoUnsafeCastLint;
+import lint.NullIdiomsLint;
+import lint.ObjectInitShorthandLint;
+import lint.PolicyAndMaintainabilityLint;
+import lint.PolicyAndMaintainabilityLint.PolicyAstWalker;
+import lint.RedundantNewLint;
+import lint.ResultTryLint;
+import lint.SingleArmSwitchLint;
+import lint.StdlibIdiomsLint;
+import lint.StdlibIdiomsLint.StdlibFinding;
+import lint.StyleIdiomsLint;
+import lint.StyleIdiomsLint.StyleFinding;
+import lint.UnwrapInTryLint;
 import project.PackageManifest;
 import project.PackageManifest.LintManifest;
 import sys.FileSystem;
@@ -251,7 +251,8 @@ class LspLint {
 			&& !checkMapKvIter && !checkMapDoubleLookup && !checkRedundantElse && !checkMathSqrt
 			&& !checkInlineArrayContains && !checkOrphanedDoc && !checkUnusedParam && !checkMutateIter
 			&& !checkIdentityTernary && !checkControlBraces && !checkMixedLogical && !checkNoPrivateAccess
-			&& !checkNoAccessEscape && !checkNoAllowEscape && !checkNoUnwrap && !checkNoCheckedCast && !checkNoNestedTernary
+			&& !checkNoAccessEscape && !checkNoAllowEscape && !checkNoUnwrap && !checkNoCheckedCast
+			&& !checkNoNestedTernary
 			&& !checkNoWildcardImport && !checkNoChainedAssign && !checkMaxParams && !checkMaxFnLines
 			&& !checkMaxNesting && !checkSentinelExtrema)
 			return [];

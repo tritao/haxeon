@@ -1,6 +1,7 @@
 package build.native;
 
 import haxe.io.Path;
+import project.Sdk;
 import sys.FileSystem;
 
 /**
@@ -32,7 +33,7 @@ class NativeCompilerCache {
 		// compiler, and with ccache 4.14 that fallback left no object behind. With either set, compiles run directly.
 		if (windows && (msvcToolset() == null || hasValue("CL") || hasValue("_CL_")))
 			return null;
-		var source = build.Sdk.source(home),
+		var source = Sdk.source(home),
 			pinned = source == null ? null : Path.join([source, ".tools", "ccache", "ccache.exe"]);
 		if (windows && pinned != null)
 			return FileSystem.exists(pinned) ? pinned : null;

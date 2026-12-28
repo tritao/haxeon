@@ -1,6 +1,6 @@
-import cli.lint.LintCommand;
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
+import lint.LintCommand;
 import sys.FileSystem;
 import sys.io.File;
 

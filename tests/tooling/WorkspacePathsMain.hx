@@ -1,8 +1,8 @@
 import build.FfiAuditSync;
 import build.WorkspaceManifest;
-import cli.lint.LintCommand;
 import compiler.core.UsageError;
 import haxe.io.Path;
+import lint.LintCommand;
 import project.PackageManifest;
 import project.PackageResolver;
 import project.sources.PathSourceAcquirer;

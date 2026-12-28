@@ -1,6 +1,6 @@
-import cli.lint.TypedLint;
 import haxe.Json;
 import haxe.io.Path;
+import lint.TypedLint;
 import sys.FileSystem;
 import sys.io.File;
 

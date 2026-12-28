@@ -1,10 +1,10 @@
 package build.generator;
 
-import build.TargetLayout;
 import build.execution.AtomicFile;
 import compiler.core.TextDigest;
 import compiler.core.UsageError;
 import haxe.io.Path;
+import platform.TargetLayout;
 import project.PackageManifest.GenerateManifest;
 import project.ResolvedProject;
 import sys.FileSystem;

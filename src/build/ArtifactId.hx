@@ -1,6 +1,7 @@
 package build;
 
 import build.Artifact.ArtifactKind;
+import platform.Target;
 
 /** Stable logical identity; it intentionally contains no filesystem path. */
 class ArtifactId {

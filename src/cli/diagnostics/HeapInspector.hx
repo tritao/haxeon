@@ -1,9 +1,12 @@
 package cli.diagnostics;
 
-import build.execution.ProcessStatus;
 import compiler.core.InternalError;
 import haxe.Json;
 import haxe.io.Path;
+import platform.ProcessRunner;
+import platform.ProcessStatus;
+import portable.io.Directories;
+import project.Sdk;
 import std.fs.TempDir;
 import sys.FileSystem;
 import sys.io.File;
@@ -56,11 +59,11 @@ class HeapInspector {
 			throw new InternalError(cli.CliHelp.HEAP_INSPECT_USAGE);
 		var bytecode = FileSystem.fullPath(paths[0]),
 			dump = FileSystem.fullPath(paths[1]);
-		var home = build.Sdk.current();
+		var home = Sdk.current();
 		if (home == null)
 			throw new InternalError("HAXEON_SDK is missing");
 		// The analyzer is HashLink's hlmem, built with the pinned Haxe from the checkout's vendored sources.
-		var source = build.Sdk.requireSource(home, "haxeon heap inspect"),
+		var source = Sdk.requireSource(home, "haxeon heap inspect"),
 			haxe = Path.join([source, ".tools", "haxe", "haxe"]),
 			hl = Path.join([build.HashLinkPath.directory(home), "hl"]),
 			hlmem = Path.join([source, "vendor", "hashlink", "other", "haxelib"]),
@@ -88,7 +91,7 @@ class HeapInspector {
 	static function inspect(haxe:String, hl:String, hlmem:String, format:String, home:String, analyzer:String,
 			bytecode:String, dump:String,
 			reportPath:String):Int {
-		var compile = build.execution.ProcessRunner.run(haxe, [
+		var compile = ProcessRunner.run(haxe, [
 			"-cp",
 			hlmem,
 			"-cp",
@@ -104,7 +107,7 @@ class HeapInspector {
 		var output = process.stdout.readAll().toString() + process.stderr.readAll().toString();
 		var status = ProcessStatus.wait(process);
 		process.close();
-		ensureDirectory(Path.directory(reportPath));
+		Directories.ensure(Path.directory(reportPath));
 		File.saveContent(reportPath, output);
 		if (status != 0) {
 			Sys.stderr().writeString('Heap inspection failed; see $reportPath\n');
@@ -125,12 +128,5 @@ class HeapInspector {
 			|| relative.indexOf("..") >= 0)
 			throw new InternalError('Capture manifest has no valid $name artifact');
 		return Path.join([directory, relative]);
-	}
-
-	static function ensureDirectory(directory:String):Void {
-		if (FileSystem.exists(directory))
-			return;
-		ensureDirectory(Path.directory(directory));
-		FileSystem.createDirectory(directory);
 	}
 }

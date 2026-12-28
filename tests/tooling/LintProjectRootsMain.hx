@@ -1,4 +1,5 @@
 import haxe.io.Path;
+import lint.LintCommand;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
@@ -27,7 +28,7 @@ class LintProjectRootsMain {
 				"dep/src/kit/Shapes.hx"
 			]);
 		for (arguments in [[mainPath], [dependencyFile, mainPath], [mainPath, dependencyFile]]) {
-			var status = cli.lint.LintCommand.run(["--fix", "--only", "import-order"].concat(arguments));
+			var status = LintCommand.run(["--fix", "--only", "import-order"].concat(arguments));
 			if (status != 0 || File.getContent(mainPath) != main)
 				throw 'lint sorted a run whose order decides what Circle means (files: ${arguments.length})';
 		}

@@ -1,11 +1,12 @@
 package build.provider;
 
 import build.LoweringContext;
-import build.Target.TargetOs;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionKind;
 import haxe.io.Path;
+import platform.Target.TargetOs;
+import project.Sdk;
 
 /** Lowers the native HashLink/runtime artifact to its delegated CMake actions. */
 class RuntimeProvider {
@@ -26,7 +27,7 @@ class RuntimeProvider {
 				Path.join([root, "cmake"]),
 				Path.join([root, "vendor", "hashlink", "CMakeLists.txt"])
 			],
-			hashlinkRoot = build.HashLinkPath.directory(build.Sdk.ofCheckout(root, preset)),
+			hashlinkRoot = build.HashLinkPath.directory(Sdk.ofCheckout(root, preset)),
 			programSuffix = environment.target.os == TargetOs.Windows ? ".exe" : "",
 			// One file: libhl and the runtime are compiled into the VM.
 			hashlink = Path.join([hashlinkRoot, "hl" + programSuffix]),

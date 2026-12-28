@@ -104,7 +104,7 @@ against their checksums, Git sources at the locked commit) into the source cache
 each command to HashLink bytecode in release mode (`ToolArtifacts.BUILD_MODE`'s reasoning holds: smaller and quicker to
 load, traces still name functions and lines).
 
-The build goes into a content-addressed tool cache, `~/.haxeon/cache/tools` (`build.UserCache`, overridable with
+The build goes into a content-addressed tool cache, `~/.haxeon/cache/tools` (`platform.UserCache`, overridable with
 `HAXEON_TOOL_CACHE`), under a key that is the digest of:
 
 - the checksums of every package in the tool's locked graph (a path tool: the digest of its files, as `ToolArtifacts`

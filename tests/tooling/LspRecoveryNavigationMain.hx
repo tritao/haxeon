@@ -16,12 +16,12 @@ import compiler.service.LanguageService.CompletionItem;
 import editor.lsp.ByteOffset;
 import editor.lsp.DocumentStore;
 import editor.lsp.DocumentStore.LspDocument;
-import editor.lsp.FileUri;
 import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
 import haxe.Json;
 import haxe.io.Path;
 import portable.io.FileTree;
+import workspace.FileUri;
 
 class LspRecoveryNavigationMain {
 	static function main():Void {

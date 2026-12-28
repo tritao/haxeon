@@ -1,6 +1,7 @@
 package build.execution;
 
 import haxe.io.Path;
+import portable.io.Directories;
 import sys.FileSystem;
 #if haxeon
 import std.bytes.Bytes;

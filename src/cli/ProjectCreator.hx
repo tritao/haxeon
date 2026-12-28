@@ -1,14 +1,15 @@
 package cli;
 
-import build.execution.ProcessRunner;
-import build.execution.ProcessStatus;
 import compiler.core.UsageError;
 import haxe.io.Bytes;
 import haxe.io.Path;
+import platform.ProcessRunner;
+import platform.ProcessStatus;
 import portable.ContentDigest;
 import project.PackageManifest;
 import project.PackageManifest.AppManifest;
 import project.ResolvedProject;
+import project.Sdk;
 import std.fs.TempDir;
 import sys.FileSystem;
 import sys.io.File;
@@ -45,7 +46,7 @@ class ProjectCreator {
 
 	public static function run(arguments:Array<String>, home:String):Int {
 		var options = parse(arguments),
-			templateDirectory = Path.join([build.Sdk.templates(home), options.template]);
+			templateDirectory = Path.join([Sdk.templates(home), options.template]);
 		if (!FileSystem.exists(templateDirectory))
 			throw new UsageError('This Haxeon has no "${options.template}" template ($templateDirectory)');
 		var target = FileSystem.absolutePath(options.directory),
@@ -115,7 +116,7 @@ class ProjectCreator {
 	 */
 	public static function materializeRunner(project:ResolvedProject, app:AppManifest, home:String, platform:String,
 			destination:String):Void {
-		var templateDirectory = Path.join([build.Sdk.templates(home), "app"]),
+		var templateDirectory = Path.join([Sdk.templates(home), "app"]),
 			platformSource = Path.join([templateDirectory, platform]);
 		if (!FileSystem.exists(platformSource))
 			throw new UsageError('The app template has no $platform runner; it has: '

@@ -2,15 +2,16 @@ package cli;
 
 import build.AotCompiler;
 import build.HashLinkPath;
-import build.execution.ProcessStatus;
+import cli.LintMain;
 import cli.diagnostics.ModuleStatCommand;
-import cli.lint.LintMain;
-import compiler.ffi.AuditMain;
-import compiler.ffi.CheckMain;
-import compiler.ffi.ImportMain;
-import compiler.ffi.ProjectMain;
+import cli.ffi.AuditMain;
+import cli.ffi.CheckMain;
+import cli.ffi.ImportMain;
+import cli.ffi.ProjectMain;
 import editor.lsp.LspMain;
 import haxe.io.Path;
+import platform.ProcessStatus;
+import project.Sdk;
 
 /**
  * The entry point of Haxeon built ahead of time to C (`haxeon-aot`, `build.AotCompiler`): one executable for the CLI and for
@@ -67,7 +68,7 @@ class CompilerExecutable {
 	 * so an edit to the CLI in a checkout never runs an older CLI. The launcher has set the environment the CLI reads (`HAXEON_SDK`).
 	 */
 	static function cli(arguments:Array<String>):Void {
-		var home = build.Sdk.current();
+		var home = Sdk.current();
 		if (home != null) {
 			var sources = new build.AotCompiler.SourcesDigest(home, null, null),
 				digest = sources.matching(AotCompiler.executable(home), AotCompiler.stamp(home));

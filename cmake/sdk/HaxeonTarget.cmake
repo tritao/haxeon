@@ -3,7 +3,7 @@
 # HaxeonConfig.cmake.
 #
 #   haxeon_target_architecture(<out>)                x86_64, arm64 or x86, or the processor's own name for another
-#   haxeon_target_triple(<out>)                      the name of lib/<target>, as build.Target spells it: OS-ARCH-ABI, or
+#   haxeon_target_triple(<out>)                      the name of lib/<target>, as platform.Target spells it: OS-ARCH-ABI, or
 #                                                    macos-ARCH and android-ARCH
 #   haxeon_link_whole_archive(<target> <library>)    links every object of the static library target <library>
 #

@@ -3,6 +3,8 @@ import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import haxe.io.Path;
+import lint.LintCommand;
+import lint.LocalBindingLint;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
@@ -75,7 +77,7 @@ class LintPreferFinalShadowedLocalMain {
 	}
 
 	static function bindings(path:String, source:String) {
-		var found = cli.lint.LocalBindingLint.find(path, source);
+		var found = LocalBindingLint.find(path, source);
 		if (found == null)
 			throw '$path does not parse';
 		return found;
@@ -84,16 +86,16 @@ class LintPreferFinalShadowedLocalMain {
 	static function preferFinal(base:String):Void {
 		var path = Path.join([base, "Locals.hx"]);
 		File.saveContent(path, SOURCE);
-		if (cli.lint.LintCommand.run([path]) != 0)
+		if (LintCommand.run([path]) != 0)
 			throw "default lint reported the opt-in prefer-final";
-		if (cli.lint.LintCommand.run(["--only", "prefer-final", path]) != 1)
+		if (LintCommand.run(["--only", "prefer-final", path]) != 1)
 			throw "prefer-final reported nothing";
 		var found = bindings(path, SOURCE).finals, named:Array<String> = [];
 		for (candidate in found)
 			named = named.concat(candidate.names);
 		if (named.join(",") != FINAL.join(","))
 			throw 'prefer-final named ${named.join(",")}, wanted ${FINAL.join(",")}';
-		if (cli.lint.LintCommand.run(["--fix", "--only", "prefer-final", path]) != 0)
+		if (LintCommand.run(["--fix", "--only", "prefer-final", path]) != 0)
 			throw "lint --fix --only prefer-final failed";
 		var fixed = File.getContent(path);
 		for (line in [
@@ -113,11 +115,11 @@ class LintPreferFinalShadowedLocalMain {
 		// The parser rejects a write to a final local.
 		var fixedFile = new SourceFile(path, fixed), conditional = ConditionalCompilation.process(fixedFile, [], false);
 		new Parser(new Lexer(fixedFile, conditional.text).tokenizeTable(), null, conditional.inactive).parseProgram();
-		if (cli.lint.LintCommand.run(["--only", "prefer-final", path]) != 0)
+		if (LintCommand.run(["--only", "prefer-final", path]) != 0)
 			throw "prefer-final still reported after --fix";
 
 		File.saveContent(path, "// @lint:off prefer-final: kept as var\n" + SOURCE);
-		if (cli.lint.LintCommand.run(["--only", "prefer-final", path]) != 0)
+		if (LintCommand.run(["--only", "prefer-final", path]) != 0)
 			throw "prefer-final ignored @lint:off";
 	}
 
@@ -147,9 +149,9 @@ class LintPreferFinalShadowedLocalMain {
 				''
 			].join("\n");
 		File.saveContent(path, source);
-		if (cli.lint.LintCommand.run([path]) != 0)
+		if (LintCommand.run([path]) != 0)
 			throw "default lint reported the opt-in shadowed-local";
-		if (cli.lint.LintCommand.run(["--only", "shadowed-local", path]) != 1)
+		if (LintCommand.run(["--only", "shadowed-local", path]) != 1)
 			throw "shadowed-local reported nothing";
 		var file = new SourceFile(path, source),
 			found = [
@@ -165,7 +167,7 @@ class LintPreferFinalShadowedLocalMain {
 			];
 		if (found.join("\n") != wanted.join("\n"))
 			throw 'shadowed-local found:\n${found.join("\n")}\nwanted:\n${wanted.join("\n")}';
-		if (cli.lint.LintCommand.run(["--fix", "--only", "shadowed-local", path]) != 0)
+		if (LintCommand.run(["--fix", "--only", "shadowed-local", path]) != 0)
 			throw "shadowed-local --fix left a finding";
 		if (bindings(path, File.getContent(path)).shadows.length != 0)
 			throw 'shadowed-local still finds locals after --fix:\n${File.getContent(path)}';

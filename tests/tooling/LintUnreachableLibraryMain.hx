@@ -1,6 +1,7 @@
-import cli.lint.LintCommand;
-import cli.lint.TypedLint;
 import haxe.io.Path;
+import lint.LintCommand;
+import lint.TypedLint;
+import portable.io.Directories;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -791,15 +792,8 @@ class LintUnreachableLibraryMain {
 
 	static function write(root:String, rel:String, content:String):Void {
 		var path = Path.join([root, rel]);
-		ensureDir(Path.directory(path));
+		Directories.ensure(Path.directory(path));
 		File.saveContent(path, content);
-	}
-
-	static function ensureDir(path:String):Void {
-		if (path == "" || FileSystem.exists(path))
-			return;
-		ensureDir(Path.directory(path));
-		FileSystem.createDirectory(path);
 	}
 
 	static function removeTree(path:String):Void {

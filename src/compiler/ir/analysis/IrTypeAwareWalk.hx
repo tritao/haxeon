@@ -18,10 +18,10 @@ import compiler.ir.TypeKey;
 import compiler.ir.analysis.IrEdges.IrEdgeGivers;
 import compiler.ir.analysis.IrEdges.IrEdgeKind;
 import compiler.ir.analysis.IrReachability.IrConstructed;
+import compiler.ir.analysis.PreparedEdges;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 import compiler.ir.reuse.IrWalkMemo.IrWalkGrowth;
-import compiler.parallel.PreparedEdges;
 
 /** What a walk starts from: function names that are reached whatever calls them, and types that exist from the start. */
 typedef IrWalkRoots = {

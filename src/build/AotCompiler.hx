@@ -1,9 +1,11 @@
 package build;
 
 import build.execution.ContentDigestCache;
-import build.execution.Directories;
 import compiler.core.TextDigest;
 import haxe.io.Path;
+import platform.BuildOutput;
+import portable.io.Directories;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
 

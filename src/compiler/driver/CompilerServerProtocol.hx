@@ -36,7 +36,7 @@ typedef LintedFile = {
 }
 
 /**
- * A read-only typed lint rule over files of a project (`cli.lint.TypedLint.findInSession`), which a server reads from the session
+ * A read-only typed lint rule over files of a project (`lint.TypedLint.findInSession`), which a server reads from the session
  * its check of the project keeps.
  */
 typedef LintRequest = {
@@ -441,7 +441,7 @@ class CompilerServerProtocol {
 
 	/**
 	 * The status a lint answers when a file it names is not a source of the program the session checks, without linting: the
-	 * command lints the files in a process of its own, which finds each file's project (`cli.lint.TypedLint`).
+	 * command lints the files in a process of its own, which finds each file's project (`lint.TypedLint`).
 	 */
 	public static inline final LINT_OUTSIDE_PROGRAM = 3;
 

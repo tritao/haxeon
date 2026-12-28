@@ -1,9 +1,9 @@
-import cli.lint.LintCommand;
-import cli.lint.RedundantNewLint;
 import compiler.Frontend;
 import compiler.formatter.FormatToken.FormatTokenTools;
 import haxe.Exception;
 import haxe.io.Path;
+import lint.LintCommand;
+import lint.RedundantNewLint;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;

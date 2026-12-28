@@ -1,7 +1,7 @@
-import cli.lint.LintCommand;
 import compiler.core.InternalError;
 import haxe.Exception;
 import haxe.io.Path;
+import lint.LintCommand;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;

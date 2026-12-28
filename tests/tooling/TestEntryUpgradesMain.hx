@@ -1,13 +1,13 @@
 import build.HashLinkPath;
-import build.Sdk;
-import build.Target;
 import cli.TestEntry;
 import compiler.core.UsageError;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import haxe.Exception;
 import haxe.io.Path;
+import platform.Target;
 import project.ProjectDiscovery;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;

@@ -3,12 +3,12 @@ package cli.dev;
 import build.AotCompiler;
 import build.AotCompiler.SourcesDigest;
 import build.HashLinkPath;
-import build.Sdk;
 import build.execution.CompilerClient;
-import build.execution.Directories;
 import compiler.core.InternalError;
 import haxe.io.Path;
+import portable.io.Directories;
 import portable.io.FileTree;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
 

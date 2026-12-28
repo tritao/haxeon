@@ -1,6 +1,8 @@
 package build;
 
 import haxe.io.Path;
+import platform.Target;
+import project.Sdk;
 
 /** The VM's directory: the bin of Haxeon's SDK (docs/design/SDK_LAYOUT.md). */
 class HashLinkPath {

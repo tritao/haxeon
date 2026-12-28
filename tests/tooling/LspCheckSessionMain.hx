@@ -6,7 +6,6 @@ import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
 import compiler.driver.CompilerServerProtocol.SourceOverlay;
 import compiler.driver.CompilerServerResponses;
 import compiler.service.LanguageService;
-import editor.lsp.FileUri;
 import editor.lsp.LspProtocol;
 import haxe.Json;
 import haxe.io.Path;
@@ -15,6 +14,7 @@ import sys.io.File;
 import sys.net.Host;
 import sys.net.Socket;
 import sys.thread.Thread;
+import workspace.FileUri;
 
 /**
  * The language server analyses (background, pulled and workspace diagnostics) and answers its queries of one file's typing and of

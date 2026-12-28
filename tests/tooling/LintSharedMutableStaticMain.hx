@@ -1,6 +1,7 @@
 import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.service.SharedMutableStatics;
 import haxe.io.Path;
+import lint.LintCommand;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
@@ -69,12 +70,12 @@ class LintSharedMutableStaticMain {
 		FileSystem.createDirectory(base);
 		var path = Path.join([base, "Store.hx"]);
 		File.saveContent(path, "class Store {\n\tstatic var count = 0;\n}\n");
-		if (cli.lint.LintCommand.run(["--only", "shared-mutable-static", path]) != 1)
+		if (LintCommand.run(["--only", "shared-mutable-static", path]) != 1)
 			throw "lint did not report a shared static var";
-		if (cli.lint.LintCommand.run([path]) != 0)
+		if (LintCommand.run([path]) != 0)
 			throw "the opt-in rule ran without --only";
 		var refused = try {
-			cli.lint.LintCommand.run(["--fix", "--only", "shared-mutable-static", path]);
+			LintCommand.run(["--fix", "--only", "shared-mutable-static", path]);
 			false;
 		} catch (_:compiler.core.InternalError) true;
 		if (!refused)
@@ -82,7 +83,7 @@ class LintSharedMutableStaticMain {
 		var off = Path.join([base, "Off.hx"]);
 		File.saveContent(off,
 			"// @lint:off shared-mutable-static: the subject of this test\nclass Off {\n\tstatic var count = 0;\n}\n");
-		if (cli.lint.LintCommand.run(["--only", "shared-mutable-static", off]) != 0)
+		if (LintCommand.run(["--only", "shared-mutable-static", off]) != 0)
 			throw "lint reported a static in a file that turns the rule off";
 		FileTree.remove(base);
 		Sys.println("PASS: lint names the statics that can change without saying why, and leaves the rest");

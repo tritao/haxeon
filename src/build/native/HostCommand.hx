@@ -1,7 +1,7 @@
 package build.native;
 
-import build.execution.ProcessRunner;
 import haxe.io.Bytes;
+import platform.ProcessRunner;
 
 /** Runs a short host command, such as a tool's version query, and reads what it printed. */
 class HostCommand {

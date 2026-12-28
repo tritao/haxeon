@@ -13,6 +13,7 @@ either compiler:
 - `portable.Lz4`: LZ4 blocks, compressed and decompressed by native C LZ4 on HashLink and AOT C, with pure-Haxe decoding fallback.
 - `portable.CurrentThread`: names the calling thread, and asks the system to run it as interactive work, under either
   compiler.
-- `portable.io`: byte sinks, segmented bytes and file trees.
+- `portable.io`: byte sinks, segmented bytes, file trees, directory creation and listing (`Directories`) and quoting for a shell
+  (`ShellQuote`).
 - `portable.toml`: a TOML 1.0 reader (`TomlParser.parse`, giving the values `haxe.Json.parse` gives for JSON, with `TomlDateTime` for dates
   and `TomlError` with the line and column) and writer (`TomlPrinter.print`). Project manifests (`haxeon.toml`) are read with it.

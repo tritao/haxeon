@@ -2,16 +2,17 @@ package cli;
 
 import build.AotCompiler;
 import build.HashLinkPath;
-import build.Sdk;
-import build.Target;
-import build.execution.ProcessRunner;
-import build.execution.ProcessStatus;
 import build.native.ToolchainCheck;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
 import haxe.io.Path;
+import platform.ProcessRunner;
+import platform.ProcessStatus;
+import platform.Target;
+import portable.io.Directories;
 import project.PackageManifest.AppManifest;
 import project.ResolvedProject;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -159,10 +160,10 @@ class CliToolchainCommands {
 				"\r", "\\r"), "\n", "\\n") + "\n";
 		var path = requested == null ? Path.join([generated, "inputs.properties"]) : requested,
 			assets = Path.join([generated, "assets"]);
-		Cli.ensureDirectory(assets);
+		Directories.ensure(assets);
 		for (suffix in ["", ".hli", ".hcs"])
 			File.copy(module + suffix, Path.join([assets, suffix == "" ? "app.hl" : "app" + suffix]));
-		Cli.ensureDirectory(Path.directory(path));
+		Directories.ensure(Path.directory(path));
 		File.saveContent(path, property("generated", generated) + property("id", app.id) + property("name",
 			app.name) + property("version", app.version)
 			+ property("assets", assets)
@@ -196,7 +197,7 @@ class CliToolchainCommands {
 		var generated = Path.join([androidDirectory, "app", "build", "outputs", "apk", "debug", "app-debug.apk"]);
 		if (!FileSystem.exists(generated))
 			throw new InternalError('Gradle succeeded but did not create $generated');
-		Cli.ensureDirectory(Path.directory(output));
+		Directories.ensure(Path.directory(output));
 		File.copy(generated, output);
 		Sys.println('Built android -> $output');
 		return 0;

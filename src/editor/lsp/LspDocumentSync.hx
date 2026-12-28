@@ -10,6 +10,9 @@ import compiler.modules.ModulePath;
 import compiler.service.LanguageService;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol.LspRequestError;
+import workspace.FileUri;
+import workspace.ProjectWorkspace;
+import workspace.ProjectWorkspace.HaxeProjectConfiguration;
 
 private typedef DiagnosticSnapshot = {
 	final context:String;
@@ -382,7 +385,7 @@ class LspDocumentSync {
 			savedConfiguration = savedConfigurationId == null
 				? null : protocol.project.configurationById(savedConfigurationId),
 			groups:Map<String, Array<String>> = [],
-			configurations:Map<String, Null<editor.lsp.ProjectWorkspace.HaxeProjectConfiguration>> = [],
+			configurations:Map<String, Null<HaxeProjectConfiguration>> = [],
 			order:Array<String> = [],
 			sorted = targets.copy();
 		sorted.sort(Reflect.compare);
@@ -553,7 +556,7 @@ class LspDocumentSync {
 	 * drops the pass.
 	 */
 	function analyzeInCheckSession(protocol:LspProtocol,
-			configuration:editor.lsp.ProjectWorkspace.HaxeProjectConfiguration, targets:Array<String>,
+			configuration:HaxeProjectConfiguration, targets:Array<String>,
 			modules:Map<String, AnalysedModule>, ?token:CancellationToken):Map<String, Bool> {
 		var served:Map<String, Bool> = [],
 			files:Array<String> = [],

@@ -3,7 +3,6 @@ import build.generator.HxonSchemaGenerator;
 import build.shader.ShaderHxonSchema;
 import build.shader.ShaderSchema;
 import compiler.core.UsageError;
-import editor.lsp.FileUri;
 import editor.lsp.LspProtocol;
 import haxe.Json;
 import haxe.io.Path;
@@ -14,6 +13,7 @@ import std.expression.Context;
 import std.schema.Schema;
 import sys.FileSystem;
 import sys.io.File;
+import workspace.FileUri;
 
 /**
  * End-to-end tests for generating `.schema.hxon` from `nkgpu-shader-reflection/1` JSON,

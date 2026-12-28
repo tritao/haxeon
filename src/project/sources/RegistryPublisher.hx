@@ -1,10 +1,11 @@
 package project.sources;
 
-import build.execution.ProcessRunner;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
+import platform.ProcessRunner;
+import portable.io.Directories;
 import project.PackageManifest.PublishManifest;
 import project.sources.RegistryIndex.RegistryPackage;
 import sys.FileSystem;
@@ -42,10 +43,10 @@ class RegistryPublisher {
 		var files = packageFiles(packageRoot, manifest.publish);
 		for (relative => source in files) {
 			var target = Path.join([destination, relative]);
-			ensureDirectory(Path.directory(target));
+			Directories.ensure(Path.directory(target));
 			File.copy(source, target);
 		}
-		ensureDirectory(destination);
+		Directories.ensure(destination);
 		var published = publishedManifest(absoluteManifest, name, version, registryPackages);
 		File.saveContent(Path.join([destination, Path.withoutDirectory(absoluteManifest)]), published);
 		var checksum = checksumTree(destination);
@@ -281,15 +282,5 @@ class RegistryPublisher {
 			}
 		}
 		return true;
-	}
-
-	static function ensureDirectory(path:String):Void {
-		if (path == null || path == "" || path == "." || FileSystem.exists(path))
-			return;
-		var parent = Path.directory(path);
-		if (parent != path && parent != "")
-			ensureDirectory(parent);
-		if (!FileSystem.exists(path))
-			FileSystem.createDirectory(path);
 	}
 }

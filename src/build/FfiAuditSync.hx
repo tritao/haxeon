@@ -1,11 +1,12 @@
 package build;
 
 import build.WorkspaceManifest;
-import build.execution.ProcessRunner;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
+import platform.ProcessRunner;
+import portable.io.Directories;
 import project.FfiManifest.ResolvedFfiAudit;
 import project.MissingPath;
 import project.PackageManifest;
@@ -426,7 +427,7 @@ class FfiAuditSync {
 
 			if (expectedHash == null)
 				throw new InternalError(missingDepReason ?? 'Failed to compute input digest for $shown');
-			ensureParentDirectory(outputPath);
+			Directories.ensure(Path.directory(outputPath));
 			var status = runAudit(auditArguments(item, expectedHash));
 			if (status != 0)
 				throw new InternalError('FFI audit failed for ${display(audit.header)} -> $shown (exit $status)');
@@ -650,14 +651,5 @@ class FfiAuditSync {
 		for (i in common...to.length)
 			parts.push(to[i]);
 		return parts.length == 0 ? "." : parts.join("/");
-	}
-
-	public static function ensureParentDirectory(filePath:String):Void {
-		var parent = Path.directory(filePath);
-		if (parent == "" || parent == "." || FileSystem.exists(parent))
-			return;
-		ensureParentDirectory(parent);
-		if (!FileSystem.exists(parent))
-			FileSystem.createDirectory(parent);
 	}
 }

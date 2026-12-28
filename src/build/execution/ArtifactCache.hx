@@ -4,6 +4,9 @@ import compiler.core.InternalError;
 import haxe.Json;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
+import platform.ProcessRunner;
+import platform.UserCache;
+import portable.io.Directories;
 import portable.io.FileTree;
 import project.ManifestSchema;
 import project.ManifestSchema.ManifestObject;
@@ -21,7 +24,7 @@ class ArtifactCache {
 	final cacheRoot:String;
 
 	public function new()
-		cacheRoot = build.UserCache.directory("artifacts", "HAXEON_ARTIFACT_CACHE");
+		cacheRoot = UserCache.directory("artifacts", "HAXEON_ARTIFACT_CACHE");
 
 	public function restore(action:ExecutionAction, key:String):Bool {
 		if (!isShareable(action))

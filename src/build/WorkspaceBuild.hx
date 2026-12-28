@@ -10,6 +10,7 @@ import build.execution.ExecutionPlan;
 import build.native.NativeCMakeProvider;
 import compiler.core.InternalError;
 import haxe.io.Path;
+import portable.io.ShellQuote;
 import project.ResolvedProject;
 
 /** A member project's share of the merged plan. */
@@ -195,8 +196,8 @@ class WorkspaceBuild {
 					// when it exists and every input is unchanged since a passing run.
 					arguments = sharded ? " --shard " + shard + "/" + member.shards : "",
 					script =
-						'mkdir -p ${quote(testsDirectory)} && rm -f ${quote(stamp)} && ${quote(hashlink)} ${quote(member.output)}$arguments > ${quote(log)} 2>&1; status=$$?; '
-						+ 'if [ $$status -eq 0 ]; then tail -n 1 ${quote(log)}; touch ${quote(stamp)}; else tail -n 40 ${quote(log)}; fi; exit $$status';
+						'mkdir -p ${ShellQuote.posix(testsDirectory)} && rm -f ${ShellQuote.posix(stamp)} && ${ShellQuote.posix(hashlink)} ${ShellQuote.posix(member.output)}$arguments > ${ShellQuote.posix(log)} 2>&1; status=$$?; '
+						+ 'if [ $$status -eq 0 ]; then tail -n 1 ${ShellQuote.posix(log)}; touch ${ShellQuote.posix(stamp)}; else tail -n 40 ${ShellQuote.posix(log)}; fi; exit $$status';
 				actions.push(new ExecutionAction(new ActionId("test:" + runName), member.actions, inputs, [stamp],
 					'Test $runName (log: $log)',
 					Process("sh", [
@@ -225,7 +226,4 @@ class WorkspaceBuild {
 				}
 		return files;
 	}
-
-	static function quote(value:String):String
-		return "'" + StringTools.replace(value, "'", "'\\''") + "'";
 }

@@ -3,6 +3,8 @@ package cli;
 import compiler.core.InternalError;
 import haxe.Json;
 import haxe.io.Path;
+import portable.io.Directories;
+import portable.io.ShellQuote;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -49,7 +51,7 @@ class ProfileCapture {
 		directory = Path.directory(capture);
 		name = Path.withoutExtension(Path.withoutDirectory(capture));
 		port = allocatePort();
-		ensureDirectory(directory);
+		Directories.ensure(directory);
 		// capture.json describes one capture, so a directory holds one capture; recording the same path again replaces it.
 		var manifest = Path.join([directory, "capture.json"]);
 		if (FileSystem.exists(manifest)) {
@@ -201,10 +203,10 @@ class ProfileCapture {
 
 	/** Starts arguments with their console output in log, so no pipe can fill and stall them. */
 	static function startLogged(arguments:Array<String>, log:String):Process
-		return Sys.systemName() == "Windows" ? new Process(arguments.map(windowsQuote)
-			.join(" ") + " > " + windowsQuote(log) + " 2>&1") : new Process("/bin/sh", [
+		return Sys.systemName() == "Windows" ? new Process(arguments.map(ShellQuote.windows)
+			.join(" ") + " > " + ShellQuote.windows(log) + " 2>&1") : new Process("/bin/sh", [
 				"-c",
-				"exec " + arguments.map(shellQuote).join(" ") + " > " + shellQuote(log) + " 2>&1"
+				"exec " + arguments.map(ShellQuote.posix).join(" ") + " > " + ShellQuote.posix(log) + " 2>&1"
 			]);
 
 	/** Waits up to seconds for process to exit, then stops it; returns its exit status, or null when it was stopped. */
@@ -300,14 +302,4 @@ class ProfileCapture {
 		}
 		throw new InternalError("Could not find a free diagnostics port for profiling");
 	}
-
-	static function ensureDirectory(path:String):Void
-		if (path != "" && !FileSystem.exists(path))
-			FileSystem.createDirectory(path);
-
-	static function shellQuote(value:String):String
-		return "'" + value.split("'").join("'\\''") + "'";
-
-	static function windowsQuote(value:String):String
-		return '"' + value.split('"').join('\\"') + '"';
 }

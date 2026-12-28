@@ -1,6 +1,7 @@
 import cli.RuntimeLibrary;
 import haxe.io.Bytes;
 import haxe.io.Path;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -86,8 +87,8 @@ class RuntimeLibraryMain {
 		var root = haxe.io.Path.normalize(FileSystem.fullPath(".")) + "/out/runtime-library-test-"
 			+ Std.random(0x3fffffff);
 		// Its SDK, whose manifest names the checkout as its source, as the native build writes it.
-		var sdk = build.Sdk.ofCheckout(root);
-		write(sdk + "/" + build.Sdk.MANIFEST, 'version = "0.0.0"\nsource = "$root"\n');
+		var sdk = Sdk.ofCheckout(root);
+		write(sdk + "/" + Sdk.MANIFEST, 'version = "0.0.0"\nsource = "$root"\n');
 		var hdll = RuntimeLibrary.libraryPath(sdk);
 		check(RuntimeLibrary.missing(sdk).length == 0, "no sources and no library: nothing to compare");
 		write(root + "/native/runtime/arrays.c", "DEFINE_PRIM(_I32,__a,_NO_ARG)\n");
@@ -125,9 +126,9 @@ class RuntimeLibraryMain {
 		checks++;
 
 		// The real sources against the real library, with one native taken out: exactly that one is reported.
-		var home = build.Sdk.current();
+		var home = Sdk.current();
 		if (home == null)
-			home = build.Sdk.ofCheckout(FileSystem.fullPath("."));
+			home = Sdk.ofCheckout(FileSystem.fullPath("."));
 		var real = RuntimeLibrary.libraryPath(home);
 		if (FileSystem.exists(real) && RuntimeLibrary.definedNatives(home).length > 0) {
 			var realDefined = RuntimeLibrary.definedNatives(home);

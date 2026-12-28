@@ -1,8 +1,8 @@
 package project;
 
-import build.Target;
-import build.TargetLayout;
 import haxe.io.Path;
+import platform.Target;
+import platform.TargetLayout;
 import sys.FileSystem;
 
 /** The project's user-authored shader directories and the generated module root. */

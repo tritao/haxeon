@@ -1,4 +1,5 @@
 import haxe.io.Path;
+import lint.LintCommand;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
@@ -20,7 +21,7 @@ class LintFixNonAsciiMain {
 		var path = Path.join([base, "Main.hx"]);
 		var body = 'function main() { Zed(); Alpha(); make("é", enabled: enabled); }\n';
 		File.saveContent(path, '// Größe → ü\nimport zz.Zed;\nimport a.Unused;\nimport a.Alpha;\n\n$body');
-		if (cli.lint.LintCommand.run(["--fix", path]) != 0)
+		if (LintCommand.run(["--fix", path]) != 0)
 			throw "lint --fix failed";
 		var fixed = File.getContent(path),
 			wanted =

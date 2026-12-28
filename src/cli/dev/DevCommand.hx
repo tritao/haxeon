@@ -3,6 +3,7 @@ package cli.dev;
 import cli.dev.ToolArtifacts.ToolRequest;
 import compiler.core.InternalError;
 import haxe.io.Path;
+import project.Sdk;
 
 /**
  * `haxeon dev`: commands for working on this checkout itself, not on a project.
@@ -55,7 +56,7 @@ class DevCommand {
 	/** Runs the command in `arguments` on the checkout the SDK at `sdk` was built from. */
 	public static function run(arguments:Array<String>, sdk:String):Int {
 		var command = arguments.length == 0 ? "" : arguments.shift();
-		var home = build.Sdk.source(sdk);
+		var home = Sdk.source(sdk);
 		if (home == null)
 			throw new compiler.core.UsageError('haxeon dev is for working on Haxeon itself and runs only in a checkout of its sources '
 				+ '(scripts/haxeon, or the checkout\'s out/sdk/bin/haxeon); this Haxeon ($sdk) is a release');

@@ -1,6 +1,7 @@
 package build.native;
 
-import build.Target.TargetOs;
+import platform.Target;
+import platform.Target.TargetOs;
 import sys.FileSystem;
 import sys.io.File;
 

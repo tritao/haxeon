@@ -15,6 +15,7 @@ import compiler.modules.CompilationUnitCache;
 import compiler.modules.CompilationUnitLoader;
 import haxe.io.Bytes;
 import haxe.io.Path;
+import platform.UserCache;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
@@ -1018,7 +1019,7 @@ class CompilationUnitReuseMain {
 		try {
 			Sys.putEnv("HAXEON_UNIT_CACHE", "");
 			var defaultFlags = unitFlags(CompilerClient.withQueryStore(["--target=hl"], workDir));
-			var expectedDefault = "--unit-cache=" + build.UserCache.directory("unit-cache");
+			var expectedDefault = "--unit-cache=" + UserCache.directory("unit-cache");
 			assert(defaultFlags.length == 1 && defaultFlags[0] == expectedDefault,
 				'expected default unit cache flag $expectedDefault, got ${defaultFlags.join(", ")}');
 

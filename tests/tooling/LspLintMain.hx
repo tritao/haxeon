@@ -1,13 +1,13 @@
 import compiler.service.LanguageService;
 import editor.lsp.ByteOffset;
 import editor.lsp.DocumentStore.LspDocument;
-import editor.lsp.FileUri;
 import editor.lsp.LspProtocol;
 import haxe.Json;
 import haxe.io.Path;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
+import workspace.FileUri;
 
 class LspLintMain {
 	static function main():Void {

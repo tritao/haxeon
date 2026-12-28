@@ -3,6 +3,7 @@ package cli;
 import compiler.core.InternalError;
 import haxe.io.Bytes;
 import haxe.io.Path;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -27,7 +28,7 @@ class RuntimeLibrary {
 
 	/** Natives the runtime sources of the SDK's checkout define, in source order; empty for a release, which has none. */
 	public static function definedNatives(home:String):Array<String> {
-		var source = build.Sdk.source(home);
+		var source = Sdk.source(home);
 		if (source == null)
 			return [];
 		var files:Array<String> = [];
@@ -108,7 +109,7 @@ class RuntimeLibrary {
 	/** The script of the SDK's checkout that rebuilds the native runtime: PowerShell's on Windows, bash's elsewhere. */
 	public static function rebuildCommand(home:String):String {
 		return Path.join([
-			build.Sdk.requireSource(home, "Rebuilding the native runtime"),
+			Sdk.requireSource(home, "Rebuilding the native runtime"),
 			"scripts",
 			Sys.systemName() == "Windows" ? "build-native.ps1" : "build-native.sh"
 		]);

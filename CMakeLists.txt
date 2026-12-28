@@ -190,7 +190,7 @@ set_target_properties(hlvm_aot PROPERTIES OUTPUT_NAME hl-aot)
 
 # What a `--target=hlc` build's C compiles against (docs/design/AOT_BACKEND.md): the VM library without the JIT (hl-aot) and the
 # pinned libffi (ffi), which the runtime's dispatch of the C calls that are not direct uses, in lib/<target>, the target it was
-# built for as build.Target spells it (OS-ARCH-ABI, macos-ARCH); the runtime headers and the generated C's fixed part
+# built for as platform.Target spells it (OS-ARCH-ABI, macos-ARCH); the runtime headers and the generated C's fixed part
 # (native/aot/hlc_prelude.h) in include/; and the entry point the generated C links with in src/.
 haxeon_target_triple(_sdk_target)
 set(_sdk_headers

@@ -1,13 +1,13 @@
 import build.WorkspaceManifest;
 import cli.CliDocAndFormatCommands;
 import cli.CliHelp;
-import cli.WorkspaceFiles;
-import cli.lint.LintCommand;
-import cli.lint.TypedLint;
 import haxe.io.Path;
+import lint.LintCommand;
+import lint.TypedLint;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
+import workspace.WorkspaceFiles;
 
 /**
  * `[lint.excludeFilesByRule]` leaves a source file out of one lint rule, or of a group's rules, while the others still check it: in

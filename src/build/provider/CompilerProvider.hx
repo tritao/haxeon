@@ -2,22 +2,23 @@ package build.provider;
 
 import build.AotCompiler;
 import build.AotCompiler.SourcesDigest;
-import build.Sdk;
-import build.Target.TargetOs;
 import build.LoweringContext;
 import build.execution.ActionId;
+import build.execution.CompilerClient;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionFlags;
 import build.execution.ExecutionAction.ActionKind;
-import build.execution.ProcessRunner;
-import build.execution.CompilerClient;
-import build.execution.Directories;
 import compiler.CompileOptions;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
+import platform.ProcessRunner;
+import platform.Target.TargetOs;
+import platform.TargetLayout;
+import portable.io.Directories;
 import project.CompilerInputs;
 import project.PackageManifest.ClosureParameters;
 import project.ResolvedProject;
+import project.Sdk;
 import project.ShaderInputs;
 import sys.io.File;
 
@@ -198,7 +199,7 @@ class CompilerProvider {
 			arguments.push("--live");
 			// The live host calls the entry class's entry points, which nothing in the program reaches.
 			if (entry != null)
-				for (point in cli.live.LiveEntryPoints.ALL)
+				for (point in LiveEntryPoints.ALL)
 					arguments.push("--export=" + entry + "." + point);
 		}
 		if (android && !context.checkOnly) {
@@ -322,7 +323,7 @@ class CompilerProvider {
 	}
 
 	/** Adds which FFI files `pkg` declares, for the keys of the units (`CompilerRequest.ffiOwners`). */
-	static function ffiOwners(pkg:project.ResolvedPackage, layout:build.TargetLayout, arguments:Array<String>):Void
+	static function ffiOwners(pkg:project.ResolvedPackage, layout:TargetLayout, arguments:Array<String>):Void
 		for (path in pkg.ffiInterfaces.concat(pkg.ffiProjections)
 			.concat([for (ffi in pkg.ffiImports) layout.ffiInterfacePath(pkg.name, ffi.config.name)]))
 			arguments.push('--ffi-owner=${pkg.name}=$path');

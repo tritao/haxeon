@@ -1,9 +1,9 @@
-import cli.lint.LintCommand;
 import compiler.Compiler;
 import compiler.formatter.Formatter;
 import compiler.formatter.ProjectFormat;
 import haxe.Exception;
 import haxe.io.Path;
+import lint.LintCommand;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;

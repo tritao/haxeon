@@ -3,12 +3,13 @@ package cli.dev;
 import build.AotCompiler;
 import build.HashLinkPath;
 import build.execution.CompilerClient;
-import build.execution.ProcessRunner;
-import build.execution.ProcessStatus;
 import build.native.CMakeInvocation;
 import build.native.ZigToolchain;
 import compiler.core.InternalError;
 import haxe.io.Path;
+import platform.ProcessRunner;
+import platform.ProcessStatus;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -47,7 +48,7 @@ class AotBuild {
 			if (nativeStatus != 0)
 				return nativeStatus;
 		}
-		var sdk = build.Sdk.ofCheckout(home),
+		var sdk = Sdk.ofCheckout(home),
 			directory = Path.join([home, "out", "aot"]),
 			output = Path.join([directory, AotCompiler.NAME]),
 			suffix = Sys.systemName() == "Windows" ? ".exe" : "",
@@ -182,14 +183,14 @@ class AotBuild {
 			Path.join([home, "cmake", "aot"]),
 			"-B",
 			binary,
-			'-DHaxeon_DIR=${build.Sdk.cmakeDirectory(sdk)}',
+			'-DHaxeon_DIR=${Sdk.cmakeDirectory(sdk)}',
 			'-DC_SOURCES=$output.c',
 			'-DOUTPUT=$output'
 		].concat(invocation.generator).concat(invocation.toolchain), home, invocation.environment);
 		return status == 0 ? ProcessRunner.run("cmake", ["--build", binary], home, invocation.environment) : status;
 	}
 
-	/** Whether the SDK's libraries are MSVC's (`lib/<target>` with the `msvc` ABI, as `build.Target` spells it). */
+	/** Whether the SDK's libraries are MSVC's (`lib/<target>` with the `msvc` ABI, as `platform.Target` spells it). */
 	static function msvcSdk(sdk:String):Bool {
 		var libraries = Path.join([sdk, "lib"]);
 		if (!FileSystem.exists(libraries))

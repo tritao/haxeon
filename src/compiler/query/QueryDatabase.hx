@@ -143,8 +143,7 @@ class QueryDatabase {
 		return [for (kind in kinds) kind.memoryUsage()];
 
 	/** Every registered kind in registration order, for the census that releases them one at a time. */
-	@:allow(cli.diagnostics.CompilerMemoryCensus)
-	function registeredKinds():haxe.ds.ReadOnlyArray<QueryKindBase>
+	public function registeredKinds():haxe.ds.ReadOnlyArray<QueryKindBase>
 		return kinds;
 
 	/** Names of any registered kinds whose `QueryMemoryClass` has not been explicitly declared. */

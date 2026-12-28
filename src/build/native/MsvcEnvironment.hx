@@ -1,9 +1,9 @@
 package build.native;
 
-import build.Target.TargetArch;
-import build.execution.ProcessRunner;
 import haxe.io.Bytes;
 import haxe.io.Path;
+import platform.ProcessRunner;
+import platform.Target.TargetArch;
 import sys.FileSystem;
 
 /**

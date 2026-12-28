@@ -16,8 +16,13 @@ import haxe.Json;
 import haxe.SysTools;
 import haxe.io.Bytes;
 import haxe.io.Path;
+import platform.BuildOutput;
+import platform.ProcessRunner;
+import platform.UserCache;
+import portable.io.Directories;
 import portable.io.FileTree;
 import project.ManifestSchema.ManifestObject;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.FileSeek;
@@ -98,7 +103,7 @@ class CompilerClient {
 				: (sourceDigest != null ? [sourceDigest] : []);
 		// A checkout's stamp check or caller's `sourceDigest` already walked the stdlib. A release's stamp is checked against its manifest.
 		if (!hasDigest || compilerSource == null)
-			inputs.push(build.Sdk.stdlib(home));
+			inputs.push(Sdk.stdlib(home));
 		// What builds the worker's bytecode from the sources (`build.CompilerSources.builder`) is part of its identity.
 		if (program == null && compilerSource != null)
 			inputs.push(build.CompilerSources.builder(compilerSource));
@@ -122,7 +127,7 @@ class CompilerClient {
 			var version = ActionFingerprint.compute(identity, buildRoot, Sys.systemName(), dependencies,
 				session.digests);
 			var detail = 'compiler worker version $version (kept for this watch session)';
-			Sys.println(build.BuildOutput.color ? '\x1b[2;36mhaxeon:\x1b[0m \x1b[2m$detail\x1b[0m'
+			Sys.println(BuildOutput.color ? '\x1b[2;36mhaxeon:\x1b[0m \x1b[2m$detail\x1b[0m'
 				: 'haxeon: $detail');
 			return version;
 		});
@@ -285,9 +290,9 @@ class CompilerClient {
 					received = true;
 					switch response {
 						case Message(text):
-							build.BuildOutput.line(text);
+							BuildOutput.line(text);
 						case Diagnostics(text):
-							build.BuildOutput.error(text);
+							BuildOutput.error(text);
 						case FileDiagnostics(_, _) | QueryAnswer(_):
 							throw new InternalError("A compile server answered a build as it answers an editor");
 						case Status(code):
@@ -337,7 +342,7 @@ class CompilerClient {
 				}
 				if (releaseMemory != null)
 					releaseMemory();
-				build.BuildOutput.line((lint != null ? "Compiler session unavailable; linting in a process of its own: "
+				BuildOutput.line((lint != null ? "Compiler session unavailable; linting in a process of its own: "
 					: "Compiler session unavailable; using one-shot compilation: ") + Std.string(error));
 				return fallback();
 			}
@@ -401,9 +406,9 @@ class CompilerClient {
 			while (true) {
 				switch responses.next() {
 					case Message(text):
-						build.BuildOutput.line(text);
+						BuildOutput.line(text);
 					case Diagnostics(text):
-						build.BuildOutput.error(text);
+						BuildOutput.error(text);
 					case FileDiagnostics(_, _) | QueryAnswer(_):
 						throw new InternalError("A compile server answered a build as it answers an editor");
 					case Status(code):
@@ -429,7 +434,7 @@ class CompilerClient {
 				catch (_:haxe.Exception) {}
 			if (releaseMemory != null)
 				releaseMemory();
-			build.BuildOutput.line("One-shot compiler server unavailable; using direct compilation: "
+			BuildOutput.line("One-shot compiler server unavailable; using direct compilation: "
 				+ Std.string(error));
 			return fallback();
 		}
@@ -705,8 +710,7 @@ class CompilerClient {
 	static function interpret(compilerSource:Null<String>, arguments:Array<String>, home:String):Int {
 		var sources = buildableSources(compilerSource, home), haxe = build.CompilerSources.pinnedHaxe(sources);
 		if (!FileSystem.exists(haxe)) {
-			build.BuildOutput
-				.error('No compiler could run: no compiler worker, no one-shot compiler, and no pinned Haxe ($haxe) '
+			BuildOutput.error('No compiler could run: no compiler worker, no one-shot compiler, and no pinned Haxe ($haxe) '
 				+ "to interpret the compiler with");
 			return 1;
 		}
@@ -884,7 +888,7 @@ class CompilerClient {
 			return result;
 		var store = firstNonEmptyEnv("HAXEON_BUILD_CACHE", "HAXEON_QUERY_STORE");
 		return result.concat([
-			"--build-cache=" + (store != null && store != "on" ? store : build.UserCache.directory("queries"))
+			"--build-cache=" + (store != null && store != "on" ? store : UserCache.directory("queries"))
 		]);
 	}
 
@@ -918,7 +922,7 @@ class CompilerClient {
 		var envUnit = firstNonEmptyEnv("HAXEON_UNIT_CACHE", "");
 		if (envUnit != null && envUnit != "on")
 			return envUnit;
-		return build.UserCache.directory("unit-cache");
+		return UserCache.directory("unit-cache");
 	}
 
 	static function firstNonEmptyEnv(primary:String, fallback:String):Null<String> {
@@ -982,7 +986,7 @@ class CompilerClient {
 				throw new InternalError("missing " + hashlink);
 			var directory = preparedSessionDirectory(),
 				identity = new ExecutionAction(new ActionId("compiler-one-shot-v2"), [],
-					compilerRoots(compilerSource).concat([build.Sdk.stdlib(home)])
+					compilerRoots(compilerSource).concat([Sdk.stdlib(home)])
 					.concat(compilerSource == null ? [] : [build.CompilerSources.builder(compilerSource)]), [], "",
 					ExecutionAction.ActionKind.Process(command, compilerRoots(compilerSource), home, new Map()));
 			artifact = Path.join([
@@ -1010,7 +1014,7 @@ class CompilerClient {
 			}
 			release();
 		} catch (error:haxe.Exception) {
-			build.BuildOutput.line("Compiled one-shot compiler unavailable; interpreting the compiler: "
+			BuildOutput.line("Compiled one-shot compiler unavailable; interpreting the compiler: "
 				+ Std.string(error));
 			return fallback();
 		}
@@ -1184,8 +1188,7 @@ class CompilerClient {
 							return null;
 						if (missing > 0 && !told) {
 							told = true;
-							build.BuildOutput
-								.line('Waiting for memory: other compiles are running, and this one needs about '
+							BuildOutput.line('Waiting for memory: other compiles are running, and this one needs about '
 								+ '${Math.ceil(missing / 1048576)} MB more than is free');
 						}
 				}

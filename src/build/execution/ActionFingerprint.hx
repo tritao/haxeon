@@ -4,6 +4,8 @@ import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import haxe.Json;
 import haxe.io.Path;
+import platform.ProcessRunner;
+import portable.io.Directories;
 import project.ManifestSchema.ManifestObject;
 import sys.FileSystem;
 import sys.io.File;

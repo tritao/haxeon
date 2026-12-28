@@ -1,11 +1,11 @@
 package compiler.service;
 
-import compiler.Compiler.CompileResult;
 import compiler.Compiler;
+import compiler.Compiler.CompileResult;
 import compiler.backend.BackendTargets;
 import compiler.core.CancellationToken;
-import compiler.core.Diagnostic.CompileError;
 import compiler.core.Diagnostic;
+import compiler.core.Diagnostic.CompileError;
 import compiler.core.Maps;
 import compiler.core.Paths;
 import compiler.core.PeakProbe;
@@ -14,9 +14,9 @@ import compiler.core.Source.SourceSpan;
 import compiler.doc.ApiModel.ApiDeclaration;
 import compiler.doc.ApiModel.ApiMember;
 import compiler.doc.ApiModelBuilder;
+import compiler.doc.Documentation;
 import compiler.doc.Documentation.DocumentationComment;
 import compiler.doc.Documentation.DocumentationTools;
-import compiler.doc.Documentation;
 import compiler.doc.DocumentationCoverage;
 import compiler.formatter.FormatConfig;
 import compiler.modules.ModulePath;
@@ -408,7 +408,7 @@ class LanguageService {
 
 	/**
 	 * The standard library every configuration compiles with: the SDK's, which `haxeon lsp` and `haxeon lint` name
-	 * (`build.Sdk.stdlib`), or the checkout's for its tools and tests.
+	 * (`project.Sdk.stdlib`), or the checkout's for its tools and tests.
 	 */
 	public final stdlib:String;
 

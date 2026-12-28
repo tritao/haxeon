@@ -1,12 +1,12 @@
 package project;
 
-import build.Target;
 import compiler.NullSafetyRule;
 import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
 import haxe.Json;
 import haxe.io.Path;
+import platform.Target;
 import portable.toml.TomlParser;
 import portable.toml.TomlPrinter;
 import project.ManifestSchema.ManifestObject;
@@ -922,7 +922,7 @@ class PackageManifest {
 	public static function variantOf(path:String):Null<String> {
 		var name = Path.withoutDirectory(path),
 			pattern = ~/^haxeon[.-]([A-Za-z0-9_][A-Za-z0-9_.-]*)\.(toml|json)$/;
-		return name != build.Sdk.MANIFEST && pattern.match(name) ? pattern.matched(1) : null;
+		return name != Sdk.MANIFEST && pattern.match(name) ? pattern.matched(1) : null;
 	}
 
 	/**

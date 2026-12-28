@@ -1,7 +1,6 @@
 package cli;
 
 import build.NativeTargetSupport;
-import build.Target;
 import build.WorkspaceBuild;
 import build.WorkspaceManifest;
 import build.execution.Executor;
@@ -12,6 +11,7 @@ import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import compiler.core.UsageError;
 import haxe.io.Path;
+import platform.Target;
 import portable.io.FileTree;
 import project.PackageLockfile;
 import project.PackageManifest;
@@ -386,7 +386,7 @@ class CliProjectCommands {
 		if (subcommand != "plan") {
 			FfiProvider.syncProjectsAudits([for (member in lowered.projects) member.project],
 				options.frozenFfi || FfiProvider.isCiEnvironment(),
-				args -> Cli.runCompilerRole("ffi-audit", "compiler.ffi.AuditMain", args), Cli.displayPath);
+				args -> Cli.runCompilerRole("ffi-audit", "cli.ffi.AuditMain", args), Cli.displayPath);
 			var execution = subcommand == "test" ? WorkspaceBuild.withTests(lowered, Cli.haxeonHome(),
 				!options.noTestCache) : lowered.plan,
 				executor = new Executor(lowered.environment, jobs);

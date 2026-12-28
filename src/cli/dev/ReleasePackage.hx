@@ -2,13 +2,13 @@ package cli.dev;
 
 import build.AotCompiler;
 import build.HashLinkPath;
-import build.Sdk;
-import build.execution.ProcessRunner;
 import cli.live.LiveHostBuild;
 import compiler.core.InternalError;
 import haxe.io.Path;
+import platform.ProcessRunner;
 import project.PackageManifest;
 import project.PackageResolver;
+import project.Sdk;
 import project.sources.RegistryIndex;
 import project.sources.RegistryPublisher;
 import project.sources.RegistrySourceAcquirer;
@@ -42,7 +42,7 @@ typedef ReleasePackageOptions = {
  *   stamped with the sources' digest (`AotCompiler.shipped`: the compiler's bytecode, with the pinned Haxe as the CLI builds the
  *   compiler in a checkout, and both flavors of the live development host, `LiveHostBuild`), a pre-warmed read-only stdlib unit
  *   cache (`unit-cache/`, via `StdlibStoreBuild`, unless `--no-stdlib-cache`), LICENSE, NOTICE and README.md, and the
- *   manifest, which records that digest and names no `source`, which makes the directory a release (`build.Sdk`).
+ *   manifest, which records that digest and names no `source`, which makes the directory a release (`project.Sdk`).
  *
  * The compiler built ahead of time is in the install when `haxeon dev aot` built it from these sources; a stale one is an error,
  * as the release would never run it. The compiler's sources stay behind: every stamp must hold the digest the manifest records.

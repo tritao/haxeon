@@ -2,6 +2,7 @@ package build.execution;
 
 import build.execution.ContentDigestCache.DigestEntry;
 import haxe.io.Bytes;
+import platform.UserCache;
 import portable.WideDigest;
 import sys.io.File;
 #if (target.threaded && !eval)
@@ -110,7 +111,7 @@ class DigestStore {
 	}
 
 	static function sharedPath():String
-		return build.UserCache.directory("file-digests", "HAXEON_DIGEST_STORE");
+		return UserCache.directory("file-digests", "HAXEON_DIGEST_STORE");
 
 	/**
 	 * The digest of the file at `key` (an absolute path) when its stat signature is `signature`, stored by a hash that began at

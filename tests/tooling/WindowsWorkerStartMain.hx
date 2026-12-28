@@ -1,9 +1,9 @@
 import build.CompilerSources;
 import build.HashLinkPath;
-import build.Sdk;
 import build.execution.AtomicFile;
 import build.execution.CompilerClient;
 import haxe.io.Path;
+import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;

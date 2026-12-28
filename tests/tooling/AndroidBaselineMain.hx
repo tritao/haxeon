@@ -1,8 +1,8 @@
-import cli.live.LiveRefusal;
 import compiler.Compiler.CompileResult;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
+import compiler.driver.LiveRefusal;
 import haxe.Json;
 import haxe.crypto.Base64;
 import portable.io.FileTree;
