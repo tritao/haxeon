@@ -201,6 +201,8 @@ class ProjectBuild {
 				Sys.print(timings.toString());
 			return 0;
 		}
+		if (options.live == true && session != null && !session.liveCompiled)
+			compileUnrecordedModule(execution, environment, output);
 		var result = scope == Edit && session != null ? executeEdit(execution, environment, jobs, session,
 			shown.verbosity) : ExecutionBackendFactory.create(environment, jobs, null, session,
 			shown.verbosity).execute(execution);
@@ -210,6 +212,21 @@ class ProjectBuild {
 		if (timingsEnabled)
 			BuildOutput.progress().writeString(timings.toString());
 		return result.exitCode;
+	}
+
+	/**
+	 * Has the build compile a watch's live module again when its history is not recorded, though its sources are as they were: only the
+	 * compile server that published it can then patch it, and that server may be gone (a build whose native half failed publishes
+	 * its module and ends, and its server records history only once idle). Taking the module as up to date would start the app on
+	 * it, and the first server to compile the program would number a new module, which the app could only reload. A server that
+	 * still holds the history finds nothing changed.
+	 */
+	static function compileUnrecordedModule(plan:ExecutionPlan, environment:BuildEnvironment, output:String):Void {
+		if (compiler.driver.CompilerSession.hasRecordedLiveState(output))
+			return;
+		for (action in plan.actions)
+			if (action.action.match(Compiler(_, _, _, _, _)) && action.outputs.indexOf(output) >= 0)
+				ActionFingerprint.forget(environment.buildRoot, action);
 	}
 
 	/**
