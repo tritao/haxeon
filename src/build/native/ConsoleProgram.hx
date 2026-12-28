@@ -32,11 +32,10 @@ class ConsoleProgram {
 
 	/**
 	 * The packages of `project` whose native libraries are linked into the executable rather than shipped beside it: those whose
-	 * CMake project names static targets (`NativeCMakeManifest.staticTargets`), on the platforms whose linkers and `nm` the SDK's
-	 * `cmake/aot` reads them with. A package that other native code of the project builds on stays shared, so there is one copy.
+	 * CMake project names static targets (`NativeCMakeManifest.staticTargets`), on desktop platforms. A package that other native code of the project builds on stays shared, so there is one copy.
 	 */
 	public static function linkedPackages(project:ResolvedProject, target:Target):Array<ResolvedPackage> {
-		if (target.os != TargetOs.Linux && target.os != TargetOs.MacOS)
+		if (target.os != TargetOs.Linux && target.os != TargetOs.MacOS && target.os != TargetOs.Windows)
 			return [];
 		var packages = project.packages.packages;
 		function buildsOn(user:ResolvedPackage, name:String):Bool

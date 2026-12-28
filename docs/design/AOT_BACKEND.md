@@ -365,9 +365,12 @@ A program has only what it uses of the VM library (`libhl-aot`, about 1.8 MB) an
 - **The functions of a package's static library.** The compile writes `natives.txt` beside the C (`CNativeList`): `c LIBRARY
   FUNCTION` for each C function a function of the program calls, directly or through the runtime's dispatch, or releases a
   pointer with. `cmake/haxeon-static-symbols.cmake` lists those that the archive has, and no other, in the table that
-  `static_library.c` finds them in. `HAXEON_STATIC_SYMBOLS` keeps others that nothing in the program names (NativeKit's trace
-  sink). C++ that is linked in brings libstdc++'s `std::terminate` handler with its demangler, 60 KB; `hlc_cxx_terminate.cpp`
-  is one that prints the exception's mangled type.
+  `static_library.c` finds them in. It reads the archive's index, which GNU's `ar` and MSVC's `lib` write in one format, so
+  Windows needs neither `nm` nor `dumpbin` (macOS's index is another, and is read with `nm`). `hlc_main.c` calls the generated
+  `hlc_register_static_libraries` first: a call, as MSVC has no constructors in C and may drop what only an initializer refers to. `HAXEON_STATIC_SYMBOLS` keeps others that nothing in the program names (NativeKit's trace
+  sink). C++ that is linked in brings libstdc++'s `std::terminate` handler with its demangler, 57 KB, also when it is
+  compiled without exceptions and RTTI, as `nativekit_io` is: libstdc++'s own objects (`guard.o`, `operator new`) refer to it.
+  `hlc_cxx_terminate.cpp` is one that prints the exception's mangled type.
 - **When the whole VM stays.** A HashLink library (`.hdll`) finds the VM's functions by name in the executable, any of them. So
   the executable has all of `libhl-aot` and exports it when `natives.txt` says that the program loads such a library
   (`hashlink LIBRARY`) or opens libraries by names it has at run time (`open`: `std.ffi`), and when the build puts native

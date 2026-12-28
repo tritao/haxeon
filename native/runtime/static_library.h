@@ -11,7 +11,7 @@ typedef struct {
 /*
  * A native library linked into a program compiled ahead of time instead of loaded beside it. `name` is the one its bindings
  * give it (`@library`), and `symbols` the functions the program may call, in strcmp's order, which its build generates
- * (cmake/haxeon-static-symbols.cmake) and registers before main.
+ * (cmake/haxeon-static-symbols.cmake) and registers at the start of the program.
  */
 typedef struct haxeon_native_static_library {
 	const char *name;

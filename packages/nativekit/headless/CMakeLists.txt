@@ -1,5 +1,5 @@
 # The nativekit package's "headless" variant (its haxeon.toml): NativeKit's nativekit_io, for programs without windows
-# (vendor/nativekit/docs/decisions/0021-headless-async-io-subsystem.md). It takes the place of the library nativekit: the
+# (vendor/nativekit/docs/decisions/0024-headless-async-io-subsystem.md). It takes the place of the library nativekit: the
 # bindings load that name, and what it lacks fails only where a program calls it. With HAXEON_STATIC_LIBRARIES, which a
 # program compiled ahead of time sets (cmake/aot), nativekit_io is a static library for its executable instead.
 cmake_minimum_required(VERSION 3.21)

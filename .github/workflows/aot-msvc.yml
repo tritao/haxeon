@@ -67,6 +67,13 @@ jobs:
           done
           exit $status
 
+      # `haxeon build` compiles with cl whatever the matrix says, so once.
+      - name: Server in one executable
+        if: matrix.compiler == 'cl'
+        run: |
+          export PATH="$(dirname "$(command -v cl)"):$PATH"
+          bash tests/integration/test-headless-server.sh
+
       - name: Keep the outputs
         if: failure()
         uses: actions/upload-artifact@v4

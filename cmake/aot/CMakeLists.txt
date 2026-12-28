@@ -28,8 +28,14 @@ if(STATIC_PACKAGES)
   enable_language(CXX)
   set(HAXEON_STATIC_LIBRARIES ON)
   set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+  # The C runtime of the SDK's libraries, whatever the configuration.
+  set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
   # So the program's link drops what it does not use of them (haxeon_add_c_executable).
-  add_compile_options(-ffunction-sections -fdata-sections)
+  if(MSVC)
+    add_compile_options(/Gy /Gw)
+  else()
+    add_compile_options(-ffunction-sections -fdata-sections)
+  endif()
   foreach(_package IN LISTS STATIC_PACKAGES)
     string(REPLACE "|" ";" _package "${_package}")
     list(POP_FRONT _package _package_name _package_source)
@@ -52,6 +58,13 @@ foreach(_option IN ITEMS DEVELOPMENT EXPORTS)
   endif()
 endforeach()
 haxeon_add_c_executable(program SOURCES_DIR "${C_SOURCES}" ${_options})
+set(_registrations "")
+set(_registration_calls "")
+# `nm` reads a Mach-O archive's functions; the index of any other archive has their names (haxeon-static-symbols.cmake).
+set(_nm "")
+if(APPLE)
+  set(_nm "${CMAKE_NM}")
+endif()
 foreach(_entry IN LISTS _static_libraries)
   string(REPLACE "=" ";" _entry "${_entry}")
   list(GET _entry 0 _library)
@@ -59,16 +72,33 @@ foreach(_entry IN LISTS _static_libraries)
   set(_symbols "${CMAKE_CURRENT_BINARY_DIR}/static/${_library}-symbols.c")
   get_filename_component(_script "${CMAKE_CURRENT_LIST_DIR}/../haxeon-static-symbols.cmake" ABSOLUTE)
   add_custom_command(OUTPUT "${_symbols}"
-    COMMAND "${CMAKE_COMMAND}" "-DNM=${CMAKE_NM}" "-DARCHIVE=$<TARGET_FILE:${_target}>" "-DLIBRARY=${_library}"
+    COMMAND "${CMAKE_COMMAND}" "-DNM=${_nm}" "-DARCHIVE=$<TARGET_FILE:${_target}>" "-DLIBRARY=${_library}"
       "-DNATIVES=${C_SOURCES}/natives.txt" "-DPATTERN=$<TARGET_PROPERTY:${_target},HAXEON_STATIC_SYMBOLS>"
-      "-DOUTPUT=${_symbols}" "-DAPPLE=${APPLE}" -P "${_script}"
+      "-DOUTPUT=${_symbols}" -P "${_script}"
     DEPENDS ${_target} "$<TARGET_FILE:${_target}>" "${C_SOURCES}/natives.txt" "${_script}"
     COMMENT "Listing the functions of ${_target}"
     VERBATIM)
   target_sources(program PRIVATE "${_symbols}")
   target_link_libraries(program PRIVATE ${_target})
+  string(MAKE_C_IDENTIFIER "haxeon_register_static_${_library}" _register)
+  string(APPEND _registrations "void ${_register}( void );\n")
+  string(APPEND _registration_calls "\t${_register}();\n")
 endforeach()
-if(_static_libraries AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(_static_libraries)
+  # What hlc_main.c calls first.
+  set(_registry "${CMAKE_CURRENT_BINARY_DIR}/static/static_libraries.c")
+  file(CONFIGURE OUTPUT "${_registry}" @ONLY CONTENT "/* The native libraries linked into this program (cmake/aot). */
+@_registrations@
+void hlc_register_static_libraries( void ) {
+@_registration_calls@}
+")
+  target_sources(program PRIVATE "${_registry}")
+  set_property(SOURCE "${HAXEON_SDK_DIR}/src/hlc_main.c" APPEND PROPERTY COMPILE_DEFINITIONS HLC_STATIC_LIBRARIES)
+endif()
+if(_static_libraries AND MINGW)
+  # The C++ runtime and winpthreads too, which Windows does not have; the system's DLLs have only import libraries.
+  target_link_options(program PRIVATE -static)
+elseif(_static_libraries AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # The C++ runtime goes in too, where the toolchain has it as an archive, so that the program needs only the C library.
   include(CheckCXXSourceCompiles)
   set(CMAKE_REQUIRED_LINK_OPTIONS -static-libstdc++ -static-libgcc)

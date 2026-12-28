@@ -212,6 +212,8 @@ set_target_properties(haxeon_app PROPERTIES OUTPUT_NAME haxeon-app)
 include(vendor/hashlink/cmake/hl-sources.cmake)
 add_library(hlvm_jit_none OBJECT ${HL_NO_JIT_SOURCES})
 target_include_directories(hlvm_jit_none PRIVATE vendor/hashlink/src)
+# In one library with libhl, whose functions are then not a DLL's imports.
+target_compile_definitions(hlvm_jit_none PRIVATE HL_LIBHL_IN_VM)
 set_target_properties(hlvm_jit_none PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 # zlib's inflate, with which the stack traces read the compressed DWARF of release executables (native/aot/hlc_stack.c): prefixed
 # and hidden, so it never meets another zlib a native library brings.

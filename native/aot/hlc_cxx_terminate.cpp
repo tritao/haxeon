@@ -1,6 +1,6 @@
 /* What std::terminate prints in a program that has libstdc++ linked into it (cmake/aot): the exception's type, by its mangled
  * name. libstdc++'s own handler, which this replaces in the link, prints it demangled and brings the demangler for it, 60 KB that
- * no other part of such a program uses. */
+ * no other part of such a program uses. Libraries compiled without exceptions do not change that: libstdc++'s own objects throw. */
 #include <cstdio>
 #include <cstdlib>
 #include <cxxabi.h>

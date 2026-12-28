@@ -115,6 +115,11 @@ typedef struct haxeon_native_static_library haxeon_native_static_library;
 extern haxeon_native_static_library *haxeon_native_static_named( const char *name );
 extern void *haxeon_native_static_symbol_named( const haxeon_native_static_library *library, const char *name );
 
+#ifdef HLC_STATIC_LIBRARIES
+/* Registers each of them: cmake/aot generates it. A call and not a constructor, so no linker can drop a library's table. */
+void hlc_register_static_libraries( void );
+#endif
+
 static void hlc_unlinked_function() {
 	hl_error("A native library linked into this program does not have the function it called");
 }
@@ -166,6 +171,9 @@ int haxeon_app_run( int argc, char *argv[] ) {
 	vdynamic *ret;
 	bool isExc = false;
 	char *error = NULL;
+#ifdef HLC_STATIC_LIBRARIES
+	hlc_register_static_libraries();
+#endif
 	hl_global_init();
 	hl_setup.sys_args = (pchar**)(argv + 1);
 	hl_setup.sys_nargs = argc - 1;

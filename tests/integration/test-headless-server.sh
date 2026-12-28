@@ -5,6 +5,12 @@
 set -euo pipefail
 
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+# The manifest has it as a Windows path there.
+package_dir=$repo_dir
+suffix=
+case $(uname -s) in
+	MINGW* | MSYS* | CYGWIN*) package_dir=$(cygpath -m "$repo_dir") suffix=.exe ;;
+esac
 work=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-headless.XXXXXX")
 server=
 trap '[[ -z $server ]] || kill "$server" 2>/dev/null || true; rm -rf -- "$work"' EXIT
@@ -24,7 +30,7 @@ target = "host"
 name = "hello-server"
 
 [dependencies]
-haxeon-http = { path = "$repo_dir/packages/http" }
+haxeon-http = { path = "$package_dir/packages/http" }
 TOML
 cat > "$work/app/src/Main.hx" <<'HX'
 import haxeon.http.HttpServer;
@@ -63,11 +69,12 @@ done
 case $(uname -s) in
 	Linux) bin="$work/app/build/linux/bin" ;;
 	Darwin) bin="$work/app/build/macos/bin" ;;
-	*) echo "PASS: a server builds without windows (its library ships beside it here)"; exit 0 ;;
+	*) bin="$work/app/build/windows/bin" ;;
 esac
-shipped=$(ls "$bin")
-[[ $shipped == hello-server ]] || fail "the release is not one file: $shipped"
-cp "$bin/hello-server" "$work/alone/"
+# With MSVC the PDB is beside it, for stack traces.
+shipped=$(ls "$bin" | grep -vx 'hello-server\.pdb')
+[[ $shipped == "hello-server$suffix" ]] || fail "the release is not one file: $shipped"
+cp "$bin/hello-server$suffix" "$work/alone/"
 if [[ $(uname -s) == Linux ]]; then
 	ldd "$work/alone/hello-server" > "$work/ldd.log"
 	if grep -Ev 'linux-vdso|ld-linux|lib(c|m|dl|rt|pthread)\.so' "$work/ldd.log"; then
@@ -75,13 +82,14 @@ if [[ $(uname -s) == Linux ]]; then
 	fi
 	cat "$work/ldd.log"
 fi
-(cd "$work/alone" && exec env -i ./hello-server) > "$work/server.log" 2>&1 &
+# Windows' sockets need SystemRoot.
+(cd "$work/alone" && exec env -i ${SYSTEMROOT:+"SYSTEMROOT=$SYSTEMROOT"} "./hello-server$suffix") > "$work/server.log" 2>&1 &
 server=$!
 for _ in $(seq 50); do
 	grep -q '^PORT ' "$work/server.log" && break
 	sleep 0.1
 done
-port=$(sed -n 's/^PORT //p' "$work/server.log")
+port=$(tr -d '\r' < "$work/server.log" | sed -n 's/^PORT //p')
 [[ -n $port ]] || fail "the server did not start" "$work/server.log"
 answer=$(curl -fsS --max-time 10 "http://127.0.0.1:$port/")
 [[ $answer == alone ]] || fail "the server answered '$answer'" "$work/server.log"
@@ -90,6 +98,6 @@ if [[ -r /proc/$server/maps ]] && grep -E 'libnativekit|libgtk|libgdk|libwebkit|
 fi
 # It has only what it uses of the VM, NativeKit and the C++ library: 1.2 MB on x86-64, where all of them were 4.7 MB
 # (docs/design/AOT_BACKEND.md, "What an executable links").
-size=$(wc -c < "$bin/hello-server")
+size=$(wc -c < "$bin/hello-server$suffix")
 [[ $(uname -s) != Linux ]] || ((size < 2000000)) || fail "the executable is $size bytes, more than it needs"
 echo "PASS: a server without windows is one executable of $size bytes, which answers from an empty directory"
