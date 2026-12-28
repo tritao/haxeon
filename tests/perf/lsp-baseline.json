@@ -102,7 +102,7 @@
 			"why": "Cold `LspMain` startup (initialize + didOpen + initial pull diagnostics delegated to the active check session) on the app + haxeon-ui workspace."
 		},
 		"lsp_ui_edit_diagnostics_ms": {
-			"value": 140.0,
+			"value": 80.0,
 			"tolerance": 0.5,
 			"why": "Median incremental didChange -> delegated pull diagnostics latency across warm Main.hx body edits in the shared app + haxeon-ui check session."
 		},
@@ -112,12 +112,12 @@
 			"why": "Median delegated hover latency on cross-package `Theme.light()` in Main.hx after warm body edits (served from the shared check session via on-demand EditorModels)."
 		},
 		"lsp_ui_completion_ms": {
-			"value": 48.0,
+			"value": 20.0,
 			"tolerance": 0.5,
 			"why": "Median delegated member completion latency after `Theme.` in Main.hx after warm body edits."
 		},
 		"lsp_ui_definition_ms": {
-			"value": 48.0,
+			"value": 20.0,
 			"tolerance": 0.5,
 			"why": "Median delegated go-to-definition latency resolving across packages to `packages/ui/src/theme/Theme.hx` after warm body edits."
 		},
@@ -127,7 +127,7 @@
 			"why": "Median warm `haxeon check` wall time interleaved with open `LspMain` after saving each Main.hx body edit."
 		},
 		"lsp_ui_warm_check_allocated_bytes": {
-			"value": 10130000,
+			"value": 9890104,
 			"tolerance": 0.05,
 			"why": "Median bytes allocated by the shared CompilerServer during a warm `haxeon check` interleaved with `LspMain`. Deterministic; catches session thrashing or redundant retyping between LSP Analyze/Query and `haxeon check`."
 		},
@@ -152,7 +152,7 @@
 			"why": "Steady resident set (VmRSS) of the shared `CompilerServer` check-session process at the end of interleaved warm edits."
 		},
 		"lsp_ui_server_live_bytes": {
-			"value": 216426086,
+			"value": 209190912,
 			"tolerance": 0.03,
 			"why": "Deterministic GC heap live bytes of the shared `CompilerServer` after settled interleaved LSP + `haxeon check` edits (`HAXEON_PEAK_CENSUS=request-done`, pages only). Repeats to the census's 0.1 MB step across runs and machines."
 		},
