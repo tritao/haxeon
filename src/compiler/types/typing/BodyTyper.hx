@@ -503,7 +503,7 @@ class BodyTyper implements BodyTyping {
 							fn.span);
 				}
 			} else {
-				isVoid = !AsyncLowerer.hasValueReturn(fn.body.decode());
+				isVoid = AsyncLowerer.answersNothing(fn.body.decode());
 				if (monomorphs == null)
 					monomorphs = session.monomorphs.begin(session.closureConversion.mark());
 				if (!isVoid) {
@@ -524,7 +524,7 @@ class BodyTyper implements BodyTyping {
 			functionContext.asyncPromiseType = TInstance(NominalKind.Class,
 				DeclarationId.of(StdlibNames.PROMISE), [innerType]);
 			if (isInferredValue)
-				functionContext.asyncResultArrayType = TArray(innerType);
+				functionContext.asyncResultArrayType = AsyncLowerer.resultSlotType(innerType);
 		}
 		if (monomorphs == null)
 			monomorphs = session.monomorphs.begin(session.closureConversion.mark());

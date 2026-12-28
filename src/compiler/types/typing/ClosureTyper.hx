@@ -117,7 +117,7 @@ class ClosureTyper {
 				var followedRes = compiler.types.Monomorphs.follow(expectedFunction.result);
 				switch followedRes {
 					case TDynamic | TMonomorph(_):
-						isVoid = !AsyncLowerer.hasValueReturn(decoded);
+						isVoid = AsyncLowerer.answersNothing(decoded);
 						isInferredValue = !isVoid;
 						if (!isVoid) {
 							var created = session.monomorphs.create("async lambda return value", span);
@@ -126,8 +126,9 @@ class ClosureTyper {
 					case TInstance(compiler.types.Type.NominalKind.Class, decl, args)
 						if (decl.name == compiler.core.StdlibNames.FUTURE && args.length == 1):
 						innerType = args[0];
-						// As for a lambda that is not async, a body without a value makes a callback's open `T` Void.
-						if (compiler.types.Monomorphs.isUnbound(innerType) && !AsyncLowerer.hasValueReturn(decoded))
+						// As for a lambda that is not async, a body without a value makes a callback's open `T` Void. One whose value
+						// turns out to be Void does as it is typed (`AsyncLowerer.storeResultStmt`).
+						if (compiler.types.Monomorphs.isUnbound(innerType) && AsyncLowerer.answersNothing(decoded))
 							compiler.types.Monomorphs.close(innerType, TVoid);
 						isVoid = compiler.types.Monomorphs.follow(innerType).match(TVoid);
 						// A callback's open `T` is known only once the body is typed, as an unannotated lambda's result is: a promise
@@ -139,7 +140,7 @@ class ClosureTyper {
 							span);
 				}
 			} else {
-				isVoid = !AsyncLowerer.hasValueReturn(decoded);
+				isVoid = AsyncLowerer.answersNothing(decoded);
 				isInferredValue = !isVoid;
 				if (!isVoid) {
 					var created = session.monomorphs.create("async lambda return value", span);
@@ -150,7 +151,7 @@ class ClosureTyper {
 				compiler.types.DeclarationIndex.DeclarationId.of(compiler.core.StdlibNames.PROMISE),
 				[innerType]);
 			if (isInferredValue)
-				asyncResultArrayType = TArray(innerType);
+				asyncResultArrayType = AsyncLowerer.resultSlotType(innerType);
 			var lowered = AsyncLowerer.lower(decoded, span, isVoid, isInferredValue, outerContext.temporaries);
 			var encoded = AstBody.encode(lowered);
 			body = encoded;

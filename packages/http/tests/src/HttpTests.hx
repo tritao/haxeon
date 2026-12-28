@@ -115,7 +115,7 @@ import std.thread.Thread;
 		});
 		var port = server.port;
 		server.dispose();
-		var refused = AsyncRuntime.evaluate(events, () -> client.sendAsync(new HttpRequest(HttpMethod.Get,
+		var refused = AsyncRuntime.run(events, () -> client.sendAsync(new HttpRequest(HttpMethod.Get,
 			'http://127.0.0.1:$port/')));
 		Expect.that(refused.match(Err(Network(ConnectionFailed(_)))), "nobody listens");
 	});

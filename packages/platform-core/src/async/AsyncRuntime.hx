@@ -17,14 +17,11 @@ import std.async.Future;
  */
 class AsyncRuntime {
 	/**
-	 * Calls `work` and polls `events`, waiting while nothing happens, until the future it answers settles. Throws
-	 * when it was cancelled or stopped, and what the work or any handler of the pump throws. Everything else that uses
-	 * the pump goes on meanwhile. On the web, whose events come only after the program returned, work that has to wait throws.
+	 * Calls `work` and polls `events`, waiting while nothing happens, until the future it answers settles, and answers
+	 * its value, if it has one. Throws when it was cancelled or stopped, and what the work or any handler of the pump
+	 * throws. Everything else that uses the pump goes on meanwhile. On the web, whose events come only after the program
+	 * returned, work that has to wait throws.
 	 */
-	public static function run(events:EventPump, work:() -> Future<Void>):Void
-		AsyncLoop.run(work, events);
-
-	/** `run`, for work with a value, which it answers. */
-	public static function evaluate<T>(events:EventPump, work:() -> Future<T>):T
-		return AsyncLoop.evaluate(work, events);
+	public static function run<T>(events:EventPump, work:() -> Future<T>):T
+		return AsyncLoop.run(work, events);
 }

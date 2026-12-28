@@ -343,6 +343,11 @@ class EnumCalls {
 					: bodyTyper.typeArgumentId(arguments, index, scope,
 					enumParameterType(enumCase.typeParameters, enumCase.params[index], instance))
 			];
+		// A Void value written for a type parameter nothing has fixed yet makes it Void, as one fixed already takes it.
+		for (index in 0...typedArgumentIds.length)
+			if (VoidArguments.isVoid(b.exprTypeAt(typedArgumentIds[index])))
+				compiler.types.Monomorphs.close(enumParameterType(enumCase.typeParameters, enumCase.params[index],
+					instance), TVoid);
 		var expected = [
 			for (parameter in enumCase.params)
 				enumParameterType(enumCase.typeParameters, parameter, instance)

@@ -18,6 +18,9 @@ import compiler.syntax.AsyncPlan;
 import compiler.syntax.AsyncPlan.AsyncSlot;
 import compiler.syntax.AsyncPlan.AsyncState;
 import compiler.syntax.Parser;
+import compiler.types.DeclarationIndex.DeclarationId;
+import compiler.types.Type.CompilerType;
+import compiler.types.Type.NominalKind;
 
 /**
  * Target-agnostic stackless state-machine lowerer for `async` functions and lambdas (ADR 0045).
@@ -126,36 +129,75 @@ class AsyncLowerer {
 		return lowerer.build(statements);
 	}
 
-	/** Returns true if `statements` contains any value-returning `return expr;` outside nested lambdas. */
-	public static function hasValueReturn(statements:Array<AstStatement>):Bool {
+	/** The type of the slot that holds an inferred result, of type `value`, as `storeResultStmt` keeps it. */
+	public static function resultSlotType(value:CompilerType):CompilerType
+		return TArray(TInstance(NominalKind.Enum, DeclarationId.of(StdlibNames.OUTCOME), [value]));
+
+	/**
+	 * Whether a body whose result nothing declares answers no value, so that its future is a `Future<Void>`: as in a body that
+	 * is not async, one with no value to return does, and one with a `return;`. So does one whose end is reached without a
+	 * value, unless a `return` written in it has one.
+	 */
+	public static function answersNothing(statements:Array<AstStatement>):Bool
+		return anyReturn(statements, stmt -> stmt.match(ReturnVoid(_)))
+			|| !anyReturn(statements, stmt -> stmt.match(Return(_, _)))
+			|| (completesNormally(statements) && !anyReturn(statements, isWrittenReturn));
+
+	/** Whether `stmt` is a `return expr;` of the program's, not one the parser made (`isImplicitReturn`). */
+	static function isWrittenReturn(stmt:AstStatement):Bool
+		return switch stmt {
+			case Return(expression, s): !isImplicitReturn(expression, s);
+			default: false;
+		};
+
+	/**
+	 * Whether control can come to the end of `statements`. A loop on a literal `true` is taken not to end, even with a
+	 * `break`.
+	 */
+	static function completesNormally(statements:Array<AstStatement>):Bool
+		return statements.length == 0 || switch statements[statements.length - 1] {
+			case Return(_, _), ReturnVoid(_), Throw(_, _), While(BoolLiteral(true, _), _, _), ErrorStatement(_): false;
+			case AnnotatedStatement(_, inner, _): completesNormally([inner]);
+			case If(_, thenBranch, elseBranch, _): completesNormally(thenBranch) || completesNormally(elseBranch);
+			case Switch(_, cases, defaultBranch, hasDefault, _):
+				for (c in cases)
+					if (completesNormally(c.statements))
+						return true;
+				hasDefault && completesNormally(defaultBranch);
+			case Try(tryBranch, catches, _):
+				for (c in catches)
+					if (completesNormally(c.statements))
+						return true;
+				completesNormally(tryBranch);
+			default: true;
+		};
+
+	/** Whether `test` holds for a statement of `statements`, or within one, outside nested lambdas. */
+	static function anyReturn(statements:Array<AstStatement>, test:AstStatement->Bool):Bool {
 		for (stmt in statements)
-			if (stmtHasValueReturn(stmt))
+			if (test(stmt) || anyReturnWithin(stmt, test))
 				return true;
 		return false;
 	}
 
-	static function stmtHasValueReturn(stmt:AstStatement):Bool {
+	static function anyReturnWithin(stmt:AstStatement, test:AstStatement->Bool):Bool
 		return switch stmt {
-			case Return(_, _): true;
-			case AnnotatedStatement(_, inner, _): stmtHasValueReturn(inner);
-			case If(_, thenBranch, elseBranch, _): hasValueReturn(thenBranch) || hasValueReturn(elseBranch);
-			case While(_, body, _), DoWhile(body, _, _), ForIn(_, _, _, body, _, _, _): hasValueReturn(body);
+			case AnnotatedStatement(_, inner, _): anyReturn([inner], test);
+			case If(_, thenBranch, elseBranch, _): anyReturn(thenBranch, test) || anyReturn(elseBranch, test);
+			case While(_, body, _), DoWhile(body, _, _), ForIn(_, _, _, body, _, _, _), Defer(body, _):
+				anyReturn(body, test);
 			case Switch(_, cases, defaultBranch, _, _):
 				for (c in cases)
-					if (hasValueReturn(c.statements))
+					if (anyReturn(c.statements, test))
 						return true;
-				hasValueReturn(defaultBranch);
+				anyReturn(defaultBranch, test);
 			case Try(tryBranch, catches, _):
-				if (hasValueReturn(tryBranch))
-					return true;
 				for (c in catches)
-					if (hasValueReturn(c.statements))
+					if (anyReturn(c.statements, test))
 						return true;
-				false;
-			case Defer(body, _): hasValueReturn(body);
+				anyReturn(tryBranch, test);
 			default: false;
 		};
-	}
 
 	function genSpan(tag:String, ?base:SourceSpan):SourceSpan {
 		var s = base == null ? span : base;
@@ -535,14 +577,71 @@ class AsyncLowerer {
 				'An `async` function that returns `std.async.Future<Void>` cannot return a value', s));
 	}
 
+	/**
+	 * Keeps the value of an inferred result. The slot holds outcomes rather than values: what `valExpr` is comes out only as
+	 * it is typed, and where it is Void there is no value to hold (docs/design/ERROR_MODEL.md, "`Void` is the unit type").
+	 */
+	function storeResultStmt(valExpr:AstExpression, s:SourceSpan):AstStatement
+		return Expression(MethodCall(TemporaryVariable(resultSlotLocal, s), "push",
+			[Call(StdlibNames.OUTCOME + ".Success", [valExpr], s)], s), s);
+
+	/** The outcome `storeResultStmt` kept last: a cleanup that throws can leave one before it. */
+	function storedResult(s:SourceSpan):AstExpression {
+		var slot = TemporaryVariable(resultSlotLocal, s);
+		return Index(slot, Sub(Member(slot, "length", s), IntegerLiteral(1, s), s), s);
+	}
+
+	/** Completes with the inferred result already kept by `storeResultStmt`. */
+	function emitCompleteStoredStmts(s:SourceSpan, out:Array<AstStatement>):Void {
+		emitUnwindToZero(false, s, out);
+		out.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
+		out.push(TemporaryAssignment(doneLocal, IntegerLiteral(1, s), s));
+		out.push(Expression(ClosureCall(TemporaryVariable(settleFnLocal, s), [], s), s));
+		out.push(ReturnVoid(s));
+	}
+
+	/**
+	 * The statements that return `expression`, the last of an arrow function, with a branch of its own for each value it
+	 * chooses between. No slot then has to hold what the branches await, which may be Void.
+	 */
+	static function implicitReturns(expression:AstExpression):Array<AstStatement> {
+		var s = Parser.expressionSpan(expression);
+		return switch expression {
+			case BlockExpression(statements, result, _): statements.concat(implicitReturns(result));
+			case Conditional(cond, whenTrue, whenFalse, _):
+				[If(cond, implicitReturns(whenTrue), implicitReturns(whenFalse), s)];
+			case SwitchExpression(subject, cases, defaultResult, _):
+				[Switch(subject, [
+					for (c in cases) {
+						patterns: c.patterns,
+						guard: c.guard,
+						statements: implicitReturns(c.result),
+						span: c.span
+					}
+				], defaultResult == null ? [] : implicitReturns(defaultResult), defaultResult != null, s)];
+			default: [Return(expression, s)];
+		};
+	}
+
+	/** Whether `expression` awaits in a value it chooses, so that `implicitReturns` has to return each on its own. */
+	static function choosesAwait(expression:AstExpression):Bool
+		return switch expression {
+			case Conditional(_, whenTrue, whenFalse, _): containsAwaitExpr(whenTrue) || containsAwaitExpr(whenFalse);
+			case SwitchExpression(_, cases, defaultResult, _):
+				if (defaultResult != null && containsAwaitExpr(defaultResult))
+					return true;
+				for (c in cases)
+					if (containsAwaitExpr(c.result))
+						return true;
+				false;
+			default: false;
+		};
+
 	function emitCompleteValueStmts(valExpr:AstExpression, s:SourceSpan, out:Array<AstStatement>):Void {
 		if (isInferredValue) {
-			var resSlotVar = TemporaryVariable(resultSlotLocal, s);
-			out.push(Expression(MethodCall(resSlotVar, "push", [valExpr], s), s));
-			emitUnwindToZero(false, s, out);
-			out.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
-			out.push(TemporaryAssignment(doneLocal, IntegerLiteral(1, s), s));
-			out.push(Expression(ClosureCall(TemporaryVariable(settleFnLocal, s), [], s), s));
+			out.push(storeResultStmt(valExpr, s));
+			emitCompleteStoredStmts(s, out);
+			return;
 		} else {
 			out.push(TemporaryAssignment(syncOutcomeLocal,
 				Call(StdlibNames.OUTCOME + ".Success", [valExpr], s), s));
@@ -791,14 +890,11 @@ class AsyncLowerer {
 			], 'async_ensurep_${nextId++}', ensureSpan), ensureSpan));
 			var settleSpan = genSpan("settle");
 			var settlePLocal = temporaries.make('__async_sp_${nextId++}');
-			var settleResVar = TemporaryVariable(resultSlotLocal, settleSpan);
-			var settleLastIdx = Sub(Member(settleResVar, "length", settleSpan), IntegerLiteral(1, settleSpan),
-				settleSpan);
 			out.push(TemporaryAssignment(settleFnLocal, Lambda([], [
 				TemporaryDeclaration(settlePLocal, null, TemporaryVariable(promiseLocal, settleSpan), settleSpan),
 				If(NotEqual(TemporaryVariable(settlePLocal, settleSpan), NullLiteral(settleSpan), settleSpan), [
-					Expression(MethodCall(TemporaryVariable(settlePLocal, settleSpan), "complete",
-						[Index(settleResVar, settleLastIdx, settleSpan)], settleSpan), settleSpan)
+					Expression(MethodCall(TemporaryVariable(settlePLocal, settleSpan), "resolve",
+						[storedResult(settleSpan)], settleSpan), settleSpan)
 				], [], settleSpan)
 			], 'async_settle_${nextId++}', settleSpan), settleSpan));
 			var cancelPSpan = genSpan("cancelP");
@@ -829,8 +925,6 @@ class AsyncLowerer {
 			Return(Member(TemporaryVariable(finalPLocal, s), "future", s), s)
 		], [], s));
 		if (isInferredValue) {
-			var finalResVar = TemporaryVariable(resultSlotLocal, s);
-			var finalLastIdx = Sub(Member(finalResVar, "length", s), IntegerLiteral(1, s), s);
 			out.push(Return(SwitchExpression(TemporaryVariable(doneLocal, s), [
 				{
 					patterns: [IntegerLiteral(2, s)],
@@ -844,7 +938,7 @@ class AsyncLowerer {
 					result: Call(StdlibNames.FUTURE + ".stopped", [], s),
 					span: s
 				}
-			], Call(StdlibNames.FUTURE + ".resolved", [Index(finalResVar, finalLastIdx, s)], s), s), s));
+			], Call(StdlibNames.FUTURE + ".fromOutcome", [storedResult(s)], s), s), s));
 		} else if (isVoid) {
 			out.push(Return(SwitchExpression(TemporaryVariable(doneLocal, s), [
 				{
@@ -1233,6 +1327,16 @@ class AsyncLowerer {
 				} else {
 					emit(Increment(name, delta, s, reference));
 				}
+
+			case Return(expression, s) if (isImplicitReturn(expression, s) && choosesAwait(expression)):
+				lowerStatements(implicitReturns(expression), env, breakState, continueState, breakDepth,
+					continueDepth);
+
+			case Return(Await(inner, awaitSpan), s) if (isInferredValue):
+				// Kept as it arrives, not read back from a slot, which cannot hold what a `Future<Void>` settles with.
+				var futExpr = hoistExpr(inner, env);
+				emitAwait(futExpr, (value, at, _) -> storeResultStmt(value, at), awaitSpan);
+				emitCompleteStoredStmts(s, states[currentState]);
 
 			case Return(expression, s):
 				if (isVoid) {
@@ -1717,24 +1821,29 @@ class AsyncLowerer {
 		}
 	}
 
-	function emitAwaitVoid(futExpr:AstExpression, awaitSpan:SourceSpan):Void {
+	inline function emitAwaitVoid(futExpr:AstExpression, awaitSpan:SourceSpan):Void
+		emitAwait(futExpr, null, awaitSpan);
+
+	/**
+	 * Awaits `futExpr` and goes on in a new state. `store` makes the statement that keeps the value, given its expression, its
+	 * span and whether a callback runs it; without it the value is dropped.
+	 */
+	function emitAwait(futExpr:AstExpression, store:Null<(AstExpression, SourceSpan, Bool) -> AstStatement>,
+			awaitSpan:SourceSpan):Void {
 		var resumeState = newState();
 		plan.states[resumeState].resumes = true;
-		emitAwaitCore(futExpr, null, resumeState, awaitSpan);
+		emitAwaitCore(futExpr, store, resumeState, awaitSpan);
 		enterState(resumeState);
 	}
 
 	function emitAwaitValue(futExpr:AstExpression, awaitSpan:SourceSpan):AstExpression {
 		var slot = allocSlot("await", null, awaitSpan);
-		var resumeState = newState();
-		plan.states[resumeState].resumes = true;
-		emitAwaitCore(futExpr, slot, resumeState, awaitSpan);
-		enterState(resumeState);
+		emitAwait(futExpr, (value, at, byClosure) -> storeSlotStmt(slot, value, at, byClosure), awaitSpan);
 		return readSlot(slot, awaitSpan);
 	}
 
-	function emitAwaitCore(futExpr:AstExpression, valueSlot:Null<TemporaryLocal>, resumeState:Int,
-			awaitSpan:SourceSpan):Void {
+	function emitAwaitCore(futExpr:AstExpression, store:Null<(AstExpression, SourceSpan, Bool) -> AstStatement>,
+			resumeState:Int, awaitSpan:SourceSpan):Void {
 		var id = nextId++;
 		var futLocal = temporaries.make('__async_fut_$id');
 		var fastOutLocal = temporaries.make('__async_fastOut_$id');
@@ -1779,7 +1888,7 @@ class AsyncLowerer {
 		};
 
 		var fastSwitchStmt:AstStatement;
-		if (valueSlot != null) {
+		if (store != null) {
 			var fastSuccessCase:AstSwitchCase = {
 				patterns: [
 					Call("Success", [Variable(fastValName, awaitSpan, AstReference.BARE)], awaitSpan,
@@ -1787,7 +1896,7 @@ class AsyncLowerer {
 				],
 				guard: null,
 				statements: [
-					storeSlotStmt(valueSlot, Variable(fastValName, awaitSpan, AstReference.BARE), awaitSpan),
+					store(Variable(fastValName, awaitSpan, AstReference.BARE), awaitSpan, false),
 					TemporaryAssignment(stateLocal, IntegerLiteral(resumeState, awaitSpan), awaitSpan),
 					Continue(awaitSpan)
 				],
@@ -1829,12 +1938,12 @@ class AsyncLowerer {
 		};
 
 		var switchStmt:AstStatement;
-		if (valueSlot != null) {
+		if (store != null) {
 			var successCase:AstSwitchCase = {
 				patterns: [Call("Success", [Variable(valName, cbSpan, AstReference.BARE)], cbSpan, AstReference.BARE)],
 				guard: null,
 				statements: [
-					storeSlotStmt(valueSlot, Variable(valName, cbSpan, AstReference.BARE), cbSpan, true),
+					store(Variable(valName, cbSpan, AstReference.BARE), cbSpan, true),
 					Expression(ClosureCall(TemporaryVariable(stepLocal, cbSpan), [], cbSpan), cbSpan)
 				],
 				span: cbSpan

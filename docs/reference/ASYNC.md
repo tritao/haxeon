@@ -31,7 +31,7 @@ as part of settlement or immediate registration.
 ## Running to the end
 
 `main` is not asynchronous. `AsyncLoop.run` calls asynchronous work and runs its thread's events until the work's future
-settles; `AsyncLoop.evaluate` does it for work with a value, and answers that:
+settles, then answers its value, if it has one:
 
 ```haxe
 import std.async.AsyncLoop;
@@ -42,8 +42,16 @@ function main():Void {
 		await Timers.delay(10);
 		println("later");
 	});
+	final answer = AsyncLoop.run(async () -> {
+		await Timers.delay(10);
+		return 42;
+	});
+	println(answer);
 }
 ```
+
+An async lambda passed for a `() -> Future<T>` makes `T` what its body answers: `Void` when it is empty, ends in a call or
+an `await` that gives nothing, or has a `return;`. No `return` is needed for that.
 
 What the work throws reaches the caller, and work that ends `Cancelled` or `Stopped` throws. `AsyncLoop.runUntil(future)`
 answers the `Outcome` of a future that exists already.

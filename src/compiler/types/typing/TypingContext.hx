@@ -163,7 +163,7 @@ class TypingContext {
 	/** Expected `std.async.Promise<T>` type for the synthetic promise allocated by `AsyncLowerer`. */
 	public var asyncPromiseType:Null<CompilerType> = null;
 
-	/** Expected `Array<T>` type for the inferred return-value slot allocated by `AsyncLowerer`. */
+	/** Expected type of the slot `AsyncLowerer` keeps an inferred result in (`AsyncLowerer.resultSlotType`). */
 	public var asyncResultArrayType:Null<CompilerType> = null;
 
 	/**

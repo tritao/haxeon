@@ -38,7 +38,7 @@ class AsyncLoop {
 		return loop == null || loop.installed.length == 0 ? null : loop.installed[loop.installed.length - 1].driver;
 	}
 
-	/** The current driver while `run`, `evaluate` or `runUntil` turns it on this thread, else null. */
+	/** The current driver while `run` or `runUntil` turns it on this thread, else null. */
 	public static function running():Null<EventDriver> {
 		final loop = perThread.value;
 		return loop == null || loop.depth == 0 ? null : current();
@@ -58,20 +58,13 @@ class AsyncLoop {
 	}
 
 	/**
-	 * Calls `work` and pumps until the future it answers settles. Throws when it was cancelled or stopped, and what the work
-	 * throws. Other work it started and did not await is left where it is.
+	 * Calls `work`, pumps until the future it answers settles, and answers its value: nothing for a `Future<Void>`, as an
+	 * async lambda that ends without a value makes. Throws when it was cancelled or stopped, and what the work throws. Other
+	 * work it started and did not await is left where it is.
 	 *
 	 * `driver` is the current one meanwhile; without it, the one that is current already.
 	 */
-	public static function run(work:() -> Future<Void>, ?driver:EventDriver):Void
-		switch within(driver, (loop, active) -> pump(loop, active, work())) {
-			case Success(_):
-			case Cancelled: throw cancelled();
-			case Stopped: throw stopped();
-		}
-
-	/** `run`, for work with a value, which it answers. */
-	public static function evaluate<T>(work:() -> Future<T>, ?driver:EventDriver):T {
+	public static function run<T>(work:() -> Future<T>, ?driver:EventDriver):T {
 		return switch within(driver, (loop, active) -> pump(loop, active, work())) {
 			case Success(value): value;
 			case Cancelled: throw cancelled();
@@ -137,7 +130,7 @@ private class ThreadLoop {
 	/** The drivers, the current one last. */
 	public final installed:Array<InstalledDriver> = [];
 
-	/** How many calls of `run`, `evaluate` and `runUntil` are in progress. */
+	/** How many calls of `run` and `runUntil` are in progress. */
 	public var depth = 0;
 
 	/** Kept from one run to the next, with what came too late for the first. */

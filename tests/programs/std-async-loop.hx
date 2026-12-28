@@ -57,7 +57,7 @@ function driven():Int {
 	if (AsyncLoop.current() != null || AsyncLoop.running() != null)
 		return 1;
 	var seen = false;
-	final total = AsyncLoop.evaluate(async () -> {
+	final total = AsyncLoop.run(async () -> {
 		seen = AsyncLoop.current() == driver && AsyncLoop.running() == driver;
 		return await sum(driver);
 	}, driver);
@@ -93,9 +93,29 @@ function driven():Int {
 	});
 	if (!ran)
 		return 8;
+
+	// `run` answers what the work does, which may be nothing.
+	AsyncLoop.run(async () -> {});
+	AsyncLoop.run(async () -> println("ran"));
+	AsyncLoop.run(async () -> {
+		await Future.resolvedVoid();
+	});
+	var seenLast = 0;
+	AsyncLoop.run(async () -> {
+		seenLast = await later(driver, 5);
+		_ = driver.pumpOnce();
+	}, driver);
+	final half = AsyncLoop.run(async () -> await later(driver, 5) / 2, driver);
+	final outcome:Result<Int, String> = AsyncLoop.run(async () -> {
+		final value = await later(driver, 6);
+		return value > 5 ? Ok(value) : Err("small");
+	}, driver);
+	if (seenLast != 5 || half != 2.5 || !outcome.match(Ok(6)))
+		return 12;
+
 	if (!AsyncLoop.runUntil(Future.cancelled<Int>()).match(Cancelled))
 		return 9;
-	if (throws(() -> _ = AsyncLoop.evaluate(() -> Future.cancelled<Int>())) == "")
+	if (throws(() -> _ = AsyncLoop.run(() -> Future.cancelled<Int>())) == "")
 		return 10;
 
 	// A failure of the work ends the run, which leaves nothing behind.
@@ -116,7 +136,7 @@ function waits():Int {
 	final here = new ThreadLocal<Bool>();
 	here.value = true;
 	final start = Instant.now();
-	final right = AsyncLoop.evaluate(async () -> {
+	final right = AsyncLoop.run(async () -> {
 		var right = true;
 		for (_ in 0...20) {
 			await Timers.delay(1);
@@ -147,7 +167,7 @@ function waits():Int {
 	final other = Thread.spawn("loop", () -> {
 		if (AsyncLoop.current() != null)
 			return 0;
-		return AsyncLoop.evaluate(async () -> {
+		return AsyncLoop.run(async () -> {
 			await Timers.delay(1);
 			return 5;
 		});

@@ -257,7 +257,7 @@ class Monomorphs {
 	 * Makes `actual` and `expected` the same type where one of them has an empty type variable, by filling it from the other
 	 * side, part by part: `Array<?>` meeting `Array<Int>` fills `?` with Int. Parts that differ otherwise are left for the
 	 * caller's own check. A variable is not filled with a type that mentions it, nor with Null, Void or Never, which do not
-	 * fix a local's type.
+	 * fix a local's type; Void fills one that is a type argument or a function's result, where it is the unit type.
 	 */
 	public static function unify(actual:CompilerType, expected:CompilerType):Void
 		unifyWithin(actual, expected, null);
@@ -295,12 +295,12 @@ class Monomorphs {
 				if (a1.length == a2.length) {
 					for (index in 0...a1.length)
 						unifyWithin(a2[index], a1[index], meeting);
-					unifyResults(r1, r2, meeting);
+					unifyOrVoid(r1, r2, meeting);
 				}
 			case [TInstance(k1, n1, a1), TInstance(k2, n2, a2)] if (k1 == k2 && n1 == n2
 				&& a1.length == a2.length):
 				for (index in 0...a1.length)
-					unifyWithin(a1[index], a2[index], meeting);
+					unifyOrVoid(a1[index], a2[index], meeting);
 			// Two structures meet field by field, by name (`{a:String}` fills `{a:?}`); a field only one has is the caller's to check.
 			case [TAnonymous(_, a), TAnonymous(_, b)] if (a != b):
 				var active = meeting == null ? [] : meeting;
@@ -331,10 +331,11 @@ class Monomorphs {
 		}
 
 	/**
-	 * Two function results meet as `unify` meets values, except that a result declared `Void` fills a variable: a callback
-	 * written `function():Void` fixes the `T` of `Void->T` as one whose body is statements does (`ClosureTyper`).
+	 * Two function results, or two type arguments, meet as `unify` meets values, except that a `Void` fills a variable: a
+	 * callback written `function():Void` fixes the `T` of `Void->T` as one whose body is statements does (`ClosureTyper`),
+	 * and a `Future<Void>` that of `Future<T>`.
 	 */
-	static function unifyResults(actual:CompilerType, expected:CompilerType,
+	static function unifyOrVoid(actual:CompilerType, expected:CompilerType,
 			meeting:Null<Array<Array<AnonymousField>>>):Void
 		switch [follow(actual), follow(expected)] {
 			case [TVoid, TMonomorph(cell)], [TMonomorph(cell), TVoid]:

@@ -154,7 +154,7 @@ function main():Void {
   answers `Err(Busy)`. `TcpServer.acceptAsync` answers the next connection. Each goes in place of the handler that does the
   same, one call at a time, except that writes queue.
 - A connection read with `readAsync` is released with `dispose`, or `scoped`.
-- `AsyncRuntime.evaluate` is `run` for work with a value.
+- `AsyncRuntime.run` answers the value of work that has one.
 - The work can name `runtime` because it is no `scoped` binding, which no closure may capture.
 
 ## Programs without windows

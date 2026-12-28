@@ -483,7 +483,7 @@ import std.time.Instant;
 /** Names, a server and its client, written with `await` and run without a polling loop. */
 @:test function asyncEcho():Void
 	withEvents(events -> {
-		var text = AsyncRuntime.evaluate(events, async () -> {
+		var text = AsyncRuntime.run(events, async () -> {
 			var hosts = (await Dns.resolveAsync("localhost", IPv4)).unwrap();
 			Expect.that(hosts.contains("127.0.0.1"), hosts.join(" "));
 			Expect.that((await Dns.resolveAsync("no-such-host.invalid")).match(Err(Network(HostNotFound))));

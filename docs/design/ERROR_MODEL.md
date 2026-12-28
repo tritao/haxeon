@@ -108,6 +108,8 @@ enum Result<T, E> implements MustUse {
   arguments and enum payloads (`ProgramFacts.enumVoidPayloads`; the payloads after one are stored one place earlier),
   so no backend sees it. Where a type parameter is erased to `Dynamic`, as in a generic class's methods, the unit value
   is null, and a value read as `Void` is the unit value.
+- `Void` fills a type variable as a type argument or a function's result: `run(() -> saved)` with a `saved:Future<Void>`
+  makes the `T` of `run<T>(work:() -> Future<T>)` `Void`, as an async lambda whose last expression is `Void` does.
 - So `Result<Void, E>` (an operation that succeeds or fails with no value), `Future<Void>` and `Signal<Void>` work.
 - Not yet: a generic function does not infer `T` = `Void` from a lambda with fewer arguments than `T->U` has
   (`apply(() -> 1)` for `apply<T>(f:T->Int)`), which the call names instead (`apply<Void>(() -> 1)`), and
