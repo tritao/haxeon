@@ -5,19 +5,21 @@ program written in each language: cold builds, and rebuilds after an edit in eac
 mode.
 
 ```sh
+./benchmarks/compile-speed/run.py --mode incremental --sizes 1000   # warm rebuilds only, 5 runs per edit
 ./benchmarks/compile-speed/install-toolchains.sh       # once: Go, .NET 9, Dart, Kotlin, Swift, TypeScript 7 and 6 into .tools/
 scripts/haxeon dev aot                                 # once: the CLI and compile server built ahead of time, as users run them
 ./benchmarks/compile-speed/run.py                      # 100, 1000 and 3000 units, every installed toolchain, 3 runs each
-./benchmarks/compile-speed/run.py --edits              # the same, then the edit sessions
-./benchmarks/compile-speed/run.py --edits --no-cold --sizes 3000 --only haxeon,haxeon-server,haxeon-live,csharp,rust,rust-check,dart-kernel,go
+./benchmarks/compile-speed/run.py --mode both          # the same, then the edit sessions
+./benchmarks/compile-speed/run.py --mode incremental --sizes 3000 --only haxeon,haxeon-server,haxeon-live,csharp,rust,rust-check,dart-kernel,go
 ./benchmarks/compile-speed/run.py --sizes 2000 --only haxeon,haxe-hl,go,csharp --runs 5
 ./benchmarks/compile-speed/run.py --list               # entry names and edit modes
-./benchmarks/compile-speed/gen.py --units 200 --out /tmp/cs [--edit body]   # just the sources, to read or build by hand
+./benchmarks/compile-speed/gen.py --units 200 --out /tmp/cs [--edit body:1]   # just the sources, to read or build by hand
 ./benchmarks/compile-speed/to-site.py --label "the machine"                 # the website's data file from out/compile-speed.json
 ```
 
 Results go to `out/compile-speed.json` (per-run samples, medians, toolchain versions, machine, date, load; the edit
-sessions under `edits`). Rust and Java come from the system; a toolchain that is missing is skipped. 3000 units is
+sessions under `edits`, each row's medians in flat fields under `incremental`). The run ends with the same numbers as
+Markdown tables, which `--markdown FILE` also writes to a file. Rust and Java come from the system; a toolchain that is missing is skipped. 3000 units is
 about the size of Haxeon's own sources (about 245,000 lines of Haxe).
 
 The [Compile speed workflow](../../.github/workflows/compile-speed.yml) runs the cold builds and the edit sessions at
@@ -95,23 +97,46 @@ quarter of the cores.
 
 ## Edit mode
 
-`--edits` runs one session per edit mode and size on a fresh copy of the program, all of it in one transient systemd
+`--mode incremental` (or `--mode both`, after the cold builds) runs one session per edit mode and size on a fresh copy of the program, all of it in one transient systemd
 scope, so the servers a session starts stay alive between its builds and are counted with them:
 
 1. the first build of the session (reported as `first`, not compared: the cold table covers cold builds);
 2. one no-op rebuild, discarded;
 3. `--runs` no-op rebuilds: nothing changed (steps 2 and 3 are left out for `haxeon-live`, where nothing changed starts
    no build);
-4. `--runs` body edits: the literal `k` is given in the middle unit's `run` changes;
-5. `--runs` signature edits: the shared `Holder<T>`, which every unit uses, gains a public field (written in each
-   language's idiom, in that one file), and the middle unit's `k` changes too.
+4. body edits: the literal `k` is given in the middle unit's `run` changes;
+5. signature edits: the middle unit's `run` gains one or two parameters, in turn, and its caller, the package's
+   `runAll`, passes them: two files, with nothing else to compile again but what the toolchain's granularity adds;
+6. shared type edits: `Holder<T>`, which every unit uses, gains a public field (written in each language's idiom, in
+   that one file), and the middle unit's `k` changes too.
 
-The edits come from `gen.py --edit body:N|signature:N`, so they are the same in every language and deterministic; an
-edit writes only the files it changes (one for a body edit, two for a signature edit). The n-th edit of a session moves
-`k` by n and names its field after n, so every edit makes a program the session has not built before: a toolchain with
-a content-addressed cache (Go's) cannot answer an edit from outputs it built earlier, as it could if an edit were taken
-back. After every build its output is run (untimed) and must print the checksum `gen.py` predicts for that edit, which
-differs from every other state's, so a build that missed an edit fails the session. Edits are at least 1.1 s apart, as
+Each kind has `--warmup` discarded edits (1), then `--runs` measured ones (5 with `--mode`). `--edits` is the older
+spelling of `--mode both`, with 3 runs, and `--no-cold` leaves out its cold builds.
+
+The names in the JSON need care: `gen.py` and the `edits` rows call step 5 `parameter` and step 6 `signature`, the name
+it had when it was the only signature edit, which the website's data still uses. A row's `incremental` fields use the
+names of this list:
+
+| build | `incremental` fields | the row's samples |
+|---|---|---|
+| no-op | `noop_ms`, `noop_cpu_ms`, `noop_peak_anon_mib` | `noop` |
+| body edit | `body_edit_ms`, `body_edit_cpu_ms`, `body_edit_peak_anon_mib` | `body` |
+| signature edit | `signature_edit_ms`, `signature_edit_cpu_ms`, `signature_edit_peak_anon_mib` | `parameter` |
+| shared type edit | `shared_type_edit_ms`, `shared_type_edit_cpu_ms`, `shared_type_edit_peak_anon_mib` | `signature` |
+| the session | `peak_anon_mib`, `steady_anon_mib` | |
+
+The edits come from `gen.py --edit body:N|parameter:N|signature:N`, so they are the same in every language and
+deterministic; an edit writes only the files it changes. Edit N moves `k` by N and names its parameter or field after N,
+and no number is used twice, so every edit makes a program the session has not built before: a toolchain with
+a content-addressed cache (Go's) cannot answer an edit from outputs it built earlier, as it could if edits alternated
+between two states. After every build its output is run (untimed) and must print the checksum `gen.py` predicts for that
+edit. The program drops `k` when the value it went into is odd, so about half of all numbers would leave the checksum as
+it was; a session uses only numbers whose checksums differ from each other and from the unedited program's
+(`gen.distinct_edits`), so a build that missed an edit fails the session.
+
+A session's servers and caches are its own. Haxeon's query store and unit cache and the .NET servers are otherwise shared
+between a user's builds: an earlier run of this benchmark could answer Haxeon's edits, and a Roslyn server another build
+started would compile C#'s outside the scope that counts it. Edits are at least 1.1 s apart, as
 a user's are: stock Haxe's compile server reads modification times to the second and misses a file written twice
 within one.
 
@@ -129,7 +154,7 @@ Columns, per build (medians in the table, every sample in the JSON):
 
 What each mode measures, and where it stops:
 
-Haxeon has three rows. `haxeon` is what `haxeon build` feels like: each build starts the CLI, which fingerprints the
+Haxeon has four rows. `haxeon` is what `haxeon build` feels like: each build starts the CLI, which fingerprints the
 inputs and asks the server. `haxeon-live` is what `haxeon run --watch` feels like: the program keeps running and each
 save patches it, which compares with what the Dart frontend server's delta is for (a hot reload), and goes one step
 further, since the patch is applied. `haxeon-server` leaves the CLI out and talks to the server directly, which compares like for
@@ -141,6 +166,7 @@ sources.
 |---|---|---|---|
 | haxeon | resident | `scripts/haxeon build` with the project's compile server (`haxeon-aot serve`) kept alive and its digest store with the project | `build/host/main.hl`, the whole program's bytecode, written by the server; a no-op is answered by the CLI from its digest store without asking the server (0 server instructions) |
 | haxeon-server | resident | the same server (`haxeon-aot serve`), started by the benchmark and sent the compile request `haxeon build` sends for this project, over the server's protocol (one local connection per request, as the protocol has it): no process starts per edit | `build/host/main.hl`, as above; a no-op is a real request, which the server answers from what it kept |
+| haxeon-server-vm | resident | the same requests to the same server as bytecode on the VM (`cli.CompilerServer`, built by `haxeon dev tool-path`), which serves a checkout without `haxeon-aot` | as `haxeon-server` |
 | haxeon-live | live | `haxeon run --watch` on the program, given the live entry points (`start`, `tick`, `liveRebuild` and the rest, `gen.haxe_main` with `live`): the program keeps running, and the watch compiles each save on the project's compile server into a patch (HLP 12: the sections whose digests changed, with renames and guards) that the running program applies between two ticks without compiling its unchanged functions again. Read as `scripts/perf-guard.py`'s live part reads a watch (its `LiveWatch`): the watch-events file and the live host's patch timings. The first build is the watch's start, up to the program running | the running program's patch-applied event; cpu and peak run on to the end of the build, which writes the full `build/host/main.hl` after the patch is applied. A save that changes nothing starts no build, so there is no no-op. To check an edit, the program prints the checksum from the patched code on its next tick, untimed; an edit that reloads or restarts instead of patching fails the session. The JSON keeps each edit's stages (watch, client, compile, pickup, apply, rest) |
 | haxe-hl | resident | `haxe --connect PORT ...` against a `haxe --wait PORT` server kept alive | `out.hl`, the whole program's bytecode |
 | go | incremental | `go build -o app .` with the build cache kept | the linked executable; packages whose sources and dependencies' export data are unchanged come from the cache |
@@ -148,12 +174,12 @@ sources.
 | rust-check | incremental | `cargo check` | diagnostics and metadata only, no code generated |
 | csharp | resident | `dotnet build --no-restore` with the .NET build servers kept alive: the MSBuild server (`DOTNET_CLI_USE_MSBUILD_SERVER=1`, which keeps the project evaluated) and the Roslyn compiler server (VBCSCompiler) | `bin/Debug/net9.0/bench.dll`; MSBuild skips the compile on a no-op, and any edit recompiles the whole project, on a warm compiler |
 | dart-kernel | resident | the Dart frontend server (`frontend_server_aot.dart.snapshot`, what `dart run` and Flutter's hot reload use) in incremental mode: `recompile` naming the changed files, then `accept` | a kernel delta of the recompiled libraries (`out/delta.dill`), not a runnable program: the step before the VM hot-reloads it. To check it, an untimed `reset` and empty `recompile` write the server's whole program as a full kernel, which is run |
+| swift | incremental | `swiftc -incremental` with batch mode and an output file map: the driver's own incremental mode, which SwiftPM uses, without SwiftPM | the linked debug executable |
+| java, kotlin | n/a | `javac` and `kotlinc` have no resident or incremental mode of their own; it is Gradle's and Maven's. Listed as n/a | |
 | tsc, tsc6 | incremental | `tsc -p . --incremental`: TypeScript 7 (native) and 6 (JavaScript), each a new process reading `tsconfig.tsbuildinfo` | JavaScript emitted for the changed files; every file is still read and hashed |
 
 Not measured, so the comparison stays like for like:
 
-- Kotlin (`kotlinc`), Java (`javac`) and Swift (`swiftc`) have no resident or incremental mode short of a build
-  system (Gradle's daemon, the Swift driver's output file maps), so they have no edit rows.
 - `dotnet watch` hot reload applies edit-and-continue deltas to a running process; the benchmark's program runs for
   milliseconds and exits, and a delta produces no assembly to check, so there is nothing comparable to time. A Roslyn
   workspace harness would time what an IDE does in memory, not a build.
@@ -216,6 +242,10 @@ Cold, 3000 units:
 | dart-exe | 234,307 | 48.72 s | 56.11 s | 786 |
 | kotlin | 177,367 | 96.76 s | 250.21 s | 3168 |
 | swift | 240,310 | 557.20 s | 2167.61 s | 1540 |
+
+The edit tables are from before the signature edit of a single function was measured: their "signature edit" is what is now
+the shared type edit, and their samples had no discarded edit first. Some of their checksums could not tell an edit from the
+unedited program (see Edit mode).
 
 Edits, 1000 units:
 

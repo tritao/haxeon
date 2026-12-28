@@ -12,11 +12,16 @@ operands, so the checksum is the same in every language; `expected(units)` compu
 from the unedited program in one or two files and prints the checksum `expected(units, edit)`:
 
   body       the literal `k` is given in the middle unit's `run` goes up by n: a change to one function's body
+  parameter  the middle unit's `run` gains one or two parameters, named after n and added to `k`, and its caller, the
+             package's `runAll`, passes arguments that sum to n: a changed signature with a small fanout. Over the
+             edits `distinct_edits` gives, the count alternates, so each edit changes the function's type from the edit
+             before, not only a name
   signature  the shared `Holder<T>` gains a public field named after n, which changes the declaration every unit uses,
              and the middle unit's `k` goes up by n
 
 Each n gives a program no earlier edit of a session built, so no toolchain can answer an edit from a cache of outputs it
-built before, and the checksum tells each build's output from every other's.
+built before. Half of all n leave the checksum as it was, because `run` drops an odd value that `k` went into;
+`distinct_edits` gives the numbers whose checksums tell each build's output from every other's.
 
   ./benchmarks/compile-speed/gen.py --units 1000 --out out/compile-speed/gen-1000 [--langs haxe,go] [--edit body:1]
 """
@@ -26,7 +31,7 @@ from pathlib import Path
 M = 1000003
 GROUP = 50
 LANGS = ["haxe", "go", "rust", "java", "csharp", "dart", "kotlin", "swift", "typescript"]
-EDITS = ["body", "signature"]
+EDITS = ["body", "parameter", "signature"]
 
 
 def middle(units):
@@ -34,8 +39,30 @@ def middle(units):
 
 
 def k_literal(i, units, edit):
-    """The value unit i gives `k`: its edited value in the middle unit."""
+    """The value unit i ends up giving `k`: its edited value in the middle unit."""
     return i % 97 + (edit[1] if edit and i == middle(units) else 0)
+
+
+def extra_parameters(n):
+    """How many parameters the n-th parameter edit adds."""
+    return 1 + n // 2 % 2
+
+
+def edited_run(i, units, edit, declaration):
+    """What unit i's template needs for its `run` under `edit`: K, the expression `k` is given, and STEPS, the parameters a
+    parameter edit adds after `seed`, each written as `declaration` with {p} for its name."""
+    if not (edit and edit[0] == "parameter" and i == middle(units)):
+        return dict(K=str(k_literal(i, units, edit)), STEPS="")
+    names = [f"step{edit[1]}", f"more{edit[1]}"][:extra_parameters(edit[1])]
+    return dict(K=" + ".join([str(k_literal(i, units, None))] + names),
+                STEPS="".join(", " + declaration.format(p=name) for name in names))
+
+
+def run_arguments(i, units, edit):
+    """The arguments a parameter edit's caller passes to unit i's `run` after `acc`; they sum to the edit's number."""
+    if not (edit and edit[0] == "parameter" and i == middle(units)):
+        return ""
+    return f", {edit[1]}" if extra_parameters(edit[1]) == 1 else f", {edit[1] - 1}, 1"
 
 
 def holder_field(edit, text):
@@ -62,6 +89,25 @@ def expected(units, edit=None):
         if i > 0:
             acc = (acc * 7 + (i - 1)) % M
     return acc
+
+
+def distinct_edits(units, kinds):
+    """An edit of each kind in `kinds`, in order, with rising numbers chosen so that every edit's checksum differs from the
+    unedited program's and from every other edit's, and two parameter edits in a row add different numbers of parameters."""
+    seen, edits, n = {expected(units)}, [], 0
+    for kind in kinds:
+        while True:
+            n += 1
+            if n > 100 * (len(kinds) + 1):
+                raise SystemExit(f"no {len(kinds)} edits of {units} units print different checksums")
+            if kind == "parameter" and edits and edits[-1][0] == kind and extra_parameters(n) == extra_parameters(edits[-1][1]):
+                continue
+            checksum = expected(units, (kind, n))
+            if checksum not in seen:
+                break
+        seen.add(checksum)
+        edits.append((kind, n))
+    return edits
 
 
 def subst(template, i, **extra):
@@ -204,7 +250,7 @@ enum Expr$I {
         run.append("\t\tvar str = \"\";\n\t\tfor (j in 0...4)\n\t\t\tstr += (j + $C) + \",\";")
         run.append("\t\tacc = (acc + str.length) % 1000003;")
     run.append("$PREV\t\treturn acc;")
-    body.append("\n\tpublic static function run(seed:Int):Int {\n" + "\n".join(run) + "\n\t}\n")
+    body.append("\n\tpublic static function run(seed:Int$STEPS):Int {\n" + "\n".join(run) + "\n\t}\n")
     parts.append("\nclass U$I {" + "".join(body).rstrip("\n").replace("\n\n\n", "\n\n") + "\n}\n")
     return "".join(parts)
 
@@ -231,11 +277,11 @@ class Holder<T> {{
     files = {}
     for i in range(units):
         prev = f"\t\tacc = g{(i - 1) // GROUP}.{module(i - 1)}.U{i - 1}.helper(acc);\n" if i else ""
-        files.setdefault(module(i), [i // GROUP]).append(subst(template, i, K=str(k_literal(i, units, edit)), PREV=prev))
+        files.setdefault(module(i), [i // GROUP]).append(subst(template, i, **edited_run(i, units, edit, "{p}:Int"), PREV=prev))
     for name, (group, *bodies) in files.items():
         write(out / f"src/g{group}/{name}.hx", f"package g{group};\n" + "".join(bodies))
     for g, members in enumerate(groups(units)):
-        body = "".join(f"\t\tacc = {module(i)}.U{i}.run(acc);\n" for i in members)
+        body = "".join(f"\t\tacc = {module(i)}.U{i}.run(acc{run_arguments(i, units, edit)});\n" for i in members)
         write(out / f"src/g{g}/Group.hx",
               f"package g{g};\n\nclass Group {{\n\tpublic static function runAll(acc:Int):Int {{\n{body}\t\treturn acc;\n\t}}\n}}\n")
     write(out / "src/Main.hx", haxe_main(len(groups(units))))
@@ -383,7 +429,7 @@ func Helper$I(x int) int {
 	return (x*7 + $I) % 1000003
 }
 
-func Run$I(seed int) int {
+func Run$I(seed int$STEPS) int {
 	acc := seed
 	shapes := []Shape$I{&Rect$I{seed%7 + 1, $H}, &Circle$I{seed%3 + 1}}
 	areas := map[string]int{}
@@ -440,9 +486,9 @@ func Map[T, U any](h Holder[T], f func(T) U) Holder[U] {{
                 prev = f"\tacc = g{pg}.Helper{i - 1}(acc)\n"
             else:
                 prev = f"\tacc = Helper{i - 1}(acc)\n"
-        write(out / f"g{i // GROUP}/u{i}.go", subst(GO_UNIT, i, K=str(k_literal(i, units, edit)), IMPORTS=imports, PREV=prev))
+        write(out / f"g{i // GROUP}/u{i}.go", subst(GO_UNIT, i, **edited_run(i, units, edit, "{p} int"), IMPORTS=imports, PREV=prev))
     for g, members in enumerate(groups(units)):
-        body = "".join(f"\tacc = Run{i}(acc)\n" for i in members)
+        body = "".join(f"\tacc = Run{i}(acc{run_arguments(i, units, edit)})\n" for i in members)
         write(out / f"g{g}/group.go", f"package g{g}\n\nfunc RunAll(acc int) int {{\n{body}\treturn acc\n}}\n")
     n = len(groups(units))
     imports = "".join(f'\t"bench/g{g}"\n' for g in range(n))
@@ -518,7 +564,7 @@ pub fn helper(x: i64) -> i64 {
     (x * 7 + $I) % 1000003
 }
 
-pub fn run(seed: i64) -> i64 {
+pub fn run(seed: i64$STEPS) -> i64 {
     let mut acc = seed;
     let shapes: Vec<Box<dyn Shape$I>> = vec![
         Box::new(Rect$I { w: seed % 7 + 1, h: $H }),
@@ -575,10 +621,10 @@ impl<T> Holder<T> {{
 """)
     for i in range(units):
         prev = f"    acc = crate::g{(i - 1) // GROUP}::u{i - 1}::helper(acc);\n" if i else ""
-        write(out / f"src/g{i // GROUP}/u{i}.rs", subst(RUST_UNIT, i, K=str(k_literal(i, units, edit)), PREV=prev))
+        write(out / f"src/g{i // GROUP}/u{i}.rs", subst(RUST_UNIT, i, **edited_run(i, units, edit, "{p}: i64"), PREV=prev))
     for g, members in enumerate(groups(units)):
         mods = "".join(f"pub mod u{i};\n" for i in members)
-        body = "".join(f"    acc = u{i}::run(acc);\n" for i in members)
+        body = "".join(f"    acc = u{i}::run(acc{run_arguments(i, units, edit)});\n" for i in members)
         write(out / f"src/g{g}/mod.rs", f"{mods}\npub fn run_all(mut acc: i64) -> i64 {{\n{body}    acc\n}}\n")
     n = len(groups(units))
     mods = "".join(f"mod g{g};\n" for g in range(n))
@@ -663,7 +709,7 @@ public final class U$I {
         return (x * 7 + $I) % 1000003;
     }
 
-    public static int run(int seed) {
+    public static int run(int seed$STEPS) {
         int acc = seed;
         List<Shape$I> shapes = List.of(new Rect$I(seed % 7 + 1, $H), new Circle$I(seed % 3 + 1));
         Map<String, Integer> areas = new HashMap<>();
@@ -715,9 +761,9 @@ public final class Holder<T> {{
 """)
     for i in range(units):
         prev = f"        acc = g{(i - 1) // GROUP}.U{i - 1}.helper(acc);\n" if i else ""
-        write(out / f"src/g{i // GROUP}/U{i}.java", subst(JAVA_UNIT, i, K=str(k_literal(i, units, edit)), PREV=prev))
+        write(out / f"src/g{i // GROUP}/U{i}.java", subst(JAVA_UNIT, i, **edited_run(i, units, edit, "int {p}"), PREV=prev))
     for g, members in enumerate(groups(units)):
-        body = "".join(f"        acc = U{i}.run(acc);\n" for i in members)
+        body = "".join(f"        acc = U{i}.run(acc{run_arguments(i, units, edit)});\n" for i in members)
         write(out / f"src/g{g}/Group.java",
               f"package g{g};\n\npublic final class Group {{\n    public static int runAll(int acc) {{\n{body}        return acc;\n    }}\n}}\n")
     n = len(groups(units))
@@ -808,7 +854,7 @@ public static class U$I
 
     public static int Helper(int x) => (x * 7 + $I) % 1000003;
 
-    public static int Run(int seed)
+    public static int Run(int seed$STEPS)
     {
         int acc = seed;
         var shapes = new List<IShape$I> { new Rect$I(seed % 7 + 1, $H), new Circle$I(seed % 3 + 1) };
@@ -874,9 +920,9 @@ public sealed class Holder<T>
 """)
     for i in range(units):
         prev = f"        acc = G{(i - 1) // GROUP}.U{i - 1}.Helper(acc);\n" if i else ""
-        write(out / f"src/G{i // GROUP}/U{i}.cs", subst(CSHARP_UNIT, i, K=str(k_literal(i, units, edit)), PREV=prev))
+        write(out / f"src/G{i // GROUP}/U{i}.cs", subst(CSHARP_UNIT, i, **edited_run(i, units, edit, "int {p}"), PREV=prev))
     for g, members in enumerate(groups(units)):
-        body = "".join(f"        acc = U{i}.Run(acc);\n" for i in members)
+        body = "".join(f"        acc = U{i}.Run(acc{run_arguments(i, units, edit)});\n" for i in members)
         write(out / f"src/G{g}/Group.cs",
               f"namespace G{g};\n\npublic static class Group\n{{\n    public static int RunAll(int acc)\n    {{\n{body}        return acc;\n    }}\n}}\n")
     n = len(groups(units))
@@ -951,7 +997,7 @@ T _pick<T>(T a, T b, bool first) => first ? a : b;
 
 int helper$I(int x) => (x * 7 + $I) % 1000003;
 
-int run$I(int seed) {
+int run$I(int seed$STEPS) {
   var acc = seed;
   final shapes = <Shape$I>[Rect$I(seed % 7 + 1, $H), Circle$I(seed % 3 + 1)];
   final areas = <String, int>{};
@@ -997,10 +1043,10 @@ final class Holder<T> {{
         if i:
             imports = f"import '../g{(i - 1) // GROUP}/u{i - 1}.dart' as prev;\n"
             prev = f"  acc = prev.helper{i - 1}(acc);\n"
-        write(out / f"lib/g{i // GROUP}/u{i}.dart", subst(DART_UNIT, i, K=str(k_literal(i, units, edit)), IMPORTS=imports, PREV=prev))
+        write(out / f"lib/g{i // GROUP}/u{i}.dart", subst(DART_UNIT, i, **edited_run(i, units, edit, "int {p}"), IMPORTS=imports, PREV=prev))
     for g, members in enumerate(groups(units)):
         imports = "".join(f"import 'u{i}.dart';\n" for i in members)
-        body = "".join(f"  acc = run{i}(acc);\n" for i in members)
+        body = "".join(f"  acc = run{i}(acc{run_arguments(i, units, edit)});\n" for i in members)
         write(out / f"lib/g{g}/group.dart", f"{imports}\nint runAll(int acc) {{\n{body}  return acc;\n}}\n")
     n = len(groups(units))
     imports = "".join(f"import 'g{g}/group.dart' as g{g};\n" for g in range(n))
@@ -1055,7 +1101,7 @@ object U$I {
 
     fun helper(x: Int): Int = (x * 7 + $I) % 1000003
 
-    fun run(seed: Int): Int {
+    fun run(seed: Int$STEPS): Int {
         var acc = seed
         val shapes: List<Shape$I> = listOf(Rect$I(seed % 7 + 1, $H), Circle$I(seed % 3 + 1))
         val areas = HashMap<String, Int>()
@@ -1097,9 +1143,9 @@ class Holder<T>(val value: T) {{
 """)
     for i in range(units):
         prev = f"        acc = g{(i - 1) // GROUP}.U{i - 1}.helper(acc)\n" if i else ""
-        write(out / f"src/g{i // GROUP}/U{i}.kt", subst(KOTLIN_UNIT, i, K=str(k_literal(i, units, edit)), PREV=prev))
+        write(out / f"src/g{i // GROUP}/U{i}.kt", subst(KOTLIN_UNIT, i, **edited_run(i, units, edit, "{p}: Int"), PREV=prev))
     for g, members in enumerate(groups(units)):
-        body = "".join(f"    acc = U{i}.run(acc)\n" for i in members)
+        body = "".join(f"    acc = U{i}.run(acc{run_arguments(i, units, edit)})\n" for i in members)
         write(out / f"src/g{g}/Group.kt", f"package g{g}\n\nfun runAll(start: Int): Int {{\n    var acc = start\n{body}    return acc\n}}\n")
     n = len(groups(units))
     body = "".join(f"    acc = g{g}.runAll(acc)\n" for g in range(n))
@@ -1172,7 +1218,7 @@ func helper$I(_ x: Int) -> Int {
     return (x * 7 + $I) % 1000003
 }
 
-func run$I(_ seed: Int) -> Int {
+func run$I(_ seed: Int$STEPS) -> Int {
     var acc = seed
     let shapes: [any Shape$I] = [Rect$I(seed % 7 + 1, $H), Circle$I(seed % 3 + 1)]
     var areas: [String: Int] = [:]
@@ -1219,9 +1265,9 @@ final class Holder<T> {{
 """)
     for i in range(units):
         prev = f"    acc = helper{i - 1}(acc)\n" if i else ""
-        write(out / f"src/g{i // GROUP}/u{i}.swift", subst(SWIFT_UNIT, i, K=str(k_literal(i, units, edit)), PREV=prev))
+        write(out / f"src/g{i // GROUP}/u{i}.swift", subst(SWIFT_UNIT, i, **edited_run(i, units, edit, "_ {p}: Int"), PREV=prev))
     for g, members in enumerate(groups(units)):
-        body = "".join(f"    acc = run{i}(acc)\n" for i in members)
+        body = "".join(f"    acc = run{i}(acc{run_arguments(i, units, edit)})\n" for i in members)
         write(out / f"src/g{g}/group{g}.swift", f"func runAll{g}(_ start: Int) -> Int {{\n    var acc = start\n{body}    return acc\n}}\n")
     n = len(groups(units))
     body = "".join(f"acc = runAll{g}(acc)\n" for g in range(n))
@@ -1289,7 +1335,7 @@ export function helper$I(x: number): number {
   return (x * 7 + $I) % 1000003;
 }
 
-export function run$I(seed: number): number {
+export function run$I(seed: number$STEPS): number {
   let acc = seed;
   const shapes: Shape$I[] = [new Rect$I((seed % 7) + 1, $H), new Circle$I((seed % 3) + 1)];
   const areas = new Map<string, number>();
@@ -1343,10 +1389,10 @@ export class Holder<T> {{
         if i:
             imports = f'import {{ helper{i - 1} }} from "../g{(i - 1) // GROUP}/u{i - 1}.js";\n'
             prev = f"  acc = helper{i - 1}(acc);\n"
-        write(out / f"src/g{i // GROUP}/u{i}.ts", subst(TS_UNIT, i, K=str(k_literal(i, units, edit)), IMPORTS=imports, PREV=prev))
+        write(out / f"src/g{i // GROUP}/u{i}.ts", subst(TS_UNIT, i, **edited_run(i, units, edit, "{p}: number"), IMPORTS=imports, PREV=prev))
     for g, members in enumerate(groups(units)):
         imports = "".join(f'import {{ run{i} }} from "./u{i}.js";\n' for i in members)
-        body = "".join(f"  acc = run{i}(acc);\n" for i in members)
+        body = "".join(f"  acc = run{i}(acc{run_arguments(i, units, edit)});\n" for i in members)
         write(out / f"src/g{g}/group.ts", f"{imports}\nexport function runAll(start: number): number {{\n  let acc = start;\n{body}  return acc;\n}}\n")
     n = len(groups(units))
     imports = "".join(f'import * as g{g} from "./g{g}/group.js";\n' for g in range(n))
@@ -1401,7 +1447,7 @@ def main():
     ap.add_argument("--langs", default=",".join(LANGS))
     ap.add_argument("--without", default="", help=f"Haxe only: features to replace with plain code ({','.join(FEATURES)})")
     ap.add_argument("--units-per-file", type=int, default=1, help="Haxe only: units per module")
-    ap.add_argument("--edit", help="KIND[:N]: the program after the edit mode's N-th edit, a body or signature edit")
+    ap.add_argument("--edit", help="KIND[:N]: the program after the edit mode's N-th edit, a body, parameter or signature edit")
     a = ap.parse_args()
     edit = None
     if a.edit:

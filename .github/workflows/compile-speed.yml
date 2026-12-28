@@ -13,7 +13,7 @@ on:
         description: Comma list of unit counts (about 80 lines each)
         default: '1000'
       runs:
-        description: Measured runs per build
+        description: Measured runs per build and per edit
         default: '3'
   schedule:
     - cron: '41 4 * * 1'
@@ -87,16 +87,20 @@ jobs:
 
       - name: Cold builds and edits
         run: |
-          python3 -u benchmarks/compile-speed/run.py --edits --sizes "$SIZES" --runs "$RUNS" \
-            --json out/compile-speed.json 2>&1 | tee "$RUNNER_TEMP/compile-speed.txt"
+          python3 -u benchmarks/compile-speed/run.py --mode both --sizes "$SIZES" --runs "$RUNS" \
+            --json out/compile-speed.json --markdown "$RUNNER_TEMP/compile-speed.md" 2>&1 | tee "$RUNNER_TEMP/compile-speed.txt"
 
       - name: Summary
         if: always()
         run: |
           {
+            cat "$RUNNER_TEMP/compile-speed.md" || true
+            echo '<details><summary>Log</summary>'
+            echo
             echo '```'
             cat "$RUNNER_TEMP/compile-speed.txt" || true
             echo '```'
+            echo '</details>'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the results

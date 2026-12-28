@@ -6,10 +6,11 @@ records peak memory, then runs the built program once and checks it prints the e
 
   ./benchmarks/compile-speed/run.py                                  # sizes 100,1000; every installed toolchain
   ./benchmarks/compile-speed/run.py --sizes 2000 --only haxeon,haxe-hl,go --runs 5
+  ./benchmarks/compile-speed/run.py --mode incremental --sizes 1000  # warm rebuilds only: no-op, body and signature edits
   ./benchmarks/compile-speed/install-toolchains.sh                   # C#, Dart, Kotlin, Swift, TypeScript into .tools/
 
-Every build is cold: outputs and compiler caches are removed first, and each run happens in its own transient systemd
-scope (a cgroup), which is torn down afterwards, so a compile server or worker it started (the Haxeon compiler worker,
+A cold build (--mode cold, the default) removes outputs and compiler caches first, and each run happens in its own
+transient systemd scope (a cgroup), which is torn down afterwards, so a compile server or worker it started (the Haxeon compiler worker,
 the .NET build server, MSBuild nodes) is stopped and the next run starts it again. The scope also gives
 whole-process-tree numbers that a parent-process measurement misses, since those servers run detached:
 
@@ -17,6 +18,10 @@ whole-process-tree numbers that a parent-process measurement misses, since those
   cpu    user+system time of every process in the scope (above wall means the compiler ran in parallel)
   anon   peak anonymous memory of the scope: heaps and stacks of all its processes together, polled every 5 ms;
          page cache from reading sources and writing outputs is left out (it is in the JSON as `peak_total_mib`)
+
+--mode incremental times rebuilds instead, in a session per toolchain that keeps its servers and caches warm: nothing
+changed, one function's body edited, one function's signature and its caller edited, and a type every unit uses edited.
+Every rebuilt program must print the checksum of its edit. See the README's "Edit mode". --mode both does both.
 
 Builds run unpinned on all cores, because several of these compilers are parallel. Compare runs only on a quiet
 machine; the load average is printed and saved.
@@ -585,6 +590,14 @@ class EditMode:
         scope.stop()
 
 
+def haxeon_session_env(entry, work):
+    """The environment of a session through the CLI: its compile server, and the query store and compilation unit cache that
+    server reads, kept with the project. Edits are deterministic, so from the user's own caches a session would be answered
+    with what an earlier run of this benchmark built."""
+    return dict(entry.env(work), HAXEON_COMPILER_SESSION_DIR=str(work / ".session"), HAXEON_COMPILER_IDLE_SECONDS="86400",
+                HAXEON_BUILD_CACHE=str(work / ".queries"), HAXEON_UNIT_CACHE=str(work / ".units"))
+
+
 class HaxeonServer(EditMode):
     """`scripts/haxeon build` with the project's compile server kept alive between builds, as a user's is. Each build also
     counts the server's main-thread instructions:u the way scripts/perf-guard.py does: the server settled first (its work
@@ -595,8 +608,7 @@ class HaxeonServer(EditMode):
         self.guard = None
 
     def env(self, work):
-        return dict(self.entry.env(work), HAXEON_COMPILER_SESSION_DIR=str(work / ".session"),
-                    HAXEON_COMPILER_IDLE_SECONDS="86400")
+        return haxeon_session_env(self.entry, work)
 
     def server(self, work):
         states = sorted((work / ".session").glob("*.json"))
@@ -638,11 +650,23 @@ class HaxeonServer(EditMode):
 class HaxeonDirect(HaxeonServer):
     """Haxeon's compile server without the CLI: `haxeon-aot serve`, the server `haxeon build` starts, kept running, and each
     build the compile request the CLI sends for this project, over the server's protocol (CompilerServerProtocol: one local
-    connection per request), so no process starts per edit, as none does for the Dart frontend server's open pipe."""
+    connection per request), so no process starts per edit, as none does for the Dart frontend server's open pipe. With `vm`,
+    the same server as bytecode on the VM, which serves a checkout that has no haxeon-aot."""
 
-    def __init__(self):
-        super().__init__("haxeon-server", "build/host/main.hl, the whole program's bytecode, written by the compile server "
-                         "on a direct request")
+    def __init__(self, vm=False):
+        super().__init__("haxeon-server-vm" if vm else "haxeon-server", "build/host/main.hl, the whole program's bytecode, "
+                         "written by the compile server" + (" on the VM" if vm else "") + " on a direct request")
+        self.vm = vm
+
+    def setup(self, work):
+        super().setup(work)
+        if self.vm:
+            # The server's bytecode, from the checkout's tool cache, which compiles it when the compiler's sources changed.
+            built = subprocess.run([str(ROOT / "scripts" / "haxeon"), "dev", "tool-path", "cli.CompilerServer"], env=hl_env(),
+                                   capture_output=True, text=True)
+            if built.returncode:
+                raise RuntimeError("building the compile server's bytecode failed: " + (built.stdout + built.stderr)[-1500:])
+            self.bytecode = built.stdout.strip().splitlines()[-1]
 
     def env(self, work):
         return hl_env(HAXEON_COMPILER_IDLE_SECONDS="86400")
@@ -652,14 +676,15 @@ class HaxeonDirect(HaxeonServer):
         return json.loads(state.read_text()) if state.exists() else None
 
     def start(self, scope, work, timeout):
-        server = HASHLINK_DIR / "haxeon-aot"
-        if not server.exists():
+        aot = HASHLINK_DIR / "haxeon-aot"
+        if not self.vm and not aot.exists():
             raise Skip("run scripts/haxeon dev aot")
+        server = [str(HL), self.bytecode] if self.vm else [str(aot), "serve"]
         if self.guard is None:
             self.guard = perf_guard()
         # The request `haxeon build` sends for this project.
         self.arguments = self.guard.generated_request(str(work), str(ROOT / "stdlib"), "minimal")
-        scope.run(None, timeout, line=f"{shlex.quote(str(server))} serve .server.json > haxeon-server.log 2>&1 &")
+        scope.run(None, timeout, line=f"{shlex.join(server)} .server.json > haxeon-server.log 2>&1 &")
         scope.wait(lambda: (work / ".server.json").exists(), 60)
 
     def build(self, scope, work, timeout, prepare=None):
@@ -705,8 +730,7 @@ class HaxeonLive(EditMode):
         (work / "src" / "Main.hx").write_text(gen.haxe_main(groups, live=True))
 
     def env(self, work):
-        return dict(self.entry.env(work), HAXEON_COMPILER_SESSION_DIR=str(work / ".session"),
-                    HAXEON_COMPILER_IDLE_SECONDS="86400")
+        return haxeon_session_env(self.entry, work)
 
     def open(self, work, pin):
         if self.guard is None:
@@ -803,7 +827,11 @@ class CSharpServers(EditMode):
                          "build on the MSBuild server and the Roslyn server")
 
     def env(self, work):
-        return dict(self.entry.env(work), DOTNET_CLI_USE_MSBUILD_SERVER="1")
+        # Both servers are found by names made from the user and the SDK's path, so another build on the machine may already run
+        # them, outside this session's scope and its counts. A name of its own gives the session its own servers.
+        name = f"compile-bench-{os.getpid()}"
+        return dict(self.entry.env(work), DOTNET_CLI_USE_MSBUILD_SERVER="1", MSBUILDNODEHANDSHAKESALT=name,
+                    SharedCompilationId=name)
 
 
 class DartFrontendServer(EditMode):
@@ -878,17 +906,41 @@ class DartFrontendServer(EditMode):
             raise RuntimeError(f"program printed {r.stdout.strip()!r} (exit {r.returncode}), expected {want!r}: {r.stderr[-400:]}")
 
 
-EDIT_MODES = [HaxeonServer(), HaxeonDirect(), HaxeonLive(), HaxeServer(),
+class SwiftIncremental(EditMode):
+    """`swiftc -incremental`: the driver's own incremental mode, given an output file map, which names each source's object and
+    dependency record (what SwiftPM passes it). It recompiles the files an edit reaches and links."""
+
+    def __init__(self):
+        super().__init__(Swift("build"), "incremental", "a debug executable, from the Swift driver's incremental compilation")
+
+    def setup(self, work):
+        super().setup(work)
+        (work / "out").mkdir()
+        # The entry with no source is the module's own record of the last build.
+        outputs = {"": {"swift-dependencies": "out/app.swiftdeps"}}
+        for source in (work / "files.txt").read_text().split():
+            stem = "out/" + Path(source).with_suffix("").as_posix().replace("/", "-")
+            outputs[source] = {"object": stem + ".o", "swift-dependencies": stem + ".swiftdeps"}
+        (work / "outputs.json").write_text(json.dumps(outputs))
+
+    def command(self, work):
+        return self.entry.command(work) + ["-incremental", "-enable-batch-mode", "-output-file-map", "outputs.json",
+                                            # Debug information needs the module, which an incremental build keeps.
+                                            "-emit-executable", "-emit-module", "-emit-module-path", "out/app.swiftmodule"]
+
+
+EDIT_MODES = [HaxeonServer(), HaxeonDirect(), HaxeonDirect(vm=True), HaxeonLive(), HaxeServer(),
               Incremental(Go(), "an executable linked from the warm build cache"),
               Incremental(Rust("build"), "a debug executable, from cargo's incremental compilation"),
               Incremental(Rust("check"), "diagnostics only (cargo check, incremental)"),
-              CSharpServers(), DartFrontendServer(),
+              CSharpServers(), DartFrontendServer(), SwiftIncremental(),
               Incremental(TypeScript("tsc", "build"), "JavaScript for the changed files (--incremental, .tsbuildinfo)",
                           ["--incremental"]),
               Incremental(TypeScript("tsc6", "build"), "JavaScript for the changed files (--incremental, .tsbuildinfo)",
                           ["--incremental"])]
-# Kotlin (kotlinc), Java (javac) and Swift (swiftc) have no resident or incremental mode short of a build system
-# (Gradle's daemon, the Swift driver's output file maps), so the edit mode leaves them out.
+# Compilers with no resident or incremental mode of their own; the edit mode reports them as n/a, with the reason.
+NO_EDIT_MODE = {"java": "javac has no incremental mode; Gradle's and Maven's are the build system's",
+                "kotlin": "kotlinc has no incremental mode; it is Gradle's and Maven's, through the build tools API"}
 
 
 def edit_states(base, edited, source):
@@ -906,9 +958,10 @@ def edit_states(base, edited, source):
     return states
 
 
-def session_edits(runs):
-    """The edits of a session in order: `runs` body edits, then `runs` signature edits, numbered from 1 across both."""
-    return [("body", n) for n in range(1, runs + 1)] + [("signature", n) for n in range(runs + 1, 2 * runs + 1)]
+def session_edits(size, runs, warmup):
+    """The edits of a session in order, `warmup` unmeasured and then `runs` of each kind, each with a checksum of its own. The
+    first edit of a kind also takes back the kind before it, which a warmup edit keeps out of the samples."""
+    return gen.distinct_edits(size, [kind for kind in gen.EDITS for _ in range(warmup + runs)])
 
 
 def edit_name(edit):
@@ -925,10 +978,10 @@ def summary(samples):
 EDIT_GAP = 1.1
 
 
-def edit_session(mode, work, states, wants, runs, timeout, pin):
+def edit_session(mode, work, states, wants, edits, runs, warmup, timeout, pin):
     """One session of `mode` on a fresh copy of the program: a first build, an unmeasured no-op, then `runs` no-op rebuilds
-    (where the mode has them), `runs` body edits and `runs` signature edits (session_edits), each checked by running what it
-    built. Returns the samples."""
+    (where the mode has them) and `edits` (session_edits), each checked by running what it built. Returns the
+    samples."""
     mode.setup(work)
     scope = mode.open(work, pin)
     current, ended = "base", 0
@@ -956,12 +1009,70 @@ def edit_session(mode, work, states, wants, runs, timeout, pin):
         if mode.noop:
             build("base")
             noop = summary([build("base") for _ in range(runs)])
-        edits = {edit: build(edit_name(edit)) for edit in session_edits(runs)}
+        built = {kind: [] for kind in gen.EDITS}
+        for edit in edits:
+            built[edit[0]].append(build(edit_name(edit)))
         servers = scope.processes()
     finally:
         mode.stop(scope)
-    return dict(first=first, noop=noop, body=summary([s for e, s in edits.items() if e[0] == "body"]),
-                signature=summary([s for e, s in edits.items() if e[0] == "signature"]), servers=servers)
+    return dict(first=first, noop=noop, **{kind: summary(samples[warmup:]) for kind, samples in built.items()},
+                servers=servers)
+
+
+# The builds of an edit session, as `incremental` names them. Its signature edit is the parameter edit, one function and its
+# caller; gen.py's `signature` edit changes the type every unit uses.
+INCREMENTAL = dict(noop="noop", body="body_edit", parameter="signature_edit", signature="shared_type_edit")
+
+
+def incremental_fields(row):
+    """An edit row's medians in flat fields: per build its wall and cpu in ms and its peak anonymous MiB, and over the session
+    the peak and what the servers hold after the last build (steady). None for a build the mode does not have."""
+    fields = {}
+    for build, name in INCREMENTAL.items():
+        s = row[build]
+        fields[f"{name}_ms"] = round(s["wall"] * 1000, 1) if s else None
+        fields[f"{name}_cpu_ms"] = round(s["cpu"] * 1000, 1) if s else None
+        fields[f"{name}_peak_anon_mib"] = round(max(x["peak_anon_mib"] for x in s["samples"]), 1) if s else None
+    fields["peak_anon_mib"] = max(v for k, v in fields.items() if k.endswith("_peak_anon_mib") and v is not None)
+    fields["steady_anon_mib"] = round(row["signature"]["samples"][-1]["resident_anon_mib"], 1)
+    return fields
+
+
+def markdown_table(header, rows):
+    """A Markdown table, its first column (the entry) aligned left and the others right."""
+    lines = [header, ["---"] + ["---:"] * (len(header) - 1)] + rows
+    return "\n".join("| " + " | ".join(line) + " |" for line in lines)
+
+
+def markdown(report):
+    """The report's cold builds and rebuilds as Markdown tables, one of each per size, the fastest first, with the rows that have
+    no numbers and why listed below."""
+    def seconds(ms):
+        return "–" if ms is None else f"{ms / 1000:.2f} s" if ms >= 1000 else f"{ms:.0f} ms"
+
+    out = []
+    for title, rows in (("Cold builds", report["results"]), ("Warm rebuilds (wall / cpu)", report["edits"])):
+        for size in sorted({r["units"] for r in rows}):
+            sized = [r for r in rows if r["units"] == size]
+            ok = [r for r in sized if r["status"] == "ok"]
+            out.append(f"### {title}, {size} units\n")
+            if ok and title == "Cold builds":
+                out.append(markdown_table(["entry", "lines", "wall", "cpu", "peak MiB"], [
+                    [r["entry"], f"{r['lines']:,}", seconds(r["wall"] * 1000), seconds(r["cpu"] * 1000),
+                     f"{r['peak_anon_mib']:.0f}"] for r in sorted(ok, key=lambda r: r["wall"])]) + "\n")
+            elif ok:
+                def cell(i, name):
+                    return "–" if i[f"{name}_ms"] is None else f"{seconds(i[f'{name}_ms'])} / {seconds(i[f'{name}_cpu_ms'])}"
+                out.append(markdown_table(
+                    ["entry", "no-op", "body edit", "signature edit", "shared type edit", "peak MiB", "steady MiB"],
+                    [[r["entry"]] + [cell(r["incremental"], name) for name in INCREMENTAL.values()]
+                     + [f"{r['incremental'][k]:.0f}" for k in ("peak_anon_mib", "steady_anon_mib")]
+                     for r in sorted(ok, key=lambda r: r["body"]["wall"])]) + "\n")
+            missing = [f"- {r['entry']}: {r['status']}, {(r['detail'].strip().splitlines() or [''])[-1]}"
+                       for r in sized if r["status"] != "ok"]
+            if missing:
+                out.append("\n".join(missing) + "\n")
+    return "\n".join(out)
 
 
 def cpu_model():
@@ -972,9 +1083,15 @@ def cpu_model():
         return platform.processor() or platform.machine()
 
 
-def run_edits(modes, size, gen_dir, lines, work_root, report, a):
-    """The edit sessions of one size; appends their rows to the report and returns whether any failed."""
-    edits = session_edits(a.runs)
+def run_edits(modes, absent, size, gen_dir, lines, work_root, report, a):
+    """The edit sessions of one size; appends their rows to the report and returns whether any failed.
+    `absent` names the entries that have no edit mode (NO_EDIT_MODE)."""
+    for name in absent:
+        report["edits"].append(dict(entry=name, units=size, status="n/a", detail=NO_EDIT_MODE[name]))
+        print(f"{name:18}n/a: {NO_EDIT_MODE[name]}")
+    if not modes:
+        return False
+    edits = session_edits(size, a.edit_runs, a.warmup)
     edited = {edit_name(edit): work_root / f"gen-{size}-{edit_name(edit)}" for edit in edits}
     sources = sorted({m.source for m in modes})
     for edit in edits:
@@ -984,7 +1101,7 @@ def run_edits(modes, size, gen_dir, lines, work_root, report, a):
     # instruction count reads that core type's counter only.
     pin = perf_guard().performance_cores()[0]
     print(f"\n{size} units, edit mode{' on cpus ' + pin[-1] if pin else ''}, load {os.getloadavg()[0]:.1f}")
-    print(f"{'entry':16}{'kind':12}{'lines':>8}{'first s':>9}{'no-op s':>9}{'body s':>9}{'sig s':>9}{'peak MiB':>10}"
+    print(f"{'entry':18}{'kind':12}{'lines':>8}{'first s':>9}{'no-op s':>9}{'body s':>9}{'sig s':>9}{'shared s':>10}{'peak MiB':>10}"
           f"{'resident':>10}  status")
     failed = False
     for mode in modes:
@@ -997,7 +1114,8 @@ def run_edits(modes, size, gen_dir, lines, work_root, report, a):
             states = edit_states(gen_dir, edited, mode.source)
             if mode.name not in report["versions"]:
                 report["versions"][mode.name] = mode.entry.version()
-            row.update(edit_session(mode, work, states, wants, a.runs, a.timeout, pin))
+            row.update(edit_session(mode, work, states, wants, edits, a.edit_runs, a.warmup, a.timeout, pin))
+            row["incremental"] = incremental_fields(row)
         except Skip as e:
             row.update(status="skip", detail=str(e))
         except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
@@ -1007,16 +1125,14 @@ def run_edits(modes, size, gen_dir, lines, work_root, report, a):
             row["status"] = "ok"
         report["edits"].append(row)
         if row["status"] == "ok":
-            builds = [b for b in (row["noop"], row["body"], row["signature"]) if b]
-            peak = max(s["peak_anon_mib"] for b in builds for s in b["samples"])
             noop = f"{row['noop']['wall']:>9.3f}" if row["noop"] else f"{'-':>9}"
-            print(f"{mode.name:16}{mode.kind:12}{row['lines']:>8}{row['first']['wall']:>9.2f}{noop}"
-                  f"{row['body']['wall']:>9.3f}{row['signature']['wall']:>9.3f}{peak:>10.0f}"
-                  f"{row['signature']['samples'][-1]['resident_anon_mib']:>10.0f}  ok"
+            print(f"{mode.name:18}{mode.kind:12}{row['lines']:>8}{row['first']['wall']:>9.2f}{noop}"
+                  f"{row['body']['wall']:>9.3f}{row['parameter']['wall']:>9.3f}{row['signature']['wall']:>10.3f}"
+                  f"{row['incremental']['peak_anon_mib']:>10.0f}{row['incremental']['steady_anon_mib']:>10.0f}  ok"
                   + (f" (servers: {', '.join(row['servers'])})" if row["servers"] else ""), flush=True)
         else:
             detail = row["detail"].strip().splitlines()
-            print(f"{mode.name:16}{mode.kind:12}{row['lines']:>8}{'':>55}  {row['status']}: {detail[-1] if detail else ''}",
+            print(f"{mode.name:18}{mode.kind:12}{row['lines']:>8}{'':>65}  {row['status']}: {detail[-1] if detail else ''}",
                   flush=True)
             if row["status"] == "fail":
                 print("    " + "\n    ".join(detail[-12:]), file=sys.stderr)
@@ -1029,21 +1145,32 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sizes", default="100,1000,3000", help="comma list of unit counts (about 80 lines per unit)")
     ap.add_argument("--only", help="comma list of entry names; default every installed one")
-    ap.add_argument("--runs", type=int, default=3)
-    ap.add_argument("--warmup", type=int, default=1, help="discarded runs first (file cache, tool caches)")
+    ap.add_argument("--mode", choices=["cold", "incremental", "both"],
+                    help="cold builds (the default), warm rebuilds after edits, or both")
+    ap.add_argument("--runs", type=int, help="measured runs per build; default 3, and 5 per edit with --mode")
+    ap.add_argument("--warmup", type=int, default=1, help="discarded runs first (file cache, tool caches), and discarded edits of each kind")
     ap.add_argument("--timeout", type=int, default=1800)
     ap.add_argument("--work", help="directory for generated projects (default: a temporary one, removed after)")
     ap.add_argument("--json", default=str(ROOT / "out" / "compile-speed.json"))
-    ap.add_argument("--edits", action="store_true", help="also time no-op, body and signature rebuilds in each edit mode")
-    ap.add_argument("--no-cold", action="store_true", help="skip the cold builds")
+    ap.add_argument("--edits", action="store_true", help="the same as --mode both, with 3 runs per edit")
+    ap.add_argument("--no-cold", action="store_true", help="skip the cold builds; with --edits, --mode incremental")
+    ap.add_argument("--markdown", help="also write the Markdown tables printed at the end to this file")
     ap.add_argument("--list", action="store_true", help="list entry names and edit modes")
     a = ap.parse_args()
     if a.list:
         print("\n".join(e.name for e in ENTRIES))
-        print("\nedit modes:\n" + "\n".join(f"{m.name:16}{m.kind:12}{m.stops_at}" for m in EDIT_MODES))
+        print("\nedit modes:\n" + "\n".join(f"{m.name:18}{m.kind:12}{m.stops_at}" for m in EDIT_MODES))
+        print("\n".join(f"{name:18}{'n/a':12}{reason}" for name, reason in NO_EDIT_MODE.items()))
         return
-    entries = [] if a.no_cold else ENTRIES
-    modes = EDIT_MODES if a.edits else []
+    if a.mode and (a.edits or a.no_cold):
+        ap.error("--mode replaces --edits and --no-cold")
+    if a.runs is not None and a.runs < 1 or a.warmup < 0:
+        ap.error("--runs is at least 1 and --warmup at least 0")
+    a.edit_runs = a.runs or (5 if a.mode else 3)
+    a.runs = a.runs or 3
+    entries = [] if a.no_cold or a.mode == "incremental" else ENTRIES
+    modes = EDIT_MODES if a.edits or a.mode in ("incremental", "both") else []
+    absent = list(NO_EDIT_MODE) if modes else []
     if a.only:
         names = a.only.split(",")
         unknown = set(names) - {e.name for e in ENTRIES + EDIT_MODES}
@@ -1051,6 +1178,7 @@ def main():
             sys.exit(f"unknown entries: {', '.join(sorted(unknown))} (see --list)")
         entries = [e for e in entries if e.name in names]
         modes = [m for m in modes if m.name in names]
+        absent = [name for name in absent if name in names]
 
     cores = os.cpu_count() or 1
     load = os.getloadavg()[0]
@@ -1060,7 +1188,7 @@ def main():
     report = dict(machine=dict(cpu=cpu_model(), cores=cores,
                                mem_gib=round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30, 1),
                                kernel=platform.release()),
-                  date=time.strftime("%Y-%m-%d"), load_start=load, runs=a.runs, versions={}, results=[], edits=[])
+                  date=time.strftime("%Y-%m-%d"), load_start=load, runs=a.runs, edit_runs=a.edit_runs, versions={}, results=[], edits=[])
     failed = False
     try:
         for size in map(int, a.sizes.split(",")):
@@ -1106,15 +1234,20 @@ def main():
                         print("    " + "\n    ".join(detail[-12:]), file=sys.stderr)
                 if not a.work:
                     remove(work)
-            if modes:
-                failed |= run_edits(modes, size, gen_dir, lines, work_root, report, a)
+            if modes or absent:
+                failed |= run_edits(modes, absent, size, gen_dir, lines, work_root, report, a)
     finally:
         report["load_end"] = os.getloadavg()[0]
         Path(a.json).parent.mkdir(parents=True, exist_ok=True)
         Path(a.json).write_text(json.dumps(report, indent=2) + "\n")
         if not a.work:
             shutil.rmtree(work_root, ignore_errors=True)
-    print(f"\nwrote {a.json}")
+    tables = markdown(report)
+    print("\n" + tables)
+    if a.markdown:
+        Path(a.markdown).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.markdown).write_text(tables)
+    print(f"wrote {a.json}")
     sys.exit(1 if failed else 0)
 
 
