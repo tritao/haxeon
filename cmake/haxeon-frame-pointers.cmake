@@ -4,7 +4,8 @@
 # breaks the chain, and the native frames above it are missing from samples. Distributions now build with them
 # (Ubuntu 24.04, Fedora 38) for the same reason, at a cost of about 1%. Windows x64 is walked with unwind data instead.
 
-include_guard(GLOBAL)
+# Each language once in a directory and those below it, which inherit the options: a project below can enable another language,
+# as a C++ package does in the graph of a C program (cmake/aot).
 
 if(WIN32)
   return()
@@ -13,9 +14,10 @@ endif()
 include(CheckCompilerFlag)
 foreach(language IN ITEMS C CXX)
   get_property(languages GLOBAL PROPERTY ENABLED_LANGUAGES)
-  if(NOT language IN_LIST languages)
+  if(NOT language IN_LIST languages OR HAXEON_FRAME_POINTERS_${language})
     continue()
   endif()
+  set(HAXEON_FRAME_POINTERS_${language} ON)
   foreach(flag IN ITEMS -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer)
     string(MAKE_C_IDENTIFIER "HAXEON_${language}${flag}" supported)
     check_compiler_flag(${language} ${flag} ${supported})

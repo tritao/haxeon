@@ -14,8 +14,7 @@
 set(_haxeon_wasm_clang_default "$ENV{HAXEON_WASM_CLANG}")
 if(NOT _haxeon_wasm_clang_default)
   foreach(_candidate IN ITEMS "${CMAKE_SOURCE_DIR}/vendor/nativekit/.tools/emsdk/upstream/bin/clang${CMAKE_EXECUTABLE_SUFFIX}"
-      "${CMAKE_SOURCE_DIR}/../nativekit/.tools/emsdk/upstream/bin/clang${CMAKE_EXECUTABLE_SUFFIX}"
-      "${CMAKE_SOURCE_DIR}/../../materia/nativekit/.tools/emsdk/upstream/bin/clang${CMAKE_EXECUTABLE_SUFFIX}")
+      "${CMAKE_SOURCE_DIR}/../nativekit/.tools/emsdk/upstream/bin/clang${CMAKE_EXECUTABLE_SUFFIX}")
     if(EXISTS "${_candidate}")
       set(_haxeon_wasm_clang_default "${_candidate}")
       break()

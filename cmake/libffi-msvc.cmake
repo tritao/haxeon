@@ -1,9 +1,15 @@
 # The pinned libffi (vendor/libffi) as a static library target of the including build, for MSVC x64: haxeon_libffi, ffi.lib.
-# It compiles with the build's own flags and CRT, in parallel with the rest of it, instead of in a tree of its own that the
-# bootstrap configures, builds, tests and installs first. The sources, the MASM step and the generated headers are those of
-# cmake/libffi/CMakeLists.txt, which builds the same library standalone; that one still builds the Debug CRT copy, as this
-# file is only included for builds without a Debug configuration (CMake's Debug flags carry /RTC1, which libffi's hand-built
-# call frames must not get).
+#
+# The default Windows preset includes it (cmake/haxeon-ffi.cmake), so libffi compiles with that build's own flags and CRT, in
+# parallel with the rest of it, instead of in a tree of its own that the bootstrap configures, builds, tests and installs first.
+# cmake/libffi/CMakeLists.txt is that tree, for a build with a Debug configuration, which includes it with these set:
+#
+#   HAXEON_LIBFFI_NO_RUNTIME_CHECKS   compile the Debug configuration without the /RTC1 of CMake's Debug flags, which libffi's
+#                                     hand-built call frames must not get (ffiw64.c disables stack checks around them), and
+#                                     optimized, as upstream does; the Debug CRT (/MDd) stays
+#   HAXEON_LIBFFI_INSTALL             add install rules for the library and its headers
+#
+# The flags are the directory's, so NO_RUNTIME_CHECKS is for a build of its own.
 
 string(TOLOWER "${CMAKE_C_COMPILER_ARCHITECTURE_ID}" _libffi_arch)
 if(NOT _libffi_arch)
@@ -16,30 +22,26 @@ endif()
 set(_libffi_build_dir "${CMAKE_CURRENT_LIST_DIR}/libffi")
 set(_libffi_source_dir "${CMAKE_CURRENT_LIST_DIR}/../vendor/libffi")
 get_filename_component(_libffi_source_dir "${_libffi_source_dir}" ABSOLUTE)
-if(NOT EXISTS "${_libffi_source_dir}/configure.ac")
-  message(FATAL_ERROR "pinned libffi submodule is missing; initialize vendor/libffi first")
+include("${CMAKE_CURRENT_LIST_DIR}/libffi-version.cmake")
+haxeon_read_libffi_version(_libffi_version "${_libffi_source_dir}")
+if(HAXEON_LIBFFI_NO_RUNTIME_CHECKS)
+  string(REPLACE "/RTC1" "" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
 endif()
 set(_libffi_include_dir "${CMAKE_BINARY_DIR}/libffi/include")
 file(MAKE_DIRECTORY "${_libffi_include_dir}")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_libffi_source_dir}/configure.ac")
 
-# The public header's version constants come from the vendored release.
-file(READ "${_libffi_source_dir}/configure.ac" _libffi_configure_ac)
-string(REGEX MATCH "AC_INIT\\(\\[libffi\\],\\[([0-9]+)\\.([0-9]+)\\.([0-9]+)\\]" _libffi_version_match "${_libffi_configure_ac}")
-if(NOT _libffi_version_match)
-  message(FATAL_ERROR "Could not read libffi version from configure.ac")
-endif()
-# A function, so the names ffi.h.in substitutes stay out of the including scope.
-function(_haxeon_libffi_header major minor patch)
-  set(VERSION "${major}.${minor}.${patch}")
-  math(EXPR FFI_VERSION_NUMBER "${major} * 10000 + ${minor} * 100 + ${patch}")
-  set(FFI_VERSION_STRING "${VERSION}")
+# The public header's version constants come from the vendored release. A function, so the names ffi.h.in substitutes stay out of
+# the including scope.
+function(_haxeon_libffi_header)
+  set(VERSION "${_libffi_version_STRING}")
+  set(FFI_VERSION_STRING "${_libffi_version_STRING}")
+  set(FFI_VERSION_NUMBER "${_libffi_version_NUMBER}")
   set(TARGET X86_WIN64)
   set(HAVE_LONG_DOUBLE 0)
   set(FFI_EXEC_TRAMPOLINE_TABLE 0)
   configure_file("${_libffi_source_dir}/include/ffi.h.in" "${_libffi_include_dir}/ffi.h" @ONLY)
 endfunction()
-_haxeon_libffi_header("${CMAKE_MATCH_1}" "${CMAKE_MATCH_2}" "${CMAKE_MATCH_3}")
+_haxeon_libffi_header()
 configure_file("${_libffi_source_dir}/src/x86/ffitarget.h" "${_libffi_include_dir}/ffitarget.h" COPYONLY)
 configure_file("${_libffi_build_dir}/fficonfig.h" "${_libffi_include_dir}/fficonfig.h" COPYONLY)
 
@@ -85,6 +87,14 @@ target_include_directories(haxeon_libffi
   PUBLIC "${_libffi_include_dir}"
   PRIVATE "${_libffi_source_dir}/include" "${_libffi_source_dir}/src" "${_libffi_source_dir}/src/x86")
 
-# The standalone build's ctest smoke test, built only on request: `cmake --build <build> --target haxeon_libffi_smoke`.
+if(HAXEON_LIBFFI_NO_RUNTIME_CHECKS)
+  target_compile_options(haxeon_libffi PRIVATE "$<$<CONFIG:Debug>:/O2>")
+endif()
+if(HAXEON_LIBFFI_INSTALL)
+  install(TARGETS haxeon_libffi ARCHIVE DESTINATION lib)
+  install(FILES "${_libffi_include_dir}/ffi.h" "${_libffi_include_dir}/ffitarget.h" DESTINATION include)
+endif()
+
+# The standalone build's ctest smoke test; elsewhere built only on request: `cmake --build <build> --target haxeon_libffi_smoke`.
 add_executable(haxeon_libffi_smoke EXCLUDE_FROM_ALL "${_libffi_build_dir}/smoke.c")
 target_link_libraries(haxeon_libffi_smoke PRIVATE haxeon_libffi)

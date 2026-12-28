@@ -6,6 +6,9 @@ project(haxeon_native LANGUAGES C CXX)
 # as the native packages Haxeon builds do.
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/haxeon-frame-pointers.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/haxeon-glob.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/haxeon-stage.cmake")
+# The target's name, whole archives, and what linking the VM needs, as the SDK's CMake package has them.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/sdk/HaxeonTarget.cmake")
 
 # Keep the CRT choice explicit for every MSVC-compatible compiler. This makes
 # the Release and Debug presets use the matching dynamic CRT (/MD and /MDd)
@@ -30,7 +33,8 @@ endif()
 # library knowledge. Keep it as a real CMake dependency instead of duplicating
 # that knowledge in Haxeon's launch scripts.
 set(WITH_VM ON CACHE BOOL "Build the HashLink VM" FORCE)
-set(BUILD_TESTING OFF CACHE BOOL "Do not build vendored HashLink tests" FORCE)
+# A plain variable, so the cache keeps what a person or an enclosing project sets.
+set(BUILD_TESTING OFF)
 set(WITH_FMT OFF CACHE BOOL "Do not build optional HashLink libraries" FORCE)
 set(WITH_OPENAL OFF CACHE BOOL "Do not build optional HashLink libraries" FORCE)
 set(WITH_SDL OFF CACHE BOOL "Do not build optional HashLink libraries" FORCE)
@@ -53,6 +57,8 @@ if(NOT MSVC)
 endif()
 
 add_subdirectory(vendor/hashlink hashlink EXCLUDE_FROM_ALL)
+# HL_JIT_AARCH64 and HL_NO_JIT_SOURCES, which HashLink's build sets in its own directory only.
+include(vendor/hashlink/cmake/hl-sources.cmake)
 # The SDK this build makes (docs/design/SDK_LAYOUT.md). The build of the preset whose VM the checkout runs (out/cmake/release,
 # out/cmake/windows-msvc on Windows; build.HashLinkPath.forPreset) stages the checkout's own, out/sdk; any other stages one in
 # its build directory, so it never replaces it.
@@ -61,10 +67,14 @@ if(CMAKE_HOST_WIN32)
 else()
   set(_checkout_build "${CMAKE_SOURCE_DIR}/out/cmake/release")
 endif()
+# The test libraries the driver loads into hl (by name, from the library path) follow it: the checkout's are in out/, where the
+# tests look, and any other build's, or a Debug configuration's, stay in its build directory.
 if(CMAKE_BINARY_DIR STREQUAL _checkout_build)
   set(HAXEON_SDK_DIR "${CMAKE_SOURCE_DIR}/out/sdk")
+  set(HAXEON_RUNTIME_OUTPUT_DIR "$<IF:$<CONFIG:Debug>,${CMAKE_BINARY_DIR}/runtime,${CMAKE_SOURCE_DIR}/out>")
 else()
   set(HAXEON_SDK_DIR "${CMAKE_BINARY_DIR}/sdk")
+  set(HAXEON_RUNTIME_OUTPUT_DIR "${CMAKE_BINARY_DIR}/runtime")
 endif()
 # The VM and the programs beside it are the SDK's bin, which the haxeon launcher finds the SDK from (bin/..).
 set(HAXEON_HASHLINK_OUTPUT_DIR "${HAXEON_SDK_DIR}/bin")
@@ -86,29 +96,12 @@ if(_haxeon_stale_files)
 endif()
 file(REMOVE_RECURSE "${CMAKE_SOURCE_DIR}/out/aot-compiler")
 
-# Test libraries the driver loads into hl (by name, from the library path).
-if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-  set(HAXEON_RUNTIME_OUTPUT_DIR "${CMAKE_BINARY_DIR}/runtime")
-else()
-  set(HAXEON_RUNTIME_OUTPUT_DIR "${CMAKE_SOURCE_DIR}/out")
-endif()
-
 # Libraries the VM loads (test HDLLs, native packages) resolve the libhl and patching API from the executable. This is
 # the portable CMake equivalent of HashLink's Makefile --export-dynamic flag and also produces the import library that
 # Windows libraries link against.
 set_target_properties(hl PROPERTIES ENABLE_EXPORTS ON)
 
-# The main thread of a program that runs Haxe code gets the 8 MB stack Linux and macOS give it. Windows reserves only
-# what the executable's header asks for, 1 MB by default, and the compiler's recursion (typing an initializer forces the
-# fields it reads, each in a nested typing) overflows that on inputs the other platforms compile.
-function(haxeon_use_unix_main_stack target)
-  if(MSVC)
-    target_link_options(${target} PRIVATE /STACK:8388608)
-  elseif(WIN32)
-    target_link_options(${target} PRIVATE -Wl,--stack,8388608)
-  endif()
-endfunction()
-haxeon_use_unix_main_stack(hl)
+target_link_options(hl PRIVATE ${HAXEON_MAIN_STACK_OPTIONS})
 
 # Native builds consume the checked-in lane policy; ValueLaneRuntimeMain verifies it against the SSA generator.
 
@@ -146,37 +139,21 @@ if(HAXEON_ENABLE_FFI)
   set(_haxeon_ffi_libs haxeon_pinned_libffi)
 endif()
 
-set(HAXEON_RUNTIME_SYSTEM_LIBRARIES ${CMAKE_DL_LIBS})
-if(WIN32)
-  list(APPEND HAXEON_RUNTIME_SYSTEM_LIBRARIES advapi32 bcrypt ws2_32)
-elseif(APPLE)
-  # The directory watcher's FSEvents backend (native/watch/watch.c).
-  list(APPEND HAXEON_RUNTIME_SYSTEM_LIBRARIES "-framework CoreServices")
-endif()
-
-# HashLink links hl with the plain target_link_libraries signature, which a target cannot mix with the keyword one.
 target_sources(hl PRIVATE $<TARGET_OBJECTS:haxeon_runtime_objects> $<TARGET_OBJECTS:haxeon_blake3_objects> ${_haxeon_ffi_objects})
-target_compile_definitions(hl PRIVATE HAXEON_EMBEDDED_RUNTIME)
-target_link_libraries(hl ${_haxeon_ffi_libs} ${HAXEON_RUNTIME_SYSTEM_LIBRARIES})
+target_compile_definitions(hl_vm_interface INTERFACE HAXEON_EMBEDDED_RUNTIME)
+target_link_libraries(hl PUBLIC ${_haxeon_ffi_libs} ${HAXEON_VM_SYSTEM_LIBRARIES})
+
+# What every library of the VM below has beside HashLink's own objects: libhl's, the runtime's and what the runtime is built on.
+set(_haxeon_vm_objects $<TARGET_OBJECTS:hl_vm_objects> $<TARGET_OBJECTS:libhl> $<TARGET_OBJECTS:haxeon_runtime_objects>
+  $<TARGET_OBJECTS:haxeon_blake3_objects> ${_haxeon_ffi_objects})
 
 # The VM as a static library: everything in hl but main.c. C programs that host the VM themselves link it, the tests of
 # the GC, the profiler and the runtime among them, and each then contains the whole VM. It is named libhl (`-lhl`;
 # libhl.lib with MSVC, where hl.lib is the executable's import library).
-add_library(hlvm STATIC
-  "$<FILTER:$<TARGET_OBJECTS:hl>,EXCLUDE,/src/main\\.c\\.(o|obj)$>"
-  $<TARGET_OBJECTS:libhl>
-  $<TARGET_OBJECTS:haxeon_runtime_objects>
-  $<TARGET_OBJECTS:haxeon_blake3_objects>
-  ${_haxeon_ffi_objects}
-)
+add_library(hlvm STATIC ${_haxeon_vm_objects} $<TARGET_OBJECTS:hl_jit_objects>)
 target_include_directories(hlvm INTERFACE vendor/hashlink/src)
 target_compile_features(hlvm INTERFACE c_std_11)
-target_link_libraries(hlvm INTERFACE ${_haxeon_ffi_libs} ${HAXEON_RUNTIME_SYSTEM_LIBRARIES})
-if(WIN32)
-  target_link_libraries(hlvm INTERFACE ws2_32 user32 winmm dbghelp dxguid)
-else()
-  target_link_libraries(hlvm INTERFACE m dl pthread)
-endif()
+target_link_libraries(hlvm INTERFACE ${_haxeon_ffi_libs} ${HAXEON_VM_SYSTEM_LIBRARIES})
 # The SDK takes it into lib/<target> (haxeon-sdk), where C test programs link it.
 set_target_properties(hlvm PROPERTIES ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/hashlink-lib")
 if(MSVC)
@@ -189,27 +166,13 @@ endif()
 # (hl_vm_main) and the app entry point that starts it on the module beside the executable (native/app/haxeon_app_main.c).
 # The runner compiles only a two-line main (native/app/haxeon_app.c), so these are compiled here with hl's own flags.
 add_library(haxeon_app_entry OBJECT native/haxeon_vm_main.c native/app/haxeon_app_main.c)
-target_include_directories(haxeon_app_entry PRIVATE vendor/hashlink/src)
+target_link_libraries(haxeon_app_entry PRIVATE hl_vm_interface)
 set_target_properties(haxeon_app_entry PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
-foreach(_property IN ITEMS COMPILE_DEFINITIONS COMPILE_OPTIONS)
-  get_target_property(_value hl ${_property})
-  if(_value)
-    set_property(TARGET haxeon_app_entry APPEND PROPERTY ${_property} "${_value}")
-  endif()
-endforeach()
-add_library(haxeon_app STATIC
-  "$<FILTER:$<TARGET_OBJECTS:hl>,EXCLUDE,/src/main\\.c\\.(o|obj)$>"
-  $<TARGET_OBJECTS:libhl>
-  $<TARGET_OBJECTS:haxeon_runtime_objects>
-  $<TARGET_OBJECTS:haxeon_blake3_objects>
-  ${_haxeon_ffi_objects}
-  $<TARGET_OBJECTS:haxeon_app_entry>
-)
+add_library(haxeon_app STATIC ${_haxeon_vm_objects} $<TARGET_OBJECTS:hl_jit_objects> $<TARGET_OBJECTS:haxeon_app_entry>)
 set_target_properties(haxeon_app PROPERTIES OUTPUT_NAME haxeon-app)
 
 # The VM library of executables compiled ahead of time (the SDK's lib/<target>/libhl-aot): hlvm with no JIT. Its objects are hlvm's
 # but for the JIT's, whose entry points jit_none.c gives as a VM without the JIT (hl_module_init_aot only).
-include(vendor/hashlink/cmake/hl-sources.cmake)
 add_library(hlvm_jit_none OBJECT ${HL_NO_JIT_SOURCES})
 target_include_directories(hlvm_jit_none PRIVATE vendor/hashlink/src)
 # In one library with libhl, whose functions are then not a DLL's imports.
@@ -222,38 +185,14 @@ add_library(hlc_zlib OBJECT
   vendor/hashlink/include/zlib/inflate.c vendor/hashlink/include/zlib/inftrees.c vendor/hashlink/include/zlib/zutil.c)
 target_compile_definitions(hlc_zlib PRIVATE Z_PREFIX)
 set_target_properties(hlc_zlib PROPERTIES C_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON)
-add_library(hlvm_aot STATIC
-  "$<FILTER:$<TARGET_OBJECTS:hl>,EXCLUDE,/src/(main|jit[a-z0-9_]*)\\.c\\.(o|obj)$>"
-  $<TARGET_OBJECTS:hlvm_jit_none>
-  $<TARGET_OBJECTS:hlc_zlib>
-  $<TARGET_OBJECTS:libhl>
-  $<TARGET_OBJECTS:haxeon_runtime_objects>
-  $<TARGET_OBJECTS:haxeon_blake3_objects>
-  ${_haxeon_ffi_objects}
-)
+add_library(hlvm_aot STATIC ${_haxeon_vm_objects} $<TARGET_OBJECTS:hlvm_jit_none> $<TARGET_OBJECTS:hlc_zlib>)
 set_target_properties(hlvm_aot PROPERTIES OUTPUT_NAME hl-aot)
 
 # What a `--target=hlc` build's C compiles against (docs/design/AOT_BACKEND.md): the VM library without the JIT (hl-aot) and the
 # pinned libffi (ffi), which the runtime's dispatch of the C calls that are not direct uses, in lib/<target>, the target it was
 # built for as build.Target spells it (OS-ARCH-ABI, macos-ARCH); the runtime headers and the generated C's fixed part
 # (native/aot/hlc_prelude.h) in include/; and the entry point the generated C links with in src/.
-string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _sdk_arch)
-if(_sdk_arch MATCHES "^(amd64|x86_64|x64)$")
-  set(_sdk_arch x86_64)
-elseif(_sdk_arch MATCHES "^(aarch64|arm64)$")
-  set(_sdk_arch arm64)
-endif()
-if(WIN32)
-  if(MSVC)
-    set(_sdk_target "windows-${_sdk_arch}-msvc")
-  else()
-    set(_sdk_target "windows-${_sdk_arch}-gnu")
-  endif()
-elseif(APPLE)
-  set(_sdk_target "macos-${_sdk_arch}")
-else()
-  set(_sdk_target "linux-${_sdk_arch}-gnu")
-endif()
+haxeon_target_triple(_sdk_target)
 set(_sdk_headers
   vendor/hashlink/src/hl.h vendor/hashlink/src/hlc.h vendor/hashlink/src/hlmodule.h vendor/hashlink/src/hlsystem.h
   vendor/hashlink/src/opcodes.h vendor/hashlink/src/gc_inline.h vendor/hashlink/src/gc_write.h vendor/hashlink/src/hl_ffi.h
@@ -304,27 +243,17 @@ foreach(_registry_manifest IN LISTS _registry_manifests)
 endforeach()
 file(CONFIGURE OUTPUT "${HAXEON_SDK_DIR}/registry/index.json" CONTENT "${_registry_index}\n")
 set(_sdk_lib "${HAXEON_SDK_DIR}/lib/${_sdk_target}")
-# The scripts native packages' CMake builds include or run (build.native.NativeCMakeProvider, NativeCache), and the Android
-# toolchain installer, from the SDK's cmake/ in a checkout as in a release. Copied file by file, so the launcher's haxeon-command brings an edit to them along.
-set(_sdk_native_scripts)
-foreach(_script IN ITEMS haxeon-native haxeon-frame-pointers haxeon-instrument haxeon-locked haxeon-publish haxeon-static-symbols haxeon-real-path
-    haxeon-android-toolchain haxeon-zig-toolchain)
-  add_custom_command(OUTPUT "${HAXEON_SDK_DIR}/cmake/${_script}.cmake"
-    COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_SOURCE_DIR}/cmake/${_script}.cmake" "${HAXEON_SDK_DIR}/cmake/${_script}.cmake"
-    COMMAND "${CMAKE_COMMAND}" -E touch "${HAXEON_SDK_DIR}/cmake/${_script}.cmake"
-    DEPENDS "${CMAKE_SOURCE_DIR}/cmake/${_script}.cmake"
-    VERBATIM)
-  list(APPEND _sdk_native_scripts "${HAXEON_SDK_DIR}/cmake/${_script}.cmake")
+# The SDK's cmake/: its CMake package, the scripts native packages' CMake builds include or run
+# (build.native.NativeCMakeProvider, NativeCache), the toolchain installers, and the project for a program compiled ahead of time
+# without a runner (aot/), which a console program's release build uses. The launcher's haxeon-command brings an edit to them along.
+set(_sdk_cmake_files)
+set(_cmake_sources HaxeonConfig.cmake HaxeonTarget.cmake HaxeonApp.cmake HaxeonWebHost.cmake haxeon_web_host.c)
+list(TRANSFORM _cmake_sources PREPEND "${CMAKE_SOURCE_DIR}/cmake/sdk/")
+foreach(_script IN ITEMS native frame-pointers instrument locked publish static-symbols real-path android-toolchain zig-toolchain)
+  list(APPEND _cmake_sources "${CMAKE_SOURCE_DIR}/cmake/haxeon-${_script}.cmake")
 endforeach()
-# The SDK's project for a program compiled ahead of time without a runner: a console program's release build uses it.
-set(_sdk_aot "${HAXEON_SDK_DIR}/cmake/aot/CMakeLists.txt")
-add_custom_command(OUTPUT "${_sdk_aot}"
-  COMMAND "${CMAKE_COMMAND}" -E make_directory "${HAXEON_SDK_DIR}/cmake/aot"
-  COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_SOURCE_DIR}/cmake/aot/CMakeLists.txt" "${_sdk_aot}"
-  COMMAND "${CMAKE_COMMAND}" -E touch "${_sdk_aot}"
-  DEPENDS "${CMAKE_SOURCE_DIR}/cmake/aot/CMakeLists.txt"
-  VERBATIM)
-list(APPEND _sdk_native_scripts "${_sdk_aot}")
+haxeon_stage(_sdk_cmake_files "${HAXEON_SDK_DIR}/cmake" ${_cmake_sources} "${_sdk_generated}/HaxeonConfigVersion.cmake")
+haxeon_stage(_sdk_cmake_files "${HAXEON_SDK_DIR}/cmake/aot" "${CMAKE_SOURCE_DIR}/cmake/aot/CMakeLists.txt")
 if(EXISTS "${CMAKE_SOURCE_DIR}/vendor/nativekit/modules/gpu/tools/CMakeLists.txt" AND NOT CMAKE_CROSSCOMPILING)
   add_subdirectory(vendor/nativekit/modules/gpu/tools shader-tools)
   set(_shader_tool "${HAXEON_HASHLINK_OUTPUT_DIR}/nkgpu-shaders${CMAKE_EXECUTABLE_SUFFIX}")
@@ -335,35 +264,18 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/vendor/nativekit/modules/gpu/tools/CMakeLists.txt
     VERBATIM)
 endif()
 
-set(_sdk_ffi_copy)
+set(_sdk_files)
+haxeon_stage_library(_sdk_files "${_sdk_lib}" hlvm hl)
+haxeon_stage_library(_sdk_files "${_sdk_lib}" hlvm_aot hl-aot)
+haxeon_stage_library(_sdk_files "${_sdk_lib}" haxeon_app haxeon-app)
 if(HAXEON_ENABLE_FFI)
-  set(_sdk_ffi_copy
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:haxeon_pinned_libffi>"
-      "${_sdk_lib}/${CMAKE_STATIC_LIBRARY_PREFIX}ffi${CMAKE_STATIC_LIBRARY_SUFFIX}")
+  haxeon_stage_library(_sdk_files "${_sdk_lib}" haxeon_pinned_libffi ffi)
 endif()
-
-add_custom_target(haxeon-sdk ALL
-  COMMAND "${CMAKE_COMMAND}" -E make_directory "${_sdk_lib}" "${HAXEON_SDK_DIR}/include" "${HAXEON_SDK_DIR}/src"
-    "${HAXEON_SDK_DIR}/cmake"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:hlvm>" "${_sdk_lib}/${CMAKE_STATIC_LIBRARY_PREFIX}hl${CMAKE_STATIC_LIBRARY_SUFFIX}"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:hlvm_aot>" "${_sdk_lib}/${CMAKE_STATIC_LIBRARY_PREFIX}hl-aot${CMAKE_STATIC_LIBRARY_SUFFIX}"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:haxeon_app>" "${_sdk_lib}/${CMAKE_STATIC_LIBRARY_PREFIX}haxeon-app${CMAKE_STATIC_LIBRARY_SUFFIX}"
-  ${_sdk_ffi_copy}
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${_sdk_headers} "${HAXEON_SDK_DIR}/include"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/native/app/haxeon_app.c"
-    "${CMAKE_SOURCE_DIR}/native/aot/hlc_main.c" "${CMAKE_SOURCE_DIR}/native/aot/hlc_stack.c"
-    "${CMAKE_SOURCE_DIR}/native/aot/hlc_cxx_terminate.cpp" "${HAXEON_SDK_DIR}/src"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonConfig.cmake"
-    "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonApp.cmake" "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonWebHost.cmake"
-    "${CMAKE_SOURCE_DIR}/cmake/sdk/haxeon_web_host.c" "${_sdk_generated}/HaxeonConfigVersion.cmake" "${HAXEON_SDK_DIR}/cmake"
-  DEPENDS hlvm hlvm_aot haxeon_app ${_sdk_native_scripts} "${CMAKE_SOURCE_DIR}/native/app/haxeon_app.c" "${CMAKE_SOURCE_DIR}/native/aot/hlc_main.c"
-    "${CMAKE_SOURCE_DIR}/native/aot/hlc_stack.c" "${CMAKE_SOURCE_DIR}/native/aot/hlc_cxx_terminate.cpp"
-    "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonConfig.cmake"
-    "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonApp.cmake" "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonWebHost.cmake"
-    "${CMAKE_SOURCE_DIR}/cmake/sdk/haxeon_web_host.c"
-  COMMENT "Staging the Haxeon SDK in ${HAXEON_SDK_DIR}"
-  VERBATIM
-)
+haxeon_stage(_sdk_files "${HAXEON_SDK_DIR}/include" ${_sdk_headers})
+haxeon_stage(_sdk_files "${HAXEON_SDK_DIR}/src" "${CMAKE_SOURCE_DIR}/native/app/haxeon_app.c"
+  "${CMAKE_SOURCE_DIR}/native/aot/hlc_main.c" "${CMAKE_SOURCE_DIR}/native/aot/hlc_stack.c"
+  "${CMAKE_SOURCE_DIR}/native/aot/hlc_cxx_terminate.cpp")
+add_custom_target(haxeon-sdk ALL DEPENDS ${_sdk_files} ${_sdk_cmake_files})
 
 if(TARGET nkgpu-shaders)
   add_custom_target(haxeon-shader-tool DEPENDS "${_shader_tool}")
@@ -385,21 +297,13 @@ set(HAXEON_PROGRAM_STAGING_DIR "${CMAKE_BINARY_DIR}/hashlink-staging")
 set(HAXEON_PROGRAMS hl hlprof-live)
 set(HAXEON_CLI_BYTECODE "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-cli.hl")
 add_executable(haxeon native/haxeon_main.c native/haxeon_vm_main.c)
-target_include_directories(haxeon PRIVATE vendor/hashlink/src)
-target_link_libraries(haxeon PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,hlvm>")
-set_target_properties(haxeon PROPERTIES ENABLE_EXPORTS ON C_STANDARD 11 C_STANDARD_REQUIRED ON)
-haxeon_use_unix_main_stack(haxeon)
+haxeon_link_whole_archive(haxeon hlvm)
 # HashLink's main.c is compiled as hl compiles it.
-foreach(_property IN ITEMS COMPILE_DEFINITIONS COMPILE_OPTIONS)
-  get_target_property(_value hl ${_property})
-  if(_value)
-    set_property(TARGET haxeon APPEND PROPERTY ${_property} "${_value}")
-  endif()
-endforeach()
-# On Apple Silicon a JIT needs the allow-jit entitlement, as the HashLink build signs hl (the same condition as its
-# HL_JIT_AARCH64, which is not visible here).
-if(APPLE AND ((CMAKE_OSX_ARCHITECTURES MATCHES "arm64" AND NOT CMAKE_OSX_ARCHITECTURES MATCHES "x86_64")
-    OR (NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")))
+target_link_libraries(haxeon PRIVATE hl_vm_interface)
+set_target_properties(haxeon PROPERTIES ENABLE_EXPORTS ON C_STANDARD 11 C_STANDARD_REQUIRED ON)
+target_link_options(haxeon PRIVATE ${HAXEON_MAIN_STACK_OPTIONS})
+# On Apple Silicon a JIT needs the allow-jit entitlement, as the HashLink build signs hl.
+if(APPLE AND HL_JIT_AARCH64)
   add_custom_command(TARGET haxeon POST_BUILD
     COMMAND codesign --force --sign - --entitlements
       "${CMAKE_SOURCE_DIR}/vendor/hashlink/other/osx/hl_jit.entitlements" "$<TARGET_FILE:haxeon>"
@@ -411,10 +315,16 @@ list(APPEND HAXEON_PROGRAMS haxeon)
 # The CLI's bytecode, a release build (ToolArtifacts.BUILD_MODE) rebuilt when a source of the compiler's class paths, the
 # standard library, the checked-in compiler or the VM changes. The compiler writes files of its own beside the output;
 # only the bytecode is published.
-haxeon_glob(_haxeon_cli_sources RECURSE
-  "${CMAKE_SOURCE_DIR}/src/*.hx" "${CMAKE_SOURCE_DIR}/lib/*.hx" "${CMAKE_SOURCE_DIR}/stdlib/*.hx")
-haxeon_glob(_haxeon_cli_compat_sources RECURSE "${CMAKE_SOURCE_DIR}/stdlib/compat/*.hx")
+# The files of the class paths are listed once, relative to the checkout, and each list below is a part of it.
+haxeon_glob(_haxeon_tree RECURSE RELATIVE "${CMAKE_SOURCE_DIR}"
+  "${CMAKE_SOURCE_DIR}/src/*" "${CMAKE_SOURCE_DIR}/lib/*" "${CMAKE_SOURCE_DIR}/stdlib/*")
+set(_haxeon_tree_modules ${_haxeon_tree})
+list(FILTER _haxeon_tree_modules INCLUDE REGEX "\\.hx$")
+list(TRANSFORM _haxeon_tree_modules PREPEND "${CMAKE_SOURCE_DIR}/" OUTPUT_VARIABLE _haxeon_cli_sources)
+set(_haxeon_cli_compat_sources ${_haxeon_tree_modules})
+list(FILTER _haxeon_cli_compat_sources INCLUDE REGEX "^stdlib/compat/")
 list(SORT _haxeon_cli_compat_sources)
+list(TRANSFORM _haxeon_cli_compat_sources PREPEND "${CMAKE_SOURCE_DIR}/")
 # The packages the CLI formats HXON with (build.CompilerSources.PACKAGES), and every file of them: a schema is embedded.
 include("${CMAKE_SOURCE_DIR}/cmake/haxeon-compiler-server.cmake")
 set(_haxeon_package_arguments)
@@ -469,17 +379,15 @@ option(HAXEON_PREBUILT_WORKER "Compile the compiler worker's bytecode in the nat
 if(HAXEON_PREBUILT_WORKER)
   # The sources the self-hosted compiler reads, listed as build.CompilerSources.selfHostedArguments lists them: relative
   # to the checkout, in byte order.
-  set(_haxeon_worker_source_list)
-  foreach(_root IN ITEMS src stdlib lib/portable)
-    haxeon_glob(_root_sources RECURSE RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/${_root}/*.hx")
-    list(APPEND _haxeon_worker_source_list ${_root_sources})
-  endforeach()
+  set(_haxeon_worker_source_list ${_haxeon_tree_modules})
+  list(FILTER _haxeon_worker_source_list INCLUDE REGEX "^(src|stdlib|lib/portable)/")
   list(SORT _haxeon_worker_source_list)
   list(JOIN _haxeon_worker_source_list "\n" _haxeon_worker_source_text)
   set(_haxeon_worker_sources_file "${CMAKE_BINARY_DIR}/haxeon-worker-sources.txt")
   file(CONFIGURE OUTPUT "${_haxeon_worker_sources_file}" CONTENT "${_haxeon_worker_source_text}\n")
-  haxeon_glob(_haxeon_worker_inputs RECURSE "${CMAKE_SOURCE_DIR}/src/*" "${CMAKE_SOURCE_DIR}/stdlib/*"
-    "${CMAKE_SOURCE_DIR}/lib/portable/*")
+  set(_haxeon_worker_inputs ${_haxeon_tree})
+  list(FILTER _haxeon_worker_inputs INCLUDE REGEX "^(src|stdlib|lib/portable)/")
+  list(TRANSFORM _haxeon_worker_inputs PREPEND "${CMAKE_SOURCE_DIR}/")
   list(APPEND _haxeon_worker_inputs ${_haxeon_package_sources})
   set(HAXEON_PREBUILT_WORKER_FILE "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-compiler-server.hl")
   set(_worker_dir "${CMAKE_BINARY_DIR}/compiler-server")
@@ -581,11 +489,9 @@ foreach(_hooks IN ITEMS hlprof_penter hlprof_hooks)
   if(TARGET ${_hooks})
     set_target_properties(${_hooks} PROPERTIES ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/hashlink-lib")
     # The hooks are HashLink's targets, defined in its directory: a target of this one copies them.
-    add_custom_target(${_hooks}-sdk ALL
-      COMMAND "${CMAKE_COMMAND}" -E make_directory "${_sdk_lib}"
-      COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:${_hooks}>" "${_sdk_lib}"
-      DEPENDS ${_hooks}
-      VERBATIM)
+    set(_hooks_library)
+    haxeon_stage_library(_hooks_library "${_sdk_lib}" ${_hooks} ${_hooks})
+    add_custom_target(${_hooks}-sdk ALL DEPENDS ${_hooks_library})
   endif()
 endforeach()
 
@@ -597,7 +503,7 @@ add_custom_target(haxeon-native DEPENDS ${HAXEON_PUBLISHED_PROGRAMS} ${HAXEON_CL
 # the CLI runs compiled tools on (`haxeon doc`, `haxeon lint --workspace`).
 add_custom_target(haxeon-command DEPENDS "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon${CMAKE_EXECUTABLE_SUFFIX}"
   "${HAXEON_HASHLINK_OUTPUT_DIR}/hl${CMAKE_EXECUTABLE_SUFFIX}" "${HAXEON_CLI_BYTECODE}"
-  ${_sdk_native_scripts} ${_shader_tool})
+  ${_sdk_cmake_files} ${_shader_tool})
 # Optional SDK stdlib base build cache (<sdk>/build-cache): explicit target, not part of haxeon-native or ALL so
 # everyday native builds stay fast. Run `cmake --build --preset <preset> --target haxeon-stdlib-cache` or
 # `scripts/build-stdlib-cache.sh [--all-targets]`.

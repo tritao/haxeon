@@ -139,7 +139,7 @@ add_executable(app gen/app.c)
 target_include_directories(app PRIVATE gen "${HASHLINK_SOURCE}")
 target_compile_options(app PRIVATE ${HAXEON_C_MODULE_OPTIONS} -O2)
 set_target_properties(app PROPERTIES C_STANDARD 11 C_EXTENSIONS ON ENABLE_EXPORTS ON)
-target_link_libraries(app PRIVATE Haxeon::aot Haxeon::ffi ${HAXEON_APP_SYSTEM_LIBRARIES})
+target_link_libraries(app PRIVATE Haxeon::aot)
 """
 
 

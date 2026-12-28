@@ -41,6 +41,7 @@ import build.execution.Executor;
 import build.execution.JobServer;
 import build.execution.OutputCapture;
 import build.execution.ProcessRunner;
+import build.native.CMakeInvocation;
 import build.native.NativeCMakeProvider;
 import build.native.NativeCache;
 import build.native.NativeDependencyScanner;
@@ -136,6 +137,7 @@ class BuildSystemMain {
 		testDirectoryOutputs();
 		testTargetsAndToolchains();
 		testZigToolchain();
+		testCMakeInvocation();
 		testRootPackage();
 		Sys.println("PASS: build model, executor, fingerprints, watch, target toolchains, and demand-driven native outputs");
 	}
@@ -163,16 +165,91 @@ class BuildSystemMain {
 				expect(FileSystem.exists(wrappers.cxx), "zig-cxx wrapper must exist");
 				expect(FileSystem.exists(wrappers.ar), "zig-ar wrapper must exist");
 				expect(FileSystem.exists(wrappers.ranlib), "zig-ranlib wrapper must exist");
+				expect(FileSystem.exists(wrappers.nm), "zig-nm wrapper must exist");
+				expect(FileSystem.exists(wrappers.objcopy), "zig-objcopy wrapper must exist");
 			}
 			var args = build.native.ZigToolchain.cmakeArguments(sdk(), true);
-			expect(args.length == 4, "cmakeArguments(true) must emit C, CXX, AR, and RANLIB");
+			expect(args.length == 6, "cmakeArguments(true) must emit C, CXX, AR, RANLIB, NM, and OBJCOPY");
 			var cOnly = build.native.ZigToolchain.cmakeArguments(sdk(), false);
-			expect(cOnly.length == 3, "cmakeArguments(false) must emit C, AR, and RANLIB");
+			expect(cOnly.length == 5, "cmakeArguments(false) must emit C, AR, RANLIB, NM, and OBJCOPY");
 		} catch (e:Dynamic) {
 			Sys.putEnv("HAXEON_ZIG_HOME", prev == null ? "" : prev);
 			throw e;
 		}
 		Sys.putEnv("HAXEON_ZIG_HOME", prev == null ? "" : prev);
+	}
+
+	/** Every command that runs CMake says the same generator, compilers and ccache, and a tree does not keep another toolchain's. */
+	static function testCMakeInvocation():Void {
+		var names = ["HAXEON_ZIG_HOME", "HAXEON_TOOLCHAIN"],
+			previous = [for (name in names) Sys.getEnv(name)],
+			directory = temporaryDirectory("cmake-invocation"),
+			tree = Path.join([directory, "tree"]),
+			cache = Path.join([tree, "CMakeCache.txt"]),
+			linux = Target.parse("linux-x86_64"),
+			restore = () -> for (index => name in names)
+				Sys.putEnv(name, previous[index] == null ? "" : previous[index]);
+		FileSystem.createDirectory(tree);
+		try {
+			Sys.putEnv("HAXEON_TOOLCHAIN", "");
+			Sys.putEnv("HAXEON_ZIG_HOME", directory);
+			File.saveContent(build.native.ZigToolchain.executable(sdk()), "#!/bin/sh\necho 0.14.1\n");
+			var plain = CMakeInvocation.forTree(linux, sdk(), [directory], true);
+			expect(plain.generator.slice(0, 2).join(" ") == "-G Ninja", "a Ninja tree must name its generator");
+			for (argument in plain.generator)
+				if (StringTools.startsWith(argument, "-DCMAKE_MAKE_PROGRAM="))
+					expect(Path.isAbsolute(argument.substr("-DCMAKE_MAKE_PROGRAM=".length)),
+						"CMake must be told of a Ninja only by its path");
+			expect(CMakeInvocation.forTree(linux, sdk(), [directory], false).generator.length == 0,
+				"a tree without Ninja must keep CMake's generator");
+			expect(!Lambda.exists(plain.toolchain, argument -> StringTools.startsWith(argument, "-DCMAKE_C_COMPILER=")),
+				"the compiler must be CMake's choice unless one is asked for");
+			var windows = CMakeInvocation.forTree(Target.parse("windows-x86_64-msvc"), sdk(), [directory], true);
+			expect(windows.toolchain.contains("-DCMAKE_C_COMPILER=cl")
+				&& windows.toolchain.contains("-DCMAKE_CXX_COMPILER=cl"),
+				"Ninja on Windows must build with MSVC");
+			for (invocation in [plain, windows]) {
+				var launched = Lambda.exists(invocation.toolchain,
+					argument -> StringTools.startsWith(argument, "-DCMAKE_C_COMPILER_LAUNCHER="));
+				expect(launched == invocation.environment.exists("CCACHE_BASEDIR"),
+					"a tree compiled through ccache must have ccache's environment");
+			}
+			expect(CMakeInvocation.forCompiler("clang-cl", sdk(),
+				[directory]).toolchain.contains("-DCMAKE_C_COMPILER=clang-cl"),
+				"a named compiler must be the one used");
+			Sys.putEnv("HAXEON_TOOLCHAIN", "zig");
+			var zig = CMakeInvocation.forTree(linux, sdk(), [directory], true);
+			for (invocation in [zig, CMakeInvocation.forCompiler(null, sdk(), [directory])])
+				expect(Lambda.exists(invocation.toolchain, argument -> argument.indexOf("zig-cc") >= 0),
+					"HAXEON_TOOLCHAIN=zig must reach every tree");
+			var setting = "-DCMAKE_C_COMPILER=",
+				zigCompiler = [
+					for (argument in zig.toolchain)
+						if (StringTools.startsWith(argument, setting)) argument.substr(setting.length)
+				][0];
+			for (configured in [
+				{compiler: "/usr/bin/cc", kept: plain, dropped: zig},
+				{compiler: zigCompiler, kept: zig, dropped: plain}
+			]) {
+				File.saveContent(cache, 'CMAKE_C_COMPILER:FILEPATH=${configured.compiler}\n');
+				configured.kept.discardCacheOfOtherToolchain(tree);
+				expect(FileSystem.exists(cache),
+					'a tree of ${configured.compiler} must be kept for the same toolchain');
+				configured.dropped.discardCacheOfOtherToolchain(tree);
+				expect(!FileSystem.exists(cache),
+					'a tree of ${configured.compiler} must not be kept for another toolchain');
+			}
+			var environment = new BuildEnvironment(directory, tree, BuildProfile.Debug, linux),
+				probe = () -> NativeCache.toolchainProbe(directory, new TargetLayout(environment), environment, [],
+					"ninja").key;
+			var withZig = probe();
+			Sys.putEnv("HAXEON_TOOLCHAIN", "");
+			expect(probe() != withZig, "HAXEON_TOOLCHAIN must be in the key of the shared native cache");
+		} catch (e:Dynamic) {
+			restore();
+			throw e;
+		}
+		restore();
 	}
 
 	static function testRootPackage():Void {

@@ -5,6 +5,8 @@ import build.HashLinkPath;
 import build.execution.CompilerClient;
 import build.execution.ProcessRunner;
 import build.execution.ProcessStatus;
+import build.native.CMakeInvocation;
+import build.native.ZigToolchain;
 import compiler.core.InternalError;
 import haxe.io.Path;
 import sys.FileSystem;
@@ -170,27 +172,21 @@ class AotBuild {
 
 	/** Builds the executable `output` from its C with CMake, in `directory`/build; only the C files that changed compile. */
 	static function buildC(home:String, sdk:String, directory:String, output:String, toolchain:Null<String>):Int {
-		if (toolchain == null && build.native.ZigToolchain.isRequestedByEnv())
-			toolchain = "zig";
-		if (toolchain == null && msvcSdk(sdk))
+		if (toolchain == null && !ZigToolchain.isRequestedByEnv() && msvcSdk(sdk))
 			toolchain = "clang-cl";
-		var binary = Path.join([directory, "build"]);
-		var compilerArgs = toolchain == null ? []
-			: toolchain.toLowerCase() == "zig" ? build.native.ZigToolchain.cmakeArguments(sdk, false)
-			: ['-DCMAKE_C_COMPILER=$toolchain'];
+		var binary = Path.join([directory, "build"]),
+			invocation = CMakeInvocation.forCompiler(toolchain, sdk, [home]);
+		invocation.discardCacheOfOtherToolchain(binary);
 		var status = ProcessRunner.run("cmake", [
 			"-S",
 			Path.join([home, "cmake", "aot"]),
 			"-B",
 			binary,
-			"-G",
-			"Ninja",
-			'-DCMAKE_MAKE_PROGRAM=${build.native.NativeCMakeProvider.ninjaExecutable(sdk)}',
 			'-DHaxeon_DIR=${build.Sdk.cmakeDirectory(sdk)}',
 			'-DC_SOURCES=$output.c',
 			'-DOUTPUT=$output'
-		].concat(compilerArgs), home, new Map());
-		return status == 0 ? ProcessRunner.run("cmake", ["--build", binary], home, new Map()) : status;
+		].concat(invocation.generator).concat(invocation.toolchain), home, invocation.environment);
+		return status == 0 ? ProcessRunner.run("cmake", ["--build", binary], home, invocation.environment) : status;
 	}
 
 	/** Whether the SDK's libraries are MSVC's (`lib/<target>` with the `msvc` ABI, as `build.Target` spells it). */

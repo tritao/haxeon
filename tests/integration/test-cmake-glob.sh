@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # haxeon_glob (cmake/haxeon-glob.cmake): a build sees a file added, removed or renamed, in a directory that is new too, and one
-# after which nothing changed does not start CMake.
+# after which nothing changed does not start CMake. The project's directory has brackets in its name, which a glob would read as a pattern.
 set -euo pipefail
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-glob.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/project/src/deep" "$work/project/packages/one"
-touch "$work/project/src/a.hx" "$work/project/src/deep/b.hx" "$work/project/packages/one/haxeon.toml"
-cat > "$work/project/CMakeLists.txt" <<CMAKE
+project="$work/project [work]"
+mkdir -p "$project/src/deep" "$project/packages/one"
+touch "$project/src/a.hx" "$project/src/deep/b.hx" "$project/packages/one/haxeon.toml"
+cat > "$project/CMakeLists.txt" <<CMAKE
 cmake_minimum_required(VERSION 3.24)
 project(glob LANGUAGES NONE)
 include("$root_dir/cmake/haxeon-glob.cmake")
@@ -15,7 +16,7 @@ haxeon_glob(sources RECURSE RELATIVE "\${CMAKE_SOURCE_DIR}" "\${CMAKE_SOURCE_DIR
 haxeon_glob(manifests RELATIVE "\${CMAKE_SOURCE_DIR}" "\${CMAKE_SOURCE_DIR}/packages/*/haxeon.toml")
 file(WRITE "\${CMAKE_BINARY_DIR}/found.txt" "\${sources};\${manifests}")
 CMAKE
-cmake -G Ninja -S "$work/project" -B "$work/build" > /dev/null
+cmake -G Ninja -S "$project" -B "$work/build" > /dev/null
 
 expect() {
 	local what=$1 expected=$2 found
@@ -33,7 +34,7 @@ expect() {
 	fi
 }
 
-cd "$work/project"
+cd "$project"
 expect "the first build" "src/a.hx;src/deep/b.hx;packages/one/haxeon.toml"
 touch src/deep/c.hx
 expect "an added file" "src/a.hx;src/deep/b.hx;src/deep/c.hx;packages/one/haxeon.toml"

@@ -45,9 +45,10 @@ class NativeCMakeProvider {
 			scripts = build.Sdk.cmakeDirectory(home),
 			layout = context.layout,
 			ninja = ninjaAvailable(context.environment.target, context.compilerHome),
-			ninjaProgram = ninjaExecutable(home),
 			ownTree = tree(resolvedPackage, context),
 			source = ownTree.source,
+			invocation = CMakeInvocation.forTree(context.environment.target, home,
+				[context.environment.projectRoot, source], ninja),
 			cmakeInputs = [Path.join([source, "CMakeLists.txt"])].concat(resolvedPackage.nativeCMakeInputs),
 			shared = context.sharedNative,
 			identity = ownTree.identity,
@@ -125,47 +126,44 @@ class NativeCMakeProvider {
 			.concat(dependencyTrees.length == 0 ? [] : [
 				"-DCMAKE_PREFIX_PATH=" + [for (dependency in dependencyTrees) dependency.buildDirectory].join(";")
 			])
-			.concat(generatorArguments(context.environment.target, context.compilerHome, home, false)),
-			windowsNinja = ninja && context.environment.target.os == TargetOs.Windows,
+			.concat(invocation.generator),
 			configureId = configureAction(identity, context),
 			buildId = buildAction(identity, context),
 			toolchain = new NativeToolchain(context.environment),
-			ccache = compilerLauncher(home, windowsNinja),
-			compilerCache = NativeCompilerCache.environment(ccache, context.environment.projectRoot, source);
+			compilerCache = invocation.environment;
 		// A shared tree is checked under its lock, in the configure step (haxeon-locked.cmake).
-		if (!cached)
+		if (!cached) {
 			discardCacheOfOtherSource(buildDirectory, source);
+			invocation.discardCacheOfOtherToolchain(buildDirectory);
+		}
 		var nativeCache = context.nativeCache,
-			toolchainSettings = toolchainArguments(home, windowsNinja, ccache),
 			entries = initialCacheEntries(context),
 			probe = entries == null || nativeCache == null ? null : NativeCache.toolchainProbe(nativeCache, layout,
 				context.environment,
-				entries, ninjaProgram),
+				entries, ninjaExecutable(home)),
 			probeId = probe == null ? null : new ActionId('native-cmake-toolchain:${probe.key}');
 		if (probe == null)
-			for (argument in toolchainSettings)
+			for (argument in invocation.toolchain)
 				configureArguments.push(argument);
 		else {
 			configureArguments.push("-C");
 			configureArguments.push(probe.initialCache);
 		}
-		if (cmake.libraries.length > 0) {
+		var windows = context.environment.target.os == TargetOs.Windows;
+		if (cmake.libraries.length > 0 || windows) {
 			configureArguments.push("-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=" + outputDirectory);
 			configureArguments.push("-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=" + outputDirectory);
 		}
-		if (context.environment.target.os == TargetOs.Windows) {
+		if (windows) {
 			configureArguments.push("-DCMAKE_ARCHIVE_OUTPUT_DIRECTORY=" + outputDirectory);
 			configureArguments.push("-DCMAKE_ARCHIVE_OUTPUT_DIRECTORY_DEBUG=" + outputDirectory);
 			configureArguments.push("-DCMAKE_ARCHIVE_OUTPUT_DIRECTORY_RELEASE=" + outputDirectory);
-			configureArguments.push("-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=" + outputDirectory);
 			configureArguments.push("-DCMAKE_LIBRARY_OUTPUT_DIRECTORY_DEBUG=" + outputDirectory);
 			configureArguments.push("-DCMAKE_LIBRARY_OUTPUT_DIRECTORY_RELEASE=" + outputDirectory);
-			configureArguments.push("-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=" + outputDirectory);
 			configureArguments.push("-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG=" + outputDirectory);
 			configureArguments.push("-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=" + outputDirectory);
 		}
-		// haxeon-native.cmake keeps frame pointers off Windows, for the sampling profiler, and instruments when asked.
-		configureArguments.push("-DCMAKE_PROJECT_INCLUDE=" + Path.join([scripts, "haxeon-native.cmake"]));
+		configureArguments.push(CMakeInvocation.projectInclude(home));
 		for (file in ["haxeon-native.cmake", "haxeon-frame-pointers.cmake"])
 			cmakeInputs.push(Path.join([scripts, file]));
 		var instrumenting = instrumentArguments(context);
@@ -255,10 +253,8 @@ class NativeCMakeProvider {
 					probe.source,
 					"-B",
 					probe.build,
-					"-G",
-					"Ninja",
 					"-DCMAKE_BUILD_TYPE=Release"
-				].concat(Path.isAbsolute(ninjaProgram) ? ["-DCMAKE_MAKE_PROGRAM=" + ninjaProgram] : []),
+				].concat(CMakeInvocation.ninjaArguments(home)),
 				context.environment.projectRoot, new Map()), new ActionFlags().orderOnly().local().underSharedLock()));
 		// The tree's runtime libraries, with the DLLs the package's targets leave beside them, reach the directory that programs
 		// and scripts load this project's libraries from. Files that are already identical are left alone, so a library a
@@ -401,7 +397,7 @@ class NativeCMakeProvider {
 			}
 			var windowsNinja = ninjaAvailable(context.environment.target, context.compilerHome)
 				&& context.environment.target.os == TargetOs.Windows,
-				ccache = compilerLauncher(NativeCache.canonical(context.compilerHome), windowsNinja),
+				ccache = CMakeInvocation.compilerLauncher(NativeCache.canonical(context.compilerHome), windowsNinja),
 				root = NativeCache.treeRoot(nativeCache, context.layout, context.environment, resolvedPackage,
 					source,
 					cmake.target, dependencies, initialCacheEntries(context), ccache);
@@ -418,27 +414,6 @@ class NativeCMakeProvider {
 			root: null,
 			buildDirectory: Path.join([context.layout.packageRoot(resolvedPackage.name), buildTree])
 		};
-	}
-
-	/**
-	 * On a Windows host ccache is used for MSVC builds with Ninja only: the Visual Studio generator ignores compiler launchers,
-	 * and other targets built there are not measured.
-	 */
-	static function compilerLauncher(home:String, windowsNinja:Bool):Null<String>
-		return Sys.systemName() != "Windows" || windowsNinja ? NativeCompilerCache.executable(home) : null;
-
-	/**
-	 * The toolchain a tree is configured with, as `-DNAME=value`: with Ninja on Windows MSVC, as the Visual Studio generator
-	 * would use, even when CC or CXX names another compiler; and ccache as the compiler launcher.
-	 */
-	static function toolchainArguments(home:Null<String>, windowsNinja:Bool, ccache:Null<String>):Array<String> {
-		var compilerArgs = if (windowsNinja)
-			["-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl"];
-		else if (home != null && ZigToolchain.isRequestedByEnv())
-			ZigToolchain.cmakeArguments(home, true);
-		else
-			[];
-		return compilerArgs.concat(NativeCompilerCache.configureArguments(ccache));
 	}
 
 	/**
@@ -464,8 +439,9 @@ class NativeCMakeProvider {
 		if (!cached || context.environment.target.os != TargetOs.Windows
 			|| !ninjaAvailable(context.environment.target, context.compilerHome))
 			return null;
-		var ccache = compilerLauncher(NativeCache.canonical(context.compilerHome), true);
-		return [for (argument in toolchainArguments(null, true, ccache)) argument.substr(2)].concat(msvcTreeSettings);
+		var invocation = CMakeInvocation.forTree(context.environment.target,
+			NativeCache.canonical(context.compilerHome), [context.environment.projectRoot], true);
+		return [for (argument in invocation.toolchain) argument.substr(2)].concat(msvcTreeSettings);
 	}
 
 	/** The action that publishes the runtime libraries of the CMake package `name` to its directory under `native/`. */
@@ -693,18 +669,10 @@ class NativeCMakeProvider {
 	 * resolved elsewhere), since CMake refuses to configure a tree for another source.
 	 */
 	public static function discardCacheOfOtherSource(buildDirectory:String, source:String):Void {
-		var cache = Path.join([buildDirectory, "CMakeCache.txt"]);
-		if (!sys.FileSystem.exists(cache))
-			return;
-		var generated:Null<String> = null;
-		for (line in sys.io.File.getContent(cache).split("\n"))
-			if (StringTools.startsWith(line, "CMAKE_HOME_DIRECTORY:")) {
-				generated = StringTools.trim(line.substr(line.indexOf("=") + 1));
-				break;
-			}
+		var generated = CMakeInvocation.cacheEntry(buildDirectory, "CMAKE_HOME_DIRECTORY");
 		if (generated == null || sameDirectory(generated, source))
 			return;
-		sys.FileSystem.deleteFile(cache);
+		sys.FileSystem.deleteFile(Path.join([buildDirectory, "CMakeCache.txt"]));
 	}
 
 	static function sameDirectory(first:String, second:String):Bool {
@@ -778,30 +746,13 @@ class NativeCMakeProvider {
 	}
 
 	/**
-	 * The generator a CMake tree for `target` is configured with: Ninja when `ninjaAvailable`, with its executable from
-	 * `programHome` (default `home`), and then MSVC as the compiler, as the Visual Studio generator would use, even when CC
-	 * or CXX names another; otherwise nothing, which leaves CMake's default.
-	 */
-	public static function generatorArguments(target:Target, home:String, ?programHome:String,
-			includeCompilers:Bool = true):Array<String> {
-		if (!ninjaAvailable(target, home))
-			return [];
-		var program = ninjaExecutable(programHome == null ? home : programHome);
-		return ["-G", "Ninja"].concat(Path.isAbsolute(program) ? ["-DCMAKE_MAKE_PROGRAM=" + program] : [])
-			.concat(includeCompilers && target.os == TargetOs.Windows ? [
-				"-DCMAKE_C_COMPILER=cl",
-				"-DCMAKE_CXX_COMPILER=cl"
-			] : []);
-	}
-
-	/**
 	 * Ninja builds in parallel by default, while `cmake --build` on the Makefiles generator is serial
 	 * without `-j`. On Windows the Visual Studio generator compiles a project's files one at a time and checks every
 	 * project again when nothing changed, so MSVC builds use Ninja too, in the developer environment that
 	 * `MsvcEnvironment` provides; the Ninja that Visual Studio ships is on its PATH.
 	 * `HAXEON_CMAKE_GENERATOR=default` keeps the platform's default generator.
 	 */
-	static function ninjaAvailable(target:Target, home:String):Bool {
+	public static function ninjaAvailable(target:Target, home:String):Bool {
 		if (ProcessRunner.environmentValue("HAXEON_CMAKE_GENERATOR") == "default")
 			return false;
 		if (target.os == TargetOs.Windows

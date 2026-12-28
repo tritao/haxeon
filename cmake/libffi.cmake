@@ -39,7 +39,12 @@ function(build_pinned_libffi_msvc root_dir install_dir config test)
     OUTPUT_STRIP_TRAILING_WHITESPACE
     COMMAND_ERROR_IS_FATAL ANY
   )
-  file(SHA256 "${LIBFFI_MODULE_DIR}/libffi/CMakeLists.txt" script_hash)
+  set(script_hash "")
+  foreach(script IN ITEMS libffi/CMakeLists.txt libffi/fficonfig.h libffi/PreprocessMasm.cmake libffi-msvc.cmake libffi-version.cmake)
+    file(SHA256 "${LIBFFI_MODULE_DIR}/${script}" hash)
+    string(APPEND script_hash "${hash}")
+  endforeach()
+  string(SHA256 script_hash "${script_hash}")
   set(stamp_file "${config_install_dir}/.build-stamp")
   set(stamp_value "${revision} ${config} ${script_hash} MSVC $ENV{VCToolsVersion}")
   if(EXISTS "${stamp_file}" AND EXISTS "${config_install_dir}/lib/ffi.lib")

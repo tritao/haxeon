@@ -5,19 +5,14 @@
 if(UNIX AND NOT APPLE)
   # The whole VM core, as hl links it, so the host exports the same API to the modules it loads.
   add_executable(haxeon-jit-support-lifetime EXCLUDE_FROM_ALL jit_support_lifetime.c)
-  target_link_libraries(haxeon-jit-support-lifetime PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,hlvm>")
+  haxeon_link_whole_archive(haxeon-jit-support-lifetime hlvm)
   target_compile_features(haxeon-jit-support-lifetime PRIVATE c_std_11)
   set_target_properties(haxeon-jit-support-lifetime PROPERTIES
     ENABLE_EXPORTS ON
     RUNTIME_OUTPUT_DIRECTORY "${HAXEON_HASHLINK_OUTPUT_DIR}"
   )
   # Its own source sees the VM's headers as hl's sources do.
-  foreach(_property IN ITEMS COMPILE_DEFINITIONS COMPILE_OPTIONS)
-    get_target_property(_value hl ${_property})
-    if(_value)
-      set_property(TARGET haxeon-jit-support-lifetime APPEND PROPERTY ${_property} "${_value}")
-    endif()
-  endforeach()
+  target_link_libraries(haxeon-jit-support-lifetime PRIVATE hl_vm_interface)
 endif()
 
 # Exercise primitive metadata across the external HDLL boundary.

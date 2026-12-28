@@ -51,6 +51,7 @@
 #
 # SOURCE_DATE_EPOCH, which reproducible-build environments set, makes string(TIMESTAMP) return that fixed time instead of
 # the clock: it is cleared while this script reads the clock and given back to the command.
+cmake_minimum_required(VERSION 3.24)
 if(WAIT_ONLY)
   # The waiter's child: returns as soon as the lock is free (taking it releases it again when this process ends).
   file(LOCK "${LOCK}" GUARD PROCESS RESULT_VARIABLE wait_locked)
@@ -102,13 +103,8 @@ unset(ENV{HAXEON_LOCK_WAIT_ONLY})
 
 # Milliseconds since the epoch, in `out`.
 function(haxeon_now_ms out)
-  if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
-    string(TIMESTAMP now "%s.%f" UTC)
-    string(REGEX REPLACE "^([0-9]+)\\.([0-9][0-9][0-9]).*$" "\\1\\2" now "${now}")
-  else()
-    string(TIMESTAMP now "%s" UTC)
-    set(now "${now}000")
-  endif()
+  string(TIMESTAMP now "%s.%f" UTC)
+  string(REGEX REPLACE "^([0-9]+)\\.([0-9][0-9][0-9]).*$" "\\1\\2" now "${now}")
   set(${out} "${now}" PARENT_SCOPE)
 endfunction()
 
@@ -209,7 +205,7 @@ file(WRITE "${LOCK}.holder" "${HOLDER}\n")
 if(DEFINED PROBE_SOURCE)
   file(CONFIGURE OUTPUT "${PROBE_SOURCE}/CMakeLists.txt" CONTENT [=[
 # Written by haxeon-locked.cmake: detects the native toolchain once for every shared CMake tree.
-cmake_minimum_required(VERSION 3.19)
+cmake_minimum_required(VERSION 3.24)
 project(haxeon_toolchain_probe LANGUAGES C CXX)
 ]=])
   set(entries "# Written by haxeon-locked.cmake: the toolchain every shared CMake tree is configured with.\n")
@@ -289,7 +285,7 @@ if(build_started MATCHES "^[0-9]+$" AND EXISTS "${stamp}")
   endif()
 endif()
 
-if(DEFINED SEED AND DEFINED CACHE_FILE AND NOT EXISTS "${CACHE_FILE}" AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.21)
+if(DEFINED SEED AND DEFINED CACHE_FILE AND NOT EXISTS "${CACHE_FILE}")
   haxeon_seed_tree("${SEED}" "${SEED_MARK}" "${CACHE_FILE}" tree_seeded)
   if(tree_seeded)
     list(APPEND command "-DCMAKE_PLATFORM_INFO_INITIALIZED:INTERNAL=1")

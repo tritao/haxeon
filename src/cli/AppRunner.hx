@@ -4,9 +4,9 @@ import build.ProjectBuild;
 import build.Sdk;
 import build.Target;
 import build.execution.ProcessRunner;
+import build.native.CMakeInvocation;
 import build.native.MsvcEnvironment;
 import build.native.NativeCMakeProvider;
-import build.native.NativeCompilerCache;
 import compiler.core.UsageError;
 import haxe.io.Path;
 import project.PackageManifest.AppManifest;
@@ -138,11 +138,11 @@ class AppRunner {
 		var runner = runnerDirectory(project, app, home, platform),
 			fragment = writeFragment(project, app, home, platform, module, false),
 			binary = buildDirectory(project, platform),
-			configured = configureIfNeeded(project, runner, binary, fragment, platform, home, quiet);
+			configured = configureIfNeeded(project, runner, binary, fragment, home, quiet);
 		if (configured != 0)
 			return configured;
-		return ProcessRunner.run("cmake", ["--build", binary, "--target"].concat(targets), project.root, new Map(),
-			!quiet);
+		return ProcessRunner.run("cmake", ["--build", binary, "--target"].concat(targets), project.root,
+			invocation(project, home).environment, !quiet);
 	}
 
 	/**
@@ -163,31 +163,39 @@ class AppRunner {
 		// A configure that failed leaves the cache without Ninja's graph, and switching between the SDK-managed runner and an
 		// ejected runner changes CMAKE_HOME_DIRECTORY; either way, configure fresh.
 		var binary = buildDirectory(project, platform),
-			configured = configureIfNeeded(project, runner, binary, fragment, platform, home, quiet);
+			configured = configureIfNeeded(project, runner, binary, fragment, home, quiet);
 		if (configured != 0)
 			return configured;
-		return ProcessRunner.run("cmake", ["--build", binary], project.root, new Map(), !quiet);
+		return ProcessRunner.run("cmake", ["--build", binary], project.root, invocation(project, home).environment,
+			!quiet);
 	}
 
+	/** How CMake runs on the runner's tree, whose graph has the app's native packages. */
+	static function invocation(project:ResolvedProject, home:String):CMakeInvocation
+		return CMakeInvocation.forTree(Target.detectHost(), home, sourceDirectories(project), true);
+
+	/** The project's directory and those of its native packages, whose sources its runners compile. */
+	static function sourceDirectories(project:ResolvedProject):Array<String>
+		return [project.root].concat([
+			for (resolved in project.packages.packages)
+				if (resolved.manifest.native != null) resolved.root
+		]);
+
 	static function configureIfNeeded(project:ResolvedProject, runner:String, binary:String, fragment:String,
-			platform:String, home:String, quiet:Bool):Int {
+			home:String, quiet:Bool):Int {
+		var invocation = invocation(project, home);
+		invocation.discardCacheOfOtherToolchain(binary);
 		if (!needsReconfigure(binary, runner))
 			return 0;
-		var msvc = platform == "windows",
-			ninja = NativeCMakeProvider.ninjaExecutable(home);
 		return ProcessRunner.run("cmake", [
 			"-S",
 			runner,
 			"-B",
 			binary,
-			"-G",
-			"Ninja",
 			"-DCMAKE_BUILD_TYPE=Release",
-			'-DHAXEON_GENERATED_DIR=${Path.directory(fragment)}'
-		].concat(Path.isAbsolute(ninja) ? ['-DCMAKE_MAKE_PROGRAM=$ninja'] : [])
-			.concat(msvc ? ["-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl"] : [])
-			.concat(NativeCompilerCache.configureArguments(NativeCompilerCache.executable(home))),
-			project.root, new Map(), !quiet);
+			'-DHAXEON_GENERATED_DIR=${Path.directory(fragment)}',
+			CMakeInvocation.projectInclude(home)
+		].concat(invocation.generator).concat(invocation.toolchain), project.root, invocation.environment, !quiet);
 	}
 
 	public static function writeFragment(project:ResolvedProject, app:AppManifest, home:String, platform:String,
@@ -277,7 +285,7 @@ class AppRunner {
 			throw new UsageError('Building this web app\'s native packages (${hostPackages(project).join(", ")}) needs Emscripten, which '
 				+ 'the SDK\'s prebuilt web host does not replace: install emsdk (https://emscripten.org/docs/getting_started/) and put '
 				+ 'emcmake on PATH or set EMSDK');
-		var ninja = NativeCMakeProvider.ninjaExecutable(home);
+		var invocation = CMakeInvocation.forEmscripten(home, sourceDirectories(project));
 		var memoryMode = isWasmGc(target) ? "host-managed" : "partitioned";
 		var status = ProcessRunner.run(emcmake, [
 			"cmake",
@@ -285,16 +293,12 @@ class AppRunner {
 			runner,
 			"-B",
 			binary,
-			"-G",
-			"Ninja",
 			"-DCMAKE_BUILD_TYPE=Release",
 			"-DCMAKE_C_FLAGS_RELEASE=-Oz -DNDEBUG",
 			"-DCMAKE_CXX_FLAGS_RELEASE=-Oz -DNDEBUG",
 			'-DHAXEON_WEB_MEMORY_MODE=$memoryMode',
 			'-DHAXEON_GENERATED_DIR=${Path.directory(fragment)}'
-		].concat(Path.isAbsolute(ninja) ? ['-DCMAKE_MAKE_PROGRAM=$ninja'] : [])
-			.concat(NativeCompilerCache.configureArguments(NativeCompilerCache.executable(home))),
-			project.root, new Map(), !quiet);
+		].concat(invocation.generator).concat(invocation.toolchain), project.root, invocation.environment, !quiet);
 		if (status != 0)
 			throw new UsageError('Configuring the web app\'s native host with Emscripten failed (status $status)');
 	}
@@ -325,7 +329,8 @@ class AppRunner {
 			optimizeWasmModule(home, bundledModule, project.root, targetName == "wasm-gc");
 		if (host != null && builtByRunner(project, target, host)) {
 			writeIfChanged(webExports(project), haxe.Json.stringify(hostExports(project, bundledModule)) + "\n");
-			if (ProcessRunner.run("cmake", ["--build", binary], project.root, new Map(), !quiet) != 0)
+			var invocation = CMakeInvocation.forEmscripten(home, sourceDirectories(project));
+			if (ProcessRunner.run("cmake", ["--build", binary], project.root, invocation.environment, !quiet) != 0)
 				throw new UsageError('Building the web app\'s native host in $binary failed');
 		} else
 			writeFragment(project, app, home, platform, module);
@@ -570,7 +575,7 @@ class AppRunner {
 			ninjaFile = Path.join([binary, "build.ninja"]);
 		if (!FileSystem.exists(cache) || !FileSystem.exists(ninjaFile))
 			return true;
-		var cachedSource = cmakeHomeDirectory(cache);
+		var cachedSource = CMakeInvocation.cacheEntry(binary, "CMAKE_HOME_DIRECTORY");
 		if (cachedSource != null && Path.normalize(cachedSource) != Path.normalize(runner)) {
 			FileSystem.deleteFile(cache);
 			if (FileSystem.exists(ninjaFile))
@@ -578,15 +583,6 @@ class AppRunner {
 			return true;
 		}
 		return false;
-	}
-
-	static function cmakeHomeDirectory(cachePath:String):Null<String> {
-		for (line in File.getContent(cachePath).split("\n")) {
-			var prefix = "CMAKE_HOME_DIRECTORY:INTERNAL=";
-			if (StringTools.startsWith(line, prefix))
-				return StringTools.trim(line.substr(prefix.length));
-		}
-		return null;
 	}
 
 	/**

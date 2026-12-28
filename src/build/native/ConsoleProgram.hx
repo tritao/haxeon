@@ -120,7 +120,16 @@ class ConsoleProgram {
 		// A tree another SDK's copy of the project configured would be refused by CMake.
 		NativeCMakeProvider.discardCacheOfOtherSource(tree, source);
 		var linked = linkedPackages(project, target),
-			generator = NativeCMakeProvider.generatorArguments(target, sdk),
+			linkedSources = [
+				for (resolved in linked)
+					if (resolved.manifest.native != null && resolved.manifest.native.cmake != null)
+					Path.join([resolved.root, resolved.manifest.native.cmake.source])
+			],
+			ninja = NativeCMakeProvider.ninjaAvailable(target, sdk),
+			// The program is C; the packages linked into it have C++.
+			invocation = CMakeInvocation.forTree(target, sdk, [context.environment.projectRoot].concat(linkedSources),
+				ninja,
+				linked.length > 0),
 			configureArguments = [
 				"-S",
 				source,
@@ -134,29 +143,33 @@ class ConsoleProgram {
 				// Said even when empty, for a tree configured when a package was linked in.
 				"-DSTATIC_PACKAGES="
 					+ staticPackages(linked)
-			].concat(linked.length == 0 ? [] : ["-DCMAKE_BUILD_TYPE=Release"]).concat(generator),
+			].concat(linked.length == 0 ? ["-DCMAKE_PROJECT_INCLUDE="] : [
+				"-DCMAKE_BUILD_TYPE=Release",
+				CMakeInvocation.projectInclude(sdk)
+			]).concat(invocation.generator).concat(invocation.toolchain),
 			// The project globs the C at configure time, so it waits for the compile; a later compile changes what CMake builds,
 			// not how it is configured.
 			configure = new ExecutionAction(configureId, moduleActions, [
 				Path.join([source, "CMakeLists.txt"]),
 				Path.join([cmake, "HaxeonConfig.cmake"]),
+				Path.join([cmake, "HaxeonTarget.cmake"]),
 				Path.join([cmake, "HaxeonApp.cmake"])
-			].concat([
-				for (resolved in linked)
-					if (resolved.manifest.native != null && resolved.manifest.native.cmake != null)
-					Path.join([resolved.root, resolved.manifest.native.cmake.source, "CMakeLists.txt"])
-			]), [Path.join([
+			].concat([for (directory in linkedSources) Path.join([
+				directory,
+				"CMakeLists.txt"
+			])]), [Path.join([
 				tree,
 				"CMakeCache.txt"
 			])], 'Configure console program ${project.rootPackage.name}',
-				Process("cmake", configureArguments, context.environment.projectRoot, new Map()), false, false, false,
+				Process("cmake", configureArguments, context.environment.projectRoot, invocation.environment), false,
+				false, false,
 				null,
 				false),
 			// The executable carries this project's source paths for its stack traces, so it is never shared.
 			build = new ExecutionAction(buildId, [configureId].concat(moduleActions), [module + ".c"], [output],
 				'Build console program -> $output',
-				Process("cmake", ["--build", tree], context.environment.projectRoot, new Map()),
-				true, true, generator.length > 0, null, false),
+				Process("cmake", ["--build", tree], context.environment.projectRoot, invocation.environment),
+				true, true, ninja, null, false),
 			// One publish for every library, so its record of what it copied covers them all: a library no longer needed is
 			// removed again. Wait for `native-prune` when present so stale libraries are gone before shipping.
 			shipDependencies = pruneId == null ? libraryActions : libraryActions.concat([pruneId]),
@@ -175,6 +188,7 @@ class ConsoleProgram {
 					Path.join([cmake, "haxeon-publish.cmake"])
 				], context.environment.projectRoot, new Map()), true, false, false, null, false);
 		artifactActions.set(key, [buildId, shipId]);
+		invocation.discardCacheOfOtherToolchain(tree);
 		return [configure, build, ship];
 	}
 }

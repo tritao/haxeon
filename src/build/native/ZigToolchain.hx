@@ -12,6 +12,8 @@ typedef ZigWrappers = {
 	final cxx:String;
 	final ar:String;
 	final ranlib:String;
+	final nm:String;
+	final objcopy:String;
 }
 
 /**
@@ -46,8 +48,9 @@ class ZigToolchain {
 	}
 
 	/**
-	 * Ensures the thin CMake wrapper scripts (`zig-cc`, `zig-cxx`, `zig-ar`, `zig-ranlib`) exist inside
-	 * `<root>/bin/` and returns their paths, or `null` when Zig is not installed.
+	 * Ensures the thin CMake wrapper scripts (`zig-cc`, `zig-cxx`, `zig-ar`, `zig-ranlib`, `zig-nm`, `zig-objcopy`) exist
+	 * inside `<root>/bin/` and returns their paths, or `null` when Zig is not installed. They are the ones
+	 * `cmake/haxeon-zig-toolchain.cmake` writes, which says what the last two do.
 	 */
 	public static function ensureWrappers(sdk:String):Null<ZigWrappers> {
 		var zig = executable(sdk);
@@ -56,20 +59,18 @@ class ZigToolchain {
 		var binDir = Path.join([root(sdk), "bin"]);
 		if (!FileSystem.exists(binDir))
 			FileSystem.createDirectory(binDir);
-		var ext = isWindows() ? ".cmd" : "";
-		var cc = Path.join([binDir, "zig-cc" + ext]),
-			cxx = Path.join([binDir, "zig-cxx" + ext]),
-			ar = Path.join([binDir, "zig-ar" + ext]),
-			ranlib = Path.join([binDir, "zig-ranlib" + ext]);
-		writeWrapper(cc, zig, "cc");
-		writeWrapper(cxx, zig, "c++");
-		writeWrapper(ar, zig, "ar");
-		writeWrapper(ranlib, zig, "ranlib");
+		function wrapper(tool:String, content:String):String {
+			var path = Path.join([binDir, 'zig-$tool' + (isWindows() ? ".cmd" : "")]);
+			writeWrapper(path, content);
+			return path;
+		}
 		return {
-			cc: cc,
-			cxx: cxx,
-			ar: ar,
-			ranlib: ranlib
+			cc: wrapper("cc", subcommand(zig, "cc")),
+			cxx: wrapper("cxx", subcommand(zig, "c++")),
+			ar: wrapper("ar", subcommand(zig, "ar")),
+			ranlib: wrapper("ranlib", subcommand(zig, "ranlib")),
+			nm: wrapper("nm", systemTool(zig, "nm")),
+			objcopy: wrapper("objcopy", systemTool(zig, "objcopy"))
 		};
 	}
 
@@ -86,11 +87,38 @@ class ZigToolchain {
 			args.push('-DCMAKE_CXX_COMPILER=${wrappers.cxx}');
 		args.push('-DCMAKE_AR=${wrappers.ar}');
 		args.push('-DCMAKE_RANLIB=${wrappers.ranlib}');
+		args.push('-DCMAKE_NM=${wrappers.nm}');
+		args.push('-DCMAKE_OBJCOPY=${wrappers.objcopy}');
 		return args;
 	}
 
-	static function writeWrapper(path:String, zig:String, subcommand:String):Void {
-		var content = isWindows() ? '@"${zig}" $subcommand %*\r\n' : '#!/bin/sh\nexec "${zig}" $subcommand "$@"\n';
+	/** A wrapper that runs one of `zig`'s own commands. */
+	static function subcommand(zig:String, name:String):String
+		return isWindows() ? '@"${windowsPath(zig)}" $name %*\r\n' : '#!/bin/sh\nexec "$zig" $name "$$@"\n';
+
+	/** A wrapper that runs binutils' or LLVM's `tool` (`nm` or `objcopy`), and does what Zig can without one. */
+	static function systemTool(zig:String, tool:String):String {
+		var isNm = tool == "nm";
+		if (isWindows()) {
+			var content = "@echo off\r\n";
+			for (candidate in [tool, "llvm-" + tool])
+				content +=
+					'where /q $candidate\r\nif errorlevel 1 goto no-$candidate\r\n$candidate %*\r\nexit /b\r\n:no-$candidate\r\n';
+			return content
+				+ (isNm ? "echo zig-nm: Zig has no nm; install binutils or LLVM>&2\r\nexit /b 1\r\n"
+				: '"${windowsPath(zig)}" objcopy %*\r\n');
+		}
+		return '#!/bin/sh\nfor tool in $tool llvm-$tool\ndo\n\tcommand -v "$$tool" >/dev/null 2>&1 && exec "$$tool" "$$@"\ndone\n'
+			+ (isNm ? 'echo "zig-nm: Zig has no nm; install binutils or LLVM" >&2\nexit 1\n'
+			: 'case " $$* " in\n*" --keep-section"*)\n'
+			+ "\techo \"zig-objcopy: Zig's objcopy has no --keep-section; the file keeps its symbols (install binutils or LLVM)\" >&2\n"
+			+ '\texit 0 ;;\nesac\nexec "$zig" objcopy "$$@"\n');
+	}
+
+	static function windowsPath(path:String):String
+		return StringTools.replace(path, "/", "\\");
+
+	static function writeWrapper(path:String, content:String):Void {
 		if (FileSystem.exists(path)) {
 			try {
 				if (File.getContent(path) == content)

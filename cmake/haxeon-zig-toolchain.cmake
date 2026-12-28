@@ -4,7 +4,10 @@
 #   cmake -P cmake/haxeon-zig-toolchain.cmake
 #
 # Downloads the official pinned Zig archive, verifies its SHA-256 digest, extracts it, and creates
-# thin CMake-compatible wrapper scripts in <zig-root>/bin/ (zig-cc, zig-cxx, zig-ar, zig-ranlib).
+# thin CMake-compatible wrapper scripts in <zig-root>/bin/ (zig-cc, zig-cxx, zig-ar, zig-ranlib,
+# zig-nm, zig-objcopy), the same ones as build.native.ZigToolchain. Zig has no nm, and its objcopy lacks --keep-section, so those
+# two run binutils' or LLVM's when there is one. Without one, zig-nm fails and zig-objcopy leaves a file whose sections it was
+# asked to choose among as it is, which is a working program that is only larger (haxeon_add_c_executable).
 cmake_minimum_required(VERSION 3.24)
 
 set(ZIG_VERSION "0.14.1")
@@ -120,18 +123,39 @@ if(CMAKE_HOST_WIN32)
   file(WRITE "${bin_dir}/zig-cxx.cmd" "@\"${zig_native}\" c++ %*\r\n")
   file(WRITE "${bin_dir}/zig-ar.cmd" "@\"${zig_native}\" ar %*\r\n")
   file(WRITE "${bin_dir}/zig-ranlib.cmd" "@\"${zig_native}\" ranlib %*\r\n")
+  foreach(tool IN ITEMS nm objcopy)
+    set(content "@echo off\r\n")
+    foreach(candidate IN ITEMS ${tool} llvm-${tool})
+      string(APPEND content "where /q ${candidate}\r\nif errorlevel 1 goto no-${candidate}\r\n${candidate} %*\r\nexit /b\r\n:no-${candidate}\r\n")
+    endforeach()
+    if(tool STREQUAL "nm")
+      string(APPEND content "echo zig-nm: Zig has no nm; install binutils or LLVM>&2\r\nexit /b 1\r\n")
+    else()
+      string(APPEND content "\"${zig_native}\" objcopy %*\r\n")
+    endif()
+    file(WRITE "${bin_dir}/zig-${tool}.cmd" "${content}")
+  endforeach()
 else()
   foreach(pair IN ITEMS "zig-cc:cc" "zig-cxx:c++" "zig-ar:ar" "zig-ranlib:ranlib")
     string(REPLACE ":" ";" parts "${pair}")
     list(GET parts 0 wrapper_name)
     list(GET parts 1 subcmd)
-    set(wrapper_path "${bin_dir}/${wrapper_name}")
-    file(WRITE "${wrapper_path}" "#!/bin/sh\nexec \"${zig_exe}\" ${subcmd} \"$@\"\n")
-    file(CHMOD "${wrapper_path}" PERMISSIONS
-      OWNER_READ OWNER_WRITE OWNER_EXECUTE
-      GROUP_READ GROUP_EXECUTE
-      WORLD_READ WORLD_EXECUTE)
+    file(WRITE "${bin_dir}/${wrapper_name}" "#!/bin/sh\nexec \"${zig_exe}\" ${subcmd} \"$@\"\n")
   endforeach()
+  foreach(tool IN ITEMS nm objcopy)
+    set(content "#!/bin/sh\nfor tool in ${tool} llvm-${tool}\ndo\n\tcommand -v \"$tool\" >/dev/null 2>&1 && exec \"$tool\" \"$@\"\ndone\n")
+    if(tool STREQUAL "nm")
+      string(APPEND content "echo \"zig-nm: Zig has no nm; install binutils or LLVM\" >&2\nexit 1\n")
+    else()
+      string(APPEND content "case \" $* \" in\n*\" --keep-section\"*)\n\techo \"zig-objcopy: Zig's objcopy has no --keep-section; the file keeps its symbols (install binutils or LLVM)\" >&2\n\texit 0 ;;\nesac\nexec \"${zig_exe}\" objcopy \"$@\"\n")
+    endif()
+    file(WRITE "${bin_dir}/zig-${tool}" "${content}")
+  endforeach()
+  file(CHMOD "${bin_dir}/zig-cc" "${bin_dir}/zig-cxx" "${bin_dir}/zig-ar" "${bin_dir}/zig-ranlib" "${bin_dir}/zig-nm"
+    "${bin_dir}/zig-objcopy" PERMISSIONS
+    OWNER_READ OWNER_WRITE OWNER_EXECUTE
+    GROUP_READ GROUP_EXECUTE
+    WORLD_READ WORLD_EXECUTE)
 endif()
 
 message(STATUS "Zig ${ZIG_VERSION} toolchain ready at ${zig_home}")

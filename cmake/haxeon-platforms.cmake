@@ -1,10 +1,9 @@
 set(_android_stage "${HAXEON_SDK_DIR}/platforms/android")
 set(_web_stage "${HAXEON_SDK_DIR}/platforms/web")
-add_custom_target(haxeon-platforms
-  COMMAND "${CMAKE_COMMAND}" -E make_directory "${_android_stage}" "${_web_stage}"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/native/android/versions.txt" "${_android_stage}"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/stdlib/runtime/wasm/haxeon-host.js" "${_web_stage}"
-  VERBATIM)
+set(_platform_files)
+haxeon_stage(_platform_files "${_android_stage}" "${CMAKE_SOURCE_DIR}/native/android/versions.txt")
+haxeon_stage(_platform_files "${_web_stage}" "${CMAKE_SOURCE_DIR}/stdlib/runtime/wasm/haxeon-host.js")
+add_custom_target(haxeon-platforms DEPENDS ${_platform_files})
 add_dependencies(haxeon-sdk haxeon-platforms)
 
 set(_android_sdk "$ENV{ANDROID_HOME}")
@@ -46,16 +45,33 @@ elseif(_android_missing)
   message(STATUS "Android host library skipped: missing ${_android_missing_text} "
     "(cmake -P cmake/haxeon-android-toolchain.cmake installs it)")
 else()
-  add_custom_target(haxeon-android-sdk
+  # Gradle takes seconds to find that nothing changed, so it runs only when an input of the library did: the Gradle project, less
+  # what it builds in its own directory, and what cpp/CMakeLists.txt compiles and includes.
+  set(_android_project "${CMAKE_SOURCE_DIR}/native/android")
+  haxeon_glob(_android_inputs "${_android_project}/*.gradle" "${_android_project}/*.xml" "${_android_project}/versions.txt")
+  haxeon_glob(_android_sources RECURSE "${_android_project}/cpp/*" "${_android_project}/java/*" "${CMAKE_SOURCE_DIR}/native/app/*"
+    "${CMAKE_SOURCE_DIR}/native/ffi/*" "${CMAKE_SOURCE_DIR}/native/runtime/*" "${CMAKE_SOURCE_DIR}/native/shared/*"
+    "${CMAKE_SOURCE_DIR}/native/watch/*" "${CMAKE_SOURCE_DIR}/vendor/blake3/*" "${CMAKE_SOURCE_DIR}/vendor/hashlink/src/*"
+    "${CMAKE_SOURCE_DIR}/vendor/hashlink/include/lz4/*" "${CMAKE_SOURCE_DIR}/vendor/hashlink/include/pcre/*"
+    "${CMAKE_SOURCE_DIR}/vendor/hashlink/include/rapidhash/*" "${CMAKE_SOURCE_DIR}/vendor/libffi/include/*"
+    "${CMAKE_SOURCE_DIR}/vendor/libffi/src/*")
+  set(_android_wrapper "${CMAKE_SOURCE_DIR}/templates/app/android/gradle/wrapper/gradle-wrapper")
+  set(_android_host "${_android_stage}/haxeon-host.aar")
+  add_custom_command(OUTPUT "${_android_host}"
     COMMAND "${CMAKE_COMMAND}" -E env "ANDROID_HOME=${_android_sdk}" "ANDROID_SDK_ROOT=${_android_sdk}"
-      "${Java_JAVA_EXECUTABLE}" -classpath
-      "${CMAKE_SOURCE_DIR}/templates/app/android/gradle/wrapper/gradle-wrapper.jar"
-      org.gradle.wrapper.GradleWrapperMain -p "${CMAKE_SOURCE_DIR}/native/android"
+      "${Java_JAVA_EXECUTABLE}" -classpath "${_android_wrapper}.jar"
+      org.gradle.wrapper.GradleWrapperMain -p "${_android_project}"
       --max-workers=2 assembleRelease
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-      "${CMAKE_SOURCE_DIR}/native/android/build/outputs/aar/haxeon-host-release.aar"
-      "${_android_stage}/haxeon-host.aar"
-    DEPENDS haxeon-platforms
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${_android_stage}"
+    COMMAND "${CMAKE_COMMAND}" -E copy "${_android_project}/build/outputs/aar/haxeon-host-release.aar" "${_android_host}"
+    COMMAND "${CMAKE_COMMAND}" -E touch "${_android_host}"
+    DEPENDS ${_android_inputs} ${_android_sources} "${_android_wrapper}.jar" "${_android_wrapper}.properties"
+      "${CMAKE_SOURCE_DIR}/native/runtime.cmake" "${CMAKE_SOURCE_DIR}/cmake/haxeon-glob.cmake"
+      "${CMAKE_SOURCE_DIR}/cmake/haxeon-blake3.cmake" "${CMAKE_SOURCE_DIR}/cmake/libffi-version.cmake"
+      "${CMAKE_SOURCE_DIR}/vendor/hashlink/cmake/hl-sources.cmake" "${CMAKE_SOURCE_DIR}/vendor/libffi/configure.ac"
+    COMMENT "Building the Android host library with Gradle"
     VERBATIM)
+  add_custom_target(haxeon-android-sdk DEPENDS "${_android_host}")
+  add_dependencies(haxeon-android-sdk haxeon-platforms)
   add_dependencies(haxeon-sdk haxeon-android-sdk)
 endif()

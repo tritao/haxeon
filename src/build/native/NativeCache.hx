@@ -21,8 +21,8 @@ import sys.FileSystem;
  * everything that loads libraries from a project's build directory keeps working.
  */
 class NativeCache {
-	/** `file(REAL_PATH)` needs CMake 3.19. */
-	static final minimumCMake = [3, 19];
+	/** The oldest CMake the scripts that build shared trees take (`cmake/haxeon-locked.cmake`), as for all of Haxeon's CMake. */
+	static final minimumCMake = [3, 24];
 
 	static var cmakeUsable:Null<Bool> = null;
 
@@ -131,6 +131,9 @@ class NativeCache {
 	static final toolchainEnvVars = [
 		"CC",
 		"CXX",
+		// Another choice of compilers than CMake's own (`ZigToolchain`), and where they are.
+		"HAXEON_TOOLCHAIN",
+		"HAXEON_ZIG_HOME",
 		"VCToolsVersion",
 		"VisualStudioVersion",
 		"WindowsSDKVersion",

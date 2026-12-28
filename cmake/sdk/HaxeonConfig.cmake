@@ -6,6 +6,10 @@
 #   Haxeon::aot   the VM without the JIT, for code compiled ahead of time (lib/<target>/libhl-aot)
 #   Haxeon::ffi   the pinned libffi the VMs call natives through
 #
+# Each VM library brings what a program that links it needs: Haxeon::ffi, the system's libraries and, on Windows, the main
+# thread's stack size. Haxeon::app and Haxeon::aot, whose programs start at the SDK's wide entry points (src/haxeon_app.c), bring
+# MinGW's -municode too.
+#
 # Libraries are per target (`lib/linux-x86_64-gnu/`, `lib/windows-x86_64-msvc/`, ...), named as `build.Target` spells them.
 
 cmake_minimum_required(VERSION 3.24)
@@ -19,23 +23,8 @@ if(ANDROID OR EMSCRIPTEN)
   return()
 endif()
 
-string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _haxeon_arch)
-if(_haxeon_arch MATCHES "^(amd64|x86_64|x64)$")
-  set(_haxeon_arch x86_64)
-elseif(_haxeon_arch MATCHES "^(aarch64|arm64)$")
-  set(_haxeon_arch arm64)
-endif()
-if(WIN32)
-  if(MSVC)
-    set(HAXEON_TARGET "windows-${_haxeon_arch}-msvc")
-  else()
-    set(HAXEON_TARGET "windows-${_haxeon_arch}-gnu")
-  endif()
-elseif(APPLE)
-  set(HAXEON_TARGET "macos-${_haxeon_arch}")
-else()
-  set(HAXEON_TARGET "linux-${_haxeon_arch}-gnu")
-endif()
+include("${CMAKE_CURRENT_LIST_DIR}/HaxeonTarget.cmake")
+haxeon_target_triple(HAXEON_TARGET)
 set(HAXEON_LIBRARY_DIR "${HAXEON_SDK_DIR}/lib/${HAXEON_TARGET}")
 
 if(NOT EXISTS "${HAXEON_LIBRARY_DIR}")
@@ -52,8 +41,13 @@ if(NOT TARGET Haxeon::app)
     add_library(Haxeon::${_name} STATIC IMPORTED)
     set_target_properties(Haxeon::${_name} PROPERTIES
       IMPORTED_LOCATION "${HAXEON_LIBRARY_DIR}/${CMAKE_STATIC_LIBRARY_PREFIX}${_file}${CMAKE_STATIC_LIBRARY_SUFFIX}"
-      INTERFACE_INCLUDE_DIRECTORIES "${HAXEON_SDK_DIR}/include")
+      INTERFACE_INCLUDE_DIRECTORIES "${HAXEON_SDK_DIR}/include"
+      INTERFACE_LINK_LIBRARIES "Haxeon::ffi;${HAXEON_VM_SYSTEM_LIBRARIES}"
+      INTERFACE_LINK_OPTIONS "${HAXEON_MAIN_STACK_OPTIONS}")
   endforeach()
+  if(MINGW)
+    set_property(TARGET Haxeon::app Haxeon::aot APPEND PROPERTY INTERFACE_LINK_OPTIONS -municode)
+  endif()
   set(_haxeon_ffi_library "${HAXEON_LIBRARY_DIR}/${CMAKE_STATIC_LIBRARY_PREFIX}ffi${CMAKE_STATIC_LIBRARY_SUFFIX}")
   if(EXISTS "${_haxeon_ffi_library}")
     add_library(Haxeon::ffi STATIC IMPORTED)

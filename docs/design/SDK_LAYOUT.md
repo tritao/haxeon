@@ -34,14 +34,15 @@ archive of it. Haxeon's home is always an SDK root, found from the executable (`
   bin/                     haxeon, hl, haxeon-aot, and the CLI and compiler bytecode they run
   lib/<target>/            libhl (JIT), libhl-aot, libhaxeon-app, libffi
   include/                 the runtime headers
-  cmake/                   HaxeonConfig.cmake and HaxeonConfigVersion.cmake: find_package(Haxeon)
+  cmake/                   HaxeonConfig.cmake and HaxeonConfigVersion.cmake: find_package(Haxeon); HaxeonTarget.cmake: the target triple
   src/                     haxeon_app.c, hlc_main.c, hlc_stack.c
   stdlib/  templates/  registry/
   platforms/<target>/      the Android host, the web loader, as their runners land
 ```
 
 Libraries are per target from the start (`lib/linux-x86_64-gnu/`, later `lib/android-arm64/`, ...): a release is per host,
-but an app targets other platforms too. `HaxeonConfig.cmake` selects by `CMAKE_SYSTEM_NAME` and processor.
+but an app targets other platforms too. `HaxeonConfig.cmake` selects by the triple that `HaxeonTarget.cmake` resolves from the
+system, the architecture (`CMAKE_OSX_ARCHITECTURES`, MSVC's, `ANDROID_ABI`) and the ABI.
 
 **SDK root and source root are different things.** Much of what code reads from home today exists only in a checkout:
 `.tools/`, `src/`, `tests/`, `bootstrap/compiler.hl`, `vendor/hashlink`, `native/android/`. The manifest has an optional

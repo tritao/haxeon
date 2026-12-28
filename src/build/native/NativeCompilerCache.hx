@@ -76,9 +76,9 @@ class NativeCompilerCache {
 		];
 
 	/**
-	 * The environment ccache needs to key the compiles of a package whose CMake sources are in `source` independently of where
-	 * the checkout is: the base directory is what `projectRoot` and `source` share, which is the checkout when the project and
-	 * its native packages are kits of one repository, whichever of them the project is in.
+	 * The environment ccache needs to key the compiles of a CMake tree independently of where the checkout is: the base directory
+	 * is what `directories`, the project's and those of the CMake sources, share, which is the checkout when the project and its
+	 * native packages are kits of one repository, whichever of them the project is in.
 	 *
 	 * Windows has no base directory. ccache hands the compiler the relative paths it keys by, and MSVC does not open paths
 	 * longer than MAX_PATH even where Windows allows them: from a build tree a few levels deep, `..\..\..\` paths into
@@ -86,7 +86,7 @@ class NativeCompilerCache {
 	 * build tree only, which still covers a tree that is configured again or deleted and built anew. There the compiler
 	 * check is the MSVC toolset (`msvcToolset`) rather than cl.exe's size and time.
 	 */
-	public static function environment(ccache:Null<String>, projectRoot:String, source:String):Map<String, String> {
+	public static function environment(ccache:Null<String>, directories:Array<String>):Map<String, String> {
 		var result:Map<String, String> = [];
 		if (ccache != null) {
 			if (Sys.systemName() == "Windows") {
@@ -94,7 +94,7 @@ class NativeCompilerCache {
 				if (toolset != null)
 					result.set("CCACHE_COMPILERCHECK", "string:" + toolset);
 			} else
-				result.set("CCACHE_BASEDIR", commonDirectory(projectRoot, source));
+				result.set("CCACHE_BASEDIR", Lambda.fold(directories, commonDirectory, directories[0]));
 			result.set("CCACHE_NOHASHDIR", "1");
 			result.set("CCACHE_DEPEND", "1");
 		}

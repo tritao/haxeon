@@ -18,13 +18,10 @@ option(HAXEON_ENABLE_FFI "Build dynamic C FFI dispatch (native/ffi) with libffi"
 # statically so Haxeon's native-call bridge remains available in Android
 # projects when HAXEON_ENABLE_FFI is ON.
 if(HAXEON_ENABLE_FFI)
-set(HAXEON_LIBFFI_VERSION "3.8.0")
 set(HAXEON_LIBFFI_SOURCE_DIR "${HAXEON_ROOT}/vendor/libffi")
 set(HAXEON_LIBFFI_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/haxeon-libffi-generated")
-if(NOT EXISTS "${HAXEON_LIBFFI_SOURCE_DIR}/include/ffi.h.in")
-    message(FATAL_ERROR
-        "libffi ${HAXEON_LIBFFI_VERSION} submodule is missing; run git submodule update --init vendor/libffi")
-endif()
+include("${HAXEON_ROOT}/cmake/libffi-version.cmake")
+haxeon_read_libffi_version(HAXEON_LIBFFI_VERSION "${HAXEON_LIBFFI_SOURCE_DIR}")
 file(MAKE_DIRECTORY "${HAXEON_LIBFFI_GENERATED_DIR}")
 
 if(ANDROID_ABI STREQUAL "arm64-v8a")
@@ -46,16 +43,12 @@ else()
 endif()
 
 function(haxeon_generate_libffi_header output_path ffi_target)
-    set(VERSION "${HAXEON_LIBFFI_VERSION}")
+    set(VERSION "${HAXEON_LIBFFI_VERSION_STRING}")
     set(TARGET "${ffi_target}")
     set(HAVE_LONG_DOUBLE 1)
     set(FFI_EXEC_TRAMPOLINE_TABLE 0)
-    set(FFI_VERSION_STRING "${HAXEON_LIBFFI_VERSION}")
-    string(REPLACE "." ";" ffi_version_parts "${HAXEON_LIBFFI_VERSION}")
-    list(GET ffi_version_parts 0 ffi_version_major)
-    list(GET ffi_version_parts 1 ffi_version_minor)
-    list(GET ffi_version_parts 2 ffi_version_patch)
-    math(EXPR FFI_VERSION_NUMBER "${ffi_version_major} * 10000 + ${ffi_version_minor} * 100 + ${ffi_version_patch}")
+    set(FFI_VERSION_STRING "${HAXEON_LIBFFI_VERSION_STRING}")
+    set(FFI_VERSION_NUMBER "${HAXEON_LIBFFI_VERSION_NUMBER}")
     configure_file(
         "${HAXEON_LIBFFI_SOURCE_DIR}/include/ffi.h.in"
         "${output_path}"

@@ -26,7 +26,10 @@ function(haxeon_add_native_packages)
   if(NOT NATIVE_LIBRARY_DIRECTORY)
     set(NATIVE_LIBRARY_DIRECTORY "${CMAKE_BINARY_DIR}/app")
   endif()
-  set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+  # Variables of this function, so a runner's own tests keep the runner's setting. The policy makes the packages' option() and
+  # include(CTest) take them, whatever version of CMake they ask for.
+  set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+  set(BUILD_TESTING OFF)
   # Windows DLLs are runtime output, other shared libraries library output.
   if(NOT NATIVE_TOOLCHAIN_OUTPUT)
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${NATIVE_LIBRARY_DIRECTORY}")
@@ -84,14 +87,6 @@ endif()
 # The libraries come from HaxeonConfig.cmake (find_package(Haxeon)), which includes this file.
 if(NOT TARGET Haxeon::app)
   message(FATAL_ERROR "HaxeonApp.cmake is part of the Haxeon package: use find_package(Haxeon)")
-endif()
-if(WIN32)
-  set(HAXEON_APP_SYSTEM_LIBRARIES advapi32 bcrypt ws2_32 user32 winmm dbghelp dxguid)
-elseif(APPLE)
-  # The runtime's directory watcher uses FSEvents.
-  set(HAXEON_APP_SYSTEM_LIBRARIES ${CMAKE_DL_LIBS} m pthread "-framework CoreServices")
-else()
-  set(HAXEON_APP_SYSTEM_LIBRARIES ${CMAKE_DL_LIBS} m pthread)
 endif()
 
 # The flags generated C is compiled with (docs/design/AOT_BACKEND.md, "Debug information" and "Building the C"): wrapping
@@ -163,26 +158,19 @@ function(haxeon_add_c_executable target)
     target_compile_definitions(${target} PRIVATE HL_IMPORT=extern)
   endif()
   if(NOT C_EXPORTS)
-    target_link_libraries(${target} PRIVATE Haxeon::aot Haxeon::ffi ${HAXEON_APP_SYSTEM_LIBRARIES})
+    target_link_libraries(${target} PRIVATE Haxeon::aot)
     if(APPLE)
       target_link_options(${target} PRIVATE -Wl,-dead_strip)
     elseif(NOT WIN32)
       target_link_options(${target} PRIVATE -Wl,--gc-sections)
     endif()
-  elseif(CMAKE_C_COMPILER MATCHES "zig-cc(\\.cmd)?$" AND NOT APPLE AND NOT MSVC)
-    target_link_libraries(${target} PRIVATE -Wl,--whole-archive Haxeon::aot -Wl,--no-whole-archive Haxeon::ffi
-      ${HAXEON_APP_SYSTEM_LIBRARIES})
   else()
-    target_link_libraries(${target} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,Haxeon::aot>" Haxeon::ffi
-      ${HAXEON_APP_SYSTEM_LIBRARIES})
+    haxeon_link_whole_archive(${target} Haxeon::aot)
   endif()
-  # The entry points are wide, as the runtime's arguments are UTF-16 there, and the main thread gets the 8 MB stack the other
-  # platforms give it. With MSVC the link writes the PDB the stack traces read in both modes; identical functions are not
+  # With MSVC the link writes the PDB the stack traces read in both modes; identical functions are not
   # folded and the link is not incremental, so each generated function keeps an address of its own, with no jump thunk.
   if(MSVC)
-    target_link_options(${target} PRIVATE /DEBUG /INCREMENTAL:NO /OPT:REF /OPT:NOICF /STACK:8388608)
-  elseif(WIN32)
-    target_link_options(${target} PRIVATE -municode -Wl,--stack,8388608)
+    target_link_options(${target} PRIVATE /DEBUG /INCREMENTAL:NO /OPT:REF /OPT:NOICF)
   elseif(APPLE AND C_EXPORTS)
     target_link_options(${target} PRIVATE -Wl,-export_dynamic)
   elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT C_DEVELOPMENT)
@@ -198,6 +186,24 @@ function(haxeon_add_c_executable target)
       COMMAND "${_objcopy}" --strip-all "--keep-section=!.debug_aranges" "--keep-section=.debug_*" "$<TARGET_FILE:${target}>"
       VERBATIM)
   endif()
+endfunction()
+
+# Adds <target>-<name>, part of the default build, which copies FROM to TO, a path in <target>'s directory or bundle, when FROM
+# or the program changed. A command's OUTPUT cannot name a target's directory, so a stamp stands in for TO.
+function(haxeon_copy_beside target name from to comment)
+  set(_stamp "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${target}-${name}.stamp")
+  get_property(_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+  if(_multi_config)
+    set(_stamp "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${target}-${name}-$<CONFIG>.stamp")
+  endif()
+  add_custom_command(OUTPUT "${_stamp}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<PATH:GET_PARENT_PATH,${to}>"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${from}" "${to}"
+    COMMAND "${CMAKE_COMMAND}" -E touch "${_stamp}"
+    DEPENDS "${from}" ${target}
+    COMMENT "${comment}"
+    VERBATIM)
+  add_custom_target(${target}-${name} ALL DEPENDS "${_stamp}")
 endfunction()
 
 function(haxeon_add_app target)
@@ -225,18 +231,7 @@ function(haxeon_add_app target)
     # Native libraries a module loads resolve the VM's API from the executable.
     set_target_properties(${target} PROPERTIES ENABLE_EXPORTS ON)
     # The whole VM: the module's natives are found by name in the executable, so nothing of it may be dropped.
-    if(CMAKE_C_COMPILER MATCHES "zig-cc(\\.cmd)?$" AND NOT APPLE AND NOT MSVC)
-      target_link_libraries(${target} PRIVATE -Wl,--whole-archive Haxeon::app -Wl,--no-whole-archive Haxeon::ffi
-        ${HAXEON_APP_SYSTEM_LIBRARIES})
-    else()
-      target_link_libraries(${target} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,Haxeon::app>" Haxeon::ffi
-        ${HAXEON_APP_SYSTEM_LIBRARIES})
-    endif()
-    if(MSVC)
-      target_link_options(${target} PRIVATE /STACK:8388608)
-    elseif(WIN32)
-      target_link_options(${target} PRIVATE -municode -Wl,--stack,8388608)
-    endif()
+    haxeon_link_whole_archive(${target} Haxeon::app)
   else()
     set(_exports)
     if(APP_NATIVE_TARGETS)
@@ -271,12 +266,7 @@ function(haxeon_add_app target)
   # time is in the executable.
   set(_module_copy "${_module_directory}/$<TARGET_FILE_BASE_NAME:${target}>.hl")
   if(APP_MODULE)
-    add_custom_target(${target}-module ALL
-      COMMAND "${CMAKE_COMMAND}" -E make_directory "${_module_directory}"
-      COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${APP_MODULE}" "${_module_copy}"
-      DEPENDS "${APP_MODULE}" ${target}
-      COMMENT "Copying the app's module for ${target}"
-      VERBATIM)
+    haxeon_copy_beside(${target} module "${APP_MODULE}" "${_module_copy}" "Copying the app's module for ${target}")
   else()
     add_custom_command(TARGET ${target} POST_BUILD COMMAND "${CMAKE_COMMAND}" -E rm -f "${_module_copy}" VERBATIM)
   endif()
@@ -288,11 +278,7 @@ function(haxeon_add_app target)
     else()
       set(_program "$<TARGET_FILE:${target}>")
     endif()
-    add_custom_target(${target}-build-id ALL
-      COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${HAXEON_BUILD_ID}" "${_program}.build-id"
-      DEPENDS "${HAXEON_BUILD_ID}" ${target}
-      COMMENT "Copying the build id of ${target}"
-      VERBATIM)
+    haxeon_copy_beside(${target} build-id "${HAXEON_BUILD_ID}" "${_program}.build-id" "Copying the build id of ${target}")
   endif()
   # The native packages build before the app, their libraries in its directory (or its bundle's Frameworks).
   foreach(_native IN LISTS APP_NATIVE_TARGETS)
