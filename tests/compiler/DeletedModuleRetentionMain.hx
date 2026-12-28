@@ -4,6 +4,7 @@ import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import compiler.driver.QueryStoreFiles;
+import compiler.ir.IrSymbol;
 import haxe.io.Bytes;
 import sys.FileSystem;
 import sys.io.File;
@@ -84,7 +85,7 @@ class DeletedModuleRetentionMain {
 		if ([for (fn in program.functions) if (fn.name == "Moved.sum") fn].length != 1)
 			throw "a type that moved to another module lost a method";
 		for (name in ["Moved.sum", "Moved.new"])
-			if (compiler.state.irGeneration.kept(compiler.ir.IrSymbol.of(name).id) == null)
+			if (compiler.state.irGeneration.kept(IrSymbol.of(name).id) == null)
 				throw 'a session let go of what it made of $name, which moved to another module';
 		// A build after it starts from what the last one kept.
 		compiler.update("Main.hx",
