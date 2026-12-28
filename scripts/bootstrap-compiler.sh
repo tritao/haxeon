@@ -46,107 +46,22 @@ done
 haxeon_require_hashlink
 haxeon_export_library_path
 
-work_dir="$root_dir/out/bootstrap"
-mkdir -p "$work_dir"
-
-sources_file="$work_dir/compiler-sources.txt"
-(cd "$root_dir" && find src lib stdlib -name '*.hx' | LC_ALL=C sort) > "$sources_file"
-
-if [[ -n "$seed_override" ]]; then
-	seed_compiler="$seed_override"
-else
-	seed_path_file="$work_dir/stage0-path.txt"
-	cmake -DSTAGE0_OUT="$seed_path_file" -P "$root_dir/cmake/haxeon-stage0.cmake"
-	seed_compiler=$(tr -d '\r\n' < "$seed_path_file")
-fi
-
-if [[ ! -f "$seed_compiler" ]]; then
-	echo "missing stage0 compiler: $seed_compiler" >&2
-	exit 1
-fi
-
-compile_with() {
-	local compiler_hl="$1"
-	local output_hl="$2"
-	echo "[bootstrap] $haxeon_hl $compiler_hl -> $output_hl"
-	local err_log="$work_dir/compile-err.log"
-	if (cd "$root_dir" && "$haxeon_hl" "$compiler_hl" \
-		--output="$output_hl" \
-		--build-mode=release \
-		--entry=compiler.driver.CompilerMain \
-		--compat=haxe \
-		--root=src \
-		--root=stdlib \
-		--root=stdlib/compat \
-		--sources-file="$sources_file") 2>"$err_log"; then
-		cat "$err_log" >&2
-		return 0
-	fi
-	if grep -q 'Unknown compiler option "--compat=haxe"' "$err_log"; then
-		(cd "$root_dir" && "$haxeon_hl" "$compiler_hl" \
-			--output="$output_hl" \
-			--build-mode=release \
-			--entry=compiler.driver.CompilerMain \
-			--root=src \
-			--root=stdlib \
-			--root=stdlib/compat \
-			--sources-file="$sources_file")
-	else
-		cat "$err_log" >&2
-		return 1
-	fi
-}
-
-checked="$root_dir/bootstrap/compiler.hl"
-
+# The stages are CMake's, shared with `haxeon dev bootstrap`; this script runs before that command can be built.
+bootstrap=(cmake -DHL="$haxeon_hl")
 if [[ "$self_only" == "1" ]]; then
-	self_out="$work_dir/compiler-self.hl"
-	compile_with "$seed_compiler" "$self_out"
-	if ! cmp -s "$seed_compiler" "$self_out" || ([[ -f "$seed_compiler.functions" ]] && ! cmp -s "$seed_compiler.functions" "$self_out.functions"); then
-		echo "FAIL: self-hosted compiler output differs from stage0 seed ($seed_compiler)" >&2
-		exit 1
-	fi
-	echo "PASS: checked-in compiler rebuilt itself identically"
+	bootstrap+=(-DSELF=ON)
+fi
+if [[ -n "$seed_override" ]]; then
+	bootstrap+=(-DSEED="$seed_override")
+fi
+"${bootstrap[@]}" -P "$root_dir/cmake/haxeon-bootstrap.cmake"
+if [[ "$self_only" == "1" ]]; then
 	exit 0
 fi
 
-current="$seed_compiler"
-converged=""
-for stage in 1 2 3 4 5 6 7 8; do
-	next="$work_dir/compiler-stage-$stage.hl"
-	compile_with "$current" "$next"
-	if cmp -s "$current" "$next" && { [[ ! -f "$current.functions" ]] || cmp -s "$current.functions" "$next.functions"; }; then
-		converged="$next"
-		if [[ "$current" != "$checked" ]]; then
-			cp "$next" "$checked"
-			if [[ -f "$next.functions" ]]; then
-				cp "$next.functions" "$checked.functions"
-			fi
-		fi
-		sha=$(sha256sum "$checked" | awk '{print $1}')
-		commit=$(git -C "$root_dir" rev-parse --short HEAD 2>/dev/null || echo "unknown")
-		existing_url=""
-		if [[ -f "$root_dir/bootstrap/stage0.txt" ]]; then
-			existing_url=$(sed -n 's/^url=//p' "$root_dir/bootstrap/stage0.txt" | head -n 1)
-		fi
-		cat > "$root_dir/bootstrap/stage0.txt" <<EOF
-# Pinned stage0 bootstrap compiler (ADR 0006).
-# Refreshed by scripts/bootstrap-compiler.sh when updating bootstrap/compiler.hl.
-# Set \`url=\` to a tagged release asset when removing bootstrap/compiler.hl from git.
-sha256=$sha
-commit=$commit
-url=$existing_url
-EOF
-		echo "PASS: bootstrap stages converged after $stage self-host stages (sha256=${sha:0:12})"
-		break
-	fi
-	current="$next"
-done
-
-if [[ -z "$converged" ]]; then
-	echo "FAIL: bootstrap did not converge within 8 stages" >&2
-	exit 1
-fi
+work_dir="$root_dir/out/bootstrap"
+sources_file="$work_dir/compiler-sources.txt"
+checked="$root_dir/bootstrap/compiler.hl"
 
 if [[ -n "$c_bootstrap_out" ]]; then
 	c_stage="$work_dir/c-bootstrap/haxeon-compiler"

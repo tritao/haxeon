@@ -10,12 +10,10 @@ import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionKind;
 import build.execution.ExecutionPlan;
 import build.execution.Executor;
-import haxe.crypto.Sha256;
 import haxe.io.Path;
 import platform.ProcessRunner;
 import project.Sdk;
 import sys.FileSystem;
-import sys.io.File;
 
 /** Cross-platform entry point for Haxeon's build and bootstrap workflow. */
 class BuildMain {
@@ -64,6 +62,10 @@ class BuildMain {
 		return result.exitCode;
 	}
 
+	/**
+	 * Refreshes the checked-in compiler, or with `selfOnly` checks that it rebuilds itself: `cmake/haxeon-bootstrap.cmake`, which
+	 * `scripts/bootstrap-compiler.sh` runs too, after a build of the VM.
+	 */
 	public static function bootstrap(selfOnly:Bool, ?home:String):Int {
 		if (home != null)
 			environment = new BuildEnvironment(home, Path.join([home, "out"]));
@@ -72,93 +74,10 @@ class BuildMain {
 		if (nativeStatus != 0)
 			return nativeStatus;
 		configureRuntimeLibraryPath();
-		var outputDirectory = path(["out", "bootstrap"]);
-		if (!FileSystem.exists(outputDirectory))
-			FileSystem.createDirectory(outputDirectory);
-		var sources = sourceManifest();
-		var sourcesFile = path(["out", "bootstrap", "compiler-sources.txt"]);
-		File.saveContent(sourcesFile, sources.join("\n") + "\n");
-		var checked = path(["bootstrap", "compiler.hl"]);
-		var seed = resolveStage0Seed(checked, outputDirectory);
-		if (seed == null)
-			return 1;
-		var self = path(["out", "bootstrap", "compiler-self.hl"]);
-		if (selfOnly) {
-			var status = compileWith(seed, self, sourcesFile);
-			if (status != 0)
-				return status;
-			if (!identical(seed, self) || !identical(seed + ".functions", self + ".functions")) {
-				Sys.stderr().writeString("Self-hosted compiler output differs from the checked-in compiler\n");
-				return 1;
-			}
-			Sys.println("PASS: checked-in compiler rebuilt itself identically");
-			return 0;
-		}
-		return converge(seed, sourcesFile, checked);
-	}
-
-	/**
-	 * Resolves the stage0 seed compiler: uses the checked-in `bootstrap/compiler.hl` when present,
-	 * otherwise asks `cmake/haxeon-stage0.cmake` to materialize the pinned seed from `bootstrap/stage0.txt`.
-	 */
-	static function resolveStage0Seed(checked:String, outputDirectory:String):Null<String> {
-		if (FileSystem.exists(checked))
-			return checked;
-		var seedPathFile = Path.join([outputDirectory, "stage0-path.txt"]);
-		var status = run("cmake", [
-			'-DSTAGE0_OUT=$seedPathFile',
-			"-P",
-			path(["cmake", "haxeon-stage0.cmake"])
-		]);
-		if (status != 0 || !FileSystem.exists(seedPathFile)) {
-			Sys.stderr().writeString("Failed to resolve stage0 seed via cmake/haxeon-stage0.cmake\n");
-			return null;
-		}
-		return StringTools.trim(File.getContent(seedPathFile));
-	}
-
-	/**
-	 * Builds the compiler's sources with `seed`, then each build with the one before, until two in a row are identical, and
-	 * copies that fixed point to `checked` while refreshing `bootstrap/stage0.txt`.
-	 */
-	static function converge(seed:String, sourcesFile:String, checked:String):Int {
-		var compiler = seed;
-		for (stage in 1...9) {
-			var output = path(["out", "bootstrap", 'compiler-stage-$stage.hl']);
-			var status = compileWith(compiler, output, sourcesFile);
-			if (status != 0)
-				return status;
-			if (identical(compiler, output) && identical(compiler + ".functions", output + ".functions")) {
-				if (compiler != checked) {
-					File.copy(output, checked);
-					File.copy(output + ".functions", checked + ".functions");
-				}
-				updateStage0Pin(checked);
-				Sys.println('PASS: bootstrap stages converged after $stage self-host stages');
-				return 0;
-			}
-			compiler = output;
-		}
-		Sys.stderr().writeString("Bootstrap stages did not converge within the stage limit\n");
-		return 1;
-	}
-
-	static function updateStage0Pin(checked:String):Void {
-		var pinFile = path(["bootstrap", "stage0.txt"]);
-		if (!FileSystem.exists(pinFile))
-			return;
-		var digest = Sha256.make(File.getBytes(checked)).toHex();
-		var lines = File.getContent(pinFile).split("\n");
-		var updated = false;
-		for (i in 0...lines.length) {
-			if (StringTools.startsWith(lines[i], "sha256=")) {
-				lines[i] = "sha256=" + digest;
-				updated = true;
-			}
-		}
-		if (!updated)
-			lines.push("sha256=" + digest);
-		File.saveContent(pinFile, lines.join("\n"));
+		var arguments = ['-DHL=${hashlink()}'];
+		if (selfOnly)
+			arguments.push("-DSELF=ON");
+		return run("cmake", arguments.concat(["-P", path(["cmake", "haxeon-bootstrap.cmake"])]));
 	}
 
 	static function test(arguments:Array<String>):Int {
@@ -198,57 +117,6 @@ class BuildMain {
 		Sys.println('${FileSystem.exists(haxe()) ? "ok" : "optional (missing)"}: pinned Haxe (differential tests)');
 		return failed || !stage0Ok ? 1 : 0;
 	}
-
-	static function compileWith(compiler:String, output:String, sourcesFile:String):Int {
-		var status = run(hashlink(), [compiler].concat(compilerArguments(output, sourcesFile, true)));
-		if (status != 0) {
-			// A pre-compat stage0 seed does not yet accept --compat=haxe; retry without it.
-			status = run(hashlink(), [compiler].concat(compilerArguments(output, sourcesFile, false)));
-		}
-		if (status != 0)
-			Sys.stderr().writeString('HashLink compiler failed ($status): $compiler -> $output\n');
-		return status;
-	}
-
-	static function compilerArguments(output:String, sourcesFile:String, compatHaxe:Bool):Array<String> {
-		var args = [
-			'--output=$output',
-			'--build-mode=${ToolArtifacts.BUILD_MODE}',
-			"--entry=compiler.driver.CompilerMain"
-		];
-		if (compatHaxe)
-			args.push(compiler.CompileOptions.COMPAT_HAXE);
-		return args.concat([
-			"--root=src",
-			"--root=stdlib",
-			"--root=stdlib/compat",
-			'--sources-file=$sourcesFile'
-		]);
-	}
-
-	static function sourceManifest():Array<String> {
-		var result = [];
-		for (directory in ["src", "lib", "stdlib"])
-			collectSources(path([directory]), result);
-		result.sort(Reflect.compare);
-		return result;
-	}
-
-	static function collectSources(directory:String, result:Array<String>):Void {
-		var entries = FileSystem.readDirectory(directory);
-		entries.sort(Reflect.compare);
-		for (entry in entries) {
-			var absolute = Path.join([directory, entry]);
-			if (FileSystem.isDirectory(absolute))
-				collectSources(absolute, result);
-			else if (StringTools.endsWith(entry, ".hx"))
-				result.push(Path.normalize(absolute).substr(Path.normalize(root()).length + 1));
-		}
-	}
-
-	static function identical(left:String, right:String):Bool
-		return FileSystem.exists(left) && FileSystem.exists(right)
-			&& File.getBytes(left).compare(File.getBytes(right)) == 0;
 
 	/** The test libraries the driver's programs load into the VM by name are in out/. */
 	static function configureRuntimeLibraryPath():Void {

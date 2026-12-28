@@ -317,7 +317,7 @@ check costs about a tenth of a second; `HAXEON_NATIVE_READY=1` skips it, as the 
 | Toolchain report | `haxeon doctor` | | |
 
 The Unix wrappers pass their arguments on; `test.sh` and `test-driver.sh` build the native runtime first.
-`bootstrap-compiler.sh` runs the bootstrap without the CLI, so it works before HashLink is built. `haxeon dev test` runs its
+`bootstrap-compiler.sh` runs the bootstrap without the CLI, so it works before the CLI can be built, once `build-native.sh` has made the VM. `haxeon dev test` runs its
 suites through Bash, so it needs a Unix shell.
 
 `cli.dev.BuildMain` is the entry point underneath `dev test-driver` and `dev bootstrap`. Running it by hand with the pinned Haxe
@@ -331,7 +331,7 @@ A command of this tree is a `haxeon` command (`haxeon dev ...`, `haxeon lsp`, `h
 none of those can be, and no alias for any of them:
 
 - what runs before `haxeon` exists: `bootstrap-tools.sh`/`setup.ps1`, `build-native.sh`/`.ps1`, `bootstrap-compiler.sh`
-  (the checked-in compiler, refreshed from itself, with the pinned Haxe only as its fallback seed); the pinned libffi is built by `cmake/libffi.cmake`, which
+  (the checked-in compiler, refreshed from itself); the pinned libffi is built by `cmake/libffi.cmake`, which
   `cmake/Bootstrap.cmake` includes;
 - the launcher of the checkout's CLI, `haxeon` (`haxeon.cmd`, `haxeon.ps1`), which rebuilds the CLI first; `hashlink-path.sh`;
   `android-env.sh`, sourced to put the Android tools on `PATH`. The VM and the profiler need no launcher: they are
@@ -377,17 +377,16 @@ The compiler builds itself. Use these checks and refresh commands from the check
   `haxeon dev tool-path compiler.driver.HaxeonCompiler`: the checked-in compiler builds it from the sources.
   Each stage builds the next. Stages 2 and 3 must have identical bytecode and `.functions` files. The check also
   builds tool entry points and exercises the program suite with the self-hosted compile server.
-- `scripts/bootstrap-compiler.sh` runs `build.HaxeonBuild` with the pinned Haxe. It builds the VM alone
-  (`haxeon-vm`), then uses `bootstrap/compiler.hl` to start the self-build. It compares successive builds
-  (up to eight stages) and updates `bootstrap/compiler.hl` and `bootstrap/compiler.hl.functions` once both files
-  agree byte for byte. If that fails, the pinned Haxe compiles `compiler.driver.HaxeonCompiler` to
-  `out/bootstrap/compiler-stock-seed.hl`. The VM runs that to build `out/bootstrap/compiler-seed.hl`, and
-  the convergence check starts again from this seed.
+- `scripts/bootstrap-compiler.sh` and `haxeon dev bootstrap` refresh the checked-in compiler. Both run
+  `cmake/haxeon-bootstrap.cmake`, which starts from the stage0 compiler (`cmake/haxeon-stage0.cmake`), compares successive builds
+  (up to eight stages) and updates `bootstrap/compiler.hl`, `bootstrap/compiler.hl.functions` and `bootstrap/stage0.txt` once
+  two agree byte for byte. The command builds the VM alone (`haxeon-vm`) first; the script needs the VM built, and not the CLI,
+  so it is the one that works when the checked-in compiler cannot build the CLI. `--seed=PATH` then starts it from another compiler.
 - `tests/integration/test-bootstrap-loads.sh` (suite `bootstrap-loads`, in CI, and in the pre-push hook for a push that changes
   `src/`, `lib/portable/`, `stdlib/`, `native/` or `vendor/hashlink`) checks that the checked-in compiler still loads, compiles a
   program that runs, and builds the compiler from the sources into one that does too. The change that breaks it refreshes it.
-- `scripts/bootstrap-compiler.sh --self` runs the same driver but builds just once with `bootstrap/compiler.hl`.
-  It compares both output files to the checked-in pair, without refreshing them or trying the fallback seed.
+- With `--self` either one builds just once and compares both output files to the compiler that made them, without refreshing
+  anything.
 
 Both bootstrap modes compile the same sorted manifest of every `.hx` file under `src/`, `lib/` and `stdlib/`.
 
