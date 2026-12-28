@@ -703,7 +703,7 @@ class HlSymbolTable {
 		}
 		var index = types.length;
 		if (typeKey(type).indexOf("obj:") == 0)
-			throw new InternalError('Object type "$type" must be registered before use');
+			throw new InternalError('Object type "${key.substr(4)}" must be registered before use');
 		types.push(switch type {
 			case ManagedBytes: HlTypeDef.Abstract(internString("hx_bytes"));
 			case RawPtr: HlTypeDef.Simple(HlType.Bytes);

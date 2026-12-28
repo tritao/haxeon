@@ -162,6 +162,7 @@ class TestCatalog {
 		"HlcLeafOptMain",
 		"StoredModulesRestartMain",
 		"ClosureTargetRestartMain",
+		"InitializerStructureRestartMain",
 		"CompilationUnitArtifactMain",
 		"CompilationUnitReuseMain",
 		"UnitUnreachedEnumMain",

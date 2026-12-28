@@ -6,6 +6,7 @@ import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.UnitKind;
 import compiler.syntax.Ast.AstClass;
 import compiler.types.TypedAst.TypedAnonymous;
+import compiler.types.TypedAst.TypedAstTools;
 
 /**
  * The structures each unit a module holds met when it was typed or registered (`UnitRecords`), by unit: the module's part of the
@@ -122,7 +123,11 @@ class ModuleStructures {
 			classes:Null<Array<AstClass>>):Bool
 		return declared(state, unit, owners, classes) || state.units.hasTyped(unit);
 
-	/** Whether `state` declares `unit`: a function the program owns, or the initializer of a field one of its classes declares. */
+	/**
+	 * Whether `state` declares `unit`: a function the program owns, or the initializer of a field one of its classes declares. A module
+	 * restored from a store has no canonical classes (`CanonicalModule.EMPTY`) until a build needs its text, and no syntax: its typed
+	 * declarations tell, whose fields keep only that they have an initializer.
+	 */
 	public static function declared(state:ModuleState, unit:String, owners:Map<String, String>,
 			?classes:Array<AstClass>):Bool {
 		if (owners.exists(unit))
@@ -133,7 +138,7 @@ class ModuleStructures {
 		var name = field.substr(field.lastIndexOf(".") + 1);
 		var structures = state.structures();
 		var canonicalClasses = classes ?? (structures != null ? structures.classes : null);
-		if (canonicalClasses != null) {
+		if (canonicalClasses != null && canonicalClasses != CanonicalModule.EMPTY.classes) {
 			for (classDecl in canonicalClasses)
 				if (classDecl.name == owner) {
 					for (candidate in classDecl.fields)
@@ -160,7 +165,7 @@ class ModuleStructures {
 			for (classDecl in decls.classes)
 				if (classDecl.name == owner) {
 					for (candidate in classDecl.fields)
-						if (candidate.name == name && candidate.initializer != null)
+						if (candidate.name == name && TypedAstTools.hasInitializer(candidate))
 							return true;
 					return false;
 				}
