@@ -99,14 +99,17 @@ class HlArrayBounds {
 	public function endBlock(id:Int):Void {
 		if (beganTry)
 			return;
-		var proved:Array<Int> = [];
+		// Made for the first element: few blocks prove any, and every block of every function comes here.
+		var proved:Null<Array<Int>> = null;
 		for (found in 0...pairIndices.length)
 			if (pairElements[found] == proofs) {
+				if (proved == null)
+					proved = [];
 				proved.push(pairArrays[found]);
 				proved.push(pairIndices[found]);
 				proved.push(pairPresent[found] == proofs ? 1 : 0);
 			}
-		if (proved.length > 0)
+		if (proved != null)
 			exits.set(id, proved);
 	}
 

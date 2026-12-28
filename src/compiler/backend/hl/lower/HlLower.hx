@@ -571,6 +571,7 @@ class HlLower {
 	 */
 	public static function carryRuntimeNatives(byName:Map<String, IrNative>, changed:Array<IrFunction>,
 			?memo:compiler.ir.reuse.IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>):Bool {
+		var accesses = new ValueArrayAccessSymbols();
 		for (fn in changed) {
 			if (compiler.ir.passes.objects.IrTypedDispatch.isDispatcher(fn.kind))
 				if (!byName.exists(HlTypedMethodTables.SLOT_NATIVE)
@@ -581,7 +582,7 @@ class HlLower {
 				return false;
 			var own = memo == null ? null : memo.of(fn);
 			if (own == null) {
-				own = functionNatives(fn);
+				own = functionNatives(fn, accesses);
 				if (memo != null)
 					own = memo.keep(fn, own);
 			}
@@ -656,11 +657,12 @@ class HlLower {
 		if (selected != null)
 			for (name in selected)
 				selectedNames.set(SymbolTable.intern(name), true);
+		var accesses = new ValueArrayAccessSymbols();
 		for (fn in program.functions)
 			if (selected == null || selectedNames.exists(fn.symbol.symbolId())) {
 				var own = memo == null ? null : memo.of(fn);
 				if (own == null) {
-					own = functionNatives(fn);
+					own = functionNatives(fn, accesses);
 					if (memo != null)
 						own = memo.keep(fn, own);
 				}
@@ -670,10 +672,8 @@ class HlLower {
 	}
 
 	/** The runtime natives lowering the rows of `fn` calls, each once, in the order they come; they depend on nothing else. */
-	static function functionNatives(fn:IrFunction):haxe.ds.ReadOnlyArray<IrNative> {
-		var own:Array<IrNative> = [],
-			accesses = new ValueArrayAccessSymbols(),
-			body = fn.encodedBody();
+	static function functionNatives(fn:IrFunction, accesses:ValueArrayAccessSymbols):haxe.ds.ReadOnlyArray<IrNative> {
+		var own:Array<IrNative> = [], body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block), terminator = body.terminatorRow(block);
 			while (row >= 0 && row != terminator) {

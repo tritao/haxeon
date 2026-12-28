@@ -24,7 +24,8 @@ class PreparedEdges {
 			return null;
 		var read:Array<Null<IrEdges>> = [];
 		read.resize(count);
-		Parallel.forEachWith(count, threads, () -> 0, (index, _) -> read[index] = IrEdges.ofTypes(functions[index]));
+		Parallel.forEachWith(count, threads, IrEdges.scratch,
+			(index, scratch) -> read[index] = IrEdges.copyOfTypes(functions[index], scratch));
 		var prepared = new PreparedEdges();
 		for (index in 0...count) {
 			var edges = read[index];

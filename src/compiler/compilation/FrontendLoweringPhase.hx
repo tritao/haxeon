@@ -188,7 +188,7 @@ class FrontendLoweringPhase {
 							var ir = worker.generateFunction(fn);
 							slots[index] = ir;
 							// The walk follows every function of the wave next.
-							edges[index] = compiler.ir.analysis.IrEdges.ofTypes(ir);
+							edges[index] = worker.edgesOf(ir);
 							compiler.types.TypedAst.TypedAstTools.releaseBody(fn);
 						}, 16);
 						for (worker in waveWorkers)
@@ -1080,7 +1080,7 @@ class FrontendLoweringPhase {
 						var ir = worker.generateFunction(wave[index]);
 						generatedIr[index] = ir;
 						generatedReads[index] = worker.takeReads();
-						generatedEdges[index] = compiler.ir.analysis.IrEdges.ofTypes(ir);
+						generatedEdges[index] = worker.edgesOf(ir);
 					}, 16);
 					for (worker in waveWorkers)
 						freeWorkers.push(worker);

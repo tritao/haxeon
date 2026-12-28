@@ -139,6 +139,9 @@ class IrGenerator {
 	/** Per-worker reusable `IrBuilderScratch`, allocated lazily on first function and dropped in `releaseScratch`. */
 	var workerBuilderScratch:Null<IrBuilderScratch> = null;
 
+	/** What `edgesOf` reads functions into. */
+	final edgesScratch = compiler.ir.analysis.IrEdges.scratch();
+
 	/** The lexical loop targets of the function being lowered, innermost last. */
 	final loopContexts:Array<IrLoopContext> = [];
 
@@ -205,6 +208,10 @@ class IrGenerator {
 		clone.recordsReads = recordsReads;
 		return clone;
 	}
+
+	/** What a reachability walk follows of `fn`, a function this generator made, for the walk to keep until it reaches it. */
+	public function edgesOf(fn:IrFunction):compiler.ir.analysis.IrEdges
+		return compiler.ir.analysis.IrEdges.copyOfTypes(fn, edgesScratch);
 
 	/** Releases ephemeral lowering scratch once all functions have been generated; `facts` stay intact. */
 	public function releaseScratch():Void {

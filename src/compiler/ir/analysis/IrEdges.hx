@@ -77,7 +77,10 @@ class IrEdges {
 	/** Past this many edges a repeat is found by a map, not by looking through the list. */
 	static inline final SCANNED = 32;
 
-	final list:Array<Int> = [];
+	final list:Array<Int>;
+
+	/** Whether functions are read into these one after the other (`scratch`), so what reading one takes is used for the next. */
+	final reused:Bool;
 
 	/** The edges of a long list, so that each is listed once (`add`). */
 	var seen:Null<Map<Int, Bool>> = null;
@@ -90,11 +93,14 @@ class IrEdges {
 	inline function get_length():Int
 		return list.length;
 
-	function new() {}
+	function new(list:Array<Int>, reused:Bool = false) {
+		this.list = list;
+		this.reused = reused;
+	}
 
-	/** Edges to read functions into one after the other, for a walk that keeps none. */
+	/** Edges to read functions into one after the other, for a walk that keeps none, or keeps copies (`copyOfTypes`). */
 	public static function scratch():IrEdges
-		return new IrEdges();
+		return new IrEdges([], true);
 
 	public inline function at(index:Int):Int
 		return list[index];
@@ -198,6 +204,10 @@ class IrEdges {
 		edges.addThrows(body);
 		return edges.finished();
 	}
+
+	/** `ofTypes`, read into `scratch` and copied from it, so that making the list leaves no garbage: for many functions' edges kept. */
+	public static function copyOfTypes(fn:IrFunction, scratch:IrEdges):IrEdges
+		return new IrEdges(ofTypes(fn, scratch).list.copy());
 
 	/**
 	 * What a walk follows that reaches a method once a class it is called through has instances (`IrReachabilityWalk`), read into
@@ -367,15 +377,19 @@ class IrEdges {
 
 	static function emptied(into:Null<IrEdges>):IrEdges {
 		if (into == null)
-			return new IrEdges();
+			return new IrEdges([]);
 		into.list.truncate(0);
+		var sites = into.sites;
+		if (sites != null)
+			sites.truncate(0);
 		return into;
 	}
 
-	/** The list alone stays once a function is read. */
+	/** The list alone stays once a function is read, and in a scratch the sites' array. */
 	function finished():IrEdges {
 		seen = null;
-		sites = null;
+		if (!reused)
+			sites = null;
 		return this;
 	}
 
@@ -397,7 +411,7 @@ class IrEdges {
 	}
 
 	public static function read(table:IrFunctionTable, input:QueryStoreReader):IrEdges {
-		var edges = new IrEdges();
+		var edges = new IrEdges([]);
 		for (_ in 0...input.count()) {
 			var kind:IrEdgeKind = input.int();
 			if ((kind:Int) < 0 || (kind:Int) > (Thrown:Int))
