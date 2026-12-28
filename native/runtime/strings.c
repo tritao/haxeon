@@ -576,6 +576,105 @@ HL_PRIM void HL_NAME(__string_buffer_add_sub)( hx_string_buffer *buffer, vstring
 }
 DEFINE_PRIM(_VOID,__string_buffer_add_sub,_ABSTRACT(hx_string_buffer) _STRING _I32 _I32);
 
+/* What JSON writes after the backslash for a byte of a string: 'u' for the \u00xx form, 0 for a byte written as it is. */
+static const vbyte hx_json_escapes[256] = {
+	'u','u','u','u','u','u','u','u','b','t','n','u','f','r','u','u','u','u','u','u','u','u','u','u','u','u','u','u','u','u','u','u',
+	['"'] = '"', ['\\'] = '\\'
+};
+
+/* The first of the `length` bytes at `data` from `at` that JSON escapes in a string, or `length`. Eight bytes at a time: the
+   sums carry into a byte's top bit from the lowest one found on, so a word with none is passed over whole. */
+static int hx_json_plain_end( const vbyte *data, int at, int length ) {
+	const uint64_t ones = 0x0101010101010101ull, tops = 0x8080808080808080ull;
+	for( ; at + 8 <= length; at += 8 ) {
+		uint64_t word;
+		memcpy(&word, data + at, 8);
+		uint64_t quotes = word ^ (ones * '"'), slashes = word ^ (ones * '\\');
+		uint64_t found = ((word - ones * 0x20) & ~word) | ((quotes - ones) & ~quotes) | ((slashes - ones) & ~slashes);
+		if( found & tops ) break;
+	}
+	while( at < length && hx_json_escapes[data[at]] == 0 ) at++;
+	return at;
+}
+
+/* Appends `value` as a JSON string, in quotes; \u00xx has upper-case digits with `upper`. Every byte JSON escapes is a
+   character of its own in UTF-8, so the text between two of them is copied whole. */
+HL_PRIM void HL_NAME(__string_buffer_add_json)( hx_string_buffer *buffer, vstring *value, bool upper ) {
+	const char *digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+	int length = hx_string_units(value);
+	const vbyte *source = hx_string_data(value);
+	int64_t added = 2;
+	for( int at = hx_json_plain_end(source, 0, length); at < length; at = hx_json_plain_end(source, at + 1, length) )
+		added += hx_json_escapes[source[at]] == 'u' ? 5 : 1;
+	if( added + length > 0x7FFFFFFF - buffer->byte_length )
+		hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuf is too large");
+	hx_string_buffer_reserve(buffer, buffer->byte_length + length + (int)added);
+	source = hx_string_data(value);
+	vbyte *output = buffer->data + buffer->byte_length;
+	*output++ = '"';
+	if( added == 2 ) {
+		if( length > 0 ) memcpy(output, source, (size_t)length);
+		output += length;
+	} else {
+		for( int start = 0; start < length; ) {
+			int end = hx_json_plain_end(source, start, length);
+			memcpy(output, source + start, (size_t)(end - start));
+			output += end - start;
+			start = end + 1;
+			if( end == length ) break;
+			vbyte escape = hx_json_escapes[source[end]];
+			*output++ = '\\';
+			*output++ = escape;
+			if( escape == 'u' ) {
+				*output++ = '0';
+				*output++ = '0';
+				*output++ = (vbyte)digits[source[end] >> 4];
+				*output++ = (vbyte)digits[source[end] & 15];
+			}
+		}
+	}
+	*output = '"';
+	buffer->byte_length += length + (int)added;
+	buffer->utf16_length += hx_string_length(value) + (int)added;
+}
+DEFINE_PRIM(_VOID,__string_buffer_add_json,_ABSTRACT(hx_string_buffer) _STRING _BOOL);
+
+/* Appends `length` ASCII characters. */
+static void hx_string_buffer_append_ascii( hx_string_buffer *buffer, const vbyte *text, int length ) {
+	if( length > 0x7FFFFFFF - buffer->byte_length )
+		hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuf is too large");
+	hx_string_buffer_reserve(buffer, buffer->byte_length + length);
+	memcpy(buffer->data + buffer->byte_length, text, (size_t)length);
+	buffer->byte_length += length;
+	buffer->utf16_length += length;
+}
+
+/* Appends an integer's decimal digits, as its text has them. */
+HL_PRIM void HL_NAME(__string_buffer_add_i64)( hx_string_buffer *buffer, int64_t value ) {
+	vbyte digits[20];
+	int position = 20;
+	uint64_t magnitude = value < 0 ? 0u - (uint64_t)value : (uint64_t)value;
+	do {
+		digits[--position] = (vbyte)('0' + magnitude % 10);
+		magnitude /= 10;
+	} while( magnitude != 0 );
+	if( value < 0 ) digits[--position] = (vbyte)'-';
+	hx_string_buffer_append_ascii(buffer, digits + position, 20 - position);
+}
+DEFINE_PRIM(_VOID,__string_buffer_add_i64,_ABSTRACT(hx_string_buffer) _I64);
+
+extern int hl_format_double( uchar *output, double value );
+
+/* Appends a Float as its text has it (__string_from_f64). */
+HL_PRIM void HL_NAME(__string_buffer_add_f64)( hx_string_buffer *buffer, double value ) {
+	uchar text[40];
+	vbyte ascii[40];
+	int length = hl_format_double(text, value);
+	for( int i = 0; i < length; i++ ) ascii[i] = (vbyte)text[i];
+	hx_string_buffer_append_ascii(buffer, ascii, length);
+}
+DEFINE_PRIM(_VOID,__string_buffer_add_f64,_ABSTRACT(hx_string_buffer) _F64);
+
 HL_PRIM int HL_NAME(__string_buffer_length)( hx_string_buffer *buffer ) {
 	return buffer->utf16_length;
 }
@@ -621,8 +720,6 @@ HL_PRIM vstring *HL_NAME(__string_concat8)( vstring *s0, vstring *s1, vstring *s
 	return hx_string_concat_many(parts, 8);
 }
 DEFINE_PRIM(_STRING,__string_concat8,_STRING _STRING _STRING _STRING _STRING _STRING _STRING _STRING);
-
-extern int hl_format_double( uchar *output, double value );
 
 /* Formats a Float like Std.string, without boxing it. */
 HL_PRIM vstring *HL_NAME(__string_from_f64)( double value ) {

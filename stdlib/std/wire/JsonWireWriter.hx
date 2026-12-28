@@ -2,8 +2,6 @@ package std.wire;
 
 import std.bytes.Bytes;
 import std.encoding.Base64;
-import std.text.Format;
-import std.text.TextCursor;
 
 private enum abstract JsonWireContainer(Int) {
 	var ArrayValues;
@@ -117,30 +115,7 @@ class JsonWireWriter {
 		if (value == null)
 			throw Exception("JSON wire string cannot be null; writeNil instead");
 		beginValue(true);
-		output.append('"');
-		// Every escaped character is ASCII: the runs between them are appended whole.
-		var cursor = TextCursor(value), start = cursor.index();
-		while (!cursor.atEnd()) {
-			var at = cursor.index(),
-				code = cursor.advance(),
-				escaped:Null<String> = switch code {
-					case 34: '\\"';
-					case 92: '\\\\';
-					case 8: '\\b';
-					case 9: '\\t';
-					case 10: '\\n';
-					case 12: '\\f';
-					case 13: '\\r';
-					default: code < 32 ? '\\u00' + Format.hex(code, 2) : null;
-				};
-			if (escaped == null)
-				continue;
-			output.append(value.slice(start, at));
-			output.append(escaped);
-			start = cursor.index();
-		}
-		output.append(value.slice(start));
-		output.append('"');
+		output.appendJson(value, false);
 		endValue();
 	}
 

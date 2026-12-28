@@ -1,0 +1,9 @@
+version = 1
+entry = "Main"
+sourceRoots = ["."]
+target = "host"
+outputDir = "build"
+compat = ["haxe"]
+
+[package]
+name = "json-bench"

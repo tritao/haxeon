@@ -160,7 +160,7 @@ private class JsonWriter {
 				value = frame.items[frame.position++];
 			else {
 				var field = fields.fieldAt(frame.position++);
-				quote(field.name);
+				output.appendJson(field.name, false);
 				output.append(indent.isEmpty() ? ":" : ": ");
 				value = field.value;
 			}
@@ -175,16 +175,21 @@ private class JsonWriter {
 			case Bool(value):
 				output.append(value ? "true" : "false");
 			case Integer(value):
-				output.append('$value');
+				output.appendInteger(value);
 			case Number(value):
 				if (!value.isFinite())
 					throw Exception('$value is not a number JSON can write');
+				// Only a whole number's text can have neither a fraction nor an exponent.
+				if (value.floor() != value) {
+					output.appendNumber(value);
+					return;
+				}
 				var text = '$value';
 				output.append(text);
 				if (text.find(".") == null && text.find("e") == null && text.find("E") == null)
 					output.append(".0");
 			case Text(value):
-				quote(value);
+				output.appendJson(value, false);
 			case List(_):
 				output.append("[]");
 			case Object(_):
@@ -199,46 +204,6 @@ private class JsonWriter {
 		for (_ in 0...depth)
 			output.append(indent);
 	}
-
-	function quote(text:String):Void {
-		output.appendChar('"'.code);
-		var cursor = std.text.TextCursor(text);
-		var runStart = cursor.index();
-		var escaped = false;
-		while (!cursor.atEnd()) {
-			var before = cursor.index();
-			var code = cursor.advance();
-			if (code >= 0x20 && code != '"'.code && code != "\\".code) continue;
-			escaped = true;
-			if (before != runStart) output.append(text.slice(runStart, before));
-			if (code == '"'.code)
-				output.append('\\"');
-			else if (code == "\\".code)
-				output.append("\\\\");
-			else if (code == "\n".code)
-				output.append("\\n");
-			else if (code == "\r".code)
-				output.append("\\r");
-			else if (code == "\t".code)
-				output.append("\\t");
-			else if (code == 8)
-				output.append("\\b");
-			else if (code == 12)
-				output.append("\\f");
-			else {
-				output.append("\\u00");
-				output.appendChar(hexDigit(code >> 4));
-				output.appendChar(hexDigit(code & 15));
-			}
-			runStart = cursor.index();
-		}
-		if (!escaped) output.append(text);
-		else if (runStart != cursor.index()) output.append(cursor.sliceFrom(runStart));
-		output.appendChar('"'.code);
-	}
-
-	static function hexDigit(value:Int):Int
-		return value < 10 ? "0".code + value : "a".code + value - 10;
 }
 
 /** An array or object being written, and how many of its items are written. */

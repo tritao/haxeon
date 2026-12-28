@@ -2,6 +2,8 @@
 
 package haxe.format;
 
+import std.text.StringBuilder;
+
 #if !wasm
 @:hlNative("haxeon_runtime", "__json_value_kind")
 internal extern function jsonValueKind(value:Dynamic):Int;
@@ -37,7 +39,7 @@ class JsonPrinter {
 		return printer.output.toString();
 	}
 
-	final output = new StringBuf();
+	final output = new StringBuilder();
 	/** The arrays and objects being written, by identity: a value met again inside itself is a cycle. */
 	final active = new haxe.ds.ObjectMap<Dynamic, Bool>();
 	final replacer:Null<(key:Dynamic, value:Dynamic) -> Dynamic>;
@@ -53,20 +55,20 @@ class JsonPrinter {
 		var value = replacer == null ? original : replacer(key, original);
 		switch jsonValueKind(value) {
 			case 0:
-				output.add("null");
+				output.append("null");
 			case 1:
-				quote(cast(value, String));
+				output.appendJson(cast(value, String), true);
 			case 2:
-				output.add(cast(value, Bool) ? "true" : "false");
+				output.append(cast(value, Bool) ? "true" : "false");
 			case 3:
-				output.add(Std.string(value));
+				output.append(Std.string(value));
 			case 4:
 				var number = cast(value, Float);
 				#if wasm
-				output.add(number == number && number != 1.0 / 0.0
+				output.append(number == number && number != 1.0 / 0.0
 					&& number != -1.0 / 0.0 ? Std.string(number) : "null");
 				#else
-				output.add(Math.isFinite(number) ? Std.string(number) : "null");
+				output.append(Math.isFinite(number) ? Std.string(number) : "null");
 				#end
 			case 5:
 				writeArray(value);
@@ -79,7 +81,7 @@ class JsonPrinter {
 
 	function writeArray(value:Dynamic):Void {
 		enter(value);
-		output.add("[");
+		output.append("[");
 		depth++;
 		#if wasm
 		var length = cast(value, Array<Dynamic>).length;
@@ -88,35 +90,35 @@ class JsonPrinter {
 		#end
 		for (index in 0...length) {
 			if (index > 0)
-				output.add(",");
+				output.append(",");
 			line();
 			write(index, jsonArrayGet(value, index));
 		}
 		depth--;
 		if (length > 0)
 			line();
-		output.add("]");
+		output.append("]");
 		active.remove(value);
 	}
 
 	function writeObject(value:Dynamic):Void {
 		enter(value);
 		var fields = Reflect.fields(value);
-		output.add("{");
+		output.append("{");
 		depth++;
 		for (index in 0...fields.length) {
 			if (index > 0)
-				output.add(",");
+				output.append(",");
 			line();
 			var field = fields[index];
-			quote(field);
-			output.add(indent.length == 0 ? ":" : ": ");
+			output.appendJson(field, true);
+			output.append(indent.length == 0 ? ":" : ": ");
 			write(field, Reflect.field(value, field));
 		}
 		depth--;
 		if (fields.length > 0)
 			line();
-		output.add("}");
+		output.append("}");
 		active.remove(value);
 	}
 
@@ -129,33 +131,8 @@ class JsonPrinter {
 	function line():Void {
 		if (indent.length == 0)
 			return;
-		output.add("\n");
+		output.append("\n");
 		for (_ in 0...depth)
-			output.add(indent);
-	}
-
-	function quote(value:String):Void {
-		output.add('"');
-		var start = 0;
-		for (index in 0...value.length) {
-			var code = value.charCodeAt(index),
-				escaped:Null<String> = switch code {
-					case 34: '\\"';
-					case 92: '\\\\';
-					case 8: '\\b';
-					case 9: '\\t';
-					case 10: '\\n';
-					case 12: '\\f';
-					case 13: '\\r';
-					default: code < 32 ? '\\u00' + StringTools.hex(code, 2) : null;
-				};
-			if (escaped == null)
-				continue;
-			output.addSub(value, start, index - start);
-			output.add(escaped);
-			start = index + 1;
-		}
-		output.addSub(value, start, value.length - start);
-		output.add('"');
+			output.append(indent);
 	}
 }

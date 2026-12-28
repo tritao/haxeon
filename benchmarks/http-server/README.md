@@ -61,7 +61,7 @@ and Python, and the `upload` and `file` tables, are from an earlier 3-round run 
 neither transfer (10 rounds, before and after interleaved).
 
 The `json` rows of `haxeon-aot` and `haxeon-jit` are from before [a header stopped costing a native call](#json-before-and-after),
-which made them about a fifth and a third faster.
+which made them about a fifth and a third faster, and from before [the encoder's change](#json-the-encoder-before-and-after).
 
 ### `plaintext`: 256 keep-alive connections
 
@@ -219,8 +219,28 @@ costs far more than comparing three header names. What changed:
    server had its own loop for that, over a copy of the query; it now calls this, so `json`'s "after" includes it.
 3. **`query` is made when asked for**, like `headers`.
 
-What `json` still costs beyond `plaintext` is mostly `std.json`'s encoder, about 0.4 µs a request, and its garbage. AOT is at
+What `json` still cost beyond `plaintext` was mostly `std.json`'s encoder, about 0.4 µs a request, and its garbage. AOT was at
 about 85% of C; the aim of 215,000 a second was not reached.
+
+## `json`: the encoder, before and after
+
+`std.json` now escapes texts and formats numbers in the buffer they go to ([the encoder alone](../json/README.md): the benchmark's
+record takes 145 ns instead of 322 ahead of time, 149 instead of 508 on the JIT). The servers built before that and before the
+runtime's natives told the collector of their stores, interleaved with those after; medians of 8 rounds of `--seconds 1 --warmup 0.5`,
+load average 10 from other work:
+
+| | req/s | min-max | of C | p50 ms | p99 ms | CPU µs/req |
+|---|---:|---:|---:|---:|---:|---:|
+| C | 226,155 | 166,945-241,556 | 100% | 1.04 | 3.15 | 4.29 |
+| AOT, before | 174,775 | 147,704-204,699 | 77% | 1.34 | 4.66 | 5.41 |
+| AOT, after | 196,624 | 157,249-203,591 | 87% | 1.23 | 4.26 | 4.89 |
+| JIT, before | 174,478 | 160,580-180,615 | 77% | 1.36 | 4.38 | 5.43 |
+| JIT, after | 181,056 | 154,542-194,929 | 80% | 1.29 | 4.50 | 5.25 |
+
+The machine was too busy for the exact size of the gain. Comparing each round with its neighbour, the median CPU time a request fell
+by 9% (AOT) and 6% (JIT); the least of any round went from 4.89 to 4.69 µs and from 5.26 to 4.93. AOT's fastest round was no faster
+than before. Eight more rounds at a load of 13, where C itself ranged from 97,000 to 214,000 a second, had AOT 6% and the JIT 2% lower
+in CPU time, and the JIT's throughput 2% lower round by round.
 
 ## Several cores
 

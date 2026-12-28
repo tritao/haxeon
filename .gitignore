@@ -13,3 +13,6 @@ docs/guides/examples/**/build/
 
 # Python's bytecode caches beside the scripts.
 __pycache__/
+
+# The JSON benchmark, a project of its own.
+/benchmarks/json/build/
