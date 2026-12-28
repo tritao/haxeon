@@ -5,6 +5,9 @@ import runtime.memory.RawPtr;
 #end
 import std.bytes.Bytes;
 import std.bytes.BytesView;
+#if !wasm
+import std.bytes.BytesView.nativeHeld;
+#end
 import std.memory.ArenaList;
 import std.memory.ArenaList.ArenaListView;
 
@@ -27,10 +30,6 @@ internal extern function nativeDiscard(chunk:Bytes):Void;
 
 @:hlNative("haxeon_runtime", "__arena_release") @:noGc
 internal extern function nativeRelease(chunk:Bytes):Void;
-
-/** Where `chunk`'s memory is while it has its first `end` bytes; null once it was given back. Every backend writes it in place. */
-@:hlNative("haxeon_runtime", "__bytes_held") @:noGc
-internal extern function nativeHeld(chunk:Bytes, end:Int):RawPtr<UInt8>;
 #end
 
 /**
@@ -493,8 +492,14 @@ abstract ArenaSlice<T>(ArenaSliceView) {
 	#end
 
 	/** Sets every byte of every value to zero: each number zero, each Bool false. */
-	@:noGc public function clear():Void
+	@:noGc public function clear():Void {
+		if (this.length == 0)
+			return;
+		#if !wasm
+		_ = first();
+		#end
 		this.chunk.fill(this.offset, this.length * Bytes.sizeOf<T>(), 0);
+	}
 
 	/** The `length` values from `start`, as a slice of the same memory. */
 	@:noGc public inline function slice(start:Int, length:Int):ArenaSlice<T> {
@@ -514,6 +519,9 @@ abstract ArenaSlice<T>(ArenaSliceView) {
 	@:noGc public inline function setStruct<V:Portable>(position:Int, value:V):Void {
 		if (position < 0 || position > this.length * Bytes.sizeOf<T>() - Bytes.sizeOf<V>())
 			outsideView();
+		#if !wasm
+		_ = first();
+		#end
 		this.chunk.setStruct<V>(this.offset + position, value);
 	}
 
@@ -521,6 +529,10 @@ abstract ArenaSlice<T>(ArenaSliceView) {
 	@:noGc public inline function setBytes(position:Int, source:BytesView):Void {
 		if (position < 0 || position > this.length * Bytes.sizeOf<T>() - source.length)
 			outsideView();
+		#if !wasm
+		if (source.length > 0)
+			_ = first();
+		#end
 		source.copyTo(0, this.chunk, this.offset + position, source.length);
 	}
 }

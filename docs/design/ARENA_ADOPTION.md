@@ -170,7 +170,9 @@ once that the chunk still reaches the slice's end (`__bytes_held`); the value is
 
 It also closes a hole. The optimizer takes `__bytes_length` of one `Bytes` to never change, so in a release build a read, a `dispose()` in another function and
 a second read gave 0 instead of throwing. The runtime's own check kept it inside memory. `__bytes_held` is asked at every access, and
-`std-memory-arena` tests this. **Still open:** `asView()` and a mapped file's view read through `Bytes`, and may give 0 there in the same way.
+`std-memory-arena` tests this. `BytesView`, which `asView()` and a mapped file's `view()` give, asks it at every read too (`BytesView.at`), and so does what
+reads through one, as `StringView` does; `std-memory-arena` and `std-mapped-file` test it. On 64 KiB of plain `Bytes`, ns for each read, before and after:
+`get` 0.39 and 0.39 ahead of time, 1.50 and 1.98 on the JIT; `getInt32` 0.53 and 0.60, 3.41 and 3.59.
 
 65,536 elements, 2,000 rounds, pinned to one CPU, median of five, ns for each element:
 
@@ -206,9 +208,7 @@ file out as it is made, which came later, removed both.
 
 ## Next
 
-1. **Late reads of other views.** Make `__bytes_length` a read that a call may change, as an array's size is, so that `BytesView` throws where
-   `ArenaSlice` does. This changes generated code everywhere `Bytes` are read in a loop with calls, so measure it.
-2. **A view as cheap as an array on the JIT.** What is left there is the test that the chunk is held, asked again for each element.
+1. **A view as cheap as an array on the JIT.** What is left there is the test that the chunk is held, asked again for each element.
 
 ### Phase 2: syntax and typed bodies in arenas
 

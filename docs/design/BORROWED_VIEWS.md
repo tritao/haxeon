@@ -177,8 +177,9 @@ the type argument, so `ArenaSlice<Vertex>` is a view whatever `Vertex` is.
 - **Reflection and native code** see the struct's fields.
 
 None of these is memory-unsafe for the types marked so far. A `BytesView` and an `ArenaSlice` read through a `Bytes` object, which keeps
-what owns the memory alive, and which whoever ends the memory leaves empty: a file's `dispose()`, an arena's `trim()` and `dispose()`. A
-read after that fails that object's own bounds check, so it costs no check of a live read, and throws. At worst an arena view reads what
+what owns the memory alive, and which whoever ends the memory leaves empty: a file's `dispose()`, an arena's `trim()` and `dispose()`. Each
+read asks whether that object still has the view's bytes (`__bytes_held`), as the optimizer takes the length of one `Bytes` never to change, and
+throws once it has not. At worst an arena view reads what
 the arena holds there now. On Wasm, where all of this is the collector's memory, a late read finds what was there. A `Span` checks its
 bounds against its array.
 

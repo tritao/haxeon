@@ -258,6 +258,90 @@ function readsAround(arena:Arena, end:Arena->Void):Int {
 	return before + ints.get(1);
 }
 
+/** `readsAround` through the `BytesView` of the values: in an optimized build its second read gave 0. */
+function viewReadAround(arena:Arena):Int {
+	var ints = arena.alloc<Int>(20000);
+	ints.set(1, 7);
+	var view = ints.asView(), before = view.getInt32(4);
+	finish(arena);
+	return before + view.getInt32(4);
+}
+
+/** `viewReadAround` with a read of each kind. */
+function viewReadsAround(arena:Arena, kind:Int, end:Arena->Void):Int {
+	var ints = arena.alloc<Int>(20000);
+	ints.set(1, 7);
+	var view = ints.asView();
+	switch kind {
+		case 0:
+			var before = view.get(4);
+			end(arena);
+			return before + view.get(4);
+		case 1:
+			var before = view.getInt32(4);
+			end(arena);
+			return before + view.getInt32(4);
+		case 2:
+			var before = view.getUInt16(4) + view.getInt16(4);
+			end(arena);
+			return before + view.getUInt16(4) + view.getInt16(4);
+		case 3:
+			var before = view.getInt64(0);
+			end(arena);
+			return (before + view.getInt64(0)).low;
+		case 4:
+			var before = view.getFloat32(4);
+			end(arena);
+			return before + view.getFloat32(4) > 0 ? 1 : 0;
+		case 5:
+			var before = view.getFloat64(0);
+			end(arena);
+			return before + view.getFloat64(0) > 0 ? 1 : 0;
+		case 6:
+			var before = view.getStruct<Int>(4);
+			end(arena);
+			return before + view.getStruct<Int>(4);
+		case 7:
+			var before = view.toBytes().length;
+			end(arena);
+			return before + view.toBytes().length;
+		case 8:
+			var before = view.getString(4, 1).length;
+			end(arena);
+			return before + view.getString(4, 1).length;
+		default:
+			var target = Bytes.alloc(8);
+			view.copyTo(0, target, 0, 8);
+			end(arena);
+			view.copyTo(0, target, 0, 8);
+			return target.get(4);
+	}
+}
+
+/** `readsAround` with writes that do not go through `ArenaSlice.set`. */
+function writesAround(arena:Arena, kind:Int, end:Arena->Void):Void {
+	var ints = arena.alloc<Int>(20000);
+	switch kind {
+		case 0:
+			ints.setStruct(4, 7);
+			end(arena);
+			ints.setStruct(4, 8);
+		case 1:
+			ints.setStruct(8, 7.0);
+			end(arena);
+			ints.setStruct(8, 8.0);
+		case 2:
+			var source = Bytes.alloc(8);
+			ints.setBytes(0, source.view());
+			end(arena);
+			ints.setBytes(0, source.view());
+		default:
+			ints.clear();
+			end(arena);
+			ints.clear();
+	}
+}
+
 /** A disposed arena throws on use; disposing again does nothing; a view of one throws too. */
 function disposal():Int {
 	var arena = new Arena(64);
@@ -278,6 +362,16 @@ function disposal():Int {
 		return 53;
 	if (!throws(() -> _ = readsAround(new Arena(64), finish)) || !throws(() -> _ = readsAround(new Arena(64), regrown)))
 		return 55;
+	if (!throws(() -> _ = viewReadAround(new Arena(64))))
+		return 56;
+	for (kind in 0...10)
+		if (!throws(() -> _ = viewReadsAround(new Arena(64), kind, finish))
+			|| !throws(() -> _ = viewReadsAround(new Arena(64), kind, regrown)))
+			return 100 + kind;
+	for (kind in 0...4)
+		if (!throws(() -> writesAround(new Arena(64), kind, finish))
+			|| !throws(() -> writesAround(new Arena(64), kind, regrown)))
+			return 110 + kind;
 	#end
 	var scopedUsed = 0;
 	{

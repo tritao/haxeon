@@ -1,6 +1,18 @@
 package std.bytes;
 
+#if !wasm
+import runtime.memory.RawPtr;
+#end
 import std.bytes.BytesBounds.outsideBounds;
+
+#if !wasm
+/**
+ * Where the memory of `bytes` is while it has its first `end` bytes; null once it was given back. Every backend writes it in place,
+ * and it is asked each time, where the optimizer takes the length of one `Bytes` to stay as it is.
+ */
+@:hlNative("haxeon_runtime", "__bytes_held") @:noGc
+internal extern function nativeHeld(bytes:Bytes, end:Int):RawPtr<UInt8>;
+#end
 
 /**
  * `length` bytes of memory another value owns, read where they lie: part of `Bytes` (`bytes.view()`), a mapped file
@@ -15,7 +27,7 @@ import std.bytes.BytesBounds.outsideBounds;
  */
 @:borrowedView
 struct BytesView {
-	/** What the bytes are read through. Whoever ends their memory leaves it empty, so its own bounds check fails after that. */
+	/** What the bytes are read through. Whoever ends their memory leaves it empty, which each read asks (`at`). */
 	internal final bytes:Bytes;
 
 	/** Where in `bytes` the view starts. */
@@ -88,7 +100,7 @@ struct BytesView {
 
 	/** The `count` bytes from `position`, as a view of the same memory. */
 	@:noGc public inline function slice(position:Int, count:Int):BytesView
-		return BytesView(bytes, at(position, count), count);
+		return BytesView(bytes, within(position, count), count);
 
 	/** Copies `count` bytes from `position` to `targetPosition` of `target`. */
 	@:noGc public inline function copyTo(position:Int, target:Bytes, targetPosition:Int, count:Int):Void
@@ -96,10 +108,23 @@ struct BytesView {
 
 	/** A copy of the bytes, which may be kept. */
 	public inline function toBytes():Bytes
-		return bytes.sub(offset, length);
+		return bytes.sub(at(0, length), length);
+
+	/**
+	 * Where in `bytes` the `count` bytes to read from `position` of the view start. Throws when they are not all inside it, and when
+	 * their memory was given back since the view was made: asked at each read, as any call may give it back.
+	 */
+	@:noGc inline function at(position:Int, count:Int):Int {
+		var start = within(position, count);
+		#if !wasm
+		if (count > 0 && nativeHeld(bytes, offset + length).isNull())
+			outsideBounds();
+		#end
+		return start;
+	}
 
 	/** Where in `bytes` the `count` bytes from `position` of the view start; throws when they are not all inside it. */
-	@:noGc inline function at(position:Int, count:Int):Int {
+	@:noGc inline function within(position:Int, count:Int):Int {
 		if (position < 0 || count < 0 || position > length - count)
 			outsideBounds();
 		return offset + position;

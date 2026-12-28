@@ -99,6 +99,16 @@ function eviction(file:MappedFile, expected:Bytes):Int {
 function finish(file:MappedFile):Void
 	file.dispose();
 
+/**
+ * Two reads of one view with the file's end between them, out of sight: what the first found of the mapping does not hold for the
+ * second, in an optimized build too.
+ */
+function readsAround(file:MappedFile):Int {
+	var view = file.view(100, 8), before = view.getInt32(0);
+	finish(file);
+	return before + view.getInt32(0);
+}
+
 /** After `dispose` views throw; `Bytes` the file gave out stay readable. */
 function disposal(path:Path, expected:Bytes):Int {
 	var file = open(path);
@@ -119,6 +129,8 @@ function disposal(path:Path, expected:Bytes):Int {
 	}
 	if (!threw)
 		return 23;
+	if (!throws(() -> _ = readsAround(open(path))))
+		return 26;
 	#end
 	if (file.length != expected.length)
 		return 23;
