@@ -1,0 +1,4 @@
+panel in theme
+disposed background
+disposed layer
+disposed theme

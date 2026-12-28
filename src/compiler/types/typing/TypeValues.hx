@@ -52,6 +52,16 @@ class TypeValues {
 	public static function isTypeValueKind(name:String):Bool
 		return name == StdlibNames.CLASS || name == StdlibNames.ENUM || name == StdlibNames.TYPE_VALUE;
 
+	/**
+	 * Whether `type` is the runtime's type descriptor, which every type value holds. It is the one class that is `Equatable` and
+	 * `Hashable`: a declaration has one descriptor, so its identity is the declaration's, and its name, which never changes, hashes it.
+	 */
+	public static function isDescriptor(type:CompilerType):Bool
+		return switch type {
+			case TInstance(NominalKind.Class, name, _): name == DeclarationId.TYPE_DESCRIPTOR;
+			default: false;
+		};
+
 	/** `TypeValue<type>`: an abstract over the runtime's type descriptor, whatever the type. */
 	public static function typeValueType(type:CompilerType):CompilerType
 		return TAbstract(DeclarationId.of(StdlibNames.TYPE_VALUE), [type],

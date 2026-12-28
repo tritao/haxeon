@@ -89,8 +89,8 @@ class DeclaredConformance {
 				&& supportsEquality(session, representation);
 			case TNullable(element): supportsEquality(session, element);
 			case TArray(element): supportsEquality(session, element);
-			case TInstance(NominalKind.Class, _, _): session.relations.isStruct(type)
-				&& hasId(session, type, DeclarationId.EQUATABLE);
+			case TInstance(NominalKind.Class, _, _): TypeValues.isDescriptor(type)
+				|| session.relations.isStruct(type) && hasId(session, type, DeclarationId.EQUATABLE);
 			case TInstance(NominalKind.Enum, _, _), TTypeParameter(_, _): hasId(session, type, DeclarationId.EQUATABLE);
 			default: false;
 		};
@@ -128,8 +128,8 @@ class DeclaredConformance {
 			case TAbstract(name, _, representation): !session.declarations.declaresEqualityOperatorById(name)
 				&& supportsHash(session, representation);
 			case TNullable(element): supportsHash(session, element);
-			case TInstance(NominalKind.Class, _, _): session.relations.isStruct(type)
-				&& hasId(session, type, DeclarationId.HASHABLE);
+			case TInstance(NominalKind.Class, _, _): TypeValues.isDescriptor(type)
+				|| session.relations.isStruct(type) && hasId(session, type, DeclarationId.HASHABLE);
 			case TInstance(NominalKind.Enum, _, _), TTypeParameter(_, _): hasId(session, type, DeclarationId.HASHABLE);
 			default: false;
 		};

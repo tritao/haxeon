@@ -221,6 +221,32 @@ missing quantity
   A cast or downcast of a borrowed handle is borrowed too. Handing on a disposable field of a local (`return part.shape;`,
   `Result(part.shape)`) hands on what the local owns, so `part` is not flagged. If the field is `@:borrowed`, `part`
   still has to be disposed.
+- **`undisposed-field`**: reports a stored instance field of a `std.Disposable` class that holds a `Disposable`, or a
+  `Null`, `Array` or `Map` of one, and that the class's own `dispose()` never mentions. It catches the field added to such
+  a class without a line in `dispose()`: without the call of `releaseLayers()`, `layers` is reported here.
+
+  ```haxe
+  class Panel implements Disposable {
+  	final background = Texture("background");
+  	final layers:Array<Texture> = [];
+  	@:borrowed final theme:Texture; // the application disposes of it
+  	// ...
+  	public function dispose():Void {
+  		background.dispose();
+  		releaseLayers();
+  	}
+
+  	function releaseLayers():Void
+  		for (layer in layers)
+  			layer.dispose();
+  }
+  ```
+
+  Any mention counts: a call, an argument, a loop, an assignment. `dispose()` also mentions what the methods and
+  property accessors it uses on `this` or `super` mention. The rule does not check that the mention disposes of the
+  value. A field that another owner disposes of, such as a reference back to a parent, is marked `@:borrowed`
+  (`@:unowned` and `@:weak` are accepted too), also where a constructor declares it (`new(@:borrowed final theme:Texture)`).
+  Classes that are not `Disposable`, are abstract or extern, or have no `dispose()` of their own are not checked.
 - **`mutex-defer-release`**: type-aware rule that reports zero-argument `<receiver>.acquire()` calls on
   `std.thread.Mutex` instance receivers with no matching `<receiver>.release()` call in the same function or lambda
   body (including inside `defer`). Calls on `std.thread.Semaphore`, custom classes, or static `Foo.acquire()` helpers

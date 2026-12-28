@@ -472,7 +472,8 @@ class TypeRelations {
 		if (valueCapability)
 			switch actual {
 				case TInstance(NominalKind.Class, _, _) if (!isStruct(actual)):
-					return false;
+					// A type value (`Class<T>`, `Enum<T>`, `TypeValue<T>`) conforms through the descriptor it holds.
+					return !ordered && compiler.types.typing.TypeValues.isDescriptor(actual);
 				case TInstance(NominalKind.Interface, _, _):
 					// An interface that extends Equatable compares its values through their dynamic type (equality
 					// through an interface); none hashes, since hashing has no such dispatch.

@@ -19,7 +19,8 @@ Even in a mixed enum, `shape == Dot` tests a case without arguments and needs no
 `enum Shape implements Equatable { Dot; Circle(r:Int); }` makes `Circle(1) == Circle(1)` true. `Type.enumEq` is a
 separate comparison: it compares the case and its arguments recursively, even when the enum declares its own `equals`.
 
-Classes cannot conform to `Equatable` or `Hashable`; use a struct for value equality. Class references
+Classes cannot conform to `Equatable` or `Hashable`; use a struct for value equality. Types held as values (`Class<T>`,
+`Enum<T>`, `TypeValue<T>`) conform to both: two are equal when they are the same declaration. Class references
 always compare by identity, and so do interface references, unless the interface extends `Equatable`. Only structs and
 enums implement such an interface, and two of its values are equal when they are of one dynamic type and that type's
 `==` holds; a struct field or array element of the interface type compares the same way in synthesized equality.

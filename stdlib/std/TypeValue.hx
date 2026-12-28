@@ -3,7 +3,9 @@ package std;
 /**
  * A type as a value: any type a value can be tested against at run time (docs/design/TYPE_VALUES.md). `Int`, `Float`, `Bool`,
  * `Int64`, `Bytes` and `Array` written where a value goes are `TypeValue`s, and a `Class<T>` or `Enum<T>` converts to one.
- * `T` is the type, known only to the typer: every `TypeValue<T>` of one type is its one runtime descriptor.
+ * `T` is the type, known only to the typer: every `TypeValue<T>` of one type is its one runtime descriptor. So type values are
+ * `Equatable` and `Hashable`, and can be the keys of a `Map` or `HashMap`: two are equal when they are one declaration, whatever
+ * its type arguments.
  */
 abstract TypeValue<T>(runtime.TypeDescriptor) {
 	/** The type's path: `Int`, `Child`, `haxe.ds.StringMap`. */

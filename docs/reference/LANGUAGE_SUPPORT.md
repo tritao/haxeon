@@ -194,8 +194,8 @@ The current subset includes:
   declared method must be declared too. It is a declaration, never inferred from a body; Haxe ignores the metadata, so
   the same source builds there with a `return` placeholder after the call (which Haxeon accepts).
 - `@:borrowed` on a method, property, field, local or local function says that another owner disposes of the `std.Disposable` it gives. It
-  changes nothing at run time: the lint rule [`unclosed-disposable`](../learn/linting.md#opt-in-typed-and-workspace-policy-rules)
-  reads it. It takes no arguments (`E1024`).
+  changes nothing at run time: the lint rules [`unclosed-disposable` and `undisposed-field`](../learn/linting.md#opt-in-typed-and-workspace-policy-rules)
+  read it. It takes no arguments (`E1024`).
 - `try`/`catch` binding `Dynamic`, `Int`, `Float`, `Bool`, `String`, a class, an interface or an enum
   (`catch (e:haxe.io.Error)`); a clause catches the values of its type and lets the others reach the next clause. A bare
   `catch (e)` catches `Exception`, as in Haxe 4.2. In `Strict` code a catch of `Dynamic` warns (`W1011`, `catch-dynamic`), and
@@ -465,7 +465,11 @@ The current subset includes:
 - A class or enum name can be a value: `var c:Class<Child> = Child;`, `var e:Enum<Color> = Color;`.
   Both convert to `TypeValue<T>`, which also represents types such as `Int`. A held type has a `name` and
   tests values with `isInstance(value)`. A `TypeValue<T>` or `Class<T>` also has `downcast(value):Null<T>`;
-  `c.isExactInstance(value)` excludes subclasses.
+  `c.isExactInstance(value)` excludes subclasses. Held types are `Equatable` and `Hashable`, so they can be the keys of a
+  `Map` or `HashMap` (`Map<TypeValue<Dynamic>, String>`) and fields of a `Hashable` struct. Two are equal when they are the
+  same declaration, whatever its type arguments: `Box<Int>` and `Box<String>` have the one held type `Box`. A type
+  parameter is not a value, so a map from types to values takes the type as an argument:
+  `function get<T>(type:Class<T>):Null<T>` is called as `extensions.get(Audio)`.
 - `Type.getClass`, `Type.getEnum` and `Type.typeof` inspect a value at run time. `Type.resolveClass` and
   `Type.resolveEnum` look up a path among the program's declarations and standard library declarations
   retained for lookup, returning null if absent. `Type.getClassName`, `getSuperClass`, `getInstanceFields`,

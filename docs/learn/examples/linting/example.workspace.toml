@@ -12,6 +12,10 @@ name = "inspector"
 path = "borrowed/haxeon.toml"
 name = "borrowed"
 
+[[projects]]
+path = "owned/haxeon.toml"
+name = "owned"
+
 [defaults]
 nullSafety = "strict"
 warningsAsErrors = true

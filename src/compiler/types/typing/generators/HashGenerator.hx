@@ -19,6 +19,7 @@ import compiler.types.typing.HelperNames;
 import compiler.types.typing.HelperRequests.EqualityRequest;
 import compiler.types.typing.HelperRequests.HelperRequest;
 import compiler.types.typing.HelperRequests;
+import compiler.types.typing.TypeValues;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.calls.VoidArguments;
 import compiler.types.typing.enums.EnumConformanceMethods;
@@ -110,6 +111,9 @@ class HashGenerator {
 				b.pushStmt(b.emitReturnId(stringHash(b, valueId, span), span));
 			case TKeyPath(_, _, _):
 				b.pushStmt(b.emitReturnId(stringHash(b, b.emitField(valueId, "$key", TString, span), span), span));
+			case _ if (TypeValues.isDescriptor(type)):
+				// Equal type values are one descriptor, so its name hashes it: no backend gives an object's address as a hash.
+				b.pushStmt(b.emitReturnId(stringHash(b, b.emitField(valueId, "name", TString, span), span), span));
 			case TAbstract(_, _, representation):
 				var castId = b.emitCastId(valueId, representation, span);
 				request(session, representation, req.span);

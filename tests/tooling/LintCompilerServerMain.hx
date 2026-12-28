@@ -31,6 +31,7 @@ class LintCompilerServerMain {
 		"no-typedef-mutation",
 		"discarded-result",
 		"unclosed-disposable",
+		"undisposed-field",
 		"mutex-defer-release"
 	];
 
@@ -102,6 +103,7 @@ class LintCompilerServerMain {
 			'	return Ok(1);',
 			'',
 			'class Res implements std.Disposable {',
+			'	var kept:Null<Res> = null;',
 			'	public function new() {}',
 			'	public function dispose():Void {}',
 			'}',
@@ -188,6 +190,7 @@ class LintCompilerServerMain {
 			'	return Ok(1);',
 			'',
 			'class Res implements std.Disposable {',
+			'	var kept:Null<Res> = null;',
 			'	public function new() {}',
 			'	public function dispose():Void {}',
 			'}',

@@ -362,7 +362,7 @@ is an error, as are `layering`, `split-packages`, `no-compat`, `manifest-policy`
 `[lint.allow]` lists their exceptions (`[lint.allowUnusedDependencies]` for `unused-dependencies`, `[lint.allowUndeclaredDependencies]` for `undeclared-dependencies`). `haxeon fmt` formats these files.
 
 A typed rule that checks whole projects (`unbound-local`, `module-namespace`, `throw-non-exception`, `integer-text`,
-`no-typedef-mutation`, `discarded-result`, `unclosed-disposable`, `mutex-defer-release`), named by `--only`, instead checks the
+`no-typedef-mutation`, `discarded-result`, `unclosed-disposable`, `undisposed-field`, `mutex-defer-release`), named by `--only`, instead checks the
 projects the workspace lists and what they depend on, less the same files and those `[lint.excludeFilesByRule]` lists for it.
 
 `--only` takes rules of every kind together, and the command exits with 1 when any of them reports something:

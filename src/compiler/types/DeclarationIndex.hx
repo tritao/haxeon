@@ -71,6 +71,7 @@ class DeclarationId {
 	public static final RESULT = of(StdlibNames.RESULT);
 	public static final FLAT = of(StructProperties.FLAT_TYPE_NAME);
 	public static final PORTABLE = of(StructProperties.PORTABLE_TYPE_NAME);
+	public static final TYPE_DESCRIPTOR = of(StdlibNames.TYPE_DESCRIPTOR);
 
 	public final name:String;
 	public final index:Int;

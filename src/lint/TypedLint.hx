@@ -23,6 +23,7 @@ import compiler.service.LanguageService;
 import compiler.service.SharedMutableStatics;
 import compiler.service.SourceEdits;
 import compiler.service.TypedSharedMutableStatics;
+import compiler.service.UndisposedFields;
 import compiler.types.TypedAst.DiscardedResult;
 import compiler.types.TypedAst.IntegerTextUse;
 import compiler.types.TypedAst.LambdaTrailingValue;
@@ -93,6 +94,9 @@ typedef TypedLintReport = {
  * - `unclosed-disposable`: each local initialized from a freshly constructed/owned `std.Disposable` value that is never
  *   disposed (`dispose()` / `close()`, including inside `defer` or `scoped var`) and never escapes
  *   (`AnalysisResult.unclosedDisposables`).
+ * - `undisposed-field`: each stored field of a `std.Disposable` class that holds a `Disposable` (or a `Null`, `Array` or `Map`
+ *   of one) and that the class's own `dispose()` never mentions, directly or through the methods it calls on `this`, unless
+ *   the field is marked `@:borrowed` (`UndisposedFields`).
  * - `mutex-defer-release`: each zero-argument `<receiver>.acquire()` call on a `std.thread.Mutex` instance receiver with
  *   no matching `<receiver>.release()` call in the same function or lambda body (`AnalysisResult.mutexDeferReleases`).
  * - `shared-mutable-static`: each `static var` (or module-level `var`) with storage and each `static final` (or module-level
@@ -147,6 +151,7 @@ class TypedLint {
 		"no-typedef-mutation",
 		"discarded-result",
 		"unclosed-disposable",
+		"undisposed-field",
 		"mutex-defer-release",
 		"shared-mutable-static",
 		"unreachable",
@@ -1557,6 +1562,12 @@ class TypedLint {
 			case "no-typedef-mutation": typedefMutations(result.typedefMutations);
 			case "discarded-result": discardedResults(result.discardedResults);
 			case "unclosed-disposable": unclosedDisposables(result.unclosedDisposables);
+			case "undisposed-field": [
+				for (field in UndisposedFields.find(compiler, result)) {
+					span: field.span,
+					message: UndisposedFields.message(field)
+				}
+			];
 			case "mutex-defer-release": mutexDeferReleases(result.mutexDeferReleases);
 			case "shared-mutable-static": sharedMutableStatics(compiler, result);
 			case "module-namespace": namespaceUses(result.moduleNamespaceUses);

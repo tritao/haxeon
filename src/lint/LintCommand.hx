@@ -105,6 +105,7 @@ class LintCommand {
 		"no-typedef-mutation",
 		"discarded-result",
 		"unclosed-disposable",
+		"undisposed-field",
 		"mutex-defer-release",
 		"shared-mutable-static",
 		"module-namespace",
@@ -121,6 +122,7 @@ class LintCommand {
 		"no-typedef-mutation",
 		"discarded-result",
 		"unclosed-disposable",
+		"undisposed-field",
 		"mutex-defer-release",
 		"shared-mutable-static",
 		"module-namespace"
@@ -1140,6 +1142,8 @@ class LintCommand {
 				throw new InternalError('Rule "discarded-result" has no fix: handle each Result or drop it explicitly with "_ = value;"');
 			case "unclosed-disposable":
 				throw new InternalError('Rule "unclosed-disposable" has no fix: add "defer x.dispose();" or transfer ownership of each Disposable local');
+			case "undisposed-field":
+				throw new InternalError('Rule "undisposed-field" has no fix: dispose of each field it names in dispose(), or mark it @:borrowed if another owner does');
 			case "module-namespace":
 				throw new InternalError('Rule "module-namespace" has no fix: import each member it names, or write it in full');
 			case "unwrap-in-try":
