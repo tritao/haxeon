@@ -641,7 +641,7 @@ class CompilationUnitReuseMain {
 		assert(FileSystem.exists(Path.join([cache, "stdlib"])), "edit must repopulate the unit cache");
 		assert(session.saveQueryStore(request), "edited project save failed");
 		var next = compiler.driver.QueryStoreFiles.read(directory);
-		assert(next.tip > first.tip && next.segments.length == 1, "unit export must force a fresh project baseline");
+		assert(next.tip != first.tip && next.segments.length == 1, "unit export must force a fresh project baseline");
 
 		FileTree.remove(cache);
 		var restarted = CompilerDriver.compile(request, _ -> {}, new CompilerSession(COMPILER_VERSION));

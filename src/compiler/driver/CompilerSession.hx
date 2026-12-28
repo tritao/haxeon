@@ -146,8 +146,8 @@ class CompilerSession {
 	 */
 	var queryStore:Null<String>;
 
-	/** The number of the segment of `queryStore` the session loaded or last wrote (`QueryStoreFiles.save`). */
-	var queryStoreTip = 0;
+	/** The id of the segment of `queryStore` the session loaded or last wrote (`QueryStoreFiles.save`). */
+	var queryStoreTip = QueryStoreFiles.NO_TIP;
 
 	/** What the unit cache holds of the session's compiler since its last save (`saveUnitCache`). */
 	public var savedUnits(default, null):Null<CompilationUnitSession.SavedUnits> = null;
@@ -175,7 +175,7 @@ class CompilerSession {
 		}
 		clearSessionState();
 		queryStore = null;
-		queryStoreTip = 0;
+		queryStoreTip = QueryStoreFiles.NO_TIP;
 	}
 
 	/** Drops the compiler and the session's caches, leaving only `queryStore` and `queryStoreTip` for the caller. */
@@ -571,8 +571,8 @@ class CompilerSession {
 	}
 
 	/** A standalone export can reset the database's object numbers while the on-disk tip stays the same. */
-	function savedTip(store:String, queries:compiler.query.QueryDatabase):Int
-		return store == queryStore && queries.savedAt != 0 ? queryStoreTip : 0;
+	function savedTip(store:String, queries:compiler.query.QueryDatabase):String
+		return store == queryStore && queries.savedAt != 0 ? queryStoreTip : QueryStoreFiles.NO_TIP;
 
 	/**
 	 * Writes the session's query store (`request.queryStore`), after a build of `request` succeeded: a segment of what changed,
@@ -589,13 +589,17 @@ class CompilerSession {
 		var queries = current.state.queries;
 		current.state.storedModules.capture(current.state);
 		var previous = savedTip(store, queries);
-		if (previous != 0 && !queries.changedSinceSave())
+		if (previous != QueryStoreFiles.NO_TIP && !queries.changedSinceSave())
 			return true;
 		var named = storeIdentity(identity);
-		var tip = QueryStoreFiles.save(store, previous, QUERY_STORE_SEGMENTS,
-			(whole, output) -> queries.stream(named, whole, output));
+		var tip = QueryStoreFiles.save(store, previous, QUERY_STORE_SEGMENTS, (whole, output) -> {
+			// Once the database is written, the next segment is of what changes after: when this one does not reach the store, no
+			// segment there is one the session can follow.
+			queryStoreTip = QueryStoreFiles.NO_TIP;
+			queries.stream(named, whole, output);
+		});
 		// Another process held the store: the next save writes what this one would have.
-		if (tip < 0)
+		if (tip == null)
 			return false;
 		queryStore = store;
 		queryStoreTip = tip;
@@ -621,7 +625,7 @@ class CompilerSession {
 		{
 			var state = current.state;
 			state.storedModules.capture(state);
-			if (tip != 0 && !queries.changedSinceSave()) {
+			if (tip != QueryStoreFiles.NO_TIP && !queries.changedSinceSave()) {
 				clearSessionState();
 				return true;
 			}
@@ -639,14 +643,14 @@ class CompilerSession {
 		current = null;
 		clearSessionState();
 		queryStore = null;
-		queryStoreTip = 0;
+		queryStoreTip = QueryStoreFiles.NO_TIP;
 		// Reclaim the build's dead pages (including old-generation typed/semantic/backend state) before streaming so the
 		// writer's buffers do not raise the cold peak.
 		portable.Collector.collectFully();
 		var written = QueryStoreFiles.save(store, tip, QUERY_STORE_SEGMENTS,
 			(whole, output) -> queries.stream(named, whole, output));
 		// Another process held the store: the next save writes what this one would have.
-		if (written < 0)
+		if (written == null)
 			return false;
 		queryStore = store;
 		queryStoreTip = written;
@@ -788,13 +792,13 @@ class CompilerSession {
 			segments = read.segments;
 			var created = new Compiler(request.stdlib, null, null,
 				new StoredQueries(storeIdentity(identity), read.segments, request.options.shiftStoreIds));
-			queryStoreTip = created.storeLoaded ? read.tip : 0;
+			queryStoreTip = created.storeLoaded ? read.tip : QueryStoreFiles.NO_TIP;
 			return created;
 		} catch (error:StoreUnreadable) {
 			QueryStoreFiles.unmapAll(segments);
 			report("query store discarded: " + error.message);
 			QueryStoreFiles.discard(store);
-			queryStoreTip = 0;
+			queryStoreTip = QueryStoreFiles.NO_TIP;
 			return new Compiler(request.stdlib);
 		}
 	}
@@ -809,7 +813,7 @@ class CompilerSession {
 		var seeded = CompilationUnitSession.seedCompiler(request, unitCacheDir, version, report);
 		if (seeded == null)
 			return null;
-		queryStoreTip = 0;
+		queryStoreTip = QueryStoreFiles.NO_TIP;
 		seededUnits = seeded.units;
 		return seeded.compiler;
 	}

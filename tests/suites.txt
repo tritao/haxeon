@@ -168,6 +168,8 @@ native-call-integration          ci          pool=native-ffi -- tests/integratio
 run-stdin                        ci          -- bash tests/integration/test-run-stdin.sh
 # The compile server: reuse, retirement limits, error recovery, sidecars, disconnect cancellation, restart and the one-shot fallback.
 compiler-server                  ci          -- bash tests/integration/test-compiler-server.sh
+# Compile servers that share one query store, whose segments one of them starts again under another.
+shared-query-store               ci          -- bash tests/integration/test-shared-query-store.sh
 live-session-isolation           ci          -- bash tests/integration/test-live-session-isolation.sh
 # A watch whose module a failed build published, its history lost with the compile server, still patches its first edit.
 live-unrecorded-history          ci          -- bash tests/integration/test-live-unrecorded-history.sh

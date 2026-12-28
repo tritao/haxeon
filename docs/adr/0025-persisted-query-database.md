@@ -929,7 +929,9 @@ measured, before the per-row position interning and name lookups were), or bodie
 **L4 so far: keys by meaning, then the mapping.** Keys are written as what they denote (decision 3, format 7), and a
 segment's names are decoded only when first read. On HashLink a segment is mapped read-only (`__store_map`: `mmap`,
 `MapViewOfFile`) and held until the process exits; bodies are read from the mapping, not from a copy of the file. The
-stock-built compiler reads the file whole. A whole segment is named `NNNNNNNN.whole.segment`: a read starts at the newest
+stock-built compiler reads the file whole. A whole segment is named `NNNNNNNN-ID.whole.segment` and one of
+what changed `NNNNNNNN-ID-ID.segment`, with the id of the segment it was made from, since a store that is discarded or
+evicted numbers its segments from 1 again: a read starts at the newest
 one and removes the files it replaced, and a removal that fails is left for a later read, since Windows deletes a mapped
 file only once no process maps it. On the self-compile's restart the load went from 2.0 s to 1.65 s and allocation from
 2.93 GB to 2.53 GB. An inlined form the store holds decodes its body when first read, with whether a caller may splice it

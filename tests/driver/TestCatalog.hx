@@ -527,6 +527,7 @@ class TestCatalog {
 		"LivePatchFirstMain",
 		"LiveRestartMain",
 		"QueryStoreSessionMain",
+		"QueryStoreSharedMain",
 		"LiveCompileRecoveryMain",
 		"WarmApiModelMain",
 		"IdleServerMemoryMain",

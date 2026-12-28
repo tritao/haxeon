@@ -46,13 +46,13 @@ class QueryStoreDamageMain {
 		after(root, cold, "a segment cut inside its header");
 
 		// A file of another format is not a store of this compiler: passed over, then replaced by a whole segment.
-		File.saveContent(store + "/00000099.segment", "not a segment");
-		File.saveContent(store + "/00000100.segment.tmp.7", "what a writer that stopped left");
+		File.saveContent(store + "/00000099-other.whole.segment", "not a segment");
+		File.saveContent(store + "/00000100-stopped.whole.segment.tmp.7", "what a writer that stopped left");
 		var other = build(root);
 		expect(!other.answered && !other.discarded, "a segment of another format is passed over, not discarded");
 		expect(File.getBytes(root + "/main.hl").compare(cold) == 0,
 			"a build past another format writes the cold bytes");
-		expect(QueryStoreFiles.count(store) == 1 && !FileSystem.exists(store + "/00000100.segment.tmp.7"),
+		expect(QueryStoreFiles.count(store) == 1 && !FileSystem.exists(store + "/00000100-stopped.whole.segment.tmp.7"),
 			"the store is written whole, without what was there");
 		expect(build(root).answered, "the store written whole answers the next build");
 		Sys.println("PASS: a damaged query store is discarded and the build writes the bytes it writes cold");
