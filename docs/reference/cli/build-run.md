@@ -540,6 +540,7 @@ once, everything runs from one work queue under one job limit, and tests run as 
 ```sh
 haxeon workspace test --workspace materia.workspace.toml --exclude-tag cadkit,mujoco --jobs 4
 haxeon workspace test --tag geometry --tag motion --fail-fast
+haxeon workspace check -W error
 ```
 
 When `--workspace` is omitted, Haxeon uses the `*.workspace.toml` file in the current directory (falling back to a
@@ -605,6 +606,9 @@ inputs = ["../fixtures"]
 - What does not depend on a failed action still runs (`--keep-going`, the default); `--fail-fast` starts nothing more after the
   first failure. `workspace test` ends with a line for each project (`pass`, `pass (cached)`, `FAIL` or `not run`, how long its
   own compile and tests took, and why it failed), and fails when a selected project does not compile or its tests fail.
+  `workspace check` ends with the same lines.
+- `-W`, `--warnings-as-errors`, `-v`, `--color` and `--diagnostic-format` mean what they do for `haxeon check`, for each project's
+  compile. The default verbosity is `normal`, a line for each action.
 - An optional `[format]` section, as in a manifest (`indent = "spaces"`, `indentWidth = 2`), is the style of the
   sources under the file's directory that no manifest with a `format` section encloses
   ([fmt](test-quality.md#fmt)). The formatter finds the file by its name, `NAME.workspace.toml` (preferring TOML over
@@ -663,6 +667,34 @@ Prints the merged graph and how many actions were shared. `--actions` lists them
 ### workspace build
 
 Builds the projects in the merged graph with a shared job limit.
+
+### workspace check
+
+Type-checks each project as `haxeon check` does, without writing modules or building native libraries. It takes the projects
+`workspace test` does, a project of `@:test` functions without an entry included, and exits with 1 when one has an error. The
+projects' checks share the compile servers and the unit cache with `haxeon check`, so checking again after an edit is quick.
+
+```sh
+haxeon workspace check --only kit                                   # one project
+haxeon workspace check -W error -v quiet --color=never              # for CI: only diagnostics, and the projects that failed
+```
+
+```text
+kit/src/Main.hx:2:18: error[E1002]: Type mismatch for local "count": expected Int, got String
+ 2 |     var count:Int = "text";
+   |                     ^^^^^^
+
+1 error
+Projects:
+  pass  animkit  0.4s
+  FAIL  kit  0.2s  (does not compile)
+1 passed, 1 failed
+FAILED (1 actions) in 0s
+```
+
+Diagnostics are in the full format by default, with each file's path from the current directory. `--diagnostic-format=short` gives
+the path below the project's source root, which does not say which project it is in; the project's line does.
+[`haxeon check --libraries`](#check) checks the workspace's libraries instead.
 
 ### workspace test
 

@@ -116,6 +116,7 @@ class PackageResolver {
 			Path.withoutDirectory(manifestPath)
 		]) : canonicalExistingFile(manifestPath, 'Project file not found: $manifestPath'),
 			projectRoot = Path.directory(absoluteManifest),
+			logicalProjectRoot = LogicalPath.naming(projectRoot, Path.directory(LogicalPath.absolute(manifestPath))),
 			rootManifest:PackageManifest = program != null ? program : parseManifest(absoluteManifest),
 			requestedTarget:Target = target == null ? Target.parse(rootManifest.target) : target,
 			visited = new Map<String, ResolvedPackage>(),
@@ -147,8 +148,10 @@ class PackageResolver {
 			});
 		}
 
-		function resolvePackage(acquired:AcquiredSource, requestedSource:project.sources.PackageSource,
-				?manifestOverride:String, ?manifestValue:PackageManifest, ?prior:PackageLockEntry):ResolvedPackage {
+		// `logicalRoot` is the acquired root as the package that depends on it spells it (`ResolvedPackage.logicalRoot`).
+		function resolvePackage(acquired:AcquiredSource, logicalRoot:String,
+				requestedSource:project.sources.PackageSource, ?manifestOverride:String, ?manifestValue:PackageManifest,
+				?prior:PackageLockEntry):ResolvedPackage {
 			if (manifestValue == null)
 				manifestValue = acquired.manifest;
 			var resolvedRoot = Path.normalize(cachedFullPath(acquired.root)),
@@ -241,7 +244,7 @@ class PackageResolver {
 					ffiImports.push(FfiImportManifest.resolve(ffiManifestPath, resolvedRoot));
 				}
 				for (auditConfig in ffi.audits)
-					ffiAudits.push(ResolvedFfiAudit.resolve(manifest.packageName, resolvedRoot, resolvedManifest,
+					ffiAudits.push(ResolvedFfiAudit.resolve(manifest.packageName, logicalRoot, resolvedManifest,
 						auditConfig));
 				ffiProjections = projectionsFor(manifest.packageName,
 					resolveFiles(resolvedRoot, ffi.projections, manifest.packageName, "FFI projection"),
@@ -274,6 +277,7 @@ class PackageResolver {
 					throw new InternalError('haxeon.lock has no entry for dependency "${dependency.id.name}"');
 				var resolvedSource:project.sources.PackageSource,
 					acquiredDependency:AcquiredSource,
+					logicalOwner = logicalProjectRoot,
 					requestedSource:project.sources.PackageSource;
 				if (workspaceMember != null) {
 					resolvedSource = project.sources.PackageSource.Workspace(workspaceMember.path);
@@ -291,6 +295,8 @@ class PackageResolver {
 					},
 						declared = patch != null ? project.sources.PackageSource.Path(patch) : dependency.source,
 						owner = patch != null ? projectRoot : resolvedRoot;
+					if (patch == null)
+						logicalOwner = logicalRoot;
 					if (locked && lockEntry != null && !PackageSourceCodec.equal(lockEntry.source, declared))
 						throw new InternalError('haxeon.lock source for "${dependency.id.name}" disagrees with the manifest');
 					var range = switch declared {
@@ -323,7 +329,9 @@ class PackageResolver {
 							sourceAcquirer.acquire(declared, owner, dependency.id);
 						}
 				}
-				var resolved = resolvePackage(acquiredDependency, requestedSource, null, null, prior);
+				var resolved = resolvePackage(acquiredDependency,
+					logicalRootOf(acquiredDependency, resolvedSource, logicalOwner), requestedSource, null, null,
+					prior);
 				if (resolved.name != dependencyName)
 					throw new InternalError('Package "${manifest.packageName}" declares dependency "$dependencyName" but its manifest in ${resolved.root} names package "${resolved.name}"');
 				lockedDependencies.push(resolved.id);
@@ -335,7 +343,8 @@ class PackageResolver {
 				sourceRoots,
 				unscopedSourceRoots, sources,
 				resolvedDependencies, nativeSources, includeDirs, nativeCMakeInputs, ffiInterfaces, ffiProjections,
-				ffiImports, acquired.source, nativeCargoManifest, nativeCargoInputs, generators, ffiAudits);
+				ffiImports, acquired.source, nativeCargoManifest, nativeCargoInputs, generators, ffiAudits,
+				logicalRoot);
 			visited.set(resolvedManifest, resolvedPackage);
 			ordered.push(resolvedPackage);
 			// A live registry package keeps the lockfile's entry as it is: its version (in range) and the checksum a release wrote.
@@ -349,14 +358,16 @@ class PackageResolver {
 		}
 
 		var rootPackage = resolvePackage(new AcquiredSource(projectRoot, project.sources.PackageSource.Path(".")),
-			project.sources.PackageSource.Path("."), absoluteManifest, program);
+			logicalProjectRoot, project.sources.PackageSource.Path("."), absoluteManifest, program);
 		var workspaceNames = [for (name in workspaceMembers.keys()) name];
 		workspaceNames.sort(Reflect.compare);
 		for (workspaceName in workspaceNames) {
 			var member = workspaceMembers.get(workspaceName);
-			if (member != null && !nameToManifest.exists(workspaceName))
-				resolvePackage(new AcquiredSource(member.root, project.sources.PackageSource.Workspace(member.path)),
-					project.sources.PackageSource.Workspace(member.path));
+			if (member != null && !nameToManifest.exists(workspaceName)) {
+				var source = project.sources.PackageSource.Workspace(member.path),
+					acquired = new AcquiredSource(member.root, source);
+				resolvePackage(acquired, logicalRootOf(acquired, source, logicalProjectRoot), source);
+			}
 		}
 		var resolvedLockfile = new PackageLockfile(lockEntries);
 		if (locked && lockfile != null)
@@ -443,6 +454,16 @@ class PackageResolver {
 				] : resolveOptionalPaths(resolved.root, variant.cmake.inputs));
 			}
 		}];
+
+	/** The root `acquired` has as a package at `logicalOwner` names it by `source`: a directory of the user's, else its own root. */
+	static function logicalRootOf(acquired:AcquiredSource, source:project.sources.PackageSource,
+			logicalOwner:String):String
+		return switch source {
+			case project.sources.PackageSource.Path(path) | project.sources.PackageSource.Workspace(path):
+				var named = LogicalPath.resolve(logicalOwner, path);
+				LogicalPath.naming(acquired.root, acquired.manifestFile == null ? named : Path.directory(named));
+			case _: acquired.root;
+		};
 
 	function canonicalExistingFile(path:String, message:String):String {
 		var absolute = Path.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));

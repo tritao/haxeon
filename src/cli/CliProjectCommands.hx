@@ -7,10 +7,13 @@ import build.execution.Executor;
 import build.execution.JobServer;
 import build.native.NativeCMakeProvider;
 import build.provider.FfiProvider;
+import cli.CliBuildOptions.BuildOptions;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import compiler.core.UsageError;
+import compiler.driver.Verbosity;
 import haxe.io.Path;
+import platform.BuildOutput;
 import platform.Target;
 import portable.io.FileTree;
 import project.PackageLockfile;
@@ -372,6 +375,8 @@ class CliProjectCommands {
 		if (WorkspaceOptions.COMMANDS.indexOf(subcommand) < 0)
 			throw new UsageError(WorkspaceOptions.usage());
 		var options = new WorkspaceOptions(arguments),
+			checkOnly = subcommand == "check",
+			reporting = workspaceReporting(options, checkOnly),
 			jobs = options.jobs ?? CliBuildOptions.defaultWorkspaceJobs(),
 			cwd = Sys.getCwd(),
 			path = options.path,
@@ -382,12 +387,12 @@ class CliProjectCommands {
 			selected = [for (member in workspace.projects) if (options.selects(member)) member];
 		if (selected.length == 0)
 			throw new InternalError("No workspace projects selected");
-		var checkOnly = subcommand == "check",
-			generateTestEntry = checkOnly || subcommand == "test",
+		var generateTestEntry = checkOnly || subcommand == "test",
 			started = Sys.time() * 1000.0,
 			lowered = WorkspaceBuild.lower(workspace, selected,
 				manifest -> resolveWorkspaceMember(manifest, checkOnly, generateTestEntry),
-				Cli.haxeonHome(), [], checkOnly, options.warningsAsErrors),
+				Cli.haxeonHome(), [], checkOnly, options.warningsAsErrors, reporting.warnings,
+				reporting.style),
 			elapsed = Sys.time() * 1000.0 - started;
 		if (subcommand != "plan") {
 			FfiProvider.syncProjectsAudits([for (member in lowered.projects) member.project],
@@ -395,7 +400,13 @@ class CliProjectCommands {
 				args -> Cli.runCompilerRole("ffi-audit", "cli.ffi.AuditMain", args), Cli.displayPath);
 			var execution = subcommand == "test" ? WorkspaceBuild.withTests(lowered, Cli.haxeonHome(),
 				!options.noTestCache) : lowered.plan,
-				executor = new Executor(lowered.environment, jobs);
+				verbosity = reporting.verbosity,
+				executor = new Executor(lowered.environment, jobs, null, null, verbosity);
+			BuildOutput.color = reporting.style.color;
+			// Left out by `-v quiet`, which prints diagnostics and what failed.
+			function say(line:String):Void
+				if (verbosity.atLeast(Verbosity.Minimal))
+					Sys.println(line);
 			executor.maxConcurrentCompilers = options.compilers;
 			executor.keepGoing = options.keepGoing;
 			var ninja = checkOnly ? "" : NativeCMakeProvider.ninjaExecutable(Cli.haxeonHome()),
@@ -403,9 +414,9 @@ class CliProjectCommands {
 			if (!checkOnly && NativeCMakeProvider.ninjaSupportsJobserver(ninja))
 				server = JobServer.start(Path.join([lowered.environment.buildRoot, ".haxeon"]), jobs);
 			executor.jobServer = server;
-			Sys.println('Workspace ${subcommand}: ${selected.length} projects, ${execution.actions.length} actions, $jobs jobs (planned in ${Std.int(elapsed)} ms)');
+			say('Workspace ${subcommand}: ${selected.length} projects, ${execution.actions.length} actions, $jobs jobs (planned in ${Std.int(elapsed)} ms)');
 			if (!checkOnly)
-				Sys.println(server != null ? 'Job server: $jobs tokens shared with Ninja'
+				say(server != null ? 'Job server: $jobs tokens shared with Ninja'
 					: 'Job server: off (needs Ninja 1.13+; native builds use their own parallelism)');
 			var result:build.execution.ActionResult.ExecutionResult;
 			try {
@@ -423,22 +434,29 @@ class CliProjectCommands {
 					for (item in result.actions)
 						if (StringTools.startsWith(item.id.key(), "test:")) item
 				];
-				Sys.println("Tests:");
+				say("Tests:");
 				for (item in tests)
-					Sys.println('  ${item.succeeded() ? (item.skipped ? "pass (cached)" : "pass") : (item.blocked ? "blocked" : "FAIL")}  ${item.id.key().substr(5)}'
+					say('  ${item.succeeded() ? (item.skipped ? "pass (cached)" : "pass") : (item.blocked ? "blocked" : "FAIL")}  ${item.id.key().substr(5)}'
 						+ (item.elapsedMs > 0 ? '  ${WorkspaceReport.duration(item.elapsedMs)}' : ""));
 			}
-			var timed = [for (item in result.actions) if (item.elapsedMs > 0) item];
-			timed.sort((left, right) -> left.elapsedMs > right.elapsedMs
-				? -1 : (left.elapsedMs < right.elapsedMs ? 1 : 0));
-			Sys.println("Slowest actions:");
-			for (item in timed.slice(0, 8))
-				Sys.println('  ${Std.int(item.elapsedMs / 1000)}s  ${item.id.key()}');
-			if (subcommand == "test")
-				for (line in WorkspaceReport.lines(WorkspaceReport.of(lowered.projects, result.actions,
-					lowered.requestedBy)))
-					Sys.println(line);
-			Sys.println('${failed.length == 0 ? "OK" : "FAILED (" + failed.length + " actions)"} in ${Std.int(result.elapsedMs / 1000)}s');
+			if (verbosity.atLeast(Verbosity.Normal)) {
+				var timed = [for (item in result.actions) if (item.elapsedMs > 0) item];
+				timed.sort((left, right) -> left.elapsedMs > right.elapsedMs
+					? -1 : (left.elapsedMs < right.elapsedMs ? 1 : 0));
+				say("Slowest actions:");
+				for (item in timed.slice(0, 8))
+					say('  ${Std.int(item.elapsedMs / 1000)}s  ${item.id.key()}');
+			}
+			if (checkOnly || subcommand == "test") {
+				var outcomes = WorkspaceReport.of(lowered.projects, result.actions, lowered.requestedBy, checkOnly);
+				for (line in WorkspaceReport.lines(outcomes))
+					say(line);
+				if (!verbosity.atLeast(Verbosity.Minimal))
+					for (outcome in outcomes)
+						if (outcome.reason != null)
+							BuildOutput.error('${outcome.status}  ${outcome.name}  (${outcome.reason})');
+			}
+			say('${failed.length == 0 ? "OK" : "FAILED (" + failed.length + " actions)"} in ${Std.int(result.elapsedMs / 1000)}s');
 			return failed.length == 0 ? 0 : (result.exitCode == 0 ? 1 : result.exitCode);
 		}
 		var shared = [
@@ -465,6 +483,21 @@ class CliProjectCommands {
 			Sys.print(lowered.plan.toDebugString());
 		Sys.println('Planned in ${Std.int(elapsed)} ms');
 		return 0;
+	}
+
+	/**
+	 * Which warnings a workspace's compiles raise and how they report, as `haxeon check` reads the options. By default each action
+	 * is a line, and a check's diagnostics are in the full format, which names a file by its path from the current directory; the
+	 * short one's `Main.hx:2:14` could be any project's.
+	 */
+	static function workspaceReporting(options:WorkspaceOptions, checkOnly:Bool):BuildOptions {
+		// The job count is not used, but finding its default can start a process.
+		var defaults = [
+			"--jobs=1",
+			"--verbosity=normal",
+			"--diagnostic-format=" + (checkOnly ? "full" : "short")
+		];
+		return CliBuildOptions.parse(defaults.concat(options.reporting));
 	}
 
 	/**

@@ -17,19 +17,19 @@ typedef WorkspaceOutcome = {
 	final reason:Null<String>;
 }
 
-/** What `haxeon workspace test` says of each member once the run ends. */
+/** What `haxeon workspace test` and `haxeon workspace check` say of each member once the run ends. */
 class WorkspaceReport {
-	/** The outcome of each of `members`, in their order, by the results of the run's actions. */
+	/** The outcome of each of `members`, in their order, by the results of the run's actions; `checkOnly` ran no tests. */
 	public static function of(members:Array<LoweredWorkspaceProject>, results:Array<ActionResult>,
-			requestedBy:Map<String, Array<String>>):Array<WorkspaceOutcome> {
+			requestedBy:Map<String, Array<String>>, checkOnly:Bool = false):Array<WorkspaceOutcome> {
 		var byId:Map<String, ActionResult> = [for (result in results) result.id.key() => result];
-		return [for (member in members) outcome(member, byId, requestedBy)];
+		return [for (member in members) outcome(member, byId, requestedBy, checkOnly)];
 	}
 
 	static function outcome(member:LoweredWorkspaceProject, byId:Map<String, ActionResult>,
-			requestedBy:Map<String, Array<String>>):WorkspaceOutcome {
-		var keys = [for (id in member.actions) id.key()].concat(testKeys(member)),
-			tests = testKeys(member),
+			requestedBy:Map<String, Array<String>>, checkOnly:Bool):WorkspaceOutcome {
+		var tests = checkOnly ? [] : testKeys(member),
+			keys = [for (id in member.actions) id.key()].concat(tests),
 			failed:Null<String> = null,
 			blocked:Null<String> = null,
 			ran = false,
@@ -38,7 +38,8 @@ class WorkspaceReport {
 			var result = byId.get(key);
 			if (result == null)
 				continue;
-			var shared = (requestedBy.get(key) ?? []).length > 1;
+			var shared = (requestedBy.get(key) ?? []).length > 1,
+				compiles = StringTools.startsWith(key, "compile-project:");
 			if (!shared)
 				elapsed += result.elapsedMs;
 			if (result.blocked) {
@@ -47,8 +48,8 @@ class WorkspaceReport {
 			} else if (!result.succeeded()) {
 				if (failed == null)
 					failed = tests.indexOf(key) >= 0 ? "tests failed: " + key.substr("test:".length)
-						: StringTools.startsWith(key, "compile-project:") ? "does not compile" : key + " failed";
-			} else if (!result.skipped && tests.indexOf(key) >= 0)
+						: compiles ? "does not compile" : key + " failed";
+			} else if (!result.skipped && (checkOnly ? compiles : tests.indexOf(key) >= 0))
 				ran = true;
 		}
 		return {

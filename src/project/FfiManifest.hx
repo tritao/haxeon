@@ -209,7 +209,10 @@ class ResolvedFfiImport {
 	}
 }
 
-/** One `[[ffi.audit]]` entry with paths resolved against its owning package root. */
+/**
+ * One `[[ffi.audit]]` entry with paths resolved against its owning package root. They are `LogicalPath`s: the input hash holds them
+ * relative to the package, and must not depend on which directories of a checkout are symlinks.
+ */
 class ResolvedFfiAudit {
 	public final packageName:String;
 	public final packageRoot:String;
@@ -244,11 +247,9 @@ class ResolvedFfiAudit {
 	/** Resolves paths against `packageRoot` without requiring generated outputs or dependencies to exist yet. */
 	public static function resolve(packageName:String, packageRoot:String, manifestPath:String,
 			config:project.PackageManifest.FfiAuditManifest):ResolvedFfiAudit {
-		var root = Path.normalize(FileSystem.exists(packageRoot) ? FileSystem.fullPath(packageRoot) : packageRoot);
-		function resolvePath(value:String):String {
-			var joined = Path.normalize(Path.isAbsolute(value) ? value : Path.join([root, value]));
-			return FileSystem.exists(joined) ? Path.normalize(FileSystem.fullPath(joined)) : joined;
-		}
+		var root = LogicalPath.absolute(packageRoot);
+		function resolvePath(value:String):String
+			return LogicalPath.resolve(root, value);
 		return new ResolvedFfiAudit(packageName, root, manifestPath, config, resolvePath(config.header),
 			resolvePath(config.output), [for (dir in config.includes) resolvePath(dir)],
 			[for (excluded in config.excludeHeaders) resolvePath(excluded)],

@@ -8,6 +8,7 @@ import haxe.io.Path;
 import platform.ProcessRunner;
 import portable.io.Directories;
 import project.FfiManifest.ResolvedFfiAudit;
+import project.LogicalPath;
 import project.MissingPath;
 import project.PackageManifest;
 import project.ResolvedProject;
@@ -58,6 +59,9 @@ private typedef IncludeDirective = {
  * Computes a machine-independent SHA-256 over each entry's audit configuration, the recursive closure of local
  * `#include`d C headers, and its dependency `.hxi` bodies (~1-2 ms, zero `clang` cost). When the output `.hxi`
  * carries a matching `// @hxi-inputs-sha256: <hex>` stamp, regeneration is skipped immediately.
+ *
+ * The hash names files relative to the package, as the workspace spells them (`LogicalPath`): a dependency directory that is a
+ * symlink hashes as the real directory does in another checkout. Only comparisons of two paths follow symlinks.
  */
 class FfiAuditSync {
 	public static inline final STAMP_PREFIX = "// @hxi-inputs-sha256: ";
@@ -99,31 +103,34 @@ class FfiAuditSync {
 		return output.toString();
 	}
 
-	/** Collects the root C header and every reachable local `#include`d header in deterministic DFS pre-order. */
+	/**
+	 * Collects the root C header and every reachable local `#include`d header in deterministic DFS pre-order, each once, by the
+	 * first `LogicalPath` that reaches it.
+	 */
 	public static function collectLocalHeaders(rootHeader:String, includes:Array<String>):Array<String> {
 		if (!FileSystem.exists(rootHeader) || FileSystem.isDirectory(rootHeader))
 			throw new InternalError(MissingPath.describe("FFI audit header", rootHeader));
 		var resolvedIncludes:Array<String> = [];
 		for (dir in includes)
 			if (FileSystem.exists(dir) && FileSystem.isDirectory(dir))
-				resolvedIncludes.push(canonicalPath(dir));
+				resolvedIncludes.push(LogicalPath.absolute(dir));
 		var visited = new Map<String, Bool>(),
 			ordered:Array<String> = [];
 		function visit(filePath:String):Void {
-			var canonical = canonicalPath(filePath);
-			if (visited.exists(canonical))
+			var identity = LogicalPath.identity(filePath);
+			if (visited.exists(identity))
 				return;
-			visited.set(canonical, true);
-			ordered.push(canonical);
-			var text = File.getContent(canonical),
-				currentDir = Path.directory(canonical);
+			visited.set(identity, true);
+			ordered.push(filePath);
+			var text = File.getContent(filePath),
+				currentDir = Path.directory(filePath);
 			for (inc in extractIncludes(text)) {
 				var resolved = resolveInclude(inc, currentDir, resolvedIncludes);
 				if (resolved != null)
 					visit(resolved);
 			}
 		}
-		visit(rootHeader);
+		visit(LogicalPath.absolute(rootHeader));
 		return ordered;
 	}
 
@@ -200,17 +207,17 @@ class FfiAuditSync {
 			packages:Array<DiscoveredFfiPackage> = [];
 		for (project in projects)
 			for (pkg in project.packages.packages) {
-				var key = canonicalPath(pkg.manifestPath);
+				var key = LogicalPath.identity(pkg.manifestPath);
 				if (seen.exists(key))
 					continue;
 				seen.set(key, true);
 				var allInterfaces:Array<String> = [];
 				if (pkg.manifest.ffi != null)
 					for (entry in pkg.manifest.ffi.interfaces)
-						allInterfaces.push(resolveMaybeExisting(pkg.root, entry.path));
+						allInterfaces.push(LogicalPath.resolve(pkg.logicalRoot, entry.path));
 				packages.push({
 					name: pkg.name,
-					root: pkg.root,
+					root: pkg.logicalRoot,
 					manifestPath: pkg.manifestPath,
 					ffiInterfaces: allInterfaces,
 					ffiAudits: pkg.ffiAudits
@@ -228,7 +235,7 @@ class FfiAuditSync {
 
 		for (pkg in packages) {
 			for (audit in pkg.ffiAudits) {
-				var outKey = normalizeSlashes(audit.output);
+				var outKey = LogicalPath.identity(audit.output);
 				if (seenOutputs.exists(outKey))
 					continue;
 				seenOutputs.set(outKey, true);
@@ -243,7 +250,7 @@ class FfiAuditSync {
 		// Also index static `.hxi` interfaces declared via `[ffi] interfaces` so `depends` can auto-discover them.
 		for (pkg in packages)
 			for (ifacePath in pkg.ffiInterfaces) {
-				var key = normalizeSlashes(ifacePath);
+				var key = LogicalPath.identity(ifacePath);
 				if (hxiToDepends.exists(key) || !FileSystem.exists(ifacePath) || FileSystem.isDirectory(ifacePath))
 					continue;
 				var info = readHxiHeaderInfo(File.getContent(ifacePath));
@@ -259,9 +266,9 @@ class FfiAuditSync {
 		for (audit in audits) {
 			var resolvedDeps:Array<String> = [],
 				seenDep = new Map<String, Bool>(),
-				selfOut = normalizeSlashes(audit.output);
+				selfOut = LogicalPath.identity(audit.output);
 			function addDep(path:String):Void {
-				var k = normalizeSlashes(path);
+				var k = LogicalPath.identity(path);
 				if (k == selfOut || seenDep.exists(k))
 					return;
 				seenDep.set(k, true);
@@ -279,7 +286,7 @@ class FfiAuditSync {
 					var hxiPath = interfaceToHxi.get(ifaceName);
 					if (hxiPath == null)
 						return;
-					var transitive = hxiToDepends.get(normalizeSlashes(hxiPath));
+					var transitive = hxiToDepends.get(LogicalPath.identity(hxiPath));
 					if (transitive != null)
 						for (parent in transitive)
 							addByInterface(parent);
@@ -296,7 +303,7 @@ class FfiAuditSync {
 			outputToIndex = new Map<String, Int>(),
 			ifaceToIndex = new Map<String, Int>();
 		for (i in 0...count) {
-			outputToIndex.set(normalizeSlashes(rawPlanned[i].audit.output), i);
+			outputToIndex.set(LogicalPath.identity(rawPlanned[i].audit.output), i);
 			ifaceToIndex.set(rawPlanned[i].audit.interfaceName(), i);
 		}
 		var dependents:Array<Array<Int>> = [for (_ in 0...count) []],
@@ -311,7 +318,7 @@ class FfiAuditSync {
 				inDegree[i]++;
 			}
 			for (depPath in rawPlanned[i].dependencyHxi)
-				addPrereq(outputToIndex.get(normalizeSlashes(depPath)));
+				addPrereq(outputToIndex.get(LogicalPath.identity(depPath)));
 			for (depIface in rawPlanned[i].audit.config.depends)
 				addPrereq(ifaceToIndex.get(depIface));
 		}
@@ -363,7 +370,8 @@ class FfiAuditSync {
 			args.push('--define=$define');
 		args.push('--source-label=${audit.sourceLabel}');
 		args.push('--inputs-sha256=$inputsSha256');
-		args.push('--output=${audit.output}');
+		// The auditor replaces the file by a rename: the one a symlink names, not the link.
+		args.push('--output=${LogicalPath.identity(audit.output)}');
 		args.push(audit.header);
 		return args;
 	}
@@ -455,20 +463,21 @@ class FfiAuditSync {
 
 	static function collectManifestGraph(manifestPath:String, visited:Map<String, Bool>,
 			result:Array<DiscoveredFfiPackage>):Void {
-		var resolvedManifest = canonicalPath(manifestPath);
+		var resolvedManifest = LogicalPath.absolute(manifestPath);
 		if (!FileSystem.exists(resolvedManifest) || FileSystem.isDirectory(resolvedManifest))
 			throw new InternalError('Project file not found: $manifestPath');
-		if (visited.exists(resolvedManifest))
+		var identity = LogicalPath.identity(resolvedManifest);
+		if (visited.exists(identity))
 			return;
-		visited.set(resolvedManifest, true);
+		visited.set(identity, true);
 
-		var root = Path.directory(resolvedManifest),
+		var root = LogicalPath.naming(Path.directory(identity), Path.directory(resolvedManifest)),
 			manifest = PackageManifest.parse(resolvedManifest, File.getContent(resolvedManifest)),
 			ffiInterfaces:Array<String> = [],
 			ffiAudits:Array<ResolvedFfiAudit> = [];
 		if (manifest.ffi != null) {
 			for (entry in manifest.ffi.interfaces)
-				ffiInterfaces.push(resolveMaybeExisting(root, entry.path));
+				ffiInterfaces.push(LogicalPath.resolve(root, entry.path));
 			for (auditConfig in manifest.ffi.audits)
 				ffiAudits.push(ResolvedFfiAudit.resolve(manifest.packageName, root, resolvedManifest, auditConfig));
 		}
@@ -483,7 +492,7 @@ class FfiAuditSync {
 		// Follow workspace members declared inside haxeon.toml.
 		var workspaceMembers = new Map<String, String>();
 		for (workspacePath in manifest.workspace) {
-			var memberRoot = resolveMaybeExisting(root, workspacePath),
+			var memberRoot = LogicalPath.resolve(root, workspacePath),
 				memberManifest = PackageManifest.find(memberRoot);
 			if (memberManifest != null && FileSystem.exists(memberManifest)) {
 				var parsedMember = PackageManifest.parse(memberManifest, File.getContent(memberManifest));
@@ -501,7 +510,7 @@ class FfiAuditSync {
 				continue;
 			switch dep.source {
 				case project.sources.PackageSource.Path(relPath) | project.sources.PackageSource.Workspace(relPath):
-					var target = resolveMaybeExisting(root, relPath),
+					var target = LogicalPath.resolve(root, relPath),
 						depManifest = FileSystem.exists(target) && FileSystem.isDirectory(target)
 							? PackageManifest.find(target) : target;
 					if (depManifest != null && FileSystem.exists(depManifest) && !FileSystem.isDirectory(depManifest))
@@ -591,12 +600,12 @@ class FfiAuditSync {
 	static function resolveInclude(directive:IncludeDirective, currentDir:String,
 			includes:Array<String>):Null<String> {
 		if (directive.quoted) {
-			var local = Path.normalize(Path.join([currentDir, directive.path]));
+			var local = LogicalPath.resolve(currentDir, directive.path);
 			if (FileSystem.exists(local) && !FileSystem.isDirectory(local))
 				return local;
 		}
 		for (dir in includes) {
-			var candidate = Path.normalize(Path.join([dir, directive.path]));
+			var candidate = LogicalPath.resolve(dir, directive.path);
 			if (FileSystem.exists(candidate) && !FileSystem.isDirectory(candidate))
 				return candidate;
 		}
@@ -625,20 +634,10 @@ class FfiAuditSync {
 		return {name: name, depends: depends};
 	}
 
-	static function canonicalPath(path:String):String {
-		var normalized = Path.normalize(path);
-		return FileSystem.exists(normalized) ? Path.normalize(FileSystem.fullPath(normalized)) : normalized;
-	}
-
-	static function resolveMaybeExisting(base:String, value:String):String {
-		var joined = Path.normalize(Path.isAbsolute(value) ? value : Path.join([base, value]));
-		return FileSystem.exists(joined) ? Path.normalize(FileSystem.fullPath(joined)) : joined;
-	}
-
 	static function normalizeSlashes(path:String):String
 		return StringTools.replace(Path.normalize(path), "\\", "/");
 
-	/** Machine-independent forward-slash relative path from `baseDir` to `targetPath`. */
+	/** Machine-independent forward-slash relative path from `baseDir` to `targetPath`, by their text: symlinks are not followed. */
 	public static function relativeKey(baseDir:String, targetPath:String):String {
 		var from = normalizeSlashes(baseDir).split("/").filter(s -> s.length > 0),
 			to = normalizeSlashes(targetPath).split("/").filter(s -> s.length > 0),

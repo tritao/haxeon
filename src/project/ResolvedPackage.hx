@@ -10,11 +10,15 @@ typedef ResolvedGenerator = {
 	final inputPath:String;
 }
 
-/** Paths in a resolved package have already been canonicalized. */
+/** Paths in a resolved package have already been canonicalized, but for `logicalRoot` and the `ffiAudits`. */
 class ResolvedPackage {
 	public final id:PackageId;
 	public final name:String;
 	public final root:String;
+
+	/** `root` as the project reaches it, from its own directory through its path dependencies: a `LogicalPath`. */
+	public final logicalRoot:String;
+
 	public final manifest:PackageManifest;
 	/** The file the manifest was read from: the default one in `root`, or the one a path dependency names. */
 	public final manifestPath:String;
@@ -41,10 +45,11 @@ class ResolvedPackage {
 			nativeCMakeInputs:Array<String>,
 			ffiInterfaces:Array<String>, ffiProjections:Array<String>, ?ffiImports:Array<ResolvedFfiImport>,
 			?source:PackageSource, ?nativeCargoManifest:String, ?nativeCargoInputs:Array<String>,
-			?generators:Array<ResolvedGenerator>, ?ffiAudits:Array<ResolvedFfiAudit>) {
+			?generators:Array<ResolvedGenerator>, ?ffiAudits:Array<ResolvedFfiAudit>, ?logicalRoot:String) {
 		this.id = manifest.packageId;
 		this.name = name;
 		this.root = root;
+		this.logicalRoot = logicalRoot == null ? root : logicalRoot;
 		this.manifest = manifest;
 		this.manifestPath = manifestPath;
 		this.source = source == null ? PackageSource.Path(root) : source;
@@ -69,5 +74,5 @@ class ResolvedPackage {
 		return new ResolvedPackage(name, root, manifest.withNative(native), manifestPath, sourceRoots,
 			unscopedSourceRoots,
 			sources, dependencies, [], [], cmakeInputs, ffiInterfaces, ffiProjections, ffiImports, source, null, [],
-			generators, ffiAudits);
+			generators, ffiAudits, logicalRoot);
 }

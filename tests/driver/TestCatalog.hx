@@ -487,6 +487,7 @@ class TestCatalog {
 		"LintExcludeFilesByRuleMain",
 		"CheckLibraryMain",
 		"CheckWorkspaceLibrariesMain",
+		"WorkspaceCheckMain",
 		"VariantBuildDirectoryMain",
 		"WorkspaceDependenciesMain",
 		"WorkspaceMembersMain",

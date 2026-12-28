@@ -261,6 +261,9 @@ class CliHelp {
 					details: [
 						"Usage: haxeon workspace " + WorkspaceOptions.COMMANDS.join("|") + " [options]",
 						"",
+						"plan prints the merged build graph, build builds each project, test also runs its tests, and check only",
+						"type-checks it, as haxeon check does. test and check end with a line for each project, and fail when one fails.",
+						"",
 						"  --workspace PATH             The workspace file (default: the *.workspace.toml or *.workspace.json here)",
 						"  --tag TAG                    Only projects with TAG; repeated or TAG,TAG, with any of them",
 						"  --exclude-tag TAG            No project with TAG; repeated or TAG,TAG, with any of them (also --skip-tag)",
@@ -270,7 +273,12 @@ class CliHelp {
 						"  --keep-going                 Go on with the other projects when one fails (the default)",
 						"  --fail-fast                  Start nothing more once an action fails",
 						"  --no-test-cache              Run every test, cached or not",
+						"  -W NAME=LEVEL, -W LEVEL      Set a warning's level (off, warn, error), or every warning's (repeatable)",
 						"  --warnings-as-errors         Fail when any non-suppressed warning is emitted",
+						"  --frozen-ffi                 Fail if any [[ffi.audit]] .hxi file is stale instead of regenerating (default on CI)",
+						"  -v, --verbosity LEVEL        quiet, minimal, normal (default), detailed or diagnostic",
+						"  --color WHEN                 Colour diagnostics: auto (default; honours NO_COLOR), always or never",
+						"  --diagnostic-format FORMAT   full (default for check) or short, one line per diagnostic (default for build and test)",
 						"  --actions                    With plan, list every action"
 					]
 				}

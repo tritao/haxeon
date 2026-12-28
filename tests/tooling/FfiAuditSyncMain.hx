@@ -17,7 +17,7 @@ import sys.io.File;
 /**
  * Verifies declarative `[[ffi.audit]]` manifest parsing, recursive local C header hashing,
  * `// @hxi-inputs-sha256:` stamps, `haxeon ffi sync [--check] [--force]` topological ordering and instant
- * zero-clang skipping, and the `FfiProvider.syncProjectAudits` build hook (`--frozen-ffi` / local auto-sync).
+ * zero-clang skipping, input hashes that do not depend on which directories are symlinks, and the `FfiProvider.syncProjectAudits` build hook (`--frozen-ffi` / local auto-sync).
  */
 class FfiAuditSyncMain {
 	static function main():Void {
@@ -26,6 +26,7 @@ class FfiAuditSyncMain {
 		try {
 			testManifestParsing();
 			testRecursiveHeaderClosureAndHash(base);
+			testSymlinkedDependencyHash(base);
 			testSyncCheckTopologicalAndAutoDiscover(base);
 			testBuildAutoCheckHook(base);
 		} catch (e:haxe.Exception) {
@@ -176,6 +177,116 @@ class FfiAuditSyncMain {
 			throw new Exception("stripStamp did not remove stamp line");
 		if (FfiAuditSync.readStamp(stripped) != null)
 			throw new Exception("readStamp should return null when stamp is absent");
+	}
+
+	/**
+	 * A workspace whose dependency directory is a symlink (a worktree that shares a submodule's checkout) hashes its audits as one
+	 * that holds the directory itself, both as `haxeon ffi sync` and as the build hook plan them.
+	 */
+	static function testSymlinkedDependencyHash(base:String):Void {
+		if (Sys.systemName() == "Windows")
+			return;
+		var realRoot = Path.join([base, "links", "real", "ws"]),
+			linkedRoot = Path.join([base, "links", "linked", "ws"]),
+			// Neither as deep as the link nor under the same names, so a path that follows the link cannot look the same.
+			target = Path.join([base, "links", "elsewhere", "other", "checkout"]),
+			link = Path.join([linkedRoot, "dep"]);
+		writeLinkedWorkspace(realRoot, Path.join([realRoot, "dep"]));
+		writeLinkedWorkspace(linkedRoot, target);
+		if (Sys.command("ln", ["-s", target, link]) != 0)
+			throw new Exception('could not link $link');
+
+		var expected = auditHashes(realRoot);
+		for (planned in ["ffi sync", "build hook"]) {
+			var real = expected.get(planned) ?? "", linked = auditHashes(linkedRoot).get(planned) ?? "";
+			if (real.indexOf("App=") < 0 || real.indexOf("Kit=") < 0 || real != expected.get("ffi sync"))
+				throw new Exception('$planned: expected one hash for App and one for Kit in every plan, got:\n$real');
+			if (linked != real)
+				throw new Exception('$planned: a symlinked dependency changed the hashes:\n$linked\nnot:\n$real');
+		}
+
+		// The stamps of the workspace with the real directory are up to date in the linked one.
+		for (hash in (expected.get("ffi sync") ?? "").split("\n")) {
+			var parts = hash.split("="),
+				output = Path.join([linkedRoot, parts[0] == "App" ? "app/app.hxi" : "dep/packages/kit/kit.hxi"]);
+			File.saveContent(output,
+				FfiAuditSync.STAMP_PREFIX + parts[1] + "\n" + FfiAuditSync.stripStamp(File.getContent(output)));
+		}
+		var check = ["--check", "--workspace", Path.join([linkedRoot, "demo.workspace.toml"])];
+		if (FfiSyncCommand.run(check, _ -> 1) != 0)
+			throw new Exception("expected the real workspace's stamps to be up to date in the linked one");
+
+		// The bytes are read through the link.
+		File.saveContent(Path.join([target, "vendor/native/include/version.h"]), "#define VERSION 2\n");
+		if (auditHashes(linkedRoot).get("ffi sync") == expected.get("ffi sync"))
+			throw new Exception("expected an edit behind the symlink to change the hashes");
+		if (FfiSyncCommand.run(check, _ -> 1) != 1)
+			throw new Exception("expected an edit behind the symlink to make the stamps stale");
+		FileSystem.deleteFile(link);
+	}
+
+	/** The input hash of each audit of the workspace at `root`, as `INTERFACE=HASH` lines, by what planned them. */
+	static function auditHashes(root:String):Map<String, String> {
+		var discovered = FfiAuditSync.discoverFromWorkspace(Path.join([root, "demo.workspace.toml"])),
+			project = ProjectDiscovery.discover(Path.join([root, "app", "haxeon.toml"]));
+		return [for (planned in [
+			{name: "ffi sync", audits: FfiAuditSync.plan(discovered)},
+			{name: "build hook", audits: FfiAuditSync.planFromResolvedProjects([project])}
+		])
+			planned.name => [for (item in planned.audits) {
+				// Named in the manifest and found by its interface, the dependency is still one file.
+				if (item.dependencyHxi.length != (item.audit.interfaceName() == "App" ? 1 : 0))
+					throw new Exception('${planned.name}: unexpected dependencies ${item.dependencyHxi}');
+				item.audit.interfaceName() + "=" + FfiAuditSync.computeInputHash(item.audit,
+					item.dependencyHxi);
+			}].join("\n")];
+	}
+
+	/** Writes a workspace of one project at `root`, and at `dependency` the checkout it reaches as its `dep` directory. */
+	static function writeLinkedWorkspace(root:String, dependency:String):Void {
+		for (directory in [
+			Path.join([root, "app/src"]),
+			Path.join([dependency, "vendor/native/include/detail"]),
+			Path.join([dependency, "packages/kit/src"])
+		])
+			FileSystem.createDirectory(directory);
+		File.saveContent(Path.join([root, "demo.workspace.toml"]), '[[projects]]\npath = "app/haxeon.toml"\n');
+		File.saveContent(Path.join([root, "app/haxeon.toml"]), [
+			'[package]',
+			'name = "app"',
+			'[dependencies]',
+			'kit = { path = "../dep/packages/kit" }',
+			'[[ffi.audit]]',
+			'header = "app.h"',
+			'output = "app.hxi"',
+			'interface = "App"',
+			'includes = ["../dep/vendor/native/include"]',
+			'excludeHeaders = ["../dep/vendor/native/include/native.h"]',
+			'depends = ["Kit"]',
+			'dependencyHxi = ["../dep/packages/kit/kit.hxi"]',
+			''
+		].join("\n"));
+		File.saveContent(Path.join([root, "app/app.h"]),
+			'#include <native.h>\n#include "../dep/vendor/direct.h"\nint app_value(void);\n');
+		File.saveContent(Path.join([root, "app/app.hxi"]), 'interface App @target("portable") {\n}\n');
+		File.saveContent(Path.join([dependency, "vendor/direct.h"]), "int direct_value(void);\n");
+		var include = Path.join([dependency, "vendor/native/include"]);
+		File.saveContent(Path.join([include, "native.h"]), '#include "detail/types.h"\nint native_value(void);\n');
+		File.saveContent(Path.join([include, "detail/types.h"]), '#include "../version.h"\ntypedef int native_t;\n');
+		File.saveContent(Path.join([include, "version.h"]), "#define VERSION 1\n");
+		File.saveContent(Path.join([dependency, "packages/kit/haxeon.toml"]), [
+			'[package]',
+			'name = "kit"',
+			'[ffi]',
+			'interfaces = ["kit.hxi"]',
+			'[[ffi.audit]]',
+			'header = "../../vendor/native/include/native.h"',
+			'output = "kit.hxi"',
+			'interface = "Kit"',
+			''
+		].join("\n"));
+		File.saveContent(Path.join([dependency, "packages/kit/kit.hxi"]),
+			'interface Kit @target("portable") {\n}\n');
 	}
 
 	static function testSyncCheckTopologicalAndAutoDiscover(base:String):Void {

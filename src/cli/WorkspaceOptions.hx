@@ -10,7 +10,8 @@ class WorkspaceOptions {
 
 	/** The options that take a value, as `--name VALUE` or `--name=VALUE`. */
 	static final VALUED = [
-		"--workspace", "--tag", "--skip-tag", "--exclude-tag", "--only", "--jobs", "-j", "--compilers"
+		"--workspace", "--tag", "--skip-tag", "--exclude-tag", "--only", "--jobs", "-j", "--compilers", "-W",
+		"--warning", "-v", "--verbosity", "--color", "--diagnostic-format"
 	];
 
 	/** `--workspace PATH`; null finds the workspace file of the current directory. */
@@ -38,9 +39,15 @@ class WorkspaceOptions {
 	public var frozenFfi(default, null) = false;
 	public var warningsAsErrors(default, null) = false;
 
+	/**
+	 * `-W`, `-v`, `--color` and `--diagnostic-format`, each before its value, in the order given: for `CliBuildOptions.parse`, which
+	 * this class cannot call, as the help names its options (`CliHelp`) and is type-checked with stock Haxe.
+	 */
+	public final reporting:Array<String> = [];
+
 	public static function usage():String
 		return "Usage: haxeon workspace " + COMMANDS.join("|")
-			+ " [--workspace PATH] [--tag TAG] [--exclude-tag TAG] [--only NAME] [--jobs N] [--compilers N] [--keep-going|--fail-fast] [--no-test-cache] [--frozen-ffi] [--warnings-as-errors] [--actions]";
+			+ " [--workspace PATH] [--tag TAG] [--exclude-tag TAG] [--only NAME] [--jobs N] [--compilers N] [--keep-going|--fail-fast] [--no-test-cache] [--frozen-ffi] [-W NAME=LEVEL|LEVEL] [--warnings-as-errors] [-v LEVEL] [--color WHEN] [--diagnostic-format FORMAT] [--actions]";
 
 	public function new(arguments:Array<String>) {
 		var index = 0;
@@ -78,6 +85,9 @@ class WorkspaceOptions {
 			case "--tag": addTags(name, value, tags);
 			case "--skip-tag" | "--exclude-tag": addTags(name, value, skippedTags);
 			case "--compilers": compilers = count(name, value);
+			case "-W" | "--warning" | "-v" | "--verbosity" | "--color" | "--diagnostic-format":
+				reporting.push(name);
+				reporting.push(value);
 			default: jobs = count(name, value);
 		}
 

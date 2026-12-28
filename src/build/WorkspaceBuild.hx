@@ -72,10 +72,12 @@ class LoweredWorkspace {
  * that differs between projects is a conflict rather than a silent overwrite.
  */
 class WorkspaceBuild {
+	/** `warnings` and `style` are the command line's: its warning rules, after the packages' own, and how its compiles report. */
 	public static function lower(workspace:WorkspaceManifest, projects:Array<WorkspaceProject>,
 			resolve:(String) -> ResolvedProject, home:String,
 			defines:Array<String>, checkOnly:Bool = false,
-			warningsAsErrors:Bool = false):LoweredWorkspace {
+			warningsAsErrors:Bool = false, ?warnings:Array<compiler.WarningRule>,
+			?style:compiler.driver.ReportStyle):LoweredWorkspace {
 		var environment = new BuildEnvironment(workspace.root, workspace.buildRoot, BuildProfile.Debug),
 			resolvedMembers:Array<{member:WorkspaceProject, project:ResolvedProject}> = [];
 		for (member in projects) {
@@ -105,7 +107,9 @@ class WorkspaceBuild {
 						output: output,
 						compilerHome: home,
 						extraDefines: defines,
+						warnings: warnings,
 						warningsAsErrors: warningsAsErrors,
+						reportStyle: style,
 						checkOnly: checkOnly,
 						nativesFromHost: checkOnly,
 						sharedNative: !checkOnly,
