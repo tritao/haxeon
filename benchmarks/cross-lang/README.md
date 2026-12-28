@@ -92,25 +92,38 @@ compare them with that in mind; `size` indexes each problem's two input sizes.
 
 ## Results
 
-The [Runtime speed run of 2026-12-27](https://github.com/tritao/haxeon/actions/runs/52181160598) measured Haxeon
-`29fefbb7f4` with HashLink `f396928299`. Median whole-process milliseconds (startup included), with peak RSS in MiB in
-parentheses; lower is better for both. The run predates the AOT and JIT split: its Haxeon JIT column is the development
-build (`haxeon`), and `haxe-hlc`, `csharp-aot`, `haxeon-jit` and `dart-jit` were not measured.
+The [Runtime speed run of 2026-12-27](https://github.com/tritao/haxeon/actions/runs/52187359492) measured all nine
+targets at Haxeon `47c82be201` with HashLink `f396928299`. Median whole-process milliseconds (startup included), with
+peak RSS in MiB in parentheses; lower is better for both.
 
-| Problem (input) | Haxeon JIT (dev) | Haxeon AOT | Haxe/HL | C# (.NET 9) | Dart AOT |
+AOT vs. AOT (Release):
+
+| Problem (input) | Haxeon AOT | Haxe HL/C | C# NativeAOT | Dart AOT |
+|---|---:|---:|---:|---:|
+| binarytrees (18) | 760.4 (93.3) | 1094.6 (92.2) | 718.1 (60.8) | 590.3 (81.4) |
+| nbody (5000000) | 306.5 (3.7) | 740.0 (3.4) | 257.6 (3.8) | 346.4 (6.8) |
+| spectral-norm (2000) | 217.9 (4.1) | 216.8 (4.8) | 203.9 (4.7) | 205.1 (6.7) |
+| fasta (2500000) | 348.7 (3.9) | 396.6 (3.6) | 359.0 (85.5) | 315.3 (9.7) |
+| merkletrees (16) | 248.9 (84.6) | 479.9 (84.5) | 208.2 (44.7) | 164.5 (56.8) |
+| lru (100 1000000) | 63.4 (3.9) | 75.4 (5.1) | 74.1 (3.9) | 155.9 (9.8) |
+
+JIT / VM vs. JIT / VM:
+
+| Problem (input) | Haxeon JIT | Haxeon JIT (dev) | Haxe/HL JIT | C# JIT | Dart JIT |
 |---|---:|---:|---:|---:|---:|
-| binarytrees (18) | 795.5 (93.4) | 775.5 (93.2) | 919.7 (93.2) | 1339.5 (84.9) | 601.0 (81.3) |
-| nbody (5000000) | 378.2 (4.6) | 306.4 (3.7) | 1552.5 (4.7) | 286.6 (27.0) | 346.0 (6.7) |
-| spectral-norm (2000) | 223.9 (4.8) | 217.9 (4.1) | 532.8 (6.0) | 242.7 (28.7) | 205.1 (6.7) |
-| fasta (2500000) | 346.6 (4.8) | 347.3 (3.9) | 417.6 (4.9) | 434.1 (112.4) | 312.8 (9.7) |
-| merkletrees (16) | 243.2 (75.2) | 250.2 (84.6) | 265.9 (75.4) | 473.8 (81.3) | 164.7 (56.8) |
-| lru (100 1000000) | 88.4 (4.7) | 63.4 (3.9) | 93.5 (4.8) | 196.0 (29.6) | 156.0 (9.7) |
+| binarytrees (18) | 760.3 (93.5) | 781.7 (93.2) | 903.8 (93.2) | 1301.9 (84.8) | 885.6 (156.3) |
+| nbody (5000000) | 382.6 (4.5) | 377.8 (4.6) | 1555.9 (4.8) | 288.3 (27.0) | 467.4 (60.1) |
+| spectral-norm (2000) | 222.2 (4.7) | 223.8 (4.8) | 532.8 (6.1) | 243.6 (28.7) | 347.4 (59.6) |
+| fasta (2500000) | 349.9 (4.6) | 347.2 (4.8) | 418.4 (4.9) | 437.9 (112.4) | 513.6 (63.4) |
+| merkletrees (16) | 227.1 (75.1) | 243.0 (75.2) | 266.5 (75.4) | 473.4 (81.3) | 311.9 (109.2) |
+| lru (100 1000000) | 87.4 (4.5) | 88.4 (4.7) | 93.7 (4.8) | 198.6 (29.5) | 299.2 (61.9) |
 
 - Host: GitHub-hosted `ubuntu-24.04` runner, AMD EPYC 9V74, 4 CPUs, Linux 7.0.0-1020-azure.
-- Toolchains: Haxe 4.3.7 (on the same HashLink VM as Haxeon JIT), .NET SDK 9.0.321, Dart 3.14.5, GCC 13.3.0.
-- Method: 15 rotating rounds after one discarded warmup, `--size 0`, pinned to CPU 0. Load went from 2.64 to 1.65.
+- Toolchains: Haxe 4.3.7 (on the same HashLink runtime as Haxeon), .NET SDK 9.0.321, Dart 3.14.5, GCC 13.3.0,
+  Clang 18.1.3.
+- Method: 15 rotating rounds after one discarded warmup, `--size 0`, pinned to CPU 0. Load went from 2.79 to 1.58.
 - Every target built, passed its expected-output test and agreed on the output of each timed input. The median absolute
-  deviation was at most 1.8% of the median.
+  deviation was at most 1.9% of the median.
 
 These times come from a different machine than the results below, so do not compare across tables.
 

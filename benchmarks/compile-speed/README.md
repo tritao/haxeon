@@ -160,10 +160,13 @@ Not measured, so the comparison stays like for like:
 
 The first run of the Compile speed workflow (https://github.com/tritao/haxeon/actions/runs/46286144105), on 2026-11-29
 at Haxeon be3d120: a GitHub-hosted ubuntu-24.04 runner, AMD EPYC 7763 with 4 cores, 15.6 GiB, Linux 7.0 (Azure), load
-average 3.4 at the start and 2.1 at the end; 1000 and 3000 units, every toolchain, medians of 3 runs. The website's
-/benchmarks/ page shows this run. Versions: Haxe 4.3.7, Go 1.27.4, rustc 1.100.0, javac 21.0.13, .NET SDK 9.0.321, Dart
+average 3.4 at the start and 2.1 at the end; 1000 and 3000 units, every toolchain, medians of 3 runs.
+Versions: Haxe 4.3.7, Go 1.27.4, rustc 1.100.0, javac 21.0.13, .NET SDK 9.0.321, Dart
 3.14.1, Kotlin 2.4.21, Swift 6.4.3, TypeScript 7.0.2 and 6.0.3. perf counted nothing on the runner, so Haxeon's
 instructions are missing from this run.
+
+The website's /benchmarks/ page shows a later run, at 1000 units only
+(https://github.com/tritao/haxeon/actions/runs/52189185114), on 2026-12-27 at Haxeon d5d89e5.
 
 Cold, 1000 units:
 
