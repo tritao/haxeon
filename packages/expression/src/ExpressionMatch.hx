@@ -1,5 +1,8 @@
 package std.expression;
 
+import std.collections.ReadonlyArray;
+import std.collections.ReadonlyMap;
+
 /** Compare syntax after reparsing, including the capabilities actually used by each expression. */
 internal class ExpressionMatch {
 	final before:Context;
@@ -22,7 +25,7 @@ internal class ExpressionMatch {
 		return a != null && b != null && a.factor == b.factor && a.dimension == b.dimension;
 	}
 
-	function sameItems(a:Array<Expression>, b:Array<Expression>):Bool {
+	function sameItems(a:ReadonlyArray<Expression>, b:ReadonlyArray<Expression>):Bool {
 		if (a.length != b.length) return false;
 		for (i in 0...a.length) {
 			if (!same(a[i], b[i])) return false;
@@ -31,7 +34,7 @@ internal class ExpressionMatch {
 	}
 
 	// The evaluator preserves record iteration order, which a host function can observe.
-	function sameRecord(a:Map<String, Expression>, b:Map<String, Expression>):Bool {
+	function sameRecord(a:ReadonlyMap<String, Expression>, b:ReadonlyMap<String, Expression>):Bool {
 		final keys = b.keys();
 		for (key => value in a) {
 			if (!keys.hasNext() || keys.next() != key) return false;

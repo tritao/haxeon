@@ -2,6 +2,7 @@ import std.document.Document;
 import std.expression.Context;
 import std.schema.Schema;
 import std.test.Expect;
+import std.thread.Once;
 
 struct Settings {
 	public final title:String;
@@ -76,4 +77,13 @@ struct Settings {
 	final candidate = original.edit([{field: original.roots[0].fields[0], text: "true"}]).unwrap();
 	Expect.that(schema.validate(candidate, ctx, b -> b.labels[0]).isErr());
 	Expect.that(schema.validate(original, ctx, b -> b.labels[0]).isOk());
+}
+
+final CACHED_SCHEMA = Once<Schema>();
+
+@:test function onceSchemaCache():Void {
+	final first = CACHED_SCHEMA.getOrTry(() -> Schema.fromType<Settings>("Settings")).unwrap();
+	final second = CACHED_SCHEMA.getOrTry(() -> Err("should not rebuild")).unwrap();
+	Expect.that(first == second);
+	Expect.equal(first.root, "Settings");
 }

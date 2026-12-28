@@ -2,6 +2,7 @@ package std.schema;
 
 import runtime.TypeInfo;
 import std.collections.ReadonlyArray;
+import std.collections.ReadonlyMap;
 import std.document.Block;
 import std.document.Document;
 import std.document.Field;
@@ -42,8 +43,8 @@ typedef FieldRule = {
 }
 
 typedef BlockRule = {
-	final fields:Map<String, FieldRule>;
-	final children:Array<String>;
+	final fields:ReadonlyMap<String, FieldRule>;
+	final children:ReadonlyArray<String>;
 	final labels:Null<Int>;
 }
 
@@ -65,28 +66,26 @@ private enum Inspection {
 /** One canonical contract, built from either a schema document or a type descriptor. */
 class Schema {
 	public final root:String;
-	final rules:Map<String, BlockRule> = [];
+	final rules:ReadonlyMap<String, BlockRule>;
 
 	final defaults:Null<(Block, String) -> Null<Expression>>;
 
-	function new(root:String, ?defaults:(Block, String) -> Null<Expression>) {
+	function new(root:String, rules:ReadonlyMap<String, BlockRule>, ?defaults:(Block, String) -> Null<Expression>) {
 		this.root = root;
+		this.rules = rules;
 		this.defaults = defaults;
 	}
 
 	internal static function ofRules(root:String, rules:Map<String, BlockRule>):Schema {
-		final schema = new Schema(root);
-		for (kind => rule in rules) schema.rules.set(kind, rule);
-		return schema;
+		final copied:Map<String, BlockRule> = [];
+		for (kind => rule in rules) copied.set(kind, rule);
+		return new Schema(root, copied);
 	}
 
 	/** Derive a contract with contextual expressions for omitted fields.
 	    Authored fields take precedence. Returning null keeps the static rule. */
-	public function withDefaults(@:escaping resolve:(Block, String) -> Null<Expression>):Schema {
-		final contract = new Schema(root, resolve);
-		for (kind => rule in rules) contract.rules.set(kind, rule);
-		return contract;
-	}
+	public function withDefaults(@:escaping resolve:(Block, String) -> Null<Expression>):Schema
+		return new Schema(root, rules, resolve);
 
 	public function rule(kind:String):Null<BlockRule> return rules.get(kind);
 
@@ -160,12 +159,13 @@ class Schema {
 		final top = doc.roots[0];
 		_ = try rejectDefaults(doc.files[0].defaultBlocks());
 		_ = try rejectDefaults(top.defaults);
-		final schema = new Schema(top.labels[0]);
+		final root = top.labels[0];
+		final rules:Map<String, BlockRule> = [];
 		for (node in top.children) {
 			if (node.labels.length != 1) return Err(about(node, "Expected one block kind"));
 			_ = try rejectDefaults(node.defaults);
 			final kind = node.labels[0];
-			if (schema.rules.exists(kind)) return Err(about(node, 'Duplicate block rule $kind'));
+			if (rules.exists(kind)) return Err(about(node, 'Duplicate block rule $kind'));
 			final labels:Null<Int> = switch node.field("labels")?.expression {
 				case null: null;
 				case Decimal(text, ""): switch Int.parse(text) {
@@ -194,19 +194,20 @@ class Schema {
 				if (fields.exists(name)) return Err(about(attr, 'Duplicate field rule $kind.$name'));
 				fields.set(name, try readFieldRule(attr, kind, name));
 			}
-			schema.rules.set(kind, {fields: fields, children: children, labels: labels});
+			rules.set(kind, {fields: fields, children: children, labels: labels});
 		}
-		if (!schema.rules.exists(schema.root)) return Err(about(top, 'Missing root rule ${schema.root}'));
+		if (!rules.exists(root)) return Err(about(top, 'Missing root rule $root'));
 		for (node in top.children) {
-			for (child in schema.rules.get(node.labels[0])?.children ?? []) {
-				if (!schema.rules.exists(child)) return Err(about(node, 'Unknown child rule $child', "children"));
+			for (child in rules.get(node.labels[0])?.children ?? []) {
+				if (!rules.exists(child)) return Err(about(node, 'Unknown child rule $child', "children"));
 			}
 		}
+		final schema = new Schema(root, rules);
 		for (node in top.children) {
 			for (attr in node.children) {
 				final kind = node.labels[0], name = attr.labels[0];
 				final target = referenceKind(schema.fieldRule(kind, name)?.type ?? "");
-				if (target != null && target != "" && !schema.rules.exists(target))
+				if (target != null && target != "" && !rules.exists(target))
 					return Err(about(attr, 'Unknown block kind $target in the type of $kind.$name', "type"));
 			}
 		}
@@ -451,7 +452,6 @@ class Schema {
 	/** Pass typeInfo<T>().name and the name/type fields projected from its descriptor. */
 	public static function fromFields(kind:String,
 			descriptors:Array<{name:String, type:String}>):Result<Schema, String> {
-		final schema = new Schema(kind);
 		final fields:Map<String, FieldRule> = [];
 		for (field in descriptors) {
 			if (fields.exists(field.name)) return Err('Duplicate field ${field.name}');
@@ -466,8 +466,8 @@ class Schema {
 				description: null
 			});
 		}
-		schema.rules.set(kind, {fields: fields, children: [], labels: null});
-		return Ok(schema);
+		final rules:Map<String, BlockRule> = [kind => {fields: fields, children: [], labels: null}];
+		return Ok(new Schema(kind, rules));
 	}
 
 	internal static function knownType(type:String):Bool return known(type);

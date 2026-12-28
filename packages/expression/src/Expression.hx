@@ -1,19 +1,22 @@
 package std.expression;
 
+import std.collections.ReadonlyArray;
+import std.collections.ReadonlyMap;
+
 /** Unevaluated syntax. Number spellings survive without floating point conversion. */
 enum Expression {
 	Decimal(spelling:String, suffix:String);
 	Text(value:String);
 	Boolean(value:Bool);
 	Nil;
-	Path(parts:Array<String>);
+	Path(parts:ReadonlyArray<String>);
 	/** `#id`: a block named by its ID. It evaluates to the ID's text; whether the block exists is the host's to check. */
 	Reference(id:String);
 	/** `#id.field`: a field of the block named by `#id`. */
-	ReferencePath(id:String, parts:Array<String>);
-	Items(values:Array<Expression>);
-	Record(fields:Map<String, Expression>);
-	Call(name:String, arguments:Array<Expression>);
+	ReferencePath(id:String, parts:ReadonlyArray<String>);
+	Items(values:ReadonlyArray<Expression>);
+	Record(fields:ReadonlyMap<String, Expression>);
+	Call(name:String, arguments:ReadonlyArray<Expression>);
 	Negative(operand:Expression);
 	/** `!operand`, for a boolean. */
 	Not(operand:Expression);

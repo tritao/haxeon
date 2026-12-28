@@ -54,12 +54,21 @@ import compiler.types.typing.calls.VoidArguments;
 /** Switch pattern typing, case keys, and exhaustiveness coverage for `BodyTyper`. */
 @:allow(compiler.types.typing)
 class BodySwitchPatterns {
+	/** The element type of an `Array<T>` or read-only array view (`ReadonlyArray<T>` / `haxe.ds.ReadOnlyArray<T>`). */
+	static function arrayPatternElement(type:CompilerType):Null<CompilerType>
+		return switch type {
+			case TArray(element): element;
+			case TAbstract(id, _, TArray(element))
+				if (id.name == "std.collections.ReadonlyArray" || id.name == "haxe.ds.ReadOnlyArray"): element;
+			default: null;
+		};
+
 	static function typeSwitchArrayPattern(typer:BodyTyper, value:AstExpression, expected:CompilerType,
 			scope:Scope):Null<SwitchArrayPatternId> {
-		return switch [value, expected] {
-			case [ArrayLiteral(values, _), TArray(element)]: typeArrayPatternElements(typer, values,
-				[for (_ in values) element],
-				scope);
+		return switch value {
+			case ArrayLiteral(values, _):
+				var element = arrayPatternElement(expected);
+				element == null ? null : typeArrayPatternElements(typer, values, [for (_ in values) element], scope);
 			default: null;
 		};
 	}
@@ -327,19 +336,17 @@ class BodySwitchPatterns {
 							"Anonymous object payload patterns require an anonymous value", span);
 				}
 			case ArrayLiteral(values, span):
-				switch type {
-					case TArray(elementType):
-						var stored = path.length == 0 ? fieldStorageType : stepStorageType(path[path.length - 1]),
-							elementStorage = switch stored {
-								case TArray(element): element;
-								default: elementType;
-							};
-						require(TypedExprId.NONE, values.length);
-						for (element in 0...values.length)
-							part(values[element], elementType, null, ArrayElement(type, element, elementStorage));
-					default:
-						BodyTyper.fail(DiagnosticCode.PATTERN_OR_DEFER, "Array payload pattern requires an Array value",
-							span);
+				var elementType = arrayPatternElement(type);
+				if (elementType != null) {
+					var stored = path.length == 0 ? fieldStorageType : stepStorageType(path[path.length - 1]),
+						storedElement = arrayPatternElement(stored),
+						elementStorage = storedElement != null ? storedElement : elementType;
+					require(TypedExprId.NONE, values.length);
+					for (element in 0...values.length)
+						part(values[element], elementType, null, ArrayElement(type, element, elementStorage));
+				} else {
+					BodyTyper.fail(DiagnosticCode.PATTERN_OR_DEFER, "Array payload pattern requires an Array value",
+						span);
 				}
 			default:
 				require(typePayloadConstant(typer, pattern, type, null), -1);
