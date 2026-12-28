@@ -1,6 +1,5 @@
 package compiler.backend.c;
 
-import compiler.backend.c.CModule.HlcFile;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
 import compiler.ir.codec.CanonicalIrCodec;
@@ -171,7 +170,7 @@ class CBuildManifest {
 			var pathBytes = Bytes.ofString(file.path);
 			out.writeInt32(pathBytes.length);
 			out.writeBytes(pathBytes, 0, pathBytes.length);
-			var contentBytes = Bytes.ofString(file.content);
+			var contentBytes = file.held();
 			out.writeInt32(contentBytes.length);
 			out.writeBytes(contentBytes, 0, contentBytes.length);
 		}
@@ -189,8 +188,7 @@ class CBuildManifest {
 			var pathLength = input.readInt32();
 			var path = input.readString(pathLength);
 			var contentLength = input.readInt32();
-			var content = input.readString(contentLength);
-			result.push({path: path, content: content});
+			result.push(HlcFile.ofBytes(path, input.read(contentLength)));
 		}
 		return result;
 	}

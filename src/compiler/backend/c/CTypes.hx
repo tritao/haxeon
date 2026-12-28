@@ -37,11 +37,20 @@ class CTypes {
 	final code:HlCode;
 	final fieldCache:Map<Int, Array<HlcField>> = [];
 
-	/** Each object type's struct name (`CModule`), settled before any C is written; null while the functions are collected. */
-	public var structNames:Null<Array<String>>;
+	/** Each object type's struct name (`nameStructs`), settled before any C is written; null while the functions are collected. */
+	public var structNames(default, null):Null<Array<String>> = null;
+
+	/** The C type of a pointer to each struct of `structNames`. */
+	var structPointers:Array<String> = [];
 
 	public function new(code:HlCode)
 		this.code = code;
+
+	/** Settles the structs' names, by type. */
+	public function nameStructs(names:Array<String>):Void {
+		structNames = names;
+		structPointers = [for (name in names) name + "*"];
+	}
 
 	public function kind(index:Int):HlType
 		return switch code.types[index] {
@@ -67,7 +76,10 @@ class CTypes {
 	/** The C type a value of type `index` is held in, recording the structs it names in `target`. */
 	public function cType(index:Int, target:Null<HlcUsage>):String
 		return switch code.types[index] {
-			case Object(_, _, _, _, _, _, _, _), Structure(_, _, _, _, _, _): structName(index, target) + "*";
+			case Object(_, _, _, _, _, _, _, _), Structure(_, _, _, _, _, _):
+				// Records the struct, and checks that it has a name.
+				structName(index, target);
+				structPointers[index];
 			case Parameterized(Ref, parameter): cType(parameter, target) + "*";
 			case Parameterized(Packed, parameter): "struct " + structName(parameter, target);
 			// A signed byte or short reads as its value: a caller widening a result, or a field read, sign-extends it.
@@ -210,7 +222,7 @@ class CTypes {
 	 * fields right after its base's last one, with none of the tail padding a nested base struct would add. The structs the
 	 * fields point to need only their typedefs. The structs they name are recorded in `target`.
 	 */
-	public function structDefinitions(indices:Array<Int>, buffer:StringBuf, target:Null<HlcUsage>):Void {
+	public function structDefinitions(indices:Array<Int>, buffer:CText, target:Null<HlcUsage>):Void {
 		var written:Map<Int, Bool> = [];
 		function write(index:Int):Void {
 			if (written.exists(index))
@@ -220,13 +232,19 @@ class CTypes {
 			for (field in objectFields)
 				if (kind(field.type) == Packed)
 					write(parameter(field.type));
-			buffer.add('struct ${structName(index, target)} { /* ${typeName(index)} */\n');
+			buffer.add("struct ").add(structName(index, target)).add(" { /* ").add(typeName(index)).add(" */\n");
 			var empty = kind(index) != Obj;
 			if (!empty)
 				buffer.add("\thl_type *t;\n");
 			for (field in objectFields)
 				if (!isVoid(field.type)) {
-					buffer.add('\t${cType(field.type, target)} f${field.index}; /* ${field.name} */\n');
+					buffer.add("\t")
+						.add(cType(field.type, target))
+						.add(" f")
+						.int(field.index)
+						.add("; /* ")
+						.add(field.name)
+						.add(" */\n");
 					empty = false;
 				}
 			// A struct with no fields takes a byte, as `hl_get_obj_rt` gives it: C has no empty struct.
@@ -236,6 +254,25 @@ class CTypes {
 		}
 		for (index in indices)
 			write(index);
+	}
+
+	/** Records in `target` the structs that `structDefinitions` of `indices` will name. */
+	public function nameFields(indices:Array<Int>, target:HlcUsage):Void {
+		var visited:Map<Int, Bool> = [];
+		function visit(index:Int):Void {
+			if (visited.exists(index))
+				return;
+			visited.set(index, true);
+			structName(index, target);
+			for (field in fields(index)) {
+				if (kind(field.type) == Packed)
+					visit(parameter(field.type));
+				if (!isVoid(field.type))
+					cType(field.type, target);
+			}
+		}
+		for (index in indices)
+			visit(index);
 	}
 
 	public function isObject(index:Int):Bool
@@ -256,6 +293,20 @@ class CTypes {
 		}
 		return offsets;
 	}
+
+	/** The argument types of function type `index`. */
+	public function arguments(index:Int):Array<Int>
+		return switch code.types[index] {
+			case Function(arguments, _), Method(arguments, _): arguments;
+			default: throw new InternalError('HashLink type $index is not a function type');
+		};
+
+	/** The result type of function type `index`. */
+	public function result(index:Int):Int
+		return switch code.types[index] {
+			case Function(_, result), Method(_, result): result;
+			default: throw new InternalError('HashLink type $index is not a function type');
+		};
 
 	/** The argument and result types of function type `index`. */
 	public function signature(index:Int):{arguments:Array<Int>, result:Int} return switch code.types[index] {

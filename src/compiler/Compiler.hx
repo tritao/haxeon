@@ -385,6 +385,12 @@ class Compiler {
 	public var meterPasses = false;
 
 	/**
+	 * The directory a C build's files go to, when the backend may write each one there as it makes it instead of holding every
+	 * text until the build is done: a compile that keeps no session (`CBackendSession`). Its artifact's files then hold no text.
+	 */
+	public var cDirectory:Null<String> = null;
+
+	/**
 	 * Release tokens, ASTs, semantic models and canonical declarations once typing finishes even when `options.keepSession` is on
 	 * (a one-shot `--query-store` build, `CompilerDriver.compileOnce`, whose store only persists typed products and IR memos).
 	 * Fed into `BuildRetentionPolicy.releaseSyntaxAfterTables`.

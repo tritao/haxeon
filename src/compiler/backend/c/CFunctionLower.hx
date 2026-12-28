@@ -49,7 +49,7 @@ class CFunctionLower {
 	var body:IrBody = EMPTY_BODY;
 
 	/** Where the C text of the function being lowered goes, what it names, and the source paths its `#line`s name. */
-	var out = new StringBuf();
+	var out = new CText();
 
 	var usage = new HlcUsage();
 	var sourcePaths:SymbolMap<Bool> = new SymbolMap();
@@ -70,8 +70,24 @@ class CFunctionLower {
 	var functionResult = -1;
 	final reachable:Array<Bool> = [];
 
+	/** The function's phis, by value id. */
+	final phis = new IrValueMarks();
+
+	/** The values whose C local is declared, the arguments included. */
+	final declared = new IrValueMarks();
+
+	/** The values, and the scalar locals by number, a catch handler may read (`markCatchUsed`). */
+	final catchUsed = new IrValueMarks();
+
+	final catchScalarLocals = new IrValueMarks();
+
 	/** The C locals' names by value id (`v`). */
 	final valueNames:Array<String> = [];
+
+	/** The phis an edge gives a value and the values, while `writeEdge` writes it. */
+	final edgeTargets:Array<IrValueId> = [];
+
+	final edgeValues:Array<IrValueId> = [];
 
 	/** How many operands of the body read each value. */
 	final uses:Array<Int> = [];
@@ -202,7 +218,7 @@ class CFunctionLower {
 	 * `targetUsage` and the source paths of its `#line`s in `targetPaths`. It only reads the module, which `collect` and
 	 * `CModule.settleNames` made final, so each thread lowers with its own instance.
 	 */
-	public function lower(source:IrBody, slot:Int, output:StringBuf, targetUsage:HlcUsage,
+	public function lower(source:IrBody, slot:Int, output:CText, targetUsage:HlcUsage,
 			targetPaths:SymbolMap<Bool>):Void {
 		out = output;
 		usage = targetUsage;
@@ -243,7 +259,7 @@ class CFunctionLower {
 		temporaries = 0;
 		lastLine = -1;
 		lastPath = "";
-		directive = "";
+		directiveLine = -1;
 		linesSinceDirective = 0;
 		var receiverClass = compiler.ir.analysis.IrNonNullFacts.receiverClass(body),
 			receiver = receiverClass != null
@@ -278,7 +294,7 @@ class CFunctionLower {
 		hasTry = false;
 		arrayBounds.startFunction(body, graph);
 		viewedArrays.clear();
-		var phis:Map<Int, Bool> = [];
+		phis.clear();
 		eachRow((block, row) -> {
 			if (body.opcode(row) == IrOpcode.Call && valueArrayAccesses.isInline(body, row))
 				viewedArrays.set(body.operand(row, 0), true);
@@ -288,7 +304,7 @@ class CFunctionLower {
 				case IrOpcode.BeginTry:
 					hasTry = true;
 				case IrOpcode.Phi:
-					phis.set(body.output(row), true);
+					phis.add(body.output(row));
 				default:
 			}
 		});
@@ -305,29 +321,34 @@ class CFunctionLower {
 		lastLine = -1;
 		// The definition repeats the declaration's section and inlining (`HLC_FUNCTION`): MSVC's `code_seg` applies where a
 		// function is defined.
-		write('HLC_FUNCTION ${module.prototype(slot, [for (argument in arguments) v(argument)], usage)} {\n');
-		var isArgument:Map<Int, Bool> = [];
-		for (index in 0...arguments.length)
-			isArgument.set(arguments[index], true);
+		out.add("HLC_FUNCTION ");
+		module.writePrototype(slot, arguments, usage, out);
+		out.add(" {\n");
+		// The arguments, then each value once its local is declared.
+		declared.clear();
+		for (argument in arguments)
+			declared.add(argument);
 		// Locals assigned after a trap's setjmp and read in its handler are phis in SSA; C keeps them only when volatile.
 		// Only values actually read in a block reachable from a catch handler can be observed after a longjmp, so loop
 		// induction variables and other locals never read on catch paths stay non-volatile and live in registers.
-		var catchUsed:Map<Int, Bool> = [];
-		var catchScalarLocals:Map<Int, Bool> = [];
+		catchUsed.clear();
+		catchScalarLocals.clear();
 		if (hasTry)
-			markCatchUsed(catchUsed, catchScalarLocals);
-		var declared:Map<Int, Bool> = [];
+			markCatchUsed();
 		eachRow((block, row) -> {
 			var value = body.output(row);
-			if (!value.exists() || isArgument.exists(value) || declared.exists(value) || types.isVoid(typeOf(value)))
+			if (!value.exists() || declared.has(value) || types.isVoid(typeOf(value)))
 				return;
-			declared.set(value, true);
-			var qualifier = hasTry && phis.exists(value) && catchUsed.exists(value) ? " volatile" : "";
-			write('\t${cTypeOf(typeOf(value))}$qualifier v$value;\n');
+			declared.add(value);
+			out.add("\t")
+				.add(cTypeOf(typeOf(value)))
+				.add(hasTry && phis.has(value) && catchUsed.has(value) ? " volatile " : " ")
+				.add(v(value))
+				.add(";\n");
 		});
 		for (local in 0...scalarLocalTypes.length)
 			if (!types.isVoid(scalarLocalTypes[local]))
-				write('\t${cTypeOf(scalarLocalTypes[local])}${catchScalarLocals.exists(local) ? " volatile" : ""} s$local;\n');
+				write('\t${cTypeOf(scalarLocalTypes[local])}${catchScalarLocals.has(local) ? " volatile" : ""} s$local;\n');
 		// A call's result area: words in this frame, which the collector scans with the rest of the stack.
 		eachRow((block, row) -> {
 			if (body.opcode(row) == IrOpcode.Call
@@ -339,7 +360,7 @@ class CFunctionLower {
 		});
 		for (array in viewedArrays.keys()) {
 			readsValueArrays = true;
-			var qualifier = catchUsed.exists(array) ? " volatile" : "";
+			var qualifier = catchUsed.has(array) ? " volatile" : "";
 			write('\tvbyte *$qualifier va$array = NULL; int$qualifier vs$array = 0;\n');
 		}
 		var traps:Map<Int, Bool> = [];
@@ -364,8 +385,9 @@ class CFunctionLower {
 		write("}\n\n");
 	}
 
-	inline function write(text:String):Void
+	inline function write(text:String):Void {
 		out.add(text);
+	}
 
 	/** The runtime call `name` is, or is the shared helper of (`IrSharedRuntimeCalls`). */
 	static function fastPathBase(name:String):String {
@@ -431,10 +453,10 @@ class CFunctionLower {
 	}
 
 	/**
-	 * Marks SSA values and scalar locals read in any block reachable from a `BeginTry` catch handler. Only those values can
+	 * Marks in `catchUsed` and `catchScalarLocals` the SSA values and scalar locals read in any block reachable from a `BeginTry` catch handler. Only those values can
 	 * be observed after a `longjmp`, so locals outside catch-reachable blocks need not be `volatile`.
 	 */
-	function markCatchUsed(used:Map<Int, Bool>, usedScalars:Map<Int, Bool>):Void {
+	function markCatchUsed():Void {
 		var catchReachable = [for (_ in 0...body.blockCount()) false];
 		var pending:Array<Int> = [];
 		eachRow((_, row) -> {
@@ -463,12 +485,12 @@ class CFunctionLower {
 			while (row >= 0) {
 				for (operand in 0...body.operandCount(row)) {
 					var value = body.operand(row, operand);
-					used.set(value, true);
+					catchUsed.add(value);
 				}
 				if (body.opcode(row) == IrOpcode.FieldGet) {
 					var place = body.operand(row, 0);
 					if (scalarLocals.get(place) != null)
-						usedScalars.set(scalarSlot(place, body.symbol(row).name), true);
+						catchScalarLocals.add(scalarSlot(place, body.symbol(row).name));
 				}
 				row = body.nextRow(row);
 			}
@@ -488,7 +510,7 @@ class CFunctionLower {
 
 	function lowerBlock(block:Int, traps:Map<Int, Bool>):Void {
 		var id = body.blockId(block);
-		write('b$id:;\n');
+		out.add("b").int(id).add(":;\n");
 		currentBlock = id;
 		arrayBounds.startBlock(id);
 		var terminator = body.terminatorRow(block), row = body.firstRow(block);
@@ -527,23 +549,39 @@ class CFunctionLower {
 			return;
 		lastLine = line;
 		lastPath = path;
-		directive = '#line $line ${linePathOf(path)}\n';
-		write(directive);
+		directiveLine = line;
+		directivePath = linePathOf(path);
+		writeDirective();
 		linesSinceDirective = 0;
 	}
 
-	/** The last `#line` written, which a row's second and later C lines repeat: each C line would count one more. */
-	var directive = "";
+	function writeDirective():Void {
+		out.add("#line ").int(directiveLine).add(" ").add(directivePath).add("\n");
+	}
 
+	/** The last `#line` written, which a row's second and later C lines repeat: each C line would count one more. No line is -1. */
+	var directiveLine = -1;
+
+	var directivePath = "";
 	var linesSinceDirective = 0;
 
-	function line(text:String):Void {
-		if (linesSinceDirective++ > 0 && directive != "")
-			out.add(directive);
-		out.add("\t");
-		out.add(text);
-		out.add("\n");
+	/**
+	 * Starts a C line, whose parts are added to the text returned and which ends with a newline. The rows most functions have
+	 * are written so, part by part; `line` takes the text of the others.
+	 */
+	function open():CText {
+		if (linesSinceDirective++ > 0 && directiveLine >= 0)
+			writeDirective();
+		return out.add("\t");
 	}
+
+	function line(text:String):Void {
+		open().add(text).add("\n");
+	}
+
+	/** Starts the line that gives `output` its value: `v3 = `. */
+	inline function set(output:IrValueId):CText
+		return open().add(v(output)).add(" = ");
 
 	/** Loads `output` from `address`, a `char*`, as `aux` says: the size shifted left by one, then whether it is signed. */
 	function loadMemory(output:IrValueId, address:String, aux:Int):Void {
@@ -590,6 +628,24 @@ class CFunctionLower {
 	function valueOrNull(value:IrValueId):String
 		return nullValues[value] && !isEnumTag(value) ? "NULL" : v(value);
 
+	/** Writes C value `value` of type `from` as one of type `to`, as `convert` gives it. */
+	function writeConverted(value:String, from:Int, to:Int):Void {
+		var fromType = cTypeOf(from), toType = cTypeOf(to);
+		if (fromType == toType)
+			out.add(value);
+		else
+			out.add("((").add(toType).add(")").add(value).add(")");
+	}
+
+	/** Writes operand `index` of `row` as a C value of type `to`, as `operandAs` gives it. */
+	function writeOperandAs(row:Int, index:Int, to:Int):Void {
+		var value = body.operand(row, index);
+		if (nullValues[value] && types.isPointer(to))
+			out.add("NULL");
+		else
+			writeConverted(v(value), typeOf(value), to);
+	}
+
 	/** Operand `index` of `row` as a C value of type `to`. */
 	function operandAs(row:Int, index:Int, to:Int):String {
 		var value = body.operand(row, index);
@@ -609,12 +665,32 @@ class CFunctionLower {
 	 * `prefix` before the statement.
 	 */
 	function assign(row:Int, expression:String, from:Int, prefix:String = ""):Void {
+		var converted = beginAssign(row, from, prefix);
+		out.add(expression);
+		endAssign(converted);
+	}
+
+	/**
+	 * Starts `assign`'s statement: what is written until `endAssign` is the expression, of type `from`. Returns whether it is
+	 * converted, which `endAssign` takes.
+	 */
+	function beginAssign(row:Int, from:Int, prefix:String = ""):Bool {
 		var output = body.output(row);
-		if (!output.exists() || types.isVoid(typeOf(output))) {
-			line(prefix + expression + ";");
-			return;
-		}
-		line('$prefix${v(output)} = ${types.isVoid(from) ? expression : convert(expression, from, typeOf(output))};');
+		open().add(prefix);
+		if (!output.exists() || types.isVoid(typeOf(output)))
+			return false;
+		out.add(v(output)).add(" = ");
+		if (types.isVoid(from))
+			return false;
+		var fromType = cTypeOf(from), toType = cTypeOf(typeOf(output));
+		if (fromType == toType)
+			return false;
+		out.add("((").add(toType).add(")");
+		return true;
+	}
+
+	function endAssign(converted:Bool):Void {
+		out.add(converted ? ");\n" : ";\n");
 	}
 
 	function nullCheck(row:Int, receiver:IrValueId, ?field:String):Void {
@@ -622,9 +698,13 @@ class CFunctionLower {
 			return;
 		// The JIT names the field a failed check was for; a check before anything else reads "Null access".
 		if (field != null)
-			line('if( !${v(receiver)} ) hl_jit_null_field_access(hl_hash_utf8(${CModule.quote(field)}));');
+			open().add("if( !")
+				.add(v(receiver))
+				.add(" ) hl_jit_null_field_access(hl_hash_utf8(")
+				.add(CModule.quote(field))
+				.add("));\n");
 		else
-			line('if( !${v(receiver)} ) hl_null_access();');
+			open().add("if( !").add(v(receiver)).add(" ) hl_null_access();\n");
 	}
 
 	/**
@@ -647,6 +727,27 @@ class CFunctionLower {
 
 	function typeAddress(type:Int):String
 		return typeDescriptorOf(type);
+
+	/** Writes the value of global `global`, `*` and `globalAddress`. */
+	function writeGlobal(global:Int):Void {
+		out.add("*((").add(cTypeOf(module.code.globals[global])).add("*)").add(globalPointerOf(global)).add(")");
+	}
+
+	/** Assigns the value of global `global` to `row`'s output. */
+	function assignGlobal(row:Int, global:Int):Void {
+		var converted = beginAssign(row, module.code.globals[global]);
+		writeGlobal(global);
+		endAssign(converted);
+	}
+
+	/** Writes field `field` of `object`, whose record is type `type`, as a C place. */
+	function writeField(object:IrValueId, type:Int, field:HlcField):CText
+		return out.add("((")
+			.add(structNameOf(type))
+			.add("*)")
+			.add(v(object))
+			.add(")->f")
+			.int(field.index);
 
 	function globalAddress(global:Int):String
 		return '((${cTypeOf(module.code.globals[global])}*)${globalPointerOf(global)})';
@@ -688,7 +789,12 @@ class CFunctionLower {
 			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.Catch:
 			case IrOpcode.ConstInt:
 				var value = body.aux(row);
-				assign(row, value == -2147483648 ? "(-2147483647 - 1)" : Std.string(value), module.i32);
+				var converted = beginAssign(row, module.i32);
+				if (value == -2147483648)
+					out.add("(-2147483647 - 1)");
+				else
+					out.int(value);
+				endAssign(converted);
 			case IrOpcode.ConstInt64:
 				var high = StringTools.hex(body.auxInt(row, 0), 8), low = StringTools.hex(body.auxInt(row, 1), 8);
 				assign(row, '(int64)(((uint64)0x${high}u << 32) | 0x${low}u)', typeOf(output));
@@ -703,9 +809,30 @@ class CFunctionLower {
 				loadMemory(output, '(char*)${v(body.operand(row, 0))}', body.aux(row));
 			case IrOpcode.SpanGet:
 				var index = v(body.operand(row, 1)),
-					span = '((vspan*)${v(body.operand(row, 0))})';
-				line('if( (unsigned)$index >= (unsigned)$span->length ) hl_array_out_of_bounds(NULL,$index);');
-				loadMemory(output, '((char*)$span->base + (int_val)$index * ${body.aux(row) >> 1})', body.aux(row));
+					span = v(body.operand(row, 0)),
+					size = body.aux(row) >> 1;
+				open().add("if( (unsigned)")
+					.add(index)
+					.add(" >= (unsigned)((vspan*)")
+					.add(span)
+					.add(")->length ) hl_array_out_of_bounds(NULL,")
+					.add(index)
+					.add(");\n");
+				var bySize = size != 1 && size != 2, type = bySize ? cTypeOf(typeOf(output)) : "";
+				if (!bySize)
+					loadMemory(output, '((char*)((vspan*)$span)->base + (int_val)$index * $size)', body.aux(row));
+				else
+					open().add("{ ")
+						.add(type)
+						.add(" t; memcpy(&t,((char*)((vspan*)")
+						.add(span)
+						.add(")->base + (int_val)")
+						.add(index)
+						.add(" * ")
+						.int(size)
+						.add("),sizeof(t)); ")
+						.add(v(output))
+						.add(" = t; }\n");
 			case IrOpcode.MemoryStore:
 				var size = body.aux(row),
 					address = '(char*)${v(body.operand(row, 0))}',
@@ -722,10 +849,9 @@ class CFunctionLower {
 				if (isEnumTag(output))
 					assign(row, '${HlLoweringDecisions.NULL_ENUM_TAG}', module.i32);
 				else
-					line('${v(output)} = NULL;');
+					set(output).add("NULL;\n");
 			case IrOpcode.ConstString:
-				var global = module.stringConstant(body.string(row));
-				assign(row, '*${globalAddress(global)}', module.code.globals[global]);
+				assignGlobal(row, module.stringConstant(body.string(row)));
 			case IrOpcode.TypeValue:
 				assign(row, typeValue(body.typeOperand(row)), module.typeRef);
 			case IrOpcode.ToDyn:
@@ -733,24 +859,22 @@ class CFunctionLower {
 				if (HlLoweringDecisions.isArrayRecast(body, row, uses))
 					return;
 				if (isDynamic(from))
-					line('${v(output)} = (vdynamic*)${v(value)};');
+					set(output).add("(vdynamic*)").add(v(value)).add(";\n");
 				else
 					line('{ ${cTypeOf(from)} t = ${v(value)}; ${v(output)} = hl_make_dyn(&t,${typeAddress(from)}); }');
 			case IrOpcode.IntToFloat, IrOpcode.FloatToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt,
 				IrOpcode.Int64ToFloat, IrOpcode.Upcast, IrOpcode.ExactCast:
-				line('${v(output)} = (${cTypeOf(typeOf(output))})${v(body.operand(row, 0))};');
+				set(output).add("(").add(cTypeOf(typeOf(output))).add(")").add(v(body.operand(row, 0))).add(";\n");
 			// C leaves a float out of an Int's range undefined; `float_to_int` gives what the JIT's conversion gives.
 			case IrOpcode.FloatToInt:
 				line('${v(output)} = float_to_int(${v(body.operand(row, 0))});');
 			case IrOpcode.SafeCast:
 				lowerCast(row);
 			case IrOpcode.GlobalGet:
-				var global = module.symbols.requireGlobalIndex(body.symbol(row).name);
-				assign(row, '*${globalAddress(global)}', module.code.globals[global]);
+				assignGlobal(row, module.symbols.requireGlobalIndex(body.symbol(row).name));
 			case IrOpcode.TypeDescriptor:
-				var global = module.symbols
-					.requireGlobalIndex(compiler.ir.passes.objects.IrTypeDescriptors.global(body.symbol(row).name));
-				assign(row, '*${globalAddress(global)}', module.code.globals[global]);
+				assignGlobal(row, module.symbols
+					.requireGlobalIndex(compiler.ir.passes.objects.IrTypeDescriptors.global(body.symbol(row).name)));
 			case IrOpcode.GlobalSet:
 				var global = module.symbols.requireGlobalIndex(body.symbol(row).name),
 					globalType = module.code.globals[global];
@@ -759,7 +883,9 @@ class CFunctionLower {
 				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight:
 				lowerArithmetic(row, opcode);
 			case IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.Equal:
-				line('${v(output)} = ${comparison(row, opcode)};');
+				set(output);
+				writeComparison(row, opcode);
+				out.add(";\n");
 			case IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual, IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod:
 				lowerUnsigned(row, opcode);
 			case IrOpcode.UnsignedToFloat:
@@ -811,49 +937,75 @@ class CFunctionLower {
 					default: throw unsupported('allocation of ${types.typeName(type)}');
 				}
 			case IrOpcode.FieldGet if (scalarLocals.get(body.operand(row, 0)) != null):
-				var slot = scalarSlot(body.operand(row, 0), body.symbol(row).name);
-				assign(row, 's$slot', scalarLocalTypes[slot]);
+				var slot = scalarSlot(body.operand(row, 0), body.symbol(row).name),
+					converted = beginAssign(row, scalarLocalTypes[slot]);
+				out.add("s").int(slot);
+				endAssign(converted);
 			case IrOpcode.FieldSet if (scalarLocals.get(body.operand(row, 0)) != null):
 				var slot = scalarSlot(body.operand(row, 0), body.symbol(row).name);
-				line('s$slot = ${operandAs(row, 1, scalarLocalTypes[slot])};');
+				open().add("s").int(slot).add(" = ");
+				writeOperandAs(row, 1, scalarLocalTypes[slot]);
+				out.add(";\n");
 			case IrOpcode.StructureGet, IrOpcode.StructureSet:
 				lowerStructureAccess(row);
 			case IrOpcode.FieldGet:
 				var object = body.operand(row, 0), name = body.symbol(row).name;
-				var field = fieldOf(object, name),
-					place = '((${structNameOf(objectType(object))}*)${v(object)})->f${field.index}';
+				var field = fieldOf(object, name), record = objectType(object);
 				// An inline record is read as a pointer into its owner, as the JIT reads an HPACKED field.
-				if (types.kind(field.type) == HlType.Packed)
-					line('${v(body.output(row))} = (${cTypeOf(typeOf(body.output(row)))})&$place;');
-				else {
+				if (types.kind(field.type) == HlType.Packed) {
+					set(output).add("(").add(cTypeOf(typeOf(output))).add(")&");
+					writeField(object, record, field).add(";\n");
+				} else {
 					var storage = integerStorage(body.valueType(object), name, field.type);
-					if (storage != null && types.kind(typeOf(body.output(row))) == HlType.I64)
+					if (storage != null && types.kind(typeOf(output)) == HlType.I64) {
 						// A 32-bit field read into an Int64 widens by its own signedness, not the field's C type's. A byte or
 						// short field's C type is signed or not as its value is, so a plain read widens it.
-						line('${v(body.output(row))} = (${cTypeOf(typeOf(body.output(row)))})(${storageType(storage)})$place;');
-					else
-						assign(row, place, field.type);
+						set(output)
+							.add("(")
+							.add(cTypeOf(typeOf(output)))
+							.add(")(")
+							.add(storageType(storage))
+							.add(")");
+						writeField(object, record, field).add(";\n");
+					} else {
+						var converted = beginAssign(row, field.type);
+						writeField(object, record, field);
+						endAssign(converted);
+					}
 				}
 			case IrOpcode.FieldSet:
 				var object = body.operand(row, 0), name = body.symbol(row).name;
-				var field = fieldOf(object, name),
-					slot = '((${structNameOf(objectType(object))}*)${v(object)})->f${field.index}';
-				if (types.kind(field.type) == HlType.Packed)
+				var field = fieldOf(object, name), record = objectType(object);
+				if (types.kind(field.type) == HlType.Packed) {
+					var slot = '((${structNameOf(record)}*)${v(object)})->f${field.index}';
 					line('hl_gc_copy_packed(&$slot,${v(body.operand(row, 1))},sizeof($slot),NULL);');
-				else if (integerStorage(body.valueType(object), name, field.type) != null)
-					line('$slot = (${cTypeOf(field.type)})${v(body.operand(row, 1))};');
-				else
-					store(slot, operandAs(row, 1, field.type), field.type);
+				} else if (integerStorage(body.valueType(object), name, field.type) != null) {
+					open();
+					writeField(object, record, field)
+						.add(" = (")
+						.add(cTypeOf(field.type))
+						.add(")")
+						.add(v(body.operand(row, 1)))
+						.add(";\n");
+				} else {
+					beginStore(field.type);
+					writeField(object, record, field);
+					storedValue(field.type);
+					writeOperandAs(row, 1, field.type);
+					endStore(field.type);
+				}
 			case IrOpcode.ArrayGet:
 				var array = body.operand(row, 0), index = body.operand(row, 1);
 				requireArray(array);
 				if (!IrBoundsCheckElimination.unchecked(body.aux(row)) && !inRange(array, index))
-					line('if( (unsigned)${v(index)} >= (unsigned)${v(array)}->size ) hl_array_out_of_bounds(${v(array)},${v(index)});');
+					checkBounds(array, index);
 				arrayBounds.prove(array, index);
 				var storage = integerStorageCType(body.valueType(array));
-				if (storage == null)
-					assign(row, 'hl_aptr(${v(array)},${cTypeOf(typeOf(output))})[${v(index)}]', typeOf(output));
-				else
+				if (storage == null) {
+					var converted = beginAssign(row, typeOf(output));
+					writeElement(array, cTypeOf(typeOf(output)), index);
+					endAssign(converted);
+				} else
 					assign(row, '(${cTypeOf(typeOf(output))})hl_aptr(${v(array)},$storage)[${v(index)}]',
 						typeOf(output));
 			case IrOpcode.ArraySet:
@@ -861,17 +1013,23 @@ class CFunctionLower {
 				requireArray(array);
 				// A write stays inside the array, as a read does (ADR 0031).
 				if (!IrBoundsCheckElimination.unchecked(body.aux(row)) && !inRange(array, index))
-					line('if( (unsigned)${v(index)} >= (unsigned)${v(array)}->size ) hl_array_out_of_bounds(${v(array)},${v(index)});');
+					checkBounds(array, index);
 				arrayBounds.prove(array, index);
 				var storage = integerStorageCType(body.valueType(array));
-				if (storage == null)
-					store('hl_aptr(${v(array)},${cTypeOf(typeOf(value))})[${v(index)}]', v(value), typeOf(value));
-				else
+				if (storage == null) {
+					beginStore(typeOf(value));
+					writeElement(array, cTypeOf(typeOf(value)), index);
+					storedValue(typeOf(value));
+					out.add(v(value));
+					endStore(typeOf(value));
+				} else
 					line('hl_aptr(${v(array)},$storage)[${v(index)}] = ($storage)${v(value)};');
 			case IrOpcode.ArraySize:
 				var array = body.operand(row, 0);
 				requireArray(array);
-				assign(row, '${v(array)}->size', module.i32);
+				var converted = beginAssign(row, module.i32);
+				out.add(v(array)).add("->size");
+				endAssign(converted);
 			case IrOpcode.IteratorNew:
 				callSlot(row, module.requireSlot("__iterator_new"), ['(vdynamic*)${v(body.operand(row, 0))}'],
 					[module.dyn]);
@@ -886,7 +1044,9 @@ class CFunctionLower {
 				if (types.kind(module.slotResult(slot)) == HlType.Dyn && !isDynamic(typeOf(output))) {
 					var id = temporaries++;
 					line('{ vdynamic *t$id = $call;');
-					line('${v(output)} = ${dynamicCast('t$id', module.dyn, typeOf(output))}; }');
+					set(output);
+					writeDynamicCast('t$id', module.dyn, typeOf(output));
+					out.add("; }\n");
 				} else
 					assign(row, call, module.slotResult(slot));
 			case IrOpcode.MakeEnum:
@@ -894,14 +1054,14 @@ class CFunctionLower {
 			case IrOpcode.EnumIndex:
 				var value = body.operand(row, 0);
 				if (isEnumTag(value))
-					line('${v(output)} = ${v(value)} - ${HlLoweringDecisions.ENUM_TAG_BIAS};');
+					set(output).add(v(value)).add(" - ").int(HlLoweringDecisions.ENUM_TAG_BIAS).add(";\n");
 				else
-					line('${v(output)} = ((venum*)${v(value)})->index;');
+					set(output).add("((venum*)").add(v(value)).add(")->index;\n");
 			case IrOpcode.EnumField:
 				var value = body.operand(row, 0), constructor = body.auxInt(row, 0), field = body.auxInt(row, 1);
-				assign(row,
-					'*(${cTypeOf(typeOf(output))}*)((char*)${v(value)} + ${enumOffset(typeOf(value), constructor, field)})',
-					typeOf(output));
+				var converted = beginAssign(row, typeOf(output));
+				writeEnumField(cTypeOf(typeOf(output)), value, typeOf(value), constructor, field);
+				endAssign(converted);
 			case IrOpcode.BeginTry:
 				var catchBlock = body.auxInt(row, 0), handler = catchValue(catchBlock);
 				if (body.auxInt(row, 2) == 1) {
@@ -938,11 +1098,44 @@ class CFunctionLower {
 	}
 
 	/** A store into the heap: a pointer goes through the incremental collector's write barrier, as the JIT's stores do. */
-	function store(slot:String, value:String, type:Int):Void
-		if (types.isPointer(type))
-			line('hl_gc_store_ref(&$slot,(void*)$value,NULL);');
-		else
-			line('$slot = $value;');
+	function store(slot:String, value:String, type:Int):Void {
+		beginStore(type);
+		out.add(slot);
+		storedValue(type);
+		out.add(value);
+		endStore(type);
+	}
+
+	/** Starts `store`'s statement: the place is written next, then `storedValue`, the value, and `endStore`. */
+	function beginStore(type:Int):Void {
+		open().add(types.isPointer(type) ? "hl_gc_store_ref(&" : "");
+	}
+
+	function storedValue(type:Int):Void {
+		out.add(types.isPointer(type) ? ",(void*)" : " = ");
+	}
+
+	function endStore(type:Int):Void {
+		out.add(types.isPointer(type) ? ",NULL);\n" : ";\n");
+	}
+
+	/** Writes the check that `index` is inside `array`. */
+	function checkBounds(array:IrValueId, index:IrValueId):Void {
+		open().add("if( (unsigned)")
+			.add(v(index))
+			.add(" >= (unsigned)")
+			.add(v(array))
+			.add("->size ) hl_array_out_of_bounds(")
+			.add(v(array))
+			.add(",")
+			.add(v(index))
+			.add(");\n");
+	}
+
+	/** Writes the element at `index` of `array`, of C type `type`, as a C place. */
+	function writeElement(array:IrValueId, type:String, index:IrValueId):Void {
+		out.add("hl_aptr(").add(v(array)).add(",").add(type).add(")[").add(v(index)).add("]");
+	}
 
 	/** The IR name of an object or interface value's type, which the symbol table's method slots are keyed by. */
 	function irTypeName(value:IrValueId):String
@@ -1047,8 +1240,20 @@ class CFunctionLower {
 		throw new InternalError('Object ${types.typeName(type)} has no field $name in ${body.name}');
 	}
 
-	function enumOffset(type:Int, constructor:Int, field:Int):String
-		return '${typeDescriptorOf(type)}->tenum->constructs[$constructor].offsets[$field]';
+	/** Writes field `field` of enum `value`, of type `type` and constructor `constructor`, as a C place of type `fieldType`. */
+	function writeEnumField(fieldType:String, value:IrValueId, type:Int, constructor:Int, field:Int):Void {
+		out.add("*(")
+			.add(fieldType)
+			.add("*)((char*)")
+			.add(v(value))
+			.add(" + ")
+			.add(typeDescriptorOf(type))
+			.add("->tenum->constructs[")
+			.int(constructor)
+			.add("].offsets[")
+			.int(field)
+			.add("])");
+	}
 
 	static function isDynamicKind(kind:HlType):Bool
 		return switch kind {
@@ -1063,19 +1268,52 @@ class CFunctionLower {
 	function lowerCast(row:Int):Void {
 		var value = body.operand(row, 0), output = body.output(row), previous = body.previousRow(row);
 		if (previous >= 0 && HlLoweringDecisions.isArrayRecast(body, previous, uses)) {
-			line('${v(output)} = (varray*)${v(body.operand(previous, 0))};');
+			set(output).add("(varray*)").add(v(body.operand(previous, 0))).add(";\n");
 			return;
 		}
 		switch body.valueType(output) {
 			// A cast to an interface was checked before it (`IrCheckedDynamicCasts`), and its value is the object.
-			case Virtual(_): line('${v(output)} = (vdynamic*)${v(value)};');
+			case Virtual(_): set(output).add("(vdynamic*)").add(v(value)).add(";\n");
 			// The typer proved the value of this type (`IrBuilder.provenCast`): the reference is itself as any type.
 			case Obj(_), IrType.Bytes if (body.aux(row) == compiler.ir.IrBuilder.PROVEN_CAST):
-				line('${v(output)} = (${cTypeOf(typeOf(output))})${v(value)};');
-			default: line('${v(output)} = ${dynamicCast(v(value), typeOf(value), typeOf(output))};');
+				set(output).add("(").add(cTypeOf(typeOf(output))).add(")").add(v(value)).add(";\n");
+			default:
+				set(output);
+				writeDynamicCast(v(value), typeOf(value), typeOf(output));
+				out.add(";\n");
 		}
 	}
 
+	/** Writes `dynamicCast`'s expression; the usual one, to an object, in parts. */
+	function writeDynamicCast(expression:String, from:Int, to:Int):Void {
+		if (types.kind(to) != HlType.Obj || types.kind(from) != HlType.Dyn) {
+			out.add(dynamicCast(expression, from, to));
+			return;
+		}
+		// Mirror hl_dyn_castp's exact object shortcut. Nulls and other types still go through the runtime.
+		var type = typeAddress(to);
+		out.add("(")
+			.add(cTypeOf(to))
+			.add(")(")
+			.add(expression)
+			.add(" && ")
+			.add(expression)
+			.add("->t == ")
+			.add(type)
+			.add(" ? (void*)")
+			.add(expression)
+			.add(" : hl_dyn_castp((")
+			.add(cTypeOf(from))
+			.add("[]){")
+			.add(expression)
+			.add("},")
+			.add(typeAddress(from))
+			.add(",")
+			.add(type)
+			.add("))");
+	}
+
+	/** The cast of `expression` from type `from` to type `to`, but for one from a Dynamic to an object (`writeDynamicCast`). */
 	function dynamicCast(expression:String, from:Int, to:Int):String {
 		var target = cTypeOf(to);
 		// `Null<T>` to `T` reads the box or takes 0, inline, as the JIT does (`emit_dyn_cast`). Every caller passes a local.
@@ -1084,10 +1322,6 @@ class CFunctionLower {
 		// The runtime reads the value through a pointer: a named copy gives it one.
 		var source = '(${cTypeOf(from)}[]){$expression}';
 		return switch types.kind(to) {
-			// Mirror hl_dyn_castp's exact object shortcut. Nulls and other types still go through the runtime.
-			case Obj if (types.kind(from) == Dyn):
-				var type = typeAddress(to);
-				'($target)($expression && $expression->t == $type ? (void*)$expression : hl_dyn_castp($source,${typeAddress(from)},$type))';
 			case F64: 'hl_dyn_castd($source,${typeAddress(from)})';
 			case F32: 'hl_dyn_castf($source,${typeAddress(from)})';
 			case I64, Guid: 'hl_dyn_casti64($source,${typeAddress(from)})';
@@ -1105,27 +1339,56 @@ class CFunctionLower {
 			kind = types.kind(type);
 		var float = kind == HlType.F32 || kind == HlType.F64, wide = kind == HlType.I64, bits = wide ? 63 : 31;
 		var signed = wide ? "int64" : "int", unsigned = wide ? "uint64" : "unsigned";
-		var expression = switch opcode {
-			case IrOpcode.Add if (float): '$left + $right';
-			case IrOpcode.Add: '($signed)(($unsigned)$left + ($unsigned)$right)';
-			case IrOpcode.Sub if (float): '$left - $right';
-			case IrOpcode.Sub: '($signed)(($unsigned)$left - ($unsigned)$right)';
-			case IrOpcode.Mul if (float): '$left * $right';
-			case IrOpcode.Mul: '($signed)(($unsigned)$left * ($unsigned)$right)';
-			case IrOpcode.Div if (float): '$left / $right';
+		set(output);
+		switch opcode {
+			case IrOpcode.Add if (float): out.add(left).add(" + ").add(right);
+			case IrOpcode.Add: wrapping(signed, unsigned, left, " + ", right);
+			case IrOpcode.Sub if (float): out.add(left).add(" - ").add(right);
+			case IrOpcode.Sub: wrapping(signed, unsigned, left, " - ", right);
+			case IrOpcode.Mul if (float): out.add(left).add(" * ").add(right);
+			case IrOpcode.Mul: wrapping(signed, unsigned, left, " * ", right);
+			case IrOpcode.Div if (float): out.add(left).add(" / ").add(right);
 			// HashLink's integer division by 0 or -1 never traps (`hl2c`, the JIT's OSDiv).
-			case IrOpcode.Div: '($right == 0) ? 0 : ($right == -1 ? ($signed)(0u - ($unsigned)$left) : $left / $right)';
-			case IrOpcode.Mod if (kind == HlType.F32): 'fmodf($left,$right)';
-			case IrOpcode.Mod if (float): 'fmod($left,$right)';
-			case IrOpcode.Mod: '($right == 0 || $right == -1) ? 0 : $left % $right';
-			case IrOpcode.BitAnd: '$left & $right';
-			case IrOpcode.BitXor: '$left ^ $right';
-			case IrOpcode.BitOr: '$left | $right';
-			case IrOpcode.ShiftLeft: '($signed)(($unsigned)$left << ($right & $bits))';
-			case IrOpcode.ShiftRight: '$left >> ($right & $bits)';
-			default: '($signed)(($unsigned)$left >> ($right & $bits))';
-		};
-		line('${v(output)} = $expression;');
+			case IrOpcode.Div:
+				out.add('($right == 0) ? 0 : ($right == -1 ? ($signed)(0u - ($unsigned)$left) : $left / $right)');
+			case IrOpcode.Mod if (kind == HlType.F32): out.add('fmodf($left,$right)');
+			case IrOpcode.Mod if (float): out.add('fmod($left,$right)');
+			case IrOpcode.Mod: out.add('($right == 0 || $right == -1) ? 0 : $left % $right');
+			case IrOpcode.BitAnd: out.add(left).add(" & ").add(right);
+			case IrOpcode.BitXor: out.add(left).add(" ^ ").add(right);
+			case IrOpcode.BitOr: out.add(left).add(" | ").add(right);
+			case IrOpcode.ShiftLeft:
+				out.add("(")
+					.add(signed)
+					.add(")((")
+					.add(unsigned)
+					.add(")")
+					.add(left)
+					.add(" << (")
+					.add(right)
+					.add(" & ")
+					.int(bits)
+					.add("))");
+			case IrOpcode.ShiftRight: out.add(left).add(" >> (").add(right).add(" & ").int(bits).add(")");
+			default: out.add('($signed)(($unsigned)$left >> ($right & $bits))');
+		}
+		out.add(";\n");
+	}
+
+	/** Writes integer arithmetic that wraps, done unsigned. */
+	function wrapping(signed:String, unsigned:String, left:String, operation:String, right:String):Void {
+		out.add("(")
+			.add(signed)
+			.add(")((")
+			.add(unsigned)
+			.add(")")
+			.add(left)
+			.add(operation)
+			.add("(")
+			.add(unsigned)
+			.add(")")
+			.add(right)
+			.add(")");
 	}
 
 	/** The C type an array of a sized integer keeps its element as, or null for any other array. */
@@ -1159,6 +1422,31 @@ class CFunctionLower {
 		};
 		line('${v(output)} = $expression;');
 	}
+
+	/** Writes a comparison as a C condition; those of numbers and references, most of them, in parts. */
+	function writeComparison(row:Int, opcode:IrOpcode):Void {
+		var left = body.operand(row, 0), right = body.operand(row, 1), equal = opcode == IrOpcode.Equal;
+		if (equal && (nullValues[left] || nullValues[right]) && !isEnumTag(nullValues[left] ? right : left)) {
+			out.add("(").add(v(nullValues[left] ? right : left)).add(" == NULL)");
+			return;
+		}
+		switch types.kind(typeOf(left)) {
+			case I32, F64, Bool, I64, EnumTag, Ui8, Ui16, F32 if (!comparesDynamically(typeOf(right))):
+				out.add("(")
+					.add(v(left))
+					.add(equal ? " == " : opcode == IrOpcode.Less ? " < " : " <= ")
+					.add(v(right))
+					.add(")");
+			default: out.add(comparison(row, opcode));
+		}
+	}
+
+	/** Whether a comparison with a value of type `type` is the runtime's. */
+	function comparesDynamically(type:Int):Bool
+		return switch types.kind(type) {
+			case Dyn, Fun: true;
+			default: false;
+		};
 
 	/** A comparison as a C condition, with the semantics the JIT gives the same HashLink jump (`emit_jump_dyn`). */
 	function comparison(row:Int, opcode:IrOpcode):String {
@@ -1219,6 +1507,21 @@ class CFunctionLower {
 		var converted = [for (index in 0...arguments.length) convert(arguments[index], argumentTypes[index],
 			parameters[index])];
 		return '${functionPointerOf(slot)}(${converted.join(",")})';
+	}
+
+	/** Writes the call of `row` through slot `slot`, its operands the arguments, as `callExpression` gives it. */
+	function writeCallOf(row:Int, slot:Int):Void {
+		var parameters = module.slotArguments(slot), count = body.operandCount(row);
+		if (parameters.length != count)
+			throw new InternalError('Call of ${module.slotName(slot)} with $count arguments for ${parameters.length} in ${body.name}');
+		out.add(functionPointerOf(slot)).add("(");
+		for (index in 0...count) {
+			if (index > 0)
+				out.add(",");
+			var value = body.operand(row, index);
+			writeConverted(valueOrNull(value), typeOf(value), parameters[index]);
+		}
+		out.add(")");
 	}
 
 	function callSlot(row:Int, slot:Int, arguments:Array<String>, argumentTypes:Array<Int>):Void
@@ -1301,8 +1604,9 @@ class CFunctionLower {
 	}
 
 	function lowerPlainCall(row:Int, name:String):Void {
-		var slot = module.requireSlot(name), arguments = operandsFrom(row, 0);
-		callSlot(row, slot, [for (value in arguments) valueOrNull(value)], [for (value in arguments) typeOf(value)]);
+		var slot = module.requireSlot(name), converted = beginAssign(row, module.slotResult(slot));
+		writeCallOf(row, slot);
+		endAssign(converted);
 	}
 
 	/** The call of `row` through slot `slot`, as a C expression. */
@@ -1339,8 +1643,14 @@ class CFunctionLower {
 			conditions.push('(HLC_LIKELY(${inPrefix(array, index)}) || ${ranged ? bit : '($inRange && $bit)'})');
 		} else if (!ranged)
 			conditions.push(inRange);
-		if (conditions.length > 0)
-			line('if( HLC_UNLIKELY(!(${conditions.join(" && ")})) ) ${callOf(row, module.requireSlot(name))};');
+		if (conditions.length > 0) {
+			open().add("if( HLC_UNLIKELY(!(");
+			for (index in 0...conditions.length)
+				out.add(index == 0 ? "" : " && ").add(conditions[index]);
+			out.add(")) ) ");
+			writeCallOf(row, module.requireSlot(name));
+			out.add(";\n");
+		}
 		arrayBounds.proveElement(array, index, present);
 	}
 
@@ -1410,18 +1720,43 @@ class CFunctionLower {
 	 * the fast path costs no start-up time.
 	 */
 	function lowerArrayPush(row:Int, base:String):Void {
-		var native = module.requireSlot(base), slow = callOf(row, native), out = target(row);
-		var receiver = v(body.operand(row, 0)), id = temporaries++;
+		var native = module.requireSlot(base), result = target(row);
+		var receiver = v(body.operand(row, 0)), id = temporaries++, a = 'a$id', n = 'n$id';
 		var element = module.slotArgument(native, 1), cType = cTypeOf(element);
 		// The array was checked before the row (`HlLoweringDecisions.receiverOf`).
-		line('{ varray *a$id = (varray*)$receiver; if( HLC_LIKELY(a$id->size < a$id->capacity) ) { int n$id = a$id->size;');
+		open().add("{ varray *")
+			.add(a)
+			.add(" = (varray*)")
+			.add(receiver)
+			.add("; if( HLC_LIKELY(")
+			.add(a)
+			.add("->size < ")
+			.add(a)
+			.add("->capacity) ) { int ")
+			.add(n)
+			.add(" = ")
+			.add(a)
+			.add("->size;\n");
 		// A sized integer's array keeps the element at its own width, as `ArraySet` writes it.
 		var storage = integerStorageCType(body.valueType(body.operand(row, 0)));
-		if (storage == null)
-			store('hl_aptr(a$id,$cType)[n$id]', operandAs(row, 1, element), element);
-		else
-			line('hl_aptr(a$id,$storage)[n$id] = ($storage)${operandAs(row, 1, element)};');
-		line('a$id->size = n$id + 1; ${out}n$id + 1; } else ${out}$slow; }');
+		if (storage == null) {
+			beginStore(element);
+			out.add("hl_aptr(").add(a).add(",").add(cType).add(")[").add(n).add("]");
+			storedValue(element);
+			writeOperandAs(row, 1, element);
+			endStore(element);
+		} else
+			line('hl_aptr($a,$storage)[$n] = ($storage)${operandAs(row, 1, element)};');
+		open().add(a)
+			.add("->size = ")
+			.add(n)
+			.add(" + 1; ")
+			.add(result)
+			.add(n)
+			.add(" + 1; } else ")
+			.add(result);
+		writeCallOf(row, native);
+		out.add("; }\n");
 	}
 
 	/** `HlLower.lowerRuntimeFastPath`'s byte read and write, as `lowerArrayPush` writes a push. */
@@ -1521,9 +1856,20 @@ class CFunctionLower {
 			case "__string_equal":
 				if (out == "")
 					return true;
-				var native = module.requireSlot(base), slow = callOf(row, native), id = temporaries++;
+				var native = module.requireSlot(base), id = temporaries++, l = 'sl$id', r = 'sr$id';
 				var left = valueOrNull(body.operand(row, 0)), right = valueOrNull(body.operand(row, 1));
-				line('{ vstring *sl$id = (vstring*)$left, *sr$id = (vstring*)$right; if( sl$id == sr$id ) ${out}true; else if( !sl$id || !sr$id || sl$id->byte_length != sr$id->byte_length ) ${out}false; else if( sl$id->bytes == sr$id->bytes || sl$id->byte_length == 0 ) ${out}true; else if( ((const vbyte*)sl$id->bytes)[0] != ((const vbyte*)sr$id->bytes)[0] ) ${out}false; else if( sl$id->byte_length == 1 ) ${out}true; else ${out}$slow; }');
+				open().add("{ vstring *").add(l).add(" = (vstring*)").add(left);
+				this.out.add(", *").add(r).add(" = (vstring*)").add(right);
+				this.out.add("; if( ").add(l).add(" == ").add(r).add(" ) ").add(out);
+				this.out.add("true; else if( !").add(l).add(" || !").add(r);
+				this.out.add(" || ").add(l).add("->byte_length != ").add(r).add("->byte_length ) ").add(out);
+				this.out.add("false; else if( ").add(l).add("->bytes == ").add(r).add("->bytes || ").add(l);
+				this.out.add("->byte_length == 0 ) ").add(out).add("true; else if( ((const vbyte*)").add(l);
+				this.out.add("->bytes)[0] != ((const vbyte*)").add(r).add("->bytes)[0] ) ").add(out);
+				this.out.add("false; else if( ").add(l).add("->byte_length == 1 ) ").add(out);
+				this.out.add("true; else ").add(out);
+				writeCallOf(row, native);
+				this.out.add("; }\n");
 				return true;
 			case "__string_starts_with":
 				if (out == "")
@@ -1807,7 +2153,9 @@ class CFunctionLower {
 			assign(row, call, result);
 		else {
 			var id = temporaries++;
-			line('{ ${cTypeOf(result)} r$id = $call; ${v(output)} = ${dynamicCast('r$id', result, typeOf(output))}; }');
+			open().add('{ ${cTypeOf(result)} r$id = $call; ${v(output)} = ');
+			writeDynamicCast('r$id', result, typeOf(output));
+			out.add("; }\n");
 		}
 	}
 
@@ -1877,8 +2225,11 @@ class CFunctionLower {
 				line('$call; }');
 			else if (isDynamic(typeOf(output)))
 				line('${v(output)} = (${cTypeOf(typeOf(output))})$call; }');
-			else
-				line('vdynamic *r$id = $call; ${v(output)} = ${dynamicCast('r$id', module.dyn, typeOf(output))}; }');
+			else {
+				open().add('vdynamic *r$id = $call; ${v(output)} = ');
+				writeDynamicCast('r$id', module.dyn, typeOf(output));
+				out.add("; }\n");
+			}
 			return;
 		}
 		var signature = types.signature(typeOf(closure)), result = cTypeOf(signature.result);
@@ -1925,20 +2276,24 @@ class CFunctionLower {
 	function lowerMakeEnum(row:Int):Void {
 		var output = body.output(row), type = typeOf(output), constructor = body.auxInt(row, 1);
 		if (isEnumTag(output)) {
-			line('${v(output)} = ${constructor + HlLoweringDecisions.ENUM_TAG_BIAS};');
+			set(output).int(constructor + HlLoweringDecisions.ENUM_TAG_BIAS).add(";\n");
 			return;
 		}
 		var arguments = operandsFrom(row, 0);
 		if (HlLoweringDecisions.isEnumConstant(body, row)) {
 			var global = module.enumConstant(body.symbol(row).name, constructor);
-			line('${v(output)} = (venum*)*${globalAddress(global)};');
+			set(output).add("(venum*)");
+			writeGlobal(global);
+			out.add(";\n");
 			line('if( !${v(output)} ) { ${v(output)} = hl_alloc_enum(${typeAddress(type)},$constructor); hl_gc_store_ref(${globalAddress(global)},(void*)${v(output)},NULL); }');
 			return;
 		}
-		line('${v(output)} = hl_alloc_enum(${typeAddress(type)},$constructor);');
+		set(output).add("hl_alloc_enum(").add(typeAddress(type)).add(",").int(constructor).add(");\n");
 		for (index in 0...arguments.length) {
 			var value = arguments[index];
-			line('*(${cTypeOf(typeOf(value))}*)((char*)${v(output)} + ${enumOffset(type, constructor, index)}) = ${valueOrNull(value)};');
+			open();
+			writeEnumField(cTypeOf(typeOf(value)), output, type, constructor, index);
+			out.add(" = ").add(valueOrNull(value)).add(";\n");
 		}
 	}
 
@@ -1952,39 +2307,45 @@ class CFunctionLower {
 				var value = body.operand(row, 0);
 				if (types.isVoid(typeOf(value)))
 					line("return;");
-				else
-					line('return ${operandAs(row, 0, functionResult)};');
+				else {
+					open().add("return ");
+					writeOperandAs(row, 0, functionResult);
+					out.add(";\n");
+				}
 			case IrOpcode.Throw:
 				line('hl_throw((vdynamic*)${v(body.operand(row, 0))});');
 			case IrOpcode.Rethrow:
 				line('hl_rethrow((vdynamic*)${v(body.operand(row, 0))});');
 			case IrOpcode.Jump:
-				line(edge(id, body.aux(row)) + 'goto b${body.aux(row)};');
+				open();
+				writeEdge(id, body.aux(row), "\n");
 			case IrOpcode.Branch:
 				var yes = body.auxInt(row, 0), no = body.auxInt(row, 1);
-				line('if( ${v(body.operand(row, 0))} ) { ${edge(id, yes)}goto b$yes; } else { ${edge(id, no)}goto b$no; }');
+				open().add("if( ").add(v(body.operand(row, 0))).add(" ) { ");
+				writeEdge(id, yes, " } else { ");
+				writeEdge(id, no, " }\n");
 			case IrOpcode.Switch:
 				var count = body.successorCount(row);
 				line('switch( ${v(body.operand(row, 0))} ) {');
 				for (index in 0...count - 1) {
 					var target = body.successor(row, index);
-					line('case $index: ${edge(id, target)}goto b$target;');
+					open().add("case ").int(index).add(": ");
+					writeEdge(id, target, "\n");
 				}
 				var otherwise = body.successor(row, count - 1);
-				line('default: ${edge(id, otherwise)}goto b$otherwise;');
+				open().add("default: ");
+				writeEdge(id, otherwise, "\n");
 				line("}");
 			default:
 				throw new InternalError('IR body row $row of ${body.name} is not a terminator');
 		}
 	}
 
-	/** The phi assignments on the edge from block `from` to block `to`, as one parallel copy. */
-	function edge(from:Int, to:Int):String {
-		var block = body.blockIndex(to),
-			row = body.firstRow(block),
-			targets:Array<String> = [],
-			values:Array<String> = [],
-			cTypes:Array<String> = [];
+	/** Writes the jump from block `from` to block `to`: its phi assignments, as one parallel copy, and the `goto`, then `after`. */
+	function writeEdge(from:Int, to:Int, after:String):Void {
+		edgeTargets.truncate(0);
+		edgeValues.truncate(0);
+		var row = body.firstRow(body.blockIndex(to));
 		while (row >= 0 && body.opcode(row) == IrOpcode.Phi) {
 			var output = body.output(row);
 			if (!types.isVoid(typeOf(output)))
@@ -1992,25 +2353,37 @@ class CFunctionLower {
 					if (body.auxInt(row, index) == from) {
 						var value = body.operand(row, index);
 						if ((value:Int) != (output:Int)) {
-							targets.push(v(output));
-							values.push((nullValues[value]
-								&& types.isPointer(typeOf(output))) ? "NULL" : convert(v(value),
-								typeOf(value), typeOf(output)));
-							cTypes.push(cTypeOf(typeOf(output)));
+							edgeTargets.push(output);
+							edgeValues.push(value);
 						}
 						break;
 					}
 			row = body.nextRow(row);
 		}
-		if (targets.length == 0)
-			return "";
-		if (targets.length == 1)
-			return '${targets[0]} = ${values[0]}; ';
-		var buffer = new StringBuf();
-		for (index in 0...targets.length)
-			buffer.add('${cTypes[index]} p$index = ${values[index]}; ');
-		for (index in 0...targets.length)
-			buffer.add('${targets[index]} = p$index; ');
-		return '{ ${buffer.toString()}} ';
+		if (edgeTargets.length == 1) {
+			out.add(v(edgeTargets[0])).add(" = ");
+			writeEdgeValue(0);
+			out.add("; ");
+		} else if (edgeTargets.length > 1) {
+			out.add("{ ");
+			for (index in 0...edgeTargets.length) {
+				out.add(cTypeOf(typeOf(edgeTargets[index]))).add(" p").int(index).add(" = ");
+				writeEdgeValue(index);
+				out.add("; ");
+			}
+			for (index in 0...edgeTargets.length)
+				out.add(v(edgeTargets[index])).add(" = p").int(index).add("; ");
+			out.add("} ");
+		}
+		out.add("goto b").int(to).add(";").add(after);
+	}
+
+	/** Writes the value phi `index` of the edge being written takes. */
+	function writeEdgeValue(index:Int):Void {
+		var value = edgeValues[index], type = typeOf(edgeTargets[index]);
+		if (nullValues[value] && types.isPointer(type))
+			out.add("NULL");
+		else
+			writeConverted(v(value), typeOf(value), type);
 	}
 }

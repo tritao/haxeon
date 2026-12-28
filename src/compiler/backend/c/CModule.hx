@@ -12,12 +12,6 @@ import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 
-/** One generated C file: its path in the output directory and its text. */
-typedef HlcFile = {
-	final path:String;
-	final content:String;
-}
-
 /** The functions of one Haxe module, by index into `CModule.emit`'s function list, in slot order. */
 private typedef HlcModuleGroup = {
 	final module:String;
@@ -32,12 +26,24 @@ private typedef HlcEmitInputs = {
 	final cache:Null<CUnitCache>;
 	final cachedUnits:Map<String, compiler.query.StoredBackendUnits.StoredBackendUnit>;
 	final checkReuse:Bool;
+
+	/** Where the files are written as they are made, or null to keep their text. */
+	final directory:Null<HlcDirectory>;
 }
 
-/** What one thread lowers with: its own lowering state and fingerprint digest. */
+/** What one thread lowers with: its own lowering state, fingerprint digest and texts, reused from file to file. */
 private typedef HlcEmitWorker = {
 	final lower:CFunctionLower;
 	final digest:portable.WideDigest;
+
+	/** The functions of the file being made. */
+	final functions:CText;
+
+	/** The whole file: its declarations, then `functions`. */
+	final file:CText;
+
+	/** One function, for the unit cache. */
+	final unit:CText;
 }
 
 /** One module group's files and what they name, merged into the module in group order once every group is lowered. */
@@ -287,13 +293,13 @@ class CModule {
 		return slotNames[slot] ?? 'slot $slot';
 
 	public function slotArguments(slot:Int):Array<Int>
-		return types.signature(slotTypes[slot]).arguments;
+		return types.arguments(slotTypes[slot]);
 
 	public function slotArgument(slot:Int, index:Int):Int
 		return slotArguments(slot)[index];
 
 	public function slotResult(slot:Int):Int
-		return types.signature(slotTypes[slot]).result;
+		return types.result(slotTypes[slot]);
 
 	/**
 	 * The Haxeon runtime primitive name (`__string_starts_with`, `__math_floor`, ...) backing IR function `name` when it is
@@ -478,7 +484,7 @@ class CModule {
 		types.populateFieldCache();
 		globalOffsets = types.globalOffsets();
 		var names = new CStableNames(code, symbols.namedGlobals());
-		types.structNames = [for (name in names.types) "hlc_obj_" + name];
+		types.nameStructs([for (name in names.types) "hlc_obj_" + name]);
 		typeNames = [for (name in names.types) "hlc_t_" + name];
 		allocationNames = [for (name in names.types) "hlc_a_" + name];
 		globalNames = [for (name in names.globals) "hlc_g_" + name];
@@ -488,16 +494,21 @@ class CModule {
 	}
 
 	/**
-	 * The C declarator of the function in slot `slot`, its parameters named `names` (or left unnamed), recording the structs
-	 * it names in `target`.
+	 * Writes the C declarator of the function in slot `slot` to `output`, its parameters named as the values `names` are (`v3`), or
+	 * unnamed, recording the structs it names in `target`.
 	 */
-	public function prototype(slot:Int, names:Null<Array<String>>, target:HlcUsage):String {
-		var signature = types.signature(slotTypes[slot]);
-		var parameters = [
-			for (index in 0...signature.arguments.length)
-				types.cType(signature.arguments[index], target) + (names == null ? "" : " " + names[index])
-		];
-		return '${types.cType(signature.result, target)} ${cNames[slot]}(${parameters.length == 0 ? "void" : parameters.join(", ")})';
+	public function writePrototype(slot:Int, names:Null<Array<compiler.ir.IrValueId>>, target:HlcUsage,
+			output:CText):Void {
+		var arguments = types.arguments(slotTypes[slot]);
+		output.add(types.cType(types.result(slotTypes[slot]), target)).add(" ").add(cNames[slot]).add("(");
+		for (index in 0...arguments.length) {
+			if (index > 0)
+				output.add(", ");
+			output.add(types.cType(arguments[index], target));
+			if (names != null)
+				output.add(" v").int(names[index]);
+		}
+		output.add(arguments.length == 0 ? "void)" : ")");
 	}
 
 	/** The object named `name`, or null. */
@@ -566,10 +577,11 @@ class CModule {
 	 * Lowers every function of the program and writes the files. Everything the functions use is interned first
 	 * (`CFunctionLower.collect`), in slot order, so the names are settled before any C is written; then every module's
 	 * functions are lowered, on several threads when there are enough, each only reading the tables and recording what it
-	 * names in its own files' usage, which is merged here once all are done.
+	 * names in its own files' usage, which is merged here once all are done. With a `directory` each file is written there as soon
+	 * as it is made, and the files returned hold no text; without one they do.
 	 */
-	public function emit(?unitCache:compiler.query.StoredBackendUnits,
-			checkReuse:Bool = false):Array<HlcFile> {
+	public function emit(?unitCache:compiler.query.StoredBackendUnits, checkReuse:Bool = false,
+			?directory:HlcDirectory):Array<HlcFile> {
 		reusedFunctions = 0;
 		loweredFunctions = 0;
 		var functions:Array<compiler.ir.IrFunction> = [];
@@ -596,7 +608,8 @@ class CModule {
 			slots: functionSlots,
 			cache: cache,
 			cachedUnits: unitCache != null ? unitCache.entriesFor(CUnitCache.FORMAT) : new Map(),
-			checkReuse: checkReuse
+			checkReuse: checkReuse,
+			directory: directory
 		};
 		// A module's functions go to its own files, so the modules are lowered independently, the largest first so the threads
 		// finish together.
@@ -617,7 +630,10 @@ class CModule {
 		var module = this;
 		compiler.core.Parallel.forEachWith(groups.length, threads, () -> ({
 			lower: new CFunctionLower(module),
-			digest: new portable.WideDigest()
+			digest: new portable.WideDigest(),
+			functions: new CText(),
+			file: new CText(),
+			unit: new CText()
 		}:HlcEmitWorker), (groupIndex, worker) -> {
 			results[groupIndex] = module.lowerModuleGroup(groups[groupIndex], inputs, worker);
 		}, 1);
@@ -648,42 +664,51 @@ class CModule {
 			if (slotTypes[slot] >= 0 && !native[slot] && !defined.exists(slot))
 				throw new InternalError('C backend: slot $slot (${slotName(slot)}) has no IR function');
 		files.sort((a, b) -> Reflect.compare(a.path, b.path));
-		var result:Array<HlcFile> = [{path: "hlc.h", content: header()}];
+		var text = new CText();
+		header(text);
+		var result = [HlcFile.of("hlc.h", text, directory)];
 		for (file in files)
 			result.push(file);
-		var imageUsage = new HlcUsage(), image = new CImage(this).write(imageUsage);
-		result.push({path: "image.c", content: withDeclarations(image, imageUsage)});
+		var image = new CImage(this), imageUsage = image.named();
+		text.clear();
+		declarations(imageUsage, text);
+		image.write(text);
+		result.push(HlcFile.of("image.c", text, directory));
 		markUsed(imageUsage);
-		result.push({path: "natives.txt", content: new CNativeList(code, program, bodies, used.natives).write()});
+		text.clear();
+		text.add(new CNativeList(code, program, bodies, used.natives).write());
+		result.push(HlcFile.of("natives.txt", text, directory));
 		return result;
 	}
 
 	/**
-	 * Lowers the functions of one module into its files: in slot order, a new part file once one holds FILE_SIZE characters,
+	 * Lowers the functions of one module into its files: in slot order, a new part file once one holds FILE_SIZE bytes,
 	 * as a C compiler's time grows with a file's functions and the largest modules would otherwise be the whole build's time.
 	 * A function whose stored unit has the same fingerprint replays it. It reads the module and writes only what it returns,
 	 * so the modules may be lowered on several threads.
 	 */
 	function lowerModuleGroup(group:HlcModuleGroup, inputs:HlcEmitInputs, worker:HlcEmitWorker):HlcModuleGroupResult {
-		var lower = worker.lower, part = 1, buffer = new StringBuf(), fileUsage = new HlcUsage();
-		var parts:Array<{path:String, text:StringBuf, usage:HlcUsage}> = [{
-			path: group.module,
-			text: buffer,
-			usage: fileUsage
-		}];
+		var lower = worker.lower, buffer = worker.functions, fileUsage = new HlcUsage(), path = group.module, part = 1;
+		var files:Array<{file:HlcFile, usage:HlcUsage}> = [];
+		// Makes the file of the functions in `buffer`, which the next one's then take.
+		function finish():Void {
+			var text = worker.file;
+			text.clear();
+			declarations(fileUsage, text);
+			text.addText(buffer);
+			files.push({file: HlcFile.of(path, text, inputs.directory), usage: fileUsage});
+			buffer.clear();
+		}
+		buffer.clear();
 		var paths = new SymbolMap<Bool>(), reads = false, reusedCount = 0, loweredCount = 0;
 		var units:Array<{name:String, unit:compiler.query.StoredBackendUnits.StoredBackendUnit}> = [];
 		for (index in group.indices) {
 			var fn = inputs.functions[index], body = inputs.bodies[index], slot = inputs.slots[index];
 			if (buffer.length >= FILE_SIZE) {
+				finish();
 				part++;
-				buffer = new StringBuf();
+				path = haxe.io.Path.withoutExtension(group.module) + '.part$part.c';
 				fileUsage = new HlcUsage();
-				parts.push({
-					path: haxe.io.Path.withoutExtension(group.module) + '.part$part.c',
-					text: buffer,
-					usage: fileUsage
-				});
 			}
 			// A file declares its own functions too: the prototype puts each in the generated code's section (`HLC_FUNCTION`).
 			fileUsage.functions.set(slot, true);
@@ -701,14 +726,15 @@ class CModule {
 				var replayed = decoded != null ? new HlcUsage() : null;
 				if (stored != null && decoded != null && replayed != null && cache.replayUsage(decoded, replayed)) {
 					if (inputs.checkReuse) {
-						var fresh = new StringBuf(), freshUsage = new HlcUsage(), freshPaths = new SymbolMap<Bool>();
+						var fresh = worker.unit, freshUsage = new HlcUsage(), freshPaths = new SymbolMap<Bool>();
+						fresh.clear();
 						lowerFunction(lower, body, slot, fresh, freshUsage, freshPaths);
-						if (fresh.toString() != decoded.cText || lower.readsValueArrays != decoded.readsValueArrays
+						if (!CUnitCache.hasText(decoded, fresh) || lower.readsValueArrays != decoded.readsValueArrays
 							|| !CUnitCache.sameUsage(freshUsage, replayed)
 							|| !CUnitCache.samePaths(freshPaths, decoded.sourcePaths))
 							throw new InternalError('--check-reuse: cached HLC unit for ${fn.name} differs from fresh lowering');
 					}
-					buffer.add(decoded.cText);
+					buffer.addBytes(decoded.bytes, decoded.textStart, decoded.textLength);
 					CUnitCache.mergeUsage(replayed, fileUsage);
 					for (path in decoded.sourcePaths)
 						paths.set(SymbolTable.intern(path), true);
@@ -717,10 +743,11 @@ class CModule {
 					units.push({name: fn.name, unit: stored});
 					reusedCount++;
 				} else {
-					var text = new StringBuf(), unitUsage = new HlcUsage(), unitPaths = new SymbolMap<Bool>();
+					var text = worker.unit, unitUsage = new HlcUsage(), unitPaths = new SymbolMap<Bool>();
+					text.clear();
 					lowerFunction(lower, body, slot, text, unitUsage, unitPaths);
-					var cText = text.toString(), unitReads = lower.readsValueArrays;
-					buffer.add(cText);
+					var unitReads = lower.readsValueArrays;
+					buffer.addText(text);
 					CUnitCache.mergeUsage(unitUsage, fileUsage);
 					for (path in unitPaths.keys())
 						paths.set(path, true);
@@ -729,20 +756,15 @@ class CModule {
 					units.push({
 						name: fn.name,
 						unit: compiler.query.StoredBackendUnits.makeUnit(fn.name, fingerprint,
-							cache.encode(cText, unitReads, unitUsage, unitPaths))
+							cache.encode(text, unitReads, unitUsage, unitPaths))
 					});
 					loweredCount++;
 				}
 			}
 		}
+		finish();
 		return {
-			files: [
-				for (entry in parts)
-					{
-						file: {path: entry.path, content: withDeclarations(entry.text.toString(), entry.usage)},
-						usage: entry.usage
-					}
-			],
+			files: files,
 			sourcePaths: paths,
 			readsValueArrays: reads,
 			units: units,
@@ -751,7 +773,7 @@ class CModule {
 		};
 	}
 
-	static function lowerFunction(lower:CFunctionLower, body:compiler.ir.IrBody, slot:Int, output:StringBuf,
+	static function lowerFunction(lower:CFunctionLower, body:compiler.ir.IrBody, slot:Int, output:CText,
 			usage:HlcUsage, paths:SymbolMap<Bool>):Void
 		try
 			lower.lower(body, slot, output, usage, paths)
@@ -823,8 +845,7 @@ class CModule {
 	 * `hlc.h`: the SDK's `hlc_prelude.h`, what every program's C shares, with this program's options defined before it, and
 	 * after it what depends on the program.
 	 */
-	function header():String {
-		var buffer = new StringBuf();
+	function header(buffer:CText):Void {
 		buffer.add("/* Generated by Haxeon's C backend (docs/design/AOT_BACKEND.md). */\n");
 		buffer.add("#ifndef HLC_GENERATED_H\n#define HLC_GENERATED_H\n");
 		if (inlineAllocation)
@@ -852,13 +873,13 @@ class CModule {
 		buffer.add("#define HLC_UNLIKELY(x) (x)\n");
 		buffer.add("#endif\n\n");
 		if (readsValueArrays) {
-			var helper = new StringBuf(), helperUsage = new HlcUsage();
+			var helper = new CText(), helperUsage = new HlcUsage();
 			valueArrayHelper(helper, helperUsage);
-			buffer.add(withDeclarations(helper.toString(), helperUsage, false));
+			declarations(helperUsage, buffer, false);
+			buffer.addText(helper);
 			markUsed(helperUsage);
 		}
 		buffer.add("\n#endif\n");
-		return buffer.toString();
 	}
 
 	/**
@@ -867,7 +888,7 @@ class CModule {
 	 * there have no prefix), else the native is the pointer the runtime resolved for its slot, which the entry point copies to
 	 * `hlc_np_` before anything runs (`CImage`).
 	 */
-	function nativeDeclaration(slot:Int, buffer:StringBuf, target:HlcUsage):Void {
+	function nativeDeclaration(slot:Int, buffer:CText, target:HlcUsage):Void {
 		var signature = types.signature(slotTypes[slot]);
 		var result = types.cType(signature.result, target),
 			arguments = [for (type in signature.arguments) types.cType(type, target)].join(",");
@@ -885,15 +906,14 @@ class CModule {
 	}
 
 	/**
-	 * C text `text` with the declarations of what it names (`text`'s usage, recorded while it was written) before it: the
+	 * Writes to `output` the declarations of what a C text names (its usage, recorded while it was written), which come before it: the
 	 * typedefs and definitions of its structs, the type descriptors, globals and allocation descriptors it reads, the natives
 	 * it calls and the prototypes of the generated functions it names, each kind sorted by name. Each file declares only what
 	 * it uses, so a file is not compiled again when a declaration it does not use changes, and no file parses the whole
-	 * program's. The declarations record the structs they name in turn. It writes nothing but `names`, so the files may be made
+	 * program's. The declarations record the structs they name in turn. It changes nothing but `names`, so the files may be made
 	 * on several threads; what every file names is recorded by `markUsed`.
 	 */
-	function withDeclarations(text:String, names:HlcUsage, include = true):String {
-		var calls = new StringBuf();
+	function declarations(names:HlcUsage, output:CText, include = true):Void {
 		var natives = sorted(names.natives, slot -> {
 			var name = nativeNames[slot];
 			if (name == null)
@@ -901,32 +921,44 @@ class CModule {
 			name;
 		}),
 			functions = sorted(names.functions, slot -> cNames[slot]);
+		// The structs that the natives' and the functions' signatures name, which their declarations record as they are written: the
+		// typedefs come first, so they are recorded before.
 		for (slot in natives)
-			nativeDeclaration(slot, calls, names);
+			nameSignature(slot, names);
 		for (slot in functions)
-			calls.add('HLC_FUNCTION ${prototype(slot, null, names)}; /* ${slotName(slot)} */\n');
+			nameSignature(slot, names);
 		var structNames = types.structNames;
 		if (structNames == null)
 			throw new InternalError("C backend: struct names not settled");
-		var definitions = new StringBuf();
-		types.structDefinitions(sorted(names.structs, index -> structNames[index]), definitions, names);
-		var buffer = new StringBuf();
+		var defined = sorted(names.structs, index -> structNames[index]);
+		types.nameFields(defined, names);
 		if (include)
-			buffer.add(INCLUDE);
+			output.add(INCLUDE);
 		// The definitions name the structs of their fields, which need typedefs too.
 		for (index in sorted(names.structs, index -> structNames[index]))
-			buffer.add('typedef struct ${structNames[index]} ${structNames[index]};\n');
-		buffer.add(definitions.toString());
+			output.add("typedef struct ").add(structNames[index]).add(" ").add(structNames[index]).add(";\n");
+		types.structDefinitions(defined, output, names);
 		for (index in sorted(names.types, index -> typeNames[index]))
-			buffer.add('extern hl_type *${typeNames[index]};\n');
+			output.add("extern hl_type *").add(typeNames[index]).add(";\n");
 		for (index in sorted(names.globals, index -> globalNames[index]))
-			buffer.add('extern void *${globalNames[index]};\n');
+			output.add("extern void *").add(globalNames[index]).add(";\n");
 		for (index in sorted(names.allocations, index -> allocationNames[index]))
-			buffer.add('extern hl_jit_alloc_data ${allocationNames[index]};\n');
-		buffer.add(calls.toString());
-		buffer.add("\n");
-		buffer.add(text);
-		return buffer.toString();
+			output.add("extern hl_jit_alloc_data ").add(allocationNames[index]).add(";\n");
+		for (slot in natives)
+			nativeDeclaration(slot, output, names);
+		for (slot in functions) {
+			output.add("HLC_FUNCTION ");
+			writePrototype(slot, null, names, output);
+			output.add("; /* ").add(slotName(slot)).add(" */\n");
+		}
+		output.add("\n");
+	}
+
+	/** Records the structs the signature of slot `slot` names in `target`. */
+	function nameSignature(slot:Int, target:HlcUsage):Void {
+		types.cType(types.result(slotTypes[slot]), target);
+		for (type in types.arguments(slotTypes[slot]))
+			types.cType(type, target);
 	}
 
 	/** The indices of `set` sorted by their C names, so declarations are in the same order in every build. */
@@ -942,7 +974,7 @@ class CModule {
 	 * `hlc_value_array_view`: the value array a header leads to, as `HlLower.resolveValueArrayView` resolves it (the header
 	 * itself, or a forwarding header's data; null for anything else), and its stride in bytes.
 	 */
-	function valueArrayHelper(buffer:StringBuf, usage:HlcUsage):Void {
+	function valueArrayHelper(buffer:CText, usage:HlcUsage):Void {
 		var header =
 			functionPointer(requireSlot(compiler.backend.hl.lower.HlLoweringDecisions.VALUE_ARRAY_HEADER_TYPE), usage),
 			forward =

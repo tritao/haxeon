@@ -4,13 +4,14 @@ import compiler.abi.RuntimeAbi;
 import compiler.backend.BackendTarget;
 import compiler.backend.c.CBuildManifest;
 import compiler.backend.c.CModule;
-import compiler.backend.c.CModule.HlcFile;
+import compiler.backend.c.HlcDirectory;
+import compiler.backend.c.HlcFile;
+import compiler.backend.hl.incremental.HlPlainBuild;
 import compiler.compilation.BackendArtifact;
 import compiler.compilation.BackendSession.BackendAssemblyResult;
 import compiler.compilation.BackendSession.BackendTimings;
 import compiler.core.AllocationMeter;
 import compiler.core.CancellationToken;
-import compiler.backend.hl.incremental.HlPlainBuild;
 import compiler.ir.Ir.IrProgram;
 
 /**
@@ -98,8 +99,10 @@ class CBackendSession implements BackendSession {
 			throw new compiler.core.InternalError("The HashLink assembly kept no program for the C backend");
 		var hlcModule = new CModule(assembly.module, assembler.symbols, program, assembly.functionIndices,
 			context.options.inlineAllocation);
-		var files = hlcModule.emit(session == null ? null : session.storedHlcUnits,
-			context.options.checkReuse);
+		// A session keeps the files for its next build (`reuse`, the stored manifest); without one nothing reads them again.
+		var directory = session == null ? context.cDirectory : null;
+		var files = hlcModule.emit(session == null ? null : session.storedHlcUnits, context.options.checkReuse,
+			directory == null ? null : new HlcDirectory(directory));
 		if (manifestHit != null && context.options.checkReuse) {
 			var diff = filesDifference(manifestHit.files(), files);
 			if (diff != null)
@@ -183,7 +186,7 @@ class CBackendSession implements BackendSession {
 		if (left.length != right.length)
 			return "C file count " + left.length + " -> " + right.length;
 		for (index in 0...left.length)
-			if (left[index].path != right[index].path || left[index].content != right[index].content)
+			if (!left[index].same(right[index]))
 				return "C file " + right[index].path + " differs";
 		return null;
 	}

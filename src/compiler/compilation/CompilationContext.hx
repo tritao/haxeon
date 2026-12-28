@@ -72,6 +72,9 @@ class CompilationContext {
 	/** See `Compiler.meterPasses`. */
 	public final meterPasses:Bool;
 
+	/** See `Compiler.cDirectory`. */
+	public final cDirectory:Null<String>;
+
 	/** See `Compiler.releaseSyntaxAfterTyping` and `BuildRetentionPolicy`. */
 	public final releaseSyntaxAfterTyping:Bool;
 
@@ -172,6 +175,7 @@ class CompilationContext {
 		this.indexedBodyModules = indexedBodyModules;
 		developmentMetadata = owner.developmentMetadata;
 		meterPasses = owner.meterPasses;
+		cDirectory = owner.cDirectory;
 		releaseSyntaxAfterTyping = owner.releaseSyntaxAfterTyping;
 		backendOptions = owner.backendOptions;
 		savesUnitsAfterTables = owner.savesUnitsAfterTables;

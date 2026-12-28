@@ -101,7 +101,8 @@ The sources go to `OUTPUT.c/`:
   than its object, as when `hlc.h` is.
 - One `.c` file per Haxe source file (each function goes with the source most of its rows come from, so inlined code
   does not move it), so C builds run in parallel and an edit recompiles only the files whose text changed: the writer
-  leaves an unchanged file untouched, so its timestamp stays. Measured on the compiler with `hl2c`, per-module files
+  leaves an unchanged file untouched, so its timestamp stays. A compile that keeps no session writes each file as
+  soon as its text is made, from a buffer each thread reuses (`CText`, `HlcDirectory`), and so never holds the whole program's C. Measured on the compiler with `hl2c`, per-module files
   build in a fraction of a unity build's time and memory. A module whose C passes about 600 KB continues in
   `Module.part2.c` and so on: a C compiler's time grows with a file's functions, and the largest modules were otherwise
   the build's whole time. Each file starts with the declarations its text uses, found by its identifiers: the typedefs

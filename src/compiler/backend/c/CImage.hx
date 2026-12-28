@@ -12,6 +12,9 @@ import compiler.core.InternalError;
  * function is written, and is the one file that depends on table positions.
  */
 class CImage {
+	/** Room for what a small program's image file holds beside its image. */
+	static inline final RESERVED_BYTES = 65536;
+
 	final module:CModule;
 	final code:HlCode;
 	final types:CTypes;
@@ -20,6 +23,22 @@ class CImage {
 		this.module = module;
 		code = module.code;
 		types = module.types;
+	}
+
+	/** What the text `write` writes names: every generated function, and the struct of every object type with a field. */
+	public function named():CTypes.HlcUsage {
+		var usage = new CTypes.HlcUsage();
+		for (slot in 0...module.slotTypes.length)
+			if (module.slotTypes[slot] >= 0 && !module.native[slot])
+				usage.functions.set(slot, true);
+		for (index in 0...code.types.length)
+			if (types.isObject(index))
+				for (field in types.fields(index))
+					if (!types.isVoid(field.type)) {
+						usage.structs.set(index, true);
+						break;
+					}
+		return usage;
 	}
 
 	/** The C calling shape of a value of type `type`, one letter of a trampoline's key; `hlc_main.c` spells it the same. */
@@ -54,7 +73,7 @@ class CImage {
 	 * (`hl_setup.static_call`, `get_wrapper`): one pair per C calling shape of the program's function types, and of each with
 	 * its first argument bound, keyed by the result's shape and the arguments' (`hlc_signatures`, in key order).
 	 */
-	function trampolines(buffer:StringBuf):Void {
+	function trampolines(buffer:CText):Void {
 		var keys:Map<String, Bool> = [];
 		for (index in 0...code.types.length)
 			switch types.kind(index) {
@@ -113,7 +132,7 @@ class CImage {
 	 * The definitions of the pointers `names` gives for `indices` of a table, and the table the entry point fills them from:
 	 * `hlc_KIND_refs` (each pointer's address) and `hlc_KIND_ref_indices`, in index order.
 	 */
-	function references(buffer:StringBuf, type:String, kind:String, indices:Array<Int>, names:(Int) -> String):Void {
+	function references(buffer:CText, type:String, kind:String, indices:Array<Int>, names:(Int) -> String):Void {
 		indices.sort((a, b) -> a - b);
 		for (index in indices)
 			buffer.add('$type *${names(index)};\n');
@@ -129,7 +148,7 @@ class CImage {
 	 * runtime, by position in the native table, so the linker finds them and keeps no other; null for the natives of a library
 	 * the runtime loads.
 	 */
-	function registrations(buffer:StringBuf):Void {
+	function registrations(buffer:CText):Void {
 		var names = [
 			for (entry in code.natives)
 				CModule.nativeSymbol(code.strings[entry.library], code.strings[entry.name]) == null
@@ -145,7 +164,7 @@ class CImage {
 	}
 
 	/** The definition of `bytes` as the array `name`. */
-	static function words(buffer:StringBuf, name:String, bytes:haxe.io.Bytes):Void {
+	static function words(buffer:CText, name:String, bytes:haxe.io.Bytes):Void {
 		// As little-endian 64-bit words, the byte order of every HashLink target: a C compiler reads an eighth of the numbers it
 		// would read as bytes.
 		buffer.add('const unsigned long long $name[] = {');
@@ -175,7 +194,7 @@ class CImage {
 	 * The functions' names, which stack traces show as the JIT's do: `hlc_qualified_names`, a zero after each, and where each slot's
 	 * begins. They are not in the image, which the runtime decodes at every start.
 	 */
-	function qualifiedNames(buffer:StringBuf):Void {
+	function qualifiedNames(buffer:CText):Void {
 		var starts = [for (_ in 0...module.slotTypes.length) -1], names = new haxe.io.BytesBuffer();
 		for (position in 0...code.functionNames.length) {
 			starts[code.functions[position].functionIndex] = names.length;
@@ -190,9 +209,9 @@ class CImage {
 	 * The module image: this module with every function's body empty, which the runtime decodes into its types, globals,
 	 * natives and constants (`hl_code_read`, `hl_module_init`) before the slots are pointed at the C functions; the slot table;
 	 * and the layouts the C code assumes, which the runtime checks against its own before running anything. What the text
-	 * names is recorded in `usage`.
+	 * names is `named`, so its declarations are written before it is.
 	 */
-	public function write(usage:CTypes.HlcUsage):String {
+	public function write(buffer:CText):Void {
 		var stubbed = new HlCode();
 		stubbed.ints = code.ints;
 		stubbed.floats = code.floats;
@@ -205,17 +224,25 @@ class CImage {
 		stubbed.entryPoint = code.entryPoint;
 		stubbed.functions = [for (fn in code.functions) new HlFunction(fn.type, fn.functionIndex, [], [])];
 		var bytes = HlWriter.encode(stubbed).flatten();
-		var buffer = new StringBuf();
+		// Room for all of the text, so that the largest file's buffer does not double. A byte of the image or of the names is up to
+		// 19 characters in 8 of a word table; the names are written twice more, and the tables of types about double the image.
+		var reserved = bytes.length;
+		for (name in code.functionNames)
+			reserved += name.length;
+		buffer.reserve(reserved * 5 + RESERVED_BYTES);
 		buffer.add('const int hlc_image_size = ${bytes.length};\n');
 		words(buffer, "hlc_image", bytes);
 		qualifiedNames(buffer);
 		buffer.add('const int hlc_slot_count = ${module.slotTypes.length};\n');
 		buffer.add('const int hlc_entry = ${code.entryPoint};\n');
 		buffer.add("void *hlc_functions[] = {");
-		for (slot in 0...module.slotTypes.length)
-			buffer.add((slot % 4 == 0 ? "\n\t" : " ")
-				+ ((module.slotTypes[slot] >= 0
-				&& !module.native[slot]) ? '(void*)${module.functionPointer(slot, usage)},' : "NULL,"));
+		for (slot in 0...module.slotTypes.length) {
+			buffer.add(slot % 4 == 0 ? "\n\t" : " ");
+			if (module.slotTypes[slot] >= 0 && !module.native[slot])
+				buffer.add("(void*)").add(module.functionPointer(slot, null)).add(",");
+			else
+				buffer.add("NULL,");
+		}
 		buffer.add("\n\tNULL};\n\n");
 		// By C name, for the stack capture: a function the C compiler inlined is a frame when it is a generated one.
 		var named =
@@ -224,7 +251,7 @@ class CImage {
 		buffer.add('const int hlc_function_name_count = ${named.length};\n');
 		buffer.add("const struct { const char *name; int slot; } hlc_function_names[] = {");
 		for (slot in named)
-			buffer.add('\n\t{"${module.cNames[slot]}",$slot},');
+			buffer.add('\n\t{"').add(module.cNames[slot]).add('",').int(slot).add("},");
 		buffer.add("\n\t{NULL,-1}};\n\n");
 		registrations(buffer);
 		trampolines(buffer);
@@ -268,10 +295,14 @@ class CImage {
 				var fields = [for (field in types.fields(index)) if (!types.isVoid(field.type)) field];
 				buffer.add('\t$index,${fields.length},');
 				for (field in fields)
-					buffer.add('${field.index},(int)offsetof(${types.structName(index, usage)},f${field.index}),');
+					buffer.int(field.index)
+						.add(",(int)offsetof(")
+						.add(types.structName(index, null))
+						.add(",f")
+						.int(field.index)
+						.add("),");
 				buffer.add("\n");
 			}
 		buffer.add("\t-1};\n");
-		return buffer.toString();
 	}
 }

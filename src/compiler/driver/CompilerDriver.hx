@@ -4,7 +4,8 @@ import compiler.Compiler.CompileResult;
 import compiler.abi.AbiChangeSchema;
 import compiler.backend.BackendTargets;
 import compiler.backend.MemoryContract.MemoryContractCodec;
-import compiler.backend.c.CModule.HlcFile;
+import compiler.backend.c.HlcDirectory;
+import compiler.backend.c.HlcFile;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.core.AllocationMeter;
 import compiler.core.AllocationMeter.PhaseAllocation;
@@ -136,6 +137,7 @@ class CompilerDriver {
 		compiler.livePatching = request.live;
 		compiler.developmentMetadata = request.buildMode == "development";
 		compiler.meterPasses = verbosity.atLeast(Verbosity.Diagnostic);
+		compiler.cDirectory = request.options.keepSession ? null : cDirectory(request);
 		var target = compiler.backendTarget, isWasm = BackendTargets.isWasm(target);
 		// The Wasm backend builds the module during the compile (`WasmBackendSession`), with what the request asks of it.
 		compiler.backendOptions = isWasm ? {
@@ -669,10 +671,11 @@ class CompilerDriver {
 			request:CompilerRequest,
 			@:escaping report:(String) -> Void, preparedAt:Float, savesUnits:Bool):CompileResult {
 		var compiledAt = Sys.time() * 1000.0;
-		// The sources are written in place, under the published output's name rather than a request's staging one: only files
-		// whose text changed are written, so a C build (this one's or an app runner's) compiles only those again.
+		// The sources are written in place, so a C build (this one's or an app runner's) compiles only those that changed. A compile
+		// that keeps no session wrote them as it made them (`Compiler.cDirectory`): one that fails after that leaves some of
+		// them, and the next one that succeeds makes the directory whole again.
 		var published = request.publishedOutput == null ? request.output : request.publishedOutput;
-		var sources = BackendArtifacts.c(result.artifact).files, directory = published + ".c";
+		var sources = BackendArtifacts.c(result.artifact).files, directory = cDirectory(request);
 		var buildId = cBuildId(sources), files = sources.concat([buildIdSource(buildId)]);
 		var changed = writeCSources(files, directory);
 		File.saveContent(published + ".build-id", buildId);
@@ -698,8 +701,7 @@ class CompilerDriver {
 	 * builds share it exactly when they compile the same program.
 	 */
 	static function cBuildId(files:Array<HlcFile>):String {
-		var lines =
-			[for (file in files) file.path + " " + portable.ContentDigest.makeHex(Bytes.ofString(file.content))];
+		var lines = [for (file in files) file.path + " " + file.digest];
 		lines.sort(Reflect.compare);
 		return portable.ContentDigest.makeHex(Bytes.ofString("haxeon-c-build-v1\n" + lines.join("\n")));
 	}
@@ -709,26 +711,25 @@ class CompilerDriver {
 	 * its own: the id changes with every edit, and image.c, the other file that does, is slow to compile.
 	 */
 	static function buildIdSource(buildId:String):HlcFile
-		return {path: "build_id.c", content: 'const char hlc_build_id[] = "$buildId";\n'};
+		return HlcFile.ofString("build_id.c", 'const char hlc_build_id[] = "$buildId";\n');
+
+	/** Where the C sources of `request` go: beside the published output, under its name rather than a request's staging one. */
+	static function cDirectory(request:CompilerRequest):String
+		return (request.publishedOutput == null ? request.output : request.publishedOutput) + ".c";
 
 	/**
 	 * Writes a C build's `files` into `directory`; returns how many changed. A file whose text did not change is not written,
-	 * so the C build compiles only what an edit changed. Files of an earlier build that this one lacks are removed.
+	 * so the C build compiles only what an edit changed; one the backend wrote already is not written again. Files of an earlier
+	 * build that this one lacks are removed.
 	 */
-	static function writeCSources(files:Array<HlcFile>, directory:String):Int {
-		FileSystem.createDirectory(directory);
-		var changed = 0, kept:Map<String, Bool> = [];
+	static function writeCSources(files:Array<HlcFile>, path:String):Int {
+		var directory = new HlcDirectory(path), changed = 0;
 		for (file in files) {
-			var path = directory + "/" + file.path;
-			kept.set(file.path, true);
-			if (FileSystem.exists(path) && File.getContent(path) == file.content)
-				continue;
-			File.saveContent(path, file.content);
-			changed++;
+			var bytes = file.bytes;
+			if (bytes == null ? file.changed : directory.write(file.path, bytes, bytes.length))
+				changed++;
 		}
-		for (name in FileSystem.readDirectory(directory))
-			if ((StringTools.endsWith(name, ".c") || StringTools.endsWith(name, ".h")) && !kept.exists(name))
-				FileSystem.deleteFile(directory + "/" + name);
+		directory.removeOthers(files);
 		return changed;
 	}
 

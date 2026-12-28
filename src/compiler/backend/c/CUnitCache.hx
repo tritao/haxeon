@@ -16,9 +16,11 @@ import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 import portable.WideDigest;
 
-/** Decoded payload of one cached HLC lowered function unit. */
+/** Decoded payload of one cached HLC lowered function unit. Its C text stays where it is stored: `textLength` bytes of `bytes`. */
 typedef HlcCachedUnit = {
-	final cText:String;
+	final bytes:Bytes;
+	final textStart:Int;
+	final textLength:Int;
 	final readsValueArrays:Bool;
 	final structs:Array<String>;
 	final types:Array<String>;
@@ -176,10 +178,11 @@ class CUnitCache {
 	}
 
 	/** Encodes a lowered function's C text, `readsValueArrays` flag, settled-name `HlcUsage`, and `#line` source paths. */
-	public function encode(cText:String, readsValueArrays:Bool, usage:HlcUsage, sourcePaths:SymbolMap<Bool>):Bytes {
+	public function encode(cText:CText, readsValueArrays:Bool, usage:HlcUsage, sourcePaths:SymbolMap<Bool>):Bytes {
 		var out = new BytesOutput();
 		out.bigEndian = false;
-		writeString(out, cText);
+		out.writeInt32(cText.length);
+		out.writeBytes(cText.storage(), 0, cText.length);
 		out.writeByte(readsValueArrays ? 1 : 0);
 		var structNames = module.types.structNames;
 		writeNames(out, usage.structs, index -> structNames == null ? "" : structNames[index]);
@@ -200,7 +203,8 @@ class CUnitCache {
 	public static function decode(bytes:Bytes):HlcCachedUnit {
 		var input = new BytesInput(bytes);
 		input.bigEndian = false;
-		var cText = readString(input);
+		var textLength = input.readInt32(), textStart = input.position;
+		input.position = textStart + textLength;
 		var readsValueArrays = input.readByte() != 0;
 		var structs = readNames(input);
 		var types = readNames(input);
@@ -210,7 +214,9 @@ class CUnitCache {
 		var functions = readNames(input);
 		var sourcePaths = readNames(input);
 		return {
-			cText: cText,
+			bytes: bytes,
+			textStart: textStart,
+			textLength: textLength,
 			readsValueArrays: readsValueArrays,
 			structs: structs,
 			types: types,
@@ -221,6 +227,11 @@ class CUnitCache {
 			sourcePaths: sourcePaths
 		};
 	}
+
+	/** Whether the C text of `unit` is `text`. */
+	public static function hasText(unit:HlcCachedUnit, text:CText):Bool
+		return text.length == unit.textLength && text.toString() == unit.bytes.getString(unit.textStart,
+			unit.textLength);
 
 	/** Replays `unit`'s named usages into `target`, returning false if any name does not exist in this module. */
 	public function replayUsage(unit:HlcCachedUnit, target:HlcUsage):Bool {
