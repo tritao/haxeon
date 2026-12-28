@@ -47,6 +47,8 @@ The current subset includes:
   and its `abstract function`s are declared without a body, with their argument and return types written. Every
   concrete subclass writes each abstract method it inherits, without `override`, and `super` cannot call one. An
   abstract class that implements an interface declares the interface methods it leaves to its subclasses as abstract.
+- `super.method()` calls the base class's method from a method's lambdas and local functions too, however deep, and from an `async`
+  method before and after an `await`.
 - Final classes, as in Haxe 4: no class may extend a `final class` (E1007 at the subclass). `final` goes before
   `class`, before or after `extern`. An abstract class cannot be final, and a struct is not declared final, since no
   struct can be extended.

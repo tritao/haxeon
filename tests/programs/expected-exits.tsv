@@ -1000,3 +1000,4 @@ safe-cast	42
 switch-type-tests	42
 string-split-once	42
 generic-inferred-results	42
+super-in-closures	42

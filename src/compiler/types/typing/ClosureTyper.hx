@@ -248,14 +248,15 @@ class ClosureTyper {
 				lambdaAssignments.set(written.declaration, true);
 		}
 		// An unqualified instance method in a lambda is resolved through the lexical receiver even without a `this` reference in the syntax,
-		// as an abstract's `abstract` is.
+		// as an abstract's `abstract` is, and `super.method()` calls the base's body on it.
 		if (scope.receiverBinding() != null && !freeVariables.exists("this")) {
 			var receiverType = scope.receiverType(),
 				usesReceiver = false;
 			for (name in freeVariables.keys())
 				if (freeBinding(name) == null) {
 					var method = bodyTyper.lexicalMethod(name);
-					if (name == "abstract" || (method != null && !method.isStatic) || (receiverType != null
+					if (name == "abstract" || name == "super" || StringTools.startsWith(name, "super.")
+						|| (method != null && !method.isStatic) || (receiverType != null
 						&& bodyTyper.findFieldType(receiverType, name) != null)) {
 						usesReceiver = true;
 						break;
