@@ -18,6 +18,7 @@ import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
+import compiler.ir.analysis.IrScratchArena;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumEscapes;
 import compiler.ir.passes.objects.IrCheckedDynamicCasts;
@@ -27,6 +28,9 @@ import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
+import portable.Arena.ArenaInts;
+
+using portable.Arena;
 
 /** HashLink's scalar argument/result convention applied to typed, non-erased closures. */
 class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
@@ -1527,9 +1531,11 @@ class IrClosureUses {
 		return this;
 	}
 
-	function event(kind:Int, type:Int):Void {
-		events.push(kind);
-		events.push(type);
+	/** Writes an event at `at`, and gives where the next entry goes. */
+	static inline function noteEvent(events:ArenaInts, at:Int, kind:Int, type:Int):Int {
+		events.set(at, kind);
+		events.set(at + 1, type);
+		return at + 2;
 	}
 
 	function named(name:String):Int {
@@ -1542,7 +1548,9 @@ class IrClosureUses {
 	}
 
 	static function read(body:IrBody, useCounts:Array<Int>):IrClosureUses {
-		var uses = new IrClosureUses();
+		var uses = new IrClosureUses(), arena = IrScratchArena.worker(), mark = arena.save();
+		// The entries, copied out at their number: a row notes two events of two at most, or one of up to four.
+		var events = arena.allocInts(body.rowLimit() * 4), count = 0;
 		// Most functions make no signature query, and need no map of them.
 		var signatureQueries:Null<Map<Int, Bool>> = null,
 			counts = IrPassScratch.filledInts(useCounts, body.valueLimit(), 0);
@@ -1565,21 +1573,21 @@ class IrClosureUses {
 			while (row >= 0) {
 				switch body.opcode(row) {
 					case IrOpcode.StaticClosure:
-						uses.event(STATIC, body.valueTypeId(body.output(row)));
-						uses.events.push(uses.named(body.symbol(row).name));
+						count = noteEvent(events, count, STATIC, body.valueTypeId(body.output(row)));
+						events.set(count++, uses.named(body.symbol(row).name));
 					case IrOpcode.InstanceClosure:
-						uses.event(INSTANCE, body.valueTypeId(body.output(row)));
-						uses.events.push(uses.named(body.symbol(row).name));
-						uses.events.push(body.valueTypeId(body.operand(row, 0)));
+						count = noteEvent(events, count, INSTANCE, body.valueTypeId(body.output(row)));
+						events.set(count++, uses.named(body.symbol(row).name));
+						events.set(count++, body.valueTypeId(body.operand(row, 0)));
 					case IrOpcode.CallClosure:
-						uses.event(NOTE, body.valueTypeId(body.operand(row, 0)));
+						count = noteEvent(events, count, NOTE, body.valueTypeId(body.operand(row, 0)));
 					case IrOpcode.ToDyn:
 						var input = body.valueType(body.operand(row, 0)),
 							callable = IrScalarClosures.functionType(input);
 						if (callable != null)
-							uses.event(NOTE, IrTypeIds.id(callable));
+							count = noteEvent(events, count, NOTE, IrTypeIds.id(callable));
 						else
-							uses.event(EXCLUDE, body.valueTypeId(body.operand(row, 0)));
+							count = noteEvent(events, count, EXCLUDE, body.valueTypeId(body.operand(row, 0)));
 					case IrOpcode.SafeCast:
 						var output = body.valueType(body.output(row)),
 							input = body.valueType(body.operand(row, 0)),
@@ -1588,20 +1596,26 @@ class IrClosureUses {
 							case Dyn: true;
 							default: false;
 						}))
-							uses.event(NOTE, IrTypeIds.id(callable));
+							count = noteEvent(events, count, NOTE, IrTypeIds.id(callable));
 						else
-							uses.event(EXCLUDE, body.valueTypeId(body.output(row)));
-						uses.event(EXCLUDE, body.valueTypeId(body.operand(row, 0)));
+							count = noteEvent(events, count, EXCLUDE, body.valueTypeId(body.output(row)));
+						count = noteEvent(events, count, EXCLUDE, body.valueTypeId(body.operand(row, 0)));
 					case IrOpcode.TypeValue:
 						var out:Int = body.output(row);
 						if (signatureQueries == null || !signatureQueries.exists(out) || out >= counts.length
 							|| counts[out] != 1)
-							uses.event(EXCLUDE, body.aux(row));
+							count = noteEvent(events, count, EXCLUDE, body.aux(row));
 					default:
 				}
 				row = body.nextRow(row);
 			}
 		}
+		if (count > 0) {
+			uses.events.resize(count);
+			for (index in 0...count)
+				uses.events[index] = events.get(index);
+		}
+		IrScratchArena.release(arena, mark);
 		return uses.sealed();
 	}
 }

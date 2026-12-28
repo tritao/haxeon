@@ -18,10 +18,15 @@ import compiler.ir.analysis.IrReachability;
 import compiler.ir.analysis.IrReachability.IrReachabilitySession;
 import compiler.ir.analysis.IrReachability.IrReachabilityWalk;
 import compiler.ir.analysis.IrEdges;
+import compiler.ir.analysis.IrScratchArena;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrStageMemos.IrStepKey;
 import haxe.ds.ReadOnlyArray;
+import portable.Arena;
+import portable.Arena.ArenaBytes;
+
+using portable.Arena;
 
 /**
  * What a function's body gives the folds, kept in place of the body: a session keeps these past the build, and a body held from
@@ -341,6 +346,9 @@ class IrWholeProgramNullFold {
 	public static inline final FOLD_BOOL = 2;
 	public static inline final FOLD_INT = 3;
 	public static inline final FOLD_FLOAT = 4;
+
+	/** How many lists `collect` spreads a body's distinct reads over, by their symbol: a power of two. */
+	static inline final READ_BUCKETS = 64;
 
 	/** The walk before each round of folds and the one after the last, as steps of a session. */
 	@:processWide("a step's declaration, only ever read")
@@ -751,11 +759,20 @@ class IrWholeProgramNullFold {
 	/** What the body of `fn` gives the folds, `walked` with the edges a session's walk follows. */
 	public static function collect(fn:IrFunction, walked:Bool):IrNullFoldFacts {
 		var body = fn.encodedBody(), globals:Array<SymbolId> = [], fields:Array<SymbolId> = [];
-		var reads:Array<Int> = [], opaque = false;
-		// By symbol, where the first read of it is noted: a body reads the same few globals and fields over and over.
-		var firsts:Null<SymbolMap<Int>> = null;
-		var constZeros = body.mayContain(IrOpcode.GlobalSet) || body.mayContain(IrOpcode.FieldSet)
-			? collectConstZeroValues(body) : [];
+		var opaque = false, arena = IrScratchArena.worker(), mark = arena.save();
+		// The distinct reads, copied out at their number. By a hash of the symbol, the last of them with it, and by each the one
+		// before (-1 for none): a body reads the same few globals and fields over and over.
+		var reading = body.mayContain(IrOpcode.GlobalGet) || body.mayContain(IrOpcode.FieldGet),
+			room = reading ? body.rowLimit() : 0,
+			noted = arena.allocInts(room * IrNullFoldFacts.READ_STRIDE),
+			previous = arena.allocInts(room),
+			buckets = arena.allocInts(reading ? READ_BUCKETS : 0),
+			count = 0;
+		buckets.fill(-1);
+		var writing = body.mayContain(IrOpcode.GlobalSet) || body.mayContain(IrOpcode.FieldSet),
+			constZeros = arena.allocBytes(writing ? body.valueLimit() : 0);
+		if (writing)
+			collectConstZeroValues(body, constZeros, arena);
 		for (b in 0...body.blockCount()) {
 			var row = body.firstRow(b);
 			while (row >= 0) {
@@ -770,28 +787,33 @@ class IrWholeProgramNullFold {
 								receiver = body.valueTypeId(object);
 						}
 						if (folds) {
-							var symbol = body.symbol(row).symbolId(), type = body.valueTypeId(out);
-							if (firsts == null)
-								firsts = new SymbolMap<Int>();
-							var at = firsts.get(symbol) ?? reads.length;
-							if (at == reads.length)
-								firsts.set(symbol, at);
-							while (at < reads.length && (reads[at] != symbol.toInt() || reads[at + 1] != receiver
-								|| reads[at + 2] != type))
-								at += IrNullFoldFacts.READ_STRIDE;
-							if (at == reads.length) {
-								reads.push(symbol.toInt());
-								reads.push(receiver);
-								reads.push(type);
+							var symbol = body.symbol(row).symbolId().toInt(),
+								type = body.valueTypeId(out),
+								bucket = symbol & (READ_BUCKETS - 1),
+								read = buckets.get(bucket);
+							while (read >= 0) {
+								var at = read * IrNullFoldFacts.READ_STRIDE;
+								if (noted.get(at) == symbol && noted.get(at + 1) == receiver
+									&& noted.get(at + 2) == type)
+									break;
+								read = previous.get(read);
+							}
+							if (read < 0) {
+								var at = count * IrNullFoldFacts.READ_STRIDE;
+								noted.set(at, symbol);
+								noted.set(at + 1, receiver);
+								noted.set(at + 2, type);
+								previous.set(count, buckets.get(bucket));
+								buckets.set(bucket, count++);
 							}
 						}
 					case IrOpcode.GlobalSet:
 						var val:Int = body.operand(row, 0);
-						if (val < 0 || val >= constZeros.length || !constZeros[val])
+						if (val < 0 || val >= constZeros.length || constZeros.get(val) == 0)
 							globals.push(body.symbol(row).symbolId());
 					case IrOpcode.FieldSet:
 						var val:Int = body.operand(row, 1);
-						if (val < 0 || val >= constZeros.length || !constZeros[val])
+						if (val < 0 || val >= constZeros.length || constZeros.get(val) == 0)
 							fields.push(body.symbol(row).symbolId());
 					case IrOpcode.StructureSet:
 						fields.push(body.symbol(row).symbolId());
@@ -803,21 +825,30 @@ class IrWholeProgramNullFold {
 				row = body.nextRow(row);
 			}
 		}
+		var reads:Array<Int> = [];
+		if (count > 0) {
+			reads.resize(count * IrNullFoldFacts.READ_STRIDE);
+			for (index in 0...reads.length)
+				reads[index] = noted.get(index);
+		}
+		IrScratchArena.release(arena, mark);
 		return new IrNullFoldFacts(fn.version, walked ? IrEdges.ofDispatch(body) : null, globals, fields, reads,
 			opaque);
 	}
 
-	static function collectConstZeroValues(body:IrBody):Array<Bool> {
-		var count = body.valueLimit();
-		var result = [for (_ in 0...count) false];
+	/** Marks in `result`, a byte per value of `body`, the values that are the zero of their type: null, false, 0 or 0.0. */
+	static function collectConstZeroValues(body:IrBody, result:ArenaBytes, arena:Arena):Void {
+		var count = result.length;
+		result.fill(0);
 		var hasNull = body.mayContain(IrOpcode.ConstNull),
 			hasBool = body.mayContain(IrOpcode.ConstBool),
 			hasInt = body.mayContain(IrOpcode.ConstInt),
 			hasFloat = body.mayContain(IrOpcode.ConstFloat);
 		if (!hasNull && !hasBool && !hasInt && !hasFloat)
-			return result;
-		var constNulls:Null<Array<Bool>> = hasNull && body.mayContain(IrOpcode.ToDyn)
-			? [for (_ in 0...count) false] : null;
+			return;
+		var boxesNull = hasNull && body.mayContain(IrOpcode.ToDyn),
+			constNulls = arena.allocBytes(boxesNull ? count : 0);
+		constNulls.fill(0);
 		for (b in 0...body.blockCount()) {
 			var row = body.firstRow(b);
 			while (row >= 0) {
@@ -825,47 +856,46 @@ class IrWholeProgramNullFold {
 					case IrOpcode.ConstNull:
 						var out:Int = body.output(row);
 						if (out >= 0 && out < count) {
-							result[out] = true;
-							if (constNulls != null)
-								constNulls[out] = true;
+							result.set(out, 1);
+							if (boxesNull)
+								constNulls.set(out, 1);
 						}
 					case IrOpcode.ConstBool if (body.aux(row) == 0):
 						var out:Int = body.output(row);
 						if (out >= 0 && out < count)
-							result[out] = true;
+							result.set(out, 1);
 					case IrOpcode.ConstInt if (body.aux(row) == 0):
 						var out = body.output(row);
 						var outId:Int = out;
 						if (outId >= 0 && outId < count && body.valueType(out) == I32)
-							result[outId] = true;
+							result.set(outId, 1);
 					case IrOpcode.ConstFloat:
 						var out = body.output(row);
 						var outId:Int = out;
 						if (outId >= 0 && outId < count && body.valueType(out) == F64) {
 							var v = body.float(row);
 							if (v == 0.0 && 1.0 / v > 0.0)
-								result[outId] = true;
+								result.set(outId, 1);
 						}
 					default:
 				}
 				row = body.nextRow(row);
 			}
 		}
-		if (constNulls != null) {
+		if (boxesNull) {
 			for (b in 0...body.blockCount()) {
 				var row = body.firstRow(b);
 				while (row >= 0) {
 					if (body.opcode(row) == IrOpcode.ToDyn) {
 						var src:Int = body.operand(row, 0);
 						var out:Int = body.output(row);
-						if (src >= 0 && src < count && constNulls[src] && out >= 0 && out < count)
-							result[out] = true;
+						if (src >= 0 && src < count && constNulls.get(src) != 0 && out >= 0 && out < count)
+							result.set(out, 1);
 					}
 					row = body.nextRow(row);
 				}
 			}
 		}
-		return result;
 	}
 
 	static function foldReads(body:IrBody, answers:IrNullFoldAnswers):Void

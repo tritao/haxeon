@@ -3175,7 +3175,9 @@ class HlLower {
 					}
 			}
 			arrayBounds.startBlock(id);
-			elementOffsets.clear();
+			// Clearing a map a loop once walked makes a record of it, even when the map is empty, as it is for nearly every block.
+			if (!Maps.isEmpty(elementOffsets))
+				elementOffsets.clear();
 			// An offset depends on its index alone, so it holds in a block entered only from the one that computed it.
 			var entered = graph.predecessorCount(id) == 1 ? exitOffsets.get(graph.predecessor(id, 0)) : null;
 			if (entered != null) {

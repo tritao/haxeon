@@ -13,6 +13,9 @@ typedef ArenaMark = std.memory.Arena.ArenaMark;
 /** 32-bit integer view allocated from a `portable.Arena`. */
 typedef ArenaInts = std.memory.Arena.ArenaSlice<Int>;
 
+/** Byte view allocated from a `portable.Arena`. */
+typedef ArenaBytes = std.memory.Arena.ArenaSlice<UInt8>;
+
 /** What both arenas have under one name: `using portable.Arena` finds it on `std.memory.Arena`, as stock Haxe has no `alloc<Int>`. */
 class PortableArenas {
 	/** `count` 32-bit integers, zero or reused. */
@@ -53,6 +56,11 @@ class Arena {
 	public function allocInts(count:Int):ArenaInts {
 		var at = place(count << 2, 4);
 		return new ArenaInts(chunks[current], at, count);
+	}
+
+	public function allocBytes(byteLength:Int):ArenaBytes {
+		var at = place(byteLength, 8);
+		return new ArenaBytes(chunks[current], at, byteLength);
 	}
 
 	public function save():ArenaMark {
@@ -179,6 +187,37 @@ class ArenaInts {
 	public inline function fill(value:Int):Void {
 		for (index in 0...length)
 			chunk.setInt32(offset + (index << 2), value);
+	}
+}
+
+/** `length` bytes an `Arena` allocated; an index outside them throws. */
+class ArenaBytes {
+	final chunk:Bytes;
+	final offset:Int;
+
+	public final length:Int;
+
+	public function new(chunk:Bytes, offset:Int, length:Int) {
+		this.chunk = chunk;
+		this.offset = offset;
+		this.length = length;
+	}
+
+	public inline function get(index:Int):Int {
+		if (index < 0 || index >= length)
+			outsideView();
+		return chunk.get(offset + index);
+	}
+
+	public inline function set(index:Int, value:Int):Void {
+		if (index < 0 || index >= length)
+			outsideView();
+		chunk.set(offset + index, value);
+	}
+
+	public inline function fill(value:Int):Void {
+		if (length > 0)
+			chunk.fill(offset, length, value);
 	}
 }
 

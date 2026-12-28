@@ -14,6 +14,11 @@ import compiler.ir.IrValueId;
 import compiler.ir.Ir;
 import compiler.ir.IrPassScratch.IrNonNullScratch;
 import compiler.ir.IrPassScratch.IrValueMarks;
+import portable.Arena;
+import portable.Arena.ArenaBytes;
+import portable.Arena.ArenaInts;
+
+using portable.Arena;
 
 /** Must facts at instruction entry; SSA values are never invalidated by a call or a store. */
 class IrNonNullFacts {
@@ -205,9 +210,6 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 	final graph:IrBodyGraph;
 	final scratch:IrNonNullScratch;
 	final positions:Array<Int>;
-	final testValue:Array<Int>;
-	final testOnTrue:Array<Bool>;
-	final outgoing:Array<Int>;
 	final receiver:Bool;
 	final fields:Null<(SymbolId) -> SymbolMap<Bool>>;
 
@@ -249,9 +251,6 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 		this.graph = graph;
 		this.scratch = scratch;
 		positions = scratch.positions;
-		testValue = scratch.testValue;
-		testOnTrue = scratch.testOnTrue;
-		outgoing = scratch.outgoing;
 	}
 
 	inline function query(row:Int, casts:Bool):IrValueId
@@ -282,6 +281,13 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 		runCore(false, true, visit);
 
 	function runCore(casts:Bool, hasVisitor:Bool, visit:(Int, Int, IrNonNullFlowQuery) -> Void):Void {
+		var arena = IrScratchArena.worker(), mark = arena.save();
+		analyze(casts, hasVisitor, visit, arena);
+		IrScratchArena.release(arena, mark);
+	}
+
+	/** The analysis; the facts by block, the largest tables of it, are in `arena`. */
+	function analyze(casts:Bool, hasVisitor:Bool, visit:(Int, Int, IrNonNullFlowQuery) -> Void, arena:Arena):Void {
 		var valueCount = body.valueLimit(), blockCount = 0;
 		for (block in 0...body.blockCount())
 			if (body.blockId(block) >= blockCount)
@@ -293,7 +299,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 			if (positions[arg] < 0 && !IrTypeIds.isScalarId(body.valueTypeId(arg)))
 				positions[arg] = count++;
 		}
-		var nulls = filledBools(scratch.nulls, valueCount, false),
+		var nulls = arena.allocBytes(valueCount),
+			tests = arena.allocInts(valueCount),
 			fresh = scratch.fresh,
 			catchBlocks:Null<Array<Bool>> = null,
 			hasConstNull = false,
@@ -301,6 +308,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 			hasRefIdentity = false,
 			hasStringEqual = false,
 			hasConstBool = false;
+		nulls.fill(0);
+		tests.fill(-1);
 		fresh.truncate(0);
 		if (receiver)
 			fresh.push(body.argument(0));
@@ -311,8 +320,6 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 					fresh.push(body.argument(index));
 		var lookup = fields;
 		filledBools(fromFields, valueCount, false);
-		filledInts(testValue, valueCount, -1);
-		filledBools(testOnTrue, valueCount, false);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block), terminator = body.terminatorRow(block);
 			while (row >= 0 && row != terminator) {
@@ -321,7 +328,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 					positions[out] = count++;
 				switch body.opcode(row) {
 					case IrOpcode.ConstNull:
-						nulls[out] = true;
+						nulls.set(out, 1);
 						hasConstNull = true;
 					case IrOpcode.ConstBool:
 						hasConstBool = true;
@@ -331,8 +338,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 					case IrOpcode.ToDyn if (IrTypeIds.isScalarId(body.valueTypeId(body.operand(row, 0)))):
 						fresh.push(out);
 					case IrOpcode.ExactTypeTest:
-						testValue[out] = body.operand(row, 0);
-						testOnTrue[out] = true;
+						tests.set(out, nonNullWhen(body.operand(row, 0), true));
 					case IrOpcode.Call:
 						var sym = body.symbol(row);
 						if ((sym.flags & IrSymbol.FLAG_REFERENCE_IDENTITY) != 0)
@@ -414,28 +420,26 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 					if (opcode == IrOpcode.Equal && hasConstNull) {
 						var left = body.operand(row, 0), right = body.operand(row, 1);
 						if (isNull(nulls, left))
-							testValue[body.output(row)] = right;
+							tests.set(body.output(row), nonNullWhen(right, false));
 						else if (isNull(nulls, right))
-							testValue[body.output(row)] = left;
+							tests.set(body.output(row), nonNullWhen(left, false));
 					} else if (opcode == IrOpcode.Call && body.operandCount(row) == 2) {
 						var flags = body.symbol(row).flags;
 						if (hasConstNull && (flags & IrSymbol.FLAG_REFERENCE_IDENTITY) != 0) {
 							var left = body.operand(row, 0), right = body.operand(row, 1);
 							if (isNull(nulls, left))
-								testValue[body.output(row)] = right;
+								tests.set(body.output(row), nonNullWhen(right, false));
 							else if (isNull(nulls, right))
-								testValue[body.output(row)] = left;
+								tests.set(body.output(row), nonNullWhen(left, false));
 						} else if (hasStringEqual && (flags & IrSymbol.FLAG_STRING_EQUAL) != 0) {
 							var left = body.operand(row, 0),
 								right = body.operand(row, 1),
 								leftDef = body.definingRow(left),
 								rightDef = body.definingRow(right);
 							if (leftDef >= 0 && body.opcode(leftDef) == IrOpcode.ConstString) {
-								testValue[body.output(row)] = right;
-								testOnTrue[body.output(row)] = true;
+								tests.set(body.output(row), nonNullWhen(right, true));
 							} else if (rightDef >= 0 && body.opcode(rightDef) == IrOpcode.ConstString) {
-								testValue[body.output(row)] = left;
-								testOnTrue[body.output(row)] = true;
+								tests.set(body.output(row), nonNullWhen(left, true));
 							}
 						}
 					}
@@ -452,14 +456,13 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 							right = body.operand(row, 1),
 							leftDef = body.definingRow(left),
 							rightDef = body.definingRow(right);
-						if (leftDef >= 0 && body.opcode(leftDef) == IrOpcode.ConstBool && testOf(right) >= 0) {
-							var out = body.output(row);
-							testValue[out] = testValue[right];
-							testOnTrue[out] = body.aux(leftDef) != 0 ? testOnTrue[right] : !testOnTrue[right];
-						} else if (rightDef >= 0 && body.opcode(rightDef) == IrOpcode.ConstBool && testOf(left) >= 0) {
-							var out = body.output(row);
-							testValue[out] = testValue[left];
-							testOnTrue[out] = body.aux(rightDef) != 0 ? testOnTrue[left] : !testOnTrue[left];
+						if (leftDef >= 0 && body.opcode(leftDef) == IrOpcode.ConstBool && testOf(tests, right) >= 0) {
+							// Compared with false, the test holds on the other branch.
+							tests.set(body.output(row), tests.get(right) ^ (body.aux(leftDef) != 0 ? 0 : 1));
+						} else if (rightDef >= 0 && body.opcode(rightDef) == IrOpcode.ConstBool && testOf(tests,
+							left) >= 0) {
+							// Compared with false, the test holds on the other branch.
+							tests.set(body.output(row), tests.get(left) ^ (body.aux(rightDef) != 0 ? 0 : 1));
 						}
 					}
 					row = body.nextRow(row);
@@ -469,7 +472,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 		words = (count + 31) >>> 5;
 		var before = filledInts(scratch.before, words, 0), after = filledInts(scratch.after, words, 0);
 		if (body.blockCount() == 1 && catchBlocks == null && graph.predecessorCount(body.blockId(0)) == 0) {
-			var facts = before, proven = scratch.provenRows;
+			var facts = before, proven = scratch.provenRows, noRows = arena.allocInts(0);
 			enter(facts);
 			activeFacts = facts;
 			var id = body.blockId(0), row = body.firstRow(0), terminator = body.terminatorRow(0);
@@ -478,7 +481,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 					visit(0, row, this);
 				else if (rowProven(row, casts, facts, hasStringEqual))
 					proven.add(row);
-				transfer(row, facts, id, false);
+				transfer(row, facts, id, false, noRows, tests);
 				row = body.nextRow(row);
 			}
 			if (hasVisitor && terminator >= 0 && body.opcode(terminator) == IrOpcode.Return)
@@ -487,41 +490,46 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 		}
 		// A block is walked again only when what it starts from may have changed: an edge into it changed what it carries. The
 		// walk that reaches the fixed point is the last one of each block; without a visitor, the rows it proves are kept there.
-		var incoming = scratch.incoming,
-			pending = filledBools(scratch.pending, blockCount, false),
-			rank = filledInts(scratch.rank, blockCount, -1),
-			blockProvenStart = filledInts(scratch.blockProvenStart, blockCount, 0),
-			blockProvenCount = filledInts(scratch.blockProvenCount, blockCount, 0),
+		var incoming = arena.allocInts(hasVisitor ? blockCount * words : 0),
+			outgoing = arena.allocInts(blockCount * words),
+			pending = arena.allocBytes(blockCount),
+			rank = arena.allocInts(blockCount),
+			blockProvenStart = arena.allocInts(blockCount),
+			blockProvenCount = arena.allocInts(blockCount),
 			blockProven = scratch.blockProven,
 			order = graph.order;
 		hasRows = true;
 		if (hasVisitor)
-			filledInts(incoming, blockCount * words, 0);
-		filledInts(outgoing, blockCount * words, 0);
+			incoming.fill(0);
+		outgoing.fill(0);
+		pending.fill(0);
+		rank.fill(-1);
+		blockProvenStart.fill(0);
+		blockProvenCount.fill(0);
 		blockProven.truncate(0);
 		for (index in 0...order.length) {
 			var id = order[index];
-			rank[id] = index;
-			pending[id] = true;
+			rank.set(id, index);
+			pending.set(id, 1);
 			for (word in 0...words)
-				outgoing[id * words + word] = (word == words - 1
-					&& (count & 31) != 0) ? -1 >>> (32 - (count & 31)) : -1;
+				outgoing.set(id * words + word,
+					word == words - 1 && (count & 31) != 0 ? -1 >>> (32 - (count & 31)) : -1);
 		}
 		var entry = body.blockId(0), again = true;
 		while (again) {
 			again = false;
 			for (id in order) {
-				if (!pending[id])
+				if (pending.get(id) == 0)
 					continue;
-				pending[id] = false;
+				pending.set(id, 0);
 				var isCatch = catchBlocks != null && catchBlocks[id];
 				var predecessors = graph.predecessorCount(id);
 				if (!isCatch && id != entry && predecessors > 0) {
 					var first = graph.predecessor(id, 0);
-					loadEdge(after, first, edgeFact(first, id));
+					loadEdge(after, first, edgeFact(first, id, tests), outgoing);
 					for (i in 1...predecessors) {
 						var pred = graph.predecessor(id, i);
-						intersectEdge(after, pred, edgeFact(pred, id));
+						intersectEdge(after, pred, edgeFact(pred, id, tests), outgoing);
 					}
 				} else {
 					clear(after);
@@ -532,7 +540,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 				}
 				if (hasVisitor)
 					for (word in 0...words)
-						incoming[id * words + word] = after[word];
+						incoming.set(id * words + word, after[word]);
 				var block = graph.indexOf(id),
 					row = body.firstRow(block),
 					terminator = body.terminatorRow(block),
@@ -540,24 +548,24 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 				while (row >= 0 && row != terminator) {
 					if (!hasVisitor && rowProven(row, casts, after, hasStringEqual))
 						blockProven.push(row);
-					transfer(row, after, id, !isCatch);
+					transfer(row, after, id, !isCatch, outgoing, tests);
 					row = body.nextRow(row);
 				}
-				blockProvenStart[id] = provenFrom;
-				blockProvenCount[id] = blockProven.length - provenFrom;
+				blockProvenStart.set(id, provenFrom);
+				blockProvenCount.set(id, blockProven.length - provenFrom);
 				var base = id * words, changed = false;
 				for (word in 0...words)
-					if (outgoing[base + word] != after[word]) {
-						outgoing[base + word] = after[word];
+					if (outgoing.get(base + word) != after[word]) {
+						outgoing.set(base + word, after[word]);
 						changed = true;
 					}
 				if (changed)
 					for (i in 0...graph.successorCount(id)) {
 						var successor = graph.successor(id, i);
-						if (!pending[successor]) {
-							pending[successor] = true;
+						if (pending.get(successor) == 0) {
+							pending.set(successor, 1);
 							// One this walk has passed waits for the next.
-							if (rank[successor] <= rank[id])
+							if (rank.get(successor) <= rank.get(id))
 								again = true;
 						}
 					}
@@ -567,8 +575,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 		activeFacts = facts;
 		if (!hasVisitor) {
 			for (id in order) {
-				var start = blockProvenStart[id];
-				for (index in start...start + blockProvenCount[id])
+				var start = blockProvenStart.get(id);
+				for (index in start...start + blockProvenCount.get(id))
 					proven.add(blockProven[index]);
 			}
 			// An unreachable block starts from nothing.
@@ -582,7 +590,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 				while (row >= 0 && row != terminator) {
 					if (rowProven(row, casts, facts, hasStringEqual))
 						proven.add(row);
-					transfer(row, facts, id, !isCatch);
+					transfer(row, facts, id, !isCatch, outgoing, tests);
 					row = body.nextRow(row);
 				}
 			}
@@ -592,13 +600,13 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 			var id = body.blockId(block), isCatch = catchBlocks != null && catchBlocks[id];
 			if (graph.isReachable(id))
 				for (word in 0...words)
-					facts[word] = incoming[id * words + word];
+					facts[word] = incoming.get(id * words + word);
 			else
 				clear(facts);
 			var row = body.firstRow(block), terminator = body.terminatorRow(block);
 			while (row >= 0 && row != terminator) {
 				visit(block, row, this);
-				transfer(row, facts, id, !isCatch);
+				transfer(row, facts, id, !isCatch, outgoing, tests);
 				row = body.nextRow(row);
 			}
 			if (terminator >= 0 && body.opcode(terminator) == IrOpcode.Return)
@@ -617,8 +625,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 					set(facts, body.argument(index), true);
 	}
 
-	static function isNull(nulls:Array<Bool>, value:Int):Bool
-		return value >= 0 && value < nulls.length && nulls[value];
+	static function isNull(nulls:ArenaBytes, value:Int):Bool
+		return value >= 0 && value < nulls.length && nulls.get(value) != 0;
 
 	function position(value:Int):Int
 		return value >= 0 && value < positions.length ? positions[value] : -1;
@@ -645,30 +653,31 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 	function hasRow(block:Int):Bool
 		return hasRows && graph.isReachable(block);
 
-	function loadEdge(facts:Array<Int>, from:Int, fact:Int):Void {
+	function loadEdge(facts:Array<Int>, from:Int, fact:Int, outgoing:ArenaInts):Void {
 		if (hasRow(from))
 			for (word in 0...words)
-				facts[word] = outgoing[from * words + word];
+				facts[word] = outgoing.get(from * words + word);
 		else
 			clear(facts);
 		if (fact >= 0)
 			set(facts, fact, true);
 	}
 
-	function intersectEdge(facts:Array<Int>, from:Int, fact:Int):Void {
+	function intersectEdge(facts:Array<Int>, from:Int, fact:Int, outgoing:ArenaInts):Void {
 		var factIndex = fact >= 0 ? position(fact) : -1,
 			factWord = factIndex < 0 ? -1 : factIndex >>> 5,
 			factBit = factIndex < 0 ? 0 : 1 << (factIndex & 31),
 			row = hasRow(from);
 		for (word in 0...words) {
-			var along = row ? outgoing[from * words + word] : 0;
+			var along = row ? outgoing.get(from * words + word) : 0;
 			if (word == factWord)
 				along |= factBit;
 			facts[word] &= along;
 		}
 	}
 
-	function transfer(row:Int, facts:Array<Int>, block:Int, allowPhi:Bool):Void {
+	function transfer(row:Int, facts:Array<Int>, block:Int, allowPhi:Bool, outgoing:ArenaInts,
+			tests:ArenaInts):Void {
 		var receiver = IrNonNullFacts.checkedRow(body, row), opcode = body.opcode(row);
 		// A dereference that completed proves its receiver non-null: on every target a null receiver throws.
 		if (receiver.exists())
@@ -694,7 +703,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 			case IrOpcode.Phi if (allowPhi && body.operandCount(row) > 0):
 				var all = true;
 				for (input in 0...body.operandCount(row))
-					if (!edgeHas(body.auxInt(row, input), block, body.operand(row, input))) {
+					if (!edgeHas(body.auxInt(row, input), block, body.operand(row, input), outgoing, tests)) {
 						all = false;
 						break;
 					}
@@ -703,29 +712,34 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 		}
 	}
 
-	function edgeFact(from:Int, to:Int):Int {
+	function edgeFact(from:Int, to:Int, tests:ArenaInts):Int {
 		if (!graph.contains(from))
 			return -1;
 		var term = body.terminatorRow(graph.indexOf(from));
 		if (term >= 0 && body.opcode(term) == IrOpcode.Branch) {
 			var condition = body.operand(term, 0), yes = body.auxInt(term, 0), no = body.auxInt(term, 1);
-			if (yes != no && testOf(condition) >= 0 && (testOnTrue[condition] ? yes : no) == to)
-				return testValue[condition];
+			var test = testOf(tests, condition);
+			if (yes != no && test >= 0 && ((test & 1) != 0 ? yes : no) == to)
+				return test >> 1;
 		}
 		return -1;
 	}
 
-	function edgeHas(from:Int, to:Int, value:Int):Bool {
+	function edgeHas(from:Int, to:Int, value:Int, outgoing:ArenaInts, tests:ArenaInts):Bool {
 		if (hasRow(from)) {
 			var index = position(value);
-			if (index >= 0 && (outgoing[from * words + (index >>> 5)] & (1 << (index & 31))) != 0)
+			if (index >= 0 && (outgoing.get(from * words + (index >>> 5)) & (1 << (index & 31))) != 0)
 				return true;
 		}
-		return edgeFact(from, to) == value && value >= 0;
+		return edgeFact(from, to, tests) == value && value >= 0;
 	}
 
-	function testOf(condition:Int):Int
-		return condition >= 0 && condition < testValue.length ? testValue[condition] : -1;
+	/** What a condition tells by its value: `value` is not null when it is `onTrue`. In a table of them, -1 is a condition that tells nothing. */
+	static inline function nonNullWhen(value:Int, onTrue:Bool):Int
+		return (value << 1) | (onTrue ? 1 : 0);
+
+	static function testOf(tests:ArenaInts, condition:Int):Int
+		return condition >= 0 && condition < tests.length ? tests.get(condition) : -1;
 
 	static inline function filledInts(values:Array<Int>, count:Int, value:Int):Array<Int>
 		return IrPassScratch.filledInts(values, count, value);

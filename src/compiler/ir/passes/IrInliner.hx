@@ -11,6 +11,7 @@ import compiler.ir.passes.cleanup.IrJumpThreading;
 import compiler.ir.passes.cleanup.IrLoadStoreForwarding;
 import compiler.ir.analysis.IrArgEscapeSummary;
 import compiler.ir.analysis.IrMethodResolution;
+import compiler.ir.analysis.IrScratchArena;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrOpcode;
@@ -37,6 +38,8 @@ import compiler.ir.IrFunction;
 import compiler.ir.pipeline.IrFunctionPass.IrFactSource;
 import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.reuse.IrStageMemos;
+
+using portable.Arena;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryRead;
@@ -4526,7 +4529,11 @@ class IrCallEdges {
 			&& edges.size <= (body.inlineHint ? IrInliner.HintBudget : IrInliner.SmallBudget) * 2;
 		edges.candidate = edges.inlinable && !IrTypedDispatch.isDispatchOrEntry(body.kind)
 			&& !compiler.ir.passes.values.IrValueInterfaceBoxes.isWrap(name);
-		var sites:Null<Array<Int>> = null,
+		// The sites, at most one a row, copied out at their number.
+		var arena = IrScratchArena.worker(),
+			mark = arena.save(),
+			sites = arena.allocInts(body.rowLimit()),
+			siteCount = 0,
 			receivers:Null<Array<IrType>> = null,
 			methods:Null<Array<String>> = null;
 		for (block in 0...body.blockCount()) {
@@ -4536,17 +4543,13 @@ class IrCallEdges {
 					case IrOpcode.ValueInit if (!edges.copies && IrCopyElision.isValueCopyRow(body, row)):
 						edges.copies = true;
 					case IrOpcode.Call, IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
-						if (sites == null)
-							sites = [];
-						sites.push(body.aux(row));
+						sites.set(siteCount++, body.aux(row));
 					case IrOpcode.MethodCall:
-						if (sites == null)
-							sites = [];
 						if (receivers == null) {
 							receivers = [];
 							methods = [];
 						}
-						sites.push(-receivers.length - 1);
+						sites.set(siteCount++, -receivers.length - 1);
 						receivers.push(body.valueType(body.operand(row, 0)));
 						if (methods != null)
 							methods.push(body.symbol(row).name);
@@ -4555,8 +4558,14 @@ class IrCallEdges {
 				row = body.nextRow(row);
 			}
 		}
-		if (sites != null)
-			edges.sites = sites;
+		if (siteCount > 0) {
+			var kept:Array<Int> = [];
+			kept.resize(siteCount);
+			for (index in 0...siteCount)
+				kept[index] = sites.get(index);
+			edges.sites = kept;
+		}
+		IrScratchArena.release(arena, mark);
 		if (receivers != null)
 			edges.receivers = receivers;
 		if (methods != null)
