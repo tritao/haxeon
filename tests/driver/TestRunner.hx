@@ -50,24 +50,17 @@ private typedef ActiveCompile = {
 	var compile:RunningCommand;
 }
 
-/** One command of a test pipeline; `failure` returns a message when the exit status fails the test. */
+/** One step of a test pipeline; `failure` returns a message when the exit status fails the test. */
 private typedef PipelineStep = {
-	var start:Void->Process;
+	var run:Void->CommandResult;
 	var failure:Int->Null<String>;
 }
 
-/** Commands that run in order until one fails; `success` is printed when all of them pass. */
+/** Steps that run in order until one fails; `success` is printed when all of them pass. */
 private typedef Pipeline = {
+	var name:String;
 	var steps:Array<PipelineStep>;
 	var success:String;
-}
-
-private typedef ActivePipeline = {
-	var index:Int;
-	var pipeline:Pipeline;
-	var step:Int;
-	var command:RunningCommand;
-	var output:String;
 }
 
 class TestRunner {
@@ -84,8 +77,11 @@ class TestRunner {
 	 */
 	public var checkIsolation = false;
 
-	/** `--release`: the plain builds are release builds (`--build-mode=release`), whose code generation differs from development's. */
+	/** `--release`: only plain builds, as release builds (`--build-mode=release`), whose code generation differs from development's. */
 	public var release = false;
+
+	/** `--fresh-mains`: every test main runs in a process of its own, never in a worker that ran others (`MainWorkers`). */
+	public var freshMains = false;
 
 	/**
 	 * The command that starts a compile server (the rendezvous path is appended): the server prebuilt to HashLink bytecode
@@ -339,24 +335,9 @@ class TestRunner {
 		return {passed: true, output: 'PASS: ${runName(run)} is a known failure, as marked ($note)\n'};
 	}
 
-	/**
-	 * A program, test main or executable case runs in a directory of its own: a fresh one under out/cases, holding a link to every entry of the repository root
-	 * except `out`, which is a new directory linking only the native build (out/cmake, the SDK in out/sdk and the libraries), so what a program creates there is its own, and removed afterwards. Relative paths such as `out/x` and `tests/fixtures/...`
-	 * resolve there, so what a program writes can never collide with another run of it (the live, plain and warm builds run together)
-	 * or with another program, and leaves nothing in the tree. The tree itself is reached only through the links.
-	 */
-	function startProgram(compiled:String, ?arguments:Array<String>):Process {
-		var all = [compiled].concat(arguments == null ? [] : arguments);
-		if (Sys.systemName() == "Windows")
-			return new Process(hl, all);
-		return new Process("sh", [
-			"-c",
-			"r=$1; shift; mkdir -p \"$r/out/cases\" && d=$(mktemp -d \"$r/out/cases/run.XXXXXX\") || exit 125; for e in \"$r\"/* \"$r\"/.[!.]*; do case \"${e##*/}\" in out|.git) continue;; esac; [ -e \"$e\" ] && ln -s \"$e\" \"$d/\"; done; mkdir \"$d/out\"; for e in \"$r\"/out/cmake \"$r\"/out/sdk \"$r\"/out/*.hdll \"$r\"/out/*.so*; do [ -e \"$e\" ] && ln -s \"$e\" \"$d/out/\"; done; (cd \"$d\" && \"$@\"); s=$?; rm -rf \"$d\"; exit $s",
-			"sh",
-			root,
-			hl
-		].concat(all));
-	}
+	/** Starts a program in a directory of its own (`RunDirectory`). */
+	function startProgram(compiled:String, ?arguments:Array<String>):Process
+		return RunDirectory.run(root, [hl, compiled].concat(arguments == null ? [] : arguments));
 
 	/** Programs must not name the shared tree: relative paths resolve in the run's own directory, absolute ones would escape it. */
 	function sharedTreeReference(source:String):Bool
@@ -377,12 +358,17 @@ class TestRunner {
 	/** The test mains' program, once `buildMains` built it: its path, or null when it did not compile. */
 	var mainsProgram:Null<String> = null;
 
+	/** The processes that run the mains of `mainsProgram`, from the first that needs one until `closeMainWorkers`. */
+	var mainWorkers:Null<MainWorkers> = null;
+
+	final mainWorkersLock = new sys.thread.Mutex();
+
 	/** The TestCatalog.ownProgramMains `buildMains` built, each alone: their paths. One that did not compile is absent. */
 	final ownPrograms:Map<String, String> = [];
 
 	/**
-	 * Builds the test mains a run needs with Haxeon: one program for all of them, which runs the main HAXEON_NAMED_MAIN names,
-	 * so the compiler's sources are typed once, not once per main; and each of TestCatalog.ownProgramMains alone, for they
+	 * Builds the test mains a run needs with Haxeon: one program for all of them, which runs the mains it is
+	 * told to (`NamedMains`), so the compiler's sources are typed once, not once per main; and each of TestCatalog.ownProgramMains alone, for they
 	 * measure their own allocation. `jobs` builds run at a time: each holds the whole compiler's sources, so more of them than
 	 * that exhaust a small machine's memory. The servers stop here for the same reason, not once the mains have run. A main that
 	 * does not compile says why, and fails.
@@ -406,7 +392,7 @@ class TestRunner {
 		for (main in own)
 			start(Path.join(["own", main]), main + "Program", [main], output -> ownPrograms.set(main, output));
 		if (shared.length > 0)
-			start("shared", "TestMains", shared, output -> mainsProgram = output);
+			start("shared", SHARED_MAINS, shared, output -> mainsProgram = output);
 		while (running.length > 0)
 			finishOldest(running);
 		closeCompileWorkers();
@@ -418,19 +404,20 @@ class TestRunner {
 			finish();
 	}
 
-	static inline final NAMED_MAIN = "HAXEON_NAMED_MAIN";
+	/** The program that holds every test main but TestCatalog.ownProgramMains. */
+	static inline final SHARED_MAINS = "TestMains";
 
-	/** A program `name` that runs `mains`' one main, or the one of them HAXEON_NAMED_MAIN names. */
+	/** A program `name` that runs `mains`: the one main of a program of its own, or those `NamedMains` is told to. */
 	static function mainsSource(name:String, mains:Array<String>):String {
 		var source = new StringBuf();
 		source.add('// Generated by tests/driver/TestRunner.hx.\nclass $name {\n\tstatic function main():Void {\n');
-		if (mains.length == 1)
+		if (name != SHARED_MAINS)
 			source.add('\t\t@:privateAccess ${mains[0]}.main();\n');
 		else {
-			source.add('\t\tswitch Sys.getEnv("$NAMED_MAIN") {\n');
+			source.add("\t\tdriver.NamedMains.run(name -> switch name {\n");
 			for (main in mains)
 				source.add('\t\t\tcase "$main": @:privateAccess $main.main();\n');
-			source.add("\t\t\tcase name: throw new haxe.Exception('no named main ' + name);\n\t\t}\n");
+			source.add("\t\t\tcase _: throw new haxe.Exception('no named main ' + name);\n\t\t});\n");
 		}
 		source.add("\t}\n}\n");
 		return source.toString();
@@ -474,21 +461,42 @@ class TestRunner {
 		};
 	}
 
-	/** Runs the test main `main`, built by `buildMains`, or fails at once when its program did not compile. */
-	function startMain(main:String, ?arguments:Array<String>):Process {
-		var program = TestCatalog.ownProgramMains.contains(main) ? ownPrograms.get(main) : mainsProgram;
+	/**
+	 * Runs the test main `main`, built by `buildMains`, or fails at once when its program did not compile. It runs in a worker that
+	 * may have run others (`MainWorkers`), unless it has arguments, which a process gets when it starts, or needs a process of
+	 * its own (TestCatalog.freshProcessMains).
+	 */
+	function runMain(main:String, ?arguments:Array<String>):CommandResult {
+		var own = TestCatalog.ownProgramMains.contains(main), program = own ? ownPrograms.get(main) : mainsProgram;
 		if (program == null)
-			return new Process("sh", ["-c", "exit 1"]);
-		Sys.putEnv(NAMED_MAIN, main);
-		return startProgram(program, arguments);
+			return {status: 1, output: ""};
+		if (!own && !freshMains && (arguments == null || arguments.length == 0)
+			&& !TestCatalog.freshProcessMains.contains(main))
+			return workersOf(program).run(main, DEFAULT_PROCESS_TIMEOUT_SECONDS);
+		return finishCommand(NamedMains.start(main, () -> startProgram(program, arguments)));
+	}
+
+	function workersOf(program:String):MainWorkers {
+		mainWorkersLock.acquire();
+		var workers = mainWorkers ?? new MainWorkers(root, hl, program);
+		mainWorkers = workers;
+		mainWorkersLock.release();
+		return workers;
+	}
+
+	/** Ends the processes the test mains ran in; called once the last main has run. */
+	public function closeMainWorkers():Void {
+		mainWorkers?.close();
+		mainWorkers = null;
 	}
 
 	public function runNamedMains(tests:Array<NamedCase>, jobs:Int):Int
 		return runPipelines([for (test in tests) {
 			var name = test.name;
 			{
+				name: name,
 				steps: [{
-					start: () -> startMain(name),
+					run: () -> runMain(name),
 					failure: status -> status == 0 ? null : 'FAIL: $name exited with $status'
 				}],
 				success: ""
@@ -503,63 +511,80 @@ class TestRunner {
 			setupFailure = (status:Int) -> status == 0 ? null : 'FAIL: ${test.name} setup failed',
 			steps:Array<PipelineStep> = switch test.compile {
 				case Generator(main, arguments):
-					[{start: () -> startMain(main, resolveArguments(output, arguments)), failure: setupFailure}];
+					[{run: () -> runMain(main, resolveArguments(output, arguments)), failure: setupFailure}];
 				case Program(_): [];
 			},
 				expected = test.expectedExit,
 				exitDescription = (status:Int) -> expected == null ? 'non-zero exit $status' : 'exit $expected';
-		steps.push({start: () -> switch test.compile {
-			case Program(main): startMain(main, resolveArguments(output, test.runtimeArguments));
-			case _: startProgram(output, resolveArguments(output, test.runtimeArguments));
+		steps.push({run: () -> switch test.compile {
+			case Program(main): runMain(main, resolveArguments(output, test.runtimeArguments));
+			case _: finishCommand(startProgram(output, resolveArguments(output, test.runtimeArguments)));
 		},
 			failure: status -> (expected == null ? status != 0 : status == expected)
 			? null : 'FAIL: ${test.name} expected ${exitDescription(status)}, got $status'});
 		return {
+			name: test.name,
 			steps: steps,
 			success: 'PASS: ${test.message} (${expected == null ? "non-zero exit" : 'exit $expected'})'
 		};
 	}
 
-	/** Run pipelines on `jobs` workers, reporting each test's output in catalog order. */
+	/** Runs pipelines on `jobs` threads, each taking the next that waits, and reports each test's output in catalog order. */
 	function runPipelines(pipelines:Array<Pipeline>, jobs:Int):Int {
-		if (pipelines.length == 0)
-			return 0;
-		var workerCount = Std.int(Math.max(1, Math.min(jobs, pipelines.length))),
-			results:Array<Null<ProgramResult>> = [],
-			active:Array<ActivePipeline> = [],
-			next = 0;
+		var results:Array<Null<ProgramResult>> = [],
+			next = 0,
+			lock = new sys.thread.Mutex(),
+			ended = new sys.thread.Lock(),
+			took:Array<{name:String, seconds:Float}> = [];
 		results.resize(pipelines.length);
-		while (next < pipelines.length || active.length > 0) {
-			while (next < pipelines.length && active.length < workerCount) {
-				var pipeline = pipelines[next];
-				active.push({
-					index: next,
-					pipeline: pipeline,
-					step: 0,
-					command: drain(pipeline.steps[0].start()),
-					output: ""
-				});
-				next++;
-			}
-			var current = active.shift() ?? throw new haxe.Exception("no pipeline is active"),
-				command = current.command.finish(),
-				failure = current.pipeline.steps[current.step].failure(command.status);
-			current.output += command.output;
-			if (failure != null)
-				results[current.index] = {index: current.index, passed: false, output: current.output + failure + "\n"};
-			else if (++current.step < current.pipeline.steps.length) {
-				current.command = drain(current.pipeline.steps[current.step].start());
-				active.push(current);
-			} else {
-				var success = current.pipeline.success;
-				results[current.index] = {
-					index: current.index,
-					passed: true,
-					output: current.output + (success == "" ? "" : success + "\n")
+		function runNext():Bool {
+			lock.acquire();
+			var index = next++;
+			lock.release();
+			if (index >= pipelines.length)
+				return false;
+			var started = Sys.time(),
+				pipeline = pipelines[index],
+				result = try runPipeline(pipeline, index) catch (error:haxe.Exception) {
+					index: index, passed: false, output: 'FAIL: ${pipeline.name} did not run: $error\n'
 				};
-			}
+			lock.acquire();
+			results[index] = result;
+			took.push({name: pipeline.name, seconds: Sys.time() - started});
+			lock.release();
+			return true;
 		}
-		return reportResults(finished(results));
+		var threads = Std.int(Math.min(jobs, pipelines.length));
+		for (_ in 0...threads)
+			sys.thread.Thread.create(() -> {
+				while (runNext()) {}
+				ended.release();
+			});
+		for (_ in 0...threads)
+			ended.wait();
+		var failures = reportResults(finished(results));
+		took.sort((a, b) -> a.seconds < b.seconds ? 1 : a.seconds > b.seconds ? -1 : 0);
+		if (took.length > 1)
+			Sys.println('TIMING: test-driver slowest cases: ' + [
+				for (entry in took.slice(0, SLOWEST_SHOWN)) '${entry.name} ${Math.round(entry.seconds * 1000)}ms'
+			].join(", "));
+		return failures;
+	}
+
+	/** How many of a run's slowest cases it names. */
+	static inline final SLOWEST_SHOWN = 8;
+
+	static function runPipeline(pipeline:Pipeline, index:Int):ProgramResult {
+		var output = new StringBuf();
+		for (step in pipeline.steps) {
+			var command = step.run(), failure = step.failure(command.status);
+			output.add(command.output);
+			if (failure != null)
+				return {index: index, passed: false, output: output.toString() + failure + "\n"};
+		}
+		if (pipeline.success != "")
+			output.add(pipeline.success + "\n");
+		return {index: index, passed: true, output: output.toString()};
 	}
 
 	/** `results` once every job wrote its own, by the index of the job: jobs finish in any order. */
@@ -568,7 +593,7 @@ class TestRunner {
 
 	public function runProgram(test:ProgramCase):Bool {
 		var failed = false;
-		for (run in runsOf(test, checkReuse)) {
+		for (run in runsOf(test)) {
 			var result = runProgramCaptured(run, 0);
 			Sys.print(result.output);
 			failed = failed || !result.passed;
@@ -578,38 +603,25 @@ class TestRunner {
 	}
 
 	/**
-	 * The builds of one program: live and plain, and, when the driver checks reuse (`--check-reuse`), builds that are edited and
-	 * rebuilt warm, live and plain. A cold compile in a fresh process reuses nothing, so only those exercise the checks on a program.
+	 * The builds of one program: live and plain, and, when the driver checks reuse (`--check-reuse`), builds of each that are edited and
+	 * rebuilt warm. A cold compile in a fresh process reuses nothing, so only those exercise the checks on a program.
+	 * `--release` changes only the plain builds, and `--check-isolation` checks only the live ones: such a run leaves out the
+	 * builds that would repeat the default run's.
 	 */
-	static function runsOf(test:ProgramCase, checkReuse:Bool):Array<ProgramRun> {
-		var runs:Array<ProgramRun> = [
-			{
-				test: test,
-				plain: false,
-				warm: false
-			},
-			{
-				test: test,
-				plain: true,
-				warm: false
-			}
-		];
-		if (checkReuse) {
-			runs.push({
-				test: test,
-				plain: false,
-				warm: true
-			});
-			runs.push({
-				test: test,
-				plain: true,
-				warm: true
-			});
-		}
+	function runsOf(test:ProgramCase):Array<ProgramRun> {
+		var kinds:Array<Bool> = [];
+		if (!release || checkIsolation)
+			kinds.push(false);
+		if (!checkIsolation || release)
+			kinds.push(true);
+		var runs:Array<ProgramRun> = [], warmths = checkReuse ? [false, true] : [false];
+		for (warm in warmths)
+			for (plain in kinds)
+				runs.push({test: test, plain: plain, warm: warm});
 		return runs;
 	}
 
-	/** Every program is built and run live and plain, so a difference between the modes fails a case. */
+	/** Every program is built and run live and plain (`runsOf`), so a difference between the modes fails a case. */
 	public function runPrograms(tests:Array<ProgramCase>, jobs:Int):Int {
 		if (tests.length == 0)
 			return 0;
@@ -624,7 +636,7 @@ class TestRunner {
 			].join(""));
 			return named.length;
 		}
-		var runs:Array<ProgramRun> = [for (test in tests) for (run in runsOf(test, checkReuse)) run];
+		var runs:Array<ProgramRun> = [for (test in tests) for (run in runsOf(test)) run];
 		compileWorkers().prestart(Std.int(Math.max(1, Math.min(jobs, runs.length))));
 		var failures = 0;
 		if (jobs == 1) {
@@ -900,7 +912,7 @@ class TestRunner {
 	public function runSourceLocation():Bool {
 		var initialOutput = Path.join([root, "out", "source-location-initial.hl"]);
 		var editedOutput = Path.join([root, "out", "source-location-edited.hl"]);
-		var setup = finishCommand(startMain(SOURCE_LOCATION_MAIN, [initialOutput, editedOutput]));
+		var setup = runMain(SOURCE_LOCATION_MAIN, [initialOutput, editedOutput]);
 		if (setup.status != 0) {
 			Sys.stderr().writeString(setup.output + "FAIL: source-location setup failed\n");
 			return false;

@@ -13,11 +13,14 @@ private typedef DriverOptions = {
 	/** `--check-reuse`: every program is also rebuilt warm, and every compile checks what it reuses (`CompileOptions.checkReuse`). */
 	var checkReuse:Bool;
 
-	/** `--check-isolation`: every program must compile in the shared compile server exactly as in one of its own. */
+	/** `--check-isolation`: every program's live build, the only one of the run, must compile in the shared compile server exactly as in one of its own. */
 	var checkIsolation:Bool;
 
-	/** `--release`: plain builds are release builds. */
+	/** `--release`: the plain builds are release builds, and the only ones. */
 	var release:Bool;
+
+	/** `--fresh-mains`: every test main runs in a process of its own. */
+	var freshMains:Bool;
 }
 
 class TestDriver {
@@ -64,6 +67,7 @@ class TestDriver {
 		runner.checkReuse = options.checkReuse;
 		runner.checkIsolation = options.checkIsolation;
 		runner.release = options.release;
+		runner.freshMains = options.freshMains;
 		var failures = 0;
 		var selected = 0;
 		var phaseStarted = Sys.time();
@@ -98,6 +102,7 @@ class TestDriver {
 		if (!options.listOnly) {
 			var selectedExecutableCases = executableCases.filter(test -> matches(options, test.suite, test.name));
 			failures += runner.runExecutables(selectedExecutableCases, options.jobs);
+			runner.closeMainWorkers();
 			printTiming("executable cases", phaseStarted);
 		}
 
@@ -196,7 +201,7 @@ class TestDriver {
 		var suites = ["all"];
 		var filter:Null<EReg> = null;
 		var listOnly = false;
-		var checkReuse = false, checkIsolation = false, release = false;
+		var checkReuse = false, checkIsolation = false, release = false, freshMains = false;
 		var jobs = 1;
 		var index = 0;
 		while (index < args.length) {
@@ -221,6 +226,8 @@ class TestDriver {
 					checkIsolation = true;
 				case "--release":
 					release = true;
+				case "--fresh-mains":
+					freshMains = true;
 				case "--jobs":
 					if (index == args.length)
 						throw new haxe.Exception("--jobs requires a positive integer");
@@ -240,7 +247,8 @@ class TestDriver {
 			jobs: jobs,
 			checkReuse: checkReuse,
 			checkIsolation: checkIsolation,
-			release: release
+			release: release,
+			freshMains: freshMains
 		};
 	}
 }

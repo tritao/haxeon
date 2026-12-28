@@ -557,7 +557,8 @@ class TestCatalog {
 		"CompilerKeepAliveMain",
 		"CompilerMemoryMain",
 		"MissingPathMain",
-		"ProcessRunMain"
+		"ProcessRunMain",
+		"MainWorkersMain"
 	];
 	static final runtimeMains = [
 		"EnumTagPatchMain",
@@ -576,16 +577,26 @@ class TestCatalog {
 	];
 
 	/**
-	 * Named mains that measure their own allocation, which depends on the rest of the program they are in: each is built alone. The
-	 * others share one program (TestRunner.buildMains).
+	 * Named mains that measure their own allocation, which depends on the rest of the program they are in, and MainWorkersMain, which
+	 * starts its program as a worker: each is built alone. The others share one program (TestRunner.buildMains).
 	 */
 	public static final ownProgramMains = [
+		"MainWorkersMain",
 		"FieldStorageSelectionMain",
 		"InlinerSourceIdentityMain",
 		"NonNullFactsMain",
 		"ScalarClosureSelectionMain",
 		"ScalarPreflightSelectionMain",
 		"ValueArrayLoweringSelectionMain"
+	];
+
+	/**
+	 * Test mains that need a process of their own, rather than one that ran other mains before (`MainWorkers`), with the reason.
+	 * Those of `ownProgramMains`, and cases with arguments, have one anyway.
+	 */
+	public static final freshProcessMains = [
+		// Compares its process's heap before and after a compile server's idle collection, whose policy it sets for the process.
+		"IdleServerMemoryMain"
 	];
 
 	public static function namedCases():Array<NamedCase> {

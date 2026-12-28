@@ -75,13 +75,20 @@ scripts/test-driver.sh 1 --list
 It is `haxeon dev test-driver` after a native build. The driver compiles program cases in compile servers built to HashLink
 (`HAXEON_COMPILER_SERVER_HL`, which `haxeon dev test-driver` resolves from the tool cache).
 
+Test mains are built into one program and run one after another in a few worker processes (`tests/driver/MainWorkers.hx`), so the
+VM loads that program once per worker, not once per main. A worker restores the environment, the working directory and `out`
+after each main, and a main that throws, exits, crashes or runs out of time ends its worker, so it fails alone. What a main leaves in
+statics stays: when a failure depends on the mains before it, which its message names, `--fresh-mains` runs each in a process of
+its own. A main that measures its process is listed in `TestCatalog.freshProcessMains`, with the reason.
+
 Programs compile in compile servers (`cli.CompilerServer`), one after another in each, every compile in a fresh session.
 Two options check that a server's history cannot change a build. `--check-reuse` rebuilds each program warm after edits and
 compares it with a fresh build of the same text. `--check-isolation` also compiles each program's live build in a server started
 for it alone, which must write the same bytes as the shared server, whatever that compiled before; a difference is state a
 compile left in the process, which `CompilerStaticsMain` keeps out of compiler statics (lint rule `shared-mutable-static`). The `driver-checked` and
 `driver-isolated` suites run them. Program cases build in development mode unless `--release` is given, which makes their plain
-builds release builds (`driver-release`), the mode tools ship in.
+builds release builds (`driver-release`), the mode tools ship in. `--release` leaves out the live builds and `--check-isolation` the
+plain ones, which the default run covers.
 
 A restart from a query store (ADR 0025) is checked by `tests/integration/test-store-restart.sh` and
 `tests/integration/test-edit-replay.py --restart`. Their restarts pass `--shift-store-ids`, which numbers every identity table

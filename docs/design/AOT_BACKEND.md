@@ -474,12 +474,13 @@ publishes it beside the executable, where the release package takes it from.
 
 ## Testing
 
-- `tests/aot/test-aot-programs.sh` compiles each listed `tests/programs` file for `hl` and for `hlc`, runs both, and
-  compares exit code, stdout and stderr. The list grows with the milestones; the script prints pass, fail and
+- `tests/aot/test-aot-programs.sh` compiles each program of `expected-exits.tsv` for `hl` and for `hlc`, runs both, and
+  compares exit code, stdout and stderr; `tests/aot/skips.tsv` names what it leaves out, and why. The script prints pass, fail and
   unsupported counts (a compile that stops at an unsupported IR construct is reported as such, not as a failure).
+  A few compiler processes compile all programs, and one build (`tests/aot/CMakeLists.txt`) makes all their executables. What a
+  program does on HashLink is kept in `out/aot-reference`, by the content of all it comes from, for the runs in the other modes.
   `--aot-compiler` compiles with the compiler built ahead of time, left unpublished in `out/aot`
   (`haxeon dev aot --no-publish`): CI's release and sanitized runs take it, and the development run keeps the compiler stock Haxe built.
-- Later: every program in `expected-exits.tsv`, with a skip list like `wasm-parity-skips.tsv`, in the test driver.
 - The compiler itself built with `hlc`: compiling the self-compile input must give byte-identical output to the JIT
   build, and its speed is the benchmark that decides how far to go.
 
@@ -503,9 +504,8 @@ publishes it beside the executable, where the release package takes it from.
 
 ### State
 
-Milestones 1 to 5 are done. `tests/aot/test-aot-programs.sh --all` passes all 645 programs of `tests/programs` with the
-JIT's exact exit code, stdout and stderr, stack traces included; `tests/aot/programs.txt` lists them and is the runner's
-default, and the `ci` suite `aot-programs` runs it; `aot-programs-release` runs it on a release build, and `aot-programs-sanitized`
+Milestones 1 to 5 are done. `tests/aot/test-aot-programs.sh` passes the programs of `tests/programs` with the
+JIT's exact exit code, stdout and stderr, stack traces included, and the `ci` suite `aot-programs` runs it; `aot-programs-release` runs it on a release build, and `aot-programs-sanitized`
 with AddressSanitizer and UndefinedBehaviorSanitizer (`--sanitize`). No IR construct of the programs is unsupported.
 
 Milestone 2: the C lowering writes what `HlLower` writes inline, from the same decisions
@@ -584,7 +584,7 @@ has the new maps API, which this base does not use.
 Stack traces on Windows: programs built with MinGW have the JIT's traces (see Debug information), checked by
 cross-building the six stack programs and running them under wine in both build modes. Programs built with clang-cl have
 them through DbgHelp, checked by cross-building from Linux (clang-cl and lld-link against an MSVC sysroot from `xwin`, the SDK
-cross-built the same way) and running under wine: the eleven programs with exceptions and stacks in `programs.txt`, in both
+cross-built the same way) and running under wine: the eleven programs with exceptions and stacks in `tests/programs`, in both
 modes, and every eighth program of the list in release mode, against the JIT; and the compiler itself, which compiles a
 program under wine to the bytecode the JIT build of it writes but for the source paths. Wine's DbgHelp reads PDB line tables
 and inline sites but, as LLVM's reader, takes a function's lines from its first file only, so the wine check names lines only

@@ -1,5 +1,5 @@
 // A Float converted to Int by a cast: in range it rounds toward zero; out of range, NaN included, it is what the VM's
-// conversion gives on this machine, which the C of an ahead-of-time build must give too (tests/aot/programs.txt).
+// conversion gives on this machine, which the C of an ahead-of-time build must give too (tests/aot/test-aot-programs.sh).
 function truncate(value:Float):Int {
 	var result:Int = cast value;
 	return result;

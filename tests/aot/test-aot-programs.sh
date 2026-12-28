@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
-# The C backend's parity test (docs/design/AOT_BACKEND.md): each program listed in tests/aot/programs.txt (or named on the
+# The C backend's parity test (docs/design/AOT_BACKEND.md): each program of tests/programs/expected-exits.tsv (or named on the
 # command line) is compiled for `hl` and for `hlc`, both are run, and their exit codes, stdout and stderr must match. A compile
-# the C backend stops with "C backend:" counts as unsupported, not as a failure.
-#   tests/aot/test-aot-programs.sh [-v] [--all] [--sanitize] [--aot-compiler] [NAME...]
-# NAME is a tests/programs file without .hx, or a path to a .hx file; --all takes every program of expected-exits.tsv.
+# the C backend stops with "C backend:" counts as unsupported, not as a failure. tests/aot/skips.tsv lists what is left out, and why.
+#   tests/aot/test-aot-programs.sh [-v] [--filter REGEX] [--sanitize] [--aot-compiler] [NAME...]
+# NAME is a tests/programs file without .hx, or a path to a .hx file. --filter (or --test, as the test driver calls it) keeps the
+# programs whose name matches the extended regular expression, in any case.
 # --sanitize builds the C with AddressSanitizer and UndefinedBehaviorSanitizer, and the check of a float converted out of its
 # target's range, which `undefined` leaves out (gcc or clang); a report stops the program, so it fails the comparison.
-# The C is built through cmake/aot with the SDK's CMake package (HAXEON_SDK, default out/sdk). TEST_JOBS programs run at once
-# (default 4); TOOLCHAIN is the C compiler CMake builds with (gcc, clang, clang-cl, cl, or a path; default CMake's choice, CC);
-# HLC_BUILD_MODE is the hlc build's mode (default development, whose frames are exact; release inlines).
-# --aot-compiler does both compiles with the compiler built ahead of time from this checkout (`haxeon dev aot --no-publish`, built
-# first and left in out/aot, so later suites keep the VM's), instead of the compiler on the VM, which stock Haxe built. Haxeon built
-# it, so the C backend's own code runs as Haxeon compiles it, and a compile skips the VM's start, most of a small program's compile.
+# The C is built with the SDK's CMake package (HAXEON_SDK, default out/sdk), all programs in one build (tests/aot/CMakeLists.txt).
+# TEST_JOBS compiles, C compiles or programs run at once (default 4); TOOLCHAIN is the C compiler CMake builds with (gcc, clang,
+# clang-cl, cl, or a path; default CMake's choice, CC); HLC_BUILD_MODE is the hlc build's mode (default development, whose frames
+# are exact; release inlines).
+# --aot-compiler does the hlc compiles with the compiler built ahead of time from this checkout (`haxeon dev aot --no-publish`,
+# built first and left in out/aot, so later suites keep the VM's), instead of the compiler on the VM: Haxeon built it, so the C
+# backend's own code runs as Haxeon compiles it.
+# What a program does on HashLink depends on neither the build mode nor the sanitizers, so runs share it: out/aot-reference keeps
+# each program's HashLink result by the content of everything it comes from. A difference from a kept result is judged against a
+# new run.
 set -uo pipefail
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
 source "$root_dir/scripts/lib/env.sh"
@@ -21,25 +26,49 @@ haxeon_compile_options=(--compat=haxe)
 verbose=0
 sanitize=0
 aot_compiler=0
+filter=
 programs=()
 while (($# > 0)); do
 	case $1 in
 	-v) verbose=1 ;;
 	--sanitize) sanitize=1 ;;
 	--aot-compiler) aot_compiler=1 ;;
-	--all) while IFS= read -r program; do programs+=("$program"); done < <(grep -v '^#' "$root_dir/tests/programs/expected-exits.tsv" | cut -f1 | sed '/^$/d') ;;
+	--filter | --test)
+		if (($# < 2)); then
+			echo "$1 needs a regular expression" >&2
+			exit 2
+		fi
+		filter=$2
+		shift
+		;;
+	--filter=* | --test=*) filter=${1#*=} ;;
+	-*)
+		echo "unknown option: $1" >&2
+		exit 2
+		;;
 	*) programs+=("$1") ;;
 	esac
 	shift
 done
 if ((${#programs[@]} == 0)); then
-	while IFS= read -r program; do programs+=("$program"); done < <(grep -v '^#' "$root_dir/tests/aot/programs.txt" | sed '/^$/d')
+	while IFS= read -r program; do programs+=("$program"); done \
+		< <(grep -v '^#' "$root_dir/tests/programs/expected-exits.tsv" | cut -f1 | tr -d '\r' | sed '/^$/d')
+fi
+if [[ -n $filter ]]; then
+	selected=()
+	while IFS= read -r program; do selected+=("$program"); done < <(printf '%s\n' "${programs[@]}" | grep -iE -- "$filter")
+	programs=(${selected[@]+"${selected[@]}"})
+fi
+if ((${#programs[@]} == 0)); then
+	echo "no program matches" >&2
+	exit 1
 fi
 out_dir=${HAXEON_AOT_OUTPUT_DIR:-$haxeon_suite_out/aot-tests}
 sdk=${HAXEON_SDK:-$root_dir/out/sdk}
 toolchain=${TOOLCHAIN:-}
 build_mode=${HLC_BUILD_MODE:-development}
 jobs=${TEST_JOBS:-4}
+haxeon_max_jobs=$jobs
 ninja=ninja
 for pinned in "$root_dir/.tools/ninja/ninja" "$root_dir/.tools/ninja/ninja.exe"; do
 	if [[ -x $pinned ]]; then ninja=$pinned; fi
@@ -53,13 +82,66 @@ if ((sanitize)); then
 	export ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=0
 	export UBSAN_OPTIONS=print_stacktrace=1
 fi
-# Why a sanitized build cannot run program NAME, or nothing.
-sanitize_skip() {
-	case $1 in
-	gc-dump-paths) echo "a heap dump writes the native stack as it is, AddressSanitizer's poisoned redzones included" ;;
-	esac
-}
+export TZ=Asia/Kolkata
 mkdir -p "$out_dir"
+out_dir=$(cd "$out_dir" && pwd)
+# CMake's file names, which have a drive letter in a Windows shell.
+native_path() { if command -v cygpath > /dev/null; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
+
+phase_started=$SECONDS
+phase() {
+	echo "TIMING: aot programs $1: $((SECONDS - phase_started))s"
+	phase_started=$SECONDS
+}
+
+# Why this run leaves program NAME out, or nothing (tests/aot/skips.tsv).
+skip_reason() {
+	awk -F '\t' -v name="$1" -v sanitized="$sanitize" \
+		'$1 == name && ($2 == "all" || ($2 == "sanitized" && sanitized == 1)) { sub(/\r$/, "", $3); print $3 }' "$root_dir/tests/aot/skips.tsv"
+}
+while IFS= read -r stale; do
+	echo "FAIL: tests/aot/skips.tsv names $stale, which expected-exits.tsv does not"
+	exit 1
+done < <(awk -F '\t' '/^#/ || $1 == "" { next } FNR == NR { known[$1] = 1; next } !($1 in known) { print $1 }' \
+	"$root_dir/tests/programs/expected-exits.tsv" "$root_dir/tests/aot/skips.tsv")
+
+# Everything a program's HashLink result comes from: the compiler, the VM with its libraries, and the sources and data
+# programs read.
+digest() { if command -v sha256sum > /dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+export -f digest
+reference_key() {
+	(
+		cd "$root_dir" || exit 1
+		{
+			echo "$TZ ${haxeon_compile_options[*]}"
+			digest "$HAXEON_COMPILER_HL" out/sdk/bin/* 2> /dev/null | cut -d' ' -f1
+			find stdlib tests/programs tests/fixtures -type f -print0 | LC_ALL=C sort -z | xargs -0 bash -c 'digest "$@"' digest
+		} | digest | cut -c1-32
+	)
+}
+reference_root=$root_dir/out/aot-reference
+reference_dir=$reference_root/$(reference_key)
+mkdir -p "$reference_dir"
+touch "$reference_dir"
+# Results of other sources, unused for a day.
+find "$reference_root" -mindepth 1 -maxdepth 1 -type d -mtime +0 ! -path "$reference_dir" -exec rm -rf {} +
+
+# A program's name, its directory under the output directory and its verdict's file, a name no program's output takes (the program
+# named result builds the executable WORK/result). The verdict is ok, FAIL ..., UNSUPPORTED ... or SKIP ...
+names=() sources=() roots=()
+for program in "${programs[@]}"; do
+	if [[ $program == *.hx ]]; then
+		sources+=("$program")
+		roots+=("$(dirname "$program")")
+	else
+		sources+=("tests/programs/$program.hx")
+		roots+=(tests/programs)
+	fi
+	names+=("$(basename "$program" .hx)")
+done
+verdict() { echo "$2" > "$out_dir/$1/.verdict"; }
+judged() { [[ -f $out_dir/$1/.verdict ]]; }
+
 if ((aot_compiler)); then
 	if ! "$root_dir/scripts/haxeon" dev aot --no-publish > "$out_dir/aot-build.log" 2>&1; then
 		cat "$out_dir/aot-build.log"
@@ -68,80 +150,179 @@ if ((aot_compiler)); then
 	fi
 	aot_executable=$root_dir/out/aot/haxeon-aot
 	if [[ -f $aot_executable.exe ]]; then aot_executable+=.exe; fi
-	haxeon_compile() { (cd "$root_dir" && "$aot_executable" "${haxeon_compile_options[@]}" "$@"); }
+	phase "build of the compiler ahead of time"
 fi
 
-# Builds the executable WORK/NAME from the C in WORK/NAME.c.
-build_c() {
-	local work=$1 name=$2
-	cmake -S "$root_dir/cmake/aot" -B "$work/build" -G Ninja -DCMAKE_MAKE_PROGRAM="$ninja" -DHaxeon_DIR="$sdk/cmake" \
-		-DC_SOURCES="$work/$name.c" -DOUTPUT="$work/$name" -DDEVELOPMENT="$development" ${toolchain:+-DCMAKE_C_COMPILER="$toolchain"} ${sanitizer_flags[@]+"${sanitizer_flags[@]}"} \
-		&& cmake --build "$work/build"
+# Each program's compiles, queued for a few compiler processes (scripts/lib/haxeon-compiler.sh). A compile succeeded when it wrote its
+# output, which the emptied directory did not have. One without a log never ran, as its process died in it or before it:
+# it runs again alone, so that a crash is its own program's.
+compile_arguments() {
+	local target=$1 index=$2 name=${names[$2]}
+	arguments=(--entry="$name" --root="${roots[$index]}" --root=stdlib)
+	if [[ $target == hl ]]; then
+		arguments+=(--output="$out_dir/$name/$name.hl")
+	else
+		if [[ $name == jit-inline-allocation || ($build_mode == release && $OSTYPE == linux*) ]]; then
+			arguments+=(--inline-allocation)
+		fi
+		arguments+=(--target=hlc --build-mode="$build_mode" --output="$out_dir/$name/$name")
+	fi
+	arguments+=("${sources[$index]}")
 }
-export TZ=Asia/Kolkata
+compile_programs() {
+	local target=$1 index
+	shift
+	for index in "$@"; do
+		compile_arguments "$target" "$index"
+		haxeon_compile_logged_async "$out_dir/${names[$index]}/$target.log" "${arguments[@]}"
+	done
+	haxeon_compile_wait 2> "$out_dir/$target-batch.log"
+	for index in "$@"; do
+		if [[ ! -f $out_dir/${names[$index]}/$target.log ]]; then
+			compile_arguments "$target" "$index"
+			haxeon_compile "${arguments[@]}" > "$out_dir/${names[$index]}/$target.log" 2>&1
+		fi
+	done
+}
 
-# Compiles and runs one program both ways; writes its verdict to WORK/.verdict, a name no program's output takes (the
-# program named result builds the executable WORK/result): ok, FAIL ..., UNSUPPORTED ... or SKIP ...
+run_program() {
+	local work=$1 prefix=$2
+	shift 2
+	(cd "$root_dir" && timeout 60 "$@" > "$work/$prefix.out" 2> "$work/$prefix.err")
+	echo $? > "$work/$prefix.exit"
+}
+matches_reference() {
+	cmp -s "$1/hl.exit" "$1/hlc.exit" && cmp -s "$1/hl.out" "$1/hlc.out" && cmp -s "$1/hl.err" "$1/hlc.err"
+}
+# Keeps the HashLink result in WORK for later runs. `mkdir` claims the entry, as runs in other modes may be making the same one;
+# `complete` is written last, and an entry without it is not read.
+keep_reference() {
+	local work=$1 entry=$reference_dir/$2
+	if [[ $(cat "$work/hl.exit") != 124 ]] && mkdir "$entry" 2> /dev/null; then
+		cp "$work/$2.hl" "$work/hl.exit" "$work/hl.out" "$work/hl.err" "$entry" && : > "$entry/complete"
+	fi
+}
+# Runs a program's two builds, one after the other, as they may write the same files, and compares them.
 check_program() {
-	local program=$1 source_file root name work
-	if [[ $program == *.hx ]]; then source_file=$program; root=$(dirname "$program"); else source_file=tests/programs/$program.hx; root=tests/programs; fi
-	name=$(basename "$source_file" .hx)
-	work="$out_dir/$name"
+	local index=$1 name=${names[$1]} work=$out_dir/${names[$1]} kept=0
+	if [[ -f $work/kept ]]; then
+		kept=1
+	else
+		run_program "$work" hl "$haxeon_hl" "$work/$name.hl"
+		if [[ ${sources[$index]} == tests/programs/* ]]; then keep_reference "$work" "$name"; fi
+	fi
+	run_program "$work" hlc "$work/$name"
+	if ((kept)) && ! matches_reference "$work"; then
+		rm -rf "${reference_dir:?}/$name"
+		run_program "$work" hl "$haxeon_hl" "$work/$name.hl"
+	fi
+	if matches_reference "$work"; then
+		verdict "$name" "ok $name"
+	else
+		verdict "$name" "FAIL $name (exit $(cat "$work/hl.exit") vs $(cat "$work/hlc.exit"); $work)"
+	fi
+}
+
+all=() missing=()
+for index in "${!names[@]}"; do
+	name=${names[$index]}
+	work=$out_dir/$name
 	rm -rf "$work"
 	mkdir -p "$work"
-	if ((sanitize)) && [[ -n $(sanitize_skip "$name") ]]; then
-		echo "SKIP $name (sanitized: $(sanitize_skip "$name"))" > "$work/.verdict"
-		return
+	if [[ ! -f $root_dir/${sources[$index]} && ! -f ${sources[$index]} ]]; then
+		verdict "$name" "FAIL $name (no ${sources[$index]})"
+		continue
 	fi
-	run() {
-		local prefix=$1
-		shift
-		(cd "$root_dir" && timeout 60 "$@" > "$work/$prefix.out" 2> "$work/$prefix.err")
-		echo $? > "$work/$prefix.exit"
-	}
-	if ! haxeon_compile --output="$work/$name.hl" --entry="$name" --root="$root" --root=stdlib "$source_file" > "$work/hl.log" 2>&1; then
-		echo "FAIL $name (hl compile: $(grep -m1 'E[0-9]\{4\}\|Uncaught\|failed' "$work/hl.log" | cut -c1-160))" > "$work/.verdict"
-		return
+	reason=$(skip_reason "$name")
+	if [[ -n $reason ]]; then
+		verdict "$name" "SKIP $name ($reason)"
+		continue
 	fi
-	run hl "$haxeon_hl" "$work/$name.hl"
-	local allocation_flags=()
-	if [[ $name == jit-inline-allocation || ($build_mode == release && $OSTYPE == linux*) ]]; then
-		allocation_flags+=(--inline-allocation)
-	fi
-	if ! haxeon_compile ${allocation_flags[@]+"${allocation_flags[@]}"} --target=hlc --build-mode="$build_mode" --output="$work/$name" --entry="$name" --root="$root" \
-		--root=stdlib "$source_file" > "$work/hlc.log" 2>&1; then
-		if grep -q "C backend:" "$work/hlc.log"; then
-			echo "UNSUPPORTED $name: $(grep -o 'C backend: .*' "$work/hlc.log" | head -1 | cut -c1-160)" > "$work/.verdict"
-		else
-			echo "FAIL $name (hlc compile: $(grep -m1 'Uncaught\|failed' "$work/hlc.log" | cut -c1-160))" > "$work/.verdict"
-		fi
-		return
-	fi
-	if ! build_c "$work" "$name" > "$work/c-build.log" 2>&1; then
-		echo "FAIL $name (C build: $(grep -m1 'error' "$work/c-build.log" | cut -c1-160); $work/c-build.log)" > "$work/.verdict"
-		return
-	fi
-	run hlc "$work/$name"
-	if cmp -s "$work/hl.exit" "$work/hlc.exit" && cmp -s "$work/hl.out" "$work/hlc.out" && cmp -s "$work/hl.err" "$work/hlc.err"; then
-		echo "ok $name" > "$work/.verdict"
+	all+=("$index")
+	if [[ ${sources[$index]} == tests/programs/* && -f $reference_dir/$name/complete ]]; then
+		cp "$reference_dir/$name"/{"$name.hl",hl.exit,hl.out,hl.err} "$work"
+		: > "$work/kept"
 	else
-		echo "FAIL $name (exit $(cat "$work/hl.exit") vs $(cat "$work/hlc.exit"); $work)" > "$work/.verdict"
+		missing+=("$index")
 	fi
-}
+done
 
-pids=()
-for program in "${programs[@]}"; do
-	if ((${#pids[@]} >= jobs)); then
-		wait "${pids[0]}"
-		pids=("${pids[@]:1}")
+compile_programs hl ${missing[@]+"${missing[@]}"}
+for index in ${missing[@]+"${missing[@]}"}; do
+	name=${names[$index]}
+	work=$out_dir/$name
+	if [[ ! -f $work/$name.hl ]]; then
+		verdict "$name" "FAIL $name (hl compile: $(grep -m1 'E[0-9]\{4\}\|Uncaught\|failed\|error' "$work/hl.log" | cut -c1-160))"
 	fi
-	check_program "$program" &
-	pids+=($!)
+done
+phase "HashLink compiles (${#missing[@]} of ${#all[@]}, the rest kept)"
+
+building=()
+for index in ${all[@]+"${all[@]}"}; do
+	if ! judged "${names[$index]}"; then building+=("$index"); fi
+done
+if ((aot_compiler)); then
+	haxeon_run_compiler() { (cd "$root_dir" && "$aot_executable" "$@"); }
+fi
+compile_programs hlc ${building[@]+"${building[@]}"}
+: > "$out_dir/programs.list"
+runnable=()
+for index in ${building[@]+"${building[@]}"}; do
+	name=${names[$index]}
+	work=$out_dir/$name
+	if grep -q "^wrote [0-9]* C sources" "$work/hlc.log" && [[ -f $work/$name.c/natives.txt ]]; then
+		echo "$name|$(native_path "$work")" >> "$out_dir/programs.list"
+		runnable+=("$index")
+	elif grep -q "C backend:" "$work/hlc.log"; then
+		verdict "$name" "UNSUPPORTED $name: $(grep -o 'C backend: .*' "$work/hlc.log" | head -1 | cut -c1-160)"
+	else
+		verdict "$name" "FAIL $name (hlc compile: $(grep -m1 'E[0-9]\{4\}\|Uncaught\|failed\|error' "$work/hlc.log" | cut -c1-160))"
+	fi
+done
+phase "C backend compiles"
+
+# One build of every executable. What does not build is built again alone, for a log of its own.
+if ((${#runnable[@]} > 0)); then
+	build=$out_dir/build
+	rm -rf "$build"
+	if ! cmake -S "$root_dir/tests/aot" -B "$build" -G Ninja -DCMAKE_MAKE_PROGRAM="$ninja" -DHaxeon_DIR="$sdk/cmake" \
+		-DPROGRAMS="$(native_path "$out_dir/programs.list")" -DDEVELOPMENT="$development" ${toolchain:+-DCMAKE_C_COMPILER="$toolchain"} \
+		${sanitizer_flags[@]+"${sanitizer_flags[@]}"} > "$out_dir/c-build.log" 2>&1; then
+		tail -40 "$out_dir/c-build.log"
+		echo "FAIL: the C build does not configure ($out_dir/c-build.log)" >&2
+		exit 1
+	fi
+	phase "C build configuration"
+	if ! "$ninja" -C "$build" -j "$jobs" -k 0 >> "$out_dir/c-build.log" 2>&1; then
+		for index in "${runnable[@]}"; do
+			name=${names[$index]}
+			work=$out_dir/$name
+			if ! "$ninja" -C "$build" -j "$jobs" "program-$name" > "$work/c-build.log" 2>&1; then
+				verdict "$name" "FAIL $name (C build: $(grep -m1 'error' "$work/c-build.log" | cut -c1-160); $work/c-build.log)"
+			fi
+		done
+	fi
+	phase "C build"
+fi
+
+# Each runner takes the next program no other has (`mkdir` claims it), so a slow one holds up only its own runner.
+run_programs() {
+	local index
+	for index in ${runnable[@]+"${runnable[@]}"}; do
+		if ! judged "${names[$index]}" && mkdir "$out_dir/${names[$index]}/.claimed" 2> /dev/null; then
+			check_program "$index"
+		fi
+	done
+}
+for ((runner = 0; runner < jobs; runner++)); do
+	run_programs &
 done
 wait
+phase "runs"
+
 passed=0 failed=0 unsupported=0 skipped=0
-for program in "${programs[@]}"; do
-	result=$(cat "$out_dir/$(basename "$program" .hx)/.verdict" 2>/dev/null || echo "FAIL $program (no result)")
+for name in "${names[@]}"; do
+	result=$(cat "$out_dir/$name/.verdict" 2>/dev/null || echo "FAIL $name (no result)")
 	case $result in
 	ok*) passed=$((passed + 1)); ((verbose)) && echo "$result" ;;
 	UNSUPPORTED*) unsupported=$((unsupported + 1)); ((verbose)) && echo "$result" ;;
