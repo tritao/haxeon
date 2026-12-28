@@ -1062,7 +1062,7 @@ class ProgramUnits {
 		if (units != null && classes != null
 			&& !held.keeps(giver,
 			(context, subject) -> context == CLASSES ? classes.exists(subject)
-			: (units.exists(subject) || (removed != null && removed.exists(subject)))))
+			: (units.exists(subject) || removed?.exists(subject) == true)))
 			keptFirsts = false;
 	}
 

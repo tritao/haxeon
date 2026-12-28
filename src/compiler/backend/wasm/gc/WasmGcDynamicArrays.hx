@@ -1244,6 +1244,7 @@ class WasmGcDynamicArrays {
 			if (seenNested.exists(id))
 				continue;
 			seenNested.set(id, true);
+			var adopt = WasmModuleSupport.requiredFunctionIndex(functions, adoptName(nested, plan));
 			push([LocalGet(target), I32Const(id), I32Eq, If(null)]);
 			forEach(index, length, () -> {
 				push([
@@ -1256,7 +1257,7 @@ class WasmGcDynamicArrays {
 					If(null),
 					LocalGet(valueLocal),
 					RefCast({nullable: false, heap: Type(wrapper())}),
-					Call(WasmModuleSupport.requiredFunctionIndex(functions, adoptName(nested, plan))),
+					Call(adopt),
 					End
 				]);
 			});
