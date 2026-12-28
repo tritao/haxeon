@@ -38,6 +38,15 @@ complete all samples on a pinned CPU.
 Results go to `out/cross-lang.json`; `report.py out/cross-lang.json` renders them as the job summary does. The default run
 includes all eleven targets. Ratios are relative to the first target of each group.
 
+`to-site.py` turns a chosen run (this machine's or a downloaded artifact) into `site/src/data/runtime-speed.json`, which
+the website's `/benchmarks/` page renders. Label it with the machine it ran on:
+
+```sh
+gh run download RUN_ID -n runtime-speed -D out/ci
+./benchmarks/cross-lang/to-site.py out/ci/cross-lang.json --label "GitHub-hosted runner (ubuntu-24.04)" \
+  --date YYYY-MM-DD --url https://github.com/tritao/haxeon/actions/runs/RUN_ID
+```
+
 ### AOT vs. AOT (Release)
 
 | Option for `--langs` | Build and execution |

@@ -3,12 +3,17 @@ import SplashPage from '../layouts/SplashPage.astro';
 import { projectRepo, sourceRef } from '../../docs.mjs';
 // Written by benchmarks/compile-speed/to-site.py from one run of benchmarks/compile-speed/run.py.
 import run from '../data/compile-speed.json';
+// Written by benchmarks/cross-lang/to-site.py from one run of benchmarks/cross-lang/run.py.
+import runtime from '../data/runtime-speed.json';
 
-const readme = `${projectRepo}/blob/${encodeURIComponent(sourceRef)}/benchmarks/compile-speed/README.md`;
+const source = (path: string) => `${projectRepo}/blob/${encodeURIComponent(sourceRef)}/${path}`;
+const compileReadme = source('benchmarks/compile-speed/README.md');
+const runtimeReadme = source('benchmarks/cross-lang/README.md');
 
 const names: Record<string, string> = {
   haxeon: 'Haxeon',
   'haxeon-server': 'Haxeon, direct to the server',
+  'haxeon-server-vm': 'Haxeon, direct to the server on the VM',
   'haxeon-live': 'Haxeon, live patch (run --watch)',
   'haxeon-one-shot': 'Haxeon, without a server',
   'haxeon-check': 'Haxeon, check only',
@@ -30,6 +35,9 @@ const names: Record<string, string> = {
   'tsc-check': 'TypeScript 7, no emit',
   tsc6: 'TypeScript 6',
   'tsc6-check': 'TypeScript 6, no emit',
+  tsrs: 'tsrs (TypeScript in Rust)',
+  'tsrs-check': 'tsrs (TypeScript in Rust), no emit',
+  blood: 'Blood',
 };
 const name = (entry: string) => names[entry] ?? entry;
 
@@ -41,21 +49,148 @@ const failed = (table: string, units: number) => run.failed.filter((row) => row.
 const coldSizes = sizes([...run.cold, ...run.failed.filter((row) => row.table === 'cold')]);
 const editSizes = sizes([...run.edits, ...run.failed.filter((row) => row.table === 'edits')]);
 const modes = [...new Map(run.edits.map((row) => [row.entry, row])).values()];
-const load = run.load.filter((value) => value != null).map((value) => value.toFixed(1)).join(' to ');
+const load = (values: (number | null)[]) =>
+  values.filter((value) => value != null).map((value) => value.toFixed(1)).join(' to ');
+const isHaxeon = (entry: string) => entry.startsWith('haxeon');
+
+const milliseconds = (value: number) => `${value < 10 ? value.toFixed(2) : thousands(Math.round(value))} ms`;
+const mebibytes = (value: number) => `${value < 10 ? value.toFixed(1) : thousands(Math.round(value))} MiB`;
+const bytes = (value: number) =>
+  value < 1024 * 1024 ? `${thousands(Math.round(value / 1024))} KiB` : mebibytes(value / 1024 / 1024);
+
+const kinds: Record<string, { id: string; heading: string; text: string; program: string }> = {
+  aot: {
+    id: 'aot',
+    heading: 'Native executables',
+    text: 'Release builds compiled ahead of time.',
+    program: 'Executable',
+  },
+  jit: {
+    id: 'jit',
+    heading: 'JIT and VM',
+    text: 'Programs that a JIT or virtual machine compiles as they run. That compilation counts in the time.',
+    program: 'Program',
+  },
+};
+const groups = runtime.groups.map((group) => {
+  const titles = new Map(group.entries.map(({ entry, title }) => [entry, title]));
+  const title = (entry: string) => titles.get(entry) ?? name(entry);
+  return {
+    ...kinds[group.kind],
+    title,
+    first: title(group.entries[0].entry),
+    problems: group.problems.map(({ problem, input }) => ({ problem, input })),
+    rows: group.entries.map(({ entry }) => ({
+      entry,
+      cells: group.problems.map(({ results }) => results.find((result) => result.entry === entry)),
+    })),
+    fastest: group.problems.map(({ results }) => Math.min(...results.map((result) => result.median_ms))),
+    leanest: group.problems.map(({ results }) => Math.min(...results.map((result) => result.rss_mib))),
+    startup: [...group.startup].sort((a, b) => a.median_ms - b.median_ms),
+    failed: runtime.failed.filter((row) => titles.has(row.entry)),
+    // Only a JIT or VM target needs something installed to run.
+    needsRuntime: group.startup.some((row) => row.runtime_bytes != null),
+  };
+});
+
+// The overview: Haxeon's own rows, at the largest size the edit sessions ran. A figure whose row is missing is left out.
+const edit = run.edits.filter((row) => row.entry === 'haxeon').sort((a, b) => b.units - a.units)[0];
+const hello = runtime.groups.flatMap((group) => group.startup).find((row) => row.entry === 'haxeon-aot');
+const highlights = [
+  edit && {
+    label: 'Rebuild after a body edit',
+    value: seconds(edit.body.wall),
+    detail: `haxeon build with its compile server running, ${thousands(edit.lines)} lines`,
+    href: '#edits',
+  },
+  edit?.noop && {
+    label: 'Rebuild with no change',
+    value: seconds(edit.noop.wall),
+    detail: 'The same command when nothing was edited',
+    href: '#edits',
+  },
+  edit && {
+    label: 'Compile server memory',
+    value: mebibytes(edit.resident_mib),
+    detail: `Kept between builds of ${thousands(edit.lines)} lines`,
+    href: '#edits',
+  },
+  hello && {
+    label: 'Startup',
+    value: milliseconds(hello.median_ms),
+    detail: 'A native “hello” program, start to exit',
+    href: '#startup-size',
+  },
+  hello && {
+    label: 'Executable size',
+    value: bytes(hello.exe_bytes),
+    detail: 'The same program, runtime included',
+    href: '#startup-size',
+  },
+  hello && {
+    label: 'Memory floor',
+    value: mebibytes(hello.rss_mib),
+    detail: 'The same program’s peak resident memory',
+    href: '#startup-size',
+  },
+].filter((item) => !!item);
+
+const sections = [
+  ['overview', 'Overview'],
+  ['compile-speed', 'Compile speed'],
+  ['runtime-speed', 'Runtime speed'],
+  ['startup-size', 'Startup and size'],
+  ['methodology', 'Methodology'],
+];
+const runs = [
+  {
+    id: 'compile-run',
+    heading: 'Compile speed run',
+    data: run,
+    machine: `${run.machine.cpu}, ${run.machine.cores} cores, ${run.machine.mem_gib} GiB, Linux ${run.machine.kernel}`,
+    samples: `Medians of ${run.runs} runs`,
+    revisions: [] as string[][],
+    versions: Object.entries(run.versions).map(([entry, version]) => [name(entry), version]),
+  },
+  {
+    id: 'runtime-run',
+    heading: 'Runtime speed run',
+    data: runtime,
+    machine: [runtime.machine.cpu, `${runtime.machine.cores} cores`, runtime.machine.system].filter(Boolean).join(', '),
+    samples: `Medians of ${runtime.runs} runs, ${runtime.startup_runs} for startup${
+      runtime.pinned_cpu == null ? '' : ', pinned to one core'
+    }`,
+    revisions: [
+      ['Haxeon', runtime.revision],
+      ['HashLink', runtime.vm_revision],
+    ].filter(([, revision]) => revision),
+    versions: Object.entries(runtime.versions),
+  },
+];
 ---
 
 <SplashPage
-  title="Compile speed"
-  description="How long Haxeon and other languages' compilers take to build the same program, from scratch and after an edit."
+  title="Benchmarks"
+  description="How fast Haxeon compiles, runs and starts next to other languages, and how much memory and disk it takes."
 >
   <section class="page-intro">
     <div class="wrap">
       <div class="intro">
-        <h1 id="_top" tabindex="-1">Compile speed</h1>
+        <h1 id="_top" tabindex="-1">Benchmarks</h1>
         <p class="lede">
-          How long Haxeon and other languages’ compilers take to build the same program, from scratch and after an
-          edit, on one machine.
+          How fast Haxeon compiles, runs and starts next to other languages, and how much memory and disk it takes.
         </p>
+        <nav aria-label="On this page">
+          <ul class="chips">
+            {
+              sections.map(([id, label]) => (
+                <li>
+                  <a href={`#${id}`}>{label}</a>
+                </li>
+              ))
+            }
+          </ul>
+        </nav>
       </div>
     </div>
   </section>
@@ -63,40 +198,36 @@ const load = run.load.filter((value) => value != null).map((value) => value.toFi
   <section>
     <div class="wrap">
       <div class="prose">
+        <h2 id="overview">Overview</h2>
+        <p>Haxeon’s own figures from the tables below. Each links to the comparison it comes from.</p>
+      </div>
+      <ul class="highlights">
+        {
+          highlights.map(({ label, value, detail, href }) => (
+            <li>
+              <a href={href}>{label}</a>
+              <strong>{value}</strong>
+              <span>{detail}</span>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="prose">
+        <h2 id="compile-speed">Compile speed</h2>
         <p>
-          The program is generated in each language with the same structure: units of an interface with two
-          classes, an algebraic data type with a recursive evaluator, generics, closures, a hash map and string
-          building, about 80 lines each. Every build runs and must print the same checksum. The <a href={readme}
-            >benchmark’s README</a
-          > describes what each compiler is asked to do and how it is measured.
+          How long each compiler takes to build the same program, from scratch and after an edit. The program is
+          generated in each language with the same structure: units of an interface with two classes, an algebraic data
+          type with a recursive evaluator, generics, closures, a hash map and string building, about 80 lines each.
+          Every build runs and must print the same checksum.
         </p>
         {run.note && <p class="note"><strong>Preliminary.</strong> {run.note}</p>}
-        <dl class="facts">
-          <dt>Machine</dt>
-          <dd>
-            {run.label}: {run.machine.cpu}, {run.machine.cores} cores, {run.machine.mem_gib} GiB, Linux {
-              run.machine.kernel
-            }
-          </dd>
-          <dt>Date</dt>
-          <dd>{run.date}</dd>
-          {
-            run.url && (
-              <>
-                <dt>Run</dt>
-                <dd>
-                  <a href={run.url}>{run.url.replace(/^https:\/\//, '')}</a>
-                </dd>
-              </>
-            )
-          }
-          <dt>Load average</dt>
-          <dd>{load}</dd>
-          <dt>Samples</dt>
-          <dd>Medians of {run.runs} runs</dd>
-        </dl>
 
-        <h2 id="cold">Cold builds</h2>
+        <h3 id="cold">Cold builds</h3>
         <p>
           A whole-project build from no outputs and no project caches. Wall is elapsed time; CPU counts every
           process the build started; memory is the peak anonymous memory of all of them together.
@@ -107,7 +238,7 @@ const load = run.load.filter((value) => value != null).map((value) => value.toFi
           const rows = run.cold.filter((row) => row.units === units);
           return (
             <div class="size">
-              <h3 id={`cold-${units}`}>{thousands(units)} units</h3>
+              <h4 id={`cold-${units}`}>{thousands(units)} units</h4>
               <div class="table-scroll">
                 <table aria-label={`Cold builds of ${units} units`}>
                   <thead>
@@ -121,7 +252,7 @@ const load = run.load.filter((value) => value != null).map((value) => value.toFi
                   </thead>
                   <tbody>
                     {rows.map((row) => (
-                      <tr>
+                      <tr class:list={{ own: isHaxeon(row.entry) }}>
                         <th scope="row">{name(row.entry)}</th>
                         <td class="num">{thousands(row.lines)}</td>
                         <td class="num">{seconds(row.wall)}</td>
@@ -144,14 +275,14 @@ const load = run.load.filter((value) => value != null).map((value) => value.toFi
       }
 
       <div class="prose">
-        <h2 id="edits">After an edit</h2>
+        <h3 id="edits">After an edit</h3>
         <p>
           Each compiler in its own resident or incremental mode, in one session per size: a no-op rebuild, a body
           edit (a literal in one function of the middle unit) and a signature edit (a new public field in the generic
           class every unit uses). Wall runs from writing the edit to having the new output. Peak is the memory of the
-          servers and the build together during the build; resident is what the servers keep afterwards. Haxeon has three
-          rows: through its CLI, as <code>haxeon build</code> runs; direct to its compile server, which compares with
-          the Dart frontend server’s open connection; and live, as <code>haxeon run --watch</code> runs, timed from the save
+          servers and the build together during the build; resident is what the servers keep afterwards. Haxeon has several
+          rows: through its CLI, as <code>haxeon build</code> runs; direct to its compile server (built ahead of time,
+          or on the VM), which compares with the Dart frontend server’s open connection; and live, as <code>haxeon run --watch</code> runs, timed from the save
           to the patch applied in the running program (a save that changes nothing builds nothing, so it has no no-op).
         </p>
       </div>
@@ -160,7 +291,7 @@ const load = run.load.filter((value) => value != null).map((value) => value.toFi
           const rows = run.edits.filter((row) => row.units === units);
           return (
             <div class="size">
-              <h3 id={`edits-${units}`}>{thousands(units)} units</h3>
+              <h4 id={`edits-${units}`}>{thousands(units)} units</h4>
               <div class="table-scroll">
                 <table aria-label={`Rebuilds after an edit, ${units} units`}>
                   <thead>
@@ -175,7 +306,7 @@ const load = run.load.filter((value) => value != null).map((value) => value.toFi
                   </thead>
                   <tbody>
                     {rows.map((row) => (
-                      <tr>
+                      <tr class:list={{ own: isHaxeon(row.entry) }}>
                         <th scope="row">
                           {name(row.entry)}
                           <small>{row.kind}</small>
@@ -205,7 +336,7 @@ const load = run.load.filter((value) => value != null).map((value) => value.toFi
         <h3 id="modes">Where each mode stops</h3>
         <p>
           The modes do not all hand back the same thing, so compare them with what each one produces in mind.
-          Kotlin, Java and Swift have no resident or incremental mode outside a build system and are left out.
+          Kotlin and Java have no resident or incremental mode outside a build system and are left out.
         </p>
         <dl class="facts">
           {
@@ -217,30 +348,281 @@ const load = run.load.filter((value) => value != null).map((value) => value.toFi
             ))
           }
         </dl>
+      </div>
+    </div>
+  </section>
 
-        <h2 id="versions">Versions</h2>
-        <dl class="facts">
-          {
-            Object.entries(run.versions).map(([entry, version]) => (
-              <>
-                <dt>{name(entry)}</dt>
-                <dd>{version}</dd>
-              </>
-            ))
-          }
-        </dl>
+  <section>
+    <div class="wrap">
+      <div class="prose">
+        <h2 id="runtime-speed">Runtime speed</h2>
+        <p>
+          The same algorithms in each language, native executables against each other and JITs against each other. Times
+          are the median of the whole process, startup included, on one core; lower is better. The multiple under each
+          time is relative to Haxeon’s in the first row, and the best of each column is in bold.
+        </p>
+        {runtime.note && <p class="note"><strong>Preliminary.</strong> {runtime.note}</p>}
+      </div>
+      {
+        groups.map((group) => (
+          <>
+            <div class="prose">
+              <h3 id={`runtime-${group.id}`}>{group.heading}</h3>
+              <p>{group.text}</p>
+            </div>
+            {[
+              {
+                measure: 'Time',
+                best: group.fastest,
+                value: (cell: (typeof group.rows)[number]['cells'][number]) => cell?.median_ms,
+                format: milliseconds,
+              },
+              {
+                measure: 'Peak memory',
+                best: group.leanest,
+                value: (cell: (typeof group.rows)[number]['cells'][number]) => cell?.rss_mib,
+                format: mebibytes,
+              },
+            ].map(({ measure, best, value, format }, table) => (
+              <div class="size">
+                <h4>{measure}</h4>
+                <div class="table-scroll">
+                  <table aria-label={`${measure}, ${group.heading}`}>
+                    <thead>
+                      <tr>
+                        <th scope="col">Language</th>
+                        {group.problems.map(({ problem }) => (
+                          <th scope="col" class="num">
+                            {problem}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {group.rows.map(({ entry, cells }) => (
+                        <tr class:list={{ own: isHaxeon(entry) }}>
+                          <th scope="row">{group.title(entry)}</th>
+                          {cells.map((cell, column) => {
+                            const measured = value(cell);
+                            return (
+                              <td class:list={['num', { best: measured === best[column] }]}>
+                                {measured == null ? '–' : format(measured)}
+                                {table === 0 && cell?.ratio != null && <small>{cell.ratio.toFixed(2)}×</small>}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))}
+            {group.failed.length > 0 && (
+              <ul class="failed">
+                {group.failed.map((row) => (
+                  <li>
+                    {group.title(row.entry)}, {row.problem}: failed, {row.reason}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        ))
+      }
+      <div class="prose">
+        <p class="note">
+          Inputs: {groups[0].problems.map(({ problem, input }) => `${problem} ${input}`).join(', ')}.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="prose">
+        <h2 id="startup-size">Startup and size</h2>
+        <p>
+          A program that prints one line, so what it measures is the language’s runtime. Startup is the time from
+          starting a new process to its exit, with its files already in the system’s page cache.
+        </p>
+      </div>
+      {
+        groups.map((group) => (
+          <div class="size">
+            <h3 id={`startup-${group.id}`}>{group.heading}</h3>
+            <div class="table-scroll">
+              <table aria-label={`Startup and size, ${group.heading}`}>
+                <thead>
+                  <tr>
+                    <th scope="col">Language</th>
+                    <th scope="col" class="num">Startup</th>
+                    <th scope="col" class="num">95th percentile</th>
+                    <th scope="col" class="num">Peak memory</th>
+                    <th scope="col" class="num">{group.program}</th>
+                    <th scope="col" class="num">Shipped</th>
+                    {group.needsRuntime && (
+                      <th scope="col" class="num">
+                        Runtime
+                      </th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {group.startup.map((row) => (
+                    <tr class:list={{ own: isHaxeon(row.entry) }}>
+                      <th scope="row">{group.title(row.entry)}</th>
+                      <td class="num">{milliseconds(row.median_ms)}</td>
+                      <td class="num">{milliseconds(row.p95_ms)}</td>
+                      <td class="num">{mebibytes(row.rss_mib)}</td>
+                      <td class="num">{bytes(row.exe_bytes)}</td>
+                      <td class="num">{bytes(row.shipped_bytes)}</td>
+                      {group.needsRuntime && (
+                        <td class="num">{row.runtime_bytes == null ? '–' : bytes(row.runtime_bytes)}</td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ))
+      }
+      <div class="prose">
+        <p class="note">
+          Executables are as each toolchain’s release build leaves them; Haxeon, Haxe, Go and Rust keep symbols or debug
+          information inside. Shipped adds the files that go with the program, and Runtime is what must already be
+          installed to run it.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="prose">
+        <h2 id="methodology">Methodology</h2>
+        <p>
+          Both benchmarks are in the repository, with what each toolchain is asked to do, how it is measured and how to
+          run them yourself: the <a href={compileReadme}>compile speed README</a> and the <a href={runtimeReadme}
+            >runtime speed README</a
+          >. The two come from separate runs, which can land on different processors, so compare times within a table and
+          not between sections.
+        </p>
+        {
+          runs.map(({ id, heading, data, machine, samples, revisions, versions }) => (
+            <>
+              <h3 id={id}>{heading}</h3>
+              <dl class="facts">
+                <dt>Machine</dt>
+                <dd>
+                  {data.label}: {machine}
+                </dd>
+                <dt>Date</dt>
+                <dd>{data.date}</dd>
+                {data.url && (
+                  <>
+                    <dt>Run</dt>
+                    <dd>
+                      <a href={data.url}>{data.url.replace(/^https:\/\//, '')}</a>
+                    </dd>
+                  </>
+                )}
+                <dt>Load average</dt>
+                <dd>{load(data.load)}</dd>
+                <dt>Samples</dt>
+                <dd>{samples}</dd>
+                {[...revisions, ...versions].map(([tool, version]) => (
+                  <>
+                    <dt>{tool}</dt>
+                    <dd>{version}</dd>
+                  </>
+                ))}
+              </dl>
+            </>
+          ))
+        }
       </div>
     </div>
   </section>
 </SplashPage>
 
 <style>
+  h2[id],
+  h3[id],
+  h4[id] {
+    scroll-margin-top: calc(var(--sl-nav-height) + var(--hx-space-3));
+  }
+  h4 {
+    margin: 0;
+    font-size: var(--sl-text-base);
+    font-weight: 600;
+  }
+  .prose > h3:not(:first-child) {
+    margin-top: var(--hx-space-6);
+  }
+  .chips a {
+    display: block;
+    padding: 6px 14px;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: var(--hx-radius-pill);
+    background: var(--sl-color-bg-sidebar);
+    color: var(--sl-color-white);
+    font-size: var(--sl-text-sm);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .chips a:hover {
+    border-color: var(--sl-color-accent);
+  }
+  .highlights {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
+    gap: var(--hx-space-4);
+    margin: var(--hx-space-5) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .highlights li {
+    display: grid;
+    align-content: start;
+    gap: var(--hx-space-2);
+    padding: var(--hx-space-4);
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: var(--hx-radius-m);
+    background: var(--sl-color-bg-sidebar);
+  }
+  .highlights a {
+    font-size: var(--sl-text-sm);
+    font-weight: 600;
+  }
+  .highlights strong {
+    font: 800 clamp(1.8rem, 3.6vw, 2.4rem) / 1.1 var(--hx-font-display);
+    color: var(--sl-color-white);
+  }
+  .highlights span {
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+  }
+  .own {
+    background: var(--sl-color-accent-low);
+  }
+  .best {
+    font-weight: 700;
+  }
+  td small {
+    display: block;
+    font-weight: 400;
+    font-size: var(--sl-text-xs);
+    color: var(--sl-color-gray-3);
+  }
   .size {
     margin-top: var(--hx-space-5);
   }
-  .size h3 {
+  .size :is(h3, h4) {
     margin-bottom: var(--hx-space-2);
   }
+  .prose + .prose,
   .prose + .size,
   .size + .prose {
     margin-top: var(--hx-space-6);

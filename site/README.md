@@ -90,5 +90,20 @@ the lexer and an imported C fixture. The repository's `docs-guides` suite verifi
 
 `public/ui/` holds the counter window and the light and dark Controls captures from the desktop UI Showcase.
 
+`/benchmarks/` renders `src/data/compile-speed.json` and `src/data/runtime-speed.json`. Refresh each from a run of its
+benchmark with `../benchmarks/compile-speed/to-site.py` and `../benchmarks/cross-lang/to-site.py`; do not edit them by hand.
+
+## Deploy
+
+`wrangler.jsonc` serves `dist/` as a Cloudflare Worker with static assets, named `haxeon-site`. After building the site
+with the workflow's `build:*` steps above, so that the live embeds and the API reference are in it, run:
+
+```sh
+npx wrangler deploy --dry-run   # check the configuration without publishing
+npx wrangler deploy             # needs `npx wrangler login` or CLOUDFLARE_API_TOKEN
+```
+
+## Versions
+
 The default build displays `main`. When building from a release checkout, set `HAXEON_SITE_VERSION` to its Git tag.
 Set `HAXEON_SITE_MAIN_URL` to the published main docs URL to offer a link back to main from a release build.

@@ -1,3 +1,4 @@
+import importlib
 import io
 import sys
 import tempfile
@@ -10,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # when run from anothe
 
 import report
 import run
+
+to_site = importlib.import_module("to-site")
 
 
 class RunnerTest(unittest.TestCase):
@@ -333,3 +336,34 @@ class ReportTest(unittest.TestCase):
         status, text = self.render(data)
         self.assertEqual(status, 0)
         self.assertNotIn("Median milliseconds", text)
+
+    def test_site_data(self):
+        langs = ["haxeon-aot", "go", "rust", "haxeon-jit"]
+        size = dict(exe_bytes=2048, shipped_bytes=4096, build_s=0.5)
+
+        def row(problem, lang, median):
+            return dict(problem=problem, lang=lang, status="ok", input="", **run.summarize([(median, 2)]), **size)
+
+        data = dict(self.data([], langs=langs, problems=[run.STARTUP, "nbody"], startup_runs=1), test_only=False,
+                    system="Linux")
+        data["results"] = [row(run.STARTUP, "haxeon-aot", .001), row("nbody", "haxeon-aot", .2), row("nbody", "go", .3),
+                           row("nbody", "base-haxeon-aot", .9),
+                           dict(problem="nbody", lang="rust", status="build-fail", detail="error: no\nmore"),
+                           dict(problem="nbody", lang="haxeon-jit", status="skip", detail="missing")]
+        site = to_site.convert(data, "a machine", "2026-12-28")
+        [aot] = site["groups"]  # nothing of the JIT group ran
+        self.assertEqual([entry["entry"] for entry in aot["entries"]], ["haxeon-aot", "go", "rust"])
+        [nbody] = aot["problems"]
+        self.assertEqual([(r["entry"], r["median_ms"], r["ratio"]) for r in nbody["results"]],
+                         [("haxeon-aot", 200, 1), ("go", 300, 1.5)])
+        self.assertEqual([(r["entry"], r["median_ms"], r["exe_bytes"]) for r in aot["startup"]], [("haxeon-aot", 1, 2048)])
+        self.assertEqual(site["failed"], [dict(entry="rust", problem="nbody", reason="error: no")])
+
+    def test_site_host(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "runtime-host.txt"
+            path.write_text("model name\t: A CPU\nHaxe 4.3.7\n.NET 9.0.321\ngo version go1.26.11 linux/amd64\n"
+                            "cc (Ubuntu 13.3.0) 13.3.0\nUbuntu clang version 18.1.3 (1ubuntu1)\nother 1.2\n")
+            self.assertEqual(to_site.host(path), ("A CPU", {
+                "Haxe": "4.3.7", ".NET SDK": "9.0.321", "Go": "1.26.11", "C compiler": "cc (Ubuntu 13.3.0) 13.3.0",
+                "Clang": "18.1.3", "other": "1.2"}))
