@@ -1655,7 +1655,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		var storage = currentContext.storage;
 		if (!storage.hasClosureWrites())
 			return EMPTY_BINDINGS;
-		return [for (value in scope.visibleBindings()) if (storage.isClosureWrite(value.declaration)) value];
+		return scope.visibleBindings(storage.isClosureWrite);
 	}
 
 	/** An impure call may invoke an escaped closure, including one forwarded through a named function. */

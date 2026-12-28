@@ -154,22 +154,10 @@ class IrNonNullScratch {
 	static inline final RELEASE_LIMIT = 1024;
 
 	public var positions:Array<Int> = [];
-	public var nulls:Array<Bool> = [];
-	public var testValue:Array<Int> = [];
-	public var testOnTrue:Array<Bool> = [];
 	public var before:Array<Int> = [];
 	public var after:Array<Int> = [];
-	public var incoming:Array<Int> = [];
-	public var outgoing:Array<Int> = [];
 	public var fresh:Array<Int> = [];
 	public var fromFields:Array<Bool> = [];
-	public var pending:Array<Bool> = [];
-	public var rank:Array<Int> = [];
-
-	/** Per block id, the run of `blockProven` its last walk proved. */
-	public var blockProvenStart:Array<Int> = [];
-
-	public var blockProvenCount:Array<Int> = [];
 	public var blockProven:Array<Int> = [];
 
 	/** The facts of the last analysis (`IrNonNullFacts.has`). */
@@ -190,32 +178,14 @@ class IrNonNullScratch {
 	public function releaseLargeBuffers():Void {
 		if (positions.length > RELEASE_LIMIT)
 			positions = [];
-		if (nulls.length > RELEASE_LIMIT)
-			nulls = [];
-		if (testValue.length > RELEASE_LIMIT)
-			testValue = [];
-		if (testOnTrue.length > RELEASE_LIMIT)
-			testOnTrue = [];
 		if (before.length > RELEASE_LIMIT)
 			before = [];
 		if (after.length > RELEASE_LIMIT)
 			after = [];
-		if (incoming.length > RELEASE_LIMIT)
-			incoming = [];
-		if (outgoing.length > RELEASE_LIMIT)
-			outgoing = [];
 		if (fresh.length > RELEASE_LIMIT)
 			fresh = [];
 		if (fromFields.length > RELEASE_LIMIT)
 			fromFields = [];
-		if (pending.length > RELEASE_LIMIT)
-			pending = [];
-		if (rank.length > RELEASE_LIMIT)
-			rank = [];
-		if (blockProvenStart.length > RELEASE_LIMIT)
-			blockProvenStart = [];
-		if (blockProvenCount.length > RELEASE_LIMIT)
-			blockProvenCount = [];
 		if (blockProven.length > RELEASE_LIMIT)
 			blockProven = [];
 		if (provenStart.length > RELEASE_LIMIT)

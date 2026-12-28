@@ -1,5 +1,6 @@
 package compiler.types.analysis;
 
+import compiler.core.Maps;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
@@ -243,30 +244,31 @@ class PurityInference {
 	public static function localBodyDependencies(inference:PurityInference, arguments:Array<AstArgument>,
 			body:Array<AstStatement>, functionName:String,
 			?outerLocals:Array<String>, ?privateMaps:Array<String>):Null<Array<String>> {
-		var walker = new PurityWalker(inference, functionName);
-		walker.declare("this");
-		if (outerLocals != null)
-			for (name in outerLocals)
-				walker.declareOuter(name, false, false);
-		if (privateMaps != null)
-			for (name in privateMaps)
-				if (!hasArgument(arguments, name))
-					walker.privateMaps.set(SymbolTable.intern(name), true);
-		for (argument in arguments) {
-			if (argument.defaultValue != null && !walker.value(argument.defaultValue))
+		return PurityWalker.walk(inference, functionName, walker -> {
+			walker.declare("this");
+			if (outerLocals != null)
+				for (name in outerLocals)
+					walker.declareOuter(name, false, false);
+			if (privateMaps != null)
+				for (name in privateMaps)
+					if (!hasArgument(arguments, name))
+						walker.privateMaps.set(SymbolTable.intern(name), true);
+			for (argument in arguments) {
+				if (argument.defaultValue != null && !walker.value(argument.defaultValue))
+					return null;
+				walker.declare(argument.name, PurityWalker.isNumericType(argument.type),
+					inference.classNameOfType(argument.type),
+					PurityWalker.isIterableType(argument.type), PurityWalker.isArrayType(argument.type),
+					(switch (argument.type) {
+						case StringType: true;
+						default: false;
+					}),
+						PurityWalker.isStringArrayType(argument.type), PurityWalker.isMapType(argument.type));
+			}
+			if (!walker.statements(body))
 				return null;
-			walker.declare(argument.name, PurityWalker.isNumericType(argument.type),
-				inference.classNameOfType(argument.type),
-				PurityWalker.isIterableType(argument.type), PurityWalker.isArrayType(argument.type),
-				(switch (argument.type) {
-					case StringType: true;
-					default: false;
-				}),
-					PurityWalker.isStringArrayType(argument.type), PurityWalker.isMapType(argument.type));
-		}
-		if (!walker.statements(body))
-			return null;
-		return [for (key in walker.dependencies.keys()) key];
+			return walker.dependencyNames();
+		});
 	}
 
 	/**
@@ -281,25 +283,25 @@ class PurityInference {
 				fields:Array<String>,
 				indexed:Bool
 			}> {
-		var walker = new PurityWalker(inference, functionName);
-		var stores:{fields:SymbolMap<Bool>, indexed:Bool} = {fields: new SymbolMap(), indexed: false};
-		walker.stores = stores;
-		walker.declare("this");
-		for (name in outerLocals)
-			walker.declareOuter(name, outerArrays != null && outerArrays.indexOf(name) >= 0,
-				outerMaps != null && outerMaps.indexOf(name) >= 0);
-		if (privateMaps != null)
-			for (name in privateMaps)
-				walker.privateMaps.set(SymbolTable.intern(name), true);
-		if (!walker.columnarStatements(body, start, count))
-			return null;
-		if (extraExprId != AstExprId.NONE && !walker.columnarExpressionPublic(body, extraExprId))
-			return null;
-		return {
-			dependencies: [for (key in walker.dependencies.keys()) key],
-			fields: [for (field in stores.fields.keys()) field.name()],
-			indexed: stores.indexed
-		};
+		return PurityWalker.walk(inference, functionName, walker -> {
+			var stores = walker.recordStores();
+			walker.declare("this");
+			for (name in outerLocals)
+				walker.declareOuter(name, outerArrays != null && outerArrays.indexOf(name) >= 0,
+					outerMaps != null && outerMaps.indexOf(name) >= 0);
+			if (privateMaps != null)
+				for (name in privateMaps)
+					walker.privateMaps.set(SymbolTable.intern(name), true);
+			if (!walker.columnarStatements(body, start, count))
+				return null;
+			if (extraExprId != AstExprId.NONE && !walker.columnarExpressionPublic(body, extraExprId))
+				return null;
+			return {
+				dependencies: walker.dependencyNames(),
+				fields: stores.names(),
+				indexed: stores.indexed
+			};
+		});
 	}
 
 	public static function localBodyStores(inference:PurityInference, body:Array<AstStatement>, functionName:String,
@@ -309,23 +311,23 @@ class PurityInference {
 				fields:Array<String>,
 				indexed:Bool
 			}> {
-		var walker = new PurityWalker(inference, functionName);
-		var stores:{fields:SymbolMap<Bool>, indexed:Bool} = {fields: new SymbolMap(), indexed: false};
-		walker.stores = stores;
-		walker.declare("this");
-		for (name in outerLocals)
-			walker.declareOuter(name, outerArrays != null && outerArrays.indexOf(name) >= 0,
-				outerMaps != null && outerMaps.indexOf(name) >= 0);
-		if (privateMaps != null)
-			for (name in privateMaps)
-				walker.privateMaps.set(SymbolTable.intern(name), true);
-		if (!walker.statements(body))
-			return null;
-		return {
-			dependencies: [for (key in walker.dependencies.keys()) key],
-			fields: [for (field in stores.fields.keys()) field.name()],
-			indexed: stores.indexed
-		};
+		return PurityWalker.walk(inference, functionName, walker -> {
+			var stores = walker.recordStores();
+			walker.declare("this");
+			for (name in outerLocals)
+				walker.declareOuter(name, outerArrays != null && outerArrays.indexOf(name) >= 0,
+					outerMaps != null && outerMaps.indexOf(name) >= 0);
+			if (privateMaps != null)
+				for (name in privateMaps)
+					walker.privateMaps.set(SymbolTable.intern(name), true);
+			if (!walker.statements(body))
+				return null;
+			return {
+				dependencies: walker.dependencyNames(),
+				fields: stores.names(),
+				indexed: stores.indexed
+			};
+		});
 	}
 
 	/**
@@ -338,22 +340,22 @@ class PurityInference {
 				dependencies:Array<String>,
 				fields:Array<String>
 			}> {
-		var walker = new PurityWalker(inference, owner + "." + fn.name);
-		var stores:{fields:SymbolMap<Bool>, indexed:Bool} = {fields: new SymbolMap(), indexed: false};
-		walker.stores = stores;
-		walker.setterOf = {owner: owner, property: property};
-		walker.declare("this");
-		for (argument in fn.arguments) {
-			if (argument.defaultValue != null && !walker.value(argument.defaultValue))
+		return PurityWalker.walk(inference, owner + "." + fn.name, walker -> {
+			var stores = walker.recordStores();
+			walker.setterOf = {owner: owner, property: property};
+			walker.declare("this");
+			for (argument in fn.arguments) {
+				if (argument.defaultValue != null && !walker.value(argument.defaultValue))
+					return null;
+				walker.declare(argument.name, PurityWalker.isNumericType(argument.type));
+			}
+			if (!walker.body(fn.body) || stores.indexed)
 				return null;
-			walker.declare(argument.name, PurityWalker.isNumericType(argument.type));
-		}
-		if (!walker.body(fn.body) || stores.indexed)
-			return null;
-		return {
-			dependencies: [for (key in walker.dependencies.keys()) key],
-			fields: [for (field in stores.fields.keys()) field.name()]
-		};
+			return {
+				dependencies: walker.dependencyNames(),
+				fields: stores.names()
+			};
+		});
 	}
 
 	/** Whether `owner` declares an instance field `name` that a store in its setter of `property` writes directly. */
@@ -622,33 +624,38 @@ class PurityInference {
 	 * exactly as it already does for an ordinary callee.
 	 */
 	public function dependenciesOf(fn:AstFunction, name:String):Null<Map<String, Bool>> {
-		var walker = new PurityWalker(this, name);
-		walker.declare("this");
-		for (argument in fn.arguments) {
-			if (argument.defaultValue != null && !walker.value(argument.defaultValue))
+		return PurityWalker.walk(this, name, walker -> {
+			walker.declare("this");
+			for (argument in fn.arguments) {
+				if (argument.defaultValue != null && !walker.value(argument.defaultValue))
+					return null;
+				walker.declare(argument.name, PurityWalker.isNumericType(argument.type), classNameOfType(argument.type),
+					PurityWalker.isIterableType(argument.type), PurityWalker.isArrayType(argument.type),
+					(switch (argument.type) {
+						case StringType: true;
+						default: false;
+					}),
+						PurityWalker.isStringArrayType(argument.type), PurityWalker.isMapType(argument.type));
+			}
+			if (!walker.body(fn.body))
 				return null;
-			walker.declare(argument.name, PurityWalker.isNumericType(argument.type), classNameOfType(argument.type),
-				PurityWalker.isIterableType(argument.type), PurityWalker.isArrayType(argument.type),
-				(switch (argument.type) {
-					case StringType: true;
-					default: false;
-				}),
-					PurityWalker.isStringArrayType(argument.type), PurityWalker.isMapType(argument.type));
-		}
-		if (!walker.body(fn.body))
-			return null;
-		var result = walker.dependencies;
-		// Which methods override this one: every class's base and the methods of this name.
-		if (!fn.isStatic) {
-			note(FactAspect.Kind, DeclarationFacts.KIND_CLASSES);
-			note(FactAspect.Kind, DeclarationFacts.overridesOf(compiler.core.QualifiedName.last(name)));
-		}
-		var family = overrideFamilies.get(name);
-		if (family != null)
-			for (overrideKey in family)
-				result.set(overrideKey, true);
-		return result;
+			var result = walker.keptDependencies();
+			// Which methods override this one: every class's base and the methods of this name.
+			if (!fn.isStatic) {
+				note(FactAspect.Kind, DeclarationFacts.KIND_CLASSES);
+				note(FactAspect.Kind, DeclarationFacts.overridesOf(compiler.core.QualifiedName.last(name)));
+			}
+			var family = overrideFamilies.get(name);
+			if (family != null)
+				for (overrideKey in family)
+					result.set(overrideKey, true);
+			return result;
+		});
 	}
+
+	/** Drops the tables the calling thread's walks reuse, for a host between builds. */
+	public static function releaseThreadScratch():Void
+		PurityWalkTables.release();
 
 	/** Stable synthetic fact for construction, including unsupported types which cannot have a positive fact. */
 	public static function constructorFact(name:String):String return FRESH_CONSTRUCTOR + name;
@@ -706,28 +713,29 @@ class PurityInference {
 	}
 
 	function constructorDependencies(fn:Null<AstFunction>, owner:String, declaration:AstClass):Null<Map<String, Bool>> {
-		var walker = new PurityWalker(this, owner + ".new");
-		walker.freshReceiver = owner;
-		walker.declare("this");
-		if (fn != null) for (argument in fn.arguments) {
-			if (argument.defaultValue != null && !walker.value(argument.defaultValue)) return null;
-			walker.declare(argument.name, PurityWalker.isNumericType(argument.type), classNameOfType(argument.type),
-				PurityWalker.isIterableType(argument.type), PurityWalker.isArrayType(argument.type),
-				(switch (argument.type) {
-					case StringType: true;
-					default: false;
-				}),
-					PurityWalker.isStringArrayType(argument.type), PurityWalker.isMapType(argument.type));
-		}
-		for (field in declaration.fields) {
-			if (field.initializer != null)
-				note(FactAspect.Initializer, owner + "." + field.name);
-			// A non-inline static initializer can publish state on first class use; its scheduling is
-			// outside this fresh receiver proof.
-			if (field.isStatic && !field.isInline && field.initializer != null) return null;
-			if (field.initializer != null && !walker.value(field.initializer)) return null;
-		}
-		return fn == null || walker.body(fn.body) ? walker.dependencies : null;
+		return PurityWalker.walk(this, owner + ".new", walker -> {
+			walker.freshReceiver = owner;
+			walker.declare("this");
+			if (fn != null) for (argument in fn.arguments) {
+				if (argument.defaultValue != null && !walker.value(argument.defaultValue)) return null;
+				walker.declare(argument.name, PurityWalker.isNumericType(argument.type), classNameOfType(argument.type),
+					PurityWalker.isIterableType(argument.type), PurityWalker.isArrayType(argument.type),
+					(switch (argument.type) {
+						case StringType: true;
+						default: false;
+					}),
+						PurityWalker.isStringArrayType(argument.type), PurityWalker.isMapType(argument.type));
+			}
+			for (field in declaration.fields) {
+				if (field.initializer != null)
+					note(FactAspect.Initializer, owner + "." + field.name);
+				// A non-inline static initializer can publish state on first class use; its scheduling is
+				// outside this fresh receiver proof.
+				if (field.isStatic && !field.isInline && field.initializer != null) return null;
+				if (field.initializer != null && !walker.value(field.initializer)) return null;
+			}
+			return fn == null || walker.body(fn.body) ? walker.keptDependencies() : null;
+		});
 	}
 
 	/** The known concrete class of a declared type, when it names a class this program declares -
@@ -853,15 +861,104 @@ private typedef LocalFact = {
 	final map:Bool;
 }
 
+/** What a walk found the body stores to: the fields by name, and whether it stores to an element of an array or a map. */
+private class BodyStores {
+	public final fields = new SymbolMap<Bool>();
+	public var indexed = false;
+
+	public function new() {}
+
+	public function names():Array<String>
+		return [for (field in fields.keys()) field.name()];
+}
+
+/**
+ * The tables a walk of one body fills (`PurityWalker.walk`). Each thread keeps one between walks, emptied after each, so it holds
+ * nothing of the last body; `release` drops it.
+ */
+private class PurityWalkTables {
+	/** Entries past which a table is dropped after a walk rather than kept. */
+	static inline final KEPT_ENTRIES = 1024;
+
+	/** Scopes past which those of a deeply nested body are dropped. */
+	static inline final KEPT_SCOPES = 64;
+
+	@:processWide("per-thread tables of the purity walks, which run on the typing workers")
+	static final threadTables = new sys.thread.Tls<Null<PurityWalkTables>>();
+
+	/** Whether a walk is using the tables: one started meanwhile makes its own. */
+	var taken = false;
+
+	public var dependencies:Map<String, Bool> = [];
+	public final privateMaps = new SymbolMap<Bool>();
+	public final stores = new BodyStores();
+
+	/** The locals of each open scope, outermost first: the first `depth`; the others are empty, for scopes to come. */
+	final scopes:Array<SymbolMap<LocalFact>> = [];
+
+	public var depth(default, null) = 0;
+
+	function new() {}
+
+	/** The calling thread's tables, or new ones while another walk of it has them. */
+	public static function take():PurityWalkTables {
+		var tables = threadTables.value;
+		if (tables == null) {
+			tables = new PurityWalkTables();
+			threadTables.value = tables;
+		} else if (tables.taken)
+			tables = new PurityWalkTables();
+		tables.taken = true;
+		return tables;
+	}
+
+	/** Empties the tables for the next walk. One a throw ended keeps them taken, and they are not used again. */
+	public function giveBack():Void {
+		while (depth > 0)
+			leave();
+		if (scopes.length > KEPT_SCOPES)
+			scopes.truncate(KEPT_SCOPES);
+		if (Maps.size(dependencies) > KEPT_ENTRIES)
+			dependencies = [];
+		else
+			dependencies.clear();
+		privateMaps.clear();
+		stores.fields.clear();
+		stores.indexed = false;
+		taken = false;
+	}
+
+	public static function release():Void
+		threadTables.value = null;
+
+	/** The locals of open scope `index`. */
+	public inline function at(index:Int):SymbolMap<LocalFact>
+		return scopes[index];
+
+	public function enter():Void {
+		if (depth == scopes.length)
+			scopes.push(new SymbolMap());
+		depth++;
+	}
+
+	public function leave():Void {
+		var scope = scopes[--depth];
+		if (!scope.isEmpty())
+			scope.clear();
+	}
+}
+
 /** Walks one body with lexical locals, collecting callees and rejecting direct effects. */
 private class PurityWalker {
-	public final dependencies:Map<String, Bool> = [];
+	final tables:PurityWalkTables;
+
+	public final dependencies:Map<String, Bool>;
 
 	/** Outer locals that are maps nothing else can reach: operating on one changes no state anyone else can see. */
-	public final privateMaps = new SymbolMap<Bool>();
+	public final privateMaps:SymbolMap<Bool>;
 
 	/** When set, element and plain field stores are recorded here instead of rejected (see `localBodyStores`). */
-	public var stores:Null<{fields:SymbolMap<Bool>, indexed:Bool}> = null;
+	public var stores:Null<BodyStores> = null;
 
 	/** When analyzing a setter (`setterStores`): its class and property, whose bare field stores it records. */
 	public var setterOf:Null<{owner:String, property:String}> = null;
@@ -871,16 +968,43 @@ private class PurityWalker {
 
 	final inference:PurityInference;
 	final functionName:String;
-
-	/** Local name to what is known about it; see `LocalFact`. */
-	final scopes:Array<SymbolMap<LocalFact>> = [new SymbolMap()];
 	final ownerName:Null<String>;
 
-	public function new(inference:PurityInference, functionName:String) {
+	function new(inference:PurityInference, functionName:String, tables:PurityWalkTables) {
 		this.inference = inference;
 		this.functionName = functionName;
 		this.ownerName = compiler.core.QualifiedName.parent(functionName);
+		this.tables = tables;
+		dependencies = tables.dependencies;
+		privateMaps = tables.privateMaps;
+		tables.enter();
 	}
+
+	/**
+	 * What `find` finds of the function `functionName` with a walker, which is over when it returns: nothing it gives may be the
+	 * walker's own tables.
+	 */
+	public static function walk<T>(inference:PurityInference, functionName:String,
+			find:(walker:PurityWalker) -> Null<T>):Null<T> {
+		var tables = PurityWalkTables.take(),
+			found = find(new PurityWalker(inference, functionName, tables));
+		tables.giveBack();
+		return found;
+	}
+
+	/** Records stores from here on, and returns where. */
+	public function recordStores():BodyStores {
+		stores = tables.stores;
+		return tables.stores;
+	}
+
+	/** The names the body depends on. */
+	public function dependencyNames():Array<String>
+		return [for (key in dependencies.keys()) key];
+
+	/** The names the body depends on, for the caller to keep. */
+	public function keptDependencies():Map<String, Bool>
+		return dependencies.copy();
 
 	/** Index of the sole `.` in `name` when `name` has exactly two non-empty segments, else `-1`. */
 	static inline function singleDot(name:String):Int {
@@ -891,39 +1015,45 @@ private class PurityWalker {
 	public function declare(name:String, numeric:Bool = false, ?className:String, iterable:Bool = false,
 			array:Bool = false, string:Bool = false,
 			stringArray:Bool = false, map:Bool = false):Void
-		scopes[scopes.length - 1].set(SymbolTable.intern(name), {
-			numeric: numeric,
-			className: className,
-			iterable: iterable,
-			array: array,
-			string: string,
-			stringArray: stringArray,
-			map: map
-		});
+		tables.at(tables.depth - 1).set(SymbolTable.intern(name),
+			className == null ? UNNAMED_FACTS[
+				(numeric ? NUMERIC : 0) | (iterable ? ITERABLE : 0) | (array ? ARRAY : 0) | (string ? STRING : 0)
+					| (stringArray ? STRING_ARRAY : 0) | (map ? MAP : 0)
+			] : {
+				numeric: numeric,
+				className: className,
+				iterable: iterable,
+				array: array,
+				string: string,
+				stringArray: stringArray,
+				map: map
+			});
 
-	/**
-	 * Declares a local of an enclosing body, known only as an array or a map or neither. A body is walked with every visible
-	 * outer local declared, so these share their facts, which are never changed.
-	 */
+	/** Declares a local of an enclosing body, known only as an array or a map or neither. */
 	public function declareOuter(name:String, array:Bool, map:Bool):Void
-		scopes[scopes.length - 1].set(SymbolTable.intern(name),
-			array ? (map ? OUTER_ARRAY_MAP : OUTER_ARRAY) : map ? OUTER_MAP : OUTER);
+		tables.at(tables.depth - 1).set(SymbolTable.intern(name),
+			UNNAMED_FACTS[(array ? ARRAY : 0) | (map ? MAP : 0)]);
 
-	static final OUTER:LocalFact = outerFact(false, false);
-	static final OUTER_ARRAY:LocalFact = outerFact(true, false);
-	static final OUTER_MAP:LocalFact = outerFact(false, true);
-	static final OUTER_ARRAY_MAP:LocalFact = outerFact(true, true);
+	static inline final NUMERIC = 1;
+	static inline final ITERABLE = 2;
+	static inline final ARRAY = 4;
+	static inline final STRING = 8;
+	static inline final STRING_ARRAY = 16;
+	static inline final MAP = 32;
 
-	static function outerFact(array:Bool, map:Bool):LocalFact
-		return {
-			numeric: false,
-			className: null,
-			iterable: false,
-			array: array,
-			string: false,
-			stringArray: false,
-			map: map
-		};
+	/** The facts of locals of no known class, by the flags above: most are, and share these, which are never changed. */
+	static final UNNAMED_FACTS:haxe.ds.ReadOnlyArray<LocalFact> = [
+		for (flags in 0...64)
+			{
+				numeric: flags & NUMERIC != 0,
+				className: null,
+				iterable: flags & ITERABLE != 0,
+				array: flags & ARRAY != 0,
+				string: flags & STRING != 0,
+				stringArray: flags & STRING_ARRAY != 0,
+				map: flags & MAP != 0
+			}
+	];
 
 	public static function isNumericType(type:Null<AstType>):Bool
 		return switch type {
@@ -957,10 +1087,10 @@ private class PurityWalker {
 		var id = SymbolTable.known(name);
 		if (id.isNone())
 			return null;
-		var index = scopes.length;
+		var index = tables.depth;
 		while (index > 0) {
 			index--;
-			var found = scopes[index].get(id);
+			var found = tables.at(index).get(id);
 			if (found != null)
 				return found;
 		}
@@ -1017,16 +1147,16 @@ private class PurityWalker {
 		var id = SymbolTable.known(name);
 		if (id.isNone())
 			return false;
-		for (scope in scopes)
-			if (scope.exists(id))
+		for (index in 0...tables.depth)
+			if (tables.at(index).exists(id))
 				return true;
 		return false;
 	}
 
 	function scoped(action:() -> Bool):Bool {
-		scopes.push(new SymbolMap());
+		tables.enter();
 		var result = action();
-		scopes.pop();
+		tables.leave();
 		return result;
 	}
 
@@ -1618,10 +1748,10 @@ private class PurityWalker {
 		var id = SymbolTable.known(name);
 		if (id.isNone() || !privateMaps.exists(id))
 			return false;
-		var index = scopes.length;
+		var index = tables.depth;
 		while (index > 0) {
 			index--;
-			if (scopes[index].exists(id))
+			if (tables.at(index).exists(id))
 				return index == 0;
 		}
 		return false;
@@ -1721,14 +1851,14 @@ private class PurityWalker {
 		return columnarStatements(b, b.rootStart, b.rootCount);
 
 	public function columnarStatements(b:AstBody, start:Int, count:Int):Bool {
-		scopes.push(new SymbolMap());
+		tables.enter();
 		var ok = true;
 		for (i in 0...count)
 			if (!columnarStatement(b, b.poolAt(start + i))) {
 				ok = false;
 				break;
 			}
-		scopes.pop();
+		tables.leave();
 		return ok;
 	}
 
@@ -1854,10 +1984,10 @@ private class PurityWalker {
 					if (catchTable != null)
 						for (i in 0...cCount) {
 							var c = catchTable[cStart + i];
-							scopes.push(new SymbolMap());
+							tables.enter();
 							declare(b.strings[c.name]);
 							var ok = columnarStatements(b, c.stmtsStart, c.stmtsCount);
-							scopes.pop();
+							tables.leave();
 							if (!ok)
 								return false;
 						}
@@ -1883,12 +2013,12 @@ private class PurityWalker {
 				var meta = b.stmtArg1At(id);
 				var keyName = b.strings[b.poolAt(meta)];
 				var valNameId = b.poolAt(meta + 1);
-				scopes.push(new SymbolMap());
+				tables.enter();
 				declare(keyName, true);
 				if (valNameId >= 0)
 					declare(b.strings[valNameId]);
 				var ok = columnarStatements(b, b.poolAt(meta + 4), b.poolAt(meta + 5));
-				scopes.pop();
+				tables.leave();
 				ok;
 			case SSwitch:
 				dependencies.set(PurityInference.COMPARISON_OPERATORS, true);
@@ -1903,11 +2033,11 @@ private class PurityWalker {
 				if (caseTable != null)
 					for (i in 0...cCount) {
 						var sc = caseTable[cStart + i];
-						scopes.push(new SymbolMap());
+						tables.enter();
 						bindCasePatternsCol(b, sc.patternsStart, sc.patternsCount);
 						var ok = (sc.guardExpr == AstExprId.NONE || columnarExpression(b, sc.guardExpr))
 							&& columnarStatements(b, sc.stmtsStart, sc.stmtsCount);
-						scopes.pop();
+						tables.leave();
 						if (!ok)
 							return false;
 					}
@@ -2004,7 +2134,7 @@ private class PurityWalker {
 			case KAssignmentValue:
 				columnarStatement(b, b.exprArg0At(id));
 			case KBlockExpression:
-				scopes.push(new SymbolMap());
+				tables.enter();
 				var ok = true;
 				var start = b.exprArg0At(id), count = b.exprArg1At(id);
 				for (i in 0...count)
@@ -2014,7 +2144,7 @@ private class PurityWalker {
 					}
 				if (ok)
 					ok = columnarExpression(b, b.exprAuxAt(id));
-				scopes.pop();
+				tables.leave();
 				ok;
 			case KSwitchExpression:
 				dependencies.set(PurityInference.COMPARISON_OPERATORS, true);
@@ -2031,11 +2161,11 @@ private class PurityWalker {
 					if (caseTable != null)
 						for (i in 0...cCount) {
 							var sc = caseTable[cStart + i];
-							scopes.push(new SymbolMap());
+							tables.enter();
 							bindCasePatternsCol(b, sc.patternsStart, sc.patternsCount);
 							var ok = (sc.guardExpr == AstExprId.NONE || columnarExpression(b, sc.guardExpr))
 								&& columnarExpression(b, sc.resultExpr);
-							scopes.pop();
+							tables.leave();
 							if (!ok)
 								return false;
 						}
@@ -2065,13 +2195,13 @@ private class PurityWalker {
 				var keyName = b.strings[b.poolAt(meta)];
 				var valNameId = b.poolAt(meta + 1);
 				var filterId:AstExprId = b.poolAt(meta + 2);
-				scopes.push(new SymbolMap());
+				tables.enter();
 				declare(keyName);
 				if (valNameId >= 0)
 					declare(b.strings[valNameId]);
 				var ok = (filterId == AstExprId.NONE || columnarExpression(b, filterId))
 					&& columnarExpression(b, b.exprArg1At(id));
-				scopes.pop();
+				tables.leave();
 				ok;
 			case KCall:
 				var name = b.strings[b.exprArg0At(id)];

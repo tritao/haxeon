@@ -460,33 +460,49 @@ class Scope {
 		return false;
 	}
 
-	/** The visible bindings, the innermost of each name, innermost first. */
-	public function visibleBindings():Array<LocalBinding> {
-		var values = visibleValues(),
-			result:Array<LocalBinding> = [],
-			index = values.length;
+	/** The visible bindings, the innermost of each name, innermost first, of those whose declaration `wanted` accepts. */
+	public function visibleBindings(wanted:(declaration:Int) -> Bool):Array<LocalBinding> {
+		var scratch = ScopeScratch.worker(), result:Array<LocalBinding> = [];
+		eachInnermost(scratch, value -> {
+			if (wanted(value.declaration))
+				result.push(value);
+		});
+		return result;
+	}
+
+	/** Gives `visit` the innermost visible binding of each name, innermost first. */
+	inline function eachInnermost(scratch:ScopeScratch, visit:(value:LocalBinding) -> Void):Void {
+		var values = fillVisible(scratch), seen = scratch.names, index = values.length;
 		if (index <= 8) {
 			while (index > 0) {
-				var value = values[--index], duplicate = false;
-				for (existing in result)
-					if (existing.source == value.source) {
-						duplicate = true;
+				var value = values[--index], shadowed = false;
+				for (nearer in index + 1...values.length)
+					if (values[nearer].source == value.source) {
+						shadowed = true;
 						break;
 					}
-				if (!duplicate)
-					result.push(value);
+				if (!shadowed)
+					visit(value);
 			}
-			return result;
+		} else {
+			while (index > 0) {
+				var value = values[--index];
+				if (!seen.exists(value.source)) {
+					seen.set(value.source, true);
+					visit(value);
+				}
+			}
+			seen.clear();
 		}
-		var seen:Map<String, Bool> = [];
-		while (index > 0) {
-			var value = values[--index];
-			if (seen.exists(value.source))
-				continue;
-			seen.set(value.source, true);
-			result.push(value);
-		}
-		return result;
+		values.truncate(0);
+	}
+
+	/** Every visible value, outermost scope first, in `scratch.visible`, for the caller to empty. */
+	function fillVisible(scratch:ScopeScratch):Array<LocalBinding> {
+		var values = scratch.visible;
+		values.truncate(0);
+		addVisibleValues(values);
+		return values;
 	}
 
 	/** The bindings and capture state at the declaration of a deferred closure variant. */
@@ -707,7 +723,8 @@ class Scope {
 		}
 		var assignedLocals:Null<Array<TypedLocal>> = null,
 			assignedSeen:Null<Map<TypedLocal, Bool>> = null,
-			factKeys:Null<Map<FlowPlace, Bool>> = null,
+			factKeys = ScopeScratch.worker().joined,
+			mergesFacts = false,
 			forgotWholesale = false;
 		for (path in paths) {
 			var current:Null<Scope> = path;
@@ -721,8 +738,7 @@ class Scope {
 					assignedSeen = ownAssignments.collectInto(assignedLocals, assignedSeen);
 				}
 				if (!current.facts.recordsNothing()) {
-					if (factKeys == null)
-						factKeys = [];
+					mergesFacts = true;
 					if (current.facts.collectOwnKeys(factKeys))
 						forgotWholesale = true;
 				}
@@ -742,7 +758,7 @@ class Scope {
 				if (allAssigned)
 					ownAssigned().set(local, true);
 			}
-		if (factKeys == null)
+		if (!mergesFacts)
 			return;
 		if (forgotWholesale)
 			for (key in facts.keys())
@@ -768,6 +784,7 @@ class Scope {
 			}
 			facts.refine(key, merged, false, views);
 		}
+		factKeys.clear();
 	}
 
 	/** An expression fact holds after a join when every path holds the same one; otherwise it is forgotten. */
@@ -977,57 +994,30 @@ class Scope {
 
 	/** Every visible local's name with its declaration; where a name is declared more than once, the innermost wins. */
 	public function visibleDeclarations():Map<String, Int> {
-		var result:Map<String, Int> = [];
-		for (value in visibleValues())
+		var result:Map<String, Int> = [], values = fillVisible(ScopeScratch.worker());
+		for (value in values)
 			result.set(value.source, value.declaration);
+		values.truncate(0);
 		return result;
 	}
 
 	/** Source names of every local visible here, including `this`. */
-	public function visibleLocalNames():Array<String>
-		return [for (value in visibleValues()) value.source];
+	public function visibleLocalNames():Array<String> {
+		var values = fillVisible(ScopeScratch.worker()),
+			result = [for (value in values) value.source];
+		values.truncate(0);
+		return result;
+	}
 
-	/** What a loop entered here needs of the visible locals (`LoopFlow.enter`), from one walk of them. */
+	/** What a loop entered here needs of the visible locals (`LoopFlow.enter`), until `doneWith`. */
 	public function loopLocals():LoopLocals {
-		var values = visibleValues(),
-			result:LoopLocals = {
-				innermost: [],
-				names: [for (value in values) value.source],
-				privateMaps: [],
-				arrays: [],
-				primitiveMaps: []
-			};
-		for (value in values)
+		var scratch = ScopeScratch.worker(), result = scratch.takeLoop();
+		for (value in fillVisible(scratch)) {
+			result.names.push(value.source);
 			if (isPrivateMap(value))
 				result.privateMaps.push(value.source);
-		var index = values.length;
-		if (index <= 8) {
-			while (index > 0) {
-				var value = values[--index], duplicate = false;
-				for (existing in result.innermost)
-					if (existing.source == value.source) {
-						duplicate = true;
-						break;
-					}
-				if (duplicate)
-					continue;
-				result.innermost.push(value);
-				switch declaredTypeOf(value) {
-					case TArray(_):
-						result.arrays.push(value.source);
-					case TMap(TString, _), TMap(TInt, _):
-						result.primitiveMaps.push(value.source);
-					default:
-				}
-			}
-			return result;
 		}
-		var seen:Map<String, Bool> = [];
-		while (index > 0) {
-			var value = values[--index];
-			if (seen.exists(value.source))
-				continue;
-			seen.set(value.source, true);
+		eachInnermost(scratch, value -> {
 			result.innermost.push(value);
 			switch declaredTypeOf(value) {
 				case TArray(_):
@@ -1036,9 +1026,13 @@ class Scope {
 					result.primitiveMaps.push(value.source);
 				default:
 			}
-		}
+		});
 		return result;
 	}
+
+	/** Ends the use of what `loopLocals` gave, whose arrays the next loop's fill. */
+	public static function doneWith(locals:LoopLocals):Void
+		ScopeScratch.worker().giveBack(locals);
 
 	/** Every visible value, outermost scope first. */
 	public function visibleValues():Array<LocalBinding> {

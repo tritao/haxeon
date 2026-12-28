@@ -314,8 +314,9 @@ class FlowFacts {
 
 	/** Every place a fact visible from this branch names, its parent's included. */
 	public function keys():Array<FlowPlace> {
-		var result:Array<FlowPlace> = [], seen:Map<FlowPlace, Bool> = [];
+		var result:Array<FlowPlace> = [], seen = ScopeScratch.worker().places;
 		collectKeys(result, seen);
+		seen.clear();
 		return result;
 	}
 

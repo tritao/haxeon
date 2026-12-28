@@ -28,6 +28,8 @@ import compiler.modules.CodeIdentityTable;
 import compiler.query.QueryStore.SegmentChecksum;
 import compiler.query.QueryStore.StoreUnreadable;
 import compiler.query.QueryStore.StoredQueries;
+import compiler.types.analysis.PurityInference;
+import compiler.types.analysis.ScopeScratch;
 import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.Path;
@@ -107,6 +109,8 @@ class CompilerSession {
 		IrBodyBuilder.releaseThreadScratch();
 		IrBuilderScratch.releaseThreadScratch();
 		IrDevirtualization.releaseThreadScratch();
+		PurityInference.releaseThreadScratch();
+		ScopeScratch.release();
 	}
 
 	@:allow(compiler.driver.SessionMemoryReport)

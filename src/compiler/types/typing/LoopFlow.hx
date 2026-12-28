@@ -67,6 +67,7 @@ class LoopFlow {
 				}
 		var stores = session.bodyStores(statements, locals, session.currentContext.lexicalOwner, privateMaps, arrays,
 			maps);
+		Scope.doneWith(visible);
 		if (stores == null)
 			session.invalidateUnknownCall(scope);
 		else {
@@ -114,6 +115,7 @@ class LoopFlow {
 				}
 		var stores = session.bodyStoresColumnar(body, start, count, extraExprId, locals,
 			session.currentContext.lexicalOwner, privateMaps, arrays, maps);
+		Scope.doneWith(visible);
 		if (stores == null)
 			session.invalidateUnknownCall(scope);
 		else {
