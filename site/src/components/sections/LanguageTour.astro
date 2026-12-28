@@ -136,7 +136,7 @@ server.serve<Greeter>(new Hello());
 client.of<Greeter>().greet({name: "Ada"}).onComplete(outcome -> switch outcome {
 	case Success(Ok(answer)): println(answer.text);
 	case Success(Err(error)): println('Call failed: \${error.code()}');
-	case Cancelled | Stopped:
+	case Failed(_) | Cancelled | Stopped:
 });
 
 server.poll();
