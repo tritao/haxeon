@@ -230,7 +230,7 @@ class HlLower {
 	/** The runtime natives that are closure receiver queries (`IrScalarClosures.RECEIVER_QUERY`), by name symbol id. */
 	final receiverQueries:Map<Int, Bool>;
 
-	/** Runtime natives inlined directly in `lowerCall` (`__string_utf8_length`, `__string_byte_at`), by name symbol id. */
+	/** Runtime natives inlined directly in `lowerCall` (`__string_utf8_length`, `__string_byte_at`, `__bytes_held`), by name symbol id. */
 	final inlineRuntimeNatives:Map<Int, String>;
 
 	/**
@@ -736,6 +736,7 @@ class HlLower {
 			if (native.library == "haxeon_runtime"
 				&& ((native.symbol == "__string_utf8_length" && native.arguments.length == 1)
 				|| (native.symbol == "__string_byte_at" && native.arguments.length == 2)
+				|| (native.symbol == "__bytes_held" && native.arguments.length == 2)
 				|| (native.symbol == "__array_get_any" && native.arguments.length == 2)
 				|| (!trustCache && native.symbol == "__reflect_field" && native.arguments.length == 2)))
 				inlineRuntimeNatives.set(IrSymbol.of(native.name).id, native.symbol);
@@ -4156,6 +4157,22 @@ class HlLower {
 						instructions.emit(HlOp.FieldGet, bytes, header,
 							compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTES_FIELD);
 						instructions.emit(HlOp.GetI8, result, bytes, index);
+						instructions.emit(HlOp.Label, done);
+					case "__bytes_held":
+						// Matches `native/runtime/bytes.c`: the data while the bytes are at least `end` long, else null.
+						var bytes = requireRegister(body.operand(row, 0), registers),
+							end = requireRegister(body.operand(row, 1), registers),
+							result = defineRegister(output, registers, registerTypes),
+							header = temporaryRegisterType(internRuntimeHeader(BytesHeader), registerTypes),
+							length = temporaryRegister(IrType.I32, registerTypes),
+							done = freshLabel();
+						instructions.emit(HlOp.LoadNull, result);
+						if (!nonNull.has(row))
+							instructions.emit(HlOp.JumpNull, bytes, done);
+						instructions.emit(HlOp.UnsafeCast, header, bytes);
+						instructions.emit(HlOp.FieldGet, length, header, 1);
+						instructions.emit(HlOp.JumpSignedLess, length, end, done);
+						instructions.emit(HlOp.FieldGet, result, header, 0);
 						instructions.emit(HlOp.Label, done);
 					case "__array_get_any":
 						// Fast path: when `array->at == &hlt_dyn` (a native `Array<Dynamic>`), read directly via OGetArray.

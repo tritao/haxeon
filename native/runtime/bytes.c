@@ -130,6 +130,15 @@ HL_PRIM int HL_NAME(__bytes_length)( hx_bytes *bytes ) { return bytes == NULL ? 
 DEFINE_PRIM(_I32,__bytes_length,_ABSTRACT(hx_bytes));
 HL_PRIM vbyte *HL_NAME(__bytes_get_data)( hx_bytes *bytes ) { return bytes == NULL ? NULL : bytes->data; }
 DEFINE_PRIM(_BYTES,__bytes_get_data,_ABSTRACT(hx_bytes));
+/*
+ * The memory of `bytes` while it still has its first `end` bytes, else NULL: an arena's chunk is empty once given back
+ * (`__arena_release`). It asks each time, where the compiler takes `__bytes_length` of one Bytes to stay as it is.
+ * Only for memory outside the collector's heap, which no compaction moves.
+ */
+HL_PRIM vbyte *HL_NAME(__bytes_held)( hx_bytes *bytes, int end ) {
+	return bytes == NULL || end > bytes->length ? NULL : bytes->data;
+}
+DEFINE_PRIM(_BYTES,__bytes_held,_ABSTRACT(hx_bytes) _I32);
 /* Whether `length` bytes at `position` are inside `bytes`, which Haxe's accessors read or write. */
 static bool hx_bytes_in_range( hx_bytes *bytes, int position, int length ) {
 	if( bytes == NULL ) hl_null_access();

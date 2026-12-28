@@ -1917,6 +1917,15 @@ class CFunctionLower {
 					index = v(body.operand(row, 1));
 				line('{ vstring *s$id = (vstring*)$value; int i$id = $index; ${out}(HLC_LIKELY(s$id && (unsigned)i$id < (unsigned)s$id->byte_length) ? (int)((const vbyte*)s$id->bytes)[i$id] : 0); }');
 				return true;
+			case "__bytes_held":
+				// What `hx_bytes` starts with (native/runtime/runtime.h).
+				if (out == "")
+					return true;
+				var id = temporaries++,
+					value = valueOrNull(body.operand(row, 0)),
+					end = v(body.operand(row, 1));
+				line('{ struct { void *header; vbyte *data; int length; } *b$id = (void*)$value; ${out}(HLC_LIKELY(b$id && $end <= b$id->length) ? b$id->data : NULL); }');
+				return true;
 			case "__string_bytes":
 				if (out == "")
 					return true;

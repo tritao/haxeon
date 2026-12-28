@@ -1,6 +1,6 @@
 # Arena adoption in the compiler
 
-Status: phase 1 done (2026-12-28). `portable.Arena` holds the scratch of four IR passes. A self-compile allocates 78 MiB (2.0%) less at one
+Status: phase 1 done (2026-12-28), and what it left: C text, the typer's scratch and a cheaper view ([below](#c-text-the-typers-scratch-and-a-cheaper-view)). `portable.Arena` holds the scratch of four IR passes. A self-compile allocates 78 MiB (2.0%) less at one
 thread and 80 MiB (1.9%) less at eight. Wall time and peak memory did not change measurably; on the C target the peak is about 1% higher.
 
 The arena is `std.memory.Arena` ([reference](../reference/ARENAS.md)), a bump allocator whose views are structs. Before this the compiler
@@ -122,6 +122,69 @@ The input is the compiler's sources at that commit. The output has the same SHA-
 server's requests (`ProcessMemory.betweenRequests`), as a Wasm backend edits bodies after that phase. A pool worker's end with its thread, which
 every phase's end stops. One spare in each of the large classes instead of four would hold 2 MiB a thread and saved 78 MiB instead of 94; the peak was the same.
 
+## C text, the typer's scratch and a cheaper view
+
+Done 2026-12-28, after `1c39361695`. Input: the compiler's sources at that commit, a release build. Each figure is the median of three runs at 8
+threads and the range of two at 1. The machine was shared (load 15 to 22), so wall time and CPU are only good for seeing a large change.
+
+| Self-compile | Threads | Allocated before | After | Peak resident before | After |
+|---|---:|---:|---:|---:|---:|
+| `--target=hlc` | 1 | 8,502 MiB | 4,176 MiB (-51%) | 1,605 to 1,610 MiB | 960 to 965 MiB (-40%) |
+| `--target=hlc` | 8 | 8,780 MiB | 4,475 MiB (-49%) | 1,694 MiB | 1,034 MiB (-39%) |
+| `--target=hl` | 1 | 3,778 MiB | 3,687 MiB (-2.4%) | 778 to 780 MiB | 770 to 771 MiB |
+| `--target=hl` | 8 | 4,094 MiB | 3,999 MiB (-2.3%) | 785 MiB | 791 MiB |
+
+| Wall, seconds | Before | After |
+|---|---|---|
+| `hlc`, 1 thread | 20.7, 22.2 | 21.6, 25.4 |
+| `hlc`, 8 threads | 8.3, 8.8, 9.7 | 7.9, 8.1, 11.0 |
+| `hl`, 1 thread | 23.4, 25.9 | 16.2, 24.9 |
+| `hl`, 8 threads | 6.5, 6.9, 12.8 | 6.9, 7.2, 9.7 |
+
+No wall time change can be claimed from these. CPU of the C build at 8 threads went from 30.5 to 27.6 s (medians). The output is the same byte for
+byte: all 1,102 `.c` and `.h` files and `natives.txt`, and the `.hl`, before and after and at 1 and 8 threads.
+
+### C text
+
+Each thread that lowers writes into buffers of its own (`CText`), which it empties for the next function and file. A file goes to disk from its
+buffer (`HlcFile.of`, `HlcDirectory`), so a compile that keeps no session holds no C text once it is written; this is where the peak went. A buffer
+past 1 MiB is dropped after its file. A session still keeps its files' bytes, for the next build. If a one-shot compile fails while emitting, some
+of its files are already written; the next one that succeeds makes the directory whole.
+
+### The typer's scratch
+
+This gave 92 MiB, not the 200 to 300 its sites add up to. What is reused is what no one can keep:
+
+- `PurityWalker`'s scopes, dependencies and stores (`PurityWalkTables`), and one shared fact for each kind of local of no known class.
+- `ScopeScratch`: the visible locals, the names and places seen, the keys of a join, and what a loop's entry asks for.
+
+Each thread has one of each. They are emptied after every use, so nothing passes from one function to the next, and a server's main thread drops
+them between builds (`CompilerSession.betweenBuilds`), as its workers end. The server's live memory was not measured. `Scope` and `FlowFacts`
+themselves, their maps and their bindings are not reused: a deferred closure keeps its scope (`LocalFunction.declaredIn`), so when one is free is not known.
+
+### A cheaper view
+
+`ArenaSlice.get` and `set` checked the index, then the value's range in the chunk, and then the runtime's accessor checked again. Now they check the index, and
+once that the chunk still reaches the slice's end (`__bytes_held`); the value is then a plain load or store. The second test cannot go:
+`trim` and `dispose` leave a chunk empty, and it may be filled again with a smaller one. It does not depend on the index.
+
+It also closes a hole. The optimizer takes `__bytes_length` of one `Bytes` to never change, so in a release build a read, a `dispose()` in another function and
+a second read gave 0 instead of throwing. The runtime's own check kept it inside memory. `__bytes_held` is asked at every access, and
+`std-memory-arena` tests this. **Still open:** `asView()` and a mapped file's view read through `Bytes`, and may give 0 there in the same way.
+
+65,536 elements, 2,000 rounds, pinned to one CPU, median of five, ns for each element:
+
+| Loop | AOT before | AOT after | JIT before | JIT after |
+|---|---:|---:|---:|---:|
+| `set` each `Int` | 0.50 | 0.43 | 3.08 | 1.74 |
+| `get` each `Int` | 0.39 | 0.40 | 4.75 | 2.38 |
+| `get` and `set` each `Int` | 0.50 | 0.40 | 6.30 | 4.06 |
+| `get` a struct of two `Float` | 0.79 | 0.45 | 6.30 | 2.58 |
+| `get` the `Int` the last one names | 3.23 | 3.45 | 5.40 | 3.67 |
+| `Array<Int>`, each | 0.20 | 0.20 | 0.40 | 0.40 |
+
+Dependent reads ahead of time are 7% slower. On the JIT, where the compiler runs, a view still costs several times an array's read, so the advice below stands.
+
 ## What did not pay
 
 ### Checked views in a hot loop
@@ -138,15 +201,14 @@ inner loop as an array. Measure CPU time as well as bytes.
 
 `CModule.withDeclarations` adds a file's whole text to a growing buffer and then copies it out. Joining the two strings instead, together with the
 changes above, took a self-compile to C from 8,822 to 8,286 MiB allocated on one thread (-6.1%). But it raised the peak by a further 90 MiB on one
-thread and 42 MiB on eight, and saved no measurable time. It was taken back too: fewer bytes allocated is not a gain by itself.
+thread and 42 MiB on eight, and saved no measurable time. It was taken back too: fewer bytes allocated is not a gain by itself. Writing each
+file out as it is made, which came later, removed both.
 
 ## Next
 
-1. **Unused fields.** `IrNonNullScratch` (`IrPassScratch.hx`, also out of scope) still declares the tables that moved: `nulls`, `testValue`,
-   `testOnTrue`, `incoming`, `outgoing`, `pending`, `rank`, `blockProvenStart`, `blockProvenCount`.
-2. **C text.** `CFunctionLower.line` and its callers make a string for every C line and then copy it into a growing buffer, about 2 GiB. Writing the
-   parts straight into a buffer each worker reuses would remove most of it. Watch the peak: see above.
-3. **A cheaper view.** One bounds check per access instead of two would allow the hot tables. That is a change to `std.memory.Arena`.
+1. **Late reads of other views.** Make `__bytes_length` a read that a call may change, as an array's size is, so that `BytesView` throws where
+   `ArenaSlice` does. This changes generated code everywhere `Bytes` are read in a loop with calls, so measure it.
+2. **A view as cheap as an array on the JIT.** What is left there is the test that the chunk is held, asked again for each element.
 
 ### Phase 2: syntax and typed bodies in arenas
 

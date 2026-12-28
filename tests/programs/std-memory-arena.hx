@@ -21,6 +21,12 @@ function restart(arena:Arena):Void
 function finish(arena:Arena):Void
 	arena.dispose();
 
+/** Gives back every chunk but the first, and fills the second again with a smaller one. */
+function regrown(arena:Arena):Void {
+	arena.trim();
+	arena.allocBytes(100);
+}
+
 /** Bump allocation and alignment in one chunk, and the views' reads, writes and bounds. */
 function bumpAndAlign():Int {
 	var arena = new Arena(64);
@@ -243,6 +249,15 @@ function resetAndTrim():Int {
 	return 0;
 }
 
+/** Two reads of one view with the end of its arena between: what the first found of the chunk does not hold for the second. */
+function readsAround(arena:Arena, end:Arena->Void):Int {
+	var ints = arena.alloc<Int>(20000);
+	ints.set(1, 7);
+	var before = ints.get(1);
+	end(arena);
+	return before + ints.get(1);
+}
+
 /** A disposed arena throws on use; disposing again does nothing; a view of one throws too. */
 function disposal():Int {
 	var arena = new Arena(64);
@@ -261,6 +276,8 @@ function disposal():Int {
 	#if !wasm
 	if (!throws(() -> view.get(1)) || !throws(() -> view.set(1, 0)) || view.length != 2)
 		return 53;
+	if (!throws(() -> _ = readsAround(new Arena(64), finish)) || !throws(() -> _ = readsAround(new Arena(64), regrown)))
+		return 55;
 	#end
 	var scopedUsed = 0;
 	{

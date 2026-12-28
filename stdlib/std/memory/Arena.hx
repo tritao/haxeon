@@ -1,5 +1,8 @@
 package std.memory;
 
+#if !wasm
+import runtime.memory.RawPtr;
+#end
 import std.bytes.Bytes;
 import std.bytes.BytesView;
 import std.memory.ArenaList;
@@ -24,6 +27,10 @@ internal extern function nativeDiscard(chunk:Bytes):Void;
 
 @:hlNative("haxeon_runtime", "__arena_release") @:noGc
 internal extern function nativeRelease(chunk:Bytes):Void;
+
+/** Where `chunk`'s memory is while it has its first `end` bytes; null once it was given back. Every backend writes it in place. */
+@:hlNative("haxeon_runtime", "__bytes_held") @:noGc
+internal extern function nativeHeld(chunk:Bytes, end:Int):RawPtr<UInt8>;
 #end
 
 /**
@@ -448,20 +455,42 @@ abstract ArenaSlice<T>(ArenaSliceView) {
 	@:noGc public inline function get(index:Int):T {
 		if (index < 0 || index >= this.length)
 			outsideView();
+		#if wasm
 		return this.chunk.getStruct<T>(this.offset + index * Bytes.sizeOf<T>());
+		#else
+		return first().offset(index).load();
+		#end
 	}
 
 	/** Sets the value at `index` to `value`. */
 	@:noGc public inline function set(index:Int, value:T):Void {
 		if (index < 0 || index >= this.length)
 			outsideView();
+		#if wasm
 		this.chunk.setStruct<T>(this.offset + index * Bytes.sizeOf<T>(), value);
+		#else
+		first().offset(index).store(value);
+		#end
 	}
 
 	/** Sets every value to `value`. */
 	@:noGc public function fill(value:T):Void
 		for (index in 0...this.length)
-			this.chunk.setStruct<T>(this.offset + index * Bytes.sizeOf<T>(), value);
+			set(index, value);
+
+	#if !wasm
+	/**
+	 * Where the first value is. All the values are inside the chunk while it is held, so an access checks its index and that the
+	 * chunk still reaches the slice's end, which it does not after a `trim` or `dispose`: then this throws. Asked for at each
+	 * access, as any call may give the chunk back.
+	 */
+	@:noGc inline function first():RawPtr<T> {
+		var held = nativeHeld(this.chunk, this.offset + this.length * Bytes.sizeOf<T>());
+		if (held.isNull())
+			outsideView();
+		return held.byteOffset(this.offset).castTo();
+	}
+	#end
 
 	/** Sets every byte of every value to zero: each number zero, each Bool false. */
 	@:noGc public function clear():Void
