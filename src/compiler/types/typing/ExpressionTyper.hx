@@ -17,6 +17,7 @@ import compiler.syntax.Ast.TemporaryLocal;
 import compiler.syntax.AstBody;
 import compiler.syntax.AstBody.AstExprId;
 import compiler.syntax.AstExprList;
+import compiler.syntax.AsyncPlan;
 import compiler.types.CompilerTypes;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationData;
@@ -25,6 +26,7 @@ import compiler.types.Type.AnonymousField;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypeRelations;
+import compiler.types.TypedAst.TypedCaptureSource;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.analysis.FlowAnalysis;
 import compiler.types.analysis.Scope;
@@ -148,6 +150,8 @@ class ExpressionTyper {
 					span, scope, expectedType);
 			case KMember:
 				bodyTyper.typeColumnarMemberId(body, id, scope);
+			case KCall if (body.strings[body.exprArg0At(id)] == AsyncPlan.MAKE):
+				typeAsyncTaskId(body, id, scope);
 			case KCall:
 				bodyTyper.typeColumnarCallId(body, id, scope, expectedType);
 			case KMethodCall:
@@ -474,20 +478,29 @@ class ExpressionTyper {
 		return b.emitConditional(condId, trueId, falseId, resultType, span);
 	}
 
+	/** The task that a lowered `async` body makes, of the closure of its step (`AsyncLowerer.build`). */
+	function typeAsyncTaskId(body:AstBody, id:AstExprId, scope:Scope):TypedExprId {
+		var context = session.currentContext, task = context.asyncTaskType, b = bodyTyper.activeBuilder;
+		if (task == null)
+			throw new InternalError("A task is made outside an async body");
+		var step:AstExprId = body.poolAt(body.exprArg1At(id));
+		var parts = closureTyper.typeLambdaParts(body.decodeLambdaArguments(step), body, body.exprArg1At(step),
+			body.exprAuxAt(step), body.strings[body.lambdaAt(step).identity], body.exprSpanAt(step), scope,
+			TFunction([CompilerTypes.instance(NominalKind.Class, DeclarationId.of(StdlibNames.FUTURE_STATE), [])],
+			TNullable(AsyncLowerer.outcomeOf(task)), []), false, context);
+		if (parts.environment == null)
+			throw new InternalError("The step of an async body has no environment");
+		// What became a field of the task is no local of the function that makes it.
+		b.dropDeclarations([for (capture in parts.captures) if (capture.source == CaptureUnset) capture.local]);
+		return b.emitCall1(AsyncPlan.MAKE,
+			b.emitLambda(parts.name, parts.environment, parts.captures, parts.type, parts.span), task,
+			body.exprSpanAt(id));
+	}
+
 	function typeColumnarNewId(body:AstBody, id:AstExprId, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
 		var typeName = body.strings[body.exprArg0At(id)];
 		var argStartSrc = body.exprArg1At(id), argCount = body.exprAuxAt(id);
 		var span = body.exprSpanAt(id);
-		if (expectedType == null && typeName == StdlibNames.PROMISE
-			&& session.currentContext.asyncPromiseType != null) {
-			var reason = span.generatedReason;
-			if (reason != null && StringTools.startsWith(reason, "async:"))
-				expectedType = switch session.currentContext.asyncPromiseType {
-					case TInstance(kind, decl, args) if (args.length == 1):
-						TInstance(kind, decl, [compiler.types.Monomorphs.follow(args[0])]);
-					case other: other;
-				};
-		}
 		var fast = tryFastNewId(typeName, body, argStartSrc, argCount,
 			!hasColumnarNamedOrSpreadArgs(body, argStartSrc, argCount), span, scope);
 		if (fast != TypedExprId.NONE)

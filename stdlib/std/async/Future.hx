@@ -12,18 +12,29 @@ import std.thread.Thread;
  * first if work finishes elsewhere (`offThread` does, given the owner's `Scheduler`).
  * Callbacks run on the owner, immediately if already settled.
  */
-class Future<T> {
+class Future<T> extends FutureState {
+	/**
+	 * The future every `resolvedVoid` answers. Nothing about a future that succeeded changes again, whoever holds it, so one is
+	 * enough.
+	 */
+	public static final COMPLETED_VOID:Future<Void> = settledAs(Success());
+
+	static final COMPLETED_TRUE:Future<Bool> = settledAs(Success(true));
+	static final COMPLETED_FALSE:Future<Bool> = settledAs(Success(false));
+
 	var cancellation:Null<Void->Void>;
 	var detach:Null<Void->Void>;
-	var cancellationRequested:Bool = false;
+	/** The async function that waits for the outcome, when it was the first to: no callback is made for it. */
+	var waiter:Null<FutureState> = null;
+	/** The callback registered first, when no async function waited before. */
+	var callback:Null<Outcome<T>->Void> = null;
+	/** What was registered after `waiter` or `callback`, in order. */
 	var callbacks:Null<Array<Outcome<T>->Void>> = null;
 	#if !wasm
 	/** Orders `onComplete` with `finish` when another thread settles the future itself (`offThread`, `Timers`). */
 	@:allow(std.async.Timers)
 	var guard:Null<Mutex> = null;
 	#end
-	/** Whether anything waits for the outcome or has taken it, so that a failure needs no report. */
-	var observed = false;
 	/** The failure the future settled with while nothing observed it. */
 	var unobserved:Null<UnobservedFailure> = null;
 	/**
@@ -34,19 +45,20 @@ class Future<T> {
 	@:allow(std.async.Promise)
 	private function new() {}
 
-	/** Returns an already-settled `Future<T>` with `Success(value)`, without allocating a `Promise`. */
-	public static function resolved<T>(value:T):Future<T> {
+	static function settledAs<T>(outcome:Outcome<T>):Future<T> {
 		final future = Future<T>();
-		future.outcome = Success(value);
+		future.outcome = outcome;
 		return future;
 	}
 
-	/** Returns an already-settled `Future<Void>` with `Success()`, without allocating a `Promise`. */
-	public static function resolvedVoid():Future<Void> {
-		final future = Future<Void>();
-		future.outcome = Success();
-		return future;
-	}
+	/** Returns an already-settled `Future<T>` with `Success(value)`, without allocating a `Promise`. */
+	public static function resolved<T>(value:T):Future<T> return settledAs(Success(value));
+
+	/** Returns `COMPLETED_VOID`, the future already settled with `Success()`: nothing is allocated. */
+	public static function resolvedVoid():Future<Void> return COMPLETED_VOID;
+
+	/** Returns the future already settled with `Success(value)` that every such call shares: nothing is allocated. */
+	public static function resolvedBool(value:Bool):Future<Bool> return value ? COMPLETED_TRUE : COMPLETED_FALSE;
 
 	/** Returns an already-settled `Future<T>` with `outcome`, without allocating a `Promise`. */
 	public static function fromOutcome<T>(outcome:Outcome<T>):Future<T> {
@@ -70,18 +82,10 @@ class Future<T> {
 	}
 
 	/** Returns an already-settled `Future<T>` with `Cancelled`, without allocating a `Promise`. */
-	public static function cancelled<T>():Future<T> {
-		final future = Future<T>();
-		future.outcome = Cancelled;
-		return future;
-	}
+	public static function cancelled<T>():Future<T> return settledAs(Cancelled);
 
 	/** Returns an already-settled `Future<T>` with `Stopped`, without allocating a `Promise`. */
-	public static function stopped<T>():Future<T> {
-		final future = Future<T>();
-		future.outcome = Stopped;
-		return future;
-	}
+	public static function stopped<T>():Future<T> return settledAs(Stopped);
 
 	/**
 	 * Settles with every future's value in input order once all succeed, or immediately with the first
@@ -285,16 +289,35 @@ class Future<T> {
 		lock();
 		final settled = outcome;
 		if (settled == null) {
-			var list = callbacks;
-			if (list == null) {
-				list = [];
-				callbacks = list;
-			}
-			list.push(Supervisor.used ? Supervisor.keep(callback) : callback);
+			final kept = Supervisor.used ? Supervisor.keep(callback) : callback;
+			if (waiter == null && this.callback == null) this.callback = kept;
+			else keepLater(kept);
 		}
 		unlock();
 		if (settled != null) callback(settled);
 		return this;
+	}
+
+	function keepLater(escaping callback:Outcome<T>->Void):Void {
+		final list = callbacks;
+		if (list == null) callbacks = [callback];
+		else list.push(callback);
+	}
+
+	/**
+	 * Has `task`, an async function, resumed once the future settles, and answers true; or answers false when it has. Once this
+	 * answered true another thread may be running the task.
+	 */
+	internal override function attach(task:FutureState):Bool {
+		lock();
+		final pending = outcome == null;
+		if (pending) {
+			observed = true;
+			if (waiter == null && callback == null) waiter = task;
+			else keepLater(_ -> task.resume());
+		}
+		unlock();
+		return pending;
 	}
 
 	/** Whether the future has settled: succeeded, failed, been cancelled or stopped. */
@@ -303,17 +326,25 @@ class Future<T> {
 	/**
 	 * Whether `cancel` would make a request: the future is pending, its producer can cancel it, and none was made yet.
 	 */
-	public function canCancel():Bool return outcome == null && cancellation != null && !cancellationRequested;
+	public function canCancel():Bool return outcome == null && !cancellationRequested && cancellable();
+
+	/** Whether something takes a request to cancel. */
+	function cancellable():Bool return cancellation != null;
+
+	/** Makes the request that `cancel` was called for, of a future that is `cancellable`. */
+	function requestCancellation():Void {
+		final action = cancellation;
+		if (action != null) action();
+	}
 
 	/** Whether `cancel` made a request the producer has not yet settled the future for. */
 	public function isCancellationRequested():Bool return outcome == null && cancellationRequested;
 
 	/** Requests cancellation; the producer settles the future. False means no request was made. */
-	public function cancel():Bool {
-		var action = cancellation;
-		if (outcome != null || cancellationRequested || action == null) return false;
+	public override function cancel():Bool {
+		if (!canCancel()) return false;
 		cancellationRequested = true;
-		try action() catch (error:Exception) {
+		try requestCancellation() catch (error:Exception) {
 			if (outcome == null) cancellationRequested = false;
 			throw error;
 		}
@@ -345,7 +376,9 @@ class Future<T> {
 		cancellation = null;
 		detach = null;
 		cancellationRequested = false;
-		var pending = callbacks;
+		final task = waiter, first = callback, later = callbacks;
+		waiter = null;
+		callback = null;
 		callbacks = null;
 		unlock();
 		var failure:Null<Exception> = null;
@@ -353,8 +386,18 @@ class Future<T> {
 			try beforeCallbacks() catch (error:Exception) {
 				failure = error;
 			}
-		if (pending != null) {
-			for (callback in pending) {
+		if (task != null)
+			try task.resume() catch (error:Exception) {
+				if (failure == null)
+					failure = error;
+			}
+			else if (first != null)
+				try first(value) catch (error:Exception) {
+					if (failure == null)
+						failure = error;
+				}
+		if (later != null) {
+			for (callback in later) {
 				try callback(value) catch (error:Exception) {
 					if (failure == null)
 						failure = error;

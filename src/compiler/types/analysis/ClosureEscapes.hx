@@ -392,7 +392,7 @@ class ClosureEscapes {
 					if (inside == null)
 						expression(inner);
 					inside;
-				case CaptureReceiver: null;
+				case CaptureReceiver, CaptureUnset: null;
 			}
 			if (source == null)
 				continue;

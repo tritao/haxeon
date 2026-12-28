@@ -39,11 +39,23 @@ final class AsyncPlan {
 	/** What the name of each local the lowering makes begins with. */
 	public static inline final PREFIX = "__async_";
 
-	/** The locals a lowered body keeps its state's number, its registered cleanups and the function that runs them in. */
-	public static inline final STATE = "__async_state";
+	/** The parameter of a lowered body's step: the task it is the body of (`std.async.FutureState`). */
+	public static inline final TASK = "__async_task";
 
-	public static inline final CLEANUPS = "__async_cleanups";
-	public static inline final UNWIND = "__async_unwind";
+	/** The members of the task that flow analysis knows: its state's number, and what registers and runs its cleanups. */
+	public static inline final STATE = "state";
+
+	public static inline final DEFERS = "defers";
+	public static inline final UNWIND = "unwind";
+
+	/** The call, of the step's closure alone, whose value is the task: the closure's environment, which is an `AsyncTask`. */
+	public static inline final MAKE = "$async.task";
+
+	/** What the generated reason of the step's closure begins with. */
+	public static inline final STEP_REASON = "async:step:";
+
+	/** What that of the slot for the outcome of a body with cleanups does. */
+	public static inline final RESULT_REASON = "async:result:";
 
 	public final states:Array<AsyncState> = [];
 

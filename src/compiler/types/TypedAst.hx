@@ -1051,6 +1051,9 @@ enum TypedCaptureSource {
 	CaptureEnvironmentField(name:String);
 	CaptureCellEnvironmentField(name:String, cellClass:String);
 	CaptureExpression(expression:TypedExpression);
+
+	/** No location: the closure alone uses the field, which begins as zero (`AsyncFrame`). */
+	CaptureUnset;
 }
 
 /** Stored fields to copy for a value class, with the layout of nested mutable value classes that need copying too. */
@@ -1085,6 +1088,15 @@ typedef TypedStorageRequirement = {
 typedef TypedEnvironmentRequirement = {
 	final name:String;
 	final captures:Array<TypedCapture>;
+
+	/** The class the environment extends, whose `step` the closure's function is, where it is that of an `async` body. */
+	final ?task:TypedTaskEnvironment;
+}
+
+/** The task that the environment of an `async` body's step is (`std.async.AsyncTask`). */
+typedef TypedTaskEnvironment = {
+	final type:CompilerType;
+	final step:String;
 }
 
 /** Closure and exceptional-edge requirements consumed by lowering. */

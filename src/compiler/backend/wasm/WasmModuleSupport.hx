@@ -76,14 +76,14 @@ class WasmModuleSupport {
 
 	/**
 	 * Whether `object` is a compiler-internal synthetic helper class (`$cell:`, `$lambda-env:`, value/enum/scalar
-	 * wrappers) whose name does not need to be embedded in `Data` for `Std.string` or dynamic-array diagnostics.
+	 * wrappers; not the frame of an async function, which extends a class) whose name does not need to be embedded in `Data` for `Std.string` or dynamic-array diagnostics.
 	 */
 	public static function isSyntheticRuntimeObject(object:IrObject):Bool {
 		if (object.boxedValue != null || object.inlineEnum != null || object.optionalComponents != null
 			|| object.nullableResult != null)
 			return true;
 		var name = object.name;
-		return compiler.semantic.LambdaName.isCapture(name)
+		return object.base == null && compiler.semantic.LambdaName.isCapture(name)
 			|| StringTools.startsWith(name, "$value-interface-box:")
 			|| StringTools.startsWith(name, "$optional-scalar:")
 			|| StringTools.startsWith(name, "$nullable-scalar:")

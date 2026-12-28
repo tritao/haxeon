@@ -16,7 +16,8 @@ import compiler.semantic.LambdaName;
  * - the id of a removed class leaves a hole and is never reused within the session (`next` only grows).
  *
  * What closures capture (`LambdaName.isCapture`) takes no id: nothing asks for its class, and a closure an edit adds then moves no
- * class's id. The classes the compiler makes of a declared one, as a specialization, are numbered after all declared classes, so one
+ * class's id. But the frame of an async function that waits is a future (`TypedTaskEnvironment`), which is asked for its class.
+ * The classes the compiler makes of a declared one, as a specialization, are numbered after all declared classes, so one
  * an edit adds moves no declared class's.
  *
  * A live session's ids can therefore differ from a fresh build's; the check that a warm live build equals a fresh one starts the fresh build
@@ -102,9 +103,9 @@ class IrClassIds {
 		return {ids: ids, next: next, ofProgram: true, parents: parents, subtrees: subtrees};
 	}
 
-	/** Whether `object` can take an id: a class, and not what closures capture. */
+	/** Whether `object` can take an id: a class, and not what closures capture, unless it extends one (an async function's frame). */
 	static inline function isClass(object:IrObject):Bool
-		return !object.isValue && !LambdaName.isCapture(object.name);
+		return !object.isValue && (object.base != null || !LambdaName.isCapture(object.name));
 
 	/** By name, the compiler's own classes (`$`) after the declared ones. */
 	static function byName(left:String, right:String):Int {

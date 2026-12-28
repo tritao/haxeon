@@ -31,7 +31,8 @@ class DependencyScanner {
 	/** What an `async` function or lambda depends on for state-machine lowering (ADR 0045). */
 	public static function scanAsyncDependencies(dependencies:ScannedDependencies):Void {
 		dependencies.required.set(StdlibNames.FUTURE, true);
-		dependencies.required.set(StdlibNames.PROMISE, true);
+		dependencies.required.set(StdlibNames.FUTURE_STATE, true);
+		dependencies.required.set(StdlibNames.ASYNC_TASK, true);
 		dependencies.required.set(StdlibNames.OUTCOME, true);
 	}
 

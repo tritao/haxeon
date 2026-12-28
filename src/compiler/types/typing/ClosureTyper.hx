@@ -12,6 +12,7 @@ import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.AstBody;
 import compiler.syntax.AstPredicates;
+import compiler.syntax.AsyncPlan;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
@@ -62,6 +63,13 @@ class ClosureTyper {
 		return resolved != null ? resolved : BodyResolution.of(arguments, built(),
 			scope.visibleDeclarations()).bodyFacts();
 
+	/** Whether a place of type `type` holds a struct, or room for one, rather than a reference. */
+	function holdsStruct(type:CompilerType):Bool
+		return switch compiler.types.Monomorphs.follow(type) {
+			case TNullable(inner): holdsStruct(inner);
+			case other: session.relations.isStruct(other);
+		};
+
 	/** Whether the last statement of a typed body is an expression of type Void, whose value an arrow returning it is nothing. */
 	static function endsInVoid(statements:Array<compiler.types.TypedAst.TypedStatement>):Bool
 		return statements.length > 0 && switch statements[statements.length - 1] {
@@ -106,8 +114,7 @@ class ClosureTyper {
 				case TDynamic: true;
 				default: false;
 			}) && inferDynamicLambdaResult;
-		var asyncPromiseType:Null<CompilerType> = null;
-		var asyncResultArrayType:Null<CompilerType> = null;
+		var asyncTaskType:Null<CompilerType> = null;
 		if (isAsync) {
 			var decoded = body.decodeBlock(start, count);
 			var isVoid = false;
@@ -147,11 +154,9 @@ class ClosureTyper {
 					innerType = created != null ? created : TDynamic;
 				}
 			}
-			asyncPromiseType = TInstance(compiler.types.Type.NominalKind.Class,
-				compiler.types.DeclarationIndex.DeclarationId.of(compiler.core.StdlibNames.PROMISE),
+			asyncTaskType = TInstance(compiler.types.Type.NominalKind.Class,
+				compiler.types.DeclarationIndex.DeclarationId.of(compiler.core.StdlibNames.ASYNC_TASK),
 				[innerType]);
-			if (isInferredValue)
-				asyncResultArrayType = AsyncLowerer.resultSlotType(innerType);
 			var lowered = AsyncLowerer.lower(decoded, span, isVoid, isInferredValue, outerContext.temporaries);
 			var encoded = AstBody.encode(lowered);
 			body = encoded;
@@ -390,13 +395,12 @@ class ClosureTyper {
 		context.keepsPartial = outerContext.keepsPartial;
 		if (isAsync) {
 			context.inAsyncLowering = true;
-			context.asyncPromiseType = asyncPromiseType;
-			context.asyncResultArrayType = asyncResultArrayType;
-		} else if (outerContext.inAsyncLowering) {
-			var reason = span.generatedReason;
-			if (reason != null && StringTools.startsWith(reason, "async:step:"))
-				context.inAsyncLowering = true;
+			context.asyncTaskType = asyncTaskType;
 		}
+		var isStep = !isAsync && outerContext.inAsyncLowering && span.generatedReason != null
+			&& StringTools.startsWith(span.generatedReason ?? "", AsyncPlan.STEP_REASON);
+		if (isStep)
+			context.inAsyncLowering = true;
 		if (session.immediateLambda != span)
 			context.nullSafetyClosure = true;
 		session.immediateLambda = null;
@@ -564,8 +568,30 @@ class ClosureTyper {
 		if (captures.length > 0)
 			environment = LambdaName.ENVIRONMENT_PREFIX
 				+ '${outerContext.name}:$capturedIdentity';
+		var task:Null<compiler.types.TypedAst.TypedTaskEnvironment> = null;
+		if (isStep && compactBody != null) {
+			var taskType = outerContext.asyncTaskType ?? lambdaArguments[0].type,
+				taken = [for (capture in captures) if (bodyTyper.findFieldType(taskType, capture.field) != null)
+					capture.field => true];
+			var frame = AsyncFrame.layOut(compactBody, captures, captureCells, taken,
+				type -> holdsStruct(type));
+			compactBody = frame.body;
+			captures = frame.captures;
+			captureCells = frame.cells;
+			for (field => renamed in frame.renamed) {
+				var kept = keptCaptures.get(field);
+				if (kept != null) {
+					keptCaptures.remove(field);
+					keptCaptures.set(renamed, kept);
+				}
+			}
+			task = {type: taskType, step: lambdaName};
+			// A step that captures nothing is a task all the same.
+			if (environment == null)
+				environment = LambdaName.ENVIRONMENT_PREFIX + '${outerContext.name}:$capturedIdentity';
+		}
 		if (environment != null)
-			session.closureConversion.addEnvironment(environment, captures);
+			session.closureConversion.addEnvironment(environment, captures, task);
 		session.closureConversion.addFunction({
 			name: lambdaName,
 			role: LambdaFunction,

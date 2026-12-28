@@ -66,6 +66,39 @@ unobserved failures of what the work started, and what an `onComplete` callback 
 answers then settles as `Cancelled`. `HttpServer.onRequestAsync` runs each request so
 ([NET.md](NET.md#an-http-server-with-await)).
 
+`Supervisor.each(work, failed)` is for work that is started again and again: it answers a function that supervises each call of
+`work` in the same way, and gives `failed` the call's argument beside the exception, or null for a call that was cancelled or
+stopped. A call that ends without waiting allocates nothing for it.
+
+## What a call allocates
+
+There is one future type, and a call that does not wait makes no more than its answer needs. Of the call itself, on HashLink,
+the JIT and ahead of time alike:
+
+| The call | Objects | Bytes |
+| --- | ---: | ---: |
+| ends without waiting, `Future<Void>` | 0 | 0 |
+| ends without waiting, `Future<T>` | 2: the future and its `Success(value)` | 96 for an `Int` |
+| reaches an `await`, `Future<Void>` | 1: its frame | 112 and more |
+| reaches an `await`, `Future<T>` | 2: its frame and its `Success(value)` | 136 for an `Int`, and more |
+
+- Every `Future<Void>` that has succeeded can be the same one: `Future.COMPLETED_VOID`, which `Future.resolvedVoid()` answers
+  too. `Future.resolvedBool(value)` answers one of two. Sharing them is safe because nothing changes in a future that has
+  succeeded: an observer is called at once and not kept, and `cancel`, `stopObserving` and `Promise.setControls` do nothing.
+- An `async` function makes its frame when it gets to the first statement with an `await`. One that returns before that, as for
+  a value it has cached, makes none. That takes statements ahead of it which declare only `final` locals, and register no
+  `defer` or `scoped var`; a lambda whose result type is inferred makes its frame first in any case.
+- **The frame is the future.** It is one object: the state the function is in, its parameters and locals, what it awaits, and what
+  waits for it. An `await` registers the frame itself with the awaited future, so it makes no closure and no array.
+- More than one observer of a pending future takes an array. So does the first `defer` or `scoped var` of a frame, with a closure
+  for each. A local that a closure within the function shares, or whose type is a struct, has a one-element array of its own.
+- A frame lives as long as its future is held, and keeps the function's locals until then.
+- `Future.cancelled()` and `Future.stopped()` make one object each time. The class of a future depends on how its values are laid
+  out, so one object cannot be a `Future<Int>` and a `Future<String>`.
+
+`HttpServer.onRequestAsync` adds nothing to what `onRequest` allocates for a handler that answers without waiting, and
+`HttpWebSocket.sendBinary` nothing for a message that is taken at once.
+
 ## Settling and cancelling
 
 The first terminal outcome wins. An observer added after completion runs

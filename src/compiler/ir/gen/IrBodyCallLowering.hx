@@ -53,8 +53,14 @@ class IrBodyCallLowering {
 		var envId = body.exprArg1At(id);
 		if (envId < 0)
 			return builder.staticClosure(name, gen.lowerType(exprType));
-		var envName = body.strings[envId];
-		var object = builder.newObject(envName);
+		return builder.instanceClosure(name, lowerEnvironment(gen, body, id, builder, localTypes),
+			gen.lowerType(exprType));
+	}
+
+	/** A new environment of the lambda `id`, which has one, holding what it captures. */
+	static function lowerEnvironment(gen:IrGenerator, body:TypedBody, id:TypedExprId, builder:IrBuilder,
+			localTypes:IrLocalTypes):IrValue {
+		var object = builder.newObject(body.strings[body.exprArg1At(id)]);
 		var meta = body.exprAuxAt(id);
 		var cold = body.cold;
 		var capTable = cold == null ? null : cold.captures;
@@ -62,6 +68,8 @@ class IrBodyCallLowering {
 			var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
 			for (i in 0...cCount) {
 				var cap = capTable[cStart + i];
+				if (cap.sourceKind == TypedBodyCapture.SRC_UNSET)
+					continue;
 				var capStorageType = gen.lowerType(body.types[cap.storageType]);
 				var fieldType = switch cap.sourceKind {
 					case TypedBodyCapture.SRC_CELL_LOCAL | TypedBodyCapture.SRC_CELL_ENV_FIELD:
@@ -101,7 +109,7 @@ class IrBodyCallLowering {
 					fieldType));
 			}
 		}
-		return builder.instanceClosure(name, object, gen.lowerType(exprType));
+		return object;
 	}
 
 	static function lowerCall(gen:IrGenerator, body:TypedBody, base:Int, a0:Int, a1:Int, exprType:CompilerType,
@@ -111,7 +119,10 @@ class IrBodyCallLowering {
 		var argsStart = a1, argsCount = body.ints[base + 4];
 		var handledCall:Null<IrValue> = null;
 		if (firstChar == "$".code) {
-			if (name == "$value.place" && argsCount == 1) {
+			if (name == compiler.syntax.AsyncPlan.MAKE) {
+				handledCall = builder.upcast(lowerEnvironment(gen, body, body.poolAt(argsStart), builder, localTypes),
+					gen.lowerType(exprType));
+			} else if (name == "$value.place" && argsCount == 1) {
 				handledCall = IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
 			} else if (name == "$receiver.checked" && argsCount == 1) {
 				var checked = IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);

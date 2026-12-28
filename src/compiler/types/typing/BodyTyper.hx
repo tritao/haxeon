@@ -526,8 +526,7 @@ class BodyTyper implements BodyTyping {
 					innerType = created != null ? created : TDynamic;
 				}
 			}
-			var isInferredValue = declaredResult == null && !isVoid;
-			var loweredStmts = AsyncLowerer.lower(fn.body.decode(), fn.span, isVoid, isInferredValue,
+			var loweredStmts = AsyncLowerer.lower(fn.body.decode(), fn.span, isVoid, declaredResult == null && !isVoid,
 				functionContext.temporaries);
 			var loweredBody = AstBody.encode(loweredStmts);
 			bodyFn = compiler.syntax.AstFunctions.withSignatureBody(fn, fn.name, fn.typeConstraints, fn.arguments,
@@ -536,10 +535,8 @@ class BodyTyper implements BodyTyping {
 			if (table != null)
 				table.alias(bodyFn, declaration);
 			functionContext.inAsyncLowering = true;
-			functionContext.asyncPromiseType = TInstance(NominalKind.Class,
-				DeclarationId.of(StdlibNames.PROMISE), [innerType]);
-			if (isInferredValue)
-				functionContext.asyncResultArrayType = AsyncLowerer.resultSlotType(innerType);
+			functionContext.asyncTaskType = TInstance(NominalKind.Class,
+				DeclarationId.of(StdlibNames.ASYNC_TASK), [innerType]);
 		}
 		if (monomorphs == null)
 			monomorphs = session.monomorphs.begin(session.closureConversion.mark());

@@ -7,6 +7,7 @@ import compiler.types.TypedAst.TypedClosurePlan;
 import compiler.types.TypedAst.TypedEnvironmentRequirement;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedStorageRequirement;
+import compiler.types.TypedAst.TypedTaskEnvironment;
 
 /** How much closure conversion had collected at some point: what was added after it is counted from here. */
 typedef ClosureConversionMark = {
@@ -60,12 +61,12 @@ class ClosureConversion {
 		made.storage.push({name: name, valueType: valueType, kind: kind});
 	}
 
-	public function addEnvironment(name:String, captures:Array<TypedCapture>):Void {
+	public function addEnvironment(name:String, captures:Array<TypedCapture>, ?task:TypedTaskEnvironment):Void {
 		var made = artifacts();
 		if (made.environmentNames.exists(name))
 			return;
 		made.environmentNames.set(name, true);
-		made.environments.push({name: name, captures: captures.copy()});
+		made.environments.push({name: name, captures: captures.copy(), task: task});
 	}
 
 	public function generatedFunctionCount():Int {
@@ -105,10 +106,15 @@ class ClosureConversion {
 			var requirement = environments[index];
 			environments[index] = {
 				name: requirement.name,
-				captures: [for (item in requirement.captures) map.capture(item)]
+				captures: [for (item in requirement.captures) map.capture(item)],
+				task: mapTask(requirement.task, map)
 			};
 		}
 	}
+
+	static function mapTask(task:Null<TypedTaskEnvironment>,
+			map:compiler.types.TypedTypeMap):Null<TypedTaskEnvironment>
+		return task == null ? null : {type: map.type(task.type), step: map.name(task.step)};
 
 	/** Adds to `target` what was added here between `from` and `to`, keeping `target`'s first cell, environment and helper of a name. */
 	public function appendTo(target:ClosureConversion, from:ClosureConversionMark, to:ClosureConversionMark):Void {
@@ -128,7 +134,7 @@ class ClosureConversion {
 		}
 		for (index in from.environments...to.environments) {
 			var requirement = made.environments[index];
-			target.addEnvironment(requirement.name, requirement.captures);
+			target.addEnvironment(requirement.name, requirement.captures, requirement.task);
 		}
 	}
 
@@ -155,7 +161,8 @@ class ClosureConversion {
 		}
 		for (index in from.environments...to.environments) {
 			var requirement = made.environments[index];
-			target.addEnvironment(copy.name(requirement.name), [for (item in requirement.captures) copy.capture(item)]);
+			target.addEnvironment(copy.name(requirement.name), [for (item in requirement.captures) copy.capture(item)],
+				mapTask(requirement.task, copy));
 		}
 	}
 

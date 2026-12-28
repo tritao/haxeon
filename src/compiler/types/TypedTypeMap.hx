@@ -54,6 +54,10 @@ class TypedTypeMap {
 	public function local(value:TypedLocal):TypedLocal
 		return value;
 
+	/** The name in the copy of the environment field `name`, which a lambda within captures in turn. */
+	function capturedField(name:String):String
+		return name;
+
 	function optionalLocal(value:Null<TypedLocal>):Null<TypedLocal>
 		return value == null ? null : local(value);
 
@@ -436,9 +440,10 @@ class TypedTypeMap {
 								srcArg0 = dst.internLocalId(local(src.locals[cap.sourceArg0]));
 								srcArg1 = dst.internStringId(name(src.strings[cap.sourceArg1]));
 							case TypedBodyCapture.SRC_ENV_FIELD:
-								srcArg0 = dst.internStringId(src.strings[cap.sourceArg0]);
+								srcArg0 = dst.internStringId(capturedField(src.strings[cap.sourceArg0]));
+							case TypedBodyCapture.SRC_UNSET:
 							case TypedBodyCapture.SRC_CELL_ENV_FIELD:
-								srcArg0 = dst.internStringId(src.strings[cap.sourceArg0]);
+								srcArg0 = dst.internStringId(capturedField(src.strings[cap.sourceArg0]));
 								srcArg1 = dst.internStringId(name(src.strings[cap.sourceArg1]));
 							default:
 								srcArg0 = rewriteExpr(src, cap.sourceArg0, dst);
@@ -767,7 +772,7 @@ class TypedTypeMap {
 				case CaptureLocal(captured): CaptureLocal(local(captured));
 				case CaptureCellLocal(captured, cellClass): CaptureCellLocal(local(captured), name(cellClass));
 				case CaptureCellEnvironmentField(field, cellClass): CaptureCellEnvironmentField(field, name(cellClass));
-				case CaptureReceiver, CaptureEnvironmentField(_): item.source;
+				case CaptureReceiver, CaptureEnvironmentField(_), CaptureUnset: item.source;
 			}
 		};
 

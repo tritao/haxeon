@@ -45,6 +45,7 @@ missing is skipped with the reason. Everything it builds goes to `build/`. The R
 |---|---|
 | `nativekit-c` | C++ on `nk_http_server` |
 | `haxeon-aot` | `HttpServer`, `haxeon build --build-mode=release` |
+| `haxeon-aot-async` | the same server, its handler an `async` one given to `onRequestAsync` |
 | `haxeon-jit` | the same program's release bytecode on the HashLink JIT |
 | `node` | Node 22 `node:http`: libuv and llhttp too; `node:cluster` with several workers |
 | `rust` | hyper 1 on tokio's current-thread runtime, or its multi-thread one with several workers |
@@ -241,6 +242,28 @@ The machine was too busy for the exact size of the gain. Comparing each round wi
 by 9% (AOT) and 6% (JIT); the least of any round went from 4.89 to 4.69 µs and from 5.26 to 4.93. AOT's fastest round was no faster
 than before. Eight more rounds at a load of 13, where C itself ranged from 97,000 to 214,000 a second, had AOT 6% and the JIT 2% lower
 in CPU time, and the JIT's throughput 2% lower round by round.
+
+## `onRequestAsync`, before and after
+
+A handler that may `await`, but answers without waiting. Before, the server made a promise, a supervisor and closures for each
+request. Now it makes nothing that `onRequest` does not: an `async` function that ends without waiting answers a future that all
+such calls share, and one supervisor serves request after request while none leaves anything behind
+([ASYNC.md](../../docs/reference/ASYNC.md#what-a-call-allocates)). What the AOT server allocates for a `plaintext` request:
+
+| | objects, before | after | bytes, before | after |
+|---|---:|---:|---:|---:|
+| `onRequest` | 15 | 15 | 784 | 784 |
+| `onRequestAsync` | 35 | 15 | 1,408 | 784 |
+
+`plaintext`, AOT, the servers built before and after interleaved; medians of 16 rounds of `--seconds 1 --warmup 0.4`:
+
+| | req/s, before | after | CPU µs/req, before | after |
+|---|---:|---:|---:|---:|
+| `onRequest` | 225,643 | 224,574 | 4.28 | 4.26 |
+| `onRequestAsync` | 209,933 | 223,272 | 4.56 | 4.24 |
+
+Other work was running, with rounds as low as 28,753 a second, so read the medians as showing that the two are level, not which
+is ahead. `HttpWebSocket.sendText` with room to send went from 4 objects and 160 bytes to 2 and 64, which are the text's UTF-8.
 
 ## Several cores
 

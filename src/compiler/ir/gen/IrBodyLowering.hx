@@ -120,16 +120,8 @@ class IrBodyLowering {
 			default: false;
 		};
 
-	static function storageTypeOf(body:TypedBody, id:TypedExprId):Null<CompilerType> {
-		var extraId = body.exprExtraAt(id);
-		if (extraId < 0)
-			return null;
-		var cold = body.cold;
-		if (cold == null || cold.extras == null)
-			return null;
-		var st = cold.extras[extraId].storageType;
-		return st < 0 ? null : body.types[st];
-	}
+	static inline function storageTypeOf(body:TypedBody, id:TypedExprId):Null<CompilerType>
+		return body.exprStorageTypeAt(id);
 
 	static function hasMapKeySource(body:TypedBody, id:TypedExprId):Bool {
 		var extraId = body.exprExtraAt(id);
@@ -230,6 +222,15 @@ class IrBodyLowering {
 					if (body.exprKindAt(initId) == KCall && body.strings[body.exprArg0At(initId)] == "$value.place"
 						&& body.exprAuxAt(initId) == 1)
 						IrBodyPlaceLowering.lowerValuePlaceVar(gen, body, local, initId, builder, localTypes);
+					else if (local.asyncSlot != null && body.exprKindAt(initId) == KArrayLiteral
+						&& body.exprArg1At(initId) == 0)
+						// A slot of an `async` body is made empty, as its type may have no value yet, and has room for the one it holds.
+						gen.initializeLocal(local,
+							IrValueAndArrayLowering.lowerArrayAllocation(gen, builder,
+							switch body.types[body.exprTypeAt(initId)] {
+								case TArray(element): element;
+								default: throw new InternalError("A slot of an async body is no array");
+							}, builder.constInt(1)), builder, localTypes);
 					else
 						gen.initializeLocal(local, lowerExpr(gen, body, initId, builder, localTypes), builder,
 							localTypes);
@@ -247,12 +248,16 @@ class IrBodyLowering {
 				case SCapturedAssign:
 					var name = body.strings[sArg0];
 					var owner = gen.environmentType(localTypes, "Captured assignment", name),
-						cellClass = gen.captureCell(name);
+						cellClass = gen.scratch.cellCaptures.get(name);
 					var loweredValue = lowerExpr(gen, body, sArg1, builder, localTypes);
 					if (!builder.isTerminated()) {
-						var cell = builder.fieldGet(builder.load(TypedLocal.RECEIVER, owner), name,
-							Obj(SymbolTable.intern(cellClass)));
-						builder.fieldSet(cell, "value", loweredValue);
+						var environment = builder.load(TypedLocal.RECEIVER, owner);
+						// Without a cell the field is the closure's own (`CaptureUnset`).
+						if (cellClass == null)
+							builder.fieldSet(environment, name, loweredValue);
+						else
+							builder.fieldSet(builder.fieldGet(environment, name, Obj(SymbolTable.intern(cellClass))),
+								"value", loweredValue);
 					}
 				case SFieldAssign:
 					var objId:TypedExprId = sArg0;
@@ -1142,11 +1147,14 @@ class IrBodyLowering {
 			case KPostfixCaptured:
 				var name = body.strings[body.exprArg0At(id)], delta = body.exprArg1At(id);
 				var owner = gen.environmentType(localTypes, "Captured increment", name);
-				var cell = builder.fieldGet(builder.load(TypedLocal.RECEIVER, owner), name,
+				var environment = builder.load(TypedLocal.RECEIVER, owner),
+					own = !gen.scratch.cellCaptures.exists(name);
+				var holder = own ? environment : builder.fieldGet(environment, name,
 					Obj(SymbolTable.intern(gen.captureCell(name)))),
-					oldValue = builder.fieldGet(cell, "value", gen.lowerType(exprType)),
+					field = own ? name : "value",
+					oldValue = builder.fieldGet(holder, field, gen.lowerType(exprType)),
 					one = IrTypeLowering.incrementOne(exprType, builder);
-				builder.fieldSet(cell, "value", IrTypeLowering.stepped(gen, exprType, oldValue, one, delta, builder));
+				builder.fieldSet(holder, field, IrTypeLowering.stepped(gen, exprType, oldValue, one, delta, builder));
 				oldValue;
 			case KPostfixStaticField:
 				var key = body.strings[body.exprArg0At(id)] + "." + body.strings[body.exprArg1At(id)];

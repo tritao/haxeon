@@ -89,7 +89,7 @@ class HttpServer implements Disposable {
 	 * gave it to. A client that leaves does not end the handler: `HttpServerRequest.onClose` tells of it.
 	 */
 	public function onRequestAsync(escaping handler:(HttpServerRequest) -> Future<Void>):Void
-		onRequest(request -> supervise(request, () -> handler(request)));
+		onRequest(supervised(handler));
 
 	/**
 	 * Accepts WebSockets at `path`, which is compared with the whole of `HttpServerRequest.path`, and gives each to
@@ -106,7 +106,7 @@ class HttpServer implements Disposable {
 			?options:HttpWebSocketOptions):Void {
 		ensureLive();
 		var routes = webSocketRoutes ?? (webSocketRoutes = []);
-		routes.set(path, request -> supervise(request, () -> serveWebSocket(request, handler, options)));
+		routes.set(path, supervised(request -> serveWebSocket(request, handler, options)));
 	}
 
 	/**
@@ -164,16 +164,17 @@ class HttpServer implements Disposable {
 			handler(request);
 	}
 
-	/** Runs `work`, which is to answer `request`, and ends the request if that fails. */
-	function supervise(request:HttpServerRequest, work:() -> Future<Void>):Void {
-		request.handledAsync = true;
-		Supervisor.run(work, error -> {
+	/** A handler that runs `work`, which is to answer the request, and ends the request if that fails. */
+	function supervised(escaping work:(HttpServerRequest) -> Future<Void>):(HttpServerRequest) -> Void {
+		var run = Supervisor.each(work, (request, error) -> {
 			request.fail();
-			report(request, error);
-		}).onComplete(outcome -> switch outcome {
-			case Success(_):
-			case Failed(_), Cancelled, Stopped: request.fail();
+			if (error != null)
+				report(request, error);
 		});
+		return request -> {
+			request.handledAsync = true;
+			run(request);
+		};
 	}
 
 	function report(request:HttpServerRequest, error:Exception):Void {

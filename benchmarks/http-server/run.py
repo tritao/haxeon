@@ -30,7 +30,7 @@ ROOT = HERE.parents[1]
 BUILD = HERE / "build"
 SERVERS = HERE / "servers"
 DRIVER = BUILD / "driver"
-TARGETS = ["nativekit-c", "haxeon-aot", "haxeon-jit", "node", "rust", "dotnet", "dart-aot", "dart-jit", "python"]
+TARGETS = ["nativekit-c", "haxeon-aot", "haxeon-aot-async", "haxeon-jit", "node", "rust", "dotnet", "dart-aot", "dart-jit", "python"]
 WORKLOADS = ["plaintext", "json", "upload", "file", "sse_mixed"]
 MIB = 1 << 20
 
@@ -78,6 +78,11 @@ def build_haxeon(target):
     shutil.copy(project / "build/host/main.hl", output)
     libraries = ":".join([str(ROOT / "out/sdk/bin"), str(ROOT / "out"), str(nativekit_library())])
     return [str(ROOT / "out/sdk/bin/hl"), str(output / "main.hl")], dict(os.environ, LD_LIBRARY_PATH=libraries)
+
+
+def build_haxeon_async(_):
+    """The AOT server again, answering from `onRequestAsync`."""
+    return [str(nativekit_library() / "http-server-bench")], dict(os.environ, HTTP_BENCH_ASYNC="1")
 
 
 def nativekit_library():
@@ -128,7 +133,7 @@ def build_python(_):
     return [sys.executable, str(SERVERS / "python/server.py")], None
 
 
-BUILDERS = {"nativekit-c": build_nativekit_c, "haxeon-aot": build_haxeon, "haxeon-jit": build_haxeon,
+BUILDERS = {"nativekit-c": build_nativekit_c, "haxeon-aot": build_haxeon, "haxeon-aot-async": build_haxeon_async, "haxeon-jit": build_haxeon,
             "node": build_node, "rust": build_rust, "dotnet": build_dotnet, "dart-aot": build_dart,
             "dart-jit": build_dart, "python": build_python}
 

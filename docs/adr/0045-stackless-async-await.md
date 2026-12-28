@@ -43,6 +43,28 @@ Haxeon targets four backends — HashLink JIT, C AOT (`hlc`), `wasm32`, and `was
 - **Stage 2 (implemented):** Type checking of `async` functions/lambdas and `await` expressions (`Future<T>` unwrapping, inferred return types, diagnostics) and stackless state-machine lowering (`AsyncLowerer`) to `Promise<T>` / `Future<T>`, cooperative cancellation forwarding, `if`/`while`/`do-while`/`for` state splitting, and `Outcome.Cancelled` / `Stopped` propagation.
 - **Stage 3 (implemented):** Full exception-handler dispatch for `try`/`catch` spanning `await` points (including nested `try`/`catch`, `await` in `catch`, and rethrowing), runtime LIFO cleanup stack for `defer` and `scoped var` across `await`, loop `break`/`continue`, `return`, `throw` (original exception wins over cleanup errors), `Outcome.Cancelled`, and `Outcome.Stopped`, `try await` (`Result<T, E>` and `Result<Void, E>`) propagation, `switch` with `await` and pattern bindings, recursive local `async` functions, and `AsyncScope`/`Timers`/`Future.race` integration tests across HL, `wasm32`, and `wasm-gc`.
 - **Stage 4 (implemented):** What an `async` function throws settles its future as `Outcome.Failed`, before or after its first `await`. The state that resumes from the `await` of a failed future throws the exception, under the handlers of the state that waited, so `try`/`catch`, `defer` and `scoped var` see it as in a synchronous call. Before, an exception after the first `await` escaped into the event loop and the future never settled. A failure that nothing observes is reported to the work's `Supervisor` or the `EventDriver` ([ASYNC.md](../reference/ASYNC.md#exceptions)).
+- **Stage 5 (implemented):** The state machine is the future. A call that waits made a promise, a future, a state cell, a closure for the step, one for each `await`, and an array for each lifted local and for the callbacks: 21 objects for the smallest one. It makes one now, and a call that ends without waiting makes none beyond its answer ([below](#one-object-for-a-call-that-waits)).
+
+## One object for a call that waits
+
+`AsyncLowerer` rewrites the body into a step, a lambda over a `switch` on the state, as before. What it makes is no longer a `Promise` with callbacks around that lambda, but an object whose class is generated from the lambda:
+
+- The environment of the step's closure extends `std.async.AsyncTask<T>`, which extends `Future<T>`, and the lambda is its `step` method. `$async.task(step)` lowers to the allocation of that environment. No closure is made, since `step` is called as a method.
+- `AsyncFrame` lays the environment out. A lifted local is typed as a one-element array, so that flow analysis and closures within the body see a place that they can share. One that no closure uses becomes a field of the environment. One that a closure does, or whose type is a struct, stays an array.
+- An `await` of a pending future calls `task.waitsFor(future)`, which keeps the task itself in the future (`Future.waiter`). Settling calls its `resume`.
+- The step takes the task as the non-generic `FutureState`, and answers `Null<Outcome<T>>`: the outcome when the body ended, null while it waits. It touches no member of the task whose type has `T`, since `T` may still be open while an inferred body is typed, and the physical class of a generic owner depends on it.
+- `tests/programs/async-zero-alloc.hx` holds what each kind of call allocates.
+- The environment has a class id, unlike that of other closures, as `step` is dispatched on it.
+
+### Why `Future<T>` is a class
+
+A struct `(state, value:T, core:Null<FutureCore<T>>)` would let a settled `Future<Int>` go without an object. We built one and did not ship it, for what generic structs do today:
+
+- **The value is boxed all the same.** The instances of a generic struct share one layout, in which a field of type `T` is a reference ([STRUCTS.md](../design/STRUCTS.md)). `resolved(42)` boxes the `Int`, so the object the struct was to save comes back. `@:generic`, which would specialise it, is not allowed on a struct (E1024).
+- **Keeping one costs more.** A `Null<Future<T>>` in a field or a static took 2.9 to 3.9 objects for each store, against none for the reference to a class. Servers, scopes and combinators keep futures so.
+- **Wasm does not compile it.** An interface method that answers the generic struct fails validation: the fallback of its typed dispatch leaves no value on the stack for its one result. RPC service interfaces are full of such methods.
+
+The first is the one that matters: until a generic struct can hold an unboxed `T`, a struct future saves nothing. The change would then be to the representation alone, as no program names it.
 
 ## Consequences
 

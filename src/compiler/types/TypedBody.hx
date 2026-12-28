@@ -197,6 +197,7 @@ final class TypedBodyCapture {
 	public static inline final SRC_ENV_FIELD = 3;
 	public static inline final SRC_CELL_ENV_FIELD = 4;
 	public static inline final SRC_EXPRESSION = 5;
+	public static inline final SRC_UNSET = 6;
 
 	public final field:Int;
 	public final local:Int;
@@ -465,6 +466,15 @@ final class TypedBody {
 
 	public inline function exprAuxAt(id:TypedExprId):Int
 		return ints[id * EXPR_STRIDE + 4];
+
+	/** The type of the place that a narrowed read `id` is of, where the typer kept it. */
+	public function exprStorageTypeAt(id:TypedExprId):Null<CompilerType> {
+		var extra = exprExtraAt(id), c = cold;
+		if (extra < 0 || c == null || c.extras == null)
+			return null;
+		var storage = c.extras[extra].storageType;
+		return storage < 0 ? null : types[storage];
+	}
 
 	public function exprExtraAt(id:TypedExprId):Int {
 		var c = cold;
@@ -1352,6 +1362,7 @@ final class TypedBody {
 							case TypedBodyCapture.SRC_ENV_FIELD: CaptureEnvironmentField(strings[cap.sourceArg0]);
 							case TypedBodyCapture.SRC_CELL_ENV_FIELD: CaptureCellEnvironmentField(strings[cap.sourceArg0],
 								strings[cap.sourceArg1]);
+							case TypedBodyCapture.SRC_UNSET: CaptureUnset;
 							default: CaptureExpression(decodeExpr(cap.sourceArg0));
 						};
 						decodedCaptures.push({
@@ -2150,6 +2161,17 @@ final class TypedBodyBuilder {
 	public inline function internFileId(file:SourceFile):Int
 		return internFile(file);
 
+	/** Takes the declarations of `locals` out of the block that is being emitted. */
+	public function dropDeclarations(dropped:Array<TypedLocal>):Void {
+		if (dropped.length == 0)
+			return;
+		var kept = 0;
+		for (id in stmtStack.copy())
+			if (stmtKindAt(id) != SVar || dropped.indexOf(scratchLocals[stmtArg0At(id)]) < 0)
+				stmtStack[kept++] = id;
+		stmtStack.truncate(kept);
+	}
+
 	public inline function setExprStableFlowAt(id:TypedExprId):Void
 		exprKind[id] = exprKind[id] | TypedBody.STABLE_FLOW_BIT;
 
@@ -2724,6 +2746,8 @@ final class TypedBodyBuilder {
 				case CaptureExpression(capExpr):
 					srcKind = TypedBodyCapture.SRC_EXPRESSION;
 					srcArg0 = encodeExpr(capExpr);
+				case CaptureUnset:
+					srcKind = TypedBodyCapture.SRC_UNSET;
 			}
 			built.push(new TypedBodyCapture(internString(cap.field), internLocal(cap.local),
 				internType(cap.type), internType(cap.storageType), srcKind, srcArg0, srcArg1));

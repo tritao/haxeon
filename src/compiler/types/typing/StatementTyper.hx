@@ -12,6 +12,7 @@ import compiler.syntax.AstBody.AstExprKind;
 import compiler.syntax.AstBody.AstStmtId;
 import compiler.syntax.AstBody.AstStmtKind;
 import compiler.syntax.AstExprRef;
+import compiler.syntax.AsyncPlan;
 import compiler.types.CompilerTypes;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.NominalInheritance;
@@ -717,12 +718,8 @@ class StatementTyper {
 		var span = body.stmtSpanAt(id);
 		if (body.stmtKindAt(id) == STemporaryAssignment) {
 			var local = body.decodeTemporaryAt(body.stmtArg0At(id)),
-				valueId:AstExprId = body.stmtArg1At(id),
-				states = scope.places.asyncFacts;
-			if (local.asyncPlan != null && states != null && states.plan == local.asyncPlan
-				&& body.exprKindAt(valueId) == KIntegerLiteral)
-				states.jump(body.exprArg0At(valueId), scope);
-			return typeAssignment(local.name, new AstExprRef(body, body.stmtArg1At(id)), span, null, scope, assigned,
+				valueId:AstExprId = body.stmtArg1At(id);
+			return typeAssignment(local.name, new AstExprRef(body, valueId), span, null, scope, assigned,
 				scope.bindingOfTemporary(local));
 		}
 		return typeAssignment(body.strings[body.stmtArg0At(id)], new AstExprRef(body, body.stmtArg2At(id)), span, null,
@@ -1015,6 +1012,10 @@ class StatementTyper {
 		var fieldName = body.strings[body.stmtArg1At(id)];
 		var valExprId:AstExprId = body.stmtArg2At(id);
 		var span = body.stmtSpanAt(id);
+		var states = scope.places.asyncFacts;
+		if (states != null && fieldName == AsyncPlan.STATE && body.exprKindAt(valExprId) == KIntegerLiteral
+			&& taskPlan(body, objExprId) == states.plan)
+			states.jump(body.exprArg0At(valExprId), scope);
 		var objId = bodyTyper.typeColumnarReceiverId(body, objExprId, scope);
 		var objType = builder.exprTypeAt(objId);
 		switch objType {
@@ -1732,11 +1733,15 @@ class StatementTyper {
 		return false;
 	}
 
+	/** The plan of the `async` body whose task `id` reads, or null when it reads none. */
+	static function taskPlan(body:AstBody, id:AstExprId):Null<AsyncPlan>
+		return body.exprKindAt(id) == KTemporaryVariable ? body.decodeTemporaryAt(body.exprArg0At(id)).asyncPlan : null;
+
 	/** What flow analysis carries between the cases of the `switch` over `subject`, when they are the states of an `async` body. */
 	static function asyncStates(body:AstBody, subject:AstExprId, scope:Scope):Null<AsyncFacts> {
-		if (body.exprKindAt(subject) != KTemporaryVariable)
-			return null;
-		var plan = body.decodeTemporaryAt(body.exprArg0At(subject)).asyncPlan;
+		var plan = body.exprKindAt(subject) == KMember
+			&& body.strings[body.exprArg1At(subject)] == AsyncPlan.STATE
+			? taskPlan(body, body.exprArg0At(subject)) : null;
 		if (plan == null)
 			return null;
 		var known = scope.places.asyncFacts;

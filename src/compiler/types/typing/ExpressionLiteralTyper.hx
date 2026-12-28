@@ -176,11 +176,10 @@ class ExpressionLiteralTyper {
 			expectedType:Null<CompilerType>):TypedExprId {
 		var session = typer.session, bodyTyper = typer.bodyTyper, b = bodyTyper.activeBuilder;
 		var startSrc = body.exprArg0At(id), countSrc = body.exprArg1At(id), span = body.exprSpanAt(id);
-		if (expectedType == null && countSrc == 0 && session.currentContext.asyncResultArrayType != null) {
-			var reason = span.generatedReason;
-			if (reason != null && StringTools.startsWith(reason, "async:resultSlot:"))
-				expectedType = session.currentContext.asyncResultArrayType;
-		}
+		var task = session.currentContext.asyncTaskType;
+		if (expectedType == null && countSrc == 0 && task != null
+			&& StringTools.startsWith(span.generatedReason ?? "", compiler.syntax.AsyncPlan.RESULT_REASON))
+			expectedType = TArray(AsyncLowerer.outcomeOf(task));
 		var expectedMap = mapExpectation(typer, expectedType);
 		if (countSrc == 0 && expectedMap != null) {
 			DeclaredConformance.requireMapRuntime(session, expectedMap.key, expectedMap.value, span);

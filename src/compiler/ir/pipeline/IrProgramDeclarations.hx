@@ -276,10 +276,11 @@ class IrProgramDeclarations {
 				fields: [{name: "value", type: generator.lowerType(cell.valueType)}],
 				methods: []
 			});
-		for (environment in plan.environments)
+		for (environment in plan.environments) {
+			var task = environment.task;
 			objects.push({name: environment.name,
 				isValue: false,
-				base: null,
+				base: task == null ? null : taskBase(generator, task.type),
 				interfaces: [],
 				fields: [for (capture in environment.captures)
 				{name: capture.field,
@@ -288,9 +289,19 @@ class IrProgramDeclarations {
 						TInstance(NominalKind.Class, DeclarationId.of(cellClass), []);
 					default: capture.storageType;
 				})}],
-					methods: []});
+					methods: task == null ? [] : [
+						{name: "step", functionName: compiler.ir.IrSymbol.of(task.step)}
+					]});
+		}
 		return objects;
 	}
+
+	/** The name of the class that a task of type `type` extends. */
+	static function taskBase(generator:IrGenerator, type:CompilerType):String
+		return switch generator.lowerType(type) {
+			case Obj(name): name.name();
+			case other: throw new compiler.core.InternalError('An async body runs as $other, which is no class');
+		};
 
 	/**
 	 * The object of structure `anonymous`, its fields in its order. With `printsStructures` (a compile that has the `__std_string`

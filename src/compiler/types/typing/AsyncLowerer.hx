@@ -25,42 +25,26 @@ import compiler.types.Type.NominalKind;
 /**
  * Target-agnostic stackless state-machine lowerer for `async` functions and lambdas (ADR 0045).
  *
- * Rewrites an `async` body into an ordinary synchronous function body returning `std.async.Future<T>`
- * via `std.async.Promise<T>`, a local `__step()` trampoline loop over an integer `__state`, cooperative
- * cancellation forwarding through `promise.setControls`, and lifted 1-element array slots for locals and
- * awaited values that live across suspension points. Zero backend changes are required.
+ * Rewrites an `async` body into an ordinary synchronous one that returns a `std.async.Future<T>`. A body without an `await`
+ * returns a future that has settled. Any other becomes the step of a `std.async.AsyncTask<T>`, which is its future too: a loop
+ * over a `switch` on the task's state, with a state for what follows each `await`, its locals in slots that live across them
+ * (`AsyncSlot`). The step returns the outcome once the body has ended, and null while it waits. No back end knows of any of this.
  *
  * What the body throws, before or after it waited, settles its future as `Failed`. An awaited future that failed throws its
  * exception in the state that resumes, which has the handler of the state that waited.
  */
 class AsyncLowerer {
-	/** The state of a body that has ended. */
-	static inline final SETTLED = -1;
-
 	final span:SourceSpan;
 	final isVoid:Bool;
 	final isInferredValue:Bool;
 	final temporaries:TemporaryNumbers;
 
-	final promiseLocal:TemporaryLocal;
-	final syncOutcomeLocal:TemporaryLocal;
-	final doneLocal:TemporaryLocal;
-	final resultSlotLocal:TemporaryLocal;
-	final ensurePromiseFnLocal:TemporaryLocal;
-	final settleFnLocal:TemporaryLocal;
-	final cancelPromiseFnLocal:TemporaryLocal;
-	final stopPromiseFnLocal:TemporaryLocal;
-	final failPromiseFnLocal:TemporaryLocal;
-	final stateLocal:TemporaryLocal;
-	final cancelledLocal:TemporaryLocal;
-	final cancelActiveLocal:TemporaryLocal;
-	final runningLocal:TemporaryLocal;
-	final pendingLocal:TemporaryLocal;
-	final stepLocal:TemporaryLocal;
-	final cleanupsLocal:TemporaryLocal;
-	final unwindLocal:TemporaryLocal;
-	final caughtExLocal:TemporaryLocal;
+	/** The task the body runs as (`std.async.FutureState`), which its step is given. */
+	final taskLocal:TemporaryLocal;
 	final usesCleanups:Bool;
+
+	var resultLocal:Null<TemporaryLocal> = null;
+	var caughtLocal:Null<TemporaryLocal> = null;
 
 	final hoistedDecls:Array<AstStatement> = [];
 	final states:Array<Array<AstStatement>> = [];
@@ -87,27 +71,10 @@ class AsyncLowerer {
 		this.isInferredValue = isInferredValue;
 		this.usesCleanups = usesCleanups;
 		this.temporaries = temporaries;
-		this.promiseLocal = temporaries.make("__async_promise");
-		this.syncOutcomeLocal = temporaries.make("__async_syncOutcome");
-		this.doneLocal = temporaries.make("__async_done");
-		this.resultSlotLocal = temporaries.make("__async_resultSlot");
-		this.ensurePromiseFnLocal = temporaries.make("__async_ensurePromiseFn");
-		this.settleFnLocal = temporaries.make("__async_settleFn");
-		this.cancelPromiseFnLocal = temporaries.make("__async_cancelPromiseFn");
-		this.stopPromiseFnLocal = temporaries.make("__async_stopPromiseFn");
-		this.failPromiseFnLocal = temporaries.make("__async_failPromiseFn");
-		this.stateLocal = temporaries.make(AsyncPlan.STATE);
-		this.cancelledLocal = temporaries.make("__async_cancelled");
-		this.cancelActiveLocal = temporaries.make("__async_cancelActive");
-		this.runningLocal = temporaries.make("__async_running");
-		this.pendingLocal = temporaries.make("__async_pending");
-		this.stepLocal = temporaries.make("__async_step");
-		this.cleanupsLocal = temporaries.make(AsyncPlan.CLEANUPS);
-		this.unwindLocal = temporaries.make(AsyncPlan.UNWIND);
-		this.caughtExLocal = temporaries.make("__async_ex");
+		this.taskLocal = temporaries.make(AsyncPlan.TASK);
 		this.states.push([]);
 		this.plan.states.push(new AsyncState());
-		this.stateLocal.asyncPlan = plan;
+		this.taskLocal.asyncPlan = plan;
 		this.stateHandlers.push(-1);
 		this.stateHandlerDepths.push(null);
 		this.currentState = 0;
@@ -117,10 +84,9 @@ class AsyncLowerer {
 	 * Lowers `statements` (the body of an `async` function or lambda) into synchronous statements returning
 	 * `std.async.Future<T>`.
 	 *
-	 * - Functions with no `await` expressions take a direct synchronous fast-path (no state machine, no `Promise`).
-	 * - Functions with `await` expressions lazily allocate `std.async.Promise<T>` only on the first genuinely
-	 *   pending `await`, returning `Future.resolved` / `Future.fromOutcome` / `Future.failed` / `Future.cancelled` /
-	 *   `Future.stopped` directly when completing synchronously.
+	 * - Functions with no `await` expressions take a direct synchronous fast-path (no task).
+	 * - Functions with `await` expressions make one object, the task, which `build` describes, once they get past the statements
+	 *   that can return before the first of them (`endsEarly`).
 	 */
 	public static function lower(statements:Array<AstStatement>, span:SourceSpan, isVoid:Bool,
 			isInferredValue:Bool, temporaries:TemporaryNumbers):Array<AstStatement> {
@@ -129,13 +95,36 @@ class AsyncLowerer {
 			return lowerer.buildSyncOnly(statements);
 		}
 		var usesCleanups = containsCleanupStmts(statements);
-		var lowerer = new AsyncLowerer(span, isVoid, isInferredValue, usesCleanups, temporaries);
-		return lowerer.build(statements);
+		var lowerer = new AsyncLowerer(span, isVoid, isInferredValue, usesCleanups, temporaries),
+			early = isInferredValue ? 0 : endsEarly(statements);
+		if (early == 0)
+			return lowerer.build(statements);
+		var first = lowerer.rewriteSyncOnlyStmts(statements.slice(0, early));
+		return lowerer.failing(first.concat(lowerer.build(statements.slice(early))));
 	}
 
-	/** The type of the slot that holds an inferred result, of type `value`, as `storeResultStmt` keeps it. */
-	public static function resultSlotType(value:CompilerType):CompilerType
-		return TArray(TInstance(NominalKind.Enum, DeclarationId.of(StdlibNames.OUTCOME), [value]));
+	/**
+	 * How many of the first statements of a body that waits run before its task is made, since they can return: up to the last
+	 * one that does ahead of the first `await`. None when one of them has a cleanup, which the task runs, or declares a local
+	 * that is not final: the task would share a cell with them for it.
+	 */
+	static function endsEarly(statements:Array<AstStatement>):Int {
+		var count = 0;
+		for (index => stmt in statements) {
+			if (containsAwaitStmt(stmt) || containsCleanupStmt(stmt))
+				break;
+			switch stmt {
+				case VarDeclaration(_, _, _, _, _, isFinal) if (isFinal == true):
+				case VarDeclaration(_, _, _, _, _, _), UninitializedDeclaration(_, _, _, _),
+					TemporaryDeclaration(_, _, _, _):
+					break;
+				default:
+					if (anyReturn([stmt], inner -> inner.match(Return(_, _) | ReturnVoid(_))))
+						count = index + 1;
+			}
+		}
+		return count;
+	}
 
 	/**
 	 * Whether a body whose result nothing declares answers no value, so that its future is a `Future<Void>`: as in a body that
@@ -257,10 +246,19 @@ class AsyncLowerer {
 		};
 	}
 
+	inline function task(s:SourceSpan):AstExpression
+		return TemporaryVariable(taskLocal, s);
+
+	inline function onTask(name:String, arguments:Array<AstExpression>, s:SourceSpan):AstExpression
+		return MethodCall(task(s), name, arguments, s);
+
+	inline function goTo(state:Int, s:SourceSpan):AstStatement
+		return FieldAssignment(task(s), AsyncPlan.STATE, IntegerLiteral(state, s), s);
+
 	function emitJump(targetState:Int, s:SourceSpan):Void {
 		if (stateTerminated())
 			return;
-		emit(TemporaryAssignment(stateLocal, IntegerLiteral(targetState, s), s));
+		emit(goTo(targetState, s));
 		emit(Continue(s));
 	}
 
@@ -274,11 +272,7 @@ class AsyncLowerer {
 	function storeSlotStmt(slot:TemporaryLocal, value:AstExpression, s:SourceSpan,
 			byClosure:Bool = false):AstStatement {
 		slotWritten(slot, byClosure);
-		var slotVar = TemporaryVariable(slot, s);
-		var isEmpty = Equal(Member(slotVar, "length", s), IntegerLiteral(0, s), s);
-		var pushStmt = Expression(MethodCall(slotVar, "push", [value], s), s);
-		var setStmt = IndexAssignment(slotVar, IntegerLiteral(0, s), value, s);
-		return If(isEmpty, [pushStmt], [setStmt], s);
+		return IndexAssignment(TemporaryVariable(slot, s), IntegerLiteral(0, s), value, s);
 	}
 
 	static inline function readSlot(slot:TemporaryLocal, s:SourceSpan):AstExpression
@@ -316,7 +310,7 @@ class AsyncLowerer {
 	}
 
 	function emitUnwindCall(depthExpr:AstExpression, suppress:Bool, s:SourceSpan):AstStatement {
-		return Expression(ClosureCall(TemporaryVariable(unwindLocal, s), [depthExpr, BoolLiteral(suppress, s)], s), s);
+		return Expression(onTask(AsyncPlan.UNWIND, [depthExpr, BoolLiteral(suppress, s)], s), s);
 	}
 
 	function emitUnwindToZero(suppress:Bool, s:SourceSpan, out:Array<AstStatement>):Void {
@@ -332,14 +326,14 @@ class AsyncLowerer {
 
 	function emitSaveDepth(prefix:String, s:SourceSpan):TemporaryLocal {
 		var depthSlot = allocSlot(prefix, IntType, s);
-		emitStoreSlot(depthSlot, Member(TemporaryVariable(cleanupsLocal, s), "length", s), s);
+		emitStoreSlot(depthSlot, onTask("depth", [], s), s);
 		return depthSlot;
 	}
 
 	function emitPushCleanup(fnBody:Array<AstStatement>, tag:String, s:SourceSpan, out:Array<AstStatement>):Void {
 		var cSpan = genSpan(tag, s);
 		var cb = Lambda([], fnBody, 'async_${tag}_${nextId++}', cSpan);
-		out.push(Expression(MethodCall(TemporaryVariable(cleanupsLocal, s), "push", [cb], s), s));
+		out.push(Expression(onTask(AsyncPlan.DEFERS, [cb], s), s));
 	}
 
 	function emitScopedCleanupPush(slot:TemporaryLocal, s:SourceSpan, out:Array<AstStatement>):Void {
@@ -359,231 +353,81 @@ class AsyncLowerer {
 		return AnnotatedStatement(NullSafetyOff, Throw(MethodCall(exVar, "unwrap", [], s), s), s);
 	}
 
-	function buildUnwindLambda(s:SourceSpan):AstExpression {
-		var uSpan = genSpan("unwind", s);
-		var targetLocal = temporaries.make('__async_target_${nextId++}');
-		var suppressLocal = temporaries.make('__async_suppress_${nextId++}');
-		var errLocal = temporaries.make('__async_uerr_${nextId++}');
-		var fnLocal = temporaries.make('__async_ufn_${nextId++}');
-		var ceName = '__async_uce_${nextId++}';
-		var rethrowLocal = temporaries.make('__async_urethrow_${nextId++}');
-		var exType = NamedType(StdlibNames.EXCEPTION);
+	static inline function outcome(name:String, s:SourceSpan):AstExpression
+		return Variable(StdlibNames.OUTCOME + "." + name, s);
 
-		var loopBody:Array<AstStatement> = [
-			TemporaryDeclaration(fnLocal, null,
-				MethodCall(TemporaryVariable(cleanupsLocal, uSpan), "pop", [], uSpan), uSpan),
-			If(NotEqual(TemporaryVariable(fnLocal, uSpan), NullLiteral(uSpan), uSpan), [
-				Try([Expression(ClosureCall(TemporaryVariable(fnLocal, uSpan), [], uSpan), uSpan)], [
-					{
-						name: ceName,
-						nameSpan: uSpan,
-						type: exType,
-						statements: [
-							If(And(Not(TemporaryVariable(suppressLocal, uSpan), uSpan),
-								Equal(TemporaryVariable(errLocal, uSpan), NullLiteral(uSpan), uSpan), uSpan), [
-									TemporaryAssignment(errLocal, Variable(ceName, uSpan, AstReference.BARE), uSpan)
-								], [], uSpan)
-						],
-						span: uSpan
-					}
-				], uSpan)
-			], [], uSpan)
-		];
+	static inline function failed(error:AstExpression, s:SourceSpan):AstExpression
+		return Call(StdlibNames.OUTCOME + ".Failed", [error], s);
 
-		var body:Array<AstStatement> = [
-			TemporaryDeclaration(errLocal, NullableType(exType), NullLiteral(uSpan), uSpan),
-			While(Greater(Member(TemporaryVariable(cleanupsLocal, uSpan), "length", uSpan),
-				TemporaryVariable(targetLocal, uSpan), uSpan), loopBody, uSpan),
-			If(NotEqual(TemporaryVariable(errLocal, uSpan), NullLiteral(uSpan), uSpan), [
-				TemporaryDeclaration(rethrowLocal, exType, TemporaryVariable(errLocal, uSpan), uSpan),
-				emitRethrowException(TemporaryVariable(rethrowLocal, uSpan), uSpan)
-			], [], uSpan)
-		];
+	static inline function success(value:AstExpression, s:SourceSpan):AstExpression
+		return Call(StdlibNames.OUTCOME + ".Success", [value], s);
 
-		var targetArg:AstArgument = {
-			name: targetLocal.name,
-			type: IntType,
-			span: uSpan,
-			nameSpan: uSpan,
-			optional: false,
-			local: targetLocal
-		};
-		var suppressArg:AstArgument = {
-			name: suppressLocal.name,
-			type: BoolType,
-			span: uSpan,
-			nameSpan: uSpan,
-			optional: false,
-			local: suppressLocal
-		};
-		return Lambda([targetArg, suppressArg], body, 'async_unwind_${nextId++}', uSpan);
-	}
-
-	function emitPromiseInit(s:SourceSpan):AstExpression {
-		return isVoid
-			? NewGeneric(StdlibNames.PROMISE, [VoidType], [], s)
-			: New(StdlibNames.PROMISE, [], s);
-	}
-
-	function buildCancelCallback(base:SourceSpan):AstExpression {
-		var cancelSpan = genSpan("setControls", base);
-		var cancelFnLocal = temporaries.make('__async_cancelFn_${nextId++}');
-		return Lambda([], [
-			TemporaryAssignment(cancelledLocal, BoolLiteral(true, cancelSpan), cancelSpan),
-			TemporaryDeclaration(cancelFnLocal, null, TemporaryVariable(cancelActiveLocal, cancelSpan), cancelSpan),
-			If(NotEqual(TemporaryVariable(cancelFnLocal, cancelSpan), NullLiteral(cancelSpan), cancelSpan), [
-				TemporaryAssignment(cancelActiveLocal, NullLiteral(cancelSpan), cancelSpan),
-				Expression(ClosureCall(TemporaryVariable(cancelFnLocal, cancelSpan), [], cancelSpan), cancelSpan)
-			], [], cancelSpan)
-		], 'async_cancel_${nextId++}', cancelSpan);
-	}
-
-	function emitEnsurePromiseStmts(s:SourceSpan, out:Array<AstStatement>):Void {
-		if (isInferredValue) {
-			out.push(Expression(ClosureCall(TemporaryVariable(ensurePromiseFnLocal, s), [], s), s));
-		} else {
-			var pSpan = genSpan("ensurePromise", s);
-			var pLocal = temporaries.make('__async_p_${nextId++}');
-			out.push(If(Equal(TemporaryVariable(promiseLocal, pSpan), NullLiteral(pSpan), pSpan), [
-				TemporaryAssignment(promiseLocal, emitPromiseInit(pSpan), pSpan),
-				TemporaryDeclaration(pLocal, null, TemporaryVariable(promiseLocal, pSpan), pSpan),
-				If(NotEqual(TemporaryVariable(pLocal, pSpan), NullLiteral(pSpan), pSpan), [
-					Expression(MethodCall(TemporaryVariable(pLocal, pSpan), "setControls", [buildCancelCallback(pSpan)],
-						pSpan), pSpan)
-				], [], pSpan)
-			], [], pSpan));
-		}
-	}
-
-	/** Runs every cleanup before the future is cancelled or stopped. What one throws fails the future instead. */
-	function emitUnwindOrFail(resetRunning:Bool, s:SourceSpan):AstStatement {
-		var name = '__async_unwound_${nextId++}';
-		var catchBody:Array<AstStatement> = [];
-		if (resetRunning)
-			catchBody.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
-		emitFailStmts(Variable(name, s, AstReference.BARE), s, catchBody);
-		return Try([emitUnwindCall(IntegerLiteral(0, s), false, s)], [
-			{
-				name: name,
-				nameSpan: s,
-				type: NamedType(StdlibNames.EXCEPTION),
-				statements: catchBody,
-				span: s
-			}
-		], s);
-	}
-
-	/**
-	 * Fails the promise with `error`, or where nothing waited yet leaves it in `caughtExLocal`, for the function to return a
-	 * failed future (`build`).
-	 */
-	function emitFailStmts(error:AstExpression, s:SourceSpan, out:Array<AstStatement>):Void {
-		out.push(TemporaryAssignment(caughtExLocal, error, s));
-		if (isInferredValue)
-			out.push(Expression(ClosureCall(TemporaryVariable(failPromiseFnLocal, s), [], s), s));
-		else
-			emitFailPromiseStmts(s, out);
-	}
-
-	function emitFailPromiseStmts(s:SourceSpan, out:Array<AstStatement>):Void {
-		var pLocal = temporaries.make('__async_p_${nextId++}');
-		var eLocal = temporaries.make('__async_e_${nextId++}');
-		out.push(TemporaryDeclaration(pLocal, null, TemporaryVariable(promiseLocal, s), s));
-		out.push(TemporaryDeclaration(eLocal, null, TemporaryVariable(caughtExLocal, s), s));
-		out.push(If(And(NotEqual(TemporaryVariable(pLocal, s), NullLiteral(s), s),
-			NotEqual(TemporaryVariable(eLocal, s), NullLiteral(s), s), s), [
-				Expression(MethodCall(TemporaryVariable(pLocal, s), "fail", [TemporaryVariable(eLocal, s)], s), s)
-			], [], s));
-	}
-
-	/** The state is over, so that what an observer of the future throws as it settles is not the body's to handle. */
-	function emitSettled(s:SourceSpan, out:Array<AstStatement>):Void
-		out.push(TemporaryAssignment(stateLocal, IntegerLiteral(SETTLED, s), s));
-
-	function emitCancelWithCleanupStmts(resetRunning:Bool, s:SourceSpan):Array<AstStatement> {
-		var out:Array<AstStatement> = [];
+	/** Ends the body with the outcome `name`, no success, after its cleanups: what one of those throws fails it instead. */
+	function emitStop(name:String, s:SourceSpan, out:Array<AstStatement>):Void {
 		if (usesCleanups) {
-			out.push(emitUnwindOrFail(resetRunning, s));
+			var caught = '__async_unwound_${nextId++}';
+			out.push(Try([emitUnwindCall(IntegerLiteral(0, s), false, s)], [
+				{
+					name: caught,
+					nameSpan: s,
+					type: NamedType(StdlibNames.EXCEPTION),
+					statements: [Return(failed(Variable(caught, s, AstReference.BARE), s), s)],
+					span: s
+				}
+			], s));
 		}
-		if (resetRunning)
-			out.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
-		emitCancelPromiseStmts(s, out);
-		return out;
+		out.push(Return(outcome(name, s), s));
 	}
 
-	function emitStopWithCleanupStmts(resetRunning:Bool, s:SourceSpan):Array<AstStatement> {
-		var out:Array<AstStatement> = [];
-		if (usesCleanups) {
-			out.push(emitUnwindOrFail(resetRunning, s));
+	/** Ends the body with `result`, made before its cleanups run: what one of those throws is the body's to catch. */
+	function emitResult(result:AstExpression, s:SourceSpan, out:Array<AstStatement>):Void {
+		if (!usesCleanups) {
+			out.push(Return(result, s));
+			return;
 		}
-		if (resetRunning)
-			out.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
-		emitStopPromiseStmts(s, out);
-		return out;
+		out.push(storeSlotStmt(resultSlot(), result, s));
+		emitEndStored(s, out);
 	}
+
+	/** Ends the body with what its result slot holds. */
+	function emitEndStored(s:SourceSpan, out:Array<AstStatement>):Void {
+		emitUnwindToZero(false, s, out);
+		out.push(Return(readSlot(resultSlot(), s), s));
+	}
+
+	/** The slot for the outcome of the body, whose type is known as it is typed (`AsyncPlan.RESULT_REASON`). */
+	function resultSlot():TemporaryLocal {
+		var known = resultLocal;
+		if (known != null)
+			return known;
+		var made = temporaries.make('__async_result_${nextId++}'), s = genSpan("result");
+		made.asyncSlot = new AsyncSlot(plan, "result");
+		hoistedDecls.push(TemporaryDeclaration(made, null, ArrayLiteral([], s), s));
+		return resultLocal = made;
+	}
+
+	/** The slot for the exception on its way to a handler. */
+	function caughtSlot():TemporaryLocal
+		return caughtLocal ?? (caughtLocal = allocSlot("caught", NullableType(NamedType(StdlibNames.EXCEPTION)), span));
 
 	function emitCompleteVoidStmts(s:SourceSpan, out:Array<AstStatement>):Void {
 		emitUnwindToZero(false, s, out);
-		emitSettled(s, out);
-		out.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
-		out.push(TemporaryAssignment(doneLocal, IntegerLiteral(1, s), s));
-		var pLocal = temporaries.make('__async_p_${nextId++}');
-		out.push(TemporaryDeclaration(pLocal, null, TemporaryVariable(promiseLocal, s), s));
-		out.push(If(NotEqual(TemporaryVariable(pLocal, s), NullLiteral(s), s), [
-			Expression(MethodCall(TemporaryVariable(pLocal, s), "complete", [], s), s)
-		], [], s));
-		out.push(ReturnVoid(s));
+		out.push(Return(Member(Call(StdlibNames.FUTURE + ".resolvedVoid", [], s), "outcome", s), s));
 	}
+
+	/** The type of what a task of type `task` settles with. */
+	public static function outcomeOf(task:CompilerType):CompilerType
+		return switch task {
+			case TInstance(_, _, [value]):
+				TInstance(NominalKind.Enum, DeclarationId.of(StdlibNames.OUTCOME), [Monomorphs.follow(value)]);
+			default: throw new InternalError("The task of an async body has no result type");
+		};
 
 	static function copyEnv(env:Map<String, TemporaryLocal>):Map<String, TemporaryLocal> {
 		var copy:Map<String, TemporaryLocal> = [];
 		for (k => v in env)
 			copy.set(k, v);
 		return copy;
-	}
-
-	function emitCancelPromiseStmts(s:SourceSpan, out:Array<AstStatement>):Void {
-		if (isInferredValue) {
-			out.push(TemporaryAssignment(doneLocal, IntegerLiteral(2, s), s));
-			out.push(Expression(ClosureCall(TemporaryVariable(cancelPromiseFnLocal, s), [], s), s));
-		} else if (isVoid) {
-			out.push(TemporaryAssignment(doneLocal, IntegerLiteral(2, s), s));
-			var pLocal = temporaries.make('__async_p_${nextId++}');
-			out.push(TemporaryDeclaration(pLocal, null, TemporaryVariable(promiseLocal, s), s));
-			out.push(If(NotEqual(TemporaryVariable(pLocal, s), NullLiteral(s), s), [
-				Expression(MethodCall(TemporaryVariable(pLocal, s), "cancel", [], s), s)
-			], [], s));
-		} else {
-			var cancelledExpr = Variable(StdlibNames.OUTCOME + ".Cancelled", s);
-			out.push(TemporaryAssignment(syncOutcomeLocal, cancelledExpr, s));
-			var pLocal = temporaries.make('__async_p_${nextId++}');
-			out.push(TemporaryDeclaration(pLocal, null, TemporaryVariable(promiseLocal, s), s));
-			out.push(If(NotEqual(TemporaryVariable(pLocal, s), NullLiteral(s), s), [
-				Expression(MethodCall(TemporaryVariable(pLocal, s), "cancel", [], s), s)
-			], [], s));
-		}
-	}
-
-	function emitStopPromiseStmts(s:SourceSpan, out:Array<AstStatement>):Void {
-		var stoppedExpr = Variable(StdlibNames.OUTCOME + ".Stopped", s);
-		if (isInferredValue) {
-			out.push(TemporaryAssignment(doneLocal, IntegerLiteral(3, s), s));
-			out.push(Expression(ClosureCall(TemporaryVariable(stopPromiseFnLocal, s), [], s), s));
-		} else if (isVoid) {
-			out.push(TemporaryAssignment(doneLocal, IntegerLiteral(3, s), s));
-			var pLocal = temporaries.make('__async_p_${nextId++}');
-			out.push(TemporaryDeclaration(pLocal, null, TemporaryVariable(promiseLocal, s), s));
-			out.push(If(NotEqual(TemporaryVariable(pLocal, s), NullLiteral(s), s), [
-				Expression(MethodCall(TemporaryVariable(pLocal, s), "resolve", [stoppedExpr], s), s)
-			], [], s));
-		} else {
-			out.push(TemporaryAssignment(syncOutcomeLocal, stoppedExpr, s));
-			var pLocal = temporaries.make('__async_p_${nextId++}');
-			out.push(TemporaryDeclaration(pLocal, null, TemporaryVariable(promiseLocal, s), s));
-			out.push(If(NotEqual(TemporaryVariable(pLocal, s), NullLiteral(s), s), [
-				Expression(MethodCall(TemporaryVariable(pLocal, s), "resolve", [stoppedExpr], s), s)
-			], [], s));
-		}
 	}
 
 	/**
@@ -597,30 +441,6 @@ class AsyncLowerer {
 		if (!isImplicitReturn(expression, s))
 			throw new CompileError(new Diagnostic(DiagnosticCode.TYPE_CONSTRAINT,
 				'An `async` function that returns `std.async.Future<Void>` cannot return a value', s));
-	}
-
-	/**
-	 * Keeps the value of an inferred result. The slot holds outcomes rather than values: what `valExpr` is comes out only as
-	 * it is typed, and where it is Void there is no value to hold (docs/design/ERROR_MODEL.md, "`Void` is the unit type").
-	 */
-	function storeResultStmt(valExpr:AstExpression, s:SourceSpan):AstStatement
-		return Expression(MethodCall(TemporaryVariable(resultSlotLocal, s), "push",
-			[Call(StdlibNames.OUTCOME + ".Success", [valExpr], s)], s), s);
-
-	/** The outcome `storeResultStmt` kept last: a cleanup that throws can leave one before it. */
-	function storedResult(s:SourceSpan):AstExpression {
-		var slot = TemporaryVariable(resultSlotLocal, s);
-		return Index(slot, Sub(Member(slot, "length", s), IntegerLiteral(1, s), s), s);
-	}
-
-	/** Completes with the inferred result already kept by `storeResultStmt`. */
-	function emitCompleteStoredStmts(s:SourceSpan, out:Array<AstStatement>):Void {
-		emitUnwindToZero(false, s, out);
-		emitSettled(s, out);
-		out.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
-		out.push(TemporaryAssignment(doneLocal, IntegerLiteral(1, s), s));
-		out.push(Expression(ClosureCall(TemporaryVariable(settleFnLocal, s), [], s), s));
-		out.push(ReturnVoid(s));
 	}
 
 	/**
@@ -660,30 +480,8 @@ class AsyncLowerer {
 			default: false;
 		};
 
-	function emitCompleteValueStmts(valExpr:AstExpression, s:SourceSpan, out:Array<AstStatement>):Void {
-		if (isInferredValue) {
-			out.push(storeResultStmt(valExpr, s));
-			emitCompleteStoredStmts(s, out);
-			return;
-		} else {
-			out.push(TemporaryAssignment(syncOutcomeLocal,
-				Call(StdlibNames.OUTCOME + ".Success", [valExpr], s), s));
-			emitUnwindToZero(false, s, out);
-			emitSettled(s, out);
-			out.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
-			var pLocal = temporaries.make('__async_p_${nextId++}');
-			var oLocal = temporaries.make('__async_o_${nextId++}');
-			out.push(TemporaryDeclaration(pLocal, null, TemporaryVariable(promiseLocal, s), s));
-			out.push(If(NotEqual(TemporaryVariable(pLocal, s), NullLiteral(s), s), [
-				TemporaryDeclaration(oLocal, null, TemporaryVariable(syncOutcomeLocal, s), s),
-				If(NotEqual(TemporaryVariable(oLocal, s), NullLiteral(s), s), [
-					Expression(MethodCall(TemporaryVariable(pLocal, s), "resolve", [TemporaryVariable(oLocal, s)], s),
-						s)
-				], [], s)
-			], [], s));
-		}
-		out.push(ReturnVoid(s));
-	}
+	function emitCompleteValueStmts(valExpr:AstExpression, s:SourceSpan, out:Array<AstStatement>):Void
+		emitResult(success(valExpr, s), s, out);
 
 	function lowerPropagateExpr(valExpr:AstExpression, s:SourceSpan):AstExpression {
 		var pSpan = genSpan("propagate", s);
@@ -735,21 +533,24 @@ class AsyncLowerer {
 		], [], true, pSpan));
 	}
 
+	/**
+	 * The body as the step of a task: `return $async.task(task -> step).start();`, where the step is a loop over the `switch` on
+	 * the task's state. The slots of the locals are declared before it, for it to capture; those that nothing else captures
+	 * become fields of the task (`AsyncFrame`), which is the environment of the step's closure.
+	 */
 	function build(statements:Array<AstStatement>):Array<AstStatement> {
 		var s = genSpan("root");
-		var env:Map<String, TemporaryLocal> = [];
-		lowerStatements(statements, env, -1, -1, null, null);
+		lowerStatements(statements, [], -1, -1, null, null);
 
 		// Finish the final fallthrough state.
 		if (!stateTerminated()) {
-			if (isVoid) {
+			if (isVoid)
 				emitCompleteVoidStmts(s, states[currentState]);
-			} else {
-				emit(Break(s));
-			}
+			else
+				emitStop("Cancelled", s, states[currentState]);
 		}
 
-		// Build switch (__state) cases.
+		// Build switch (state) cases.
 		var switchCases:Array<AstSwitchCase> = [];
 		if (order.length != states.length)
 			throw new InternalError("A state of an async body has no statements of its own, or two sets");
@@ -757,7 +558,7 @@ class AsyncLowerer {
 		for (i in order) {
 			var body = states[i];
 			if (body.length == 0)
-				body.push(Break(s));
+				emitStop("Cancelled", s, body);
 			switchCases.push({
 				patterns: [IntegerLiteral(i, s)],
 				guard: null,
@@ -765,29 +566,24 @@ class AsyncLowerer {
 				span: s
 			});
 		}
+		var noState:Array<AstStatement> = [];
+		emitStop("Cancelled", s, noState);
+		var dispatch = Switch(Member(task(s), AsyncPlan.STATE, s), switchCases, noState, true, s);
 
-		var dispatchStmt:AstStatement = Switch(TemporaryVariable(stateLocal, s), switchCases, [Break(s)], true, s);
 		var exSpan = genSpan("dispatchCatch", s);
 		var caughtName = '__async_caught_${nextId++}';
 		var caughtVar = Variable(caughtName, exSpan, AstReference.BARE);
-		var unhandledStmts:Array<AstStatement> = [
-			If(Equal(TemporaryVariable(stateLocal, exSpan), IntegerLiteral(SETTLED, exSpan), exSpan),
-				[emitRethrowException(caughtVar, exSpan)], [], exSpan)
-		];
-		emitUnwindToZero(true, exSpan, unhandledStmts);
-		emitSettled(exSpan, unhandledStmts);
-		unhandledStmts.push(TemporaryAssignment(runningLocal, BoolLiteral(false, exSpan), exSpan));
-		emitFailStmts(caughtVar, exSpan, unhandledStmts);
-		unhandledStmts.push(ReturnVoid(exSpan));
-
+		var unhandled:Array<AstStatement> = [];
+		emitUnwindToZero(true, exSpan, unhandled);
+		unhandled.push(Return(failed(caughtVar, exSpan), exSpan));
 		var handlerCases:Array<AstSwitchCase> = [];
 		for (i in 0...stateHandlers.length) {
 			var handler = stateHandlers[i];
 			if (handler >= 0) {
 				var hStmts:Array<AstStatement> = [];
 				emitUnwindToSlot(stateHandlerDepths[i], true, exSpan, hStmts);
-				hStmts.push(TemporaryAssignment(caughtExLocal, caughtVar, exSpan));
-				hStmts.push(TemporaryAssignment(stateLocal, IntegerLiteral(handler, exSpan), exSpan));
+				hStmts.push(storeSlotStmt(caughtSlot(), caughtVar, exSpan));
+				hStmts.push(goTo(handler, exSpan));
 				hStmts.push(Continue(exSpan));
 				handlerCases.push({
 					patterns: [IntegerLiteral(i, exSpan)],
@@ -798,208 +594,36 @@ class AsyncLowerer {
 			}
 		}
 		var catchBody:Array<AstStatement> = handlerCases.length > 0
-			? [Switch(TemporaryVariable(stateLocal, exSpan), handlerCases, unhandledStmts, true, exSpan)]
-			: unhandledStmts;
-		dispatchStmt = Try([dispatchStmt], [
-			{
-				name: caughtName,
-				nameSpan: exSpan,
-				type: NamedType(StdlibNames.EXCEPTION),
-				statements: catchBody,
-				span: exSpan
-			}
-		], exSpan);
+			? [Switch(Member(task(exSpan), AsyncPlan.STATE, exSpan), handlerCases, unhandled, true, exSpan)]
+			: unhandled;
 
-		var cancelEarlyStmts = emitCancelWithCleanupStmts(true, s);
-		cancelEarlyStmts.push(ReturnVoid(s));
-		var innerLoopBody:Array<AstStatement> = [
-			If(TemporaryVariable(cancelledLocal, s), cancelEarlyStmts, [], s),
-			dispatchStmt
-		];
-
-		var outerLoopBody:Array<AstStatement> = [
-			TemporaryAssignment(pendingLocal, BoolLiteral(false, s), s),
-			While(BoolLiteral(true, s), innerLoopBody, s),
-			If(Not(TemporaryVariable(pendingLocal, s), s), [
-				TemporaryAssignment(runningLocal, BoolLiteral(false, s), s),
-				ReturnVoid(s)
-			], [], s)
-		];
-
+		var cancelled:Array<AstStatement> = [];
+		emitStop("Cancelled", s, cancelled);
 		var stepBody:Array<AstStatement> = [
-			If(TemporaryVariable(runningLocal, s), [
-				TemporaryAssignment(pendingLocal, BoolLiteral(true, s), s),
-				ReturnVoid(s)
-			], [], s),
-			TemporaryAssignment(runningLocal, BoolLiteral(true, s), s),
-			While(BoolLiteral(true, s), outerLoopBody, s)
+			While(BoolLiteral(true, s), [
+				If(Member(task(s), "cancelled", s), cancelled, [], s),
+				Try([dispatch], [
+					{
+						name: caughtName,
+						nameSpan: exSpan,
+						type: NamedType(StdlibNames.EXCEPTION),
+						statements: catchBody,
+						span: exSpan
+					}
+				], exSpan)
+			], s)
 		];
-
-		var voidFnType = FunctionType([], VoidType, []);
-		var dummyStepSpan = genSpan("stepDummy");
-		var stepSpan = genSpan("step");
-
-		var out:Array<AstStatement> = [];
-		if (isInferredValue) {
-			var resSlotSpan = genSpan("resultSlot");
-			out.push(TemporaryDeclaration(resultSlotLocal, null, ArrayLiteral([], resSlotSpan), resSlotSpan));
-			out.push(TemporaryDeclaration(doneLocal, IntType, IntegerLiteral(0, s), s));
-			out.push(TemporaryDeclaration(ensurePromiseFnLocal, voidFnType,
-				Lambda([], [], 'async_ensurep_init_${nextId++}', genSpan("ensurePInit")), s));
-			out.push(TemporaryDeclaration(settleFnLocal, voidFnType,
-				Lambda([], [], 'async_settle_init_${nextId++}', genSpan("settleInit")), s));
-			out.push(TemporaryDeclaration(cancelPromiseFnLocal, voidFnType,
-				Lambda([], [], 'async_cancelp_init_${nextId++}', genSpan("cancelPInit")), s));
-			out.push(TemporaryDeclaration(stopPromiseFnLocal, voidFnType,
-				Lambda([], [], 'async_stopp_init_${nextId++}', genSpan("stopPInit")), s));
-			out.push(TemporaryDeclaration(failPromiseFnLocal, voidFnType,
-				Lambda([], [], 'async_failp_init_${nextId++}', genSpan("failPInit")), s));
-		} else {
-			var pSpan = genSpan("promise", s);
-			var pDummy = temporaries.make('__async_pSeed_${nextId++}');
-			out.push(TemporaryDeclaration(promiseLocal, null, NullLiteral(pSpan), pSpan));
-			var seedBody:Array<AstStatement> = [
-				TemporaryDeclaration(pDummy, null, emitPromiseInit(pSpan), pSpan),
-				TemporaryAssignment(promiseLocal, TemporaryVariable(pDummy, pSpan), pSpan)
-			];
-			if (isVoid) {
-				out.push(TemporaryDeclaration(doneLocal, IntType, IntegerLiteral(0, s), s));
-			} else {
-				var oSpan = genSpan("syncOutcome", s);
-				out.push(TemporaryDeclaration(syncOutcomeLocal, null, NullLiteral(oSpan), oSpan));
-				seedBody.push(TemporaryAssignment(syncOutcomeLocal,
-					Member(Member(TemporaryVariable(pDummy, oSpan), "future", oSpan), "outcome", oSpan), oSpan));
-			}
-			out.push(If(BoolLiteral(false, pSpan), seedBody, [], pSpan));
-		}
-
-		out.push(TemporaryDeclaration(stateLocal, IntType, IntegerLiteral(0, s), s));
-		out.push(TemporaryDeclaration(cancelledLocal, BoolType, BoolLiteral(false, s), s));
-		out.push(TemporaryDeclaration(cancelActiveLocal, NullableType(voidFnType), NullLiteral(s), s));
-		out.push(TemporaryDeclaration(runningLocal, BoolType, BoolLiteral(false, s), s));
-		out.push(TemporaryDeclaration(pendingLocal, BoolType, BoolLiteral(false, s), s));
-		if (usesCleanups) {
-			out.push(TemporaryDeclaration(cleanupsLocal, ArrayType(voidFnType), ArrayLiteral([], s), s));
-			out.push(TemporaryDeclaration(unwindLocal, FunctionType([IntType, BoolType], VoidType, []),
-				buildUnwindLambda(s), s));
-		}
-		out.push(TemporaryDeclaration(caughtExLocal, NullableType(NamedType(StdlibNames.EXCEPTION)), NullLiteral(s),
-			s));
-
-		for (decl in hoistedDecls)
-			out.push(decl);
-
-		out.push(TemporaryDeclaration(stepLocal, voidFnType,
-			Lambda([], [], 'async_step_init_${nextId++}', dummyStepSpan), s));
-		out.push(TemporaryAssignment(stepLocal,
-			Lambda([], stepBody, 'async_step_${nextId++}', stepSpan), s));
-
-		if (isInferredValue) {
-			// Now `__step` has been typed and bound `resultSlotLocal`'s element type monomorph to concrete `T`.
-			var pSpan = genSpan("promise", s);
-			var pDummy = temporaries.make('__async_pSeed_${nextId++}');
-			out.push(TemporaryDeclaration(promiseLocal, null, NullLiteral(pSpan), pSpan));
-			out.push(If(BoolLiteral(false, pSpan), [
-				TemporaryDeclaration(pDummy, null, emitPromiseInit(pSpan), pSpan),
-				TemporaryAssignment(promiseLocal, TemporaryVariable(pDummy, pSpan), pSpan)
-			], [], pSpan));
-			var ensureSpan = genSpan("ensureP");
-			var ensurePLocal = temporaries.make('__async_ep_${nextId++}');
-			out.push(TemporaryAssignment(ensurePromiseFnLocal, Lambda([], [
-				If(Equal(TemporaryVariable(promiseLocal, ensureSpan), NullLiteral(ensureSpan), ensureSpan), [
-					TemporaryAssignment(promiseLocal, emitPromiseInit(ensureSpan), ensureSpan),
-					TemporaryDeclaration(ensurePLocal, null, TemporaryVariable(promiseLocal, ensureSpan), ensureSpan),
-					If(NotEqual(TemporaryVariable(ensurePLocal, ensureSpan), NullLiteral(ensureSpan), ensureSpan), [
-						Expression(MethodCall(TemporaryVariable(ensurePLocal, ensureSpan), "setControls",
-							[buildCancelCallback(ensureSpan)], ensureSpan), ensureSpan)
-					], [], ensureSpan)
-				], [], ensureSpan)
-			], 'async_ensurep_${nextId++}', ensureSpan), ensureSpan));
-			var settleSpan = genSpan("settle");
-			var settlePLocal = temporaries.make('__async_sp_${nextId++}');
-			out.push(TemporaryAssignment(settleFnLocal, Lambda([], [
-				TemporaryDeclaration(settlePLocal, null, TemporaryVariable(promiseLocal, settleSpan), settleSpan),
-				If(NotEqual(TemporaryVariable(settlePLocal, settleSpan), NullLiteral(settleSpan), settleSpan), [
-					Expression(MethodCall(TemporaryVariable(settlePLocal, settleSpan), "resolve",
-						[storedResult(settleSpan)], settleSpan), settleSpan)
-				], [], settleSpan)
-			], 'async_settle_${nextId++}', settleSpan), settleSpan));
-			var cancelPSpan = genSpan("cancelP");
-			var cancelPLocal = temporaries.make('__async_cp_${nextId++}');
-			out.push(TemporaryAssignment(cancelPromiseFnLocal, Lambda([], [
-				TemporaryDeclaration(cancelPLocal, null, TemporaryVariable(promiseLocal, cancelPSpan), cancelPSpan),
-				If(NotEqual(TemporaryVariable(cancelPLocal, cancelPSpan), NullLiteral(cancelPSpan), cancelPSpan), [
-					Expression(MethodCall(TemporaryVariable(cancelPLocal, cancelPSpan), "cancel", [], cancelPSpan),
-						cancelPSpan)
-				], [], cancelPSpan)
-			], 'async_cancelp_${nextId++}', cancelPSpan), cancelPSpan));
-			var stopPSpan = genSpan("stopP");
-			var stopPLocal = temporaries.make('__async_stp_${nextId++}');
-			var stoppedExpr = Variable(StdlibNames.OUTCOME + ".Stopped", stopPSpan);
-			out.push(TemporaryAssignment(stopPromiseFnLocal, Lambda([], [
-				TemporaryDeclaration(stopPLocal, null, TemporaryVariable(promiseLocal, stopPSpan), stopPSpan),
-				If(NotEqual(TemporaryVariable(stopPLocal, stopPSpan), NullLiteral(stopPSpan), stopPSpan), [
-					Expression(MethodCall(TemporaryVariable(stopPLocal, stopPSpan), "resolve", [stoppedExpr],
-						stopPSpan), stopPSpan)
-				], [], stopPSpan)
-			], 'async_stopp_${nextId++}', stopPSpan), stopPSpan));
-			var failPSpan = genSpan("failP");
-			var failBody:Array<AstStatement> = [];
-			emitFailPromiseStmts(failPSpan, failBody);
-			out.push(TemporaryAssignment(failPromiseFnLocal,
-				Lambda([], failBody, 'async_failp_${nextId++}', failPSpan), failPSpan));
-		}
-
-		out.push(Expression(ClosureCall(TemporaryVariable(stepLocal, s), [], s), s));
-		var finalPLocal = temporaries.make('__async_fp_${nextId++}');
-		out.push(TemporaryDeclaration(finalPLocal, null, TemporaryVariable(promiseLocal, s), s));
-		out.push(If(NotEqual(TemporaryVariable(finalPLocal, s), NullLiteral(s), s), [
-			Return(Member(TemporaryVariable(finalPLocal, s), "future", s), s)
-		], [], s));
-		var finalELocal = temporaries.make('__async_fe_${nextId++}');
-		out.push(TemporaryDeclaration(finalELocal, null, TemporaryVariable(caughtExLocal, s), s));
-		out.push(If(NotEqual(TemporaryVariable(finalELocal, s), NullLiteral(s), s), [
-			Return(Call(StdlibNames.FUTURE + ".failed", [TemporaryVariable(finalELocal, s)], s), s)
-		], [], s));
-		if (isInferredValue) {
-			out.push(Return(SwitchExpression(TemporaryVariable(doneLocal, s), [
-				{
-					patterns: [IntegerLiteral(2, s)],
-					guard: null,
-					result: Call(StdlibNames.FUTURE + ".cancelled", [], s),
-					span: s
-				},
-				{
-					patterns: [IntegerLiteral(3, s)],
-					guard: null,
-					result: Call(StdlibNames.FUTURE + ".stopped", [], s),
-					span: s
-				}
-			], Call(StdlibNames.FUTURE + ".fromOutcome", [storedResult(s)], s), s), s));
-		} else if (isVoid) {
-			out.push(Return(SwitchExpression(TemporaryVariable(doneLocal, s), [
-				{
-					patterns: [IntegerLiteral(2, s)],
-					guard: null,
-					result: Call(StdlibNames.FUTURE + ".cancelled", [], s),
-					span: s
-				},
-				{
-					patterns: [IntegerLiteral(3, s)],
-					guard: null,
-					result: Call(StdlibNames.FUTURE + ".stopped", [], s),
-					span: s
-				}
-			], Call(StdlibNames.FUTURE + ".resolvedVoid", [], s), s), s));
-		} else {
-			var finalOLocal = temporaries.make('__async_fo_${nextId++}');
-			out.push(TemporaryDeclaration(finalOLocal, null, TemporaryVariable(syncOutcomeLocal, s), s));
-			out.push(If(NotEqual(TemporaryVariable(finalOLocal, s), NullLiteral(s), s), [
-				Return(Call(StdlibNames.FUTURE + ".fromOutcome", [TemporaryVariable(finalOLocal, s)], s), s)
-			], [], s));
-			out.push(Return(Call(StdlibNames.FUTURE + ".cancelled", [], s), s));
-		}
-		return out;
+		var stepSpan = genSpan("step"),
+			taskArg:AstArgument = {
+				name: taskLocal.name,
+				type: InferredType,
+				span: stepSpan,
+				nameSpan: stepSpan,
+				optional: false,
+				local: taskLocal
+			};
+		var made = Call(AsyncPlan.MAKE, [Lambda([taskArg], stepBody, 'async_step_${nextId++}', stepSpan)], s);
+		return hoistedDecls.concat([Return(MethodCall(made, "start", [], s), s)]);
 	}
 
 	/**
@@ -1021,8 +645,14 @@ class AsyncLowerer {
 			if (!terminated)
 				out.push(Return(Call(StdlibNames.FUTURE + ".resolvedVoid", [], s), s));
 		}
+		return failing(out);
+	}
+
+	/** `body`, answering a failed future for what it throws. */
+	function failing(body:Array<AstStatement>):Array<AstStatement> {
+		var s = genSpan("failing");
 		var caughtName = '__async_caught_${nextId++}';
-		return [Try(out, [
+		return [Try(body, [
 			{
 				name: caughtName,
 				nameSpan: s,
@@ -1383,8 +1013,8 @@ class AsyncLowerer {
 			case Return(Await(inner, awaitSpan), s) if (isInferredValue):
 				// Kept as it arrives, not read back from a slot, which cannot hold what a `Future<Void>` settles with.
 				var futExpr = hoistExpr(inner, env);
-				emitAwait(futExpr, (value, at, _) -> storeResultStmt(value, at), awaitSpan);
-				emitCompleteStoredStmts(s, states[currentState]);
+				emitAwait(futExpr, (value, at) -> storeSlotStmt(resultSlot(), success(value, at), at), awaitSpan);
+				emitEndStored(s, states[currentState]);
 
 			case Return(expression, s):
 				if (isVoid) {
@@ -1483,8 +1113,7 @@ class AsyncLowerer {
 							dispatchBody.push(storeSlotStmt(catchSlot, Variable(c.name, c.span, AstReference.BARE),
 								c.span));
 						}
-						dispatchBody.push(TemporaryAssignment(stateLocal, IntegerLiteral(catchBodyState, c.span),
-							c.span));
+						dispatchBody.push(goTo(catchBodyState, c.span));
 						dispatchBody.push(Continue(c.span));
 						dispatchCatches.push({
 							name: c.name,
@@ -1505,8 +1134,8 @@ class AsyncLowerer {
 					var exSpan = genSpan("rethrowDispatch", s);
 					var curExLocal = temporaries.make('__async_curEx_${nextId++}');
 					emit(TemporaryDeclaration(curExLocal, NullableType(NamedType(StdlibNames.EXCEPTION)),
-						TemporaryVariable(caughtExLocal, exSpan), exSpan));
-					emit(TemporaryAssignment(caughtExLocal, NullLiteral(exSpan), exSpan));
+						readSlot(caughtSlot(), exSpan), exSpan));
+					emit(storeSlotStmt(caughtSlot(), NullLiteral(exSpan), exSpan));
 					emit(Try([
 						If(NotEqual(TemporaryVariable(curExLocal, exSpan), NullLiteral(exSpan), exSpan), [
 							emitRethrowException(TemporaryVariable(curExLocal, exSpan), exSpan)
@@ -1571,7 +1200,7 @@ class AsyncLowerer {
 					} else {
 						var condExpr = hoistExpr(cond, env);
 						emit(If(Not(condExpr, s), [
-							TemporaryAssignment(stateLocal, IntegerLiteral(afterState, s), s),
+							goTo(afterState, s),
 							Continue(s)
 						], [], s));
 					}
@@ -1691,7 +1320,7 @@ class AsyncLowerer {
 							caseEnv.set(pv, pSlot);
 							dispatchStmts.push(storeSlotStmt(pSlot, Variable(pv, c.span, AstReference.BARE), c.span));
 						}
-						dispatchStmts.push(TemporaryAssignment(stateLocal, IntegerLiteral(caseState, c.span), c.span));
+						dispatchStmts.push(goTo(caseState, c.span));
 						dispatchStmts.push(Continue(c.span));
 						dispatchCases.push({
 							patterns: c.patterns,
@@ -1709,7 +1338,7 @@ class AsyncLowerer {
 					var defState = defaultBranch.length > 0 ? newState() : -1;
 					var defJumpTarget = defState >= 0 ? defState : afterState;
 					var dispatchDefault:Array<AstStatement> = [
-						TemporaryAssignment(stateLocal, IntegerLiteral(defJumpTarget, s), s),
+						goTo(defJumpTarget, s),
 						Continue(s)
 					];
 					emit(Switch(subjExpr, dispatchCases, dispatchDefault, hasDefault, s));
@@ -1772,10 +1401,10 @@ class AsyncLowerer {
 				lowerCondition(value, env, whenFalse, whenTrue, s);
 			default:
 				emit(If(hoistExpr(cond, env), [
-					TemporaryAssignment(stateLocal, IntegerLiteral(whenTrue, s), s),
+					goTo(whenTrue, s),
 					Continue(s)
 				], [
-					TemporaryAssignment(stateLocal, IntegerLiteral(whenFalse, s), s),
+					goTo(whenFalse, s),
 					Continue(s)
 				], s));
 		}
@@ -1804,7 +1433,7 @@ class AsyncLowerer {
 				var loopWrites = slotWrites.length;
 				enterState(condState);
 				emit(If(Not(Less(readSlot(idxSlot, rSpan), readSlot(endSlot, rSpan), rSpan), rSpan), [
-					TemporaryAssignment(stateLocal, IntegerLiteral(afterState, s), s),
+					goTo(afterState, s),
 					Continue(s)
 				], [], s));
 
@@ -1838,7 +1467,7 @@ class AsyncLowerer {
 				var loopWrites = slotWrites.length;
 				enterState(condState);
 				emit(If(Not(MethodCall(readSlot(iterSlot, s), "hasNext", [], s), s), [
-					TemporaryAssignment(stateLocal, IntegerLiteral(afterState, s), s),
+					goTo(afterState, s),
 					Continue(s)
 				], [], s));
 
@@ -1873,184 +1502,65 @@ class AsyncLowerer {
 		emitAwait(futExpr, null, awaitSpan);
 
 	/**
-	 * Awaits `futExpr` and goes on in a new state. `store` makes the statement that keeps the value, given its expression, its
-	 * span and whether a callback runs it; without it the value is dropped.
+	 * Awaits `futExpr` and goes on in a new state, which a future that has settled goes on in at once. `store` makes the
+	 * statement that keeps the value, given its expression and its span; without it the value is dropped.
 	 */
-	function emitAwait(futExpr:AstExpression, store:Null<(AstExpression, SourceSpan, Bool) -> AstStatement>,
-			awaitSpan:SourceSpan):Void {
+	function emitAwait(futExpr:AstExpression, store:Null<(AstExpression, SourceSpan) -> AstStatement>,
+			s:SourceSpan):Void {
+		var id = nextId++;
 		var resumeState = newState();
 		plan.states[resumeState].resumes = true;
-		emitAwaitCore(futExpr, store, resumeState, awaitSpan);
+		// The Await wrapper has ExpressionTyper check that `futExpr` is a `std.async.Future<U>`.
+		var futSlot = allocSlot("fut", null, s);
+		emitStoreSlot(futSlot, Await(futExpr, s), s);
+		emitJump(resumeState, s);
 		enterState(resumeState);
-		// Thrown here rather than in the callback, which is outside the handlers of the body.
-		var failSpan = genSpan("awaitFailed", awaitSpan);
-		var failedLocal = temporaries.make('__async_failed_${nextId++}');
-		emit(TemporaryDeclaration(failedLocal, null, TemporaryVariable(caughtExLocal, failSpan), failSpan));
-		emit(If(NotEqual(TemporaryVariable(failedLocal, failSpan), NullLiteral(failSpan), failSpan), [
-			TemporaryAssignment(caughtExLocal, NullLiteral(failSpan), failSpan),
-			emitRethrowException(TemporaryVariable(failedLocal, failSpan), failSpan)
-		], [], failSpan));
+
+		var futLocal = temporaries.make('__async_fut_$id'), outLocal = temporaries.make('__async_out_$id');
+		emit(TemporaryDeclaration(futLocal, null, readSlot(futSlot, s), s));
+		emit(If(onTask("waitsFor", [TemporaryVariable(futLocal, s)], s), [Return(NullLiteral(s), s)], [], s));
+		emit(TemporaryDeclaration(outLocal, null, Member(TemporaryVariable(futLocal, s), "outcome", s), s));
+
+		function ends(outcome:String):AstSwitchCase {
+			var statements:Array<AstStatement> = [];
+			emitStop(outcome, s, statements);
+			return {
+				patterns: [Variable(outcome, s, AstReference.BARE)],
+				guard: null,
+				statements: statements,
+				span: s
+			};
+		}
+		var errorName = '__async_error_$id', valueName = '__async_val_$id';
+		var cases:Array<AstSwitchCase> = [
+			{
+				patterns: [Call("Failed", [Variable(errorName, s, AstReference.BARE)], s, AstReference.BARE)],
+				guard: null,
+				statements: [
+					Expression(MethodCall(TemporaryVariable(futLocal, s), "observe", [], s), s),
+					emitRethrowException(Variable(errorName, s, AstReference.BARE), s)
+				],
+				span: s
+			},
+			ends("Cancelled"),
+			ends("Stopped")
+		];
+		if (store != null)
+			cases.unshift({
+				patterns: [Call("Success", [Variable(valueName, s, AstReference.BARE)], s, AstReference.BARE)],
+				guard: null,
+				statements: [store(Variable(valueName, s, AstReference.BARE), s)],
+				span: s
+			});
+		// A future that has settled has an outcome.
+		emit(If(NotEqual(TemporaryVariable(outLocal, s), NullLiteral(s), s),
+			[Switch(TemporaryVariable(outLocal, s), cases, [], store == null, s)], [], s));
 	}
 
 	function emitAwaitValue(futExpr:AstExpression, awaitSpan:SourceSpan):AstExpression {
 		var slot = allocSlot("await", null, awaitSpan);
-		emitAwait(futExpr, (value, at, byClosure) -> storeSlotStmt(slot, value, at, byClosure), awaitSpan);
+		emitAwait(futExpr, (value, at) -> storeSlotStmt(slot, value, at), awaitSpan);
 		return readSlot(slot, awaitSpan);
-	}
-
-	function emitAwaitCore(futExpr:AstExpression, store:Null<(AstExpression, SourceSpan, Bool) -> AstStatement>,
-			resumeState:Int, awaitSpan:SourceSpan):Void {
-		var id = nextId++;
-		var futLocal = temporaries.make('__async_fut_$id');
-		var fastOutLocal = temporaries.make('__async_fastOut_$id');
-		var fastValName = '__async_fastVal_$id';
-		var cancelSpan = genSpan('awaitCancel_$id', awaitSpan);
-		var cbSpan = genSpan('awaitCb_$id', awaitSpan);
-		var outcomeName = '__async_outcome_$id';
-		var valName = '__async_val_$id';
-
-		// Keep the Await wrapper so ExpressionTyper validates that `futExpr` is `std.async.Future<U>`.
-		emit(TemporaryDeclaration(futLocal, null, Await(futExpr, awaitSpan), awaitSpan));
-
-		// Synchronous fast-path: if `fut` is already settled, resume inline without allocating a Promise or callbacks.
-		emit(TemporaryDeclaration(fastOutLocal, null, Member(TemporaryVariable(futLocal, awaitSpan), "outcome",
-			awaitSpan), awaitSpan));
-
-		var fastCancelledStmts:Array<AstStatement> = [
-			TemporaryAssignment(stateLocal, IntegerLiteral(SETTLED, awaitSpan), awaitSpan)
-		];
-		for (st in emitCancelWithCleanupStmts(true, awaitSpan))
-			fastCancelledStmts.push(st);
-		fastCancelledStmts.push(ReturnVoid(awaitSpan));
-
-		var fastStoppedStmts:Array<AstStatement> = [
-			TemporaryAssignment(stateLocal, IntegerLiteral(SETTLED, awaitSpan), awaitSpan)
-		];
-		for (st in emitStopWithCleanupStmts(true, awaitSpan))
-			fastStoppedStmts.push(st);
-		fastStoppedStmts.push(ReturnVoid(awaitSpan));
-
-		var fastCancelledCase:AstSwitchCase = {
-			patterns: [Variable("Cancelled", awaitSpan, AstReference.BARE)],
-			guard: null,
-			statements: fastCancelledStmts,
-			span: awaitSpan
-		};
-		var fastStoppedCase:AstSwitchCase = {
-			patterns: [Variable("Stopped", awaitSpan, AstReference.BARE)],
-			guard: null,
-			statements: fastStoppedStmts,
-			span: awaitSpan
-		};
-
-		var errorName = '__async_error_$id';
-		var fastFailedCase:AstSwitchCase = {
-			patterns: [
-				Call("Failed", [Variable(errorName, awaitSpan, AstReference.BARE)], awaitSpan, AstReference.BARE)
-			],
-			guard: null,
-			statements: [
-				Expression(MethodCall(TemporaryVariable(futLocal, awaitSpan), "observe", [], awaitSpan), awaitSpan),
-				emitRethrowException(Variable(errorName, awaitSpan, AstReference.BARE), awaitSpan)
-			],
-			span: awaitSpan
-		};
-
-		var fastSwitchStmt:AstStatement;
-		if (store != null) {
-			var fastSuccessCase:AstSwitchCase = {
-				patterns: [
-					Call("Success", [Variable(fastValName, awaitSpan, AstReference.BARE)], awaitSpan,
-						AstReference.BARE)
-				],
-				guard: null,
-				statements: [
-					store(Variable(fastValName, awaitSpan, AstReference.BARE), awaitSpan, false),
-					TemporaryAssignment(stateLocal, IntegerLiteral(resumeState, awaitSpan), awaitSpan),
-					Continue(awaitSpan)
-				],
-				span: awaitSpan
-			};
-			fastSwitchStmt = Switch(TemporaryVariable(fastOutLocal, awaitSpan),
-				[fastSuccessCase, fastFailedCase, fastCancelledCase, fastStoppedCase], [], false, awaitSpan);
-		} else {
-			fastSwitchStmt = Switch(TemporaryVariable(fastOutLocal, awaitSpan),
-				[fastFailedCase, fastCancelledCase, fastStoppedCase], [
-					TemporaryAssignment(stateLocal, IntegerLiteral(resumeState, awaitSpan), awaitSpan),
-					Continue(awaitSpan)
-				], true, awaitSpan);
-		}
-
-		emit(If(NotEqual(TemporaryVariable(fastOutLocal, awaitSpan), NullLiteral(awaitSpan), awaitSpan),
-			[fastSwitchStmt], [], awaitSpan));
-
-		// Pending path: lazily allocate Promise<T> and install cancellation controls on first suspension.
-		emitEnsurePromiseStmts(awaitSpan, states[currentState]);
-		emit(TemporaryAssignment(cancelActiveLocal, Lambda([], [
-			Expression(MethodCall(TemporaryVariable(futLocal, cancelSpan), "cancel", [], cancelSpan), cancelSpan)
-		], 'async_cancel_child_$id', cancelSpan), cancelSpan));
-		emit(TemporaryAssignment(stateLocal, IntegerLiteral(resumeState, awaitSpan), awaitSpan));
-
-		var outcomeLocal = temporaries.make(outcomeName);
-		var outcomeVar = TemporaryVariable(outcomeLocal, cbSpan);
-		var cancelledCase:AstSwitchCase = {
-			patterns: [Variable("Cancelled", cbSpan, AstReference.BARE)],
-			guard: null,
-			statements: emitCancelWithCleanupStmts(false, cbSpan),
-			span: cbSpan
-		};
-		var stoppedCase:AstSwitchCase = {
-			patterns: [Variable("Stopped", cbSpan, AstReference.BARE)],
-			guard: null,
-			statements: emitStopWithCleanupStmts(false, cbSpan),
-			span: cbSpan
-		};
-
-		var failedCase:AstSwitchCase = {
-			patterns: [Call("Failed", [Variable(errorName, cbSpan, AstReference.BARE)], cbSpan, AstReference.BARE)],
-			guard: null,
-			statements: [
-				TemporaryAssignment(caughtExLocal, Variable(errorName, cbSpan, AstReference.BARE), cbSpan),
-				Expression(ClosureCall(TemporaryVariable(stepLocal, cbSpan), [], cbSpan), cbSpan)
-			],
-			span: cbSpan
-		};
-
-		var switchStmt:AstStatement;
-		if (store != null) {
-			var successCase:AstSwitchCase = {
-				patterns: [Call("Success", [Variable(valName, cbSpan, AstReference.BARE)], cbSpan, AstReference.BARE)],
-				guard: null,
-				statements: [
-					store(Variable(valName, cbSpan, AstReference.BARE), cbSpan, true),
-					Expression(ClosureCall(TemporaryVariable(stepLocal, cbSpan), [], cbSpan), cbSpan)
-				],
-				span: cbSpan
-			};
-			switchStmt = Switch(outcomeVar, [successCase, failedCase, cancelledCase, stoppedCase], [], false, cbSpan);
-		} else {
-			// Void/discard mode: use wildcard default so both Outcome<Void> and Outcome<T> match cleanly.
-			switchStmt = Switch(outcomeVar, [failedCase, cancelledCase, stoppedCase], [
-				Expression(ClosureCall(TemporaryVariable(stepLocal, cbSpan), [], cbSpan), cbSpan)
-			], true, cbSpan);
-		}
-
-		var outcomeArg:AstArgument = {
-			name: outcomeLocal.name,
-			type: InferredType,
-			span: cbSpan,
-			nameSpan: cbSpan,
-			optional: false,
-			local: outcomeLocal
-		};
-		var cbLambda = Lambda([outcomeArg], [
-			TemporaryAssignment(cancelActiveLocal, NullLiteral(cbSpan), cbSpan),
-			switchStmt
-		], 'async_cb_$id', cbSpan);
-
-		emit(Expression(MethodCall(TemporaryVariable(futLocal, awaitSpan), "onComplete", [cbLambda], awaitSpan),
-			awaitSpan));
-		emit(Break(awaitSpan));
 	}
 
 	/** Hoists any `await` sub-expressions inside `expr` into preceding states and rewrites lifted locals. */
@@ -2166,10 +1676,10 @@ class AsyncLowerer {
 					var falseState = newState();
 					var afterState = newState();
 					emit(If(condVal, [
-						TemporaryAssignment(stateLocal, IntegerLiteral(trueState, s), s),
+						goTo(trueState, s),
 						Continue(s)
 					], [
-						TemporaryAssignment(stateLocal, IntegerLiteral(falseState, s), s),
+						goTo(falseState, s),
 						Continue(s)
 					], s));
 					enterState(trueState);
@@ -2322,7 +1832,7 @@ class AsyncLowerer {
 		var out:Array<AstStatement> = [];
 		var depthSlot = allocSlot("sblk_depth", IntType, s);
 		var tmp = temporaries.make('__async_sdepth_${nextId++}');
-		out.push(TemporaryDeclaration(tmp, IntType, Member(TemporaryVariable(cleanupsLocal, s), "length", s), s));
+		out.push(TemporaryDeclaration(tmp, IntType, onTask("depth", [], s), s));
 		out.push(storeSlotStmt(depthSlot, TemporaryVariable(tmp, s), s));
 		for (stmt in statements)
 			rewriteSyncStmtInto(stmt, env, breakState, continueState, breakDepth, continueDepth, out);
@@ -2337,7 +1847,7 @@ class AsyncLowerer {
 		var out:Array<AstStatement> = [];
 		var depthSlot = allocSlot("sloop_depth", IntType, s);
 		var tmp = temporaries.make('__async_sldepth_${nextId++}');
-		out.push(TemporaryDeclaration(tmp, IntType, Member(TemporaryVariable(cleanupsLocal, s), "length", s), s));
+		out.push(TemporaryDeclaration(tmp, IntType, onTask("depth", [], s), s));
 		out.push(storeSlotStmt(depthSlot, TemporaryVariable(tmp, s), s));
 		for (stmt in statements)
 			rewriteSyncStmtInto(stmt, env, -1, -1, depthSlot, depthSlot, out);
@@ -2395,9 +1905,7 @@ class AsyncLowerer {
 				var valExpr = rewriteExpr(expression, env);
 				var slot = env.get(name);
 				if (slot != null) {
-					var tmp = temporaries.make('__async_tmp_${nextId++}');
-					out.push(TemporaryDeclaration(tmp, null, valExpr, s));
-					out.push(storeSlotStmt(slot, TemporaryVariable(tmp, s), s));
+					out.push(storeSlotStmt(slot, valExpr, s));
 				} else {
 					var dotted = resolveLiftedDotted(name, env, s);
 					if (dotted != null)
@@ -2487,7 +1995,7 @@ class AsyncLowerer {
 			case Break(s):
 				emitUnwindToSlot(breakDepth, false, s, out);
 				if (breakState >= 0) {
-					out.push(TemporaryAssignment(stateLocal, IntegerLiteral(breakState, s), s));
+					out.push(goTo(breakState, s));
 					out.push(Continue(s));
 				} else {
 					out.push(Break(s));
@@ -2496,7 +2004,7 @@ class AsyncLowerer {
 			case Continue(s):
 				emitUnwindToSlot(continueDepth, false, s, out);
 				if (continueState >= 0) {
-					out.push(TemporaryAssignment(stateLocal, IntegerLiteral(continueState, s), s));
+					out.push(goTo(continueState, s));
 					out.push(Continue(s));
 				} else {
 					out.push(Continue(s));
@@ -2754,9 +2262,7 @@ class AsyncLowerer {
 					var valExpr = rewriteExpr(expression, env, true);
 					var slot = env.get(name);
 					if (slot != null) {
-						var tmp = temporaries.make('__async_tmp_${nextId++}');
-						out.push(TemporaryDeclaration(tmp, null, valExpr, s));
-						out.push(storeSlotStmt(slot, TemporaryVariable(tmp, s), s, true));
+						out.push(storeSlotStmt(slot, valExpr, s, true));
 					} else {
 						var dotted = resolveLiftedDotted(name, env, s);
 						if (dotted != null)

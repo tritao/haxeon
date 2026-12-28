@@ -397,7 +397,10 @@ class StdlibNames {
 	public static inline final PROGRESS_REPORTER = "std.rpc.ProgressReporter";
 	/** Stackless `async` / `await` runtime types (ADR 0045). */
 	public static inline final FUTURE = "std.async.Future";
-	public static inline final PROMISE = "std.async.Promise";
+	/** What a future is whatever it settles with, as which the step of an async function knows its task (`AsyncLowerer`). */
+	public static inline final FUTURE_STATE = "std.async.FutureState";
+	/** What a call of an async function that awaits makes: its future and its frame (`AsyncLowerer`). */
+	public static inline final ASYNC_TASK = "std.async.AsyncTask";
 	public static inline final OUTCOME = "std.async.Outcome";
 
 	/** The module the compiler rewrites with each compile's code identities. */
@@ -713,7 +716,8 @@ class StdlibNames {
 		RPC_METHOD,
 		RPC_METHOD_WIRE,
 		FUTURE,
-		PROMISE,
+		FUTURE_STATE,
+		ASYNC_TASK,
 		OUTCOME,
 		CODE_IDENTITY_TABLE,
 		WASM_HOST_ERROR,

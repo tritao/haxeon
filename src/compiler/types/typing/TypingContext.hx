@@ -160,11 +160,8 @@ class TypingContext {
 	/** True while typing the compiler-lowered state machine of an `async` function or lambda (ADR 0045). */
 	public var inAsyncLowering = false;
 
-	/** Expected `std.async.Promise<T>` type for the synthetic promise allocated by `AsyncLowerer`. */
-	public var asyncPromiseType:Null<CompilerType> = null;
-
-	/** Expected type of the slot `AsyncLowerer` keeps an inferred result in (`AsyncLowerer.resultSlotType`). */
-	public var asyncResultArrayType:Null<CompilerType> = null;
+	/** The `std.async.AsyncTask<T>` that an `async` body with an `await` runs as. */
+	public var asyncTaskType:Null<CompilerType> = null;
 
 	/**
 	 * Typed for the editor alone, after the body failed (`TypingSession.typePartialBodies`): a block keeps the statements that

@@ -22,7 +22,11 @@ function main():Void {
 		case Ok(started): started;
 		case Err(error): throw new Exception(error.describe());
 	}
-	server.onRequest(request -> handle(request, file));
+	// The target `haxeon-aot-async` asks for the handler that may `await`, and here has nothing to wait for.
+	if (Environment.variable("HTTP_BENCH_ASYNC") == "1")
+		server.onRequestAsync(async request -> handle(request, file));
+	else
+		server.onRequest(request -> handle(request, file));
 	println('PORT ${server.port}');
 	_ = Stdio.stdout().flush();
 	while (true) {

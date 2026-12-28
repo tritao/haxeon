@@ -73,6 +73,7 @@ inline_cases=(
 	indexed-narrowing
 	async-narrowing
 	async-try-catch
+	async-zero-alloc
 	flattened-comprehension-sources
 	record-update
 	local-generic-function

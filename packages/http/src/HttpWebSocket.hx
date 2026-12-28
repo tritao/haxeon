@@ -27,6 +27,9 @@ import std.collections.Deque;
  * it, or call `receive`, before the handler that upgraded the request returns: messages for neither are dropped.
  */
 class HttpWebSocket {
+	/** What a message that was taken at once answers. */
+	static final SENT:Future<Result<Void, NativeKitError>> = Future.resolved(Ok());
+
 	/** Whether the connection ended. */
 	public private(set) var closed = false;
 
@@ -161,8 +164,11 @@ class HttpWebSocket {
 			operation:String):Future<Result<Void, NativeKitError>> {
 		if (pendingSends.length == 0) {
 			var sent = trySend(opcode, bytes, operation);
-			if (!sent.match(Err(Busy)))
-				return Future.resolved(sent);
+			switch sent {
+				case Ok(_): return SENT;
+				case Err(Busy):
+				case Err(_): return Future.resolved(sent);
+			}
 		}
 		var pending = PendingSend(() -> trySend(opcode, bytes, operation));
 		var forget = () -> _ = pendingSends.remove(pending);

@@ -474,6 +474,7 @@ async-await	42
 async-lambda-results	42
 async-narrowing	42
 async-try-catch	42
+async-zero-alloc	42
 rpc-lifecycle	42
 rpc-service	42
 json-schema	42

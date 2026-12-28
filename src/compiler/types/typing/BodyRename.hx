@@ -54,6 +54,7 @@ class BodyRename {
 		if (known != null)
 			return known;
 		var text = name(local.text), made = text == local.text ? local : new TypedLocal(text, local.sourceName);
+		made.asyncSlot = local.asyncSlot;
 		locals.set(local, made);
 		return made;
 	}

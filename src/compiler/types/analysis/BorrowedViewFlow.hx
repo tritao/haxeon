@@ -541,11 +541,13 @@ class BorrowedViewFlow {
 					assign(local, value);
 			case TCapturedAssign(name, value, _):
 				expression(value);
+				assign(captured.get(name), value);
+			case TFieldAssign(object, AsyncPlan.STATE, value, _) if (isTask(object)):
 				switch value.expression {
-					case TIntLiteral(state) if (plan != null && name == AsyncPlan.STATE):
-						if (state >= 0 && states[state].add(facts))
+					case TIntLiteral(state):
+						if (states[state].add(facts))
 							changed[state] = true;
-					default: assign(captured.get(name), value);
+					default:
 				}
 			case TFieldAssign(object, name, value, _):
 				expression(object);
@@ -651,7 +653,17 @@ class BorrowedViewFlow {
 
 	/** Whether `subject` is the number of the state an `async` body is in. */
 	function isState(subject:TypedExpression):Bool
-		return plan != null && subject.expression.match(TCaptured(AsyncPlan.STATE));
+		return switch subject.expression {
+			case TField(object, AsyncPlan.STATE): isTask(object);
+			default: false;
+		};
+
+	/** Whether `value` is the task that runs the `async` body. */
+	function isTask(value:TypedExpression):Bool
+		return plan != null && switch value.expression {
+			case TLocal(local): nameOf(local) == AsyncPlan.TASK;
+			default: false;
+		};
 
 	/**
 	 * Walks the states of an `async` body from what the jumps to each bring, until none brings more. The `switch` without the
@@ -758,8 +770,12 @@ class BorrowedViewFlow {
 				pushed(array, item);
 			case TCollectionCall(array, "push", [item]):
 				pushed(array, item);
-			case TClosureCall({expression: TCaptured(AsyncPlan.UNWIND)}, arguments):
-				unwound(arguments[0]);
+			case TMethodCall(object, name, arguments) if (isTask(object)):
+				TypedChildren.ofExpression(value.expression, expression, block);
+				toTask(bareName(name), arguments);
+			case TCall(name, arguments) if (arguments.length > 1 && isTask(arguments[0])):
+				TypedChildren.ofExpression(value.expression, expression, block);
+				toTask(bareName(name), arguments.slice(1));
 			case TMethodCall(object, name, _):
 				TypedChildren.ofExpression(value.expression, expression, block);
 				called(object, bareName(name));
@@ -782,8 +798,6 @@ class BorrowedViewFlow {
 		var local = slot(array);
 		if (local != null)
 			assign(local, item);
-		else if (array.expression.match(TCaptured(AsyncPlan.CLEANUPS)))
-			registered(item);
 	}
 
 	function comprehension(key:Null<TypedLocal>, item:Null<TypedLocal>, iterable:TypedExpression,
@@ -800,6 +814,13 @@ class BorrowedViewFlow {
 			return left;
 		});
 	}
+
+	/** The body calls the `method` of its task. */
+	function toTask(method:String, arguments:Array<TypedExpression>):Void
+		if (method == AsyncPlan.DEFERS)
+			registered(arguments[0]);
+		else if (method == AsyncPlan.UNWIND)
+			unwound(arguments[0]);
 
 	/** The `async` body registers `cleanup`, the closure of a `defer` or a `scoped var`. */
 	function registered(cleanup:TypedExpression):Void {

@@ -290,7 +290,7 @@ class ScopedSpans {
 					if (inside == null)
 						expression(inner);
 					inside;
-				case CaptureReceiver: null;
+				case CaptureReceiver, CaptureUnset: null;
 			}
 			if (origin == null || found.exists(origin))
 				continue;
