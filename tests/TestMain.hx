@@ -1887,7 +1887,7 @@ class TestMain {
 			|| normalizedDocumentation.raw.indexOf("@since 1.0") < 0)
 			throw "Haxe documentation normalization lost structured or raw content";
 		var documentationSource = new SourceFile("documentation-index.hx",
-			"var label = \"é /** not documentation */\";\n/* block */ /** Widget docs. */\npublic class Widget {}\n/** Main docs. */\nfunction main():Int return 0;");
+			"var label = \"é /** not documentation */\";\n/* block */ /** Widget docs. */\npublic class Widget {}\n/** Main docs. */\nfunction main():Int return 0;\n/** Later docs. */\npublic static async function later():Future<Int> return 0;");
 		var documentationComments = DocumentationTools.scan(documentationSource),
 			widgetStart =
 				documentationSource.byteOffsetForStringOffset(documentationSource.text.indexOf("class Widget")),
@@ -1896,8 +1896,12 @@ class TestMain {
 			widgetDocumentation = DocumentationTools.forSpan(documentationSource, documentationComments,
 				documentationSource.span(widgetStart, widgetStart + 5)),
 			mainDocumentation = DocumentationTools.forSpan(documentationSource, documentationComments,
-				documentationSource.span(mainStart, mainStart + 8));
-		if (documentationComments.length != 2 || widgetDocumentation.raw != "Widget docs."
+				documentationSource.span(mainStart, mainStart + 8)),
+			laterStart = documentationSource.byteOffsetForStringOffset(documentationSource.text.indexOf("later()")),
+			laterDocumentation = DocumentationTools.forSpan(documentationSource, documentationComments,
+				documentationSource.span(laterStart, laterStart + 5));
+		if (documentationComments.length != 3 || laterDocumentation.raw != "Later docs."
+			|| widgetDocumentation.raw != "Widget docs."
 			|| mainDocumentation.raw != "Main docs.")
 			throw "Haxe documentation scanning or indexed association lost comments";
 		// A source root that is not a directory is the command line's mistake, a usage error, not a compiler failure.
