@@ -346,7 +346,8 @@ with tempfile.TemporaryDirectory(prefix='haxeon-compiler-server-') as directory:
             """A worker with a short pause, its log, and the live heap its census reports after each build."""
             def __init__(self, label, live=False):
                 self.label, self.live, self.state, self.log = label, live, root / (label + '.json'), root / (label + '.log')
-                programs = list(states.glob('*.hl'))
+                # The one-shot build above left its compiler beside the worker's program.
+                programs = sorted(workers)
                 command = [str(hashlink / 'hl'), str(programs[0])] if programs else [str(hashlink / 'haxeon-aot'), 'serve']
                 settings = dict(env, HAXEON_COMPILER_PAUSE_SECONDS='2', HAXEON_COMPILER_DEAD_NAMES='300',
                                 HAXEON_PEAK_CENSUS='request-done', HL_GC_CENSUS_PAGES_ONLY='1', HAXEON_IR_THREADS='4',
