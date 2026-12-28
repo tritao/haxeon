@@ -1,0 +1,44 @@
+import compiler.core.Parallel;
+import compiler.driver.ProcessMemory;
+import haxe.io.Bytes;
+import portable.Collector;
+
+/**
+ * An idle compile server gives back what its pause's own work left (`ProcessMemory.whileIdle`). Writing the query store runs on the
+ * worker pool, whose parked threads keep their last job in their stack frames, which a collection scans: unless the pool is stopped,
+ * the job's data, every IR body of the program decoded, stays for as long as the server waits.
+ */
+class IdleServerMemoryMain {
+	static inline final BLOCKS = 128;
+	static inline final BLOCK_BYTES = 1024 * 1024;
+
+	static function main():Void {
+		ProcessMemory.compileServer();
+		var before = Collector.heapBytes();
+		var sum = work();
+		if (sum != BLOCKS)
+			throw new haxe.Exception('the pool ran $sum of $BLOCKS pieces');
+		var during = Collector.heapBytes() - before;
+		if (during < BLOCKS * BLOCK_BYTES / 2)
+			throw new haxe.Exception('the job held only $during bytes, too few to tell');
+		ProcessMemory.whileIdle();
+		var kept = Collector.heapBytes() - before;
+		if (kept > BLOCKS * BLOCK_BYTES / 4)
+			throw new haxe.Exception('an idle server keeps ${Math.round(kept / BLOCK_BYTES)} MB of a finished ${BLOCKS} MB job');
+		Sys.println("idle server memory: OK");
+	}
+
+	/** A job of the pool over blocks only it holds, as the store's writer runs one over the bodies it decoded. */
+	@:noInline static function work():Int {
+		var blocks = [for (_ in 0...BLOCKS) Bytes.alloc(BLOCK_BYTES)], done = [for (_ in 0...BLOCKS) 0];
+		Parallel.forEachWith(BLOCKS, 4, () -> blocks, (index, held) -> {
+			for (at in 0...4096)
+				held[index].set(at, 1);
+			done[index] = held[index].get(0);
+		});
+		var sum = 0;
+		for (value in done)
+			sum += value;
+		return sum;
+	}
+}

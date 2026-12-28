@@ -1000,6 +1000,9 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		return value;
 	}
 
+	override public function dropValues():Void
+		clear();
+
 	/** Drops every memo and the columns, for a compile that keeps no session: their values would stay alive. */
 	public function clear():Void {
 		cancelPendingLoad();

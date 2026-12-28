@@ -155,6 +155,12 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 		};
 	}
 
+	override public function dropValues():Void {
+		recorded = null;
+		written = null;
+		pending = null;
+	}
+
 	override function changedSince(since:Int):Bool
 		return recorded != written;
 

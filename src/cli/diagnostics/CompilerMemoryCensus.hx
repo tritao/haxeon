@@ -3,17 +3,17 @@ package cli.diagnostics;
 import compiler.Compiler;
 import compiler.backend.hl.incremental.HlModuleAssembler;
 import compiler.driver.CompilerSession;
-import compiler.syntax.TokenTable;
 import portable.Collector;
-import sys.FileSystem;
-import sys.io.File;
+
+private typedef CensusStep = {name:String, release:() -> Void}
 
 /**
- * A diagnostic for what a compiler session keeps. With HAXEON_COMPILER_CENSUS=<directory> and HAXEON_COMPILER_CENSUS_TOOL=<hmdtypes> the
- * worker, after its first build, releases the things a session holds one at a time, writing HashLink's memory dump after each and
- * tallying its live blocks by type with the tool. What a step removes from the tally is what only that owner kept alive at that moment,
- * given the owners released before it. This leaves the worker unusable: it has dropped the caches and the modules a build needs, so
- * a diagnostic run is one build followed by the census, and the worker is then discarded.
+ * A diagnostic for what a compiler session keeps. With HAXEON_COMPILER_CENSUS set, the worker, after its first build, releases the
+ * things a session holds one at a time and prints the live heap after each (`census kept <step> total ... live`, in the worker's log).
+ * What a step removes is what only that owner kept alive at that moment, given the owners released before it, where the census by path
+ * charges a shared block to the owner nearest the roots. HL_GC_CENSUS_PAGES_ONLY=1 leaves out each step's census by owner and type.
+ * This leaves the worker unusable: it has dropped the caches and the modules a build needs, so a diagnostic run is one build followed
+ * by the census, and the worker is then discarded.
  */
 class CompilerMemoryCensus {
 	@:processWide("a diagnostic run is one build and one census per process")
@@ -23,9 +23,7 @@ class CompilerMemoryCensus {
 
 	public static function run(session:CompilerSession):Bool {
 		#if hl
-		var directory = Sys.getEnv("HAXEON_COMPILER_CENSUS"),
-			tool = Sys.getEnv("HAXEON_COMPILER_CENSUS_TOOL");
-		if (directory == null || tool == null || done)
+		if (Sys.getEnv("HAXEON_COMPILER_CENSUS") == null || done)
 			return false;
 		// HAXEON_COMPILER_CENSUS_BUILD=<n> takes the census after the n-th build of the worker (default the first), to see an edited state.
 		builds++;
@@ -33,129 +31,125 @@ class CompilerMemoryCensus {
 		if (builds < (wanted == null ? 1 : Std.parseInt(wanted) ?? 1))
 			return false;
 		done = true;
-		FileSystem.createDirectory(directory);
-		var activeCompiler:Null<Compiler> = session.activeCompiler();
-		if (activeCompiler == null)
+		if (session.activeCompiler() == null)
 			return false;
-		var compiler:Compiler = activeCompiler;
-		var steps:Array<{name:String, release:() -> Void}> = [{name: "baseline", release: () -> {}
-		},
-			{name: "cached compile result",
-			release: () -> {
-				compiler.cachedCompileResult = null;
-				compiler.cachedCompileEntry = null;
-			}
-		},
-			{
-				name: "pipeline snapshot (final IR, module)",
-				release: () -> compiler.sessionScope.pipelineSnapshots.clear()
-			},
-			{name: "lowered function cache",
-			release: () -> {
-				var hashLink = compiler.backend.hashLink();
-				if (hashLink != null) {
-					hashLink.loweredTables = null;
-					hashLink.sections = null;
-				}
-				compiler.sessionScope.hlFunctions.lowered.clear();
-			}
-		},
-			{name: "last assembler (function cache, symbols)",
-			release: () -> {
-				var hashLink = compiler.backend.hashLink();
-				if (hashLink != null)
-					hashLink.assembler = new HlModuleAssembler();
-			}
-		},
-			{
-				name: "inliner runs (published forms)",
-				release: () -> compiler.sessionScope.stageMemos.inliner().runs.clear()
-			},
-			{name: "objects",
-			release: () -> {
-				for (state in compiler.modules)
-					state.units.releaseMade();
-				compiler.state.irObjects.clear();
-			}
-		},
-			{name: "last typed program and semantic program",
-			release: () -> {
-				compiler.state.releaseTypedProgram();
-				compiler.state.semanticProgram = null;
-			}
-		},
-			{name: "typed functions of modules",
-			release: () -> for (state in compiler.modules) {
-				state.units.releaseTyped();
-				state.units.clearTypedBodies();
-				var record = state.sessionRecord;
-				if (record != null) {
-					record.bodyReferences = [];
-					record.structures = null;
-				}
-			}
-		},
-			{name: "IR functions of modules",
-			release: () -> {
-				for (state in compiler.modules) {
-					state.units.releaseIr();
-					state.units.clearPending();
-				}
-				compiler.state.irGeneration.clear();
-				compiler.state.initializerInputs.clear();
-			}
-		},
-			{
-				name: "canonical declarations of modules",
-				release: () -> for (state in compiler.modules)
-					state.releaseCanonical()
-			},
-			{name: "semantic models of modules",
-			release: () -> for (state in compiler.modules) {
-				state.semanticModel = null;
-				state.recoveredSemanticModel = null;
-				state.lastGoodSemanticModel = null;
-			}
-		},
-			{name: "tokens and syntax trees of modules",
-			release: () -> for (state in compiler.modules) {
-				state.tokens = TokenTable.empty;
-				state.recoveredTokens = TokenTable.empty;
-				state.lastGoodTokens = TokenTable.empty;
-				state.ast = null;
-				state.recoveredAst = null;
-				state.lastGoodAst = null;
-			}
-		},
-			{name: "reachability and declaration owners",
-			release: () -> {
-				compiler.sessionScope.reachabilities.clear();
-				compiler.sessionScope.moduleGraphFacts.clear();
-				compiler.state.declarationOwners = new compiler.semantic.DeclarationOwners();
-			}
-		},
-			];
-		var report = File.append(directory + "/census.txt");
-		var limit = Sys.getEnv("HAXEON_COMPILER_CENSUS_STEPS");
-		for (index in 0...(limit == null
-			? steps.length : Std.int(Math.min(steps.length, Std.parseInt(limit) ?? steps.length)))) {
-			steps[index].release();
-			Collector.collectFully();
-			var dump = directory + "/step.dump",
-				tally = directory + "/step-" + index + ".tsv";
-			Collector.writeHeapDump(dump);
-			Sys.command("sh", ["-c", quote(tool) + " " + quote(dump) + " > " + quote(tally)]);
-			FileSystem.deleteFile(dump);
-			report.writeString(index + "\t" + steps[index].name + "\n");
-			report.flush();
-		}
-		report.close();
+		// The database is emptied below: what a store written after that would hold is no build's.
+		session.unsavedStore = null;
+		releaseOwners(session);
+		session.reset();
+		compiler.core.Parallel.releaseWorkers();
+		Collector.printLiveCensus("kept the process without a session");
 		return true;
 		#else
 		return false;
 		#end
 	}
 
-	static function quote(value:String):String
-		return "'" + value.split("'").join("'\\''") + "'";
+	#if hl
+	/** Runs the steps in a frame of its own, so that none of its locals keeps the compiler for the last census. */
+	@:noInline static function releaseOwners(session:CompilerSession):Void {
+		var compiler = session.activeCompiler();
+		if (compiler == null)
+			return;
+		var steps = stepsOf(session, compiler),
+			limit = Sys.getEnv("HAXEON_COMPILER_CENSUS_STEPS"),
+			count = steps.length;
+		if (limit != null)
+			count = Std.int(Math.min(count, Std.parseInt(limit) ?? count));
+		for (index in 0...count) {
+			steps[index].release();
+			Collector.printLiveCensus("kept " + steps[index].name);
+		}
+	}
+
+	/** The session's owners in the order they are released: by subsystem, then each query kind that is left. */
+	static function stepsOf(session:CompilerSession, compiler:Compiler):Array<CensusStep> {
+		var state = compiler.state, scope = compiler.sessionScope;
+		var steps:Array<CensusStep> = [{name: "baseline", release: () -> {}
+		},
+			{name: "compile result and pipeline snapshot", release: () -> {
+				compiler.cachedCompileResult = null;
+				compiler.cachedCompileEntry = null;
+				scope.pipelineSnapshots.clear();
+				scope.storedPipelineSnapshot.dropValues();
+			}
+		},
+			{name: "typed program and typed functions", release: () -> {
+				state.releaseTypedProgram();
+				for (module in compiler.modules) {
+					module.units.releaseTyped();
+					module.units.clearTypedBodies();
+				}
+			}
+		},
+			{name: "syntax trees, tokens and canonical declarations", release: () -> {
+				state.semanticProgram = null;
+				state.releaseSyntax();
+			}
+		},
+			{name: "source texts", release: () -> {
+				session.cachedSourceReads().clear();
+				compiler.retireSources();
+				for (module in compiler.modules)
+					module.releaseLoadedText();
+			}
+		},
+			{
+				name: "modules' session records",
+				release: () -> for (module in compiler.modules)
+					module.releaseSessionRecord()
+			},
+			{
+				name: "demand snapshot",
+				release: () -> scope.demandIrSnapshot = null
+			},
+			{name: "generated IR and objects", release: () -> {
+				state.releaseGeneratedIr();
+				for (module in compiler.modules) {
+					module.units.releaseMade();
+					module.units.clearPending();
+				}
+			}
+		},
+			{name: "IR stage memos", release: () -> scope.stageMemos.clear()},
+			{name: "HashLink functions and assembler", release: () -> {
+				var hashLink = compiler.backend.hashLink();
+				if (hashLink != null) {
+					hashLink.loweredTables = null;
+					hashLink.assembler = new HlModuleAssembler();
+				}
+				scope.hlFunctions.lowered.clear();
+				scope.hlFunctions.clearWarmCaches();
+			}
+		},
+			{name: "HashLink sections", release: () -> {
+				var hashLink = compiler.backend.hashLink();
+				if (hashLink != null)
+					hashLink.clearSnapshotCache();
+			}
+		},
+			{name: "function map and descriptors", release: () -> {
+				session.functionMap = new compiler.driver.IndexText();
+				session.descriptors = new compiler.driver.DescriptorFiles();
+			}
+		},
+			{name: "declaration facts", release: () -> state.declarationFacts.clear()},
+			{
+				name: "declaration owners",
+				release: () -> state.declarationOwners = new compiler.semantic.DeclarationOwners()
+			}];
+		// HAXEON_COMPILER_CENSUS=kinds: each query kind that is left is a step of its own.
+		if (Sys.getEnv("HAXEON_COMPILER_CENSUS") == "kinds")
+			for (kind in state.queries.registeredKinds())
+				steps.push({name: "kind " + kind.kindName, release: kind.dropValues});
+		else
+			steps.push({
+				name: "other query kinds",
+				release: () -> for (kind in state.queries.registeredKinds())
+					kind.dropValues()
+			});
+		steps.push({name: "session scope", release: scope.release});
+		return steps;
+	}
+	#end
 }

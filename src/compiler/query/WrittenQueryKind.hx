@@ -144,6 +144,9 @@ class WrittenQueryKind<V> extends QueryKindBase {
 		undoValues.push(null);
 	}
 
+	override public function dropValues():Void
+		clear();
+
 	/** Drops every value and what undoes them, for a compile that keeps no session: the values would stay alive. */
 	public function clear():Void {
 		cancelPendingLoad();

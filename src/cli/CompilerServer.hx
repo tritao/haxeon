@@ -143,7 +143,7 @@ class CompilerServer {
 		try {
 			var running = true;
 			var idleDeadline = Sys.time() + idleSeconds;
-			// Whether a build ran since the heap was compacted.
+			// Whether a build ran, or the query store was written, since the heap was compacted.
 			var compacts = false;
 			while (running) {
 				// A live publication's history and the query store are written, and the heap is compacted, once no request has
@@ -153,12 +153,17 @@ class CompilerServer {
 					wait = Math.min(wait, PAUSE_SECONDS);
 				if (Socket.select([listener], [], [], wait).read.length == 0) {
 					recordLiveState(session);
-					saveQueryStore(session);
+					// Writing the store allocates a large part of the session's size and leaves all of it as garbage, which nothing
+					// else would collect before the next build, however long the server then waits.
+					if (saveQueryStore(session))
+						compacts = true;
 					if (Sys.time() >= idleDeadline)
 						break;
 					if (compacts) {
 						compacts = false;
 						ProcessMemory.whileIdle();
+						// What the session keeps once the pause's own work is done, beside `request-done`.
+						PeakProbe.mark("pause-done");
 					}
 					continue;
 				}
@@ -760,14 +765,15 @@ class CompilerServer {
 	 **/
 	static inline final PAUSE_SECONDS = 10.0;
 
-	/** Writes the query store the last build left to write (`CompilerSession.deferQueryStore`). */
-	static function saveQueryStore(session:CompilerSession):Void {
+	/** Writes the query store the last build left to write (`CompilerSession.deferQueryStore`); returns whether it wrote it. */
+	static function saveQueryStore(session:CompilerSession):Bool {
 		if (!session.hasDeferredQueryStore())
-			return;
+			return false;
 		var started = Sys.time(), unwritten = session.saveDeferredQueryStore();
 		Sys.println(unwritten == null
 			? 'wrote the query store: ${Math.round((Sys.time() - started) * 1000)} ms' : "query store not written: "
 			+ unwritten);
+		return unwritten == null;
 	}
 
 	/**

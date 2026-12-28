@@ -77,9 +77,11 @@ class ProcessMemory {
 	/**
 	 * Gives back the pages the last builds left sparse, once no request has come for a while (`CompilerServer`): the process stops
 	 * for it, which a small edit must not wait on. With no request waiting any part of the heap repays the move, but not less
-	 * than the floor.
+	 * than the floor. The worker pool is stopped first, as in `betweenRequests`: writing the query store ran on it, and its parked
+	 * threads' stack frames would hold every body that decoded.
 	 */
 	public static function whileIdle():Void {
+		Parallel.releaseWorkers();
 		Collector.compactFreeing(IDLE_COPY_LIMIT_BYTES, COMPACT_LEAST_FREED_BYTES, 0);
 		Collector.trim();
 	}

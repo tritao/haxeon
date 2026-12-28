@@ -113,6 +113,7 @@ class CompilerSession {
 		return compiler;
 
 	@:allow(compiler.driver.SessionMemoryReport)
+	@:allow(cli.diagnostics.CompilerMemoryCensus)
 	function cachedSourceReads():Map<String, SourceRead>
 		return sourceReads;
 
@@ -155,6 +156,7 @@ class CompilerSession {
 	 * The last request that built and keeps a query store whose store is not written yet (`deferQueryStore`): the compile server
 	 * writes it once requests pause, and the session before its compiler goes.
 	 */
+	@:allow(cli.diagnostics.CompilerMemoryCensus)
 	var unsavedStore:Null<CompilerRequest> = null;
 
 	public function reset():Void {

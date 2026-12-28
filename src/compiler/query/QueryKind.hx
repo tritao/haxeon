@@ -60,6 +60,9 @@ class QueryKindBase {
 	function releaseScratch():Void
 		clearRecorded();
 
+	/** Drops every value the kind keeps, for the census that releases the kinds one at a time; nothing where a kind keeps none. */
+	public function dropValues():Void {}
+
 	/** Reports estimated retained, history, and scratch bytes for this kind. */
 	public function memoryUsage():QueryKindMemory
 		return {
