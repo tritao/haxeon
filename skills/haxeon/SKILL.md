@@ -20,6 +20,7 @@ description: Work on Haxeon .hx code, haxeon.toml/haxeon.json projects, Immix GC
 ## Projects and targets
 
 - `haxeon create demo -t console` writes TOML. Keep one manifest; equivalent minimal JSON: `{"entry":"Main"}` with `src/Main.hx`. Libraries omit `entry`. Preview `haxeon migrate --dry-run`; migration removes the JSON.
+- **Workspaces:** `members = ["core/**"]` in `NAME.workspace.toml` registers the libraries it finds, and manifests with `[test]` as test projects. Packages then write `dependencies = ["geokit"]` (or `geokit = "workspace"` in a table) and inherit `[defaults]`, including `closureParameters` and `[defaults.lint]` `preset`/`enable`/`disable`; leave out what repeats a default. A top-level `name` is short for `[package]` with a name alone.
 - `sourceRoots` defaults to `["src"]`. A scoped dependency root's files belong to the package and may declare it without its directories (`package pkg;` in `X.hx` is `pkg.X`); a file that declares no package is `X`. For a multi-package tree set `scopeSourceRoots = false` or list exceptions in `unscopedSourceRoots`.
 - In `[dependencies]`, registry keys use the short name (`gpu = "^0.3"`, `ui = "^0.3"`); local paths are manifest-relative and keys match `package.name` (`haxeon-gpu = { path = "../gpu" }`).
 - Also supported: `git` + `rev`, or cached pure-Haxe `haxelib` + exact `version`. `haxeon install` writes `haxeon.lock`; `haxeon install --locked` verifies; `haxeon update` re-resolves. An `app` gets managed runners; `haxeon create . --eject windows` to customize one.
@@ -107,7 +108,7 @@ function port(text:String):Result<Int, PortError> {
 - **Bugs:** throw `Exception`. Mark never-returning helpers `@:noReturn` so `x ?? fail("missing")` narrows. Inspect `RuntimeError.kind`: `IndexOutOfBounds`, `NullAccess`, `InvalidCast`, `InvalidLength`, `InvalidState`.
 - **Scope:** `scoped var` (not `scoped final`) requires `Disposable`. No reassignment, aliasing, storage, return or capture. For `Effect`, `Derived` and `NativeArena` use `defer x.dispose();` instead. For `FileLock` defer `lock.release();`.
   - Both unwind in reverse order on loop exits, propagated Err and exceptions. `defer { ... }` reads locals at exit; snapshot changing bindings. The original exception wins over cleanup failures.
-- **Callbacks:** `closureParameters` defaults to `"escaping"`. In `"borrowed"` packages (including the SDK's) and the stdlib, required non-null callbacks are borrowed. Optional and nullable callbacks can escape.
+- **Callbacks:** `closureParameters` defaults to the workspace's, else `"escaping"`. In `"borrowed"` packages (including the SDK's) and the stdlib, required non-null callbacks are borrowed. Optional and nullable callbacks can escape.
   - To store, return or capture for later, mark the whole forwarding chain: `function keep(@:escaping cb:() -> Void)` (E1034). Overrides cannot weaken borrowing.
 
 ## Collections, numbers and text

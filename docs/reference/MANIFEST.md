@@ -85,10 +85,18 @@ Paths are relative to the manifest's directory.
 
 In a workspace, `${workspace}/PATH` names a path below the directory of the nearest enclosing `*.workspace.toml`, so a package
 can reach another without counting `../`. It works in `sourceRoots`, `unscopedSourceRoots`, `sources`, the `native`, `ffi` and
-`generate` paths, and only as a path's first directory. Dependencies use `{ workspace = true }` instead.
+`generate` paths, and only as a path's first directory. Dependencies take their source from the workspace instead:
+
+```toml
+name = "meshkit"                       # short for [package] with a name alone
+dependencies = ["geokit", "unitkit"]   # each as the workspace's file declares or finds it
+```
+
+`dependencies = [...]` is short for a `[dependencies]` table with `NAME = { workspace = true }` for each name. In a table that
+also has other sources, `NAME = "workspace"` says the same.
 
 The workspace file's own settings are described with the commands that read them: `[[projects]]` and `[defaults]` with
-[`haxeon workspace`](cli/build-run.md#workspace), `[layering]` (including `[layering.forbid]` and
+[`haxeon workspace`](cli/build-run.md#workspace), as are `members` and `exclude`, `[layering]` (including `[layering.forbid]` and
 `[layering.forbid-transitive]`) and `[lint]` (`exclude`, `excludeFiles`, `[lint.excludeFilesByRule]`,
 `[lint.allowUnusedDependencies]`, `[lint.allowUndeclaredDependencies]`, `[lint.deny]`, `[lint.allow]`) with
 [`haxeon lint`](cli/test-quality.md#lint).
@@ -97,6 +105,7 @@ The workspace file's own settings are described with the commands that read them
 |---|---|---|---|
 | `version` | integer | `1` | The manifest format; only 1 exists. |
 | `package.name` | string | the directory's name | The package's name, which dependencies use. A workspace can enforce kebab-case package names (`[a-z][a-z0-9-]*`, no dots, underscores, or consecutive hyphens) with `[lint.deny] kebab-case-package-names = true` alongside `overlapping-source-roots` and `redundant-package-dirs` ([`haxeon lint`](cli/test-quality.md#lint)). |
+| `name` | string | | Short for `package.name`, which must then be left out. |
 | `package.version` | string | | The package's version; publishing writes it. |
 | `package.documentation` | `"required"` | not required | Every public declaration of the package's own modules has a doc comment, its own or one it inherits from the member it overrides or implements; `haxeon check` and `haxeon doc` of the package report each one without as E1032. Packages that depend on it are not checked for it. |
 | `package.friends` | array of strings | `[]` | Packages that may use this package's `internal` declarations as its own code does, such as its tests built as a project of their own. Only the package can name its friends. |
@@ -111,10 +120,11 @@ The workspace file's own settings are described with the commands that read them
 | `defines` | array of strings | `[]` | Conditional compilation defines, `NAME` or `NAME=VALUE`. |
 | `inline` | boolean | inlining on | `false` builds with `--no-inline`. |
 | `nullSafety` | string | `"strict"` | `"strict"`, `"strict-threaded"`, or `"off"`: the null-safety checker's mode for this package (below). |
-| `closureParameters` | string | `"escaping"` | `"escaping"` or `"borrowed"`: whether the package's function-typed parameters may be kept without `@:escaping` (below). |
+| `closureParameters` | string | the workspace's `[defaults]` `closureParameters`, else `"escaping"` | `"escaping"` or `"borrowed"`: whether the package's function-typed parameters may be kept without `@:escaping` (below). |
 | `warnings` | table | every warning on | A warning's name, or `all`, to `"off"`, `"warn"` or `"error"`: how this package's warnings are reported (below). |
 | `outputDir` | string | `"build"`, or `"build/<variant>"` | Where builds go. An alternate manifest, `haxeon.<variant>.toml` or `haxeon-<variant>.toml`, defaults to a directory of its own (`haxeon.checks.toml` to `build/checks`), so projects that share a directory can be built and checked at the same time. |
-| `dependencies.NAME` | string or table | | One dependency. A version range alone (`ui = "^0.3"`) is a release of the `haxeon` registry, the same as `{ registry = "haxeon", version = "^0.3" }`. A table names its source: `path`, `workspace`, `git` + `rev`, `registry` + `version`, or `haxelib` + `version`. A `path` names the package's directory, whose `haxeon.toml` or `haxeon.json` describes it, or a manifest file (`{ path = "../tools/haxeon.preview.json" }`), for a directory that holds more than one package. |
+| `dependencies` | table or array of strings | | The packages this one uses, by name. An array takes each from the workspace, as `{ workspace = true }` does. |
+| `dependencies.NAME` | string or table | | One dependency. `{ workspace = true }`, or `"workspace"` for short, takes the source from the enclosing workspace's `[dependencies]` or `members`. A version range alone (`ui = "^0.3"`) is a release of the `haxeon` registry, the same as `{ registry = "haxeon", version = "^0.3" }`. A table names its source: `path`, `workspace`, `git` + `rev`, `registry` + `version`, or `haxelib` + `version`. A `path` names the package's directory, whose `haxeon.toml` or `haxeon.json` describes it, or a manifest file (`{ path = "../tools/haxeon.preview.json" }`), for a directory that holds more than one package. |
 | `patch.REGISTRY.NAME` | table | | `{ path = "DIR" }`: resolve the registry package `NAME` from a local directory instead, without changing the dependencies that name it, as Cargo's `[patch]` (`[patch.haxeon]` below). Only the root project's patches apply. |
 | `native` | table | | Native libraries: C and C++ `sources`, `includeDirs`, `std`, `targets`; `cmake` (`source`, `target`, `inputs`, `library` or `libraries`); or `cargo` (`manifest`, `library`, and optional `package`, `features`, `inputs`) for a Rust `cdylib` crate. Only one of `sources`, `cmake`, or `cargo` may be set. A CMake project finds those of the packages it depends on: in an app's graph their targets, otherwise their build directories in `CMAKE_PREFIX_PATH`, for `find_package` of a config each leaves there. `features` names what the libraries have, for `nativeFeatures`. `variants.NAME` is another build of them: its `cmake`, the `features` it has, and the `platforms` it builds for (all, when it names none). `cmake.staticTargets` maps each library to a CMake target that a console program's release build links into its executable instead; the project is then configured with `HAXEON_STATIC_LIBRARIES` on, and the executable has only the functions the program calls, and those that match the pattern in a target's `HAXEON_STATIC_SYMBOLS` property, for functions something else finds by name. |
 | `nativeFeatures.PACKAGE` | array | | What this package uses of `PACKAGE`'s native libraries, among its `native.features`. A project is built with the variant of `PACKAGE` that has the fewest features and all that its packages use, or with the package's own build when none has. A package that depends on `PACKAGE` without saying what it uses needs all of it. |
@@ -122,6 +132,7 @@ The workspace file's own settings are described with the commands that read them
 | `ffi` | table | | `imports`, `interfaces`, `projections`: FFI recipes, interface files and their projection maps ([C_HEADER_FFI.md](C_HEADER_FFI.md)). An `interfaces` entry is a path, loaded on every platform, or `{ "path": ..., "platforms": [...] }`, loaded only on the platforms it names (a portable interface serves native and Web builds alike). Each projection map names the interface it projects, so a build uses the maps of the interfaces it has, and a map of an interface no list declares is an error. |
 | `app` | table | | Enables platform runners: `name` (the package's by default), `id` (reverse-domain, required), `version` (`1.0.0`), `icon` and `platforms` (at least one of `linux`, `windows`, `macos`, `android`, `web`, `ios`; acceptance by the parser does not guarantee an SDK runner). Console programs omit this section and can also build native desktop releases ([Build](cli/build-run.md#build)). |
 | `format` | table | the enclosing manifest's or workspace file's, else tabs, 120 columns | `indent` (`"tabs"` or `"spaces"`), `indentWidth`, `lineWidth` ([Formatter](cli/test-quality.md#fmt)). |
+| `test` | table | | Makes the project one of the tests of a workspace whose `members` find it: `name` (the package's, else the directory's), `tags`, `shards`, `cache` and `inputs`, as in `[[projects]]`. All are optional, so an empty `[test]` is enough ([Workspace](cli/build-run.md#workspace)). |
 | `compatibility` | table | | `haxeon` (a version range), `targets`, `runtimeAbi`, `nativeRequirements`, `features`. |
 | `publish` | `false` or table | published whole | How the package is published into a registry: `false` keeps it out of the registry; `exclude` lists files and directories left out (tests, vendored code that does not build), where a `*` segment matches any one (`libs/*/tests`), `vendor` maps a path in the published package to a directory outside it that is copied in (`{ nativekit = "../../shared/nativekit" }`). |
 | `instrument` | table | everything | What `--profile=instrument` probes ([PROFILING.md](PROFILING.md)). |

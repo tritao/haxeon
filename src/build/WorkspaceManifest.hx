@@ -8,6 +8,10 @@ import portable.toml.TomlParser;
 import portable.toml.TomlPrinter;
 import project.ManifestSchema;
 import project.ManifestSchema.ManifestObject;
+import project.PackageManifest;
+import project.TestManifest;
+import project.WorkspaceMembers;
+import project.WorkspaceMembers.WorkspaceMember;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -268,15 +272,20 @@ class WorkspaceLintPolicy {
 }
 
 /**
- * Explicit list of projects that build as one graph, in `NAME.workspace.toml` (or legacy `NAME.workspace.json`):
+ * The projects that build as one graph, and what the packages below the file share, in `NAME.workspace.toml` (or legacy
+ * `NAME.workspace.json`):
  *
- *   version = 1
  *   buildDir = "build/workspace"
+ *   members = ["core/**", "tools/*"]
+ *   exclude = ["core/vendor/**"]
  *
  *   [[projects]]
  *   path = "kit/tests/haxeon.toml"
  *   name = "kit"
  *   tags = []
+ *
+ * Each library `members` finds (`project.WorkspaceMembers`) is one of the workspace's `[dependencies]`, and each manifest with a
+ * `[test]` section one of its projects; what the file itself says of the same name or manifest goes first.
  *
  * Paths are relative to the workspace file. Tags let a caller skip projects that need MuJoCo, a display, or CadKit.
  */
@@ -289,7 +298,8 @@ class WorkspaceManifest {
 
 	/** The order a written workspace manifest's keys take; other keys follow alphabetically. */
 	static final FIELD_ORDER = [
-		"version", "buildDir", "defaults", "dependencies", "format", "indent", "indentWidth", "lineWidth", "lint",
+		"version", "buildDir", "members", "defaults", "dependencies", "format", "indent", "indentWidth", "lineWidth",
+		"lint",
 		"forbidCompat", "exclude", "excludeFiles", "excludeFilesByRule", "allowSplitPackages",
 		"allowUnusedDependencies", "allowUndeclaredDependencies", "deny", "allow",
 		"compat", "split-packages", "null-safety-downgrade", "warnings-as-errors-opt-out", "unscoped-source-roots",
@@ -299,22 +309,47 @@ class WorkspaceManifest {
 		"inputs", "shards"
 	];
 
+	/** What a file without projects is for: any one of these makes it a workspace. */
+	static final SHARED_FIELDS = ["members", "defaults", "dependencies", "lint", "layering", "format"];
+
 	public final path:String;
 	public final root:String;
 	public final buildRoot:String;
+
+	/** Those of `[[projects]]`, then those the members' `[test]` sections make. */
 	public final projects:Array<WorkspaceProject>;
+
+	/** The manifests `members` finds; empty for a file without it. */
+	public final members:Array<WorkspaceMember>;
+
 	public final defaults:Null<project.PackageManifest.WorkspaceDefaults>;
+
+	/** Those of `[dependencies]`, and the libraries among `members`. */
 	public final dependencies:Map<String, project.sources.PackageSource>;
 
 	function new(path:String, root:String, buildRoot:String, projects:Array<WorkspaceProject>,
 			?defaults:project.PackageManifest.WorkspaceDefaults,
-			?dependencies:Map<String, project.sources.PackageSource>) {
+			?dependencies:Map<String, project.sources.PackageSource>, ?members:Array<WorkspaceMember>) {
 		this.path = path;
 		this.root = root;
 		this.buildRoot = buildRoot;
 		this.projects = projects.copy();
 		this.defaults = defaults;
 		this.dependencies = dependencies == null ? new Map() : dependencies;
+		this.members = members == null ? [] : members.copy();
+	}
+
+	/** The manifest of each project and member, once. */
+	public function manifestPaths():Array<String> {
+		var paths:Array<String> = [], seen:Map<String, Bool> = [];
+		for (path in [for (project in projects) project.manifestPath].concat([
+			for (member in members) member.manifestPath
+		]))
+			if (!seen.exists(path)) {
+				seen.set(path, true);
+				paths.push(path);
+			}
+		return paths;
 	}
 
 	public static function isToml(path:String):Bool
@@ -408,14 +443,21 @@ class WorkspaceManifest {
 			parsed = decode(absolute, content),
 			document = ManifestObject.tryOf(parsed, absolute),
 			version:Dynamic = document == null ? null : document.rawField("version");
-		if (document == null || !isVersionOne(version))
-			throw new InternalError('Workspace file $absolute must declare "version": 1');
+		if (document == null)
+			throw new InternalError('Workspace file $absolute must contain a table');
+		if (version != null && !isVersionOne(version))
+			throw new InternalError('Workspace file $absolute must declare "version": 1 or leave it out, not "$version"');
 		var buildDir = document.nullableString("buildDir"),
-			entries = document.optionalArray("projects");
-		if (entries == null || entries.length == 0)
-			throw new InternalError('Workspace file $absolute must list at least one project');
+			entries = document.optionalArray("projects") ?? [],
+			memberPatterns = WorkspaceMembers.patterns(document, "members"),
+			excludePatterns = WorkspaceMembers.patterns(document, "exclude"),
+			members = validatePaths ? WorkspaceMembers.scan(root, memberPatterns, excludePatterns) : [];
+		if (entries.length == 0 && !Lambda.exists(SHARED_FIELDS, field -> document.rawField(field) != null))
+			throw new InternalError('Workspace file $absolute must list at least one project, or set ${SHARED_FIELDS.join(", ")}');
 		var projects:Array<WorkspaceProject> = [],
-			seen = new Map<String, Bool>();
+			// The manifest of each project, by the project's name.
+			seen = new Map<String, String>(),
+			listed = new Map<String, Bool>();
 		for (rawEntry in entries) {
 			var entry = ManifestObject.tryOf(rawEntry, absolute),
 				relative = entry == null ? null : entry.nullableString("path");
@@ -431,17 +473,30 @@ class WorkspaceManifest {
 				throw new InternalError('Workspace project "$name" not found: $manifestPath');
 			if (seen.exists(name))
 				throw new InternalError('Duplicate workspace project name "$name"');
-			seen.set(name, true);
+			seen.set(name, manifestPath);
+			listed.set(manifestPath, true);
 			var cache = entry.optionalBool("cache", true),
 				inputs = entry.stringArray("inputs", []),
-				declaredShards = entry.optionalNumber("shards"),
 				projectDirectory = Path.directory(manifestPath);
-			// Read as a number, not an Int: a JSON/TOML 1.5 must be refused, not truncated to 1 on the way in.
-			if (declaredShards != null && (declaredShards != Math.floor(declaredShards) || declaredShards < 1))
-				throw new InternalError('Workspace project "$name": "shards" must be a whole number of at least 1');
 			projects.push(new WorkspaceProject(name, manifestPath, tags, cache,
 				[for (input in inputs) Path.normalize(Path.join([projectDirectory, input]))],
-				declaredShards == null ? 1 : Std.int(declaredShards)));
+				TestManifest.parseShards(entry, 'Workspace project "$name"')));
+		}
+		for (member in members) {
+			var test = member.test;
+			if (test == null || listed.exists(member.manifestPath))
+				continue;
+			var name = member.testName(), known = seen.get(name);
+			if (known != null)
+				throw new InternalError('Duplicate workspace project name "$name": $known and ${member.manifestPath}; '
+					+ 'set "name" in the [test] section of one');
+			seen.set(name, member.manifestPath);
+			var directory = Path.directory(member.manifestPath);
+			projects.push(new WorkspaceProject(name, member.manifestPath, test.tags, test.cache,
+				[
+					for (input in PackageManifest.resolveTestInputs(test.inputs, member.manifestPath))
+						Path.normalize(Path.join([directory, input]))
+				], test.shards));
 		}
 		// Checked here so that a misspelled policy fails every command, not only the lint rule that would read it.
 		new WorkspaceLintPolicy(document, absolute);
@@ -449,7 +504,10 @@ class WorkspaceManifest {
 		parseLayeringForbid(layeringObject, absolute);
 		parseLayeringForbidTransitive(layeringObject, absolute);
 		var defaults = project.PackageManifest.parseWorkspaceDefaults(document, absolute),
-			dependencies = project.PackageManifest.parseWorkspaceDependencies(document, absolute);
+			dependencies = project.PackageManifest.parseWorkspaceDependencies(document, absolute),
+			declared = dependencies.copy();
+		for (name => member in WorkspaceMembers.libraries(members, name -> declared.exists(name), absolute))
+			dependencies.set(name, project.sources.PackageSource.Path(member.directory));
 		if (validatePaths) {
 			var depNames = [for (name in dependencies.keys()) name];
 			depNames.sort(Reflect.compare);
@@ -466,12 +524,10 @@ class WorkspaceManifest {
 		return new WorkspaceManifest(absolute, root, Path.normalize(Path.join([
 			root,
 			buildDir == null ? "build/workspace" : buildDir
-		])), projects, defaults, dependencies);
+		])), projects, defaults, dependencies, members);
 	}
 
 	static function isVersionOne(version:Dynamic):Bool {
-		if (version == null)
-			return false;
 		var numeric:Float = if (version is Int)(cast version:Int) else if (version is Float)(cast version:Float)
 			else Math.NaN;
 		return !Math.isNaN(numeric) && Math.ffloor(numeric) == numeric && Std.int(numeric) == 1;

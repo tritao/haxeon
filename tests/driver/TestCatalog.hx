@@ -488,6 +488,7 @@ class TestCatalog {
 		"CheckWorkspaceLibrariesMain",
 		"VariantBuildDirectoryMain",
 		"WorkspaceDependenciesMain",
+		"WorkspaceMembersMain",
 		"WorkspacePathsMain",
 		"LintGeneratedSourcesMain",
 		"LintMissingImportMain",

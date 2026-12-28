@@ -1,8 +1,4 @@
-version = 1
-sourceRoots = ["src"]
 rootPackage = "haxeon.http"
-target = "host"
-closureParameters = "borrowed"
 
 [package]
 name = "haxeon-http"
@@ -14,47 +10,6 @@ haxeon-platform-core = { path = "../platform-core" }
 
 [nativeFeatures]
 haxeon-nativekit = ["io"]
-
-[lint]
-preset = "all"
-enable = [
-  "object-initializer",
-  "catch-exception",
-  "catch-string",
-  "unwrap-in-try",
-  "silent-catch",
-  "catch-cleanup-defer",
-  "no-untyped",
-  "no-null-safety-off",
-  "disposable-interface",
-  "duplicate-branch",
-  "math-round-overflow",
-  "prefer-null-coalesce",
-  "prefer-safe-navigation",
-  "modern-function-type",
-  "prefer-stdlib-methods",
-  "prefer-inline-final",
-  "redundant-optional-param",
-  "redundant-same-package-import",
-  "redundant-qualified-name",
-  "prefer-array-predicate-helpers",
-  "prefer-std-comparison",
-  "prefer-map-key-value-iter",
-  "redundant-else-after-jump",
-  "prefer-math-sqrt",
-  "inline-array-contains",
-  "orphaned-doc-comment",
-  "mutate-collection-during-iteration",
-  "identity-ternary",
-  "consistent-control-braces",
-  "mixed-logical-operators",
-  "no-private-access",
-  "no-access-escape",
-  "no-checked-cast",
-  "no-wildcard-import",
-  "sentinel-extrema-literal",
-]
-disable = ["prefer-final"]
 
 [publish]
 exclude = ["tests"]

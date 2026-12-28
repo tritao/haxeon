@@ -256,7 +256,7 @@ class LayeringMain {
 			'version = 1\n\n[layering.forbid-transitive]\napp = ["ghost*"]\n"core/*" = ["nonexistent/**"]\n\n'
 			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		var cleanWs = Path.join([root, "clean.workspace.toml"]);
-		var cleanFound = cli.lint.LayeringLint.check(cleanWs, cleanWs);
+		var cleanFound = lint.LayeringLint.check(cleanWs, cleanWs);
 		if (cleanFound.length != 0)
 			throw 'forbid-transitive clean: expected none, got:\n${cleanFound.join("\n")}';
 
@@ -266,7 +266,7 @@ class LayeringMain {
 			'version = 1\n\n[layering.forbid-transitive]\napp = ["forbidden-*"]\n"core/*" = ["leaf/**"]\n\n'
 			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		var badWs = Path.join([root, "bad.workspace.toml"]);
-		var badFound = cli.lint.LayeringLint.check(badWs, badWs);
+		var badFound = lint.LayeringLint.check(badWs, badWs);
 		var expectedFragments = [
 			'app/haxeon.toml:7: app transitively depends on forbidden-leaf (via app -> mid -> forbidden-leaf), forbidden by [layering.forbid-transitive] "app" -> "forbidden-*"',
 			'core/engine/haxeon.toml:5: engine transitively depends on forbidden-leaf (via engine -> mid -> forbidden-leaf), forbidden by [layering.forbid-transitive] "core/*" -> "leaf/**"',
@@ -284,7 +284,7 @@ class LayeringMain {
 			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		var patErr = "";
 		try
-			cli.lint.LayeringLint.check(Path.join([root, "bad-pattern.workspace.toml"]),
+			lint.LayeringLint.check(Path.join([root, "bad-pattern.workspace.toml"]),
 				Path.join([root, "bad-pattern.workspace.toml"]))
 		catch (e:compiler.core.InternalError)
 			patErr = e.message;
@@ -473,7 +473,7 @@ class LayeringMain {
 			+ '[lint.allowUndeclaredDependencies]\n"app-core" = ["trans-allow-ws"]\n\n'
 			+ '[[projects]]\npath = "app-core/haxeon.toml"\nname = "app-core"\n');
 		var ws = Path.join([root, "demo.workspace.toml"]);
-		var found = cli.lint.LayeringLint.checkUndeclaredDependenciesOnly(ws);
+		var found = lint.LayeringLint.checkUndeclaredDependenciesOnly(ws);
 		var expectedFragments = [
 			'app-core/src/Settings.hx:7: app-core references tlib.Tool from trans-lib, which is not declared in [dependencies] (only reached transitively)',
 			'app-core/src/Settings.hx:8: app-core references tlib.Ext from trans-lib, which is not declared in [dependencies] (only reached transitively)',
@@ -487,11 +487,11 @@ class LayeringMain {
 				throw 'undeclared-dependencies: missing "$fragment" in:\n${found.join("\n")}';
 
 		// CLI wiring returns 1 on violations, rejects --fix and path filters.
-		if (cli.lint.LintCommand.run(["--only", "undeclared-dependencies", "--workspace", ws]) != 1)
+		if (lint.LintCommand.run(["--only", "undeclared-dependencies", "--workspace", ws]) != 1)
 			throw "expected --only undeclared-dependencies to exit 1 when transitive refs exist";
 		var fixRejected = false;
 		try {
-			cli.lint.LintCommand.run(["--fix", "--only", "undeclared-dependencies", "--workspace", ws]);
+			lint.LintCommand.run(["--fix", "--only", "undeclared-dependencies", "--workspace", ws]);
 		} catch (e:compiler.core.InternalError) {
 			fixRejected = e.message.indexOf("has no fix") >= 0;
 		}
@@ -499,7 +499,7 @@ class LayeringMain {
 			throw "expected --fix --only undeclared-dependencies to fail with 'has no fix'";
 		var pathRejected = false;
 		try {
-			cli.lint.LintCommand.run(["--only", "undeclared-dependencies", "--workspace", ws, root]);
+			lint.LintCommand.run(["--only", "undeclared-dependencies", "--workspace", ws, root]);
 		} catch (_:compiler.core.UsageError) {
 			pathRejected = true;
 		}
@@ -512,7 +512,7 @@ class LayeringMain {
 			+ '[lint.allowUndeclaredDependencies]\n"app-*" = ["trans-*"]\n\n'
 			+ '[[projects]]\npath = "app-core/haxeon.toml"\nname = "app-core"\n');
 		var cleanWs = Path.join([root, "clean.workspace.toml"]);
-		if (cli.lint.LintCommand.run(["--only", "undeclared-dependencies", "--workspace", cleanWs]) != 0)
+		if (lint.LintCommand.run(["--only", "undeclared-dependencies", "--workspace", cleanWs]) != 0)
 			throw "expected --only undeclared-dependencies to exit 0 after allowlisting";
 	}
 	static function checkSplitPackagesRule(base:String):Void {

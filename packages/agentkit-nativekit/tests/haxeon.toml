@@ -1,12 +1,9 @@
-version = 1
-entry = "NativeTransportCheck"
-sourceRoots = ["src"]
-scopeSourceRoots = false
-target = "host"
-outputDir = "build"
-
-[package]
 name = "haxeon-agentkit-nativekit-check"
+entry = "NativeTransportCheck"
+scopeSourceRoots = false
 
 [dependencies]
 haxeon-agentkit-nativekit = { path = ".." }
+
+[lint]
+preset = "default"

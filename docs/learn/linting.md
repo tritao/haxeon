@@ -277,14 +277,14 @@ missing quantity
   | `overlapping-source-roots` | boolean | Two library manifests whose resolved `sourceRoots` are identical or nested. | `manifest-policy` |
   | `redundant-package-dirs` | boolean | A scoped `sourceRoot` of a library with `rootPackage` containing a `<rootPackage>` directory of `.hx` files. | `manifest-policy` |
   | `kebab-case-package-names` | boolean | A manifest whose `[package] name` is not kebab-case (`[a-z][a-z0-9-]*`, no dots, underscores, or consecutive hyphens). | `manifest-policy` |
-  | `redundant-defaults` | boolean | A setting that repeats the value the manifest inherits. | `manifest-policy` |
+  | `redundant-defaults` | boolean | A setting that repeats its default, or the value the manifest inherits. | `manifest-policy` |
 
   `[lint.allow]` takes the same keys, each a list of package names, relative manifest paths or relative directories. An entry
   of its `split-packages` may also be the Haxe package that is split. An unknown key or a value of the wrong type in either
   table is an error.
 
-  Any package manifest inside a workspace automatically inherits omitted `nullSafety`, `warningsAsErrors`, `target`, and
-  `scopeSourceRoots` values from the enclosing workspace's `[defaults]` table. Explicit settings in a package's own
+  Any package manifest inside a workspace automatically inherits omitted `nullSafety`, `warningsAsErrors`, `target`,
+  `closureParameters`, and `scopeSourceRoots` values from the enclosing workspace's `[defaults]` table. Explicit settings in a package's own
   `haxeon.toml` still override `[defaults]` for gradual migration, so a clean manifest repeats none of them.
 
   Older workspaces set these policies by camelCase keys of `[lint]`
@@ -300,7 +300,9 @@ missing quantity
 enable = ["no-unsafe-cast", "no-dynamic", "no-untyped"]
 ```
 
-A package's own `preset` and `enable` add to the inherited rules; its `disable` turns them off:
+It takes a `preset` and a list to `disable` too, so a workspace can say `preset = "strict"` once and name what it leaves out. A
+package's own `preset` replaces the inherited one, its `enable` adds rules (also one the workspace disables), and its `disable`
+turns them off:
 
 ```toml
 [lint]

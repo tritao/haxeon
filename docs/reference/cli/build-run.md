@@ -546,10 +546,41 @@ When `--workspace` is omitted, Haxeon uses the `*.workspace.toml` file in the cu
 legacy `*.workspace.json` file). Run `haxeon migrate --workspace FILE` to convert a legacy `.workspace.json` file to
 `.workspace.toml`.
 
-The workspace file lists the member projects. Paths are relative to the file:
+The workspace file says where its packages are. `members` finds each directory with a `haxeon.toml`:
 
 ```toml
-version = 1
+members = ["core/**", "tools/*"]
+exclude = ["core/legacy/**"]
+
+[dependencies]
+ui = "^0.3"
+```
+
+- A pattern names directories relative to the file. `*` stands for any part of one directory's name, and `**` for any number of
+  directories, none too: `core/**` is `core` and all below it. Wildcards never enter hidden directories, `build`, `out`,
+  `node_modules` or `target`. An excluded directory is left out with all below it.
+- Each library found (a manifest without `entry`) is one of the workspace's `[dependencies]` under its package's name, so a
+  package takes it with `dependencies = ["NAME"]`. A project of tests (a manifest with `[test]`, or below a `tests` directory)
+  is a library only when it names itself. Two libraries of one name are an error, unless `[dependencies]` declares the name.
+- Each manifest found with a `[test]` section is one of the workspace's projects:
+
+  ```toml
+  entry = "Main"
+  dependencies = ["cadkit"]
+
+  [test]
+  tags = ["cadkit"]
+  shards = 4
+  ```
+
+  `name`, `tags`, `shards`, `cache` and `inputs` mean what they do in `[[projects]]`. The name is the package's when left out,
+  else the directory's, or that of the directory above `tests`.
+- What the file itself says goes first: a `[dependencies]` entry over a library found under its name, and a `[[projects]]` entry
+  over the `[test]` section of the same manifest.
+
+`[[projects]]` lists projects one by one, alone or beside `members`. Paths are relative to the file:
+
+```toml
 buildDir = "build/workspace"
 
 [[projects]]
@@ -581,8 +612,11 @@ inputs = ["../fixtures"]
 - An optional `[layering]` section holds the policy `haxeon lint --only layering` checks
   ([lint](test-quality.md#lint)); the workspace commands ignore it.
 - An optional `[defaults]` section gives every manifest below the file the settings it leaves out: `nullSafety`,
-  `warningsAsErrors`, `scopeSourceRoots` and `target`, and in `[defaults.lint]` the lint rules to `enable`. A manifest that
-  sets one keeps its own value. `version` has no default here, since a manifest may leave it out anywhere: it means 1.
+  `warningsAsErrors`, `scopeSourceRoots`, `target` and `closureParameters`, and in `[defaults.lint]` the lint `preset` and the
+  rules to `enable` and `disable`. A manifest that sets one keeps its own value. A published package's manifest states what it
+  inherited, but for its lint rules. `version` has no default here, since a manifest and a workspace file may leave it out: it
+  means 1.
+- A file with `members`, `[defaults]`, `[dependencies]`, `[lint]`, `[layering]` or `[format]` needs no projects.
 - An optional `[lint]` section says which directories (`exclude`) and source files (`excludeFiles`)
   `haxeon lint --workspace` and `haxeon fmt --workspace` skip, in `[lint.excludeFilesByRule]` the files a single lint rule
   skips, and in `[lint.deny]` and

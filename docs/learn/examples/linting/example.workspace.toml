@@ -28,6 +28,9 @@ unscoped-source-roots = true
 lint-disable = ["no-untyped"]
 missing-root-package = true
 cross-package-source-roots = true
+overlapping-source-roots = true
+redundant-package-dirs = true
+kebab-case-package-names = true
 redundant-defaults = true
 
 # Optional: leave it out when there are no exceptions.

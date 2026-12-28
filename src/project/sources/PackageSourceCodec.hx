@@ -7,6 +7,9 @@ class PackageSourceCodec {
 	/** The registry a dependency written as a bare version range (`ui = "^0.3"`) comes from. */
 	public static inline final DEFAULT_REGISTRY = "haxeon";
 
+	/** What a manifest may write for `{ workspace = true }`: no version range, so no release has it. */
+	public static inline final WORKSPACE = "workspace";
+
 	public static function encode(source:PackageSource):Dynamic
 		return switch source {
 			case PackageSource.Path(path): {path: path};
@@ -16,8 +19,10 @@ class PackageSourceCodec {
 			case PackageSource.Haxelib(name, version): {haxelib: name, version: version};
 		};
 
-	/** True when `raw` declares `{ workspace = true }`, inheriting its source from the enclosing workspace's `[dependencies]`. */
+	/** True when `raw` declares `{ workspace = true }` or its short form `"workspace"`, inheriting its source from the enclosing workspace's `[dependencies]`. */
 	public static function isWorkspaceInherited(raw:Dynamic, path:String):Bool {
+		if (raw == WORKSPACE)
+			return true;
 		if (raw == null || (raw is String) || !Reflect.isObject(raw) || (raw is Array))
 			return false;
 		var workspaceValue:Dynamic = Reflect.field(raw, "workspace");
@@ -35,6 +40,8 @@ class PackageSourceCodec {
 
 	public static function parse(raw:Dynamic, name:String, path:String):PackageSource {
 		// `name = "^1.2"` is `name = { registry = "haxeon", version = "^1.2" }`.
+		if (raw == WORKSPACE)
+			throw new InternalError('$path "workspace" is only valid inside a package manifest inside a workspace');
 		if (raw is String)
 			return PackageSource.Registry(DEFAULT_REGISTRY, name, requiredString(raw, "version", path));
 		if (raw == null || !Reflect.isObject(raw) || (raw is Array))

@@ -371,14 +371,15 @@ class LintManifestPolicyMain {
 			if (found.join("\n") != full.join("\n"))
 				throw 'manifest-policy with $lint: expected\n${full.join("\n")}\ngot\n${found.join("\n")}';
 		}
+		// The first line is left empty where a `version` would repeat its default.
 		write(base, "good/haxeon.toml",
-			'version = 1\nrootPackage = "good"\nsourceRoots = ["src", "src/../gen", "."]\n\n[package]\nname = "good"\n');
-		write(base, "unrooted/haxeon.toml", 'version = 1\n\n[package]\nname = "unrooted"\n');
+			'\nrootPackage = "good"\nsourceRoots = ["src", "src/../gen", "."]\n\n[package]\nname = "good"\n');
+		write(base, "unrooted/haxeon.toml", '\n\n[package]\nname = "unrooted"\n');
 		// A program, and a manifest without [package], need no rootPackage.
-		write(base, "program/haxeon.toml", 'version = 1\nentry = "Main"\n\n[package]\nname = "program"\n');
-		write(base, "plain/haxeon.toml", 'version = 1\n');
+		write(base, "program/haxeon.toml", '\nentry = "Main"\n\n[package]\nname = "program"\n');
+		write(base, "plain/haxeon.toml", '\n');
 		write(base, "reaching/haxeon.toml", [
-			'version = 1',
+			'',
 			'rootPackage = "reaching"',
 			'sourceRoots = [',
 			'	"src",',
@@ -404,7 +405,7 @@ class LintManifestPolicyMain {
 			''
 		].join("\n"));
 		write(base, "differing/haxeon.toml", [
-			'version = 1',
+			'',
 			'rootPackage = "differing"',
 			'nullSafety = "off"',
 			'warningsAsErrors = false',
@@ -418,7 +419,7 @@ class LintManifestPolicyMain {
 		// Its own workspace gives it no defaults, so what it sets repeats nothing.
 		write(base, "nested/inner.workspace.toml", 'version = 1\n[[projects]]\npath = "haxeon.toml"\n');
 		write(base, "nested/haxeon.toml",
-			'version = 1\nrootPackage = "nested"\nwarningsAsErrors = true\n[package]\nname = "nested"\n');
+			'\nrootPackage = "nested"\nwarningsAsErrors = true\n[package]\nname = "nested"\n');
 
 		expect("", []);
 		// By its table keys, and by its older ones.
@@ -440,6 +441,7 @@ class LintManifestPolicyMain {
 		function repeated(line:Int, setting:String, section:String):String
 			return 'repeating/haxeon.toml:$line: manifest repeats the workspace default $setting; omit it to inherit [$section]';
 		expectPolicy("redundant-defaults", "forbidRedundantDefaults", "allowRedundantDefaults", "repeating", [
+			"repeating/haxeon.toml:1: manifest repeats the default version = 1; omit it",
 			repeated(3, 'nullSafety = "strict"', "defaults"),
 			repeated(4, "warningsAsErrors = true", "defaults"),
 			repeated(5, 'target = "host"', "defaults"),
@@ -575,7 +577,7 @@ class LintManifestPolicyMain {
 	static function checkOlderKeys(base:String):Void {
 		function manifest(name:String, setting:String, rooted:Bool = true):Void
 			write(base, '$name/haxeon.toml',
-				'version = 1\n$setting\n${rooted ? 'rootPackage = "$name"\n' : ""}[package]\nname = "$name"\n');
+				'\n$setting\n${rooted ? 'rootPackage = "$name"\n' : ""}[package]\nname = "$name"\n');
 		manifest("downgrade", 'nullSafety = "off"');
 		manifest("optout", "warningsAsErrors = false");
 		manifest("unscoped", "scopeSourceRoots = false");

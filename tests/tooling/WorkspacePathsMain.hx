@@ -212,7 +212,7 @@ class WorkspacePathsMain {
 		if (PackageManifest.parseLint(Path.join([base, "ws/kits/robot/haxeon.toml"]), "version = 1\n") != null)
 			throw "Expected no lint configuration without [lint] and [defaults.lint]";
 
-		for (bad in ['enable = ["no-such-rule"]', 'preset = "all"']) {
+		for (bad in ['enable = ["no-such-rule"]', 'preset = "no-such-preset"']) {
 			write(base, "badlint/bad.workspace.toml",
 				'version = 1\n[defaults.lint]\n$bad\n[[projects]]\npath = "pkg/haxeon.toml"\n');
 			write(base, "badlint/pkg/haxeon.toml", "version = 1\n");

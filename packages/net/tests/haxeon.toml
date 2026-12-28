@@ -1,12 +1,9 @@
-version = 1
-sourceRoots = ["src"]
-scopeSourceRoots = false
-target = "host"
-outputDir = "build"
-
-[package]
 name = "net-tests"
+scopeSourceRoots = false
 
 [dependencies]
 haxeon-net = { path = ".." }
 haxeon-platform-core = { path = "../../platform-core" }
+
+[lint]
+preset = "default"

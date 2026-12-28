@@ -1,11 +1,9 @@
-version = 1
+name = "ui-host-idle"
 entry = "HostIdleFrames"
 sourceRoots = ["."]
-target = "host"
-outputDir = "build"
-
-[package]
-name = "ui-host-idle"
 
 [dependencies]
 haxeon-ui = { path = "../.." }
+
+[lint]
+preset = "default"

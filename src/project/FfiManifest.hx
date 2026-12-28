@@ -252,6 +252,6 @@ class ResolvedFfiAudit {
 		return new ResolvedFfiAudit(packageName, root, manifestPath, config, resolvePath(config.header),
 			resolvePath(config.output), [for (dir in config.includes) resolvePath(dir)],
 			[for (excluded in config.excludeHeaders) resolvePath(excluded)],
-			[for (dep in config.dependencyHxi) resolvePath(dep)], config.sourceLabel ?? config.header);
+			[for (dep in config.dependencyHxi) resolvePath(dep)], config.sourceLabel);
 	}
 }

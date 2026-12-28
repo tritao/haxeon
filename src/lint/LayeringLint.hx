@@ -14,7 +14,7 @@ import project.ManifestSchema.ManifestObject;
 import project.PackageManifest;
 import sys.FileSystem;
 import sys.io.File;
-import workspace.PathGlob;
+import project.PathGlob;
 import workspace.WorkspaceFiles;
 
 /** A manifest the workspace reaches: one project of the workspace or a path dependency of one, however deep. */
@@ -201,8 +201,8 @@ class LayeringLint {
 	/** Checks only split packages across workspace units (no `[layering].layers` required). */
 	public static function checkSplitPackagesOnly(workspacePath:String, ?policyPath:String):Array<String> {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
-		for (project in workspace.projects)
-			lint.addUnit(Path.normalize(FileSystem.absolutePath(project.manifestPath)));
+		for (manifestPath in workspace.manifestPaths())
+			lint.addUnit(Path.normalize(FileSystem.absolutePath(manifestPath)));
 		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
 		lint.loadSplitPackagePolicy(workspacePath, policyPath ?? workspacePath);
 		lint.assignFiles();
@@ -213,8 +213,8 @@ class LayeringLint {
 	/** Checks only unused path dependencies across workspace units (no `[layering].layers` required). */
 	public static function checkUnusedDependenciesOnly(workspacePath:String, ?policyPath:String):Array<String> {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
-		for (project in workspace.projects)
-			lint.addUnit(Path.normalize(FileSystem.absolutePath(project.manifestPath)));
+		for (manifestPath in workspace.manifestPaths())
+			lint.addUnit(Path.normalize(FileSystem.absolutePath(manifestPath)));
 		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
 		lint.loadUnusedDependencyAllowlist(workspacePath, policyPath ?? workspacePath);
 		lint.assignFiles();
@@ -225,8 +225,8 @@ class LayeringLint {
 	/** Checks only undeclared transitive dependencies across workspace units (no `[layering].layers` required). */
 	public static function checkUndeclaredDependenciesOnly(workspacePath:String, ?policyPath:String):Array<String> {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
-		for (project in workspace.projects)
-			lint.addUnit(Path.normalize(FileSystem.absolutePath(project.manifestPath)));
+		for (manifestPath in workspace.manifestPaths())
+			lint.addUnit(Path.normalize(FileSystem.absolutePath(manifestPath)));
 		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
 		lint.loadUndeclaredDependencyAllowlist(workspacePath, policyPath ?? workspacePath);
 		lint.assignFiles();
@@ -237,8 +237,8 @@ class LayeringLint {
 	/** Each finding as `path:line: message`, by path and line. */
 	public static function check(workspacePath:String, policyPath:String):Array<String> {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
-		for (project in workspace.projects)
-			lint.addUnit(Path.normalize(FileSystem.absolutePath(project.manifestPath)));
+		for (manifestPath in workspace.manifestPaths())
+			lint.addUnit(Path.normalize(FileSystem.absolutePath(manifestPath)));
 		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
 		var applicationOnly = lint.applyPolicy(policyPath);
 		lint.loadSplitPackagePolicy(workspacePath, policyPath);
@@ -1276,6 +1276,9 @@ class LayeringLint {
 			var line = StringTools.trim(lines[index]);
 			if (line.indexOf("dependencies") >= 0) {
 				if (line.indexOf('dependencies.$name]') >= 0)
+					return index + 1;
+				// An array of names may be on the key's own line.
+				if (line.indexOf('"$name"') >= 0)
 					return index + 1;
 				inDependencies = true;
 			} else if (inDependencies

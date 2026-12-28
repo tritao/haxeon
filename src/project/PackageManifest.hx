@@ -10,6 +10,7 @@ import platform.Target;
 import portable.toml.TomlParser;
 import portable.toml.TomlPrinter;
 import project.ManifestSchema.ManifestObject;
+import project.WorkspaceMembers.WorkspaceMember;
 import project.sources.PackageSourceCodec;
 import sys.FileSystem;
 
@@ -189,7 +190,10 @@ class FfiAuditManifest {
 	public final excludeHeaders:Array<String>;
 	public final depends:Array<String>;
 	public final dependencyHxi:Array<String>;
-	public final sourceLabel:Null<String>;
+
+	/** What the generated file says it was made from; `header` when the manifest does not say. */
+	public final sourceLabel:String;
+
 	public final defines:Array<String>;
 
 	public function new(header:String, output:String, ?library:String, ?interfaceName:String,
@@ -206,7 +210,7 @@ class FfiAuditManifest {
 		this.excludeHeaders = excludeHeaders == null ? [] : excludeHeaders.copy();
 		this.depends = depends == null ? [] : depends.copy();
 		this.dependencyHxi = dependencyHxi == null ? [] : dependencyHxi.copy();
-		this.sourceLabel = sourceLabel;
+		this.sourceLabel = sourceLabel ?? header;
 		this.defines = defines == null ? [] : defines.copy();
 	}
 
@@ -351,17 +355,29 @@ typedef WorkspaceDefaults = {
 	final warningsAsErrors:Null<Bool>;
 	final scopeSourceRoots:Null<Bool>;
 	final target:Null<String>;
+	final closureParameters:Null<ClosureParameters>;
 
-	/** Rules and groups of `[defaults.lint] enable`, which every package's lint configuration adds to its own. */
+	/** `[defaults.lint] preset`, which a package's own `[lint] preset` replaces. */
+	final lintPreset:Null<String>;
+
+	/** Rules and groups of `[defaults.lint] enable`, which every package's lint configuration adds to its own; null without the table. */
 	final lintEnable:Null<Array<String>>;
+
+	/** Rules and groups of `[defaults.lint] disable`, which are off in every package that does not enable them itself. */
+	final lintDisable:Null<Array<String>>;
 }
 
-/** Cached `[defaults]` and `[dependencies]` from an enclosing `*.workspace.toml` / `*.workspace.json`. */
+/**
+ * Cached `[defaults]`, `[dependencies]`, `members` and `exclude` from an enclosing `*.workspace.toml` / `*.workspace.json`.
+ * `dependencies` holds those the file declares; the libraries its `members` match are looked for when a package names one.
+ */
 typedef WorkspaceContext = {
 	final path:String;
 	final root:String;
 	final defaults:Null<WorkspaceDefaults>;
 	final dependencies:Map<String, project.sources.PackageSource>;
+	final members:Array<String>;
+	final exclude:Array<String>;
 	final error:Null<String>;
 }
 
@@ -369,7 +385,7 @@ typedef WorkspaceContext = {
  * Project lint configuration from the `[lint]` section of `haxeon.toml`:
  *
  *   [lint]
- *   preset = "all" # "default" | "style" | "correctness" | "all"
+ *   preset = "all" # "default" | "style" | "correctness" | "all" | "strict"
  *   enable = ["prefer-final"]
  *   disable = ["integer-text"]
  */
@@ -406,7 +422,52 @@ class LintManifest {
 		"shadowed-local"
 	];
 
-	/** Opt-in rules not included in `all` (must be enabled explicitly). */
+	/**
+	 * What the `strict` group adds to `all`: the safety and idiom rules that need no choice from a project. Limits of size, and rules
+	 * that follow from a project's own conventions, stay opt-in.
+	 */
+	public static final STRICT_RULES = [
+		"no-unsafe-cast",
+		"no-dynamic",
+		"no-untyped",
+		"no-null-safety-off",
+		"disposable-interface",
+		"catch-exception",
+		"catch-string",
+		"unwrap-in-try",
+		"silent-catch",
+		"catch-cleanup-defer",
+		"duplicate-branch",
+		"math-round-overflow",
+		"nan-comparison",
+		"mutate-collection-during-iteration",
+		"identity-ternary",
+		"redundant-else-after-jump",
+		"prefer-math-sqrt",
+		"no-wildcard-import",
+		"no-private-access",
+		"no-access-escape",
+		"no-checked-cast",
+		"orphaned-doc-comment",
+		"prefer-std-comparison",
+		"redundant-same-package-import",
+		"redundant-optional-param",
+		"modern-function-type",
+		"prefer-inline-final",
+		"prefer-array-predicate-helpers",
+		"prefer-stdlib-methods",
+		"prefer-null-coalesce",
+		"prefer-safe-navigation",
+		"redundant-qualified-name",
+		"inline-array-contains",
+		"mixed-logical-operators",
+		"prefer-map-key-value-iter",
+		"consistent-control-braces",
+		"sentinel-extrema-literal",
+		"object-initializer"
+	];
+
+	/** Opt-in rules not included in `all` (enabled by name, or by `strict` for those of `STRICT_RULES`). */
 	public static final OPT_IN_RULES = [
 		"module-namespace",
 		"object-initializer",
@@ -519,7 +580,7 @@ class LintManifest {
 	];
 
 	/** Valid preset / group names. */
-	public static final PRESETS = ["default", "style", "correctness", "all"];
+	public static final PRESETS = ["default", "style", "correctness", "all", "strict"];
 
 	/** All file-level lint rules (excluding workspace-only `layering`). */
 	public static final FILE_RULES = [
@@ -631,6 +692,7 @@ class LintManifest {
 					if (all.indexOf(rule) < 0)
 						all.push(rule);
 				all;
+			case "strict": (expandRuleOrGroup("all") ?? []).concat(STRICT_RULES);
 			default: FILE_RULES.indexOf(name) >= 0 ? [name] : null;
 		};
 
@@ -1000,6 +1062,7 @@ class PackageManifest {
 		"dependencies", "patch", "native", "nativeFeatures", "nativeVariants",
 		"ffi",
 		"generate",
+		"test",
 		"format", "lint", "compatibility", "publish", "instrument", "shaderVariants"
 	];
 
@@ -1022,7 +1085,9 @@ class PackageManifest {
 
 	public static function parse(path:String, content:String):PackageManifest {
 		var wsContext = findWorkspaceContext(path),
-			raw = ManifestObject.of(resolveWorkspacePaths(decode(path, content), path, wsContext), path),
+			raw = ManifestObject.of(resolveWorkspacePaths(expandShorthand(decode(path, content), path), path,
+				wsContext),
+				path),
 			version = raw.requireVersion(1, 1),
 			wsDefaults = wsContext == null ? null : wsContext.defaults;
 		var packageTable = parsePackageTable(raw, path),
@@ -1076,6 +1141,8 @@ class PackageManifest {
 				dependencies.set(name, new PackageDependency(new PackageId(name), source, platforms));
 			}
 		}
+		// Only a workspace reads it (`WorkspaceMembers`), but a mistake in it is one of this manifest.
+		TestManifest.parse(raw, path);
 		var nativeData = raw.optionalObject("native"),
 			native:Null<NativeManifest> = null;
 		if (nativeData != null) {
@@ -1142,7 +1209,8 @@ class PackageManifest {
 			parsePublish(raw, path), parsePatches(raw, path), parseShaderVariants(raw, path),
 			packageData == null ? [] : packageData.stringArray("friends", []),
 			packageData != null && parseDocumentation(packageData, path), parseWarnings(raw, path),
-			parseClosureParameters(raw, path), parseCompat(raw, path), parseLintTable(raw, path, wsDefaults),
+			parseClosureParameters(raw, path) ?? wsDefaults?.closureParameters, parseCompat(raw, path),
+			parseLintTable(raw, path, wsDefaults),
 			parseGenerators(raw, path), warningsAsErrors, parseNativeVariantChoices(raw, path),
 			parseNativeFeatures(raw, path));
 	}
@@ -1315,13 +1383,18 @@ class PackageManifest {
 			wsContext == null ? null : wsContext.defaults);
 	}
 
-	/** The package's `disable` applies last (`LintManifest.resolveRules`), so it also turns inherited rules off. */
+	/**
+	 * The package's `preset` replaces the workspace's and its `enable` adds to it, also a rule the workspace disables. Its `disable`
+	 * applies last (`LintManifest.resolveRules`), so it also turns inherited rules off.
+	 */
 	static function parseLintTable(raw:ManifestObject, path:String,
 			wsDefaults:Null<WorkspaceDefaults>):Null<LintManifest> {
 		var declared:Dynamic = raw.rawField("lint"),
-			inherited = wsDefaults == null ? null : wsDefaults.lintEnable;
+			inherited = wsDefaults == null ? null : wsDefaults.lintEnable,
+			inheritedDisable = wsDefaults?.lintDisable ?? [],
+			preset = wsDefaults?.lintPreset ?? "default";
 		if (declared == null)
-			return inherited == null ? null : new LintManifest("default", inherited);
+			return inherited == null ? null : new LintManifest(preset, inherited, inheritedDisable);
 		var table = ManifestObject.tryOf(declared, '$path lint');
 		if (table == null)
 			throw new UsageError('$path "lint" must be a table');
@@ -1329,7 +1402,7 @@ class PackageManifest {
 			if (key != "preset" && key != "enable" && key != "disable" && key != "allowUnusedDependencies"
 				&& key != "allowUndeclaredDependencies")
 				throw new UsageError('$path "lint" has unknown setting "$key" (known: preset, enable, disable, allowUnusedDependencies, allowUndeclaredDependencies)');
-		var rawPreset:Dynamic = table.rawField("preset"), preset = "default";
+		var rawPreset:Dynamic = table.rawField("preset");
 		if (rawPreset != null) {
 			if (!(rawPreset is String) || LintManifest.PRESETS.indexOf(cast rawPreset) < 0)
 				throw new UsageError('$path "lint.preset" must be one of '
@@ -1358,6 +1431,18 @@ class PackageManifest {
 			catch (error:InternalError) {
 				throw new UsageError(error.message);
 			};
+		if (inheritedDisable.length > 0) {
+			var enabled:Array<String> = [];
+			for (name in enable)
+				enabled = enabled.concat(LintManifest.expandRuleOrGroup(name) ?? []);
+			var kept:Array<String> = [];
+			for (name in inheritedDisable) {
+				var rules = LintManifest.expandRuleOrGroup(name) ?? [],
+					remaining = [for (rule in rules) if (enabled.indexOf(rule) < 0) rule];
+				kept = kept.concat(remaining.length == rules.length ? [name] : remaining);
+			}
+			disable = kept.concat([for (name in disable) if (kept.indexOf(name) < 0) name]);
+		}
 		if (inherited != null)
 			enable = inherited.concat([for (name in enable) if (inherited.indexOf(name) < 0) name]);
 		return new LintManifest(preset, enable, disable, allowUnusedDependencies, allowUndeclaredDependencies);
@@ -1584,6 +1669,12 @@ class PackageManifest {
 	/** Cached `[defaults]` and `[dependencies]` read from enclosing `*.workspace.toml` / `*.workspace.json` files, keyed by file path. */
 	static final workspaceContextCache:Map<String, {mtime:Float, size:Int, context:WorkspaceContext}> = [];
 
+	/** The libraries the `members` of a workspace file match, by name, from the last scan for its context (`memberSource`). */
+	static final memberCache:Map<String, {
+		context:WorkspaceContext,
+		libraries:Map<String, {member:WorkspaceMember, stamp:String}>
+	}> = [];
+
 	/** Parses and validates an optional `[defaults]` table from a workspace manifest document. */
 	public static function parseWorkspaceDefaults(document:ManifestObject, path:String):Null<WorkspaceDefaults> {
 		var defaults = document.optionalObject("defaults");
@@ -1612,12 +1703,16 @@ class PackageManifest {
 			} catch (error:haxe.Exception) {
 				throw new InternalError('$path defaults has an invalid target "$target": ${Std.string(error)}');
 			}
+		var lint = parseWorkspaceLint(defaults, path);
 		return {
 			nullSafety: nullSafety,
 			warningsAsErrors: warningsAsErrors,
 			scopeSourceRoots: scopeSourceRoots,
 			target: target,
-			lintEnable: parseWorkspaceLintEnable(defaults, path)
+			closureParameters: parseClosureParameters(defaults, '$path defaults'),
+			lintPreset: lint?.preset,
+			lintEnable: lint?.enable,
+			lintDisable: lint?.disable
 		};
 	}
 
@@ -1627,20 +1722,33 @@ class PackageManifest {
 		return wsContext == null ? null : wsContext.defaults;
 	}
 
-	/** `[defaults.lint] enable`; a package opts out of an inherited rule with its own `[lint] disable`. */
-	static function parseWorkspaceLintEnable(defaults:ManifestObject, path:String):Null<Array<String>> {
+	/** `[defaults.lint]`: the `preset`, `enable` and `disable` that packages start from, or null when the table is left out. */
+	static function parseWorkspaceLint(defaults:ManifestObject,
+			path:String):Null<{
+				preset:Null<String>,
+				enable:Array<String>,
+				disable:Array<String>
+			}> {
 		var lint = defaults.optionalObject("lint", "defaults.lint");
 		if (lint == null)
 			return null;
-		for (key in lint.keys())
-			if (key != "enable")
-				throw new UsageError('$path "defaults.lint" has unknown setting "$key" (known: enable)');
-		var enable = lint.stringArray("enable", []);
-		for (name in enable)
-			if (LintManifest.expandRuleOrGroup(name) == null)
-				throw new UsageError('$path "defaults.lint.enable" names unknown lint rule or group "$name" '
-					+ '(groups: ${LintManifest.PRESETS.join(", ")}; rules: ${LintManifest.FILE_RULES.join(", ")})');
-		return enable;
+		final table:ManifestObject = lint;
+		for (key in table.keys())
+			if (key != "preset" && key != "enable" && key != "disable")
+				throw new UsageError('$path "defaults.lint" has unknown setting "$key" (known: preset, enable, disable)');
+		var preset:Dynamic = table.rawField("preset");
+		if (preset != null && (!(preset is String) || LintManifest.PRESETS.indexOf(cast preset) < 0))
+			throw new UsageError('$path "defaults.lint.preset" must be one of '
+				+ [for (name in LintManifest.PRESETS) '"$name"'].join(", ") + ', not "${Std.string(preset)}"');
+		function rules(field:String):Array<String> {
+			var names = table.stringArray(field, []);
+			for (name in names)
+				if (LintManifest.expandRuleOrGroup(name) == null)
+					throw new UsageError('$path "defaults.lint.$field" names unknown lint rule or group "$name" '
+						+ '(groups: ${LintManifest.PRESETS.join(", ")}; rules: ${LintManifest.FILE_RULES.join(", ")})');
+			return names;
+		}
+		return {preset: preset, enable: rules("enable"), disable: rules("disable")};
 	}
 
 	/** Parses and validates an optional `[dependencies]` table from a workspace manifest document. */
@@ -1675,9 +1783,10 @@ class PackageManifest {
 			throw new UsageError('$dependencyPath uses workspace = true, but no enclosing *.workspace.toml was found');
 		if (ctx.error != null)
 			throw new InternalError(ctx.error);
-		var wsSource = ctx.dependencies.get(name);
+		var wsSource = ctx.dependencies.get(name) ?? memberSource(ctx, name);
 		if (wsSource == null)
-			throw new UsageError('$dependencyPath uses workspace = true, but "$name" is not declared in [dependencies] of ${ctx.path}');
+			throw new UsageError('$dependencyPath uses workspace = true, but "$name" is not declared in [dependencies] of ${ctx.path}'
+				+ (ctx.members.length == 0 ? "" : ", nor a library its members match"));
 		return switch wsSource {
 			case Path(relPath) | Workspace(relPath):
 				var targetAbs = Path.normalize(Path.isAbsolute(relPath) ? relPath : Path.join([ctx.root, relPath]));
@@ -1695,7 +1804,79 @@ class PackageManifest {
 	 * objects instead of a `PackageManifest`.
 	 */
 	public static function decodeResolved(path:String, content:String):Dynamic
-		return resolveWorkspacePaths(decode(path, content), path, findWorkspaceContext(path));
+		return resolveWorkspacePaths(expandShorthand(decode(path, content), path), path, findWorkspaceContext(path));
+
+	/**
+	 * Writes out, in place, the short forms of the manifest objects `raw`: a top-level `name` as `package.name`, and an array of
+	 * `dependencies` as a table that takes each from the workspace.
+	 */
+	public static function expandShorthand(raw:Dynamic, path:String):Dynamic {
+		var name:Dynamic = Reflect.field(raw, "name");
+		if (name != null) {
+			if (!(name is String) || (cast name:String).length == 0)
+				throw new UsageError('$path "name" must be a non-empty string');
+			var packageData:Dynamic = Reflect.field(raw, "package");
+			if (packageData == null) {
+				packageData = {};
+				Reflect.setField(raw, "package", packageData);
+			}
+			if (ManifestSchema.isObject(packageData)) {
+				if (Reflect.field(packageData, "name") != null)
+					throw new UsageError('$path sets both "name" and "package.name"; keep one');
+				Reflect.setField(packageData, "name", name);
+				Reflect.deleteField(raw, "name");
+			}
+		}
+		var dependencies:Dynamic = Reflect.field(raw, "dependencies");
+		if (dependencies is Array) {
+			var table:Dynamic = {};
+			for (dependency in (cast dependencies:Array<Dynamic>)) {
+				if (!(dependency is String) || (cast dependency:String).length == 0)
+					throw new UsageError('$path "dependencies" written as an array must hold only names of workspace dependencies');
+				var dependencyName:String = cast dependency;
+				if (Reflect.hasField(table, dependencyName))
+					throw new UsageError('$path "dependencies" lists "$dependencyName" twice');
+				Reflect.setField(table, dependencyName, {workspace: true});
+			}
+			Reflect.setField(raw, "dependencies", table);
+		}
+		return raw;
+	}
+
+	/** Whether the manifest objects `raw` (`decode`) describe a package: they have a `[package]` section, or its short form `name`. */
+	public static function declaresPackage(raw:Dynamic):Bool
+		return Reflect.field(raw, "package") != null || (Reflect.field(raw, "name") is String);
+
+	/**
+	 * The directory the entry `raw` of a manifest's dependencies names, relative to the manifest's, or null when it comes from
+	 * elsewhere or does not resolve: for tools that read a manifest which may have errors.
+	 */
+	public static function dependencyDirectory(raw:Dynamic, name:String, manifestPath:String):Null<String> {
+		var source:Null<project.sources.PackageSource> = try resolveDependencySource(raw, name, manifestPath)
+			catch (_:haxe.Exception) null;
+		return source == null ? null : switch source {
+			case Path(path) | Workspace(path): path;
+			default: null;
+		};
+	}
+
+	/**
+	 * Sets, in the manifest objects `raw` of the file at `path`, the settings it inherits from its workspace's `[defaults]`, for a
+	 * copy that is read outside the workspace. The lint configuration, which only the package's own development uses, stays out.
+	 */
+	public static function writeInheritedDefaults(raw:Dynamic, path:String):Void {
+		var defaults = inheritedDefaults(path);
+		if (defaults == null)
+			return;
+		function inherit(field:String, value:Dynamic):Void
+			if (value != null && !Reflect.hasField(raw, field))
+				Reflect.setField(raw, field, value);
+		inherit("nullSafety", defaults.nullSafety);
+		inherit("warningsAsErrors", defaults.warningsAsErrors);
+		inherit("scopeSourceRoots", defaults.scopeSourceRoots);
+		inherit("target", defaults.target);
+		inherit("closureParameters", defaults.closureParameters);
+	}
 
 	/**
 	 * Rewrites, in place, each path setting of the manifest objects `raw` with `resolveWorkspacePath`. Values of the wrong type
@@ -1739,6 +1920,7 @@ class PackageManifest {
 						resolve(Reflect.field(variant, "cmake"), ["source", "inputs"]);
 				}
 		}
+		resolve(Reflect.field(raw, "test"), ["inputs"]);
 		var ffi:Dynamic = Reflect.field(raw, "ffi");
 		if (ManifestSchema.isObject(ffi)) {
 			resolve(ffi, ["imports", "interfaces", "projections"]);
@@ -1841,6 +2023,8 @@ class PackageManifest {
 					root: root,
 					defaults: null,
 					dependencies: new Map(),
+					members: [],
+					exclude: [],
 					error: 'Invalid workspace file $wsFile'
 				}:WorkspaceContext);
 			} else {
@@ -1849,6 +2033,8 @@ class PackageManifest {
 					root: root,
 					defaults: parseWorkspaceDefaults(document, wsFile),
 					dependencies: parseWorkspaceDependencies(document, wsFile),
+					members: WorkspaceMembers.patterns(document, "members"),
+					exclude: WorkspaceMembers.patterns(document, "exclude"),
 					error: null
 				}:WorkspaceContext);
 			}
@@ -1858,12 +2044,50 @@ class PackageManifest {
 				root: root,
 				defaults: null,
 				dependencies: new Map(),
+				members: [],
+				exclude: [],
 				error: Std.string(error)
 			}:WorkspaceContext);
 		};
 		workspaceContextCache.set(wsFile, {mtime: mtime, size: size, context: context});
 		return context;
 	}
+
+	/**
+	 * The library named `name` that the `members` of the workspace match. A scan's answer is kept while the manifest it names stays
+	 * as it was; a name it does not have scans again, as the package may be new.
+	 */
+	static function memberSource(ctx:WorkspaceContext, name:String):Null<project.sources.PackageSource> {
+		if (ctx.members.length == 0)
+			return null;
+		var known = memberCache.get(ctx.path),
+			library = known == null || known.context != ctx
+				? null : known.libraries.get(name);
+		if (library == null || library.stamp != fileStamp(library.member.manifestPath)) {
+			var libraries:Map<String, {member:WorkspaceMember, stamp:String}> = [
+				for (libraryName => member in WorkspaceMembers.libraries(WorkspaceMembers.scan(ctx.root, ctx.members,
+					ctx.exclude), declared -> ctx.dependencies.exists(declared), ctx.path))
+					libraryName => {member: member, stamp: fileStamp(member.manifestPath)}
+			];
+			memberCache.set(ctx.path, {context: ctx, libraries: libraries});
+			library = libraries.get(name);
+		}
+		return library == null ? null : project.sources.PackageSource.Path(library.member.directory);
+	}
+
+	/** What tells an edit of the file at `path`, or that it is gone. */
+	static function fileStamp(path:String):String {
+		var stat:Null<sys.FileStat> = try FileSystem.stat(path) catch (_:haxe.Exception) null;
+		return stat == null ? "" : '${stat.mtime.getTime()}:${stat.size}';
+	}
+
+	/** `[test] inputs` as paths relative to the manifest at `path`, with `${workspace}` replaced. */
+	public static function resolveTestInputs(inputs:Array<String>, path:String):Array<String>
+		return [
+			for (input in inputs)
+				input.indexOf(WORKSPACE_VARIABLE) < 0
+				? input : resolveWorkspacePath(input, path, findWorkspaceContext(path))
+		];
 
 	/** Relative path from normalized absolute directory `fromDir` to normalized absolute path `toPath`. */
 	static function relativePath(fromDir:String, toPath:String):String {
@@ -1899,11 +2123,11 @@ class PackageManifest {
 		return mode;
 	}
 
-	/** `closureParameters`: "escaping", the default, or "borrowed". */
-	static function parseClosureParameters(raw:ManifestObject, path:String):ClosureParameters {
+	/** `closureParameters`: "escaping", the default, or "borrowed"; null when it is left out. */
+	static function parseClosureParameters(raw:ManifestObject, path:String):Null<ClosureParameters> {
 		var value:Dynamic = raw.rawField("closureParameters");
 		if (value == null)
-			return ClosureParameters.Escaping;
+			return null;
 		var parsed = (value is String) ? ClosureParameters.parse(value) : null;
 		if (parsed == null)
 			throw new InternalError('$path "closureParameters" must be "escaping" or "borrowed"');

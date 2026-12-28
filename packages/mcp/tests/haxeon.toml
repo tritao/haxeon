@@ -1,10 +1,9 @@
-version = 1
-sourceRoots = ["src"]
+name = "haxeon-mcp-tests"
 scopeSourceRoots = false
 publish = false
 
-[package]
-name = "haxeon-mcp-tests"
-
 [dependencies]
 haxeon-mcp = { path = ".." }
+
+[lint]
+preset = "default"

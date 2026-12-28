@@ -1,13 +1,11 @@
-version = 1
-sourceRoots = ["src"]
-scopeSourceRoots = false
-target = "host"
-outputDir = "build"
-
-[package]
 name = "http-tests"
+scopeSourceRoots = false
+closureParameters = "escaping"
 
 [dependencies]
 haxeon-http = { path = ".." }
 haxeon-net = { path = "../../net" }
 haxeon-platform-core = { path = "../../platform-core" }
+
+[lint]
+preset = "default"

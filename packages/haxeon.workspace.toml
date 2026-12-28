@@ -1,0 +1,10 @@
+# What the packages of Haxeon's SDK share; a manifest below states only where it differs.
+members = ["*"]
+
+[defaults]
+target = "host"
+closureParameters = "borrowed"
+
+[defaults.lint]
+preset = "strict"
+disable = ["prefer-final"]

@@ -1,14 +1,11 @@
-version = 1
-sourceRoots = ["src"]
-scopeSourceRoots = false
-target = "host"
-outputDir = "build"
-
-[package]
 name = "gpu-tests"
+scopeSourceRoots = false
 
 [dependencies]
 haxeon-gpu = { path = ".." }
 
 [shaderVariants]
 "shaders.Fixture" = { default = [], preview = ["PREVIEW"] }
+
+[lint]
+preset = "default"

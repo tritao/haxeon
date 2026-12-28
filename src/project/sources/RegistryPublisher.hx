@@ -58,7 +58,7 @@ class RegistryPublisher {
 
 	/**
 	 * The text of the manifest at `manifestPath` as its package is published under `name` at `version`: `package.name` and
-	 * `package.version` set, `publish` gone (it is done), and each path dependency on one of `registryPackages` (by directory) a
+	 * `package.version` set, `publish` gone (it is done), what it inherits from its workspace written out, and each path dependency on one of `registryPackages` (by directory) a
 	 * dependency on that package of the haxeon registry, `^MAJOR.MINOR` of its version, under its registry name, as is each of its
 	 * `friends`, `nativeFeatures` and `nativeVariants` that is one of them. A checkout's haxeon registry resolves its packages with this manifest too, so a project resolves
 	 * to the same graph either way.
@@ -72,6 +72,7 @@ class RegistryPublisher {
 			packageData = {};
 			Reflect.setField(raw, "package", packageData);
 		}
+		PackageManifest.writeInheritedDefaults(raw, manifestPath);
 		var packageName:Null<String> = Reflect.field(packageData, "name");
 		Reflect.setField(packageData, "name", name);
 		Reflect.setField(packageData, "version", version);
@@ -82,7 +83,9 @@ class RegistryPublisher {
 			names.sort(Reflect.compare);
 			for (dependency in names) {
 				var value:Dynamic = Reflect.field(dependencies, dependency);
-				switch PackageManifest.resolveDependencySource(value, dependency, manifestPath) {
+				var source = PackageManifest.resolveDependencySource(value, dependency, manifestPath),
+					platforms:Dynamic = (value is String) ? null : Reflect.field(value, "platforms");
+				switch source {
 					case PackageSource.Path(path) | PackageSource.Workspace(path):
 						var directory = Path.normalize(Path.isAbsolute(path) ? path : Path.join([root, path]));
 						if (FileSystem.exists(directory))
@@ -92,13 +95,17 @@ class RegistryPublisher {
 							throw new InternalError('Package "${packageName == null ? name : packageName}" cannot be published: its dependency '
 								+ '"$dependency" is the directory $directory, which is not a package of the registry');
 						var parts = target.version.split(".");
-						var range = '^${parts[0]}.${parts.length > 1 ? parts[1] : "0"}',
-							platforms:Dynamic = Reflect.field(value, "platforms");
+						var range = '^${parts[0]}.${parts.length > 1 ? parts[1] : "0"}';
 						Reflect.setField(published, target.name, platforms == null ? range : {
 							registry: PackageSourceCodec.DEFAULT_REGISTRY,
 							version: range,
 							platforms: platforms
 						});
+					case _ if (PackageSourceCodec.isWorkspaceInherited(value, dependency)):
+						var encoded = PackageSourceCodec.encode(source);
+						if (platforms != null)
+							Reflect.setField(encoded, "platforms", platforms);
+						Reflect.setField(published, dependency, encoded);
 					case _:
 						Reflect.setField(published, dependency, value);
 				}

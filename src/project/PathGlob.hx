@@ -1,4 +1,4 @@
-package workspace;
+package project;
 
 import haxe.io.Path;
 

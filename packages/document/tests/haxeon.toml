@@ -1,11 +1,10 @@
-version = 1
-sourceRoots = ["src"]
+name = "document-tests"
 scopeSourceRoots = false
 publish = false
-
-[package]
-name = "document-tests"
 
 [dependencies]
 haxeon-document = { path = ".." }
 haxeon-expression = { path = "../../expression" }
+
+[lint]
+preset = "default"

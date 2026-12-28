@@ -5,6 +5,7 @@ import build.WorkspaceManifest.WorkspaceLintPolicy;
 import compiler.core.InternalError;
 import haxe.io.Path;
 import project.PackageManifest;
+import project.PathGlob;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -187,7 +188,7 @@ class WorkspaceFiles {
 	}
 
 	static function isManifestFileName(name:String):Bool
-		return StringTools.startsWith(name, "haxeon")
+		return StringTools.startsWith(name, "haxeon") && !WorkspaceManifest.isWorkspaceName(name)
 			&& (StringTools.endsWith(name, ".toml") || StringTools.endsWith(name, ".json"));
 
 	function collectProjectManifests(manifest:String, visited:Map<String, Bool>, into:Map<String, Bool>):Void {

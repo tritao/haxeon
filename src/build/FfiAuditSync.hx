@@ -184,13 +184,13 @@ class FfiAuditSync {
 		return result;
 	}
 
-	/** Discovers all projects listed in a workspace file and their transitive local path/workspace dependencies. */
+	/** Discovers all projects and members of a workspace file and their transitive local path/workspace dependencies. */
 	public static function discoverFromWorkspace(workspacePath:String):Array<DiscoveredFfiPackage> {
 		var workspace = WorkspaceManifest.load(workspacePath),
 			visited = new Map<String, Bool>(),
 			result:Array<DiscoveredFfiPackage> = [];
-		for (member in workspace.projects)
-			collectManifestGraph(member.manifestPath, visited, result);
+		for (manifestPath in workspace.manifestPaths())
+			collectManifestGraph(manifestPath, visited, result);
 		return result;
 	}
 

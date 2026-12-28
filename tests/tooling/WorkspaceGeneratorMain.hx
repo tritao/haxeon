@@ -332,7 +332,7 @@ class WorkspaceGeneratorMain {
 			FileSystem.deleteFile(badPath);
 		}
 		expectWorkspaceError("syntax", "version = [1\n", "Invalid workspace file");
-		expectWorkspaceError("version-missing", '[[projects]]\npath = "kit/tests/haxeon.toml"\n',
+		expectWorkspaceError("version-other", 'version = 2\n[[projects]]\npath = "kit/tests/haxeon.toml"\n',
 			'must declare "version": 1');
 		expectWorkspaceError("version-float", 'version = 1.5\n[[projects]]\npath = "kit/tests/haxeon.toml"\n',
 			'must declare "version": 1');

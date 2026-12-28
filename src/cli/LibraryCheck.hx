@@ -131,7 +131,7 @@ class LibraryCheck {
 			try {
 				var content = File.getContent(manifestPath);
 				// Before the rest of it is read: a file such as haxeon-sdk.toml is no manifest.
-				if (Reflect.field(PackageManifest.decode(manifestPath, content), "package") == null)
+				if (!PackageManifest.declaresPackage(PackageManifest.decode(manifestPath, content)))
 					continue;
 				var manifest = PackageManifest.parse(manifestPath, content);
 				if (manifest.entry != null)

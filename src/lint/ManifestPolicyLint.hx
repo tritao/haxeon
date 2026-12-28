@@ -3,10 +3,12 @@ package lint;
 import build.WorkspaceManifest;
 import build.WorkspaceManifest.WorkspaceLintPolicy;
 import compiler.NullSafetyRule.NullSafetyMode;
+import compiler.formatter.ProjectFormat;
 import haxe.io.Path;
 import portable.toml.TomlParser;
 import project.ManifestSchema;
 import project.PackageManifest;
+import project.PackageManifest.ClosureParameters;
 import project.PackageManifest.LintManifest;
 import sys.FileSystem;
 import sys.io.File;
@@ -85,9 +87,10 @@ private typedef LibrarySourceRoots = {
  *   nests a `<rootPackage>` subdirectory containing `.hx` files inside a scoped `sourceRoot`.
  * - `kebab-case-package-names`: every manifest declaring `[package] name` uses kebab-case (`[a-z][a-z0-9-]*`, ending in
  *   `[a-z0-9]`, with no dots, underscores, uppercase letters, or consecutive hyphens).
- * - `redundant-defaults`: `nullSafety`, `warningsAsErrors`, `target` and `[lint] enable` are not set to the value the
- *   manifest inherits anyway, from the `[defaults]` and `[defaults.lint]` of its nearest workspace file. The rules of `enable` are
- *   compared in any order.
+ * - `redundant-defaults`: `version`, `sourceRoots` and `outputDir` are not set to their defaults, nor `nullSafety`,
+ *   `warningsAsErrors`, `target`, `closureParameters` and `[lint]` `preset`, `enable` and `disable` to the value the manifest
+ *   inherits anyway, from the `[defaults]` and `[defaults.lint]` of its nearest workspace file, nor `[format]` to the style it
+ *   inherits. The rules of `enable` and `disable` are compared in any order.
  *
  * Every policy is off by default so existing workspaces are unaffected until they opt in. Allowlist entries
  * match a manifest's package name, its normalized relative path, its relative directory, or a relative path prefix.
@@ -167,10 +170,11 @@ class ManifestPolicyLint {
 			findings.push({path: manifest, line: 1, message: 'unreadable manifest: $error'});
 			return;
 		}
-		var doc:Dynamic = try TomlParser.parse(content) catch (error:haxe.Exception) {
-			findings.push({path: manifest, line: 1, message: 'unreadable manifest: $error'});
-			return;
-		};
+		var doc:Dynamic = try PackageManifest.expandShorthand(TomlParser.parse(content),
+			manifest) catch (error:haxe.Exception) {
+				findings.push({path: manifest, line: 1, message: 'unreadable manifest: $error'});
+				return;
+			};
 		if (doc == null || !Reflect.isObject(doc))
 			return;
 
@@ -502,18 +506,39 @@ class ManifestPolicyLint {
 	static inline function isLowerAlnum(code:Int):Bool
 		return (code >= "a".code && code <= "z".code) || (code >= "0".code && code <= "9".code);
 
-	/** The settings that repeat what the manifest inherits from its workspace. */
+	/** The settings that repeat a manifest's own defaults, or what it inherits from its workspace. */
 	static function checkRedundantDefaults(manifest:String, doc:Dynamic, content:String,
 			findings:Array<{path:String, line:Int, message:String}>):Void {
-		var defaults = PackageManifest.inheritedDefaults(manifest);
-		if (defaults == null)
-			return;
+		function repeats(line:Int, setting:String):Void
+			findings.push({
+				path: manifest,
+				line: line,
+				message: 'manifest repeats the default $setting; omit it'
+			});
+		if (Reflect.field(doc, "version") == 1)
+			repeats(keyLine(content, "version"), "version = 1");
+		var sourceRoots = strings(Reflect.field(doc, "sourceRoots"));
+		if (sourceRoots.length == 1 && sourceRoots[0] == "src")
+			repeats(keyLine(content, "sourceRoots"), 'sourceRoots = ["src"]');
+		var outputDir:Dynamic = Reflect.field(doc, "outputDir");
+		if ((outputDir is String) && (cast outputDir:String) == PackageManifest.defaultOutputDir(manifest))
+			repeats(keyLine(content, "outputDir"), 'outputDir = "$outputDir"');
+
 		function redundant(line:Int, setting:String, section:String):Void
 			findings.push({
 				path: manifest,
 				line: line,
 				message: 'manifest repeats the workspace default $setting; omit it to inherit [$section]'
 			});
+		if (repeatsFormat(manifest, Reflect.field(doc, "format")))
+			findings.push({
+				path: manifest,
+				line: sectionLine(content, "format"),
+				message: "manifest repeats the [format] section it inherits; omit it"
+			});
+		var defaults = PackageManifest.inheritedDefaults(manifest);
+		if (defaults == null)
+			return;
 		var nullSafety:Dynamic = Reflect.field(doc, "nullSafety");
 		if ((nullSafety is String) && defaults.nullSafety != null
 			&& NullSafetyMode.parse(nullSafety) == defaults.nullSafety)
@@ -525,14 +550,54 @@ class ManifestPolicyLint {
 		var target:Dynamic = Reflect.field(doc, "target");
 		if ((target is String) && defaults.target != null && (cast target:String) == defaults.target)
 			redundant(keyLine(content, "target"), 'target = "$target"', "defaults");
-		var lint:Dynamic = Reflect.field(doc, "lint"), inherited = defaults.lintEnable;
-		if (lint != null && Reflect.isObject(lint) && inherited != null) {
-			var enabled = strings(Reflect.field(lint, "enable"));
-			if (enabled.length > 0 && !Lambda.exists(enabled, rule -> inherited.indexOf(rule) < 0)
-				&& !Lambda.exists(inherited, rule -> enabled.indexOf(rule) < 0))
-				redundant(keyLine(content, "enable", "lint"),
-					'[lint] enable = [${[for (rule in enabled) '"$rule"'].join(", ")}]', "defaults.lint");
+		var closureParameters:Dynamic = Reflect.field(doc, "closureParameters");
+		if ((closureParameters is String) && defaults.closureParameters != null
+			&& ClosureParameters.parse(closureParameters) == defaults.closureParameters)
+			redundant(keyLine(content, "closureParameters"), 'closureParameters = "$closureParameters"', "defaults");
+		var lint:Dynamic = Reflect.field(doc, "lint");
+		if (!ManifestSchema.isObject(lint))
+			return;
+		var preset:Dynamic = Reflect.field(lint, "preset");
+		if ((preset is String) && defaults.lintPreset != null && (cast preset:String) == defaults.lintPreset)
+			redundant(keyLine(content, "preset", "lint"), '[lint] preset = "$preset"', "defaults.lint");
+		var enabled = strings(Reflect.field(lint, "enable")),
+			disabled = strings(Reflect.field(lint, "disable")),
+			off = expandRules(defaults.lintDisable ?? []);
+		// A rule the workspace disables too is on only because the package enables it.
+		if (sameRules(enabled, defaults.lintEnable)
+			&& !Lambda.exists(expandRules(enabled), rule -> off.indexOf(rule) >= 0))
+			redundant(keyLine(content, "enable", "lint"),
+				'[lint] enable = [${[for (rule in enabled) '"$rule"'].join(", ")}]', "defaults.lint");
+		// Likewise one the package enables is off only because it disables it.
+		var on = expandRules(enabled);
+		if (sameRules(disabled, defaults.lintDisable)
+			&& !Lambda.exists(expandRules(disabled), rule -> on.indexOf(rule) >= 0))
+			redundant(keyLine(content, "disable", "lint"),
+				'[lint] disable = [${[for (rule in disabled) '"$rule"'].join(", ")}]', "defaults.lint");
+	}
+
+	/** Whether `section`, a manifest's `[format]`, says what its sources follow without it; false for one that is not valid. */
+	static function repeatsFormat(manifest:String, section:Dynamic):Bool {
+		if (section == null)
+			return false;
+		try {
+			var inherited = ProjectFormat.inherited(manifest);
+			return inherited != null && ProjectFormat.same(ProjectFormat.parse(section, manifest), inherited);
+		} catch (_:haxe.Exception) {
+			return false;
 		}
+	}
+
+	/** Whether `rules` and `inherited` name the same rules and groups, in any order. */
+	static function sameRules(rules:Array<String>, inherited:Null<Array<String>>):Bool
+		return inherited != null && rules.length > 0 && !Lambda.exists(rules, rule -> inherited.indexOf(rule) < 0)
+			&& !Lambda.exists(inherited, rule -> rules.indexOf(rule) < 0);
+
+	static function expandRules(names:Array<String>):Array<String> {
+		var rules:Array<String> = [];
+		for (name in names)
+			rules = rules.concat(LintManifest.expandRuleOrGroup(name) ?? []);
+		return rules;
 	}
 
 	/** `value` as an array of strings; empty when it is anything else, which the manifest's own parser reports. */

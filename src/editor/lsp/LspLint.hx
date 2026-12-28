@@ -975,8 +975,7 @@ class LspLint {
 			var dependencies:Dynamic = raw.dependencies;
 			if (dependencies != null)
 				for (name in Reflect.fields(dependencies)) {
-					var dependency:Dynamic = Reflect.field(dependencies, name);
-					var location:Null<String> = dependency == null ? null : dependency.path;
+					var location = PackageManifest.dependencyDirectory(Reflect.field(dependencies, name), name, key);
 					if (location != null) {
 						var dependencyManifest = PackageManifest.find(Path.isAbsolute(location) ? location : Path.join([
 							directory,

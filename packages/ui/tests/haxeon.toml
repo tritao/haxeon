@@ -1,12 +1,11 @@
-version = 1
+name = "ui-tests"
 sourceRoots = ["src", "support"]
 scopeSourceRoots = false
-target = "host"
 defines = ["haxeon_ui_explain_rebuilds"]
-outputDir = "build"
-
-[package]
-name = "ui-tests"
+closureParameters = "escaping"
 
 [dependencies]
 haxeon-ui = { path = ".." }
+
+[lint]
+preset = "default"

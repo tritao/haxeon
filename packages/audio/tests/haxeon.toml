@@ -1,11 +1,8 @@
-version = 1
-sourceRoots = ["src"]
-scopeSourceRoots = false
-target = "host"
-outputDir = "build"
-
-[package]
 name = "audio-tests"
+scopeSourceRoots = false
 
 [dependencies]
 haxeon-audio = { path = ".." }
+
+[lint]
+preset = "default"

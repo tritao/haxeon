@@ -1,11 +1,6 @@
-version = 1
+name = "haxeon-nativekit"
 sourceRoots = ["."]
 scopeSourceRoots = false
-target = "host"
-closureParameters = "borrowed"
-
-[package]
-name = "haxeon-nativekit"
 
 [native]
 features = ["io", "ui", "gpu", "audio", "credentials"]
@@ -18,47 +13,6 @@ cmake = { target = "haxeon_nativekit", libraries = ["nativekit", "nativekit_gpu"
 features = ["io"]
 platforms = ["linux", "macos", "windows"]
 cmake = { target = "haxeon_nativekit_headless", libraries = ["nativekit"], source = "headless", staticTargets = { nativekit = "nativekit_io" } }
-
-[lint]
-preset = "all"
-enable = [
-  "object-initializer",
-  "catch-exception",
-  "catch-string",
-  "unwrap-in-try",
-  "silent-catch",
-  "catch-cleanup-defer",
-  "no-untyped",
-  "no-null-safety-off",
-  "disposable-interface",
-  "duplicate-branch",
-  "math-round-overflow",
-  "prefer-null-coalesce",
-  "prefer-safe-navigation",
-  "modern-function-type",
-  "prefer-stdlib-methods",
-  "prefer-inline-final",
-  "redundant-optional-param",
-  "redundant-same-package-import",
-  "redundant-qualified-name",
-  "prefer-array-predicate-helpers",
-  "prefer-std-comparison",
-  "prefer-map-key-value-iter",
-  "redundant-else-after-jump",
-  "prefer-math-sqrt",
-  "inline-array-contains",
-  "orphaned-doc-comment",
-  "mutate-collection-during-iteration",
-  "identity-ternary",
-  "consistent-control-braces",
-  "mixed-logical-operators",
-  "no-private-access",
-  "no-access-escape",
-  "no-checked-cast",
-  "no-wildcard-import",
-  "sentinel-extrema-literal",
-]
-disable = ["prefer-final"]
 
 [publish]
 exclude = ["nativekit/tests", "nativekit/examples", "nativekit/docs", "nativekit/vendor/*/tests", "nativekit/vendor/*/examples", "nativekit/vendor/libuv/test", "nativekit/vendor/libuv/docs", "nativekit/vendor/libuv/img", "nativekit/vendor/libuv/m4", "nativekit/vendor/libuv/tools", "nativekit/modules/*/vendor/*/tests", "nativekit/modules/*/vendor/*/examples", "nativekit/modules/audio/vendor/miniaudio/extras", "nativekit/modules/canvas/vendor/harfbuzz/test", "nativekit/modules/canvas/vendor/harfbuzz/docs", "nativekit/modules/canvas/vendor/harfbuzz/perf", "nativekit/modules/canvas/vendor/skribidi/test", "nativekit/modules/canvas/vendor/skribidi/example", "nativekit/modules/canvas/vendor/sheenbidi/Tests", "nativekit/modules/canvas/vendor/sheenbidi/Tools", "nativekit/modules/canvas/vendor/sheenbidi/Docs", "nativekit/modules/canvas/vendor/nanovg/example"]

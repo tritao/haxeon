@@ -112,7 +112,7 @@ starts the LSP server, `editor/` imports nothing of `cli/`). `profiler/` uses on
 | `platform/` | What a build runs on and for: targets and their layout, the toolchain's versions, the user cache, and running processes. |
 | `project/` | `haxeon.toml` and `haxeon.json` manifests, package resolution, the lockfile, the SDK's location, and source acquisition from paths, git, haxelib and the registry. |
 | `build/` | Project builds (`ProjectBuild`), build plans and the artifact cache, the client of the compiler worker, and the native CMake build. |
-| `workspace/` | The files of a workspace and the projects that own them, for lint and the editor: globs, source discovery, `ProjectWorkspace`. |
+| `workspace/` | The files of a workspace and the projects that own them, for lint and the editor: source discovery, `ProjectWorkspace`. |
 | `lint/` | The lint rules and `haxeon lint` (`LintCommand`). |
 | `editor/` | Editor adapters: the JSON-lines protocol, and the LSP server's pieces (`lsp/`). |
 | `cli/` | The project CLI (`Cli`), the live host, the Android build and patch commands, the FFI tools (`ffi/`), the heap inspector, and `cli/dev`: the `haxeon dev` commands for this checkout, with the build and bootstrap workflow (`cli.dev.BuildMain`). |

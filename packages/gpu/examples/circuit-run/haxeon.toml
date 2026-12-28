@@ -1,12 +1,6 @@
-version = 1
-entry = "Main"
-sourceRoots = ["src"]
-scopeSourceRoots = false
-target = "host"
-outputDir = "build"
-
-[package]
 name = "haxeon-circuit-run"
+entry = "Main"
+scopeSourceRoots = false
 
 [app]
 name = "Circuit Run"
@@ -17,3 +11,6 @@ platforms = ["linux", "macos", "web", "windows"]
 haxeon-audio = { path = "../../../audio" }
 haxeon-gpu = { path = "../.." }
 haxeon-ui = { path = "../../../ui" }
+
+[lint]
+preset = "default"

@@ -120,9 +120,13 @@ arrow by hand.
   `integer-text`, `missing-import`, `shadowed-local`).
 - **`all`**: `default` + `style` + `correctness` (excludes opt-in rules `module-namespace`, `object-initializer`,
   `shared-mutable-static`, `class-view`, and workspace-only `layering`).
+- **`strict`**: `all` + the opt-in safety and idiom rules that need no choice from a project, such as `no-dynamic`,
+  `no-unsafe-cast`, `catch-exception`, `object-initializer` and `prefer-null-coalesce` (`haxeon lint --help` lists them). Limits
+  of size (`max-parameters`) and rules that follow from a project's conventions (`module-namespace`, `no-unwrap`,
+  `unused-parameter`) stay opt-in.
 
 When neither `--only` nor `--all` is passed on the command line, an optional `[lint]` section in the nearest
-`haxeon.toml` configures `preset` (`"default"`, `"style"`, `"correctness"`, or `"all"`), `enable`, and `disable`
+`haxeon.toml` configures `preset` (`"default"`, `"style"`, `"correctness"`, `"all"`, or `"strict"`), `enable`, and `disable`
 (default preset: `"default"`):
 
 ```toml
@@ -493,7 +497,7 @@ names, or manifests and directories relative to the workspace file.
 | `overlapping-source-roots = true` | `manifest-policy` | Two library manifests whose resolved `sourceRoots` are identical or nested (ancestor/descendant). | |
 | `redundant-package-dirs = true` | `manifest-policy` | A scoped `sourceRoot` of a library with `rootPackage` containing a `<rootPackage>` directory of `.hx` files. | |
 | `kebab-case-package-names = true` | `manifest-policy` | A manifest whose `[package] name` is not kebab-case (`[a-z][a-z0-9-]*`, ending in `[a-z0-9]`, with no dots, underscores, or consecutive hyphens). | |
-| `redundant-defaults = true` | `manifest-policy` | `nullSafety`, `warningsAsErrors`, `target` or `[lint]` `enable` set to the value inherited from `[defaults]` anyway. | `forbidRedundantDefaults`, `allowRedundantDefaults` |
+| `redundant-defaults = true` | `manifest-policy` | `version = 1`, `sourceRoots = ["src"]` or the default `outputDir`; `nullSafety`, `warningsAsErrors`, `target`, `closureParameters` or `[lint]` `preset`, `enable` or `disable` set to the value inherited from `[defaults]` anyway; a `[format]` like the inherited one. | `forbidRedundantDefaults`, `allowRedundantDefaults` |
 
 An older key is read when neither table names its policy; a policy set both ways is an error, as is an unknown key in either table.
 

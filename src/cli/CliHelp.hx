@@ -518,6 +518,8 @@ class CliHelp {
 			"                                 ", LintManifest.STYLE_RULES));
 		lines = lines.concat(wrapRuleList("                               correctness: ",
 			"                                 ", LintManifest.CORRECTNESS_RULES));
+		lines = lines.concat(wrapRuleList("                               strict (all, and these opt-in rules): ",
+			"                                 ", LintManifest.STRICT_RULES));
 		lines = lines.concat(wrapRuleList("                               opt-in: ",
 			"                                 ", LintManifest.OPT_IN_RULES.concat(LintManifest.WORKSPACE_RULES)));
 		lines.push("  --exclude RULE[,RULE...]     Remove named rules or groups from the selected set (repeatable)");

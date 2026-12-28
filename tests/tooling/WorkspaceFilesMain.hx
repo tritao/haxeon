@@ -3,9 +3,9 @@ import cli.CliHelp;
 import haxe.io.Path;
 import lint.LintCommand;
 import portable.io.FileTree;
+import project.PathGlob;
 import sys.FileSystem;
 import sys.io.File;
-import workspace.PathGlob;
 import workspace.WorkspaceFiles;
 
 /**

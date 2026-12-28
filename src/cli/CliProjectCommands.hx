@@ -196,6 +196,12 @@ class CliProjectCommands {
 	static function addTomlDependency(manifestPath:String, name:String, source:Dynamic):Void {
 		var content = File.getContent(manifestPath),
 			dependencies:Dynamic = Reflect.field(PackageManifest.decode(manifestPath, content), "dependencies");
+		if (dependencies is Array) {
+			if ((cast dependencies:Array<Dynamic>).indexOf(name) >= 0)
+				throw new InternalError('Dependency "$name" is already declared in $manifestPath');
+			throw new InternalError('$manifestPath lists its dependencies as an array, which only takes them from the workspace; '
+				+ 'write it as a [dependencies] table, with NAME = "workspace" for each, to add "$name"');
+		}
 		if (dependencies != null && Reflect.hasField(dependencies, name))
 			throw new InternalError('Dependency "$name" is already declared in $manifestPath');
 		var wrapper:Dynamic = {}, declared:Dynamic = {};

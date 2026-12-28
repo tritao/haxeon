@@ -21,8 +21,11 @@
 | `nativekit` | `haxeon-nativekit` | none: NativeKit's native core, which the other native packages build on |
 
 Each package here is in the `haxeon` registry under its folder's name, versioned with Haxeon (`ui = "^0.3"`), unless its
-manifest says `"publish": false`; its `publish` section says what a release leaves out of it
+manifest says `publish = false`; its `publish` section says what a release leaves out of it
 ([MANIFEST.md](../docs/reference/MANIFEST.md)). A checkout resolves them from these folders as they are.
+
+[`haxeon.workspace.toml`](haxeon.workspace.toml) holds what the packages share: borrowed closure parameters and the `strict` lint
+preset. A manifest states only where it differs. Dependencies between packages stay paths, which publishing turns into versions.
 
 Animation is renderer-independent; its optional `animation/native` provider builds glTF/ozz support.
 Audio, GPU, and Canvas depend on platform. NativeKit is built once, by the `nativekit` package; audio, credentials,

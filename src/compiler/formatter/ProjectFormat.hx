@@ -60,17 +60,11 @@ class ProjectFormat {
 				break;
 			}
 			visited.push(directory);
-			var manifest = Path.join([directory, MANIFEST]);
-			if (FileSystem.exists(manifest))
-				config = read(manifest);
-			if (config == null)
-				config = workspaceFormat(directory);
+			config = manifestFormat(directory) ?? workspaceFormat(directory);
 			if (config != null)
 				break;
-			if (FileSystem.exists(Path.join([directory, ".git"])))
-				break;
-			var parent = Path.directory(directory);
-			if (parent == directory || parent == "")
+			var parent = parentOf(directory);
+			if (parent == null)
 				break;
 			directory = parent;
 		}
@@ -79,6 +73,32 @@ class ProjectFormat {
 		for (seen in visited)
 			cache.set(seen, config);
 		return config;
+	}
+
+	/** What the sources of the manifest at `path` would follow without a `format` section of its own; null for the standard style. */
+	public static function inherited(path:String):Null<FormatConfig> {
+		var directory = Path.directory(FileSystem.absolutePath(path)), config = workspaceFormat(directory);
+		while (config == null) {
+			var parent = parentOf(directory);
+			if (parent == null)
+				return null;
+			directory = parent;
+			config = manifestFormat(directory) ?? workspaceFormat(directory);
+		}
+		return config;
+	}
+
+	static function manifestFormat(directory:String):Null<FormatConfig> {
+		var manifest = Path.join([directory, MANIFEST]);
+		return FileSystem.exists(manifest) ? read(manifest) : null;
+	}
+
+	/** The directory above `directory`, or null where the lookup ends: at a repository's root or the file system's. */
+	static function parentOf(directory:String):Null<String> {
+		if (FileSystem.exists(Path.join([directory, ".git"])))
+			return null;
+		var parent = Path.directory(directory);
+		return parent == directory || parent == "" ? null : parent;
 	}
 
 	/**
@@ -113,7 +133,7 @@ class ProjectFormat {
 		return config;
 	}
 
-	static function same(a:FormatConfig, b:FormatConfig):Bool
+	public static function same(a:FormatConfig, b:FormatConfig):Bool
 		return a.useTabs == b.useTabs && a.indentWidth == b.indentWidth && a.lineWidth == b.lineWidth
 			&& a.continuationIndentWidth == b.continuationIndentWidth;
 
