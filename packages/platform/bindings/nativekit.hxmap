@@ -62,6 +62,8 @@
       "NK_RESULT_HTTP_REDIRECT": "HttpRedirect",
       "NK_RESULT_HTTP_PROXY": "HttpProxy",
       "NK_RESULT_HTTP_WOULD_BLOCK": "HttpWouldBlock",
+      "NK_RESULT_HTTP_SERVER_ADDRESS_IN_USE": "HttpServerAddressInUse",
+      "NK_RESULT_HTTP_SERVER_CLOSED": "HttpServerClosed",
       "NK_RESULT_TRANSPORT_DNS": "TransportDns",
       "NK_RESULT_TRANSPORT_CONNECTION": "TransportConnection",
       "NK_RESULT_TRANSPORT_TIMEOUT": "TransportTimeout",

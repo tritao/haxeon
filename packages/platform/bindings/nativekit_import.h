@@ -26,6 +26,7 @@
 #include "nativekit_transport.h"
 #include "nativekit_pty.h"
 #include "nativekit_net.h"
+#include "nativekit_http_server.h"
 
 /* NativeKit reserves button indices through LAST (7). GTK's button_from_gdk
  * also produces 5 and 6, although the public header names only 0..4 and 7.
@@ -48,6 +49,8 @@ enum __attribute__((annotate("hxi:enum:nk_result"))) {
     NK_RESULT_HTTP_REDIRECT = NK_HTTP_ERROR_REDIRECT,
     NK_RESULT_HTTP_PROXY = NK_HTTP_ERROR_PROXY,
     NK_RESULT_HTTP_WOULD_BLOCK = NK_HTTP_ERROR_WOULD_BLOCK,
+    NK_RESULT_HTTP_SERVER_ADDRESS_IN_USE = NK_HTTP_SERVER_ERROR_ADDRESS_IN_USE,
+    NK_RESULT_HTTP_SERVER_CLOSED = NK_HTTP_SERVER_ERROR_CLOSED,
     NK_RESULT_TRANSPORT_DNS = NK_TRANSPORT_ERROR_DNS,
     NK_RESULT_TRANSPORT_CONNECTION = NK_TRANSPORT_ERROR_CONNECTION,
     NK_RESULT_TRANSPORT_TIMEOUT = NK_TRANSPORT_ERROR_TIMEOUT,

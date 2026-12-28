@@ -649,6 +649,10 @@ interface NativeKit @target("portable") @library("nativekit") {
 		 * The backend can load a local dynamic library and resolve its symbols.
 		 */
 		NK_CAP_DYNAMIC_LIBRARY = 70368744177664;
+		/**
+		 * The backend can run a native HTTP/1.1 server on NativeKit's private I/O loop.
+		 */
+		NK_CAP_HTTP_SERVER = 140737488355328;
 	}
 	/**
 	 * Flags carried by nk_clipboard_changed_event.
@@ -1208,6 +1212,22 @@ interface NativeKit @target("portable") @library("nativekit") {
 		 * PTY child exited; call nk_pty_exit_status for its status.
 		 */
 		NK_EVENT_PTY_EXITED = 961;
+		/**
+		 * An HTTP server received complete request headers; decode with nk_http_server_event_request.
+		 */
+		NK_EVENT_HTTP_SERVER_REQUEST = 970;
+		/**
+		 * An HTTP server request body pull stream has data available or reached EOF.
+		 */
+		NK_EVENT_HTTP_SERVER_BODY_DATA = 971;
+		/**
+		 * An HTTP server streamed response drained below its write high-water mark.
+		 */
+		NK_EVENT_HTTP_SERVER_WRITE_DRAIN = 972;
+		/**
+		 * An HTTP server request finished, aborted, timed out, or lost its client connection.
+		 */
+		NK_EVENT_HTTP_SERVER_REQUEST_CLOSED = 973;
 		/**
 		 * A native task reported copied progress data.
 		 */
@@ -2426,6 +2446,8 @@ interface NativeKit @target("portable") @library("nativekit") {
 		NK_RESULT_TRANSPORT_TIMEOUT = -202;
 		NK_RESULT_TRANSPORT_CONNECTION = -201;
 		NK_RESULT_TRANSPORT_DNS = -200;
+		NK_RESULT_HTTP_SERVER_CLOSED = -111;
+		NK_RESULT_HTTP_SERVER_ADDRESS_IN_USE = -110;
 		NK_RESULT_HTTP_WOULD_BLOCK = -109;
 		NK_RESULT_HTTP_PROXY = -108;
 		NK_RESULT_HTTP_REDIRECT = -107;

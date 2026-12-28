@@ -82,9 +82,14 @@ internal class NativeEvent {
 			case _: false;
 		}
 
+	static function isHttpServerKind(kind:EventKind):Bool
+		return kind == EventKind.HttpServerRequest || kind == EventKind.HttpServerBodyData
+			|| kind == EventKind.HttpServerWriteDrain || kind == EventKind.HttpServerRequestClosed;
+
 	/** Decodes the held event, without releasing it. */
 	public function decode(?httpHandler:(Event) -> Null<() -> Void>,
-			?audioHandler:(Event) -> Null<() -> Void>):Delivery {
+			?audioHandler:(Event) -> Null<() -> Void>,
+			?httpServerHandler:(Event) -> Null<() -> Void>):Delivery {
 		if (kind == EventKind.HttpHeaders || kind == EventKind.HttpComplete || kind == EventKind.HttpDataAvailable
 			|| kind == EventKind.HttpProgress) {
 			if (httpHandler != null) {
@@ -92,6 +97,11 @@ internal class NativeEvent {
 				var deliver = httpHandler(event);
 				return deliver == null ? Nothing : Handled(deliver);
 			}
+		}
+		if (httpServerHandler != null && isHttpServerKind(kind)) {
+			ensureOpen();
+			var deliver = httpServerHandler(event);
+			return deliver == null ? Nothing : Handled(deliver);
 		}
 		if (audioHandler != null && isAudioKind(kind)) {
 			ensureOpen();
@@ -103,9 +113,10 @@ internal class NativeEvent {
 
 	/** Decodes and releases the held event, including when decoding throws. */
 	public function take(?httpHandler:(Event) -> Null<() -> Void>,
-			?audioHandler:(Event) -> Null<() -> Void>):Delivery {
+			?audioHandler:(Event) -> Null<() -> Void>,
+			?httpServerHandler:(Event) -> Null<() -> Void>):Delivery {
 		defer release();
-		return decode(httpHandler, audioHandler);
+		return decode(httpHandler, audioHandler, httpServerHandler);
 	}
 
 	/** Releases the native payload. Returns false when nothing is held. */

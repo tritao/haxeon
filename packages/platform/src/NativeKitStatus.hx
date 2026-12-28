@@ -85,8 +85,9 @@ class NativeKitStatus {
 			case NativeResult.HttpTimeout, NativeResult.TransportTimeout: Answer(Network(TimedOut));
 			case NativeResult.HttpTls: Answer(Network(TlsFailed(reason)));
 			case NativeResult.HttpProtocol, NativeResult.TransportProtocol: Answer(Network(ProtocolViolation(reason)));
-			case NativeResult.TransportClosed: Answer(Network(Closed));
-			case NativeResult.TransportAddressInUse: Answer(Network(AddressInUse));
+			case NativeResult.TransportClosed, NativeResult.HttpServerClosed: Answer(Network(Closed));
+			case NativeResult.TransportAddressInUse,
+				NativeResult.HttpServerAddressInUse: Answer(Network(AddressInUse));
 			case NativeResult.HttpRedirect: Answer(Network(TooManyRedirects));
 			case NativeResult.HttpProxy: Answer(Network(ProxyFailed(reason)));
 			case NativeResult.ErrorUnknown: Answer(Failed(status.rawValue, reason));

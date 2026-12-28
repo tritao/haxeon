@@ -84,6 +84,109 @@ interface NativeKitNet @target("portable") @library("nativekit") @depends("Nativ
 		 */
 		NK_HTTP_REQUEST_STREAMING = 1;
 	}
+	/**
+	 * Flags reported in nk_http_server_body_info.flags.
+	 */
+	flags nk_http_server_body_flags : u32 {
+		/**
+		 * At least one byte is currently buffered and ready for nk_http_server_body_read().
+		 */
+		NK_HTTP_SERVER_BODY_DATA_AVAILABLE = 1;
+		/**
+		 * The complete request body has been received from the client.
+		 */
+		NK_HTTP_SERVER_BODY_COMPLETE = 2;
+		/**
+		 * The body stream was closed or abandoned before completion.
+		 */
+		NK_HTTP_SERVER_BODY_CLOSED = 4;
+		/**
+		 * Receiving the body failed due to a protocol, limit, timeout, or connection error.
+		 */
+		NK_HTTP_SERVER_BODY_FAILED = 8;
+	}
+	/**
+	 * Server-specific error codes reported via nk_result / event.result.
+	 */
+	enum nk_http_server_error : i32 {
+		/**
+		 * The requested bind address and port are already in use.
+		 */
+		NK_HTTP_SERVER_ERROR_ADDRESS_IN_USE = -110;
+		/**
+		 * The underlying client connection was already closed.
+		 */
+		NK_HTTP_SERVER_ERROR_CLOSED = -111;
+	}
+	/**
+	 * Flags for nk_http_server_file_options.flags.
+	 */
+	flags nk_http_server_file_flags : u32 {
+		/**
+		 * Parse and honor the incoming request's Range header (206 Partial Content / 416).
+		 */
+		NK_HTTP_SERVER_FILE_HONOR_RANGE = 1;
+		/**
+		 * Close the TCP connection after the file transfer finishes.
+		 */
+		NK_HTTP_SERVER_FILE_CLOSE = 2;
+	}
+	/**
+	 * Flags for nk_http_server_options.flags.
+	 */
+	flags nk_http_server_flags : u32 {
+		/**
+		 * Disable SO_REUSEADDR when binding the listening socket.
+		 */
+		NK_HTTP_SERVER_NO_REUSE_ADDR = 1;
+	}
+	/**
+	 * Flags reported in nk_http_server_request_info.flags.
+	 */
+	flags nk_http_server_request_flags : u32 {
+		/**
+		 * The client requested HTTP/1.1 keep-alive (or omitted Connection: close).
+		 */
+		NK_HTTP_SERVER_REQ_KEEP_ALIVE = 1;
+		/**
+		 * The request carries a body (Content-Length > 0 or Transfer-Encoding: chunked).
+		 */
+		NK_HTTP_SERVER_REQ_HAS_BODY = 2;
+		/**
+		 * The request body uses chunked transfer encoding.
+		 */
+		NK_HTTP_SERVER_REQ_CHUNKED = 4;
+		/**
+		 * The entire request body had already arrived when headers were dispatched.
+		 */
+		NK_HTTP_SERVER_REQ_BODY_COMPLETE = 8;
+	}
+	/**
+	 * Flags for nk_http_server_response.flags.
+	 */
+	flags nk_http_server_response_flags : u32 {
+		/**
+		 * Close the TCP connection after sending this response instead of keeping it alive.
+		 */
+		NK_HTTP_SERVER_RESP_CLOSE = 1;
+	}
+	/**
+	 * Flags for nk_http_server_stream_options.flags.
+	 */
+	flags nk_http_server_stream_flags : u32 {
+		/**
+		 * Frame response chunks using HTTP/1.1 Transfer-Encoding: chunked.
+		 */
+		NK_HTTP_SERVER_STREAM_CHUNKED = 1;
+		/**
+		 * Configure the stream as Server-Sent Events (text/event-stream, keep-alive comments).
+		 */
+		NK_HTTP_SERVER_STREAM_SSE = 2;
+		/**
+		 * Close the TCP connection after nk_http_server_stream_end().
+		 */
+		NK_HTTP_SERVER_STREAM_CLOSE = 4;
+	}
 	enum nk_http_tls_version : u32 {
 		NK_HTTP_TLS_DEFAULT = 0;
 		NK_HTTP_TLS_1_2 = 12;
@@ -142,6 +245,112 @@ interface NativeKitNet @target("portable") @library("nativekit") @depends("Nativ
 		response: ptr<const<nk_http_response>>,
 		index: u32,
 		out_header: ptr<nk_http_header> @out
+	) -> nk_result;
+	/**
+	 * Queries the current pull-stream state of a request body. Thread-safe.
+	 */
+	extern fn nk_http_server_body_info_get(
+		request: nk_http_server_request,
+		out_info: ptr<nk_http_server_body_info> @out
+	) -> nk_result;
+	/**
+	 * Reads currently buffered request body bytes without blocking.
+	 * Returns NK_HTTP_ERROR_WOULD_BLOCK when no bytes are buffered yet and EOF has not arrived.
+	 * Returns NK_OK with *out_read == 0 once the complete body has been consumed.
+	 * Resumes socket reads on the I/O thread when buffered bytes drop below the low-water mark.
+	 */
+	extern fn nk_http_server_body_read(
+		request: nk_http_server_request,
+		buffer: ptr<u8>,
+		size: u64,
+		out_read: ptr<u64> @out
+	) -> nk_result;
+	/**
+	 * Creates and binds an HTTP/1.1 server on NativeKit's private I/O loop.
+	 */
+	extern fn nk_http_server_create(
+		options: ptr<const<nk_http_server_options>>,
+		out_server: ptr<nk_http_server> @out @owned
+	) -> nk_result;
+	/**
+	 * Stops listening, closes all active connections, and destroys the server handle.
+	 */
+	extern fn nk_http_server_destroy(server: nk_http_server) -> nk_result;
+	/**
+	 * Decodes request metadata and borrowed views from an NK_EVENT_HTTP_SERVER_REQUEST event.
+	 */
+	extern fn nk_http_server_event_request(
+		event: ptr<const<nk_event>>,
+		out_info: ptr<nk_http_server_request_info> @out
+	) -> nk_result;
+	/**
+	 * Queries the bound port and current counters for a live server. Thread-safe.
+	 */
+	extern fn nk_http_server_info_get(server: nk_http_server, out_info: ptr<nk_http_server_info> @out) -> nk_result;
+	/**
+	 * Aborts an active request and closes its TCP connection.
+	 */
+	extern fn nk_http_server_request_abort(request: nk_http_server_request) -> nk_result;
+	/**
+	 * Finds the first header matching `name` (ASCII case-insensitive) in a decoded request view.
+	 */
+	extern fn nk_http_server_request_find_header(
+		info: ptr<const<nk_http_server_request_info>>,
+		name: utf8,
+		out_header: ptr<nk_http_header> @out
+	) -> nk_result;
+	/**
+	 * Reads one header by index from a decoded request view. The view is event-owned.
+	 */
+	extern fn nk_http_server_request_header(
+		info: ptr<const<nk_http_server_request_info>>,
+		index: u32,
+		out_header: ptr<nk_http_header> @out
+	) -> nk_result;
+	/**
+	 * Sends a complete response (headers + optional body) and finishes the request exchange.
+	 */
+	extern fn nk_http_server_respond(
+		request: nk_http_server_request,
+		response: ptr<const<nk_http_server_response>>
+	) -> nk_result;
+	/**
+	 * Serves a local file (with optional HTTP Range support) entirely on the I/O thread.
+	 */
+	extern fn nk_http_server_respond_file(
+		request: nk_http_server_request,
+		options: ptr<const<nk_http_server_file_options>>
+	) -> nk_result;
+	/**
+	 * Formats and queues one Server-Sent Event frame (`event:`, `id:`, `data:` lines + blank line).
+	 * Honors the same high-water backpressure contract as nk_http_server_stream_write().
+	 */
+	extern fn nk_http_server_sse_send(
+		request: nk_http_server_request,
+		event_name: nullable<utf8>,
+		event_id: nullable<utf8>,
+		data: utf8
+	) -> nk_result;
+	/**
+	 * Begins a streamed HTTP response or Server-Sent Events channel.
+	 */
+	extern fn nk_http_server_stream_begin(
+		request: nk_http_server_request,
+		options: ptr<const<nk_http_server_stream_options>>
+	) -> nk_result;
+	/**
+	 * Finishes a streamed response (emitting the terminal chunk when chunked).
+	 */
+	extern fn nk_http_server_stream_end(request: nk_http_server_request) -> nk_result;
+	/**
+	 * Queues bytes onto a streamed response.
+	 * Returns NK_HTTP_ERROR_WOULD_BLOCK when pending writes reach response_high_water_bytes;
+	 * NK_EVENT_HTTP_SERVER_WRITE_DRAIN is posted once pending writes drain below the low-water mark.
+	 */
+	extern fn nk_http_server_stream_write(
+		request: nk_http_server_request,
+		data: ptr<const<void>> @in_array("size"),
+		size: u64
 	) -> nk_result;
 	/**
 	 * Closes a stream and cancels its request. This call is thread-safe.
@@ -257,6 +466,202 @@ interface NativeKitNet @target("portable") @library("nativekit") @depends("Nativ
 		reserved: array<u64, 2>;
 	}
 	/**
+	 * Pull-stream state for an incoming request body.
+	 */
+	struct nk_http_server_body_info {
+		struct_size: u32 @struct_size;
+		flags: nk_http_server_body_flags;
+		buffered_bytes: u64;
+		received_bytes: u64;
+		content_length: u64;
+		result: nk_result;
+		reserved0: u32;
+		reserved: array<u64, 2>;
+	}
+	/**
+	 * Configuration for a zero-copy file response served on the I/O thread.
+	 */
+	struct nk_http_server_file_options {
+		struct_size: u32 @struct_size;
+		/**
+		 * HTTP status code (0 defaults to 200, or 206 when a Range header is honored).
+		 */
+		status_code: u32;
+		flags: nk_http_server_file_flags;
+		header_count: u32;
+		headers: ptr<const<nk_http_header>> @borrowed @length_field("header_count");
+		/**
+		 * UTF-8 local filesystem path opened and transmitted on the I/O thread.
+		 */
+		file_path: utf8;
+		/**
+		 * Optional Content-Type (defaults to application/octet-stream if omitted).
+		 */
+		content_type: nullable<utf8>;
+		/**
+		 * Explicit starting byte offset when NK_HTTP_SERVER_FILE_HONOR_RANGE is not set.
+		 */
+		offset: u64;
+		/**
+		 * Explicit byte count, or NK_HTTP_CONTENT_LENGTH_UNKNOWN to send through EOF.
+		 */
+		length: u64;
+		reserved: array<u64, 2>;
+	}
+	/**
+	 * Snapshot of bound address and live server counters.
+	 */
+	struct nk_http_server_info {
+		struct_size: u32 @struct_size;
+		/**
+		 * Actual bound TCP port (populated even when created with port == 0).
+		 */
+		bound_port: u16;
+		reserved0: u16;
+		/**
+		 * Current number of open TCP client connections.
+		 */
+		active_connections: u32;
+		reserved1: u32;
+		/**
+		 * Total requests accepted and dispatched to the application.
+		 */
+		total_requests: u64;
+		/**
+		 * Total requests or connections rejected by protocol/limit/timeout checks.
+		 */
+		rejected_requests: u64;
+		reserved: array<u64, 2>;
+	}
+	/**
+	 * Server configuration copied by nk_http_server_create(). Zero selects defaults.
+	 */
+	struct nk_http_server_options {
+		struct_size: u32 @struct_size;
+		flags: nk_http_server_flags;
+		/**
+		 * Bind IPv4/IPv6 literal (e.g. "127.0.0.1", "0.0.0.0", "::1"). NULL defaults to "127.0.0.1".
+		 */
+		bind_host: nullable<utf8>;
+		/**
+		 * TCP port to listen on; 0 selects an OS-assigned ephemeral port.
+		 */
+		port: u16;
+		reserved0: u16;
+		/**
+		 * Listen backlog (0 defaults to 512).
+		 */
+		backlog: u32;
+		/**
+		 * Maximum concurrent TCP connections (0 defaults to 4096).
+		 */
+		max_connections: u32;
+		/**
+		 * Maximum request-line URL bytes enforced in llhttp (0 defaults to 8192).
+		 */
+		max_request_line_bytes: u32;
+		/**
+		 * Maximum total header bytes enforced in llhttp (0 defaults to 32768).
+		 */
+		max_header_bytes: u32;
+		/**
+		 * Maximum header field count enforced in llhttp (0 defaults to 100).
+		 */
+		max_header_count: u32;
+		reserved1: u32;
+		/**
+		 * Maximum request body bytes (0 defaults to 16 MiB; UINT64_MAX disables the cap).
+		 */
+		max_body_bytes: u64;
+		/**
+		 * Per-request bounded pull-stream buffer size before read backpressure (0 defaults to 64 KiB).
+		 */
+		body_buffer_bytes: u64;
+		/**
+		 * Per-connection streamed write high-water mark before WOULD_BLOCK (0 defaults to 256 KiB).
+		 */
+		response_high_water_bytes: u64;
+		/**
+		 * Timeout in ms to finish receiving request headers (0 defaults to 10000).
+		 */
+		header_timeout_ms: u32;
+		/**
+		 * Keep-alive idle timeout in ms between requests (0 defaults to 60000).
+		 */
+		idle_timeout_ms: u32;
+		/**
+		 * Timeout in ms waiting for request body progress (0 defaults to 30000).
+		 */
+		body_timeout_ms: u32;
+		/**
+		 * Default SSE keep-alive comment interval in ms (0 disables automatic comments).
+		 */
+		sse_keepalive_ms: u32;
+		reserved: array<u64, 2>;
+	}
+	/**
+	 * Request view decoded from NK_EVENT_HTTP_SERVER_REQUEST; valid until nk_event_release().
+	 */
+	struct nk_http_server_request_info {
+		struct_size: u32 @struct_size;
+		request: nk_http_server_request;
+		method: nk_http_method;
+		flags: nk_http_server_request_flags;
+		http_major: u16;
+		http_minor: u16;
+		header_count: u32;
+		content_length: u64;
+		target: ptr<const<c_char>> @borrowed @length_field("target_size");
+		target_size: u32;
+		reserved0: u32;
+		path: ptr<const<c_char>> @borrowed @length_field("path_size");
+		path_size: u32;
+		reserved1: u32;
+		query: ptr<const<c_char>> @borrowed @length_field("query_size");
+		query_size: u32;
+		reserved2: u32;
+		remote_address: ptr<const<c_char>> @borrowed @length_field("remote_address_size");
+		remote_address_size: u32;
+		remote_port: u16;
+		reserved3: u16;
+		headers: ptr<const<void>> @borrowed @length_field("headers_size");
+		headers_size: u64;
+		reserved: array<u64, 2>;
+	}
+	/**
+	 * Whole-body HTTP response copied before nk_http_server_respond() returns.
+	 */
+	struct nk_http_server_response {
+		struct_size: u32 @struct_size;
+		status_code: u32;
+		flags: nk_http_server_response_flags;
+		header_count: u32;
+		headers: ptr<const<nk_http_header>> @borrowed @length_field("header_count");
+		body: ptr<const<void>> @borrowed @length_field("body_size");
+		body_size: u64;
+		reserved: array<u64, 2>;
+	}
+	/**
+	 * Configuration for a streamed HTTP response or SSE channel.
+	 */
+	struct nk_http_server_stream_options {
+		struct_size: u32 @struct_size;
+		status_code: u32;
+		flags: nk_http_server_stream_flags;
+		header_count: u32;
+		headers: ptr<const<nk_http_header>> @borrowed @length_field("header_count");
+		/**
+		 * Known byte length, or NK_HTTP_CONTENT_LENGTH_UNKNOWN for chunked framing.
+		 */
+		content_length: u64;
+		/**
+		 * Optional per-stream SSE keep-alive interval in ms (0 uses server default).
+		 */
+		sse_keepalive_ms: u32;
+		reserved0: u32;
+		reserved: array<u64, 2>;
+	}
+	/**
 	 * Pull-stream state and transfer outcome.
 	 */
 	struct nk_http_stream_info {
@@ -283,6 +688,14 @@ interface NativeKitNet @target("portable") @library("nativekit") @depends("Nativ
 	 * A configured HTTP session.
 	 */
 	handle nk_http_client : u32 @destroy("nk_http_client_destroy");
+	/**
+	 * An HTTP/1.1 server running on NativeKit's private I/O loop (ADR 0020).
+	 */
+	handle nk_http_server : u32 @destroy("nk_http_server_destroy");
+	/**
+	 * One active incoming HTTP/1.1 request/response exchange on a server.
+	 */
+	handle nk_http_server_request : u32;
 	/**
 	 * A pull-based streaming HTTP response body.
 	 */

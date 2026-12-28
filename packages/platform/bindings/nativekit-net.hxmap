@@ -20,7 +20,14 @@
     "nk_http_method": "HttpMethod",
     "nk_http_request_mode": "HttpRequestMode",
     "nk_http_proxy_kind": "HttpProxyKind",
-    "nk_http_tls_version": "HttpTlsVersion"
+    "nk_http_tls_version": "HttpTlsVersion",
+    "nk_http_server_error": "HttpServerError",
+    "nk_http_server_flags": "HttpServerFlags",
+    "nk_http_server_request_flags": "HttpServerRequestFlags",
+    "nk_http_server_body_flags": "HttpServerBodyFlags",
+    "nk_http_server_response_flags": "HttpServerResponseFlags",
+    "nk_http_server_stream_flags": "HttpServerStreamFlags",
+    "nk_http_server_file_flags": "HttpServerFileFlags"
   },
   "typeNames": {
     "nk_event": "NativeKitTypes.Event",
@@ -35,6 +42,15 @@
     "nk_http_response": "NativeHttpResponse",
     "nk_http_stream_info": "HttpStreamInfo",
     "nk_http_progress": "HttpProgress",
-    "nk_http_tls_options": "HttpTlsOptions"
+    "nk_http_tls_options": "HttpTlsOptions",
+    "nk_http_server": "HttpServerHandle",
+    "nk_http_server_request": "HttpServerRequestHandle",
+    "nk_http_server_options": "HttpServerOptions",
+    "nk_http_server_info": "HttpServerInfo",
+    "nk_http_server_request_info": "HttpServerRequestInfo",
+    "nk_http_server_body_info": "HttpServerBodyInfo",
+    "nk_http_server_response": "HttpServerResponse",
+    "nk_http_server_stream_options": "HttpServerStreamOptions",
+    "nk_http_server_file_options": "HttpServerFileOptions"
   }
 }

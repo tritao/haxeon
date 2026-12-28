@@ -31,5 +31,6 @@ cd "$platform_dir"
     --include="$nativekit_dir/include" \
     --source-label=bindings/haxe/nativekit_import.h \
     --exclude-header="$nativekit_dir/include/nativekit_net.h" \
+    --exclude-header="$nativekit_dir/include/nativekit_http_server.h" \
     ${arguments[@]+"${arguments[@]}"} \
     "$platform_dir/bindings/nativekit_import.h"
