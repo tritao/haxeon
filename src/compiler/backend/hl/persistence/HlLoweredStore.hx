@@ -78,8 +78,8 @@ class HlLoweredStore extends QueryObjectTable {
 			var entry = entries[i];
 			for (location in entry.fn.debugLocations)
 				anchors.numberOf(location.anchor);
-			for (key in entry.keys)
-				requests.numberOf(key);
+			for (index in 0...entry.requests.length)
+				requests.numberOf(entry.requests.key(index));
 		}
 		if (preparedSizes.length < count)
 			preparedSizes.resize(count);
@@ -140,15 +140,15 @@ class HlLoweredStore extends QueryObjectTable {
 			debugRuns.push(end - at);
 			at = end;
 		}
-		var packedAssignments = fn.packedDebugAssignments;
+		var packedAssignments = fn.packedDebugAssignments, registers = fn.registers, made = entry.requests;
 		var payloadSize = 8
-			+ 4 + fn.registers.length * 4
+			+ 4 + registers.length * 4
 			+ body.storedSize()
 			+ 4 + debugOrder.length * 36
 			+ 4 + debugRuns.length * 4
 			+ 4 + packedAssignments.length * 4
-			+ 4 + entry.keys.length * 4
-			+ 4 + entry.answers.length * 4;
+			+ 4 + made.length * 4
+			+ 4 + made.length * 4;
 		if (worker.rawScratch.length < payloadSize)
 			worker.rawScratch = haxe.io.Bytes.alloc(payloadSize + (payloadSize >> 2));
 		var buf = worker.rawScratch, pos = 0;
@@ -163,7 +163,7 @@ class HlLoweredStore extends QueryObjectTable {
 		}
 		putInt(fn.type);
 		putInt(fn.functionIndex);
-		putInts(fn.registers);
+		putInts(registers);
 		pos = body.writeTo(buf, pos);
 		putInt(debugOrder.length);
 		for (location in debugOrder) {
@@ -181,10 +181,13 @@ class HlLoweredStore extends QueryObjectTable {
 		putInt(Std.int(packedAssignments.length / 3));
 		for (value in packedAssignments)
 			putInt(value);
-		putInt(entry.keys.length);
-		for (key in entry.keys)
-			putInt(requestNumbers.knownNumberOf(key));
-		putInts(entry.answers);
+		var requestCount = made.length;
+		putInt(requestCount);
+		for (index in 0...requestCount)
+			putInt(requestNumbers.knownNumberOf(made.key(index)));
+		putInt(requestCount);
+		for (index in 0...requestCount)
+			putInt(made.answer(index, requestCount));
 		if (payloadSize >= COMPRESS_THRESHOLD) {
 			var maxPacked = portable.Lz4.maxCompressedSize(payloadSize);
 			if (worker.packedScratch.length < maxPacked)
@@ -239,15 +242,15 @@ class HlLoweredStore extends QueryObjectTable {
 			debugRuns.push(end - at);
 			at = end;
 		}
-		var packedAssignments = fn.packedDebugAssignments;
+		var packedAssignments = fn.packedDebugAssignments, registers = fn.registers, made = entry.requests;
 		var payloadSize = 8
-			+ 4 + fn.registers.length * 4
+			+ 4 + registers.length * 4
 			+ body.storedSize()
 			+ 4 + debugOrder.length * 36
 			+ 4 + debugRuns.length * 4
 			+ 4 + packedAssignments.length * 4
-			+ 4 + entry.keys.length * 4
-			+ 4 + entry.answers.length * 4;
+			+ 4 + made.length * 4
+			+ 4 + made.length * 4;
 		if (rawScratch.length < payloadSize)
 			rawScratch = haxe.io.Bytes.alloc(payloadSize + (payloadSize >> 2));
 		var buf = rawScratch, pos = 0;
@@ -262,7 +265,7 @@ class HlLoweredStore extends QueryObjectTable {
 		}
 		putInt(fn.type);
 		putInt(fn.functionIndex);
-		putInts(fn.registers);
+		putInts(registers);
 		pos = body.writeTo(buf, pos);
 		putInt(debugOrder.length);
 		for (location in debugOrder) {
@@ -280,10 +283,13 @@ class HlLoweredStore extends QueryObjectTable {
 		putInt(Std.int(packedAssignments.length / 3));
 		for (value in packedAssignments)
 			putInt(value);
-		putInt(entry.keys.length);
-		for (key in entry.keys)
-			putInt(requests.numberOf(key));
-		putInts(entry.answers);
+		var requestCount = made.length;
+		putInt(requestCount);
+		for (index in 0...requestCount)
+			putInt(requests.numberOf(made.key(index)));
+		putInt(requestCount);
+		for (index in 0...requestCount)
+			putInt(made.answer(index, requestCount));
 		#if hl
 		if (payloadSize >= COMPRESS_THRESHOLD) {
 			var maxPacked = portable.Lz4.maxCompressedSize(payloadSize);
@@ -395,7 +401,7 @@ class HlLoweredStore extends QueryObjectTable {
 			throw new InternalError("invalid request key count in query store");
 		var keys = [for (_ in 0...keyCount) StoreNumbers.idAt(requestIds, nextInt())];
 		var answers = nextInts();
-		return new HlLoweredFunction(name, source, fn, keys, answers);
+		return HlLoweredFunction.recorded(name, source, fn, keys, answers);
 	}
 
 	function save(output:QueryStoreWriter):Void {

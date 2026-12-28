@@ -1459,7 +1459,7 @@ class IrClosureUses {
 	/** Entries: kind, type id, then for `STATIC` a name's index in `names`, for `INSTANCE` that and the receiver's type id. */
 	public final events:Array<Int> = [];
 
-	public final names:Array<String> = [];
+	public var names(default, null):Array<String> = [];
 
 	/** The record of a function that does nothing with closures, shared. */
 	@:processWide("an empty record, only ever read")
@@ -1515,7 +1515,16 @@ class IrClosureUses {
 		}
 		for (_ in 0...input.count())
 			uses.names.push(input.text());
-		return events.length == 0 ? NONE : uses;
+		return uses.sealed();
+	}
+
+	/** The record once read: `NONE` when it tells nothing, and with that one's empty names when it names nothing. */
+	function sealed():IrClosureUses {
+		if (events.length == 0)
+			return NONE;
+		if (names.length == 0)
+			names = NONE.names;
+		return this;
 	}
 
 	function event(kind:Int, type:Int):Void {
@@ -1593,6 +1602,6 @@ class IrClosureUses {
 				row = body.nextRow(row);
 			}
 		}
-		return uses.events.length == 0 ? NONE : uses;
+		return uses.sealed();
 	}
 }

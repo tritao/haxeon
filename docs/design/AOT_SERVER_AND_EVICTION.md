@@ -201,3 +201,68 @@ perf-guard: server live data is 13% below its baseline, and every allocation met
 
 What is left is mostly outside the stage memos: HashLink's linked section index (11.5 and 57.5 MB), object inputs (9.3 and 15.9), the
 parallel-safety closures (20.6 on the self-compile), syntax and declaration facts.
+
+## Wave 82 results: lists, syntax and facts in columns
+
+Measured 2026-12-28 against `cbb369452f`, with the programs above. No persisted format changed.
+
+- **Live data after a cold build is 13 to 14% lower**: 259.2 → 226.3 MB on the 1000 units, 937.9 → 802.8 on the self-compile. The 20%
+  aimed at was not reached.
+- **Resident memory fell with it**, by 26 to 33 MB on the 1000 units and 132 to 138 on the self-compile. The cold peak did not move.
+- **Edit latency on the 1000 units did not change** beyond the noise. **A signature edit of the self-compile is 2 to 5% slower** (2 to 3%
+  more processor time), which reading the packed forms costs.
+
+| released, in order | 1000 units, MB | self-compile, MB |
+|---|---|---|
+| **live after the cold build** | **259.2 → 226.3** | **937.9 → 802.8** |
+| compile result, typed program, source texts, session records | 3.6 → 8.1 | 13.0 → 16.1 |
+| **syntax trees, tokens, canonical declarations** | **21.0 → 10.6** | **40.8 → 23.0** |
+| generated IR and objects | 3.9 → 2.8 | 10.4 → 8.6 |
+| IR stage memos | 53.7 → 44.9 | 215.9 → 176.3 |
+| HashLink functions, assembler and sections | 7.6 → 6.9 | 52.9 → 42.2 |
+| function map, declaration facts and owners | 19.1 → 14.6 | 56.4 → 45.5 |
+| other query kinds | 36.3 → 33.8 | 130.4 → 121.4 |
+| session scope | 2.4 → 1.7 | 7.6 → 7.1 |
+| the rest of the session | 87.6 → 79.1 | 320.7 → 272.8 |
+| the process without a session | 24.0 → 23.8 | 89.8 → 89.8 |
+
+Each row is what its release freed, so data that several rows hold counts in the last of them to go. That is the likely reason the first
+row grew, where nothing was added; it was not traced.
+
+| MB | 1000 units, AOT | 1000 units, VM | self-compile, AOT | self-compile, VM |
+|---|---|---|---|---|
+| RSS after the cold build | 353 → 322 | 420 → 387 | 1131 → 996 | 1182 → 1046 |
+| RSS after body edits | 378 → 347 | 444 → 412 | 1193 → 1061 | 1242 → 1105 |
+| RSS after signature edits | 358 → 331 | 424 → 397 | 1166 → 1028 | 1220 → 1082 |
+| RSS after the idle pause | 377 → 349 | 442 → 416 | | |
+| cold peak | 550 → 552 | 626 → 607 | 2131 → 2129 | 2186 → 2170 |
+| allocated by a cold build | 1188 → 1185 | 1187 → 1184 | 5793 → 5822 | 5793 → 5801 |
+
+| median, ms (the baseline against itself) | 1000 units, AOT | 1000 units, VM | self-compile, AOT | self-compile, VM |
+|---|---|---|---|---|
+| body edit | 24.1 (25.4) → 26.4 | 29.8 (28.7) → 28.5 | 102 (110) → 108 | 142 (143) → 139 |
+| signature edit | 323 (330) → 321 | 387 (390) → 394 | 1681 (1665) → 1771 | 1842 (1817) → 1877 |
+
+Three servers side by side with their edits alternating, on a quiet machine: 40 body and 30 signature edits of the 1000 units, 12 and 8
+of the self-compile. Another pair of runs gave 25.4 → 24.9 and 296 → 305 (AOT), 26.6 → 28.1 and 385 → 384 (VM) on the 1000 units, and
+signature edits of 1593 → 1623 and 1845 → 1909 on the self-compile.
+
+What changed:
+
+- **The frontend build is let go after a build** (`CompilerSession.betweenBuilds`): a provider's closure kept it, 5.2 and 11.9 MB.
+- **Declaration facts are columns**, with names shared through one table (`DeclarationFacts`, `SharedNames`), and lists that hold nothing
+  are one shared empty list.
+- **Function lists share pages** (`IrFunctionList`): the stages' and walks' lists of the same functions differ in a few of them.
+- **Query columns choose a base and a width for each 32 entries** (`NarrowColumn`) where that takes under half of one width for all.
+- **A lowered function is one block of code and one of tables** (`HlFunction.packTables`): registers, debug assignments and locations.
+  What it asked of the symbol tables is one `Bytes` (`HlRequestList`).
+
+What each cost, and what paid for it: packed tables first made a VM signature edit 6% slower, until a build took columns and tables back
+at once and expanded a function's forms in one native call. Runs of 64 entries allocated more in an edit than the guard allows; runs of
+32 do not, for 2 MB more live data on the self-compile.
+
+perf-guard passes: server live data is 13% below its baseline, the ahead-of-time UI server's 10%, the language server's 7%. A signature edit
+allocates 2.9% more than its baseline, against 3% allowed, so the next change there has little room.
+
+What is left is a long tail, about 1% each. Tried and dropped: packing source texts (each edit compares every module's), an LZ4 dictionary
+across functions (needs a new native), and the use lists of the trimmed tables (their strings are held elsewhere too).

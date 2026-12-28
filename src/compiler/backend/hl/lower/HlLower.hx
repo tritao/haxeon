@@ -86,8 +86,8 @@ class HlLower {
 	static inline final PARALLEL_RELOCATABLE_MIN_FUNCTIONS = 512;
 	static inline final PARALLEL_RELOCATE_MIN_FUNCTIONS = 64;
 	static final SKIPPED_FUNCTION = HlFunction.ofBody(0, 0, [], HlBody.EMPTY, null, []);
-	static final SKIPPED_LOWERED = new compiler.backend.hl.incremental.HlLoweredFunction("", null, SKIPPED_FUNCTION, [],
-		[]);
+	static final SKIPPED_LOWERED = new compiler.backend.hl.incremental.HlLoweredFunction("", null, SKIPPED_FUNCTION,
+		compiler.backend.hl.incremental.HlRequestList.EMPTY);
 
 	final code:HlCode;
 	final symbols:HlSymbolTable;
@@ -1233,7 +1233,7 @@ class HlLower {
 						var keys = recordedKeys;
 						if (keys == null)
 							throw new InternalError("HashLink lowering: a function's requests were not recorded");
-						var made = new compiler.backend.hl.incremental.HlLoweredFunction(fn.name, fn, lowered,
+						var made = compiler.backend.hl.incremental.HlLoweredFunction.recorded(fn.name, fn, lowered,
 							keys, recordedAnswers);
 						view.endFunction();
 						recordedKeys = null;
@@ -1372,7 +1372,7 @@ class HlLower {
 						}
 						if (trustCache) {
 							var entry = new compiler.backend.hl.incremental.HlLoweredFunction(fn.name, null, lowered,
-								[], []);
+								compiler.backend.hl.incremental.HlRequestList.EMPTY);
 							code.functions.push(lowered);
 							entries.set(fn.name, entry);
 							relocated.push(entry);
@@ -1383,7 +1383,7 @@ class HlLower {
 							var keys = recordedKeys;
 							if (keys == null)
 								throw new InternalError("HashLink lowering: a function's requests were not recorded");
-							var entry = new compiler.backend.hl.incremental.HlLoweredFunction(fn.name, fn, lowered,
+							var entry = compiler.backend.hl.incremental.HlLoweredFunction.recorded(fn.name, fn, lowered,
 								keys,
 								recordedAnswers);
 							view.endFunction();
@@ -1503,9 +1503,11 @@ class HlLower {
 			}
 			for (pos in activePlan.dirtyPositions) {
 				var entry = relocated[pos];
-				for (key in entry.keys)
+				for (index in 0...entry.requests.length) {
+					var key = entry.requests.key(index);
 					if (requestKeys.table(key) == compiler.backend.hl.incremental.HlRequestKeys.FUNCTIONS)
 						ensureImportedType(current.answer(key));
+				}
 			}
 			var dirtyPaths = new SymbolMap<Bool>();
 			for (id in 0...activePlan.dirtySections.length)
@@ -1879,7 +1881,7 @@ class HlLower {
 						reqFloatStart[missIdx], reqStrStart[missIdx], reqTypeStart[missIdx], reqLayoutStart[missIdx],
 						hasSymLog, requestKeys, keys, ans);
 				}
-				var entry = new compiler.backend.hl.incremental.HlLoweredFunction(fn.name, fn, lowered, keys, ans);
+				var entry = compiler.backend.hl.incremental.HlLoweredFunction.recorded(fn.name, fn, lowered, keys, ans);
 				if (checkingLinks)
 					verifyAnswers(entry);
 				if (memos != null) {
@@ -1925,7 +1927,7 @@ class HlLower {
 	}
 
 	/**
-	 * Phase 3a helper for a cached relocatable hit at `position`: resolves `entry.keys` against `current` in
+	 * Phase 3a helper for a cached relocatable hit at `position`: resolves `entry.requests` against `current` in
 	 * deterministic program order. Commits `same && !checkingLinks` and `STAYS` hits immediately, defers `MOVES`
 	 * hits to Phase 3b (`pendingPositions`), and leaves `code.functions.length == position` on `STALE` so the caller
 	 * lowers `fn` at `position`.
@@ -2057,7 +2059,7 @@ class HlLower {
 			var keys = recordedKeys;
 			if (keys == null)
 				throw new InternalError("HashLink lowering: a function's requests were not recorded");
-			var entry = new compiler.backend.hl.incremental.HlLoweredFunction(fn.name, fn, lowered, keys,
+			var entry = compiler.backend.hl.incremental.HlLoweredFunction.recorded(fn.name, fn, lowered, keys,
 				recordedAnswers);
 			view.endFunction();
 			recordedKeys = null;
@@ -2102,7 +2104,7 @@ class HlLower {
 			var keys = recordedKeys;
 			if (keys == null)
 				throw new InternalError("HashLink lowering: a function's requests were not recorded");
-			var entry = new compiler.backend.hl.incremental.HlLoweredFunction(fn.name, fn, lowered, keys,
+			var entry = compiler.backend.hl.incremental.HlLoweredFunction.recorded(fn.name, fn, lowered, keys,
 				recordedAnswers);
 			view.endFunction();
 			recordedKeys = null;
@@ -2202,9 +2204,10 @@ class HlLower {
 		var names:Array<Null<String>> = [], left = 0;
 		function compare(was:compiler.backend.hl.incremental.HlLoweredFunction,
 				kept:Null<compiler.backend.hl.incremental.HlLoweredFunction>):Void {
-			if (kept != null && kept.keys == was.keys)
+			if (kept != null && kept.requests.isSame(was.requests))
 				return;
-			for (key in was.keys)
+			for (index in 0...was.requests.length) {
+				var key = was.requests.key(index);
 				if (requestKeys.table(key) == compiler.backend.hl.incremental.HlRequestKeys.GLOBALS
 					&& (key >= names.length || names[key] == null)) {
 					var name = switch requestKeys.request(key) {
@@ -2220,6 +2223,7 @@ class HlLower {
 						left++;
 					}
 				}
+			}
 		}
 		if (before == indices && changed != null)
 			for (position in changed)
@@ -2242,11 +2246,13 @@ class HlLower {
 		for (entry in lowered) {
 			if (left == 0)
 				return;
-			for (key in entry.keys)
+			for (index in 0...entry.requests.length) {
+				var key = entry.requests.key(index);
 				if (key < names.length && names[key] != null) {
 					names[key] = null;
 					left--;
 				}
+			}
 		}
 		var gone:Array<String> = [];
 		for (key in 0...names.length) {
@@ -2369,9 +2375,11 @@ class HlLower {
 			return false;
 		var asked = refreshed;
 		if (asked != null)
-			for (key in entry.keys)
+			for (index in 0...entry.requests.length) {
+				var key = entry.requests.key(index);
 				if (key < asked.length && asked[key])
 					return false;
+			}
 		return true;
 	}
 
@@ -2380,9 +2388,10 @@ class HlLower {
 		var current = answers;
 		if (current == null)
 			throw new InternalError("HashLink lowering: checking answers without them");
-		for (index in 0...entry.keys.length)
-			if (current.answer(entry.keys[index]) != entry.answers[index])
-				throw new InternalError('--check-reuse: ${entry.name} recorded request ${Std.string(requestKeys.request(entry.keys[index]))} with answer ${entry.answers[index]}, the tables answer ${current.answer(entry.keys[index])}');
+		var made = entry.requests, count = made.length;
+		for (index in 0...count)
+			if (current.answer(made.key(index)) != made.answer(index, count))
+				throw new InternalError('--check-reuse: ${entry.name} recorded request ${Std.string(requestKeys.request(made.key(index)))} with answer ${made.answer(index, count)}, the tables answer ${current.answer(made.key(index))}');
 	}
 
 	/**
@@ -2844,7 +2853,7 @@ class HlLower {
 				var keys = recordedKeys;
 				if (keys == null)
 					throw new InternalError("HashLink lowering: a function's requests were not recorded");
-				var fresh = new compiler.backend.hl.incremental.HlLoweredFunction(fn.name, fn, lowered, keys,
+				var fresh = compiler.backend.hl.incremental.HlLoweredFunction.recorded(fn.name, fn, lowered, keys,
 					recordedAnswers);
 				view.endFunction();
 				recordedKeys = null;

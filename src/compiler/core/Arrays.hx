@@ -13,6 +13,27 @@ class Arrays {
 		return result;
 	}
 
+	/**
+	 * `list` in an array with room for `roomFor` its length, for a list kept between builds: one that grew has room for up to half as
+	 * many entries again.
+	 */
+	public static function fitted<T>(list:Array<T>):Array<T> {
+		var count = list.length;
+		if (count == 0)
+			return [];
+		// A copy has room for exactly its length, so it is taken at the length to leave room for, any entry filling the rest.
+		var filler = list[0];
+		for (_ in count...roomFor(count))
+			list.push(filler);
+		var made = list.copy();
+		made.truncate(count);
+		return made;
+	}
+
+	/** How many entries `fitted` leaves room for in a list of `count`. */
+	public static inline function roomFor(count:Int):Int
+		return count + (count >> 5) + 8;
+
 	public static function bools(count:Int, value:Bool):Array<Bool> {
 		var result:Array<Bool> = [];
 		result.resize(count);

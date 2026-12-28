@@ -88,8 +88,11 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	/** Where the build under way notes what is compared here, set by the session (`IrStageMemos.startBuild`). */
 	public var visits:Null<IrStageVisits> = null;
 
-	var functions:Array<Null<IrFunction>> = [];
+	var functions = new IrFunctionList();
 	var summaries:Array<Null<S>> = [];
+
+	/** The entries `summaries` has room for since it was last held between builds (`Arrays.fitted`). */
+	var summariesRoom = 0;
 
 	/** Highest revision written into `changes`; when `<= verified`, `kept` skips scanning `reads`. */
 	var maxChangedRevision = 0;
@@ -266,11 +269,19 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	override function finishLoad():Void
 		settled = true;
 
+	/** Holds the pages of `functions` in common with the lists `pool` has seen (`IrFunctionList.share`). */
+	public function shareFunctions(pool:IrFunctionList.IrFunctionPagePool):Void
+		functions.share(pool);
+
 	override function releaseScratch():Void {
 		super.releaseScratch();
 		order.narrow();
 		readMarks.narrow();
 		reads.narrow();
+		if (summaries.length > summariesRoom) {
+			summariesRoom = compiler.core.Arrays.roomFor(summaries.length);
+			summaries = compiler.core.Arrays.fitted(summaries);
+		}
 		if (presenceMarks.length > 0)
 			presenceMarks = [];
 		presenceSparse = null;
@@ -280,8 +291,8 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 
 	override public function memoryUsage():compiler.query.QueryMemoryClass.QueryKindMemory {
 		var live = 0;
-		for (fn in functions)
-			if (fn != null)
+		for (key in 0...functions.length)
+			if (functions[key] != null)
 				live++;
 		var bytes = order.bytes() + changes.bytes() + reads.bytes() + readMarks.bytes() + (presenceReads.length
 			+ joinedReads.length + givenTypes.length) * 4 + (functions.length + summaries.length
@@ -1247,8 +1258,9 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		order = new NarrowColumn();
 		distinctKeys = false;
 		settledRun = 0;
-		functions = [];
+		functions = new IrFunctionList();
 		summaries = [];
+		summariesRoom = 0;
 		maxChangedRevision = 0;
 		readMarks = new NarrowColumn();
 		joinedReads.truncate(0);

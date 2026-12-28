@@ -28,9 +28,9 @@ class HlLink {
 	 * answered in `answers` and at least one relocatable index moved (`fillAnswered` can then run read-only in parallel).
 	 */
 	public static function resolve(lowered:HlLoweredFunction, answers:HlRequestAnswers):Int {
-		var keys = lowered.keys, recorded = lowered.answers, requests = answers.keys, moved = false;
-		for (index in 0...keys.length) {
-			var key = keys[index], answer = answers.answer(key), before = recorded[index];
+		var made = lowered.requests, count = made.length, requests = answers.keys, moved = false;
+		for (index in 0...count) {
+			var key = made.key(index), answer = answers.answer(key), before = made.answer(index, count);
 			if (answer != before) {
 				if (requests.table(key) == HlRequestKeys.CHECK || answer < 0 || before < 0)
 					return STALE;
@@ -45,10 +45,10 @@ class HlLink {
 	 * workers with thread-local `remap`); returns false when two requests that shared an index before now differ.
 	 */
 	public static function fillAnswered(lowered:HlLoweredFunction, answers:HlRequestAnswers, remap:HlRemap):Bool {
-		var keys = lowered.keys, recorded = lowered.answers, requests = answers.keys;
+		var made = lowered.requests, count = made.length, requests = answers.keys;
 		remap.start();
-		for (index in 0...keys.length) {
-			var key = keys[index], table = requests.table(key), before = recorded[index];
+		for (index in 0...count) {
+			var key = made.key(index), table = requests.table(key), before = made.answer(index, count);
 			if (table != HlRequestKeys.CHECK && before >= 0 && !remap.note(table, before, answers.answeredValue(key)))
 				return false;
 		}
@@ -70,10 +70,10 @@ class HlLink {
 	 * shared an index with another and now has its own.
 	 */
 	public static function fill(lowered:HlLoweredFunction, answers:HlRequestAnswers, remap:HlRemap):Null<String> {
-		var keys = lowered.keys, recorded = lowered.answers, requests = answers.keys;
+		var made = lowered.requests, count = made.length, requests = answers.keys;
 		remap.start();
-		for (index in 0...keys.length) {
-			var key = keys[index], table = requests.table(key), before = recorded[index];
+		for (index in 0...count) {
+			var key = made.key(index), table = requests.table(key), before = made.answer(index, count);
 			// A request answered with no entry (a field without narrow storage) names nothing the code uses.
 			if (table != HlRequestKeys.CHECK && before >= 0 && !remap.note(table, before, answers.answer(key)))
 				return describe(requests.request(key)) + ", which shared an index with another request";

@@ -15,6 +15,10 @@ import runtime.memory.RawPtr;
  * Narrow, an entry is 0 for the value 0 (no revision, no slot) and else the value's distance from `base`, which `narrow` puts below
  * the least value, as revisions and versions only grow. Only one thread at a time uses a column, as the kinds that hold them.
  *
+ * Neighbours mostly hold about the same value (what one build made has its revision, slots count up), so a column whose runs of 64
+ * entries fit fewer bytes each on its own is held so: each run has a base and a width of its own, and one whose entries are all the same
+ * has no bytes besides. A write that does not fit its run encodes that run again, at the end of the block.
+ *
  * On stock Haxe it is the array, never narrowed.
  */
 abstract NarrowColumn(NarrowColumnStorage) {
@@ -86,7 +90,7 @@ abstract NarrowColumn(NarrowColumnStorage) {
 	public inline function narrowTo(most:Int):Void
 		this.narrow(most);
 
-	/** Leaves a column every build adds to at 4 bytes an entry, with room for an eighth more: narrow, each would copy it to grow. */
+	/** `narrow` for a column every build adds to: with room for an eighth more, so that few builds copy it to grow. */
 	public inline function settle():Void
 		this.settle();
 
@@ -144,6 +148,23 @@ private class NarrowColumnStorage {
 	/** What a code other than 0 is added to; 0 for a width of 4, whose codes are the values. */
 	var base = 0;
 
+	/** Whether the entries are in runs (`RUN`), each with a head of its own at the start of `block`; `width` is 0 then. */
+	var inRuns = false;
+
+	/** In runs, the bytes of `block` used and those it has: a run encoded again goes to the end. */
+	var used = 0;
+
+	var size = 0;
+
+	static inline final RUN_SHIFT = 5;
+	static inline final RUN = 1 << RUN_SHIFT;
+
+	/** A run's head: its base, then where its codes start, in bytes, over the bytes each takes (0 when every entry is the base). */
+	static inline final HEAD_SHIFT = 3;
+
+	static inline final PLACE_SHIFT = 3;
+	static inline final PLACE_WIDTH = 7;
+
 	/** The length at which `narrow` last found that the values need 4 bytes each: it looks again once the column has grown. */
 	var wideAt = -1;
 
@@ -157,7 +178,21 @@ private class NarrowColumnStorage {
 	public function get(index:Int):Int {
 		if ((cast index:UInt32) >= (cast length:UInt32))
 			throw outside(index);
-		return valueAt(index);
+		return inRuns ? runValueAt(index) : valueAt(index);
+	}
+
+	inline function runValueAt(index:Int):Int {
+		var bytes:RawPtr<UInt8> = block,
+			heads:RawPtr<Int> = bytes.castTo(),
+			head = index >> RUN_SHIFT << 1,
+			from = heads.offset(head).load(),
+			place = heads.offset(head + 1).load(),
+			width = place & PLACE_WIDTH;
+		if (width == 0)
+			return from;
+		var entry:RawPtr<Int> = bytes.offset((place >> PLACE_SHIFT) + (index & RUN - 1) * width).castTo(),
+			code = entry.load() & (-1 >>> (32 - (width << 3)));
+		return code == 0 ? 0 : from + code;
 	}
 
 	/** One load whatever the width, as reads are most of what a build does with a column; `alloc` leaves the bytes past the last. */
@@ -210,6 +245,8 @@ private class NarrowColumnStorage {
 			length = index + 1;
 		} else if (index < 0)
 			throw outside(index);
+		if (inRuns && setInRun(index, value))
+			return;
 		if (width != 4) {
 			var code = value == 0 ? 0 : value - base;
 			// A distance that wrapped is out of range either way.
@@ -222,10 +259,147 @@ private class NarrowColumnStorage {
 		block.setInt(index, value);
 	}
 
+	/** Sets an entry of a column in runs; false when the column is wide now instead, as its runs would take as much. */
+	function setInRun(index:Int, value:Int):Bool {
+		var head = index >> RUN_SHIFT << 1,
+			from = block.getInt(head),
+			place = block.getInt(head + 1),
+			width = place & PLACE_WIDTH;
+		if (width == 0) {
+			if (value == from)
+				return true;
+		} else {
+			var code = value == 0 ? 0 : value - from;
+			if (width == 4 || value == 0 || code > 0 && code < (1 << (width << 3))) {
+				storeCode(block, (place >> PLACE_SHIFT) + (index & RUN - 1) * width, width, code);
+				return true;
+			}
+		}
+		// The run again, with the new value, and room above it for the revisions of the builds to come.
+		var first = index & ~(RUN - 1), least = value, most = value;
+		for (at in first...first + RUN) {
+			var held = at == index ? value : runValueAt(at);
+			if (held == 0)
+				continue;
+			if (least == 0 || held < least)
+				least = held;
+			if (most == 0 || held > most)
+				most = held;
+		}
+		// A run being appended to takes whole values: most of those to come would otherwise encode it again.
+		var made = index == length - 1 && width == 0 && from == 0 ? 4 : widthOf(least, most),
+			room = made << RUN_SHIFT,
+			// No wider than before it fits where it is: an entry is written once those from it on are all that is still to read.
+			again = made <= width;
+		if (!again && used + room + 4 > size) {
+			var larger = size + (size >> 1) + (RUN << 3);
+			if (larger > (capacity << 1) + capacity) {
+				widen();
+				return false;
+			}
+			var grown = AtomicSlab.alloc(larger), old = block;
+			grown.copyFrom(0, old, 0, used);
+			block = grown;
+			size = larger;
+			old.free();
+		}
+		var to = again ? place >> PLACE_SHIFT : used, base = made == 4 ? 0 : least - 1;
+		for (at in first...first + RUN) {
+			var held = at == index ? value : runValueAt(at);
+			storeCode(block, to + (at - first) * made, made, held == 0 ? 0 : held - base);
+		}
+		if (!again)
+			used += room;
+		block.setInt(head, base);
+		block.setInt(head + 1, to << PLACE_SHIFT | made);
+		return true;
+	}
+
+	/** The bytes a code takes in a run whose values other than 0 are from `least` to `most`, a quarter of a byte's codes left free. */
+	static function widthOf(least:Int, most:Int):Int {
+		var codes = most - least + 1;
+		return codes < 0 ? 4 : codes < BYTE_CODES - (BYTE_CODES >> 2) ? 1 : codes < HALF_CODES - (HALF_CODES >> 3) ? 2
+			: codes < MOST_CODES - (MOST_CODES >> 3) ? 3 : 4;
+	}
+
+	static inline function storeCode(block:AtomicSlab, at:Int, width:Int, code:Int):Void {
+		block.setByte(at, code & 0xFF);
+		if (width > 1)
+			block.setByte(at + 1, code >> 8 & 0xFF);
+		if (width > 2)
+			block.setByte(at + 2, code >> 16 & 0xFF);
+		if (width > 3)
+			block.setByte(at + 3, code >>> 24);
+	}
+
+	/**
+	 * Holds a wide column's `length` entries in runs when that takes under half of `plain` bytes: a column in runs costs more to
+	 * write. The entries of the last run past `length`, and of the runs `room` adds, read as 0.
+	 */
+	function toRuns(plain:Int, room:Int):Bool {
+		var wide = block,
+			runs = room + RUN - 1 >> RUN_SHIFT,
+			most = plain >> 1;
+		inline function held(index:Int):Int
+			return index < length ? wide.getInt(index) : 0;
+		// Twice over the runs: what they take, then their codes.
+		var made = AtomicSlab.nullSlab(), measured = 0;
+		for (pass in 0...2) {
+			var at = runs << HEAD_SHIFT;
+			for (run in 0...runs) {
+				var first = run << RUN_SHIFT, value = held(first), same = true, least = value, top = value;
+				if (first >= length)
+					value = 0;
+				else
+					for (index in first + 1...first + RUN) {
+						var other = held(index);
+						if (other != value)
+							same = false;
+						if (other != 0) {
+							if (least == 0 || other < least)
+								least = other;
+							if (top == 0 || other > top)
+								top = other;
+						}
+					}
+				var width = same ? 0 : widthOf(least, top);
+				if (pass == 1) {
+					var from = same ? value : width == 4 ? 0 : least - 1;
+					made.setInt(run << 1, from);
+					made.setInt((run << 1) + 1, at << PLACE_SHIFT | width);
+					if (width != 0)
+						for (index in first...first + RUN) {
+							var other = held(index);
+							storeCode(made, at + (index - first) * width, width, other == 0 ? 0 : other - from);
+						}
+				}
+				at += width << RUN_SHIFT;
+				if (at > most)
+					return false;
+			}
+			if (pass == 0) {
+				measured = at;
+				size = at + (at >> 4) + (RUN << 4) + 4;
+				made = AtomicSlab.alloc(size);
+			}
+		}
+		block = made;
+		used = measured;
+		inRuns = true;
+		width = 0;
+		capacity = runs << RUN_SHIFT;
+		wide.free();
+		return true;
+	}
+
 	/** Gives the column room for `required` entries. */
 	public function reserve(required:Int):Void {
 		if (required <= capacity)
 			return;
+		if (inRuns) {
+			widen(required);
+			return;
+		}
 		if (required < 4)
 			required = 4;
 		var grown = alloc(required, width), old = block;
@@ -242,16 +416,30 @@ private class NarrowColumnStorage {
 			throw outside(required);
 		if (required > length) {
 			reserve(required);
+			if (inRuns) {
+				// What a longer column held there is still in the runs.
+				var from = length;
+				length = required;
+				for (index in from...required)
+					if (runValueAt(index) != 0)
+						setSlow(index, 0);
+				return;
+			}
 			block.fillBytes(length * width, (required - length) * width, 0);
 		}
 		length = required;
 	}
 
-	function widen():Void {
-		var wide = alloc(capacity, 4), old = block;
+	/** Holds the values themselves, with room for `room` entries when that is more than there is. */
+	function widen(room:Int = 0):Void {
+		if (room < capacity)
+			room = capacity;
+		var wide = alloc(room, 4), old = block;
 		for (index in 0...length)
-			wide.setInt(index, valueAt(index));
+			wide.setInt(index, inRuns ? runValueAt(index) : valueAt(index));
 		block = wide;
+		capacity = room;
+		inRuns = false;
 		width = 4;
 		mask = -1;
 		base = 0;
@@ -287,8 +475,11 @@ private class NarrowColumnStorage {
 			return;
 		}
 		var narrower = codes < BYTE_CODES >> 1 ? 1 : codes < HALF_CODES - (HALF_CODES >> 3) ? 2 : 3,
-			room = length + (length >> 6) + 8,
-			made = alloc(room, narrower);
+			room = length + (length >> 6) + 8;
+		// A run with no entries yet is a head alone, so runs leave more room than a width does.
+		if (length >= RUN << 1 && toRuns(room * narrower, length + (length >> 3) + 8))
+			return;
+		var made = alloc(room, narrower);
 		width = narrower;
 		mask = (1 << narrower * 8) - 1;
 		base = from;
@@ -317,7 +508,7 @@ private class NarrowColumnStorage {
 	}
 
 	public function bytes():Int
-		return capacity * width;
+		return inRuns ? size : capacity * width;
 
 	function outside(index:Int):InternalError
 		return new InternalError('A column of $length entries has no entry $index');

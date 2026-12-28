@@ -214,6 +214,22 @@ class ParserScratch {
 class Parser {
 	static inline final MAX_RECOVERY_DIAGNOSTICS = 20;
 
+	// The empty lists of declarations that have none of something, most of them: a list in a declaration is never added to.
+	@:processWide("an empty list, only ever read")
+	static final NO_METADATA:Array<compiler.syntax.Ast.AstMetadata> = [];
+
+	@:processWide("an empty list, only ever read")
+	static final NO_NAMES:Array<String> = [];
+
+	@:processWide("an empty list, only ever read")
+	static final NO_CONSTRAINTS:Array<AstTypeConstraint> = [];
+
+	@:processWide("an empty list, only ever read")
+	static final NO_TYPES:Array<AstType> = [];
+
+	@:processWide("an empty list, only ever read")
+	static final NO_ARGUMENTS:Array<AstArgument> = [];
+
 	final tokens:TokenTable;
 	final embedded:Null<compiler.core.EmbeddedText>;
 	final bodyBuilder:AstBodyBuilder;
@@ -652,6 +668,8 @@ class Parser {
 	}
 
 	function parseMetadata():Array<compiler.syntax.Ast.AstMetadata> {
+		if (!check(TokenKind.At))
+			return NO_METADATA;
 		var result = [];
 		while (match(TokenKind.At)) {
 			var start = spanOf(previous());
@@ -878,9 +896,9 @@ class Parser {
 			nameSpan: nameSpan,
 			visibility: visibility,
 			isExtern: isExtern,
-			metadata: metadata == null ? [] : metadata,
+			metadata: metadata == null ? NO_METADATA : metadata,
 			typeParameters: typeParameters,
-			typeConstraints: typeConstraints,
+			typeConstraints: typeConstraints.length == 0 ? NO_CONSTRAINTS : typeConstraints,
 			conformances: conformances,
 			underlying: underlying,
 			fromTypes: fromTypes,
@@ -1068,7 +1086,7 @@ class Parser {
 			nameSpan: nameSpan,
 			metadata: metadata,
 			typeParameters: typeParameters,
-			typeConstraints: typeConstraints,
+			typeConstraints: typeConstraints.length == 0 ? NO_CONSTRAINTS : typeConstraints,
 			type: type,
 			visibility: visibility,
 			span: start.merge(end)
@@ -1228,7 +1246,7 @@ class Parser {
 			name: name,
 			nameSpan: nameSpan,
 			typeParameters: typeParameters,
-			typeConstraints: typeConstraints,
+			typeConstraints: typeConstraints.length == 0 ? NO_CONSTRAINTS : typeConstraints,
 			conformances: conformances,
 			methods: methods,
 			fields: fields,
@@ -1781,10 +1799,10 @@ class Parser {
 			isExtern: isExtern || hasMetadataNamed(metadata, "hlNative"),
 			isInline: isInline,
 			isAsync: isAsync ? true : null,
-			metadata: metadata == null ? [] : metadata,
+			metadata: metadata == null ? NO_METADATA : metadata,
 			typeParameters: typeParameters,
-			typeConstraints: typeConstraints,
-			arguments: arguments,
+			typeConstraints: typeConstraints.length == 0 ? NO_CONSTRAINTS : typeConstraints,
+			arguments: arguments.length == 0 ? NO_ARGUMENTS : arguments,
 			result: result,
 			body: body,
 			span: start.merge(end)
@@ -1831,9 +1849,9 @@ class Parser {
 	}
 
 	function parseTypeParameters(?constraints:Array<AstTypeConstraint>):Array<String> {
-		var result = [];
 		if (!match(TokenKind.Less))
-			return result;
+			return NO_NAMES;
+		var result = [];
 		do {
 			var parameter = consume(TokenKind.Identifier);
 			if (result.indexOf(textOf(parameter)) >= 0)
@@ -2013,11 +2031,11 @@ class Parser {
 			isAbstract: isAbstract ? true : null,
 			isFinal: isFinal ? true : null,
 			typeParameters: typeParameters,
-			typeConstraints: typeConstraints,
+			typeConstraints: typeConstraints.length == 0 ? NO_CONSTRAINTS : typeConstraints,
 			visibility: visibility,
 			metadata: metadata,
 			base: base,
-			interfaces: interfaces,
+			interfaces: interfaces.length == 0 ? NO_TYPES : interfaces,
 			fields: fields,
 			methods: methods,
 			span: start.merge(end)
@@ -2660,7 +2678,7 @@ class Parser {
 				isAsync: isAsync ? true : null,
 				metadata: methodMetadata,
 				typeParameters: typeParameters,
-				typeConstraints: typeConstraints,
+				typeConstraints: typeConstraints.length == 0 ? NO_CONSTRAINTS : typeConstraints,
 				arguments: arguments,
 				result: result,
 				body: body,
@@ -2673,7 +2691,7 @@ class Parser {
 			name: name,
 			nameSpan: nameSpan,
 			typeParameters: typeParameters,
-			typeConstraints: typeConstraints,
+			typeConstraints: typeConstraints.length == 0 ? NO_CONSTRAINTS : typeConstraints,
 			bases: bases,
 			documentationMetadata: metadata,
 			visibility: visibility,

@@ -770,18 +770,18 @@ class IrTagEscapeRecord {
 	@:processWide("an empty record, only ever read")
 	static final NONE = new IrTagEscapeRecord();
 
-	public final escaped:Array<Int> = [];
+	public var escaped(default, null):Array<Int> = [];
 
 	/** One per distinct call argument kept: the callee, with the argument's position and type id at twice its index in `arguments`. */
-	public final callees:Array<String> = [];
+	public var callees(default, null):Array<String> = [];
 
-	public final arguments:Array<Int> = [];
+	public var arguments(default, null):Array<Int> = [];
 
 	/** Pairs of a closure's type and its receiver's. */
-	public final closures:Array<Int> = [];
+	public var closures(default, null):Array<Int> = [];
 
 	/** The types the function's kind lets escape, as `IrClosedEnumTagAbi.choose` roots them. */
-	public final kindTypes:Array<Int> = [];
+	public var kindTypes(default, null):Array<Int> = [];
 
 	function new() {}
 
@@ -802,7 +802,24 @@ class IrTagEscapeRecord {
 				record = ofKind(record, [IrTypeIds.id(type)]);
 			default:
 		}
-		return record;
+		return record.sealed();
+	}
+
+	/** The record once read: `NONE` when nothing escapes, else with that one's empty lists in place of its own. */
+	function sealed():IrTagEscapeRecord {
+		if (inert(this))
+			return NONE;
+		if (escaped.length == 0)
+			escaped = NONE.escaped;
+		if (callees.length == 0) {
+			callees = NONE.callees;
+			arguments = NONE.arguments;
+		}
+		if (closures.length == 0)
+			closures = NONE.closures;
+		if (kindTypes.length == 0)
+			kindTypes = NONE.kindTypes;
+		return this;
 	}
 
 	static function ofKind(record:IrTagEscapeRecord, types:Array<Int>):IrTagEscapeRecord {
@@ -839,8 +856,7 @@ class IrTagEscapeRecord {
 		for (list in [record.closures, record.kindTypes])
 			for (id in IrSummaryItems.readTypeIds(table, input))
 				list.push(id);
-		return record.escaped.length + record.callees.length + record.closures.length
-			+ record.kindTypes.length == 0 ? NONE : record;
+		return record.sealed();
 	}
 
 	public static function same(left:IrTagEscapeRecord, right:IrTagEscapeRecord):Bool
@@ -971,6 +987,7 @@ class IrTagEscapeRecord {
 				row = body.nextRow(row);
 			}
 		}
+		// The function's kind may let more escape (`of`), so only a record of none is shared yet.
 		return record.escaped.length + record.callees.length + record.closures.length == 0
 			? NONE : record;
 	}

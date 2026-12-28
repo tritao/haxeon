@@ -90,6 +90,7 @@ class TestCatalog {
 		"TyperStateMain",
 		"WarmStageFactsMain",
 		"IrPackedBodyMain",
+		"RetainedColumnsMain",
 		"KeptTablesWarmMain",
 		"ManyValueArrayElementsMain",
 		"StructurePrinterWarmEditMain",

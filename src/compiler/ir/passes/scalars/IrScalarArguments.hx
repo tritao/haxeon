@@ -1204,7 +1204,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				row = body.nextRow(row);
 			}
 		}
-		return names;
+		return names.length == 0 ? IrScalarChoiceRead.NO_CLOSURES : names;
 	}
 
 	/** Whether `fn`'s result or an argument is a value: only such a function can be a candidate. */
@@ -2088,11 +2088,16 @@ class IrScalarChoiceRead {
 	/** The function itself when it may be a candidate: the choice reads all of it. */
 	public final whole:Null<IrFunction>;
 
+	@:processWide("an empty list, only ever read")
+	public static final NO_CLOSURES:haxe.ds.ReadOnlyArray<String> = [];
+
 	/** The functions it takes as closures. */
 	public final closures:haxe.ds.ReadOnlyArray<String>;
 
 	public function new(whole:Null<IrFunction>, closures:haxe.ds.ReadOnlyArray<String>) {
 		this.whole = whole;
+		if (closures.length == 0)
+			closures = NO_CLOSURES;
 		this.closures = closures;
 	}
 

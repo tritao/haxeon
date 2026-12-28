@@ -1,5 +1,6 @@
 package compiler.semantic;
 
+import compiler.query.NarrowColumn;
 import compiler.semantic.GenericSpecializationRegistry.GenericSpecializationRequest;
 
 /** What of a declaration, or of the program, a fact is (`DeclarationFacts`). */
@@ -207,7 +208,16 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	public static inline final ASPECT_COUNT = (FactAspect.Location:Int) + 1;
 
-	var ids:Array<Map<String, Int>> = [for (_ in 0...ASPECT_COUNT) []];
+	/**
+	 * The names facts have, each once and numbered: a declaration's facts of its several aspects share its name. By name, the fact of
+	 * it made last; by fact, its name and the fact of the same name made before it (0 for none, else its id plus 1).
+	 */
+	var nameNumbers:Map<String, Int> = [];
+
+	var texts:Array<String> = [];
+	var newest:Array<Int> = [];
+	var named = new NarrowColumn();
+	var older = new NarrowColumn();
 
 	/** Dense row index per `SymbolId` (`-1` if none), and flat `row * ASPECT_COUNT + aspect` fact-id cache (`-1` if unset). */
 	var symbolRows:Array<Int> = [];
@@ -219,17 +229,19 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	var memberRows:Array<Null<Map<String, Int>>> = [];
 	var memberRowCount = 0;
 
-	/** By aspect, owner and member, the ids `ids` gives `owner.member`: the lookups that name a member do not build its name. */
+	/** By aspect, owner and member, the ids of the facts of `owner.member`: the lookups that name a member do not build its name. */
 	var memberIds:Array<Map<String, Map<String, Int>>> = [for (_ in 0...ASPECT_COUNT) []];
 
-	var aspects:Array<Int> = [];
-	var names:Array<String> = [];
-	var printChangedAt:Array<Int> = [];
+	var aspects = new NarrowColumn();
+	var printChangedAt = new NarrowColumn();
 
-	var dependencies:Array<Null<Array<Int>>> = [];
+	/** By fact, the place of what it goes through in `throughs` plus 1, or 0 for the most that never went through any. */
+	var throughAt = new NarrowColumn();
+
+	var throughs:Array<Null<Array<Int>>> = [];
 
 	/** By fact, the revision its print or dependencies last changed at: what a store's next segment writes. */
-	var stateChangedAt:Array<Int> = [];
+	var stateChangedAt = new NarrowColumn();
 
 	/** By module, the prints its declarations last gave their facts (`DeclarationPrints`), a written kind of the same database. */
 	public final prints:compiler.semantic.DeclarationPrints.ModulePrintTables;
@@ -257,7 +269,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	/** A fact in a store: its aspect, then its name, which the facts of every aspect of one declaration share. */
 	function writeFact(id:Int, output:compiler.query.QueryStore.QueryStoreWriter):Void {
 		output.int(aspects[id]);
-		output.text(names[id]);
+		output.text(nameOf(id));
 	}
 
 	function readFact(input:compiler.query.QueryStore.QueryStoreReader):Int {
@@ -274,7 +286,11 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	public function clear():Void {
 		cancelPendingLoad();
 		storedKeys.forget();
-		ids = [for (_ in 0...ASPECT_COUNT) []];
+		nameNumbers = [];
+		texts = [];
+		newest = [];
+		named = new NarrowColumn();
+		older = new NarrowColumn();
 		symbolRows = [];
 		aspectRows = [];
 		symbolRowCount = 0;
@@ -282,11 +298,11 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		memberRows = [];
 		memberRowCount = 0;
 		memberIds = [for (_ in 0...ASPECT_COUNT) []];
-		aspects = [];
-		names = [];
-		printChangedAt = [];
-		dependencies = [];
-		stateChangedAt = [];
+		aspects = new NarrowColumn();
+		printChangedAt = new NarrowColumn();
+		throughAt = new NarrowColumn();
+		throughs = [];
+		stateChangedAt = new NarrowColumn();
 		prints.clear();
 		clearKeys();
 		// A point taken before is older than every change from here on, none of which is logged against it.
@@ -392,17 +408,61 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	}
 
 	function rawId(aspect:FactAspect, name:String):Int {
-		var table = ids[aspect], known = table.get(name);
-		if (known != null)
-			return known;
-		var made = names.length;
-		table.set(name, made);
+		var number = nameNumbers.get(name), made = aspects.length;
+		if (number == null) {
+			number = texts.length;
+			nameNumbers.set(name, number);
+			texts.push(name);
+			newest.push(-1);
+		} else {
+			var known = factOf(aspect, number);
+			if (known >= 0)
+				return known;
+		}
 		aspects.push(aspect);
-		names.push(name);
+		named.push(number);
+		older.push(newest[number] + 1);
+		newest[number] = made;
 		printChangedAt.push(0);
-		dependencies.push(null);
+		throughAt.push(0);
 		stateChangedAt.push(0);
 		return made;
+	}
+
+	/** The fact `aspect` of the name numbered `number`, or -1. */
+	function factOf(aspect:FactAspect, number:Int):Int {
+		var id = newest[number];
+		while (id >= 0 && aspects[id] != (aspect:Int))
+			id = older[id] - 1;
+		return id;
+	}
+
+	/** The fact `aspect` of `name`, or -1, without loading what the store holds. */
+	function known(aspect:FactAspect, name:String):Int {
+		var number = nameNumbers.get(name);
+		return number == null ? -1 : factOf(aspect, number);
+	}
+
+	inline function nameOf(id:Int):String
+		return texts[named[id]];
+
+	inline function throughOf(id:Int):Null<Array<Int>> {
+		var at = throughAt[id];
+		return at == 0 ? null : throughs[at - 1];
+	}
+
+	function goThrough(id:Int, through:Null<Array<Int>>):Void {
+		var at = throughAt[id];
+		if (at > 0)
+			throughs[at - 1] = through;
+		else if (through != null)
+			throughAt[id] = throughs.push(through);
+	}
+
+	override function releaseScratch():Void {
+		super.releaseScratch();
+		for (column in [named, older, aspects, throughAt, printChangedAt, stateChangedAt])
+			column.narrow();
 	}
 
 	/** The fact `aspect` of `owner.member`, as `id` gives it, with the name built only the first time the member is named. */
@@ -476,7 +536,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	/** How many facts have been interned so far (strictly read-only after `ensureLoaded`). */
 	public inline function factCount():Int
-		return names.length;
+		return aspects.length;
 
 	/**
 	 * Probe only the split member index. Facts interned by full name or loaded from the store
@@ -490,8 +550,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	/** The fact `aspect` of `name`, or -1 when nothing named it yet: nothing read it, so nothing needs to see it change. */
 	public function existing(aspect:FactAspect, name:String):Int {
 		ensureLoaded();
-		var known = ids[aspect].get(name);
-		return known == null ? -1 : known;
+		return known(aspect, name);
 	}
 
 	public inline function aspect(id:Int):FactAspect {
@@ -501,7 +560,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	public inline function name(id:Int):String {
 		ensureLoaded();
-		return names[id];
+		return nameOf(id);
 	}
 
 	public inline function changedRevision(id:Int):Int {
@@ -514,7 +573,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		placed(id);
 		var aspect:FactAspect = cast aspects[id];
 		if (declares(aspect))
-			declarationChanged(aspect, names[id]);
+			declarationChanged(aspect, nameOf(id));
 	}
 
 	/** Whether fact `id`'s print changed after revision `since`. */
@@ -604,8 +663,8 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			var id = found[index];
 			if (aspects[id] != (FactAspect.Shape:Int))
 				continue;
-			var kind = ids[FactAspect.TypeKind].get(names[id]);
-			if (kind != null && !seen.exists(kind)) {
+			var kind = factOf(FactAspect.TypeKind, named[id]);
+			if (kind >= 0 && !seen.exists(kind)) {
 				seen.set(kind, true);
 				found.push(kind);
 			}
@@ -614,11 +673,11 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			return found;
 		// Propagate through shapes, signatures, members and kinds via a reverse-dependency BFS instead of repeated full scans.
 		var reverse:Array<Null<Array<Int>>> = [];
-		reverse.resize(dependencies.length);
-		for (id in 0...dependencies.length) {
+		reverse.resize(throughAt.length);
+		for (id in 0...throughAt.length) {
 			if (aspects[id] == (FactAspect.Unit:Int))
 				continue;
-			var targets = dependencies[id];
+			var targets = throughOf(id);
 			if (targets == null)
 				continue;
 			for (target in targets) {
@@ -662,9 +721,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 */
 	public function setDependencies(id:Int, through:Null<Array<Int>>):Void {
 		ensureLoaded();
-		if (!sameIds(dependencies[id], through))
+		if (!sameIds(throughOf(id), through))
 			stateChangedAt[id] = revision;
-		dependencies[id] = through;
+		goThrough(id, through);
 	}
 
 	static function sameIds(left:Null<Array<Int>>, right:Null<Array<Int>>):Bool {
@@ -681,7 +740,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	/** The facts fact `id` goes through, as `setDependencies` gave them; null for none. */
 	public inline function dependenciesOf(id:Int):Null<Array<Int>> {
 		ensureLoaded();
-		return dependencies[id];
+		return throughOf(id);
 	}
 
 	/** A whole member list already covers each field lookup, including misses. A restarted
@@ -703,9 +762,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		for (index in 0...reads.length) {
 			var id = reads[index];
 			if (aspects[id] == (FactAspect.ClassField:Int)) {
-				var name = names[id], owner = name.substr(0, name.lastIndexOf("."));
-				var all = ids[FactAspect.Members].get(owner);
-				if (all != null && reads.contains(all)) {
+				var name = nameOf(id), owner = name.substr(0, name.lastIndexOf("."));
+				var all = known(FactAspect.Members, owner);
+				if (all >= 0 && reads.contains(all)) {
 					if (kept == null)
 						kept = reads.slice(0, index);
 					continue;
@@ -748,7 +807,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		ensureLoaded();
 		for (id in resultReaders.keys()) {
 			var record = unitRecord(id);
-			if (record != null && gone(record.module, names[id])) {
+			if (record != null && gone(record.module, nameOf(id))) {
 				// The module's old code cannot be restored. Keep only the producer inputs and reads
 				// for this check, even if the missing unit is removed before we visit its readers.
 				if (record.request != null && printChangedAt[id] <= record.revision)
@@ -794,7 +853,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		return aspects[key] == (FactAspect.Unit:Int);
 
 	override function keyLimit():Int
-		return names.length;
+		return aspects.length;
 
 	/**
 	 * The units that may have read a fact that changed after point `since` (`changePoint`), themselves or through what they read (a
@@ -835,7 +894,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 * reader of a unit always reads the declaration it is typed from too, whose own facts change when it is edited or removed.
 	 */
 	override function readsOf(key:Int):Null<Array<Int>>
-		return aspects[key] != (FactAspect.Unit:Int) ? dependencies[key] : super.readsOf(key);
+		return aspects[key] != (FactAspect.Unit:Int) ? throughOf(key) : super.readsOf(key);
 
 	/**
 	 * A fact of `record` that changed after it was typed, for the invalidation report: one that changed itself when there is one,
@@ -876,7 +935,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		if (seen.exists(id))
 			return true;
 		seen.set(id, true);
-		var name = names[id], lost = missing.get(id), record = lost?.record ?? unitRecord(id);
+		var name = nameOf(id), lost = missing.get(id), record = lost?.record ?? unitRecord(id);
 		if (record == null || (lost?.changedAt ?? printChangedAt[id]) > since)
 			return false;
 		var implementation = -1;
@@ -939,7 +998,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	function writeSelected(output:compiler.query.QueryStore.QueryStoreWriter, include:(String) -> Bool,
 			leftOut:Map<String, Bool>, purity:StoredPurity):Void {
-		var records = storedSince(0), seen = haxe.io.Bytes.alloc(names.length), pending:Array<Int> = [];
+		var records = storedSince(0), seen = haxe.io.Bytes.alloc(aspects.length), pending:Array<Int> = [];
 		var declared:Map<String, Bool> = [];
 		function visit(id:Int):Void {
 			if (seen.get(id) == 0) {
@@ -949,9 +1008,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		}
 		for (id in records) {
 			var record = unitRecord(id);
-			if (record != null && include(record.module) && !leftOut.exists(names[id])) {
+			if (record != null && include(record.module) && !leftOut.exists(nameOf(id))) {
 				visit(id);
-				var name = names[id], dot = name.lastIndexOf(".");
+				var name = nameOf(id), dot = name.lastIndexOf(".");
 				if (dot > 0)
 					declared.set(name.substr(0, dot), true);
 			}
@@ -985,10 +1044,10 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		// another module's go through is in that module's unit, or found again with its prints. An implicit constructor has no print:
 		// the class does, or a unit of it is saved.
 		var ahead:Array<Int> = [];
-		prints.visitKeys(include, id -> if (aspects[id] == (FactAspect.Shape:Int)) declared.set(names[id], true));
-		for (id in 0...dependencies.length)
-			if (dependencies[id] != null) {
-				var name = names[id], dot = name.lastIndexOf(".");
+		prints.visitKeys(include, id -> if (aspects[id] == (FactAspect.Shape:Int)) declared.set(nameOf(id), true));
+		for (id in 0...throughAt.length)
+			if (throughOf(id) != null) {
+				var name = nameOf(id), dot = name.lastIndexOf(".");
 				if (seen.get(id) != 0 || declared.exists(name) || (dot > 0 && declared.exists(name.substr(0, dot)))) {
 					retain(id);
 					ahead.push(id);
@@ -996,7 +1055,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			}
 		var led = 0;
 		while (led < ahead.length) {
-			var through = dependencies[ahead[led++]];
+			var through = throughOf(ahead[led++]);
 			if (through != null)
 				for (target in through)
 					if (seen.get(target) == 0) {
@@ -1007,10 +1066,10 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		// Each key packs the original 24-bit query slot and the eight-bit aspect.
 		output.int(compiler.query.QueryStoreFormat.QueryStoreFormat.KEYS_LISTED);
 		output.int(keyCount);
-		for (id in 0...names.length)
+		for (id in 0...aspects.length)
 			if (seen.get(id) != 0) {
 				output.int((id << 8) | aspects[id]);
-				output.text(names[id]);
+				output.text(nameOf(id));
 			}
 		writeMemos(output, 0, kept, seen);
 	}
@@ -1026,15 +1085,15 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		if (identity == null)
 			return;
 		final resolvedIdentity = identity;
-		if (since == 0 || !storedKeys.writeChanges(output, names.length, id -> {
+		if (since == 0 || !storedKeys.writeChanges(output, aspects.length, id -> {
 			output.flag(true);
 			resolvedIdentity.write(id, output);
 		})) {
 			output.int(compiler.query.QueryStoreFormat.QueryStoreFormat.KEYS_DENSE);
-			output.int(names.length);
-			for (id in 0...names.length)
+			output.int(aspects.length);
+			for (id in 0...aspects.length)
 				resolvedIdentity.write(id, output);
-			storedKeys.wrote(names.length);
+			storedKeys.wrote(aspects.length);
 		}
 		writeMemos(output, since, storedSince(since), null);
 	}
@@ -1044,9 +1103,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		// Only retained readers can observe historical change stamps. Keep the dependency edges of every selected fact
 		// alongside the restored prints, even for declarations first read after the restart.
 		var written = [
-			for (id in 0...names.length)
+			for (id in 0...aspects.length)
 				if (stateChangedAt[id] > since
-				&& (selected == null || selected.get(id) == 1 || (selected.get(id) != 0 && dependencies[id] != null)))
+				&& (selected == null || selected.get(id) == 1 || (selected.get(id) != 0 && throughOf(id) != null)))
 				id
 		];
 		output.int(written.length);
@@ -1054,7 +1113,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			output.int(id);
 			output.int(printChangedAt[id]);
 			output.int(stateChangedAt[id]);
-			var through = dependencies[id];
+			var through = throughOf(id);
 			output.int(through == null ? -1 : through.length);
 			if (through != null)
 				output.ints(through, 0, through.length);
@@ -1136,11 +1195,12 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			return;
 		}
 		// The first segment establishes the fact IDs. Later segments reuse most of them.
-		if (names.length == 0) {
+		if (aspects.length == 0) {
 			aspects.reserve(count);
-			names.reserve(count);
+			named.reserve(count);
+			older.reserve(count);
 			printChangedAt.reserve(count);
-			dependencies.reserve(count);
+			throughAt.reserve(count);
 			stateChangedAt.reserve(count);
 		}
 		var result:Array<Int> = [];
@@ -1188,7 +1248,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			printChangedAt[id] = input.int();
 			stateChangedAt[id] = input.int();
 			var count = input.int();
-			dependencies[id] = count < 0 ? null : [for (_ in 0...count) loadedFact(input.int())];
+			goThrough(id, count < 0 ? null : [for (_ in 0...count) loadedFact(input.int())]);
 		}
 		var types = new compiler.types.CompilerTypeCodec.CompilerTypeReader(input);
 		// A record one of whose reads this process does not have cannot say when the unit changes: the unit is typed again.
@@ -1220,7 +1280,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			var flags = input.scalar(), standalone = (flags & STANDALONE) != 0;
 			if ((flags & ~(STANDALONE | HAS_REQUEST)) != 0)
 				throw new compiler.core.InternalError("invalid unit flags in query store");
-			var request = (flags & HAS_REQUEST) == 0 ? null : SpecializationRequestCodec.read(input, types, names[id]);
+			var request = (flags & HAS_REQUEST) == 0 ? null : SpecializationRequestCodec.read(input, types, nameOf(id));
 			if (!known) {
 				dropLoadedRecord(id);
 				continue;
@@ -1242,7 +1302,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	override function finishLoad():Void {
 		super.finishLoad();
-		storedKeys.follow(loadedIds, names.length, id -> aspects[id] >= 0);
+		storedKeys.follow(loadedIds, aspects.length, id -> aspects[id] >= 0);
 	}
 
 	override function endSegment():Void {
@@ -1261,7 +1321,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 					if (compiler.query.QueryKind.QueryRead.kind(fact) == index) {
 						var key = compiler.query.QueryKind.QueryRead.key(fact);
 						if (aspects[key] == (aspect:Int))
-							read.set(names[key], true);
+							read.set(nameOf(key), true);
 					}
 		}
 		return read;
@@ -1270,13 +1330,14 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	/** Calls `each` with every fact of `aspect` named so far. */
 	public function forEach(aspect:FactAspect, each:(id:Int, name:String) -> Void):Void {
 		ensureLoaded();
-		for (name => id in ids[aspect])
-			each(id, name);
+		for (id in 0...aspects.length)
+			if (aspects[id] == (aspect:Int))
+				each(id, nameOf(id));
 	}
 
 	/** How many facts the table holds. */
 	public function size():Int {
 		ensureLoaded();
-		return names.length;
+		return aspects.length;
 	}
 }

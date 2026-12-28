@@ -11,7 +11,7 @@ import compiler.ir.Ir;
 
 /**
  * The functions of a sectioned build (`HlCode.relocations`), each kept as the build that lowered it made it: its code names
- * entries by the indices that build's tables gave its requests (`HlLoweredFunction.answers`), and this says where this build's
+ * entries by the indices that build's tables gave its requests (`HlLoweredFunction.requests`), and this says where this build's
  * tables hold them. So a function whose IR and outside facts are the same stays the same object from build to build, however the
  * tables number now, and a section whose functions and entries read the same is kept (`HlSectionWriter`).
  */

@@ -117,16 +117,18 @@ class AstFunctions {
 		eachDeclaredBody(functions, classes, interfaces, enums, abstracts, body -> body.release());
 
 	/** Holds packed the bodies of every function `program` declares (`AstBody.pack`); returns the bytes that freed. */
-	public static function packBodies(program:AstProgram, scratch:portable.Lz4Scratch):Int
+	public static function packBodies(program:AstProgram, scratch:portable.Lz4Scratch,
+			names:compiler.core.SharedNames):Int
 		return packDeclared(program.functions, program.classes, program.interfaces, program.enums, program.abstracts,
-			scratch);
+			scratch, names);
 
 	/** Holds packed the bodies of the given functions and of the given declarations' methods; returns the bytes that freed. */
 	public static function packDeclared(functions:Array<AstFunction>, classes:Array<AstClass>,
 			interfaces:Array<AstInterface>, enums:Array<AstEnum>, abstracts:Array<AstAbstract>,
-			scratch:portable.Lz4Scratch):Int {
+			scratch:portable.Lz4Scratch,
+			names:compiler.core.SharedNames):Int {
 		var freed = 0;
-		eachDeclaredBody(functions, classes, interfaces, enums, abstracts, body -> freed += body.pack(scratch));
+		eachDeclaredBody(functions, classes, interfaces, enums, abstracts, body -> freed += body.pack(scratch, names));
 		return freed;
 	}
 

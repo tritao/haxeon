@@ -372,7 +372,7 @@ class IrFieldStores {
 			if (input.flag())
 				init.setCalled(input.text());
 			init.contained = input.flag();
-			stores.inits = append(stores.inits, init);
+			stores.inits = append(stores.inits, init.sealed());
 		}
 		stores.closures = readTexts(null, input);
 		for (_ in 0...input.count()) {
@@ -500,9 +500,9 @@ class IrObjectInit {
 	 * the next escape; each with the key of the field whose value it copies in `sources`, the argument it stores (`argument`), or
 	 * `FRESH`.
 	 */
-	public final names:Array<String> = [];
+	public var names(default, null):Array<String> = [];
 
-	public final sources:Array<Int> = [];
+	public var sources(default, null):Array<Int> = [];
 
 	/** Where the fields set after the constructor call start in `names`. */
 	public var after = -1;
@@ -520,6 +520,21 @@ class IrObjectInit {
 		this.type = type;
 		this.typeId = SymbolTable.intern(type);
 		this.constructor = constructor;
+	}
+
+	@:processWide("an empty list, only ever read")
+	static final NO_NAMES:Array<String> = [];
+
+	@:processWide("an empty list, only ever read")
+	static final NO_SOURCES:Array<Int> = [];
+
+	/** Holds shared empty lists in place of its own: nothing is added to a record once it is read. */
+	public function sealed():IrObjectInit {
+		if (names.length == 0) {
+			names = NO_NAMES;
+			sources = NO_SOURCES;
+		}
+		return this;
 	}
 
 	/** Sets `called` and its interned `calledId`. */
@@ -2139,8 +2154,9 @@ class IrNonNullFields {
 						object = objectsById.get(!outId.isNone() ? outId : sym.symbolId());
 					if (object != null && !object.isValue)
 						made.inits = IrFieldStores.append(made.inits,
-							tries ? new IrObjectInit(type, false) : initOf(body, block, row,
-							outVal, type, false, receiver, keys, hasFlowFresh ? scratch.flowFreshRows : null));
+							(tries ? new IrObjectInit(type, false) : initOf(body, block, row,
+							outVal, type, false, receiver, keys,
+							hasFlowFresh ? scratch.flowFreshRows : null)).sealed());
 				case IrOpcode.Return if (checkReturns && !made.returnNullable && body.operandCount(row) > 0):
 					recordReturn(body, body.operand(row, 0), receiver, keys, flow, made);
 				default:
@@ -2162,9 +2178,9 @@ class IrNonNullFields {
 		}
 		if (receiverClass != null && receiver.exists() && body.name == receiverClass + ".new")
 			made.inits = IrFieldStores.append(made.inits,
-				body.blockCount() > 1 ? constructorInitOf(body, receiver, receiverClass, keys, graph,
+				(body.blockCount() > 1 ? constructorInitOf(body, receiver, receiverClass, keys, graph,
 				hasFlowFresh ? scratch.flowFreshRows : null) : initOf(body, 0, -1, receiver, receiverClass, true,
-				receiver, keys, hasFlowFresh ? scratch.flowFreshRows : null));
+				receiver, keys, hasFlowFresh ? scratch.flowFreshRows : null)).sealed());
 		return made.settled();
 	}
 

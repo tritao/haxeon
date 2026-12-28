@@ -524,25 +524,16 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		length = words;
 	}
 
-	/** Copies the first `size` bytes of `block` to `target` from byte `at`. */
-	static inline function copyOut(block:IrBodyBlock, target:haxe.io.Bytes, at:Int, size:Int):Void
-		block.copyToBytes(target, at, 0, size);
-
 	/** `bytes` read and written as a block (`load`, `store`), for as long as they are. */
 	static inline function blockOf(bytes:haxe.io.Bytes):IrBodyBlock {
 		var data:runtime.memory.RawPtr<UInt8> = cast bytes.getData();
 		return data;
 	}
 
-	/** Fills the first `size` bytes of `block` with what `stored` holds: its bytes, or with `compressed` its zigzag-transposed LZ4 block. */
-	static inline function copyIn(block:IrBodyBlock, stored:haxe.io.Bytes, compressed:Bool, size:Int):Void
-		if (compressed)
-			portable.Lz4.decompressTranspose4To(stored, 0, stored.length, cast block.asBytes(), 0, size >> 2, true);
-		else
-			block.copyFrom(0, blockOf(stored), 0, size);
 	#else
 	inline function currentBlock():IrBodyBlock
 		return base;
+
 	static inline function allocateBlock(words:Int):IrBodyBlock
 		return haxe.io.Bytes.alloc(words << 2);
 
@@ -582,15 +573,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		length = words;
 	}
 
-	static inline function copyOut(block:IrBodyBlock, target:haxe.io.Bytes, at:Int, size:Int):Void
-		target.blit(at, block, 0, size);
-
 	static inline function blockOf(bytes:haxe.io.Bytes):IrBodyBlock
 		return bytes;
-
-	static inline function copyIn(block:IrBodyBlock, stored:haxe.io.Bytes, compressed:Bool, size:Int):Void
-		block.blit(0, compressed ? portable.Lz4.decompressTranspose4(stored, 0, stored.length, 0, size >> 2, true)
-			: stored, 0, size);
 	#end
 
 	/**

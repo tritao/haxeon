@@ -18,25 +18,25 @@ class HlLoweredFunction {
 	/** The code, with the indices of the build that lowered it. */
 	public final fn:HlFunction;
 
-	/** The distinct requests lowering made, by number (`HlRequestKeys`), in the order it first made them. */
-	public final keys:ReadOnlyArray<Int>;
+	/** The distinct requests lowering made, in the order it first made them, with the answer each got: the index `fn` uses for it. */
+	public final requests:HlRequestList;
 
-	/** The answer each of `keys` got, which is the index `fn` uses for it. */
-	public final answers:ReadOnlyArray<Int>;
-
-	public function new(name:String, source:Null<IrFunction>, fn:HlFunction, keys:ReadOnlyArray<Int>,
-			answers:ReadOnlyArray<Int>) {
+	public function new(name:String, source:Null<IrFunction>, fn:HlFunction, requests:HlRequestList) {
 		this.name = name;
 		this.source = source;
 		this.fn = fn;
-		this.keys = keys;
-		this.answers = answers;
+		this.requests = requests;
 	}
+
+	/** A function whose lowering made the requests numbered `keys` and got `answers` for them. */
+	public static function recorded(name:String, source:Null<IrFunction>, fn:HlFunction, keys:ReadOnlyArray<Int>,
+			answers:ReadOnlyArray<Int>):HlLoweredFunction
+		return new HlLoweredFunction(name, source, fn, HlRequestList.of(keys, answers));
 
 	/** The same lowering, for an IR function that compares equal to its source (so the next comparison is by identity). */
 	public function from(equalSource:IrFunction):HlLoweredFunction
-		return new HlLoweredFunction(name, equalSource, fn, keys, answers);
+		return new HlLoweredFunction(name, equalSource, fn, requests);
 
 	public function renamed(next:String):HlLoweredFunction
-		return new HlLoweredFunction(next, source, fn, keys, answers);
+		return new HlLoweredFunction(next, source, fn, requests);
 }

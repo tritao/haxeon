@@ -36,7 +36,7 @@ class LiveKeptCheckMain {
 		var wrong = new HlFunction(entry.fn.type, entry.fn.functionIndex, entry.fn.registers, opcodes,
 			entry.fn.debugLocations, entry.fn.debugAssignments);
 		var name = Frontend.functionName("value");
-		cache.entries.set(name, new HlLoweredFunction(name, entry.source, wrong, [], []));
+		cache.entries.set(name, HlLoweredFunction.recorded(name, entry.source, wrong, [], []));
 		var message:Null<String> = null;
 		try
 			HlLower.lowerStableMeasured(program, symbols, layout, [], null, 0, true, cache, false, true,

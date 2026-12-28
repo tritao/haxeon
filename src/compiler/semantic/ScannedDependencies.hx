@@ -65,7 +65,10 @@ class StoredReferences {
 	public static final EMPTY = new StoredReferences(EMPTY_VALUES, 0, 0);
 
 	/** The names, then the types, then the methods, each part in its map's order. */
-	final values:haxe.ds.ReadOnlyArray<String>;
+	var values:haxe.ds.ReadOnlyArray<String>;
+
+	/** Whether `values` are the session's shared strings (`shareNames`). */
+	var shared = false;
 
 	final typesStart:Int;
 	final methodsStart:Int;
@@ -95,6 +98,14 @@ class StoredReferences {
 		for (method in references.methods.keys())
 			values.push(method);
 		return new StoredReferences(values, typesStart, methodsStart, scannedAt);
+	}
+
+	/** Holds `names`' strings in place of the scan's own. */
+	public function shareNames(names:compiler.core.SharedNames):Void {
+		if (shared || values.length == 0)
+			return;
+		values = names.list(values);
+		shared = true;
 	}
 
 	/** Whether `other` names what these do, in whatever order. */

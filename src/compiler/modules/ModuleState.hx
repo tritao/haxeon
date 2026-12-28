@@ -200,11 +200,16 @@ class ModuleState {
 	 * Holds packed the bodies this module's parses own (`AstBody.pack`), those `releaseBodies` would release: for the session
 	 * between builds, when no thread reads them. Returns the bytes that freed.
 	 */
-	public function packBodies(scratch:portable.Lz4Scratch):Int {
+	public function packBodies(scratch:portable.Lz4Scratch,
+			names:compiler.core.SharedNames):Int {
 		var freed = 0;
 		for (program in [ast, recoveredAst, lastGoodAst])
 			if (program != null)
-				freed += AstFunctions.packBodies(program, scratch);
+				freed += AstFunctions.packBodies(program, scratch, names);
+		var record = sessionRecord;
+		if (record != null)
+			for (references in record.bodyReferences)
+				references.shareNames(names);
 		return freed;
 	}
 

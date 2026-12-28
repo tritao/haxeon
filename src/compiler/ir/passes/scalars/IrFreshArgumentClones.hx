@@ -533,7 +533,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		if (last.length != now.length)
 			return false;
 		for (index in 0...now.length) {
-			var before = last[index], after = now[index];
+			var before = last.at(index), after = now[index];
 			if (before != after
 				&& (before.name != after.name || !IrParameterReads.same(readsOf(before), readsOf(after))))
 				return false;

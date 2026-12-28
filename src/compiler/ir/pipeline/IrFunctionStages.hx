@@ -7,6 +7,7 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrSymbol;
 import compiler.ir.pipeline.IrFunctionPass.IrStageRun;
 import compiler.ir.reuse.IrFactReader;
+import compiler.ir.reuse.IrFunctionList;
 import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrStageMemos.IrStageQueries;
@@ -86,23 +87,39 @@ class IrStageChanges {
 	 * `ProgramChange` propagation for every downstream IR stage and backend consumer.
 	 */
 	public function diffOutputs(producer:Int, previous:Int, prevOut:Array<IrFunction>, curOut:Array<IrFunction>,
-			fallbackPrefix:Int):Void {
+			fallbackPrefix:Int):Void
+		diff(producer, previous, prevOut.length, index -> prevOut[index], from -> {
+			var index = from, count = curOut.length;
+			while (index < count && curOut[index] == prevOut[index])
+				index++;
+			index < count ? index : -1;
+		}, curOut, fallbackPrefix);
+
+	/** `diffOutputs`, against a list a stage kept (`IrStageRunState`). */
+	public function diffOutputList(producer:Int, previous:Int, prevOut:IrFunctionList, curOut:Array<IrFunction>,
+			fallbackPrefix:Int):Void
+		diff(producer, previous, prevOut.length, index -> prevOut.at(index),
+			from -> prevOut.nextDifference(curOut, from),
+			curOut, fallbackPrefix);
+
+	/** `differs` gives the first place from one on where the two outputs, of one length, differ, or -1. */
+	function diff(producer:Int, previous:Int, prevLen:Int, prevAt:(Int) -> IrFunction, differs:(Int) -> Int,
+			curOut:Array<IrFunction>, fallbackPrefix:Int):Void {
 		if (previous == 0) {
 			produced(producer, 0, null, fallbackPrefix);
 			return;
 		}
-		var curLen = curOut.length, prevLen = prevOut.length;
+		var curLen = curOut.length;
 		if (curLen == prevLen) {
 			var sameKeys = true, dirty:Array<Int> = [];
-			for (i in 0...curLen) {
-				var cur = curOut[i], prev = prevOut[i];
-				if (cur != prev) {
-					if (cur.symbol.functionKey() != prev.symbol.functionKey()) {
-						sameKeys = false;
-						break;
-					}
-					dirty.push(i);
+			var i = differs(0);
+			while (i >= 0) {
+				if (curOut[i].symbol.functionKey() != prevAt(i).symbol.functionKey()) {
+					sameKeys = false;
+					break;
 				}
+				dirty.push(i);
+				i = differs(i + 1);
 			}
 			if (sameKeys) {
 				produced(producer, previous, dirty, curLen);
@@ -111,7 +128,7 @@ class IrStageChanges {
 		}
 		var prevByKey = new haxe.ds.IntMap<Int>();
 		for (i in 0...prevLen) {
-			var key = prevOut[i].symbol.functionKey();
+			var key = prevAt(i).symbol.functionKey();
 			if (prevByKey.exists(key)) {
 				produced(producer, 0, null, fallbackPrefix);
 				return;
@@ -127,7 +144,7 @@ class IrStageChanges {
 				dirty.push(i);
 			} else {
 				prevPos[i] = old;
-				if (cur != prevOut[old])
+				if (cur != prevAt(old))
 					dirty.push(i);
 			}
 		}
@@ -786,7 +803,8 @@ class IrFunctionStages {
 		var structuralPrevPos:Null<Array<Int>> = null;
 		var structuralAdded:Null<Array<Int>> = null;
 		var structuralRemoved = false;
-		var origPrevOutput:Null<Array<IrFunction>> = part == null && !checks ? (prevBaseline ?? prevInput) : null;
+		var origPrevOutput:Null<Array<IrFunction>> = part == null && !checks ? prevBaseline : null,
+			origPrevInput:Null<IrFunctionList> = part == null && !checks && prevBaseline == null ? prevInput : null;
 		var splicedInsertAt = -1;
 		var splicedRemoveAt = -1;
 		var splicedRemovedFn:Null<IrFunction> = null;
@@ -804,11 +822,11 @@ class IrFunctionStages {
 				var mapPos:Null<Array<Int>> = null;
 				var prefixLen = 0, minLen = count < prevLen ? count : prevLen;
 				while (prefixLen < minLen
-					&& functions[prefixLen].symbol.functionKey() == prevInput[prefixLen].symbol.functionKey())
+					&& functions[prefixLen].symbol.functionKey() == prevInput.at(prefixLen).symbol.functionKey())
 					prefixLen++;
 				var suffixLen = 0, maxSuffix = minLen - prefixLen;
 				while (suffixLen < maxSuffix
-					&& functions[count - 1 - suffixLen].symbol.functionKey() == prevInput[prevLen - 1 - suffixLen]
+					&& functions[count - 1 - suffixLen].symbol.functionKey() == prevInput.at(prevLen - 1 - suffixLen)
 					.symbol.functionKey())
 					suffixLen++;
 				var midCur = count - prefixLen - suffixLen,
@@ -836,8 +854,8 @@ class IrFunctionStages {
 					var removeAt = prefixLen;
 					splicedRemoveAt = removeAt;
 					splicedRemovedFn = origPrevOutput != null && removeAt < origPrevOutput.length
-						? origPrevOutput[removeAt] : null;
-					prevInput.splice(removeAt, 1);
+						? origPrevOutput[removeAt] : origPrevInput != null ? origPrevInput[removeAt] : null;
+					prevInput.removeAt(removeAt);
 					prevSlots.removeAt(removeAt);
 					if (prevSummaries != null)
 						prevSummaries.splice(removeAt, 1);
@@ -865,7 +883,7 @@ class IrFunctionStages {
 					for (i in 0...scanFrom) {
 						var old = toldPrevPositions[i];
 						if (old >= prevLen || (old >= 0
-							&& functions[i].symbol.functionKey() != prevInput[old].symbol.functionKey())) {
+							&& functions[i].symbol.functionKey() != prevInput.at(old).symbol.functionKey())) {
 							validMap = false;
 							break;
 						}
@@ -874,7 +892,7 @@ class IrFunctionStages {
 					if (validMap && scanFrom < count) {
 						var prevByKey = new haxe.ds.IntMap<Int>();
 						for (old in 0...prevLen)
-							prevByKey.set(prevInput[old].symbol.functionKey(), old);
+							prevByKey.set(prevInput.at(old).symbol.functionKey(), old);
 						for (i in scanFrom...count) {
 							var old = prevByKey.get(functions[i].symbol.functionKey());
 							mapPos[i] = old == null ? -1 : old;
@@ -892,7 +910,7 @@ class IrFunctionStages {
 					if (midCur > 0) {
 						var midPrevByKey = new haxe.ds.IntMap<Int>();
 						for (old in prefixLen...prefixLen + midPrev) {
-							var key = prevInput[old].symbol.functionKey();
+							var key = prevInput.at(old).symbol.functionKey();
 							if (midPrevByKey.exists(key)) {
 								dupPrev = true;
 								break;
@@ -932,11 +950,10 @@ class IrFunctionStages {
 						}
 					}
 					if (!dupOld && addedList.length <= maxStructDirty) {
-						var alignedInput:Array<IrFunction> = [],
+						var alignedInput = new IrFunctionList(),
 							alignedSlots = new NarrowColumn(),
 							alignedSummaries:Null<Array<Int>> = hasSummary ? [] : null,
 							alignedBaseline:Null<Array<IrFunction>> = prevBaseline != null ? [] : null;
-						alignedInput.reserve(count);
 						alignedSlots.resize(count);
 						if (alignedSummaries != null)
 							alignedSummaries.resize(count);
@@ -1074,7 +1091,7 @@ class IrFunctionStages {
 			}
 			if (canFast)
 				for (index in dirty)
-					if (functions[index].symbol.functionKey() != prevInput[index].symbol.functionKey()
+					if (functions[index].symbol.functionKey() != prevInput.at(index).symbol.functionKey()
 						|| (part != null && opcodes != null
 						&& (prevSlots[index] == SKIPPED) == rewritten(functions[index], opcodes))) {
 						canFast = false;
@@ -1112,7 +1129,7 @@ class IrFunctionStages {
 				var signaturesChanged = structuralRemoved || (structuralAdded != null && structuralAdded.length > 0);
 				if (!signaturesChanged)
 					for (index in dirty)
-						if (!IrWalkTables.sameDeclaration(functions[index], prevInput[index])) {
+						if (!IrWalkTables.sameDeclaration(functions[index], prevInput.at(index))) {
 							signaturesChanged = true;
 							break;
 						}
@@ -1306,23 +1323,23 @@ class IrFunctionStages {
 									for (idx in outChanged)
 										prevOut[idx] = result[idx];
 								} else
-									runState.lastOutput = result.copy();
+									runState.holdOutput(result);
 								changes.produced(runNumber, previousOutput, outChanged, result.length);
 							} else if (!checks && part == null && previousOutput != 0 && prevOut != null) {
-								runState.lastOutput = result.copy();
-								changes.diffOutputs(runNumber, previousOutput, prevOut, result, result.length);
+								changes.diffOutputList(runNumber, previousOutput, prevOut, result, result.length);
+								runState.holdOutput(result);
 							} else {
-								runState.lastOutput = result.copy();
+								runState.holdOutput(result);
 								changes.produced(runNumber, 0, null, result.length);
 							}
 							runState.sent = runNumber;
 						} else if (!checks && part == null) {
 							var prevOut = runState.lastOutput;
-							runState.lastOutput = result.copy();
 							if (previousOutput != 0 && prevOut != null)
-								changes.diffOutputs(runNumber, previousOutput, prevOut, result, result.length);
+								changes.diffOutputList(runNumber, previousOutput, prevOut, result, result.length);
 							else
 								changes.produced(runNumber, 0, null, result.length);
+							runState.holdOutput(result);
 							runState.sent = runNumber;
 						}
 					}
@@ -1642,12 +1659,16 @@ class IrFunctionStages {
 				stage.visits.readersOf(slot, facts);
 			}
 		}
-		var prevOutputSnapshot = origPrevOutput;
-		if (prevOutputSnapshot != null) {
-			if (splicedInsertAt >= 0 && splicedInsertAt < prevOutputSnapshot.length)
-				prevOutputSnapshot.splice(splicedInsertAt, 1);
-			else if (splicedRemoveAt >= 0 && splicedRemovedFn != null && splicedRemoveAt <= prevOutputSnapshot.length)
-				prevOutputSnapshot.insert(splicedRemoveAt, splicedRemovedFn);
+		if (origPrevOutput != null) {
+			if (splicedInsertAt >= 0 && splicedInsertAt < origPrevOutput.length)
+				origPrevOutput.splice(splicedInsertAt, 1);
+			else if (splicedRemoveAt >= 0 && splicedRemovedFn != null && splicedRemoveAt <= origPrevOutput.length)
+				origPrevOutput.insert(splicedRemoveAt, splicedRemovedFn);
+		} else if (origPrevInput != null) {
+			if (splicedInsertAt >= 0 && splicedInsertAt < origPrevInput.length)
+				origPrevInput.removeAt(splicedInsertAt);
+			else if (splicedRemoveAt >= 0 && splicedRemovedFn != null && splicedRemoveAt <= origPrevInput.length)
+				origPrevInput.insert(splicedRemoveAt, splicedRemovedFn);
 		}
 		if (part == null && !checks) {
 			var cachedSlots = new NarrowColumn();
@@ -1667,7 +1688,7 @@ class IrFunctionStages {
 					reqIndices.push(index);
 			}
 			copies += output == null ? count : 2 * count;
-			runState.lastInput = copyWithHeadroom(functions);
+			runState.lastInput = IrFunctionList.of(functions, prevInput);
 			runState.lastBaseline = output == null ? null : copyWithHeadroom(output);
 			runState.lastSlots = cachedSlots;
 			runState.lastSummaries = hasSummary ? sliceWithHeadroom(summaries, count) : null;
@@ -1678,7 +1699,7 @@ class IrFunctionStages {
 			runState.reset();
 			// Checking reuse, the input is kept for `changedSince` alone: a check never takes the fast path.
 			if (part == null) {
-				runState.lastInput = functions.copy();
+				runState.lastInput = IrFunctionList.of(functions, prevInput);
 				runState.lastRun = runNumber;
 			}
 		}
@@ -1692,26 +1713,28 @@ class IrFunctionStages {
 		runState.received = received;
 		if (changes != null && part == null) {
 			if (pass.keepsPlaces() && result.length >= count) {
-				if (!checks && previousOutput != 0 && prevOutputSnapshot != null)
-					changes.diffOutputs(runNumber, previousOutput, prevOutputSnapshot, result, count);
+				if (!checks && previousOutput != 0 && origPrevOutput != null)
+					changes.diffOutputs(runNumber, previousOutput, origPrevOutput, result, count);
+				else if (!checks && previousOutput != 0 && origPrevInput != null)
+					changes.diffOutputList(runNumber, previousOutput, origPrevInput, result, count);
 				else
 					changes.produced(runNumber, 0, null, count);
 				runState.sent = runNumber;
 			} else if (pass.finishTracksOutput()) {
 				var prevOut = runState.lastOutput;
-				runState.lastOutput = result.copy();
 				if (!checks && previousOutput != 0 && prevOut != null)
-					changes.diffOutputs(runNumber, previousOutput, prevOut, result, result.length);
+					changes.diffOutputList(runNumber, previousOutput, prevOut, result, result.length);
 				else
 					changes.produced(runNumber, 0, null, result.length);
+				runState.holdOutput(result);
 				runState.sent = runNumber;
 			} else if (!checks) {
 				var prevOut = runState.lastOutput;
-				runState.lastOutput = result.copy();
 				if (previousOutput != 0 && prevOut != null)
-					changes.diffOutputs(runNumber, previousOutput, prevOut, result, result.length);
+					changes.diffOutputList(runNumber, previousOutput, prevOut, result, result.length);
 				else
 					changes.produced(runNumber, 0, null, result.length);
+				runState.holdOutput(result);
 				runState.sent = runNumber;
 			}
 		}
@@ -1722,18 +1745,17 @@ class IrFunctionStages {
 	 * Run `number`, whose input `functions` is compared with run `since`'s, `before`: the positions that differ, when the two have
 	 * the same length and each differs by a function of the same name number; else a run with no known predecessor.
 	 */
-	static function changedSince(number:Int, since:Int, before:Array<IrFunction>,
+	static function changedSince(number:Int, since:Int, before:IrFunctionList,
 			functions:Array<IrFunction>):IrStageRun {
 		if (since == 0 || before.length != functions.length)
 			return new IrStageRun(number, 0, null);
 		var changed:Array<Int> = [];
-		for (index in 0...functions.length) {
-			var fn = functions[index], last = before[index];
-			if (fn != last) {
-				if (fn.symbol.functionKey() != last.symbol.functionKey())
-					return new IrStageRun(number, 0, null);
-				changed.push(index);
-			}
+		var index = before.nextDifference(functions, 0);
+		while (index >= 0) {
+			if (functions[index].symbol.functionKey() != before.at(index).symbol.functionKey())
+				return new IrStageRun(number, 0, null);
+			changed.push(index);
+			index = before.nextDifference(functions, index + 1);
 		}
 		return new IrStageRun(number, since, changed);
 	}

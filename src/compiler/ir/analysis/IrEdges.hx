@@ -88,6 +88,10 @@ class IrEdges {
 	/** The sites found so far, as pairs of the receiver's type id and the method's symbol id, so each is named once (`addSite`). */
 	var sites:Null<Array<Int>> = null;
 
+	/** The edges of a function that has none, shared. */
+	@:processWide("an empty list of edges, only ever read")
+	static final NONE = new IrEdges([]);
+
 	public var length(get, never):Int;
 
 	inline function get_length():Int
@@ -206,8 +210,10 @@ class IrEdges {
 	}
 
 	/** `ofTypes`, read into `scratch` and copied from it, so that making the list leaves no garbage: for many functions' edges kept. */
-	public static function copyOfTypes(fn:IrFunction, scratch:IrEdges):IrEdges
-		return new IrEdges(ofTypes(fn, scratch).list.copy());
+	public static function copyOfTypes(fn:IrFunction, scratch:IrEdges):IrEdges {
+		var list = ofTypes(fn, scratch).list;
+		return list.length == 0 ? NONE : new IrEdges(list.copy());
+	}
 
 	/**
 	 * What a walk follows that reaches a method once a class it is called through has instances (`IrReachabilityWalk`), read into
@@ -376,7 +382,7 @@ class IrEdges {
 	}
 
 	static function emptied(into:Null<IrEdges>):IrEdges {
-		if (into == null)
+		if (into == null || !into.reused)
 			return new IrEdges([]);
 		into.list.truncate(0);
 		var sites = into.sites;
@@ -388,9 +394,10 @@ class IrEdges {
 	/** The list alone stays once a function is read, and in a scratch the sites' array. */
 	function finished():IrEdges {
 		seen = null;
-		if (!reused)
-			sites = null;
-		return this;
+		if (reused)
+			return this;
+		sites = null;
+		return list.length == 0 ? NONE : this;
 	}
 
 	/** Whether two functions give a walk the same edges, in the same order. */
@@ -420,7 +427,7 @@ class IrEdges {
 				namesType(kind)
 				? IrTypeIds.id(table.typeAt(input.int())) : SymbolTable.intern(input.text()).toInt()));
 		}
-		return edges;
+		return edges.finished();
 	}
 }
 

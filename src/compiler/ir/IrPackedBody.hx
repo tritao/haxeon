@@ -6,9 +6,10 @@ import haxe.io.Bytes;
 
 /**
  * A frozen body held packed (`IrFunction.holdPacked`): its block LZ4-compressed, beside the header and the pools it shares with the body it
- * was made from. Before compressing, each row's output, position, operand run and links, and each value's type and defining row,
- * are written as their difference from what the row or value before predicts: a compacted body's rows follow each other, so these
- * differ by little and compress to a fraction of their words. A read decodes a new body each time and keeps nothing, so readers on
+ * was made from. Before compressing, the words are put in the order of their fields (`writeColumns`), every row's output, then every row's
+ * operands and so on, each as its difference from what the row, block or value before predicts: a compacted body's rows follow each
+ * other, so these differ by little and compress to a fraction of their words. What the rest of the body says is left out: the links
+ * of rows in block order, and the row that defines each value. A read decodes a new body each time and keeps nothing, so readers on
  * several threads share no state. Each decode carries the number a query store gave the body (`IrBody.storeNumber`): the store
  * then writes a packed body once, and holds none of its decodes.
  *
@@ -89,8 +90,17 @@ class IrPackedBody implements IrBodySource {
 
 	var stringsAt = 0;
 
-	/** The word in `columns` the body's own start at. */
-	var firstWord = 0;
+	/**
+	 * The words of `columns`, expanded, the body's opcodes and its other words start at (`placeOf`), and whether they hold its links and
+	 * defining rows (`predictable`).
+	 */
+	var place = 0;
+
+	/** The bits `place` has for where the other words start: only forms in a group of several, of `GROUP_WORDS`, start past its first. */
+	static inline final PLACE_BITS = 14;
+
+	static inline function placeOf(opcodes:Int, words:Int, whole:Bool):Int
+		return (opcodes << PLACE_BITS | words) << 1 | (whole ? 1 : 0);
 
 	var flags:Int;
 
@@ -175,31 +185,45 @@ class IrPackedBody implements IrBodySource {
 	/** Packs the bodies `order` names from `start` to `end` together, each form at its body's place in `forms`. */
 	static function packGroup(bodies:Array<IrBody>, order:Array<Int>, start:Int, end:Int,
 			forms:Array<Null<IrPackedBody>>, scratch:portable.Lz4Scratch):Void {
-		var words = 0, before:Null<IrPackedBody> = null, group:Array<IrPackedBody> = [], text = new IrPackedText();
+		var most = 0, opcodeWords = 0;
 		for (index in start...end) {
-			var body = bodies[order[index]], form = new IrPackedBody(body, before, text);
-			form.firstWord = words;
-			words += body.length;
+			var body = bodies[order[index]];
+			most += body.length;
+			opcodeWords += body.length - body.opcodesAt;
+		}
+		// Every form's opcodes as they are, then every form's other words, so the group expands in one pass (`expanded`).
+		var opcodes = 0,
+			words = opcodeWords,
+			alone = end - start == 1,
+			before:Null<IrPackedBody> = null,
+			group:Array<IrPackedBody> = [],
+			text = new IrPackedText(),
+			raw = scratch.raw(most << 2);
+		for (index in start...end) {
+			var body = bodies[order[index]],
+				form = new IrPackedBody(body, before, text),
+				whole = !predictable(body);
+			form.place = alone ? (whole ? 1 : 0) : placeOf(opcodes, words, whole);
+			words = writeColumns(body, whole, raw, opcodes, words);
+			opcodes += body.length - body.opcodesAt;
 			forms[order[index]] = form;
 			group.push(form);
 			before = form;
 		}
 		text.pack(scratch);
-		var size = words << 2,
-			raw = scratch.raw(size),
-			transposed = scratch.extra(size),
-			at = 0;
-		for (index in start...end) {
-			var body = bodies[order[index]];
-			IrBody.copyOut(body.currentBlock(), raw, at << 2, body.length << 2);
-			predict(IrBody.blockOf(raw), at, body.opcodesLength, at + body.valuesAt, body.valuesLength);
-			portable.Lz4.transpose4(raw, at << 2, transposed, at << 2, body.length, true);
-			at += body.length;
-		}
+		var size = words << 2, prefix = opcodeWords << 2, planes = scratch.extra(size);
+		if (prefix > 0)
+			IrBody.copyBytes(IrBody.blockOf(planes), 0, IrBody.blockOf(raw), 0, prefix);
+		portable.Lz4.transpose4(raw, prefix, planes, prefix, words - opcodeWords, true);
 		var room = portable.Lz4.maxCompressedSize(size),
-			target = scratch.compressed(room),
-			made = portable.Lz4.compressInto(transposed, size, target, portable.Lz4.COMPACT);
-		var compressed = made > 0 && made < size, columns = compressed ? target.sub(0, made) : raw.sub(0, size);
+			target = scratch.compressed(room + 4),
+			made = portable.Lz4.compressInto(planes, size, target, portable.Lz4.COMPACT);
+		var compressed = made > 0 && made + 4 < size, columns:Bytes;
+		if (compressed) {
+			target.setInt32(made, opcodeWords);
+			columns = target.sub(0, made + 4);
+		} else
+			columns = raw.sub(0, size);
 		for (form in group) {
 			form.columns = columns;
 			form.flags |= words << GROUP_WORDS_SHIFT | (compressed ? FLAG_COMPRESSED_COLUMNS : 0);
@@ -346,68 +370,34 @@ class IrPackedBody implements IrBodySource {
 			body.wideRanges = pools.wideRanges;
 		body.layOutFull(rows * IrBody.ROW_STRIDE, operandPoolLength, intsLength, blocksLength, valuesLength,
 			argumentIdsLength, bindingsLength, rows);
-		var size = body.length << 2;
-		if (size == 0)
-			return;
-		var compressed = (flags & FLAG_COMPRESSED_COLUMNS) != 0;
-		if (groupWords() == body.length)
-			IrBody.copyIn(body.currentBlock(), columns, compressed, size);
-		else if (compressed)
-			joinPlanes(expanded(), firstWord << 2, body.currentBlock(), body.length);
-		else
-			IrBody.copyBytes(body.currentBlock(), 0, IrBody.blockOf(columns), firstWord << 2, size);
-		restore(body, rows);
+		if (body.length > 0)
+			readColumns(body);
 	}
 
 	/**
-	 * Puts together the `words` words whose 4 byte planes start at byte `from` of `planes` (`Lz4.transpose4`, zigzag), into `block`:
-	 * four words at a time, whose upper bytes are mostly 0. Only the form read is: the rest of its group stays in planes.
+	 * The words `columns` holds, in this thread's buffer until it expands another group: the opcodes of its forms, then their other
+	 * words. A compressed group has those in 4 byte planes (`Lz4.transpose4`), and after it how many words of opcodes there are.
 	 */
-	static function joinPlanes(planes:Bytes, from:Int, block:IrBodyBlock, words:Int):Void {
-		inline function put(at:Int, value:Int):Void
-			IrBody.store(block, at, (value >>> 1) ^ -(value & 1));
-		var second = from + words,
-			third = second + words,
-			fourth = third + words,
-			at = 0;
-		while (at + 4 <= words) {
-			var a = planes.getInt32(from + at),
-				b = planes.getInt32(second + at),
-				c = planes.getInt32(third + at),
-				d = planes.getInt32(fourth + at);
-			if ((c | d) == 0) {
-				put(at, a & 0xFF | (b & 0xFF) << 8);
-				put(at + 1, a >>> 8 & 0xFF | b & 0xFF00);
-				put(at + 2, a >>> 16 & 0xFF | b >>> 8 & 0xFF00);
-				put(at + 3, a >>> 24 | b >>> 16 & 0xFF00);
-			} else {
-				put(at, a & 0xFF | (b & 0xFF) << 8 | (c & 0xFF) << 16 | d << 24);
-				put(at + 1, a >>> 8 & 0xFF | b & 0xFF00 | (c & 0xFF00) << 8 | (d & 0xFF00) << 16);
-				put(at + 2, a >>> 16 & 0xFF | b >>> 8 & 0xFF00 | c & 0xFF0000 | (d & 0xFF0000) << 8);
-				put(at + 3, a >>> 24 | b >>> 16 & 0xFF00 | c >>> 8 & 0xFF0000 | d & 0xFF000000);
-			}
-			at += 4;
-		}
-		while (at < words) {
-			put(at, planes.get(from + at) | planes.get(second + at) << 8 | planes.get(third + at) << 16
-				| planes.get(fourth + at) << 24);
-			at++;
-		}
-	}
-
-	/** What `columns` holds compressed, each form's words in planes, in this thread's buffer until it expands another group. */
 	function expanded():Bytes {
+		if ((flags & FLAG_COMPRESSED_COLUMNS) == 0)
+			return columns;
 		var cache = threadCache();
 		if (cache.group != columns) {
-			var size = groupWords() << 2;
+			var words = groupWords(),
+				size = words << 2,
+				packed = columns.length - 4,
+				opcodeWords = columns.getInt32(packed);
 			// No group until this one is expanded whole.
 			cache.group = null;
 			#if haxeon
 			if (cache.groupBytes.length < size)
 				cache.groupBytes = Bytes.alloc(size + (size >> 2));
-			portable.Lz4.decompressTo(columns, 0, columns.length, cache.groupBytes.getData(), size);
+			portable.Lz4.decompressTranspose4To(columns, 0, packed, cache.groupBytes.getData(), opcodeWords << 2,
+				words - opcodeWords, true);
 			#else
-			cache.groupBytes = portable.Lz4.decompress(columns, 0, columns.length, size);
+			cache.groupBytes = portable.Lz4.decompressTranspose4(columns, 0, packed, opcodeWords << 2,
+				words - opcodeWords,
+				true);
 			#end
 			cache.group = columns;
 		}
@@ -791,50 +781,233 @@ class IrPackedBody implements IrBodySource {
 		return stringFlags;
 	}
 
-	/** Rewrites the words of a block laid out in `raw` from word `first` as their difference from what `restore` predicts them to be. */
-	static function predict(raw:IrBodyBlock, first:Int, rows:Int, valuesAt:Int, values:Int):Void {
-		inline function get(word:Int):Int
-			return IrBody.load(raw, word);
-		inline function set(word:Int, value:Int):Void
-			IrBody.store(raw, word, value);
-		var row = rows;
-		while (row-- > 0) {
-			var at = first + row * IrBody.ROW_STRIDE;
-			if (row > 0) {
-				var before = at - IrBody.ROW_STRIDE;
-				set(at + IrBody.ROW_OUTPUT, get(at + IrBody.ROW_OUTPUT) - get(before + IrBody.ROW_OUTPUT));
-				set(at + IrBody.ROW_POS, get(at + IrBody.ROW_POS) - get(before + IrBody.ROW_POS));
-				set(at + IrBody.ROW_OPERANDS, get(at + IrBody.ROW_OPERANDS) - get(before + IrBody.ROW_OPERANDS));
+	/**
+	 * Whether `body`'s rows lie in the order of its blocks, each linked to the row before and after it in its block, and each value's
+	 * defining row is the first that outputs it: then a packed form leaves the links and the defining rows out.
+	 */
+	static function predictable(body:IrBody):Bool {
+		var block = body.currentBlock(),
+			rows = body.opcodesLength,
+			next = 0,
+			at = body.blocksAt,
+			end = at + body.blocksLength;
+		while (at < end) {
+			var first = IrBody.load(block, at + IrBody.BLOCK_FIRST), last = IrBody.load(block, at + IrBody.BLOCK_LAST);
+			if (first >= 0) {
+				if (first != next || last < first || last >= rows)
+					return false;
+				for (row in first...last + 1) {
+					var word = row * IrBody.ROW_STRIDE;
+					if (IrBody.load(block, word + IrBody.ROW_PREV) != (row == first ? -1 : row - 1)
+						|| IrBody.load(block, word + IrBody.ROW_NEXT) != (row == last ? -1 : row + 1))
+						return false;
+				}
+				next = last + 1;
 			}
-			set(at + IrBody.ROW_PREV, get(at + IrBody.ROW_PREV) - (row - 1));
-			set(at + IrBody.ROW_NEXT, get(at + IrBody.ROW_NEXT) - (row + 1));
+			at += IrBody.BLOCK_STRIDE;
 		}
-		var index = values;
-		while (index-- > IrBody.VALUE_STRIDE)
-			set(valuesAt + index, get(valuesAt + index) - get(valuesAt + index - IrBody.VALUE_STRIDE));
+		if (next != rows)
+			return false;
+		// A value no row outputs has none, and the first row that outputs one is its own: so as many values have a row as there are
+		// first outputs.
+		var values = body.valuesLength >> 1, valuesAt = body.valuesAt, defined = 0;
+		for (value in 0...values) {
+			var row = IrBody.load(block, valuesAt + value * IrBody.VALUE_STRIDE + IrBody.VALUE_ROW);
+			if (row < -1 || row >= rows || (row >= 0
+				&& IrBody.load(block, row * IrBody.ROW_STRIDE + IrBody.ROW_OUTPUT) != value))
+				return false;
+			if (row >= 0)
+				defined++;
+		}
+		for (row in 0...rows) {
+			var output = IrBody.load(block, row * IrBody.ROW_STRIDE + IrBody.ROW_OUTPUT);
+			if (output >= values)
+				return false;
+			if (output >= 0) {
+				var by = IrBody.load(block, valuesAt + output * IrBody.VALUE_STRIDE + IrBody.VALUE_ROW);
+				if (by < 0 || by > row)
+					return false;
+				if (by == row)
+					defined--;
+			}
+		}
+		return defined == 0;
 	}
 
-	/** Undoes `predict` on `body`'s block: each row, and each value, from the one before it. */
-	static function restore(body:IrBody, rows:Int):Void {
-		var block = body.currentBlock();
-		for (row in 0...rows) {
-			var at = row * IrBody.ROW_STRIDE;
-			if (row > 0) {
-				var before = at - IrBody.ROW_STRIDE;
-				IrBody.store(block, at + IrBody.ROW_OUTPUT,
-					IrBody.load(block, at + IrBody.ROW_OUTPUT) + IrBody.load(block, before + IrBody.ROW_OUTPUT));
-				IrBody.store(block, at + IrBody.ROW_POS,
-					IrBody.load(block, at + IrBody.ROW_POS) + IrBody.load(block, before + IrBody.ROW_POS));
-				IrBody.store(block, at + IrBody.ROW_OPERANDS,
-					IrBody.load(block, at + IrBody.ROW_OPERANDS) + IrBody.load(block, before + IrBody.ROW_OPERANDS));
+	/**
+	 * Writes `body`'s columns to `raw`: its opcodes from word `opcodes` on, and every other word from word `words` on, a field at a
+	 * time. Gives the word after them. With `whole`, the links and defining rows too (`predictable`).
+	 */
+	static function writeColumns(body:IrBody, whole:Bool, raw:Bytes, opcodes:Int, words:Int):Int {
+		var block = body.currentBlock(),
+			out = IrBody.blockOf(raw),
+			rows = body.opcodesLength,
+			opcodeWords = body.length - body.opcodesAt,
+			at = words;
+		if (opcodeWords > 0)
+			IrBody.copyBytes(out, opcodes << 2, block, body.opcodesAt << 2, opcodeWords << 2);
+		inline function put(value:Int):Void
+			IrBody.store(out, at++, value);
+		inline function differences(from:Int, count:Int, stride:Int):Void {
+			var last = 0, word = from;
+			for (_ in 0...count) {
+				var value = IrBody.load(block, word);
+				put(value - last);
+				last = value;
+				word += stride;
 			}
-			IrBody.store(block, at + IrBody.ROW_PREV, IrBody.load(block, at + IrBody.ROW_PREV) + row - 1);
-			IrBody.store(block, at + IrBody.ROW_NEXT, IrBody.load(block, at + IrBody.ROW_NEXT) + row + 1);
 		}
-		var valuesAt = body.valuesAt;
-		for (index in IrBody.VALUE_STRIDE...body.valuesLength)
-			IrBody.store(block, valuesAt + index,
-				IrBody.load(block, valuesAt + index) + IrBody.load(block, valuesAt + index - IrBody.VALUE_STRIDE));
+		inline function plain(from:Int, count:Int, stride:Int):Void {
+			var word = from;
+			for (_ in 0...count) {
+				put(IrBody.load(block, word));
+				word += stride;
+			}
+		}
+		differences(IrBody.ROW_OUTPUT, rows, IrBody.ROW_STRIDE);
+		plain(IrBody.ROW_AUX, rows, IrBody.ROW_STRIDE);
+		differences(IrBody.ROW_POS, rows, IrBody.ROW_STRIDE);
+		// A row's operands mostly start where those of the row before end; a range in `wideRanges` is told by its lowest bit.
+		var free = 0;
+		for (row in 0...rows) {
+			var range = IrBody.load(block, row * IrBody.ROW_STRIDE + IrBody.ROW_OPERANDS);
+			if (range < 0)
+				put(range << 1 | 1);
+			else {
+				var first = range >>> IrBody.COUNT_BITS, count = range & IrBody.COUNT_MASK;
+				put(first - free << IrBody.COUNT_BITS + 1 | count << 1);
+				free = first + count;
+			}
+		}
+		if (whole) {
+			for (row in 0...rows)
+				put(IrBody.load(block, row * IrBody.ROW_STRIDE + IrBody.ROW_PREV) - (row - 1));
+			for (row in 0...rows)
+				put(IrBody.load(block, row * IrBody.ROW_STRIDE + IrBody.ROW_NEXT) - (row + 1));
+		}
+		plain(body.operandPoolAt, body.operandPoolLength + body.intsLength, 1);
+		var blocks = Std.int(body.blocksLength / IrBody.BLOCK_STRIDE), blocksAt = body.blocksAt, last = -1;
+		for (index in 0...blocks) {
+			var id = IrBody.load(block, blocksAt + index * IrBody.BLOCK_STRIDE + IrBody.BLOCK_ID);
+			put(id - last - 1);
+			last = id;
+		}
+		last = -1;
+		for (index in 0...blocks) {
+			var word = blocksAt + index * IrBody.BLOCK_STRIDE;
+			put(IrBody.load(block, word + IrBody.BLOCK_FIRST) - last - 1);
+			last = IrBody.load(block, word + IrBody.BLOCK_LAST);
+		}
+		for (index in 0...blocks) {
+			var word = blocksAt + index * IrBody.BLOCK_STRIDE;
+			put(IrBody.load(block, word + IrBody.BLOCK_LAST) - IrBody.load(block, word + IrBody.BLOCK_FIRST));
+		}
+		var values = body.valuesLength >> 1;
+		differences(body.valuesAt + IrBody.VALUE_TYPE, values, IrBody.VALUE_STRIDE);
+		if (whole)
+			differences(body.valuesAt + IrBody.VALUE_ROW, values, IrBody.VALUE_STRIDE);
+		plain(body.argumentIdsAt, body.argumentIdsLength, 1);
+		var bindings = Std.int(body.bindingsLength / IrBody.BINDING_STRIDE);
+		for (field in 0...IrBody.BINDING_STRIDE)
+			plain(body.bindingsAt + field, bindings, IrBody.BINDING_STRIDE);
+		return at;
+	}
+
+	/** Lays out in `body`'s block what `writeColumns` wrote of it. */
+	function readColumns(body:IrBody):Void {
+		var block = body.currentBlock(),
+			source = IrBody.blockOf(expanded()),
+			whole = place & 1 != 0,
+			rows = body.opcodesLength,
+			opcodeWords = body.length - body.opcodesAt,
+			values = body.valuesLength >> 1,
+			opcodes = place >>> PLACE_BITS + 1,
+			at = place >> 1 == 0 ? opcodeWords : place >> 1 & (1 << PLACE_BITS) - 1;
+		if (opcodeWords > 0)
+			IrBody.copyBytes(block, body.opcodesAt << 2, source, opcodes << 2, opcodeWords << 2);
+		inline function plain(to:Int, count:Int):Void {
+			if (count > 0)
+				IrBody.copyBytes(block, to << 2, source, at << 2, count << 2);
+			at += count;
+		}
+		// Every field of the rows at once, each from its own column.
+		var outputs = at,
+			auxes = outputs + rows,
+			positions = auxes + rows,
+			ranges = positions + rows,
+			previous = ranges + rows,
+			nexts = previous + rows;
+		at = whole ? nexts + rows : previous;
+		plain(body.operandPoolAt, body.operandPoolLength + body.intsLength);
+		var blocks = Std.int(body.blocksLength / IrBody.BLOCK_STRIDE),
+			blocksAt = body.blocksAt,
+			ids = at,
+			firsts = ids + blocks,
+			lengths = firsts + blocks;
+		at = lengths + blocks;
+		var valuesAt = body.valuesAt, types = at, definitions = types + values;
+		at = whole ? definitions + values : definitions;
+		plain(body.argumentIdsAt, body.argumentIdsLength);
+		var bindings = Std.int(body.bindingsLength / IrBody.BINDING_STRIDE);
+		for (field in 0...IrBody.BINDING_STRIDE)
+			for (index in 0...bindings)
+				IrBody.store(block, body.bindingsAt + field + index * IrBody.BINDING_STRIDE, IrBody.load(source, at++));
+
+		var type = 0, definedBy = 0;
+		for (value in 0...values) {
+			var word = valuesAt + value * IrBody.VALUE_STRIDE;
+			type += IrBody.load(source, types + value);
+			IrBody.store(block, word + IrBody.VALUE_TYPE, type);
+			if (whole)
+				definedBy += IrBody.load(source, definitions + value);
+			else
+				definedBy = -1;
+			IrBody.store(block, word + IrBody.VALUE_ROW, definedBy);
+		}
+		var output = 0, position = 0, free = 0;
+		for (row in 0...rows) {
+			var word = row * IrBody.ROW_STRIDE;
+			output += IrBody.load(source, outputs + row);
+			IrBody.store(block, word + IrBody.ROW_OUTPUT, output);
+			IrBody.store(block, word + IrBody.ROW_AUX, IrBody.load(source, auxes + row));
+			position += IrBody.load(source, positions + row);
+			IrBody.store(block, word + IrBody.ROW_POS, position);
+			var range = IrBody.load(source, ranges + row);
+			if (range & 1 != 0)
+				range >>= 1;
+			else {
+				var first = free + (range >> IrBody.COUNT_BITS + 1), count = range >> 1 & IrBody.COUNT_MASK;
+				range = first << IrBody.COUNT_BITS | count;
+				free = first + count;
+			}
+			IrBody.store(block, word + IrBody.ROW_OPERANDS, range);
+			if (whole) {
+				IrBody.store(block, word + IrBody.ROW_PREV, IrBody.load(source, previous + row) + row - 1);
+				IrBody.store(block, word + IrBody.ROW_NEXT, IrBody.load(source, nexts + row) + row + 1);
+			} else {
+				IrBody.store(block, word + IrBody.ROW_PREV, row - 1);
+				IrBody.store(block, word + IrBody.ROW_NEXT, row + 1);
+				if (output >= 0) {
+					var cell = valuesAt + output * IrBody.VALUE_STRIDE + IrBody.VALUE_ROW;
+					if (IrBody.load(block, cell) < 0)
+						IrBody.store(block, cell, row);
+				}
+			}
+		}
+		var id = -1, last = -1;
+		for (index in 0...blocks) {
+			var word = blocksAt + index * IrBody.BLOCK_STRIDE,
+				first = IrBody.load(source, firsts + index) + last + 1;
+			id += IrBody.load(source, ids + index) + 1;
+			last = IrBody.load(source, lengths + index) + first;
+			IrBody.store(block, word + IrBody.BLOCK_ID, id);
+			IrBody.store(block, word + IrBody.BLOCK_FIRST, first);
+			IrBody.store(block, word + IrBody.BLOCK_LAST, last);
+			if (!whole && first >= 0) {
+				IrBody.store(block, first * IrBody.ROW_STRIDE + IrBody.ROW_PREV, -1);
+				IrBody.store(block, last * IrBody.ROW_STRIDE + IrBody.ROW_NEXT, -1);
+			}
+		}
 	}
 }
 

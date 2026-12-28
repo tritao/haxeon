@@ -405,8 +405,8 @@ class IrFunctionValues<V> extends QueryKindBase {
 						heads[key] = link;
 					else
 						next[previous] = link;
+					// `keptAt` stays as it was: it is read of an entry in use alone, and taking the entry again sets it.
 					from[entry] = 0;
-					keptAt[entry] = 0;
 					values[entry] = null;
 					lazyOffsets[entry] = 0;
 					next[entry] = 0;

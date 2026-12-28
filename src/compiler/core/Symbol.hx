@@ -148,6 +148,12 @@ class SymbolTable {
 		return existing != null ? SymbolId.fromInt(existing) : SymbolId.NONE;
 	}
 
+	/** The table's own text of `name` when it is a symbol's, else `name`: for a name made anew that is kept for long. */
+	public static function shared(name:String):String {
+		var symbol = known(name);
+		return symbol.isNone() ? name : symbol.name();
+	}
+
 	/** Returns the interned `String` for `id`, using a lock-free fast path. */
 	public static inline function nameOf(id:SymbolId):String {
 		var raw = id.toInt();

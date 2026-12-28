@@ -865,6 +865,14 @@ class TypedReaches {
 	final values:Array<String>;
 	final createdStart:Int;
 
+	/** What a function that reaches nothing reaches, shared. */
+	@:processWide("an empty record, only ever read")
+	static final NONE = new TypedReaches([], 0);
+
+	/** The names in `values`, those created from `createdStart` on. */
+	public static function of(values:Array<String>, createdStart:Int):TypedReaches
+		return values.length == 0 ? NONE : new TypedReaches(values, createdStart);
+
 	function new(values:Array<String>, createdStart:Int) {
 		this.values = values;
 		this.createdStart = createdStart;
@@ -873,13 +881,14 @@ class TypedReaches {
 	public static function ofFunction(fn:TypedFunction):TypedReaches {
 		var body = fn.body;
 		if (body == null)
-			return new TypedReaches([], 0);
+			return NONE;
 		var noted:Map<String, Bool> = [], created:Map<String, Bool> = [];
 		body.reaches(name -> noted.set(name, true), name -> created.set(name, true));
 		var values = [for (name in noted.keys()) name], createdStart = values.length;
 		for (name in created.keys())
 			values.push(name);
-		return new TypedReaches(values, createdStart);
+		// The body is lowered by now, so nearly all of these are symbols.
+		return of([for (name in values) compiler.core.Symbol.SymbolTable.shared(name)], createdStart);
 	}
 
 	public function follow(note:(String) -> Void, create:(String) -> Void):Void {

@@ -89,7 +89,14 @@ typedef HlDebugAssignment = {
 class HlFunction {
 	public var type(default, null):Int;
 	public final functionIndex:Int;
-	public final registers:Array<Int>;
+
+	/** The type of each register. Read from the packed form each time while the function is packed, so a loop takes it once. */
+	public var registers(get, never):Array<Int>;
+
+	var heldRegisters:Null<Array<Int>>;
+
+	/** How many `registers` there are, without reading them. */
+	public final registerCount:Int;
 
 	/**
 	 * Flat, pointer-free columnar instruction stream (`HlBody`). A function a session keeps holds it packed between builds
@@ -120,11 +127,20 @@ class HlFunction {
 
 	public var debugLocations(get, never):haxe.ds.ReadOnlyArray<HlDebugLocation>;
 	var knownDebugLocations:Null<haxe.ds.ReadOnlyArray<HlDebugLocation>>;
-	var packedDebugLocations:Null<Bytes> = null;
-	var packedDebugLocationCount = 0;
+	final debugLocationTotal:Int;
 
 	/** Flat `[name, position, scopeEnd, ...]` triples for debug assignments, avoiding per-assignment heap objects. */
-	public final packedDebugAssignments:haxe.ds.ReadOnlyArray<Int>;
+	public var packedDebugAssignments(get, never):haxe.ds.ReadOnlyArray<Int>;
+
+	var heldAssignments:Null<haxe.ds.ReadOnlyArray<Int>>;
+
+	/**
+	 * The registers, the debug assignments and the debug locations as `packTables` laid them out, LZ4-compressed when
+	 * `tablesSize` is not 0. Null until they are first packed.
+	 */
+	var tables:Null<Bytes> = null;
+
+	var tablesSize = 0;
 
 	public var debugAssignments(get, never):haxe.ds.ReadOnlyArray<HlDebugAssignment>;
 
@@ -134,12 +150,14 @@ class HlFunction {
 			?packedDebugAssignments:haxe.ds.ReadOnlyArray<Int>) {
 		this.type = type;
 		this.functionIndex = functionIndex;
-		this.registers = registers;
+		this.heldRegisters = registers;
+		this.registerCount = registers.length;
 		this.columns = body != null ? body : opcodes == null ? HlBody.EMPTY : HlBody.encode(opcodes);
 		this.knownDebugLocations = if (debugLocations == null
 			|| debugLocations.length == 0) EMPTY_LOCATIONS else debugLocations;
+		this.debugLocationTotal = debugLocations == null ? 0 : debugLocations.length;
 		if (packedDebugAssignments != null && packedDebugAssignments.length > 0) {
-			this.packedDebugAssignments = packedDebugAssignments;
+			this.heldAssignments = packedDebugAssignments;
 		} else if (debugAssignments != null && debugAssignments.length > 0) {
 			var packed:Array<Int> = [];
 			packed.resize(debugAssignments.length * 3);
@@ -150,9 +168,9 @@ class HlFunction {
 				packed[at + 2] = assignment.scopeEnd;
 				at += 3;
 			}
-			this.packedDebugAssignments = packed;
+			this.heldAssignments = packed;
 		} else {
-			this.packedDebugAssignments = EMPTY_SLOTS;
+			this.heldAssignments = EMPTY_SLOTS;
 		}
 	}
 
@@ -220,20 +238,82 @@ class HlFunction {
 		var held = knownDebugLocations;
 		if (held != null)
 			return held;
-		var stored = packedDebugLocations;
-		if (stored == null)
+		return locationsIn(unpackedTables());
+	}
+
+	function locationsIn(words:Bytes):haxe.ds.ReadOnlyArray<HlDebugLocation> {
+		var count = debugLocationTotal, result:Array<HlDebugLocation> = [];
+		if (count == 0)
 			return EMPTY_LOCATIONS;
-		var result:Array<HlDebugLocation> = [];
-		result.resize(packedDebugLocationCount);
-		var pos = 0, out = 0, limit = stored.length;
-		while (pos < limit) {
-			var loc = HlDebugLocation.fromInt(stored.getInt32(pos));
-			var runLen = stored.getInt32(pos + 4);
-			pos += 8;
-			for (_ in 0...runLen)
-				result[out++] = loc;
+		result.resize(count);
+		var at = tableWords() - count << 2, last = 0;
+		for (index in 0...count) {
+			last += words.getInt32(at);
+			result[index] = HlDebugLocation.fromInt(last);
+			at += 4;
 		}
 		return result;
+	}
+
+	function get_registers():Array<Int> {
+		var held = heldRegisters;
+		return held != null ? held : registersIn(unpackedTables());
+	}
+
+	function registersIn(words:Bytes):Array<Int> {
+		var result:Array<Int> = [];
+		result.resize(registerCount);
+		for (index in 0...registerCount)
+			result[index] = words.getInt32(index << 2);
+		return result;
+	}
+
+	function get_packedDebugAssignments():haxe.ds.ReadOnlyArray<Int> {
+		var held = heldAssignments;
+		return held != null ? held : assignmentsIn(unpackedTables());
+	}
+
+	function assignmentsIn(words:Bytes):haxe.ds.ReadOnlyArray<Int> {
+		var at = registerCount << 2,
+			count = tableWords() - registerCount - debugLocationTotal;
+		if (count == 0)
+			return EMPTY_SLOTS;
+		var result:Array<Int> = [];
+		result.resize(count);
+		for (index in 0...count) {
+			result[index] = words.getInt32(at) + (index < 3 ? 0 : result[index - 3]);
+			at += 4;
+		}
+		return result;
+	}
+
+	@:processWide("each thread's own buffer to expand packed tables in, read before the thread expands others")
+	static final tablesBuffer = new sys.thread.Tls<Bytes>();
+
+	/** The words `packTables` laid out, from the first byte of what this gives on: this thread's buffer, until it is asked again. */
+	function unpackedTables():Bytes {
+		var stored = tables;
+		if (stored == null)
+			throw new InternalError("A packed HashLink function has no tables");
+		if (tablesSize == 0)
+			return stored;
+		#if hl
+		var buffer = tablesBuffer.value;
+		if (buffer == null || buffer.length < tablesSize) {
+			buffer = Bytes.alloc(tablesSize + (tablesSize >> 1));
+			tablesBuffer.value = buffer;
+		}
+		portable.Lz4.decompressTranspose4To(stored, 0, stored.length, buffer.getData(), 0, tablesSize >> 2, true);
+		return buffer;
+		#else
+		return portable.Lz4.decompressTranspose4(stored, 0, stored.length, 0, tablesSize >> 2, true);
+		#end
+	}
+
+	/** How many words `tables` holds. */
+	inline function tableWords():Int {
+		var stored = tables;
+		return tablesSize != 0 ? tablesSize >> 2 : stored == null ? 0 : stored.length >> 2;
 	}
 
 	/** Whether this function has any debug locations, without decoding packed locations. */
@@ -241,14 +321,11 @@ class HlFunction {
 		return debugLocationCount() > 0;
 
 	/** Number of debug locations, without decoding packed locations. */
-	public inline function debugLocationCount():Int {
-		var held = knownDebugLocations;
-		return held != null ? held.length : packedDebugLocationCount;
-	}
+	public inline function debugLocationCount():Int
+		return debugLocationTotal;
 
 	/**
-	 * Feeds the function's debug locations into `d` with canonicalized anchor numbers (matching `HlSectionWriter.sameCode`),
-	 * walking RLE runs directly when packed so no array is allocated.
+	 * Feeds the function's debug locations into `d` with canonicalized anchor numbers (matching `HlSectionWriter.sameCode`).
 	 */
 	public function digestDebugLocations(d:portable.WideDigest, anchorMap:Map<Int, Int>, spans:Bool):Void {
 		var count = debugLocationCount();
@@ -256,7 +333,7 @@ class HlFunction {
 		if (count == 0)
 			return;
 		var nextAnchor = 0;
-		inline function feedOne(location:HlDebugLocation):Void {
+		for (location in debugLocations) {
 			var anchor = location.anchor, mapped = anchorMap.get(anchor);
 			if (mapped == null) {
 				mapped = nextAnchor++;
@@ -274,31 +351,13 @@ class HlFunction {
 				d.bool(location.generatedText);
 			}
 		}
-		var held = knownDebugLocations;
-		if (held != null) {
-			for (location in held)
-				feedOne(location);
-		} else {
-			var stored = packedDebugLocations;
-			if (stored != null) {
-				var pos = 0, limit = stored.length;
-				while (pos < limit) {
-					var loc = HlDebugLocation.fromInt(stored.getInt32(pos));
-					var runLen = stored.getInt32(pos + 4);
-					pos += 8;
-					for (_ in 0...runLen)
-						feedOne(loc);
-				}
-			}
-		}
 		if (nextAnchor > 0)
 			anchorMap.clear();
 	}
 
-	/** Whether this function still holds an unpacked body or unpacked debug locations to release in `pack`. */
+	/** Whether this function still holds an unpacked body or unpacked tables to release in `pack`. */
 	public inline function bodyDecoded():Bool
-		return (columns != null && columns.length > 0)
-			|| (knownDebugLocations != null && knownDebugLocations.length >= 4 && packedDebugLocations == null);
+		return (columns != null && columns.length > 0) || (heldRegisters != null && wordsToPack() >= TABLES_WORTH);
 
 	/**
 	 * Holds the body packed until a build reads it again: a session keeps every function it lowered between builds, and only
@@ -307,7 +366,7 @@ class HlFunction {
 	 * are cached before releasing `columns` so `HlModuleAssembler.referencesAny` never decodes the body.
 	 */
 	public function pack(scratch:portable.Lz4Scratch, keepReferencedSlots:Bool = false):Void {
-		packDebugLocations();
+		packTables(scratch);
 		var held = columns;
 		if (held == null || held.length == 0)
 			return;
@@ -338,42 +397,62 @@ class HlFunction {
 		columns = null;
 	}
 
-	function packDebugLocations():Void {
-		if (packedDebugLocations != null) {
+	/** The fewest words `packTables` packs: below it the lists take no more than the packed form. */
+	static inline final TABLES_WORTH = 4;
+
+	function wordsToPack():Int {
+		var assignments = heldAssignments;
+		return registerCount + (assignments == null ? 0 : assignments.length) + debugLocationTotal;
+	}
+
+	/**
+	 * Holds the registers, the debug assignments and the debug locations as one block: each a word, the assignments as steps from
+	 * the one before and the locations as steps from the last, which mostly are small.
+	 */
+	function packTables(scratch:portable.Lz4Scratch):Void {
+		var registers = heldRegisters, assignments = heldAssignments, locations = knownDebugLocations;
+		if (registers == null || assignments == null || locations == null)
+			return;
+		var words = wordsToPack();
+		if (words < TABLES_WORTH)
+			return;
+		// Made once, as the body's packed form: a build that took the lists back (`unpack`) only lets them go.
+		if (tables != null) {
+			heldRegisters = null;
+			heldAssignments = null;
 			knownDebugLocations = null;
 			return;
 		}
-		var locs = knownDebugLocations;
-		if (locs == null || locs.length < 4)
-			return;
 		anchors();
-		var count = locs.length, runs = 1, prev = locs[0].toInt();
-		for (i in 1...count) {
-			var cur = locs[i].toInt();
-			if (cur != prev) {
-				runs++;
-				prev = cur;
-			}
+		var size = words << 2, raw = scratch.raw(size), at = 0;
+		for (register in registers) {
+			raw.setInt32(at, register);
+			at += 4;
 		}
-		if (runs * 2 >= count)
-			return;
-		var out = Bytes.alloc(runs * 8), pos = 0, runLoc = locs[0].toInt(), runLen = 1;
-		for (i in 1...count) {
-			var cur = locs[i].toInt();
-			if (cur == runLoc)
-				runLen++;
-			else {
-				out.setInt32(pos, runLoc);
-				out.setInt32(pos + 4, runLen);
-				pos += 8;
-				runLoc = cur;
-				runLen = 1;
-			}
+		for (index in 0...assignments.length) {
+			raw.setInt32(at, assignments[index] - (index < 3 ? 0 : assignments[index - 3]));
+			at += 4;
 		}
-		out.setInt32(pos, runLoc);
-		out.setInt32(pos + 4, runLen);
-		packedDebugLocations = out;
-		packedDebugLocationCount = count;
+		var last = 0;
+		for (location in locations) {
+			var next = location.toInt();
+			raw.setInt32(at, next - last);
+			last = next;
+			at += 4;
+		}
+		var transposed = scratch.extra(size);
+		portable.Lz4.transpose4(raw, 0, transposed, 0, words, true);
+		var target = scratch.compressed(portable.Lz4.maxCompressedSize(size)),
+			made = portable.Lz4.compressInto(transposed, size, target, portable.Lz4.COMPACT);
+		if (made > 0 && made < size) {
+			tables = target.sub(0, made);
+			tablesSize = size;
+		} else {
+			tables = raw.sub(0, size);
+			tablesSize = 0;
+		}
+		heldRegisters = null;
+		heldAssignments = null;
 		knownDebugLocations = null;
 	}
 
@@ -425,12 +504,19 @@ class HlFunction {
 	}
 
 	/**
-	 * Holds the columns again until the next `pack`, for a build that reads the body several times. Only the thread that owns
+	 * Holds the columns and the tables again until the next `pack`, for a build that reads them several times. Only the thread that owns
 	 * the function for the build may call it.
 	 */
-	public function unpack():Void
+	public function unpack():Void {
 		if (columns == null)
 			columns = body;
+		if (heldRegisters == null) {
+			var words = unpackedTables();
+			heldAssignments = assignmentsIn(words);
+			knownDebugLocations = locationsIn(words);
+			heldRegisters = registersIn(words);
+		}
+	}
 
 	/**
 	 * Whether a validation that keeps its marks (`HlValidator.validate` with marks) checked this function: a function never changes,
@@ -460,14 +546,14 @@ class HlFunction {
 				if (result.indexOf(previous) < 0)
 					result.push(previous);
 			}
-		var anchored:haxe.ds.ReadOnlyArray<Int> = if (result.length == 0) EMPTY_SLOTS else result;
+		var anchored:haxe.ds.ReadOnlyArray<Int> = if (result.length == 0) EMPTY_SLOTS else result.copy();
 		distinctAnchors = anchored;
 		return anchored;
 	}
 
 	/** `this`, which holds `source`'s debug locations, with the anchors `source` already worked out from them. */
 	public function sharingAnchors(source:HlFunction):HlFunction {
-		if (knownDebugLocations == source.knownDebugLocations || source.packedDebugLocations != null)
+		if (knownDebugLocations == source.knownDebugLocations || source.tables != null)
 			distinctAnchors = source.distinctAnchors;
 		return this;
 	}

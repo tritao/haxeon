@@ -71,6 +71,11 @@ class ComputedQueryKind<V> extends QueryKindBase {
 
 	var garbage = 0;
 
+	/** The entries `values` and `pool` have room for since they were last held between builds (`Arrays.fitted`). */
+	var valuesRoom = 0;
+
+	var poolRoom = 0;
+
 	/** How many verifications of this kind are under way: the pool is compacted only when none is, as they index it. */
 	var verifying = 0;
 
@@ -1010,6 +1015,14 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		computedAt.narrow();
 		readsAt.narrow();
 		lazyOffsets.narrow();
+		if (values.length > valuesRoom) {
+			valuesRoom = compiler.core.Arrays.roomFor(values.length);
+			values = compiler.core.Arrays.fitted(values);
+		}
+		if (pool.length > poolRoom) {
+			poolRoom = compiler.core.Arrays.roomFor(pool.length);
+			pool = compiler.core.Arrays.fitted(pool);
+		}
 	}
 
 	/** Drops every memo and the columns, for a compile that keeps no session: their values would stay alive. */
@@ -1030,6 +1043,8 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		computedAt = new NarrowColumn();
 		readsAt = new NarrowColumn();
 		pool = [0];
+		valuesRoom = 0;
+		poolRoom = 0;
 		garbage = 0;
 		grown = false;
 		loadedFingerprints.clear();
@@ -1224,6 +1239,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			}
 		}
 		pool = kept;
+		poolRoom = 0;
 		garbage = 0;
 	}
 

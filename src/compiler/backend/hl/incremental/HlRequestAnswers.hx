@@ -59,7 +59,7 @@ class HlRequestAnswers {
 	 * another answer than in the build these continue, or null when none may.
 	 *
 	 * A request that build never answered here counts as one that may: the function that made it while it was lowered recorded the
-	 * answer itself (`HlLoweredFunction.answers`), which only relocating it again compares with this build's.
+	 * answer itself (`HlLoweredFunction.requests`), which only relocating it again compares with this build's.
 	 */
 	public function refresh(objects:Array<String>, fields:Array<String>, names:Array<String>):Null<Array<Bool>> {
 		var found:Null<Array<Bool>> = null;

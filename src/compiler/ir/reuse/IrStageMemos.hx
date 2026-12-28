@@ -154,7 +154,7 @@ class IrStageMemos {
 	}
 
 	/** The forms the stages kept in their own kinds in this build (`kept`), which `pack` holds packed once it ends. */
-	final madeToPack:Array<IrFunction> = [];
+	var madeToPack:Array<IrFunction> = [];
 
 	/** Versions already queued in `madeToPack` this build so each function is packed at most once. */
 	var packQueued:Null<haxe.ds.IntMap<Bool>> = null;
@@ -259,7 +259,7 @@ class IrStageMemos {
 			for (index in 0...made.length)
 				made[index].holdPacked(forms[index]);
 			inlineQueries.holdPacked(forms, made.length);
-			made.truncate(0);
+			madeToPack = [];
 		}
 		for (fn in unpacked)
 			fn.holdPacked(null);
@@ -277,11 +277,20 @@ class IrStageMemos {
 			stage.narrow();
 		for (summary in summaries)
 			summary.narrow();
+		// The stages and the walks were given nearly the same functions, so their lists hold most pages in common.
+		var pages = new IrFunctionList.IrFunctionPagePool();
 		stageRuns.kind.eachValue(run -> {
-			var slots = run.lastSlots;
+			var slots = run.lastSlots, input = run.lastInput, output = run.lastOutput;
 			if (slots != null)
 				slots.narrow();
+			if (input != null)
+				input.share(pages);
+			if (output != null)
+				output.share(pages);
+			run.fitBaseline();
 		});
+		for (walk in walks)
+			walk.shareFunctions(pages);
 		inlineQueries.releaseScratch();
 	}
 
@@ -1564,9 +1573,9 @@ class IrStageRunState {
 
 	/** Filled on the first warm lookup and discarded whenever the stage cannot prove stable input names. */
 	public var positions:Null<Array<Int>> = null;
-	public var lastInput:Null<Array<IrFunction>> = null;
+	public var lastInput:Null<IrFunctionList> = null;
 	public var lastBaseline:Null<Array<IrFunction>> = null;
-	public var lastOutput:Null<Array<IrFunction>> = null;
+	public var lastOutput:Null<IrFunctionList> = null;
 	public var lastSlots:Null<NarrowColumn> = null;
 	public var lastSummaries:Null<Array<Int>> = null;
 	public var lastRequestIndices:Null<Array<Int>> = null;
@@ -1581,6 +1590,29 @@ class IrStageRunState {
 
 	public function new() {}
 
+	/** The entries `lastBaseline` has room for since it was last held between builds (`Arrays.fitted`). */
+	var baselineRoom = 0;
+
+	var fitted:Null<Array<IrFunction>> = null;
+
+	public function fitBaseline():Void {
+		var held = lastBaseline;
+		if (held == null || (held == fitted && held.length <= baselineRoom))
+			return;
+		baselineRoom = compiler.core.Arrays.roomFor(held.length);
+		fitted = compiler.core.Arrays.fitted(held);
+		lastBaseline = fitted;
+	}
+
+	/** Makes `lastOutput` hold `output`, writing the pages that change. */
+	public function holdOutput(output:Array<IrFunction>):Void {
+		var held = lastOutput;
+		if (held == null)
+			lastOutput = IrFunctionList.of(output, lastInput);
+		else
+			held.assign(output, held);
+	}
+
 	public function reset():Void {
 		received = 0;
 		sent = 0;
@@ -1588,6 +1620,7 @@ class IrStageRunState {
 		positions = null;
 		lastInput = null;
 		lastBaseline = null;
+		fitted = null;
 		lastOutput = null;
 		lastSlots = null;
 		lastSummaries = null;

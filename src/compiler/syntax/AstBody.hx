@@ -430,6 +430,9 @@ final class AstBody {
 	public var rootCount:Int;
 
 	public var strings:ReadOnlyArray<String>;
+
+	/** Whether `strings` holds the session's shared names (`pack`). */
+	var namesShared = false;
 	public var floats:ReadOnlyArray<Float>;
 	public var cold:Null<AstBodyCold>;
 
@@ -590,7 +593,11 @@ final class AstBody {
 	 * Holds the slab packed and frees it, for the body's keeper between builds, when no thread reads the body: one read again
 	 * unpacks itself. Returns the bytes this freed, 0 for a body already packed, a small one, or one that packs poorly.
 	 */
-	public function pack(scratch:portable.Lz4Scratch):Int {
+	public function pack(scratch:portable.Lz4Scratch, ?names:compiler.core.SharedNames):Int {
+		if (names != null && !namesShared) {
+			namesShared = true;
+			names.within(cast strings);
+		}
 		#if haxeon
 		var freed = 0;
 		var spanBlock = spans;

@@ -352,7 +352,9 @@ class IrStageFacts extends QueryKindBase {
 	inline function rawId(space:Int, kind:Int, key:String):Int
 		return rawIdBySymbol(space, kind, SymbolTable.intern(key), key);
 
-	function rawIdBySymbol(space:Int, kind:Int, sym:SymbolId, key:String):Int {
+	function rawIdBySymbol(space:Int, kind:Int, sym:SymbolId, given:String):Int {
+		// The symbol table's own text of the key: each caller makes one of its own.
+		var key = sym.isNone() ? given : sym.name();
 		if (!spaceIndexed[space])
 			ensureSpaceIndexed(space);
 		var known = this.known(space, kind, sym);

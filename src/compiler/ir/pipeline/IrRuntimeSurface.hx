@@ -938,10 +938,10 @@ class IrRuntimeNeeds {
 	public static inline final RUNTIME_FAIL = 262144;
 
 	public var flags(default, null) = 0;
-	public final fastPaths:Array<String> = [];
+	public var fastPaths(default, null):Array<String> = [];
 
 	/** The functions it calls, each once, by the names they were declared as. */
-	public final calls:Array<String> = [];
+	public var calls(default, null):Array<String> = [];
 
 	/** Its needs with its calls' (`resolve`), and the generation of the natives they were read against; -1 for none. */
 	var resolved:Null<IrRuntimeNeeds> = null;
@@ -980,6 +980,7 @@ class IrRuntimeNeeds {
 		whole.flags = wholeFlags;
 		for (name in (extraFastPaths ?? fastPaths))
 			once(whole.fastPaths, name);
+		whole.sealed();
 		resolved = whole;
 		resolvedFor = natives;
 		return whole;
@@ -1034,7 +1035,7 @@ class IrRuntimeNeeds {
 			|| (StringTools.startsWith(name, "__string_concat") && name != "__string_concat"))
 			once(needs.fastPaths, name);
 		needs.flags = flags;
-		return needs;
+		return needs.sealed();
 	}
 
 	public static function same(left:IrRuntimeNeeds, right:IrRuntimeNeeds):Bool
@@ -1058,7 +1059,19 @@ class IrRuntimeNeeds {
 		needs.flags = input.int();
 		for (_ in 0...input.count())
 			needs.calls.push(input.text());
-		return needs;
+		return needs.sealed();
+	}
+
+	@:processWide("an empty list, only ever read")
+	static final NO_NAMES:Array<String> = [];
+
+	/** Holds shared empty lists in place of its own: nothing is added to a record once it is read. */
+	function sealed():IrRuntimeNeeds {
+		if (fastPaths.length == 0)
+			fastPaths = NO_NAMES;
+		if (calls.length == 0)
+			calls = NO_NAMES;
+		return this;
 	}
 
 	static function once(list:Array<String>, name:String):Void
@@ -1164,7 +1177,7 @@ class IrRuntimeNeeds {
 			}
 		}
 		needs.flags = flags;
-		return needs;
+		return needs.sealed();
 	}
 }
 

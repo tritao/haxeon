@@ -866,8 +866,8 @@ private class IrTypeAwareWalkState {
 		var typeName = IrEdges.siteType(edge),
 			candidates = isInterface ? index.implementorsOf(typeName) : index.subtypesOf(typeName);
 		sites.push({
-			typeName: typeName,
-			method: IrEdges.siteMethod(edge),
+			typeName: SymbolTable.shared(typeName),
+			method: SymbolTable.shared(IrEdges.siteMethod(edge)),
 			isInterface: isInterface,
 			candidateIds: [for (candidate in candidates) SymbolTable.intern(candidate.name)]
 		});

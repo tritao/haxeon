@@ -13,11 +13,14 @@ class HlFunctionEquality {
 			return 'type ${a.type} and ${b.type}';
 		if (indexed && a.functionIndex != b.functionIndex)
 			return 'slot ${a.functionIndex} and ${b.functionIndex}';
-		if (a.registers.length != b.registers.length)
-			return 'register counts ${a.registers.length} and ${b.registers.length}';
-		for (index in 0...a.registers.length)
-			if (indexed && a.registers[index] != b.registers[index])
-				return 'register $index is type ${a.registers[index]} and ${b.registers[index]}';
+		if (a.registerCount != b.registerCount)
+			return 'register counts ${a.registerCount} and ${b.registerCount}';
+		if (indexed) {
+			var aRegisters = a.registers, bRegisters = b.registers;
+			for (index in 0...aRegisters.length)
+				if (aRegisters[index] != bRegisters[index])
+					return 'register $index is type ${aRegisters[index]} and ${bRegisters[index]}';
+		}
 		// Two functions are the same when their labels correspond one to one, whatever numbers they have.
 		var left = a.body, right = b.body;
 		if (left.length != right.length)

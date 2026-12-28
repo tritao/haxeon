@@ -261,6 +261,10 @@ class IrStaticReferences {
 	public final kinds:Array<Int> = [];
 	public final names:Array<String> = [];
 
+	/** The references of a function that makes none, shared. */
+	@:processWide("an empty record, only ever read")
+	static final NONE = new IrStaticReferences();
+
 	function new() {}
 
 	public static function of(fn:IrFunction):IrStaticReferences {
@@ -282,7 +286,7 @@ class IrStaticReferences {
 				row = body.nextRow(row);
 			}
 		}
-		return references;
+		return references.kinds.length == 0 ? NONE : references;
 	}
 
 	/** Whether two functions reference the same, in the same order. */
@@ -318,7 +322,7 @@ class IrStaticReferences {
 				throw new compiler.core.InternalError("invalid static reference in query store");
 			references.add(kind, input.text());
 		}
-		return references;
+		return references.kinds.length == 0 ? NONE : references;
 	}
 }
 

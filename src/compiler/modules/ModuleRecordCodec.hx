@@ -514,7 +514,7 @@ class ModuleRecordReader {
 			span: at,
 			warnings: warnings
 		};
-		fn.releasedReaches = new TypedReaches(values, createdStart);
+		fn.releasedReaches = TypedReaches.of(values, createdStart);
 		return fn;
 	}
 

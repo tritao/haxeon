@@ -67,10 +67,12 @@ class ScalarArgumentsWarmEditMain {
 			var run = stage.lastRunState(null), input = run == null ? null : run.lastInput;
 
 			if (input != null)
-				for (fn in input)
+				for (index in 0...input.length) {
+					var fn = input.at(index);
 					if (StringTools.startsWith(fn.name, IrScalarArguments.PREFIX)
 						&& StringTools.endsWith(fn.name, "Twice.of"))
 						return fn.version;
+				}
 			throw "The scalar closure pass did not receive the Twice.of clone";
 		}
 		var previous = cloneVersion();

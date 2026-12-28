@@ -361,14 +361,17 @@ class SessionState {
 		if (!sessionScope.bodiesToPack)
 			return 0;
 		sessionScope.bodiesToPack = false;
-		var scratch = new portable.Lz4Scratch(), freed = 0, semantic = semanticProgram;
+		var scratch = new portable.Lz4Scratch(),
+			names = new compiler.core.SharedNames(),
+			freed = 0,
+			semantic = semanticProgram;
 		if (semantic != null)
-			freed += AstFunctions.packBodies(semantic.program, scratch);
+			freed += AstFunctions.packBodies(semantic.program, scratch, names);
 		for (state in modules) {
-			freed += state.packBodies(scratch);
+			freed += state.packBodies(scratch, names);
 			var canonical = canonicalOf(state.name);
 			if (canonical != null)
-				freed += canonical.packBodies(scratch);
+				freed += canonical.packBodies(scratch, names);
 		}
 		var hashLink = backend.hashLink();
 		if (hashLink != null)

@@ -5,8 +5,8 @@ import compiler.ir.IrTypeIds;
 
 /**
  * Dense numbers for the questions lowering puts to the symbol tables and the function layout (`HlSymbolRequest`): one number per
- * question, whatever function or build asked it, so a lowered function keeps its requests as two arrays of numbers, the distinct
- * questions in the order it first asked them and the answer each got (`HlLoweredFunction.keys` and `answers`). Linking asks each
+ * question, whatever function or build asked it, so a lowered function keeps its requests as numbers, the distinct questions in
+ * the order it first asked them and the answer each got (`HlLoweredFunction.requests`). Linking asks each
  * question at most once per build (`HlRequestAnswers`), so a function whose answers all stand costs an array read per request.
  *
  * The session keeps one, with the lowered functions (`HlFunctionQueries`); it only grows, so the copies of the session share it.

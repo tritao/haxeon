@@ -546,7 +546,7 @@ class HlValidator {
 	}
 
 	static function requireRegister(fn:HlFunction, register:Int):Void {
-		if (register < 0 || register >= fn.registers.length)
+		if (register < 0 || register >= fn.registerCount)
 			throw new InternalError('Invalid register $register in function ${fn.functionIndex}');
 	}
 

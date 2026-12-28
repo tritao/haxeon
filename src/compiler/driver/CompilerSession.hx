@@ -96,6 +96,8 @@ class CompilerSession {
 			current.sessionScope.packedBetweenBuilds = true;
 			current.sessionScope.stageMemos.pack();
 			current.state.packBodies();
+			// What computes a canonical form on demand holds the build it belongs to; the next build sets its own.
+			current.state.canonicalProvider.compute = null;
 			current.state.declarationFacts.sealFilters();
 			current.state.purity.stored.sealFilters();
 			current.sessionScope.stageMemos.releaseScratch();

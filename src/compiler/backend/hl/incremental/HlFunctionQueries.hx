@@ -105,7 +105,7 @@ class HlFunctionQueries {
 		new compiler.query.WrittenQueryKind<compiler.ir.analysis.IrNonNullFields>("hl-warm non-null-fields",
 		true);
 
-	/** The numbers of the requests the lowered functions made (`HlLoweredFunction.keys`), which only grow. */
+	/** The numbers of the requests the lowered functions made (`HlLoweredFunction.requests`), which only grow. */
 	public final requestKeys = new HlRequestKeys();
 
 	/** The encoded HashLink module sections of the last plain build, persisted in the query store (ADR 0025, Slice C3). */
