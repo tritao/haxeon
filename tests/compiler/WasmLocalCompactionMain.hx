@@ -5,8 +5,8 @@ import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
+import compiler.backend.wasm.lower.WasmBodyScratch;
 import compiler.backend.wasm.lower.WasmOptimizer;
-import portable.Arena;
 
 /**
  * Local compaction preserves live values, keeps trapping computations, and keeps a value on the stack only across
@@ -15,7 +15,7 @@ import portable.Arena;
 class WasmLocalCompactionMain {
 	/** Compacts `body`, whose only callee (function 0, `main`) takes and returns one i32. */
 	static function compactBody(body:Array<WasmInstruction>, locals:Array<WasmLocal>, parameters:Int)
-		return WasmOptimizer.compactLocals(body, locals, parameters, new Arena(),
+		return WasmOptimizer.compactLocals(body, locals, parameters, new WasmBodyScratch(),
 			_ -> ({parameters: [I32], results: [I32]}:WasmFunctionType));
 
 	static function main():Void {

@@ -6,13 +6,13 @@ import compiler.backend.wasm.gc.WasmGcContext;
 import compiler.backend.wasm.gc.WasmGcDynamicArrays;
 import compiler.backend.wasm.gc.WasmGcRepresentation;
 import compiler.backend.wasm.gc.WasmGcTypePlan;
+import compiler.backend.wasm.lower.WasmBodyScratch;
 import compiler.backend.wasm.lower.WasmLocalCoalescing;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.inspect.IrInterpreter;
-import portable.Arena;
 
 /**
  * Regression tests for demand-driven `$value-dynamic-equal`, table-driven Wasm GC `__std_string` and
@@ -1550,9 +1550,10 @@ class DemandDynamicHelpersMain {
 		}
 		body.push(I32Const(42));
 		body.push(Return);
-		var arena = new Arena();
-		var result = WasmLocalCoalescing.run(body, locals, 0, arena);
-		expect(result.locals.length <= 4,
-			'expected <= 4 coalesced locals for 4200 block-local temps, got ${result.locals.length}');
+		var scratch = new WasmBodyScratch();
+		scratch.load(body);
+		var coalesced = WasmLocalCoalescing.run(scratch, locals, 0);
+		expect(coalesced.length <= 4,
+			'expected <= 4 coalesced locals for 4200 block-local temps, got ${coalesced.length}');
 	}
 }

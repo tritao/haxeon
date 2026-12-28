@@ -386,20 +386,24 @@ class WasmModuleSupport {
 
 	/** Whether the class id in `classId` lies in `ranges` (flattened half-open, `IrClassTypeTests.covered`), as an `i32`. */
 	public static function classIdIn(classId:Int, ranges:Array<Int>):Array<WasmInstruction> {
-		var code:Array<WasmInstruction> = [], at = 0;
+		var code:Array<WasmInstruction> = [];
+		appendClassIdIn(code, classId, ranges);
+		return code;
+	}
+
+	/** Appends `classIdIn` to `code`. */
+	public static function appendClassIdIn(code:Array<WasmInstruction>, classId:Int, ranges:Array<Int>):Void {
+		var at = 0;
 		while (at < ranges.length) {
-			code = code.concat([
-				LocalGet(classId),
-				I32Const(ranges[at]),
-				I32Sub,
-				I32Const(ranges[at + 1] - ranges[at]),
-				I32LtU
-			]);
+			code.push(LocalGet(classId));
+			code.push(I32Const(ranges[at]));
+			code.push(I32Sub);
+			code.push(I32Const(ranges[at + 1] - ranges[at]));
+			code.push(I32LtU);
 			if (at > 0)
 				code.push(I32Or);
 			at += 2;
 		}
-		return code;
 	}
 
 	/**

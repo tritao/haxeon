@@ -179,19 +179,29 @@ class WasmTypeIdPlan {
 			for (argument in native.arguments) types.push(argument);
 			types.push(native.result);
 		}
+		// The values of all bodies share a few types: each is planned once, by its interned id.
+		var seen:Array<Bool> = [];
+		function use(id:Int):Void {
+			while (seen.length <= id)
+				seen.push(false);
+			if (!seen[id]) {
+				seen[id] = true;
+				types.push(IrTypeIds.type(id));
+			}
+		}
 		for (fn in program.functions) {
 			var body = fn.encodedBody();
 			for (index in 0...body.argumentCount())
-				types.push(body.valueType(body.argument(index)));
-			types.push(IrTypeIds.type(body.result));
+				use(body.valueTypeId(body.argument(index)));
+			use(body.result);
 			for (row in body.rows()) {
 				var output = body.output(row);
 				if (output.exists())
-					types.push(body.valueType(output));
+					use(body.valueTypeId(output));
 				for (index in 0...body.operandCount(row))
-					types.push(body.valueType(body.operand(row, index)));
+					use(body.valueTypeId(body.operand(row, index)));
 				if (body.opcode(row) == IrOpcode.TypeValue)
-					types.push(body.typeOperand(row));
+					use(IrTypeIds.id(body.typeOperand(row)));
 			}
 		}
 		return new WasmTypeIdPlan(types, program.classIds.ids);

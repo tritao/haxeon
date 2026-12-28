@@ -29,7 +29,7 @@ class WasmExceptionLowering {
 			for (index in 0...count) {
 				var functionIndex = module.imports.length + index,
 					fn = module.functions[index];
-				if (fn.encodedBody != null)
+				if (fn.encodedBody != null || !handles(fn.body))
 					continue;
 				module.setFunction(functionIndex,
 					new WasmFunction(fn.name, fn.type, fn.locals, lowerSequence(fn.body, payloadType)));
@@ -40,7 +40,7 @@ class WasmExceptionLowering {
 		var results:Array<Null<WasmFunction>> = [for (_ in 0...count) null];
 		compiler.core.Parallel.forEachWith(count, threads, () -> 0, (index, _) -> {
 			var fn = functions[index];
-			if (fn.encodedBody != null)
+			if (fn.encodedBody != null || !handles(fn.body))
 				return;
 			results[index] = new WasmFunction(fn.name, fn.type, fn.locals, lowerSequence(fn.body, payloadType));
 		}, 16);
@@ -49,6 +49,14 @@ class WasmExceptionLowering {
 			if (updated != null)
 				module.setFunction(module.imports.length + index, updated);
 		}
+	}
+
+	/** Whether `lowerSequence` has anything to do in `body`: most functions handle no exception. */
+	static function handles(body:Array<WasmInstruction>):Bool {
+		for (instruction in body)
+			if (instruction.match(Try(_) | Catch(_)))
+				return true;
+		return false;
 	}
 
 	static function lowerSequence(instructions:Array<WasmInstruction>,

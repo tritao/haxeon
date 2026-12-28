@@ -1114,11 +1114,18 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				Return,
 				End
 			]);
-			for (test in compiler.backend.wasm.WasmModuleSupport.classIdTests(plan.program, gc.module))
-				body = body.concat([LocalGet(typeLocal), I32Const(test.typeId), I32Eq, If(null)])
-					.concat(compiler.backend.wasm.WasmModuleSupport.classIdIn(classId, test.ranges))
-					.concat([Return, End]);
-			body = body.concat([I32Const(0), Return, End]);
+			for (test in compiler.backend.wasm.WasmModuleSupport.classIdTests(plan.program, gc.module)) {
+				body.push(LocalGet(typeLocal));
+				body.push(I32Const(test.typeId));
+				body.push(I32Eq);
+				body.push(If(null));
+				compiler.backend.wasm.WasmModuleSupport.appendClassIdIn(body, classId, test.ranges);
+				body.push(Return);
+				body.push(End);
+			}
+			body.push(I32Const(0));
+			body.push(Return);
+			body.push(End);
 		}
 		body.push(End);
 		return body;
