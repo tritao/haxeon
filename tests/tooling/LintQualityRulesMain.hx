@@ -533,6 +533,7 @@ class LintQualityRulesMain {
 				src: 'class Box { var a:Int = 0; }\nfunction f(x:Box):Int return @:privateAccess x.a;\n'
 			},
 			{rule: "no-access-escape", name: "Acc.hx", src: '@:access(foo.Bar)\nclass A {}\n'},
+			{rule: "no-allow-escape", name: "Allow.hx", src: '@:allow(foo.Bar)\nclass A {}\n'},
 			{rule: "no-unwrap", name: "Unwrap.hx", src: 'function f(r:Result<Int, String>):Int return r.unwrap();\n'},
 			{rule: "no-checked-cast", name: "Cast.hx", src: 'class A {}\nfunction f(x:Any):A return cast(x, A);\n'},
 			{
@@ -564,6 +565,28 @@ class LintQualityRulesMain {
 			var sup = assertOptIn(c.rule, dir, p, c.src);
 			assertUnfixable(c.rule, sup);
 		}
+		// `no-allow-escape` ignores comments/strings and respects [lint] enable and [lint.excludeFilesByRule].
+		var allowClean = Path.join([dir, "AllowClean.hx"]);
+		File.saveContent(allowClean,
+			'// @:allow(foo.Bar)\nclass AllowClean { static final s = "@:allow(foo.Bar)"; }\n');
+		if (LintCommand.run(["--only", "no-allow-escape", allowClean]) != 0)
+			throw new Exception("no-allow-escape must ignore comments and string literals");
+		var wsDir = Path.join([base, "allow-escape-ws"]);
+		var wsSrc = Path.join([wsDir, "pkg", "src"]);
+		FileSystem.createDirectory(wsSrc);
+		File.saveContent(Path.join([wsDir, "pkg", "haxeon.toml"]),
+			'version = 1\n[package]\nname = "pkg"\n[lint]\nenable = ["no-allow-escape"]\n');
+		File.saveContent(Path.join([wsSrc, "Hit.hx"]), '@:allow(foo.Bar)\nclass Hit {}\n');
+		var wsFile = Path.join([wsDir, "demo.workspace.toml"]);
+		File.saveContent(wsFile, 'version = 1\n[[projects]]\npath = "pkg/haxeon.toml"\n');
+		if (LintCommand.run(["--workspace", wsFile]) != 1)
+			throw new Exception("expected [lint] enable = [\"no-allow-escape\"] to report @:allow");
+		File.saveContent(wsFile,
+			'version = 1\n[lint.excludeFilesByRule]\nno-allow-escape = ["pkg/src/Hit.hx"]\n'
+			+ '[[projects]]\npath = "pkg/haxeon.toml"\n');
+		if (LintCommand.run(["--workspace", wsFile]) != 0)
+			throw new Exception("expected [lint.excludeFilesByRule] to exclude Hit.hx from no-allow-escape");
+
 		// `else if` chains must stay flat and NOT trip `max-nesting-depth`.
 		var flatElseIf = Path.join([dir, "FlatElseIf.hx"]);
 		File.saveContent(flatElseIf, [

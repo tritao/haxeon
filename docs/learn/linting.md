@@ -16,7 +16,7 @@ automatic rewrites with `--fix`. Rules are organized into named groups:
   manifests (such as test harnesses using `@:privateAccess`/`@:access` or cross-package subclasses).
 - **`all`** (`--all` or `--only all`): `default` + `style` + `correctness` (excludes opt-in rules enabled individually
   via `--only RULE` or `[lint] enable = [...]`, and workspace-only `layering`, `split-packages`, `no-compat`,
-  `manifest-policy`).
+  `manifest-policy`, `unused-dependencies`).
 
 Opt-in syntax and correctness rules can be enabled via `--only RULE` or `[lint] enable = [...]`:
 
@@ -79,6 +79,8 @@ Opt-in syntax and correctness rules can be enabled via `--only RULE` or `[lint] 
   unparenthesized compound boolean conditions in ternaries, adding explicit parentheses.
 - `no-private-access`: flags `@:privateAccess` (use `internal` visibility or typed accessors).
 - `no-access-escape`: flags `@:access(...)` (use `internal` visibility or typed public APIs).
+- `no-allow-escape`: flags `@:allow(...)` (use `internal` with `[package] friends` or an explicit public/narrow
+  interface).
 - `no-unwrap`: flags zero-argument `.unwrap()` calls (handle or propagate `Result` instead).
 - `no-checked-cast`: flags `cast(expr, Type)` (prefer typed abstractions, `expr as? Type`, or `case x is Type:`).
 - `no-nested-ternary`: flags nested/chained ternary expressions.
@@ -223,9 +225,11 @@ missing quantity
   `std.thread.Mutex` instance receivers with no matching `<receiver>.release()` call in the same function or lambda
   body (including inside `defer`). Calls on `std.thread.Semaphore`, custom classes, or static `Foo.acquire()` helpers
   are not flagged.
-- **`no-compat`**, **`split-packages`** and **`manifest-policy`** (`--only RULE --workspace FILE [--layering FILE]`): check
-  the manifests and packages of a workspace against the policies in its `[lint]` section. `[lint.deny]` says what is
-  forbidden, and `[lint.allow]` which packages may do it all the same:
+- **`no-compat`**, **`split-packages`**, **`manifest-policy`** and **`unused-dependencies`** (`--only RULE --workspace FILE [--layering FILE]`): check
+  the manifests and packages of a workspace against the policies in its `[lint]` section. `unused-dependencies` reports
+  declared path dependencies that no `.hx` file in a unit references (skipping units or dependencies with no `.hx` files
+  and entries in `[lint] allowUnusedDependencies` per manifest or `[lint.allowUnusedDependencies]` in the workspace).
+  `[lint.deny]` says what is forbidden, and `[lint.allow]` which packages may do it all the same:
 
   ```toml
   [defaults]

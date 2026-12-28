@@ -11,6 +11,7 @@ import compiler.syntax.Token;
 import haxe.Json;
 import haxe.io.Path;
 import portable.toml.TomlParser;
+import project.ManifestSchema.ManifestObject;
 import project.PackageManifest;
 import sys.FileSystem;
 import sys.io.File;
@@ -34,6 +35,9 @@ private class LayeringUnit {
 	/** Friend package names declared in `[package] friends = [...]` (authorized targets for `@:allow`). */
 	public final friends:Array<String>;
 
+	/** Dependency names declared in `[lint] allowUnusedDependencies = [...]`. */
+	public final allowUnusedDependencies:Array<String>;
+
 	/** The path dependencies it declares, sorted by name. */
 	public final dependencies:Array<{name:String, manifest:String}> = [];
 
@@ -44,13 +48,14 @@ private class LayeringUnit {
 	public var layerPath:Null<PathGlob> = null;
 
 	public function new(manifest:String, name:String, library:Bool, roots:Array<String>, ?rootPackage:String,
-			?friends:Array<String>) {
+			?friends:Array<String>, ?allowUnusedDependencies:Array<String>) {
 		this.manifest = manifest;
 		this.name = name;
 		this.library = library;
 		this.roots = roots;
 		this.rootPackage = rootPackage;
 		this.friends = friends == null ? [] : friends.copy();
+		this.allowUnusedDependencies = allowUnusedDependencies == null ? [] : allowUnusedDependencies.copy();
 	}
 
 	public function declares(other:LayeringUnit):Bool {
@@ -127,6 +132,12 @@ class LayeringLint {
 	/** Whether split packages are reported, unless `[lint.deny] split-packages = false` says otherwise. */
 	var deniesSplitPackages = true;
 
+	/** Forbidden dependency rules from `[layering.forbid]`: unit pattern -> forbidden target patterns. */
+	final forbidRules:Array<{source:String, targets:Array<String>}> = [];
+
+	/** Workspace-level `[lint.allowUnusedDependencies]`: unit pattern -> allowed unreferenced dependency names. */
+	final unusedDepAllowlist:Array<{unitPattern:String, deps:Array<String>}> = [];
+
 	final findings:Array<{path:String, line:Int, message:String}> = [];
 
 	/** The directory of the workspace file, which path entries are relative to, with a trailing slash. */
@@ -151,6 +162,14 @@ class LayeringLint {
 		return findings.length > 0 ? 1 : 0;
 	}
 
+	/** Checks only unused path dependencies across workspace units, prints each finding, and returns 1 if any. */
+	public static function runUnusedDependencies(workspacePath:String, ?policyPath:String):Int {
+		var findings = checkUnusedDependenciesOnly(workspacePath, policyPath);
+		for (finding in findings)
+			Sys.println(finding);
+		return findings.length > 0 ? 1 : 0;
+	}
+
 	/** Checks only split packages across workspace units (no `[layering].layers` required). */
 	public static function checkSplitPackagesOnly(workspacePath:String, ?policyPath:String):Array<String> {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
@@ -160,6 +179,18 @@ class LayeringLint {
 		lint.loadSplitPackagePolicy(workspacePath, policyPath ?? workspacePath);
 		lint.assignFiles();
 		lint.checkSplitPackages();
+		return lint.sortedFindings();
+	}
+
+	/** Checks only unused path dependencies across workspace units (no `[layering].layers` required). */
+	public static function checkUnusedDependenciesOnly(workspacePath:String, ?policyPath:String):Array<String> {
+		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
+		for (project in workspace.projects)
+			lint.addUnit(Path.normalize(FileSystem.absolutePath(project.manifestPath)));
+		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
+		lint.loadUnusedDependencyAllowlist(workspacePath, policyPath ?? workspacePath);
+		lint.assignFiles();
+		lint.checkUnusedDependencies();
 		return lint.sortedFindings();
 	}
 
@@ -197,7 +228,8 @@ class LayeringLint {
 			unit = new LayeringUnit(manifest, parsed.packageName, parsed.entry == null, [
 				for (root in parsed.sourceRoots)
 					Path.addTrailingSlash(Path.normalize(Path.join([directory, root])))
-			], parsed.rootPackage, parsed.friends);
+			], parsed.rootPackage, parsed.friends,
+				parsed.lint == null ? null : parsed.lint.allowUnusedDependencies);
 		unitByManifest.set(manifest, unit);
 		units.push(unit);
 		var names = [for (name in parsed.dependencies.keys()) name];
@@ -230,31 +262,41 @@ class LayeringLint {
 		if (policy == null)
 			throw new InternalError('$policyPath has no "layering" key');
 		var layers:Null<Array<Array<String>>> = Reflect.field(policy, "layers"),
-			applicationNames:Null<Array<String>> = Reflect.field(policy, "applicationOnly");
-		if (layers == null)
+			applicationNames:Null<Array<String>> = Reflect.field(policy, "applicationOnly"),
+			hasForbid = Reflect.hasField(policy, "forbid"),
+			forbid = WorkspaceManifest.parseLayeringForbid(ManifestObject.tryOf(policy, policyPath), policyPath);
+		if (layers == null && !hasForbid)
 			throw new InternalError('$policyPath "layering" must list its "layers"');
-		var paths:Array<{glob:PathGlob, pattern:String, layer:Int}> = [];
-		for (index in 0...layers.length)
-			for (pattern in layers[index])
-				if (isPath(pattern))
-					paths.push({glob: new PathGlob(pattern), pattern: pattern, layer: index});
-				else
-					for (unit in matching(pattern, policyPath))
-						place(unit, index);
-		// The most specific first, so that a unit one placed is only compared with those that say as much.
-		paths.sort((left, right) -> {
-			var order = PathGlob.compareSpecificity(left.glob, right.glob);
-			return order != 0 ? order : left.layer - right.layer;
-		});
-		for (path in paths)
-			for (unit in matching(path.pattern, policyPath)) {
-				var placed = unit.layerPath;
-				if (unit.layer < 0
-					|| (placed != null && PathGlob.compareSpecificity(path.glob, placed) == 0)) {
-					place(unit, path.layer);
-					unit.layerPath = path.glob;
+		for (rule in forbid) {
+			validatePattern(rule.source, policyPath);
+			for (target in rule.targets)
+				validatePattern(target, policyPath);
+			forbidRules.push(rule);
+		}
+		if (layers != null) {
+			var paths:Array<{glob:PathGlob, pattern:String, layer:Int}> = [];
+			for (index in 0...layers.length)
+				for (pattern in layers[index])
+					if (isPath(pattern))
+						paths.push({glob: new PathGlob(pattern), pattern: pattern, layer: index});
+					else
+						for (unit in matching(pattern, policyPath))
+							place(unit, index);
+			// The most specific first, so that a unit one placed is only compared with those that say as much.
+			paths.sort((left, right) -> {
+				var order = PathGlob.compareSpecificity(left.glob, right.glob);
+				return order != 0 ? order : left.layer - right.layer;
+			});
+			for (path in paths)
+				for (unit in matching(path.pattern, policyPath)) {
+					var placed = unit.layerPath;
+					if (unit.layer < 0
+						|| (placed != null && PathGlob.compareSpecificity(path.glob, placed) == 0)) {
+						place(unit, path.layer);
+						unit.layerPath = path.glob;
+					}
 				}
-			}
+		}
 		var applicationOnly:Array<LayeringUnit> = [];
 		for (pattern in applicationNames ?? [])
 			for (unit in matching(pattern, policyPath))
@@ -290,6 +332,67 @@ class LayeringLint {
 				allowedSplitPackages.set(name, true);
 		}
 		deniesSplitPackages = denied ?? true;
+	}
+
+	/** Loads workspace-level `[lint.allowUnusedDependencies]` from `policyPath` and `workspacePath`. */
+	function loadUnusedDependencyAllowlist(workspacePath:String, policyPath:String):Void {
+		var paths = policyPath == workspacePath ? [workspacePath] : [policyPath, workspacePath];
+		for (path in paths) {
+			var policy = WorkspaceLintPolicy.load(path);
+			var keys = [for (k in policy.allowUnusedDependencies.keys()) k];
+			keys.sort(Reflect.compare);
+			for (unitPattern in keys) {
+				validatePattern(unitPattern, path);
+				unusedDepAllowlist.push({
+					unitPattern: unitPattern,
+					deps: policy.allowUnusedDependencies.get(unitPattern) ?? []
+				});
+			}
+		}
+	}
+
+	/** Rejects a non-path package pattern that places `*` anywhere except the end. */
+	static function validatePattern(pattern:String, policyPath:String):Void {
+		if (isPath(pattern))
+			return;
+		var star = pattern.indexOf("*");
+		if (star >= 0 && star != pattern.length - 1)
+			throw new InternalError('$policyPath: "$pattern" may hold "*" only at its end');
+	}
+
+	/** Whether `pattern` (a path glob or package name with optional trailing `*`) matches `unit`. */
+	function matchesPattern(pattern:String, unit:LayeringUnit):Bool {
+		if (isPath(pattern))
+			return matchesPath(new PathGlob(pattern), unit);
+		var star = pattern.indexOf("*");
+		return star < 0 ? unit.name == pattern : StringTools.startsWith(unit.name, pattern.substr(0, star));
+	}
+
+	function unitMatchesAnyForbid(unit:LayeringUnit):Bool {
+		for (rule in forbidRules)
+			if (matchesPattern(rule.source, unit))
+				return true;
+		return false;
+	}
+
+	function firstForbidMatch(unit:LayeringUnit, target:LayeringUnit):Null<{source:String, target:String}> {
+		for (rule in forbidRules)
+			if (matchesPattern(rule.source, unit))
+				for (targetPattern in rule.targets)
+					if (matchesPattern(targetPattern, target))
+						return {source: rule.source, target: targetPattern};
+		return null;
+	}
+
+	function isUnusedDependencyAllowed(unit:LayeringUnit, depName:String, targetName:String):Bool {
+		if (unit.allowUnusedDependencies.indexOf(depName) >= 0
+			|| unit.allowUnusedDependencies.indexOf(targetName) >= 0)
+			return true;
+		for (entry in unusedDepAllowlist)
+			if (matchesPattern(entry.unitPattern, unit)
+				&& (entry.deps.indexOf(depName) >= 0 || entry.deps.indexOf(targetName) >= 0))
+				return true;
+		return false;
 	}
 
 	/**
@@ -397,7 +500,7 @@ class LayeringLint {
 		}
 	}
 
-	/** Layer order and `applicationOnly` on the dependencies each manifest declares. */
+	/** Layer order, `applicationOnly`, and `[layering.forbid]` on the dependencies each manifest declares. */
 	function checkDependencies(applicationOnly:Array<LayeringUnit>):Void {
 		for (unit in units)
 			for (dependency in unit.dependencies) {
@@ -408,7 +511,140 @@ class LayeringLint {
 				if (unit.library && applicationOnly.indexOf(target) >= 0)
 					report(unit.manifest, dependencyLine(unit.manifest, dependency.name),
 						'library ${unit.name} depends on ${target.name}, which only applications may depend on: declare the units it uses');
+				var forbidden = firstForbidMatch(unit, target);
+				if (forbidden != null)
+					report(unit.manifest, dependencyLine(unit.manifest, dependency.name),
+						'${unit.name} depends on ${target.name}, forbidden by [layering.forbid] "${forbidden.source}" -> "${forbidden.target}"');
 			}
+	}
+
+	/**
+	 * Reports declared path dependencies that no `.hx` file owned by `unit` references via import, `using`, qualified name,
+	 * or `@:access`/`@:allow` grant. Skips units with 0 `.hx` files, dependencies with 0 `.hx` files (e.g. pure-native or
+	 * umbrella packages), and dependencies allowlisted in `[lint] allowUnusedDependencies` (manifest or workspace).
+	 */
+	function checkUnusedDependencies():Void {
+		var unitSourceCounts:Map<String, Int> = [];
+		for (_ => owner in owners)
+			unitSourceCounts.set(owner.manifest, (unitSourceCounts.get(owner.manifest) ?? 0) + 1);
+
+		// Index module names and package names for each unit that has `.hx` files (handling `rootPackage` and `package` headers).
+		var moduleOwners:Map<String, Array<LayeringUnit>> = [];
+		var packageOwners:Map<String, Array<LayeringUnit>> = [];
+		inline function addOwner(map:Map<String, Array<LayeringUnit>>, key:String, unit:LayeringUnit):Void {
+			var list = map.get(key);
+			if (list == null)
+				map.set(key, list = []);
+			if (list.indexOf(unit) < 0)
+				list.push(unit);
+		}
+		for (unit in units) {
+			for (root in unit.roots)
+				for (file in sources(root)) {
+					var relative = Path.withoutExtension(file.substr(root.length)).split("/");
+					var relModule = relative.join(".");
+					addOwner(moduleOwners, relModule, unit);
+					if (relative.length > 1)
+						addOwner(packageOwners, relative.slice(0, relative.length - 1).join("."), unit);
+					var pkgName = packageNameOf(file, unit, relative);
+					if (pkgName != null && pkgName != "") {
+						var stem = relative[relative.length - 1];
+						addOwner(moduleOwners, pkgName + "." + stem, unit);
+						addOwner(packageOwners, pkgName, unit);
+					}
+					if (unit.rootPackage != null && unit.rootPackage != "") {
+						addOwner(moduleOwners, unit.rootPackage + "." + relModule, unit);
+						addOwner(packageOwners, unit.rootPackage, unit);
+						if (relative.length > 1)
+							addOwner(packageOwners,
+								unit.rootPackage + "." + relative.slice(0, relative.length - 1).join("."), unit);
+					}
+				}
+		}
+
+		// Record which declared dependencies each unit references.
+		var usedDeps:Map<String, Map<String, Bool>> = [];
+		inline function markUsed(unit:LayeringUnit, target:LayeringUnit):Void {
+			var map = usedDeps.get(unit.manifest);
+			if (map == null)
+				usedDeps.set(unit.manifest, map = []);
+			map.set(target.manifest, true);
+		}
+		function markMatchingDeclared(unit:LayeringUnit, pathParts:Array<String>):Void {
+			if (pathParts.length == 0)
+				return;
+			var declared:Map<String, Bool> = [];
+			for (dep in unit.dependencies)
+				declared.set(dep.manifest, true);
+			if (pathParts[pathParts.length - 1] == "*") {
+				var pkg = pathParts.slice(0, pathParts.length - 1).join(".");
+				for (candidate in packageOwners.get(pkg) ?? [])
+					if (declared.exists(candidate.manifest))
+						markUsed(unit, candidate);
+				return;
+			}
+			// Try longest prefix against module owners, then package owners.
+			var count = pathParts.length;
+			while (count > 0) {
+				var prefix = pathParts.slice(0, count).join(".");
+				var matchedAny = false;
+				for (candidate in moduleOwners.get(prefix) ?? [])
+					if (declared.exists(candidate.manifest)) {
+						markUsed(unit, candidate);
+						matchedAny = true;
+					}
+				if (matchedAny)
+					return;
+				count--;
+			}
+			var full = pathParts.join(".");
+			for (dep in unit.dependencies) {
+				var target = unitAt(dep.manifest);
+				if (target.rootPackage != null && target.rootPackage != ""
+					&& (full == target.rootPackage || StringTools.startsWith(full, target.rootPackage + ".")))
+					markUsed(unit, target);
+			}
+		}
+
+		for (file => unit in owners) {
+			if (unit.dependencies.length == 0)
+				continue;
+			var references = read(file);
+			if (references == null)
+				continue;
+			for (reference in references.imports) {
+				var resolved = resolveImport(unit, reference.path);
+				if (resolved != null && resolved != unit && unit.declares(resolved))
+					markUsed(unit, resolved);
+				else
+					markMatchingDeclared(unit, reference.path);
+			}
+			for (grant in references.grants)
+				markMatchingDeclared(unit, grant.name.split("."));
+		}
+
+		for (unit in units) {
+			if ((unitSourceCounts.get(unit.manifest) ?? 0) == 0)
+				continue;
+			var used = usedDeps.get(unit.manifest);
+			for (dependency in unit.dependencies) {
+				var target = unitAt(dependency.manifest);
+				if (!hasSourceFiles(target))
+					continue;
+				if (isUnusedDependencyAllowed(unit, dependency.name, target.name))
+					continue;
+				if (used == null || !used.exists(target.manifest))
+					report(unit.manifest, dependencyLine(unit.manifest, dependency.name),
+						'${unit.name} declares dependency "${dependency.name}" which is not referenced by any .hx file in ${unit.name}; remove it or add it to [lint] allowUnusedDependencies');
+			}
+		}
+	}
+
+	function hasSourceFiles(unit:LayeringUnit):Bool {
+		for (root in unit.roots)
+			if (sources(root).length > 0)
+				return true;
+		return false;
 	}
 
 	function checkSplitPackages():Void {
@@ -496,7 +732,8 @@ class LayeringLint {
 	}
 
 	function checkFile(file:String, unit:LayeringUnit):Void {
-		if (!unit.library)
+		var hasForbid = unitMatchesAnyForbid(unit);
+		if (!unit.library && !hasForbid)
 			return;
 		var references = read(file);
 		if (references == null)
@@ -506,19 +743,24 @@ class LayeringLint {
 			if (target == null || target == unit)
 				continue;
 			var path = reference.path.join(".");
-			if (unit.layer >= 0 && target.layer > unit.layer)
+			if (unit.library && unit.layer >= 0 && target.layer > unit.layer)
 				report(file, reference.line,
 					'${describe(unit)} ${reference.verb} $path from ${describe(target)}, a higher layer');
-			if (!unit.declares(target))
+			if (unit.library && !unit.declares(target))
 				report(file, reference.line,
 					'${unit.name} ${reference.verb} $path from ${target.name}, which it does not declare as a dependency');
+			var forbidden = firstForbidMatch(unit, target);
+			if (forbidden != null)
+				report(file, reference.line,
+					'${unit.name} ${reference.verb} $path from ${target.name}, forbidden by [layering.forbid] "${forbidden.source}" -> "${forbidden.target}"');
 		}
-		for (grant in references.grants) {
-			var target = grantTarget(unit, grant.name, grant.metadata == "allow");
-			if (target != null)
-				report(file, grant.line,
-					'@:${grant.metadata}(${grant.name}) in ${unit.name} names ${target.name}, which ${unit.name} does not depend on');
-		}
+		if (unit.library)
+			for (grant in references.grants) {
+				var target = grantTarget(unit, grant.name, grant.metadata == "allow");
+				if (target != null)
+					report(file, grant.line,
+						'@:${grant.metadata}(${grant.name}) in ${unit.name} names ${target.name}, which ${unit.name} does not depend on');
+			}
 	}
 
 	/** The unit an import reaches, found as the compiler finds it: the unit's own roots, then its dependencies'. */
@@ -531,7 +773,7 @@ class LayeringLint {
 				if (owners != null)
 					return unit.roots.indexOf(root) >= 0 ? unit : owners[0];
 			}
-			return null;
+			return resolveByRootPackage(unit, path.slice(0, path.length - 1).join("."), true);
 		}
 		var count = path.length;
 		while (count > 0) {
@@ -542,6 +784,36 @@ class LayeringLint {
 					return unit.roots.indexOf(root) >= 0 ? unit : owner;
 			}
 			count--;
+		}
+		return resolveByRootPackage(unit, path.join("."), false);
+	}
+
+	/** Fallback resolution for units that declare `rootPackage` with files placed directly under their source roots. */
+	function resolveByRootPackage(unit:LayeringUnit, dotted:String, wildcard:Bool):Null<LayeringUnit> {
+		var reach = closure(unit);
+		for (candidate in units) {
+			if (!reach.exists(candidate.manifest) || candidate.rootPackage == null || candidate.rootPackage == "")
+				continue;
+			var rp = candidate.rootPackage;
+			if (dotted != rp && !StringTools.startsWith(dotted, rp + "."))
+				continue;
+			var tail = dotted == rp ? "" : dotted.substr(rp.length + 1);
+			if (wildcard) {
+				var dir = tail == "" ? "" : StringTools.replace(tail, ".", "/") + "/";
+				for (root in candidate.roots)
+					if (directoryOwners.exists(root + dir))
+						return candidate;
+			} else if (tail != "") {
+				var parts = tail.split(".");
+				var count = parts.length;
+				while (count > 0) {
+					var module = parts.slice(0, count).join("/") + ".hx";
+					for (root in candidate.roots)
+						if (owners.exists(root + module))
+							return candidate;
+					count--;
+				}
+			}
 		}
 		return null;
 	}

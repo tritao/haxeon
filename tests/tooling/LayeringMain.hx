@@ -65,11 +65,13 @@ class LayeringMain {
 			library(root, "mid", ["low", "high"]);
 		}, ["mid/haxeon.toml:6: mid (layer 2) depends on high (layer 3), a higher layer"]);
 		checkPathEntries(base);
+		checkForbidRules(base);
+		checkUnusedDependenciesRule(base);
 		checkSplitPackagesRule(base);
 		checkNoCompatRule(base);
 		checkCombinedWorkspaceCli(base);
 		FileTree.remove(base);
-		Sys.println("PASS: lint layering, split-packages, and no-compat report each check cleanly");
+		Sys.println("PASS: lint layering, forbid, unused-dependencies, split-packages, and no-compat report each check cleanly");
 	}
 
 	/** Layer entries by path, over `core/a`, `core/deep/b` and `edge/c`, where `a` depends on `c` and `c` on `b`. */
@@ -126,6 +128,187 @@ class LayeringMain {
 		expect("settled-tie", '"layers":[["core/*/b"],["core/*/b"],["core/deep/b","edge/c"]]', []);
 	}
 
+	static function checkForbidRules(base:String):Void {
+		function unit(root:String, dir:String, name:String, deps:Array<String>, ?entry:String,
+				?rootPackage:String):Void {
+			var entryLine = entry == null ? "" : 'entry = "$entry"\n';
+			var rpLine = rootPackage == null ? "" : 'rootPackage = "$rootPackage"\n';
+			write(root, '$dir/haxeon.toml',
+				'version = 1\n$entryLine${rpLine}[package]\nname = "$name"\n[dependencies]\n${deps.join("\n")}\n');
+		}
+		function makeWorkspace(name:String, policyToml:String, withBadDep:Bool, withScopedImport:Bool = false):String {
+			var root = Path.join([base, "forbid-" + name]);
+			unit(root, "core/math", "math", []);
+			source(root, "core/math", "math/Math.hx", "package math;\nclass Math {}\n");
+			unit(root, "aec/bimkit", "bimkit", [], null, withScopedImport ? "bimkit" : null);
+			source(root, "aec/bimkit", withScopedImport ? "Bim.hx" : "bimkit/Bim.hx",
+				"package bimkit;\nclass Bim {}\n");
+			unit(root, "robotics/humankit-sim", "humankit-sim", []);
+			source(root, "robotics/humankit-sim", "humankit/Human.hx", "package humankit;\nclass Human {}\n");
+			unit(root, "machines/arm/ctrl", "arm-ctrl", []);
+			source(root, "machines/arm/ctrl", "arm/Ctrl.hx", "package arm;\nclass Ctrl {}\n");
+			unit(root, "core/engine", "engine",
+				withBadDep
+				? [
+					'bimkit = { path = "../../aec/bimkit" }',
+					'arm-ctrl = { path = "../../machines/arm/ctrl" }'
+				]
+				: ['math = { path = "../math" }']);
+			source(root, "core/engine", "engine/Engine.hx", "package engine;\nclass Engine {}\n");
+			unit(root, "app", "app",
+				withBadDep
+				? [
+					'engine = { path = "../core/engine" }',
+					'humankit-sim = { path = "../robotics/humankit-sim" }'
+				]
+				: ['engine = { path = "../core/engine" }'],
+				"app.Main");
+			source(root, "app", "app/Main.hx",
+				withScopedImport
+				? "package app;\nimport bimkit.Bim;\nfunction main() {}\n"
+				: "package app;\nimport engine.Engine;\nfunction main() {}\n");
+			write(root, "demo.workspace.toml",
+				'version = 1\n\n$policyToml\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
+			return Path.join([root, "demo.workspace.toml"]);
+		}
+
+		var forbidPolicy =
+			'[layering.forbid]\n'
+			+ 'app = ["bimkit", "framingkit", "humankit*", "robotkit*"]\n'
+			+ '"core/*" = ["aec/*", "manufacturing/*", "robotics/*", "sim/*", "machines/**"]\n';
+
+		// Clean pass with standalone [layering.forbid] (no layers) and unmatched preemptive target globs.
+		var cleanWs = makeWorkspace("clean", forbidPolicy, false);
+		var cleanFound = cli.lint.LayeringLint.check(cleanWs, cleanWs);
+		if (cleanFound.length != 0)
+			throw 'forbid clean: expected none, got ${cleanFound.join("\n")}';
+
+		// Violations on both application (name glob) and library (path glob + **).
+		var badWs = makeWorkspace("bad", forbidPolicy, true);
+		var badFound = cli.lint.LayeringLint.check(badWs, badWs);
+		var expectedFragments = [
+			'app depends on humankit-sim, forbidden by [layering.forbid] "app" -> "humankit*"',
+			'engine depends on arm-ctrl, forbidden by [layering.forbid] "core/*" -> "machines/**"',
+			'engine depends on bimkit, forbidden by [layering.forbid] "core/*" -> "aec/*"'
+		];
+		if (badFound.length != expectedFragments.length)
+			throw 'forbid bad: expected ${expectedFragments.length} findings, got:\n${badFound.join("\n")}';
+		for (fragment in expectedFragments)
+			if (!Lambda.exists(badFound, line -> line.indexOf(fragment) >= 0))
+				throw 'forbid bad: missing "$fragment" in:\n${badFound.join("\n")}';
+
+		// Transitive import into a rootPackage-scoped forbidden dependency from an application unit.
+		var importWs = makeWorkspace("scoped-import", forbidPolicy, true, true);
+		var importFound = cli.lint.LayeringLint.check(importWs, importWs);
+		if (!Lambda.exists(importFound,
+			line -> line.indexOf('app imports bimkit.Bim from bimkit, forbidden by [layering.forbid] "app" -> "bimkit"')
+			>= 0))
+			throw 'forbid scoped import: expected app import violation, got:\n${importFound.join("\n")}';
+
+		// Invalid non-trailing wildcard in [layering.forbid] is rejected.
+		var badPatternWs = makeWorkspace("bad-pattern", '[layering.forbid]\napp = ["human*kit"]\n', false);
+		var patternErr = "";
+		try
+			cli.lint.LayeringLint.check(badPatternWs, badPatternWs)
+		catch (e:compiler.core.InternalError)
+			patternErr = e.message;
+		if (patternErr.indexOf('may hold "*" only at its end') < 0)
+			throw 'forbid bad pattern: expected wildcard error, got "$patternErr"';
+
+		// Invalid [layering.forbid] shape is rejected by WorkspaceManifest.load.
+		var badShapeWs = makeWorkspace("bad-shape", '[layering.forbid]\napp = "bimkit"\n', false);
+		var shapeErr = "";
+		try
+			build.WorkspaceManifest.load(badShapeWs)
+		catch (e:compiler.core.InternalError)
+			shapeErr = e.message;
+		if (shapeErr.indexOf("[layering.forbid]") < 0)
+			throw 'forbid bad shape: expected schema error, got "$shapeErr"';
+	}
+
+	static function checkUnusedDependenciesRule(base:String):Void {
+		var root = Path.join([base, "unused-deps"]);
+		// Used via import.
+		library(root, "used-import", []);
+		source(root, "used-import", "used/Imp.hx", "package used;\nclass Imp {}\n");
+		// Used via qualified name in code.
+		library(root, "used-qual", []);
+		source(root, "used-qual", "qual/Qual.hx", "package qual;\nclass Qual {}\n");
+		// Used via rootPackage prefix (files directly under src/).
+		write(root, "used-rp/haxeon.toml",
+			'version = 1\nrootPackage = "my.scoped"\n[package]\nname = "used-rp"\n');
+		source(root, "used-rp", "Scoped.hx", "package my.scoped;\nclass Scoped {}\n");
+		// Used via @:access grant.
+		library(root, "used-grant", []);
+		source(root, "used-grant", "grant/Grant.hx", "package grant;\nclass Grant {}\n");
+		// Pure native/FFI-only dependency with 0 .hx source files (must be skipped).
+		write(root, "native-only/haxeon.toml", 'version = 1\n[package]\nname = "native-only"\n');
+		write(root, "native-only/native/stub.c", "int stub(void) { return 0; }\n");
+		// Unused Haxe dependency (must be flagged).
+		library(root, "unused-lib", []);
+		source(root, "unused-lib", "unused/Dead.hx", "package unused;\nclass Dead {}\n");
+		// Unused dependency allowlisted in manifest `[lint] allowUnusedDependencies`.
+		library(root, "allowed-local", []);
+		source(root, "allowed-local", "alocal/Local.hx", "package alocal;\nclass Local {}\n");
+		// Unused dependency allowlisted in workspace `[lint.allowUnusedDependencies]`.
+		library(root, "allowed-ws", []);
+		source(root, "allowed-ws", "aws/Ws.hx", "package aws;\nclass Ws {}\n");
+		// Umbrella unit with 0 .hx files (must be skipped even though it depends on unused-lib).
+		library(root, "umbrella-empty", ["unused-lib"]);
+
+		write(root, "app/haxeon.toml",
+			'version = 1\nentry = "app.Main"\n\n[package]\nname = "app"\n\n'
+			+ '[dependencies]\n'
+			+ 'used-import = { path = "../used-import" }\n'
+			+ 'used-qual = { path = "../used-qual" }\n'
+			+ 'used-rp = { path = "../used-rp" }\n'
+			+ 'used-grant = { path = "../used-grant" }\n'
+			+ 'native-only = { path = "../native-only" }\n'
+			+ 'unused-lib = { path = "../unused-lib" }\n'
+			+ 'allowed-local = { path = "../allowed-local" }\n'
+			+ 'allowed-ws = { path = "../allowed-ws" }\n'
+			+ 'umbrella-empty = { path = "../umbrella-empty" }\n\n'
+			+ '[lint]\nallowUnusedDependencies = ["allowed-local"]\n');
+		source(root, "app", "app/Main.hx",
+			'package app;\nimport used.Imp;\nimport my.scoped.Scoped;\n@:access(grant.Grant)\n'
+			+ 'function main() { final _ = new qual.Qual(); }\n');
+
+		write(root, "demo.workspace.toml",
+			'version = 1\n\n[lint.allowUnusedDependencies]\napp = ["allowed-ws"]\n\n'
+			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
+		var ws = Path.join([root, "demo.workspace.toml"]);
+		var found = cli.lint.LayeringLint.checkUnusedDependenciesOnly(ws);
+		if (found.length != 1 || found[0].indexOf('app declares dependency "unused-lib"') < 0)
+			throw 'unused-dependencies: expected only unused-lib finding, got:\n${found.join("\n")}';
+
+		// CLI wiring returns 1 on violation, rejects --fix and path filters.
+		if (cli.lint.LintCommand.run(["--only", "unused-dependencies", "--workspace", ws]) != 1)
+			throw "expected --only unused-dependencies to exit 1 when unused-lib is present";
+		var fixRejected = false;
+		try {
+			cli.lint.LintCommand.run(["--fix", "--only", "unused-dependencies", "--workspace", ws]);
+		} catch (e:compiler.core.InternalError) {
+			fixRejected = e.message.indexOf("has no fix") >= 0;
+		}
+		if (!fixRejected)
+			throw "expected --fix --only unused-dependencies to fail with 'has no fix'";
+		var pathRejected = false;
+		try {
+			cli.lint.LintCommand.run(["--only", "unused-dependencies", "--workspace", ws, root]);
+		} catch (_:compiler.core.UsageError) {
+			pathRejected = true;
+		}
+		if (!pathRejected)
+			throw "expected --only unused-dependencies with path filter to throw UsageError";
+
+		// Clean workspace after allowlisting unused-lib via workspace glob exits 0.
+		write(root, "clean.workspace.toml",
+			'version = 1\n\n[lint.allowUnusedDependencies]\napp = ["allowed-ws"]\n"app/" = ["unused-lib"]\n\n'
+			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
+		var cleanWs = Path.join([root, "clean.workspace.toml"]);
+		if (cli.lint.LintCommand.run(["--only", "unused-dependencies", "--workspace", cleanWs]) != 0)
+			throw "expected --only unused-dependencies to exit 0 after allowlisting";
+	}
 	static function checkSplitPackagesRule(base:String):Void {
 		// Standalone split-packages works without any [layering] section at all.
 		var cleanRoot = fixture(base, "split-only-clean", POLICY);

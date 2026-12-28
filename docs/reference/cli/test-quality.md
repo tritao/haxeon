@@ -354,8 +354,8 @@ mutex-defer-release = ["*.gen.hx", "schemas/**"]
 ```
 
 Each entry is written as those of `excludeFiles`, which still leaves its files out of every rule. A name that is no rule or group
-is an error, as are `layering`, `split-packages`, `no-compat` and `manifest-policy`, which check manifests and packages:
-`[lint.allow]` lists their exceptions. `haxeon fmt` formats these files.
+is an error, as are `layering`, `split-packages`, `no-compat`, `manifest-policy` and `unused-dependencies`, which check manifests and packages:
+`[lint.allow]` lists their exceptions (`[lint.allowUnusedDependencies]` for `unused-dependencies`). `haxeon fmt` formats these files.
 
 A typed rule that checks whole projects (`unbound-local`, `module-namespace`, `throw-non-exception`, `integer-text`,
 `no-typedef-mutation`, `discarded-result`, `unclosed-disposable`, `mutex-defer-release`), named by `--only`, instead checks the
@@ -367,9 +367,9 @@ projects the workspace lists and what they depend on, less the same files and th
 haxeon lint --workspace demo.workspace.toml --only layering,shadowed-local,no-typedef-mutation
 ```
 
-Rules that read files run first, then `layering`, `split-packages`, `no-compat` and `manifest-policy`, then the typed rules that
+Rules that read files run first, then `layering`, `split-packages`, `no-compat`, `manifest-policy` and `unused-dependencies`, then the typed rules that
 check whole projects. `--fix` fixes what the rules that read files can, and the others report on the result; it is an error when
-no named rule reads files. The four rules that check manifests and packages need `--workspace` and take no PATHs, so neither
+no named rule reads files. The five rules that check manifests and packages need `--workspace` and take no PATHs, so neither
 does a command that names one.
 
 The opt-in rule `layering` checks a workspace rather than files: it takes no file
@@ -392,7 +392,16 @@ layers = [
   ["robotkit-*"],
 ]
 applicationOnly = ["robotkit"]
+
+[layering.forbid]
+app = ["bimkit", "framingkit", "humankit*", "robotkit*"]
+"core/*" = ["aec/*", "manufacturing/*", "robotics/*", "sim/*", "machines/**"]
 ```
+
+`[layering.forbid]` applies to both libraries and applications, mapping a declaring unit pattern (package name, trailing
+`*`, or workspace-relative path glob) to forbidden target patterns. Unlike `layers`, a pattern in `[layering.forbid]`
+that matches no currently reachable unit is not an error, so teams can preemptively forbid dependencies before they are
+added. `[layering.forbid]` may be used with or without `layers`.
 
 Layers come lowest first and name units by package name; a trailing `*` matches any
 suffix. An entry with a `/` names units by the directory of their manifest, relative to the
@@ -428,6 +437,22 @@ low/src/low/Low.hx:4: @:allow(high.High) in low names high, which low does not d
 
 Conditional compilation keeps every branch, so an import under any `#if` counts. The
 command exits with 1 when it reports anything.
+
+The opt-in rule `unused-dependencies` checks that every declared path dependency of each workspace unit is referenced
+by at least one `.hx` file owned by that unit (via `import`, `using`, qualified name, `rootPackage` prefix, or
+`@:access`/`@:allow`). Units with no `.hx` files and dependencies with no `.hx` files (such as pure native/FFI or
+umbrella packages) are skipped. Specific dependencies can be exempted in a package's own `haxeon.toml` via
+`[lint] allowUnusedDependencies = ["dep"]` or in the workspace file via `[lint.allowUnusedDependencies]`:
+
+```toml
+[lint.allowUnusedDependencies]
+app = ["native-gl"]
+"core/*" = ["helper-dep"]
+```
+
+```sh
+haxeon lint --only unused-dependencies --workspace demo.workspace.toml
+```
 
 The opt-in rules `no-compat`, `split-packages` (also part of `layering`) and `manifest-policy` check a workspace by the
 policies of its `[lint.deny]` table. Each policy has a list of exceptions under the same key in the optional `[lint.allow]`: package

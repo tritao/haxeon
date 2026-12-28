@@ -230,6 +230,7 @@ class LspLint {
 			checkMixedLogical = selected.exists("mixed-logical-operators") && !off.exists("mixed-logical-operators"),
 			checkNoPrivateAccess = selected.exists("no-private-access") && !off.exists("no-private-access"),
 			checkNoAccessEscape = selected.exists("no-access-escape") && !off.exists("no-access-escape"),
+			checkNoAllowEscape = selected.exists("no-allow-escape") && !off.exists("no-allow-escape"),
 			checkNoUnwrap = selected.exists("no-unwrap") && !off.exists("no-unwrap"),
 			checkNoCheckedCast = selected.exists("no-checked-cast") && !off.exists("no-checked-cast"),
 			checkNoNestedTernary = selected.exists("no-nested-ternary") && !off.exists("no-nested-ternary"),
@@ -250,7 +251,7 @@ class LspLint {
 			&& !checkMapKvIter && !checkMapDoubleLookup && !checkRedundantElse && !checkMathSqrt
 			&& !checkInlineArrayContains && !checkOrphanedDoc && !checkUnusedParam && !checkMutateIter
 			&& !checkIdentityTernary && !checkControlBraces && !checkMixedLogical && !checkNoPrivateAccess
-			&& !checkNoAccessEscape && !checkNoUnwrap && !checkNoCheckedCast && !checkNoNestedTernary
+			&& !checkNoAccessEscape && !checkNoAllowEscape && !checkNoUnwrap && !checkNoCheckedCast && !checkNoNestedTernary
 			&& !checkNoWildcardImport && !checkNoChainedAssign && !checkMaxParams && !checkMaxFnLines
 			&& !checkMaxNesting && !checkSentinelExtrema)
 			return [];
@@ -310,7 +311,7 @@ class LspLint {
 			|| checkConstructorParams || checkSingleArmSwitch || checkResultTry || checkUnsafeCasts
 			|| checkSingleVar || checkModernFnType || checkInlineFinal || checkRedundantOptParam
 			|| checkSamePkgImport || checkQualifiedName || checkRedundantElse || checkControlBraces
-			|| checkNoPrivateAccess || checkNoAccessEscape || checkNoWildcardImport;
+			|| checkNoPrivateAccess || checkNoAccessEscape || checkNoAllowEscape || checkNoWildcardImport;
 		var code:Null<Array<FormatToken>> = needsCode
 			? (try FormatTokenTools.code(path, source) catch (_:haxe.Exception) null) : null;
 
@@ -580,6 +581,10 @@ class LspLint {
 			if (checkNoAccessEscape)
 				for (item in (try PolicyAndMaintainabilityLint.findNoAccessEscape(code) catch (_:haxe.Exception) []))
 					pushDiagnosticOnly(result, file, "no-access-escape", item.start, item.message);
+
+			if (checkNoAllowEscape)
+				for (item in (try PolicyAndMaintainabilityLint.findNoAllowEscape(code) catch (_:haxe.Exception) []))
+					pushDiagnosticOnly(result, file, "no-allow-escape", item.start, item.message);
 
 			if (checkNoWildcardImport)
 				for (item in (try PolicyAndMaintainabilityLint.findNoWildcardImport(code) catch (_:haxe.Exception) []))

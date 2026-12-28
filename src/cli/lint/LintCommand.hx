@@ -213,9 +213,11 @@ class LintCommand {
 				standardLibrary, typedRules, files.excludedRules);
 		}
 		if (workspace != null || hasWorkspaceRule) {
+			var workspaceList = LintManifest.WORKSPACE_RULES.join("|"),
+				workspaceNames = LintManifest.WORKSPACE_RULES.join(", ");
 			var workspaceUsage =
 				"Usage: haxeon lint [--fix] [--all | --only RULE[,...]] [--exclude RULE[,...]] --workspace FILE [--layering FILE] [PATH...]\n"
-				+ "       haxeon lint [--fix] --only layering|split-packages|no-compat|manifest-policy[,RULE...] [--exclude RULE[,...]] --workspace FILE [--layering FILE]";
+				+ '       haxeon lint [--fix] --only $workspaceList[,RULE...] [--exclude RULE[,...]] --workspace FILE [--layering FILE]';
 			if (workspace == null)
 				throw new UsageError(workspaceUsage);
 			if (manifests.length != 0 || pinWire != null)
@@ -233,9 +235,9 @@ class LintCommand {
 				throw new InternalError('Workspace lint rule has no fix: update the workspace manifests, sources, or policy');
 			if (hasWorkspaceRule) {
 				if (!onlyRules.keys().hasNext() && (hasExclude || paths.length != 0))
-					throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat|manifest-policy[,...] --workspace FILE [--layering FILE]");
+					throw new UsageError('Usage: haxeon lint --only $workspaceList[,...] --workspace FILE [--layering FILE]');
 				if (paths.length != 0)
-					throw new UsageError("Workspace structural rules (layering, split-packages, no-compat, manifest-policy) do not accept path filters");
+					throw new UsageError('Workspace structural rules ($workspaceNames) do not accept path filters');
 			} else if (!hasFileRule && projectRules.length == 0)
 				throw new UsageError('Option "--exclude" leaves no rule of "--only" to run');
 			if (projectRules.length > 0 && workspaceTypedRules == null)
@@ -283,6 +285,8 @@ class LintCommand {
 			findings = findings.concat(NoCompatLint.check(workspace, policy));
 		if (rules.exists("manifest-policy"))
 			findings = findings.concat(ManifestPolicyLint.check(workspace, policy));
+		if (rules.exists("unused-dependencies"))
+			findings = findings.concat(LayeringLint.checkUnusedDependenciesOnly(workspace, policy));
 		for (finding in findings)
 			Sys.println(finding);
 		return findings.length > 0 ? 1 : 0;
@@ -433,6 +437,7 @@ class LintCommand {
 				checkMixedLogical = selected.exists("mixed-logical-operators"),
 				checkNoPrivateAccess = selected.exists("no-private-access"),
 				checkNoAccessEscape = selected.exists("no-access-escape"),
+				checkNoAllowEscape = selected.exists("no-allow-escape"),
 				checkNoUnwrap = selected.exists("no-unwrap"),
 				checkNoCheckedCast = selected.exists("no-checked-cast"),
 				checkNoNestedTernary = selected.exists("no-nested-ternary"),
@@ -457,7 +462,8 @@ class LintCommand {
 				&& !checkMapDoubleLookup && !checkRedundantElse
 				&& !checkMathSqrt && !checkInlineArrayContains && !checkOrphanedDoc && !checkUnusedParam
 				&& !checkMutateIter && !checkIdentityTernary && !checkControlBraces && !checkMixedLogical
-				&& !checkNoPrivateAccess && !checkNoAccessEscape && !checkNoUnwrap && !checkNoCheckedCast
+				&& !checkNoPrivateAccess && !checkNoAccessEscape && !checkNoAllowEscape && !checkNoUnwrap
+				&& !checkNoCheckedCast
 				&& !checkNoNestedTernary && !checkNoWildcardImport && !checkNoChainedAssign && !checkMaxParams
 				&& !checkMaxFnLines && !checkMaxNesting && !checkSentinelExtrema)
 				continue;
@@ -484,7 +490,7 @@ class LintCommand {
 				|| checkSingleVar || checkModernFnType || checkInlineFinal || checkRedundantOptParam
 				|| checkSamePkgImport || checkQualifiedName || checkRedundantElse || checkControlBraces
 				|| checkNoPrivateAccess
-				|| checkNoAccessEscape || checkNoWildcardImport)
+				|| checkNoAccessEscape || checkNoAllowEscape || checkNoWildcardImport)
 				? (try FormatTokenTools.code(path, source) catch (_:haxe.Exception) null) : null;
 			var redundant = (checkArguments && !off.exists("redundant-argument-name")
 				&& code != null) ? RedundantArgumentNames.find(code) : [];
@@ -640,6 +646,8 @@ class LintCommand {
 				&& code != null) ? PolicyAndMaintainabilityLint.findNoPrivateAccess(code) : [];
 			var noAccessEscapes = (checkNoAccessEscape && !off.exists("no-access-escape")
 				&& code != null) ? PolicyAndMaintainabilityLint.findNoAccessEscape(code) : [];
+			var noAllowEscapes = (checkNoAllowEscape && !off.exists("no-allow-escape")
+				&& code != null) ? PolicyAndMaintainabilityLint.findNoAllowEscape(code) : [];
 			var listSymbols:(String) -> Null<Map<String, String>> = pkg -> command.listPackageSymbols(roots, pkg);
 			var noWildcardImports = (checkNoWildcardImport && !off.exists("no-wildcard-import")
 				&& code != null) ? PolicyAndMaintainabilityLint.findNoWildcardImport(code, fix ? source : null,
@@ -695,7 +703,8 @@ class LintCommand {
 				&& mathSqrts.length == 0 && inlineArrayContains.length == 0 && orphanedDocs.length == 0
 				&& unusedParams.length == 0 && mutateIters.length == 0 && identityTernaries.length == 0
 				&& mixedLogicals.length == 0 && controlBraces.length == 0 && noPrivateAccesses.length == 0
-				&& noAccessEscapes.length == 0 && noWildcardImports.length == 0 && noUnwraps.length == 0
+				&& noAccessEscapes.length == 0 && noAllowEscapes.length == 0 && noWildcardImports.length == 0
+				&& noUnwraps.length == 0
 				&& noCheckedCasts.length == 0 && noNestedTernaries.length == 0 && noChainedAssigns.length == 0
 				&& maxParamsFindings.length == 0 && maxFnLinesFindings.length == 0 && maxNestingFindings.length == 0
 				&& sentinelExtremas.length == 0
@@ -724,7 +733,8 @@ class LintCommand {
 				+ arrayPredicates.length + stdComparisons.length + mapKvIters.length + mapDoubleLookups.length
 				+ mathSqrts.length + inlineArrayContains.length + orphanedDocs.length
 				+ unusedParams.length + mutateIters.length + identityTernaries.length + mixedLogicals.length
-				+ controlBraces.length + noPrivateAccesses.length + noAccessEscapes.length + noWildcardImports.length
+				+ controlBraces.length + noPrivateAccesses.length + noAccessEscapes.length + noAllowEscapes.length
+				+ noWildcardImports.length
 				+ noUnwraps.length + noCheckedCasts.length + noNestedTernaries.length + noChainedAssigns.length
 				+ maxParamsFindings.length + maxFnLinesFindings.length + maxNestingFindings.length
 				+ sentinelExtremas.length + finals.length + shadows.length;
@@ -739,7 +749,8 @@ class LintCommand {
 				+ orphanedDocs.length + unusedParams.length + mutateIters.length + identityTernaries.length
 				+ (mixedLogicals.length - fixableMixedLogicals.length)
 				+ (controlBraces.length - fixableControlBraces.length) + noPrivateAccesses.length
-				+ noAccessEscapes.length + (noWildcardImports.length - fixableWildcards.length)
+				+ noAccessEscapes.length + noAllowEscapes.length
+				+ (noWildcardImports.length - fixableWildcards.length)
 				+ noUnwraps.length + noCheckedCasts.length
 				+ noNestedTernaries.length + (noChainedAssigns.length - fixableChainedAssigns.length)
 				+ maxParamsFindings.length + maxFnLinesFindings.length + maxNestingFindings.length
@@ -857,6 +868,8 @@ class LintCommand {
 			for (item in noPrivateAccesses)
 				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
 			for (item in noAccessEscapes)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in noAllowEscapes)
 				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
 			for (item in noWildcardImports)
 				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
@@ -1158,6 +1171,8 @@ class LintCommand {
 				throw new InternalError('Rule "no-private-access" has no fix: replace @:privateAccess with internal visibility or typed accessors');
 			case "no-access-escape":
 				throw new InternalError('Rule "no-access-escape" has no fix: replace @:access(...) with internal visibility or typed public APIs');
+			case "no-allow-escape":
+				throw new InternalError('Rule "no-allow-escape" has no fix: replace @:allow(...) with "internal" and [package] friends or an explicit public/narrow interface');
 			case "no-unwrap":
 				throw new InternalError('Rule "no-unwrap" has no fix: handle or propagate the Result instead of calling .unwrap()');
 			case "no-checked-cast":

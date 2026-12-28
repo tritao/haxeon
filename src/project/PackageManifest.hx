@@ -402,6 +402,7 @@ class LintManifest {
 		"mixed-logical-operators",
 		"no-private-access",
 		"no-access-escape",
+		"no-allow-escape",
 		"no-unwrap",
 		"no-checked-cast",
 		"no-nested-ternary",
@@ -414,7 +415,13 @@ class LintManifest {
 	];
 
 	/** Workspace-only structural lint rules (require `--workspace FILE`, never enabled per-file). */
-	public static final WORKSPACE_RULES = ["layering", "split-packages", "no-compat", "manifest-policy"];
+	public static final WORKSPACE_RULES = [
+		"layering",
+		"split-packages",
+		"no-compat",
+		"manifest-policy",
+		"unused-dependencies"
+	];
 
 	/** Rules that support `--fix` (every other file rule and all workspace rules are report-only). */
 	public static final FIXABLE_RULES = [
@@ -529,6 +536,7 @@ class LintManifest {
 		"mixed-logical-operators",
 		"no-private-access",
 		"no-access-escape",
+		"no-allow-escape",
 		"no-unwrap",
 		"no-checked-cast",
 		"no-nested-ternary",
@@ -543,11 +551,14 @@ class LintManifest {
 	public final preset:String;
 	public final enable:Array<String>;
 	public final disable:Array<String>;
+	public final allowUnusedDependencies:Array<String>;
 
-	public function new(preset:String = "default", ?enable:Array<String>, ?disable:Array<String>) {
+	public function new(preset:String = "default", ?enable:Array<String>, ?disable:Array<String>,
+			?allowUnusedDependencies:Array<String>) {
 		this.preset = preset;
 		this.enable = enable == null ? [] : enable.copy();
 		this.disable = disable == null ? [] : disable.copy();
+		this.allowUnusedDependencies = allowUnusedDependencies == null ? [] : allowUnusedDependencies.copy();
 	}
 
 	/** Expands a group name or single file rule name to its concrete rules, or returns null if unknown. */
@@ -1214,8 +1225,8 @@ class PackageManifest {
 		if (table == null)
 			throw new UsageError('$path "lint" must be a table');
 		for (key in table.keys())
-			if (key != "preset" && key != "enable" && key != "disable")
-				throw new UsageError('$path "lint" has unknown setting "$key" (known: preset, enable, disable)');
+			if (key != "preset" && key != "enable" && key != "disable" && key != "allowUnusedDependencies")
+				throw new UsageError('$path "lint" has unknown setting "$key" (known: preset, enable, disable, allowUnusedDependencies)');
 		var rawPreset:Dynamic = table.rawField("preset"), preset = "default";
 		if (rawPreset != null) {
 			if (!(rawPreset is String) || LintManifest.PRESETS.indexOf(cast rawPreset) < 0)
@@ -1237,9 +1248,13 @@ class PackageManifest {
 			if (LintManifest.expandRuleOrGroup(name) == null)
 				throw new UsageError('$path "lint.disable" names unknown lint rule or group "$name" '
 					+ '(groups: ${LintManifest.PRESETS.join(", ")}; rules: ${LintManifest.FILE_RULES.join(", ")})');
+		var allowUnusedDependencies = try table.stringArray("allowUnusedDependencies", [])
+			catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
 		if (inherited != null)
 			enable = inherited.concat([for (name in enable) if (inherited.indexOf(name) < 0) name]);
-		return new LintManifest(preset, enable, disable);
+		return new LintManifest(preset, enable, disable, allowUnusedDependencies);
 	}
 
 	static final COMPAT_VALUES = ["haxe"];

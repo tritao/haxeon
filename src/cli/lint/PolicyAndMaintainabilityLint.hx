@@ -24,6 +24,7 @@ typedef PolicyFinding = {
  * Policy rules (promoted from repo-level scripts):
  * - `no-private-access`: flags `@:privateAccess`
  * - `no-access-escape`: flags `@:access(...)`
+ * - `no-allow-escape`: flags `@:allow(...)`
  * - `no-unwrap`: flags zero-argument `.unwrap()` calls
  * - `no-checked-cast`: flags `cast(expr, Type)` (advise `expr as? Type` or `case x is Type:`)
  *
@@ -71,6 +72,26 @@ class PolicyAndMaintainabilityLint {
 				found.push({
 					start: code[i].start,
 					message: 'Avoid @:access(...) in production code; use "internal" visibility or typed public APIs instead'
+				});
+				i += 4;
+				continue;
+			}
+			i++;
+		}
+		return found;
+	}
+
+	/** `no-allow-escape`: flags `@:allow(...)` in code tokens (ignoring comments and strings). */
+	public static function findNoAllowEscape(code:Array<FormatToken>):Array<PolicyFinding> {
+		var found:Array<PolicyFinding> = [];
+		var i = 0;
+		while (i + 3 < code.length) {
+			if (kindOf(code[i]) == TokenKind.At && kindOf(code[i + 1]) == TokenKind.Colon
+				&& kindOf(code[i + 2]) == TokenKind.Identifier && code[i + 2].text == "allow"
+				&& kindOf(code[i + 3]) == TokenKind.LeftParen) {
+				found.push({
+					start: code[i].start,
+					message: 'Avoid @:allow(...) in production code; use "internal" with [package] friends or an explicit public/narrow interface instead'
 				});
 				i += 4;
 				continue;

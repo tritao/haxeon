@@ -121,6 +121,12 @@ class WorkspaceLintPolicy {
 	 */
 	public final excludeFilesByRule:Map<String, Array<String>> = [];
 
+	/**
+	 * `[lint.allowUnusedDependencies]`: maps unit package name or path pattern to dependency names that may remain
+	 * unreferenced in `.hx` source files (for native/FFI-only or linking dependencies).
+	 */
+	public final allowUnusedDependencies:Map<String, Array<String>> = [];
+
 	/** Reads and checks both tables of `document`, the decoded workspace or policy file at `path`. */
 	public function new(document:ManifestObject, path:String) {
 		section = document.optionalObject("lint");
@@ -156,6 +162,13 @@ class WorkspaceLintPolicy {
 				for (rule in rules)
 					excludeFilesByRule.set(rule, (excludeFilesByRule.get(rule) ?? []).concat(files));
 			}
+		}
+		var unusedDeps = section == null ? null : section.optionalObject("allowUnusedDependencies",
+			"lint.allowUnusedDependencies");
+		if (unusedDeps != null) {
+			var table = unusedDeps.within('$path [lint.allowUnusedDependencies]');
+			for (unitPattern in table.keys())
+				allowUnusedDependencies.set(unitPattern, table.stringArray(unitPattern, []));
 		}
 	}
 
@@ -258,10 +271,11 @@ class WorkspaceManifest {
 	/** The order a written workspace manifest's keys take; other keys follow alphabetically. */
 	static final FIELD_ORDER = [
 		"version", "buildDir", "defaults", "dependencies", "format", "indent", "indentWidth", "lineWidth", "lint",
-		"forbidCompat", "exclude", "excludeFiles", "excludeFilesByRule", "allowSplitPackages", "deny", "allow",
+		"forbidCompat", "exclude", "excludeFiles", "excludeFilesByRule", "allowSplitPackages",
+		"allowUnusedDependencies", "deny", "allow",
 		"compat", "split-packages", "null-safety-downgrade", "warnings-as-errors-opt-out", "unscoped-source-roots",
 		"lint-disable", "missing-root-package", "cross-package-source-roots", "redundant-defaults", "layering",
-		"layers", "applicationOnly", "projects", "path", "name", "tags", "cache", "inputs", "shards"
+		"layers", "applicationOnly", "forbid", "projects", "path", "name", "tags", "cache", "inputs", "shards"
 	];
 
 	public final path:String;
@@ -410,6 +424,7 @@ class WorkspaceManifest {
 		}
 		// Checked here so that a misspelled policy fails every command, not only the lint rule that would read it.
 		new WorkspaceLintPolicy(document, absolute);
+		parseLayeringForbid(ManifestObject.tryOf(document.rawField("layering"), absolute), absolute);
 		var defaults = project.PackageManifest.parseWorkspaceDefaults(document, absolute),
 			dependencies = project.PackageManifest.parseWorkspaceDependencies(document, absolute);
 		if (validatePaths) {
@@ -437,6 +452,26 @@ class WorkspaceManifest {
 		var numeric:Float = if (version is Int)(cast version:Int) else if (version is Float)(cast version:Float)
 			else Math.NaN;
 		return !Math.isNaN(numeric) && Math.ffloor(numeric) == numeric && Std.int(numeric) == 1;
+	}
+
+	/** Parses and validates `[layering.forbid]`, mapping unit name/path patterns to forbidden target patterns. */
+	public static function parseLayeringForbid(layering:Null<ManifestObject>,
+			path:String):Array<{source:String, targets:Array<String>}> {
+		if (layering == null)
+			return [];
+		var table = layering.optionalObject("forbid", "layering.forbid");
+		if (table == null)
+			return [];
+		var scoped = table.within('$path [layering.forbid]');
+		var keys = scoped.keys();
+		keys.sort(Reflect.compare);
+		var rules:Array<{source:String, targets:Array<String>}> = [];
+		for (source in keys) {
+			if (source == "")
+				throw new InternalError('$path [layering.forbid] keys must be non-empty');
+			rules.push({source: source, targets: scoped.stringArray(source, [])});
+		}
+		return rules;
 	}
 
 	/** `animkit/tests/haxeon.toml` becomes `animkit/tests`. */
