@@ -97,6 +97,17 @@ static int run(int phase) {
 	return pthread_join(thread,NULL)==0;
 #endif
 }
+#ifdef __linux__
+/* The first system page of phase 0's small blocks that is resident, or NULL. */
+static void *resident_small(void) {
+	long os_page = sysconf(_SC_PAGESIZE);
+	for(uintptr_t at=(uintptr_t)small_low & ~(uintptr_t)(os_page-1); at<=(uintptr_t)small_high; at+=os_page) {
+		unsigned char resident = 0;
+		if( mincore((void*)at,os_page,&resident) == 0 && (resident & 1) ) return (void*)at;
+	}
+	return NULL;
+}
+#endif
 int main(int argc, char **argv) {
 	int marker=0, mode;
 	if(argc!=2) return 2;
@@ -123,25 +134,31 @@ int main(int argc, char **argv) {
 	if(!run(0)) return 3;
 	/* Start with an allocation-triggered collection on the dirty heap. The following explicit collection must
 	   discard even the pages the automatic sweep offered to Linux for lazy reclamation. */
-	if(mode == 2 || mode == 3) {
+	if(mode == 2 || mode == 3 || mode == 5) {
 		double before = hl_gc_collections();
 		hl_gc_enable(true);
 		hl_gc_alloc_noptr(1024);
 		hl_gc_enable(false);
-		if(mode == 2 && hl_gc_collections() <= before) { fprintf(stderr,"automatic collection did not run\n"); return 17; }
+		if(mode != 3 && hl_gc_collections() <= before) { fprintf(stderr,"automatic collection did not run\n"); return 17; }
 	}
-	if(mode == 3) hl_gc_collect();
+	if(mode == 5) {
+#ifdef __linux__
+		/* The sweeper keeps the pages' memory for reuse, and gives it back once no collection has come for a while. */
+		double collections = hl_gc_collections();
+		usleep(500000);
+		if(!resident_small()) { fprintf(stderr,"reusable pages lost their memory at once\n"); return 20; }
+		for(int wait=0;wait<200 && resident_small();wait++) usleep(100000);
+		if(hl_gc_collections() != collections) return 21;
+#endif
+	} else if(mode == 3) hl_gc_collect();
 	else hl_gc_major();
 	double heap=hl_gc_heap_bytes();
 	if(heap > (8+4+2)*(double)(1<<20)) { fprintf(stderr,"budget exceeded: %.0f\n",heap); return 4; }
 	if(mode && heap <= 9*(double)(1<<20)) { fprintf(stderr,"no empty-page retention: %.0f\n",heap); return 5; }
 #ifdef __linux__
 	/* Retained pages stay mapped but give their memory back: none of phase 0's small blocks is resident. */
-	long os_page = sysconf(_SC_PAGESIZE);
-	for(uintptr_t at=(uintptr_t)small_low & ~(uintptr_t)(os_page-1); at<=(uintptr_t)small_high; at+=os_page) {
-		unsigned char resident = 0;
-		if( mincore((void*)at,os_page,&resident) == 0 && (resident & 1) ) { fprintf(stderr,"empty page still resident: %p\n",(void*)at); return 10; }
-	}
+	void *at = resident_small();
+	if(at) { fprintf(stderr,"empty page still resident: %p\n",at); return 10; }
 #endif
 	if(mode == 3) hl_gc_major();
 	if(finalizers != 1024 || !run(1)) return 6;
