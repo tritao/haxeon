@@ -942,6 +942,7 @@ struct-generic-nested-zero-alloc	42
 generic-null-comparison	42
 hex-literal-contexts	42
 jit-tracked-phi-renaming	42
+jit-spilled-address	42
 runtime-errors	42
 generic-extern-natives	42
 observable-interface-variable	42
