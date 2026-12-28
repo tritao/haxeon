@@ -38,13 +38,13 @@ import compiler.ir.IrFunction;
 import compiler.ir.pipeline.IrFunctionPass.IrFactSource;
 import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.reuse.IrStageMemos;
-
-using portable.Arena;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryRead;
 import compiler.query.WrittenQueryKind;
 import compiler.ir.reuse.IrStageMemos.IrStepKey;
+
+using portable.Arena;
 
 /**
  * A function's inlined form as the inliner's kind keeps it (`IrInlineQueries.forms`): no body when no caller may splice it, and
