@@ -26,6 +26,10 @@ uploads the JSON as the `compile-speed` artifact. `to-site.py` turns a chosen ru
 artifact) into `site/src/data/compile-speed.json`, which the website's `/benchmarks/` page renders; label it with the
 machine it ran on.
 
+`thread-scaling.py` measures one compiler at several worker counts (`HAXEON_IR_THREADS`) and fails when the output depends on them;
+`alloc-threads/` is a small program that shows how allocation alone scales. Results are in
+[PARALLEL_FRONTEND.md](../../docs/design/PARALLEL_FRONTEND.md).
+
 ## The program
 
 `gen.py` writes the same program in Haxe, Go, Rust, Java, C#, Dart, Kotlin, Swift and TypeScript. A *unit* is one

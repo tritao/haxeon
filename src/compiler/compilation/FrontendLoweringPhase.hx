@@ -161,6 +161,7 @@ class FrontendLoweringPhase {
 				rp = demandRootsAndProbes(build, false),
 				declaredMethods = context.livePatching && !context.isWasmTarget(),
 				scratch = compiler.ir.analysis.IrEdges.scratch(),
+				prepared = new compiler.parallel.PreparedEdges(),
 				freeWorkers:Array<IrGenerator> = [],
 				workersLock = new sys.thread.Mutex();
 			var walk = compiler.ir.gen.IrDemandWalk.run(generator, build.objects, build.interfaces, build.irNatives,
@@ -168,8 +169,10 @@ class FrontendLoweringPhase {
 				null, wave -> {
 					var waveCount = wave.length, out:Array<IrFunction> = [];
 					if (threads > 1 && waveCount >= 64) {
-						var slots:Array<Null<IrFunction>> = [];
+						var slots:Array<Null<IrFunction>> = [],
+							edges:Array<Null<compiler.ir.analysis.IrEdges>> = [];
 						slots.resize(waveCount);
+						edges.resize(waveCount);
 						var waveWorkers:Array<IrGenerator> = [];
 						compiler.core.Parallel.forEachWith(waveCount, threads, () -> {
 							workersLock.acquire();
@@ -182,15 +185,21 @@ class FrontendLoweringPhase {
 						}, (index, worker) -> {
 							checkCancelled(token);
 							var fn = wave[index];
-							slots[index] = worker.generateFunction(fn);
+							var ir = worker.generateFunction(fn);
+							slots[index] = ir;
+							// The walk follows every function of the wave next.
+							edges[index] = compiler.ir.analysis.IrEdges.ofTypes(ir);
 							compiler.types.TypedAst.TypedAstTools.releaseBody(fn);
 						}, 16);
 						for (worker in waveWorkers)
 							freeWorkers.push(worker);
 						for (i in 0...waveCount) {
-							var ir = slots[i];
-							if (ir != null)
+							var ir = slots[i], read = edges[i];
+							if (ir != null) {
 								out.push(ir);
+								if (read != null)
+									prepared.put(ir, read);
+							}
 						}
 					} else {
 						for (fn in wave) {
@@ -200,7 +209,7 @@ class FrontendLoweringPhase {
 						}
 					}
 					return out;
-				}, ir -> compiler.ir.analysis.IrEdges.ofTypes(ir, scratch));
+				}, ir -> prepared.take(ir) ?? compiler.ir.analysis.IrEdges.ofTypes(ir, scratch));
 			for (worker in freeWorkers)
 				worker.releaseScratch();
 			if (structurePrinters != null)
@@ -1039,6 +1048,7 @@ class FrontendLoweringPhase {
 
 		var threads = compiler.ir.pipeline.IrFunctionStages.irThreads(),
 			scratch = compiler.ir.analysis.IrEdges.scratch(),
+			prepared = new compiler.parallel.PreparedEdges(),
 			previousIr = build.demandPreviousIr,
 			freeWorkers:Array<IrGenerator> = [],
 			workersLock = new sys.thread.Mutex();
@@ -1047,10 +1057,13 @@ class FrontendLoweringPhase {
 			declaredMethods, stageMemos, wave -> {
 				var waveCount = wave.length,
 					preGenerated:Null<Array<Null<IrFunction>>> = null,
-					preReads:Null<Array<Null<compiler.ir.gen.IrGenerator.LoweringReads>>> = null;
+					preReads:Null<Array<Null<compiler.ir.gen.IrGenerator.LoweringReads>>> = null,
+					preEdges:Null<Array<Null<compiler.ir.analysis.IrEdges>>> = null;
 				if (threads > 1 && waveCount >= 64) {
 					var generatedIr:Array<Null<IrFunction>> = [],
-						generatedReads:Array<Null<compiler.ir.gen.IrGenerator.LoweringReads>> = [];
+						generatedReads:Array<Null<compiler.ir.gen.IrGenerator.LoweringReads>> = [],
+						generatedEdges:Array<Null<compiler.ir.analysis.IrEdges>> = [];
+					generatedEdges.resize(waveCount);
 					generatedIr.resize(waveCount);
 					generatedReads.resize(waveCount);
 					var waveWorkers:Array<IrGenerator> = [];
@@ -1064,13 +1077,16 @@ class FrontendLoweringPhase {
 						return worker;
 					}, (index, worker) -> {
 						checkCancelled(build.token);
-						generatedIr[index] = worker.generateFunction(wave[index]);
+						var ir = worker.generateFunction(wave[index]);
+						generatedIr[index] = ir;
 						generatedReads[index] = worker.takeReads();
+						generatedEdges[index] = compiler.ir.analysis.IrEdges.ofTypes(ir);
 					}, 16);
 					for (worker in waveWorkers)
 						freeWorkers.push(worker);
 					preGenerated = generatedIr;
 					preReads = generatedReads;
+					preEdges = generatedEdges;
 				}
 				var out:Array<IrFunction> = [];
 				out.reserve(waveCount);
@@ -1095,13 +1111,18 @@ class FrontendLoweringPhase {
 					}
 					var prev = previousIr.get(fn.name),
 						isGen = fn.origin != null || !owners.exists(fn.name);
-					out.push(commitLowered(mod, fn, ir, rawReads, prev, isGen));
+					var committed = commitLowered(mod, fn, ir, rawReads, prev, isGen),
+						edges = preEdges == null ? null : preEdges[index];
+					// The one lowered now, not the last build's equal to it, which the session has edges for.
+					if (edges != null && committed == ir)
+						prepared.put(ir, edges);
+					out.push(committed);
 				}
 				return out;
 			}, ir -> {
 			var edges = demandEdges;
-			return edges != null ? edges.made(ir, fn -> compiler.ir.analysis.IrEdges.ofTypes(fn))
-				: compiler.ir.analysis.IrEdges.ofTypes(ir, scratch);
+			return edges != null ? edges.made(ir, fn -> prepared.take(fn) ?? compiler.ir.analysis.IrEdges.ofTypes(fn))
+				: prepared.take(ir) ?? compiler.ir.analysis.IrEdges.ofTypes(ir, scratch);
 		});
 		for (worker in freeWorkers)
 			worker.releaseScratch();

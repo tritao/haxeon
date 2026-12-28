@@ -80,6 +80,10 @@ class IrFieldKeys {
 	public inline function count():Int
 		return owners.length;
 
+	/** The key here of the field that `other` numbered `key`; a source that is no key (negative, `IrObjectInit`) is itself. */
+	public inline function of(other:IrFieldKeys, key:Int):Int
+		return key < 0 ? key : keyById(other.ownerIds[key], other.owners[key], IrSymbol.ofSymbol(other.fieldIds[key]));
+
 	/** Key `key` as text, `Class.field`: for diagnostics. */
 	public inline function text(key:Int):String
 		return owners[key] + "." + fields[key];
@@ -231,6 +235,41 @@ class IrFieldStores {
 	/** This contribution, or `NONE` when it has nothing. */
 	public function settled():IrFieldStores
 		return isEmpty() ? NONE : this;
+
+	/** Numbers its field keys, which `from` numbered, in `to` instead. */
+	public function renumber(from:IrFieldKeys, to:IrFieldKeys):Void {
+		if (this == NONE)
+			return;
+		inline function each(keys:Null<Array<Int>>):Void
+			if (keys != null)
+				for (index in 0...keys.length)
+					keys[index] = to.of(from, keys[index]);
+		// Runs of a count, then that many pairs of an argument's index and its source: only the sources are keys.
+		inline function eachPassed(runs:Null<Array<Int>>):Void
+			if (runs != null) {
+				var at = 0;
+				while (at < runs.length) {
+					var count = runs[at++];
+					for (_ in 0...count) {
+						runs[at + 1] = to.of(from, runs[at + 1]);
+						at += 2;
+					}
+				}
+			}
+		each(nullable);
+		each(copied);
+		for (init in objects(inits))
+			each(init.sources);
+		eachPassed(passed);
+		each(methodCallees);
+		eachPassed(methodPassed);
+		each(returnSources);
+		each(globalNullable);
+		each(globalCopied);
+		each(globalInits);
+		each(globalReads);
+		each(directMethods);
+	}
 
 	/** Whether `other` reads the same as this (`--check-reuse`). */
 	public function same(other:IrFieldStores):Bool {
@@ -524,6 +563,16 @@ class IrObjectInit {
 			&& IrFieldStores.sameInts(sources, other.sources);
 }
 
+/** What reading functions into `IrFieldStores` one after the other works with: one thread's own. */
+private class IrFunctionStoresReader {
+	public final keys:IrFieldKeys;
+	public final graph = new IrBodyGraph();
+	public final scratch = new IrNonNullScratch();
+
+	public function new(keys:IrFieldKeys)
+		this.keys = keys;
+}
+
 /**
  * The fields of classes that are never null once the object is constructed, and the arguments of functions that are never null
  * on entry, proven over the whole final program; the backends drop the null check of a dereference of a value read from such a
@@ -765,14 +814,8 @@ class IrNonNullFields {
 		this.functions = program.functions;
 		objects = program.objects;
 		this.keys = keys;
-		var index = compiler.ir.IrProgramIndex.of(program),
-			byId = index.objectsById(),
-			graph = new IrBodyGraph(),
-			scratch = new IrNonNullScratch();
-		// One reader per pass. A warm build usually has a cached contribution for every function but the edits.
-		function contribution(fn:IrFunction):IrFieldStores
-			return read(fn, byId, keys, graph, scratch);
-		var contributions = [for (fn in functions) kept == null ? contribution(fn) : kept.made(fn, contribution)],
+		var contributions = contributionsOf(functions, compiler.ir.IrProgramIndex.of(program).objectsById(), kept, keys,
+			checks),
 			now = kept == null ? null : new IrNonNullInputs(contributions, objects, program.natives, program.cNatives,
 				program.staticFields, functions, program.entryPoint),
 			lastRead = last == null ? null : last.inputs;
@@ -797,6 +840,58 @@ class IrNonNullFields {
 			return;
 		}
 		solve(program, contributions);
+	}
+
+	/**
+	 * What the step reads of each of `functions`: what `kept` has, else read now, on the IR threads when there are many to read. A
+	 * thread numbers the field keys it meets in a table of its own (`IrFunctionStoresReader`), and they are numbered in `keys` here
+	 * in the functions' order, so the numbers do not depend on which thread read what.
+	 */
+	static function contributionsOf(functions:Array<IrFunction>, objectsById:SymbolMap<IrObject>,
+			kept:Null<IrFunctionValues<IrFieldStores>>, keys:IrFieldKeys, checks:Bool):Array<IrFieldStores> {
+		var threads = compiler.ir.pipeline.IrFunctionStages.irThreads(),
+			count = functions.length,
+			// One reader per pass. A warm build usually has a cached contribution for every function but the edits.
+			reader = new IrFunctionStoresReader(keys);
+		function contribution(fn:IrFunction):IrFieldStores
+			return read(fn, objectsById, reader.keys, reader.graph, reader.scratch);
+		if (threads <= 1 || checks || count < compiler.ir.pipeline.IrFunctionStages.PARALLEL_MIN_FUNCTIONS)
+			return [for (fn in functions) kept == null ? contribution(fn) : kept.made(fn, contribution)];
+		var found:Array<Null<IrFieldStores>> = [for (fn in functions) kept == null ? null : kept.of(fn)],
+			unread = [for (index in 0...count) if (found[index] == null) index];
+		if (unread.length >= compiler.ir.pipeline.IrFunctionStages.PARALLEL_MIN_FUNCTIONS) {
+			var made:Array<Null<IrFieldStores>> = [], by:Array<Null<IrFunctionStoresReader>> = [];
+			made.resize(unread.length);
+			by.resize(unread.length);
+			compiler.core.Parallel.forEachWith(unread.length, threads,
+				() -> new IrFunctionStoresReader(new IrFieldKeys()),
+				(index, worker) -> {
+					made[index] = read(functions[unread[index]], objectsById, worker.keys, worker.graph,
+						worker.scratch);
+					by[index] = worker;
+				});
+			for (index in 0...unread.length) {
+				var stores = made[index], worker = by[index];
+				if (stores != null && worker != null) {
+					stores.renumber(worker.keys, keys);
+					found[unread[index]] = stores;
+				}
+			}
+		}
+		var contributions:Array<IrFieldStores> = [], next = 0;
+		contributions.reserve(count);
+		for (index in 0...count) {
+			var stores = found[index];
+			if (stores == null)
+				stores = contribution(functions[index]);
+			if (next < unread.length && unread[next] == index) {
+				next++;
+				if (kept != null)
+					kept.keep(functions[index], stores);
+			}
+			contributions.push(stores);
+		}
+		return contributions;
 	}
 
 	function sameSolution(other:IrNonNullFields):Bool {

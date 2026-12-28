@@ -21,6 +21,7 @@ import compiler.ir.analysis.IrReachability.IrConstructed;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 import compiler.ir.reuse.IrWalkMemo.IrWalkGrowth;
+import compiler.parallel.PreparedEdges;
 
 /** What a walk starts from: function names that are reached whatever calls them, and types that exist from the start. */
 typedef IrWalkRoots = {
@@ -491,6 +492,9 @@ private class IrTypeAwareWalkState {
 	/** The edges a walk outside a session reads each function's into, one after the other. */
 	final scratch = IrEdges.scratch();
 
+	/** The edges of the program's functions, for a walk outside a session of a program large enough to read them on threads. */
+	final prepared:Null<PreparedEdges>;
+
 	/** The last `IrWalkResult` returned by `finish()`, reused directly when `goOn` adds only inert unreached functions. */
 	var lastResult:Null<IrWalkResult> = null;
 
@@ -509,6 +513,7 @@ private class IrTypeAwareWalkState {
 		this.requireProviders = requireProviders;
 		this.keepCreatedClassMethods = keepCreatedClassMethods;
 		walked = IrProgramIndex.of(program);
+		prepared = memo == null ? PreparedEdges.of(program.functions) : null;
 		for (fn in program.functions) {
 			if (memo == null)
 				functions.set(fn.symbol.id, fn);
@@ -719,7 +724,9 @@ private class IrTypeAwareWalkState {
 	/** Follows the edges `fn` is the first to give. */
 	function followEdges(fn:IrFunction):Void {
 		var session = memo,
-			edges = session != null ? session.summary(fn) : IrEdges.ofTypes(fn, scratch),
+			ready = prepared,
+			edges = session != null ? session.summary(fn) : (ready == null ? null : ready.take(fn))
+				?? IrEdges.ofTypes(fn, scratch),
 			giver = fn.symbol.functionKey();
 		for (index in 0...edges.length)
 			if (followed.take(edges.at(index), giver))
