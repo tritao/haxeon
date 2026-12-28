@@ -16,4 +16,6 @@ one executable ([NET.md](../../docs/reference/NET.md#programs-without-windows)).
 `bindings/` holds the interfaces of what needs no window (`NativeKit`) and of `nativekit_net.h` (`NativeKitNet`);
 `tools/update-haxeon-hxi.sh` and `tools/update-haxeon-net-hxi.sh` regenerate them, and check them with `--check`. The C
 functions of windows and the desktop are `NativeKitWindow`, of `haxeon-platform`. The events of windows are among
-`PlatformEvent`'s cases, as the pump decodes every event, so the types of their payloads are here. The tests are `packages/platform/tests`.
+`PlatformEvent`'s cases, as the pump decodes every event, so the types of their payloads are here. `tests/` covers
+what needs no window (the pump, the async runtime, requests and errors): `haxeon test --project packages/platform-core/tests`.
+The tests of windows are `packages/platform/tests`.

@@ -7,7 +7,7 @@ closureParameters = "borrowed"
 [package]
 name = "haxeon-platform-core"
 documentation = "required"
-friends = ["platform-tests", "haxeon-platform", "haxeon-http", "haxeon-net", "haxeon-audio"]
+friends = ["platform-core-tests", "platform-tests", "haxeon-platform", "haxeon-http", "haxeon-net", "haxeon-audio"]
 
 [dependencies]
 haxeon-nativekit = { path = "../nativekit" }
@@ -61,4 +61,4 @@ enable = [
 disable = ["prefer-final"]
 
 [publish]
-exclude = ["tools"]
+exclude = ["tests", "tools"]
