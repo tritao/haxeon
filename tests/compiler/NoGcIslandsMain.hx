@@ -208,6 +208,7 @@ class NoGcIslandsMain {
 		audited(compiler);
 		auditedAgain();
 		marksChange();
+		liveBoxes();
 		if (wrong.length > 0)
 			throw wrong.join("\n");
 		Sys.println("PASS: E1038 names each use in a @:noGc function that could allocate on the collector's heap");
@@ -276,6 +277,65 @@ class NoGcIslandsMain {
 					wrong.push('with its mark back: ${found.format()}');
 			}
 		}
+	}
+
+	/**
+	 * W1012: a live build, which has no audit, names each call of an island that boxes a nullable number there alone. The calls listed
+	 * as boxing were measured to allocate in one, and the others not to.
+	 */
+	static function liveBoxes():Void {
+		var declarations = [
+			"@:noGc interface Node { function give(at:Int):Null<Float>; function take(at:Null<Int64>):Int; function flag(at:Null<Bool>):Null<Bool>;"
+				+ " function place(at:Null<Vec>):Null<Vec>; function by(at:Int, ?scale:Float):Int; }",
+			"@:noGc class Tone implements Node { public function new() {} public function give(at:Int):Null<Float> return at == 0 ? null : 1.5;"
+				+ " public function take(at:Null<Int64>):Int return at == null ? 0 : 1; public function flag(at:Null<Bool>):Null<Bool> return at;"
+				+ " public function place(at:Null<Vec>):Null<Vec> return at; public function by(at:Int, ?scale:Float):Int return at; }",
+			"@:noGc class Loud extends Tone { public function new() super(); override public function give(at:Int):Null<Float> return null; }"
+		].join("\n"),
+			boxing = [
+				"function gives(on:Node):Float return on.give(1) ?? 0.0;" => 'call of "Node.give" boxes a Null<Float>',
+				"function takes(on:Node):Int return on.take(5);" => 'call of "Node.take" boxes a Null<Int64>',
+				"function scales(on:Node):Int return on.by(1, 0.5);" => 'call of "Node.by" boxes a Null<Float>',
+				"function overridden(on:Tone):Float return on.give(1) ?? 0.0;"
+					=> 'call of "Tone.give" boxes a Null<Float>'
+			],
+			silent = [
+				"function flags(on:Node):Bool return on.flag(true) ?? false;",
+				"function places(on:Node):Float return on.place(Vec(1.0, 2.0))?.x ?? 0.0;",
+				"function omits(on:Node):Int return on.by(1) + on.take(null);",
+				"function inherited(on:Tone):Int return on.take(5);",
+				"function exact(on:Loud):Float return on.give(1) ?? 0.0;",
+				"@:noWarning(\"live-no-gc-box\") function quiet(on:Node):Float return on.give(1) ?? 0.0;"
+			],
+			islands = [for (code in boxing.keys()) "@:noGc @:keep " + code]
+				.concat([for (code in silent) "@:noGc @:keep " + code]),
+			text = declarations + "\n" + islands.join("\n")
+				+ "\n@:keep function unmarked(on:Node):Float return on.give(1) ?? 0.0;",
+			expected = [for (fragment in boxing) fragment],
+			live = new Compiler("stdlib");
+		live.livePatching = true;
+		warns(live, text, expected);
+		// Again in the session: unchanged, then without the calls, then with them.
+		warns(live, text + "\nfunction other():Int return 1;", expected);
+		warns(live, declarations, []);
+		warns(live, text, expected);
+		warns(new Compiler("stdlib"), text, []);
+	}
+
+	/** Expects `declarations` to compile with one W1012 for each of `fragments` and no other. */
+	static function warns(compiler:Compiler, declarations:String, fragments:Array<String>):Void {
+		compiler.update("Main.hx", source(declarations));
+		var error = failure(compiler);
+		if (error != null) {
+			wrong.push('rejected: ${error.format()}');
+			return;
+		}
+		var found = [for (warning in compiler.warnings(["Main"])) if (warning.code == "W1012") warning.message];
+		for (fragment in fragments)
+			if (found.filter(message -> message.indexOf(fragment) >= 0).length != 1)
+				wrong.push('expected one W1012 "$fragment", got $found');
+		if (found.length != fragments.length)
+			wrong.push('expected ${fragments.length} W1012, got $found');
 	}
 
 	static function source(declarations:String):String

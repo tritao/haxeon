@@ -471,6 +471,16 @@ instead: it catches every thrown value too, wrapping one that is no exception in
 thrown value, and its binding has a type. A bare `catch (e)` catches `Exception`, as in Haxe 4.2. Code that is not `Strict`
 does not warn.
 
+## W1012: Nullable number boxed in a live build
+
+A `@:noGc` function passes or takes a `Null<Int>`, `Null<Int64>`, `Null<Float>` or another nullable number at a call through an
+interface or of an overridden method, and the build is live, as `haxeon run --watch` makes it. There such a call holds the number in a
+box, so that a reload may replace the method. A build that is not live keeps it in registers and does not warn, so the island still
+allocates nothing in what you ship. Do not measure allocations or latency under `--watch` where this is reported.
+
+To have none in a live build either, return a sentinel or a struct, or take a final class instead of the interface. To accept it, write
+`@:noWarning("live-no-gc-box")` on the function or set `live-no-gc-box = "off"` in the manifest's `[warnings]`.
+
 ## W4001: Shader compilation warning
 
 The shader tool reported a warning for this source location. Read its message and adjust the shader if needed.

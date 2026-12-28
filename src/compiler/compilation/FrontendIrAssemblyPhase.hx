@@ -1176,6 +1176,10 @@ class FrontendIrAssemblyPhase {
 		for (index in 0...initializers.length)
 			initializers[index] = reuseOrPut(initializers[index]);
 		build.initializers = initializers;
+		if (context.livePatching && !context.isWasmTarget())
+			for (warning in compiler.ir.analysis.IrNoGcAudit.liveBoxes(build.cached, build.objects,
+				() -> context.sourceAnchors()))
+				generationWarnings.push(warning);
 		TypingWarnings.publishGeneration(context, build.names, generationWarnings, build.rollbackModules);
 		// The printers made with the objects (`structurePrinter`), for every structure the program has.
 		if (printsStructures(context)) {

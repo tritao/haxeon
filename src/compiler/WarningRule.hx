@@ -47,6 +47,7 @@ class WarningRule {
 		{name: "dynamic-non-null", code: DiagnosticCode.DYNAMIC_NON_NULL},
 		{name: "throw-non-exception", code: DiagnosticCode.THROW_NON_EXCEPTION},
 		{name: "catch-dynamic", code: DiagnosticCode.CATCH_DYNAMIC},
+		{name: "live-no-gc-box", code: DiagnosticCode.LIVE_NO_GC_BOX},
 		{name: "shader", code: DiagnosticCode.SHADER_WARNING}
 	];
 

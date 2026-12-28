@@ -194,7 +194,7 @@ is checked against that method: its callers may pass a closure that lives only a
 and `"error"` fails the build with it. The names are those in [ERRORS.md](ERRORS.md) (`null-default` is `W1001`,
 `static-init-cycle` `W1002`, `lost-struct-change` `W1004`, `unused-local` `W1005`, `unused-private`
 `W1006`, `unreachable-code` `W1007`, `hidden-builtin-type` `W1008`, `dynamic-non-null` `W1009`, `throw-non-exception`
-`W1010`, `catch-dynamic` `W1011`, `shader` `W4001`), and `all` sets every warning before a named one refines it:
+`W1010`, `catch-dynamic` `W1011`, `live-no-gc-box` `W1012`, `shader` `W4001`), and `all` sets every warning before a named one refines it:
 
 ```toml
 [warnings]

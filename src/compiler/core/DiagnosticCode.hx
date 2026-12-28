@@ -61,5 +61,6 @@ enum abstract DiagnosticCode(String) to String {
 	var DYNAMIC_NON_NULL = "W1009";
 	var THROW_NON_EXCEPTION = "W1010";
 	var CATCH_DYNAMIC = "W1011";
+	var LIVE_NO_GC_BOX = "W1012";
 	var SHADER_WARNING = "W4001";
 }

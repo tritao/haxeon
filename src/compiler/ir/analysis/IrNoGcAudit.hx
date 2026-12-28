@@ -145,6 +145,82 @@ class IrNoGcAudit extends IrFunctionPass {
 		return depth;
 	}
 
+	/**
+	 * A live HashLink build's warnings (`W1012`), which has no audit (`audits`): the calls of the islands in `functions`, as
+	 * generated, that box a nullable number there and in no other build. A call through an interface or of an overridden method goes
+	 * through a dispatch entry that a reload may replace, which takes and returns such numbers in boxes (ADR 0023). A `Null<Bool>`
+	 * makes no box, as the runtime shares its two, nor does an argument that is the constant null, as an omitted default is.
+	 * `anchors` is asked for only when there is something to report.
+	 */
+	public static function liveBoxes(functions:Array<IrFunction>, objects:Array<IrObject>,
+			anchors:() -> SourceAnchors):Array<Diagnostic> {
+		var found:Array<Diagnostic> = [], sources:Null<SourceAnchors> = null, methods:Null<IrMethodResolution> = null;
+		for (fn in functions) {
+			if (!fn.isNoGc())
+				continue;
+			var body = fn.encodedBody(), runs:Null<Array<Bool>> = null;
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					var number = body.opcode(row) == IrOpcode.MethodCall ? boxedNumber(body, row) : null;
+					if (number != null) {
+						var receiver = body.valueType(body.operand(row, 0)),
+							method = body.symbol(row).name,
+							resolution = methods;
+						if (resolution == null)
+							methods = resolution = IrMethodResolution.of(IrProgramIndex.ofTables(objects));
+						var owner = switch receiver {
+							case Virtual(name): name.name();
+							case Obj(name) if (isOverridden(resolution, name.name(), method)): name.name();
+							default: null;
+						};
+						var ways = runs;
+						if (ways == null)
+							runs = ways = blocksThatRun(body);
+						if (owner != null && ways[block]) {
+							var places = sources;
+							if (places == null)
+								sources = places = anchors();
+							found.push(new Diagnostic(DiagnosticCode.LIVE_NO_GC_BOX,
+								'"${declaredName(fn)}" is @:noGc but its call of "${sourceName(owner)}.$method" boxes a Null<$number> in this live build,'
+								+ " so that a reload may replace the method; a build that is not live makes no box here",
+								spanOf(places, body, row), Warning));
+						}
+					}
+					row = body.nextRow(row);
+				}
+			}
+		}
+		return found;
+	}
+
+	static function isOverridden(methods:IrMethodResolution, owner:String, method:String):Bool {
+		var object = methods.object(owner);
+		return object != null && !object.isValue && methods.find(owner, method) != null
+			&& methods.uniqueImplementationReadOnly(owner, method) == null;
+	}
+
+	/** The number, as the source names it, that the method call `row` returns or is given as a `Null` that needs a box, or null. */
+	static function boxedNumber(body:IrBody, row:Int):Null<String> {
+		var number = body.output(row) < 0 ? null : numberName(body.valueType(body.output(row)));
+		for (index in 1...body.operandCount(row))
+			if (number == null) {
+				var passed = body.operand(row, index), made = body.definingRow(passed);
+				if (made < 0 || body.opcode(made) != IrOpcode.ConstNull)
+					number = numberName(body.valueType(passed));
+			}
+		return number;
+	}
+
+	static function numberName(type:IrType):Null<String>
+		return switch type {
+			case Nullable(I32): "Int";
+			case Nullable(I64): "Int64";
+			case Nullable(F32): "Float32";
+			case Nullable(F64): "Float";
+			default: null;
+		};
+
 	/** The first operation of `fn` that is an error. */
 	function failing(fn:IrFunction, body:IrBody, isPlace:(String) -> Bool,
 			callee:(String) -> Int):Null<NoGcAllocation> {
@@ -184,7 +260,7 @@ class IrNoGcAudit extends IrFunctionPass {
 				name -> reader.read(FACT_CALLEE, name));
 		if (found != null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.NO_GC_ALLOCATION,
-				'"${declaredName(fn)}" is @:noGc but ${found.what}', spanOf(body, found.row)));
+				'"${declaredName(fn)}" is @:noGc but ${found.what}', spanOf(sources, body, found.row)));
 		return fn;
 	}
 
@@ -203,17 +279,17 @@ class IrNoGcAudit extends IrFunctionPass {
 	}
 
 	/** The source of `row`, or of the nearest row that has one when a pass made it. */
-	function spanOf(body:IrBody, row:Int):SourceSpan {
+	static function spanOf(sources:SourceAnchors, body:IrBody, row:Int):SourceSpan {
 		var at = row;
 		while (at >= 0) {
-			var span = spanAt(body, at);
+			var span = spanAt(sources, body, at);
 			if (span != null)
 				return span;
 			at = body.previousRow(at);
 		}
 		at = body.nextRow(row);
 		while (at >= 0) {
-			var span = spanAt(body, at);
+			var span = spanAt(sources, body, at);
 			if (span != null)
 				return span;
 			at = body.nextRow(at);
@@ -221,7 +297,7 @@ class IrNoGcAudit extends IrFunctionPass {
 		for (block in 0...body.blockCount()) {
 			at = body.firstRow(block);
 			while (at >= 0) {
-				var span = spanAt(body, at);
+				var span = spanAt(sources, body, at);
 				if (span != null)
 					return span;
 				at = body.nextRow(at);
@@ -230,7 +306,7 @@ class IrNoGcAudit extends IrFunctionPass {
 		return SourceSpan.generated("no-gc-audit");
 	}
 
-	function spanAt(body:IrBody, row:Int):Null<SourceSpan> {
+	static function spanAt(sources:SourceAnchors, body:IrBody, row:Int):Null<SourceSpan> {
 		var position = body.position(row);
 		return position.located() ? sources.span(position.anchor(), position.start(), position.end()) : null;
 	}

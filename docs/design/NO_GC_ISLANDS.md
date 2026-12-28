@@ -131,8 +131,9 @@ What it reports in practice:
 **Where it does not run.** The mark is still checked as in section 2, but nothing is audited:
 
 - A live build, which `haxeon run --watch` makes: a call through an interface or of an overridden method passes and returns its nullable
-  numbers in boxes, so that a reload may replace the class (ADR 0023). **Accepted, and boxes there only.** A plain build of the same
-  program makes none.
+  numbers in boxes, so that a reload may replace the method (ADR 0023). **Accepted, and boxes there only**; the live build warns (`W1012`)
+  at each such call of an island. A plain build of the same program makes none. Not boxed even there: `Null<Bool>`, `Null<Struct>`, an
+  omitted default or the constant null, and a method nothing overrides called on its class.
 - `--no-inline`, a debugging switch, boxes in more places.
 - Wasm, both targets.
 
