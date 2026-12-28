@@ -90,6 +90,7 @@ class MultiEditRestartReplayMain {
 			runServerDiskHandoff(baseRoot + "/handoff");
 			runEvictedSession(baseRoot + "/evicted", []);
 			runEvictedSession(baseRoot + "/evicted-checked", [CompileOptions.CHECK_REUSE]);
+			runRetiredSourceSpecialization(baseRoot + "/retired-source");
 			runRestartedClassIds(baseRoot + "/class-ids");
 			runRestartedValueLayout(baseRoot + "/value-layout");
 			runRestartedDroppedSpecialization(baseRoot + "/dropped-specialization");
@@ -548,6 +549,48 @@ class MultiEditRestartReplayMain {
 	}
 
 	/**
+	 * A specialization outlives edits of its module elsewhere, and keeps its span in the text it was typed from, whose bytes the
+	 * session lets go of once it holds a later one. Each pause must still write the store, and a process started from it must build
+	 * what a fresh one does: with the generic function where it was, moved, and changed in place.
+	 */
+	static function runRetiredSourceSpecialization(root:String):Void {
+		var src = root + "/src";
+		FileSystem.createDirectory(root);
+		FileSystem.createDirectory(src);
+		function generics(before:String, picked:String, plain:Int):String
+			return before + "class Generics {\n  public static function pick<T>(left:T, right:T, first:Bool):T {\n"
+				+ "    return first ? " + picked + ";\n  }\n"
+				+ "  public static function plain():Int return " + plain + ";\n}\n";
+		File.saveContent(src + "/Main.hx",
+			"class Main {\n  @:keep public static function run():Int return Generics.pick(40, 7, true) + Generics.plain();\n"
+			+ "  public static function main():Void {\n    println(run());\n  }\n}\n");
+		var session = new CompilerSession();
+		for (edit in [
+			{step: "initial", text: generics("", "left : right", 1), expected: 41},
+			{step: "after it", text: generics("", "left : right", 2), expected: 42},
+			{step: "after it again", text: generics("", "left : right", 30), expected: 70},
+			{step: "moved", text: generics("// moved\n", "left : right", 30), expected: 70},
+			{step: "after the move", text: generics("// moved\n", "left : right", 4), expected: 44},
+			{step: "changed in place", text: generics("// moved\n", "right : left", 4), expected: 11},
+			{step: "after the change", text: generics("// moved\n", "right : left", 5), expected: 12}
+		]) {
+			File.saveContent(src + "/Generics.hx", edit.text);
+			restartedWarm(root, edit.step, session, edit.expected);
+			session.deferQueryStore(restartedRequest(root, true));
+			session.betweenBuilds();
+			var unwritten = session.saveAndEvictDeferred();
+			expect(unwritten == null, 'retired-source/${edit.step}: the store was not written: $unwritten');
+			var restarted = restartedWarm(root, edit.step + ", restarted", new CompilerSession(), edit.expected);
+			expect(restarted.metrics.retypedFunctions == 0,
+				'retired-source/${edit.step}: a restart typed ${restarted.metrics.retypedFunctions} functions the store holds');
+			// The restarted process's first build is of another text of the module: what it takes of it is checked against that.
+			File.saveContent(src + "/Generics.hx",
+				StringTools.replace(edit.text, "plain():Int return ", "plain():Int return 100 + "));
+			restartedWarm(root, edit.step + ", restarted and edited", new CompilerSession(), edit.expected + 100);
+		}
+	}
+
+	/**
 	 * A restarted session's first build changes the structure a generic class is made for. A method of the class made for the
 	 * old structure asked for specializations of its own: it is reached by nothing now, so they leave the typed program with
 	 * it, although the restarted session has not loaded the method's typed function. The written bytes do not tell: what
@@ -661,9 +704,10 @@ class MultiEditRestartReplayMain {
 
 	/**
 	 * Builds a restart case's sources in `session` with the query store, and cold in a session of its own: both run to
-	 * `expectedValue`, and write the same bytes.
+	 * `expectedValue`, and write the same bytes. Returns the build with the store.
 	 */
-	static function restartedWarm(root:String, step:String, session:CompilerSession, expectedValue:Int):Void {
+	static function restartedWarm(root:String, step:String, session:CompilerSession,
+			expectedValue:Int):compiler.Compiler.CompileResult {
 		var label = haxe.io.Path.withoutDirectory(root) + "/" + step;
 		var cold = CompilerDriver.compile(restartedRequest(root, false), _ -> {}, new CompilerSession());
 		expect(runIr(cold) == expectedValue, '$label (cold): expected $expectedValue, got ${runIr(cold)}');
@@ -671,6 +715,7 @@ class MultiEditRestartReplayMain {
 		var warm = CompilerDriver.compile(restartedRequest(root, true), _ -> {}, session);
 		expect(runIr(warm) == expectedValue, '$label (warm): expected $expectedValue, got ${runIr(warm)}');
 		expectSameBytes(coldBytes, File.getBytes(root + "/warm.hl"), label);
+		return warm;
 	}
 
 	static function runIr(result:compiler.Compiler.CompileResult):Int {

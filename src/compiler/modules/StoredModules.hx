@@ -734,7 +734,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		var writer = new ModuleRecordWriter(output, held);
 		output.scalar(state.source.contentHash());
 		output.scalar(state.source.secondContentHash());
-		output.count(state.source.bytes.length);
+		output.count(state.source.byteLength);
 		output.text(state.staticExtensionKey());
 		// In a section of its own: the module graph reads it, and what restores the module then steps over it.
 		var outlineStart = output.beginSection();

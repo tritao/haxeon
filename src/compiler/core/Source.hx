@@ -290,6 +290,21 @@ class SourceFile {
 	public inline function anchorOffset(index:Int):Int
 		return index == FILE_ANCHOR ? 0 : origin.anchorStarts[index];
 
+	/**
+	 * Where the member declaration at `start`...`end` is in `current`, another text of this file: its start there, or -1 when the
+	 * range is no member declaration's, or `current` has none of that name and length. Reads neither text, which may be released.
+	 */
+	public function declarationStartIn(current:SourceFile, start:Int, end:Int):Int {
+		if (origin != this)
+			return origin.declarationStartIn(current, start, end);
+		var index = anchorAt(start);
+		if (index == FILE_ANCHOR || anchorStarts[index] != start || anchorEnds[index] != end)
+			return -1;
+		var there = current.origin, found = there.anchorIndex(anchorIds[index]);
+		return found >= 0 && there.anchorEnds[found] - there.anchorStarts[found] == end - start
+			? there.anchorStarts[found] : -1;
+	}
+
 	/** The line declaration `index` starts on. */
 	public inline function anchorLine(index:Int):Int
 		return index == FILE_ANCHOR ? 1 : origin.anchorLines[index];

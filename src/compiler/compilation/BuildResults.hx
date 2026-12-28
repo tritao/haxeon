@@ -164,7 +164,7 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 			output.flag(source.isStandardLibrarySource);
 			output.scalar(source.contentHash());
 			output.scalar(source.secondContentHash());
-			output.count(source.bytes.length);
+			output.count(source.byteLength);
 			output.count(module.embedded.length);
 			for (embedded in module.embedded) {
 				output.text(embedded.path);

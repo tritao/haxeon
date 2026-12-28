@@ -64,7 +64,7 @@ class ModuleRecordWriter {
 		output.text(held.path);
 		output.scalar(held.contentHash());
 		output.scalar(held.secondContentHash());
-		output.count(held.bytes.length);
+		output.count(held.byteLength);
 	}
 
 	public function diagnostics(values:Null<Array<Diagnostic>>):Void {
@@ -155,6 +155,31 @@ class ModuleRecordWriter {
 		}
 	}
 
+	/**
+	 * A specialization's span as its declaration's place and text alone, for it can outlive an edit elsewhere in its module: a reader
+	 * requires that declaration at that place, and not the whole file as it was. A session keeps a specialization across such an
+	 * edit too, with its span in the earlier text, whose bytes it has released (`Compiler.retireSupersededSources`): as `span` does,
+	 * this writes it in the file's current text, where the declaration is found by its anchor. False, writing nothing, when it is
+	 * not found there, or no text of it is held.
+	 */
+	function declaration(value:SourceSpan):Bool {
+		var length = value.end - value.start;
+		if (value.generatedReason != null || length <= 0)
+			return false;
+		var typed = value.file.origin,
+			held = current(typed.path) ?? typed,
+			start = held == typed ? value.start : typed.declarationStartIn(held, value.start, value.end);
+		if (start < 0 || start + length > held.bytes.length)
+			return false;
+		output.scalar(SpanTag.DECLARATION);
+		output.text(held.path);
+		output.count(start);
+		output.count(start + length);
+		output.count(held.lineAt(start));
+		output.text(SourceFile.hashBytes(held.bytes.sub(start, length)));
+		return true;
+	}
+
 	/** A typed function's header, as a released function keeps it: what its body reached in place of its body. */
 	public function header(fn:TypedFunction):Void {
 		output.text(fn.name);
@@ -202,18 +227,8 @@ class ModuleRecordWriter {
 		optionalText(fn.dispatchEntry);
 		cells(fn);
 		textMap(fn.cellCaptures);
-		// A specialization can outlive an edit elsewhere in its module. Require its exact
-		// declaration at the same position. Diagnostics still require their original files.
-		var source = fn.span;
-		if (fn.role == GenericFunction && source.generatedReason == null && source.end > source.start) {
-			output.scalar(SpanTag.DECLARATION);
-			output.text(source.file.path);
-			output.count(source.start);
-			output.count(source.end);
-			output.count(source.file.lineAt(source.start));
-			output.text(SourceFile.hashBytes(source.file.bytes.sub(source.start, source.end - source.start)));
-		} else
-			span(source);
+		if (fn.role != GenericFunction || !declaration(fn.span))
+			span(fn.span);
 		diagnostics(fn.warnings);
 		var reaches = fn.releasedReaches ?? TypedReaches.ofFunction(fn);
 		texts(reaches.values);
