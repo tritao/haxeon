@@ -10,7 +10,7 @@ The model is **declarative build over a retained tree**: authors write builds as
 frame, and the framework skips what it can prove unchanged.
 
 - A component (`Component` or `Stateful`, ADR 0044) keeps its body while its parent describes it with equal inputs
-  and nothing the body read changed, interaction states included; `TrackedScope` makes one from a plain body. Views that
+  and nothing the body read changed, interaction states included; `TrackedScope`, `ReadScope` and `MemoScope` make one from a plain body. Views that
   show one of several children (the dock, `NavigationStack`, `Tabs`) keep the hidden ones alive with their state.
 - Components run alone when something their body read changes, and keep their body while their parent describes them
   with equal inputs; nothing changes a submitted node outside a build. A frame with only these builds no view.

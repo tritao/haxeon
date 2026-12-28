@@ -31,7 +31,14 @@ that body, without its parent. A frame whose only work is such runs builds no ot
 a component too, so every frame is built the same way: the root's body is kept when the root view's inputs are the
 same, and runs when what it read changes.
 
-`TrackedScope` makes a component from a plain function, for a part of a view that should run on its own.
+`TrackedScope` makes a component from a plain function, for a part of a view that should run on its own. It compares the
+function by identity, so a parent that writes it as a closure builds it again each time. Two others are kept then:
+
+- `ReadScope` runs again only when something its body read changed. The body must take all it shows from tracked state.
+- `MemoScope` also runs again when its input differs (`!=`) from the last one, for a plain value the body needs.
+
+What the body of either captures otherwise is not seen to change; verify mode reports it. When one does run again, it runs
+the newest function it was given.
 
 ## Dependencies are what a body read, tracked
 

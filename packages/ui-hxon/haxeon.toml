@@ -1,0 +1,15 @@
+rootPackage = "haxeon.ui.hxon"
+publish = false
+
+[package]
+name = "haxeon-ui-hxon"
+documentation = "required"
+
+[dependencies]
+haxeon-document = { path = "../document" }
+haxeon-expression = { path = "../expression" }
+haxeon-schema = { path = "../schema" }
+haxeon-ui = { path = "../ui" }
+
+[nativeFeatures]
+haxeon-nativekit = ["gpu", "ui"]

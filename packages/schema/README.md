@@ -135,6 +135,18 @@ Call `binding.refresh()` to apply changes to the host's registered units or func
 
 For a parsed document without a typed binding, pass the previous evaluator as the fourth argument of `schema.validate(document, context, path, previous)`. An optional fifth argument lists keys to invalidate. The schema still checks every field, including cached values. Source edits still parse the candidate and reconstruct the complete typed projection. See [evaluation semantics](../expression/README.md#incremental-evaluation).
 
+## Show HXON source
+
+These work on a text as it is typed, whether or not it parses, and use no UI:
+
+- `HxonCodeIndex` splits it into tokens and blocks: what to color, the block at an offset, the block an `#id` names.
+- `HxonCodeHints` answers `hover` and `complete` at an offset from the schema (`HxonAssist`), in plain lines. Given the binding of
+  the text (`HxonCodeHints.bind`), a hint also shows what a formula evaluates to and where a value comes from.
+- `HxonSourceLinks` finds the file, line and column of an `#id`, in imported files too, and the `#id` a line belongs to.
+
+The first two count Unicode codepoints, as text fields do; `HxonCodeIndex.toByteOffset` and `toCodepointOffset` convert to and from
+the UTF-8 bytes of `HxonAssist`. The [`ui-hxon`](../ui-hxon/README.md) package builds an editor's state and a property inspector on them.
+
 ## Find every problem
 
 `schema.validate` stops at the first error, as a program should. An editor wants all of them: `schema.diagnose(document, context, path)` returns an array of `Problem`, each with its file and bytes. It knows nothing of a host's own units, functions and paths, so it does not judge a value that depends on one missing from `context`. `Schema.diagnoseSchema(document)` does the same for a schema, and `Schema.ofDocument` reads one that is parsed already.

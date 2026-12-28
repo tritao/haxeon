@@ -211,6 +211,8 @@ aot-programs-sanitized           ci          shard=aot,one-platform -- TEST_JOBS
 ui-showcase                      quick       -- env -u HAXEON_COMPILER_HL bash packages/ui/tools/test-showcase-builds.sh
 # The UI tests project; its window tests need a display, a virtual one where there is none.
 ui-tests                         wave        -- if [[ -n ${DISPLAY:-} ]]; then scripts/haxeon test --project packages/ui; else xvfb-run -a scripts/haxeon test --project packages/ui; fi
+# The HXON inspector and editor state, on UI's native libraries but without a window.
+package-ui-hxon                  wave        -- scripts/haxeon test --project packages/ui-hxon
 example-builds                   quick       -- python3 tests/integration/check-example-builds.py
 # Adds the warm-edit rebuilds and the reuse comparisons.
 driver-checked                   wave        -- scripts/test-driver.sh {jobs} --check-reuse

@@ -6,7 +6,6 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.Key;
-import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 import haxeon.ui.style.StyleType;
 
@@ -47,24 +46,6 @@ private struct TrackedBody implements Component implements Equatable {
 
 	public function kind():StyleType return TrackedScope.Kind;
 
-	public function body(context:BuildContext):ViewRoot {
-		// Description construction can build helper nodes; only the returned body's root owns this identity.
-		var reserved = context.deferRootIdentity();
-		var result = describe(context, reserved);
-		if (result == null) throw Exception("A re-running scope returned no view");
-		var root = result.build(context).node();
-		if (style != null) root.style = root.style.overriddenBy(style);
-		return root;
-	}
-
-	function describe(context:BuildContext, reserved:Null<haxeon.ui.core.NodeId>):View {
-		try {
-			var result = describeView.call();
-			context.restoreRootIdentity(reserved);
-			return result;
-		} catch (error:Exception) {
-			context.restoreRootIdentity(reserved);
-			throw error;
-		}
-	}
+	public function body(context:BuildContext):ViewRoot
+		return ScopeBody.build(context, style, describeView.call);
 }

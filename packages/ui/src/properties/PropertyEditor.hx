@@ -53,6 +53,7 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	public static final InputClass = StyleClass("property-input");
 
 	/** The theme's rules for the inputs, over its tokens. */
+	@:processWide("the theme's rules, only ever read")
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(TextField.Kind, InputClass), [
 			StyleValue.height(LayoutAxis.fixed(2.0), Rem),
@@ -72,10 +73,14 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	];
 
 	/** Private input templates: their consumers copy the style before exposing it. */
+	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final GrowInputStyle:LayoutStyle = makeInputStyle(0.0);
+	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final FieldInputStyle:LayoutStyle = makeInputStyle(64.0);
 	/** A slider keeps enough track to drag; its text field gives way first. */
+	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final SliderStyle:LayoutStyle = makeInputStyle(40.0);
+	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final NumericRowStyle:LayoutStyle = makeNumericRowStyle();
 
 	static function makeInputStyle(min:Float):LayoutStyle {
@@ -308,6 +313,8 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 				writable);
 		}
 		var step = descriptor.step ?? (descriptor.type == PropertyType.Int ? 1.0 : 0.01);
+		// A finer step would leave a whole number as it is.
+		var fineStep:Null<Float> = descriptor.type == PropertyType.Int ? (step / 10.0).round().max(1.0) : null;
 		var coalesceKey = "slider:" + descriptor.id;
 		var slider = Slider(accessibleName(descriptor), number, descriptor.minimum, descriptor.maximum, step,
 			next -> {
@@ -318,7 +325,7 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 				else {
 					state.applyValue(context, descriptor, PropertyValue.Float(next), coalesceKey);
 				}
-			}, SliderStyle, enabled: writable);
+			}, SliderStyle, enabled: writable, fineStep:);
 		return Row([
 			Keyed("slider", slider),
 			Keyed("text", textField(context, state, descriptor, value, editorKey + ":text", writable))
@@ -398,15 +405,24 @@ private class PropertyEditorRowContent {
 	/** The least width of a control beside its label: a slider and its text field. Narrower, it goes below the label. */
 	static inline final MinControlWidth:Float = 110.0;
 	/** Row and detail constructors copy these private templates; text views only read the detail template. */
+	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final RowCenter:LayoutStyle = makeRow(false, false);
+	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final RowStart:LayoutStyle = makeRow(false, true);
+	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final ColumnCenter:LayoutStyle = makeRow(true, false);
+	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final ColumnStart:LayoutStyle = makeRow(true, true);
+	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final ControlCenter:LayoutStyle = makeControl(MinControlWidth, false);
+	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final ControlStart:LayoutStyle = makeControl(MinControlWidth, true);
 	/** A checkbox needs no more than its own width, so it stays beside its label. */
+	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final ControlCompact:LayoutStyle = makeControl(0.0, false);
+	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final DetailTextStyle:LayoutStyle = makeDetail(false);
+	@:processWide("a template, only ever read: whoever shows it copies it")
 	static final DetailColumnStyle:LayoutStyle = makeDetail(true);
 
 	static function makeRow(stacked:Bool, custom:Bool):LayoutStyle {

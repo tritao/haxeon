@@ -15,6 +15,7 @@
 | [`expression`](expression/README.md) (experimental, unpublished) | `haxeon-expression` | `std.expression.*` |
 | [`schema`](schema/README.md) (experimental, unpublished) | `haxeon-schema` | `std.schema.*` |
 | `ui` | `haxeon-ui` | `haxeon.ui.*` |
+| [`ui-hxon`](ui-hxon/README.md) (experimental, unpublished) | `haxeon-ui-hxon` | `haxeon.ui.hxon.*` |
 | `agentkit` | `haxeon-agentkit` | `haxeon.agent.*` |
 | `agentkit-nativekit` | `haxeon-agentkit-nativekit` | `haxeon.agent.nativekit.*` |
 | `mcp` | `haxeon-mcp` | `haxeon.mcp.*` |
@@ -37,7 +38,8 @@ split with them: `nativekit.ffi.NativeKit` is platform-core's, and `nativekit.ff
 platform-core only, so a server or command-line tool gets a NativeKit without GTK or any other desktop library, and its
 release is one executable ([NET.md](../docs/reference/NET.md#programs-without-windows)).
 UI depends on platform, GPU, canvas, editor, and nativekit. The editor
-package is independent of UI and native services. SceneKit remains in Materia,
+package is independent of UI and native services. `ui-hxon` shows and edits HXON documents with UI and the schema package,
+neither of which depends on the other. SceneKit remains in Materia,
 including the orbit camera (`nativekit.scene.PerspectiveCamera`).
 
 Agentkit is a headless agent runtime independent of the platform; `agentkit-nativekit` supplies its
