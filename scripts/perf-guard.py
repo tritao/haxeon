@@ -1629,9 +1629,14 @@ def live_apps(work):
     return apps
 
 
+# What the SDK's packages share (`[defaults]`), closureParameters among it: without it their sources do not type-check.
+UI_WORKSPACE = "packages/haxeon.workspace.toml"
+
+
 def ui_input_packages(revision):
     """haxeon-ui and every package it depends on by path at `revision`, as read from their manifests there: the packages the
-    ui app compiles, NativeKit's bindings among them."""
+    ui app compiles, NativeKit's bindings among them, and the workspace file whose defaults those manifests inherit, where the
+    revision has one."""
     fetch_revision(ROOT, revision)
     packages, pending = [], ["ui"]
     while pending:
@@ -1647,7 +1652,9 @@ def ui_input_packages(revision):
             manifest = json.loads(run(["git", "show", f"{revision}:packages/{name}/haxeon.json"]))
         pending += [os.path.basename(os.path.normpath(dependency["path"]))
                     for dependency in manifest.get("dependencies", {}).values() if "path" in dependency]
-    return [os.path.join("packages", name) for name in sorted(packages)]
+    shared = [UI_WORKSPACE] if subprocess.run(["git", "cat-file", "-e", f"{revision}:{UI_WORKSPACE}"], cwd=ROOT,
+                                              stderr=subprocess.DEVNULL).returncode == 0 else []
+    return [os.path.join("packages", name) for name in sorted(packages)] + shared
 
 
 def ui_input_roots(revision):
@@ -1660,7 +1667,7 @@ def ui_input_roots(revision):
 # Bump whenever `ui_input_roots` or `name_as_registry` changes how a frozen UI tree is materialized, so existing
 # checkouts re-extract instead of reusing a stale `.complete` directory (e.g. pre-63f5c35bc trees lacking rewritten
 # `[package].friends` entries).
-UI_INPUT_FORMAT = "2"
+UI_INPUT_FORMAT = "3"
 
 
 def frozen_ui_input(work):
@@ -1686,17 +1693,19 @@ def frozen_ui_input(work):
 
 
 def name_as_registry(tree):
-    """Names each package of the frozen input, its dependencies, and its friends as the checkout's haxeon registry does (its
-    directory's name, project.RegistryPublisher.publishedManifest), so the app's [patch.haxeon] can point `ui` at it. The
-    dependencies between them stay paths, within the frozen input."""
+    """Names each package of the frozen input, its dependencies, its friends and the packages whose native features it names as
+    the checkout's haxeon registry does (its directory's name, project.sources.RegistryPublisher.publishedManifest), so the
+    app's [patch.haxeon] can point `ui` at it. The dependencies between them stay paths, within the frozen input."""
     packages = os.path.join(tree, "packages")
-    names = sorted(os.listdir(packages))
+    names = sorted(name for name in os.listdir(packages) if os.path.isdir(os.path.join(packages, name)))
     renamed = {}
     for name in names:
         toml_path = os.path.join(packages, name, "haxeon.toml")
         if os.path.exists(toml_path):
             with open(toml_path, "rb") as source:
-                pkg_name = tomllib.load(source).get("package", {}).get("name")
+                manifest = tomllib.load(source)
+            # A top-level `name` is short for `[package]` with a name alone.
+            pkg_name = manifest.get("package", {}).get("name") or manifest.get("name")
             if pkg_name:
                 renamed[pkg_name] = name
             continue
@@ -1724,7 +1733,7 @@ def name_as_registry(tree):
                     continue
                 if stripped.startswith("[") and stripped.endswith("]"):
                     section = stripped[1:-1].strip()
-                elif section == "package" and re.match(r'^name\s*=', stripped):
+                elif section in ("", "package") and re.match(r'^name\s*=', stripped):
                     line = f'name = "{name}"\n'
                 elif section == "package" and re.match(r'^friends\s*=', stripped):
                     if "]" not in stripped:
@@ -1737,6 +1746,10 @@ def name_as_registry(tree):
                     if match:
                         dep_name = os.path.basename(os.path.normpath(match.group(4)))
                         line = f"{match.group(1)}{dep_name}{match.group(3)}"
+                elif section in ("nativeFeatures", "nativeVariants"):
+                    match = re.match(r'^(\s*)([A-Za-z0-9_-]+)(\s*=.*\n?)$', line)
+                    if match:
+                        line = f"{match.group(1)}{renamed.get(match.group(2), match.group(2))}{match.group(3)}"
                 out.append(line)
             with open(toml_path, "w") as target:
                 target.writelines(out)
