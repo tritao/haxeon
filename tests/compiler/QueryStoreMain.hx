@@ -634,8 +634,12 @@ class QueryStoreMain {
 		for (_ in 0...3)
 			gapTip = saved(QueryStoreFiles.save(gap, gapTip, 16, held(whole -> whole ? baseSegment : deltaSegment)));
 		sys.FileSystem.deleteFile(QueryStoreFiles.newestFirst(gap)[1]);
-		expect(QueryStoreFiles.count(gap) == 1 && QueryStoreFiles.read(gap).segments.length == 1,
+		var readable = QueryStoreFiles.read(gap).segments;
+		expect(QueryStoreFiles.count(gap) == 1 && readable.length == 1,
 			"a segment whose predecessor is gone is not read");
+		// Windows does not delete a file that is mapped, and the collector unmaps one only when it finds it.
+		for (segment in readable)
+			runtime.StoreNatives.unmap(segment);
 		QueryStoreFiles.save(gap, gapTip, 16, held(whole -> {
 			expect(whole, "a store with a segment missing is written whole");
 			baseSegment;

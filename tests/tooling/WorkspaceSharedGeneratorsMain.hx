@@ -177,7 +177,9 @@ class WorkspaceSharedGeneratorsMain {
 		schema("genlib", 5, "revision");
 		for (name in ["alpha", "beta"])
 			program(name, 5, "revision");
-		succeed([check, ["workspace", "test", "--workspace", "demo.workspace.toml", "--jobs", "4"]]);
+		// Workspace tests do not run on Windows (`WorkspaceBuild.withTests`).
+		succeed(Sys.systemName() == "Windows" ? [check]
+			: [check, ["workspace", "test", "--workspace", "demo.workspace.toml", "--jobs", "4"]]);
 		onlyModule(shared);
 		expect(defaultIn(shared) == 5, "the edited schema's module replaced the first");
 

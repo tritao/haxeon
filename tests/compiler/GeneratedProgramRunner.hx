@@ -20,6 +20,7 @@ class GeneratedProgramRunner {
 			throw error;
 		}
 		FileSystem.deleteFile(path);
-		return status;
+		// An exit code has eight bits, but Windows gives the whole number; a crash there is a status code far above these.
+		return status > 0xff && status <= 0xffff ? status & 0xff : status;
 	}
 }

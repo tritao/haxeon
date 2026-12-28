@@ -68,7 +68,9 @@ class MappedFile implements Disposable {
 		return Ok(MappedFile(read));
 		#else
 		var mapping = nativeMap(path.toString());
-		return mapping == null ? Err(FileNatives.lastStreamError()) : Ok(MappedFile(mapping));
+		// Not as a stream fails: Windows answers "access denied" for a directory, which means "unsupported" of an open handle.
+		return mapping == null ? Err(IoError.Io(FileNatives.nativeErrorCode(), FileNatives.nativeErrorMessage()))
+			: Ok(MappedFile(mapping));
 		#end
 	}
 

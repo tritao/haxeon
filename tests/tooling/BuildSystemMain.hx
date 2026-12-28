@@ -215,7 +215,8 @@ class BuildSystemMain {
 			for (invocation in [plain, windows]) {
 				var launched = Lambda.exists(invocation.toolchain,
 					argument -> StringTools.startsWith(argument, "-DCMAKE_C_COMPILER_LAUNCHER="));
-				expect(launched == invocation.environment.exists("CCACHE_BASEDIR"),
+				// Windows has no base directory (`NativeCompilerCache.environment`).
+				expect(launched == invocation.environment.exists("CCACHE_NOHASHDIR"),
 					"a tree compiled through ccache must have ccache's environment");
 			}
 			expect(CMakeInvocation.forCompiler("clang-cl", sdk(),
