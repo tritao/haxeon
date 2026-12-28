@@ -161,6 +161,7 @@ class LintManifestPolicyMain {
 
 		checkUniformity(Path.join([base, "uniform"]));
 		checkOverlappingAndRedundantDirs(Path.join([base, "roots-and-dirs"]));
+		checkKebabCasePackageNames(Path.join([base, "kebab-names"]));
 		checkTables(Path.join([base, "tables"]));
 		checkOlderKeys(Path.join([base, "older"]));
 
@@ -276,6 +277,71 @@ class LintManifestPolicyMain {
 			[redundantDirFindings[0]]);
 		expect('[lint.deny]\nredundant-package-dirs = true\n[lint.allow]\nredundant-package-dirs = ["nested-rp", "implicit_rp/"]',
 			[]);
+	}
+
+	/** `kebab-case-package-names`: valid/invalid names, allowlist exemption, and `[lint] exclude`. */
+	static function checkKebabCasePackageNames(base:String):Void {
+		function workspace(lint:String):String {
+			write(base, "test.workspace.toml", [
+				'version = 1',
+				'[lint]',
+				'exclude = ["ignored"]',
+				lint,
+				'[[projects]]',
+				'path = "valid_app/haxeon.toml"',
+				''
+			].join("\n"));
+			return Path.join([base, "test.workspace.toml"]);
+		}
+		function expect(lint:String, expected:Array<String>):Void {
+			var found = ManifestPolicyLint.check(workspace(lint)),
+				full =
+					[for (line in expected) Path.normalize(Path.join([FileSystem.fullPath(base), line.split(":")[0]]))
+					+ line.substr(line.indexOf(":"))];
+			if (found.join("\n") != full.join("\n"))
+				throw 'manifest-policy kebab-case-package-names with $lint: expected\n${full.join("\n")}\ngot\n${found.join("\n")}';
+		}
+
+		// Valid kebab-case package names (and a manifest without [package] name).
+		write(base, "valid_app/haxeon.toml", 'version = 1\nentry = "Main"\n\n[package]\nname = "app"\n');
+		write(base, "valid_ui/haxeon.toml", 'version = 1\n\n[package]\nname = "haxeon-ui"\n');
+		write(base, "valid_cad/haxeon.toml", 'version = 1\n\n[package]\nname = "cad2d-v2"\n');
+		write(base, "no_pkg/haxeon.toml", 'version = 1\nsourceRoots = ["src"]\n');
+		write(base, "no_name/haxeon.toml", 'version = 1\n\n[package]\nversion = "0.1.0"\n');
+
+		// Invalid package names.
+		write(base, "bad_dot/haxeon.toml", 'version = 1\n\n[package]\nname = "cadkit.ui"\n');
+		write(base, "bad_underscore/haxeon.toml", 'version = 1\n\n[package]\nversion = "0.1.0"\nname = "my_pkg"\n');
+		write(base, "bad_upper/haxeon.toml", 'version = 1\nentry = "Main"\n\n[package]\nname = "MyPkg"\n');
+		write(base, "hyphens/leading/haxeon.toml", 'version = 1\n\n[package]\nname = "-bad"\n');
+		write(base, "hyphens/trailing/haxeon.toml", 'version = 1\n\n[package]\nname = "bad-"\n');
+		write(base, "hyphens/double/haxeon.toml", 'version = 1\n\n[package]\nname = "a--b"\n');
+
+		// Excluded directory with invalid package name must NOT trigger.
+		write(base, "ignored/haxeon.toml", 'version = 1\n\n[package]\nname = "bad_ignored"\n');
+
+		// Off by default and when explicitly false.
+		expect("", []);
+		expect('[lint.deny]\nkebab-case-package-names = false', []);
+
+		function bad(rel:String, line:Int, name:String):String
+			return '$rel:$line: package name "$name" must be kebab-case ([a-z][a-z0-9-]*, no dots, underscores, or consecutive hyphens)';
+
+		var allFindings = [
+			bad("bad_dot/haxeon.toml", 4, "cadkit.ui"),
+			bad("bad_underscore/haxeon.toml", 5, "my_pkg"),
+			bad("bad_upper/haxeon.toml", 5, "MyPkg"),
+			bad("hyphens/double/haxeon.toml", 4, "a--b"),
+			bad("hyphens/leading/haxeon.toml", 4, "-bad"),
+			bad("hyphens/trailing/haxeon.toml", 4, "bad-")
+		];
+		expect('[lint.deny]\nkebab-case-package-names = true', allFindings);
+
+		// Allowlist exemptions by package name, relative manifest path, and relative directory prefix.
+		expect('[lint.deny]\nkebab-case-package-names = true\n[lint.allow]\nkebab-case-package-names = ["cadkit.ui", "my_pkg", "bad_upper/haxeon.toml", "hyphens/"]',
+			[]);
+		expect('[lint.deny]\nkebab-case-package-names = true\n[lint.allow]\nkebab-case-package-names = ["cadkit.ui", "hyphens"]',
+			[allFindings[1], allFindings[2]]);
 	}
 
 	/** `missing-root-package`, `cross-package-source-roots` and `redundant-defaults`, each alone and with its allowlist. */
@@ -435,7 +501,7 @@ class LintManifestPolicyMain {
 
 		var known =
 			"(known: compat, lint-disable, split-packages, null-safety-downgrade, warnings-as-errors-opt-out, unscoped-source-roots, "
-			+ "missing-root-package, cross-package-source-roots, overlapping-source-roots, redundant-package-dirs, redundant-defaults)";
+			+ "missing-root-package, cross-package-source-roots, overlapping-source-roots, redundant-package-dirs, kebab-case-package-names, redundant-defaults)";
 		refuse('[lint.deny]\nunscopedSourceRoots = true', [
 			'[lint.deny] has unknown policy "unscopedSourceRoots"',
 			known
@@ -451,6 +517,7 @@ class LintManifestPolicyMain {
 			"cross-package-source-roots",
 			"overlapping-source-roots",
 			"redundant-package-dirs",
+			"kebab-case-package-names",
 			"redundant-defaults"
 		])
 			refuse('[lint.deny]\n$policy = "yes"', ['[lint.deny] "$policy" must be a boolean']);
@@ -470,6 +537,7 @@ class LintManifestPolicyMain {
 			"cross-package-source-roots",
 			"overlapping-source-roots",
 			"redundant-package-dirs",
+			"kebab-case-package-names",
 			"redundant-defaults"
 		])
 			refuse('[lint.allow]\n$policy = true', ['[lint.allow] "$policy" must be an array of strings']);

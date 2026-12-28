@@ -253,6 +253,7 @@ missing quantity
   cross-package-source-roots = true
   overlapping-source-roots = true
   redundant-package-dirs = true
+  kebab-case-package-names = true
   redundant-defaults = true
 
   # Optional: leave it out when there are no exceptions.
@@ -275,6 +276,7 @@ missing quantity
   | `cross-package-source-roots` | boolean | A `sourceRoots` entry outside the manifest's own directory. | `manifest-policy` |
   | `overlapping-source-roots` | boolean | Two library manifests whose resolved `sourceRoots` are identical or nested. | `manifest-policy` |
   | `redundant-package-dirs` | boolean | A scoped `sourceRoot` of a library with `rootPackage` containing a `<rootPackage>` directory of `.hx` files. | `manifest-policy` |
+  | `kebab-case-package-names` | boolean | A manifest whose `[package] name` is not kebab-case (`[a-z][a-z0-9-]*`, no dots, underscores, or consecutive hyphens). | `manifest-policy` |
   | `redundant-defaults` | boolean | A setting that repeats the value the manifest inherits. | `manifest-policy` |
 
   `[lint.allow]` takes the same keys, each a list of package names, relative manifest paths or relative directories. An entry

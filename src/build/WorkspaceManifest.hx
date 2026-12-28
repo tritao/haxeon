@@ -67,6 +67,7 @@ class WorkspaceProject {
  *   cross-package-source-roots = true # a `sourceRoots` entry outside the manifest's directory
  *   overlapping-source-roots = true   # two library manifests with identical or nested `sourceRoots`
  *   redundant-package-dirs = true     # a scoped `sourceRoot` containing a `<rootPackage>` directory of `.hx` files
+ *   kebab-case-package-names = true   # a `[package] name` that is not kebab-case
  *   redundant-defaults = true         # a setting that repeats what the manifest inherits
  *
  *   [lint.allow]                      # optional: the manifests each policy leaves alone
@@ -88,6 +89,7 @@ class WorkspaceLintPolicy {
 		"cross-package-source-roots",
 		"overlapping-source-roots",
 		"redundant-package-dirs",
+		"kebab-case-package-names",
 		"redundant-defaults"
 	];
 
@@ -292,7 +294,7 @@ class WorkspaceManifest {
 		"allowUnusedDependencies", "allowUndeclaredDependencies", "deny", "allow",
 		"compat", "split-packages", "null-safety-downgrade", "warnings-as-errors-opt-out", "unscoped-source-roots",
 		"lint-disable", "missing-root-package", "cross-package-source-roots", "overlapping-source-roots",
-		"redundant-package-dirs", "redundant-defaults", "layering",
+		"redundant-package-dirs", "kebab-case-package-names", "redundant-defaults", "layering",
 		"layers", "applicationOnly", "forbid", "forbid-transitive", "projects", "path", "name", "tags", "cache",
 		"inputs", "shards"
 	];

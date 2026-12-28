@@ -96,7 +96,7 @@ The workspace file's own settings are described with the commands that read them
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `version` | integer | `1` | The manifest format; only 1 exists. |
-| `package.name` | string | the directory's name | The package's name, which dependencies use. |
+| `package.name` | string | the directory's name | The package's name, which dependencies use. A workspace can enforce kebab-case package names (`[a-z][a-z0-9-]*`, no dots, underscores, or consecutive hyphens) with `[lint.deny] kebab-case-package-names = true` alongside `overlapping-source-roots` and `redundant-package-dirs` ([`haxeon lint`](cli/test-quality.md#lint)). |
 | `package.version` | string | | The package's version; publishing writes it. |
 | `package.documentation` | `"required"` | not required | Every public declaration of the package's own modules has a doc comment, its own or one it inherits from the member it overrides or implements; `haxeon check` and `haxeon doc` of the package report each one without as E1032. Packages that depend on it are not checked for it. |
 | `package.friends` | array of strings | `[]` | Packages that may use this package's `internal` declarations as its own code does, such as its tests built as a project of their own. Only the package can name its friends. |

@@ -492,6 +492,7 @@ names, or manifests and directories relative to the workspace file.
 | `cross-package-source-roots = true` | `manifest-policy` | A `sourceRoots` entry outside the manifest's own directory. | `forbidCrossPackageSourceRoots`, `allowCrossPackageSourceRoots` |
 | `overlapping-source-roots = true` | `manifest-policy` | Two library manifests whose resolved `sourceRoots` are identical or nested (ancestor/descendant). | |
 | `redundant-package-dirs = true` | `manifest-policy` | A scoped `sourceRoot` of a library with `rootPackage` containing a `<rootPackage>` directory of `.hx` files. | |
+| `kebab-case-package-names = true` | `manifest-policy` | A manifest whose `[package] name` is not kebab-case (`[a-z][a-z0-9-]*`, ending in `[a-z0-9]`, with no dots, underscores, or consecutive hyphens). | |
 | `redundant-defaults = true` | `manifest-policy` | `nullSafety`, `warningsAsErrors`, `target` or `[lint]` `enable` set to the value inherited from `[defaults]` anyway. | `forbidRedundantDefaults`, `allowRedundantDefaults` |
 
 An older key is read when neither table names its policy; a policy set both ways is an error, as is an unknown key in either table.

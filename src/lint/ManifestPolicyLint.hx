@@ -29,6 +29,8 @@ private typedef ManifestPolicies = {
 	final allowOverlappingSourceRoots:Array<String>;
 	final denyRedundantPackageDirs:Bool;
 	final allowRedundantPackageDirs:Array<String>;
+	final denyKebabCasePackageNames:Bool;
+	final allowKebabCasePackageNames:Array<String>;
 	final denyRedundantDefaults:Bool;
 	final allowRedundantDefaults:Array<String>;
 }
@@ -61,6 +63,7 @@ private typedef LibrarySourceRoots = {
  *   cross-package-source-roots = true
  *   overlapping-source-roots = true
  *   redundant-package-dirs = true
+ *   kebab-case-package-names = true
  *   redundant-defaults = true
  *
  *   [lint.allow]
@@ -69,6 +72,7 @@ private typedef LibrarySourceRoots = {
  *   cross-package-source-roots = ["tools/bundle"]
  *   overlapping-source-roots = ["legacy-split"]
  *   redundant-package-dirs = ["legacy-nested"]
+ *   kebab-case-package-names = ["legacy_pkg"]
  *
  * - `null-safety-downgrade`: `nullSafety` is not set to `"off"`, nor to `"strict"` below a workspace whose default is
  *   `"strict-threaded"`.
@@ -79,6 +83,8 @@ private typedef LibrarySourceRoots = {
  * - `overlapping-source-roots`: no two library manifests have identical or nested (ancestor/descendant) resolved `sourceRoots`.
  * - `redundant-package-dirs`: no library with a non-empty `rootPackage` and scoped source roots (`scopeSourceRoots != false`)
  *   nests a `<rootPackage>` subdirectory containing `.hx` files inside a scoped `sourceRoot`.
+ * - `kebab-case-package-names`: every manifest declaring `[package] name` uses kebab-case (`[a-z][a-z0-9-]*`, ending in
+ *   `[a-z0-9]`, with no dots, underscores, uppercase letters, or consecutive hyphens).
  * - `redundant-defaults`: `nullSafety`, `warningsAsErrors`, `target` and `[lint] enable` are not set to the value the
  *   manifest inherits anyway, from the `[defaults]` and `[defaults.lint]` of its nearest workspace file. The rules of `enable` are
  *   compared in any order.
@@ -103,7 +109,8 @@ class ManifestPolicyLint {
 		if (!config.denyNullSafetyDowngrade && !config.denyWarningsAsErrorsOptOut && !config.denyUnscopedSourceRoots
 			&& config.denyLintDisable.length == 0 && !config.denyMissingRootPackage
 			&& !config.denyCrossPackageSourceRoots && !config.denyOverlappingSourceRoots
-			&& !config.denyRedundantPackageDirs && !config.denyRedundantDefaults)
+			&& !config.denyRedundantPackageDirs && !config.denyKebabCasePackageNames
+			&& !config.denyRedundantDefaults)
 			return [];
 		var manifests = new WorkspaceFiles(workspace, policy.list("exclude")).manifests();
 		var findings:Array<{path:String, line:Int, message:String}> = [];
@@ -141,6 +148,8 @@ class ManifestPolicyLint {
 			allowOverlappingSourceRoots: policy.allowed("overlapping-source-roots"),
 			denyRedundantPackageDirs: policy.denies("redundant-package-dirs") ?? false,
 			allowRedundantPackageDirs: policy.allowed("redundant-package-dirs"),
+			denyKebabCasePackageNames: policy.denies("kebab-case-package-names") ?? false,
+			allowKebabCasePackageNames: policy.allowed("kebab-case-package-names"),
 			denyRedundantDefaults: policy.denies("redundant-defaults") ?? false,
 			allowRedundantDefaults: policy.allowed("redundant-defaults")
 		};
@@ -236,6 +245,10 @@ class ManifestPolicyLint {
 			&& !allowed(config.allowRedundantPackageDirs)
 			&& Reflect.field(doc, "package") != null && Reflect.field(doc, "entry") == null)
 			checkRedundantPackageDirs(manifest, doc, content, findings);
+
+		if (config.denyKebabCasePackageNames
+			&& !allowed(config.allowKebabCasePackageNames))
+			checkKebabCasePackageName(manifest, doc, content, findings);
 
 		if (config.denyRedundantDefaults
 			&& !allowed(config.allowRedundantDefaults))
@@ -437,6 +450,57 @@ class ManifestPolicyLint {
 		}
 		return false;
 	}
+
+	/** Reports a manifest whose `[package] name` is not kebab-case. */
+	static function checkKebabCasePackageName(manifest:String, doc:Dynamic, content:String,
+			findings:Array<{path:String, line:Int, message:String}>):Void {
+		var pkg:Dynamic = Reflect.field(doc, "package");
+		if (pkg == null || !Reflect.isObject(pkg) || !Reflect.hasField(pkg, "name"))
+			return;
+		var raw:Dynamic = Reflect.field(pkg, "name");
+		if (!(raw is String))
+			return;
+		var name:String = cast raw;
+		if (!isKebabCasePackageName(name)) {
+			var line = keyLine(content, "name", "package");
+			if (line == 1 && !StringTools.startsWith(StringTools.trim(content.split("\n")[0]), "name"))
+				line = keyLine(content, "package.name");
+			findings.push({
+				path: manifest,
+				line: line,
+				message: 'package name "$name" must be kebab-case ([a-z][a-z0-9-]*, no dots, underscores, or consecutive hyphens)'
+			});
+		}
+	}
+
+	/** Whether `name` is valid kebab-case: `[a-z]`, then `[a-z0-9]` or `-` immediately followed by `[a-z0-9]`. */
+	public static function isKebabCasePackageName(name:String):Bool {
+		if (name.length == 0)
+			return false;
+		var first = StringTools.fastCodeAt(name, 0);
+		if (first < "a".code || first > "z".code)
+			return false;
+		var last = StringTools.fastCodeAt(name, name.length - 1);
+		if (!isLowerAlnum(last))
+			return false;
+		var prevHyphen = false;
+		for (index in 1...name.length) {
+			var code = StringTools.fastCodeAt(name, index);
+			if (code == "-".code) {
+				if (prevHyphen)
+					return false;
+				prevHyphen = true;
+			} else if (isLowerAlnum(code)) {
+				prevHyphen = false;
+			} else {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	static inline function isLowerAlnum(code:Int):Bool
+		return (code >= "a".code && code <= "z".code) || (code >= "0".code && code <= "9".code);
 
 	/** The settings that repeat what the manifest inherits from its workspace. */
 	static function checkRedundantDefaults(manifest:String, doc:Dynamic, content:String,
