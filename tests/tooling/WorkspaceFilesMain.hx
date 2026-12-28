@@ -244,12 +244,13 @@ class WorkspaceFilesMain {
 		function mixed(rules:String, more:Array<String>):Array<String>
 			return ["--only", rules, "--workspace", file(root)].concat(more);
 		var typed = "no-typedef-mutation workspace", shadow = Path.join([root, "one/src/Shadow.hx"]);
-		for (rules in ["shadowed-local", "shared-mutable-static", "no-compat", "no-compat,shadowed-local"])
+		for (rules in ["shadowed-local", "class-view", "no-compat", "no-compat,shadowed-local"])
 			for (found in [0, 1]) {
 				setStatus(found);
 				expectCalls(mixed('$rules,no-typedef-mutation', []), [typed]);
 			}
 		setStatus(0);
+		expectCalls(mixed("shared-mutable-static,no-typedef-mutation", []), [typed, "shared-mutable-static workspace"]);
 		// `missing-import` is typed too, but file by file.
 		expectCalls(mixed("no-typedef-mutation,missing-import", [Path.join([root, "one"])]),
 			["missing-import One.hx", typed]);
@@ -258,22 +259,20 @@ class WorkspaceFilesMain {
 		// The typed pass finds nothing here, so status 1 is the file pass's.
 		var source =
 			"function shadow():Int {\n\tfinal x = 1;\n\t{\n\t\tfinal x = 2;\n\t\ttrace(x);\n\t}\n\treturn x;\n}\n",
-			shared = "class Shared {\n\tstatic final names:Array<String> = [];\n}\n",
 			ran = 0;
-		function status(arguments:Array<String>, expected:Int):Void {
+		function status(arguments:Array<String>, expected:Int, expectedRuns:Int = 1):Void {
 			ran = 0;
 			var got = LintCommand.run(arguments, null, null, (_, _, _, _) -> {
 				ran++;
 				return 0;
 			});
-			if (got != expected || ran != 1)
-				throw new haxe.Exception('lint ${arguments.join(" ")}: expected status $expected and one typed run, got $got and $ran');
+			if (got != expected || ran != expectedRuns)
+				throw new haxe.Exception('lint ${arguments.join(" ")}: expected status $expected and $expectedRuns typed run(s), got $got and $ran');
 		}
 		write(root, "one/src/Shadow.hx", source);
-		write(root, "one/src/Shared.hx", shared);
 		status(mixed("shadowed-local,no-typedef-mutation", []), 1);
 		status(mixed("shadowed-local,no-typedef-mutation", [Path.join([root, "two"])]), 0);
-		status(mixed("shared-mutable-static,no-typedef-mutation", []), 1);
+		status(mixed("shared-mutable-static,no-typedef-mutation", []), 0, 2);
 		status(mixed("no-compat,shadowed-local,no-typedef-mutation", []), 1);
 		workspace(root, "", '[lint.excludeFilesByRule]\nshadowed-local = ["one/src/Shadow.hx"]\n', "one");
 		status(mixed("shadowed-local,no-typedef-mutation", []), 0);
@@ -283,7 +282,6 @@ class WorkspaceFilesMain {
 			throw new haxe.Exception("lint --fix with a typed rule beside shadowed-local did not fix the file");
 		expectError(() -> LintCommand.run(["--fix"].concat(mixed("no-compat,no-typedef-mutation", []))), "has no fix");
 		FileSystem.deleteFile(shadow);
-		FileSystem.deleteFile(Path.join([root, "one/src/Shared.hx"]));
 	}
 
 	static function checkFormat(root:String):Void {

@@ -13,13 +13,16 @@ import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerProtocol.LintedFile;
+import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.formatter.Formatter;
 import compiler.formatter.ProjectFormat;
 import compiler.modules.ModulePath;
 import compiler.semantic.AliasTable.ModuleNamespaceUse;
 import compiler.service.FunctionLambdas;
 import compiler.service.LanguageService;
+import compiler.service.SharedMutableStatics;
 import compiler.service.SourceEdits;
+import compiler.service.TypedSharedMutableStatics;
 import compiler.types.TypedAst.DiscardedResult;
 import compiler.types.TypedAst.IntegerTextUse;
 import compiler.types.TypedAst.LambdaTrailingValue;
@@ -48,6 +51,9 @@ import workspace.WorkspaceFiles;
 typedef TypedFinding = {
 	final span:SourceSpan;
 	final message:String;
+
+	/** Optional deduplication key (e.g. symbol name) combined with `(file, line)` when set. */
+	final ?dedupKey:String;
 }
 
 /** What a typed rule found: its lines, in file order and then source order, and whether a file's program did not type. */
@@ -89,6 +95,9 @@ typedef TypedLintReport = {
  *   (`AnalysisResult.unclosedDisposables`).
  * - `mutex-defer-release`: each zero-argument `<receiver>.acquire()` call on a `std.thread.Mutex` instance receiver with
  *   no matching `<receiver>.release()` call in the same function or lambda body (`AnalysisResult.mutexDeferReleases`).
+ * - `shared-mutable-static`: each `static var` (or module-level `var`) with storage and each `static final` (or module-level
+ *   `final`) whose resolved type transitively holds mutable state (`TypedSharedMutableStatics`), merged with token-based
+ *   `SharedMutableStatics` for inactive `#if` branches and deduplicated per `(file, line, name)`.
  * - `unreachable`: each function of a project that its program never runs (`UnreachableFunctions`). In an executable
  *   project (`entry` set), reachability starts from the entry point(s), live host hooks, `@:keep`/`@:expose`/`@:native`/
  *   `@:test`, and `__init__`. In a library project (no `entry`), every `public` declaration of the library is treated as a
@@ -139,6 +148,7 @@ class TypedLint {
 		"discarded-result",
 		"unclosed-disposable",
 		"mutex-defer-release",
+		"shared-mutable-static",
 		"unreachable",
 		"missing-import"
 	];
@@ -418,7 +428,7 @@ class TypedLint {
 		var clean = !shareTyping ? [] : SharedLint.clean([for (memberIndex in 0...members.length) {
 			var member = prepared.get(memberIndex);
 			if (member != null) member;
-		}], stdlib, result -> [for (finding in lint.findings(result)) {
+		}], stdlib, (compiler, result) -> [for (finding in lint.findings(compiler, result)) {
 			var path = lint.diskPathOf(finding.span.file);
 			if (lint.linted.exists(path)) path;
 		}]);
@@ -429,7 +439,8 @@ class TypedLint {
 			if (clean.indexOf(member) >= 0)
 				continue;
 			try {
-				lint.collect(lint.findings(LintMember.analyze(member.compiler(stdlib), member.modules)));
+				var memberCompiler = member.compiler(stdlib);
+				lint.collect(lint.findings(memberCompiler, LintMember.analyze(memberCompiler, member.modules)));
 			} catch (failure:TypingFailure) {
 				lint.collectFailed(failure);
 				lint.reportErrors(failure);
@@ -527,7 +538,7 @@ class TypedLint {
 		var failed = false;
 		try {
 			// No semantic models: the rules read none, and the modules the check parsed kept no tokens to build them from.
-			lint.collect(lint.findings(session.analyze(entry, null, {
+			lint.collect(lint.findings(session, session.analyze(entry, null, {
 				requireEntry: true,
 				roots: roots,
 				repairsSyntax: true,
@@ -745,7 +756,7 @@ class TypedLint {
 			else
 				configureFor(sample);
 			try {
-				collect(findings(service().analyze(modules[0], null, modules)));
+				collect(findings(service().compiler, service().analyze(modules[0], null, modules)));
 			} catch (failure:TypingFailure) {
 				collectFailed(failure);
 				reportErrors(failure);
@@ -803,7 +814,7 @@ class TypedLint {
 			} else {
 				for (name in result.moduleNames)
 					typed.set(scope + ":" + name, true);
-				collect(findings(result));
+				collect(findings(service().compiler, result));
 			}
 			return true;
 		} catch (failure:TypingFailure) {
@@ -1538,7 +1549,7 @@ class TypedLint {
 	}
 
 	/** What this run's rule finds in `result`. */
-	function findings(result:AnalysisResult):Array<TypedFinding>
+	function findings(compiler:Compiler, result:AnalysisResult):Array<TypedFinding>
 		return switch rule {
 			case "unbound-local": unbound(result.unboundLocals);
 			case "throw-non-exception": nonExceptions(result.nonExceptionThrows);
@@ -1547,9 +1558,64 @@ class TypedLint {
 			case "discarded-result": discardedResults(result.discardedResults);
 			case "unclosed-disposable": unclosedDisposables(result.unclosedDisposables);
 			case "mutex-defer-release": mutexDeferReleases(result.mutexDeferReleases);
+			case "shared-mutable-static": sharedMutableStatics(compiler, result);
 			case "module-namespace": namespaceUses(result.moduleNamespaceUses);
 			default: [];
 		};
+
+	/**
+	 * Combines type-aware `TypedSharedMutableStatics` with token-based `SharedMutableStatics` (for inactive `#if`
+	 * branches), deduplicated by `(file, line, name)` so each mutable static is reported once.
+	 */
+	function sharedMutableStatics(compiler:Compiler, result:AnalysisResult):Array<TypedFinding> {
+		var out:Array<TypedFinding> = [];
+		var reported:Map<String, Bool> = [];
+		for (item in TypedSharedMutableStatics.find(compiler, result)) {
+			var path = diskPathOf(item.span.file);
+			var line = item.span.file.lineColumnAt(item.span.start).line;
+			var key = '$path:$line:${item.name}';
+			if (reported.exists(key))
+				continue;
+			reported.set(key, true);
+			out.push({
+				span: item.span,
+				message: TypedSharedMutableStatics.message(item),
+				dedupKey: item.name
+			});
+		}
+		var scannedFiles:Map<String, Bool> = [];
+		for (moduleName in result.moduleNames) {
+			var state = compiler.modules.get(moduleName);
+			if (state == null || state.source.isStandardLibrarySource)
+				continue;
+			var file = state.source;
+			var path = diskPathOf(file);
+			if (scannedFiles.exists(path))
+				continue;
+			scannedFiles.set(path, true);
+			if (TypedSharedMutableStatics.isRuleDisabledInSource(file.text))
+				continue;
+			var code:Null<Array<compiler.formatter.FormatToken>> = try FormatTokenTools.code(file.path, file.text)
+				catch (_:haxe.Exception) null;
+			if (code == null)
+				continue;
+			for (shared in SharedMutableStatics.find(code)) {
+				var line = file.lineColumnAt(shared.start).line;
+				var key = '$path:$line:${shared.name}';
+				if (reported.exists(key))
+					continue;
+				reported.set(key, true);
+				out.push({
+					span: new SourceSpan(file, shared.start, shared.start + shared.name.length),
+					message: 'static ${shared.kind} ${shared.name} can keep state from one job '
+						+ 'for the next: move it into an object the job owns, or say why it may be shared with '
+						+ '@:processWide("reason") or @:threadScoped("reason")',
+					dedupKey: shared.name
+				});
+			}
+		}
+		return out;
+	}
 
 	/** The uses of String's integer API in the analysis' program and in the bodies it checked alone (`AnalysisResult.integerTextUses`). */
 	static function integerText(uses:Array<IntegerTextUse>):Array<TypedFinding>
@@ -1615,7 +1681,9 @@ class TypedLint {
 	function collect(findings:Array<TypedFinding>):Void
 		for (finding in findings) {
 			var path = diskPathOf(finding.span.file),
-				key = '$path:${finding.span.start}:${finding.message}';
+				key = finding.dedupKey != null
+					? '$path:${finding.span.file.lineColumnAt(finding.span.start).line}:${finding.dedupKey}'
+					: '$path:${finding.span.start}:${finding.message}';
 			if (seen.exists(key))
 				continue;
 			seen.set(key, true);

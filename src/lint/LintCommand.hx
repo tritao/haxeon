@@ -106,6 +106,7 @@ class LintCommand {
 		"discarded-result",
 		"unclosed-disposable",
 		"mutex-defer-release",
+		"shared-mutable-static",
 		"module-namespace",
 		"missing-import"
 	];
@@ -121,6 +122,7 @@ class LintCommand {
 		"discarded-result",
 		"unclosed-disposable",
 		"mutex-defer-release",
+		"shared-mutable-static",
 		"module-namespace"
 	];
 
@@ -391,7 +393,7 @@ class LintCommand {
 				checkResize = selected.exists("resize-to-empty"),
 				checkBooleans = selected.exists("redundant-boolean"),
 				checkInitializers = selected.exists("object-initializer"),
-				checkStatics = selected.exists("shared-mutable-static"),
+				checkStatics = typedRules == null && selected.exists("shared-mutable-static"),
 				checkClassViews = selected.exists("class-view"),
 				checkFinals = selected.exists("prefer-final"),
 				checkShadows = selected.exists("shadowed-local"),
@@ -1048,8 +1050,11 @@ class LintCommand {
 			var ruleFiles = [for (path in files) if ((rulesForFile.get(path) ?? []).exists(rule)) path];
 			if (ruleFiles.length == 0)
 				continue;
-			if (typedRules == null)
+			if (typedRules == null) {
+				if (rule == "shared-mutable-static")
+					continue;
 				throw new InternalError('Rule "$rule" needs the typed lint tool');
+			}
 			var status = runTyped(typedRules, rule, ruleFiles, fix && rule == "missing-import");
 			if (status != 0)
 				typedStatus = 1;

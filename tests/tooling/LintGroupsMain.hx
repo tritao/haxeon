@@ -169,8 +169,12 @@ class LintGroupsMain {
 			throw new Exception("--all should not run opt-in shared-mutable-static");
 		if (allTyped.length != 5)
 			throw new Exception('expected --all to invoke 5 typed rules, got ${allTyped.length}: $allTyped');
-		if (LintCommand.run(["--only", "shared-mutable-static", cleanStaticPath], null, mockTyped) != 1)
+		if (LintCommand.run(["--only", "shared-mutable-static", cleanStaticPath]) != 1)
 			throw new Exception("--only shared-mutable-static should still run when explicitly requested");
+		allTyped = [];
+		LintCommand.run(["--only", "shared-mutable-static", cleanStaticPath], null, mockTyped);
+		if (allTyped.join(",") != "shared-mutable-static")
+			throw new Exception('--only shared-mutable-static should invoke typed rule when available, got: $allTyped');
 
 		// `--all --exclude correctness` runs no typed rules at all.
 		var afterExcludeTyped:Array<String> = [];

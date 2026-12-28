@@ -608,7 +608,7 @@ private class LintGroup {
 	 * The members whose own analysis would find nothing and fail on nothing. Every member's modules are typed at once: a member
 	 * is clean when its part of that program is the program it has alone (`isOwn`), and no finding `findings` gives is in it.
 	 */
-	public function clean(stdlib:String, findings:(AnalysisResult) -> Array<String>):Array<LintMember> {
+	public function clean(stdlib:String, findings:(Compiler, AnalysisResult) -> Array<String>):Array<LintMember> {
 		var built = makeSharedCompiler(stdlib),
 			compiler = built.compiler,
 			options = built.options;
@@ -634,7 +634,7 @@ private class LintGroup {
 		var analysis = result, proven:Array<LintMember> = [];
 		if (analysis != null) {
 			var implied = analysis.impliedModules ?? [],
-				found:Map<String, Bool> = [for (path in findings(analysis)) path => true],
+				found:Map<String, Bool> = [for (path in findings(compiler, analysis)) path => true],
 				holders:Map<String, Array<compiler.modules.ModuleSourceLoader.HeldModule>> = [];
 			for (index in typed) {
 				var program = compiler.programOf(members[index].modules, implied);
@@ -959,7 +959,7 @@ class SharedLint {
 
 	/** The members of `members` proven clean; `findings` gives the linted files the rule finds something in. */
 	public static function clean(members:Array<LintMember>, stdlib:String,
-			findings:(AnalysisResult) -> Array<String>):Array<LintMember> {
+			findings:(Compiler, AnalysisResult) -> Array<String>):Array<LintMember> {
 		var proven:Array<LintMember> = [],
 			pending = [for (member in members) if (member.modules.length > 0) member],
 			tried = 0,

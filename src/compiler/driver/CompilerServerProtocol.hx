@@ -436,7 +436,8 @@ class CompilerServerProtocol {
 		"no-typedef-mutation",
 		"discarded-result",
 		"unclosed-disposable",
-		"mutex-defer-release"
+		"mutex-defer-release",
+		"shared-mutable-static"
 	];
 
 	/**
