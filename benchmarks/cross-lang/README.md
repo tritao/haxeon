@@ -1,13 +1,17 @@
 # Cross-language benchmarks
 
-Compare Haxeon with stock Haxe/HashLink, .NET and Dart on the same algorithms, like with like: release native
+Compare Haxeon with stock Haxe/HashLink, .NET, Dart, Go and Rust on the same algorithms, like with like: release native
 executables against each other (AOT vs. AOT), and programs run by a JIT or VM against each other (JIT vs. JIT).
 
 ```sh
 ./benchmarks/cross-lang/run.py --test-only             # build + verify output only
 ./benchmarks/cross-lang/run.py --runs 10 --size 0      # time everything available
 ./benchmarks/cross-lang/run.py --langs haxeon-aot,haxe-hlc --problems nbody
+./benchmarks/cross-lang/run.py --problems hello        # startup, memory floor, program size and build time
 ```
+
+The runner uses the toolchains in `.tools/`, then those on `PATH`, and skips a target whose toolchain is missing.
+`benchmarks/compile-speed/install-toolchains.sh go dotnet dart` installs three of them there; Rust comes from the system.
 
 ## GitHub Actions
 
@@ -24,15 +28,15 @@ and expected outputs. The three extra baseline targets join the same rotation on
 To reproduce locally, build both checkouts first and pass `--baseline-root ../other-checkout`.
 
 The job summary shows one table of median times and ratios for AOT vs. AOT and one for JIT vs. JIT,
-then variability and memory for each group. Download the `runtime-speed` artifact for individual samples
-and host information. The default is 15 samples at size 0. A change of 5% or more is highlighted for review. Shared runner timings can vary, so timing
+then memory and variability for each group, startup and size from `hello`, and build times. Download the `runtime-speed` artifact for individual samples
+and host information. The default is 15 samples at size 0, and always 30 of `hello`. A change of 5% or more is highlighted for review. Shared runner timings can vary, so timing
 changes never fail the job. CI requires every requested target to build, agree on output and
 complete all samples on a pinned CPU.
 
 ## Local results
 
 Results go to `out/cross-lang.json`; `report.py out/cross-lang.json` renders them as the job summary does. The default run
-includes all nine targets. Ratios are relative to the first target of each group.
+includes all eleven targets. Ratios are relative to the first target of each group.
 
 ### AOT vs. AOT (Release)
 
@@ -42,6 +46,8 @@ includes all nine targets. Ratios are relative to the first target of each group
 | `haxe-hlc` | Pinned stock Haxe's C (`haxe --hl app.c`), compiled to a native executable |
 | `csharp-aot` | .NET 9 NativeAOT (`dotnet publish -c Release` with `PublishAot`) |
 | `dart-aot` | `dart compile exe` (`dart` is accepted as another name) |
+| `go` | `go build` |
+| `rust` | `rustc -O`, with the standard library only |
 
 ### JIT / VM vs. JIT / VM
 
@@ -53,7 +59,7 @@ includes all nine targets. Ratios are relative to the first target of each group
 | `csharp` | .NET 9 release build, run by the .NET JIT with tiered PGO |
 | `dart-jit` | `dart compile kernel`, then `dart run app.dill` on the Dart VM |
 
-Build time is excluded in every configuration, but JIT compilation happens during the run and counts.
+Run times exclude the build in every configuration, but JIT compilation happens during the run and counts.
 
 The Haxeon and stock Haxe targets use the same `.hx` source. The generated benchmark project sets `nullSafety` to `"off"`
 for Haxeon because the imported Haxe programs use implicit nullability, including null children at tree leaves.
@@ -67,7 +73,32 @@ for Haxeon because the imported Haxe programs use implicit nullability, includin
   the NativeAOT compiler from NuGet. Where either is unavailable the target is skipped with a message; `report.py` counts
   a skipped target as an incomplete run, so leave it out of `--langs` there. NativeAOT compiles for a generic x64
   processor, and only `nbody`, whose source calls AVX intrinsics unconditionally, is built with AVX enabled.
-- **`dart run` adds** a few milliseconds of its own startup to `dart-jit`.
+- **`dart run` adds** its own startup to `dart-jit`.
+- **`go` collects garbage on other threads**, which the pinned core keeps from running in parallel; `--no-pin` does not.
+- **`rust` frees each tree node** through the default allocator, where the other languages collect garbage.
+
+### Startup, size and build time
+
+`hello` prints one line, so what it measures is the runtime. It is reported apart from the six other problems:
+
+- **Startup** is the median and nearest-rank p95 of 30 runs (`--startup-runs`, whatever `--runs` says), after a discarded
+  warmup. Each run is a new process, with the program's files already in the page cache. The runner starts the program
+  directly and passes on its own pinning, since `time` and `taskset` would add their startup to about a millisecond.
+- **Peak RSS** is the runtime's memory floor, from separate runs under `time`. Readings cannot go below about 1.1 MiB,
+  the memory of `time` itself.
+- **Executable** is the program file as the toolchain's release build leaves it. Haxeon, Haxe HL/C, Go and Rust leave
+  symbols or debug information inside it; .NET writes them to a separate file, which is not counted.
+- **Shipped** adds everything beside the executable, such as shared libraries, without separate debug information. For a
+  JIT or VM the program is its bytecode (`.hl`, `.dll` or `.dill`), .NET ships its configuration and launcher with it,
+  and **Runtime** is what must be installed to run it: `hl`; `dotnet` with its host resolver and
+  `Microsoft.NETCore.App`; or `dart` with `dartvm` and the snapshot behind `dart run`.
+
+**Build time** is the wall clock of one whole build of a new project, for every problem: compiling and linking, and for
+Haxeon AOT and Haxe HL/C configuring CMake. The runner first builds `hello` once with every target, untimed, so that work
+a toolchain does once (Haxeon's compiler worker, NuGet's download of the NativeAOT compiler, Go's standard library) is
+not charged to the first problem. Compiler servers that toolchains leave running (Haxeon's, .NET's) stay warm, as they do
+in use, and ccache is off. Builds are not pinned and there is one per problem, so read differences between problems as
+noise. `--test-only` does not record build times.
 
 Timed runs are pinned to one core with `taskset` (the first P-core on hybrid CPUs;
 override with `--cpu N` or disable with `--no-pin`), which also makes the
@@ -85,6 +116,8 @@ detect an error shared by all implementations.
 The JSON records the checkout and VM revisions, VM binary hash, host platform, inputs,
 and times in execution order. Times include process startup and JIT warmup. The summary
 reports median, median absolute deviation (MAD), nearest-rank p95 and peak RSS.
+Every result also has `exe_bytes`, `shipped_bytes`, `build_s` and, for a JIT or VM, `runtime_bytes`. Those of `hello` add
+`median_ms`, `p95_ms` and `rss_kib`.
 Use at least 20 rounds to distinguish p95 from the slowest sample.
 
 Caveats: the C# `spectral-norm` and `fasta` variants are multi-threaded, so
@@ -93,8 +126,8 @@ compare them with that in mind; `size` indexes each problem's two input sizes.
 ## Results
 
 The [Runtime speed run of 2026-12-28](https://github.com/tritao/haxeon/actions/runs/52218699399) measured all nine
-targets at Haxeon `8cbb5d68aa` with HashLink `1f67584ef5`. Median whole-process milliseconds (startup included), with
-peak RSS in MiB in parentheses; lower is better for both.
+targets of the time at Haxeon `8cbb5d68aa` with HashLink `1f67584ef5`, before Go, Rust and `hello` were added. Median
+whole-process milliseconds (startup included), with peak RSS in MiB in parentheses; lower is better for both.
 
 AOT vs. AOT (Release):
 

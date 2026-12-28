@@ -8,7 +8,7 @@ on:
         required: false
         type: string
       runs:
-        description: Measured runs per target
+        description: Measured runs per target (hello, the startup test, always gets 30)
         type: number
         default: 15
       size:
@@ -33,6 +33,7 @@ defaults:
 # The builds here test the compile server, which a build in a CI job otherwise does without (CompilerClient.serverMode).
 env:
   HAXEON_COMPILER_SERVER: "1"
+  CCACHE_DISABLE: "1"
 
 jobs:
   runtime-speed:
@@ -64,7 +65,8 @@ jobs:
           scripts/bootstrap-tools.sh
           scripts/build-native.sh
       - name: Install comparison toolchains
-        # .NET NativeAOT (csharp-aot) links with clang and zlib.
+        # .NET NativeAOT (csharp-aot) links with clang and zlib. Go and Rust come with the runner image; printing their
+        # versions fails the step if they ever stop doing so.
         run: |
           sudo apt-get install -y clang zlib1g-dev
           benchmarks/compile-speed/install-toolchains.sh dotnet dart
@@ -73,6 +75,8 @@ jobs:
             .tools/haxe/haxe --version | sed 's/^/Haxe /'
             .tools/dotnet/dotnet --version | sed 's/^/.NET /'
             .tools/dart-sdk/bin/dart --version 2>&1
+            go version
+            rustc --version
             cc --version | sed -n '1p'
             clang --version | sed -n '1p'
           } | tee out/runtime-host.txt

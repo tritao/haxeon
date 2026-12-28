@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Cross-language benchmark runner: Haxeon, stock Haxe, .NET and Dart, ahead of time and on their JITs.
+"""Cross-language benchmark runner: Haxeon, stock Haxe, .NET, Dart, Go and Rust, ahead of time and on their JITs.
 
 Targets come in two groups, compared like with like (GROUPS): release native executables, and programs a JIT or VM runs.
 
-Sources live in <problem>/<variant>.{hx,cs,dart}; expected outputs in
+Sources live in <problem>/<variant>.{hx,cs,dart,go,rs}; expected outputs in
 <problem>/<input>_out. Problems and variants are adapted from
 hanabi1224/Programming-Language-Benchmarks (see NOTICE.md).
 
@@ -13,13 +13,15 @@ hanabi1224/Programming-Language-Benchmarks (see NOTICE.md).
 
 Languages whose toolchain is missing are skipped, not failed; a program that does not build or gives the wrong output
 makes the run exit 1, so `--test-only` checks the benchmark programs.
-Times are whole-process wall clock (startup included) plus peak RSS.
+Times are whole-process wall clock (startup included) plus peak RSS. The `hello` problem measures startup and the memory
+floor instead, over --startup-runs runs. Every target also records its build time and the size of what it built.
 
 Timed runs are pinned to one core (a P-core on hybrid CPUs) so results do not depend on where the scheduler places
 the process; this also makes the multi-threaded C# variants single-threaded, matching the single-threaded Haxe.
 Use --no-pin to let the OS schedule freely. The load average is recorded before and after, and a busy machine warns.
 """
 import argparse, hashlib, json, math, os, platform, re, shutil, statistics, subprocess, sys, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -35,6 +37,8 @@ def vm(root):
 HAXE = TOOLS / "haxe" / "haxe"
 DOTNET = TOOLS / "dotnet" / "dotnet"
 DART = TOOLS / "dart-sdk" / "bin" / "dart"
+GO = TOOLS / "go" / "bin" / "go"
+EXE = ".exe" if os.name == "nt" else ""
 
 
 def parse_cpu_list(text):
@@ -69,33 +73,38 @@ def tool_env():
                 DOTNET_ROOT=str(TOOLS / "dotnet"), NUGET_PACKAGES=str(TOOLS / "nuget"),
                 HOME=os.environ.get("HOME", ""))
 
+# The problem that measures startup, the memory floor and program size, reported apart from the others.
+STARTUP = "hello"
 # variant file per language, unit-test inputs (with expected-output file) and bench inputs.
 PROBLEMS = {
-    "binarytrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart",
+    STARTUP: dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs",
+                  tests=[("", "expected_out")], bench=["", ""]),
+    "binarytrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs",
                         tests=[("10", "10_out")], bench=["18", "20"]),
     # The C# source calls AVX intrinsics unconditionally. The .NET JIT compiles for the host, but NativeAOT's default x64
     # baseline has no AVX, so this one program asks for it.
-    "nbody": dict(haxe="1.hx", csharp="2.cs", dart="3.dart", csharp_aot_isa="avx",
+    "nbody": dict(haxe="1.hx", csharp="2.cs", dart="3.dart", go="1.go", rust="1.rs", csharp_aot_isa="avx",
                   tests=[("1000", "1000_out")], bench=["5000000", "20000000"]),
-    "spectral-norm": dict(haxe="1.hx", csharp="3.cs", dart="1.dart",
+    "spectral-norm": dict(haxe="1.hx", csharp="3.cs", dart="1.dart", go="1.go", rust="1.rs",
                           tests=[("100", "100_out")], bench=["2000", "4000"]),
-    "fasta": dict(haxe="1.hx", csharp="5.cs", dart="1.dart",
+    "fasta": dict(haxe="1.hx", csharp="5.cs", dart="1.dart", go="1.go", rust="1.rs",
                   tests=[("1000", "1000_out")], bench=["2500000", "10000000"]),
-    "merkletrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart",
+    "merkletrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs",
                         tests=[("10", "10_out")], bench=["16", "18"]),
-    "lru": dict(haxe="1.hx", csharp="2.cs", dart="1.dart",
+    "lru": dict(haxe="1.hx", csharp="2.cs", dart="1.dart", go="1.go", rust="1.rs",
                 tests=[("10 1000", "10_1000_out")], bench=["100 1000000", "1000 3000000"]),
 }
 # Report groups: targets are compared within their group.
 GROUPS = [
-    ("AOT vs. AOT (Release)", ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot"]),
+    ("AOT vs. AOT (Release)", ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust"]),
     ("JIT / VM vs. JIT / VM", ["haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit"]),
 ]
+AOT_LANGS = GROUPS[0][1]
 LANGS = [lang for _, langs in GROUPS for lang in langs]
 TITLES = {
     "haxeon-aot": "Haxeon AOT", "haxe-hlc": "Haxe HL/C", "csharp-aot": "C# NativeAOT", "dart-aot": "Dart AOT",
     "haxeon-jit": "Haxeon JIT", "haxeon": "Haxeon JIT (dev)", "haxe-hl": "Haxe/HL JIT", "csharp": "C# JIT",
-    "dart-jit": "Dart JIT",
+    "dart-jit": "Dart JIT", "go": "Go", "rust": "Rust",
 }
 # Other names --langs accepts; results always carry the canonical one.
 ALIASES = {"dart": "dart-aot", "haxeon-dev": "haxeon"}
@@ -138,7 +147,8 @@ find_package(Haxeon REQUIRED CONFIG)
 add_executable(app gen/app.c)
 target_include_directories(app PRIVATE gen "${HASHLINK_SOURCE}")
 target_compile_options(app PRIVATE ${HAXEON_C_MODULE_OPTIONS} -O2)
-set_target_properties(app PROPERTIES C_STANDARD 11 C_EXTENSIONS ON ENABLE_EXPORTS ON)
+set_target_properties(app PROPERTIES C_STANDARD 11 C_EXTENSIONS ON ENABLE_EXPORTS ON
+  RUNTIME_OUTPUT_DIRECTORY bin)
 target_link_libraries(app PRIVATE Haxeon::aot)
 """
 
@@ -177,7 +187,7 @@ def build_haxe(lang, src, work, root):
     sh(["cmake", "-S", ".", "-B", "build", *generator, f"-DHaxeon_DIR={root / 'out/sdk/cmake'}",
         f"-DHASHLINK_SOURCE={root / 'vendor/hashlink/src'}"], work)
     sh(["cmake", "--build", "build"], work)
-    return [str(work / "build" / "app")], None
+    return [str(work / "build" / "bin" / "app")], None
 
 
 def build_haxeon(lang, src, work, root):
@@ -206,7 +216,7 @@ def build_haxeon(lang, src, work, root):
             raise Skip("CMake is required for Haxeon AOT")
         sh([*build_cmd, "--build-mode", "release"], work)
         system = {"darwin": "macos", "win32": "windows"}.get(sys.platform, sys.platform)
-        exe = work / "build" / system / "bin" / ("bench.exe" if os.name == "nt" else "bench")
+        exe = work / "build" / system / "bin" / f"bench{EXE}"
         if not exe.is_file():
             raise RuntimeError(f"release build did not produce {exe}")
         return [str(exe)], None
@@ -244,7 +254,7 @@ def build_csharp(lang, src, work, spec):
             raise Skip(f"NativeAOT unavailable: {reason[1]}")
         raise
     if aot:
-        return [str(work / "pub" / ("app.exe" if os.name == "nt" else "app"))], None
+        return [str(work / "pub" / f"app{EXE}")], None
     return [dotnet, str(work / "pub" / "app.dll")], tool_env()
 
 
@@ -257,8 +267,35 @@ def build_dart(lang, src, work):
         # A kernel snapshot, so the timed run does not include compiling the source.
         sh([dart, "compile", "kernel", "app.dart", "-o", "app.dill"], work, tool_env())
         return [dart, "run", str(work / "app.dill")], tool_env()
-    sh([dart, "compile", "exe", "app.dart", "-o", "app"], work, tool_env())
-    return [str(work / "app")], None
+    exe = bin_app(work)
+    sh([dart, "compile", "exe", "app.dart", "-o", exe], work, tool_env())
+    return [exe], None
+
+
+def bin_app(work):
+    """The executable to build, in a directory of its own so that anything the compiler puts beside it is seen."""
+    (work / "bin").mkdir(exist_ok=True)
+    return str(work / "bin" / f"app{EXE}")
+
+
+def build_go(src, work):
+    go = find(GO, "go")
+    if not go:
+        raise Skip("go not installed (.tools/go)")
+    shutil.copy(src, work / "app.go")
+    exe = bin_app(work)
+    sh([go, "build", "-o", exe, "app.go"], work, dict(os.environ, GOTOOLCHAIN="local"))
+    return [exe], None
+
+
+def build_rust(src, work):
+    rustc = shutil.which("rustc")
+    if not rustc:
+        raise Skip("rustc not installed")
+    shutil.copy(src, work / "app.rs")
+    exe = bin_app(work)
+    sh([rustc, "--edition", "2021", "-O", "-o", exe, "app.rs"], work)
+    return [exe], None
 
 
 def build(lang, problem, spec, work, root=ROOT):
@@ -273,7 +310,78 @@ def build(lang, problem, spec, work, root=ROOT):
         return build_haxe(lang, src, work, root)
     if lang.startswith("csharp"):
         return build_csharp(lang, src, work, spec)
+    if lang == "go":
+        return build_go(src, work)
+    if lang == "rust":
+        return build_rust(src, work)
     return build_dart(lang, src, work)
+
+
+def build_targets(langs, baseline=None):
+    """What to build and measure: (language, checkout, label)."""
+    targets = [(lang, ROOT, lang) for lang in langs]
+    if baseline:
+        targets.extend((lang, baseline, "base-" + lang) for lang in langs if lang in BASELINE_LANGS)
+    return targets
+
+
+def prime(targets, tmp):
+    """Build `hello` once with every target, untimed.
+
+    A toolchain's first build does work later ones reuse: Haxeon's compiler worker, NativeAOT's compiler from NuGet, Go's
+    standard library. Without this the first problem's build times would include it.
+    """
+    families = {}
+    for lang, root, label in targets:
+        families.setdefault((lang.partition("-")[0], root), []).append((lang, root, label))
+
+    def build_family(family):
+        for lang, root, label in family:
+            try:
+                build(lang, STARTUP, PROBLEMS[STARTUP], tmp / f"prime-{label}", root)
+            except (Skip, RuntimeError):
+                pass  # the measured build reports it
+
+    # Targets of one toolchain share what is being prepared, so only different toolchains build side by side.
+    with ThreadPoolExecutor() as pool:
+        list(pool.map(build_family, families.values()))
+
+
+# Debug information that toolchains write beside the program, which is not shipped with it.
+SYMBOLS = {".dbg", ".debug", ".pdb"}
+
+
+def tree_bytes(directory):
+    files = (f for f in directory.rglob("*") if f.is_file() and not f.name.startswith(".") and f.suffix not in SYMBOLS)
+    return sum(f.stat().st_size for f in files)
+
+
+def runtime_bytes(lang, cmd):
+    """What a JIT or VM target needs installed to run its program."""
+    program = Path(cmd[0]).resolve()
+    if lang.startswith("haxe"):
+        return program.stat().st_size  # the runtime library is linked in
+    if lang == "csharp":
+        # The dotnet command loads the host resolver, which picks the newest patch of the framework.
+        version = lambda d: [int(part) for part in re.findall(r"\d+", d.name)]
+        parts = [program.parent / "host/fxr", program.parent / "shared/Microsoft.NETCore.App"]
+        newest = [max(part.glob("9.0.*"), key=version, default=None) for part in parts]
+        return program.stat().st_size + sum(tree_bytes(directory) for directory in newest if directory)
+    # `dart run` goes through the command-line tool's snapshot and then starts the VM.
+    parts = [program, program.parent / "dartvm", program.parent / "snapshots/dartdev_aot.dart.snapshot"]
+    return sum(part.stat().st_size for part in parts if part.is_file())
+
+
+def sizes(lang, cmd):
+    """Bytes of the program itself, and of everything shipped with it (sidecar libraries and configuration)."""
+    if lang in AOT_LANGS:
+        program = Path(cmd[0])
+        return dict(exe_bytes=program.stat().st_size, shipped_bytes=tree_bytes(program.parent))
+    program = Path(cmd[-1])
+    size = program.stat().st_size
+    # A .NET program is a directory. The others are one file, among intermediate files of the build.
+    return dict(exe_bytes=size, shipped_bytes=tree_bytes(program.parent) if lang == "csharp" else size,
+                runtime_bytes=runtime_bytes(lang, cmd))
 
 
 def hl_env(root, hl):
@@ -289,10 +397,10 @@ PIN = []  # a taskset prefix for timed runs, set from --cpu / --no-pin
 BSD_TIME = sys.platform == "darwin"
 
 
-def run_once(cmd, args, env):
+def run_once(cmd, args, env, pin=PIN):
     t0 = time.perf_counter()
     timer = ["/usr/bin/time", "-l"] if BSD_TIME else ["/usr/bin/time", "-f", "\n%M KB"]
-    r = subprocess.run([*timer, *PIN, *cmd, *args.split()], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    r = subprocess.run([*timer, *pin, *cmd, *args.split()], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     dt = time.perf_counter() - t0
     err = r.stderr.decode(errors="replace").rstrip()
     if r.returncode:
@@ -303,6 +411,27 @@ def run_once(cmd, args, env):
     else:
         mib = int(err.rpartition("\n")[2].split()[0]) / 1024
     return r.stdout, dt, mib
+
+
+def run_startup(cmd, args, env):
+    """Time a run started directly, then take the peak RSS from a second one.
+
+    `time` and `taskset` would add their own startup to a program that takes about a millisecond, and `taskset`'s memory is
+    above that of the smallest programs. So the runner pins itself, which the program inherits.
+    """
+    allowed = os.sched_getaffinity(0) if PIN else None
+    if PIN:
+        os.sched_setaffinity(0, {int(PIN[-1])})
+    try:
+        t0 = time.perf_counter()
+        r = subprocess.run([*cmd, *args.split()], env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        elapsed = time.perf_counter() - t0
+        if r.returncode:
+            raise RuntimeError(f"exit status {r.returncode}")
+        return r.stdout, elapsed, run_once(cmd, args, env, pin=[])[2]
+    finally:
+        if allowed:
+            os.sched_setaffinity(0, allowed)
 
 
 def revision(directory):
@@ -332,21 +461,22 @@ def metadata(root):
                 vm_sha256=hashlib.sha256(hl.read_bytes()).hexdigest() if hl.is_file() else None)
 
 
-def measure(problem, langs, tmp, size, runs, test_only, baseline=None):
+def measure(problem, langs, tmp, size, runs, test_only, baseline=None, startup_runs=30):
     spec = PROBLEMS[problem]
     rows, ready = [], []
-    targets = [(lang, ROOT, lang) for lang in langs]
-    if baseline:
-        targets.extend((lang, baseline, "base-" + lang) for lang in langs if lang in BASELINE_LANGS)
-    for lang, root, label in targets:
+    for lang, root, label in build_targets(langs, baseline):
         row = dict(problem=problem, lang=label, source=source_name(lang, spec))
         rows.append(row)
         try:
+            t0 = time.perf_counter()
             cmd, env = build(lang, problem, spec, tmp / f"{problem}-{label}", root)
+            if not test_only:  # which skips prime()
+                row["build_s"] = time.perf_counter() - t0
+            row.update(sizes(lang, cmd))
         except Skip as e:
             row.update(status="skip", detail=str(e))
             continue
-        except RuntimeError as e:
+        except (RuntimeError, OSError) as e:
             row.update(status="build-fail", detail=str(e))
             continue
         try:
@@ -364,14 +494,16 @@ def measure(problem, langs, tmp, size, runs, test_only, baseline=None):
         return rows
     args = spec["bench"][size]
     hashes = set()
-    for i in range(-1, runs):
+    startup = problem == STARTUP
+    execute = run_startup if startup else run_once
+    for i in range(-1, startup_runs if startup else runs):
         # One discarded warmup per language, then rotate who runs first.
         offset = max(0, i) % len(ready)
         for row, cmd, env, samples in ready[offset:] + ready[:offset]:
             if row["status"] != "ok":
                 continue
             try:
-                output, elapsed, rss = run_once(cmd, args, env)
+                output, elapsed, rss = execute(cmd, args, env)
             except RuntimeError as e:
                 row.update(status="fail", detail=str(e))
                 continue
@@ -386,7 +518,46 @@ def measure(problem, langs, tmp, size, runs, test_only, baseline=None):
                 row.update(status="fail", detail=f"benchmark outputs disagree for input '{args}'")
             else:
                 row.update(summarize(samples))
+                if startup:
+                    row.update(median_ms=1000 * row["median"], p95_ms=1000 * row["p95"],
+                               rss_kib=round(1024 * row["rss_mib"]))
     return rows
+
+
+def label_title(label):
+    return TITLES[label.removeprefix("base-")] + (" (baseline)" if label.startswith("base-") else "")
+
+
+def footprint_tables(results):
+    """Markdown tables of startup, memory floor, size and build time, from whichever results have them."""
+    lines = []
+
+    def table(title, header, rows):
+        lines.extend(["", f"### {title}", "", "| " + " | ".join(header) + " |", "|---|" + "---:|" * (len(header) - 1)])
+        lines.extend("| " + " | ".join(row) + " |" for row in rows)
+
+    kib = lambda size: f"{size / 1024:,.0f}"
+    hello = {row["lang"]: row for row in results if row["problem"] == STARTUP and "median_ms" in row}
+    for title, group in GROUPS:
+        labels = [label for lang in group for label in (lang, "base-" + lang) if label in hello]
+        if not labels:
+            continue
+        aot = group is AOT_LANGS
+        header = ["Target", "Startup median ms", "Startup p95 ms", "Peak RSS MiB",
+                  *(["Executable KiB", "Shipped KiB"] if aot else ["Program KiB", "Shipped KiB", "Runtime KiB"]), "Build s"]
+        table(f"Startup and size (`{STARTUP}`): {title}", header, [
+            [label_title(label), f"{row['median_ms']:.2f}", f"{row['p95_ms']:.2f}", f"{row['rss_kib'] / 1024:.1f}",
+             kib(row["exe_bytes"]), kib(row["shipped_bytes"]), *([] if aot else [kib(row["runtime_bytes"])]),
+             f"{row['build_s']:.2f}"]
+            for label in labels for row in [hello[label]]])
+    built = {(row["problem"], row["lang"]): row["build_s"] for row in results if "build_s" in row}
+    problems = [p for p in PROBLEMS if p != STARTUP and any(p == problem for problem, _ in built)]
+    for title, group in GROUPS:
+        group = [lang for lang in group if any((p, lang) in built for p in problems)]
+        if group:
+            table(f"Build time (s): {title}", ["Problem", *(TITLES[lang] for lang in group)],
+                  [[p, *(f"{built[p, lang]:.2f}" if (p, lang) in built else "–" for lang in group)] for p in problems])
+    return "\n".join(lines)
 
 
 def main():
@@ -394,6 +565,8 @@ def main():
     ap.add_argument("--langs", default=",".join(LANGS), help="comma-separated list (default: %(default)s); dart means dart-aot, haxeon-dev means haxeon")
     ap.add_argument("--problems", default=",".join(PROBLEMS))
     ap.add_argument("--runs", type=int, default=5)
+    ap.add_argument("--startup-runs", type=int, default=30,
+                    help=f"runs of {STARTUP}, whatever --runs says (default: %(default)s)")
     ap.add_argument("--size", type=int, default=0, help="index into each problem's bench sizes")
     ap.add_argument("--test-only", action="store_true")
     ap.add_argument("--cpu", type=int, default=None, help="core to pin timed runs to (default: first performance core)")
@@ -403,8 +576,8 @@ def main():
     a = ap.parse_args()
 
     langs, problems = canonical(a.langs.split(",")), a.problems.split(",")
-    if a.runs < 1:
-        ap.error("--runs must be positive")
+    if min(a.runs, a.startup_runs) < 1:
+        ap.error("--runs and --startup-runs must be positive")
     if not set(langs) <= set(LANGS) or not set(problems) <= set(PROBLEMS):
         ap.error("unknown language or problem")
     if any(not 0 <= a.size < len(PROBLEMS[p]["bench"]) for p in problems):
@@ -418,6 +591,8 @@ def main():
             check_sdk(baseline)
         except ValueError as e:
             ap.error(str(e))
+    # Build times are of compiling, not of finding an earlier run's objects.
+    os.environ.update(CCACHE_DISABLE="1", HAXEON_CCACHE="0")
     PIN.clear()
     if not a.no_pin and shutil.which("taskset"):
         cpu = a.cpu if a.cpu is not None else default_cpu()
@@ -430,16 +605,20 @@ def main():
     results = []
     print(f"{'problem':14}{'lang':18}{'status':12}{'median s':>10}{'MAD s':>9}{'p95 s':>9}{'rss MiB':>9}")
     with tempfile.TemporaryDirectory(prefix="xlang-") as tmp:
+        if not a.test_only:
+            prime(build_targets(langs, baseline), Path(tmp))
         for problem in problems:
-            for row in measure(problem, langs, Path(tmp), a.size, a.runs, a.test_only, baseline):
+            for row in measure(problem, langs, Path(tmp), a.size, a.runs, a.test_only, baseline, a.startup_runs):
                 results.append(row)
                 values = (f"{row['median']:10.3f}{row['mad']:9.3f}{row['p95']:9.3f}{row['rss_mib']:9.0f}"
                           if "median" in row else row.get("detail", "")[:80].partition("\n")[0])
                 print(f"{problem:14}{row['lang']:18}{row['status']:12}{values}")
     load_after = os.getloadavg()[0]
     print(f"load: {load_after:.2f} (before {load_before:.2f})")
+    print(footprint_tables(results))
     Path(a.json).parent.mkdir(parents=True, exist_ok=True)
-    Path(a.json).write_text(json.dumps(dict(runs=a.runs, size=a.size, test_only=a.test_only,
+    Path(a.json).write_text(json.dumps(dict(runs=a.runs, startup_runs=a.startup_runs, problems=problems, size=a.size,
+                                            test_only=a.test_only,
                                             order="rotating", langs=langs, system=platform.platform(), cpus=cores,
                                             **metadata(ROOT), baseline=metadata(baseline) if baseline else None,
                                             pinned_cpu=int(PIN[-1]) if PIN else None, load_before=load_before,

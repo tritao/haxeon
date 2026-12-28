@@ -24,7 +24,7 @@ class RunnerTest(unittest.TestCase):
             return next(outputs), len(calls), 10 * len(calls)
 
         with patch.object(run, "build", side_effect=lambda lang, *_: (lang, None)), \
-                patch.object(run, "run_once", side_effect=execute):
+                patch.object(run, "sizes", return_value={}), patch.object(run, "run_once", side_effect=execute):
             rows = run.measure("binarytrees", langs, Path("."), 0, runs, False)
         return calls, rows
 
@@ -65,15 +65,15 @@ class RunnerTest(unittest.TestCase):
         return commands, [part.replace(str(work), "WORK") for part in cmd], files
 
     def test_targets(self):
-        self.assertEqual(run.LANGS, ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot",
+        self.assertEqual(run.LANGS, ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust",
                                      "haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit"])
         self.assertEqual(set(run.TITLES), set(run.LANGS))
         for lang in run.LANGS:
             for spec in run.PROBLEMS.values():
                 self.assertTrue(run.source_name(lang, spec).endswith(
-                    {"h": ".hx", "c": ".cs", "d": ".dart"}[lang[0]]), lang)
+                    {"h": ".hx", "c": ".cs", "d": ".dart", "g": ".go", "r": ".rs"}[lang[0]]), lang)
         with self.assertRaises(ValueError):
-            run.build("rust", "nbody", run.PROBLEMS["nbody"], Path("."))
+            run.build("cobol", "nbody", run.PROBLEMS["nbody"], Path("."))
 
     def test_aliases(self):
         self.assertEqual(run.canonical(["dart", "haxeon", "haxeon-dev", "dart-aot"]), ["dart-aot", "haxeon"])
@@ -88,7 +88,7 @@ class RunnerTest(unittest.TestCase):
     def test_haxe_hlc_build(self):
         commands, cmd, files = self.commands("haxe-hlc")
         self.assertEqual([c[0] for c in commands[1:]], ["cmake", "cmake"])
-        self.assertEqual(cmd, ["WORK/build/app"])
+        self.assertEqual(cmd, ["WORK/build/bin/app"])
         self.assertIn("${HAXEON_C_MODULE_OPTIONS} -O2", files["CMakeLists.txt"])
         self.assertIn("r8 = hl_aptr(r6,vbyte*)[r14];", files["gen/app.c"])
 
@@ -136,7 +136,67 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(cmd, ["dart", "run", "WORK/app.dill"])
         commands, cmd, _ = self.commands("dart-aot")
         self.assertEqual(commands[0][1:3], ["compile", "exe"])
-        self.assertEqual(cmd, ["WORK/app"])
+        self.assertEqual(cmd, ["WORK/bin/app"])
+
+    def test_go_and_rust_builds(self):
+        for lang, compiler in [("go", ["go", "build"]), ("rust", ["rustc", "--edition", "2021", "-O"])]:
+            commands, cmd, files = self.commands(lang)
+            self.assertEqual(commands[0][:len(compiler)], compiler)
+            self.assertEqual(cmd, ["WORK/bin/app"])
+            with tempfile.TemporaryDirectory() as tmp, patch.object(run, "find", return_value=None), \
+                    patch.object(run.shutil, "which", return_value=None), \
+                    self.assertRaisesRegex(run.Skip, "not installed"):
+                run.build(lang, "nbody", run.PROBLEMS["nbody"], Path(tmp))
+
+    def test_sizes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            for name, size in {"app": 100, "libruntime.so": 20, "app.dbg": 1000, ".marker": 1,
+                               "vm": 7, "sub/data.dll": 3}.items():
+                (work / name).parent.mkdir(exist_ok=True)
+                (work / name).write_bytes(bytes(size))
+            self.assertEqual(run.sizes("rust", [str(work / "app")]), dict(exe_bytes=100, shipped_bytes=130))
+            self.assertEqual(run.sizes("haxeon-jit", [str(work / "vm"), str(work / "app")]),
+                             dict(exe_bytes=100, shipped_bytes=100, runtime_bytes=7))
+
+    def test_dotnet_runtime_is_the_newest_patch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, size in {"dotnet": 1, "host/fxr/9.0.9/a.so": 10, "host/fxr/9.0.20/a.so": 20,
+                               "shared/Microsoft.NETCore.App/9.0.20/b.dll": 300,
+                               "shared/Microsoft.NETCore.App/10.0.1/b.dll": 5000}.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_bytes(bytes(size))
+            self.assertEqual(run.runtime_bytes("csharp", [str(root / "dotnet"), "app.dll"]), 321)
+
+    def test_startup(self):
+        times = iter([9, .003, .001, .002])
+        with patch.object(run, "build", return_value=([], None)), patch.object(run, "sizes", return_value={}), \
+                patch.object(run, "run_once", return_value=(b"hello\n", 0, 0)), \
+                patch.object(run, "run_startup", side_effect=lambda *_: (b"hello\n", next(times), 1.5)):
+            row, = run.measure(run.STARTUP, ["rust"], Path("."), 0, 1, False, startup_runs=3)
+        self.assertEqual(row["times"], [.003, .001, .002])  # neither the warmup nor --runs
+        self.assertEqual((row["median_ms"], row["p95_ms"], row["rss_kib"]), (2, 3, 1536))
+        self.assertIn("build_s", row)
+
+    def test_startup_restores_affinity(self):
+        if not hasattr(run.os, "sched_getaffinity"):
+            self.skipTest("no CPU affinity")
+        allowed = run.os.sched_getaffinity(0)
+        code = "import os; print(len(os.sched_getaffinity(0)))"
+        with patch.object(run, "PIN", ["taskset", "-c", str(min(allowed))]):
+            output, elapsed, rss = run.run_startup([sys.executable, "-c", code], "", None)
+            with self.assertRaisesRegex(RuntimeError, "exit status 1"):
+                run.run_startup(["false"], "", None)
+        self.assertEqual(output, b"1\n")
+        self.assertTrue(elapsed > 0 and rss > 1)
+        self.assertEqual(run.os.sched_getaffinity(0), allowed)
+
+    def test_prime_ignores_failures(self):
+        with patch.object(run, "build", side_effect=[run.Skip("missing"), run.BuildError("broken")]) as build:
+            run.prime(run.build_targets(["haxeon-aot", "haxeon-jit"]), Path("."))
+        self.assertEqual([c.args[:2] for c in build.call_args_list],
+                         [("haxeon-aot", run.STARTUP), ("haxeon-jit", run.STARTUP)])
 
     def test_rounds(self):
         calls, rows = self.measure(iter([b"abc", b"abc\n"] * 3))
@@ -175,12 +235,13 @@ class RunnerTest(unittest.TestCase):
         baseline = Path("other")
         expected = (run.HERE / "binarytrees/10_out").read_bytes()
         with patch.object(run, "build", return_value=([], None)) as build, \
+                patch.object(run, "sizes", return_value={}), \
                 patch.object(run, "run_once", return_value=(expected, 1, 2)):
             rows = run.measure("binarytrees", run.LANGS, Path("."), 0, 1, False, baseline)
         self.assertEqual([r["lang"] for r in rows], run.LANGS +
                          ["base-haxeon-aot", "base-haxeon-jit", "base-haxeon"])
-        self.assertEqual([c.args[-1] for c in build.call_args_list], [run.ROOT]*9 + [baseline]*3)
-        self.assertEqual(len({c.args[3] for c in build.call_args_list}), 12)
+        self.assertEqual([c.args[-1] for c in build.call_args_list], [run.ROOT]*11 + [baseline]*3)
+        self.assertEqual(len({c.args[3] for c in build.call_args_list}), 14)
         self.assertTrue(all(r["times"] == [1] for r in rows))
 
 
@@ -193,7 +254,7 @@ class ReportTest(unittest.TestCase):
 
     def rows(self, langs, seconds):
         return [dict(problem=p, lang=l, status="ok", **run.summarize([(seconds, 2)]))
-                for p in run.PROBLEMS for l in langs]
+                for p in run.PROBLEMS if p != run.STARTUP for l in langs]
 
     def render(self, data):
         with patch("sys.stdout", new_callable=io.StringIO) as output:
@@ -203,8 +264,8 @@ class ReportTest(unittest.TestCase):
         status, text = self.render(self.data(run.LANGS))
         self.assertEqual(status, 0)
         self.assertIn("### AOT vs. AOT (Release)\n\n"
-                      "| Problem | Haxeon AOT | Haxe HL/C | C# NativeAOT | Dart AOT |\n"
-                      "|---|---:|---:|---:|---:|\n"
+                      "| Problem | Haxeon AOT | Haxe HL/C | C# NativeAOT | Dart AOT | Go | Rust |\n"
+                      "|---|---:|---:|---:|---:|---:|---:|\n"
                       "| binarytrees | 1000.00 (1.00×) |", text)
         self.assertIn("### JIT / VM vs. JIT / VM\n\n"
                       "| Problem | Haxeon JIT | Haxeon JIT (dev) | Haxe/HL JIT | C# JIT | Dart JIT |\n"
@@ -215,7 +276,8 @@ class ReportTest(unittest.TestCase):
         for row in data["results"]:
             row["median"] = {"haxeon-aot": 2, "dart-aot": 1, "haxeon-jit": 4, "dart-jit": 6}.get(row["lang"], 1)
         _, text = self.render(data)
-        self.assertIn("| lru | 2000.00 (1.00×) | 1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) |", text)
+        self.assertIn("| lru | 2000.00 (1.00×) | 1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) | "
+                      "1000.00 (0.50×) | 1000.00 (0.50×) |", text)
         self.assertIn("| 6000.00 (1.50×) |", text)
 
     def test_requested_targets_only(self):
@@ -242,3 +304,32 @@ class ReportTest(unittest.TestCase):
         status, text = self.render(data)
         self.assertEqual(status, 1)
         self.assertIn("- binarytrees/csharp-aot skip: NativeAOT unavailable", text)
+
+    def test_startup_and_size(self):
+        langs = ["rust", "haxeon-jit"]
+        data = self.data(langs, langs=langs, startup_runs=2, baseline=self.build,
+                         problems=[run.STARTUP, *(p for p in run.PROBLEMS if p != run.STARTUP)])
+        data["results"].extend(self.rows(["base-haxeon-jit"], 1))
+        for row in data["results"]:
+            row["build_s"] = 0.25
+        self.assertIn("- hello/rust missing or incomplete", self.render(data)[1])
+        for lang in ["rust", "haxeon-jit", "base-haxeon-jit"]:
+            data["results"].append(dict(
+                problem=run.STARTUP, lang=lang, status="ok", **run.summarize([(.001, 2), (.002, 2)]), median_ms=1.5,
+                p95_ms=2, rss_kib=2048, exe_bytes=2048000, shipped_bytes=4096000, runtime_bytes=1024, build_s=0.5))
+        status, text = self.render(data)
+        self.assertEqual(status, 0)
+        self.assertIn("1 samples per target (2 for `hello`)", text)
+        self.assertIn("| Target | Startup median ms | Startup p95 ms | Peak RSS MiB | Executable KiB | Shipped KiB | Build s |\n"
+                      "|---|---:|---:|---:|---:|---:|---:|\n"
+                      "| Rust | 1.50 | 2.00 | 2.0 | 2,000 | 4,000 | 0.50 |\n", text)
+        self.assertIn("| Haxeon JIT (baseline) | 1.50 | 2.00 | 2.0 | 2,000 | 4,000 | 1 | 0.50 |", text)
+        self.assertIn("### Build time (s): AOT vs. AOT (Release)\n\n| Problem | Rust |\n|---|---:|\n"
+                      "| binarytrees | 0.25 |\n", text)
+
+    def test_startup_alone(self):
+        data = self.data([], langs=["rust"], problems=[run.STARTUP], startup_runs=1)
+        data["results"] = [dict(problem=run.STARTUP, lang="rust", status="ok", **run.summarize([(.001, 2)]))]
+        status, text = self.render(data)
+        self.assertEqual(status, 0)
+        self.assertNotIn("Median milliseconds", text)

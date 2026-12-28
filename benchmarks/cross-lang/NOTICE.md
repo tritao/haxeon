@@ -1,11 +1,20 @@
 # Third-party benchmark sources
 
-The `*.hx`, `*.cs`, `*.dart` programs and `*_out` expected outputs here are
-copied unmodified from
+The `*.hx`, `*.cs`, `*.dart` programs and `*_out` expected outputs here (except
+`hello`, which is our own) are copied unmodified from
 [hanabi1224/Programming-Language-Benchmarks](https://github.com/hanabi1224/Programming-Language-Benchmarks)
 (`bench/algorithm/<problem>/`), MIT licensed (`LICENSE.plb-mit`). Programs that
 originate from The Computer Language Benchmarks Game keep their Revised BSD
 header. Not vendored: `json-serde` (needs input files and NuGet/pub packages).
+
+## Go and Rust programs
+
+The `*.go` and `*.rs` programs were written for this repository after the
+algorithms of the same problems. They follow the Haxe sources: single-threaded,
+the same data structures where the language has them, and only the standard
+library. `lru/1.rs` links its entries by index in a vector, since the standard
+linked list cannot move an entry. `nbody` derives from Christoph Bauer's
+Computer Language Benchmarks Game program, as `nbody/1.hx` does.
 
 ## Local changes to the Haxe sources
 
