@@ -39,7 +39,7 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 109326000,
+			"value": 97632560,
 			"tolerance": 0.02,
 			"why": "A body-only edit of the entry module: deterministic for a given source tree."
 		},
@@ -65,7 +65,7 @@
 			"why": "Per-function transforms run after editing a function body. A stage can skip a transform when its summary proves the input passes through unchanged."
 		},
 		"signature_edit_allocated_bytes": {
-			"value": 1693386360,
+			"value": 1618522488,
 			"tolerance": 0.03,
 			"why": "An optional argument added to InternalError's constructor, which most modules call: deterministic; the slack absorbs code growth."
 		},
@@ -88,10 +88,9 @@
 			"raise_reason": "frozen inputs moved to d2b372307e9e: ADR 0047 stdlib migration, haxeon.toml, rootPackage, and stdlib/haxeon removal"
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 81022952,
+			"value": 68211360,
 			"tolerance": 0.02,
-			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree.",
-			"raise_reason": "frozen inputs moved to 98f38fcbe530: frozen inputs moved to 98f38fcbe530: the old ones no longer type-check since 5a4249238, which ends what a test told of a field where a getter or a closure in a field is called"
+			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree."
 		},
 		"late_body_edit_regenerated_functions": {
 			"value": 3,

@@ -3,10 +3,9 @@
 	"input_revision": "98f38fcbe53002736696bb26cf00d06fda9fc48f",
 	"metrics": {
 		"allocated_bytes": {
-			"value": 3983683960,
+			"value": 3896767672,
 			"tolerance": 0.02,
-			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates.",
-			"raise_reason": "frozen inputs moved to 98f38fcbe530: frozen inputs moved to 98f38fcbe530: the old ones no longer type-check since 5a4249238, which ends what a test told of a field where a getter or a closure in a field is called"
+			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates."
 		},
 		"collections": {
 			"value": 17,
