@@ -12,7 +12,9 @@ import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBodyCursor;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
@@ -20,6 +22,8 @@ import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.IrVerifier;
 import compiler.ir.analysis.IrReachability;
+import compiler.ir.passes.values.IrInlineValueLayout;
+import compiler.ir.passes.values.IrValuePhiScalarization;
 
 /** Source signature retained while a direct function uses scalar Wasm parameters and results. */
 typedef WasmScalarSignature = {
@@ -63,6 +67,11 @@ class WasmScalarAbi {
 	final roots:Array<String>;
 	final planningBoundaries:Bool;
 	final boundariesAdapted:Bool;
+
+	/** What `splitIslandJoins` works with, made when a function first needs it. */
+	var joinObjects:Null<IrObjectTable> = null;
+
+	final joinScratch = new IrPassScratch();
 
 	public function new(program:IrProgram, ?exports:Array<String>, planningBoundaries:Bool = false,
 			boundariesAdapted:Bool = false, planClosures:Bool = true) {
@@ -239,11 +248,12 @@ class WasmScalarAbi {
 	/**
 	 * Whether `fn` is a value's method that its class's table does not name: a specialization, a method with a default that a value
 	 * cannot leave out, whose table entry is the one that fills it (`DefaultArgumentsEntry`), or the copy of either that takes its
-	 * nullable scalars split. Its writes to the receiver are the caller's to see, as those of a method in the table are.
+	 * nullable scalars or structs split, also when the method itself was pruned since every caller has a copy. Its writes to the receiver are the caller's to see, as those of a method in the table are.
 	 */
 	function isUnlistedValueMethod(fn:IrFunction):Bool
 		return switch fn.kind {
-			case Ordinary, GenericSpecialization(_), DefaultArgumentsEntry, NullableScalarArguments(_):
+			case Ordinary, GenericSpecialization(_), DefaultArgumentsEntry, NullableScalarArguments(_),
+				OptionalScalar(_, _):
 				fn.arguments.length > 0 && fn.arguments[0].name == "this" && values.isValue(fn.arguments[0].type);
 			default: false;
 		};
@@ -633,6 +643,12 @@ class WasmScalarAbi {
 			default: null;
 		};
 
+	/** Whether `row` is the null check of a struct, which is never null: it reads no place, and `rewriteBody` drops it. */
+	function checksValue(body:IrBody, row:Int):Bool
+		return body.opcode(row) == IrOpcode.Call
+			&& body.symbol(row).intrinsic() == compiler.ir.IrIntrinsic.ReceiverCheck
+			&& values.isValue(body.valueType(body.operand(row, 0)));
+
 	/** The receiver may be scalarized when no reference to its place escapes the method. */
 	function receiverDoesNotEscape(body:IrBody, candidates:SymbolMap<Bool>):Bool {
 		var aliases:Map<Int, Bool> = [(body.argument(0):Int) => true], changed = true;
@@ -657,6 +673,7 @@ class WasmScalarAbi {
 				continue;
 			switch opcode {
 				case IrOpcode.FieldGet if (aliases.exists(body.operand(row, 0))):
+				case IrOpcode.Call if (checksValue(body, row)):
 				case IrOpcode.FieldSet if (aliases.exists(body.operand(row, 0))):
 					if (aliases.exists(body.operand(row, 1))) {
 						var declared = lookupField(body.valueType(body.operand(row, 0)), body.symbol(row).name);
@@ -739,6 +756,7 @@ class WasmScalarAbi {
 			case IrOpcode.FieldGet, IrOpcode.FieldSet if (aliases.exists(body.operand(row, 0))):
 			case IrOpcode.FieldGet if (results.exists(body.operand(row, 0))):
 			case IrOpcode.ValueInit if (values.isValue(body.valueType(body.output(row)))):
+			case IrOpcode.Call if (checksValue(body, row)):
 			case IrOpcode.Call if (candidates.exists(body.symbol(row).symbolId()) && body.operandCount(row) > 0
 				&& aliases.exists(body.operand(row, 0))):
 			case IrOpcode.MethodCall if (aliases.exists(body.operand(row, 0))):
@@ -882,6 +900,7 @@ class WasmScalarAbi {
 							var declared = lookupField(body.valueType(body.operand(row, 0)), body.symbol(row).name);
 							declared != null && values.isValue(declared.type);
 						}
+					case IrOpcode.Call if (checksValue(body, row)): true;
 					case IrOpcode.Call if (methodClones.exists(body.symbol(row).symbolId()) && owner == input):
 						uniqueRoot(body, row, input, roots);
 					case IrOpcode.MethodCall if (owner == input):
@@ -911,6 +930,16 @@ class WasmScalarAbi {
 		return true;
 	}
 
+	/** The functions that have a copy on this ABI, which every direct call calls in their place. */
+	public function copiedFunctions():SymbolMap<Bool> {
+		var copied = new SymbolMap<Bool>();
+		for (id in directClones.keys())
+			copied.set(id, true);
+		for (id in methodClones.keys())
+			copied.set(id, true);
+		return copied;
+	}
+
 	public function rewrite():IrProgram {
 		var result = new IrProgram(program.entryPoint), builder = new IrBodyBuilder();
 		result.natives = program.natives;
@@ -937,7 +966,31 @@ class WasmScalarAbi {
 	}
 
 	/** `fn` with its calls on the scalar ABI: itself when nothing changes, else a copy, so the program planned from stays as it is. */
+	/**
+	 * `body`, a `@:noGc` function's, with the structs it joins, from two ways or round a loop, split into a join per field
+	 * (`IrValuePhiScalarization.splitJoins`), so that each is a value of its own, which a call takes and returns in lanes and scalar
+	 * replacement then takes apart. The pipeline splits only joins of what a function makes itself: what a call returns is an object
+	 * until it is on this ABI. Only these functions pay for it, as only they must not allocate (docs/design/NO_GC_ISLANDS.md).
+	 */
+	function splitIslandJoins(body:IrBody):Bool {
+		if ((body.nonNullMask & IrBody.NO_GC) == 0)
+			return false;
+		var table = joinObjects;
+		if (table == null)
+			joinObjects = table = IrObjectTable.ofSymbolMap(objects);
+		return IrValuePhiScalarization.hasValuePhi(body, table)
+			&& IrValuePhiScalarization.splitJoins(body, table, new IrInlineValueLayout(table), joinScratch,
+			[]).length > 0;
+	}
+
 	function rewriteFunction(fn:IrFunction, builder:IrBodyBuilder):IrFunction {
+		if (fn.isNoGc()) {
+			var split = fn.encodedBody().thaw(builder);
+			if (splitIslandJoins(split)) {
+				rewriteBody(split, isolatedValues(split));
+				return IrFunction.ofOwnedBody(split);
+			}
+		}
 		var source = fn.encodedBody(), isolated = isolatedValues(source);
 		if (!signatures.exists(fn.symbol.symbolId())) {
 			var changes = false;
@@ -972,6 +1025,7 @@ class WasmScalarAbi {
 		var source = fn.encodedBody(),
 			body = source.thawAs(name, ScalarArguments(fn.name, fn.kind), source.result, fn.inlineHint, Reachable,
 				builder);
+		splitIslandJoins(body);
 		rewriteBody(body, isolatedValues(body));
 		return IrFunction.ofOwnedBody(body);
 	}
@@ -1192,6 +1246,7 @@ class WasmScalarAbi {
 	static inline final CALL = 3;
 	static inline final VIRTUAL_CALL = 4;
 	static inline final METHOD_CALL = 5;
+	static inline final VALUE_CHECK = 6;
 
 	function change(body:IrBody, row:Int, isolated:Map<Int, Bool>):Int
 		return switch body.opcode(row) {
@@ -1202,7 +1257,7 @@ class WasmScalarAbi {
 				var id = SymbolTable.known(IrTypeIdentity.text(body.valueType(body.operand(row, 0))));
 				!id.isNone() && scalarClosures.exists(id) ? CLOSURE_CALL : KEEP;
 			case IrOpcode.Call:
-				scalarCallee(body, row, isolated) != null ? CALL : KEEP;
+				checksValue(body, row) ? VALUE_CHECK : scalarCallee(body, row, isolated) != null ? CALL : KEEP;
 			case IrOpcode.MethodCall:
 				var receiver = body.valueType(body.operand(row, 0));
 				var vId = SymbolTable.known(virtualKey(receiver, body.symbol(row).name));
@@ -1268,6 +1323,10 @@ class WasmScalarAbi {
 					if (cloneName == null)
 						throw new InternalError('Missing scalar closure clone for ${body.symbol(row).name}');
 					body.setAux(row, IrSymbol.of(cloneName).id);
+				} else if (action == VALUE_CHECK) {
+					cursor.at(block, row);
+					cursor.emit(IrOpcode.ConstVoid, body.output(row), 0, []);
+					body.removeRow(block, row);
 				} else if (action != KEEP) {
 					cursor.at(block, row);
 					var arguments = [for (index in 0...body.operandCount(row)) body.operand(row, index)];

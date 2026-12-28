@@ -136,7 +136,8 @@ class IrPipeline {
 
 	/**
 	 * From the assembled program to the program the backends lower (`FrontendCompilation.run`). A release HashLink build runs
-	 * every stage but the Wasm ones; a development or live one runs those that are not `inRelease`. Wasm32 and Wasm GC run the Wasm
+	 * every stage but the Wasm ones; a development or live one runs those that are not `inRelease`, and a development one the
+	 * last cleanups on its `@:noGc` functions alone, so that a function is an island in both or in neither. Wasm32 and Wasm GC run the Wasm
 	 * stages in place of the HashLink ones and verify in their module builders.
 	 */
 	public static final target:IrStageList = new IrStageList("target", [
@@ -160,9 +161,14 @@ class IrPipeline {
 			compiler.ir.passes.scalars.IrFreshArgumentClones.stage).inRelease(),
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPostInlineCleanup.STAGE,
 			compiler.ir.passes.cleanup.IrPostInlineCleanup.stage).inRelease(),
+		// The two stages above decide whether an allocation is left, so a development build runs them on what is audited.
+		IrFunctionStages.programStage(compiler.ir.passes.scalars.IrFreshArgumentClones.NO_GC_STAGE,
+			compiler.ir.passes.scalars.IrFreshArgumentClones.noGcStage).when(cleansNoGcAlone),
+		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPostInlineCleanup.NO_GC_STAGE,
+			compiler.ir.passes.cleanup.IrPostInlineCleanup.noGcStage).when(cleansNoGcAlone),
 		// Nothing after it makes or removes an allocation: what it finds left in a `@:noGc` function is an error.
 		IrFunctionStages.programStage(compiler.ir.analysis.IrNoGcAudit.STAGE,
-			compiler.ir.analysis.IrNoGcAudit.stage).when(compiler.ir.analysis.IrNoGcAudit.audits),
+			compiler.ir.analysis.IrNoGcAudit.stage).when(compiler.ir.analysis.IrNoGcAudit.auditsHere),
 		new IrStage("opportunity-census", opportunityCensus).when(reportsCensus).keepsPlaces(),
 		IrFunctionStages.programStage(compiler.ir.IrVerifyStage.IrVerifyAnswers.SPACE,
 			verifier).when(verifiesHere),
@@ -297,6 +303,10 @@ class IrPipeline {
 
 	static function checksVerification(program:IrProgram, context:IrPipelineContext):Bool
 		return !context.isWasm() && context.options.checkReuse;
+
+	/** Whether only the `@:noGc` functions take the release's last cleanup: a build that is audited and is no release. */
+	static function cleansNoGcAlone(program:IrProgram, context:IrPipelineContext):Bool
+		return !context.isRelease() && compiler.ir.analysis.IrNoGcAudit.audits(program, context);
 
 	static function reportsCensus(program:IrProgram, context:IrPipelineContext):Bool
 		return context.options.irCensus;
@@ -1478,11 +1488,11 @@ class IrPipeline {
 	static function postInlinePruneWithChanges(program:IrProgram, context:IrPipelineContext,
 			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):IrProgram {
 		var unjudged = compiler.ir.analysis.IrNoGcAudit.unjudged(program, context), roots = context.exportedFunctions;
-		if (unjudged.length > 0)
-			roots = roots == null ? unjudged : roots.concat(unjudged);
+		if (unjudged.kept.length > 0)
+			roots = roots == null ? unjudged.kept : roots.concat(unjudged.kept);
 		if (context.isRelease())
 			compiler.ir.passes.cleanup.IrWholeProgramNullFold.run(program, roots,
-				context.passScratch, context.stageMemos, changes);
+				context.passScratch, context.stageMemos, changes, unjudged.failing);
 		else
 			compiler.ir.passes.cleanup.IrWholeProgramNullFold.pruneOnly(program, roots,
 				context.stageMemos, changes);

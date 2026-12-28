@@ -54,6 +54,10 @@ class IrClassTypeTests extends IrFunctionPass {
 		return null;
 	}
 
+	/** Whether `symbol` is the helper that tests a value, its first argument, against a class, its second, by a range of class ids. */
+	public static function isRangeTest(symbol:String):Bool
+		return symbol == RANGE_PREFIX + "__std_is_of_type" || symbol == RANGE_PREFIX + "__std_is_exact_type";
+
 	/** The class id of a value, or -1 when it is no object of a class (null, a number, an enum, a closure); each backend lowers it. */
 	public static inline final CLASS_ID = "__object_class_id";
 

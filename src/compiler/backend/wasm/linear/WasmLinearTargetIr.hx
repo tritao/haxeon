@@ -1,6 +1,7 @@
 package compiler.backend.wasm.linear;
 
 import compiler.backend.Backend.BackendOptions;
+import compiler.backend.wasm.WasmNoGcAudit;
 import compiler.backend.wasm.WasmTypeIdPlan;
 import compiler.backend.wasm.WasmValueLayout;
 import compiler.backend.wasm.lower.WasmFlattenValueFields;
@@ -8,6 +9,7 @@ import compiler.backend.wasm.lower.WasmScalarClosureEscapes;
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.backend.wasm.runtime.WasmValueLaneRuntime;
+import compiler.core.SourceAnchor.SourceAnchors;
 import compiler.ir.Ir.IrEnum;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrOpcode;
@@ -45,7 +47,8 @@ class WasmLinearTargetIr {
 	public final usedNatives:Map<String, Bool>;
 	public final usedCNatives:compiler.core.Symbol.SymbolMap<Bool>;
 
-	public function new(source:IrProgram, options:BackendOptions) {
+	/** `audited` are the sources the build's `@:noGc` functions are audited against (`WasmNoGcAudit`); null for no audit. */
+	public function new(source:IrProgram, options:BackendOptions, ?audited:SourceAnchors) {
 		var logical = new IrProgram(source.entryPoint);
 		logical.functions = source.functions.copy();
 		logical.objects = source.objects.copy();
@@ -135,6 +138,8 @@ class WasmLinearTargetIr {
 		usedCNatives = WasmModuleSupport.reachableCNatives(flattened, reachable);
 		usedNatives = IrReachability.natives(flattened, reachable);
 		WasmValueLaneRuntime.attach(flattened, reachable, usedNatives);
+		if (audited != null)
+			WasmNoGcAudit.run(flattened, abi, physicalObjects, reachable, fn -> fn, audited);
 		program = flattened;
 		this.logical = logical;
 		this.reachable = reachable;

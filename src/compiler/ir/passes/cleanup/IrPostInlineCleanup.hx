@@ -37,6 +37,12 @@ import compiler.ir.reuse.IrStageMemos;
 class IrPostInlineCleanup extends IrFunctionPass {
 	public static inline final STAGE = "post-inline-cleanup";
 
+	/**
+	 * The stage of a build that is not a release: the same on the `@:noGc` functions alone, which are audited next (`IrNoGcAudit`),
+	 * so that both kinds of build find the same allocations left in one. A stage of its own, whose memos a release's never answer for.
+	 */
+	public static inline final NO_GC_STAGE = "no-gc-cleanup";
+
 	static inline final FACT_OBJECT_LAYOUT = 0;
 	static inline final FACT_OBJECT_IS_VALUE = 1;
 	static inline final FACT_METHOD_RECEIVER = 2;
@@ -45,11 +51,18 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	static inline final FACT_STRUCTURE_FIELD = 3;
 
 	/** Pipeline stage factory (`IrPipeline.target`). */
-	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass {
+	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass
+		return make(program, context, false);
+
+	/** `NO_GC_STAGE`'s factory. The variable of an allocation it removes is lost to a debugger, as in a release. */
+	public static function noGcStage(program:IrProgram, context:IrPipelineContext):IrFunctionPass
+		return make(program, context, true);
+
+	static function make(program:IrProgram, context:IrPipelineContext, noGcOnly:Bool):IrFunctionPass {
 		var objects = context.scalarObjects;
 		if (objects == null)
 			objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
-		var preserveBindings = context.developmentMetadata || context.livePatching;
+		var preserveBindings = !noGcOnly && (context.developmentMetadata || context.livePatching);
 		var allArrayTypes = context.profile.kind == Wasm;
 		var sroaStats = envFlagEnabled("HAXEON_IR_ESCAPE_SROA_STATS");
 		var sccpStats = envFlagEnabled("HAXEON_IR_SCCP_STATS");
@@ -57,7 +70,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		var licmStats = envFlagEnabled("HAXEON_IR_LICM_STATS");
 		var gvnStats = envFlagEnabled("HAXEON_IR_GVN_STATS");
 		return new IrPostInlineCleanup(objects, context.passScratch, context.stageMemos, true,
-			preserveBindings, allArrayTypes, sroaStats, sccpStats, bceStats, licmStats, gvnStats, program);
+			preserveBindings, allArrayTypes, sroaStats, sccpStats, bceStats, licmStats, gvnStats, program, noGcOnly);
 	}
 
 	static inline function envFlagEnabled(name:String):Bool {
@@ -77,6 +90,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	final licmStatsEnabled:Bool;
 	final gvnStatsEnabled:Bool;
 	final program:Null<IrProgram>;
+	final noGcOnly:Bool;
 
 	var soleBodies:Null<haxe.ds.ObjectMap<IrBody, Bool>> = null;
 	var eliminatedObjects = 0;
@@ -108,7 +122,8 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	public function new(objects:IrObjectTable, scratch:IrPassScratch, memos:Null<IrStageMemos> = null,
 			parallelTransform:Bool = false, preserveBindings:Bool = true, allArrayTypes:Bool = true,
 			sroaStatsEnabled:Bool = false, sccpStatsEnabled:Bool = false, bceStatsEnabled:Bool = false,
-			licmStatsEnabled:Bool = false, gvnStatsEnabled:Bool = false, ?program:IrProgram) {
+			licmStatsEnabled:Bool = false, gvnStatsEnabled:Bool = false, ?program:IrProgram,
+			noGcOnly:Bool = false) {
 		this.objects = objects;
 		this.scratch = scratch;
 		this.memos = memos;
@@ -121,6 +136,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		this.licmStatsEnabled = licmStatsEnabled;
 		this.gvnStatsEnabled = gvnStatsEnabled;
 		this.program = program;
+		this.noGcOnly = noGcOnly;
 	}
 
 	override public function parallel():Bool
@@ -134,7 +150,10 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		return false;
 
 	override public function hasSummary():Bool
-		return false;
+		return noGcOnly;
+
+	override public function skipsEmptySummary():Bool
+		return noGcOnly;
 
 	override public function hasPrepare():Bool
 		return memos == null;
@@ -149,7 +168,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		return true;
 
 	override public function summarize(fn:IrFunction):Int
-		return 0;
+		return noGcOnly && fn.isNoGc() ? 1 : 0;
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		if (memos == null)
@@ -197,6 +216,8 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
+		if (noGcOnly && summary == 0)
+			return fn;
 		var maySroa = IrEscapeSroa.mayHaveCandidates(fn);
 		var maySccp = IrSccp.mayHaveCandidates(fn);
 		var mayBce = IrBoundsCheckElimination.mayHaveCandidates(fn);

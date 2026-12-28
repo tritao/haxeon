@@ -114,13 +114,19 @@ typedef IrFoldReach = {
 class IrNullFoldAnswers {
 	final knownGlobals:SymbolMap<Bool>;
 	final excludedObjects:Map<String, Bool>;
+
+	/** The functions nothing is folded in, by name (`IrNoGcAudit.unjudged`). */
+	final excludedFunctions:Map<String, Bool>;
+
 	final writtenGlobals = new SymbolMap<Bool>();
 	final writtenFields = new SymbolMap<Bool>();
 
 	/** Whether some function writes fields no row names (`__reflect_copy`), so no field folds. */
 	public var opaque(default, null) = false;
 
-	public function new(knownGlobals:SymbolMap<Bool>, excludedObjects:Map<String, Bool>, facts:Array<IrNullFoldFacts>) {
+	public function new(knownGlobals:SymbolMap<Bool>, excludedObjects:Map<String, Bool>, facts:Array<IrNullFoldFacts>,
+			excludedFunctions:Map<String, Bool>) {
+		this.excludedFunctions = excludedFunctions;
 		this.knownGlobals = knownGlobals;
 		this.excludedObjects = excludedObjects;
 		for (fact in facts) {
@@ -136,19 +142,23 @@ class IrNullFoldAnswers {
 	public function same(other:IrNullFoldAnswers):Bool
 		return opaque == other.opaque && IrDeclarationEquality.sameSymbolSet(writtenGlobals, other.writtenGlobals)
 			&& IrDeclarationEquality.sameSymbolSet(writtenFields, other.writtenFields)
-			&& sameDeclarations(other.knownGlobals, other.excludedObjects);
+			&& sameDeclarations(other.knownGlobals, other.excludedObjects, other.excludedFunctions);
 
-	/** Whether the program declares the same globals, and the same classes that cannot fold. */
-	public function sameDeclarations(knownGlobals:SymbolMap<Bool>, excludedObjects:Map<String, Bool>):Bool {
-		if (!IrDeclarationEquality.sameSymbolSet(this.knownGlobals, knownGlobals))
-			return false;
+	/** Whether the program declares the same globals, and the same classes and functions that cannot fold. */
+	public function sameDeclarations(knownGlobals:SymbolMap<Bool>, excludedObjects:Map<String, Bool>,
+			excludedFunctions:Map<String, Bool>):Bool
+		return IrDeclarationEquality.sameSymbolSet(this.knownGlobals, knownGlobals)
+			&& sameNames(this.excludedObjects, excludedObjects)
+			&& sameNames(this.excludedFunctions, excludedFunctions);
+
+	static function sameNames(left:Map<String, Bool>, right:Map<String, Bool>):Bool {
 		var count = 0;
-		for (name in excludedObjects.keys()) {
-			if (!this.excludedObjects.exists(name))
+		for (name in right.keys()) {
+			if (!left.exists(name))
 				return false;
 			count++;
 		}
-		for (_ in this.excludedObjects)
+		for (_ in left)
 			count--;
 		return count == 0;
 	}
@@ -198,8 +208,10 @@ class IrNullFoldAnswers {
 			? IrWholeProgramNullFold.FOLD_NONE : foldableKind(type);
 	}
 
-	/** Whether a read of the function with these facts folds. */
-	public function folds(facts:IrNullFoldFacts):Bool {
+	/** Whether a read of `fn`, which has these facts, folds. */
+	public function folds(fn:IrFunction, facts:IrNullFoldFacts):Bool {
+		if (excludedFunctions.exists(fn.name))
+			return false;
 		var reads = facts.reads, at = 0;
 		while (at < reads.length) {
 			var receiver = reads[at + 1],
@@ -369,9 +381,10 @@ class IrWholeProgramNullFold {
 		publishChanges(session, memos, changes, received, dirty, program.functions);
 	}
 
-	/** Prunes and folds `program` in place; whether anything folded. With `memos`, a session's, what is the same as last build is taken from it. */
+	/** Prunes and folds `program` in place; whether anything folded. Nothing folds in `excludedFunctions`, by name. With `memos`, a session's, what is the same as last build is taken from it. */
 	public static function run(program:IrProgram, exportedFunctions:Null<Array<String>>, scratch:IrPassScratch,
-			?memos:IrStageMemos, ?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges):Bool {
+			?memos:IrStageMemos, ?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges,
+			?excludedFunctions:Map<String, Bool>):Bool {
 		var received = changes == null ? 0 : changes.producer,
 			inRun = changes == null ? null : changes.outputRun(program.functions.length);
 		if (changes != null)
@@ -381,9 +394,11 @@ class IrWholeProgramNullFold {
 		var knownGlobals = new SymbolMap<Bool>();
 		for (field in program.staticFields)
 			knownGlobals.set(SymbolTable.intern(field.name), true);
-		var excludedObjects = unfoldableObjects(program), folded = false;
+		var excludedObjects = unfoldableObjects(program),
+			excluded:Map<String, Bool> = excludedFunctions ?? [],
+			folded = false;
 		for (round in 0...MAX_ROUNDS) {
-			var step = fold(program, round, knownGlobals, excludedObjects, scratch, session, dirty);
+			var step = fold(program, round, knownGlobals, excludedObjects, excluded, scratch, session, dirty);
 			if (!step.folded)
 				break;
 			folded = true;
@@ -442,6 +457,7 @@ class IrWholeProgramNullFold {
 
 	/** Round `round`: folds the reads of what no function writes a value to, and simplifies the functions it folded in. */
 	static function fold(program:IrProgram, round:Int, knownGlobals:SymbolMap<Bool>, excludedObjects:Map<String, Bool>,
+			excludedFunctions:Map<String, Bool>,
 			scratch:IrPassScratch, session:Null<IrNullFoldSession>,
 			dirtyIn:Null<Array<Int>>):IrFoldStep {
 		var functions = program.functions, last = session == null ? null : session.last(round);
@@ -500,10 +516,11 @@ class IrWholeProgramNullFold {
 			}
 		}
 		var answers:Null<IrNullFoldAnswers> = null;
-		if (last != null && sameWrites && last.answers.sameDeclarations(knownGlobals, excludedObjects))
+		if (last != null && sameWrites && last.answers.sameDeclarations(knownGlobals, excludedObjects,
+			excludedFunctions))
 			answers = last.answers;
 		if (answers == null) {
-			answers = new IrNullFoldAnswers(knownGlobals, excludedObjects, facts);
+			answers = new IrNullFoldAnswers(knownGlobals, excludedObjects, facts, excludedFunctions);
 			if (last != null && last.answers.same(answers))
 				answers = last.answers;
 			else
@@ -518,7 +535,7 @@ class IrWholeProgramNullFold {
 				var next = 0;
 				for (index in changed) {
 					next = takeFolded(made, last, next, index);
-					if (answers.folds(facts[index]))
+					if (answers.folds(functions[index], facts[index]))
 						foldPlace(made, index, scratch, session);
 				}
 				takeFolded(made, last, next, functions.length);
@@ -535,7 +552,7 @@ class IrWholeProgramNullFold {
 				for (index in 0...functions.length) {
 					if (changedPos < changed.length && changed[changedPos] == index) {
 						changedPos++;
-						if (answers.folds(facts[index]))
+						if (answers.folds(functions[index], facts[index]))
 							foldPlace(made, index, scratch, session);
 						continue;
 					}
@@ -545,17 +562,17 @@ class IrWholeProgramNullFold {
 							if (last.functions[last.places[at]] == fn) {
 								made.places.push(index);
 								made.made.push(last.made[at]);
-							} else if (answers.folds(facts[index]))
+							} else if (answers.folds(functions[index], facts[index]))
 								foldPlace(made, index, scratch, session);
 						}
 					}
 				}
 			}
 			if (session != null && session.checks)
-				check(made, knownGlobals, excludedObjects, scratch);
+				check(made, knownGlobals, excludedObjects, excludedFunctions, scratch);
 		} else
 			for (index in 0...functions.length)
-				if (answers.folds(facts[index]))
+				if (answers.folds(functions[index], facts[index]))
 					foldPlace(made, index, scratch, session);
 		for (at in 0...made.places.length)
 			functions[made.places[at]] = made.made[at];
@@ -599,12 +616,13 @@ class IrWholeProgramNullFold {
 
 	/** `--check-reuse`: the round folds what one that takes nothing from last build folds, to the same functions. */
 	static function check(round:IrNullFoldRound, knownGlobals:SymbolMap<Bool>, excludedObjects:Map<String, Bool>,
+			excludedFunctions:Map<String, Bool>,
 			scratch:IrPassScratch):Void {
 		var facts = [for (fn in round.functions) collect(fn, false)],
 			fresh = new IrNullFoldRound(round.functions, facts,
-				new IrNullFoldAnswers(knownGlobals, excludedObjects, facts));
+				new IrNullFoldAnswers(knownGlobals, excludedObjects, facts, excludedFunctions));
 		for (place in 0...facts.length)
-			if (fresh.answers.folds(facts[place]))
+			if (fresh.answers.folds(round.functions[place], facts[place]))
 				foldPlace(fresh, place, scratch, null);
 		var same = fresh.places.length == round.places.length;
 		for (at in 0...fresh.places.length)

@@ -111,6 +111,63 @@ enum Shape {
 		return at > 6 ? Err(Above(at)) : Ok(at);
 }
 
+/** An interface with a method that returns a struct: its classes still keep their own enum values and results unboxed. */
+@:noGc interface Placer {
+	function place(at:Int):Vec;
+	function total(at:Int):Float;
+}
+
+/** An enum that only one of those classes uses, in its methods and in a field. */
+enum Gait {
+	Still;
+	Pace(speed:Float);
+}
+
+@:noGc final class Walker implements Placer {
+	var last:Gait = Still;
+
+	public function new() {}
+
+	public function place(at:Int):Vec
+		return Vec(at, 1.0);
+
+	function measured(at:Int):Result<Vec, Int> {
+		var sum = at;
+		for (round in 0...2)
+			sum += round;
+		return sum < 3 ? Err(sum) : Ok(Vec(sum, 1.0));
+	}
+
+	function gait(at:Int):Gait {
+		var speed:Float = at;
+		for (round in 0...2)
+			speed += round;
+		last = at % 2 == 0 ? Still : Pace(speed);
+		return last;
+	}
+
+	public function total(at:Int):Float {
+		var measure = switch measured(at) {
+			case Ok(place): place.x + place.y;
+			case Err(sum): -sum;
+		};
+		return measure + switch gait(at) {
+			case Still: 0.5;
+			case Pace(speed): speed;
+		};
+	}
+}
+
+@:noGc class Stander implements Placer {
+	public function new() {}
+
+	public function place(at:Int):Vec
+		return Vec(1.0, at);
+
+	public function total(at:Int):Float
+		return at;
+}
+
 /** Where enum values and structs are kept. */
 class Kept {
 	public static var mode:Mode = Off;
@@ -290,8 +347,17 @@ class Kept {
 	return total;
 }
 
+@:noGc function placed(placers:Array<Placer>):Float {
+	var total = 0.0;
+	for (at in 0...100) {
+		var placer = placers[at & 1];
+		total += placer.place(at >> 1).x + placer.total(at >> 1);
+	}
+	return total;
+}
+
 /** What the functions return, worked out by the compiler from before enum values and structs stayed unboxed in them. */
-final EXPECTED = [9607.0, 6921.5, 3763.0, 4877.0, 234.0, 45.0, 15150.0, 99253.0, 2612.5, 18.5];
+final EXPECTED = [9607.0, 6921.5, 3763.0, 4877.0, 234.0, 45.0, 15150.0, 99253.0, 2612.5, 18.5, 4479.5];
 
 function objects():Int64
 	return #if wasm 0 #else Collector.allocations() #end;
@@ -304,9 +370,10 @@ function main():Int {
 		all:Array<Shape> = [Dot, Dot, Dot, Dot],
 		items = [for (at in 0...10) Vec(at, 1.0)],
 		sources:Array<Source> = [Even(), Every()],
-		values = [for (_ in 0...10) 0.0],
-		counts = [for (_ in 0...10)(0:Int64)],
-		bytes = [for (_ in 0...10)(0:Int64)];
+		placers:Array<Placer> = [Walker(), Stander()],
+		values = [for (_ in 0...11) 0.0],
+		counts = [for (_ in 0...11)(0:Int64)],
+		bytes = [for (_ in 0...11)(0:Int64)];
 	for (at in 0...values.length) {
 		var before = objects(),
 			beforeBytes = allocated(),
@@ -320,7 +387,8 @@ function main():Int {
 				case 6: nexts();
 				case 7: changes(kept);
 				case 8: places();
-				default: sourced(sources);
+				case 9: sourced(sources);
+				default: placed(placers);
 			};
 		bytes[at] = allocated() - beforeBytes;
 		counts[at] = objects() - before;

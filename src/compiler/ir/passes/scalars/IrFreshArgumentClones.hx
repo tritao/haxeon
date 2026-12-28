@@ -368,13 +368,16 @@ class IrParameterReads {
  * constructors the allocation is not.
  *
  * Runs after the inliner, so a callee is seen with its helpers inlined and a caller with its constructors inlined, and only where
- * escape SRoA prunes debug bindings (not for development metadata or live patching). In a session the rewrite of a caller reads, as
+ * escape SRoA prunes debug bindings (not for development metadata or live patching, but in `@:noGc` functions: `NO_GC_STAGE`). In a session the rewrite of a caller reads, as
  * facts, what each callee it redirects reads (`SHAPE`), through the calls it passes the parameter on to, and whether escape SRoA
  * takes the allocation's class apart (`OBJECT`); a clone is derived from its callee's version, and, when it calls clones in turn,
  * the callee's shape (`IrFunctionStages.derived`).
  */
 class IrFreshArgumentClones extends IrFunctionPass {
 	public static inline final STAGE = "fresh-argument-clones";
+
+	/** The stage of a build that is not a release: the calls of `@:noGc` functions alone (`IrPostInlineCleanup.NO_GC_STAGE`). */
+	public static inline final NO_GC_STAGE = "no-gc-argument-clones";
 
 	/** The clones' names: `PREFIX + mask + ":" + callee`. */
 	public static inline final PREFIX = "$fresh-arguments:";
@@ -427,13 +430,20 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		IrParameterReads.same, IrParameterReads.write, IrParameterReads.read);
 
 	/** Pipeline stage factory (`IrPipeline.target`). */
-	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass {
+	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass
+		return make(program, context, false);
+
+	/** `NO_GC_STAGE`'s factory. */
+	public static function noGcStage(program:IrProgram, context:IrPipelineContext):IrFunctionPass
+		return make(program, context, true);
+
+	static function make(program:IrProgram, context:IrPipelineContext, noGcOnly:Bool):IrFunctionPass {
 		var objects = context.scalarObjects;
 		if (objects == null)
 			objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		var stats = Sys.getEnv("HAXEON_IR_ESCAPE_SROA_STATS");
 		return new IrFreshArgumentClones(program.objects, objects, context.passScratch, context.stageMemos,
-			stats != null && stats.length > 0 && stats != "0");
+			stats != null && stats.length > 0 && stats != "0", noGcOnly);
 	}
 
 	/** The function `name` is a clone of, or null when it is no clone. */
@@ -448,6 +458,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	final scratch:IrPassScratch;
 	final memos:Null<IrStageMemos>;
 	final statsEnabled:Bool;
+	final noGcOnly:Bool;
 	var names:Null<IrFunctionIndex> = null;
 
 	/** The objects as the stage was given them, which its facts read (`factsUnchanged`). */
@@ -483,19 +494,23 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	var redirectedFunctions = 0;
 
 	public function new(objectList:Array<IrObject>, objects:IrObjectTable, scratch:IrPassScratch,
-			memos:Null<IrStageMemos> = null, statsEnabled:Bool = false) {
+			memos:Null<IrStageMemos> = null, statsEnabled:Bool = false, noGcOnly:Bool = false) {
 		this.objectList = objectList;
 		this.objects = objects;
 		this.scratch = scratch;
 		this.memos = memos;
 		this.statsEnabled = statsEnabled;
+		this.noGcOnly = noGcOnly;
 	}
 
 	override public function rewrites():Null<Array<IrOpcode>>
 		return [IrOpcode.NewObject, IrOpcode.MakeEnum, IrOpcode.Call];
 
 	override public function hasSummary():Bool
-		return false;
+		return noGcOnly;
+
+	override public function skipsEmptySummary():Bool
+		return noGcOnly;
 
 	override public function usesParallelIndex():Bool
 		return false;
@@ -507,7 +522,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		return true;
 
 	override public function summarize(fn:IrFunction):Int
-		return 0;
+		return noGcOnly && fn.isNoGc() ? 1 : 0;
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		this.names = names;
@@ -557,6 +572,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
+		if (noGcOnly && summary == 0)
+			return fn;
 		if (!fn.mayContain(IrOpcode.Call) || (!fn.mayContain(IrOpcode.NewObject)
 			&& !fn.mayContain(IrOpcode.MakeEnum) && !fn.mayContain(IrOpcode.ConstInt)))
 			return fn;

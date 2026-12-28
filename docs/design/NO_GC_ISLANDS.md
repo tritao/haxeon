@@ -2,7 +2,8 @@
 
 Status: designed 2026-12-28. Phase 1 has landed: the `@:noGc` mark, its checker (`E1038`,
 `src/compiler/types/analysis/NoGcIslands.hx`), the marked parts of the standard library, and an arena that
-grows without the collector. So has the audit of the optimized code (section 4, `src/compiler/ir/analysis/IrNoGcAudit.hx`). A program
+grows without the collector. So has the audit of the optimized code (section 4, `src/compiler/ir/analysis/IrNoGcAudit.hx`), on
+HashLink and on both Wasm targets, with the same answer in development and for release. A program
 without a collector (section 7) is a proposal.
 
 **Problem.** An audio callback, a render or physics tick or a parser's inner loop must not allocate on the collector's heap: one
@@ -118,15 +119,24 @@ left, and the generated helpers it calls. An operation that allocates is `E1038`
 - **An island nothing reaches** is not compiled, so it is not audited. `@:keep` makes a library's test of one mean something.
 - **A result taken whole.** A call through a function value takes a struct in a box, which is the caller's: it is an error when an island makes the
   call, and none when other code does.
-- **It depends on the build.** Development and release builds are each audited, with what their own passes leave. An error may
-  appear in one alone.
+- **Development and release agree.** What a release build's last cleanups do for the whole program, a development build does for the
+  islands alone (`no-gc-argument-clones`, `no-gc-cleanup`); a program without one pays nothing for it. The other way round, a release
+  build folds no read of a field nothing writes inside an island that would fail without it: a development build cannot.
+- **Wasm is audited in its backend.** Structs become registers there only in the layer that `WasmScalarAbi` and `WasmFlattenValueFields`
+  make for the target, so `WasmNoGcAudit` reads the bodies of that layer, just before they are lowered. What it accepts was counted at 0
+  allocations on wasm32 and Wasm GC, in both modes (`tests/compiler/NoGcIslandsMain.hx`).
+- **HashLink and Wasm may differ** where one of them alone needs a box. The uniform tests found no program that Wasm rejects and
+  HashLink accepts, but nothing proves there is none: build an island for each target it is meant for.
 
 What it reports in practice:
 
 - A value of a recursive enum (`Cons(1, tail)`), and its case without a payload, which is an object the first use makes.
 - A struct local that a `defer` reads and the function assigns whole.
-- An enum used by the methods or fields of classes behind an interface that has a method returning a struct: such an enum is kept in
-  objects throughout the program.
+- A value of an enum that some code of the program converts to `Dynamic` or throws: such an enum is kept in objects throughout.
+  A class behind an interface with a method that returns a struct is no such case: its enums, in fields, methods and the interface's own
+  signatures, and its `Result<Struct, Int>` stay unboxed.
+- A struct's method with a default that returns a nullable *number* (`Null<Float>`). On Wasm only its calls on a struct in a class's field
+  are errors; one that returns a `Null<Struct>` makes no box.
 
 **Where it does not run.** The mark is still checked as in section 2, but nothing is audited:
 
@@ -135,7 +145,6 @@ What it reports in practice:
   at each such call of an island. A plain build of the same program makes none. Not boxed even there: `Null<Bool>`, `Null<Struct>`, an
   omitted default or the constant null, and a method nothing overrides called on its class.
 - `--no-inline`, a debugging switch, boxes in more places.
-- Wasm, both targets.
 
 A struct that holds another, at any depth, and a generic struct of numbers or structs (`Pair<Vec2, Int64>`, `Box<Box<Vec2>>`) cross a call that is not inlined, and come back from it, as their fields, also as `Null` of one (`tests/programs/struct-generic-nested-zero-alloc.hx` holds that at 0 objects and 0 bytes).
 
@@ -148,11 +157,9 @@ island();
 if (Collector.allocations() != before) ...
 ```
 
-The guarantee was measured on HashLink, in the VM and as native code. On Wasm the same rules are checked, and
-`tests/compiler/DispatchDefaultArgumentsMain.hx` counts no allocation there, on wasm32 and Wasm GC, for nullable numbers and structs in
-loops, calls, defaults, struct methods and interface calls, nor for generic and nested structs in calls. One shape is known to box on
-Wasm alone: a method with a default that returns a nullable *number* (`Null<Float>`), called on a struct in a class's field, one or two boxes
-for each call. One that returns a `Null<Struct>` makes none.
+The guarantee was measured on HashLink, in the VM and as native code, and on Wasm by the counters of its allocators.
+`tests/compiler/DispatchDefaultArgumentsMain.hx` too counts no allocation there, on wasm32 and Wasm GC, for nullable numbers and structs in
+loops, calls, defaults, struct methods and interface calls, nor for generic and nested structs in calls.
 
 ## 5. Cost
 

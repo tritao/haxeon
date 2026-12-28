@@ -52,6 +52,10 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 
 	public static inline final STAGE = "checked-dynamic-casts";
 
+	/** Whether `symbol` is the helper that throws when a value, its first argument, is neither null nor of a type, its second. */
+	public static function isClassCheck(symbol:String):Bool
+		return symbol == CHECK_NULLABLE;
+
 	/** With `stageMemos` (and the `builder` of its bodies), the helpers are derived in the memo of `stage`. */
 	public function new(index:IrProgramIndex, checkObjects:Bool, existingFunctions:Null<Array<IrFunction>>,
 			checkValueObjects:Bool, checkFunctionCasts:Bool, stage:String = STAGE, ?stageMemos:IrStageMemos,

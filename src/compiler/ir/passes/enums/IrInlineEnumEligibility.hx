@@ -13,7 +13,10 @@ import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrVerifier;
 import compiler.ir.analysis.IrEnumEscapeReach;
+import compiler.ir.passes.objects.IrCheckedDynamicCasts;
+import compiler.ir.passes.objects.IrClassTypeTests;
 import compiler.ir.passes.objects.IrObjectReflection;
+import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.reuse.IrStageMemos.IrStepKey;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 import compiler.semantic.SemanticSignature;
@@ -175,7 +178,7 @@ class IrInlineEnumEligibility {
 			memo = STEP.of(stageMemos),
 			given = cachedGiven != null ? cachedGiven : givenOf(program, reflectableObjects),
 			kept = memo.kept(stageMemos.database, program, program.functions, given, [],
-				fn -> uses.made(fn, fn -> IrInlineEnumUses.read(fn.encodedBody())), run);
+				fn -> uses.made(fn, fn -> IrInlineEnumUses.read(fn)), run);
 		if (kept != null) {
 			allowed = kept.allowed;
 			reasons = kept.reasons;
@@ -315,14 +318,13 @@ class IrInlineEnumEligibility {
 				var collected:Array<Null<IrInlineEnumUses>> = [];
 				collected.resize(count);
 				compiler.core.Parallel.forEachWith(count, threads, () -> new IrInlineEnumUsesScratch(),
-					(index, workerScratch) -> collected[index] = IrInlineEnumUses.read(fns[index].encodedBody(),
-					workerScratch));
+					(index, workerScratch) -> collected[index] = IrInlineEnumUses.read(fns[index], workerScratch));
 				for (item in collected)
 					if (item != null)
 						uses.push(item);
 			} else {
 				var singleScratch = new IrInlineEnumUsesScratch();
-				uses = [for (fn in fns) IrInlineEnumUses.read(fn.encodedBody(), singleScratch)];
+				uses = [for (fn in fns) IrInlineEnumUses.read(fn, singleScratch)];
 			}
 		}
 		for (record in uses)
@@ -773,7 +775,7 @@ class IrInlineEnumEligibility {
  * What one function's rows let escape or keep in value form, for the inline enum eligibility (`IrInlineEnumEligibility`), by type
  * ids of the body's table: a list of uses, each a kind, a type and a reason (`REASONS`), kept once each in the order the rows give
  * them; its type descriptors with their uses by kind; and the closures it makes, which the escape reach follows.
- * It depends on the body alone, so a session's eligibility reads it again only of a function that is not the object it was.
+ * It depends on the function alone, so a session's eligibility reads it again only of a function that is not the object it was.
  */
 class IrInlineEnumUses {
 	public static inline final ESCAPE = 0;
@@ -903,8 +905,18 @@ class IrInlineEnumUses {
 			default: false;
 		};
 
-	public static function read(body:IrBody, ?scratch:IrInlineEnumUsesScratch):IrInlineEnumUses {
-		var work = scratch ?? new IrInlineEnumUsesScratch();
+	/**
+	 * The value that is the receiver of `fn`, a typed dispatcher or an entry of one (`IrTypedDispatch`), or -1: a dispatcher takes
+	 * its receiver to Dynamic only to test its class and to hand it to that class's entry, and the entry casts it back. No other
+	 * code sees that Dynamic, so what the class holds does not escape by it. The values the call carries go by their own types.
+	 */
+	static function dispatchedReceiver(fn:IrFunction, body:IrBody):Int
+		return IrTypedDispatch.isDispatchOrEntry(fn.kind) && body.argumentCount() > 0 ? body.argument(0) : -1;
+
+	public static function read(fn:IrFunction, ?scratch:IrInlineEnumUsesScratch):IrInlineEnumUses {
+		var work = scratch ?? new IrInlineEnumUsesScratch(),
+			body = fn.encodedBody(),
+			receiver = dispatchedReceiver(fn, body);
 		work.reset();
 		var dynamicType = IrTypeIds.id(Dyn),
 			events = work.events,
@@ -994,9 +1006,9 @@ class IrInlineEnumUses {
 						descriptors.push(0);
 						descriptors.push(0);
 						descriptors.push(0);
-					case IrOpcode.ToDyn:
+					case IrOpcode.ToDyn if ((body.operand(row, 0):Int) != receiver):
 						addUse(DYNAMIC, body.valueTypeId(body.operand(row, 0)), 1);
-					case IrOpcode.SafeCast if (!foreignMethodCast(body, row)):
+					case IrOpcode.SafeCast if ((body.operand(row, 0):Int) != receiver && !foreignMethodCast(body, row)):
 						// A value cast out of Dyn came from Dynamic: its escape is a Dynamic escape, however the program reached it.
 						var input = body.valueTypeId(body.operand(row, 0));
 						events.push(CAST);
@@ -1060,8 +1072,14 @@ class IrInlineEnumUses {
 							// An exact class test (`ExactTypeTest`, an interface call's dispatch arm) is a type test too.
 							var isExactTest = opcode == IrOpcode.ExactTypeTest && body.operandCount(row) == 2
 								&& body.operand(row, 1) == input;
+							// So is one through the class ids of the program, which hands the type on to the runtime's test, and the
+							// check that comes before a cast to a class where the target's own cast has none (Wasm).
+							var isClassTest = opcode == IrOpcode.Call && inputIndex == 1
+								&& (IrClassTypeTests.isRangeTest(body.symbol(row).name)
+								|| (IrCheckedDynamicCasts.isClassCheck(body.symbol(row).name)
+								&& IrTypeIds.type(descriptors[at + 1]).match(Obj(_))));
 							var slot = opcode == IrOpcode.Phi ? 5 : callTarget == "__closure_is_of_type"
-								? 2 : (isExactTest || callTarget == "__std_is_exact_type"
+								? 2 : (isExactTest || isClassTest || callTarget == "__std_is_exact_type"
 								|| callTarget == "__std_is_of_type") ? 3 : callTarget == "__array_alloc_typed_ref"
 								? 4 : 5;
 							descriptors[at + slot]++;

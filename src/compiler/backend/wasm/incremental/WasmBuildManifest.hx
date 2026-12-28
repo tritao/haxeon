@@ -76,9 +76,12 @@ class WasmBuildManifest {
 		return raw;
 	}
 
-	/** Computes the 128-bit process-independent structural digest of every non-body input `WasmBackendSession.assemble` reads. */
-	public static function computeDigest(ir:IrProgram, options:BackendOptions,
-			sourcesKey:String):BackendUnitFingerprint {
+	/**
+	 * Computes the 128-bit process-independent structural digest of every non-body input `WasmBackendSession.assemble` reads.
+	 * `auditsNoGc` is one: a module built without the audit of its `@:noGc` functions does not stand for one that passed it.
+	 */
+	public static function computeDigest(ir:IrProgram, options:BackendOptions, sourcesKey:String,
+			auditsNoGc:Bool = false):BackendUnitFingerprint {
 		var d = new WideDigest();
 		d.string(FORMAT);
 		d.string(Std.string(options.target));
@@ -133,6 +136,7 @@ class WasmBuildManifest {
 		d.bool(options.sources != null);
 		if (options.sources != null)
 			d.string(sourcesKey);
+		d.bool(auditsNoGc);
 		d.bytes(CanonicalIrCodec.encodeTables(ir));
 		digestOptionalStringMap(d, ir.classIds.parents);
 		digestOptionalSubtrees(d, ir.classIds.subtrees);

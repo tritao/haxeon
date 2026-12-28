@@ -14,7 +14,7 @@ out=${1:?usage: capture-pages.sh OUT_DIR [PAGE...]}
 shift
 pages=("$@")
 if [[ ${#pages[@]} -eq 0 ]]; then
-	mapfile -t pages < <(grep -o 'new ExplorerPage("[^"]*"' "$module_dir/examples/ui_showcase/ExplorerCatalog.hx" | cut -d'"' -f2)
+	mapfile -t pages < <(grep -o 'ExplorerPage("[^"]*"' "$module_dir/examples/ui_showcase/ExplorerCatalog.hx" | cut -d'"' -f2)
 fi
 for tool in Xvfb xdotool import; do
 	command -v "$tool" >/dev/null || { echo "capture-pages: $tool is required" >&2; exit 1; }

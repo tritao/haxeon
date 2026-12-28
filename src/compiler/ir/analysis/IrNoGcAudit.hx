@@ -16,6 +16,7 @@ import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.inspect.IrAllocationReport;
 import compiler.ir.passes.arrays.IrValueArrayPlaceMethods;
+import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.scalars.IrScalarValuePlaces;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -32,10 +33,39 @@ private typedef NoGcAllocation = {
 }
 
 /**
+ * What a target whose last layer rewrites the program for its own calls and places does with values (`IrNoGcAudit.auditFinal`):
+ * a struct is kept in locals or returned in registers there where the program's IR still names it as an object.
+ */
+typedef NoGcTarget = {
+	/** The body a function is emitted from. */
+	final emitted:(IrFunction) -> IrFunction;
+
+	/** The struct values of a body, by id, that are kept in locals. */
+	final locals:(IrBody) -> Map<Int, Bool>;
+
+	/** Whether the call of a method through a class or interface returns its result in registers. */
+	final returnsInRegisters:(IrType, String) -> Bool;
+
+	/** Whether another function is the copy of this one its callers were given. */
+	final isCopied:(IrFunction) -> Bool;
+
+	final isReached:(IrFunction) -> Bool;
+}
+
+/** The islands that still allocate before the last cleanup: those kept to be judged, and all by name (`IrNoGcAudit.unjudged`). */
+typedef NoGcUnjudged = {
+	final kept:Array<String>;
+	final failing:Map<String, Bool>;
+}
+
+/**
  * The audit of `@:noGc` functions (docs/design/NO_GC_ISLANDS.md): after the last pass, no operation of such a function that
  * can run on a way to its end allocates on the collector's heap. The typed check (`NoGcIslands`) rejects what always allocates;
  * structs and enum values are kept out of the heap by the optimizer, and what it left in a box is found here, as an error
  * (`E1038`) at the source it came from.
+ *
+ * On HashLink it is the pipeline's last stage. A Wasm backend passes and returns structs in registers in a layer of its own, so
+ * there the audit reads the bodies that layer made, just before they are lowered (`auditFinal`, `WasmNoGcAudit`).
  *
  * It reads only functions with the mark (`IrFunction.isNoGc`), a build's few, and the generated helpers they call. In a session a
  * function's audit is a memo of the stage, as a rewrite is: it is read again when its optimized body or a fact it read changed.
@@ -64,6 +94,14 @@ class IrNoGcAudit extends IrFunctionPass {
 		"__value_array_mark"
 	];
 
+	/** What the names of the Wasm scalar ABI's copies start with, before which of its two kinds a copy is. */
+	static inline final WASM_COPY = "$wasm:";
+
+	/** What the name of a Wasm copy of a method for a struct inside another object starts with, and what its own name follows. */
+	static inline final WASM_PLACE_COPY = "$wasm-gc-place:";
+
+	static inline final WASM_PLACE_METHOD = ":method:";
+
 	static inline final CLEAN = 0;
 	static inline final ALLOCATES = 1;
 	static inline final BOXES_RESULT = 2;
@@ -77,9 +115,16 @@ class IrNoGcAudit extends IrFunctionPass {
 
 	var names:Null<IrFunctionIndex> = null;
 
-	public function new(program:IrProgram, sources:SourceAnchors) {
+	/** What the target does with values when the program is what its last layer made, else null. */
+	final target:Null<NoGcTarget>;
+
+	/** The bodies functions are emitted from, by name, as they were met (`NoGcTarget.emitted`). */
+	final emittedBodies:Map<String, IrBody> = [];
+
+	public function new(program:IrProgram, sources:SourceAnchors, ?target:NoGcTarget) {
 		this.program = program;
 		this.sources = sources;
+		this.target = target;
 		objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 	}
 
@@ -87,11 +132,11 @@ class IrNoGcAudit extends IrFunctionPass {
 		return new IrNoGcAudit(program, context.sources);
 
 	/**
-	 * Whether the build's islands are audited. HashLink's are, in the VM and as native code. A live build boxes at the calls a
-	 * reload may redirect, `--no-inline` keeps every call, and on Wasm the mark is for the rules and not for the count.
+	 * Whether the build's islands are audited. A live build boxes at the calls a reload may redirect, and `--no-inline` keeps every
+	 * call; every other build's are, in development and for release, on HashLink and on Wasm.
 	 */
 	public static function audits(program:IrProgram, context:IrPipelineContext):Bool {
-		if (context.isWasm() || context.livePatching || !context.options.inlining)
+		if (context.livePatching || !context.options.inlining)
 			return false;
 		for (fn in program.functions)
 			if (fn.isNoGc())
@@ -99,50 +144,103 @@ class IrNoGcAudit extends IrFunctionPass {
 		return false;
 	}
 
+	/** Whether the pipeline's stage audits them. On Wasm structs leave their objects after it, so the backend does (`auditFinal`). */
+	public static function auditsHere(program:IrProgram, context:IrPipelineContext):Bool
+		return !context.isWasm() && audits(program, context);
+
+	/**
+	 * Audits the islands of `program` as the last layer of a target with its own form of calls made it, just before it is lowered.
+	 * An island that nothing reaches was inlined into each of its callers: it is judged as it was written, by its last copy.
+	 */
+	public static function auditFinal(program:IrProgram, sources:SourceAnchors, target:NoGcTarget):Void {
+		var islands = [for (fn in program.functions) if (fn.isNoGc()) fn];
+		if (islands.length == 0)
+			return;
+		var audit = new IrNoGcAudit(program, sources, target), copies = deepestCopies(islands);
+		audit.names = new IrFunctionIndex(STAGE, program.functions);
+		for (fn in islands)
+			if (!target.isCopied(fn)
+				&& (target.isReached(fn) || copyDepth(fn.name) == (copies.get(originOf(fn.name)) ?? 0)))
+				audit.check(fn, audit.bodyOf(fn), audit.isPlaceObject, name -> audit.calleeOf(name, []));
+	}
+
+	/** How many times the last copy of each island was copied, by the name of the function it is a copy of. */
+	static function deepestCopies(islands:Array<IrFunction>):Map<String, Int> {
+		var copies:Map<String, Int> = [];
+		for (fn in islands) {
+			var source = originOf(fn.name), depth = copyDepth(fn.name);
+			if (depth > (copies.get(source) ?? 0))
+				copies.set(source, depth);
+		}
+		return copies;
+	}
+
+	/** The body `fn` is audited as: the one it is emitted from. */
+	function bodyOf(fn:IrFunction):IrBody {
+		var known = target;
+		if (known == null)
+			return fn.encodedBody();
+		var body = emittedBodies.get(fn.name);
+		if (body == null)
+			emittedBodies.set(fn.name, body = known.emitted(fn).encodedBody());
+		return body;
+	}
+
 	/**
 	 * The islands to keep through the prune after the inliner, though nothing may call them any more: one inlined into each of its
 	 * callers is judged as it was written, and what it leaves in a box would else go unseen in callers without the mark. Only those
 	 * with something to judge, so that the small ones of the standard library go as they always did. A function with copies in
 	 * other ABIs is judged by the last of them, a copy of a copy, which is what its callers were given.
+	 *
+	 * `failing` are all with something to judge. No fold from what the whole program never writes (`IrWholeProgramNullFold`) runs in
+	 * them: a development build makes none, and whether an island is one must not depend on the build, nor on a hook nobody sets.
 	 */
-	public static function unjudged(program:IrProgram, context:IrPipelineContext):Array<String> {
-		var kept:Array<String> = [];
+	public static function unjudged(program:IrProgram, context:IrPipelineContext):NoGcUnjudged {
+		var kept:Array<String> = [], failing:Map<String, Bool> = [];
 		if (!audits(program, context))
-			return kept;
-		var copies:Map<String, Int> = [], audit = new IrNoGcAudit(program, context.sources);
+			return {kept: kept, failing: failing};
+		var copies = deepestCopies([for (fn in program.functions) if (fn.isNoGc()) fn]),
+			audit = new IrNoGcAudit(program, context.sources);
 		audit.names = new IrFunctionIndex(STAGE, program.functions);
 		for (fn in program.functions)
-			if (fn.isNoGc()) {
-				var source = originOf(fn.name), depth = copyDepth(fn.name);
-				if (depth > (copies.get(source) ?? 0))
-					copies.set(source, depth);
+			if (fn.isNoGc()
+				&& audit.failing(fn, fn.encodedBody(), audit.isPlaceObject, name -> audit.calleeOf(name, [])) != null) {
+				failing.set(fn.name, true);
+				if (copyDepth(fn.name) == (copies.get(originOf(fn.name)) ?? 0))
+					kept.push(fn.name);
 			}
-		for (fn in program.functions)
-			if (fn.isNoGc() && copyDepth(fn.name) == (copies.get(originOf(fn.name)) ?? 0)
-				&& audit.failing(fn, fn.encodedBody(), audit.isPlaceObject, name -> audit.calleeOf(name, [])) != null)
-				kept.push(fn.name);
-		return kept;
+		return {kept: kept, failing: failing};
 	}
 
 	/** The function `name` is a copy of, or `name`: each pass that copies a function puts a prefix of its own before its name. */
 	static function originOf(name:String):String {
-		var colon = name.indexOf(":");
-		while (StringTools.startsWith(name, "$") && colon > 0) {
-			name = name.substr(colon + 1);
-			colon = name.indexOf(":");
+		while (true) {
+			var end = copyPrefix(name);
+			if (end == 0)
+				return name;
+			name = name.substr(end);
 		}
-		return name;
 	}
 
 	/** How many times the function `name` was copied. */
 	static function copyDepth(name:String):Int {
-		var depth = 0, colon = name.indexOf(":");
-		while (StringTools.startsWith(name, "$") && colon > 0) {
+		var depth = 0;
+		while (true) {
+			var end = copyPrefix(name);
+			if (end == 0)
+				return depth;
 			depth++;
-			name = name.substr(colon + 1);
-			colon = name.indexOf(":");
+			name = name.substr(end);
 		}
-		return depth;
+	}
+
+	/** The length of what a pass put before the name of the function it copied, or 0. Wasm's scalar ABI adds that name's length. */
+	static function copyPrefix(name:String):Int {
+		if (!StringTools.startsWith(name, "$"))
+			return 0;
+		var from = StringTools.startsWith(name, WASM_COPY)
+			? name.indexOf(":", name.indexOf(":", WASM_COPY.length) + 1) : name.indexOf(":");
+		return from + 1;
 	}
 
 	/**
@@ -226,7 +324,8 @@ class IrNoGcAudit extends IrFunctionPass {
 			callee:(String) -> Int):Null<NoGcAllocation> {
 		for (found in allocations(body, isPlace, callee))
 			// A copy in the scalar call ABI returns in registers: what it boxes to return, it boxes for nobody.
-			if (!found.returned || IrFunction.isScalarAbiKind(fn.kind))
+			// On Wasm it is the target's own copies that do, and what they still box is a `Null` every caller gets boxed.
+			if (!found.returned || (target == null && IrFunction.isScalarAbiKind(fn.kind)))
 				return found;
 		return null;
 	}
@@ -255,13 +354,17 @@ class IrNoGcAudit extends IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (summary == 0)
 			return fn;
-		var body = fn.encodedBody(),
-			found = failing(fn, body, name -> reader.read(FACT_PLACE, name) != 0,
-				name -> reader.read(FACT_CALLEE, name));
+		check(fn, fn.encodedBody(), name -> reader.read(FACT_PLACE, name) != 0,
+			name -> reader.read(FACT_CALLEE, name));
+		return fn;
+	}
+
+	/** Fails with the first operation of `fn`, whose body is `body`, that is an error. */
+	function check(fn:IrFunction, body:IrBody, isPlace:(String) -> Bool, callee:(String) -> Int):Void {
+		var found = failing(fn, body, isPlace, callee);
 		if (found != null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.NO_GC_ALLOCATION,
 				'"${declaredName(fn)}" is @:noGc but ${found.what}', spanOf(sources, body, found.row)));
-		return fn;
 	}
 
 	static function declaredName(fn:IrFunction):String
@@ -275,7 +378,15 @@ class IrNoGcAudit extends IrFunctionPass {
 		var method = IrValueArrayPlaceMethods.methodOf(name);
 		if (method != null)
 			return method;
-		return GeneratedNames.specializationOrigin(originOf(name));
+		var origin = name, place = name.indexOf(WASM_PLACE_COPY);
+		if (place >= 0) {
+			var method = name.lastIndexOf(WASM_PLACE_METHOD) + WASM_PLACE_METHOD.length;
+			origin = name.substr(name.indexOf(":", method) + 1);
+		}
+		// Not in `copyPrefix`, which decides what is judged: a split copy may be clean where the function it was made of is not.
+		if (StringTools.startsWith(origin, IrNullableScalarFlow.SPLIT_PREFIX))
+			origin = origin.substr(IrNullableScalarFlow.SPLIT_PREFIX.length);
+		return GeneratedNames.specializationOrigin(originOf(origin));
 	}
 
 	/** The source of `row`, or of the nearest row that has one when a pass made it. */
@@ -325,7 +436,7 @@ class IrNoGcAudit extends IrFunctionPass {
 			return CLEAN;
 		above.push(name);
 		var result = CLEAN;
-		for (found in allocations(callee.encodedBody(), isPlaceObject, called -> calleeOf(called, above)))
+		for (found in allocations(bodyOf(callee), isPlaceObject, called -> calleeOf(called, above)))
 			// The rest of what a `@:noGc` callee allocates is an error of its own.
 			if (found.returned)
 				result = result == CLEAN ? BOXES_RESULT : result;
@@ -362,7 +473,10 @@ class IrNoGcAudit extends IrFunctionPass {
 		var found:Array<NoGcAllocation> = [];
 		if (body.blockCount() == 0)
 			return found;
-		var runs = blocksThatRun(body), places:Null<IrScalarValuePlaces> = null;
+		var runs = blocksThatRun(body),
+			places:Null<IrScalarValuePlaces> = null,
+			known = target,
+			locals = known == null ? null : known.locals(body);
 		// `made` is an object however it is returned, and not the box of a value.
 		function add(row:Int, what:String, made:Bool = false):Void
 			found.push({row: row, what: what, returned: !made && isReturned(body, row)});
@@ -373,11 +487,15 @@ class IrNoGcAudit extends IrFunctionPass {
 			while (row >= 0) {
 				switch body.opcode(row) {
 					case IrOpcode.ValueInit:
-						var known = places;
-						if (known == null)
-							places = known = new IrScalarValuePlaces(body,
-								name -> isPlace(name) ? objects.get(name) : null);
-						if (!known.contains(body.output(row)))
+						var kept = locals != null && locals.exists(body.output(row));
+						if (locals == null) {
+							var fields = places;
+							if (fields == null)
+								places = fields = new IrScalarValuePlaces(body,
+									name -> isPlace(name) ? objects.get(name) : null);
+							kept = fields.contains(body.output(row));
+						}
+						if (!kept)
 							add(row,
 								'keeps a ${sourceName(IrTypeTools.valueObjectName(body.valueType(body.output(row))))} in a box'
 								+ " the optimizer could not remove: assign its fields, or pass its parts");
@@ -403,7 +521,8 @@ class IrNoGcAudit extends IrFunctionPass {
 								'calls "${sourceName(name)}", whose result is boxed at this call');
 							default:
 						}
-					case IrOpcode.MethodCall if (boxesResult(body.valueType(body.output(row)))):
+					case IrOpcode.MethodCall if (known == null
+						? boxesResult(body.valueType(body.output(row))) : boxesOnTarget(known, body, row, callee)):
 						add(row, 'calls "${body.symbol(row).name}" through its class, which boxes its result');
 					default:
 				}
@@ -413,11 +532,38 @@ class IrNoGcAudit extends IrFunctionPass {
 		return found;
 	}
 
+	/**
+	 * Whether the method call `row` gets its result in an object made for it on `target`: a struct that is not returned in
+	 * registers, or a number in a `Null`, whose type there is `Dynamic`, so that only the methods it may call tell.
+	 */
+	function boxesOnTarget(target:NoGcTarget, body:IrBody, row:Int, callee:(String) -> Int):Bool {
+		var receiver = body.valueType(body.operand(row, 0)), method = body.symbol(row).name;
+		if (target.returnsInRegisters(receiver, method))
+			return false;
+		var result = body.valueType(body.output(row));
+		if (!result.match(Dyn))
+			return boxesResult(result);
+		var index = IrProgramIndex.of(program),
+			owners:haxe.ds.ReadOnlyArray<IrObject> = switch receiver {
+				case Obj(name): index.subtypesOf(name.name());
+				case Virtual(name): index.implementorsOf(name.name());
+				default: [];
+			};
+		for (owner in owners) {
+			var implementation = index.findMethod(owner.name, method);
+			if (implementation != null && callee(implementation) == BOXES_RESULT)
+				return true;
+		}
+		return false;
+	}
+
 	/** Whether a value of `type` becomes `Dynamic` in a new object; any other is one already, or a pointer. */
 	function boxes(type:IrType):Bool
 		return switch type {
 			case I32, I64, F32, F64, Bool, EnumTag(_): true;
-			case Obj(name): isValueObject(name.name());
+			// Wasm's object of a struct is its Dynamic, and making that object was the allocation.
+			case Obj(name): target == null && isValueObject(name.name());
+			case U32, RawPtr, TypeRef: target != null;
 			default: false;
 		};
 

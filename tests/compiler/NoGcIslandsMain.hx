@@ -1,5 +1,7 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.backend.BackendTargets;
+import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.core.Diagnostic;
 
 /**
@@ -208,11 +210,155 @@ class NoGcIslandsMain {
 		audited(compiler);
 		auditedAgain();
 		marksChange();
+		uniform();
+		counted();
 		liveBoxes();
 		if (wrong.length > 0)
 			throw wrong.join("\n");
 		Sys.println("PASS: E1038 names each use in a @:noGc function that could allocate on the collector's heap");
 	}
+
+	static final TARGETS = ["hl", "wasm32", "wasm-gc"];
+
+	/** What the islands of `uniform` and `counted` share. */
+	static final SHARED = [
+		"enum List { End; Cons(value:Int, next:List); }",
+		"class Hook { public var last:Null<Box> = null; public function new() {} }",
+		"@:keep function hooks():Hook return new Hook();\n@:keep function boxes():Box return new Box();",
+		// An interface that returns a struct leaves the enum values that its classes keep to themselves unboxed.
+		"enum Pace { Rest; Walk(by:Float); }",
+		"@:noGc interface Placer { function place(at:Int):Vec; function near(at:Int):Null<Vec>; function step(at:Int):Null<Float>;"
+			+ " function total(at:Int):Float; }",
+		"@:noGc final class Slow implements Placer { var pace:Pace = Rest; public function new() {}",
+		"  public function place(at:Int):Vec return Vec(at, 1.0);",
+		"  public function near(at:Int):Null<Vec> return at % 2 == 0 ? null : Vec(at, 2.0);",
+		"  public function step(at:Int):Null<Float> return at % 2 == 0 ? null : at * 0.5;",
+		"  function measured(at:Int):Result<Vec, Int> { var sum = at; for (round in 0...2) sum += round;"
+			+ " return sum < 3 ? Err(sum) : Ok(Vec(sum, 1.0)); }",
+		"  function paced(at:Int):Pace { for (round in 0...2) pace = at % 3 == round ? Rest : Walk(at); return pace; }",
+		"  public function total(at:Int):Float return switch measured(at) { case Ok(place): place.x + place.y; case Err(code): -code; }"
+			+ " + switch paced(at) { case Rest: 0.5; case Walk(by): by; }; }",
+		"@:noGc class Fast implements Placer { public function new() {} public function place(at:Int):Vec return Vec(1.0, at);",
+		"  public function near(at:Int):Null<Vec> return Vec(3.0, at); public function step(at:Int):Null<Float> return 1.0;",
+		"  public function total(at:Int):Float return at; }",
+		// A struct with a nullable one, whose method is called on what its last call returned.
+		"@:noGc struct Hop { public var at:Null<Vec>; public var count:Int;",
+		"  public function next():Hop { var sum = count; for (round in 0...2) sum += round;"
+			+ " return Hop(sum % 2 == 0 ? null : Vec(sum, 1.0), sum); } }"
+	].join("\n");
+
+	/** Islands every build accepts, and what `counted` calls each as: a function of an index. */
+	static final UNIFORM = [
+		"@:noGc @:keep function paces(at:Int):Float return PLACERS[at & 1].total(at);",
+		"@:noGc @:keep function places(at:Int):Float { var from = PLACERS[at & 1]; return from.place(at).x + (from.near(at)?.y ?? 0.5)"
+			+ " + (from.step(at) ?? 0.25); }",
+		// Structs joined from two ways and round a loop, of what calls return.
+		"@:noGc @:keep function joined(at:Int):Float { var now = VECS[0]; if (at > 2) now = PLACERS[at & 1].place(at);"
+			+ " for (round in 0...at) { if (round == 3) continue; now = round % 2 == 0 ? now.add(VECS[1]) : PLACERS[round & 1].place(at); }"
+			+ " return now.length(); }",
+		"@:noGc @:keep function hops(at:Int):Float { var hop = Hop(null, at), total = 0.0; for (_ in 0...10) { hop = hop.next();"
+			+ " total += hop.at?.x ?? 0.25; } return total; }",
+		// What a build for release removes before it looks, a development build does too.
+		"@:noGc function unused(at:Int):Int { var list = List.End; return at; }\n@:noGc @:keep function dead(at:Int):Float return unused(at);",
+		"@:noGc function tail(list:List, at:Int):Int { var total = 0; for (round in 0...at) total += switch list { case Cons(value, _): value * round;"
+			+ " case End: round; }; return total; }\n@:noGc @:keep function lists(at:Int):Float return tail(Cons(at, End), at) + tail(Cons(at + 1, End), at);"
+	];
+
+	/**
+	 * Whether a function is an island does not depend on the build: each of these is accepted, or rejected with the same words, in
+	 * development and for release, on HashLink and on both Wasm targets.
+	 */
+	static function uniform():Void {
+		for (target in TARGETS)
+			for (development in [false, true]) {
+				var compiler = build(target, development);
+				for (declarations in UNIFORM)
+					accept(compiler, shared(declarations));
+				// `main` compiles these for release on HashLink; once more per target is enough, in one mode or the other.
+				if (development != (target == "wasm32"))
+					for (declarations in ACCEPTED)
+						accept(compiler, declarations);
+				reject(compiler, shared("@:noGc @:keep function f(at:Int):List return Cons(at, End);"),
+					'"Main.f" is @:noGc but');
+				reject(compiler,
+					shared("@:noGc @:keep function f(at:Int):List { var all = List.End; for (round in 0...at)"
+					+ " all = Cons(round, all); return all; }"),
+					"uses a case of List whose first use makes an object");
+				reject(compiler, DEFERRED,
+					'"Main.f" is @:noGc but keeps a Vec in a box the optimizer could not remove');
+				// Boxed by the method on HashLink and by its call on Wasm, which names the method and not its copy for the field.
+				reject(compiler,
+					shared("@:noGc struct Reading { public var x:Float; public function part(by:Float = 1.0):Null<Float> {"
+					+ " var sum = x; for (_ in 0...2) sum += by; return sum; } }\nclass Gauge { public var at = Reading(1.0); public function new() {} }\n"
+					+ "@:noGc @:keep function f(gauge:Gauge):Float return gauge.at.part() ?? 0.5;\n@:keep function gauges() return f(Gauge());"),
+					'"Reading.part"');
+				// Inlined into a caller without the mark, and never called.
+				reject(compiler, shared("@:noGc function f(at:Int):List return at > 1 ? Cons(at, End) : End;\n"
+					+ "@:keep function g(at:Int):Bool return f(at).match(End);"),
+					'"Main.f" is @:noGc but');
+				// A hook nobody sets in this program is still one that somebody may.
+				reject(compiler,
+					shared("@:noGc @:keep function f(hook:Hook, at:Int):Int { var total = 0; if (hook.last != null) { var all = List.End;"
+					+ " for (round in 0...at) all = Cons(round, all); total += all.match(End) ? 1 : 0; } return total; }"),
+					"uses a case of List whose first use makes an object");
+			}
+	}
+
+	/** That what the audit accepts allocates nothing on Wasm either, where the programs of tests/programs count nothing. */
+	static function counted():Void {
+		var names = [for (declarations in UNIFORM) {
+			var at = declarations.lastIndexOf("@:keep function ") + "@:keep function ".length;
+			declarations.substring(at, declarations.indexOf("(", at));
+		}],
+			// What the counter must see: a value that is made in the heap.
+			made =
+			"\n@:expose function boxed(at:Int):Int { LISTS[0] = Cons(at, End); return at; }\nfinal LISTS:Array<List> = [End];",
+			program = shared(UNIFORM.join("\n").split("@:noGc @:keep").join("@:noGc @:expose")
+			+ made);
+		for (target in TARGETS)
+			if (target != "hl")
+				for (development in [false, true]) {
+					var compiler = build(target, development);
+					compiler.backendOptions = {
+						target: target == "wasm32" ? Wasm32 : WasmGc,
+						debugNames: development,
+						developmentMetadata: development,
+						wasmMemoryStats: target == "wasm32",
+						wasmGcAllocationCount: target == "wasm-gc"
+					};
+					compiler.update("Main.hx", source(program));
+					var bytes = BackendArtifacts.wasm(compiler.compile("Main").artifact).bytes,
+						directory = Sys.getCwd() + "/out/test-tools";
+					if (!sys.FileSystem.exists(directory))
+						sys.FileSystem.createDirectory(directory);
+					var path = '$directory/no-gc-islands-$target-$development-${Std.random(0x7fffffff)}.wasm';
+					sys.io.File.saveBytes(path, bytes);
+					// The first round makes what a program makes once, as the runtime's own state.
+					var script =
+						'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;'
+						+ 'e.main();const c=e.__allocation_count||e["haxeon.memory.allocation_count"];let bad=0;'
+						+ 'for(const name of ${haxe.Json.stringify(names)}){const f=e[name]||e["Main."+name];f(0);const before=c();'
+						+ 'for(let at=0;at<50;at++)if(!Number.isFinite(f(at)))throw Error(name);const made=c()-before;'
+						+ 'if(made!==0){bad++;console.error(name+" made "+made+" objects");}}const box=e.boxed||e["Main.boxed"];box(0);const before=c();'
+						+ 'box(1);if(c()===before)throw Error("nothing is counted");process.exit(bad?1:0);';
+					var status = Sys.command("node", ["-e", script, path]);
+					sys.FileSystem.deleteFile(path);
+					if (status != 0)
+						wrong.push('allocates on $target, development $development');
+				}
+	}
+
+	static function build(target:String, development:Bool):Compiler {
+		var compiler = new Compiler("stdlib");
+		compiler.configure('no-gc-islands-$target-$development', "no-gc-islands", BackendTargets.defines(target));
+		compiler.developmentMetadata = development;
+		return compiler;
+	}
+
+	static function shared(declarations:String):String
+		return SHARED
+			+ "\nfinal PLACERS:Array<Placer> = [Slow(), Fast()];\nfinal VECS = [Vec(1.0, 2.0), Vec(0.5, 0.25)];\n"
+			+ declarations;
 
 	/** What only the audit of the optimized code can tell (`IrNoGcAudit`): an error at the source of what stayed in the heap. */
 	static function audited(compiler:Compiler):Void {

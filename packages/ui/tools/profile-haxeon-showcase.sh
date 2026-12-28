@@ -64,9 +64,10 @@ result_dir=$(mktemp -d "$output_root/${stamp}-XXXXXX")
 profile_path="$result_dir/showcase.hlpc"
 profile_report="$result_dir/profile-report.txt"
 
-# The app's wasm32 program as `haxeon build` compiles it: the compile alone, with no build cache to start from, so each run
-# does the whole compile.
-compile_arguments=(build --project "$app_dir" --target wasm32 --compiler-only --build-cache=off --base-cache=off)
+# The app's wasm32 program as `haxeon build` compiles it: the compile alone, with no build or unit cache to start from, so
+# each run does the whole compile.
+compile_arguments=(build --project "$app_dir" --target wasm32 --compiler-only --build-cache=off)
+export HAXEON_UNIT_CACHE=off
 
 # Timed runs compile in a child of the build (no resident worker), so the peak RSS is the compiler's.
 for index in $(seq 1 "$runs"); do

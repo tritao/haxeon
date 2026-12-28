@@ -4,7 +4,6 @@ set -euo pipefail
 module_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 haxeon_dir=${HAXEON_DIR:-"$(cd "$module_dir/../.." && pwd)"}
 repo_dir=${NATIVEKIT_DIR:-"$haxeon_dir/vendor/nativekit"}
-editor_dir=${HAXEON_EDITOR_DIR:-"$haxeon_dir/packages/editor"}
 output="$module_dir/bindings/nativekit-ui.hxi"
 destination=$output
 

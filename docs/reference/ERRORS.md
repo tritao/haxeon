@@ -381,7 +381,7 @@ A function declared `@:noGc`, itself or by its type, may not allocate on the col
 - **"may change its receiver, on a nullable struct"**: copy it to a local of the struct's own type, and call the method on that. **"takes or
   returns Null<Vec> on an array's element"**: copy the element to a local first.
 - **"keeps a Vec in a box the optimizer could not remove"**, **"keeps a List in an object the optimizer could not remove"**: found in the
-  optimized code, so it may appear in a release build alone or a development build alone. Structs and small enum values, `Ok(x)` included,
+  optimized code, alike in development and release builds, though HashLink and Wasm may differ; `check` does not find it. Structs and small enum values, `Ok(x)` included,
   normally need no box; a recursive enum, or a struct assigned whole while a `defer` reads it, does. Assign the struct's fields, or pass its parts.
 - **"calls "f", whose result is boxed at this call"**: the call takes a struct whole, as one through a function value does. Call `f` directly.
 - **"calls "f", which is not @:noGc"**: mark `f` too, if it holds to the rules.

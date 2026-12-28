@@ -103,6 +103,10 @@ class WasmBackendSession implements BackendSession {
 			+ "|src=" + (opts.sources != null ? context.sourcesKey() : "");
 	}
 
+	/** Whether the build's `@:noGc` functions are audited, as `IrNoGcAudit.audits` says of the pipeline's. */
+	static function auditsNoGc(context:CompilationContext):Bool
+		return !context.livePatching && context.options.inlining;
+
 	public function assemble(context:CompilationContext, ir:IrProgram, regenerated:Array<String>,
 			token:Null<CancellationToken>):BackendAssemblyResult {
 		var allocationAtStart = AllocationMeter.sample();
@@ -112,7 +116,7 @@ class WasmBackendSession implements BackendSession {
 		var opts = options(context);
 		var session = context.session, manifestStore = session == null ? null : session.storedWasmManifest;
 		var manifestDigest = manifestStore != null ? WasmBuildManifest.computeDigest(ir, opts,
-			opts.sources != null ? context.sourcesKey() : "") : null;
+			opts.sources != null ? context.sourcesKey() : "", auditsNoGc(context)) : null;
 		var previousManifest = manifestStore != null ? manifestStore.current() : null;
 		var manifestHit = (previousManifest != null && manifestDigest != null
 			&& previousManifest.matches(manifestDigest, ir.functions)) ? previousManifest : null;
@@ -152,7 +156,8 @@ class WasmBackendSession implements BackendSession {
 			};
 		}
 		var compiled = new WasmBackend().compileWithCache(ir, opts,
-			session == null ? null : session.storedWasmUnits),
+			session == null ? null : session.storedWasmUnits,
+			auditsNoGc(context) ? context.sourceAnchors() : null),
 			bytes = compiled.artifact.bytes;
 		if (manifestHit != null && context.options.checkReuse) {
 			var cachedBytes = manifestHit.bytes();

@@ -7,6 +7,7 @@ import compiler.backend.Backend;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.Backend.BackendResult;
 import compiler.core.InternalError;
+import compiler.core.SourceAnchor.SourceAnchors;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrFunction;
@@ -96,10 +97,13 @@ class WasmBackend implements Backend {
 		return compileInternal(program, options, null, null).artifact;
 	}
 
-	/** Compiles `program` with an optional persisted per-function `unitCache`, returning the compilation and reuse count. */
+	/**
+	 * Compiles `program` with an optional persisted per-function `unitCache`, returning the compilation and reuse count. With
+	 * `audited`, the build's sources, a `@:noGc` function that allocates is an error (`WasmNoGcAudit`).
+	 */
 	public function compileWithCache(program:IrProgram, options:BackendOptions,
-			unitCache:Null<compiler.query.StoredBackendUnits>):WasmCompilation {
-		return compileInternal(program, options, null, unitCache);
+			unitCache:Null<compiler.query.StoredBackendUnits>, ?audited:SourceAnchors):WasmCompilation {
+		return compileInternal(program, options, null, unitCache, audited);
 	}
 
 	/** Compile the initial live module and retain its actual target-level type identities. */
@@ -165,7 +169,8 @@ class WasmBackend implements Backend {
 		};
 
 	function compileInternal(program:IrProgram, options:BackendOptions,
-			patchChanged:Null<Array<String>>, ?unitCache:compiler.query.StoredBackendUnits):WasmCompilation {
+			patchChanged:Null<Array<String>>, ?unitCache:compiler.query.StoredBackendUnits,
+			?audited:SourceAnchors):WasmCompilation {
 		// Wasm currently uses dynamic boxes for all nullables; inline struct optionals must run before this erasure.
 		// Profiler probes record nothing on wasm yet.
 		var target = WasmTarget.forBackend(options.target, options.debugNames),
@@ -179,10 +184,11 @@ class WasmBackend implements Backend {
 		if (scalarAccessors != null) program = scalarAccessors.program;
 		program = erased.run(program, passes);
 		if (scalarAccessors != null)
-			return WasmGcModuleBuilder.compile(new WasmGcTargetIr(program, options), options, patchChanged,
+			return WasmGcModuleBuilder.compile(new WasmGcTargetIr(program, options, audited), options, patchChanged,
 				scalarAccessors.accesses, unitCache);
 		if (target.referenceModel == Linear32)
-			return WasmLinearModuleBuilder.compile(new WasmLinearTargetIr(program, options), options, patchChanged,
+			return WasmLinearModuleBuilder.compile(new WasmLinearTargetIr(program, options, audited), options,
+				patchChanged,
 				target, unitCache);
 		throw new InternalError("Wasm backend target " + Std.string(options.target) + " is not implemented yet");
 	}

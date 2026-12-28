@@ -1,11 +1,13 @@
 package compiler.backend.wasm.gc;
 
 import compiler.backend.Backend.BackendOptions;
+import compiler.backend.wasm.WasmNoGcAudit;
 import compiler.backend.wasm.WasmValueLayout;
 import compiler.backend.wasm.lower.WasmFlattenValueFields;
 import compiler.backend.wasm.lower.WasmScalarClosureEscapes;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.backend.wasm.runtime.WasmValueLaneRuntime;
+import compiler.core.SourceAnchor.SourceAnchors;
 import compiler.ir.Ir.IrEnum;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
@@ -46,7 +48,8 @@ class WasmGcTargetIr {
 	public final usedNatives:Map<String, Bool>;
 	public final usedCNatives:compiler.core.Symbol.SymbolMap<Bool>;
 
-	public function new(source:IrProgram, options:BackendOptions) {
+	/** `audited` are the sources the build's `@:noGc` functions are audited against (`WasmNoGcAudit`); null for no audit. */
+	public function new(source:IrProgram, options:BackendOptions, ?audited:SourceAnchors) {
 		this.source = source;
 		var program = source,
 			boundaryExports = WasmModuleSupport.exportedFunctions(program,
@@ -96,15 +99,19 @@ class WasmGcTargetIr {
 		var layout = new WasmValueLayout(program), scratch = new compiler.ir.IrPassScratch();
 		var scalarObjects = IrObjectTable.of([for (object in program.objects)
 			object.name => compiler.ir.Ir.IrObjectTools.withFields(object, layout.fields(object.fields))]);
+		function emitted(fn:IrFunction):IrFunction {
+			var signature = abi.signatures.get(fn.symbol.symbolId());
+			return signature != null
+				&& signature.throwsReceiver ? fn : IrScalarReplacement.rewriteBody(fn, scalarObjects, scratch, true);
+		}
 		bodies = [for (fn in program.functions) {
 			if (!reachable.exists(fn.symbol.symbolId()) || (fn.name == "__entry" && preferredEntry != "__entry"))
 				null;
-			else {
-				var signature = abi.signatures.get(fn.symbol.symbolId());
-				signature != null && signature.throwsReceiver ? fn : IrScalarReplacement.rewriteBody(fn, scalarObjects,
-					scratch, true);
-			}
+			else
+				emitted(fn);
 		}];
+		if (audited != null)
+			WasmNoGcAudit.run(program, abi, scalarObjects, reachable, emitted, audited);
 		this.program = program;
 		this.preferredEntry = preferredEntry;
 		this.reachable = reachable;

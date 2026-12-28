@@ -86,7 +86,7 @@ scripts/haxeon test --project packages/platform
 Compiler invocations using the HXI interface should load the matching
 projection manifest with `--ffi-projection`.
 
-The test first runs `../haxeon/packages/platform/tools/audit-haxeon-abi.sh`, which imports the same public
+`packages/platform-core/tools/audit-haxeon-abi.sh` imports the same public
 header for Linux x86-64, Windows x86-64, and both macOS 64-bit architectures.
 It fails if declarations, constants, calling conventions, or structure layouts
 drift, or if the public ABI uses target-dependent C scalar types.
@@ -95,11 +95,11 @@ Regenerate the canonical interface after changing public headers, or
 verify that it is current without rewriting it:
 
 ```sh
-../haxeon/packages/platform/tools/update-haxeon-hxi.sh
-../haxeon/packages/platform/tools/update-haxeon-hxi.sh --check
+packages/platform-core/tools/update-haxeon-hxi.sh
+packages/platform-core/tools/update-haxeon-hxi.sh --check
 ```
 
-It expects the Haxeon checkout at `../haxeon` by default. Override that
+It reads the headers of `vendor/nativekit` by default. Override that
 with `NATIVEKIT_DIR=/path/to/nativekit`. The canonical file is written only
 after Linux, Windows, and both macOS 64-bit models compare successfully. Wine
 continues to validate the same C ABI independently through `tools/test-wine.sh`.
