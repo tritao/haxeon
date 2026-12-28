@@ -173,7 +173,9 @@ A generic owner whose instance fields or annotated method signatures hold a para
 (`iterator():Iterator<T>`, `get():{value:T}`, a field `{key:T}`) is specialized for that parameter too. A structure is a
 class per field set, so the record a shared body makes (`{value:Dynamic}`) is not the one a caller at `T = String` reads
 (`{value:String}`), and no cast turns one into the other. The rule goes once a structure is a view of its record
-([STRUCTURE_VALUES.md](../design/STRUCTURE_VALUES.md)). A member whose type is inferred from its body is not looked at.
+([STRUCTURE_VALUES.md](../design/STRUCTURE_VALUES.md)). A function or method that writes no result type
+may give its caller such a type, or a nullable or enum of one, which is not known before its body is typed: it counts as one that does
+(`AstFunctions.infersResult`), `async` or not.
 
 Concrete non-recursive enum descriptors retain every constructor's resolved payload types before erasure, including
 constructors such as `Code(Int)` or `Empty` which do not mention the type parameter. IR completion requires those

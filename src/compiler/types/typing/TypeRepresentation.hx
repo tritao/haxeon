@@ -1587,8 +1587,8 @@ class TypeRepresentation {
 			if (!compiler.types.analysis.GenericOwnerMembers.method(owner, method)) continue;
 			walk.methods.push(owner.name + "." + method.name);
 			for (argument in method.arguments) if (enumContainsParameter(argument.type, parameter, walk)) found = true;
-			// A future holds an outcome, which is an enum.
-			if (compiler.syntax.AstFunctions.infersFuture(method)
+			// An unwritten result may be an enum, or hold one as a future does its outcome.
+			if (compiler.syntax.AstFunctions.infersResult(method)
 				|| enumContainsParameter(method.result, parameter, walk))
 				found = true;
 			if (!found && new ParameterEnumUsage(this, parameter, walk).uses(method)) found = true;

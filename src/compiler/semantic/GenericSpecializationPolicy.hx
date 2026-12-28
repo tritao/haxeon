@@ -192,9 +192,9 @@ class GenericSpecializationPolicy {
 			default: {representation: RuntimeShapes.representative(semantic), policy: "shape"};
 		};
 
-	/** Whether the result type of `fn` holds `parameter`, or may (`AstFunctions.infersFuture`). */
+	/** Whether the result type of `fn` holds `parameter`, or may (`AstFunctions.infersResult`). */
 	static function resultContainsNested(fn:AstFunction, parameter:String):Bool
-		return AstFunctions.infersFuture(fn) || containsNested(fn.result, parameter, false);
+		return AstFunctions.infersResult(fn) || containsNested(fn.result, parameter, false);
 
 	static function containsNested(type:AstType, parameter:String, nested:Bool):Bool
 		return switch type {
