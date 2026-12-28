@@ -56,7 +56,8 @@ class WorkspaceCheckMain {
 				throw 'workspace check wrote a module of $name';
 		absent(expect(["--only", "gamma"], 0, ["1 projects", "pass  gamma", "1 passed, 0 failed"]), ["alpha"]);
 		absent(expect(["-v", "minimal"], 0, ["pass  alpha", "2 passed"]), ["compile-project", "Slowest"]);
-		var quiet = expect(["--verbosity=quiet"], 0, []);
+		// On a machine short of memory a check says that it waits for the other compiles, however quiet it is.
+		var quiet = ~/^Waiting for memory: [^\n]*\n/gm.replace(expect(["--verbosity=quiet"], 0, []), "");
 		if (quiet != "")
 			throw 'Expected no output of a quiet check that passes, got:\n$quiet';
 	}
