@@ -3093,16 +3093,16 @@ class Parser {
 				valueName = textOf(valueToken);
 				valueSpan = spanOf(valueToken);
 			}
-			consume(TokenKind.In);
-			var rangeStart = parseOr();
+			var inSpan = spanOf(consume(TokenKind.In)), rangeStart = parseOr();
 			if (match(TokenKind.DotDotEquals)) {
+				var opSpan = spanOf(previous());
 				if (valueName != null)
 					fail(previous(), "Inclusive range '..=' cannot be used with key => value iteration");
 				var rangeEnd = parseOr();
 				consume(TokenKind.RightParen);
 				var sCount = body(), sStart = lastSliceStart;
-				return emitInclusiveForLoop(name, spanOf(keyToken), rangeStart, rangeEnd, sStart, sCount,
-					start.merge(statementEndCol(sStart, sCount)));
+				return emitInclusiveForLoop(name, spanOf(keyToken), inSpan, opSpan, rangeStart, rangeEnd,
+					sStart, sCount, start.merge(statementEndCol(sStart, sCount)));
 			}
 			var iterable = parseExprFromOr(rangeStart);
 			consume(TokenKind.RightParen);
@@ -3127,17 +3127,18 @@ class Parser {
 	 *     }
 	 * }
 	 * ```
+	 * `__cur` is declared at `in` (`inSpan`) and `__end` at `..=` (`opSpan`), as a bound may start with a declaration of its own.
 	 */
-	function emitInclusiveForLoop(name:String, nameSpan:SourceSpan, rangeStart:AstExprId, rangeEnd:AstExprId,
-			bodyStart:Int, bodyCount:Int, span:SourceSpan):AstStmtId {
+	function emitInclusiveForLoop(name:String, nameSpan:SourceSpan, inSpan:SourceSpan, opSpan:SourceSpan,
+			rangeStart:AstExprId, rangeEnd:AstExprId, bodyStart:Int, bodyCount:Int, span:SourceSpan):AstStmtId {
 		var b = activeBuilder;
 		var startSpan = b.exprSpanAt(rangeStart),
 			endSpan = b.exprSpanAt(rangeEnd),
 			curName = temporaryName("range-cur"),
 			endName = temporaryName("range-end"),
 			doneName = temporaryName("range-done");
-		var curDecl = b.emitVarDeclaration(curName, AstType.IntType, rangeStart, startSpan, startSpan),
-			endDecl = b.emitVarDeclaration(endName, AstType.IntType, rangeEnd, endSpan, endSpan),
+		var curDecl = b.emitVarDeclaration(curName, AstType.IntType, rangeStart, startSpan, inSpan),
+			endDecl = b.emitVarDeclaration(endName, AstType.IntType, rangeEnd, endSpan, opSpan),
 			doneInit = b.emitBinary(KGreater, b.emitVariable(curName, startSpan), b.emitVariable(endName, endSpan),
 				startSpan.merge(endSpan)),
 			doneDecl = b.emitVarDeclaration(doneName, AstType.BoolType, doneInit, span, span);
@@ -3720,12 +3721,15 @@ class Parser {
 				b.exprSpanAt(expression).merge(endSpan));
 		}
 		if (match(TokenKind.NullCoalesce)) {
-			var fallback = parseNullCoalesce(),
+			// Declared at its operator: the operand's own first declaration (another `??`'s temporary, a lambda's parameter) may be
+			// where the operand starts.
+			var opSpan = spanOf(previous()),
+				fallback = parseNullCoalesce(),
 				exprSpan = b.exprSpanAt(expression),
 				span = exprSpan.merge(b.exprSpanAt(fallback)),
 				localName = temporaryName("null-coalesce"),
 				local = b.emitVariable(localName, exprSpan),
-				decl = b.emitVarDeclaration(localName, null, expression, exprSpan, exprSpan),
+				decl = b.emitVarDeclaration(localName, null, expression, exprSpan, opSpan),
 				stmtStart = b.pushPool1(decl),
 				cond = b.emitBinary(KEqual, local, b.emitNullLiteral(exprSpan), exprSpan),
 				res = b.emitConditional(cond, fallback, local, span);

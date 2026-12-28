@@ -13,9 +13,11 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.host.EmbeddedUiHost;
 import haxeon.ui.host.UiApplication;
+import haxeon.ui.host.UiHost.HostedUiApp;
 import haxeon.ui.host.UiHostContext;
 import haxeon.ui.host.UiHostError;
 import haxeon.ui.host.UiHostError.UiHostStage;
+import haxeon.ui.host.UiHostOptions;
 import haxeon.ui.style.Density;
 import haxeon.ui.widgets.controls.Button;
 import nativekit.ffi.NativeKitTypes;
@@ -242,5 +244,36 @@ private class EmbeddedApp implements UiApplication {
 	try pollHost.frame(PlatformClock.now()) catch (error:UiHostError) pollStage = error.stage;
 	Expect.that(pollStage == UiHostStage.Frame && !pollHost.isActive() && pollApp != null && pollApp.disposed == 1,
 		"an onPoll exception fails the host with UiHostStage.Frame and disposes the application");
+}
+
+/**
+ * The desktop host owns the surface it draws to: it disposes of it once the application and its renderer are gone, before the
+ * window, which the runtime disposes of. The application is started without showing the window.
+ */
+@:access(haxeon.ui.host.HostedUiApp)
+@:test function desktopHostDisposesItsSurface():Void {
+	scoped var runtime = Runtime.start();
+	var options = new UiHostOptions {title = "Desktop UI host", width = 320, height = 192};
+	var app:Null<EmbeddedApp> = null;
+	var host = new HostedUiApp(runtime, options, created -> {
+		var made = new EmbeddedApp(created);
+		app = made;
+		return made;
+	});
+	var surface = host.surface, window = host.context.platformWindow;
+	var surfaceAlive = false;
+	host.ui.onDisposed = () -> surfaceAlive = !surface.isDisposed();
+	host.ui.start(_ -> host.create(host.context), true);
+	Expect.that(host.ui.error == null && host.ui.frameRenderer() != null, "the application starts on the surface");
+	Expect.that(!surface.isDisposed(), "the surface lives while the host does");
+	host.dispose();
+	Expect.that(app != null && app.disposed == 1 && surfaceAlive,
+		"the application and its renderer are disposed of before the surface");
+	Expect.equal(host.ui.cleanupErrors.length, 0);
+	Expect.that(surface.isDisposed() && !window.isDisposed(), "the host disposes of its surface and leaves the window");
+	host.dispose();
+	Expect.that(app != null && app.disposed == 1, "disposing of the host again does nothing");
+	window.dispose();
+	Expect.that(window.isDisposed(), "the window has no surface left to dispose of");
 }
 #end

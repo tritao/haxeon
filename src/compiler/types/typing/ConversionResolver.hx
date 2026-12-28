@@ -176,9 +176,9 @@ class ConversionResolver {
 				ValueCopy.bindId(session, b, b.emitCastId(valueId, expected, span, checked), expected);
 			case IterationAdapter:
 				iterationAdapterId(b, valueId, expected);
-			case NullableEnumToInterface(element, interfaceType):
-				var id =
-					new TypedLocal('$' + 'enum-interface-value:${session.currentContext.enumInterfaceTemporary++}');
+			case NullableToInterface(element, interfaceType):
+				var id = new TypedLocal('$'
+					+ 'nullable-interface-value:${session.currentContext.nullableInterfaceTemporary++}');
 				var stmtMark = b.markStmts();
 				b.pushStmt(b.emitVarId(id, valueId, span));
 				var stmtStart = b.commitStmts(stmtMark);
@@ -320,17 +320,18 @@ class ConversionResolver {
 			return IterationAdapter;
 		}
 		switch actual {
-			// An optional enum needs an adapter only when present.
-			case TNullable(TInstance(NominalKind.Enum, enumName, enumArguments)):
-				var element:CompilerType = CompilerTypes.instance(NominalKind.Enum, enumName, enumArguments);
+			// An optional enum needs its adapter, and an optional struct its box, only when present.
+			case TNullable(element):
 				var interfaceType = switch expected {
 					case TInstance(NominalKind.Interface, _, _): expected;
-					case TNullable(TInstance(NominalKind.Interface, interfaceName, interfaceArguments)):
-						CompilerTypes.instance(NominalKind.Interface, interfaceName, interfaceArguments);
+					case TNullable(inner = TInstance(NominalKind.Interface, _, _)): inner;
 					default: null;
 				};
-				if (interfaceType != null && session.relations.satisfiesConstraint(element, interfaceType))
-					return NullableEnumToInterface(element, interfaceType);
+				if (interfaceType != null && isReifiedAs(element, interfaceType))
+					return NullableToInterface(element, interfaceType);
+			default:
+		}
+		switch actual {
 			// A Null<UInt32> boxes as null or a UInt32 box, as a UInt32 does (IR generation makes the box): its Nullable(Int) holds
 			// the bits, which a box of Int would read signed.
 			case TNullable(TNativeScalar("u32")) if (TypeRelations.equals(expected, TDynamic)):
@@ -387,6 +388,14 @@ class ConversionResolver {
 					span));
 		};
 	}
+
+	/** Whether an `element`, which is no reference to an object, is made one to be an `interfaceType`: an enum's adapter, a struct's box. */
+	function isReifiedAs(element:CompilerType, interfaceType:CompilerType):Bool
+		return switch element {
+			case TInstance(NominalKind.Enum, _, _): session.relations.satisfiesConstraint(element, interfaceType);
+			default: session.relations.isValueClass(element)
+				&& session.relations.conversion(element, interfaceType).match(ToInterface(_));
+		};
 
 	/** Whether `actual` and `expected` are instantiations of generic enums, which `enumSpecializationConversion` may rebuild. */
 	static function isEnumInstantiationPair(actual:CompilerType, expected:CompilerType):Bool
@@ -1277,8 +1286,8 @@ private enum ConversionStep {
 	/** A value that iterates, as an iteration structure of closures over it. */
 	IterationAdapter;
 
-	/** An optional enum as an interface its `element` satisfies: adapted when present, null otherwise. */
-	NullableEnumToInterface(element:CompilerType, interfaceType:CompilerType);
+	/** An optional enum or struct as an interface its `element` satisfies: adapted or boxed when present, null otherwise. */
+	NullableToInterface(element:CompilerType, interfaceType:CompilerType);
 
 	/** A Null<UInt32> boxed as null or a UInt32 box. */
 	NullableUInt32ToDynamic;

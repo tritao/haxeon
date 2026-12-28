@@ -287,6 +287,9 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			case IrOpcode.SafeCast:
 				switch [body.valueType(body.output(row)), body.valueType(body.operand(row, 0))] {
 					case [Virtual(nameSym), Dyn] if (reader.read(INTERFACE, nameSym.name()) == 1): INTERFACE_CAST;
+					// An optional struct is null or the struct itself, which is boxed as one held as a Dynamic is.
+					case [Virtual(nameSym), Nullable(element)] if (objectKind(element, reader) != 0
+						&& reader.read(INTERFACE, nameSym.name()) == 1): INTERFACE_CAST;
 					case [out = Obj(_), Virtual(_) | Dyn] if (objectKind(out, reader) == 2): UNBOXED_CAST;
 					default: KEEP;
 				}
@@ -346,6 +349,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 				body.setOperand(row, 0, box);
 			case INTERFACE_CAST:
 				var out = body.valueType(body.output(row));
+				eraseOperand(body, block, row);
 				reader.request(CAST, out);
 				switch out {
 					case Virtual(nameSym): var name = nameSym.name();
@@ -353,20 +357,24 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 					default:
 				}
 			case UNBOXED_CAST:
-				var out = body.valueType(body.output(row)), input = body.operand(row, 0);
-				switch body.valueType(input) {
-					case Dyn:
-					default:
-						var erased = body.newValue("$interface-erased", body.typeId(Dyn));
-						body.beginRow();
-						body.pushOperand(input);
-						body.linkBefore(block, row, body.endRow(IrOpcode.ToDyn, erased, 0, body.position(row)));
-						body.setOperand(row, 0, erased);
-				}
+				var out = body.valueType(body.output(row));
+				eraseOperand(body, block, row);
 				reader.request(UNBOX, out);
 				body.setOperation(row, IrOpcode.Call, IrSymbol.of(UNBOX_PREFIX + valueName(out)).id);
 			default:
 		}
+
+	/** Makes the operand of the cast `row` a Dynamic, as the helper it becomes a call of takes it. */
+	static function eraseOperand(body:IrBody, block:Int, row:Int):Void {
+		var input = body.operand(row, 0);
+		if (body.valueType(input).match(Dyn))
+			return;
+		var erased = body.newValue("$interface-erased", body.typeId(Dyn));
+		body.beginRow();
+		body.pushOperand(input);
+		body.linkBefore(block, row, body.endRow(IrOpcode.ToDyn, erased, 0, body.position(row)));
+		body.setOperand(row, 0, erased);
+	}
 
 	static inline final CAST_PREFIX = "$value-interface-cast:";
 

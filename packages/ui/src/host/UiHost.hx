@@ -446,6 +446,8 @@ internal class HostedUiApp implements App implements std.Disposable {
 	public function dispose():Void {
 		if (disposed) return;
 		disposed = true;
+		// Last, after the renderer and the input that use it; the runtime then disposes of the window.
+		defer surface.dispose();
 		defer fonts.dispose();
 		defer if (ui != null) {
 			var hadError = ui.error != null;

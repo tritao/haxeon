@@ -1003,3 +1003,5 @@ switch-type-tests	42
 string-split-once	42
 generic-inferred-results	42
 super-in-closures	42
+nullable-struct-interface	42
+nested-null-coalesce	42

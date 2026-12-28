@@ -149,7 +149,7 @@ class TypingContext {
 	/** Numbers the temporaries the body makes; its lambdas share it with it, as they share its resolution. */
 	public var temporaries = new compiler.syntax.Ast.TemporaryNumbers(compiler.syntax.Ast.TemporaryNumbers.TYPER);
 
-	public var enumInterfaceTemporary:Int = 0;
+	public var nullableInterfaceTemporary:Int = 0;
 	public var nullableAbstractTemporary:Int = 0;
 	public var nullableDefaultTemporary:Int = 0;
 	public var arrayTakeTemporary:Int = 0;
@@ -280,7 +280,7 @@ class TypingContext {
 		resultLocalTypes = typed.resultLocalTypes;
 		scopedBindings = typed.scopedBindings;
 		this.temporaries = temporaries;
-		enumInterfaceTemporary = typed.enumInterfaceTemporary;
+		nullableInterfaceTemporary = typed.nullableInterfaceTemporary;
 		nullableAbstractTemporary = typed.nullableAbstractTemporary;
 		nullableDefaultTemporary = typed.nullableDefaultTemporary;
 		arrayTakeTemporary = typed.arrayTakeTemporary;
