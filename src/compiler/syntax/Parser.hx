@@ -14,6 +14,7 @@ import compiler.syntax.AstBody.AstStmtKind;
 import compiler.syntax.Ast.AstTypeConstraint;
 import compiler.syntax.Ast.AstVisibility;
 import compiler.core.Diagnostic;
+import compiler.core.HxonEmbed;
 import compiler.core.InternalError;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstReference;
@@ -4447,6 +4448,9 @@ class Parser {
 			var referenceSpan = new SourceSpan(fileOf(nameToken), startOf(nameToken), endOf(end)),
 				reference = AstReference.of(name.indexOf(".") < 0);
 			var expression:AstExprId;
+			if (name == "Embed.hxon" && embedded != null
+				&& (check(TokenKind.LeftParen) || (check(TokenKind.Less) && typeArgumentsAhead())))
+				return parsePostfix(parseEmbeddedHxon(referenceSpan));
 			if (match(TokenKind.LeftParen)) {
 				if (name == "Embed.text" && embedded != null)
 					return parsePostfix(parseEmbeddedText(referenceSpan));
@@ -5295,8 +5299,37 @@ class Parser {
 	}
 
 	function parseEmbeddedText(start:SourceSpan):AstExprId {
-		var b = activeBuilder;
-		var message = "Embed.text requires one literal path";
+		var b = activeBuilder, argument = parseEmbeddedPath("Embed.text", start);
+		return b.emitStringLiteral(embeddedReader().read(argument.path, argument.span), argument.span);
+	}
+
+	/**
+	 * `Embed.hxon("path")` or `Embed.hxon<T>("path")`, from what follows the name: a call of `HxonEmbed.CALL` on the documents
+	 * read, which the typer lowers to the constant they write once it knows the type (`HxonTyper`). The call holds their text, so
+	 * what is typed from it changes with them.
+	 */
+	function parseEmbeddedHxon(start:SourceSpan):AstExprId {
+		var b = activeBuilder,
+			typeArguments = check(TokenKind.Less) ? parseTypeArguments() : null;
+		consume(TokenKind.LeftParen);
+		var argument = parseEmbeddedPath("Embed.hxon", start),
+			span = argument.span,
+			reader = embeddedReader(),
+			document = HxonEmbed.load(argument.path, span,
+				(name, at) -> reader.read(name, at, "Embed.hxon", span.file)),
+			mark = exprStack.length;
+		for (file in document.files) {
+			exprStack.push(b.emitStringLiteral(file.name, span));
+			exprStack.push(b.emitStringLiteral(file.text, span));
+		}
+		var count = exprStack.length - mark,
+			call = b.emitCall(HxonEmbed.CALL, b.pushPoolExprs(exprStack, mark), count, span, AstReference.of(false));
+		return typeArguments == null ? call : b.emitGenericCall(call, typeArguments, span);
+	}
+
+	/** The one literal path of an `Embed` call, from after its "(", and the span of the whole call. */
+	function parseEmbeddedPath(caller:String, start:SourceSpan):{path:String, span:SourceSpan} {
+		var b = activeBuilder, message = '$caller requires one literal path';
 		if (!match(TokenKind.StringLiteral))
 			throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, start));
 		var argument = parseStringExpressionCol(previous());
@@ -5304,12 +5337,16 @@ class Parser {
 		if (!match(TokenKind.RightParen))
 			throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, start));
 		var span = start.merge(spanOf(previous()));
-		var embedded = this.embedded;
-		if (embedded == null)
-			throw new compiler.core.InternalError("Embed.text requires an EmbeddedText reader");
-		if (b.exprKindAt(argument) == KStringLiteral)
-			return b.emitStringLiteral(embedded.read(b.stringAt(b.exprArg0At(argument)), span), span);
-		throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, span));
+		if (b.exprKindAt(argument) != KStringLiteral)
+			throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, span));
+		return {path: b.stringAt(b.exprArg0At(argument)), span: span};
+	}
+
+	function embeddedReader():compiler.core.EmbeddedText {
+		var reader = embedded;
+		if (reader == null)
+			throw new compiler.core.InternalError("An Embed call requires an EmbeddedText reader");
+		return reader;
 	}
 
 	function parsePostfix(expression:AstExprId):AstExprId {

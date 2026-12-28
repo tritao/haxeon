@@ -2634,6 +2634,9 @@ class BodyTyper implements BodyTyping {
 	public function closedEnumAbstractValues(type:CompilerType):Null<Array<{name:String, key:String}>>
 		return BodySwitchPatterns.closedEnumAbstractValues(this, type);
 
+	public function typedMetadata(metadata:Array<compiler.syntax.Ast.AstMetadata>):Array<compiler.types.NativeTypeDescriptor.NativeTypeAnnotationData>
+		return expressionTyper.typedMetadata(metadata);
+
 	public function exhaustiveSwitch(type:CompilerType, cases:Array<TypedSwitchCase>):Bool
 		return BodySwitchPatterns.exhaustiveSwitch(this, type, cases);
 

@@ -1,8 +1,10 @@
 package build.generator;
 
+import compiler.core.Diagnostic.CompileError;
+import compiler.core.HxonParser;
+import compiler.core.Source.SourceFile;
 import compiler.core.UsageError;
 import haxe.Json;
-import haxe.io.Bytes;
 
 private typedef ParsedField = {
 	final name:String;
@@ -25,31 +27,6 @@ private typedef ParsedSchema = {
 	final root:String;
 	final blocks:Array<ParsedBlock>;
 	final byKind:Map<String, ParsedBlock>;
-}
-
-private enum HxonExpr {
-	Decimal(spelling:String, suffix:String);
-	Text(value:String);
-	Boolean(value:Bool);
-	Nil;
-	Path(parts:Array<String>);
-	Reference(id:String);
-	Items(values:Array<HxonExpr>);
-	Record(fields:Map<String, HxonExpr>);
-	Call(name:String, arguments:Array<HxonExpr>);
-	Negative(operand:HxonExpr);
-	Not(operand:HxonExpr);
-	Binary(op:String, left:HxonExpr, right:HxonExpr);
-	Conditional(condition:HxonExpr, then:HxonExpr, otherwise:HxonExpr);
-}
-
-private typedef RawBlock = {
-	final start:Int;
-	final kind:String;
-	final labels:Array<String>;
-	final id:Null<String>;
-	final fields:Array<{name:String, expression:HxonExpr}>;
-	final children:Array<RawBlock>;
 }
 
 /**
@@ -267,7 +244,9 @@ class HxonSchemaGenerator {
 	}
 
 	static function parseSchema(source:String, label:String):ParsedSchema {
-		var roots = new HxonParser(source, label).parseDocument();
+		var roots = try new HxonParser(new SourceFile(label, source),
+			Schema).parseFile().roots catch (error:CompileError)
+			throw new UsageError('$label: byte ${error.diagnostic.span.start}: ${error.diagnostic.message}');
 		if (roots.length != 1 || roots[0].kind != "schema" || roots[0].labels.length != 1)
 			throw new UsageError('$label: expected a single labeled schema "<root>" block');
 		var top = roots[0];
@@ -292,7 +271,7 @@ class HxonSchemaGenerator {
 			var labels:Null<Int> = null;
 			var labelsField = findField(node, "labels");
 			if (labelsField != null) {
-				switch labelsField.expression {
+				switch labelsField.value.expression {
 					case Decimal(text, ""):
 						var parsedInt = parseNonNegativeInt(text);
 						if (parsedInt == null)
@@ -307,10 +286,10 @@ class HxonSchemaGenerator {
 			var seenChildren = new Map<String, Bool>();
 			var childrenField = findField(node, "children");
 			if (childrenField != null) {
-				switch childrenField.expression {
+				switch childrenField.value.expression {
 					case Items(items):
 						for (item in items)
-							switch item {
+							switch item.expression {
 								case Text(child):
 									if (!isValidHaxeFieldName(child))
 										throw new UsageError('$label: child block kind "$child" in "$kind" cannot be bound as a struct field');
@@ -349,7 +328,7 @@ class HxonSchemaGenerator {
 						throw new UsageError('$label: unknown attribute "${metaField.name}" on field "$kind.$fieldName"');
 
 				var typeField = findField(attr, "type");
-				var fieldType = switch (typeField == null ? null : typeField.expression) {
+				var fieldType = switch (typeField == null ? null : typeField.value.expression) {
 					case Text(text): text;
 					default: throw new UsageError('$label: missing literal type for "$kind.$fieldName"');
 				};
@@ -359,7 +338,7 @@ class HxonSchemaGenerator {
 				var defaultField = findField(attr, "default");
 				var hasDefault = defaultField != null;
 				var requiredField = findField(attr, "required");
-				var required = switch (requiredField == null ? null : requiredField.expression) {
+				var required = switch (requiredField == null ? null : requiredField.value.expression) {
 					case null: !hasDefault;
 					case Boolean(flag): flag;
 					default: throw new UsageError('$label: expected literal boolean for required on "$kind.$fieldName"');
@@ -369,12 +348,12 @@ class HxonSchemaGenerator {
 
 				var values = choices(findField(attr, "values"), label, '$kind.$fieldName', fieldType);
 				if (values != null && defaultField != null) {
-					var stray = strayLiteral(defaultField.expression, values);
+					var stray = strayLiteral(defaultField.value, values);
 					if (stray != null)
 						throw new UsageError('$label: default of "$kind.$fieldName": ${Json.stringify(stray)} is not allowed, expected ${listed(values)}');
 				}
 				var descriptionField = findField(attr, "description");
-				var description = switch (descriptionField == null ? null : descriptionField.expression) {
+				var description = switch (descriptionField == null ? null : descriptionField.value.expression) {
 					case null: null;
 					case Text(text): text;
 					default: throw new UsageError('$label: expected literal description of "$kind.$fieldName"');
@@ -419,17 +398,17 @@ class HxonSchemaGenerator {
 	}
 
 	/** The `values` of the field rule `name`, checked as `std.schema.Schema` checks them. */
-	static function choices(field:Null<{name:String, expression:HxonExpr}>, label:String, name:String,
+	static function choices(field:Null<HxonField>, label:String, name:String,
 			type:String):Null<Array<String>> {
 		if (field == null)
 			return null;
 		if (elementType(type) != "String")
 			throw new UsageError('$label: only a String field can list its values, and "$name" is $type');
 		var values:Array<String> = [];
-		switch field.expression {
+		switch field.value.expression {
 			case Items(items) if (items.length > 0):
 				for (item in items)
-					switch item {
+					switch item.expression {
 						case Text(text):
 							if (values.indexOf(text) >= 0)
 								throw new UsageError('$label: duplicate value ${Json.stringify(text)} of "$name"');
@@ -444,8 +423,8 @@ class HxonSchemaGenerator {
 	}
 
 	/** The first text a literal default can give that is not one of `values`. */
-	static function strayLiteral(value:HxonExpr, values:Array<String>):Null<String>
-		return switch value {
+	static function strayLiteral(value:HxonTerm, values:Array<String>):Null<String>
+		return switch value.expression {
 			case Text(text): values.indexOf(text) >= 0 ? null : text;
 			case Items(items):
 				var found:Null<String> = null;
@@ -472,7 +451,7 @@ class HxonSchemaGenerator {
 		return parts.length == 0 ? null : StringTools.replace(~/\s+/g.replace(parts.join(" "), " "), "*/", "* /");
 	}
 
-	static function findField(block:RawBlock, name:String):Null<{name:String, expression:HxonExpr}> {
+	static function findField(block:HxonBlock, name:String):Null<HxonField> {
 		for (field in block.fields)
 			if (field.name == name)
 				return field;
@@ -572,382 +551,5 @@ class HxonSchemaGenerator {
 		}
 		out.addChar('"'.code);
 		return out.toString();
-	}
-}
-
-/**
- * The HXON grammar of `packages/document/src/Parser.hx`, which the build tool cannot use, less what a schema cannot hold: imports
- * and `defaults` blocks. The two accept the same schemas.
- */
-private class HxonParser {
-	final bytes:Bytes;
-	final label:String;
-	final ids:Map<String, Bool> = [];
-	var pos = 0;
-	var last = 0;
-
-	public function new(source:String, label:String) {
-		this.bytes = Bytes.ofString(source);
-		this.label = label;
-	}
-
-	function fail(message:String):Dynamic
-		throw new UsageError('$label: byte $pos: $message');
-
-	inline function at(i:Int):Int
-		return i < bytes.length ? bytes.get(i) : -1;
-
-	inline function peek():Int
-		return at(pos);
-
-	inline function slice(start:Int):String
-		return bytes.getString(start, pos - start);
-
-	static inline function digit(c:Int):Bool
-		return c >= 48 && c <= 57;
-
-	static inline function letter(c:Int):Bool
-		return c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
-
-	/** What is at the cursor, for messages. */
-	function found():String {
-		if (peek() < 0)
-			return "the end of the source";
-		if (peek() == 34)
-			return "a string";
-		var end = pos;
-		while (letter(at(end)) || digit(at(end)))
-			end++;
-		if (end == pos)
-			end++;
-		while (end < bytes.length && (at(end) & 192) == 128)
-			end++;
-		return '"' + bytes.getString(pos, end - pos) + '"';
-	}
-
-	function skip():Void {
-		last = pos;
-		while (true) {
-			var c = peek();
-			if (c == 32 || c == 9 || c == 10 || c == 13)
-				pos++;
-			else if (c == "/".code && at(pos + 1) == "/".code) {
-				while (peek() >= 0 && peek() != 10 && peek() != 13)
-					pos++;
-			} else if (c == "/".code && at(pos + 1) == "*".code) {
-				pos += 2;
-				while (peek() != "*".code || at(pos + 1) != "/".code) {
-					if (peek() < 0)
-						fail("Unclosed comment");
-					pos++;
-				}
-				pos += 2;
-			} else
-				break;
-		}
-	}
-
-	function take(c:Int):Bool {
-		if (peek() != c)
-			return false;
-		pos++;
-		skip();
-		return true;
-	}
-
-	function require(token:Int):Void {
-		if (!take(token))
-			fail('Expected "${String.fromCharCode(token)}", found ${found()}');
-	}
-
-	function name():String {
-		if (!letter(peek()))
-			fail('Expected a name, found ${found()}');
-		var start = pos;
-		while (letter(peek()) || digit(peek()))
-			pos++;
-		var value = slice(start);
-		skip();
-		return value;
-	}
-
-	function quoted():String {
-		var start = pos++;
-		while (peek() != 34) {
-			if (peek() == 92)
-				pos++;
-			if (peek() < 0)
-				fail("Unclosed string");
-			pos++;
-		}
-		pos++;
-		var raw = slice(start);
-		var decoded:Dynamic;
-		try {
-			decoded = Json.parse(raw);
-		} catch (_:haxe.Exception) {
-			fail("Invalid string");
-			return "";
-		}
-		if (!(decoded is String))
-			fail("Invalid string");
-		skip();
-		return cast decoded;
-	}
-
-	/** Whether an ID may end here: at a space, a comment, a bracket, a comma or a string. */
-	function idBoundary():Bool {
-		var c = peek();
-		if (c == "/".code)
-			return at(pos + 1) == "/".code || at(pos + 1) == "*".code;
-		return c <= 32 || c == 34 || c == "{".code || c == "}".code || c == "[".code || c == "]".code || c == "(".code
-			|| c == ")".code || c == ",".code;
-	}
-
-	/** An ID after `#`, in a block's header or as a value. */
-	function identity():String {
-		var hash = pos++;
-		var start = pos;
-		if (digit(peek()) || (letter(peek()) && peek() != "_".code))
-			while (digit(peek()) || letter(peek()) || peek() == "-".code)
-				pos++;
-		if (pos == start || !idBoundary()) {
-			while (!idBoundary())
-				pos++;
-			var text = slice(hash);
-			pos = hash;
-			fail(text == "#" ? 'Empty block ID: write its name after "#"'
-				: 'Invalid block ID "$text": use letters, digits, "-" and "_", starting with a letter or digit');
-		}
-		var id = slice(start);
-		skip();
-		return id;
-	}
-
-	public function parseDocument():Array<RawBlock> {
-		var roots:Array<RawBlock> = [];
-		skip();
-		if (peek() < 0)
-			fail("Empty HXON document");
-		do {
-			var start = pos;
-			roots.push(block(start, name(), 0));
-		} while (peek() >= 0);
-		return roots;
-	}
-
-	function block(offset:Int, kind:String, depth:Int):RawBlock {
-		if (depth >= 64)
-			fail("Block nesting limit");
-		var labels:Array<String> = [];
-		while (peek() == 34)
-			labels.push(quoted());
-		if (kind == "import" && labels.length == 1 && peek() != "{".code && peek() != "#".code)
-			fail("A schema is one file and cannot import");
-		var id:Null<String> = null;
-		if (peek() == "#".code) {
-			var start = pos;
-			id = identity();
-			if (ids.exists(id)) {
-				pos = start;
-				fail('Duplicate block ID "#$id"');
-			}
-			ids.set(id, true);
-		}
-		var open = pos;
-		if (peek() != "{".code)
-			fail('Expected "{" to open $kind, found ${found()}');
-		require("{".code);
-		var seen:Map<String, Bool> = [];
-		var fields:Array<{name:String, expression:HxonExpr}> = [];
-		var children:Array<RawBlock> = [];
-		while (!take("}".code)) {
-			if (peek() < 0) {
-				pos = open;
-				fail('Unclosed $kind: missing the "}" for this "{"');
-			}
-			var keyStart = pos;
-			var key = name();
-			if (key == "defaults" && letter(peek()))
-				fail("A schema cannot hold a defaults block: give the field a default");
-			if (take("=".code)) {
-				if (seen.exists(key))
-					fail('Duplicate field "$key" in $kind');
-				seen.set(key, true);
-				var value = expression(0, 0);
-				if (pos == last && letter(peek()))
-					fail("Expected separator after expression");
-				fields.push({name: key, expression: value});
-			} else
-				children.push(block(keyStart, key, depth + 1));
-		}
-		return {
-			start: offset,
-			kind: kind,
-			labels: labels,
-			id: id,
-			fields: fields,
-			children: children
-		};
-	}
-
-	static inline final COMPARISON = 3;
-
-	/** Tighter than any binary operator: what a prefix operator applies to. */
-	static inline final UNARY = 6;
-
-	/** The binary operator at the cursor, or an empty string. */
-	function binaryOperator():String {
-		var c = peek(), next = at(pos + 1);
-		return switch c {
-			case "+".code, "-".code, "*".code, "/".code: String.fromCharCode(c);
-			case "<".code, ">".code: String.fromCharCode(c) + (next == "=".code ? "=" : "");
-			case "=".code, "!".code if (next == "=".code): String.fromCharCode(c) + "=";
-			case "&".code, "|".code if (next == c): c == "&".code ? "&&" : "||";
-			default: "";
-		};
-	}
-
-	static function precedence(op:String):Int
-		return switch op {
-			case "||": 1;
-			case "&&": 2;
-			case "==", "!=", "<", "<=", ">", ">=": COMPARISON;
-			case "+", "-": 4;
-			case "*", "/": 5;
-			default: 0;
-		};
-
-	function expression(minimum:Int, depth:Int):HxonExpr {
-		if (depth >= 64)
-			fail("Expression nesting limit");
-		var left = primary(depth), compared = false;
-		while (true) {
-			var op = binaryOperator(), p = precedence(op);
-			if (p <= minimum)
-				return left;
-			if (p == COMPARISON) {
-				if (compared)
-					fail('Comparisons do not chain: join two with "&&"');
-				compared = true;
-			}
-			pos += op.length;
-			skip();
-			left = Binary(op, left, expression(p, depth + 1));
-		}
-	}
-
-	/** Whether another element follows before `close`. The comma after the last one is optional. */
-	function another(close:Int):Bool
-		return take(",".code) && peek() != close;
-
-	/** The rest of `if (condition) value else value`, from the "(". */
-	function conditional(depth:Int):HxonExpr {
-		require("(".code);
-		var condition = expression(0, depth + 1);
-		require(")".code);
-		var then = expression(0, depth + 1), start = pos;
-		if (!letter(peek()) || name() != "else") {
-			pos = start;
-			fail('Expected "else" after the first value of an "if"');
-		}
-		return Conditional(condition, then, expression(0, depth + 1));
-	}
-
-	/** The arguments of a call, after its "(". */
-	function callArguments(depth:Int):Array<HxonExpr> {
-		var values:Array<HxonExpr> = [];
-		if (!take(")".code)) {
-			do {
-				values.push(expression(0, depth + 1));
-			} while (take(",".code));
-			require(")".code);
-		}
-		return values;
-	}
-
-	function primary(depth:Int):HxonExpr {
-		if (peek() == 34)
-			return Text(quoted());
-		if (peek() == "#".code)
-			return Reference(identity());
-		if (take("-".code))
-			return Negative(expression(UNARY, depth + 1));
-		if (take("!".code))
-			return Not(expression(UNARY, depth + 1));
-		if (take("(".code)) {
-			var value = expression(0, depth + 1);
-			require(")".code);
-			return value;
-		}
-		if (take("[".code)) {
-			var values:Array<HxonExpr> = [];
-			if (!take("]".code)) {
-				do {
-					values.push(expression(0, depth + 1));
-				} while (another("]".code));
-				require("]".code);
-			}
-			return Items(values);
-		}
-		if (take("{".code)) {
-			var entries:Map<String, HxonExpr> = [];
-			if (!take("}".code)) {
-				do {
-					var key = name();
-					if (entries.exists(key))
-						fail('Duplicate record key $key');
-					require("=".code);
-					entries.set(key, expression(0, depth + 1));
-				} while (another("}".code));
-				require("}".code);
-			}
-			return Record(entries);
-		}
-		if (digit(peek())) {
-			var start = pos;
-			while (digit(peek()))
-				pos++;
-			if (peek() == ".".code) {
-				pos++;
-				if (!digit(peek()))
-					fail("Expected decimal digits");
-				while (digit(peek()))
-					pos++;
-			}
-			if (peek() == "e".code || peek() == "E".code) {
-				var following = at(pos + 1);
-				if (digit(following) || following == "+".code || following == "-".code) {
-					pos++;
-					if (!digit(peek()))
-						pos++;
-					if (!digit(peek()))
-						fail("Expected exponent digits");
-					while (digit(peek()))
-						pos++;
-				}
-			}
-			var spelling = slice(start);
-			if (letter(peek()))
-				return Decimal(spelling, name());
-			skip();
-			return Decimal(spelling, "");
-		}
-		if (!letter(peek()))
-			fail('Expected a value, found ${found()}');
-		var key = name();
-		return switch key {
-			case "true": Boolean(true);
-			case "false": Boolean(false);
-			case "null": Nil;
-			case "if" if (peek() == "(".code): conditional(depth);
-			default:
-				if (take("(".code))
-					return Call(key, callArguments(depth));
-				var path = [key];
-				while (take(".".code))
-					path.push(name());
-				Path(path);
-		};
 	}
 }

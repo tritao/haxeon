@@ -215,4 +215,7 @@ interface BodyTyping {
 
 	/** The enum abstract value `name` names, qualified (`Color.Blue`) or bare (`Blue`), or null when it names none. */
 	function enumAbstractValueReferenceId(name:String, span:SourceSpan):compiler.types.TypedBody.TypedExprId;
+
+	/** Typed constant values of metadata annotations declared on a type or stored field. */
+	function typedMetadata(metadata:Array<compiler.syntax.Ast.AstMetadata>):Array<compiler.types.NativeTypeDescriptor.NativeTypeAnnotationData>;
 }

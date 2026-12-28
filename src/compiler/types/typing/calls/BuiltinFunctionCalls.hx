@@ -38,9 +38,11 @@ import compiler.types.typing.generators.WireCodecGenerator;
 import compiler.types.typing.generators.WireCodecGenerator.CodecFormat;
 import compiler.types.typing.enums.EnumEqualityGenerator;
 import compiler.types.typing.generators.CompareGenerator;
+import compiler.core.HxonEmbed;
 import compiler.types.typing.BodyTyper;
 import compiler.types.typing.DiffIntrinsics;
 import compiler.types.typing.ConversionResolver;
+import compiler.types.typing.HxonTyper;
 
 /**
  * The functions the compiler implements (`CallResolver`): the built-in functions, equality, comparison and hashing helpers,
@@ -361,6 +363,8 @@ class BuiltinFunctionCalls {
 
 	public function typeBuiltinCallId(name:String, arguments:AstExprList, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType> = null):TypedExprId {
+		if (name == HxonEmbed.CALL)
+			return HxonTyper.typeId(calls, session, bodyTyper, arguments, span, scope, expectedType);
 		if (name == StdlibNames.JSON_ENCODE || name == StdlibNames.JSON_DECODE || name == StdlibNames.TOML_DECODE
 			|| name == StdlibNames.JSON_SCHEMA_OF || name == StdlibNames.JSON_SCHEMA_TO_JSON
 			|| name == StdlibNames.SERVICE_DISPATCH_OF || name == StdlibNames.SERVICE_DISPATCH_OF_ASYNC) {

@@ -748,7 +748,7 @@ class ExpressionTyper {
 			?semantic:compiler.semantic.SemanticProgram):Void
 		ExpressionNativeDescriptorTyper.prepareNativeTypeAnnotations(this, program, semantic);
 
-	function typedMetadata(metadata:Array<AstMetadata>):Array<NativeTypeAnnotationData>
+	public function typedMetadata(metadata:Array<AstMetadata>):Array<NativeTypeAnnotationData>
 		return ExpressionNativeDescriptorTyper.typedMetadata(this, metadata);
 
 	/** Whether the capture `field` of the lambda `scope` is in is kept in a cell, so it can be written. */

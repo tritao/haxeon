@@ -1,6 +1,7 @@
 package compiler.core;
 
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import haxe.crypto.Sha256;
 import haxe.io.Bytes;
@@ -19,14 +20,18 @@ class EmbeddedText {
 
 	public function new() {}
 
-	public function read(relative:String, span:SourceSpan):String {
+	/**
+	 * The text of the file at `relative` from the directory of the source `from`, by default the one `span`, where an error is
+	 * reported, is in. `caller` is the function that embeds it, for messages.
+	 */
+	public function read(relative:String, span:SourceSpan, caller:String = "Embed.text", ?from:SourceFile):String {
 		if (relative.length == 0 || Path.isAbsolute(relative))
-			throw error("Embed.text requires a nonempty relative path", span);
+			throw error('$caller requires a nonempty relative path', span);
 		for (index in 0...relative.length)
 			if (relative.charCodeAt(index) == 0)
-				throw error("Embed.text paths cannot contain NUL", span);
+				throw error('$caller paths cannot contain NUL', span);
 		var path = try Path.normalize(FileSystem.absolutePath(Path.join([
-			Path.directory(span.file.physicalPath),
+			Path.directory((from ?? span.file).physicalPath),
 			relative
 		])))
 			catch (_:haxe.Exception) throw error('Could not resolve embedded text "$relative"', span);

@@ -1,0 +1,373 @@
+package compiler.core;
+
+import compiler.core.Diagnostic.CompileError;
+import compiler.core.HxonParser.HxonBlock;
+import compiler.core.HxonParser.HxonFile;
+import compiler.core.HxonParser.HxonImport;
+import compiler.core.HxonParser.HxonTerm;
+import compiler.core.Source.SourceFile;
+import compiler.core.Source.SourceSpan;
+import haxe.io.Path;
+
+using compiler.core.StockArrays;
+
+/** One file of an embedded document: its path from the directory of the source that embeds it, and its text. */
+typedef HxonEmbedFile = {
+	final name:String;
+	final text:String;
+}
+
+/** What an expression evaluates to. */
+enum HxonValue {
+	/** A number in the base of its unit, and what it measures, empty for a plain number. */
+	Number(amount:Float, dimension:String);
+
+	Text(value:String);
+	Boolean(value:Bool);
+	Nil;
+	List(items:Array<HxonConstant>);
+	Record(fields:Array<HxonConstantField>);
+}
+
+/** An evaluated expression and where it is written. */
+typedef HxonConstant = {
+	final value:HxonValue;
+	final file:SourceFile;
+	final start:Int;
+	final end:Int;
+}
+
+/** `name = constant` in a block or a record, and where its name is. */
+typedef HxonConstantField = {
+	final name:String;
+	final start:Int;
+	final constant:HxonConstant;
+}
+
+/** A unit suffix: how many of its dimension's base unit one is. */
+typedef HxonUnit = {
+	final factor:Float;
+	final dimension:String;
+}
+
+/**
+ * A document `Embed.hxon` embeds, with the files it imports in place, and the constants its expressions write.
+ *
+ * An import stands for the blocks at the top level of the file it names, as `packages/document/src/Loader.hx` puts them: in a
+ * block they join its children; at the top level of the main file they join its root block, ahead of the root's own children, when
+ * the file has exactly one, and are roots themselves otherwise.
+ */
+class HxonEmbed {
+	/**
+	 * The call `Embed.hxon` parses to: of each file's name and text, the main file's first. No declaration can have the name, and
+	 * no call of it is left once typed (`HxonTyper`).
+	 */
+	public static inline final CALL = "$embed-hxon";
+
+	static inline final MAX_DEPTH = 64;
+
+	/** The blocks at the top level, those of imported files among them, here and in each block's `children`. */
+	public final roots:Array<HxonBlock>;
+
+	/** The files read, the main one first. */
+	public final files:Array<HxonEmbedFile> = [];
+
+	final ids:Map<String, HxonBlock> = [];
+	final site:SourceSpan;
+	final read:(name:String, at:SourceSpan) -> String;
+
+	/** The block each imported file was merged into, by the file's name; null for the document's roots. */
+	final homes:Map<String, {block:Null<HxonBlock>}> = [];
+
+	final loading:Array<String> = [];
+
+	/**
+	 * The document `name` as `site`, the call that embeds it, reads it with `read`: a file's text by its path from the directory of
+	 * the source `site` is in, `at` being where it is asked for. An error is one in the file that has it.
+	 */
+	public static function load(name:String, site:SourceSpan,
+			@:escaping read:(name:String, at:SourceSpan) -> String):HxonEmbed {
+		var embed = new HxonEmbed(site, read);
+		embed.loadRoot(name);
+		return embed;
+	}
+
+	function new(site:SourceSpan, @:escaping read:(name:String, at:SourceSpan) -> String) {
+		this.site = site;
+		this.read = read;
+		this.roots = [];
+	}
+
+	function loadRoot(name:String):Void {
+		var main = parse(name, Path.normalize(name), site);
+		if (main.file.roots.length == 1) {
+			var root = main.file.roots[0], imported:Array<HxonBlock> = [];
+			for (directive in main.file.imports)
+				include(directive, main.file.source, main.path, root, imported);
+			expand(root, main.path);
+			fill(root, imported.concat(root.children));
+			roots.push(root);
+		} else
+			for (root in merged(main.file.roots, main.file.imports, main.file.source, main.path, null))
+				roots.push(root);
+		loading.pop();
+	}
+
+	public function byId(id:String):Null<HxonBlock>
+		return ids.get(id);
+
+	/** Reads and parses a file, which is then being loaded until its imports are in place. */
+	function parse(name:String, path:String, at:SourceSpan):{path:String, file:HxonFile} {
+		var text = read(name, at);
+		files.push({name: path, text: text});
+		loading.push(path);
+		var source = new SourceFile(Path.join([Path.directory(site.file.path), path]), text);
+		return {path: path, file: new HxonParser(source, Embedded).parseFile()};
+	}
+
+	/** `blocks`, of `source`, in order with what each of `imports` stands for in its place, the children of `home`. */
+	function merged(blocks:Array<HxonBlock>, imports:Array<HxonImport>, source:SourceFile, path:String,
+			home:Null<HxonBlock>):Array<HxonBlock> {
+		var into:Array<HxonBlock> = [], next = 0;
+		for (index in 0...blocks.length + 1) {
+			while (next < imports.length && imports[next].before == index)
+				include(imports[next++], source, path, home, into);
+			if (index < blocks.length) {
+				expand(blocks[index], path);
+				into.push(blocks[index]);
+			}
+		}
+		return into;
+	}
+
+	/** Records the ID of `block`, which `path` holds, and puts what its imports stand for among its children. */
+	function expand(block:HxonBlock, path:String):Void {
+		var id = block.id;
+		if (id != null) {
+			if (ids.exists(id))
+				throw error('Duplicate block ID "#$id"', kindSpan(block));
+			ids.set(id, block);
+		}
+		fill(block, merged(block.children, block.imports, block.file, path, block));
+	}
+
+	static function fill(block:HxonBlock, children:Array<HxonBlock>):Void {
+		block.children.truncate(0);
+		for (child in children)
+			block.children.push(child);
+	}
+
+	function include(directive:HxonImport, source:SourceFile, from:String, home:Null<HxonBlock>,
+			into:Array<HxonBlock>):Void {
+		var target = directive.target, at = source.span(directive.start, directive.end);
+		if (target == "" || StringTools.startsWith(target, "/") || target.indexOf("\\") >= 0
+			|| target.indexOf(":") >= 0)
+			throw error('Invalid import "$target": write a relative path with "/" between its parts', at);
+		var path = Path.normalize(Path.join([Path.directory(from), target]));
+		if (loading.indexOf(path) >= 0)
+			throw error("Import cycle: " + loading.concat([path]).join(" -> "), at);
+		var known = homes.get(path);
+		if (known != null) {
+			// Two files may both ask for a catalog they share.
+			if (known.block == home)
+				return;
+			throw error('"$path" is already imported into another block: its blocks can only be in one place', at);
+		}
+		if (loading.length >= MAX_DEPTH)
+			throw error("Import nesting limit", at);
+		homes.set(path, {block: home});
+		var file = parse(path, path, at).file;
+		for (block in merged(file.roots, file.imports, file.source, path, home))
+			into.push(block);
+		loading.pop();
+	}
+
+	/** Where `block` says its kind. */
+	public static function kindSpan(block:HxonBlock):SourceSpan
+		return block.file.span(block.start, block.start + block.kind.length);
+
+	/**
+	 * The constant `term`, in `file`, writes, with the suffixes `unit` knows; a reference is the ID of a block of this document.
+	 * A path or a call has no value until a program runs, so either is an error.
+	 */
+	public function evaluate(term:HxonTerm, file:SourceFile, unit:(suffix:String) -> Null<HxonUnit>):HxonConstant
+		return {
+			value: valueOf(term, file, unit),
+			file: file,
+			start: term.start,
+			end: term.end
+		};
+
+	function valueOf(term:HxonTerm, file:SourceFile, unit:(suffix:String) -> Null<HxonUnit>):HxonValue {
+		function fault(message:String, at:HxonTerm):CompileError
+			return error(message, file.span(at.start, at.end));
+		function number(amount:Float, dimension:String):HxonValue {
+			if (!Math.isFinite(amount))
+				throw fault("Non-finite number", term);
+			return Number(amount, dimension);
+		}
+		function boolean(operand:HxonTerm, op:String):Bool
+			return switch valueOf(operand, file, unit) {
+				case Boolean(flag): flag;
+				case other: throw fault('Expected a boolean for $op, found ${describe(other)}', operand);
+			};
+		return switch term.expression {
+			case Decimal(spelling, ""): number(Std.parseFloat(spelling), "");
+			case Decimal(spelling, suffix):
+				var known = unit(suffix);
+				if (known == null)
+					throw fault('Unknown unit "$suffix"', term);
+				number(Std.parseFloat(spelling) * known.factor, known.dimension);
+			case Text(text): Text(text);
+			case Boolean(flag): Boolean(flag);
+			case Nil: Nil;
+			case Reference(id):
+				if (!ids.exists(id))
+					throw fault('No block has the ID #$id', term);
+				Text(id);
+			case Path(parts):
+				throw fault('"${parts.join(".")}" is not a constant, which embedded HXON needs: write a text in quotes',
+					term);
+			case Call(name, _): throw fault('"$name(...)" is not a constant, which embedded HXON needs', term);
+			case Negative(operand):
+				switch valueOf(operand, file, unit) {
+					case Number(amount, dimension): number(-amount, dimension);
+					case other: throw fault('Expected a number for -, found ${describe(other)}', operand);
+				}
+			case Not(operand): Boolean(!boolean(operand, "!"));
+			case Binary(op, left, right) if (op == "&&" || op == "||"):
+				var first = boolean(left, op);
+				// The left side alone decides `false && x` and `true || x`.
+				Boolean(first == (op == "||") ? first : boolean(right, op));
+			case Binary(op, left, right):
+				var first = valueOf(left, file, unit), second = valueOf(right, file, unit);
+				if (op == "/" && second.match(Number(0, _)))
+					throw fault("Division by zero", term);
+				var result = binary(op, first, second);
+				if (result == null)
+					throw fault('Cannot apply $op to ${describe(first)} and ${describe(second)}', term);
+				switch result {
+					case Number(amount, dimension): number(amount, dimension);
+					default: result;
+				}
+			case Conditional(condition, then, otherwise):
+				valueOf(boolean(condition, "a condition") ? then : otherwise, file, unit);
+			case Items(items): List([for (item in items) evaluate(item, file, unit)]);
+			case Record(fields): Record([for (field in fields)
+				{
+					name: field.name, start: field.start, constant: evaluate(field.value, file, unit)
+				}]);
+		};
+	}
+
+	/** How messages name what a value is. */
+	public static function describe(value:HxonValue):String
+		return switch value {
+			case Number(_, ""): "a number";
+			case Number(_, dimension): "a quantity of " + dimension;
+			case Text(_): "text";
+			case Boolean(_): "a boolean";
+			case Nil: "null";
+			case List(_): "a list";
+			case Record(_): "a record";
+		};
+
+	/**
+	 * Equal up to the rounding of unit conversions, four units in the last place, as `std.expression.Evaluator` compares:
+	 * `3mm == 0.3cm` holds in every base unit.
+	 */
+	static function near(a:Float, b:Float):Bool
+		return a == b || Math.abs(a - b) <= Math.max(Math.abs(a), Math.abs(b)) * 8.881784197001252e-16;
+
+	/** The value of a comparison or an arithmetic operator, null when it does not take these operands. */
+	static function binary(op:String, left:HxonValue, right:HxonValue):Null<HxonValue> {
+		var order:Null<Int> = switch [left, right] {
+			case [Number(a, x), Number(b, y)] if (x == y): near(a, b) ? 0 : a < b ? -1 : 1;
+			case [Text(a), Text(b)]: a == b ? 0 : a < b ? -1 : 1;
+			default: null;
+		};
+		var equal:Null<Bool> = switch [left, right] {
+			case [Boolean(a), Boolean(b)]: a == b;
+			case [Nil, Nil]: true;
+			case [Nil, _] | [_, Nil]: false;
+			default: order == null ? null : order == 0;
+		};
+		if (op == "==" || op == "!=")
+			return equal == null ? null : Boolean(equal == (op == "=="));
+		if (op.charAt(0) == "<" || op.charAt(0) == ">") {
+			if (order == null)
+				return null;
+			return Boolean(order == 0 ? op.length == 2 : (order < 0) == (op.charAt(0) == "<"));
+		}
+		return switch [left, right] {
+			case [Number(a, x), Number(b, y)]:
+				switch op {
+					case "+" if (x == y): Number(a + b, x);
+					case "-" if (x == y): Number(a - b, x);
+					case "*" if (x == "" || y == ""): Number(a * b, x + y);
+					case "/" if (x == y): Number(a / b, "");
+					case "/" if (y == ""): Number(a / b, x);
+					default: null;
+				}
+			default: null;
+		};
+	}
+
+	/**
+	 * The unit `suffix` in SI base units, as `std.expression.Units.si()` has it, or one over another (`kg/m3`), which measures
+	 * what the two do: a density, a velocity, else `mass/area` as written.
+	 */
+	public static function siUnit(suffix:String):Null<HxonUnit> {
+		var slash = suffix.indexOf("/");
+		if (slash < 0)
+			return SI.get(suffix);
+		var over = SI.get(suffix.substr(0, slash)), under = SI.get(suffix.substr(slash + 1));
+		if (over == null || under == null)
+			return null;
+		var measured = over.dimension + "/" + under.dimension;
+		return {factor: over.factor / under.factor, dimension: QUOTIENTS.get(measured) ?? measured};
+	}
+
+	static final QUOTIENTS:Map<String, String> = [
+		"mass/volume" => "density", "length/time" => "linear_velocity", "angle/time" => "angular_velocity",
+		"force/length" => "stiffness", "torque/angle" => "rotational_stiffness", "force/area" => "pressure",
+		"energy/time" => "power"
+	];
+
+	static final SI:Map<String, HxonUnit> = {var units: Map<String, HxonUnit> = [];
+	function measure(dimension:String, factors:Map<String, Float>):Void
+		for (suffix => factor in factors)
+			units.set(suffix, {factor: factor, dimension: dimension});
+	measure("length",
+		["m" => 1.0, "cm" => 0.01, "mm" => 0.001, "um" => 1e-6, "km" => 1e3, "in" => 0.0254, "ft" => 0.3048]);
+	measure("area", [
+		"m2" => 1.0, "cm2" => 1e-4, "mm2" => 1e-6, "in2" => 0.0254 * 0.0254, "ft2" => 0.3048 * 0.3048
+	]);
+	measure("volume", [
+		"m3" => 1.0, "cm3" => 1e-6, "mm3" => 1e-9, "in3" => 0.0254 * 0.0254 * 0.0254,
+		"ft3" => 0.3048 * 0.3048 * 0.3048
+	]);
+	measure("angle", ["rad" => 1.0, "mrad" => 1e-3, "deg" => Math.PI / 180.0, "rev" => 2.0 * Math.PI]);
+	measure("time", ["s" => 1.0, "ms" => 1e-3, "us" => 1e-6, "ns" => 1e-9, "min" => 60.0]);
+	measure("frequency", ["Hz" => 1.0, "kHz" => 1e3, "MHz" => 1e6]);
+	measure("mass", ["kg" => 1.0, "g" => 1e-3, "mg" => 1e-6]);
+	measure("force", ["N" => 1.0, "mN" => 1e-3, "kN" => 1e3]);
+	measure("energy", ["J" => 1.0, "mJ" => 1e-3, "kJ" => 1e3, "MJ" => 1e6, "Wh" => 3600.0, "kWh" => 3.6e6]);
+	measure("torque", ["Nm" => 1.0, "mNm" => 1e-3, "Nmm" => 1e-3]);
+	measure("power", ["W" => 1.0, "mW" => 1e-3, "kW" => 1e3, "MW" => 1e6]);
+	measure("pressure", ["Pa" => 1.0, "kPa" => 1e3, "MPa" => 1e6, "GPa" => 1e9, "bar" => 1e5]);
+	measure("voltage", ["V" => 1.0, "mV" => 1e-3, "kV" => 1e3]);
+	measure("current", ["A" => 1.0, "mA" => 1e-3, "uA" => 1e-6]);
+	measure("rotational_stiffness", ["Nm_rad" => 1.0]);
+	measure("stiffness", ["N_m" => 1.0, "N_mm" => 1e3]);
+	measure("damping", ["Nms_rad" => 1.0, "Ns_m" => 1.0]);
+	measure("linear_velocity", ["m_s" => 1.0, "mm_s" => 1e-3]);
+	measure("angular_velocity", ["rad_s" => 1.0, "deg_s" => Math.PI / 180.0, "rpm" => Math.PI / 30.0]);
+	measure("linear_acceleration", ["m_s2" => 1.0, "mm_s2" => 1e-3]);
+	measure("angular_acceleration", ["rad_s2" => 1.0, "deg_s2" => Math.PI / 180.0]);
+	units;
+	};
+
+	static function error(message:String, span:SourceSpan):CompileError
+		return new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, span));
+}
