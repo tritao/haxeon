@@ -193,9 +193,55 @@ class UnitKindEditsMain {
 				}
 			}
 		}
+		editsTemplates(failures);
 		if (failures.length > 0)
 			throw failures.join("\n");
 		Sys.println("PASS: every kind of unit follows every kind of edit as a fresh build, with the work it needs");
+	}
+
+	/**
+	 * A generic method without `@:generic` has a record and no typed function of its own. The mark keeps it as a fresh build does
+	 * while its class is used: when an edit beside it records it again, and when it comes, goes, or was a plain method before.
+	 */
+	static function editsTemplates(failures:Array<String>):Void {
+		function subject(result:Int, member:String):String
+			return "class Subject {\n\tpublic function new() {}\n\tpublic function use():Int return " + result + ";\n"
+				+ member + "}\n";
+		var plain = "\tstatic function other(n:Int):Int return n;\n",
+			generic = "\tstatic function other<T>(n:T):T return n;\n",
+			called =
+				"\tpublic function first():Int return other([3]);\n\tstatic function other<T>(all:Array<T>):T return all[0];\n",
+			main = "class Main { static function main():Int return new Subject().use(); }",
+			sequences:Map<String, Array<String>> = [
+				"a body beside a called template" => [subject(1, called), subject(2, called),
+					"\n" + subject(2, called)],
+				"a template comes and goes" => [subject(1, ""), subject(1, generic), subject(1, "")],
+				"a template goes with a body edit" => [subject(1, generic), subject(2, "")],
+				"a plain method becomes a template and goes" => [
+					subject(1, ""),
+					subject(1, plain),
+					subject(1, generic),
+					subject(2, "")
+				],
+				"a template becomes a plain method and back" => [
+					subject(1, generic),
+					subject(1, plain),
+					subject(1, generic)
+				]
+			];
+		for (what => versions in sequences) {
+			var session = newCompiler(["Main.hx" => main, "Subject.hx" => versions[0]], true);
+			for (step in 0...versions.length)
+				try {
+					session.update("Subject.hx", versions[step]);
+					var fresh = newCompiler(["Main.hx" => main, "Subject.hx" => versions[step]], false).compile("Main");
+					if (bytes(session.compile("Main")).compare(bytes(fresh)) != 0)
+						failures.push('$what, step $step: the warm module differs from a fresh one');
+				} catch (error:Dynamic) {
+					failures.push('$what, step $step: ${Std.string(error)}');
+					break;
+				}
+		}
 	}
 
 	/** Whether module `Subject` of the program `session` built holds a unit of `kind`: a typed function, or a record. */

@@ -701,7 +701,7 @@ class FrontendIrAssemblyPhase {
 		if (settledLazy || stripped > 0) {
 			var kept = generation.kept(key);
 			if (kept != null && !lowering.staleIr(queries, generation, key, kept)
-				&& initializesOnly(generation, kept, slot, owners, from))
+				&& initializesOnly(state, kept, slot, owners, from))
 				return kept;
 			if (stripped > 0)
 				throw new CompilationTransaction.StaticInitializersNeeded(name);
@@ -714,15 +714,27 @@ class FrontendIrAssemblyPhase {
 				state.initializerInputs.get(queries, key);
 				generation.check(queries, slot, make());
 			}
-			return generation.value(slot);
+			var current = generation.value(slot);
+			keepReferences(build, current);
+			return current;
 		}
 		generation.begin(queries, slot);
 		state.initializerInputs.get(queries, key);
 		generator.takeReads();
 		var made = make();
 		lowering.read(queries, generator.takeReads(), generator.facts);
-		return generation.end(queries, slot, made);
+		var kept = generation.end(queries, slot, made);
+		keepReferences(build, kept);
+		return kept;
 	}
+
+	/**
+	 * Has the session keep what the boot function `fn` references, for a restart to tell what it initializes (`initializesOnly`). The
+	 * walk of the static initialization order asks for a probe's alone.
+	 */
+	static function keepReferences(build:FrontendBuild, fn:IrFunction):Void
+		if (build.context.session != null && !StringTools.startsWith(fn.name, IrProgramInitializers.PROBE))
+			_ = build.context.state.staticReferences.get(build.context.state.queries, IrSymbol.of(fn.name).id);
 
 	/**
 	 * Whether the boot function `kept` initializes `from`, fields of `owners`, in that order and nothing else: it writes the statics
@@ -730,8 +742,9 @@ class FrontendIrAssemblyPhase {
 	 * typed again since) was made a probe of in this build, which has to be the one `kept`, the memo in `slot`, was made with. No
 	 * probe is made of a `static dynamic` method in every build, and its binding writes the method's static alone.
 	 */
-	static function initializesOnly(generation:ComputedQueryKind<IrFunction>, kept:IrFunction, slot:Int,
+	static function initializesOnly(state:SessionState, kept:IrFunction, slot:Int,
 			owners:Array<compiler.types.TypedAst.TypedClass>, from:Array<compiler.types.TypedAst.TypedField>):Bool {
+		var generation = state.irGeneration;
 		if (IrProgramInitializers.isStaleProbe(kept))
 			return false;
 		if (StringTools.startsWith(kept.name, IrProgramInitializers.PROBE))
@@ -751,11 +764,27 @@ class FrontendIrAssemblyPhase {
 			else if (probe == null)
 				return false;
 			else
-				IrProgramInitializers.writtenStatics(probe, expected);
+				keptReferences(state, probe).written(expected);
 		}
 		var written:Array<String> = [];
-		IrProgramInitializers.writtenStatics(kept, written);
+		keptReferences(state, kept).written(written);
 		return compiler.ir.Ir.IrObjectTools.sameNames(written, expected);
+	}
+
+	/**
+	 * What `fn`, the function the generation kind holds by its name, references: the session's memo of it, which a store keeps, when it
+	 * was made since the function last changed, so that a restart does not decode the body for it, else read from the body. Unlike
+	 * `staticReferencesOf` this brings no memo up to date, as `fn` may not hold.
+	 */
+	static function keptReferences(state:SessionState,
+			fn:IrFunction):compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences {
+		var key = IrSymbol.of(fn.name).id,
+			references = state.staticReferences,
+			held = references.kept(key),
+			generation = state.irGeneration;
+		return held != null
+			&& references.computedIn(references.slotOf(key)) >= generation.valueChangedRevision(generation.slotOf(key))
+			? held : compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences.of(fn);
 	}
 
 	/**

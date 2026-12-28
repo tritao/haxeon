@@ -205,7 +205,7 @@ class StaticInitializationOrder {
 		for (index in 0...references.kinds.length) {
 			var name = references.names[index];
 			switch references.kinds[index] {
-				case IrStaticReferences.GLOBAL:
+				case IrStaticReferences.GLOBAL, IrStaticReferences.WRITTEN:
 					var owner = staticOwners.get(name);
 					if (owner != null) {
 						place(owner);
@@ -246,7 +246,7 @@ class StaticInitializationOrder {
 }
 
 /**
- * What the walk of static initialization order reads of one function, in its order: the globals it reads or writes, the classes it
+ * What the walk of static initialization order reads of one function, in its order: the globals it reads and writes, the classes it
  * creates and the functions it calls or closes over. It depends on the function alone, so a session keeps it while the function is
  * the same object, and a function kept as its body alone is read from the body.
  */
@@ -257,6 +257,9 @@ class IrStaticReferences {
 
 	/** A type descriptor read (`TypeDescriptor`), named by its declaration: set before any static initializer runs. */
 	public static inline final DESCRIBED = 3;
+
+	/** A global written, which tells what a boot function initializes (`written`). */
+	public static inline final WRITTEN = 4;
 
 	public final kinds:Array<Int> = [];
 	public final names:Array<String> = [];
@@ -273,8 +276,10 @@ class IrStaticReferences {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				switch body.opcode(row) {
-					case IrOpcode.GlobalGet, IrOpcode.GlobalSet:
+					case IrOpcode.GlobalGet:
 						references.add(GLOBAL, body.symbol(row).name);
+					case IrOpcode.GlobalSet:
+						references.add(WRITTEN, body.symbol(row).name);
 					case IrOpcode.NewObject:
 						references.add(CREATED, body.symbol(row).name);
 					case IrOpcode.Call, IrOpcode.StaticClosure:
@@ -299,6 +304,13 @@ class IrStaticReferences {
 		return true;
 	}
 
+	/** Adds to `into` the name of each global the function writes, in order. */
+	public function written(into:Array<String>):Void {
+		for (index in 0...kinds.length)
+			if (kinds[index] == WRITTEN)
+				into.push(names[index]);
+	}
+
 	inline function add(kind:Int, name:String):Void {
 		kinds.push(kind);
 		names.push(name);
@@ -318,7 +330,7 @@ class IrStaticReferences {
 		var references = new IrStaticReferences();
 		for (_ in 0...input.count()) {
 			var kind = input.int();
-			if (kind < GLOBAL || kind > DESCRIBED)
+			if (kind < GLOBAL || kind > WRITTEN)
 				throw new compiler.core.InternalError("invalid static reference in query store");
 			references.add(kind, input.text());
 		}

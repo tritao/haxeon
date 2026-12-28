@@ -7,7 +7,6 @@ import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
-import compiler.ir.IrOpcode;
 import compiler.ir.gen.IrGenerator;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.values.IrInlineValueLayout;
@@ -107,19 +106,6 @@ class IrProgramInitializers {
 
 	public static inline function isStaleProbe(fn:IrFunction):Bool
 		return fn.result == Bool;
-
-	/** Adds to `into` the name of each static `fn` writes, in order. */
-	public static function writtenStatics(fn:IrFunction, into:Array<String>):Void {
-		var body = fn.encodedBody();
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.GlobalSet)
-					into.push(body.symbol(row).name);
-				row = body.nextRow(row);
-			}
-		}
-	}
 
 	/** Lowers the static field initializer probe for `classDecl.field` (`PROBE + classDecl.name + "." + field.name`). */
 	public static function staticInitializerProbe(generator:IrGenerator, classDecl:TypedClass,

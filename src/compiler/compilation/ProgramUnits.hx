@@ -447,6 +447,8 @@ class ProgramUnits {
 				var state = marker.modules.get(record.module);
 				if (root(build, name, state, null, marker.typedClassOf))
 					added(name, state);
+				else
+					marker.liveOfCreated(last, name, state);
 			}
 			// With what gave each edge first, a record that lost a read is followed again too, to check it gave none of them first.
 			else if ((!sameReads(cast before, record)
@@ -589,13 +591,22 @@ class ProgramUnits {
 			}
 			return module == null ? null : modules.get(module);
 		}
-		// What the build typed again: functions, and the units that are no function, which have a record of this build.
+		// What the build typed again: functions, and the units that hold no typed function, which have a record of this build. A generic
+		// function that is typed for its errors alone is one of these: what calls it keeps it, as `live` tells it, so it is no removed
+		// function.
 		var retyped:Map<String, Null<ModuleState>> = [for (name in typedByName.keys()) name => holder(name)];
 		for (name in build.invalidated.keys())
 			if (!typedByName.exists(name)) {
 				var record = switch UnitKind.of(name) {
 					case Initializer, InlineConstant, OwnerSpecialization, Declaration: recordedAgain(facts, name);
-					case Function, Constructor, Specialization, OwnerMember, SharedHelper, Made: null;
+					case Function, Constructor:
+						var again = recordedAgain(facts, name);
+						// An edit of its declaration can have made it generic, and a root of the last build is none now.
+						if (again != null && last.hasId(facts.existing(FactAspect.Unit, name))
+							&& build.declarationsFollowedAgain.contains(again.module))
+							return null;
+						again;
+					case Specialization, OwnerMember, SharedHelper, Made: null;
 				};
 				if (record != null)
 					retyped.set(name, modules.get(record.module));
@@ -680,10 +691,22 @@ class ProgramUnits {
 		var changed = [for (module in build.declarationsFollowedAgain) module => true],
 			facts = build.session.declarationFacts;
 		for (id in 0...facts.resultLimit) {
-			var record = last.hasId(id) ? facts.unitRecord(id) : null;
-			if (record == null || !changed.exists(record.module))
+			if (!last.hasId(id))
 				continue;
-			var name = facts.name(id);
+			var record = facts.unitRecord(id), name = facts.name(id);
+			if (record == null) {
+				// The record went with the declaration, before this build (a generic function's, which has no typed body).
+				var undeclared = switch UnitKind.of(name) {
+					case Function, Constructor: !build.owners.exists(name) && !build.typedByName.exists(name);
+					case Initializer, InlineConstant, Declaration, Specialization, OwnerSpecialization, OwnerMember,
+						SharedHelper, Made: false;
+				};
+				if (undeclared && !tryRemove(id, name))
+					return false;
+				continue;
+			}
+			if (!changed.exists(record.module))
+				continue;
 			var gone = switch UnitKind.of(name) {
 				case Function, Constructor: !build.owners.exists(name);
 				case Initializer: !root(build, name, build.session.modules.get(record.module), null, null);
@@ -1071,6 +1094,34 @@ class ProgramUnits {
 					create(base);
 				checkFirsts(held, DECLARED + name);
 			}
+	}
+
+	/**
+	 * Marks the method `name` this build recorded and `last` does not have, when it is one of a class the program creates (`declare`).
+	 * A typed method needs no reason, but a generic one no code asks for is only recorded, for its errors, and its class is not
+	 * followed again for a method alone (`ProgramUnitsBuild.declarationsFollowedAgain`).
+	 */
+	function liveOfCreated(last:ProgramUnitsMark, name:String, state:Null<ModuleState>):Void {
+		switch UnitKind.of(name) {
+			case Function:
+				var held = last.givers, dot = name.lastIndexOf(".");
+				if (dot <= 0)
+					return;
+				var owner = name.substr(0, dot), declaration = classOf(owner);
+				if (declaration == null || !declaration.methods.any(method -> owner + "." + method.name == name))
+					return;
+				if (held == null)
+					// Nothing tells whether the program creates the class.
+					keptFirsts = false;
+				else if (held.followedType(owner)) {
+					giving = DECLARED + owner;
+					live(name, state);
+					giving = "";
+				}
+			case Constructor, Initializer, InlineConstant, Declaration, Specialization, OwnerSpecialization,
+				OwnerMember,
+				SharedHelper, Made:
+		}
 	}
 
 	/** Whether the last mark's record has the edge of `subject`, which something gave first then. */
