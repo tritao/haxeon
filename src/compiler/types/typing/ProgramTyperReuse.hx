@@ -297,7 +297,7 @@ class ProgramTyperReuse {
 						inferredBases = [];
 					inferredBases.set(cachedClass.name, true);
 				}
-			} else if (inferred && !isUnkeptSource(unkeptSources, declaration.span))
+			} else if (!isUnkeptSource(unkeptSources, declaration.span))
 				seedFieldTypes(declaration, cachedClass, types);
 		}
 		// A subclass implementing an interface through an inherited inferred method must re-check its interface conformance
@@ -337,6 +337,7 @@ class ProgramTyperReuse {
 		return false;
 	}
 
+	/** Whether `declaration` has a field whose type depends on typing its initializer, other than an inline constant. */
 	public static function hasInferredField(declaration:AstClass):Bool {
 		for (field in declaration.fields)
 			if (field.type == null && !field.isInline)
@@ -347,7 +348,8 @@ class ProgramTyperReuse {
 	/**
 	 * Gives the unannotated fields of `declaration`, which this build does not type again, the types the previous build typed them
 	 * with: the declaration is unchanged and, by the invalidation rule, so is every type its initializers read
-	 * (docs/design/LAZY_DECLARATION_TYPING.md, "Warm builds: reused declarations").
+	 * (docs/design/LAZY_DECLARATION_TYPING.md, "Warm builds: reused declarations"). Inline constants are among them: a build that
+	 * types no body reading one never asks for its type, and what reads the table once typing ended (`ApiModelBuilder`) does.
 	 */
 	static function seedFieldTypes(declaration:AstClass, cachedClass:TypedClass, types:DeclarationTypeTable):Void {
 		var cachedList = cachedClass.fields,
