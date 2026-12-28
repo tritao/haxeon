@@ -11,6 +11,8 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.codec.IrFunctionTable;
+import compiler.ir.passes.enums.IrInlineEnumEscapes;
+import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.passes.objects.IrTypeDescriptors;
 import compiler.query.QueryStore.QueryStoreReader;
@@ -69,7 +71,7 @@ class IrEdges {
 	static inline final KIND_MASK = (1 << KIND_BITS) - 1;
 
 	/** Parts the class or interface from the method in a site's name. */
-	static inline final SITE_SEPARATOR = "\u0001";
+	static inline final SITE_SEPARATOR = SymbolTable.PAIR_SEPARATOR;
 
 	/** The method the runtime makes a value's text with: a class's `toString()`, under HashLink's name for it. */
 	static inline final STRING_METHOD = "__string";
@@ -143,7 +145,11 @@ class IrEdges {
 	/** The edge of a call of `method` through the class or interface `typeName`. */
 	public static function site(typeName:String, method:String, isInterface:Bool):Int
 		return edge(isInterface ? InterfaceSite : ClassSite,
-			SymbolTable.intern(typeName + SITE_SEPARATOR + method).toInt());
+			SymbolTable.internPair(SymbolTable.intern(typeName), SymbolTable.intern(method)).toInt());
+
+	/** `site` of a class or interface and a method that are symbols already. */
+	static inline function siteOf(type:SymbolId, method:SymbolId, isInterface:Bool):Int
+		return edge(isInterface ? InterfaceSite : ClassSite, SymbolTable.internPair(type, method).toInt());
 
 	/** Whether `edge` goes to a function or native by name: a call or a closure. */
 	public static inline function references(edge:Int):Bool
@@ -334,8 +340,30 @@ class IrEdges {
 	function addStructureHelpers(body:IrBody, row:Int):Void
 		IrStructureAccess.eachRequiredHelper(body, row, name -> add(Call, IrSymbol.of(name).id));
 
+	/**
+	 * A closure that crosses a Dynamic boundary (`ToDyn` of one, `SafeCast` of Dynamic to one) with an enum stored inline in its
+	 * signature is adapted after this walk (`WasmScalarClosureEscapes`), and the adapter boxes and unboxes that enum: an
+	 * edge to each of those helpers, for every such enum of `type`.
+	 */
 	function addClosureEnumHelpers(type:IrType):Void
-		IrReachability.closureEnumHelpers(type, name -> add(Call, IrSymbol.of(name).id));
+		switch type {
+			case Function(arguments, result), Nullable(Function(arguments, result)):
+				for (argument in arguments)
+					addEnumHelpers(argument);
+				addEnumHelpers(result);
+			default:
+		}
+
+	function addEnumHelpers(type:IrType):Void {
+		var storage = switch type {
+			case Obj(name), Nullable(Obj(name)): IrInlineEnumLayout.enumOfStorage(name.name());
+			default: null;
+		};
+		if (storage != null) {
+			add(Call, IrSymbol.of(IrInlineEnumEscapes.boxName(storage)).id);
+			add(Call, IrSymbol.of(IrInlineEnumEscapes.unboxName(storage)).id);
+		}
+	}
 
 	function addSite(body:IrBody, row:Int):Void {
 		var receiver = body.operand(row, 0), type = body.valueTypeId(receiver), method = body.symbol(row);
@@ -355,9 +383,9 @@ class IrEdges {
 		}
 		switch IrTypeIds.type(type) {
 			case Obj(name):
-				addEdge(site(name.name(), method.name, false));
+				addEdge(siteOf(name, SymbolId.fromInt(method.id), false));
 			case Virtual(name):
-				addEdge(site(name.name(), method.name, true));
+				addEdge(siteOf(name, SymbolId.fromInt(method.id), true));
 			default:
 		}
 	}

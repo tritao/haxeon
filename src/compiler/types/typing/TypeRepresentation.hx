@@ -34,10 +34,16 @@ import compiler.core.StdlibNames;
 import compiler.types.typing.calls.DefaultArguments;
 
 /** Semantic and physical types for one ABI-sensitive operation. */
-typedef TypeRepresentationResult = {
-	final semantic:CompilerType;
-	final physical:CompilerType;
-};
+struct TypeRepresentationResult {
+	public final semantic:CompilerType;
+	public final physical:CompilerType;
+}
+
+/** What a receiver's type arguments stand for in its members' types: as source has them, and as the shared body stores them. */
+struct RepresentedSubstitutions {
+	public final semantic:Map<String, CompilerType>;
+	public final physical:Map<String, CompilerType>;
+}
 
 /** Generic substitutions selected for a shared generic function body. */
 typedef GenericRepresentationResult = {
@@ -242,8 +248,13 @@ class TypeRepresentation {
 	var addedOwners:Null<Array<GenericOwnerRepresentation>> = null;
 	var addedOwnerAliases:Null<Array<{key:String, name:String}>> = null;
 
-	public function new(session:TypingSession)
+	/** Whether a type is a value class to the session's relations, made once for the maps that ask it. */
+	final valueClass:(CompilerType) -> Bool;
+
+	public function new(session:TypingSession) {
 		this.session = session;
+		valueClass = type -> session.relations.isValueClass(type);
+	}
 
 	/** Seeds this worker representation with caches and already-known owners from `parent`, enabling per-class delta tracking. */
 	public function seedFrom(parent:TypeRepresentation):Void {
@@ -320,16 +331,13 @@ class TypeRepresentation {
 		if (isOwnNonGeneric(receiver, owner)) {
 			var semantic = session.declarations.types.resultType(method,
 				compiler.types.DeclarationIndex.NO_SUBSTITUTIONS);
-			return {semantic: semantic, physical: semantic};
+			return new TypeRepresentationResult(semantic, semantic);
 		}
 		var substitutions = methodSubstitutions(receiver, owner),
 			semantic = session.declarations.types.resultType(method, substitutions.semantic);
-		return {
-			semantic: semantic,
-			physical: substitutions.physical == substitutions.semantic
-				? semantic : session.declarations.types.resultType(method,
-				substitutions.physical)
-		};
+		return new TypeRepresentationResult(semantic, substitutions.physical == substitutions.semantic
+			? semantic : session.declarations.types.resultType(method,
+			substitutions.physical));
 	}
 
 	/** Resolve one method parameter through the receiver's nominal projection, as the dispatch entry takes it. */
@@ -389,19 +397,15 @@ class TypeRepresentation {
 			? CompilerTypes.nullable(physical[index]) : physical[index]];
 	}
 
-	function dispatchArgument(argument:AstArgument, substitutions:{
-		semantic:Map<String, CompilerType>,
-		physical:Map<String, CompilerType>
-	}):TypeRepresentationResult {
+	function dispatchArgument(argument:AstArgument, substitutions:RepresentedSubstitutions):TypeRepresentationResult {
 		return dispatchResult(argument, resolveArgument(argument, substitutions));
 	}
 
 	/** `resolved`, the type of `argument`, as the dispatch entry takes it: `Null<T>` for an argument with a value default. */
 	function dispatchResult(argument:AstArgument, resolved:TypeRepresentationResult):TypeRepresentationResult
-		return DefaultArguments.valueDefault(argument, resolved.semantic, session.relations) ? {
-			semantic: CompilerTypes.nullable(resolved.semantic),
-			physical: CompilerTypes.nullable(resolved.physical)
-		} : resolved;
+		return DefaultArguments.valueDefault(argument, resolved.semantic, session.relations)
+			? new TypeRepresentationResult(CompilerTypes.nullable(resolved.semantic),
+			CompilerTypes.nullable(resolved.physical)) : resolved;
 
 	/** Columnar adaptation of constructor arguments when `!dependsOnRepresentation(receiver)`. */
 	public function adaptConstructorArgumentsId(b:TypedBodyBuilder, receiver:CompilerType, owner:String,
@@ -1182,7 +1186,7 @@ class TypeRepresentation {
 	 */
 	public function specializedMapOwner(className:String, key:CompilerType, value:CompilerType,
 			?aliases:Array<String>):Null<GenericOwnerRepresentation> {
-		var source = compiler.runtime.RuntimeType.mapOwnerKey(key, value, session.relations.isValueClass);
+		var source = compiler.runtime.RuntimeType.mapOwnerKey(key, value, valueClass);
 		if (compiler.types.Monomorphs.contains(source) || session.monomorphs.mentionsOpen(source))
 			return resolveMapOwner(className, key, value, source, aliases);
 		// As in kept(), a recording unit needs every declaration read from the same recorder.
@@ -1719,10 +1723,8 @@ class TypeRepresentation {
 				policies: [for (_ in ownerParameters) "owner"].concat(own.policies)
 			},
 			argumentTypes = argumentTypesOf(fn, representation.substitutions),
-			result:TypeRepresentationResult = {
-				semantic: session.declarations.types.resultType(fn, semanticSubstitutions),
-				physical: session.declarations.types.resultType(fn, representation.substitutions)
-			};
+			result:TypeRepresentationResult = new TypeRepresentationResult(session.declarations.types.resultType(fn,
+				semanticSubstitutions), session.declarations.types.resultType(fn, representation.substitutions));
 		return {
 			representation: representation,
 			argumentTypes: argumentTypes,
@@ -1977,7 +1979,7 @@ class TypeRepresentation {
 	public function resolveField(type:CompilerType, name:String, span:SourceSpan):TypeRepresentationResult {
 		var semantic = fieldType(type, name, span),
 			physical = physicalFieldType(type, name, span);
-		return {semantic: semantic, physical: physical};
+		return new TypeRepresentationResult(semantic, physical);
 	}
 
 	/** Physical storage type for an enum constructor payload. */
@@ -1995,10 +1997,7 @@ class TypeRepresentation {
 	public function nominalSubstitutions(type:CompilerType):Map<String, CompilerType>
 		return session.declarations.inheritance.substitutions(type);
 
-	public function methodSubstitutions(receiver:CompilerType, owner:String):{
-		semantic:Map<String, CompilerType>,
-		physical:Map<String, CompilerType>
-	} {
+	public function methodSubstitutions(receiver:CompilerType, owner:String):RepresentedSubstitutions {
 		var projected = projectNominal(receiver, owner),
 			semantic = nominalSubstitutions(projected),
 			specialization = representedOwner(projected),
@@ -2010,7 +2009,7 @@ class TypeRepresentation {
 				: typedInterface || isOwnInstance(projected)
 				? (semantic == DeclarationIndex.NO_SUBSTITUTIONS ? semantic : copyMap(semantic))
 				: isGenericNominal(projected) ? erasedNominalSubstitutions(owner) : semantic;
-		return {semantic: semantic, physical: physical};
+		return new RepresentedSubstitutions(semantic, physical);
 	}
 
 	public function isGenericNominal(type:CompilerType):Bool
@@ -2027,30 +2026,20 @@ class TypeRepresentation {
 		};
 
 	function resolve(type:AstType, span:SourceSpan,
-			substitutions:{
-				semantic:Map<String, CompilerType>,
-				physical:Map<String, CompilerType>
-			}):TypeRepresentationResult
-		return {
-			semantic: semanticType(type, span, substitutions.semantic),
-			physical: physicalType(type, span, substitutions.physical)
-		};
+			substitutions:RepresentedSubstitutions):TypeRepresentationResult
+		return new TypeRepresentationResult(semanticType(type, span, substitutions.semantic),
+			physicalType(type, span, substitutions.physical));
 
 	function resolveArgument(argument:AstArgument,
-			substitutions:{
-				semantic:Map<String, CompilerType>,
-				physical:Map<String, CompilerType>
-			}):TypeRepresentationResult {
+			substitutions:RepresentedSubstitutions):TypeRepresentationResult {
 		var result = resolve(argument.type, argument.span, substitutions);
 		var alreadyNullable = switch result.semantic {
 			case TNullable(_): true;
 			default: false;
 		};
 		if (AstPredicates.isNullableArgument(argument) && !alreadyNullable) {
-			result = {
-				semantic: CompilerTypes.nullable(result.semantic),
-				physical: CompilerTypes.nullable(result.physical)
-			};
+			result = new TypeRepresentationResult(CompilerTypes.nullable(result.semantic),
+				CompilerTypes.nullable(result.physical));
 		}
 		return result;
 	}

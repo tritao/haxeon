@@ -1,11 +1,13 @@
 package compiler.syntax;
 
+import compiler.core.QualifiedName;
 import haxe.io.Bytes;
 
 /**
  * Identifier names, one `String` per distinct name: a name read again is found from its bytes, without making a string.
  * Names outlive the syntax they are read from (they become the names of fields, functions and types), so sharing them
- * keeps one copy alive instead of one per occurrence. Identifiers are ASCII, so a name's bytes are its characters.
+ * keeps one copy alive instead of one per occurrence; so does sharing the dotted paths made of them (`member`). Identifiers are
+ * ASCII, so a name's bytes are its characters.
  */
 class NameTable {
 	var names:Array<Null<String>>;
@@ -35,12 +37,41 @@ class NameTable {
 			slot = (slot + 1) & mask;
 		}
 		var name = source.getString(start, end - start);
+		add(slot, name, hash);
+		return name;
+	}
+
+	/**
+	 * The dotted path `owner + "." + member`, made the first time it is read: a path is read part by part, and each part of one
+	 * read before is found from the characters of the two.
+	 */
+	public function member(owner:String, member:String):String {
+		var hash = 0x811c9dc5;
+		for (index in 0...owner.length)
+			hash = (hash ^ StringTools.fastCodeAt(owner, index)) * 0x01000193;
+		hash = (hash ^ ".".code) * 0x01000193;
+		for (index in 0...member.length)
+			hash = (hash ^ StringTools.fastCodeAt(member, index)) * 0x01000193;
+		var slot = hash & mask;
+		while (true) {
+			var name = names[slot];
+			if (name == null)
+				break;
+			if (hashes[slot] == hash && QualifiedName.isMember(name, owner, member))
+				return name;
+			slot = (slot + 1) & mask;
+		}
+		var name = owner + "." + member;
+		add(slot, name, hash);
+		return name;
+	}
+
+	function add(slot:Int, name:String, hash:Int):Void {
 		names[slot] = name;
 		hashes[slot] = hash;
 		count++;
 		if (count * 2 > mask)
 			grow();
-		return name;
 	}
 
 	static function spells(name:String, source:Bytes, start:Int, end:Int):Bool {

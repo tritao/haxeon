@@ -22,6 +22,11 @@ class QualifiedName {
 		return separator < 0 ? path : path.substring(separator + 1, path.length);
 	}
 
+	/** Whether `path` is `owner + "." + name`, found without building it. */
+	public static function isMember(path:String, owner:String, name:String):Bool
+		return path.length == owner.length + 1 + name.length && path.charCodeAt(owner.length) == 46
+			&& StringTools.startsWith(path, owner) && StringTools.endsWith(path, name);
+
 	public static function split(path:String):Array<String> {
 		var parts:Array<String> = [], start = 0;
 		for (cursor in 0...path.length)

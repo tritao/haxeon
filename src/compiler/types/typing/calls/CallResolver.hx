@@ -21,6 +21,7 @@ import compiler.types.IterationProtocol;
 import compiler.types.Type.NominalKind;
 import compiler.types.analysis.Scope;
 import compiler.types.TypedAst.DecisionShape;
+import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedBody.TypedExprKind;
 import compiler.types.CompilerTypes;
@@ -594,20 +595,30 @@ class CallResolver {
 			span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder,
 			representation = session.representation;
+		if (!representation.dependsOnRepresentation(ownerType))
+			return methodCallOnId(b, receiverId, ownerType, owner, methodKey, method, semanticArgumentIds, dispatch,
+				span);
 		return representation.throughOwnerId(b, ownerType, [receiverId].concat(semanticArgumentIds),
 			representation.resolveMethodResult(ownerType, owner, method).semantic, Calls(methodKey), span,
-			(tb, resolvedOwner, valueIds) -> {
-				var physicalArgIds = representation.adaptMethodArgumentsId(tb, resolvedOwner, owner, method,
-					valueIds.slice(1), dispatch),
-					methodResult = representation.resolveMethodResult(resolvedOwner, owner, method),
-					mark = tb.markExprs();
-				for (argId in physicalArgIds)
-					tb.pushExpr(argId);
-				var argsStart = tb.commitExprs(mark);
-				var callId = tb.emitMethodCallIds(valueIds[0], methodKey, argsStart, physicalArgIds.length,
-					methodResult.physical, span);
-				return representation.memberResultBoundaryId(tb, callId, methodResult, resolvedOwner, owner, method);
-			});
+			(tb, resolvedOwner, valueIds) -> methodCallOnId(tb, valueIds[0], resolvedOwner, owner, methodKey, method,
+			valueIds.slice(1), dispatch, span));
+	}
+
+	/** `methodCallId` once how the members of `ownerType` are stored is known. */
+	function methodCallOnId(b:TypedBodyBuilder, receiverId:TypedExprId, ownerType:CompilerType, owner:String,
+			methodKey:String, method:AstFunction, semanticArgumentIds:Array<TypedExprId>, dispatch:Bool,
+			span:SourceSpan):TypedExprId {
+		var representation = session.representation,
+			physicalArgIds = representation.adaptMethodArgumentsId(b, ownerType, owner, method, semanticArgumentIds,
+				dispatch),
+			methodResult = representation.resolveMethodResult(ownerType, owner, method),
+			mark = b.markExprs();
+		for (argId in physicalArgIds)
+			b.pushExpr(argId);
+		var argsStart = b.commitExprs(mark),
+			callId = b.emitMethodCallIds(receiverId, methodKey, argsStart, physicalArgIds.length,
+				methodResult.physical, span);
+		return representation.memberResultBoundaryId(b, callId, methodResult, ownerType, owner, method);
 	}
 
 	/** The module giving a number's methods, which are Haxe functions too (ADR 0007, section 24); null for any other type. */

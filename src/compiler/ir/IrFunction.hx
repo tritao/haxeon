@@ -434,16 +434,16 @@ class IrFunction {
 	 */
 	public final version:Int;
 
-	@:processWide("numbers function objects under a data-owning lock; a number is never given twice and names only the object it was given to")
-	static final versions = new std.thread.Guarded<{last:Int}>({last: 0});
+	@:processWide("numbers function objects; a number is never given twice and names only the object it was given to")
+	static final versions = new std.thread.AtomicInt();
 
 	/** A number no function object has, for a memo that numbers what it made besides functions (`IrInliner`). */
 	public static function newVersion():Int
-		return versions.with(state -> ++state.last);
+		return versions.increment();
 
 	/** The last number given (`version`): every function made after this call has a greater one. */
 	public static function versionsGiven():Int
-		return versions.with(state -> state.last);
+		return versions.load();
 
 	public static inline final CENSUS_INPUT = 1;
 	public static inline final CENSUS_READ = 2;

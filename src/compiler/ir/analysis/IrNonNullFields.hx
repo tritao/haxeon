@@ -1,6 +1,7 @@
 package compiler.ir.analysis;
 
 import compiler.core.InternalError;
+import compiler.core.QualifiedName;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
@@ -2176,7 +2177,7 @@ class IrNonNullFields {
 					visitRow(block, terminator, null);
 			}
 		}
-		if (receiverClass != null && receiver.exists() && body.name == receiverClass + ".new")
+		if (receiverClass != null && receiver.exists() && QualifiedName.isMember(body.name, receiverClass, "new"))
 			made.inits = IrFieldStores.append(made.inits,
 				(body.blockCount() > 1 ? constructorInitOf(body, receiver, receiverClass, keys, graph,
 				hasFlowFresh ? scratch.flowFreshRows : null) : initOf(body, 0, -1, receiver, receiverClass, true,
@@ -2511,17 +2512,18 @@ class IrNonNullFields {
 						if (first) {
 							first = false;
 							if (pSet != null)
-								for (k => v in pSet)
-									set.set(k, v);
+								set = pSet.copy();
 							superCalled = superOut[pi];
 						} else {
 							if (pSet == null)
 								set = new SymbolMap();
 							else {
 								var keep:SymbolMap<Int> = new SymbolMap();
-								for (k => v in set)
-									if (pSet.get(k) == v)
+								for (k in set.keys()) {
+									var v = pSet.get(k);
+									if (v != null && set.get(k) == v)
 										keep.set(k, v);
+								}
 								set = keep;
 							}
 							if (superCalled != superOut[pi])
@@ -2604,10 +2606,7 @@ class IrNonNullFields {
 			var bSet = setOut[bi];
 			if (firstReturn) {
 				firstReturn = false;
-				exitSet = new SymbolMap();
-				if (bSet != null)
-					for (k => v in bSet)
-						exitSet.set(k, v);
+				exitSet = bSet == null ? new SymbolMap() : bSet.copy();
 				commonSuper = superOut[bi];
 			} else {
 				if (exitSet != null) {
@@ -2615,9 +2614,11 @@ class IrNonNullFields {
 						exitSet = new SymbolMap();
 					else {
 						var keep:SymbolMap<Int> = new SymbolMap();
-						for (k => v in exitSet)
-							if (bSet.get(k) == v)
+						for (k in exitSet.keys()) {
+							var v = bSet.get(k);
+							if (v != null && exitSet.get(k) == v)
 								keep.set(k, v);
+						}
 						exitSet = keep;
 					}
 				}
@@ -2650,9 +2651,9 @@ class IrNonNullFields {
 
 	static function sameFieldMap(a:SymbolMap<Int>, b:SymbolMap<Int>):Bool {
 		var countA = 0, countB = 0;
-		for (k => v in a) {
+		for (k in a.keys()) {
 			countA++;
-			if (b.get(k) != v)
+			if (b.get(k) != a.get(k))
 				return false;
 		}
 		for (_ in b.keys())

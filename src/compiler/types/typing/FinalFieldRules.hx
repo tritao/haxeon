@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.core.QualifiedName;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
@@ -35,7 +36,7 @@ class FinalFieldRules {
 			return;
 		var viaThis = builder.exprKindAt(objectId) == KLocal
 			&& builder.localAt(builder.exprArg0At(objectId)) == TypedLocal.RECEIVER;
-		if (viaThis && session.currentContext.sourceFunctionName == owner + ".new")
+		if (viaThis && QualifiedName.isMember(session.currentContext.sourceFunctionName, owner, "new"))
 			return;
 		fail(DiagnosticCode.READ_ONLY_BINDING,
 			'Final field "$owner.$name" can only be assigned through this in the constructor of "$owner"',

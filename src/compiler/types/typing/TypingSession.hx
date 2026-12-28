@@ -56,24 +56,24 @@ typedef ClassBodyDelta = {
 }
 
 /** Where typing stood before a body: see `TypingSession.checkpoint`. */
-typedef TypingCheckpoint = {
-	final contexts:Int;
+struct TypingCheckpoint {
+	public final contexts:Int;
 
 	/** How many units were recording their reads (`DeclarationReads.depth`). */
-	final reads:Int;
-	final outputs:Int;
-	final output:TypingOutput;
-	final defaultArgumentDepth:Int;
-	final monomorphs:Int;
-	final lintFacts:compiler.types.typing.UnitRecords.LintFactCounts;
+	public final reads:Int;
+	public final outputs:Int;
+	public final output:TypingOutput;
+	public final defaultArgumentDepth:Int;
+	public final monomorphs:Int;
+	public final lintFacts:compiler.types.typing.UnitRecords.LintFactCounts;
 	/** The body being typed, if any, and its counters, which typing that stops part way leaves raised. */
-	final context:Null<TypingContext>;
-	final loopDepth:Int;
-	final privateAccessDepth:Int;
-	final nullSafetyOffDepth:Int;
-	final generatedDepth:Int;
-	final structureSwitches:Int;
-	final nullSafetyFindings:Int;
+	public final context:Null<TypingContext>;
+	public final loopDepth:Int;
+	public final privateAccessDepth:Int;
+	public final nullSafetyOffDepth:Int;
+	public final generatedDepth:Int;
+	public final structureSwitches:Int;
+	public final nullSafetyFindings:Int;
 }
 
 /**
@@ -298,6 +298,20 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			return (bits & NameResolution.IS_CLASS) != 0;
 		var found = classDecls.exists(name);
 		resolution.setFlag(name, NameResolution.KNOWN_CLASS, NameResolution.IS_CLASS, found);
+		return found;
+	}
+
+	/**
+	 * Cached per-frame presence of the storage class of the static variables of `name`, an abstract or enum (`TypeStatics`): what
+	 * `hasClass` says of `TypeStatics.storageName(name)`, asked of nearly every name in an expression, without making that name.
+	 */
+	public function hasStatics(name:String):Bool {
+		var resolution = names();
+		var bits = resolution.flagsOf(name);
+		if ((bits & NameResolution.KNOWN_STATICS) != 0)
+			return (bits & NameResolution.HAS_STATICS) != 0;
+		var found = hasClass(compiler.semantic.TypeStatics.storageName(name));
+		resolution.setFlag(name, NameResolution.KNOWN_STATICS, NameResolution.HAS_STATICS, found);
 		return found;
 	}
 
@@ -934,8 +948,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public function checkpoint():TypingCheckpoint {
 		var context = bodyContexts.length == 0 ? null : currentContext;
 		var recorder = reads();
-		return {
-			contexts: bodyContexts.length,
+		return new TypingCheckpoint(contexts: bodyContexts.length,
 			reads: recorder == null ? 0 : recorder.depth,
 			outputs: outputs.length,
 			output: output,
@@ -948,9 +961,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			nullSafetyOffDepth: context == null ? 0 : context.nullSafetyOffDepth,
 			generatedDepth: context == null ? 0 : context.generatedDepth,
 			structureSwitches: (context == null
-				|| context.structureSwitches == null) ? 0 : context.structureSwitches.length,
-			nullSafetyFindings: nullSafety.findings.length
-		};
+			|| context.structureSwitches == null) ? 0 : context.structureSwitches.length,
+			nullSafetyFindings: nullSafety.findings.length);
 	}
 
 	/**

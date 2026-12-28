@@ -1,5 +1,6 @@
 package compiler.ir.analysis;
 
+import compiler.core.QualifiedName;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.ir.IrBody;
@@ -150,7 +151,7 @@ class IrNonNullFacts {
 		}
 		if (body.kind == SourceLambda)
 			return StringTools.startsWith(object.name, compiler.semantic.LambdaName.ENVIRONMENT_PREFIX);
-		if (body.name == object.name + ".new")
+		if (QualifiedName.isMember(body.name, object.name, "new"))
 			return true;
 		for (method in object.methods)
 			if (method.functionName.name == body.name)

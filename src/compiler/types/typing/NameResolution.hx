@@ -20,6 +20,8 @@ class NameResolution {
 	public static inline final IS_ENUM = 32;
 	public static inline final KNOWN_INTERFACE = 64;
 	public static inline final IS_INTERFACE = 128;
+	public static inline final KNOWN_STATICS = 256;
+	public static inline final HAS_STATICS = 512;
 
 	/** The stamp of the frame the answers were found in (`QueryDatabase.frameStamp`), 0 for none. */
 	var frame = 0;

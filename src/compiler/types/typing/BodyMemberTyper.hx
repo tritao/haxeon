@@ -30,6 +30,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.runtime.PlatformAbi;
 import compiler.types.typing.InlineConstantState.ResolvedInlineConstant;
+import compiler.types.typing.TypeRepresentation.TypeRepresentationResult;
 import compiler.types.analysis.BindingWalker;
 import compiler.types.analysis.FlowAnalysis;
 import compiler.types.analysis.Scope;
@@ -325,7 +326,7 @@ class BodyMemberTyper {
 			return TypeValues.interfaceReferenceId(b, resolvedStatic, prefixSpan);
 		if (resolvedStatic == "String")
 			return b.emitClassRef("String", TypeValues.classType(TString), prefixSpan);
-		if (typer.session.hasClass(TypeStatics.storageName(resolvedStatic))) {
+		if (typer.session.hasStatics(resolvedStatic)) {
 			// An abstract's statics, read through it (`Counter.count`), are its storage class's.
 			if (!receiver)
 				RuntimeTypes.rejectAbstract(resolvedStatic, prefixSpan);
@@ -431,7 +432,7 @@ class BodyMemberTyper {
 			isEnumAlias = resolvedEnumName != null && resolvedEnumName != enumName;
 		// A name that is no case of an enum with statics is one of them, read below through its storage class.
 		if (resolvedEnumName != null && !enumDeclaresCase(typer, resolvedEnumName, enumCaseName)
-			&& typer.session.hasClass(TypeStatics.storageName(resolvedEnumName)))
+			&& typer.session.hasStatics(resolvedEnumName))
 			resolvedEnumName = null;
 		if (resolvedEnumName != null) {
 			enumName = resolvedEnumName;
@@ -487,7 +488,7 @@ class BodyMemberTyper {
 			var classAbstractName = typer.session.enumAbstractName(className);
 			if (classAbstractName != null)
 				className = classAbstractName;
-			else if (typer.session.hasClass(TypeStatics.storageName(className)))
+			else if (typer.session.hasStatics(className))
 				className = TypeStatics.storageName(className);
 			if (typer.session.hasClass(className) || classAbstractName != null || PlatformAbi.isType(className)) {
 				var classObjId = b.emitClassRef(className, CompilerTypes.classValue(DeclarationId.of(className)),
@@ -837,14 +838,21 @@ class BodyMemberTyper {
 		if (nominalOwnerId != null && property == null)
 			MemberAccess.fieldById(typer.session, nominalOwnerId, name, false, span);
 		var stableFlowValue = isStableFlowReceiverId(b, objId) && isFinalInstanceField(typer, objType, name);
-		return representation.throughOwnerId(b, objType, [objId],
-			representation.resolveField(objType, name, span).semantic, Reads(name, stableFlowValue), span,
-			(tb, ownerType, valueIds) -> {
-				var fieldRepresentation = representation.resolveField(ownerType, name, span),
-					fieldId = tb.emitField(valueIds[0], name, fieldRepresentation.physical, span, stableFlowValue);
-				return representation.memberFieldBoundaryId(tb, fieldId, fieldRepresentation, ownerType, name);
-			});
+		var resolved = representation.resolveField(objType, name, span);
+		if (!representation.dependsOnRepresentation(objType))
+			return fieldReadId(representation, b, objType, objId, name, resolved, span, stableFlowValue);
+		return representation.throughOwnerId(b, objType, [objId], resolved.semantic, Reads(name, stableFlowValue),
+			span,
+			(tb, ownerType, valueIds) -> fieldReadId(representation, tb, ownerType, valueIds[0], name,
+			representation.resolveField(ownerType, name, span), span, stableFlowValue));
 	}
+
+	/** Field `name` of `objId`, an `ownerType`, as `resolved` says its type is stored and read. */
+	static function fieldReadId(representation:TypeRepresentation, b:TypedBodyBuilder, ownerType:CompilerType,
+			objId:TypedExprId, name:String, resolved:TypeRepresentationResult, span:SourceSpan,
+			stableFlowValue:Bool):TypedExprId
+		return representation.memberFieldBoundaryId(b,
+			b.emitField(objId, name, resolved.physical, span, stableFlowValue), resolved, ownerType, name);
 
 	static function isStableFlowReceiverId(b:TypedBodyBuilder, id:TypedExprId):Bool
 		return switch b.exprKindAt(id) {

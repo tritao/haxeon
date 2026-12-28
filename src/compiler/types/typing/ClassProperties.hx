@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.core.QualifiedName;
 import compiler.core.DiagnosticCode;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.typing.NullSafety.NullSafetyUse;
@@ -95,8 +96,9 @@ class ClassProperties {
 		var found = instanceField(session, type, name);
 		if (found == null || !callsAccessor(accessOf(found.field, read)))
 			return null;
-		var simple = accessorName(name, read), context = session.currentContext;
-		if (isThisId(builder, receiverId) && context.functionName == context.lexicalOwner + "." + simple) {
+		var simple = accessorName(name, read), context = session.currentContext, owner = context.lexicalOwner;
+		if (isThisId(builder, receiverId) && owner != null && QualifiedName.isMember(context.functionName, owner,
+			simple)) {
 			requireStorage(found.field, read, span);
 			return null;
 		}

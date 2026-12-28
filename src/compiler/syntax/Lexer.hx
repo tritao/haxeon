@@ -20,14 +20,19 @@ class Lexer {
 			operatorTables.value = table;
 		}
 		operators = table;
-		var nameTable = nameTables.value;
-		if (nameTable == null) {
-			nameTable = new NameTable();
-			nameTables.value = nameTable;
-		}
-		this.names = nameTable;
+		this.names = threadNames();
 		this.file = file;
 		this.source = source == null || source == file.text ? file.bytes : haxe.io.Bytes.ofString(source);
+	}
+
+	/** This thread's table of names, made when it has none. */
+	public static function threadNames():NameTable {
+		var table = nameTables.value;
+		if (table == null) {
+			table = new NameTable();
+			nameTables.value = table;
+		}
+		return table;
 	}
 
 	/** Releases the thread's borrowed scratch columns after a caller that passed `borrow = true` finishes parsing. */

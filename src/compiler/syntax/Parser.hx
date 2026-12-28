@@ -248,6 +248,10 @@ class Parser {
 	static final NO_ARGUMENTS:Array<AstArgument> = [];
 
 	final tokens:TokenTable;
+
+	/** The thread's names, for the dotted paths read here (`NameTable.member`). */
+	final names:NameTable = Lexer.threadNames();
+
 	final embedded:Null<compiler.core.EmbeddedText>;
 	final builders:ParserScratch;
 	var bodyBuilder(get, never):AstBodyBuilder;
@@ -597,7 +601,7 @@ class Parser {
 				path += ".*";
 				break;
 			}
-			path += "." + textOf(consumeName());
+			path = names.member(path, textOf(consumeName()));
 		}
 		return path;
 	}
@@ -1295,7 +1299,7 @@ class Parser {
 					span));
 				break;
 			}
-			name += "." + textOf(consumeName());
+			name = names.member(name, textOf(consumeName()));
 		}
 		return name;
 	}
@@ -4453,7 +4457,7 @@ class Parser {
 				if (missingMemberName())
 					break;
 				var part = consumeName();
-				name += "." + textOf(part);
+				name = names.member(name, textOf(part));
 				end = spanOf(part);
 			}
 			var referenceSpan = new SourceSpan(start.file, start.start, end.end);
@@ -4487,7 +4491,7 @@ class Parser {
 				if (missingMemberName())
 					break;
 				var part = consumeName();
-				name += "." + textOf(part);
+				name = names.member(name, textOf(part));
 				end = part;
 			}
 			var referenceSpan = new SourceSpan(fileOf(nameToken), startOf(nameToken), endOf(end)),
@@ -5689,7 +5693,7 @@ class Parser {
 	function parseType():AstType
 		return parseTypeUnit().type;
 
-	function parseTypeUnit():{type:AstType, parenthesized:Bool} {
+	function parseTypeUnit():ParsedType {
 		if (match(TokenKind.LeftParen)) {
 			var arguments = [], flags:Array<Int> = [], hasDecorators = false;
 			if (!check(TokenKind.RightParen)) {
@@ -5724,15 +5728,12 @@ class Parser {
 			consume(TokenKind.RightParen);
 			if (!match(TokenKind.Arrow)) {
 				if (!hasDecorators && arguments.length == 1)
-					return {type: arguments[0], parenthesized: true};
+					return new ParsedType(arguments[0], true);
 				consume(TokenKind.Arrow);
 			}
 			var result = parseTypeUnit(), canonicalFlags = ArgumentFlags.canonical(flags);
-			return {
-				type: result.parenthesized ? FunctionType(arguments, result.type,
-					canonicalFlags) : chainedFunctionType(arguments, result.type, canonicalFlags),
-				parenthesized: false
-			};
+			return new ParsedType(result.parenthesized ? FunctionType(arguments, result.type,
+				canonicalFlags) : chainedFunctionType(arguments, result.type, canonicalFlags), false);
 		}
 		var optional = match(TokenKind.Question);
 		var atomic = parseAtomicType();
@@ -5741,11 +5742,8 @@ class Parser {
 			var result = parseTypeUnit(),
 				arg = NullableType(atomic),
 				flags = [ArgumentFlags.OPTIONAL];
-			return {
-				type: result.parenthesized ? FunctionType([arg], result.type,
-					flags) : chainedFunctionType([arg], result.type, flags),
-				parenthesized: false
-			};
+			return new ParsedType(result.parenthesized ? FunctionType([arg], result.type,
+				flags) : chainedFunctionType([arg], result.type, flags), false);
 		}
 		if (match(TokenKind.Arrow)) {
 			var result = parseTypeUnit(),
@@ -5753,13 +5751,10 @@ class Parser {
 					case VoidType: [];
 					default: [atomic];
 				};
-			return {
-				type: result.parenthesized ? FunctionType(args, result.type, []) : chainedFunctionType(args,
-					result.type, []),
-				parenthesized: false
-			};
+			return new ParsedType(result.parenthesized ? FunctionType(args, result.type, []) : chainedFunctionType(args,
+				result.type, []), false);
 		}
-		return {type: atomic, parenthesized: false};
+		return new ParsedType(atomic, false);
 	}
 
 	/** A structure's `function name(a:A, ?b:B):R` field after its name, as the type `(A, ?B) -> R`. */
@@ -6660,4 +6655,10 @@ class Parser {
 				span), ForIn(_, _, _, _, span, _, _), Break(span), Continue(span), Switch(_, _, _, _, span),
 				Increment(_, _, span), Expression(_, span): span;
 		}
+}
+
+/** A type as `Parser.parseTypeUnit` reads it: `(A)` in parentheses is one argument of an arrow after it, `A -> B` a chain. */
+private struct ParsedType {
+	public final type:AstType;
+	public final parenthesized:Bool;
 }

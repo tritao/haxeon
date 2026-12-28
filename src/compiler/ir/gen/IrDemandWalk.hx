@@ -870,7 +870,7 @@ class IrDemandWalk {
 	}
 
 	function hasGenericOwnerSpecializations(owner:String):Bool {
-		for (_ => origin in facts.genericOwnerOrigins)
+		for (origin in facts.genericOwnerOrigins)
 			if (origin == owner)
 				return true;
 		return false;

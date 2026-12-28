@@ -44,6 +44,7 @@ import compiler.types.TypedAst.TypedCatchSubject;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchArmId;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchCoverageCaseId;
+import compiler.types.TypedAst.TypedSwitchCase;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedBodyCatch;
 import compiler.types.TypedBody.TypedBodySwitchCase;
@@ -68,10 +69,14 @@ class StatementTyper {
 
 	final closureTyper:ClosureTyper;
 
+	/** `BodyTyping.exhaustiveSwitch`, for the walks that ask it, made once for all of them. */
+	final exhaustive:(CompilerType, Array<TypedSwitchCase>) -> Bool;
+
 	public function new(session:TypingSession, bodyTyper:BodyTyping, closureTyper:ClosureTyper) {
 		this.session = session;
 		this.bodyTyper = bodyTyper;
 		this.closureTyper = closureTyper;
+		exhaustive = (type, cases) -> bodyTyper.exhaustiveSwitch(type, cases);
 	}
 
 	inline function b():TypedBodyBuilder
@@ -79,7 +84,7 @@ class StatementTyper {
 
 	function alwaysExitsPool(start:Int, count:Int):Bool
 		return ControlFlow.alwaysExitsBuilderPool(b(), start, count,
-			(type, cases) -> bodyTyper.exhaustiveSwitch(type, cases));
+			exhaustive);
 
 	/**
 	 * A local initialized with a reference to a declared function and never reassigned is that function: calls

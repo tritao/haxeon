@@ -558,6 +558,16 @@ class NullSafety {
 			default: false;
 		};
 
+	/** Whether `checkConversionId` has nothing to say of the value `id` as an `expected`, wherever it meets it. */
+	public function acceptsId(b:TypedBodyBuilder, id:TypedExprId, expected:CompilerType):Bool {
+		var expectedType = Monomorphs.follow(expected);
+		if (acceptsNull(expectedType))
+			return true;
+		var actual = Monomorphs.follow(b.exprTypeAt(id));
+		return !actual.match(TDynamic) && !isNullableId(b, id)
+			&& !nestedMismatch(unfoldNull(actual), expectedType, 0);
+	}
+
 	public function checkConversionId(b:TypedBodyBuilder, id:TypedExprId, expected:CompilerType,
 			use:NullSafetyUse):Void {
 		if (use == Unchecked || !active())

@@ -11,8 +11,6 @@ import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.ir.analysis.IrEdges.IrEdgeGivers;
 import compiler.ir.analysis.IrEdges.IrEdgeKind;
-import compiler.ir.passes.enums.IrInlineEnumEscapes;
-import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.pipeline.IrFunctionIndex;
 
 import compiler.core.InternalError;
@@ -495,33 +493,6 @@ class IrReachability {
 				];
 				methods.length == object.methods.length ? object : IrObjectTools.withMethods(object, methods);
 			}];
-	}
-
-	/**
-	 * A closure that crosses a Dynamic boundary (`ToDyn` of one, `SafeCast` of Dynamic to one) with an enum stored inline in its
-	 * signature is adapted after this walk (`WasmScalarClosureEscapes`), and the adapter boxes and unboxes that enum: `keep` is
-	 * called with the names of those helpers, for every such enum of `type`.
-	 */
-	public static function closureEnumHelpers(type:IrType, keep:(String) -> Void):Void {
-		var signature = switch type {
-			case Function(_, _): type;
-			case Nullable(inner): inner.match(Function(_, _)) ? inner : null;
-			default: null;
-		};
-		switch signature {
-			case Function(arguments, result):
-				for (part in arguments.concat([result])) {
-					var storage = switch part {
-						case Obj(name), Nullable(Obj(name)): IrInlineEnumLayout.enumOfStorage(name.name());
-						default: null;
-					};
-					if (storage != null) {
-						keep(IrInlineEnumEscapes.boxName(storage));
-						keep(IrInlineEnumEscapes.unboxName(storage));
-					}
-				}
-			default:
-		}
 	}
 
 	/** Calls `keep` with every class `type` names. */

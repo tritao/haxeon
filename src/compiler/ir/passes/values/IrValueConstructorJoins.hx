@@ -1,5 +1,6 @@
 package compiler.ir.passes.values;
 
+import compiler.core.QualifiedName;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
@@ -92,7 +93,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 		return switch fn.result {
 			case Obj(nameSym): var name = nameSym.name();
 				var obj = table.get(name);
-				obj != null && obj.isValue && fn.name == name + ".new";
+				obj != null && obj.isValue && QualifiedName.isMember(fn.name, name, "new");
 			default: false;
 		};
 	}

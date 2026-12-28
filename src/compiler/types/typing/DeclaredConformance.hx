@@ -55,7 +55,7 @@ class DeclaredConformance {
 		return hasId(session, type, DeclarationId.of(name));
 
 	public static inline function hasId(session:TypingSession, type:CompilerType, id:DeclarationId):Bool
-		return session.relations.satisfiesConstraint(type, TInstance(NominalKind.Interface, id, []));
+		return session.relations.satisfiesConstraint(type, CompilerTypes.bareInstance(NominalKind.Interface, id));
 
 	/**
 	 * An interface that extends `Equatable`: only structs and enums implement one (classes cannot declare equality), and

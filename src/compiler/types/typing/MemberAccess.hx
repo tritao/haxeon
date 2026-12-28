@@ -16,9 +16,9 @@ import compiler.types.InternalAccess;
 import compiler.syntax.Ast;
 
 /** A class's field, with the class that declares it. */
-typedef DeclaredField = {
-	final declaration:AstClass;
-	final field:AstField;
+struct DeclaredField {
+	public final declaration:AstClass;
+	public final field:AstField;
 }
 
 /** A member that source names, as written where it is declared. */
@@ -85,7 +85,7 @@ class MemberAccess {
 			session.readMember(FactAspect.ClassField, owner, name);
 			for (field in declaration.fields)
 				if (field.name == name && field.isStatic == isStatic)
-					return {declaration: declaration, field: field};
+					return new DeclaredField(declaration, field);
 			// A static belongs to the class that declares it: a subclass neither inherits it nor names it.
 			if (isStatic)
 				return null;

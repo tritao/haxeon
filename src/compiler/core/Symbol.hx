@@ -70,6 +70,12 @@ class SymbolTable {
 	static inline final SHARD_BITS = 4;
 	static inline final SHARD_COUNT = 1 << SHARD_BITS;
 
+	/** What stands between the two names `internPair` joins; no name has it. */
+	public static inline final PAIR_SEPARATOR = "\u0001";
+
+	@:processWide("the joined name of each pair of symbols met, sharded as `shards` is")
+	static final pairShards:Array<SymbolPairShard> = [for (_ in 0...SHARD_COUNT) new SymbolPairShard()];
+
 	@:processWide("guards assigning new dense symbol ids and growing chunks across shards")
 	static final allocLock = new Mutex();
 
@@ -135,6 +141,25 @@ class SymbolTable {
 	}
 
 	/**
+	 * Interns the names of `left` and `right` joined by `PAIR_SEPARATOR`: a pair met again is found by the two ids, without making
+	 * the joined name.
+	 */
+	public static function internPair(left:SymbolId, right:SymbolId):SymbolId {
+		var key = new SymbolPair(left.toInt(), right.toInt()),
+			shard = pairShards[(left.toInt() ^ right.toInt()) & (SHARD_COUNT - 1)];
+		shard.lock.acquire();
+		var known = shard.byPair.get(key);
+		shard.lock.release();
+		if (known != null)
+			return SymbolId.fromInt(known);
+		var joined = intern(left.name() + PAIR_SEPARATOR + right.name());
+		shard.lock.acquire();
+		shard.byPair.set(key, joined.toInt());
+		shard.lock.release();
+		return joined;
+	}
+
+	/**
 	 * Looks up `name` without interning it.
 	 * Returns `SymbolId.NONE` if `name` is `""` or has not been interned yet.
 	 */
@@ -181,6 +206,19 @@ class SymbolTable {
 
 	static function missingSymbol(raw:Int):String
 		throw new InternalError('No interned symbol $raw');
+}
+
+/** Two symbols, as a map's key. */
+private struct SymbolPair implements Hashable {
+	public final left:Int;
+	public final right:Int;
+}
+
+private class SymbolPairShard {
+	public final lock = new Mutex();
+	public final byPair:Map<SymbolPair, Int> = [];
+
+	public function new() {}
 }
 
 private class SymbolShard {

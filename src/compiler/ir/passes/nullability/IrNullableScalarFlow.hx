@@ -1043,19 +1043,19 @@ class IrBodyNullableScalars {
 	 */
 	function methodCandidate(body:IrBody, row:Int):Null<IrFunction> {
 		var receiverVal = body.operand(row, 0);
-		var receiver = switch body.valueType(receiverVal) {
-			case Obj(nameSym): var name = nameSym.name();
-				name;
+		var receiverType = switch body.valueType(receiverVal) {
+			case Obj(nameSym): nameSym;
 			default: return null;
 		};
 		if (!mayCall())
 			return null;
-		var methodSym = body.symbol(row), method = methodSym.name, current = reader;
+		var methodSym = body.symbol(row), current = reader;
 		if (current != null)
-			current.read(IrNullableScalarFlow.RESOLVE, receiver + "\u0001" + method);
+			current.read(IrNullableScalarFlow.RESOLVE,
+				SymbolTable.internPair(receiverType, SymbolId.fromInt(methodSym.id)).name());
 		var receiverId = body.valueSymbolId(receiverVal);
 		var name = !receiverId.isNone() ? pass.resolveMethodById(receiverId, methodSym)
-			: pass.resolveMethod(receiver, method);
+			: pass.resolveMethod(receiverType.name(), methodSym.name);
 		if (name == null)
 			return null;
 		var called = candidate(name);
