@@ -281,14 +281,19 @@ class CompileOptions {
 	public function withCompatHaxe(value:Bool):CompileOptions
 		return copy(inlining, nullSafety, warnings, sourcePackages, lambdaTrailingValues, null, value);
 
+	/** These options without `checkReuse`, the others kept: what `NoGcCheck` lowers a program with, after its analysis. */
+	public function withoutReuseChecks():CompileOptions
+		return copy(inlining, nullSafety, warnings, sourcePackages, lambdaTrailingValues, null, null, null, false);
+
 	function copy(inlining:Bool, nullSafety:Array<NullSafetyRule>, warnings:Array<WarningRule>,
 			sourcePackages:Array<SourcePackage>, lambdaTrailingValues:Bool,
-			?escapingClosures:Array<String>, ?compatHaxe:Bool, ?warningsAsErrors:Bool):CompileOptions
+			?escapingClosures:Array<String>, ?compatHaxe:Bool, ?warningsAsErrors:Bool,
+			?checkReuse:Bool):CompileOptions
 		return new CompileOptions({
 			inlining: inlining,
 			loadStoreForwarding: loadStoreForwarding,
 			strengthReduction: strengthReduction,
-			checkReuse: checkReuse,
+			checkReuse: checkReuse ?? this.checkReuse,
 			shiftStoreIds: shiftStoreIds,
 			wasmLegacyExceptions: wasmLegacyExceptions,
 			wasmHostStacks: wasmHostStacks,

@@ -140,13 +140,19 @@ class CompilationContext {
 	/** How many modules were parsed so far: a restarted build that changed nothing parses none, once outlines are stored. */
 	public var modulesParsed = 0;
 
+	/** The functions this build exports in place of the compiler's own (`Compiler.setExportedFunctions`), or null. */
+	public var exportsInstead:Null<Array<String>> = null;
+
+	/** Whether the functions this build lowers keep their typed bodies, which the session it was copied from still holds. */
+	public var keepsTypedBodies = false;
+
 	final owner:Compiler;
 	final defines:Map<String, String>;
 	final buildSemanticModels:Bool;
 
 	public function new(compiler:Compiler, state:SessionState, buildSemanticModels = true, requireEntry = false,
 			lowers = true, tolerateUnresolved = false, ?indexedBodyModules:Map<String, Bool>,
-			repairsSyntax = false, readsBodies = false) {
+			repairsSyntax = false, readsBodies = false, ?options:compiler.CompileOptions) {
 		this.readsBodies = readsBodies ?? false;
 		var buildSemanticModels = buildSemanticModels ?? true;
 		var requireEntry = requireEntry ?? false;
@@ -180,7 +186,8 @@ class CompilationContext {
 		backendOptions = owner.backendOptions;
 		savesUnitsAfterTables = owner.savesUnitsAfterTables;
 		eagerUnitLowering = owner.eagerUnitLowering;
-		options = owner.options;
+		var options:compiler.CompileOptions = options ?? owner.options;
+		this.options = options;
 		liveFieldReserve = owner.liveFieldReserve;
 		retention = BuildRetentionPolicy.compute(session != null, releaseSyntaxAfterTyping, livePatching,
 			options.checkReuse, buildSemanticModels, lowers, livePatching || owner.isWasmTarget());
@@ -302,7 +309,7 @@ class CompilationContext {
 		};
 
 	public function exportedFunctions():Array<String>
-		return owner.exportedFunctions.copy();
+		return rawExportedFunctions().copy();
 
 	@:allow(compiler.compilation)
 	inline function rawDefines():Map<String, String>
@@ -310,7 +317,7 @@ class CompilationContext {
 
 	@:allow(compiler.compilation)
 	inline function rawExportedFunctions():Array<String>
-		return owner.exportedFunctions;
+		return exportsInstead ?? owner.exportedFunctions;
 
 	/**
 	 * The functions an instrumented build probes, or null for an ordinary build. `haxeon-instrument=1` turns

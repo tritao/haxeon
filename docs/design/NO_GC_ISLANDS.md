@@ -138,9 +138,21 @@ What it reports in practice:
 - A struct's method with a default that returns a nullable *number* (`Null<Float>`). On Wasm only its calls on a struct in a class's field
   are errors; one that returns a `Null<Struct>` makes no box.
 
-**`haxeon check` and the editor run it too**, and report the same errors at the same lines as the build (`NoGcCheck`). Unboxing, inlining and
-direct calls are facts of the whole program, so auditing the islands' own code alone could give another answer than the build. A check
-therefore compiles the program from its entry with a second compiler, beside the one that analyses, and writes nothing:
+**`haxeon check` and the editor run it too**, and report the same errors at the same lines as the build (`NoGcCheck`). The audit runs in
+the session that analysed, on the bodies it typed: there is no second compiler, nothing is parsed or typed again, and the session keeps none of the
+code. It has two ways to an answer:
+
+- **The islands alone** (`NoGcScope`). An island calls only islands and generated code, and the optimizer decides from its callees how a function
+  takes and returns structs. So the islands, what they call and the types they name are lowered as a small program and optimized as a build
+  does it. If none allocates there, none does in the build.
+- **The whole program** (`NoGcCheck.wholeProgram`), lowered on a copy of the session's state that is then dropped. It decides where other code has a
+  say: the first time an island uses an enum with payloads that does not hold itself (it is unboxed only if no code lets it escape); a call another
+  class may override; an island that takes or returns a struct or a nullable number and is also used as a value or called through a base or an
+  interface; and an island found to allocate, which is an error only if the program reaches it. Wasm always takes this way, as its backend moves structs out
+  of their objects. What it told of the code around the islands is kept while that code is the same, so that further edits of the islands
+  are judged alone again.
+
+With `--check-reuse` a check takes both ways and fails if they differ. Which programs are audited:
 
 - **Only a program with an island of its own is audited**: one of its modules outside the standard library must declare a `@:noGc` function
   (comments and strings do not trigger it). The standard library's own islands do not count. Any other program costs one search of each new source text.
@@ -182,11 +194,19 @@ The audit reads only marked functions, and none in a program without one. In a s
 function's optimized body and what was read of the functions it calls, so an edit audits again what it changed. A function that
 fails keeps no answer, and fails again until it is changed.
 
-A check or an editor of a program with islands pays for the second compiler: about a build's time for the first audit, then only for what
-an edit changed, and the memory of a second session. In the UI showcase (651 modules, one island added, 2026-12-28, on a busy machine) the
-first check with the audit took 22 s, a check after an edit 2.0 s, and the session's heap grew from about 0.25 to 1.1 GB. The second
-compiler is let go when the last island is. Without an island the same project's repeated check took as long as before the audit existed
-(45 interleaved pairs; fastest 160 ms against 158 ms).
+What `haxeon check` and an editor pay, measured on a copy of Haxeon's own sources (about 1000 modules) with one marked function in the
+program. Times are of the whole command, on a machine with other work, so they vary by a few hundred milliseconds:
+
+| | Time | Memory held after it |
+|---|---|---|
+| Edit, no marked function in the program | 0.3 s | about 610 MB |
+| Adding the mark | 0.5 s | about 650 MB |
+| Edit of the marked function | 0.3 to 0.8 s | about 635 MB |
+
+The audit itself is about 20 ms of that when the marked functions can be judged alone. When they cannot (section 4), the session lowers the
+whole program once: 5 s at best on the same sources, up to 20 s on a busy machine, and the process keeps the larger heap, 1.3 to 1.6 GB.
+That happens on the first failure of a function not known to be reached, on the first use of a payload enum, and again after an edit to
+the code around the marked functions; it happens on every check for Wasm.
 
 ## 6. With the other marks
 

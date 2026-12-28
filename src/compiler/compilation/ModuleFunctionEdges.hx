@@ -76,7 +76,8 @@ class ModuleFunctionEdges {
 	/**
 	 * Retention's view of `state`: one entry per IR function that has one, read from `state.units` and persisted `irFacts`. A
 	 * function typed by a build that did not lower it names, until it is lowered, the enum specializations its typing made
-	 * (`ModuleUnit.enumSpecializations`) and the classes of the IR it had, if any.
+	 * (`ModuleUnit.enumSpecializations`) and the classes of the IR it had; one that never had any, as an analysis leaves each body
+	 * it types, names what its typed body does (`deferredMentionsOf`).
 	 */
 	public static function retention(state:ModuleState,
 			irFacts:Null<IrFunctionValues<UnitIrFacts>>,
@@ -84,7 +85,8 @@ class ModuleFunctionEdges {
 		var made:Null<Map<String, RetentionEntry>> = null;
 		for (name => unit in state.units.all) {
 			var ir = unit.ir, pendingEnums = (unit.irPending || unit.irDeferred) ? unit.enumSpecializations : null;
-			if (ir == null && pendingEnums == null && !unit.irDeferred)
+			var unlowered = ir == null && (unit.irDeferred || unit.irPending);
+			if (ir == null && pendingEnums == null && !unlowered)
 				continue;
 			// A function written in a method belongs to it: one in a generated class's method names that class as the method does.
 			var fn = unit.typed, root = fn;
@@ -105,7 +107,7 @@ class ModuleFunctionEdges {
 					? null : fn.originKind == FunctionOriginKind.Specialization
 					? name : fn.origin == null
 					? null : FrontendCompilation.functionSpecializationOf(state, fn.origin),
-				mentions = ir == null && unit.irDeferred
+				mentions = unlowered
 					? (fn != null && fn.releasedReaches == null
 					? deferredMentionsOf(fn, pendingEnums, genericOwnerAliases) : unit.deferredMentions)
 					: pendingMentions(ir == null ? null : UnitIrFacts.within(irFacts, ir).mentions, unit.irPending,

@@ -210,6 +210,10 @@ class NoGcIslandsMain {
 		audited(compiler);
 		auditedAgain();
 		auditedInChecks();
+		for (name in PROGRAMS)
+			checksAlike(name, sys.io.File.getContent('tests/programs/$name.hx'), null);
+		auditedInOneSession();
+		editorWithClosures();
 		marksChange();
 		uniform();
 		counted();
@@ -218,6 +222,19 @@ class NoGcIslandsMain {
 			throw wrong.join("\n");
 		Sys.println("PASS: E1038 names each use in a @:noGc function that could allocate on the collector's heap");
 	}
+
+	/** Programs with islands that build and count what they allocate. */
+	static final PROGRAMS = [
+		"no-gc-island",
+		"std-arena-list",
+		"std-bytes-buffer",
+		"std-bytes-view",
+		"std-memory-arena-structs",
+		"std-string-view",
+		"struct-generic-nested-zero-alloc",
+		"unboxed-null-defaults",
+		"unboxed-result-structs"
+	];
 
 	static final TARGETS = ["hl", "wasm32", "wasm-gc"];
 
@@ -465,6 +482,101 @@ class NoGcIslandsMain {
 			wrong.push("an audit's error stays on its module, once");
 	}
 
+	/**
+	 * The audit is of the session that analyses: over edits it types only what changed, makes no compiler beside it, leaves none of
+	 * the code it lowered there, and the errors come and go with the edits. Only what the islands do not tell alone lowers the
+	 * program, and not again while the code around them is the same.
+	 */
+	static function auditedInOneSession():Void {
+		var check = new Compiler("stdlib"),
+			list = "enum List { End; Cons(value:Int, next:List); }\nenum Step { Stay; Go(by:Int); }\n",
+			calls = "import Other;\nfunction main():Int { var kept = [for (word in ['a', 'b']) word => Other.plain(1)];"
+				+ " var add = (by:Int) -> by + (kept['a'] ?? 0); return add(Other.asked(2)); }",
+			around =
+				"function plain(value:Int):Int return value + 1;\nfunction asked(at:Int):Int return made(at, End) == null ? 1 : 2;\n",
+			good =
+				"@:noGc function made(at:Int, tail:List):Null<List> { var next = at + 1; return next > 0 ? tail : null; }",
+			also =
+				"@:noGc function made(at:Int, tail:List):Null<List> { var next = at + 2; return next > 0 ? tail : null; }",
+			bad = "@:noGc function made(at:Int, tail:List):Null<List> { var next = at + 1; return Cons(next, tail); }",
+			worse =
+				"@:noGc function made(at:Int, tail:List):Null<List> { var next = at + 3; return Cons(next, tail); }",
+			steps = (by:Int) -> "@:noGc function made(at:Int, tail:List):Null<List> { var step = at > " + by
+				+ " ? Go(at) : Stay; return switch step { case Go(more): more > 1 ? tail : null; case Stay: tail; }; }";
+		function step(what:String, island:String, error:Bool, audits:Int, whole:Int, ?others:String,
+				typedAlso:Int = 0):Void {
+			check.update("Other.hx", list + (others ?? around) + island);
+			var text:Null<String> = null, typed:Null<Array<String>> = null;
+			try
+				typed = check.analyze("Main", null, {
+					requireEntry: true,
+					indexSemantics: false,
+					fastCheck: true,
+					auditsNoGc: true
+				}).retyped
+			catch (failed:CompileError)
+				text = failed.diagnostic.format();
+			var build = new Compiler("stdlib");
+			build.update("Main.hx", calls);
+			build.update("Other.hx", list + (others ?? around) + island);
+			var built = failure(build);
+			if (text != (built == null ? null : built.format()) || (text != null) != error)
+				wrong.push('$what: the check says ${text ?? "nothing"}, the build ${built == null ? "nothing" : built.format()}');
+			if (typed != null && audits > 1 && typed.length > 1 + typedAlso)
+				wrong.push('$what: the check typed ${typed.join(", ")} again');
+			var audit = check.noGcCheck;
+			if (audit.audits != audits || audit.wholePrograms != whole)
+				wrong.push('$what: ${audit.audits} audits, ${audit.wholePrograms} of a whole program, not $audits and $whole');
+			for (name => module in check.modules)
+				for (unit in module.units.all)
+					if (unit.ir != null)
+						wrong.push('$what: the audit left code in module $name');
+		}
+		check.update("Main.hx", calls);
+		step("an island", good, false, 1, 0);
+		step("its body edited", also, false, 2, 0);
+		step("an object kept", bad, true, 3, 1);
+		step("another", worse, true, 4, 1);
+		step("mended", good, false, 5, 1);
+		step("broken again", bad, true, 6, 1);
+		step("code around it edited", good, false, 7, 1, around.split("value + 1").join("value + 2"), 1);
+		step("that code as it was", good, false, 8, 1, around, 1);
+		step("an enum the program unboxes", steps(1), false, 9, 2);
+		step("its body edited too", steps(2), false, 10, 2);
+		step("no enum", good, false, 11, 2);
+		// The session builds what it analysed.
+		try
+			check.compile("Main", null, false)
+		catch (error:CompileError)
+			wrong.push('the build after its audits: ${error.diagnostic.format()}');
+	}
+
+	/** An editor's session makes no objects of closures, which a program that has to be lowered whole has nonetheless. */
+	static function editorWithClosures():Void {
+		var editor = new Compiler("stdlib"), build = new Compiler("stdlib");
+		editor.analysisOnly = true;
+		for (island in [
+			"case Go(more): more; case Stay: 0; }",
+			"case Go(more): more + 1; case Stay: made(at, End) == null ? 1 : 0; }"
+		]) {
+			var text = "enum List { End; Cons(value:Int, next:List); }\nenum Step { Stay; Go(by:Int); }\n"
+				+ "@:noGc function made(at:Int, tail:List):List return Cons(at, tail);\n"
+				+ "@:noGc function walked(at:Int, step:Step):Int return switch step { "
+				+ island
+				+ "\nclass Held { public var call:Int -> Int = by -> by + 1; public function new() {} }\n"
+				+ "final CALLS:Array<Int -> Int> = [by -> by * 2];\n"
+				+ "function main():Int { var total = 0; var add = (by:Int) -> { total += by; [for (at in 0...by) () -> at + total].length; };"
+				+ " return add(walked(2, Go(3))) + Held().call(1) + CALLS[0](2); }";
+			editor.update("Main.hx", text);
+			build.update("Main.hx", text);
+			var found = checked(editor, "Main", []), built = failure(build);
+			if ((found == null ? null : found.format()) != (built == null ? null : built.format()))
+				wrong.push('an editor of closures: ${found == null ? "no error" : found.format()}, built: ${built == null ? "no error" : built.format()}');
+		}
+		if (editor.noGcCheck.wholePrograms == 0)
+			wrong.push("an editor of closures: its program was not lowered whole");
+	}
+
 	/** The error a check of `compiler`'s program reports, or null. */
 	static function checked(compiler:Compiler, entry:String, roots:Array<String>):Null<Diagnostic> {
 		try
@@ -583,6 +695,8 @@ class NoGcIslandsMain {
 		var found = failure(compiler);
 		if (found != null)
 			wrong.push('rejected: $declarations: ${found.format()}');
+		if (!compiler.isWasmTarget())
+			checksAlike(declarations, source(declarations), found);
 	}
 
 	/** Expects `declarations` to be rejected with E1038 in `Main.hx`, with `fragment` in the message. */
@@ -593,5 +707,26 @@ class NoGcIslandsMain {
 			wrong.push('accepted: $declarations');
 		else if (found.code != "E1038" || found.message.indexOf(fragment) < 0 || found.span.file.path != "Main.hx")
 			wrong.push('expected E1038 "$fragment" for $declarations, got ${found.format()}');
+		if (!compiler.isWasmTarget())
+			checksAlike(declarations, source(declarations), found);
+	}
+
+	/** The check of every program `accept` and `reject` build for HashLink, one session's, each program an edit of the last. */
+	static final checking = new Compiler("stdlib");
+
+	/** The same with `--check-reuse`: the islands judged alone are judged in their whole program too, and the two are compared. */
+	static final proving = {var compiler = new Compiler("stdlib");
+	compiler.options = new CompileOptions({checkReuse: true});
+	compiler;
+	};
+
+	/** Expects checks of the program `text` to report `built`, what its build did. */
+	static function checksAlike(what:String, text:String, built:Null<Diagnostic>):Void {
+		for (check in [checking, proving]) {
+			check.update("Main.hx", text);
+			var found = checked(check, "Main", []);
+			if ((found == null ? null : found.format()) != (built == null ? null : built.format()))
+				wrong.push('the check differs from the build of $what: ${found == null ? "no error" : found.format()}');
+		}
 	}
 }

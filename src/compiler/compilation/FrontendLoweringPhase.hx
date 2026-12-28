@@ -48,6 +48,8 @@ class FrontendLoweringPhase {
 		var context = build.context,
 			session = context.session,
 			recordLiveNeeds = session != null && context.livePatching && !context.isWasmTarget();
+		if (context.keepsTypedBodies)
+			return;
 		var runtimeSymbols:Null<Map<String, String>> = null;
 		if (recordLiveNeeds && build.releasedBodies.length > 0) {
 			runtimeSymbols = [];

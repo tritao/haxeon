@@ -367,6 +367,10 @@ class IrNoGcAudit extends IrFunctionPass {
 				'"${declaredName(fn)}" is @:noGc but ${found.what}', spanOf(sources, body, found.row)));
 	}
 
+	/** The function an error of the audit is about, by its declaration's name, which `check` starts the message with. */
+	public static function islandOf(error:Diagnostic):String
+		return error.message.substring(1, error.message.indexOf('"', 1));
+
 	static function declaredName(fn:IrFunction):String
 		return switch IrFunction.declarationOf(fn.kind) {
 			case GenericSpecialization(generic): generic;

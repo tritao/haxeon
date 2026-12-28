@@ -1,23 +1,184 @@
 package compiler.compilation;
 
 import compiler.Compiler;
-import compiler.core.CancellationError;
+import compiler.compilation.CompilationTransaction.DemandBodiesNeeded;
+import compiler.compilation.CompilationTransaction.StaticInitializersNeeded;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
+import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.core.Source.SourceFile;
+import compiler.ir.analysis.IrNoGcAudit;
 import compiler.modules.ModuleReachability;
+import compiler.modules.ModuleUnits.UnitVersion;
+import compiler.semantic.LambdaName;
+import compiler.types.TypeRelations;
+import compiler.types.TypedAst.TypedClass;
+import compiler.types.TypedAst.TypedEnum;
+import compiler.types.TypedAst.TypedFunction;
+import compiler.types.TypedAst.TypedInterface;
+import compiler.types.TypedAst.TypedProgram;
+import compiler.types.TypedBody;
+
+/**
+ * The code around a program's islands when it was lowered whole, and what that told: it stays true while only the islands' bodies
+ * change, as they call islands alone.
+ */
+@:access(compiler.Compiler)
+private class NoGcSurroundings {
+	/** The islands an error was found in, by name: the program reaches them. */
+	public final reached:Map<String, Bool> = [];
+
+	/** The enums with payloads the program keeps unboxed, or null while it was not lowered without an error. */
+	public var unboxed:Null<Map<String, Bool>> = null;
+
+	final program:String;
+	final classes:Array<TypedClass>;
+	final enums:Array<TypedEnum>;
+	final interfaces:Array<TypedInterface>;
+	/** The standard library's modules, whose code is the same while their text is: it names nothing of a project's. */
+	final library:Map<String, SourceFile> = [];
+
+	/** The other modules' units. */
+	final versions:Map<String, UnitVersion> = [];
+
+	/** The functions beside the islands in each of those modules that declares some. */
+	final beside:Map<String, Map<String, TypedFunction>> = [];
+
+	public function new(host:Compiler, moduleNames:Array<String>, program:String) {
+		this.program = program;
+		var typed = host.state.lastTypedProgram;
+		classes = typed == null ? [] : typed.classes;
+		enums = typed == null ? [] : typed.enums;
+		interfaces = typed == null ? [] : typed.interfaces;
+		for (name in moduleNames) {
+			var state = host.modules.get(name);
+			if (state == null)
+				continue;
+			if (state.source.isStandardLibrarySource) {
+				library.set(name, state.source);
+				continue;
+			}
+			versions.set(name, state.units.versionStamp());
+			var others:Map<String, TypedFunction> = [], has = false;
+			for (unit => entry in state.units.all) {
+				var fn = entry.typed;
+				if (fn != null)
+					if (fn.isNoGc == true)
+						has = true;
+					else
+						others.set(unit, fn);
+			}
+			if (has)
+				beside.set(name, others);
+		}
+	}
+
+	/** Whether the program of `moduleNames` is this one but for its islands' bodies. */
+	public function holds(host:Compiler, moduleNames:Array<String>, program:String):Bool {
+		if (this.program != program || !sameDeclarations(host.state.lastTypedProgram)
+			|| moduleNames.length != Maps.size(versions) + Maps.size(library))
+			return false;
+		for (name in moduleNames) {
+			var state = host.modules.get(name), version = versions.get(name);
+			if (state != null && library.get(name) == state.source)
+				continue;
+			if (state == null || version == null)
+				return false;
+			if (state.units.versionStamp() == version)
+				continue;
+			var others = beside.get(name), left = 0;
+			if (others == null)
+				return false;
+			for (unit => entry in state.units.all) {
+				var fn = entry.typed;
+				if (fn == null || fn.isNoGc == true)
+					continue;
+				var before = others.get(unit);
+				if (before == null || !sameFunction(before, fn))
+					return false;
+				left++;
+			}
+			if (left != Maps.size(others))
+				return false;
+		}
+		return true;
+	}
+
+	function sameDeclarations(now:Null<TypedProgram>):Bool
+		return now != null && same(classes, now.classes, sameClass) && same(enums, now.enums, sameEnum)
+			&& same(interfaces, now.interfaces, (_, _) -> false);
+
+	/** Whether two functions are typed alike at the same place: an edit of a file makes the others in it again. */
+	static function sameFunction(left:TypedFunction, right:TypedFunction):Bool {
+		if (left == right)
+			return true;
+		if (left.arguments.length != right.arguments.length || !TypeRelations.equals(left.result, right.result))
+			return false;
+		for (index in 0...left.arguments.length)
+			if (!TypeRelations.equals(left.arguments[index].type, right.arguments[index].type))
+				return false;
+		return sameBody(left.body, right.body);
+	}
+
+	static function sameBody(left:Null<TypedBody>, right:Null<TypedBody>):Bool {
+		if (left == right)
+			return true;
+		if (left == null || right == null || left.cold != right.cold || left.exprCount != right.exprCount
+			|| left.stmtBase != right.stmtBase
+			|| left.poolBase != right.poolBase || left.rootStart != right.rootStart || left.rootCount != right.rootCount
+			|| left.bytes.length != right.bytes.length || left.ints.length != right.ints.length)
+			return false;
+		for (index in 0...left.bytes.length)
+			if (left.bytes[index] != right.bytes[index])
+				return false;
+		for (index in 0...left.ints.length)
+			if (left.ints[index] != right.ints[index])
+				return false;
+		return same(left.strings, right.strings, (_, _) -> false) && same(left.floats, right.floats, (_, _) -> false)
+			&& same(left.types, right.types, TypeRelations.equals)
+			&& same(left.locals, right.locals, (one, another) -> one.text == another.text);
+	}
+
+	/** Whether two classes, one of a module that was edited, are declared alike; their methods are compared as functions. */
+	static function sameClass(left:TypedClass, right:TypedClass):Bool
+		return left.name == right.name && left.base == right.base && left.isValue == right.isValue
+			&& left.isFlat == right.isFlat && left.isNullSafe == right.isNullSafe
+			&& left.specializationOrigin == right.specializationOrigin
+			&& same(left.interfaces, right.interfaces, (_, _) -> false)
+			&& same(left.fields, right.fields, (field, other) -> field.name == other.name
+			&& TypeRelations.equals(field.type, other.type) && field.isStatic == other.isStatic
+			&& field.isInline == other.isInline && sameBody(field.initializer, other.initializer)
+			&& field.isDynamicMethod == other.isDynamicMethod && field.nullSafetyOff == other.nullSafetyOff)
+			&& same(left.methods, right.methods, (method, other) -> method.name == other.name
+			&& method.dispatchEntry == other.dispatchEntry && method.isStatic == other.isStatic);
+
+	static function sameEnum(left:TypedEnum, right:TypedEnum):Bool
+		return left.name == right.name && left.isRecursive == right.isRecursive && left.equatable == right.equatable
+			&& same(left.cases, right.cases, (one, other) -> one.name == other.name
+			&& same(one.params, other.params, TypeRelations.equals));
+
+	/** Whether the items of two lists are the same, or `alike`. */
+	static function same<T>(left:Array<T>, right:Array<T>, alike:(T, T) -> Bool):Bool {
+		if (left == right)
+			return true;
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index] && !alike(left[index], right[index]))
+				return false;
+		return true;
+	}
+}
 
 /**
  * The audit of `@:noGc` functions (`compiler.ir.analysis.IrNoGcAudit`) for a compiler that only analyses: `haxeon check` and an
- * editor report the `E1038` errors a build finds in the optimized code (docs/design/NO_GC_ISLANDS.md, section 5).
+ * editor report the `E1038` errors a build finds in the optimized code (docs/design/NO_GC_ISLANDS.md, section 4).
  *
- * What the optimizer keeps in a box is a fact of the whole program: which enums are unboxed, what is inlined and which calls are
- * direct follow from all of its code. So the audit is the build's own, of the program from its entry, in a compiler beside the one
- * that analyses. That one keeps nothing of it: an analysis makes no IR, and an editor's cannot. The second compiler is made for the
- * first program that declares an island outside the standard library (`declared`), stays warm as its session does, and takes only the
- * sources that changed.
+ * It runs in the session that analysed, on the bodies it typed: on the islands alone where they tell (`NoGcScope`), else on the whole
+ * program, lowered on a copy of the session's state that is dropped after (`wholeProgram`). The session keeps no code of either.
  */
 @:access(compiler.Compiler)
 class NoGcCheck {
@@ -28,21 +189,19 @@ class NoGcCheck {
 
 	final host:Compiler;
 
-	/** The host's sources the auditing compiler was given, by module. */
-	final given:Map<String, SourceFile> = [];
-
 	/** The sources searched for the mark, by module, and whether each has it. */
 	final searched:Map<String, {source:SourceFile, marked:Bool}> = [];
-
-	var auditor:Null<Compiler> = null;
-
-	/** The configuration `auditor` was made with. */
-	var configuration = "";
 
 	/** The last audit's inputs and errors, for an analysis of the same program. */
 	var audited:Null<{revision:Int, program:String, errors:Array<Diagnostic>}> = null;
 
-	/** How many programs were compiled for their audit: none while no program declared an island. */
+	/** What the last program lowered whole told of the code around its islands, which holds for a program with the same code there. */
+	var around:Null<NoGcSurroundings> = null;
+
+	/** How many of the audited programs were lowered whole (`wholeProgram`). */
+	public var wholePrograms(default, null) = 0;
+
+	/** How many programs were audited: none while no program declared an island. */
 	public var audits(default, null) = 0;
 
 	public function new(host:Compiler)
@@ -55,13 +214,11 @@ class NoGcCheck {
 	public function errors(entry:String, roots:Array<String>, moduleNames:Array<String>,
 			?token:CancellationToken):Array<Diagnostic> {
 		if (!host.options.inlining || host.livePatching || !declared(moduleNames)) {
-			// Another of an editor's programs may have islands still.
-			if (auditor != null && !Lambda.exists(searched, found -> found.marked))
-				release();
+			audited = null;
+			around = null;
 			return [];
 		}
-		var active = prepared(),
-			standalone = entry == ModuleReachability.NO_ENTRY || !hasMain(entry),
+		var standalone = entry == ModuleReachability.NO_ENTRY || !hasMain(entry),
 			main = standalone ? ENTRY : entry,
 			rooted = host.rootModules.copy();
 		if (standalone) {
@@ -69,45 +226,167 @@ class NoGcCheck {
 			for (name in described)
 				if (rooted.indexOf(name) < 0)
 					rooted.push(name);
-			active.update(ENTRY + ".hx", "function main():Void {}");
 		}
-		active.rootModules.truncate(0);
-		for (name in rooted)
-			active.rootModules.push(name);
-		active.setExportedFunctions(standalone && !host.isWasmTarget() ? islands(moduleNames)
-			: host.exportedFunctions);
-		var program = main + "\n" + rooted.join(",") + "\n" + active.exportedFunctions.join(","),
-			revision = active.state.queries.inputRevision,
+		var exports = standalone && !host.isWasmTarget() ? islands(moduleNames) : host.exportedFunctions.copy();
+		exports.sort(Reflect.compare);
+		var program = main + "\n" + rooted.join(",") + "\n" + exports.join(","),
+			revision = host.state.queries.inputRevision,
 			last = audited;
 		if (last != null && last.revision == revision && last.program == program)
 			return last.errors;
-		var found:Array<Diagnostic> = [];
 		audits++;
-		try {
-			active.compile(main, token, false);
-			// Its module is nobody's.
-			active.dropCachedResult();
-		} catch (cancelled:CancellationError) {
-			throw cancelled;
-		} catch (error:CompileError) {
-			// What else keeps this program from building is the build's to say.
-			found = [for (diagnostic in error.diagnostics) if (diagnostic.code == DiagnosticCode.NO_GC_ALLOCATION)
-				diagnostic];
-		} catch (error:haxe.Exception) {
-			if (host.options.checkReuse)
-				throw error;
-			release();
-			return [];
-		}
-		audited = {revision: active.state.queries.inputRevision, program: program, errors: found};
+		var found = judged(main, rooted, exports, moduleNames, program, token);
+		audited = {revision: revision, program: program, errors: found};
 		return found;
 	}
 
-	/** Lets go of the auditing compiler: the next audit makes one again. */
-	public function release():Void {
-		auditor = null;
-		audited = null;
-		given.clear();
+	/**
+	 * The islands' errors, from the islands alone (`NoGcScope`) where they tell: that none allocates does, and that one does when
+	 * the program is known to reach it. Else, and with `--check-reuse` always, from the whole program.
+	 */
+	function judged(main:String, rooted:Array<String>, exports:Array<String>, moduleNames:Array<String>,
+			program:String, token:Null<CancellationToken>):Array<Diagnostic> {
+		var known = around;
+		if (known != null && !known.holds(host, moduleNames, program))
+			known = null;
+		var alone:Null<Array<Diagnostic>> = switch NoGcScope.judge(host, moduleNames, exports,
+			known == null ? null : known.unboxed, token) {
+				case Clean: [];
+				case Fails(errors, true):
+					var island = IrNoGcAudit.islandOf(errors[0]);
+					exports.contains(island) || (known != null && known.reached.exists(island)) ? errors : null;
+				case Fails(_, _), Depends(_): null;
+			};
+		if (alone != null && !host.options.checkReuse)
+			return alone;
+		wholePrograms++;
+		var whole = wholeProgram(main, rooted, exports, token);
+		if (alone != null && [for (error in alone) error.format()].join("\n") != [
+			for (error in whole.errors)
+				error.format()
+		].join("\n"))
+			throw new InternalError("--check-reuse: the @:noGc functions judged alone and in their program differ");
+		if (known == null)
+			around = known = new NoGcSurroundings(host, moduleNames, program);
+		if (whole.unboxed != null)
+			known.unboxed = whole.unboxed;
+		for (error in whole.errors)
+			known.reached.set(IrNoGcAudit.islandOf(error), true);
+		return whole.errors;
+	}
+
+	/**
+	 * The errors of the program from `main`, lowered and optimized whole as its build does it, on a copy of the host's state
+	 * (`SessionState.copyForCandidate`): the bodies the analysis typed are lowered as they are, and what the lowering made is
+	 * dropped with the copy, with what it wrote to the session's database.
+	 */
+	function wholeProgram(main:String, rooted:Array<String>, exports:Array<String>,
+			token:Null<CancellationToken>):{
+				errors:Array<Diagnostic>,
+				unboxed:Null<Map<String, Bool>>
+			} {
+		var forced:Null<Map<String, Bool>> = null,
+			dropped = host.analysisOnly ? closureMakers() : [],
+			unboxed:Null<Map<String, Bool>> = null,
+			typesStaticInitializers = false;
+		while (true) {
+			var candidate = main == ENTRY ? host.candidateWithSource(ENTRY + ".hx", "function main():Void {}", ENTRY)
+				: host.state.copyForCandidate();
+			// With the functions dropped, those that field initializers hold are typed again with their declarations.
+			if (host.analysisOnly)
+				candidate.typedDeclarations = null;
+			for (unit in dropped) {
+				var units = candidate.writableState(unit.module, host.state.modules).units;
+				if (units.hasTyped(unit.name)) {
+					units.removeFunction(unit.name);
+					units.setIrPending(unit.name, true);
+				}
+			}
+			var errors:Null<Array<Diagnostic>> = null;
+			try {
+				var context = new CompilationContext(host, candidate, false, false, true, false, null, false, false,
+					host.options.withoutReuseChecks());
+				context.exportsInstead = exports;
+				context.keepsTypedBodies = true;
+				context.forceDemandUnits = forced;
+				context.typesStaticInitializers = typesStaticInitializers;
+				context.rootModules.truncate(0);
+				for (name in rooted)
+					context.rootModules.push(name);
+				unboxed = lower(context, main, token);
+				errors = [];
+			} catch (needed:DemandBodiesNeeded) {
+				// A query store restored these without the bodies the lowering reads: they are typed again.
+				var known = forced ?? new Map<String, Bool>(), fresh = false;
+				for (unit in needed.missing)
+					if (!known.exists(unit.name)) {
+						known.set(unit.name, true);
+						dropped.push(unit);
+						fresh = true;
+					}
+				forced = known;
+				if (!fresh)
+					throw new InternalError("The @:noGc audit asks again for bodies it was given");
+			} catch (needed:StaticInitializersNeeded) {
+				if (typesStaticInitializers)
+					throw new InternalError(needed.message);
+				typesStaticInitializers = true;
+			} catch (error:CompileError) {
+				// What else keeps this program from building is the build's to say.
+				errors = [for (diagnostic in error.diagnostics) if (diagnostic.code == DiagnosticCode.NO_GC_ALLOCATION)
+					diagnostic];
+			} catch (error:haxe.Exception) {
+				host.state.undoUntaken();
+				throw error;
+			}
+			host.state.undoUntaken();
+			if (errors != null)
+				return {errors: errors, unboxed: unboxed};
+		}
+	}
+
+	/**
+	 * Lowers and optimizes the program, which fails where the audit does: HashLink's is a pass, Wasm's is its backend's. Returns the
+	 * enums with payloads it keeps unboxed.
+	 */
+	static function lower(context:CompilationContext, main:String,
+			token:Null<CancellationToken>):Map<String, Bool> {
+		var frontend = FrontendCompilation.run(context, main, token, context.state.modules.copy(), Sys.time() * 1000.0,
+			true, false),
+			ir = frontend.ir,
+			unboxed:Map<String, Bool> = [];
+		if (ir == null)
+			throw new InternalError("The @:noGc audit's program was not lowered");
+		if (context.isWasmTarget())
+			context.state.backend.assemble(context, ir, frontend.regenerated, token);
+		for (object in ir.objects) {
+			var held = object.inlineEnum;
+			if (held != null)
+				unboxed.set(held, true);
+		}
+		return unboxed;
+	}
+
+	/**
+	 * The functions that hold closures or captured locals, whose objects a session that only analyses did not make
+	 * (`Compiler.analysisOnly`): lowering its program types them again, on the copy it lowers.
+	 */
+	function closureMakers():Array<{module:String, name:String}> {
+		var found:Array<{module:String, name:String}> = [], taken:Map<String, Bool> = [];
+		for (module => state in host.modules)
+			for (name => unit in state.units.all) {
+				var fn = unit.typed;
+				if (fn == null || (Maps.isEmpty(fn.cells) && !LambdaName.is(name)))
+					continue;
+				var next:Null<String> = name;
+				while (next != null && !taken.exists(next)) {
+					taken.set(next, true);
+					found.push({module: module, name: next});
+					var origin = state.units.typed(next)?.origin;
+					next = origin != null && state.units.hasTyped(origin) ? origin : null;
+				}
+			}
+		return found;
 	}
 
 	/** Whether a module of `moduleNames` outside the standard library declares a `@:noGc` function: the standard library's islands are its tests'. */
@@ -136,42 +415,6 @@ class NoGcCheck {
 				found = true;
 		}
 		return found;
-	}
-
-	/** The auditing compiler with the host's configuration and sources. */
-	function prepared():Compiler {
-		var identity = host.configurationIdentity + "\n" + host.sourceLoader.rootsIdentity(),
-			active = auditor;
-		if (active == null || configuration != identity) {
-			release();
-			active = new Compiler(host.standardLibrary);
-			active.sourceLoader = host.sourceLoader.copy();
-			// Before the interfaces, which are laid out for the configured target.
-			active.configure(host.configurationIdentity, host.configurationScopeIdentity,
-				[for (name => value in host.defines) name + "=" + value]);
-			var sources = host.ffi.configuration();
-			for (source in sources.projectionSources())
-				active.addFfiProjection(source.path, source.text);
-			for (source in sources.interfaceSources())
-				active.addFfiInterface(source.path, source.text);
-			configuration = identity;
-			auditor = active;
-		}
-		if (active.options != host.options)
-			active.options = host.options;
-		active.developmentMetadata = host.developmentMetadata;
-		active.backendOptions = host.backendOptions;
-		for (name => state in host.modules)
-			if (given.get(name) != state.source && !ModuleReachability.isPlaceholder(state)) {
-				active.update(state.source.path, state.loadedText, name, state.source.physicalPath, state.packageCode);
-				given.set(name, state.source);
-			}
-		var gone = [for (name in given.keys()) if (!host.modules.exists(name)) name];
-		for (name in gone) {
-			active.removeModule(name);
-			given.remove(name);
-		}
-		return active;
 	}
 
 	/** Whether module `entry` has an entry point a build starts at. */
