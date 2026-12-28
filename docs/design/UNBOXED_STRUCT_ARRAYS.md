@@ -1,7 +1,8 @@
 # Unboxed struct arrays
 
 Status: the storage is in use on every target; phase 1 below, access at the cost of a field, is done on HashLink's JIT and in AOT C,
-and reading one field without copying the element is done on every target. Phase 2 is open.
+and reading one field without copying the element is done on every target. Phase 2, one comparison to check an element, inline
+reference writes, loops without an iterator and the elements as `Bytes`, is done on HashLink; what is left is at the end.
 
 This note answers two questions: how `Array<S>` of a `struct` is held, and what using an element costs. It continues
 [VALUE_ARRAY_ACCESS.md](VALUE_ARRAY_ACCESS.md), which has the history of the inline reads, and [STRUCTS.md](STRUCTS.md), which has the
@@ -28,6 +29,8 @@ A value array has a header and up to three separately allocated lanes (`native/r
 | scalar | the numbers, Bools, tags and raw pointers of element 0, then of element 1, … | `MEM_KIND_NOPTR`: never scanned |
 | reference | the managed references of element 0, then of element 1, … ; absent when the struct has none | traced |
 | validity | one bit per element: whether it was written; only for arrays of non-null structs | `MEM_KIND_NOPTR` |
+
+On HashLink the header also keeps `present`, a number of leading elements known to be written (phase 2).
 
 Each lane starts with an 8-byte type word. A nested struct's fields are leaves of the element, at any depth. For a **flat** struct
 (numbers, Bools, raw pointers and structs of them), the element has exactly its C layout, padding included, and the stride is its
@@ -103,7 +106,7 @@ fails, the row's own native is called, which finds the same and raises its error
 - into a block entered only from the one that proved it, so `if (boxes[j].min.x <= x && boxes[j].max.y >= y)` checks once. A block that
   begins a `try` hands nothing on: its handler can be entered after the array shrank.
 
-A read proves presence, a write only the index. `__value_array_mark` is skipped for a present element and otherwise tests the bit before
+A read proves presence, a write only the index. `__value_array_mark` is skipped for a present element and otherwise tests for it before
 calling the native.
 
 The lane's address is loaded again for each access, on purpose: a push may move the lanes without shortening the array, so the proof
@@ -131,17 +134,106 @@ them to a handler, fails them.
 
 ## Phase 2
 
-In the order of what they should give:
+### One comparison proves an element
 
-1. **Drop the presence test.** Since ADRs 0030 and 0031 a program cannot make an unwritten element by growing an array; what is left is
-   the moment between an insertion and its mark, and `__array_clear_slot`. An array that knows it has no holes (a null validity lane)
-   would make the check a bounds check, which a counted loop already proves.
-2. **The stride as a constant.** It is loaded from the header, though the element type fixes it. As a constant it lets the C compiler
+An array of non-null structs with an unwritten element is rare, but possible: between an insertion and its mark, after
+`__array_clear_slot` (which maps use), and where an `Array<Dynamic>` that holds nulls enters typed code. Phase 1 therefore loaded and
+tested a bit for every element checked. Now the header has `present`: every element below it was written. The runtime keeps it where it
+sets and clears the bits (`hx_value_array_set_valid`) and where it publishes a length, with the invariants
+
+- `present <= size`, and every bit below `present` is set;
+- `present == size` whenever no element is unwritten, which it knows from a count of the bits set.
+
+So `index < present`, unsigned, proves both the index and the element, and is the only test a dense array takes. When it fails, compiled
+code tests the size and the bit as before, so an element after a hole is still read inline, and a hole still throws `Null access`. A
+hole ends when it is written; the array is dense again when its last one is, or when it is cut off.
+
+On the JIT two more things had to change for this to show. The call that a failed check makes is written after the function's body, so
+that a loop has no call in it and its values stay in registers; a function with a `try` keeps it in place, as the VM asks that the code
+of a try be written between the try and its handler. And an element's offset in its lane, `index * stride`, is kept for the blocks that
+only the one that computed it leads to.
+
+### Reference writes
+
+`items[i].owner = value` stores into the reference lane inline, with the collector's write barrier: `OSetMem` of a pointer on the JIT,
+`hl_gc_store_ref` in C. The index is checked as for any write.
+
+### Loops
+
+`for (p in points)` and `for (i => p in points)` already were loops over the index wherever the function has no `try`
+(`IrIteratorReplacement`), which this note had wrong. In a function with a `try`, and for arrays of enums and nullable structs, each step
+called two natives. `IrValueArrayIteration` now replaces those iterators too, on every target, when one `hasNext` and one `next` are all
+that uses the iterator and every way round the loop is past the read, a handler's included. The length and the element are read at each
+step, as the iterator reads them, so a body that grows or shortens the array sees the same elements. An iterator that is stored, passed
+on or advanced twice stays one.
+
+### The elements as bytes
+
+```haxe
+struct Instance { public var x:Float32; public var y:Float32; public var color:Int; }
+
+buffer.update(Bytes.viewStructs(instances)); // the array's own memory
+buffer.update(Bytes.ofStructs(instances));   // a copy, on every target
+```
+
+`Bytes.viewStructs` is a `Bytes` over the scalar lane: `length * Bytes.sizeOf<T>()` bytes, each element in its C layout. It is a
+`Bytes` because that is what the graphics packages and C imports take already.
+
+- **Only flat structs.** `T:Portable` rejects a struct with a reference or a nullable field when it is compiled, and names the field.
+  The runtime checks again: an array of numbers, a reference lane or another stride is an error.
+- **Only whole arrays.** An array with an unwritten element throws `Null access`, as reading it does.
+- **It cannot dangle.** The view keeps the lane alive and follows it when the collector moves it. Growth, which otherwise frees the old
+  lane at once, leaves a lane that was viewed to the collector.
+- **It is a view until the array grows.** Writes are seen both ways; after growth the array's elements are elsewhere and the view has
+  the old ones. So a view is made where it is used. Its bounds are fixed when it is made: elements removed later read as zeros.
+
+Only HashLink has it (`@:only(hl)`). Wasm GC cannot, as its lanes are not in linear memory; Wasm32 could, but its runtime has no such
+function yet. `Bytes.ofStructs` gives the same bytes everywhere.
+
+### Results
+
+Median ms of a round and, in parentheses, the fastest sample; 13 samples of 10 rounds, 2026-12-28, x86-64 Linux, both builds of the
+compiler in one rotation on one pinned CPU. "Before" is phase 1. Other work kept the machine at a load of 19 to 26 on 20 CPUs, so a
+difference of a few percent is noise.
+
+| Workload | Target | Before | After | Class instances | Flat `Array<Float>` |
+|---|---|---|---|---|---|
+| `vec3` | AOT | 5.37 (4.47) | 5.47 (3.98) | 8.20 (7.58) | 5.75 (4.60) |
+| `vec3` | JIT | 8.36 (8.06) | 7.36 (6.81) | 8.62 (7.36) | 6.17 (4.98) |
+| `bbox` | AOT | 22.50 (21.65) | 20.49 (19.86) | 20.44 (20.10) | – |
+| `bbox` | JIT | 37.03 (34.79) | 32.27 (30.80) | 32.31 (31.00) | – |
+| `ui` | AOT | 0.66 (0.61) | 0.58 (0.53) | 0.72 (0.54) | – |
+| `ui` | JIT | 1.30 (1.23) | 1.03 (1.01) | 0.85 (0.65) | – |
+| `forin` | AOT | 2.64 (1.92) | 2.50 (1.69) | 4.17 (3.81) | – |
+| `forin` | JIT | 3.89 (3.51) | 3.31 (2.80) | 4.21 (3.53) | – |
+| `pairs` | AOT | 2.90 (1.91) | 2.45 (1.97) | 3.83 (3.30) | – |
+| `pairs` | JIT | 3.65 (3.31) | 3.03 (2.68) | 3.93 (3.42) | – |
+| `guarded` | AOT | 3.50 (3.25) | 3.49 (3.21) | 3.94 (3.78) | – |
+| `guarded` | JIT | 7.40 (6.80) | 5.26 (5.00) | 4.22 (3.93) | – |
+| `refs` | AOT | 0.88 (0.88) | 0.30 (0.29) | 0.32 (0.30) | – |
+| `refs` | JIT | 0.97 (0.96) | 0.34 (0.34) | 0.29 (0.25) | – |
+
+What it says:
+
+- **`vec3`** is ahead of classes on both targets, by a third in C and by about a seventh on the JIT, which phase 1 left level. In C phase
+  2 changes nothing measurable here, and it is as fast as the flat floats.
+- **`bbox`** no longer trails classes but does not beat them: they are level, on both targets. The sweep's time is mostly mispredicted
+  branches on where boxes end, which no layout changes.
+- **`refs`** is about three times faster, and level with classes in C; on the JIT classes are still a little faster.
+- **`forin`** and **`pairs`** gain from the cheaper check on the JIT and are ahead of classes. **`guarded`** gains on the JIT, where
+  classes stay ahead: a function with a `try` keeps its values in memory and the failed checks' calls in its loop.
+- **`ui`** on the JIT is still behind classes: its elements use both lanes, and each address is computed with a stride read from the header.
+
+Memory and allocations did not change.
+
+`tests/programs/struct-array-iteration.hx` covers loops (in a `try`, nested, left early, over an array that changes), unwritten elements
+and their filling, reference writes across collections, and the bytes: their layout, sharing, growth and life. `BytesStructMain` covers
+the types `viewStructs` and `ofStructs` reject.
+
+### What is left
+
+1. **The stride as a constant.** It is loaded from the header, though the element type fixes it. As a constant it lets the C compiler
    strength-reduce the index and vectorize; it needs the layout on the IR operation (step 5 of VALUE_ARRAY_ACCESS.md).
-3. **Inline reference writes**, with the barrier, in place of `__value_array_write_ref`.
-4. **Zero-copy views for native code.** The scalar lane of a flat struct array already is a C array of the struct: `data + 8`, `length`
-   elements, `Bytes.sizeOf<S>()` apart. A view for a vertex or uniform upload needs an API that keeps the lane alive and forbids growth
-   while it is borrowed (a scoped span, ADR 0029), and that Wasm GC cannot offer, as its lanes are not in linear memory. Until then an
-   `ArenaSlice<S>`, or `Bytes` with `setStruct`, is the way to fill a buffer without a copy.
-5. **Iteration.** `for (p in points)` advances an iterator through two natives for each element. Lowering it to an index loop gives it
-   the checks above.
+2. **`viewStructs` on Wasm32**, as above.
+3. **A loop's check once.** A loop to `points.length` whose body keeps the array could check that the array is dense before it and
+   nothing inside.

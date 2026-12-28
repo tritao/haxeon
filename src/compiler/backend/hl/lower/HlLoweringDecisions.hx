@@ -299,6 +299,12 @@ class HlLoweringDecisions {
 
 	/** Where a value array keeps its validity lane (`value_arrays.c` asserts it). */
 	public static inline final VALUE_ARRAY_VALIDITY_OFFSET = 104;
+
+	/**
+	 * Where a value array with validity bits keeps the length of the prefix whose elements are all written: its size, unless an
+	 * element is unwritten (`value_arrays.c` asserts it).
+	 */
+	public static inline final VALUE_ARRAY_PRESENT_OFFSET = 120;
 	public static inline final ARRAY_DATA_OFFSET = 24;
 
 	/**
@@ -368,8 +374,9 @@ class HlLoweringDecisions {
 	}
 
 	/**
-	 * The slot a value array write at `row` stores a scalar in, when it is written inline (`HlLower.lowerValueArrayWrite`): a
-	 * number or a Bool at a constant offset. Null otherwise, for the writes of pointers, types and references, and for other calls.
+	 * The slot a value array write at `row` stores in, when it is written inline (`HlLower.lowerValueArrayWrite`): a
+	 * number or a Bool at a constant offset, or a reference, as `inlineValueArraySlot` gives them. Null otherwise, for the writes of
+	 * pointers and types, and for other calls.
 	 */
 	public static function inlineValueArrayStore(body:IrBody, row:Int):Null<InlineValueSlot> {
 		var name = body.symbol(row).name;
@@ -382,6 +389,7 @@ class HlLoweringDecisions {
 				case "f32": 32;
 				case "f64": 64;
 				case "bool": 8;
+				case "ref": return offset < 0 ? null : {offset: offset, width: 64, signed: false, reference: true};
 				default: -1;
 			};
 		// An Int64 slot is a whole word: a narrower store of one would truncate.
@@ -643,8 +651,8 @@ class ValueArrayAccessSymbols {
 			HlLoweringDecisions.VALUE_ARRAY_CHECK_INDEX,
 			HlLoweringDecisions.VALUE_ARRAY_MARK
 		]) compiler.ir.IrSymbol.of(name).id];
-		writes = [for (scalar in ["i32", "i64", "f32", "f64", "bool"])
-			compiler.ir.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_WRITE + scalar).id];
+		writes = [for (kind in ["i32", "i64", "f32", "f64", "bool", "ref"])
+			compiler.ir.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_WRITE + kind).id];
 	}
 
 	/** Whether the call at `row` is lowered inline, so its array needs a view (`HlLower.valueArrayView`). */

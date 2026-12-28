@@ -36,6 +36,14 @@ class BytesStructMain {
 		rejected('read<Named>(bytes).id', "E1003", 'field "Named.name" is String');
 		rejected('new Arena(64).alloc<Named>(2).length', "E1003", 'field "Named.name" is not Portable');
 		rejected('new Arena(64).alloc<Box>(2).length', "E1003", "type Box is not Portable");
+		// An array viewed or copied as bytes, by the same bound.
+		for (made in ["viewStructs", "ofStructs"]) {
+			rejected('Bytes.$made([new Named()]).length', "E1003", 'field "Named.name" is not Portable');
+			rejected('Bytes.$made([new Outer()]).length', "E1003", 'field "Outer.inner.items" is not Portable');
+			rejected('Bytes.$made([new Maybe()]).length', "E1003", 'field "Maybe.value" is not Portable');
+			rejected('Bytes.$made([new Box()]).length', "E1003", "type Box is not Portable");
+			rejected('Bytes.$made([new Pair<String>("")]).length', "E1003", "is not Portable");
+		}
 		interpreted();
 		Sys.println("PASS: Bytes struct operations reject types that are not flat, and lay out type parameters by specialization");
 	}

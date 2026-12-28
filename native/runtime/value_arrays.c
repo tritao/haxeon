@@ -32,6 +32,13 @@ typedef struct {
 	 * whatever the capacity (VALUE_ARRAY_ACCESS.md); null until the first growth, and for arrays without validity. */
 	vbyte *validity;
 	vbyte *pending_validity;
+	/* For arrays with validity: every element below `present` was written, so compiled code proves an index in range and its
+	 * element written with one comparison. It is the size whenever no element is unwritten (`written`, the number of bits set),
+	 * else a lower bound of the first unwritten one; the bits stay the truth (hx_value_array_set_valid). */
+	int present;
+	int written;
+	/* A Bytes views the scalar lane (__value_array_bytes): growth leaves it to the collector rather than freeing it. */
+	bool scalar_lent;
 } hx_value_array;
 
 /* HlLower inlines the reads and scalar writes of elements (VALUE_ARRAY_ACCESS.md): it resolves a header to its value
@@ -43,6 +50,8 @@ _Static_assert(sizeof(void*) != 8 || (offsetof(varray, size) == 16 && offsetof(v
 	"HlLower reads an array's size and data at these offsets");
 _Static_assert(sizeof(void*) != 8 || offsetof(hx_value_array, validity) == 104,
 	"HlLower reads the validity lane at this offset");
+_Static_assert(sizeof(void*) != 8 || offsetof(hx_value_array, present) == 120,
+	"HlLower reads the length of the written prefix at this offset");
 _Static_assert(sizeof(void*) != 8 || (offsetof(hx_value_array, references) == 32 && offsetof(hx_value_array, reference_stride) == 92),
 	"HlLower reads the reference lane and its stride at these offsets");
 
@@ -111,7 +120,21 @@ static void hx_value_array_set_valid(hx_value_array *array, int index, bool valu
 	if( !array->has_validity ) return;
 	vbyte *bits = array->validity + HL_WSIZE;
 	unsigned int mask = 1u << (index & 7);
-	if( value ) bits[index >> 3] |= mask; else bits[index >> 3] &= ~mask;
+	bool was = (bits[index >> 3] & mask) != 0;
+	if( value ) {
+		if( !was ) {
+			bits[index >> 3] |= mask;
+			array->written++;
+		}
+		if( array->written == array->array.size ) array->present = array->array.size;
+		else if( index == array->present ) array->present++;
+	} else {
+		if( was ) {
+			bits[index >> 3] &= ~mask;
+			array->written--;
+		}
+		if( index < array->present ) array->present = index;
+	}
 }
 
 static void hx_value_array_check_index(hx_value_array *array, int index) {
@@ -185,8 +208,9 @@ static void hx_lane_storage_replace_capacity(varray *value, int32_t next, bool r
 	hl_gc_store_ref(&array->pending_validity, NULL, &hlt_bytes);
 	hl_endtrap(trap);
 	/* Nothing but the header referred to the old lanes, as in hl_array_reserve: return them now, so an array that grows does not
-	 * leave its earlier lanes for the next collection. */
-	if( old_scalar != NULL ) hl_gc_free_block(old_scalar);
+	 * leave its earlier lanes for the next collection. A Bytes may still view the scalar lane, which it then keeps alive. */
+	if( old_scalar != NULL && !array->scalar_lent ) hl_gc_free_block(old_scalar);
+	array->scalar_lent = false;
 	if( old_references != NULL ) hl_gc_free_block(old_references);
 	if( old_validity != NULL ) hl_gc_free_block(old_validity);
 	return;
@@ -533,6 +557,28 @@ HL_PRIM void HL_NAME(__value_array_dynamic_append)(varray *value, vdynamic *inpu
 	hl_call4(void, array->dynamic_write, varray*, value, int, value->size, vdynamic*, input, bool, true);
 }
 
+/* The scalar lane of an array of structs without references, as a Bytes that shares it: `stride` is the struct's C size, which
+ * is what lies between two elements. The Bytes keeps the lane alive, and a compaction moves its data with the lane, as any
+ * view's. Growing the array moves its elements to another lane; the Bytes then still has this one. */
+HL_PRIM hx_bytes *HL_NAME(__value_array_bytes)(varray *value, int stride) {
+	if( value == NULL ) hl_null_access();
+	if( !HL_NAME(__value_array_is)(value) ) hl_error("Only an array of structs has bytes to view");
+	hx_value_array *array = hx_value_array_require(value);
+	if( array->reference_stride != 0 || !array->has_validity || array->scalar_stride_bits != (int64)stride * 8 )
+		hl_error("Only an array of structs without references has bytes to view");
+	int size = array->array.size;
+	for( int i = array->present; i < size; i++ ) hx_value_array_check_read(array, i);
+	hx_bytes *bytes = hx_bytes_wrap(NULL, 0);
+	if( size == 0 || stride == 0 ) return bytes;
+	/* The lane is read after the allocation, which may have moved it. */
+	hl_gc_store_ref(&bytes->owner, array->array.data, &hlt_bytes);
+	hl_gc_store_ref(&bytes->data, array->array.data + HL_WSIZE, &hlt_bytes);
+	bytes->length = size * stride;
+	array->scalar_lent = true;
+	return bytes;
+}
+DEFINE_PRIM(_ABSTRACT(hx_bytes),__value_array_bytes,_ARR _I32);
+
 HL_PRIM varray *HL_NAME(__value_array_copy)(varray *value) {
 	return hx_lane_copy(value);
 }
@@ -578,6 +624,8 @@ static bool hx_lane_storage_has_validity(varray *value) { return hx_value_array_
 static void hx_lane_storage_publish_length(varray *value, int32_t length) {
 	hx_value_array *array = hx_value_array_require(value);
 	array->array.size = length;
+	/* Shortened, its last elements were cleared first; an array whose elements are all written stays so. */
+	if( array->has_validity && array->written == length ) array->present = length;
 	hx_value_array_sync(array);
 }
 static varray *hx_lane_storage_new_like(varray *value, int32_t length) {

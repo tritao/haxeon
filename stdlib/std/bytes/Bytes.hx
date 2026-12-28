@@ -34,6 +34,36 @@ function ofHex(text:String):Bytes {
 	return bytes;
 }
 
+/**
+ * The elements of `values` as bytes, without a copy: the memory the array holds them in, each struct laid out as
+ * `getStruct<T>` reads it, `Bytes.sizeOf<T>()` bytes after the one before. It is what a vertex, instance or uniform buffer
+ * upload takes, or a C function that reads an array of the struct.
+ *
+ * The view and the array share the memory, so a write to either is seen through both, until the array grows: its elements
+ * then lie elsewhere, and the view keeps the memory it has. Make the view where it is used rather than keeping one. An array
+ * that shrinks leaves zeros where the removed elements were. The view keeps its memory alive by itself.
+ *
+ * `T` is a struct whose fields are all numbers, Bools or structs of them: any other struct, one that holds a String or an
+ * object among them, is a compile error. An array of numbers throws. Only HashLink has the view; `ofStructs` copies, on every
+ * target.
+ */
+@:only(hl)
+function viewStructs<T:Portable>(values:Array<T>):Bytes
+	return structBytes(cast values, Bytes.sizeOf<T>());
+
+#if !wasm
+@:hlNative("haxeon_runtime", "__value_array_bytes")
+internal extern function structBytes(values:Array<Dynamic>, stride:Int):Bytes;
+#end
+
+/** A copy of the elements of `values` as bytes, laid out as `viewStructs` gives them: the view for every target. */
+function ofStructs<T:Portable>(values:Array<T>):Bytes {
+	final stride = Bytes.sizeOf<T>(), bytes = Bytes.alloc(values.length * stride);
+	for (index in 0...values.length)
+		bytes.setStruct<T>(index * stride, values[index]);
+	return bytes;
+}
+
 internal function digit(code:Int, text:String):Int {
 	if (code >= "0".code && code <= "9".code)
 		return code - "0".code;
@@ -52,7 +82,7 @@ internal function digit(code:Int, text:String):Int {
  * layout's size (padding included, a multiple of the alignment) and alignment (its widest field's). A flat struct is one
  * whose fields are all numbers, Bools, abstracts of them or flat structs; any other `T` is a compile error.
  * A read or a write outside the bytes is a misuse, and throws, as `sub` and `getString` do.
- * `alloc`, `ofString` and `ofHex` make one.
+ * `alloc`, `ofString`, `ofHex` and `ofStructs` make one, and `viewStructs` views the memory of an array of structs.
  */
 extern class Bytes {
 	/** `length` new bytes, all zero. */

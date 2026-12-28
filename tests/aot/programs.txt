@@ -565,6 +565,7 @@ struct-array-dynamic-equality
 struct-array-dynamic-store
 struct-array-element-access
 struct-array-equality
+struct-array-iteration
 struct-array-iterator-escape
 struct-array-lane-policy
 struct-array-nested-nullable

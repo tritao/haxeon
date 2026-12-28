@@ -11,7 +11,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-CASES = ["vec3/struct", "vec3/class", "vec3/float", "bbox/struct", "bbox/class", "ui/struct", "ui/class"]
+CASES = ["vec3/struct", "vec3/class", "vec3/float", "bbox/struct", "bbox/class", "ui/struct", "ui/class",
+         "forin/struct", "forin/class", "pairs/struct", "pairs/class", "guarded/struct", "guarded/class",
+         "refs/struct", "refs/class"]
 
 
 def build():
@@ -53,8 +55,8 @@ def main():
             for target, command in targets.items():
                 rows.setdefault((case, *target), []).append(sample([str(part) for part in command], case, args.rounds,
                                                                    args.cpu, env))
-    for workload in ("vec3", "bbox", "ui"):
-        sums = {row["checksum"] for key, samples in rows.items() if key[0].startswith(workload) for row in samples}
+    for workload in dict.fromkeys(case.split("/")[0] for case in CASES):
+        sums = {row["checksum"] for key, samples in rows.items() if key[0].startswith(workload + "/") for row in samples}
         if len(sums) != 1:
             raise SystemExit(f"{workload}: the layouts and targets disagree: {sums}")
     result = []

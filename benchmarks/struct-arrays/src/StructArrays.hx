@@ -344,6 +344,124 @@ function uiObjects(rounds:Int):Void {
 	measure(rounds, Collector.allocatedBytes() - before, () -> layoutObjects(nodes, 1920.0));
 }
 
+// The 1M points and the 100k nodes read by `for (p in points)`, `for (i => p in points)`, and in a function with a `try`.
+
+@:noInline function iterateStructs(points:Array<Vec3>):Float {
+	var sum = 0.0;
+	for (p in points)
+		sum += p.x * 0.3 + p.y * 0.5 + p.z * 0.7;
+	return sum;
+}
+
+@:noInline function iterateObjects(points:Array<Vec3Object>):Float {
+	var sum = 0.0;
+	for (p in points)
+		sum += p.x * 0.3 + p.y * 0.5 + p.z * 0.7;
+	return sum;
+}
+
+@:noInline function pairStructs(points:Array<Vec3>):Float {
+	var sum = 0.0;
+	for (i => p in points)
+		sum += (p.x + p.z) * (i & 7);
+	return sum;
+}
+
+@:noInline function pairObjects(points:Array<Vec3Object>):Float {
+	var sum = 0.0;
+	for (i => p in points)
+		sum += (p.x + p.z) * (i & 7);
+	return sum;
+}
+
+@:noInline function guardedStructs(points:Array<Vec3>):Float {
+	var sum = 0.0;
+	try {
+		for (p in points)
+			sum += p.x * 0.3 + p.y * 0.5 + p.z * 0.7;
+	} catch (_:Exception) {
+		return -1.0;
+	}
+	return sum;
+}
+
+@:noInline function guardedObjects(points:Array<Vec3Object>):Float {
+	var sum = 0.0;
+	try {
+		for (p in points)
+			sum += p.x * 0.3 + p.y * 0.5 + p.z * 0.7;
+	} catch (_:Exception) {
+		return -1.0;
+	}
+	return sum;
+}
+
+function structPoints():Array<Vec3> {
+	final random = new Random(7), points:Array<Vec3> = [];
+	for (_ in 0...POINTS)
+		points.push(new Vec3(random.next(), random.next(), random.next()));
+	return points;
+}
+
+function objectPoints():Array<Vec3Object> {
+	final random = new Random(7), points:Array<Vec3Object> = [];
+	for (_ in 0...POINTS)
+		points.push(new Vec3Object(random.next(), random.next(), random.next()));
+	return points;
+}
+
+function iterationStructs(rounds:Int, body:(Array<Vec3>) -> Float):Void {
+	final before = Collector.allocatedBytes(), points = structPoints();
+	measure(rounds, Collector.allocatedBytes() - before, () -> body(points));
+}
+
+function iterationObjects(rounds:Int, body:(Array<Vec3Object>) -> Float):Void {
+	final before = Collector.allocatedBytes(), points = objectPoints();
+	measure(rounds, Collector.allocatedBytes() - before, () -> body(points));
+}
+
+// 100k nodes: give each another label and style, two references written in place.
+
+@:noInline function relabelStructs(nodes:Array<UiNode>, labels:Array<String>, styles:Array<Style>, turn:Int):Float {
+	for (i in 0...nodes.length) {
+		nodes[i].label = labels[(i + turn) & 15];
+		nodes[i].style = styles[(i + turn) & 15];
+	}
+	return nodes[turn & 15].label.length + nodes[turn & 15].style.gap;
+}
+
+@:noInline function relabelObjects(nodes:Array<UiNodeObject>, labels:Array<String>, styles:Array<Style>,
+		turn:Int):Float {
+	for (i in 0...nodes.length) {
+		nodes[i].label = labels[(i + turn) & 15];
+		nodes[i].style = styles[(i + turn) & 15];
+	}
+	return nodes[turn & 15].label.length + nodes[turn & 15].style.gap;
+}
+
+function refsStructs(rounds:Int):Void {
+	final styles = [for (i in 0...16) new Style(i * 0.25, i * 0.5)],
+		labels = [for (i in 0...16) "label" + i],
+		before = Collector.allocatedBytes(),
+		nodes:Array<UiNode> = [];
+	for (i in 0...NODES)
+		nodes.push(new UiNode(new Rect(0.0, 0.0, 0.0, 0.0), 1.0, 0, true, labels[i & 15], styles[i & 15]));
+	var turn = 0;
+	measure(rounds, Collector.allocatedBytes() - before, () -> relabelStructs(nodes, labels, styles, turn++));
+}
+
+function refsObjects(rounds:Int):Void {
+	final styles = [for (i in 0...16) new Style(i * 0.25, i * 0.5)],
+		labels = [for (i in 0...16) "label" + i],
+		before = Collector.allocatedBytes(),
+		nodes:Array<UiNodeObject> = [];
+	for (i in 0...NODES)
+		nodes.push(new UiNodeObject(new RectObject(0.0, 0.0, 0.0, 0.0), 1.0, 0, true, labels[i & 15],
+			styles[i & 15]));
+	var turn = 0;
+	measure(rounds, Collector.allocatedBytes() - before, () -> relabelObjects(nodes, labels, styles, turn++));
+}
+
 function main():Void {
 	final arguments = Sys.args(), rounds = Int.parse(arguments[2]).unwrap();
 	switch arguments[0] + "/" + arguments[1] {
@@ -354,6 +472,14 @@ function main():Void {
 		case "bbox/class": bboxObjects(rounds);
 		case "ui/struct": uiStructs(rounds);
 		case "ui/class": uiObjects(rounds);
+		case "forin/struct": iterationStructs(rounds, iterateStructs);
+		case "forin/class": iterationObjects(rounds, iterateObjects);
+		case "pairs/struct": iterationStructs(rounds, pairStructs);
+		case "pairs/class": iterationObjects(rounds, pairObjects);
+		case "guarded/struct": iterationStructs(rounds, guardedStructs);
+		case "guarded/class": iterationObjects(rounds, guardedObjects);
+		case "refs/struct": refsStructs(rounds);
+		case "refs/class": refsObjects(rounds);
 		case unknown: throw new Exception('Unknown workload $unknown');
 	}
 }

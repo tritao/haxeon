@@ -53,7 +53,7 @@ class HlArrayBounds {
 	var body:Null<IrBody> = null;
 
 	/** Whether the block began a try: its handler may be entered after anything the try did. */
-	var beganTry = false;
+	public var beganTry(default, null) = false;
 
 	var block = 0;
 	var proofs = 0;
@@ -183,6 +183,13 @@ class HlArrayBounds {
 		headBlocks[id] = block;
 		return found;
 	}
+
+	/** The array and the index of pair number `pair` (`pair`), by value id. */
+	public inline function pairArray(pair:Int):Int
+		return pairArrays[pair];
+
+	public inline function pairIndex(pair:Int):Int
+		return pairIndices[pair];
 
 	/** Whether the loops around block `blockId` prove `index` in range of `array`. */
 	public function provenByLoop(array:IrValueId, index:IrValueId, blockId:Int):Bool

@@ -548,6 +548,7 @@ reactive-thread-isolation	42
 reactive-owner-thread	42
 struct-array-nested-nullable	42
 struct-array-element-access	42
+struct-array-iteration	42
 struct-array-equality	42
 struct-array-dynamic-equality	42
 wasm-type-id-collision	42

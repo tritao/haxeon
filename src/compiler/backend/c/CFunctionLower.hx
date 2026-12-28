@@ -1317,18 +1317,27 @@ class CFunctionLower {
 		var array = body.operand(row, 0), index = body.operand(row, 1);
 		if (arrayBounds.isElement(array, index, present))
 			return;
-		var va = 'va$array', conditions:Array<String> = [];
-		if (!arrayBounds.isElement(array, index, false)) {
+		var va = 'va$array',
+			conditions:Array<String> = [],
+			tested = arrayBounds.isElement(array, index, false),
+			ranged = tested || arrayBounds.provenByLoop(array, index, currentBlock),
+			inRange = '(unsigned)${v(index)} < *(unsigned int*)($va + ${HlLoweringDecisions.ARRAY_SIZE_OFFSET})';
+		if (!tested)
 			conditions.push(va);
-			if (!arrayBounds.provenByLoop(array, index, currentBlock))
-				conditions.push('(unsigned)${v(index)} < *(unsigned int*)($va + ${HlLoweringDecisions.ARRAY_SIZE_OFFSET})');
-		}
-		if (present && HlLoweringDecisions.hasValidity(body.valueType(array)))
-			conditions.push(presenceBit(array, index));
+		if (present && HlLoweringDecisions.hasValidity(body.valueType(array))) {
+			// One comparison proves both for the usual array, which has no unwritten element.
+			var bit = presenceBit(array, index);
+			conditions.push('(HLC_LIKELY(${inPrefix(array, index)}) || ${ranged ? bit : '($inRange && $bit)'})');
+		} else if (!ranged)
+			conditions.push(inRange);
 		if (conditions.length > 0)
 			line('if( HLC_UNLIKELY(!(${conditions.join(" && ")})) ) ${callOf(row, module.requireSlot(name))};');
 		arrayBounds.proveElement(array, index, present);
 	}
+
+	/** Whether `index` is in the prefix of value array `array` whose elements are all written, as a C condition. */
+	function inPrefix(array:IrValueId, index:IrValueId):String
+		return '(unsigned)${v(index)} < *(unsigned int*)(va$array + ${HlLoweringDecisions.VALUE_ARRAY_PRESENT_OFFSET})';
 
 	/** Whether the element at `index` of value array `array` was written, as a C condition. */
 	function presenceBit(array:IrValueId, index:IrValueId):String
@@ -1358,11 +1367,15 @@ class CFunctionLower {
 		line('{ $storage e; memcpy(&e,${slotAddress(row, slot)},sizeof(e)); ${target(row)}($type)e; }');
 	}
 
-	/** A value array element's scalar write, inline as `HlLower.lowerValueArrayWrite` writes it. */
+	/** A value array element's write, inline as `HlLower.lowerValueArrayWrite` writes it. */
 	function lowerValueArrayWrite(row:Int, slot:compiler.backend.hl.lower.HlLoweringDecisions.InlineValueSlot,
 			name:String):Void {
 		requireElement(row, false, name);
 		var value = body.operand(row, body.operandCount(row) - 1);
+		if (slot.reference) {
+			line('hl_gc_store_ref(${slotAddress(row, slot)},(void*)${v(value)},NULL);');
+			return;
+		}
 		var storage = switch slot.width {
 			case 8: "unsigned char";
 			case 16: "unsigned short";
@@ -1378,7 +1391,7 @@ class CFunctionLower {
 			return;
 		requireElement(row, false, name);
 		if (HlLoweringDecisions.hasValidity(body.valueType(array)))
-			line('if( !${presenceBit(array, index)} ) ${callOf(row, module.requireSlot(name))};');
+			line('if( !(HLC_LIKELY(${inPrefix(array, index)}) || ${presenceBit(array, index)}) ) ${callOf(row, module.requireSlot(name))};');
 		arrayBounds.proveElement(array, index, true);
 	}
 

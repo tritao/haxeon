@@ -10,6 +10,7 @@ import compiler.ir.passes.scalars.IrScalarClosures;
 import compiler.ir.IrTypeTools;
 import compiler.core.PeakProbe;
 import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader;
 import compiler.backend.hl.lower.HlLoweringDecisions.HlCallKind;
 import compiler.backend.hl.lower.HlLoweringDecisions.InlineValueSlot;
@@ -2434,7 +2435,9 @@ class HlLower {
 	 * Checks the element an access at `row` names, inline and once for the accesses of it that follow in the block
 	 * (`HlArrayBounds.proveElement`): its array's header leads to a value array (`valueArrayView`), the index is in range (unless a
 	 * loop that resizes nothing proved it) and, if `present`, the element was written, for arrays that keep a bit for that. When
-	 * one does not hold it calls `native`, the row's own, which finds the same and raises its error: it never comes back.
+	 * one does not hold it calls `native`, the row's own, which finds the same and raises its error: it never comes back, so the
+	 * call is written after the function's blocks (`emitElementFailures`), where it makes nothing of a loop live across a call. A
+	 * function with a try has it here: the VM asks that what runs inside a try be written between it and its handler.
 	 */
 	function requireElement(row:Int, present:Bool, native:Int, result:Int, block:Int, instructions:HlBodyBuilder,
 			registers:Array<Int>, registerTypes:Array<Int>):Void {
@@ -2443,35 +2446,77 @@ class HlLower {
 			return;
 		var register = requireRegister(index, registers),
 			view = valueArrayView(array, instructions, registers, registerTypes),
-			slow = freshLabel(),
-			ready = freshLabel(),
 			tested = arrayBounds.isElement(array, index, false),
 			ranged = tested || arrayBounds.provenByLoop(array, index, block),
-			asksPresence = present && HlLoweringDecisions.hasValidity(body.valueType(array));
+			asksPresence = present && HlLoweringDecisions.hasValidity(body.valueType(array)),
+			slow = !tested || asksPresence ? freshLabel() : -1,
+			ready = asksPresence || hasTry ? freshLabel() : -1;
 		if (!tested)
-			if (ranged && !asksPresence)
-				instructions.emit(HlOp.JumpNotNull, view.array, ready);
-			else
-				instructions.emit(HlOp.JumpNull, view.array, slow);
+			instructions.emit(HlOp.JumpNull, view.array, slow);
+		if (asksPresence) {
+			// The usual array has no unwritten element: one comparison proves both that the index is in range and the element there.
+			var written = temporaryRegister(IrType.I32, registerTypes);
+			instructions.emit(HlOp.GetMem, written, view.array,
+				constantRegister(HlLoweringDecisions.VALUE_ARRAY_PRESENT_OFFSET, instructions, registerTypes));
+			instructions.emit(HlOp.JumpUnsignedLess, register, written, ready);
+		}
 		if (!ranged) {
 			var size = temporaryRegister(IrType.I32, registerTypes);
 			instructions.emit(HlOp.GetMem, size, view.array,
 				constantRegister(HlLoweringDecisions.ARRAY_SIZE_OFFSET, instructions, registerTypes));
-			if (asksPresence)
-				instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, register, size, slow);
-			else
-				instructions.emit(HlOp.JumpUnsignedLess, register, size, ready);
+			instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, register, size, slow);
 		}
-		if (asksPresence)
-			instructions.emit(HlOp.JumpNotEqual, presenceBit(register, view, instructions, registerTypes),
-				constantRegister(0, instructions, registerTypes), ready);
-		if (!tested || asksPresence) {
-			instructions.emit(HlOp.Label, slow);
-			instructions.emitPool(HlOp.CallN, result, native, operandRegisters(row, 0, registers));
-			instructions.emit(HlOp.Label, ready);
+		if (asksPresence) {
+			instructions.emit(HlOp.JumpEqual, presenceBit(register, view, instructions, registerTypes),
+				constantRegister(0, instructions, registerTypes), slow);
+			if (!hasTry)
+				instructions.emit(HlOp.Label, ready);
+		}
+		if (slow >= 0) {
+			var failure:ElementFailure = {
+				label: slow,
+				row: row,
+				native: native,
+				result: result
+			};
+			if (hasTry) {
+				instructions.emit(HlOp.Jump, ready);
+				emitElementFailure(failure, instructions, registers, registerTypes);
+				instructions.emit(HlOp.Label, ready);
+			} else
+				elementFailures.push(failure);
 		}
 		arrayBounds.proveElement(array, index, present);
 	}
+
+	/** The calls the checks of elements go to when they fail (`requireElement`), after the function's last block. */
+	function emitElementFailures(instructions:HlBodyBuilder, debugLocations:Array<HlDebugLocation>,
+			registers:Array<Int>, registerTypes:Array<Int>):Void {
+		for (failure in elementFailures) {
+			var start = instructions.length;
+			emitElementFailure(failure, instructions, registers, registerTypes);
+			appendDebugLocations(debugLocations, instructions.length - start,
+				requireBody().position(failure.row));
+		}
+		elementFailures.truncate(0);
+	}
+
+	function emitElementFailure(failure:ElementFailure, instructions:HlBodyBuilder, registers:Array<Int>,
+			registerTypes:Array<Int>):Void {
+		instructions.emit(HlOp.Label, failure.label);
+		instructions.emitPool(HlOp.CallN, failure.result, failure.native,
+			operandRegisters(failure.row, 0, registers));
+		// The code must end here for the VM too: the call has thrown.
+		var neverThrown = temporaryRegister(IrType.Dyn, registerTypes);
+		instructions.emit(HlOp.LoadNull, neverThrown);
+		instructions.emit(HlOp.Throw, neverThrown);
+	}
+
+	/** Whether the function being lowered has a try. */
+	var hasTry = false;
+
+	/** The failures of the element checks lowered so far in the function (`requireElement`). */
+	final elementFailures:Array<ElementFailure> = [];
 
 	/** A register that is not 0 when the element at `index` of the value array `view` was written. */
 	function presenceBit(index:Int, view:ValueArrayView, instructions:HlBodyBuilder, registerTypes:Array<Int>):Int {
@@ -2512,6 +2557,25 @@ class HlLower {
 	}
 
 	/**
+	 * Loads the reference lane of `view` into `data`, and gives where the reference `slot` of the element at `index` lies in it, after
+	 * the lane's type word.
+	 */
+	function referenceSlotPosition(index:IrValueId, slot:InlineValueSlot, view:ValueArrayView, data:Int,
+			instructions:HlBodyBuilder, registers:Array<Int>, registerTypes:Array<Int>):Int {
+		var stride = temporaryRegister(IrType.I32, registerTypes),
+			position = temporaryRegister(IrType.I32, registerTypes);
+		instructions.emit(HlOp.GetMem, data, view.array,
+			constantRegister(HlLoweringDecisions.VALUE_ARRAY_REFERENCES_OFFSET, instructions, registerTypes));
+		instructions.emit(HlOp.GetMem, stride, view.array,
+			constantRegister(HlLoweringDecisions.VALUE_ARRAY_REFERENCE_STRIDE_OFFSET, instructions, registerTypes));
+		instructions.emit(HlOp.Mul, position, requireRegister(index, registers), stride);
+		instructions.emit(HlOp.ShiftLeft, position, position, constantRegister(3, instructions, registerTypes));
+		instructions.emit(HlOp.Add, position, position,
+			constantRegister(HlLoweringDecisions.LANE_HEADER_BYTES + slot.offset * 8, instructions, registerTypes));
+		return position;
+	}
+
+	/**
 	 * A read of a value array element's scalar or reference, inline (`VALUE_ARRAY_ACCESS.md`): the element checked (`requireElement`),
 	 * a load from its lane. A read nothing uses (`used`) only checks.
 	 */
@@ -2528,17 +2592,8 @@ class HlLower {
 		var view = valueArrayView(array, instructions, registers, registerTypes),
 			data = temporaryRegister(IrType.Bytes, registerTypes);
 		if (slot.reference) {
-			var stride = temporaryRegister(IrType.I32, registerTypes),
-				position = temporaryRegister(IrType.I32, registerTypes);
-			instructions.emit(HlOp.GetMem, data, view.array,
-				constantRegister(HlLoweringDecisions.VALUE_ARRAY_REFERENCES_OFFSET, instructions, registerTypes));
-			instructions.emit(HlOp.GetMem, stride, view.array,
-				constantRegister(HlLoweringDecisions.VALUE_ARRAY_REFERENCE_STRIDE_OFFSET, instructions, registerTypes));
-			instructions.emit(HlOp.Mul, position, requireRegister(index, registers), stride);
-			instructions.emit(HlOp.ShiftLeft, position, position, constantRegister(3, instructions, registerTypes));
-			instructions.emit(HlOp.Add, position, position,
-				constantRegister(HlLoweringDecisions.LANE_HEADER_BYTES + slot.offset * 8, instructions, registerTypes));
-			instructions.emit(HlOp.GetMem, destination, data, position);
+			instructions.emit(HlOp.GetMem, destination, data,
+				referenceSlotPosition(index, slot, view, data, instructions, registers, registerTypes));
 			return;
 		}
 		instructions.emit(HlOp.GetMem, data, view.array,
@@ -2562,8 +2617,9 @@ class HlLower {
 	}
 
 	/**
-	 * A scalar write of a value array element, inline as the reads are (`lowerValueArrayRead`). An element is present once its write
-	 * marks it (`__value_array_mark`), so a write asks only that the index is in range.
+	 * A write of a value array element's scalar or reference, inline as the reads are (`lowerValueArrayRead`). An element is present
+	 * once its write marks it (`__value_array_mark`), so a write asks only that the index is in range. The VM's `SetMem` of a
+	 * reference goes through the collector's write barrier.
 	 */
 	function lowerValueArrayWrite(row:Int, output:IrValueId, slot:InlineValueSlot, native:IrSymbol, block:Int,
 			instructions:HlBodyBuilder, registers:Array<Int>, registerTypes:Array<Int>):Void {
@@ -2574,6 +2630,12 @@ class HlLower {
 			instructions, registers, registerTypes);
 		var view = valueArrayView(body.operand(row, 0), instructions, registers, registerTypes),
 			data = temporaryRegister(IrType.Bytes, registerTypes);
+		if (slot.reference) {
+			var place = referenceSlotPosition(body.operand(row, 1), slot, view, data, instructions, registers,
+				registerTypes);
+			instructions.emit(HlOp.SetMem, data, place, source);
+			return;
+		}
 		instructions.emit(HlOp.GetMem, data, view.array,
 			constantRegister(HlLoweringDecisions.ARRAY_DATA_OFFSET, instructions, registerTypes));
 		var position = scalarSlotPosition(row, slot, view, instructions, registers, registerTypes);
@@ -2593,9 +2655,14 @@ class HlLower {
 		var called = requireFunctionBySymbol(native), result = defineRegister(output, registers, registerTypes);
 		requireElement(row, false, called, result, block, instructions, registers, registerTypes);
 		if (HlLoweringDecisions.hasValidity(body.valueType(array))) {
-			var marked = freshLabel(), view = valueArrayView(array, instructions, registers, registerTypes);
-			instructions.emit(HlOp.JumpNotEqual,
-				presenceBit(requireRegister(index, registers), view, instructions, registerTypes),
+			var marked = freshLabel(),
+				view = valueArrayView(array, instructions, registers, registerTypes),
+				register = requireRegister(index, registers),
+				written = temporaryRegister(IrType.I32, registerTypes);
+			instructions.emit(HlOp.GetMem, written, view.array,
+				constantRegister(HlLoweringDecisions.VALUE_ARRAY_PRESENT_OFFSET, instructions, registerTypes));
+			instructions.emit(HlOp.JumpUnsignedLess, register, written, marked);
+			instructions.emit(HlOp.JumpNotEqual, presenceBit(register, view, instructions, registerTypes),
 				constantRegister(0, instructions, registerTypes), marked);
 			instructions.emitPool(HlOp.CallN, result, called, operandRegisters(row, 0, registers));
 			instructions.emit(HlOp.Label, marked);
@@ -3037,6 +3104,9 @@ class HlLower {
 			}
 		}
 		arrayBounds.startFunction(body, graph);
+		elementFailures.truncate(0);
+		hasTry = graph.hasTry;
+		exitOffsets.clear();
 		var instructions = scratch.hlBody, debugLocations = scratch.debugLocations;
 		instructions.reset();
 		debugLocations.truncate(0);
@@ -3097,6 +3167,16 @@ class HlLower {
 			}
 			arrayBounds.startBlock(id);
 			elementOffsets.clear();
+			// An offset depends on its index alone, so it holds in a block entered only from the one that computed it.
+			var entered = graph.predecessorCount(id) == 1 ? exitOffsets.get(graph.predecessor(id, 0)) : null;
+			if (entered != null) {
+				var at = 0;
+				while (at < entered.length) {
+					elementOffsets.set(arrayBounds.pair(IrValueId.of(entered[at]), IrValueId.of(entered[at + 1])),
+						entered[at + 2]);
+					at += 3;
+				}
+			}
 			valueArrayViews.clear();
 			var row = body.firstRow(block);
 			while (row >= 0 && row != terminator) {
@@ -3123,6 +3203,16 @@ class HlLower {
 				row = body.nextRow(row);
 			}
 			arrayBounds.endBlock(id);
+			// The handler of a try begun here may be entered before the offsets computed after that.
+			if (!arrayBounds.beganTry && !Maps.isEmpty(elementOffsets)) {
+				var offsets:Array<Int> = [];
+				for (pair => register in elementOffsets) {
+					offsets.push(arrayBounds.pairArray(pair));
+					offsets.push(arrayBounds.pairIndex(pair));
+					offsets.push(register);
+				}
+				exitOffsets.set(id, offsets);
+			}
 			if (terminator < 0)
 				throw new InternalError('Reachable IR block $id has no terminator');
 			var terminatorStart = instructions.length;
@@ -3220,6 +3310,7 @@ class HlLower {
 			}
 			appendDebugLocations(debugLocations, instructions.length - terminatorStart, body.position(terminator));
 		}
+		emitElementFailures(instructions, debugLocations, registers, registerTypes);
 
 		var scopedAssignments:Null<Array<Int>> = null;
 		if (debugAssignments.length > 0) {
@@ -5082,6 +5173,9 @@ class HlLower {
 	 */
 	final elementOffsets:Map<Int, Int> = [];
 
+	/** By block id, the offsets known where the block ends, three numbers each: the array, the index and the register. */
+	final exitOffsets:Map<Int, Array<Int>> = [];
+
 	/** The value array each array value's header leads to, resolved in the block being lowered (`valueArrayView`). */
 	final valueArrayViews:Map<Int, ValueArrayView> = [];
 
@@ -6058,6 +6152,14 @@ class HlLower {
 			requestKeys.recordFunctionRef(sym.name, index, keys, recordedAnswers);
 		return index;
 	}
+}
+
+/** The call an element's check makes when it fails: the row checked, the native it calls and the register for what that gives. */
+private typedef ElementFailure = {
+	final label:Int;
+	final row:Int;
+	final native:Int;
+	final result:Int;
 }
 
 /** A value array as raw memory (null for a header that is no value array's) and its stride in bytes. */

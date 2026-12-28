@@ -540,6 +540,7 @@ class IrValueArrayProgramRewrite {
 				changed = false;
 			if (selected) {
 				changed = IrValueArrayRangeRewrite.rewriteBody(body, cachedElem.element, factory, uses) || changed;
+				changed = IrValueArrayIteration.rewriteBody(body, cachedElem.element, scratch.bodyGraph) || changed;
 				var roots = IrValueArrayPlaceRewrite.bodyRoots(body, cachedElem.element);
 				if (!Maps.isEmpty(roots)) {
 					IrValueArrayPlaceRewrite.rewriteBody(body, cachedElem.element, objects, factory.helpers, methods,
@@ -1259,6 +1260,7 @@ class IrValueArrayProgramRewrite {
 					changed = false;
 				if (selected) {
 					changed = IrValueArrayRangeRewrite.rewriteBody(body, element, factory, uses) || changed;
+					changed = IrValueArrayIteration.rewriteBody(body, element, scratch.bodyGraph) || changed;
 					var roots = IrValueArrayPlaceRewrite.bodyRoots(body, element);
 					if (!Maps.isEmpty(roots)) {
 						IrValueArrayPlaceRewrite.rewriteBody(body, element, objects, factory.helpers, methods, roots);
