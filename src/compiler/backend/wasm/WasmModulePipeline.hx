@@ -154,11 +154,9 @@ class WasmModulePipeline {
 			instrument(module);
 		if (unitCache != null)
 			unitCache.finalize(module);
-		if (unitCache == null || unitCache.reusedFunctions == 0)
-			WasmOptimizer.foldIdenticalFunctions(module);
+		WasmOptimizer.foldIdenticalFunctions(module);
 		WasmOpportunityCensus.report(module, censusTarget, options.irCensus == true);
-		if (unitCache == null || unitCache.reusedFunctions == 0)
-			WasmOptimizer.coalesceDataSegments(module);
+		WasmOptimizer.coalesceDataSegments(module);
 		return {
 			artifact: {target: options.target, bytes: WasmEncoder.encode(module)},
 			runtimeTypeIds: runtimeTypeIds,

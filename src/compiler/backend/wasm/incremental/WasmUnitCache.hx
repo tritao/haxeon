@@ -53,6 +53,9 @@ class WasmUnitCache {
 	final nextUnits:Map<String, StoredBackendUnit> = [];
 	final pending:Array<PendingWasmUnit> = [];
 
+	/** The functions `module` holds as stored bytes, until `finalize`. */
+	final reused:Array<Int> = [];
+
 	/** How many functions were reused directly from `store` without running `WasmFunctionLower.lower`. */
 	public var reusedFunctions(default, null) = 0;
 
@@ -148,6 +151,7 @@ class WasmUnitCache {
 			return null;
 		nextUnits.set(fn.name, cached);
 		reusedFunctions++;
+		reused.push(functionIndex);
 		return new WasmFunction(fn.name, type, null, null, cached.bytes);
 	}
 
@@ -175,7 +179,9 @@ class WasmUnitCache {
 
 	/**
 	 * Finalizes all cacheable lowered functions after post-lowering passes (`WasmExceptionLowering`, `WasmFuelMetering`, GC
-	 * allocation instrumentation) have run, validates `--check-reuse` matches, and records the updated units in `store`.
+	 * allocation instrumentation) have run, validates `--check-reuse` matches, and records the updated units in `store`. The
+	 * reused functions, which those passes had already run over, are then read back into instructions: the passes left are over
+	 * the whole module, and must do to it what they do to one lowered from scratch.
 	 */
 	public function finalize(module:WasmModule):Void {
 		var count = pending.length;
@@ -205,6 +211,35 @@ class WasmUnitCache {
 			}
 		}
 		store.recordUnits(format, nextUnits);
+		if (checkReuse)
+			for (entry in pending) {
+				var fn = module.functionAt(entry.functionIndex),
+					bytes = WasmEncoder.encodeFunctionBody(fn),
+					decoded = WasmBodyDecoder.decode(fn.name, fn.type, bytes);
+				if (WasmEncoder.encodeFunctionBody(decoded).compare(bytes) != 0)
+					throw new InternalError('--check-reuse: Wasm unit ${entry.name} does not read back as it was written');
+			}
+		decodeReused(module);
+	}
+
+	function decodeReused(module:WasmModule):Void {
+		var count = reused.length;
+		if (count == 0)
+			return;
+		var threads = count >= PARALLEL_MIN_FUNCTIONS ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1,
+			indices = reused,
+			sources = [for (index in indices) module.functionAt(index)],
+			decoded:Array<Null<WasmFunction>> = [for (_ in 0...count) null];
+		compiler.core.Parallel.forEachWith(count, threads, () -> 0, (index, _) -> {
+			var fn = sources[index], bytes = fn.encodedBody;
+			if (bytes != null)
+				decoded[index] = WasmBodyDecoder.decode(fn.name, fn.type, bytes);
+		}, 16);
+		for (index in 0...count) {
+			var fn = decoded[index];
+			if (fn != null)
+				module.setFunction(indices[index], fn);
+		}
 	}
 
 	static function digestIntMap(map:Map<String, Int>, d:WideDigest):Void {
