@@ -1,0 +1,7 @@
+/build/
+/servers/haxeon/build/
+/servers/haxeon/haxeon.lock
+/servers/rust/target/
+/servers/dotnet/bin/
+/servers/dotnet/obj/
+__pycache__/

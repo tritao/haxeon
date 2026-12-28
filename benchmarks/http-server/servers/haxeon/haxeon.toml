@@ -1,0 +1,12 @@
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+target = "host"
+outputDir = "build"
+
+[package]
+name = "http-server-bench"
+
+[dependencies]
+haxeon-http = { path = "../../../../packages/http" }
+haxeon-platform = { path = "../../../../packages/platform" }

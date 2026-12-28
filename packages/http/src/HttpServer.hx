@@ -3,14 +3,11 @@ package haxeon.http;
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.NativeKitStatus;
-import haxeon.platform.event.EventBytes;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.interop.DisposalRegistration;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitNet;
-import nativekit.ffi.NativeKitNetTypes.HttpServerRequestFlags;
 import nativekit.ffi.NativeKitNetTypes.HttpServerRequestInfo;
-import nativekit.ffi.NativeKitNetTypes.NativeHttpHeader;
 import nativekit.ffi.NativeKitNetTypes.OwnedHttpServerHandle;
 import nativekit.ffi.NativeKitTypes.Event;
 import nativekit.ffi.NativeKitTypes.EventKind;
@@ -22,7 +19,11 @@ import nativekit.ffi.NativeKitTypes.Result as NativeResult;
  */
 class HttpServer implements Disposable {
 	static final activeServers:Map<Int, HttpServer> = [];
-	static final activeRequests:Map<String, HttpServerRequest> = [];
+	/** The requests NativeKit has not closed, by handle: NativeKit never gives two requests of a process the same one. */
+	static final activeRequests:Map<Int, HttpServerRequest> = [];
+
+	/** The delivery of an event that nothing in the program waits for. */
+	static final settled:() -> Void = () -> {};
 
 	/** The bound TCP port (populated even when created with `port = 0`). */
 	public final port:Int;
@@ -31,10 +32,19 @@ class HttpServer implements Disposable {
 	var requestHandler:Null<(HttpServerRequest) -> Void> = null;
 	var disposed = false;
 
+	/**
+	 * The request `deliverArrived` is to hand to the program, from its event's decoding until the event is released. There is
+	 * one at most: the pump delivers what it decoded before it decodes another event.
+	 */
+	var arrived:Null<HttpServerRequest> = null;
+	/** Made once, so that a request makes no closure. */
+	var deliverArrived:() -> Void = settled;
+
 	function new(events:EventPump, final owned:OwnedHttpServerHandle, port:Int) {
 		this.port = port;
 		events.setHttpServerHandler(decodeEvent);
 		shutdown = events.registerShutdown(dispose);
+		deliverArrived = handArrived;
 		activeServers.set(owned.borrow().rawValue, this);
 	}
 
@@ -84,59 +94,45 @@ class HttpServer implements Disposable {
 			throw BindingError.disposed("HttpServer", "The HTTP server has been disposed");
 	}
 
-	static function decodeEvent(event:Event):Null<() -> Void> {
+	function handArrived():Void {
+		var request = arrived, handler = requestHandler;
+		arrived = null;
+		if (request != null && handler != null && !disposed)
+			handler(request);
+	}
+
+	/** Copies what the program needs of an HTTP server event, before the pump releases it, and answers how to deliver it. */
+	static function decodeEvent(event:Event):() -> Void {
 		var kind = event.get_kind();
-		var requestKey = '${event.get_request_id()}';
 		if (kind == EventKind.HttpServerRequest) {
 			var server = activeServers.get(event.get_source().rawValue);
 			if (server == null)
-				return null;
+				return settled;
 			var decoded = NativeKitNet.nk_http_server_event_request(event);
 			if (decoded.status != NativeResult.Ok)
-				return null;
+				return settled;
 			var view:HttpServerRequestInfo = decoded.out_info;
-			var target = EventBytes.readUtf8Slice(view.get_target_bytes(), 0, view.get_target_size(), 0) ?? "";
-			var path = EventBytes.readUtf8Slice(view.get_path_bytes(), 0, view.get_path_size(), 0) ?? "";
-			var query = EventBytes.readUtf8Slice(view.get_query_bytes(), 0, view.get_query_size(), 0) ?? "";
-			var remote = EventBytes.readUtf8Slice(view.get_remote_address_bytes(), 0,
-				view.get_remote_address_size(), 0) ?? "";
-			var headers:Array<HttpHeader> = [];
-			for (index in 0...view.get_header_count()) {
-				var hdrRes = NativeKitNet.nk_http_server_request_header(view, index);
-				if (hdrRes.status != NativeResult.Ok)
-					continue;
-				var hdr:NativeHttpHeader = hdrRes.out_header;
-				var name = EventBytes.readUtf8Slice(hdr.get_name_bytes(), 0, hdr.get_name_size(), 0);
-				var value = EventBytes.readUtf8Slice(hdr.get_value_bytes(), 0, hdr.get_value_size(), 0);
-				if (name != null && value != null)
-					headers.push(HttpHeader(name, value));
-			}
-			var flags = view.get_flags();
-			var request = HttpServerRequest(view.get_request(), view.get_method(),
-				target, path, query, headers, remote, view.get_remote_port(),
-				(flags & HttpServerRequestFlags.KeepAlive) != HttpServerRequestFlags.empty(),
-				(flags & HttpServerRequestFlags.HasBody) != HttpServerRequestFlags.empty(),
-				view.get_content_length());
-			activeRequests.set(requestKey, request);
-			final targetServer = server;
-			return () -> {
-				if (targetServer.requestHandler != null && !targetServer.disposed)
-					targetServer.requestHandler(request);
-			};
+			var request = HttpServerRequest(view);
+			activeRequests.set(view.get_request().rawValue, request);
+			server.arrived = request;
+			return server.deliverArrived;
 		}
-		var req = activeRequests.get(requestKey);
-		if (req == null)
-			return null;
-		final targetReq = req;
-		if (kind == EventKind.HttpServerBodyData)
-			return () -> targetReq.drainBody();
-		if (kind == EventKind.HttpServerWriteDrain)
-			return () -> targetReq.notifyDrain();
+		// The other events' source is their request.
+		var key = event.get_source().rawValue;
+		var request = activeRequests.get(key);
+		if (request == null)
+			return settled;
 		if (kind == EventKind.HttpServerRequestClosed) {
+			activeRequests.remove(key);
 			var result = event.get_result();
-			activeRequests.remove(requestKey);
-			return () -> targetReq.notifyClosed(result);
+			if (request.watchesClose()) {
+				final closing:HttpServerRequest = request;
+				return () -> closing.notifyClosed(result);
+			}
+			request.notifyClosed(result);
+			return settled;
 		}
-		return null;
+		return kind == EventKind.HttpServerBodyData ? request.drainBody
+			: kind == EventKind.HttpServerWriteDrain ? request.notifyDrain : settled;
 	}
 }

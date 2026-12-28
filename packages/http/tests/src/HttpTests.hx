@@ -3,6 +3,7 @@ import haxeon.http.HttpExchange;
 import haxeon.http.HttpRequest;
 import haxeon.http.HttpServer;
 import haxeon.http.HttpServerOptions;
+import haxeon.http.HttpServerRequest;
 import haxeon.platform.app.Runtime;
 import haxeon.platform.event.EventPump;
 import nativekit.ffi.NativeKitConstants;
@@ -12,10 +13,13 @@ import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
 import std.fs.Files;
 import std.fs.Path;
+import std.net.TcpStream;
 import std.process.Command;
 import std.process.Redirect;
 import std.test.Expect;
+import std.text.Format;
 import std.text.StringBuilder;
+import std.thread.Thread;
 
 /**
  * Loopback contract test for HttpClient: a buffered request's response and its copied headers, and a streaming one's
@@ -39,6 +43,135 @@ import std.text.StringBuilder;
 	initOptions.set_event_queue_capacity(256);
 	scoped var runtime = Runtime.startNative(initOptions);
 	Expect.that(HttpServerSmoke.run(runtime.events), "HTTP server smoke test failed");
+}
+
+/** A request's head outlives its event: headers and address are read here after the handler returned and other events came. */
+@:test function httpServerReadsHeadersLater():Void
+	withServer((events, server) -> {
+		var kept:Array<HttpServerRequest> = [];
+		server.onRequest(request -> {
+			kept.push(request);
+			_ = request.respondText(200, "kept");
+		});
+		for (number in 0...3) {
+			var answer = exchangeRaw(events, server, Bytes.ofString('GET /a/$number?x=1?y HTTP/1.1\r\nHost: h\r\n'
+				+ 'X-Number: $number\r\nX-Empty:\r\nx-twice: one\r\nX-Twice: two\r\nConnection: close\r\n\r\n'));
+			Expect.that(answer.endsWith("kept"), answer);
+		}
+		Expect.equal(kept.length, 3);
+		for (number => request in kept) {
+			Expect.equal(request.path, '/a/$number');
+			Expect.equal(request.query, "x=1?y");
+			Expect.equal(request.headerValue("x-number") ?? "absent", '$number');
+			Expect.equal(request.headerValue("X-EMPTY") ?? "absent", "");
+			Expect.equal(request.headerValue("X-Twice") ?? "absent", "one");
+			Expect.that(request.headerValue("absent") == null);
+			Expect.equal(request.headers.length, 6);
+			Expect.equal(request.headers[4].value, "two");
+			// The same answers from the decoded headers.
+			Expect.equal(request.headerValue("x-number") ?? "absent", '$number');
+			Expect.that(request.headerValue("absent") == null);
+			Expect.equal(request.remoteAddress, "127.0.0.1");
+		}
+	});
+
+/** Header bytes that are not UTF-8 reach the program as Latin-1 text, and do not fail its event loop. */
+@:test function httpServerTakesAnyHeaderBytes():Void
+	withServer((events, server) -> {
+		server.onRequest(request -> _ = request.respondText(200, request.headerValue("X-Name") ?? "none",
+			"text/x-name"));
+		var head = Bytes.ofString("GET / HTTP/1.1\r\nHost: h\r\nX-Name: caf#\r\nConnection: close\r\n\r\n");
+		for (index in 0...head.length) {
+			if (head.get(index) == "#".code) head.set(index, 0xe9);
+		}
+		var answer = exchangeRaw(events, server, head);
+		Expect.that(answer.endsWith("café") && answer.contains("Content-Type: text/x-name\r\n"), answer);
+	});
+
+/** A body's end is told once, whether it is read before or after NativeKit's event for it, and so is the request's close. */
+@:test function httpServerEndsBodyOnce():Void
+	withServer((events, server) -> {
+		var ends = 0, closes = 0;
+		server.onRequest(request -> {
+			var size = 0;
+			request.onClose(_ -> closes++);
+			request.onBodyData((chunk, eof) -> {
+				size += chunk.length;
+				if (!eof) return;
+				ends++;
+				_ = request.respondText(200, 'size=$size');
+			});
+		});
+		var rounds = 40;
+		for (round in 0...rounds) {
+			// Sizes around the buffer a read takes, and one read in many.
+			var size = [1, 100, 16383, 16384, 16385, 100000][round % 6];
+			var body = "x".repeat(size);
+			var head = "POST / HTTP/1.1\r\nHost: h\r\nConnection: close\r\n";
+			var answer = exchangeRaw(events, server, Bytes.ofString(round % 2 == 0
+				? '${head}Content-Length: $size\r\n\r\n$body'
+				: '${head}Transfer-Encoding: chunked\r\n\r\n${Format.hex(size)}\r\n$body\r\n0\r\n\r\n'));
+			Expect.that(answer.endsWith('size=$size'), answer);
+		}
+		while (events.poll()) {}
+		Expect.equal(ends, rounds);
+		Expect.equal(closes, rounds);
+	});
+
+/** Threads answer with records of their own. */
+@:test function httpServerAnswersFromThreads():Void
+	withServer((events, server) -> {
+		server.onRequest(request -> {
+			if (request.path == "/here")
+				_ = request.respondText(200, "here", "text/x-here");
+			else
+				_ = Thread.spawn("http-answer", () -> _ = request.respondText(201, "there", "text/x-there"));
+		});
+		for (_ in 0...10) {
+			var here = exchangeRaw(events, server,
+				Bytes.ofString("GET /here HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n"));
+			Expect.that(here.contains(" 200 ") && here.contains("text/x-here") && here.endsWith("here"), here);
+			var there = exchangeRaw(events, server,
+				Bytes.ofString("GET /there HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n"));
+			Expect.that(there.contains(" 201 ") && there.contains("text/x-there") && there.endsWith("there"), there);
+		}
+	});
+
+function withServer(run:(EventPump, HttpServer) -> Void):Void {
+	scoped var runtime = Runtime.startNative(new InitOptions {
+		api_version = NativeKitConstants.NK_API_VERSION,
+		event_queue_capacity = 256
+	});
+	switch HttpServer.start(runtime.events) {
+		case Ok(server):
+			defer server.dispose();
+			run(runtime.events, server);
+		case Err(Unsupported(_)):
+		case Err(error):
+			Expect.that(false, error.describe());
+	}
+}
+
+/** Sends `request` as it is from a thread, polls `events` until the server closed the connection, and answers what came back. */
+function exchangeRaw(events:EventPump, server:HttpServer, request:Bytes):String {
+	final port = server.port;
+	var client = Thread.spawn("http-raw-client", () -> {
+		scoped var stream = TcpStream.connectTo("127.0.0.1", port, 5).unwrap();
+		_ = stream.setReadTimeout(5);
+		stream.write(request).unwrap();
+		var received = new BytesBuffer(), piece = Bytes.alloc(4096);
+		while (true) {
+			var count = stream.read(piece).unwrapOr(0);
+			if (count == 0)
+				return received.getBytes().toString();
+			received.addBytes(piece, 0, count);
+		}
+	});
+	while (!client.isFinished()) {
+		events.wait(0.002);
+		while (events.poll()) {}
+	}
+	return client.join();
 }
 
 private class HttpLoopback {
