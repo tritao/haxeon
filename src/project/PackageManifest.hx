@@ -471,7 +471,8 @@ class LintManifest {
 		"split-packages",
 		"no-compat",
 		"manifest-policy",
-		"unused-dependencies"
+		"unused-dependencies",
+		"undeclared-dependencies"
 	];
 
 	/** Rules that support `--fix` (every other file rule and all workspace rules are report-only). */
@@ -603,13 +604,16 @@ class LintManifest {
 	public final enable:Array<String>;
 	public final disable:Array<String>;
 	public final allowUnusedDependencies:Array<String>;
+	public final allowUndeclaredDependencies:Array<String>;
 
 	public function new(preset:String = "default", ?enable:Array<String>, ?disable:Array<String>,
-			?allowUnusedDependencies:Array<String>) {
+			?allowUnusedDependencies:Array<String>, ?allowUndeclaredDependencies:Array<String>) {
 		this.preset = preset;
 		this.enable = enable == null ? [] : enable.copy();
 		this.disable = disable == null ? [] : disable.copy();
 		this.allowUnusedDependencies = allowUnusedDependencies == null ? [] : allowUnusedDependencies.copy();
+		this.allowUndeclaredDependencies = allowUndeclaredDependencies == null
+			? [] : allowUndeclaredDependencies.copy();
 	}
 
 	/** Expands a group name or single file rule name to its concrete rules, or returns null if unknown. */
@@ -1322,8 +1326,9 @@ class PackageManifest {
 		if (table == null)
 			throw new UsageError('$path "lint" must be a table');
 		for (key in table.keys())
-			if (key != "preset" && key != "enable" && key != "disable" && key != "allowUnusedDependencies")
-				throw new UsageError('$path "lint" has unknown setting "$key" (known: preset, enable, disable, allowUnusedDependencies)');
+			if (key != "preset" && key != "enable" && key != "disable" && key != "allowUnusedDependencies"
+				&& key != "allowUndeclaredDependencies")
+				throw new UsageError('$path "lint" has unknown setting "$key" (known: preset, enable, disable, allowUnusedDependencies, allowUndeclaredDependencies)');
 		var rawPreset:Dynamic = table.rawField("preset"), preset = "default";
 		if (rawPreset != null) {
 			if (!(rawPreset is String) || LintManifest.PRESETS.indexOf(cast rawPreset) < 0)
@@ -1349,9 +1354,13 @@ class PackageManifest {
 			catch (error:InternalError) {
 				throw new UsageError(error.message);
 			};
+		var allowUndeclaredDependencies = try table.stringArray("allowUndeclaredDependencies", [])
+			catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
 		if (inherited != null)
 			enable = inherited.concat([for (name in enable) if (inherited.indexOf(name) < 0) name]);
-		return new LintManifest(preset, enable, disable, allowUnusedDependencies);
+		return new LintManifest(preset, enable, disable, allowUnusedDependencies, allowUndeclaredDependencies);
 	}
 
 	static final COMPAT_VALUES = ["haxe"];

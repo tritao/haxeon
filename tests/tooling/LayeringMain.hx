@@ -66,12 +66,14 @@ class LayeringMain {
 		}, ["mid/haxeon.toml:6: mid (layer 2) depends on high (layer 3), a higher layer"]);
 		checkPathEntries(base);
 		checkForbidRules(base);
+		checkForbidTransitiveRules(base);
 		checkUnusedDependenciesRule(base);
+		checkUndeclaredDependenciesRule(base);
 		checkSplitPackagesRule(base);
 		checkNoCompatRule(base);
 		checkCombinedWorkspaceCli(base);
 		FileTree.remove(base);
-		Sys.println("PASS: lint layering, forbid, unused-dependencies, split-packages, and no-compat report each check cleanly");
+		Sys.println("PASS: lint layering, forbid, forbid-transitive, unused-dependencies, undeclared-dependencies, split-packages, and no-compat report each check cleanly");
 	}
 
 	/** Layer entries by path, over `core/a`, `core/deep/b` and `edge/c`, where `a` depends on `c` and `c` on `b`. */
@@ -226,6 +228,79 @@ class LayeringMain {
 			throw 'forbid bad shape: expected schema error, got "$shapeErr"';
 	}
 
+	static function checkForbidTransitiveRules(base:String):Void {
+		function unit(root:String, dir:String, name:String, deps:Array<String>, ?entry:String):Void {
+			var entryLine = entry == null ? "" : 'entry = "$entry"\n';
+			write(root, '$dir/haxeon.toml',
+				'version = 1\n$entryLine[package]\nname = "$name"\n[dependencies]\n${deps.join("\n")}\n');
+		}
+		var root = Path.join([base, "forbid-transitive"]);
+		// Graph: app (program) -> ui -> mid -> forbidden-leaf, plus app -> bridge -> forbidden-leaf (3-hop vs 4-hop),
+		// and core/engine (library) -> mid -> forbidden-leaf.
+		unit(root, "leaf/bad", "forbidden-leaf", []);
+		source(root, "leaf/bad", "bad/Bad.hx", "package bad;\nclass Bad {}\n");
+		unit(root, "core/mid", "mid", ['forbidden-leaf = { path = "../../leaf/bad" }']);
+		source(root, "core/mid", "mid/Mid.hx", "package mid;\nclass Mid {}\n");
+		unit(root, "core/engine", "engine", ['mid = { path = "../mid" }']);
+		source(root, "core/engine", "engine/Engine.hx", "package engine;\nclass Engine {}\n");
+		unit(root, "ui", "ui", ['engine = { path = "../core/engine" }']);
+		source(root, "ui", "ui/Ui.hx", "package ui;\nclass Ui {}\n");
+		unit(root, "app", "app", ['ui = { path = "../ui" }', 'mid = { path = "../core/mid" }'], "app.Main");
+		source(root, "app", "app/Main.hx", "package app;\nfunction main() {}\n");
+
+		// Clean pass with standalone [layering.forbid-transitive] and unmatched preemptive globs.
+		write(root, "clean.workspace.toml",
+			'version = 1\n\n[layering.forbid-transitive]\napp = ["ghost*"]\n"core/*" = ["nonexistent/**"]\n\n'
+			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
+		var cleanWs = Path.join([root, "clean.workspace.toml"]);
+		var cleanFound = cli.lint.LayeringLint.check(cleanWs, cleanWs);
+		if (cleanFound.length != 0)
+			throw 'forbid-transitive clean: expected none, got:\n${cleanFound.join("\n")}';
+
+		// Catches shortest transitive chain for both program (`app`: 2-hop via `mid`, NOT 4-hop via `ui`) and library
+		// (`engine`: 2-hop via `mid`), and direct dep (`mid` -> `forbidden-leaf`) when matched.
+		write(root, "bad.workspace.toml",
+			'version = 1\n\n[layering.forbid-transitive]\napp = ["forbidden-*"]\n"core/*" = ["leaf/**"]\n\n'
+			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
+		var badWs = Path.join([root, "bad.workspace.toml"]);
+		var badFound = cli.lint.LayeringLint.check(badWs, badWs);
+		var expectedFragments = [
+			'app/haxeon.toml:7: app transitively depends on forbidden-leaf (via app -> mid -> forbidden-leaf), forbidden by [layering.forbid-transitive] "app" -> "forbidden-*"',
+			'core/engine/haxeon.toml:5: engine transitively depends on forbidden-leaf (via engine -> mid -> forbidden-leaf), forbidden by [layering.forbid-transitive] "core/*" -> "leaf/**"',
+			'core/mid/haxeon.toml:5: mid transitively depends on forbidden-leaf (via mid -> forbidden-leaf), forbidden by [layering.forbid-transitive] "core/*" -> "leaf/**"'
+		];
+		if (badFound.length != expectedFragments.length)
+			throw 'forbid-transitive bad: expected ${expectedFragments.length} findings, got:\n${badFound.join("\n")}';
+		for (fragment in expectedFragments)
+			if (!Lambda.exists(badFound, line -> line.indexOf(fragment) >= 0))
+				throw 'forbid-transitive bad: missing "$fragment" in:\n${badFound.join("\n")}';
+
+		// Invalid non-trailing wildcard is rejected.
+		write(root, "bad-pattern.workspace.toml",
+			'version = 1\n\n[layering.forbid-transitive]\napp = ["for*bid"]\n\n'
+			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
+		var patErr = "";
+		try
+			cli.lint.LayeringLint.check(Path.join([root, "bad-pattern.workspace.toml"]),
+				Path.join([root, "bad-pattern.workspace.toml"]))
+		catch (e:compiler.core.InternalError)
+			patErr = e.message;
+		if (patErr.indexOf('may hold "*" only at its end') < 0)
+			throw 'forbid-transitive bad pattern: expected wildcard error, got "$patErr"';
+
+		// Invalid schema is rejected by WorkspaceManifest.load.
+		write(root, "bad-shape.workspace.toml",
+			'version = 1\n\n[layering.forbid-transitive]\napp = "forbidden-leaf"\n\n'
+			+ '[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
+		var shapeErr = "";
+		try
+			build.WorkspaceManifest.load(Path.join([root, "bad-shape.workspace.toml"]))
+		catch (e:compiler.core.InternalError)
+			shapeErr = e.message;
+		if (shapeErr.indexOf("[layering.forbid-transitive]") < 0)
+			throw 'forbid-transitive bad shape: expected schema error, got "$shapeErr"';
+	}
+
 	static function checkUnusedDependenciesRule(base:String):Void {
 		var root = Path.join([base, "unused-deps"]);
 		// Used via import.
@@ -340,6 +415,102 @@ class LayeringMain {
 			|| exFound[0].indexOf('consumer declares dependency "vendor-dep"') < 0
 			|| exFound[1].indexOf('nested-sub declares dependency "leaf-unused"') < 0)
 			throw 'unused-dependencies exclude: expected consumer->vendor-dep and nested-sub->leaf-unused, got:\n${exFound.join("\n")}';
+	}
+
+	static function checkUndeclaredDependenciesRule(base:String):Void {
+		var root = Path.join([base, "undeclared-deps"]);
+		// Transitive leaf with rootPackage (files directly under src/, like haxeon-editor).
+		write(root, "trans-rp/haxeon.toml",
+			'version = 1\nrootPackage = "trans.editor"\n[package]\nname = "trans-rp"\n');
+		source(root, "trans-rp", "ViewportLook.hx", "package trans.editor;\nclass ViewportLook {}\n");
+		// Transitive leaf referenced via import and using.
+		library(root, "trans-lib", []);
+		source(root, "trans-lib", "tlib/Tool.hx", "package tlib;\nclass Tool {}\n");
+		source(root, "trans-lib", "tlib/Ext.hx", "package tlib;\nclass Ext {}\n");
+		// Transitive leaf allowlisted locally in manifest `[lint] allowUndeclaredDependencies`.
+		library(root, "trans-allow-local", []);
+		source(root, "trans-allow-local", "talocal/Local.hx", "package talocal;\nclass Local {}\n");
+		// Transitive leaf allowlisted at workspace level `[lint.allowUndeclaredDependencies]`.
+		library(root, "trans-allow-ws", []);
+		source(root, "trans-allow-ws", "taws/Ws.hx", "package taws;\nclass Ws {}\n");
+		// Direct dependency that re-exports all transitive leaves.
+		library(root, "mid-ui", ["trans-rp", "trans-lib", "trans-allow-local", "trans-allow-ws"]);
+		source(root, "mid-ui", "midui/Button.hx", "package midui;\nclass Button {}\n");
+		// Excluded unit with its own undeclared transitive usage (must be skipped).
+		write(root, "vendor/ext/haxeon.toml",
+			'version = 1\n[package]\nname = "vendor-ext"\n[dependencies]\nmid-ui = { path = "../../mid-ui" }\n');
+		source(root, "vendor/ext", "vext/ExtUser.hx", "package vext;\nimport tlib.Tool;\nclass ExtUser {}\n");
+
+		// Checked library: declares mid-ui and vendor-ext directly, uses stdlib + own module + direct dep (all OK),
+		// plus transitive refs to trans-rp (qualified), trans-lib (import + using + wildcard), and allowlisted ones.
+		write(root, "app-core/haxeon.toml",
+			'version = 1\nrootPackage = "app.core"\n[package]\nname = "app-core"\n[dependencies]\n'
+			+ 'mid-ui = { path = "../mid-ui" }\n'
+			+ 'vendor-ext = { path = "../vendor/ext" }\n'
+			+ '[lint]\nallowUndeclaredDependencies = ["trans-allow-local"]\n');
+		source(root, "app-core", "Own.hx", "package app.core;\nclass Own {}\n");
+		source(root, "app-core", "Settings.hx", [
+			'package app.core;',
+			'import haxe.io.Path;',
+			'import app.core.Own;',
+			'import midui.Button;',
+			'import talocal.Local;',
+			'import taws.Ws;',
+			'import tlib.Tool;',
+			'using tlib.Ext;',
+			'import tlib.*;',
+			'class Settings {',
+			'  public static final look = trans.editor.ViewportLook;',
+			'}',
+			''
+		].join("\n"));
+
+		write(root, "demo.workspace.toml",
+			'version = 1\n\n[lint]\nexclude = ["vendor"]\n\n'
+			+ '[lint.allowUndeclaredDependencies]\n"app-core" = ["trans-allow-ws"]\n\n'
+			+ '[[projects]]\npath = "app-core/haxeon.toml"\nname = "app-core"\n');
+		var ws = Path.join([root, "demo.workspace.toml"]);
+		var found = cli.lint.LayeringLint.checkUndeclaredDependenciesOnly(ws);
+		var expectedFragments = [
+			'app-core/src/Settings.hx:7: app-core references tlib.Tool from trans-lib, which is not declared in [dependencies] (only reached transitively)',
+			'app-core/src/Settings.hx:8: app-core references tlib.Ext from trans-lib, which is not declared in [dependencies] (only reached transitively)',
+			'app-core/src/Settings.hx:9: app-core references tlib.* from trans-lib, which is not declared in [dependencies] (only reached transitively)',
+			'app-core/src/Settings.hx:11: app-core references trans.editor.ViewportLook from trans-rp, which is not declared in [dependencies] (only reached transitively)'
+		];
+		if (found.length != expectedFragments.length)
+			throw 'undeclared-dependencies: expected ${expectedFragments.length} findings, got:\n${found.join("\n")}';
+		for (fragment in expectedFragments)
+			if (!Lambda.exists(found, line -> line.indexOf(fragment) >= 0))
+				throw 'undeclared-dependencies: missing "$fragment" in:\n${found.join("\n")}';
+
+		// CLI wiring returns 1 on violations, rejects --fix and path filters.
+		if (cli.lint.LintCommand.run(["--only", "undeclared-dependencies", "--workspace", ws]) != 1)
+			throw "expected --only undeclared-dependencies to exit 1 when transitive refs exist";
+		var fixRejected = false;
+		try {
+			cli.lint.LintCommand.run(["--fix", "--only", "undeclared-dependencies", "--workspace", ws]);
+		} catch (e:compiler.core.InternalError) {
+			fixRejected = e.message.indexOf("has no fix") >= 0;
+		}
+		if (!fixRejected)
+			throw "expected --fix --only undeclared-dependencies to fail with 'has no fix'";
+		var pathRejected = false;
+		try {
+			cli.lint.LintCommand.run(["--only", "undeclared-dependencies", "--workspace", ws, root]);
+		} catch (_:compiler.core.UsageError) {
+			pathRejected = true;
+		}
+		if (!pathRejected)
+			throw "expected --only undeclared-dependencies with path filter to throw UsageError";
+
+		// Clean workspace after allowlisting via workspace wildcard pattern exits 0.
+		write(root, "clean.workspace.toml",
+			'version = 1\n\n[lint]\nexclude = ["vendor"]\n\n'
+			+ '[lint.allowUndeclaredDependencies]\n"app-*" = ["trans-*"]\n\n'
+			+ '[[projects]]\npath = "app-core/haxeon.toml"\nname = "app-core"\n');
+		var cleanWs = Path.join([root, "clean.workspace.toml"]);
+		if (cli.lint.LintCommand.run(["--only", "undeclared-dependencies", "--workspace", cleanWs]) != 0)
+			throw "expected --only undeclared-dependencies to exit 0 after allowlisting";
 	}
 	static function checkSplitPackagesRule(base:String):Void {
 		// Standalone split-packages works without any [layering] section at all.

@@ -9,6 +9,7 @@ import portable.toml.TomlParser;
 import project.ManifestSchema;
 import project.PackageManifest;
 import project.PackageManifest.LintManifest;
+import sys.FileSystem;
 import sys.io.File;
 
 private typedef ManifestPolicies = {
@@ -24,8 +25,20 @@ private typedef ManifestPolicies = {
 	final allowMissingRootPackage:Array<String>;
 	final denyCrossPackageSourceRoots:Bool;
 	final allowCrossPackageSourceRoots:Array<String>;
+	final denyOverlappingSourceRoots:Bool;
+	final allowOverlappingSourceRoots:Array<String>;
+	final denyRedundantPackageDirs:Bool;
+	final allowRedundantPackageDirs:Array<String>;
 	final denyRedundantDefaults:Bool;
 	final allowRedundantDefaults:Array<String>;
+}
+
+private typedef LibrarySourceRoots = {
+	final manifest:String;
+	final relManifest:String;
+	final directory:String;
+	final packageName:String;
+	final roots:Array<{written:String, absPath:String, relPath:String, line:Int}>;
 }
 
 /**
@@ -46,12 +59,16 @@ private typedef ManifestPolicies = {
  *   lint-disable = ["no-untyped"]
  *   missing-root-package = true
  *   cross-package-source-roots = true
+ *   overlapping-source-roots = true
+ *   redundant-package-dirs = true
  *   redundant-defaults = true
  *
  *   [lint.allow]
  *   unscoped-source-roots = ["ported-lib"]
  *   missing-root-package = ["legacy-pkg"]
  *   cross-package-source-roots = ["tools/bundle"]
+ *   overlapping-source-roots = ["legacy-split"]
+ *   redundant-package-dirs = ["legacy-nested"]
  *
  * - `null-safety-downgrade`: `nullSafety` is not set to `"off"`, nor to `"strict"` below a workspace whose default is
  *   `"strict-threaded"`.
@@ -59,6 +76,9 @@ private typedef ManifestPolicies = {
  * - `missing-root-package`: a library (a manifest with `[package]` and no `entry`) declares its `rootPackage`.
  * - `cross-package-source-roots`: no `sourceRoots` entry is a directory outside the manifest's own, by `..`, `${workspace}/`
  *   or an absolute path; `src/../lib` is inside it.
+ * - `overlapping-source-roots`: no two library manifests have identical or nested (ancestor/descendant) resolved `sourceRoots`.
+ * - `redundant-package-dirs`: no library with a non-empty `rootPackage` and scoped source roots (`scopeSourceRoots != false`)
+ *   nests a `<rootPackage>` subdirectory containing `.hx` files inside a scoped `sourceRoot`.
  * - `redundant-defaults`: `nullSafety`, `warningsAsErrors`, `target` and `[lint] enable` are not set to the value the
  *   manifest inherits anyway, from the `[defaults]` and `[defaults.lint]` of its nearest workspace file. The rules of `enable` are
  *   compared in any order.
@@ -82,15 +102,19 @@ class ManifestPolicyLint {
 			config = readPolicies(policy);
 		if (!config.denyNullSafetyDowngrade && !config.denyWarningsAsErrorsOptOut && !config.denyUnscopedSourceRoots
 			&& config.denyLintDisable.length == 0 && !config.denyMissingRootPackage
-			&& !config.denyCrossPackageSourceRoots && !config.denyRedundantDefaults)
+			&& !config.denyCrossPackageSourceRoots && !config.denyOverlappingSourceRoots
+			&& !config.denyRedundantPackageDirs && !config.denyRedundantDefaults)
 			return [];
 		var manifests = new WorkspaceFiles(workspace, policy.list("exclude")).manifests();
 		var findings:Array<{path:String, line:Int, message:String}> = [];
+		var libraryRoots:Array<LibrarySourceRoots> = [];
 		for (manifest in manifests) {
 			if (!StringTools.endsWith(manifest, ".toml"))
 				continue;
-			checkManifest(manifest, workspace.root, config, findings);
+			checkManifest(manifest, workspace.root, config, findings, libraryRoots);
 		}
+		if (config.denyOverlappingSourceRoots && libraryRoots.length > 1)
+			checkOverlappingSourceRoots(libraryRoots, findings);
 		findings.sort((left, right) -> {
 			if (left.path != right.path)
 				return Reflect.compare(left.path, right.path);
@@ -113,6 +137,10 @@ class ManifestPolicyLint {
 			allowMissingRootPackage: policy.allowed("missing-root-package"),
 			denyCrossPackageSourceRoots: policy.denies("cross-package-source-roots") ?? false,
 			allowCrossPackageSourceRoots: policy.allowed("cross-package-source-roots"),
+			denyOverlappingSourceRoots: policy.denies("overlapping-source-roots") ?? false,
+			allowOverlappingSourceRoots: policy.allowed("overlapping-source-roots"),
+			denyRedundantPackageDirs: policy.denies("redundant-package-dirs") ?? false,
+			allowRedundantPackageDirs: policy.allowed("redundant-package-dirs"),
 			denyRedundantDefaults: policy.denies("redundant-defaults") ?? false,
 			allowRedundantDefaults: policy.allowed("redundant-defaults")
 		};
@@ -122,7 +150,7 @@ class ManifestPolicyLint {
 		path:String,
 		line:Int,
 		message:String
-	}>):Void {
+	}>, libraryRoots:Array<LibrarySourceRoots>):Void {
 		var content:String;
 		try {
 			content = File.getContent(manifest);
@@ -199,6 +227,16 @@ class ManifestPolicyLint {
 			&& !allowed(config.allowCrossPackageSourceRoots))
 			checkSourceRoots(manifest, doc, content, findings);
 
+		if (config.denyOverlappingSourceRoots
+			&& !allowed(config.allowOverlappingSourceRoots)
+			&& Reflect.field(doc, "package") != null && Reflect.field(doc, "entry") == null)
+			collectLibrarySourceRoots(manifest, doc, content, root, packageName, libraryRoots);
+
+		if (config.denyRedundantPackageDirs
+			&& !allowed(config.allowRedundantPackageDirs)
+			&& Reflect.field(doc, "package") != null && Reflect.field(doc, "entry") == null)
+			checkRedundantPackageDirs(manifest, doc, content, findings);
+
 		if (config.denyRedundantDefaults
 			&& !allowed(config.allowRedundantDefaults))
 			checkRedundantDefaults(manifest, doc, content, findings);
@@ -248,6 +286,156 @@ class ManifestPolicyLint {
 					message: 'manifest takes sourceRoots entry "${written[index]}" from outside its own directory; depend on the package that owns it'
 				});
 		}
+	}
+
+	static function resolveManifestRoots(manifest:String, doc:Dynamic, content:String,
+			field:String, defaultEntries:Array<String>):{
+				written:Array<String>,
+				absPaths:Array<String>,
+				explicit:Bool
+			} {
+		var explicit = Reflect.hasField(doc, field);
+		var written = explicit ? strings(Reflect.field(doc, field)) : defaultEntries;
+		if (written.length == 0)
+			return {written: [], absPaths: [], explicit: explicit};
+		var resolved = explicit ? (try strings(Reflect.field(PackageManifest.decodeResolved(manifest, content),
+			field)) catch (_:haxe.Exception) written) : written;
+		if (resolved.length != written.length)
+			resolved = written;
+		var directory = Path.removeTrailingSlashes(Path.normalize(Path.directory(manifest)));
+		var absPaths = [
+			for (index in 0...written.length)
+				Path.removeTrailingSlashes(Path.normalize(Path.isAbsolute(resolved[index])
+				? resolved[index] : Path.join([directory, resolved[index]])))
+		];
+		return {written: written, absPaths: absPaths, explicit: explicit};
+	}
+
+	static function relativeToWorkspace(path:String, wsRoot:String):String {
+		var prefix = Path.addTrailingSlash(Path.normalize(wsRoot));
+		var normalized = Path.removeTrailingSlashes(Path.normalize(path));
+		if (StringTools.startsWith(normalized, prefix))
+			return normalized.substr(prefix.length);
+		return normalized == Path.removeTrailingSlashes(Path.normalize(wsRoot)) ? "." : normalized;
+	}
+
+	static function collectLibrarySourceRoots(manifest:String, doc:Dynamic, content:String, wsRoot:String,
+			packageName:Null<String>, into:Array<LibrarySourceRoots>):Void {
+		var resolved = resolveManifestRoots(manifest, doc, content, "sourceRoots", ["src"]);
+		if (resolved.written.length == 0)
+			return;
+		var directory = Path.removeTrailingSlashes(Path.normalize(Path.directory(manifest)));
+		var name = packageName != null && packageName != "" ? packageName : Path.withoutDirectory(directory);
+		var defaultLine = sectionLine(content, "package");
+		var entries = [
+			for (index in 0...resolved.written.length) {
+				written: resolved.written[index],
+				absPath: resolved.absPaths[index],
+				relPath: relativeToWorkspace(resolved.absPaths[index], wsRoot),
+				line: resolved.explicit ? valueLine(content, "sourceRoots", resolved.written[index]) : defaultLine
+			}
+		];
+		into.push({
+			manifest: manifest,
+			relManifest: relativeToWorkspace(manifest, wsRoot),
+			directory: directory,
+			packageName: name,
+			roots: entries
+		});
+	}
+
+	static function isStrictAncestor(ancestor:String, descendant:String):Bool
+		return descendant != ancestor && StringTools.startsWith(descendant, ancestor + "/");
+
+	static function isInsideDirectory(path:String, directory:String):Bool
+		return path == directory || StringTools.startsWith(path, directory + "/");
+
+	/** Reports pairs of distinct library manifests whose resolved `sourceRoots` are identical or nested. */
+	static function checkOverlappingSourceRoots(libraries:Array<LibrarySourceRoots>,
+			findings:Array<{path:String, line:Int, message:String}>):Void {
+		for (i in 0...libraries.length) {
+			var left = libraries[i];
+			for (j in i + 1...libraries.length) {
+				var right = libraries[j];
+				for (leftRoot in left.roots) {
+					for (rightRoot in right.roots) {
+						var same = leftRoot.absPath == rightRoot.absPath;
+						var leftContainsRight = isStrictAncestor(leftRoot.absPath, rightRoot.absPath);
+						var rightContainsLeft = isStrictAncestor(rightRoot.absPath, leftRoot.absPath);
+						if (!same && !leftContainsRight && !rightContainsLeft)
+							continue;
+						var reportLeft = if (leftContainsRight) true
+							else if (rightContainsLeft) false
+							else {
+								var leftInside = isInsideDirectory(leftRoot.absPath, left.directory);
+								var rightInside = isInsideDirectory(rightRoot.absPath, right.directory);
+								if (leftInside != rightInside)
+									!leftInside;
+								else if (left.directory.length != right.directory.length)
+									left.directory.length < right.directory.length;
+								else
+									false;
+							};
+						var primary = reportLeft ? left : right;
+						var primaryRoot = reportLeft ? leftRoot : rightRoot;
+						var other = reportLeft ? right : left;
+						var otherRoot = reportLeft ? rightRoot : leftRoot;
+						findings.push({
+							path: primary.manifest,
+							line: primaryRoot.line,
+							message: 'sourceRoots entry "${primaryRoot.written}" (${primaryRoot.relPath}) overlaps with package "${other.packageName}" (${other.relManifest}, sourceRoot "${otherRoot.relPath}")'
+						});
+					}
+				}
+			}
+		}
+	}
+
+	/** Reports scoped `sourceRoots` that redundantly nest `<rootPackage>` subdirectories containing `.hx` files. */
+	static function checkRedundantPackageDirs(manifest:String, doc:Dynamic, content:String,
+			findings:Array<{path:String, line:Int, message:String}>):Void {
+		var rawRootPackage:Dynamic = Reflect.field(doc, "rootPackage");
+		if (!(rawRootPackage is String))
+			return;
+		var rootPackage = StringTools.trim((cast rawRootPackage:String));
+		if (rootPackage == "")
+			return;
+		var rawScope:Dynamic = Reflect.field(doc, "scopeSourceRoots");
+		if ((rawScope is Bool) && !(cast rawScope:Bool))
+			return;
+		var resolved = resolveManifestRoots(manifest, doc, content, "sourceRoots", ["src"]);
+		if (resolved.written.length == 0)
+			return;
+		var unscoped = resolveManifestRoots(manifest, doc, content, "unscopedSourceRoots", []);
+		var unscopedSet:Map<String, Bool> = [for (path in unscoped.absPaths) path => true];
+		var pkgDirRel = StringTools.replace(rootPackage, ".", "/");
+		var rpLine = keyLine(content, "rootPackage");
+		for (index in 0...resolved.written.length) {
+			var absRoot = resolved.absPaths[index];
+			if (unscopedSet.exists(absRoot))
+				continue;
+			var nestedDir = Path.join([absRoot, pkgDirRel]);
+			if (FileSystem.exists(nestedDir) && FileSystem.isDirectory(nestedDir) && containsHxFile(nestedDir))
+				findings.push({
+					path: manifest,
+					line: resolved.explicit ? valueLine(content, "sourceRoots", resolved.written[index]) : rpLine,
+					message: 'sourceRoot "${resolved.written[index]}" is already scoped to rootPackage = "$rootPackage", so nesting "$pkgDirRel/" inside "${resolved.written[index]}/" is redundant'
+				});
+		}
+	}
+
+	static function containsHxFile(directory:String):Bool {
+		var entries = try FileSystem.readDirectory(directory) catch (_:haxe.Exception) [];
+		for (name in entries) {
+			var path = directory + "/" + name;
+			if (FileSystem.isDirectory(path)) {
+				if (!StringTools.startsWith(name, ".") && name != "build" && name != "out" && containsHxFile(path))
+					return true;
+			} else if (StringTools.endsWith(name, ".hx")) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** The settings that repeat what the manifest inherits from its workspace. */

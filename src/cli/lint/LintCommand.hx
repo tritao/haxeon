@@ -287,6 +287,8 @@ class LintCommand {
 			findings = findings.concat(ManifestPolicyLint.check(workspace, policy));
 		if (rules.exists("unused-dependencies"))
 			findings = findings.concat(LayeringLint.checkUnusedDependenciesOnly(workspace, policy));
+		if (rules.exists("undeclared-dependencies"))
+			findings = findings.concat(LayeringLint.checkUndeclaredDependenciesOnly(workspace, policy));
 		for (finding in findings)
 			Sys.println(finding);
 		return findings.length > 0 ? 1 : 0;

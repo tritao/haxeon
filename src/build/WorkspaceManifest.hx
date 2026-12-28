@@ -65,6 +65,8 @@ class WorkspaceProject {
  *   lint-disable = ["no-untyped"]     # these rules or groups in `[lint] disable`
  *   missing-root-package = true       # a library without `rootPackage`
  *   cross-package-source-roots = true # a `sourceRoots` entry outside the manifest's directory
+ *   overlapping-source-roots = true   # two library manifests with identical or nested `sourceRoots`
+ *   redundant-package-dirs = true     # a scoped `sourceRoot` containing a `<rootPackage>` directory of `.hx` files
  *   redundant-defaults = true         # a setting that repeats what the manifest inherits
  *
  *   [lint.allow]                      # optional: the manifests each policy leaves alone
@@ -84,6 +86,8 @@ class WorkspaceLintPolicy {
 		"unscoped-source-roots",
 		"missing-root-package",
 		"cross-package-source-roots",
+		"overlapping-source-roots",
+		"redundant-package-dirs",
 		"redundant-defaults"
 	];
 
@@ -127,6 +131,12 @@ class WorkspaceLintPolicy {
 	 */
 	public final allowUnusedDependencies:Map<String, Array<String>> = [];
 
+	/**
+	 * `[lint.allowUndeclaredDependencies]`: maps unit package name or path pattern to transitive dependency names that
+	 * may be referenced without being declared directly in `[dependencies]`.
+	 */
+	public final allowUndeclaredDependencies:Map<String, Array<String>> = [];
+
 	/** Reads and checks both tables of `document`, the decoded workspace or policy file at `path`. */
 	public function new(document:ManifestObject, path:String) {
 		section = document.optionalObject("lint");
@@ -169,6 +179,13 @@ class WorkspaceLintPolicy {
 			var table = unusedDeps.within('$path [lint.allowUnusedDependencies]');
 			for (unitPattern in table.keys())
 				allowUnusedDependencies.set(unitPattern, table.stringArray(unitPattern, []));
+		}
+		var undeclaredDeps = section == null ? null : section.optionalObject("allowUndeclaredDependencies",
+			"lint.allowUndeclaredDependencies");
+		if (undeclaredDeps != null) {
+			var table = undeclaredDeps.within('$path [lint.allowUndeclaredDependencies]');
+			for (unitPattern in table.keys())
+				allowUndeclaredDependencies.set(unitPattern, table.stringArray(unitPattern, []));
 		}
 	}
 
@@ -272,10 +289,12 @@ class WorkspaceManifest {
 	static final FIELD_ORDER = [
 		"version", "buildDir", "defaults", "dependencies", "format", "indent", "indentWidth", "lineWidth", "lint",
 		"forbidCompat", "exclude", "excludeFiles", "excludeFilesByRule", "allowSplitPackages",
-		"allowUnusedDependencies", "deny", "allow",
+		"allowUnusedDependencies", "allowUndeclaredDependencies", "deny", "allow",
 		"compat", "split-packages", "null-safety-downgrade", "warnings-as-errors-opt-out", "unscoped-source-roots",
-		"lint-disable", "missing-root-package", "cross-package-source-roots", "redundant-defaults", "layering",
-		"layers", "applicationOnly", "forbid", "projects", "path", "name", "tags", "cache", "inputs", "shards"
+		"lint-disable", "missing-root-package", "cross-package-source-roots", "overlapping-source-roots",
+		"redundant-package-dirs", "redundant-defaults", "layering",
+		"layers", "applicationOnly", "forbid", "forbid-transitive", "projects", "path", "name", "tags", "cache",
+		"inputs", "shards"
 	];
 
 	public final path:String;
@@ -424,7 +443,9 @@ class WorkspaceManifest {
 		}
 		// Checked here so that a misspelled policy fails every command, not only the lint rule that would read it.
 		new WorkspaceLintPolicy(document, absolute);
-		parseLayeringForbid(ManifestObject.tryOf(document.rawField("layering"), absolute), absolute);
+		var layeringObject = ManifestObject.tryOf(document.rawField("layering"), absolute);
+		parseLayeringForbid(layeringObject, absolute);
+		parseLayeringForbidTransitive(layeringObject, absolute);
 		var defaults = project.PackageManifest.parseWorkspaceDefaults(document, absolute),
 			dependencies = project.PackageManifest.parseWorkspaceDependencies(document, absolute);
 		if (validatePaths) {
@@ -456,19 +477,37 @@ class WorkspaceManifest {
 
 	/** Parses and validates `[layering.forbid]`, mapping unit name/path patterns to forbidden target patterns. */
 	public static function parseLayeringForbid(layering:Null<ManifestObject>,
-			path:String):Array<{source:String, targets:Array<String>}> {
+			path:String):Array<{
+				source:String,
+				targets:Array<String>
+			}>
+		return parseLayeringForbidTable(layering, "forbid", path);
+
+	/** Parses and validates `[layering.forbid-transitive]`, mapping unit name/path patterns to forbidden transitive target patterns. */
+	public static function parseLayeringForbidTransitive(layering:Null<ManifestObject>,
+			path:String):Array<{
+				source:String,
+				targets:Array<String>
+			}>
+		return parseLayeringForbidTable(layering, "forbid-transitive", path);
+
+	static function parseLayeringForbidTable(layering:Null<ManifestObject>, key:String,
+			path:String):Array<{
+				source:String,
+				targets:Array<String>
+			}> {
 		if (layering == null)
 			return [];
-		var table = layering.optionalObject("forbid", "layering.forbid");
+		var table = layering.optionalObject(key, 'layering.$key');
 		if (table == null)
 			return [];
-		var scoped = table.within('$path [layering.forbid]');
+		var scoped = table.within('$path [layering.$key]');
 		var keys = scoped.keys();
 		keys.sort(Reflect.compare);
 		var rules:Array<{source:String, targets:Array<String>}> = [];
 		for (source in keys) {
 			if (source == "")
-				throw new InternalError('$path [layering.forbid] keys must be non-empty');
+				throw new InternalError('$path [layering.$key] keys must be non-empty');
 			rules.push({source: source, targets: scoped.stringArray(source, [])});
 		}
 		return rules;

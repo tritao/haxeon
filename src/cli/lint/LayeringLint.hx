@@ -39,6 +39,9 @@ private class LayeringUnit {
 	/** Dependency names declared in `[lint] allowUnusedDependencies = [...]`. */
 	public final allowUnusedDependencies:Array<String>;
 
+	/** Dependency names declared in `[lint] allowUndeclaredDependencies = [...]`. */
+	public final allowUndeclaredDependencies:Array<String>;
+
 	/** The path dependencies it declares, sorted by name. */
 	public final dependencies:Array<{name:String, manifest:String}> = [];
 
@@ -49,7 +52,8 @@ private class LayeringUnit {
 	public var layerPath:Null<PathGlob> = null;
 
 	public function new(manifest:String, name:String, library:Bool, roots:Array<String>, ?rootPackage:String,
-			?friends:Array<String>, ?allowUnusedDependencies:Array<String>) {
+			?friends:Array<String>, ?allowUnusedDependencies:Array<String>,
+			?allowUndeclaredDependencies:Array<String>) {
 		this.manifest = manifest;
 		this.name = name;
 		this.library = library;
@@ -57,6 +61,8 @@ private class LayeringUnit {
 		this.rootPackage = rootPackage;
 		this.friends = friends == null ? [] : friends.copy();
 		this.allowUnusedDependencies = allowUnusedDependencies == null ? [] : allowUnusedDependencies.copy();
+		this.allowUndeclaredDependencies = allowUndeclaredDependencies == null
+			? [] : allowUndeclaredDependencies.copy();
 	}
 
 	public function declares(other:LayeringUnit):Bool {
@@ -136,8 +142,14 @@ class LayeringLint {
 	/** Forbidden dependency rules from `[layering.forbid]`: unit pattern -> forbidden target patterns. */
 	final forbidRules:Array<{source:String, targets:Array<String>}> = [];
 
+	/** Forbidden transitive dependency rules from `[layering.forbid-transitive]`: unit pattern -> forbidden target patterns. */
+	final forbidTransitiveRules:Array<{source:String, targets:Array<String>}> = [];
+
 	/** Workspace-level `[lint.allowUnusedDependencies]`: unit pattern -> allowed unreferenced dependency names. */
 	final unusedDepAllowlist:Array<{unitPattern:String, deps:Array<String>}> = [];
+
+	/** Workspace-level `[lint.allowUndeclaredDependencies]`: unit pattern -> allowed undeclared transitive dependency names. */
+	final undeclaredDepAllowlist:Array<{unitPattern:String, deps:Array<String>}> = [];
 
 	/** Workspace `[lint] exclude` directories used to skip reporting on excluded manifests. */
 	var excludedFiles:Null<WorkspaceFiles> = null;
@@ -178,6 +190,14 @@ class LayeringLint {
 		return findings.length > 0 ? 1 : 0;
 	}
 
+	/** Checks only undeclared transitive dependencies across workspace units, prints each finding, and returns 1 if any. */
+	public static function runUndeclaredDependencies(workspacePath:String, ?policyPath:String):Int {
+		var findings = checkUndeclaredDependenciesOnly(workspacePath, policyPath);
+		for (finding in findings)
+			Sys.println(finding);
+		return findings.length > 0 ? 1 : 0;
+	}
+
 	/** Checks only split packages across workspace units (no `[layering].layers` required). */
 	public static function checkSplitPackagesOnly(workspacePath:String, ?policyPath:String):Array<String> {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
@@ -202,6 +222,18 @@ class LayeringLint {
 		return lint.sortedFindings();
 	}
 
+	/** Checks only undeclared transitive dependencies across workspace units (no `[layering].layers` required). */
+	public static function checkUndeclaredDependenciesOnly(workspacePath:String, ?policyPath:String):Array<String> {
+		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
+		for (project in workspace.projects)
+			lint.addUnit(Path.normalize(FileSystem.absolutePath(project.manifestPath)));
+		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
+		lint.loadUndeclaredDependencyAllowlist(workspacePath, policyPath ?? workspacePath);
+		lint.assignFiles();
+		lint.checkUndeclaredDependencies();
+		return lint.sortedFindings();
+	}
+
 	/** Each finding as `path:line: message`, by path and line. */
 	public static function check(workspacePath:String, policyPath:String):Array<String> {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
@@ -212,6 +244,7 @@ class LayeringLint {
 		lint.loadSplitPackagePolicy(workspacePath, policyPath);
 		lint.assignFiles();
 		lint.checkDependencies(applicationOnly);
+		lint.checkForbidTransitive();
 		lint.checkSplitPackages();
 		for (file => unit in lint.owners)
 			lint.checkFile(file, unit);
@@ -237,7 +270,8 @@ class LayeringLint {
 				for (root in parsed.sourceRoots)
 					Path.addTrailingSlash(Path.normalize(Path.join([directory, root])))
 			], parsed.rootPackage, parsed.friends,
-				parsed.lint == null ? null : parsed.lint.allowUnusedDependencies);
+				parsed.lint == null ? null : parsed.lint.allowUnusedDependencies,
+				parsed.lint == null ? null : parsed.lint.allowUndeclaredDependencies);
 		unitByManifest.set(manifest, unit);
 		units.push(unit);
 		var names = [for (name in parsed.dependencies.keys()) name];
@@ -272,14 +306,23 @@ class LayeringLint {
 		var layers:Null<Array<Array<String>>> = Reflect.field(policy, "layers"),
 			applicationNames:Null<Array<String>> = Reflect.field(policy, "applicationOnly"),
 			hasForbid = Reflect.hasField(policy, "forbid"),
-			forbid = WorkspaceManifest.parseLayeringForbid(ManifestObject.tryOf(policy, policyPath), policyPath);
-		if (layers == null && !hasForbid)
+			hasForbidTransitive = Reflect.hasField(policy, "forbid-transitive"),
+			policyObj = ManifestObject.tryOf(policy, policyPath),
+			forbid = WorkspaceManifest.parseLayeringForbid(policyObj, policyPath),
+			forbidTransitive = WorkspaceManifest.parseLayeringForbidTransitive(policyObj, policyPath);
+		if (layers == null && !hasForbid && !hasForbidTransitive)
 			throw new InternalError('$policyPath "layering" must list its "layers"');
 		for (rule in forbid) {
 			validatePattern(rule.source, policyPath);
 			for (target in rule.targets)
 				validatePattern(target, policyPath);
 			forbidRules.push(rule);
+		}
+		for (rule in forbidTransitive) {
+			validatePattern(rule.source, policyPath);
+			for (target in rule.targets)
+				validatePattern(target, policyPath);
+			forbidTransitiveRules.push(rule);
 		}
 		if (layers != null) {
 			var paths:Array<{glob:PathGlob, pattern:String, layer:Int}> = [];
@@ -370,6 +413,30 @@ class LayeringLint {
 		excludedFiles = new WorkspaceFiles(workspace, excludes);
 	}
 
+	/** Loads workspace-level `[lint.allowUndeclaredDependencies]` and `[lint] exclude` from `policyPath` and `workspacePath`. */
+	function loadUndeclaredDependencyAllowlist(workspacePath:String, policyPath:String):Void {
+		var paths = policyPath == workspacePath ? [workspacePath] : [policyPath, workspacePath];
+		var excludes:Array<String> = [];
+		for (path in paths) {
+			var policy = WorkspaceLintPolicy.load(path);
+			for (entry in policy.list("exclude"))
+				excludes.push(entry);
+			var keys = [for (k in policy.allowUndeclaredDependencies.keys()) k];
+			keys.sort(Reflect.compare);
+			for (unitPattern in keys) {
+				validatePattern(unitPattern, path);
+				var deps = policy.allowUndeclaredDependencies.get(unitPattern) ?? [];
+				for (dep in deps)
+					validatePattern(dep, path);
+				undeclaredDepAllowlist.push({
+					unitPattern: unitPattern,
+					deps: deps
+				});
+			}
+		}
+		excludedFiles = new WorkspaceFiles(workspace, excludes);
+	}
+
 	/** Rejects a non-path package pattern that places `*` anywhere except the end. */
 	static function validatePattern(pattern:String, policyPath:String):Void {
 		if (isPath(pattern))
@@ -403,6 +470,22 @@ class LayeringLint {
 		return null;
 	}
 
+	function unitMatchesAnyForbidTransitive(unit:LayeringUnit):Bool {
+		for (rule in forbidTransitiveRules)
+			if (matchesPattern(rule.source, unit))
+				return true;
+		return false;
+	}
+
+	function firstForbidTransitiveMatch(unit:LayeringUnit, target:LayeringUnit):Null<{source:String, target:String}> {
+		for (rule in forbidTransitiveRules)
+			if (matchesPattern(rule.source, unit))
+				for (targetPattern in rule.targets)
+					if (matchesPattern(targetPattern, target))
+						return {source: rule.source, target: targetPattern};
+		return null;
+	}
+
 	function isUnusedDependencyAllowed(unit:LayeringUnit, depName:String, targetName:String):Bool {
 		if (unit.allowUnusedDependencies.indexOf(depName) >= 0
 			|| unit.allowUnusedDependencies.indexOf(targetName) >= 0)
@@ -411,6 +494,18 @@ class LayeringLint {
 			if (matchesPattern(entry.unitPattern, unit)
 				&& (entry.deps.indexOf(depName) >= 0 || entry.deps.indexOf(targetName) >= 0))
 				return true;
+		return false;
+	}
+
+	function isUndeclaredDependencyAllowed(unit:LayeringUnit, target:LayeringUnit):Bool {
+		for (pattern in unit.allowUndeclaredDependencies)
+			if (matchesPattern(pattern, target))
+				return true;
+		for (entry in undeclaredDepAllowlist)
+			if (matchesPattern(entry.unitPattern, unit))
+				for (pattern in entry.deps)
+					if (matchesPattern(pattern, target))
+						return true;
 		return false;
 	}
 
@@ -537,6 +632,51 @@ class LayeringLint {
 			}
 	}
 
+	/** Checks `[layering.forbid-transitive]` over the transitive dependency closure of every matching unit (libraries and programs). */
+	function checkForbidTransitive():Void {
+		if (forbidTransitiveRules.length == 0)
+			return;
+		for (unit in units) {
+			if (!unitMatchesAnyForbidTransitive(unit))
+				continue;
+			var visited:Map<String, Bool> = [unit.manifest => true];
+			var parent:Map<String, {from:LayeringUnit, depName:String}> = [];
+			var queue:Array<LayeringUnit> = [unit];
+			var head = 0;
+			while (head < queue.length) {
+				var current = queue[head++];
+				for (dep in current.dependencies)
+					if (!visited.exists(dep.manifest)) {
+						visited.set(dep.manifest, true);
+						parent.set(dep.manifest, {from: current, depName: dep.name});
+						queue.push(unitAt(dep.manifest));
+					}
+			}
+			for (target in units) {
+				if (target == unit || !visited.exists(target.manifest))
+					continue;
+				var forbidden = firstForbidTransitiveMatch(unit, target);
+				if (forbidden == null)
+					continue;
+				var chain:Array<String> = [target.name];
+				var cursor = target.manifest;
+				var firstDepName = target.name;
+				while (cursor != unit.manifest) {
+					var step = parent.get(cursor);
+					if (step == null)
+						break;
+					if (step.from == unit)
+						firstDepName = step.depName;
+					chain.push(step.from.name);
+					cursor = step.from.manifest;
+				}
+				chain.reverse();
+				report(unit.manifest, dependencyLine(unit.manifest, firstDepName),
+					'${unit.name} transitively depends on ${target.name} (via ${chain.join(" -> ")}), forbidden by [layering.forbid-transitive] "${forbidden.source}" -> "${forbidden.target}"');
+			}
+		}
+	}
+
 	/**
 	 * Reports declared path dependencies that no `.hx` file owned by `unit` references via import, `using`, qualified name,
 	 * or `@:access`/`@:allow` grant. Skips units with 0 `.hx` files, dependencies with 0 `.hx` files (e.g. pure-native or
@@ -661,6 +801,99 @@ class LayeringLint {
 		}
 	}
 
+	/**
+	 * Reports references (`import`, `using`, qualified name) in non-excluded workspace units that resolve to a module in
+	 * another workspace unit reached only transitively (not declared directly in `[dependencies]`).
+	 */
+	function checkUndeclaredDependencies():Void {
+		var moduleOwners:Map<String, Array<LayeringUnit>> = [];
+		var packageOwners:Map<String, Array<LayeringUnit>> = [];
+		inline function addOwner(map:Map<String, Array<LayeringUnit>>, key:String, unit:LayeringUnit):Void {
+			var list = map.get(key);
+			if (list == null)
+				map.set(key, list = []);
+			if (list.indexOf(unit) < 0)
+				list.push(unit);
+		}
+		for (unit in units) {
+			for (root in unit.roots)
+				for (file in sources(root)) {
+					var relative = Path.withoutExtension(file.substr(root.length)).split("/");
+					var stem = relative[relative.length - 1];
+					var declared = declaredPackage(file);
+					if (declared != null) {
+						var modName = declared == "" ? stem : declared + "." + stem;
+						addOwner(moduleOwners, modName, unit);
+						if (declared != "")
+							addOwner(packageOwners, declared, unit);
+					} else {
+						var relModule = relative.join(".");
+						addOwner(moduleOwners, relModule, unit);
+						if (relative.length > 1)
+							addOwner(packageOwners, relative.slice(0, relative.length - 1).join("."), unit);
+						if (unit.rootPackage != null && unit.rootPackage != "") {
+							addOwner(moduleOwners, unit.rootPackage + "." + relModule, unit);
+							addOwner(packageOwners, unit.rootPackage, unit);
+							if (relative.length > 1)
+								addOwner(packageOwners,
+									unit.rootPackage + "." + relative.slice(0, relative.length - 1).join("."), unit);
+						}
+					}
+				}
+		}
+
+		for (file => unit in owners) {
+			if (isExcludedUnit(unit) || unit.dependencies.length == 0)
+				continue;
+			var references = read(file);
+			if (references == null)
+				continue;
+			for (reference in references.imports) {
+				var target = resolveUndeclaredTarget(unit, reference.path, moduleOwners, packageOwners);
+				if (target == null || target == unit || unit.declares(target))
+					continue;
+				if (isUndeclaredDependencyAllowed(unit, target))
+					continue;
+				var ref = reference.path.join(".");
+				report(file, reference.line,
+					'${unit.name} references $ref from ${target.name}, which is not declared in [dependencies] (only reached transitively)');
+			}
+		}
+	}
+
+	function resolveUndeclaredTarget(unit:LayeringUnit, pathParts:Array<String>,
+			moduleOwners:Map<String, Array<LayeringUnit>>,
+			packageOwners:Map<String, Array<LayeringUnit>>):Null<LayeringUnit> {
+		if (pathParts.length == 0)
+			return null;
+		var reach = closure(unit);
+		function pickTransitive(candidates:Null<Array<LayeringUnit>>):{matched:Bool, target:Null<LayeringUnit>} {
+			if (candidates == null || candidates.length == 0)
+				return {matched: false, target: null};
+			var transitive:Null<LayeringUnit> = null;
+			for (candidate in candidates) {
+				if (candidate == unit || unit.declares(candidate))
+					return {matched: true, target: null};
+				if (transitive == null && reach.exists(candidate.manifest))
+					transitive = candidate;
+			}
+			return {matched: transitive != null, target: transitive};
+		}
+		if (pathParts[pathParts.length - 1] == "*") {
+			var pkg = pathParts.slice(0, pathParts.length - 1).join(".");
+			return pickTransitive(packageOwners.get(pkg)).target;
+		}
+		var count = pathParts.length;
+		while (count > 0) {
+			var prefix = pathParts.slice(0, count).join(".");
+			var picked = pickTransitive(moduleOwners.get(prefix));
+			if (picked.matched)
+				return picked.target;
+			count--;
+		}
+		return null;
+	}
+
 	function hasSourceFiles(unit:LayeringUnit):Bool {
 		for (root in unit.roots)
 			if (sources(root).length > 0)
@@ -677,8 +910,8 @@ class LayeringLint {
 			var entries = [
 				for (entry in owners)
 					if (!isExcludedUnit(entry.unit)
-						&& !ManifestPolicyLint.matchesAllowlist(allowedSplitUnits, entry.unit.name,
-							entry.unit.manifest, root))
+					&& !ManifestPolicyLint.matchesAllowlist(allowedSplitUnits, entry.unit.name,
+					entry.unit.manifest, root))
 					entry
 			];
 			if (entries.length > 1) {

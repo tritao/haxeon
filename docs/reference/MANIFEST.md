@@ -88,8 +88,9 @@ can reach another without counting `../`. It works in `sourceRoots`, `unscopedSo
 `generate` paths, and only as a path's first directory. Dependencies use `{ workspace = true }` instead.
 
 The workspace file's own settings are described with the commands that read them: `[[projects]]` and `[defaults]` with
-[`haxeon workspace`](cli/build-run.md#workspace), `[layering]` (including `[layering.forbid]`) and `[lint]` (`exclude`,
-`excludeFiles`, `[lint.excludeFilesByRule]`, `[lint.allowUnusedDependencies]`, `[lint.deny]`, `[lint.allow]`) with
+[`haxeon workspace`](cli/build-run.md#workspace), `[layering]` (including `[layering.forbid]` and
+`[layering.forbid-transitive]`) and `[lint]` (`exclude`, `excludeFiles`, `[lint.excludeFilesByRule]`,
+`[lint.allowUnusedDependencies]`, `[lint.allowUndeclaredDependencies]`, `[lint.deny]`, `[lint.allow]`) with
 [`haxeon lint`](cli/test-quality.md#lint).
 
 | Key | Type | Default | Meaning |

@@ -16,7 +16,7 @@ automatic rewrites with `--fix`. Rules are organized into named groups:
   manifests (such as test harnesses using `@:privateAccess`/`@:access` or cross-package subclasses).
 - **`all`** (`--all` or `--only all`): `default` + `style` + `correctness` (excludes opt-in rules enabled individually
   via `--only RULE` or `[lint] enable = [...]`, and workspace-only `layering`, `split-packages`, `no-compat`,
-  `manifest-policy`, `unused-dependencies`).
+  `manifest-policy`, `unused-dependencies`, `undeclared-dependencies`).
 
 Opt-in syntax and correctness rules can be enabled via `--only RULE` or `[lint] enable = [...]`:
 
@@ -225,10 +225,13 @@ missing quantity
   `std.thread.Mutex` instance receivers with no matching `<receiver>.release()` call in the same function or lambda
   body (including inside `defer`). Calls on `std.thread.Semaphore`, custom classes, or static `Foo.acquire()` helpers
   are not flagged.
-- **`no-compat`**, **`split-packages`**, **`manifest-policy`** and **`unused-dependencies`** (`--only RULE --workspace FILE [--layering FILE]`): check
+- **`no-compat`**, **`split-packages`**, **`manifest-policy`**, **`unused-dependencies`** and **`undeclared-dependencies`** (`--only RULE --workspace FILE [--layering FILE]`): check
   the manifests and packages of a workspace against the policies in its `[lint]` section. `unused-dependencies` reports
   declared path dependencies that no `.hx` file in a unit references (skipping units or dependencies with no `.hx` files
   and entries in `[lint] allowUnusedDependencies` per manifest or `[lint.allowUnusedDependencies]` in the workspace).
+  `undeclared-dependencies` is its dual, reporting references (`import`, `using`, qualified types) to modules owned by
+  another workspace unit that is reached only transitively rather than declared directly in `[dependencies]` (exempting
+  entries in `[lint] allowUndeclaredDependencies` per manifest or `[lint.allowUndeclaredDependencies]` in the workspace).
   `[lint.deny]` says what is forbidden, and `[lint.allow]` which packages may do it all the same:
 
   ```toml
@@ -248,6 +251,8 @@ missing quantity
   lint-disable = ["no-untyped"]
   missing-root-package = true
   cross-package-source-roots = true
+  overlapping-source-roots = true
+  redundant-package-dirs = true
   redundant-defaults = true
 
   # Optional: leave it out when there are no exceptions.
@@ -268,6 +273,8 @@ missing quantity
   | `lint-disable` | list | These rules in a manifest's `[lint]` `disable`, by name or by a group that holds one. | `manifest-policy` |
   | `missing-root-package` | boolean | A library that declares no `rootPackage`. | `manifest-policy` |
   | `cross-package-source-roots` | boolean | A `sourceRoots` entry outside the manifest's own directory. | `manifest-policy` |
+  | `overlapping-source-roots` | boolean | Two library manifests whose resolved `sourceRoots` are identical or nested. | `manifest-policy` |
+  | `redundant-package-dirs` | boolean | A scoped `sourceRoot` of a library with `rootPackage` containing a `<rootPackage>` directory of `.hx` files. | `manifest-policy` |
   | `redundant-defaults` | boolean | A setting that repeats the value the manifest inherits. | `manifest-policy` |
 
   `[lint.allow]` takes the same keys, each a list of package names, relative manifest paths or relative directories. An entry

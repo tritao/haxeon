@@ -160,11 +160,122 @@ class LintManifestPolicyMain {
 			throw 'Expected status 0 with permissive --layering policy, got $cleanStatus';
 
 		checkUniformity(Path.join([base, "uniform"]));
+		checkOverlappingAndRedundantDirs(Path.join([base, "roots-and-dirs"]));
 		checkTables(Path.join([base, "tables"]));
 		checkOlderKeys(Path.join([base, "older"]));
 
 		removeTree(base);
 		Sys.println("PASS: haxeon lint --only manifest-policy enforces downgrade/opt-out policies cleanly");
+	}
+
+	/** `overlapping-source-roots` and `redundant-package-dirs`: positive, negative, allowlist, and `[lint] exclude`. */
+	static function checkOverlappingAndRedundantDirs(base:String):Void {
+		function workspace(lint:String):String {
+			write(base, "test.workspace.toml", [
+				'version = 1',
+				'[lint]',
+				'exclude = ["ignored"]',
+				lint,
+				'[[projects]]',
+				'path = "clean/haxeon.toml"',
+				''
+			].join("\n"));
+			return Path.join([base, "test.workspace.toml"]);
+		}
+		function expect(lint:String, expected:Array<String>):Void {
+			var found = ManifestPolicyLint.check(workspace(lint)),
+				full =
+					[for (line in expected) Path.normalize(Path.join([FileSystem.fullPath(base), line.split(":")[0]]))
+					+ line.substr(line.indexOf(":"))];
+			if (found.join("\n") != full.join("\n"))
+				throw 'manifest-policy roots/dirs with $lint: expected\n${full.join("\n")}\ngot\n${found.join("\n")}';
+		}
+
+		// Clean library with scoped rootPackage and flat files directly in src/.
+		write(base, "clean/haxeon.toml",
+			'version = 1\nrootPackage = "clean.pkg"\nsourceRoots = ["src"]\n[package]\nname = "clean"\n');
+		write(base, "clean/src/Clean.hx", "package clean.pkg;\nclass Clean {}\n");
+
+		// Identical overlap: parent library reaches into nested library's src/.
+		write(base, "parent/haxeon.toml",
+			'version = 1\nsourceRoots = ["src", "sub/src"]\nrootPackage = "parent"\n[package]\nname = "parent"\n');
+		write(base, "parent/sub/haxeon.toml",
+			'version = 1\nsourceRoots = ["src"]\nrootPackage = "parent.sub"\n[package]\nname = "parent.sub"\n');
+
+		// Ancestor/descendant overlap: broad root "." contains nested library's "src".
+		write(base, "broad/haxeon.toml",
+			'version = 1\nsourceRoots = ["."]\nrootPackage = "broad"\n[package]\nname = "broad"\n');
+		write(base, "broad/child/haxeon.toml",
+			'version = 1\nsourceRoots = ["src"]\nrootPackage = "broad.child"\n[package]\nname = "broad.child"\n');
+
+		// Program sharing a library's root must NOT trigger overlapping-source-roots.
+		write(base, "prog/haxeon.toml",
+			'version = 1\nentry = "Main"\nsourceRoots = ["../clean/src"]\n[package]\nname = "prog"\n');
+
+		// Excluded directory overlap must NOT trigger.
+		write(base, "ignored/a/haxeon.toml",
+			'version = 1\nsourceRoots = ["src"]\n[package]\nname = "ignored-a"\n');
+		write(base, "ignored/b/haxeon.toml",
+			'version = 1\nsourceRoots = ["../a/src"]\n[package]\nname = "ignored-b"\n');
+
+		// Redundant package dir: library with rootPackage = "foo.bar" and .hx file inside src/foo/bar/.
+		write(base, "nested_rp/haxeon.toml",
+			'version = 1\nrootPackage = "foo.bar"\nsourceRoots = ["src"]\n[package]\nname = "nested-rp"\n');
+		write(base, "nested_rp/src/foo/bar/Widget.hx", "package foo.bar;\nclass Widget {}\n");
+
+		// Redundant package dir with implicit default sourceRoots = ["src"].
+		write(base, "implicit_rp/haxeon.toml",
+			'version = 1\nrootPackage = "imp"\n[package]\nname = "implicit-rp"\n');
+		write(base, "implicit_rp/src/imp/sub/Item.hx", "package imp.sub;\nclass Item {}\n");
+
+		// Non-violations for redundant-package-dirs:
+		// 1) unscopedSourceRoots exempts that root.
+		write(base, "unscoped_root/haxeon.toml",
+			'version = 1\nrootPackage = "unsc"\nsourceRoots = ["src"]\nunscopedSourceRoots = ["src"]\n[package]\nname = "unscoped-root"\n');
+		write(base, "unscoped_root/src/unsc/Ok.hx", "package unsc;\nclass Ok {}\n");
+		// 2) scopeSourceRoots = false exempts the manifest.
+		write(base, "scope_false/haxeon.toml",
+			'version = 1\nrootPackage = "sf"\nscopeSourceRoots = false\nsourceRoots = ["src"]\n[package]\nname = "scope-false"\n');
+		write(base, "scope_false/src/sf/Ok.hx", "package sf;\nclass Ok {}\n");
+		// 3) Empty directory (no .hx files) does not trigger.
+		write(base, "empty_dir/haxeon.toml",
+			'version = 1\nrootPackage = "emp"\nsourceRoots = ["src"]\n[package]\nname = "empty-dir"\n');
+		write(base, "empty_dir/src/emp/README.txt", "no hx here\n");
+		// 4) Program manifest does not trigger redundant-package-dirs.
+		write(base, "prog_rp/haxeon.toml",
+			'version = 1\nentry = "prp.Main"\nrootPackage = "prp"\nsourceRoots = ["src"]\n[package]\nname = "prog-rp"\n');
+		write(base, "prog_rp/src/prp/Main.hx", "package prp;\nfunction main() {}\n");
+		// 5) Excluded directory does not trigger redundant-package-dirs.
+		write(base, "ignored/rp/haxeon.toml",
+			'version = 1\nrootPackage = "ign"\nsourceRoots = ["src"]\n[package]\nname = "ignored-rp"\n');
+		write(base, "ignored/rp/src/ign/Skip.hx", "package ign;\nclass Skip {}\n");
+
+		// Off by default.
+		expect("", []);
+
+		// overlapping-source-roots positive + allowlist (by package name and relative path) + disable.
+		var overlapFindings = [
+			'broad/haxeon.toml:2: sourceRoots entry "." (broad) overlaps with package "broad.child" (broad/child/haxeon.toml, sourceRoot "broad/child/src")',
+			'parent/haxeon.toml:2: sourceRoots entry "sub/src" (parent/sub/src) overlaps with package "parent.sub" (parent/sub/haxeon.toml, sourceRoot "parent/sub/src")'
+		];
+		expect('[lint.deny]\noverlapping-source-roots = true', overlapFindings);
+		expect('[lint.deny]\noverlapping-source-roots = false', []);
+		expect('[lint.deny]\noverlapping-source-roots = true\n[lint.allow]\noverlapping-source-roots = ["parent"]',
+			[overlapFindings[0]]);
+		expect('[lint.deny]\noverlapping-source-roots = true\n[lint.allow]\noverlapping-source-roots = ["parent", "broad/child/haxeon.toml"]',
+			[]);
+
+		// redundant-package-dirs positive + allowlist + disable.
+		var redundantDirFindings = [
+			'implicit_rp/haxeon.toml:2: sourceRoot "src" is already scoped to rootPackage = "imp", so nesting "imp/" inside "src/" is redundant',
+			'nested_rp/haxeon.toml:3: sourceRoot "src" is already scoped to rootPackage = "foo.bar", so nesting "foo/bar/" inside "src/" is redundant'
+		];
+		expect('[lint.deny]\nredundant-package-dirs = true', redundantDirFindings);
+		expect('[lint.deny]\nredundant-package-dirs = false', []);
+		expect('[lint.deny]\nredundant-package-dirs = true\n[lint.allow]\nredundant-package-dirs = ["nested-rp"]',
+			[redundantDirFindings[0]]);
+		expect('[lint.deny]\nredundant-package-dirs = true\n[lint.allow]\nredundant-package-dirs = ["nested-rp", "implicit_rp/"]',
+			[]);
 	}
 
 	/** `missing-root-package`, `cross-package-source-roots` and `redundant-defaults`, each alone and with its allowlist. */
@@ -324,7 +435,7 @@ class LintManifestPolicyMain {
 
 		var known =
 			"(known: compat, lint-disable, split-packages, null-safety-downgrade, warnings-as-errors-opt-out, unscoped-source-roots, "
-			+ "missing-root-package, cross-package-source-roots, redundant-defaults)";
+			+ "missing-root-package, cross-package-source-roots, overlapping-source-roots, redundant-package-dirs, redundant-defaults)";
 		refuse('[lint.deny]\nunscopedSourceRoots = true', [
 			'[lint.deny] has unknown policy "unscopedSourceRoots"',
 			known
@@ -338,6 +449,8 @@ class LintManifestPolicyMain {
 			"unscoped-source-roots",
 			"missing-root-package",
 			"cross-package-source-roots",
+			"overlapping-source-roots",
+			"redundant-package-dirs",
 			"redundant-defaults"
 		])
 			refuse('[lint.deny]\n$policy = "yes"', ['[lint.deny] "$policy" must be a boolean']);
@@ -355,6 +468,8 @@ class LintManifestPolicyMain {
 			"lint-disable",
 			"missing-root-package",
 			"cross-package-source-roots",
+			"overlapping-source-roots",
+			"redundant-package-dirs",
 			"redundant-defaults"
 		])
 			refuse('[lint.allow]\n$policy = true', ['[lint.allow] "$policy" must be an array of strings']);
