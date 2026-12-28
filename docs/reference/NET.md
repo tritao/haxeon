@@ -157,6 +157,62 @@ function main():Void {
 - `AsyncRuntime.run` answers the value of work that has one.
 - The work can name `runtime` because it is no `scoped` binding, which no closure may capture.
 
+### An HTTP server with `await`
+
+`HttpServer.onRequestAsync` (`haxeon-http`) takes a handler that can `await` before it answers, and `onWebSocketAsync` one
+for the WebSockets of a path. The server goes on with other requests meanwhile, all on the thread that polls:
+
+```haxe ignore
+import haxeon.http.HttpServer;
+import haxeon.http.HttpServerOptions;
+import haxeon.http.HttpWebSocket;
+import haxeon.platform.async.AsyncRuntime;
+import haxeon.platform.core.Runtime;
+import std.async.Future;
+import std.async.Promise;
+import std.async.Timers;
+
+/** Answers each message of a client, until it closes the connection. */
+async function chat(socket:HttpWebSocket):Future<Void> {
+	while (true) {
+		switch (await socket.receiveAsync()).unwrap() {
+			case null: return;
+			case Text(text): (await socket.sendTextAsync('you said $text')).unwrap();
+			case Binary(bytes): (await socket.sendBinaryAsync(bytes)).unwrap();
+		}
+	}
+}
+
+function main():Void {
+	final runtime = Runtime.startHeadless();
+	defer runtime.dispose();
+	AsyncRuntime.run(runtime.events, async () -> {
+		final server = HttpServer.start(runtime.events, new HttpServerOptions("127.0.0.1", 8080)).unwrap();
+		final stopped = new Promise<Void>();
+		server.onWebSocketAsync("/chat", chat);
+		server.onRequestAsync(async request -> {
+			await Timers.delay(100);
+			_ = request.respondText(200, 'Hello from ${request.path}');
+			if (request.path == "/stop")
+				stopped.complete();
+		});
+		await stopped.future;
+	});
+}
+```
+
+- A handler that throws, or whose future is cancelled, ends its own request only: with a `500` if it had not answered, by
+  cutting off a stream it had begun, or by closing its WebSocket with `1011`. `onError` gets the exception, which is logged
+  without it.
+- A client can leave while a handler waits. Answering it is then `Err(Network(Closed))`, and `HttpServerRequest.onClose`
+  tells of it at once. The handler is not cancelled.
+- `receiveAsync` answers messages in order, those that came while the handler was busy too, and null once the connection was
+  closed in order. A client that sends faster than they are received has to wait, from
+  `HttpWebSocketOptions.receiveHighWaterBytes` on. `sendTextAsync` and `sendBinaryAsync` wait where `sendText` answers
+  `Err(Busy)`. The connection is closed when the handler ends.
+- `HttpWebSocket.request` has the request's headers and query. A server that trusts cookies has to check `Origin` before it
+  accepts: call `request.upgradeWebSocket` in `onRequestAsync` instead.
+
 ## Programs without windows
 
 NativeKit links the system's desktop libraries: GTK, WebKit and what they need, on Linux. A program that uses only

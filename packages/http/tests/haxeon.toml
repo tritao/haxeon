@@ -9,4 +9,5 @@ name = "http-tests"
 
 [dependencies]
 haxeon-http = { path = ".." }
+haxeon-net = { path = "../../net" }
 haxeon-platform-core = { path = "../../platform-core" }

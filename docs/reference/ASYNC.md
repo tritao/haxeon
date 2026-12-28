@@ -13,6 +13,11 @@ An operation whose failures are expected settles a `Future<Result<T, E>>`: its
 error is a value, as in synchronous code. A bug in the producer throws where it
 happens, in the poll or tick that runs it, rather than settling the future.
 
+Where such a bug may not end the event loop, `Supervisor.run(work, failed)` takes what the work throws: at once, or in any
+callback that it registered on a future, as each `await` does. `failed` gets the exception, and the future that `run`
+answers settles as `Cancelled`. `HttpServer.onRequestAsync` runs each request so ([NET.md](NET.md#an-http-server-with-await)).
+A `catch` around an `await` does not see what the awaited function throws after it waited.
+
 The first terminal outcome wins. An observer added after completion runs
 immediately. A producer can install a cancellation hook and an optional
 detach hook with `Promise.setControls`. When `canCancel()` is true, `cancel()`

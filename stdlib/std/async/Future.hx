@@ -238,7 +238,7 @@ class Future<T> {
 				list = [];
 				callbacks = list;
 			}
-			list.push(callback);
+			list.push(Supervisor.used ? Supervisor.keep(callback) : callback);
 		}
 		unlock();
 		if (settled != null) callback(settled);

@@ -5,7 +5,12 @@ import haxeon.http.HttpRequest;
 import haxeon.http.HttpServer;
 import haxeon.http.HttpServerOptions;
 import haxeon.http.HttpServerRequest;
+import haxeon.http.HttpWebSocket;
+import haxeon.http.HttpWebSocketMessage;
 import haxeon.http.HttpWebSocketOptions;
+import haxeon.net.TcpServer;
+import haxeon.net.TcpSocket;
+import haxeon.platform.NativeKitError;
 import haxeon.platform.async.AsyncRuntime;
 import haxeon.platform.core.Runtime;
 import haxeon.platform.event.EventPump;
@@ -13,6 +18,7 @@ import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitNetTypes.HttpMethod;
 import nativekit.ffi.NativeKitTypes.InitOptions;
 import std.async.Future;
+import std.async.Promise;
 import std.async.Timers;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
@@ -389,6 +395,283 @@ import std.thread.Thread;
 		}
 	});
 
+/** Handlers that wait for a timer, a socket and another server's answer are all in progress at once. */
+@:test function httpServerAsyncHandlersOverlap():Void
+	withServer((events, server) -> {
+		var echo = TcpServer.listen(events).unwrap();
+		defer echo.dispose();
+		echo.onConnection(socket -> socket.onData(bytes -> {
+			_ = socket.write(bytes);
+			_ = socket.shutdown();
+		}));
+		var client = HttpClient.create(events, true).unwrap();
+		defer client.dispose();
+		var get = (path:String) -> client.sendAsync(new HttpRequest(HttpMethod.Get,
+			'http://127.0.0.1:${server.port}$path'));
+		var count = 5, started = 0, answered = 0;
+		// Opened by the last of the requests: were they served one after another, none would get past it.
+		var gate = new Promise<Void>();
+		server.onRequestAsync(async request -> {
+			if (request.path == "/leaf") {
+				_ = request.respondText(200, 'leaf ${request.query}');
+				return;
+			}
+			started++;
+			if (started == count)
+				gate.complete();
+			await gate.future;
+			Expect.equal(answered, 0);
+			await Timers.delay(5);
+			scoped var socket = (await TcpSocket.connectAsync("127.0.0.1", echo.address.port)).unwrap();
+			(await socket.writeAllAsync(Bytes.ofString(request.path))).unwrap();
+			var echoed = (await socket.readAsync()).unwrap().toString();
+			var leaf = (await get('/leaf?${request.query}')).unwrap().body.toString();
+			answered++;
+			request.respondText(200, '$echoed $leaf').unwrap();
+		});
+		AsyncRuntime.run(events, async () -> {
+			var answers = await Future.all([for (index in 0...count) get('/$index?$index')]);
+			for (index => answer in answers)
+				Expect.equal(answer.unwrap().body.toString(), '/$index leaf $index');
+		});
+		Expect.equal(answered, count);
+	});
+
+/** A handler that fails ends its own request, whenever it does, and the server goes on. */
+@:test function httpServerAnswersForFailedHandlers():Void
+	withServer((events, server) -> {
+		async function helper():Future<Void> {
+			await Timers.delay(1);
+			throw new Exception("helper");
+		}
+		server.onRequestAsync(async request -> {
+			switch request.path {
+				case "/now": throw new Exception("now");
+				case "/later":
+					await Timers.delay(1);
+					throw new Exception("later");
+				case "/helper": await helper();
+				case "/cancelled": await Future.cancelled<Void>();
+				case "/answered":
+					_ = request.respondText(200, "answered");
+					throw new Exception("answered");
+				case "/stream":
+					request.beginStream().unwrap();
+					request.writeStream(Bytes.ofString("begun")).unwrap();
+					await Timers.delay(1);
+					throw new Exception("stream");
+				case _: _ = request.respondText(200, "well");
+			}
+		});
+		var get = (path:String) -> exchangeRaw(events, server,
+			Bytes.ofString('GET $path HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n'));
+		// Without a handler, a failure is logged.
+		var logged = get("/now");
+		Expect.that(logged.startsWith("HTTP/1.1 500 "), logged);
+
+		var failures:Array<String> = [];
+		server.onError((request, error) -> failures.push('${request.path} ${error.message}'));
+		for (path in ["/now", "/later", "/helper", "/cancelled"]) {
+			var answer = get(path);
+			Expect.that(answer.startsWith("HTTP/1.1 500 ") && answer.endsWith("Internal Server Error"), answer);
+		}
+		Expect.that(get("/answered").endsWith("answered"));
+		var cut = get("/stream");
+		Expect.that(cut.contains("begun") && !cut.endsWith("0\r\n\r\n"), cut);
+		Expect.that(get("/well").endsWith("well"));
+		Expect.equal(failures.join(", "), "/now now, /later later, /helper helper, /answered answered, /stream stream");
+	});
+
+/** Answering a client that left while the handler waited is a failure to handle, not a mistake. */
+@:test function httpServerAnswersGoneClients():Void
+	withServer((events, server) -> {
+		var gone = new Promise<Void>(), late = new Promise<Void>();
+		var answer = "";
+		server.onRequestAsync(async request -> {
+			request.onClose(_ -> gone.complete());
+			await gone.future;
+			Expect.equal(request.headerValue("X-Kept") ?? "absent", "kept");
+			answer = switch request.respondText(200, "late") {
+				case Err(Network(Closed)): "closed";
+				case other: '$other';
+			};
+			late.complete();
+		});
+		AsyncRuntime.run(events, async () -> {
+			var client = (await TcpSocket.connectAsync("127.0.0.1", server.port)).unwrap();
+			(await client.writeAllAsync(Bytes.ofString("GET / HTTP/1.1\r\nHost: h\r\nX-Kept: kept\r\n\r\n"))).unwrap();
+			await Timers.delay(20);
+			client.dispose();
+			await late.future;
+		});
+		Expect.equal(answer, "closed");
+	});
+
+/** Messages received and sent with `await`, those that came before the handler asked for them first, up to the Close. */
+@:test function httpServerWebSocketAsync():Void
+	withServer((events, server) -> {
+		var log:Array<String> = [];
+		server.onWebSocketAsync("/socket", async socket -> {
+			log.push(socket.request.headerValue("X-Name") ?? "absent");
+			// The client sends its first messages meanwhile.
+			await Timers.delay(30);
+			while (true) {
+				switch (await socket.receiveAsync()).unwrap() {
+					case null: break;
+					case Text("last"): log.push("last");
+					case Text(text): (await socket.sendTextAsync('$text!')).unwrap();
+					case Binary(bytes): (await socket.sendBinaryAsync(bytes)).unwrap();
+				}
+			}
+			log.push('${socket.closeCode} ${socket.closeReason}');
+			Expect.that((await socket.receiveAsync()).unwrap() == null);
+			Expect.that((await socket.sendTextAsync("late")).match(Err(Network(Closed))));
+		});
+		AsyncRuntime.run(events, async () -> {
+			var head = await onWebSocket(server, "X-Name: ana\r\n", client -> {
+				client.send(0x81, Bytes.ofString("one"));
+				client.send(0x81, Bytes.ofString("olá"));
+				client.send(0x82, Bytes.ofString("three"));
+				client.expect(0x81, "one!");
+				client.expect(0x81, "olá!");
+				client.expect(0x82, "three");
+				for (index in 0...20) {
+					client.send(0x81, Bytes.ofString('$index'));
+					client.expect(0x81, '$index!');
+				}
+				// The Close may come with the last message, and is told after it.
+				client.send(0x81, Bytes.ofString("last"));
+				client.send(0x88, closeBody(1000, "done"));
+				Expect.equal(client.receive(0x88).compare(closeBody(1000, "")), 0);
+			});
+			Expect.that(head.startsWith("HTTP/1.1 101 "), head);
+		});
+		while (server.activeConnections() > 0) {
+			events.wait(0.002);
+			while (events.poll()) {}
+		}
+		while (events.poll()) {}
+		Expect.equal(log.join(", "), "ana, last, 1000 done");
+		// Any other request for the path, and any other path, has no handler here.
+		var plain = exchangeRaw(events, server,
+			Bytes.ofString("GET /socket HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n"));
+		Expect.that(plain.startsWith("HTTP/1.1 404 "), plain);
+	});
+
+/** What ends an async WebSocket: its handler's return or failure, a lost connection, and a protocol error. */
+@:test function httpServerEndsWebSocketAsync():Void
+	withServer((events, server) -> {
+		var ends:Array<String> = [], failures = 0;
+		server.onError((_, _) -> failures++);
+		server.onWebSocketAsync("/socket", async socket -> {
+			while (true) {
+				switch await socket.receiveAsync() {
+					case Ok(Text("return")): return;
+					case Ok(Text("throw")): throw new Exception("asked to");
+					case Ok(null):
+						ends.push("closed");
+						return;
+					case Ok(_):
+					case Err(_):
+						ends.push('failed ${socket.closeCode}');
+						return;
+				}
+			}
+		});
+		for (text => code in ["return" => 1000, "throw" => 1011]) {
+			_ = withWebSocket(events, server, "", client -> {
+				client.send(0x81, Bytes.ofString(text));
+				Expect.equal(client.receive(0x88).compare(closeBody(code, "")), 0);
+				client.send(0x88, closeBody(code, ""));
+				Expect.that(client.ended());
+			});
+		}
+		Expect.equal(failures, 1);
+		_ = withWebSocket(events, server, "", _ -> {});
+		_ = withWebSocket(events, server, "", client -> {
+			client.send(0x83, Bytes.alloc(1));
+			Expect.equal(client.receive(0x88).compare(closeBody(1002, "")), 0);
+		});
+		Expect.equal(ends.join(", "), "failed 1006, failed 1002");
+		// A subprotocol that the client does not offer.
+		server.onWebSocketAsync("/socket", _ -> Future.resolvedVoid(), new HttpWebSocketOptions("chat"));
+		var refused = exchangeRaw(events, server,
+			Bytes.ofString("GET /socket HTTP/1.1\r\nHost: h\r\nUpgrade: websocket\r\n"
+			+ "Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"));
+		Expect.that(refused.startsWith("HTTP/1.1 400 "), refused);
+	});
+
+/** A client that sends more than the program receives has to wait, and none of it is lost; nor is what goes to `onMessage`. */
+@:test function httpServerWebSocketAsyncHoldsBack():Void
+	withServer((events, server) -> {
+		var total = 400, size = 65536, sent = 0, received = 0, handled = 0;
+		var most = 0;
+		var options = new HttpWebSocketOptions();
+		options.receiveHighWaterBytes = 100000;
+		var ended = new Promise<Void>();
+		server.onWebSocketAsync("/socket", async socket -> {
+			await Timers.delay(100);
+			most = sent;
+			for (index in 0...total >> 1) {
+				switch (await socket.receiveAsync()).unwrap() {
+					case Binary(bytes) if (bytes.length == size && bytes.get(0) == index & 0xff): received++;
+					case other: Expect.that(false, 'message $index: $other');
+				}
+			}
+			// The rest, of which some wait already, to a handler.
+			socket.onMessage((bytes, isText) -> {
+				Expect.that(!isText && bytes.get(0) == received + handled & 0xff);
+				handled++;
+			});
+			socket.onClose((_, _) -> ended.complete());
+			await ended.future;
+		}, options);
+		_ = withWebSocket(events, server, "", client -> {
+			var block = Bytes.alloc(size);
+			for (index in 0...total) {
+				block.set(0, index & 0xff);
+				client.send(0x82, block);
+				sent++;
+			}
+			client.send(0x88, closeBody(1000, ""));
+			_ = client.receive(0x88);
+		});
+		Expect.equal(received, total >> 1);
+		Expect.equal(handled, total >> 1);
+		Expect.that(most < total, "the client did not have to wait");
+	});
+
+/** `sendBinaryAsync` waits for a client that reads slowly, and keeps the order of calls that were not awaited. */
+@:test function httpServerWebSocketAsyncDrains():Void
+	withServer((events, server) -> {
+		var total = 300, waits = 0, cancelled = false;
+		var options = new HttpWebSocketOptions();
+		options.writeHighWaterBytes = 100000;
+		server.onRequestAsync(async request -> {
+			var socket = request.upgradeWebSocket(options).unwrap();
+			var sending:Array<Future<Result<Void, NativeKitError>>> = [];
+			for (index in 0...total) {
+				var block = Bytes.alloc(65536);
+				block.set(0, index & 0xff);
+				var one = socket.sendBinaryAsync(block);
+				if (!one.isComplete())
+					waits++;
+				sending.push(one);
+			}
+			var dropped = socket.sendTextAsync("never sent");
+			cancelled = dropped.cancel();
+			for (one in await Future.all(sending))
+				one.unwrap();
+			socket.close().unwrap();
+		});
+		_ = withWebSocket(events, server, "", client -> {
+			for (index in 0...total)
+				Expect.equal(client.receive(0x82).get(0), index & 0xff);
+			_ = client.receive(0x88);
+		});
+		Expect.that(waits > 0 && cancelled, 'waits=$waits cancelled=$cancelled');
+	});
+
 function closeBody(code:Int, reason:String):Bytes {
 	var text = Bytes.ofString(reason), body = Bytes.alloc(2 + text.length);
 	body.set(0, code >> 8);
@@ -418,6 +701,19 @@ function withWebSocket(events:EventPump, server:HttpServer, extra:String, script
 	}
 	while (events.poll()) {}
 	return client.join();
+}
+
+/** Upgrades a connection with `extra` headers, runs `script` against it on a thread, and answers the response's head. */
+async function onWebSocket(server:HttpServer, extra:String, escaping script:(WebSocketClient) -> Void):Future<String> {
+	final port = server.port;
+	return (await Future.offThread(_ -> {
+		scoped var stream = TcpStream.connectTo("127.0.0.1", port, 5).unwrap();
+		_ = stream.setReadTimeout(5);
+		var client = new WebSocketClient(stream);
+		var head = client.upgrade(extra);
+		script(client);
+		return head;
+	})).unwrap();
 }
 
 /** The client's side of RFC 6455, a frame at a time. */

@@ -13,10 +13,15 @@ import nativekit.ffi.NativeKitNetTypes.OwnedHttpServerHandle;
 import nativekit.ffi.NativeKitTypes.Event;
 import nativekit.ffi.NativeKitTypes.EventKind;
 import nativekit.ffi.NativeKitTypes.Result as NativeResult;
+import std.async.Future;
+import std.async.Supervisor;
+import std.log.Field;
+import std.log.Logger;
 
 /**
  * NativeKit's HTTP/1.1 server built on a private libuv I/O loop and llhttp (ADR 0020).
- * Incoming requests are delivered through `events.poll()` to the registered `onRequest` handler.
+ * Incoming requests are delivered through `events.poll()` to the registered `onRequest` handler, or with `await` to the
+ * `onRequestAsync` and `onWebSocketAsync` ones.
  */
 class HttpServer implements Disposable {
 	static final activeServers:Map<Int, HttpServer> = [];
@@ -31,6 +36,9 @@ class HttpServer implements Disposable {
 
 	final shutdown:DisposalRegistration;
 	var requestHandler:Null<(HttpServerRequest) -> Void> = null;
+	/** What `onWebSocketAsync` registered, by path; null without any. */
+	var webSocketRoutes:Null<Map<String, (HttpServerRequest) -> Void>> = null;
+	var errorHandler:Null<(HttpServerRequest, Exception) -> Void> = null;
 	var disposed = false;
 
 	/**
@@ -68,6 +76,44 @@ class HttpServer implements Disposable {
 		requestHandler = handler;
 	}
 
+	/**
+	 * Sets the callback for each incoming HTTP request, in place of `onRequest`, to one that can `await` before it answers.
+	 * Other requests are served meanwhile, so many calls of `handler` can be in progress.
+	 *
+	 * A handler that throws, or whose future is cancelled or stopped, ends its own request only: with a `500` if it had not
+	 * answered. What it threw goes to `onError`. One that returns without an answer leaves the request open, for whatever it
+	 * gave it to. A client that leaves does not end the handler: `HttpServerRequest.onClose` tells of it.
+	 */
+	public function onRequestAsync(escaping handler:(HttpServerRequest) -> Future<Void>):Void
+		onRequest(request -> supervise(request, () -> handler(request)));
+
+	/**
+	 * Accepts WebSockets at `path`, which is compared with the whole of `HttpServerRequest.path`, and gives each to
+	 * `handler`, with `options` for all of them. Other requests for the path go to the request handler, as do all those for
+	 * paths without a handler, or get a `404` when there is none.
+	 *
+	 * The connection is closed when `handler` ends: with `1000`, or with `1011` when it threw, was cancelled or stopped. What
+	 * it threw goes to `onError`. A client that does not offer the `options`' protocol gets a `400`.
+	 *
+	 * A page of any site can open a WebSocket with the user's cookies. A server that trusts those has to check the `Origin`
+	 * header first: do that in `onRequestAsync`, and call `HttpServerRequest.upgradeWebSocket` there.
+	 */
+	public function onWebSocketAsync(path:String, escaping handler:(HttpWebSocket) -> Future<Void>,
+			?options:HttpWebSocketOptions):Void {
+		ensureLive();
+		var routes = webSocketRoutes ?? (webSocketRoutes = []);
+		routes.set(path, request -> supervise(request, () -> serveWebSocket(request, handler, options)));
+	}
+
+	/**
+	 * Sets the callback for what the handlers of `onRequestAsync` and `onWebSocketAsync` throw, called once the request was
+	 * ended. Without one, it is logged as an error (`std.log`).
+	 */
+	public function onError(escaping handler:(HttpServerRequest, Exception) -> Void):Void {
+		ensureLive();
+		errorHandler = handler;
+	}
+
 	/** Current number of active client connections on this server. */
 	public function activeConnections():Int {
 		ensureLive();
@@ -98,8 +144,51 @@ class HttpServer implements Disposable {
 	function handArrived():Void {
 		var request = arrived, handler = requestHandler;
 		arrived = null;
-		if (request != null && handler != null && !disposed)
+		if (request == null || disposed)
+			return;
+		var routes = webSocketRoutes;
+		if (routes != null) {
+			var route = request.isWebSocketUpgrade ? routes.get(request.path) : null;
+			if (route != null) {
+				route(request);
+				return;
+			}
+			if (handler == null)
+				_ = request.respondText(404, "Not Found");
+		}
+		if (handler != null)
 			handler(request);
+	}
+
+	/** Runs `work`, which is to answer `request`, and ends the request if that fails. */
+	function supervise(request:HttpServerRequest, work:() -> Future<Void>):Void {
+		request.handledAsync = true;
+		Supervisor.run(work, error -> {
+			request.fail();
+			report(request, error);
+		}).onComplete(outcome -> switch outcome {
+			case Success(_):
+			case Cancelled, Stopped: request.fail();
+		});
+	}
+
+	function report(request:HttpServerRequest, error:Exception):Void {
+		var handler = errorHandler;
+		if (handler != null)
+			handler(request, error);
+		else
+			Logger("haxeon.http").error('a request handler failed: $error', [Field("path", request.path)]);
+	}
+
+	static async function serveWebSocket(request:HttpServerRequest, escaping handler:(HttpWebSocket) -> Future<Void>,
+			options:Null<HttpWebSocketOptions>):Future<Void> {
+		switch request.upgradeWebSocket(options) {
+			case Ok(socket):
+				await handler(socket);
+				socket.finish(1000);
+			case Err(_):
+				_ = request.respondText(400, "Bad Request");
+		}
 	}
 
 	/** Copies what the program needs of an HTTP server event, before the pump releases it, and answers how to deliver it. */
@@ -124,9 +213,13 @@ class HttpServer implements Disposable {
 		if (request == null)
 			return settled;
 		if (kind == EventKind.HttpServerWsMessage) {
+			var socket = request.webSocket;
+			if (socket != null && socket.keepsMessages()) {
+				socket.keep(event);
+				return socket.settleReceive;
+			}
 			// Decoded even without a handler: it tells NativeKit that the message is no longer waiting.
 			var decoded = NativeKitNet.nk_http_server_ws_event_message(event);
-			var socket = request.webSocket;
 			if (decoded.status != NativeResult.Ok || socket == null)
 				return settled;
 			final receiver:HttpWebSocket = socket;
@@ -146,7 +239,7 @@ class HttpServer implements Disposable {
 				var code = known ? decoded.out_info.get_status_code() : 1006;
 				var reason = known ? HttpText.decodeAll(decoded.out_info.get_reason_bytes()) : "";
 				return () -> {
-					receiver.notifyClosed(code, reason);
+					receiver.notifyClosed(code, reason, result);
 					closing.notifyClosed(result);
 				};
 			}

@@ -510,6 +510,7 @@ service-dispatch-async
 service-dispatch-constraints
 service-dispatch-progress
 std-async-loop
+std-async-supervisor
 sha256
 short-circuit
 single-argument-lambda

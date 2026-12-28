@@ -20,6 +20,9 @@ import std.bytes.Bytes;
 /**
  * One incoming HTTP/1.1 request received by `HttpServer`. Inspect metadata, pull request body chunks with backpressure,
  * and answer with a whole response, a streamed/SSE response, a zero-copy ranged file response, or a WebSocket.
+ *
+ * It holds copies of what the client sent, so it can be kept and answered at any later time, from any thread. Answering is
+ * `Err(Network(Closed))` once the client has gone, or the request was answered and is over.
  */
 class HttpServerRequest {
 	static inline final ReadChunk = 16384;
@@ -86,8 +89,12 @@ class HttpServerRequest {
 	var drainHandler:Null<() -> Void> = null;
 	var closeHandler:Null<(NativeResult) -> Void> = null;
 	var closed = false;
+	/** Whether a streamed response was begun and not ended. */
+	var streaming = false;
 	/** What the request was upgraded to. */
 	internal var webSocket:Null<HttpWebSocket> = null;
+	/** Whether an async handler has the request, whose WebSocket then keeps the messages that come between two `await`s. */
+	internal var handledAsync = false;
 
 	/** Copies what `view`, which points into the event, says of the request. */
 	@:allow(haxeon.http.HttpServer)
@@ -219,6 +226,8 @@ class HttpServerRequest {
 		if (responseHeaders != null && responseHeaders.length > 0)
 			options.set_headers(encodeHeaders(responseHeaders));
 		var status = NativeKitNet.nk_http_server_stream_begin(handle, options);
+		if (status == NativeResult.Ok)
+			streaming = true;
 		return answer(status, "HttpServerRequest.beginStream");
 	}
 
@@ -237,6 +246,8 @@ class HttpServerRequest {
 	/** Finishes an active response stream. */
 	public function endStream():Result<Void, NativeKitError> {
 		var status = NativeKitNet.nk_http_server_stream_end(handle);
+		if (status == NativeResult.Ok)
+			streaming = false;
 		return answer(status, "HttpServerRequest.endStream");
 	}
 
@@ -251,7 +262,7 @@ class HttpServerRequest {
 			(options ?? HttpWebSocketOptions()).nativeValue());
 		return switch answer(status, "HttpServerRequest.upgradeWebSocket") {
 			case Ok(_):
-				var socket = HttpWebSocket(handle);
+				var socket = HttpWebSocket(handle, this, handledAsync);
 				webSocket = socket;
 				Ok(socket);
 			case Err(error): Err(error);
@@ -266,10 +277,31 @@ class HttpServerRequest {
 		}
 	}
 
-	/** `Ok()`, or the failure `status` is. NativeKit's message is a string to copy, so only a failure asks for it. */
+	/**
+	 * Ends the request for a handler that failed: with a `500` if nothing was answered yet. A stream left without its end is
+	 * cut off, which its client can tell from a whole one, and a WebSocket closed with `1011`.
+	 */
+	internal function fail():Void {
+		var socket = webSocket;
+		if (socket != null) {
+			socket.finish(1011);
+			return;
+		}
+		var status = HttpTextReply.send(handle, 500, "Internal Server Error", "text/plain; charset=utf-8");
+		if (status == NativeResult.ErrorInvalidRequest && streaming)
+			NativeKitNet.nk_http_server_request_abort(handle);
+	}
+
+	/**
+	 * `Ok()`, or the failure `status` is. NativeKit's message is a string to copy, so only a failure asks for it. The handle
+	 * ends with the request, which its client can end at any time: that is a closed connection, not a mistake.
+	 */
 	static function answer(status:NativeResult, operation:String):Result<Void, NativeKitError>
-		return status == NativeResult.Ok
-			? Ok() : Err(NativeKitStatus.error(status, operation, NativeKit.nk_last_error()));
+		return switch status {
+			case NativeResult.Ok: Ok();
+			case NativeResult.ErrorInvalidHandle: Err(Network(Closed));
+			case _: Err(NativeKitStatus.error(status, operation, NativeKit.nk_last_error()));
+		};
 
 	internal function drainBody():Void {
 		// The body's end can be read before NativeKit's event for it comes, which then has nothing more to tell.

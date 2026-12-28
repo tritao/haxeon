@@ -13,7 +13,8 @@ case $(uname -s) in
 esac
 work=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-headless.XXXXXX")
 server=
-trap '[[ -z $server ]] || kill "$server" 2>/dev/null || true; rm -rf -- "$work"' EXIT
+# Windows removes neither a running program nor its directory, so the server has to be gone first.
+trap 'if [[ -n $server ]]; then kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; fi; rm -rf -- "$work"' EXIT
 fail() {
 	echo "FAIL: $1" >&2
 	[[ -z ${2:-} ]] || cat "$2" >&2
