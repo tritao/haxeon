@@ -82,30 +82,26 @@ class HlModuleRoundTripMain {
 		expect(lines > 0, "the module has debug lines to check");
 		Sys.println('PASS: a written module reads back: ${module.functions.length} functions, $instructions instructions, $lines lines');
 
-		// A module stock Haxe wrote, an older HLB version with opcodes this compiler does not emit.
 		var work = Path.join([Sys.getEnv("TMPDIR") ?? "/tmp", 'haxeon-module-reader-${Std.random(0x7fffffff)}']);
 		FileSystem.createDirectory(work);
-		File.saveContent(Path.join([work, "Main.hx"]),
-			"class Main { static function main() { var m = new Map<String, Int>(); m['x'] = 1; try { trace(m['x'] + Std.random(2)); } catch (e:Dynamic) {} } }");
-		var haxe = Path.join([Sys.getCwd(), ".tools", "haxe", Sys.systemName() == "Windows" ? "haxe.exe" : "haxe"]),
-			output = Path.join([work, "main.hl"]);
+		var output = Path.join([work, "main.hl"]);
 		FileSystem.createDirectory(output);
 		var failed = false;
 		try HlWriter.saveSegments(encoded, output) catch (_:Dynamic) failed = true;
-		expect(failed && FileSystem.isDirectory(output) && FileSystem.readDirectory(work).length == 2,
+		expect(failed && FileSystem.isDirectory(output) && FileSystem.readDirectory(work).length == 1,
 			"a failed publication leaves the directory intact and removes its temporary file");
 		FileSystem.deleteDirectory(output);
 		File.saveContent(output, "previous module");
 		HlWriter.saveSegments(encoded, output);
 		expect(File.getBytes(output).compare(bytes) == 0,
 			"streaming replaces an existing module with its exact encoding");
-		var status = Sys.command(haxe, ["-cp", work, "-main", "Main", "-hl", output]);
-		expect(status == 0, "stock Haxe builds the probe");
-		var stock = HlModuleReader.read(File.getBytes(output));
-		expect(stock.functions.length > 100 && stock.types.length > 50, "stock Haxe's module reads to its last byte");
 		FileSystem.deleteFile(output);
-		FileSystem.deleteFile(Path.join([work, "Main.hx"]));
 		FileSystem.deleteDirectory(work);
+
+		// A module stock Haxe 4.3.7 wrote, an older HLB version with opcodes this compiler does not emit, from
+		// class Main { static function main() { var m = new Map<String, Int>(); m['x'] = 1; try { trace(m['x'] + Std.random(2)); } catch (e:Dynamic) {} } }
+		var stock = HlModuleReader.read(File.getBytes("tests/fixtures/stock-haxe/map-and-catch.hl"));
+		expect(stock.functions.length > 100 && stock.types.length > 50, "stock Haxe's module reads to its last byte");
 		Sys.println('PASS: a module stock Haxe wrote (HLB ${stock.version}) reads: ${stock.functions.length} functions');
 	}
 

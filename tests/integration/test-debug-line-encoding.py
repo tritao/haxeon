@@ -15,8 +15,10 @@ def main():
     tool = Path(os.environ.get('HLDUMP', ROOT / 'out/cmake' / preset / 'hashlink/bin/hldump'))
     with tempfile.TemporaryDirectory(prefix='haxeon-debug-lines-') as directory:
         artifact = Path(directory) / 'lines.hl'
-        fixture = subprocess.run([str(ROOT / '.tools/haxe/haxe'), '-cp', 'src', '-cp', 'lib/portable', '-cp', 'tests/tooling',
-                                  '--run', 'DebugLineEncodingFixture', str(artifact)], cwd=ROOT,
+        # Built first, without the census, which the compiler building it would print too.
+        program = subprocess.check_output([str(ROOT / 'scripts/haxeon'), 'dev', 'tool-path', '--cp', 'tests/tooling',
+                                           'DebugLineEncodingFixture'], cwd=ROOT, text=True).strip()
+        fixture = subprocess.run([str(ROOT / 'out/sdk/bin/hl'), program, str(artifact)], cwd=ROOT,
                                  env={**os.environ, 'HAXEON_IR_CENSUS': '1'}, capture_output=True, text=True)
         if fixture.returncode != 0:
             raise SystemExit(f'the fixture exited {fixture.returncode}:\n{fixture.stdout}{fixture.stderr}')

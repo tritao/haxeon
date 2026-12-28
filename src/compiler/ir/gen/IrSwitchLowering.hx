@@ -1,5 +1,4 @@
 package compiler.ir.gen;
-import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.core.InternalError;

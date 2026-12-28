@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The compiler, as stock Haxe builds it (the tool compiler every other check uses), compiles the compiler's own sources: the entry
+# The compiler, as the checked-in one builds it (the tool compiler every other check uses), compiles the compiler's own sources: the entry
 # point `cli.CompilerExecutable`, which reaches the CLI, the compile server, the language server and the compiler, to bytecode in
-# the tool build mode. A change stock Haxe accepts but the compiler's own typer or checks reject (an error only Haxeon gives, a
-# construct only `#if haxeon` declares) fails here, without the C build of `haxeon dev aot` or the stages of check-self-hosting.hx.
+# the tool build mode. A change the checked-in compiler accepts but the sources' own typer or checks reject (a new error, say)
+# fails here, without the C build of `haxeon dev aot` or the stages of check-self-hosting.hx.
 # It verifies the IR (--verify-ir), as the test driver's release builds do. Those compile in a compile server, which prunes
 # some functions before the target passes; a one-shot build keeps them through those passes, and this is the largest one.
 # The pre-push hook runs it too (scripts/hooks/pre-push).

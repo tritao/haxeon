@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, globSync, readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -18,11 +18,12 @@ import {
   sourceRef,
 } from '../docs.mjs';
 
-const cliSource = new URL('../src/tools/CliHelp.hx', docsRoot);
-const checkoutHaxe = new URL(
-  process.platform === 'win32' ? '../.tools/haxe/haxe.exe' : '../.tools/haxe/haxe',
-  docsRoot,
-);
+const cliSource = new URL('../src/cli/CliHelp.hx', docsRoot);
+// The checkout's own CLI builds and runs the printer. Node starts no .cmd or .ps1 file itself, so PowerShell runs it on Windows.
+const haxeon =
+  process.platform === 'win32'
+    ? ['pwsh', '-NoProfile', '-File', fileURLToPath(new URL('../scripts/haxeon.ps1', docsRoot))]
+    : [fileURLToPath(new URL('../scripts/haxeon', docsRoot))];
 const cliPrinter = fileURLToPath(new URL('../scripts/PrintCliHelp.hx', import.meta.url));
 const exec = promisify(execFile);
 // Rendered pages depend on more than their Markdown: docs.mjs decides slugs and rewrites links, and the code block
@@ -109,17 +110,10 @@ const docs = defineCollection({
       const markdown = entryTypes.get('.md');
       if (!markdown) throw new Error('The Astro Markdown content entry type is missing.');
 
-      const haxe = process.env.HAXE ?? (existsSync(checkoutHaxe) ? fileURLToPath(checkoutHaxe) : 'haxe');
       const printHelp = async () => {
         const { stdout } = await exec(
-          haxe,
-          [
-            'common.hxml',
-            '-cp',
-            dirname(cliPrinter),
-            '--run',
-            'PrintCliHelp',
-          ],
+          haxeon[0],
+          [...haxeon.slice(1), 'dev', 'run', '--cp', dirname(cliPrinter), 'PrintCliHelp'],
           { cwd: fileURLToPath(new URL('../', docsRoot)), encoding: 'utf8' },
         );
         return stdout;

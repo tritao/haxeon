@@ -1,7 +1,6 @@
 package compiler.ir.gen;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBuilder;
-import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.IrFunction;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;

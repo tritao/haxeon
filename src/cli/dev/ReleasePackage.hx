@@ -39,7 +39,7 @@ typedef ReleasePackageOptions = {
  * - the named roots materialized: the standard library, the templates, and the registry, each first-party package published from
  *   the checkout's at its version (`publishRegistry`), at the relative roots the release's manifest names;
  * - what only a release has: the programs a checkout builds from the compiler's sources when a command needs them, prebuilt and
- *   stamped with the sources' digest (`AotCompiler.shipped`: the compiler's bytecode, with the pinned Haxe as the CLI builds the
+ *   stamped with the sources' digest (`AotCompiler.shipped`: the compiler's bytecode, built by the checked-in one as the CLI builds the
  *   compiler in a checkout, and both flavors of the live development host, `LiveHostBuild`), a pre-warmed read-only stdlib unit
  *   cache (`unit-cache/`, via `StdlibStoreBuild`, unless `--no-stdlib-cache`), LICENSE, NOTICE and README.md, and the
  *   manifest, which records that digest and names no `source`, which makes the directory a release (`project.Sdk`).

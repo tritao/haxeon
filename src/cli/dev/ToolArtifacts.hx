@@ -93,7 +93,7 @@ class ToolArtifacts {
 		return path;
 	}
 
-	/** The class paths `common.hxml` lists, in its order: the one list every stock-Haxe build of the compiler uses. */
+	/** The class paths `common.hxml` lists, in its order. */
 	public function commonClassPaths():Array<String> {
 		var result = [];
 		for (line in File.getContent(Path.join([home, "common.hxml"])).split("\n")) {

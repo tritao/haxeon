@@ -8,7 +8,6 @@ import { load } from 'cheerio';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const haxeon = join(root, 'scripts/haxeon');
-const haxe = join(root, '.tools/haxe/haxe');
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 
 /** The example's rendered lines in `language`, as plain text. */
@@ -105,8 +104,8 @@ void geo_translate(geo_point *point, double dx, double dy) {
     'ffi', 'import', `--target=${target}`, '--library=geometry', '--interface=Geometry',
     '--output=geometry.hxi', 'native/geometry.h',
   ], project);
-  const generated = execFileSync(haxe, [
-    'common.hxml', '-cp', 'site/scripts', '--run', 'RenderGeometryHxi', join(project, 'geometry.hxi'),
+  const generated = execFileSync(haxeon, [
+    'dev', 'run', '--cp', 'site/scripts', 'RenderGeometryHxi', join(project, 'geometry.hxi'),
   ], { cwd: root, encoding: 'utf8' });
   const sample = await readFile(new URL('../src/components/sections/geometry.hxi', import.meta.url), 'utf8');
   if (generated !== sample || generated.replaceAll('\t', '  ') !== shown) {

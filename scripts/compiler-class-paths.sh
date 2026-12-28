@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# The class paths of the compiler's own sources, as absolute paths, from common.hxml: the one list every stock-Haxe build of them uses.
+# The class paths of the compiler's own sources, as absolute paths, from common.hxml: the one list every build of them from outside uses.
 # For tools outside this tree (the editor, kit scripts) that build, run, hash or watch those sources.
 #
 #   scripts/compiler-class-paths.sh            one path per line (for `find`, hashing, `-newer` checks)
-#   scripts/compiler-class-paths.sh --cp-args  "-cp" and the path on alternate lines (mapfile -t into a Haxe argument array)
+#   scripts/compiler-class-paths.sh --cp-args  "-cp" and the path on alternate lines (mapfile -t into an argument array)
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 listing="$root/common.hxml"

@@ -41,7 +41,7 @@ class WorkspaceOptions {
 
 	/**
 	 * `-W`, `-v`, `--color` and `--diagnostic-format`, each before its value, in the order given: for `CliBuildOptions.parse`, which
-	 * this class cannot call, as the help names its options (`CliHelp`) and is type-checked with stock Haxe.
+	 * this class cannot call, as the help names its options (`CliHelp`).
 	 */
 	public final reporting:Array<String> = [];
 

@@ -1,3 +1,4 @@
-# The class paths of the compiler, for every build of it with stock Haxe: `haxe common.hxml ...` (from the repository root).
+# The class paths of the compiler, for every build of it from outside: `scripts/haxeon common.hxml ...` (from the repository root).
+# Haxeon alone builds these sources; stock Haxe does not.
 -cp src
 -cp lib/portable

@@ -48,6 +48,8 @@ jobs:
           submodules: recursive
 
       - uses: ./.github/actions/setup-host
+        with:
+          haxe: true
 
       # The Java sources use sealed interfaces and pattern switches; TypeScript 6 runs on Node.
       - uses: actions/setup-java@v4

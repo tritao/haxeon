@@ -1,5 +1,6 @@
-// Stock Haxe builds the compiler and its tools too (common.hxml), and its Array lacks `truncate` and `reserve`. This supplies both
-// for every module under src/. Haxeon reads no import.hx file, and its arrays have their own.
+// Haxeon builds the compiler, and reads no import.hx file. This is for the one program stock Haxe still builds from modules of src/:
+// the VS Code debug adapter, which is JavaScript (extensions/vscode/scripts/build-adapter.cjs) and links module sections with
+// compiler.backend.hl.HlStaticLink. Stock Haxe's Array lacks `truncate` and `reserve`, which this supplies.
 #if !haxeon
 using compiler.core.StockArrays;
 #end

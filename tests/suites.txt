@@ -32,9 +32,9 @@
 # connection) runs alone, outside the pools: beside others it would fail for their load.
 
 # The checks of the whole tree: they read the sources and write in directories of their own. Longest first, as the pools below.
-# Every module of the compiler and the build tool, and every tests/compiler main, type-checks with stock Haxe, not only what the
-# entry point reaches (tests/integration/test-type-check-all.sh).
-type-check-all                   quick       pool=quick-checks -- bash tests/integration/test-type-check-all.sh
+# Every module of src/ and lib/portable/, and every tests/compiler main, type-checks, not only what an entry point reaches
+# (tests/integration/test-type-check-all.sh).
+type-check-all                   quick,ci    pool=quick-checks shard=checks -- bash tests/integration/test-type-check-all.sh
 format-check                     ci          pool=quick-checks unless-env=SKIP_FORMAT_CHECK shard=checks,one-platform -- scripts/haxeon dev format --check
 # Builds without a compile server read the unit cache their packages' compiles and the SDK's prebuilt standard library fill, and
 # make what a build without it does: an application's compile never read it, and one that did gained another program's helpers.
@@ -42,8 +42,8 @@ unit-cache-builds                quick,ci    pool=quick-checks -- bash tests/int
 # Every module of the standard library and of each first-party package type-checks on the host, not only what tests, examples or
 # the site reach: three ui widgets stayed broken on main while only the site's API build compiled them.
 package-modules                  quick,ci    pool=quick-checks shard=checks -- bash tests/integration/test-package-modules.sh
-# The compiler as stock Haxe builds it compiles the compiler's own sources (cli.CompilerExecutable): a change only the compiler's
-# own checks reject (a null check moved into a helper, E1005) passed every stock-Haxe check and broke `haxeon dev aot`.
+# The compiler as the checked-in one builds it compiles the compiler's own sources (cli.CompilerExecutable): a change only the compiler's
+# own checks reject (a null check moved into a helper, E1005) passed every other check and broke `haxeon dev aot`.
 self-build                       quick,ci    pool=quick-checks shard=checks -- bash tests/integration/test-self-build.sh
 # The checked-in compiler loads on this VM; a removed runtime native would break `haxeon build --self-hosted` unnoticed.
 bootstrap-loads                  quick,ci    pool=quick-checks shard=self-hosting -- bash tests/integration/test-bootstrap-loads.sh
@@ -195,8 +195,8 @@ wasm-gc-wasmtime                 ci          lane=wasm requires=wasmtime shard=w
 
 driver-default                   quick,ci    shard=driver -- scripts/test-driver.sh {jobs}
 # The C backend (docs/design/AOT_BACKEND.md): each program of tests/programs/expected-exits.tsv (except tests/aot/skips.tsv) compiled for hl and for hlc must give the
-# same exit code, stdout and stderr. This one compiles with the compiler stock Haxe built; the two after it with the compiler built
-# ahead of time, which Haxeon built, so the C backend's own code also runs as Haxeon compiles it (an out-of-range read there once
+# same exit code, stdout and stderr. This one compiles with the compiler on the VM; the two after it with the compiler built
+# ahead of time, so the C backend's own code also runs as it compiles it (an out-of-range read there once
 # threw only that way), and each compile skips the VM's start.
 aot-programs                     ci          shard=aot -- TEST_JOBS={jobs} bash tests/aot/test-aot-programs.sh
 # The same in a release build, the -O2 C a release ships, which only the compiler's own build ran otherwise.

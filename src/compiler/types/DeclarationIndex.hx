@@ -2488,14 +2488,9 @@ class DeclarationIndex {
 	public inline function resolvesShareable(substitutions:Null<compiler.core.ReadOnlyMap<String, CompilerType>>):Bool
 		return openDepth == 0 && (substitutions == null || substitutions == noSubstitutions || isEmpty(substitutions));
 
-	/** Haxeon's maps count their entries; stock Haxe's only iterate them, and Haxeon's iteration copies the keys out first. */
-	public static inline function isEmpty(substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):Bool {
-		#if haxeon
+	/** A map counts its entries; iterating it would copy the keys out first. */
+	public static inline function isEmpty(substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):Bool
 		return substitutions.size() == 0;
-		#else
-		return !substitutions.keys().hasNext();
-		#end
-	}
 
 	static function primitiveAbstractRepresentation(decl:compiler.syntax.Ast.AstAbstract):Null<CompilerType> {
 		var metadata = decl.metadata;

@@ -11,7 +11,7 @@ import sys.thread.Mutex;
 
 /**
  * Content digests kept on disk across processes, behind every `ContentDigestCache`, so a build does not read and hash the files
- * an earlier one already did: above all the compiler's own inputs (the pinned Haxe and the compiler's sources), which every
+ * an earlier one already did: above all the compiler's own inputs (the checked-in compiler and the compiler's sources), which every
  * project's build fingerprints. One store per user, under the build cache (`~/.haxeon/cache/file-digests`), keyed by
  * absolute path, so every project and checkout shares it.
  *

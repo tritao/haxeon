@@ -1,7 +1,7 @@
 # Shared setup for scripts that run this checkout's tools. Source it; it defines functions and four variables and runs nothing:
 #
 #   source "$root_dir/scripts/lib/env.sh"
-#   haxeon_require_haxe                 # exit 1, saying how to fix it, unless the pinned Haxe is installed
+#   haxeon_require_haxe                 # exit 1, saying how to fix it, unless the pinned stock Haxe is installed (only for comparisons with it)
 #   haxeon_require_hashlink             # exit 1 unless the checkout-built HashLink ($haxeon_hl) is
 #   haxeon_export_library_path [DIR...] # put out/, the HashLink directory and DIRs on the library path
 #   haxeon_timeout SECONDS COMMAND...   # run COMMAND, stopped after SECONDS, like GNU timeout (macOS has none)
@@ -22,7 +22,7 @@ haxeon_suite_out=${HAXEON_SUITE_OUT:-$haxeon_root/out}
 
 haxeon_require_haxe() {
 	if [[ ! -x $haxeon_haxe ]]; then
-		echo "missing pinned Haxe: $haxeon_haxe; run scripts/bootstrap-tools.sh first" >&2
+		echo "missing pinned Haxe: $haxeon_haxe; install it with: cmake -DHAXEON_BOOTSTRAP_STEP=haxe -P cmake/Bootstrap.cmake" >&2
 		exit 1
 	fi
 }

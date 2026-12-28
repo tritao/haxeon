@@ -21,10 +21,9 @@ run_hl() {
 	env "$runtime_library_variable=$library_path" "$hl" "$@"
 }
 
-if [[ ! -x "$haxe" || ! -x "$hl" ]]; then
-	echo "missing local toolchain; run ./scripts/bootstrap-tools.sh first" >&2
-	exit 1
-fi
+source "$root_dir/scripts/lib/env.sh"
+haxeon_require_haxe
+haxeon_require_hashlink
 
 "$root_dir/scripts/build-native.sh" >/dev/null
 mkdir -p "$out_dir"

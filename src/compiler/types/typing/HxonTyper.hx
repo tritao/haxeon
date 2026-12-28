@@ -18,7 +18,6 @@ import compiler.syntax.Ast.AstField;
 import compiler.syntax.Ast.AstFieldAccess;
 import compiler.syntax.Ast.AstMetadata;
 import compiler.syntax.AstExprList;
-import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Monomorphs;
 import compiler.types.NativeTypeDescriptor;
 import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationArgument;

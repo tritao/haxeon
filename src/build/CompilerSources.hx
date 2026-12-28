@@ -7,7 +7,8 @@ import sys.FileSystem;
 /**
  * Where the compiler's own sources are, and how a program is built from them: the `src` directory and the portable package beside
  * it (`lib/portable`). Every place that builds or fingerprints the compiler asks here, so the class path is written once.
- * `common.hxml` lists the same two directories for commands typed or scripted from the repository root.
+ * `common.hxml` lists the same two directories for commands typed or scripted from the repository root. Haxeon alone builds them,
+ * with the checked-in compiler (`selfHostedCompiler`).
  */
 class CompilerSources {
 	/** `source` (a `src` directory) followed by the portable package next to it, when there is one. */
@@ -21,8 +22,8 @@ class CompilerSources {
 
 	/**
 	 * The packages of the checkout the command line and the language server use, by the package their modules are in: HXON's
-	 * parser, which `haxeon fmt` and the server format `.hxon` files with, and its schemas. They are Haxeon code, so stock Haxe
-	 * does not see them, and no module of `src/compiler` or `src/build`, which it still types, may import one. CMakeLists.txt and
+	 * parser, which `haxeon fmt` and the server format `.hxon` files with, and its schemas. The bootstrap builds the compiler
+	 * without them, so no module of `src/compiler` or `src/build` may import one. CMakeLists.txt and
 	 * cmake/haxeon-compiler-server.cmake list the same ones (HAXEON_COMPILER_PACKAGES).
 	 */
 	public static final PACKAGES:Array<{name:String, path:String}> = [
@@ -54,32 +55,18 @@ class CompilerSources {
 		return arguments;
 	}
 
-	/** `-cp` arguments for every root, for the pinned Haxe. */
-	public static function classPath(source:String):Array<String> {
-		var result = [];
-		for (root in roots(source)) {
-			result.push("-cp");
-			result.push(root);
-		}
-		return result;
-	}
-
 	/** The checkout `source` (a `src` directory) belongs to. */
 	public static function checkout(source:String):String
 		return Path.directory(Path.removeTrailingSlashes(source));
 
 	/**
-	 * The checkout's self-hosted compiler (`bootstrap/compiler.hl`), which builds programs from these sources on the VM with no
-	 * stock Haxe, or null when the checkout has none.
+	 * The checkout's self-hosted compiler (`builder`), which builds programs from these sources on the VM, or null when the
+	 * checkout has none.
 	 */
 	public static function selfHostedCompiler(source:String):Null<String> {
-		var compiler = Path.join([checkout(source), "bootstrap", "compiler.hl"]);
+		var compiler = builder(source);
 		return FileSystem.exists(compiler) ? compiler : null;
 	}
-
-	/** The checkout's pinned Haxe (`.tools/haxe`), which only tests and dev tools still need; it may be absent. */
-	public static function pinnedHaxe(source:String):String
-		return Path.join([checkout(source), ".tools", "haxe", "haxe" + (Sys.systemName() == "Windows" ? ".exe" : "")]);
 
 	/** The compiler worker's entry point (`CompilerClient` builds it to bytecode when nothing prebuilt is current). */
 	public static inline final WORKER_MAIN = "cli.CompilerServer";
@@ -135,11 +122,9 @@ class CompilerSources {
 			.sha256('sources ${AotCompiler.sourcesDigest(home, source, digests)}\nbuilder ${digests.file(builder(source))}\n');
 	}
 
-	/** What builds programs from these sources: the self-hosted compiler when there is one, else the pinned Haxe. */
-	public static function builder(source:String):String {
-		var compiler = selfHostedCompiler(source);
-		return compiler != null ? compiler : pinnedHaxe(source);
-	}
+	/** What builds programs from these sources, whether or not the checkout has it: its checked-in compiler. */
+	public static function builder(source:String):String
+		return Path.join([checkout(source), "bootstrap", "compiler.hl"]);
 
 	/**
 	 * The arguments that make the self-hosted compiler build `mainClass` to `output`, run in the checkout, as

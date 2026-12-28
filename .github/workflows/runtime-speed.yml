@@ -49,6 +49,8 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - uses: ./.github/actions/setup-host
+        with:
+          haxe: true
       - name: Build candidate
         run: scripts/build-native.sh
       - uses: actions/checkout@v4

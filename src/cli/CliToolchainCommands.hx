@@ -32,15 +32,15 @@ class CliToolchainCommands {
 
 		if (source == null)
 			Sys.println('ok: Haxeon release ${Sdk.field(home, "version")} (${Sdk.field(home, "platform")}, $home)');
-		// A checkout builds the compiler from its sources with its self-hosted compiler; a release ships it built. The pinned
-		// Haxe is only for the bootstrap's seed and driver and for tests, so its absence is no failure.
+		// A checkout builds the compiler from its sources with its self-hosted compiler; a release ships it built. Stock
+		// Haxe is only what tests and benchmarks compare with, so its absence is no failure.
 		if (source != null) {
 			missingRequired = reportPath("self-hosted compiler", Path.join([source, "bootstrap", "compiler.hl"]), true)
 				|| missingRequired;
 			var haxe = Path.join([source, ".tools", "haxe", "haxe" + suffix]);
 			Sys.println(FileSystem.exists(haxe)
-				? 'ok: pinned Haxe, for tests and dev tools ($haxe)' : 'optional: pinned Haxe, '
-				+ 'for tests and dev tools; the build does not need it ($haxe; '
+				? 'ok: pinned stock Haxe, to compare with ($haxe)' : 'optional: pinned stock Haxe, '
+				+ 'for the tests and benchmarks that compare with it ($haxe; '
 				+ '"cmake -DHAXEON_BOOTSTRAP_STEP=haxe -P cmake/Bootstrap.cmake" installs it)');
 		} else if (AotCompiler.program(home) == null)
 			missingRequired = reportPath("compiler", AotCompiler.bytecode(home), true) || missingRequired;

@@ -1,7 +1,7 @@
 # Haxeon website
 
-Use Node.js 24 (see `.nvmrc`) and stock Haxe. The CLI help generator uses the checkout's Haxe from
-`scripts/bootstrap-tools.sh` when available, or `haxe` on PATH. Set `HAXE` to choose a different executable.
+Use Node.js 24 (see `.nvmrc`) in a checkout whose native build is done (`scripts/bootstrap-tools.sh`): its `scripts/haxeon`
+runs the CLI help generator.
 
 Run these commands from `site/`.
 

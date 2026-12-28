@@ -656,21 +656,15 @@ class CompilerClient {
 				File.copy(prebuilt, built);
 				status = 0;
 			} else if (selfHosted != null) {
-				// As the CLI is built: the checkout's compiler on the VM, with no stock Haxe.
+				// As the CLI is built: the checkout's compiler on the VM.
 				var compilerArtifact:String = selfHosted;
 				status = ProcessRunner.run(build.HashLinkPath.executable(home),
 					[compilerArtifact].concat(build.CompilerSources.selfHostedArguments(sources, mainClass, built,
 					Path.join([temporary, "sources.txt"]))),
 					build.CompilerSources.checkout(sources), runtimeLibraryEnvironment(home));
-			} else {
-				var haxe = build.CompilerSources.pinnedHaxe(sources);
-				if (!FileSystem.exists(haxe))
-					throw new InternalError('Cannot build $mainClass: the checkout has neither its self-hosted compiler '
-						+ '(bootstrap/compiler.hl) nor its pinned Haxe ($haxe)');
-				status = ProcessRunner.run(haxe, build.CompilerSources.classPath(sources).concat([
-					"-hl", built, "-main", mainClass
-				]), home, new Map());
-			}
+			} else
+				throw new InternalError('Cannot build $mainClass: the checkout has no self-hosted compiler '
+					+ '(${build.CompilerSources.builder(sources)})');
 			if (status != 0 || !FileSystem.exists(built))
 				throw new InternalError("Could not compile " + mainClass);
 			// Sources edited meanwhile may or may not be in the program, which then goes by its own bytes.
@@ -684,27 +678,15 @@ class CompilerClient {
 		}
 	}
 
-	/**
-	 * The last fallback: the compiler interpreted by the checkout's pinned Haxe (`haxe --run`), when it has one. A default
-	 * Windows checkout has none; the HashLink one-shot compile comes before this.
-	 */
-	static function interpret(compilerSource:Null<String>, arguments:Array<String>, home:String):Int {
-		var sources = buildableSources(compilerSource, home), haxe = build.CompilerSources.pinnedHaxe(sources);
-		if (!FileSystem.exists(haxe)) {
-			BuildOutput.error('No compiler could run: no compiler worker, no one-shot compiler, and no pinned Haxe ($haxe) '
-				+ "to interpret the compiler with");
-			return 1;
-		}
-		return ProcessRunner.run(haxe, build.CompilerSources.classPath(sources).concat([
-			"--run",
-			"compiler.driver.CompilerMain"
-		]).concat(arguments), home, new Map());
+	/** What is left when neither the compile server nor the one-shot compiler could run: says so, and fails. */
+	static function noCompiler():Int {
+		BuildOutput.error("No compiler could run: no compiler worker and no one-shot compiler");
+		return 1;
 	}
 
 	/**
 	 * Compiles as every `haxeon` command does: in the project's resident compile server, else in a one-shot HashLink build of the
-	 * compiler, else in the compiler interpreted by the pinned Haxe when the checkout has it (`interpret`). The arguments are the
-	 * compiler's own (`CompilerArguments`); `profilePort` is as for `run`.
+	 * compiler. The arguments are the compiler's own (`CompilerArguments`); `profilePort` is as for `run`.
 	 */
 	public static function compile(command:String, sources:build.AotCompiler.SourcesDigest, arguments:Array<String>,
 			buildRoot:String, projectRoot:String, output:String, target:String, ?session:build.BuildSession,
@@ -712,7 +694,7 @@ class CompilerClient {
 		return run(command, sources, arguments, buildRoot, projectRoot, output, target,
 			() -> runOneShot(command, sources, withUnitCache(arguments, buildRoot), buildRoot,
 			runtimeLibraryEnvironment(sources.home),
-			() -> interpret(sources.compilerSource, arguments, sources.home)), session, false, profilePort);
+			noCompiler), session, false, profilePort);
 
 	/**
 	 * Runs the requests `path` lists in one compiler process that then ends, never a compile server
@@ -722,7 +704,7 @@ class CompilerClient {
 			buildRoot:String):Int {
 		var arguments = [compiler.driver.CompilerBatch.SHARED, path];
 		return runOneShot(command, sources, arguments, buildRoot, runtimeLibraryEnvironment(sources.home),
-			() -> interpret(sources.compilerSource, arguments, sources.home));
+			noCompiler);
 	}
 
 	/**

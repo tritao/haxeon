@@ -2,15 +2,14 @@ cmake_minimum_required(VERSION 3.24)
 
 # Installs Haxeon's toolchain and builds the native preset: `cmake -P cmake/Bootstrap.cmake`.
 #
-# Fetching the pinned Haxe, fetching Ninja (Linux and macOS), fetching ccache (Windows) and updating the submodules (then
+# Fetching Ninja (Linux and macOS), fetching ccache (Windows) and updating the submodules (then
 # building libffi, off Windows) run as individual steps (callable singly via HAXEON_BOOTSTRAP_STEP), with clean inherited
 # stdio so git submodule update never runs behind a piped stdin. The native preset's configure and build follow.
 #
-# On Windows the default build needs no stock Haxe: the CLI is built with the checked-in compiler and the compiler worker
-# is built the same way (build.CompilerSources), so the pinned Haxe is fetched only with -DHAXEON_BOOTSTRAP_HAXE=ON (or that
-# environment variable set to 1). The tests and dev tools that still run it can fetch it alone:
-# `cmake -DHAXEON_BOOTSTRAP_STEP=haxe -P cmake/Bootstrap.cmake`. Linux and macOS, whose CI and test scripts run it, always
-# fetch it.
+# Haxeon builds itself with its checked-in compiler (bootstrap/compiler.hl), so stock Haxe is no part of the toolchain. What
+# compares Haxeon with it (the differential tests, the benchmarks) and the VS Code debug adapter's build use a pinned one, which
+# is fetched only with -DHAXEON_BOOTSTRAP_HAXE=ON (or that environment variable set to 1), or alone:
+# `cmake -DHAXEON_BOOTSTRAP_STEP=haxe -P cmake/Bootstrap.cmake`.
 
 get_filename_component(HAXEON_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(TOOLS_DIR "${HAXEON_ROOT}/.tools")
@@ -215,12 +214,12 @@ if(DEFINED HAXEON_BOOTSTRAP_STEP)
   return()
 endif()
 
-set(steps haxe tools sources)
+set(steps tools sources)
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Windows")
   set(steps ccache sources)
-  if(HAXEON_BOOTSTRAP_HAXE OR "$ENV{HAXEON_BOOTSTRAP_HAXE}" STREQUAL "1")
-    set(steps haxe ccache sources)
-  endif()
+endif()
+if(HAXEON_BOOTSTRAP_HAXE OR "$ENV{HAXEON_BOOTSTRAP_HAXE}" STREQUAL "1")
+  list(PREPEND steps haxe)
 endif()
 foreach(step IN LISTS steps)
   cmake_language(CALL "bootstrap_${step}")

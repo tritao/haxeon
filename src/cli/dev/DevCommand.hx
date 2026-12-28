@@ -198,7 +198,7 @@ class DevCommand {
 		return BuildMain.buildNative(environment, arguments.length == 1 ? arguments[0] : null);
 	}
 
-	/** Self-hosts the compiler from bootstrap/compiler.hl (and updates bootstrap/stage0.txt) without stock Haxe. */
+	/** Self-hosts the compiler from bootstrap/compiler.hl (and updates bootstrap/stage0.txt). */
 	static function bootstrap(arguments:Array<String>, home:String):Int {
 		if (arguments.length > 1 || (arguments.length == 1 && arguments[0] != "--self"))
 			throw new InternalError("bootstrap takes only --self");

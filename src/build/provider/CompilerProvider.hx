@@ -239,7 +239,7 @@ class CompilerProvider {
 		} else {
 			// A release runs only what it ships; its action names the VM, which runs the shipped bytecode without the executable.
 			// A checkout's action names the VM too: the worker runs on it, built from the compiler's sources by the self-hosted
-			// compiler (`CompilerSources.builder`, which is an input), so no stock Haxe is needed.
+			// compiler (`CompilerSources.builder`, which is an input).
 			var prebuilt = source == null ? AotCompiler.program(home) : null;
 			command = source == null && prebuilt != null ? prebuilt.command[0] : build.HashLinkPath.executable(home);
 			argumentsWithLauncher = arguments;

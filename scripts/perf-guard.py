@@ -98,7 +98,7 @@ allocations); wall of the CLI is reported, never compared. The CLI keeps the dig
 (build.execution.DigestStore), which the guard gives a file of its own (HAXEON_DIGEST_STORE), emptied at the start of each mode:
 an unmeasured build fills it, as a user's first build does, and each measured command then runs on a fresh copy of the project.
 One more build, with the store emptied again (`*_build_empty_store_instructions`, a regression guard), measures the build that
-hashes every input, the pinned Haxe and the compiler's sources among them. No command the guard runs reads or writes the user's
+hashes every input, the checked-in compiler and the compiler's sources among them. No command the guard runs reads or writes the user's
 store. The build and unit caches, which the CLI otherwise shares between the user's projects, are in the project's copy
 (HAXEON_BUILD_CACHE, HAXEON_UNIT_CACHE), so each command starts from empty ones. It runs in two modes, each with metrics of its
 own, so the result never depends on what happens to be built:

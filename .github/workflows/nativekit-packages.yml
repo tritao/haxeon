@@ -121,7 +121,10 @@ jobs:
           key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx', 'lib/portable/**/*.hx') }}
           restore-keys: |
             haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
+      # The shader test checks that stock Haxe reads the annotations of the generated records.
       - uses: ./.github/actions/setup-host
+        with:
+          haxe: true
       - name: Test project shader generation
         run: ./packages/gpu/tools/test-shader-build.sh
       - name: Run the GPU examples

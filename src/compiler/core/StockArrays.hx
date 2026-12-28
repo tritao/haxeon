@@ -2,8 +2,8 @@ package compiler.core;
 
 #if !haxeon
 /**
- * The array methods stock Haxe lacks, for its builds of the compiler and tools (`src/import.hx`) and its type check of the tests
- * (`tests/import.hx`, `tests/compiler/import.hx`); Haxeon's arrays have their own.
+ * The array methods stock Haxe lacks, for the modules the VS Code debug adapter compiles with it (`src/import.hx`); Haxeon's arrays
+ * have their own.
  */
 class StockArrays {
 	/** Stock Haxe has no capacity hint. Like Wasm, it can ignore this without changing the array. */

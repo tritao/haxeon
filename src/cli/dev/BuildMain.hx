@@ -86,8 +86,8 @@ class BuildMain {
 		if (nativeStatus != 0)
 			return nativeStatus;
 		configureRuntimeLibraryPath();
-		// Program cases compile with the compiler prebuilt to bytecode, as scripts/test-driver.sh gives them: interpreting the
-		// whole compiler with `haxe --run` for every one of them did not finish within the Windows job's hour.
+		// Program cases compile in compile servers prebuilt to bytecode, as scripts/test-driver.sh gives them:
+		// the compiler's own start for every one of them would dominate the run.
 		var artifacts = new ToolArtifacts(root()), prebuilt = Sys.getEnv("HAXEON_COMPILER_SERVER_HL");
 		if (prebuilt == null || prebuilt == "")
 			Sys.putEnv("HAXEON_COMPILER_SERVER_HL", artifacts.resolve({
@@ -114,7 +114,7 @@ class BuildMain {
 		var stage0Ok = FileSystem.exists(path(["bootstrap", "compiler.hl"]))
 			|| FileSystem.exists(path(["bootstrap", "stage0.txt"]));
 		Sys.println('${stage0Ok ? "ok" : "missing"}: stage0 bootstrap seed');
-		Sys.println('${FileSystem.exists(haxe()) ? "ok" : "optional (missing)"}: pinned Haxe (differential tests)');
+		Sys.println('${FileSystem.exists(haxe()) ? "ok" : "optional (missing)"}: pinned stock Haxe (differential tests, benchmarks)');
 		return failed || !stage0Ok ? 1 : 0;
 	}
 
@@ -166,7 +166,7 @@ class BuildMain {
 		return currentEnvironment().projectRoot;
 
 	static function usage(status:Int = 0):Int {
-		Sys.println("Usage: haxe common.hxml --run cli.dev.BuildMain <command>");
+		Sys.println("Usage: haxeon dev run cli.dev.BuildMain <command>");
 		Sys.println("  native [preset]  Configure and build HashLink and the runtime");
 		Sys.println("  bootstrap        Rebuild the checked-in compiler through convergence");
 		Sys.println("  bootstrap-self   Verify the checked-in compiler rebuilds identically");

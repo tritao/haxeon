@@ -3,7 +3,7 @@
 ## Setup
 
 ```sh
-./scripts/bootstrap-tools.sh             # pinned Haxe and submodules
+./scripts/bootstrap-tools.sh             # pinned tools and submodules, then the native build
 ./scripts/build-native.sh                # the VM: HashLink with the Haxeon runtime compiled in
 ./scripts/test.sh --only driver-default  # the test driver: compiler and program cases
 ```
@@ -330,9 +330,8 @@ The Unix wrappers pass their arguments on; `test.sh` and `test-driver.sh` build 
 `bootstrap-compiler.sh` runs the bootstrap without the CLI, so it works before the CLI can be built, once `build-native.sh` has made the VM. `haxeon dev test` runs its
 suites through Bash, so it needs a Unix shell.
 
-`cli.dev.BuildMain` is the entry point underneath `dev test-driver` and `dev bootstrap`. Running it by hand with the pinned Haxe
-(`.tools/haxe/haxe common.hxml --run cli.dev.BuildMain native|bootstrap|test|doctor`) is only needed when there is no HashLink
-to run the CLI on; its `doctor` checks for git, cmake, ninja and the pinned Haxe.
+`cli.dev.BuildMain` is the entry point underneath `dev test-driver` and `dev bootstrap`; `haxeon dev run cli.dev.BuildMain
+native|bootstrap|test|doctor` runs it by hand. Its `doctor` checks for git, cmake, ninja and the checked-in compiler.
 
 ## Scripts
 
@@ -381,10 +380,58 @@ example or page compiles cannot break unseen.
 
 ## Bootstrapping and self-hosting
 
-The compiler builds itself. Use these checks and refresh commands from the checkout root:
+Haxeon is the only compiler of its own sources ([ADR 0006](adr/0006-haxeon-only-compiler-source.md)). A checkout needs a C
+toolchain, CMake and Git, and no `haxe`:
 
+```text
+bootstrap/compiler.hl (checked in)          the seed, stage 0, run on the checkout's VM
+        ├── CMake: haxeon-cli.hl            the CLI
+        ├── CMake: the compile server       what a build runs in
+        ├── haxeon dev tool-path MAIN       the compiler, BuildMain, TestDriver and every other tool
+        └── stage 1 ── stage 2 ── stage 3   the self-hosting check: stages 2 and 3 are the same bytes
+haxeon dev aot                              the CLI and the compiler through C, built by the above
+```
+
+### What `src/` may use
+
+`src/`, `lib/portable/` and the tests may use anything the checked-in compiler compiles: `struct`, `Arena`, `BytesView`,
+`StringView`, `@:noGc`, `std.*`. `#if haxeon` is always true there, so a fork for stock Haxe is dead code to delete when you touch
+it (outside the last limit's modules). Three limits remain:
+
+- **The seed compiles it.** A feature added to the compiler can be used in the compiler's sources only once
+  `bootstrap/compiler.hl` has it, so refresh the seed (`haxeon dev bootstrap`) first. The `bootstrap-loads` suite fails otherwise.
+- **`compiler.*`, `build.*` and `lib/portable` import no package** of `build.CompilerSources.PACKAGES`: the bootstrap builds without them.
+- **The VS Code debug adapter is JavaScript**, which Haxeon has no target for, so stock Haxe builds it, with
+  `compiler.backend.hl.HlStaticLink`. That module and what it reaches stay code that both compile, and keep their `#if haxeon`
+  forks: `HlType`, `HlOpcode` and `HlOpcodeSchema` beside it, `InternalError`, `Maps`, `Paths`, `Source`, `SourceAnchor` and
+  `StockArrays` in `compiler.core`, and `portable.Lz4`. The `vscode-debug` suite fails when one no longer does.
+
+### Where stock Haxe is still used
+
+Only to compare with it, and for that adapter. It is not installed by default:
+
+```sh
+cmake -DHAXEON_BOOTSTRAP_STEP=haxe -P cmake/Bootstrap.cmake     # .tools/haxe
+```
+
+| Use | Why it stays |
+|---|---|
+| `differential-tests`, `haxe-command-line` | A program gives the same result under both compilers. |
+| `jit-catch-registers`, `packages/gpu/tools/test-shader-build.sh` | The VM runs stock Haxe's bytecode; stock Haxe reads generated records. |
+| `benchmarks/cross-lang`, `benchmarks/compile-speed` | Stock Haxe is one of the measured languages. |
+| `haxeon heap inspect` | Builds HashLink's own `hlmem` from `vendor/`. |
+| `extensions/vscode/scripts/build-adapter.cjs` | The adapter is JavaScript. |
+
+A CI job that runs one of them passes `haxe: true` to `.github/actions/setup-host`; no other job installs it.
+
+### Checks and refreshing the seed
+
+Run these from the checkout root:
+
+- `tests/integration/test-type-check-all.sh` (suite `type-check-all`, in CI and in the pre-push hook) type-checks every module of
+  `src/` and `lib/portable/` and every `tests/compiler` main in one pass of a few seconds, whether or not an entry point reaches it.
 - `haxeon scripts/check-self-hosting.hx` is the check to run after a compiler change, and CI runs it. The seed comes from
-  `haxeon dev tool-path compiler.driver.HaxeonCompiler`: the checked-in compiler builds it from the sources.
+  `haxeon dev tool-path compiler.driver.CompilerMain`: the checked-in compiler builds it from the sources.
   Each stage builds the next. Stages 2 and 3 must have identical bytecode and `.functions` files. The check also
   builds tool entry points and exercises the program suite with the self-hosted compile server.
 - `scripts/bootstrap-compiler.sh` and `haxeon dev bootstrap` refresh the checked-in compiler. Both run
@@ -410,7 +457,7 @@ Scripts in this tree do not build their own copy of the compiler or another entr
 HashLink build:
 
 ```sh
-compiler=$(scripts/haxeon dev tool-path compiler.tools.CompilerMain) # the compiler CLI
+compiler=$(scripts/haxeon dev tool-path compiler.driver.CompilerMain) # the compiler CLI
 main=$(scripts/haxeon dev tool-path compiler.driver.SimpleMain) # the compiler entry the driver uses
 probe=$(scripts/haxeon dev tool-path --cp tests/runtime GcCensusMain)
 ```
@@ -433,12 +480,13 @@ the same builds even if the sources change while it runs.
 
 ## Building the compiler's sources from outside (the contract)
 
-The class paths of the compiler are listed once, in `common.hxml` (`src` and `lib/portable`). Anything that builds or runs these sources
-with stock Haxe, in this repository or in another one (the editor's project-module builds do), passes `common.hxml` and adds only its
-own class paths:
+The class paths of the compiler are listed once, in `common.hxml` (`src` and `lib/portable`). Anything that builds or runs these
+sources, in this repository or in another one (the editor's project-module builds do), builds them with this checkout's Haxeon and adds
+only its own class paths. Stock Haxe does not compile them:
 
 ```sh
-.tools/haxe/haxe --cwd <haxeon root> common.hxml -cp <tool sources> -main <Tool> -hl <output.hl>
+<haxeon root>/scripts/haxeon dev tool-path --cp <tool sources> <Tool>   # prints the cached build's path
+<haxeon root>/scripts/haxeon dev run --cp <tool sources> <Tool> [arguments]
 ```
 
 Do not list `src` (or any other directory of this tree) by hand: a source that moves to a directory `common.hxml` does not list breaks
@@ -491,11 +539,6 @@ the latter using HashLink's AArch64 JIT. The `macos-arm64` preset can also be
 used for an explicit arm64 build on Darwin. Set `HAXEON_CMAKE_PRESET` to
 override the wrapper's default preset.
 
-Linux AArch64 hosts need `qemu-user` and `libc6-amd64-cross`: the pinned Haxe
-release is currently Linux x86-64, so the shared bootstrap keeps the normal
-`.tools/haxe/haxe` path and runs that compiler through an explicit QEMU
-wrapper. The native HashLink and runtime still build and execute for AArch64.
-
 Pinned tool versions, archive checksums, extraction, and submodule setup are
 defined once in `cmake/Bootstrap.cmake`. The platform setup scripts are thin
 launchers for that shared bootstrap rather than separate installers.
@@ -522,10 +565,10 @@ release's archive directory is laid out as a checkout's `out/sdk`.
 
 The CLI prefers a current executable, then current shipped bytecode on the VM (`build.AotCompiler.program`).
 In a checkout, `build.execution.CompilerClient` can also reuse a prebuilt worker or build missing bytecode
-from source with `bootstrap/compiler.hl`, falling back to the pinned Haxe if the bootstrap is absent.
+from source with `bootstrap/compiler.hl`.
 A checkout matches the stamps against the digest of its `src/`, `lib/portable/` and `stdlib/`. A release
 ships no compiler sources, as its compiler cannot change: it matches them against the digest its manifest records
-(`compiler-sources`), so the pinned Haxe is never needed, and `haxeon doctor` does not ask for it.
+(`compiler-sources`).
 
 Every program a checkout builds from the compiler's sources when a command needs it is prebuilt in a release, beside the
 VM with its stamp (`AotCompiler.shipped`): the compiler and the tools that carry it (`haxeon lsp`, the typed rules of
@@ -614,10 +657,8 @@ scripts/haxeon dev run compiler.driver.HaxeonCompiler --no-output --api-json=out
 
 ## Performance rules for compiler code
 
-- **Iterating a Map goes through dynamic calls in the stock-Haxe worker.** An iterator is a structural type, so `for (x in map)`,
-  `for (k => v in map)` and `map.keys()` make a dynamic call per element (about 3% of a cold build before the hot sites were fixed). On a
-  hot path keep an array next to the map, filled where entries are added, and iterate that. The Haxeon-built worker (ADR 0003 section 12)
-  may make this moot; until then it is measured, not folklore.
+- **Iterating a Map copies its keys out first.** On a hot path keep an array next to the map, filled where entries are added, and
+  iterate that. To count or to ask whether it is empty, use `map.size()`.
 - **Hash a name once.** A name used for several lookups in a pass (a callee, a local) is looked up once to get a dense number, and the
   per-name state after that is an array indexed by it (see `IrSsaVariables`, `IrInliner`).
 - **Allocation sites come from the allocation census, not the profiler.** `HAXEON_COMPILER_ALLOC_CENSUS=<file>` on a build and

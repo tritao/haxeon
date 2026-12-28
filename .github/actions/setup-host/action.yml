@@ -1,5 +1,11 @@
 name: Set up host
 description: Installs the build dependencies of the runner's OS, then the pinned tools (on Windows also the native runtime).
+inputs:
+  haxe:
+    description: >-
+      "true" also installs stock Haxe in .tools/haxe. Haxeon builds itself, so only a job that compares it with stock Haxe
+      (differential tests, benchmarks) or builds the VS Code debug adapter needs it.
+    default: "false"
 runs:
   using: composite
   steps:
@@ -76,12 +82,13 @@ runs:
     - name: Bootstrap pinned tools
       if: runner.os != 'Windows'
       shell: bash
+      env:
+        HAXEON_BOOTSTRAP_HAXE: ${{ inputs.haxe == 'true' && '1' || '0' }}
       run: ./scripts/bootstrap-tools.sh
 
-    # The Windows bootstrap fetches stock Haxe only when asked; the Windows CI steps still run it (./.tools/haxe/haxe.exe).
     - name: Bootstrap pinned tools and native runtime
       if: runner.os == 'Windows'
       shell: pwsh
       env:
-        HAXEON_BOOTSTRAP_HAXE: "1"
+        HAXEON_BOOTSTRAP_HAXE: ${{ inputs.haxe == 'true' && '1' || '0' }}
       run: ./scripts/setup.ps1

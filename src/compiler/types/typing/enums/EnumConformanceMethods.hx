@@ -10,7 +10,6 @@ import compiler.core.TextDigest;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.syntax.Ast.AstEnum;
 import compiler.syntax.Ast.AstFunction;
-import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedFunction;

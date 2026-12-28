@@ -210,7 +210,7 @@ Run the focused backend tests and Wasm32/GC parity suite:
 The command-line compiler accepts `--target=wasm32` and `--target=wasm-gc`:
 
 ```sh
-.tools/haxe/haxe --cwd . common.hxml --run compiler.tools.CompilerMain \
+scripts/haxeon dev run compiler.driver.CompilerMain \
   --target=wasm-gc --output=out/main.wasm --entry=add \
   --root=stdlib --root=tests/programs tests/programs/add.hx
 ```

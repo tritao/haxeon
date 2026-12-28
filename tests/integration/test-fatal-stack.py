@@ -25,8 +25,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="haxeon-fatal-stack-") as directory:
         project = Path(directory)
         bytecode = project / "fatal.hl"
-        subprocess.run([str(ROOT / ".tools/haxe/haxe"), "-cp", "src", "-cp", "lib/portable", "--run",
-                        "compiler.driver.CompilerMain", "--entry=FatalStack",
+        compiler = os.environ.get("HAXEON_COMPILER_HL") or subprocess.check_output(
+            [str(ROOT / "scripts/haxeon"), "dev", "tool-path", "compiler.driver.CompilerMain"], text=True).strip()
+        subprocess.run([str(HASHLINK_DIR / "hl"), compiler, "--entry=FatalStack",
                         "--root=tests/fixtures", "--no-inline", "--output=" + str(bytecode),
                         "tests/fixtures/FatalStack.hx"], cwd=ROOT, check=True,
                        capture_output=True, text=True)

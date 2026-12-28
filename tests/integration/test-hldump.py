@@ -13,8 +13,8 @@ def main():
     tool = Path(os.environ.get("HLDUMP", ROOT / "out/cmake" / preset / "hashlink/bin/hldump"))
     with tempfile.TemporaryDirectory(prefix="haxeon-hldump-") as directory:
         bytecode = Path(directory) / "recursive.hl"
-        fixture = subprocess.run([str(ROOT / ".tools/haxe/haxe"), "-cp", "src", "-cp", "lib/portable", "-cp", "tests/tooling",
-                                  "--run", "RecursiveVirtualFixture", str(bytecode)], cwd=ROOT, capture_output=True, text=True)
+        fixture = subprocess.run([str(ROOT / "scripts/haxeon"), "dev", "run", "--cp", "tests/tooling", "RecursiveVirtualFixture",
+                                  str(bytecode)], cwd=ROOT, capture_output=True, text=True)
         if fixture.returncode != 0:
             raise SystemExit(f"the fixture exited {fixture.returncode}:\n{fixture.stdout}{fixture.stderr}")
         for options in [[], ["--raw"], ["--debug"], ["--hashes"]]:

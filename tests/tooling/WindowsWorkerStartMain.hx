@@ -11,7 +11,7 @@ import sys.io.Process;
 /**
  * The compiler worker on Windows: how the CLI starts it (`CompilerClient.startWindowsWorker`) and the program it runs
  * (`CompilerClient.ensureArtifact`). tests/integration/test-windows-worker-start.ps1 builds this main with the self-hosted
- * compiler and with the pinned Haxe, and runs each build.
+ * compiler and runs it.
  *
  *   start SDK DIRECTORY PROGRAM    the start returns while the worker runs on, and the pipe a caller reads the CLI's output
  *                                  from closes when the CLI exits, not when the worker does (PROGRAM is this main's bytecode)

@@ -1,8 +1,7 @@
 # The compiler worker on Windows (tests/tooling/WindowsWorkerStartMain.hx): its start returns while it runs on and leaves the
 # CLI's output pipe alone, the worker program for these sources (prebuilt by the native build, or built here) serves, and
 # publishing a program waits while another program briefly holds it open.
-# The main is built with the self-hosted compiler, as the CLI is, and with the pinned Haxe when the checkout has it, whose
-# HashLink build declares the start's natives itself.
+# The main is built with the self-hosted compiler, as the CLI is.
 #
 #   pwsh tests/integration/test-windows-worker-start.ps1
 #
@@ -43,8 +42,6 @@ try {
         "--entry=WindowsWorkerStartMain", "--root=src", "--root=stdlib", "--root=stdlib/compat", "--root=lib/portable", "--root=tests/tooling",
         "--sources-file=$SourcesFile", "--output=$SelfHosted")
     $Builds += $SelfHosted
-    # Stock Haxe builds no longer declare raw HashLink natives for CompilerClient.startWindowsWorker (it uses
-    # std.process.Command under #if haxeon), so only the self-hosted CLI build starts a Windows worker.
 
     $Stamp = Join-Path $Work "stamp.txt"
     Invoke-Checked "The prebuilt worker's stamp" "cmake" @("-DMODE=stamp", "-DCHECKOUT=$RepoDir",

@@ -38,7 +38,10 @@ jobs:
         with:
           submodules: recursive
 
+      # Any suite can be asked for, those that compare with stock Haxe too.
       - uses: ./.github/actions/setup-host
+        with:
+          haxe: true
 
       - name: Suites
         if: inputs.suites != ''

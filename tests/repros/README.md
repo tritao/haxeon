@@ -1,9 +1,9 @@
 # JSON dynamic-array cast regression
 
-From the repository root, compile and run:
+From the directory of the checkout, `haxeon`, compile and run:
 
 ```sh
-haxeon/.tools/haxe/haxe --cwd haxeon common.hxml --run compiler.driver.SimpleMain tests/programs/json-typed-object-array.hx out/json-typed-object-array.hl
+(cd haxeon && scripts/haxeon dev run compiler.driver.SimpleMain tests/programs/json-typed-object-array.hx out/json-typed-object-array.hl)
 LD_LIBRARY_PATH="$PWD/haxeon/out:$(haxeon/scripts/hashlink-path.sh)" $(haxeon/scripts/hashlink-path.sh)/hl haxeon/out/json-typed-object-array.hl
 ```
 

@@ -37,8 +37,8 @@ after publication, when the new code can no longer be rolled back.
 
 ## 🚀 Quick start
 
-Requirements: a C/C++ toolchain, CMake, and Git. The pinned Haxe, HashLink, and
-Ninja tools are installed locally by the setup scripts.
+Requirements: a C/C++ toolchain, CMake, and Git. HashLink and Ninja are
+installed locally by the setup scripts, and Haxeon builds itself: no `haxe` is needed.
 
 ```sh
 ./scripts/bootstrap-tools.sh     # pinned tools (Windows: scripts/setup.ps1)

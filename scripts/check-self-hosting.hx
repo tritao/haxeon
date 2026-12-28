@@ -28,7 +28,7 @@ function main() {
 	var root = Files.canonical(Path.of(Script.directory()).join("..")).unwrap().toString(),
 		hl = Script.vm(),
 		work = '$root/out/self-hosting',
-		haxeBuiltCompiler = Script.output(Script.haxeon(), ["dev", "tool-path", "compiler.driver.CompilerMain"]);
+		seedCompiler = Script.output(Script.haxeon(), ["dev", "tool-path", "compiler.driver.CompilerMain"]);
 	Files.createDirectory(work).unwrap();
 
 	var sources = '$work/compiler-sources.txt';
@@ -42,7 +42,7 @@ function main() {
 		"--root=stdlib/compat", '--sources-file=$sources'
 	];
 
-	var previous = haxeBuiltCompiler;
+	var previous = seedCompiler;
 	for (stage in 1...4) {
 		println('stage $stage: building the compiler with ${Path.of(previous).name()}');
 		step(hl, [previous, '--output=$work/stage-$stage.hl'].concat(arguments), root, '$work/stage-$stage.log',
@@ -118,7 +118,7 @@ function main() {
 
 	// The same equality semantics through the seed compiler and the self-hosted stage-1 compiler.
 	var fixture = '$root/tests/programs/equality-self-hosting-guard.hx';
-	for (compiler in [haxeBuiltCompiler, '$work/stage-1.hl'])
+	for (compiler in [seedCompiler, '$work/stage-1.hl'])
 		for (inlining in ["0", "1"])
 			for (target in ["hl", "wasm32", "wasm-gc"]) {
 				var output = '$work/equality-${Path.of(compiler).name()}-$target-$inlining.bin',
@@ -136,7 +136,7 @@ function main() {
 					!= 0)
 					Script.fail('FAIL: equality guard $which');
 			}
-	println("PASS: Haxe-built and self-hosted compilers agree on equality across all targets");
+	println("PASS: the seed-built and self-hosted compilers agree on equality across all targets");
 	// Exercise the scalar closure planner with the self-hosted compiler.
 	var closureFixture = '$root/tests/programs/scalar-closure-boundaries.hx',
 		closureOutput = '$work/scalar-closure-boundaries.wasm';

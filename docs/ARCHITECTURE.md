@@ -147,14 +147,26 @@ The rest of the repository:
 | Path | Holds |
 |---|---|
 | `stdlib/` | Standard library: Haxe compatibility APIs, `haxeon.*`, `std.*` (including modules and plugins in `std/code/` and dynamic calls in `std/ffi/`) and runtime support in `runtime/`. |
-| `lib/portable/` | A class path of the compiler (`common.hxml`) that both builds compile: `portable.io`, `portable.toml`, and the bridges through which the compiler core reaches the host (`portable.Collector`), `std.*` under Haxeon and natives under stock Haxe. Only it and `stdlib/` declare natives. |
+| `lib/portable/` | The compiler's second class path (`common.hxml`): `portable.io`, `portable.toml`, and the bridges through which the compiler core reaches the host (`portable.Collector`). Only it and `stdlib/` declare natives. |
 | `native/` | C sources: the runtime compiled into the HashLink VM (`runtime/`), the runtime linked into every `wasm32` module (`wasm/`), and code both share. |
 | `vendor/` | Pinned dependencies: the HashLink fork with the patchable runtime and JIT, the HashLink debugger, libffi, NativeKit, and the vendored `format` library. |
-| `bootstrap/` | The checked-in compiler, `compiler.hl`. |
+| `bootstrap/` | The checked-in compiler, `compiler.hl`, and its digest, `stage0.txt`. It builds everything else ([below](#how-haxeon-builds-itself)). |
 | `packages/` | Optional native integration libraries (UI, GPU, audio, platform and others); see [`packages/README.md`](../packages/README.md). |
 | `native/android/`, `extensions/vscode/` | The Android host (Gradle) and the VS Code extension. |
 | `tests/`, `benchmarks/` | Test suites, listed in `tests/suites.txt`, and benchmarks. |
 | `scripts/`, `cmake/` | Launchers and wrappers; the native build and the pinned tool bootstrap. |
+
+## How Haxeon builds itself
+
+The compiler is a Haxeon program, and Haxeon is the only compiler that builds it. `bootstrap/compiler.hl`, stage 0, is this
+compiler as bytecode, run on the VM the native build makes from C. It compiles the CLI, the compile server and every tool from
+`src/`. For the self-hosting check, stage 0 builds the compiler, that build compiles the sources again, and so on until two builds
+in a row are the same bytes (`scripts/check-self-hosting.hx`, in CI). `haxeon dev bootstrap` makes that fixed point the next stage 0.
+
+So `src/` may use Haxeon-only features (`struct`, `Arena`, `BytesView`, `StringView`, `@:noGc`, `std.*`) once stage 0 compiles them.
+The fixed point shows that the stages agree, not that they are right; what checks that is the program suite, compiled by the
+self-hosted compiler, and the differential tests, which compare what programs do with stock Haxe. Stock Haxe has no other part in the
+build. The limits and the remaining uses are in [DEVELOPMENT.md](DEVELOPMENT.md#bootstrapping-and-self-hosting).
 
 ## The backend session
 

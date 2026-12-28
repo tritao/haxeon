@@ -4,8 +4,8 @@ Date: 2026-11-18
 
 ## Status
 
-Accepted as the direction (2026-11-19): the compiler's source will require Haxeon. The switch is staged: the decision
-criteria below are now the gates of the migration, and the source keeps compiling with stock Haxe until all of them hold.
+Done (2026-12-28): the compiler's source requires Haxeon; see the last amendment. Accepted as the direction on 2026-11-19. The
+text below is the reasoning and the gates as they were then.
 
 ADR 0003 §12 is about which compiler *builds* the shipped worker. This ADR is about the *source*: whether it may stop
 compiling with stock Haxe, so that it can use Haxeon-only language and library features.
@@ -122,6 +122,18 @@ the stock-built tool kept to compare behaviour with, is gone; the self-hosting c
 the oracle. The core reaches the host only through `lib/portable`, whose bridges use `std.*` under Haxeon and bind the
 natives directly under stock Haxe, so only `stdlib/` and `lib/portable/` declare natives or name `hl.*` types
 (`haxeon dev check-host-bindings`, the `host-bindings` suite).
+
+## Amendment: the switch is made (2026-12-28)
+
+`src/` and `lib/portable/` no longer compile with stock Haxe, and nothing checks that they do. `bootstrap/compiler.hl` is the only
+seed. The full type check (`type-check-all`) runs in Haxeon, the CLI no longer falls back to interpreting the compiler with `haxe`,
+the Windows CI jobs run the build tool on the VM, and the toolchain bootstrap fetches stock Haxe only when asked. What this gives up
+is an independent build of the compiler to compare with; the self-hosting check, the program suite and the differential tests stand
+in for it. A broken seed is recovered from an earlier one with `scripts/bootstrap-compiler.sh --seed=PATH`.
+
+Stock Haxe still compiles `compiler.backend.hl.HlStaticLink` and the few modules it reaches, for the VS Code debug adapter, which is
+JavaScript ([DEVELOPMENT.md](../DEVELOPMENT.md#what-src-may-use) lists them). The other remaining `#if haxeon` forks are dead code,
+removed as their files are touched.
 
 ## Consequences
 

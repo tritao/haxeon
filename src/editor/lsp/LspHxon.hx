@@ -1,7 +1,5 @@
 package editor.lsp;
 
-import workspace.ProjectWorkspace;
-#if haxeon
 import compiler.core.CancellationToken;
 import compiler.core.Paths;
 import compiler.core.PeakProbe;
@@ -24,6 +22,7 @@ import std.schema.Schema;
 import sys.FileSystem;
 import sys.io.File;
 import workspace.FileUri;
+import workspace.ProjectWorkspace;
 
 /** A `.hxon` file as the editor sees it: an open document's text, else the disk's. */
 private typedef HxonFile = {
@@ -923,31 +922,3 @@ class LspHxon {
 		return length;
 	}
 }
-#else
-
-/**
- * Stock Haxe, which only type-checks the server (tests/integration/test-type-check-all.sh), does not see HXON's packages
- * (`build.CompilerSources.PACKAGES`): there no document is one of HXON.
- */
-@:allow(editor.lsp)
-class LspHxon {
-	final pending = false;
-
-	function new(documents:DocumentStore, project:ProjectWorkspace) {}
-
-	function handles(method:String, request:Dynamic):Bool
-		return false;
-
-	function handle(protocol:LspProtocol, method:String, request:Dynamic, id:Dynamic):Array<String>
-		return [];
-
-	function watchedFiles(protocol:LspProtocol, request:Dynamic):Array<String>
-		return [];
-
-	function workspaceChanged(protocol:LspProtocol):Array<String>
-		return [];
-
-	function diagnosePending():Array<String>
-		return [];
-}
-#end

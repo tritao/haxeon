@@ -1,7 +1,6 @@
 package compiler.ir.gen;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.passes.arrays.IrValueArrayProgramRewrite;
-import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
 import compiler.ir.IrBuilder;
