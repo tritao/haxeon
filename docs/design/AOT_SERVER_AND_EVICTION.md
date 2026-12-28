@@ -1,0 +1,143 @@
+# The compile server ahead of time, and what it keeps
+
+Status: measured 2026-12-28 on `1f0a611fd8` plus the fixes described here. The idle-pause fix is built; the levers at the end are
+not. [SERVER_MEMORY.md](SERVER_MEMORY.md) has the retention design this builds on.
+
+In short:
+
+- The compile server already runs ahead of time whenever `haxeon-aot` is current. It starts 7 times faster than on the VM, idles
+  at 47 MB instead of 118, and holds 53 to 62 MB less with a session loaded. Edits are as fast or faster.
+- An idle server grew by what its own pause left behind. It no longer does: 632 → 473 MB on the 1000-unit program,
+  2177 → 1351 MB on the compiler's own sources.
+- Neither gets a server under 150 MB. Live data alone is 295 MB for 1000 units, spread over the forms a warm edit reads.
+
+## How it was measured
+
+Two programs: the 1000 generated units of `benchmarks/compile-speed` in development mode, and the compiler compiling its own
+sources (`compiler.driver.CompilerMain`) in release mode. One session per run, driven over the server's protocol: a cold build, no-op
+rebuilds, body edits, three signature edits, then an idle pause. Servers alternated, VM then AOT, as the machine (20 cores) was
+shared with other builds at a load of 14 to 20. Wall times are therefore medians with the minimum beside them, and differences under
+about 20% mean nothing. Memory does not depend on the load and repeats to within 1%. MB are 2^20 bytes throughout.
+
+## Where the live data is
+
+`HAXEON_COMPILER_CENSUS=1` makes the server release a session's owners one at a time after its first build and print the live heap
+after each. A row is what only that owner kept, given those above it. A census by path (`HAXEON_PEAK_CENSUS`) charges
+shared data to the owner nearest the roots instead, and misleads: it gives the cached compile result 65 MB of the self-compile
+session, which frees nothing when it goes.
+
+| released, in order | 1000 units, MB | self-compile, MB |
+|---|---|---|
+| **live after the cold build** | **295.3** | **1065.0** |
+| compile result, pipeline snapshots | 0.3 | 1.5 |
+| typed program and typed functions (bodies are gone since the build) | 0.2 | 0.3 |
+| syntax trees, tokens, canonical declarations | 21.1 | 40.7 |
+| source texts | 0.9 | 5.0 |
+| modules' session records | 2.1 | 6.2 |
+| `DemandIrSnapshot` | 0.0 | 0.0 |
+| generated IR and objects | 4.8 | 12.1 |
+| IR stage memos | 71.0 | 297.2 |
+| HashLink functions and assembler | 6.9 | 53.6 |
+| HashLink sections | 0.8 | 1.8 |
+| function map and descriptors | 0.3 | 4.0 |
+| declaration facts | 18.5 | 52.6 |
+| declaration owners | 0.6 | 0.4 |
+| other query kinds | 37.7 | 131.6 |
+| session scope | 3.0 | 8.9 |
+| the rest of the session | 103.4 | 360.1 |
+| the process without a session | 23.7 | 89.0 |
+
+"The rest of the session" is mostly IR again: final functions that the stages' shared function column and the HashLink backend's memos
+hold too, the stage facts, and the stored manifests. It goes only with the compiler. By owner, packed IR bodies (`IrPackedBody`) are the
+largest single form at 22.6 and 196.4 MB.
+
+So syntax is 4 to 7% of a session, typed bodies are already gone, and most of the rest is IR and what decides its reuse.
+
+The live UI session on the AOT server, which this census was not run on, keeps 259.4 MB in all (perf-guard's
+`aot_ui_server_live_bytes`).
+
+Resident memory is more than live data. For the 1000 units at `request-done`:
+
+| MB | VM | AOT |
+|---|---|---|
+| live blocks | 295 | 295 |
+| outside the collector's pages (code, C heap, mark data) | 145 | 84 |
+| resident | 456 | 393 |
+
+## The VM against AOT
+
+`CompilerClient` starts `haxeon-aot serve` whenever the executable beside the VM matches the compiler's sources
+(`AotCompiler.programOf`), and the VM otherwise. `scripts/haxeon dev aot` builds and publishes it, a release ships it, and
+`tests/aot/test-aot-compiler.sh` covers the server role. Nothing needed wiring, and no flag was added. CI's suites keep running on
+the VM, as that suite removes the executable again.
+
+| 1000 units (5 runs each) | VM median (min) | AOT median (min) |
+|---|---|---|
+| startup to accepting requests, ms | 355 (351) | 51 (50) |
+| idle RSS before any build, MB | 118 | 47 |
+| cold build, s | 2.89 (2.45) | 2.35 (2.27) |
+| cold peak, MB | 637 | 568 |
+| no-op, ms (15 in a row, one run) | 5.8 | 6.1 |
+| body edit, ms | 35.7 (32.2) | 31.9 (26.9) |
+| signature edit, ms | 652 (549) | 449 (411) |
+| RSS after body edits, MB | 476 | 414 |
+| RSS after signature edits, MB | 458 | 396 |
+| peak RSS during a signature edit, MB | 607 | 548 |
+
+| self-compile (2 runs each) | VM median (min) | AOT median (min) |
+|---|---|---|
+| cold build, s | 20.9 (17.6) | 16.6 (14.0) |
+| cold peak, MB | 2207 | 2158 |
+| body edit, ms | 184 (133) | 185 (139) |
+| signature edit, s | 5.78 (5.37) | 5.67 (5.46) |
+| RSS after body edits, MB | 1368 | 1315 |
+| RSS after signature edits, MB | 1369 | 1314 |
+
+AOT saves 53 to 62 MB whatever the program's size, about what the VM needs to load and compile the server's bytecode, so it matters
+most to a small project. On the self-compile session its edit times are the VM's, within the noise.
+
+## What an idle server kept
+
+After ten idle seconds (`PAUSE_SECONDS`) the server writes its query store and compacts. Two things went wrong there:
+
+- **The collection was skipped.** The pause compacted only if the collection after the last build had not. A large build's had,
+  so after a signature edit the store's garbage stayed. Now writing the store always leads to the collection.
+- **The parked workers held the job.** The store encodes bodies on the worker pool, which decodes every packed body. The parked threads'
+  stack frames still pointed at that array, and a collection scans stacks conservatively: 57 MB of decoded bodies on the 1000
+  units. `ProcessMemory.whileIdle` now stops the pool first, as `betweenRequests` did already.
+
+| RSS, MB (VM) | after signature edits | after the pause, before | after the pause, now |
+|---|---|---|---|
+| 1000 units | 458 | 632 | 473 |
+| self-compile | 1357 | 2177 | 1351 |
+
+The AOT server ends the pause at 414 and 1303 MB. Live data after the pause is 297.0 MB on the 1000 units, against 295.3 before it.
+All of this work happens in the pause: nothing on a request's path changed. perf-guard's incremental and live parts pass, with no
+allocation or live-data metric more than 0.6% above its baseline; its instruction counts were skipped, as this machine does not
+allow `perf`. `IdleServerMemoryMain` covers the workers: without the fix, all 128 MB of its finished job stay. The skipped
+collection has no test of its own, as only a large program shows it.
+
+## Evicting cold modules: not built
+
+- **Restoring from the query store.** The furthest eviction can go is what a fresh server restored from its store holds. On the 1000
+  units that is 408 MB of RSS against 455 for the server that built it, 81 MB of it the mapped store. Its first two body
+  edits took 510 and 318 ms, not about 40, and it then held more (538 MB) than the server that built it (478).
+- **Syntax trees.** Dropping every one frees at most 21 of 295 MB. A type added anywhere canonicalizes every module again, which
+  would then parse every file again.
+- **Typed bodies and the demand snapshot.** Nothing is left to evict.
+
+## What is left
+
+Under 150 MB for 1000 units means live data near 65 MB: AOT holds 84 MB outside the collector's pages. That is under a quarter of
+today's, so no single cut gets there. By what each could give:
+
+1. **IR per function** (71 MB of stage memos, and most of the 103 MB rest). A function is held in one form per stage that
+   changed it. Keeping the first and last forms and making the others again needs a stage that can recompute an input on demand,
+   which the stage driver cannot do yet (SERVER_MEMORY.md, step 4).
+2. **Reuse records** (18.5 MB of facts, 37.7 of other kinds). One record per function per stage, about 200 kinds. Grouping them
+   by module, for modules no recent build touched, could replace many with one; not prototyped.
+3. **Memory outside the pages** (84 MB on AOT, whose whole process idles at 47). Not broken down here.
+4. **Slack**: resident pages hold 60 to 100 MB more than live data right after a cold build, and 32 after a pause.
+
+A body edit under 10 ms starts from a no-op of about 6 and an edit of 27 at best. The edit allocates 21 MB for one changed function, so
+the way there is less work over the whole program per build, which perf-guard's edit-scaling slope measures.
