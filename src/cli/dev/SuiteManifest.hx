@@ -14,6 +14,9 @@ typedef Suite = {
 	/** Consecutive suites of one pool run at once; the list waits for the pool. */
 	final pool:Null<String>;
 
+	/** The parts of a mode CI runs apart (`SuiteManifest.SHARDS`); a suite in none runs in CI's integration jobs. */
+	final shards:Array<String>;
+
 	final requires:Array<String>;
 
 	/** Skipped when one of these variables is 1. */
@@ -27,10 +30,28 @@ typedef Suite = {
 	final line:Int;
 }
 
+/** Which suites of a mode to run: an empty `only` or `shards` asks for all of them. */
+typedef SuiteFilter = {
+	final only:Array<String>;
+	final exclude:Array<String>;
+	final shards:Array<String>;
+	final excludeShards:Array<String>;
+}
+
 /** The ordered suite list of tests/suites.txt (its header documents the format) and the selection of a mode. */
 class SuiteManifest {
 	public static final GROUPS = ["quick", "wave", "ci"];
 	public static final MODES = ["quick", "wave", "ci", "full"];
+	public static final SHARDS = [
+		"checks",
+		"driver",
+		"wasm",
+		"aot",
+		"self-hosting",
+		"packages",
+		"nativekit-packages",
+		"one-platform"
+	];
 	static final TOOLS = ["wasmtime"];
 
 	public static function parse(path:String):Array<Suite> {
@@ -58,6 +79,7 @@ class SuiteManifest {
 					throw new InternalError('$path:$number: unknown group "$group" (known: ${GROUPS.join(", ")})');
 			var lane:Null<String> = null,
 				pool:Null<String> = null,
+				shards:Array<String> = [],
 				requires = [],
 				unlessEnv = [],
 				freshNative = false;
@@ -70,6 +92,10 @@ class SuiteManifest {
 						lane = value;
 					case "pool" if (value != ""):
 						pool = value;
+					case "shard":
+						shards = value.split(",");
+						for (shard in shards)
+							requireShard(shard, '$path:$number: ');
 					case "requires" if (TOOLS.indexOf(value) >= 0):
 						requires.push(value);
 					case "unless-env" if (value != ""):
@@ -87,6 +113,7 @@ class SuiteManifest {
 				groups: groups,
 				lane: lane,
 				pool: pool,
+				shards: shards,
 				requires: requires,
 				unlessEnv: unlessEnv,
 				freshNative: freshNative,
@@ -97,6 +124,33 @@ class SuiteManifest {
 		requireContiguous(suites, path, suite -> suite.lane, "lane");
 		requireContiguous(suites, path, suite -> suite.pool, "pool");
 		return suites;
+	}
+
+	/** An unknown shard is an error in the list and on the command line: a misspelled one would select or exclude nothing. */
+	static function requireShard(shard:String, prefix:String):Void {
+		if (SHARDS.indexOf(shard) < 0)
+			throw new InternalError('${prefix}unknown shard "$shard" (known: ${SHARDS.join(", ")})');
+	}
+
+	/**
+	 * The suites of a mode the options keep, in list order: of the shards and names asked for, when any are, without the excluded
+	 * ones. A name the mode does not have, an unknown shard and a selection of nothing are errors.
+	 */
+	public static function filter(suites:Array<Suite>, mode:String, filter:SuiteFilter):Array<Suite> {
+		for (name in filter.only.concat(filter.exclude))
+			if (!Lambda.exists(suites, suite -> suite.name == name))
+				throw new InternalError('Suite "$name" is not in mode $mode');
+		for (shard in filter.shards.concat(filter.excludeShards))
+			requireShard(shard, "");
+		var inShards = (suite:Suite, shards:Array<String>) -> Lambda.exists(suite.shards,
+			shard -> shards.indexOf(shard) >= 0);
+		var kept = suites.filter(suite -> (filter.only.length == 0 || filter.only.indexOf(suite.name) >= 0)
+			&& (filter.shards.length == 0 || inShards(suite, filter.shards))
+			&& filter.exclude.indexOf(suite.name) < 0
+			&& !inShards(suite, filter.excludeShards));
+		if (kept.length == 0)
+			throw new InternalError('The options select no suite of mode $mode');
+		return kept;
 	}
 
 	/** The suites a mode runs, in list order. */

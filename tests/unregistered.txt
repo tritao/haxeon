@@ -1,4 +1,4 @@
-# The test files under tests/ that nothing runs on purpose, each with its reason. `haxeon dev check-tests` (src/cli/dev/
+# The test files under tests/ and packages/*/tests/ that nothing runs on purpose, each with its reason. `haxeon dev check-tests` (src/cli/dev/
 # TestRegistration.hx; the test-registration suite) fails on any other test file that no suite of tests/suites.txt, test driver case
 # or workflow runs, and on a file listed here that something does run or that does not exist.
 #
@@ -34,3 +34,6 @@ tests/profiler/ProfilerCalibrationMain.hx            not run: main of profiler-c
 tests/profiler/ProfilerHotReloadLspMain.hx           not run: main of profiler-hot-reload-lsp-test.hxml
 tests/profiler/ProfilerLspMain.hx                    not run: main of profiler-lsp-test.hxml
 tests/profiler/ProfilerProtocolBenchmarkMain.hx      not run: main of profiler-protocol-benchmark.hxml
+
+# Not run: a frame-time test of the UI's native tree, which needs a window and a machine that runs nothing else.
+packages/ui/tests/host-idle/haxeon.toml              not run: ctest nativekit_ui_host_idle (packages/ui/native), which no workflow selects

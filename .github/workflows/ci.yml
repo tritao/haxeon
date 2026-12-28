@@ -263,15 +263,13 @@ jobs:
         shell: bash
         run: bash tests/integration/test-cxx-project-ffi-cmake.sh
 
+      # Every step below that runs scripts/test.sh takes a part of the `ci` suites by the shards tests/suites.txt gives them; the
+      # integration jobs run what is in none of the others, so a new suite runs there until it is given a shard.
       - name: Browser Wasm GC smoke gate
         if: matrix.platform == 'linux-wasm'
         env:
           CHROME_BIN: ${{ steps.setup-chrome.outputs.chrome-path }}
         run: tests/wasm/test-wasm-gc-chrome.sh
-
-      - name: Wasm backend runtime gates
-        if: matrix.platform == 'linux-wasm'
-        run: tests/wasm/test-wasm-backend.sh
 
       - name: Set up Wasmtime GC runtime
         if: matrix.platform == 'linux-wasm'
@@ -279,13 +277,9 @@ jobs:
         with:
           version: "47.0.0"
 
-      - name: Wasm GC runtime gate
-        if: matrix.platform == 'linux-wasm'
-        run: tests/wasm/test-wasm-gc-wasmtime.sh
-
-      - name: Fast checks (format, type-check, docs, boundaries)
+      - name: Fast checks (format, type-check, docs, boundaries) and the tests of the pure Haxe packages
         if: matrix.platform == 'linux-fast'
-        run: scripts/test.sh ci --only format-check,self-build,package-modules,no-nul-literals,no-null-safety-off,no-untyped,no-private-access,packages-lint,test-registration,host-bindings,cli-boundary,api-model,docs-guides,integer-text,null-safety-setting
+        run: scripts/test.sh ci --shard checks,packages
 
       - name: Linux GC_DEBUG native tests
         if: matrix.platform == 'linux-fast'
@@ -307,23 +301,23 @@ jobs:
 
       - name: Test driver (compiler, runtime, programs, tooling)
         if: matrix.platform == 'linux-driver' || matrix.platform == 'macos-driver' || matrix.platform == 'macos-arm64-driver'
-        run: scripts/test.sh ci --only driver-default
+        run: scripts/test.sh ci --shard driver
 
       - name: Wasm parity and runtime suites
         if: matrix.platform == 'linux-wasm'
-        run: scripts/test.sh ci --only wasm-backend,wasm-parity,static-init-order-wasm,structural-iteration-wasm,dynamic-string-wasm,compiler-gaps-wasm,null-reassignment-wasm,mixed-array-wasm,enum-typedef-wasm,nullable-enum-pattern-wasm,wasm-gc-wasmtime
+        run: scripts/test.sh ci --shard wasm
 
       - name: AOT C backend suites
         if: matrix.platform == 'linux-aot'
-        run: scripts/test.sh ci --only aot-programs,aot-programs-release,aot-programs-sanitized,aot-compiler
+        run: scripts/test.sh ci --shard aot
 
       - name: Self-hosting and differential suites
         if: matrix.platform == 'linux-self-hosting'
-        run: scripts/test.sh ci --only self-hosting,bootstrap-loads,differential-tests
+        run: scripts/test.sh ci --shard self-hosting
 
       - name: Integration suites
         if: matrix.platform == 'linux-integration'
-        run: scripts/test.sh ci --exclude format-check,self-build,package-modules,no-nul-literals,no-null-safety-off,no-untyped,no-private-access,packages-lint,test-registration,host-bindings,cli-boundary,api-model,docs-guides,integer-text,null-safety-setting,driver-default,wasm-backend,wasm-parity,static-init-order-wasm,structural-iteration-wasm,dynamic-string-wasm,compiler-gaps-wasm,null-reassignment-wasm,mixed-array-wasm,enum-typedef-wasm,nullable-enum-pattern-wasm,wasm-gc-wasmtime,aot-programs,aot-programs-release,aot-programs-sanitized,aot-compiler,self-hosting,bootstrap-loads,differential-tests
+        run: scripts/test.sh ci --exclude-shard checks,driver,wasm,aot,self-hosting,packages,nativekit-packages
 
       - name: Compiler, differential, and runtime gates (full on schedule/dispatch)
         if: matrix.platform == 'linux-arm64' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
@@ -331,15 +325,15 @@ jobs:
 
       - name: macOS non-driver gates (full on schedule/dispatch)
         if: (matrix.platform == 'macos-integration' || matrix.platform == 'macos-arm64-integration') && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-        run: scripts/test.sh ci --exclude driver-default
+        run: scripts/test.sh ci --exclude-shard driver
 
       - name: Platform runtime, AOT, and native gates
         if: matrix.platform == 'linux-arm64' && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
-        run: scripts/test.sh ci --exclude format-check,docs-guides,wasm-backend,wasm-parity,static-init-order-wasm,structural-iteration-wasm,dynamic-string-wasm,compiler-gaps-wasm,null-reassignment-wasm,mixed-array-wasm,enum-typedef-wasm,nullable-enum-pattern-wasm,wasm-gc-wasmtime,self-hosting,aot-programs-release,aot-programs-sanitized
+        run: scripts/test.sh ci --exclude-shard one-platform
 
       - name: macOS runtime, AOT, and native gates
         if: (matrix.platform == 'macos-integration' || matrix.platform == 'macos-arm64-integration') && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
-        run: scripts/test.sh ci --exclude format-check,docs-guides,driver-default,wasm-backend,wasm-parity,static-init-order-wasm,structural-iteration-wasm,dynamic-string-wasm,compiler-gaps-wasm,null-reassignment-wasm,mixed-array-wasm,enum-typedef-wasm,nullable-enum-pattern-wasm,wasm-gc-wasmtime,self-hosting,aot-programs-release,aot-programs-sanitized
+        run: scripts/test.sh ci --exclude-shard one-platform,driver
 
       # The haxeon-cli suite, which scripts/test.sh runs on the other platforms.
       - name: Project CLI smoke test

@@ -1,7 +1,21 @@
 name: NativeKit packages
 on:
   push:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'site/**'
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'site/**'
+
+concurrency:
+  # As ci.yml: a push cancels the run it supersedes, except on main, whose runs queue so that pushes there get a verdict.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 # The builds here test the compile server, which a build in a CI job otherwise does without (CompilerClient.serverMode).
 env:
   HAXEON_COMPILER_SERVER: "1"
@@ -13,7 +27,7 @@ jobs:
     env:
       HAXEON_UNIT_CACHE: ${{ github.workspace }}/out/unit-cache
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
         with:
           submodules: recursive
       - name: Restore compilation unit cache
@@ -23,12 +37,7 @@ jobs:
           key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx', 'lib/portable/**/*.hx') }}
           restore-keys: |
             haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
-      - name: Install build dependencies
-        run: >-
-          sudo apt-get update && sudo apt-get install -y
-          libffi-dev libfontconfig1-dev libgl1-mesa-dev libgles2-mesa-dev
-          libgtk-3-dev libwebkit2gtk-4.1-dev ninja-build python3-fonttools xvfb
-      - run: ./scripts/bootstrap-tools.sh
+      - uses: ./.github/actions/setup-host
       - name: Check the package bindings
         run: |
           ./packages/credentials/tools/update-haxeon-hxi.sh --check
@@ -43,10 +52,14 @@ jobs:
           ./packages/ui/tools/update-haxeon-hxi.sh --check
       - name: Build the VM
         run: ./scripts/build-native.sh
-      - name: Run the net tests on NativeKit without its GUI libraries, on the VM and compiled
+      # net, http and AgentKit on NativeKit without its GUI libraries, and credentials against a keyring of its own.
+      - name: Run the tests of the headless NativeKit packages
+        env:
+          HAXEON_REQUIRE_KEYRING: 1
+          TEST_JOBS: 4
         run: |
-          scripts/haxeon test --project packages/net
-          scripts/haxeon test --project packages/net --build-mode release
+          sudo apt-get install -y gnome-keyring libsecret-1-0 dbus
+          scripts/test.sh ci --shard nativekit-packages
       - name: Run the platform, GPU and canvas tests
         run: |
           xvfb-run -a scripts/haxeon test --project packages/platform
@@ -56,26 +69,39 @@ jobs:
   shaders:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      GLSLANG_REVISION: 1062752a891c95b2bfeed9e356562d88f9df84ac
+      GLSLANG_ARCHIVE_SHA256: 46a05bba7675a3ab1912a0908183b9eee8daa06bb8047943bac54a6f0de2cfce
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
         with:
           submodules: recursive
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      # The validator is one program, linked statically with glslang's own libraries: it changes only with the pinned revision.
+      - name: Restore the pinned GLSL validator
+        id: glslang
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/out/glslang/bin
+          key: glslang-${{ runner.os }}-${{ runner.arch }}-${{ env.GLSLANG_REVISION }}
       - name: Build the pinned GLSL validator
+        if: steps.glslang.outputs.cache-hit != 'true'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build
-          revision=1062752a891c95b2bfeed9e356562d88f9df84ac
-          mkdir -p "$RUNNER_TEMP/glslang"
+          mkdir -p "$RUNNER_TEMP/glslang" out/glslang/bin
           archive="$RUNNER_TEMP/glslang.tar.gz"
-          curl -fsSL "https://codeload.github.com/KhronosGroup/glslang/tar.gz/$revision" -o "$archive"
-          echo "46a05bba7675a3ab1912a0908183b9eee8daa06bb8047943bac54a6f0de2cfce  $archive" | sha256sum --check
+          curl -fsSL "https://codeload.github.com/KhronosGroup/glslang/tar.gz/$GLSLANG_REVISION" -o "$archive"
+          echo "$GLSLANG_ARCHIVE_SHA256  $archive" | sha256sum --check
           tar xzf "$archive" -C "$RUNNER_TEMP/glslang" --strip-components=1
           cmake -S "$RUNNER_TEMP/glslang" -B "$RUNNER_TEMP/glslang-build" -GNinja \
-            -DCMAKE_BUILD_TYPE=Release -DENABLE_OPT=OFF -DGLSLANG_TESTS=OFF
+            -DCMAKE_BUILD_TYPE=Release -DENABLE_OPT=OFF -DGLSLANG_TESTS=OFF -DBUILD_SHARED_LIBS=OFF
           cmake --build "$RUNNER_TEMP/glslang-build" --target glslang-standalone --parallel 2
-          ln -s "$RUNNER_TEMP/glslang-build/StandAlone/glslang" "$RUNNER_TEMP/glslangValidator"
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-          echo "NATIVEKIT_GLSLANG_SHA256=$(sha256sum "$RUNNER_TEMP/glslangValidator" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          cp -L "$RUNNER_TEMP/glslang-build/StandAlone/glslang" out/glslang/bin/glslangValidator
+      - name: Use the pinned GLSL validator
+        run: |
+          out/glslang/bin/glslangValidator --version
+          echo "$PWD/out/glslang/bin" >> "$GITHUB_PATH"
+          echo "NATIVEKIT_GLSLANG_SHA256=$(sha256sum out/glslang/bin/glslangValidator | cut -d' ' -f1)" >> "$GITHUB_ENV"
       - run: ./packages/ui/tools/check-shaders.sh --validator glslangValidator
       - run: ctest --test-dir out/nativekit-shaders --output-on-failure
 
@@ -85,7 +111,7 @@ jobs:
     env:
       HAXEON_UNIT_CACHE: ${{ github.workspace }}/out/unit-cache
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
         with:
           submodules: recursive
       - name: Restore compilation unit cache
@@ -95,12 +121,7 @@ jobs:
           key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx', 'lib/portable/**/*.hx') }}
           restore-keys: |
             haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
-      - name: Install UI build dependencies
-        run: >-
-          sudo apt-get update && sudo apt-get install -y
-          libffi-dev libfontconfig1-dev libgl1-mesa-dev libgles2-mesa-dev
-          libgtk-3-dev libwebkit2gtk-4.1-dev ninja-build python3-fonttools ripgrep xvfb
-      - run: ./scripts/bootstrap-tools.sh
+      - uses: ./.github/actions/setup-host
       - name: Test project shader generation
         run: ./packages/gpu/tools/test-shader-build.sh
       - name: Run the GPU examples
@@ -131,7 +152,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
         with:
           submodules: recursive
       - name: Install build dependencies
@@ -168,7 +189,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
         with:
           submodules: recursive
       - name: Set up Windows toolchain
@@ -194,7 +215,7 @@ jobs:
     env:
       HAXEON_UNIT_CACHE: ${{ github.workspace }}/out/unit-cache
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
         with:
           submodules: recursive
       - name: Restore compilation unit cache
@@ -225,7 +246,7 @@ jobs:
     env:
       HAXEON_UNIT_CACHE: ${{ github.workspace }}/out/unit-cache
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
         with:
           submodules: recursive
       - name: Restore compilation unit cache
@@ -312,7 +333,7 @@ jobs:
     env:
       HAXEON_UNIT_CACHE: ${{ github.workspace }}/out/unit-cache
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
         with:
           submodules: recursive
       - name: Restore compilation unit cache
@@ -348,7 +369,7 @@ jobs:
     env:
       HAXEON_UNIT_CACHE: ${{ github.workspace }}/out/unit-cache
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
         with:
           submodules: recursive
       - name: Restore compilation unit cache
@@ -358,12 +379,7 @@ jobs:
           key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx', 'lib/portable/**/*.hx') }}
           restore-keys: |
             haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
-      - name: Install audio build dependencies
-        run: >-
-          sudo apt-get update && sudo apt-get install -y
-          libffi-dev libfontconfig1-dev libgl1-mesa-dev libgles2-mesa-dev
-          libgtk-3-dev libwebkit2gtk-4.1-dev ninja-build
-      - run: ./scripts/bootstrap-tools.sh
+      - uses: ./.github/actions/setup-host
       - name: Run NativeKit's audio tests
         run: |
           cmake -S vendor/nativekit -B out/packages/audio/native -GNinja -DCMAKE_BUILD_TYPE=Debug \

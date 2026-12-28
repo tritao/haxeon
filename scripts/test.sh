@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # The test suites: a mode of tests/suites.txt, which lists them in order with how they are scheduled.
 #
-#   scripts/test.sh [quick|wave|ci|full] [--gate] [--jobs N] [--only NAME,...] [--list]
+#   scripts/test.sh [quick|wave|ci|full] [--gate] [--jobs N] [--only NAME,...] [--exclude NAME,...]
+#       [--shard NAME,...] [--exclude-shard NAME,...] [--list]
 #
 #   quick  the NUL guard, whole-tree type check, default driver, and UI Showcase builds on HL/Wasm32/Wasm GC
 #   wave   quick, then the driver again with --check-reuse (adds the warm-edit rebuilds and the reuse comparisons), the Wasm
 #          backend script, the strict self-hosting fixed-point, equality and embedding checks and the external-tool build
 #   ci     what CI runs, and the default
 #   full   all three, each suite once
+#
+# --shard and --exclude-shard select by the shards tests/suites.txt gives the suites, as CI's jobs do.
 #
 # --gate is the run a report quotes: it refuses a tree with tracked changes (GATE_ALLOW_DIRTY=1 records "dirty" instead), stops if
 # the native runtime or the prebuilt tools fail to build, runs 4 jobs unless told otherwise, and writes its logs and summary.txt, whose

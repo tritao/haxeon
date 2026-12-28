@@ -1,5 +1,6 @@
 package cli.dev;
 
+import cli.dev.SuiteManifest.SuiteFilter;
 import cli.dev.ToolArtifacts.ToolRequest;
 import compiler.core.InternalError;
 import haxe.io.Path;
@@ -22,8 +23,10 @@ import project.Sdk;
  *   haxeon dev format [--check] [--changed]
  *       Format the Haxe sources of the checkout, or check them (FormatCommand); the format-check suite and the pre-push hook run it.
  *
- *   haxeon dev test quick|wave|ci|full [--jobs N] [--gate] [--only NAME,...] [--list]
- *       Run a mode of tests/suites.txt (SuiteRunner), 16 jobs by default and 4 with --gate. scripts/test.sh runs it.
+ *   haxeon dev test quick|wave|ci|full [--jobs N] [--gate] [--only NAME,...] [--exclude NAME,...] [--shard NAME,...]
+ *       [--exclude-shard NAME,...] [--list]
+ *       Run a mode of tests/suites.txt (SuiteRunner), or the suites and shards of it the options leave, 16 jobs by default and 4
+ *       with --gate. scripts/test.sh runs it.
  *
  *   haxeon dev native [preset]
  *       Build the VM: HashLink with the Haxeon runtime compiled in (cli.dev.BuildMain.buildNative).
@@ -46,7 +49,8 @@ import project.Sdk;
  *       Prebuild a read-only stdlib unit cache in DIR (default: <sdk>/unit-cache) for cold project builds (StdlibStoreBuild).
  *
  *   haxeon dev check-tests
- *       Fail on a test file under tests/ that no suite, test driver case or workflow runs (TestRegistration).
+ *       Fail on a test file under tests/ or a package's tests/ that no suite, test driver case or workflow runs
+ *       (TestRegistration).
  *
  *   haxeon dev check-host-bindings
  *       Fail on a native binding or a HashLink type outside stdlib/ and lib/portable/ (and the tests of the VM and the
@@ -130,6 +134,8 @@ class DevCommand {
 			list = false,
 			only:Array<String> = [],
 			exclude:Array<String> = [],
+			shards:Array<String> = [],
+			excludeShards:Array<String> = [],
 			index = 0;
 		while (index < arguments.length) {
 			var argument = arguments[index++];
@@ -138,18 +144,25 @@ class DevCommand {
 					gate = true;
 				case "--list":
 					list = true;
-				case "--jobs" | "--only" | "--exclude":
+				case "--jobs" | "--only" | "--exclude" | "--shard" | "--exclude-shard":
 					if (index >= arguments.length)
 						throw new InternalError('Option "$argument" takes a value');
 					var value = arguments[index++];
-					if (argument == "--jobs") {
-						jobs = Std.parseInt(value);
-						if (jobs == null || jobs < 1)
-							throw new InternalError("--jobs takes a whole number of at least 1");
-					} else if (argument == "--only")
-						only = only.concat(value.split(",").filter(name -> name != ""));
-					else
-						exclude = exclude.concat(value.split(",").filter(name -> name != ""));
+					var names = value.split(",").filter(name -> name != "");
+					switch argument {
+						case "--jobs":
+							jobs = Std.parseInt(value);
+							if (jobs == null || jobs < 1)
+								throw new InternalError("--jobs takes a whole number of at least 1");
+						case "--only":
+							only = only.concat(names);
+						case "--exclude":
+							exclude = exclude.concat(names);
+						case "--shard":
+							shards = shards.concat(names);
+						case _:
+							excludeShards = excludeShards.concat(names);
+					}
 				case _ if (StringTools.startsWith(argument, "-")):
 					throw new InternalError('Unknown test option: $argument');
 				case _:
@@ -161,14 +174,19 @@ class DevCommand {
 		if (mode == null || SuiteManifest.MODES.indexOf(mode) < 0)
 			return usage(2);
 		var selectedMode:String = mode;
+		var filter:SuiteFilter = {
+			only: only,
+			exclude: exclude,
+			shards: shards,
+			excludeShards: excludeShards
+		};
 		if (list)
-			return SuiteRunner.list(home, selectedMode);
+			return SuiteRunner.list(home, selectedMode, filter);
 		return SuiteRunner.run(home, {
 			mode: selectedMode,
 			jobs: jobs == null || jobs < 1 ? (gate ? 4 : 16) : jobs,
 			gate: gate,
-			only: only,
-			exclude: exclude
+			filter: filter
 		});
 	}
 
@@ -206,8 +224,8 @@ class DevCommand {
 			summary: "Format the checkout's Haxe sources, or check them; --changed: only files that differ from origin/main"
 		},
 		{
-			usage: "test quick|wave|ci|full [--jobs N] [--gate] [--only NAME,...] [--list]",
-			summary: "Run a mode of tests/suites.txt; --gate writes a report to out/gate (default jobs: TEST_JOBS, else 16)"
+			usage: "test quick|wave|ci|full [--jobs N] [--gate] [--only|--exclude NAME,...] [--shard|--exclude-shard NAME,...] [--list]",
+			summary: "Run a mode of tests/suites.txt, or some of its suites or shards; --gate writes a report to out/gate (default jobs: TEST_JOBS, else 16)"
 		},
 		{
 			usage: "native [preset]",
@@ -236,7 +254,7 @@ class DevCommand {
 		},
 		{
 			usage: "check-tests",
-			summary: "Fail on a test file under tests/ that no suite, test driver case or workflow runs"
+			summary: "Fail on a test file under tests/ or a package's tests/ that no suite, test driver case or workflow runs"
 		},
 		{
 			usage: "check-host-bindings",

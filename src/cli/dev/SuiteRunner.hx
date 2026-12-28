@@ -1,7 +1,7 @@
 package cli.dev;
 
 import cli.dev.SuiteManifest.Suite;
-import compiler.core.InternalError;
+import cli.dev.SuiteManifest.SuiteFilter;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import platform.ProcessStatus;
@@ -24,11 +24,8 @@ typedef SuiteRunOptions = {
 	/** Gate mode: refuse a dirty tree (unless GATE_ALLOW_DIRTY=1), write to out/gate/<commit>-<mode>-<time>, log instead of streaming. */
 	final gate:Bool;
 
-	/** Run only these suites of the mode, when not empty. */
-	final only:Array<String>;
-
-	/** Skip these suites of the mode, when not empty. */
-	final ?exclude:Array<String>;
+	/** The suites of the mode to run; all of them when absent. */
+	final ?filter:SuiteFilter;
 }
 
 private typedef SuiteResult = {
@@ -73,21 +70,7 @@ class SuiteRunner {
 	}
 
 	public static function run(home:String, options:SuiteRunOptions):Int {
-		var suites = SuiteManifest.select(SuiteManifest.parse(Path.join([home, "tests", "suites.txt"])), options.mode);
-		var allSuites = suites;
-		if (options.only.length > 0) {
-			for (name in options.only)
-				if (allSuites.filter(suite -> suite.name == name).length == 0)
-					throw new InternalError('Suite "$name" is not in mode ${options.mode}');
-			suites = suites.filter(suite -> options.only.indexOf(suite.name) >= 0);
-		}
-		var exclude = options.exclude;
-		if (exclude != null && exclude.length > 0) {
-			for (name in exclude)
-				if (allSuites.filter(suite -> suite.name == name).length == 0)
-					throw new InternalError('Suite "$name" is not in mode ${options.mode}');
-			suites = suites.filter(suite -> exclude.indexOf(suite.name) < 0);
-		}
+		var suites = selected(home, options.mode, options.filter);
 		var stamp = DateTools.format(Date.now(), "%Y%m%d-%H%M%S"),
 			commit = git(home, ["rev-parse", "--short=8", "HEAD"]),
 			state = "clean";
@@ -106,12 +89,19 @@ class SuiteRunner {
 		return new SuiteRunner(home, options, directory).execute(suites, commit, state);
 	}
 
-	/** The suites a mode runs, one per line, with their scheduling. */
-	public static function list(home:String, mode:String):Int {
-		for (suite in SuiteManifest.select(SuiteManifest.parse(Path.join([home, "tests", "suites.txt"])), mode)) {
+	static function selected(home:String, mode:String, filter:Null<SuiteFilter>):Array<Suite> {
+		var suites = SuiteManifest.select(SuiteManifest.parse(Path.join([home, "tests", "suites.txt"])), mode);
+		return filter == null ? suites : SuiteManifest.filter(suites, mode, filter);
+	}
+
+	/** The suites a run of a mode with this filter runs, one per line, with their scheduling. */
+	public static function list(home:String, mode:String, ?filter:SuiteFilter):Int {
+		for (suite in selected(home, mode, filter)) {
 			var placement = suite.lane != null ? ' lane=${suite.lane}' : suite.pool != null
 				? ' pool=${suite.pool}' : "";
-			Sys.println('${suite.name}$placement${suite.requires.length > 0 ? " requires=" + suite.requires.join(",") : ""}');
+			var shards = suite.shards.length > 0 ? " shard=" + suite.shards.join(",") : "",
+				requires = suite.requires.length > 0 ? " requires=" + suite.requires.join(",") : "";
+			Sys.println('${suite.name}$placement$shards$requires');
 		}
 		return 0;
 	}
@@ -325,10 +315,18 @@ class SuiteRunner {
 	function suiteOutput(suite:Suite):String
 		return Path.join([directory, suite.name + ".out"]);
 
+	/**
+	 * The query store the suite's compile servers keep. Left alone they keep the user's (~/.haxeon/cache/queries), and a store
+	 * several suites had filled at once failed later builds of some of their programs ("Unknown IR call").
+	 */
+	function buildCache(suite:Suite):String
+		return Path.join([directory, suite.name + ".store"]);
+
 	function script(suite:Suite):String {
 		var lines = [
 			'cd ${ShellQuote.posix(home)} || exit 2',
-			'export HAXEON_SUITE_OUT=${ShellQuote.posix(suiteOutput(suite))}'
+			'export HAXEON_SUITE_OUT=${ShellQuote.posix(suiteOutput(suite))}',
+			'export HAXEON_BUILD_CACHE=${ShellQuote.posix(buildCache(suite))}'
 		];
 		if (suite.freshNative)
 			lines.push("unset HAXEON_NATIVE_READY");

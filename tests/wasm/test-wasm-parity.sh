@@ -1,5 +1,53 @@
 #!/usr/bin/env bash
+# Both Wasm backends against HashLink: every program of tests/programs/expected-exits.tsv exits on wasm32 and Wasm GC as it does on
+# HL (one that throws or catches also in the runtime-neutral profile), and the allocation censuses hold.
+#
+#   tests/wasm/test-wasm-parity.sh [--filter PATTERN]
+#
+# --filter (or --test, as scripts/test-driver.sh names it) checks only the programs whose name matches the extended regular
+# expression, case-insensitively: '^std-mapped-file$' is one program. The censuses and the UI graph run only without it.
 set -euo pipefail
+
+filter=
+while (($# > 0)); do
+	case $1 in
+	--filter | --test)
+		if [[ $# -lt 2 || -z $2 ]]; then
+			echo "$1 takes a regular expression" >&2
+			exit 2
+		fi
+		filter=$2
+		shift 2
+		;;
+	--filter=?* | --test=?*)
+		filter=${1#*=}
+		shift
+		;;
+	-h | --help)
+		sed -n '2,/^set /{/^#/s/^# \{0,1\}//p;}' "$0"
+		exit 0
+		;;
+	*)
+		echo "Unknown option: $1 (usage: tests/wasm/test-wasm-parity.sh [--filter PATTERN])" >&2
+		exit 2
+		;;
+	esac
+done
+# Whether a program is checked; [[ =~ ]] exits 2 on a pattern that is no regular expression, which is reported before any build.
+selected() {
+	[[ -z $filter ]] && return 0
+	local status
+	shopt -s nocasematch
+	[[ $1 =~ $filter ]] && status=0 || status=$?
+	shopt -u nocasematch
+	return "$status"
+}
+status=0
+selected probe 2>/dev/null || status=$?
+if ((status > 1)); then
+	echo "--filter: not a regular expression: $filter" >&2
+	exit 2
+fi
 
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
 source "$root_dir/scripts/lib/env.sh"
@@ -153,6 +201,18 @@ inline_cases=(
 	struct-managed-nullable-narrow
 	nullable-scalar-ieee-equality
 )
+if [[ -n $filter ]]; then
+	kept=()
+	for case_name in "${inline_cases[@]}"; do
+		if selected "$case_name"; then kept+=("$case_name"); fi
+	done
+	inline_cases=(${kept[@]+"${kept[@]}"})
+	kept=()
+	for case_name in "${cases[@]}"; do
+		if selected "wasm-gc-$case_name"; then kept+=("$case_name"); fi
+	done
+	cases=(${kept[@]+"${kept[@]}"})
+fi
 # A document of many kinds of block bound to typed records, with the packages it is made of.
 hxon_bind_arguments=(--entry=hxon-bind-nested)
 for package_name in document expression schema; do
@@ -160,7 +220,7 @@ for package_name in document expression schema; do
 		--escaping-closures="packages/$package_name/src")
 done
 hxon_bind_arguments+=(--root=tests/fixtures/hxon-bind-nested tests/fixtures/hxon-bind-nested/hxon-bind-nested.hx)
-for case_name in "${cases[@]}"; do
+for case_name in ${cases[@]+"${cases[@]}"}; do
 	source="tests/programs/wasm-gc-$case_name.hx"
 	for target in wasm32 wasm-gc; do
 		haxeon_compile_async \
@@ -169,24 +229,33 @@ for case_name in "${cases[@]}"; do
 	done
 done
 
-for target in wasm32 wasm-gc; do
-	haxeon_compile_async \
-		--target="$target" --output="$parity_output_dir/wasm-parity-$target-bytes-compare.wasm" \
-		--entry=wasm-bytes-compare --root=tests/programs tests/programs/wasm-bytes-compare.hx
-done
-for target in wasm32 wasm-gc; do
-	haxeon_compile_async \
-		--target="$target" --output="$parity_output_dir/wasm-parity-$target-date-local-time.wasm" \
-		--entry=date-local-time --root=tests/fixtures/date-local-time tests/fixtures/date-local-time/date-local-time.hx
-done
+if selected wasm-bytes-compare; then
+	cases+=(bytes-compare)
+	for target in wasm32 wasm-gc; do
+		haxeon_compile_async \
+			--target="$target" --output="$parity_output_dir/wasm-parity-$target-bytes-compare.wasm" \
+			--entry=wasm-bytes-compare --root=tests/programs tests/programs/wasm-bytes-compare.hx
+	done
+fi
+if selected date-local-time; then
+	cases+=(date-local-time)
+	for target in wasm32 wasm-gc; do
+		haxeon_compile_async \
+			--target="$target" --output="$parity_output_dir/wasm-parity-$target-date-local-time.wasm" \
+			--entry=date-local-time --root=tests/fixtures/date-local-time tests/fixtures/date-local-time/date-local-time.hx
+	done
+fi
 
 # Every program in the manifest runs on both targets and must exit as it does on HL, except
 # those listed in wasm-parity-skips.tsv with the reason they cannot (yet, or by design).
 # Compile failures are reported with the other results; skipped programs still compile so the
 # suite notices when one starts passing.
 mkdir -p "$parity_output_dir/wasm-parity-logs"
+manifest_cases=()
 while IFS=$'\t' read -r case_name _; do
 	[[ -z $case_name || $case_name == \#* ]] && continue
+	selected "$case_name" || continue
+	manifest_cases+=("$case_name")
 	for target in wasm32 wasm-gc; do
 		output="$parity_output_dir/wasm-parity-$target-$case_name.wasm"
 		rm -f "$output"
@@ -204,6 +273,44 @@ while IFS=$'\t' read -r case_name _; do
 	fi
 done < "$root_dir/tests/programs/expected-exits.tsv"
 
+if ((${#cases[@]} + ${#manifest_cases[@]} + ${#inline_cases[@]} == 0)); then
+	echo "--filter $filter matches no program of tests/programs/expected-exits.tsv" >&2
+	exit 1
+fi
+
+# The inline cases' builds of one mode (0 or 1): both Wasm targets queued, then HashLink's built and run.
+compile_inline_cases() {
+	local inline=$1 target=$2 value_case
+	for value_case in ${inline_cases[@]+"${inline_cases[@]}"}; do
+		haxeon_compile_async $( ((inline)) || echo --no-inline ) \
+			--target="$target" --output="$parity_output_dir/wasm-parity-$target-$value_case-inline-$inline.wasm" \
+			--entry="$value_case" --root=tests/programs "tests/programs/$value_case.hx"
+	done
+}
+check_inline_cases_on_hl() {
+	local inline=$1 value_case status
+	for value_case in ${inline_cases[@]+"${inline_cases[@]}"}; do
+		haxeon_compile $( ((inline)) || echo --no-inline ) \
+			--target=hl --output="$parity_output_dir/$value_case-inline-$inline.hl" \
+			--entry="$value_case" --root=tests/programs "tests/programs/$value_case.hx"
+		status=0
+		"$haxeon_hl" "$parity_output_dir/$value_case-inline-$inline.hl" || status=$?
+		if [[ $status -ne 42 ]]; then
+			echo "$value_case (inline=$inline) expected exit 42, got $status" >&2
+			exit 1
+		fi
+	done
+}
+
+if [[ -n $filter ]]; then
+	for inline in 0 1; do
+		for target in wasm32 wasm-gc; do
+			compile_inline_cases "$inline" "$target"
+		done
+		check_inline_cases_on_hl "$inline"
+	done
+else
+# The whole suite, to the matching fi before haxeon_compile_wait (not indented).
 # Run declared conformance and struct array places with inlining both enabled and disabled.
 for inline in 0 1; do
 	for target in wasm32 wasm-gc; do
@@ -337,11 +444,7 @@ for inline in 0 1; do
 			--export=ScopeCreationCensus.prepare --export=ScopeCreationCensus.perform \
 			--output="$parity_output_dir/wasm-parity-$target-scope-creation-census-inline-$inline.wasm" \
 			--entry=reactive-write-scope --root=stdlib --root=tests/programs tests/programs/reactive-write-scope.hx
-		for value_case in "${inline_cases[@]}"; do
-			haxeon_compile_async $( ((inline)) || echo --no-inline ) \
-				--target="$target" --output="$parity_output_dir/wasm-parity-$target-$value_case-inline-$inline.wasm" \
-				--entry="$value_case" --root=tests/programs "tests/programs/$value_case.hx"
-		done
+		compile_inline_cases "$inline" "$target"
 		haxeon_compile_async $( ((inline)) || echo --no-inline ) \
 			--target="$target" --output="$parity_output_dir/wasm-parity-$target-declared-equality-inline-$inline.wasm" \
 			--entry=declared-equality --root=tests/programs tests/programs/declared-equality.hx
@@ -503,17 +606,7 @@ for inline in 0 1; do
 		echo "defer HashLink allocation census (inline=$inline) expected exit 42, got $status" >&2
 		exit 1
 	fi
-	for value_case in "${inline_cases[@]}"; do
-		haxeon_compile $( ((inline)) || echo --no-inline ) \
-			--target=hl --output="$parity_output_dir/$value_case-inline-$inline.hl" \
-			--entry="$value_case" --root=tests/programs "tests/programs/$value_case.hx"
-		status=0
-			"$haxeon_hl" "$parity_output_dir/$value_case-inline-$inline.hl" || status=$?
-		if [[ $status -ne 42 ]]; then
-			echo "$value_case (inline=$inline) expected exit 42, got $status" >&2
-			exit 1
-		fi
-	done
+	check_inline_cases_on_hl "$inline"
 	haxeon_compile $( ((inline)) || echo --no-inline ) \
 		--target=hl --output="$parity_output_dir/hxon-bind-nested-inline-$inline.hl" "${hxon_bind_arguments[@]}"
 	status=0
@@ -595,19 +688,22 @@ haxeon_compile_async \
 	--target=wasm32 --wasm-gc-stress --output="$parity_output_dir/wasm-parity-wasm32-value-nested-roots-stress.wasm" \
 	--entry=wasm-value-nested-roots --root=tests/programs tests/programs/wasm-value-nested-roots.hx
 
-cases+=(bytes-compare)
-cases+=(date-local-time)
+fi
 haxeon_compile_wait
 
-node - "$root_dir" "$parity_output_dir" "${cases[@]}" --inline-cases "${inline_cases[@]}" <<'JS'
+HAXEON_WASM_PARITY_FILTERED=${filter:+1} node - "$root_dir" "$parity_output_dir" ${cases[@]+"${cases[@]}"} \
+	--manifest-cases ${manifest_cases[@]+"${manifest_cases[@]}"} --inline-cases ${inline_cases[@]+"${inline_cases[@]}"} <<'JS'
 const fs = require("fs");
 const path = require("path");
 const root = process.argv[2];
 const outputDir = process.argv[3];
 const argumentsAfterOutput = process.argv.slice(4);
+const filtered = process.env.HAXEON_WASM_PARITY_FILTERED === "1";
+const manifestBoundary = argumentsAfterOutput.indexOf("--manifest-cases");
 const inlineBoundary = argumentsAfterOutput.indexOf("--inline-cases");
-if (inlineBoundary < 0) throw new Error("Missing inline parity fixture list");
-const gcCases = argumentsAfterOutput.slice(0, inlineBoundary);
+if (manifestBoundary < 0 || inlineBoundary < 0) throw new Error("Missing manifest or inline parity fixture list");
+const gcCases = argumentsAfterOutput.slice(0, manifestBoundary);
+const manifestCases = new Set(argumentsAfterOutput.slice(manifestBoundary + 1, inlineBoundary));
 const inlineCases = argumentsAfterOutput.slice(inlineBoundary + 1);
 
 function table(file) {
@@ -616,13 +712,13 @@ function table(file) {
 }
 
 const modes = new Map(table("wasm-parity-skips.tsv").map(([name, mode]) => [name, mode]));
-const cases = gcCases.map(name => ({name, expected: 42}))
-	.concat(table("expected-exits.tsv").map(([name, expected]) => ({name, expected: Number(expected)})));
+const manifest = table("expected-exits.tsv").map(([name, expected]) => ({name, expected: Number(expected)}));
+const cases = gcCases.map(name => ({name, expected: 42})).concat(manifest.filter(({name}) => manifestCases.has(name)));
 for (const [name, mode] of modes)
   if (!["skip", "native-only", "wasm32-only", "gc-linear-memory"].includes(mode))
     throw new Error(`Unknown Wasm parity mode ${mode} for ${name}`);
 for (const name of modes.keys())
-  if (!cases.some(entry => entry.name === name))
+  if (!manifest.some(entry => entry.name === name))
     throw new Error(`wasm-parity-skips.tsv lists ${name}, which is not in expected-exits.tsv`);
 
 // Host functions of the haxeon_runtime ABI, matching native/runtime/core.c.
@@ -815,6 +911,13 @@ async function run(name, target, program = name) {
         else
           console.log(`PASS: ${name} on ${target}, inline=${inline}`);
       }
+  }
+  if (filtered) {
+    if (failures.length !== 0)
+      throw new Error(`Wasm parity failures:\n  ${failures.join("\n  ")}`);
+    console.log(`PASS: filtered: ${cases.length - skipped} fixtures checked on Wasm32 and Wasm GC (${skipped} skipped), ${neutralRuns} of `
+      + `them also in the runtime-neutral profile, and ${inlineCases.length} with and without inlining, also on HL; no censuses`);
+    return;
   }
   for (const inline of [0, 1]) {
     for (const target of ["wasm32", "wasm-gc"]) {
@@ -1454,6 +1557,10 @@ async function run(name, target, program = name) {
   process.exitCode = 1;
 });
 JS
+
+if [[ -n $filter ]]; then
+	exit 0
+fi
 
 # This UI graph reaches higher-order closure adapters that the Showcase does not.
 # Run all three targets, with and without inlining, as part of every Wasm parity gate.

@@ -2,11 +2,21 @@ package cli.dev;
 
 import compiler.core.InternalError;
 import haxe.io.Path;
+import project.ManifestSchema.ManifestObject;
+import project.PackageManifest;
 import sys.FileSystem;
 import sys.io.File;
 
+/** A tests project of a first-party package: a manifest under packages/NAME/tests, and the sources its source roots hold. */
+private typedef PackageTests = {
+	final manifest:String;
+	final directory:String;
+	final entry:Null<String>;
+	final sources:Array<String>;
+}
+
 /**
- * `haxeon dev check-tests`: fails when a runnable test file under tests/ is run by nothing, so a new test cannot be added and silently
+ * `haxeon dev check-tests`: fails when a runnable test file under tests/ or a package's tests/ is run by nothing, so a new test cannot be added and silently
  * never run. The `test-registration` suite of tests/suites.txt runs it; tests/driver/TestCatalog.hx checks tests/programs the same way.
  *
  * The test files are the scripts (`.sh`, `.py`, `.ps1`), the `.hxml` entry files and the `*Main.hx` mains directly in a directory of
@@ -14,6 +24,10 @@ import sys.io.File;
  * (tests/driver, which the driver-default suite runs), a GitHub workflow, or a file one of those reaches in turn (a test script, a
  * helper script under scripts/, an hxml file, a test main, a source file beside the mains). A file names another by its file name
  * (`test-hot-reload.sh`, `hot-reload-test.hxml`) or, for Haxe, by its class name (`ModuleMain`), as a whole word.
+ *
+ * A package's tests project (packages/NAME/tests/haxeon.toml) is run when what runs the tests has `test --project packages/NAME`. Its
+ * sources are then run when `haxeon test` starts them, being the entry or marking a function `@:test`, or when one of those names
+ * them in turn. Another `.hx` file under a package's tests/ (a compile fixture) is run when a runner names it or its directory.
  *
  * tests/unregistered.txt lists the files that are deliberately not run, each with its reason: helpers, manual tools, and tests that
  * fail today or need what CI does not have. A listed file that something runs, or that does not exist, is an error too, so the list
@@ -28,12 +42,24 @@ class TestRegistration {
 			return 2;
 		}
 		var tests = testFiles(home), excluded = readExclusions(home), problems = [];
-		var reached = reach(home, roots(home), carriers(home, tests), excluded);
+		var runners = roots(home);
+		var reached = reach(home, runners, carriers(home, tests), excluded);
+		for (path in reached.keys())
+			if (!excluded.exists(path))
+				runners.push({path: path, text: content(home, path)});
+		var packageTests = reachPackageTests(home, runners, excluded, reached);
 		for (path in tests)
 			if (!reached.exists(path) && !excluded.exists(path))
 				problems.push('$path is run by no suite, test driver case or workflow: register it, or list it with its reason in '
 					+ 'tests/unregistered.txt');
-		var isTest = [for (path in tests) path => true];
+		for (path in packageTests)
+			if (!reached.exists(path) && !excluded.exists(path))
+				problems.push(isManifest(path)
+					? '$path: no suite or workflow runs this tests project: add a suite with `haxeon test '
+					+ '--project ${projectName(path)}`, or list it with its reason in tests/unregistered.txt'
+					: '$path is run by nothing: mark '
+					+ 'its tests @:test, name it from a test that runs, or list it with its reason in tests/unregistered.txt');
+		var isTest = [for (path in tests.concat(packageTests)) path => true];
 		for (path => _ in excluded) {
 			if (!isTest.exists(path))
 				problems.push('tests/unregistered.txt lists $path, which is not a test file (or does not exist)');
@@ -48,8 +74,8 @@ class TestRegistration {
 		var count = 0;
 		for (_ in excluded)
 			count++;
-		Sys.println('PASS: ${tests.length - count} test files under tests/ are run by a suite, the test driver or a workflow; $count more '
-			+ 'are listed in tests/unregistered.txt');
+		Sys.println('PASS: ${tests.length + packageTests.length - count} test files under tests/ and packages/*/tests/ are run by a suite, '
+			+ 'the test driver or a workflow; $count more are listed in tests/unregistered.txt');
 		return 0;
 	}
 
@@ -137,6 +163,136 @@ class TestRegistration {
 					}
 		}
 		return reached;
+	}
+
+	/**
+	 * The test files of the packages: the manifests of their tests projects and the `.hx` files. Adds those the runners run to
+	 * `reached`; the sources of a project nothing runs are left out, as its manifest stands for them.
+	 */
+	static function reachPackageTests(home:String, runners:Array<{path:String, text:String}>,
+			excluded:Map<String, String>,
+			reached:Map<String, String>):Array<String> {
+		var run = new Map<String, String>(), named = new Map<String, String>();
+		for (runner in runners) {
+			for (project in testedProjects(runner.text))
+				if (!run.exists(project))
+					run.set(project, runner.path);
+			for (word in words(runner.text))
+				if (!named.exists(word))
+					named.set(word, runner.path);
+		}
+		var result:Array<String> = [],
+			owned = new Map<String, Bool>(),
+			all:Array<String> = [];
+		for (name in directories(home, "packages"))
+			all = all.concat(packageFiles(home, 'packages/$name/tests'));
+		for (path in all) {
+			if (!isManifest(path))
+				continue;
+			var tests = packageProject(home, path, all),
+				runner = run.get(projectName(path)) ?? run.get(tests.directory);
+			result.push(path);
+			for (source in tests.sources)
+				owned.set(source, true);
+			if (runner == null)
+				continue;
+			reached.set(path, runner);
+			result = result.concat(tests.sources);
+			reachSources(home, tests, excluded, reached);
+		}
+		for (path in all) {
+			if (isManifest(path) || owned.exists(path))
+				continue;
+			var runner = named.get(moduleName(path)) ?? named.get(Path.withoutDirectory(Path.directory(path)));
+			result.push(path);
+			if (runner != null)
+				reached.set(path, runner);
+		}
+		return result;
+	}
+
+	/** Adds the sources of a project `haxeon test` runs to `reached`: its entry, or its `@:test` modules, and what they name. */
+	static function reachSources(home:String, tests:PackageTests, excluded:Map<String, String>,
+			reached:Map<String, String>):Void {
+		var byName = new Map<String, Array<String>>(),
+			queue:Array<String> = [],
+			entry = tests.entry,
+			marked = ~/@:test\b/;
+		for (path in tests.sources) {
+			var name = moduleName(path), named = byName.get(name);
+			if (named == null)
+				byName.set(name, named = []);
+			named.push(path);
+			if (entry == null
+				? marked.match(content(home, path)) : StringTools.endsWith(path, '/${entry.split(".").join("/")}.hx')) {
+				reached.set(path, tests.manifest);
+				queue.push(path);
+			}
+		}
+		while (true) {
+			var source = queue.shift();
+			if (source == null)
+				break;
+			if (excluded.exists(source))
+				continue;
+			for (word in words(content(home, source)))
+				for (path in byName.get(word) ?? [])
+					if (!reached.exists(path)) {
+						reached.set(path, source);
+						queue.push(path);
+					}
+		}
+	}
+
+	static function packageProject(home:String, manifest:String, files:Array<String>):PackageTests {
+		var directory = Path.directory(manifest),
+			fields = ManifestObject.of(PackageManifest.decode(manifest, File.getContent(Path.join([home, manifest]))),
+				manifest),
+			roots = [
+				for (root in fields.stringArray("sourceRoots", ["src"]))
+					Path.addTrailingSlash(Path.normalize('$directory/$root'))
+			];
+		return {
+			manifest: manifest,
+			directory: directory,
+			entry: fields.optionalNullableString("entry"),
+			sources: files.filter(path -> !isManifest(path) && Lambda.exists(roots,
+				root -> StringTools.startsWith(path, root)))
+		};
+	}
+
+	static function isManifest(path:String):Bool
+		return Path.withoutDirectory(path) == PackageManifest.TOML_NAME;
+
+	static function moduleName(path:String):String
+		return Path.withoutDirectory(Path.withoutExtension(path));
+
+	/** What `haxeon test --project` calls a tests project: the package for its tests/, a nested project's own directory. */
+	static function projectName(manifest:String):String {
+		var directory = Path.directory(manifest);
+		return ~/^packages\/[^\/]+\/tests$/.match(directory) ? Path.directory(directory) : directory;
+	}
+
+	/** The packages/ directories a text runs `test --project` on. */
+	static function testedProjects(text:String):Array<String> {
+		var result:Array<String> = [],
+			pattern = ~/\btest[ \t]+--project[ =]["']?[^ \t\r\n"';]*?(packages\/[A-Za-z0-9_\/.-]+)/,
+			position = 0;
+		while (pattern.matchSub(text, position)) {
+			var matched = pattern.matchedPos();
+			position = matched.pos + matched.len;
+			result.push(Path.removeTrailingSlashes(pattern.matched(1)));
+		}
+		return result;
+	}
+
+	/** The manifests and `.hx` files below a directory, without what builds write there. */
+	static function packageFiles(home:String, directory:String):Array<String> {
+		var result = files(home, directory).filter(path -> Path.extension(path) == "hx" || isManifest(path));
+		for (name in directories(home, directory))
+			if (name != "build" && name != "out" && !StringTools.startsWith(name, "."))
+				result = result.concat(packageFiles(home, '$directory/$name'));
+		return result;
 	}
 
 	/** The words of a text a file can be named by: `a/b/test-x.sh.` gives `test-x.sh`, `test-x` and `sh`; `ModuleMain.run` gives both. */

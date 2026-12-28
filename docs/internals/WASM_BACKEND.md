@@ -204,6 +204,7 @@ Run the focused backend tests and Wasm32/GC parity suite:
 ```sh
 ./tests/wasm/test-wasm-backend.sh
 ./tests/wasm/test-wasm-parity.sh
+./tests/wasm/test-wasm-parity.sh --filter '^std-mapped-file$'   # one program, in seconds; the censuses run without --filter
 ```
 
 The command-line compiler accepts `--target=wasm32` and `--target=wasm-gc`:

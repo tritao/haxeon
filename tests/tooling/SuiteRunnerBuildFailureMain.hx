@@ -28,7 +28,7 @@ class SuiteRunnerBuildFailureMain {
 		File.saveContent(build, "#!/bin/sh\nexit 73\n");
 		if (Sys.command("chmod", ["+x", build]) != 0) throw "Cannot mark build fixture executable";
 		if (Sys.command("git", ["init", "-q", work]) != 0) throw "Cannot initialize gate fixture";
-		var status = SuiteRunner.run(work, {mode: "quick", jobs: 1, gate: true, only: []});
+		var status = SuiteRunner.run(work, {mode: "quick", jobs: 1, gate: true});
 		if (status == 0) throw "Gate returned success after native setup failed";
 		var gate = Path.join([work, "out", "gate"]), runs = FileSystem.readDirectory(gate);
 		if (runs.length != 1) throw "Expected one gate report";

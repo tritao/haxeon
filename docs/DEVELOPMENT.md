@@ -54,14 +54,17 @@ next to `summary.txt`.
 ```sh
 ./scripts/test.sh                                  # dev test ci; TEST_JOBS sets the jobs (default 16), SKIP_FORMAT_CHECK=1 skips the format check
 ./scripts/test.sh --only driver-default,wasm-backend
-./scripts/test.sh full --list                      # the suites a mode runs, with their lanes and pools
+./scripts/test.sh ci --shard checks,packages       # a part of the mode; --exclude-shard leaves parts out, --exclude suites
+./scripts/test.sh full --list                      # the suites a mode runs, with their lanes, pools and shards
 ./scripts/test.sh quick|wave|full --gate           # 4 jobs unless --jobs says otherwise: a report in out/gate (docs/reports/2026-11-test-suite-cost.md section 8)
 ```
 
 A new suite is a line in `tests/suites.txt`, not a stage in a script. Give it the groups it belongs to; put it in a `lane` or `pool`
-only when it shares no files with what runs beside it. A test script, `tests/hxml` file or test main that no suite, driver case
-or workflow runs fails the `test-registration` suite (`scripts/haxeon dev check-tests`) unless `tests/unregistered.txt` lists it
-with its reason.
+only when it shares no files with what runs beside it and does not measure time. CI's jobs divide the `ci` suites by `shard=`: a
+suite without one runs in the integration jobs. A test script, `tests/hxml` file or test main that no suite, driver case or workflow
+runs fails the `test-registration` suite (`scripts/haxeon dev check-tests`) unless `tests/unregistered.txt` lists it with its reason,
+and so does a package's tests project (`packages/NAME/tests`) nothing runs with `haxeon test --project packages/NAME`, or a file in
+one that its tests do not reach.
 
 `scripts/test-driver.sh [jobs]` runs the test driver alone, and the options after the job count select cases. The driver's
 suites are `compiler`, `programs`, `runtime` and `tooling`; `--test` takes a regular expression over case names:
