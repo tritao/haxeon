@@ -1,5 +1,12 @@
 package portable.toml;
 
+#if haxeon
+/** Which of TOML's four date and time types a `TomlDateTime` is. */
+typedef TomlDateTimeKind = std.toml.TomlDateTime.TomlDateTimeKind;
+
+/** A TOML date or time, kept as the text the document wrote: `std.toml`'s under Haxeon, the class below under stock Haxe. */
+typedef TomlDateTime = std.toml.TomlDateTime;
+#else
 /** Which of TOML's four date and time types a `TomlDateTime` is. */
 enum TomlDateTimeKind {
 	/** `1979-05-27T07:32:00Z`, `1979-05-27 00:32:00.999-07:00`: an instant. */
@@ -36,3 +43,4 @@ class TomlDateTime {
 	public function toString():String
 		return text;
 }
+#end

@@ -50,6 +50,13 @@ internal function stringifyValue(value:TomlValue):String {
 	return writer.toString();
 }
 
+/** `name` as a key of a document: bare when TOML allows it, quoted otherwise. */
+internal function stringifyKey(name:String):String {
+	var writer = TomlWriter();
+	writer.key(name);
+	return writer.toString();
+}
+
 /** The date or time `text` is, alone (`TomlDateTime.parse`). */
 internal function parseDateTime(text:String):Result<TomlDateTime, TomlError> {
 	var reader = TomlReader(text, 1);
@@ -937,7 +944,7 @@ private class TomlWriter {
 	}
 
 	/** `name` bare when TOML allows it, quoted otherwise. */
-	function key(name:String):Void {
+	public function key(name:String):Void {
 		var end = Storage.end(name);
 		var bare = end > 0;
 		for (index in 0...end) {

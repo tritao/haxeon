@@ -1,17 +1,51 @@
 package portable.toml;
 
+#if haxeon
+import std.toml.Toml;
+import std.toml.TomlTable;
+import std.toml.TomlValue;
+#else
 import haxe.io.Bytes;
 import portable.toml.TomlDateTime.TomlDateTimeKind;
+#end
 
 /**
  * Reads a TOML 1.0 document into the values `haxe.Json.parse` gives for JSON, so code that reads either format reads one shape: a
  * table is an anonymous object, an array an `Array<Dynamic>`, a string a `String`, a boolean a `Bool` and a float a `Float`. An
  * integer is an `Int`, or a `Float` when it does not fit in 32 bits (exact up to 2^53). A date or time is a `TomlDateTime`.
  *
- * An invalid document throws a `TomlError` with the line and column. The parser scans the UTF-8 bytes of the text, so it costs the
- * same on every target.
+ * An invalid document throws a `TomlError` with the line and column. Under Haxeon the document is read by `std.toml.Toml`; the parser
+ * below is for stock Haxe, which has no `std.toml`.
  */
 class TomlParser {
+	#if haxeon
+	/** The table the TOML document `text` holds. Throws a `TomlError` when it is not valid TOML 1.0. */
+	public static function parse(text:String):Dynamic
+		return switch Toml.parse(text) {
+			case Ok(document): object(document);
+			case Err(error): throw new TomlError(error.message, error.line, error.column);
+		}
+
+	static function object(table:TomlTable):Dynamic {
+		var result:Dynamic = {};
+		for (field in table)
+			Reflect.setField(result, field.name, plain(field.value));
+		return result;
+	}
+
+	static function plain(value:TomlValue):Dynamic
+		return switch value {
+			case String(text): text;
+			case Integer(whole): whole >= -2147483648 && whole <= 2147483647 ? whole.toInt() : whole.toFloat();
+			case Float(number): number;
+			case Bool(flag): flag;
+			case DateTime(date): date;
+			case Array(items):
+				var result:Array<Dynamic> = [for (item in items) plain(item)];
+				result;
+			case Table(fields): object(fields);
+		}
+	#else
 	/** The table the TOML document `text` holds. Throws a `TomlError` when it is not valid TOML 1.0. */
 	public static function parse(text:String):Dynamic
 		return new TomlParser(text).document();
@@ -690,8 +724,10 @@ class TomlParser {
 			return code - "A".code + 10;
 		return -1;
 	}
+	#end
 }
 
+#if !haxeon
 /** How a table came to be, which decides what may add to it later. */
 private enum TableOrigin {
 	/** Made on the way to a header's table (`a` for `[a.b]`); a later `[a]` may still define it. */
@@ -748,3 +784,4 @@ private class Table {
 		return result;
 	}
 }
+#end

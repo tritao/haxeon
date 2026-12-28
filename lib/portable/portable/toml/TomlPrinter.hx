@@ -1,5 +1,12 @@
 package portable.toml;
 
+#if haxeon
+import std.toml.Toml;
+import std.toml.TomlField;
+import std.toml.TomlTable;
+import std.toml.TomlValue;
+#end
+
 /**
  * Writes the values `TomlParser` reads (and `haxe.Json.parse` gives) as a TOML document. The top-level object's objects become
  * `[section]`s, an object in a section that holds further objects a `[section.name]`, and a non-empty array of tables
@@ -10,6 +17,8 @@ package portable.toml;
  * the runtime's field order. TOML has no null: a null field is left out, and a null in an array is an error. An integral float of more
  * than 32 bits prints as an integer, as `TomlParser` reads such integers into floats; a runtime that cannot tell `1.0` from `1`
  * (stock HashLink) prints both as `1`.
+ *
+ * Under Haxeon `std.toml` writes the keys and values; which tables become sections and in which order is decided here.
  */
 class TomlPrinter {
 	/**
@@ -83,6 +92,45 @@ class TomlPrinter {
 		output.add("]");
 	}
 
+	#if haxeon
+	function write(value:Dynamic):Void
+		output.add(typed(value).toString());
+
+	/** `value` as `std.toml` holds it. */
+	function typed(value:Dynamic):TomlValue {
+		if (value is String)
+			return String(value);
+		if (value is Bool)
+			return Bool(value);
+		if (value is TomlDateTime)
+			return DateTime(value);
+		if (value is Int)
+			return Integer((value:Int));
+		if (value is Float) {
+			var number:Float = value;
+			// An integer `TomlParser` read into a float, as it does not fit in 32 bits.
+			return Math.ffloor(number) == number && Math.abs(number) <= 9007199254740992.0
+				&& Math.abs(number) > 2147483647.0 ? Integer(number.toInt64()) : Float(number);
+		}
+		if (value is Array) {
+			var items:Array<Dynamic> = cast value;
+			return Array([
+				for (item in items)
+					item == null ? throw new haxe.Exception("TOML has no null: an array holds one") : typed(item)
+			]);
+		}
+		if (isTable(value))
+			return Table(TomlTable.of([
+				for (name in sortedFields(value))
+					if (Reflect.field(value, name) != null)
+					new TomlField(name, typed(Reflect.field(value, name)))
+			]));
+		throw new haxe.Exception('cannot write ${Std.string(value)} as TOML');
+	}
+
+	static function key(name:String):String
+		return Toml.stringifyKey(name);
+	#else
 	function write(value:Dynamic):Void {
 		if (value is String)
 			string(value);
@@ -182,6 +230,7 @@ class TomlPrinter {
 		}
 		return name;
 	}
+	#end
 
 	function sortedFields(value:Dynamic):Array<String> {
 		var names = Reflect.fields(value);
