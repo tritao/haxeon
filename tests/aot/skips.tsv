@@ -3,4 +3,3 @@
 # mode: all = in every run; sanitized = only with --sanitize.
 # name	mode	reason
 gc-dump-paths	sanitized	A heap dump writes the native stack as it is, AddressSanitizer's poisoned redzones included
-flattened-comprehension-sources	all	Does not compile for any target: it keeps views in an array, which the borrow check rejects (E1037)

@@ -25,8 +25,10 @@ function main():Int {
 		return 3;
 	if ([for (x in values) if (x != 2) for (y in Span.of(values, 1)) if (y != x) x * y].join(",") != "2,3,6")
 		return 4;
-	if ([for (span in [Span.of(values, 2), Span.of(values, 0, 2)]) for (y in span) for (index => z in values) y + z
-		* index]
+	// The spans are made from offsets: a span is a borrowed view, which an array cannot hold.
+	if ([for (part in [{from: 2, count: 1}, {from: 0, count: 2}]) for (y in Span.of(values, part.from, part.count))
+		for (index => z in values) y
+		+ z * index]
 		.join(",") != "3,5,9,1,3,7,2,4,8")
 		return 5;
 	// A block whose value is an array of its own is one element, not a nested `for`.
