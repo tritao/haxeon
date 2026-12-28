@@ -339,7 +339,7 @@ class Main {
 
 ## E1036: Scoped span escapes
 
-A `Span` parameter marked `@:scoped` is borrowed only for the call: the caller may lend memory that lives no
+A `runtime.memory.Span` parameter marked `@:scoped` is borrowed only for the call: the caller may lend memory that lives no
 longer than the call. The function may read the span, slice it, bind it or a slice to a local, compare it, pass it to
 another `@:scoped` parameter, or capture it in a lambda that is only borrowed and does only those things. This one may
 keep it: returned, thrown, stored in a field, static, array, map or object, assigned to a variable of an enclosing
@@ -347,16 +347,17 @@ function, converted to `Dynamic` or an interface, used as the receiver of a meth
 `@:scoped`, or captured by a lambda that may outlive the call. A lambda written for a callback type such as
 `(@:scoped span:Span<T>) -> R`, as `NativeSpan.borrow` takes, borrows its span the same way. Copy what must outlive the
 call (`span.toArray()`), or mark the callee's parameter `@:scoped`. One error names every such parameter of the function.
-The same code reports `@:scoped` on a parameter that is not a span.
+The same code reports `@:scoped` on a parameter that is not a span. `std.collections.Span` needs no such mark: it is a borrowed view
+([E1037](#e1037-borrowed-view-escapes)) wherever it goes.
 
 ## E1037: Borrowed view escapes
 
-A type declared `@:borrowedView`, such as `std.fs.MappedView` or an arena's `ArenaBytes`, `ArenaInts`, `ArenaFloats` and
-`ArenaSlice<T>`, reads memory another value owns, so its values live in locals, arguments and results only. This use could keep one longer: a field (but one of another `@:borrowedView` struct), a global, an
+A type declared `@:borrowedView`, such as `std.bytes.BytesView`, `std.memory.ArenaSlice<T>` or `std.collections.Span<T>`, reads memory
+another value owns, so its values live in locals, arguments and results only. This use could keep one longer: a field (but one of another `@:borrowedView` struct), a global, an
 enum case, an array, map or structure, a type argument (`Result<View, E>`, `identity<View>`), a conversion to `Dynamic` or an
 interface, a `throw`, or a capture by a closure that is not only borrowed. A view made from a `scoped` binding cannot be
 returned, or assigned to a variable declared outside the binding's block, either. Copy what must be kept
-(`view.toBytes()`), or keep the owner and make the view again where it is read.
+(`view.toBytes()`, `span.toArray()`), or keep the owner and make the view again where it is read.
 
 The same code reports a view that is read after its memory may have ended:
 
@@ -369,14 +370,13 @@ The same code reports a view that is read after its memory may have ended:
 
 ## E1038: Allocation in a `@:noGc` function
 
-A function declared `@:noGc`, itself or by its type, may not allocate on the collector's heap
-([NO_GC_ISLANDS.md](../design/NO_GC_ISLANDS.md)). The message names what could:
+A function declared `@:noGc`, itself or by its type, may not allocate on the collector's heap. The message names what could:
 
 - **"creates ..."**, **"makes a closure"**, **"concatenates strings"**, **"constructs ... with a payload"**: move it to the caller and pass the
   result in.
-- **"converts ... which boxes it"**, **"holds Null<Int>, which may be boxed"**: keep the value's own type, or use a sentinel.
-- **"calls "f", which is not @:noGc"**: mark `f` too, if it holds to the rules. `Arena.allocInts` and the other `alloc*` may add a chunk:
-  use `takeInts` and the other `take*`.
+- **"converts ... which boxes it"**, **"holds Null<Int>, which may be boxed"**: keep the value's own type, or use a sentinel. An
+  argument with a default, as `align` in `f(size:Int, align:Int = 8)`, is passed to a method as `Null<Int>`: make it two methods.
+- **"calls "f", which is not @:noGc"**: mark `f` too, if it holds to the rules.
 - **"throws"**, **"has a `try`"**: throw from a function declared `@:noReturn @:noGc`, and catch in the caller.
 - **"assigns a whole Vec to a local in a loop"**, **"on an array's element"**: the struct would be boxed. Assign its fields, or use a new local.
 - **"overrides or implements @:noGc ..."**: a method that overrides or implements a `@:noGc` one must be declared `@:noGc` too.

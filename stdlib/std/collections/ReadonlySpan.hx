@@ -18,8 +18,9 @@ import std.collections.Span.viewOf;
 /**
  * `length` consecutive elements of an `Array<T>`, seen only to read. It is a `Span` without its writes, and as cheap: a
  * value of three words that allocates nothing to make, slice or pass. It is a view and not a snapshot, so a write to the
- * array, or through a `Span` of it, shows here. `toArray()` copies.
+ * array, or through a `Span` of it, shows here. `toArray()` copies. It is a borrowed view, as `Span` is, and cannot be stored.
  */
+@:borrowedView
 abstract ReadonlySpan<T>(SpanView<T>) {
 	/** The number of elements. */
 	public var length(get, never):Int;

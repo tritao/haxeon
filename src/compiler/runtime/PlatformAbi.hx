@@ -122,6 +122,9 @@ class PlatformAbi {
 		"setUInt16" => platformMethod([TInt, TInt], TVoid, StdlibNames.BYTES_SET_UINT16),
 		"getInt64" => platformMethod([TInt], TInt64, StdlibNames.BYTES_GET_INT64),
 		"setInt64" => platformMethod([TInt, TInt64], TVoid, StdlibNames.BYTES_SET_INT64),
+		"view" => platformMethod([TInt, TInt],
+			TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.BYTES_VIEW_TYPE), []),
+			StdlibNames.BYTES_VIEW),
 		// Haxe source in the stdlib (std/bytes/BytesHex.hx), the same on every target.
 		"toHex" => platformMethod([], TString, StdlibNames.BYTES_TO_HEX)
 	];

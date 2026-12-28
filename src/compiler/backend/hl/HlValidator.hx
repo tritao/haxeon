@@ -6,6 +6,8 @@ import compiler.backend.hl.HlType.HlValueKind;
 import compiler.core.InternalError;
 import portable.Arena;
 
+using portable.Arena;
+
 /**
  * What of a module is new since one already validated whose tables it extends, with its functions in the same places
  * (`HlSectionWriter.continues`): the types and globals from `types` and `globals` on, and the functions at the positions `changed`

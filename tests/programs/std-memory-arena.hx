@@ -26,43 +26,43 @@ function bumpAndAlign():Int {
 	var arena = new Arena(64);
 	if (arena.usedBytes() != 0 || arena.capacityBytes() != 64)
 		return 1;
-	var bytes = arena.allocBytes(3, 1);
+	var bytes = arena.allocAligned(3, 1);
 	var words = arena.allocBytes(8);
-	var ints = arena.allocInts(2);
-	var floats = arena.allocFloats(1);
+	var ints = arena.alloc<Int>(2);
+	var floats = arena.alloc<Float>(1);
 	// 3 bytes, padding to 8, 8 bytes, 2 ints at 16, floats at 24.
 	if (bytes.length != 3 || words.length != 8 || ints.length != 2 || floats.length != 1 || arena.usedBytes() != 32)
 		return 2;
-	bytes.set(0, 0x1FF);
+	bytes.set(0, 0xFF);
 	bytes.set(2, 7);
-	words.setInt32(4, -5);
-	words.setDouble(0, 2.5);
+	words.setStruct(4, -5);
+	words.setStruct(0, 2.5);
 	ints.set(0, 123456789);
 	ints.set(1, -1);
 	floats.set(0, 0.25);
-	if (bytes.get(0) != 0xFF || bytes.get(1) != 0 || bytes.get(2) != 7 || words.getDouble(0) != 2.5
+	if (bytes.get(0) != 0xFF || bytes.get(1) != 0 || bytes.get(2) != 7 || words.asView().getFloat64(0) != 2.5
 		|| ints.get(0) != 123456789 || ints.get(1) != -1 || floats.get(0) != 0.25)
 		return 3;
-	words.setInt32(4, -5);
-	if (words.getInt32(4) != -5)
+	words.setStruct(4, -5);
+	if (words.asView().getInt32(4) != -5)
 		return 4;
 	// Each view is bounded by its own length, not its chunk's.
-	if (!throws(() -> bytes.get(3)) || !throws(() -> bytes.set(-1, 0)) || !throws(() -> words.getInt32(5))
-		|| !throws(() -> words.getDouble(1)) || !throws(() -> ints.get(2)) || !throws(() -> ints.set(-1, 0))
+	if (!throws(() -> bytes.get(3)) || !throws(() -> bytes.set(-1, 0)) || !throws(() -> words.asView().getInt32(5))
+		|| !throws(() -> words.asView().getFloat64(1)) || !throws(() -> ints.get(2)) || !throws(() -> ints.set(-1, 0))
 		|| !throws(() -> floats.get(1)) || !throws(() -> floats.set(1, 0)))
 		return 5;
 	// A neighbour's bytes are untouched by the checked writes above.
 	if (bytes.get(2) != 7 || ints.get(0) != 123456789)
 		return 6;
-	var aligned = arena.allocBytes(1, 16);
+	var aligned = arena.allocAligned(1, 16);
 	if (arena.usedBytes() != 33 || aligned.length != 1)
 		return 7;
 	var empty = arena.allocBytes(0);
 	if (empty.length != 0 || !throws(() -> empty.get(0)))
 		return 8;
-	if (!throws(() -> arena.allocBytes(1, 3)) || !throws(() -> arena.allocBytes(1, 0))
-		|| !throws(() -> arena.allocBytes(1, 8192)) || !throws(() -> arena.allocBytes(-1))
-		|| !throws(() -> arena.allocInts(-1)) || !throws(() -> arena.allocFloats(0x7FFFFFFF)))
+	if (!throws(() -> arena.allocAligned(1, 3)) || !throws(() -> arena.allocAligned(1, 0))
+		|| !throws(() -> arena.allocAligned(1, 8192)) || !throws(() -> arena.allocBytes(-1))
+		|| !throws(() -> arena.alloc<Int>(-1)) || !throws(() -> arena.alloc<Float>(0x7FFFFFFF)))
 		return 9;
 	if (!throws(() -> new Arena(0)) || !throws(() -> new Arena(-4)))
 		return 10;
@@ -74,25 +74,26 @@ function byteViews():Int {
 	var arena = new Arena();
 	var view = arena.allocBytes(16);
 	view.fill(0xAB);
-	var inner = view.view(4, 8);
-	inner.setInt32(0, 0x01020304);
+	var inner = view.slice(4, 8);
+	inner.setStruct(0, 0x01020304);
 	if (view.get(4) != 4 || view.get(7) != 1 || view.get(3) != 0xAB || view.get(12) != 0xAB)
 		return 11;
-	if (!throws(() -> view.view(10, 7)) || !throws(() -> inner.get(8)))
+	if (!throws(() -> view.slice(10, 7)) || !throws(() -> inner.get(8))
+		|| !throws(() -> inner.setStruct(1, 0.5)) || !throws(() -> inner.setStruct(-1, 0)))
 		return 12;
 	var source = Bytes.alloc(4);
 	source.set(0, 9);
 	source.set(3, 10);
-	view.blit(12, source, 0, 4);
-	if (view.get(12) != 9 || view.get(15) != 10 || !throws(() -> view.blit(13, source, 0, 4)))
+	view.setBytes(12, source.view());
+	if (view.get(12) != 9 || view.get(15) != 10 || !throws(() -> view.setBytes(13, source.view())))
 		return 13;
-	var copy = view.toBytes();
+	var copy = view.asView().toBytes();
 	view.set(0, 1);
 	if (copy.length != 16 || copy.get(0) != 0xAB || copy.get(15) != 10)
 		return 14;
-	var ints = arena.allocInts(5);
+	var ints = arena.alloc<Int>(5);
 	ints.fill(-3);
-	var floats = arena.allocFloats(3);
+	var floats = arena.alloc<Float>(3);
 	floats.fill(1.5);
 	if (ints.get(4) != -3 || floats.get(2) != 1.5)
 		return 15;
@@ -100,10 +101,10 @@ function byteViews():Int {
 	return 0;
 }
 
-/** Chunks double from the initial capacity; an allocation larger than the next chunk gets one of its own size. */
+/** Chunks double from the last one's capacity; an allocation larger than that gets one of its own size. */
 function growth():Int {
 	var arena = new Arena(64);
-	var first = arena.allocInts(16);
+	var first = arena.alloc<Int>(16);
 	first.set(15, 15);
 	// 64 bytes fill the first chunk; the next is 128.
 	var second = arena.allocBytes(100);
@@ -115,29 +116,28 @@ function growth():Int {
 	large.set(999, 42);
 	if (arena.capacityBytes() != 64 + 128 + 1000 || arena.usedBytes() != 1164)
 		return 22;
-	// The standard size went on doubling from 128.
+	// The next is twice that.
 	var third = arena.allocBytes(200);
-	if (arena.capacityBytes() != 64 + 128 + 1000 + 256 || arena.usedBytes() != 1364)
+	if (arena.capacityBytes() != 64 + 128 + 1000 + 2000 || arena.usedBytes() != 1364)
 		return 23;
 	third.set(0, 1);
 	if (first.get(15) != 15 || second.get(99) != 99 || large.get(999) != 42)
 		return 24;
-	// Larger than any chunk the doubling reaches: the arena's 4 MiB limit on doubling does not apply to one allocation.
 	var huge = new Arena();
 	var big = huge.allocBytes(5 * 1024 * 1024 + 3);
 	big.set(big.length - 1, 77);
 	if (big.get(big.length - 1) != 77 || huge.capacityBytes() != 65536 + 5 * 1024 * 1024 + 3)
 		return 25;
 	huge.dispose();
-	// Chunks double up to 4 MiB, and stay there.
+	// Large chunks double too.
 	var doubling = new Arena(1 << 20);
 	doubling.allocBytes(1 << 20);
 	doubling.allocBytes(1);
-	doubling.allocBytes((2 << 20) - 1, 1);
+	doubling.allocAligned((2 << 20) - 1, 1);
 	doubling.allocBytes(1);
-	doubling.allocBytes((4 << 20) - 1, 1);
+	doubling.allocAligned((4 << 20) - 1, 1);
 	doubling.allocBytes(1);
-	if (doubling.capacityBytes() != (1 + 2 + 4 + 4) << 20)
+	if (doubling.capacityBytes() != (1 + 2 + 4 + 8) << 20)
 		return 26;
 	doubling.dispose();
 	return 0;
@@ -146,10 +146,10 @@ function growth():Int {
 /** Nested scopes: `restore` gives back what was allocated after a mark, and the memory is reused. */
 function scopes():Int {
 	var arena = new Arena(64);
-	var outer = arena.allocInts(2);
+	var outer = arena.alloc<Int>(2);
 	outer.set(0, 1);
 	var start = arena.save();
-	var a = arena.allocInts(4);
+	var a = arena.alloc<Int>(4);
 	a.set(0, 10);
 	var inner = arena.save();
 	var b = arena.allocBytes(200);
@@ -170,7 +170,7 @@ function scopes():Int {
 	// `inner` is ahead of the position now: a scope already ended.
 	if (!throws(() -> arena.restore(inner)))
 		return 35;
-	var reused = arena.allocInts(4);
+	var reused = arena.alloc<Int>(4);
 	reused.set(0, 11);
 	if (a.get(0) != 11)
 		return 36;
@@ -188,9 +188,9 @@ function scopes():Int {
 	if (arena.usedBytes() != 8 + 112)
 		return 39;
 	arena.restore(start);
-	// 210 bytes fit neither the first chunk's rest nor the 200-byte chunk: a chunk of their own after it.
+	// 210 bytes fit neither the first chunk's rest nor the 200-byte chunk: a chunk of its own after it, twice the last.
 	arena.allocBytes(210);
-	if (arena.usedBytes() != 8 + 210 || arena.capacityBytes() != 64 + 200 + 210
+	if (arena.usedBytes() != 8 + 210 || arena.capacityBytes() != 64 + 200 + 400
 		|| !throws(() -> arena.restore(leftMark)))
 		return 40;
 	// Nor does entering that chunk again reopen the scope, though the mark is behind the position there.
@@ -211,7 +211,7 @@ function scopes():Int {
 /** `reset` starts over in the first chunk and keeps the others; `trim` drops them. */
 function resetAndTrim():Int {
 	var arena = new Arena(64);
-	var first = arena.allocInts(4);
+	var first = arena.alloc<Int>(4);
 	var mark = arena.save();
 	for (_ in 0...20)
 		arena.allocBytes(60);
@@ -221,7 +221,7 @@ function resetAndTrim():Int {
 	restart(arena);
 	if (arena.usedBytes() != 0 || arena.capacityBytes() != capacity)
 		return 82;
-	var reused = arena.allocInts(4);
+	var reused = arena.alloc<Int>(4);
 	reused.set(3, 5);
 	if (first.get(3) != 5)
 		return 83;
@@ -243,23 +243,25 @@ function resetAndTrim():Int {
 	return 0;
 }
 
-/** A disposed arena throws on use; disposing again does nothing; views keep their memory. */
+/** A disposed arena throws on use; disposing again does nothing; a view of one throws too. */
 function disposal():Int {
 	var arena = new Arena(64);
-	var view = arena.allocInts(2);
+	var view = arena.alloc<Int>(2);
 	view.set(1, 8);
 	var mark = arena.save();
 	finish(arena);
 	if (!arena.isDisposed())
 		return 51;
 	finish(arena);
-	if (!throws(() -> arena.allocBytes(1)) || !throws(() -> arena.allocBytes(0)) || !throws(() -> arena.allocInts(0))
-		|| !throws(() -> arena.allocFloats(1)) || !throws(() -> arena.save()) || !throws(() -> arena.restore(mark))
+	if (!throws(() -> arena.allocBytes(1)) || !throws(() -> arena.allocBytes(0)) || !throws(() -> arena.alloc<Int>(0))
+		|| !throws(() -> arena.alloc<Float>(1)) || !throws(() -> arena.save()) || !throws(() -> arena.restore(mark))
 		|| !throws(() -> arena.reset()) || !throws(() -> arena.trim()) || !throws(() -> arena.usedBytes())
 		|| !throws(() -> arena.capacityBytes()))
 		return 52;
-	if (view.get(1) != 8)
+	#if !wasm
+	if (!throws(() -> view.get(1)) || !throws(() -> view.set(1, 0)) || view.length != 2)
 		return 53;
+	#end
 	var scopedUsed = 0;
 	{
 		scoped var scratch = new Arena(64);
@@ -272,15 +274,15 @@ function disposal():Int {
 /** One round of a frame's scratch work: a few views, filled and summed. */
 function frame(arena:Arena, round:Int):Float {
 	arena.reset();
-	var ints = arena.allocInts(256);
-	var floats = arena.allocFloats(128);
+	var ints = arena.alloc<Int>(256);
+	var floats = arena.alloc<Float>(128);
 	var mark = arena.save();
-	var scratch = arena.allocBytes(3000, 16);
+	var scratch = arena.allocAligned(3000, 16);
 	for (index in 0...ints.length)
 		ints.set(index, index + round);
 	for (index in 0...floats.length)
 		floats.set(index, ints.get(index) * 0.5);
-	scratch.set(2999, round);
+	scratch.set(2999, cast(round, UInt8));
 	arena.restore(mark);
 	var sum = 0.0;
 	for (index in 0...floats.length)

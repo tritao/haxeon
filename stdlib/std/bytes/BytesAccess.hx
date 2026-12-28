@@ -1,6 +1,7 @@
 package std.bytes;
 
 import std.bytes.BytesBounds.outsideBounds;
+import std.bytes.BytesView;
 
 /**
  * Bytes methods written in Haxe once for every target: `fill`, the 16-bit and the Int64 accessors. A read or a write
@@ -41,3 +42,10 @@ import std.bytes.BytesBounds.outsideBounds;
 	bytes.setInt32(pos + 4, value.high);
 	bytes.setInt32(pos, value.low);
 }
+
+/**
+ * The `length` bytes from `offset`, the whole by default, to read in place: a borrowed view, which copies nothing and cannot be
+ * kept. `BytesView.of` is the form a `@:noGc` function can call.
+ */
+function view(bytes:Bytes, offset:Int = 0, ?length:Int):BytesView
+	return BytesView.of(bytes, offset, length ?? bytes.length - offset);

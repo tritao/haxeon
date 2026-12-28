@@ -337,6 +337,21 @@ HL_PRIM void HL_NAME(__store_unmap)(hx_bytes *bytes) {
 }
 DEFINE_PRIM(_VOID,__store_unmap,_ABSTRACT(hx_bytes));
 
+static void store_evict_pages(store_mapping *mapping, size_t offset, size_t length);
+
+/*
+ * Ends the use of `bytes` while views of it (`__bytes_view`) are kept: its pages leave the resident set now, and it is empty, so a
+ * read of it is out of bounds. It still holds the mapping, which the views keep through it and the collector unmaps after them.
+ */
+HL_PRIM void HL_NAME(__store_close)(hx_bytes *bytes) {
+	store_mapping *mapping = store_mapping_of(bytes);
+	if (mapping == NULL) return;
+	bytes->length = 0;
+	bytes->data = NULL;
+	store_evict_pages(mapping, 0, mapping->size);
+}
+DEFINE_PRIM(_VOID,__store_close,_ABSTRACT(hx_bytes));
+
 /* Deterministically unmaps a raw `store_mapping` handle (safe no-op if already unmapped). */
 HL_PRIM void HL_NAME(__store_unmap_raw)(store_mapping *mapping) {
 	if (mapping == NULL) return;

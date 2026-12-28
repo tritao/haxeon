@@ -10,6 +10,7 @@ import compiler.core.Diagnostic;
 class NoGcIslandsMain {
 	static final PRELUDE = [
 		"import std.bytes.Bytes;",
+		"import std.bytes.BytesView;",
 		"import std.memory.Arena;",
 		"import std.fs.MappedFile;",
 		"import std.async.Future;",
@@ -44,9 +45,13 @@ class NoGcIslandsMain {
 		"@:noGc function sets(box:Box):Int { box.value += 2; return box.value; }",
 		"@:noGc function wide(value:Int64):Int64 return (value << 3) + 1;",
 		"@:noGc function bytes(data:Bytes):Float { data.setInt32(0, 7); data.fill(8, 8, 0); return data.getDouble(8) + data.get(0); }",
-		"@:noGc function mapped(view:MappedView):Int { var total = 0; for (at in 0...view.length) total += view.get(at); return total; }",
-		"@:noGc function scratch(arena:Arena, count:Int):Float { var mark = arena.save(); var items = arena.take<Vec>(count);"
+		"@:noGc function viewed(view:BytesView):Int { var total = 0; for (at in 0...view.length) total += view.get(at);"
+			+ " return total + view.slice(1, 2).getInt16(0) + (view.isEmpty() ? 1 : 0); }",
+		"@:noGc function part(data:Bytes):Float return BytesView.of(data, 0, 8).getFloat64(0);",
+		"@:noGc function scratch(arena:Arena, count:Int):Float { var mark = arena.save(); var items = arena.alloc<Vec>(count);"
 			+ " items.set(0, Vec(1.0, 2.0)); var first = items.get(0); arena.restore(mark); return first.x; }",
+		"@:noGc function ends(arena:Arena):Int { var bytes = arena.allocBytes(8), total = bytes.asView().getInt32(4);"
+			+ " arena.reset(); total += arena.alloc<Int>(4).length; arena.trim(); arena.dispose(); return total; }",
 		"@:noGc function defers(box:Box):Int { defer box.value = 0; return box.value; }",
 		"class Lock implements Disposable { public function new() {} @:noGc public function dispose():Void {} }\n"
 			+ "@:noGc function locked(lock:Lock):Int { scoped var held = lock; return 1; }",
@@ -98,8 +103,8 @@ class NoGcIslandsMain {
 		reject(compiler, "@:noGc function f(box:Box):Int return box.size();", 'calls "Box.size", which is not @:noGc');
 		reject(compiler, "@:noGc function f(sized:Sized):Int return sized.size();",
 			'calls "Sized.size", which is not @:noGc');
-		reject(compiler, "@:noGc function f(arena:Arena):Int return arena.allocInts(4).length;",
-			'calls "std.memory.Arena.allocInts", which is not @:noGc');
+		reject(compiler, "@:noGc function f():Int return Arena(64).usedBytes();",
+			"creates a std.memory.Arena, an object");
 		reject(compiler, "@:noGc function f(data:Bytes):Bytes return data.sub(0, 1);", "which is not @:noGc");
 		reject(compiler, "@:noGc function f(value:Dynamic):Int return value.size;", "converts Dynamic to Int");
 		// Declared by the type, and in a constructor's field initializers.

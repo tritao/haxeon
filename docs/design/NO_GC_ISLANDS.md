@@ -1,7 +1,8 @@
 # No-GC islands (design note)
 
 Status: designed 2026-12-28. Phase 1 has landed: the `@:noGc` mark, its checker (`E1038`,
-`src/compiler/types/analysis/NoGcIslands.hx`), the marked parts of the standard library and `Arena.take*`. Phase 2 (section 7) is a
+`src/compiler/types/analysis/NoGcIslands.hx`), the marked parts of the standard library, and an arena that
+grows without the collector. Phase 2 (section 7) is a
 proposal.
 
 **Problem.** An audio callback, a render or physics tick or a parser's inner loop must not allocate on the collector's heap: one
@@ -20,7 +21,7 @@ standalone or Wasm kernel would be made of (section 7).
 ## 1. The mark
 
 ```haxe
-@:noGc function mix(voices:Array<Voice>, out:ArenaFloats):Void { ... }
+@:noGc function mix(voices:Array<Voice>, out:ArenaSlice<Float>):Void { ... }
 @:noGc final class LowPass implements Filter { ... }   // all of its methods and its constructor
 @:noGc extern function fast_sin(x:Float):Float;        // a promise about C code, which nothing checks
 ```
@@ -72,19 +73,29 @@ It allocates its message, but the island has ended by then. An index out of boun
 leave the island and allocate the exception. An island that runs to its end allocates nothing.
 
 **Library marks.** `Math` but `random`; the arithmetic methods of `Int`, `Float` and `Int64`; `Bytes` reads, writes, `fill`, `blit` and
-`compare`; `MappedView` reads and `copyTo`; the arena's views but `toBytes`; and `Arena.save`, `restore`, `reset`, `usedBytes`,
-`capacityBytes` and `isDisposed`. `MappedView.slice` is not marked: its count is a `Null<Int>`.
+`compare`; `BytesView` but `getString` and `toBytes`; `ArenaSlice`; and `Arena`, all but its constructor. `bytes.view()` and
+`MappedFile.view()` are not marked, as their count is a `Null<Int>`: `BytesView.of(bytes, offset, length)` is.
 
-**Arenas.** `Arena.alloc*` is not marked, because it adds a chunk when none has room, and that allocates on the collector's heap at every
-size:
+**Defaults.** A method call passes an argument that has a default as `Null<T>`, since the method that runs fills it in
+(`DefaultArguments`). An island can so not call a method with a default of a value type, even to give the argument. That is why
+`allocBytes(n)` and `allocAligned(n, align)` are two methods.
 
-| Chunk | Its memory | On the collector's heap |
-|---|---|---|
-| 64 KiB or more, native | the system's | the `Bytes` that wraps it, the object that releases it, the growth of the arena's lists |
-| under 64 KiB, and every chunk on Wasm | the collector's | the memory too |
+**Arenas.** The same `alloc<T>`, `allocBytes` and `allocAligned` serve an island and any other code, whether or not the arena has to
+grow:
 
-`takeBytes`, `takeInts`, `takeFloats` and `take<T>` are `alloc*` without that: they use the chunks the arena holds, of whatever size, and throw
-when none has room. `hasRoom` asks first. The caller makes the arena large enough, outside the island.
+| | On the collector's heap |
+|---|---|
+| `Arena(capacity)` | the arena, and all the objects its chunks will ever be read through: 16 for the default capacity |
+| An allocation, `save`, `restore`, `reset` | nothing |
+| Growing by a chunk, `trim`, `dispose` | nothing: memory of 64 KiB or more is the system's (`mmap`, `VirtualAlloc`), less is `malloc`'s |
+
+- **Why the objects come first.** A view reads through a `Bytes` object, which the collector must know: it keeps the arena's memory while a
+  view is left. The arena makes them empty when it is made, and growing points one at a new chunk. Their number is bounded because
+  each chunk is at least twice the last, and an arena holds less than 2 GiB: 32 at most.
+- **A system call is not an allocation**, but it takes time. An island with a deadline is given an arena as large as it needs.
+- **A collection is possible.** An arena dropped without `dispose` keeps its memory until the collector finds it. So the chunk that
+  takes all arenas past 256 MiB runs a collection first.
+- **On Wasm** there is no memory but the collector's, and a chunk is that. The mark holds for the rules there, not for the count.
 
 ## 4. What the check does not prove
 

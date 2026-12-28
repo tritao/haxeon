@@ -188,7 +188,7 @@ function bounds():Int {
 /** Slices of an arena: aligned placement, reads, writes, sub-slices, clearing and bounds. */
 function slices():Int {
 	var arena = new Arena(4096);
-	arena.allocBytes(3, 1);
+	arena.allocAligned(3, 1);
 	var mixed = arena.alloc<Mixed>(2);
 	// 3 bytes, padding to 8, two 64-byte values.
 	if (mixed.length != 2 || arena.usedBytes() != 8 + 128)

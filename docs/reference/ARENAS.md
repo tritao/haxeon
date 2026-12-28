@@ -1,8 +1,8 @@
 # Arenas
 
 `std.memory.Arena` hands out scratch memory by moving a position: bytes, 32-bit integers, 64-bit floats and flat
-structs, given back all at once rather than one by one. Growing the arena allocates chunks. Once it has enough
-space, a loop can reuse those chunks with `reset()` without allocating a new object per view.
+structs, given back all at once rather than one by one. An allocation makes no object, and on native targets growing the
+arena takes nothing from the collector either. A loop reuses the arena's chunks with `reset()`.
 The arena is the same on HashLink, C, wasm32 and Wasm GC.
 
 ```haxe
@@ -11,7 +11,7 @@ import std.memory.Arena;
 function smooth(arena:Arena, samples:Array<Float>):Float {
 	var mark = arena.save();
 	defer arena.restore(mark);
-	var window = arena.allocFloats(samples.length);
+	var window = arena.alloc<Float>(samples.length);
 	for (index in 0...samples.length)
 		window.set(index, samples[index] * 0.5);
 	var sum = 0.0;
@@ -26,25 +26,31 @@ function smooth(arena:Arena, samples:Array<Float>):Float {
 | Method | Answers |
 | --- | --- |
 | `new Arena(initialCapacity)` | an arena whose first chunk has `initialCapacity` bytes (64 KiB unless given) |
-| `allocBytes(byteLength, align)` | an `ArenaBytes` of `byteLength` bytes, starting a multiple of `align` bytes into its chunk (a power of two up to 4096, 8 unless given) |
-| `allocInts(count)` | an `ArenaInts` of `count` 32-bit integers |
-| `allocFloats(count)` | an `ArenaFloats` of `count` 64-bit floats |
-| `alloc<T>(count)` | an `ArenaSlice<T>` of `count` values of the flat type `T`, each `Bytes.sizeOf<T>()` bytes, aligned to `Bytes.alignOf<T>()` |
+| `alloc<T>(count)` | an `ArenaSlice<T>` of `count` values of the flat type `T`, a number or a struct, each `Bytes.sizeOf<T>()` bytes, aligned to `Bytes.alignOf<T>()` |
+| `allocBytes(byteLength)` | an `ArenaSlice<UInt8>` of `byteLength` bytes, starting a multiple of 8 bytes into its chunk |
+| `allocAligned(byteLength, align)` | the same, starting at a multiple of `align`, a power of two up to 4096 |
 | `usedBytes()`, `capacityBytes()` | the bytes allocated (with alignment padding) and the bytes the chunks hold |
 
-The views are struct values: a chunk, an offset and a length. Copying a view copies those fields, not the bytes. They are
-[borrowed views](#what-a-view-may-not-do), which stay in locals, arguments and results. `ArenaBytes` reads and
-writes as `Bytes` do (`get`, `set`, `getInt32`, `setInt32`, `getDouble`, `setDouble`, `fill`, `blit`, `view` for part of
-it, `toBytes` for a copy); `ArenaInts` and `ArenaFloats` read and write by index as an array does (`get`, `set`, `fill`,
-`length`). A position or index outside a view throws, even where its chunk goes on.
+`ArenaSlice<T>` is the one view an arena gives. It is a struct value: a chunk, an offset and a length. Copying a slice copies those
+fields, not the values. It is a [borrowed view](#what-a-view-may-not-do), which stays in locals, arguments and results.
 
-Memory comes from chunks of `Bytes`, which hold no pointers, so the collector never scans them. Each new chunk is twice
-the last, up to 4 MiB, and an allocation larger than the next chunk gets one of its own size. A chunk's memory is zero
-when it is made; memory used again keeps what was written there last, or is zero after a `reset`.
+| On an `ArenaSlice<T>` | Does |
+| --- | --- |
+| `length`, `isEmpty()`, `get(index)`, `set(index, value)` | reads and writes as an array does; an index outside the slice throws, even where its chunk goes on |
+| `fill(value)`, `clear()` | sets every value, or every byte to zero |
+| `slice(start, length)` | part of it, over the same memory |
+| `asView()` | its bytes as a [`BytesView`](BYTES.md), to read other numbers from them (`getInt32(position)`), or to copy them (`toBytes()`) |
+| `setStruct(position, value)` | writes a number or a flat struct at a byte position, whatever `T` is; the value's type says how many bytes |
+| `setBytes(position, view)` | copies a `BytesView`'s bytes there |
 
-On native targets a chunk of 64 KiB or more is memory of the system's (`mmap`, `VirtualAlloc`), outside the collector's
-heap, and goes back to the system as soon as the arena gives it up, without a collection. Arenas dropped without
-`dispose` keep theirs until a collection; once such chunks pass 256 MiB, the next one brings it.
+Memory comes in chunks, which hold no pointers, so the collector never scans them. Each new chunk is twice the last, or as large as
+an allocation that needs more. An arena holds less than 2 GiB. A chunk's memory is zero when it is made; memory used again keeps
+what was written there last, or is zero after a `reset`.
+
+On native targets a chunk of 64 KiB or more is memory of the system's (`mmap`, `VirtualAlloc`), which takes up room only once it is
+written, and a smaller one is `malloc`'s. Either goes back as soon as the arena gives it up, without a collection. Arenas
+dropped without `dispose` keep theirs until a collection; once all arenas hold 256 MiB, the next chunk brings it. On Wasm a chunk is the
+collector's memory.
 
 ## Flat structs
 
@@ -76,7 +82,6 @@ var first = particles.get(0); // a copy, made of the bytes
 | `Bytes.sizeOf<T>()`, `Bytes.alignOf<T>()` | the layout's size (padding included, a multiple of the alignment) and alignment, constants of the program |
 | `bytes.getStruct<T>(pos)` | the value whose fields are the bytes at `pos` plus each field's offset, little-endian, nested structs in place |
 | `bytes.setStruct<T>(pos, value)` | writes each field of `value` there; padding keeps what it held |
-| `ArenaSlice<T>` | `length`, `get(index)`, `set(index, value)`, `slice(start, length)` for part of it, `clear()` to zero it |
 
 `getStruct` and `setStruct` check the value's whole range once, before any field, so one partly outside the bytes throws
 and writes nothing. A value read is a copy: changing it changes nothing in the bytes. `T` may be a type parameter: each
@@ -91,8 +96,8 @@ field; `alloc`'s `T:Portable` bound reports it at the allocation. A struct with 
 | --- | --- |
 | `save()`, `restore(mark)` | everything allocated after the mark; marks nest, and restoring an outer one ends the inner |
 | `reset()` | everything, keeping every chunk for the next allocations; the memory large chunks after the first held goes back to the system, and they are filled afresh |
-| `trim()` | everything, and every chunk but the first, large ones to the system at once |
-| `dispose()` | every chunk, large ones to the system at once; the arena may not be used again, but disposing of it twice does nothing |
+| `trim()` | everything, and every chunk but the first, to the system at once |
+| `dispose()` | every chunk, to the system at once; the arena may not be used again, but disposing of it twice does nothing |
 
 `restore` throws for a mark of another arena, one saved before the last `reset` or `trim`, or one in a scope an earlier
 `restore` already ended. An arena is `Disposable`, so `scoped var arena = new Arena()` disposes of it at the end of the
@@ -100,14 +105,14 @@ scope. Using a disposed arena throws.
 
 ## In a `@:noGc` function
 
-`alloc*` adds a chunk when none has room, which allocates on the collector's heap whatever the chunk's size, so a
-[`@:noGc`](../design/NO_GC_ISLANDS.md) function cannot call it. `takeBytes`, `takeInts`, `takeFloats` and `take<T>` allocate from the chunks the
-arena holds, and throw when none has room; `hasRoom(byteLength)` asks first. Make the arena as large as the function needs before
-calling it. `save`, `restore` and `reset` are `@:noGc` too; `trim` and `dispose` are not.
+Everything but making an arena is [`@:noGc`](ERRORS.md#e1038-allocation-in-a-nogc-function), so a function that may not allocate on the collector's heap
+uses an arena as any other does. It may grow there too. Growing is a system call, and past 256 MiB in all arenas it may bring a
+collection, so code with a deadline is given an arena as large as it needs. On Wasm, where a chunk is the collector's memory, growing
+allocates.
 
 ## What a view may not do
 
-A view reads memory the arena owns, so its types are `@:borrowedView` and the compiler rejects
+A view reads memory the arena owns, so `ArenaSlice` and `BytesView` are `@:borrowedView` and the compiler rejects
 ([E1037](ERRORS.md#e1037-borrowed-view-escapes)) what would read one after that memory ended:
 
 - keeping it: in a field, a global, an array, map or structure, an enum case, `Dynamic`, or a closure that is not only borrowed;
@@ -116,19 +121,19 @@ A view reads memory the arena owns, so its types are `@:borrowedView` and the co
 - reading it after an `await` that it was made before.
 
 ```haxe
-var kept = arena.allocInts(4);
+var kept = arena.alloc<Int>(4);
 arena.reset();
 kept.get(0);                // E1037: used after "arena.reset()"
-kept = arena.allocInts(4);  // a new view, which may be read
+kept = arena.alloc<Int>(4);  // a new view, which may be read
 ```
 
-To keep what a view reads, copy it (`toBytes()`, or the values into an array). To keep a place in the arena, keep the arena
+To keep what a view reads, copy it (`asView().toBytes()`, or the values into an array). To keep a place in the arena, keep the arena
 and the numbers it takes to make the view again.
 
 The compiler does not see an end inside another function (`finish(arena)`), nor which views a `restore` ends. After one of those, a
-view reads and writes what was allocated over it since; after a `trim` or `dispose` that gave its chunk back, it reads what it held
-(a small chunk stays until the view goes) or throws (a large one is gone). It never reaches memory outside its own chunk. An
-arena belongs to one thread.
+view reads and writes what was allocated over it since; after a `trim` or `dispose` that gave its chunk back, it throws, until the
+arena has grown again and the view reads what is there then. On Wasm it reads what the chunk held. It never reaches memory
+outside the arena's chunks. An arena belongs to one thread.
 
 A `reset` that gives overflow back costs a system call per chunk, and each page is made afresh when it is next written.
 In a loop, start the arena with the capacity a round needs: the first chunk stays as it is.

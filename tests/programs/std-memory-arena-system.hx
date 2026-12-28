@@ -37,7 +37,7 @@ function restart(arena:Arena):Void
 	arena.reset();
 
 /** Allocates 128 MiB in 1 MiB pieces and writes every page of it. */
-function fill(arena:Arena):ArenaBytes {
+function fill(arena:Arena):ArenaSlice<UInt8> {
 	var last = arena.allocBytes(1 << 20);
 	last.fill(1);
 	for (_ in 1...128) {
@@ -45,6 +45,34 @@ function fill(arena:Arena):ArenaBytes {
 		last.fill(1);
 	}
 	return last;
+}
+
+/** A slice of an arena nothing else holds, in its first chunk or one it grew by. */
+function orphan(capacity:Int, count:Int):ArenaSlice<Int> {
+	var made = Arena(capacity).alloc<Int>(count);
+	for (index in 0...count)
+		made.set(index, index * 3);
+	return made;
+}
+
+/** Whether a view keeps the memory of a dropped arena, small and large, over collections and other arenas' chunks. */
+function keepsDropped():Bool {
+	var small = orphan(64, 16), grown = orphan(64, 5000), large = orphan(1 << 17, 30000).asView();
+	for (_ in 0...20) {
+		for (_ in 0...50)
+			orphan(64, 16).set(0, -1);
+		Collector.collectFully();
+	}
+	for (index in 0...16)
+		if (small.get(index) != index * 3)
+			return false;
+	for (index in 0...5000)
+		if (grown.get(index) != index * 3)
+			return false;
+	for (index in 0...30000)
+		if (large.getInt32(index << 2) != index * 3)
+			return false;
+	return true;
 }
 
 /** Large chunks: zero when made, reused after a reset, gone at once when given back, and never the collector's. */
@@ -89,7 +117,7 @@ function main():Int {
 		return 7;
 	// Fresh memory is zero, whatever a chunk of this size held before.
 	var fresh = new Arena(1 << 20);
-	var ints = fresh.allocInts(1 << 18);
+	var ints = fresh.alloc<Int>(1 << 18);
 	for (index in 0...ints.length)
 		if (ints.get(index) != 0)
 			return 8;
@@ -101,5 +129,5 @@ function main():Int {
 	}
 	if (measured && resident() - base > 400)
 		return 9;
-	return 42;
+	return keepsDropped() ? 42 : 10;
 }

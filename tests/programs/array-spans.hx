@@ -28,14 +28,6 @@ class Bird extends Animal {
 		super(2);
 }
 
-class Holder {
-	public var span:Span<Float>;
-	public var maybe:Null<ReadonlySpan<Float>> = null;
-
-	public function new(span:Span<Float>)
-		this.span = span;
-}
-
 /** Whether `action` throws the error of an index or range out of bounds. */
 function outOfBounds(action:() -> Void):Bool {
 	try {
@@ -308,20 +300,18 @@ function testReadonly():Int {
 	final none:ReadonlySpan<Float> = ReadonlySpan.empty();
 	if (!none.isEmpty() || none.length != 0 || sum(none) != 0 || none.toArray().length != 0)
 		return 3;
-	// In fields, options and arrays.
-	final holder = new Holder(span);
-	holder.span = holder.span.slice(1);
-	holder.span[0] = 8.0;
-	holder.maybe = holder.span;
-	final maybe = holder.maybe;
-	if (values[2] != 8.0 || maybe == null || maybe[0] != 8.0)
-		return 4;
-	final spans = [Span.of(values, 0, 1), Span.of(values, 1)];
-	return spans[1].length == 2 && spans[0][0] == 1.0 ? 0 : 5;
+	// In a local assigned again, and a nullable one.
+	var part = span;
+	part = part.slice(1);
+	part[0] = 8.0;
+	var maybe:Null<ReadonlySpan<Float>> = null;
+	if (values.length == 3)
+		maybe = part;
+	return values[2] == 8.0 && maybe != null && maybe[0] == 8.0 ? 0 : 4;
 }
 
 function testLoops():Int {
-	final span = Span.of([1, 2, 3, 4, 5, 6], 1, 4);
+	final values = [1, 2, 3, 4, 5, 6], span = Span.of(values, 1, 4);
 	if ([for (value in span) value * 2].join(",") != "4,6,8,10"
 		|| [for (value in span) if (value % 2 == 0) value].length != 2)
 		return 1;
@@ -355,7 +345,7 @@ function testLoops():Int {
 	var made = 0;
 	function make():Span<Int> {
 		made++;
-		return span;
+		return Span.of(values, 1, 4);
 	}
 	for (_ in make()) {}
 	return made == 1 ? 0 : 6;

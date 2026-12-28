@@ -114,6 +114,9 @@ class StdlibNames {
 	public static inline final BYTES_SET_UINT16 = "std.bytes.BytesAccess.setUInt16";
 	public static inline final BYTES_GET_INT64 = "std.bytes.BytesAccess.getInt64";
 	public static inline final BYTES_SET_INT64 = "std.bytes.BytesAccess.setInt64";
+	public static inline final BYTES_VIEW = "std.bytes.BytesAccess.view";
+	/** The borrowed view of bytes that `bytes.view()` gives. */
+	public static inline final BYTES_VIEW_TYPE = "std.bytes.BytesView";
 	public static inline final BYTES_TO_HEX = "std.bytes.BytesHex.toHex";
 	public static inline final ENCODING = "std.bytes.Encoding";
 	public static inline final JSON = "haxe.Json";

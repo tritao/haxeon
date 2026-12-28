@@ -5,6 +5,8 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmModule;
 import portable.Arena;
 
+using portable.Arena;
+
 /**
  * Shares one local slot among locals of one type whose values are never live at the same time, as binaryen's
  * coalesce-locals does. Lowering gives every value its own local, so a function has as many locals as values that

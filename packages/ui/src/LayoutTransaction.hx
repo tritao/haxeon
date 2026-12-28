@@ -12,8 +12,8 @@ import nativekit.ffi.NativeKitUI.NkuiLayoutClipFlags;
 import nativekit.ffi.NativeKitUI.NkuiLayoutNodeFlags;
 import nativekit.ffi.NativeKitUI.UiLayoutSceneKind;
 import nativekit.ffi.NativeKitUI.UiLayoutTextRunKind;
+import runtime.memory.NativeSpan;
 import runtime.memory.RawPtr;
-import runtime.memory.Span;
 
 /** `nkui_layout_scene_header`: the start of a layout session's scene store. */
 internal struct LayoutSceneHeader {
@@ -151,11 +151,11 @@ internal struct LayoutTextPaintRun {
  */
 internal class LayoutSceneStore {
 	public private(set) var header:RawPtr<LayoutSceneHeader>;
-	public private(set) var nodes:Span<LayoutSceneNode>;
-	public private(set) var words:Span<Int>;
-	public private(set) var text:Span<UInt8>;
+	public private(set) var nodes:NativeSpan<LayoutSceneNode>;
+	public private(set) var words:NativeSpan<Int>;
+	public private(set) var text:NativeSpan<UInt8>;
 	/** The records' run tables (`nkui_layout_text_shaping_style`, `nkui_layout_text_run`, `nkui_layout_text_paint_run`). */
-	public private(set) var runs:Span<Int>;
+	public private(set) var runs:NativeSpan<Int>;
 
 	public function new(final session:nkui_layout_session) {
 		// The records are written field by field from these declarations, so they must be the C ones.
@@ -172,10 +172,10 @@ internal class LayoutSceneStore {
 			throw Exception("The scene store's records do not match nativekit_ui_layout.h");
 		}
 		header = RawPtr.nullPtr();
-		nodes = Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
-		words = Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
-		text = Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
-		runs = Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
+		nodes = NativeSpan<LayoutSceneNode>(RawPtr.nullPtr(), 0);
+		words = NativeSpan<Int>(RawPtr.nullPtr(), 0);
+		text = NativeSpan<UInt8>(RawPtr.nullPtr(), 0);
+		runs = NativeSpan<Int>(RawPtr.nullPtr(), 0);
 		locate();
 	}
 
@@ -189,8 +189,8 @@ internal class LayoutSceneStore {
 	 * tables, keeping its contents.
 	 */
 	public function reserve(nodes:Int, words:Int, textBytes:Int, runWords:Int):Void {
-		if (nodes <= this.nodes.length && words <= this.words.length && textBytes <= text.length
-			&& runWords <= runs.length) {
+		if (nodes <= this.nodes.length() && words <= this.words.length() && textBytes <= text.length()
+			&& runWords <= runs.length()) {
 			return;
 		}
 		UiResult.check(NativeKitUI.nkui_layout_session_reserve_scene(session, nodes, words, textBytes, runWords),
@@ -212,11 +212,11 @@ internal class LayoutSceneStore {
 			|| !inside(at.runsOffset, at.runCapacity, 4, bytes)) {
 			throw Exception("The layout session's scene store is not one this framework writes");
 		}
-		// Native memory: nothing the collector owns keeps it alive, so the spans have no owner.
-		nodes = Span(base.byteOffset(at.nodesOffset).castTo(), at.nodeCapacity, RawPtr.nullPtr());
-		words = Span(base.byteOffset(at.wordsOffset).castTo(), at.wordCapacity, RawPtr.nullPtr());
-		text = Span(base.byteOffset(at.textOffset).castTo(), at.textCapacity, RawPtr.nullPtr());
-		runs = Span(base.byteOffset(at.runsOffset).castTo(), at.runCapacity, RawPtr.nullPtr());
+		// The session owns the memory, and lets go of this store when it frees it, so the spans have no owner to ask.
+		nodes = NativeSpan<LayoutSceneNode>(base.byteOffset(at.nodesOffset).castTo(), at.nodeCapacity);
+		words = NativeSpan<Int>(base.byteOffset(at.wordsOffset).castTo(), at.wordCapacity);
+		text = NativeSpan<UInt8>(base.byteOffset(at.textOffset).castTo(), at.textCapacity);
+		runs = NativeSpan<Int>(base.byteOffset(at.runsOffset).castTo(), at.runCapacity);
 	}
 
 	static function inside(offset:Int, count:Int, size:Int, bytes:Int):Bool
@@ -355,7 +355,7 @@ internal class LayoutTransaction {
 			childWords = rootChanged ? 3 : 0;
 			for (parent in changedParents) childWords += 2 + parent.children.length;
 			store.reserve(nodeCount, removedIds.length + childWords, textUsed, runsUsed);
-			var words = store.words, cursor = 0;
+			var words = store.words.asSpan(), cursor = 0;
 			for (id in removedIds) words.set(cursor++, id);
 			if (rootChanged) {
 				words.set(cursor++, 0);
@@ -779,7 +779,7 @@ internal class LayoutTransaction {
 			* LayoutSceneStore.ShapingRunWords
 			+ paintRuns * LayoutSceneStore.PaintRunWords;
 		into.reserve(nodeCount, 0, textUsed + length, runsUsed + runWords);
-		if (length > 0 && value.writeUtf8(into.text, textUsed) != length)
+		if (length > 0 && value.writeUtf8(into.text.asSpan(), textUsed) != length)
 			throw Exception("Layout text does not match its UTF-8 length");
 		var record = into.nodes.at(index);
 		writeRecord(record, node, parent, textUsed, length, layout);

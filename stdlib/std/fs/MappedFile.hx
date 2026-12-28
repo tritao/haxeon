@@ -1,6 +1,7 @@
 package std.fs;
 
 import std.bytes.Bytes;
+import std.bytes.BytesView;
 import std.fs.FileNatives;
 import std.io.IoError;
 
@@ -10,6 +11,9 @@ internal extern function nativeMap(path:String):Null<Bytes>;
 
 @:hlNative("haxeon_runtime", "__store_unmap")
 internal extern function nativeUnmap(bytes:Bytes):Void;
+
+@:hlNative("haxeon_runtime", "__store_close")
+internal extern function nativeClose(bytes:Bytes):Void;
 
 @:hlNative("haxeon_runtime", "__store_evict")
 internal extern function nativeEvict(bytes:Bytes, offset:Int, length:Int):Void;
@@ -23,7 +27,7 @@ internal extern function nativeAdvise(bytes:Bytes, access:Int):Void;
  * it is first touched, and the system may drop it again when memory is short. For a large file read in parts or by several
  * processes; `Files.read` is simpler for a small one.
  *
- * `view()` gives a `MappedView`, which reads the mapping and cannot be stored, so `dispose` unmaps the file at once.
+ * `view()` gives a `BytesView`, which reads the mapping and cannot be stored, so `dispose` unmaps the file at once.
  * `bytes()` gives `Bytes`, for what takes them, which may be kept: after it, `dispose` gives the pages back, and the file is
  * unmapped once the collector finds that nothing holds those bytes.
  *
@@ -31,7 +35,7 @@ internal extern function nativeAdvise(bytes:Bytes, access:Int):Void;
  * stops it too when a page past the new end is read, so map files that are replaced (`Files.writeAtomic`), not rewritten in
  * place. A file must be smaller than 2 GiB. On Wasm the file is read into memory instead, with the same results.
  *
- * It belongs to one thread. Using it, or a view of it, after `dispose` throws.
+ * It belongs to one thread. Using it after `dispose` throws, as does reading a view of it, though on Wasm the view reads on.
  */
 class MappedFile implements Disposable {
 	/** The mapping, or null once disposed. */
@@ -69,12 +73,11 @@ class MappedFile implements Disposable {
 	}
 
 	/** The whole file, or `count` bytes of it from `offset`, to read in place. A range outside the file throws. */
-	public function view(offset:Int = 0, ?count:Int):MappedView {
-		live();
-		var size = count ?? length - offset;
+	public function view(offset:Int = 0, ?count:Int):BytesView {
+		var held = live(), size = count ?? length - offset;
 		if (offset < 0 || size < 0 || offset > length - size)
 			outsideFile();
-		return MappedView(this, offset, size);
+		return BytesView(held, offset, size);
 	}
 
 	/**
@@ -82,8 +85,14 @@ class MappedFile implements Disposable {
 	 * the collector to unmap the file.
 	 */
 	public function bytes():Bytes {
+		var held = live();
 		shared = true;
-		return live();
+		#if wasm
+		return held;
+		#else
+		// `Bytes` of their own, which hold the mapping through `mapped`: `dispose` empties that one, for the views that read it.
+		return Bytes.view(held, 0, length);
+		#end
 	}
 
 	/** Says that the file will be read from start to end, so the system reads further ahead. */
@@ -122,7 +131,7 @@ class MappedFile implements Disposable {
 		if (held == null)
 			return;
 		if (shared)
-			nativeEvict(held, 0, length);
+			nativeClose(held);
 		else
 			nativeUnmap(held);
 		#end
@@ -144,82 +153,9 @@ class MappedFile implements Disposable {
 	}
 }
 
-/**
- * `length` bytes of a `MappedFile`, read in place as `Bytes` are: positions count from the view's start, numbers are
- * little-endian, and a position or range outside the view throws, as does any read once the file is disposed. Making or
- * slicing one copies nothing. A borrowed view: it stays in locals, arguments and results, and cannot be stored, converted to
- * `Dynamic` or returned past a `scoped` file.
- */
-@:borrowedView
-struct MappedView {
-	/** The file it reads. */
-	final file:MappedFile;
-
-	/** Where in the file it starts. */
-	final offset:Int;
-
-	/** The number of bytes. */
-	public final length:Int;
-
-	@:noGc internal function new(file:MappedFile, offset:Int, length:Int) {
-		this.file = file;
-		this.offset = offset;
-		this.length = length;
-	}
-
-	/** The byte at `position`. */
-	@:noGc public inline function get(position:Int):Int
-		return file.live().get(at(position, 1));
-
-	/** The unsigned 16-bit integer at `position`. */
-	@:noGc public inline function getUInt16(position:Int):Int
-		return file.live().getUInt16(at(position, 2));
-
-	/** The 32-bit integer at `position`. */
-	@:noGc public inline function getInt32(position:Int):Int
-		return file.live().getInt32(at(position, 4));
-
-	/** The 64-bit integer at `position`. */
-	@:noGc public inline function getInt64(position:Int):Int64
-		return file.live().getInt64(at(position, 8));
-
-	/** The 32-bit float at `position`. */
-	@:noGc public inline function getFloat(position:Int):Float
-		return file.live().getFloat(at(position, 4));
-
-	/** The 64-bit float at `position`. */
-	@:noGc public inline function getDouble(position:Int):Float
-		return file.live().getDouble(at(position, 8));
-
-	/** The text the `count` bytes from `position` are in UTF-8. */
-	public inline function getString(position:Int, count:Int):String
-		return file.live().getString(at(position, count), count);
-
-	/** The `count` bytes from `position`, to the end by default, as a view of the same file. */
-	public inline function slice(position:Int, ?count:Int):MappedView {
-		var size = count ?? length - position;
-		return MappedView(file, at(position, size), size);
-	}
-
-	/** Copies `count` bytes from `position` to `targetPosition` of `target`. */
-	@:noGc public inline function copyTo(position:Int, target:Bytes, targetPosition:Int, count:Int):Void
-		target.blit(targetPosition, file.live(), at(position, count), count);
-
-	/** A copy of the bytes, which outlives the file. */
-	public inline function toBytes():Bytes
-		return file.live().sub(offset, length);
-
-	/** Where in the file `count` bytes from `position` of the view start; throws when they are not all inside it. */
-	@:noGc inline function at(position:Int, count:Int):Int {
-		if (position < 0 || count < 0 || position > length - count)
-			outsideFile();
-		return offset + position;
-	}
-}
-
-/** What a mapped file throws for a position or range outside it or its view, a misuse. */
+/** What a mapped file throws for a range outside it, a misuse. */
 @:noReturn @:noGc internal function outsideFile():Void
-	throw Exception("the position or range is outside the mapped file or its view");
+	throw Exception("the range is outside the mapped file");
 
 /** What a mapped file throws when it is used after `dispose`, a misuse. */
 @:noReturn @:noGc internal function disposedFile():Void

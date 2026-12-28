@@ -1,0 +1,107 @@
+package std.bytes;
+
+import std.bytes.BytesBounds.outsideBounds;
+
+/**
+ * `length` bytes of memory another value owns, read where they lie: part of `Bytes` (`bytes.view()`), a mapped file
+ * (`MappedFile.view()`) or an arena's allocation (`ArenaSlice.asView()`). Positions count from the view's start, numbers are
+ * little-endian, and a position or range outside the view throws. Making, slicing and passing one copies no byte and makes no
+ * object.
+ *
+ * A borrowed view (`@:borrowedView`): it stays in locals, arguments and results, and cannot be stored, converted to `Dynamic`,
+ * or read after its memory ended where the compiler sees that (E1037). Where it does not, a read of a disposed file or of
+ * an arena's memory given back throws; on Wasm, where that memory is the collector's, it reads what was there. `toBytes()`
+ * makes a copy to keep.
+ */
+@:borrowedView
+struct BytesView {
+	/** What the bytes are read through. Whoever ends their memory leaves it empty, so its own bounds check fails after that. */
+	final bytes:Bytes;
+
+	/** Where in `bytes` the view starts. */
+	final offset:Int;
+
+	/** The number of bytes. */
+	public final length:Int;
+
+	@:noGc internal function new(bytes:Bytes, offset:Int, length:Int) {
+		this.bytes = bytes;
+		this.offset = offset;
+		this.length = length;
+	}
+
+	/** The `length` bytes of `bytes` from `offset`; a range outside them throws. */
+	@:noGc public static inline function of(bytes:Bytes, offset:Int, length:Int):BytesView {
+		if (offset < 0 || length < 0 || length > bytes.length - offset)
+			outsideBounds();
+		return BytesView(bytes, offset, length);
+	}
+
+	#if !wasm
+	/** The memory of an array of flat structs, as `Bytes.viewStructs` gives it, to read in place. */
+	@:only(hl)
+	public static function viewStructs<T:Portable>(values:Array<T>):BytesView {
+		var bytes = Bytes.viewStructs<T>(values);
+		return BytesView(bytes, 0, bytes.length);
+	}
+	#end
+
+	/** Whether there are no bytes. */
+	@:noGc public inline function isEmpty():Bool
+		return length == 0;
+
+	/** The byte at `position`. */
+	@:noGc public inline function get(position:Int):Int
+		return bytes.get(at(position, 1));
+
+	/** The signed 16-bit integer at `position`. */
+	@:noGc public inline function getInt16(position:Int):Int
+		return (bytes.getUInt16(at(position, 2)) << 16) >> 16;
+
+	/** The unsigned 16-bit integer at `position`. */
+	@:noGc public inline function getUInt16(position:Int):Int
+		return bytes.getUInt16(at(position, 2));
+
+	/** The 32-bit integer at `position`. */
+	@:noGc public inline function getInt32(position:Int):Int
+		return bytes.getInt32(at(position, 4));
+
+	/** The 64-bit integer at `position`. */
+	@:noGc public inline function getInt64(position:Int):Int64
+		return bytes.getInt64(at(position, 8));
+
+	/** The 32-bit float at `position`. */
+	@:noGc public inline function getFloat32(position:Int):Float
+		return bytes.getFloat(at(position, 4));
+
+	/** The 64-bit float at `position`. */
+	@:noGc public inline function getFloat64(position:Int):Float
+		return bytes.getDouble(at(position, 8));
+
+	/** The flat value whose layout starts at `position`, as `Bytes.getStruct` reads one. */
+	@:noGc public inline function getStruct<T:Portable>(position:Int):T
+		return bytes.getStruct<T>(at(position, Bytes.sizeOf<T>()));
+
+	/** The text the `count` bytes from `position` are in UTF-8. */
+	public inline function getString(position:Int, count:Int):String
+		return bytes.getString(at(position, count), count);
+
+	/** The `count` bytes from `position`, as a view of the same memory. */
+	@:noGc public inline function slice(position:Int, count:Int):BytesView
+		return BytesView(bytes, at(position, count), count);
+
+	/** Copies `count` bytes from `position` to `targetPosition` of `target`. */
+	@:noGc public inline function copyTo(position:Int, target:Bytes, targetPosition:Int, count:Int):Void
+		target.blit(targetPosition, bytes, at(position, count), count);
+
+	/** A copy of the bytes, which may be kept. */
+	public inline function toBytes():Bytes
+		return bytes.sub(offset, length);
+
+	/** Where in `bytes` the `count` bytes from `position` of the view start; throws when they are not all inside it. */
+	@:noGc inline function at(position:Int, count:Int):Int {
+		if (position < 0 || count < 0 || position > length - count)
+			outsideBounds();
+		return offset + position;
+	}
+}

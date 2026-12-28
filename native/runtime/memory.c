@@ -20,15 +20,26 @@ HL_PRIM void HL_NAME(native_free)( vbyte *pointer ) {
 DEFINE_PRIM(_VOID,native_free,_BYTES);
 
 /*
- * The large chunks of a std.memory.Arena: pages of the system's outside the collector's heap, as Bytes over a finalized object
- * (`owner`, as a mapped file's: store.c) that gives them back once neither the arena nor a view of the chunk is left. The arena gives
- * them back sooner: what they hold (`__arena_discard`), or the pages themselves (`__arena_release`).
+ * The memory of a std.memory.Arena, outside the collector's heap: chunks of 64 KiB or more are pages of the system's, smaller ones are
+ * malloc'd. The arena makes all the Bytes it will ever read them through when it is made (`__arena_header`), empty and owned by this
+ * object, and growing points one at a new chunk (`__arena_fill`): an allocation from an arena takes nothing from the collector.
+ *
+ * Every view of an arena reads through one of those Bytes, which keeps this object alive, so the collector finalizes it, giving back
+ * what `dispose` did not, only once neither the arena nor a view of it is left. A chunk given back sooner (`__arena_release`)
+ * leaves its Bytes empty: a view that outlived it is out of bounds rather than over memory that is gone.
  */
+#define ARENA_PAGES 65536
+/* Each chunk is at least twice the last and all of them less than 2 GiB, but for one that takes what is left (Arena.addChunk). */
+#define ARENA_CHUNKS 32
 typedef struct {
-	void (*finalize)(void *);
 	void *data;
 	size_t size;
-} hx_arena_pages;
+} hx_arena_chunk;
+
+typedef struct {
+	void (*finalize)(void *);
+	hx_arena_chunk chunks[ARENA_CHUNKS];
+} hx_arena;
 
 /*
  * The bytes of every chunk not given back. The collector does not count them, so an arena dropped without `dispose` would keep them
@@ -49,86 +60,109 @@ static volatile int64 arena_limit = ARENA_LEAST_LIMIT;
 #define ARENA_SET_LIMIT(value) __atomic_store_n(&arena_limit, (int64)(value), __ATOMIC_RELAXED)
 #endif
 
-static void hx_arena_unmap( void *value ) {
-	hx_arena_pages *pages = (hx_arena_pages *)value;
-	if( pages->data == NULL ) return;
+static void hx_arena_free( hx_arena_chunk *chunk ) {
+	if( chunk->data == NULL ) return;
+	if( chunk->size < ARENA_PAGES )
+		free(chunk->data);
+	else
 #ifdef HL_WIN
-	VirtualFree(pages->data,0,MEM_RELEASE);
+		VirtualFree(chunk->data,0,MEM_RELEASE);
 #else
-	munmap(pages->data,pages->size);
+		munmap(chunk->data,chunk->size);
 #endif
-	pages->data = NULL;
-	ARENA_ADD(-(int64)pages->size);
+	chunk->data = NULL;
+	ARENA_ADD(-(int64)chunk->size);
 }
 
-static hx_arena_pages *hx_arena_pages_of( hx_bytes *bytes ) {
-	if( bytes == NULL || bytes->owner == NULL ) return NULL;
-	hx_arena_pages *pages = (hx_arena_pages *)bytes->owner;
-	return pages->finalize == hx_arena_unmap && pages->data != NULL ? pages : NULL;
+static void hx_arena_finalize( void *value ) {
+	hx_arena *arena = (hx_arena *)value;
+	for( int index = 0; index < ARENA_CHUNKS; index++ ) hx_arena_free(&arena->chunks[index]);
 }
 
-/* A chunk of `length` zero bytes in pages of its own, or of the collector's when the system has none to give. */
-HL_PRIM hx_bytes *HL_NAME(__arena_chunk)( int length ) {
-	if( length <= 0 ) return hx_bytes_make(length);
+/* The chunk `bytes` reads, or the first free one when it reads none; NULL when it is no Bytes of an arena's, or none is free. */
+static hx_arena_chunk *hx_arena_chunk_of( hx_bytes *bytes ) {
+	hx_arena *arena = bytes == NULL ? NULL : (hx_arena *)bytes->owner;
+	if( arena == NULL || arena->finalize != hx_arena_finalize ) return NULL;
+	for( int index = 0; index < ARENA_CHUNKS; index++ )
+		if( arena->chunks[index].data == (void *)bytes->data ) return &arena->chunks[index];
+	return NULL;
+}
+
+/* An empty Bytes for a chunk of the arena `first` belongs to, or of a new arena when it is null. */
+HL_PRIM hx_bytes *HL_NAME(__arena_header)( hx_bytes *first ) {
+	hx_arena *arena = first == NULL ? NULL : (hx_arena *)first->owner;
+	if( arena == NULL ) {
+		arena = (hx_arena *)hl_gc_alloc_finalizer(sizeof(hx_arena));
+		memset(arena,0,sizeof(hx_arena));
+		arena->finalize = hx_arena_finalize;
+	}
+	hx_bytes *bytes = hx_bytes_wrap(NULL,0);
+	hl_gc_store_ref(&bytes->owner,arena,&hlt_abstract);
+	return bytes;
+}
+DEFINE_PRIM(_ABSTRACT(hx_bytes),__arena_header,_ABSTRACT(hx_bytes));
+
+/* Points the empty `bytes` of an arena at a new chunk of `length` zero bytes; false when the system has none to give. */
+HL_PRIM bool HL_NAME(__arena_fill)( hx_bytes *bytes, int length ) {
+	hx_arena_chunk *chunk = length <= 0 || bytes->data != NULL ? NULL : hx_arena_chunk_of(bytes);
+	if( chunk == NULL ) return false;
 	if( ARENA_ADD(0) + length > ARENA_LIMIT() ) {
 		hl_gc_major();
 		int64 left = (ARENA_ADD(0) + length) * 2;
 		ARENA_SET_LIMIT(left > ARENA_LEAST_LIMIT ? left : ARENA_LEAST_LIMIT);
 	}
-	/* The owner first, holding nothing: were the pages first, an allocation that throws would leave them mapped. */
-	hx_arena_pages *pages = (hx_arena_pages *)hl_gc_alloc_finalizer(sizeof(hx_arena_pages));
-	pages->finalize = hx_arena_unmap;
-	pages->data = NULL;
-	pages->size = (size_t)length;
-	hx_bytes *bytes = hx_bytes_wrap(NULL,0);
+	void *data;
+	if( length < ARENA_PAGES )
+		data = calloc(1,(size_t)length);
+	else {
 #ifdef HL_WIN
-	void *data = VirtualAlloc(NULL,(SIZE_T)length,MEM_RESERVE | MEM_COMMIT,PAGE_READWRITE);
+		data = VirtualAlloc(NULL,(SIZE_T)length,MEM_RESERVE | MEM_COMMIT,PAGE_READWRITE);
 #else
-	void *data = mmap(NULL,(size_t)length,PROT_READ | PROT_WRITE,MAP_PRIVATE | MAP_ANONYMOUS,-1,0);
-	if( data == MAP_FAILED ) data = NULL;
+		data = mmap(NULL,(size_t)length,PROT_READ | PROT_WRITE,MAP_PRIVATE | MAP_ANONYMOUS,-1,0);
+		if( data == MAP_FAILED ) data = NULL;
 #endif
-	if( data == NULL ) return hx_bytes_make(length);
-	pages->data = data;
+	}
+	if( data == NULL ) return false;
+	chunk->data = data;
+	chunk->size = (size_t)length;
 	ARENA_ADD(length);
 	bytes->data = (vbyte *)data;
 	bytes->length = length;
-	hl_gc_store_ref(&bytes->owner,pages,&hlt_abstract);
-	return bytes;
+	return true;
 }
-DEFINE_PRIM(_ABSTRACT(hx_bytes),__arena_chunk,_I32);
+DEFINE_PRIM(_BOOL,__arena_fill,_ABSTRACT(hx_bytes) _I32);
 
-/* Gives back the memory under a chunk that stays the arena's: its bytes read zero again, or on Windows and macOS what they held. */
+/*
+ * Gives back the pages under a large chunk that stays the arena's: its bytes read zero again, or on Windows and macOS what they held.
+ * A small one keeps its memory.
+ */
 HL_PRIM void HL_NAME(__arena_discard)( hx_bytes *bytes ) {
-	hx_arena_pages *pages = hx_arena_pages_of(bytes);
-	if( pages == NULL ) return;
+	hx_arena_chunk *chunk = bytes->length < ARENA_PAGES ? NULL : hx_arena_chunk_of(bytes);
+	if( chunk == NULL ) return;
 #if defined(HL_WIN)
 	/* The pages stay committed, so a view of an ended scope still reads them; unlocking takes them out of the working set now. */
-	VirtualAlloc(pages->data,pages->size,MEM_RESET,PAGE_READWRITE);
-	VirtualUnlock(pages->data,pages->size);
+	VirtualAlloc(chunk->data,chunk->size,MEM_RESET,PAGE_READWRITE);
+	VirtualUnlock(chunk->data,chunk->size);
 #elif defined(__APPLE__)
 	/* There MADV_DONTNEED only moves pages down the queue; MADV_FREE lets the system take them. */
-	madvise(pages->data,pages->size,MADV_FREE);
+	madvise(chunk->data,chunk->size,MADV_FREE);
 #else
-	madvise(pages->data,pages->size,MADV_DONTNEED);
+	madvise(chunk->data,chunk->size,MADV_DONTNEED);
 #endif
 }
 DEFINE_PRIM(_VOID,__arena_discard,_ABSTRACT(hx_bytes));
 
-/*
- * Gives a chunk's pages back to the system. The Bytes is empty first, so a view that outlived the arena is out of bounds rather than
- * over memory that is gone: a view reads through the chunk's Bytes, and the arena hands out nothing else over its memory.
- */
+/* Gives a chunk back to the system, now. Its Bytes, empty from then on, can be filled again. */
 HL_PRIM void HL_NAME(__arena_release)( hx_bytes *bytes ) {
-	hx_arena_pages *pages = hx_arena_pages_of(bytes);
-	if( pages == NULL ) return;
+	hx_arena_chunk *chunk = bytes->data == NULL ? NULL : hx_arena_chunk_of(bytes);
+	if( chunk == NULL ) return;
 	bytes->length = 0;
 	bytes->data = NULL;
-	hl_gc_store_ref(&bytes->owner,NULL,&hlt_abstract);
-	hx_arena_unmap(pages);
+	hx_arena_free(chunk);
 }
 DEFINE_PRIM(_VOID,__arena_release,_ABSTRACT(hx_bytes));
 
-/* The bytes of every arena chunk in pages of its own now. */
+/* The bytes of every arena's chunks now. */
 HL_PRIM double HL_NAME(__arena_mapped_bytes)( void ) {
 	return (double)ARENA_ADD(0);
 }

@@ -22,7 +22,8 @@ function header(length:Int):Bytes {
 | `Bytes.alloc(length)` | `length` zero bytes |
 | `Bytes.ofString(text, encoding)` | the bytes of `text`: UTF-8 by default, or `Utf16`, its UTF-16 code units, little-endian |
 | `Bytes.ofHex(text)` | the bytes two hexadecimal digits each spell, in either case; any other text throws |
-| `Bytes.view(bytes, offset, length)` | a view sharing a range of `bytes`, which copies nothing |
+| `Bytes.view(bytes, offset, length)` | `Bytes` sharing a range of `bytes`, which copies nothing and may be kept |
+| `bytes.view(offset, length)` | a [`BytesView`](#reading-in-place) of a range, the whole by default |
 
 For read-only access to a string's UTF-8 storage, use `text.utf8Bytes()` and read `get(offset)` up to
 `text.byteLength()` (exclusive). Use `Bytes.ofString(text)` when you need a writable copy.
@@ -38,6 +39,35 @@ A read, a write, `sub` or `getString` outside the bytes is a misuse, and throws.
 
 `getStruct<T>(pos)` reads a copy and `setStruct<T>(pos, value)` writes fields without changing the padding.
 Use `Bytes.sizeOf<T>()` for the stride, including padding (see [Flat structs](ARENAS.md#flat-structs)).
+
+## Reading in place
+
+`bytes.view(offset, length)` is a `std.bytes.BytesView`: a range of the bytes, read where they lie. Making, slicing and passing one copies
+no byte and makes no object. It is also what a [mapped file](FILES.md#mapped-files) gives (`file.view()`), and an
+[arena's](ARENAS.md) memory (`slice.asView()`), so a parser that takes a `BytesView` reads all three.
+
+```haxe
+import std.bytes.BytesView;
+
+function checksum(data:BytesView):Int {
+	var sum = 0;
+	for (index in 0...data.length)
+		sum = sum * 31 + data.get(index);
+	return sum;
+}
+
+function body(packet:Bytes):Int
+	return checksum(packet.view(8)); // past the header
+```
+
+- It reads: `length`, `isEmpty()`, `get`, `getInt16`, `getUInt16`, `getInt32`, `getInt64`, `getFloat32`, `getFloat64`, `getStruct<T>` and
+  `getString(position, count)`, with positions from the view's start. `slice(position, count)` is a part of it, `copyTo` copies a range
+  into `Bytes`, and `toBytes()` copies all of it.
+- It is a borrowed view ([error E1037](ERRORS.md#e1037-borrowed-view-escapes)): it stays in locals, arguments and results. To
+  keep bytes, copy them or use the static `Bytes.view(bytes, offset, length)`, which makes `Bytes` that share the memory.
+- All of its methods but `getString` and `toBytes` can be called from a [`@:noGc`](ERRORS.md#e1038-allocation-in-a-nogc-function) function, which makes one with
+  `BytesView.of(bytes, offset, length)`.
+- `BytesView.viewStructs(array)` is the memory of an array of flat structs, on HashLink and native targets.
 
 ## Buffers
 

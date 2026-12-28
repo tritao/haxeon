@@ -10,13 +10,16 @@ import std.RuntimeErrorKind;
  *
  * A span is a value of three words, no object: making, slicing and passing one allocates nothing, whatever `T` is, and
  * copying one copies where it points, never the elements. It keeps its bounds when the array grows; if the array shrinks
- * below them, reaching a removed element throws. It keeps the array alive, so unlike a view of an arena or a mapped file
- * (`@:borrowedView`) it may be stored.
+ * below them, reaching a removed element throws.
+ *
+ * It is a borrowed view (`@:borrowedView`): it stays in locals, arguments and results, and storing one, or reading one after
+ * an `await`, is an error (E1037). Keep the array, and the numbers that say which part of it.
  *
  * It is an abstract of the struct `SpanView`, as `std.memory.ArenaSlice` is of its own, so its methods are made for each
  * `T`: a generic struct's methods share one body, which would box each number or struct they read. `runtime.memory.Span`
  * is another type, over native memory.
  */
+@:borrowedView
 abstract Span<T>(SpanView<T>) {
 	/** The number of elements. */
 	public var length(get, never):Int;
@@ -151,6 +154,7 @@ abstract Span<T>(SpanView<T>) {
 }
 
 /** Where a span's elements lie: `Span` and `ReadonlySpan` are one of these, a struct, so making one makes no object. */
+@:borrowedView
 struct SpanView<T> {
 	/** The array the elements lie in. */
 	internal final array:Array<T>;

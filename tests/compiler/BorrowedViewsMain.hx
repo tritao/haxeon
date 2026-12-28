@@ -11,6 +11,8 @@ class BorrowedViewsMain {
 	static final PRELUDE = [
 		"import std.bytes.Bytes;",
 		"import std.async.Future;",
+		"import std.collections.Span;",
+		"import std.collections.ReadonlySpan;",
 		"class Memory implements Disposable {",
 		"  public final bytes:Bytes = Bytes.alloc(16);",
 		"  public function new() for (index in 0...16) bytes.set(index, index);",
@@ -333,24 +335,38 @@ class BorrowedViewsMain {
 			'is used after "arena.reset()"');
 
 		// The library's views.
-		reject("function mapped(path:String):Null<std.fs.MappedFile.MappedView> {"
+		reject("function mapped(path:String):Null<std.bytes.BytesView> {"
 			+ " scoped var file = std.fs.MappedFile.openRead(path).unwrap(); return file.view(); }", "returned past");
 
-		for (made in ["allocBytes(4)", "allocInts(4)", "allocFloats(4)", "alloc<Int>(4)"]) {
-			var type = ["B" => "ArenaBytes", "I" => "ArenaInts", "F" => "ArenaFloats",
-				"<" => "ArenaSlice<Int>"].get(made.charAt(5));
+		for (made in ["allocBytes(4)", "alloc<Int>(4)", "allocBytes(4).asView()"]) {
+			var type = made == "alloc<Int>(4)" ? "std.memory.Arena.ArenaSlice<Int>"
+				: made == "allocBytes(4)" ? "std.memory.Arena.ArenaSlice<UInt8>" : "std.bytes.BytesView";
 			reject('function ends():Int { var arena = new std.memory.Arena(), view = arena.$made; arena.reset();'
 				+ ' return view.length; }', 'is used after "arena.reset()"');
 			reject('function past():Int { var arena = new std.memory.Arena(); return [arena.$made].length; }',
 				"stored in a container");
 			reject('function boxed(arena:std.memory.Arena):Dynamic return arena.$made;', "converted to Dynamic");
-			reject('class Holder { var kept:std.memory.Arena.$type; public function new() {} }',
+			reject('class Holder { var kept:$type; public function new() {} }',
 				"stored in field");
-			reject('function past():std.memory.Arena.$type { scoped var arena = new std.memory.Arena(); return arena.$made; }',
+			reject('function past():$type { scoped var arena = new std.memory.Arena(); return arena.$made; }',
 				"returned past");
 			reject(ASYNC
 				+ 'async function over(arena:std.memory.Arena):Future<Int> { var view = arena.$made; await tick();'
 				+ ' return view.length; }', "is used after an `await`");
+		}
+
+		// A part of an array or of bytes, whose memory the collector keeps, is as confined.
+		for (made in ["Span.of(all)", "ReadonlySpan.of(all)", "bytes.view()", "bytes.view(1, 2).slice(0, 1)"]) {
+			var type = made.charAt(0) == "S" ? "Span<Int>" : made.charAt(0) == "R"
+				? "ReadonlySpan<Int>" : "std.bytes.BytesView",
+				given = "all:Array<Int>, bytes:std.bytes.Bytes";
+			reject('class Keeps { var kept:$type; public function new() {} }', "stored in field");
+			reject('function past($given):Int return [$made].length;', "stored in a container");
+			reject('function boxed($given):Dynamic return $made;', "converted to Dynamic");
+			reject('function later($given):() -> Int { var view = $made; return () -> view.length; }', "captured");
+			reject(ASYNC
+				+ 'async function over($given):Future<Int> { var view = $made; await tick(); return view.length; }',
+				"is used after an `await`");
 		}
 
 		// Without the mark the same type may be kept, and marking it fails who keeps it.

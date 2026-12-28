@@ -334,7 +334,8 @@ class CallResolver {
 		var bytesStructId = bytesStructs.typeMethodCallId(receiverId, name, arguments, span, scope, expectedType);
 		if (bytesStructId != TypedExprId.NONE)
 			return bytesStructId;
-		var platformMethod = PlatformAbi.method(recvType, name);
+		// An abstract's own method comes before one of the platform type under it.
+		var platformMethod = declaredByAbstract(recvType, name) ? null : PlatformAbi.method(recvType, name);
 		if (platformFirst && platformMethod != null)
 			return typePlatformMethodCallId(receiverId, platformMethod, arguments, span, scope, name);
 		var stringCallId = builtinMethods.typeStringMethodId(receiverId, name, arguments, span, scope);
@@ -410,6 +411,15 @@ class CallResolver {
 		return resolveInstanceMethodId(receiverId, name, arguments, span, scope, expectedType,
 			contextualGenericArguments);
 	}
+
+	/** Whether `type` is an abstract that declares an instance method `name`. */
+	function declaredByAbstract(type:CompilerType, name:String):Bool
+		return switch type {
+			case TAbstract(owner, _, _):
+				var declaration = session.declarations.abstractDeclarationById(owner.symbol);
+				declaration != null && AbstractCalls.declaresMethod(declaration, name, false);
+			default: false;
+		};
 
 	function resolveDynamicMethodCallId(receiverId:TypedExprId, name:String, arguments:AstExprList,
 			span:SourceSpan, scope:Scope):TypedExprId {

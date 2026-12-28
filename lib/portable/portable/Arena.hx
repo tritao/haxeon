@@ -3,26 +3,27 @@ package portable;
 #if haxeon
 /**
  * Scratch memory handed out by bump allocation, whichever compiler built the program: `std.memory.Arena` under Haxeon,
- * whose views are structs, so an allocation makes no object. Stock Haxe gets a small arena of the same API below.
+ * whose views are structs, so an allocation makes no object. Stock Haxe gets a small arena below, with the part the compiler uses.
  */
 typedef Arena = std.memory.Arena;
 
 /** Saved position of a `portable.Arena`, passed to `restore`. */
 typedef ArenaMark = std.memory.Arena.ArenaMark;
 
-/** Byte view allocated from a `portable.Arena`. */
-typedef ArenaBytes = std.memory.Arena.ArenaBytes;
-
 /** 32-bit integer view allocated from a `portable.Arena`. */
-typedef ArenaInts = std.memory.Arena.ArenaInts;
+typedef ArenaInts = std.memory.Arena.ArenaSlice<Int>;
 
-/** 64-bit float view allocated from a `portable.Arena`. */
-typedef ArenaFloats = std.memory.Arena.ArenaFloats;
+/** What both arenas have under one name: `using portable.Arena` finds it on `std.memory.Arena`, as stock Haxe has no `alloc<Int>`. */
+class PortableArenas {
+	/** `count` 32-bit integers, zero or reused. */
+	public static inline function allocInts(arena:std.memory.Arena, count:Int):ArenaInts
+		return arena.alloc<Int>(count);
+}
 #else
 import haxe.io.Bytes;
 
 /**
- * `std.memory.Arena`'s API for stock Haxe, which has no structs: views are small objects over chunks of `Bytes`. Memory
+ * The part of `std.memory.Arena`'s API the compiler uses, for stock Haxe, which has no structs: views are small objects over chunks of `Bytes`. Memory
  * is given back in bulk by `restore`, `reset`, `trim` and `dispose`, as there; reused memory is not cleared. Marks are
  * not checked against the arena's scopes.
  */
@@ -49,19 +50,9 @@ class Arena {
 		addChunk(0);
 	}
 
-	public function allocBytes(byteLength:Int, align:Int = 8):ArenaBytes {
-		var at = place(byteLength, align);
-		return new ArenaBytes(chunks[current], at, byteLength);
-	}
-
 	public function allocInts(count:Int):ArenaInts {
 		var at = place(count << 2, 4);
 		return new ArenaInts(chunks[current], at, count);
-	}
-
-	public function allocFloats(count:Int):ArenaFloats {
-		var at = place(count << 3, 8);
-		return new ArenaFloats(chunks[current], at, count);
 	}
 
 	public function save():ArenaMark {
@@ -160,35 +151,6 @@ class ArenaMark {
 	}
 }
 
-/** `length` bytes an `Arena` allocated; a position outside them throws. */
-class ArenaBytes {
-	final chunk:Bytes;
-	final offset:Int;
-
-	public final length:Int;
-
-	public function new(chunk:Bytes, offset:Int, length:Int) {
-		this.chunk = chunk;
-		this.offset = offset;
-		this.length = length;
-	}
-
-	public inline function get(position:Int):Int {
-		if (position < 0 || position >= length)
-			outsideView();
-		return chunk.get(offset + position);
-	}
-
-	public inline function set(position:Int, value:Int):Void {
-		if (position < 0 || position >= length)
-			outsideView();
-		chunk.set(offset + position, value);
-	}
-
-	public inline function fill(value:Int):Void
-		chunk.fill(offset, length, value);
-}
-
 /** `length` 32-bit integers an `Arena` allocated; an index outside them throws. */
 class ArenaInts {
 	final chunk:Bytes;
@@ -217,37 +179,6 @@ class ArenaInts {
 	public inline function fill(value:Int):Void {
 		for (index in 0...length)
 			chunk.setInt32(offset + (index << 2), value);
-	}
-}
-
-/** `length` 64-bit floats an `Arena` allocated; an index outside them throws. */
-class ArenaFloats {
-	final chunk:Bytes;
-	final offset:Int;
-
-	public final length:Int;
-
-	public function new(chunk:Bytes, offset:Int, length:Int) {
-		this.chunk = chunk;
-		this.offset = offset;
-		this.length = length;
-	}
-
-	public inline function get(index:Int):Float {
-		if (index < 0 || index >= length)
-			outsideView();
-		return chunk.getDouble(offset + (index << 3));
-	}
-
-	public inline function set(index:Int, value:Float):Void {
-		if (index < 0 || index >= length)
-			outsideView();
-		chunk.setDouble(offset + (index << 3), value);
-	}
-
-	public inline function fill(value:Float):Void {
-		for (index in 0...length)
-			chunk.setDouble(offset + (index << 3), value);
 	}
 }
 

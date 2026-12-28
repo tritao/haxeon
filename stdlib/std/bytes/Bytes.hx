@@ -83,6 +83,8 @@ internal function digit(code:Int, text:String):Int {
  * layout's size (padding included, a multiple of the alignment) and alignment (its widest field's). A flat struct is one
  * whose fields are all numbers, Bools, abstracts of them or flat structs; any other `T` is a compile error.
  * A read or a write outside the bytes is a misuse, and throws, as `sub` and `getString` do.
+ * `bytes.view(offset, length)` is a `BytesView` of a part, to read in place without a copy or an object; the static
+ * `Bytes.view` makes `Bytes` that share the memory, for what must keep them.
  * `alloc`, `ofString`, `ofHex` and `ofStructs` make one, and `viewStructs` views the memory of an array of structs.
  */
 extern class Bytes {
@@ -90,7 +92,10 @@ extern class Bytes {
 	@:hlNative("haxeon_runtime", "__bytes_alloc")
 	public static function alloc(length:Int):Bytes;
 
-	/** A view of `length` bytes of `bytes` from `offset`, which shares them rather than copying. */
+	/**
+	 * `Bytes` over `length` bytes of `bytes` from `offset`, which shares them rather than copying: an object, which may be kept and
+	 * written. `bytes.view(offset, length)` is the `BytesView` to read a part where it lies.
+	 */
 	@:hlNative("haxeon_runtime", "__bytes_view")
 	public static function view(bytes:Bytes, offset:Int, length:Int):Bytes;
 }

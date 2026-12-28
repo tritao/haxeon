@@ -1,4 +1,5 @@
 import std.bytes.Bytes;
+import std.bytes.BytesView;
 import std.fs.Files;
 import std.fs.MappedFile;
 import std.fs.TempDir;
@@ -55,24 +56,46 @@ struct Particle {
 	return total;
 }
 
-/** Scratch memory from an arena that has it. */
+/** Scratch memory from an arena. */
 @:noGc function scratch(arena:Arena, count:Int):Float {
 	var mark = arena.save();
 	defer arena.restore(mark);
-	var items = arena.take<Particle>(count), order = arena.takeInts(count), weights = arena.takeFloats(count);
+	var items = arena.alloc<Particle>(count),
+		order = arena.alloc<Int>(count),
+		weights = arena.alloc<Float>(count),
+		bytes = arena.allocBytes(count);
 	for (index in 0...count) {
 		items.set(index, Particle(index, 1.0, 0));
 		order.set(index, count - 1 - index);
 		weights.set(index, 0.25);
+		bytes.set(index, 1);
 	}
 	var total = 0.0;
 	for (index in 0...count)
-		total += items.get(order.get(index)).x * weights.get(index);
+		total += items.get(order.get(index)).x * weights.get(index) * bytes.get(index);
 	return total;
 }
 
-/** A mapped file, read in place. */
-@:noGc function checksum(view:MappedView):Int {
+/** An arena that grows to small and large chunks, gives them back, grows again and ends. */
+@:noGc function grows(arena:Arena):Int {
+	var small = arena.allocBytes(1000), total = 0;
+	small.fill(1);
+	total += small.get(999);
+	for (round in 0...8) {
+		var large = arena.alloc<Int>(50000 << (round & 3));
+		large.set(large.length - 1, round);
+		total += large.get(large.length - 1) + large.get(0);
+	}
+	arena.reset();
+	total += arena.alloc<Float>(100000).length;
+	arena.trim();
+	total += arena.alloc<Particle>(100000).length;
+	arena.dispose();
+	return total;
+}
+
+/** Bytes read in place, a mapped file's or an arena's. */
+@:noGc function checksum(view:BytesView):Int {
 	var sum = 0, at = 0;
 	while (at <= view.length - 4) {
 		sum = sum * 31 + view.getInt32(at);
@@ -89,7 +112,7 @@ struct Particle {
 }
 
 /** The islands calling one another. */
-@:noGc function frame(items:Array<Particle>, arena:Arena, view:MappedView, filter:Filter, data:Bytes):Float
+@:noGc function frame(items:Array<Particle>, arena:Arena, view:BytesView, filter:Filter, data:Bytes):Float
 	return step(items) + scratch(arena, 64) + (checksum(view) & 15) + filtered(filter, data);
 
 function main():Int {
@@ -113,11 +136,22 @@ function main():Int {
 	println('$madeObjects objects, $madeBytes bytes');
 	if (madeObjects != 0 || madeBytes != 0)
 		return 1;
+	// Making an arena takes objects from the collector; growing it does not, however often.
+	var growing = [for (_ in 0...20) Arena(64)], grown = 0;
+	objects = Collector.allocations();
+	bytes = Collector.allocatedBytes();
+	for (index in 0...growing.length)
+		grown += grows(growing[index]);
+	madeBytes = Collector.allocatedBytes() - bytes;
+	madeObjects = Collector.allocations() - objects;
+	println('growing: $madeObjects objects, $madeBytes bytes');
+	if (madeObjects != 0 || madeBytes != 0 || grown != 20 * (1 + 28 + 200000))
+		return 5;
 	if (items[0].hits != 2000 || arena.usedBytes() != 0)
 		return 2;
 	// A misuse still says so: the throw ends the island.
 	try {
-		_ = scratch(arena, 1 << 20);
+		_ = scratch(arena, -1);
 		return 3;
 	} catch (_:Exception) {}
 	return total > 0 ? 42 : 4;

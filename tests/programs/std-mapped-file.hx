@@ -1,4 +1,5 @@
 import std.bytes.Bytes;
+import std.bytes.BytesView;
 import std.fs.Files;
 import std.fs.MappedFile;
 import std.fs.Path;
@@ -30,7 +31,7 @@ function open(path:Path):MappedFile
 	};
 
 /** The sum of a view's bytes, which it only borrows. */
-function sum(view:MappedView):Int {
+function sum(view:BytesView):Int {
 	var total = 0;
 	for (index in 0...view.length)
 		total += view.get(index);
@@ -38,7 +39,7 @@ function sum(view:MappedView):Int {
 }
 
 /** A view of a view, given back: it reads the file its caller opened. */
-function middle(view:MappedView):MappedView
+function middle(view:BytesView):BytesView
 	return view.slice(view.length >> 2, view.length >> 1);
 
 /** Reads through views, whole, sliced and typed. */
@@ -53,7 +54,7 @@ function views(file:MappedFile, expected:Bytes):Int {
 	if (part.length != 20 || part.getInt32(3) != expected.getInt32(4093)
 		|| part.getInt64(5) != expected.getInt64(4095) || part.getUInt16(6) != expected.getUInt16(4096))
 		return 3;
-	var inner = part.slice(4);
+	var inner = part.slice(4, 16);
 	if (inner.length != 16 || inner.get(0) != expected.get(4094) || inner.slice(2, 3).length != 3)
 		return 4;
 	if (middle(all).get(0) != expected.get(all.length >> 2))
@@ -109,17 +110,26 @@ function disposal(path:Path, expected:Bytes):Int {
 	if (!file.isDisposed() || !throws(() -> file.view()) || !throws(() -> file.bytes())
 		|| !throws(() -> file.evict()) || !throws(() -> file.adviseRandom()))
 		return 22;
+	#if !wasm
 	var threw = false;
 	try {
 		view.get(0);
 	} catch (_:Exception) {
 		threw = true;
 	}
-	if (!threw || file.length != expected.length)
+	if (!threw)
+		return 23;
+	#end
+	if (file.length != expected.length)
 		return 23;
 	var shared = open(path);
 	var kept = shared.bytes(), part = Bytes.view(kept, 9000, 50);
-	shared.dispose();
+	var lent = shared.view(9000, 50);
+	finish(shared);
+	#if !wasm
+	if (!throws(() -> lent.get(0)))
+		return 25;
+	#end
 	if (kept.length != expected.length || kept.compare(expected) != 0 || part.get(49) != expected.get(9049))
 		return 24;
 	return 0;

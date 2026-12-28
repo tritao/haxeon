@@ -90,6 +90,8 @@ function main():Int {
   an array), `all`, `count`, `find`, `findIndex` and `fold`, which make no array, and `filter` and `map`, which give a new
   `Array`. An index is counted from the span's start.
 - `span[i]` of a struct is a copy: change it and store it back.
+- `Span` and `ReadonlySpan` are borrowed views ([error E1037](ERRORS.md#e1037-borrowed-view-escapes)): they stay in locals, arguments
+  and results. A field keeps the array, and the numbers that say which part of it.
 - `runtime.memory.Span<T>` is another type, over [native memory](NATIVE_MEMORY.md).
 
 ## Keyed by value
