@@ -68,7 +68,7 @@ language's own line count.
 | kotlin | `kotlinc` (K2, the JVM's default heap) |
 | swift, swift-check | `swiftc -Onone -g -j<cores>`, `swiftc -typecheck` |
 | tsc, tsc-check | TypeScript 7 (the native compiler) with and without `--noEmit` |
-| tsc6, tsc6-check | TypeScript 6, the last compiler written in JavaScript, the same way |
+| tsc6, tsc6-check | TypeScript 6, the last compiler written in JavaScript, the same way, on `node --stack-size=3900` (see Results) |
 
 Every run is a cold build of the project:
 
@@ -169,8 +169,9 @@ Versions: Haxe 4.3.7, Go 1.27.4, rustc 1.100.0, javac 21.0.13, .NET SDK 9.0.321,
 3.14.1, Kotlin 2.4.21, Swift 6.4.3, TypeScript 7.0.2 and 6.0.3. perf counted nothing on the runner, so Haxeon's
 instructions are missing from this run.
 
-The website's /benchmarks/ page shows a later run, at 1000 units only
-(https://github.com/tritao/haxeon/actions/runs/52189185114), on 2026-12-27 at Haxeon d5d89e5.
+The website's /benchmarks/ page shows a later run, also at 1000 and 3000 units
+(https://github.com/tritao/haxeon/actions/runs/52201879159), on 2026-12-28 at Haxeon 1f0a611, on a different processor
+(AMD EPYC 9V45), so do not compare its times with the tables below.
 
 Cold, 1000 units:
 
@@ -249,3 +250,8 @@ Three rows failed, and the job with them. `haxeon-self-hosted` failed at both si
 runtime function the VM lacks (`haxeon_runtime@__sys_stderr`). `tsc6`'s edit session at 3000 units crashed inside
 TypeScript 6's incremental rebuild, with a stack overflow in `handleDtsMayChangeOfFileAndExportsOfFile`. The website
 shows each failed row with its reason.
+
+That `tsc6` session failed again in the run of 2026-12-28, the only failure in it: the signature edit at 3000 units recurses
+past V8's default stack of about 1 MB. `run.py` now starts TypeScript 6 with `node --stack-size=3900`, and the session passes
+on Node 22 and 24. TypeScript 6 as a user starts it still crashes there. A row that fails still makes the run exit 1, after
+the JSON with every other row is written; the workflow uploads it either way.

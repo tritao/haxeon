@@ -92,40 +92,41 @@ compare them with that in mind; `size` indexes each problem's two input sizes.
 
 ## Results
 
-The [Runtime speed run of 2026-12-27](https://github.com/tritao/haxeon/actions/runs/52187359492) measured all nine
-targets at Haxeon `47c82be201` with HashLink `f396928299`. Median whole-process milliseconds (startup included), with
+The [Runtime speed run of 2026-12-28](https://github.com/tritao/haxeon/actions/runs/52218699399) measured all nine
+targets at Haxeon `8cbb5d68aa` with HashLink `1f67584ef5`. Median whole-process milliseconds (startup included), with
 peak RSS in MiB in parentheses; lower is better for both.
 
 AOT vs. AOT (Release):
 
 | Problem (input) | Haxeon AOT | Haxe HL/C | C# NativeAOT | Dart AOT |
 |---|---:|---:|---:|---:|
-| binarytrees (18) | 760.4 (93.3) | 1094.6 (92.2) | 718.1 (60.8) | 590.3 (81.4) |
-| nbody (5000000) | 306.5 (3.7) | 740.0 (3.4) | 257.6 (3.8) | 346.4 (6.8) |
-| spectral-norm (2000) | 217.9 (4.1) | 216.8 (4.8) | 203.9 (4.7) | 205.1 (6.7) |
-| fasta (2500000) | 348.7 (3.9) | 396.6 (3.6) | 359.0 (85.5) | 315.3 (9.7) |
-| merkletrees (16) | 248.9 (84.6) | 479.9 (84.5) | 208.2 (44.7) | 164.5 (56.8) |
-| lru (100 1000000) | 63.4 (3.9) | 75.4 (5.1) | 74.1 (3.9) | 155.9 (9.8) |
+| binarytrees (18) | 907.3 (97.6) | 1271.2 (92.1) | 855.7 (60.8) | 731.6 (81.2) |
+| nbody (5000000) | 365.2 (3.6) | 1009.8 (3.3) | 309.3 (3.9) | 405.1 (6.6) |
+| spectral-norm (2000) | 243.9 (4.0) | 247.3 (4.7) | 236.3 (4.7) | 237.8 (6.5) |
+| fasta (2500000) | 395.6 (3.8) | 447.6 (3.5) | 414.8 (85.8) | 374.6 (9.6) |
+| merkletrees (16) | 297.3 (84.4) | 526.4 (84.4) | 246.4 (44.7) | 192.3 (56.8) |
+| lru (100 1000000) | 78.5 (3.8) | 90.1 (5.0) | 89.7 (3.9) | 202.1 (9.6) |
 
 JIT / VM vs. JIT / VM:
 
 | Problem (input) | Haxeon JIT | Haxeon JIT (dev) | Haxe/HL JIT | C# JIT | Dart JIT |
 |---|---:|---:|---:|---:|---:|
-| binarytrees (18) | 760.3 (93.5) | 781.7 (93.2) | 903.8 (93.2) | 1301.9 (84.8) | 885.6 (156.3) |
-| nbody (5000000) | 382.6 (4.5) | 377.8 (4.6) | 1555.9 (4.8) | 288.3 (27.0) | 467.4 (60.1) |
-| spectral-norm (2000) | 222.2 (4.7) | 223.8 (4.8) | 532.8 (6.1) | 243.6 (28.7) | 347.4 (59.6) |
-| fasta (2500000) | 349.9 (4.6) | 347.2 (4.8) | 418.4 (4.9) | 437.9 (112.4) | 513.6 (63.4) |
-| merkletrees (16) | 227.1 (75.1) | 243.0 (75.2) | 266.5 (75.4) | 473.4 (81.3) | 311.9 (109.2) |
-| lru (100 1000000) | 87.4 (4.5) | 88.4 (4.7) | 93.7 (4.8) | 198.6 (29.5) | 299.2 (61.9) |
+| binarytrees (18) | 843.3 (93.0) | 866.9 (93.3) | 1006.2 (93.2) | 1492.7 (81.0) | 1020.0 (155.5) |
+| nbody (5000000) | 464.6 (4.4) | 456.1 (4.5) | 2012.1 (4.7) | 343.8 (27.0) | 572.8 (59.9) |
+| spectral-norm (2000) | 259.2 (4.6) | 285.0 (4.7) | 608.7 (5.9) | 286.0 (28.6) | 417.2 (59.5) |
+| fasta (2500000) | 434.8 (4.5) | 428.1 (4.8) | 518.8 (4.7) | 499.3 (112.3) | 593.8 (63.1) |
+| merkletrees (16) | 248.3 (75.0) | 261.3 (75.1) | 293.7 (75.3) | 584.7 (81.3) | 353.5 (108.9) |
+| lru (100 1000000) | 106.5 (4.4) | 111.7 (4.6) | 111.9 (4.6) | 287.1 (29.6) | 392.8 (62.1) |
 
-- Host: GitHub-hosted `ubuntu-24.04` runner, AMD EPYC 9V74, 4 CPUs, Linux 7.0.0-1020-azure.
+- Host: GitHub-hosted `ubuntu-24.04` runner, AMD EPYC 7763, 4 CPUs, Linux 7.0.0-1020-azure.
 - Toolchains: Haxe 4.3.7 (on the same HashLink runtime as Haxeon), .NET SDK 9.0.321, Dart 3.14.5, GCC 13.3.0,
   Clang 18.1.3.
-- Method: 15 rotating rounds after one discarded warmup, `--size 0`, pinned to CPU 0. Load went from 2.79 to 1.58.
+- Method: 15 rotating rounds after one discarded warmup, `--size 0`, pinned to CPU 0. Load went from 2.76 to 1.40.
 - Every target built, passed its expected-output test and agreed on the output of each timed input. The median absolute
   deviation was at most 1.9% of the median.
 
-These times come from a different machine than the results below, so do not compare across tables.
+These times come from a different machine than the results below, and from a slower processor than the run of 2026-12-27
+(AMD EPYC 9V74), whose tables they replace: every target's times rose, Haxeon's or not. Compare within a table only.
 
 The [tree memory comparison](../../docs/reports/2026-12-tree-memory.md) records an experiment with a lower collection floor. The default remains 64 MiB.
 The [December comparison](../../docs/reports/2026-12-null-initialization.md#five-way-comparison) includes

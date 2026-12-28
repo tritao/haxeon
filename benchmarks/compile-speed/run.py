@@ -356,6 +356,10 @@ class Swift(Entry):
 class TypeScript(Entry):
     """`tsc` is TypeScript 7, the native compiler; `tsc6` is TypeScript 6, the last one written in JavaScript."""
     source = "typescript"
+    # Its incremental rebuild follows a changed declaration through every file that imports it by recursion
+    # (handleDtsMayChangeOfFileAndExportsOfFile), which at 3000 units overflows V8's default stack of about 1 MB. In KB, within
+    # the 8 MB a main thread has; node refuses this option in NODE_OPTIONS.
+    STACK = "--stack-size=3900"
 
     def __init__(self, compiler, mode):
         self.compiler, self.mode = compiler, mode
@@ -366,7 +370,7 @@ class TypeScript(Entry):
             path = TS_MODULES / "typescript6" / "bin" / "tsc"
             if not path.exists():
                 raise Skip("run install-toolchains.sh typescript")
-            return ["node", str(path)]
+            return ["node", self.STACK, str(path)]
         return [tool(TS_MODULES / ".bin" / "tsc", "tsc")]
 
     def setup(self, work):
