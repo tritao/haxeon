@@ -243,6 +243,13 @@ class AstFunctions {
 		return false;
 	}
 
+	/**
+	 * Whether `fn` is an `async` function whose result its body tells: a `Future` of a type nobody has written. What asks how a
+	 * type parameter is held before the body is typed takes the future to settle with it.
+	 */
+	public static inline function infersFuture(fn:AstFunction):Bool
+		return fn.isAsync == true && isInferred(fn.result);
+
 	public static function isInferred(type:AstType):Bool
 		return switch type {
 			case InferredType: true;

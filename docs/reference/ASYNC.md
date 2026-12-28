@@ -96,6 +96,10 @@ the JIT and ahead of time alike:
 - `Future.cancelled()` and `Future.stopped()` make one object each time. The class of a future depends on how its values are laid
   out, so one object cannot be a `Future<Int>` and a `Future<String>`.
 
+- Type parameters change none of this: `async function first<T>(items:Array<T>):Future<T>` and the `async` methods of a generic
+  class make the same objects. Where the function's code is shared by every reference type, a number held as `T` is boxed.
+- On Wasm GC, `std.async` needs no linear memory. Printing does: `println` hands its text to the host through it.
+
 `HttpServer.onRequestAsync` adds nothing to what `onRequest` allocates for a handler that answers without waiting, and
 `HttpWebSocket.sendBinary` nothing for a message that is taken at once.
 

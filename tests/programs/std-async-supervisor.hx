@@ -32,8 +32,11 @@ function watch<T>(name:String, work:() -> Future<T>):Future<T> {
 /** Whether `log` held `expected`; empties it. */
 function logged(expected:Array<String>):Bool {
 	final same = log.join("|") == expected.join("|");
+	#if !wasmgc
+	// On Wasm GC printing takes linear memory, which nothing else here does.
 	if (!same)
 		println('expected ${expected.join("|")}, got ${log.join("|")}');
+	#end
 	log.truncate(0);
 	return same;
 }

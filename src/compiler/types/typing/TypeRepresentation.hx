@@ -1083,6 +1083,9 @@ class TypeRepresentation {
 			explored:Array<Array<compiler.types.Type.AnonymousField>>):Bool
 		return switch type {
 			case TTypeParameter(_, _): true;
+			// A type variable a generic body closed on its own `T` is `T`.
+			case TMonomorph(_) if (!compiler.types.Monomorphs.isUnbound(type)):
+				containsTypeParameter(compiler.types.Monomorphs.follow(type), explored);
 			case TInstance(_, _, arguments): anyTypeParameter(arguments, explored);
 			case TAbstract(_, arguments, representation): anyTypeParameter(arguments, explored)
 				|| containsTypeParameter(representation, explored);
@@ -1130,6 +1133,8 @@ class TypeRepresentation {
 		return switch type {
 			case TTypeParameter(_, _): true;
 			case TInt, TInt64, TBool, TFloat, TString, TBytes, THlBytes, TDynamic, TNull, TVoid, TNever: false;
+			case TMonomorph(_) if (!compiler.types.Monomorphs.isUnbound(type)):
+				mentionsTypeParameter(compiler.types.Monomorphs.follow(type));
 			case TInstance(_, _, arguments): anyMentions(arguments);
 			case TAbstract(_, arguments, representation): anyMentions(arguments)
 				|| mentionsTypeParameter(representation);
@@ -1430,7 +1435,10 @@ class TypeRepresentation {
 			if (!compiler.types.analysis.GenericOwnerMembers.method(owner, method)) continue;
 			walk.methods.push(owner.name + "." + method.name);
 			for (argument in method.arguments) if (enumContainsParameter(argument.type, parameter, walk)) found = true;
-			if (enumContainsParameter(method.result, parameter, walk)) found = true;
+			// A future holds an outcome, which is an enum.
+			if (compiler.syntax.AstFunctions.infersFuture(method)
+				|| enumContainsParameter(method.result, parameter, walk))
+				found = true;
 			if (!found && new ParameterEnumUsage(this, parameter, walk).uses(method)) found = true;
 		}
 		seen.pop();

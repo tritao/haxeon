@@ -56,6 +56,8 @@ Haxeon targets four backends — HashLink JIT, C AOT (`hlc`), `wasm32`, and `was
 - `tests/programs/async-zero-alloc.hx` holds what each kind of call allocates.
 - The environment has a class id, unlike that of other closures, as `step` is dispatched on it.
 
+- A generic function or method is lowered before its body is typed once with its type parameters as themselves (`BodyTyper.typeGenericBody`), and the elaboration pass maps the environment and its base like any other type. In an erased generic class the environment extends the declared `AsyncTask`. An unannotated `async` function's result counts as holding each type parameter where the specialization policy asks (`AstFunctions.infersFuture`), since only typing the body tells.
+
 ### Why `Future<T>` is a class
 
 A struct `(state, value:T, core:Null<FutureCore<T>>)` would let a settled `Future<Int>` go without an object. We built one and did not ship it, for what generic structs do today:

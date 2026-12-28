@@ -71,6 +71,7 @@ inline_cases=(
 	readonly-map
 	intersection-narrowing
 	indexed-narrowing
+	async-generics
 	async-narrowing
 	async-try-catch
 	async-zero-alloc

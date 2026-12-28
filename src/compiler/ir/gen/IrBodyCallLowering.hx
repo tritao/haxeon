@@ -120,8 +120,10 @@ class IrBodyCallLowering {
 		var handledCall:Null<IrValue> = null;
 		if (firstChar == "$".code) {
 			if (name == compiler.syntax.AsyncPlan.MAKE) {
-				handledCall = builder.upcast(lowerEnvironment(gen, body, body.poolAt(argsStart), builder, localTypes),
-					gen.lowerType(exprType));
+				var made = lowerEnvironment(gen, body, body.poolAt(argsStart), builder, localTypes),
+					taskType = gen.lowerType(exprType);
+				// A task whose result type is erased is held as any object of an erased generic class is (`lowerNew`).
+				handledCall = taskType.match(Dyn) ? builder.toDyn(made) : builder.upcast(made, taskType);
 			} else if (name == "$value.place" && argsCount == 1) {
 				handledCall = IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
 			} else if (name == "$receiver.checked" && argsCount == 1) {

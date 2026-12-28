@@ -96,7 +96,13 @@ function driven():Int {
 
 	// `run` answers what the work does, which may be nothing.
 	AsyncLoop.run(async () -> {});
-	AsyncLoop.run(async () -> println("ran"));
+	final calls:Array<String> = [], note = () -> {
+		calls.push("ran");
+		return;
+	};
+	AsyncLoop.run(async () -> note());
+	if (calls.length != 1)
+		return 13;
 	AsyncLoop.run(async () -> {
 		await Future.resolvedVoid();
 	});

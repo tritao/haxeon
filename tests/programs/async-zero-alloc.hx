@@ -31,6 +31,7 @@ final log:Array<String> = [];
 var gate = new Promise<Int>();
 var keptVoid:Null<Future<Void>> = null;
 var keptInt:Null<Future<Int>> = null;
+var keptRequest:Null<Future<Request>> = null;
 
 async function nothing():Future<Void> {}
 
@@ -67,6 +68,22 @@ async function named(state:Int, callback:Int):Future<Int> {
 	outcome += await gate.future;
 	waiter += await gate.future;
 	return outcome + waiter + cancelled + state + callback;
+}
+
+/** The frame of a generic function is no larger for it. */
+async function genericReady<T>(value:T, uses:T->Void):Future<Void> {
+	uses(value);
+}
+
+async function genericEarly<T>(value:Null<T>):Future<Void> {
+	if (value != null) return;
+	_ = await gate.future;
+}
+
+async function genericWaits<T>(value:T):Future<T> {
+	final kept = value;
+	_ = await gate.future;
+	return kept;
 }
 
 /** Locals that closures share, a struct and a cleanup live across an `await`. */
@@ -255,6 +272,18 @@ function allocations():Int {
 		keptInt = waitsWithLocals(1);
 		gate.complete(1);
 	}, 3 + 2)) return 37;
+
+	final subject = new Request(1), uses = (request:Request) -> {
+		request.answered++;
+		return;
+	};
+	if (!allocates("a generic function without a value", () -> keptVoid = genericReady(subject, uses), 0)) return 39;
+	if (!allocates("one that ends before its await", () -> keptVoid = genericEarly(subject), 0)) return 40;
+	if (!allocates("a wait of a generic function with a value", () -> {
+		gate = new Promise<Int>();
+		keptRequest = genericWaits(subject);
+		gate.complete(1);
+	}, 3 + 2)) return 41;
 
 	final request = new Request(0), serve = Supervisor.each(async (request: Request) -> {
 		request.answered++;

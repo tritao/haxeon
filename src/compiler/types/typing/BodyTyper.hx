@@ -502,41 +502,22 @@ class BodyTyper implements BodyTyping {
 				case InferredType: null;
 				default: fn.result;
 			};
-			var isVoid = false;
-			var innerType:CompilerType = TVoid;
 			if (declaredResult != null) {
-				var followedResult = compiler.types.Monomorphs.follow(signature.result);
-				switch followedResult {
-					case TInstance(NominalKind.Class, decl, args)
-						if (decl.name == StdlibNames.FUTURE && args.length == 1):
-						innerType = args[0];
-						isVoid = compiler.types.Monomorphs.follow(innerType).match(TVoid);
-					default:
-						leaveBody(functionContext);
-						fail(DiagnosticCode.TYPE_CONSTRAINT,
-							'An `async` function must return `std.async.Future<T>`, got `${SemanticSignature.type(followedResult)}`',
-							fn.span);
+				var settled = asyncResult(signature.result);
+				if (settled == null) {
+					leaveBody(functionContext);
+					rejectAsyncResult(fn, signature.result);
 				}
+				bodyFn = lowerAsync(fn, settled ?? TVoid, false, functionContext);
 			} else {
-				isVoid = AsyncLowerer.answersNothing(fn.body.decode());
+				var isVoid = AsyncLowerer.answersNothing(fn.body.decode()),
+					innerType:CompilerType = TVoid;
 				if (monomorphs == null)
 					monomorphs = session.monomorphs.begin(session.closureConversion.mark());
-				if (!isVoid) {
-					var created = session.monomorphs.create("async return value", fn.span);
-					innerType = created != null ? created : TDynamic;
-				}
+				if (!isVoid)
+					innerType = session.monomorphs.create("async return value", fn.span) ?? TDynamic;
+				bodyFn = lowerAsync(fn, innerType, !isVoid, functionContext);
 			}
-			var loweredStmts = AsyncLowerer.lower(fn.body.decode(), fn.span, isVoid, declaredResult == null && !isVoid,
-				functionContext.temporaries);
-			var loweredBody = AstBody.encode(loweredStmts);
-			bodyFn = compiler.syntax.AstFunctions.withSignatureBody(fn, fn.name, fn.typeConstraints, fn.arguments,
-				fn.result, loweredBody);
-			var table = session.types;
-			if (table != null)
-				table.alias(bodyFn, declaration);
-			functionContext.inAsyncLowering = true;
-			functionContext.asyncTaskType = TInstance(NominalKind.Class,
-				DeclarationId.of(StdlibNames.ASYNC_TASK), [innerType]);
 		}
 		if (monomorphs == null)
 			monomorphs = session.monomorphs.begin(session.closureConversion.mark());
@@ -620,6 +601,37 @@ class BodyTyper implements BodyTyping {
 				physicalOwner == null ? owner : physicalOwner, substitutions));
 		leaveBody(functionContext);
 		return resultFunction;
+	}
+
+	/** What the future that an `async` function of result type `result` returns settles with; null when `result` is no future. */
+	static function asyncResult(result:CompilerType):Null<CompilerType>
+		return switch compiler.types.Monomorphs.follow(result) {
+			case TInstance(NominalKind.Class, decl, [settled]) if (decl.name == StdlibNames.FUTURE): settled;
+			default: null;
+		};
+
+	static function rejectAsyncResult(fn:AstFunction, result:CompilerType):Void
+		fail(DiagnosticCode.TYPE_CONSTRAINT,
+			'An `async` function must return `std.async.Future<T>`, got `${SemanticSignature.type(compiler.types.Monomorphs.follow(result))}`',
+			fn.span);
+
+	/**
+	 * The function whose body is that of `fn`, an `async` one, lowered (`AsyncLowerer`), to be typed in `functionContext`. Its future
+	 * settles with `settled`, a type variable that the body closes when `isInferred`.
+	 */
+	function lowerAsync(fn:AstFunction, settled:CompilerType, isInferred:Bool,
+			functionContext:TypingContext):AstFunction {
+		var statements = AsyncLowerer.lower(fn.body.decode(), fn.span,
+			compiler.types.Monomorphs.follow(settled).match(TVoid), isInferred, functionContext.temporaries),
+			lowered = compiler.syntax.AstFunctions.withSignatureBody(fn, fn.name, fn.typeConstraints, fn.arguments,
+				fn.result, AstBody.encode(statements)),
+			table = session.types;
+		if (table != null)
+			table.alias(lowered, fn);
+		functionContext.inAsyncLowering = true;
+		functionContext.asyncTaskType = TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.ASYNC_TASK),
+			[settled]);
+		return lowered;
 	}
 
 	/**
@@ -954,9 +966,17 @@ class BodyTyper implements BodyTyping {
 				var signature = bodySignature(fn, substitutions),
 					functionContext = session.enterGenericBody(name, substitutions);
 				functionContext.keepsPartial = partial;
-				var opened = openBody(fn, owner, isStatic, substitutions, name, receiver, true, signature),
+				var bodyFn = fn;
+				if (fn.isAsync == true) {
+					// Unannotated, its result is what the declaration's own typing inferred.
+					var settled = asyncResult(signature.result);
+					if (settled == null)
+						rejectAsyncResult(fn, signature.result);
+					bodyFn = lowerAsync(fn, settled ?? TVoid, false, functionContext);
+				}
+				var opened = openBody(bodyFn, owner, isStatic, substitutions, name, receiver, bodyFn == fn, signature),
 					monomorphs = session.monomorphs.begin(session.closureConversion.mark()),
-					typedBody = typeOpenedBody(fn, opened, true),
+					typedBody = typeOpenedBody(bodyFn, opened, true),
 					borrowedIds = typedBody.builder != null && typedBody.builder.lastBorrowedExprIds.length > 0
 						? typedBody.builder.lastBorrowedExprIds.copy() : null,
 					map = settleFrame(monomorphs),

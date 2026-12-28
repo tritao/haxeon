@@ -38,8 +38,11 @@ final log:Array<String> = [];
 function logged(expected:String):Bool {
 	final found = log.join(",");
 	log.truncate(0);
+	#if !wasmgc
+	// On Wasm GC printing takes linear memory, which nothing else here does.
 	if (found != expected)
 		println('expected $expected, got $found');
+	#end
 	return found == expected;
 }
 

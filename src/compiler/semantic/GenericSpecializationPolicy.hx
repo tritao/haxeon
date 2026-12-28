@@ -6,6 +6,7 @@ import compiler.runtime.RuntimeShape.RuntimeShapes;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstType;
+import compiler.syntax.AstFunctions;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -50,7 +51,7 @@ class GenericSpecializationPolicy {
 			for (argument in method.arguments)
 				if (containsNested(argument.type, parameter, false))
 					return {representation: semantic, policy: "layout"};
-			if (containsNested(method.result, parameter, false))
+			if (resultContainsNested(method, parameter))
 				return {representation: semantic, policy: "layout"};
 		}
 		return shared(semantic);
@@ -174,7 +175,7 @@ class GenericSpecializationPolicy {
 		for (argument in fn.arguments)
 			if (containsNested(argument.type, parameter, false))
 				return {representation: semantic, policy: "layout"};
-		if (containsNested(fn.result, parameter, false))
+		if (resultContainsNested(fn, parameter))
 			return {representation: semantic, policy: "layout"};
 		if (receiver != null && containsNested(receiver, parameter, false))
 			return {representation: semantic, policy: "layout"};
@@ -190,6 +191,10 @@ class GenericSpecializationPolicy {
 			case TTypeParameter(_, _): {representation: semantic, policy: "parameter"};
 			default: {representation: RuntimeShapes.representative(semantic), policy: "shape"};
 		};
+
+	/** Whether the result type of `fn` holds `parameter`, or may (`AstFunctions.infersFuture`). */
+	static function resultContainsNested(fn:AstFunction, parameter:String):Bool
+		return AstFunctions.infersFuture(fn) || containsNested(fn.result, parameter, false);
 
 	static function containsNested(type:AstType, parameter:String, nested:Bool):Bool
 		return switch type {

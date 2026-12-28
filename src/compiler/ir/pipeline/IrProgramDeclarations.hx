@@ -296,10 +296,11 @@ class IrProgramDeclarations {
 		return objects;
 	}
 
-	/** The name of the class that a task of type `type` extends. */
+	/** The name of the class that a task of type `type` extends: the declared one, which is erased, where its result type is. */
 	static function taskBase(generator:IrGenerator, type:CompilerType):String
 		return switch generator.lowerType(type) {
 			case Obj(name): name.name();
+			case Dyn if (type.match(TInstance(NominalKind.Class, _, _))): compiler.core.StdlibNames.ASYNC_TASK;
 			case other: throw new compiler.core.InternalError('An async body runs as $other, which is no class');
 		};
 
