@@ -969,15 +969,20 @@ HL_PRIM vstring *HL_NAME(__array_join_bytes)( varray *array, vstring *separator 
 	int separators = array->size > 0 ? array->size - 1 : 0;
 	int separator_units = hx_text_units(separator);
 	int64_t units64 = (int64_t)separator_units * (int64_t)separators;
-	int64_t length64 = (int64_t)hx_text_length(separator) * (int64_t)separators;
+	/* The result's UTF-16 length, unknown when a part's is (runtime.h). */
+	int separator_length = hx_text_known_length(separator);
+	bool counted = separators == 0 || separator_length >= 0;
+	int64_t length64 = counted ? (int64_t)separator_length * (int64_t)separators : 0;
 	for( int i = 0; i < array->size; i++ ) {
+		int length = hx_text_known_length(values[i]);
 		units64 += hx_text_units(values[i]);
-		length64 += hx_text_length(values[i]);
+		if( length < 0 ) counted = false;
+		else length64 += length;
 	}
-	if( units64 >= 0x7FFFFFFF || length64 >= 0x7FFFFFFF )
+	if( units64 >= 0x7FFFFFFF )
 		hl_error_kind(HL_ERROR_INVALID_LENGTH, "String is too large");
 	hx_unit *output;
-	vstring *result = hx_string_alloc((int)units64,(int)length64,&output);
+	vstring *result = hx_string_alloc((int)units64,counted ? (int)length64 : -1,&output);
 	int offset = 0;
 	for( int i = 0; i < array->size; i++ ) {
 		if( i > 0 && separator_units > 0 ) {
@@ -990,6 +995,7 @@ HL_PRIM vstring *HL_NAME(__array_join_bytes)( varray *array, vstring *separator 
 			offset += value_units;
 		}
 	}
+	hx_string_finish(result);
 	return result;
 }
 DEFINE_PRIM(_STRING,__array_join_bytes,_ARR _STRING);

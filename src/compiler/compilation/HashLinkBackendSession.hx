@@ -295,6 +295,7 @@ class HashLinkBackendSession implements BackendSession {
 		placedSources = sources;
 		candidateAssembler.checkReuse = context.options.checkReuse;
 		candidateAssembler.irVerified = true;
+		candidateAssembler.countsStringLength = context.options.compatHaxe;
 		candidateAssembler.consumesProgram = plainBuild && !context.keepsIr();
 		candidateAssembler.livePatching = context.livePatching;
 		candidateAssembler.queries = queries;
@@ -351,6 +352,7 @@ class HashLinkBackendSession implements BackendSession {
 			fallback.sources = candidateAssembler.sources;
 			fallback.checkReuse = candidateAssembler.checkReuse;
 			fallback.irVerified = candidateAssembler.irVerified;
+			fallback.countsStringLength = candidateAssembler.countsStringLength;
 			fallback.livePatching = false;
 			fallback.queries = queries;
 			assembly = fallback.assemble(assemblyIr, regenerated, decision, null,
@@ -375,6 +377,7 @@ class HashLinkBackendSession implements BackendSession {
 			// Placed afresh, so the comparison covers the placements the candidate took from the last build too.
 			fresh.sources = context.sourceAnchors(placedAnchors);
 			fresh.irVerified = candidateAssembler.irVerified;
+			fresh.countsStringLength = candidateAssembler.countsStringLength;
 			var freshAssembly = fresh.assemble(assemblyIr, regenerated, decision, movesSlot,
 				context.state.rehydrationBaseline);
 			attachSourceTexts(context, freshAssembly.module, fresh.developmentMetadata);

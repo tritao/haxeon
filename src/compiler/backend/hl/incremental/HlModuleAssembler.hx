@@ -269,12 +269,16 @@ class HlModuleAssembler {
 	/** Methods HashLink's runtime finds by name in the prototype, which a direct call cannot stand in for. */
 	static final runtimeMethods:Array<String> = ["__string", "__compare", "__cast", "__get_field"];
 
+	/** Whether the program reads Haxe's `String.length` (`HlSymbolTable.countsStringLength`). */
+	public var countsStringLength:Bool = true;
+
 	public function new()
 		cache = new HlFunctionCache();
 
 	public function copy():HlModuleAssembler {
 		var result = new HlModuleAssembler();
 		result.symbols = symbols.fork();
+		result.countsStringLength = countsStringLength;
 		result.cache = cache.copy();
 		result.initialized = initialized;
 		result.revision = revision;
@@ -737,6 +741,7 @@ class HlModuleAssembler {
 	 */
 	function discardPublishedSymbols():Void {
 		symbols = new HlSymbolTable();
+		symbols.countsStringLength = countsStringLength;
 		published = new HlPublishedFunctions();
 		plannedObjects = new SymbolMap();
 		liveChain++;
@@ -1069,6 +1074,7 @@ class HlModuleAssembler {
 			?verified:IrVerifyProgram,
 			?programChange:compiler.ir.pipeline.IrFunctionStages.ProgramChange):HlAssemblyResult {
 		var startedAt = Sys.time() * 1000.0, sources = this.sources ?? new SourceAnchors([]);
+		symbols.countsStringLength = countsStringLength;
 		// Runtime calls the lowering writes a fast path for go through one helper each (`IrSharedRuntimeCalls`); a helper this module
 		// has not published yet is new code, which a patch must carry. A function that is the same object keeps the form the last
 		// build gave it, so the states a live session keeps to take back share it instead of each holding its own.

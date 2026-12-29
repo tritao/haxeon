@@ -1557,7 +1557,9 @@ class CFunctionLower {
 			case StringLength:
 				// The field read in place, as the bytecode reads it.
 				nullCheck(row, body.operand(row, 0), "length");
-				assign(row, '((vstring*)${v(body.operand(row, 0))})->length', module.i32);
+				// -1 in a String made without its UTF-16 count (`HlSymbolTable.internStringObject`): the runtime counts it.
+				var slow = callOf(row, module.requireSlot(name)), text = '((vstring*)${v(body.operand(row, 0))})';
+				assign(row, '$text->length >= 0 ? $text->length : $slow', module.i32);
 			case StringHash:
 				// The hash the String keeps, else the runtime's, which computes and keeps it.
 				var value = valueOrNull(body.operand(row, 0)), slow = callOf(row, module.requireSlot(name));
@@ -1919,8 +1921,10 @@ class CFunctionLower {
 			case "__string_length":
 				if (out == "")
 					return true;
-				var id = temporaries++, value = valueOrNull(body.operand(row, 0));
-				line('{ vstring *s$id = (vstring*)$value; ${out}(s$id ? s$id->length : 0); }');
+				var id = temporaries++,
+					value = valueOrNull(body.operand(row, 0)),
+					slow = callOf(row, module.requireSlot("__string_length"));
+				line('{ vstring *s$id = (vstring*)$value; ${out}(!s$id ? 0 : s$id->length >= 0 ? s$id->length : $slow); }');
 				return true;
 			case "__string_utf8_length":
 				if (out == "")

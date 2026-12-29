@@ -4016,8 +4016,17 @@ class HlLower {
 				instructions.emit(HlOp.UnsafeCast, header, requireRegister(body.operand(row, 0), registers));
 				if (!nonNull.has(row))
 					instructions.emit(HlOp.NullCheck, header);
-				instructions.emit(HlOp.FieldGet, defineRegister(output, registers, registerTypes), header,
+				var result = defineRegister(output, registers, registerTypes), counted = freshLabel();
+				instructions.emit(HlOp.FieldGet, result, header,
 					compiler.backend.hl.incremental.HlSymbolTable.STRING_LENGTH_FIELD);
+				// -1 in a String made without its UTF-16 count (`HlSymbolTable.internStringObject`): the runtime counts it.
+				instructions.emit(HlOp.JumpSignedGreaterOrEqual, result,
+					constantRegister(0, instructions, registerTypes),
+					counted);
+				instructions.emit(HlOp.Call1, result, requireFunction(functionName),
+					requireRegister(body.operand(row, 0),
+					registers));
+				instructions.emit(HlOp.Label, counted);
 			case StringEqual:
 				lowerStringEqual(row, output, functionName, registers, registerTypes, instructions, nonNull);
 			case StringHash:

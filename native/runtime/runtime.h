@@ -38,6 +38,9 @@ HX_INTERNAL void hx_clear_dead_stack( void );
 
 /* Strings. A Haxe String is a HashLink String object: its UTF-8 storage, NUL-terminated so C can read it directly,
    its length in UTF-16 code units (`length`), its cached hash (`hash`), and its UTF-8 byte count (`byte_length`).
+   Only Haxe's API (`--compat=haxe`) reads `length`. A program built without it names no such field on its String type,
+   and its strings are made with `length` -1, unknown, unless it comes for free (ADR 0012); `hx_string_length` counts it
+   then, and keeps it.
    Only strings.c reads or writes the storage as text; the rest of the runtime copies it whole (as join and equality do,
    through hx_unit) or converts it through the functions below, which say the encoding they give or take. */
 typedef vbyte hx_unit;
@@ -47,8 +50,16 @@ static inline int hx_string_units( vstring *value ) {
 	return value == NULL ? 0 : value->byte_length;
 }
 
-/* `value`'s length in UTF-16 units, which every String holds. */
+/* Counts and keeps `value`'s length in UTF-16 units. */
+HX_INTERNAL int hx_string_count_units( vstring *value );
+
+/* `value`'s length in UTF-16 units, counted on first use where the String was made without it. */
 static inline int hx_string_length( vstring *value ) {
+	return value == NULL ? 0 : value->length >= 0 ? value->length : hx_string_count_units(value);
+}
+
+/* The length `value` holds, -1 when it is not counted: what a String made of it can be told without a scan. */
+static inline int hx_string_known_length( vstring *value ) {
 	return value == NULL ? 0 : value->length;
 }
 
@@ -63,7 +74,7 @@ static inline int hx_text_units( vstring *value ) {
 	return value == NULL ? 4 : value->byte_length;
 }
 
-static inline int hx_text_length( vstring *value ) {
+static inline int hx_text_known_length( vstring *value ) {
 	return value == NULL ? 4 : value->length;
 }
 
