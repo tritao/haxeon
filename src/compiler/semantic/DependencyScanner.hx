@@ -781,7 +781,7 @@ class DependencyScanner {
 	static function builtinStatic(path:String, dependencies:ScannedDependencies):Void {
 		dependencies.required.set(compiler.core.QualifiedName.parentOrEmpty(path), true);
 		referenced(path, dependencies);
-		// The stdlib may implement it in Haxe (`haxe.StringCodes.fromCharCode`).
+		// The stdlib may implement it in Haxe (`runtime.StringCodes.fromCharCode`).
 		if (path == StdlibNames.STRING_FROM_CHAR_CODE)
 			dependencies.optional.set(StdlibNames.STRING_CODES, true);
 	}

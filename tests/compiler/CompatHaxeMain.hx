@@ -33,7 +33,6 @@ class CompatHaxeMain {
 			"Array or std.collections.Deque");
 		testRejectedWithoutCompat("import haxe.ds.ObjectMap;\nclass Key { public function new() {} }\nfunction main():Void { var m = new ObjectMap<Key, Int>(); }\n",
 			"std.*");
-		testRejectedWithoutCompat("import haxe.StringCodes;\nfunction main():Void {}\n", "std.*");
 		testRejectedWithoutCompat("import haxe.EnumTools;\nfunction main():Void {}\n", "std.*");
 		testRejectedWithoutCompat("using haxe.EnumTools;\nenum Color { Red; }\nfunction main():String return Color.getName();\n",
 			"std.*");

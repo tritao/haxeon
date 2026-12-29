@@ -75,7 +75,7 @@ class RuntimeType {
 		return module != StdlibNames.OBJECT_MAP || hasNative(STD_INTRINSIC);
 
 	/**
-	 * Whether the graph adds `module` before typing when typing can call it: a program module, a companion, `haxe.StringCodes`, which
+	 * Whether the graph adds `module` before typing when typing can call it: a program module, a companion, `runtime.StringCodes`, which
 	 * the dependency scan adds where a source names `String.fromCharCode`, `haxe.EnumTools`, which it adds where a source calls
 	 * a name of an enum value's extensions, or `runtime.TypeInfo`, which it adds where a source calls `typeInfo<T>()`. Typing may
 	 * call no other module the source does not name.
