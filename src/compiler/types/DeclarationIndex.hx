@@ -2987,9 +2987,11 @@ class DeclarationIndex {
 	function resolveFunction(fn:AstFunction, owner:String, ?ownerSubstitutions:Map<String, CompilerType>):Void {
 		if (fn.isDynamic == true && fn.isInline == true)
 			fail("Invalid modifier combination: dynamic + inline", fn.span);
+		var typeParameters = fn.typeParameters;
+		// Only a method's own type parameters add to its owner's, which the other methods read too.
 		var substitutions:Map<String, CompilerType> = ownerSubstitutions == null
-			? [] : [for (name => type in ownerSubstitutions) name => type],
-			typeParameters = fn.typeParameters;
+			? (typeParameters == null || typeParameters.length == 0 ? NO_SUBSTITUTIONS : [])
+			: (typeParameters == null || typeParameters.length == 0 ? ownerSubstitutions : ownerSubstitutions.copy());
 		if (typeParameters != null)
 			for (parameter in typeParameters)
 				substitutions.set(parameter, TTypeParameter(DeclarationId.of(owner), parameter));

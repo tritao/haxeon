@@ -517,10 +517,21 @@ class BodyResolution {
 	public function writes():Map<Int, Bool> {
 		var written:Map<Int, Bool> = [];
 		for (index in 0...codes.length)
-			if (referenceAt(index) == Write && declarations[index] >= 0 && names[index].indexOf(".") < 0)
+			if (isLocalWrite(index))
 				written.set(declarationIdentities[declarations[index]], true);
 		return written;
 	}
+
+	/** Whether `writes` is not empty, without making it: most bodies assign no local. */
+	public function hasWrites():Bool {
+		for (index in 0...codes.length)
+			if (isLocalWrite(index))
+				return true;
+		return false;
+	}
+
+	function isLocalWrite(index:Int):Bool
+		return referenceAt(index) == Write && declarations[index] >= 0 && names[index].indexOf(".") < 0;
 
 	function facts(first:Int, end:Int, firstDeclaration:Int, endDeclaration:Int):LambdaFacts {
 		var lambda = {

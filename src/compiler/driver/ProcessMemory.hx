@@ -8,9 +8,9 @@ import std.memory.CollectorMode;
  * The garbage collector's policy for a compiler process, chosen by what the process is.
  *
  * A one-shot compile is short and keeps a large live heap until it exits, so the runtime's default trigger re-marks that heap
- * many times. It collects at its phase boundaries (`PhaseCollections`) and within a phase only once the heap reaches a target
- * size, so its few collections come where the heap is large and the peak is the same in every phase; a program too large for
- * the target collects in proportion to what is alive.
+ * many times. It collects at its phase boundaries (`PhaseCollections`) and within a phase once it has allocated a fraction of
+ * what the last collection found alive, and never less than a floor, so a small program is collected little or not at all.
+ * It sets no heap size to grow to first: a program of 80,000 lines then peaked a third higher, for no time saved.
  *
  * A compile server keeps its session live across requests, so its memory is that session plus what a request allocates. It
  * collects once after each compile's response, off the edit's path, and during a request only once it has allocated a fixed
@@ -21,7 +21,7 @@ import std.memory.CollectorMode;
  * moves them: a small session's whole heap does not; a small edit leaves the pages as they were, and its collection moves
  * nothing.
  *
- * A compile server and a language server mark concurrently: a full collection pauses only twice and briefly while worker
+ * A compile server, once its first request is answered, and a language server mark concurrently: a full collection pauses only twice and briefly while worker
  * threads mark, for a write barrier while they do, so an edit never waits on a whole mark of the session. A language server,
  * which answers while the user types, takes the `Interactive` preset with the compile server's trigger floor, as it keeps a
  * session as large. The throughput profile, and so a one-shot compile, keeps marking with the world stopped, which costs it
@@ -34,8 +34,7 @@ import std.memory.CollectorMode;
  */
 class ProcessMemory {
 	static inline final MEGABYTE = 1024 * 1024;
-	static inline final ONE_SHOT_HEAP_TARGET_BYTES = 440 * MEGABYTE;
-	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 192 * MEGABYTE;
+	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 128 * MEGABYTE;
 	static inline final ONE_SHOT_LIVE_RATIO = 0.5;
 	static inline final IDLE_COPY_LIMIT_BYTES = 256 * MEGABYTE;
 	static inline final SERVER_MIN_TRIGGER_BYTES = 64 * MEGABYTE;
@@ -68,16 +67,29 @@ class ProcessMemory {
 	@:processWide("the collector's count of allocated bytes at the last collection between requests, which is the process's")
 	static var allocatedAtRequestEnd:Int64 = 0;
 
+	@:processWide("whether the process is a compile server still to turn concurrent marking on, which is the collector's state")
+	static var concurrentMarkAfterRequest = false;
+
 	/** Sets the policy of a process that compiles once and exits: called first, as only then may the phase ends compact. */
 	public static function oneShotCompile():Void {
 		Collector.allowMoving();
 		applyProfile("throughput");
 	}
 
-	/** Sets the policy of a compile server, before its first request. */
+	/**
+	 * Sets the policy of a compile server, before its first request. That request builds the whole session and no edit waits on
+	 * it, so it marks with the world stopped, as a one-shot compile does: marking beside it, the heap grew by what the request
+	 * allocated during each mark. Concurrent marking starts once it is answered (`betweenRequests`). A collector setting the
+	 * environment names applies from the start.
+	 */
 	public static function compileServer():Void {
 		Collector.allowMoving();
 		applyProfile("server");
+		if (Sys.getEnv("HAXEON_GC_PROFILE") == null && Sys.getEnv("HAXEON_GC_CONCURRENT_MARK") == null
+			&& Sys.getEnv("HL_GC_CONCURRENT_MARK") == null && Collector.concurrentMark()) {
+			Collector.setConcurrentMark(false);
+			concurrentMarkAfterRequest = true;
+		}
 	}
 
 	/**
@@ -138,7 +150,11 @@ class ProcessMemory {
 		allocatedAtRequestEnd = allocated;
 		var moved = large
 			&& Collector.compactFreeing(IDLE_COPY_LIMIT_BYTES, COMPACT_LEAST_FREED_BYTES, COMPACT_LEAST_FREED_FRACTION);
-		if (!large)
+		if (concurrentMarkAfterRequest) {
+			// Turning it on collects.
+			concurrentMarkAfterRequest = false;
+			Collector.setConcurrentMark(true);
+		} else if (!large)
 			Collector.collect();
 		Collector.trim();
 		return moved;
@@ -152,7 +168,6 @@ class ProcessMemory {
 			case "throughput", "one-shot", "batch":
 				// One-shot compiles collect at phase boundaries (`PhaseCollections`); this is for within a phase.
 				Collector.setMode(Throughput);
-				Collector.setHeapTargetBytes(ONE_SHOT_HEAP_TARGET_BYTES);
 				Collector.setMinimumTriggerBytes(ONE_SHOT_MIN_TRIGGER_BYTES);
 				Collector.setLiveTriggerRatio(ONE_SHOT_LIVE_RATIO);
 			case "low-memory", "compact":

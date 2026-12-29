@@ -688,9 +688,8 @@ class BodyTyper implements BodyTyping {
 		if (!compiler.core.Maps.isEmpty(lexicalStorage.closureWrites))
 			for (binding in lexicalStorage.closureWrites.keys())
 				context.storage.addClosureWrite(binding);
-		var written = resolution.writes();
-		if (!compiler.core.Maps.isEmpty(written))
-			for (declaration in written.keys())
+		if (resolution.hasWrites())
+			for (declaration in resolution.writes().keys())
 				context.recordAssignedDeclaration(declaration);
 		// A default-argument prologue's fill is no write a closure must share: it runs before the body can make one, so a parameter only it
 		// writes is captured by value, and reads typed before a capture agree with the storage the capture leaves.
@@ -1444,6 +1443,8 @@ class BodyTyper implements BodyTyping {
 	 * so Haxeon reports it, as Rust does.
 	 */
 	public static function rejectDuplicateParameters(arguments:Array<AstArgument>):Void {
+		if (arguments.length < 2)
+			return;
 		var seen:Map<String, Bool> = [];
 		for (argument in arguments) {
 			if (argument.name == "_")

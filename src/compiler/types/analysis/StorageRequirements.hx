@@ -64,14 +64,18 @@ class StorageRequirements {
 
 	/** Reads references `[first, end)` for the declarations from `firstDeclaration` to `endDeclaration` at lambda `depth`. */
 	function collect(first:Int, end:Int, endDeclaration:Int, depth:Int):Void {
-		var written:Map<Int, Bool> = [];
+		// Made for the first declaration written: most bodies write none of theirs.
+		var written:Null<Map<Int, Bool>> = null;
 		inline function own(declaration:Int):Bool
 			return declaration >= firstDeclaration && declaration < endDeclaration
 				&& resolution.declarationLambdaDepths[declaration] == depth;
 		for (index in first...end) {
 			var declaration = resolution.declarations[index];
-			if (own(declaration) && writes(index, declaration))
-				written.set(declaration, true);
+			if (own(declaration) && writes(index, declaration)) {
+				var found:Map<Int, Bool> = written ?? new Map<Int, Bool>();
+				found.set(declaration, true);
+				written = found;
+			}
 		}
 		for (index in first...end) {
 			var declaration = resolution.declarations[index];
@@ -89,7 +93,8 @@ class StorageRequirements {
 					if (resolution.hasFlag(index, BodyResolution.DEEPER_TRY))
 						exceptionCells.set(identity, name);
 				case Use, Callee, Receiver, MemberCall:
-					if (refersToItself(index, declaration) || (captured && written.exists(declaration)))
+					if (refersToItself(index, declaration)
+						|| (captured && written != null && written.exists(declaration)))
 						mutableCaptures.set(identity, name);
 					// `local.method()` may write a value local through its receiver.
 					if (resolution.referenceAt(index) == MemberCall && captured && isValue(declaration)) {

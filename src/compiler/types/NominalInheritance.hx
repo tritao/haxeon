@@ -97,7 +97,10 @@ class NominalInheritance {
 		switch [actual, expected] {
 			case [TInstance(Class, _, _), TInstance(Class, _, _)]:
 				return reachesClass(actual, expected, dynamicMatch);
+			case [TInstance(Class, _, _), _] | [TInstance(Interface, _, _), _]:
 			default:
+				// Only classes and interfaces have parents (`parents`).
+				return false;
 		}
 		var seen:Map<Int, Bool> = [];
 		return reachesWithSeen(actual, expected, dynamicMatch, seen);

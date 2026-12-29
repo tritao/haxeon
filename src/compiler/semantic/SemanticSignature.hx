@@ -242,7 +242,7 @@ class SemanticSignature {
 			: '<${[for (parameter in typeParameters) parameter + parsedConstraint(fn, parameter, definitions)].join(",")}>')
 			+ "(" // Whether an argument may be omitted is part of the signature: callers are checked against the arity range.
 			+ [for (argument in fn.arguments) parsedArgument(argument, definitions)].join(",") + ")->"
-			+ parsedType(fn.result, definitions, []);
+			+ parsedType(fn.result, definitions, null);
 	}
 
 	/**
@@ -254,7 +254,7 @@ class SemanticSignature {
 		var type = (compiler.syntax.AstPredicates.isEscapingArgument(argument) ? "@:escaping " : "")
 			+ (compiler.syntax.AstPredicates.isScopedArgument(argument) ? "@:scoped " : "") + argument.name
 			+ ":"
-			+ parsedType(argument.type, definitions, []);
+			+ parsedType(argument.type, definitions, null);
 		if (argument.defaultValue == null)
 			return (argument.optional ? "?" : "") + type;
 		var span = argument.span;
@@ -266,15 +266,15 @@ class SemanticSignature {
 		if (constraints != null)
 			for (constraint in constraints)
 				if (constraint.parameter == parameter)
-					return ":" + parsedType(constraint.type, definitions, []);
+					return ":" + parsedType(constraint.type, definitions, null);
 		return "";
 	}
 
 	public static function parsed(type:AstType, aliases:Array<AstTypeAlias>):String
-		return parsedType(type, [for (alias in aliases) alias.name => alias.type], []);
+		return parsedType(type, [for (alias in aliases) alias.name => alias.type], null);
 
 	public static function parsedWithDefinitions(type:AstType, definitions:Map<String, AstType>):String
-		return parsedType(type, definitions, []);
+		return parsedType(type, definitions, null);
 
 	public static function parsedParameters(parameters:Array<String>,
 			constraints:Null<Array<compiler.syntax.Ast.AstTypeConstraint>>,
@@ -293,12 +293,12 @@ class SemanticSignature {
 			return "";
 		var bounds = [
 			for (constraint in constraints)
-				if (constraint.parameter == parameter) parsedType(constraint.type, definitions, [])
+				if (constraint.parameter == parameter) parsedType(constraint.type, definitions, null)
 		];
 		return bounds.length == 0 ? "" : bounds.length == 1 ? ":" + bounds[0] : ":(" + bounds.join(",") + ")";
 	}
 
-	static function parsedType(type:AstType, aliases:Map<String, AstType>, resolving:Map<String, Bool>):String
+	static function parsedType(type:AstType, aliases:Map<String, AstType>, resolving:Null<Map<String, Bool>>):String
 		return switch type {
 			case ErrorType(_): "_";
 			case IntType: "Int";
@@ -310,11 +310,13 @@ class SemanticSignature {
 			case NativeAbstractType(declaration, tag): '$declaration<"$tag">';
 			case NamedType(name):
 				var alias = aliases.get(name);
-				if (alias == null || resolving.exists(name)) name;
+				if (alias == null || (resolving != null && resolving.exists(name))) name;
 				else {
-					resolving.set(name, true);
-					var result = parsedType(alias, aliases, resolving);
-					resolving.remove(name);
+					// Made for the first alias followed: most types name none.
+					var active:Map<String, Bool> = resolving ?? new Map<String, Bool>();
+					active.set(name, true);
+					var result = parsedType(alias, aliases, active);
+					active.remove(name);
 					result;
 				}
 			case AppliedType(name,

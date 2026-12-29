@@ -1112,40 +1112,43 @@ class DeclarationPrints {
 
 	/** The kind facts of the declarations `types` name (`FactAspect.TypeKind`), each once; null for none. */
 	function kindsOf(types:Array<AstType>):Null<Array<Int>> {
-		var found:Array<Int> = [], seen:Map<String, Bool> = [];
-		function add(name:String):Void
-			if (!seen.exists(name)) {
-				seen.set(name, true);
-				found.push(facts.id(FactAspect.TypeKind, name));
-			}
-		function walk(type:AstType):Void
-			switch type {
-				case NativeAbstractType(declaration, _):
-					add(declaration);
-				case NamedType(name):
-					add(name);
-				case AppliedType(name, arguments):
-					add(name);
-					for (argument in arguments)
-						walk(argument);
-				case ArrayType(element), NullableType(element):
-					walk(element);
-				case MapType(key, value):
-					walk(key);
-					walk(value);
-				case FunctionType(arguments, result, _):
-					for (argument in arguments)
-						walk(argument);
-					walk(result);
-				case AnonymousType(fields):
-					for (field in fields)
-						walk(field.type);
-				case IntType, BoolType, FloatType, StringType, VoidType, InferredType, ErrorType(_):
-			}
+		var found:Array<Int> = [];
 		for (type in types)
-			walk(type);
+			addKinds(type, found);
 		return found.length == 0 ? null : found;
 	}
+
+	function addKind(name:String, found:Array<Int>):Void {
+		// A name's fact has one id, and a declaration names few types.
+		var id = facts.id(FactAspect.TypeKind, name);
+		if (found.indexOf(id) < 0)
+			found.push(id);
+	}
+
+	function addKinds(type:AstType, found:Array<Int>):Void
+		switch type {
+			case NativeAbstractType(declaration, _):
+				addKind(declaration, found);
+			case NamedType(name):
+				addKind(name, found);
+			case AppliedType(name, arguments):
+				addKind(name, found);
+				for (argument in arguments)
+					addKinds(argument, found);
+			case ArrayType(element), NullableType(element):
+				addKinds(element, found);
+			case MapType(key, value):
+				addKinds(key, found);
+				addKinds(value, found);
+			case FunctionType(arguments, result, _):
+				for (argument in arguments)
+					addKinds(argument, found);
+				addKinds(result, found);
+			case AnonymousType(fields):
+				for (field in fields)
+					addKinds(field.type, found);
+			case IntType, BoolType, FloatType, StringType, VoidType, InferredType, ErrorType(_):
+		}
 }
 
 /** Digests added lane by lane, so that the order they come in is no part of the sum: members found by name. */
