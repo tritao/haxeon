@@ -17,6 +17,10 @@ import sys.io.File;
  */
 class LanguageServiceBuildCacheMain {
 	static function main():Void {
+		// Each step names its caches itself. The environment's come before the project's, and `scripts/test.sh` gives every suite
+		// a `HAXEON_BUILD_CACHE` of its own. A value set to nothing counts as unset (a test worker restores them afterwards).
+		for (variable in ["HAXEON_BUILD_CACHE", "HAXEON_QUERY_STORE", "HAXEON_UNIT_CACHE", "HAXEON_UNIT_CACHE_READONLY"])
+			Sys.putEnv(variable, "");
 		var root = Path.join([
 			FileSystem.fullPath("."),
 			"out",
@@ -230,6 +234,20 @@ class LanguageServiceBuildCacheMain {
 			var unitResult = unitWarm.analyze("Main");
 			expect((unitResult.frontendTypedFunctions ?? 0) < coldTyped,
 				"unit-cache warm LanguageService should type fewer functions than cold");
+
+			// The environment's build cache stands for the project's, which is what the clearing above is for.
+			Sys.putEnv("HAXEON_BUILD_CACHE", Path.join([root, "elsewhere"]));
+			var overridden = new LanguageService(stdlib, null, true, null, "off");
+			loadSources(overridden);
+			overridden.configure("test-project", "test-scope", defines, null, "", null, null, null, null, null, null,
+				[stores]);
+			expect(!overridden.storeLoaded, "HAXEON_BUILD_CACHE should override the project build cache");
+			Sys.putEnv("HAXEON_BUILD_CACHE", stores);
+			var named = new LanguageService(stdlib, null, true, null, "off");
+			loadSources(named);
+			named.configure("test-project", "test-scope", defines);
+			expect(named.storeLoaded, "LanguageService should load the build cache HAXEON_BUILD_CACHE names");
+			Sys.putEnv("HAXEON_BUILD_CACHE", "");
 
 			// 6. Fast single-file body-only edit accuracy, fallback, and latency on a multi-module workspace.
 			verifyFastBodyEdits(stdlib, defines);
