@@ -70,7 +70,7 @@ class RunnerTest(unittest.TestCase):
     def test_targets(self):
         self.assertEqual(run.LANGS, ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust", "blood",
                                      "haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit",
-                                     "haxeon-wasm-gc", "haxeon-wasm32"])
+                                     "haxeon-wasm-gc", "haxeon-wasm32", "dart-wasm", "rust-wasm32"])
         self.assertEqual(set(run.TITLES), set(run.LANGS))
         for lang in run.LANGS:
             for spec in run.PROBLEMS.values():
@@ -88,6 +88,25 @@ class RunnerTest(unittest.TestCase):
             commands, cmd, _ = self.commands(lang)
             self.assertEqual([c[2:] for c in commands], [options])
             self.assertEqual(any(part.endswith("main.hl") for part in cmd), lang != "haxeon-aot")
+
+    def test_other_wasm_builds(self):
+        def which(name):
+            return name
+
+        for lang, program in [("dart-wasm", "dart-wasm-host.js"), ("rust-wasm32", "wasi-host.js")]:
+            with tempfile.TemporaryDirectory() as tmp, patch.object(run.shutil, "which", side_effect=which), \
+                    patch.object(run, "find_node", return_value="node"), patch.object(run, "sh") as sh, \
+                    patch.object(run.subprocess, "run") as probe:
+                probe.return_value.stdout = tmp
+                cmd, _ = run.build(lang, "fasta", run.PROBLEMS["fasta"], Path(tmp) / lang)
+                self.assertTrue(any(part.endswith(program) for part in cmd))
+                self.assertTrue(cmd[-1].endswith("app.wasm"))
+                build = [str(part) for part in sh.call_args.args[0]]
+                if lang == "dart-wasm":
+                    self.assertEqual(build[1:3], ["compile", "wasm"])
+                    self.assertNotIn("dart:io", (Path(tmp) / lang / "app.dart").read_text())
+                else:
+                    self.assertIn("wasm32-wasip1", build)
 
     def test_wasm_builds(self):
         def execute(cmd, cwd, env=None):
@@ -288,8 +307,8 @@ class RunnerTest(unittest.TestCase):
             rows = run.measure("binarytrees", run.LANGS, Path("."), 0, 1, False, baseline)
         self.assertEqual([r["lang"] for r in rows], run.LANGS +
                          ["base-haxeon-aot", "base-haxeon-jit", "base-haxeon"])
-        self.assertEqual([c.args[-1] for c in build.call_args_list], [run.ROOT]*14 + [baseline]*3)
-        self.assertEqual(len({c.args[3] for c in build.call_args_list}), 17)
+        self.assertEqual([c.args[-1] for c in build.call_args_list], [run.ROOT]*len(run.LANGS) + [baseline]*3)
+        self.assertEqual(len({c.args[3] for c in build.call_args_list}), len(run.LANGS) + 3)
         self.assertTrue(all(r["times"] == [1] for r in rows))
 
 

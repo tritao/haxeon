@@ -2,7 +2,7 @@
 """Cross-language benchmark runner: Haxeon, stock Haxe, .NET, Dart, Go, Rust and Blood, ahead of time and on their JITs.
 
 Targets come in three groups, compared like with like (GROUPS): release native executables, programs a JIT or VM runs, and
-Haxeon's two Wasm backends under Node.
+Wasm modules under Node: Haxeon's two backends, Dart and Rust.
 
 Sources live in <problem>/<variant>.{hx,cs,dart,go,rs,blood}; expected outputs in
 <problem>/<input>_out. Problems and variants are adapted from
@@ -100,7 +100,7 @@ PROBLEMS = {
 GROUPS = [
     ("AOT vs. AOT (Release)", ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust", "blood"]),
     ("JIT / VM vs. JIT / VM", ["haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit"]),
-    ("WebAssembly (Node / V8)", ["haxeon-wasm-gc", "haxeon-wasm32"]),
+    ("WebAssembly (Node / V8)", ["haxeon-wasm-gc", "haxeon-wasm32", "dart-wasm", "rust-wasm32"]),
 ]
 AOT_LANGS = GROUPS[0][1]
 WASM_LANGS = GROUPS[2][1]
@@ -110,6 +110,7 @@ TITLES = {
     "haxeon-jit": "Haxeon JIT", "haxeon": "Haxeon JIT (dev)", "haxe-hl": "Haxe/HL JIT", "csharp": "C# JIT",
     "dart-jit": "Dart JIT", "go": "Go", "rust": "Rust", "blood": "Blood",
     "haxeon-wasm-gc": "Haxeon Wasm GC", "haxeon-wasm32": "Haxeon Wasm32",
+    "dart-wasm": "Dart Wasm GC", "rust-wasm32": "Rust Wasm32",
 }
 # Other names --langs accepts; results always carry the canonical one.
 ALIASES = {"dart": "dart-aot", "haxeon-dev": "haxeon"}
@@ -221,6 +222,52 @@ def find_node():
     if int(version.lstrip("v").partition(".")[0] or 0) < NODE_VERSION:
         raise Skip(f"Wasm targets need Node {NODE_VERSION} or newer (found {version})")
     return node
+
+
+# dart2wasm has no dart:io. What the benchmarks use of it is writing to stdout, which this stands in for.
+DART_WASM_STDOUT = """\
+import 'dart:js_interop';
+import 'dart:typed_data';
+
+@JS('benchWrite')
+external void _write(JSUint8Array bytes);
+
+class IOSink {
+  void write(String text) => add(Uint8List.fromList(text.codeUnits));
+  void add(Uint8List bytes) => _write(bytes.toJS);
+}
+
+final stdout = IOSink();
+"""
+RUST_WASM_TARGET = "wasm32-wasip1"
+
+
+def build_dart_wasm(src, work):
+    dart = find(DART, "dart")
+    if not dart:
+        raise Skip("dart not installed (.tools/dart-sdk)")
+    node = find_node()
+    (work / "app.dart").write_text(src.read_text().replace("import 'dart:io';", "import 'stdout.dart';"))
+    (work / "stdout.dart").write_text(DART_WASM_STDOUT)
+    # -O2 optimizes without omitting the checks the language requires, which -O3 does.
+    sh([dart, "compile", "wasm", "-O2", "--no-source-maps", "app.dart", "-o", "app.wasm"], work, tool_env())
+    return [node, str(HERE / "dart-wasm-host.js"), str(work / "app.mjs"), str(work / "app.wasm")], None
+
+
+def build_rust_wasm(src, work):
+    rustc = shutil.which("rustc")
+    if not rustc:
+        raise Skip("rustc not installed")
+    node = find_node()
+    libdir = subprocess.run([rustc, "--print", "target-libdir", "--target", RUST_WASM_TARGET],
+                            capture_output=True, text=True).stdout.strip()
+    if not libdir or not Path(libdir).is_dir():
+        raise Skip(f"Rust has no {RUST_WASM_TARGET} library (rustup target add {RUST_WASM_TARGET})")
+    shutil.copy(src, work / "app.rs")
+    module = work / "app.wasm"
+    sh([rustc, "--edition", "2021", "--target", RUST_WASM_TARGET, "-O", "-C", "strip=symbols", "-o", str(module),
+        "app.rs"], work)
+    return [node, "--no-warnings", str(HERE / "wasi-host.js"), str(module)], None
 
 
 def build_haxeon_wasm(lang, src, work, root):
@@ -373,6 +420,10 @@ def build(lang, problem, spec, work, root=ROOT):
         raise ValueError(lang)
     src = HERE / problem / source_name(lang, spec)
     work.mkdir(parents=True, exist_ok=True)
+    if lang == "dart-wasm":
+        return build_dart_wasm(src, work)
+    if lang == "rust-wasm32":
+        return build_rust_wasm(src, work)
     if lang in WASM_LANGS:
         return build_haxeon_wasm(lang, src, work, root)
     if lang.startswith("haxeon"):
@@ -455,7 +506,7 @@ def sizes(lang, cmd):
     program = Path(cmd[-1])
     size = program.stat().st_size
     if lang in WASM_LANGS:
-        # A Wasm program ships with the JavaScript that hosts it.
+        # A Wasm program ships with the JavaScript that hosts it: Haxeon's host, dart2wasm's glue, or the WASI loader.
         return dict(exe_bytes=size, shipped_bytes=size + Path(cmd[-2]).stat().st_size,
                     runtime_bytes=runtime_bytes(lang, cmd))
     # A .NET program is a directory. The others are one file, among intermediate files of the build.

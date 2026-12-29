@@ -83,6 +83,8 @@ jobs:
         run: |
           sudo apt-get install -y clang zlib1g-dev llvm-18 clang-18
           benchmarks/compile-speed/install-toolchains.sh dotnet dart blood
+          # rust-wasm32's standard library; dart-wasm needs only the Dart SDK.
+          rustup target add wasm32-wasip1
           {
             grep -m1 '^model name' /proc/cpuinfo
             .tools/haxe/haxe --version | sed 's/^/Haxe /'

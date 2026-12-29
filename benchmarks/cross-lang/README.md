@@ -2,7 +2,8 @@
 
 Compare Haxeon with stock Haxe/HashLink, .NET, Dart, Go, Rust and Blood on the same algorithms, like with like: release native
 executables against each other (AOT vs. AOT), and programs run by a JIT or VM against each other (JIT vs. JIT). A third
-group, WebAssembly, tracks Haxeon's Wasm GC and wasm32 backends (`haxeon-wasm-gc`, `haxeon-wasm32`) under Node.
+group, WebAssembly, runs modules under Node: Haxeon's Wasm GC and wasm32 backends (`haxeon-wasm-gc`, `haxeon-wasm32`),
+Dart (`dart-wasm`, `dart compile wasm`) and Rust (`rust-wasm32`, `wasm32-wasip1`).
 
 ```sh
 ./benchmarks/cross-lang/run.py --test-only             # build + verify output only
@@ -17,14 +18,21 @@ and so do the `llc-18` and `clang-18` Blood runs (on Ubuntu 24.04, `apt install 
 
 ## WebAssembly
 
-The Wasm targets need Node 22 or newer and are skipped without it. They run the same programs with one change: a Wasm GC
+The Wasm targets need Node 22 or newer and are skipped without it. Haxeon's run the same programs with one change: a Wasm GC
 program has no `Sys.args()`, so `run.py` replaces it with a module that asks the host for the arguments, which
 [`wasm-host.js`](wasm-host.js) gives it over the web SDK's `haxeon-host.js`. Each is built with
 `haxeon build --target TARGET --build-mode release`. Program size is the `.wasm` module; Shipped adds the host script, and
 Runtime is Node. Times include Node's startup and its compilation of the module.
 
+The external baselines use the same sources as their native targets. `dart-wasm` is built with `-O2`, which keeps the
+checks the language requires, and runs over the glue the compiler writes ([`dart-wasm-host.js`](dart-wasm-host.js)).
+dart2wasm has no `dart:io`, so `fasta` writes through a stand-in for `stdout` that hands its bytes to the host.
+`rust-wasm32` is built with `-O` for `wasm32-wasip1` (`rustup target add wasm32-wasip1`) and runs under Node's WASI
+([`wasi-host.js`](wasi-host.js)). Every host writes stdout synchronously ([`sync-stdout.js`](sync-stdout.js)), so peak
+RSS does not count buffered output.
+
 ```sh
-./benchmarks/cross-lang/run.py --langs haxeon-wasm-gc,haxeon-wasm32 --runs 3
+./benchmarks/cross-lang/run.py --langs haxeon-wasm-gc,haxeon-wasm32,dart-wasm,rust-wasm32 --runs 3
 ```
 
 ## GitHub Actions
