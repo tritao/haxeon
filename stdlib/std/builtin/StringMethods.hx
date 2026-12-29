@@ -324,7 +324,7 @@ class StringMethods {
 
 	/**
 		`text.utf8Bytes()`: the UTF-8 bytes of `text`, read in place, for the formats that are bytes (hexadecimal, Base64,
-		percent-encoding). It copies nothing where text is stored as UTF-8.
+		percent-encoding). It is `text` itself: nothing is copied or allocated.
 	 **/
 	public static inline function utf8Bytes(text:String):std.text.Utf8Bytes
 		return std.text.Utf8Bytes(text);

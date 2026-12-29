@@ -61,7 +61,7 @@ internal function previous(text:String, offset:Int):Int {
 }
 
 /** Whether `offset` is in `text` and not inside a code point. */
-internal function isBoundary(text:String, offset:Int):Bool
+@:noGc internal function isBoundary(text:String, offset:Int):Bool
 	return offset >= 0 && offset <= end(text) && (offset == end(text) || !isContinuation(byteAt(text, offset)));
 
 /** The text from `start` to `end`. */
@@ -69,7 +69,7 @@ internal function slice(text:String, start:Int, end:Int):String
 	return byteSlice(text, start, end);
 
 /** Where `needle` first starts at `from` or after it; -1 when it does not. */
-internal function find(text:String, needle:String, from:Int):Int {
+@:noGc internal function find(text:String, needle:String, from:Int):Int {
 	var length = end(needle), last = end(text) - length;
 	var at = from;
 	while (at <= last) {
@@ -81,7 +81,7 @@ internal function find(text:String, needle:String, from:Int):Int {
 }
 
 /** Where the last `needle` that ends at `before` or earlier starts; -1 when there is none. */
-internal function findLast(text:String, needle:String, before:Int):Int {
+@:noGc internal function findLast(text:String, needle:String, before:Int):Int {
 	var length = end(needle), at = before - length;
 	while (at >= 0) {
 		if (matchesAt(text, needle, at, length))
@@ -106,7 +106,7 @@ internal function findLast(text:String, needle:String, before:Int):Int {
 @:noGc internal function sequenceWidth(lead:Int):Int
 	return lead < 0xC0 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : lead < 0xF8 ? 4 : 1;
 
-internal function isContinuation(byte:Int):Bool
+@:noGc internal function isContinuation(byte:Int):Bool
 	return byte & 0xC0 == 0x80;
 /**
 	The storage offset `units` UTF-16 units into `text`, counting on from `fromUnits` units at `fromOffset`, an earlier

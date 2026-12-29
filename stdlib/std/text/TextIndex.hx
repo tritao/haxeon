@@ -7,18 +7,18 @@ package std.text;
  * `text.indexAfter(index)` and `text.indexBefore(index)`.
  */
 abstract TextIndex(Int) {
-	internal inline function new(offset:Int)
+	@:noGc internal inline function new(offset:Int)
 		this = offset;
 
 	/** Whether this index comes before `other`, in the same text. */
-	public inline function isBefore(other:TextIndex):Bool
+	@:noGc public inline function isBefore(other:TextIndex):Bool
 		return this < other.offset();
 
 	/** Whether this index is the same position as `other`, in the same text. */
-	public inline function equals(other:TextIndex):Bool
+	@:noGc public inline function equals(other:TextIndex):Bool
 		return this == other.offset();
 
 	/** The storage offset, for the methods that read the text at this index. */
-	internal inline function offset():Int
+	@:noGc internal inline function offset():Int
 		return this;
 }
