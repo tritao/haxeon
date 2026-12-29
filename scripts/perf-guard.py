@@ -157,7 +157,8 @@ SERVER_ENTRY = "cli.CompilerServer"
 LSP_ENTRY = "editor.lsp.LspMain"
 # Where the measured programs and the trees they compile are written (measured_root), set by main. A compile's work follows the
 # length of the paths it reads and writes, so under the output directory, whose path is the checkout's, two checkouts would
-# measure differently with nothing else changed. The logs stay in the output directory.
+# measure differently with nothing else changed. Everything a measured process is pointed at goes here: the trees, the
+# projects, the digest store. The logs stay in the output directory.
 MEASURED = None
 
 
@@ -2211,7 +2212,7 @@ def live_server_memory(session):
 
 def measure_live_edits(out, owners=False):
     """The live part (the comment above LIVE_BASELINE), with haxeon-aot current; with `owners`, the live data by owner too."""
-    work = os.path.join(out, "live")
+    work = os.path.join(MEASURED, "live")
     # Kept between runs, as a user's is: it holds the server program the CLI builds once for the checkout's compiler.
     session = os.path.join(work, "session")
     os.makedirs(session, exist_ok=True)
@@ -2219,12 +2220,19 @@ def measure_live_edits(out, owners=False):
     # What a user's edits run on: the CLI and the server built ahead of time (main builds haxeon-aot when it is not current).
     mode = "aot"
     metrics = {}
-    for app in live_apps(work):
-        stop_workers(session)
-        try:
-            metrics.update(measure_live_app(app, work, env, mode, owners))
-        finally:
+    logs = os.path.join(out, "live")
+    os.makedirs(logs, exist_ok=True)
+    try:
+        for app in live_apps(work):
             stop_workers(session)
+            try:
+                metrics.update(measure_live_app(app, work, env, mode, owners))
+            finally:
+                stop_workers(session)
+    finally:
+        # Written beside the projects they watch; kept with the run's other logs.
+        for log in glob.glob(os.path.join(work, "*.log")):
+            shutil.copy(log, logs)
     return metrics
 
 
@@ -3367,9 +3375,9 @@ def main(arguments):
     os.makedirs(out, exist_ok=True)
     # Every command the guard runs keeps its file digests in a store of the guard's, never the user's (build.execution.DigestStore);
     # the small project's modes each name one of their own.
-    os.environ["HAXEON_DIGEST_STORE"] = os.path.join(out, "content-digests")
     global MEASURED
     MEASURED = measured_root(out)
+    os.environ["HAXEON_DIGEST_STORE"] = os.path.join(MEASURED, "content-digests")
     hl = hashlink()
     _, uncached = measured_state()
     if uncached:

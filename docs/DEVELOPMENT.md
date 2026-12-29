@@ -178,13 +178,13 @@ data by owner after its last edit, to tell what a regression kept.
 
 The ui app measures the compiler, not the UI library: it is made and built from a frozen input, the app template, the packages it
 compiles (haxeon-ui and the packages it depends on by path, NativeKit's bindings among them) and NativeKit, at the revision
-`ui_input_revision` in `tests/perf/live-baseline.json` names, extracted with `git archive` into `out/perf-guard/live/ui-input-*`
+`ui_input_revision` in `tests/perf/live-baseline.json` names, extracted with `git archive` into `/var/tmp/haxeon-perf-guard/*/live/ui-input-*` (a path of the same length for any checkout)
 with the submodules in them at the commits that revision pins (taken from the checkout's clones, a missing commit fetched alone).
 The guard writes the template's files as `haxeon create` does, names the frozen packages as the checkout's registry does (`ui`,
 `platform`, ...), and points the project's `ui` dependency at the frozen copy with `[patch.haxeon]`, so the packages' native
 libraries are built from the frozen sources too and match the frozen bindings. Only the standard library is the checkout's: the
 compiler is built with it. A change to `packages/` or `templates/` therefore leaves the ui metrics where they were. The first run on a revision builds the app's native libraries, which takes minutes; later runs
-keep them (`out/perf-guard/live/ui-app`), and configure them again after a configure that failed. The submodules are read from
+keep them (`live/ui-app` beside it), and configure them again after a configure that failed. The submodules are read from
 the checkout's clones, which `bootstrap-tools.sh` does not fetch; in a fresh worktree, before the guard:
 
 ```sh
