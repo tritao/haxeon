@@ -25,7 +25,7 @@ const contextualExamples = [
   '#override function run() {}',
   '#internal class Helper {}',
   '#internal static function helper() {}',
-  '#scoped var owned = #cast #null;',
+  '#scoped var owned = #cast #null; var raw = #untyped value;',
   '#scoped /* ownership */ var other;',
   'function keep(#escaping cb:() -> Void) {}',
   '#async function fetch() { #await run(); }',
@@ -60,9 +60,9 @@ function checkHaxeKeywords() {
     propertyModifiers,
   ];
   const grammarWords = new Set(rules.flatMap(({ match }) => {
-    const alternatives = match.match(/^\\b\(\?:([\w|]+)\)\\b/);
-    assert.ok(alternatives, `Expected keyword alternatives in ${match}`);
-    return alternatives[1].split('|');
+    const groups = [...match.matchAll(/\\b\(\?:([\w|]+)\)\\b/g)];
+    assert.ok(groups.length > 0, `Expected keyword alternatives in ${match}`);
+    return groups.flatMap(([, alternatives]) => alternatives.split('|'));
   }));
   assert.deepEqual(grammarWords, new Set([...lexerWords, ...contextualWords]));
 
