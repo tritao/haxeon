@@ -2553,22 +2553,13 @@ class WasmFunctionLower {
 
 	/** Linear Dynamic representation of a value: primitives are boxed with their runtime type id. */
 	function boxedValue(type:IrType, source:Int, destination:Int, allocator:Int):Array<WasmInstruction> {
+		var size = compiler.backend.wasm.WasmTarget.linearBoxSize(type);
+		if (size == 0)
+			return [LocalGet(source), LocalSet(destination)];
 		// A Float32 boxes at its width, its value widened into a Float box's layout (WasmNumberBoxes).
 		var widen = type.match(F32), id = typeId(type);
 		if (widen)
 			type = F64;
-		var size = switch type {
-			case I32, Bool, RawPtr, TypeRef:
-				WasmLayout.DYN_I32_SIZE;
-			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK):
-				WasmLayout.DYN_I32_SIZE;
-			case F64:
-				WasmLayout.DYN_F64_SIZE;
-			case I64:
-				WasmLayout.DYN_I64_SIZE;
-			default:
-				return [LocalGet(source), LocalSet(destination)];
-		};
 		var box:Array<WasmInstruction> = [
 			I32Const(size),
 			Call(allocator),

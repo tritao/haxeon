@@ -62,4 +62,18 @@ class WasmTarget {
 				Iterator(_), Function(_, _), Nullable(_): true;
 			default: false;
 		};
+
+	/**
+	 * The size of the box the linear backend allocates to make a value of `type` Dynamic, or 0 when the value already is one.
+	 * The lowering allocates by it and the root analysis counts a safepoint by it, so the two cannot disagree.
+	 */
+	public static function linearBoxSize(type:IrType):Int
+		return switch type {
+			case I32, Bool, RawPtr, TypeRef: WasmLayout.DYN_I32_SIZE;
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK): WasmLayout.DYN_I32_SIZE;
+			// A Float32 boxes at its width, in a Float box's layout.
+			case F32, F64: WasmLayout.DYN_F64_SIZE;
+			case I64: WasmLayout.DYN_I64_SIZE;
+			default: 0;
+		};
 }

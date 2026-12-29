@@ -177,11 +177,9 @@ class WasmGcRoots {
 						fields.exists(typeName + "." + body.symbol(row).name);
 					default: false;
 				};
-			case IrOpcode.ToDyn:
-				switch body.valueType(body.operand(row, 0)) {
-					case I32, Bool, I64, F64: true;
-					default: false;
-				};
+			case IrOpcode.ToDyn: WasmTarget.linearBoxSize(body.valueType(body.operand(row, 0))) > 0;
+			// An iterator read as Dynamic boxes the element it takes from number storage (`__array_get_any`).
+			case IrOpcode.IteratorNext: body.valueType(body.output(row)).match(Dyn | Structure(_));
 			// A cast to a function type may allocate an adapter closure (WasmLinearClosureAdapters).
 			case IrOpcode.SafeCast: body.valueType(body.output(row)).match(Function(_, _));
 			default: false;

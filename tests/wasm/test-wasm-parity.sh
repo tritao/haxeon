@@ -276,9 +276,9 @@ while IFS=$'\t' read -r case_name _; do
 			"tests/programs/$case_name.hx"
 	fi
 	# A collection at every allocation finds the reference a safepoint does not root: one only a handler or a deferred
-	# action reads after a suspended or caught call, a lambda's captured receiver.
+	# action reads after a suspended or caught call, a lambda's captured receiver, a value live while another is boxed.
 	case $case_name in
-	async-await | generic-inferred-results | super-in-closures)
+	async-await | dynamic-box-roots | generic-inferred-results | sized-scalar-boxes | super-in-closures)
 		output="$parity_output_dir/wasm-parity-stress-$case_name.wasm"
 		rm -f "$output"
 		haxeon_compile_logged_async "$parity_output_dir/wasm-parity-logs/stress-$case_name.log" \
