@@ -1,5 +1,8 @@
 package build.native;
 
+import platform.HostSystem;
+import platform.HostFiles;
+import std.process.Environment;
 import build.BuildEnvironment;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
@@ -8,7 +11,6 @@ import platform.TargetLayout;
 import platform.UserCache;
 import project.ResolvedPackage;
 import project.Sdk;
-import sys.FileSystem;
 
 /**
  * Where CMake packages build when a project build shares them. Every project that uses a native package reaches the
@@ -48,7 +50,7 @@ class NativeCache {
 	 * directory, `off` disables the cache. The instrumented flavor keeps its own trees, which publish debug databases as well.
 	 */
 	public static function root(home:String, environment:BuildEnvironment):Null<String> {
-		var configured = Sys.getEnv("HAXEON_NATIVE_CACHE");
+		var configured = Environment.variable("HAXEON_NATIVE_CACHE");
 		if (environment.instrument != null || configured == "off" || configured == "0" || !cmakeAtLeast())
 			return null;
 		scriptHome = home;
@@ -66,7 +68,7 @@ class NativeCache {
 	 * answer, so keys and CMake arguments stay the same and nothing rebuilds.
 	 */
 	public static function canonical(path:String):String {
-		var exists = FileSystem.exists(path), normalized = Paths.normalize(exists ? FileSystem.fullPath(path) : path);
+		var exists = HostFiles.exists(path), normalized = Paths.normalize(exists ? HostFiles.fullPath(path) : path);
 		var known = realPaths.get(normalized);
 		if (known != null)
 			return known;
@@ -95,9 +97,9 @@ class NativeCache {
 			return;
 		var pending:Array<String> = [], seen = new Map<String, Bool>();
 		for (path in paths) {
-			if (path == null || !FileSystem.exists(path))
+			if (path == null || !HostFiles.exists(path))
 				continue;
-			var normalized = Paths.normalize(FileSystem.fullPath(path));
+			var normalized = Paths.normalize(HostFiles.fullPath(path));
 			if (realPaths.exists(normalized) || seen.exists(normalized) || normalized.contains(";")
 				|| normalized.contains("|"))
 				continue;
@@ -123,7 +125,7 @@ class NativeCache {
 	}
 
 	static function remember(normalized:String, real:String):String {
-		if (Sys.systemName() == "Windows" && real.byteLength() > 1 && real.utf8Bytes().get(1) == ":".code) {
+		if (HostSystem.isWindows() && real.byteLength() > 1 && real.utf8Bytes().get(1) == ":".code) {
 			var second = real.utf8Bytes().textIndex(1);
 			real = real.slice(real.startIndex(), second).toLowerCase() + real.slice(second);
 		}
@@ -176,7 +178,7 @@ class NativeCache {
 				marker:String
 			} {
 		var identity = [environment.target.toString(), ninja].concat(entries).concat(toolchainEnvironment()).join("\n");
-		if (Sys.systemName() == "Windows" || Sys.systemName() == "Mac")
+		if (HostSystem.isWindows() || HostSystem.isMac())
 			identity = identity.toLowerCase();
 		var digest = TextDigest.sha256(identity),
 			key = digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(10)),
@@ -204,11 +206,11 @@ class NativeCache {
 	 * configures and probes never observe a mid-read rename or race with a probe writing a fresh mark.
 	 */
 	static function forgetUnusableProbe(marker:String, lockPath:String):Void {
-		if (!FileSystem.exists(marker))
+		if (!HostFiles.exists(marker))
 			return;
 		var expected = cmakeVersion == null ? null : "0 " + cmakeVersion;
 		function usable(path:String):Bool {
-			var recorded = sys.io.File.getContent(path).trim();
+			var recorded = HostFiles.readText(path).trim();
 			return recorded == expected || (expected == null && recorded.startsWith("0 "));
 		}
 		try {
@@ -231,13 +233,13 @@ class NativeCache {
 		}
 		var aside = marker + ".unusable-" + Std.random(0x7fffffff);
 		try {
-			FileSystem.rename(marker, aside);
-			if (usable(aside) && !FileSystem.exists(marker))
-				FileSystem.rename(aside, marker);
+			HostFiles.rename(marker, aside);
+			if (usable(aside) && !HostFiles.exists(marker))
+				HostFiles.rename(aside, marker);
 		} catch (_:Exception) {}
 		try {
-			if (FileSystem.exists(aside))
-				FileSystem.deleteFile(aside);
+			if (HostFiles.exists(aside))
+				HostFiles.deleteFile(aside);
 		} catch (_:Exception) {}
 	}
 
@@ -268,7 +270,7 @@ class NativeCache {
 			.concat(initialCache == null ? [] : ['initial cache, layout $initialCacheLayout'].concat(initialCache))
 			.join("\n");
 		// Case-insensitive file systems (Windows, macOS) reach one directory by several spellings.
-		if (Sys.systemName() == "Windows" || Sys.systemName() == "Mac")
+		if (HostSystem.isWindows() || HostSystem.isMac())
 			identity = identity.toLowerCase();
 		var digest = TextDigest.sha256(identity),
 			key = digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(10)),

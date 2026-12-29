@@ -1,5 +1,9 @@
 package cli.live;
 
+import platform.Console;
+import platform.HostFiles;
+import std.process.Environment;
+import std.time.Clock;
 import build.LiveEntryPoints;
 import cli.live.LivePublication.LiveDescription;
 import compiler.core.InternalError;
@@ -10,8 +14,6 @@ import std.code.LoadedModule;
 import std.code.Patch;
 import std.encoding.Base64;
 import std.profile.ProfileSpan;
-import sys.FileSystem;
-import sys.io.File;
 
 private typedef FullModule = {
 	final module:std.bytes.Bytes;
@@ -26,7 +28,7 @@ class LiveHost {
 	 * lost the running module's history (a new compiler session, after a worker crash say, or one that numbers the module
 	 * from scratch): none of them can patch, so each is refused, and starting the app afresh loads the latest.
 	 */
-	static final strict:Bool = Sys.getEnv("HAXEON_LIVE_STRICT") == "1";
+	static final strict:Bool = Environment.variable("HAXEON_LIVE_STRICT") == "1";
 
 	static final color:Bool = detectColor();
 
@@ -38,34 +40,34 @@ class LiveHost {
 	static inline final BOLD_YELLOW = "\x1b[1;33m";
 
 	static function detectColor():Bool {
-		var noColor = Sys.getEnv("NO_COLOR");
+		var noColor = Environment.variable("NO_COLOR");
 		if (noColor != null && noColor != "")
 			return false;
-		var liveColor = Sys.getEnv("HAXEON_LIVE_COLOR");
+		var liveColor = Environment.variable("HAXEON_LIVE_COLOR");
 		if (liveColor != null && liveColor != "")
 			return liveColor == "1";
-		return Sys.getEnv("TERM") != "dumb" && Sys.getEnv("HAXEON_STDERR_TERMINAL") == "1";
+		return Environment.variable("TERM") != "dumb" && Environment.variable("HAXEON_STDERR_TERMINAL") == "1";
 	}
 
 	static function main():Void {
-		var args = Sys.args();
+		var args = Environment.arguments();
 		if (args.length != 3)
 			throw new InternalError("Usage: LiveHost <module.hl> <entry> <arguments-json>");
 		var path = args[0], entry = args[1], arguments = args[2];
 		// An application that starts another copy of itself (a second window) starts it through a host the same way.
-		Sys.putEnv("HAXEON_LIVE_MODULE", FileSystem.absolutePath(path));
+		Sys.putEnv("HAXEON_LIVE_MODULE", HostFiles.absolutePath(path));
 		Sys.putEnv("HAXEON_LIVE_ENTRY", entry);
 		var stamp = readStamp(path);
 		var description = readDescription(path);
 		// The compiler publishes a patch before the full module, so the description can lead the module files.
 		// Nothing is on screen yet, so waiting here is cheap; a compiler that writes no marker is trusted after a second.
-		var waitingSince = Sys.time(),
+		var waitingSince = Clock.unixTime(),
 			loadedBytes = readFullModule(path, description, false);
 		while (loadedBytes == null) {
-			Sys.sleep(0.02);
+			Clock.sleep(0.02);
 			stamp = readStamp(path);
 			description = readDescription(path);
-			loadedBytes = readFullModule(path, description, Sys.time() - waitingSince > 1.0);
+			loadedBytes = readFullModule(path, description, Clock.unixTime() - waitingSince > 1.0);
 		}
 		var module = LoadedModule.load(loadedBytes.module, loadedBytes.identity).unwrap();
 		var revision = description.revision;
@@ -81,9 +83,9 @@ class LiveHost {
 			while (running) {
 				running = module.callInt(entryPoint(module, entry + "." + LiveEntryPoints.TICK)) != 0;
 				var published = readStamp(path);
-				var seenAt = Sys.time();
+				var seenAt = Clock.unixTime();
 				var candidate = published == null || published != stamp ? tryDescription(path) : null;
-				var describedAt = Sys.time();
+				var describedAt = Clock.unixTime();
 				if (candidate != null)
 					stamp = published;
 				if (candidate != null
@@ -112,8 +114,8 @@ class LiveHost {
 						var hookErrors:Array<String> = [];
 						ProfileSpan.begin("live.patch");
 						try {
-							var patchBytes = File.getBytes(path + ".hlp");
-							readAt = Sys.time();
+							var patchBytes = HostFiles.readBytes(path + ".hlp");
+							readAt = Clock.unixTime();
 							// An app that rebuilds its UI from its code lets go of it around the patch (`LoadedModule.applyRebuilding`).
 							switch module.applyRebuilding(new Patch(revision, candidate.revision, patchBytes,
 								candidate.changedFunctions),
@@ -143,7 +145,7 @@ class LiveHost {
 						}
 						if (failure == null) {
 							reportStyled(DIM,
-								'patch timing ms: description=${Math.round((describedAt - seenAt) * 1000)} read=${Math.round((readAt - describedAt) * 1000)} apply=${Math.round((Sys.time() - readAt) * 1000)}');
+								'patch timing ms: description=${Math.round((describedAt - seenAt) * 1000)} read=${Math.round((readAt - describedAt) * 1000)} apply=${Math.round((Clock.unixTime() - readAt) * 1000)}');
 							reportStyled(GREEN, 'patched live module to revision $revision');
 							event("patch-applied", revision, 'patched the running app to revision $revision');
 						} else if (applied && strict) {
@@ -168,7 +170,7 @@ class LiveHost {
 								rejectedPublication = publicationKey(candidate);
 							else {
 								pendingReload = full;
-								pendingSince = Sys.time();
+								pendingSince = Clock.unixTime();
 							}
 						}
 					} else if (strict)
@@ -184,7 +186,7 @@ class LiveHost {
 							rejectedPublication = publicationKey(candidate);
 						else {
 							pendingReload = full;
-							pendingSince = Sys.time();
+							pendingSince = Clock.unixTime();
 						}
 					}
 				}
@@ -192,7 +194,7 @@ class LiveHost {
 				if (pending != null) {
 					// Never block the app's thread on the compiler: check once per tick. A compiler that writes no marker
 					// is trusted after a few seconds.
-					var bytes = readFullModule(path, pending, Sys.time() - pendingSince > 3.0);
+					var bytes = readFullModule(path, pending, Clock.unixTime() - pendingSince > 3.0);
 					if (bytes != null) {
 						pendingReload = null;
 						var replacement = reload(module, description, pending, bytes, entry, arguments);
@@ -212,7 +214,7 @@ class LiveHost {
 			}
 			var status = module.callInt(entryPoint(module, entry + "." + LiveEntryPoints.CLOSE));
 			if (status != 0)
-				Sys.exit(status);
+				Environment.exit(status);
 		} catch (error:Exception) {
 			try
 				module.callInt(entryPoint(module, entry + "." + LiveEntryPoints.CLOSE))
@@ -344,8 +346,8 @@ class LiveHost {
 
 	/** Flushes each message because the watcher redirects this process's output to a log file. */
 	static function reportStyled(style:String, message:String):Void {
-		Sys.println(color ? DIM_CYAN + "haxeon:" + RESET + " " + style + message + RESET : "haxeon: " + message);
-		Sys.stdout().flush();
+		println(color ? DIM_CYAN + "haxeon:" + RESET + " " + style + message + RESET : "haxeon: " + message);
+		Console.flush();
 	}
 
 	/**
@@ -358,13 +360,13 @@ class LiveHost {
 	static function readFullModule(path:String, target:LiveDescription, trustMissing:Bool):Null<FullModule> {
 		var wanted = publicationKey(target), marker = readMarker(path);
 		if (marker == wanted) {
-			var bytes:FullModule = {module: File.getBytes(path), identity: File.getBytes(path + ".hli")};
+			var bytes:FullModule = {module: HostFiles.readBytes(path), identity: HostFiles.readBytes(path + ".hli")};
 			if (readMarker(path) == wanted)
 				return bytes;
 			return null;
 		}
 		if (marker == null && trustMissing && readStamp(path) == null) {
-			var bytes:FullModule = {module: File.getBytes(path), identity: File.getBytes(path + ".hli")};
+			var bytes:FullModule = {module: HostFiles.readBytes(path), identity: HostFiles.readBytes(path + ".hli")};
 			if (identityMatches(bytes.identity, target))
 				return bytes;
 		}
@@ -379,7 +381,7 @@ class LiveHost {
 
 	static function readMarker(path:String):Null<String> {
 		try
-			return File.getContent(path + ".live.full")
+			return HostFiles.readText(path + ".live.full")
 		catch (_:Exception)
 			return null;
 	}
@@ -390,14 +392,14 @@ class LiveHost {
 	/** The publication key the compiler stamps beside the description; null when a compiler that writes no stamp built it. */
 	static function readStamp(path:String):Null<String> {
 		try
-			return File.getContent(path + ".live.stamp")
+			return HostFiles.readText(path + ".live.stamp")
 		catch (_:Exception)
 			return null;
 	}
 
 	/** Built field by field, and validated before the host attempts a patch: Haxeon cannot yet cast a parsed Dynamic object to a structure type. */
 	static function readDescription(path:String, file:String = ".live.json"):LiveDescription {
-		var value:Dynamic = Json.parse(File.getContent(path + file));
+		var value:Dynamic = Json.parse(HostFiles.readText(path + file));
 		var changed:Null<Array<Dynamic>> = value.changedFunctions,
 			reasons:Null<Array<Dynamic>> = value.reloadReasons;
 		var identity:Null<String> = value.moduleIdentity;
@@ -420,7 +422,7 @@ class LiveHost {
 	static function tryDescription(path:String):Null<LiveDescription> {
 		try
 			return readDescription(path,
-				FileSystem.exists(path + ".live.patch.json") ? ".live.patch.json" : ".live.json")
+				HostFiles.exists(path + ".live.patch.json") ? ".live.patch.json" : ".live.json")
 		catch (_:Exception)
 			return null;
 	}

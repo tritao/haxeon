@@ -1,12 +1,14 @@
 package cli;
 
+import platform.Console;
+import platform.HostSystem;
+import platform.HostFiles;
+import std.time.Clock;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import haxe.Json;
 import std.fs.Files;
 import std.process.ShellQuote;
-import sys.FileSystem;
-import sys.io.File;
 import sys.io.Process;
 
 /** How a profiled run records: when recording starts, when it stops, and what part of the capture is exported. */
@@ -54,8 +56,8 @@ class ProfileCapture {
 		Files.createDirectory(directory).unwrap();
 		// capture.json describes one capture, so a directory holds one capture; recording the same path again replaces it.
 		var manifest = Paths.join([directory, "capture.json"]);
-		if (FileSystem.exists(manifest)) {
-			var artifacts:Dynamic = Reflect.field(Json.parse(File.getContent(manifest)), "artifacts");
+		if (HostFiles.exists(manifest)) {
+			var artifacts:Dynamic = Reflect.field(Json.parse(HostFiles.readText(manifest)), "artifacts");
 			if (artifacts == null || Reflect.field(artifacts, "profile") != Paths.withoutDirectory(capture))
 				throw new InternalError('Capture directory $directory already holds another capture; choose an empty directory');
 		}
@@ -162,7 +164,7 @@ class ProfileCapture {
 		var stamp = DateTools.format(Date.now(), "%Y%m%d-%H%M%S"),
 			directory = Paths.join([root, 'profile-$stamp']),
 			suffix = 2;
-		while (FileSystem.exists(directory))
+		while (HostFiles.exists(directory))
 			directory = Paths.join([root, 'profile-$stamp-${suffix++}']);
 		return Paths.join([directory, "profile.hlpc"]);
 	}
@@ -188,12 +190,12 @@ class ProfileCapture {
 
 	/** Copies the bytecode the program is launched with into the capture. Call it before the launch, while the file is that build. */
 	public function keepBytecode(bytecode:String):Void
-		File.copy(bytecode, Paths.join([directory, '$name.hl']));
+		HostFiles.copy(bytecode, Paths.join([directory, '$name.hl']));
 
 	/** Copies a later build that a live run patched or reloaded into, so each revision's code is kept with the capture. */
 	public function keepRevision(bytecode:String):Void {
 		var revision = '$name.r${revisions.length + 2}.hl';
-		File.copy(bytecode, Paths.join([directory, revision]));
+		HostFiles.copy(bytecode, Paths.join([directory, revision]));
 		revisions.push(revision);
 	}
 
@@ -203,7 +205,7 @@ class ProfileCapture {
 
 	/** Starts arguments with their console output in log, so no pipe can fill and stall them. */
 	static function startLogged(arguments:Array<String>, log:String):Process
-		return Sys.systemName() == "Windows" ? new Process(arguments.map(ShellQuote.windows)
+		return HostSystem.isWindows() ? new Process(arguments.map(ShellQuote.windows)
 			.join(" ") + " > " + ShellQuote.windows(log) + " 2>&1") : new Process("/bin/sh", [
 				"-c",
 				"exec " + arguments.map(ShellQuote.posix).join(" ") + " > " + ShellQuote.posix(log) + " 2>&1"
@@ -211,12 +213,12 @@ class ProfileCapture {
 
 	/** Waits up to seconds for process to exit, then stops it; returns its exit status, or null when it was stopped. */
 	static function waitOrStop(process:Process, seconds:Float):Null<Int> {
-		var deadline = Sys.time() + seconds, status:Null<Int> = null;
-		while ((status = process.exitCode(false)) == null && Sys.time() < deadline)
-			Sys.sleep(0.05);
+		var deadline = Clock.unixTime() + seconds, status:Null<Int> = null;
+		while ((status = process.exitCode(false)) == null && Clock.unixTime() < deadline)
+			Clock.sleep(0.05);
 		if (status == null) {
 			// On Windows the process runs under cmd.exe, so the whole tree must be stopped.
-			if (Sys.systemName() == "Windows") {
+			if (HostSystem.isWindows()) {
 				var taskkill = new Process("taskkill", ["/T", "/F", "/PID", Std.string(process.getPid())]);
 				taskkill.exitCode();
 				taskkill.close();
@@ -271,16 +273,16 @@ class ProfileCapture {
 			]),
 			log),
 			EXPORT_SECONDS);
-		var errors = status == null ? 'stopped after ${EXPORT_SECONDS} s' : FileSystem.exists(log)
-			? File.getContent(log) : "";
+		var errors = status == null ? 'stopped after ${EXPORT_SECONDS} s' : HostFiles.exists(log)
+			? HostFiles.readText(log) : "";
 		var artifacts:Dynamic = {bytecode: '$name.hl', profile: Paths.withoutDirectory(capture)};
 		if (revisions.length > 0)
 			artifacts.liveRevisions = revisions;
 		if (status == 0)
 			artifacts.perfetto = Paths.withoutDirectory(trace);
 		else
-			Sys.stderr().writeString('haxeon: Perfetto export failed (status $status): $errors\n');
-		File.saveContent(Paths.join([directory, "capture.json"]), Json.stringify({
+			Console.writeError('haxeon: Perfetto export failed (status $status): $errors\n');
+		HostFiles.writeText(Paths.join([directory, "capture.json"]), Json.stringify({
 			schemaVersion: 1,
 			kind: "haxeon.capture",
 			artifacts: artifacts

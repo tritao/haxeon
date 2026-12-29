@@ -1,5 +1,6 @@
 package lint;
 
+import platform.HostFiles;
 import build.LiveEntryPoints;
 import build.generator.GeneratorBuild;
 import compiler.CompileOptions;
@@ -25,8 +26,6 @@ import platform.TargetLayout;
 import project.CompilerInputs;
 import project.ResolvedProject;
 import project.ShaderInputs;
-import sys.FileSystem;
-import sys.io.File;
 
 /** One member scheduled into a shared `unreachable` lint pass (`SharedLint.analyzeUnreachable`). */
 typedef UnreachableMemberSpec = {
@@ -91,18 +90,18 @@ class LintMember {
 		for (path in inputs.ffiProjections)
 			projections.set(path, textOf(path, fileCache));
 		for (ffi in inputs.generatedFfi) {
-			if (!FileSystem.exists(ffi.interfacePath))
+			if (!HostFiles.exists(ffi.interfacePath))
 				continue;
 			interfaces.set(ffi.interfacePath, textOf(ffi.interfacePath, fileCache));
 			var projRoot = ffi.projectionRoot;
-			if (projRoot != null && FileSystem.exists(projRoot) && generatedRoots.indexOf(projRoot) < 0)
+			if (projRoot != null && HostFiles.exists(projRoot) && generatedRoots.indexOf(projRoot) < 0)
 				generatedRoots.push(projRoot);
 		}
 		for (gen in inputs.generatedSources)
-			if (FileSystem.exists(gen.outputPath) && generatedRoots.indexOf(gen.sourceRoot) < 0)
+			if (HostFiles.exists(gen.outputPath) && generatedRoots.indexOf(gen.sourceRoot) < 0)
 				generatedRoots.push(gen.sourceRoot);
 		var generatedShaders = ShaderInputs.output(project.buildDirectory, layout.target());
-		if (ShaderInputs.roots(project).length > 0 && FileSystem.exists(ShaderInputs.sources(generatedShaders))
+		if (ShaderInputs.roots(project).length > 0 && HostFiles.exists(ShaderInputs.sources(generatedShaders))
 			&& generatedRoots.indexOf(generatedShaders) < 0)
 			generatedRoots.push(generatedShaders);
 		defines = inputs.defines.concat(BackendTargets.defines(inputs.target));
@@ -130,17 +129,17 @@ class LintMember {
 
 	static function textOf(path:String, cache:Null<Map<String, String>>):String {
 		if (cache == null)
-			return File.getContent(path);
+			return HostFiles.readText(path);
 		var cached = cache.get(path);
 		if (cached != null)
 			return cached;
-		var text = File.getContent(path);
+		var text = HostFiles.readText(path);
 		cache.set(path, text);
 		return text;
 	}
 
 	static function isDirectory(path:String):Bool
-		return FileSystem.exists(path) && FileSystem.isDirectory(path);
+		return HostFiles.exists(path) && HostFiles.isDirectory(path);
 
 	/** The `.hx` files of each root read so far (with their declared package), which many members share. */
 	static final listed:Map<String, Array<{rel:String, path:String, declared:String}>> = [];
@@ -211,19 +210,19 @@ class LintMember {
 	}
 
 	static function list(root:String, within:String, into:Array<{rel:String, path:String, declared:String}>):Void {
-		for (entry in FileSystem.readDirectory(root + "/" + within)) {
+		for (entry in HostFiles.readDirectory(root + "/" + within)) {
 			var path = within + entry;
 			if (entry.endsWith(".hx")) {
 				var full = root + "/" + path;
-				into.push({rel: path, path: full, declared: ModulePath.declaredPackage(File.getContent(full))});
-			} else if (!entry.contains(".") && FileSystem.isDirectory(root + "/" + path))
+				into.push({rel: path, path: full, declared: ModulePath.declaredPackage(HostFiles.readText(full))});
+			} else if (!entry.contains(".") && HostFiles.isDirectory(root + "/" + path))
 				list(root, path + "/", into);
 		}
 	}
 
 	public static function canonicalPath(path:String):String {
 		var absolute = SourcePackages.absolute(path);
-		return Paths.normalize(FileSystem.exists(absolute) ? FileSystem.fullPath(absolute) : absolute);
+		return Paths.normalize(HostFiles.exists(absolute) ? HostFiles.fullPath(absolute) : absolute);
 	}
 
 	/**
@@ -408,7 +407,7 @@ private class NameUses {
 		var cached = read.get(path);
 		if (cached != null)
 			return cached;
-		var found = capitalized(File.getContent(path), false);
+		var found = capitalized(HostFiles.readText(path), false);
 		read.set(path, found);
 		return found;
 	}
@@ -651,17 +650,17 @@ private class LintGroup {
 	/** The `.hx` files under `root`, sorted, each by its path there. */
 	public static function filesUnder(root:String, within:String = ""):Array<{path:String, text:String}> {
 		var result:Array<{path:String, text:String}> = [];
-		if (!FileSystem.exists(root) || !FileSystem.isDirectory(root))
+		if (!HostFiles.exists(root) || !HostFiles.isDirectory(root))
 			return result;
-		var entries = FileSystem.readDirectory(root);
+		var entries = HostFiles.readDirectory(root);
 		entries.sort(Reflect.compare);
 		for (entry in entries) {
 			var path = Paths.join([root, entry]);
-			if (FileSystem.isDirectory(path)) {
+			if (HostFiles.isDirectory(path)) {
 				for (file in filesUnder(path, within + entry + "/"))
 					result.push(file);
 			} else if (entry.endsWith(".hx"))
-				result.push({path: within + entry, text: File.getContent(path)});
+				result.push({path: within + entry, text: HostFiles.readText(path)});
 		}
 		return result;
 	}
@@ -1003,7 +1002,7 @@ private class LintGroup {
 			if (root.packageName == null)
 				compiler.addSourceRoot(root.path, dependency.get(key(root)) == true);
 		for (root in generatedRoots)
-			if (FileSystem.exists(root) && FileSystem.isDirectory(root))
+			if (HostFiles.exists(root) && HostFiles.isDirectory(root))
 				compiler.addSourceRoot(root);
 		for (root in order) {
 			var packageName = root.packageName;
@@ -1020,7 +1019,7 @@ private class LintGroup {
 		var paths:Array<String> = [];
 		for (diagnostic in error.diagnostics) {
 			var path = LintMember.canonicalPath(diagnostic.span.file.physicalPath);
-			if (!FileSystem.exists(path))
+			if (!HostFiles.exists(path))
 				return [];
 			paths.push(path);
 		}

@@ -1,5 +1,9 @@
 package cli.dev;
 
+import platform.Console;
+import platform.HostSystem;
+import platform.HostFiles;
+import std.process.Environment;
 import build.AotCompiler;
 import build.HashLinkPath;
 import build.execution.CompilerClient;
@@ -10,8 +14,6 @@ import compiler.core.Paths;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
 import project.Sdk;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * `haxeon dev aot [--toolchain=NAME] [--no-publish]`: builds the CLI and the compiler ahead of time, one executable
@@ -42,7 +44,7 @@ class AotBuild {
 			else
 				throw new InternalError('Usage: haxeon dev aot [--toolchain=NAME] [--no-publish] (unexpected "$argument")');
 		home = Paths.normalize(home);
-		if (Sys.getEnv("HAXEON_NATIVE_READY") != "1") {
+		if (Environment.variable("HAXEON_NATIVE_READY") != "1") {
 			var nativeStatus = BuildMain.buildNative(new build.BuildEnvironment(home,
 				Paths.join([home, "out"])));
 			if (nativeStatus != 0)
@@ -51,17 +53,17 @@ class AotBuild {
 		var sdk = Sdk.ofCheckout(home),
 			directory = Paths.join([home, "out", "aot"]),
 			output = Paths.join([directory, AotCompiler.NAME]),
-			suffix = Sys.systemName() == "Windows" ? ".exe" : "",
+			suffix = HostSystem.isWindows() ? ".exe" : "",
 			sourcesFile = Paths.join([directory, "sources.txt"]),
 			compilerSource = AotCompiler.sources(sdk);
 		if (compilerSource == null)
 			throw new InternalError('No compiler sources for SDK at $sdk');
-		FileSystem.createDirectory(directory);
+		HostFiles.createDirectory(directory);
 		var roots = ["src", "stdlib"], sources = [];
 		for (root in roots)
 			collectSources(home, root, sources);
 		sources.sort((left, right) -> left < right ? -1 : (left > right ? 1 : 0));
-		File.saveContent(sourcesFile, sources.join("\n") + "\n");
+		HostFiles.writeText(sourcesFile, sources.join("\n") + "\n");
 		var digest = AotCompiler.sourcesDigest(sdk, compilerSource),
 			generated = AotCompiler.stampOf('$output.c'),
 			arguments = [
@@ -76,12 +78,12 @@ class AotBuild {
 		var environment = CompilerClient.runtimeLibraryEnvironment(sdk),
 			cmake = () -> buildC(home, sdk, directory, output, toolchain),
 			status = 0;
-		if (!FileSystem.exists(generated) || File.getContent(generated).trim() != digest) {
-			if (FileSystem.exists(generated))
-				FileSystem.deleteFile(generated);
+		if (!HostFiles.exists(generated) || HostFiles.readText(generated).trim() != digest) {
+			if (HostFiles.exists(generated))
+				HostFiles.deleteFile(generated);
 			var previous:Null<String> = null;
 			for (candidate in [output + suffix, AotCompiler.executable(sdk)])
-				if (previous == null && FileSystem.exists(candidate))
+				if (previous == null && HostFiles.exists(candidate))
 					previous = candidate;
 			var byPrevious = previous != null && ProcessRunner.run(previous, arguments, home, environment) == 0;
 			if (!byPrevious) {
@@ -127,22 +129,22 @@ class AotBuild {
 		}
 		// A source edited while it compiled would leave a stamp that the executable does not match.
 		if (AotCompiler.sourcesDigest(sdk, compilerSource) != digest) {
-			Sys.stderr().writeString("The compiler sources changed during the build; run it again\n");
+			Console.writeError("The compiler sources changed during the build; run it again\n");
 			return 1;
 		}
-		File.saveContent(generated, digest + "\n");
+		HostFiles.writeText(generated, digest + "\n");
 		if (!publish) {
-			Sys.println('Built $output$suffix');
+			println('Built $output$suffix');
 			return 0;
 		}
 		// The stamp goes first and comes back last, so no moment pairs a new stamp with an old executable. A running worker keeps
 		// the executable it started from: it is replaced by rename (cmake/haxeon-replace.cmake).
 		var stamp = AotCompiler.stamp(sdk), published = AotCompiler.executable(sdk);
-		if (FileSystem.exists(stamp))
-			FileSystem.deleteFile(stamp);
+		if (HostFiles.exists(stamp))
+			HostFiles.deleteFile(stamp);
 		// With MSVC the stack traces read the PDB, which a release ships beside the executable.
 		var files = [output + suffix => published];
-		if (FileSystem.exists('$output.pdb'))
+		if (HostFiles.exists('$output.pdb'))
 			files.set('$output.pdb', Paths.withoutExtension(published) + ".pdb");
 		for (from => to in files) {
 			status = ProcessStatus.run("cmake", [
@@ -154,9 +156,9 @@ class AotBuild {
 			if (status != 0)
 				return status;
 		}
-		File.saveContent(stamp + ".tmp", digest + "\n");
-		FileSystem.rename(stamp + ".tmp", stamp);
-		Sys.println('Published $published');
+		HostFiles.writeText(stamp + ".tmp", digest + "\n");
+		HostFiles.rename(stamp + ".tmp", stamp);
+		println('Published $published');
 		return 0;
 	}
 
@@ -194,19 +196,19 @@ class AotBuild {
 	/** Whether the SDK's libraries are MSVC's (`lib/<target>` with the `msvc` ABI, as `platform.Target` spells it). */
 	static function msvcSdk(sdk:String):Bool {
 		var libraries = Paths.join([sdk, "lib"]);
-		if (!FileSystem.exists(libraries))
+		if (!HostFiles.exists(libraries))
 			return false;
-		for (target in FileSystem.readDirectory(libraries))
+		for (target in HostFiles.readDirectory(libraries))
 			if (target.endsWith("-msvc"))
 				return true;
 		return false;
 	}
 
 	static function collectSources(home:String, relative:String, into:Array<String>):Void {
-		var entries = FileSystem.readDirectory(Paths.join([home, relative]));
+		var entries = HostFiles.readDirectory(Paths.join([home, relative]));
 		for (entry in entries) {
 			var child = relative + "/" + entry;
-			if (FileSystem.isDirectory(Paths.join([home, child])))
+			if (HostFiles.isDirectory(Paths.join([home, child])))
 				collectSources(home, child, into);
 			else if (entry.endsWith(".hx"))
 				into.push(child);

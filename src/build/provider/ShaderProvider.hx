@@ -1,5 +1,6 @@
 package build.provider;
 
+import platform.HostFiles;
 import build.LoweringContext;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
@@ -8,8 +9,6 @@ import haxe.Json;
 import platform.Target.TargetOs;
 import project.ResolvedProject;
 import project.ShaderInputs;
-import sys.FileSystem;
-import sys.io.File;
 
 class ShaderProvider {
 	static inline final ACTION_PREFIX = "compile-shaders:";
@@ -22,7 +21,7 @@ class ShaderProvider {
 		var roots = ShaderInputs.roots(project), variants = projectVariants(project);
 		var manifest = ShaderInputs.sources(output);
 		if (roots.length == 0 && Reflect.fields(variants).length == 0
-			&& (!FileSystem.exists(manifest) || File.getContent(manifest) == ""))
+			&& (!HostFiles.exists(manifest) || HostFiles.readText(manifest) == ""))
 			return null;
 		var target = switch context.environment.target.os {
 			case Linux: "glsl410";

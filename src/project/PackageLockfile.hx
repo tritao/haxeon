@@ -1,13 +1,12 @@
 package project;
 
+import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import haxe.Json;
 import project.ManifestSchema.ManifestObject;
 import project.sources.PackageSource;
 import project.sources.PackageSourceCodec;
-import sys.FileSystem;
-import sys.io.File;
 
 class PackageLockEntry {
 	public final id:PackageId;
@@ -101,9 +100,9 @@ class PackageLockfile {
 
 	public function save(path:String):Void {
 		var directory = Paths.directory(path);
-		if (directory != "" && directory != "." && !FileSystem.exists(directory))
-			FileSystem.createDirectory(directory);
-		File.saveContent(path, toJson());
+		if (directory != "" && directory != "." && !HostFiles.exists(directory))
+			HostFiles.createDirectory(directory);
+		HostFiles.writeText(path, toJson());
 	}
 
 	public static function parse(path:String, content:String):PackageLockfile {

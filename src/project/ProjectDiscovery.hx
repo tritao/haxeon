@@ -1,13 +1,12 @@
 package project;
 
+import platform.HostFiles;
 import compiler.core.Paths;
 import platform.Target;
 import project.Sdk;
 import project.sources.PathSourceAcquirer;
 import project.sources.ProjectSourceAcquirer;
 import project.sources.SourceCache;
-import sys.FileSystem;
-import sys.io.File;
 
 /** How a project's package graph is resolved for a command, a build or the editor. */
 class ProjectDiscovery {
@@ -31,7 +30,7 @@ class ProjectDiscovery {
 	public static function resolveWith(resolver:PackageResolver, manifestPath:String, ?target:Target,
 			?program:PackageManifest, requireNativeInputs:Bool = true):ResolvedProject {
 		var lockPath = lockfilePath(manifestPath),
-			lockfile = FileSystem.exists(lockPath) ? PackageLockfile.parse(lockPath, File.getContent(lockPath)) : null;
+			lockfile = HostFiles.exists(lockPath) ? PackageLockfile.parse(lockPath, HostFiles.readText(lockPath)) : null;
 		return resolver.resolve(manifestPath, lockfile, lockfile != null, target, program, false, requireNativeInputs);
 	}
 

@@ -1,9 +1,11 @@
 package build.execution;
 
+import platform.HostSystem;
+import platform.HostFiles;
+import std.time.Clock;
 import compiler.core.Paths;
 import std.bytes.Bytes;
 import std.fs.Files;
-import sys.FileSystem;
 
 /**
  * Files published whole: written under a name of their own beside the destination and renamed into place, so a concurrent
@@ -23,18 +25,18 @@ class AtomicFile {
 	 * open without sharing its deletion, as an antivirus scanner does a file just written.
 	 */
 	public static function replaceFile(source:String, destination:String, retries:Float = 0):Void {
-		var deadline = Sys.time() + retries, pause = 0.02;
+		var deadline = Clock.unixTime() + retries, pause = 0.02;
 		while (true) {
 			try {
-				if (Sys.systemName() == "Windows" && FileSystem.exists(destination))
-					try FileSystem.deleteFile(destination) catch (_:Exception) {}
-				FileSystem.rename(source, destination);
+				if (HostSystem.isWindows() && HostFiles.exists(destination))
+					try HostFiles.deleteFile(destination) catch (_:Exception) {}
+				HostFiles.rename(source, destination);
 				return;
 			} catch (error:Exception) {
-				if (Sys.time() >= deadline)
+				if (Clock.unixTime() >= deadline)
 					throw error;
 			}
-			Sys.sleep(pause);
+			Clock.sleep(pause);
 			pause = Math.min(pause * 2, 0.25);
 		}
 	}

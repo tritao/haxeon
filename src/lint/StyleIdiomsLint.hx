@@ -1,5 +1,6 @@
 package lint;
 
+import platform.HostFiles;
 import compiler.core.Paths;
 import compiler.formatter.FormatToken;
 import compiler.formatter.FormatToken.FormatTokenTools;
@@ -557,7 +558,7 @@ class StyleIdiomsLint {
 			return found;
 		var prefix = pkg + ".";
 		var dir = filePath != null ? Paths.directory(filePath) : null;
-		var fileExistsOnDisk = filePath != null && sys.FileSystem.exists(filePath);
+		var fileExistsOnDisk = filePath != null && HostFiles.exists(filePath);
 		while (i < code.length) {
 			var k = kindOf(code[i]);
 			if (k == TokenKind.Import) {
@@ -587,7 +588,7 @@ class StyleIdiomsLint {
 								var safe = true;
 								if (dir != null) {
 									var sibling = Paths.join([dir, rest + ".hx"]);
-									if (sys.FileSystem.exists(sibling))
+									if (HostFiles.exists(sibling))
 										safe = isSafeSingleTypeModule(sibling);
 									else if (fileExistsOnDisk)
 										safe = false;
@@ -622,7 +623,7 @@ class StyleIdiomsLint {
 		var src:String;
 		var tokens:Array<FormatToken>;
 		try {
-			src = sys.io.File.getContent(siblingPath);
+			src = HostFiles.readText(siblingPath);
 			tokens = FormatTokenTools.code(siblingPath, src);
 		} catch (_:Exception) {
 			return false;

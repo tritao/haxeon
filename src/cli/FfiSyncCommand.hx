@@ -1,10 +1,11 @@
 package cli;
 
+import platform.HostFiles;
+import std.fs.Files;
 import build.FfiAuditSync;
 import build.WorkspaceManifest;
 import compiler.core.UsageError;
 import project.PackageManifest;
-import sys.FileSystem;
 
 /**
  * `haxeon ffi sync [--check] [--force] [--project PATH | --workspace PATH]`
@@ -52,13 +53,13 @@ class FfiSyncCommand {
 			var manifest = Cli.projectManifest(projectPath);
 			FfiAuditSync.discoverFromProject(manifest);
 		} else {
-			var cwd = Cli.resolvePath(".", Sys.getCwd());
+			var cwd = Cli.resolvePath(".", Files.workingDirectory().toString());
 			var workspace = WorkspaceManifest.find(cwd);
 			if (workspace != null)
 				FfiAuditSync.discoverFromWorkspace(workspace);
 			else {
 				var manifest = PackageManifest.pathIn(cwd);
-				if (!FileSystem.exists(manifest))
+				if (!HostFiles.exists(manifest))
 					throw new UsageError('No workspace file or ${PackageManifest.TOML_NAME} found in $cwd; pass --project PATH or --workspace PATH');
 				FfiAuditSync.discoverFromProject(manifest);
 			}
@@ -66,7 +67,7 @@ class FfiSyncCommand {
 
 		var plan = FfiAuditSync.plan(packages);
 		if (plan.length == 0) {
-			Sys.println("ffi sync: no [[ffi.audit]] entries found");
+			println("ffi sync: no [[ffi.audit]] entries found");
 			return 0;
 		}
 		var runner = auditRunner ?? (args -> Cli.runCompilerRole("ffi-audit", "cli.ffi.AuditMain", args));
@@ -78,18 +79,18 @@ class FfiSyncCommand {
 		if (check) {
 			if (result.stale > 0)
 				return 1;
-			Sys.println('ffi sync: ${result.upToDate} up-to-date');
+			println('ffi sync: ${result.upToDate} up-to-date');
 			return 0;
 		}
-		Sys.println('ffi sync: ${result.updated} updated, ${result.upToDate} up-to-date');
+		println('ffi sync: ${result.updated} updated, ${result.upToDate} up-to-date');
 		return 0;
 	}
 
 	static function resolveWorkspacePath(raw:String):String {
-		var path = Cli.resolvePath(raw, Sys.getCwd());
-		if (!FileSystem.exists(path))
+		var path = Cli.resolvePath(raw, Files.workingDirectory().toString());
+		if (!HostFiles.exists(path))
 			throw new UsageError('Workspace file not found: $path');
-		if (FileSystem.isDirectory(path)) {
+		if (HostFiles.isDirectory(path)) {
 			var found = WorkspaceManifest.find(path);
 			if (found == null)
 				throw new UsageError('No *${WorkspaceManifest.TOML_SUFFIX} file found in $path');

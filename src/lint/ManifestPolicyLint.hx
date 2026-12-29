@@ -1,5 +1,6 @@
 package lint;
 
+import platform.HostFiles;
 import build.WorkspaceManifest;
 import build.WorkspaceManifest.WorkspaceLintPolicy;
 import compiler.NullSafetyRule.NullSafetyMode;
@@ -10,8 +11,6 @@ import project.ManifestSchema;
 import project.PackageManifest;
 import project.PackageManifest.ClosureParameters;
 import project.PackageManifest.LintManifest;
-import sys.FileSystem;
-import sys.io.File;
 import workspace.WorkspaceFiles;
 
 private typedef ManifestPolicies = {
@@ -100,7 +99,7 @@ class ManifestPolicyLint {
 	public static function run(workspacePath:String, ?policyPath:String):Int {
 		var findings = check(workspacePath, policyPath);
 		for (finding in findings)
-			Sys.println(finding);
+			println(finding);
 		return findings.length > 0 ? 1 : 0;
 	}
 
@@ -165,7 +164,7 @@ class ManifestPolicyLint {
 	}>, libraryRoots:Array<LibrarySourceRoots>):Void {
 		var content:String;
 		try {
-			content = File.getContent(manifest);
+			content = HostFiles.readText(manifest);
 		} catch (error:Exception) {
 			findings.push({path: manifest, line: 1, message: 'unreadable manifest: $error'});
 			return;
@@ -432,7 +431,7 @@ class ManifestPolicyLint {
 			if (unscopedSet.exists(absRoot))
 				continue;
 			var nestedDir = Paths.join([absRoot, pkgDirRel]);
-			if (FileSystem.exists(nestedDir) && FileSystem.isDirectory(nestedDir) && containsHxFile(nestedDir))
+			if (HostFiles.exists(nestedDir) && HostFiles.isDirectory(nestedDir) && containsHxFile(nestedDir))
 				findings.push({
 					path: manifest,
 					line: resolved.explicit ? valueLine(content, "sourceRoots", resolved.written[index]) : rpLine,
@@ -442,10 +441,10 @@ class ManifestPolicyLint {
 	}
 
 	static function containsHxFile(directory:String):Bool {
-		var entries = try FileSystem.readDirectory(directory) catch (_:Exception) [];
+		var entries = try HostFiles.readDirectory(directory) catch (_:Exception) [];
 		for (name in entries) {
 			var path = Paths.addTrailingSlash(directory) + name;
-			if (FileSystem.isDirectory(path)) {
+			if (HostFiles.isDirectory(path)) {
 				if (!name.startsWith(".") && name != "build" && name != "out" && containsHxFile(path))
 					return true;
 			} else if (name.endsWith(".hx")) {

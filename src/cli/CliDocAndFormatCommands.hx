@@ -1,5 +1,9 @@
 package cli;
 
+import platform.Console;
+import platform.HostFiles;
+import std.fs.Files;
+import std.time.Clock;
 import build.NativeTargetSupport;
 import build.ProjectBuild;
 import cli.CliBuildOptions.BuildOptions;
@@ -13,7 +17,6 @@ import project.PackageManifest;
 import project.ResolvedProject;
 import project.Sdk;
 import std.document.Document;
-import sys.io.File;
 import workspace.SourceFiles;
 import workspace.WorkspaceFiles;
 
@@ -68,10 +71,10 @@ class CliDocAndFormatCommands {
 				case Formatted(text):
 					if (check)
 						return text == source ? 0 : 1;
-					Sys.print(text);
+					print(text);
 					return 0;
 				case Refused(message):
-					Sys.stderr().writeString(message + "\n");
+					Console.writeError(message + "\n");
 					return 2;
 			}
 		}
@@ -84,19 +87,19 @@ class CliDocAndFormatCommands {
 		}
 		var status = 0;
 		for (path in files) {
-			var source = File.getContent(path);
+			var source = HostFiles.readText(path);
 			switch formatFile(path, source, projects) {
 				case Refused(message):
-					Sys.stderr().writeString(message + "\n");
+					Console.writeError(message + "\n");
 					status = 2;
 				case Formatted(text) if (text == source):
 				case Formatted(text):
 					if (check) {
-						Sys.println('Would reformat $path');
+						println('Would reformat $path');
 						if (status == 0)
 							status = 1;
 					} else
-						File.saveContent(path, text);
+						HostFiles.writeText(path, text);
 			}
 		}
 		return status;
@@ -110,7 +113,7 @@ class CliDocAndFormatCommands {
 				case Ok(formatted): Formatted(formatted.source);
 				case Err(problem): Refused('Cannot format $path: ${problem.describe(source)}');
 			};
-		var location = Paths.isAbsolute(path) ? path : Paths.join([Sys.getCwd(), path]);
+		var location = Paths.isAbsolute(path) ? path : Paths.join([Files.workingDirectory().toString(), path]);
 		try {
 			var formatted = Formatter.format(source, projects.forFile(location), null, null, path);
 			return formatted == null
@@ -154,7 +157,7 @@ class CliDocAndFormatCommands {
 		}
 		if (manifest == null)
 			return null;
-		var started = Sys.time() * 1000.0,
+		var started = Clock.unixTime() * 1000.0,
 			project:Null<ResolvedProject> = try Cli.discoverProject(manifest, null,
 				false) catch (_:Exception) null;
 		if (project == null || project.manifest.entry == null)
@@ -162,13 +165,13 @@ class CliDocAndFormatCommands {
 		var target = Target.parse(project.manifest.target);
 		if (!target.equals(Target.detectHost()))
 			return null;
-		var cwd = Sys.getCwd(),
+		var cwd = Files.workingDirectory().toString(),
 			linted:compiler.driver.CompilerServerProtocol.LintRequest = {
 				rule: rule,
 				files: [for (file in files) {absolute: Cli.resolvePath(file, cwd), display: file}]
 			},
 			lint = new build.execution.CompilerClient.ServedLint(arguments -> Lint(arguments, linted)),
-			status = checkBuild(CliBuildOptions.parse([]), project, target, Sys.time() * 1000.0 - started, null, lint);
+			status = checkBuild(CliBuildOptions.parse([]), project, target, Clock.unixTime() * 1000.0 - started, null, lint);
 		return lint.served ? status : null;
 	}
 
@@ -186,7 +189,7 @@ class CliDocAndFormatCommands {
 
 	/** The `LintAhead` of the workspace `workspaceFile`. */
 	public static function lintAhead(workspaceFile:String):LintAhead
-		return new LintAhead(Cli.haxeonHome(), Paths.directory(Cli.resolvePath(workspaceFile, Sys.getCwd())));
+		return new LintAhead(Cli.haxeonHome(), Paths.directory(Cli.resolvePath(workspaceFile, Files.workingDirectory().toString())));
 
 	/** What `lintInWorkspaceServer` asks for `rule`, or null for a rule no server lints. */
 	public static function workspaceLint(rule:String, workspaceFile:String, files:Null<Array<String>>,
@@ -196,7 +199,7 @@ class CliDocAndFormatCommands {
 			: compiler.driver.CompilerServerProtocol.WORKSPACE_LINT_RULES;
 		if (rules.indexOf(rule) < 0)
 			return null;
-		var cwd = Sys.getCwd(),
+		var cwd = Files.workingDirectory().toString(),
 			workspace = Cli.resolvePath(workspaceFile, cwd);
 		return {
 			rule: rule,

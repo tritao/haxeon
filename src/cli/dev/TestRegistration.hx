@@ -1,11 +1,11 @@
 package cli.dev;
 
+import platform.Console;
+import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import project.ManifestSchema.ManifestObject;
 import project.PackageManifest;
-import sys.FileSystem;
-import sys.io.File;
 
 /** A tests project of a first-party package: a manifest under packages/NAME/tests, and the sources its source roots hold. */
 private typedef PackageTests = {
@@ -39,7 +39,7 @@ class TestRegistration {
 
 	public static function run(arguments:Array<String>, home:String):Int {
 		if (arguments.length != 0) {
-			Sys.stderr().writeString("Usage: haxeon dev check-tests\n");
+			Console.writeError("Usage: haxeon dev check-tests\n");
 			return 2;
 		}
 		var tests = testFiles(home), excluded = readExclusions(home), problems = [];
@@ -69,13 +69,13 @@ class TestRegistration {
 		}
 		problems.sort(Reflect.compare);
 		for (problem in problems)
-			Sys.stderr().writeString('FAIL: $problem\n');
+			Console.writeError('FAIL: $problem\n');
 		if (problems.length > 0)
 			return 1;
 		var count = 0;
 		for (_ in excluded)
 			count++;
-		Sys.println('PASS: ${tests.length + packageTests.length - count} test files under tests/ and packages/*/tests/ are run by a suite, '
+		println('PASS: ${tests.length + packageTests.length - count} test files under tests/ and packages/*/tests/ are run by a suite, '
 			+ 'the test driver or a workflow; $count more are listed in tests/unregistered.txt');
 		return 0;
 	}
@@ -84,9 +84,9 @@ class TestRegistration {
 	static function testFiles(home:String):Array<String> {
 		var result = [];
 		for (directory in [""].concat(directories(home, "tests")))
-			for (name in FileSystem.readDirectory(Paths.join([home, "tests", directory]))) {
+			for (name in HostFiles.readDirectory(Paths.join([home, "tests", directory]))) {
 				var relative = directory == "" ? 'tests/$name' : 'tests/$directory/$name';
-				if (FileSystem.isDirectory(Paths.join([home, relative])))
+				if (HostFiles.isDirectory(Paths.join([home, relative])))
 					continue;
 				var extension = Paths.extension(name);
 				if (directory == "" ? name == "TestMain.hx" : (SCRIPT_EXTENSIONS.indexOf(extension) >= 0
@@ -107,7 +107,7 @@ class TestRegistration {
 			}
 		];
 		for (path in files(home, "tests/driver").concat(files(home, ".github/workflows")))
-			result.push({path: path, text: File.getContent(Paths.join([home, path]))});
+			result.push({path: path, text: HostFiles.readText(Paths.join([home, path]))});
 		return result;
 	}
 
@@ -125,7 +125,7 @@ class TestRegistration {
 		var pending = ["scripts"].concat([for (name in directories(home, "packages")) 'packages/$name/tools']);
 		while (pending.length > 0) {
 			var directory = pending.pop();
-			if (directory == null || !FileSystem.exists(Paths.join([home, directory])))
+			if (directory == null || !HostFiles.exists(Paths.join([home, directory])))
 				continue;
 			result = result.concat(files(home, directory));
 			for (name in directories(home, directory))
@@ -247,7 +247,7 @@ class TestRegistration {
 
 	static function packageProject(home:String, manifest:String, files:Array<String>):PackageTests {
 		var directory = Paths.directory(manifest),
-			fields = ManifestObject.of(PackageManifest.decode(manifest, File.getContent(Paths.join([home, manifest]))),
+			fields = ManifestObject.of(PackageManifest.decode(manifest, HostFiles.readText(Paths.join([home, manifest]))),
 				manifest),
 			roots = [
 				for (root in fields.stringArray("sourceRoots", ["src"]))
@@ -319,7 +319,7 @@ class TestRegistration {
 	/** A binary or unreadable file names nothing. */
 	static function content(home:String, path:String):String {
 		try {
-			var bytes = File.getBytes(Paths.join([home, path]));
+			var bytes = HostFiles.readBytes(Paths.join([home, path]));
 			for (index in 0...bytes.length)
 				if (bytes.get(index) == 0)
 					return "";
@@ -335,7 +335,7 @@ class TestRegistration {
 	 */
 	static function readExclusions(home:String):Map<String, String> {
 		var result = new Map<String, String>(), number = 0;
-		for (raw in File.getContent(Paths.join([home, "tests", "unregistered.txt"])).split("\n")) {
+		for (raw in HostFiles.readText(Paths.join([home, "tests", "unregistered.txt"])).split("\n")) {
 			number++;
 			var line = raw.trim();
 			if (line == "" || line.startsWith("#"))
@@ -353,11 +353,11 @@ class TestRegistration {
 
 	static function directories(home:String, directory:String):Array<String> {
 		var absolute = Paths.join([home, directory]);
-		if (!FileSystem.exists(absolute))
+		if (!HostFiles.exists(absolute))
 			return [];
 		var result = [
-			for (name in FileSystem.readDirectory(absolute))
-				if (FileSystem.isDirectory(Paths.join([absolute, name])) && name != "__pycache__") name
+			for (name in HostFiles.readDirectory(absolute))
+				if (HostFiles.isDirectory(Paths.join([absolute, name])) && name != "__pycache__") name
 		];
 		result.sort(Reflect.compare);
 		return result;
@@ -365,11 +365,11 @@ class TestRegistration {
 
 	static function files(home:String, directory:String):Array<String> {
 		var absolute = Paths.join([home, directory]);
-		if (!FileSystem.exists(absolute))
+		if (!HostFiles.exists(absolute))
 			return [];
 		var result = [
-			for (name in FileSystem.readDirectory(absolute))
-				if (!FileSystem.isDirectory(Paths.join([absolute, name]))) '$directory/$name'
+			for (name in HostFiles.readDirectory(absolute))
+				if (!HostFiles.isDirectory(Paths.join([absolute, name]))) '$directory/$name'
 		];
 		result.sort(Reflect.compare);
 		return result;

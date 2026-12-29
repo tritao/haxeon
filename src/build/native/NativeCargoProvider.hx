@@ -1,5 +1,6 @@
 package build.native;
 
+import platform.HostSystem;
 import build.Artifact;
 import build.Artifact.ArtifactKind;
 import build.BuildEnvironment.BuildProfile;
@@ -69,7 +70,7 @@ class NativeCargoProvider {
 		var buildId = new ActionId('native-cargo-build:${resolvedPackage.name}:${target.toString()}'),
 			publishId = new ActionId('native-cargo-publish:${resolvedPackage.name}:${target.toString()}'),
 			inputs = [manifestPath].concat(resolvedPackage.nativeCargoInputs),
-			copyAction = Sys.systemName() == "Windows" ? Process("cmd", [
+			copyAction = HostSystem.isWindows() ? Process("cmd", [
 				"/c",
 				"copy",
 				"/Y",

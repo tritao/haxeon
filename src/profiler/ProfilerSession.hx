@@ -1,7 +1,7 @@
 package profiler;
 
+import std.time.Clock;
 import compiler.core.InternalError;
-import haxe.Timer;
 import profiler.DiagnosticsCodec.DiagnosticsClock;
 import profiler.DiagnosticsCodec.DiagnosticsFrames;
 import profiler.DiagnosticsCodec.DiagnosticsReader;
@@ -406,14 +406,14 @@ class ProfilerSession {
 			started = true;
 			state = Running;
 			lastError = null;
-			var deadline = Timer.stamp() + 10.0;
+			var deadline = Clock.unixTime() + 10.0;
 			while (!metadataReceived) {
 				var frame = client.nextFrame(0.1);
 				if (frame != null)
 					handle(frame);
 				if (endSeen)
 					throw new InternalError("The runtime ended the profiling session before it started");
-				if (Timer.stamp() > deadline)
+				if (Clock.unixTime() > deadline)
 					throw new InternalError("The runtime did not push symbol metadata");
 			}
 		} catch (error:Exception) {
@@ -630,9 +630,9 @@ class ProfilerSession {
 
 	function applyMetadata(payload:Bytes):Void {
 		var previous = metadata,
-			started = Timer.stamp(),
+			started = Clock.unixTime(),
 			next = profiler.DiagnosticsCodec.metadata(payload);
-		metadataRefreshMs = (Timer.stamp() - started) * 1000;
+		metadataRefreshMs = (Clock.unixTime() - started) * 1000;
 		if (previous != null)
 			for (moduleId => revision in next.revisions) {
 				var oldRevision = previous.revisions.get(moduleId);

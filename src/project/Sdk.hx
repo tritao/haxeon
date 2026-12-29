@@ -1,10 +1,11 @@
 package project;
 
+import platform.HostSystem;
+import platform.HostFiles;
+import std.process.Environment;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import project.ManifestSchema.ManifestObject;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * Haxeon's SDK (docs/design/SDK_LAYOUT.md), which is Haxeon's home: its VM and programs in `bin/`, libraries under `lib/<target>`,
@@ -27,9 +28,9 @@ class Sdk {
 
 	/** The SDK this process runs from (`HAXEON_SDK`, which the launcher sets from its own path), or null when none is set. */
 	public static function current():Null<String> {
-		var sdk = Sys.getEnv("HAXEON_SDK");
+		var sdk = Environment.variable("HAXEON_SDK");
 		return (sdk == null
-			|| sdk == "") ? null : Paths.normalize(FileSystem.exists(sdk) ? FileSystem.fullPath(sdk) : sdk);
+			|| sdk == "") ? null : Paths.normalize(HostFiles.exists(sdk) ? HostFiles.fullPath(sdk) : sdk);
 	}
 
 	/**
@@ -38,7 +39,7 @@ class Sdk {
 	 * `out/cmake/<preset>/sdk` for any other. It need not be built yet.
 	 */
 	public static function ofCheckout(checkout:String, ?preset:String):String
-		return preset == null || preset == (Sys.systemName() == "Windows" ? "windows-msvc" : "release") ? Paths.join([
+		return preset == null || preset == (HostSystem.isWindows() ? "windows-msvc" : "release") ? Paths.join([
 			checkout,
 			"out",
 			"sdk"
@@ -133,8 +134,8 @@ class Sdk {
 	/** The manifest, parsed; a usage error naming how to make the SDK when there is none. */
 	static function manifest(home:String):ManifestObject {
 		var path = Paths.join([home, MANIFEST]);
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			throw new UsageError('There is no Haxeon SDK at $home (no $MANIFEST); in a checkout, build it with scripts/build-native.sh');
-		return ManifestObject.of(compiler.core.TomlDocument.parse(File.getContent(path)), path);
+		return ManifestObject.of(compiler.core.TomlDocument.parse(HostFiles.readText(path)), path);
 	}
 }

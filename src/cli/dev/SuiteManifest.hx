@@ -1,7 +1,7 @@
 package cli.dev;
 
+import platform.HostFiles;
 import compiler.core.InternalError;
-import sys.io.File;
 
 /** One line of tests/suites.txt. */
 typedef Suite = {
@@ -56,7 +56,7 @@ class SuiteManifest {
 
 	public static function parse(path:String):Array<Suite> {
 		var suites:Array<Suite> = [], names = new Map<String, Bool>(), number = 0;
-		for (raw in File.getContent(path).split("\n")) {
+		for (raw in HostFiles.readText(path).split("\n")) {
 			number++;
 			var text = raw.trim();
 			if (text == "" || text.startsWith("#"))

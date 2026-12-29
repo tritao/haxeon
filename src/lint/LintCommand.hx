@@ -1,5 +1,6 @@
 package lint;
 
+import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
@@ -21,8 +22,6 @@ import project.PackageManifest;
 import project.PackageManifest.LintManifest;
 import std.fs.Path;
 import std.text.StringBuilder;
-import sys.FileSystem;
-import sys.io.File;
 import workspace.SourceFiles;
 import workspace.WorkspaceFiles;
 
@@ -292,7 +291,7 @@ class LintCommand {
 		if (rules.exists("undeclared-dependencies"))
 			findings = findings.concat(LayeringLint.checkUndeclaredDependenciesOnly(workspace, policy));
 		for (finding in findings)
-			Sys.println(finding);
+			println(finding);
 		return findings.length > 0 ? 1 : 0;
 	}
 
@@ -372,7 +371,7 @@ class LintCommand {
 			var manifest = nearestManifest(path);
 			var compatHaxe = false;
 			if (manifest != null) {
-				var key = FileSystem.absolutePath(manifest);
+				var key = HostFiles.absolutePath(manifest);
 				if (manifestCompatHaxeCache.exists(key))
 					compatHaxe = manifestCompatHaxeCache.get(key) ?? false;
 				else {
@@ -386,12 +385,12 @@ class LintCommand {
 			} else {
 				var selected:Map<String, Bool>;
 				if (manifest != null) {
-					var key = FileSystem.absolutePath(manifest);
+					var key = HostFiles.absolutePath(manifest);
 					var lintManifest:Null<LintManifest>;
 					if (manifestLintCache.exists(key))
 						lintManifest = manifestLintCache.get(key);
 					else {
-						lintManifest = PackageManifest.parseLint(key, File.getContent(key));
+						lintManifest = PackageManifest.parseLint(key, HostFiles.readText(key));
 						manifestLintCache.set(key, lintManifest);
 					}
 					selected = lintManifest != null ? lintManifest.resolveRules() : ruleMap(LintManifest.DEFAULT_RULES);
@@ -454,7 +453,7 @@ class LintCommand {
 			var rules = LintRegistry.selected(selected, typedRules != null);
 			if (rules.length == 0)
 				continue;
-			var source = File.getContent(path),
+			var source = HostFiles.readText(path),
 				off = LintSuppressions.rulesOff(source),
 				compatHaxe = fileCompatHaxe.get(path) ?? false,
 				active = [
@@ -477,7 +476,7 @@ class LintCommand {
 					found++;
 					if (finding.unfixable == true)
 						unfixableFound++;
-					Sys.println('$path:${context.file.lineAt(finding.start)}: ${finding.message}');
+					println('$path:${context.file.lineAt(finding.start)}: ${finding.message}');
 				}
 			if (fix && isFixable(reports))
 				fixFile(context, active, reports, selected, projects.forFile(path), typedLambdaFiles);
@@ -614,7 +613,7 @@ class LintCommand {
 			}
 		if (wasFormatted)
 			edited = Formatter.format(edited, config) ?? edited;
-		File.saveContent(path, edited);
+		HostFiles.writeText(path, edited);
 	}
 
 	/**
@@ -688,7 +687,7 @@ class LintCommand {
 	}
 
 	static function pinWireIds(path:String, name:String):Void {
-		var file = new SourceFile(path, File.getContent(path)),
+		var file = new SourceFile(path, HostFiles.readText(path)),
 			tokens = new Lexer(file).tokenize(),
 			program = new Parser(tokens).parseProgram();
 		var members:Array<{offset:Int, metadata:Array<AstMetadata>}> = [];
@@ -787,7 +786,7 @@ class LintCommand {
 		var edited = result.toString(), config = new ProjectFormat().forFile(path);
 		if (Formatter.format(file.text, config) == file.text)
 			edited = Formatter.format(edited, config) ?? edited;
-		File.saveContent(path, edited);
+		HostFiles.writeText(path, edited);
 	}
 
 	/** The roots of its own `path` resolves against, before the shared ones: its package root, then its project's source roots. */
@@ -806,7 +805,7 @@ class LintCommand {
 	/** Whether the manifest at `manifestPath` enables `compat = ["haxe"]`. */
 	static function isManifestCompatHaxe(manifestPath:String):Bool {
 		try {
-			var raw:Dynamic = PackageManifest.decode(manifestPath, File.getContent(manifestPath));
+			var raw:Dynamic = PackageManifest.decode(manifestPath, HostFiles.readText(manifestPath));
 			var compat:Dynamic = raw == null ? null : raw.compat;
 			if (compat is Array)
 				for (entry in (cast compat:Array<Dynamic>))
@@ -818,7 +817,7 @@ class LintCommand {
 
 	/** The manifest (haxeon.toml) in the file's directory or the nearest one above it. */
 	public static function nearestManifest(path:String):Null<String> {
-		for (ancestor in Path.of(FileSystem.absolutePath(path)).ancestors().slice(1)) {
+		for (ancestor in Path.of(HostFiles.absolutePath(path)).ancestors().slice(1)) {
 			var manifest = PackageManifest.find(ancestor);
 			if (manifest != null)
 				return manifest;
@@ -828,7 +827,7 @@ class LintCommand {
 
 	/** A manifest's source roots and, through its path dependencies, theirs. `visiting` stops a dependency cycle. */
 	function manifestRoots(manifest:String, visiting:Array<String>):Array<LintRoot> {
-		var key = FileSystem.absolutePath(manifest), cached = projectRoots.get(key);
+		var key = HostFiles.absolutePath(manifest), cached = projectRoots.get(key);
 		if (cached != null)
 			return cached;
 		if (visiting.indexOf(key) >= 0)
@@ -836,7 +835,7 @@ class LintCommand {
 		visiting.push(key);
 		var roots:Array<LintRoot> = [], directory = Paths.directory(key), raw:Dynamic = null;
 		try
-			raw = PackageManifest.decodeResolved(key, File.getContent(key))
+			raw = PackageManifest.decodeResolved(key, HostFiles.readText(key))
 		catch (_:Exception) {}
 		if (raw != null) {
 			var sourceRoots:Null<Array<String>> = raw.sourceRoots;
@@ -948,12 +947,12 @@ class LintCommand {
 				var cached = dirSymbols.get(cacheKey);
 				if (cached == null) {
 					cached = [];
-					if (FileSystem.exists(dir) && FileSystem.isDirectory(dir)) {
-						for (entry in FileSystem.readDirectory(dir)) {
+					if (HostFiles.exists(dir) && HostFiles.isDirectory(dir)) {
+						for (entry in HostFiles.readDirectory(dir)) {
 							if (!entry.endsWith(".hx"))
 								continue;
 							var full = Paths.join([dir, entry]);
-							if (FileSystem.isDirectory(full))
+							if (HostFiles.isDirectory(full))
 								continue;
 							var modName = entry.removeSuffix(".hx");
 							var program = load(full);
@@ -1050,9 +1049,9 @@ class LintCommand {
 		if (programs.exists(path))
 			return programs.get(path);
 		var program:Null<AstProgram> = null;
-		if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
+		if (HostFiles.exists(path) && !HostFiles.isDirectory(path))
 			try
-				program = new Parser(new Lexer(new SourceFile(path, File.getContent(path))).tokenize()).parseProgram()
+				program = new Parser(new Lexer(new SourceFile(path, HostFiles.readText(path))).tokenize()).parseProgram()
 			catch (_:Exception) {}
 		programs.set(path, program);
 		return program;

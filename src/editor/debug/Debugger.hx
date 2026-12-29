@@ -1,5 +1,6 @@
 package editor.debug;
 
+import std.time.Clock;
 import compiler.core.Paths;
 import editor.debug.bytecode.Data;
 using editor.debug.bytecode.Tools;
@@ -181,7 +182,7 @@ class Debugger {
 	/** Connects to the program's debug port, again and again for `timeout` seconds while `retry` agrees, and says whether it did. **/
 	public function connectTries(port:Int, timeout:Float, @:escaping onResult:Bool->Void,
 			@:escaping retry:Void->Bool):Void {
-		var start = Sys.time();
+		var start = Clock.unixTime();
 		if (connect(port)) {
 			onResult(true);
 			return;
@@ -191,7 +192,7 @@ class Debugger {
 			return;
 		}
 		loop.delay(0.02, function() {
-			var left = timeout - (Sys.time() - start);
+			var left = timeout - (Clock.unixTime() - start);
 			if (left <= 0) onResult(false) else connectTries(port, left, onResult, retry);
 		});
 	}

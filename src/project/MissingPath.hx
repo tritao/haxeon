@@ -1,9 +1,8 @@
 package project;
 
+import platform.HostFiles;
 import compiler.core.Paths;
 import std.fs.Path;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * The message for a path a manifest names that does not exist, with its likely cause when there is one: a git submodule that was never
@@ -20,20 +19,20 @@ class MissingPath {
 	/** The never-initialized submodule that holds `path`, as its repository's root and its path there; null when there is none. */
 	public static function uninitializedSubmodule(path:String):Null<{repository:String, path:String}> {
 		// The deepest part of the path that exists, with symlinks resolved: a test tree may link the checkout's vendor/.
-		var deepest = Path.of(Paths.normalize(path)).ancestors().find(directory -> FileSystem.exists(directory));
-		if (deepest == null || !FileSystem.isDirectory(deepest))
+		var deepest = Path.of(Paths.normalize(path)).ancestors().find(directory -> HostFiles.exists(directory));
+		if (deepest == null || !HostFiles.isDirectory(deepest))
 			return null;
 		var existing:String = deepest;
-		existing = Paths.normalize(FileSystem.fullPath(existing));
+		existing = Paths.normalize(HostFiles.fullPath(existing));
 		// An uninitialized submodule is an empty directory that its enclosing repository's .gitmodules lists.
-		if (FileSystem.readDirectory(existing).length > 0)
+		if (HostFiles.readDirectory(existing).length > 0)
 			return null;
 		for (ancestor in Path.of(existing).ancestors().slice(1)) {
 			var repository = ancestor.toString();
 			var modules = Paths.join([repository, ".gitmodules"]);
-			if (FileSystem.exists(modules)) {
+			if (HostFiles.exists(modules)) {
 				var relative = existing.removePrefix(repository).removePrefix("/");
-				for (line in File.getContent(modules).split("\n")) {
+				for (line in HostFiles.readText(modules).split("\n")) {
 					var entry = line.trim();
 					var setting = entry.startsWith("path") ? entry.splitOnce("=") : null;
 					if (setting != null && setting.after.trim() == relative

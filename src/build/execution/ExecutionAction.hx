@@ -1,5 +1,6 @@
 package build.execution;
 
+import platform.HostFiles;
 import compiler.core.InternalError;
 
 enum ActionKind {
@@ -124,8 +125,8 @@ class ExecutionAction {
 			changes.shareable ?? shareable, changes.sharedLock ?? sharedLock, changes.contentInputs ?? contentInputs);
 
 	public function outputExists(output:String):Bool
-		return sys.FileSystem.exists(output)
-			&& sys.FileSystem.isDirectory(output) == (directoryOutputs.indexOf(output) >= 0);
+		return HostFiles.exists(output)
+			&& HostFiles.isDirectory(output) == (directoryOutputs.indexOf(output) >= 0);
 }
 
 /**

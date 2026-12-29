@@ -1,9 +1,9 @@
 package project;
 
+import platform.HostFiles;
 import compiler.core.Paths;
 import platform.Target;
 import platform.TargetLayout;
-import sys.FileSystem;
 
 /** The project's user-authored shader directories and the generated module root. */
 class ShaderInputs {
@@ -20,7 +20,7 @@ class ShaderInputs {
 	public static function packageRoots(item:ResolvedPackage):Array<String>
 		return [for (sourceRoot in item.sourceRoots) {
 			var path = Paths.join([sourceRoot, "shaders"]);
-			if (FileSystem.exists(path) && FileSystem.isDirectory(path))
+			if (HostFiles.exists(path) && HostFiles.isDirectory(path))
 				path;
 		}];
 

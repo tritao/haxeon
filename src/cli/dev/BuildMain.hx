@@ -1,5 +1,9 @@
 package cli.dev;
 
+import platform.Console;
+import platform.HostSystem;
+import platform.HostFiles;
+import std.process.Environment;
 import build.BuildEnvironment;
 import build.BuildPlanner;
 import build.HashLinkPath;
@@ -13,7 +17,6 @@ import build.execution.Executor;
 import compiler.core.Paths;
 import platform.ProcessRunner;
 import project.Sdk;
-import sys.FileSystem;
 
 /** Cross-platform entry point for Haxeon's build and bootstrap workflow. */
 class BuildMain {
@@ -29,7 +32,7 @@ class BuildMain {
 
 	public static function main():Void {
 		environment = BuildEnvironment.fromCurrentDirectory("out");
-		var arguments = Sys.args();
+		var arguments = Environment.arguments();
 		var command = arguments.length == 0 ? "help" : arguments.shift();
 		var status = switch command {
 			case "native": native(arguments);
@@ -39,10 +42,10 @@ class BuildMain {
 			case "doctor": doctor();
 			case "help", "--help", "-h": usage();
 			case _:
-				Sys.stderr().writeString('Unknown command: $command\n');
+				Console.writeError('Unknown command: $command\n');
 				usage(2);
 		};
-		Sys.exit(status);
+		Environment.exit(status);
 	}
 
 	static function native(arguments:Array<String>):Int
@@ -54,7 +57,7 @@ class BuildMain {
 	 */
 	public static function buildNative(environment:BuildEnvironment, ?preset:String, vmOnly:Bool = false):Int {
 		if (preset == null)
-			preset = Sys.systemName() == "Windows" ? "windows-msvc" : "release";
+			preset = HostSystem.isWindows() ? "windows-msvc" : "release";
 		var plan = BuildPlanner.nativeRuntime(environment, preset),
 			execution = PlanLowerer.lower(plan,
 				new LoweringContext(environment, {cmakePreset: preset, vmOnly: vmOnly})),
@@ -90,7 +93,7 @@ class BuildMain {
 		configureRuntimeLibraryPath();
 		// Program cases compile in compile servers prebuilt to bytecode, as scripts/test-driver.sh gives them:
 		// the compiler's own start for every one of them would dominate the run.
-		var artifacts = new ToolArtifacts(root()), prebuilt = Sys.getEnv("HAXEON_COMPILER_SERVER_HL");
+		var artifacts = new ToolArtifacts(root()), prebuilt = Environment.variable("HAXEON_COMPILER_SERVER_HL");
 		if (prebuilt == null || prebuilt == "")
 			Sys.putEnv("HAXEON_COMPILER_SERVER_HL", artifacts.resolve({
 				main: "cli.CompilerServer",
@@ -110,13 +113,13 @@ class BuildMain {
 		var failed = false;
 		for (tool in ["git", "cmake", "ninja"]) {
 			var status = run(tool, ["--version"], false);
-			Sys.println('${status == 0 ? "ok" : "missing"}: $tool');
+			println('${status == 0 ? "ok" : "missing"}: $tool');
 			failed = failed || status != 0;
 		}
-		var stage0Ok = FileSystem.exists(path(["bootstrap", "compiler.hl"]))
-			|| FileSystem.exists(path(["bootstrap", "stage0.txt"]));
-		Sys.println('${stage0Ok ? "ok" : "missing"}: stage0 bootstrap seed');
-		Sys.println('${FileSystem.exists(haxe()) ? "ok" : "optional (missing)"}: pinned stock Haxe (differential tests, benchmarks)');
+		var stage0Ok = HostFiles.exists(path(["bootstrap", "compiler.hl"]))
+			|| HostFiles.exists(path(["bootstrap", "stage0.txt"]));
+		println('${stage0Ok ? "ok" : "missing"}: stage0 bootstrap seed');
+		println('${HostFiles.exists(haxe()) ? "ok" : "optional (missing)"}: pinned stock Haxe (differential tests, benchmarks)');
 		return failed || !stage0Ok ? 1 : 0;
 	}
 
@@ -124,12 +127,12 @@ class BuildMain {
 	static function configureRuntimeLibraryPath():Void {
 		var directories = [path(["out"])];
 		Sys.putEnv("HAXEON_SDK", Sdk.ofCheckout(root()));
-		var variable = Sys.systemName() == "Windows"
-			? "PATH" : (Sys.systemName() == "Mac" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH");
-		var existing = Sys.getEnv(variable);
+		var variable = HostSystem.isWindows()
+			? "PATH" : (HostSystem.isMac() ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH");
+		var existing = Environment.variable(variable);
 		if (existing != null && existing != "")
 			directories.push(existing);
-		Sys.putEnv(variable, directories.join(Sys.systemName() == "Windows" ? ";" : ":"));
+		Sys.putEnv(variable, directories.join(HostSystem.isWindows() ? ";" : ":"));
 	}
 
 	static function haxe():String
@@ -139,7 +142,7 @@ class BuildMain {
 		return HashLinkPath.executable(Sdk.ofCheckout(root()));
 
 	static function executableSuffix():String
-		return Sys.systemName() == "Windows" ? ".exe" : "";
+		return HostSystem.isWindows() ? ".exe" : "";
 
 	/** `parts` joined below the repository root. */
 	static function path(parts:Array<String>):String
@@ -168,12 +171,12 @@ class BuildMain {
 		return currentEnvironment().projectRoot;
 
 	static function usage(status:Int = 0):Int {
-		Sys.println("Usage: haxeon dev run cli.dev.BuildMain <command>");
-		Sys.println("  native [preset]  Configure and build HashLink and the runtime");
-		Sys.println("  bootstrap        Rebuild the checked-in compiler through convergence");
-		Sys.println("  bootstrap-self   Verify the checked-in compiler rebuilds identically");
-		Sys.println("  test [jobs] [--suite NAMES] [--test REGEX] [--list]  Run the test driver, or the cases selected");
-		Sys.println("  doctor           Check required build tools");
+		println("Usage: haxeon dev run cli.dev.BuildMain <command>");
+		println("  native [preset]  Configure and build HashLink and the runtime");
+		println("  bootstrap        Rebuild the checked-in compiler through convergence");
+		println("  bootstrap-self   Verify the checked-in compiler rebuilds identically");
+		println("  test [jobs] [--suite NAMES] [--test REGEX] [--list]  Run the test driver, or the cases selected");
+		println("  doctor           Check required build tools");
 		return status;
 	}
 }

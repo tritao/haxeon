@@ -1,5 +1,7 @@
 package build.execution;
 
+import platform.HostSystem;
+import platform.HostFiles;
 import std.text.StringBuilder;
 import compiler.core.InternalError;
 import haxe.Json;
@@ -11,8 +13,6 @@ import std.fs.Files;
 import std.fs.FileTree;
 import project.ManifestSchema;
 import project.ManifestSchema.ManifestObject;
-import sys.FileSystem;
-import sys.io.File;
 
 private typedef CachedOutput = {
 	final file:String;
@@ -32,7 +32,7 @@ class ArtifactCache {
 			return false;
 		var directory = Paths.join([cacheRoot, key]),
 			manifestPath = Paths.join([directory, "manifest.json"]);
-		if (!FileSystem.exists(manifestPath))
+		if (!HostFiles.exists(manifestPath))
 			return false;
 		var outputs = readManifest(manifestPath);
 		if (outputs == null || outputs.length != action.outputs.length)
@@ -42,18 +42,18 @@ class ArtifactCache {
 			for (index in 0...action.outputs.length) {
 				var cached = outputs[index],
 					source = Paths.join([directory, cached.file]);
-				if (!FileSystem.exists(source)
-					|| FileSystem.isDirectory(source)
-					|| Sha256.digest(File.getBytes(source)).toHex() != cached.checksum)
+				if (!HostFiles.exists(source)
+					|| HostFiles.isDirectory(source)
+					|| Sha256.digest(HostFiles.readBytes(source)).toHex() != cached.checksum)
 					throw new InternalError("invalid cached output");
 				var temp = AtomicFile.uniqueTemp(action.outputs[index], 'haxeon-cache-$index');
 				Files.createDirectory(Paths.directory(temp)).unwrap();
-				File.copy(source, temp);
+				HostFiles.copy(source, temp);
 				temporary.push(temp);
 			}
 			for (index in 0...action.outputs.length) {
 				var output = action.outputs[index];
-				if (FileSystem.exists(output) && FileSystem.isDirectory(output))
+				if (HostFiles.exists(output) && HostFiles.isDirectory(output))
 					throw new InternalError("cannot replace directory output");
 				AtomicFile.replaceFile(temporary[index], output);
 				applyMode(output, outputs[index].mode);
@@ -62,8 +62,8 @@ class ArtifactCache {
 		} catch (_:Exception) {
 			for (temp in temporary)
 				try
-					if (FileSystem.exists(temp))
-						FileSystem.deleteFile(temp)
+					if (HostFiles.exists(temp))
+						HostFiles.deleteFile(temp)
 				catch (_:Exception) {}
 			return false;
 		}
@@ -74,7 +74,7 @@ class ArtifactCache {
 			return;
 		var directory = Paths.join([cacheRoot, key]),
 			manifestPath = Paths.join([directory, "manifest.json"]);
-		if (FileSystem.exists(manifestPath))
+		if (HostFiles.exists(manifestPath))
 			return;
 		var temporary = AtomicFile.uniqueTemp(Paths.join([cacheRoot, '.artifact-$key']), "tmp");
 		try {
@@ -84,22 +84,22 @@ class ArtifactCache {
 				var output = action.outputs[index],
 					cachedFile = 'output-$index',
 					destination = Paths.join([temporary, cachedFile]);
-				File.copy(output, destination);
+				HostFiles.copy(output, destination);
 				outputs.push({
 					file: cachedFile,
-					checksum: Sha256.digest(File.getBytes(destination)).toHex(),
-					mode: FileSystem.stat(output).mode & 0x1ff
+					checksum: Sha256.digest(HostFiles.readBytes(destination)).toHex(),
+					mode: HostFiles.status(output).mode & 0x1ff
 				});
 			}
 			AtomicFile.writeText(Paths.join([temporary, "manifest.json"]),
 				Json.stringify({version: 2, outputs: outputs}) + "\n");
 			Files.createDirectory(cacheRoot).unwrap();
-			if (!FileSystem.exists(directory))
-				FileSystem.rename(temporary, directory);
+			if (!HostFiles.exists(directory))
+				HostFiles.rename(temporary, directory);
 			else
 				FileTree.removeAll(temporary).unwrap();
 		} catch (_:Exception) {
-			if (FileSystem.exists(temporary))
+			if (HostFiles.exists(temporary))
 				FileTree.removeAll(temporary).unwrap();
 		}
 	}
@@ -107,7 +107,7 @@ class ArtifactCache {
 	/** The outputs a version-2 `manifest.json` lists, each a file in its directory; null when it is unreadable or not one. */
 	static function readManifest(path:String):Null<Array<CachedOutput>> {
 		try {
-			var manifest = ManifestObject.parseJson(File.getContent(path), path);
+			var manifest = ManifestObject.parseJson(HostFiles.readText(path), path);
 			manifest.requireVersion(2);
 			var rawOutputs = manifest.optionalArray("outputs");
 			if (rawOutputs == null)
@@ -130,7 +130,7 @@ class ArtifactCache {
 
 	static function outputsExist(action:ExecutionAction):Bool {
 		for (output in action.outputs)
-			if (!FileSystem.exists(output) || FileSystem.isDirectory(output))
+			if (!HostFiles.exists(output) || HostFiles.isDirectory(output))
 				return false;
 		return true;
 	}
@@ -152,7 +152,7 @@ class ArtifactCache {
 	}
 
 	static function applyMode(path:String, mode:Int):Void {
-		if (Sys.systemName() == "Windows")
+		if (HostSystem.isWindows())
 			return;
 		var digits = new StringBuilder();
 		for (shift in [6, 3, 0])

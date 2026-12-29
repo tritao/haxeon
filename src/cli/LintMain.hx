@@ -1,5 +1,8 @@
 package cli;
 
+import platform.Console;
+import std.fs.Files;
+import std.process.Environment;
 import lint.TypedLint;
 
 /**
@@ -9,7 +12,7 @@ import lint.TypedLint;
  */
 class LintMain {
 	static function main():Void
-		Sys.exit(run(Sys.args()));
+		Environment.exit(run(Environment.arguments()));
 
 	/**
 	 * `haxeon lint` names its SDK's standard library first, then whether to fix or run over a workspace:
@@ -51,13 +54,13 @@ class LintMain {
 		}
 		if (workspace != null) {
 			if (fix) {
-				Sys.stderr().writeString("haxeon lint: workspace lint rules have no fix\n");
+				Console.writeError("haxeon lint: workspace lint rules have no fix\n");
 				return 1;
 			}
-			return TypedLint.runWorkspace(rest[0], workspace, rest.slice(1), Sys.getCwd(), stdlib, policy);
+			return TypedLint.runWorkspace(rest[0], workspace, rest.slice(1), Files.workingDirectory().toString(), stdlib, policy);
 		}
 		if (projects && !fix && compiler.driver.CompilerServerProtocol.WORKSPACE_LINT_RULES.indexOf(rest[0]) >= 0)
-			return TypedLint.runFiles(rest[0], rest.slice(1), Sys.getCwd(), stdlib);
-		return TypedLint.run(rest[0], rest.slice(1), Sys.getCwd(), stdlib, fix);
+			return TypedLint.runFiles(rest[0], rest.slice(1), Files.workingDirectory().toString(), stdlib);
+		return TypedLint.run(rest[0], rest.slice(1), Files.workingDirectory().toString(), stdlib, fix);
 	}
 }

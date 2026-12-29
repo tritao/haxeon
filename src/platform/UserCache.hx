@@ -1,5 +1,6 @@
 package platform;
 
+import std.fs.Files;
 import compiler.core.Paths;
 import platform.ProcessRunner;
 
@@ -13,9 +14,9 @@ class UserCache {
 		var configured = variable == null ? null : ProcessRunner.environmentValue(variable);
 		if (configured != null && !configured.isEmpty())
 			return Paths.normalize(configured);
-		var home = ProcessRunner.environmentValue(Sys.systemName() == "Windows" ? "USERPROFILE" : "HOME");
+		var home = ProcessRunner.environmentValue(HostSystem.isWindows() ? "USERPROFILE" : "HOME");
 		if (home == null || home.isEmpty())
-			home = Sys.getCwd();
+			home = Files.workingDirectory().toString();
 		return Paths.join([home, ".haxeon", "cache", name]);
 	}
 }

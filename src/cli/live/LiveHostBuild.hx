@@ -1,5 +1,6 @@
 package cli.live;
 
+import platform.HostFiles;
 import build.AotCompiler;
 import build.BuildSession;
 import build.LiveEntryPoints;
@@ -16,8 +17,6 @@ import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.ResolvedProject;
 import project.Sdk;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * The live development host (`cli.live.LiveHost`) that `haxeon run --watch` runs an app in when it can host it
@@ -52,9 +51,9 @@ class LiveHostBuild {
 			root = Paths.join([source, "out", "live-host"]),
 			manifestPath = Paths.join([root, PackageManifest.TOML_NAME]),
 			legacyManifestPath = Paths.join([root, PackageManifest.JSON_NAME]);
-		FileSystem.createDirectory(root);
-		if (FileSystem.exists(legacyManifestPath))
-			FileSystem.deleteFile(legacyManifestPath);
+		HostFiles.createDirectory(root);
+		if (HostFiles.exists(legacyManifestPath))
+			HostFiles.deleteFile(legacyManifestPath);
 		var manifest = PackageManifest.toToml({
 			version: 1,
 			"package": {name: "haxeon-live-host"},
@@ -66,8 +65,8 @@ class LiveHostBuild {
 			target: "host",
 			outputDir: "build"
 		});
-		if (!FileSystem.exists(manifestPath) || File.getContent(manifestPath) != manifest)
-			File.saveContent(manifestPath, manifest);
+		if (!HostFiles.exists(manifestPath) || HostFiles.readText(manifestPath) != manifest)
+			HostFiles.writeText(manifestPath, manifest);
 		var project = ProjectDiscovery.resolve(manifestPath),
 			output = Paths.join([ProjectBuild.outputDirectory(project, instrument), "host", "live-host.hl"]);
 		if (ProjectBuild.build(project, home, output, {
@@ -94,7 +93,7 @@ class LiveHostBuild {
 				path = CompilerInputs.resolveModuleFile(project.rootPackage, entry, true, entry);
 			if (path != null) {
 				try {
-					var file = new SourceFile(path, File.getContent(path)),
+					var file = new SourceFile(path, HostFiles.readText(path)),
 						program =
 							new Parser(new Lexer(new SourceFile(path,
 							ConditionalCompilation.process(file, [], false).text))

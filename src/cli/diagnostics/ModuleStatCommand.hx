@@ -1,5 +1,8 @@
 package cli.diagnostics;
 
+import platform.Console;
+import platform.HostFiles;
+import std.process.Environment;
 import compiler.core.Paths;
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlModuleReader;
@@ -9,8 +12,6 @@ import compiler.backend.hl.HlOpcodeSchema;
 import compiler.backend.hl.HlStaticLink;
 import compiler.backend.hl.HlWriter;
 import compiler.core.UsageError;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * `haxeon hl-stat MODULE [--ops [N]] [--top N] [--dump NAME [--index I]] [--around OPCODE] [--sections] [--link OUT]`: what a
@@ -35,7 +36,7 @@ class ModuleStatCommand {
 
 	/** The entry `haxeon hl-stat` builds in a checkout whose compiler's program is not current (`Cli.runCompilerRole`). */
 	static function main():Void
-		Sys.exit(run(Sys.args()));
+		Environment.exit(run(Environment.arguments()));
 
 	/** Prints what `arguments` ask for about one module; a usage error for an unknown option or a missing value. */
 	public static function run(arguments:Array<String>):Int {
@@ -91,15 +92,15 @@ class ModuleStatCommand {
 			throw new UsageError(USAGE);
 		if (index != null && dump == null)
 			throw new UsageError("--index picks one of the functions --dump names; give --dump NAME");
-		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
+		if (!HostFiles.exists(path) || HostFiles.isDirectory(path))
 			throw new UsageError('Module not found: $path');
-		var bytes = File.getBytes(path);
+		var bytes = HostFiles.readBytes(path);
 		if (link != null) {
 			if (!HlStaticLink.isSectioned(bytes)) {
-				Sys.stderr().writeString('haxeon hl-stat: $path is not a module of sections (HLB 9)\n');
+				Console.writeError('haxeon hl-stat: $path is not a module of sections (HLB 9)\n');
 				return 1;
 			}
-			File.saveBytes(link, HlStaticLink.link(bytes));
+			HostFiles.writeBytes(link, HlStaticLink.link(bytes));
 			return 0;
 		}
 		var module = HlModuleReader.read(bytes), names = functionNames(module);
@@ -111,10 +112,10 @@ class ModuleStatCommand {
 		var size = 0;
 		for (part in module.sizes)
 			size += part.bytes;
-		Sys.println('${Paths.withoutDirectory(path)}: HLB ${module.version}, ${size + 4} bytes, '
+		println('${Paths.withoutDirectory(path)}: HLB ${module.version}, ${size + 4} bytes, '
 			+ '${module.functions.length} functions, $instructions instructions, $registers registers');
 		for (part in module.sizes)
-			Sys.println('  ${pad(part.name, 40)} ${leftPad(part.bytes, 10)}');
+			println('  ${pad(part.name, 40)} ${leftPad(part.bytes, 10)}');
 		if (ops != null) {
 			var counts:Map<Int, Int> = [];
 			for (fn in module.functions)
@@ -125,13 +126,13 @@ class ModuleStatCommand {
 			}];
 			ranked.sort((a, b) -> b.n - a.n);
 			for (entry in ranked.slice(0, ops))
-				Sys.println('  ${pad(opcodeName(entry.opcode), 18)} ${leftPad(entry.n, 9)}');
+				println('  ${pad(opcodeName(entry.opcode), 18)} ${leftPad(entry.n, 9)}');
 		}
 		if (top != null) {
 			var sorted = module.functions.copy();
 			sorted.sort((a, b) -> b.bytes - a.bytes);
 			for (fn in sorted.slice(0, top))
-				Sys.println('  ${leftPad(fn.bytes, 8)} bytes ${leftPad(fn.instructions.length, 6)} instructions '
+				println('  ${leftPad(fn.bytes, 8)} bytes ${leftPad(fn.instructions.length, 6)} instructions '
 					+ '${leftPad(fn.registers.length, 5)} registers  ${name(names, fn)}');
 		}
 		if (dump != null) {
@@ -139,15 +140,15 @@ class ModuleStatCommand {
 			for (fn in module.functions)
 				if (name(names, fn) == dump && (index == null || fn.functionIndex == index)) {
 					found = true;
-					Sys.println('function $dump (index ${fn.functionIndex}): ${fn.registers.length} registers, '
+					println('function $dump (index ${fn.functionIndex}): ${fn.registers.length} registers, '
 						+ '${fn.instructions.length} instructions');
 					for (at in 0...fn.instructions.length) {
 						var instruction = fn.instructions[at];
-						Sys.println('  ${leftPad(at, 5)} ${pad(opcodeName(instruction.opcode).removePrefix("O"), 14)} ${instruction.operands}');
+						println('  ${leftPad(at, 5)} ${pad(opcodeName(instruction.opcode).removePrefix("O"), 14)} ${instruction.operands}');
 					}
 				}
 			if (!found) {
-				Sys.stderr().writeString('haxeon hl-stat: no function named $dump'
+				Console.writeError('haxeon hl-stat: no function named $dump'
 					+ (index == null ? '' : ' with index $index') + ' (--top lists names)\n');
 				return 1;
 			}
@@ -166,12 +167,12 @@ class ModuleStatCommand {
 							after.set(fn.instructions[at + 1].opcode,
 								(after.get(fn.instructions[at + 1].opcode) ?? 0) + 1);
 					}
-			Sys.println('  before $wanted: ${ranking(before)}');
-			Sys.println('  after  $wanted: ${ranking(after)}');
+			println('  before $wanted: ${ranking(before)}');
+			println('  after  $wanted: ${ranking(after)}');
 		}
 		if (sections)
 			for (section in module.sections)
-				Sys.println('  ${pad(sectionName(section.kind), 22)} version ${section.version}, flags ${section.flags}: '
+				println('  ${pad(sectionName(section.kind), 22)} version ${section.version}, flags ${section.flags}: '
 					+ '${section.payload.length} bytes'
 					+ (section.stored != section.payload.length ? ', ${section.stored} stored' : ''));
 		return 0;

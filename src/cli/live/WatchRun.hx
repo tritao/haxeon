@@ -1,5 +1,12 @@
 package cli.live;
 
+import platform.Console;
+import platform.FileStatus;
+import platform.HostSystem;
+import platform.HostFiles;
+import std.fs.Files;
+import std.time.Clock;
+import sys.io.File;
 import build.ProjectBuild;
 import cli.ProfileCapture;
 import compiler.core.InternalError;
@@ -15,8 +22,6 @@ import std.fs.WatchEvent;
 import std.fs.Watcher;
 import std.process.Environment;
 import std.process.ShellQuote;
-import sys.FileSystem;
-import sys.io.File;
 import sys.io.Process;
 
 /** Profiles every launch of a watched app into its own capture under root. */
@@ -70,10 +75,10 @@ class WatchRun {
 				runner, gcConcurrentMark, color),
 			logOffset = 0,
 			result = 0,
-			lastFullScan = Sys.time();
+			lastFullScan = Clock.unixTime();
 		var watched = watchedDirectories(project, baseline), watcher = openWatcher(watched, project);
 		if (verbosity.atLeast(Verbosity.Detailed))
-			Sys.println(formatLine(color, DIM, watcher == null
+			println(formatLine(color, DIM, watcher == null
 				? 'polling every $POLL_SECONDS s'
 				: 'watching ${watched.length} directories ($backend)'));
 		try {
@@ -83,7 +88,7 @@ class WatchRun {
 				if (watcher != null)
 					saved = watcher.wait(POLL_SECONDS);
 				else
-					Sys.sleep(POLL_SECONDS);
+					Clock.sleep(POLL_SECONDS);
 				var notified = saved.length > 0;
 				logOffset = printLog(logPath, logOffset);
 				// The compiler worker would otherwise exit during a long pause, and the next edit would compile cold.
@@ -109,10 +114,10 @@ class WatchRun {
 					break;
 				}
 				// Scan once the save has finished, not halfway through it and then again.
-				var notifiedAt = timings ? Sys.time() : 0.0;
+				var notifiedAt = timings ? Clock.unixTime() : 0.0;
 				if (watcher != null && notified)
 					saved = coalesce(watcher, saved);
-				var coalescedAt = timings ? Sys.time() : 0.0;
+				var coalescedAt = timings ? Clock.unixTime() : 0.0;
 				// After a notification only the paths it named are compared again (`refresh`); without notifications, run a
 				// backup full scan only every BACKUP_POLL_SECONDS when an OS watcher is active.
 				var observed:Null<Map<String, String>> = null;
@@ -120,19 +125,19 @@ class WatchRun {
 					observed = refresh(project, baseline, saved, instrument);
 					if (observed == null) {
 						observed = snapshot(project, null, instrument);
-						lastFullScan = Sys.time();
+						lastFullScan = Clock.unixTime();
 					}
-				} else if (watcher == null || Sys.time() - lastFullScan >= BACKUP_POLL_SECONDS) {
+				} else if (watcher == null || Clock.unixTime() - lastFullScan >= BACKUP_POLL_SECONDS) {
 					observed = snapshot(project, null, instrument);
-					lastFullScan = Sys.time();
+					lastFullScan = Clock.unixTime();
 				} else {
 					observed = baseline;
 				}
-				var scannedAt = timings ? Sys.time() : 0.0;
+				var scannedAt = timings ? Clock.unixTime() : 0.0;
 				if (same(baseline, observed)) {
 					// Writes that are not edits (the app's log, build output) also notify; do not scan again for them at once.
 					if (notified)
-						Sys.sleep(NOTIFIED_IDLE_SECONDS);
+						Clock.sleep(NOTIFIED_IDLE_SECONDS);
 					else if (session != null)
 						// No save is pending and the sources are as the last build found them: what it left for later is done now.
 						session.runIdleWork();
@@ -151,7 +156,7 @@ class WatchRun {
 						if (observed == null)
 							observed = snapshot(project, null, instrument);
 					} else {
-						Sys.sleep(0.5);
+						Clock.sleep(0.5);
 						observed = snapshot(project, null, instrument);
 					}
 					if (same(baseline, observed))
@@ -160,10 +165,10 @@ class WatchRun {
 				}
 				// Under HAXEON_WATCH_TIMINGS=1: how the time from the notification to the build went (ms).
 				if (timings)
-					WatchEvents.mark('detect coalesce=${Math.round((coalescedAt - notifiedAt) * 1000)} scan=${Math.round((scannedAt - coalescedAt) * 1000)} settle=${Math.round((Sys.time() - scannedAt) * 1000)}');
+					WatchEvents.mark('detect coalesce=${Math.round((coalescedAt - notifiedAt) * 1000)} scan=${Math.round((scannedAt - coalescedAt) * 1000)} settle=${Math.round((Clock.unixTime() - scannedAt) * 1000)}');
 				var change = classify(previous, baseline),
 					compilerOnly = change.compilerOnly;
-				Sys.println(formatLine(color, CYAN,
+				println(formatLine(color, CYAN,
 					"source changed; rebuilding" + (compilerOnly ? " Haxe code" : " project")));
 				// `baseline` stays the snapshot this build started from: a save that lands while it runs differs from it, so the
 				// next pass builds again. Snapshotting after the build would take such a save as built.
@@ -186,7 +191,7 @@ class WatchRun {
 				if (timings)
 					WatchEvents.mark("lines-closed");
 				if (updated == null) {
-					Sys.stderr().writeString(formatLine(color, YELLOW,
+					Console.writeError(formatLine(color, YELLOW,
 						"build failed; keeping the current app open") + "\n");
 					WatchEvents.emit(events, "build-failed", build);
 					continue;
@@ -265,8 +270,8 @@ class WatchRun {
 		quiet (an app logging under the root) still compiles.
 	 **/
 	public static function coalesce(watcher:Watcher, events:Array<WatchEvent>):Array<WatchEvent> {
-		var quiet = Sys.time() + MAX_COALESCE_SECONDS;
-		while (Sys.time() < quiet) {
+		var quiet = Clock.unixTime() + MAX_COALESCE_SECONDS;
+		while (Clock.unixTime() < quiet) {
 			var more = watcher.wait(COALESCE_SECONDS);
 			if (more.length == 0)
 				break;
@@ -360,7 +365,7 @@ class WatchRun {
 			return;
 		var trace = profile.finishRecorder();
 		if (trace != null)
-			Sys.println(formatLine(color, GREEN, 'profile written to $trace (open it at https://ui.perfetto.dev)'));
+			println(formatLine(color, GREEN, 'profile written to $trace (open it at https://ui.perfetto.dev)'));
 	}
 
 	static function stop(process:Process):Void {
@@ -372,7 +377,7 @@ class WatchRun {
 
 	/** On Windows the app runs under cmd.exe, so the whole tree must be stopped. */
 	static function kill(process:Process):Void {
-		if (Sys.systemName() == "Windows") {
+		if (HostSystem.isWindows()) {
 			// Captured: taskkill reports every descendant, including ones already exiting.
 			var taskkill = new Process("taskkill", ["/T", "/F", "/PID", Std.string(process.getPid())]);
 			taskkill.exitCode();
@@ -388,15 +393,15 @@ class WatchRun {
 		handles, and while it still holds the log the new cmd.exe redirection fails and the relaunch exits at once.
 	 **/
 	static function releaseLog(path:String):Void {
-		var deadline = Sys.time() + 10.0;
+		var deadline = Clock.unixTime() + 10.0;
 		while (true) {
 			try {
-				File.saveContent(path, "");
+				HostFiles.writeText(path, "");
 				return;
 			} catch (error:Exception) {
-				if (Sys.time() > deadline)
+				if (Clock.unixTime() > deadline)
 					throw error;
-				Sys.sleep(0.1);
+				Clock.sleep(0.1);
 			}
 		}
 	}
@@ -421,20 +426,20 @@ class WatchRun {
 			+ " 2>&1";
 		// macOS strips DYLD_* from what the protected /bin/sh inherits, so the app would not find its native
 		// libraries. Set the search path again inside the shell.
-		var dyldPath = Sys.systemName() == "Mac" ? Sys.getEnv("DYLD_LIBRARY_PATH") : null;
+		var dyldPath = HostSystem.isMac() ? Environment.variable("DYLD_LIBRARY_PATH") : null;
 		if (dyldPath != null && !dyldPath.isEmpty())
 			command = "export DYLD_LIBRARY_PATH=" + ShellQuote.posix(dyldPath) + "; " + command;
 		// Without arguments, Process runs a Windows line through cmd /C, which supplies the outer quotes.
 		var windowsCommand = commandArguments.map(ShellQuote.windows).join(" ") + " > " + ShellQuote.windows(logPath)
 			+ " 2>&1";
 		releaseLog(logPath);
-		var previous = Sys.getCwd();
+		var previous = Files.workingDirectory().toString();
 		var process:Null<Process> = null;
 		try {
 			Sys.setCwd(cwd);
 			if (profile != null)
 				profile.keepBytecode(output);
-			var started = Sys.systemName() == "Windows" ? new Process(windowsCommand) : new Process("/bin/sh", [
+			var started = HostSystem.isWindows() ? new Process(windowsCommand) : new Process("/bin/sh", [
 				"-c",
 				command
 			]);
@@ -443,11 +448,11 @@ class WatchRun {
 			// The app waits on its diagnostics port until the recorder attaches.
 			if (profile != null)
 				profile.startRecorder();
-			Sys.println(formatLine(color, CYAN,
+			println(formatLine(color, CYAN,
 				'running $output' + (profile == null ? "" : ' (profiling to ${profile.capture})')));
 			// Tools that read the watch's output from a file wait for this line, and an app that prints nothing would leave
 			// it in the buffer.
-			Sys.stdout().flush();
+			Console.flush();
 			return started;
 		} catch (error:Exception) {
 			Sys.setCwd(previous);
@@ -458,16 +463,16 @@ class WatchRun {
 	}
 
 	static function printLog(path:String, offset:Int):Int {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return offset;
-		var size = Std.int(FileSystem.stat(path).size);
+		var size = Std.int(HostFiles.status(path).size);
 		if (size <= offset)
 			return size;
 		var input = File.read(path);
 		try {
 			input.seek(offset, sys.io.FileSeek.SeekBegin);
-			Sys.stdout().writeString(input.readString(size - offset));
-			Sys.stdout().flush();
+			Console.write(input.readString(size - offset));
+			Console.flush();
 		} catch (error:Exception) {
 			input.close();
 			throw error;
@@ -511,8 +516,8 @@ class WatchRun {
 			var generated = ShaderInputs.output(ProjectBuild.outputDirectory(project, instrument),
 				target == null ? Target.detectHost() : target);
 			var dependencies = ShaderInputs.dependencies(generated);
-			if (FileSystem.exists(dependencies))
-				for (line in File.getContent(dependencies).split("\n"))
+			if (HostFiles.exists(dependencies))
+				for (line in HostFiles.readText(dependencies).split("\n"))
 					if (line != "")
 						record(line, result);
 		}
@@ -568,8 +573,8 @@ class WatchRun {
 			var generated = ShaderInputs.output(ProjectBuild.outputDirectory(project, instrument),
 				Target.detectHost());
 			var dependencies = ShaderInputs.dependencies(generated);
-			if (FileSystem.exists(dependencies))
-				for (line in File.getContent(dependencies).split("\n"))
+			if (HostFiles.exists(dependencies))
+				for (line in HostFiles.readText(dependencies).split("\n"))
 					if (line != "")
 						declared.set(normalize(line), true);
 		}
@@ -633,7 +638,7 @@ class WatchRun {
 				result.set(root, signature(root, stat));
 			return;
 		}
-		for (name in FileSystem.readDirectory(root)) {
+		for (name in HostFiles.readDirectory(root)) {
 			var path = Paths.join([root, name]), entry = statOrNull(path);
 			if (entry == null)
 				continue;
@@ -645,15 +650,15 @@ class WatchRun {
 	}
 
 	/** Null for a path that does not exist (or vanished since its directory was listed). */
-	static function statOrNull(path:String):Null<sys.FileStat> {
+	static function statOrNull(path:String):Null<FileStatus> {
 		try {
-			return FileSystem.stat(path);
+			return HostFiles.status(path);
 		} catch (_:Exception) {
 			return null;
 		}
 	}
 
-	static inline function isDirectory(stat:sys.FileStat):Bool
+	static inline function isDirectory(stat:FileStatus):Bool
 		return (stat.mode & 0xF000) == 0x4000;
 
 	/**
@@ -661,8 +666,8 @@ class WatchRun {
 		The time has a resolution of one second, so a save of the same size within the second of the one before it (one digit for
 		another) would otherwise look unchanged and never be built.
 	 **/
-	static function signature(path:String, stat:sys.FileStat):String {
-		var modified = stat.mtime.getTime(), text = '$modified:${stat.size}';
+	static function signature(path:String, stat:FileStatus):String {
+		var modified = stat.modifiedMilliseconds, text = '$modified:${stat.size}';
 		if (Date.now().getTime() - modified >= RACY_SECONDS * 1000.0)
 			return text;
 		var digest = digestOrNull(path);
@@ -673,7 +678,7 @@ class WatchRun {
 
 	static function digestOrNull(path:String):Null<String> {
 		try {
-			return std.crypto.Sha256.digest(File.getBytes(path)).toHex();
+			return std.crypto.Sha256.digest(HostFiles.readBytes(path)).toHex();
 		} catch (_:Exception) {
 			return null;
 		}
@@ -735,12 +740,12 @@ class WatchRun {
 	/** Moves a file that grew past `WatchEvents.MAX_BYTES` to `<file>.1`, so a long session keeps the recent events and a bounded file. */
 	static function rotateEvents(path:String):Void {
 		try {
-			if (!FileSystem.exists(path) || FileSystem.stat(path).size < WatchEvents.MAX_BYTES)
+			if (!HostFiles.exists(path) || HostFiles.status(path).size < WatchEvents.MAX_BYTES)
 				return;
 			var previous = path + ".1";
-			if (FileSystem.exists(previous))
-				FileSystem.deleteFile(previous);
-			FileSystem.rename(path, previous);
+			if (HostFiles.exists(previous))
+				HostFiles.deleteFile(previous);
+			HostFiles.rename(path, previous);
 		} catch (_:Exception) {
 			WatchEvents.reset(path);
 		}
@@ -762,7 +767,7 @@ class WatchRun {
 	/** The revision and reload reasons of the live publication the compiler just wrote, or null without one. */
 	static function publication(output:String):Null<{revision:Int, reloadReasons:Array<String>}> {
 		try {
-			var value:Dynamic = Json.parse(File.getContent(output + ".live.patch.json"));
+			var value:Dynamic = Json.parse(HostFiles.readText(output + ".live.patch.json"));
 			if (!(value.revision is Int))
 				return null;
 			var reasons:Null<Array<Dynamic>> = value.reloadReasons;

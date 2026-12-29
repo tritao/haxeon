@@ -1,8 +1,8 @@
 package build;
 
+import platform.HostFiles;
 import build.execution.ContentDigestCache;
 import compiler.core.Paths;
-import sys.FileSystem;
 
 /**
  * Where the compiler's own sources are, and how a program is built from them: the `src` directory, over the
@@ -31,7 +31,7 @@ class CompilerSources {
 	public static function packageRoots(source:String):Array<String>
 		return [for (entry in PACKAGES) {
 			var path = Paths.join([checkout(source), entry.path]);
-			if (FileSystem.exists(path))
+			if (HostFiles.exists(path))
 				path;
 		}];
 
@@ -60,7 +60,7 @@ class CompilerSources {
 	 */
 	public static function selfHostedCompiler(source:String):Null<String> {
 		var compiler = builder(source);
-		return FileSystem.exists(compiler) ? compiler : null;
+		return HostFiles.exists(compiler) ? compiler : null;
 	}
 
 	/** The compiler worker's entry point (`CompilerClient` builds it to bytecode when nothing prebuilt is current). */
@@ -81,10 +81,10 @@ class CompilerSources {
 	public static function prebuiltWorker(home:String, source:String, ?digests:ContentDigestCache):Null<String> {
 		var program = Paths.join([HashLinkPath.directory(home), PREBUILT_WORKER]), stamp = program + ".sources";
 		try {
-			if (!FileSystem.exists(program) || !FileSystem.exists(stamp))
+			if (!HostFiles.exists(program) || !HostFiles.exists(stamp))
 				return null;
 			var expected = workerStamp(home, source, digests);
-			return expected != null && sys.io.File.getContent(stamp) == expected ? program : null;
+			return expected != null && HostFiles.readText(stamp) == expected ? program : null;
 		} catch (_:Exception) {
 			return null;
 		}
@@ -132,7 +132,7 @@ class CompilerSources {
 		for (directory in directories)
 			collect(root, directory, files);
 		files.sort((left, right) -> left < right ? -1 : (left > right ? 1 : 0));
-		sys.io.File.saveContent(sourcesFile, files.join("\n") + "\n");
+		HostFiles.writeText(sourcesFile, files.join("\n") + "\n");
 		return selfHostedFlags(mainClass, source).concat(["--sources-file=" + sourcesFile, "--output=" + output]);
 	}
 
@@ -149,18 +149,18 @@ class CompilerSources {
 			"--root=src",
 			"--root=stdlib"
 		];
-		if (source == null || FileSystem.exists(Paths.join([checkout(source), "stdlib", "compat"])))
+		if (source == null || HostFiles.exists(Paths.join([checkout(source), "stdlib", "compat"])))
 			flags.push("--root=stdlib/compat");
 		return flags;
 	}
 
 	static function collect(root:String, relative:String, into:Array<String>):Void {
 		var path = Paths.join([root, relative]);
-		if (!FileSystem.exists(path) || !FileSystem.isDirectory(path))
+		if (!HostFiles.exists(path) || !HostFiles.isDirectory(path))
 			return;
-		for (entry in FileSystem.readDirectory(path)) {
+		for (entry in HostFiles.readDirectory(path)) {
 			var child = relative + "/" + entry, full = Paths.join([root, child]);
-			if (FileSystem.isDirectory(full))
+			if (HostFiles.isDirectory(full))
 				collect(root, child, into);
 			else if (Paths.extension(entry) == "hx")
 				into.push(child);

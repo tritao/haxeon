@@ -1,5 +1,6 @@
 package editor;
 
+import platform.Console;
 import haxe.io.Eof;
 
 /** Standalone JSON-lines entry point for a Pragtical host process. */
@@ -13,8 +14,8 @@ class EditorServiceMain {
 			} catch (_:Eof) {
 				break;
 			}
-			Sys.println(protocol.handle(line));
-			Sys.stdout().flush();
+			println(protocol.handle(line));
+			Console.flush();
 		}
 	}
 }

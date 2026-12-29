@@ -1,5 +1,10 @@
 package build.execution;
 
+import platform.HostSystem;
+import platform.HostFiles;
+import std.process.Environment;
+import std.time.Clock;
+import sys.io.File;
 import build.execution.ExecutionAction.ActionFlags;
 import compiler.core.InternalError;
 import compiler.core.Paths;
@@ -22,8 +27,6 @@ import project.Sdk;
 import std.bytes.Bytes;
 import std.fs.FileTree;
 import std.fs.Files;
-import sys.FileSystem;
-import sys.io.File;
 import sys.io.FileSeek;
 import sys.net.Host;
 import sys.net.Socket;
@@ -134,21 +137,21 @@ class CompilerClient {
 			ExecutionAction.ActionKind.Process(command, roots, home, new Map()),
 			new ActionFlags().content(contentInputs));
 		if (session == null)
-			return ActionFingerprint.compute(identity, buildRoot, Sys.systemName(), dependencies);
+			return ActionFingerprint.compute(identity, buildRoot, HostSystem.systemName(), dependencies);
 		var memoKey = Json.stringify([
 			identity.id.key(),
 			command,
 			compilerSource,
 			home,
 			buildRoot,
-			Sys.systemName(),
+			HostSystem.systemName(),
 			programFiles
 		]);
 		return session.workerVersion(memoKey, () -> {
-			var version = ActionFingerprint.compute(identity, buildRoot, Sys.systemName(), dependencies,
+			var version = ActionFingerprint.compute(identity, buildRoot, HostSystem.systemName(), dependencies,
 				session.digests);
 			var detail = 'compiler worker version $version (kept for this watch session)';
-			Sys.println(BuildOutput.color ? '\x1b[2;36mhaxeon:\x1b[0m \x1b[2m$detail\x1b[0m'
+			println(BuildOutput.color ? '\x1b[2;36mhaxeon:\x1b[0m \x1b[2m$detail\x1b[0m'
 				: 'haxeon: $detail');
 			return version;
 		});
@@ -160,13 +163,13 @@ class CompilerClient {
 	 * of their first and last 64 KiB (headers, build-id, and trailer).
 	 */
 	static function binaryIdentity(path:String):String {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return "missing:" + path;
-		if (FileSystem.isDirectory(path))
+		if (HostFiles.isDirectory(path))
 			return "directory:" + path;
-		var stat = FileSystem.stat(path);
+		var stat = HostFiles.status(path);
 		if (stat.size <= BINARY_SAMPLE_BYTES * 2)
-			return "full:" + path + ":" + std.crypto.Sha256.digest(File.getBytes(path)).toHex();
+			return "full:" + path + ":" + std.crypto.Sha256.digest(HostFiles.readBytes(path)).toHex();
 		var input = File.read(path, true);
 		try {
 			var sample = Bytes.alloc(BINARY_SAMPLE_BYTES * 2);
@@ -175,7 +178,7 @@ class CompilerClient {
 			input.readFullBytes(sample, BINARY_SAMPLE_BYTES, BINARY_SAMPLE_BYTES);
 			input.close();
 			return "sampled:" + path + ":" + stat.dev + ":" + stat.ino + ":" + stat.size + ":"
-				+ stat.mtime.getTime() + ":" + stat.ctime.getTime() + ":" + std.crypto.Sha256.digest(sample).toHex();
+				+ stat.modifiedMilliseconds + ":" + stat.changedMilliseconds + ":" + std.crypto.Sha256.digest(sample).toHex();
 		} catch (error:Exception) {
 			try
 				input.close()
@@ -217,8 +220,8 @@ class CompilerClient {
 		// On Windows the interpreted CLI (scripts/haxeon.cmd) starts a worker but never connects to it, so only the
 		// compiled CLI uses one there.
 		if (serverMode == "0"
-			|| (Sys.systemName() != "Linux" && Sys.systemName() != "Mac"
-			&& Sys.systemName() != "Windows"))
+			|| (!HostSystem.isLinux() && !HostSystem.isMac()
+			&& !HostSystem.isWindows()))
 			return fallback();
 		var retried = false;
 		// Ends the compile's reservation (`admit`), made once for both tries.
@@ -241,7 +244,7 @@ class CompilerClient {
 				var workerArtifact = Paths.join([directory, version + ".hl"]),
 					// Whether the native build's worker can be copied, checked before the lock: it walks the compiler's sources.
 					// Only a first build in this session directory needs it.
-					prebuiltWorker = prebuilt == null && compilerSource != null && !FileSystem.exists(workerArtifact)
+					prebuiltWorker = prebuilt == null && compilerSource != null && !HostFiles.exists(workerArtifact)
 						? build.CompilerSources.prebuiltWorker(home, compilerSource,
 						session == null ? null : session.digests) : null;
 				// The live worker a watch already compiles with refuses to retire (CompilerServer), so reaching it needs only its
@@ -293,7 +296,7 @@ class CompilerClient {
 				releaseStart();
 				releaseStart = null;
 				if (session != null && !session.workerPings.exists(statePath))
-					session.workerPings.set(statePath, Sys.time());
+					session.workerPings.set(statePath, Clock.unixTime());
 				var socket = connection.socket,
 					sent = background ? arguments : withQueryStore(arguments, buildRoot, home);
 				socket.setTimeout(600);
@@ -385,8 +388,8 @@ class CompilerClient {
 	public static function runOneShotServer(command:String, sources:build.AotCompiler.SourcesDigest,
 			arguments:Array<String>, buildRoot:String, fallback:() -> Int, ?session:build.BuildSession,
 			waitForFlush:Bool = false, ?profilePort:Int, ?outputKey:String):Int {
-		if ((Sys.systemName() != "Linux" && Sys.systemName() != "Mac"
-			&& Sys.systemName() != "Windows"))
+		if ((!HostSystem.isLinux() && !HostSystem.isMac()
+			&& !HostSystem.isWindows()))
 			return fallback();
 		var home = sources.home, compilerSource = sources.compilerSource;
 		var connection:Null<Connection> = null;
@@ -405,7 +408,7 @@ class CompilerClient {
 					null,
 					compilerSource != null ? sources.value() : null);
 				var workerArtifact = Paths.join([directory, version + ".hl"]);
-				var prebuiltWorker = compilerSource != null && !FileSystem.exists(workerArtifact)
+				var prebuiltWorker = compilerSource != null && !HostFiles.exists(workerArtifact)
 					? build.CompilerSources.prebuiltWorker(home, compilerSource,
 					session == null ? null : session.digests) : null;
 				program = buildWorkerProgram(directory, version, compilerSource, home, profilePort, session,
@@ -443,9 +446,9 @@ class CompilerClient {
 							releaseMemory();
 						releaseMemory = null;
 						if (waitForFlush && statePath != null) {
-							var flushDeadline = Sys.time() + 30;
-							while (FileSystem.exists(statePath) && Sys.time() < flushDeadline)
-								Sys.sleep(0.05);
+							var flushDeadline = Clock.unixTime() + 30;
+							while (HostFiles.exists(statePath) && Clock.unixTime() < flushDeadline)
+								Clock.sleep(0.05);
 						}
 						return code;
 				}
@@ -493,21 +496,21 @@ class CompilerClient {
 	 * that takes longer is polled seldom.
 	 */
 	static function awaitWorker(statePath:String):Null<Connection> {
-		var started = Sys.time(),
+		var started = Clock.unixTime(),
 			connection:Null<Connection> = null;
-		while (connection == null && Sys.time() < started + WORKER_READY_SECONDS) {
-			Sys.sleep(Sys.time() < started + 1 ? 0.002 : 0.05);
+		while (connection == null && Clock.unixTime() < started + WORKER_READY_SECONDS) {
+			Clock.sleep(Clock.unixTime() < started + 1 ? 0.002 : 0.05);
 			connection = connect(statePath);
 		}
 		return connection;
 	}
 
 	static function startWorkerProcess(home:String, program:Array<String>, statePath:String, logPath:String):Void {
-		if (Sys.systemName() == "Windows") {
+		if (HostSystem.isWindows()) {
 			if (startWindowsWorker(home, program.concat([statePath]), logPath) != 0)
 				throw new InternalError("Could not start compiler worker");
 		} else {
-			var libraryVariable = Sys.systemName() == "Mac" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH",
+			var libraryVariable = HostSystem.isMac() ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH",
 				existingLibraryPath = ProcessRunner.environmentValue(libraryVariable),
 				libraryEntries = build.HashLinkPath.libraryPath(home),
 				libraryPath = (existingLibraryPath != null && !existingLibraryPath.isEmpty()
@@ -544,7 +547,7 @@ class CompilerClient {
 	 * gone is forgotten; the next build starts a new one and registers it again.
 	 */
 	public static function keepWorkersAlive(session:build.BuildSession):Void {
-		var now = Sys.time();
+		var now = Clock.unixTime();
 		for (statePath in [for (path in session.workerPings.keys()) path]) {
 			var due = session.workerPings.get(statePath);
 			if (due != null && due > now)
@@ -581,7 +584,7 @@ class CompilerClient {
 
 	/** The state a worker published, or null when there is none a client can reach. */
 	static function readState(statePath:String):Null<CompilerServerState> {
-		var text:Null<String> = try File.getContent(statePath) catch (_:Exception) null;
+		var text:Null<String> = try HostFiles.readText(statePath) catch (_:Exception) null;
 		return text == null ? null : CompilerServerProtocol.decodeState(text);
 	}
 
@@ -644,27 +647,27 @@ class CompilerClient {
 	 */
 	static function refreshArtifactTime(artifact:String):Bool {
 		try {
-			if (Sys.systemName() != "Windows") {
-				if (!FileSystem.exists(artifact))
+			if (!HostSystem.isWindows()) {
+				if (!HostFiles.exists(artifact))
 					return false;
 				Sys.command("touch", ["-c", artifact]);
-				return FileSystem.exists(artifact);
+				return HostFiles.exists(artifact);
 			}
-			var stat = FileSystem.stat(artifact),
-				refreshCutoff = (Sys.time() - 12 * 60 * 60) * 1000;
-			if (stat.mtime.getTime() >= refreshCutoff)
+			var stat = HostFiles.status(artifact),
+				refreshCutoff = (Clock.unixTime() - 12 * 60 * 60) * 1000;
+			if (stat.modifiedMilliseconds >= refreshCutoff)
 				return true;
 			// Replace atomically via a fresh copy so the new file gets a current mtime without modifying bytes in place.
 			var temporary = artifact + ".tmp." + Std.string(Std.random(0x3fffffff));
 			try {
-				File.copy(artifact, temporary);
+				HostFiles.copy(artifact, temporary);
 				AtomicFile.replaceFile(temporary, artifact, PUBLISH_RETRY_SECONDS);
 			} catch (_:Exception) {
 				_ = FileTree.removeAll(temporary);
 			}
-			return FileSystem.exists(artifact);
+			return HostFiles.exists(artifact);
 		} catch (_:Exception) {
-			return FileSystem.exists(artifact);
+			return HostFiles.exists(artifact);
 		}
 	}
 
@@ -675,7 +678,7 @@ class CompilerClient {
 	 */
 	static function ensureArtifact(compilerSource:Null<String>, artifact:String, home:String, mainClass:String,
 			?digests:ContentDigestCache, prebuiltChecked:Bool = false, ?prebuiltWorker:String):Void {
-		if (FileSystem.exists(artifact) && refreshArtifactTime(artifact))
+		if (HostFiles.exists(artifact) && refreshArtifactTime(artifact))
 			return;
 		var sources = buildableSources(compilerSource, home),
 			// A directory: the self-hosted compiler writes files beside its output, of which only the bytecode is kept.
@@ -690,7 +693,7 @@ class CompilerClient {
 					? prebuiltWorker : build.CompilerSources.prebuiltWorker(home,
 					sources, digests);
 			if (prebuilt != null) {
-				File.copy(prebuilt, built);
+				HostFiles.copy(prebuilt, built);
 				status = 0;
 			} else if (selfHosted != null) {
 				// As the CLI is built: the checkout's compiler on the VM.
@@ -704,11 +707,11 @@ class CompilerClient {
 			} else
 				throw new InternalError('Cannot build $mainClass: the checkout has no self-hosted compiler '
 					+ '(${build.CompilerSources.builder(sources)})');
-			if (status != 0 || !FileSystem.exists(built))
+			if (status != 0 || !HostFiles.exists(built))
 				throw new InternalError("Could not compile " + mainClass);
 			// Sources edited meanwhile may or may not be in the program, which then goes by its own bytes.
 			if (build.CompilerSources.identity(home, sources) == identity)
-				File.saveContent(artifact + TextDigest.PROGRAM_IDENTITY_SUFFIX, identity);
+				HostFiles.writeText(artifact + TextDigest.PROGRAM_IDENTITY_SUFFIX, identity);
 			AtomicFile.replaceFile(built, artifact, PUBLISH_RETRY_SECONDS);
 			_ = FileTree.removeAll(temporary);
 		} catch (error:Exception) {
@@ -752,7 +755,7 @@ class CompilerClient {
 	 * as `lint`'s.
 	 */
 	public static function lintWorkspace(home:String, directory:String, lint:ServedLint):Int {
-		var compilerSource = Sys.getEnv("HAXEON_COMPILER_SOURCE"),
+		var compilerSource = Environment.variable("HAXEON_COMPILER_SOURCE"),
 			sources = new build.AotCompiler.SourcesDigest(home, compilerSource == null || compilerSource == ""
 				? build.AotCompiler.sources(home) : compilerSource, null),
 			prebuilt = Sdk.source(home) == null ? build.AotCompiler.programOf(sources) : null;
@@ -799,7 +802,7 @@ class CompilerClient {
 	public static function checkSessionLink(path:String):Null<CheckSessionLink> {
 		var state:Null<String> = null, items:Null<Array<Dynamic>> = null;
 		try {
-			var link = ManifestObject.parseJson(File.getContent(path), path);
+			var link = ManifestObject.parseJson(HostFiles.readText(path), path);
 			state = link.nullableString("state");
 			items = link.optionalArray("arguments");
 		} catch (_:Exception) {
@@ -965,7 +968,7 @@ class CompilerClient {
 
 	/** The environment a compiler run by HashLink needs to find its native libraries. */
 	public static function runtimeLibraryEnvironment(home:String):Map<String, String> {
-		var variable = switch Sys.systemName() {
+		var variable = switch HostSystem.systemName() {
 			case "Windows": "PATH";
 			case "Mac": "DYLD_LIBRARY_PATH";
 			case _: "LD_LIBRARY_PATH";
@@ -975,7 +978,7 @@ class CompilerClient {
 		if (existing != null && !existing.isEmpty())
 			directories.push(existing);
 		var environment = new Map<String, String>();
-		environment.set(variable, directories.join(Sys.systemName() == "Windows" ? ";" : ":"));
+		environment.set(variable, directories.join(HostSystem.isWindows() ? ";" : ":"));
 		return environment;
 	}
 
@@ -992,13 +995,13 @@ class CompilerClient {
 			return ProcessRunner.run(prebuilt.command[0], prebuilt.command.slice(1).concat(arguments), home,
 				environment);
 		// Elsewhere only a one-shot compiler built by the self-hosted compiler runs on the VM; else the interpreter does.
-		if (Sys.systemName() != "Linux" && Sys.systemName() != "Mac"
+		if (!HostSystem.isLinux() && !HostSystem.isMac()
 			&& (compilerSource == null || build.CompilerSources.selfHostedCompiler(compilerSource) == null))
 			return fallback();
 		var hashlink = build.HashLinkPath.executable(home),
 			artifact:String;
 		try {
-			if (!FileSystem.exists(hashlink))
+			if (!HostFiles.exists(hashlink))
 				throw new InternalError("missing " + hashlink);
 			var directory = preparedSessionDirectory(),
 				identity = new ExecutionAction(new ActionId("compiler-one-shot-v2"), [],
@@ -1007,7 +1010,7 @@ class CompilerClient {
 					ExecutionAction.ActionKind.Process(command, compilerRoots(compilerSource), home, new Map()));
 			artifact = Paths.join([
 				directory,
-				ActionFingerprint.compute(identity, buildRoot, Sys.systemName(), []) + ".hl"
+				ActionFingerprint.compute(identity, buildRoot, HostSystem.systemName(), []) + ".hl"
 			]);
 			// Built under a pooled build lock (`build-00.lock`..`build-3f.lock`), not the one every worker start takes: a first
 			// build compiles the compiler here for many seconds, and other builds starting their workers meanwhile must not wait
@@ -1072,7 +1075,7 @@ class CompilerClient {
 			+ StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase(),
 			script = Paths.join([Paths.directory(logPath), "start-worker-" + nonce + ".cmd"]),
 			content = '@start "" /b ${launch.join(" ")} > "%HAXEON_WORKER_LOG%" 2>&1 < nul\r\n';
-		File.saveContent(script, content);
+		HostFiles.writeText(script, content);
 		var shell = ProcessRunner.environmentValue("ComSpec");
 		if (shell == null || shell.isEmpty())
 			shell = "cmd.exe";
@@ -1092,9 +1095,9 @@ class CompilerClient {
 			},
 				close = () -> starter.close();
 			// `start /b` returns as soon as the worker exists.
-			var deadline = Sys.time() + 30, status = poll();
-			while (status == -1 && Sys.time() < deadline) {
-				Sys.sleep(0.01);
+			var deadline = Clock.unixTime() + 30, status = poll();
+			while (status == -1 && Clock.unixTime() < deadline) {
+				Clock.sleep(0.01);
 				status = poll();
 			}
 			close();
@@ -1119,7 +1122,7 @@ class CompilerClient {
 			case Err(error):
 				throw new InternalError('Could not make the compiler session directory $directory private: ${error.describe()}');
 		}
-		return FileSystem.fullPath(directory);
+		return HostFiles.fullPath(directory);
 	}
 
 	/** The per-user directory holding worker programs, connection metadata, and logs. */
@@ -1127,12 +1130,12 @@ class CompilerClient {
 		var configured = ProcessRunner.environmentValue("HAXEON_COMPILER_SESSION_DIR");
 		if (configured != null && !configured.isEmpty())
 			return configured;
-		var local = Sys.systemName() == "Windows" ? ProcessRunner.environmentValue("LOCALAPPDATA") : null;
+		var local = HostSystem.isWindows() ? ProcessRunner.environmentValue("LOCALAPPDATA") : null;
 		if (local != null && !local.isEmpty())
 			return Paths.join([local, "haxeon", "compiler"]);
 		var cache = ProcessRunner.environmentValue("XDG_CACHE_HOME");
 		if (cache == null || cache.isEmpty()) {
-			var homeDirectory = ProcessRunner.environmentValue(Sys.systemName() == "Windows" ? "USERPROFILE" : "HOME");
+			var homeDirectory = ProcessRunner.environmentValue(HostSystem.isWindows() ? "USERPROFILE" : "HOME");
 			cache = Paths.join([homeDirectory == null ? "" : homeDirectory, ".cache"]);
 		}
 		return Paths.join([cache, "haxeon", "compiler"]);
@@ -1177,7 +1180,7 @@ class CompilerClient {
 		var expected = CompilerMemory.expected(directory, outputKey);
 		if (warm)
 			return CompilerMemory.reserve(directory, outputKey, expected);
-		var deadline = Sys.time() + MEMORY_WAIT_SECONDS,
+		var deadline = Clock.unixTime() + MEMORY_WAIT_SECONDS,
 			told = false,
 			// The workers asked to retire, with the time by which their memory should be free.
 			asked:Map<String, Float> = [];
@@ -1185,7 +1188,7 @@ class CompilerClient {
 			var release = lockSessions(directory);
 			try {
 				var admitted = tryAdmit(directory, outputKey, ownState, expected, asked,
-					Sys.time() >= deadline);
+					Clock.unixTime() >= deadline);
 				release();
 				switch admitted {
 					case Admitted(done):
@@ -1203,7 +1206,7 @@ class CompilerClient {
 				release();
 				throw error;
 			}
-			Sys.sleep(MEMORY_POLL_SECONDS);
+			Clock.sleep(MEMORY_POLL_SECONDS);
 		}
 	}
 
@@ -1211,13 +1214,13 @@ class CompilerClient {
 	static function tryAdmit(directory:String, outputKey:String, ownState:Null<String>, expected:Float,
 			asked:Map<String, Float>, overdue:Bool):Admission {
 		var running = CompilerMemory.running(directory),
-			now = Sys.time(),
+			now = Clock.unixTime(),
 			idle:Array<{path:String, modified:Float, memory:Float}> = [],
 			residentOf:Map<String, Float> = [],
 			own = 0.0,
 			resident = 0.0,
 			leaving = false;
-		for (entry in FileSystem.readDirectory(directory)) {
+		for (entry in HostFiles.readDirectory(directory)) {
 			if (!entry.endsWith(".json"))
 				continue;
 			var path = Paths.join([directory, entry]), memory = workerMemory(path);
@@ -1233,7 +1236,7 @@ class CompilerClient {
 				leaving = leaving || now < until;
 			else if (path != ownState && !running.exists(output) && stateFileName().match(entry))
 				try
-					idle.push({path: path, modified: FileSystem.stat(path).mtime.getTime(), memory: memory})
+					idle.push({path: path, modified: HostFiles.status(path).modifiedMilliseconds, memory: memory})
 				catch (_:Exception) {}
 		}
 		// Another request for this output is being served: this one waits for its worker, which takes nothing more for it.
@@ -1290,13 +1293,13 @@ class CompilerClient {
 	 * itself for a later idle tick rather than being dropped.
 	 */
 	static function retireWhenIdle(session:build.BuildSession, directory:String, version:String, key:String):Void {
-		var now = Sys.time();
+		var now = Clock.unixTime();
 		if (now < session.lastIdleRetire + IDLE_RETIRE_INTERVAL) {
 			session.whenIdle("retire-compiler-workers", () -> retireWhenIdle(session, directory, version, key));
 			return;
 		}
 		if (retireOthers(directory, version, key, IDLE_LOCK_SECONDS, IDLE_RETIRE_SECONDS, IDLE_ANSWER_SECONDS))
-			session.lastIdleRetire = Sys.time();
+			session.lastIdleRetire = Clock.unixTime();
 		else
 			session.whenIdle("retire-compiler-workers", () -> retireWhenIdle(session, directory, version, key));
 	}
@@ -1338,13 +1341,13 @@ class CompilerClient {
 	static function retireWorkers(directory:String, version:String, currentKey:String,
 			retireSeconds:Float = RETIRE_SECONDS,
 			answerSeconds:Float = 1):Void {
-		var deadline = Sys.time() + retireSeconds;
+		var deadline = Clock.unixTime() + retireSeconds;
 		var outputSuffix = currentKey.removePrefix(version),
 			resident:Array<{statePath:String, modified:Float, memory:Float, busy:Bool}> = [],
 			currentMemory = 0.0;
 		// One listing serves the whole pass: a user's session directory holds thousands of logs and peaks, and every build
 		// that compiled waits for this.
-		var entries = FileSystem.readDirectory(directory),
+		var entries = HostFiles.readDirectory(directory),
 			stateName = stateFileName(),
 			compiling = CompilerMemory.running(directory, entries);
 		for (entry in entries) {
@@ -1355,7 +1358,7 @@ class CompilerClient {
 			if (memory == null && !workerListening(statePath)) {
 				// A PID may be invisible in this client's process namespace even while its worker is serving.
 				try
-					FileSystem.deleteFile(statePath)
+					HostFiles.deleteFile(statePath)
 				catch (_:Exception) {}
 				continue;
 			}
@@ -1364,13 +1367,13 @@ class CompilerClient {
 				continue;
 			}
 			var busy = compiling.exists(outputOf(statePath));
-			if (!busy && entry.endsWith(outputSuffix + ".json") && Sys.time() < deadline
+			if (!busy && entry.endsWith(outputSuffix + ".json") && Clock.unixTime() < deadline
 				&& requestRetirement(statePath, answerSeconds) == true)
 				continue;
 			try
 				resident.push({
 					statePath: statePath,
-					modified: FileSystem.stat(statePath).mtime.getTime(),
+					modified: HostFiles.status(statePath).modifiedMilliseconds,
 					memory: memory == null ? 0 : memory,
 					busy: busy
 				})
@@ -1384,7 +1387,7 @@ class CompilerClient {
 			total += worker.memory;
 		var excess = CompilerMemory.idleExcess(total, memoryLimit());
 		for (worker in resident) {
-			if ((count <= limit && excess <= 0) || Sys.time() >= deadline)
+			if ((count <= limit && excess <= 0) || Clock.unixTime() >= deadline)
 				break;
 			if (!worker.busy && requestRetirement(worker.statePath, answerSeconds) == true) {
 				count--;
@@ -1399,7 +1402,7 @@ class CompilerClient {
 	 * recorded process no longer exists (or its pid now belongs to another program).
 	 */
 	static function workerMemory(statePath:String):Null<Float> {
-		if (Sys.systemName() != "Linux")
+		if (!HostSystem.isLinux())
 			return 0;
 		var state = readState(statePath);
 		if (state == null)
@@ -1409,7 +1412,7 @@ class CompilerClient {
 			return 0;
 		try {
 			var process = "/proc/" + pid;
-			if (!FileSystem.exists(process))
+			if (!HostFiles.exists(process))
 				return null;
 			var commandLine = CompilerMemory.readProcFile(process + "/cmdline");
 			if (!commandLine.contains(Paths.withoutDirectory(statePath)))
@@ -1432,14 +1435,14 @@ class CompilerClient {
 	 */
 	static function removeStaleFiles(directory:String, ?keep:String):Void {
 		var swept = Paths.join([directory, "swept"]);
-		if (FileSystem.exists(swept)) {
-			var age = Sys.time() - FileSystem.stat(swept).mtime.getTime() / 1000;
+		if (HostFiles.exists(swept)) {
+			var age = Clock.unixTime() - HostFiles.status(swept).modifiedMilliseconds / 1000;
 			// A time in the future, of a clock set back, does not put the next search off.
 			if (age >= 0 && age < SWEEP_INTERVAL_SECONDS)
 				return;
 		}
-		File.saveContent(swept, "");
-		var entries = FileSystem.readDirectory(directory),
+		HostFiles.writeText(swept, "");
+		var entries = HostFiles.readDirectory(directory),
 			stateName = stateFileName(),
 			programName = ~/^[0-9a-f]{64}\.hl$/,
 			identityName = ~/^[0-9a-f]{64}\.hl\.identity$/,
@@ -1447,14 +1450,14 @@ class CompilerClient {
 			temporaryName =
 				~/^([0-9a-f]{64}(\.hl\.tmp\.[0-9]+|-[0-9a-f]{16}\.json\.([0-9a-f]{64}\.tmp|touch\.[0-9]+))|start-worker-[0-9a-f-]+\.cmd|once-[0-9a-f-]+\.(json(\.[0-9a-f]{64}\.tmp)?|log)|[0-9a-f]{16}\.peak)$/,
 			liveVersions:Map<String, Bool> = [],
-			cutoff = (Sys.time() - 24 * 60 * 60) * 1000;
+			cutoff = (Clock.unixTime() - 24 * 60 * 60) * 1000;
 		for (entry in entries) {
 			if (!stateName.match(entry))
 				continue;
 			var path = Paths.join([directory, entry]);
 			try {
-				if (FileSystem.stat(path).mtime.getTime() < cutoff && !workerListening(path)) {
-					FileSystem.deleteFile(path);
+				if (HostFiles.status(path).modifiedMilliseconds < cutoff && !workerListening(path)) {
+					HostFiles.deleteFile(path);
 					continue;
 				}
 				liveVersions.set(entry.split("-")[0], true);
@@ -1465,10 +1468,10 @@ class CompilerClient {
 			try {
 				var stale = (programName.match(entry) && entry != keep
 					&& !liveVersions.exists(Paths.withoutExtension(entry)))
-					|| (identityName.match(entry) && !FileSystem.exists(Paths.withoutExtension(path)))
-					|| (logName.match(entry) && !FileSystem.exists(Paths.withExtension(path, "json")))
+					|| (identityName.match(entry) && !HostFiles.exists(Paths.withoutExtension(path)))
+					|| (logName.match(entry) && !HostFiles.exists(Paths.withExtension(path, "json")))
 					|| temporaryName.match(entry);
-				if (stale && FileSystem.stat(path).mtime.getTime() < cutoff)
+				if (stale && HostFiles.status(path).modifiedMilliseconds < cutoff)
 					_ = FileTree.removeAll(path);
 			} catch (_:Exception) {}
 		}

@@ -1,10 +1,10 @@
 package project.sources;
 
+import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import project.MissingPath;
 import project.PackageId;
-import sys.FileSystem;
 
 /**
  * Resolves package sources already present in the local filesystem. A path names the package's directory, whose default
@@ -17,12 +17,12 @@ class PathSourceAcquirer implements SourceAcquirer {
 		return switch source {
 			case PackageSource.Path(path) | PackageSource.Workspace(path):
 				var named = Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([ownerRoot, path]));
-				if (!FileSystem.exists(named))
+				if (!HostFiles.exists(named))
 					throw new InternalError(MissingPath.describe('Package "$packageId" path source', named));
-				if (FileSystem.isDirectory(named))
-					new AcquiredSource(FileSystem.fullPath(named), source);
+				if (HostFiles.isDirectory(named))
+					new AcquiredSource(HostFiles.fullPath(named), source);
 				else {
-					var manifestFile = FileSystem.fullPath(named);
+					var manifestFile = HostFiles.fullPath(named);
 					new AcquiredSource(Paths.directory(manifestFile), source, null, null, null, null, false,
 						manifestFile);
 				}

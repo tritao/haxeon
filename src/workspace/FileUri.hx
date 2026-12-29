@@ -1,5 +1,6 @@
 package workspace;
 
+import platform.HostSystem;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
 import std.text.StringBuilder;
@@ -10,7 +11,7 @@ import std.text.StringBuilder;
 	must not be used here: it would read the directory `c++` as `c  `.
  **/
 class FileUri {
-	static final windows:Bool = Sys.systemName() == "Windows";
+	static final windows:Bool = HostSystem.isWindows();
 
 	/** The path a `file:` URI names; anything else is returned unchanged. */
 	public static function toPath(uri:String):String {

@@ -1,5 +1,7 @@
 package project;
 
+import platform.HostFiles;
+import std.fs.Files;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.UsageError;
@@ -13,8 +15,6 @@ import project.ResolvedPackage.ResolvedGenerator;
 import project.sources.AcquiredSource;
 import project.sources.PackageSourceCodec;
 import project.sources.SourceAcquirer;
-import sys.FileSystem;
-import sys.io.File;
 
 /** Resolves a package graph independently of the source acquisition mechanism. */
 class PackageResolver {
@@ -39,7 +39,7 @@ class PackageResolver {
 			if (cached != null)
 				return cached;
 		}
-		var parsed = PackageManifest.parse(path, File.getContent(path));
+		var parsed = PackageManifest.parse(path, HostFiles.readText(path));
 		if (batchCache)
 			parsedManifests.set(path, parsed);
 		return parsed;
@@ -51,7 +51,7 @@ class PackageResolver {
 			if (cached != null)
 				return cached;
 		}
-		var resolved = FileSystem.fullPath(path);
+		var resolved = HostFiles.fullPath(path);
 		if (batchCache)
 			fullPaths.set(path, resolved);
 		return resolved;
@@ -81,7 +81,7 @@ class PackageResolver {
 			if (cached != null)
 				return cached;
 		}
-		var name = compiler.ffi.hxi.HxiParser.interfaceOf(path, File.getContent(path));
+		var name = compiler.ffi.hxi.HxiParser.interfaceOf(path, HostFiles.readText(path));
 		if (batchCache)
 			hxiInterfaceNames.set(path, name);
 		return name;
@@ -93,7 +93,7 @@ class PackageResolver {
 			if (cached != null)
 				return cached;
 		}
-		var name = compiler.ffi.hxi.HxiProjectionProfile.interfaceOf(path, File.getContent(path));
+		var name = compiler.ffi.hxi.HxiProjectionProfile.interfaceOf(path, HostFiles.readText(path));
 		if (batchCache)
 			hxiProjectionNames.set(path, name);
 		return name;
@@ -469,13 +469,13 @@ class PackageResolver {
 		};
 
 	function canonicalExistingFile(path:String, message:String):String {
-		var absolute = Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Sys.getCwd(), path]));
+		var absolute = Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Files.workingDirectory().toString(), path]));
 		if (batchCache) {
 			var cached = filePaths.get(absolute);
 			if (cached != null)
 				return cached;
 		}
-		if (!FileSystem.exists(absolute) || FileSystem.isDirectory(absolute))
+		if (!HostFiles.exists(absolute) || HostFiles.isDirectory(absolute))
 			throw new InternalError(message);
 		var resolved = cachedFullPath(absolute);
 		if (batchCache)
@@ -490,7 +490,7 @@ class PackageResolver {
 			if (cached != null)
 				return cached;
 		}
-		if (!FileSystem.exists(path) || !FileSystem.isDirectory(path))
+		if (!HostFiles.exists(path) || !HostFiles.isDirectory(path))
 			throw new InternalError(MissingPath.describe('Package "$packageName" $kind', path));
 		var resolved = cachedFullPath(path);
 		if (batchCache)
@@ -531,7 +531,7 @@ class PackageResolver {
 				result.push(cached);
 				continue;
 			}
-			if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
+			if (!HostFiles.exists(path) || HostFiles.isDirectory(path))
 				throw new InternalError(MissingPath.describe('Package "$packageName" $kind', path));
 			var resolved = cachedFullPath(path);
 			if (batchCache)
@@ -549,7 +549,7 @@ class PackageResolver {
 			if (cached != null)
 				return cached;
 		}
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			throw new InternalError(MissingPath.describe('Package "$packageName" $kind', path));
 		return cachedFullPath(path);
 	}
@@ -561,7 +561,7 @@ class PackageResolver {
 			if (cached != null)
 				return cached;
 		}
-		return FileSystem.exists(path) ? cachedFullPath(path) : path;
+		return HostFiles.exists(path) ? cachedFullPath(path) : path;
 	}
 
 	function resolveOptionalPaths(root:String, paths:Array<String>):Array<String> {
@@ -580,14 +580,14 @@ class PackageResolver {
 	}
 
 	static function collect(directory:String, result:Array<String>):Void {
-		var entries = FileSystem.readDirectory(directory);
+		var entries = HostFiles.readDirectory(directory);
 		entries.sort(Reflect.compare);
 		for (entry in entries) {
 			var path = Paths.join([directory, entry]);
-			if (FileSystem.isDirectory(path))
+			if (HostFiles.isDirectory(path))
 				collect(path, result);
 			else if (entry.endsWith(".hx"))
-				result.push(FileSystem.fullPath(path));
+				result.push(HostFiles.fullPath(path));
 		}
 	}
 }

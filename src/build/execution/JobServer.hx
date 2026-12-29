@@ -1,10 +1,11 @@
 package build.execution;
 
+import platform.HostSystem;
+import platform.HostFiles;
 import compiler.core.Paths;
 import std.bytes.Bytes;
 import std.fs.FileHandle;
 import std.fs.Files;
-import sys.FileSystem;
 import sys.thread.Mutex;
 
 /**
@@ -44,7 +45,7 @@ class JobServer {
 
 	/** Returns null where FIFOs are unavailable or the pool cannot be created. */
 	public static function start(directory:String, tokens:Int):Null<JobServer> {
-		if (Sys.systemName() == "Windows" || tokens < 1)
+		if (HostSystem.isWindows() || tokens < 1)
 			return null;
 		var fifo = Paths.join([directory, "jobserver-" + Std.string(Std.random(1000000000)) + ".fifo"]);
 		try {
@@ -71,8 +72,8 @@ class JobServer {
 
 	static function removeFifo(fifo:String):Void {
 		try
-			if (FileSystem.exists(fifo))
-				FileSystem.deleteFile(fifo)
+			if (HostFiles.exists(fifo))
+				HostFiles.deleteFile(fifo)
 		catch (_:Exception) {}
 	}
 

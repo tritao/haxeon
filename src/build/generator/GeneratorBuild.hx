@@ -1,5 +1,6 @@
 package build.generator;
 
+import platform.HostFiles;
 import build.execution.AtomicFile;
 import build.execution.ProcessLock;
 import compiler.core.UsageError;
@@ -9,8 +10,6 @@ import project.CompilerInputs;
 import project.CompilerInputs.GeneratedSourceInputs;
 import project.ResolvedPackage.ResolvedGenerator;
 import project.ResolvedProject;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * Makes the modules that `[[generate]]` items declare. The build's actions (`build.provider.GeneratorProvider`), the linter and
@@ -46,9 +45,9 @@ class GeneratorBuild {
 	/** The module's text, from the input as it is now. */
 	static function generate(generator:ResolvedGenerator):String {
 		var config = generator.config, inputPath = generator.inputPath;
-		if (!FileSystem.exists(inputPath) || FileSystem.isDirectory(inputPath))
+		if (!HostFiles.exists(inputPath) || HostFiles.isDirectory(inputPath))
 			throw new UsageError('Generator input file not found: $inputPath');
-		var item = arguments(generator).join("\n"), input = File.getContent(inputPath);
+		var item = arguments(generator).join("\n"), input = HostFiles.readText(inputPath);
 		madeMutex.acquire();
 		var last = made.get(item);
 		madeMutex.release();
@@ -107,5 +106,5 @@ class GeneratorBuild {
 
 	/** Whether the file at `path` has the content `text`; not when it cannot be read, as while Windows replaces it. */
 	static function holds(path:String, text:String):Bool
-		return try FileSystem.exists(path) && File.getContent(path) == text catch (_:Exception) false;
+		return try HostFiles.exists(path) && HostFiles.readText(path) == text catch (_:Exception) false;
 }

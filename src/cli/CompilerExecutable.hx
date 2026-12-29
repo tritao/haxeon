@@ -1,5 +1,6 @@
 package cli;
 
+import std.process.Environment;
 import build.AotCompiler;
 import build.HashLinkPath;
 import cli.CliHelp;
@@ -41,30 +42,30 @@ class CompilerExecutable {
 	static inline final CLI_BYTECODE = "haxeon-cli.hl";
 
 	static function main():Void {
-		var arguments = Sys.args();
+		var arguments = Environment.arguments();
 		switch arguments.length == 0 ? "" : arguments[0] {
 			case "cli":
 				cli(arguments.slice(1));
 			case "serve":
 				cli.CompilerServer.run(arguments.slice(1));
 			case "lsp":
-				Sys.exit(LspMain.run(arguments.slice(1)));
+				Environment.exit(LspMain.run(arguments.slice(1)));
 			case "debug-adapter":
-				Sys.exit(DebugAdapterMain.run(arguments.slice(1)));
+				Environment.exit(DebugAdapterMain.run(arguments.slice(1)));
 			case "lint":
-				Sys.exit(LintMain.run(arguments.slice(1)));
+				Environment.exit(LintMain.run(arguments.slice(1)));
 			case "ffi-import":
-				Sys.exit(ImportMain.run(arguments.slice(1)));
+				Environment.exit(ImportMain.run(arguments.slice(1)));
 			case "ffi-audit":
-				Sys.exit(AuditMain.run(arguments.slice(1)));
+				Environment.exit(AuditMain.run(arguments.slice(1)));
 			case "ffi-check":
-				Sys.exit(CheckMain.run(arguments.slice(1)));
+				Environment.exit(CheckMain.run(arguments.slice(1)));
 			case "ffi-project":
-				Sys.exit(ProjectMain.run(arguments.slice(1)));
+				Environment.exit(ProjectMain.run(arguments.slice(1)));
 			case "hl-stat":
-				Sys.exit(ModuleStatCommand.run(arguments.slice(1)));
+				Environment.exit(ModuleStatCommand.run(arguments.slice(1)));
 			case _:
-				Sys.exit(compiler.driver.CompilerMain.run(arguments));
+				Environment.exit(compiler.driver.CompilerMain.run(arguments));
 		}
 	}
 
@@ -80,7 +81,7 @@ class CompilerExecutable {
 				digest = sources.matching(AotCompiler.executable(home), AotCompiler.stamp(home));
 			if (digest == null) {
 				var vm = HashLinkPath.compilerVm(home);
-				Sys.exit(ProcessStatus.run(vm[0],
+				Environment.exit(ProcessStatus.run(vm[0],
 					vm.slice(1).concat([Paths.join([HashLinkPath.directory(home), CLI_BYTECODE])]).concat(arguments)));
 			} else
 				AotCompiler.rememberVerified(home, sources.compilerSource, digest);

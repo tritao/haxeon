@@ -1,8 +1,8 @@
 package cli;
 
+import platform.HostFiles;
+import std.time.Clock;
 import std.fs.TempDir;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * `haxeon identity-path [build options] FROM TO`: why the code identity of module FROM depends on module TO. It builds the
@@ -24,13 +24,13 @@ class IdentityPath {
 				names.push(argument);
 		}
 		if (names.length != 2) {
-			Sys.println("Usage: haxeon identity-path [--project PATH] FROM TO");
+			println("Usage: haxeon identity-path [--project PATH] FROM TO");
 			return 2;
 		}
 		var dir = switch TempDir.create("haxeon-identity-path-") {
 			case Ok(dir): dir;
 			case Err(error):
-				Sys.println('Could not make a scratch directory: ${error.describe()}');
+				println('Could not make a scratch directory: ${error.describe()}');
 				return 1;
 		}
 		defer dir.dispose();
@@ -40,15 +40,15 @@ class IdentityPath {
 			"--output",
 			scratch + "/identity.hl",
 			"--define",
-			"identity-graph=" + Std.int(Sys.time())
+			"identity-graph=" + Std.int(Clock.unixTime())
 		]));
 		if (status != 0)
 			return status;
-		if (!FileSystem.exists(graph)) {
-			Sys.println("The program does not read code identities (std.build.CodeIdentity), so no graph was made.");
+		if (!HostFiles.exists(graph)) {
+			println("The program does not read code identities (std.build.CodeIdentity), so no graph was made.");
 			return 1;
 		}
-		Sys.println(report(File.getContent(graph), names[0], names[1]));
+		println(report(HostFiles.readText(graph), names[0], names[1]));
 		return 0;
 	}
 

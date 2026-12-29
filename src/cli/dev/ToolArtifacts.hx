@@ -1,5 +1,7 @@
 package cli.dev;
 
+import platform.HostFiles;
+import std.time.Clock;
 import build.CompilerSources;
 import build.HashLinkPath;
 import compiler.core.InternalError;
@@ -12,8 +14,6 @@ import std.crypto.Sha256;
 import std.fs.FileTree;
 import std.fs.Files;
 import std.text.StringBuilder;
-import sys.FileSystem;
-import sys.io.File;
 import sys.io.Process;
 
 /** An entry point of this checkout to build to HashLink bytecode. */
@@ -81,7 +81,7 @@ class ToolArtifacts {
 			full = key(request, builder),
 			key = full.slice(full.startIndex(), full.utf8Bytes().textIndex(16)),
 			output = Paths.join([directory, '${request.main}-$key.hl']);
-		if (FileSystem.exists(output))
+		if (HostFiles.exists(output))
 			return output;
 		buildWithHaxeon(builder, request, output);
 		prune(request.main, output);
@@ -91,7 +91,7 @@ class ToolArtifacts {
 	/** The checked-in compiler, which builds the tools with Haxeon. */
 	function bootstrapCompiler():String {
 		var path = Paths.join([home, "bootstrap", "compiler.hl"]);
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			throw new InternalError('Missing $path, the compiler that builds the tools with Haxeon');
 		return path;
 	}
@@ -99,7 +99,7 @@ class ToolArtifacts {
 	/** The class paths `common.hxml` lists, in its order. */
 	public function commonClassPaths():Array<String> {
 		var result = [];
-		for (line in File.getContent(Paths.join([home, "common.hxml"])).split("\n")) {
+		for (line in HostFiles.readText(Paths.join([home, "common.hxml"])).split("\n")) {
 			line = line.trim();
 			if (line.startsWith("-cp "))
 				result.push(line.removePrefix("-cp ").trim());
@@ -123,7 +123,7 @@ class ToolArtifacts {
 			roots.push(entry.path);
 		for (root in roots) {
 			var absolute = absolutePath(root);
-			if (!FileSystem.exists(absolute) || !FileSystem.isDirectory(absolute))
+			if (!HostFiles.exists(absolute) || !HostFiles.isDirectory(absolute))
 				throw new InternalError('Class path is not a directory: $root');
 			text.append('root $root\n');
 			digestTree(absolute, "", text);
@@ -133,12 +133,12 @@ class ToolArtifacts {
 
 	/** Every file below `directory`, in a fixed order, as its relative path and content digest. */
 	static function digestTree(directory:String, relative:String, into:StringBuilder):Void {
-		var entries = FileSystem.readDirectory(Paths.join([directory, relative]));
+		var entries = HostFiles.readDirectory(Paths.join([directory, relative]));
 		entries.sort(compareNames);
 		for (entry in entries) {
 			var child = relative == "" ? entry : relative + "/" + entry,
 				path = Paths.join([directory, child]);
-			if (FileSystem.isDirectory(path))
+			if (HostFiles.isDirectory(path))
 				digestTree(directory, child, into);
 			else
 				into.append('$child ${digestFile(path)}\n');
@@ -146,14 +146,14 @@ class ToolArtifacts {
 	}
 
 	static function digestFile(path:String):String
-		return Sha256.digest(File.getBytes(path)).toHex();
+		return Sha256.digest(HostFiles.readBytes(path)).toHex();
 
 	static function collectHaxeSources(directory:String, into:Array<String>):Void {
-		var entries = FileSystem.readDirectory(directory);
+		var entries = HostFiles.readDirectory(directory);
 		entries.sort(compareNames);
 		for (entry in entries) {
 			var path = Paths.join([directory, entry]);
-			if (FileSystem.isDirectory(path))
+			if (HostFiles.isDirectory(path))
 				collectHaxeSources(path, into);
 			else if (entry.endsWith(".hx"))
 				into.push(path);
@@ -168,7 +168,7 @@ class ToolArtifacts {
 		var source = mainSource(request),
 			work = Paths.join([
 				directory,
-				'.${Paths.withoutDirectory(output)}.${Std.int(Sys.time() * 1000) % 100000000}-${Std.random(1000000)}'
+				'.${Paths.withoutDirectory(output)}.${Std.int(Clock.unixTime() * 1000) % 100000000}-${Std.random(1000000)}'
 			]),
 			built = Paths.join([work, "tool.hl"]),
 			arguments = [
@@ -184,13 +184,13 @@ class ToolArtifacts {
 		for (root in commonClassPaths().concat(request.classPaths))
 			arguments.push('--root=${absolutePath(root)}');
 		var stdlibCompat = absolutePath("stdlib/compat");
-		if (FileSystem.exists(stdlibCompat) && FileSystem.isDirectory(stdlibCompat)) {
+		if (HostFiles.exists(stdlibCompat) && HostFiles.isDirectory(stdlibCompat)) {
 			arguments.push('--root=$stdlibCompat');
 			var compatSources:Array<String> = [];
 			collectHaxeSources(stdlibCompat, compatSources);
 			if (compatSources.length > 0) {
 				var compatManifest = Paths.join([work, "compat-sources.txt"]);
-				File.saveContent(compatManifest, compatSources.join("\n") + "\n");
+				HostFiles.writeText(compatManifest, compatSources.join("\n") + "\n");
 				arguments.push('--sources-file=$compatManifest');
 			}
 		}
@@ -201,12 +201,12 @@ class ToolArtifacts {
 		arguments.push(source);
 		var vm = HashLinkPath.compilerVm(Sdk.ofCheckout(home)),
 			status = runForwardingToStderr(vm[0], vm.slice(1).concat(arguments));
-		if (status == 0 && FileSystem.exists(built) && !FileSystem.exists(output))
+		if (status == 0 && HostFiles.exists(built) && !HostFiles.exists(output))
 			try
-				FileSystem.rename(built, output)
+				HostFiles.rename(built, output)
 			catch (_:Exception) {} // Another caller may have built and moved the equivalent output meanwhile.
 		_ = FileTree.removeAll(work);
-		if (status != 0 || !FileSystem.exists(output))
+		if (status != 0 || !HostFiles.exists(output))
 			throw new InternalError('Building ${request.main} with Haxeon failed (exit $status)');
 	}
 
@@ -215,7 +215,7 @@ class ToolArtifacts {
 		var relative = request.main.split(".").join("/") + ".hx";
 		for (root in commonClassPaths().concat(request.classPaths)) {
 			var path = Paths.join([absolutePath(root), relative]);
-			if (FileSystem.exists(path))
+			if (HostFiles.exists(path))
 				return path;
 		}
 		throw new InternalError('No class path has $relative for ${request.main}');
@@ -266,16 +266,16 @@ class ToolArtifacts {
 
 	/** Removes older builds of `main` beyond the newest few, and abandoned temporary files, once they are old enough. */
 	function prune(main:String, keep:String):Void {
-		var now = Sys.time(), builds:Array<{path:String, time:Float}> = [];
-		for (entry in FileSystem.readDirectory(directory)) {
+		var now = Clock.unixTime(), builds:Array<{path:String, time:Float}> = [];
+		for (entry in HostFiles.readDirectory(directory)) {
 			var path = Paths.join([directory, entry]), time:Float;
 			try
-				time = FileSystem.stat(path).mtime.getTime() / 1000.0
+				time = HostFiles.status(path).modifiedMilliseconds / 1000.0
 			catch (_:Exception)
 				continue;
 			if (entry.startsWith(".")) {
 				if (now - time > PRUNE_AGE_SECONDS)
-					if (FileSystem.isDirectory(path))
+					if (HostFiles.isDirectory(path))
 						_ = FileTree.removeAll(path);
 					else
 						removeQuietly(path);
@@ -304,8 +304,8 @@ class ToolArtifacts {
 
 	static function removeQuietly(path:String):Void {
 		try
-			if (FileSystem.exists(path))
-				FileSystem.deleteFile(path)
+			if (HostFiles.exists(path))
+				HostFiles.deleteFile(path)
 		catch (_:Exception) {}
 	}
 }

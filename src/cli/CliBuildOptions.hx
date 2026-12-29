@@ -1,5 +1,7 @@
 package cli;
 
+import std.fs.Files;
+import std.process.Environment;
 import compiler.core.UsageError;
 import compiler.driver.DiagnosticFormat;
 import compiler.driver.ReportStyle;
@@ -182,7 +184,7 @@ class CliBuildOptions {
 	static function buildDirectoryOption(value:String):String {
 		if (value.isEmpty())
 			throw new UsageError('Option "--build-dir" requires a directory');
-		return Cli.resolvePath(value, Sys.getCwd());
+		return Cli.resolvePath(value, Files.workingDirectory().toString());
 	}
 
 	/** A `--compat` / `--no-compat` value: currently only `"haxe"`. */
@@ -200,7 +202,7 @@ class CliBuildOptions {
 			return "off";
 		if (allowOn && value == "on")
 			return null;
-		return Cli.resolvePath(value, Sys.getCwd());
+		return Cli.resolvePath(value, Files.workingDirectory().toString());
 	}
 
 	public static function parse(arguments:Array<String>):BuildOptions {
@@ -242,7 +244,7 @@ class CliBuildOptions {
 			wasmGcAllocationCount = false,
 			compilerProfilePort:Null<Int> = null,
 			jobs:Null<Int> = null,
-			selfHosted = Sys.getEnv("HAXEON_SELF_HOSTED") == "1",
+			selfHosted = Environment.variable("HAXEON_SELF_HOSTED") == "1",
 			profile = false,
 			profileSources:Null<Array<String>> = null,
 			profileOutput:Null<String> = null,
@@ -391,7 +393,7 @@ class CliBuildOptions {
 							throw new UsageError('Option "--launch-plan" requires a file path');
 						launchPlan = value;
 					case "--gradle-inputs":
-						gradleInputs = Cli.resolvePath(value, Sys.getCwd());
+						gradleInputs = Cli.resolvePath(value, Files.workingDirectory().toString());
 					case "--jobs" | "-j":
 						var parsedJobs = Std.parseInt(value);
 						if (parsedJobs == null || parsedJobs < 1)
@@ -545,7 +547,7 @@ class CliBuildOptions {
 			wasmGcAllocationCount: false,
 			compilerProfilePort: null,
 			jobs: defaultBuildJobs(),
-			selfHosted: Sys.getEnv("HAXEON_SELF_HOSTED") == "1",
+			selfHosted: Environment.variable("HAXEON_SELF_HOSTED") == "1",
 			profile: false,
 			profileSources: ProfileCapture.defaultSources(),
 			profileControls: {
@@ -594,9 +596,9 @@ class CliBuildOptions {
 	static function colorDiagnostics(mode:String):Bool {
 		if (mode != "auto")
 			return mode == "always";
-		var noColor = Sys.getEnv("NO_COLOR");
-		return (noColor == null || noColor == "") && Sys.getEnv("TERM") != "dumb"
-			&& Sys.getEnv("HAXEON_STDERR_TERMINAL") == "1";
+		var noColor = Environment.variable("NO_COLOR");
+		return (noColor == null || noColor == "") && Environment.variable("TERM") != "dumb"
+			&& Environment.variable("HAXEON_STDERR_TERMINAL") == "1";
 	}
 
 	static function nonNegativeInteger(value:String, option:String):Int {

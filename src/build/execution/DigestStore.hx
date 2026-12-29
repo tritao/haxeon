@@ -1,10 +1,10 @@
 package build.execution;
 
+import platform.HostFiles;
 import build.execution.ContentDigestCache.DigestEntry;
 import compiler.core.WideDigest;
 import platform.UserCache;
 import std.bytes.Bytes;
-import sys.io.File;
 import sys.thread.Mutex;
 
 /**
@@ -314,7 +314,7 @@ class DigestStore {
 		var current = stored;
 		if (current != null)
 			return current;
-		var read:Null<Bytes> = try File.getBytes(path) catch (_:Exception) null;
+		var read:Null<Bytes> = try HostFiles.readBytes(path) catch (_:Exception) null;
 		var records = (read != null && read.length >= HEADER_BYTES && (read.length - HEADER_BYTES) % RECORD_BYTES == 0
 			&& read.getString(0, HEADER_BYTES) == HEADER) ? read : Bytes.alloc(HEADER_BYTES);
 		stored = records;

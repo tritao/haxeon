@@ -1,14 +1,18 @@
 package editor.debug;
 
+import std.process.Environment;
+import std.time.Clock;
+
+
 /** Opt-in diagnostics of the debugger and its adapter: one JSON object a line, appended to the file `HL_DEBUG_TRACE` names. */
 class DebugTrace {
 	public static function write(component:String, event:String, ?fields:Dynamic):Void {
-		var path = Sys.getEnv("HL_DEBUG_TRACE");
+		var path = Environment.variable("HL_DEBUG_TRACE");
 		if (path == null || path.isEmpty())
 			return;
 		var record:Dynamic = {
 			timestamp: Date.now().toString(),
-			monotonic: haxe.Timer.stamp(),
+			monotonic: Clock.unixTime(),
 			component: component,
 			event: event,
 			fields: fields

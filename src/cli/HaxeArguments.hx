@@ -1,10 +1,9 @@
 package cli;
 
+import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.UsageError;
-import sys.FileSystem;
-import sys.io.File;
 
 /** A Haxe library a compilation uses (`-lib NAME:VERSION`), resolved through the Haxelib adapter. */
 typedef HaxeLibrary = {
@@ -177,7 +176,7 @@ class HaxeArguments {
 				if (directoryArgument == null)
 					throw new UsageError('Haxe option "${argument.value}" requires a directory');
 				var target = resolve(current, directoryArgument.value);
-				if (!FileSystem.exists(target) || !FileSystem.isDirectory(target))
+				if (!HostFiles.exists(target) || !HostFiles.isDirectory(target))
 					throw new UsageError('Invalid directory: $target');
 				current = target;
 			} else if (flag == "--run") {
@@ -186,11 +185,11 @@ class HaxeArguments {
 				pending = [];
 			} else if (argument.value.endsWith(".hxml") && !isCommandValue(accumulated)) {
 				var path = resolve(current, argument.value);
-				if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
+				if (!HostFiles.exists(path) || HostFiles.isDirectory(path))
 					throw new InternalError('File not found: ${argument.value}');
 				if (++files > 256)
 					throw new UsageError('.hxml files include each other in a cycle (at ${argument.value})');
-				var included:Array<Located> = [for (value in hxmlArguments(File.getContent(path))) {
+				var included:Array<Located> = [for (value in hxmlArguments(HostFiles.readText(path))) {
 					value: value, directory: current
 				}];
 				pending = included.concat(pending);
@@ -355,7 +354,7 @@ class HaxeArguments {
 		var relative = dotPath.split(".").join("/") + ".hx";
 		for (root in compilation.classPaths) {
 			var path = Paths.join([root, relative]);
-			if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
+			if (HostFiles.exists(path) && !HostFiles.isDirectory(path))
 				return path;
 		}
 		return null;

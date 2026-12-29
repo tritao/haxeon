@@ -1,5 +1,6 @@
 package editor.debug;
 
+import std.time.Clock;
 import std.thread.Channel;
 
 /** Something `AdapterLoop` runs later, until it is cancelled. */
@@ -40,11 +41,11 @@ class AdapterLoop {
 
 	/** Runs `run` once, `seconds` from now. */
 	public function delay(seconds:Float, @:escaping run:Void->Void):LoopTimer
-		return schedule(new LoopTimer(haxe.Timer.stamp() + seconds, 0, run));
+		return schedule(new LoopTimer(Clock.unixTime() + seconds, 0, run));
 
 	/** Runs `run` every `seconds`. */
 	public function every(seconds:Float, @:escaping run:Void->Void):LoopTimer
-		return schedule(new LoopTimer(haxe.Timer.stamp() + seconds, seconds, run));
+		return schedule(new LoopTimer(Clock.unixTime() + seconds, seconds, run));
 
 	/** Ends `run` once the work at hand is done. */
 	public function stop():Void
@@ -53,7 +54,7 @@ class AdapterLoop {
 	public function run():Void {
 		while (!stopped) {
 			timers = timers.filter(timer -> !timer.cancelled);
-			var next = -1.0, now = haxe.Timer.stamp();
+			var next = -1.0, now = Clock.unixTime();
 			for (timer in timers) {
 				var left = Math.max(timer.due - now, 0);
 				if (next < 0 || left < next)
@@ -64,14 +65,14 @@ class AdapterLoop {
 					guarded(work);
 				case Err(_):
 			}
-			now = haxe.Timer.stamp();
+			now = Clock.unixTime();
 			for (timer in timers.copy()) {
 				if (stopped || timer.cancelled || timer.due > now)
 					continue;
 				if (timer.interval == 0)
 					timer.cancelled = true;
 				guarded(timer.run);
-				timer.due = haxe.Timer.stamp() + timer.interval;
+				timer.due = Clock.unixTime() + timer.interval;
 			}
 		}
 	}

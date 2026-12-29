@@ -1,11 +1,12 @@
 package cli.ffi;
 
+import platform.HostFiles;
+import std.process.Environment;
 import compiler.backend.hl.lower.HlLoweringDecisions;
 import compiler.core.InternalError;
 import compiler.ffi.FfiRegistry;
 import compiler.ffi.hxi.HxiParser;
 import compiler.ir.Ir.IrCNative;
-import sys.io.File;
 
 /**
  * `haxeon ffi project`: prints the Haxe a compiler generates for HXI interfaces, through the registry a compile uses, so what
@@ -14,7 +15,7 @@ import sys.io.File;
  */
 class ProjectMain {
 	static function main():Void
-		Sys.exit(run(Sys.args()));
+		Environment.exit(run(Environment.arguments()));
 
 	public static function run(arguments:Array<String>):Int {
 		var interfaces:Array<String> = [],
@@ -46,12 +47,12 @@ class ProjectMain {
 		});
 		registry.usePortableProfile(profile);
 		for (path in projections)
-			registry.registerProjection(path, File.getContent(path));
+			registry.registerProjection(path, HostFiles.readText(path));
 		registerInDependencyOrder(registry, interfaces, profile);
 
 		if (calls) {
 			for (native in registry.cNatives())
-				Sys.println(describeCall(native));
+				println(describeCall(native));
 			return 0;
 		}
 		var printed = 0;
@@ -59,8 +60,8 @@ class ProjectMain {
 			var source = sources.get(path);
 			if (source == "" || (module != null && path != module + ".hx"))
 				continue;
-			Sys.println('// $path');
-			Sys.println(source);
+			println('// $path');
+			println(source);
 			printed++;
 		}
 		if (module != null && printed == 0)
@@ -70,7 +71,7 @@ class ProjectMain {
 
 	/** Registers each interface after the ones it depends on, as a build's own order may differ from the command line's. */
 	static function registerInDependencyOrder(registry:FfiRegistry, paths:Array<String>, profile:String):Void {
-		var pending = [for (path in paths) {path: path, text: File.getContent(path)}];
+		var pending = [for (path in paths) {path: path, text: HostFiles.readText(path)}];
 		var registered:Map<String, Bool> = [];
 		while (pending.length > 0) {
 			var progressed = false;

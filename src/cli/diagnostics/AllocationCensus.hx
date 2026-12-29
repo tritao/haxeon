@@ -1,5 +1,6 @@
 package cli.diagnostics;
 
+import std.process.Environment;
 import std.memory.Collector;
 
 /**
@@ -11,10 +12,10 @@ import std.memory.Collector;
  */
 class AllocationCensus {
 	public static function begin():Bool {
-		var file = Sys.getEnv("HAXEON_COMPILER_ALLOC_CENSUS");
+		var file = Environment.variable("HAXEON_COMPILER_ALLOC_CENSUS");
 		if (file == null || file == "")
 			return false;
-		var bytes = Sys.getEnv("HAXEON_COMPILER_ALLOC_CENSUS_BYTES"),
+		var bytes = Environment.variable("HAXEON_COMPILER_ALLOC_CENSUS_BYTES"),
 			every = bytes == null ? 1 << 20 : Std.parseInt(bytes);
 		Collector.startCensus(every ?? 1 << 20);
 		return true;
@@ -22,7 +23,7 @@ class AllocationCensus {
 
 	/** Stops the census begun by `begin` and writes it. */
 	public static function end():Void {
-		var file = Sys.getEnv("HAXEON_COMPILER_ALLOC_CENSUS");
+		var file = Environment.variable("HAXEON_COMPILER_ALLOC_CENSUS");
 		Collector.stopCensus();
 		if (file != null)
 			Collector.writeCensus(file);

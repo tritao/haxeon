@@ -1,5 +1,6 @@
 package workspace;
 
+import platform.HostFiles;
 import build.BuildEnvironment;
 import build.BuildEnvironment.BuildProfile;
 import build.ProjectBuild;
@@ -22,8 +23,6 @@ import project.ProjectDiscovery;
 import project.ShaderInputs;
 import std.collections.ReadonlyArray;
 import std.fs.Path;
-import sys.FileSystem;
-import sys.io.File;
 
 class HaxeProjectConfiguration {
 	public final id:String;
@@ -283,7 +282,7 @@ class ProjectWorkspace {
 		var normalized = normalize(path),
 			key = Paths.key(normalized),
 			compilerPath = compilerPath(normalized);
-		if (FileSystem.exists(normalized) && !FileSystem.isDirectory(normalized)) {
+		if (HostFiles.exists(normalized) && !HostFiles.isDirectory(normalized)) {
 			var source = FileVersion.readSource(normalized);
 			diskSources.set(key, source);
 			compilerPathByDisk.set(key, compilerPath);
@@ -447,7 +446,7 @@ class ProjectWorkspace {
 					configFiles.push(file);
 		}
 		for (file in documentConfigurations.keys())
-			if (FileSystem.exists(file) && configFiles.indexOf(file) < 0)
+			if (HostFiles.exists(file) && configFiles.indexOf(file) < 0)
 				configFiles.push(file);
 		configFiles.sort(Reflect.compare);
 		for (file in configFiles)
@@ -495,20 +494,20 @@ class ProjectWorkspace {
 	 **/
 	function bundledConfiguration(roots:ReadonlyArray<String>):Null<HaxeProjectConfiguration> {
 		var directory = bundledPackages;
-		if (directory == null || !FileSystem.isDirectory(directory))
+		if (directory == null || !HostFiles.isDirectory(directory))
 			return null;
 		var dependencies:Map<String, project.sources.PackageSource> = [],
-			names = FileSystem.readDirectory(directory);
+			names = HostFiles.readDirectory(directory);
 		names.sort(Reflect.compare);
 		for (name in names) {
 			var packageDir = normalize(Paths.join([directory, name]));
-			if (!FileSystem.isDirectory(packageDir))
+			if (!HostFiles.isDirectory(packageDir))
 				continue;
 			var manifestPath = try PackageManifest.find(packageDir) catch (_:Exception) null;
 			if (manifestPath == null)
 				continue;
 			try {
-				var manifest = PackageManifest.parse(manifestPath, File.getContent(manifestPath));
+				var manifest = PackageManifest.parse(manifestPath, HostFiles.readText(manifestPath));
 				dependencies.set(manifest.packageName, project.sources.PackageSource.Path(packageDir));
 			} catch (_:Exception) {}
 		}
@@ -558,14 +557,14 @@ class ProjectWorkspace {
 			// workspace of packages it still finds the files beside it, unless that is the whole workspace.
 			for (folder in packageFolders)
 				if (root != null && !Paths.equals(folder, root) && contains(folder,
-					root) && FileSystem.isDirectory(root)) {
+					root) && HostFiles.isDirectory(root)) {
 					looseRoots.set(root, true);
 					addSourceRoots([root], sources, isOpen);
 					return;
 				}
 			return;
 		}
-		if (root == null || !contains(Paths.directory(nearest[0]), root) || !FileSystem.isDirectory(root))
+		if (root == null || !contains(Paths.directory(nearest[0]), root) || !HostFiles.isDirectory(root))
 			return;
 		documentRoots.set(root, nearest[0]);
 		addSourceRoots([root], sources, isOpen);
@@ -596,8 +595,8 @@ class ProjectWorkspace {
 	static function inWorkspaceFile(directory:String):Bool {
 		for (ancestor in ancestorsOf(directory)) {
 			var directory = ancestor.toString();
-			if (FileSystem.exists(directory) && FileSystem.isDirectory(directory))
-				for (name in FileSystem.readDirectory(directory))
+			if (HostFiles.exists(directory) && HostFiles.isDirectory(directory))
+				for (name in HostFiles.readDirectory(directory))
 					if (WorkspaceManifest.isWorkspaceName(name))
 						return true;
 		}
@@ -612,8 +611,8 @@ class ProjectWorkspace {
 		for (ancestor in ancestorsOf(start)) {
 			var directory = ancestor.toString();
 			var files:Array<String> = [], workspaceFile = false;
-			if (FileSystem.exists(directory) && FileSystem.isDirectory(directory))
-				for (name in FileSystem.readDirectory(directory))
+			if (HostFiles.exists(directory) && HostFiles.isDirectory(directory))
+				for (name in HostFiles.readDirectory(directory))
 					if (PackageManifest.isManifestName(name) || name == "haxe.json"
 						|| name.endsWith(".hxml"))
 						files.push(normalize(Paths.join([directory, name])));
@@ -671,8 +670,8 @@ class ProjectWorkspace {
 		var relative = relativePath(root, path), packageName = packageRootNames.get(Paths.key(root));
 		if (packageName == null)
 			return relative;
-		var source:Null<String> = try sys.FileSystem.exists(path)
-			? sys.io.File.getContent(path) : null catch (_:Exception) null;
+		var source:Null<String> = try HostFiles.exists(path)
+			? HostFiles.readText(path) : null catch (_:Exception) null;
 		return SourceManifestLoader.packagePath(relative, packageName, source);
 	}
 
@@ -701,7 +700,7 @@ class ProjectWorkspace {
 			defines:Array<String> = [],
 			libraries:Array<String> = [],
 			words:Array<String> = [];
-		for (line in File.getContent(file).split("\n")) {
+		for (line in HostFiles.readText(file).split("\n")) {
 			var clean = line.trim(), comment = clean.splitOnce("#");
 			if (comment != null)
 				clean = comment.before.trim();
@@ -779,7 +778,7 @@ class ProjectWorkspace {
 			var resolved = ProjectDiscovery.resolve(file, null, true);
 			return configurationFromResolved(file, resolved, true);
 		}
-		var value:Dynamic = Json.parse(File.getContent(file)),
+		var value:Dynamic = Json.parse(HostFiles.readText(file)),
 			base = Paths.directory(file),
 			classPaths:Array<String> = [],
 			entries:Array<String> = [],
@@ -835,30 +834,30 @@ class ProjectWorkspace {
 		for (root in inputs.packageRoots)
 			packageRootNames.set(Paths.key(local(root.path)), root.packageName);
 		for (path in inputs.ffiInterfaces)
-			interfaces.set(local(path), File.getContent(path));
+			interfaces.set(local(path), HostFiles.readText(path));
 		for (path in inputs.ffiProjections)
-			projections.set(local(path), File.getContent(path));
+			projections.set(local(path), HostFiles.readText(path));
 		// FFI imports are generated by a build; until one has run, their declarations are missing here.
 		var ungenerated = 0;
 		for (ffi in inputs.generatedFfi) {
 			var projectionRoot = ffi.projectionRoot;
-			if (!FileSystem.exists(ffi.interfacePath)
-				|| (projectionRoot != null && !FileSystem.exists(projectionRoot))) {
+			if (!HostFiles.exists(ffi.interfacePath)
+				|| (projectionRoot != null && !HostFiles.exists(projectionRoot))) {
 				ungenerated++;
 				continue;
 			}
-			interfaces.set(local(ffi.interfacePath), File.getContent(ffi.interfacePath));
+			interfaces.set(local(ffi.interfacePath), HostFiles.readText(ffi.interfacePath));
 			if (projectionRoot != null && roots.indexOf(local(projectionRoot)) < 0)
 				roots.push(local(projectionRoot));
 		}
 		if (recordGlobalState && materializeGenerators && inputs.generatedSources.length > 0)
 			GeneratorBuild.materialize(resolved, layout);
 		for (gen in inputs.generatedSources) {
-			if (FileSystem.exists(gen.outputPath) && roots.indexOf(local(gen.sourceRoot)) < 0)
+			if (HostFiles.exists(gen.outputPath) && roots.indexOf(local(gen.sourceRoot)) < 0)
 				roots.push(local(gen.sourceRoot));
 		}
 		var generatedShaders = ShaderInputs.output(ProjectBuild.outputDirectory(resolved, false), target);
-		if (ShaderInputs.roots(resolved).length > 0 && FileSystem.exists(ShaderInputs.sources(generatedShaders)))
+		if (ShaderInputs.roots(resolved).length > 0 && HostFiles.exists(ShaderInputs.sources(generatedShaders)))
 			roots.push(local(generatedShaders));
 		if (recordGlobalState) {
 			// The manifest names the outputs of its source folders exactly; elsewhere build and out are presumed outputs.
@@ -920,7 +919,7 @@ class ProjectWorkspace {
 	}
 
 	function loadSources(root:String, sources:EditorSources, isOpen:(String) -> Bool):Void {
-		if (!FileSystem.exists(root) || !FileSystem.isDirectory(root)) {
+		if (!HostFiles.exists(root) || !HostFiles.isDirectory(root)) {
 			errors.push('Source root does not exist: $root');
 			return;
 		}
@@ -932,12 +931,12 @@ class ProjectWorkspace {
 			var directory = pending.pop();
 			if (directory == null)
 				break;
-			var canonicalDir = try Paths.key(normalize(FileSystem.fullPath(directory))) catch (_:Exception)
+			var canonicalDir = try Paths.key(normalize(HostFiles.fullPath(directory))) catch (_:Exception)
 				Paths.key(normalize(directory));
 			if (visitedDirs.exists(canonicalDir))
 				continue;
 			visitedDirs.set(canonicalDir, true);
-			var names = try FileSystem.readDirectory(directory) catch (_:Exception) continue;
+			var names = try HostFiles.readDirectory(directory) catch (_:Exception) continue;
 			names.sort(Reflect.compare);
 			for (name in names) {
 				var path = normalize(Paths.join([directory, name])),
@@ -949,7 +948,7 @@ class ProjectWorkspace {
 					|| (presumeOutputs && (name == "build" || name == "out")
 					&& !declaredSourceDirectories.exists(pathKey)))
 					continue;
-				var isDir = try FileSystem.isDirectory(path) catch (_:Exception) continue;
+				var isDir = try HostFiles.isDirectory(path) catch (_:Exception) continue;
 				if (isDir)
 					pending.push(path);
 				else if (name.endsWith(".hx")) {
@@ -1072,7 +1071,7 @@ class ProjectWorkspace {
 		return normalize(FileUri.toPath(uri));
 
 	static function normalize(path:String):String
-		return Paths.normalize(FileSystem.absolutePath(path));
+		return Paths.normalize(HostFiles.absolutePath(path));
 }
 
 /**
@@ -1090,8 +1089,8 @@ private class LinkSpelling {
 			var directory = ancestor.toString();
 			if (~/^[A-Za-z]:\/?$/.match(directory))
 				break;
-			if (FileSystem.exists(directory)) {
-				var resolved = Paths.normalize(FileSystem.fullPath(directory));
+			if (HostFiles.exists(directory)) {
+				var resolved = Paths.normalize(HostFiles.fullPath(directory));
 				if (resolved != directory)
 					ancestors.push({spelled: directory, resolved: resolved, resolvedKey: Paths.key(resolved)});
 			}

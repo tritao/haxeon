@@ -1,5 +1,8 @@
 package cli;
 
+import platform.Console;
+import platform.HostFiles;
+import std.time.Clock;
 import cli.diagnostics.AllocationCensus;
 import compiler.Compiler;
 import compiler.core.CancellationToken;
@@ -39,8 +42,6 @@ import std.fs.PublishedFile;
 import std.memory.Collector;
 import std.process.Environment;
 import std.random.SecureRandom;
-import sys.FileSystem;
-import sys.io.File;
 import sys.net.Host;
 import sys.net.Socket;
 import sys.thread.Thread;
@@ -56,8 +57,8 @@ class CompilerServer {
 	static function exitWithOwner(owner:Int):Void {
 		Thread.create(() -> {
 			while (Environment.isRunning(owner))
-				Sys.sleep(1);
-			Sys.exit(OWNER_GONE_EXIT);
+				Clock.sleep(1);
+			Environment.exit(OWNER_GONE_EXIT);
 		});
 	}
 
@@ -65,7 +66,7 @@ class CompilerServer {
 	static inline final OWNER_GONE_EXIT = 3;
 
 	public static function main():Void
-		run(Sys.args());
+		run(Environment.arguments());
 
 	/**
 		Serves with `arguments`: the rendezvous path, optionally `--once` (serve one compile request, answer the client, flush
@@ -135,18 +136,18 @@ class CompilerServer {
 		});
 		var temporaryState = statePath + "." + token + ".tmp";
 		function publishState():Void {
-			File.saveContent(temporaryState, descriptor);
+			HostFiles.writeText(temporaryState, descriptor);
 			CompilerDriver.replaceFile(temporaryState, statePath);
 		}
 		publishState();
-		var startedAt = Sys.time(),
+		var startedAt = Clock.unixTime(),
 			hadClient = false,
 			shutdown:Null<Socket> = null,
 			live = false,
 			onceBuilt:Null<CompilerRequest> = null;
 		try {
 			var running = true;
-			var idleDeadline = Sys.time() + idleSeconds;
+			var idleDeadline = Clock.unixTime() + idleSeconds;
 			// Whether a build ran, or the query store was written, since the heap was compacted.
 			var compacts = false;
 			// Whether a build ran since the store's mapped segments left resident memory (`QueryStoreFiles.evictMapped`).
@@ -154,7 +155,7 @@ class CompilerServer {
 			while (running) {
 				// A live publication's history and the query store are written, and the heap is compacted, once no request has
 				// followed the build for a while, off the edit's path.
-				var wait = Math.max(0, idleDeadline - Sys.time());
+				var wait = Math.max(0, idleDeadline - Clock.unixTime());
 				if (compacts || evicts || session.hasUnrecordedLiveState() || session.hasDeferredQueryStore())
 					wait = Math.min(wait, pauseSeconds);
 				if (Socket.select([listener], [], [], wait).read.length == 0) {
@@ -164,7 +165,7 @@ class CompilerServer {
 					if (!live && !once && owner == null && session.outgrown(deadNames)) {
 						saveQueryStore(session, true);
 						if (!session.hasDeferredQueryStore()) {
-							Sys.println("retiring: the session names many deleted declarations");
+							println("retiring: the session names many deleted declarations");
 							break;
 						}
 					}
@@ -174,7 +175,7 @@ class CompilerServer {
 						compacts = true;
 						evicts = true;
 					}
-					if (Sys.time() >= idleDeadline)
+					if (Clock.unixTime() >= idleDeadline)
 						break;
 					if (compacts) {
 						compacts = false;
@@ -200,7 +201,7 @@ class CompilerServer {
 					var incoming = CompilerServerProtocol.readRequest(client.input, token);
 					activity = true;
 					switch incoming {
-						case Retire if (live || (!hadClient && Sys.time() - startedAt < STARTUP_GRACE_SECONDS)):
+						case Retire if (live || (!hadClient && Clock.unixTime() - startedAt < STARTUP_GRACE_SECONDS)):
 							// A budget sweep must not shorten the idle window of a live editing session, nor retire a
 							// newly booted worker before its starter sends its first request.
 							activity = false;
@@ -227,7 +228,7 @@ class CompilerServer {
 							send(client, Status(0));
 							client.close();
 							answered = true;
-							var started = Sys.time(),
+							var started = Clock.unixTime(),
 								parsed = CompilerArguments.parse(once
 									? arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]) : arguments);
 							request = parsed;
@@ -240,13 +241,13 @@ class CompilerServer {
 								finish();
 							recordLiveState(session);
 							compiled = true;
-							Sys.println('background compile: ${Math.round((Sys.time() - started) * 1000)} ms, ${served.retyped} functions retyped');
+							println('background compile: ${Math.round((Clock.unixTime() - started) * 1000)} ms, ${served.retyped} functions retyped');
 						case Compile(arguments):
 							hadClient = true;
 							compiled = true;
 							if (once)
 								running = false;
-							var started = Sys.time();
+							var started = Clock.unixTime();
 							var bytesBefore = Collector.allocatedBytes(), allocationsBefore = Collector.allocations();
 							var parsed = CompilerArguments.parse(once
 								? arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]) : arguments);
@@ -260,7 +261,7 @@ class CompilerServer {
 								send(client,
 									Message('worker allocations: bytes=${Collector.allocatedBytes() - bytesBefore} count=${Collector.allocations() - allocationsBefore} heap=${Collector.heapBytes()}'));
 								send(client,
-									Message('compiler: ${Math.round((Sys.time() - started) * 1000)} ms, ${served.retyped} functions retyped'));
+									Message('compiler: ${Math.round((Clock.unixTime() - started) * 1000)} ms, ${served.retyped} functions retyped'));
 							}
 						case Lint(arguments, lint):
 							hadClient = true;
@@ -324,9 +325,9 @@ class CompilerServer {
 					if (request != null && CompilerSession.traceFailures(request) && !(error is CompileError)
 						&& !(error is UsageError)) {
 						var stage = answered ? "background compile" : "compile";
-						Sys.println('$stage failed for ${request.entry}: ' + error.details());
+						println('$stage failed for ${request.entry}: ' + error.details());
 					} else if (answered)
-						Sys.println("background compile failed: " + Std.string(error));
+						println("background compile failed: " + Std.string(error));
 					if (!answered)
 						try {
 							var failed = request;
@@ -373,9 +374,9 @@ class CompilerServer {
 						compiler.driver.SessionMemoryReport.print("request-done", session);
 					// Beside the census, which does not see them: the store's segments, mapped outside the collector's heap.
 					if (PeakProbe.on())
-						Sys.stderr().writeString("store request-done mapped "
+						Console.writeError("store request-done mapped "
 							+ Std.string(Math.round(QueryStoreFiles.mappedBytes() / 1048576)) + " MB\n");
-					if (built != null && Sys.getEnv("HAXEON_COMPILER_CENSUS") != null
+					if (built != null && Environment.variable("HAXEON_COMPILER_CENSUS") != null
 						&& CompilerMemoryCensus.run(session))
 						running = false;
 					if (!once && running) {
@@ -384,10 +385,10 @@ class CompilerServer {
 					}
 				}
 				if (activity)
-					idleDeadline = Sys.time() + idleSeconds;
+					idleDeadline = Clock.unixTime() + idleSeconds;
 			}
 		} catch (error:Exception) {
-			Sys.stderr().writeString("Compiler server stopped: " + Std.string(error) + "\n");
+			Console.writeError("Compiler server stopped: " + Std.string(error) + "\n");
 		}
 		recordLiveState(session);
 		if (once)
@@ -397,8 +398,8 @@ class CompilerServer {
 		// Keep accepting connections in the kernel until the history and the store are ready for a replacement.
 		// Remove the rendezvous before closing, so a new worker can only publish after this deletion.
 		try {
-			if (File.getContent(statePath) == descriptor)
-				FileSystem.deleteFile(statePath);
+			if (HostFiles.readText(statePath) == descriptor)
+				HostFiles.deleteFile(statePath);
 		} catch (_:Exception) {}
 		listener.close();
 		if (shutdown != null) {
@@ -464,11 +465,11 @@ class CompilerServer {
 		var publishEarly = () -> {
 			if (output == null)
 				return;
-			if (FileSystem.exists(output + ".live.full"))
-				FileSystem.deleteFile(output + ".live.full");
+			if (HostFiles.exists(output + ".live.full"))
+				HostFiles.deleteFile(output + ".live.full");
 			for (suffix in [".hlp", ".live.patch.json", ".live.json", ".live.stamp"]) {
 				var temporary = output + stagingSuffix + suffix;
-				if (FileSystem.exists(temporary)) {
+				if (HostFiles.exists(temporary)) {
 					CompilerDriver.replaceFile(temporary, output + suffix);
 					promoted.set(output + suffix, true);
 				}
@@ -522,8 +523,8 @@ class CompilerServer {
 			session.descriptors.forget();
 			for (output in outputs)
 				try
-					if (FileSystem.exists(output.temporary))
-						FileSystem.deleteFile(output.temporary)
+					if (HostFiles.exists(output.temporary))
+						HostFiles.deleteFile(output.temporary)
 				catch (_:Exception) {}
 			throw thrown;
 		}
@@ -531,13 +532,13 @@ class CompilerServer {
 		// A check builds nothing: what it can publish is its API description (`--api-json`).
 		if (request.noOutput) {
 			var description = request.apiJsonOutput;
-			if (description != null && FileSystem.exists(description + stagingSuffix))
+			if (description != null && HostFiles.exists(description + stagingSuffix))
 				CompilerDriver.replaceFile(description + stagingSuffix, description);
 			return {retyped: retyped, afterReply: null};
 		}
 		var markerDestination = request.output + ".live.full";
-		if (request.output != null && FileSystem.exists(markerDestination))
-			FileSystem.deleteFile(markerDestination);
+		if (request.output != null && HostFiles.exists(markerDestination))
+			HostFiles.deleteFile(markerDestination);
 		// Promotes what is staged and not yet promoted, in `outputs`' order, which ends with the marker. The requester does not wait
 		// for the disk to take the module: `written` asks for that once it has its answer.
 		var unwritten:Array<String> = [];
@@ -545,12 +546,12 @@ class CompilerServer {
 			for (output in outputs) {
 				if (promoted.exists(output.destination))
 					continue;
-				if (FileSystem.exists(output.temporary)) {
+				if (HostFiles.exists(output.temporary)) {
 					CompilerDriver.replaceFile(output.temporary, output.destination, PublishedFile.replace);
 					promoted.set(output.destination, true);
 					unwritten.push(output.destination);
-				} else if (output.destination.endsWith(".hlp") && FileSystem.exists(output.destination))
-					FileSystem.deleteFile(output.destination);
+				} else if (output.destination.endsWith(".hlp") && HostFiles.exists(output.destination))
+					HostFiles.deleteFile(output.destination);
 			}
 		function written():Void {
 			for (path in unwritten)
@@ -559,7 +560,7 @@ class CompilerServer {
 		}
 		promote();
 		var finish = fullModule.write;
-		if (finish == null || (request.output != null && !FileSystem.exists(request.output))) {
+		if (finish == null || (request.output != null && !HostFiles.exists(request.output))) {
 			if (finish != null) {
 				finish();
 				promote();
@@ -573,21 +574,21 @@ class CompilerServer {
 		// next build, finding no intact output, writes them all again.
 		return {retyped: retyped,
 			afterReply: () -> {
-				var started = Sys.time();
+				var started = Clock.unixTime();
 				try {
 					runFinish();
 					promote();
 					written();
 					session.confirmPublishedOutput(request.output);
-					Sys.println('wrote the full module after the reply: ${Math.round((Sys.time() - started) * 1000)} ms');
+					println('wrote the full module after the reply: ${Math.round((Clock.unixTime() - started) * 1000)} ms');
 				} catch (error:Exception) {
 					session.descriptors.forget();
 					for (output in outputs)
 						try
-							if (FileSystem.exists(output.temporary))
-								FileSystem.deleteFile(output.temporary)
+							if (HostFiles.exists(output.temporary))
+								HostFiles.deleteFile(output.temporary)
 						catch (_:Exception) {}
-					Sys.println("could not write the full module: " + Std.string(error));
+					println("could not write the full module: " + Std.string(error));
 				}
 			}
 		};
@@ -619,7 +620,7 @@ class CompilerServer {
 	 * with, or `LINT_OUTSIDE_PROGRAM`, having sent nothing, when the lint could not be done here.
 	 */
 	static function lintWorkspaceConnected(client:Socket, lint:WorkspaceLintRequest, kept:LintCompilers):Int {
-		var started = Sys.time(), report:TypedLintReport;
+		var started = Clock.unixTime(), report:TypedLintReport;
 		kept.begin();
 		try {
 			var workspace = lint.workspace, files = lint.files;
@@ -630,11 +631,11 @@ class CompilerServer {
 				report = TypedLint.findFiles(lint.rule, files ?? [], lint.stdlib, kept);
 		} catch (error:Exception) {
 			kept.end();
-			Sys.println('lint ${lint.rule} left to a process of its own: ${Std.string(error)}');
+			println('lint ${lint.rule} left to a process of its own: ${Std.string(error)}');
 			return CompilerServerProtocol.LINT_OUTSIDE_PROGRAM;
 		}
 		kept.end();
-		Sys.println('lint ${lint.rule}: ${Math.round((Sys.time() - started) * 1000)} ms, ${kept.reused} compilers reused, ${kept.made} made, ${kept.recalled} answers kept');
+		println('lint ${lint.rule}: ${Math.round((Clock.unixTime() - started) * 1000)} ms, ${kept.reused} compilers reused, ${kept.made} made, ${kept.recalled} answers kept');
 		for (line in report.errors ?? [])
 			send(client, Diagnostics(line));
 		for (line in report.lines)
@@ -851,7 +852,7 @@ class CompilerServer {
 
 	/** `PAUSE_SECONDS`, or `HAXEON_COMPILER_PAUSE_SECONDS`, which a test shortens. */
 	static function pauseTimeout():Float {
-		var value = Sys.getEnv("HAXEON_COMPILER_PAUSE_SECONDS"),
+		var value = Environment.variable("HAXEON_COMPILER_PAUSE_SECONDS"),
 			parsed = value == null ? Math.NaN : Std.parseFloat(value);
 		return parsed > 0 ? parsed : PAUSE_SECONDS;
 	}
@@ -861,7 +862,7 @@ class CompilerServer {
 
 	/** `DEAD_NAMES_KEPT`, or `HAXEON_COMPILER_DEAD_NAMES`, which a test lowers. */
 	static function deadNamesKept():Int {
-		var value = Sys.getEnv("HAXEON_COMPILER_DEAD_NAMES"), parsed = value == null ? null : Std.parseInt(value);
+		var value = Environment.variable("HAXEON_COMPILER_DEAD_NAMES"), parsed = value == null ? null : Std.parseInt(value);
 		return parsed == null || parsed < 1 ? DEAD_NAMES_KEPT : parsed;
 	}
 
@@ -872,11 +873,11 @@ class CompilerServer {
 	static function saveQueryStore(session:CompilerSession, last = false, waits = false):Bool {
 		if (!session.hasDeferredQueryStore())
 			return false;
-		var started = Sys.time(),
+		var started = Clock.unixTime(),
 			unwritten = waits ? session.saveAndEvictDeferred()
 				: session.saveDeferredQueryStore(last);
-		Sys.println(unwritten == null
-			? 'wrote the query store: ${Math.round((Sys.time() - started) * 1000)} ms' : "query store not written: "
+		println(unwritten == null
+			? 'wrote the query store: ${Math.round((Clock.unixTime() - started) * 1000)} ms' : "query store not written: "
 			+ unwritten);
 		return unwritten == null;
 	}
@@ -888,31 +889,31 @@ class CompilerServer {
 	static function saveOneShotQueryStore(session:CompilerSession, request:Null<CompilerRequest>):Void {
 		if (request == null || !request.queryStore.match(ReadWrite(_)))
 			return;
-		var started = Sys.time();
+		var started = Clock.unixTime();
 		try {
 			var written = session.saveOneShotQueryStore(request);
-			Sys.println(written
-				? 'wrote the query store: ${Math.round((Sys.time() - started) * 1000)} ms'
+			println(written
+				? 'wrote the query store: ${Math.round((Clock.unixTime() - started) * 1000)} ms'
 				: "query store not written: another process held the store lock");
 		} catch (error:Exception)
-			Sys.println("query store not written: "
+			println("query store not written: "
 				+ (CompilerSession.traceFailures(request) ? error.details() : error.message));
 	}
 
 	static function recordLiveState(session:CompilerSession):Void {
 		if (!session.hasUnrecordedLiveState())
 			return;
-		var started = Sys.time();
+		var started = Clock.unixTime();
 		try {
 			if (session.recordLiveState())
-				Sys.println('recorded live history: ${Math.round((Sys.time() - started) * 1000)} ms');
+				println('recorded live history: ${Math.round((Clock.unixTime() - started) * 1000)} ms');
 		} catch (error:Exception) {
-			Sys.println("could not record live history: " + Std.string(error));
+			println("could not record live history: " + Std.string(error));
 		}
 	}
 
 	static function idleTimeout():Float {
-		var value = Sys.getEnv("HAXEON_COMPILER_IDLE_SECONDS"),
+		var value = Environment.variable("HAXEON_COMPILER_IDLE_SECONDS"),
 			parsed = value == null ? null : Std.parseInt(value);
 		return parsed == null || parsed < 1 ? 90 : parsed;
 	}
@@ -951,11 +952,11 @@ class CompilerServer {
 		or keeps writing, is waited for `REQUESTER_CLOSE_SECONDS` at most.
 	 **/
 	static function awaitRequesterClose(client:Socket):Void {
-		var deadline = Sys.time() + REQUESTER_CLOSE_SECONDS;
+		var deadline = Clock.unixTime() + REQUESTER_CLOSE_SECONDS;
 		try {
 			client.shutdown(false, true);
 			client.setTimeout(REQUESTER_CLOSE_SECONDS);
-			while (Sys.time() < deadline)
+			while (Clock.unixTime() < deadline)
 				client.input.readByte();
 		} catch (_:Exception) {}
 	}

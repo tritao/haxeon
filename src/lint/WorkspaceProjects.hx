@@ -1,11 +1,11 @@
 package lint;
 
+import platform.HostFiles;
 import build.WorkspaceManifest;
 import compiler.core.Paths;
 import project.PackageResolver;
 import project.ProjectDiscovery;
 import project.ResolvedPackage;
-import sys.FileSystem;
 import workspace.WorkspaceFiles;
 
 /** A project the typed workspace rules type as a whole. */
@@ -40,8 +40,8 @@ class WorkspaceProjects {
 	public static function of(rule:String, workspace:WorkspaceManifest, files:WorkspaceFiles):Array<LintedProject> {
 		var projects:Array<LintedProject> = [], seen:Map<String, Bool> = [];
 		for (member in workspace.projects) {
-			var manifest = Paths.normalize(FileSystem.exists(member.manifestPath)
-				? FileSystem.fullPath(member.manifestPath) : member.manifestPath);
+			var manifest = Paths.normalize(HostFiles.exists(member.manifestPath)
+				? HostFiles.fullPath(member.manifestPath) : member.manifestPath);
 			if (!seen.exists(manifest)) {
 				seen.set(manifest, true);
 				projects.push({name: member.name, manifestPath: member.manifestPath});
@@ -59,9 +59,9 @@ class WorkspaceProjects {
 				continue;
 			var resolved = Paths.isAbsolute(directory) ? directory : Paths.join([workspace.root, directory]),
 				manifest = Paths.join([resolved, "haxeon.toml"]);
-			if (!FileSystem.exists(manifest))
+			if (!HostFiles.exists(manifest))
 				continue;
-			var full = Paths.normalize(FileSystem.fullPath(manifest));
+			var full = Paths.normalize(HostFiles.fullPath(manifest));
 			if (seen.exists(full) || files.excludes(full))
 				continue;
 			seen.set(full, true);
@@ -137,7 +137,7 @@ class WorkspaceProjects {
 		var known = canonicalPaths.get(path);
 		if (known != null)
 			return known;
-		var full = Paths.normalize(FileSystem.exists(path) ? FileSystem.fullPath(path) : path);
+		var full = Paths.normalize(HostFiles.exists(path) ? HostFiles.fullPath(path) : path);
 		canonicalPaths.set(path, full);
 		return full;
 	}

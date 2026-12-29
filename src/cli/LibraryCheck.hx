@@ -1,5 +1,8 @@
 package cli;
 
+import platform.HostFiles;
+import std.fs.Files;
+import std.time.Clock;
 import build.HashLinkPath;
 import build.WorkspaceManifest;
 import build.provider.FfiProvider;
@@ -9,8 +12,6 @@ import compiler.core.UsageError;
 import platform.BuildOutput;
 import platform.ProcessRunner;
 import project.PackageManifest;
-import sys.FileSystem;
-import sys.io.File;
 import sys.thread.Lock;
 import sys.thread.Mutex;
 import sys.thread.Thread;
@@ -101,11 +102,11 @@ class LibraryCheck {
 			throw new UsageError('"--standard-library", "--debug-port", "--diagnostics-port" and "--launch-plan" are not options of haxeon check');
 		if (options.buildDirectory != null)
 			throw new UsageError('"--build-dir" names one project\'s build directory; "--libraries" checks many');
-		var cwd = Sys.getCwd(),
+		var cwd = Files.workingDirectory().toString(),
 			path = workspacePath != null ? Cli.resolvePath(workspacePath, cwd) : WorkspaceManifest.find(cwd);
 		if (path == null)
 			throw new UsageError('No *${WorkspaceManifest.TOML_SUFFIX} file found in $cwd; pass --workspace FILE');
-		var started = Sys.time() * 1000.0, libraries = find(path);
+		var started = Clock.unixTime() * 1000.0, libraries = find(path);
 		if (libraries.length == 0)
 			throw new UsageError('$path has no library to check: no haxeon*.toml below it has a [package] and no "entry"');
 		BuildOutput.line('Checking ${libraries.length} libraries of ${Cli.displayPath(path)}, $jobs at once');
@@ -113,7 +114,7 @@ class LibraryCheck {
 		var failed = [for (library in libraries) if (library.status == "FAIL") library.label],
 			skipped = [for (library in libraries) if (library.status == "skip") library].length;
 		BuildOutput.line('${libraries.length - failed.length - skipped} passed, ${failed.length} failed, $skipped skipped in '
-			+ WorkspaceReport.duration(Sys.time() * 1000.0 - started));
+			+ WorkspaceReport.duration(Clock.unixTime() * 1000.0 - started));
 		if (failed.length > 0)
 			BuildOutput.error("Failed: " + failed.join(", "));
 		return failed.length > 0 ? 1 : 0;
@@ -129,7 +130,7 @@ class LibraryCheck {
 			var relative = manifestPath.startsWith(root)
 				? manifestPath.removePrefix(root) : manifestPath;
 			try {
-				var content = File.getContent(manifestPath);
+				var content = HostFiles.readText(manifestPath);
 				// Before the rest of it is read: a file such as haxeon-sdk.toml is no manifest.
 				if (!PackageManifest.declaresPackage(PackageManifest.decode(manifestPath, content)))
 					continue;
@@ -158,7 +159,7 @@ class LibraryCheck {
 			return true;
 		for (sourceRoot in manifest.sourceRoots) {
 			var path = Cli.resolvePath(sourceRoot, directory);
-			if (FileSystem.exists(path) && (!FileSystem.isDirectory(path) || SourceFiles.expand([path]).length > 0))
+			if (HostFiles.exists(path) && (!HostFiles.isDirectory(path) || SourceFiles.expand([path]).length > 0))
 				return true;
 		}
 		return false;
@@ -234,7 +235,7 @@ class LibraryCheck {
 	}
 
 	static function checkOne(library:CheckedLibrary, command:String, arguments:Array<String>, color:String):Void {
-		var started = Sys.time() * 1000.0;
+		var started = Clock.unixTime() * 1000.0;
 		// An exception that left the thread would leave the command waiting for this library.
 		try {
 			// The user's options come later, so theirs win; the colour is for this command's own output, not the pipe.
@@ -251,7 +252,7 @@ class LibraryCheck {
 			library.output = error.message;
 			library.status = "FAIL";
 		}
-		library.elapsedMs = Sys.time() * 1000.0 - started;
+		library.elapsedMs = Clock.unixTime() * 1000.0 - started;
 	}
 
 	/** A library's line, as its check ends, with what the check printed below it. */

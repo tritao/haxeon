@@ -1,5 +1,8 @@
 package cli.dev;
 
+import platform.HostSystem;
+import platform.HostFiles;
+import std.process.Environment;
 import build.AotCompiler;
 import build.HashLinkPath;
 import cli.live.LiveHostBuild;
@@ -14,8 +17,6 @@ import project.sources.RegistryPublisher;
 import project.sources.RegistrySourceAcquirer;
 import project.sources.SourceCache;
 import std.fs.Files;
-import sys.FileSystem;
-import sys.io.File;
 
 /** Parsed options for `haxeon dev package`. */
 typedef ReleasePackageOptions = {
@@ -107,10 +108,10 @@ class ReleasePackage {
 		if (compilerSource == null)
 			throw new InternalError('No compiler sources for SDK at $sdk');
 		var digest = AotCompiler.sourcesDigest(sdk, compilerSource);
-		if (!FileSystem.exists(HashLinkPath.executable(sdk))
-			|| !FileSystem.exists(HashLinkPath.executable(sdk, "haxeon")))
+		if (!HostFiles.exists(HashLinkPath.executable(sdk))
+			|| !HostFiles.exists(HashLinkPath.executable(sdk, "haxeon")))
 			throw new InternalError('Missing ${HashLinkPath.executable(sdk, "haxeon")}: build the native runtime first (haxeon dev native)');
-		if (FileSystem.exists(native) && AotCompiler.current(sdk) == null)
+		if (HostFiles.exists(native) && AotCompiler.current(sdk) == null)
 			throw new InternalError('$native is stale: rebuild it with "haxeon dev aot", or remove it to package without it');
 		var shipped = [
 			{
@@ -126,11 +127,11 @@ class ReleasePackage {
 		cmake(home, ["-E", "rm", "-rf", root]);
 		cmake(home, ["-E", "make_directory", root]);
 		// Include the staged platform payloads with the host SDK files.
-		for (entry in FileSystem.readDirectory(sdk))
+		for (entry in HostFiles.readDirectory(sdk))
 			if (shouldCopySdkEntry(entry))
 				cmake(home, [
 					"-E",
-					FileSystem.isDirectory(Paths.join([sdk, entry])) ? "copy_directory" : "copy",
+					HostFiles.isDirectory(Paths.join([sdk, entry])) ? "copy_directory" : "copy",
 					Paths.join([sdk, entry]),
 					Paths.join([root, entry])
 				]);
@@ -149,9 +150,9 @@ class ReleasePackage {
 			Paths.join([home, "vendor", "nativekit", "LICENSE"]),
 			Paths.join([root, "LICENSE-nkgpu-shaders.txt"])
 		]);
-		for (entry in FileSystem.readDirectory(bin))
+		for (entry in HostFiles.readDirectory(bin))
 			if (PUBLISHING_LEFTOVER.match(entry))
-				FileSystem.deleteFile(Paths.join([bin, entry]));
+				HostFiles.deleteFile(Paths.join([bin, entry]));
 		// The roots the checkout's SDK names, materialized in the release.
 		copyTree(Sdk.stdlib(sdk), Paths.join([root, "stdlib"]));
 		copyTree(Sdk.templates(sdk), Paths.join([root, "templates"]));
@@ -159,8 +160,8 @@ class ReleasePackage {
 		// What only a release has; the manifest is written last.
 		for (program in shipped) {
 			// A new file, not one with the build's own mode: a compiler's output is private to its user.
-			File.copy(program.path, Paths.join([bin, program.name]));
-			File.saveContent(AotCompiler.stampOf(Paths.join([bin, program.name])), digest + "\n");
+			HostFiles.copy(program.path, Paths.join([bin, program.name]));
+			HostFiles.writeText(AotCompiler.stampOf(Paths.join([bin, program.name])), digest + "\n");
 		}
 		if (options.stdlibCache) {
 			var cacheStatus = StdlibStoreBuild.run(stdlibCacheArguments(root), home);
@@ -171,25 +172,25 @@ class ReleasePackage {
 		if (AotCompiler.sourcesDigest(sdk, compilerSource) != digest)
 			throw new InternalError("The compiler sources changed while the release was made; run it again");
 		for (file in ["LICENSE", "NOTICE", "README.md"])
-			if (FileSystem.exists(Paths.join([home, file])))
+			if (HostFiles.exists(Paths.join([home, file])))
 				cmake(home, ["-E", "copy", Paths.join([home, file]), root]);
 		requireShortPaths(output, name);
 		var commit = ProcessRunner.capture("git", ["-C", home, "rev-parse", "--short=12", "HEAD"]);
-		File.saveContent(Paths.join([root, Sdk.MANIFEST]),
+		HostFiles.writeText(Paths.join([root, Sdk.MANIFEST]),
 			Sdk.releaseManifest(version, commit.status == 0 ? commit.output.trim() : "unknown",
 			platform(), digest));
-		Sys.println('Staged $root' + (FileSystem.exists(native)
+		println('Staged $root' + (HostFiles.exists(native)
 			? "" : ' (without $native: run "haxeon dev aot" first to include it)'));
 		if (!archive)
 			return 0;
-		var file = name + (Sys.systemName() == "Windows" ? ".zip" : ".tar.gz");
-		if (FileSystem.exists(Paths.join([output, file])))
-			FileSystem.deleteFile(Paths.join([output, file]));
-		var format = Sys.systemName() == "Windows" ? ["cf", file, "--format=zip"] : ["czf", file],
+		var file = name + (HostSystem.isWindows() ? ".zip" : ".tar.gz");
+		if (HostFiles.exists(Paths.join([output, file])))
+			HostFiles.deleteFile(Paths.join([output, file]));
+		var format = HostSystem.isWindows() ? ["cf", file, "--format=zip"] : ["czf", file],
 			status = ProcessRunner.run("cmake", ["-E", "tar"].concat(format).concat([name]), output, new Map());
 		if (status != 0)
 			return status;
-		Sys.println('Archived ${Paths.join([output, file])}');
+		println('Archived ${Paths.join([output, file])}');
 		return 0;
 	}
 
@@ -197,9 +198,9 @@ class ReleasePackage {
 	static function requireShortPaths(output:String, name:String):Void {
 		var long:Array<String> = [];
 		function walk(relative:String):Void
-			for (entry in FileSystem.readDirectory(Paths.join([output, relative]))) {
+			for (entry in HostFiles.readDirectory(Paths.join([output, relative]))) {
 				var path = relative + "/" + entry;
-				if (FileSystem.isDirectory(Paths.join([output, path])))
+				if (HostFiles.isDirectory(Paths.join([output, path])))
 					walk(path);
 				else if (path.codePointCount() > LONGEST_PATH)
 					long.push(path);
@@ -239,18 +240,18 @@ class ReleasePackage {
 		var resolver = new PackageResolver(new RegistrySourceAcquirer(SourceCache.registryRoot(), registry));
 		for (manifest in published)
 			resolver.resolve(manifest);
-		Sys.println('Published ${names.length} packages into the release\'s haxeon registry: ${names.join(", ")}');
+		println('Published ${names.length} packages into the release\'s haxeon registry: ${names.join(", ")}');
 	}
 
 	/** The release's platform name: the operating system and the processor, as `linux-x86_64` or `windows-arm64`. */
 	public static function platform():String {
-		var system = switch Sys.systemName() {
+		var system = switch HostSystem.systemName() {
 			case "Windows": "windows";
 			case "Mac": "macos";
 			case _: "linux";
 		};
-		var machine = Sys.systemName() == "Windows"
-			? Sys.getEnv("PROCESSOR_ARCHITECTURE") : ProcessRunner.capture("uname",
+		var machine = HostSystem.isWindows()
+			? Environment.variable("PROCESSOR_ARCHITECTURE") : ProcessRunner.capture("uname",
 			["-m"]).output.trim();
 		var processor = switch machine == null ? "" : machine.toLowerCase() {
 			case "amd64", "x86_64", "x64": "x86_64";
@@ -261,7 +262,7 @@ class ReleasePackage {
 	}
 
 	static function absolute(path:String):String
-		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Sys.getCwd(), path]));
+		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Files.workingDirectory().toString(), path]));
 
 	static function copyTree(from:String, to:String):Void {
 		switch Files.copyTree(from, to) {

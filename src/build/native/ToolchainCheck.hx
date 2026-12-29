@@ -1,9 +1,9 @@
 package build.native;
 
+import platform.HostFiles;
+import std.process.Environment;
 import platform.Target;
 import platform.Target.TargetOs;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * What `haxeon doctor` checks of the machine's C and C++ toolchain: what an app's runner and a package with C or C++ code
@@ -16,7 +16,7 @@ class ToolchainCheck {
 
 	/** Prints an `ok:` or `missing:` line for each part of this machine's toolchain; true when something is missing. */
 	public static function report():Bool {
-		return check(false, (found, text) -> Sys.println('${found ? "ok" : "missing"}: $text'));
+		return check(false, (found, text) -> println('${found ? "ok" : "missing"}: $text'));
 	}
 
 	/**
@@ -122,7 +122,7 @@ class ToolchainCheck {
 
 	/** `CC` or `CXX` when set, else the first of `names` that runs: CMake's own order. Null when none runs. */
 	static function compiler(variable:String, names:Array<String>):Null<String> {
-		var chosen = Sys.getEnv(variable);
+		var chosen = Environment.variable(variable);
 		if (chosen != null && chosen != "")
 			return HostCommand.text(chosen, ["--version"]) != null ? chosen : null;
 		for (name in names)
@@ -160,10 +160,10 @@ class ToolchainCheck {
 	/** `debian` or `fedora` from /etc/os-release's `ID` and `ID_LIKE`, or null for another family. */
 	static function linuxFamily():Null<String> {
 		var path = "/etc/os-release";
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return null;
 		var ids:Array<String> = [];
-		for (line in File.getContent(path).split("\n")) {
+		for (line in HostFiles.readText(path).split("\n")) {
 			var setting = line.splitOnce("=");
 			if (setting == null || setting.before.isEmpty())
 				continue;

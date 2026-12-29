@@ -1,5 +1,7 @@
 package build.execution;
 
+import platform.HostFiles;
+import std.time.Clock;
 import build.BuildEnvironment;
 import build.execution.ActionResult.ExecutionResult;
 import build.execution.ExecutionAction.ActionKind;
@@ -10,7 +12,6 @@ import compiler.driver.Verbosity;
 import platform.BuildOutput;
 import platform.ProcessRunner;
 import std.fs.Files;
-import sys.FileSystem;
 import sys.thread.Lock;
 import sys.thread.Mutex;
 import sys.thread.Thread;
@@ -132,7 +133,7 @@ class Executor implements ExecutionBackend {
 	 * starts, so a slow action never idles the other workers behind a wave barrier.
 	 */
 	function executeQueued(plan:ExecutionPlan):ExecutionResult {
-		var started = Sys.time() * 1000.0,
+		var started = Clock.unixTime() * 1000.0,
 			pending = new Map<String, ExecutionAction>(),
 			completed = new Map<String, ActionResult>(),
 			fingerprints = new Map<String, String>(),
@@ -250,11 +251,11 @@ class Executor implements ExecutionBackend {
 						holdsToken = activeServer != null && activeServer.acquire();
 						return status;
 					}
-					var actionStarted = Sys.time() * 1000.0;
+					var actionStarted = Clock.unixTime() * 1000.0;
 					var result = try executeAction(currentAction, dependencyFingerprints, null, false,
 						outsideSlot) catch (error:Exception)
 						new ActionResult(currentAction.id, 1, false, false, null, Std.string(error));
-					result.elapsedMs = Sys.time() * 1000.0 - actionStarted;
+					result.elapsedMs = Clock.unixTime() * 1000.0 - actionStarted;
 					if (holdsToken && server != null)
 						server.release();
 					mutex.acquire();
@@ -290,7 +291,7 @@ class Executor implements ExecutionBackend {
 				finishedLine(item.action, result);
 			}
 		}
-		return new ExecutionResult(results, Sys.time() * 1000.0 - started);
+		return new ExecutionResult(results, Clock.unixTime() * 1000.0 - started);
 	}
 
 	function withJobServer(action:ExecutionAction, variables:Map<String, String>):Map<String, String> {
@@ -329,7 +330,7 @@ class Executor implements ExecutionBackend {
 		while (true) {
 			removeQuietly(busy);
 			var status = ProcessRunner.run(command, arguments, cwd, withVariable(launch, "HAXEON_LOCK_BUSY", busy));
-			if (status != 0 || !FileSystem.exists(busy))
+			if (status != 0 || !HostFiles.exists(busy))
 				return status;
 			removeQuietly(busy);
 			var waited = outsideSlot(() -> ProcessRunner.run(command, arguments, cwd,
@@ -350,8 +351,8 @@ class Executor implements ExecutionBackend {
 
 	static function removeQuietly(path:String):Void
 		try {
-			if (FileSystem.exists(path))
-				FileSystem.deleteFile(path);
+			if (HostFiles.exists(path))
+				HostFiles.deleteFile(path);
 		} catch (_:Exception) {}
 
 	/** Tells an action under a shared tree's lock when this execution began (see `haxeon-locked.cmake`). */
@@ -368,7 +369,7 @@ class Executor implements ExecutionBackend {
 
 	/** Milliseconds since the epoch as decimal digits; avoids 32-bit Int overflow (Y2038) and Float scientific notation. */
 	static function millisecondsNow():String {
-		var ms = Math.ffloor(Sys.time() * 1000.0);
+		var ms = Math.ffloor(Clock.unixTime() * 1000.0);
 		if (ms <= 0.0)
 			return "0";
 		var chunk = 1000000000.0,
@@ -544,7 +545,7 @@ class Executor implements ExecutionBackend {
 	static function ensureOutputDirectories(action:ExecutionAction):Void {
 		for (output in action.outputs) {
 			var directory = Paths.directory(output);
-			if (directory == "" || directory == "." || sys.FileSystem.exists(directory))
+			if (directory == "" || directory == "." || HostFiles.exists(directory))
 				continue;
 			Files.createDirectory(directory).unwrap();
 		}

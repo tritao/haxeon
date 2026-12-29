@@ -1,10 +1,11 @@
 package cli.ffi;
 
+import platform.HostFiles;
+import std.process.Environment;
 import compiler.core.InternalError;
 import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiParser;
 import compiler.ffi.hxi.HxiValidator;
-import sys.io.File;
 
 /**
  * `haxeon ffi check`: validates HXI interfaces and reports each function outside the direct-call rule
@@ -12,7 +13,7 @@ import sys.io.File;
  */
 class CheckMain {
 	static function main():Void
-		Sys.exit(run(Sys.args()));
+		Environment.exit(run(Environment.arguments()));
 
 	public static function run(arguments:Array<String>):Int {
 		var paths:Array<String> = [], profile = "portable-abi64";
@@ -27,7 +28,7 @@ class CheckMain {
 			throw new InternalError(cli.CliHelp.FFI_CHECK_USAGE);
 		var models:Map<String, HxiInterface> = [], order:Array<HxiInterface> = [];
 		for (path in paths) {
-			var model = HxiParser.parse(path, File.getContent(path)).resolve(profile);
+			var model = HxiParser.parse(path, HostFiles.readText(path)).resolve(profile);
 			if (models.exists(model.name))
 				throw new InternalError('FFI interface "${model.name}" is given twice');
 			models.set(model.name, model);
@@ -45,13 +46,13 @@ class CheckMain {
 			HxiValidator.validateComposition(model, dependencies);
 			var visible = [for (dependency in dependencies) for (declaration in dependency.declarations) declaration];
 			for (breach in HxiValidator.directCallBreaches(model, visible)) {
-				Sys.println('${breach.span.file.path}:${breach.span.file.lineAt(breach.span.start)}: ${breach.functionName} ${breach.reason}');
+				println('${breach.span.file.path}:${breach.span.file.lineAt(breach.span.start)}: ${breach.functionName} ${breach.reason}');
 				functions.set(model.name + "." + breach.functionName, true);
 				breaches++;
 			}
 		}
 		var count = functions.size();
-		Sys.println('$count function${count == 1 ? "" : "s"} outside the direct-call rule ($breaches value${breaches == 1 ? "" : "s"})');
+		println('$count function${count == 1 ? "" : "s"} outside the direct-call rule ($breaches value${breaches == 1 ? "" : "s"})');
 		return 0;
 	}
 }

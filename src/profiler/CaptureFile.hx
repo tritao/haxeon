@@ -1,11 +1,11 @@
 package profiler;
 
-import haxe.Timer;
+import std.time.Clock;
+import sys.io.File;
 import profiler.DiagnosticsCodec.DiagnosticsFrames;
 import profiler.DiagnosticsTypes.DiagnosticsFrame;
 import std.Int64;
 import std.bytes.Bytes;
-import sys.io.File;
 import sys.io.FileOutput;
 
 /** Streaming writer for the native hlprof-live HLPC/2 capture format: the pushed frames, written as they arrive. */
@@ -13,7 +13,7 @@ class CaptureFile {
 	static inline final TYPE_COMPLETE = 3;
 
 	final output:FileOutput;
-	final started = Timer.stamp();
+	final started = Clock.unixTime();
 	var closed = false;
 	var frames:Int64 = Int64.ofInt(0);
 	var bytes:Int64 = Int64.ofInt(0);
@@ -74,7 +74,7 @@ class CaptureFile {
 		var header = Bytes.alloc(16);
 		put32(header, 0, type);
 		put32(header, 4, payload.length);
-		put64(header, 8, Int64.fromFloat((Timer.stamp() - started) * 1000000000.0));
+		put64(header, 8, Int64.fromFloat((Clock.unixTime() - started) * 1000000000.0));
 		output.write(header);
 		output.write(payload);
 	}

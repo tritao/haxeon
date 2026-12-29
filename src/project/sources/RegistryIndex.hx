@@ -1,5 +1,6 @@
 package project.sources;
 
+import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.UsageError;
@@ -7,8 +8,6 @@ import haxe.Json;
 import project.ManifestSchema.ManifestObject;
 import project.PackageCompatibility;
 import project.PackageManifest.NativeManifest;
-import sys.FileSystem;
-import sys.io.File;
 
 /** Immutable release metadata used by the registry source adapter. */
 class RegistryVersion {
@@ -55,7 +54,7 @@ class RegistryIndex {
 	/** The index of the registry in `directory` (its `index.json`), or null when it has none. */
 	public static function load(directory:String):Null<RegistryIndex> {
 		var path = Paths.join([directory, "index.json"]);
-		return FileSystem.exists(path) ? parse(path, File.getContent(path)) : null;
+		return HostFiles.exists(path) ? parse(path, HostFiles.readText(path)) : null;
 	}
 
 	/** The live release of `name` (`RegistryVersion.path`), or null when its releases are unpacked ones. */
@@ -75,8 +74,8 @@ class RegistryIndex {
 			for (candidate in candidates) {
 				var path = candidate.path;
 				if (path != null)
-					directories.set(FileSystem.exists(path)
-						? Paths.normalize(FileSystem.fullPath(path)) : path,
+					directories.set(HostFiles.exists(path)
+						? Paths.normalize(HostFiles.fullPath(path)) : path,
 						{name: name, version: candidate.version});
 			}
 		return directories;
@@ -149,9 +148,9 @@ class RegistryIndex {
 			compatibility:PackageCompatibility,
 			native:Null<NativeManifest>):Void {
 		var raw:Dynamic;
-		if (FileSystem.exists(path)) {
+		if (HostFiles.exists(path)) {
 			try {
-				raw = Json.parse(File.getContent(path));
+				raw = Json.parse(HostFiles.readText(path));
 			} catch (error:Exception) {
 				throw new InternalError('Could not parse registry index $path: ${Std.string(error)}');
 			}
@@ -192,9 +191,9 @@ class RegistryIndex {
 				cast Reflect.field(right, "version")));
 		}
 		var directory = Paths.directory(path);
-		if (directory != "" && directory != "." && !FileSystem.exists(directory))
-			FileSystem.createDirectory(directory);
-		File.saveContent(path, Json.stringify(raw, null, "\t") + "\n");
+		if (directory != "" && directory != "." && !HostFiles.exists(directory))
+			HostFiles.createDirectory(directory);
+		HostFiles.writeText(path, Json.stringify(raw, null, "\t") + "\n");
 	}
 
 	static function nativeMetadata(native:NativeManifest):Dynamic {

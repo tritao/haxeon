@@ -1,5 +1,6 @@
 package project;
 
+import platform.HostFiles;
 import compiler.NullSafetyRule;
 import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.core.Paths;
@@ -290,8 +291,8 @@ class CompilerInputs {
 			scopePrefix = sourceRootPackage(resolvedPackage, isRoot, entry);
 		for (root in resolvedPackage.sourceRoots) {
 			var fullPath = Paths.join([root, fullRelative]);
-			if (sys.FileSystem.exists(fullPath) && !sys.FileSystem.isDirectory(fullPath)) {
-				var declared = compiler.modules.ModulePath.declaredPackage(sys.io.File.getContent(fullPath));
+			if (HostFiles.exists(fullPath) && !HostFiles.isDirectory(fullPath)) {
+				var declared = compiler.modules.ModulePath.declaredPackage(HostFiles.readText(fullPath));
 				if (declared == "" || declared == expected)
 					return fullPath;
 			}
@@ -307,9 +308,9 @@ class CompilerInputs {
 					if (matchesPrefix) {
 						var strippedSegments = segments.slice(prefixNames.length),
 							strippedPath = Paths.join([root, strippedSegments.join("/") + ".hx"]);
-						if (sys.FileSystem.exists(strippedPath) && !sys.FileSystem.isDirectory(strippedPath)) {
+						if (HostFiles.exists(strippedPath) && !HostFiles.isDirectory(strippedPath)) {
 							var declared =
-								compiler.modules.ModulePath.declaredPackage(sys.io.File.getContent(strippedPath));
+								compiler.modules.ModulePath.declaredPackage(HostFiles.readText(strippedPath));
 							if ((declared == "" || declared == expected)
 								&& compiler.modules.ModulePath.inPackageRoot(strippedSegments.join("."), scopePrefix,
 								declared) == moduleName)
@@ -381,7 +382,7 @@ class CompilerInputs {
 					files.push(file);
 		}
 		for (source in files) {
-			var declared = compiler.modules.ModulePath.declaredPackage(sys.io.File.getContent(source));
+			var declared = compiler.modules.ModulePath.declaredPackage(HostFiles.readText(source));
 			if (declared == "") {
 				var module = Paths.withoutExtension(Paths.withoutDirectory(source));
 				if (entries.indexOf(module) < 0 && ~/^[A-Za-z_][A-Za-z0-9_]*$/.match(module))

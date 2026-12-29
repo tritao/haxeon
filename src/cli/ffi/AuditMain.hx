@@ -1,5 +1,8 @@
 package cli.ffi;
 
+import platform.HostFiles;
+import std.process.Environment;
+import std.time.Clock;
 import compiler.core.InternalError;
 import compiler.ffi.clang.CDeclarationFilter;
 import compiler.ffi.hxi.HxiAudit;
@@ -8,13 +11,11 @@ import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiParser;
 import compiler.ffi.hxi.HxiValidator;
 import haxe.Json;
-import sys.FileSystem;
-import sys.io.File;
 
 /** Cross-target C ABI auditor: `haxeon ffi audit`. */
 class AuditMain {
 	static function main():Void
-		Sys.exit(run(Sys.args()));
+		Environment.exit(run(Environment.arguments()));
 
 	public static function run(arguments:Array<String>):Int {
 		var targets:Array<String> = [],
@@ -79,7 +80,7 @@ class AuditMain {
 			"portable-abi64"
 		] : [profile];
 		for (path in dependencyPaths) {
-			var model = HxiParser.parse(path, File.getContent(path));
+			var model = HxiParser.parse(path, HostFiles.readText(path));
 			for (each in profiles)
 				HxiValidator.validateComposition(model.resolve(each),
 					[for (dependency in dependencyInterfaces) dependency.resolve(each)]);
@@ -93,21 +94,21 @@ class AuditMain {
 		var report = HxiAudit.audit(paths[0], targets, includes, profile, library, interfaceName, dependencies,
 			excludedHeaders, dependencyInterfaces, defines, filter);
 		if (format == "json")
-			Sys.println(Json.stringify(report, null, "  "));
+			println(Json.stringify(report, null, "  "));
 		else {
-			Sys.println('${report.identical ? "PASS" : "FAIL"}: ${report.header} across ${report.targets.join(", ")}');
+			println('${report.identical ? "PASS" : "FAIL"}: ${report.header} across ${report.targets.join(", ")}');
 			for (issue in report.issues)
-				Sys.println('  ${issue.target} [${issue.kind}]: ${issue.message}');
+				println('  ${issue.target} [${issue.kind}]: ${issue.message}');
 		}
 		if (!report.identical)
 			return 1;
 		if (output != null) {
-			var temporary = output + ".tmp." + Std.int(Sys.time() * 1000000);
-			File.saveContent(temporary,
+			var temporary = output + ".tmp." + Std.int(Clock.unixTime() * 1000000);
+			HostFiles.writeText(temporary,
 				HxiAudit.canonical(paths[0], targets[0], includes, library, interfaceName, sourceLabel, excludedHeaders,
 				dependencies, profile == null ? "portable-abi64" : profile, defines, inputsSha256, filter));
-			FileSystem.rename(temporary, output);
-			Sys.println('wrote canonical ABI -> $output');
+			HostFiles.rename(temporary, output);
+			println('wrote canonical ABI -> $output');
 		}
 		return 0;
 	}

@@ -1,5 +1,6 @@
 package editor.debug;
 
+import std.time.Clock;
 import editor.debug.AdapterLoop.LoopTimer;
 import std.bytes.Bytes;
 import std.process.Child;
@@ -63,7 +64,7 @@ class TargetProcess {
 		this.loop = loop;
 		this.child = child;
 		this.events = events;
-		timer = new LoopTimer(haxe.Timer.stamp(), POLL_SECONDS, () -> poll());
+		timer = new LoopTimer(Clock.unixTime(), POLL_SECONDS, () -> poll());
 		loop.schedule(timer);
 		read(child.stdout, false);
 		read(child.stderr, true);
@@ -76,7 +77,7 @@ class TargetProcess {
 		if (status == null && !traced) {
 			status = child.exitStatus();
 			if (status != null)
-				endedAt = haxe.Timer.stamp();
+				endedAt = Clock.unixTime();
 		}
 		return status != null;
 	}
@@ -131,7 +132,7 @@ class TargetProcess {
 	}
 
 	function poll():Void {
-		if (!exited || (open > 0 && haxe.Timer.stamp() - endedAt < DRAIN_SECONDS))
+		if (!exited || (open > 0 && Clock.unixTime() - endedAt < DRAIN_SECONDS))
 			return;
 		timer.cancel();
 		var ended = status;

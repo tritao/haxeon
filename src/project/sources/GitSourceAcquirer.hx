@@ -1,12 +1,12 @@
 package project.sources;
 
+import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
 import platform.ProcessRunner;
 import project.PackageId;
 import std.fs.Files;
-import sys.FileSystem;
 
 /**
  * Resolves a Git ref to a commit and checks it out into a source root. Offline, it neither resolves a ref nor clones: the
@@ -26,7 +26,7 @@ class GitSourceAcquirer implements SourceAcquirer {
 			case PackageSource.Git(url, rev):
 				var resolvedRevision = resolveRevision(url, rev),
 					destination = Paths.join([sourceRoot, "git", TextDigest.sha256(url + "\n" + resolvedRevision)]);
-				if (!FileSystem.exists(destination)) {
+				if (!HostFiles.exists(destination)) {
 					if (offline)
 						throw new InternalError('Git dependency "$packageId" at $resolvedRevision is not in the source cache; run "haxeon install"');
 					checkout(url, resolvedRevision, destination, packageId);
@@ -62,7 +62,7 @@ class GitSourceAcquirer implements SourceAcquirer {
 		// A short temporary sibling keeps paths under Windows' 260-character limit during clone before renaming to the 64-character
 		// hash; `-c core.longpaths=true` before `clone` enables long paths during `.git` initialization as well as in the new repo.
 		var temporary = Paths.join([parent, '.tmp-${Std.random(0x7FFFFFFF)}']);
-		if (FileSystem.exists(temporary))
+		if (HostFiles.exists(temporary))
 			throw new InternalError('Temporary Git checkout already exists: $temporary');
 		validateGitArg(url, "URL");
 		validateGitArg(revision, "revision");
@@ -83,7 +83,7 @@ class GitSourceAcquirer implements SourceAcquirer {
 		var checkoutStatus = ProcessRunner.run("git", ["checkout", "--detach", revision], temporary, new Map());
 		if (checkoutStatus != 0)
 			throw new InternalError('Could not check out Git dependency "$packageId" at $revision');
-		FileSystem.rename(temporary, destination);
+		HostFiles.rename(temporary, destination);
 	}
 
 	function validateCheckout(destination:String, revision:String, packageId:PackageId):Void {

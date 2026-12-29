@@ -1,5 +1,7 @@
 package build.provider;
 
+import platform.HostFiles;
+import std.process.Environment;
 import compiler.core.Paths;
 import build.AotCompiler;
 import build.AotCompiler.SourcesDigest;
@@ -21,7 +23,6 @@ import project.PackageManifest.ClosureParameters;
 import project.ResolvedProject;
 import project.Sdk;
 import project.ShaderInputs;
-import sys.io.File;
 
 /** One project-level request to the persistent Haxeon compiler service. */
 class CompilerProvider {
@@ -47,7 +48,7 @@ class CompilerProvider {
 		var home = context.compilerHome,
 			source = Sdk.source(home),
 			stdlib = Sdk.stdlib(home),
-			compilerSource = Sys.getEnv("HAXEON_COMPILER_SOURCE"),
+			compilerSource = Environment.variable("HAXEON_COMPILER_SOURCE"),
 			compilerSourcePath = (compilerSource == null
 				|| compilerSource == "") ? AotCompiler.sources(home) : compilerSource,
 			// Which compiler runs, taken once for this build: the compile action's identity and the client's choice of program.
@@ -95,8 +96,8 @@ class CompilerProvider {
 		var webRunner = context.webRunner;
 		if (context.environment.target.isWasm() && webRunner != null) {
 			var exports = Paths.join([webRunner, "exports.txt"]);
-			if (sys.FileSystem.exists(exports)) {
-				for (line in File.getContent(exports).split("\n")) {
+			if (HostFiles.exists(exports)) {
+				for (line in HostFiles.readText(exports).split("\n")) {
 					var name = line.trim();
 					if (name != "")
 						arguments.push("--export=" + name);
@@ -270,7 +271,7 @@ class CompilerProvider {
 		if (context.live && !context.selfHosted && session != null)
 			session.liveWarmup = function():Int {
 				Files.createDirectory(Paths.directory(sourceManifest)).unwrap();
-				File.saveContent(sourceManifest, sourcePaths.join("\n") + "\n");
+				HostFiles.writeText(sourceManifest, sourcePaths.join("\n") + "\n");
 				// Only a resident worker can keep what it compiles; with none there is nothing to warm.
 				return CompilerClient.run(command, compilerDigest, reported, context.environment.buildRoot,
 					project.root,
@@ -282,7 +283,7 @@ class CompilerProvider {
 			if (context.live && running != null)
 				running.liveCompiled = true;
 			Files.createDirectory(Paths.directory(sourceManifest)).unwrap();
-			File.saveContent(sourceManifest, sourcePaths.join("\n") + "\n");
+			HostFiles.writeText(sourceManifest, sourcePaths.join("\n") + "\n");
 			var api = context.api, collect = api == null ? null : api.collect;
 			if (collect != null) {
 				collect(command, compilerDigest, reported);
@@ -360,7 +361,7 @@ class CompilerProvider {
 		var home = context.compilerHome,
 			source = Sdk.source(home),
 			stdlib = Sdk.stdlib(home),
-			compilerSource = Sys.getEnv("HAXEON_COMPILER_SOURCE"),
+			compilerSource = Environment.variable("HAXEON_COMPILER_SOURCE"),
 			compilerSourcePath = (compilerSource == null
 				|| compilerSource == "") ? AotCompiler.sources(home) : compilerSource,
 			compilerDigest = new SourcesDigest(home, compilerSourcePath,
@@ -492,12 +493,12 @@ class CompilerProvider {
 		var reported = arguments.concat(context.reportStyle.arguments());
 		var invoke = function():Int {
 			Files.createDirectory(Paths.directory(sourceManifest)).unwrap();
-			File.saveContent(sourceManifest, sourcePaths.join("\n") + "\n");
+			HostFiles.writeText(sourceManifest, sourcePaths.join("\n") + "\n");
 			var status = CompilerClient.compile(command, compilerDigest, reported, context.environment.buildRoot,
 				resolvedPackage.root, stampPath, target, context.session, context.compilerProfilePort);
-			if (status == 0 && !sys.FileSystem.exists(stampPath)) {
+			if (status == 0 && !HostFiles.exists(stampPath)) {
 				Files.createDirectory(Paths.directory(stampPath)).unwrap();
-				File.saveContent(stampPath, resolvedPackage.name + "\n");
+				HostFiles.writeText(stampPath, resolvedPackage.name + "\n");
 			}
 			return status;
 		};

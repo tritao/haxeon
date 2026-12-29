@@ -1,5 +1,10 @@
 package cli;
 
+import platform.Console;
+import platform.HostSystem;
+import platform.HostFiles;
+import std.process.Environment;
+import std.time.Clock;
 import build.AotCompiler;
 import build.BuildScope;
 import build.BuildSession;
@@ -36,8 +41,6 @@ import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.ResolvedProject;
 import project.Sdk;
-import sys.FileSystem;
-import sys.io.File;
 
 /** Build, run, test, script, Haxe-CLI and profiling commands and helpers. */
 class CliBuildCommands {
@@ -61,9 +64,9 @@ class CliBuildCommands {
 		scriptRun = true;
 		var program = ScriptRun.program(script);
 		// The program finds its own file through std.script.Script.path().
-		Sys.putEnv("HAXEON_SCRIPT", Paths.normalize(FileSystem.fullPath(script)));
+		Sys.putEnv("HAXEON_SCRIPT", Paths.normalize(HostFiles.fullPath(script)));
 		// Each line out as it is printed, as a shell script's, also into a pipe or a CI log (unless the caller chose).
-		if (Sys.getEnv("HL_STDOUT_FLUSH") == null)
+		if (Environment.variable("HL_STDOUT_FLUSH") == null)
 			Sys.putEnv("HL_STDOUT_FLUSH", "1");
 		return buildWith(CliBuildOptions.programOptions("development", Verbosity.Minimal, false, true, arguments,
 			compatHaxe ? true : null), Run, program);
@@ -76,7 +79,7 @@ class CliBuildCommands {
 		var lines = BuildOutput.release();
 		if (failed)
 			for (line in lines)
-				Sys.stderr().writeString(line + "\n");
+				Console.writeError(line + "\n");
 	}
 
 	/**
@@ -90,7 +93,7 @@ class CliBuildCommands {
 			BuildOutput.line(paint(color, ANSI_CYAN, check ? "Checking" : "Building") + " " + project.rootPackage.name
 				+ " " + paint(color, ANSI_DIM, check ? '($target)\u2026' : '($target, $mode)\u2026'));
 		}
-		return Sys.time();
+		return Clock.unixTime();
 	}
 
 	/**
@@ -102,7 +105,7 @@ class CliBuildCommands {
 		if (options.plan || options.quiet || !options.verbosity.atLeast(Verbosity.Minimal))
 			return;
 		var color = options.style.color,
-			tenths = Math.round((Sys.time() - started) * 10),
+			tenths = Math.round((Clock.unixTime() - started) * 10),
 			seconds = paint(color, ANSI_DIM, ' (${Std.int(tenths / 10)}.${tenths % 10} s)');
 		if (status != 0)
 			BuildOutput.error(paint(color, ANSI_BOLD_RED, "\u2718") + " "
@@ -154,7 +157,7 @@ class CliBuildCommands {
 			projectConfigPath = program != null ? program.manifestPath() : Cli.projectManifest(options.projectPath);
 		if (command == Test && program == null)
 			projectConfigPath = testProject(projectConfigPath);
-		if (program == null && !FileSystem.exists(projectConfigPath))
+		if (program == null && !HostFiles.exists(projectConfigPath))
 			throw new UsageError('Project file not found: $projectConfigPath (run "haxeon create . --template console" to create one)');
 		var requestedTarget:Null<Target> = options.target == null ? null : CliBuildOptions.parseTarget(options.target),
 			requireNativeInputs = command != Check && command != Doc && !options.compilerOnly;
@@ -174,9 +177,9 @@ class CliBuildCommands {
 			}
 			return resolved;
 		}
-		var resolveStarted = Sys.time() * 1000.0,
+		var resolveStarted = Clock.unixTime() * 1000.0,
 			project = resolveCommandProject(),
-			resolutionMs = Sys.time() * 1000.0 - resolveStarted,
+			resolutionMs = Clock.unixTime() * 1000.0 - resolveStarted,
 			target = options.target == null ? project.manifest.target : options.target,
 			targetInfo = requestedTarget == null ? Target.parse(target) : requestedTarget;
 		if (!options.plan && program == null)
@@ -248,7 +251,7 @@ class CliBuildCommands {
 		ProfileCapture.minCallMicros = options.profileControls.minCallMicros != null
 			? options.profileControls.minCallMicros : project.manifest.instrument.minCallMicros;
 		if (options.profile && options.profileControls.start == "manual")
-			Sys.println("haxeon: recording starts paused; the program starts it with std.profile.ProfileRecording.start() or toggle()");
+			println("haxeon: recording starts paused; the program starts it with std.profile.ProfileRecording.start() or toggle()");
 		// The runtime installs the boundary hooks this asks for; the launched app inherits it.
 		if (instrument)
 			Sys.putEnv("HL_PROF_BOUNDARY", ProfileCapture.boundaryConfiguration(project.manifest.instrument));
@@ -297,8 +300,8 @@ class CliBuildCommands {
 				ToolchainCheck.requireAheadOfTime();
 			// A stamp left by an earlier compiler would pin the live host to that revision if this compiler (a bootstrap
 			// one, say) writes none; without a stamp the host reads the description every tick.
-			if (live && FileSystem.exists(output + ".live.stamp"))
-				FileSystem.deleteFile(output + ".live.stamp");
+			if (live && HostFiles.exists(output + ".live.stamp"))
+				HostFiles.deleteFile(output + ".live.stamp");
 			// A watching process keeps file hashes and its compiler worker choice between builds, starting with this one so the first
 			// edit is already warm.
 			var session = options.watch ? new BuildSession() : null;
@@ -370,7 +373,7 @@ class CliBuildCommands {
 			var publishTo = program == null ? null : program.publishTo;
 			if (buildStatus == 0 && publishTo != null && !options.plan) {
 				Files.createDirectory(Paths.directory(publishTo)).unwrap();
-				File.copy(output, publishTo);
+				HostFiles.copy(output, publishTo);
 			}
 			reportBuilt(options, executable != null ? executable : publishTo == null ? output : publishTo, buildStatus,
 				started);
@@ -385,7 +388,7 @@ class CliBuildCommands {
 			var runner = app == null ? executable : AppRunner.executable(project, AppRunner.hostPlatform());
 			var hashlink = runner != null
 				? runner : Paths.join([HashLinkPath.directory(home), "hl" + Cli.executableSuffix()]);
-			if (!FileSystem.exists(hashlink))
+			if (!HostFiles.exists(hashlink))
 				throw new InternalError(runner != null ? 'Executable is missing: $runner'
 					: 'HashLink is missing: $hashlink (run scripts/build-native.sh)');
 			var nativeDirectories = [
@@ -423,13 +426,13 @@ class CliBuildCommands {
 				// Where the program finds its shared libraries, in the order the loader searches them: the library path,
 				// and an app's own directory, which Windows searches first and other systems after the path (its rpath).
 				var pathDirectories = HashLinkPath.libraryPath(home).concat(nativeDirectories);
-				var libraryDirectories = runner == null ? pathDirectories : Sys.systemName() == "Windows"
+				var libraryDirectories = runner == null ? pathDirectories : HostSystem.isWindows()
 					? [Paths.directory(runner)].concat(pathDirectories)
 					: pathDirectories.concat([Paths.directory(runner)]);
 				var planEnvironment:Dynamic = {};
 				for (key => value in environment)
 					Reflect.setField(planEnvironment, key, value);
-				File.saveContent(Cli.resolvePath(launchPlan, Cli.invokedFrom), Json.stringify({
+				HostFiles.writeText(Cli.resolvePath(launchPlan, Cli.invokedFrom), Json.stringify({
 					command: hashlink,
 					arguments: arguments,
 					cwd: cwd,
@@ -491,7 +494,7 @@ class CliBuildCommands {
 					(change:WatchChange) -> {
 						var savedBuildPath = buildPath,
 							savedRunPath = runPath,
-							windows = Sys.systemName() == "Windows" && savedBuildPath != null && savedRunPath != null;
+							windows = HostSystem.isWindows() && savedBuildPath != null && savedRunPath != null;
 						if (windows && savedBuildPath != null)
 							Sys.putEnv("PATH", savedBuildPath);
 						try {
@@ -527,7 +530,7 @@ class CliBuildCommands {
 						} catch (error:Exception) {
 							if (windows && savedRunPath != null)
 								Sys.putEnv("PATH", savedRunPath);
-							Sys.stderr().writeString("haxeon: " + Std.string(error) + "\n");
+							Console.writeError("haxeon: " + Std.string(error) + "\n");
 							// The watch loop reports the failure from what the build printed.
 							OutputCapture.record("haxeon: " + Std.string(error) + "\n");
 							return null;
@@ -698,7 +701,7 @@ class CliBuildCommands {
 			var detail = missing.length == 0
 				? 'edits patch the running app ($entry has the live entry points; --restart relaunches it instead)'
 				: 'edits relaunch the app ($entry does not declare ${missing.join(", ")} for live patching)';
-			Sys.println(options.style.color ? paint(true, ANSI_DIM_CYAN, "haxeon:") + " " + paint(true, ANSI_DIM,
+			println(options.style.color ? paint(true, ANSI_DIM_CYAN, "haxeon:") + " " + paint(true, ANSI_DIM,
 				detail)
 				: 'haxeon: $detail');
 		}
@@ -714,12 +717,12 @@ class CliBuildCommands {
 	 */
 	static function testProject(manifestPath:String):String {
 		var testsDirectory = Paths.join([Paths.directory(manifestPath), "tests"]),
-			tests = FileSystem.isDirectory(testsDirectory) ? PackageManifest.find(testsDirectory) : null;
+			tests = HostFiles.isDirectory(testsDirectory) ? PackageManifest.find(testsDirectory) : null;
 		if (tests != null)
 			return tests;
 		if (Paths.withoutDirectory(Paths.directory(manifestPath)) == "tests")
 			return manifestPath;
-		if (!FileSystem.exists(manifestPath))
+		if (!HostFiles.exists(manifestPath))
 			throw new UsageError('Project file not found: $manifestPath (run "haxeon create . --template console" to create one)');
 		throw new InternalError('No tests for $manifestPath: a project keeps them in a project of their own, ${Paths.join([testsDirectory, PackageManifest.TOML_NAME])}');
 	}
@@ -780,7 +783,7 @@ class CliBuildCommands {
 	static function haxeCompilation(compilation:HaxeCompilation):Int {
 		var main = compilation.main;
 		if (main == null && compilation.modules.length == 0) {
-			Sys.println(CliHelp.command("FILE.hxml"));
+			println(CliHelp.command("FILE.hxml"));
 			return 0;
 		}
 		if (main == null)
@@ -790,7 +793,7 @@ class CliBuildCommands {
 			var file = HaxeArguments.moduleFile(compilation, module);
 			if (file == null) {
 				// Haxe's own words, and its status for a compilation that fails.
-				Sys.stderr().writeString('Type not found : $module\n');
+				Console.writeError('Type not found : $module\n');
 				return 1;
 			}
 			sources.push(file);
@@ -818,12 +821,12 @@ class CliBuildCommands {
 		if (status != 0)
 			return status;
 		for (command in compilation.commands) {
-			var windows = Sys.systemName() == "Windows",
+			var windows = HostSystem.isWindows(),
 				result = ProcessRunner.run(windows ? "cmd" : "sh", [windows ? "/c" : "-c", command],
 					compilation.directory,
 					new Map());
 			if (result != 0) {
-				Sys.stderr().writeString('haxeon: command failed with status $result: $command\n');
+				Console.writeError('haxeon: command failed with status $result: $command\n');
 				return 1;
 			}
 		}
@@ -857,7 +860,7 @@ class CliBuildCommands {
 	/** hlprof-live, which records and exports profiler captures. */
 	static function profilerTool(home:String):String {
 		var profiler = Paths.join([HashLinkPath.directory(home), "hlprof-live" + Cli.executableSuffix()]);
-		if (!FileSystem.exists(profiler))
+		if (!HostFiles.exists(profiler))
 			throw new InternalError('hlprof-live is missing: $profiler (rebuild the native runtime)');
 		return profiler;
 	}
@@ -866,7 +869,7 @@ class CliBuildCommands {
 			capture:String, processName:String, sources:Array<String>, gcConcurrentMark:Bool = false):Int {
 		var runtime = Paths.join([HashLinkPath.directory(home), "hl" + Cli.executableSuffix()]),
 			profiler = profilerTool(home);
-		if (!FileSystem.exists(runtime))
+		if (!HostFiles.exists(runtime))
 			throw new InternalError('HashLink is missing: $runtime (run scripts/build-native.sh)');
 		var profile = new ProfileCapture(profiler, capture, processName, sources),
 			done = new sys.thread.Lock(),
@@ -878,7 +881,7 @@ class CliBuildCommands {
 		if (gcConcurrentMark)
 			vmArguments = vmArguments.concat(["--gc-concurrent-mark"]);
 		var app = new sys.io.Process(runtime, vmArguments.concat([output]).concat(runtimeArguments));
-		Sys.println('Profiling $output -> $capture (diagnostics port ${profile.port})');
+		println('Profiling $output -> $capture (diagnostics port ${profile.port})');
 		var profilerProcess:sys.io.Process;
 		try {
 			profilerProcess = new sys.io.Process(profiler, profile.recorderArguments());
@@ -904,14 +907,14 @@ class CliBuildCommands {
 			done.wait();
 		profilerProcess.close();
 		app.close();
-		Sys.stdout().flush();
-		Sys.stderr().flush();
+		Console.flush();
+		Console.flushError();
 		if (profilerStatus != 0)
 			throw new InternalError('Profiler capture did not finalize cleanly (status $profilerStatus)');
 		var trace = profile.complete();
-		Sys.println('Capture: $capture');
+		println('Capture: $capture');
 		if (trace != null)
-			Sys.println('Perfetto trace: $trace (open it at https://ui.perfetto.dev)');
+			println('Perfetto trace: $trace (open it at https://ui.perfetto.dev)');
 		ProcessRunner.run(profiler, ["report", "--top", "40", capture], projectDirectory, new Map());
 		return runtimeStatus == 0 && trace == null ? 1 : runtimeStatus;
 	}
@@ -919,31 +922,31 @@ class CliBuildCommands {
 	/** Identifies the lockfile's current state without reading it. */
 	static function lockfileStamp(manifestPath:String):String {
 		var path = Cli.lockfilePath(manifestPath);
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return "absent";
-		var stat = FileSystem.stat(path);
-		return '${stat.mtime.getTime()}:${stat.size}';
+		var stat = HostFiles.status(path);
+		return '${stat.modifiedMilliseconds}:${stat.size}';
 	}
 
 	static function runtimeLibraryPath(home:String, extraDirectories:Array<String>):{name:String, value:String} {
 		var directories = HashLinkPath.libraryPath(home).concat(extraDirectories);
-		var variable = switch Sys.systemName() {
+		var variable = switch HostSystem.systemName() {
 			case "Windows": "PATH";
 			case "Mac": "DYLD_LIBRARY_PATH";
 			case _: "LD_LIBRARY_PATH";
 		};
-		var existing = Sys.getEnv(variable);
+		var existing = Environment.variable(variable);
 		if (existing != null && !existing.isEmpty())
 			directories.push(existing);
-		return {name: variable, value: directories.join(Sys.systemName() == "Windows" ? ";" : ":")};
+		return {name: variable, value: directories.join(HostSystem.isWindows() ? ";" : ":")};
 	}
 
 	/**
-		A variable's value that stays valid after the variable is set again. On HashLink for Windows, Sys.getEnv returns a
+		A variable's value that stays valid after the variable is set again. On HashLink for Windows, Environment.variable returns a
 		String over the C runtime's own copy of the value, which Sys.putEnv frees.
 	 **/
 	static function environmentCopy(name:String):Null<String> {
-		var value = Sys.getEnv(name);
+		var value = Environment.variable(name);
 		return value == null ? null : std.bytes.Bytes.ofString(value).toString();
 	}
 }

@@ -1,10 +1,11 @@
 package build.native;
 
+import platform.HostSystem;
+import platform.HostFiles;
+import std.process.Environment;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import project.Sdk;
-import sys.FileSystem;
-import sys.io.File;
 
 /** Paths to CMake-compatible wrapper scripts around the pinned `zig` binary. */
 typedef ZigWrappers = {
@@ -25,7 +26,7 @@ class ZigToolchain {
 
 	/** Directory where `haxeon setup zig` installs Zig (`HAXEON_ZIG_HOME`, else `<source|sdk>/.tools/zig`). */
 	public static function root(sdk:String):String {
-		var env = Sys.getEnv("HAXEON_ZIG_HOME");
+		var env = Environment.variable("HAXEON_ZIG_HOME");
 		if (env != null && env != "")
 			return Paths.normalize(env);
 		var source = Sdk.source(sdk);
@@ -39,11 +40,11 @@ class ZigToolchain {
 
 	/** Whether the pinned Zig binary is installed on disk. */
 	public static function isInstalled(sdk:String):Bool
-		return FileSystem.exists(executable(sdk));
+		return HostFiles.exists(executable(sdk));
 
 	/** Whether the user selected the Zig toolchain via `HAXEON_TOOLCHAIN=zig`. */
 	public static function isRequestedByEnv():Bool {
-		var value = Sys.getEnv("HAXEON_TOOLCHAIN");
+		var value = Environment.variable("HAXEON_TOOLCHAIN");
 		return value != null && value.toLowerCase() == "zig";
 	}
 
@@ -54,11 +55,11 @@ class ZigToolchain {
 	 */
 	public static function ensureWrappers(sdk:String):Null<ZigWrappers> {
 		var zig = executable(sdk);
-		if (!FileSystem.exists(zig))
+		if (!HostFiles.exists(zig))
 			return null;
 		var binDir = Paths.join([root(sdk), "bin"]);
-		if (!FileSystem.exists(binDir))
-			FileSystem.createDirectory(binDir);
+		if (!HostFiles.exists(binDir))
+			HostFiles.createDirectory(binDir);
 		function wrapper(tool:String, content:String):String {
 			var path = Paths.join([binDir, 'zig-$tool' + (isWindows() ? ".cmd" : "")]);
 			writeWrapper(path, content);
@@ -119,17 +120,17 @@ class ZigToolchain {
 		return path.replace("/", "\\");
 
 	static function writeWrapper(path:String, content:String):Void {
-		if (FileSystem.exists(path)) {
+		if (HostFiles.exists(path)) {
 			try {
-				if (File.getContent(path) == content)
+				if (HostFiles.readText(path) == content)
 					return;
 			} catch (_:Exception) {}
 		}
-		File.saveContent(path, content);
+		HostFiles.writeText(path, content);
 		if (!isWindows())
 			Sys.command("chmod", ["+x", path]);
 	}
 
 	static inline function isWindows():Bool
-		return Sys.systemName() == "Windows";
+		return HostSystem.isWindows();
 }

@@ -1,11 +1,11 @@
 package build.native;
 
+import platform.HostSystem;
+import platform.HostFiles;
 import compiler.core.Paths;
 import platform.Target;
 import platform.Target.TargetOs;
 import project.Sdk;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * How Haxeon runs CMake on a tree, whichever command builds it: the generator, the compilers, ccache with the environment it
@@ -85,7 +85,7 @@ class CMakeInvocation {
 	 * and other compilers built with there are not measured.
 	 */
 	public static function compilerLauncher(home:String, msvc:Bool):Null<String>
-		return Sys.systemName() != "Windows" || msvc ? NativeCompilerCache.executable(home) : null;
+		return !HostSystem.isWindows() || msvc ? NativeCompilerCache.executable(home) : null;
 
 	/** MSVC, as the Visual Studio generator would use, even when CC or CXX names another compiler; or Zig when it is asked for. */
 	static function compilerArguments(home:String, msvc:Bool, withCxx:Bool):Array<String> {
@@ -108,7 +108,7 @@ class CMakeInvocation {
 		var configured = cacheEntry(buildDirectory, "CMAKE_C_COMPILER");
 		if (configured != null
 			&& isZig(configured) != toolchain.any(argument -> isZig(argument)))
-			FileSystem.deleteFile(cacheFile(buildDirectory));
+			HostFiles.deleteFile(cacheFile(buildDirectory));
 	}
 
 	static function isZig(compiler:String):Bool
@@ -117,9 +117,9 @@ class CMakeInvocation {
 	/** The value of `name` in the CMake cache of `buildDirectory`, or null without the entry or the cache. */
 	public static function cacheEntry(buildDirectory:String, name:String):Null<String> {
 		var cache = cacheFile(buildDirectory);
-		if (!FileSystem.exists(cache))
+		if (!HostFiles.exists(cache))
 			return null;
-		for (line in File.getContent(cache).split("\n"))
+		for (line in HostFiles.readText(cache).split("\n"))
 			if (line.startsWith(name + ":"))
 				{
 				var setting = line.splitOnce("=");

@@ -1,10 +1,9 @@
 package cli;
 
+import platform.HostFiles;
 import build.execution.ContentDigestCache;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * What a launch plan runs, as one digest (`haxeon run --launch-plan`, its `identity`): the program's module, the executable that
@@ -21,14 +20,14 @@ class LaunchIdentity {
 			lines.push("module " + moduleIdentity(module, digests));
 		var seen:Map<String, Bool> = [];
 		for (directory in libraryDirectories) {
-			if (seen.exists(directory) || !FileSystem.exists(directory) || !FileSystem.isDirectory(directory))
+			if (seen.exists(directory) || !HostFiles.exists(directory) || !HostFiles.isDirectory(directory))
 				continue;
 			seen.set(directory, true);
-			var names = [for (name in FileSystem.readDirectory(directory)) if (isSharedLibrary(name)) name];
+			var names = [for (name in HostFiles.readDirectory(directory)) if (isSharedLibrary(name)) name];
 			names.sort(Reflect.compare);
 			for (name in names) {
 				var path = Paths.join([directory, name]);
-				if (!FileSystem.isDirectory(path))
+				if (!HostFiles.isDirectory(path))
 					lines.push('library $path ${digests.file(path)}');
 			}
 		}
@@ -39,7 +38,7 @@ class LaunchIdentity {
 	/** A module's build id when the build wrote one beside it (the digest of the whole module), else the digest of its bytes. */
 	static function moduleIdentity(module:String, digests:ContentDigestCache):String {
 		var buildId = module + ".build-id";
-		return FileSystem.exists(buildId) ? File.getContent(buildId).trim() : digests.file(module);
+		return HostFiles.exists(buildId) ? HostFiles.readText(buildId).trim() : digests.file(module);
 	}
 
 	/** A shared library's file name, as the native publish step copies them: `.so` (versioned too), `.dylib`, `.dll`, `.hdll`. */

@@ -1,5 +1,6 @@
 package build.execution;
 
+import std.time.Clock;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import std.fs.Files;
@@ -13,7 +14,7 @@ class ProcessLock {
 	 */
 	public static function acquire(path:String, work:String, waitSeconds:Float = 120):() -> Void {
 		Files.createDirectory(Paths.directory(path)).unwrap();
-		var file = std.fs.Path.of(path), deadline = Sys.time() + waitSeconds;
+		var file = std.fs.Path.of(path), deadline = Clock.unixTime() + waitSeconds;
 		while (true) {
 			switch std.fs.FileLock.tryAcquire(file) {
 				case Ok(null):
@@ -25,9 +26,9 @@ class ProcessLock {
 				case Err(error):
 					throw new InternalError('Could not lock $path: ${error.describe()}');
 			}
-			if (Sys.time() >= deadline)
+			if (Clock.unixTime() >= deadline)
 				throw new InternalError('Timed out waiting for $work');
-			Sys.sleep(0.05);
+			Clock.sleep(0.05);
 		}
 	}
 }

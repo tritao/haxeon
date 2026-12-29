@@ -1,11 +1,12 @@
 package build;
 
+import platform.HostFiles;
+import std.fs.Files;
 import compiler.core.Paths;
 import platform.Target;
 import platform.TargetLayout;
 import platform.ToolchainInfo;
 import project.ResolvedProject;
-import sys.FileSystem;
 
 enum abstract BuildProfile(String) from String to String {
 	var Debug = "debug";
@@ -30,7 +31,7 @@ class BuildEnvironment {
 	public function new(projectRoot:String, buildRoot:String, profile:BuildProfile = BuildProfile.Debug, ?target:Target,
 			?toolchain:ToolchainInfo,
 			?instrument:project.PackageManifest.InstrumentManifest, ?generatorDirectory:String) {
-		var canonicalRoot = FileSystem.fullPath(projectRoot);
+		var canonicalRoot = HostFiles.fullPath(projectRoot);
 		this.projectRoot = Paths.normalize(canonicalRoot);
 		this.buildRoot = Paths.normalize(Paths.isAbsolute(buildRoot)
 			? buildRoot : Paths.join([canonicalRoot, buildRoot]));
@@ -55,7 +56,7 @@ class BuildEnvironment {
 
 	public static function fromCurrentDirectory(buildDirectory:String = "out",
 			profile:BuildProfile = BuildProfile.Debug):BuildEnvironment {
-		var root = FileSystem.fullPath(Sys.getCwd());
+		var root = HostFiles.fullPath(Files.workingDirectory().toString());
 		var directory = buildDirectory == null ? "out" : buildDirectory;
 		return new BuildEnvironment(root, Paths.join([root, directory]), profile);
 	}

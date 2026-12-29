@@ -1,5 +1,6 @@
 package cli.live;
 
+import std.time.Clock;
 import std.text.StringBuilder;
 
 /**
@@ -33,7 +34,7 @@ class WatchEventLines {
 			sys.thread.Thread.create(function() {
 				std.thread.Thread.nameCurrent("haxeon.watch.events");
 				while (!flush(false))
-					Sys.sleep(FLUSH_SECONDS);
+					Clock.sleep(FLUSH_SECONDS);
 			});
 	}
 

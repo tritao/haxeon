@@ -1,5 +1,11 @@
 package cli.dev;
 
+import platform.Console;
+import platform.HostSystem;
+import platform.HostFiles;
+import std.process.Environment;
+import std.time.Clock;
+import sys.io.File;
 import cli.dev.SuiteManifest.Suite;
 import cli.dev.SuiteManifest.SuiteFilter;
 import compiler.core.Paths;
@@ -9,8 +15,6 @@ import std.bytes.Bytes;
 import std.fs.FileTree;
 import std.fs.Files;
 import std.process.ShellQuote;
-import sys.FileSystem;
-import sys.io.File;
 import sys.io.FileOutput;
 import sys.io.Process;
 import sys.thread.Lock;
@@ -56,7 +60,7 @@ class SuiteRunner {
 	final summaryMutex = new Mutex();
 	final consoleMutex = new Mutex();
 	final launchMutex = new Mutex();
-	final started = Sys.time();
+	final started = Clock.unixTime();
 	final bash = bashPath();
 	var failed = false;
 	var haveWasmtime:Null<Bool> = null;
@@ -75,9 +79,9 @@ class SuiteRunner {
 			commit = git(home, ["rev-parse", "--short=8", "HEAD"]),
 			state = "clean";
 		if (git(home, ["status", "--porcelain", "--untracked-files=no"]).trim() != "") {
-			if (options.gate && Sys.getEnv("GATE_ALLOW_DIRTY") != "1") {
-				Sys.stderr().writeString("gate: the tracked tree has changes; commit them or set GATE_ALLOW_DIRTY=1\n");
-				Sys.stderr().writeString(git(home, ["status", "--short", "--untracked-files=no"]));
+			if (options.gate && Environment.variable("GATE_ALLOW_DIRTY") != "1") {
+				Console.writeError("gate: the tracked tree has changes; commit them or set GATE_ALLOW_DIRTY=1\n");
+				Console.writeError(git(home, ["status", "--short", "--untracked-files=no"]));
 				return 2;
 			}
 			state = "dirty";
@@ -101,7 +105,7 @@ class SuiteRunner {
 				? ' pool=${suite.pool}' : "";
 			var shards = suite.shards.length > 0 ? " shard=" + suite.shards.join(",") : "",
 				requires = suite.requires.length > 0 ? " requires=" + suite.requires.join(",") : "";
-			Sys.println('${suite.name}$placement$shards$requires');
+			println('${suite.name}$placement$shards$requires');
 		}
 		return 0;
 	}
@@ -154,7 +158,7 @@ class SuiteRunner {
 		var nativeLog = Paths.join([directory, "build-native.log"]);
 		console('${prefix()}building the native runtime and the prebuilt tools');
 		if (runScript('cd ${ShellQuote.posix(home)} || exit 2\nscripts/build-native.sh', nativeLog, false) != 0) {
-			console(File.getContent(nativeLog));
+			console(HostFiles.readText(nativeLog));
 			return false;
 		}
 		var artifacts = new ToolArtifacts(home),
@@ -170,8 +174,8 @@ class SuiteRunner {
 			done = new Lock(),
 			mutex = new Mutex();
 		for (pin in pins) {
-			var existing = Sys.getEnv(pin.variable);
-			if (existing != null && existing != "" && FileSystem.exists(existing)) {
+			var existing = Environment.variable(pin.variable);
+			if (existing != null && existing != "" && HostFiles.exists(existing)) {
 				mutex.acquire();
 				resolved.set(pin.variable, existing);
 				mutex.release();
@@ -268,7 +272,7 @@ class SuiteRunner {
 		var log = Paths.join([directory, suite.name + ".log"]),
 			skip = skipReason(suite);
 		if (skip != null) {
-			File.saveContent(log, 'SKIP: ${suite.name}: $skip\n');
+			HostFiles.writeText(log, 'SKIP: ${suite.name}: $skip\n');
 			if (stream)
 				console('SKIP: ${suite.name}: $skip');
 			record('${suite.name}: skipped ($skip)');
@@ -283,9 +287,9 @@ class SuiteRunner {
 		if (options.gate && suite.lane == null && suite.pool == null)
 			console('${prefix()}${suite.name}');
 		Files.createDirectory(suiteOutput(suite)).unwrap();
-		var began = Sys.time(),
+		var began = Clock.unixTime(),
 			status = runScript(script(suite), log, stream),
-			seconds = Std.int(Sys.time() - began),
+			seconds = Std.int(Clock.unixTime() - began),
 			timing = 'TIMING: ${suite.name}: ${seconds}s (exit $status)';
 		appendLine(log, timing);
 		if (stream)
@@ -338,13 +342,13 @@ class SuiteRunner {
 	function runScript(command:String, log:String, stream:Bool):Int {
 		var bashExecutable = bash;
 		if (bashExecutable == null) {
-			File.saveContent(log, "No bash: on Windows the suites need Git Bash's bash.exe on the PATH\n");
+			HostFiles.writeText(log, "No bash: on Windows the suites need Git Bash's bash.exe on the PATH\n");
 			return 127;
 		}
 		launchMutex.acquire();
 		var process = try new Process(bashExecutable, ["-c", 'exec 2>&1\n$command']) catch (error:Exception) {
 			launchMutex.release();
-			File.saveContent(log, 'Could not start bash: $error\n');
+			HostFiles.writeText(log, 'Could not start bash: $error\n');
 			return 127;
 		};
 		launchMutex.release();
@@ -362,7 +366,7 @@ class SuiteRunner {
 					consoleMutex.acquire();
 					try {
 						Sys.stdout().writeBytes(buffer, 0, count);
-						Sys.stdout().flush();
+						Console.flush();
 					} catch (error:Exception) {
 						consoleMutex.release();
 						throw error;
@@ -384,7 +388,7 @@ class SuiteRunner {
 
 	function skipReason(suite:Suite):Null<String> {
 		for (variable in suite.unlessEnv)
-			if (Sys.getEnv(variable) == "1")
+			if (Environment.variable(variable) == "1")
 				return '$variable=1';
 		for (tool in suite.requires)
 			if (tool == "wasmtime" && !wasmtimeAvailable())
@@ -400,11 +404,11 @@ class SuiteRunner {
 
 	/** Wasmtime: WASMTIME, else the pinned copy under .tools, else the one on PATH; null when there is none. */
 	function wasmtimePath():Null<String> {
-		var configured = Sys.getEnv("WASMTIME");
+		var configured = Environment.variable("WASMTIME");
 		if (configured != null && configured != "")
 			return configured;
 		var pinned = Paths.join([home, ".tools", "wasmtime-47.0.0", "wasmtime"]);
-		if (FileSystem.exists(pinned))
+		if (HostFiles.exists(pinned))
 			return pinned;
 		return onPath("wasmtime") ? "wasmtime" : null;
 	}
@@ -412,15 +416,15 @@ class SuiteRunner {
 	function printLog(result:SuiteResult):Void {
 		if (options.gate)
 			return;
-		console(File.getContent(result.log).trimEnd());
+		console(HostFiles.readText(result.log).trimEnd());
 	}
 
 	function finish():Int {
-		record('elapsed: ${Std.int(Sys.time() - started)} s load at end: ${load()}');
+		record('elapsed: ${Std.int(Clock.unixTime() - started)} s load at end: ${load()}');
 		var status = failed ? 1 : 0;
 		record('exit: $status');
 		summary.close();
-		var text = File.getContent(Paths.join([directory, "summary.txt"]));
+		var text = HostFiles.readText(Paths.join([directory, "summary.txt"]));
 		console(options.gate ? text.trimEnd() : 'summary: ${Paths.join([directory, "summary.txt"])}');
 		return status;
 	}
@@ -428,7 +432,7 @@ class SuiteRunner {
 	/** Counts the program cases a driver log shows passing, by build kind. */
 	static function coverage(log:String):String {
 		var live = 0, plain = 0, warm = 0, liveWarm = 0;
-		for (line in File.getContent(log).split("\n")) {
+		for (line in HostFiles.readText(log).split("\n")) {
 			if (!line.startsWith("PASS: ") || !line.contains(" source compiled and executed"))
 				continue;
 			if (line.contains("(live warm edit rebuilds) source compiled"))
@@ -453,7 +457,7 @@ class SuiteRunner {
 
 	function console(text:String):Void {
 		consoleMutex.acquire();
-		Sys.println(text);
+		println(text);
 		consoleMutex.release();
 	}
 
@@ -462,7 +466,7 @@ class SuiteRunner {
 
 	static function lastLine(path:String, start:String):Null<String> {
 		var found:Null<String> = null;
-		for (line in File.getContent(path).split("\n"))
+		for (line in HostFiles.readText(path).split("\n"))
 			if (line.startsWith(start))
 				found = line.trim();
 		return found;
@@ -474,9 +478,9 @@ class SuiteRunner {
 		output.close();
 	}
 
-	/** The 1-minute load average. /proc files report size 0, so they are read as a stream, not with File.getContent. */
+	/** The 1-minute load average. /proc files report size 0, so they are read as a stream, not with HostFiles.readText. */
 	static function load():String {
-		if (!FileSystem.exists("/proc/loadavg"))
+		if (!HostFiles.exists("/proc/loadavg"))
 			return "n/a";
 		var input = File.read("/proc/loadavg");
 		var text = try input.readAll().toString() catch (_:Exception) "";
@@ -501,14 +505,14 @@ class SuiteRunner {
 
 	static function onPath(name:String):Bool {
 		for (entry in pathEntries())
-			if (FileSystem.exists(Paths.join([entry, name])))
+			if (HostFiles.exists(Paths.join([entry, name])))
 				return true;
 		return false;
 	}
 
 	static function pathEntries():Array<String> {
-		var path = Sys.getEnv("PATH");
-		return path == null ? [] : path.split(Sys.systemName() == "Windows" ? ";" : ":").filter(entry -> entry != "");
+		var path = Environment.variable("PATH");
+		return path == null ? [] : path.split(HostSystem.isWindows() ? ";" : ":").filter(entry -> entry != "");
 	}
 
 	/**
@@ -517,10 +521,10 @@ class SuiteRunner {
 	 * passing over WSL's launchers; null when only those are there.
 	 */
 	static function bashPath():Null<String> {
-		if (Sys.systemName() != "Windows")
+		if (!HostSystem.isWindows())
 			return "bash";
 		var comparable = (directory:String) -> Paths.addTrailingSlash(Paths.normalize(directory)).toLowerCase(),
-			systemRoot = Sys.getEnv("SystemRoot"),
+			systemRoot = Environment.variable("SystemRoot"),
 			windows = systemRoot == null || systemRoot == "" ? null : comparable(systemRoot);
 		for (entry in pathEntries()) {
 			var directory = comparable(entry);
@@ -529,7 +533,7 @@ class SuiteRunner {
 			if (windows != null && directory.startsWith(windows))
 				continue;
 			var candidate = Paths.addTrailingSlash(entry) + "bash.exe";
-			if (FileSystem.exists(candidate))
+			if (HostFiles.exists(candidate))
 				return candidate;
 		}
 		return null;
@@ -537,9 +541,9 @@ class SuiteRunner {
 
 	/** Keeps the newest runs of `dev test` (gate runs are reports and are kept). */
 	static function pruneRuns(root:String):Void {
-		if (!FileSystem.exists(root))
+		if (!HostFiles.exists(root))
 			return;
-		var runs = FileSystem.readDirectory(root).filter(entry -> FileSystem.isDirectory(Paths.join([root, entry])));
+		var runs = HostFiles.readDirectory(root).filter(entry -> HostFiles.isDirectory(Paths.join([root, entry])));
 		runs.sort((a, b) -> a < b ? 1 : a > b ? -1 : 0);
 		for (index in KEPT_RUNS - 1...runs.length)
 			FileTree.removeAll(Paths.join([root, runs[index]])).unwrap();

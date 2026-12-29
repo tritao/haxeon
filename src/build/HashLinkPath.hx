@@ -1,5 +1,6 @@
 package build;
 
+import platform.HostSystem;
 import compiler.core.Paths;
 import platform.Target;
 import project.Sdk;
@@ -17,7 +18,7 @@ class HashLinkPath {
 		return Paths.join([home, "lib", Target.detectHost().toString()]);
 
 	public static function executable(home:String, name:String = "hl"):String
-		return Paths.join([directory(home), name + (Sys.systemName() == "Windows" ? ".exe" : "")]);
+		return Paths.join([directory(home), name + (HostSystem.isWindows() ? ".exe" : "")]);
 
 	/**
 	 * The VM's command line before the bytecode of a program that holds the compiler. Its functions are many and most of its

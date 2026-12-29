@@ -1,9 +1,10 @@
 package cli.dev;
 
+import platform.Console;
+import platform.HostFiles;
 import compiler.core.Paths;
 import platform.ProcessStatus;
 import std.text.StringBuilder;
-import sys.FileSystem;
 import sys.io.Process;
 
 /**
@@ -30,7 +31,7 @@ class FormatCommand {
 					&& !arguments[index + 1].startsWith("..")):
 					range = arguments[++index];
 				case _:
-					Sys.stderr().writeString("Usage: haxeon dev format [--check] [--changed | --range FROM..TO]\n");
+					Console.writeError("Usage: haxeon dev format [--check] [--changed | --range FROM..TO]\n");
 					return 2;
 			}
 			index++;
@@ -110,7 +111,7 @@ class FormatCommand {
 		var seen:Map<String, Bool> = [], result = [];
 		for (name in names)
 			if (name.endsWith(".hx") && !isVendored(name) && !seen.exists(name)
-				&& FileSystem.exists(Paths.join([
+				&& HostFiles.exists(Paths.join([
 					home,
 					name
 				]))) {
@@ -149,7 +150,7 @@ class FormatCommand {
 		var status = ProcessStatus.wait(process);
 		process.close();
 		if (status != 0)
-			Sys.stderr().writeString(output + errors.toString());
+			Console.writeError(output + errors.toString());
 		return status;
 	}
 }

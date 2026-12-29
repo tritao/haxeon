@@ -1,3 +1,7 @@
+import platform.HostSystem;
+import platform.HostFiles;
+import std.fs.Files;
+import std.time.Clock;
 import std.text.StringBuilder;
 import compiler.core.Paths;
 import editor.debug.AdapterLoop.LoopTimer;
@@ -95,7 +99,7 @@ class DebugAdapter {
 	var isPause = false;
 	var threads:Map<Int, Bool> = [];
 
-	static final isWindows = Sys.systemName() == "Windows";
+	static final isWindows = HostSystem.isWindows();
 
 	/** `haxeon` is the command that builds the projects to launch. **/
 	public function new(haxeon:String) {
@@ -218,7 +222,7 @@ class DebugAdapter {
 	function breakpointLocationsRequest(request:DapRequest, args:BreakpointLocationsArguments) {
 		var locations:Array<BreakpointLocation> = [];
 		final path = args.source.path;
-		if (path != null && sys.FileSystem.exists(path))
+		if (path != null && HostFiles.exists(path))
 			for (file in getLocalFiles(path))
 				for (location in dbg.getBreakpointLocations(file, args.line, args.column, args.endLine, args.endColumn))
 					if (sourceSnapshotMatches(path, location.sourceHash)
@@ -235,7 +239,7 @@ class DebugAdapter {
 	}
 
 	function sourceContentHash(path:String):Null<Int>
-		return try Module.hashSource(sys.io.File.getBytes(path)) catch (_:Exception) null;
+		return try Module.hashSource(HostFiles.readBytes(path)) catch (_:Exception) null;
 
 	inline function sourceSnapshotMatches(path:String, expectedHash:Int):Bool {
 		if (expectedHash == 0) return true;
@@ -267,7 +271,7 @@ class DebugAdapter {
 			closed: function(status) {
 				building = null;
 				var plan:Null<LaunchPlan> = null;
-				if (status.succeeded()) plan = cast haxe.Json.parse(sys.io.File.getContent(planFile));
+				if (status.succeeded()) plan = cast haxe.Json.parse(HostFiles.readText(planFile));
 				scratch.dispose();
 				if (disconnected)
 					client.fail(request, "cancelled");
@@ -300,7 +304,7 @@ class DebugAdapter {
 	}
 
 	function setExceptionBreakPointsRequest(request:DapRequest, args:SetExceptionBreakpointsArguments) {
-		if (Sys.systemName() != "Mac") {
+		if (!HostSystem.isMac()) {
 			// TODO: Fix issue with corrupted memory on Mac
 			dbg.breakOnThrow = args.filters.indexOf("all") >= 0;
 		}
@@ -384,7 +388,7 @@ class DebugAdapter {
 	}
 
 	function attachRequest(request:DapRequest, args:AttachArguments) {
-		var cwd = args.cwd == null ? Sys.getCwd() : sys.FileSystem.absolutePath(args.cwd);
+		var cwd = args.cwd == null ? Files.workingDirectory().toString() : HostFiles.absolutePath(args.cwd);
 		inline function inProject(path:String) return Paths.isAbsolute(path) ? path : Paths.join([
 			cwd,
 			path
@@ -431,10 +435,10 @@ class DebugAdapter {
 		Returns null if not found
 	 **/
 	function getFilePath(file:String):Null<String> {
-		if (sys.FileSystem.exists(workspaceDirectory + file))
+		if (HostFiles.exists(workspaceDirectory + file))
 			return workspaceDirectory + file;
 		for (c in classPath)
-			if (sys.FileSystem.exists(c + file))
+			if (HostFiles.exists(c + file))
 				return c + file;
 		return null;
 	}
@@ -531,7 +535,7 @@ class DebugAdapter {
 	/** Connects the debugger to the program at `port` and attaches it; then calls `done`, with a message when it could not. **/
 	function startDebug(port:Int, @:escaping done:Null<String>->Void) {
 		var debugger:Debugger;
-		try debugger = new Debugger(loop, sys.io.File.getBytes(programPath)) catch (error:Exception) {
+		try debugger = new Debugger(loop, HostFiles.readBytes(programPath)) catch (error:Exception) {
 			done("Could not load debug bytecode at " + programPath + ": " + error.message);
 			return;
 		}
@@ -551,13 +555,13 @@ class DebugAdapter {
 			});
 			if (moduleEventsReady) publishModuleEvents();
 		};
-		var connectStart = haxe.Timer.stamp();
+		var connectStart = Clock.unixTime();
 		var notified = false;
 		debugger.connectTries(port, CONNECTION_TIMEOUT, function(connected) {
 			if (disconnected) return;
 			if (!connected) {
 				var reason = proc != null && proc.exited
-					? "process has exited" : "no answer after " + Std.int(haxe.Timer.stamp() - connectStart) + "s";
+					? "process has exited" : "no answer after " + Std.int(Clock.unixTime() - connectStart) + "s";
 				done("Failed to connect on debug port " + port + " (" + reason + ")");
 				return;
 			}
@@ -571,7 +575,7 @@ class DebugAdapter {
 			if (!debugger.init(new HostApi(pid, debugger.is64))) {
 				if (proc != null) proc.traced = false;
 				debugger.end();
-				done("Failed to attach the debugger to the program" + (Sys.systemName() == "Linux"
+				done("Failed to attach the debugger to the program" + (HostSystem.isLinux()
 					? ". Linux lets a debugger attach only to what it started, unless /proc/sys/kernel/yama/ptrace_scope is 0."
 					: "."));
 				return;
@@ -582,7 +586,7 @@ class DebugAdapter {
 		}, function() {
 			if (disconnected || (proc != null && proc.exited))
 				return false;
-			if (!notified && haxe.Timer.stamp() - connectStart > CONNECTION_TIMEOUT * 0.5) {
+			if (!notified && Clock.unixTime() - connectStart > CONNECTION_TIMEOUT * 0.5) {
 				notified = true;
 				output("Waiting for the program to open debug port " + port + "...\n", "console");
 			}

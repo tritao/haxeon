@@ -1,10 +1,9 @@
 package project;
 
+import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import project.ManifestSchema.ManifestObject;
-import sys.FileSystem;
-import sys.io.File;
 
 /** A manifest that a workspace's `members` match, read only as far as the workspace needs. */
 class WorkspaceMember {
@@ -124,7 +123,7 @@ class WorkspaceMembers {
 		var absolute = Paths.normalize(Paths.join([root, directory])),
 			manifestPath = Paths.join([absolute, PackageManifest.TOML_NAME]),
 			raw = ManifestObject.of(PackageManifest.expandShorthand(PackageManifest.decode(manifestPath,
-				File.getContent(manifestPath)), manifestPath), manifestPath),
+				HostFiles.readText(manifestPath)), manifestPath), manifestPath),
 			packageData = raw.optionalObject("package"),
 			declared = packageData == null ? null : packageData.optionalNullableString("name");
 		return new WorkspaceMember(manifestPath, directory == "" ? "." : directory,
@@ -138,14 +137,14 @@ class WorkspaceMembers {
 
 	function expand(directory:String, segments:Array<String>, index:Int, pattern:String):Void {
 		var absolute = absolutePath(directory);
-		if (isExcluded(directory) || !FileSystem.exists(absolute) || !FileSystem.isDirectory(absolute))
+		if (isExcluded(directory) || !HostFiles.exists(absolute) || !HostFiles.isDirectory(absolute))
 			return;
-		var key = '$pattern:$index:${FileSystem.fullPath(absolute)}';
+		var key = '$pattern:$index:${HostFiles.fullPath(absolute)}';
 		if (expanded.exists(key))
 			return;
 		expanded.set(key, true);
 		if (index == segments.length) {
-			if (FileSystem.exists(Paths.join([absolute, PackageManifest.TOML_NAME])))
+			if (HostFiles.exists(Paths.join([absolute, PackageManifest.TOML_NAME])))
 				found.set(directory, true);
 			return;
 		}
@@ -157,11 +156,11 @@ class WorkspaceMembers {
 		var recursive = segment == "**";
 		if (recursive)
 			expand(directory, segments, index + 1, pattern);
-		var glob = new PathGlob(segment), names = FileSystem.readDirectory(absolute);
+		var glob = new PathGlob(segment), names = HostFiles.readDirectory(absolute);
 		names.sort(Reflect.compare);
 		for (name in names)
 			if (!name.startsWith(".") && SKIPPED.indexOf(name) < 0 && (recursive || glob.matches(name))
-				&& FileSystem.isDirectory(Paths.join([absolute, name])))
+				&& HostFiles.isDirectory(Paths.join([absolute, name])))
 				expand(below(directory, name), segments, recursive ? index : index + 1, pattern);
 	}
 

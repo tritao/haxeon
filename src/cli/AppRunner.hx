@@ -1,5 +1,8 @@
 package cli;
 
+import platform.HostSystem;
+import platform.HostFiles;
+import std.process.Environment;
 import build.ProjectBuild;
 import build.native.CMakeInvocation;
 import build.native.MsvcEnvironment;
@@ -11,8 +14,6 @@ import project.PackageManifest.AppManifest;
 import project.ResolvedProject;
 import project.Sdk;
 import std.text.StringBuilder;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * An app's build through its runner project (docs/design/PROJECT_BUILDS.md): the generated fragment the runner includes
@@ -68,7 +69,7 @@ class AppRunner {
 			case "web": "index.html";
 			case _: "CMakeLists.txt";
 		};
-		return FileSystem.exists(Paths.join([directory, entry])) ? directory : null;
+		return HostFiles.exists(Paths.join([directory, entry])) ? directory : null;
 	}
 
 	/**
@@ -78,9 +79,9 @@ class AppRunner {
 	 */
 	public static function checkRunnerVersion(directory:String, platform:String):Void {
 		var versionPath = Paths.join([directory, RUNNER_VERSION_FILE]);
-		if (!FileSystem.exists(versionPath))
+		if (!HostFiles.exists(versionPath))
 			return;
-		var raw = File.getContent(versionPath).trim(),
+		var raw = HostFiles.readText(versionPath).trim(),
 			parsed = Std.parseInt(raw);
 		if (parsed == null || parsed < MIN_RUNNER_VERSION)
 			throw new UsageError('This app\'s $platform runner is version ${parsed == null ? '"$raw"' : Std.string(parsed)}, '
@@ -238,12 +239,12 @@ class AppRunner {
 		var wasmGc = isWasmGc(target);
 		if (prebuilt) {
 			var preferred = prebuiltWebHost(home, app, usesAudio, wasmGc);
-			if (FileSystem.exists(Paths.join([preferred, CONTRACT])))
+			if (HostFiles.exists(Paths.join([preferred, CONTRACT])))
 				return preferred;
 			// Fall back to a prebuilt v1 host on older SDKs without host-gc when Emscripten is unavailable.
 			if (wasmGc && emcmake(home) == null) {
 				var legacy = prebuiltWebHost(home, app, usesAudio, false);
-				if (FileSystem.exists(Paths.join([legacy, CONTRACT])))
+				if (HostFiles.exists(Paths.join([legacy, CONTRACT])))
 					return legacy;
 			}
 		}
@@ -255,7 +256,7 @@ class AppRunner {
 		if (app != null && app.webText == "skribidi")
 			return Paths.join([home, "platforms", "web", '$prefix-skribidi']);
 		var uiHost = Paths.join([home, "platforms", "web", '$prefix-ui']);
-		return !usesAudio && FileSystem.exists(Paths.join([uiHost, CONTRACT])) ? uiHost : Paths.join([
+		return !usesAudio && HostFiles.exists(Paths.join([uiHost, CONTRACT])) ? uiHost : Paths.join([
 			home,
 			"platforms",
 			"web",
@@ -274,7 +275,7 @@ class AppRunner {
 			return;
 		var binary = webNativeDirectory(project, target);
 		var runner = runnerDirectory(project, app, home, "web");
-		if (!FileSystem.exists(Paths.join([runner, "CMakeLists.txt"])))
+		if (!HostFiles.exists(Paths.join([runner, "CMakeLists.txt"])))
 			throw new UsageError('The SDK\'s prebuilt web host lacks native packages this app depends on (${hostPackages(project).join(", ")}), '
 				+ 'which its web runner builds with web/CMakeLists.txt; restore it with: haxeon create . --update-runner --platforms web');
 		var fragment = writeFragment(project, app, home, "web", module);
@@ -316,15 +317,15 @@ class AppRunner {
 			targetName = target.toString(),
 			bundle = Paths.join([buildDirectory(project, platform), targetName]),
 			binary = webNativeDirectory(project, target);
-		FileSystem.createDirectory(bundle);
-		for (entry in FileSystem.readDirectory(runner))
+		HostFiles.createDirectory(bundle);
+		for (entry in HostFiles.readDirectory(runner))
 			// The host's CMake project and runner metadata are not part of the page.
 			if (entry != "CMakeLists.txt" && !entry.startsWith(".haxeon-runner-"))
 				copy(Paths.join([runner, entry]), Paths.join([bundle, entry]), project);
-		File.copy(Paths.join([home, "platforms", "web", "haxeon-host.js"]), Paths.join([bundle, "haxeon-host.js"]));
+		HostFiles.copy(Paths.join([home, "platforms", "web", "haxeon-host.js"]), Paths.join([bundle, "haxeon-host.js"]));
 		var bundledModule = Paths.join([bundle, "main.wasm"]);
 		if (module != bundledModule)
-			File.copy(module, bundledModule);
+			HostFiles.copy(module, bundledModule);
 		if (release && (targetName == "wasm32" || targetName == "wasm-gc"))
 			optimizeWasmModule(home, bundledModule, project.root, targetName == "wasm-gc");
 		if (host != null && builtByRunner(project, target, host)) {
@@ -386,7 +387,7 @@ class AppRunner {
 				names.set(resolved.name, true);
 		}
 		var exports = ["_malloc", "_free"];
-		for (entry in wasmImports(File.getBytes(module)))
+		for (entry in wasmImports(HostFiles.readBytes(module)))
 			if (entry.isFunction && names.exists(entry.module) && exports.indexOf("_" + entry.name) < 0)
 				exports.push("_" + entry.name);
 		exports.sort(Reflect.compare);
@@ -413,14 +414,14 @@ class AppRunner {
 	 * vendor/nativekit/tools/setup-web.sh installs, which builds the SDK's prebuilt host.
 	 */
 	static function emcmake(home:String):Null<String> {
-		var name = Sys.systemName() == "Windows" ? "emcmake.bat" : "emcmake",
+		var name = HostSystem.isWindows() ? "emcmake.bat" : "emcmake",
 			candidates:Array<String> = [],
-			emsdk = Sys.getEnv("EMSDK");
+			emsdk = Environment.variable("EMSDK");
 		if (emsdk != null && emsdk != "")
 			candidates.push(Paths.join([emsdk, "upstream", "emscripten", name]));
-		var path = Sys.getEnv("PATH");
+		var path = Environment.variable("PATH");
 		if (path != null)
-			for (directory in path.split(Sys.systemName() == "Windows" ? ";" : ":"))
+			for (directory in path.split(HostSystem.isWindows() ? ";" : ":"))
 				if (directory != "")
 					candidates.push(Paths.join([directory, name]));
 		var source = Sdk.source(home);
@@ -436,28 +437,28 @@ class AppRunner {
 				name
 			]));
 		for (candidate in candidates)
-			if (FileSystem.exists(candidate) && !FileSystem.isDirectory(candidate))
+			if (HostFiles.exists(candidate) && !HostFiles.isDirectory(candidate))
 				return candidate;
 		return null;
 	}
 
 	/** Binaryen's wasm-opt, or null when unavailable: alongside emsdk first, then on PATH. */
 	static function wasmOpt(home:String):Null<String> {
-		var name = Sys.systemName() == "Windows" ? "wasm-opt.exe" : "wasm-opt",
+		var name = HostSystem.isWindows() ? "wasm-opt.exe" : "wasm-opt",
 			candidates:Array<String> = [],
-			emsdk = Sys.getEnv("EMSDK");
+			emsdk = Environment.variable("EMSDK");
 		if (emsdk != null && emsdk != "")
 			candidates.push(Paths.join([emsdk, "upstream", "bin", name]));
 		var emcmakePath = emcmake(home);
 		if (emcmakePath != null)
 			candidates.push(Paths.join([Paths.directory(Paths.directory(emcmakePath)), "bin", name]));
-		var path = Sys.getEnv("PATH");
+		var path = Environment.variable("PATH");
 		if (path != null)
-			for (directory in path.split(Sys.systemName() == "Windows" ? ";" : ":"))
+			for (directory in path.split(HostSystem.isWindows() ? ";" : ":"))
 				if (directory != "")
 					candidates.push(Paths.join([directory, name]));
 		for (candidate in candidates)
-			if (FileSystem.exists(candidate) && !FileSystem.isDirectory(candidate))
+			if (HostFiles.exists(candidate) && !HostFiles.isDirectory(candidate))
 				return candidate;
 		return null;
 	}
@@ -486,11 +487,11 @@ class AppRunner {
 		args.push("-o");
 		args.push(optimized);
 		var status = ProcessRunner.run(tool, args, cwd, new Map(), false);
-		if (status == 0 && FileSystem.exists(optimized)) {
-			File.copy(optimized, modulePath);
-			FileSystem.deleteFile(optimized);
-		} else if (FileSystem.exists(optimized)) {
-			FileSystem.deleteFile(optimized);
+		if (status == 0 && HostFiles.exists(optimized)) {
+			HostFiles.copy(optimized, modulePath);
+			HostFiles.deleteFile(optimized);
+		} else if (HostFiles.exists(optimized)) {
+			HostFiles.deleteFile(optimized);
 		}
 	}
 
@@ -562,7 +563,7 @@ class AppRunner {
 	static function copy(source:String, destination:String, project:ResolvedProject):Void
 		if (ProcessRunner.run("cmake", [
 			"-E",
-			FileSystem.isDirectory(source) ? "copy_directory" : "copy",
+			HostFiles.isDirectory(source) ? "copy_directory" : "copy",
 			source,
 			destination
 		],
@@ -580,13 +581,13 @@ class AppRunner {
 	static function needsReconfigure(binary:String, runner:String):Bool {
 		var cache = Paths.join([binary, "CMakeCache.txt"]),
 			ninjaFile = Paths.join([binary, "build.ninja"]);
-		if (!FileSystem.exists(cache) || !FileSystem.exists(ninjaFile))
+		if (!HostFiles.exists(cache) || !HostFiles.exists(ninjaFile))
 			return true;
 		var cachedSource = CMakeInvocation.cacheEntry(binary, "CMAKE_HOME_DIRECTORY");
 		if (cachedSource != null && Paths.normalize(cachedSource) != Paths.normalize(runner)) {
-			FileSystem.deleteFile(cache);
-			if (FileSystem.exists(ninjaFile))
-				FileSystem.deleteFile(ninjaFile);
+			HostFiles.deleteFile(cache);
+			if (HostFiles.exists(ninjaFile))
+				HostFiles.deleteFile(ninjaFile);
 			return true;
 		}
 		return false;
@@ -652,9 +653,9 @@ class AppRunner {
 		return '"' + text.replace("\\", "/").replace("\"", "\\\"") + '"';
 
 	static function writeIfChanged(path:String, text:String):Void {
-		if (FileSystem.exists(path) && File.getContent(path) == text)
+		if (HostFiles.exists(path) && HostFiles.readText(path) == text)
 			return;
-		FileSystem.createDirectory(Paths.directory(path));
-		File.saveContent(path, text);
+		HostFiles.createDirectory(Paths.directory(path));
+		HostFiles.writeText(path, text);
 	}
 }

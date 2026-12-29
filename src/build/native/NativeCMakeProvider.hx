@@ -1,5 +1,7 @@
 package build.native;
 
+import platform.HostSystem;
+import platform.HostFiles;
 import build.Artifact;
 import build.Artifact.ArtifactKind;
 import build.ArtifactId;
@@ -466,14 +468,14 @@ class NativeCMakeProvider {
 		if (context.sharedNative)
 			return null;
 		var root = Paths.directory(context.layout.packageRoot("package"));
-		if (root.contains(";") || !sys.FileSystem.exists(root) || !sys.FileSystem.isDirectory(root))
+		if (root.contains(";") || !HostFiles.exists(root) || !HostFiles.isDirectory(root))
 			return null;
 		var publishing = [for (action in actions) action.id.key() => true];
 		var stale:Array<String> = [], unpublished:Array<String> = [];
-		for (name in sys.FileSystem.readDirectory(root)) {
+		for (name in HostFiles.readDirectory(root)) {
 			var directory = Paths.join([root, name]);
-			if (name.contains(";") || !sys.FileSystem.isDirectory(directory)
-				|| !sys.FileSystem.exists(Paths.join([directory, ".haxeon-published"])))
+			if (name.contains(";") || !HostFiles.isDirectory(directory)
+				|| !HostFiles.exists(Paths.join([directory, ".haxeon-published"])))
 				continue;
 			if (!kept.exists(name))
 				stale.push(directory);
@@ -491,7 +493,7 @@ class NativeCMakeProvider {
 				.concat(unpublished.length == 0 ? [] : [
 					'the libraries no longer published to ${unpublished.join(", ")}'
 				]);
-		var windows = Sys.systemName() == "Windows";
+		var windows = HostSystem.isWindows();
 		function normalizedPath(path:String):String {
 			var normalized = Paths.normalize(path);
 			return windows ? normalized.toLowerCase() : normalized;
@@ -673,14 +675,14 @@ class NativeCMakeProvider {
 		var generated = CMakeInvocation.cacheEntry(buildDirectory, "CMAKE_HOME_DIRECTORY");
 		if (generated == null || sameDirectory(generated, source))
 			return;
-		sys.FileSystem.deleteFile(Paths.join([buildDirectory, "CMakeCache.txt"]));
+		HostFiles.deleteFile(Paths.join([buildDirectory, "CMakeCache.txt"]));
 	}
 
 	static function sameDirectory(first:String, second:String):Bool {
 		if (Paths.normalize(first) == Paths.normalize(second))
 			return true;
-		return sys.FileSystem.exists(first) && sys.FileSystem.exists(second)
-			&& sys.FileSystem.fullPath(first) == sys.FileSystem.fullPath(second);
+		return HostFiles.exists(first) && HostFiles.exists(second)
+			&& HostFiles.fullPath(first) == HostFiles.fullPath(second);
 	}
 
 	/** Stable directory-safe identity of a CMake source and target, relative to the workspace when possible. */
@@ -704,9 +706,9 @@ class NativeCMakeProvider {
 	 */
 	public static function ninjaExecutable(home:String):String {
 		var source = Sdk.source(home),
-			binary = Sys.systemName() == "Windows" ? "ninja.exe" : "ninja",
+			binary = HostSystem.isWindows() ? "ninja.exe" : "ninja",
 			pinned = source == null ? null : Paths.join([source, ".tools", "ninja", binary]);
-		return pinned != null && sys.FileSystem.exists(pinned) ? pinned : "ninja";
+		return pinned != null && HostFiles.exists(pinned) ? pinned : "ninja";
 	}
 
 	/** Output of `ninja --version`, or null when the executable cannot run. Empty/failed probes are not cached. */
@@ -747,7 +749,7 @@ class NativeCMakeProvider {
 		if (ProcessRunner.environmentValue("HAXEON_CMAKE_GENERATOR") == "default")
 			return false;
 		if (target.os == TargetOs.Windows
-			&& (target.abi != TargetAbi.Msvc || Sys.systemName() != "Windows" || !MsvcEnvironment.ensure(target.arch)))
+			&& (target.abi != TargetAbi.Msvc || !HostSystem.isWindows() || !MsvcEnvironment.ensure(target.arch)))
 			return false;
 		return ninjaVersion(ninjaExecutable(home)) != null;
 	}

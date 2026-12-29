@@ -1,13 +1,12 @@
 package workspace;
 
+import platform.HostFiles;
 import build.WorkspaceManifest;
 import build.WorkspaceManifest.WorkspaceLintPolicy;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import project.PackageManifest;
 import project.PathGlob;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * The files a command given `--workspace FILE` works on: every `haxeon*.toml` and `haxeon*.json` manifest (`manifests`), every
@@ -83,7 +82,7 @@ class WorkspaceFiles {
 		walk();
 		var visited:Map<String, Bool> = [], result = foundManifests.copy();
 		for (project in workspace.projects)
-			collectProjectManifests(Paths.normalize(FileSystem.absolutePath(project.manifestPath)), visited, result);
+			collectProjectManifests(Paths.normalize(HostFiles.absolutePath(project.manifestPath)), visited, result);
 		var sorted = [for (path in result.keys()) path];
 		sorted.sort(Reflect.compare);
 		return sorted;
@@ -103,9 +102,9 @@ class WorkspaceFiles {
 		if (within == null || within.length == 0)
 			return found.copy();
 		var filters = [for (path in within) {
-			if (!FileSystem.exists(path))
+			if (!HostFiles.exists(path))
 				throw new InternalError('Source file not found: $path');
-			Paths.removeTrailingSlashes(Paths.normalize(FileSystem.fullPath(path)));
+			Paths.removeTrailingSlashes(Paths.normalize(HostFiles.fullPath(path)));
 		}];
 		return [
 			for (source in found)
@@ -129,7 +128,7 @@ class WorkspaceFiles {
 			return false;
 		var parts = normalized.removePrefix(Paths.addTrailingSlash(root)).split("/"),
 			// Only directories are excluded by name, not a file that shares one.
-			directories = FileSystem.exists(normalized) && FileSystem.isDirectory(normalized)
+			directories = HostFiles.exists(normalized) && HostFiles.isDirectory(normalized)
 				? parts.length : parts.length - 1;
 		for (index in 0...directories)
 			if (isExcludedName(parts[index]))
@@ -196,16 +195,16 @@ class WorkspaceFiles {
 		if (walked)
 			return;
 		walked = true;
-		if (FileSystem.exists(root) && FileSystem.isDirectory(root))
+		if (HostFiles.exists(root) && HostFiles.isDirectory(root))
 			walkDirectory(root);
 		foundSources.sort(Reflect.compare);
 		foundDocuments.sort(Reflect.compare);
 	}
 
 	function walkDirectory(directory:String):Void {
-		for (name in FileSystem.readDirectory(directory)) {
+		for (name in HostFiles.readDirectory(directory)) {
 			var path = Paths.addTrailingSlash(directory) + name;
-			if (FileSystem.isDirectory(path)) {
+			if (HostFiles.isDirectory(path)) {
 				if (!isExcludedName(name) && !isExcludedDirectory(path))
 					walkDirectory(path);
 			} else if (name.endsWith(SourceFiles.HAXEON)) {
@@ -224,14 +223,14 @@ class WorkspaceFiles {
 			&& (name.endsWith(".toml") || name.endsWith(".json"));
 
 	function collectProjectManifests(manifest:String, visited:Map<String, Bool>, into:Map<String, Bool>):Void {
-		if (visited.exists(manifest) || !FileSystem.exists(manifest))
+		if (visited.exists(manifest) || !HostFiles.exists(manifest))
 			return;
 		visited.set(manifest, true);
 		if (excludes(manifest))
 			return;
 		into.set(manifest, true);
 		var parsed:Null<PackageManifest> = try PackageManifest.parse(manifest,
-			File.getContent(manifest)) catch (_:Exception) null;
+			HostFiles.readText(manifest)) catch (_:Exception) null;
 		if (parsed == null)
 			return;
 		var directory = Paths.directory(manifest);
@@ -244,7 +243,7 @@ class WorkspaceFiles {
 				continue;
 			var found = PackageManifest.find(Paths.isAbsolute(location) ? location : Paths.join([directory, location]));
 			if (found != null)
-				collectProjectManifests(Paths.normalize(FileSystem.absolutePath(found)), visited, into);
+				collectProjectManifests(Paths.normalize(HostFiles.absolutePath(found)), visited, into);
 		}
 	}
 }

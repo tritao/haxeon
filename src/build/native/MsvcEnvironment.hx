@@ -1,11 +1,11 @@
 package build.native;
 
+import platform.HostFiles;
 import compiler.core.Paths;
 import platform.ProcessRunner;
 import platform.Target.TargetArch;
 import std.bytes.Bytes;
 import std.text.StringBuilder;
-import sys.FileSystem;
 
 /**
  * The MSVC developer environment (`INCLUDE`, `LIB`, `cl` and Ninja on `PATH`) that Ninja builds of CMake packages need on
@@ -90,7 +90,7 @@ class MsvcEnvironment {
 		if (programs == null)
 			return false;
 		var vswhere = Paths.join([programs, "Microsoft Visual Studio", "Installer", "vswhere.exe"]);
-		if (!FileSystem.exists(vswhere))
+		if (!HostFiles.exists(vswhere))
 			return false;
 		var install = HostCommand.text(vswhere, [
 			"-latest",
@@ -105,7 +105,7 @@ class MsvcEnvironment {
 			return false;
 		var vcvarsDirectory = Paths.join([install.split("\n")[0], "VC", "Auxiliary", "Build"]).replace("/", "\\"),
 			vcvars = Paths.join([vcvarsDirectory, "vcvarsall.bat"]);
-		if (!FileSystem.exists(vcvars))
+		if (!HostFiles.exists(vcvars))
 			return false;
 		// Run with `cwd` set to `vcvarsDirectory` so the Visual Studio install path never enters `cmd`'s command-line
 		// parser (install paths containing `&`, `^`, parentheses, or `%` would otherwise break shell quoting).

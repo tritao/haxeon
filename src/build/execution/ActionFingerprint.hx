@@ -1,5 +1,7 @@
 package build.execution;
 
+import platform.HostSystem;
+import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
@@ -9,8 +11,6 @@ import project.ManifestSchema.ManifestObject;
 import std.fs.Files;
 import std.text.StringBuilder;
 import std.text.TextCursor;
-import sys.FileSystem;
-import sys.io.File;
 
 private enum WalkToken {
 	Field(value:String);
@@ -120,17 +120,17 @@ class ActionFingerprint {
 		for (output in action.outputs) {
 			seen.set(outputKey(output), true);
 			fields.add('output:$output');
-			var file = FileSystem.exists(output) && !FileSystem.isDirectory(output);
+			var file = HostFiles.exists(output) && !HostFiles.isDirectory(output);
 			fields.add(file ? digests.file(output) : statSignature(output));
 		}
 		for (output in action.outputs) {
 			if (action.directoryOutputs.indexOf(output) >= 0)
 				continue;
 			var directory = Paths.directory(output), extension = producedExtension(output);
-			if (extension == "" || directory == "" || !FileSystem.exists(directory)
-				|| !FileSystem.isDirectory(directory))
+			if (extension == "" || directory == "" || !HostFiles.exists(directory)
+				|| !HostFiles.isDirectory(directory))
 				continue;
-			var entries = FileSystem.readDirectory(directory);
+			var entries = HostFiles.readDirectory(directory);
 			entries.sort(Reflect.compare);
 			for (entry in entries) {
 				var sibling = Paths.normalize(Paths.join([directory, entry])), siblingKey = outputKey(sibling);
@@ -180,12 +180,12 @@ class ActionFingerprint {
 		if (isVersionedSo(name))
 			return "so";
 		var extension = Paths.extension(name);
-		return Sys.systemName() == "Windows" ? extension.toLowerCase() : extension;
+		return HostSystem.isWindows() ? extension.toLowerCase() : extension;
 	}
 
 	static function outputKey(path:String):String {
 		var normalized = Paths.normalize(path);
-		return Sys.systemName() == "Windows" ? normalized.toLowerCase() : normalized;
+		return HostSystem.isWindows() ? normalized.toLowerCase() : normalized;
 	}
 
 	static function appendArguments(fields:FingerprintFields, arguments:Array<String>):Void
@@ -204,12 +204,12 @@ class ActionFingerprint {
 	}
 
 	static function statSignature(path:String):String {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return "missing";
-		if (FileSystem.isDirectory(path))
+		if (HostFiles.isDirectory(path))
 			return "directory";
-		var stat = FileSystem.stat(path);
-		return stat.size + ":" + stat.mtime.getTime() + ":" + stat.ctime.getTime();
+		var stat = HostFiles.status(path);
+		return stat.size + ":" + stat.modifiedMilliseconds + ":" + stat.changedMilliseconds;
 	}
 
 	/**
@@ -223,12 +223,12 @@ class ActionFingerprint {
 			if (!argument.startsWith("--inputs-output="))
 				continue;
 			var path = argument.removePrefix("--inputs-output=");
-			if (!FileSystem.exists(path)) {
+			if (!HostFiles.exists(path)) {
 				fields.add("missing-compiler-inputs");
 				continue;
 			}
 			try {
-				var report = File.getBytes(path), reported = std.crypto.Sha256.digest(report).toHex();
+				var report = HostFiles.readBytes(path), reported = std.crypto.Sha256.digest(report).toHex();
 				if (compiledInputs) {
 					fields.add('compiler-inputs:$reported');
 					continue;
@@ -253,7 +253,7 @@ class ActionFingerprint {
 					changed.add(digest ?? "missing");
 					return changed.digest();
 				}
-				var current = digests.derived('compiler inputs of ${FileSystem.fullPath(path)}', reported, files,
+				var current = digests.derived('compiler inputs of ${HostFiles.fullPath(path)}', reported, files,
 					found -> {
 						for (index in 0...files.length)
 							if (found[index] != expected[index])
@@ -304,10 +304,10 @@ class ActionFingerprint {
 
 	public static function load(buildRoot:String, action:ExecutionAction):Null<String> {
 		var path = recordPath(buildRoot, action);
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return null;
 		try {
-			return ManifestObject.parseJson(File.getContent(path), path).nullableString("fingerprint");
+			return ManifestObject.parseJson(HostFiles.readText(path), path).nullableString("fingerprint");
 		} catch (_:Exception) {
 			return null;
 		}
@@ -317,14 +317,14 @@ class ActionFingerprint {
 		var path = recordPath(buildRoot, action),
 			directory = Paths.directory(path);
 		Files.createDirectory(directory).unwrap();
-		File.saveContent(path, Json.stringify({fingerprint: fingerprint}) + "\n");
+		HostFiles.writeText(path, Json.stringify({fingerprint: fingerprint}) + "\n");
 	}
 
 	/** Drops the recorded fingerprint, so no build takes outputs it is about to replace for up to date. */
 	public static function forget(buildRoot:String, action:ExecutionAction):Void {
 		var path = recordPath(buildRoot, action);
-		if (FileSystem.exists(path))
-			FileSystem.deleteFile(path);
+		if (HostFiles.exists(path))
+			HostFiles.deleteFile(path);
 	}
 
 	public static function outputsExist(action:ExecutionAction):Bool {
@@ -345,13 +345,13 @@ class ActionFingerprint {
 	 */
 	static function collectInputWalk(path:String, visitedDirectories:Map<String, Bool>, buildRoot:String,
 			tokens:Array<WalkToken>, files:Array<String>):Void {
-		if (!FileSystem.exists(path)) {
+		if (!HostFiles.exists(path)) {
 			tokens.push(Field('missing:$path'));
 			return;
 		}
-		if (FileSystem.isDirectory(path)) {
+		if (HostFiles.isDirectory(path)) {
 			tokens.push(Field('directory:$path'));
-			var canonicalDirectory = Paths.normalize(FileSystem.fullPath(path));
+			var canonicalDirectory = Paths.normalize(HostFiles.fullPath(path));
 			if (visitedDirectories.exists(canonicalDirectory)) {
 				tokens.push(Field('directory-cycle:$canonicalDirectory'));
 				return;
@@ -360,7 +360,7 @@ class ActionFingerprint {
 			var git = gitIdentity(path);
 			if (git != null)
 				tokens.push(Field('git:$git'));
-			var entries = FileSystem.readDirectory(path);
+			var entries = HostFiles.readDirectory(path);
 			entries.sort(Reflect.compare);
 			for (entry in entries) {
 				var child = Paths.join([path, entry]);
@@ -381,20 +381,20 @@ class ActionFingerprint {
 	static function appendPortablePath(fields:FingerprintFields, path:String, relative:String,
 			visitedDirectories:Map<String, Bool>,
 			digests:ContentDigestCache):Void {
-		if (!FileSystem.exists(path)) {
+		if (!HostFiles.exists(path)) {
 			fields.push('missing:$relative');
 			return;
 		}
-		if (FileSystem.isDirectory(path)) {
+		if (HostFiles.isDirectory(path)) {
 			fields.push('directory:$relative');
-			var canonicalDirectory = Paths.normalize(FileSystem.fullPath(path));
+			var canonicalDirectory = Paths.normalize(HostFiles.fullPath(path));
 			if (visitedDirectories.exists(canonicalDirectory)) {
 				fields.add('directory-cycle:$relative');
 				return;
 			}
 			visitedDirectories.set(canonicalDirectory, true);
 			appendGitIdentity(fields, path);
-			var entries = FileSystem.readDirectory(path);
+			var entries = HostFiles.readDirectory(path);
 			entries.sort(Reflect.compare);
 			for (entry in entries) {
 				var child = Paths.join([path, entry]);
@@ -413,10 +413,10 @@ class ActionFingerprint {
 			environment:Map<String, String>,
 			digests:ContentDigestCache):Void {
 		fields.add('command:$command');
-		fields.add('cwd:${Paths.normalize(FileSystem.fullPath(cwd))}');
+		fields.add('cwd:${Paths.normalize(HostFiles.fullPath(cwd))}');
 		var executable = resolveTool(command);
 		fields.add('tool:$executable');
-		if (FileSystem.exists(executable) && !FileSystem.isDirectory(executable))
+		if (HostFiles.exists(executable) && !HostFiles.isDirectory(executable))
 			fields.add('tool-content:${digests.file(executable)}');
 		appendArguments(fields, arguments);
 		for (name in [
@@ -451,7 +451,7 @@ class ActionFingerprint {
 			action:ExecutionAction, digests:ContentDigestCache):Void {
 		fields.add('command:${Paths.withoutDirectory(command)}');
 		var executable = resolveTool(command);
-		if (FileSystem.exists(executable) && !FileSystem.isDirectory(executable))
+		if (HostFiles.exists(executable) && !HostFiles.isDirectory(executable))
 			fields.add('tool-content:${digests.file(executable)}');
 		for (argument in arguments)
 			fields.add('argument:${portableArgument(argument, action)}');
@@ -470,7 +470,7 @@ class ActionFingerprint {
 	 * ordinary input, as this compiler's own `src/build` is.
 	 */
 	static function ignoredDirectoryEntry(name:String, path:String, buildRoot:String):Bool {
-		if (!FileSystem.isDirectory(path))
+		if (!HostFiles.isDirectory(path))
 			return name == ".git";
 		if (name == ".git" || name == ".tools" || name.startsWith("cmake-build-"))
 			return true;
@@ -478,16 +478,16 @@ class ActionFingerprint {
 			return true;
 		if (buildRoot == null || buildRoot.isEmpty())
 			return false;
-		if (!FileSystem.exists(buildRoot))
+		if (!HostFiles.exists(buildRoot))
 			return false;
-		return Paths.normalize(FileSystem.fullPath(path)) == Paths.normalize(FileSystem.fullPath(buildRoot));
+		return Paths.normalize(HostFiles.fullPath(path)) == Paths.normalize(HostFiles.fullPath(buildRoot));
 	}
 
 	/** Whether the directory of `path` holds a project's manifest: haxeon.toml, or only alternates such as haxeon.checks.toml. */
 	static function besideManifest(path:String):Bool {
 		var directory = Paths.directory(path);
-		return FileSystem.exists(Paths.join([directory, project.PackageManifest.TOML_NAME]))
-			|| FileSystem.readDirectory(directory).any(name -> project.PackageManifest.variantOf(name) != null);
+		return HostFiles.exists(Paths.join([directory, project.PackageManifest.TOML_NAME]))
+			|| HostFiles.readDirectory(directory).any(name -> project.PackageManifest.variantOf(name) != null);
 	}
 
 	static function appendGitIdentity(fields:FingerprintFields, directory:String):Void {
@@ -498,12 +498,12 @@ class ActionFingerprint {
 
 	static function gitIdentity(directory:String):Null<String> {
 		var marker = Paths.join([directory, ".git"]);
-		if (!FileSystem.exists(marker))
+		if (!HostFiles.exists(marker))
 			return null;
 		try {
 			var gitDirectory = marker;
-			if (!FileSystem.isDirectory(marker)) {
-				var markerContent = File.getContent(marker).trim();
+			if (!HostFiles.isDirectory(marker)) {
+				var markerContent = HostFiles.readText(marker).trim();
 				if (!markerContent.startsWith("gitdir:"))
 					return null;
 				var configured = markerContent.removePrefix("gitdir:").trim();
@@ -513,19 +513,19 @@ class ActionFingerprint {
 				]));
 			}
 			var headPath = Paths.join([gitDirectory, "HEAD"]);
-			if (!FileSystem.exists(headPath))
+			if (!HostFiles.exists(headPath))
 				return null;
-			var head = File.getContent(headPath).trim(),
+			var head = HostFiles.readText(headPath).trim(),
 				revision = head;
 			if (head.startsWith("ref:")) {
 				var reference = head.removePrefix("ref:").trim(),
 					referencePath = Paths.join([gitDirectory, reference]);
-				if (FileSystem.exists(referencePath))
-					revision = File.getContent(referencePath).trim();
+				if (HostFiles.exists(referencePath))
+					revision = HostFiles.readText(referencePath).trim();
 				else {
 					var packed = Paths.join([gitDirectory, "packed-refs"]);
-					if (FileSystem.exists(packed))
-						for (line in File.getContent(packed).split("\n"))
+					if (HostFiles.exists(packed))
+						for (line in HostFiles.readText(packed).split("\n"))
 							if (!line.startsWith("#")
 								&& !line.startsWith("^")
 								&& line.endsWith(' $reference')) {
@@ -555,18 +555,18 @@ class ActionFingerprint {
 
 	static function resolveTool(command:String):String {
 		if (Paths.isAbsolute(command) || command.contains("/") || command.contains("\\"))
-			return FileSystem.exists(command) ? FileSystem.fullPath(command) : command;
+			return HostFiles.exists(command) ? HostFiles.fullPath(command) : command;
 		var path = ProcessRunner.environmentValue("PATH");
 		if (path == null)
 			return command;
 		var extensions = ProcessRunner.environmentValue("PATHEXT"),
-			suffixes = Sys.systemName() == "Windows"
+			suffixes = HostSystem.isWindows()
 				? [""].concat((extensions == null ? ".COM;.EXE;.BAT;.CMD" : extensions).split(";")) : [""];
-		for (directory in path.split(Sys.systemName() == "Windows" ? ";" : ":"))
+		for (directory in path.split(HostSystem.isWindows() ? ";" : ":"))
 			for (suffix in suffixes) {
 				var candidate = Paths.join([directory, command + suffix]);
-				if (FileSystem.exists(candidate) && !FileSystem.isDirectory(candidate))
-					return FileSystem.fullPath(candidate);
+				if (HostFiles.exists(candidate) && !HostFiles.isDirectory(candidate))
+					return HostFiles.fullPath(candidate);
 			}
 		return command;
 	}

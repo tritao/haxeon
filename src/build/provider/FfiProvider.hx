@@ -1,5 +1,8 @@
 package build.provider;
 
+import platform.HostSystem;
+import platform.HostFiles;
+import std.process.Environment;
 import build.FfiAuditSync;
 import build.LoweringContext;
 import build.execution.ActionId;
@@ -16,14 +19,12 @@ import std.fs.Files;
 import project.FfiManifest.ResolvedFfiImport;
 import project.ResolvedPackage;
 import project.ResolvedProject;
-import sys.FileSystem;
-import sys.io.File;
 
 /** Lowers a project FFI recipe into a deterministic header-import action and checks declarative `[[ffi.audit]]` stamps. */
 class FfiProvider {
 	/** Whether the current environment indicates CI (`CI=true` or `CI=1`). */
 	public static function isCiEnvironment():Bool {
-		var ci = Sys.getEnv("CI");
+		var ci = Environment.variable("CI");
 		if (ci == null)
 			return false;
 		var lower = ci.trim().toLowerCase();
@@ -56,14 +57,14 @@ class FfiProvider {
 			var audit = item.audit,
 				outputPath = audit.output;
 			// Published packages may not ship C headers; skip silently if header is absent and `.hxi` already exists.
-			if (!FileSystem.exists(audit.header) && FileSystem.exists(outputPath))
+			if (!HostFiles.exists(audit.header) && HostFiles.exists(outputPath))
 				continue;
 			var expectedHash = FfiAuditSync.computeInputHash(audit, item.dependencyHxi);
 			var staleReason:Null<String> = null;
-			if (!FileSystem.exists(outputPath))
+			if (!HostFiles.exists(outputPath))
 				staleReason = "missing";
 			else {
-				var currentStamp = FfiAuditSync.readStamp(File.getContent(outputPath));
+				var currentStamp = FfiAuditSync.readStamp(HostFiles.readText(outputPath));
 				if (currentStamp == null)
 					staleReason = "missing @hxi-inputs-sha256 stamp";
 				else if (currentStamp != expectedHash)
@@ -75,7 +76,7 @@ class FfiProvider {
 			if (frozen)
 				throw new InternalError('$shown is stale ($staleReason); run "haxeon ffi sync"');
 			if (!checkClang()) {
-				if (!FileSystem.exists(outputPath))
+				if (!HostFiles.exists(outputPath))
 					throw new InternalError('$shown is missing and clang is not installed; install clang and run "haxeon ffi sync"');
 				if (!quiet)
 					Sys.stderr()
@@ -101,7 +102,7 @@ class FfiProvider {
 		// `haxeon ffi import`, the SDK's own, on every host.
 		var compiler = Paths.join([
 			build.HashLinkPath.directory(context.compilerHome),
-			Sys.systemName() == "Windows" ? "haxeon.exe" : "haxeon"
+			HostSystem.isWindows() ? "haxeon.exe" : "haxeon"
 		]),
 			projectionDirectory = context.layout.ffiProjectionPath(resolvedPackage.name, ffi.config.name),
 			projectionManifest = context.layout.ffiProjectionManifestPath(resolvedPackage.name, ffi.config.name),

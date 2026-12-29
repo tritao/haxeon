@@ -1,5 +1,8 @@
 package build;
 
+import platform.HostSystem;
+import platform.HostFiles;
+import std.process.Environment;
 import build.BuildEnvironment.BuildProfile;
 import build.LoweringContext;
 import build.WorkspaceManifest.WorkspaceProject;
@@ -158,13 +161,13 @@ class WorkspaceBuild {
 	 * shard's inputs unchanged does not rerun it.
 	 */
 	public static function withTests(workspace:LoweredWorkspace, home:String, useCache:Bool = true):ExecutionPlan {
-		if (Sys.systemName() == "Windows")
+		if (HostSystem.isWindows())
 			throw new InternalError("Workspace tests currently run on Linux and macOS only");
 		var actions = workspace.plan.actions.copy(),
 			context = new LoweringContext(workspace.environment, {compilerHome: home, sharedNative: true}),
 			hashlink = Paths.join([build.HashLinkPath.directory(home), "hl"]),
-			variable = Sys.systemName() == "Mac" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH",
-			existing = Sys.getEnv(variable),
+			variable = HostSystem.isMac() ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH",
+			existing = Environment.variable(variable),
 			runtime = runtimeFiles(home);
 		for (member in workspace.projects) {
 			var compile:Null<ActionId> = null;
@@ -217,10 +220,10 @@ class WorkspaceBuild {
 	static function runtimeFiles(home:String):Array<String> {
 		var files:Array<String> = [];
 		for (directory in build.HashLinkPath.libraryPath(home))
-			if (sys.FileSystem.exists(directory) && sys.FileSystem.isDirectory(directory))
-				for (entry in sys.FileSystem.readDirectory(directory)) {
+			if (HostFiles.exists(directory) && HostFiles.isDirectory(directory))
+				for (entry in HostFiles.readDirectory(directory)) {
 					var path = Paths.join([directory, entry]);
-					if (!sys.FileSystem.isDirectory(path)
+					if (!HostFiles.isDirectory(path)
 						&& (entry == "hl"
 						|| entry.endsWith(".hdll")
 						|| entry.endsWith(".so")

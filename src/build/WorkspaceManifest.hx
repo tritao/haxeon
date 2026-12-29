@@ -1,5 +1,6 @@
 package build;
 
+import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
 import haxe.Json;
@@ -11,8 +12,6 @@ import project.PackageManifest;
 import project.TestManifest;
 import project.WorkspaceMembers;
 import project.WorkspaceMembers.WorkspaceMember;
-import sys.FileSystem;
-import sys.io.File;
 
 /** One member project of a workspace build. */
 class WorkspaceProject {
@@ -196,7 +195,7 @@ class WorkspaceLintPolicy {
 
 	/** The policies of the file at `path`. */
 	public static function load(path:String):WorkspaceLintPolicy {
-		var content = try File.getContent(path) catch (error:Exception)
+		var content = try HostFiles.readText(path) catch (error:Exception)
 			throw new InternalError('Invalid workspace lint configuration $path: $error');
 		return new WorkspaceLintPolicy(ManifestObject.of(WorkspaceManifest.decode(path, content), path), path);
 	}
@@ -365,16 +364,16 @@ class WorkspaceManifest {
 
 	/** Files (not directories) in `directory` ending with `suffix`, sorted by name. */
 	public static function filesWithSuffix(directory:String, suffix:String):Array<String> {
-		if (!FileSystem.exists(directory) || !FileSystem.isDirectory(directory))
+		if (!HostFiles.exists(directory) || !HostFiles.isDirectory(directory))
 			return [];
-		var names = FileSystem.readDirectory(directory);
+		var names = HostFiles.readDirectory(directory);
 		names.sort(Reflect.compare);
 		var result:Array<String> = [];
 		for (name in names) {
 			if (!name.endsWith(suffix))
 				continue;
 			var full = Paths.join([directory, name]);
-			if (!FileSystem.isDirectory(full))
+			if (!HostFiles.isDirectory(full))
 				result.push(Paths.normalize(full));
 		}
 		return result;
@@ -427,9 +426,9 @@ class WorkspaceManifest {
 	}
 
 	public static function load(path:String):WorkspaceManifest {
-		var absolute = Paths.normalize(FileSystem.fullPath(path)), content:String;
+		var absolute = Paths.normalize(HostFiles.fullPath(path)), content:String;
 		try {
-			content = File.getContent(absolute);
+			content = HostFiles.readText(absolute);
 		} catch (error:Exception) {
 			throw new InternalError('Invalid workspace file $absolute: $error');
 		}
@@ -468,7 +467,7 @@ class WorkspaceManifest {
 				declaredName = entry.nullableString("name"),
 				name = declaredName == null ? defaultName(relative) : declaredName,
 				tags = entry.stringArray("tags", []);
-			if (validatePaths && !FileSystem.exists(manifestPath))
+			if (validatePaths && !HostFiles.exists(manifestPath))
 				throw new InternalError('Workspace project "$name" not found: $manifestPath');
 			if (seen.exists(name))
 				throw new InternalError('Duplicate workspace project name "$name"');
@@ -515,7 +514,7 @@ class WorkspaceManifest {
 					case project.sources.PackageSource.Path(relPath) | project.sources.PackageSource.Workspace(relPath):
 						var depPath = Paths.normalize(Paths.isAbsolute(relPath)
 							? relPath : Paths.join([root, relPath]));
-						if (!FileSystem.exists(depPath))
+						if (!HostFiles.exists(depPath))
 							throw new InternalError('Workspace dependency "$name" not found: $depPath');
 					case _:
 				}

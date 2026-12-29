@@ -1,5 +1,7 @@
 package build;
 
+import platform.Console;
+import platform.HostFiles;
 import build.WorkspaceManifest;
 import compiler.core.InternalError;
 import compiler.core.Paths;
@@ -13,8 +15,6 @@ import project.ResolvedProject;
 import std.crypto.Sha256;
 import std.fs.Files;
 import std.text.StringBuilder;
-import sys.FileSystem;
-import sys.io.File;
 
 typedef DiscoveredFfiPackage = {
 	final name:String;
@@ -109,11 +109,11 @@ class FfiAuditSync {
 	 * first `LogicalPath` that reaches it.
 	 */
 	public static function collectLocalHeaders(rootHeader:String, includes:Array<String>):Array<String> {
-		if (!FileSystem.exists(rootHeader) || FileSystem.isDirectory(rootHeader))
+		if (!HostFiles.exists(rootHeader) || HostFiles.isDirectory(rootHeader))
 			throw new InternalError(MissingPath.describe("FFI audit header", rootHeader));
 		var resolvedIncludes:Array<String> = [];
 		for (dir in includes)
-			if (FileSystem.exists(dir) && FileSystem.isDirectory(dir))
+			if (HostFiles.exists(dir) && HostFiles.isDirectory(dir))
 				resolvedIncludes.push(LogicalPath.absolute(dir));
 		var visited = new Map<String, Bool>(),
 			ordered:Array<String> = [];
@@ -123,7 +123,7 @@ class FfiAuditSync {
 				return;
 			visited.set(identity, true);
 			ordered.push(filePath);
-			var text = File.getContent(filePath),
+			var text = HostFiles.readText(filePath),
 				currentDir = Paths.directory(filePath);
 			for (inc in extractIncludes(text)) {
 				var resolved = resolveInclude(inc, currentDir, resolvedIncludes);
@@ -162,7 +162,7 @@ class FfiAuditSync {
 		buf.append(excludedKeys.join(","));
 		buf.append("\n");
 		for (headerPath in collectLocalHeaders(audit.header, audit.includes)) {
-			var bytes = File.getBytes(headerPath);
+			var bytes = HostFiles.readBytes(headerPath);
 			buf.append("header:");
 			buf.append(relativeKey(audit.packageRoot, headerPath));
 			buf.append(":");
@@ -172,9 +172,9 @@ class FfiAuditSync {
 			buf.append("\n");
 		}
 		for (depPath in resolvedDependencyHxi) {
-			if (!FileSystem.exists(depPath) || FileSystem.isDirectory(depPath))
+			if (!HostFiles.exists(depPath) || HostFiles.isDirectory(depPath))
 				throw new InternalError(MissingPath.describe("FFI audit dependency HXI", depPath));
-			var body = stripStamp(File.getContent(depPath));
+			var body = stripStamp(HostFiles.readText(depPath));
 			buf.append("dep:");
 			buf.append(relativeKey(audit.packageRoot, depPath));
 			buf.append(":");
@@ -252,9 +252,9 @@ class FfiAuditSync {
 		for (pkg in packages)
 			for (ifacePath in pkg.ffiInterfaces) {
 				var key = LogicalPath.identity(ifacePath);
-				if (hxiToDepends.exists(key) || !FileSystem.exists(ifacePath) || FileSystem.isDirectory(ifacePath))
+				if (hxiToDepends.exists(key) || !HostFiles.exists(ifacePath) || HostFiles.isDirectory(ifacePath))
 					continue;
-				var info = readHxiHeaderInfo(File.getContent(ifacePath));
+				var info = readHxiHeaderInfo(HostFiles.readText(ifacePath));
 				if (info != null) {
 					if (!interfaceToHxi.exists(info.name))
 						interfaceToHxi.set(info.name, ifacePath);
@@ -408,10 +408,10 @@ class FfiAuditSync {
 			var reason:Null<String> = null;
 			if (missingDepReason != null) {
 				reason = missingDepReason;
-			} else if (!FileSystem.exists(outputPath)) {
+			} else if (!HostFiles.exists(outputPath)) {
 				reason = "missing";
 			} else if (!options.force) {
-				var existingStamp = readStamp(File.getContent(outputPath));
+				var existingStamp = readStamp(HostFiles.readText(outputPath));
 				if (existingStamp == null)
 					reason = "missing @hxi-inputs-sha256 stamp";
 				else if (existingStamp != expectedHash)
@@ -430,7 +430,7 @@ class FfiAuditSync {
 				stale++;
 				entries.push({output: outputPath, status: "stale", reason: reason});
 				if (!quiet)
-					Sys.stderr().writeString('stale: $shown ($reason; run "haxeon ffi sync" to update)\n');
+					Console.writeError('stale: $shown ($reason; run "haxeon ffi sync" to update)\n');
 				continue;
 			}
 
@@ -465,7 +465,7 @@ class FfiAuditSync {
 	static function collectManifestGraph(manifestPath:String, visited:Map<String, Bool>,
 			result:Array<DiscoveredFfiPackage>):Void {
 		var resolvedManifest = LogicalPath.absolute(manifestPath);
-		if (!FileSystem.exists(resolvedManifest) || FileSystem.isDirectory(resolvedManifest))
+		if (!HostFiles.exists(resolvedManifest) || HostFiles.isDirectory(resolvedManifest))
 			throw new InternalError('Project file not found: $manifestPath');
 		var identity = LogicalPath.identity(resolvedManifest);
 		if (visited.exists(identity))
@@ -473,7 +473,7 @@ class FfiAuditSync {
 		visited.set(identity, true);
 
 		var root = LogicalPath.naming(Paths.directory(identity), Paths.directory(resolvedManifest)),
-			manifest = PackageManifest.parse(resolvedManifest, File.getContent(resolvedManifest)),
+			manifest = PackageManifest.parse(resolvedManifest, HostFiles.readText(resolvedManifest)),
 			ffiInterfaces:Array<String> = [],
 			ffiAudits:Array<ResolvedFfiAudit> = [];
 		if (manifest.ffi != null) {
@@ -495,8 +495,8 @@ class FfiAuditSync {
 		for (workspacePath in manifest.workspace) {
 			var memberRoot = LogicalPath.resolve(root, workspacePath),
 				memberManifest = PackageManifest.find(memberRoot);
-			if (memberManifest != null && FileSystem.exists(memberManifest)) {
-				var parsedMember = PackageManifest.parse(memberManifest, File.getContent(memberManifest));
+			if (memberManifest != null && HostFiles.exists(memberManifest)) {
+				var parsedMember = PackageManifest.parse(memberManifest, HostFiles.readText(memberManifest));
 				workspaceMembers.set(parsedMember.packageName, memberManifest);
 				collectManifestGraph(memberManifest, visited, result);
 			}
@@ -512,9 +512,9 @@ class FfiAuditSync {
 			switch dep.source {
 				case project.sources.PackageSource.Path(relPath) | project.sources.PackageSource.Workspace(relPath):
 					var target = LogicalPath.resolve(root, relPath),
-						depManifest = FileSystem.exists(target) && FileSystem.isDirectory(target)
+						depManifest = HostFiles.exists(target) && HostFiles.isDirectory(target)
 							? PackageManifest.find(target) : target;
-					if (depManifest != null && FileSystem.exists(depManifest) && !FileSystem.isDirectory(depManifest))
+					if (depManifest != null && HostFiles.exists(depManifest) && !HostFiles.isDirectory(depManifest))
 						collectManifestGraph(depManifest, visited, result);
 				case _:
 					var memberManifest = workspaceMembers.get(dep.id.name);
@@ -582,12 +582,12 @@ class FfiAuditSync {
 			includes:Array<String>):Null<String> {
 		if (directive.quoted) {
 			var local = LogicalPath.resolve(currentDir, directive.path);
-			if (FileSystem.exists(local) && !FileSystem.isDirectory(local))
+			if (HostFiles.exists(local) && !HostFiles.isDirectory(local))
 				return local;
 		}
 		for (dir in includes) {
 			var candidate = LogicalPath.resolve(dir, directive.path);
-			if (FileSystem.exists(candidate) && !FileSystem.isDirectory(candidate))
+			if (HostFiles.exists(candidate) && !HostFiles.isDirectory(candidate))
 				return candidate;
 		}
 		return null;

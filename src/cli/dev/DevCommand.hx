@@ -1,5 +1,7 @@
 package cli.dev;
 
+import platform.Console;
+import std.process.Environment;
 import cli.dev.SuiteManifest.SuiteFilter;
 import cli.dev.ToolArtifacts.ToolRequest;
 import compiler.core.InternalError;
@@ -67,7 +69,7 @@ class DevCommand {
 		return switch command {
 			case "tool-path": toolPath(arguments, home);
 			case "tool-build-mode":
-				Sys.println(ToolArtifacts.BUILD_MODE);
+				println(ToolArtifacts.BUILD_MODE);
 				0;
 			case "run": runEntry(arguments, home);
 			case "test": test(arguments, home);
@@ -82,7 +84,7 @@ class DevCommand {
 			case "build-stdlib-cache", "build-stdlib-store": StdlibStoreBuild.run(arguments, home);
 			case "help", "--help", "-h", "": usage(command == "" ? 2 : 0);
 			case _:
-				Sys.stderr().writeString('Unknown dev command: $command\n');
+				Console.writeError('Unknown dev command: $command\n');
 				usage(2);
 		};
 	}
@@ -93,7 +95,7 @@ class DevCommand {
 			return usage(2);
 		if (arguments.length != 0)
 			throw new InternalError("tool-path takes one main class");
-		Sys.println(new ToolArtifacts(home).resolve(request));
+		println(new ToolArtifacts(home).resolve(request));
 		return 0;
 	}
 
@@ -129,7 +131,7 @@ class DevCommand {
 
 	static function test(arguments:Array<String>, home:String):Int {
 		var mode:Null<String> = null,
-			jobs = Std.parseInt(Sys.getEnv("TEST_JOBS") ?? ""),
+			jobs = Std.parseInt(Environment.variable("TEST_JOBS") ?? ""),
 			gate = false,
 			list = false,
 			only:Array<String> = [],

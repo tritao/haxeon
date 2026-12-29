@@ -1,5 +1,8 @@
 package cli.live;
 
+import platform.Console;
+import platform.HostFiles;
+import std.time.Clock;
 import build.BuildScope;
 import build.BuildSession;
 import build.ProjectBuild;
@@ -14,8 +17,6 @@ import project.ResolvedProject;
 import project.ShaderInputs;
 import std.bytes.Bytes;
 import std.encoding.Base64;
-import sys.FileSystem;
-import sys.io.File;
 
 /** A compiled edit: what is sent to the device, and the baseline that becomes current if the device applies it. */
 typedef AndroidEdit = {
@@ -49,7 +50,7 @@ class AndroidWatch {
 			throw new InternalError('Could not forward the patch port $port to $device');
 		var files = WatchRun.snapshot(project, target),
 			watcher = WatchRun.openWatcher(WatchRun.watchedDirectories(project, files), project);
-		Sys.println('Watching ${project.rootPackage.name} for edits; each is sent to $device (Ctrl-C stops)');
+		println('Watching ${project.rootPackage.name} for edits; each is sent to $device (Ctrl-C stops)');
 		while (true) {
 			if (watcher != null) {
 				var events = watcher.wait(WatchRun.POLL_SECONDS);
@@ -60,7 +61,7 @@ class AndroidWatch {
 				else if (ShaderInputs.roots(project).length == 0)
 					continue;
 			} else {
-				Sys.sleep(WatchRun.POLL_SECONDS);
+				Clock.sleep(WatchRun.POLL_SECONDS);
 				if (session != null)
 					session.keepWorkersAlive();
 			}
@@ -85,7 +86,7 @@ class AndroidWatch {
 	public static function compile(home:String, project:ResolvedProject, target:Target, module:String,
 			defines:Array<String>, jobs:Int, selfHosted:Bool, session:Null<BuildSession>):Null<AndroidEdit> {
 		var baseline = module + ".hcs", output = editPath(module);
-		if (!FileSystem.exists(baseline))
+		if (!HostFiles.exists(baseline))
 			throw new InternalError('No Android baseline at $baseline: build and install the app first');
 		// What the last edit left would describe this one if it changed nothing.
 		for (suffix in [
@@ -98,8 +99,8 @@ class AndroidWatch {
 			".live.stamp",
 			".live.full"
 		])
-			if (FileSystem.exists(output + suffix))
-				FileSystem.deleteFile(output + suffix);
+			if (HostFiles.exists(output + suffix))
+				HostFiles.deleteFile(output + suffix);
 		var status = try ProjectBuild.build(project, home, output, {
 			defines: defines,
 			jobs: jobs,
@@ -109,19 +110,19 @@ class AndroidWatch {
 			target: target,
 			baseline: baseline
 		}) catch (error:Exception) {
-			Sys.stderr().writeString("haxeon: " + Std.string(error) + "\n");
+			Console.writeError("haxeon: " + Std.string(error) + "\n");
 			1;
 		};
 		if (status != 0) {
-			Sys.println("haxeon: the edit did not compile; fix it and save again");
+			println("haxeon: the edit did not compile; fix it and save again");
 			return null;
 		}
-		var description:Dynamic = Json.parse(File.getContent(output + ".live.json")),
-			identity = Base64.encode(File.getBytes(output + ".hli").sub(4, 16)),
+		var description:Dynamic = Json.parse(HostFiles.readText(output + ".live.json")),
+			identity = Base64.encode(HostFiles.readBytes(output + ".hli").sub(4, 16)),
 			revision:Int = description.revision;
 		if (description.requiresReload == true) {
-			var bundle = reloadBundle(File.getBytes(output), File.getBytes(output + ".hli"));
-			Sys.println('compiled Android reload revision $revision (${bundle.length} bytes)');
+			var bundle = reloadBundle(HostFiles.readBytes(output), HostFiles.readBytes(output + ".hli"));
+			println('compiled Android reload revision $revision (${bundle.length} bytes)');
 			return {
 				kind: "reload",
 				payload: bundle,
@@ -132,8 +133,8 @@ class AndroidWatch {
 			};
 		}
 		if (description.patchAvailable == true) {
-			var patch = File.getBytes(output + ".hlp");
-			Sys.println('compiled Android patch revision $revision (${patch.length} bytes)');
+			var patch = HostFiles.readBytes(output + ".hlp");
+			println('compiled Android patch revision $revision (${patch.length} bytes)');
 			return {
 				kind: "patch",
 				payload: patch,
@@ -149,20 +150,20 @@ class AndroidWatch {
 	/** Sends the edit; the device's acknowledgement makes its baseline the one the next edit compiles against. */
 	static function send(edit:AndroidEdit, baseline:String):Void {
 		var reply = try exchange(edit.payload) catch (error:Exception) {
-			Sys.println('haxeon: could not send the ${edit.kind}: $error (is the app running?)');
-			FileSystem.deleteFile(edit.baseline);
+			println('haxeon: could not send the ${edit.kind}: $error (is the app running?)');
+			HostFiles.deleteFile(edit.baseline);
 			return;
 		};
 		if (reply.status == 0) {
-			if (FileSystem.exists(baseline))
-				FileSystem.deleteFile(baseline);
-			FileSystem.rename(edit.baseline, baseline);
-			Sys.println('applied the ${edit.kind}; the device runs revision ${reply.revision}');
+			if (HostFiles.exists(baseline))
+				HostFiles.deleteFile(baseline);
+			HostFiles.rename(edit.baseline, baseline);
+			println('applied the ${edit.kind}; the device runs revision ${reply.revision}');
 		} else {
-			FileSystem.deleteFile(edit.baseline);
-			File.saveContent(LiveRefusal.path(edit.output),
+			HostFiles.deleteFile(edit.baseline);
+			HostFiles.writeText(LiveRefusal.path(edit.output),
 				new LiveRefusal(edit.identity, reply.revision, edit.revision).encode());
-			Sys.println('haxeon: the device rejected the ${edit.kind} (status ${reply.status}); it still runs revision ${reply.revision}');
+			println('haxeon: the device rejected the ${edit.kind} (status ${reply.status}); it still runs revision ${reply.revision}');
 		}
 	}
 

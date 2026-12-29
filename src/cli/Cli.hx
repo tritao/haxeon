@@ -1,5 +1,10 @@
 package cli;
 
+import platform.Console;
+import platform.HostSystem;
+import platform.HostFiles;
+import std.fs.Files;
+import std.process.Environment;
 import build.AotCompiler;
 import build.HashLinkPath;
 import build.execution.DigestStore;
@@ -16,7 +21,6 @@ import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.ResolvedProject;
 import project.Sdk;
-import sys.FileSystem;
 
 /** Project-facing build and launch commands for Haxeon applications. */
 class Cli {
@@ -26,23 +30,23 @@ class Cli {
 	/** Environment for a launched program: where the user started it from, unless the caller already said. */
 	public static function launchEnvironment():Map<String, String> {
 		var environment = new Map<String, String>(),
-			existing = Sys.getEnv("HAXEON_INVOKED_FROM");
+			existing = Environment.variable("HAXEON_INVOKED_FROM");
 		if (existing == null || existing == "")
 			environment.set("HAXEON_INVOKED_FROM", invokedFrom);
 		return environment;
 	}
 
 	public static function main():Void
-		run(Sys.args());
+		run(Environment.arguments());
 
 	/** The CLI with `arguments` (a command and its own), from the VM (`main`) or the executable built ahead of time. */
 	public static function run(arguments:Array<String>):Void {
-		invokedFrom = Sys.getCwd();
+		invokedFrom = Files.workingDirectory().toString();
 		while (invokedFrom.byteLength() > 1 && invokedFrom.endsWith("/"))
 			invokedFrom = invokedFrom.removeSuffix("/");
 		if (arguments.length == 0) {
 			usage();
-			Sys.exit(2);
+			Environment.exit(2);
 		}
 
 		var command = arguments.shift();
@@ -50,8 +54,8 @@ class Cli {
 			throw new InternalError("Missing command");
 		var help = requestedHelp(command, arguments);
 		if (help != null) {
-			Sys.println(help);
-			Sys.exit(0);
+			println(help);
+			Environment.exit(0);
 		}
 		try {
 			var status = switch command {
@@ -140,11 +144,11 @@ class Cli {
 			};
 			// Digests a command made outside a build (`doctor`, `lsp`, `dev aot-compiler`) are kept for the next.
 			DigestStore.saveShared();
-			Sys.exit(status);
+			Environment.exit(status);
 		} catch (error:Exception) {
-			Sys.stderr().writeString("haxeon: " + (expectedFailure(error) ? "" : "internal error: ") + Std.string(error)
+			Console.writeError("haxeon: " + (expectedFailure(error) ? "" : "internal error: ") + Std.string(error)
 				+ "\n");
-			Sys.exit(exitStatus(error));
+			Environment.exit(exitStatus(error));
 		}
 	}
 
@@ -232,8 +236,8 @@ class Cli {
 
 	/** The manifest `--project` names: the file, or the haxeon.toml of the directory (PackageManifest.find). */
 	public static function projectManifest(projectPath:String):String {
-		var path = resolvePath(projectPath, Sys.getCwd());
-		if (FileSystem.isDirectory(path))
+		var path = resolvePath(projectPath, Files.workingDirectory().toString());
+		if (HostFiles.isDirectory(path))
 			return PackageManifest.pathIn(path);
 		if (Paths.extension(path).toLowerCase() == "json")
 			throw new UsageError('$path: ${PackageManifest.JSON_NAME} is no longer supported directly; run "haxeon migrate" to convert it to ${PackageManifest.TOML_NAME}');
@@ -245,7 +249,7 @@ class Cli {
 	}
 
 	public static function executableSuffix():String
-		return Sys.systemName() == "Windows" ? ".exe" : "";
+		return HostSystem.isWindows() ? ".exe" : "";
 
 	/** Resolves help before dispatch, without consuming options forwarded to a script or tool. */
 	static function requestedHelp(command:String, arguments:Array<String>):Null<String> {
@@ -271,7 +275,7 @@ class Cli {
 	/** One line for a mistyped command, with the closest command when there is one. */
 	static function unknownCommand(name:String):Void {
 		var suggestion = CliHelp.suggestion(name);
-		Sys.stderr().writeString('haxeon: unknown command "$name"'
+		Console.writeError('haxeon: unknown command "$name"'
 			+ (suggestion == null ? "." : '; did you mean "$suggestion"?') + " See 'haxeon --help'.\n");
 	}
 
@@ -281,7 +285,7 @@ class Cli {
 			unknownCommand(name);
 			return 2;
 		}
-		Sys.println(help);
+		println(help);
 		return 0;
 	}
 
@@ -295,14 +299,14 @@ class Cli {
 				["-C", source, "rev-parse", "--short=12", "HEAD"]),
 			hashlink = ProcessRunner.capture(Paths.join([HashLinkPath.directory(home), "hl" + executableSuffix()]),
 				["--version"]);
-		Sys.println('haxeon ${project.PackageCompatibility.CURRENT_HAXEON} (compiler '
+		println('haxeon ${project.PackageCompatibility.CURRENT_HAXEON} (compiler '
 			+ (commit.status == 0 ? commit.output.trim() : "unknown") + ", HashLink "
 			+ (hashlink.status == 0 ? hashlink.output.trim() : "unknown") + ")");
 		return 0;
 	}
 
 	static function usage(status:Int = 0):Int {
-		Sys.println(CliHelp.overview());
+		println(CliHelp.overview());
 		return status;
 	}
 }

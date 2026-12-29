@@ -1,5 +1,6 @@
 package editor.debug;
 
+import platform.HostSystem;
 import editor.debug.bytecode.Data;
 
 private typedef FunctionSourceSpan = {
@@ -111,7 +112,7 @@ class JitInfo {
 		flags = input.readInt32();
 		is64 = hasFlag(Is64);
 		align = new Align(is64, hasFlag(Bool4) ? 4 : 1);
-		isWinCall = hasFlag(IsWinCall) || Sys.systemName() == "Windows" /* todo : disable this for cross platform remote debug */;
+		isWinCall = hasFlag(IsWinCall) || HostSystem.isWindows() /* todo : disable this for cross platform remote debug */;
 
 		var ver = input.readInt32();
 		hlVersion = (ver >> 16) + ((ver >> 8) & 0xFF) / 100;

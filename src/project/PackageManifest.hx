@@ -1,5 +1,9 @@
 package project;
 
+import platform.FileStatus;
+import platform.HostFiles;
+import std.fs.Files;
+import std.time.Clock;
 import compiler.NullSafetyRule;
 import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.core.InternalError;
@@ -12,7 +16,6 @@ import project.ManifestSchema.ManifestObject;
 import project.WorkspaceMembers.WorkspaceMember;
 import project.sources.PackageSourceCodec;
 import std.fs.Path;
-import sys.FileSystem;
 
 class NativeManifest {
 	public final sources:Array<String>;
@@ -1011,8 +1014,8 @@ class PackageManifest {
 	public static function find(directory:String):Null<String> {
 		var toml = Paths.join([directory, TOML_NAME]),
 			json = Paths.join([directory, JSON_NAME]),
-			hasToml = FileSystem.exists(toml),
-			hasJson = FileSystem.exists(json);
+			hasToml = HostFiles.exists(toml),
+			hasJson = HostFiles.exists(json);
 		if (hasToml && hasJson)
 			throw new UsageError('$directory has both $TOML_NAME and $JSON_NAME; remove $JSON_NAME');
 		if (hasJson)
@@ -1027,8 +1030,8 @@ class PackageManifest {
 	public static function findForMigration(directory:String):Null<String> {
 		var toml = Paths.join([directory, TOML_NAME]),
 			json = Paths.join([directory, JSON_NAME]),
-			hasToml = FileSystem.exists(toml),
-			hasJson = FileSystem.exists(json);
+			hasToml = HostFiles.exists(toml),
+			hasJson = HostFiles.exists(json);
 		if (hasToml && hasJson)
 			throw new UsageError('$directory has both $TOML_NAME and $JSON_NAME; remove $JSON_NAME');
 		return hasToml ? toml : hasJson ? json : null;
@@ -1970,7 +1973,7 @@ class PackageManifest {
 	/** The normalized absolute directory of the manifest at `manifestPath`, which may be relative to the current one. */
 	static function absoluteDirectory(manifestPath:String):String
 		return Paths.directory(Paths.normalize(Paths.isAbsolute(manifestPath)
-			? manifestPath : Paths.join([Sys.getCwd(), manifestPath])));
+			? manifestPath : Paths.join([Files.workingDirectory().toString(), manifestPath])));
 
 	/** Finds `[defaults]` and `[dependencies]` in the nearest enclosing `*.workspace.toml` (or legacy `*.workspace.json`) above `manifestPath`. */
 	/** The workspace file whose `[defaults]` the manifest at `manifestPath` inherits; null for a package in no workspace. */
@@ -1979,10 +1982,10 @@ class PackageManifest {
 
 	static function findWorkspaceContext(manifestPath:String):Null<WorkspaceContext> {
 		var absolute = Paths.normalize(Paths.isAbsolute(manifestPath)
-			? manifestPath : Paths.join([Sys.getCwd(), manifestPath]));
+			? manifestPath : Paths.join([Files.workingDirectory().toString(), manifestPath]));
 		for (ancestor in Path.of(absolute).ancestors().slice(1)) {
 			var directory = ancestor.toString();
-			if (FileSystem.exists(directory) && FileSystem.isDirectory(directory)) {
+			if (HostFiles.exists(directory) && HostFiles.isDirectory(directory)) {
 				var wsFile = findWorkspaceFileIn(directory);
 				if (wsFile != null)
 					return loadWorkspaceContext(wsFile);
@@ -1999,10 +2002,10 @@ class PackageManifest {
 		// A build asks about the same ancestors once per manifest and more, so a listing is remembered while the directory's
 		// times stand. Those are whole seconds: it is kept only for a directory that had not changed for a while when it was
 		// listed, as `ContentDigestCache` keeps a digest, so a file added within the same second is never missed.
-		var listedAt = Sys.time(),
-			stat = FileSystem.stat(directory),
-			modified = stat.mtime.getTime(),
-			changed = stat.ctime.getTime(),
+		var listedAt = Clock.unixTime(),
+			stat = HostFiles.status(directory),
+			modified = stat.modifiedMilliseconds,
+			changed = stat.changedMilliseconds,
 			signature = stat.dev + ":" + stat.ino + ":" + modified + ":" + changed,
 			cached = workspaceFileCache.get(directory);
 		if (cached != null && cached.signature == signature)
@@ -2016,17 +2019,17 @@ class PackageManifest {
 
 	static function listWorkspaceFile(directory:String):Null<String> {
 		var toml:Null<String> = null, json:Null<String> = null;
-		for (name in FileSystem.readDirectory(directory)) {
+		for (name in HostFiles.readDirectory(directory)) {
 			if (name.endsWith(".workspace.toml")) {
 				var full = Paths.join([directory, name]);
-				if (!FileSystem.isDirectory(full)) {
+				if (!HostFiles.isDirectory(full)) {
 					if (toml != null)
 						return null;
 					toml = Paths.normalize(full);
 				}
 			} else if (toml == null && name.endsWith(".workspace.json")) {
 				var full = Paths.join([directory, name]);
-				if (!FileSystem.isDirectory(full)) {
+				if (!HostFiles.isDirectory(full)) {
 					if (json != null)
 						json = "";
 					else
@@ -2040,19 +2043,19 @@ class PackageManifest {
 	}
 
 	static function loadWorkspaceContext(wsFile:String):Null<WorkspaceContext> {
-		var stat:sys.FileStat;
+		var stat:FileStatus;
 		try {
-			stat = FileSystem.stat(wsFile);
+			stat = HostFiles.status(wsFile);
 		} catch (_:Exception) {
 			return null;
 		}
-		var mtime = stat.mtime.getTime(), size = stat.size;
+		var mtime = stat.modifiedMilliseconds, size = stat.size;
 		var cached = workspaceContextCache.get(wsFile);
 		if (cached != null && cached.mtime == mtime && cached.size == size)
 			return cached.context;
 		var root = Paths.directory(wsFile);
 		var context:WorkspaceContext = try {
-			var content = sys.io.File.getContent(wsFile),
+			var content = HostFiles.readText(wsFile),
 				parsed:Dynamic = isToml(wsFile) ? TomlDocument.parse(content) : Json.parse(content),
 				document = ManifestObject.tryOf(parsed, wsFile);
 			if (document == null) {
@@ -2118,8 +2121,8 @@ class PackageManifest {
 
 	/** What tells an edit of the file at `path`, or that it is gone. */
 	static function fileStamp(path:String):String {
-		var stat:Null<sys.FileStat> = try FileSystem.stat(path) catch (_:Exception) null;
-		return stat == null ? "" : '${stat.mtime.getTime()}:${stat.size}';
+		var stat:Null<FileStatus> = try HostFiles.status(path) catch (_:Exception) null;
+		return stat == null ? "" : '${stat.modifiedMilliseconds}:${stat.size}';
 	}
 
 	/** `[test] inputs` as paths relative to the manifest at `path`, with `${workspace}` replaced. */

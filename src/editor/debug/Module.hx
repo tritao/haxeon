@@ -1,5 +1,6 @@
 package editor.debug;
 
+import platform.HostSystem;
 import compiler.core.Paths;
 using editor.debug.bytecode.Tools;
 import compiler.backend.hl.HlStaticLink;
@@ -77,7 +78,7 @@ class Module {
 	final sourceSnapshots:Map<Int, std.bytes.Bytes> = [];
 	/** By the index the bytecode gives a function: its place in `code.functions`, natives after them. **/
 	public final functionsIndexes:Map<Int, Int> = [];
-	final isWindows = Sys.systemName() == "Windows";
+	final isWindows = HostSystem.isWindows();
 	var closureContextId:Int = 0;
 
 	/** Reads a program's `bytecode`; `init` completes it once the program said how it lays out memory. **/

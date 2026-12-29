@@ -1,10 +1,10 @@
 package workspace;
 
+import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import std.fs.Files;
 import std.fs.Path as FsPath;
-import sys.FileSystem;
 
 /**
  * The source files named on a command line. A directory stands for the `.hx` files under it: HashLink's native file read
@@ -22,9 +22,9 @@ class SourceFiles {
 		var wanted = suffixes ?? [HAXEON];
 		var files:Array<String> = [];
 		for (path in paths) {
-			if (!FileSystem.exists(path))
+			if (!HostFiles.exists(path))
 				throw new InternalError('Source file not found: $path');
-			if (FileSystem.isDirectory(path))
+			if (HostFiles.isDirectory(path))
 				collect(path, wanted, files);
 			else
 				files.push(path);
@@ -34,9 +34,9 @@ class SourceFiles {
 
 	/** Throws unless `path` is a readable file; for options that name one file, such as a manifest. */
 	public static function requireFile(path:String):String {
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			throw new InternalError('File not found: $path');
-		if (FileSystem.isDirectory(path))
+		if (HostFiles.isDirectory(path))
 			throw new InternalError('Expected a file but found a directory: $path');
 		return path;
 	}

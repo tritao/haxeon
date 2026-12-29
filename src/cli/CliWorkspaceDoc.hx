@@ -1,5 +1,7 @@
 package cli;
 
+import platform.HostFiles;
+import std.time.Clock;
 import build.ProjectBuild;
 import build.WorkspaceManifest;
 import build.execution.AtomicFile;
@@ -19,8 +21,6 @@ import project.ResolvedProject;
 import project.sources.PackageSource;
 import std.fs.FileTree;
 import std.fs.Files;
-import sys.FileSystem;
-import sys.io.File;
 
 /** A package `haxeon doc --workspace` describes. */
 private typedef DescribedPackage = {
@@ -90,7 +90,7 @@ class CliWorkspaceDoc {
 		if (outputDirectory == null)
 			throw new UsageError('haxeon doc of many packages requires "--output-dir DIR", which gets a <package>.json for each');
 		if (workspacePath == null && fromProjects.length == 0 && projects.length == 0)
-			workspacePath = WorkspaceManifest.find(Sys.getCwd());
+			workspacePath = WorkspaceManifest.find(Files.workingDirectory().toString());
 		if (workspacePath == null && fromProjects.length == 0 && projects.length == 0)
 			throw new UsageError('"--output-dir" takes the packages to describe from "--workspace PATH", "--from-project PATH" or "--project PATH"');
 		var options = CliBuildOptions.parse(rest);
@@ -104,7 +104,7 @@ class CliWorkspaceDoc {
 		BuildOutput.color = options.style.color;
 		var packages = new DocPackages(options, Cli.resolvePath(outputDirectory, Cli.invokedFrom));
 		if (workspacePath != null)
-			packages.addWorkspace(WorkspaceManifest.load(Cli.resolvePath(workspacePath, Sys.getCwd())));
+			packages.addWorkspace(WorkspaceManifest.load(Cli.resolvePath(workspacePath, Files.workingDirectory().toString())));
 		for (path in fromProjects)
 			packages.addReached(Cli.projectManifest(path));
 		for (path in projects)
@@ -115,7 +115,7 @@ class CliWorkspaceDoc {
 	static function describe(options:BuildOptions, packages:Array<DescribedPackage>):Int {
 		if (packages.length == 0)
 			throw new UsageError("No package with Haxe sources to describe");
-		var started = Sys.time(), minimal = !options.quiet && options.verbosity.atLeast(Verbosity.Minimal);
+		var started = Clock.unixTime(), minimal = !options.quiet && options.verbosity.atLeast(Verbosity.Minimal);
 		if (minimal)
 			BuildOutput.line('Describing ${packages.length} packages\u2026');
 		FfiProvider.syncProjectsAudits([for (described in packages) described.project],
@@ -134,7 +134,7 @@ class CliWorkspaceDoc {
 		};
 		FileTree.removeAll(work).unwrap();
 		if (minimal && status == 0) {
-			var tenths = Math.round((Sys.time() - started) * 10);
+			var tenths = Math.round((Clock.unixTime() - started) * 10);
 			BuildOutput.line('Described ${packages.length} packages in ${Std.int(tenths / 10)}.${tenths % 10} s');
 		}
 		return status;
@@ -175,13 +175,13 @@ class CliWorkspaceDoc {
 			]));
 			var ended = CompilerClient.sharedBatch(program, compiler, batch,
 				ProjectBuild.outputDirectory(packages[0].project, false)),
-				statuses = FileSystem.exists(batch + ".status") ? File.getContent(batch + ".status").split("\n") : [];
+				statuses = HostFiles.exists(batch + ".status") ? HostFiles.readText(batch + ".status").split("\n") : [];
 			if (statuses.length <= requests.length)
 				throw new InternalError('The compiler ended with status $ended before it described every package');
 			for (position in 0...requests.length) {
 				var request = requests[position],
 					status = Std.parseInt(statuses[position]) ?? 1,
-					output = FileSystem.exists(request.log) ? File.getContent(request.log).trimEnd() : "";
+					output = HostFiles.exists(request.log) ? HostFiles.readText(request.log).trimEnd() : "";
 				if (output != "")
 					BuildOutput.error(output);
 				if (status != 0) {
@@ -271,7 +271,7 @@ private class DocPackages {
 		var known = resolved.get(manifestPath);
 		if (known != null)
 			return known;
-		if (!FileSystem.exists(manifestPath))
+		if (!HostFiles.exists(manifestPath))
 			throw new UsageError('Project file not found: $manifestPath');
 		var project = CliBuildCommands.resolveProject(options, manifestPath, requestedTarget, false);
 		resolved.set(manifestPath, project);

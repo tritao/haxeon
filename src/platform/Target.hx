@@ -1,5 +1,6 @@
 package platform;
 
+import std.process.Environment;
 import compiler.core.InternalError;
 import platform.ProcessRunner;
 
@@ -58,18 +59,18 @@ class Target {
 	public static function detectHost():Target {
 		if (cachedHostTarget != null)
 			return cachedHostTarget;
-		var system = Sys.systemName();
+		var system = HostSystem.systemName();
 		var os = switch system {
 			case "Windows": TargetOs.Windows;
 			case "Mac": TargetOs.MacOS;
 			case "Linux": TargetOs.Linux;
 			case _: TargetOs.Other(system);
 		};
-		var archName = Sys.getEnv("PROCESSOR_ARCHITECTURE");
+		var archName = Environment.variable("PROCESSOR_ARCHITECTURE");
 		if (archName == null || archName == "")
-			archName = Sys.getEnv("HOSTTYPE");
+			archName = Environment.variable("HOSTTYPE");
 		if (archName == null || archName == "")
-			archName = Sys.getEnv("MACHTYPE");
+			archName = Environment.variable("MACHTYPE");
 		if ((archName == null || archName == "") && system != "Windows") {
 			archName = linuxArch();
 			if (archName == null) {

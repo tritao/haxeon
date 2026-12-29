@@ -1,10 +1,9 @@
 package project;
 
+import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import project.ManifestSchema.ManifestObject;
-import sys.FileSystem;
-import sys.io.File;
 
 /** A source-controlled recipe for one C or C++ header import. */
 class FfiImportManifest {
@@ -119,8 +118,8 @@ class FfiImportManifest {
 	}
 
 	public static function resolve(path:String, packageRoot:String):ResolvedFfiImport {
-		var absoluteManifest = FileSystem.fullPath(path),
-			config = parse(absoluteManifest, File.getContent(absoluteManifest)),
+		var absoluteManifest = HostFiles.fullPath(path),
+			config = parse(absoluteManifest, HostFiles.readText(absoluteManifest)),
 			base = Paths.directory(absoluteManifest);
 		return new ResolvedFfiImport(absoluteManifest, packageRoot, config,
 			resolveFile(base, config.header, absoluteManifest, "header"),
@@ -132,18 +131,18 @@ class FfiImportManifest {
 
 	static function resolveFile(base:String, value:String, manifestPath:String, kind:String):String {
 		var path = Paths.normalize(Paths.isAbsolute(value) ? value : Paths.join([base, value]));
-		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
+		if (!HostFiles.exists(path) || HostFiles.isDirectory(path))
 			throw new InternalError(MissingPath.describe('$manifestPath $kind', path));
-		return FileSystem.fullPath(path);
+		return HostFiles.fullPath(path);
 	}
 
 	static function resolveDirectories(base:String, values:Array<String>, manifestPath:String):Array<String> {
 		var result:Array<String> = [];
 		for (value in values) {
 			var path = Paths.normalize(Paths.isAbsolute(value) ? value : Paths.join([base, value]));
-			if (!FileSystem.exists(path) || !FileSystem.isDirectory(path))
+			if (!HostFiles.exists(path) || !HostFiles.isDirectory(path))
 				throw new InternalError(MissingPath.describe('$manifestPath include directory', path));
-			result.push(FileSystem.fullPath(path));
+			result.push(HostFiles.fullPath(path));
 		}
 		result.sort(Reflect.compare);
 		return result;

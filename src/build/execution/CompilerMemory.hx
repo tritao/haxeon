@@ -1,8 +1,9 @@
 package build.execution;
 
-import compiler.core.Paths;
-import sys.FileSystem;
+import platform.HostSystem;
+import platform.HostFiles;
 import sys.io.File;
+import compiler.core.Paths;
 
 /** A compile under way: the most memory it is expected to hold, and what its process holds now. */
 typedef CompileLoad = {
@@ -30,7 +31,7 @@ class CompilerMemory {
 	/** The part of the machine's memory that is free while idle workers stay for the next edit. */
 	static inline final IDLE_FREE_PART = 0.2;
 
-	public static final measured = Sys.systemName() == "Linux";
+	public static final measured = HostSystem.isLinux();
 
 	static function runningName():EReg
 		return ~/^compile-([0-9a-f]{16})-([0-9]+)-[0-9a-f]+\.running$/;
@@ -91,9 +92,9 @@ class CompilerMemory {
 	/** What the compile of `output` (the digest that ends its worker's key) is expected to take: the most its last worker held. */
 	public static function expected(directory:String, output:String):Float {
 		var path = peakPath(directory, output);
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return UNKNOWN_PEAK;
-		var megabytes = try Std.parseInt(File.getContent(path)) catch (_:Exception) null;
+		var megabytes = try Std.parseInt(HostFiles.readText(path)) catch (_:Exception) null;
 		return megabytes == null || megabytes <= 0 ? UNKNOWN_PEAK : megabytes * MEGABYTE;
 	}
 
@@ -102,14 +103,14 @@ class CompilerMemory {
 		var peak = ofProcess(pid, true);
 		if (peak > 0)
 			try
-				File.saveContent(peakPath(directory, output), Std.string(Math.ceil(peak / MEGABYTE)))
+				HostFiles.writeText(peakPath(directory, output), Std.string(Math.ceil(peak / MEGABYTE)))
 			catch (_:Exception) {}
 	}
 
 	static function releaseAndRemove(lock:std.fs.FileLock, path:String):Void {
 		// Windows opens lock handles without FILE_SHARE_DELETE, so the handle must close before unlinking;
 		// on POSIX unlink before unlock so no concurrent waiter can lock the unlinked inode.
-		if (Sys.systemName() == "Windows") {
+		if (HostSystem.isWindows()) {
 			lock.release();
 			_ = std.fs.FileTree.removeAll(path);
 		} else {
@@ -141,7 +142,7 @@ class CompilerMemory {
 	public static function running(directory:String, ?entries:Array<String>):Map<String, Float> {
 		var result:Map<String, Float> = [];
 		var name = runningName();
-		for (entry in entries != null ? entries : FileSystem.readDirectory(directory)) {
+		for (entry in entries != null ? entries : HostFiles.readDirectory(directory)) {
 			if (!entry.endsWith(".running") || !name.match(entry))
 				continue;
 			var output = name.matched(1),

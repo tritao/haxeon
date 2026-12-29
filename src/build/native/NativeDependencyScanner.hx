@@ -1,8 +1,7 @@
 package build.native;
 
+import platform.HostFiles;
 import compiler.core.Paths;
-import sys.FileSystem;
-import sys.io.File;
 
 /** Finds project-local C headers that can affect one source action. */
 class NativeDependencyScanner {
@@ -10,19 +9,19 @@ class NativeDependencyScanner {
 		var found:Map<String, Bool> = [],
 			active:Map<String, Bool> = [],
 			result:Array<String> = [];
-		scan(FileSystem.fullPath(source), includeDirs, found, active, result);
+		scan(HostFiles.fullPath(source), includeDirs, found, active, result);
 		result.sort(Reflect.compare);
 		return result;
 	}
 
 	static function scan(file:String, includeDirs:Array<String>, found:Map<String, Bool>, active:Map<String, Bool>,
 			result:Array<String>):Void {
-		var canonical = Paths.normalize(FileSystem.fullPath(file));
-		if (active.exists(canonical) || !FileSystem.exists(canonical) || FileSystem.isDirectory(canonical))
+		var canonical = Paths.normalize(HostFiles.fullPath(file));
+		if (active.exists(canonical) || !HostFiles.exists(canonical) || HostFiles.isDirectory(canonical))
 			return;
 		active.set(canonical, true);
 		var includePattern = ~/^\s*#\s*include\s*[<"]([^">]+)[">]/;
-		for (line in File.getContent(canonical).split("\n"))
+		for (line in HostFiles.readText(canonical).split("\n"))
 			if (includePattern.match(line)) {
 				var included = includePattern.matched(1),
 					resolved = resolve(canonical, included, includeDirs);
@@ -41,8 +40,8 @@ class NativeDependencyScanner {
 			candidates.push(Paths.join([directory, included]));
 		for (candidate in candidates) {
 			var normalized = Paths.normalize(candidate);
-			if (FileSystem.exists(normalized) && !FileSystem.isDirectory(normalized))
-				return Paths.normalize(FileSystem.fullPath(normalized));
+			if (HostFiles.exists(normalized) && !HostFiles.isDirectory(normalized))
+				return Paths.normalize(HostFiles.fullPath(normalized));
 		}
 		return null;
 	}

@@ -1,5 +1,6 @@
 package lint;
 
+import platform.HostFiles;
 import std.text.StringBuilder;
 import std.text.TextCursor;
 import build.WorkspaceManifest;
@@ -14,8 +15,6 @@ import compiler.core.Paths;
 import compiler.core.TomlDocument;
 import project.ManifestSchema.ManifestObject;
 import project.PackageManifest;
-import sys.FileSystem;
-import sys.io.File;
 import project.PathGlob;
 import workspace.WorkspaceFiles;
 
@@ -172,7 +171,7 @@ class LayeringLint {
 	public static function run(workspacePath:String, policyPath:String):Int {
 		var findings = check(workspacePath, policyPath);
 		for (finding in findings)
-			Sys.println(finding);
+			println(finding);
 		return findings.length > 0 ? 1 : 0;
 	}
 
@@ -180,7 +179,7 @@ class LayeringLint {
 	public static function runSplitPackages(workspacePath:String, ?policyPath:String):Int {
 		var findings = checkSplitPackagesOnly(workspacePath, policyPath);
 		for (finding in findings)
-			Sys.println(finding);
+			println(finding);
 		return findings.length > 0 ? 1 : 0;
 	}
 
@@ -188,7 +187,7 @@ class LayeringLint {
 	public static function runUnusedDependencies(workspacePath:String, ?policyPath:String):Int {
 		var findings = checkUnusedDependenciesOnly(workspacePath, policyPath);
 		for (finding in findings)
-			Sys.println(finding);
+			println(finding);
 		return findings.length > 0 ? 1 : 0;
 	}
 
@@ -196,7 +195,7 @@ class LayeringLint {
 	public static function runUndeclaredDependencies(workspacePath:String, ?policyPath:String):Int {
 		var findings = checkUndeclaredDependenciesOnly(workspacePath, policyPath);
 		for (finding in findings)
-			Sys.println(finding);
+			println(finding);
 		return findings.length > 0 ? 1 : 0;
 	}
 
@@ -204,7 +203,7 @@ class LayeringLint {
 	public static function checkSplitPackagesOnly(workspacePath:String, ?policyPath:String):Array<String> {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
 		for (manifestPath in workspace.manifestPaths())
-			lint.addUnit(Paths.normalize(FileSystem.absolutePath(manifestPath)));
+			lint.addUnit(Paths.normalize(HostFiles.absolutePath(manifestPath)));
 		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
 		lint.loadSplitPackagePolicy(workspacePath, policyPath ?? workspacePath);
 		lint.assignFiles();
@@ -216,7 +215,7 @@ class LayeringLint {
 	public static function checkUnusedDependenciesOnly(workspacePath:String, ?policyPath:String):Array<String> {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
 		for (manifestPath in workspace.manifestPaths())
-			lint.addUnit(Paths.normalize(FileSystem.absolutePath(manifestPath)));
+			lint.addUnit(Paths.normalize(HostFiles.absolutePath(manifestPath)));
 		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
 		lint.loadUnusedDependencyAllowlist(workspacePath, policyPath ?? workspacePath);
 		lint.assignFiles();
@@ -228,7 +227,7 @@ class LayeringLint {
 	public static function checkUndeclaredDependenciesOnly(workspacePath:String, ?policyPath:String):Array<String> {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
 		for (manifestPath in workspace.manifestPaths())
-			lint.addUnit(Paths.normalize(FileSystem.absolutePath(manifestPath)));
+			lint.addUnit(Paths.normalize(HostFiles.absolutePath(manifestPath)));
 		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
 		lint.loadUndeclaredDependencyAllowlist(workspacePath, policyPath ?? workspacePath);
 		lint.assignFiles();
@@ -240,7 +239,7 @@ class LayeringLint {
 	public static function check(workspacePath:String, policyPath:String):Array<String> {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
 		for (manifestPath in workspace.manifestPaths())
-			lint.addUnit(Paths.normalize(FileSystem.absolutePath(manifestPath)));
+			lint.addUnit(Paths.normalize(HostFiles.absolutePath(manifestPath)));
 		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
 		var applicationOnly = lint.applyPolicy(policyPath);
 		lint.loadSplitPackagePolicy(workspacePath, policyPath);
@@ -266,7 +265,7 @@ class LayeringLint {
 		var known = unitByManifest.get(manifest);
 		if (known != null)
 			return known;
-		var parsed = PackageManifest.parse(manifest, File.getContent(manifest)),
+		var parsed = PackageManifest.parse(manifest, HostFiles.readText(manifest)),
 			directory = Paths.directory(manifest),
 			unit = new LayeringUnit(manifest, parsed.packageName, parsed.entry == null, [
 				for (root in parsed.sourceRoots)
@@ -289,7 +288,7 @@ class LayeringLint {
 			if (found != null)
 				unit.dependencies.push({
 					name: name,
-					manifest: addUnit(Paths.normalize(FileSystem.absolutePath(found))).manifest
+					manifest: addUnit(Paths.normalize(HostFiles.absolutePath(found))).manifest
 				});
 		}
 		return unit;
@@ -298,7 +297,7 @@ class LayeringLint {
 	/** Gives each unit its layer and returns the `applicationOnly` units; throws on a policy that names a unit wrongly. */
 	function applyPolicy(policyPath:String):Array<LayeringUnit> {
 		var document:Dynamic = try {
-			var content = File.getContent(policyPath);
+			var content = HostFiles.readText(policyPath);
 			WorkspaceManifest.isToml(policyPath) ? TomlDocument.parse(content) : Json.parse(content);
 		} catch (error:Exception)
 			throw new InternalError('Invalid layering policy $policyPath: $error');
@@ -599,16 +598,16 @@ class LayeringLint {
 		if (cached != null)
 			return cached;
 		var files:Array<String> = [];
-		if (FileSystem.exists(root) && FileSystem.isDirectory(root))
+		if (HostFiles.exists(root) && HostFiles.isDirectory(root))
 			collect(Paths.removeTrailingSlashes(root), files);
 		sourceLists.set(root, files);
 		return files;
 	}
 
 	static function collect(directory:String, into:Array<String>):Void {
-		for (name in FileSystem.readDirectory(directory)) {
+		for (name in HostFiles.readDirectory(directory)) {
 			var path = Paths.addTrailingSlash(directory) + name;
-			if (FileSystem.isDirectory(path)) {
+			if (HostFiles.isDirectory(path)) {
 				if (!name.startsWith(".") && name != "build" && name != "out")
 					collect(path, into);
 			} else if (name.endsWith(".hx"))
@@ -941,7 +940,7 @@ class LayeringLint {
 
 	/** Reads the leading `package a.b;` header of `file`, returning `""` for `package;`, or null when absent. */
 	static function declaredPackage(path:String):Null<String> {
-		var source:Null<String> = try File.getContent(path) catch (_:Exception) null;
+		var source:Null<String> = try HostFiles.readText(path) catch (_:Exception) null;
 		if (source == null)
 			return null;
 		var bytes = source.utf8Bytes(), i = 0, len = bytes.length;
@@ -1180,7 +1179,7 @@ class LayeringLint {
 	 * not evaluated. Null when the lexer rejects the file.
 	 */
 	static function read(path:String):Null<LayeringReferences> {
-		var source = File.getContent(path), file = new SourceFile(path, source);
+		var source = HostFiles.readText(path), file = new SourceFile(path, source);
 		final lexed = tokenize(path, file);
 		if (lexed == null)
 			return null;
@@ -1276,7 +1275,7 @@ class LayeringLint {
 
 	/** The line of the manifest that declares dependency `name`: its key after the `dependencies` key, else line 1. */
 	static function dependencyLine(manifest:String, name:String):Int {
-		var lines = File.getContent(manifest).split("\n"), inDependencies = false;
+		var lines = HostFiles.readText(manifest).split("\n"), inDependencies = false;
 		for (index in 0...lines.length) {
 			var line = lines[index].trim();
 			if (line.contains("dependencies")) {

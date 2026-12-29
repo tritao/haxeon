@@ -1,10 +1,9 @@
 package build.execution;
 
+import platform.HostFiles;
 import compiler.core.Paths;
 import compiler.core.WideDigest;
 import std.crypto.Sha256;
-import sys.FileSystem;
-import sys.io.File;
 import sys.thread.Mutex;
 
 /** A file's digest, here and in a `DigestStore`. */
@@ -107,10 +106,10 @@ class ContentDigestCache {
 		var hashedAt = clock(),
 			// The path is the identity (Windows reports inode 0). A relative one is resolved against the current directory, which a
 			// long-lived process may change; absolute paths, the common case, skip that syscall.
-			stat = FileSystem.stat(path),
-			key = Paths.isAbsolute(path) ? path : FileSystem.fullPath(path),
-			modified = stat.mtime.getTime(),
-			changed = stat.ctime.getTime(),
+			stat = HostFiles.status(path),
+			key = Paths.isAbsolute(path) ? path : HostFiles.fullPath(path),
+			modified = stat.modifiedMilliseconds,
+			changed = stat.changedMilliseconds,
 			signature = stat.dev + ":" + stat.ino + ":" + stat.size + ":" + modified + ":" + changed;
 		acquire();
 		try {
@@ -128,7 +127,7 @@ class ContentDigestCache {
 			throw error;
 		}
 		unlock();
-		var digest = Sha256.digest(File.getBytes(path)).toHex();
+		var digest = Sha256.digest(HostFiles.readBytes(path)).toHex();
 		acquire();
 		try {
 			hashes++;
@@ -228,12 +227,12 @@ class ContentDigestCache {
 		var statted:Array<StattedPath> = [];
 		for (index in 0...paths.length)
 			try {
-				var path = paths[index], stat = FileSystem.stat(path);
+				var path = paths[index], stat = HostFiles.status(path);
 				statted.push({
 					index: index,
 					path: path,
-					modified: stat.mtime.getTime(),
-					changed: stat.ctime.getTime(),
+					modified: stat.modifiedMilliseconds,
+					changed: stat.changedMilliseconds,
 					size: stat.size,
 					inode: stat.ino,
 					device: stat.dev
@@ -263,7 +262,7 @@ class ContentDigestCache {
 			storeLocked = true;
 			for (item in statted) {
 				var path = item.path,
-					key = Paths.isAbsolute(path) ? path : FileSystem.fullPath(path),
+					key = Paths.isAbsolute(path) ? path : HostFiles.fullPath(path),
 					signature = item.device + ":" + item.inode + ":" + item.size + ":" + item.modified + ":"
 						+ item.changed,
 					entry = entries.get(key),
@@ -343,7 +342,7 @@ class ContentDigestCache {
 										break;
 									var item = order[slot];
 									try
-										missDigests[item] = Sha256.digest(File.getBytes(misses[item].path)).toHex()
+										missDigests[item] = Sha256.digest(HostFiles.readBytes(misses[item].path)).toHex()
 									catch (_:Exception) {}
 								}
 							} catch (_:Exception) {}
@@ -368,7 +367,7 @@ class ContentDigestCache {
 		if (!hashedInParallel) {
 			for (i in 0...misses.length)
 				try
-					missDigests[i] = Sha256.digest(File.getBytes(misses[i].path)).toHex()
+					missDigests[i] = Sha256.digest(HostFiles.readBytes(misses[i].path)).toHex()
 				catch (_:Exception) {}
 		}
 		// Record every hashed miss in original deterministic order under a single lock acquisition.

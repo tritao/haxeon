@@ -1,10 +1,9 @@
 package cli.diagnostics;
 
+import platform.HostFiles;
 import compiler.core.InternalError;
 import haxe.Json;
 import std.text.StringBuilder;
-import sys.FileSystem;
-import sys.io.File;
 
 /** An allocation census as the runtime writes it (`std.memory.Collector.writeCensus`). */
 typedef CensusFile = {
@@ -67,10 +66,10 @@ class AllocationReport {
 		}
 		if (path == null)
 			throw new InternalError(USAGE);
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			throw new InternalError('No allocation census at $path');
-		var census:CensusFile = cast Json.parse(File.getContent(path));
-		Sys.print(report(census, top));
+		var census:CensusFile = cast Json.parse(HostFiles.readText(path));
+		print(report(census, top));
 		return 0;
 	}
 

@@ -1,9 +1,9 @@
 package build.shader;
 
+import platform.HostFiles;
 import compiler.core.UsageError;
 import haxe.Json;
 import project.ManifestSchema.ManifestObject;
-import sys.io.File;
 
 typedef Attribute = {
 	final slot:Int;
@@ -88,7 +88,7 @@ typedef Program = {
 /** The boundary between the NativeKit reflection document and typed shader generation. */
 class ShaderSchema {
 	public static function read(path:String, target:String):Array<Program>
-		return parseJson(File.getContent(path), target, path);
+		return parseJson(HostFiles.readText(path), target, path);
 
 	public static function parseJson(text:String, target:String, ?context:String):Array<Program> {
 		var label = context ?? "nkgpu-shader-reflection/1";

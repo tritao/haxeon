@@ -1,8 +1,10 @@
 package build.native;
 
+import platform.HostSystem;
+import platform.HostFiles;
+import std.process.Environment;
 import compiler.core.Paths;
 import project.Sdk;
-import sys.FileSystem;
 
 /**
  * ccache for the native compiles of CMake packages, used when it is installed (`HAXEON_CCACHE=0` turns it off).
@@ -26,9 +28,9 @@ class NativeCompilerCache {
 	 * that names its toolset; otherwise the one on PATH.
 	 */
 	public static function executable(home:String):Null<String> {
-		if (Sys.getEnv("HAXEON_CCACHE") == "0")
+		if (Environment.variable("HAXEON_CCACHE") == "0")
 			return null;
-		var windows = Sys.systemName() == "Windows";
+		var windows = HostSystem.isWindows();
 		// MSVC's CL and _CL_ variables add options ccache cannot see, so it does not support them: it falls back to the
 		// compiler, and with ccache 4.14 that fallback left no object behind. With either set, compiles run directly.
 		if (windows && (msvcToolset() == null || hasValue("CL") || hasValue("_CL_")))
@@ -36,15 +38,15 @@ class NativeCompilerCache {
 		var source = Sdk.source(home),
 			pinned = source == null ? null : Paths.join([source, ".tools", "ccache", "ccache.exe"]);
 		if (windows && pinned != null)
-			return FileSystem.exists(pinned) ? pinned : null;
-		var search = Sys.getEnv("PATH");
+			return HostFiles.exists(pinned) ? pinned : null;
+		var search = Environment.variable("PATH");
 		if (search == null)
 			return null;
 		for (directory in search.split(windows ? ";" : ":")) {
 			if (directory.isEmpty())
 				continue;
 			var candidate = Paths.join([directory, windows ? "ccache.exe" : "ccache"]);
-			if (FileSystem.exists(candidate) && !FileSystem.isDirectory(candidate))
+			if (HostFiles.exists(candidate) && !HostFiles.isDirectory(candidate))
 				return candidate;
 		}
 		return null;
@@ -58,14 +60,14 @@ class NativeCompilerCache {
 	public static function msvcToolset():Null<String> {
 		var parts:Array<String> = [];
 		for (name in ["VCToolsVersion", "WindowsSDKVersion", "VSCMD_ARG_TGT_ARCH", "INCLUDE"]) {
-			var value = Sys.getEnv(name);
+			var value = Environment.variable(name);
 			parts.push(value == null ? "" : value.trim());
 		}
 		return parts[0] == "" || parts[1] == "" || parts[3] == "" ? null : parts.join("|");
 	}
 
 	static function hasValue(variable:String):Bool {
-		var value = Sys.getEnv(variable);
+		var value = Environment.variable(variable);
 		return value != null && value.trim() != "";
 	}
 
@@ -90,7 +92,7 @@ class NativeCompilerCache {
 	public static function environment(ccache:Null<String>, directories:Array<String>):Map<String, String> {
 		var result:Map<String, String> = [];
 		if (ccache != null) {
-			if (Sys.systemName() == "Windows") {
+			if (HostSystem.isWindows()) {
 				var toolset = msvcToolset();
 				if (toolset != null)
 					result.set("CCACHE_COMPILERCHECK", "string:" + toolset);

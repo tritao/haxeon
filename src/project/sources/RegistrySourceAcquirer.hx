@@ -1,5 +1,6 @@
 package project.sources;
 
+import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
@@ -11,8 +12,6 @@ import project.PackageManifest;
 import project.sources.RegistryIndex.MissingRelease;
 import std.crypto.Sha256;
 import std.fs.Files;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * Resolves registry releases: immutable ones, unpacked below their registry's index and checked against its checksum, and live
@@ -65,12 +64,12 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 				ManifestSchema.validatePathSegment(name, "registry package name");
 				ManifestSchema.validatePathSegment(release.version, "registry version");
 				var destination = Paths.join([registryDirectory, name, release.version]);
-				if (!FileSystem.exists(destination))
+				if (!HostFiles.exists(destination))
 					publishArchive(registryDirectory, name, release.version, checksum, destination, packageId);
-				else if (!FileSystem.isDirectory(destination))
+				else if (!HostFiles.isDirectory(destination))
 					throw new InternalError('Registry cache entry for "$packageId" is not a directory: $destination');
 				validateChecksum(destination, checksum, packageId);
-				new AcquiredSource(FileSystem.fullPath(destination),
+				new AcquiredSource(HostFiles.fullPath(destination),
 					PackageSource.Registry(registry, name, release.version), release.version,
 					checksum, release.compatibility);
 			case _:
@@ -104,11 +103,11 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 			packageId:PackageId):Void {
 		var archiveRoot = Paths.join([registryDirectory, "downloads"]),
 			archive = Paths.join([archiveRoot, '$name-$version.zip']);
-		if (!FileSystem.exists(archive))
+		if (!HostFiles.exists(archive))
 			archive = Paths.join([archiveRoot, '$name-$version.tar.gz']);
-		if (!FileSystem.exists(archive))
+		if (!HostFiles.exists(archive))
 			throw new InternalError('Registry release "$name@$version" is not in the Haxeon cache; place its archive at $archive');
-		var bytes = File.getBytes(archive);
+		var bytes = HostFiles.readBytes(archive);
 		if (Sha256.digest(bytes).toHex() != checksum)
 			throw new InternalError('Registry release "$packageId" failed checksum verification');
 		Files.createDirectory(Paths.directory(destination)).unwrap();
@@ -122,24 +121,24 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 		var sourceRoot = findManifestRoot(temporary);
 		if (sourceRoot == null)
 			throw new InternalError('Registry release "$packageId" does not contain ${PackageManifest.TOML_NAME}');
-		File.saveContent(Paths.join([sourceRoot, ".haxeon-checksum"]), checksum + "\n");
-		FileSystem.rename(sourceRoot, destination);
+		HostFiles.writeText(Paths.join([sourceRoot, ".haxeon-checksum"]), checksum + "\n");
+		HostFiles.rename(sourceRoot, destination);
 		if (sourceRoot != temporary)
-			try FileSystem.deleteDirectory(temporary) catch (_:Exception) {}
+			try HostFiles.deleteDirectory(temporary) catch (_:Exception) {}
 	}
 
 	function validateChecksum(root:String, expected:String, packageId:PackageId):Void {
 		var marker = Paths.join([root, ".haxeon-checksum"]);
-		if (!FileSystem.exists(marker) || File.getContent(marker).trim() != expected)
+		if (!HostFiles.exists(marker) || HostFiles.readText(marker).trim() != expected)
 			throw new InternalError('Registry source "$packageId" failed checksum verification');
 	}
 
 	function findManifestRoot(root:String):Null<String> {
 		if (PackageManifest.find(root) != null)
 			return root;
-		for (entry in FileSystem.readDirectory(root)) {
+		for (entry in HostFiles.readDirectory(root)) {
 			var path = Paths.join([root, entry]);
-			if (FileSystem.isDirectory(path) && PackageManifest.find(path) != null)
+			if (HostFiles.isDirectory(path) && PackageManifest.find(path) != null)
 				return path;
 		}
 		return null;

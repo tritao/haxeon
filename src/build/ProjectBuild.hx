@@ -1,5 +1,6 @@
 package build;
 
+import std.time.Clock;
 import build.BuildEnvironment.BuildProfile;
 import build.BuildScope;
 import build.LoweringContext;
@@ -150,7 +151,7 @@ class ProjectBuild {
 				|| scope == CompilerOnly) ? NativeArtifactDemand.None : NativeArtifactDemand.Shared,
 				options.aheadOfTime == true, nativesFromHost, options.consoleProgram == true,
 				skipUnsupportedWasmNative),
-			lowerStarted = Sys.time() * 1000.0;
+			lowerStarted = Clock.unixTime() * 1000.0;
 		var execution = PlanLowerer.lower(plan,
 			new LoweringContext(environment, {
 				project: project,
@@ -192,14 +193,14 @@ class ProjectBuild {
 		}
 		timings.addElapsed("plan and lower", lowerStarted);
 		if (planOnly) {
-			Sys.println('Build ${project.rootPackage.name} [${new TargetLayout(environment).targetDirectory()}]');
-			Sys.println(plan.toDebugString());
+			println('Build ${project.rootPackage.name} [${new TargetLayout(environment).targetDirectory()}]');
+			println(plan.toDebugString());
 			if (explain)
-				Sys.print(plan.toExplainString());
-			Sys.println("Actions:");
-			Sys.print(execution.toDebugString());
+				print(plan.toExplainString());
+			println("Actions:");
+			print(execution.toDebugString());
 			if (timingsEnabled)
-				Sys.print(timings.toString());
+				print(timings.toString());
 			return 0;
 		}
 		if (options.live == true && session != null && !session.liveCompiled)
@@ -209,7 +210,7 @@ class ProjectBuild {
 			shown.verbosity).execute(execution);
 		timings.add("execute", result.elapsedMs);
 		if (explain)
-			Sys.print(plan.toExplainString());
+			print(plan.toExplainString());
 		if (timingsEnabled)
 			BuildOutput.progress().writeString(timings.toString());
 		return result.exitCode;

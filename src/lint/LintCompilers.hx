@@ -1,12 +1,11 @@
 package lint;
 
+import platform.HostFiles;
 import compiler.Compiler;
 import compiler.core.EmbeddedText;
 import compiler.core.EmbeddedText.EmbeddedInput;
 import compiler.service.UnreachableFunctions.UnreachableAnalysis;
 import compiler.core.Paths;
-import sys.FileSystem;
-import sys.io.File;
 
 /** A compiler a lint left warm: what it was made for, and the request it was last used in. */
 private typedef WarmCompiler = {
@@ -158,7 +157,7 @@ class LintCompilers {
 
 	static function holds(entry:KeptAnswer, read:(path:String) -> String):Bool {
 		for (path => text in entry.texts)
-			if (!FileSystem.exists(path) || read(path) != text)
+			if (!HostFiles.exists(path) || read(path) != text)
 				return false;
 		for (input in entry.embedded)
 			if (EmbeddedText.changed(input))
@@ -206,7 +205,7 @@ class LintCompilers {
 			// A module projected from an FFI interface has no file: the interface is part of the key.
 			if (!Paths.isAbsolute(path))
 				continue;
-			if (!FileSystem.exists(path))
+			if (!HostFiles.exists(path))
 				return false;
 			compiler.refreshLoadedSource(name, read(path));
 		}

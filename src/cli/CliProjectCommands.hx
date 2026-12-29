@@ -1,5 +1,8 @@
 package cli;
 
+import platform.HostFiles;
+import std.fs.Files;
+import std.time.Clock;
 import build.NativeTargetSupport;
 import build.WorkspaceBuild;
 import build.WorkspaceManifest;
@@ -27,8 +30,6 @@ import project.sources.RegistryIndex;
 import project.sources.RegistryPublisher;
 import project.sources.SourceCache;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 private typedef PackageOptions = {
 	final projectPath:String;
@@ -85,8 +86,8 @@ class CliProjectCommands {
 			return migrateWorkspace(workspacePath, dryRun);
 		if (projectPath != null)
 			return migrateProject(projectPath, dryRun);
-		var directory = Cli.resolvePath(".", Sys.getCwd());
-		if (FileSystem.exists(Paths.join([directory, PackageManifest.JSON_NAME])))
+		var directory = Cli.resolvePath(".", Files.workingDirectory().toString());
+		if (HostFiles.exists(Paths.join([directory, PackageManifest.JSON_NAME])))
 			return migrateProject(directory, dryRun);
 		var jsonWorkspaces = WorkspaceManifest.filesWithSuffix(directory, WorkspaceManifest.JSON_SUFFIX);
 		if (jsonWorkspaces.length == 1)
@@ -94,7 +95,7 @@ class CliProjectCommands {
 		if (jsonWorkspaces.length > 1)
 			throw new UsageError('Multiple workspace files found in $directory ('
 				+ [for (file in jsonWorkspaces) Paths.withoutDirectory(file)].join(", ") + '); pass --workspace PATH');
-		if (FileSystem.exists(Paths.join([directory, PackageManifest.TOML_NAME])))
+		if (HostFiles.exists(Paths.join([directory, PackageManifest.TOML_NAME])))
 			throw new UsageError('${Paths.join([directory, PackageManifest.TOML_NAME])} is already TOML');
 		var tomlWorkspaces = WorkspaceManifest.filesWithSuffix(directory, WorkspaceManifest.TOML_SUFFIX);
 		if (tomlWorkspaces.length > 0)
@@ -105,29 +106,29 @@ class CliProjectCommands {
 	static function migrateProject(projectPath:String, dryRun:Bool):Int {
 		var manifestPath = projectManifestForMigration(projectPath, dryRun);
 		if (PackageManifest.isToml(manifestPath))
-			throw new UsageError(FileSystem.exists(manifestPath)
+			throw new UsageError(HostFiles.exists(manifestPath)
 				? '$manifestPath is already TOML' : 'Project file not found: $manifestPath');
-		if (!FileSystem.exists(manifestPath))
+		if (!HostFiles.exists(manifestPath))
 			throw new UsageError('Project file not found: $manifestPath');
 		var tomlPath = Paths.withExtension(manifestPath, "toml");
 		if (tomlPath == manifestPath)
 			throw new UsageError('$manifestPath is not a JSON manifest');
-		var toml = PackageManifest.migrateToToml(manifestPath, File.getContent(manifestPath));
+		var toml = PackageManifest.migrateToToml(manifestPath, HostFiles.readText(manifestPath));
 		if (dryRun) {
-			Sys.print(toml);
+			print(toml);
 			return 0;
 		}
-		if (FileSystem.exists(tomlPath))
+		if (HostFiles.exists(tomlPath))
 			throw new UsageError('${Paths.directory(manifestPath)} has both ${Paths.withoutDirectory(tomlPath)} and ${Paths.withoutDirectory(manifestPath)}; remove ${Paths.withoutDirectory(manifestPath)}');
-		File.saveContent(tomlPath, toml);
-		FileSystem.deleteFile(manifestPath);
-		Sys.println('Migrated ${Cli.displayPath(manifestPath)} to ${Cli.displayPath(tomlPath)}');
+		HostFiles.writeText(tomlPath, toml);
+		HostFiles.deleteFile(manifestPath);
+		println('Migrated ${Cli.displayPath(manifestPath)} to ${Cli.displayPath(tomlPath)}');
 		return 0;
 	}
 
 	static function migrateWorkspace(workspacePath:String, dryRun:Bool):Int {
-		var path = Cli.resolvePath(workspacePath, Sys.getCwd());
-		if (!FileSystem.isDirectory(path))
+		var path = Cli.resolvePath(workspacePath, Files.workingDirectory().toString());
+		if (!HostFiles.isDirectory(path))
 			return migrateWorkspaceFile(path, dryRun);
 		var jsonWorkspaces = WorkspaceManifest.filesWithSuffix(path, WorkspaceManifest.JSON_SUFFIX);
 		if (jsonWorkspaces.length == 1)
@@ -143,30 +144,30 @@ class CliProjectCommands {
 
 	static function migrateWorkspaceFile(manifestPath:String, dryRun:Bool):Int {
 		if (WorkspaceManifest.isToml(manifestPath))
-			throw new UsageError(FileSystem.exists(manifestPath)
+			throw new UsageError(HostFiles.exists(manifestPath)
 				? '$manifestPath is already TOML' : 'Workspace file not found: $manifestPath');
-		if (!FileSystem.exists(manifestPath))
+		if (!HostFiles.exists(manifestPath))
 			throw new UsageError('Workspace file not found: $manifestPath');
 		var tomlPath = Paths.withExtension(manifestPath, "toml");
 		if (tomlPath == manifestPath)
 			throw new UsageError('$manifestPath is not a JSON workspace file');
-		var toml = WorkspaceManifest.migrateToToml(manifestPath, File.getContent(manifestPath));
+		var toml = WorkspaceManifest.migrateToToml(manifestPath, HostFiles.readText(manifestPath));
 		if (dryRun) {
-			Sys.print(toml);
+			print(toml);
 			return 0;
 		}
-		if (FileSystem.exists(tomlPath))
+		if (HostFiles.exists(tomlPath))
 			throw new UsageError('${Paths.directory(manifestPath)} has both ${Paths.withoutDirectory(tomlPath)} and ${Paths.withoutDirectory(manifestPath)}; remove ${Paths.withoutDirectory(manifestPath)}');
-		File.saveContent(tomlPath, toml);
-		FileSystem.deleteFile(manifestPath);
-		Sys.println('Migrated ${Cli.displayPath(manifestPath)} to ${Cli.displayPath(tomlPath)}');
+		HostFiles.writeText(tomlPath, toml);
+		HostFiles.deleteFile(manifestPath);
+		println('Migrated ${Cli.displayPath(manifestPath)} to ${Cli.displayPath(tomlPath)}');
 		return 0;
 	}
 
 	public static function add(arguments:Array<String>):Int {
 		var options = parseAddOptions(arguments),
 			manifestPath = Cli.projectManifest(options.projectPath);
-		if (!FileSystem.exists(manifestPath))
+		if (!HostFiles.exists(manifestPath))
 			throw new UsageError('Project file not found: $manifestPath');
 		var name = options.name != null ? options.name : (options.git == null ? null : inferPackageName(options.git));
 		if (name == null || name.isEmpty())
@@ -184,7 +185,7 @@ class CliProjectCommands {
 			added = 'Added ${name} ${range} from the "$registry" registry';
 		}
 		addTomlDependency(manifestPath, name, source);
-		Sys.println(added);
+		println(added);
 		return 0;
 	}
 
@@ -197,7 +198,7 @@ class CliProjectCommands {
 	 * the file, comments included, as it is. The result must read back as a manifest that declares the dependency.
 	 */
 	static function addTomlDependency(manifestPath:String, name:String, source:Dynamic):Void {
-		var content = File.getContent(manifestPath),
+		var content = HostFiles.readText(manifestPath),
 			dependencies:Dynamic = Reflect.field(PackageManifest.decode(manifestPath, content), "dependencies");
 		if (dependencies is Array) {
 			if ((cast dependencies:Array<Dynamic>).indexOf(name) >= 0)
@@ -237,20 +238,20 @@ class CliProjectCommands {
 			}
 		if (!declares)
 			throw new InternalError('Could not add "$name" to $manifestPath ($problem); add `$line` to its dependencies by hand');
-		File.saveContent(manifestPath, updated);
+		HostFiles.writeText(manifestPath, updated);
 	}
 
 	public static function install(arguments:Array<String>):Int {
 		var options = parsePackageOptions(arguments, true, "install"),
 			manifestPath = Cli.projectManifest(options.projectPath),
 			lockPath = Cli.lockfilePath(manifestPath),
-			lockfile = FileSystem.exists(lockPath) ? PackageLockfile.parse(lockPath, File.getContent(lockPath)) : null;
+			lockfile = HostFiles.exists(lockPath) ? PackageLockfile.parse(lockPath, HostFiles.readText(lockPath)) : null;
 		if (options.locked && lockfile == null)
 			throw new InternalError('haxeon.lock is required for "haxeon install --locked"');
 		var project = resolveProject(manifestPath, lockfile, options.locked);
 		if (!options.locked)
 			project.lockfile.save(lockPath);
-		Sys.println('${options.locked ? "Validated" : "Installed"} ${project.packages.packages.length} packages');
+		println('${options.locked ? "Validated" : "Installed"} ${project.packages.packages.length} packages');
 		return 0;
 	}
 
@@ -259,7 +260,7 @@ class CliProjectCommands {
 			manifestPath = Cli.projectManifest(options.projectPath),
 			project = resolveProject(manifestPath, null, false);
 		project.lockfile.save(Cli.lockfilePath(manifestPath));
-		Sys.println('Updated ${project.packages.packages.length} packages');
+		println('Updated ${project.packages.packages.length} packages');
 		return 0;
 	}
 
@@ -268,8 +269,8 @@ class CliProjectCommands {
 			manifestPath = Cli.projectManifest(options.projectPath),
 			checksum = RegistryPublisher.publish(manifestPath,
 				Paths.join([SourceCache.registryRoot(), TextDigest.sha256(options.registry)]),
-				PackageManifest.parse(manifestPath, File.getContent(manifestPath)).packageName, options.version, []);
-		Sys.println('Published ${options.version} from $manifestPath to ${options.registry} (checksum $checksum)');
+				PackageManifest.parse(manifestPath, HostFiles.readText(manifestPath)).packageName, options.version, []);
+		println('Published ${options.version} from $manifestPath to ${options.registry} (checksum $checksum)');
 		return 0;
 	}
 
@@ -281,17 +282,17 @@ class CliProjectCommands {
 			project = Cli.discoverProject(manifestPath),
 			target = Target.parse(project.manifest.target);
 		NativeTargetSupport.validate(project, target);
-		Sys.println('Package graph for ${project.rootPackage.name} [${target.toString()}]');
+		println('Package graph for ${project.rootPackage.name} [${target.toString()}]');
 		for (resolvedPackage in project.packages.packages) {
 			var native = resolvedPackage.manifest.native == null ? "none"
 				: resolvedPackage.manifest.native.cmake != null ? "cmake"
 				: resolvedPackage.manifest.native.cargo != null ? "cargo" : "sources";
-			Sys.println('  ${resolvedPackage.name} ${PackageSourceTools.describe(resolvedPackage.source)} native:$native');
+			println('  ${resolvedPackage.name} ${PackageSourceTools.describe(resolvedPackage.source)} native:$native');
 		}
-		if (FileSystem.exists(Cli.lockfilePath(manifestPath)))
-			Sys.println("  lockfile: validated");
+		if (HostFiles.exists(Cli.lockfilePath(manifestPath)))
+			println("  lockfile: validated");
 		else
-			Sys.println("  lockfile: not present");
+			println("  lockfile: not present");
 		return 0;
 	}
 
@@ -326,7 +327,7 @@ class CliProjectCommands {
 			path = packagePath(project.rootPackage, packageName, project, new Map());
 		if (path == null)
 			throw new InternalError('Package "$packageName" is not reachable from ${project.rootPackage.name}');
-		Sys.println(path.join(" -> "));
+		println(path.join(" -> "));
 		return 0;
 	}
 
@@ -338,28 +339,28 @@ class CliProjectCommands {
 		var options = parsePackageOptions(arguments, false, "clean"),
 			manifestPath = Cli.projectManifest(options.projectPath),
 			directories:Array<String> = [];
-		if (!FileSystem.exists(manifestPath))
+		if (!HostFiles.exists(manifestPath))
 			throw new UsageError('Project file not found: $manifestPath');
 		var testsDirectory = Paths.join([Paths.directory(manifestPath), "tests"]),
-			tests = FileSystem.isDirectory(testsDirectory) ? PackageManifest.find(testsDirectory) : null;
+			tests = HostFiles.isDirectory(testsDirectory) ? PackageManifest.find(testsDirectory) : null;
 		directories = buildDirectories(manifestPath);
 		if (tests != null)
 			directories = directories.concat(buildDirectories(tests));
 		var removed = 0;
 		for (directory in directories)
-			if (FileSystem.exists(directory)) {
+			if (HostFiles.exists(directory)) {
 				FileTree.removeAll(directory).unwrap();
-				Sys.println('Removed ${Cli.displayPath(directory)}');
+				println('Removed ${Cli.displayPath(directory)}');
 				removed++;
 			}
 		if (removed == 0)
-			Sys.println("Nothing to remove");
+			println("Nothing to remove");
 		return 0;
 	}
 
 	/** A project's build directories. One that would hold the project itself is refused, never removed. */
 	static function buildDirectories(manifestPath:String):Array<String> {
-		var manifest = PackageManifest.parse(manifestPath, File.getContent(manifestPath)),
+		var manifest = PackageManifest.parse(manifestPath, HostFiles.readText(manifestPath)),
 			root = Paths.normalize(Paths.directory(manifestPath));
 		return [for (suffix in ["", "-instrument"]) {
 			var directory = Cli.resolvePath(manifest.outputDir + suffix, root);
@@ -378,7 +379,7 @@ class CliProjectCommands {
 			checkOnly = subcommand == "check",
 			reporting = workspaceReporting(options, checkOnly),
 			jobs = options.jobs ?? CliBuildOptions.defaultWorkspaceJobs(),
-			cwd = Sys.getCwd(),
+			cwd = Files.workingDirectory().toString(),
 			path = options.path,
 			resolvedPath = path != null ? Cli.resolvePath(path, cwd) : WorkspaceManifest.find(cwd);
 		if (resolvedPath == null)
@@ -388,12 +389,12 @@ class CliProjectCommands {
 		if (selected.length == 0)
 			throw new InternalError("No workspace projects selected");
 		var generateTestEntry = checkOnly || subcommand == "test",
-			started = Sys.time() * 1000.0,
+			started = Clock.unixTime() * 1000.0,
 			lowered = WorkspaceBuild.lower(workspace, selected,
 				manifest -> resolveWorkspaceMember(manifest, checkOnly, generateTestEntry),
 				Cli.haxeonHome(), [], checkOnly, options.warningsAsErrors, reporting.warnings,
 				reporting.style),
-			elapsed = Sys.time() * 1000.0 - started;
+			elapsed = Clock.unixTime() * 1000.0 - started;
 		if (subcommand != "plan") {
 			FfiProvider.syncProjectsAudits([for (member in lowered.projects) member.project],
 				options.frozenFfi || FfiProvider.isCiEnvironment(),
@@ -406,7 +407,7 @@ class CliProjectCommands {
 			// Left out by `-v quiet`, which prints diagnostics and what failed.
 			function say(line:String):Void
 				if (verbosity.atLeast(Verbosity.Minimal))
-					Sys.println(line);
+					println(line);
 			executor.maxConcurrentCompilers = options.compilers;
 			executor.keepGoing = options.keepGoing;
 			var ninja = checkOnly ? "" : NativeCMakeProvider.ninjaExecutable(Cli.haxeonHome()),
@@ -467,21 +468,21 @@ class CliProjectCommands {
 				for (action in lowered.plan.actions)
 					if (action.id.key().startsWith("native-cmake-")) action
 			];
-		Sys.println('Workspace ${workspace.path}: ${selected.length} projects');
+		println('Workspace ${workspace.path}: ${selected.length} projects');
 		for (member in lowered.projects)
-			Sys.println('  ${member.name}: ${member.actions.length} actions');
-		Sys.println('Actions: ${lowered.rawActionCount} requested -> ${lowered.plan.actions.length} after merging (${lowered.rawActionCount - lowered.plan.actions.length} shared)');
-		Sys.println('CMake actions: ${cmake.length} (each project would otherwise run its own)');
+			println('  ${member.name}: ${member.actions.length} actions');
+		println('Actions: ${lowered.rawActionCount} requested -> ${lowered.plan.actions.length} after merging (${lowered.rawActionCount - lowered.plan.actions.length} shared)');
+		println('CMake actions: ${cmake.length} (each project would otherwise run its own)');
 		if (shared.length > 0) {
-			Sys.println("Shared actions:");
+			println("Shared actions:");
 			for (action in shared) {
 				var users = lowered.requestedBy.get(action.id.key()) ?? [];
-				Sys.println('  ${action.id}  x${users.length}: ${users.join(", ")}');
+				println('  ${action.id}  x${users.length}: ${users.join(", ")}');
 			}
 		}
 		if (options.showActions)
-			Sys.print(lowered.plan.toDebugString());
-		Sys.println('Planned in ${Std.int(elapsed)} ms');
+			print(lowered.plan.toDebugString());
+		println('Planned in ${Std.int(elapsed)} ms');
 		return 0;
 	}
 
@@ -662,7 +663,7 @@ class CliProjectCommands {
 
 	static function printTree(packageValue:ResolvedPackage, project:ResolvedProject, prefix:String,
 			active:Map<String, Bool>):Void {
-		Sys.println('$prefix${packageValue.name} [${projectPackageSource(packageValue)}]');
+		println('$prefix${packageValue.name} [${projectPackageSource(packageValue)}]');
 		if (active.exists(packageValue.name))
 			return;
 		active.set(packageValue.name, true);
@@ -700,12 +701,12 @@ class CliProjectCommands {
 
 	/** The manifest `haxeon migrate --project` names: the file, or the haxeon.toml or legacy haxeon.json of the directory. */
 	static function projectManifestForMigration(projectPath:String, dryRun:Bool):String {
-		var path = Cli.resolvePath(projectPath, Sys.getCwd());
-		if (!FileSystem.isDirectory(path))
+		var path = Cli.resolvePath(projectPath, Files.workingDirectory().toString());
+		if (!HostFiles.isDirectory(path))
 			return path;
 		if (dryRun) {
 			var json = Paths.join([path, PackageManifest.JSON_NAME]);
-			if (FileSystem.exists(json))
+			if (HostFiles.exists(json))
 				return json;
 		}
 		var found = PackageManifest.findForMigration(path);

@@ -1,12 +1,13 @@
 package cli.dev;
 
+import platform.Console;
+import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Token;
-import sys.io.File;
 import sys.io.Process;
 
 /**
@@ -34,21 +35,21 @@ class HostBindings {
 
 	public static function run(arguments:Array<String>, home:String):Int {
 		if (arguments.length != 0) {
-			Sys.stderr().writeString("Usage: haxeon dev check-host-bindings\n");
+			Console.writeError("Usage: haxeon dev check-host-bindings\n");
 			return 2;
 		}
 		var files = [for (path in tracked(home)) if (!exempt(path)) path], problems = [];
 		for (relative in files)
-			for (problem in check(relative, File.getContent(Paths.join([home, relative]))))
+			for (problem in check(relative, HostFiles.readText(Paths.join([home, relative]))))
 				problems.push(problem);
 		for (problem in problems)
-			Sys.stderr().writeString('FAIL: $problem\n');
+			Console.writeError('FAIL: $problem\n');
 		if (problems.length > 0) {
 			Sys.stderr()
 				.writeString('FAIL: reach the host through std.*\n');
 			return 1;
 		}
-		Sys.println('PASS: the ${files.length} checked Haxe files bind no natives and name no hl.* types');
+		println('PASS: the ${files.length} checked Haxe files bind no natives and name no hl.* types');
 		return 0;
 	}
 

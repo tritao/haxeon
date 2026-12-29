@@ -30,9 +30,9 @@ class BuildOutput {
 	public static function line(text:String):Void {
 		if (!tryKeep(text)) {
 			if (onStandardError)
-				Sys.stderr().writeString(text + "\n");
+				Console.writeError(text + "\n");
 			else
-				Sys.println(text);
+				println(text);
 		}
 		// Listeners (a watch's events file) get the text without the terminal's colours.
 		OutputCapture.record(stripAnsi(text) + "\n");
@@ -50,8 +50,8 @@ class BuildOutput {
 	public static function error(text:String):Void {
 		if (!tryKeep(text)) {
 			// What standard output holds goes first, so the two read in order when they share a pipe.
-			Sys.stdout().flush();
-			Sys.stderr().writeString(text + "\n");
+			Console.flush();
+			Console.writeError(text + "\n");
 		}
 		// Listeners (a watch's events file) get the text without the terminal's colours.
 		OutputCapture.record(stripAnsi(text) + "\n");

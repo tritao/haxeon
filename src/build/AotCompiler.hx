@@ -1,5 +1,6 @@
 package build;
 
+import platform.HostFiles;
 import build.execution.ContentDigestCache;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
@@ -7,8 +8,6 @@ import platform.BuildOutput;
 import project.Sdk;
 import std.fs.Files;
 import std.text.StringBuilder;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * Haxeon built ahead of time to C (`--target=hlc`, docs/design/AOT_BACKEND.md): the executable `haxeon-aot` beside the VM,
@@ -128,7 +127,7 @@ class AotCompiler {
 
 	/** Whether the file `path`, or every file below the directory `path`, last changed in a second before `time`. */
 	static function unchangedSince(path:String, time:Float):Bool {
-		if (!FileSystem.isDirectory(path))
+		if (!HostFiles.isDirectory(path))
 			return changedAt(path) < time;
 		for (entry in Files.list(path).unwrap())
 			if (!unchangedSince(path + "/" + entry.name, time))
@@ -138,7 +137,7 @@ class AotCompiler {
 
 	/** When the file `path` last changed, in milliseconds: its status change too, which no write can put back. */
 	static function changedAt(path:String):Float {
-		var stat = FileSystem.stat(path), modified = stat.mtime.getTime(), changed = stat.ctime.getTime();
+		var stat = HostFiles.status(path), modified = stat.modifiedMilliseconds, changed = stat.changedMilliseconds;
 		return modified > changed ? modified : changed;
 	}
 
@@ -174,7 +173,7 @@ class AotCompiler {
 			nativeDigest = digest.matching(native, stamp(home));
 		if (nativeDigest != null)
 			return {command: [native], native: true, sourceDigest: nativeDigest};
-		if (announceStale && !staleAnnounced && FileSystem.exists(native)) {
+		if (announceStale && !staleAnnounced && HostFiles.exists(native)) {
 			staleAnnounced = true;
 			BuildOutput.error(staleNotice());
 		}
@@ -244,7 +243,7 @@ class AotCompiler {
 		for (entry in entries) {
 			var child = relative == "" ? entry.name : relative + "/" + entry.name, path = root + "/" + child;
 			// A link to a directory counts as one: the kind of any other entry came with its name, without asking for each file's.
-			if (entry.kind == Directory || (entry.kind == SymbolicLink && FileSystem.isDirectory(path)))
+			if (entry.kind == Directory || (entry.kind == SymbolicLink && HostFiles.isDirectory(path)))
 				listTree(root, child, lines, paths);
 			else {
 				lines.push(child);
@@ -293,10 +292,10 @@ class SourcesDigest {
 	/** The digest when the program `path` exists and its stamp matches it. */
 	public function matching(path:String, stampPath:String):Null<String> {
 		try {
-			if (!FileSystem.exists(path) || !FileSystem.exists(stampPath))
+			if (!HostFiles.exists(path) || !HostFiles.exists(stampPath))
 				return null;
 			var known = value();
-			return known != null && File.getContent(stampPath).trim() == known ? known : null;
+			return known != null && HostFiles.readText(stampPath).trim() == known ? known : null;
 		} catch (_:Exception) {
 			return null;
 		}

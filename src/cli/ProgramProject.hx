@@ -1,11 +1,11 @@
 package cli;
 
+import platform.HostFiles;
+import std.time.Clock;
 import compiler.core.Paths;
 import platform.UserCache;
 import project.PackageManifest;
 import std.fs.FileTree;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * A program the CLI builds with no manifest of its own: a script (`haxeon script.hx`) or one compilation of a Haxe command
@@ -42,9 +42,9 @@ class ProgramProject {
 	public static function directory(name:String, variable:Null<String>, key:String):String {
 		var root = UserCache.directory(name, variable), directory = Paths.join([root, key]);
 		// Parents too: the first program makes its cache.
-		if (!FileSystem.exists(directory))
-			FileSystem.createDirectory(directory);
-		File.saveContent(Paths.join([directory, LAST_RUN]), Std.string(Sys.time()));
+		if (!HostFiles.exists(directory))
+			HostFiles.createDirectory(directory);
+		HostFiles.writeText(Paths.join([directory, LAST_RUN]), Std.string(Clock.unixTime()));
 		prune(root, directory);
 		return directory;
 	}
@@ -56,14 +56,14 @@ class ProgramProject {
 
 	/** Removes the builds of programs that have not been used for `UNUSED_SECONDS`, the current one aside. */
 	static function prune(root:String, current:String):Void {
-		var now = Sys.time();
-		for (name in FileSystem.readDirectory(root)) {
+		var now = Clock.unixTime();
+		for (name in HostFiles.readDirectory(root)) {
 			var directory = Paths.join([root, name]);
-			if (directory == current || !FileSystem.isDirectory(directory))
+			if (directory == current || !HostFiles.isDirectory(directory))
 				continue;
 			var stamp = Paths.join([directory, LAST_RUN]),
-				lastRun = FileSystem.exists(stamp)
-					? Std.parseFloat(File.getContent(stamp)) : FileSystem.stat(directory).mtime.getTime() / 1000;
+				lastRun = HostFiles.exists(stamp)
+					? Std.parseFloat(HostFiles.readText(stamp)) : HostFiles.status(directory).modifiedMilliseconds / 1000;
 			if (Math.isNaN(lastRun) || now - lastRun > UNUSED_SECONDS)
 				try
 					FileTree.removeAll(directory).unwrap()

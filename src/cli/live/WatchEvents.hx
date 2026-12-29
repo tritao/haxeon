@@ -1,7 +1,10 @@
 package cli.live;
 
+import platform.Console;
+import platform.HostFiles;
+import std.process.Environment;
+import std.time.Clock;
 import haxe.Json;
-import sys.io.File;
 
 /**
 	What `haxeon run --watch` does with each edit, one JSON object per line in `<output>.watch-events.jsonl`, for the
@@ -34,13 +37,13 @@ class WatchEvents {
 
 	/** The events file of the watch this process runs under, or null outside one. */
 	public static function current():Null<String> {
-		var path = Sys.getEnv(ENVIRONMENT);
+		var path = Environment.variable(ENVIRONMENT);
 		return path == null || path.isEmpty() ? null : path;
 	}
 
 	/** Whether timing events are enabled (`HAXEON_WATCH_TIMINGS=1`), checked before measuring or formatting on the hot path. */
 	public static function timingsEnabled():Bool
-		return Sys.getEnv("HAXEON_WATCH_TIMINGS") == "1";
+		return Environment.variable("HAXEON_WATCH_TIMINGS") == "1";
 
 	/** A `timing` event naming a point an edit's rebuild reached, when HAXEON_WATCH_TIMINGS=1 (for timing a live edit's stages). */
 	public static function mark(label:String):Void {
@@ -51,9 +54,9 @@ class WatchEvents {
 	/** Starts the file empty, for a new watch. */
 	public static function reset(path:String):Void {
 		try
-			File.saveContent(path, "")
+			HostFiles.writeText(path, "")
 		catch (error:Exception)
-			Sys.stderr().writeString('haxeon: could not start $path: ${Std.string(error)}\n');
+			Console.writeError('haxeon: could not start $path: ${Std.string(error)}\n');
 	}
 
 	public static function emit(path:Null<String>, kind:String, ?build:Int, ?revision:Int, ?line:String,
@@ -69,7 +72,7 @@ class WatchEvents {
 			?message:String):String
 		return Json.stringify({
 			kind: kind,
-			time: Math.ffloor(Sys.time() * 1000.0),
+			time: Math.ffloor(Clock.unixTime() * 1000.0),
 			build: build,
 			revision: revision,
 			line: line,
@@ -81,7 +84,7 @@ class WatchEvents {
 	/** Appends whole event lines in one open, write and close. A failure is swallowed: the events file never breaks a build. */
 	public static function append(path:String, text:String):Void {
 		try {
-			File.appendContent(path, text);
+			HostFiles.appendText(path, text);
 		} catch (_:Exception) {}
 	}
 }

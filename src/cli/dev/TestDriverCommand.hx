@@ -1,9 +1,12 @@
 package cli.dev;
 
+import platform.Console;
+import platform.HostFiles;
+import std.fs.Files;
+import std.process.Environment;
 import build.HashLinkPath;
 import platform.ProcessStatus;
 import project.Sdk;
-import sys.FileSystem;
 
 /**
  * `haxeon dev test-driver [jobs] [--suite NAMES] [--test REGEX] [--list]`: the test driver, with the options after the job count
@@ -21,8 +24,8 @@ class TestDriverCommand {
 			options = arguments.slice(1);
 		}
 		var vm = HashLinkPath.executable(Sdk.ofCheckout(home));
-		if (!FileSystem.exists(vm)) {
-			Sys.stderr().writeString('Missing $vm; build the native runtime first (scripts/build-native)\n');
+		if (!HostFiles.exists(vm)) {
+			Console.writeError('Missing $vm; build the native runtime first (scripts/build-native)\n');
 			return 1;
 		}
 		var artifacts = new ToolArtifacts(home), buildTool = pinned("HAXEON_BUILD_HL");
@@ -32,9 +35,9 @@ class TestDriverCommand {
 			Sys.putEnv("HAXEON_COMPILER_SERVER_HL",
 				artifacts.resolve({main: "cli.CompilerServer", classPaths: [], defines: []}));
 		// The driver's progress as it happens, also into a pipe or a CI log (unless the caller chose).
-		if (Sys.getEnv("HL_STDOUT_FLUSH") == null)
+		if (Environment.variable("HL_STDOUT_FLUSH") == null)
 			Sys.putEnv("HL_STDOUT_FLUSH", "1");
-		var previous = Sys.getCwd();
+		var previous = Files.workingDirectory().toString();
 		Sys.setCwd(home);
 		var status = ProcessStatus.run(vm, [buildTool, "test", jobs].concat(options));
 		Sys.setCwd(previous);
@@ -42,7 +45,7 @@ class TestDriverCommand {
 	}
 
 	static function pinned(variable:String):Null<String> {
-		var value = Sys.getEnv(variable);
+		var value = Environment.variable(variable);
 		return value == null || value == "" ? null : value;
 	}
 }

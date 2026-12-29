@@ -1,5 +1,6 @@
 package cli;
 
+import platform.HostFiles;
 import compiler.backend.BackendTargets;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
@@ -12,8 +13,6 @@ import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import platform.Target;
 import project.ResolvedProject;
-import sys.FileSystem;
-import sys.io.File;
 
 /** Metadata and signature discovered for a `@:test` module function. */
 typedef DiscoveredTest = {
@@ -67,22 +66,22 @@ class TestEntry {
 	static function writeDiscovered(project:ResolvedProject, directory:String, tests:Array<DiscoveredTest>,
 			target:Target, wasmFilter:String):String {
 		// A source root holding the build directory would claim the entry as one of its own modules, under another name.
-		var built = Paths.addTrailingSlash(Paths.normalize(FileSystem.absolutePath(project.buildDirectory)));
+		var built = Paths.addTrailingSlash(Paths.normalize(HostFiles.absolutePath(project.buildDirectory)));
 		for (root in project.rootPackage.sourceRoots)
-			if (built.startsWith(Paths.addTrailingSlash(Paths.normalize(FileSystem.absolutePath(root)))))
+			if (built.startsWith(Paths.addTrailingSlash(Paths.normalize(HostFiles.absolutePath(root)))))
 				throw new UsageError('${project.manifestPath}: source root $root holds the build directory; keep the tests\' sources in a directory of their own, such as src');
 		var entryPath = Paths.join([directory, MODULE + ".hx"]),
 			content = target.isWasm() ? wasmSource(tests, wasmFilter) : source(tests);
-		if (FileSystem.exists(directory))
-			for (entry in FileSystem.readDirectory(directory)) {
+		if (HostFiles.exists(directory))
+			for (entry in HostFiles.readDirectory(directory)) {
 				var full = Paths.join([directory, entry]);
-				if (!FileSystem.isDirectory(full) && entry != MODULE + ".hx")
-					FileSystem.deleteFile(full);
+				if (!HostFiles.isDirectory(full) && entry != MODULE + ".hx")
+					HostFiles.deleteFile(full);
 			}
 			else
-				FileSystem.createDirectory(directory);
-		if (!FileSystem.exists(entryPath) || File.getContent(entryPath) != content)
-			File.saveContent(entryPath, content);
+				HostFiles.createDirectory(directory);
+		if (!HostFiles.exists(entryPath) || HostFiles.readText(entryPath) != content)
+			HostFiles.writeText(entryPath, content);
 		return directory;
 	}
 
@@ -98,7 +97,7 @@ class TestEntry {
 		for (path in files) {
 			if (!path.endsWith(".hx"))
 				continue;
-			var file = new SourceFile(path, File.getContent(path)),
+			var file = new SourceFile(path, HostFiles.readText(path)),
 				conditional = ConditionalCompilation.process(file, enabled),
 				ast = new Parser(new Lexer(file, conditional.text).tokenizeTable(), null,
 					conditional.inactive).parseProgram(),

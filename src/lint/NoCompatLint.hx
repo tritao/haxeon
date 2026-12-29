@@ -1,10 +1,10 @@
 package lint;
 
+import platform.HostFiles;
 import build.WorkspaceManifest;
 import build.WorkspaceManifest.WorkspaceLintPolicy;
 import haxe.Json;
 import compiler.core.TomlDocument;
-import sys.io.File;
 import workspace.WorkspaceFiles;
 
 /**
@@ -34,7 +34,7 @@ class NoCompatLint {
 	public static function run(workspacePath:String, ?policyPath:String):Int {
 		var findings = check(workspacePath, policyPath);
 		for (finding in findings)
-			Sys.println(finding);
+			println(finding);
 		return findings.length > 0 ? 1 : 0;
 	}
 
@@ -62,7 +62,7 @@ class NoCompatLint {
 			findings:Array<{path:String, line:Int, message:String}>):Void {
 		var content:String;
 		try {
-			content = File.getContent(manifest);
+			content = HostFiles.readText(manifest);
 		} catch (error:Exception) {
 			findings.push({path: manifest, line: 1, message: 'unreadable manifest: $error'});
 			return;

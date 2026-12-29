@@ -1,11 +1,11 @@
 package platform;
 
+import std.process.Environment;
+import std.time.Clock;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import std.bytes.Bytes;
 import std.fs.Files;
-import sys.FileSystem;
-import sys.io.File;
 import sys.io.Process;
 import sys.thread.Lock;
 import sys.thread.Mutex;
@@ -19,7 +19,7 @@ class ProcessRunner {
 
 	/**
 	 * A copy of an environment variable, read while no launch is changing the environment. On HashLink for Windows,
-	 * Sys.getEnv returns a String over the C runtime's own copy of the value, which the next Sys.putEnv of that variable
+	 * Environment.variable returns a String over the C runtime's own copy of the value, which the next Sys.putEnv of that variable
 	 * frees, and a launch sets its process's variables in this process while it starts it. Code that can run while
 	 * actions execute reads the environment through here.
 	 */
@@ -27,7 +27,7 @@ class ProcessRunner {
 		launchMutex.acquire();
 		var value:Null<String> = null;
 		try {
-			value = copyOf(Sys.getEnv(name));
+			value = copyOf(Environment.variable(name));
 		} catch (error:Exception) {
 			launchMutex.release();
 			throw error;
@@ -47,7 +47,7 @@ class ProcessRunner {
 		try {
 			for (key in updates.keys()) {
 				var value = updates.get(key);
-				if (value != null && Sys.getEnv(key) != value)
+				if (value != null && Environment.variable(key) != value)
 					Sys.putEnv(key, value);
 			}
 		} catch (error:Exception) {
@@ -80,18 +80,18 @@ class ProcessRunner {
 		try {
 			// Read under the lock: another launch may have the process in its own working directory, and recording
 			// that one as "previous" would leave this process in a directory that is later deleted.
-			var currentDirectory = Sys.getCwd();
+			var currentDirectory = Files.workingDirectory().toString();
 			previousDirectory = currentDirectory;
 			if (cwd != null && cwd != "") {
-				var targetPath = FileSystem.fullPath(cwd),
-					previousPath = FileSystem.fullPath(currentDirectory);
+				var targetPath = HostFiles.fullPath(cwd),
+					previousPath = HostFiles.fullPath(currentDirectory);
 				if (targetPath == null || previousPath == null
 					|| Paths.normalize(targetPath) != Paths.normalize(previousPath))
 					Sys.setCwd(cwd);
 			}
 			if (environment != null)
 				for (key => value in environment) {
-					oldEnvironment.set(key, copyOf(Sys.getEnv(key)));
+					oldEnvironment.set(key, copyOf(Environment.variable(key)));
 					Sys.putEnv(key, value);
 				}
 			launched = new Process(command, arguments);
@@ -149,11 +149,11 @@ class ProcessRunner {
 			previousDirectory:Null<String> = null;
 		launchMutex.acquire();
 		try {
-			var currentDirectory = Sys.getCwd();
+			var currentDirectory = Files.workingDirectory().toString();
 			previousDirectory = currentDirectory;
 			if (cwd != null && cwd != "") {
-				var targetPath = FileSystem.fullPath(cwd),
-					previousPath = FileSystem.fullPath(currentDirectory);
+				var targetPath = HostFiles.fullPath(cwd),
+					previousPath = HostFiles.fullPath(currentDirectory);
 				if (targetPath == null || previousPath == null
 					|| Paths.normalize(targetPath) != Paths.normalize(previousPath))
 					Sys.setCwd(cwd);
@@ -224,9 +224,9 @@ class ProcessRunner {
 				std.thread.Thread.nameCurrent("haxeon.process.capture.stdout");
 				finishReader(false, readStream(child.stdout));
 			});
-			var deadline = Sys.time() + timeoutSeconds, waited = 0;
+			var deadline = Clock.unixTime() + timeoutSeconds, waited = 0;
 			while (waited < 2) {
-				var remaining = deadline - Sys.time();
+				var remaining = deadline - Clock.unixTime();
 				if (remaining <= 0 || !readers.wait(remaining)) {
 					timedOut = true;
 					try
@@ -239,9 +239,9 @@ class ProcessRunner {
 			if (timedOut) {
 				// Reap the killed direct child briefly so POSIX processes do not remain zombies while pipes drain.
 				reapChild(child, 0.15);
-				var drainDeadline = Sys.time() + 2.0;
+				var drainDeadline = Clock.unixTime() + 2.0;
 				while (waited < 2) {
-					var remaining = drainDeadline - Sys.time();
+					var remaining = drainDeadline - Clock.unixTime();
 					if (remaining <= 0 || !readers.wait(remaining))
 						break;
 					waited++;
@@ -249,7 +249,7 @@ class ProcessRunner {
 			} else {
 				status = try child.exitCode(false) catch (_:Exception) null;
 				while (status == null) {
-					var remaining = deadline - Sys.time();
+					var remaining = deadline - Clock.unixTime();
 					if (remaining <= 0) {
 						timedOut = true;
 						try
@@ -258,7 +258,7 @@ class ProcessRunner {
 						reapChild(child, 0.15);
 						break;
 					}
-					Sys.sleep(remaining < 0.01 ? remaining : 0.01);
+					Clock.sleep(remaining < 0.01 ? remaining : 0.01);
 					status = try child.exitCode(false) catch (_:Exception) null;
 				}
 			}
@@ -322,12 +322,12 @@ class ProcessRunner {
 		var code:Null<Int> = try child.exitCode(false) catch (_:Exception) null;
 		if (code != null || maxWaitSeconds <= 0)
 			return code;
-		var deadline = Sys.time() + maxWaitSeconds;
+		var deadline = Clock.unixTime() + maxWaitSeconds;
 		while (code == null) {
-			var remaining = deadline - Sys.time();
+			var remaining = deadline - Clock.unixTime();
 			if (remaining <= 0)
 				break;
-			Sys.sleep(remaining < 0.01 ? remaining : 0.01);
+			Clock.sleep(remaining < 0.01 ? remaining : 0.01);
 			code = try child.exitCode(false) catch (_:Exception) null;
 		}
 		return code;
@@ -347,8 +347,8 @@ class ProcessRunner {
 		if (previousDirectory == null || previousDirectory == "")
 			return;
 		try {
-			var currentPath:Null<String> = try FileSystem.fullPath(Sys.getCwd()) catch (_:Exception) null;
-			var previousPath:Null<String> = try FileSystem.fullPath(previousDirectory) catch (_:Exception) null;
+			var currentPath:Null<String> = try HostFiles.fullPath(Files.workingDirectory().toString()) catch (_:Exception) null;
+			var previousPath:Null<String> = try HostFiles.fullPath(previousDirectory) catch (_:Exception) null;
 			if (currentPath == null || previousPath == null)
 				Sys.setCwd(previousDirectory);
 			else if (Paths.normalize(currentPath) != Paths.normalize(previousPath))

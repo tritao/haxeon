@@ -1,7 +1,8 @@
 package project;
 
+import platform.HostFiles;
+import std.fs.Files;
 import compiler.core.Paths;
-import sys.FileSystem;
 
 /**
  * Paths as a project spells them: absolute, with `.` and `..` collapsed in the text, and symlinks not followed. A workspace may link
@@ -11,7 +12,7 @@ import sys.FileSystem;
 class LogicalPath {
 	/** `path`, from the current directory when it is relative. */
 	public static function absolute(path:String):String
-		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Sys.getCwd(), path]));
+		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Files.workingDirectory().toString(), path]));
 
 	/**
 	 * `path`, from the directory `base` when it is relative. A `..` that leaves a linked `base` names the directory beside the
@@ -19,10 +20,10 @@ class LogicalPath {
 	 */
 	public static function resolve(base:String, path:String):String {
 		var logical = absolute(Paths.isAbsolute(path) ? path : Paths.join([base, path]));
-		if (!path.contains("..") || Paths.isAbsolute(path) || FileSystem.exists(logical) || !FileSystem.exists(base))
+		if (!path.contains("..") || Paths.isAbsolute(path) || HostFiles.exists(logical) || !HostFiles.exists(base))
 			return logical;
-		var physical = Paths.normalize(Paths.join([FileSystem.fullPath(base), path]));
-		return FileSystem.exists(physical) ? physical : logical;
+		var physical = Paths.normalize(Paths.join([HostFiles.fullPath(base), path]));
+		return HostFiles.exists(physical) ? physical : logical;
 	}
 
 	/** `logical` when it names what `physical`, a path without symlinks, does; else `physical`. */
@@ -32,11 +33,11 @@ class LogicalPath {
 	/** The path without symlinks, the same for every spelling of one file. The file itself need not exist yet. */
 	public static function identity(path:String):String {
 		var logical = absolute(path);
-		if (FileSystem.exists(logical))
-			return Paths.normalize(FileSystem.fullPath(logical));
+		if (HostFiles.exists(logical))
+			return Paths.normalize(HostFiles.fullPath(logical));
 		var directory = Paths.directory(logical);
-		return FileSystem.exists(directory) ? Paths.normalize(Paths.join([
-			FileSystem.fullPath(directory),
+		return HostFiles.exists(directory) ? Paths.normalize(Paths.join([
+			HostFiles.fullPath(directory),
 			Paths.withoutDirectory(logical)
 		])) : logical;
 	}

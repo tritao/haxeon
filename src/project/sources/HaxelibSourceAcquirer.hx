@@ -1,5 +1,6 @@
 package project.sources;
 
+import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import platform.ProcessRunner;
@@ -7,8 +8,6 @@ import project.ManifestSchema.ManifestObject;
 import project.PackageId;
 import project.PackageManifest;
 import std.fs.Files;
-import sys.FileSystem;
-import sys.io.File;
 
 /** Imports Haxelib metadata into an immutable Haxeon source-cache entry. */
 class HaxelibSourceAcquirer implements SourceAcquirer {
@@ -26,25 +25,25 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 				ManifestSchema.validatePathSegment(name, "Haxelib package name");
 				ManifestSchema.validatePathSegment(version, "Haxelib version");
 				var destination = Paths.join([cacheRoot, name, version]);
-				if (!FileSystem.exists(destination))
+				if (!HostFiles.exists(destination))
 					publishArchive(name, version, destination, packageId);
-				else if (!FileSystem.isDirectory(destination))
+				else if (!HostFiles.isDirectory(destination))
 					throw new InternalError('Haxelib cache entry for "$packageId" is not a directory: $destination');
 				adaptIfNeeded(destination, name, version, packageId);
-				new AcquiredSource(FileSystem.fullPath(destination), source, version);
+				new AcquiredSource(HostFiles.fullPath(destination), source, version);
 			case _:
 				throw new InternalError('Package "$packageId" source ${PackageSourceTools.describe(source)} is not supported by the Haxelib acquirer');
 		};
 
 	function publishArchive(name:String, version:String, destination:String, packageId:PackageId):Void {
 		var archive = Paths.join([archiveRoot, '$name-$version.zip']);
-		if (!FileSystem.exists(archive))
+		if (!HostFiles.exists(archive))
 			archive = Paths.join([archiveRoot, '$name-$version.tar.gz']);
-		if (!FileSystem.exists(archive))
+		if (!HostFiles.exists(archive))
 			throw new InternalError('Haxelib package "$name@$version" is not in the Haxeon cache; place its archive at $archive or publish its source directory');
 		Files.createDirectory(Paths.directory(destination)).unwrap();
 		var temporary = destination + '.extract-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}';
-		if (FileSystem.exists(temporary))
+		if (HostFiles.exists(temporary))
 			throw new InternalError('Temporary Haxelib extraction already exists: $temporary');
 		Files.createDirectory(temporary).unwrap();
 		var command = archive.endsWith(".zip") ? "unzip" : "tar",
@@ -55,9 +54,9 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 		var sourceRoot = findManifestRoot(temporary);
 		if (sourceRoot == null)
 			throw new InternalError('Haxelib archive $archive does not contain haxelib.json');
-		FileSystem.rename(sourceRoot, destination);
+		HostFiles.rename(sourceRoot, destination);
 		if (sourceRoot != temporary)
-			FileSystem.deleteDirectory(temporary);
+			HostFiles.deleteDirectory(temporary);
 	}
 
 	function adaptIfNeeded(root:String, name:String, version:String, packageId:PackageId):Void {
@@ -65,9 +64,9 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 			return;
 		var manifestPath = Paths.join([root, PackageManifest.TOML_NAME]);
 		var haxelibPath = Paths.join([root, "haxelib.json"]);
-		if (!FileSystem.exists(haxelibPath))
+		if (!HostFiles.exists(haxelibPath))
 			throw new InternalError('Haxelib cache entry for "$packageId" has neither a Haxeon manifest nor haxelib.json: $root');
-		var raw = ManifestObject.parseJson(File.getContent(haxelibPath), haxelibPath);
+		var raw = ManifestObject.parseJson(HostFiles.readText(haxelibPath), haxelibPath);
 		for (field in ["extraParams", "compilerParams", "hxml", "macro"])
 			if (hasNonEmptyValue(raw.rawField(field)))
 				throw new InternalError('Haxelib package "$packageId" uses unsupported compiler setting "$field"; translate it into Haxeon manifest metadata explicitly');
@@ -94,15 +93,15 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 			dependencies: dependencies
 		};
 		Reflect.setField(generated, "package", {name: declaredName});
-		File.saveContent(manifestPath, PackageManifest.toToml(generated));
+		HostFiles.writeText(manifestPath, PackageManifest.toToml(generated));
 	}
 
 	function findManifestRoot(root:String):Null<String> {
-		if (FileSystem.exists(Paths.join([root, "haxelib.json"])))
+		if (HostFiles.exists(Paths.join([root, "haxelib.json"])))
 			return root;
-		for (entry in FileSystem.readDirectory(root)) {
+		for (entry in HostFiles.readDirectory(root)) {
 			var path = Paths.join([root, entry]);
-			if (FileSystem.isDirectory(path) && FileSystem.exists(Paths.join([path, "haxelib.json"])))
+			if (HostFiles.isDirectory(path) && HostFiles.exists(Paths.join([path, "haxelib.json"])))
 				return path;
 		}
 		return null;

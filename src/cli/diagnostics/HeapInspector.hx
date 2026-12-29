@@ -1,5 +1,7 @@
 package cli.diagnostics;
 
+import platform.Console;
+import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import haxe.Json;
@@ -8,8 +10,6 @@ import platform.ProcessStatus;
 import project.Sdk;
 import std.fs.Files;
 import std.fs.TempDir;
-import sys.FileSystem;
-import sys.io.File;
 import sys.io.Process;
 
 /** Runs the vendored HashLink heap analyzer on a bytecode/dump pair. */
@@ -42,11 +42,11 @@ class HeapInspector {
 		if (capture != null) {
 			if (paths.length != 0)
 				throw new InternalError("Use --capture or BYTECODE DUMP");
-			var directory = FileSystem.fullPath(capture),
+			var directory = HostFiles.fullPath(capture),
 				manifestPath = Paths.join([directory, "capture.json"]);
-			if (!FileSystem.exists(manifestPath))
+			if (!HostFiles.exists(manifestPath))
 				throw new InternalError('Capture manifest is missing: $manifestPath');
-			var manifest:Dynamic = Json.parse(File.getContent(manifestPath));
+			var manifest:Dynamic = Json.parse(HostFiles.readText(manifestPath));
 			if (Reflect.field(manifest, "kind") != "haxeon.capture" || Reflect.field(manifest, "schemaVersion") != 1)
 				throw new InternalError("Unsupported capture manifest");
 			var artifacts:Dynamic = Reflect.field(manifest, "artifacts");
@@ -57,8 +57,8 @@ class HeapInspector {
 		}
 		if (paths.length != 2)
 			throw new InternalError(cli.CliHelp.HEAP_INSPECT_USAGE);
-		var bytecode = FileSystem.fullPath(paths[0]),
-			dump = FileSystem.fullPath(paths[1]);
+		var bytecode = HostFiles.fullPath(paths[0]),
+			dump = HostFiles.fullPath(paths[1]);
 		var home = Sdk.current();
 		if (home == null)
 			throw new InternalError("HAXEON_SDK is missing");
@@ -76,10 +76,10 @@ class HeapInspector {
 			Paths.join([hlmem, "hlmem", "Main.hx"]),
 			Paths.join([format, "format", "hl", "Reader.hx"])
 		])
-			if (!FileSystem.exists(file) || FileSystem.isDirectory(file))
+			if (!HostFiles.exists(file) || HostFiles.isDirectory(file))
 				throw new InternalError('Heap inspection input is missing: $file');
 		var reportPath = report == null
-			? Paths.join([Paths.directory(dump), "heap-report.txt"]) : FileSystem.fullPath(report);
+			? Paths.join([Paths.directory(dump), "heap-report.txt"]) : HostFiles.fullPath(report);
 		var scratch = switch TempDir.create("haxeon-hlmem-") {
 			case Ok(dir): dir;
 			case Err(error): throw new InternalError('Could not make a scratch directory: ${error.describe()}');
@@ -108,15 +108,15 @@ class HeapInspector {
 		var status = ProcessStatus.wait(process);
 		process.close();
 		Files.createDirectory(Paths.directory(reportPath)).unwrap();
-		File.saveContent(reportPath, output);
+		HostFiles.writeText(reportPath, output);
 		if (status != 0) {
-			Sys.stderr().writeString('Heap inspection failed; see $reportPath\n');
+			Console.writeError('Heap inspection failed; see $reportPath\n');
 			return status;
 		}
 		for (line in output.split("\n"))
 			if (line.contains("live blocks") || line.contains("unresolved type"))
-				Sys.println(line);
-		Sys.println('report=$reportPath');
+				println(line);
+		println('report=$reportPath');
 		return 0;
 	}
 

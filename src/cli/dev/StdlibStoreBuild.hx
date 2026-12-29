@@ -1,5 +1,8 @@
 package cli.dev;
 
+import platform.HostFiles;
+import std.process.Environment;
+import std.time.Clock;
 import build.AotCompiler;
 import build.AotCompiler.SourcesDigest;
 import build.HashLinkPath;
@@ -9,8 +12,6 @@ import compiler.core.Paths;
 import std.fs.Files;
 import std.fs.FileTree;
 import project.Sdk;
-import sys.FileSystem;
-import sys.io.File;
 
 /** Parsed options for `haxeon dev build-stdlib-cache`. */
 typedef StdlibStoreBuildOptions = {
@@ -170,11 +171,11 @@ class StdlibStoreBuild {
 			options = parseArguments(arguments, Sdk.unitCache(sdk));
 
 		var vm = HashLinkPath.executable(sdk);
-		if (!FileSystem.exists(vm))
+		if (!HostFiles.exists(vm))
 			throw new InternalError('Missing $vm: build the native runtime first (haxeon dev native)');
 
 		var stdlib = Sdk.stdlib(sdk),
-			compilerSource = Sys.getEnv("HAXEON_COMPILER_SOURCE"),
+			compilerSource = Environment.variable("HAXEON_COMPILER_SOURCE"),
 			compilerSourcePath = (compilerSource == null
 				|| compilerSource == "") ? AotCompiler.sources(sdk) : compilerSource,
 			sources = new SourcesDigest(sdk, compilerSourcePath, null),
@@ -183,17 +184,17 @@ class StdlibStoreBuild {
 			workDir = Paths.join([home, "out", ".stdlib-store-seed-" + nonce]),
 			seedSource = Paths.join([workDir, "StdlibSeed.hx"]),
 			stagingOutput = options.output + ".tmp-" + nonce,
-			startedAt = Sys.time();
+			startedAt = Clock.unixTime();
 
 		try {
 			Files.createDirectory(workDir).unwrap();
-			File.saveContent(seedSource, SEED_SOURCE);
+			HostFiles.writeText(seedSource, SEED_SOURCE);
 			Files.createDirectory(Paths.directory(options.output)).unwrap();
 			_ = FileTree.removeAll(stagingOutput);
 			Files.createDirectory(stagingOutput).unwrap();
 			for (target in options.targets) {
 				for (buildMode in options.buildModes) {
-					var pairStartedAt = Sys.time();
+					var pairStartedAt = Clock.unixTime();
 					// Stage each (target, buildMode) pair into its own unit cache directory before merging into
 					// `stagingOutput` so per-unit cache pruning (DEFAULT_MAX_ENTRIES_PER_UNIT) never evicts earlier pairs.
 					var pairUnitCache = Paths.join([workDir, 'unit-cache-$target-$buildMode']);
@@ -212,15 +213,15 @@ class StdlibStoreBuild {
 					}
 					mergeUnitCache(pairUnitCache, stagingOutput);
 					_ = FileTree.removeAll(pairUnitCache);
-					var elapsedMs = Math.round((Sys.time() - pairStartedAt) * 1000);
-					Sys.println('  seeded $target ($buildMode) in ${elapsedMs} ms');
+					var elapsedMs = Math.round((Clock.unixTime() - pairStartedAt) * 1000);
+					println('  seeded $target ($buildMode) in ${elapsedMs} ms');
 				}
 			}
 			_ = FileTree.removeAll(options.output);
-			FileSystem.rename(stagingOutput, options.output);
+			HostFiles.rename(stagingOutput, options.output);
 			_ = FileTree.removeAll(workDir);
-			var totalMs = Math.round((Sys.time() - startedAt) * 1000);
-			Sys.println('Built stdlib unit cache in ${options.output} (targets=${options.targets.join(",")}, build-modes=${options.buildModes.join(",")}, ${totalMs} ms)');
+			var totalMs = Math.round((Clock.unixTime() - startedAt) * 1000);
+			println('Built stdlib unit cache in ${options.output} (targets=${options.targets.join(",")}, build-modes=${options.buildModes.join(",")}, ${totalMs} ms)');
 			return 0;
 		} catch (error:Exception) {
 			_ = FileTree.removeAll(stagingOutput);
@@ -230,19 +231,19 @@ class StdlibStoreBuild {
 	}
 
 	static function mergeUnitCache(sourceRoot:String, destinationRoot:String):Void {
-		if (!FileSystem.exists(sourceRoot) || !FileSystem.isDirectory(sourceRoot))
+		if (!HostFiles.exists(sourceRoot) || !HostFiles.isDirectory(sourceRoot))
 			return;
-		for (unitDir in FileSystem.readDirectory(sourceRoot)) {
+		for (unitDir in HostFiles.readDirectory(sourceRoot)) {
 			var srcUnit = Paths.join([sourceRoot, unitDir]);
-			if (!FileSystem.isDirectory(srcUnit))
+			if (!HostFiles.isDirectory(srcUnit))
 				continue;
 			var dstUnit = Paths.join([destinationRoot, unitDir]);
 			Files.createDirectory(dstUnit).unwrap();
-			for (entry in FileSystem.readDirectory(srcUnit)) {
+			for (entry in HostFiles.readDirectory(srcUnit)) {
 				var srcFile = Paths.join([srcUnit, entry]);
-				if (FileSystem.isDirectory(srcFile))
+				if (HostFiles.isDirectory(srcFile))
 					continue;
-				File.copy(srcFile, Paths.join([dstUnit, entry]));
+				HostFiles.copy(srcFile, Paths.join([dstUnit, entry]));
 			}
 		}
 	}
@@ -255,5 +256,5 @@ class StdlibStoreBuild {
 		};
 
 	static function absolute(path:String):String
-		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Sys.getCwd(), path]));
+		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Files.workingDirectory().toString(), path]));
 }

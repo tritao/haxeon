@@ -23,8 +23,8 @@ class ProcessStatus {
 	public static function run(program:String, arguments:Array<String>, ?cwd:String,
 			?environment:Map<String, String>):Int {
 		// The program writes to the same streams directly, so what this process printed goes first.
-		Sys.stdout().flush();
-		Sys.stderr().flush();
+		Console.flush();
+		Console.flushError();
 		var command = new std.process.Command(program).args(arguments);
 		if (cwd != null)
 			command.directory(cwd);
@@ -35,7 +35,7 @@ class ProcessStatus {
 			case Ok(Exited(code)): code;
 			case Ok(Signaled(signal)): 128 + signal;
 			case Err(error):
-				Sys.stderr().writeString('Could not start $program: ${error.describe()}\n');
+				Console.writeError('Could not start $program: ${error.describe()}\n');
 				error.match(NotFound) ? 127 : 126;
 		}
 	}

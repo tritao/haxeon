@@ -1,5 +1,8 @@
 package lint;
 
+import platform.Console;
+import platform.HostFiles;
+import std.fs.Files;
 import build.BuildEnvironment;
 import build.BuildEnvironment.BuildProfile;
 import build.LiveEntryPoints;
@@ -44,8 +47,6 @@ import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.ResolvedPackage;
 import project.ResolvedProject;
-import sys.FileSystem;
-import sys.io.File;
 import workspace.EditorSources;
 import workspace.ProjectWorkspace;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
@@ -222,7 +223,7 @@ class TypedLint {
 	}
 
 	static function absolute(path:String):String
-		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Sys.getCwd(), path]));
+		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Files.workingDirectory().toString(), path]));
 
 	/**
 	 * Reports what `rule` finds in `paths` (relative ones against `base`), one line each as `path:line: ...` with the path as given,
@@ -237,7 +238,7 @@ class TypedLint {
 			return fixMissingImports(paths, base, stdlib);
 		var report = find(rule, paths, base, stdlib);
 		for (line in report.lines)
-			Sys.println(line);
+			println(line);
 		return report.lines.length > 0 || report.failed ? 1 : 0;
 	}
 
@@ -248,7 +249,7 @@ class TypedLint {
 			absolute: Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([base, path]))
 		}], stdlib);
 		for (line in report.lines)
-			Sys.println(line);
+			println(line);
 		return report.lines.length > 0 || report.failed ? 1 : 0;
 	}
 
@@ -282,7 +283,7 @@ class TypedLint {
 			stdlib:String = "stdlib", ?policyFile:String):Int {
 		var report = findWorkspace(rule, workspaceFile, filterPaths, base, stdlib, policyFile);
 		for (line in report.lines)
-			Sys.println(line);
+			println(line);
 		return report.lines.length > 0 || report.failed ? 1 : 0;
 	}
 
@@ -438,7 +439,7 @@ class TypedLint {
 			var cached = canonCache.get(path);
 			if (cached != null)
 				return cached;
-			var resolved = Paths.normalize(FileSystem.exists(path) ? FileSystem.fullPath(path) : path);
+			var resolved = Paths.normalize(HostFiles.exists(path) ? HostFiles.fullPath(path) : path);
 			canonCache.set(path, resolved);
 			return resolved;
 		}
@@ -611,14 +612,14 @@ class TypedLint {
 			} {
 		var normalized = Paths.normalize(absPath),
 			cached = fileCache == null ? null : fileCache.get(normalized),
-			source = cached != null ? cached : File.getContent(normalized),
+			source = cached != null ? cached : HostFiles.readText(normalized),
 			bestRoot:Null<String> = null,
 			bestRel:Null<String> = null;
 		if (fileCache != null && cached == null)
 			fileCache.set(normalized, source);
 		for (sourceRoot in pkg.sourceRoots) {
-			var normRoot = Paths.removeTrailingSlashes(Paths.normalize(FileSystem.exists(sourceRoot)
-				? FileSystem.fullPath(sourceRoot) : sourceRoot));
+			var normRoot = Paths.removeTrailingSlashes(Paths.normalize(HostFiles.exists(sourceRoot)
+				? HostFiles.fullPath(sourceRoot) : sourceRoot));
 			if (normalized.startsWith(Paths.addTrailingSlash(normRoot)))
 				if (bestRoot == null || normRoot.byteLength() > bestRoot.byteLength()) {
 					bestRoot = normRoot;
@@ -631,8 +632,8 @@ class TypedLint {
 			return {relPath: relPath, source: source, module: relative};
 		if (packageRoots != null) {
 			for (pkgRoot in packageRoots) {
-				var normPkgRoot = Paths.removeTrailingSlashes(Paths.normalize(FileSystem.exists(pkgRoot.path)
-					? FileSystem.fullPath(pkgRoot.path) : pkgRoot.path));
+				var normPkgRoot = Paths.removeTrailingSlashes(Paths.normalize(HostFiles.exists(pkgRoot.path)
+					? HostFiles.fullPath(pkgRoot.path) : pkgRoot.path));
 				if (normPkgRoot == bestRoot) {
 					var declared = ModulePath.declaredPackage(source);
 					return {
@@ -645,8 +646,8 @@ class TypedLint {
 			return {relPath: relPath, source: source, module: relative};
 		}
 		for (unscoped in pkg.unscopedSourceRoots)
-			if (Paths.removeTrailingSlashes(Paths.normalize(FileSystem.exists(unscoped)
-				? FileSystem.fullPath(unscoped) : unscoped)) == bestRoot)
+			if (Paths.removeTrailingSlashes(Paths.normalize(HostFiles.exists(unscoped)
+				? HostFiles.fullPath(unscoped) : unscoped)) == bestRoot)
 				return {relPath: relPath, source: source, module: relative};
 		var prefix = project.CompilerInputs.sourceRootPackage(pkg, isRoot, entry);
 		if (prefix == null)
@@ -731,7 +732,7 @@ class TypedLint {
 				failed = true;
 				continue;
 			}
-			var source = File.getContent(absolute), proven = lint.voidLambdas.get(absolute) ?? [];
+			var source = HostFiles.readText(absolute), proven = lint.voidLambdas.get(absolute) ?? [];
 			if (LintSuppressions.rulesOff(source).exists("function-lambda"))
 				continue;
 			var edits = new SourceEdits(new compiler.core.Source.SourceFile(absolute, source)), converted = 0;
@@ -745,7 +746,7 @@ class TypedLint {
 			var config = projects.forFile(absolute), edited = edits.apply();
 			if (Formatter.format(source, config) == source)
 				edited = Formatter.format(edited, config) ?? edited;
-			File.saveContent(absolute, edited);
+			HostFiles.writeText(absolute, edited);
 		}
 		return failed ? 1 : 0;
 	}
@@ -767,7 +768,7 @@ class TypedLint {
 				lint.linted.set(path, true);
 			lint.analyzeEach(absolutes);
 			for (path in absolutes) {
-				var source = File.getContent(path),
+				var source = HostFiles.readText(path),
 					edited = source,
 					imports:Array<String> = [],
 					earlier = addedTo.get(path) ?? [];
@@ -788,7 +789,7 @@ class TypedLint {
 				var config = projects.forFile(path);
 				if (Formatter.format(source, config) == source)
 					edited = Formatter.format(edited, config) ?? edited;
-				File.saveContent(path, edited);
+				HostFiles.writeText(path, edited);
 				added += imports.length;
 			}
 			if (added > 0)
@@ -797,13 +798,13 @@ class TypedLint {
 			for (path in paths) {
 				var absolute = Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([base, path]));
 				for (missing in lint.missingImports.get(absolute) ?? []) {
-					Sys.println('$path:${missing.span.file.lineColumnAt(missing.span.start).line}: '
+					println('$path:${missing.span.file.lineColumnAt(missing.span.start).line}: '
 						+ 'one of these imports is needed: ${[for (candidate in missing.candidates) 'import $candidate;'].join(" ")}');
 					left++;
 				}
 			}
 			for (line in lint.errorLines)
-				Sys.stderr().writeString(line + "\n");
+				Console.writeError(line + "\n");
 			return left > 0 || lint.errorLines.length > 0 ? 1 : 0;
 		}
 	}
@@ -849,12 +850,12 @@ class TypedLint {
 		if (Paths.isAbsolute(disk))
 			return Paths.normalize(disk);
 		var inStdlib = Paths.normalize(Paths.join([stdlibRoot, disk]));
-		if (sys.FileSystem.exists(inStdlib))
+		if (HostFiles.exists(inStdlib))
 			return inStdlib;
 		var inCompat = Paths.normalize(Paths.join([stdlibRoot, "compat", disk]));
-		if (sys.FileSystem.exists(inCompat))
+		if (HostFiles.exists(inCompat))
 			return inCompat;
-		return Paths.normalize(Paths.join([Sys.getCwd(), disk]));
+		return Paths.normalize(Paths.join([Files.workingDirectory().toString(), disk]));
 	}
 
 	/**
@@ -867,12 +868,12 @@ class TypedLint {
 		for (path in paths) {
 			var stdRel = stdlibRelative(path), module:String, scope:String, configPath:Null<String>;
 			if (stdRel != null) {
-				service().update(stdRel, File.getContent(path), path);
+				service().update(stdRel, HostFiles.readText(path), path);
 				module = ModulePath.fromFile(stdRel);
 				scope = "default";
 				configPath = null;
 			} else {
-				workspace.includeDocument(path, File.getContent(path), sources, _ -> false);
+				workspace.includeDocument(path, HostFiles.readText(path), sources, _ -> false);
 				var refreshed = workspace.refresh(path, sources, false);
 				if (refreshed == null)
 					continue;
@@ -986,7 +987,7 @@ class TypedLint {
 			order:Array<String> = [],
 			others:Array<compiler.core.Diagnostic> = [];
 		for (path in paths) {
-			workspace.includeDocument(path, File.getContent(path), sources, _ -> false);
+			workspace.includeDocument(path, HostFiles.readText(path), sources, _ -> false);
 			var compilerPath = workspace.refresh(path, sources, false);
 			if (compilerPath == null)
 				continue;
@@ -1057,7 +1058,7 @@ class TypedLint {
 
 	/** Types the program of the file at `path` unless an earlier analysis did; false when it does not type. */
 	function analyze(path:String):Bool {
-		workspace.includeDocument(path, File.getContent(path), sources, _ -> false);
+		workspace.includeDocument(path, HostFiles.readText(path), sources, _ -> false);
 		var compilerPath = workspace.refresh(path, sources, false);
 		if (compilerPath == null)
 			return false;
@@ -1459,7 +1460,7 @@ class TypedLint {
 				var cached = filesCache.get(abs);
 				var text:String;
 				if (cached == null) {
-					text = FileSystem.exists(abs) ? File.getContent(abs) : "";
+					text = HostFiles.exists(abs) ? HostFiles.readText(abs) : "";
 					filesCache.set(abs, text);
 				} else {
 					text = cached;
@@ -1678,7 +1679,7 @@ class TypedLint {
 	}
 
 	static function canonicalPath(path:String):String
-		return Paths.removeTrailingSlashes(Paths.normalize(FileSystem.exists(path) ? FileSystem.fullPath(path) : path));
+		return Paths.removeTrailingSlashes(Paths.normalize(HostFiles.exists(path) ? HostFiles.fullPath(path) : path));
 
 	/** Identifier tokens that a cross-package caller must mention to reach an unreached library candidate `name`. */
 	static function candidateTriggerTokens(name:String):Array<String> {
@@ -1717,7 +1718,7 @@ class TypedLint {
 	function findUnreachable(paths:Array<String>):Bool {
 		var configurations:Array<HaxeProjectConfiguration> = [], ids:Map<String, Bool> = [], failed = false;
 		for (path in paths) {
-			workspace.includeDocument(path, File.getContent(path), sources, _ -> false);
+			workspace.includeDocument(path, HostFiles.readText(path), sources, _ -> false);
 			workspace.refresh(path, sources, false);
 			for (configuration in workspace.configurationsOwning(path))
 				if (!ids.exists(configuration.id)) {
@@ -1935,7 +1936,7 @@ class TypedLint {
 	function turnedOff(path:String, file:SourceFile):Bool {
 		var known = off.get(path);
 		if (known == null) {
-			var source = try File.getContent(path) catch (_:Exception) file.text;
+			var source = try HostFiles.readText(path) catch (_:Exception) file.text;
 			known = LintSuppressions.rulesOff(source).exists(rule);
 			off.set(path, known);
 		}
@@ -1995,7 +1996,7 @@ class TypedLint {
 			reportedErrors.set(line, true);
 			errorLines.push('haxeon lint: cannot type: $line');
 			if (!quiet)
-				Sys.stderr().writeString('haxeon lint: cannot type: $line\n');
+				Console.writeError('haxeon lint: cannot type: $line\n');
 		}
 
 	static function isDroppedResultMessage(message:String):Bool

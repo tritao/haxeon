@@ -1,11 +1,12 @@
 package cli;
 
+import platform.HostSystem;
+import platform.HostFiles;
+import std.process.Environment;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import project.Sdk;
 import std.bytes.Bytes;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * Whether the built VM (`hl`, which has the runtime compiled in) has every native function the runtime sources define.
@@ -19,7 +20,7 @@ import sys.io.File;
 class RuntimeLibrary {
 	/** `HAXEON_SKIP_RUNTIME_CHECK=1` turns the check off (a runtime built or installed somewhere the sources do not describe). */
 	public static function skipped():Bool {
-		var value = Sys.getEnv("HAXEON_SKIP_RUNTIME_CHECK");
+		var value = Environment.variable("HAXEON_SKIP_RUNTIME_CHECK");
 		return value != null && value != "" && value != "0";
 	}
 
@@ -33,14 +34,14 @@ class RuntimeLibrary {
 			return [];
 		var files:Array<String> = [];
 		var directory = Paths.join([source, "native", "runtime"]);
-		if (FileSystem.exists(directory) && FileSystem.isDirectory(directory)) {
-			var names = FileSystem.readDirectory(directory);
+		if (HostFiles.exists(directory) && HostFiles.isDirectory(directory)) {
+			var names = HostFiles.readDirectory(directory);
 			names.sort(Reflect.compare);
 			for (name in names)
 				if (name.endsWith(".c"))
 					files.push(Paths.join([directory, name]));
 		}
-		return definedIn([for (file in files) if (FileSystem.exists(file)) File.getContent(file)]);
+		return definedIn([for (file in files) if (HostFiles.exists(file)) HostFiles.readText(file)]);
 	}
 
 	/** The native names `DEFINE_PRIM(<type>, <name>, <arguments>)` declares in each of `sources`. */
@@ -94,10 +95,10 @@ class RuntimeLibrary {
 	/** Natives the sources define that the built library lacks; empty when it is current, absent, or the SDK has no sources. */
 	public static function missing(home:String):Array<String> {
 		var path = libraryPath(home);
-		if (!FileSystem.exists(path))
+		if (!HostFiles.exists(path))
 			return [];
 		var defined = definedNatives(home);
-		return defined.length == 0 ? [] : missingFrom(defined, File.getBytes(path));
+		return defined.length == 0 ? [] : missingFrom(defined, HostFiles.readBytes(path));
 	}
 
 	/** One line: which library, what it lacks, and how to rebuild it. */
@@ -111,7 +112,7 @@ class RuntimeLibrary {
 		return Paths.join([
 			Sdk.requireSource(home, "Rebuilding the native runtime"),
 			"scripts",
-			Sys.systemName() == "Windows" ? "build-native.ps1" : "build-native.sh"
+			HostSystem.isWindows() ? "build-native.ps1" : "build-native.sh"
 		]);
 	}
 
