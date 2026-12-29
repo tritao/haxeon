@@ -1,11 +1,11 @@
 package project;
 
-import platform.HostSystem;
-import platform.HostFiles;
-import std.process.Environment;
 import compiler.core.Paths;
 import compiler.core.UsageError;
+import platform.HostFiles;
+import platform.HostSystem;
 import project.ManifestSchema.ManifestObject;
+import std.process.Environment;
 
 /**
  * Haxeon's SDK (docs/design/SDK_LAYOUT.md), which is Haxeon's home: its VM and programs in `bin/`, libraries under `lib/<target>`,

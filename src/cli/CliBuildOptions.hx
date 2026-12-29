@@ -1,12 +1,12 @@
 package cli;
 
-import std.fs.Files;
-import std.process.Environment;
 import compiler.core.UsageError;
 import compiler.driver.DiagnosticFormat;
 import compiler.driver.ReportStyle;
 import compiler.driver.Verbosity;
 import platform.Target;
+import std.fs.Files;
+import std.process.Environment;
 
 typedef BuildOptions = {
 	/** `--project`: a manifest, or a directory holding one (`.`, this directory's, by default). */

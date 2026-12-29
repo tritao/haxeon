@@ -1,5 +1,6 @@
 package build.execution;
 
+import std.process.Command;
 import platform.HostSystem;
 import platform.HostFiles;
 import std.text.StringBuilder;
@@ -157,7 +158,7 @@ class ArtifactCache {
 		var digits = new StringBuilder();
 		for (shift in [6, 3, 0])
 			digits.append('${(mode >> shift) & 7}');
-		if (Sys.command("chmod", [digits.toString(), path]) != 0)
+		if (!new Command("chmod").args([digits.toString(), path]).status().match(Ok(Exited(0))))
 			throw new InternalError('Could not restore permissions for $path');
 	}
 

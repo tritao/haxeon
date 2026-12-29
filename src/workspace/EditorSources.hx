@@ -28,7 +28,7 @@ class EditorSources {
 	final pending:Map<String, Bool> = [];
 
 	/** Guards the maps the LSP reader and syntax threads read (`loadedText`, `fileOf`) while the worker changes them. */
-	final mutex = new sys.thread.Mutex();
+	final mutex = new std.thread.Mutex();
 
 	public function new() {}
 

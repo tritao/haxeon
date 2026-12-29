@@ -1,10 +1,9 @@
 package project;
 
-import platform.HostFiles;
-import std.fs.Files;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.UsageError;
+import platform.HostFiles;
 import platform.Target;
 import platform.TargetLayout;
 import project.FfiManifest.FfiImportManifest;
@@ -15,6 +14,7 @@ import project.ResolvedPackage.ResolvedGenerator;
 import project.sources.AcquiredSource;
 import project.sources.PackageSourceCodec;
 import project.sources.SourceAcquirer;
+import std.fs.Files;
 
 /** Resolves a package graph independently of the source acquisition mechanism. */
 class PackageResolver {
@@ -469,7 +469,10 @@ class PackageResolver {
 		};
 
 	function canonicalExistingFile(path:String, message:String):String {
-		var absolute = Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Files.workingDirectory().toString(), path]));
+		var absolute = Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([
+			Files.workingDirectory().toString(),
+			path
+		]));
 		if (batchCache) {
 			var cached = filePaths.get(absolute);
 			if (cached != null)

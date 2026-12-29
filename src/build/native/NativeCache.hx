@@ -1,16 +1,16 @@
 package build.native;
 
-import platform.HostSystem;
-import platform.HostFiles;
-import std.process.Environment;
 import build.BuildEnvironment;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.ProcessRunner;
 import platform.TargetLayout;
 import platform.UserCache;
 import project.ResolvedPackage;
 import project.Sdk;
+import std.process.Environment;
 
 /**
  * Where CMake packages build when a project build shares them. Every project that uses a native package reaches the

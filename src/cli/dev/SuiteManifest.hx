@@ -1,7 +1,7 @@
 package cli.dev;
 
-import platform.HostFiles;
 import compiler.core.InternalError;
+import platform.HostFiles;
 
 /** One line of tests/suites.txt. */
 typedef Suite = {

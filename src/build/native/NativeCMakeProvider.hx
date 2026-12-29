@@ -697,7 +697,7 @@ class NativeCMakeProvider {
 		return name + "--" + target;
 	}
 
-	static final ninjaVersionsMutex = new sys.thread.Mutex();
+	static final ninjaVersionsMutex = new std.thread.Mutex();
 	static final ninjaVersions = new Map<String, String>();
 
 	/**

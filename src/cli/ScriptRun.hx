@@ -1,9 +1,9 @@
 package cli;
 
-import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.modules.ModulePath;
+import platform.HostFiles;
 import project.PackageManifest;
 import std.bytes.Bytes;
 import std.crypto.Sha256;

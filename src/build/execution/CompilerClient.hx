@@ -1,10 +1,5 @@
 package build.execution;
 
-import platform.HostSystem;
-import platform.HostFiles;
-import std.process.Environment;
-import std.time.Clock;
-import sys.io.File;
 import build.execution.ExecutionAction.ActionFlags;
 import compiler.core.InternalError;
 import compiler.core.Paths;
@@ -18,8 +13,9 @@ import compiler.driver.CompilerServerProtocol.EditorQuery;
 import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
 import compiler.driver.CompilerServerResponses;
 import haxe.Json;
-import haxe.SysTools;
 import platform.BuildOutput;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.ProcessRunner;
 import platform.UserCache;
 import project.ManifestSchema.ManifestObject;
@@ -27,7 +23,10 @@ import project.Sdk;
 import std.bytes.Bytes;
 import std.fs.FileTree;
 import std.fs.Files;
-import sys.io.FileSeek;
+import std.process.Command;
+import std.process.Environment;
+import std.process.ShellQuote;
+import std.time.Clock;
 import sys.net.Host;
 import sys.net.Socket;
 
@@ -170,21 +169,14 @@ class CompilerClient {
 		var stat = HostFiles.status(path);
 		if (stat.size <= BINARY_SAMPLE_BYTES * 2)
 			return "full:" + path + ":" + std.crypto.Sha256.digest(HostFiles.readBytes(path)).toHex();
-		var input = File.read(path, true);
-		try {
-			var sample = Bytes.alloc(BINARY_SAMPLE_BYTES * 2);
-			input.readFullBytes(sample, 0, BINARY_SAMPLE_BYTES);
-			input.seek(-BINARY_SAMPLE_BYTES, FileSeek.SeekEnd);
-			input.readFullBytes(sample, BINARY_SAMPLE_BYTES, BINARY_SAMPLE_BYTES);
-			input.close();
-			return "sampled:" + path + ":" + stat.dev + ":" + stat.ino + ":" + stat.size + ":"
-				+ stat.modifiedMilliseconds + ":" + stat.changedMilliseconds + ":" + std.crypto.Sha256.digest(sample).toHex();
-		} catch (error:Exception) {
-			try
-				input.close()
-			catch (_:Exception) {}
-			throw error;
-		}
+		scoped var input = HostFiles.open(path, Read);
+		var sample = Bytes.alloc(BINARY_SAMPLE_BYTES * 2);
+		HostFiles.readExactly(input, sample, 0, BINARY_SAMPLE_BYTES);
+		input.seek(-BINARY_SAMPLE_BYTES, End).unwrap();
+		HostFiles.readExactly(input, sample, BINARY_SAMPLE_BYTES, BINARY_SAMPLE_BYTES);
+		return "sampled:" + path + ":" + stat.dev + ":" + stat.ino + ":" + stat.size + ":" + stat.modifiedMilliseconds
+			+ ":"
+			+ stat.changedMilliseconds + ":" + std.crypto.Sha256.digest(sample).toHex();
 	}
 
 	/**
@@ -517,24 +509,24 @@ class CompilerClient {
 					? libraryEntries.concat([existingLibraryPath]) : libraryEntries)
 					.filter(value -> !value.isEmpty())
 					.join(":"),
-				launch = program.concat([statePath]).map(SysTools.quoteUnixArg).join(" ");
+				launch = program.concat([statePath]).map(ShellQuote.posix).join(" ");
 			// The shell redirects its own three streams first, so neither the worker nor the subshell that
 			// `&` makes of the command list can keep the caller's pipes open after the build exits. The worker
 			// leaves the build's session itself (CompilerServer.serve).
-			var status = Sys.command("sh", [
+			var status = new Command("sh").args([
 				"-c",
-				"exec < /dev/null > " + SysTools.quoteUnixArg(logPath) + " 2>&1; umask 077; cd "
-					+ SysTools.quoteUnixArg(home)
+				"exec < /dev/null > " + ShellQuote.posix(logPath) + " 2>&1; umask 077; cd "
+					+ ShellQuote.posix(home)
 					+ " && export "
 					+ libraryVariable
 					+ "="
-					+ SysTools.quoteUnixArg(libraryPath) // The shell ignores SIGHUP for the worker instead of nohup: macOS strips DYLD_* from what a system
+					+ ShellQuote.posix(libraryPath) // The shell ignores SIGHUP for the worker instead of nohup: macOS strips DYLD_* from what a system
 					// binary such as nohup starts, and the worker would start without the runtime's library path.
 					+ " && trap '' HUP && "
 					+ launch
 					+ " &"
-			]);
-			if (status != 0)
+			]).status();
+			if (!status.match(Ok(Exited(0))))
 				throw new InternalError("Could not start compiler worker");
 		}
 	}
@@ -650,7 +642,7 @@ class CompilerClient {
 			if (!HostSystem.isWindows()) {
 				if (!HostFiles.exists(artifact))
 					return false;
-				Sys.command("touch", ["-c", artifact]);
+				_ = new Command("touch").args(["-c", artifact]).status();
 				return HostFiles.exists(artifact);
 			}
 			var stat = HostFiles.status(artifact),

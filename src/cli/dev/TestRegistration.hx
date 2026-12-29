@@ -1,9 +1,9 @@
 package cli.dev;
 
-import platform.Console;
-import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
+import platform.Console;
+import platform.HostFiles;
 import project.ManifestSchema.ManifestObject;
 import project.PackageManifest;
 
@@ -247,7 +247,8 @@ class TestRegistration {
 
 	static function packageProject(home:String, manifest:String, files:Array<String>):PackageTests {
 		var directory = Paths.directory(manifest),
-			fields = ManifestObject.of(PackageManifest.decode(manifest, HostFiles.readText(Paths.join([home, manifest]))),
+			fields = ManifestObject.of(PackageManifest.decode(manifest,
+				HostFiles.readText(Paths.join([home, manifest]))),
 				manifest),
 			roots = [
 				for (root in fields.stringArray("sourceRoots", ["src"]))

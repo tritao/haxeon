@@ -1,10 +1,10 @@
 package project;
 
-import platform.HostFiles;
 import compiler.NullSafetyRule;
 import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
+import platform.HostFiles;
 import platform.Target;
 import platform.TargetLayout;
 import project.PackageManifest.ClosureParameters;

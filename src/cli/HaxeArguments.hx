@@ -1,9 +1,9 @@
 package cli;
 
-import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.UsageError;
+import platform.HostFiles;
 
 /** A Haxe library a compilation uses (`-lib NAME:VERSION`), resolved through the Haxelib adapter. */
 typedef HaxeLibrary = {

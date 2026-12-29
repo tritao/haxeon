@@ -1,6 +1,5 @@
 package build;
 
-import std.time.Clock;
 import build.BuildEnvironment.BuildProfile;
 import build.BuildScope;
 import build.LoweringContext;
@@ -17,9 +16,11 @@ import compiler.driver.LiveHistoryFile;
 import compiler.driver.ReportStyle;
 import compiler.driver.Verbosity;
 import platform.BuildOutput;
+import platform.HostFiles;
 import platform.Target;
 import platform.TargetLayout;
 import project.ResolvedProject;
+import std.time.Clock;
 
 /** How `ProjectBuild.build` builds, each left out for its default. */
 typedef ProjectBuildOptions = {
@@ -212,7 +213,7 @@ class ProjectBuild {
 		if (explain)
 			print(plan.toExplainString());
 		if (timingsEnabled)
-			BuildOutput.progress().writeString(timings.toString());
+			HostFiles.written(BuildOutput.progress().writeText(timings.toString()));
 		return result.exitCode;
 	}
 

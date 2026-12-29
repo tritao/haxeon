@@ -1,7 +1,7 @@
 package build.native;
 
-import platform.HostFiles;
 import compiler.core.Paths;
+import platform.HostFiles;
 import platform.ProcessRunner;
 import platform.Target.TargetArch;
 import std.bytes.Bytes;
@@ -19,7 +19,7 @@ import std.text.StringBuilder;
 class MsvcEnvironment {
 	/** Targets whose environment could not be loaded, so that a build does not search for Visual Studio again for each package. */
 	static final unavailable = new Map<String, Bool>();
-	static final ensureMutex = new sys.thread.Mutex();
+	static final ensureMutex = new std.thread.Mutex();
 
 	/** Whether MSVC's environment for `target` is in place, loading it when needed; false when Visual Studio cannot provide it. */
 	public static function ensure(target:TargetArch):Bool {

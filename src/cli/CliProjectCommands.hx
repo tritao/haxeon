@@ -1,8 +1,5 @@
 package cli;
 
-import platform.HostFiles;
-import std.fs.Files;
-import std.time.Clock;
 import build.NativeTargetSupport;
 import build.WorkspaceBuild;
 import build.WorkspaceManifest;
@@ -17,6 +14,7 @@ import compiler.core.TextDigest;
 import compiler.core.UsageError;
 import compiler.driver.Verbosity;
 import platform.BuildOutput;
+import platform.HostFiles;
 import platform.Target;
 import project.PackageLockfile;
 import project.PackageManifest;
@@ -30,6 +28,8 @@ import project.sources.RegistryIndex;
 import project.sources.RegistryPublisher;
 import project.sources.SourceCache;
 import std.fs.FileTree;
+import std.fs.Files;
+import std.time.Clock;
 
 private typedef PackageOptions = {
 	final projectPath:String;
@@ -245,7 +245,8 @@ class CliProjectCommands {
 		var options = parsePackageOptions(arguments, true, "install"),
 			manifestPath = Cli.projectManifest(options.projectPath),
 			lockPath = Cli.lockfilePath(manifestPath),
-			lockfile = HostFiles.exists(lockPath) ? PackageLockfile.parse(lockPath, HostFiles.readText(lockPath)) : null;
+			lockfile = HostFiles.exists(lockPath)
+				? PackageLockfile.parse(lockPath, HostFiles.readText(lockPath)) : null;
 		if (options.locked && lockfile == null)
 			throw new InternalError('haxeon.lock is required for "haxeon install --locked"');
 		var project = resolveProject(manifestPath, lockfile, options.locked);

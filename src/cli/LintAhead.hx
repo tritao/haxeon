@@ -1,12 +1,11 @@
 package cli;
 
+import std.thread.Semaphore;
 import build.execution.CompilerClient;
 import build.execution.CompilerClient.ServedLint;
 import compiler.driver.CompilerServerProtocol.WorkspaceLintRequest;
 import haxe.Json;
 import platform.BuildOutput;
-import sys.thread.Lock;
-import sys.thread.Thread;
 
 /** A line a lint printed, and whether it goes to standard error. */
 private typedef PrintedLine = {
@@ -19,7 +18,7 @@ private typedef StartedLint = {
 	final key:String;
 	final request:WorkspaceLintRequest;
 	final lines:Array<PrintedLine>;
-	final done:Lock;
+	final done:Semaphore;
 	var status:Null<Int>;
 	var failure:Null<Exception>;
 }
@@ -46,12 +45,12 @@ class LintAhead {
 				key: Json.stringify(request),
 				request: request,
 				lines: [],
-				done: new Lock(),
+				done: new Semaphore(),
 				status: null,
 				failure: null
 			});
 		var queue = started.copy();
-		Thread.create(() -> {
+		std.thread.Thread.spawn("sys.thread", () -> {
 			for (entry in queue) {
 				try
 					entry.status = serve(home, directory, entry.request,
@@ -69,7 +68,7 @@ class LintAhead {
 		for (entry in started)
 			if (entry.key == key) {
 				started.remove(entry);
-				entry.done.wait();
+				entry.done.acquire();
 				var failure = entry.failure;
 				if (failure != null)
 					throw failure;

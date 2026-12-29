@@ -1,8 +1,5 @@
 package build;
 
-import platform.HostSystem;
-import platform.HostFiles;
-import std.process.Environment;
 import build.BuildEnvironment.BuildProfile;
 import build.LoweringContext;
 import build.WorkspaceManifest.WorkspaceProject;
@@ -13,7 +10,10 @@ import build.execution.ExecutionPlan;
 import build.native.NativeCMakeProvider;
 import compiler.core.InternalError;
 import compiler.core.Paths;
+import platform.HostFiles;
+import platform.HostSystem;
 import project.ResolvedProject;
+import std.process.Environment;
 import std.process.ShellQuote;
 
 /** A member project's share of the merged plan. */

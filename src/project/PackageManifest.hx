@@ -1,9 +1,5 @@
 package project;
 
-import platform.FileStatus;
-import platform.HostFiles;
-import std.fs.Files;
-import std.time.Clock;
 import compiler.NullSafetyRule;
 import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.core.InternalError;
@@ -11,11 +7,15 @@ import compiler.core.Paths;
 import compiler.core.TomlDocument;
 import compiler.core.UsageError;
 import haxe.Json;
+import platform.FileStatus;
+import platform.HostFiles;
 import platform.Target;
 import project.ManifestSchema.ManifestObject;
 import project.WorkspaceMembers.WorkspaceMember;
 import project.sources.PackageSourceCodec;
+import std.fs.Files;
 import std.fs.Path;
+import std.time.Clock;
 
 class NativeManifest {
 	public final sources:Array<String>;

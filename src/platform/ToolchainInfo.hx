@@ -1,10 +1,10 @@
 package platform;
 
-import std.process.Environment;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import platform.Target.TargetAbi;
 import platform.Target.TargetArch;
+import std.process.Environment;
 
 /** The C toolchain that builds native code for one target, and how it names what it makes. */
 class ToolchainInfo {
@@ -109,10 +109,10 @@ class ToolchainInfo {
 	/** Whether `command --version` names Clang; false when the command does not run, as for a missing cross compiler. */
 	static function isClang(command:String):Bool {
 		try {
-			var process = new sys.io.Process(command, ["--version"]);
-			var output = process.stdout.readAll().toString();
-			process.stderr.readAll();
-			process.exitCode();
+			var process = ProcessStatus.start(command, ["--version"]);
+			var output = ProcessStatus.readAll(ProcessStatus.output(process)).toString();
+			ProcessStatus.readAll(ProcessStatus.errors(process));
+			ProcessStatus.wait(process);
 			process.close();
 			return output.contains("clang");
 		} catch (_) {

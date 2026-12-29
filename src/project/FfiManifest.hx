@@ -1,8 +1,8 @@
 package project;
 
-import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
+import platform.HostFiles;
 import project.ManifestSchema.ManifestObject;
 
 /** A source-controlled recipe for one C or C++ header import. */

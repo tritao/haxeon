@@ -1,11 +1,11 @@
 package cli;
 
-import platform.HostFiles;
-import std.fs.Files;
 import build.FfiAuditSync;
 import build.WorkspaceManifest;
 import compiler.core.UsageError;
+import platform.HostFiles;
 import project.PackageManifest;
+import std.fs.Files;
 
 /**
  * `haxeon ffi sync [--check] [--force] [--project PATH | --workspace PATH]`

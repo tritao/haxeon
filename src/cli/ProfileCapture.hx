@@ -1,15 +1,19 @@
 package cli;
 
-import platform.Console;
-import platform.HostSystem;
-import platform.HostFiles;
-import std.time.Clock;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import haxe.Json;
+import platform.Console;
+import platform.HostFiles;
+import platform.HostSystem;
+import platform.ProcessStatus;
 import std.fs.Files;
+import std.net.IpAddress;
+import std.net.SocketAddress;
+import std.net.TcpListener;
+import std.process.Child;
 import std.process.ShellQuote;
-import sys.io.Process;
+import std.time.Clock;
 
 /** How a profiled run records: when recording starts, when it stops, and what part of the capture is exported. */
 typedef ProfileControls = {
@@ -43,7 +47,7 @@ class ProfileCapture {
 	final directory:String;
 	final name:String;
 	final revisions:Array<String> = [];
-	var recorder:Null<Process>;
+	var recorder:Null<Child>;
 
 	public function new(profiler:String, capture:String, processName:String, sources:Array<String>) {
 		this.profiler = profiler;
@@ -204,27 +208,27 @@ class ProfileCapture {
 		recorder = startLogged([profiler].concat(recorderArguments()), recorderLog());
 
 	/** Starts arguments with their console output in log, so no pipe can fill and stall them. */
-	static function startLogged(arguments:Array<String>, log:String):Process
-		return HostSystem.isWindows() ? new Process(arguments.map(ShellQuote.windows)
-			.join(" ") + " > " + ShellQuote.windows(log) + " 2>&1") : new Process("/bin/sh", [
+	static function startLogged(arguments:Array<String>, log:String):Child
+		return HostSystem.isWindows() ? ProcessStatus.start(arguments.map(ShellQuote.windows)
+			.join(" ") + " > " + ShellQuote.windows(log) + " 2>&1") : ProcessStatus.start("/bin/sh", [
 				"-c",
 				"exec " + arguments.map(ShellQuote.posix).join(" ") + " > " + ShellQuote.posix(log) + " 2>&1"
 			]);
 
 	/** Waits up to seconds for process to exit, then stops it; returns its exit status, or null when it was stopped. */
-	static function waitOrStop(process:Process, seconds:Float):Null<Int> {
+	static function waitOrStop(process:Child, seconds:Float):Null<Int> {
 		var deadline = Clock.unixTime() + seconds, status:Null<Int> = null;
-		while ((status = process.exitCode(false)) == null && Clock.unixTime() < deadline)
+		while ((status = ProcessStatus.poll(process)) == null && Clock.unixTime() < deadline)
 			Clock.sleep(0.05);
 		if (status == null) {
 			// On Windows the process runs under cmd.exe, so the whole tree must be stopped.
 			if (HostSystem.isWindows()) {
-				var taskkill = new Process("taskkill", ["/T", "/F", "/PID", Std.string(process.getPid())]);
-				taskkill.exitCode();
+				var taskkill = ProcessStatus.start("taskkill", ["/T", "/F", "/PID", Std.string(process.pid)]);
+				ProcessStatus.wait(taskkill);
 				taskkill.close();
 			} else
 				process.kill();
-			process.exitCode();
+			ProcessStatus.wait(process);
 		}
 		process.close();
 		return status;
@@ -235,7 +239,7 @@ class ProfileCapture {
 
 	/** The exit status of a recorder started by startRecorder that has already failed, or null while it runs or after it succeeded. */
 	public function recorderFailure():Null<Int> {
-		var status = recorder == null ? null : recorder.exitCode(false);
+		var status = recorder == null ? null : ProcessStatus.poll(recorder);
 		return status == null || status == 0 ? null : status;
 	}
 
@@ -250,8 +254,7 @@ class ProfileCapture {
 		this.recorder = null;
 		var status = waitOrStop(recorder, 15.0);
 		if (status != 0) {
-			Sys.stderr()
-				.writeString('haxeon: profiler capture did not finalize cleanly (status $status); see ${recorderLog()}\n');
+			Console.writeError('haxeon: profiler capture did not finalize cleanly (status $status); see ${recorderLog()}\n');
 			return null;
 		}
 		return complete();
@@ -292,14 +295,12 @@ class ProfileCapture {
 
 	static function allocatePort():Int {
 		for (_ in 0...20) {
-			var port = 20000 + Std.random(40000),
-				socket = new sys.net.Socket();
-			try {
-				socket.bind(new sys.net.Host("127.0.0.1"), port);
-				socket.close();
-				return port;
-			} catch (_:Exception) {
-				socket.close();
+			var port = 20000 + Std.random(40000);
+			switch TcpListener.bind(new SocketAddress(IpAddress.loopback(), port)) {
+				case Ok(listener):
+					_ = listener.close();
+					return port;
+				case Err(_):
 			}
 		}
 		throw new InternalError("Could not find a free diagnostics port for profiling");

@@ -1,12 +1,13 @@
 package build.execution;
 
-import platform.HostSystem;
-import platform.HostFiles;
 import compiler.core.Paths;
+import platform.HostFiles;
+import platform.HostSystem;
 import std.bytes.Bytes;
 import std.fs.FileHandle;
 import std.fs.Files;
-import sys.thread.Mutex;
+import std.process.Command;
+import std.thread.Mutex;
 
 /**
  * A GNU make jobserver in the FIFO style, so Ninja 1.13+ (and make 4.4+) can share one token pool with
@@ -50,7 +51,7 @@ class JobServer {
 		var fifo = Paths.join([directory, "jobserver-" + Std.string(Std.random(1000000000)) + ".fifo"]);
 		try {
 			Files.createDirectory(directory).unwrap();
-			if (Sys.command("mkfifo", ["-m", "600", fifo]) != 0) {
+			if (!new Command("mkfifo").args(["-m", "600", fifo]).status().match(Ok(Exited(0)))) {
 				removeFifo(fifo);
 				return null;
 			}

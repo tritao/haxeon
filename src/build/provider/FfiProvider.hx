@@ -1,5 +1,6 @@
 package build.provider;
 
+import platform.Console;
 import platform.HostSystem;
 import platform.HostFiles;
 import std.process.Environment;
@@ -79,8 +80,7 @@ class FfiProvider {
 				if (!HostFiles.exists(outputPath))
 					throw new InternalError('$shown is missing and clang is not installed; install clang and run "haxeon ffi sync"');
 				if (!quiet)
-					Sys.stderr()
-						.writeString('warning: $shown is stale ($staleReason), but clang is not available; run "haxeon ffi sync" on a machine with clang\n');
+					Console.writeError('warning: $shown is stale ($staleReason), but clang is not available; run "haxeon ffi sync" on a machine with clang\n');
 				continue;
 			}
 			if (!quiet)

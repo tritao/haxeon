@@ -1,9 +1,9 @@
 package build.execution;
 
-import std.time.Clock;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import std.fs.Files;
+import std.time.Clock;
 
 /** Exclusive locks between the processes of one user, each the OS lock of a file. */
 class ProcessLock {

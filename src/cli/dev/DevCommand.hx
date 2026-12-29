@@ -1,12 +1,12 @@
 package cli.dev;
 
-import platform.Console;
-import std.process.Environment;
 import cli.dev.SuiteManifest.SuiteFilter;
 import cli.dev.ToolArtifacts.ToolRequest;
 import compiler.core.InternalError;
 import compiler.core.Paths;
+import platform.Console;
 import project.Sdk;
+import std.process.Environment;
 
 /**
  * `haxeon dev`: commands for working on this checkout itself, not on a project.
@@ -275,8 +275,10 @@ class DevCommand {
 	}
 
 	static function usage(status:Int):Int {
-		var out = status == 0 ? Sys.stdout() : Sys.stderr();
-		out.writeString(help() + "\n");
+		if (status == 0)
+			Console.write(help() + "\n");
+		else
+			Console.writeError(help() + "\n");
 		return status;
 	}
 }

@@ -1,8 +1,8 @@
 package project;
 
-import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
+import platform.HostFiles;
 import project.ManifestSchema.ManifestObject;
 
 /** A manifest that a workspace's `members` match, read only as far as the workspace needs. */

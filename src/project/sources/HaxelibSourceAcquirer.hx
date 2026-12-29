@@ -1,8 +1,8 @@
 package project.sources;
 
-import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
+import platform.HostFiles;
 import platform.ProcessRunner;
 import project.ManifestSchema.ManifestObject;
 import project.PackageId;

@@ -1,8 +1,8 @@
 package platform;
 
-import std.fs.Files;
 import compiler.core.Paths;
 import platform.ProcessRunner;
+import std.fs.Files;
 
 /** The user's Haxeon cache, `~/.haxeon/cache` (under `USERPROFILE` on Windows): what every project and SDK of the user shares. */
 class UserCache {

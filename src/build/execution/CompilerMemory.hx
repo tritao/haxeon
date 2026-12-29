@@ -1,9 +1,8 @@
 package build.execution;
 
-import platform.HostSystem;
-import platform.HostFiles;
-import sys.io.File;
 import compiler.core.Paths;
+import platform.HostFiles;
+import platform.HostSystem;
 
 /** A compile under way: the most memory it is expected to hold, and what its process holds now. */
 typedef CompileLoad = {
@@ -165,18 +164,11 @@ class CompilerMemory {
 	 * since HashLink strings end at the first NUL.
 	 */
 	public static function readProcFile(path:String):String {
-		var input = File.read(path, true);
-		try {
-			var bytes = input.readAll();
-			for (index in 0...bytes.length)
-				if (bytes.get(index) == 0)
-					bytes.set(index, " ".code);
-			var text = bytes.toString();
-			input.close();
-			return text;
-		} catch (error:Exception) {
-			input.close();
-			throw error;
-		}
+		scoped var input = HostFiles.open(path, Read);
+		var bytes = input.readAll().unwrap();
+		for (index in 0...bytes.length)
+			if (bytes.get(index) == 0)
+				bytes.set(index, " ".code);
+		return bytes.toString();
 	}
 }

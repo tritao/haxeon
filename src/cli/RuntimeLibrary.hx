@@ -1,12 +1,12 @@
 package cli;
 
-import platform.HostSystem;
-import platform.HostFiles;
-import std.process.Environment;
 import compiler.core.InternalError;
 import compiler.core.Paths;
+import platform.HostFiles;
+import platform.HostSystem;
 import project.Sdk;
 import std.bytes.Bytes;
+import std.process.Environment;
 
 /**
  * Whether the built VM (`hl`, which has the runtime compiled in) has every native function the runtime sources define.

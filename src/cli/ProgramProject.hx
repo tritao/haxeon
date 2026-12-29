@@ -1,11 +1,11 @@
 package cli;
 
-import platform.HostFiles;
-import std.time.Clock;
 import compiler.core.Paths;
+import platform.HostFiles;
 import platform.UserCache;
 import project.PackageManifest;
 import std.fs.FileTree;
+import std.time.Clock;
 
 /**
  * A program the CLI builds with no manifest of its own: a script (`haxeon script.hx`) or one compilation of a Haxe command
@@ -63,7 +63,8 @@ class ProgramProject {
 				continue;
 			var stamp = Paths.join([directory, LAST_RUN]),
 				lastRun = HostFiles.exists(stamp)
-					? Std.parseFloat(HostFiles.readText(stamp)) : HostFiles.status(directory).modifiedMilliseconds / 1000;
+					? Std.parseFloat(HostFiles.readText(stamp))
+					: HostFiles.status(directory).modifiedMilliseconds / 1000;
 			if (Math.isNaN(lastRun) || now - lastRun > UNUSED_SECONDS)
 				try
 					FileTree.removeAll(directory).unwrap()

@@ -44,7 +44,6 @@ import std.process.Environment;
 import std.random.SecureRandom;
 import sys.net.Host;
 import sys.net.Socket;
-import sys.thread.Thread;
 
 /**
  * Private loopback worker for one project's build session. Exits after `HAXEON_COMPILER_IDLE_SECONDS`
@@ -55,7 +54,7 @@ import sys.thread.Thread;
 class CompilerServer {
 	/** Ends this process once `owner` is gone, checked every second from a thread of its own, whatever the server does. */
 	static function exitWithOwner(owner:Int):Void {
-		Thread.create(() -> {
+		std.thread.Thread.spawn("sys.thread", () -> {
 			while (Environment.isRunning(owner))
 				Clock.sleep(1);
 			Environment.exit(OWNER_GONE_EXIT);
@@ -862,7 +861,8 @@ class CompilerServer {
 
 	/** `DEAD_NAMES_KEPT`, or `HAXEON_COMPILER_DEAD_NAMES`, which a test lowers. */
 	static function deadNamesKept():Int {
-		var value = Environment.variable("HAXEON_COMPILER_DEAD_NAMES"), parsed = value == null ? null : Std.parseInt(value);
+		var value = Environment.variable("HAXEON_COMPILER_DEAD_NAMES"),
+			parsed = value == null ? null : Std.parseInt(value);
 		return parsed == null || parsed < 1 ? DEAD_NAMES_KEPT : parsed;
 	}
 
@@ -877,7 +877,8 @@ class CompilerServer {
 			unwritten = waits ? session.saveAndEvictDeferred()
 				: session.saveDeferredQueryStore(last);
 		println(unwritten == null
-			? 'wrote the query store: ${Math.round((Clock.unixTime() - started) * 1000)} ms' : "query store not written: "
+			? 'wrote the query store: ${Math.round((Clock.unixTime() - started) * 1000)} ms'
+			: "query store not written: "
 			+ unwritten);
 		return unwritten == null;
 	}

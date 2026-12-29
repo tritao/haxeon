@@ -1,17 +1,17 @@
 package build.shader;
 
-import platform.Console;
-import platform.HostFiles;
-import std.time.Clock;
 import build.execution.AtomicFile;
 import compiler.core.DiagnosticCode;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import haxe.Json;
+import platform.Console;
+import platform.HostFiles;
 import platform.ProcessRunner;
 import project.ManifestSchema.ManifestObject;
 import std.crypto.Sha256;
 import std.fs.Files;
+import std.time.Clock;
 
 /** What a module's last generation produced, which `ShaderBuild.generate` keeps beside its cache. */
 private typedef GenerationRecord = {
@@ -230,8 +230,7 @@ class ShaderBuild {
 				var source = HostFiles.readText(path).split("\n");
 				if (number <= source.length) {
 					Console.writeError(' $number | ${source[number - 1]}\n');
-					Sys.stderr()
-						.writeString(' ${StringTools.lpad("", " ", Std.string(number).byteLength())} | ${StringTools.lpad("^", " ", column < 1 ? 1 : column)}\n');
+					Console.writeError(' ${StringTools.lpad("", " ", Std.string(number).byteLength())} | ${StringTools.lpad("^", " ", column < 1 ? 1 : column)}\n');
 				}
 			}
 		}

@@ -1,8 +1,9 @@
 package cli;
 
 import platform.HostFiles;
-import std.time.Clock;
 import std.fs.TempDir;
+import std.process.Environment;
+import std.time.Clock;
 
 /**
  * `haxeon identity-path [build options] FROM TO`: why the code identity of module FROM depends on module TO. It builds the
@@ -35,7 +36,7 @@ class IdentityPath {
 		}
 		defer dir.dispose();
 		var scratch = dir.path.toString(), graph = dir.path.join("graph.txt").toString();
-		Sys.putEnv("HAXEON_IDENTITY_GRAPH", graph);
+		Environment.setVariable("HAXEON_IDENTITY_GRAPH", graph);
 		var status = build(options.concat([
 			"--output",
 			scratch + "/identity.hl",

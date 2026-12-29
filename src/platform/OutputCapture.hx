@@ -2,6 +2,7 @@ package platform;
 
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
+import std.thread.Mutex;
 
 /**
  * Hands each line a build prints to a listener while one is set. `haxeon run --watch` streams a rebuild's output into
@@ -17,7 +18,7 @@ class OutputCapture {
 	static var listener:Null<(String) -> Void> = null;
 	static var pending:BytesBuffer = new BytesBuffer();
 
-	static final mutex = new sys.thread.Mutex();
+	static final mutex = new Mutex();
 
 	/** Sends every line printed from now on to `lines`, until `end`. */
 	public static function begin(@:escaping lines:(String) -> Void):Void {

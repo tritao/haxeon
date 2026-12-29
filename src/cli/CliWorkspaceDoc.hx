@@ -1,7 +1,5 @@
 package cli;
 
-import platform.HostFiles;
-import std.time.Clock;
 import build.ProjectBuild;
 import build.WorkspaceManifest;
 import build.execution.AtomicFile;
@@ -14,6 +12,7 @@ import compiler.core.UsageError;
 import compiler.driver.CompilerBatch;
 import compiler.driver.Verbosity;
 import platform.BuildOutput;
+import platform.HostFiles;
 import platform.Target;
 import project.PackageManifest;
 import project.ResolvedPackage;
@@ -21,6 +20,7 @@ import project.ResolvedProject;
 import project.sources.PackageSource;
 import std.fs.FileTree;
 import std.fs.Files;
+import std.time.Clock;
 
 /** A package `haxeon doc --workspace` describes. */
 private typedef DescribedPackage = {
@@ -104,7 +104,8 @@ class CliWorkspaceDoc {
 		BuildOutput.color = options.style.color;
 		var packages = new DocPackages(options, Cli.resolvePath(outputDirectory, Cli.invokedFrom));
 		if (workspacePath != null)
-			packages.addWorkspace(WorkspaceManifest.load(Cli.resolvePath(workspacePath, Files.workingDirectory().toString())));
+			packages.addWorkspace(WorkspaceManifest.load(Cli.resolvePath(workspacePath,
+				Files.workingDirectory().toString())));
 		for (path in fromProjects)
 			packages.addReached(Cli.projectManifest(path));
 		for (path in projects)

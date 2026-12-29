@@ -1,11 +1,11 @@
 package cli.ffi;
 
-import platform.HostFiles;
-import std.process.Environment;
 import compiler.core.InternalError;
 import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiParser;
 import compiler.ffi.hxi.HxiValidator;
+import platform.HostFiles;
+import std.process.Environment;
 
 /**
  * `haxeon ffi check`: validates HXI interfaces and reports each function outside the direct-call rule

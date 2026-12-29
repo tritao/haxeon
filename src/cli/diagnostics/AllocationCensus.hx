@@ -1,7 +1,7 @@
 package cli.diagnostics;
 
-import std.process.Environment;
 import std.memory.Collector;
+import std.process.Environment;
 
 /**
  * A diagnostic for where a build allocates. With HAXEON_COMPILER_ALLOC_CENSUS=<file> the worker counts every allocation by type while a

@@ -1,19 +1,19 @@
 package cli.live;
 
-import platform.Console;
-import platform.HostFiles;
-import std.process.Environment;
-import std.time.Clock;
 import build.LiveEntryPoints;
 import cli.live.LivePublication.LiveDescription;
 import compiler.core.InternalError;
 import compiler.driver.LiveRefusal;
 import haxe.Json;
+import platform.Console;
+import platform.HostFiles;
 import std.code.CodeError;
 import std.code.LoadedModule;
 import std.code.Patch;
 import std.encoding.Base64;
+import std.process.Environment;
 import std.profile.ProfileSpan;
+import std.time.Clock;
 
 private typedef FullModule = {
 	final module:std.bytes.Bytes;
@@ -55,8 +55,8 @@ class LiveHost {
 			throw new InternalError("Usage: LiveHost <module.hl> <entry> <arguments-json>");
 		var path = args[0], entry = args[1], arguments = args[2];
 		// An application that starts another copy of itself (a second window) starts it through a host the same way.
-		Sys.putEnv("HAXEON_LIVE_MODULE", HostFiles.absolutePath(path));
-		Sys.putEnv("HAXEON_LIVE_ENTRY", entry);
+		Environment.setVariable("HAXEON_LIVE_MODULE", HostFiles.absolutePath(path));
+		Environment.setVariable("HAXEON_LIVE_ENTRY", entry);
 		var stamp = readStamp(path);
 		var description = readDescription(path);
 		// The compiler publishes a patch before the full module, so the description can lead the module files.

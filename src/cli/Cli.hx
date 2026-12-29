@@ -1,10 +1,5 @@
 package cli;
 
-import platform.Console;
-import platform.HostSystem;
-import platform.HostFiles;
-import std.fs.Files;
-import std.process.Environment;
 import build.AotCompiler;
 import build.HashLinkPath;
 import build.execution.DigestStore;
@@ -15,12 +10,17 @@ import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import lint.LintCommand;
+import platform.Console;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.ProcessRunner;
 import platform.Target;
 import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.ResolvedProject;
 import project.Sdk;
+import std.fs.Files;
+import std.process.Environment;
 
 /** Project-facing build and launch commands for Haxeon applications. */
 class Cli {

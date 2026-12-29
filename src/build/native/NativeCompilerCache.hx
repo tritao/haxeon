@@ -1,10 +1,10 @@
 package build.native;
 
-import platform.HostSystem;
-import platform.HostFiles;
-import std.process.Environment;
 import compiler.core.Paths;
+import platform.HostFiles;
+import platform.HostSystem;
 import project.Sdk;
+import std.process.Environment;
 
 /**
  * ccache for the native compiles of CMake packages, used when it is installed (`HAXEON_CCACHE=0` turns it off).

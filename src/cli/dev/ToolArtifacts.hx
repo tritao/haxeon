@@ -1,11 +1,10 @@
 package cli.dev;
 
-import platform.HostFiles;
-import std.time.Clock;
 import build.CompilerSources;
 import build.HashLinkPath;
 import compiler.core.InternalError;
 import compiler.core.Paths;
+import platform.HostFiles;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
 import project.Sdk;
@@ -13,8 +12,14 @@ import std.bytes.Bytes;
 import std.crypto.Sha256;
 import std.fs.FileTree;
 import std.fs.Files;
+import std.io.Reader;
+import std.io.Stdio;
+import std.io.Writer;
 import std.text.StringBuilder;
-import sys.io.Process;
+import std.thread.Mutex;
+import std.thread.Semaphore;
+import std.thread.Thread;
+import std.time.Clock;
 
 /** An entry point of this checkout to build to HashLink bytecode. */
 typedef ToolRequest = {
@@ -223,45 +228,46 @@ class ToolArtifacts {
 
 	/** Runs a build whose output is diagnostics: both of its streams go to stderr, because stdout carries the resolved path. */
 	static function runForwardingToStderr(command:String, arguments:Array<String>):Int {
-		var process = new Process(command, arguments);
-		var done = new sys.thread.Lock(),
-			stderrLock = new sys.thread.Mutex();
-		sys.thread.Thread.create(() -> {
+		var process = ProcessStatus.start(command, arguments);
+		var done = new Semaphore(),
+			stderrLock = new Mutex();
+		Thread.spawn("haxeon.tool.stdout", () -> {
 			try
-				copyTo(process.stdout, Sys.stderr(), stderrLock)
+				copyTo(ProcessStatus.output(process), Stdio.stderr(), stderrLock)
 			catch (_:Exception) {}
 			done.release();
 		});
 		try
-			copyTo(process.stderr, Sys.stderr(), stderrLock)
+			copyTo(ProcessStatus.errors(process), Stdio.stderr(), stderrLock)
 		catch (_:Exception) {}
-		done.wait();
+		done.acquire();
 		var status = ProcessStatus.wait(process);
 		process.close();
 		return status;
 	}
 
-	static function copyTo(input:haxe.io.Input, output:haxe.io.Output, lock:Null<sys.thread.Mutex>):Void {
+	static function copyTo(input:Reader, output:Writer, lock:Null<Mutex>):Void {
 		var buffer = Bytes.alloc(8192);
-		try {
-			while (true) {
-				var count = input.readBytes(buffer, 0, buffer.length);
-				if (count <= 0)
-					break;
-				if (lock != null)
-					lock.acquire();
-				try {
-					output.writeBytes(buffer, 0, count);
-					output.flush();
-				} catch (error:Exception) {
-					if (lock != null)
-						lock.release();
-					throw error;
-				}
+		while (true) {
+			var count = switch input.read(buffer, 0, buffer.length) {
+				case Ok(count): count;
+				case Err(error): throw Exception(error.describe());
+			}
+			if (count <= 0)
+				break;
+			if (lock != null)
+				lock.acquire();
+			try {
+				HostFiles.written(output.write(buffer, 0, count));
+				HostFiles.written(output.flush());
+			} catch (error:Exception) {
 				if (lock != null)
 					lock.release();
+				throw error;
 			}
-		} catch (_:haxe.io.Eof) {}
+			if (lock != null)
+				lock.release();
+		}
 	}
 
 	/** Removes older builds of `main` beyond the newest few, and abandoned temporary files, once they are old enough. */

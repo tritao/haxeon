@@ -1,8 +1,8 @@
 package platform;
 
-import std.process.Environment;
 import compiler.core.InternalError;
 import platform.ProcessRunner;
+import std.process.Environment;
 
 enum TargetOs {
 	Windows;
@@ -48,8 +48,7 @@ class Target {
 	/** What `uname -m` prints, without starting it; null where the system has no such file. */
 	static function linuxArch():Null<String> {
 		try {
-			var input = sys.io.File.read("/proc/sys/kernel/arch"), name = input.readAll().toString().trim();
-			input.close();
+			var name = HostFiles.readStream("/proc/sys/kernel/arch").trim();
 			return name == "" ? null : name;
 		} catch (_:Exception) {
 			return null;

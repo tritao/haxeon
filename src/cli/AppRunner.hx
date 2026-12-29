@@ -1,18 +1,18 @@
 package cli;
 
-import platform.HostSystem;
-import platform.HostFiles;
-import std.process.Environment;
 import build.ProjectBuild;
 import build.native.CMakeInvocation;
 import build.native.MsvcEnvironment;
 import compiler.core.Paths;
 import compiler.core.UsageError;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.ProcessRunner;
 import platform.Target;
 import project.PackageManifest.AppManifest;
 import project.ResolvedProject;
 import project.Sdk;
+import std.process.Environment;
 import std.text.StringBuilder;
 
 /**
@@ -322,7 +322,8 @@ class AppRunner {
 			// The host's CMake project and runner metadata are not part of the page.
 			if (entry != "CMakeLists.txt" && !entry.startsWith(".haxeon-runner-"))
 				copy(Paths.join([runner, entry]), Paths.join([bundle, entry]), project);
-		HostFiles.copy(Paths.join([home, "platforms", "web", "haxeon-host.js"]), Paths.join([bundle, "haxeon-host.js"]));
+		HostFiles.copy(Paths.join([home, "platforms", "web", "haxeon-host.js"]),
+			Paths.join([bundle, "haxeon-host.js"]));
 		var bundledModule = Paths.join([bundle, "main.wasm"]);
 		if (module != bundledModule)
 			HostFiles.copy(module, bundledModule);

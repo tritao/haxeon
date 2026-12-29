@@ -904,7 +904,7 @@ class TestRunner {
 						+ '\nTIMEOUT: test process exceeded ${Std.int(timeoutSeconds)}s and was killed\n'
 				};
 			}
-			var status = build.execution.ProcessStatus.wait(process);
+			var status = (process.exitCode() ?? throw new Exception("A process waited for has no exit code"));
 			process.close();
 			{
 				status: status,

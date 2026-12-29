@@ -1,6 +1,5 @@
 package cli.live;
 
-import platform.HostFiles;
 import build.AotCompiler;
 import build.BuildSession;
 import build.LiveEntryPoints;
@@ -12,6 +11,7 @@ import compiler.driver.ReportStyle;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
+import platform.HostFiles;
 import project.CompilerInputs;
 import project.PackageManifest;
 import project.ProjectDiscovery;

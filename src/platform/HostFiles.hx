@@ -1,18 +1,13 @@
 package platform;
 
+import std.io.IoError;
+import std.fs.FileHandle;
+import std.fs.OpenMode;
 import std.bytes.Bytes;
 import std.fs.EntryKind;
 import std.fs.FileError;
 import std.fs.Files;
 import std.fs.Path;
-
-/** `path` as an absolute path: its links resolved on POSIX, resolved against the working directory on Windows. */
-@:hlNative("haxeon_runtime", "__fs_absolute")
-internal extern function nativeAbsolute(path:String):Null<String>;
-
-/** Eleven Ints (gid, uid, atime, mtime, ctime, size, dev, ino, nlink, rdev, mode), times in seconds, or null. */
-@:hlNative("haxeon_runtime", "__fs_stat")
-internal extern function nativeStat(path:String):Null<Array<Int>>;
 
 /**
  * The command line's and the build's view of the filesystem: `std.fs` for callers that treat a failure as exceptional,
@@ -29,13 +24,12 @@ class HostFiles {
 			case Err(_): false;
 		}
 
-	/** What exists at `path`, as an absolute path (see `nativeAbsolute`). */
-	public static function fullPath(path:String):String {
-		var resolved = nativeAbsolute(path);
-		if (resolved == null)
-			throw failed("resolve path", path, errorOf(path));
-		return resolved;
-	}
+	/**
+	 * What exists at `path`, as an absolute path: its links resolved on POSIX, resolved against the working directory on
+	 * Windows. Still compat's: `std.fs` offers only `canonical`, which resolves links on Windows too.
+	 */
+	public static function fullPath(path:String):String
+		return sys.FileSystem.fullPath(path);
 
 	/** A relative `path` joined onto the working directory, whether it exists or not; an absolute one as it is. */
 	public static function absolutePath(path:String):String {
@@ -51,12 +45,12 @@ class HostFiles {
 			case Err(error): throw failed("read directory", path, error);
 		}
 
-	/** The file's status: what `std.fs.Metadata` does not report (change time, device, inode, mode) included. */
+	/**
+	 * The file's status. Still compat's: `std.fs.Metadata` has no change time, device, inode or mode.
+	 */
 	public static function status(path:String):FileStatus {
-		var values = nativeStat(path);
-		if (values == null)
-			throw failed("stat", path, errorOf(path));
-		return FileStatus(values);
+		var stat = sys.FileSystem.stat(path);
+		return FileStatus(stat.mtime.getTime(), stat.ctime.getTime(), stat.size, stat.dev, stat.ino, stat.mode);
 	}
 
 	/** Creates `path` and any of its parents that do not exist. */
@@ -100,6 +94,27 @@ class HostFiles {
 			case Err(error): throw failed("read", path, error);
 		}
 
+	/** `path` opened as a stream; the caller closes it. */
+	public static function open(path:String, mode:OpenMode):FileHandle
+		return switch FileHandle.open(path, mode) {
+			case Ok(handle): handle;
+			case Err(error): throw failed("open", path, error);
+		}
+
+	/** Fills `length` bytes of `buffer` from `offset`; throws when the file ends first. */
+	public static function readExactly(input:FileHandle, buffer:Bytes, offset:Int, length:Int):Void {
+		var done = 0;
+		while (done < length) {
+			var count = switch input.read(buffer, offset + done, length - done) {
+				case Ok(count): count;
+				case Err(error): throw Exception('Could not read the file: ${error.describe()}');
+			}
+			if (count == 0)
+				throw Exception("Could not read the file: it ended early");
+			done += count;
+		}
+	}
+
 	public static function writeText(path:String, text:String):Void
 		check(Files.writeText(path, text), "write", path);
 
@@ -112,17 +127,28 @@ class HostFiles {
 	public static function copy(source:String, target:String):Void
 		writeBytes(target, readBytes(source));
 
+	/** The text of `path` read to its end as a stream, for files that report no size (those of /proc). */
+	public static function readStream(path:String):String {
+		var file = open(path, Read);
+		defer _ = file.close();
+		return switch file.readText() {
+			case Ok(text): text;
+			case Err(error): throw Exception(error.describe());
+		}
+	}
+
+	/** Throws when a write to a stream failed. */
+	public static function written(result:Result<Void, IoError>):Void
+		switch result {
+			case Ok(_):
+			case Err(error):
+				throw Exception(error.describe());
+		}
+
 	static function isRealDirectory(path:String):Bool
 		return switch Files.linkMetadata(path) {
 			case Ok(metadata): metadata.kind == EntryKind.Directory;
 			case Err(_): false;
-		}
-
-	/** Why `path` could not be described, for the natives that answer only null. */
-	static function errorOf(path:String):FileError
-		return switch Files.metadata(path) {
-			case Err(error): error;
-			case Ok(_): FileError.Unsupported;
 		}
 
 	static function isRooted(path:String):Bool {

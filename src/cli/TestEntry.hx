@@ -1,6 +1,5 @@
 package cli;
 
-import platform.HostFiles;
 import compiler.backend.BackendTargets;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
@@ -11,6 +10,7 @@ import compiler.syntax.AstFunctions;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
+import platform.HostFiles;
 import platform.Target;
 import project.ResolvedProject;
 

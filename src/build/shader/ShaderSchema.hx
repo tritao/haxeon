@@ -1,8 +1,8 @@
 package build.shader;
 
-import platform.HostFiles;
 import compiler.core.UsageError;
 import haxe.Json;
+import platform.HostFiles;
 import project.ManifestSchema.ManifestObject;
 
 typedef Attribute = {

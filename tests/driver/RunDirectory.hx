@@ -44,7 +44,7 @@ class RunDirectory {
 			return null;
 		var made = new Process("sh", ["-c", "r=$1; " + CREATE + "printf %s \"$d\"", "sh", root]),
 			path = made.stdout.readAll().toString(),
-			status = build.execution.ProcessStatus.wait(made);
+			status = (made.exitCode() ?? throw new Exception("A process waited for has no exit code"));
 		made.close();
 		if (status != 0 || path == "")
 			throw new haxe.Exception('cannot make a run directory under $root/out/cases (exit $status)');

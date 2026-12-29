@@ -1,7 +1,5 @@
 package build.execution;
 
-import platform.HostFiles;
-import std.time.Clock;
 import build.BuildEnvironment;
 import build.execution.ActionResult.ExecutionResult;
 import build.execution.ExecutionAction.ActionKind;
@@ -10,11 +8,12 @@ import compiler.core.Paths;
 import compiler.core.TextDigest;
 import compiler.driver.Verbosity;
 import platform.BuildOutput;
+import platform.HostFiles;
 import platform.ProcessRunner;
 import std.fs.Files;
-import sys.thread.Lock;
-import sys.thread.Mutex;
-import sys.thread.Thread;
+import std.thread.Mutex;
+import std.thread.Semaphore;
+import std.time.Clock;
 
 /** Dependency-aware executor with a work-queue scheduler. */
 class Executor implements ExecutionBackend {
@@ -144,14 +143,14 @@ class Executor implements ExecutionBackend {
 				result:ActionResult
 			}> = [],
 			mutex = new Mutex(),
-			signal = new Lock(),
+			signal = new Semaphore(),
 			running = 0,
 			runningCompilers = 0,
 			// Running actions that hold one of the `workerCount` slots: all of them but those waiting for a shared tree's lock
 			// (`runProcess`). Threads give a slot back for such a wait, so it is read and changed under `mutex`.
 			slotted = 0,
 			// Threads whose wait for a lock ended, each waiting to be granted a slot again; they come before new actions.
-			slotRequests:Array<Lock> = [];
+			slotRequests:Array<Semaphore> = [];
 		for (action in plan.actions)
 			pending.set(action.id.key(), action);
 
@@ -224,7 +223,7 @@ class Executor implements ExecutionBackend {
 				var currentAction = action,
 					dependencyFingerprints =
 						[for (dependency in action.dependencies) fingerprints.get(dependency.key())];
-				Thread.create(function() {
+				std.thread.Thread.spawn("sys.thread", function() {
 					std.thread.Thread.nameCurrent("haxeon.build.action");
 					// Always report and release: an exception escaping this thread would leave the
 					// scheduler waiting on the lock forever.
@@ -242,12 +241,12 @@ class Executor implements ExecutionBackend {
 						mutex.release();
 						signal.release();
 						var status = try wait() catch (_:Exception) 1,
-							granted = new Lock();
+							granted = new Semaphore();
 						mutex.acquire();
 						slotRequests.push(granted);
 						mutex.release();
 						signal.release();
-						granted.wait();
+						granted.acquire();
 						holdsToken = activeServer != null && activeServer.acquire();
 						return status;
 					}
@@ -269,7 +268,7 @@ class Executor implements ExecutionBackend {
 					throw new InternalError("Execution plan has unresolved dependencies");
 				break;
 			}
-			signal.wait();
+			signal.acquire();
 			mutex.acquire();
 			var batch = finished.splice(0, finished.length);
 			mutex.release();

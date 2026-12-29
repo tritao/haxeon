@@ -1,12 +1,12 @@
 package cli.ffi;
 
-import platform.HostFiles;
-import std.process.Environment;
 import compiler.backend.hl.lower.HlLoweringDecisions;
 import compiler.core.InternalError;
 import compiler.ffi.FfiRegistry;
 import compiler.ffi.hxi.HxiParser;
 import compiler.ir.Ir.IrCNative;
+import platform.HostFiles;
+import std.process.Environment;
 
 /**
  * `haxeon ffi project`: prints the Haxe a compiler generates for HXI interfaces, through the registry a compile uses, so what

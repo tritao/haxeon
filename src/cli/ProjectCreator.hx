@@ -1,9 +1,9 @@
 package cli;
 
-import platform.HostSystem;
-import platform.HostFiles;
 import compiler.core.Paths;
 import compiler.core.UsageError;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
 import project.PackageManifest;

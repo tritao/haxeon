@@ -1,12 +1,12 @@
 package cli.dev;
 
+import build.HashLinkPath;
 import platform.Console;
 import platform.HostFiles;
-import std.fs.Files;
-import std.process.Environment;
-import build.HashLinkPath;
 import platform.ProcessStatus;
 import project.Sdk;
+import std.fs.Files;
+import std.process.Environment;
 
 /**
  * `haxeon dev test-driver [jobs] [--suite NAMES] [--test REGEX] [--list]`: the test driver, with the options after the job count
@@ -32,15 +32,15 @@ class TestDriverCommand {
 		if (buildTool == null)
 			buildTool = artifacts.resolve({main: "cli.dev.BuildMain", classPaths: [], defines: []});
 		if (pinned("HAXEON_COMPILER_SERVER_HL") == null)
-			Sys.putEnv("HAXEON_COMPILER_SERVER_HL",
+			Environment.setVariable("HAXEON_COMPILER_SERVER_HL",
 				artifacts.resolve({main: "cli.CompilerServer", classPaths: [], defines: []}));
 		// The driver's progress as it happens, also into a pipe or a CI log (unless the caller chose).
 		if (Environment.variable("HL_STDOUT_FLUSH") == null)
-			Sys.putEnv("HL_STDOUT_FLUSH", "1");
+			Environment.setVariable("HL_STDOUT_FLUSH", "1");
 		var previous = Files.workingDirectory().toString();
-		Sys.setCwd(home);
+		_ = Files.setWorkingDirectory(home);
 		var status = ProcessStatus.run(vm, [buildTool, "test", jobs].concat(options));
-		Sys.setCwd(previous);
+		_ = Files.setWorkingDirectory(previous);
 		return status;
 	}
 

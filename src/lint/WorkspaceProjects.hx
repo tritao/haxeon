@@ -1,8 +1,8 @@
 package lint;
 
-import platform.HostFiles;
 import build.WorkspaceManifest;
 import compiler.core.Paths;
+import platform.HostFiles;
 import project.PackageResolver;
 import project.ProjectDiscovery;
 import project.ResolvedPackage;

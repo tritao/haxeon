@@ -1,9 +1,9 @@
 package project.sources;
 
-import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
+import platform.HostFiles;
 import platform.ProcessRunner;
 import project.PackageId;
 import std.fs.Files;

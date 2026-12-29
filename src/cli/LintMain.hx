@@ -1,9 +1,9 @@
 package cli;
 
+import lint.TypedLint;
 import platform.Console;
 import std.fs.Files;
 import std.process.Environment;
-import lint.TypedLint;
 
 /**
  * The lint rules that need the compiler's analysis, which the command line (`cli.Cli`) does not link the compiler for:
@@ -48,8 +48,7 @@ class LintMain {
 		}
 		rest = rest.concat(arguments);
 		if (rest.length == 0) {
-			Sys.stderr()
-				.writeString("Usage: haxeon lint [--stdlib=PATH] [--fix | --projects] [--workspace=FILE [--layering=FILE]] RULE [FILE...]\n");
+			Console.writeError("Usage: haxeon lint [--stdlib=PATH] [--fix | --projects] [--workspace=FILE [--layering=FILE]] RULE [FILE...]\n");
 			return 1;
 		}
 		if (workspace != null) {
@@ -57,7 +56,8 @@ class LintMain {
 				Console.writeError("haxeon lint: workspace lint rules have no fix\n");
 				return 1;
 			}
-			return TypedLint.runWorkspace(rest[0], workspace, rest.slice(1), Files.workingDirectory().toString(), stdlib, policy);
+			return TypedLint.runWorkspace(rest[0], workspace, rest.slice(1), Files.workingDirectory().toString(),
+				stdlib, policy);
 		}
 		if (projects && !fix && compiler.driver.CompilerServerProtocol.WORKSPACE_LINT_RULES.indexOf(rest[0]) >= 0)
 			return TypedLint.runFiles(rest[0], rest.slice(1), Files.workingDirectory().toString(), stdlib);

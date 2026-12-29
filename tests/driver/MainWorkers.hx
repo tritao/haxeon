@@ -151,7 +151,10 @@ private class MainWorker {
 		var text = output.text + errors.text;
 		if (output.ended || errors.ended) {
 			usable = false;
-			return {status: build.execution.ProcessStatus.wait(process), output: text};
+			return {
+				status: (process.exitCode() ?? throw new Exception("A process waited for has no exit code")),
+				output: text
+			};
 		}
 		ran.push(name);
 		usable = directory == null || directory.restore();

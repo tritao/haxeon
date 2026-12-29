@@ -1,25 +1,24 @@
 package cli.dev;
 
-import platform.Console;
-import platform.HostSystem;
-import platform.HostFiles;
-import std.process.Environment;
-import std.time.Clock;
-import sys.io.File;
 import cli.dev.SuiteManifest.Suite;
 import cli.dev.SuiteManifest.SuiteFilter;
 import compiler.core.Paths;
+import platform.Console;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.ProcessStatus;
 import project.Sdk;
 import std.bytes.Bytes;
+import std.fs.FileHandle;
 import std.fs.FileTree;
 import std.fs.Files;
+import std.io.Stdio;
+import std.process.Environment;
 import std.process.ShellQuote;
-import sys.io.FileOutput;
-import sys.io.Process;
-import sys.thread.Lock;
-import sys.thread.Mutex;
-import sys.thread.Thread;
+import std.thread.Mutex;
+import std.thread.Semaphore;
+import std.thread.Thread;
+import std.time.Clock;
 
 typedef SuiteRunOptions = {
 	final mode:String;
@@ -56,7 +55,7 @@ class SuiteRunner {
 	final home:String;
 	final options:SuiteRunOptions;
 	final directory:String;
-	final summary:FileOutput;
+	final summary:FileHandle;
 	final summaryMutex = new Mutex();
 	final consoleMutex = new Mutex();
 	final launchMutex = new Mutex();
@@ -70,7 +69,7 @@ class SuiteRunner {
 		this.options = options;
 		this.directory = directory;
 		Files.createDirectory(directory).unwrap();
-		summary = File.write(Paths.join([directory, "summary.txt"]));
+		summary = HostFiles.open(Paths.join([directory, "summary.txt"]), Write);
 	}
 
 	public static function run(home:String, options:SuiteRunOptions):Int {
@@ -122,7 +121,7 @@ class SuiteRunner {
 		}
 		record("build: ok");
 
-		var lanes:Array<{lock:Lock, results:Array<SuiteResult>}> = [],
+		var lanes:Array<{lock:Semaphore, results:Array<SuiteResult>}> = [],
 			startedLanes = new Map<String, Bool>(),
 			index = 0;
 		while (index < suites.length) {
@@ -146,7 +145,7 @@ class SuiteRunner {
 			}
 		}
 		for (lane in lanes) {
-			lane.lock.wait();
+			lane.lock.acquire();
 			for (result in lane.results)
 				printLog(result);
 		}
@@ -171,7 +170,7 @@ class SuiteRunner {
 			],
 			resolved = new Map<String, String>(),
 			errors = [],
-			done = new Lock(),
+			done = new Semaphore(),
 			mutex = new Mutex();
 		for (pin in pins) {
 			var existing = Environment.variable(pin.variable);
@@ -182,7 +181,7 @@ class SuiteRunner {
 				done.release();
 				continue;
 			}
-			Thread.create(() -> {
+			Thread.spawn("haxeon.suite.resolve", () -> {
 				try {
 					var path = artifacts.resolve({main: pin.main, classPaths: [], defines: []});
 					mutex.acquire();
@@ -197,28 +196,28 @@ class SuiteRunner {
 			});
 		}
 		for (_ in pins)
-			done.wait();
+			done.acquire();
 		if (errors.length > 0) {
 			console(errors.join("\n"));
 			return false;
 		}
 		// Set before any suite starts: no thread reads or writes the environment after this.
 		for (variable in resolved.keys())
-			Sys.putEnv(variable, resolved.get(variable));
-		Sys.putEnv("HAXEON_SDK", Sdk.ofCheckout(home));
-		Sys.putEnv("HAXEON_NATIVE_READY", "1");
+			Environment.setVariable(variable, resolved[variable]);
+		Environment.setVariable("HAXEON_SDK", Sdk.ofCheckout(home));
+		Environment.setVariable("HAXEON_NATIVE_READY", "1");
 		// The suites that require Wasmtime run the one found here, wherever it was found.
 		var wasmtime = wasmtimePath();
 		haveWasmtime = wasmtime != null;
 		if (wasmtime != null)
-			Sys.putEnv("WASMTIME", wasmtime);
+			Environment.setVariable("WASMTIME", wasmtime);
 		return true;
 	}
 
-	function startLane(members:Array<Suite>):{lock:Lock, results:Array<SuiteResult>} {
-		var lane = {lock: new Lock(), results: []};
+	function startLane(members:Array<Suite>):{lock:Semaphore, results:Array<SuiteResult>} {
+		var lane = {lock: new Semaphore(), results: []};
 		console('${prefix()}lane ${members[0].lane}, in the background: ${members.map(suite -> suite.name).join(" ")}');
-		Thread.create(() -> {
+		Thread.spawn("haxeon.suite.lane", () -> {
 			try {
 				for (suite in members)
 					lane.results.push(runOne(suite, false));
@@ -238,11 +237,11 @@ class SuiteRunner {
 			results:Array<Null<SuiteResult>> = [for (_ in members) null],
 			next = 0,
 			mutex = new Mutex(),
-			done = new Lock(),
+			done = new Semaphore(),
 			workers = Std.int(Math.min(limit, members.length));
 		console('${prefix()}pool ${members[0].pool}, $workers at a time: ${members.map(suite -> suite.name).join(" ")}');
 		for (_ in 0...workers)
-			Thread.create(() -> {
+			Thread.spawn("haxeon.suite.pool", () -> {
 				try {
 					while (true) {
 						mutex.acquire();
@@ -261,7 +260,7 @@ class SuiteRunner {
 				done.release();
 			});
 		for (_ in 0...workers)
-			done.wait();
+			done.acquire();
 		for (result in results)
 			if (result != null)
 				printLog(result);
@@ -346,26 +345,32 @@ class SuiteRunner {
 			return 127;
 		}
 		launchMutex.acquire();
-		var process = try new Process(bashExecutable, ["-c", 'exec 2>&1\n$command']) catch (error:Exception) {
+		var process = try ProcessStatus.start(bashExecutable, ["-c", 'exec 2>&1\n$command']) catch (error:Exception) {
 			launchMutex.release();
 			HostFiles.writeText(log, 'Could not start bash: $error\n');
 			return 127;
 		};
 		launchMutex.release();
-		process.stdin.close();
-		var output:Null<sys.io.FileOutput> = null, buffer = Bytes.alloc(16384);
+		var input = process.stdin;
+		if (input != null)
+			input.close();
+		var output:Null<FileHandle> = null, buffer = Bytes.alloc(16384);
 		var failure:Null<Exception> = null;
 		try {
-			output = File.write(log);
+			output = HostFiles.open(log, Write);
+			var reader = ProcessStatus.output(process);
 			while (true) {
-				var count = process.stdout.readBytes(buffer, 0, buffer.length);
+				var count = switch reader.read(buffer, 0, buffer.length) {
+					case Ok(count): count;
+					case Err(error): throw Exception(error.describe());
+				}
 				if (count <= 0)
 					break;
-				output.writeBytes(buffer, 0, count);
+				HostFiles.written(output.write(buffer, 0, count));
 				if (stream) {
 					consoleMutex.acquire();
 					try {
-						Sys.stdout().writeBytes(buffer, 0, count);
+						HostFiles.written(Stdio.stdout().write(buffer, 0, count));
 						Console.flush();
 					} catch (error:Exception) {
 						consoleMutex.release();
@@ -374,11 +379,11 @@ class SuiteRunner {
 					consoleMutex.release();
 				}
 			}
-		} catch (_:haxe.io.Eof) {} catch (error:Exception) {
+		} catch (error:Exception) {
 			failure = error;
 		}
 		if (output != null)
-			output.close();
+			HostFiles.written(output.close());
 		var status = ProcessStatus.wait(process);
 		process.close();
 		if (failure != null)
@@ -423,7 +428,7 @@ class SuiteRunner {
 		record('elapsed: ${Std.int(Clock.unixTime() - started)} s load at end: ${load()}');
 		var status = failed ? 1 : 0;
 		record('exit: $status');
-		summary.close();
+		HostFiles.written(summary.close());
 		var text = HostFiles.readText(Paths.join([directory, "summary.txt"]));
 		console(options.gate ? text.trimEnd() : 'summary: ${Paths.join([directory, "summary.txt"])}');
 		return status;
@@ -450,8 +455,8 @@ class SuiteRunner {
 
 	function record(line:String):Void {
 		summaryMutex.acquire();
-		summary.writeString(line + "\n");
-		summary.flush();
+		HostFiles.written(summary.writeText(line + "\n"));
+		HostFiles.written(summary.flush());
 		summaryMutex.release();
 	}
 
@@ -473,18 +478,21 @@ class SuiteRunner {
 	}
 
 	static function appendLine(path:String, line:String):Void {
-		var output = File.append(path);
-		output.writeString(line + "\n");
-		output.close();
+		var output = HostFiles.open(path, Append);
+		HostFiles.written(output.writeText(line + "\n"));
+		HostFiles.written(output.close());
 	}
 
 	/** The 1-minute load average. /proc files report size 0, so they are read as a stream, not with HostFiles.readText. */
 	static function load():String {
 		if (!HostFiles.exists("/proc/loadavg"))
 			return "n/a";
-		var input = File.read("/proc/loadavg");
-		var text = try input.readAll().toString() catch (_:Exception) "";
-		input.close();
+		var input = HostFiles.open("/proc/loadavg", Read);
+		var text = switch input.readText() {
+			case Ok(text): text;
+			case Err(_): "";
+		}
+		HostFiles.written(input.close());
 		var value = text.split(" ")[0];
 		return value == "" ? "n/a" : value;
 	}
@@ -496,9 +504,9 @@ class SuiteRunner {
 		return try capture("git", ["-C", home].concat(arguments)).trimEnd() catch (_:Exception) "";
 
 	static function capture(command:String, arguments:Array<String>):String {
-		var process = new Process(command, arguments);
-		var text = process.stdout.readAll().toString();
-		process.exitCode();
+		var process = ProcessStatus.start(command, arguments);
+		var text = ProcessStatus.readAll(ProcessStatus.output(process)).toString();
+		ProcessStatus.wait(process);
 		process.close();
 		return text;
 	}

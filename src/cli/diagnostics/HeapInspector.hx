@@ -1,16 +1,16 @@
 package cli.diagnostics;
 
-import platform.Console;
-import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import haxe.Json;
+import platform.Console;
+import platform.HostFiles;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
 import project.Sdk;
 import std.fs.Files;
 import std.fs.TempDir;
-import sys.io.Process;
+import std.process.Child;
 
 /** Runs the vendored HashLink heap analyzer on a bytecode/dump pair. */
 class HeapInspector {
@@ -103,8 +103,18 @@ class HeapInspector {
 		], home, new Map());
 		if (compile != 0)
 			return compile;
-		var process = new Process(hl, [analyzer, bytecode, dump, "--no-color", "--args", "stats", "types", "quit"]);
-		var output = process.stdout.readAll().toString() + process.stderr.readAll().toString();
+		var process = ProcessStatus.start(hl, [
+			analyzer,
+			bytecode,
+			dump,
+			"--no-color",
+			"--args",
+			"stats",
+			"types",
+			"quit"
+		]);
+		var output = ProcessStatus.readAll(ProcessStatus.output(process)).toString()
+			+ ProcessStatus.readAll(ProcessStatus.errors(process)).toString();
 		var status = ProcessStatus.wait(process);
 		process.close();
 		Files.createDirectory(Paths.directory(reportPath)).unwrap();

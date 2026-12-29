@@ -1,11 +1,11 @@
 package build.provider;
 
-import platform.HostFiles;
 import build.LoweringContext;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import compiler.core.UsageError;
 import haxe.Json;
+import platform.HostFiles;
 import platform.Target.TargetOs;
 import project.ResolvedProject;
 import project.ShaderInputs;

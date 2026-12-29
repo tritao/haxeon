@@ -1,7 +1,7 @@
 package build.native;
 
-import platform.HostFiles;
 import compiler.core.Paths;
+import platform.HostFiles;
 
 /** Finds project-local C headers that can affect one source action. */
 class NativeDependencyScanner {

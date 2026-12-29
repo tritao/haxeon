@@ -27,7 +27,7 @@ class GeneratorBuild {
 	 */
 	static final made:Map<String, {input:String, module:String}> = [];
 
-	static final madeMutex = new sys.thread.Mutex();
+	static final madeMutex = new std.thread.Mutex();
 
 	/** What tells `generator` from every other item, and says all that its module is made of but the content of its input. */
 	public static function arguments(generator:ResolvedGenerator):Array<String> {

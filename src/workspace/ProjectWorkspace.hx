@@ -1,6 +1,5 @@
 package workspace;
 
-import platform.HostFiles;
 import build.BuildEnvironment;
 import build.BuildEnvironment.BuildProfile;
 import build.ProjectBuild;
@@ -14,6 +13,7 @@ import compiler.core.TextDigest;
 import compiler.driver.SourceManifestLoader;
 import compiler.modules.ModulePath;
 import haxe.Json;
+import platform.HostFiles;
 import platform.Target;
 import platform.TargetLayout;
 import project.CompilerInputs;

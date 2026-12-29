@@ -1,8 +1,5 @@
 package cli.live;
 
-import platform.Console;
-import platform.HostFiles;
-import std.time.Clock;
 import build.BuildScope;
 import build.BuildSession;
 import build.ProjectBuild;
@@ -10,13 +7,19 @@ import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.driver.LiveRefusal;
 import haxe.Json;
-import haxe.io.BytesOutput;
+import platform.Console;
+import platform.HostFiles;
 import platform.ProcessStatus;
 import platform.Target;
 import project.ResolvedProject;
 import project.ShaderInputs;
 import std.bytes.Bytes;
+import std.bytes.BytesBuffer;
 import std.encoding.Base64;
+import std.net.IpAddress;
+import std.net.SocketAddress;
+import std.net.TcpStream;
+import std.time.Clock;
 
 /** A compiled edit: what is sent to the device, and the baseline that becomes current if the device applies it. */
 typedef AndroidEdit = {
@@ -169,34 +172,36 @@ class AndroidWatch {
 
 	/** HXR 2: magic, version, then the little-endian HLB and HLI lengths, then the HLB and the HLI. The host finds `main` by name. */
 	public static function reloadBundle(module:Bytes, identity:Bytes):Bytes {
-		var output = new BytesOutput();
-		output.bigEndian = false;
-		output.writeString("HXR");
-		output.writeByte(2);
-		output.writeInt32(module.length);
-		output.writeInt32(identity.length);
-		output.write(module);
-		output.write(identity);
+		var output = new BytesBuffer();
+		output.addString("HXR");
+		output.addByte(2);
+		output.addInt32(module.length);
+		output.addInt32(identity.length);
+		output.add(module);
+		output.add(identity);
 		return output.getBytes();
 	}
 
 	/** The host's protocol: a big-endian length and the artifact; it answers with its status and its revision. */
 	static function exchange(payload:Bytes):{status:Int, revision:Int} {
-		var socket = new sys.net.Socket();
-		socket.setTimeout(30);
-		try {
-			socket.connect(new sys.net.Host("127.0.0.1"), PATCH_PORT);
-			socket.output.bigEndian = true;
-			socket.output.writeInt32(payload.length);
-			socket.output.write(payload);
-			socket.output.flush();
-			socket.input.bigEndian = true;
-			var status = socket.input.readInt32(), revision = socket.input.readInt32();
-			socket.close();
-			return {status: status, revision: revision};
-		} catch (error:Exception) {
-			socket.close();
-			throw error;
+		scoped var socket = TcpStream.connect(new SocketAddress(IpAddress.loopback(), PATCH_PORT), 30).unwrap();
+		socket.setReadTimeout(30).unwrap();
+		socket.setWriteTimeout(30).unwrap();
+		var length = Bytes.alloc(4);
+		length.setInt32(0, swapped(payload.length));
+		socket.write(length).unwrap();
+		socket.write(payload).unwrap();
+		var reply = Bytes.alloc(8), received = 0;
+		while (received < reply.length) {
+			var count = socket.read(reply, received).unwrap();
+			if (count == 0)
+				throw Exception("the Android host closed the connection before it answered");
+			received += count;
 		}
+		return {status: swapped(reply.getInt32(0)), revision: swapped(reply.getInt32(4))};
 	}
+
+	/** `value` with its four bytes in the other order: the host's protocol is big-endian. */
+	static inline function swapped(value:Int):Int
+		return (value << 24) | ((value & 0xff00) << 8) | ((value >>> 8) & 0xff00) | (value >>> 24);
 }

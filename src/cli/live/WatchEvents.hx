@@ -1,10 +1,10 @@
 package cli.live;
 
+import haxe.Json;
 import platform.Console;
 import platform.HostFiles;
 import std.process.Environment;
 import std.time.Clock;
-import haxe.Json;
 
 /**
 	What `haxeon run --watch` does with each edit, one JSON object per line in `<output>.watch-events.jsonl`, for the

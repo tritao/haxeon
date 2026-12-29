@@ -89,13 +89,13 @@ class BuildMain {
 		if (nativeStatus != 0)
 			return nativeStatus;
 		// The scripts the cases run must not build the tree again: run beside each other, their CMake reconfigures collide.
-		Sys.putEnv("HAXEON_NATIVE_READY", "1");
+		Environment.setVariable("HAXEON_NATIVE_READY", "1");
 		configureRuntimeLibraryPath();
 		// Program cases compile in compile servers prebuilt to bytecode, as scripts/test-driver.sh gives them:
 		// the compiler's own start for every one of them would dominate the run.
 		var artifacts = new ToolArtifacts(root()), prebuilt = Environment.variable("HAXEON_COMPILER_SERVER_HL");
 		if (prebuilt == null || prebuilt == "")
-			Sys.putEnv("HAXEON_COMPILER_SERVER_HL", artifacts.resolve({
+			Environment.setVariable("HAXEON_COMPILER_SERVER_HL", artifacts.resolve({
 				main: "cli.CompilerServer",
 				classPaths: [],
 				defines: []
@@ -126,13 +126,13 @@ class BuildMain {
 	/** The test libraries the driver's programs load into the VM by name are in out/. */
 	static function configureRuntimeLibraryPath():Void {
 		var directories = [path(["out"])];
-		Sys.putEnv("HAXEON_SDK", Sdk.ofCheckout(root()));
+		Environment.setVariable("HAXEON_SDK", Sdk.ofCheckout(root()));
 		var variable = HostSystem.isWindows()
 			? "PATH" : (HostSystem.isMac() ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH");
 		var existing = Environment.variable(variable);
 		if (existing != null && existing != "")
 			directories.push(existing);
-		Sys.putEnv(variable, directories.join(HostSystem.isWindows() ? ";" : ":"));
+		Environment.setVariable(variable, directories.join(HostSystem.isWindows() ? ";" : ":"));
 	}
 
 	static function haxe():String

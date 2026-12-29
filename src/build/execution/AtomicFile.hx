@@ -1,11 +1,11 @@
 package build.execution;
 
-import platform.HostSystem;
-import platform.HostFiles;
-import std.time.Clock;
 import compiler.core.Paths;
+import platform.HostFiles;
+import platform.HostSystem;
 import std.bytes.Bytes;
 import std.fs.Files;
+import std.time.Clock;
 
 /**
  * Files published whole: written under a name of their own beside the destination and renamed into place, so a concurrent

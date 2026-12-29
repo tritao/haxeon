@@ -1,8 +1,8 @@
 package cli.diagnostics;
 
-import platform.HostFiles;
 import compiler.core.InternalError;
 import haxe.Json;
+import platform.HostFiles;
 import std.text.StringBuilder;
 
 /** An allocation census as the runtime writes it (`std.memory.Collector.writeCensus`). */

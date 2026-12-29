@@ -1,8 +1,8 @@
 package project;
 
+import compiler.core.Paths;
 import platform.HostFiles;
 import std.fs.Files;
-import compiler.core.Paths;
 
 /**
  * Paths as a project spells them: absolute, with `.` and `..` collapsed in the text, and symlinks not followed. A workspace may link

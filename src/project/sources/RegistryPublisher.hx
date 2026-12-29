@@ -1,9 +1,9 @@
 package project.sources;
 
-import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
+import platform.HostFiles;
 import platform.ProcessRunner;
 import project.PackageManifest.PublishManifest;
 import project.sources.RegistryIndex.RegistryPackage;

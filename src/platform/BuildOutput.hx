@@ -1,6 +1,9 @@
 package platform;
 
+import std.io.Stdio;
+import std.io.Writer;
 import std.text.StringBuilder;
+import std.thread.Mutex;
 
 /**
  * Where a build's progress goes: the executor's action lines and the compiler worker's messages. Standard output by
@@ -12,7 +15,7 @@ import std.text.StringBuilder;
 class BuildOutput {
 	static var captured:Null<Array<String>> = null;
 	/** Actions run on several threads, and each one's output arrives as it finishes. */
-	static final keeping = new sys.thread.Mutex();
+	static final keeping = new Mutex();
 
 	/** Whether CLI status lines use ANSI colour sequences (set from the command's `--color` and terminal detection). */
 	public static var color = false;
@@ -24,8 +27,8 @@ class BuildOutput {
 	public static var onStandardError = false;
 
 	/** Where progress goes: the stream a build step's own standard output is forwarded to. */
-	public static function progress():haxe.io.Output
-		return onStandardError ? Sys.stderr() : Sys.stdout();
+	public static function progress():Writer
+		return onStandardError ? Stdio.stderr() : Stdio.stdout();
 
 	public static function line(text:String):Void {
 		if (!tryKeep(text)) {

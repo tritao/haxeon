@@ -1,6 +1,5 @@
 package cli;
 
-import std.process.Environment;
 import build.AotCompiler;
 import build.HashLinkPath;
 import cli.CliHelp;
@@ -15,6 +14,7 @@ import editor.debug.DebugAdapterMain;
 import editor.lsp.LspMain;
 import platform.ProcessStatus;
 import project.Sdk;
+import std.process.Environment;
 
 /**
  * The entry point of Haxeon built ahead of time to C (`haxeon-aot`, `build.AotCompiler`): one executable for the CLI and for

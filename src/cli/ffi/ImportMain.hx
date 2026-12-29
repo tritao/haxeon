@@ -1,8 +1,5 @@
 package cli.ffi;
 
-import platform.Console;
-import platform.HostFiles;
-import std.process.Environment;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.ffi.clang.CHeaderImporter;
@@ -10,9 +7,12 @@ import compiler.ffi.cxx.CxxHeaderImporter;
 import compiler.ffi.cxx.CxxProjection;
 import compiler.ffi.cxx.CxxThunkGenerator;
 import compiler.ffi.hxi.HxiWriter;
+import platform.Console;
+import platform.HostFiles;
 import project.FfiManifest.FfiImportManifest;
 import project.FfiManifest.ResolvedFfiImport;
 import std.fs.Files;
+import std.process.Environment;
 
 /** C/C++ header to raw-HXI importer: `haxeon ffi import`. */
 class ImportMain {

@@ -1,5 +1,9 @@
 package cli;
 
+import std.process.Child;
+import std.io.Reader;
+import std.io.Stdio;
+import std.io.Writer;
 import platform.Console;
 import platform.HostSystem;
 import platform.HostFiles;
@@ -64,10 +68,10 @@ class CliBuildCommands {
 		scriptRun = true;
 		var program = ScriptRun.program(script);
 		// The program finds its own file through std.script.Script.path().
-		Sys.putEnv("HAXEON_SCRIPT", Paths.normalize(HostFiles.fullPath(script)));
+		Environment.setVariable("HAXEON_SCRIPT", Paths.normalize(HostFiles.fullPath(script)));
 		// Each line out as it is printed, as a shell script's, also into a pipe or a CI log (unless the caller chose).
 		if (Environment.variable("HL_STDOUT_FLUSH") == null)
-			Sys.putEnv("HL_STDOUT_FLUSH", "1");
+			Environment.setVariable("HL_STDOUT_FLUSH", "1");
 		return buildWith(CliBuildOptions.programOptions("development", Verbosity.Minimal, false, true, arguments,
 			compatHaxe ? true : null), Run, program);
 	}
@@ -254,7 +258,8 @@ class CliBuildCommands {
 			println("haxeon: recording starts paused; the program starts it with std.profile.ProfileRecording.start() or toggle()");
 		// The runtime installs the boundary hooks this asks for; the launched app inherits it.
 		if (instrument)
-			Sys.putEnv("HL_PROF_BOUNDARY", ProfileCapture.boundaryConfiguration(project.manifest.instrument));
+			Environment.setVariable("HL_PROF_BOUNDARY",
+				ProfileCapture.boundaryConfiguration(project.manifest.instrument));
 
 		var home = Cli.haxeonHome(),
 			app = program == null ? project.manifest.app : null,
@@ -313,13 +318,13 @@ class CliBuildCommands {
 			// both finish to link/copy the executable, module, and build id.
 			var overlapNative = app != null && !options.plan && !options.compilerOnly && !aheadOfTime
 				&& options.jobs > 1 && AppRunner.nativeTargets(project).length > 0;
-			var nativeDone:Null<sys.thread.Lock> = null;
+			var nativeDone:Null<std.thread.Semaphore> = null;
 			var nativeStatus = 0;
 			var nativeError:Null<Exception> = null;
 			if (overlapNative) {
-				var done = new sys.thread.Lock();
+				var done = new std.thread.Semaphore();
 				nativeDone = done;
-				sys.thread.Thread.create(() -> {
+				std.thread.Thread.spawn("sys.thread", () -> {
 					std.thread.Thread.nameCurrent("haxeon.build.native");
 					try {
 						nativeStatus = AppRunner.prepareNative(project, home, hostPlatform, output, options.quiet);
@@ -353,12 +358,12 @@ class CliBuildCommands {
 				consoleProgram: consoleRelease
 			}) catch (error:Exception) {
 				if (nativeDone != null)
-					nativeDone.wait();
+					nativeDone.acquire();
 				releaseQuietOutput(options, true);
 				throw error;
 			}
 			if (nativeDone != null) {
-				nativeDone.wait();
+				nativeDone.acquire();
 				var error = nativeError;
 				if (buildStatus == 0 && error != null) {
 					releaseQuietOutput(options, true);
@@ -450,25 +455,25 @@ class CliBuildCommands {
 			// identity, and a live app can be patched instead of reloaded.
 			var buildPath = environmentCopy("PATH");
 			if (libraryPath != null)
-				Sys.putEnv(libraryPath.name, libraryPath.value);
+				Environment.setVariable(libraryPath.name, libraryPath.value);
 			var runPath = environmentCopy("PATH");
 			if (options.watch) {
 				var liveHost:Null<String> = null;
 				// The live host inherits these so it matches the CLI's strict-live and colour choices.
 				if (options.strictLive)
-					Sys.putEnv("HAXEON_LIVE_STRICT", "1");
-				Sys.putEnv("HAXEON_LIVE_COLOR", options.style.color ? "1" : "0");
+					Environment.setVariable("HAXEON_LIVE_STRICT", "1");
+				Environment.setVariable("HAXEON_LIVE_COLOR", options.style.color ? "1" : "0");
 				if (live) {
 					// Under the build PATH, like the rebuilds below, so the host build reaches the same compiler worker.
 					if (buildPath != null && runPath != null) {
-						Sys.putEnv("PATH", buildPath);
+						Environment.setVariable("PATH", buildPath);
 						try
 							liveHost = LiveHostBuild.program(home, options.jobs, instrument, session, options.style)
 						catch (error:Exception) {
-							Sys.putEnv("PATH", runPath);
+							Environment.setVariable("PATH", runPath);
 							throw error;
 						}
-						Sys.putEnv("PATH", runPath);
+						Environment.setVariable("PATH", runPath);
 					} else
 						liveHost = LiveHostBuild.program(home, options.jobs, instrument, session, options.style);
 				}
@@ -496,7 +501,7 @@ class CliBuildCommands {
 							savedRunPath = runPath,
 							windows = HostSystem.isWindows() && savedBuildPath != null && savedRunPath != null;
 						if (windows && savedBuildPath != null)
-							Sys.putEnv("PATH", savedBuildPath);
+							Environment.setVariable("PATH", savedBuildPath);
 						try {
 							// A project resolved again is kept even if its build fails: the next, content-only edit must not fall back to the
 							// project from before the structural change.
@@ -525,11 +530,11 @@ class CliBuildCommands {
 								status = AppRunner.build(candidate, home, AppRunner.hostPlatform(), output, false,
 									options.quiet);
 							if (windows && savedRunPath != null)
-								Sys.putEnv("PATH", savedRunPath);
+								Environment.setVariable("PATH", savedRunPath);
 							return status == 0 ? candidate : null;
 						} catch (error:Exception) {
 							if (windows && savedRunPath != null)
-								Sys.putEnv("PATH", savedRunPath);
+								Environment.setVariable("PATH", savedRunPath);
 							Console.writeError("haxeon: " + Std.string(error) + "\n");
 							// The watch loop reports the failure from what the build printed.
 							OutputCapture.record("haxeon: " + Std.string(error) + "\n");
@@ -833,24 +838,24 @@ class CliBuildCommands {
 		return 0;
 	}
 
-	static function pumpProcessOutput(input:haxe.io.Input, output:haxe.io.Output, outputLock:sys.thread.Mutex,
-			done:sys.thread.Lock):Void {
-		sys.thread.Thread.create(() -> {
+	static function pumpProcessOutput(input:Reader, output:Writer, outputLock:std.thread.Mutex,
+			done:std.thread.Semaphore):Void {
+		std.thread.Thread.spawn("sys.thread", () -> {
 			std.thread.Thread.nameCurrent("haxeon.cli.pump");
 			try {
 				var bytes = std.bytes.Bytes.alloc(8192),
-					count = input.readBytes(bytes, 0, bytes.length);
+					count = input.read(bytes).unwrap();
 				while (count > 0) {
 					outputLock.acquire();
 					try {
-						output.writeBytes(bytes, 0, count);
-						output.flush();
+						HostFiles.written(output.write(bytes, 0, count));
+						HostFiles.written(output.flush());
 					} catch (error:Exception) {
 						outputLock.release();
 						throw error;
 					}
 					outputLock.release();
-					count = input.readBytes(bytes, 0, bytes.length);
+					count = input.read(bytes).unwrap();
 				}
 			} catch (_:Exception) {}
 			done.release();
@@ -872,19 +877,19 @@ class CliBuildCommands {
 		if (!HostFiles.exists(runtime))
 			throw new InternalError('HashLink is missing: $runtime (run scripts/build-native.sh)');
 		var profile = new ProfileCapture(profiler, capture, processName, sources),
-			done = new sys.thread.Lock(),
-			stdoutLock = new sys.thread.Mutex(),
-			stderrLock = new sys.thread.Mutex(),
+			done = new std.thread.Semaphore(),
+			stdoutLock = new std.thread.Mutex(),
+			stderrLock = new std.thread.Mutex(),
 			readers = 0;
 		profile.keepBytecode(output);
 		var vmArguments = profile.runtimeArguments();
 		if (gcConcurrentMark)
 			vmArguments = vmArguments.concat(["--gc-concurrent-mark"]);
-		var app = new sys.io.Process(runtime, vmArguments.concat([output]).concat(runtimeArguments));
+		var app = ProcessStatus.start(runtime, vmArguments.concat([output]).concat(runtimeArguments));
 		println('Profiling $output -> $capture (diagnostics port ${profile.port})');
-		var profilerProcess:sys.io.Process;
+		var profilerProcess:Child;
 		try {
-			profilerProcess = new sys.io.Process(profiler, profile.recorderArguments());
+			profilerProcess = ProcessStatus.start(profiler, profile.recorderArguments());
 		} catch (error:Exception) {
 			app.kill();
 			ProcessStatus.wait(app);
@@ -893,18 +898,18 @@ class CliBuildCommands {
 		}
 		// Start both processes before creating reader threads. Forking a second
 		// process from the eval runtime while those threads are active can stall.
-		pumpProcessOutput(app.stdout, Sys.stdout(), stdoutLock, done);
-		pumpProcessOutput(app.stderr, Sys.stderr(), stderrLock, done);
+		pumpProcessOutput(ProcessStatus.output(app), Stdio.stdout(), stdoutLock, done);
+		pumpProcessOutput(ProcessStatus.errors(app), Stdio.stderr(), stderrLock, done);
 		readers += 2;
-		pumpProcessOutput(profilerProcess.stdout, Sys.stdout(), stdoutLock, done);
-		pumpProcessOutput(profilerProcess.stderr, Sys.stderr(), stderrLock, done);
+		pumpProcessOutput(ProcessStatus.output(profilerProcess), Stdio.stdout(), stdoutLock, done);
+		pumpProcessOutput(ProcessStatus.errors(profilerProcess), Stdio.stderr(), stderrLock, done);
 		readers += 2;
-		var profilerStatus = profilerProcess.exitCode();
+		var profilerStatus = ProcessStatus.wait(profilerProcess);
 		if (profilerStatus != 0)
 			app.kill();
 		var runtimeStatus = ProcessStatus.wait(app);
 		for (_ in 0...readers)
-			done.wait();
+			done.acquire();
 		profilerProcess.close();
 		app.close();
 		Console.flush();

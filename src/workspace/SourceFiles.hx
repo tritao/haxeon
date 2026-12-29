@@ -1,8 +1,8 @@
 package workspace;
 
-import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
+import platform.HostFiles;
 import std.fs.Files;
 import std.fs.Path as FsPath;
 

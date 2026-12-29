@@ -1,28 +1,29 @@
 package cli.live;
 
-import platform.Console;
-import platform.FileStatus;
-import platform.HostSystem;
-import platform.HostFiles;
-import std.fs.Files;
-import std.time.Clock;
-import sys.io.File;
 import build.ProjectBuild;
 import cli.ProfileCapture;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.driver.Verbosity;
 import haxe.Json;
+import platform.Console;
+import platform.FileStatus;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.OutputCapture;
+import platform.ProcessStatus;
 import platform.Target;
 import project.PackageManifest;
 import project.ResolvedProject;
 import project.ShaderInputs;
+import std.bytes.Bytes;
+import std.fs.Files;
 import std.fs.WatchEvent;
 import std.fs.Watcher;
+import std.process.Child;
 import std.process.Environment;
 import std.process.ShellQuote;
-import sys.io.Process;
+import std.time.Clock;
 
 /** Profiles every launch of a watched app into its own capture under root. */
 typedef WatchProfiling = {
@@ -66,12 +67,12 @@ class WatchRun {
 			timings = WatchEvents.timingsEnabled(),
 			rebuilds = 0;
 		WatchEvents.reset(events);
-		Sys.putEnv(WatchEvents.ENVIRONMENT, events);
+		Environment.setVariable(WatchEvents.ENVIRONMENT, events);
 		var project = initial,
 			baseline = snapshot(project, null, instrument),
 			logPath = output + ".watch.log",
 			profile = startProfile(profiling),
-			process:Null<Process> = launch(runtime, output, arguments, project.root, logPath, liveHost, entry, profile,
+			process:Null<Child> = launch(runtime, output, arguments, project.root, logPath, liveHost, entry, profile,
 				runner, gcConcurrentMark, color),
 			logOffset = 0,
 			result = 0,
@@ -94,7 +95,7 @@ class WatchRun {
 				// The compiler worker would otherwise exit during a long pause, and the next edit would compile cold.
 				if (session != null)
 					session.keepWorkersAlive();
-				var status = process != null ? process.exitCode(false) : null;
+				var status = process != null ? ProcessStatus.poll(process) : null;
 				if (status != null) {
 					result = status;
 					break;
@@ -102,13 +103,12 @@ class WatchRun {
 				// The app waits on its diagnostics port until the recorder resumes it, so a recorder that failed would leave it held.
 				var recorderStatus = profile == null ? null : profile.recorderFailure();
 				if (profile != null && recorderStatus != null) {
-					Sys.stderr()
-						.writeString(formatLine(color, YELLOW,
+					Console.writeError(formatLine(color, YELLOW,
 						'the profiler stopped while the app was running (status $recorderStatus); stopping the app. See ${profile.recorderLog()}')
 						+ "\n");
 					if (process != null) {
 						kill(process);
-						process.exitCode();
+						ProcessStatus.wait(process);
 					}
 					result = 1;
 					break;
@@ -211,14 +211,14 @@ class WatchRun {
 					continue;
 				}
 				logOffset = printLog(logPath, logOffset);
-				var exited = process != null ? process.exitCode(false) : null;
+				var exited = process != null ? ProcessStatus.poll(process) : null;
 				if (exited != null) {
 					result = exited;
 					break;
 				}
 				if (process != null) {
 					kill(process);
-					process.exitCode();
+					ProcessStatus.wait(process);
 					process.close();
 					process = null;
 				}
@@ -368,19 +368,19 @@ class WatchRun {
 			println(formatLine(color, GREEN, 'profile written to $trace (open it at https://ui.perfetto.dev)'));
 	}
 
-	static function stop(process:Process):Void {
-		if (process.exitCode(false) == null)
+	static function stop(process:Child):Void {
+		if (ProcessStatus.poll(process) == null)
 			kill(process);
-		process.exitCode();
+		ProcessStatus.wait(process);
 		process.close();
 	}
 
 	/** On Windows the app runs under cmd.exe, so the whole tree must be stopped. */
-	static function kill(process:Process):Void {
+	static function kill(process:Child):Void {
 		if (HostSystem.isWindows()) {
 			// Captured: taskkill reports every descendant, including ones already exiting.
-			var taskkill = new Process("taskkill", ["/T", "/F", "/PID", Std.string(process.getPid())]);
-			taskkill.exitCode();
+			var taskkill = ProcessStatus.start("taskkill", ["/T", "/F", "/PID", Std.string(process.pid)]);
+			ProcessStatus.wait(taskkill);
 			taskkill.close();
 		} else
 			process.kill();
@@ -408,7 +408,7 @@ class WatchRun {
 
 	static function launch(runtime:String, output:String, arguments:Array<String>, cwd:String, logPath:String,
 			liveHost:Null<String>, entry:String,
-			profile:Null<ProfileCapture>, runner:Bool, gcConcurrentMark:Bool, color:Bool):Process {
+			profile:Null<ProfileCapture>, runner:Bool, gcConcurrentMark:Bool, color:Bool):Child {
 		var runtimeOptions = profile == null ? [] : profile.runtimeArguments();
 		if (gcConcurrentMark && !runner)
 			runtimeOptions = runtimeOptions.concat(["--gc-concurrent-mark"]);
@@ -434,17 +434,18 @@ class WatchRun {
 			+ " 2>&1";
 		releaseLog(logPath);
 		var previous = Files.workingDirectory().toString();
-		var process:Null<Process> = null;
+		var process:Null<Child> = null;
 		try {
-			Sys.setCwd(cwd);
+			_ = Files.setWorkingDirectory(cwd);
 			if (profile != null)
 				profile.keepBytecode(output);
-			var started = HostSystem.isWindows() ? new Process(windowsCommand) : new Process("/bin/sh", [
-				"-c",
-				command
-			]);
+			var started = HostSystem.isWindows()
+				? ProcessStatus.start(windowsCommand) : ProcessStatus.start("/bin/sh", [
+					"-c",
+					command
+				]);
 			process = started;
-			Sys.setCwd(previous);
+			_ = Files.setWorkingDirectory(previous);
 			// The app waits on its diagnostics port until the recorder attaches.
 			if (profile != null)
 				profile.startRecorder();
@@ -455,7 +456,7 @@ class WatchRun {
 			Console.flush();
 			return started;
 		} catch (error:Exception) {
-			Sys.setCwd(previous);
+			_ = Files.setWorkingDirectory(previous);
 			if (process != null)
 				stop(process);
 			throw error;
@@ -468,16 +469,12 @@ class WatchRun {
 		var size = Std.int(HostFiles.status(path).size);
 		if (size <= offset)
 			return size;
-		var input = File.read(path);
-		try {
-			input.seek(offset, sys.io.FileSeek.SeekBegin);
-			Console.write(input.readString(size - offset));
-			Console.flush();
-		} catch (error:Exception) {
-			input.close();
-			throw error;
-		}
-		input.close();
+		scoped var input = HostFiles.open(path, Read);
+		input.seek(offset, Start).unwrap();
+		var added = Bytes.alloc(size - offset);
+		HostFiles.readExactly(input, added, 0, added.length);
+		Console.write(added.toString());
+		Console.flush();
 		return size;
 	}
 

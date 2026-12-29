@@ -1,10 +1,10 @@
 package project.sources;
 
-import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import haxe.Json;
+import platform.HostFiles;
 import project.ManifestSchema.ManifestObject;
 import project.PackageCompatibility;
 import project.PackageManifest.NativeManifest;

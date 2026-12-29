@@ -1,8 +1,8 @@
 package build;
 
-import platform.HostFiles;
 import build.execution.ContentDigestCache;
 import compiler.core.Paths;
+import platform.HostFiles;
 
 /**
  * Where the compiler's own sources are, and how a program is built from them: the `src` directory, over the

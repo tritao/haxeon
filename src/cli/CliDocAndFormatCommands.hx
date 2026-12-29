@@ -1,9 +1,5 @@
 package cli;
 
-import platform.Console;
-import platform.HostFiles;
-import std.fs.Files;
-import std.time.Clock;
 import build.NativeTargetSupport;
 import build.ProjectBuild;
 import cli.CliBuildOptions.BuildOptions;
@@ -12,11 +8,16 @@ import compiler.core.UsageError;
 import compiler.formatter.Formatter;
 import compiler.formatter.ProjectFormat;
 import lint.LintCommand;
+import platform.Console;
+import platform.HostFiles;
 import platform.Target;
 import project.PackageManifest;
 import project.ResolvedProject;
 import project.Sdk;
 import std.document.Document;
+import std.fs.Files;
+import std.io.Stdio;
+import std.time.Clock;
 import workspace.SourceFiles;
 import workspace.WorkspaceFiles;
 
@@ -66,7 +67,7 @@ class CliDocAndFormatCommands {
 			throw new UsageError('haxeon fmt requires a file path, --workspace FILE or --stdin');
 		var projects = new ProjectFormat();
 		if (stdin) {
-			var source = Sys.stdin().readAll().toString(), path = paths.length == 0 ? "<stdin>" : paths[0];
+			var source = Stdio.stdin().readAll().unwrap().toString(), path = paths.length == 0 ? "<stdin>" : paths[0];
 			switch formatFile(path, source, projects) {
 				case Formatted(text):
 					if (check)
@@ -171,7 +172,8 @@ class CliDocAndFormatCommands {
 				files: [for (file in files) {absolute: Cli.resolvePath(file, cwd), display: file}]
 			},
 			lint = new build.execution.CompilerClient.ServedLint(arguments -> Lint(arguments, linted)),
-			status = checkBuild(CliBuildOptions.parse([]), project, target, Clock.unixTime() * 1000.0 - started, null, lint);
+			status = checkBuild(CliBuildOptions.parse([]), project, target, Clock.unixTime() * 1000.0 - started, null,
+				lint);
 		return lint.served ? status : null;
 	}
 
@@ -189,7 +191,8 @@ class CliDocAndFormatCommands {
 
 	/** The `LintAhead` of the workspace `workspaceFile`. */
 	public static function lintAhead(workspaceFile:String):LintAhead
-		return new LintAhead(Cli.haxeonHome(), Paths.directory(Cli.resolvePath(workspaceFile, Files.workingDirectory().toString())));
+		return new LintAhead(Cli.haxeonHome(),
+			Paths.directory(Cli.resolvePath(workspaceFile, Files.workingDirectory().toString())));
 
 	/** What `lintInWorkspaceServer` asks for `rule`, or null for a rule no server lints. */
 	public static function workspaceLint(rule:String, workspaceFile:String, files:Null<Array<String>>,

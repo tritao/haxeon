@@ -1,12 +1,12 @@
 package build;
 
-import platform.HostFiles;
-import std.fs.Files;
 import compiler.core.Paths;
+import platform.HostFiles;
 import platform.Target;
 import platform.TargetLayout;
 import platform.ToolchainInfo;
 import project.ResolvedProject;
+import std.fs.Files;
 
 enum abstract BuildProfile(String) from String to String {
 	var Debug = "debug";

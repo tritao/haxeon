@@ -1,11 +1,12 @@
 package build.native;
 
-import platform.HostSystem;
-import platform.HostFiles;
-import std.process.Environment;
 import compiler.core.Paths;
 import compiler.core.UsageError;
+import platform.HostFiles;
+import platform.HostSystem;
 import project.Sdk;
+import std.process.Command;
+import std.process.Environment;
 
 /** Paths to CMake-compatible wrapper scripts around the pinned `zig` binary. */
 typedef ZigWrappers = {
@@ -128,7 +129,7 @@ class ZigToolchain {
 		}
 		HostFiles.writeText(path, content);
 		if (!isWindows())
-			Sys.command("chmod", ["+x", path]);
+			_ = new Command("chmod").args(["+x", path]).status();
 	}
 
 	static inline function isWindows():Bool

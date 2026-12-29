@@ -1,9 +1,9 @@
 package project;
 
-import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import haxe.Json;
+import platform.HostFiles;
 import project.ManifestSchema.ManifestObject;
 import project.sources.PackageSource;
 import project.sources.PackageSourceCodec;

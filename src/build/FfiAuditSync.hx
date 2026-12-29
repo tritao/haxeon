@@ -1,11 +1,11 @@
 package build;
 
-import platform.Console;
-import platform.HostFiles;
 import build.WorkspaceManifest;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
+import platform.Console;
+import platform.HostFiles;
 import platform.ProcessRunner;
 import project.FfiManifest.ResolvedFfiAudit;
 import project.LogicalPath;

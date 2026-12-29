@@ -1,9 +1,5 @@
 package cli.dev;
 
-import platform.Console;
-import platform.HostSystem;
-import platform.HostFiles;
-import std.process.Environment;
 import build.AotCompiler;
 import build.HashLinkPath;
 import build.execution.CompilerClient;
@@ -11,9 +7,13 @@ import build.native.CMakeInvocation;
 import build.native.ZigToolchain;
 import compiler.core.InternalError;
 import compiler.core.Paths;
+import platform.Console;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
 import project.Sdk;
+import std.process.Environment;
 
 /**
  * `haxeon dev aot [--toolchain=NAME] [--no-publish]`: builds the CLI and the compiler ahead of time, one executable
@@ -88,8 +88,7 @@ class AotBuild {
 			var byPrevious = previous != null && ProcessRunner.run(previous, arguments, home, environment) == 0;
 			if (!byPrevious) {
 				if (previous != null)
-					Sys.stderr()
-						.writeString('note: $previous did not compile these sources; compiling them with the bytecode compiler\n');
+					Console.writeError('note: $previous did not compile these sources; compiling them with the bytecode compiler\n');
 				status = compileWithBytecode(home, sdk, arguments, environment);
 				if (status != 0)
 					return status;
@@ -98,8 +97,7 @@ class AotBuild {
 			// The C of the previous executable's code generation need not build against this checkout's runtime, whose names
 			// it calls natives by: the bytecode compiler, which generates what the sources do, then compiles them instead.
 			if (status != 0 && byPrevious) {
-				Sys.stderr()
-					.writeString('note: the C that $previous generated did not build; compiling the sources with the bytecode compiler\n');
+				Console.writeError('note: the C that $previous generated did not build; compiling the sources with the bytecode compiler\n');
 				byPrevious = false;
 				status = compileWithBytecode(home, sdk, arguments, environment);
 				if (status == 0)
@@ -112,8 +110,7 @@ class AotBuild {
 			// that cannot (its sources compiled wrongly by the older generation) leaves it to the bytecode compiler.
 			if (byPrevious) {
 				if (ProcessRunner.run(output + suffix, arguments, home, environment) != 0) {
-					Sys.stderr()
-						.writeString('note: the executable built by $previous did not compile these sources; compiling them with the bytecode compiler\n');
+					Console.writeError('note: the executable built by $previous did not compile these sources; compiling them with the bytecode compiler\n');
 					status = compileWithBytecode(home, sdk, arguments, environment);
 					if (status != 0)
 						return status;

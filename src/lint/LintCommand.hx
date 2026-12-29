@@ -1,6 +1,5 @@
 package lint;
 
-import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
@@ -18,6 +17,7 @@ import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import lint.LintRule.LintContext;
 import lint.LintRule.LintFinding;
+import platform.HostFiles;
 import project.PackageManifest;
 import project.PackageManifest.LintManifest;
 import std.fs.Path;
@@ -1051,7 +1051,8 @@ class LintCommand {
 		var program:Null<AstProgram> = null;
 		if (HostFiles.exists(path) && !HostFiles.isDirectory(path))
 			try
-				program = new Parser(new Lexer(new SourceFile(path, HostFiles.readText(path))).tokenize()).parseProgram()
+				program =
+					new Parser(new Lexer(new SourceFile(path, HostFiles.readText(path))).tokenize()).parseProgram()
 			catch (_:Exception) {}
 		programs.set(path, program);
 		return program;

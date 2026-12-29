@@ -1,11 +1,12 @@
 package cli.dev;
 
+import compiler.core.Paths;
 import platform.Console;
 import platform.HostFiles;
-import compiler.core.Paths;
 import platform.ProcessStatus;
 import std.text.StringBuilder;
-import sys.io.Process;
+import std.thread.Semaphore;
+import std.thread.Thread;
 
 /**
  * `haxeon dev format [--check] [--changed | --range FROM..TO]`: formats the Haxe sources of this checkout with `haxeon fmt`, after
@@ -129,24 +130,24 @@ class FormatCommand {
 		return [for (line in text.split("\n")) if (line.trim() != "") line.trim()];
 
 	static function capture(command:String, arguments:Array<String>):String {
-		var process = new Process(command, arguments);
-		var output = process.stdout.readAll().toString();
-		process.exitCode();
+		var process = ProcessStatus.start(command, arguments);
+		var output = ProcessStatus.readAll(ProcessStatus.output(process)).toString();
+		ProcessStatus.wait(process);
 		process.close();
 		return output;
 	}
 
 	/** Runs `command` without showing its output unless it fails. */
 	static function quiet(command:String, arguments:Array<String>):Int {
-		var process = new Process(command, arguments), errors = new StringBuilder();
+		var process = ProcessStatus.start(command, arguments), errors = new StringBuilder();
 		// Both streams are drained at once, so neither fills its pipe while the other is read.
-		var done = new sys.thread.Lock();
-		sys.thread.Thread.create(() -> {
-			errors.append(process.stderr.readAll().toString());
+		var done = new Semaphore();
+		Thread.spawn("haxeon.format.stderr", () -> {
+			errors.append(ProcessStatus.readAll(ProcessStatus.errors(process)).toString());
 			done.release();
 		});
-		var output = process.stdout.readAll().toString();
-		done.wait();
+		var output = ProcessStatus.readAll(ProcessStatus.output(process)).toString();
+		done.acquire();
 		var status = ProcessStatus.wait(process);
 		process.close();
 		if (status != 0)

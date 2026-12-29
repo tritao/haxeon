@@ -1,7 +1,7 @@
 package build;
 
-import std.time.Clock;
 import std.text.StringBuilder;
+import std.time.Clock;
 
 /** Deterministic presentation of wall-clock measurements for one build invocation. */
 class BuildTimings {

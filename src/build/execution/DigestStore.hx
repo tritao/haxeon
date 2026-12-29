@@ -1,11 +1,12 @@
 package build.execution;
 
-import platform.HostFiles;
 import build.execution.ContentDigestCache.DigestEntry;
 import compiler.core.WideDigest;
+import platform.HostFiles;
 import platform.UserCache;
 import std.bytes.Bytes;
-import sys.thread.Mutex;
+import std.thread.Mutex;
+import std.time.Clock;
 
 /**
  * Content digests kept on disk across processes, behind every `ContentDigestCache`, so a build does not read and hash the files
@@ -74,7 +75,7 @@ class DigestStore {
 	final mutex = new Mutex();
 
 	/** Seconds since the epoch, for dropping old entries; replaceable so a test can age the store. */
-	public var clock:() -> Float = Sys.time;
+	public var clock:() -> Float = Clock.unixTime;
 
 	public function new(path:String) {
 		this.path = path;

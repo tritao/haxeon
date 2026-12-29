@@ -1,7 +1,7 @@
 package cli.live;
 
-import std.time.Clock;
 import std.text.StringBuilder;
+import std.time.Clock;
 
 /**
 	The lines one rebuild prints, on their way to the events file as `output-line` events.
@@ -19,10 +19,10 @@ class WatchEventLines {
 	final build:Int;
 
 	/** Guards `pending` and `closed`; held only for memory work, since `add` runs under the capture lock. */
-	final state = new sys.thread.Mutex();
+	final state = new std.thread.Mutex();
 
 	/** Held across taking the queue and appending it, so the writer thread and `close` keep the lines in order. */
-	final writing = new sys.thread.Mutex();
+	final writing = new std.thread.Mutex();
 
 	var pending = new StringBuilder();
 	var closed = false;
@@ -31,7 +31,7 @@ class WatchEventLines {
 		this.path = path;
 		this.build = build;
 		if (path != null)
-			sys.thread.Thread.create(function() {
+			std.thread.Thread.spawn("sys.thread", function() {
 				std.thread.Thread.nameCurrent("haxeon.watch.events");
 				while (!flush(false))
 					Clock.sleep(FLUSH_SECONDS);

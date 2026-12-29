@@ -1,7 +1,7 @@
 package build.execution;
 
-import platform.HostFiles;
 import compiler.core.InternalError;
+import platform.HostFiles;
 
 enum ActionKind {
 	Process(command:String, arguments:Array<String>, cwd:String, environment:Map<String, String>);

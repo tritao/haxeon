@@ -1,14 +1,14 @@
 package cli.dev;
 
-import platform.Console;
-import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Token;
-import sys.io.Process;
+import platform.Console;
+import platform.HostFiles;
+import platform.ProcessStatus;
 
 /**
  * `haxeon dev check-host-bindings`: fails when a Haxe file of the checkout binds a native (`@:hlNative`) or names a
@@ -45,8 +45,7 @@ class HostBindings {
 		for (problem in problems)
 			Console.writeError('FAIL: $problem\n');
 		if (problems.length > 0) {
-			Sys.stderr()
-				.writeString('FAIL: reach the host through std.*\n');
+			Console.writeError('FAIL: reach the host through std.*\n');
 			return 1;
 		}
 		println('PASS: the ${files.length} checked Haxe files bind no natives and name no hl.* types');
@@ -62,8 +61,9 @@ class HostBindings {
 
 	/** The Haxe files git tracks in the checkout at `home`, relative to it and sorted. */
 	static function tracked(home:String):Array<String> {
-		var process = new Process("git", ["-C", home, "ls-files", "--", "*.hx"]);
-		var output = process.stdout.readAll().toString(), status = process.exitCode();
+		var process = ProcessStatus.start("git", ["-C", home, "ls-files", "--", "*.hx"]);
+		var output = ProcessStatus.readAll(ProcessStatus.output(process)).toString(),
+			status = ProcessStatus.wait(process);
 		process.close();
 		if (status != 0)
 			throw new InternalError('git ls-files failed in $home (status $status)');

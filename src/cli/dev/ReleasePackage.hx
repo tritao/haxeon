@@ -1,13 +1,12 @@
 package cli.dev;
 
-import platform.HostSystem;
-import platform.HostFiles;
-import std.process.Environment;
 import build.AotCompiler;
 import build.HashLinkPath;
 import cli.live.LiveHostBuild;
 import compiler.core.InternalError;
 import compiler.core.Paths;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.ProcessRunner;
 import project.PackageManifest;
 import project.PackageResolver;
@@ -17,6 +16,7 @@ import project.sources.RegistryPublisher;
 import project.sources.RegistrySourceAcquirer;
 import project.sources.SourceCache;
 import std.fs.Files;
+import std.process.Environment;
 
 /** Parsed options for `haxeon dev package`. */
 typedef ReleasePackageOptions = {

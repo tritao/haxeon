@@ -1,15 +1,14 @@
 package cli;
 
-import platform.Console;
-import platform.HostSystem;
-import platform.HostFiles;
-import std.process.Environment;
 import build.AotCompiler;
 import build.HashLinkPath;
 import build.native.ToolchainCheck;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.UsageError;
+import platform.Console;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
 import platform.Target;
@@ -17,6 +16,7 @@ import project.PackageManifest.AppManifest;
 import project.ResolvedProject;
 import project.Sdk;
 import std.fs.Files;
+import std.process.Environment;
 
 private typedef CommandCapture = {
 	final status:Int;
@@ -212,12 +212,15 @@ class CliToolchainCommands {
 			throw new InternalError('Android adb is missing at $adb; ${androidInstallHint(home)}');
 		var device = selectAndroidDevice(adb, requestedDevice);
 
-		var status = ProcessRunner.run(adb, ["-s", device, "install", "-r", apk], Files.workingDirectory().toString(), new Map());
+		var status = ProcessRunner.run(adb, ["-s", device, "install", "-r", apk], Files.workingDirectory().toString(),
+			new Map());
 		if (status != 0)
 			return status;
-		ProcessRunner.run(adb, ["-s", device, "shell", "am", "force-stop", applicationId], Files.workingDirectory().toString(), new Map());
+		ProcessRunner.run(adb, ["-s", device, "shell", "am", "force-stop", applicationId],
+			Files.workingDirectory().toString(), new Map());
 		println('Launching $applicationId on $device');
-		return ProcessRunner.run(adb, ["-s", device, "shell", "monkey", "-p", applicationId, "1"], Files.workingDirectory().toString(),
+		return ProcessRunner.run(adb, ["-s", device, "shell", "monkey", "-p", applicationId, "1"],
+			Files.workingDirectory().toString(),
 			new Map());
 	}
 
@@ -254,9 +257,9 @@ class CliToolchainCommands {
 	}
 
 	static function capture(command:String, arguments:Array<String>):CommandCapture {
-		var process = new sys.io.Process(command, arguments);
-		var stdout = process.stdout.readAll().toString(),
-			stderr = process.stderr.readAll().toString(),
+		var process = ProcessStatus.start(command, arguments);
+		var stdout = ProcessStatus.readAll(ProcessStatus.output(process)).toString(),
+			stderr = ProcessStatus.readAll(ProcessStatus.errors(process)).toString(),
 			status = ProcessStatus.wait(process);
 		process.close();
 		return {status: status, output: stdout + stderr};
@@ -278,14 +281,14 @@ class CliToolchainCommands {
 
 	public static function configureAndroidEnvironment(home:String):Void {
 		var sdk = androidSdkDirectory(home);
-		Sys.putEnv("ANDROID_SDK_ROOT", sdk);
-		Sys.putEnv("ANDROID_HOME", sdk);
+		Environment.setVariable("ANDROID_SDK_ROOT", sdk);
+		Environment.setVariable("ANDROID_HOME", sdk);
 		var ndk = androidVersion(home, "ndk");
 		if (ndk != null)
-			Sys.putEnv("ANDROID_NDK_ROOT", Paths.join([sdk, "ndk", ndk]));
+			Environment.setVariable("ANDROID_NDK_ROOT", Paths.join([sdk, "ndk", ndk]));
 		var source = Sdk.source(home);
 		if (source != null && Environment.variable("ANDROID_AVD_HOME") == null)
-			Sys.putEnv("ANDROID_AVD_HOME", Paths.join([source, ".tools", "android-avd"]));
+			Environment.setVariable("ANDROID_AVD_HOME", Paths.join([source, ".tools", "android-avd"]));
 	}
 
 	static function androidVersion(home:String, tool:String):Null<String> {

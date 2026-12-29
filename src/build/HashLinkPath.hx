@@ -1,7 +1,7 @@
 package build;
 
-import platform.HostSystem;
 import compiler.core.Paths;
+import platform.HostSystem;
 import platform.Target;
 import project.Sdk;
 

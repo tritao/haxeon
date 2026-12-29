@@ -1,8 +1,5 @@
 package cli;
 
-import platform.HostFiles;
-import std.fs.Files;
-import std.time.Clock;
 import build.HashLinkPath;
 import build.WorkspaceManifest;
 import build.provider.FfiProvider;
@@ -10,11 +7,13 @@ import cli.CliBuildOptions.BuildOptions;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import platform.BuildOutput;
+import platform.HostFiles;
 import platform.ProcessRunner;
 import project.PackageManifest;
-import sys.thread.Lock;
-import sys.thread.Mutex;
-import sys.thread.Thread;
+import std.fs.Files;
+import std.thread.Mutex;
+import std.thread.Semaphore;
+import std.time.Clock;
 import workspace.SourceFiles;
 import workspace.WorkspaceFiles;
 
@@ -201,7 +200,7 @@ class LibraryCheck {
 			// The threads take a group and hand each library back once checked; only this thread prints.
 			ended:Array<CheckedLibrary> = [],
 			mutex = new Mutex(),
-			signal = new Lock();
+			signal = new Semaphore();
 		for (group in order)
 			remaining += group.length;
 		function work():Void {
@@ -222,9 +221,9 @@ class LibraryCheck {
 			}
 		}
 		for (_ in 0...(jobs < order.length ? jobs : order.length))
-			Thread.create(work);
+			std.thread.Thread.spawn("sys.thread", work);
 		while (remaining > 0) {
-			signal.wait();
+			signal.acquire();
 			mutex.acquire();
 			var library = ended.shift();
 			mutex.release();

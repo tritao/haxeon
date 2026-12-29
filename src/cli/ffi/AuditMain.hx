@@ -1,8 +1,5 @@
 package cli.ffi;
 
-import platform.HostFiles;
-import std.process.Environment;
-import std.time.Clock;
 import compiler.core.InternalError;
 import compiler.ffi.clang.CDeclarationFilter;
 import compiler.ffi.hxi.HxiAudit;
@@ -11,6 +8,9 @@ import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiParser;
 import compiler.ffi.hxi.HxiValidator;
 import haxe.Json;
+import platform.HostFiles;
+import std.process.Environment;
+import std.time.Clock;
 
 /** Cross-target C ABI auditor: `haxeon ffi audit`. */
 class AuditMain {

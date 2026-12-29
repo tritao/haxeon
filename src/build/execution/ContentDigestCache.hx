@@ -1,10 +1,11 @@
 package build.execution;
 
-import platform.HostFiles;
 import compiler.core.Paths;
 import compiler.core.WideDigest;
+import platform.HostFiles;
 import std.crypto.Sha256;
-import sys.thread.Mutex;
+import std.thread.Mutex;
+import std.time.Clock;
 
 /** A file's digest, here and in a `DigestStore`. */
 typedef DigestEntry = {
@@ -60,7 +61,7 @@ class ContentDigestCache {
 	public var racyMarginSeconds = 3.0;
 
 	/** Seconds since the epoch; replaceable so a test can age files without waiting. */
-	public var clock:() -> Float = Sys.time;
+	public var clock:() -> Float = Clock.unixTime;
 
 	/** Files read and hashed so far. */
 	public var hashes(default, null) = 0;
@@ -329,10 +330,10 @@ class ContentDigestCache {
 				// Schedule the largest files first (LPT) so one large binary does not straggle at the end of the wave.
 				var order = [for (i in 0...misses.length) i];
 				order.sort((left, right) -> misses[right].size - misses[left].size);
-				var next = 0, claim = new Mutex(), finished = new sys.thread.Lock(), spawned = 0;
+				var next = 0, claim = new Mutex(), finished = new std.thread.Semaphore(), spawned = 0;
 				for (_ in 0...granted) {
 					try {
-						sys.thread.Thread.create(() -> {
+						std.thread.Thread.spawn("sys.thread", () -> {
 							try {
 								while (true) {
 									claim.acquire();
@@ -342,7 +343,8 @@ class ContentDigestCache {
 										break;
 									var item = order[slot];
 									try
-										missDigests[item] = Sha256.digest(HostFiles.readBytes(misses[item].path)).toHex()
+										missDigests[item] =
+											Sha256.digest(HostFiles.readBytes(misses[item].path)).toHex()
 									catch (_:Exception) {}
 								}
 							} catch (_:Exception) {}
@@ -357,7 +359,7 @@ class ContentDigestCache {
 					releasePrefetchSlots(granted - spawned);
 				if (spawned > 0) {
 					for (_ in 0...spawned)
-						finished.wait();
+						finished.acquire();
 					releasePrefetchSlots(spawned);
 					hashedInParallel = true;
 				}

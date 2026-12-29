@@ -1,11 +1,11 @@
 package build.execution;
 
-import platform.HostSystem;
-import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
 import haxe.Json;
+import platform.HostFiles;
+import platform.HostSystem;
 import platform.ProcessRunner;
 import project.ManifestSchema.ManifestObject;
 import std.fs.Files;
