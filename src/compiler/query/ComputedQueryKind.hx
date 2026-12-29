@@ -1118,14 +1118,20 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		return changes[slot];
 	}
 
+	/**
+	 * Keys whose memo a sweep leaves though the build did not use it: the holder of the value is outside the database. A retained
+	 * memo keeps the revision it was last verified at, so it still does not hold once something it read changes.
+	 */
+	public var retains:Null<(Int) -> Bool> = null;
+
 	override public function sweep(since:Int):Int {
 		if (pendingDatabase != null || usedAt < since || !grown)
 			return 0;
 		grown = false;
-		var dropped = 0;
+		var dropped = 0, retains = this.retains;
 		for (slot in 0...given) {
 			var verified = verifiedAt[slot];
-			if (verified != 0 && verified < since) {
+			if (verified != 0 && verified < since && (retains == null || !retains(keys[slot]))) {
 				drop(slot);
 				dropped++;
 			}

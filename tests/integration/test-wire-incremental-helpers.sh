@@ -54,6 +54,22 @@ PY
 rg -q 'PASS: second generation' "$project_dir/second.log"
 echo 'PASS: persisted incremental builds retain nested wire helpers across caller edits'
 
+# A compilation unit holds library functions a program that loads it does not reach. The worker that loaded it must keep their
+# IR in its store, whole modules being typed again by the next worker otherwise, without the library's generic members.
+build_from_unit() {
+ # Without the outputs, no build is taken as up to date.
+ rm -rf -- "$project_dir/build"
+ HAXEON_UNIT_CACHE="$project_dir/unit-cache" HAXEON_BUILD_CACHE="$project_dir/unit-store" HAXEON_COMPILER_SERVER="$1" \
+  HAXEON_COMPILER_SESSION_DIR="$project_dir/unit-session" \
+  "$repo_dir/scripts/haxeon" build --project "$project_dir/haxeon.toml" > "$project_dir/unit.log" 2>&1 ||
+  { cat "$project_dir/unit.log"; exit 1; }
+}
+build_from_unit 0
+build_from_unit once
+sed -i 's/second generation/third generation/' "$project_dir/src/Main.hx"
+build_from_unit once
+echo 'PASS: a restarted worker builds on a store made over a loaded compilation unit'
+
 cat > "$project_dir/src/Main.hx" <<'HX'
 import Schema.Envelope;
 import Schema.Task;

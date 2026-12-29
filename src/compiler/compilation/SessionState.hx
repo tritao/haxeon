@@ -620,6 +620,16 @@ class SessionState {
 			sessionScope.stageMemos.onRollback();
 	}
 
+	/** The `irGeneration` keys of the functions the modules' units hold the IR of, or held the IR of before a release. */
+	public function heldFunctionKeys():Map<Int, Bool> {
+		var held:Map<Int, Bool> = [];
+		for (module in modules)
+			for (name => unit in module.units.all)
+				if (unit.ir != null || (unit.typed != null && !unit.irDeferred))
+					held.set(IrSymbol.of(name).id, true);
+		return held;
+	}
+
 	/**
 	 * Drops what this state, a build's that is about to be taken, keeps of the modules `previous`, the state it was made from, had
 	 * removed (`Compiler.removeModule`): nothing asks for it again, so no sweep of what builds use would find it. What another

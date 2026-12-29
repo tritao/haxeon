@@ -1404,7 +1404,17 @@ class Compiler {
 			session.storedPipelineSnapshot.record(snapshot);
 		if (oldest == null && !publication.status().tracking)
 			candidate.forgetRemovedModules(state);
+		// A module's unit holds its function's IR across builds that never read it (a unit a program does not reach, or whose body
+		// was released): swept, the next store holds the unit without its IR, and a release has none to publish.
+		var held:Null<Map<Int, Bool>> = null;
+		candidate.irGeneration.retains = key -> {
+			var keys = held;
+			if (keys == null)
+				held = keys = candidate.heldFunctionKeys();
+			return keys.exists(key);
+		};
 		candidate.queries.sweep();
+		candidate.irGeneration.retains = null;
 		candidate.committed = candidate.queries.commit();
 		// Only live-patching publications roll back to an earlier snapshot; plain sessions only need rollback to the adopted commit.
 		var keepTo = oldest != null ? oldest.committed : publication.status().tracking
