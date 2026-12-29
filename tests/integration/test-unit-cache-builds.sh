@@ -54,7 +54,7 @@ enum Outcome<T> {
 }
 
 class Shape {
-	static final checks:Array<String->Bool> = [isNamed, text -> text.length < 9];
+	static final checks:Array<String->Bool> = [isNamed, text -> text.byteLength() < 9];
 
 	public final corners = new Map<String, Corner>();
 
@@ -75,7 +75,7 @@ class Shape {
 	public function sum(weigh:Corner->Float):Float {
 		var sum = 0.0;
 		for (name => corner in corners)
-			sum += weigh(corner) + name.length;
+			sum += weigh(corner) + name.byteLength();
 		return sum;
 	}
 }
@@ -91,7 +91,7 @@ function main():Int {
 	var shape = new Shape();
 	shape.add("left", 1, 2);
 	var refused = switch shape.add("NOT", 3, 4) {
-		case Missing(reason): reason.length;
+		case Missing(reason): reason.byteLength();
 		case Found(_): 90;
 	};
 	return shape.sum(flat) + refused == 10 ? 0 : 1;

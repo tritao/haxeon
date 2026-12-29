@@ -142,7 +142,7 @@ abstract Distance(Int) from Int to Int {
 	}
 
 	@:from static function parse(value:String):Distance {
-		return new Distance(value.length);
+		return new Distance(value.byteLength());
 	}
 
 	@:to public function label():String {
