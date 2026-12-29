@@ -105,7 +105,7 @@ class DebugAdapter {
 	public function new(haxeon:String) {
 		this.haxeon = haxeon;
 		loop = new AdapterLoop(function(error) errorMessage("Debugger error: " + error.message
-			+ haxe.CallStack.toString(error.stack)));
+			+ std.StackTrace.format(error.stackTrace)));
 	}
 
 	function get_dbg():Debugger
@@ -414,7 +414,7 @@ class DebugAdapter {
 		programPath = program;
 		setClassPath(classPaths);
 		workspaceDirectory = formatDirPath(cwd);
-		Sys.setCwd(workspaceDirectory);
+		_ = std.fs.Files.setWorkingDirectory(workspaceDirectory);
 	}
 
 	/** The debugger is connected and the program held: the client sends its breakpoints next. **/
@@ -1446,7 +1446,7 @@ class DebugAdapter {
 		try {
 			f();
 		} catch (e:Exception) {
-			errorMessage("***** ERRROR ***** " + e + haxe.CallStack.toString(haxe.CallStack.exceptionStack()));
+			errorMessage("***** ERRROR ***** " + e + std.StackTrace.format(std.StackTrace.exceptionStack()));
 		}
 	}
 

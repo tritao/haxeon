@@ -1,8 +1,10 @@
 package editor.debug;
 
 import haxe.Json;
-import haxe.io.Eof;
 import std.bytes.Bytes;
+import std.io.BufferedReader;
+import std.io.IoError;
+import std.io.Stdio;
 import std.thread.Thread;
 
 /** A request of the client, answered once with `DapConnection.respond` or `DapConnection.fail`. */
@@ -17,18 +19,18 @@ typedef DapRequest = {
  * the adapter's loop handles them; everything is sent from the loop.
  */
 class DapConnection {
-	final input = Sys.stdin();
-	final output = Sys.stdout();
+	final input = new BufferedReader(Stdio.stdin());
+	final output = Stdio.stdout();
 	var sequence = 0;
 
 	public function new()
-		std.io.Stdio.setBinary();
+		Stdio.setBinary();
 
 	/** Has `loop` run `handle` for each request, and `ended` once the client closes its end. */
 	public function listen(loop:AdapterLoop, @:escaping handle:DapRequest->Void, @:escaping ended:Void->Void):Void {
 		Thread.spawn("adapter.client", () -> {
 			while (true) {
-				var message:Null<String> = try receive() catch (_:Eof) null;
+				var message:Null<String> = try receive() catch (_:EndOfInput) null;
 				if (message == null)
 					break;
 				var request:Dynamic = Json.parse(message);
@@ -70,19 +72,19 @@ class DapConnection {
 		var record:Dynamic = withoutNulls(message);
 		record.seq = ++sequence;
 		var bytes = Bytes.ofString(Json.stringify(record));
-		output.writeString('Content-Length: ${bytes.length}\r\n\r\n');
-		output.write(bytes);
-		output.flush();
+		check(output.writeText('Content-Length: ${bytes.length}\r\n\r\n'));
+		check(output.write(bytes));
+		check(output.flush());
 	}
 
-	/** The next message's text; throws `Eof` at the end of the input. */
+	/** The next message's text; throws `EndOfInput` at the end of the input. */
 	function receive():String {
 		var length = -1;
 		while (true) {
-			var header = input.readLine();
+			var header = readHeader();
 			if (header.isEmpty()) {
 				if (length >= 0)
-					return input.readString(length);
+					return readBody(length);
 				continue;
 			}
 			var lower = header.toLowerCase();
@@ -90,6 +92,30 @@ class DapConnection {
 				length = Std.parseInt(lower.removePrefix("content-length:").trim()) ?? -1;
 		}
 	}
+
+	function readHeader():String {
+		var line = check(input.readLine());
+		if (line == null)
+			throw new EndOfInput();
+		return line;
+	}
+
+	function readBody(length:Int):String {
+		var body = Bytes.alloc(length), filled = 0;
+		while (filled < length) {
+			var count = check(input.read(body, filled, length - filled));
+			if (count == 0)
+				throw new EndOfInput();
+			filled += count;
+		}
+		return body.toString();
+	}
+
+	static function check<T>(result:Result<T, IoError>):T
+		return switch result {
+			case Ok(value): value;
+			case Err(error): throw new Exception(error.describe());
+		}
 
 	/** `value` without its null fields: the protocol leaves an absent field out. */
 	static function withoutNulls(value:Dynamic):Dynamic {

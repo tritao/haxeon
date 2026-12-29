@@ -1,8 +1,8 @@
 package editor.debug;
 
+import std.fs.Files;
 import std.process.Environment;
 import std.time.Clock;
-
 
 /** Opt-in diagnostics of the debugger and its adapter: one JSON object a line, appended to the file `HL_DEBUG_TRACE` names. */
 class DebugTrace {
@@ -18,9 +18,7 @@ class DebugTrace {
 			fields: fields
 		};
 		try {
-			var output = sys.io.File.append(path);
-			output.writeString(haxe.Json.stringify(record) + "\n");
-			output.close();
+			_ = Files.appendText(path, haxe.Json.stringify(record) + "\n");
 		} catch (_:Exception) {}
 	}
 }

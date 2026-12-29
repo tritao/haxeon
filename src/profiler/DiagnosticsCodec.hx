@@ -1,7 +1,6 @@
 package profiler;
 
 import compiler.core.InternalError;
-import haxe.io.FPHelper;
 import profiler.DiagnosticsTypes.DiagnosticsClockPair;
 import profiler.DiagnosticsTypes.DiagnosticsDataFrame;
 import profiler.DiagnosticsTypes.DiagnosticsMetadata;
@@ -49,7 +48,7 @@ class DiagnosticsReader {
 
 	public function f64():Float {
 		var low = u32(), high = u32();
-		return FPHelper.i64ToDouble(low, high);
+		return runtime.FloatBits.fromInt64(Int64.make(high, low));
 	}
 
 	public function take(length:Int):Bytes {
@@ -113,7 +112,8 @@ class DiagnosticsCodec {
 								|| fileId >= files.length
 								|| line <= 0)
 								throw new InternalError('Invalid source mapping for $name');
-							if (lines.length != 0 && haxe.Int32.ucompare(jitOffset, lines[lines.length - 1].offset) < 0)
+							if (lines.length != 0 && DiagnosticsSourceLine.offsetBelow(jitOffset,
+								lines[lines.length - 1].offset))
 								throw new InternalError('Unsorted source mapping for $name');
 							lines.push(new DiagnosticsSourceLine(jitOffset, endOffset, opcodeIndex, opcode,
 								files[fileId],

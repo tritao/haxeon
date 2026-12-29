@@ -1,6 +1,5 @@
 package profiler;
 
-import std.time.Clock;
 import compiler.core.InternalError;
 import profiler.DiagnosticsCodec.DiagnosticsClock;
 import profiler.DiagnosticsCodec.DiagnosticsFrames;
@@ -13,6 +12,7 @@ import profiler.DiagnosticsTypes.DiagnosticsSymbol;
 import std.Int64;
 import std.bytes.Bytes;
 import std.text.StringBuilder;
+import std.time.Clock;
 
 enum abstract ProfilerSessionState(String) from String to String {
 	var Connected = "connected";

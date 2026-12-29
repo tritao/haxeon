@@ -14,7 +14,7 @@ import compiler.service.LanguageService.DocumentSymbol;
 import compiler.service.LanguageService.SymbolLocation;
 import haxe.Json;
 import std.encoding.Base64;
-import sys.thread.Mutex;
+import std.thread.Mutex;
 
 /** JSON-lines adapter for the persistent compiler service.
 

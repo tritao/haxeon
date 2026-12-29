@@ -1,10 +1,11 @@
 package editor.debug.bytecode;
+import editor.debug.ByteReader;
 import editor.debug.bytecode.Data;
 
 class Reader {
 
 	var version:Int = 0;
-	final i:haxe.io.Input;
+	final i:ByteReader;
 	var strings:Array<String> = [];
 	var types:Array<HLType> = [];
 	var debugFiles:Array<String> = [];
@@ -15,7 +16,7 @@ class Reader {
 	var args4:Array<Dynamic>;
 	var readCode:Bool;
 
-	public function new(input:haxe.io.Input, readCode = true) {
+	public function new(input:ByteReader, readCode = true) {
 		i = input;
 		this.readCode = readCode;
 		args1 = [0];

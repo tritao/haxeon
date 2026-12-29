@@ -1,8 +1,5 @@
 package editor.debug;
 
-import haxe.io.BytesInput;
-import haxe.io.Eof;
-import haxe.io.Input;
 import std.bytes.Bytes;
 import std.net.IpAddress;
 import std.net.Shutdown;
@@ -11,15 +8,17 @@ import std.net.TcpStream;
 import std.thread.AtomicInt;
 import std.thread.Thread;
 
-/** A stream's bytes as a buffered `haxe.io.Input`, whose end or failure is an `Eof`. */
-private class StreamInput extends Input {
+/** A stream's bytes as a buffered `ByteReader`, whose end or failure is an `EndOfInput`. */
+private class StreamInput extends ByteReader {
 	final stream:TcpStream;
 	final buffer = Bytes.alloc(65536);
 	var position = 0;
 	var length = 0;
 
-	public function new(stream:TcpStream)
+	public function new(stream:TcpStream) {
+		super();
 		this.stream = stream;
+	}
 
 	override public function readByte():Int {
 		if (position == length)
@@ -47,7 +46,7 @@ private class StreamInput extends Input {
 		}
 		position = 0;
 		if (length == 0)
-			throw new Eof();
+			throw new EndOfInput();
 	}
 }
 
@@ -82,18 +81,18 @@ class SocketConnection {
 	}
 
 	/** Whether `read` accepts what the peer sends first; not when it sends too little of it in time. */
-	public function handshake(read:Input->Bool):Bool {
+	public function handshake(read:ByteReader->Bool):Bool {
 		_ = stream.setReadTimeout(READ_SECONDS);
-		var accepted = try read(input) catch (_:Eof) false;
+		var accepted = try read(input) catch (_:EndOfInput) false;
 		_ = stream.setReadTimeout(0);
 		return accepted;
 	}
 
 	/**
-	 * Has `consume` read each frame that arrives from now on, on the loop. It throws `Eof` on a frame not yet whole, before it
+	 * Has `consume` read each frame that arrives from now on, on the loop. It throws `EndOfInput` on a frame not yet whole, before it
 	 * changes anything, and is called again with more of it.
 	 */
-	public function receive(@:escaping consume:BytesInput->Void):Void {
+	public function receive(@:escaping consume:BytesReader->Void):Void {
 		waiting.increment();
 		append(input.rest(), consume);
 		Thread.spawn("adapter.debug", () -> {
@@ -128,7 +127,7 @@ class SocketConnection {
 		_ = stream.shutdown(Both);
 	}
 
-	function append(bytes:Bytes, @:escaping consume:BytesInput->Void):Void {
+	function append(bytes:Bytes, @:escaping consume:BytesReader->Void):Void {
 		var last = waiting.decrement() == 0;
 		if (closed)
 			return;
@@ -139,10 +138,10 @@ class SocketConnection {
 		if (!last)
 			return;
 		while (received.length > 0 && !closed) {
-			var frame = new BytesInput(received);
+			var frame = new BytesReader(received);
 			try
 				consume(frame)
-			catch (_:Eof)
+			catch (_:EndOfInput)
 				return;
 			received = received.sub(frame.position, received.length - frame.position);
 		}

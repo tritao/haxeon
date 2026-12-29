@@ -1,6 +1,5 @@
 package editor.debug;
 
-import std.time.Clock;
 import editor.debug.AdapterLoop.LoopTimer;
 import std.bytes.Bytes;
 import std.process.Child;
@@ -8,6 +7,7 @@ import std.process.ChildOutput;
 import std.process.Command;
 import std.process.ExitStatus;
 import std.thread.Thread;
+import std.time.Clock;
 
 /** What a `TargetProcess` tells its owner, on the adapter's loop. */
 typedef TargetEvents = {

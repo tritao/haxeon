@@ -550,10 +550,10 @@ class Eval {
 				case [HBool, VBool(b)]:
 					setReg(r, Pointer.make(b ? 1 : 0, 0));
 				case [HF32, VFloat(f)]:
-					var v = haxe.io.FPHelper.floatToI32(f);
+					var v = runtime.FloatBits.toInt32(f);
 					setReg(r, Pointer.make(v, 0));
 				case [HF64, VFloat(f)]:
-					var v = haxe.io.FPHelper.doubleToI64(f);
+					var v = runtime.FloatBits.toInt64(f);
 					setReg(r, Pointer.make(v.low, v.high));
 				case _ if (v.t.isPtr()):
 					var ptr = getPtr(v);
@@ -1439,7 +1439,7 @@ class Eval {
 			case HI64:
 				VInt64(std.Int64.make(p.i64.high, p.i64.low));
 			case HF64, HF32:
-				VFloat(haxe.io.FPHelper.i64ToDouble(p.i64.low, p.i64.high));
+				VFloat(runtime.FloatBits.fromInt64(std.Int64.make(p.i64.high, p.i64.low)));
 			case HBool:
 				VBool(p.toInt() & 0xFF != 0);
 			case HGUID:

@@ -2,7 +2,6 @@ package editor.debug;
 
 import std.process.Environment;
 
-
 /** The debug adapter's entry point: `haxeon debug-adapter`, the Debug Adapter Protocol over standard input and output. */
 class DebugAdapterMain {
 	static function main():Void

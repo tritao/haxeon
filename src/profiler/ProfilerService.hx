@@ -6,15 +6,15 @@ import profiler.ProfilerSession.ProfileLeaf;
 import profiler.ProfilerSession.ProfileStack;
 import profiler.ProfilerSession.ProfilerSessionState;
 import std.Int64;
-import sys.thread.Lock;
-import sys.thread.Mutex;
-import sys.thread.Thread;
+import std.thread.Mutex;
+import std.thread.Semaphore;
+import std.thread.Thread;
 
 /** Thread-safe editor-facing owner for one remote HLDI profiling session. */
 class ProfilerService {
 	final mutex = new Mutex();
-	final wake = new Lock();
-	final stopped = new Lock();
+	final wake = new Semaphore(0);
+	final stopped = new Semaphore(0);
 	var session:Null<ProfilerSession>;
 	var emitter:Null<(Dynamic) -> Void>;
 	var workerStarted = false;
@@ -76,7 +76,7 @@ class ProfilerService {
 		mutex.release();
 		wake.release();
 		if (wait)
-			stopped.wait();
+			stopped.acquire();
 	}
 
 	function connect(options:Dynamic):Dynamic {
@@ -175,7 +175,7 @@ class ProfilerService {
 				mutex.acquire();
 				var interval = pollIntervalSeconds;
 				mutex.release();
-				wake.wait(interval);
+				_ = wake.tryAcquire(interval);
 				var message:Dynamic = null,
 					changes:Array<Dynamic> = [];
 				mutex.acquire();
@@ -220,10 +220,7 @@ class ProfilerService {
 		if (workerStarted)
 			return;
 		workerStarted = true;
-		Thread.create(() -> {
-			std.thread.Thread.nameCurrent("haxeon.profiler");
-			run();
-		});
+		Thread.spawn("haxeon.profiler", () -> run());
 	}
 
 	function requireSession():ProfilerSession {

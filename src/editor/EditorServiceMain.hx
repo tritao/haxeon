@@ -1,19 +1,21 @@
 package editor;
 
 import platform.Console;
-import haxe.io.Eof;
+import std.io.BufferedReader;
+import std.io.Stdio;
 
 /** Standalone JSON-lines entry point for a Pragtical host process. */
 class EditorServiceMain {
 	static function main():Void {
 		var protocol = new LanguageServiceProtocol(new compiler.service.LanguageService("stdlib"));
+		var input = new BufferedReader(Stdio.stdin());
 		while (true) {
-			var line:String;
-			try {
-				line = Sys.stdin().readLine();
-			} catch (_:Eof) {
-				break;
+			var line = switch input.readLine() {
+				case Ok(read): read;
+				case Err(error): throw new Exception(error.describe());
 			}
+			if (line == null)
+				break;
 			println(protocol.handle(line));
 			Console.flush();
 		}

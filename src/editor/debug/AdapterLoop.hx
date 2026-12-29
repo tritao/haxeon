@@ -1,7 +1,7 @@
 package editor.debug;
 
-import std.time.Clock;
 import std.thread.Channel;
+import std.time.Clock;
 
 /** Something `AdapterLoop` runs later, until it is cancelled. */
 class LoopTimer {

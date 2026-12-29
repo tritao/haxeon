@@ -1,7 +1,7 @@
 package editor.debug;
 
-import platform.HostSystem;
 import editor.debug.bytecode.Data;
+import platform.HostSystem;
 
 private typedef FunctionSourceSpan = {
 	var file:String;
@@ -43,7 +43,7 @@ class JitInfo {
 	public var debugModules(default, null):Array<JitInfo> = [];
 
 	var flags:Int = 0;
-	var input:haxe.io.Input;
+	var input:ByteReader;
 
 	public var trampoline(default, null):Null<{
 		marker:Pointer,
@@ -70,7 +70,7 @@ class JitInfo {
 	var codeRanges:Array<{start:Pointer, end:Pointer}> = [];
 	public var patchRegions(default, null):Array<{start:Pointer, end:Pointer, retired:Bool, functionCount:Int}> = [];
 
-	public function new(module:Module, input:haxe.io.Input) {
+	public function new(module:Module, input:ByteReader) {
 		this.module = module;
 		this.input = input;
 	}
@@ -217,7 +217,7 @@ class JitInfo {
 
 	/** Read a complete MAP3 frame. Parsing happens into temporary module mappings so
 		an incomplete socket chunk never mutates the live address tables. */
-	public function readRefresh(input:haxe.io.Input, readHeader = true):Bool {
+	public function readRefresh(input:ByteReader, readHeader = true):Bool {
 		this.input = input;
 		if (readHeader && input.readString(4) != "MAP3") return false;
 		var count = input.readInt32();

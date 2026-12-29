@@ -1,8 +1,8 @@
 package editor.debug;
 
-import std.time.Clock;
 import compiler.core.Paths;
 import editor.debug.bytecode.Data;
+import std.time.Clock;
 using editor.debug.bytecode.Tools;
 
 enum StepMode {
@@ -151,7 +151,7 @@ class Debugger {
 	public function new(loop:AdapterLoop, bytecode:std.bytes.Bytes) {
 		this.loop = loop;
 		module = new Module(bytecode);
-		jit = new JitInfo(module, new haxe.io.BytesInput(std.bytes.Bytes.alloc(0)));
+		jit = new JitInfo(module, new BytesReader(std.bytes.Bytes.alloc(0)));
 		eval = new Eval(module, api, jit);
 	}
 
@@ -221,7 +221,7 @@ class Debugger {
 	}
 
 	/** Reads one frame the VM sent (docs/internals/HLD3_DEBUG_PROTOCOL.md). **/
-	function consume(input:haxe.io.BytesInput):Void {
+	function consume(input:BytesReader):Void {
 		var marker = input.readString(4);
 		switch (marker) {
 			case "REV3":
@@ -361,14 +361,13 @@ class Debugger {
 		}
 		this.pendingRebinds = pendingRebinds;
 		DebugTrace.write("debugger", "breakpoints_rebind_requested", {count: pendingRebinds.length});
-		var output = new haxe.io.BytesOutput();
-		output.bigEndian = false;
-		output.writeByte("B".code);
-		output.writeInt32(pendingRebinds.length);
+		var output = new std.bytes.BytesBuffer();
+		output.addByte("B".code);
+		output.addInt32(pendingRebinds.length);
 		for (bp in pendingRebinds) {
-			output.writeInt32(bp.codePos.i64.low);
-			if (jit.is64) output.writeInt32(bp.codePos.i64.high);
-			output.writeByte(INT3);
+			output.addInt32(bp.codePos.i64.low);
+			if (jit.is64) output.addInt32(bp.codePos.i64.high);
+			output.addByte(INT3);
 		}
 		if (sock != null) sock.send(output.getBytes());
 	}

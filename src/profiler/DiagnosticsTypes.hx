@@ -127,6 +127,10 @@ class DiagnosticsSourceLine {
 		this.file = file;
 		this.line = line;
 	}
+
+	/** Whether the code offset `left` is below `right`, both read as unsigned. */
+	public static function offsetBelow(left:Int, right:Int):Bool
+		return (left ^ 0x80000000) < (right ^ 0x80000000);
 }
 
 class DiagnosticsSymbol {
@@ -155,7 +159,7 @@ class DiagnosticsSymbol {
 			return null;
 		while (low < high) {
 			var middle = (low + high) >> 1;
-			if (haxe.Int32.ucompare(lines[middle].offset, relative.low) <= 0)
+			if (!DiagnosticsSourceLine.offsetBelow(relative.low, lines[middle].offset))
 				low = middle + 1;
 			else
 				high = middle;
@@ -163,7 +167,8 @@ class DiagnosticsSymbol {
 		if (low == 0)
 			return null;
 		var location = lines[low - 1];
-		return location.endOffset != 0 && haxe.Int32.ucompare(relative.low, location.endOffset) >= 0 ? null : location;
+		return location.endOffset != 0 && !DiagnosticsSourceLine.offsetBelow(relative.low, location.endOffset)
+			? null : location;
 	}
 }
 

@@ -1,7 +1,7 @@
 package editor.debug;
 
-import platform.HostSystem;
 import compiler.core.Paths;
+import platform.HostSystem;
 using editor.debug.bytecode.Tools;
 import compiler.backend.hl.HlStaticLink;
 import editor.debug.bytecode.Data;
@@ -85,8 +85,7 @@ class Module {
 	public function new(bytecode:std.bytes.Bytes) {
 		var data = HlStaticLink.isSectioned(bytecode) ? HlStaticLink.link(bytecode) : bytecode;
 		var version = data.length > 3 ? data.get(3) : 0;
-		var input = new haxe.io.BytesInput(data);
-		input.bigEndian = false;
+		var input = new BytesReader(data);
 		code = new editor.debug.bytecode.Reader(input).read();
 		if (!code.hasDebug)
 			throw new Exception("Debug info not available in the bytecode");
@@ -255,9 +254,7 @@ class Module {
 	}
 
 	function readDebugSections(data:std.bytes.Bytes, position:Int) {
-		var input = new haxe.io.BytesInput(data);
-		input.position = position;
-		input.bigEndian = false;
+		var input = new BytesReader(data, position);
 		var count = readUnsignedIndex(input);
 		var sections = [], seen = new Map<String, Bool>();
 		for (_ in 0...count) {
@@ -271,7 +268,7 @@ class Module {
 			seen.set(key, true);
 			var payload = input.read(length);
 			if (flags & 1 != 0) {
-				var compressed = new haxe.io.BytesInput(payload);
+				var compressed = new BytesReader(payload);
 				var size = readUnsignedIndex(compressed);
 				payload = std.compression.Lz4Block.decompress(payload, compressed.position,
 					payload.length - compressed.position,
@@ -287,7 +284,7 @@ class Module {
 	}
 
 	function readSourceSnapshots(bytes:std.bytes.Bytes) {
-		var input = new haxe.io.BytesInput(bytes), seen = new Map<Int, Bool>();
+		var input = new BytesReader(bytes), seen = new Map<Int, Bool>();
 		for (_ in 0...readUnsignedIndex(input)) {
 			var sourceHash = input.readInt32(), content = input.read(readUnsignedIndex(input));
 			if (seen.exists(sourceHash) || !addSourceSnapshot(sourceHash, content))
@@ -305,7 +302,7 @@ class Module {
 	}
 
 	function readFunctionIdentities(bytes:std.bytes.Bytes) {
-		var input = new haxe.io.BytesInput(bytes);
+		var input = new BytesReader(bytes);
 		var count = readUnsignedIndex(input);
 		var functionIds = new Map<Int, Bool>();
 		for (_ in 0...count) {
@@ -342,7 +339,7 @@ class Module {
 	}
 
 	function readOpcodeSourceSpans(bytes:std.bytes.Bytes) {
-		var input = new haxe.io.BytesInput(bytes), files = [];
+		var input = new BytesReader(bytes), files = [];
 		for (_ in 0...readUnsignedIndex(input)) files.push(readSizedString(input));
 		var seenFunctions = new Map<Int, Bool>();
 		for (_ in 0...readUnsignedIndex(input)) {
@@ -384,18 +381,18 @@ class Module {
 		if (input.position != input.length) throw new Exception("Trailing data in HLB opcode source spans");
 	}
 
-	static function readSizedString(input:haxe.io.BytesInput) {
+	static function readSizedString(input:BytesReader) {
 		var length = readUnsignedIndex(input);
 		return input.readString(length);
 	}
 
-	static function readUnsignedIndex(input:haxe.io.BytesInput) {
+	static function readUnsignedIndex(input:BytesReader) {
 		var value = readIndex(input);
 		if (value < 0) throw new Exception("Negative HLB unsigned index");
 		return value;
 	}
 
-	static function readIndex(input:haxe.io.BytesInput) {
+	static function readIndex(input:BytesReader) {
 		var b = input.readByte();
 		if (b & 0x80 == 0) return b & 0x7F;
 		if (b & 0x40 == 0) {
