@@ -1,6 +1,5 @@
 package compiler.types;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationArgument;
 import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationData;
@@ -9,9 +8,10 @@ import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorData;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorDefault;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorField;
 import haxe.Json;
-import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
+import std.bytes.Bytes;
+import std.text.StringBuilder;
 
 /** Versioned container for the descriptors emitted by a compiled program. */
 class NativeTypeDescriptorCodec {

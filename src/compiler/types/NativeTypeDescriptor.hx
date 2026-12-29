@@ -1,8 +1,8 @@
 package compiler.types;
 
-import std.text.StringBuilder;
-import std.crypto.Sha256;
 import std.bytes.Bytes;
+import std.crypto.Sha256;
+import std.text.StringBuilder;
 import std.text.TextCursor;
 
 /** Typed constant captured from one checked source metadata annotation argument. */

@@ -548,7 +548,8 @@ class CompileOptions {
 
 	/** The packages of the `--source-package=` flags among `arguments`, in order. A malformed one is a usage error. */
 	static function sourcePackagesFrom(arguments:Array<String>):Array<SourcePackage> {
-		var packages:Array<SourcePackage> = [], friends:Map<String, Array<String>> = [],
+		var packages:Array<SourcePackage> = [],
+			friends:Map<String, Array<String>> = [],
 			compatPackages:Map<String, Bool> = [];
 		for (argument in arguments)
 			if (argument.startsWith(SOURCE_PACKAGE)) {

@@ -1,9 +1,9 @@
 package compiler.types;
 
 import compiler.core.InternalError;
-import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
+import std.bytes.Bytes;
 
 /** Persistent runtime-independent identity of a declared source type. */
 abstract StableTypeId(Int) from Int to Int {}

@@ -1,6 +1,5 @@
 package compiler.ir;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
@@ -10,6 +9,7 @@ import compiler.ir.codec.DigestOutput;
 import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.reuse.IrFactReader;
+import std.text.StringBuilder;
 
 /**
  * Verification of the final IR as a per-function stage on the session's database (`IrFunctionStages.run`): the check of a function

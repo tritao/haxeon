@@ -1,6 +1,5 @@
 package compiler.backend.wasm.runtime;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.core.Symbol.SymbolMap;
@@ -8,6 +7,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrEnum;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
+import std.text.StringBuilder;
 
 enum EnumStringFieldKind {
 	EnumReference;

@@ -1,6 +1,5 @@
 package compiler.ir;
 
-import std.text.StringBuilder;
 import compiler.ir.Ir.IrType;
 import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
@@ -9,6 +8,7 @@ import compiler.ir.passes.enums.IrInlineEnumEscapes;
 import compiler.ir.passes.nullability.IrOptionalFieldStorage;
 import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.semantic.GeneratedNames;
+import std.text.StringBuilder;
 
 /**
  * Logical operation on an optional value field's place (`IrOptionalFieldPlaces`), decoded once per `IrSymbol`

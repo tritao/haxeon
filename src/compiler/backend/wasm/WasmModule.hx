@@ -1,6 +1,5 @@
 package compiler.backend.wasm;
 
-import std.text.StringBuilder;
 import compiler.backend.wasm.WasmTypes.WasmCompositeType;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
@@ -9,6 +8,7 @@ import compiler.backend.wasm.WasmTypes.WasmTypeGroup;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
 import std.bytes.Bytes;
+import std.text.StringBuilder;
 
 typedef WasmDataSegment = {
 	final offset:Int;

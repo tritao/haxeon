@@ -105,8 +105,9 @@ class Main {
 		expectNoCall(body, "hlc_native_haxeon_runtime___string_ends_with");
 		// charCodeAt stays a call: an index counts UTF-16 units, which UTF-8 bytes give directly only for ASCII, and out of range
 		// it is null, not an Int (97a6cb274 removed its inline form).
-		// isSpace tests an ASCII byte inline and calls the runtime only for a String that is not ASCII.
-		expect(body.contains(" > 8 && c"), "Main.c should emit inline __string_is_space ASCII path");
+		// isSpace stays a call for the same reason: its position counts UTF-16 units, and a String no longer stores the count
+		// that told an ASCII one apart (760b0b8794), so no byte can be read at that position without a scan.
+		expect(body.contains("__string_is_space("), "Main.c should call the runtime for __string_is_space");
 
 		// Leaf math, Std.int, and Int64.make are completely inlined.
 		expectNoCall(body, "hlc_native_haxeon_runtime___math_abs");

@@ -1,8 +1,8 @@
 package compiler.ir;
 
-import std.text.StringBuilder;
 import compiler.core.Symbol.SymbolId;
 import compiler.ir.Ir.IrType;
+import std.text.StringBuilder;
 
 /**
  * The text and number that identify an IR type wherever a type becomes a name, a key or a hash. The text is spelled out here

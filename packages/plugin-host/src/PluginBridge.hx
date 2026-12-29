@@ -12,7 +12,8 @@ import std.Exception;
  **/
 class PluginBridge {
 	/** Portable HXI declaration that plugin compilers register so plugins can call back into `PluginBridge`. */
-	public static final NATIVE_INTERFACE = 'interface HaxeonPluginHost @target("portable-abi64") @library("haxeon_plugin_host") { '
+	public static final NATIVE_INTERFACE =
+		'interface HaxeonPluginHost @target("portable-abi64") @library("haxeon_plugin_host") { '
 		+ 'extern fn hostCall(token: utf8, method: utf8, payload: utf8) -> utf8 '
 		+ '@symbol("haxeon_plugin_host_call") @borrowed; }';
 

@@ -1,7 +1,7 @@
 package compiler.types.typing;
 
-import std.text.StringBuilder;
 import compiler.types.TypedAst.TypedLocal;
+import std.text.StringBuilder;
 
 /**
  * The names a generic body's one typing gave after its declaration (`GenericBody`), given after the function one of its

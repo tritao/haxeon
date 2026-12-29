@@ -1,6 +1,5 @@
 package compiler.backend.hl.incremental;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
@@ -9,6 +8,7 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.codec.IrBodyCodec;
+import std.text.StringBuilder;
 
 /** Serialized SSA body associated with a cached function name. */
 typedef HlCachedFunctionState = {

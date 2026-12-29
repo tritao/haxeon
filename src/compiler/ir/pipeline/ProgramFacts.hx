@@ -1,6 +1,5 @@
 package compiler.ir.pipeline;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolId;
@@ -13,6 +12,7 @@ import compiler.types.TypedAst.TypedEnum;
 import compiler.types.TypedAst.TypedErasedStorage;
 import compiler.types.TypedAst.TypedInterface;
 import compiler.types.TypedAst.TypedProgram;
+import std.text.StringBuilder;
 
 /** An array field held as an array of `Dynamic`: the class that declares it, its name and its declared element type. */
 typedef ErasedArray = {

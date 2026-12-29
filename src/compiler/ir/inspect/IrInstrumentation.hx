@@ -1,6 +1,5 @@
 package compiler.ir.inspect;
 
-import std.text.StringBuilder;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyCursor;
@@ -9,6 +8,7 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
+import std.text.StringBuilder;
 
 /**
  * The functions an instrumented build probes: glob patterns over qualified function names (`*` matches any run of

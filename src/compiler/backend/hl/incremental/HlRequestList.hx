@@ -1,8 +1,8 @@
 package compiler.backend.hl.incremental;
 
 import compiler.core.InternalError;
-import std.collections.ReadonlyArray;
 import std.bytes.Bytes;
+import std.collections.ReadonlyArray;
 
 /**
  * The distinct requests a function made while it was lowered, by number (`HlRequestKeys`), in the order it first made them, each

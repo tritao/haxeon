@@ -1,11 +1,11 @@
 package compiler.ir;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Provides;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.ir.Ir;
+import std.text.StringBuilder;
 
 /** Source binding identity, lexical range, and SSA value after mutable stores vanish. */
 typedef IrDebugBinding = {
