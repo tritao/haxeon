@@ -141,14 +141,19 @@ class ExpressionNativeDescriptorTyper {
 			'Value "${recordId.name}" has no source declaration for typeInfo', span));
 	}
 
-	/** Descriptors for every source struct and legacy C record in this typed program. */
+	/**
+	 * Descriptors for every source struct and legacy C record in this typed program, but not borrowed views: nothing can store
+	 * one, so no schema describes one, and `std.bytes.BytesView` is loaded with `std.bytes.Bytes` whether a program uses it or not.
+	 */
 	static function nativeTypeDescriptors(typer:ExpressionTyper):Array<NativeTypeDescriptorData> {
 		var session = typer.session;
 		// A generic struct has no native layout to describe: it has one for each instantiation.
 		var names = [
 			for (name in session.classDecls.withoutReads().keys())
 				if (isStructDeclaration(session.classDecls.get(name))
-				&& session.classDecls.get(name).typeParameters.length == 0) name
+				&& session.classDecls.get(name).typeParameters.length == 0
+				&& !hasMetadata(session.classDecls.get(name).metadata, compiler.types.analysis.BorrowedViews.METADATA))
+				name
 		];
 		names.sort(Reflect.compare);
 		var descriptors:Array<NativeTypeDescriptorData> = [];
