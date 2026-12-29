@@ -1192,6 +1192,12 @@ interface NativeKitWindow @target("portable") @library("nativekit") @depends("Na
 		out_pixel_bytes: ptr<u32>
 	) -> nk_result;
 	/**
+	 * Queries which clipboard formats are currently available without reading their
+	 * contents. UI thread only. Returns NK_ERROR_UNSUPPORTED where synchronous
+	 * clipboard inspection is not available (such as browsers).
+	 */
+	extern fn nk_clipboard_formats(out_formats: ptr<nk_clipboard_format_flags> @out) -> nk_result;
+	/**
 	 * Starts an asynchronous read of local clipboard files.
 	 */
 	extern fn nk_clipboard_read_files(out_request: ptr<nk_request_id> @out) -> nk_result;

@@ -1,0 +1,10 @@
+{
+  "interface": "HaxeonPluginHost",
+  "package": "haxeon.plugins.ffi",
+  "modules": {
+    "functions": "PluginHostApi",
+    "types": "PluginHostTypes",
+    "constants": "PluginHostConstants"
+  },
+  "typePrefix": "hph_"
+}

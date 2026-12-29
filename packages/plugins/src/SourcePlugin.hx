@@ -1,0 +1,379 @@
+package haxeon.plugins;
+
+import compiler.Compiler;
+import compiler.Compiler.CompileResult;
+import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.core.Diagnostic.CompileError;
+import compiler.core.Source.SourceFile;
+import compiler.syntax.Lexer;
+import compiler.syntax.Parser;
+import haxe.Exception;
+import project.Sdk;
+import std.Disposable;
+import std.code.LoadedModule;
+import std.code.Patch;
+import sys.FileSystem;
+import sys.io.File;
+
+/** One virtual source file supplied by the host to a compiled `SourcePlugin`. */
+typedef VirtualSource = {
+	/** Module-relative path such as `"host/Api.hx"`. */
+	final path:String;
+
+	/** Haxeon source text for the virtual module. */
+	final content:String;
+}
+
+/** One FFI `.hxi` interface supplied by the host to a compiled `SourcePlugin`. */
+typedef PluginFfiInterface = {
+	/** Virtual `.hxi` file name such as `"PluginHost.hxi"`. */
+	final name:String;
+
+	/** Canonical `.hxi` interface text. */
+	final content:String;
+}
+
+/** Configuration for compiling and running a live-reloading `.hx` source plugin. */
+typedef SourcePluginOptions = {
+	/** Entry module name (for example `"Main"` for `Main.hx`). */
+	final entry:String;
+
+	/** On-disk `.hx` source paths belonging to the plugin. */
+	final sources:Array<String>;
+
+	/** Optional virtual Haxeon modules injected by the host (for example a typed host SDK facade). */
+	final ?virtualSources:Array<VirtualSource>;
+
+	/** Optional `.hxi` FFI interfaces registered with the plugin compiler. */
+	final ?ffiInterfaces:Array<PluginFfiInterface>;
+
+	/** Optional explicit path to the Haxeon standard library directory; resolved automatically when omitted. */
+	final ?stdlibPath:String;
+
+	/** Whether incremental live function patching is enabled (defaults to `true`). */
+	final ?livePatching:Bool;
+}
+
+/** Outcome of `SourcePlugin.refresh()`. */
+enum RefreshOutcome {
+	/** No source content changed since the last build. */
+	Unchanged;
+
+	/** Compatible function bodies were hot-patched in place without reloading state. */
+	Patched(revision:Int);
+
+	/** Structural changes required reloading the module; `stateRestored` reports whether `restoreState` ran. */
+	Reloaded(revision:Int, stateRestored:Bool);
+}
+
+/**
+	Compiles one or more `.hx` source files in-process with the embedded Haxeon compiler, loads the resulting HashLink
+	module, and supports incremental live patching as well as full stateful reload (`stateVersion` / `saveState` /
+	`restoreState`) with rollback on failure.
+ **/
+class SourcePlugin implements Disposable {
+	/** The entry module name compiled for this plugin. */
+	public final entry:String;
+
+	/** On-disk `.hx` source file paths owned by this plugin. */
+	public final sources:Array<String>;
+
+	/** The current published compiler revision running in the loaded module. */
+	public private(set) var revision:Int = 0;
+
+	/** The last compile or reload error message, or `null` when healthy. */
+	public private(set) var lastError:Null<String>;
+
+	final compiler:Compiler;
+	final contents:Array<String> = [];
+	var module:Null<LoadedModule>;
+	var disposed:Bool = false;
+
+	/** Compiles and loads the plugin described by `options`. */
+	public function new(options:SourcePluginOptions) {
+		this.entry = options.entry;
+		this.sources = options.sources.copy();
+		var stdlib = options.stdlibPath ?? resolveStandardLibrary();
+		compiler = Compiler(stdlib);
+		compiler.livePatching = options.livePatching ?? true;
+		if (options.ffiInterfaces != null) {
+			for (iface in options.ffiInterfaces)
+				compiler.addFfiInterface(iface.name, iface.content);
+		}
+		compiler.enablePublicationTracking();
+		if (options.virtualSources != null) {
+			for (virtual in options.virtualSources)
+				compiler.update(virtual.path, virtual.content);
+		}
+		for (source in this.sources) {
+			var content = File.getContent(source);
+			contents.push(content);
+			compiler.update(modulePath(source), content);
+		}
+		var build = compileModule(), artifact = BackendArtifacts.hashLink(build.artifact);
+		switch LoadedModule.load(BackendArtifacts.hashLinkBytes(artifact).toBytes(), artifact.runtimeIdentity) {
+			case Ok(loaded):
+				module = loaded;
+			case Err(error):
+				throw Exception(error.describe());
+		}
+		revision = build.revision;
+		compiler.acknowledgePublication(build.revision);
+	}
+
+	/** Re-reads source files, recompiles if changed, and either live-patches or reloads the loaded module. */
+	public function refresh(?beforeSwap:() -> Void, ?afterSwap:() -> Void):Result<RefreshOutcome, String> {
+		if (disposed)
+			return Err("SourcePlugin has been disposed");
+		try {
+			if (!updateSources()) {
+				lastError = null;
+				return Ok(Unchanged);
+			}
+			var build = compileModule();
+			return publish(build, beforeSwap, afterSwap);
+		} catch (error:Exception) {
+			var message = error.message;
+			lastError = message;
+			return Err(message);
+		}
+	}
+
+	/** Returns the stable function ID of exported function `name`, or `null` when not exported. */
+	public function findFunctionId(name:String):Null<Int> {
+		var loaded = requireModule();
+		var direct = loaded.functionId(name);
+		if (direct != null)
+			return direct;
+		return loaded.functionId(entry + "." + name);
+	}
+
+	/** Returns the stable function ID of exported function `name`, throwing if missing. */
+	public function functionId(name:String):Int
+		return requiredId(requireModule(), name);
+
+	/** Calls exported `() -> Void` function `name`. */
+	public function callVoid(name:String):Void
+		requireModule().callVoid(functionId(name));
+
+	/** Calls exported `() -> Int` function `name`. */
+	public function callInt(name:String):Int
+		return requireModule().callInt(functionId(name));
+
+	/** Calls exported `() -> String` function `name`. */
+	public function callString(name:String):Null<String>
+		return requireModule().callString(functionId(name));
+
+	/** Calls exported `(String) -> Void` function `name` with `value`. */
+	public function callStringArg(name:String, value:String):Void
+		requireModule().callStringArg(functionId(name), value);
+
+	/** Disposes the loaded HashLink module. */
+	public function dispose():Void {
+		if (disposed)
+			return;
+		disposed = true;
+		var loaded = module;
+		module = null;
+		loaded?.dispose();
+	}
+
+	/** Resolves the Haxeon standard library directory from `Sdk.current()`, `HAXEON_ROOT`, or nearby checkouts. */
+	public static function resolveStandardLibrary():String {
+		var sdk = Sdk.current();
+		if (sdk != null)
+			return Sdk.stdlib(sdk);
+		var root = Sys.getEnv("HAXEON_ROOT");
+		if (root != null && !root.isEmpty()) {
+			var stdlib = haxe.io.Path.join([root, "stdlib"]);
+			if (FileSystem.exists(stdlib) && FileSystem.isDirectory(stdlib))
+				return stdlib;
+		}
+		var cwdStdlib = haxe.io.Path.join([Sys.getCwd(), "stdlib"]);
+		if (FileSystem.exists(cwdStdlib) && FileSystem.isDirectory(cwdStdlib))
+			return cwdStdlib;
+		throw Exception("Unable to locate Haxeon standard library (set HAXEON_SDK or HAXEON_ROOT)");
+	}
+
+	function updateSources():Bool {
+		var changed = false;
+		for (index in 0...sources.length) {
+			var content = File.getContent(sources[index]);
+			if (content != contents[index]) {
+				contents[index] = content;
+				compiler.update(modulePath(sources[index]), content);
+				changed = true;
+			}
+		}
+		return changed;
+	}
+
+	function compileModule():CompileResult {
+		try {
+			compiler.setExportedFunctions(exportedFunctions());
+			return compiler.compile(entry);
+		} catch (error:CompileError) {
+			var diagnostic = error.diagnostic;
+			throw Exception('${diagnostic.span.file.path}:${diagnostic.span.start}: ${diagnostic.code}: ${diagnostic.message}');
+		}
+	}
+
+	function publish(build:CompileResult, ?beforeSwap:() -> Void,
+			?afterSwap:() -> Void):Result<RefreshOutcome, String> {
+		var settled = build.unchanged;
+		function acknowledge():Void {
+			if (settled)
+				return;
+			settled = true;
+			compiler.acknowledgePublication(build.revision);
+		}
+		function reject():Void {
+			if (settled)
+				return;
+			settled = true;
+			compiler.rejectPublication(build.revision);
+		}
+		try {
+			var artifact = BackendArtifacts.hashLink(build.artifact), patchBytes = artifact.patchBytes;
+			if (patchBytes != null && !build.requiresReload) {
+				var current = requireModule();
+				if (build.revision > revision && patchBytes.length > 0 && build.changedFunctions.length > 0) {
+					switch current.apply(Patch(revision, build.revision, patchBytes, build.changedFunctions)) {
+						case Ok(_):
+							revision = build.revision;
+							acknowledge();
+							lastError = null;
+							return Ok(Patched(revision));
+						case Err(_):
+							return reload(build, acknowledge, reject, beforeSwap, afterSwap);
+					}
+				}
+				return reload(build, acknowledge, reject, beforeSwap, afterSwap);
+			}
+			if (build.requiresReload)
+				return reload(build, acknowledge, reject, beforeSwap, afterSwap);
+			reject();
+			lastError = null;
+			return Ok(Unchanged);
+		} catch (error:Exception) {
+			reject();
+			var message = error.message;
+			lastError = message;
+			return Err(message);
+		}
+	}
+
+	function reload(build:CompileResult, acknowledge:() -> Void, reject:() -> Void,
+			?beforeSwap:() -> Void, ?afterSwap:() -> Void):Result<RefreshOutcome, String> {
+		var artifact = BackendArtifacts.hashLink(build.artifact),
+			previous = requireModule(),
+			previousRevision = revision;
+		var stateVersionId = findInModule(previous, "stateVersion"),
+			saveStateId = findInModule(previous, "saveState"),
+			hasState = stateVersionId != null && saveStateId != null;
+		var previousStateVersion = stateVersionId != null && saveStateId != null ? previous.callInt(stateVersionId) : -1;
+		var savedState = stateVersionId != null && saveStateId != null ? (previous.callString(saveStateId) ?? "") : "";
+		var replacement:LoadedModule;
+		switch LoadedModule.load(BackendArtifacts.hashLinkBytes(artifact).toBytes(), artifact.runtimeIdentity) {
+			case Ok(loaded):
+				replacement = loaded;
+			case Err(error):
+				reject();
+				var message = error.describe();
+				lastError = message;
+				return Err(message);
+		}
+		var stateRestored = false;
+		var swapped = false;
+		try {
+			var nextStateVersionId = findInModule(replacement, "stateVersion"),
+				restoreStateId = findInModule(replacement, "restoreState");
+			var nextStateVersion = nextStateVersionId != null ? replacement.callInt(nextStateVersionId) : -2;
+			if (beforeSwap != null)
+				beforeSwap();
+			swapped = true;
+			module = replacement;
+			revision = build.revision;
+			if (hasState && restoreStateId != null && previousStateVersion == nextStateVersion) {
+				replacement.callStringArg(restoreStateId, savedState);
+				stateRestored = true;
+			}
+			if (afterSwap != null)
+				afterSwap();
+		} catch (error:Exception) {
+			if (swapped) {
+				module = previous;
+				revision = previousRevision;
+				try replacement.dispose() catch (_:Exception) {
+					// Best-effort cleanup of failed replacement module during rollback.
+				}
+				if (afterSwap != null) {
+					try afterSwap() catch (_:Exception) {
+						// Best-effort post-rollback notification.
+					}
+				}
+			} else {
+				try replacement.dispose() catch (_:Exception) {
+					// Best-effort cleanup of unused replacement module.
+				}
+			}
+			reject();
+			var message = error.message;
+			lastError = message;
+			return Err(message);
+		}
+		acknowledge();
+		try previous.dispose() catch (_:Exception) {
+			// Best-effort disposal of retired module after successful swap.
+		}
+		lastError = null;
+		return Ok(Reloaded(revision, stateRestored));
+	}
+
+	function exportedFunctions():Array<String> {
+		var names:Array<String> = [];
+		for (index in 0...sources.length) {
+			var path = modulePath(sources[index]);
+			if (path != entry + ".hx")
+				continue;
+			var program = Parser(Lexer(SourceFile(path, contents[index])).tokenize()).parseProgram();
+			for (fn in program.functions)
+				names.push(entry + "." + fn.name);
+			for (declaration in program.classes) {
+				if (declaration.name == entry) {
+					for (method in declaration.methods) {
+						if (method.isStatic)
+							names.push(entry + "." + method.name);
+					}
+				}
+			}
+		}
+		return names;
+	}
+
+	function findInModule(loaded:LoadedModule, name:String):Null<Int> {
+		var direct = loaded.functionId(name);
+		if (direct != null)
+			return direct;
+		return loaded.functionId(entry + "." + name);
+	}
+
+	function requiredId(loaded:LoadedModule, name:String):Int {
+		var resolved = findInModule(loaded, name);
+		if (resolved != null)
+			return resolved;
+		throw Exception('Plugin "$entry" is missing exported function "$name"');
+	}
+
+	function requireModule():LoadedModule {
+		var loaded = module;
+		if (loaded == null)
+			throw Exception('Plugin "$entry" has no loaded module');
+		return loaded;
+	}
+
+	static function modulePath(path:String):String {
+		var afterSlash = path.splitOnceLast("/")?.after ?? path;
+		return afterSlash.splitOnceLast("\\")?.after ?? afterSlash;
+	}
+}

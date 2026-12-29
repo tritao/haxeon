@@ -1,0 +1,11 @@
+version = 1
+compat = ["haxe"]
+sourceRoots = ["src"]
+target = "host"
+outputDir = "build"
+
+[package]
+name = "plugins-tests"
+
+[dependencies]
+haxeon-plugins = { path = ".." }

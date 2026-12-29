@@ -15,6 +15,7 @@ import haxeon.platform.window.Window;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.Handle;
 import nativekit.ffi.NativeKitWindow;
+import nativekit.ffi.NativeKitWindowTypes.ClipboardFormatFlags;
 import std.bytes.Bytes;
 
 /**
@@ -59,6 +60,13 @@ class DesktopRequests {
 				case Answered(ClipboardImage(_, image)): Requests.settled(image);
 				case _: Requests.wrongEvent("clipboard image read");
 			});
+	}
+
+	/** Queries which clipboard formats are currently available without reading their contents. */
+	public static function clipboardFormats():Result<ClipboardFormatFlags, NativeKitError> {
+		var result = NativeKitWindow.nk_clipboard_formats();
+		return NativeKitStatus.made(result.status, "clipboard.formats", NativeKit.nk_last_error(),
+			() -> result.out_formats);
 	}
 
 	/** Copies tightly packed RGBA8 pixels into the system clipboard. */
