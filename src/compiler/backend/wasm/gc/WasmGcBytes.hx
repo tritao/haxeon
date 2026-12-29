@@ -66,12 +66,12 @@ class WasmGcBytes {
 					"Invalid Wasm GC Bytes.get signature");
 				// -1 outside the bytes, which no byte is: std.bytes.BytesBounds.get throws on it.
 				insideBytes(argumentLocals[0], argumentLocals[1], 1,
-					managedByteGet(argumentLocals[0], argumentLocals[1], outputLocal), I32Const(-1), outputLocal);
+					uncheckedByteGet(argumentLocals[0], argumentLocals[1], outputLocal), I32Const(-1), outputLocal);
 			case "__bytes_try_set":
 				WasmRuntimeSupport.expectSignature(output, arguments, argumentLocals, Bool, [ManagedBytes, I32, I32],
 					"Invalid Wasm GC Bytes.set signature");
 				insideBytes(argumentLocals[0], argumentLocals[1], 1,
-					managedByteSet(argumentLocals[0], argumentLocals[1], argumentLocals[2]).concat([
+					uncheckedByteSet(argumentLocals[0], argumentLocals[1], argumentLocals[2]).concat([
 						I32Const(1),
 						LocalSet(outputLocal)
 					]), I32Const(0), outputLocal);
@@ -383,12 +383,20 @@ class WasmGcBytes {
 
 	function managedByteGet(bytesLocal:Int, indexLocal:Int, destination:Int):Array<WasmInstruction>
 		return checkedByteIndex(plan.managedBytesTypeIndex, bytesLocal, indexLocal, 1)
-			.concat(managedByteSlice(bytesLocal, indexLocal))
+			.concat(uncheckedByteGet(bytesLocal, indexLocal, destination));
+
+	/** `managedByteGet` for an index already tested to be inside the bytes. */
+	function uncheckedByteGet(bytesLocal:Int, indexLocal:Int, destination:Int):Array<WasmInstruction>
+		return managedByteSlice(bytesLocal, indexLocal)
 			.concat([ArrayGetUnsigned(plan.byteArrayTypeIndex), LocalSet(destination)]);
 
 	function managedByteSet(bytesLocal:Int, indexLocal:Int, valueLocal:Int):Array<WasmInstruction>
 		return checkedByteIndex(plan.managedBytesTypeIndex, bytesLocal, indexLocal, 1)
-			.concat(managedByteSlice(bytesLocal, indexLocal))
+			.concat(uncheckedByteSet(bytesLocal, indexLocal, valueLocal));
+
+	/** `managedByteSet` for an index already tested to be inside the bytes. */
+	function uncheckedByteSet(bytesLocal:Int, indexLocal:Int, valueLocal:Int):Array<WasmInstruction>
+		return managedByteSlice(bytesLocal, indexLocal)
 			.concat([LocalGet(valueLocal), ArraySet(plan.byteArrayTypeIndex)]);
 
 	function managedByteGetI32(bytesLocal:Int, indexLocal:Int, destination:Int):Array<WasmInstruction> {

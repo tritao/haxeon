@@ -13,8 +13,8 @@ source "$root_dir/scripts/lib/haxeon-compiler.sh"
 haxeon_compile_options=(--compat=haxe --build-mode=release)
 haxeon_export_library_path
 
-# Each prints what it checks (the first) or exits as tests/programs/expected-exits.tsv says.
-printed=wasm-release-parity
+# Each prints what it checks (the `printed` ones) or exits as tests/programs/expected-exits.tsv says.
+printed=(wasm-release-parity wasm-gc-header-elision)
 programs=(
 	counted-array-loops
 	proven-view-checks
@@ -29,9 +29,9 @@ programs=(
 	interface-value-dispatch-table
 	map-key-value-iterator
 )
-for name in "$printed" "${programs[@]}"; do
+for name in "${printed[@]}" "${programs[@]}"; do
 	source_root=tests/programs
-	if [[ $name == "$printed" ]]; then source_root=tests/fixtures/wasm-release-parity; fi
+	if [[ " ${printed[*]} " == *" $name "* ]]; then source_root=tests/fixtures/wasm-release-parity; fi
 	for target in hl wasm32 wasm-gc; do
 		extension=wasm
 		if [[ $target == hl ]]; then extension=hl; fi
@@ -42,17 +42,18 @@ for name in "$printed" "${programs[@]}"; do
 done
 haxeon_compile_wait
 
-for name in "$printed" "${programs[@]}"; do
+for name in "${printed[@]}" "${programs[@]}"; do
 	status=0
 	"$haxeon_hl" "$output_dir/hl-$name.hl" > "$output_dir/$name.stdout" || status=$?
 	echo "$status" > "$output_dir/$name.status"
 done
 
-node - "$root_dir" "$output_dir" "$printed" "${programs[@]}" <<'JS'
+node - "$root_dir" "$output_dir" "${printed[*]}" "${programs[@]}" <<'JS'
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
-const [root, outputDir, printed, ...programs] = process.argv.slice(2);
+const [root, outputDir, printedNames, ...programs] = process.argv.slice(2);
+const printed = printedNames.split(" ");
 const context = vm.createContext({WebAssembly, TextDecoder, TextEncoder, Uint8Array, Date, performance, console});
 vm.runInContext(fs.readFileSync(path.join(root, "stdlib/runtime/wasm/haxeon-host.js"), "utf8")
   + "\nglobalThis.adapter = HaxeonWasmHost;", context);
@@ -63,11 +64,11 @@ const lines = text => text.split("\n").filter(line => line !== "");
 
 (async () => {
   const failures = [];
-  for (const name of [printed, ...programs]) {
-    const expected = name === printed ? 42 : Number(manifest.get(name));
+  for (const name of [...printed, ...programs]) {
+    const expected = printed.includes(name) ? 42 : Number(manifest.get(name));
     const hlStatus = Number(read(`${name}.status`)), hlLines = lines(read(`${name}.stdout`));
     if (hlStatus !== expected) failures.push(`${name} on HL: exit ${hlStatus}, expected ${expected}`);
-    if (name === printed && hlLines.length === 0) failures.push(`${name} printed nothing on HL`);
+    if (printed.includes(name) && hlLines.length === 0) failures.push(`${name} printed nothing on HL`);
     for (const target of ["wasm32", "wasm-gc"]) {
       const output = [];
       let status;
@@ -92,7 +93,7 @@ const lines = text => text.split("\n").filter(line => line !== "");
     }
   }
   if (failures.length !== 0) throw new Error(`Wasm release parity failures:\n  ${failures.join("\n  ")}`);
-  console.log(`PASS: ${programs.length + 1} release builds on Wasm32 and Wasm GC exit and print as on HL`);
+  console.log(`PASS: ${programs.length + printed.length} release builds on Wasm32 and Wasm GC exit and print as on HL`);
 })().catch(error => {
   console.error(error.stack ?? error);
   process.exitCode = 1;

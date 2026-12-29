@@ -340,7 +340,9 @@ class WasmGcModuleBuilder {
 				lowerEqualityThunk))
 				enumDynamicEqualDefined.set(enumEqualBody.name, true);
 
-		var unitCache = unitStore == null ? null : new WasmUnitCache(unitStore,
+		// A release module is lowered whole, without cached bodies, so `WasmGcHeaderElision` can rewrite every function.
+		var release = options.developmentMetadata == false;
+		var unitCache = unitStore == null || release ? null : new WasmUnitCache(unitStore,
 			WasmUnitCache.GC_FORMAT, options, program, module, gcContext.functions,
 			gcContext.globals, [], gcContext.methods, tableSlots, staticData.addresses, closureTypes, [
 				exceptionTag == null ? -1 : exceptionTag,
@@ -389,6 +391,9 @@ class WasmGcModuleBuilder {
 		module.start = startInit == null ? init : addGcStartFunction(module, startInit, init);
 		WasmModulePipeline.addStandardExports(module, functions, preferredEntry, exportedFunctions, exportAdapters,
 			" GC");
+		// The whole module is lowered here and nothing patches it: class structs may drop what nobody reads.
+		if (release)
+			WasmGcHeaderElision.run(module, program, plan);
 		return WasmModulePipeline.finalizeAndEncode(module, options, deferredCompaction, unitCache,
 			plan.runtimeTypeIds, "wasm-gc", options.wasmGcAllocationCount == true ? instrumentGcAllocations : null);
 	}
