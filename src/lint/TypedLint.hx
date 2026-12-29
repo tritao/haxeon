@@ -202,6 +202,9 @@ class TypedLint {
 	/** The absolute paths of the files being linted. */
 	final linted:Map<String, Bool> = [];
 
+	/** Whether each file a finding was in turns this run's rule off (`turnedOff`), by its absolute path. */
+	final off:Map<String, Bool> = [];
+
 	/** For `function-lambda`: whether every typing of each lambda ending in an expression agrees with its arrow, by file and offset. */
 	final voidLambdas:Map<String, Map<Int, Bool>> = [];
 
@@ -737,6 +740,8 @@ class TypedLint {
 				continue;
 			}
 			var source = File.getContent(absolute), proven = lint.voidLambdas.get(absolute) ?? [];
+			if (LintSuppressions.rulesOff(source).exists("function-lambda"))
+				continue;
 			var edits = new SourceEdits(new compiler.core.Source.SourceFile(absolute, source)), converted = 0;
 			for (lambda in FunctionLambdas.find(absolute, source))
 				if (lambda.proven || proven.get(lambda.start) == true) {
@@ -1936,12 +1941,28 @@ class TypedLint {
 					+ 'import ${use.member} or write it in full'
 			}];
 
+	/**
+	 * Whether the file at `path` turns this run's rule off with `// @lint:off` (`LintSuppressions`), read of the disk, whose text
+	 * `#if` has not blanked as it may have `file`'s.
+	 */
+	function turnedOff(path:String, file:SourceFile):Bool {
+		var known = off.get(path);
+		if (known == null) {
+			var source = try File.getContent(path) catch (_:haxe.Exception) file.text;
+			known = LintSuppressions.rulesOff(source).exists(rule);
+			off.set(path, known);
+		}
+		return known;
+	}
+
 	function collect(findings:Array<TypedFinding>):Void
 		for (finding in findings) {
-			var path = diskPathOf(finding.span.file),
-				key = finding.dedupKey != null
-					? '$path:${finding.span.file.lineColumnAt(finding.span.start).line}:${finding.dedupKey}'
-					: '$path:${finding.span.start}:${finding.message}';
+			var path = diskPathOf(finding.span.file);
+			if (turnedOff(path, finding.span.file))
+				continue;
+			var key = finding.dedupKey != null
+				? '$path:${finding.span.file.lineColumnAt(finding.span.start).line}:${finding.dedupKey}'
+				: '$path:${finding.span.start}:${finding.message}';
 			if (seen.exists(key))
 				continue;
 			seen.set(key, true);
@@ -1995,6 +2016,9 @@ class TypedLint {
 			|| message.indexOf("of type std.Result") >= 0;
 
 	function recordMissingImport(path:String, diagnostic:compiler.core.Diagnostic):Void {
+		// Not even `--fix` adds an import to a file that turns the rule off.
+		if (turnedOff(path, diagnostic.span.file))
+			return;
 		var list = missingImports.get(path);
 		if (list == null)
 			missingImports.set(path, list = []);

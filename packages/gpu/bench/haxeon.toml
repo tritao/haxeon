@@ -1,0 +1,7 @@
+# The FFI overhead benchmark, built and run by `tools/benchmark.sh`; this manifest is for checking and linting it.
+name = "gpu-bench"
+entry = "Benchmark"
+sourceRoots = ["."]
+
+[ffi]
+interfaces = ["nativekit-gpu-benchmark.hxi"]

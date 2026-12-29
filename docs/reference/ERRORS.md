@@ -463,7 +463,8 @@ Code checked by `Strict` null safety throws a value that is not statically an `E
 anonymous record, `Dynamic`). A catch of `Exception` wraps such a value in a `ValueException`, so it loses its own stack and
 the catch sees a wrapper. Throw an `Exception` subclass instead, or return a `Result` for a failure the caller is expected
 to handle. Code that is not `Strict` keeps to Haxe, where throwing any value is usual, and does not warn; `haxeon lint
---only throw-non-exception` lists every such throw whatever the mode.
+--only throw-non-exception` lists every such throw whatever the mode. An editor with that rule on shows the rule's
+finding in place of this warning, unless the warning settings make `W1010` an error.
 
 ## W1011: Catching Dynamic
 

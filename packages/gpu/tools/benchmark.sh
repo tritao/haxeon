@@ -24,6 +24,12 @@ cmake --build "$build_dir" --target nativekit_gpu_benchmark
     --output="$build_dir/nativekit-gpu-benchmark.hxi" \
     "$gpu_dir/bench/benchmark_import.h"
 
+# `haxeon check` and `haxeon lint` read the copy kept beside the benchmark (bench/haxeon.toml).
+if ! cmp -s "$gpu_dir/bench/nativekit-gpu-benchmark.hxi" "$build_dir/nativekit-gpu-benchmark.hxi"; then
+    echo "benchmark: bench/nativekit-gpu-benchmark.hxi is stale; copy $build_dir/nativekit-gpu-benchmark.hxi over it" >&2
+    exit 1
+fi
+
 "$haxeon_dir/scripts/build-native.sh" >/dev/null
 hashlink_dir=$("$haxeon_dir/scripts/hashlink-path.sh")
 compiler=${HAXEON_COMPILER_HL:-$("$haxeon_dir/scripts/haxeon" dev tool-path compiler.driver.CompilerMain)}

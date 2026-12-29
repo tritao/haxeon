@@ -136,7 +136,8 @@ enable = ["shared-mutable-static"]
 disable = ["integer-text"]
 ```
 
-A file turns a syntax rule (or group) off for itself with a line `// @lint:off RULE`, which may say why after a
+A file turns a rule (or group) off for itself with a line `// @lint:off RULE`, whether the rule reads syntax or
+types, in `haxeon lint` (`--fix` included) and in an editor. The line may say why after a
 colon: a test whose subject is the `function` form keeps it that way.
 
 These five `default` rules read syntax only and run when no `[lint]` section overrides them.

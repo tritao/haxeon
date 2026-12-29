@@ -725,10 +725,7 @@ class LspDocumentSync {
 			var hadPublished = published != null && published.length > 0;
 			if (open == null && !hadPublished && (diagnostics.length == 0 || !protocol.project.hasDiskSource(diskPath)))
 				continue;
-			var items:Array<Dynamic> = [for (diagnostic in diagnostics) diagnosticJson(diagnostic)];
-			if (open != null)
-				for (finding in lintFindings)
-					items.push(LspLint.diagnosticJson(open.snapshot, finding));
+			var items = diagnosticItems(diagnostics, open != null ? open.snapshot : null, lintFindings);
 			var params:Dynamic = {
 				uri: uri,
 				diagnostics: items
@@ -851,14 +848,10 @@ class LspDocumentSync {
 		pullDiagnosticMutex.release();
 		if (previous == resultId)
 			return {kind: "unchanged", resultId: resultId};
-		var items:Array<Dynamic> = [for (diagnostic in diagnostics) diagnosticJson(diagnostic)];
-		if (lintSource != null && lintFindings != null)
-			for (finding in lintFindings)
-				items.push(LspLint.diagnosticJson(lintSource, finding));
 		return {
 			kind: "full",
 			resultId: resultId,
-			items: items
+			items: diagnosticItems(diagnostics, lintSource, lintFindings)
 		};
 	}
 
@@ -872,6 +865,35 @@ class LspDocumentSync {
 		pullDiagnosticMutex.acquire();
 		pullDiagnosticSnapshots.clear();
 		pullDiagnosticMutex.release();
+	}
+
+	/**
+	 * The LSP diagnostics of a document: the compiler's `diagnostics`, then what lint finds in `lintSource`. The compiler's
+	 * `W1010` and lint's `throw-non-exception` say the same of one `throw`, which is shown once: as the finding, which `haxeon
+	 * lint` prints too, unless the warning settings raise `W1010` to an error, which fails a build and so stays in its place.
+	 */
+	static function diagnosticItems(diagnostics:Array<Diagnostic>, lintSource:Null<SourceFile>,
+			lintFindings:Null<Array<LspLint.LintFinding>>):Array<Dynamic> {
+		var found:Array<Dynamic> = lintSource == null || lintFindings == null ? [] : [
+			for (finding in lintFindings)
+				LspLint.diagnosticJson(lintSource, finding)
+		];
+		var items:Array<Dynamic> = [];
+		for (diagnostic in diagnostics) {
+			var json = diagnosticJson(diagnostic);
+			if (diagnostic.code == compiler.core.DiagnosticCode.THROW_NON_EXCEPTION) {
+				var same = Lambda.find(found, finding -> finding.code == "throw-non-exception"
+					&& finding.range.start.line == json.range.start.line
+					&& finding.range.start.character == json.range.start.character);
+				if (same != null) {
+					if (diagnostic.severity.match(Warning))
+						continue;
+					found.remove(same);
+				}
+			}
+			items.push(json);
+		}
+		return items.concat(found);
 	}
 
 	static function diagnosticJson(diagnostic:Diagnostic):Dynamic {

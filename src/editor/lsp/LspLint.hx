@@ -20,6 +20,7 @@ import lint.LintRegistry;
 import lint.LintRule;
 import lint.LintRule.LintContext;
 import lint.LintRule.LintFinding as RuleFinding;
+import lint.LintSuppressions;
 import lint.ModuleLint;
 import lint.ModuleLint.ModuleFinding;
 import project.PackageManifest;
@@ -240,7 +241,7 @@ class LspLint {
 			if (known.uri == document.uri && known.snapshot == document.snapshot)
 				return known;
 		var active = activeRulesFor(document.path);
-		for (rule in LintCommand.rulesOff(document.source).keys())
+		for (rule in LintSuppressions.rulesOff(document.source).keys())
 			active.remove(rule);
 		for (rule in COMMAND_ONLY_RULES)
 			active.remove(rule);

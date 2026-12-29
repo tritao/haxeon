@@ -205,6 +205,7 @@ class LintCompilerServerMain {
 			''
 		]);
 		agree("the session after an edit that moves bodies", statePath, check, files);
+		turnedOff(statePath, check, files);
 
 		// A lint whose program does not type fails and reports what typed; the check after it finds the error, and the session
 		// after the fix is whole again.
@@ -283,6 +284,23 @@ class LintCompilerServerMain {
 		agree("a new session a check prepared", checkedPath, check, files);
 		expectAnswer("shutdown of the checked server", request(checkedPath, Shutdown), 0);
 		Sys.println("PASS: a compile server lints a project's files in its check's session, as the one-shot lint does");
+	}
+
+	/** A file's `// @lint:off` silences a typed rule in the session as in the one-shot lint, and no other rule. */
+	static function turnedOff(statePath:String, check:Array<String>, files:Array<LintedFile>):Void {
+		var sources = [for (file in files) File.getContent(file.absolute)];
+		for (rule in RULES) {
+			for (index in 0...files.length)
+				File.saveContent(files[index].absolute, '// @lint:off $rule: a test\n' + sources[index]);
+			var alone = TypedLint.find(rule, [for (file in files) file.absolute], "/");
+			expect(alone.lines.length == 0 && !alone.failed, '@lint:off $rule, one-shot: ${alone.lines}');
+			var served = lintThrough(statePath, check, rule, files);
+			expect(served.lines.length == 0, '@lint:off $rule, served: ${served.lines}');
+			expectStatus('@lint:off $rule, served', served.status, 0);
+		}
+		for (index in 0...files.length)
+			File.saveContent(files[index].absolute, sources[index]);
+		agree("the session once no file turns a rule off", statePath, check, files);
 	}
 
 	/** The declarations `Handles` takes handles from, each with the metadata given. */

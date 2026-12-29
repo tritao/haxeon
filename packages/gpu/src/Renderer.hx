@@ -25,7 +25,7 @@ class Renderer implements Disposable {
 	var passActive:Bool = false;
 
 	private function new(final surface:Null<Surface>, var value:nkgpu_renderer) {
-		registration = surface == null ? null : surface.registerDependent(dispose);
+		registration = surface?.registerDependent(dispose);
 	}
 
 	/**

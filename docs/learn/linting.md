@@ -104,6 +104,12 @@ enables them: `discarded-result`, `integer-text`, `mutex-defer-release`, `no-typ
 that gives the document its errors, and leaves out a rule that `[lint.excludeFilesByRule]` excludes the file from or that a
 `// @lint:off RULE` comment turns off. The other typed rules run from the command line only.
 
+With `throw-non-exception` on, an editor shows one diagnostic for each such `throw`: the lint finding, in place of the
+compiler's warning [`W1010`](../reference/ERRORS.md#w1010-throwing-a-value-that-is-not-an-exception). If the
+[warning settings](../reference/MANIFEST.md#warnings) raise `W1010` to an error, the error is shown instead. Where the rule
+is off, by the manifest or by `// @lint:off`, the warning remains; it is turned off by the warning settings or
+`@:noWarning`.
+
 Select or exclude rules and groups on the command line:
 
 ```sh
@@ -125,7 +131,8 @@ preset = "all"
 disable = ["unreachable"]
 ```
 
-A single file can suppress a syntax rule (or group) with a comment `// @lint:off RULE`. The example below follows
+A single file can suppress a rule (or group), typed or not, with a comment `// @lint:off RULE`, in `haxeon lint` and
+in an editor alike. The example below follows
 modern Haxeon conventions (constructor parameters, no `new`, postfix `?`, `final` locals, and arrow lambdas) and
 passes `haxeon lint` with the `[lint]` configuration above:
 

@@ -49,6 +49,7 @@ class LspLintMain {
 		typedFindings();
 		typedFindingsMoved();
 		typedRulesTurnedOff();
+		throwShownOnce();
 		Sys.println("PASS: LspLintMain");
 	}
 
@@ -1133,6 +1134,43 @@ class LspLintMain {
 		same(shown(off, "", ""),
 			without(off, ["integer-text", "undisposed-field"]).filter(line -> !StringTools.startsWith(line, "@lint")),
 			"rules the file turns off");
+	}
+
+	/**
+	 * The compiler's `W1010` and the `throw-non-exception` finding are one diagnostic of a `throw`: the finding, unless the
+	 * warning is raised to an error. With the rule off, by the manifest or by the file, the warning is left.
+	 */
+	static function throwShownOnce():Void {
+		function shown(source:Array<String>, manifest:String):Array<String> {
+			var text = source.join("\n"), project = typedProject(text, manifest), found:Array<String> = [];
+			try {
+				var protocol = makeProtocol(project.root),
+					pushed = findPublishedDiagnostics(openDocument(protocol, project.uri, text), project.uri),
+					pulled = pullDiagnostics(protocol, 7100, project.uri);
+				for (diagnostics in [pushed, pulled])
+					found.push([
+						for (diagnostic in diagnostics)
+							if (diagnostic.code == "W1010" || diagnostic.code == "throw-non-exception")
+							'${diagnostic.source}:${diagnostic.code}:${diagnostic.severity}'
+					].join(" "));
+			} catch (e:haxe.Exception) {
+				_ = FileTree.removeAll(project.root);
+				throw e;
+			}
+			_ = FileTree.removeAll(project.root);
+			assertEqual(found[1], found[0], "pulled and published diagnostics of a throw");
+			return found;
+		}
+		var lint = "haxeon-lint:throw-non-exception:2", warning = "haxeon:W1010:2";
+		assertEqual(shown(TYPED_SOURCE, "")[0], lint, "the finding stands in for W1010");
+		assertEqual(shown(TYPED_SOURCE, '\n[lint]\ndisable = ["throw-non-exception"]\n')[0], warning,
+			"W1010 without the rule");
+		assertEqual(shown(["// @lint:off throw-non-exception"].concat(TYPED_SOURCE), "")[0], warning,
+			"W1010 in a file that turns the rule off");
+		assertEqual(shown(TYPED_SOURCE, '\n[warnings]\nthrow-non-exception = "off"\n')[0], lint,
+			"the rule with W1010 off");
+		assertEqual(shown(TYPED_SOURCE, '\n[warnings]\nthrow-non-exception = "error"\n')[0], "haxeon:W1010:1",
+			"W1010 raised to an error stands in for the finding");
 	}
 
 	static function requestCodeActions(protocol:LspProtocol, id:Int, uri:String, range:Dynamic):Array<Dynamic> {
