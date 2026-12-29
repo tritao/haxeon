@@ -1597,12 +1597,17 @@ private class PurityWalker {
 		return switch name {
 			case "charAt" | "charCodeAt" | "substring" | "substr" | "indexOf" | "lastIndexOf" | "toLowerCase"
 				| "toUpperCase" | "split": true;
+			// The standard library's own String methods, which read the text and no more.
+			case "byteLength" | "codePointCount" | "codePointAt" | "isEmpty" | "contains" | "startsWith" | "endsWith" | "find"
+				| "findLast" | "slice" | "removePrefix" | "removeSuffix" | "trim" | "trimStart" | "trimEnd" | "replace"
+				| "padStart" | "padEnd": true;
 			default: false;
 		};
 
 	static function stringResult(name:String):Bool
 		return switch name {
-			case "charAt" | "substring" | "substr" | "toLowerCase" | "toUpperCase": true;
+			case "charAt" | "substring" | "substr" | "toLowerCase" | "toUpperCase" | "slice" | "removePrefix" | "removeSuffix"
+				| "trim" | "trimStart" | "trimEnd" | "replace" | "padStart" | "padEnd": true;
 			default: false;
 		};
 

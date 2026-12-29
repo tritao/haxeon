@@ -13,7 +13,7 @@ internal extern function byteSlice(text:String, start:Int, end:Int):String;
 internal extern function utf8Length(text:String):Int;
 
 /** The storage offset where `text` ends. */
-internal inline function end(text:String):Int
+@:noGc internal inline function end(text:String):Int
 	return utf8Length(text);
 
 /** The code point that starts at `offset`, which is before the end of `text`. */
@@ -28,7 +28,7 @@ internal function codePointAt(text:String, offset:Int):Int {
 }
 
 /** The offset after the code point that starts at `offset`. */
-internal function next(text:String, offset:Int):Int {
+@:noGc internal function next(text:String, offset:Int):Int {
 	var width = sequenceWidth(byteAt(text, offset));
 	return offset + width > end(text) ? offset + 1 : offset + width;
 }
@@ -95,7 +95,7 @@ internal function findLast(text:String, needle:String, before:Int):Int {
 @:noGc internal inline function byteLength(text:String):Int
 	return utf8Length(text);
 
-internal function matchesAt(text:String, needle:String, at:Int, length:Int):Bool {
+@:noGc internal function matchesAt(text:String, needle:String, at:Int, length:Int):Bool {
 	for (index in 0...length)
 		if (byteAt(text, at + index) != byteAt(needle, index))
 			return false;
@@ -103,7 +103,7 @@ internal function matchesAt(text:String, needle:String, at:Int, length:Int):Bool
 }
 
 /** How many bytes the sequence that `lead` starts takes; 1 for a byte that starts none. */
-internal function sequenceWidth(lead:Int):Int
+@:noGc internal function sequenceWidth(lead:Int):Int
 	return lead < 0xC0 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : lead < 0xF8 ? 4 : 1;
 
 internal function isContinuation(byte:Int):Bool

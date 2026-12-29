@@ -2989,10 +2989,17 @@ class HlLower {
 			lowerNative(native, includeTypes);
 	}
 
+	/**
+	 * The name a native has in HashLink's table. HashLink's JIT reads a String's `length` field in place of calling
+	 * `__string_length`, and the field may be uncounted (ADR 0012), so the runtime's counting read goes by another name.
+	 */
+	static function hashLinkSymbol(native:IrNative):String
+		return native.library == "haxeon_runtime" && native.symbol == "__string_length" ? "__string_utf16_length" : native.symbol;
+
 	function lowerNative(native:IrNative, includeTypes:Bool):Void {
 		code.natives.push({
 			library: internString(native.library),
-			name: internString(native.symbol),
+			name: internString(hashLinkSymbol(native)),
 			type: includeTypes ? internFunctionType(isReceiverQuery(native) ? [Dyn, Dyn] : native.arguments,
 				native.result) : 0,
 			functionIndex: requireFunction(native.name)

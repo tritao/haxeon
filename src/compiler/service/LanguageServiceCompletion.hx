@@ -5,6 +5,7 @@ import compiler.core.StdlibNames;
 import compiler.modules.ModulePath;
 import compiler.modules.ModuleState;
 import compiler.runtime.BuiltinMethods;
+import compiler.types.typing.HaxeStringApi;
 import compiler.semantic.EnumConstants;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.service.LanguageService.CompletionItem;
@@ -314,7 +315,12 @@ class LanguageServiceCompletion {
 			case TMap(_, _):
 				addBuiltinMethods(service, StdlibNames.MAP_METHODS, type, prefix, result, seen);
 			case TString:
-				addMember("length", "field", "length:Int", prefix, result, seen);
+				// Haxe's integer API is a String's only in a program built with it (ADR 0012).
+				if (service.activeCompatHaxe)
+					addMember("length", "field", "length:Int", prefix, result, seen);
+				else
+					for (name in HaxeStringApi.MEMBERS)
+						seen.set(name, true);
 				for (module in BuiltinMethods.modulesOf("String"))
 					addBuiltinMethods(service, module, type, prefix, result, seen);
 			default:

@@ -8,6 +8,9 @@ import compiler.core.Source.SourceSpan;
  * `--compat=haxe` has them. The standard library's own sources, the compatibility package among them, keep them.
  */
 class HaxeStringApi {
+	/** Their names. */
+	public static final MEMBERS = ["length", "charCodeAt", "charAt", "substr", "substring", "indexOf", "lastIndexOf"];
+
 	/** Whether code at `span` may use `String`'s member `name`. */
 	public static function allows(session:TypingSession, name:String, span:SourceSpan):Bool
 		return session.env.compatHaxe || replacement(name) == null || span.file.isStandardLibrarySource;

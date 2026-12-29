@@ -242,6 +242,7 @@ class LanguageService {
 	var activeWarnings:Array<compiler.WarningRule> = [];
 	var activeEscapingClosures:Array<String> = [];
 	var activeLambdaTrailingValues = false;
+	@:allow(compiler.service.LanguageServiceCompletion)
 	var activeCompatHaxe = false;
 	var activeSourceScope:Null<Array<String>> = null;
 

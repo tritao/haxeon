@@ -29,8 +29,7 @@ class WasmLinearStrings {
 			strings = context.strings;
 		return switch symbol {
 			case "__haxeon_cstring_copy": addCStringCopy(module, allocator);
-			// The IR's __string_length, under its runtime symbol.
-			case "__string_utf16_length":
+			case "__string_length":
 				var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]});
 				var result = builder.local("length", I32);
 				builder.emitAll(WasmUtf16Strings.length(utf8String(0),

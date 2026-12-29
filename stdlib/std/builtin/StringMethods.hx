@@ -90,13 +90,13 @@ class StringMethods {
 	public static extern function split(text:String, delimiter:String):Array<String>;
 
 	/** `text.startsWith(prefix)`: whether `text` begins with `prefix`; every text begins with the empty one. */
-	public static function startsWith(text:String, prefix:String):Bool {
+	@:noGc public static function startsWith(text:String, prefix:String):Bool {
 		var length = Storage.end(prefix);
 		return length <= Storage.end(text) && Storage.matchesAt(text, prefix, 0, length);
 	}
 
 	/** `text.endsWith(suffix)`: whether `text` ends with `suffix`; every text ends with the empty one. */
-	public static function endsWith(text:String, suffix:String):Bool {
+	@:noGc public static function endsWith(text:String, suffix:String):Bool {
 		var length = Storage.end(suffix), at = Storage.end(text) - length;
 		return at >= 0 && Storage.matchesAt(text, suffix, at, length);
 	}
@@ -114,7 +114,7 @@ class StringMethods {
 	}
 
 	/** `text.isEmpty()`: whether `text` has no text. */
-	public static inline function isEmpty(text:String):Bool
+	@:noGc public static inline function isEmpty(text:String):Bool
 		return Storage.end(text) == 0;
 
 	/** `text.trim()`: `text` without the whitespace at its start and end. */
@@ -305,11 +305,11 @@ class StringMethods {
 	}
 
 	/** `text.byteLength()`: how many bytes `text` takes as UTF-8. */
-	public static function byteLength(text:String):Int
+	@:noGc public static function byteLength(text:String):Int
 		return Storage.byteLength(text);
 
 	/** `text.codePointCount()`: how many code points `text` holds. */
-	public static function codePointCount(text:String):Int {
+	@:noGc public static function codePointCount(text:String):Int {
 		var count = 0, offset = 0, end = Storage.end(text);
 		while (offset < end) {
 			offset = Storage.next(text, offset);

@@ -84,7 +84,7 @@ class WasmGcStrings {
 					StructNew(plan.bytesTypeIndex),
 					LocalSet(outputLocal)
 				];
-			case "__string_length", "__string_utf16_length":
+			case "__string_length":
 				WasmRuntimeSupport.expectSignature(output, arguments, argumentLocals, I32, [Bytes],
 					"Invalid Wasm GC string length signature");
 				WasmUtf16Strings.length(utf8String(argumentLocals[0]),

@@ -656,8 +656,7 @@ class IrRuntimeSurface {
 		program.natives.push({
 			name: "__string_length",
 			library: "haxeon_runtime",
-			// Not the runtime's `__string_length`, which HashLink's JIT reads from the field, where it may be uncounted.
-			symbol: "__string_utf16_length",
+			symbol: "__string_length",
 			arguments: [Bytes],
 			result: I32
 		});

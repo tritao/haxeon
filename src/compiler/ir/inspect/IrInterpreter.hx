@@ -550,6 +550,11 @@ class IrInterpreter {
 			case "__string_equal": arguments[0] == null || arguments[1] == null ? arguments[0]
 				== arguments[1] : Std.string(arguments[0]) == Std.string(arguments[1]);
 			case "__string_hash": stringHash(arguments[0]);
+			case "__string_utf8_length": Std.string(arguments[0]).byteLength();
+			case "__string_byte_at": utf8ByteAt(Std.string(arguments[0]), Std.int(arguments[1]));
+			case "__string_byte_slice": haxe.io.Bytes.ofString(Std.string(arguments[0]))
+					.getString(Std.int(arguments[1]), Std.int(arguments[2]) - Std.int(arguments[1]));
+			case "__string_compare_full": compareUtf8(Std.string(arguments[0]), Std.string(arguments[1]));
 			case "__string_index_of": utf16IndexOf(Std.string(arguments[0]), Std.string(arguments[1]));
 			case "__string_char_code_at": utf16Units(Std.string(arguments[0]))[Std.int(arguments[1])];
 			case "__string_to_lower_case": Std.string(arguments[0]).toLowerCase();
@@ -1093,6 +1098,21 @@ class IrInterpreter {
 	static function utf16IndexOf(value:String, needle:String):Int {
 		var found = value.find(needle);
 		return found == null ? -1 : utf16Units(value.slice(value.startIndex(), found)).length;
+	}
+
+	/** `__string_byte_at`: the UTF-8 byte at `offset`, or -1 outside `value`. */
+	static function utf8ByteAt(value:String, offset:Int):Int {
+		var bytes = value.utf8Bytes();
+		return offset < 0 || offset >= bytes.length ? -1 : bytes.get(offset);
+	}
+
+	/** `__string_compare_full`: the order of the UTF-8 bytes, which is that of the code points. */
+	static function compareUtf8(left:String, right:String):Int {
+		var a = left.utf8Bytes(), b = right.utf8Bytes();
+		for (index in 0...(a.length < b.length ? a.length : b.length))
+			if (a.get(index) != b.get(index))
+				return a.get(index) - b.get(index);
+		return a.length - b.length;
 	}
 
 	static function stringHash(value:Dynamic):Int {
