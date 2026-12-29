@@ -7,7 +7,9 @@
 // Every heap block starts with a 16-byte header (WasmLayout.GC_BLOCK_*): its size including the header, flags
 // (magic, allocated, marked, scan references), the owner the collector traces from, and a link that chains free
 // blocks. Free blocks below SMALL_LIMIT sit on a list for their exact size, so a matching request pops one; larger
-// ones sit on one list that requests take from first fit, carving from the end so the free block stays in place.
+// ones sit on one list. A request without an exact match bumps through the region: one free block taken off a list
+// and handed out from its start. What is left of the region always has a free block's header, so the heap can be
+// walked at any time.
 
 #include <stdint.h>
 
@@ -31,6 +33,11 @@ __attribute__((import_module("haxeon_guest"), import_name("fuel_charge"))) exter
 #define MIN_ALLOCATION_BUDGET 262144
 #define SMALL_LIMIT 1024u
 #define CLASS_COUNT (SMALL_LIMIT / 8u)
+// Blocks are at least a header long, so no block belongs to the first two classes; they hold the region's bounds,
+// which keeps hx_heap the size the guest reserves.
+#define REGION_CURSOR 0
+#define REGION_END 1
+#define INLINE_ZERO_LIMIT 192u
 #define FLAG_STRESS 1u
 #define FLAG_STATS 2u
 
@@ -66,44 +73,92 @@ static void push_free(hx_heap *heap, uint32_t block, uint32_t size) {
 	*head = block;
 }
 
-// Unlinks and returns a free block of at least `size` bytes, storing its size; 0 when none fits.
-static uint32_t take_free(hx_heap *heap, uint32_t size, uint32_t *taken) {
+// Returns what is left of the region to the free lists. Every size is a multiple of 8, and a remainder shorter than
+// a header is handed out with the last block, so it is either empty or a whole block.
+static void retire_region(hx_heap *heap) {
+	uint32_t cursor = heap->classes[REGION_CURSOR], size = heap->classes[REGION_END] - cursor;
+	heap->classes[REGION_CURSOR] = heap->classes[REGION_END] = 0;
+	if (size != 0)
+		push_free(heap, cursor, size);
+}
+
+// Carves `size` bytes off the start of the region, writing the block's size to its header; 0 when it does not fit.
+static uint32_t bump(hx_heap *heap, uint32_t size) {
+	uint32_t block = heap->classes[REGION_CURSOR], available = heap->classes[REGION_END] - block;
+	if (available < size)
+		return 0;
+	if (available - size < HEADER_SIZE)
+		size = available;
+	else {
+		WORD(block + size, SIZE_OFFSET) = available - size;
+		WORD(block + size, FLAGS_OFFSET) = BLOCK_MAGIC;
+		WORD(block + size, OWNER_OFFSET) = 0;
+	}
+	WORD(block, SIZE_OFFSET) = size;
+	heap->classes[REGION_CURSOR] = block + size;
+	return block;
+}
+
+// Makes a free block of at least `size` bytes the region: the first large one that fits, else the smallest larger
+// size class that has one. 0 when there is none.
+static int refill_region(hx_heap *heap, uint32_t size) {
+	uint32_t block = 0, previous = 0;
+	for (uint32_t candidate = heap->large_head; candidate != 0; candidate = WORD(candidate, LINK_OFFSET)) {
+		if (WORD(candidate, SIZE_OFFSET) >= size) {
+			block = candidate;
+			if (previous == 0)
+				heap->large_head = WORD(block, LINK_OFFSET);
+			else
+				WORD(previous, LINK_OFFSET) = WORD(block, LINK_OFFSET);
+			break;
+		}
+		previous = candidate;
+		HAXEON_FUEL_BACKEDGE();
+	}
+	for (uint32_t index = size >> 3; block == 0 && index < CLASS_COUNT; index++) {
+		if (heap->classes[index] != 0) {
+			block = heap->classes[index];
+			heap->classes[index] = WORD(block, LINK_OFFSET);
+		}
+		HAXEON_FUEL_BACKEDGE();
+	}
+	if (block == 0)
+		return 0;
+	retire_region(heap);
+	heap->classes[REGION_CURSOR] = block;
+	heap->classes[REGION_END] = block + WORD(block, SIZE_OFFSET);
+	return 1;
+}
+
+// Returns a free block of at least `size` bytes, its size in its header (the only out-parameter that needs no C
+// stack, which the module has none of); 0 when none fits.
+static uint32_t take_free(hx_heap *heap, uint32_t size) {
 	if (size < SMALL_LIMIT) {
 		uint32_t *head = &heap->classes[size >> 3];
 		uint32_t block = *head;
 		if (block != 0) {
 			*head = WORD(block, LINK_OFFSET);
-			*taken = size;
 			return block;
 		}
 	}
-	uint32_t previous = 0;
-	for (uint32_t block = heap->large_head; block != 0; block = WORD(block, LINK_OFFSET)) {
-		uint32_t available = WORD(block, SIZE_OFFSET);
-		if (available >= size) {
-			uint32_t remainder = available - size, next = WORD(block, LINK_OFFSET);
-			// A block that will no longer be large leaves this list.
-			if (remainder < SMALL_LIMIT) {
-				if (previous == 0)
-					heap->large_head = next;
-				else
-					WORD(previous, LINK_OFFSET) = next;
-			}
-			if (remainder < HEADER_SIZE) {
-				*taken = available;
-				return block;
-			}
-			// Carve the tail; a remainder that is no longer large moves to its exact-size list.
-			WORD(block, SIZE_OFFSET) = remainder;
-			if (remainder < SMALL_LIMIT)
-				push_free(heap, block, remainder);
-			*taken = size;
-			return block + remainder;
-		}
-		previous = block;
+	uint32_t block = bump(heap, size);
+	if (block == 0 && refill_region(heap, size))
+		block = bump(heap, size);
+	return block;
+}
+
+// Clears a reused block's payload for Haxe's zero defaults; its header is written in full. Short payloads, nearly
+// all of them, are cheaper to store than to pass to memory.fill, which engines call out of line (volatile keeps
+// clang from turning the loop back into one).
+static void clear_payload(uint32_t block, uint32_t size) {
+	if (size > INLINE_ZERO_LIMIT) {
+		__builtin_memset((void *)(uintptr_t)(block + HEADER_SIZE), 0, size - HEADER_SIZE);
+		return;
+	}
+	for (uint32_t at = block + HEADER_SIZE, end = block + size; at < end; at += 8u) {
+		*(volatile uint64_t *)(uintptr_t)at = 0;
 		HAXEON_FUEL_BACKEDGE();
 	}
-	return 0;
 }
 
 // Grows memory to hold `end` bytes, and by at least half of what it already has, so that a filling heap grows, and
@@ -137,7 +192,7 @@ static void collect(hx_heap *heap, uint32_t size) {
 __attribute__((export_name("haxeon_heap_alloc"))) uint32_t haxeon_heap_alloc(hx_heap *heap, uint32_t requested) {
 	if (requested > 0x7FFFFFFFu - HEADER_SIZE - 7u)
 		__builtin_trap();
-	uint32_t payload = (requested + 7u) & ~7u, size = payload + HEADER_SIZE, block_size = size;
+	uint32_t payload = (requested + 7u) & ~7u, size = payload + HEADER_SIZE;
 	if (heap->flags & FLAG_STATS) {
 		heap->allocation_count++;
 		heap->allocation_bytes += payload;
@@ -153,20 +208,19 @@ __attribute__((export_name("haxeon_heap_alloc"))) uint32_t haxeon_heap_alloc(hx_
 		collected = 1;
 	} else
 		heap->budget -= (int32_t)size;
-	uint32_t block = take_free(heap, size, &block_size);
+	uint32_t block = take_free(heap, size);
 	// Collection on memory pressure is mandatory even before the budget runs out.
 	int pressed = 0;
 	if (block == 0 && !collected && (memory_bytes() < heap->heap_top || memory_bytes() - heap->heap_top < size)) {
 		collect(heap, size);
-		block = take_free(heap, size, &block_size);
+		block = take_free(heap, size);
 		pressed = 1;
 	}
 	if (block != 0)
-		// Reused blocks are cleared for Haxe's zero defaults; grown pages are already zero.
-		__builtin_memset((void *)(uintptr_t)block, 0, block_size);
+		// Grown pages are already zero.
+		clear_payload(block, WORD(block, SIZE_OFFSET));
 	else {
 		block = heap->heap_top;
-		block_size = size;
 		if (size > 0xFFFF0000u - block)
 			__builtin_trap();
 		uint32_t end = block + size;
@@ -175,8 +229,8 @@ __attribute__((export_name("haxeon_heap_alloc"))) uint32_t haxeon_heap_alloc(hx_
 		if (pressed || memory_bytes() < end)
 			grow_memory(end);
 		heap->heap_top = end;
+		WORD(block, SIZE_OFFSET) = size;
 	}
-	WORD(block, SIZE_OFFSET) = block_size;
 	WORD(block, FLAGS_OFFSET) = BLOCK_MAGIC | BLOCK_ALLOCATED | BLOCK_SCAN_REFERENCES;
 	WORD(block, OWNER_OFFSET) = block + HEADER_SIZE;
 	WORD(block, LINK_OFFSET) = 0;
@@ -188,32 +242,30 @@ __attribute__((export_name("haxeon_heap_alloc"))) uint32_t haxeon_heap_alloc(hx_
  * adjacent free blocks. Traps on a malformed block, which means the heap was corrupted.
  */
 __attribute__((export_name("haxeon_heap_sweep"))) void haxeon_heap_sweep(hx_heap *heap) {
+	// Empties the lists and the region, whose bounds sit in the first two classes; the walk finds them all again.
 	for (uint32_t index = 0; index < CLASS_COUNT; index++) {
 		heap->classes[index] = 0;
 		HAXEON_FUEL_BACKEDGE();
 	}
 	heap->large_head = 0;
 	heap->collection_count++;
-	uint32_t live = 0, run_start = 0, run_size = 0;
-	for (uint32_t block = heap->heap_start; block < heap->heap_top;) {
+	uint32_t live = 0, run_start = 0, top = heap->heap_top;
+	for (uint32_t block = heap->heap_start; block < top;) {
 		uint32_t size = WORD(block, SIZE_OFFSET), flags = WORD(block, FLAGS_OFFSET);
-		if (size < HEADER_SIZE || (size & 7u) != 0 || size > heap->heap_top - block || (flags & BLOCK_MAGIC_MASK) != BLOCK_MAGIC)
+		if (size < HEADER_SIZE || (size & 7u) != 0 || size > top - block || (flags & BLOCK_MAGIC_MASK) != BLOCK_MAGIC)
 			__builtin_trap();
-		if ((flags & BLOCK_ALLOCATED) && (flags & BLOCK_MARKED)) {
+		if ((flags & (BLOCK_ALLOCATED | BLOCK_MARKED)) == (BLOCK_ALLOCATED | BLOCK_MARKED)) {
 			live += size;
-			if (run_size != 0)
-				push_free(heap, run_start, run_size);
-			run_size = 0;
+			if (run_start != 0)
+				push_free(heap, run_start, block - run_start);
+			run_start = 0;
 			WORD(block, FLAGS_OFFSET) = flags & ~BLOCK_MARKED;
-		} else {
-			if (run_size == 0)
-				run_start = block;
-			run_size += size;
-		}
+		} else if (run_start == 0)
+			run_start = block;
 		block += size;
 		HAXEON_FUEL_BACKEDGE();
 	}
-	if (run_size != 0)
-		push_free(heap, run_start, run_size);
+	if (run_start != 0)
+		push_free(heap, run_start, top - run_start);
 	heap->live_bytes = live;
 }
