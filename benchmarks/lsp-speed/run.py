@@ -584,7 +584,7 @@ class NimLangServer(Server):
     def env(self, state):
         path = Path(cs.tool(cs.NIM, "nim")).resolve().parent
         (state / "tmp").mkdir(exist_ok=True)  # where it keeps the unsaved texts nimsuggest reads
-        return cs.base_env(XDG_CACHE_HOME=str(state / "cache"), TMPDIR=str(state / "tmp"), NIMBLE_DIR=str(state / "nimble"),
+        return cs.base_env(XDG_CACHE_HOME=str(state / "cache"), TMPDIR=str(state / "tmp"), HOME=str(state / "home"),  # nimble's cache
                            PATH=f"{path}:{os.environ['PATH']}")
 
     def settings(self, section):
