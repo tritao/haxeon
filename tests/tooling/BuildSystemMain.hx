@@ -1,3 +1,4 @@
+import driver.NamedMains;
 import BuildSystemTestSupport.action;
 import BuildSystemTestSupport.compilerAction;
 import BuildSystemTestSupport.ensureDirectory;
@@ -94,6 +95,8 @@ class BuildSystemMain {
 			Sys.sleep(Std.parseFloat(args[1]));
 			return;
 		}
+		// The watch these tests run in this process names its events file to what it launches.
+		var restore = NamedMains.keeping([cli.live.WatchEvents.ENVIRONMENT]);
 		testArtifactAndPlanDeterminism();
 		testExecutorOrderingAndFailure();
 		testExecutorBackendSelection();
@@ -144,10 +147,11 @@ class BuildSystemMain {
 		testCMakeInvocation();
 		testRootPackage();
 		Sys.println("PASS: build model, executor, fingerprints, watch, target toolchains, and demand-driven native outputs");
+		restore();
 	}
 
 	static function testZigToolchain():Void {
-		var prev = Sys.getEnv("HAXEON_ZIG_HOME");
+		var restore = NamedMains.keeping(["HAXEON_ZIG_HOME"]);
 		var dir = temporaryDirectory("zig-toolchain");
 		Sys.putEnv("HAXEON_ZIG_HOME", dir);
 		try {
@@ -177,22 +181,19 @@ class BuildSystemMain {
 			var cOnly = build.native.ZigToolchain.cmakeArguments(sdk(), false);
 			expect(cOnly.length == 5, "cmakeArguments(false) must emit C, AR, RANLIB, NM, and OBJCOPY");
 		} catch (e:Dynamic) {
-			Sys.putEnv("HAXEON_ZIG_HOME", prev == null ? "" : prev);
+			restore();
 			throw e;
 		}
-		Sys.putEnv("HAXEON_ZIG_HOME", prev == null ? "" : prev);
+		restore();
 	}
 
 	/** Every command that runs CMake says the same generator, compilers and ccache, and a tree does not keep another toolchain's. */
 	static function testCMakeInvocation():Void {
-		var names = ["HAXEON_ZIG_HOME", "HAXEON_TOOLCHAIN"],
-			previous = [for (name in names) Sys.getEnv(name)],
+		var restore = NamedMains.keeping(["HAXEON_ZIG_HOME", "HAXEON_TOOLCHAIN"]),
 			directory = temporaryDirectory("cmake-invocation"),
 			tree = Path.join([directory, "tree"]),
 			cache = Path.join([tree, "CMakeCache.txt"]),
-			linux = Target.parse("linux-x86_64"),
-			restore = () -> for (index => name in names)
-				Sys.putEnv(name, previous[index] == null ? "" : previous[index]);
+			linux = Target.parse("linux-x86_64");
 		FileSystem.createDirectory(tree);
 		try {
 			Sys.putEnv("HAXEON_TOOLCHAIN", "");
@@ -678,7 +679,7 @@ class BuildSystemMain {
 	 * Sys.getEnv returns a String over the C runtime's copy, which Sys.putEnv frees, so a saved value must be a copy.
 	 */
 	static function testLaunchEnvironmentCopies():Void {
-		var name = "HAXEON_TEST_LAUNCH_ENVIRONMENT";
+		var name = "HAXEON_TEST_LAUNCH_ENVIRONMENT", restore = NamedMains.keeping([name]);
 		Sys.putEnv(name, "original value");
 		var saved = ProcessRunner.environmentValue(name);
 		Sys.putEnv(name, "a replacement long enough to need new storage for the variable");
@@ -693,6 +694,7 @@ class BuildSystemMain {
 		expect(status == 0, 'the launch should succeed, got $status');
 		expect(ProcessRunner.environmentValue(name) == "original value",
 			"a launch should restore the variable it overrode");
+		restore();
 	}
 
 	static function testIndependentProcessActionsRunConcurrently():Void {
@@ -1260,7 +1262,6 @@ class BuildSystemMain {
 			FileTree.removeAll(root).unwrap();
 			expect(!FileSystem.exists(root) && FileSystem.exists(kept), "removing a link leaves what it points to");
 		}
-		FileTree.removeAll(root).unwrap();
 		FileTree.removeAll(outside).unwrap();
 		expect(!FileSystem.exists(outside), "a tree is removed whole, and a missing one is no error");
 	}
@@ -2178,11 +2179,11 @@ class BuildSystemMain {
 		expect(File.getContent(initialCache).indexOf('set(SECOND [==[two]==] CACHE STRING "")') >= 0,
 			"the probe writes the initial cache from its entries");
 
-		var saved = Sys.getEnv("HAXEON_NATIVE_CACHE");
+		var restore = NamedMains.keeping(["HAXEON_NATIVE_CACHE"]);
 		Sys.putEnv("HAXEON_NATIVE_CACHE", Path.join([root, "cache"]));
 		var environment = new BuildEnvironment(root, Path.join([root, "build"])),
 			cacheRoot = NativeCache.root(sdk(), environment);
-		Sys.putEnv("HAXEON_NATIVE_CACHE", saved == null ? "" : saved);
+		restore();
 		var layout = new TargetLayout(environment),
 			resolvedCacheRoot = Needed.present(cacheRoot, "NativeCache.root"),
 			lowered = () -> NativeCache.toolchainProbe(resolvedCacheRoot, layout, environment, ["FIRST=one"], "ninja"),
@@ -2520,6 +2521,7 @@ class BuildSystemMain {
 		File.saveContent(secondSource, "same input\n");
 		if (Sys.systemName() != "Windows" && Sys.command("chmod", ["751", firstSource]) != 0)
 			throw "Could not prepare executable artifact-cache fixture";
+		var restore = NamedMains.keeping(["HAXEON_ARTIFACT_CACHE"]);
 		Sys.putEnv("HAXEON_ARTIFACT_CACHE", cache);
 		var firstAction = new ExecutionAction(new ActionId("portable-copy"), [], [firstSource], [firstOutput],
 			"portable copy",
@@ -2546,6 +2548,7 @@ class BuildSystemMain {
 		FileTree.removeAll(cache).unwrap();
 		FileTree.removeAll(firstRoot).unwrap();
 		FileTree.removeAll(secondRoot).unwrap();
+		restore();
 	}
 
 }

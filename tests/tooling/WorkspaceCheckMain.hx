@@ -1,3 +1,4 @@
+import driver.NamedMains;
 import cli.CliHelp;
 import haxe.io.Path;
 import std.fs.FileTree;
@@ -13,6 +14,7 @@ class WorkspaceCheckMain {
 	final root = Path.join([FileSystem.absolutePath("out"), "workspace-check-" + Std.random(0x7fffffff)]);
 
 	static function main():Void {
+		var restore = NamedMains.keeping(["HAXEON_COMPILER_IDLE_SECONDS"]);
 		// The projects' compile servers answer every check here after the first, as they do a user's; then they are not needed.
 		Sys.putEnv("HAXEON_COMPILER_IDLE_SECONDS", "20");
 		var test = new WorkspaceCheckMain();
@@ -24,6 +26,7 @@ class WorkspaceCheckMain {
 		}
 		FileTree.removeAll(test.root).unwrap();
 		Sys.println("PASS: haxeon workspace check reports each project, its warnings and its failures");
+		restore();
 	}
 
 	function new() {}

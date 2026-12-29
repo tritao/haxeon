@@ -1,3 +1,4 @@
+import driver.NamedMains;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
@@ -12,6 +13,7 @@ import sys.io.Process;
  */
 class LiveStrictSignatureLambdaMain {
 	static function main():Void {
+		var restore = NamedMains.keeping(["HAXEON_LIVE_STRICT"]);
 		var root = FileSystem.fullPath(".") + "/out/live-strict-signature-lambda-test-" + Std.random(0x3fffffff);
 		FileSystem.createDirectory(root);
 		var main = root + "/Main.hx",
@@ -79,6 +81,7 @@ class LiveStrictSignatureLambdaMain {
 			FileSystem.deleteFile(root + "/" + path);
 		FileSystem.deleteDirectory(root);
 		Sys.println("PASS: a strict live host patches a constructor parameter and a lambda inserted before its siblings");
+		restore();
 	}
 
 	static function expect(condition:Bool, message:String):Void {

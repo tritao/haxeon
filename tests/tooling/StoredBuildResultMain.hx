@@ -1,3 +1,4 @@
+import driver.NamedMains;
 import build.execution.CompilerClient;
 import cli.dev.ReleasePackage;
 import cli.dev.StdlibStoreBuild;
@@ -64,9 +65,7 @@ class StoredBuildResultMain {
 	static function testWithQueryStoreAutoDetection(root:String):Void {
 		var buildRoot = Path.join([root, "client-build"]),
 			sdkDir = Path.join([root, "sdk-dir"]),
-			previousBuildCache = Sys.getEnv("HAXEON_BUILD_CACHE"),
-			previousQueryStore = Sys.getEnv("HAXEON_QUERY_STORE"),
-			previousUnitCache = Sys.getEnv("HAXEON_UNIT_CACHE");
+			restoreEnv = NamedMains.keeping(["HAXEON_BUILD_CACHE", "HAXEON_QUERY_STORE", "HAXEON_UNIT_CACHE"]);
 		FileSystem.createDirectory(sdkDir);
 		function cacheFlags(args:Array<String>):Array<String>
 			return [for (arg in args) if (StringTools.startsWith(arg, "--build-cache=")) arg];
@@ -76,11 +75,6 @@ class StoredBuildResultMain {
 			Sys.putEnv("HAXEON_BUILD_CACHE", "");
 			Sys.putEnv("HAXEON_QUERY_STORE", "");
 			Sys.putEnv("HAXEON_UNIT_CACHE", "");
-		}
-		function restoreEnv():Void {
-			Sys.putEnv("HAXEON_BUILD_CACHE", previousBuildCache ?? "");
-			Sys.putEnv("HAXEON_QUERY_STORE", previousQueryStore ?? "");
-			Sys.putEnv("HAXEON_UNIT_CACHE", previousUnitCache ?? "");
 		}
 		try {
 			clearEnv();
@@ -218,11 +212,7 @@ class StoredBuildResultMain {
 			+ "var map = new Map<String, Int>(); map.set(text, text.length); return (map.get(text) ?? 0) + 5; } }\n");
 
 		var previousSdk = Sys.getEnv("HAXEON_SDK"),
-			previousReadOnly = Sys.getEnv("HAXEON_UNIT_CACHE_READONLY");
-		function restoreEnv():Void {
-			Sys.putEnv("HAXEON_SDK", previousSdk ?? "");
-			Sys.putEnv("HAXEON_UNIT_CACHE_READONLY", previousReadOnly ?? "");
-		}
+			restoreEnv = NamedMains.keeping(["HAXEON_SDK", "HAXEON_UNIT_CACHE_READONLY"]);
 		try {
 			Sys.putEnv("HAXEON_SDK", "");
 			Sys.putEnv("HAXEON_UNIT_CACHE_READONLY", "");

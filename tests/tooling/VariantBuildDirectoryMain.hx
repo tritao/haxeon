@@ -1,3 +1,4 @@
+import driver.NamedMains;
 import build.execution.ActionFingerprint;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
@@ -15,12 +16,14 @@ import sys.io.Process;
  */
 class VariantBuildDirectoryMain {
 	static function main():Void {
+		var restore = NamedMains.keeping(["HAXEON_COMPILER_SERVER"]);
 		checkNames();
 		var base = Path.join([FileSystem.absolutePath("out"), "variant-build-" + Std.random(0x7fffffff)]);
 		checkFingerprint(Path.join([base, "fingerprint"]));
 		checkBuilds(Path.join([base, "builds"]));
 		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: alternate manifests in one directory build into directories of their own");
+		restore();
 	}
 
 	static function checkNames():Void {

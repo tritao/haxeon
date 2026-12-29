@@ -1,3 +1,4 @@
+import driver.NamedMains;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
@@ -14,6 +15,7 @@ import sys.io.Process;
  */
 class LiveStrictRefusalMain {
 	static function main():Void {
+		var restore = NamedMains.keeping(["HAXEON_LIVE_STRICT"]);
 		var root = FileSystem.fullPath(".") + "/out/live-strict-refusal-test-" + Std.random(0x3fffffff);
 		FileSystem.createDirectory(root);
 		var main = root + "/Main.hx",
@@ -119,6 +121,7 @@ class LiveStrictRefusalMain {
 			FileSystem.deleteFile(root + "/" + path);
 		FileSystem.deleteDirectory(root);
 		Sys.println("PASS: a strict live host refuses an edit, patches the next one against the revision it runs, and refuses a new compiler session's build");
+		restore();
 	}
 
 	static function expect(condition:Bool, message:String):Void {

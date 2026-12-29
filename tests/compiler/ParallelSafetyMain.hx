@@ -1,3 +1,4 @@
+import driver.NamedMains;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
@@ -232,6 +233,7 @@ class ParallelSafetyMain {
 		expectThreads(compiler.core.Parallel.computeDefaultThreads(12), 6, "12 cores");
 		expectThreads(compiler.core.Parallel.computeDefaultThreads(16), 8, "16 cores");
 		expectThreads(compiler.core.Parallel.computeDefaultThreads(32), 8, "32 cores");
+		var restore = NamedMains.keeping(["HAXEON_TEST_THREADS"]);
 		Sys.putEnv("HAXEON_TEST_THREADS", "6");
 		expectThreads(compiler.core.Parallel.configuredThreads("HAXEON_TEST_THREADS"), 6, "valid env override");
 		Sys.putEnv("HAXEON_TEST_THREADS", "9999");
@@ -241,6 +243,7 @@ class ParallelSafetyMain {
 		expectThreads(compiler.core.Parallel.configuredThreads("HAXEON_TEST_THREADS"), fallback,
 			"malformed env override");
 		Sys.putEnv("HAXEON_TEST_THREADS", "");
+		restore();
 	}
 
 	static function expectPass(label:String, source:String):Void {

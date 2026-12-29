@@ -1,3 +1,4 @@
+import driver.NamedMains;
 import cli.RuntimeLibrary;
 import haxe.io.Bytes;
 import haxe.io.Path;
@@ -48,6 +49,7 @@ class RuntimeLibraryMain {
 	}
 
 	static function main():Void {
+		var restore = NamedMains.keeping(["HAXEON_SKIP_RUNTIME_CHECK"]);
 		// Source parsing: the natives DEFINE_PRIM declares, once each, in order, whatever the return type looks like.
 		var defined = RuntimeLibrary.definedIn([
 			"DEFINE_PRIM(_BOOL,__dir_watch_add,_BYTES _BYTES _BOOL)\nDEFINE_PRIM(_ABSTRACT(ereg), __regexp_new, _STRING _STRING)\n",
@@ -162,5 +164,6 @@ class RuntimeLibraryMain {
 			Sys.println("note: no built runtime library or no runtime sources here; the real-library check was skipped");
 
 		Sys.println("runtime library tests: " + checks + " checks passed");
+		restore();
 	}
 }

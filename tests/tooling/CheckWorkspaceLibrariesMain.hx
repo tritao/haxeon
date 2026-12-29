@@ -1,3 +1,4 @@
+import driver.NamedMains;
 import haxe.io.Path;
 import std.fs.FileTree;
 import sys.FileSystem;
@@ -14,6 +15,7 @@ class CheckWorkspaceLibrariesMain {
 	static var root = "";
 
 	static function main():Void {
+		var restore = NamedMains.keeping(["HAXEON_COMPILER_SERVER"]);
 		root = Path.join([FileSystem.absolutePath("out"), "check-libraries-" + Std.random(0x7fffffff)]);
 		var file = Path.join([root, "demo.workspace.toml"]), all = ["--workspace", file, "--libraries"];
 		workspace('exclude = ["legacy"]\n');
@@ -116,6 +118,7 @@ class CheckWorkspaceLibrariesMain {
 		expect(["--help"], 0, ["--libraries", "--workspace FILE"]);
 		FileTree.removeAll(root).unwrap();
 		Sys.println("PASS: haxeon check --workspace --libraries checks each library of a workspace");
+		restore();
 	}
 
 	/** Runs `haxeon check` and returns what it printed, which must hold each of `fragments`. */

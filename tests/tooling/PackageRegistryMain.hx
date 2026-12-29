@@ -1,3 +1,4 @@
+import driver.NamedMains;
 import BuildSystemTestSupport.RecordingSourceAcquirer;
 import BuildSystemTestSupport.action;
 import BuildSystemTestSupport.compilerAction;
@@ -614,8 +615,8 @@ class PackageRegistryMain {
 	static function testOfflineGitResolution():Void {
 		var root = temporaryDirectory("offline-git"),
 			repository = Path.join([root, "repository"]),
-			app = Path.join([root, "app"]),
-			previousCache = Sys.getEnv("HAXEON_SOURCE_CACHE");
+			app = Path.join([root, "app"]);
+		var restore = NamedMains.keeping(["HAXEON_SOURCE_CACHE"]);
 		writePackage(repository, '{"version":1,"package":{"name":"dep"},"sourceRoots":["src"]}', ["src/Dep.hx"]);
 		var git = (arguments:Array<String>) -> ProcessRunner.capture("git", ["-C", repository].concat(arguments));
 		for (command in [
@@ -647,11 +648,11 @@ class PackageRegistryMain {
 			expect(ProjectDiscovery.resolve(manifest, null, true).packages.get("dep") != null,
 				"offline resolution follows the lockfile's commit for a ref");
 		} catch (error:Dynamic) {
-			Sys.putEnv("HAXEON_SOURCE_CACHE", previousCache == null ? "" : previousCache);
+			restore();
 			FileTree.removeAll(root).unwrap();
 			throw error;
 		}
-		Sys.putEnv("HAXEON_SOURCE_CACHE", previousCache == null ? "" : previousCache);
+		restore();
 		FileTree.removeAll(root).unwrap();
 	}
 

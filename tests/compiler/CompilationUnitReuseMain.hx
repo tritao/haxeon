@@ -1,3 +1,4 @@
+import driver.NamedMains;
 import build.execution.CompilerClient;
 import compiler.Compiler;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
@@ -1013,7 +1014,7 @@ class CompilationUnitReuseMain {
 	}
 
 	static function testBuildLayerUnitCacheFlags(workDir:String):Void {
-		var previousUnitEnv = Sys.getEnv("HAXEON_UNIT_CACHE");
+		var restoreUnitEnv = NamedMains.keeping(["HAXEON_UNIT_CACHE"]);
 		function unitFlags(args:Array<String>):Array<String>
 			return [for (arg in args) if (StringTools.startsWith(arg, "--unit-cache=")) arg];
 		try {
@@ -1040,10 +1041,10 @@ class CompilationUnitReuseMain {
 			var liveFlags = unitFlags(CompilerClient.withQueryStore(["--target=hl", "--live"], workDir));
 			assert(liveFlags.length == 0, "--live must not inject --unit-cache");
 		} catch (error:Dynamic) {
-			Sys.putEnv("HAXEON_UNIT_CACHE", previousUnitEnv ?? "");
+			restoreUnitEnv();
 			throw error;
 		}
-		Sys.putEnv("HAXEON_UNIT_CACHE", previousUnitEnv ?? "");
+		restoreUnitEnv();
 	}
 
 	static function testUnitsCompiledApart(workDir:String):Void {
@@ -1370,7 +1371,7 @@ class CompilationUnitReuseMain {
 		assert(FileSystem.exists(Path.join([roCacheDir, "stdlib"])), "seed build must populate roCacheDir");
 
 		// 2. Verify HAXEON_UNIT_CACHE_READONLY parsing and read-through hit from an empty local writable cache.
-		var previousRo = Sys.getEnv(CompilationUnitCache.READONLY_ENV);
+		var restoreRo = NamedMains.keeping([CompilationUnitCache.READONLY_ENV]);
 		try {
 			var sep = Sys.systemName() == "Windows" ? ";" : ":";
 			var parsed = CompilationUnitCache.parseReadOnlyRoots(roCacheDir + sep + " " + sep + roCacheDir,
@@ -1402,7 +1403,7 @@ class CompilationUnitReuseMain {
 			var fakeSdkUnits = Path.join([fakeSdk, "unit-cache"]);
 			FileSystem.createDirectory(fakeSdk);
 			FileSystem.createDirectory(fakeSdkUnits);
-			var prevSdk = Sys.getEnv("HAXEON_SDK");
+			var restoreSdk = NamedMains.keeping(["HAXEON_SDK"]);
 			try {
 				Sys.putEnv(CompilationUnitCache.READONLY_ENV, "");
 				Sys.putEnv("HAXEON_SDK", fakeSdk);
@@ -1410,15 +1411,15 @@ class CompilationUnitReuseMain {
 				assert(autoRoots.indexOf(fakeSdkUnits) >= 0,
 					'defaultReadOnlyRoots must auto-include <HAXEON_SDK>/unit-cache, got ${autoRoots.join(",")}');
 			} catch (error:Dynamic) {
-				Sys.putEnv("HAXEON_SDK", prevSdk ?? "");
+				restoreSdk();
 				throw error;
 			}
-			Sys.putEnv("HAXEON_SDK", prevSdk ?? "");
+			restoreSdk();
 		} catch (error:Dynamic) {
-			Sys.putEnv(CompilationUnitCache.READONLY_ENV, previousRo ?? "");
+			restoreRo();
 			throw error;
 		}
-		Sys.putEnv(CompilationUnitCache.READONLY_ENV, previousRo ?? "");
+		restoreRo();
 	}
 
 	/**

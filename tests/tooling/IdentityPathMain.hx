@@ -1,3 +1,4 @@
+import driver.NamedMains;
 import cli.IdentityPath;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
@@ -16,6 +17,7 @@ class IdentityPathMain {
 	static var checks = 0;
 
 	static function main():Void {
+		var restore = NamedMains.keeping(["HAXEON_IDENTITY_GRAPH"]);
 		var root = FileSystem.fullPath(".") + "/out/identity-path-test-" + Std.random(0x3fffffff);
 		FileSystem.createDirectory(root);
 		var files = [
@@ -84,6 +86,7 @@ class Main {
 
 		FileTree.removeAll(root).unwrap();
 		Sys.println("PASS: identity-path (" + checks + " checks)");
+		restore();
 	}
 
 	static function expect(condition:Bool, message:String):Void {

@@ -1,3 +1,4 @@
+import driver.NamedMains;
 import LspTestSupport.applyLspEdit;
 import LspTestSupport.applySemanticEdits;
 import LspTestSupport.definitionTargets;
@@ -518,8 +519,8 @@ class LspWorkspaceManifestMain {
 	 * something to install, and nothing is fetched.
 	 */
 	static function offlineManifestDependency():Void {
-		var base = haxe.io.Path.normalize(sys.FileSystem.fullPath("out")) + "/lsp-offline-" + Std.random(0x7fffffff),
-			previousCache = Sys.getEnv("HAXEON_SOURCE_CACHE");
+		var base = haxe.io.Path.normalize(sys.FileSystem.fullPath("out")) + "/lsp-offline-" + Std.random(0x7fffffff);
+		var restore = NamedMains.keeping(["HAXEON_SOURCE_CACHE"]);
 		sys.FileSystem.createDirectory(base + "/src");
 		sys.io.File.saveContent(base + "/haxeon.toml",
 			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n\n[dependencies]\ndep = { git = "https://example.invalid/dep.git", rev = "0123456789012345678901234567890123456789" }\n');
@@ -535,11 +536,11 @@ class LspWorkspaceManifestMain {
 				params: {rootUri: FileUri.fromPath(base)}
 			}));
 		} catch (error:Dynamic) {
-			Sys.putEnv("HAXEON_SOURCE_CACHE", previousCache == null ? "" : previousCache);
+			restore();
 			FileTree.removeAll(base).unwrap();
 			throw error;
 		}
-		Sys.putEnv("HAXEON_SOURCE_CACHE", previousCache == null ? "" : previousCache);
+		restore();
 		var reported = false;
 		for (raw in messages) {
 			var message:Dynamic = Json.parse(raw);

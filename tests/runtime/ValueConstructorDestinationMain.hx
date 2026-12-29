@@ -1,4 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import driver.NamedMains;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
@@ -18,7 +19,7 @@ class ValueConstructorDestinationMain {
 		temp.close();
 		if (status != 0 || dir == '')
 			throw 'could not create value constructor temporary directory';
-		var prior = Sys.getEnv('VALUE_CONSTRUCTOR_CENSUS');
+		var restore = NamedMains.keeping(['VALUE_CONSTRUCTOR_CENSUS']);
 		try {
 			var source = File.getContent('tests/programs/value-constructor-destination.hx');
 			for (target in ['hl', 'wasm32', 'wasm-gc'])
@@ -26,11 +27,11 @@ class ValueConstructorDestinationMain {
 					check(source, dir, target, inlining);
 		} catch (error:Dynamic) {
 			cleanup(dir);
-			Sys.putEnv('VALUE_CONSTRUCTOR_CENSUS', prior ?? '');
+			restore();
 			throw error;
 		}
 		cleanup(dir);
-		Sys.putEnv('VALUE_CONSTRUCTOR_CENSUS', prior ?? '');
+		restore();
 		Sys.println('PASS: value constructor destinations on all targets');
 	}
 

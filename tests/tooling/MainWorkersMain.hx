@@ -6,8 +6,8 @@ import sys.io.File;
 
 /**
  * The test driver's workers run many mains in one process (`MainWorkers`): a main that throws, exits, crashes or never ends fails
- * alone, with what it wrote, and the next one runs; what a main leaves in the environment, the working directory or `out` is gone
- * for the next one.
+ * alone, with what it wrote, and the next one runs; so does one that returns with the environment or the working directory changed.
+ * What a main leaves in them, or in `out`, is gone for the next one.
  */
 class MainWorkersMain {
 	/** Set in this program when it is the worker of its own test. */
@@ -42,6 +42,13 @@ class MainWorkersMain {
 		expect("undisturbed", 0, []);
 		if (processOf(workers) != first)
 			throw new haxe.Exception("a main that returned ended its worker");
+		for (leak in ["leak-variable", "leak-directory"]) {
+			expect(leak, 1, [
+				"left the process changed",
+				leak == "leak-variable" ? '$LEFT added' : "the working directory"
+			]);
+			expect("undisturbed", 0, []);
+		}
 		expect("throw", 1, ["before the throw", "thrown by a main", "ran in a worker after"]);
 		expect("write", 0, ["to stdout, no line break"]);
 		expect("exit", 3, ["before the exit"]);
@@ -67,10 +74,10 @@ class MainWorkersMain {
 				Sys.print("to stdout, no line break");
 				Sys.stderr().writeString("to stderr, no line break");
 			case "disturb":
-				Sys.putEnv(LEFT, "1");
 				File.saveContent("out/main-workers-left", "");
 				FileSystem.createDirectory("out/main-workers-left-directory/nested");
-				Sys.setCwd("out");
+			case "leak-variable": Sys.putEnv(LEFT, "1");
+			case "leak-directory": Sys.setCwd("out");
 			case "undisturbed":
 				if (!FileSystem.exists("src"))
 					throw new haxe.Exception('the working directory is still ${Sys.getCwd()}');

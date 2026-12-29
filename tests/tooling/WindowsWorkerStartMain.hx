@@ -1,3 +1,4 @@
+import driver.NamedMains;
 import build.CompilerSources;
 import build.HashLinkPath;
 import build.execution.AtomicFile;
@@ -26,6 +27,7 @@ import sys.io.Process;
 @:access(build.execution.CompilerClient)
 class WindowsWorkerStartMain {
 	static function main():Void {
+		var restore = NamedMains.keeping(["HAXEON_COMPILER_IDLE_SECONDS"]);
 		var arguments = Sys.args();
 		switch arguments.length == 0 ? "" : arguments[0] {
 			case "start" if (arguments.length == 4):
@@ -39,6 +41,7 @@ class WindowsWorkerStartMain {
 			case _:
 				fail("Usage: start SDK DIRECTORY PROGRAM | cli SDK LOG | artifact SDK DIRECTORY STAMP | publish DIRECTORY");
 		}
+		restore();
 	}
 
 	static function start(sdk:String, directory:String, program:String):Void {

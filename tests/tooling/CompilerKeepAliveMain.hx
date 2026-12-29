@@ -1,3 +1,4 @@
+import driver.NamedMains;
 import build.BuildSession;
 import sys.FileSystem;
 import sys.thread.Thread;
@@ -11,6 +12,7 @@ class CompilerKeepAliveMain {
 	static final IDLE_SECONDS = 1;
 
 	static function main():Void {
+		var restore = NamedMains.keeping(["HAXEON_COMPILER_IDLE_SECONDS"]);
 		Sys.putEnv("HAXEON_COMPILER_IDLE_SECONDS", Std.string(IDLE_SECONDS));
 		var root = FileSystem.fullPath(".") + "/out/compiler-keepalive-test-" + Std.random(0x3fffffff);
 		FileSystem.createDirectory(root);
@@ -39,6 +41,7 @@ class CompilerKeepAliveMain {
 		session.keepWorkersAlive();
 		expect(!session.workerPings.exists(kept), "a session must forget a worker that is gone");
 		Sys.println("compiler keepalive passed");
+		restore();
 	}
 
 	static function start(statePath:String):Void {

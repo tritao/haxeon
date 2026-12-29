@@ -1,3 +1,4 @@
+import driver.NamedMains;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
@@ -13,6 +14,7 @@ import sys.io.Process;
  */
 class LiveClosureHostMain {
 	static function main():Void {
+		var restore = NamedMains.keeping(["HAXEON_LIVE_STRICT"]);
 		var strict = run(true, "");
 		expect(strict.indexOf("LIVE PATCH REFUSED") >= 0,
 			"the strict host must refuse the patch that strands a stored closure");
@@ -45,6 +47,7 @@ class LiveClosureHostMain {
 			"the host must run liveRebuild after a throwing liveRelease");
 		expect(releaseThrew.indexOf("LIVE PATCH REFUSED") < 0, "a throwing liveRelease must not refuse the patch");
 		Sys.println("PASS: a live host refuses or reloads a patch that strands a stored closure, and patches it when the app rebuilds its handlers");
+		restore();
 	}
 
 	/**

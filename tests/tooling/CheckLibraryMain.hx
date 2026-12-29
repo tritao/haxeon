@@ -1,3 +1,4 @@
+import driver.NamedMains;
 import haxe.io.Path;
 import std.fs.FileTree;
 import sys.FileSystem;
@@ -15,6 +16,7 @@ class CheckLibraryMain {
 		+ '\t\treturn #if shapes_define Base.one() #else "the define is missing" #end;\n}\n';
 
 	static function main():Void {
+		var restore = NamedMains.keeping(["HAXEON_COMPILER_SERVER"]);
 		var base = Path.join([FileSystem.absolutePath("out"), "check-library-" + Std.random(0x7fffffff)]),
 			library = Path.join([base, "shapes"]),
 			manifest = Path.join([library, "haxeon.toml"]);
@@ -50,6 +52,7 @@ class CheckLibraryMain {
 		expect(["check", "--project", Path.join([base, "absent"])], 2, "Project file not found");
 		FileTree.removeAll(base).unwrap();
 		Sys.println("PASS: haxeon check types every module of a library without an entry");
+		restore();
 	}
 
 	/** Runs `haxeon` and returns what it printed, which must hold `fragment`. */

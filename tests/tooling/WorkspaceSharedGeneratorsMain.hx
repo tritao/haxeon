@@ -1,3 +1,4 @@
+import driver.NamedMains;
 import build.BuildEnvironment;
 import build.BuildEnvironment.BuildProfile;
 import build.BuildIntent;
@@ -38,6 +39,7 @@ class WorkspaceSharedGeneratorsMain {
 	final sdk = BuildSystemTestSupport.sdk();
 
 	static function main():Void {
+		var restore = NamedMains.keeping(["HAXEON_COMPILER_IDLE_SECONDS"]);
 		// The projects' compile servers answer every check here after the first; then they are not needed.
 		Sys.putEnv("HAXEON_COMPILER_IDLE_SECONDS", "20");
 		var test = new WorkspaceSharedGeneratorsMain();
@@ -49,6 +51,7 @@ class WorkspaceSharedGeneratorsMain {
 		}
 		FileTree.removeAll(test.root).unwrap();
 		Sys.println("PASS: a workspace's projects share the modules [[generate]] items make");
+		restore();
 	}
 
 	function new() {}

@@ -1,4 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import driver.NamedMains;
 import compiler.Compiler.CompileResult;
 import compiler.core.FileVersion;
 import compiler.driver.CompilerArguments;
@@ -94,6 +95,7 @@ class CompilerSessionMain {
 				? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH",
 				separator = Sys.systemName() == "Windows" ? ";" : ":",
 				previousPath = Sys.getEnv(variable),
+				restorePath = NamedMains.keeping([variable]),
 				runtime = FileSystem.fullPath(Sys.getEnv("HAXEON_SDK") + "/bin/hl"
 					+ (Sys.systemName() == "Windows" ? ".exe" : ""));
 			Sys.putEnv(variable,
@@ -103,9 +105,8 @@ class CompilerSessionMain {
 				+ (previousPath == null ? "" : separator + previousPath));
 			expect(Sys.command(runtime, [output]) == expected, "incremental bytecode must execute the edited program");
 			expect(Sys.command(runtime, [fresh]) == expected, "fresh bytecode must execute the same program");
-			var restoredPath = previousPath ?? "";
-			Sys.putEnv(variable, restoredPath);
-			expect(Sys.getEnv(variable) == restoredPath, "runtime library path must be restored exactly");
+			restorePath();
+			expect(Sys.getEnv(variable) == previousPath, "runtime library path must be restored exactly");
 			expect(File.getContent(output + ".functions").indexOf("\tMain.main\n") >= 0,
 				"incremental bytecode must publish its stable function map");
 			expect(File.getContent(fresh + ".functions").indexOf("\tMain.main\n") >= 0,
@@ -297,7 +298,8 @@ class CompilerSessionMain {
 			+ (Sys.systemName() == "Windows" ? ".exe" : ""));
 		var variable = Sys.systemName() == "Windows" ? "PATH" : Sys.systemName() == "Mac"
 			? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH";
-		var previousPath = Sys.getEnv(variable);
+		var previousPath = Sys.getEnv(variable),
+			restorePath = NamedMains.keeping([variable]);
 		Sys.putEnv(variable, FileSystem.fullPath("out")
 			+ (Sys.systemName() == "Windows" ? ";" : ":")
 			+ FileSystem.fullPath(Sys.getEnv("HAXEON_SDK") + "/bin")
@@ -330,7 +332,7 @@ class CompilerSessionMain {
 		File.saveContent(shape, "// enum in a comment\ntypedef Shape = { var x:Int; @:optional var y:Int; }");
 		shapeBuild("a comment edit");
 		expect(shapeMessages.indexOf("reusing compiler session") >= 0, "a comment edit must keep the compiler session");
-		Sys.putEnv(variable, previousPath ?? "");
+		restorePath();
 		checkReadGuard(root + "/Guarded-é.hx");
 		checkPhaseCollectionOptions();
 		for (path in FileSystem.readDirectory(root))

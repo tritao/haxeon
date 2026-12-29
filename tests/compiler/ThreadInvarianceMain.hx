@@ -1,4 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import driver.NamedMains;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import haxe.io.Bytes;
@@ -19,15 +20,15 @@ class ThreadInvarianceMain {
 	static inline final FAILING_UNITS = 30;
 
 	static function main():Void {
-		var before = Sys.getEnv("HAXEON_IR_THREADS");
+		var restore = NamedMains.keeping(["HAXEON_IR_THREADS"]);
 		try {
 			check();
 			checkFailure();
 		} catch (error:haxe.Exception) {
-			Sys.putEnv("HAXEON_IR_THREADS", before ?? "");
+			restore();
 			throw error;
 		}
-		Sys.putEnv("HAXEON_IR_THREADS", before ?? "");
+		restore();
 		Sys.println("PASS: builds on one thread and on several give the same bytes");
 	}
 
