@@ -228,12 +228,20 @@ class IrIdentityWriter {
 }
 
 /**
- * Table indices by this process's ids. Dense for a file's table, which meets most ids; a map for one body's, where an array
- * as long as the largest id would cost more than the body.
+ * Table indices by this process's ids. Dense for a file's table, which meets many ids; a map for one body's, where pages of an
+ * array would cost more than the body. The dense form is in pages made as ids are met: a small file's table, as a compilation
+ * unit's, pays for the ids it names, not for every id the process has given.
  */
 private class IdIndices {
+	static inline final PAGE_BITS = 8;
+	static inline final PAGE_SIZE = 1 << PAGE_BITS;
+	static inline final PAGE_MASK = PAGE_SIZE - 1;
+
 	final dense:Bool;
-	final byId:Array<Int> = [];
+
+	/** One more than the index of each id of a page, by id; 0 for none. */
+	final pages:Array<Null<Array<Int>>> = [];
+
 	final byKey:Map<Int, Int> = [];
 
 	public function new(dense:Bool)
@@ -241,8 +249,10 @@ private class IdIndices {
 
 	/** The index of `id`, or -1 when it has none yet. */
 	public inline function get(id:Int):Int {
-		if (dense)
-			return id < byId.length ? byId[id] - 1 : -1;
+		if (dense) {
+			var at = id >>> PAGE_BITS, page = at < pages.length ? pages[at] : null;
+			return page == null ? -1 : page[id & PAGE_MASK] - 1;
+		}
 		var known = byKey.get(id);
 		return known == null ? -1 : known;
 	}
@@ -250,9 +260,13 @@ private class IdIndices {
 	/** The ids by index, of the `count` given one: what `get` inverts, of a dense table. */
 	public function ids(count:Int):Array<Int> {
 		var result = [for (_ in 0...count) -1];
-		for (id in 0...byId.length)
-			if (byId[id] != 0)
-				result[byId[id] - 1] = id;
+		for (at in 0...pages.length) {
+			var page = pages[at];
+			if (page != null)
+				for (offset in 0...PAGE_SIZE)
+					if (page[offset] != 0)
+						result[page[offset] - 1] = (at << PAGE_BITS) + offset;
+		}
 		return result;
 	}
 
@@ -261,13 +275,13 @@ private class IdIndices {
 			byKey.set(id, index);
 			return;
 		}
-		if (id >= byId.length) {
-			var old = byId.length;
-			byId.resize(id + 1 + (id >> 2));
-			for (i in old...byId.length)
-				byId[i] = 0;
-		}
-		byId[id] = index + 1;
+		var at = id >>> PAGE_BITS;
+		if (at >= pages.length)
+			pages.resize(at + 1);
+		var page = pages[at];
+		if (page == null)
+			pages[at] = page = [for (_ in 0...PAGE_SIZE) 0];
+		page[id & PAGE_MASK] = index + 1;
 	}
 }
 

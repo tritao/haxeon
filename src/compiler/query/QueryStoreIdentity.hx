@@ -45,8 +45,15 @@ class NameTableWriter {
 	inline function get_names():Array<String>
 		return strings.names;
 
-	/** By `QueryNames`, the name-table index + 1 of each key already written (`writeNamed`); 0 until written. */
-	final written = new haxe.ds.ObjectMap<QueryNames, Array<Int>>();
+	/**
+	 * By `QueryNames`, the name-table index + 1 of each key already written (`writeNamed`); 0 until written. In pages made as keys
+	 * are met: keys are often symbol ids, and a small segment, as a compilation unit's, names few of those the process has.
+	 */
+	final written = new haxe.ds.ObjectMap<QueryNames, Array<Null<Array<Int>>>>();
+
+	static inline final WRITTEN_PAGE_BITS = 8;
+	static inline final WRITTEN_PAGE_SIZE = 1 << WRITTEN_PAGE_BITS;
+	static inline final WRITTEN_PAGE_MASK = WRITTEN_PAGE_SIZE - 1;
 
 	@:allow(compiler.query)
 	function new() {}
@@ -61,22 +68,22 @@ class NameTableWriter {
 	function idOfNamed(names:QueryNames, key:Int, nameOf:(Int) -> String):Int {
 		if (key < 0)
 			return idOf(nameOf(key));
-		var ids = written.get(names);
-		if (ids == null) {
-			ids = [];
-			written.set(names, ids);
+		var pages = written.get(names);
+		if (pages == null) {
+			pages = [];
+			written.set(names, pages);
 		}
-		var known = key < ids.length ? ids[key] : 0;
+		var at = key >>> WRITTEN_PAGE_BITS, offset = key & WRITTEN_PAGE_MASK;
+		if (at >= pages.length)
+			pages.resize(at + 1);
+		var page = pages[at];
+		if (page == null)
+			pages[at] = page = [for (_ in 0...WRITTEN_PAGE_SIZE) 0];
+		var known = page[offset];
 		if (known != 0)
 			return known - 1;
 		var id = idOf(nameOf(key));
-		if (key >= ids.length) {
-			var old = ids.length;
-			ids.resize(key + 1);
-			for (i in old...key)
-				ids[i] = 0;
-		}
-		ids[key] = id + 1;
+		page[offset] = id + 1;
 		return id;
 	}
 }
