@@ -1,5 +1,6 @@
 package lint;
 
+import std.text.StringBuilder;
 import std.text.TextCursor;
 import build.WorkspaceManifest;
 import build.WorkspaceManifest.WorkspaceLintPolicy;
@@ -975,14 +976,14 @@ class LayeringLint {
 			semi++;
 		if (semi == len)
 			return null;
-		var buf = new StringBuf();
+		var buf = new StringBuilder();
 		for (k in i...semi) {
 			var ch = bytes.get(k);
 			if (ch == 32 || ch == 9 || ch == 10 || ch == 13)
 				continue;
 			if (ch == ".".code || ch == "_".code || (ch >= "a".code && ch <= "z".code)
 				|| (ch >= "A".code && ch <= "Z".code) || (ch >= "0".code && ch <= "9".code))
-				buf.addChar(ch);
+				buf.appendChar(ch);
 			else
 				return null;
 		}

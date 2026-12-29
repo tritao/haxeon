@@ -1,5 +1,6 @@
 package profiler;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import haxe.Int64;
 import haxe.Timer;
@@ -720,14 +721,14 @@ class ProfilerSession {
 			innermost = false;
 		}
 		// Stacks run root first.
-		var keyBuffer = new StringBuf();
+		var keyBuffer = new StringBuilder();
 		for (index in 0...frames.length) {
 			var position = frames.length - index - 1,
 				symbol = symbols[position],
 				native = natives[position];
 			if (index != 0)
-				keyBuffer.add(";");
-			keyBuffer.add(symbol != null ? functionAggregate(symbol).key : native != null
+				keyBuffer.append(";");
+			keyBuffer.append(symbol != null ? functionAggregate(symbol).key : native != null
 				? native.key : UNKNOWN_NATIVE);
 		}
 		var key = keyBuffer.toString(),

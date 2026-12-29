@@ -1,5 +1,6 @@
 package compiler.modules;
 
+import std.text.StringBuilder;
 import compiler.core.Paths;
 import compiler.core.WideDigest;
 import compiler.modules.CompilationUnitArtifact.CompilationUnitHeader;
@@ -488,7 +489,7 @@ class CompilationUnitCache {
 	static function sanitizeUnitName(unitName:String):String {
 		if (unitName == "" || unitName == "." || unitName == "..")
 			return "_unit";
-		var buf = new StringBuf();
+		var buf = new StringBuilder();
 		for (code in unitName.codePoints()) {
 			var safe = (code >= 48 && code <= 57) // 0-9
 				|| (code >= 65 && code <= 90) // A-Z
@@ -496,7 +497,7 @@ class CompilationUnitCache {
 				|| code == 45 // -
 				|| code == 46 // .
 				|| code == 95; // _
-			buf.addChar(safe ? code : 95);
+			buf.appendChar(safe ? code : 95);
 		}
 		var result = buf.toString();
 		return result == "." || result == ".." ? "_unit" : result;

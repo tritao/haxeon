@@ -1,5 +1,6 @@
 package compiler.ffi.hxi;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ffi.clang.CDeclarationFilter;
 import compiler.ffi.clang.CHeaderImporter;
@@ -101,7 +102,7 @@ class HxiAudit {
 	}
 
 	static function stripComments(source:String):String {
-		var output = new StringBuf(), inBlock = false;
+		var output = new StringBuilder(), inBlock = false;
 		for (line in source.split("\n")) {
 			var value = line;
 			while (true) {
@@ -125,8 +126,8 @@ class HxiAudit {
 				}
 				value = opened.before + closed.after;
 			}
-			output.add(value);
-			output.add("\n");
+			output.append(value);
+			output.append("\n");
 		}
 		return output.toString();
 	}

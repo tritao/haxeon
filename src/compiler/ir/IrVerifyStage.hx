@@ -1,5 +1,6 @@
 package compiler.ir;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
@@ -574,16 +575,16 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 		};
 
 	static function parts(values:Array<String>):String {
-		var text = new StringBuf();
+		var text = new StringBuilder();
 		for (value in values)
 			part(text, value);
 		return text.toString();
 	}
 
-	static inline function part(text:StringBuf, value:String):Void {
-		text.add(value.byteLength());
-		text.add(":");
-		text.add(value);
+	static inline function part(text:StringBuilder, value:String):Void {
+		text.append('${value.byteLength()}');
+		text.append(":");
+		text.append(value);
 	}
 }
 

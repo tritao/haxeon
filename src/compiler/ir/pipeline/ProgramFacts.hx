@@ -1,5 +1,6 @@
 package compiler.ir.pipeline;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolId;
@@ -329,21 +330,21 @@ class ProgramFacts {
 	 * objects, flat and inline value objects, serials) is not an input and is not part of it.
 	 */
 	public function inputState(profile:TargetProfile):String {
-		var out = new StringBuf();
+		var out = new StringBuilder();
 		function section(label:String, keys:Array<String>, render:(String) -> String):Void {
 			keys.sort(Reflect.compare);
-			out.add(label + "{");
+			out.append(label + "{");
 			for (key in keys)
-				out.add(key.byteLength() + ":" + key + "=" + render(key) + ",");
-			out.add("}\n");
+				out.append(key.byteLength() + ":" + key + "=" + render(key) + ",");
+			out.append("}\n");
 		}
 		function symbolSection(label:String, ids:Array<SymbolId>, render:(SymbolId) -> String):Void {
 			var entries = [for (id in ids) {name: id.name(), id: id}];
 			entries.sort((a, b) -> Reflect.compare(a.name, b.name));
-			out.add(label + "{");
+			out.append(label + "{");
 			for (entry in entries)
-				out.add(entry.name.byteLength() + ":" + entry.name + "=" + render(entry.id) + ",");
-			out.add("}\n");
+				out.append(entry.name.byteLength() + ":" + entry.name + "=" + render(entry.id) + ",");
+			out.append("}\n");
 		}
 		function flag(value:Null<Bool>):String {
 			if (value == null)
@@ -387,10 +388,10 @@ class ProgramFacts {
 		});
 		symbolSection("typedInterfaceContracts", [for (id in typedInterfaceContracts.keys()) id],
 			id -> Std.string(typedInterfaceContracts.get(id)));
-		out.add("allStructuresOpen{" + (allStructuresOpen ? "1" : "0") + "}\n");
+		out.append("allStructuresOpen{" + (allStructuresOpen ? "1" : "0") + "}\n");
 		section("openStructures", [for (key in openStructures.keys()) key], key -> flag(openStructures.get(key)));
-		out.add("nativeAbiTarget{" + nativeAbiTarget + "}");
-		out.add("target{" + profile.key() + "}");
+		out.append("nativeAbiTarget{" + nativeAbiTarget + "}");
+		out.append("target{" + profile.key() + "}");
 		return out.toString();
 	}
 

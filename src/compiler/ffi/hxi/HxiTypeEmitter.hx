@@ -1,5 +1,6 @@
 package compiler.ffi.hxi;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ffi.HaxeProjectionModel;
 import compiler.ffi.HaxeProjectionModel.ProjectedHandleKind;
@@ -31,19 +32,19 @@ class HxiTypeEmitter {
 			usesBorrowedBuffers: false
 		};
 
-	public static function emitConstants(output:StringBuf, model:HxiInterface,
+	public static function emitConstants(output:StringBuilder, model:HxiInterface,
 			constants:Array<{name:String, value:String}>, profile:HxiProjectionProfile):Void {
 		if (constants.length == 0)
 			return;
-		output.add('class ${HxiNameValidator.upperFirst(model.name)}Constants {\n');
+		output.append('class ${HxiNameValidator.upperFirst(model.name)}Constants {\n');
 		for (constant in constants) {
 			HxiNameValidator.emitDocumentation(output, model, constant.name, "\t");
-			output.add('\tpublic static inline final ${HxiNameValidator.projectedConstantName(constant.name, profile)}:Int = ${constant.value};\n');
+			output.append('\tpublic static inline final ${HxiNameValidator.projectedConstantName(constant.name, profile)}:Int = ${constant.value};\n');
 		}
-		output.add('}\n');
+		output.append('}\n');
 	}
 
-	public static function emitFlagsHelpers(output:StringBuf, enumDeclarations:Array<HxiDeclaration>, abi:HxiAbi,
+	public static function emitFlagsHelpers(output:StringBuilder, enumDeclarations:Array<HxiDeclaration>, abi:HxiAbi,
 			profile:HxiProjectionProfile):Void {
 		for (declaration in enumDeclarations)
 			switch declaration {
@@ -57,13 +58,13 @@ class HxiTypeEmitter {
 					if (layout == null)
 						throw new InternalError("Missing native flags layout");
 					var rawType = layout.size == 8 ? "Int64" : "Int";
-					output.add('/** Native boundary: discard bits not declared by this interface; fromRaw remains strict. */\n');
-					output.add('@:pure inline function __hxi_flags_from_native_$name(value:$rawType):${projected.haxeType} return ${HxiCNativeEmitter.nativeFlagsRead(projected.haxeType, "value", mask)};\n');
+					output.append('/** Native boundary: discard bits not declared by this interface; fromRaw remains strict. */\n');
+					output.append('@:pure inline function __hxi_flags_from_native_$name(value:$rawType):${projected.haxeType} return ${HxiCNativeEmitter.nativeFlagsRead(projected.haxeType, "value", mask)};\n');
 				default:
 			}
 	}
 
-	public static function emitEnumDecoders(output:StringBuf, plan:HaxeProjectionModel, functionModule:String,
+	public static function emitEnumDecoders(output:StringBuilder, plan:HaxeProjectionModel, functionModule:String,
 			splitTypes:Bool):Void {
 		var abi = plan.abi,
 			profile = plan.profile,
@@ -75,22 +76,22 @@ class HxiTypeEmitter {
 		for (declaration in plan.enums)
 			if (!declaration.flags) {
 				if (!emittedEnumDecoders) {
-					output.add('class ${HxiNameValidator.upperFirst(enumDecoderModule)}EnumDecoders {\n');
+					output.append('class ${HxiNameValidator.upperFirst(enumDecoderModule)}EnumDecoders {\n');
 					emittedEnumDecoders = true;
 				}
 				var projected = HxiNameValidator.projectedTypeReferenceName(declaration.name, profile),
 					wide = abi.classify(Named(declaration.nativeName)).match(EnumerationValue(_, 64, _));
 				var guard = HxiCNativeEmitter.nativeEnumCodeGuard([for (value in declaration.values) value.value],
 					wide);
-				output.add('public static function decode${declaration.name}(value:${wide ? "Int64" : "Int"}):$projected {\n');
-				output.add('if ($guard) return cast value;\n');
-				output.add('throw new std.Exception("Unknown native enum ${declaration.nativeName} value"); }\n');
+				output.append('public static function decode${declaration.name}(value:${wide ? "Int64" : "Int"}):$projected {\n');
+				output.append('if ($guard) return cast value;\n');
+				output.append('throw new std.Exception("Unknown native enum ${declaration.nativeName} value"); }\n');
 			}
 		if (emittedEnumDecoders)
-			output.add('}\n');
+			output.append('}\n');
 	}
 
-	public static function emitOpaqueHandles(output:StringBuf, plan:HaxeProjectionModel,
+	public static function emitOpaqueHandles(output:StringBuilder, plan:HaxeProjectionModel,
 			opaqueDeclarations:Array<HxiDeclaration>, pointerCloseHelper:String, pointerIsClosedHelper:String):Void {
 		var model = plan.source;
 		for (declaration in opaqueDeclarations)
@@ -102,28 +103,28 @@ class HxiTypeEmitter {
 						throw new InternalError('Missing projected opaque handle "$name"');
 					var projectedName = projectedHandle.name;
 					HxiNameValidator.emitDocumentation(output, model, name);
-					output.add('abstract $projectedName(runtime.NativeHandle<"native_pointer">) {\n');
-					output.add('\tpublic inline function isClosed():Bool return ${model.name}.$pointerIsClosedHelper(cast this);\n');
-					output.add('}\n');
+					output.append('abstract $projectedName(runtime.NativeHandle<"native_pointer">) {\n');
+					output.append('\tpublic inline function isClosed():Bool return ${model.name}.$pointerIsClosedHelper(cast this);\n');
+					output.append('}\n');
 					var ownedName = projectedHandle.ownedName;
-					output.add('abstract $ownedName(runtime.NativeHandle<"native_pointer">) {\n');
-					output.add('\tpublic inline function borrow():$projectedName return cast this;\n');
-					output.add('\tpublic inline function close():Bool return ${model.name}.$pointerCloseHelper(cast this);\n');
-					output.add('\tpublic inline function isClosed():Bool return ${model.name}.$pointerIsClosedHelper(cast this);\n');
-					output.add('}\n');
+					output.append('abstract $ownedName(runtime.NativeHandle<"native_pointer">) {\n');
+					output.append('\tpublic inline function borrow():$projectedName return cast this;\n');
+					output.append('\tpublic inline function close():Bool return ${model.name}.$pointerCloseHelper(cast this);\n');
+					output.append('\tpublic inline function isClosed():Bool return ${model.name}.$pointerIsClosedHelper(cast this);\n');
+					output.append('}\n');
 				case _:
 			}
 	}
 
-	public static function emitOpaqueHandleHelpers(output:StringBuf, opaqueDeclarations:Array<HxiDeclaration>,
+	public static function emitOpaqueHandleHelpers(output:StringBuilder, opaqueDeclarations:Array<HxiDeclaration>,
 			pointerCloseHelper:String, pointerIsClosedHelper:String):Void {
 		if (opaqueDeclarations.length != 0) {
-			output.add('@:hlNative("haxeon_runtime", "native_pointer_close") extern function $pointerCloseHelper(pointer:runtime.NativeHandle<"native_pointer">):Bool;\n');
-			output.add('@:hlNative("haxeon_runtime", "native_pointer_is_closed") extern function $pointerIsClosedHelper(pointer:runtime.NativeHandle<"native_pointer">):Bool;\n');
+			output.append('@:hlNative("haxeon_runtime", "native_pointer_close") extern function $pointerCloseHelper(pointer:runtime.NativeHandle<"native_pointer">):Bool;\n');
+			output.append('@:hlNative("haxeon_runtime", "native_pointer_is_closed") extern function $pointerIsClosedHelper(pointer:runtime.NativeHandle<"native_pointer">):Bool;\n');
 		}
 	}
 
-	public static function emitEnums(output:StringBuf, plan:HaxeProjectionModel,
+	public static function emitEnums(output:StringBuilder, plan:HaxeProjectionModel,
 			enumDeclarations:Array<HxiDeclaration>):Void {
 		var model = plan.source, abi = plan.abi, profile = plan.profile;
 		for (declaration in enumDeclarations)
@@ -143,7 +144,7 @@ class HxiTypeEmitter {
 					HxiNameValidator.emitDocumentation(output, model, name);
 					// A closed set of codes is a raw-value enum; combinable bits stay Flags.
 					var rawEnum = !flags && underlying.haxeType == "Int";
-					output.add(flags
+					output.append(flags
 						? 'enum abstract $projectedName(${underlying.haxeType}) implements Flags {\n'
 						: rawEnum ? 'enum $projectedName:Int {\n'
 						: 'enum abstract $projectedName(${underlying.haxeType}) {\n');
@@ -152,15 +153,15 @@ class HxiTypeEmitter {
 						var projectedValue = HxiNameValidator.projectedEnumValueName(projectedEnum, value.name),
 							literal = bits == 64 ? HxiCNativeEmitter.int64Literal(value.value)
 								: HxiCNativeEmitter.int64PartAsInt(value.value);
-						output.add(rawEnum
+						output.append(rawEnum
 							? '\t$projectedValue = $literal;\n' : '\tvar $projectedValue = $literal;\n');
 					}
-					output.add('}\n');
+					output.append('}\n');
 				case _:
 			}
 	}
 
-	public static function emitValueHandles(output:StringBuf, plan:HaxeProjectionModel,
+	public static function emitValueHandles(output:StringBuilder, plan:HaxeProjectionModel,
 			handleDeclarations:Array<HxiDeclaration>):Void {
 		var model = plan.source, abi = plan.abi, profile = plan.profile;
 		for (declaration in handleDeclarations)
@@ -175,12 +176,12 @@ class HxiTypeEmitter {
 					// Keep handles nominal at the Haxe boundary. Explicit construction and
 					// rawValue provide deliberate escape hatches without allowing two
 					// unrelated resource handles to flow through their shared Int ABI.
-					output.add('abstract $projectedName(Int) {\n');
-					output.add('\tpublic inline function new(value:Int = 0) this = value;\n');
-					output.add('\tpublic static inline function invalid():$projectedName return new $projectedName();\n');
-					output.add('\tpublic inline function isValid():Bool return cast(this, Int) != 0;\n');
-					output.add('\tpublic var rawValue(get, never):Int;\n\tinline function get_rawValue():Int return cast this;\n');
-					output.add('}\n');
+					output.append('abstract $projectedName(Int) {\n');
+					output.append('\tpublic inline function new(value:Int = 0) this = value;\n');
+					output.append('\tpublic static inline function invalid():$projectedName return new $projectedName();\n');
+					output.append('\tpublic inline function isValid():Bool return cast(this, Int) != 0;\n');
+					output.append('\tpublic var rawValue(get, never):Int;\n\tinline function get_rawValue():Int return cast this;\n');
+					output.append('}\n');
 					if (projectedHandle.owned != null) {
 						var ownedName = projectedHandle.owned.name,
 							destroySymbol = projectedHandle.owned.destroy;
@@ -204,38 +205,38 @@ class HxiTypeEmitter {
 						},
 							destroyFunctionName = HxiNameValidator.projectedFunctionName(destroyName, profile),
 							closeReturnType = closeResultValue == null ? "Bool" : 'Null<$closeResultValue>';
-						output.add('class $ownedName {\n');
-						output.add('\tprivate var __handle:$projectedName;\n');
-						output.add('\tprivate var __closed:Bool = false;\n');
-						output.add('\tprivate function new(handle:$projectedName) this.__handle = handle;\n');
-						output.add('\tpublic static function adopt(handle:$projectedName):$ownedName return new $ownedName(handle);\n');
-						output.add('\tpublic function borrow():$projectedName return this.__handle;\n');
-						output.add('\tpublic var rawValue(get, never):Int;\n\tfunction get_rawValue():Int return this.__handle.rawValue;\n');
-						output.add('\tpublic function isClosed():Bool return this.__closed;\n');
-						output.add('\tpublic function close():$closeReturnType {\n');
-						output.add('\t\tif (this.__closed) return ${closeResultValue == null ? "false" : "null"};\n');
-						output.add('\t\tthis.__closed = true;\n');
-						output.add('\t\tvar __value = this.__handle;\n');
-						output.add('\t\tthis.__handle = $projectedName.invalid();\n');
+						output.append('class $ownedName {\n');
+						output.append('\tprivate var __handle:$projectedName;\n');
+						output.append('\tprivate var __closed:Bool = false;\n');
+						output.append('\tprivate function new(handle:$projectedName) this.__handle = handle;\n');
+						output.append('\tpublic static function adopt(handle:$projectedName):$ownedName return new $ownedName(handle);\n');
+						output.append('\tpublic function borrow():$projectedName return this.__handle;\n');
+						output.append('\tpublic var rawValue(get, never):Int;\n\tfunction get_rawValue():Int return this.__handle.rawValue;\n');
+						output.append('\tpublic function isClosed():Bool return this.__closed;\n');
+						output.append('\tpublic function close():$closeReturnType {\n');
+						output.append('\t\tif (this.__closed) return ${closeResultValue == null ? "false" : "null"};\n');
+						output.append('\t\tthis.__closed = true;\n');
+						output.append('\t\tvar __value = this.__handle;\n');
+						output.append('\t\tthis.__handle = $projectedName.invalid();\n');
 						if (closeResultValue == null) {
-							output.add('\t\tif (__value.isValid()) ${model.name}.$destroyFunctionName(__value);\n');
-							output.add('\t\treturn true;\n');
+							output.append('\t\tif (__value.isValid()) ${model.name}.$destroyFunctionName(__value);\n');
+							output.append('\t\treturn true;\n');
 						} else {
-							output.add('\t\tif (__value.isValid()) return ${model.name}.$destroyFunctionName(__value);\n');
-							output.add('\t\treturn null;\n');
+							output.append('\t\tif (__value.isValid()) return ${model.name}.$destroyFunctionName(__value);\n');
+							output.append('\t\treturn null;\n');
 						}
-						output.add('\t}\n');
-						output.add('}\n');
+						output.append('\t}\n');
+						output.append('}\n');
 					}
 				case _:
 			}
 	}
 
-	public static function emitStructures(output:StringBuf, emitTypes:Bool, plan:HaxeProjectionModel,
+	public static function emitStructures(output:StringBuilder, emitTypes:Bool, plan:HaxeProjectionModel,
 			structureDeclarations:Array<HxiDeclaration>, declarations:Map<String, HxiDeclaration>, pointerSize:Int,
 			usage:HxiStructHelperUsage):Void {
 		var model = plan.source, abi = plan.abi, profile = plan.profile;
-		var target = emitTypes ? output : new StringBuf();
+		var target = emitTypes ? output : new StringBuilder();
 		for (declaration in structureDeclarations)
 			switch declaration {
 				case Structure(name, fields, _):
@@ -248,17 +249,17 @@ class HxiTypeEmitter {
 						rootSlots = Std.int(Math.ceil(size / pointerSize)),
 						pointerFree = HxiCNativeEmitter.pointerFreeValue(Named(name), declarations, []);
 					HxiNameValidator.emitDocumentation(target, model, name);
-					target.add('/** Managed storage; this struct value may be retained and reused across native calls. Native pointers derived from it are call-scoped. */\n');
-					target.add('abstract $projectedName(std.bytes.Bytes) from std.bytes.Bytes to std.bytes.Bytes {\n');
-					target.add('\tpublic static inline function byteSize():Int return $size;\n');
+					target.append('/** Managed storage; this struct value may be retained and reused across native calls. Native pointers derived from it are call-scoped. */\n');
+					target.append('abstract $projectedName(std.bytes.Bytes) from std.bytes.Bytes to std.bytes.Bytes {\n');
+					target.append('\tpublic static inline function byteSize():Int return $size;\n');
 					if (pointerFree) {
 						// The managed bytes own numeric storage; only pointer-bearing records need extra roots.
-						target.add('\tpublic static inline function __hxi_attach(bytes:std.bytes.Bytes):$projectedName return cast bytes;\n');
-						target.add('\tpublic static function arrayOf(values:Array<$projectedName>):$projectedName { var bytes = ${model.name}.__hxi_struct_alloc(values.length * $size); for (index in 0...values.length) ${model.name}.__hxi_struct_copy(bytes, index * $size, values[index], $size); return cast bytes; }\n');
+						target.append('\tpublic static inline function __hxi_attach(bytes:std.bytes.Bytes):$projectedName return cast bytes;\n');
+						target.append('\tpublic static function arrayOf(values:Array<$projectedName>):$projectedName { var bytes = ${model.name}.__hxi_struct_alloc(values.length * $size); for (index in 0...values.length) ${model.name}.__hxi_struct_copy(bytes, index * $size, values[index], $size); return cast bytes; }\n');
 					} else {
 						// The roots, which keep alive what the pointer fields borrow, are made when the first is stored (ADR 0017).
-						target.add('\tpublic static function __hxi_attach(bytes:std.bytes.Bytes):$projectedName return cast ${model.name}.__hxi_struct_storage(bytes);\n');
-						target.add('\tpublic static function arrayOf(values:Array<$projectedName>):$projectedName { var storage = ${model.name}.__hxi_struct_alloc(values.length * $size); var bytes = ${model.name}.__hxi_struct_storage(storage); for (index in 0...values.length) { ${model.name}.__hxi_struct_copy(storage, index * $size, values[index], $size); ${model.name}.__hxi_struct_move_roots(values[index], 1, bytes, index * $rootSlots + 1, $rootSlots, values.length * $rootSlots + 1); } return cast bytes; }\n');
+						target.append('\tpublic static function __hxi_attach(bytes:std.bytes.Bytes):$projectedName return cast ${model.name}.__hxi_struct_storage(bytes);\n');
+						target.append('\tpublic static function arrayOf(values:Array<$projectedName>):$projectedName { var storage = ${model.name}.__hxi_struct_alloc(values.length * $size); var bytes = ${model.name}.__hxi_struct_storage(storage); for (index in 0...values.length) { ${model.name}.__hxi_struct_copy(storage, index * $size, values[index], $size); ${model.name}.__hxi_struct_move_roots(values[index], 1, bytes, index * $rootSlots + 1, $rootSlots, values.length * $rootSlots + 1); } return cast bytes; }\n');
 					}
 					usage.usesNestedStructures = true;
 					var sizeField = Lambda.find(fields, field -> field.structSize),
@@ -266,7 +267,7 @@ class HxiTypeEmitter {
 							: ' ${model.name}.__hxi_struct_setI32(bytes, ${abi.fieldOffset(name, sizeField.name)}, $size);';
 					var retainStorage = pointerFree ? ' this = bytes;'
 						: ' this = ${model.name}.__hxi_struct_storage(bytes);';
-					target.add('\tpublic inline function new() { var bytes = std.bytes.Bytes.alloc($size); for (index in 0...$size) bytes.set(index, 0);$sizeInitialization$retainStorage }\n');
+					target.append('\tpublic inline function new() { var bytes = std.bytes.Bytes.alloc($size); for (index in 0...$size) bytes.set(index, 0);$sizeInitialization$retainStorage }\n');
 					for (field in fields) {
 						var projectedField = Lambda.find(projectedStruct.fields,
 							value -> value.nativeName == field.name);
@@ -290,13 +291,13 @@ class HxiTypeEmitter {
 										lengthExpression = "values.length",
 										rootSlot = Std.int(fieldOffset / pointerSize) + 1;
 								HxiNameValidator.emitDocumentation(target, model, '$name.${field.name}', "\t");
-								target.add('\tpublic function set_$fieldName(values:Array<$pointed>):Void { var bytes = $pointed.arrayOf(values); ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
+								target.append('\tpublic function set_$fieldName(values:Array<$pointed>):Void { var bytes = $pointed.arrayOf(values); ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
 								var pointedStruct = Lambda.find(plan.structures, value -> value.name == pointed);
 								if (pointedStruct != null
 									&& HxiCNativeEmitter.pointerFreeValue(Named(pointedStruct.nativeName),
 									declarations, [])) {
 									var packedLength = "values.length";
-									target.add('\tpublic function set_${fieldName}_packed(values:${pointed}Buffer):Void { var bytes = values.__hxi_bytes(); ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $packedLength); }\n');
+									target.append('\tpublic function set_${fieldName}_packed(values:${pointed}Buffer):Void { var bytes = values.__hxi_bytes(); ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $packedLength); }\n');
 								}
 								continue;
 							}
@@ -320,8 +321,8 @@ class HxiTypeEmitter {
 										: '${model.name}.__hxi_struct_getI32(this, ${abi.fieldOffset(name, lengthField.name)})',
 									rootSlot = Std.int(fieldOffset / pointerSize) + 1;
 								HxiNameValidator.emitDocumentation(target, model, '$name.${field.name}', "\t");
-								target.add('\tpublic function get_$fieldName():Array<String> { var __roots = ${model.name}.__hxi_struct_get_roots(this); var bytes = __roots == null ? null : __roots[$rootSlot]; var count = $countExpression; var values:Array<String> = []; if (bytes != null) for (index in 0...count) { var __item = ${model.name}.__hxi_struct_get_utf8(bytes, index * $pointerSize, false); if (__item != null) values.push(__item); } return values; }\n');
-								target.add('\tpublic function set_$fieldName(values:Array<String>):Void { var bytes = ${model.name}.__hxi_struct_storage(${model.name}.__hxi_struct_alloc(values.length * $pointerSize)); var roots = ${model.name}.__hxi_struct_roots(bytes, values.length + 1); for (index in 0...values.length) { var __text = ${model.name}.__hxi_struct_utf8_copy(values[index]); ${model.name}.__hxi_struct_set_borrowed_bytes(bytes, index * $pointerSize, __text); roots[index + 1] = __text; } ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
+								target.append('\tpublic function get_$fieldName():Array<String> { var __roots = ${model.name}.__hxi_struct_get_roots(this); var bytes = __roots == null ? null : __roots[$rootSlot]; var count = $countExpression; var values:Array<String> = []; if (bytes != null) for (index in 0...count) { var __item = ${model.name}.__hxi_struct_get_utf8(bytes, index * $pointerSize, false); if (__item != null) values.push(__item); } return values; }\n');
+								target.append('\tpublic function set_$fieldName(values:Array<String>):Void { var bytes = ${model.name}.__hxi_struct_storage(${model.name}.__hxi_struct_alloc(values.length * $pointerSize)); var roots = ${model.name}.__hxi_struct_roots(bytes, values.length + 1); for (index in 0...values.length) { var __text = ${model.name}.__hxi_struct_utf8_copy(values[index]); ${model.name}.__hxi_struct_set_borrowed_bytes(bytes, index * $pointerSize, __text); roots[index + 1] = __text; } ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
 								continue;
 							}
 							usage.usesBorrowedBuffers = true;
@@ -330,8 +331,8 @@ class HxiTypeEmitter {
 								rootSlot = Std.int(fieldOffset / pointerSize) + 1,
 								lengthExpression = "value.length";
 							HxiNameValidator.emitDocumentation(target, model, '$name.${field.name}', "\t");
-							target.add('\tpublic inline function get_${fieldName}_bytes():std.bytes.Bytes return ${model.name}.__hxi_struct_copy_pointer(this, $fieldOffset, ${abi.fieldOffset(name, lengthField.name)}, $lengthBytes);\n');
-							target.add('\tpublic function set_${fieldName}_bytes(value:std.bytes.Bytes):Void { ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = value; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, value); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
+							target.append('\tpublic inline function get_${fieldName}_bytes():std.bytes.Bytes return ${model.name}.__hxi_struct_copy_pointer(this, $fieldOffset, ${abi.fieldOffset(name, lengthField.name)}, $lengthBytes);\n');
+							target.append('\tpublic function set_${fieldName}_bytes(value:std.bytes.Bytes):Void { ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = value; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, value); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
 							continue;
 						}
 						var array = HxiCNativeEmitter.arrayType(field.type, declarations);
@@ -344,12 +345,12 @@ class HxiTypeEmitter {
 									baseSlot = Std.int(fieldOffset / pointerSize);
 								HxiNameValidator.emitDocumentation(target, model, '$name.${field.name}', "\t");
 								if (HxiCNativeEmitter.pointerFreeValue(array.element, declarations, [])) {
-									target.add('\tpublic function get_${fieldName}(index:Int):${nestedElement.name} { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); return cast ${model.name}.__hxi_struct_slice(this, $fieldOffset + index * ${nestedElement.size}, ${nestedElement.size}); }\n');
-									target.add('\tpublic function set_${fieldName}(index:Int, value:${nestedElement.name}):Void { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); ${model.name}.__hxi_struct_copy(this, $fieldOffset + index * ${nestedElement.size}, value, ${nestedElement.size}); }\n');
+									target.append('\tpublic function get_${fieldName}(index:Int):${nestedElement.name} { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); return cast ${model.name}.__hxi_struct_slice(this, $fieldOffset + index * ${nestedElement.size}, ${nestedElement.size}); }\n');
+									target.append('\tpublic function set_${fieldName}(index:Int, value:${nestedElement.name}):Void { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); ${model.name}.__hxi_struct_copy(this, $fieldOffset + index * ${nestedElement.size}, value, ${nestedElement.size}); }\n');
 									continue;
 								}
-								target.add('\tpublic function get_${fieldName}(index:Int):${nestedElement.name} { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); var offset = $fieldOffset + index * ${nestedElement.size}; var bytes = ${model.name}.__hxi_struct_storage(${model.name}.__hxi_struct_slice(this, offset, ${nestedElement.size})); ${model.name}.__hxi_struct_move_roots(this, $baseSlot + index * $nestedSlots + 1, bytes, 1, $nestedSlots, ${nestedSlots + 1}); return cast bytes; }\n');
-								target.add('\tpublic function set_${fieldName}(index:Int, value:${nestedElement.name}):Void { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); var offset = $fieldOffset + index * ${nestedElement.size}; ${model.name}.__hxi_struct_copy(this, offset, value, ${nestedElement.size}); ${model.name}.__hxi_struct_move_roots(value, 1, this, $baseSlot + index * $nestedSlots + 1, $nestedSlots, ${rootSlots + 1}); }\n');
+								target.append('\tpublic function get_${fieldName}(index:Int):${nestedElement.name} { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); var offset = $fieldOffset + index * ${nestedElement.size}; var bytes = ${model.name}.__hxi_struct_storage(${model.name}.__hxi_struct_slice(this, offset, ${nestedElement.size})); ${model.name}.__hxi_struct_move_roots(this, $baseSlot + index * $nestedSlots + 1, bytes, 1, $nestedSlots, ${nestedSlots + 1}); return cast bytes; }\n');
+								target.append('\tpublic function set_${fieldName}(index:Int, value:${nestedElement.name}):Void { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); var offset = $fieldOffset + index * ${nestedElement.size}; ${model.name}.__hxi_struct_copy(this, offset, value, ${nestedElement.size}); ${model.name}.__hxi_struct_move_roots(value, 1, this, $baseSlot + index * $nestedSlots + 1, $nestedSlots, ${rootSlots + 1}); }\n');
 								continue;
 							}
 							if (HxiCNativeEmitter.arrayType(array.element, declarations) != null)
@@ -379,12 +380,12 @@ class HxiTypeEmitter {
 								setterType: HxiCNativeEmitter.structAccessHaxeType(arrayAccess)
 							});
 							HxiNameValidator.emitDocumentation(target, model, '$name.${field.name}', "\t");
-							target.add('\tpublic inline function get_${fieldName}(index:Int):${element.haxeType} { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); return $arrayRead; }\n');
-							target.add('\tpublic inline function set_${fieldName}(index:Int, value:${element.haxeType}):Void { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); ${model.name}.__hxi_struct_set${arrayAccess}(this, $fieldOffset + index * $stride, $arrayWrite); }\n');
+							target.append('\tpublic inline function get_${fieldName}(index:Int):${element.haxeType} { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); return $arrayRead; }\n');
+							target.append('\tpublic inline function set_${fieldName}(index:Int, value:${element.haxeType}):Void { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); ${model.name}.__hxi_struct_set${arrayAccess}(this, $fieldOffset + index * $stride, $arrayWrite); }\n');
 							if (element.code == 1 || element.code == 2) {
 								usage.usesNestedStructures = true;
-								target.add('\tpublic inline function get_${fieldName}_bytes():std.bytes.Bytes return ${model.name}.__hxi_struct_slice(this, $fieldOffset, ${array.length});\n');
-								target.add('\tpublic inline function set_${fieldName}_bytes(value:std.bytes.Bytes):Void ${model.name}.__hxi_struct_copy(this, $fieldOffset, value, ${array.length});\n');
+								target.append('\tpublic inline function get_${fieldName}_bytes():std.bytes.Bytes return ${model.name}.__hxi_struct_slice(this, $fieldOffset, ${array.length});\n');
+								target.append('\tpublic inline function set_${fieldName}_bytes(value:std.bytes.Bytes):Void ${model.name}.__hxi_struct_copy(this, $fieldOffset, value, ${array.length});\n');
 							}
 							continue;
 						}
@@ -395,12 +396,12 @@ class HxiTypeEmitter {
 								baseSlot = Std.int(fieldOffset / pointerSize);
 							HxiNameValidator.emitDocumentation(target, model, '$name.${field.name}', "\t");
 							if (HxiCNativeEmitter.pointerFreeValue(field.type, declarations, [])) {
-								target.add('\tpublic inline function get_$fieldName():${nested.name} return cast ${model.name}.__hxi_struct_slice(this, $fieldOffset, ${nested.size});\n');
-								target.add('\tpublic inline function set_$fieldName(value:${nested.name}):Void ${model.name}.__hxi_struct_copy(this, $fieldOffset, value, ${nested.size});\n');
+								target.append('\tpublic inline function get_$fieldName():${nested.name} return cast ${model.name}.__hxi_struct_slice(this, $fieldOffset, ${nested.size});\n');
+								target.append('\tpublic inline function set_$fieldName(value:${nested.name}):Void ${model.name}.__hxi_struct_copy(this, $fieldOffset, value, ${nested.size});\n');
 								continue;
 							}
-							target.add('\tpublic function get_$fieldName():${nested.name} { var bytes = ${model.name}.__hxi_struct_storage(${model.name}.__hxi_struct_slice(this, $fieldOffset, ${nested.size})); ${model.name}.__hxi_struct_move_roots(this, $baseSlot + 1, bytes, 1, $nestedSlots, ${nestedSlots + 1}); return cast bytes; }\n');
-							target.add('\tpublic function set_$fieldName(value:${nested.name}):Void { ${model.name}.__hxi_struct_copy(this, $fieldOffset, value, ${nested.size}); ${model.name}.__hxi_struct_move_roots(value, 1, this, $baseSlot + 1, $nestedSlots, ${rootSlots + 1}); }\n');
+							target.append('\tpublic function get_$fieldName():${nested.name} { var bytes = ${model.name}.__hxi_struct_storage(${model.name}.__hxi_struct_slice(this, $fieldOffset, ${nested.size})); ${model.name}.__hxi_struct_move_roots(this, $baseSlot + 1, bytes, 1, $nestedSlots, ${nestedSlots + 1}); return cast bytes; }\n');
+							target.append('\tpublic function set_$fieldName(value:${nested.name}):Void { ${model.name}.__hxi_struct_copy(this, $fieldOffset, value, ${nested.size}); ${model.name}.__hxi_struct_move_roots(value, 1, this, $baseSlot + 1, $nestedSlots, ${rootSlots + 1}); }\n');
 							continue;
 						}
 						var value = HxiCNativeEmitter.project(abi.classify(field.type), false, profile);
@@ -461,14 +462,14 @@ class HxiTypeEmitter {
 							'${model.name}.__hxi_struct_set${access}(this, $fieldOffset, $writeExpression)',
 							declarations);
 					}
-					target.add('}\n');
+					target.append('}\n');
 					if (pointerFree) {
-						target.add('/** Owned contiguous records. The typed wrapper is erased; storage and bounds logic are shared. */\n@:forward(length) abstract ${projectedName}Buffer(runtime.StructBufferStorage) {\n');
+						target.append('/** Owned contiguous records. The typed wrapper is erased; storage and bounds logic are shared. */\n@:forward(length) abstract ${projectedName}Buffer(runtime.StructBufferStorage) {\n');
 						var bufferSizeOffset = sizeField == null ? -1 : abi.fieldOffset(name, sizeField.name);
-						target.add('\tpublic function new(length:Int) { this = new runtime.StructBufferStorage(length, $size, $bufferSizeOffset); }\n');
-						target.add('\tpublic inline function __hxi_bytes():std.bytes.Bytes return this.bytes;\n');
-						target.add('\tpublic function copy(index:Int):$projectedName return cast ${model.name}.__hxi_struct_slice(this.bytes, this.offset(index), $size);\n');
-						target.add('\tpublic function set(index:Int, value:$projectedName):Void ${model.name}.__hxi_struct_copy(this.bytes, this.offset(index), value, $size);\n');
+						target.append('\tpublic function new(length:Int) { this = new runtime.StructBufferStorage(length, $size, $bufferSizeOffset); }\n');
+						target.append('\tpublic inline function __hxi_bytes():std.bytes.Bytes return this.bytes;\n');
+						target.append('\tpublic function copy(index:Int):$projectedName return cast ${model.name}.__hxi_struct_slice(this.bytes, this.offset(index), $size);\n');
+						target.append('\tpublic function set(index:Int, value:$projectedName):Void ${model.name}.__hxi_struct_copy(this.bytes, this.offset(index), value, $size);\n');
 						for (field in fields) {
 							var projectedField = Lambda.find(projectedStruct.fields,
 								value -> value.nativeName == field.name);
@@ -478,7 +479,7 @@ class HxiTypeEmitter {
 								fieldOffset = abi.fieldOffset(name, field.name);
 							var nested = HxiCNativeEmitter.structureType(field.type, declarations, profile, abi);
 							if (nested != null) {
-								target.add('\tpublic function set_$fieldName(index:Int, value:${nested.name}):Void ${model.name}.__hxi_struct_copy(this.bytes, this.offset(index) + $fieldOffset, value, ${nested.size});\n');
+								target.append('\tpublic function set_$fieldName(index:Int, value:${nested.name}):Void ${model.name}.__hxi_struct_copy(this.bytes, this.offset(index) + $fieldOffset, value, ${nested.size});\n');
 								continue;
 							}
 							// Arrays can be filled by constructing a record and set(); scalar and
@@ -494,9 +495,9 @@ class HxiTypeEmitter {
 							var write = value.code == 15
 								? "value ? 1 : 0" : (HxiCNativeEmitter.isHandleAbi(abi.classify(field.type))
 								|| abi.isEnumValue(abi.classify(field.type))) ? "value.rawValue" : "value";
-							target.add('\tpublic function set_$fieldName(index:Int, value:${value.haxeType}):Void ${model.name}.__hxi_struct_set${access}(this.bytes, this.offset(index) + $fieldOffset, $write);\n');
+							target.append('\tpublic function set_$fieldName(index:Int, value:${value.haxeType}):Void ${model.name}.__hxi_struct_set${access}(this.bytes, this.offset(index) + $fieldOffset, $write);\n');
 						}
-						target.add('}\n');
+						target.append('}\n');
 					}
 				case _:
 			}
@@ -563,55 +564,55 @@ class HxiTypeEmitter {
 			}
 	}
 
-	public static function emitStructRuntimeHelpers(output:StringBuf, structureCount:Int, hasCallbacks:Bool,
+	public static function emitStructRuntimeHelpers(output:StringBuilder, structureCount:Int, hasCallbacks:Bool,
 			pointerOwnedSlotHelper:String, usage:HxiStructHelperUsage):Void {
 		if (usage.usesNestedStructures) {
-			output.add('@:hlNative("haxeon_runtime", "__bytes_alloc") extern function __hxi_struct_alloc(length:Int):std.bytes.Bytes;\n');
-			output.add('@:hlNative("haxeon_runtime", "structSlice") extern function __hxi_struct_slice(bytes:std.bytes.Bytes, offset:Int, length:Int):std.bytes.Bytes;\n');
-			output.add('@:hlNative("haxeon_runtime", "structCopy") extern function __hxi_struct_copy(bytes:std.bytes.Bytes, offset:Int, value:std.bytes.Bytes, length:Int):Void;\n');
+			output.append('@:hlNative("haxeon_runtime", "__bytes_alloc") extern function __hxi_struct_alloc(length:Int):std.bytes.Bytes;\n');
+			output.append('@:hlNative("haxeon_runtime", "structSlice") extern function __hxi_struct_slice(bytes:std.bytes.Bytes, offset:Int, length:Int):std.bytes.Bytes;\n');
+			output.append('@:hlNative("haxeon_runtime", "structCopy") extern function __hxi_struct_copy(bytes:std.bytes.Bytes, offset:Int, value:std.bytes.Bytes, length:Int):Void;\n');
 		}
 		if (structureCount > 0 || usage.usesUtf8StringCopies) {
-			output.add('@:hlNative("haxeon_runtime", "structStorage") extern function __hxi_struct_storage(bytes:std.bytes.Bytes):std.bytes.Bytes;\n');
-			output.add('@:hlNative("haxeon_runtime", "structGetRoots") extern function __hxi_struct_get_roots(bytes:std.bytes.Bytes):Null<Array<Null<std.bytes.Bytes>>>;\n');
-			output.add('@:hlNative("haxeon_runtime", "structSetRoots") extern function __hxi_struct_set_roots(bytes:std.bytes.Bytes, roots:Array<Null<std.bytes.Bytes>>):Void;\n');
-			output.add('/** The roots of structure storage `bytes`, made with `count` empty slots when it has none yet. */\n');
-			output.add('function __hxi_struct_roots(bytes:std.bytes.Bytes, count:Int):Array<Null<std.bytes.Bytes>> { var roots = __hxi_struct_get_roots(bytes); if (roots != null) return roots; var made:Array<Null<std.bytes.Bytes>> = []; made.resize(count); __hxi_struct_set_roots(bytes, made); return made; }\n');
-			output.add('/** Copies `count` root slots of `source` from `from` over those of `target` from `to`, making the target\'s (`targetSlots`) only when there is one to copy or to clear. */\n');
-			output.add('function __hxi_struct_move_roots(source:std.bytes.Bytes, from:Int, target:std.bytes.Bytes, to:Int, count:Int, targetSlots:Int):Void { var sourceRoots = __hxi_struct_get_roots(source); if (sourceRoots == null && __hxi_struct_get_roots(target) == null) return; var targetRoots = __hxi_struct_roots(target, targetSlots); for (slot in 0...count) targetRoots[to + slot] = sourceRoots == null ? null : sourceRoots[from + slot]; }\n');
+			output.append('@:hlNative("haxeon_runtime", "structStorage") extern function __hxi_struct_storage(bytes:std.bytes.Bytes):std.bytes.Bytes;\n');
+			output.append('@:hlNative("haxeon_runtime", "structGetRoots") extern function __hxi_struct_get_roots(bytes:std.bytes.Bytes):Null<Array<Null<std.bytes.Bytes>>>;\n');
+			output.append('@:hlNative("haxeon_runtime", "structSetRoots") extern function __hxi_struct_set_roots(bytes:std.bytes.Bytes, roots:Array<Null<std.bytes.Bytes>>):Void;\n');
+			output.append('/** The roots of structure storage `bytes`, made with `count` empty slots when it has none yet. */\n');
+			output.append('function __hxi_struct_roots(bytes:std.bytes.Bytes, count:Int):Array<Null<std.bytes.Bytes>> { var roots = __hxi_struct_get_roots(bytes); if (roots != null) return roots; var made:Array<Null<std.bytes.Bytes>> = []; made.resize(count); __hxi_struct_set_roots(bytes, made); return made; }\n');
+			output.append('/** Copies `count` root slots of `source` from `from` over those of `target` from `to`, making the target\'s (`targetSlots`) only when there is one to copy or to clear. */\n');
+			output.append('function __hxi_struct_move_roots(source:std.bytes.Bytes, from:Int, target:std.bytes.Bytes, to:Int, count:Int, targetSlots:Int):Void { var sourceRoots = __hxi_struct_get_roots(source); if (sourceRoots == null && __hxi_struct_get_roots(target) == null) return; var targetRoots = __hxi_struct_roots(target, targetSlots); for (slot in 0...count) targetRoots[to + slot] = sourceRoots == null ? null : sourceRoots[from + slot]; }\n');
 		}
 		if (usage.usesPointerFields) {
-			output.add('@:hlNative("haxeon_runtime", "structGetPointer") extern function __hxi_struct_get_pointer(bytes:std.bytes.Bytes, offset:Int, nullable:Bool):runtime.NativeHandle<"native_pointer">;\n');
-			output.add('@:hlNative("haxeon_runtime", "structSetPointer") extern function __hxi_struct_set_pointer(bytes:std.bytes.Bytes, offset:Int, value:runtime.NativeHandle<"native_pointer">, nullable:Bool):Void;\n');
-			output.add('@:hlNative("haxeon_runtime", "structSetBorrowedBytes") extern function __hxi_struct_set_borrowed_bytes(bytes:std.bytes.Bytes, offset:Int, value:std.bytes.Bytes):Void;\n');
+			output.append('@:hlNative("haxeon_runtime", "structGetPointer") extern function __hxi_struct_get_pointer(bytes:std.bytes.Bytes, offset:Int, nullable:Bool):runtime.NativeHandle<"native_pointer">;\n');
+			output.append('@:hlNative("haxeon_runtime", "structSetPointer") extern function __hxi_struct_set_pointer(bytes:std.bytes.Bytes, offset:Int, value:runtime.NativeHandle<"native_pointer">, nullable:Bool):Void;\n');
+			output.append('@:hlNative("haxeon_runtime", "structSetBorrowedBytes") extern function __hxi_struct_set_borrowed_bytes(bytes:std.bytes.Bytes, offset:Int, value:std.bytes.Bytes):Void;\n');
 		}
 		if (usage.usesOwnedPointerSlots)
-			output.add('@:hlNative("haxeon_runtime", "native_pointer_owned_from_slot") extern function $pointerOwnedSlotHelper(bytes:std.bytes.Bytes, offset:Int, library:String, symbol:String, signature:String, release:String, nullable:Bool):runtime.NativeHandle<"native_pointer">;\n');
+			output.append('@:hlNative("haxeon_runtime", "native_pointer_owned_from_slot") extern function $pointerOwnedSlotHelper(bytes:std.bytes.Bytes, offset:Int, library:String, symbol:String, signature:String, release:String, nullable:Bool):runtime.NativeHandle<"native_pointer">;\n');
 		if (usage.usesUtf8Fields) {
-			output.add('@:hlNative("haxeon_runtime", "structGetUtf8") extern function __hxi_struct_get_utf8(bytes:std.bytes.Bytes, offset:Int, nullable:Bool):Null<String>;\n');
-			output.add('@:hlNative("haxeon_runtime", "structSetUtf8") extern function __hxi_struct_set_utf8(bytes:std.bytes.Bytes, offset:Int, value:Null<String>, nullable:Bool):Void;\n');
+			output.append('@:hlNative("haxeon_runtime", "structGetUtf8") extern function __hxi_struct_get_utf8(bytes:std.bytes.Bytes, offset:Int, nullable:Bool):Null<String>;\n');
+			output.append('@:hlNative("haxeon_runtime", "structSetUtf8") extern function __hxi_struct_set_utf8(bytes:std.bytes.Bytes, offset:Int, value:Null<String>, nullable:Bool):Void;\n');
 		}
 		if (usage.usesUtf8StringCopies)
-			output.add('@:hlNative("haxeon_runtime", "structUtf8Copy") extern function __hxi_struct_utf8_copy(value:String):std.bytes.Bytes;\n');
+			output.append('@:hlNative("haxeon_runtime", "structUtf8Copy") extern function __hxi_struct_utf8_copy(value:String):std.bytes.Bytes;\n');
 		if (usage.usesBorrowedBuffers)
-			output.add('@:hlNative("haxeon_runtime", "structCopyPointer") extern function __hxi_struct_copy_pointer(bytes:std.bytes.Bytes, pointerOffset:Int, lengthOffset:Int, lengthBytes:Int):std.bytes.Bytes;\n');
+			output.append('@:hlNative("haxeon_runtime", "structCopyPointer") extern function __hxi_struct_copy_pointer(bytes:std.bytes.Bytes, pointerOffset:Int, lengthOffset:Int, lengthBytes:Int):std.bytes.Bytes;\n');
 		if (hasCallbacks)
 			HxiCallbackEmitter.emitCallbackCreateExtern(output);
 		for (access in ["I8", "U8", "I16", "U16", "I32", "I64", "F32", "F64"]) {
 			var types = usage.structAccesses.get(access);
 			if (types == null)
 				continue;
-			output.add('@:hlNative("haxeon_runtime", "get$access") extern function __hxi_struct_get$access(bytes:std.bytes.Bytes, offset:Int):${types.type};\n');
-			output.add('@:hlNative("haxeon_runtime", "set$access") extern function __hxi_struct_set$access(bytes:std.bytes.Bytes, offset:Int, value:${types.setterType}):Void;\n');
+			output.append('@:hlNative("haxeon_runtime", "get$access") extern function __hxi_struct_get$access(bytes:std.bytes.Bytes, offset:Int):${types.type};\n');
+			output.append('@:hlNative("haxeon_runtime", "set$access") extern function __hxi_struct_set$access(bytes:std.bytes.Bytes, offset:Int, value:${types.setterType}):Void;\n');
 		}
 	}
 
-	static function emitScalarProperty(output:StringBuf, model:HxiInterface, recordName:String, field:HxiField,
+	static function emitScalarProperty(output:StringBuilder, model:HxiInterface, recordName:String, field:HxiField,
 			name:String, type:String, read:String, write:String, declarations:Map<String, HxiDeclaration>):Void {
 		var writable = !HxiCNativeEmitter.isConstFieldType(field.type, declarations);
 		HxiNameValidator.emitDocumentation(output, model, '$recordName.${field.name}', "\t");
-		output.add('\tpublic var $name(get, ${writable ? "set" : "never"}):$type;\n');
-		output.add('\tpublic inline function get_$name():$type return $read;\n');
+		output.append('\tpublic var $name(get, ${writable ? "set" : "never"}):$type;\n');
+		output.append('\tpublic inline function get_$name():$type return $read;\n');
 		if (writable)
-			output.add('\tpublic inline function set_$name(value:$type):$type { $write; return value; }\n');
+			output.append('\tpublic inline function set_$name(value:$type):$type { $write; return value; }\n');
 	}
 }

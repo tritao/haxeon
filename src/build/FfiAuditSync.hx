@@ -1,5 +1,6 @@
 package build;
 
+import std.text.StringBuilder;
 import build.WorkspaceManifest;
 import compiler.core.InternalError;
 import compiler.core.Paths;
@@ -90,15 +91,15 @@ class FfiAuditSync {
 
 	/** Removes any `// @hxi-inputs-sha256:` stamp line from `.hxi` text so downstream hashes track ABI bodies. */
 	public static function stripStamp(content:String):String {
-		var output = new StringBuf(),
+		var output = new StringBuilder(),
 			lines = content.split("\n");
 		for (i in 0...lines.length) {
 			var trimmed = StringTools.trim(lines[i]);
 			if (StringTools.startsWith(trimmed, STAMP_PREFIX))
 				continue;
-			output.add(lines[i]);
+			output.append(lines[i]);
 			if (i + 1 < lines.length)
-				output.add("\n");
+				output.append("\n");
 		}
 		return output.toString();
 	}
@@ -139,46 +140,46 @@ class FfiAuditSync {
 	 * local C header closure, and the stripped bodies of `resolvedDependencyHxi`.
 	 */
 	public static function computeInputHash(audit:ResolvedFfiAudit, resolvedDependencyHxi:Array<String>):String {
-		var buf = new StringBuf();
-		buf.add(HASH_VERSION);
-		buf.add("\nprofile=");
-		buf.add(audit.config.profile);
-		buf.add("\nlibrary=");
-		buf.add(audit.config.library ?? "");
-		buf.add("\ninterface=");
-		buf.add(audit.config.interfaceName ?? "");
-		buf.add("\nsourceLabel=");
-		buf.add(normalizeSlashes(audit.sourceLabel));
-		buf.add("\ntargets=");
-		buf.add(audit.config.targets.join(","));
-		buf.add("\ndepends=");
-		buf.add(audit.config.depends.join(","));
-		buf.add("\ndefines=");
-		buf.add(audit.config.defines.join("\x1f"));
+		var buf = new StringBuilder();
+		buf.append(HASH_VERSION);
+		buf.append("\nprofile=");
+		buf.append(audit.config.profile);
+		buf.append("\nlibrary=");
+		buf.append(audit.config.library ?? "");
+		buf.append("\ninterface=");
+		buf.append(audit.config.interfaceName ?? "");
+		buf.append("\nsourceLabel=");
+		buf.append(normalizeSlashes(audit.sourceLabel));
+		buf.append("\ntargets=");
+		buf.append(audit.config.targets.join(","));
+		buf.append("\ndepends=");
+		buf.append(audit.config.depends.join(","));
+		buf.append("\ndefines=");
+		buf.append(audit.config.defines.join("\x1f"));
 		var excludedKeys = [for (excluded in audit.excludeHeaders) relativeKey(audit.packageRoot, excluded)];
 		excludedKeys.sort(Reflect.compare);
-		buf.add("\nexcludeHeaders=");
-		buf.add(excludedKeys.join(","));
-		buf.add("\n");
+		buf.append("\nexcludeHeaders=");
+		buf.append(excludedKeys.join(","));
+		buf.append("\n");
 		for (headerPath in collectLocalHeaders(audit.header, audit.includes)) {
 			var bytes = File.getBytes(headerPath);
-			buf.add("header:");
-			buf.add(relativeKey(audit.packageRoot, headerPath));
-			buf.add(":");
-			buf.add(bytes.length);
-			buf.add(":");
-			buf.add(Sha256.make(bytes).toHex());
-			buf.add("\n");
+			buf.append("header:");
+			buf.append(relativeKey(audit.packageRoot, headerPath));
+			buf.append(":");
+			buf.append('${bytes.length}');
+			buf.append(":");
+			buf.append(Sha256.make(bytes).toHex());
+			buf.append("\n");
 		}
 		for (depPath in resolvedDependencyHxi) {
 			if (!FileSystem.exists(depPath) || FileSystem.isDirectory(depPath))
 				throw new InternalError(MissingPath.describe("FFI audit dependency HXI", depPath));
 			var body = stripStamp(File.getContent(depPath));
-			buf.add("dep:");
-			buf.add(relativeKey(audit.packageRoot, depPath));
-			buf.add(":");
-			buf.add(TextDigest.sha256(body));
-			buf.add("\n");
+			buf.append("dep:");
+			buf.append(relativeKey(audit.packageRoot, depPath));
+			buf.append(":");
+			buf.append(TextDigest.sha256(body));
+			buf.append("\n");
 		}
 		return TextDigest.sha256(buf.toString());
 	}
@@ -553,7 +554,7 @@ class FfiAuditSync {
 		return code == " ".code || code == "\t".code || code == "\"".code || code == "<".code;
 
 	static function stripLineComments(line:String, inBlockComment:Bool):{text:String, inBlockComment:Bool} {
-		var out = new StringBuf(), rest = line, inBlock = inBlockComment;
+		var out = new StringBuilder(), rest = line, inBlock = inBlockComment;
 		while (!rest.isEmpty()) {
 			if (inBlock) {
 				var close = rest.splitOnce("*/");
@@ -561,17 +562,17 @@ class FfiAuditSync {
 					return {text: out.toString(), inBlockComment: true};
 				inBlock = false;
 				rest = close.after;
-				out.add(" ");
+				out.append(" ");
 				continue;
 			}
 			var lineComment = rest.find("//"), block = rest.find("/*");
 			if (block != null && (lineComment == null || block.isBefore(lineComment))) {
-				out.add(rest.slice(rest.startIndex(), block));
+				out.append(rest.slice(rest.startIndex(), block));
 				inBlock = true;
 				rest = rest.slice(rest.indexAfter(rest.indexAfter(block)));
 				continue;
 			}
-			out.add(lineComment == null ? rest : rest.slice(rest.startIndex(), lineComment));
+			out.append(lineComment == null ? rest : rest.slice(rest.startIndex(), lineComment));
 			break;
 		}
 		return {text: out.toString(), inBlockComment: inBlock};

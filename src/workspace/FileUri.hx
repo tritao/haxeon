@@ -1,5 +1,6 @@
 package workspace;
 
+import std.text.StringBuilder;
 import haxe.io.Bytes;
 import haxe.io.BytesBuffer;
 
@@ -56,13 +57,13 @@ class FileUri {
 
 	/** Percent-encodes every byte of `path` but the unreserved characters, `/` and a drive's `:`. */
 	static function encode(path:String):String {
-		var source = Bytes.ofString(path), text = new StringBuf();
+		var source = Bytes.ofString(path), text = new StringBuilder();
 		for (index in 0...source.length) {
 			var byte = source.get(index);
 			if (unreserved(byte) || byte == "/".code || (byte == ":".code && windows && index == 1))
-				text.addChar(byte);
+				text.appendChar(byte);
 			else
-				text.add("%" + StringTools.hex(byte, 2));
+				text.append("%" + StringTools.hex(byte, 2));
 		}
 		return text.toString();
 	}

@@ -1,5 +1,6 @@
 package compiler.formatter;
 
+import std.text.StringBuilder;
 import std.text.Utf16;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
@@ -233,16 +234,16 @@ final class Formatter {
 	static function joinRendered(units:Array<RenderedUnit>, newline:String, trailingNewline:Bool):String {
 		if (units.length == 0)
 			return trailingNewline ? newline : "";
-		var output = new StringBuf(), first = true;
+		var output = new StringBuilder(), first = true;
 		for (unit in units) {
 			if (!first)
-				output.add(newline);
+				output.append(newline);
 			for (_ in 0...unit.blankBefore)
-				output.add(newline);
+				output.append(newline);
 			for (index in 0...unit.lines.length) {
 				if (index > 0)
-					output.add(newline);
-				output.add(unit.lines[index]);
+					output.append(newline);
+				output.append(unit.lines[index]);
 			}
 			first = false;
 		}
@@ -316,7 +317,7 @@ final class Formatter {
 			while (line + 1 < totalLines && selectedLines.exists(line + 1))
 				line++;
 			var lastLine = line,
-				replacement = new StringBuf(),
+				replacement = new StringBuilder(),
 				firstUnit = true;
 			for (unitIndex in 0...units.length) {
 				var unit = units[unitIndex],
@@ -325,14 +326,14 @@ final class Formatter {
 				if (unitLast < firstLine || unitFirst > lastLine)
 					continue;
 				if (!firstUnit) {
-					replacement.add(newline);
+					replacement.append(newline);
 					for (_ in 0...unit.blankBefore)
-						replacement.add(newline);
+						replacement.append(newline);
 				}
 				for (lineIndex in 0...rendered[unitIndex].lines.length) {
 					if (lineIndex > 0)
-						replacement.add(newline);
-					replacement.add(rendered[unitIndex].lines[lineIndex]);
+						replacement.append(newline);
+					replacement.append(rendered[unitIndex].lines[lineIndex]);
 				}
 				firstUnit = false;
 			}
@@ -342,13 +343,13 @@ final class Formatter {
 			line++;
 		}
 
-		var output = new StringBuf(), cursor = 0;
+		var output = new StringBuilder(), cursor = 0;
 		for (replacement in replacements) {
-			output.add(file.slice(cursor, replacement.start));
-			output.add(replacement.text);
+			output.append(file.slice(cursor, replacement.start));
+			output.append(replacement.text);
 			cursor = replacement.end;
 		}
-		output.add(file.slice(cursor, file.bytes.length));
+		output.append(file.slice(cursor, file.bytes.length));
 		return output.toString();
 	}
 

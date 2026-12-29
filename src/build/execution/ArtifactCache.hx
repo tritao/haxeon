@@ -1,5 +1,6 @@
 package build.execution;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import haxe.Json;
 import haxe.crypto.Sha256;
@@ -153,9 +154,9 @@ class ArtifactCache {
 	static function applyMode(path:String, mode:Int):Void {
 		if (Sys.systemName() == "Windows")
 			return;
-		var digits = new StringBuf();
+		var digits = new StringBuilder();
 		for (shift in [6, 3, 0])
-			digits.add((mode >> shift) & 7);
+			digits.append('${(mode >> shift) & 7}');
 		if (Sys.command("chmod", [digits.toString(), path]) != 0)
 			throw new InternalError('Could not restore permissions for $path');
 	}

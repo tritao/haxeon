@@ -1,5 +1,6 @@
 package compiler.backend.wasm.runtime;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.core.Symbol.SymbolMap;
@@ -125,18 +126,18 @@ class EnumStringDescriptors {
 
 	/** The key is used only for interning; lengths make arbitrary tag names unambiguous. */
 	static function fieldKey(fields:Array<EnumStringFieldDescriptor>):String {
-		var result = new StringBuf();
+		var result = new StringBuilder();
 		for (field in fields) {
-			result.add(code(field.kind));
-			result.add(":");
-			result.add(field.tagNames.length);
-			result.add(":");
+			result.append('${code(field.kind)}');
+			result.append(":");
+			result.append('${field.tagNames.length}');
+			result.append(":");
 			for (name in field.tagNames) {
-				result.add(name.byteLength());
-				result.add(":");
-				result.add(name);
+				result.append('${name.byteLength()}');
+				result.append(":");
+				result.append(name);
 			}
-			result.add(";");
+			result.append(";");
 		}
 		return result.toString();
 	}

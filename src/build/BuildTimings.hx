@@ -1,5 +1,7 @@
 package build;
 
+import std.text.StringBuilder;
+
 /** Deterministic presentation of wall-clock measurements for one build invocation. */
 class BuildTimings {
 	final entries:Array<{name:String, milliseconds:Float}>;
@@ -15,10 +17,10 @@ class BuildTimings {
 		add(name, Sys.time() * 1000.0 - started);
 
 	public function toString():String {
-		var output = new StringBuf();
-		output.add("Timings:\n");
+		var output = new StringBuilder();
+		output.append("Timings:\n");
 		for (entry in entries)
-			output.add('  ${entry.name}: ${format(entry.milliseconds)} ms\n');
+			output.append('  ${entry.name}: ${format(entry.milliseconds)} ms\n');
 		return output.toString();
 	}
 

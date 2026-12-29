@@ -1,5 +1,6 @@
 package build.native;
 
+import std.text.StringBuilder;
 import compiler.core.Paths;
 import haxe.io.Bytes;
 import platform.ProcessRunner;
@@ -128,7 +129,7 @@ class MsvcEnvironment {
 
 	/** Little-endian UTF-16, as `cmd /u` writes it. */
 	static function utf16(bytes:Bytes):String {
-		var text = new StringBuf(), index = 0;
+		var text = new StringBuilder(), index = 0;
 		while (index + 1 < bytes.length) {
 			var unit = bytes.get(index) | (bytes.get(index + 1) << 8);
 			index += 2;
@@ -139,7 +140,7 @@ class MsvcEnvironment {
 					unit = 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00);
 				}
 			}
-			text.addChar(unit);
+			text.appendChar(unit);
 		}
 		return text.toString();
 	}

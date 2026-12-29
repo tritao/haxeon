@@ -1,5 +1,6 @@
 package editor.lsp;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.driver.ProcessMemory;
 import haxe.io.Bytes;
@@ -97,21 +98,21 @@ class LspMain {
 	/** Upstream Haxe's JSON printer leaves C0 controls raw; JSON strings require them escaped. */
 	static function escapeControlCharacters(json:String):String {
 		// A control character is one byte, which occurs in UTF-8 only as itself: most responses have none.
-		var bytes = json.utf8Bytes(), escaped:Null<StringBuf> = null, start = json.startIndex();
+		var bytes = json.utf8Bytes(), escaped:Null<StringBuilder> = null, start = json.startIndex();
 		for (offset in 0...bytes.length) {
 			var code = bytes.get(offset);
 			if (code >= 0x20)
 				continue;
 			if (escaped == null)
-				escaped = new StringBuf();
+				escaped = new StringBuilder();
 			var at = bytes.textIndex(offset);
-			escaped.add(json.slice(start, at));
-			escaped.add("\\u00" + StringTools.hex(code, 2));
+			escaped.append(json.slice(start, at));
+			escaped.append("\\u00" + StringTools.hex(code, 2));
 			start = json.indexAfter(at);
 		}
 		if (escaped == null)
 			return json;
-		escaped.add(json.slice(start));
+		escaped.append(json.slice(start));
 		return escaped.toString();
 	}
 }

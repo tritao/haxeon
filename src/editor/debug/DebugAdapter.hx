@@ -1,3 +1,4 @@
+import std.text.StringBuilder;
 import compiler.core.Paths;
 import editor.debug.AdapterLoop.LoopTimer;
 import editor.debug.Api;
@@ -764,34 +765,34 @@ class DebugAdapter {
 	}
 
 	function formatLogMessage(message:String):String {
-		var output = new StringBuf();
+		var output = new StringBuilder();
 		var pos = message.startIndex();
 		final stop = message.endIndex();
 		while (pos.isBefore(stop)) {
 			var code = message.codePointAt(pos), next = message.indexAfter(pos);
 			if ((code == '{'.code || code == '}'.code) && next.isBefore(stop) && message.codePointAt(next) == code) {
-				output.add(message.slice(pos, next));
+				output.append(message.slice(pos, next));
 				pos = message.indexAfter(next);
 				continue;
 			}
 			if (code != '{'.code) {
-				output.add(message.slice(pos, next));
+				output.append(message.slice(pos, next));
 				pos = next;
 				continue;
 			}
 			var end = findLogExpressionEnd(message, next);
 			if (end == null) {
-				output.add(message.slice(pos));
+				output.append(message.slice(pos));
 				break;
 			}
 			var expression = StringTools.trim(message.slice(next, end));
 			if (expression == "")
-				output.add("{}");
+				output.append("{}");
 			else try {
 				var value = dbg.getValue(expression);
-				output.add(value == null ? "null" : dbg.eval.valueStr(value));
+				output.append(value == null ? "null" : dbg.eval.valueStr(value));
 			} catch (e:Exception) {
-				output.add("<error: " + e.message + ">");
+				output.append("<error: " + e.message + ">");
 			}
 			pos = message.indexAfter(end);
 		}

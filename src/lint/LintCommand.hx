@@ -1,5 +1,6 @@
 package lint;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
@@ -776,13 +777,13 @@ class LintCommand {
 		if (offsets.length == 0)
 			return;
 		offsets.sort(Reflect.compare);
-		var result = new StringBuf(), cursor = 0;
+		var result = new StringBuilder(), cursor = 0;
 		for (offset in offsets) {
-			result.add(file.slice(cursor, offset));
-			result.add(edits.get(offset));
+			result.append(file.slice(cursor, offset));
+			result.append(edits.get(offset));
 			cursor = offset;
 		}
-		result.add(file.slice(cursor, file.bytes.length));
+		result.append(file.slice(cursor, file.bytes.length));
 		var edited = result.toString(), config = new ProjectFormat().forFile(path);
 		if (Formatter.format(file.text, config) == file.text)
 			edited = Formatter.format(edited, config) ?? edited;

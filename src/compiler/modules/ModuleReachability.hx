@@ -1,5 +1,6 @@
 package compiler.modules;
 
+import std.text.StringBuilder;
 import compiler.core.QualifiedName;
 import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
@@ -239,13 +240,13 @@ class ModuleReachability {
 							types.set(rest, true);
 					}
 		}
-		var text = new StringBuf();
+		var text = new StringBuilder();
 		if (owner != null && owner != "")
-			text.add('package $owner;\n');
+			text.append('package $owner;\n');
 		var sorted = [for (type in types.keys()) type];
 		sorted.sort(Reflect.compare);
 		for (type in sorted)
-			text.add('typedef $type = Dynamic;\n');
+			text.append('typedef $type = Dynamic;\n');
 		return new SourceFile(PLACEHOLDER_PREFIX + StringTools.replace(name, ".", "/") + ".hx", text.toString());
 	}
 

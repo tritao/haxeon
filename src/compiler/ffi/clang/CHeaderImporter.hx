@@ -1,5 +1,6 @@
 package compiler.ffi.clang;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import haxe.Int64;
 import compiler.core.Paths;
@@ -769,11 +770,11 @@ class CHeaderImporter {
 	}
 
 	static function projectionDocumentation(lines:Array<String>, indent:String = ""):String {
-		var output = new StringBuf();
-		output.add(indent + "/**\n");
+		var output = new StringBuilder();
+		output.append(indent + "/**\n");
 		for (line in lines)
-			output.add(indent + " *" + (line.isEmpty() ? "" : " " + line) + "\n");
-		output.add(indent + " */\n");
+			output.append(indent + " *" + (line.isEmpty() ? "" : " " + line) + "\n");
+		output.append(indent + " */\n");
 		return output.toString();
 	}
 
@@ -1124,7 +1125,7 @@ class CHeaderImporter {
 
 	static function subtractDecimal(left:String, right:String):String {
 		var leftBytes = left.utf8Bytes(), rightBytes = right.utf8Bytes();
-		var result = new StringBuf(), borrow = 0, rightIndex = rightBytes.length - 1;
+		var result = new StringBuilder(), borrow = 0, rightIndex = rightBytes.length - 1;
 		for (index in 0...leftBytes.length) {
 			var leftDigit = leftBytes.get(leftBytes.length - index - 1) - "0".code,
 				rightDigit = rightIndex >= 0 ? rightBytes.get(rightIndex--) - "0".code : 0,
@@ -1132,11 +1133,11 @@ class CHeaderImporter {
 			borrow = digit < 0 ? 1 : 0;
 			if (digit < 0)
 				digit += 10;
-			result.addChar("0".code + digit);
+			result.appendChar("0".code + digit);
 		}
-		var digits = result.toString().utf8Bytes(), reversed = new StringBuf();
+		var digits = result.toString().utf8Bytes(), reversed = new StringBuilder();
 		for (index in 0...digits.length)
-			reversed.addChar(digits.get(digits.length - index - 1));
+			reversed.appendChar(digits.get(digits.length - index - 1));
 		return stripDecimalZeros(reversed.toString());
 	}
 

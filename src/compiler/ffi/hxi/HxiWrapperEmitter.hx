@@ -1,5 +1,6 @@
 package compiler.ffi.hxi;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ffi.HaxeProjectionModel;
 import compiler.ffi.HaxeProjectionModel.ProjectedCheckedFunction;
@@ -34,7 +35,7 @@ typedef QueriedOutput = {
 
 /** Emits HXI function declarations and typed wrappers (outputs, queried buffers, spans, byte slices, checked results). */
 class HxiWrapperEmitter {
-	public static function emitFunctions(output:StringBuf, plan:HaxeProjectionModel, library:String,
+	public static function emitFunctions(output:StringBuilder, plan:HaxeProjectionModel, library:String,
 			functionModule:String, pointerOwnedSlotHelper:String, functions:Map<String, HxiDeclaration>,
 			declarations:Map<String, HxiDeclaration>, aggregateDescriptors:Map<String, String>):Void {
 		var model = plan.source, abi = plan.abi, profile = plan.profile;
@@ -83,7 +84,7 @@ class HxiWrapperEmitter {
 				HxiNameValidator.emitDocumentation(output, model, fn.name);
 			for (parameter in parameters)
 				if (parameter.retained)
-					output.add('/** Native retains this callback beyond the call; follow the API-specific detach or release contract. */\n');
+					output.append('/** Native retains this callback beyond the call; follow the API-specific detach or release contract. */\n');
 			var resultType = result.haxeType,
 				spanResult = switch fn.semantics.result {
 					case NativeSpan(count, element): {count: count, element: spanElementType(element, true)};
@@ -113,7 +114,7 @@ class HxiWrapperEmitter {
 			var frame = (entryPair == null
 				&& projectedFunction.hasOutputParameters) ? frameOutputs(parameters, abi, profile) : [];
 			if (entryPair == null)
-				output.add('extern function $rawName(${[for (index in 0...argumentTypes.length) 'arg$index:${argumentTypes[index]}'].join(", ")}):$resultType;\n');
+				output.append('extern function $rawName(${[for (index in 0...argumentTypes.length) 'arg$index:${argumentTypes[index]}'].join(", ")}):$resultType;\n');
 			if (frame.length > 0) {
 				// On HashLink the scalar outputs are bytes in the caller's frame (decision 9b); Wasm keeps the buffers.
 				var frameTypes = [
@@ -121,10 +122,10 @@ class HxiWrapperEmitter {
 						frame.indexOf(index) < 0 ? argumentTypes[index]
 						: 'runtime.memory.RawPtr<${frameView(outputInfo(parameters[index], abi, profile).code)}>'
 				];
-				output.add('#if !wasm\n');
+				output.append('#if !wasm\n');
 				HxiCNativeEmitter.emitCNative(output, library, fn.symbol, signature, fn.blocking);
-				output.add('extern function __hxi_frame_${fn.name}(${[for (index in 0...frameTypes.length) 'arg$index:${frameTypes[index]}'].join(", ")}):$resultType;\n');
-				output.add('#end\n');
+				output.append('extern function __hxi_frame_${fn.name}(${[for (index in 0...frameTypes.length) 'arg$index:${frameTypes[index]}'].join(", ")}):$resultType;\n');
+				output.append('#end\n');
 			}
 			if (entryPair != null) {
 				// The callback crosses as its entry's pointer and the closure's id as `user_data`, which the Haxe side does not pass.
@@ -150,8 +151,8 @@ class HxiWrapperEmitter {
 						? '$argument == null ? cast null : $argument.functionPointer()'
 						: '$argument.functionPointer()');
 				}
-				output.add('extern function __hxi_native_${fn.name}(${nativeArguments.join(", ")}):$resultType;\n');
-				output.add('inline function $rawName(${rawArguments.join(", ")}):$resultType ${resultType == "Void" ? "" : "return "}__hxi_native_${fn.name}(${callArguments.join(", ")});\n');
+				output.append('extern function __hxi_native_${fn.name}(${nativeArguments.join(", ")}):$resultType;\n');
+				output.append('inline function $rawName(${rawArguments.join(", ")}):$resultType ${resultType == "Void" ? "" : "return "}__hxi_native_${fn.name}(${callArguments.join(", ")});\n');
 				// The wrappers below see the function without its `user_data`, numbered as the raw function's arguments.
 				parameters = [for (index in 0...parameters.length) if (index != pair.userData) parameters[index]];
 				argumentTypes =
@@ -179,14 +180,14 @@ class HxiWrapperEmitter {
 					mask = HxiCNativeEmitter.nativeFlagsMask(fn.result, abi);
 				if (mask == null)
 					throw new InternalError("Native result mask disappeared");
-				output.add('function $publicName(${arguments.join(", ")}):$resultType return ${HxiCNativeEmitter.nativeFlagsRead(resultType, '$rawName($callArguments).rawValue', mask)};\n');
+				output.append('function $publicName(${arguments.join(", ")}):$resultType return ${HxiCNativeEmitter.nativeFlagsRead(resultType, '$rawName($callArguments).rawValue', mask)};\n');
 			} else if (abi.isEnumValue(fn.result)) {
 				var arguments = [for (index in 0...argumentTypes.length) 'arg$index:${argumentTypes[index]}'],
 					callArguments = [for (index in 0...argumentTypes.length) 'arg$index'].join(", "),
 					decoder = HxiCNativeEmitter.nativeEnumDecoder(fn.result, abi, profile);
 				if (decoder == null)
 					throw new InternalError("Native enum result decoder disappeared");
-				output.add('function $publicName(${arguments.join(", ")}):$resultType return $decoder($rawName($callArguments).rawValue);\n');
+				output.append('function $publicName(${arguments.join(", ")}):$resultType return $decoder($rawName($callArguments).rawValue);\n');
 			} else if (spanResult != null) {
 				var countName = switch HxiNameValidator.functionDeclarationForSymbol(model.declarations,
 					spanResult.count) {
@@ -227,7 +228,7 @@ class HxiWrapperEmitter {
 		}
 	}
 
-	static function emitCheckedResultWrapper(output:StringBuf, model:HxiInterface,
+	static function emitCheckedResultWrapper(output:StringBuilder, model:HxiInterface,
 			declarations:Map<String, HxiDeclaration>, nativeName:String, publicName:String,
 			parameters:Array<compiler.ffi.hxi.HxiModel.HxiParameter>, rawArgumentTypes:Array<String>,
 			planned:ProjectedCheckedFunction, abi:HxiAbi,
@@ -284,21 +285,21 @@ class HxiWrapperEmitter {
 				? diagnosticFunction : HxiNameValidator.projectedFunctionName(diagnosticFunction, profile),
 				checkedName = planned.name;
 
-		output.add('/** Calls $publicName and throws what the failure function of its result policy gives when its result is not successful. */\n');
-		output.add('function $checkedName(${arguments.join(", ")}):$returnType {\n');
-		output.add('\tvar __result = $publicName(${callArguments.join(", ")});\n');
+		output.append('/** Calls $publicName and throws what the failure function of its result policy gives when its result is not successful. */\n');
+		output.append('function $checkedName(${arguments.join(", ")}):$returnType {\n');
+		output.append('\tvar __result = $publicName(${callArguments.join(", ")});\n');
 		if (hasOutputs) {
-			output.add('\tvar __status = __result.status;\n');
+			output.append('\tvar __status = __result.status;\n');
 			statusField = "__status";
 		}
-		output.add('\tif ($statusField != ${HxiNameValidator.enumTypeName(resultName, profile)}.$success) {\n');
+		output.append('\tif ($statusField != ${HxiNameValidator.enumTypeName(resultName, profile)}.$success) {\n');
 		if (policy.diagnosticFunction != null)
-			output.add('\t\tvar __diagnostic = $diagnostic();\n');
-		output.add('\t\tthrow ${policy.failure}($statusField, "${HxiNameValidator.escape(publicName)}", ${policy.diagnosticFunction == null ? "null" : "__diagnostic"});\n');
-		output.add('\t}\n');
+			output.append('\t\tvar __diagnostic = $diagnostic();\n');
+		output.append('\t\tthrow ${policy.failure}($statusField, "${HxiNameValidator.escape(publicName)}", ${policy.diagnosticFunction == null ? "null" : "__diagnostic"});\n');
+		output.append('\t}\n');
 		if (hasOutputs)
-			output.add('\treturn $returnExpression;\n');
-		output.add('}\n');
+			output.append('\treturn $returnExpression;\n');
+		output.append('}\n');
 	}
 
 	public static function hasOutput(parameters:Array<compiler.ffi.hxi.HxiModel.HxiParameter>):Bool {
@@ -496,13 +497,13 @@ class HxiWrapperEmitter {
 		};
 	}
 
-	static function emitOwnedHandleResultWrapper(output:StringBuf, publicName:String, rawName:String,
+	static function emitOwnedHandleResultWrapper(output:StringBuilder, publicName:String, rawName:String,
 			argumentTypes:Array<String>, ownedType:String,
 			documentation:Null<HxiDocumentation>):Void {
 		var arguments = [for (index in 0...argumentTypes.length) 'arg$index:${argumentTypes[index]}'],
 			callArguments = [for (index in 0...argumentTypes.length) 'arg$index'];
 		HxiNameValidator.emitDocumentationValue(output, documentation);
-		output.add('function $publicName(${arguments.join(", ")}):$ownedType return $ownedType.adopt($rawName(${callArguments.join(", ")}));\n');
+		output.append('function $publicName(${arguments.join(", ")}):$ownedType return $ownedType.adopt($rawName(${callArguments.join(", ")}));\n');
 	}
 
 	/**
@@ -550,7 +551,8 @@ class HxiWrapperEmitter {
 		count is the length of its span; spans sharing a count must have equal
 		lengths.
 	 **/
-	static function emitSpanCompanion(output:StringBuf, library:String, symbol:String, signature:String, blocking:Bool,
+	static function emitSpanCompanion(output:StringBuilder, library:String, symbol:String, signature:String,
+			blocking:Bool,
 			nativeName:String, publicName:String,
 			parameters:Array<HxiParameter>, rawArgumentTypes:Array<String>, resultType:String, resultAbi:HxiAbiValue,
 			spanInputs:Map<Int, String>, abi:HxiAbi,
@@ -595,16 +597,16 @@ class HxiWrapperEmitter {
 			}
 		}
 		HxiCNativeEmitter.emitCNative(output, library, symbol, signature, blocking);
-		output.add('extern function $rawName(');
-		output.add([
+		output.append('extern function $rawName(');
+		output.append([
 			for (index in 0...rawArgumentTypes.length)
 				'arg$index:${spanInputs.exists(index) ? 'runtime.memory.RawPtr<${spanInputs.get(index)}>' : rawArgumentTypes[index]}'
 		].join(", "));
-		output.add('):$resultType;\n');
-		output.add('/** Calls $publicName with its numeric arrays read in place from spans it borrows for the call, without copying them. */\n');
-		output.add('function ${publicName}_span(${arguments.join(", ")}):$resultType {\n');
+		output.append('):$resultType;\n');
+		output.append('/** Calls $publicName with its numeric arrays read in place from spans it borrows for the call, without copying them. */\n');
+		output.append('function ${publicName}_span(${arguments.join(", ")}):$resultType {\n');
 		for (check in checks)
-			output.add(check);
+			output.append(check);
 		var call = '$rawName(${callArguments.join(", ")})',
 			mask = HxiCNativeEmitter.nativeFlagsMask(resultAbi, abi),
 			decoder = HxiCNativeEmitter.nativeEnumDecoder(resultAbi, abi, profile);
@@ -612,30 +614,30 @@ class HxiWrapperEmitter {
 			call = HxiCNativeEmitter.nativeFlagsRead(resultType, '$call.rawValue', mask);
 		else if (decoder != null)
 			call = '$decoder($call.rawValue)';
-		output.add('\t${resultType == "Void" ? "" : "return "}$call;\n');
-		output.add('}\n');
+		output.append('\t${resultType == "Void" ? "" : "return "}$call;\n');
+		output.append('}\n');
 	}
 
 	/** A @span result: the borrowed address and its count function's element count, as a NativeSpan. */
-	static function emitSpanResultWrapper(output:StringBuf, publicName:String, rawName:String,
+	static function emitSpanResultWrapper(output:StringBuilder, publicName:String, rawName:String,
 			argumentTypes:Array<String>, element:String, countName:String,
 			pointerBits:Int, documentation:Null<HxiDocumentation>):Void {
 		var arguments = [for (index in 0...argumentTypes.length) 'arg$index:${argumentTypes[index]}'],
 			callArguments = [for (index in 0...argumentTypes.length) 'arg$index'].join(", "),
 			spanType = 'runtime.memory.NativeSpan<$element>';
 		HxiNameValidator.emitDocumentationValue(output, documentation);
-		output.add('function $publicName(${arguments.join(", ")}):$spanType {\n');
-		output.add('\tvar __data = $rawName($callArguments);\n');
+		output.append('function $publicName(${arguments.join(", ")}):$spanType {\n');
+		output.append('\tvar __data = $rawName($callArguments);\n');
 		if (pointerBits == 64) {
-			output.add('\tvar __count = $countName($callArguments);\n');
-			output.add('\tif (__count < 0 || __count > 2147483647) throw new std.Exception("HXI span count exceeds the Int range");\n');
-			output.add('\treturn new $spanType(__data, __count.toInt());\n');
+			output.append('\tvar __count = $countName($callArguments);\n');
+			output.append('\tif (__count < 0 || __count > 2147483647) throw new std.Exception("HXI span count exceeds the Int range");\n');
+			output.append('\treturn new $spanType(__data, __count.toInt());\n');
 		} else {
-			output.add('\tvar __count = $countName($callArguments);\n');
-			output.add('\tif (__count < 0) throw new std.Exception("HXI span count exceeds the Int range");\n');
-			output.add('\treturn new $spanType(__data, __count);\n');
+			output.append('\tvar __count = $countName($callArguments);\n');
+			output.append('\tif (__count < 0) throw new std.Exception("HXI span count exceeds the Int range");\n');
+			output.append('\treturn new $spanType(__data, __count);\n');
 		}
-		output.add('}\n');
+		output.append('}\n');
 	}
 
 	/**
@@ -661,13 +663,13 @@ class HxiWrapperEmitter {
 			case _: null;
 		};
 
-	static function emitAggregateResultWrapper(output:StringBuf, publicName:String, rawName:String,
+	static function emitAggregateResultWrapper(output:StringBuilder, publicName:String, rawName:String,
 			argumentTypes:Array<String>, structureType:String,
 			documentation:Null<HxiDocumentation>):Void {
 		var arguments = [for (index in 0...argumentTypes.length) 'arg$index:${argumentTypes[index]}'],
 			callArguments = [for (index in 0...argumentTypes.length) 'arg$index'];
 		HxiNameValidator.emitDocumentationValue(output, documentation);
-		output.add('function $publicName(${arguments.join(", ")}):$structureType return $structureType.__hxi_attach($rawName(${callArguments.join(", ")}));\n');
+		output.append('function $publicName(${arguments.join(", ")}):$structureType return $structureType.__hxi_attach($rawName(${callArguments.join(", ")}));\n');
 	}
 
 	/**
@@ -680,7 +682,7 @@ class HxiWrapperEmitter {
 		storage of that capacity and the second happens only when some output
 		reported more than it was given.
 	 **/
-	static function emitOutputWrapper(output:StringBuf, nativeName:String, publicName:String,
+	static function emitOutputWrapper(output:StringBuilder, nativeName:String, publicName:String,
 			parameters:Array<compiler.ffi.hxi.HxiModel.HxiParameter>,
 			rawArgumentTypes:Array<String>, resultType:String, abi:HxiAbi, profile:HxiProjectionProfile, library:String,
 			nativeSymbol:String,
@@ -880,46 +882,46 @@ class HxiWrapperEmitter {
 			? managedResultType : HxiNameValidator.upperFirst(publicName) + "OutResult";
 		if (!direct && !resultOnly) {
 			// A value: it comes back in the caller's slots, so a call with outputs allocates no result object (ADR 0017).
-			output.add('struct $wrapperResult {\n');
+			output.append('struct $wrapperResult {\n');
 			var fields:Array<{name:String, type:String}> = [];
 			if (resultType != "Void")
 				fields.push({name: ownedHandleResult == null ? "status" : "result", type: managedResultType});
 			for (value in values)
 				fields.push({name: value.name, type: value.type});
 			for (field in fields)
-				output.add('\tpublic var ${field.name}:${field.type};\n');
-			output.add('\tpublic function new(${[for (field in fields) field.name + ":" + field.type].join(", ")}) {\n');
+				output.append('\tpublic var ${field.name}:${field.type};\n');
+			output.append('\tpublic function new(${[for (field in fields) field.name + ":" + field.type].join(", ")}) {\n');
 			for (field in fields)
-				output.add('\t\tthis.${field.name} = ${field.name};\n');
-			output.add('\t}\n}\n');
+				output.append('\t\tthis.${field.name} = ${field.name};\n');
+			output.append('\t}\n}\n');
 		}
 		HxiNameValidator.emitDocumentationValue(output, documentation);
-		output.add('function $publicName(${arguments.join(", ")}):$wrapperResult {\n');
+		output.append('function $publicName(${arguments.join(", ")}):$wrapperResult {\n');
 		for (statement in setup)
-			output.add('\t$statement\n');
+			output.append('\t$statement\n');
 		var status = resultType == "Void" ? "" : "__status = ",
 			call = frame.length == 0 ? '__hxi_raw_$nativeName(${callArguments.join(", ")})'
 				: '#if wasm __hxi_raw_$nativeName(${callArguments.join(", ")}) #else __hxi_frame_$nativeName(${callArguments.join(", ")}) #end';
 		if (resultType != "Void")
-			output.add('\tvar __status:$resultType;\n');
+			output.append('\tvar __status:$resultType;\n');
 		if (queries.length > 0) {
 			var retry = Lambda.exists(queries, query -> query.initialCapacity > 0);
 			for (query in queries) {
 				var slot = '__out_${query.count}',
 					capacity = '__capacity_${query.name}';
-				output.add('\tvar $capacity:Int = ${retry ? query.initialCapacity : 0};\n');
-				output.add('\tvar $slot = std.bytes.Bytes.alloc(4);\n');
-				output.add('\t__hxi_struct_setI32($slot, 0, $capacity);\n');
+				output.append('\tvar $capacity:Int = ${retry ? query.initialCapacity : 0};\n');
+				output.append('\tvar $slot = std.bytes.Bytes.alloc(4);\n');
+				output.append('\t__hxi_struct_setI32($slot, 0, $capacity);\n');
 				if (retry)
-					output.add('\t${queriedStorage(query, true)}\n');
+					output.append('\t${queriedStorage(query, true)}\n');
 			}
 			if (retry) {
-				output.add('\t$status$call;\n');
+				output.append('\t$status$call;\n');
 				var overflow = [
 					for (query in queries)
 						'__hxi_struct_getI32(__out_${query.count}, 0) > __capacity_${query.name}'
 				].join(" || ");
-				output.add('\tif ($overflow) {\n');
+				output.append('\tif ($overflow) {\n');
 			} else {
 				// The size query's status stands only when nothing is left to fetch: with a size, many APIs report
 				// insufficient capacity there; without one, it is the answer (a failure such as not-found, or an empty
@@ -927,57 +929,57 @@ class HxiWrapperEmitter {
 				var query = [for (index in 0...queryArguments.length) queryArguments[index]];
 				for (queried in queries)
 					query[query.indexOf('__out_${queried.name}')] = "null";
-				output.add('\t${status}__hxi_raw_$nativeName(${query.join(", ")});\n');
+				output.append('\t${status}__hxi_raw_$nativeName(${query.join(", ")});\n');
 			}
 			var indent = retry ? "\t\t" : "\t";
 			for (query in queries) {
 				var capacity = '__capacity_${query.name}';
-				output.add('$indent$capacity = __hxi_struct_getI32(__out_${query.count}, 0);\n');
-				output.add('${indent}if ($capacity < 0 || $capacity > ${query.buffer ? 268435456 : maxArrayCount(query.stride)}) throw new std.Exception("${query.buffer ? "HXI output buffer size exceeds the safety limit" : "HXI output array count exceeds the 256 MiB safety limit"}");\n');
-				output.add('$indent${queriedStorage(query, !retry)}\n');
-				output.add('${indent}__hxi_struct_setI32(__out_${query.count}, 0, $capacity);\n');
+				output.append('$indent$capacity = __hxi_struct_getI32(__out_${query.count}, 0);\n');
+				output.append('${indent}if ($capacity < 0 || $capacity > ${query.buffer ? 268435456 : maxArrayCount(query.stride)}) throw new std.Exception("${query.buffer ? "HXI output buffer size exceeds the safety limit" : "HXI output array count exceeds the 256 MiB safety limit"}");\n');
+				output.append('$indent${queriedStorage(query, !retry)}\n');
+				output.append('${indent}__hxi_struct_setI32(__out_${query.count}, 0, $capacity);\n');
 			}
 			if (retry)
-				output.add('$indent$status$call;\n\t}\n');
+				output.append('$indent$status$call;\n\t}\n');
 			else {
 				var fetch = [for (query in queries) '__capacity_${query.name} != 0'].join(" || ");
-				output.add('\tif ($fetch) $status$call;\n');
+				output.append('\tif ($fetch) $status$call;\n');
 			}
 			for (query in queries) {
 				var capacity = '__capacity_${query.name}',
 					length = '__length_${query.name}',
 					storage = '__out_${query.name}';
-				output.add('\tvar $length:Int = __hxi_struct_getI32(__out_${query.count}, 0);\n');
-				output.add('\tif ($length < 0 || $length > $capacity) throw new std.Exception("HXI output ${query.buffer ? "buffer wrote an invalid size" : "array wrote an invalid count"}");\n');
+				output.append('\tvar $length:Int = __hxi_struct_getI32(__out_${query.count}, 0);\n');
+				output.append('\tif ($length < 0 || $length > $capacity) throw new std.Exception("HXI output ${query.buffer ? "buffer wrote an invalid size" : "array wrote an invalid count"}");\n');
 				if (query.buffer)
-					output.add('\tif ($length != $storage.length) $storage = __hxi_struct_slice($storage, 0, $length);\n');
+					output.append('\tif ($length != $storage.length) $storage = __hxi_struct_slice($storage, 0, $length);\n');
 				else {
 					var items = '__items_${query.name}',
 						queryElement = query.element,
 						read = query.strings || queryElement == null
 							? '__hxi_struct_get_utf8($storage, __index * ${query.stride}, true)'
 							: arrayValueRead(queryElement, storage, '__index', moduleName);
-					output.add('\tvar $items:${query.element == null ? outputArrayType() : 'Array<${query.element.haxeType}>'} = [];\n');
-					output.add('\tif ($storage != null) for (__index in 0...$length) $items.push($read);\n');
+					output.append('\tvar $items:${query.element == null ? outputArrayType() : 'Array<${query.element.haxeType}>'} = [];\n');
+					output.append('\tif ($storage != null) for (__index in 0...$length) $items.push($read);\n');
 				}
 			}
 		} else
-			output.add('\t$status$call;\n');
+			output.append('\t$status$call;\n');
 		for (statement in reads)
-			output.add('\t$statement\n');
+			output.append('\t$statement\n');
 		if (ownedHandleResult != null)
-			output.add('\tvar __managed_result = $ownedHandleResult.adopt(__status);\n');
+			output.append('\tvar __managed_result = $ownedHandleResult.adopt(__status);\n');
 		else if (aggregateResultType != null)
-			output.add('\tvar __managed_result = $aggregateResultType.__hxi_attach(__status);\n');
+			output.append('\tvar __managed_result = $aggregateResultType.__hxi_attach(__status);\n');
 		else if (nativeResultMask != null)
-			output.add('\tvar __managed_result = ${HxiCNativeEmitter.nativeFlagsRead(resultType, "__status.rawValue", nativeResultMask)};\n');
+			output.append('\tvar __managed_result = ${HxiCNativeEmitter.nativeFlagsRead(resultType, "__status.rawValue", nativeResultMask)};\n');
 		else if (nativeResultDecoder != null)
-			output.add('\tvar __managed_result = $nativeResultDecoder(__status.rawValue);\n');
+			output.append('\tvar __managed_result = $nativeResultDecoder(__status.rawValue);\n');
 		if (resultOnly) {
 			if (resultType != "Void")
-				output.add('\treturn ${ownedHandleResult == null && aggregateResultType == null && nativeResultMask == null && nativeResultDecoder == null ? "__status" : "__managed_result"};\n');
+				output.append('\treturn ${ownedHandleResult == null && aggregateResultType == null && nativeResultMask == null && nativeResultDecoder == null ? "__status" : "__managed_result"};\n');
 		} else if (direct)
-			output.add('\treturn ${values[0].expression};\n');
+			output.append('\treturn ${values[0].expression};\n');
 		else {
 			var resultValues:Array<String> = resultType == "Void" ? [] : [
 				(ownedHandleResult == null && aggregateResultType == null && nativeResultMask == null
@@ -985,9 +987,9 @@ class HxiWrapperEmitter {
 			];
 			for (value in values)
 				resultValues.push(value.expression);
-			output.add('\treturn new $wrapperResult(${resultValues.join(", ")});\n');
+			output.append('\treturn new $wrapperResult(${resultValues.join(", ")});\n');
 		}
-		output.add('}\n');
+		output.append('}\n');
 	}
 
 	/**
@@ -1037,7 +1039,7 @@ class HxiWrapperEmitter {
 		return result;
 	}
 
-	static function emitByteSliceWrapper(output:StringBuf, nativeName:String, publicName:String,
+	static function emitByteSliceWrapper(output:StringBuilder, nativeName:String, publicName:String,
 			parameters:Array<compiler.ffi.hxi.HxiModel.HxiParameter>,
 			rawArgumentTypes:Array<String>, resultType:String, wrapperResult:String, abi:HxiAbi, byteIndex:Null<Int>,
 			profile:HxiProjectionProfile):Void {
@@ -1091,11 +1093,11 @@ class HxiWrapperEmitter {
 					return;
 			}
 		}
-		output.add('/** Calls $publicName with a validated zero-copy byte slice. */\n');
-		output.add('function ${publicName}_slice(${arguments.join(", ")}):$wrapperResult {\n');
-		output.add('\tif ($offsetName < 0 || $offsetName > $byteName.length || $lengthName < 0 || $lengthName > $byteName.length - $offsetName) throw new std.Exception("Byte slice is out of bounds");\n');
-		output.add('\treturn $publicName(${callArguments.join(", ")});\n');
-		output.add('}\n');
+		output.append('/** Calls $publicName with a validated zero-copy byte slice. */\n');
+		output.append('function ${publicName}_slice(${arguments.join(", ")}):$wrapperResult {\n');
+		output.append('\tif ($offsetName < 0 || $offsetName > $byteName.length || $lengthName < 0 || $lengthName > $byteName.length - $offsetName) throw new std.Exception("Byte slice is out of bounds");\n');
+		output.append('\treturn $publicName(${callArguments.join(", ")});\n');
+		output.append('}\n');
 	}
 
 	static function outputWrapperResult(name:String, parameters:Array<compiler.ffi.hxi.HxiModel.HxiParameter>,

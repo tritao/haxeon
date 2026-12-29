@@ -1,5 +1,6 @@
 package compiler.formatter;
 
+import std.text.StringBuilder;
 import std.text.Utf16;
 import compiler.formatter.Boundary.BreakLayout;
 import compiler.formatter.FormatConfig.FormatConfigTools;
@@ -526,11 +527,11 @@ class BreakAnalyzer {
 	}
 
 	public static function flatText(line:UnwrappedLine, boundaries:Array<Boundary>):String {
-		var output = new StringBuf();
+		var output = new StringBuilder();
 		for (index in 0...line.tokens.length) {
 			if (index > 0)
 				addSpaces(output, boundaries[index - 1].spaces);
-			output.add(line.tokens[index].text);
+			output.append(line.tokens[index].text);
 		}
 		return output.toString();
 	}
@@ -811,7 +812,7 @@ class BreakAnalyzer {
 		return width;
 	}
 
-	static function addSpaces(output:StringBuf, count:Int):Void
+	static function addSpaces(output:StringBuilder, count:Int):Void
 		for (_ in 0...count)
-			output.add(" ");
+			output.append(" ");
 }

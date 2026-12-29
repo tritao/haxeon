@@ -1,5 +1,6 @@
 package compiler.modules;
 
+import std.text.StringBuilder;
 import compiler.compilation.SessionState;
 import compiler.core.Paths;
 import compiler.core.WideDigest;
@@ -505,34 +506,34 @@ class CompilationUnitBuilder {
 	/** Build the class digest text and exported signatures from the same member descriptions. */
 	static function describeClass(entry:TypedClass, signatures:Array<ExportedSignature>,
 			seen:Map<String, Bool>):String {
-		var buf = new StringBuf();
-		buf.add("class ");
-		buf.add(entry.name);
+		var buf = new StringBuilder();
+		buf.append("class ");
+		buf.append(entry.name);
 		var params = entry.genericParameters;
 		if (params != null && params.length > 0) {
-			buf.add("<");
-			buf.add(params.join(","));
-			buf.add(">");
+			buf.append("<");
+			buf.append(params.join(","));
+			buf.append(">");
 		}
 		if (entry.isValue)
-			buf.add(" value");
+			buf.append(" value");
 		if (entry.isFlat)
-			buf.add(" flat");
+			buf.append(" flat");
 		if (entry.isPortable)
-			buf.add(" portable");
+			buf.append(" portable");
 		if (entry.isNativeValue)
-			buf.add(" nativeValue");
+			buf.append(" nativeValue");
 		if (entry.isNullSafe == true)
-			buf.add(" nullSafe");
+			buf.append(" nullSafe");
 		if (entry.base != null) {
-			buf.add(" extends ");
-			buf.add(entry.base);
+			buf.append(" extends ");
+			buf.append(Std.string(entry.base));
 		}
 		if (entry.interfaces.length > 0) {
 			var ifaces = entry.interfaces.copy();
 			ifaces.sort(Reflect.compare);
-			buf.add(" implements ");
-			buf.add(ifaces.join(","));
+			buf.append(" implements ");
+			buf.append(ifaces.join(","));
 		}
 		var fieldDescs:Array<String> = [];
 		for (field in entry.fields) {
@@ -543,7 +544,7 @@ class CompilationUnitBuilder {
 				signatures.push({name: key, signature: signature});
 			}
 		}
-		buf.add(" {");
+		buf.append(" {");
 		appendMembers(buf, fieldDescs);
 		var methodDescs:Array<String> = [];
 		for (method in entry.methods) {
@@ -554,53 +555,53 @@ class CompilationUnitBuilder {
 				signatures.push({name: method.name, signature: signature});
 			}
 		}
-		buf.add("|");
+		buf.append("|");
 		appendMembers(buf, methodDescs);
-		buf.add("}");
+		buf.append("}");
 		return buf.toString();
 	}
 
 	// Append in canonical order without materializing another copy of the whole member list.
-	static function appendMembers(buf:StringBuf, members:Array<String>):Void {
+	static function appendMembers(buf:StringBuilder, members:Array<String>):Void {
 		members.sort(Reflect.compare);
 		for (i in 0...members.length) {
 			if (i != 0)
-				buf.add(";");
-			buf.add(members[i]);
+				buf.append(";");
+			buf.append(members[i]);
 		}
 	}
 
 	static function describeField(field:TypedField):String {
-		var buf = new StringBuf();
-		if (field.isStatic) buf.add("S");
-		if (field.isInline) buf.add("I");
-		if (field.isFinal) buf.add("F");
-		if (field.isDynamicMethod == true) buf.add("D");
-		if (field.nullSafetyOff) buf.add("O");
-		buf.add("(");
-		buf.add(field.readAccess);
-		buf.add(",");
-		buf.add(field.writeAccess);
-		buf.add("):");
-		buf.add(SemanticSignature.type(field.type));
+		var buf = new StringBuilder();
+		if (field.isStatic) buf.append("S");
+		if (field.isInline) buf.append("I");
+		if (field.isFinal) buf.append("F");
+		if (field.isDynamicMethod == true) buf.append("D");
+		if (field.nullSafetyOff) buf.append("O");
+		buf.append("(");
+		buf.append(Std.string(field.readAccess));
+		buf.append(",");
+		buf.append(Std.string(field.writeAccess));
+		buf.append("):");
+		buf.append(SemanticSignature.type(field.type));
 		return buf.toString();
 	}
 
 	static function describeFunctionSignature(fn:TypedFunction):String {
-		var buf = new StringBuf();
-		if (fn.isStatic) buf.add("S");
-		if (fn.isConstructor) buf.add("C");
-		if (fn.isInline == true) buf.add("I");
-		if (fn.isNullSafe == true) buf.add("N");
-		buf.add("(");
+		var buf = new StringBuilder();
+		if (fn.isStatic) buf.append("S");
+		if (fn.isConstructor) buf.append("C");
+		if (fn.isInline == true) buf.append("I");
+		if (fn.isNullSafe == true) buf.append("N");
+		buf.append("(");
 		for (i in 0...fn.arguments.length) {
 			var arg = fn.arguments[i];
-			if (i != 0) buf.add(",");
-			if (arg.filledByCallee == true) buf.add("?");
-			buf.add(SemanticSignature.type(arg.type));
+			if (i != 0) buf.append(",");
+			if (arg.filledByCallee == true) buf.append("?");
+			buf.append(SemanticSignature.type(arg.type));
 		}
-		buf.add(")->");
-		buf.add(SemanticSignature.type(fn.result));
+		buf.append(")->");
+		buf.append(SemanticSignature.type(fn.result));
 		return buf.toString();
 	}
 
@@ -649,14 +650,14 @@ class CompilationUnitBuilder {
 	}
 
 	static function describeTypeTuple(types:Array<compiler.types.Type.CompilerType>, separator:String):String {
-		var buf = new StringBuf();
-		buf.add("(");
+		var buf = new StringBuilder();
+		buf.append("(");
 		for (i in 0...types.length) {
 			if (i != 0)
-				buf.add(separator);
-			buf.add(SemanticSignature.type(types[i]));
+				buf.append(separator);
+			buf.append(SemanticSignature.type(types[i]));
 		}
-		buf.add(")");
+		buf.append(")");
 		return buf.toString();
 	}
 

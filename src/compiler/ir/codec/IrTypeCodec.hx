@@ -1,5 +1,6 @@
 package compiler.ir.codec;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolTable;
@@ -175,7 +176,7 @@ class IrTypeCodec {
 	public static function withoutOrdinals(name:String):String {
 		if (!name.contains("#"))
 			return name;
-		var bytes = name.utf8Bytes(), result = new StringBuf(), index = 0, kept = 0;
+		var bytes = name.utf8Bytes(), result = new StringBuilder(), index = 0, kept = 0;
 		while (index < bytes.length) {
 			var code = bytes.get(index);
 			index++;
@@ -185,11 +186,11 @@ class IrTypeCodec {
 			while (end < bytes.length && bytes.get(end) >= "0".code && bytes.get(end) <= "9".code)
 				end++;
 			if (end > index && (end == bytes.length || endsStep(bytes.get(end)))) {
-				result.add(name.slice(bytes.textIndex(kept), bytes.textIndex(index)));
+				result.append(name.slice(bytes.textIndex(kept), bytes.textIndex(index)));
 				kept = index = end;
 			}
 		}
-		result.add(name.slice(bytes.textIndex(kept)));
+		result.append(name.slice(bytes.textIndex(kept)));
 		return result.toString();
 	}
 

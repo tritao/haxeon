@@ -1,5 +1,6 @@
 package compiler.ffi.cxx;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import compiler.ffi.cxx.CxxModel.CxxFunction;
@@ -26,32 +27,32 @@ class CxxThunkGenerator {
 	}
 
 	public static function source(model:CxxModel):String {
-		var output = new StringBuf();
-		output.add("// Generated C++ adapter thunks for Haxeon. Do not edit.\n");
-		output.add('#include "${escape(model.header)}"\n');
-		output.add("#include <cstddef>\n");
-		output.add("#include <cstdint>\n");
-		output.add("#include <cstring>\n");
-		output.add("#include <exception>\n\n");
-		output.add("#include <span>\n");
-		output.add("#include <string_view>\n\n");
-		output.add("#if defined(_WIN32)\n");
-		output.add("#define HAXEON_CXX_THUNK_EXPORT __declspec(dllexport)\n");
-		output.add("#else\n");
-		output.add("#define HAXEON_CXX_THUNK_EXPORT\n");
-		output.add("#endif\n\n");
-		output.add("namespace {\n");
-		output.add("thread_local char haxeon_cxx_thunk_error[512] = {};\n");
-		output.add("void haxeon_cxx_thunk_clear() noexcept { haxeon_cxx_thunk_error[0] = 0; }\n");
-		output.add("void haxeon_cxx_thunk_fail(const char *message) noexcept {\n");
-		output.add("\tif (message == nullptr) message = \"Unknown C++ exception\";\n");
-		output.add("\tstd::strncpy(haxeon_cxx_thunk_error, message, sizeof(haxeon_cxx_thunk_error) - 1);\n");
-		output.add("\thaxeon_cxx_thunk_error[sizeof(haxeon_cxx_thunk_error) - 1] = 0;\n");
-		output.add("}\n");
-		output.add("}\n\n");
-		output.add("extern \"C\" HAXEON_CXX_THUNK_EXPORT const char *haxeon_cxx_thunk_last_error() noexcept {\n");
-		output.add("\treturn haxeon_cxx_thunk_error[0] == 0 ? nullptr : haxeon_cxx_thunk_error;\n");
-		output.add("}\n\n");
+		var output = new StringBuilder();
+		output.append("// Generated C++ adapter thunks for Haxeon. Do not edit.\n");
+		output.append('#include "${escape(model.header)}"\n');
+		output.append("#include <cstddef>\n");
+		output.append("#include <cstdint>\n");
+		output.append("#include <cstring>\n");
+		output.append("#include <exception>\n\n");
+		output.append("#include <span>\n");
+		output.append("#include <string_view>\n\n");
+		output.append("#if defined(_WIN32)\n");
+		output.append("#define HAXEON_CXX_THUNK_EXPORT __declspec(dllexport)\n");
+		output.append("#else\n");
+		output.append("#define HAXEON_CXX_THUNK_EXPORT\n");
+		output.append("#endif\n\n");
+		output.append("namespace {\n");
+		output.append("thread_local char haxeon_cxx_thunk_error[512] = {};\n");
+		output.append("void haxeon_cxx_thunk_clear() noexcept { haxeon_cxx_thunk_error[0] = 0; }\n");
+		output.append("void haxeon_cxx_thunk_fail(const char *message) noexcept {\n");
+		output.append("\tif (message == nullptr) message = \"Unknown C++ exception\";\n");
+		output.append("\tstd::strncpy(haxeon_cxx_thunk_error, message, sizeof(haxeon_cxx_thunk_error) - 1);\n");
+		output.append("\thaxeon_cxx_thunk_error[sizeof(haxeon_cxx_thunk_error) - 1] = 0;\n");
+		output.append("}\n");
+		output.append("}\n\n");
+		output.append("extern \"C\" HAXEON_CXX_THUNK_EXPORT const char *haxeon_cxx_thunk_last_error() noexcept {\n");
+		output.append("\treturn haxeon_cxx_thunk_error[0] == 0 ? nullptr : haxeon_cxx_thunk_error;\n");
+		output.append("}\n\n");
 
 		var functions = model.functions.copy();
 		functions.sort((left, right) -> Reflect.compare(left.symbol, right.symbol));
@@ -70,41 +71,41 @@ class CxxThunkGenerator {
 		return output.toString();
 	}
 
-	static function emitFunction(output:StringBuf, functionModel:CxxFunction):Void {
+	static function emitFunction(output:StringBuilder, functionModel:CxxFunction):Void {
 		var arguments = thunkParameterDeclarations(functionModel.parameters);
-		output.add('extern "C" HAXEON_CXX_THUNK_EXPORT ${cppType(functionModel.result)} ${functionModel.thunkSymbol}(${arguments.join(", ")}) noexcept {\n');
+		output.append('extern "C" HAXEON_CXX_THUNK_EXPORT ${cppType(functionModel.result)} ${functionModel.thunkSymbol}(${arguments.join(", ")}) noexcept {\n');
 		emitTry(output, '${functionModel.qualifiedName}(${callArguments(functionModel.parameters)})',
 			functionModel.result);
-		output.add("}\n\n");
+		output.append("}\n\n");
 	}
 
-	static function emitMethod(output:StringBuf, record:CxxRecord, method:CxxMethod):Void {
+	static function emitMethod(output:StringBuilder, record:CxxRecord, method:CxxMethod):Void {
 		var arguments:Array<String> = [];
 		if (!method.isStatic)
 			arguments.push('${method.isConst ? "const " : ""}${record.qualifiedName} *__this');
 		arguments = arguments.concat(thunkParameterDeclarations(method.parameters));
 		var receiver = method.isStatic ? '${record.qualifiedName}::${method.name}' : '__this->${method.name}';
-		output.add('extern "C" HAXEON_CXX_THUNK_EXPORT ${cppType(method.result)} ${method.thunkSymbol}(${arguments.join(", ")}) noexcept {\n');
+		output.append('extern "C" HAXEON_CXX_THUNK_EXPORT ${cppType(method.result)} ${method.thunkSymbol}(${arguments.join(", ")}) noexcept {\n');
 		emitTry(output, '$receiver(${callArguments(method.parameters)})', method.result);
-		output.add("}\n\n");
+		output.append("}\n\n");
 	}
 
-	static function emitTry(output:StringBuf, expression:String, result:CxxType):Void {
-		output.add("\thaxeon_cxx_thunk_clear();\n");
-		output.add("\ttry {\n");
+	static function emitTry(output:StringBuilder, expression:String, result:CxxType):Void {
+		output.append("\thaxeon_cxx_thunk_clear();\n");
+		output.append("\ttry {\n");
 		if (isVoid(result))
-			output.add('\t\t$expression;\n');
+			output.append('\t\t$expression;\n');
 		else
-			output.add('\t\treturn $expression;\n');
-		output.add("\t} catch (const std::exception &error) {\n");
-		output.add("\t\thaxeon_cxx_thunk_fail(error.what());\n");
+			output.append('\t\treturn $expression;\n');
+		output.append("\t} catch (const std::exception &error) {\n");
+		output.append("\t\thaxeon_cxx_thunk_fail(error.what());\n");
 		if (!isVoid(result))
-			output.add('\t\treturn ${fallback(result)};\n');
-		output.add("\t} catch (...) {\n");
-		output.add("\t\thaxeon_cxx_thunk_fail(\"Unknown C++ exception\");\n");
+			output.append('\t\treturn ${fallback(result)};\n');
+		output.append("\t} catch (...) {\n");
+		output.append("\t\thaxeon_cxx_thunk_fail(\"Unknown C++ exception\");\n");
 		if (!isVoid(result))
-			output.add('\t\treturn ${fallback(result)};\n');
-		output.add("\t}\n");
+			output.append('\t\treturn ${fallback(result)};\n');
+		output.append("\t}\n");
 	}
 
 	static function thunkParameterDeclarations(parameters:Array<CxxModel.CxxParameter>):Array<String> {

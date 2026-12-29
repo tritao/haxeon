@@ -1,5 +1,6 @@
 package compiler.ffi.clang;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.ffi.ProcessOutputCapture;
@@ -188,25 +189,25 @@ class ClangInvocation {
 
 	static function splitCommand(command:String):Array<String> {
 		// `quote` is the code point of the quote that is open, or 0.
-		var result:Array<String> = [], current = new StringBuf(), quote = 0;
+		var result:Array<String> = [], current = new StringBuilder(), quote = 0;
 		for (character in command.codePoints()) {
 			if (quote != 0) {
 				if (character == quote)
 					quote = 0;
 				else
-					current.addChar(character);
+					current.appendChar(character);
 			} else if (character == "'".code || character == '"'.code)
 				quote = character;
 			else if (character == " ".code || character == "\t".code || character == "\r".code
 				|| character == "\n".code) {
-				if (current.length > 0) {
+				if (current.utf16Length() > 0) {
 					result.push(current.toString());
-					current = new StringBuf();
+					current = new StringBuilder();
 				}
 			} else
-				current.addChar(character);
+				current.appendChar(character);
 		}
-		if (current.length > 0)
+		if (current.utf16Length() > 0)
 			result.push(current.toString());
 		return result;
 	}

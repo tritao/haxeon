@@ -1,5 +1,6 @@
 package compiler.types;
 
+import std.text.StringBuilder;
 import haxe.crypto.Sha256;
 import haxe.io.Bytes;
 import std.text.TextCursor;
@@ -229,7 +230,7 @@ class NativeTypeDescriptor {
 			size:Null<Int>, alignment:Null<Int>, annotations:Array<String>,
 			annotationValues:Array<NativeTypeAnnotationData>,
 			fields:Array<NativeTypeDescriptorField>, arguments:Array<NativeTypeDescriptorField>):String {
-		var canonical = new StringBuf();
+		var canonical = new StringBuilder();
 		append(canonical, identity);
 		append(canonical, Std.string(VERSION));
 		append(canonical, name);
@@ -245,13 +246,13 @@ class NativeTypeDescriptor {
 		appendNodes(canonical, fields);
 		appendNodes(canonical, arguments);
 		var digest = Sha256.make(Bytes.ofString(canonical.toString())),
-			result = new StringBuf();
+			result = new StringBuilder();
 		for (index in 0...digest.length)
-			result.add(StringTools.hex(digest.get(index), 2));
+			result.append(StringTools.hex(digest.get(index), 2));
 		return result.toString().toLowerCase();
 	}
 
-	static function appendNodes(buffer:StringBuf, nodes:Array<NativeTypeDescriptorField>):Void {
+	static function appendNodes(buffer:StringBuilder, nodes:Array<NativeTypeDescriptorField>):Void {
 		append(buffer, Std.string(nodes.length));
 		for (node in nodes) {
 			append(buffer, node.name);
@@ -286,7 +287,7 @@ class NativeTypeDescriptor {
 		}
 	}
 
-	static function appendDefault(buffer:StringBuf, node:NativeTypeDescriptorField,
+	static function appendDefault(buffer:StringBuilder, node:NativeTypeDescriptorField,
 			value:Null<NativeTypeDescriptorDefault>):Void {
 		if (value == null) {
 			append(buffer, "0");
@@ -327,13 +328,13 @@ class NativeTypeDescriptor {
 		return false;
 	}
 
-	static function appendStrings(buffer:StringBuf, values:Array<String>):Void {
+	static function appendStrings(buffer:StringBuilder, values:Array<String>):Void {
 		append(buffer, Std.string(values.length));
 		for (value in values)
 			append(buffer, value);
 	}
 
-	static function appendAnnotationValues(buffer:StringBuf, values:Array<NativeTypeAnnotationData>):Void {
+	static function appendAnnotationValues(buffer:StringBuilder, values:Array<NativeTypeAnnotationData>):Void {
 		append(buffer, Std.string(values.length));
 		for (annotation in values) {
 			append(buffer, annotation.name);
@@ -357,14 +358,14 @@ class NativeTypeDescriptor {
 		}
 	}
 
-	static function appendNullableInt(buffer:StringBuf, value:Null<Int>):Void
+	static function appendNullableInt(buffer:StringBuilder, value:Null<Int>):Void
 		append(buffer, value == null ? "-" : Std.string(value));
 
-	static function append(buffer:StringBuf, value:String):Void {
+	static function append(buffer:StringBuilder, value:String):Void {
 		// Each part is prefixed with its size in UTF-8 bytes, as std.wire.MessagePackSchema reads it: the same on every
 		// target, where a string's length need not be.
-		buffer.add(Bytes.ofString(value).length);
-		buffer.add(":");
-		buffer.add(value);
+		buffer.append('${Bytes.ofString(value).length}');
+		buffer.append(":");
+		buffer.append(value);
 	}
 }

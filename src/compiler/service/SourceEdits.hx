@@ -1,5 +1,6 @@
 package compiler.service;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 
@@ -34,15 +35,15 @@ class SourceEdits {
 	public function apply():String {
 		var ordered = edits.copy();
 		ordered.sort((left, right) -> left.start - right.start);
-		var result = new StringBuf(), position = 0;
+		var result = new StringBuilder(), position = 0;
 		for (edit in ordered) {
 			if (edit.start < position)
 				throw new InternalError('Edits overlap at ${edit.start} in "${file.path}"');
-			result.add(file.slice(position, edit.start));
-			result.add(edit.text);
+			result.append(file.slice(position, edit.start));
+			result.append(edit.text);
 			position = edit.end;
 		}
-		result.add(file.slice(position, file.bytes.length));
+		result.append(file.slice(position, file.bytes.length));
 		return result.toString();
 	}
 

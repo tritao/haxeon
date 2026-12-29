@@ -1,5 +1,6 @@
 package compiler.modules;
 
+import std.text.StringBuilder;
 import compiler.compilation.CompilationContext;
 import compiler.core.InternalError;
 import compiler.core.Paths;
@@ -76,12 +77,12 @@ class CodeIdentityTable {
 			throw new InternalError('Module "${StdlibNames.CODE_IDENTITY_TABLE}" has no identity markers');
 		var names = [for (name in identities.keys()) name];
 		names.sort(Reflect.compare);
-		var lines = new StringBuf();
+		var lines = new StringBuilder();
 		for (name in names) {
-			lines.add(name);
-			lines.add("\\t");
-			lines.add(identities.get(name));
-			lines.add("\\n");
+			lines.append(name);
+			lines.append("\\t");
+			lines.append(Std.string(identities.get(name)));
+			lines.append("\\n");
 		}
 		return opened.before + BEGIN + '"' + lines.toString() + '"' + template.slice(end);
 	}
@@ -183,10 +184,10 @@ class CodeIdentityTable {
 		var inside:Map<String, Bool> = [];
 		for (member in component)
 			inside.set(member, true);
-		var text = new StringBuf(), outside:Map<String, Bool> = [];
-		text.add(salt);
+		var text = new StringBuilder(), outside:Map<String, Bool> = [];
+		text.append(salt);
 		for (member in component) {
-			text.add("\nmodule " + member + " " + requiredState(modules, member).source.strongHash());
+			text.append("\nmodule " + member + " " + requiredState(modules, member).source.strongHash());
 			for (target in requiredEdges(edges, member))
 				if (!inside.exists(target))
 					outside.set(requiredIdentity(done, target), true);
@@ -194,7 +195,7 @@ class CodeIdentityTable {
 		var dependencies = [for (identity in outside.keys()) identity];
 		dependencies.sort(Reflect.compare);
 		for (identity in dependencies)
-			text.add("\nneeds " + identity);
+			text.append("\nneeds " + identity);
 		return TextDigest.sha256(text.toString()).utf8Bytes().slice(0, 32);
 	}
 

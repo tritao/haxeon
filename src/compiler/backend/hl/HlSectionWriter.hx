@@ -1,5 +1,6 @@
 package compiler.backend.hl;
 
+import std.text.StringBuilder;
 import std.compression.Lz4Block;
 import compiler.core.InternalError;
 import compiler.core.Parallel;
@@ -906,13 +907,13 @@ class HlSectionWriter {
 
 	/** Each shared definition naming a lifetime group, by its index and group: empty when none does. */
 	function sharedGroupsOf():String {
-		var buffer:Null<StringBuf> = null;
+		var buffer:Null<StringBuilder> = null;
 		for (index in 0...typeGroups.length) {
 			var group = typeGroups[index];
 			if (group != null && typeHomes[index] == SHARED_DEFINITION) {
 				if (buffer == null)
-					buffer = new StringBuf();
-				buffer.add('$index:$group;');
+					buffer = new StringBuilder();
+				buffer.append('$index:$group;');
 			}
 		}
 		return buffer == null ? "" : buffer.toString();

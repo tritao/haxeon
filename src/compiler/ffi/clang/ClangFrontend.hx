@@ -1,5 +1,6 @@
 package compiler.ffi.clang;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ffi.ProcessOutputCapture;
 import compiler.ffi.ProcessOutputCapture.ProcessCaptureResult;
@@ -117,10 +118,10 @@ class ClangFrontend {
 			"_") + "-" + StringTools.hex(Std.random(0x7fffffff), 8),
 			probePath = Paths.join([tempRoot, 'haxeon-cxx-layout-$suffix.cpp']),
 			includePath = StringTools.replace(StringTools.replace(sourcePath, "\\", "/"), '"', '\\"'),
-			content = new StringBuf();
-		content.add('#include "$includePath"\n');
+			content = new StringBuilder();
+		content.append('#include "$includePath"\n');
 		for (name in names)
-			content.add('static_assert(sizeof($name) > 0, "Haxeon C++ layout probe");\n');
+			content.append('static_assert(sizeof($name) > 0, "Haxeon C++ layout probe");\n');
 		File.saveContent(probePath, content.toString());
 		return probePath;
 	}
@@ -145,17 +146,17 @@ class ClangFrontend {
 			"_") + "-" + StringTools.hex(Std.random(0x7fffffff), 8),
 			probePath = Paths.join([tempRoot, 'haxeon-cxx-vtable-$suffix.cpp']),
 			includePath = StringTools.replace(StringTools.replace(sourcePath, "\\", "/"), '"', '\\"'),
-			content = new StringBuf();
-		content.add('#include "$includePath"\n');
+			content = new StringBuilder();
+		content.append('#include "$includePath"\n');
 		for (index in 0...names.length) {
 			var name = names[index], probeMethods = methods.get(name);
 			if (probeMethods == null || probeMethods.length == 0)
 				continue;
-			content.add('static $name haxeon_vtable_value_$index;\n');
-			content.add('int haxeon_vtable_use_$index() {\n');
+			content.append('static $name haxeon_vtable_value_$index;\n');
+			content.append('int haxeon_vtable_use_$index() {\n');
 			for (method in probeMethods)
-				content.add('    (void)haxeon_vtable_value_$index.${method.name}(${[for (_ in 0...method.argumentCount) "{}"].join(", ")});\n');
-			content.add('}\n');
+				content.append('    (void)haxeon_vtable_value_$index.${method.name}(${[for (_ in 0...method.argumentCount) "{}"].join(", ")});\n');
+			content.append('}\n');
 		}
 		File.saveContent(probePath, content.toString());
 		return probePath;

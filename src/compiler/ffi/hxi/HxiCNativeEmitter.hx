@@ -1,5 +1,6 @@
 package compiler.ffi.hxi;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ffi.hxi.HxiAbi.HxiAbiValue;
 import compiler.ffi.hxi.HxiAbi.HxiIntegerSign;
@@ -293,11 +294,11 @@ class HxiCNativeEmitter {
 	}
 
 	/** The binding of a C function's extern: its library, symbol and signature, and `@:nonBlocking` unless it is `blocking`. */
-	public static function emitCNative(output:StringBuf, library:String, symbol:String, signature:String,
+	public static function emitCNative(output:StringBuilder, library:String, symbol:String, signature:String,
 			blocking:Bool):Void {
-		output.add('@:cNative("${HxiNameValidator.escape(library)}", "${HxiNameValidator.escape(symbol)}", "$signature")\n');
+		output.append('@:cNative("${HxiNameValidator.escape(library)}", "${HxiNameValidator.escape(symbol)}", "$signature")\n');
 		if (!blocking)
-			output.add('@:nonBlocking\n');
+			output.append('@:nonBlocking\n');
 	}
 
 	public static function project(value:HxiAbiValue, allowVoid:Bool, ?profile:HxiProjectionProfile):Null<{

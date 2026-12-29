@@ -1,5 +1,6 @@
 package compiler.service;
 
+import std.text.StringBuilder;
 import compiler.formatter.FormatToken;
 import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.syntax.Token.TokenKind;
@@ -262,13 +263,13 @@ class ObjectInitializers {
 
 	/** The tokens from `start` to before `end`, their lines after the first a tab deeper; a string's own lines stay as they are. */
 	static function indented(code:Array<FormatToken>, bytes:haxe.io.Bytes, start:Int, end:Int):String {
-		var out = new StringBuf();
+		var out = new StringBuilder();
 		for (index in start...end) {
 			if (index > start) {
 				var gap = sliceBytes(bytes, code[index - 1].end, code[index].start), lines = gap.splitOnceLast("\n");
-				out.add(lines == null ? gap : lines.before + "\n\t" + lines.after);
+				out.append(lines == null ? gap : lines.before + "\n\t" + lines.after);
 			}
-			out.add(code[index].text);
+			out.append(code[index].text);
 		}
 		return out.toString();
 	}

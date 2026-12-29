@@ -1,5 +1,7 @@
 package platform;
 
+import std.text.StringBuilder;
+
 /**
  * Where a build's progress goes: the executor's action lines and the compiler worker's messages. Standard output by
  * default; while `capture` is in effect the lines are kept instead, so a quiet run (`haxeon run --quiet`, a script) prints
@@ -84,7 +86,7 @@ class BuildOutput {
 		if (!text.contains("\x1b["))
 			return text;
 		// Escape sequences are ASCII: the text between them is kept whole, `kept` being where its next part starts.
-		var out = new StringBuf(), i = 0, kept = 0, len = text.byteLength();
+		var out = new StringBuilder(), i = 0, kept = 0, len = text.byteLength();
 		while (i < len) {
 			if (text.utf8Bytes().get(i) == 27 && i + 1 < len && text.utf8Bytes().get(i + 1) == "[".code) {
 				var j = i + 2;
@@ -96,14 +98,14 @@ class BuildOutput {
 						break;
 				}
 				if (j < len && text.utf8Bytes().get(j) == "m".code) {
-					out.add(text.utf8Bytes().slice(kept, i));
+					out.append(text.utf8Bytes().slice(kept, i));
 					i = kept = j + 1;
 					continue;
 				}
 			}
 			i++;
 		}
-		out.add(text.utf8Bytes().slice(kept, len));
+		out.append(text.utf8Bytes().slice(kept, len));
 		return out.toString();
 	}
 }

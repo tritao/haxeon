@@ -1,5 +1,6 @@
 package compiler.runtime;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
@@ -15,7 +16,7 @@ import compiler.ir.passes.values.IrValueLaneRuntime;
 class ValueLaneNativeSource {
 	public static function generate(roundSmallCapacity:Bool = true):String {
 		var program = IrValueLaneRuntime.program(roundSmallCapacity),
-			out = new StringBuf(),
+			out = new StringBuilder(),
 			names:Map<String, String> = [];
 		// The C name of each callee, by what it declares: a policy function its role, a primitive its runtime symbol.
 		for (fn in program.functions)
@@ -29,8 +30,8 @@ class ValueLaneNativeSource {
 				throw new InternalError('Unexpected lane runtime native: ${native.name}');
 			names.set(native.name, "hx_lane_storage_" + cName(IrValueLaneRuntime.storageText(operation)));
 		}
-		out.add("/* Generated from compiler.ir.passes.values.IrValueLaneRuntime. Do not edit. */\n");
-		for (fn in program.functions) out.add(signature(fn, names) + ";\n");
+		out.append("/* Generated from compiler.ir.passes.values.IrValueLaneRuntime. Do not edit. */\n");
+		for (fn in program.functions) out.append(signature(fn, names) + ";\n");
 		for (fn in program.functions) emitFunction(out, fn, names);
 		return out.toString();
 	}
@@ -60,8 +61,8 @@ class ValueLaneNativeSource {
 		return 'static ${type(fn.result)} ${name(names, fn.name)}('
 			+ (fn.arguments.length == 0 ? "void" : [for (arg in fn.arguments) declaration(arg)].join(", ")) + ")";
 
-	static function emitFunction(out:StringBuf, fn:IrFunction, names:Map<String, String>):Void {
-		out.add("\n" + signature(fn, names) + " {\n");
+	static function emitFunction(out:StringBuilder, fn:IrFunction, names:Map<String, String>):Void {
+		out.append("\n" + signature(fn, names) + " {\n");
 		var body = fn.encodedBody();
 		inline function variableOf(value:IrValueId):String
 			return 'v$value';
@@ -69,9 +70,9 @@ class ValueLaneNativeSource {
 			var value = body.output(row);
 			if (value.exists() && body.valueType(value) != Void) {
 				var valueType = type(body.valueType(value));
-				out.add('\t$valueType ${variableOf(value)};\n');
+				out.append('\t$valueType ${variableOf(value)};\n');
 				if (body.opcode(row) == IrOpcode.Phi)
-					out.add('\t$valueType p$value;\n');
+					out.append('\t$valueType p$value;\n');
 			}
 		}
 		function edge(from:Int, target:Int):String {
@@ -94,10 +95,10 @@ class ValueLaneNativeSource {
 			}
 			return reads.concat(writes).concat(['goto block_$target;']).join(" ");
 		}
-		out.add('\tgoto block_${body.blockId(0)};\n');
+		out.append('\tgoto block_${body.blockId(0)};\n');
 		for (block in 0...body.blockCount()) {
 			var id = body.blockId(block), terminator = body.terminatorRow(block), row = body.firstRow(block);
-			out.add('block_$id:\n');
+			out.append('block_$id:\n');
 			while (row >= 0 && row != terminator) {
 				inline function operand(index:Int):String
 					return variableOf(body.operand(row, index));
@@ -119,13 +120,13 @@ class ValueLaneNativeSource {
 					default: throw new InternalError('Unsupported lane runtime C instruction: ${body.opcode(row).name()}');
 				};
 				if (expression != null)
-					out.add("\t" + (!value.exists() || body.valueType(value) == Void ?"":variableOf(value) + " = ")
+					out.append("\t" + (!value.exists() || body.valueType(value) == Void ?"":variableOf(value) + " = ")
 						+ expression + ";\n");
 				row = body.nextRow(row);
 			}
 			if (terminator < 0)
 				throw new InternalError('Unterminated lane runtime block $id');
-			out.add("\t" + (switch body.opcode(terminator) {
+			out.append("\t" + (switch body.opcode(terminator) {
 				case IrOpcode.Jump: edge(id, body.aux(terminator));
 				case IrOpcode.Branch:
 					'if (${variableOf(body.operand(terminator, 0))}) { ${edge(id, body.auxInt(terminator, 0))} } else { ${edge(id, body.auxInt(terminator, 1))} }';
@@ -144,6 +145,6 @@ class ValueLaneNativeSource {
 				default: throw new InternalError('Unsupported lane runtime C terminator: ${body.opcode(terminator).name()}');
 			}) + "\n");
 		}
-		out.add("}\n");
+		out.append("}\n");
 	}
 }

@@ -1,5 +1,6 @@
 package compiler.ir;
 
+import std.text.StringBuilder;
 import compiler.ir.Ir.IrType;
 import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
@@ -214,40 +215,40 @@ class IrCallRequests {
 				return null;
 			pos++;
 			// `run` starts the bytes not yet appended to `buf`: text is appended by whole runs, never byte by byte.
-			var start = pos, run = pos, buf:Null<StringBuf> = null;
+			var start = pos, run = pos, buf:Null<StringBuilder> = null;
 			while (pos < len - 1) {
 				var c = bytes.get(pos);
 				if (c == "\"".code)
 					break;
 				if (c == "\\".code) {
 					if (buf == null)
-						buf = new StringBuf();
-					buf.add(json.slice(bytes.textIndex(run), bytes.textIndex(pos)));
+						buf = new StringBuilder();
+					buf.append(json.slice(bytes.textIndex(run), bytes.textIndex(pos)));
 					pos++;
 					if (pos >= len - 1)
 						return null;
 					var esc = bytes.get(pos);
 					switch esc {
-						case "\"".code, "\\".code, "/".code: buf.addChar(esc);
-						case "n".code: buf.addChar("\n".code);
-						case "r".code: buf.addChar("\r".code);
-						case "t".code: buf.addChar("\t".code);
-						case "b".code: buf.addChar(8);
-						case "f".code: buf.addChar(12);
+						case "\"".code, "\\".code, "/".code: buf.appendChar(esc);
+						case "n".code: buf.appendChar("\n".code);
+						case "r".code: buf.appendChar("\r".code);
+						case "t".code: buf.appendChar("\t".code);
+						case "b".code: buf.appendChar(8);
+						case "f".code: buf.appendChar(12);
 						case "u".code:
 							if (pos + 4 >= len - 1)
 								return null;
-							var digits = new StringBuf();
+							var digits = new StringBuilder();
 							for (at in pos + 1...pos + 5) {
 								var digit = bytes.get(at);
 								if (digit >= 0x80)
 									break;
-								digits.addChar(digit);
+								digits.appendChar(digit);
 							}
 							var code = Std.parseInt("0x" + digits.toString());
 							if (code == null)
 								return null;
-							buf.addChar(code);
+							buf.appendChar(code);
 							pos += 4;
 						default:
 							return null;
@@ -259,7 +260,7 @@ class IrCallRequests {
 			if (pos >= len - 1 || bytes.get(pos) != "\"".code)
 				return null;
 			if (buf != null)
-				buf.add(json.slice(bytes.textIndex(run), bytes.textIndex(pos)));
+				buf.append(json.slice(bytes.textIndex(run), bytes.textIndex(pos)));
 			result.push(buf != null ? buf.toString() : json.slice(bytes.textIndex(start), bytes.textIndex(pos)));
 			pos++;
 			while (pos < len - 1 && bytes.get(pos) <= 32)

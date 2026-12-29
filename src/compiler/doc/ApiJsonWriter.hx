@@ -1,5 +1,6 @@
 package compiler.doc;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.doc.ApiModel.ApiArgument;
 import compiler.doc.ApiModel.ApiDeclaration;
@@ -224,7 +225,7 @@ private typedef AnonymousField = {name:String, type:ApiType, optional:Bool, isFi
 
 /** Builds JSON text from objects opened and closed in order, with the separators between their fields and items. */
 private class JsonOutput {
-	final buffer = new StringBuf();
+	final buffer = new StringBuilder();
 
 	/** Whether the next field or item of each open object or list is its first. */
 	final first:Array<Bool> = [];
@@ -236,19 +237,19 @@ private class JsonOutput {
 
 	public function open():Void {
 		separate();
-		buffer.add("{");
+		buffer.append("{");
 		first.push(true);
 	}
 
 	public function close():Void {
 		first.pop();
-		buffer.add("}");
+		buffer.append("}");
 	}
 
 	public function field(name:String, write:() -> Void):Void {
 		separate();
-		buffer.add(Json.stringify(name));
-		buffer.add(":");
+		buffer.append(Json.stringify(name));
+		buffer.append(":");
 		// The value follows its name: it is not an item of the object.
 		first.push(true);
 		write();
@@ -267,30 +268,30 @@ private class JsonOutput {
 	/** With `lines`, each item on a line of its own, as the top-level lists are written so that a change diffs by entry. */
 	public function list<T>(name:String, items:Array<T>, write:(JsonOutput, T) -> Void, lines:Bool = false):Void
 		field(name, () -> {
-			buffer.add("[");
+			buffer.append("[");
 			first.push(true);
 			for (item in items) {
 				if (lines) {
 					separate();
-					buffer.add("\n");
+					buffer.append("\n");
 					first[first.length - 1] = true;
 				}
 				write(this, item);
 			}
 			first.pop();
 			if (lines && items.length > 0)
-				buffer.add("\n");
-			buffer.add("]");
+				buffer.append("\n");
+			buffer.append("]");
 		});
 
 	public function scalar(value:Dynamic):Void {
 		separate();
-		buffer.add(Json.stringify(value));
+		buffer.append(Json.stringify(value));
 	}
 
 	public function nothing():Void {
 		separate();
-		buffer.add("null");
+		buffer.append("null");
 	}
 
 	/** A comma before every field or item of an object or list but its first. */
@@ -299,7 +300,7 @@ private class JsonOutput {
 		if (last < 0)
 			return;
 		if (!first[last])
-			buffer.add(",");
+			buffer.append(",");
 		first[last] = false;
 	}
 }

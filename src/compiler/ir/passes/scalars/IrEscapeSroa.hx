@@ -1,5 +1,6 @@
 package compiler.ir.passes.scalars;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
@@ -285,25 +286,25 @@ class IrEscapeSroa extends IrFunctionPass {
 		var current = objects.get(name);
 		if (current == null)
 			return "";
-		var buf = new StringBuf();
-		buf.add(current.name);
-		buf.add(current.isValue ? ":V" : ":R");
+		var buf = new StringBuilder();
+		buf.append(current.name);
+		buf.append(current.isValue ? ":V" : ":R");
 		for (field in current.fields) {
-			buf.add(";");
-			buf.add(field.name);
-			buf.add("=");
-			buf.add(TypeKey.of(field.type).toString());
+			buf.append(";");
+			buf.append(field.name);
+			buf.append("=");
+			buf.append(TypeKey.of(field.type).toString());
 			var native = IrFieldStorage.scalar(field.type, field.nativeLayout);
 			if (native != null) {
-				buf.add(":");
-				buf.add(native.size);
-				buf.add(native.signed ? "s" : "u");
+				buf.append(":");
+				buf.append('${native.size}');
+				buf.append(native.signed ? "s" : "u");
 			}
 			var held = IrTypeTools.valueType(field.type);
 			switch held {
 				case Obj(nestedNameSym): var nestedName = nestedNameSym.name();
 					var nested = objects.get(nestedName);
-					buf.add(nested == null || nested.isValue ? ":val" : ":ref");
+					buf.append(nested == null || nested.isValue ? ":val" : ":ref");
 				default:
 			}
 		}
@@ -311,13 +312,13 @@ class IrEscapeSroa extends IrFunctionPass {
 		if (baseName != null) {
 			var base = objects.get(baseName);
 			if (base == null) {
-				buf.add(";missing:");
-				buf.add(baseName);
+				buf.append(";missing:");
+				buf.append(baseName);
 			} else if (depth + 1 < 64) {
 				var baseSig = objectLayoutSignatureCached(baseName, objects, cache, depth + 1);
 				if (!baseSig.isEmpty()) {
-					buf.add(";");
-					buf.add(baseSig);
+					buf.append(";");
+					buf.append(baseSig);
 				}
 			}
 		}

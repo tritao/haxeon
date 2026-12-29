@@ -1,5 +1,7 @@
 package cli.live;
 
+import std.text.StringBuilder;
+
 /**
 	The lines one rebuild prints, on their way to the events file as `output-line` events.
 
@@ -21,7 +23,7 @@ class WatchEventLines {
 	/** Held across taking the queue and appending it, so the writer thread and `close` keep the lines in order. */
 	final writing = new sys.thread.Mutex();
 
-	var pending = new StringBuf();
+	var pending = new StringBuilder();
 	var closed = false;
 
 	public function new(path:Null<String>, build:Int) {
@@ -42,7 +44,7 @@ class WatchEventLines {
 		var text = WatchEvents.encode("output-line", build, null, line);
 		state.acquire();
 		if (!closed)
-			pending.add(text);
+			pending.append(text);
 		state.release();
 	}
 
@@ -59,7 +61,7 @@ class WatchEventLines {
 		if (last)
 			closed = true;
 		var text = pending.toString(), done = closed;
-		pending = new StringBuf();
+		pending = new StringBuilder();
 		state.release();
 		var target = path;
 		if (!text.isEmpty() && target != null)

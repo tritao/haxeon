@@ -1,5 +1,6 @@
 package compiler.types;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationArgument;
 import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationData;
@@ -97,20 +98,20 @@ class NativeTypeDescriptorCodec {
 		if (replacements.length == 0)
 			return json + "\n";
 		var numbers:Map<String, String> = [for (replacement in replacements) replacement.marker => replacement.number];
-		var out = new StringBuf(), copied = json.startIndex(), at = json.find("\"__HAXEON_");
+		var out = new StringBuilder(), copied = json.startIndex(), at = json.find("\"__HAXEON_");
 		while (at != null) {
 			var start = json.indexAfter(at), end = json.find("\"", start);
 			if (end == null)
 				break;
 			var number = numbers.get(json.slice(start, end));
 			if (number != null) {
-				out.add(json.slice(copied, at));
-				out.add(number);
+				out.append(json.slice(copied, at));
+				out.append(number);
 				copied = json.indexAfter(end);
 			}
 			at = json.find("\"__HAXEON_", json.indexAfter(end));
 		}
-		out.add(json.slice(copied));
+		out.append(json.slice(copied));
 		return out.toString() + "\n";
 	}
 
@@ -516,9 +517,9 @@ class NativeTypeDescriptorCodec {
 			digits.push(carry % 10);
 			carry = Std.int(carry / 10);
 		}
-		var result = new StringBuf();
+		var result = new StringBuilder();
 		for (index in 0...digits.length)
-			result.add(Std.string(digits[digits.length - index - 1]));
+			result.append(Std.string(digits[digits.length - index - 1]));
 		return result.toString();
 	}
 

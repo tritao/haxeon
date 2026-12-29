@@ -1,5 +1,6 @@
 package cli.dev;
 
+import std.text.StringBuilder;
 import build.CompilerSources;
 import build.HashLinkPath;
 import compiler.core.InternalError;
@@ -110,12 +111,12 @@ class ToolArtifacts {
 
 	/** The digest of what a build of `request` reads; `builder` is the Haxeon compiler that builds it. */
 	function key(request:ToolRequest, builder:String):String {
-		var text = new StringBuf();
-		text.add('format $FORMAT\nmain ${request.main}\n');
+		var text = new StringBuilder();
+		text.append('format $FORMAT\nmain ${request.main}\n');
 		for (define in request.defines)
-			text.add('define $define\n');
-		text.add('haxeon ${digestFile(builder)} $BUILD_MODE\n');
-		text.add('common.hxml ${digestFile(Paths.join([home, "common.hxml"]))}\n');
+			text.append('define $define\n');
+		text.append('haxeon ${digestFile(builder)} $BUILD_MODE\n');
+		text.append('common.hxml ${digestFile(Paths.join([home, "common.hxml"]))}\n');
 		var roots = commonClassPaths().concat(request.classPaths);
 		roots.push("stdlib");
 		for (entry in CompilerSources.PACKAGES)
@@ -124,14 +125,14 @@ class ToolArtifacts {
 			var absolute = absolutePath(root);
 			if (!FileSystem.exists(absolute) || !FileSystem.isDirectory(absolute))
 				throw new InternalError('Class path is not a directory: $root');
-			text.add('root $root\n');
+			text.append('root $root\n');
 			digestTree(absolute, "", text);
 		}
 		return Sha256.digest(Bytes.ofString(text.toString())).toHex();
 	}
 
 	/** Every file below `directory`, in a fixed order, as its relative path and content digest. */
-	static function digestTree(directory:String, relative:String, into:StringBuf):Void {
+	static function digestTree(directory:String, relative:String, into:StringBuilder):Void {
 		var entries = FileSystem.readDirectory(Paths.join([directory, relative]));
 		entries.sort(compareNames);
 		for (entry in entries) {
@@ -140,7 +141,7 @@ class ToolArtifacts {
 			if (FileSystem.isDirectory(path))
 				digestTree(directory, child, into);
 			else
-				into.add('$child ${digestFile(path)}\n');
+				into.append('$child ${digestFile(path)}\n');
 		}
 	}
 

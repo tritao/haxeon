@@ -1,5 +1,6 @@
 package compiler.formatter;
 
+import std.text.StringBuilder;
 import compiler.core.Source.SourceFile;
 import compiler.formatter.FormatToken.FormatTokenKind;
 import compiler.syntax.ConditionalCompilation;
@@ -198,9 +199,9 @@ class FormatScanner {
 
 	/** The scanner's fundamental losslessness oracle. */
 	public function roundTrip(tokens:Array<FormatToken>):String {
-		var output = new StringBuf();
+		var output = new StringBuilder();
 		for (token in tokens)
-			output.add(token.text);
+			output.append(token.text);
 		return output.toString();
 	}
 

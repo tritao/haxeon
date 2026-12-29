@@ -1,5 +1,6 @@
 package compiler.backend.hl.incremental;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
@@ -260,14 +261,14 @@ class HlFunctionCache {
 
 	/** `(a,b)->r` with each type's identity text (`IrTypeIdentity`), the same whichever compiler built the compiler. */
 	public static function signature(fn:IrFunction):String {
-		var out = new StringBuf();
-		out.add("(");
+		var out = new StringBuilder();
+		out.append("(");
 		for (index in 0...fn.arguments.length) {
 			if (index > 0)
-				out.add(",");
+				out.append(",");
 			IrTypeIdentity.write(out, fn.arguments[index].type);
 		}
-		out.add(")->");
+		out.append(")->");
 		IrTypeIdentity.write(out, fn.result);
 		return out.toString();
 	}

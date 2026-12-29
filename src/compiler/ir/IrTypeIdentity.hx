@@ -1,5 +1,6 @@
 package compiler.ir;
 
+import std.text.StringBuilder;
 import compiler.core.Symbol.SymbolId;
 import compiler.ir.Ir.IrType;
 
@@ -11,14 +12,14 @@ import compiler.ir.Ir.IrType;
  */
 class IrTypeIdentity {
 	public static function text(type:IrType):String {
-		var out = new StringBuf();
+		var out = new StringBuilder();
 		write(out, type);
 		return out.toString();
 	}
 
 	/** The text of a list of types, as `[a,b]`. */
 	public static function listText(types:Array<IrType>):String {
-		var out = new StringBuf();
+		var out = new StringBuilder();
 		writeList(out, types);
 		return out.toString();
 	}
@@ -81,44 +82,44 @@ class IrTypeIdentity {
 	}
 
 	/** Appends the type's text to `out`, for callers that build a larger text around it. */
-	public static function write(out:StringBuf, type:IrType):Void
+	public static function write(out:StringBuilder, type:IrType):Void
 		switch type {
 			case Void:
-				out.add("Void");
+				out.append("Void");
 			case I32:
-				out.add("I32");
+				out.append("I32");
 			case I64:
-				out.add("I64");
+				out.append("I64");
 			case Bool:
-				out.add("Bool");
+				out.append("Bool");
 			case F32:
-				out.add("F32");
+				out.append("F32");
 			case F64:
-				out.add("F64");
+				out.append("F64");
 			case Bytes:
-				out.add("Bytes");
+				out.append("Bytes");
 			case RawPtr:
-				out.add("RawPtr");
+				out.append("RawPtr");
 			case ManagedBytes:
-				out.add("ManagedBytes");
+				out.append("ManagedBytes");
 			case Dyn:
-				out.add("Dyn");
+				out.append("Dyn");
 			case SharedRef:
-				out.add("SharedRef");
+				out.append("SharedRef");
 			case TypeRef:
-				out.add("TypeRef");
+				out.append("TypeRef");
 			case I8:
-				out.add("I8");
+				out.append("I8");
 			case U8:
-				out.add("U8");
+				out.append("U8");
 			case I16:
-				out.add("I16");
+				out.append("I16");
 			case U16:
-				out.add("U16");
+				out.append("U16");
 			case U32:
-				out.add("U32");
+				out.append("U32");
 			case U64:
-				out.add("U64");
+				out.append("U64");
 			case Nullable(element):
 				wrapped(out, "Nullable(", element);
 			case Array(element):
@@ -138,32 +139,32 @@ class IrTypeIdentity {
 			case Structure(symbol):
 				named(out, "Structure(", symbol);
 			case Function(arguments, result):
-				out.add("Function(");
+				out.append("Function(");
 				writeList(out, arguments);
-				out.add(",");
+				out.append(",");
 				write(out, result);
-				out.add(")");
+				out.append(")");
 		}
 
-	static inline function wrapped(out:StringBuf, prefix:String, element:IrType):Void {
-		out.add(prefix);
+	static inline function wrapped(out:StringBuilder, prefix:String, element:IrType):Void {
+		out.append(prefix);
 		write(out, element);
-		out.add(")");
+		out.append(")");
 	}
 
-	static inline function named(out:StringBuf, prefix:String, symbol:SymbolId):Void {
-		out.add(prefix);
-		out.add(symbol.name());
-		out.add(")");
+	static inline function named(out:StringBuilder, prefix:String, symbol:SymbolId):Void {
+		out.append(prefix);
+		out.append(symbol.name());
+		out.append(")");
 	}
 
-	static function writeList(out:StringBuf, types:Array<IrType>):Void {
-		out.add("[");
+	static function writeList(out:StringBuilder, types:Array<IrType>):Void {
+		out.append("[");
 		for (index in 0...types.length) {
 			if (index > 0)
-				out.add(",");
+				out.append(",");
 			write(out, types[index]);
 		}
-		out.add("]");
+		out.append("]");
 	}
 }

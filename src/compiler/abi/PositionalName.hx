@@ -1,5 +1,6 @@
 package compiler.abi;
 
+import std.text.StringBuilder;
 import compiler.semantic.LambdaName;
 
 /**
@@ -144,13 +145,13 @@ class PositionalName {
 				return left != right ? Reflect.compare(compiler.ir.codec.IrTypeCodec.withoutOrdinals(left),
 					compiler.ir.codec.IrTypeCodec.withoutOrdinals(right)) : ordinal(a) - ordinal(b);
 			});
-			var text = new StringBuf();
-			text.add(own);
+			var text = new StringBuilder();
+			text.append(own);
 			for (child in inner) {
-				text.add(";");
-				text.add(compiler.ir.codec.IrTypeCodec.withoutOrdinals(group(child)));
-				text.add("=");
-				text.add(fold(child));
+				text.append(";");
+				text.append(compiler.ir.codec.IrTypeCodec.withoutOrdinals(group(child)));
+				text.append("=");
+				text.append(fold(child));
 			}
 			var print =
 				haxe.crypto.Base64.encode(std.crypto.Sha256.digest(haxe.io.Bytes.ofString(text.toString())));

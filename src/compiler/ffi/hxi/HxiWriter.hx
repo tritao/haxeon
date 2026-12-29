@@ -1,5 +1,6 @@
 package compiler.ffi.hxi;
 
+import std.text.StringBuilder;
 import haxe.Int64;
 import compiler.formatter.FormatConfig;
 import compiler.formatter.FormatConfig.FormatConfigTools;
@@ -17,7 +18,7 @@ import compiler.ffi.hxi.HxiModel.HxiHandleDisposition;
 /** Serializes typed HXI models in a stable declaration and annotation order. */
 class HxiWriter {
 	final config:FormatConfig;
-	final output = new StringBuf();
+	final output = new StringBuilder();
 	var line = new HxiLine();
 
 	function new(width:Null<Int>) {
@@ -32,7 +33,7 @@ class HxiWriter {
 	function writeInterface(value:HxiInterface, headerComment:Null<String>, targetOverride:Null<String>):String {
 		var target = targetOverride == null ? value.target : targetOverride;
 		if (headerComment != null)
-			output.add(StringTools.endsWith(headerComment, "\n") ? headerComment : headerComment + "\n");
+			output.append(StringTools.endsWith(headerComment, "\n") ? headerComment : headerComment + "\n");
 		line.add('interface ${value.name}');
 		var targetAnnotation = new HxiLine("@target");
 		targetAnnotation.arguments(['"$target"']);
@@ -64,14 +65,14 @@ class HxiWriter {
 		declarations.sort((left, right) -> Reflect.compare(declarationKey(left), declarationKey(right)));
 		for (declaration in declarations)
 			writeDeclaration(value, declaration);
-		output.add("}\n");
+		output.append("}\n");
 		return output.toString();
 	}
 
 	function endLine(indent:Int):Void {
-		output.add(FormatConfigTools.indentation(indent, config));
+		output.append(FormatConfigTools.indentation(indent, config));
 		line.render(output, config, indent, indent * config.indentWidth);
-		output.add("\n");
+		output.append("\n");
 		line = new HxiLine();
 	}
 
@@ -273,10 +274,10 @@ class HxiWriter {
 		if (value == null || value.lines.length == 0)
 			return;
 		var indent = FormatConfigTools.indentation(level, config);
-		output.add(indent + "/**\n");
+		output.append(indent + "/**\n");
 		for (line in value.lines)
-			output.add(indent + " *" + (line.isEmpty() ? "" : " " + line) + "\n");
-		output.add(indent + " */\n");
+			output.append(indent + " *" + (line.isEmpty() ? "" : " " + line) + "\n");
+		output.append(indent + " */\n");
 	}
 }
 
@@ -323,41 +324,41 @@ private class HxiLine {
 		width += listWidth;
 	}
 
-	public function render(output:StringBuf, config:FormatConfig, indent:Int, column:Int, suffixWidth:Int = 0):Int {
+	public function render(output:StringBuilder, config:FormatConfig, indent:Int, column:Int, suffixWidth:Int = 0):Int {
 		var remaining = width + suffixWidth;
 		for (part in parts)
 			switch part {
 				case Text(text):
-					output.add(text);
+					output.append(text);
 					column += text.codePointCount();
 					remaining -= text.codePointCount();
 				case List(open, items, close, listWidth):
 					// Include the suffix so the closing delimiter and signature are measured together.
 					var split = items.length > 0 && column + remaining > config.lineWidth;
 					remaining -= listWidth;
-					output.add(open);
+					output.append(open);
 					column += open.codePointCount();
 					for (i in 0...items.length) {
 						var comma = i < items.length - 1;
 						if (split) {
-							output.add("\n" + FormatConfigTools.indentation(indent + 1, config));
+							output.append("\n" + FormatConfigTools.indentation(indent + 1, config));
 							items[i].render(output, config, indent + 1, (indent + 1) * config.indentWidth,
 								comma ? 1 : 0);
 							if (comma)
-								output.add(",");
+								output.append(",");
 						} else {
 							column = items[i].render(output, config, indent, column);
 							if (comma) {
-								output.add(", ");
+								output.append(", ");
 								column += 2;
 							}
 						}
 					}
 					if (split) {
-						output.add("\n" + FormatConfigTools.indentation(indent, config));
+						output.append("\n" + FormatConfigTools.indentation(indent, config));
 						column = indent * config.indentWidth;
 					}
-					output.add(close);
+					output.append(close);
 					column += close.codePointCount();
 			}
 		return column;

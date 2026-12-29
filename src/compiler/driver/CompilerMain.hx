@@ -1,5 +1,6 @@
 package compiler.driver;
 
+import std.text.StringBuilder;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.UsageError;
 import compiler.driver.DiagnosticFormat;
@@ -41,9 +42,9 @@ class CompilerMain {
 		for (request in CompilerBatch.parse(path, File.getContent(path))) {
 			// A log takes both outputs in the order they came; without one, each goes where a compile of its own would print it.
 			var log = request.log,
-				output = new StringBuf(),
-				errors = log == "" ? new StringBuf() : output,
-				status = compile(request.arguments, line -> output.add(line + "\n"), text -> errors.add(text));
+				output = new StringBuilder(),
+				errors = log == "" ? new StringBuilder() : output,
+				status = compile(request.arguments, line -> output.append(line + "\n"), text -> errors.append(text));
 			if (log != "")
 				File.saveContent(log, output.toString());
 			else {
@@ -70,12 +71,12 @@ class CompilerMain {
 			statuses = [for (_ in requests) 0],
 			failed = false;
 		for (index in shared.order()) {
-			var output = new StringBuf();
-			if (!shared.answer(index, text -> output.add(text + "\n"))) {
+			var output = new StringBuilder();
+			if (!shared.answer(index, text -> output.append(text + "\n"))) {
 				if (detailed)
 					Sys.println('describing ${parsed[index]?.apiJsonOutput ?? requests[index].log} with a compiler of its own');
-				statuses[index] = compile(requests[index].arguments, line -> output.add(line + "\n"),
-					text -> output.add(text));
+				statuses[index] = compile(requests[index].arguments, line -> output.append(line + "\n"),
+					text -> output.append(text));
 				failed = failed || statuses[index] != 0;
 			}
 			File.saveContent(requests[index].log, output.toString());

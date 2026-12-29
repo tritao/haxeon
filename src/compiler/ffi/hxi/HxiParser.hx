@@ -1,5 +1,6 @@
 package compiler.ffi.hxi;
 
+import std.text.StringBuilder;
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import haxe.Int64;
@@ -450,11 +451,11 @@ class HxiParser {
 	}
 
 	static function projectionDocumentation(lines:Array<String>, indent:String = ""):String {
-		var output = new StringBuf();
-		output.add(indent + "/**\n");
+		var output = new StringBuilder();
+		output.append(indent + "/**\n");
 		for (line in lines)
-			output.add(indent + " *" + (line.isEmpty() ? "" : " " + line) + "\n");
-		output.add(indent + " */\n");
+			output.append(indent + " *" + (line.isEmpty() ? "" : " " + line) + "\n");
+		output.append(indent + " */\n");
 		return output.toString();
 	}
 

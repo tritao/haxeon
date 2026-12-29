@@ -1,5 +1,6 @@
 package compiler.ir.passes.values;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrObject;
@@ -211,19 +212,19 @@ class IrInlineValueLayout {
 		var cached = presence ? current.present : current.value;
 		if (cached != null)
 			return cached;
-		var buf = new StringBuf();
-		buf.addChar('$'.code);
-		buf.add('inline:');
-		buf.add(prefix.byteLength());
-		buf.add(':');
-		buf.add(prefix);
+		var buf = new StringBuilder();
+		buf.appendChar('$'.code);
+		buf.append('inline:');
+		buf.append('${prefix.byteLength()}');
+		buf.append(':');
+		buf.append(prefix);
 		for (part in path) {
-			buf.add(':');
-			buf.add(part.byteLength());
-			buf.add(':');
-			buf.add(part);
+			buf.append(':');
+			buf.append('${part.byteLength()}');
+			buf.append(':');
+			buf.append(part);
 		}
-		buf.add(presence ? ':present' : ':value');
+		buf.append(presence ? ':present' : ':value');
 		var built = buf.toString();
 		if (presence)
 			current.present = built;

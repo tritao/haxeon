@@ -1,5 +1,6 @@
 package compiler.types.typing.calls;
 
+import std.text.StringBuilder;
 import compiler.syntax.AstExprList;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.DiagnosticCode;
@@ -618,11 +619,11 @@ class BuiltinFunctionCalls {
 					"RuntimeData.address requires an array of hexadecimal string literals", span);
 				[];
 		};
-		var hex = new StringBuf();
+		var hex = new StringBuilder();
 		for (chunk in chunks)
 			switch chunk {
 				case StringLiteral(value, _):
-					hex.add(value);
+					hex.append(value);
 				default:
 					fail(DiagnosticCode.VALUE_CONVERSION,
 						"RuntimeData.address requires an array of hexadecimal string literals", span);

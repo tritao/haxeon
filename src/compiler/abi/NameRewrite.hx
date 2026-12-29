@@ -1,5 +1,6 @@
 package compiler.abi;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.semantic.LambdaName;
 import std.text.Utf8Bytes;
@@ -42,15 +43,19 @@ class NameRewrite {
 		if (pairs.length == 0 || !text.contains("$lambda"))
 			return text;
 		// Read by byte: every character a name starts or ends at is ASCII, and no byte of a longer one is.
-		var source = text.utf8Bytes(), marker = "$lambda".utf8Bytes(), result = new StringBuf(), index = 0, copied = 0;
+		var source = text.utf8Bytes(),
+			marker = "$lambda".utf8Bytes(),
+			result = new StringBuilder(),
+			index = 0,
+			copied = 0;
 		while (index < source.length) {
 			var replaced = false;
 			if (occursAt(source, marker, index) && (index == 0 || startsName(source.get(index - 1))))
 				for (pair in pairs) {
 					var from = pair.from.utf8Bytes(), end = index + from.length;
 					if (occursAt(source, from, index) && (end == source.length || endsName(source.get(end)))) {
-						result.add(text.slice(source.textIndex(copied), source.textIndex(index)));
-						result.add(pair.to);
+						result.append(text.slice(source.textIndex(copied), source.textIndex(index)));
+						result.append(pair.to);
 						copied = index = end;
 						replaced = true;
 						break;
@@ -61,7 +66,7 @@ class NameRewrite {
 		}
 		if (copied == 0)
 			return text;
-		result.add(text.slice(source.textIndex(copied)));
+		result.append(text.slice(source.textIndex(copied)));
 		return result.toString();
 	}
 

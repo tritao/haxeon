@@ -1,5 +1,6 @@
 package compiler.backend.c;
 
+import std.text.StringBuilder;
 import compiler.core.Paths;
 import compiler.backend.c.CTypes.HlcUsage;
 import compiler.core.InternalError;
@@ -255,33 +256,33 @@ class CModule {
 
 	/** A C identifier for a Haxe name. */
 	public static function identifier(name:String):String {
-		var buffer = new StringBuf();
+		var buffer = new StringBuilder();
 		// One `_` for each UTF-16 code unit a C identifier cannot hold.
 		for (code in name.utf16Units()) {
 			var valid = (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code)
 				|| (code >= "0".code && code <= "9".code) || code == "_".code;
-			buffer.addChar(valid ? code : "_".code);
+			buffer.appendChar(valid ? code : "_".code);
 		}
 		return buffer.toString();
 	}
 
 	/** A C string literal of `text`, for `#line` and messages. */
 	public static function quote(text:String):String {
-		var buffer = new StringBuf();
-		buffer.addChar('"'.code);
+		var buffer = new StringBuilder();
+		buffer.appendChar('"'.code);
 		var bytes = haxe.io.Bytes.ofString(text);
 		for (index in 0...bytes.length) {
 			var byte = bytes.get(index);
 			if (byte == '"'.code || byte == "\\".code) {
-				buffer.addChar("\\".code);
-				buffer.addChar(byte);
+				buffer.appendChar("\\".code);
+				buffer.appendChar(byte);
 			} else if (byte < 32 || byte > 126)
-				buffer.add("\\" + StringTools.hex((byte >> 6) & 3) + StringTools.hex((byte >> 3) & 7)
+				buffer.append("\\" + StringTools.hex((byte >> 6) & 3) + StringTools.hex((byte >> 3) & 7)
 					+ StringTools.hex(byte & 7));
 			else
-				buffer.addChar(byte);
+				buffer.appendChar(byte);
 		}
-		buffer.addChar('"'.code);
+		buffer.appendChar('"'.code);
 		return buffer.toString();
 	}
 

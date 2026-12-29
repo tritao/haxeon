@@ -1,5 +1,6 @@
 package compiler.driver;
 
+import std.text.StringBuilder;
 import compiler.core.Diagnostic;
 import compiler.core.Paths;
 import compiler.core.Source.SourceSpan;
@@ -101,15 +102,15 @@ class DiagnosticPrinter {
 	static function expandTabs(text:String, column:Int):String {
 		if (!text.contains("\t"))
 			return text;
-		var result = new StringBuf(), position = column;
+		var result = new StringBuilder(), position = column;
 		// Columns count UTF-16 code units.
 		for (code in text.codePoints()) {
 			if (code == "\t".code) {
 				var width = TAB_WIDTH - (position % TAB_WIDTH);
-				result.add(StringTools.lpad("", " ", width));
+				result.append(StringTools.lpad("", " ", width));
 				position += width;
 			} else {
-				result.addChar(code);
+				result.appendChar(code);
 				position += code >= 0x10000 ? 2 : 1;
 			}
 		}

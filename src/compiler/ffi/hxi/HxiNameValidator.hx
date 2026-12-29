@@ -1,5 +1,6 @@
 package compiler.ffi.hxi;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ffi.HaxeProjectionModel.ProjectedEnum;
 import compiler.ffi.hxi.HxiModel.HxiDeclaration;
@@ -154,23 +155,23 @@ class HxiNameValidator {
 	public static function profileError(path:String, message:String):Void
 		throw new InternalError('Invalid Haxe projection profile "$path": $message');
 
-	public static inline function emitDocumentation(output:StringBuf, model:HxiInterface, name:String,
+	public static inline function emitDocumentation(output:StringBuilder, model:HxiInterface, name:String,
 			indent:String = ""):Void
 		emitDocumentationValue(output, model.documentation.get(name), indent);
 
-	public static function emitDocumentationValue(output:StringBuf, documentation:Null<HxiDocumentation>,
+	public static function emitDocumentationValue(output:StringBuilder, documentation:Null<HxiDocumentation>,
 			indent:String = ""):Void {
 		if (documentation == null || documentation.raw.isEmpty())
 			return;
 		if (indent.isEmpty())
-			output.add(documentation.source);
+			output.append(documentation.source);
 		else if (indent == "\t")
-			output.add(documentation.indentedSource);
+			output.append(documentation.indentedSource);
 		else {
-			output.add(indent + "/**\n");
+			output.append(indent + "/**\n");
 			for (line in documentation.lines)
-				output.add(indent + " *" + (line.isEmpty() ? "" : " " + line) + "\n");
-			output.add(indent + " */\n");
+				output.append(indent + " *" + (line.isEmpty() ? "" : " " + line) + "\n");
+			output.append(indent + " */\n");
 		}
 	}
 

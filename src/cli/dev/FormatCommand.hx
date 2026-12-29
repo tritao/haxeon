@@ -1,5 +1,6 @@
 package cli.dev;
 
+import std.text.StringBuilder;
 import compiler.core.Paths;
 import platform.ProcessStatus;
 import sys.FileSystem;
@@ -136,11 +137,11 @@ class FormatCommand {
 
 	/** Runs `command` without showing its output unless it fails. */
 	static function quiet(command:String, arguments:Array<String>):Int {
-		var process = new Process(command, arguments), errors = new StringBuf();
+		var process = new Process(command, arguments), errors = new StringBuilder();
 		// Both streams are drained at once, so neither fills its pipe while the other is read.
 		var done = new sys.thread.Lock();
 		sys.thread.Thread.create(() -> {
-			errors.add(process.stderr.readAll().toString());
+			errors.append(process.stderr.readAll().toString());
 			done.release();
 		});
 		var output = process.stdout.readAll().toString();

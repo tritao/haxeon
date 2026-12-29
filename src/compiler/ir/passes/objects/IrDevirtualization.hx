@@ -1,5 +1,6 @@
 package compiler.ir.passes.objects;
 
+import std.text.StringBuilder;
 import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
@@ -252,15 +253,15 @@ class IrDevirtualization extends IrFunctionPass {
 		var fn = names == null ? null : names.find(targetName);
 		if (fn == null)
 			return "";
-		var buf = new StringBuf();
-		buf.add(targetName);
-		buf.addChar("(".code);
+		var buf = new StringBuilder();
+		buf.append(targetName);
+		buf.appendChar("(".code);
 		for (index in 0...fn.arguments.length) {
 			if (index > 0)
-				buf.addChar(",".code);
+				buf.appendChar(",".code);
 			IrTypeIdentity.write(buf, fn.arguments[index].type);
 		}
-		buf.add(")->");
+		buf.append(")->");
 		IrTypeIdentity.write(buf, fn.result);
 		return buf.toString();
 	}

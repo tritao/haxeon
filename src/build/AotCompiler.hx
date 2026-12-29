@@ -1,5 +1,6 @@
 package build;
 
+import std.text.StringBuilder;
 import build.execution.ContentDigestCache;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
@@ -222,15 +223,15 @@ class AotCompiler {
 				filePaths.push(path);
 		var cache = digests;
 		return digests.derived('compiler sources of $home\n$compilerSource', inputs, filePaths, resolved -> {
-			var fileIndex = 0, text = new StringBuf();
-			text.add('format $FORMAT\n');
+			var fileIndex = 0, text = new StringBuilder();
+			text.append('format $FORMAT\n');
 			for (index in 0...lines.length) {
 				var path = paths[index];
 				if (path == null)
-					text.add(lines[index] + "\n");
+					text.append(lines[index] + "\n");
 				else {
 					var digest = resolved[fileIndex++];
-					text.add('${lines[index]} ${digest != null ? digest : cache.file(path)}\n');
+					text.append('${lines[index]} ${digest != null ? digest : cache.file(path)}\n');
 				}
 			}
 			return TextDigest.sha256(text.toString());

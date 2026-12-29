@@ -1,5 +1,6 @@
 package compiler.syntax;
 
+import std.text.StringBuilder;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
@@ -63,7 +64,7 @@ class ConditionalCompilation {
 		if (!file.text.contains("#"))
 			return {text: file.text, defines: [], inactive: []};
 		var source = file.bytes,
-			output = new StringBuf(),
+			output = new StringBuilder(),
 			referenced:Map<String, Bool> = [],
 			frames:Array<ConditionalFrame> = [],
 			cursor = 0,
@@ -140,7 +141,7 @@ class ConditionalCompilation {
 				scan++;
 				continue;
 			}
-			output.add(isActive(frames) ? file.slice(cursor, scan) : leaveOut(source, cursor, scan, inactive));
+			output.append(isActive(frames) ? file.slice(cursor, scan) : leaveOut(source, cursor, scan, inactive));
 			var directiveEnd = nameEnd;
 			if (name == "if" || name == "elseif") {
 				var lineEnd = findLineEnd(source, nameEnd),
@@ -187,14 +188,14 @@ class ConditionalCompilation {
 						file.span(scan, scan)));
 				}
 			}
-			output.add(mask(source, scan, directiveEnd));
+			output.append(mask(source, scan, directiveEnd));
 			cursor = directiveEnd;
 			scan = directiveEnd;
 		}
 		// A `#` in a comment or string only: the text is the source's own.
 		if (cursor == 0)
 			return {text: file.text, defines: [], inactive: []};
-		output.add(isActive(frames) ? file.slice(cursor, source.length) : leaveOut(source, cursor, source.length,
+		output.append(isActive(frames) ? file.slice(cursor, source.length) : leaveOut(source, cursor, source.length,
 			inactive));
 		if (frames.length > 0)
 			fail(file, source.length, "Unclosed #if directive");
@@ -268,10 +269,10 @@ class ConditionalCompilation {
 	}
 
 	static function mask(source:haxe.io.Bytes, start:Int, end:Int):String {
-		var result = new StringBuf();
+		var result = new StringBuilder();
 		for (index in start...end) {
 			var code = source.get(index);
-			result.addChar(code == "\n".code || code == "\r".code ? code : " ".code);
+			result.appendChar(code == "\n".code || code == "\r".code ? code : " ".code);
 		}
 		return result.toString();
 	}

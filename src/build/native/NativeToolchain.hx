@@ -1,5 +1,6 @@
 package build.native;
 
+import std.text.StringBuilder;
 import compiler.core.Paths;
 import std.text.TextCursor;
 import build.BuildEnvironment;
@@ -84,16 +85,16 @@ class NativeToolchain {
 
 	/** `*` within a path component, `**` across components, `?` one character (as in cmake/haxeon-instrument.cmake). */
 	static function globRegex(pattern:String):EReg {
-		var out = new StringBuf(), cursor = new TextCursor(pattern);
+		var out = new StringBuilder(), cursor = new TextCursor(pattern);
 		while (!cursor.atEnd()) {
 			if (cursor.skipText("**")) {
-				out.add(cursor.skip("/".code) ? "(.*/)?" : ".*");
+				out.append(cursor.skip("/".code) ? "(.*/)?" : ".*");
 				continue;
 			}
 			var start = cursor.index();
 			cursor.advance();
 			var c = cursor.sliceFrom(start);
-			out.add(switch c {
+			out.append(switch c {
 				case "*": "[^/]*";
 				case "?": "[^/]";
 				case _ if ("\\^$.|+()[]{}".contains(c)): "\\" + c;

@@ -1,5 +1,6 @@
 package compiler.abi;
 
+import std.text.StringBuilder;
 import compiler.ir.Ir;
 import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
@@ -170,20 +171,20 @@ class RuntimeAbi {
 
 	/** A function's signature, as `signature` spells it, without collecting its argument types first. */
 	static function functionSignature(fn:IrFunction):String {
-		var out = new StringBuf();
-		out.add("(");
+		var out = new StringBuilder();
+		out.append("(");
 		for (index in 0...fn.arguments.length) {
 			if (index > 0)
-				out.add(",");
+				out.append(",");
 			writeKey(out, fn.arguments[index].type);
 		}
-		out.add(")->");
+		out.append(")->");
 		writeKey(out, fn.result);
 		return out.toString();
 	}
 
 	static function signature(arguments:Array<IrType>, result:IrType):String {
-		var out = new StringBuf();
+		var out = new StringBuilder();
 		writeSignature(out, arguments, result);
 		return out.toString();
 	}
@@ -199,28 +200,28 @@ class RuntimeAbi {
 	}
 
 	static function typeKey(type:IrType):String {
-		var out = new StringBuf();
+		var out = new StringBuilder();
 		writeKey(out, type);
 		return out.toString();
 	}
 
-	static function writeSignature(out:StringBuf, arguments:Array<IrType>, result:IrType):Void {
-		out.add("(");
+	static function writeSignature(out:StringBuilder, arguments:Array<IrType>, result:IrType):Void {
+		out.append("(");
 		for (index in 0...arguments.length) {
 			if (index > 0)
-				out.add(",");
+				out.append(",");
 			writeKey(out, arguments[index]);
 		}
-		out.add(")->");
+		out.append(")->");
 		writeKey(out, result);
 	}
 
-	static function writeKey(out:StringBuf, type:IrType):Void
+	static function writeKey(out:StringBuilder, type:IrType):Void
 		switch type {
 			case Array(element):
-				out.add("Array<");
+				out.append("Array<");
 				writeKey(out, element);
-				out.add(">");
+				out.append(">");
 			case Function(arguments, result):
 				writeSignature(out, arguments, result);
 			default:

@@ -1,5 +1,6 @@
 package compiler.formatter;
 
+import std.text.StringBuilder;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import compiler.formatter.FormatToken.FormatTokenKind;
 import compiler.formatter.LayoutSolver.LineLayout;
@@ -11,19 +12,19 @@ class Renderer {
 			config:FormatConfig):Array<String> {
 		var result:Array<String> = [];
 		for (physical in layout.lines) {
-			var output = new StringBuf();
+			var output = new StringBuilder();
 			var verbatim = line.tokens.length == 1 && line.tokens[0].kind.match(FormatTokenKind.FormatterOff);
 			var indentText = verbatim ? "" : FormatConfigTools.indentation(physical.indent, config);
 			if (!verbatim)
-				output.add(indentText);
+				output.append(indentText);
 			for (index in physical.start...physical.end + 1) {
 				if (index > physical.start)
 					addSpaces(output, boundaries[index - 1].spaces);
 				var token = line.tokens[index];
 				if (token.kind == FormatTokenKind.DocComment && token.text.contains("\n"))
-					output.add(reindentDocComment(token.text, indentText, config));
+					output.append(reindentDocComment(token.text, indentText, config));
 				else
-					output.add(token.text);
+					output.append(token.text);
 			}
 			result.push(output.toString());
 		}
@@ -36,36 +37,36 @@ class Renderer {
 		var newline = hasCrLf ? "\r\n" : "\n";
 		var lines = hasCrLf ? text.split("\r\n") : text.split("\n");
 		var unit = FormatConfigTools.indentation(1, config);
-		var out = new StringBuf();
-		out.add(lines[0]);
+		var out = new StringBuilder();
+		out.append(lines[0]);
 		for (i in 1...lines.length) {
-			out.add(newline);
+			out.append(newline);
 			var raw = lines[i];
 			var trimmed = StringTools.ltrim(raw);
 			if (trimmed.isEmpty())
 				continue;
 			if (StringTools.startsWith(trimmed, "*")) {
-				out.add(baseIndent);
-				out.add(" ");
-				out.add(trimmed);
+				out.append(baseIndent);
+				out.append(" ");
+				out.append(trimmed);
 			} else if (!config.useTabs && raw.contains("\t")) {
 				var cursor = new TextCursor(raw);
 				while (true)
 					if (cursor.skip("\t".code))
-						out.add(unit);
+						out.append(unit);
 					else if (cursor.skip(" ".code))
-						out.add(" ");
+						out.append(" ");
 					else
 						break;
-				out.add(raw.slice(cursor.index()));
+				out.append(raw.slice(cursor.index()));
 			} else {
-				out.add(raw);
+				out.append(raw);
 			}
 		}
 		return out.toString();
 	}
 
-	static function addSpaces(output:StringBuf, count:Int):Void
+	static function addSpaces(output:StringBuilder, count:Int):Void
 		for (_ in 0...count)
-			output.add(" ");
+			output.append(" ");
 }

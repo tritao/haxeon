@@ -1,5 +1,6 @@
 package compiler.ir.inspect;
 
+import std.text.StringBuilder;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyCursor;
@@ -69,12 +70,12 @@ class IrInstrumentationScope {
 	}
 
 	static function escape(text:String):String {
-		var out = new StringBuf();
+		var out = new StringBuilder();
 		for (code in text.codePoints()) {
 			var c = String.fromCharCode(code);
 			if ("\\^$.|?*+()[]{}".contains(c))
-				out.add("\\");
-			out.add(c);
+				out.append("\\");
+			out.append(c);
 		}
 		return out.toString();
 	}

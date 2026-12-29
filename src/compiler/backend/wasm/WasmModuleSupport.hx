@@ -1,5 +1,6 @@
 package compiler.backend.wasm;
 
+import std.text.StringBuilder;
 import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.ir.IrTypeIdentity;
@@ -433,10 +434,10 @@ class WasmModuleSupport {
 	}
 
 	public static function staticDataKey(bytes:Array<Int>):String {
-		var digits = "0123456789abcdef".utf8Bytes(), key = new StringBuf();
+		var digits = "0123456789abcdef".utf8Bytes(), key = new StringBuilder();
 		for (byte in bytes) {
-			key.addChar(digits.get(byte >>> 4));
-			key.addChar(digits.get(byte & 15));
+			key.appendChar(digits.get(byte >>> 4));
+			key.appendChar(digits.get(byte & 15));
 		}
 		return key.toString();
 	}

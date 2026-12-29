@@ -1,5 +1,6 @@
 package compiler.backend.wasm;
 
+import std.text.StringBuilder;
 import compiler.backend.wasm.WasmTypes.WasmCompositeType;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
@@ -297,12 +298,12 @@ class WasmModule {
 	}
 
 	static function functionTypeKey(type:WasmFunctionType):String {
-		var key = new StringBuf();
+		var key = new StringBuilder();
 		for (parameter in type.parameters)
-			key.add(valueTypeKey(parameter));
-		key.add("->");
+			key.append(valueTypeKey(parameter));
+		key.append("->");
 		for (result in type.results)
-			key.add(valueTypeKey(result));
+			key.append(valueTypeKey(result));
 		return key.toString();
 	}
 

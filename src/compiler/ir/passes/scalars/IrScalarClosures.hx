@@ -1,5 +1,6 @@
 package compiler.ir.passes.scalars;
 
+import std.text.StringBuilder;
 import compiler.core.Maps;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
@@ -380,17 +381,17 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	 * the slots it passes as, each with its path and the physical types of the fields along it.
 	 */
 	function abi(type:IrType):String {
-		var text = new StringBuf();
-		text.add(key(mapType(type)));
+		var text = new StringBuilder();
+		text.append(key(mapType(type)));
 		switch type {
 			case Function(arguments, result):
 				for (index in 0...arguments.length)
 					if (isValue(arguments[index])) {
-						text.add("|" + index);
+						text.append("|" + index);
 						addSlots(text, arguments[index]);
 					}
 				if (isValue(result)) {
-					text.add("|result");
+					text.append("|result");
 					addSlots(text, result);
 				}
 			default:
@@ -398,13 +399,13 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		return text.toString();
 	}
 
-	function addSlots(text:StringBuf, type:IrType):Void
+	function addSlots(text:StringBuilder, type:IrType):Void
 		for (slot in slots(type)) {
-			text.add(":" + slot.path.join(".") + "=" + key(mapType(slot.type)));
+			text.append(":" + slot.path.join(".") + "=" + key(mapType(slot.type)));
 			var logical = type;
 			for (part in slot.path) {
 				var field = fieldOf(logical, part);
-				text.add("," + key(mapType(IrTypeTools.valueType(field.type))));
+				text.append("," + key(mapType(IrTypeTools.valueType(field.type))));
 				logical = IrTypeTools.valueType(field.type);
 			}
 		}

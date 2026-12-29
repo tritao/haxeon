@@ -1,5 +1,6 @@
 package compiler.core;
 
+import std.text.StringBuilder;
 import std.toml.Toml;
 import std.toml.TomlDateTime;
 import std.toml.TomlField;
@@ -87,7 +88,7 @@ private class TomlDocumentPrinter {
 	}
 
 	final order:Array<String>;
-	final output = new StringBuf();
+	final output = new StringBuilder();
 
 	function new(order:Array<String>)
 		this.order = order;
@@ -104,13 +105,13 @@ private class TomlDocumentPrinter {
 			else if (isTableArray(field))
 				sections.push({name: name, array: true});
 			else {
-				output.add(key(name));
-				output.add(" = ");
+				output.append(key(name));
+				output.append(" = ");
 				if (isArrayOfArrays(field))
 					writeMultilineArray(cast field);
 				else
 					write(field);
-				output.add("\n");
+				output.append("\n");
 			}
 		}
 		for (section in sections) {
@@ -119,34 +120,34 @@ private class TomlDocumentPrinter {
 			if (section.array) {
 				var items:Array<Dynamic> = cast Reflect.field(value, section.name);
 				for (item in items) {
-					if (output.length > 0)
-						output.add("\n");
-					output.add("[[" + header + "]]\n");
+					if (output.utf16Length() > 0)
+						output.append("\n");
+					output.append("[[" + header + "]]\n");
 					table(item, sectionPath, false);
 				}
 			} else {
-				if (output.length > 0)
-					output.add("\n");
-				output.add("[" + header + "]\n");
+				if (output.utf16Length() > 0)
+					output.append("\n");
+				output.append("[" + header + "]\n");
 				table(Reflect.field(value, section.name), sectionPath, false);
 			}
 		}
 	}
 
 	function writeMultilineArray(items:Array<Dynamic>):Void {
-		output.add("[\n");
+		output.append("[\n");
 		for (item in items) {
 			if (item == null)
 				throw new Exception("TOML has no null: an array holds one");
-			output.add("  ");
+			output.append("  ");
 			write(item);
-			output.add(",\n");
+			output.append(",\n");
 		}
-		output.add("]");
+		output.append("]");
 	}
 
 	function write(value:Dynamic):Void
-		output.add(typed(value).toString());
+		output.append(typed(value).toString());
 
 	/** `value` as `std.toml` holds it. */
 	function typed(value:Dynamic):TomlValue {

@@ -1,5 +1,6 @@
 package cli;
 
+import std.text.StringBuilder;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import haxe.io.Bytes;
@@ -510,7 +511,7 @@ class ProjectCreator {
 	 * HTML `file` the values are escaped, so a name with `<` or `&` stays text.
 	 */
 	static function fill(text:String, values:Map<String, String>, file:String):String {
-		var result = new StringBuf(),
+		var result = new StringBuilder(),
 			position = text.startIndex(),
 			html = StringTools.endsWith(file, ".html") || StringTools.endsWith(file, ".html.template");
 		while (true) {
@@ -523,11 +524,11 @@ class ProjectCreator {
 			var key = text.slice(text.indexAfter(text.indexAfter(start)), end), value = values.get(key);
 			if (value == null)
 				throw new UsageError('Template file $file has an unknown placeholder {{$key}}');
-			result.add(text.slice(position, start));
-			result.add(html ? StringTools.htmlEscape(value, true) : value);
+			result.append(text.slice(position, start));
+			result.append(html ? StringTools.htmlEscape(value, true) : value);
 			position = text.indexAfter(text.indexAfter(end));
 		}
-		result.add(text.slice(position));
+		result.append(text.slice(position));
 		return result.toString();
 	}
 

@@ -1,5 +1,6 @@
 package cli;
 
+import std.text.StringBuilder;
 import build.ProjectBuild;
 import build.native.CMakeInvocation;
 import build.native.MsvcEnvironment;
@@ -398,11 +399,11 @@ class AppRunner {
 
 	/** A valid CMake target name for a plain `[native]` source package without `[native.cmake]`. */
 	static function sourceTarget(packageName:String):String {
-		var buffer = new StringBuf();
+		var buffer = new StringBuilder();
 		for (code in packageName.utf16Units()) {
 			var ok = (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code)
 				|| (code >= "0".code && code <= "9".code) || code == "_".code || code == "-".code;
-			buffer.addChar(ok ? code : "_".code);
+			buffer.appendChar(ok ? code : "_".code);
 		}
 		return "haxeon_native_" + buffer.toString();
 	}

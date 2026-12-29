@@ -1,5 +1,6 @@
 package compiler.syntax;
 
+import std.text.StringBuilder;
 import compiler.core.QualifiedName;
 import compiler.core.DiagnosticCode;
 import compiler.syntax.AstBody;
@@ -125,11 +126,11 @@ private class LambdaPath {
 	public function join():String {
 		if (steps.length == 0)
 			return "";
-		var out = new StringBuf();
+		var out = new StringBuilder();
 		for (index in 0...steps.length) {
 			if (index > 0)
-				out.add("/");
-			out.add(step(index));
+				out.append("/");
+			out.append(step(index));
 		}
 		return out.toString();
 	}
@@ -6374,16 +6375,16 @@ class Parser {
 		var end = text.byteLength() - 1, escapeAt = byteFrom(text, "\\".code, 1, end);
 		if (escapeAt == end)
 			return text.utf8Bytes().slice(1, end);
-		var out = new StringBuf(), start = 1;
+		var out = new StringBuilder(), start = 1;
 		while (escapeAt < end) {
-			out.add(text.utf8Bytes().slice(start, escapeAt));
+			out.append(text.utf8Bytes().slice(start, escapeAt));
 			var escape = readEscape(text, escapeAt + 1, end, span);
-			out.add(escape.value);
+			out.append(escape.value);
 			start = escape.next;
 			escapeAt = byteFrom(text, "\\".code, start, end);
 		}
 		if (start < end)
-			out.add(text.utf8Bytes().slice(start, end));
+			out.append(text.utf8Bytes().slice(start, end));
 		return out.toString();
 	}
 
@@ -6514,12 +6515,12 @@ class Parser {
 		var text = textOf(token);
 		if (!text.startsWith("'") || !text.contains("$"))
 			return b.emitStringLiteral(decodeString(text, spanOf(token)), spanOf(token));
-		var parts:Array<AstExprId> = [], literal = new StringBuf(), index = 1, end = text.byteLength() - 1;
+		var parts:Array<AstExprId> = [], literal = new StringBuilder(), index = 1, end = text.byteLength() - 1;
 		while (index < end) {
 			var character = text.utf8Bytes().get(index);
 			if (character == "\\".code) {
 				var escape = readEscape(text, index + 1, end, spanOf(token));
-				literal.add(escape.value);
+				literal.append(escape.value);
 				index = escape.next;
 				continue;
 			}
@@ -6527,23 +6528,23 @@ class Parser {
 				var next = index + 1;
 				while (next < end && text.utf8Bytes().get(next) != "\\".code && text.utf8Bytes().get(next) != "$".code)
 					next++;
-				literal.add(text.utf8Bytes().slice(index, next));
+				literal.append(text.utf8Bytes().slice(index, next));
 				index = next;
 				continue;
 			}
 			if (index + 1 < end && text.utf8Bytes().get(index + 1) == "$".code) {
-				literal.add("$");
+				literal.append("$");
 				index += 2;
 				continue;
 			}
 			if (index + 1 >= end || (text.utf8Bytes().get(index + 1) != "{".code
 				&& !isInterpolationIdentifierStart(text.utf8Bytes().get(index + 1)))) {
-				literal.add("$");
+				literal.append("$");
 				index++;
 				continue;
 			}
 			appendStringLiteralCol(b, parts, literal.toString(), spanOf(token));
-			literal = new StringBuf();
+			literal = new StringBuilder();
 			var expressionStart = index + 1, expressionEnd = expressionStart;
 			if (expressionStart < end && text.utf8Bytes().get(expressionStart) == "{".code) {
 				expressionStart++;

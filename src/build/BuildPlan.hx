@@ -1,5 +1,6 @@
 package build;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 
 /** Semantic artifact graph. No command lines or filesystem probes live here. */
@@ -35,21 +36,21 @@ class BuildPlan {
 		return byKey.get(id.key());
 
 	public function toDebugString():String {
-		var output = new StringBuf();
-		output.add("Artifacts:\n");
+		var output = new StringBuilder();
+		output.append("Artifacts:\n");
 		for (artifact in artifacts) {
-			output.add('  ${artifact.id}\n');
+			output.append('  ${artifact.id}\n');
 			if (artifact.dependencies.length == 0) {
-				output.add("    depends: none\n");
+				output.append("    depends: none\n");
 			} else {
-				output.add("    depends:\n");
+				output.append("    depends:\n");
 				for (dependency in artifact.dependencies)
-					output.add('      $dependency\n');
+					output.append('      $dependency\n');
 			}
 			var keys = [for (key in artifact.details.keys()) key];
 			keys.sort(Reflect.compare);
 			for (key in keys)
-				output.add('    $key: ${artifact.details.get(key)}\n');
+				output.append('    $key: ${artifact.details.get(key)}\n');
 		}
 		return output.toString();
 	}
@@ -59,22 +60,22 @@ class BuildPlan {
 		var requestedKeys = new Map<String, Bool>();
 		for (id in requested)
 			requestedKeys.set(id.key(), true);
-		var output = new StringBuf();
-		output.add("Build explanation:\n");
+		var output = new StringBuilder();
+		output.append("Build explanation:\n");
 		for (artifact in artifacts) {
-			output.add('  ${artifact.id}\n');
+			output.append('  ${artifact.id}\n');
 			if (requestedKeys.exists(artifact.id.key()))
-				output.add("    reason: requested output\n");
+				output.append("    reason: requested output\n");
 			else if (artifact.dependencies.length == 0)
-				output.add("    reason: provider input\n");
+				output.append("    reason: provider input\n");
 			else
-				output.add('    reason: required by ${artifact.dependencies.join(", ")}\n');
+				output.append('    reason: required by ${artifact.dependencies.join(", ")}\n');
 			if (artifact.dependencies.length > 0)
-				output.add('    depends on: ${artifact.dependencies.join(", ")}\n');
+				output.append('    depends on: ${artifact.dependencies.join(", ")}\n');
 			var keys = [for (key in artifact.details.keys()) key];
 			keys.sort(Reflect.compare);
 			for (key in keys)
-				output.add('    detail $key: ${artifact.details.get(key)}\n');
+				output.append('    detail $key: ${artifact.details.get(key)}\n');
 		}
 		return output.toString();
 	}

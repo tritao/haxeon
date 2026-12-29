@@ -1,5 +1,6 @@
 package compiler.ir.passes;
 
+import std.text.StringBuilder;
 import compiler.core.Symbol.SymbolId;
 import compiler.ir.IrTypeTools;
 import compiler.ir.inspect.IrInstrumentation.IrInstrumentationScope;
@@ -1770,22 +1771,22 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	/** Include every field storage fact consulted by scalar replacement and load/store forwarding. */
 	static function describe(object:IrObject):String {
-		var out = new StringBuf();
-		out.add(object.name);
-		out.addChar("<".code);
-		out.add(Std.string(object.base));
-		out.addChar(":".code);
-		out.add(object.isValue ? "true" : "false");
-		out.addChar(":".code);
+		var out = new StringBuilder();
+		out.append(object.name);
+		out.appendChar("<".code);
+		out.append(Std.string(object.base));
+		out.appendChar(":".code);
+		out.append(object.isValue ? "true" : "false");
+		out.appendChar(":".code);
 		for (index in 0...object.methods.length) {
 			if (index > 0)
-				out.addChar(",".code);
+				out.appendChar(",".code);
 			var method = object.methods[index];
-			out.add(method.name);
-			out.addChar("=".code);
-			out.add(method.functionName);
+			out.append(method.name);
+			out.appendChar("=".code);
+			out.append(Std.string(method.functionName));
 		}
-		out.addChar(":".code);
+		out.appendChar(":".code);
 		var wroteField = false;
 		for (field in object.fields) {
 			if (object.isValue
@@ -1796,23 +1797,23 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					default: false;
 				})) {
 				if (wroteField)
-					out.addChar(",".code);
+					out.appendChar(",".code);
 				wroteField = true;
-				out.add(field.name);
-				out.addChar("=".code);
-				out.add(IrTypeIdentity.text(field.type));
+				out.append(field.name);
+				out.appendChar("=".code);
+				out.append(IrTypeIdentity.text(field.type));
 				var native = field.nativeLayout;
 				if (native != null) {
-					out.add(":native=");
-					out.add(native.offset);
-					out.addChar(":".code);
-					out.add(native.size);
-					out.addChar(":".code);
-					out.add(native.alignment);
-					out.addChar(":".code);
-					out.add(native.signed);
-					out.addChar(":".code);
-					out.add(native.inlineRecord);
+					out.append(":native=");
+					out.append('${native.offset}');
+					out.appendChar(":".code);
+					out.append('${native.size}');
+					out.appendChar(":".code);
+					out.append('${native.alignment}');
+					out.appendChar(":".code);
+					out.append('${native.signed}');
+					out.appendChar(":".code);
+					out.append('${native.inlineRecord}');
 				}
 			}
 		}

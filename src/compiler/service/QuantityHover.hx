@@ -1,5 +1,6 @@
 package compiler.service;
 
+import std.text.StringBuilder;
 import compiler.core.QualifiedName;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
@@ -400,9 +401,9 @@ class QuantityHover {
 		if (exp >= -4 && exp < 6) {
 			if (exp < 0) {
 				var trimmed = stripTrailingZeros(digits);
-				var zeros = new StringBuf();
+				var zeros = new StringBuilder();
 				for (_ in 0...(-exp - 1))
-					zeros.addChar("0".code);
+					zeros.appendChar("0".code);
 				return sign + "0." + zeros.toString() + trimmed;
 			}
 			var split = exp + 1;

@@ -1,5 +1,6 @@
 package compiler.ir.passes.nullability;
 
+import std.text.StringBuilder;
 import compiler.ir.IrFieldStorage;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
@@ -701,12 +702,12 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	/** What a call of the candidate `fn` reads of it (`CANDIDATE`): the argument and result types its scalar form takes. */
 	static function candidateText(fn:IrFunction):String {
-		var text = new StringBuf();
+		var text = new StringBuilder();
 		for (argument in fn.arguments) {
-			text.add(IrTypeIdentity.text(argument.type));
-			text.add("\n");
+			text.append(IrTypeIdentity.text(argument.type));
+			text.append("\n");
 		}
-		text.add(IrTypeIdentity.text(fn.result));
+		text.append(IrTypeIdentity.text(fn.result));
 		return text.toString();
 	}
 

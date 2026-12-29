@@ -1,5 +1,6 @@
 package build.execution;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 
 class ExecutionPlan {
@@ -26,18 +27,18 @@ class ExecutionPlan {
 		return byKey.get(id.key());
 
 	public function toDebugString():String {
-		var output = new StringBuf(), index = 1;
+		var output = new StringBuilder(), index = 1;
 		for (action in actions) {
-			output.add('[$index] ${action.id}\n');
-			output.add('    description: ${action.description}\n');
-			output.add('    kind: ${kindName(action)}\n');
+			output.append('[$index] ${action.id}\n');
+			output.append('    description: ${action.description}\n');
+			output.append('    kind: ${kindName(action)}\n');
 			if (action.dependencies.length > 0)
 				for (dependency in action.dependencies)
-					output.add('    after $dependency\n');
+					output.append('    after $dependency\n');
 			if (action.inputs.length > 0)
-				output.add('    inputs: ${action.inputs.join(", ")}\n');
+				output.append('    inputs: ${action.inputs.join(", ")}\n');
 			if (action.outputs.length > 0)
-				output.add('    outputs: ${action.outputs.join(", ")}\n');
+				output.append('    outputs: ${action.outputs.join(", ")}\n');
 			index++;
 		}
 		return output.toString();

@@ -1,5 +1,6 @@
 package compiler.ffi.cxx;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ffi.cxx.CxxModel.CxxAlias;
 import compiler.ffi.cxx.CxxModel.CxxEnum;
@@ -437,15 +438,15 @@ class CxxAbiLowerer {
 		return "__cxx_" + sanitize(name);
 
 	static function sanitize(name:String):String {
-		var result = new StringBuf();
+		var result = new StringBuilder();
 		for (code in name.codePoints()) {
 			if ((code >= "a".code && code <= "z".code)
 				|| (code >= "A".code && code <= "Z".code)
 				|| (code >= "0".code && code <= "9".code)
 				|| code == "_".code)
-				result.addChar(code);
+				result.appendChar(code);
 			else
-				result.add("_");
+				result.append("_");
 		}
 		return result.toString();
 	}

@@ -1,5 +1,7 @@
 package editor.debug;
 
+import std.text.StringBuilder;
+
 /** An expression the user asks the debugger for: a watch, a hover, a breakpoint's condition, or the value to set. */
 enum WatchExpression {
 	EInt(value:Int);
@@ -189,18 +191,18 @@ class WatchParser {
 	}
 
 	function string(quote:Int):String {
-		var result = new StringBuf();
+		var result = new StringBuilder();
 		pos++;
 		// Where the run of bytes taken as they are starts.
 		var run = pos;
 		while (pos < bytes.length) {
 			var code = char(pos++);
 			if (code == quote) {
-				result.add(between(run, pos - 1));
+				result.append(between(run, pos - 1));
 				return result.toString();
 			}
 			if (code == "\\".code) {
-				result.add(between(run, pos - 1));
+				result.append(between(run, pos - 1));
 				code = char(pos++);
 				switch code {
 					case "n".code: code = "\n".code;
@@ -210,7 +212,7 @@ class WatchParser {
 					case "\\".code, "\"".code, "'".code:
 					case _: throw new Exception("Invalid escape in a string");
 				}
-				result.addChar(code);
+				result.appendChar(code);
 				run = pos;
 			}
 		}

@@ -1,5 +1,6 @@
 package compiler.ir;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
@@ -24,27 +25,27 @@ typedef IrTextModule = {
  */
 class IrText {
 	public static function printModule(objects:Array<IrObject>, functions:Array<IrBody>):String {
-		var text = new StringBuf();
+		var text = new StringBuilder();
 		for (object in objects) {
 			printObjectTo(text, object);
-			text.add("\n");
+			text.append("\n");
 		}
 		for (index in 0...functions.length) {
 			if (index > 0)
-				text.add("\n");
+				text.append("\n");
 			printBodyTo(text, functions[index]);
 		}
 		return text.toString();
 	}
 
 	public static function printBody(body:IrBody):String {
-		var text = new StringBuf();
+		var text = new StringBuilder();
 		printBodyTo(text, body);
 		return text.toString();
 	}
 
 	public static function printType(type:IrType):String {
-		var text = new StringBuf();
+		var text = new StringBuilder();
 		typeTo(text, type);
 		return text.toString();
 	}
@@ -53,158 +54,158 @@ class IrText {
 	public static function parse(text:String):IrTextModule
 		return new IrTextParser(text).module();
 
-	static function printObjectTo(text:StringBuf, object:IrObject):Void {
-		text.add("object ");
-		text.add(name(object.name));
+	static function printObjectTo(text:StringBuilder, object:IrObject):Void {
+		text.append("object ");
+		text.append(name(object.name));
 		if (object.isValue)
-			text.add(" value");
+			text.append(" value");
 		var layout = object.nativeLayout;
 		if (layout != null) {
-			text.add(" native(");
-			text.add(quoted(layout.target));
-			text.add(", " + layout.size + ", " + layout.alignment + ")");
+			text.append(" native(");
+			text.append(quoted(layout.target));
+			text.append(", " + layout.size + ", " + layout.alignment + ")");
 		}
 		var base = object.base;
 		if (base != null)
-			text.add(" extends " + name(base));
+			text.append(" extends " + name(base));
 		if (object.interfaces.length > 0)
-			text.add(" implements " + [for (entry in object.interfaces) name(entry)].join(", "));
-		text.add(" {\n");
+			text.append(" implements " + [for (entry in object.interfaces) name(entry)].join(", "));
+		text.append(" {\n");
 		for (field in object.fields) {
-			text.add("  ");
-			text.add(name(field.name));
-			text.add(": ");
+			text.append("  ");
+			text.append(name(field.name));
+			text.append(": ");
 			typeTo(text, field.type);
 			var native = field.nativeLayout;
 			if (native != null)
-				text.add(' native(${native.offset}, ${native.size}, ${native.alignment}, ${native.signed ? "signed" : "unsigned"}${native.inlineRecord ? ", inline" : ""})');
-			text.add("\n");
+				text.append(' native(${native.offset}, ${native.size}, ${native.alignment}, ${native.signed ? "signed" : "unsigned"}${native.inlineRecord ? ", inline" : ""})');
+			text.append("\n");
 		}
 		for (method in object.methods)
-			text.add("  method " + name(method.name) + " = @" + name(method.functionName.name) + "\n");
-		text.add("}\n");
+			text.append("  method " + name(method.name) + " = @" + name(method.functionName.name) + "\n");
+		text.append("}\n");
 	}
 
-	static function printBodyTo(text:StringBuf, body:IrBody):Void {
-		text.add("function ");
-		text.add(name(body.name));
-		text.add("(");
+	static function printBodyTo(text:StringBuilder, body:IrBody):Void {
+		text.append("function ");
+		text.append(name(body.name));
+		text.append("(");
 		for (index in 0...body.argumentCount()) {
 			if (index > 0)
-				text.add(", ");
+				text.append(", ");
 			defined(text, body, body.argument(index));
 		}
-		text.add("): ");
+		text.append("): ");
 		typeTo(text, IrTypeIds.type(body.result));
-		text.add(" {\n");
+		text.append(" {\n");
 		for (block in 0...body.blockCount()) {
-			text.add("b" + body.blockId(block) + ":\n");
+			text.append("b" + body.blockId(block) + ":\n");
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				text.add("  ");
+				text.append("  ");
 				rowTo(text, body, row);
-				text.add("\n");
+				text.append("\n");
 				row = body.nextRow(row);
 			}
 		}
-		text.add("}\n");
+		text.append("}\n");
 	}
 
-	static function rowTo(text:StringBuf, body:IrBody, row:Int):Void {
+	static function rowTo(text:StringBuilder, body:IrBody, row:Int):Void {
 		var output = body.output(row);
 		if (output.exists()) {
 			defined(text, body, output);
-			text.add(" = ");
+			text.append(" = ");
 		}
 		var opcode = body.opcode(row);
-		text.add(opcode.name());
+		text.append(opcode.name());
 		for (index in 0...body.operandCount(row)) {
-			text.add(index == 0 ? " %" : ", %");
-			text.add((body.operand(row, index):Int));
+			text.append(index == 0 ? " %" : ", %");
+			text.append('${(body.operand(row, index):Int)}');
 		}
 		var aux = body.aux(row);
 		switch opcode.aux() {
 			case Plain:
 				if (aux != 0)
-					text.add(" #" + aux);
+					text.append(" #" + aux);
 			case FloatIndex:
-				text.add(" " + float(body.float(row)));
+				text.append(" " + float(body.float(row)));
 			case StringIndex:
-				text.add(" " + quoted(body.string(row)));
+				text.append(" " + quoted(body.string(row)));
 			case TypeId:
-				text.add(" <");
+				text.append(" <");
 				typeTo(text, body.typeOperand(row));
-				text.add(">");
+				text.append(">");
 			case SymbolId:
-				text.add(" @" + name(body.symbol(row).name));
+				text.append(" @" + name(body.symbol(row).name));
 			case SymbolFlag:
-				text.add(" @" + name(IrSymbol.at(aux >> 1).name));
+				text.append(" @" + name(IrSymbol.at(aux >> 1).name));
 				if (aux & 1 != 0)
-					text.add(" terminal");
+					text.append(" terminal");
 			case IntRun:
 				runTo(text, body, row, 0);
 			case SymbolRun:
-				text.add(" @" + name(IrSymbol.at(body.auxInt(row, 0)).name));
+				text.append(" @" + name(IrSymbol.at(body.auxInt(row, 0)).name));
 				runTo(text, body, row, 1);
 			case SymbolPair:
-				text.add(" @" + name(IrSymbol.at(body.auxInt(row, 0)).name));
-				text.add(" @" + name(IrSymbol.at(body.auxInt(row, 1)).name));
+				text.append(" @" + name(IrSymbol.at(body.auxInt(row, 0)).name));
+				text.append(" @" + name(IrSymbol.at(body.auxInt(row, 1)).name));
 		}
 	}
 
-	static function runTo(text:StringBuf, body:IrBody, row:Int, from:Int):Void {
-		text.add(" [");
+	static function runTo(text:StringBuilder, body:IrBody, row:Int, from:Int):Void {
+		text.append(" [");
 		for (index in from...body.runLength(row)) {
 			if (index > from)
-				text.add(", ");
-			text.add(body.auxInt(row, index));
+				text.append(", ");
+			text.append('${body.auxInt(row, index)}');
 		}
-		text.add("]");
+		text.append("]");
 	}
 
-	static function defined(text:StringBuf, body:IrBody, value:IrValueId):Void {
+	static function defined(text:StringBuilder, body:IrBody, value:IrValueId):Void {
 		var valueName = body.valueName(value);
-		text.add("%" + (value:Int) + (valueName == "" ? ": " : " " + name(valueName) + ": "));
+		text.append("%" + (value:Int) + (valueName == "" ? ": " : " " + name(valueName) + ": "));
 		typeTo(text, body.valueType(value));
 	}
 
-	static function typeTo(text:StringBuf, type:IrType):Void
+	static function typeTo(text:StringBuilder, type:IrType):Void
 		switch type {
 			case Nullable(element):
-				text.add("Nullable<");
+				text.append("Nullable<");
 				typeTo(text, element);
-				text.add(">");
+				text.append(">");
 			case Array(element):
-				text.add("Array<");
+				text.append("Array<");
 				typeTo(text, element);
-				text.add(">");
+				text.append(">");
 			case Iterator(element):
-				text.add("Iterator<");
+				text.append("Iterator<");
 				typeTo(text, element);
-				text.add(">");
+				text.append(">");
 			case Enum(subject):
-				text.add("Enum(" + name(subject.name()) + ")");
+				text.append("Enum(" + name(subject.name()) + ")");
 			case EnumTag(subject):
-				text.add("EnumTag(" + name(subject.name()) + ")");
+				text.append("EnumTag(" + name(subject.name()) + ")");
 			case Obj(subject):
-				text.add("Obj(" + name(subject.name()) + ")");
+				text.append("Obj(" + name(subject.name()) + ")");
 			case Abstract(subject):
-				text.add("Abstract(" + name(subject.name()) + ")");
+				text.append("Abstract(" + name(subject.name()) + ")");
 			case Virtual(subject):
-				text.add("Virtual(" + name(subject.name()) + ")");
+				text.append("Virtual(" + name(subject.name()) + ")");
 			case Structure(subject):
-				text.add("Structure(" + name(subject.name()) + ")");
+				text.append("Structure(" + name(subject.name()) + ")");
 			case Function(arguments, result):
-				text.add("(");
+				text.append("(");
 				for (index in 0...arguments.length) {
 					if (index > 0)
-						text.add(", ");
+						text.append(", ");
 					typeTo(text, arguments[index]);
 				}
-				text.add(") -> ");
+				text.append(") -> ");
 				typeTo(text, result);
 			default:
-				text.add(IrTextParser.primitiveName(type));
+				text.append(IrTextParser.primitiveName(type));
 		}
 
 	/** A float as text that reads back as the same bits: its shortest decimal form when that does, else its bits. */
@@ -225,28 +226,28 @@ class IrText {
 		return IrTextParser.plainName(text) ? text : quoted(text);
 
 	public static function quoted(text:String):String {
-		var result = new StringBuf();
-		result.add("\"");
+		var result = new StringBuilder();
+		result.append("\"");
 		for (code in text.codePoints()) {
 			switch code {
 				case "\"".code:
-					result.add("\\\"");
+					result.append("\\\"");
 				case "\\".code:
-					result.add("\\\\");
+					result.append("\\\\");
 				case "\n".code:
-					result.add("\\n");
+					result.append("\\n");
 				case "\r".code:
-					result.add("\\r");
+					result.append("\\r");
 				case "\t".code:
-					result.add("\\t");
+					result.append("\\t");
 				default:
 					if (code < 0x20)
-						result.add("\\u" + StringTools.hex(code, 4));
+						result.append("\\u" + StringTools.hex(code, 4));
 					else
-						result.addChar(code);
+						result.appendChar(code);
 			}
 		}
-		result.add("\"");
+		result.append("\"");
 		return result.toString();
 	}
 }
@@ -643,7 +644,7 @@ private class IrTextParser {
 
 	function stringToken():String {
 		expect("\"");
-		var result = new StringBuf();
+		var result = new StringBuilder();
 		// The bytes from `run` are not yet appended: text is appended by whole runs, never byte by byte.
 		var run = at;
 		while (true) {
@@ -652,32 +653,32 @@ private class IrTextParser {
 			var code = bytes.get(at++);
 			if (code != "\"".code && code != "\\".code)
 				continue;
-			result.add(cut(run, at - 1));
+			result.append(cut(run, at - 1));
 			if (code == "\"".code)
 				break;
 			var escaped = at < bytes.length ? bytes.get(at++) : -1;
 			switch escaped {
 				case "n".code:
-					result.add("\n");
+					result.append("\n");
 				case "r".code:
-					result.add("\r");
+					result.append("\r");
 				case "t".code:
-					result.add("\t");
+					result.append("\t");
 				case "u".code:
-					var digits = new StringBuf();
+					var digits = new StringBuilder();
 					for (index in at...at + 4) {
 						if (index >= bytes.length || bytes.get(index) >= 0x80)
 							break;
-						digits.addChar(bytes.get(index));
+						digits.appendChar(bytes.get(index));
 					}
 					var value = Std.parseInt("0x" + digits.toString());
 					if (value == null)
 						throw error("a bad \\u escape");
 					else
-						result.addChar(value);
+						result.appendChar(value);
 					at += 4;
 				case "\"".code | "\\".code:
-					result.addChar(escaped);
+					result.appendChar(escaped);
 				default:
 					throw error('a bad escape \\${escaped < 0 ? "" : String.fromCharCode(escaped)}');
 			}

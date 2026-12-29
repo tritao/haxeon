@@ -1,5 +1,6 @@
 package compiler.ffi.cxx;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ffi.NativeCallPlan.NativeDispatch;
 import compiler.ffi.cxx.CxxModel.CxxFunction;
@@ -88,19 +89,19 @@ class CxxProjection {
 		var nativeType = CxxAbiLowerer.hxiNameForQualified(record.qualifiedName),
 			rawOwnedType = HxiHaxeEmitter.ownedTypeName(nativeType, profile),
 			ownerType = "Owned" + typeName,
-			output = new StringBuf();
-		output.add('// Generated owned C++ object projection for ${record.qualifiedName}. Do not edit.\n');
-		output.add('import ${hxi.name};\n');
-		output.add('import $typeName;\n\n');
-		output.add('class $ownerType {\n');
-		output.add('\tfinal __owner:$rawOwnedType;\n\n');
-		output.add('\tprivate function new(owner:$rawOwnedType) this.__owner = owner;\n');
-		output.add('\tpublic static function adopt(owner:$rawOwnedType):$ownerType return new $ownerType(owner);\n');
-		output.add('\tpublic function borrow():$typeName { if (isClosed()) throw new std.Exception("C++ owned object is closed"); return $typeName.fromNative(__owner.borrow()); }\n');
-		output.add('\tpublic function nativeHandle():$typeName return borrow();\n');
-		output.add('\tpublic function isClosed():Bool return __owner.isClosed();\n');
-		output.add('\tpublic function close():Bool return __owner.close();\n');
-		output.add('}\n');
+			output = new StringBuilder();
+		output.append('// Generated owned C++ object projection for ${record.qualifiedName}. Do not edit.\n');
+		output.append('import ${hxi.name};\n');
+		output.append('import $typeName;\n\n');
+		output.append('class $ownerType {\n');
+		output.append('\tfinal __owner:$rawOwnedType;\n\n');
+		output.append('\tprivate function new(owner:$rawOwnedType) this.__owner = owner;\n');
+		output.append('\tpublic static function adopt(owner:$rawOwnedType):$ownerType return new $ownerType(owner);\n');
+		output.append('\tpublic function borrow():$typeName { if (isClosed()) throw new std.Exception("C++ owned object is closed"); return $typeName.fromNative(__owner.borrow()); }\n');
+		output.append('\tpublic function nativeHandle():$typeName return borrow();\n');
+		output.append('\tpublic function isClosed():Bool return __owner.isClosed();\n');
+		output.append('\tpublic function close():Bool return __owner.close();\n');
+		output.append('}\n');
 		return output.toString();
 	}
 
@@ -127,40 +128,40 @@ class CxxProjection {
 			helperName = "__CxxThunk_" + typeName,
 			memoryHelper = "__CxxNativeMemory_" + typeName,
 			virtualHelper = "__CxxVirtual_" + typeName,
-			output = new StringBuf();
-		output.add('// Generated C++ object projection for ${record.qualifiedName}. Do not edit.\n');
-		output.add('import ${hxi.name};\n');
-		output.add('@:noCompletion\n@:hlNative("haxeon_runtime")\nprivate class $memoryHelper {\n');
-		output.add('\tpublic static function native_pointer_alloc(size:Int):runtime.NativeHandle<"native_pointer"> return null;\n');
-		output.add('\tpublic static function native_pointer_close(pointer:runtime.NativeHandle<"native_pointer">):Bool return false;\n');
-		output.add('}\n\n');
+			output = new StringBuilder();
+		output.append('// Generated C++ object projection for ${record.qualifiedName}. Do not edit.\n');
+		output.append('import ${hxi.name};\n');
+		output.append('@:noCompletion\n@:hlNative("haxeon_runtime")\nprivate class $memoryHelper {\n');
+		output.append('\tpublic static function native_pointer_alloc(size:Int):runtime.NativeHandle<"native_pointer"> return null;\n');
+		output.append('\tpublic static function native_pointer_close(pointer:runtime.NativeHandle<"native_pointer">):Bool return false;\n');
+		output.append('}\n\n');
 		if (hasThunks)
 			emitThunkErrorHelper(output, helperName);
 		if ([for (arity in virtualArities.keys()) arity].length > 0) {
-			output.add('@:noCompletion\n@:hlNative("haxeon_runtime")\nprivate class $virtualHelper {\n');
+			output.append('@:noCompletion\n@:hlNative("haxeon_runtime")\nprivate class $virtualHelper {\n');
 			var arities = [for (arity in virtualArities.keys()) arity];
 			arities.sort(Reflect.compare);
 			for (arity in arities) {
 				var arguments = [for (index in 0...arity) 'arg$index:Dynamic'];
-				output.add('\tpublic static function native_virtual_invoke_$arity(signature:String, object:runtime.NativeHandle<"native_pointer">, vtableIndex:Int, thisAdjustment:Int${arguments.length == 0 ? "" : ", " + arguments.join(", ")}):Dynamic return null;\n');
+				output.append('\tpublic static function native_virtual_invoke_$arity(signature:String, object:runtime.NativeHandle<"native_pointer">, vtableIndex:Int, thisAdjustment:Int${arguments.length == 0 ? "" : ", " + arguments.join(", ")}):Dynamic return null;\n');
 			}
-			output.add('}\n\n');
+			output.append('}\n\n');
 		}
-		output.add('class $typeName {\n');
-		output.add('\tfinal __native:$nativeType;\n\n');
-		output.add('\tfinal __owned:Bool;\n');
-		output.add('\tvar __closed:Bool;\n\n');
-		output.add('\tprivate function new(native:$nativeType, owned:Bool) {\n');
-		output.add('\t\tthis.__native = native;\n');
-		output.add('\t\tthis.__owned = owned;\n');
-		output.add('\t\tthis.__closed = false;\n');
-		output.add('\t}\n\n');
-		output.add('\tpublic static inline function fromNative(native:$nativeType):$typeName return new $typeName(native, false);\n');
-		output.add('\tpublic inline function nativeHandle():$nativeType {\n');
-		output.add('\t\tif (__closed) throw new std.Exception("C++ object is closed");\n');
-		output.add('\t\treturn __native;\n');
-		output.add('\t}\n');
-		output.add('\tpublic inline function isClosed():Bool return __closed;\n');
+		output.append('class $typeName {\n');
+		output.append('\tfinal __native:$nativeType;\n\n');
+		output.append('\tfinal __owned:Bool;\n');
+		output.append('\tvar __closed:Bool;\n\n');
+		output.append('\tprivate function new(native:$nativeType, owned:Bool) {\n');
+		output.append('\t\tthis.__native = native;\n');
+		output.append('\t\tthis.__owned = owned;\n');
+		output.append('\t\tthis.__closed = false;\n');
+		output.append('\t}\n\n');
+		output.append('\tpublic static inline function fromNative(native:$nativeType):$typeName return new $typeName(native, false);\n');
+		output.append('\tpublic inline function nativeHandle():$nativeType {\n');
+		output.append('\t\tif (__closed) throw new std.Exception("C++ object is closed");\n');
+		output.append('\t\treturn __native;\n');
+		output.append('\t}\n');
+		output.append('\tpublic inline function isClosed():Bool return __closed;\n');
 
 		var methods = record.methods.copy();
 		methods.sort((left, right) -> {
@@ -203,36 +204,36 @@ class CxxProjection {
 				callArguments = (method.isStatic ? [] : ["nativeHandle()"]).concat(calls),
 				staticModifier = method.isStatic ? " static" : "";
 			if (Lambda.exists(method.parameters, parameter -> parameter.retained))
-				output.add('\t/** Native C++ retains one or more callback arguments; unregister them before closing their callback handles. */\n');
-			output.add('\tpublic$staticModifier function $methodName(${arguments.join(", ")}):${result.haxeType} {\n');
+				output.append('\t/** Native C++ retains one or more callback arguments; unregister them before closing their callback handles. */\n');
+			output.append('\tpublic$staticModifier function $methodName(${arguments.join(", ")}):${result.haxeType} {\n');
 			for (line in setup)
-				output.add('\t\t$line\n');
+				output.append('\t\t$line\n');
 			var virtual:Null<{index:Int, adjustment:Int}> = switch plan.dispatch {
 				case CxxVirtual(index, adjustment): {index: index, adjustment: adjustment};
 				case _: null;
 			};
 			if (virtual == null) {
 				if (result.haxeType == "Void") {
-					output.add('\t\t${hxi.name}.$publicFunction(${callArguments.join(", ")});\n');
+					output.append('\t\t${hxi.name}.$publicFunction(${callArguments.join(", ")});\n');
 					if (method.thunkSymbol != null)
-						output.add('\t\t$helperName.throwIfFailed("${escape(hxi.library == null ? "" : hxi.library)}");\n');
+						output.append('\t\t$helperName.throwIfFailed("${escape(hxi.library == null ? "" : hxi.library)}");\n');
 				} else if (method.thunkSymbol == null)
-					output.add('\t\treturn ${hxi.name}.$publicFunction(${callArguments.join(", ")});\n');
+					output.append('\t\treturn ${hxi.name}.$publicFunction(${callArguments.join(", ")});\n');
 				else {
-					output.add('\t\tvar __result = ${hxi.name}.$publicFunction(${callArguments.join(", ")});\n');
-					output.add('\t\t$helperName.throwIfFailed("${escape(hxi.library == null ? "" : hxi.library)}");\n');
-					output.add('\t\treturn __result;\n');
+					output.append('\t\tvar __result = ${hxi.name}.$publicFunction(${callArguments.join(", ")});\n');
+					output.append('\t\t$helperName.throwIfFailed("${escape(hxi.library == null ? "" : hxi.library)}");\n');
+					output.append('\t\treturn __result;\n');
 				}
 			} else {
 				var signature = HxiHaxeEmitter.nativeSignature(hxi, plan),
 					virtualCall =
 						'$virtualHelper.native_virtual_invoke_${method.parameters.length}("${escape(signature)}", cast nativeHandle(), ${virtual.index}, ${virtual.adjustment}${calls.length == 0 ? "" : ", " + calls.join(", ")})';
 				if (result.haxeType == "Void")
-					output.add('\t\t$virtualCall;\n');
+					output.append('\t\t$virtualCall;\n');
 				else
-					output.add('\t\treturn cast $virtualCall;\n');
+					output.append('\t\treturn cast $virtualCall;\n');
 			}
-			output.add('\t}\n');
+			output.append('\t}\n');
 		}
 
 		var constructors = [for (method in methods) if (method.isConstructor) method],
@@ -251,14 +252,14 @@ class CxxProjection {
 					throw new InternalError('CXX204 destructor ${destructor.qualifiedName} has an invalid native dispatch plan');
 			}
 			var destructorFunction = HxiHaxeEmitter.projectedFunctionName(destructorLowered, profile);
-			output.add('\tpublic function close():Void {\n');
-			output.add('\t\tif (!__owned) throw new std.Exception("Cannot close a borrowed C++ object");\n');
-			output.add('\t\tif (!__closed) {\n');
-			output.add('\t\t\t${hxi.name}.$destructorFunction(__native);\n');
-			output.add('\t\t\t$memoryHelper.native_pointer_close(cast __native);\n');
-			output.add('\t\t\t__closed = true;\n');
-			output.add('\t\t}\n');
-			output.add('\t}\n');
+			output.append('\tpublic function close():Void {\n');
+			output.append('\t\tif (!__owned) throw new std.Exception("Cannot close a borrowed C++ object");\n');
+			output.append('\t\tif (!__closed) {\n');
+			output.append('\t\t\t${hxi.name}.$destructorFunction(__native);\n');
+			output.append('\t\t\t$memoryHelper.native_pointer_close(cast __native);\n');
+			output.append('\t\t\t__closed = true;\n');
+			output.append('\t\t}\n');
+			output.append('\t}\n');
 		}
 		for (index in 0...constructors.length) {
 			var constructor = constructors[index],
@@ -285,14 +286,14 @@ class CxxProjection {
 			}
 			var constructorName = constructors.length == 1 ? "create" : "create_" + index,
 				constructorFunction = HxiHaxeEmitter.projectedFunctionName(constructorLowered, profile);
-			output.add('\tpublic static function $constructorName(${constructorArguments.join(", ")}):$typeName {\n');
-			output.add('\t\tvar native:$nativeType = cast $memoryHelper.native_pointer_alloc(${record.size});\n');
-			output.add('\t\tvar result = new $typeName(native, true);\n');
-			output.add('\t\t${hxi.name}.$constructorFunction(native${constructorCalls.length == 0 ? "" : ", " + constructorCalls.join(", ")});\n');
-			output.add('\t\treturn result;\n');
-			output.add('\t}\n');
+			output.append('\tpublic static function $constructorName(${constructorArguments.join(", ")}):$typeName {\n');
+			output.append('\t\tvar native:$nativeType = cast $memoryHelper.native_pointer_alloc(${record.size});\n');
+			output.append('\t\tvar result = new $typeName(native, true);\n');
+			output.append('\t\t${hxi.name}.$constructorFunction(native${constructorCalls.length == 0 ? "" : ", " + constructorCalls.join(", ")});\n');
+			output.append('\t\treturn result;\n');
+			output.append('\t}\n');
 		}
-		output.add('}\n');
+		output.append('}\n');
 		return output.toString();
 	}
 
@@ -302,16 +303,16 @@ class CxxProjection {
 		var abi = HxiAbi.forInterface(hxi),
 			plans:Map<String, HxiFunctionAbi> = [],
 			availablePlans = nativePlans == null ? abi.functions() : nativePlans,
-			output = new StringBuf();
+			output = new StringBuilder();
 		for (plan in availablePlans)
 			plans.set(plan.name, plan);
-		output.add('// Generated C++ free-function projection for ${hxi.name}. Do not edit.\n');
-		output.add('import ${hxi.name};\n');
+		output.append('// Generated C++ free-function projection for ${hxi.name}. Do not edit.\n');
+		output.append('import ${hxi.name};\n');
 		var helperName = "__CxxThunk_" + hxi.name + "Functions";
 		var hasThunk = Lambda.exists(model.functions, functionModel -> functionModel.thunkSymbol != null);
 		if (hasThunk)
 			emitThunkErrorHelper(output, helperName);
-		output.add('class ${hxi.name}Functions {\n');
+		output.append('class ${hxi.name}Functions {\n');
 		var functions = model.functions.copy();
 		functions.sort((left, right) -> {
 			var result = Reflect.compare(left.name, right.name);
@@ -353,27 +354,27 @@ class CxxProjection {
 			if (resultType == null)
 				throw new InternalError('CXX201 unsupported Haxe projection for ${functionModel.qualifiedName} result');
 			var nativeName = HxiHaxeEmitter.projectedFunctionName(loweredName, profile);
-			output.add('\tpublic static function $functionName(${arguments.join(", ")}):$resultType {\n');
+			output.append('\tpublic static function $functionName(${arguments.join(", ")}):$resultType {\n');
 			for (line in setup)
-				output.add('\t\t$line\n');
+				output.append('\t\t$line\n');
 			if (ownedRecordType != null) {
-				output.add('\t\tvar __owner = ${hxi.name}.$nativeName(${calls.join(", ")});\n');
+				output.append('\t\tvar __owner = ${hxi.name}.$nativeName(${calls.join(", ")});\n');
 				if (functionModel.thunkSymbol != null)
-					output.add('\t\t$helperName.throwIfFailed("${escape(hxi.library == null ? "" : hxi.library)}");\n');
-				output.add('\t\treturn Owned$ownedRecordType.adopt(__owner);\n');
+					output.append('\t\t$helperName.throwIfFailed("${escape(hxi.library == null ? "" : hxi.library)}");\n');
+				output.append('\t\treturn Owned$ownedRecordType.adopt(__owner);\n');
 			} else if (resultType == "Void") {
-				output.add('\t\t${hxi.name}.$nativeName(${calls.join(", ")});\n');
+				output.append('\t\t${hxi.name}.$nativeName(${calls.join(", ")});\n');
 				if (functionModel.thunkSymbol != null)
-					output.add('\t\t$helperName.throwIfFailed("${escape(hxi.library == null ? "" : hxi.library)}");\n');
+					output.append('\t\t$helperName.throwIfFailed("${escape(hxi.library == null ? "" : hxi.library)}");\n');
 			} else {
-				output.add('\t\tvar __result = ${hxi.name}.$nativeName(${calls.join(", ")});\n');
+				output.append('\t\tvar __result = ${hxi.name}.$nativeName(${calls.join(", ")});\n');
 				if (functionModel.thunkSymbol != null)
-					output.add('\t\t$helperName.throwIfFailed("${escape(hxi.library == null ? "" : hxi.library)}");\n');
-				output.add('\t\treturn __result;\n');
+					output.append('\t\t$helperName.throwIfFailed("${escape(hxi.library == null ? "" : hxi.library)}");\n');
+				output.append('\t\treturn __result;\n');
 			}
-			output.add('\t}\n');
+			output.append('\t}\n');
 		}
-		output.add('}\n');
+		output.append('}\n');
 		return output.toString();
 	}
 
@@ -432,17 +433,17 @@ class CxxProjection {
 		return cursor + 1;
 	}
 
-	static function emitThunkErrorHelper(output:StringBuf, helperName:String):Void {
+	static function emitThunkErrorHelper(output:StringBuilder, helperName:String):Void {
 		var nativeHelperName = helperName + "Native";
-		output.add('@:noCompletion\n@:hlNative("haxeon_runtime")\nprivate class $nativeHelperName {\n');
-		output.add('\tpublic static function native_cxx_last_error(library:String):Null<String> return null;\n');
-		output.add('}\n\n');
-		output.add('@:noCompletion\nprivate class $helperName {\n');
-		output.add('\tpublic static function throwIfFailed(library:String):Void {\n');
-		output.add('\t\tvar error = $nativeHelperName.native_cxx_last_error(library);\n');
-		output.add('\t\tif (error != null && !error.isEmpty()) throw new std.Exception("C++ exception: " + error);\n');
-		output.add('\t}\n');
-		output.add('}\n\n');
+		output.append('@:noCompletion\n@:hlNative("haxeon_runtime")\nprivate class $nativeHelperName {\n');
+		output.append('\tpublic static function native_cxx_last_error(library:String):Null<String> return null;\n');
+		output.append('}\n\n');
+		output.append('@:noCompletion\nprivate class $helperName {\n');
+		output.append('\tpublic static function throwIfFailed(library:String):Void {\n');
+		output.append('\t\tvar error = $nativeHelperName.native_cxx_last_error(library);\n');
+		output.append('\t\tif (error != null && !error.isEmpty()) throw new std.Exception("C++ exception: " + error);\n');
+		output.append('\t}\n');
+		output.append('}\n\n');
 	}
 
 	static function projectedClassNames(model:CxxModel):Map<String, String> {

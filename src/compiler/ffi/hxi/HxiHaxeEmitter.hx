@@ -1,5 +1,6 @@
 package compiler.ffi.hxi;
 
+import std.text.StringBuilder;
 import compiler.ffi.HaxeProjectionModel;
 import compiler.ffi.hxi.HxiAbi.HxiAbiValue;
 import compiler.ffi.hxi.HxiModel.HxiDeclaration;
@@ -198,7 +199,7 @@ class HxiHaxeEmitter {
 			pointerCloseHelper = '__hxi_${model.name}_native_pointer_close',
 			pointerIsClosedHelper = '__hxi_${model.name}_native_pointer_is_closed',
 			pointerOwnedSlotHelper = '__hxi_${model.name}_native_pointer_owned_from_slot',
-			output = new StringBuf(),
+			output = new StringBuilder(),
 			aggregateDescriptors:Map<String, String> = [],
 			usage = HxiTypeEmitter.createHelperUsage();
 		var declarations:Map<String, HxiDeclaration> = [],
@@ -251,24 +252,24 @@ class HxiHaxeEmitter {
 				case _:
 			}
 		if (profile != null && profile.packageName != null)
-			output.add('package ${profile.packageName};\n\n');
-		output.add('// Generated semantic projection of ${model.name}. Do not edit.\n');
+			output.append('package ${profile.packageName};\n\n');
+		output.append('// Generated semantic projection of ${model.name}. Do not edit.\n');
 		for (dependency in model.dependencies) {
 			var projectedDependency = profile == null ? null : profile.dependencyModules.get(dependency);
-			output.add(projectedDependency == null
+			output.append(projectedDependency == null
 				? 'import $dependency;\n' : 'import $projectedDependency as $dependency;\n');
 		}
 		if (profile != null)
 			for (dependency in HxiNameValidator.sortedKeys(profile.dependencyTypeModules))
-				output.add('import ${profile.dependencyTypeModules.get(dependency)};\n');
+				output.append('import ${profile.dependencyTypeModules.get(dependency)};\n');
 		if (emitFunctions && splitTypes)
-			output.add('import ${profile.packageName}.${profile.typeModule};\n');
+			output.append('import ${profile.packageName}.${profile.typeModule};\n');
 		if (moduleKind == "types" && splitTypes)
-			output.add('import ${profile.packageName}.${profile.functionModule} as ${model.name};\n');
+			output.append('import ${profile.packageName}.${profile.functionModule} as ${model.name};\n');
 		if (emitFunctions && profile != null && profile.packageName != null && !splitTypes)
-			output.add('class ${profile.functionModule} {}\n');
+			output.append('class ${profile.functionModule} {}\n');
 		if (moduleKind == "types" && splitTypes)
-			output.add('class ${profile.typeModule} {}\n');
+			output.append('class ${profile.typeModule} {}\n');
 		if (emitConstants)
 			HxiTypeEmitter.emitConstants(output, model, constants, profile);
 		if (emitFunctions)

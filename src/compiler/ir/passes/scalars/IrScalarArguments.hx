@@ -1,5 +1,6 @@
 package compiler.ir.passes.scalars;
 
+import std.text.StringBuilder;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrPosition;
@@ -1015,19 +1016,19 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		var fn:Null<IrFunction> = candidate != null ? candidate : pinned;
 		if (fn == null)
 			return null;
-		var text = new StringBuf();
-		text.add(candidate != null ? "c" : "-");
-		text.add(pinned != null ? "p" : "-");
-		text.add(freshOnly.exists(name) ? "f" : "-");
-		text.add(terminalOnly.exists(name) ? "t" : "-");
-		text.add(updatable.exists(name) ? "u" : "-");
+		var text = new StringBuilder();
+		text.append(candidate != null ? "c" : "-");
+		text.append(pinned != null ? "p" : "-");
+		text.append(freshOnly.exists(name) ? "f" : "-");
+		text.append(terminalOnly.exists(name) ? "t" : "-");
+		text.append(updatable.exists(name) ? "u" : "-");
 		for (argument in fn.arguments) {
-			text.add("|");
-			text.add(argument.name);
-			text.add(":");
+			text.append("|");
+			text.append(argument.name);
+			text.append(":");
 			IrTypeIdentity.write(text, argument.type);
 		}
-		text.add("|");
+		text.append("|");
 		IrTypeIdentity.write(text, fn.result);
 		return text.toString();
 	}

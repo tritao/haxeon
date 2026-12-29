@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import std.text.StringBuilder;
 import compiler.types.TypedAst.TypedLocal;
 
 /**
@@ -30,21 +31,21 @@ class BodyRename {
 		if (at < 0)
 			return name;
 		var length = from.byteLength();
-		var renamed:Null<StringBuf> = null, kept = 0;
+		var renamed:Null<StringBuilder> = null, kept = 0;
 		while (at >= 0) {
 			var end = at + length;
 			if ((at == 0 || bytes.get(at - 1) == ":".code) && (end == bytes.length || bytes.get(end) == ":".code)) {
 				if (renamed == null)
-					renamed = new StringBuf();
-				renamed.add(bytes.slice(kept, at));
-				renamed.add(to);
+					renamed = new StringBuilder();
+				renamed.append(bytes.slice(kept, at));
+				renamed.append(to);
 				kept = end;
 			}
 			at = bytes.indexOf(from, kept > at ? kept : at + 1);
 		}
 		if (renamed == null)
 			return name;
-		renamed.add(bytes.drop(kept));
+		renamed.append(bytes.drop(kept));
 		return renamed.toString();
 	}
 

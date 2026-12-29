@@ -1,5 +1,6 @@
 package cli.diagnostics;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import haxe.Json;
 import sys.FileSystem;
@@ -105,43 +106,43 @@ class AllocationReport {
 			sampled = 1;
 		var siteRows = [for (site => entry in sites) {site: site, entry: entry}],
 			compiler = [for (phase in byPhase.keys()) phase].filter(phase -> phase != "other").length > 0,
-			out = new StringBuf();
-		out.add('total: ${grouped(totalCount)} allocations, ${fixed(totalBytes / (1 << 30), 2)} GiB; '
+			out = new StringBuilder();
+		out.append('total: ${grouped(totalCount)} allocations, ${fixed(totalBytes / (1 << 30), 2)} GiB; '
 			+ 'stack sample every ${grouped(every)} bytes; ${stacks.length} distinct stacks\n');
 
-		out.add("\n== top sites by sampled bytes (share of the sampled bytes) ==\n");
+		out.append("\n== top sites by sampled bytes (share of the sampled bytes) ==\n");
 		siteRows.sort((a, b) -> Reflect.compare(b.entry.bytes, a.entry.bytes));
 		for (row in siteRows.slice(0, top))
-			out.add('${percent(row.entry.bytes, sampled)}  ${mebibytes(row.entry.bytes)} MiB  '
+			out.append('${percent(row.entry.bytes, sampled)}  ${mebibytes(row.entry.bytes)} MiB  '
 				+ '${StringTools.lpad(grouped(row.entry.samples), " ", 9)} samples  ${phaseColumn(row.entry.phases, compiler)}'
 				+ '${shortName(row.site)}\n');
 
-		out.add("\n== top sites by samples (stacks are sampled by bytes: the same ranking by hits) ==\n");
+		out.append("\n== top sites by samples (stacks are sampled by bytes: the same ranking by hits) ==\n");
 		siteRows.sort((a, b) -> Reflect.compare(b.entry.samples, a.entry.samples));
 		for (row in siteRows.slice(0, top))
-			out.add('${StringTools.lpad(grouped(row.entry.samples), " ", 9)}  ${phaseColumn(row.entry.phases, compiler)}'
+			out.append('${StringTools.lpad(grouped(row.entry.samples), " ", 9)}  ${phaseColumn(row.entry.phases, compiler)}'
 				+ '${shortName(row.site)}\n');
 
-		out.add("\n== exact counts by type ==\n");
+		out.append("\n== exact counts by type ==\n");
 		var byCount = types.copy();
 		byCount.sort((a, b) -> Reflect.compare(b.count, a.count));
 		for (type in byCount.slice(0, top))
-			out.add('${percent(type.count, totalCount)}  ${StringTools.lpad(grouped(type.count), " ", 13)}  '
+			out.append('${percent(type.count, totalCount)}  ${StringTools.lpad(grouped(type.count), " ", 13)}  '
 				+ '${mebibytes(type.bytes)} MiB  ${type.type}\n');
 
-		out.add("\n== exact bytes by type ==\n");
+		out.append("\n== exact bytes by type ==\n");
 		var byBytes = types.copy();
 		byBytes.sort((a, b) -> Reflect.compare(b.bytes, a.bytes));
 		for (type in byBytes.slice(0, top))
-			out.add('${percent(type.bytes, totalBytes)}  ${mebibytes(type.bytes)} MiB  '
+			out.append('${percent(type.bytes, totalBytes)}  ${mebibytes(type.bytes)} MiB  '
 				+ '${StringTools.lpad(grouped(type.count), " ", 13)}  ${type.type}\n');
 
 		if (compiler) {
-			out.add("\n== sampled bytes by compiler phase ==\n");
+			out.append("\n== sampled bytes by compiler phase ==\n");
 			var phases = [for (phase => bytes in byPhase) {phase: phase, bytes: bytes}];
 			phases.sort((a, b) -> Reflect.compare(b.bytes, a.bytes));
 			for (row in phases)
-				out.add('${percent(row.bytes, sampled)}  ${row.phase}\n');
+				out.append('${percent(row.bytes, sampled)}  ${row.phase}\n');
 		}
 		return out.toString();
 	}

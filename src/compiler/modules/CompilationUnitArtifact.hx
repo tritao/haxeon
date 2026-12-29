@@ -1,5 +1,6 @@
 package compiler.modules;
 
+import std.text.StringBuilder;
 import compiler.core.WideDigest;
 import compiler.modules.UnitSelector.RequiredFunctions;
 import haxe.io.Bytes;
@@ -64,7 +65,7 @@ class UnitDigest {
 
 	/** Lowercase 32-character hexadecimal representation suitable for content-addressed filenames. */
 	public function toHex():String {
-		var buf = new StringBuf();
+		var buf = new StringBuilder();
 		appendHex32(buf, first);
 		appendHex32(buf, second);
 		appendHex32(buf, third);
@@ -101,10 +102,10 @@ class UnitDigest {
 		return aLow < bLow ? -1 : 1;
 	}
 
-	static function appendHex32(buf:StringBuf, value:Int):Void {
+	static function appendHex32(buf:StringBuilder, value:Int):Void {
 		var shift = 28;
 		while (shift >= 0) {
-			buf.addChar(HEX_CHARS.utf8Bytes().get((value >>> shift) & 0xF));
+			buf.appendChar(HEX_CHARS.utf8Bytes().get((value >>> shift) & 0xF));
 			shift -= 4;
 		}
 	}

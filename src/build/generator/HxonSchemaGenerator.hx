@@ -1,5 +1,6 @@
 package build.generator;
 
+import std.text.StringBuilder;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.HxonParser;
 import compiler.core.Source.SourceFile;
@@ -519,37 +520,37 @@ class HxonSchemaGenerator {
 
 	static function pascalCase(ident:String):String {
 		var parts = ident.split("_");
-		var out = new StringBuf();
+		var out = new StringBuilder();
 		for (part in parts) {
 			if (part.isEmpty())
 				continue;
 			var second = part.indexAfter(part.startIndex());
-			out.add(part.slice(part.startIndex(), second).toUpperCase());
-			out.add(part.slice(second));
+			out.append(part.slice(part.startIndex(), second).toUpperCase());
+			out.append(part.slice(second));
 		}
 		var result = out.toString();
 		return result.isEmpty() ? "Block" : result;
 	}
 
 	static function escapeStringLiteral(text:String):String {
-		var out = new StringBuf();
-		out.addChar('"'.code);
+		var out = new StringBuilder();
+		out.appendChar('"'.code);
 		for (c in text.codePoints()) {
 			switch c {
-				case 34: out.add('\\"');
-				case 92: out.add("\\\\");
-				case 10: out.add("\\n");
-				case 13: out.add("\\r");
-				case 9: out.add("\\t");
+				case 34: out.append('\\"');
+				case 92: out.append("\\\\");
+				case 10: out.append("\\n");
+				case 13: out.append("\\r");
+				case 9: out.append("\\t");
 				default:
 					if (c < 0x20) {
-						out.add("\\x");
-						out.add(StringTools.hex(c, 2).toLowerCase());
+						out.append("\\x");
+						out.append(StringTools.hex(c, 2).toLowerCase());
 					} else
-						out.addChar(c);
+						out.appendChar(c);
 			}
 		}
-		out.addChar('"'.code);
+		out.appendChar('"'.code);
 		return out.toString();
 	}
 }

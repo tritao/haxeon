@@ -1,5 +1,6 @@
 package compiler.ir;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Provides;
 import compiler.core.Provides.ProviderOperation;
@@ -610,14 +611,14 @@ class IrFunction {
 	 * copied the same way from their declarations have the same, and a function that is no copy the empty text.
 	 */
 	public static function copyPath(kind:IrFunctionKind):String {
-		var path = new StringBuf();
+		var path = new StringBuilder();
 		while (true)
 			switch kind {
 				case ScalarArguments(_, declaration):
-					path.add("scalar-arguments/");
+					path.append("scalar-arguments/");
 					kind = declaration;
 				case OptionalScalar(_, declaration):
-					path.add("optional-scalar/");
+					path.append("optional-scalar/");
 					kind = declaration;
 				default:
 					return path.toString();

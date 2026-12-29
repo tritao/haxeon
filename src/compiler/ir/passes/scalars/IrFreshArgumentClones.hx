@@ -1,5 +1,6 @@
 package compiler.ir.passes.scalars;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -226,37 +227,37 @@ class IrParameterReads {
 		var known = printed;
 		if (known != null)
 			return known;
-		var text = new StringBuf(), entry = 0;
-		text.add(arity);
+		var text = new StringBuilder(), entry = 0;
+		text.append('$arity');
 		while (entry < parameters.length) {
 			var typeId = parameters[entry + 1], tag = parameters[entry + 2], first = parameters[entry + 3];
-			text.add("|");
-			text.add(parameters[entry]);
-			text.add(":");
-			text.add(TypeKey.of(IrTypeIds.type(typeId)).toString());
+			text.append("|");
+			text.append('${parameters[entry]}');
+			text.append(":");
+			text.append(TypeKey.of(IrTypeIds.type(typeId)).toString());
 			if (tag >= 0) {
-				text.add(":tag=");
-				text.add(TypeKey.of(IrTypeIds.type(tag)).toString());
+				text.append(":tag=");
+				text.append(TypeKey.of(IrTypeIds.type(tag)).toString());
 			}
 			for (read in first...first + parameters[entry + 4]) {
 				var at = read * 3;
-				text.add(",");
-				text.add(numericKeys(typeId) ? Std.string(reads[at]) : IrSymbol.at(reads[at]).name);
-				text.add(".");
-				text.add(reads[at + 1]);
-				text.add("=");
-				text.add(TypeKey.of(IrTypeIds.type(reads[at + 2])).toString());
+				text.append(",");
+				text.append(numericKeys(typeId) ? Std.string(reads[at]) : IrSymbol.at(reads[at]).name);
+				text.append(".");
+				text.append('${reads[at + 1]}');
+				text.append("=");
+				text.append(TypeKey.of(IrTypeIds.type(reads[at + 2])).toString());
 			}
 			entry += STRIDE;
 		}
 		var at = 0;
 		for (callee in callees) {
 			var count = operands[at++];
-			text.add(">");
-			text.add(callee);
+			text.append(">");
+			text.append(callee);
 			for (_ in 0...count) {
-				text.add(",");
-				text.add(operands[at++]);
+				text.append(",");
+				text.append('${operands[at++]}');
 			}
 		}
 		var made = text.toString();
@@ -786,8 +787,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	 * call of the function reads to go to a clone: the parameters a clone may take apart, and the values it takes of each.
 	 */
 	static function shapeText(shape:ReadShape):String {
-		var text = new StringBuf();
-		text.add(shape.arity);
+		var text = new StringBuilder();
+		text.append('${shape.arity}');
 		for (slots in shape.parameters)
 			addSlotsText(text, slots);
 		return text.toString();
@@ -1092,28 +1093,28 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	}
 
 	/** Adds `slots` to a shape's text: its parameter, kind, tag and slots, by names and type keys. */
-	static function addSlotsText(text:StringBuf, slots:ReadSlots):Void {
-		text.add("|");
-		text.add(slots.parameter);
+	static function addSlotsText(text:StringBuilder, slots:ReadSlots):Void {
+		text.append("|");
+		text.append('${slots.parameter}');
 		if (slots.isEnum || slots.isArray) {
-			text.add(slots.isArray ? ":a=" : ":e=");
-			text.add(TypeKey.of(IrTypeIds.type(slots.typeId)).toString());
+			text.append(slots.isArray ? ":a=" : ":e=");
+			text.append(TypeKey.of(IrTypeIds.type(slots.typeId)).toString());
 			if (slots.tagType >= 0) {
-				text.add(":tag=");
-				text.add(TypeKey.of(IrTypeIds.type(slots.tagType)).toString());
+				text.append(":tag=");
+				text.append(TypeKey.of(IrTypeIds.type(slots.tagType)).toString());
 			}
 		} else
-			text.add(":o");
+			text.append(":o");
 		for (slot in 0...slots.keys.length) {
-			text.add(",");
+			text.append(",");
 			if (slots.isEnum || slots.isArray) {
-				text.add(slots.keys[slot]);
-				text.add(".");
-				text.add(slots.fields[slot]);
+				text.append('${slots.keys[slot]}');
+				text.append(".");
+				text.append('${slots.fields[slot]}');
 			} else
-				text.add(IrSymbol.at(slots.keys[slot]).name);
-			text.add("=");
-			text.add(TypeKey.of(IrTypeIds.type(slots.types[slot])).toString());
+				text.append(IrSymbol.at(slots.keys[slot]).name);
+			text.append("=");
+			text.append(TypeKey.of(IrTypeIds.type(slots.types[slot])).toString());
 		}
 	}
 

@@ -1,5 +1,6 @@
 package build.execution;
 
+import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
@@ -17,15 +18,15 @@ private enum WalkToken {
 }
 
 private class FingerprintFields {
-	final buffer:StringBuf = new StringBuf();
+	final buffer:StringBuilder = new StringBuilder();
 
 	public function new() {}
 
 	public function add(value:String):Void {
-		buffer.add(value.byteLength());
-		buffer.add(":");
-		buffer.add(value);
-		buffer.add("\n");
+		buffer.append('${value.byteLength()}');
+		buffer.append(":");
+		buffer.append(value);
+		buffer.append("\n");
 	}
 
 	public inline function push(value:String):Void

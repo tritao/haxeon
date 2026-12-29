@@ -1,5 +1,6 @@
 package editor.debug;
 
+import std.text.StringBuilder;
 import haxe.io.Bytes;
 
 /** Little-endian memory read from the debugged process, or to be written to it. */
@@ -47,9 +48,9 @@ class Buffer {
 
 	/** The `length` UTF-16 units at `pos`. */
 	public function readStringUCS2(pos:Int, length:Int):String {
-		var text = new StringBuf();
+		var text = new StringBuilder();
 		for (index in 0...length)
-			text.addChar(getUI16(pos + index * 2));
+			text.appendChar(getUI16(pos + index * 2));
 		return text.toString();
 	}
 
