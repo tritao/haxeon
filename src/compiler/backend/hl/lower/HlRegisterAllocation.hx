@@ -3,9 +3,6 @@ package compiler.backend.hl.lower;
 import compiler.backend.hl.HlBody;
 import compiler.backend.hl.HlBody.HlBodyBuilder;
 import compiler.backend.hl.HlOp;
-import compiler.ir.analysis.IrScratchArena;
-import std.memory.Arena;
-import std.memory.Arena.ArenaSlice;
 
 /**
  * Register allocation for a lowered HashLink function. The lowering gives every value a register of its own; here values of the same
@@ -57,10 +54,18 @@ class HlRegisterAllocation {
 
 	final types:Array<Int> = [];
 
-	/** Scratch for per-instruction operand collection during the backward interval walk. */
+	/** The registers the instruction last asked about reads (`HlRegisters.operands`). */
 	final readRegs:Array<Int> = [];
 
-	var writtenReg = -1;
+	/** The registers live into and out of each block, and those it reads before writing and writes: a row of words per block. */
+	final liveIn:Array<Int> = [];
+
+	final liveOut:Array<Int> = [];
+	final used:Array<Int> = [];
+	final defined:Array<Int> = [];
+
+	/** Per block, whether a block no earlier than it reads its live-in set, which a pass over the blocks, last first, reads stale. */
+	final reread:Array<Bool> = [];
 
 	/**
 	 * Per register, for `foldIncrements`: how often the function writes it, whether that one write loads 1, and the block it was
@@ -85,24 +90,7 @@ class HlRegisterAllocation {
 	final referencedLabels:Array<Bool> = [];
 	final usedRegs:Array<Bool> = [];
 
-	/** Bound callbacks for `HlRegisters.each`, avoiding per-function closure allocations. */
-	var collectOp:(Int, Bool) -> Void = (_, _) -> {};
-	var noteWrite:(Int, Bool) -> Void = (_, _) -> {};
-	var markUsed:(Int, Bool) -> Void = (_, _) -> {};
-
-	public function new() {
-		collectOp = (register, written) -> {
-			if (written)
-				writtenReg = register;
-			else
-				readRegs.push(register);
-		};
-		noteWrite = (register, written) -> {
-			if (written)
-				writtenReg = register;
-		};
-		markUsed = (register, _) -> usedRegs[register] = true;
-	}
+	public function new() {}
 
 	inline function blockEnd(block:Int, blocks:Int, length:Int):Int
 		return block + 1 < blocks ? blockStarts[block + 1] : length;
@@ -231,11 +219,7 @@ class HlRegisterAllocation {
 		// Uses before definitions per block, then the live sets to a fixed point. Each set is a row of `words` words in one
 		// array per kind, block after block.
 		var words = (count + 31) >> 5;
-		var arena = IrScratchArena.worker(),
-			mark = arena.save(),
-			liveIn = arena.alloc<Int>(blocks * words),
-			liveOut = arena.alloc<Int>(blocks * words);
-		computeLiveness(body, blocks, length, words, handlers, liveIn, liveOut, arena);
+		computeLiveness(body, blocks, length, words, handlers);
 		// Exact live intervals built by walking blocks and instructions backwards (producing ascending lists per register).
 		fill(regHead, count, -1);
 		rangeStart.truncate(0);
@@ -253,12 +237,12 @@ class HlRegisterAllocation {
 				for (handler in handlers[block]) {
 					var from = handler * words;
 					for (word in 0...words)
-						thrown[word] |= liveIn.get(from + word);
+						thrown[word] |= liveIn[from + word];
 				}
 			}
 			var base = block * words;
 			for (word in 0...words) {
-				var output = liveOut.get(base + word);
+				var output = liveOut[base + word];
 				if (output == 0)
 					continue;
 				var regBase = word << 5;
@@ -272,9 +256,7 @@ class HlRegisterAllocation {
 			}
 			var index = end;
 			while (index >= start) {
-				writtenReg = -1;
-				readRegs.truncate(0);
-				HlRegisters.each(body, index, collectOp);
+				var writtenReg = HlRegisters.operands(body, index, readRegs);
 				var defPos = (index << 1) + 1;
 				if (writtenReg >= 0) {
 					var isThrown = hasThrown && (thrown[writtenReg >> 5] & (1 << (writtenReg & 31))) != 0;
@@ -285,7 +267,6 @@ class HlRegisterAllocation {
 				index--;
 			}
 		}
-		IrScratchArena.release(arena, mark);
 		// Linear scan per type with exact interval overlap checks: registers are scanned by their earliest start position,
 		// then by number.
 		var posLimit = length << 1;
@@ -483,31 +464,39 @@ class HlRegisterAllocation {
 		return null;
 	}
 
-	/** The registers live into and out of each block, a row of `words` words per block, into `liveIn` and `liveOut`. */
+	/**
+	 * The registers live into and out of each block, a row of `words` words per block, into `liveIn` and `liveOut`. Blocks are
+	 * taken last first, so only a jump backwards, or to the block itself, reads a set before it is made: without one a single pass
+	 * is exact, and with one the passes go on while a set read that way changes.
+	 */
 	function computeLiveness(body:HlBodyBuilder, blocks:Int, length:Int, words:Int,
-			handlers:Null<Array<Array<Int>>>, liveIn:ArenaSlice<Int>, liveOut:ArenaSlice<Int>, arena:Arena):Void {
-		var used = arena.alloc<Int>(blocks * words), defined = arena.alloc<Int>(blocks * words);
-		used.fill(0);
-		defined.fill(0);
-		liveIn.fill(0);
-		liveOut.fill(0);
+			handlers:Null<Array<Array<Int>>>):Void {
+		var size = blocks * words;
+		fill(used, size, 0);
+		fill(defined, size, 0);
+		fill(liveIn, size, 0);
+		fill(liveOut, size, 0);
 		fill(thrown, words, 0);
+		fillFalse(reread, blocks);
 		for (block in 0...blocks) {
 			var base = block * words;
 			for (index in blockStarts[block]...blockEnd(block, blocks, length)) {
-				writtenReg = -1;
-				readRegs.truncate(0);
-				HlRegisters.each(body, index, collectOp);
+				var written = HlRegisters.operands(body, index, readRegs);
 				for (k in 0...readRegs.length) {
 					var register = readRegs[k], word = base + (register >> 5), bit = 1 << (register & 31);
-					if (defined.get(word) & bit == 0)
-						used.set(word, used.get(word) | bit);
+					if (defined[word] & bit == 0)
+						used[word] |= bit;
 				}
-				if (writtenReg >= 0) {
-					var word = base + (writtenReg >> 5);
-					defined.set(word, defined.get(word) | (1 << (writtenReg & 31)));
-				}
+				if (written >= 0)
+					defined[base + (written >> 5)] |= 1 << (written & 31);
 			}
+			for (edge in successorStart[block]...successorStart[block + 1])
+				if (successors[edge] <= block)
+					reread[successors[edge]] = true;
+			if (handlers != null)
+				for (handler in handlers[block])
+					if (handler <= block)
+						reread[handler] = true;
 		}
 		var changed = true;
 		while (changed) {
@@ -518,24 +507,27 @@ class HlRegisterAllocation {
 				for (edge in successorStart[block]...successorStart[block + 1]) {
 					var from = successors[edge] * words;
 					for (word in 0...words)
-						liveOut.set(base + word, liveOut.get(base + word) | liveIn.get(from + word));
+						liveOut[base + word] |= liveIn[from + word];
 				}
-				for (word in 0...words)
-					thrown[word] = 0;
 				// What a handler protecting this block reads is live from its first instruction to its last.
-				if (handlers != null)
+				if (handlers != null) {
+					for (word in 0...words)
+						thrown[word] = 0;
 					for (handler in handlers[block]) {
 						var from = handler * words;
 						for (word in 0...words) {
-							liveOut.set(base + word, liveOut.get(base + word) | liveIn.get(from + word));
-							thrown[word] |= liveIn.get(from + word);
+							liveOut[base + word] |= liveIn[from + word];
+							thrown[word] |= liveIn[from + word];
 						}
 					}
+				}
 				for (word in 0...words) {
-					var at = base + word, next = used.get(at) | (liveOut.get(at) & ~defined.get(at)) | thrown[word];
-					if (next != liveIn.get(at)) {
-						liveIn.set(at, next);
-						changed = true;
+					var at = base + word,
+						next = used[at] | (liveOut[at] & ~defined[at]) | (handlers == null ? 0 : thrown[word]);
+					if (next != liveIn[at]) {
+						liveIn[at] = next;
+						if (reread[block])
+							changed = true;
 					}
 				}
 			}
@@ -574,11 +566,7 @@ class HlRegisterAllocation {
 				}
 		} else {
 			var words = (count + 31) >> 5;
-			var arena = IrScratchArena.worker(),
-				mark = arena.save(),
-				liveIn = arena.alloc<Int>(blocks * words),
-				liveOut = arena.alloc<Int>(blocks * words);
-			computeLiveness(body, blocks, length, words, handlers, liveIn, liveOut, arena);
+			computeLiveness(body, blocks, length, words, handlers);
 			fill(liveRow, words, 0);
 			var block = blocks;
 			while (block-- > 0) {
@@ -592,11 +580,11 @@ class HlRegisterAllocation {
 					for (handler in handlers[block]) {
 						var from = handler * words;
 						for (word in 0...words)
-							thrown[word] |= liveIn.get(from + word);
+							thrown[word] |= liveIn[from + word];
 					}
 				}
 				for (word in 0...words)
-					liveRow[word] = liveOut.get(base + word) | (hasThrown ? thrown[word] : 0);
+					liveRow[word] = liveOut[base + word] | (hasThrown ? thrown[word] : 0);
 				var index = end;
 				while (index >= start) {
 					var op:HlOp = body.opcodes[index];
@@ -615,9 +603,7 @@ class HlRegisterAllocation {
 							continue;
 						}
 					}
-					writtenReg = -1;
-					readRegs.truncate(0);
-					HlRegisters.each(body, index, collectOp);
+					var writtenReg = HlRegisters.operands(body, index, readRegs);
 					if (writtenReg >= 0) {
 						var word = writtenReg >> 5, bit = 1 << (writtenReg & 31);
 						if (!hasThrown || (thrown[word] & bit) == 0)
@@ -630,7 +616,6 @@ class HlRegisterAllocation {
 					index--;
 				}
 			}
-			IrScratchArena.release(arena, mark);
 		}
 		// Remove fall-through jumps (unconditional or pure conditional) to an immediately following label (skipping dead
 		// ops and adjacent labels). Walking backwards collapses dead comparison diamonds whose `LoadBool` branches and
@@ -749,8 +734,13 @@ class HlRegisterAllocation {
 		fillFalse(usedRegs, count);
 		for (reg in 0...argumentCount)
 			usedRegs[reg] = true;
-		for (index in 0...kept)
-			HlRegisters.each(body, index, markUsed);
+		for (index in 0...kept) {
+			var written = HlRegisters.operands(body, index, readRegs);
+			if (written >= 0)
+				usedRegs[written] = true;
+			for (k in 0...readRegs.length)
+				usedRegs[readRegs[k]] = true;
+		}
 		var allUsed = true;
 		for (reg in argumentCount...count)
 			if (!usedRegs[reg]) {
@@ -822,9 +812,7 @@ class HlRegisterAllocation {
 			var op:HlOp = body.opcodes[index];
 			if (op == HlOp.Ref)
 				writeCounts[body.b[index]] += 2;
-			writtenReg = -1;
-			HlRegisters.each(body, index, noteWrite);
-			var register = writtenReg;
+			var register = HlRegisters.operands(body, index, readRegs);
 			if (register >= 0) {
 				writeCounts[register]++;
 				writtenOnceWithOne[register] = op == HlOp.LoadInt && body.b[index] == oneInt
@@ -860,10 +848,9 @@ class HlRegisterAllocation {
 			else {
 				if (op == HlOp.Ref)
 					oneInBlock[body.b[index]] = -1;
-				writtenReg = -1;
-				HlRegisters.each(body, index, noteWrite);
-				if (writtenReg >= 0)
-					oneInBlock[writtenReg] = -1;
+				var written = HlRegisters.operands(body, index, readRegs);
+				if (written >= 0)
+					oneInBlock[written] = -1;
 			}
 		}
 	}

@@ -3,6 +3,7 @@ package compiler.backend.hl;
 import compiler.backend.hl.lower.HlLoweringDecisions;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
+import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBodyGraph;
 import compiler.ir.IrBuilder;
@@ -241,6 +242,9 @@ class IrSharedRuntimeCalls {
 		var helperRefCounts:Map<String, Int> = [];
 		function noteHelperRef(key:String):Void
 			helperRefCounts.set(key, (helperRefCounts.get(key) ?? 0) + 1);
+		// Without a session every body is read, so which functions call a shared runtime function is read on the IR threads first,
+		// and the rows of no other are walked below. A session's kept functions stay undecoded.
+		var calling = queries == null ? callers(program.functions) : null;
 		// The copy already owns its function list. Only replace callers whose bodies changed.
 		for (index in 0...program.functions.length) {
 			var fn = program.functions[index];
@@ -265,7 +269,7 @@ class IrSharedRuntimeCalls {
 			var loops:Null<IrLoopForest> = null;
 			rows.truncate(0);
 			targets.truncate(0);
-			for (block in 0...body.blockCount()) {
+			for (block in 0...(calling == null || calling[index] ? body.blockCount() : 0)) {
 				var row = body.firstRow(block);
 				while (row >= 0) {
 					if (body.opcode(row) == IrOpcode.Call && shared(body.symbol(row).name)) {
@@ -340,6 +344,27 @@ class IrSharedRuntimeCalls {
 			outChange.tablesUnchanged = programChange.tablesUnchanged;
 		}
 		return {program: result, helpers: helperNames, change: outChange};
+	}
+
+	static function callers(functions:Array<IrFunction>):Array<Bool> {
+		var calling:Array<Bool> = [for (_ in 0...functions.length) false];
+		var threads = functions.length < compiler.ir.pipeline.IrFunctionStages.PARALLEL_MIN_FUNCTIONS
+			? 1 : compiler.ir.pipeline.IrFunctionStages.irThreads();
+		compiler.core.Parallel.forEachWith(functions.length, threads, () -> 0,
+			(index, _) -> calling[index] = callsShared(functions[index].encodedBody()));
+		return calling;
+	}
+
+	static function callsShared(body:IrBody):Bool {
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (body.opcode(row) == IrOpcode.Call && shared(body.symbol(row).name))
+					return true;
+				row = body.nextRow(row);
+			}
+		}
+		return false;
 	}
 
 	static function helperKeyOf(name:String, signature:Int):String {

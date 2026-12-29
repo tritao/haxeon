@@ -29,7 +29,7 @@ class IrEnumRuntimeTypes {
 			? uses.collect(database, program.functions, functionNames, name -> name, checks, "enum uses") : null);
 
 	/** The enums of `program` with a payload, and those without one that `visit` finds in a type it names. */
-	static function named(program:IrProgram, visit:(IrType, String -> Void) -> Void,
+	static function named(program:IrProgram, @:escaping visit:(IrType, String -> Void) -> Void,
 			functionUses:Null<Iterable<String>>):Array<IrEnum> {
 		var candidates:Map<String, Bool> = [
 			for (entry in program.enums)
@@ -70,12 +70,39 @@ class IrEnumRuntimeTypes {
 			for (name in functionUses)
 				note(name);
 		else
-			for (fn in program.functions)
-				visitFunction(fn, visit, note);
+			for (names in usesByRange(program.functions, visit))
+				for (name in names)
+					note(name);
 		return [
 			for (entry in program.enums)
 				if (!candidates.exists(entry.name) || required.exists(entry.name)) entry
 		];
+	}
+
+	/**
+	 * The enums `visit` finds in `functions`, a list per range of them, each name once in its range. A function is read by itself,
+	 * so the ranges are read on the IR threads; which enums are named does not depend on the order they are met in.
+	 */
+	static function usesByRange(functions:Array<IrFunction>,
+			@:escaping visit:(IrType, String -> Void) -> Void):Array<Array<String>> {
+		var count = functions.length,
+			threads = count < compiler.ir.pipeline.IrFunctionStages.PARALLEL_MIN_FUNCTIONS
+				? 1 : compiler.ir.pipeline.IrFunctionStages.irThreads(),
+			ranges = threads > 1 ? threads * 4 : 1;
+		var found:Array<Array<String>> = [for (_ in 0...ranges) []];
+		compiler.core.Parallel.forEach(ranges, threads, range -> {
+			var names = found[range], seen:Map<String, Bool> = [];
+			function note(name:String):Void
+				if (!seen.exists(name)) {
+					seen.set(name, true);
+					names.push(name);
+				}
+			for (index in Std.int(count * range / ranges)...Std.int(count * (range + 1) / ranges)) {
+				var fn = functions[index];
+				visitFunction(fn, visit, note);
+			}
+		});
+		return found;
 	}
 
 	/** The enums function `fn` may need a boxed descriptor of (`declarations`), which depends on nothing else: each once. */

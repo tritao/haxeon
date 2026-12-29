@@ -657,18 +657,34 @@ class HlLower {
 		if (selected != null)
 			for (name in selected)
 				selectedNames.set(SymbolTable.intern(name), true);
-		var accesses = new ValueArrayAccessSymbols();
-		for (fn in program.functions)
-			if (selected == null || selectedNames.exists(fn.symbol.symbolId())) {
-				var own = memo == null ? null : memo.of(fn);
-				if (own == null) {
-					own = functionNatives(fn, accesses);
-					if (memo != null)
-						own = memo.keep(fn, own);
-				}
+		// Each function's natives are its own: those the memo has not are read on the IR threads, then added in program order.
+		var functions = selected == null ? program.functions : [
+			for (fn in program.functions)
+				if (selectedNames.exists(fn.symbol.symbolId())) fn
+		];
+		var found:Array<Null<haxe.ds.ReadOnlyArray<IrNative>>> = [
+			for (fn in functions)
+				memo == null ? null : memo.of(fn)
+		];
+		var unread = [
+			for (index in 0...functions.length)
+				if (found[index] == null) index
+		];
+		var made:Array<Null<haxe.ds.ReadOnlyArray<IrNative>>> = [];
+		made.resize(unread.length);
+		var threads = unread.length < PARALLEL_MIN_FUNCTIONS ? 1 : compiler.ir.pipeline.IrFunctionStages.irThreads();
+		compiler.core.Parallel.forEachWith(unread.length, threads, () -> new ValueArrayAccessSymbols(),
+			(index, accesses) -> made[index] = functionNatives(functions[unread[index]], accesses));
+		for (index in 0...unread.length) {
+			var position = unread[index], own = made[index];
+			if (own != null && memo != null)
+				own = memo.keep(functions[position], own);
+			found[position] = own;
+		}
+		for (own in found)
+			if (own != null)
 				for (native in own)
 					addNative(runtimeNatives, byName, native, changed);
-			}
 	}
 
 	/** The runtime natives lowering the rows of `fn` calls, each once, in the order they come; they depend on nothing else. */
