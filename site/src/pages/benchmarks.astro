@@ -396,8 +396,52 @@ const lspMeta: Record<string, { short: string; server: string }> = {
 };
 const lspMetaOf = (entry: string) => lspMeta[entry] ?? { short: entry, server: entry };
 
+// Geomeans of each server's time over Haxeon's, per scenario: 1.00× is Haxeon, below is faster. "Warm" is the five
+// interactive requests every server answers. "Full" is every timing, which takes a server with semantic tokens. A server
+// missing any timing of a set gets no geomean for it, so every figure in a column covers the same scenarios.
+const lspWarmMetrics: LspMetric[] = ['body_diag', 'completion', 'definition', 'hover', 'signature_diag'];
+const lspFullMetrics: LspMetric[] = [
+  'cold_tokens',
+  'cold_ready',
+  'body_tokens',
+  'body_diag',
+  'error_edit_tokens',
+  'completion',
+  'definition',
+  'hover',
+  'signature_diag',
+];
+type LspGeomeanMetric = 'geomean_warm' | 'geomean_full';
+const lspGeomeans: { metric: LspGeomeanMetric; label: string; over: LspMetric[] }[] = [
+  { metric: 'geomean_warm', label: 'Warm geomean', over: lspWarmMetrics },
+  { metric: 'geomean_full', label: 'Full geomean', over: lspFullMetrics },
+];
+const lspGeomean = (row: LspRow, over: LspMetric[]) => {
+  const own = lsp.rows.find((r) => r.entry === 'haxeon' && r.units === row.units);
+  const absent = over.filter((metric) => row[metric] == null);
+  if (absent.length > 0 || !own || over.some((metric) => own[metric] == null)) {
+    const unsupported = absent.length > 0 && absent.every((metric) => row.missing[metric] === 'n/a');
+    const tokens = unsupported && absent.every((metric) => metric.endsWith('_tokens'));
+    return { ratio: null, ms: null, why: tokens ? 'no tokens' : unsupported ? 'n/a' : 'failed' };
+  }
+  return {
+    ratio: geomean(over.map((metric) => row[metric]! / own[metric]!)),
+    ms: geomean(over.map((metric) => row[metric]!)),
+    why: null,
+  };
+};
+// Fastest warm geomean first.
+const lspRows = lsp.rows
+  .map((row) => ({
+    ...row,
+    geomeans: Object.fromEntries(lspGeomeans.map(({ metric, over }) => [metric, lspGeomean(row, over)])),
+  }))
+  .sort((a, b) => (a.geomeans.geomean_warm.ratio ?? Infinity) - (b.geomeans.geomean_warm.ratio ?? Infinity));
+
 // The chart's tabs, in order.
-const lspTabs: { metric: LspMetric; label: string; title: string }[] = [
+const lspTabs: { metric: LspMetric | LspGeomeanMetric; label: string; title: string }[] = [
+  { metric: 'geomean_warm', label: 'Warm geomean', title: 'Geomean of the five interactive requests, 1.00× = Haxeon' },
+  { metric: 'geomean_full', label: 'Full geomean', title: 'Geomean of all nine timings, 1.00× = Haxeon' },
   { metric: 'body_tokens', label: 'Body edit tokens', title: 'Semantic colors after an edit in a function body' },
   { metric: 'body_diag', label: 'Body edit diagnostics', title: 'A type error typed in a function body until it is reported' },
   {
@@ -431,12 +475,19 @@ const clientPayload = {
   lsp: {
     defaultSize: defaultLspSize,
     tabs: lspTabs,
-    rows: lsp.rows.map((r) => ({
+    rows: lspRows.map((r) => ({
       ...lspMetaOf(r.entry),
       isHaxeon: isHaxeon(r.entry),
       units: r.units,
-      missing: r.missing,
-      values: Object.fromEntries(lspTabs.map(({ metric }) => [metric, r[metric]])),
+      missing: {
+        ...r.missing,
+        ...Object.fromEntries(lspGeomeans.map(({ metric }) => [metric, r.geomeans[metric].why === 'failed' ? 'failed' : 'n/a'])),
+      },
+      values: {
+        ...Object.fromEntries(lspTabs.map(({ metric }) => [metric, r[metric as LspMetric]])),
+        ...Object.fromEntries(lspGeomeans.map(({ metric }) => [metric, r.geomeans[metric].ratio])),
+      },
+      ms: Object.fromEntries(lspGeomeans.map(({ metric }) => [metric, r.geomeans[metric].ms])),
     })),
   },
   defaultColdSize,
@@ -539,13 +590,40 @@ const maxAotExe = Math.max(...aotStartupBySize.map((s) => s.exe_bytes), 1);
 const maxAotStart = Math.max(...aotStartupByTime.map((s) => s.median_ms), 1);
 const maxAotRss = Math.max(...aotStartupByRss.map((s) => s.rss_mib), 1);
 
-const initialLspBars = lsp.rows
-  .filter((r) => r.units === defaultLspSize && r.body_tokens != null)
-  .map((r) => ({ ...lspMetaOf(r.entry), isHaxeon: isHaxeon(r.entry), val: r.body_tokens as number }))
-  .sort((a, b) => a.val - b.val);
-const initialLspHaxeon = initialLspBars.find((r) => r.isHaxeon)?.val ?? initialLspBars[0]?.val ?? 1;
+const initialLspBars = lspRows
+  .filter((r) => r.units === defaultLspSize && r.geomeans.geomean_warm.ratio != null)
+  .map((r) => ({
+    ...lspMetaOf(r.entry),
+    isHaxeon: isHaxeon(r.entry),
+    val: r.geomeans.geomean_warm.ratio as number,
+    ms: r.geomeans.geomean_warm.ms as number,
+  }));
 const initialLspMin = Math.min(...initialLspBars.map((r) => r.val));
 const initialLspMax = Math.max(...initialLspBars.map((r) => r.val));
+
+// The overview card: Haxeon's own warm geomean, with the servers ahead of it named beside those behind.
+const lspHeadline = lspRows.filter((r) => r.units === defaultLspSize && r.geomeans.geomean_warm.ratio != null);
+const lspOwn = lspHeadline.find((r) => r.entry === 'haxeon');
+const lspAhead = lspHeadline.filter((r) => r.geomeans.geomean_warm.ratio! < 1).map((r) => lspMetaOf(r.entry).short);
+const lspOwnMs = lspOwn?.geomeans.geomean_warm.ms;
+if (lspOwnMs != null) {
+  const faster = ['rust-analyzer', 'gopls']
+    .map((entry) => {
+      const other = lspHeadline.find((r) => r.entry === entry);
+      return formatFaster(other?.geomeans.geomean_warm.ms ?? undefined, lspOwnMs, lspMetaOf(entry).short);
+    })
+    .filter(Boolean)
+    .join(' · ');
+  highlights.push({
+    label: 'Editor response (LSP geomean)',
+    value: milliseconds(lspOwnMs),
+    badge: faster,
+    detail: `Five interactive requests; ${
+      lspAhead.length > 0 ? `${lspAhead.join(' and ')} answer faster` : `fastest of ${lspHeadline.length} servers`
+    }`,
+    href: '#lsp-speed',
+  });
+}
 
 const sections = [
   ['overview', 'Overview'],
@@ -1073,6 +1151,13 @@ const strippedNote =
               file open. The clock runs from sending the edit or request until the answer arrives, and every answer is
               checked: an error has to be reported and then clear, a completion has to list the right members.
             </p>
+            <p>
+              The <strong>LSP geomean</strong> sums up a server in one figure: the geometric mean of its times over
+              Haxeon’s, so <strong>1.00×</strong> is Haxeon and lower is faster. <em>Warm</em> covers the five interactive
+              requests every server answers (body diagnostics, completion, definition, hover and shared type).{' '}
+              <em>Full</em> covers all nine timings, cold start included, for the servers that offer semantic tokens.
+              rust-analyzer’s first tokens are a partial answer, which flatters its full figure.
+            </p>
             {lsp.note && <p class="note">{lsp.note}.</p>}
           </div>
 
@@ -1110,7 +1195,7 @@ const strippedNote =
 
             <div class="chart-meta">
               <span id="lsp-chart-title">
-                {lspTabs[0].title} ({thousands(defaultLspSize)} units) — lower is faster (log scale)
+                {lspTabs[0].title} ({thousands(defaultLspSize)} units), lower is faster (log scale)
               </span>
               <span class="legend">
                 <i class="swatch own" /> Haxeon
@@ -1129,8 +1214,8 @@ const strippedNote =
                     <div class="bar-fill" style={`width: ${logPct(row.val, initialLspMin, initialLspMax).toFixed(1)}%`} />
                   </div>
                   <div class="bar-val">
-                    <strong>{milliseconds(row.val)}</strong>
-                    <small>{row.isHaxeon ? 'baseline' : ratioText(row.val / initialLspHaxeon)}</small>
+                    <strong>{ratioText(row.val)}</strong>
+                    <small>{row.isHaxeon ? 'baseline' : milliseconds(row.ms)}</small>
                   </div>
                 </div>
               ))}
@@ -1149,7 +1234,10 @@ const strippedNote =
             </div>
           </div>
           {lsp.sizes.map((units) => {
-            const rows = lsp.rows.filter((row) => row.units === units);
+            const rows = lspRows.filter((row) => row.units === units);
+            const bestGeomeans = Object.fromEntries(
+              lspGeomeans.map(({ metric }) => [metric, Math.min(...rows.map((r) => r.geomeans[metric].ratio ?? Infinity))]),
+            );
             const best = Object.fromEntries(
               lspColumns.map(({ metric }) => [
                 metric,
@@ -1164,6 +1252,11 @@ const strippedNote =
                     <thead>
                       <tr>
                         <th scope="col">Server</th>
+                        {lspGeomeans.map(({ label }) => (
+                          <th scope="col" class="num" data-sort="num">
+                            {label}
+                          </th>
+                        ))}
                         {lspColumns.map(({ label }) => (
                           <th scope="col" class="num" data-sort="num">
                             {label}
@@ -1178,6 +1271,21 @@ const strippedNote =
                             <span class="row-title">{lspMetaOf(row.entry).short}</span>
                             <small>{lspMetaOf(row.entry).server}</small>
                           </th>
+                          {lspGeomeans.map(({ metric }) => {
+                            const { ratio, why } = row.geomeans[metric];
+                            return ratio == null ? (
+                              <td class="num failed" data-val={1e12}>
+                                {why}
+                              </td>
+                            ) : (
+                              <td class:list={['num', { best: ratio === bestGeomeans[metric] }]} data-val={ratio}>
+                                {ratioText(ratio)}
+                                {metric === 'geomean_full' && row.cold_partial && (
+                                  <small title={`Includes a partial first answer: ${row.cold_partial}`}>partial</small>
+                                )}
+                              </td>
+                            );
+                          })}
                           {lspColumns.map(({ metric }) => {
                             const value = row[metric];
                             const partial = metric === 'cold_tokens' && row.cold_partial;
@@ -1199,7 +1307,7 @@ const strippedNote =
                         .map((row) => (
                           <tr>
                             <th scope="row">{lspMetaOf(row.entry).short}</th>
-                            <td colspan={lspColumns.length} class="failed">
+                            <td colspan={lspGeomeans.length + lspColumns.length} class="failed">
                               Failed: {row.reason}
                             </td>
                           </tr>
@@ -2015,6 +2123,7 @@ const strippedNote =
     function renderLspChart() {
       if (!lspBarsEl) return;
       const memory = lspMetric.endsWith('_mib');
+      const relative = lspMetric.startsWith('geomean_');
       const sized = data.lsp.rows.filter((r: any) => r.units === lspSize);
       const items = sized
         .map((r: any) => ({ ...r, val: r.values[lspMetric] }))
@@ -2026,7 +2135,7 @@ const strippedNote =
 
       if (lspTitleEl) {
         const tab = data.lsp.tabs.find((t: any) => t.metric === lspMetric);
-        lspTitleEl.textContent = `${tab.title} (${lspSize.toLocaleString('en-US')} units) — lower is ${
+        lspTitleEl.textContent = `${tab.title} (${lspSize.toLocaleString('en-US')} units), lower is ${
           memory ? 'leaner' : 'faster'
         } (${lspScale} scale)`;
       }
@@ -2041,10 +2150,19 @@ const strippedNote =
       lspBarsEl.innerHTML = items
         .map((row: any, idx: number) => {
           const pct = lspScale === 'log' ? logPct(row.val, minVal, maxVal) : linPct(row.val, maxVal);
+          // A geomean leads with its ratio and gives the milliseconds beneath; a scenario does the reverse.
+          const value = relative
+            ? fmtRatio(row.val)
+            : memory
+              ? fmtMib(row.val)
+              : row.val < 1000
+                ? fmtMs(row.val)
+                : fmtSec(row.val / 1000);
+          const note = row.isHaxeon ? 'baseline' : relative ? fmtMs(row.ms[lspMetric]) : fmtRatio(row.val / base);
           return `<div class="bar-row${row.isHaxeon ? ' is-own' : ''}${idx === 0 ? ' is-best' : ''}">
             <div class="bar-label"><span class="bar-name">${esc(row.short)}</span><span class="mode-pill">${esc(row.server)}</span></div>
             <div class="bar-track"><div class="bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
-            <div class="bar-val"><strong>${memory ? fmtMib(row.val) : row.val < 1000 ? fmtMs(row.val) : fmtSec(row.val / 1000)}</strong><small>${row.isHaxeon ? 'baseline' : fmtRatio(row.val / base)}</small></div>
+            <div class="bar-val"><strong>${value}</strong><small>${note}</small></div>
           </div>`;
         })
         .join('');

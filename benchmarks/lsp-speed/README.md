@@ -102,3 +102,8 @@ The program is regular and its files are small (about 80 lines), so the times sa
 files, not how it copes with a very large file or with heavy use of dependencies. Requests that take a millisecond or two
 are near the cost of the pipe and of Python reading the answer; differences there mean little. Run on a quiet machine: the
 load average is printed and saved.
+
+The website sums each server up as a geometric mean of its times over Haxeon's (1.00x is Haxeon, lower is faster):
+*warm* over `body_diag`, `completion`, `definition`, `hover` and `signature_diag`, which every server answers, and *full*
+over all nine timings, for the servers with semantic tokens. A server missing a timing of a set gets no figure for it.
+The page computes these from `site/src/data/lsp-speed.json`; `to-site.py` does not store them.
