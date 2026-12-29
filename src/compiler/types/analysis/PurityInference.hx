@@ -164,7 +164,7 @@ class PurityInference {
 				index += 2;
 			}
 			compute();
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			table.database.endRecording();
 			recordedFacts = outer;
 			throw error;

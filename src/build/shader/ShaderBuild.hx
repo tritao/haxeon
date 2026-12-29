@@ -171,7 +171,7 @@ class ShaderBuild {
 			}));
 			removeWork(directory);
 			return files;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			removeWork(directory);
 			throw new UsageError(source + ": " + error.message);
 		}
@@ -192,7 +192,7 @@ class ShaderBuild {
 				output: record.requiredString("output"),
 				schema: record.optionalNullableString("schema")
 			};
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return null;
 		}
 	}

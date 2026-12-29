@@ -398,7 +398,7 @@ class ExpressionNativeDescriptorTyper {
 							DiagnosticCode.ANNOTATION_OR_SCHEMA);
 						value = annotationConstantId(b, typedId, annotation);
 						bodyTyper.abortBuilder();
-					} catch (error:haxe.Exception) {
+					} catch (error:Exception) {
 						bodyTyper.abortBuilder();
 						throw error;
 					}
@@ -443,7 +443,7 @@ class ExpressionNativeDescriptorTyper {
 				'annotation argument "$name"', DiagnosticCode.ANNOTATION_OR_SCHEMA);
 			value = annotationConstantId(b, typedId, annotation);
 			bodyTyper.abortBuilder();
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			bodyTyper.abortBuilder();
 			throw error;
 		}

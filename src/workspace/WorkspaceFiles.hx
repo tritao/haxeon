@@ -232,7 +232,7 @@ class WorkspaceFiles {
 			return;
 		into.set(manifest, true);
 		var parsed:Null<PackageManifest> = try PackageManifest.parse(manifest,
-			File.getContent(manifest)) catch (_:haxe.Exception) null;
+			File.getContent(manifest)) catch (_:Exception) null;
 		if (parsed == null)
 			return;
 		var directory = Paths.directory(manifest);

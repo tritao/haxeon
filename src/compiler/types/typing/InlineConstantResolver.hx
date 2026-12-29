@@ -88,7 +88,7 @@ class InlineConstantResolver {
 					});
 				}
 			});
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			dependencyCollectors.pop();
 			session.constants.inlineConstantsInProgress.remove(key);
 			throw error;

@@ -550,7 +550,7 @@ class IrGenerator {
 				reusableScratchInUse = false;
 			}
 			return body;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			scratch = outer;
 			if (usingReusable) {
 				reusableScratch.release();
@@ -575,7 +575,7 @@ class IrGenerator {
 			var built = generateFunctionBodyWith(fn, kind, retention, builderScratch);
 			IrBuilderScratch.release(builderScratch);
 			return built;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			IrBuilderScratch.release(builderScratch);
 			throw error;
 		}

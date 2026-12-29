@@ -61,7 +61,7 @@ class QueryStoreFiles {
 				File.saveContent(Paths.join([directory, USED]), "");
 			release();
 			return result;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			release();
 			throw new StoreUnreadable("a query store segment could not be read: " + error.message);
 		}
@@ -84,7 +84,7 @@ class QueryStoreFiles {
 				segments: [for (file in liveSegments) segment(file.path)],
 				tip: liveSegments[liveSegments.length - 1].id
 			};
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return empty;
 		}
 	}
@@ -102,7 +102,7 @@ class QueryStoreFiles {
 					newest = mtime;
 			}
 			return newest;
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return 0.0;
 		}
 	}
@@ -121,7 +121,7 @@ class QueryStoreFiles {
 				paths.reverse();
 				release();
 				return paths;
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				release();
 				throw error;
 			}
@@ -164,14 +164,14 @@ class QueryStoreFiles {
 	 * returning or rethrowing. Returns `null` when the segment cannot be opened.
 	 */
 	public static function withSegment<T>(path:String, use:(Bytes) -> T):Null<T> {
-		var bytes:Null<Bytes> = try segment(path) catch (_:haxe.Exception) null;
+		var bytes:Null<Bytes> = try segment(path) catch (_:Exception) null;
 		if (bytes == null)
 			return null;
 		try {
 			var result = use(bytes);
 			runtime.StoreNatives.unmap(bytes);
 			return result;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			runtime.StoreNatives.unmap(bytes);
 			throw error;
 		}
@@ -234,7 +234,7 @@ class QueryStoreFiles {
 			try {
 				write(whole, output);
 				output.finish();
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				output.close();
 				FileSystem.deleteFile(temporary);
 				throw error;
@@ -245,7 +245,7 @@ class QueryStoreFiles {
 			File.saveContent(Paths.join([directory, USED]), "");
 			release();
 			return id;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			release();
 			throw error;
 		}
@@ -266,7 +266,7 @@ class QueryStoreFiles {
 	 */
 	public static function evict(root:String, current:String, keptSeconds:Float = KEPT_SECONDS,
 			keptBytes:Float = KEPT_BYTES):Void {
-		var entries:Null<Array<String>> = try FileSystem.readDirectory(root) catch (_:haxe.Exception) null;
+		var entries:Null<Array<String>> = try FileSystem.readDirectory(root) catch (_:Exception) null;
 		if (entries == null)
 			return;
 		var now = Sys.time(),
@@ -276,7 +276,7 @@ class QueryStoreFiles {
 		for (name in entries) {
 			var directory = Paths.join([root, name]);
 			var isDir = try FileSystem.exists(directory)
-				&& FileSystem.isDirectory(directory) catch (_:haxe.Exception) false;
+				&& FileSystem.isDirectory(directory) catch (_:Exception) false;
 			if (!isDir)
 				continue;
 			var used = Paths.join([directory, USED]),
@@ -284,14 +284,14 @@ class QueryStoreFiles {
 			for (file in files(directory))
 				try
 					bytes += FileSystem.stat(file.path).size
-				catch (_:haxe.Exception) {}
+				catch (_:Exception) {}
 			total += bytes;
 			if (Paths.normalize(directory) != normalizedCurrent) {
 				var usedTime = 0.0;
 				try
 					if (FileSystem.exists(used))
 						usedTime = FileSystem.stat(used).mtime.getTime() / 1000
-				catch (_:haxe.Exception) {}
+				catch (_:Exception) {}
 				stores.push({
 					directory: directory,
 					used: usedTime,
@@ -308,7 +308,7 @@ class QueryStoreFiles {
 				remove(store.directory, files(store.directory));
 				try
 					FileSystem.deleteFile(Paths.join([store.directory, USED]))
-				catch (_:haxe.Exception) {}
+				catch (_:Exception) {}
 				total -= store.bytes;
 				releaseLock();
 				// The lock's file and the directory go once the lock is released, which Windows requires: a process that took
@@ -316,7 +316,7 @@ class QueryStoreFiles {
 				try {
 					FileSystem.deleteFile(Paths.join([store.directory, LOCK]));
 					FileSystem.deleteDirectory(store.directory);
-				} catch (_:haxe.Exception) {}
+				} catch (_:Exception) {}
 			}
 	}
 
@@ -341,14 +341,14 @@ class QueryStoreFiles {
 		for (file in files)
 			try
 				FileSystem.deleteFile(file.path)
-			catch (_:haxe.Exception) {}
-		var entries:Null<Array<String>> = try FileSystem.readDirectory(directory) catch (_:haxe.Exception) null;
+			catch (_:Exception) {}
+		var entries:Null<Array<String>> = try FileSystem.readDirectory(directory) catch (_:Exception) null;
 		if (entries != null)
 			for (name in entries)
 				if (name.contains(SUFFIX + ".tmp."))
 					try
 						FileSystem.deleteFile(Paths.join([directory, name]))
-					catch (_:haxe.Exception) {}
+					catch (_:Exception) {}
 	}
 
 	/** Removes the segments before the newest whole one, which it replaced. */
@@ -403,7 +403,7 @@ class QueryStoreFiles {
 				null;
 			else
 				FileSystem.readDirectory(directory);
-		} catch (_:haxe.Exception) null;
+		} catch (_:Exception) null;
 		if (entries == null)
 			return [];
 		var result:Array<SegmentFile> = [];

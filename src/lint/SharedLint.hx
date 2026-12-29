@@ -1198,7 +1198,7 @@ class SharedLint {
 				try {
 					for (member in group.clean(stdlib, findings, warm))
 						proven.push(member);
-				} catch (_:haxe.Exception) {
+				} catch (_:Exception) {
 					// Two members' files under one name, say: each member's own compiler decides.
 					if (warm != null)
 						group.abandon(warm);
@@ -1247,7 +1247,7 @@ class SharedLint {
 							answeredSet.set(spec.index, true);
 							answered.push(spec.index);
 						}
-				} catch (_:haxe.Exception) {
+				} catch (_:Exception) {
 					// Fall back to standalone for this group's members.
 				}
 				for (member in group.reporting)
@@ -1279,7 +1279,7 @@ class SharedLint {
 					if (group.accept(member))
 						groups.push({profile: profile, group: group});
 				}
-			} catch (_:haxe.Exception) {
+			} catch (_:Exception) {
 				// An FFI interface that does not parse, say.
 			}
 		}

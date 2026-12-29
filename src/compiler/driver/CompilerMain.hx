@@ -121,7 +121,7 @@ class CompilerMain {
 			// The command line names something the compile cannot use, such as a source root that is not a directory.
 			printError("haxeon compiler: " + error.message + "\n");
 			return 2;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			// The stack is the one the error was thrown with: stages that catch to restore state throw it on, from elsewhere.
 			var report = "haxeon compiler: internal error: " + error.message + std.StackTrace.format(error.stackTrace);
 			// A wrapping error keeps the one it wraps, whose stack is where the failure is.

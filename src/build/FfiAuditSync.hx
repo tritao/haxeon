@@ -456,7 +456,7 @@ class FfiAuditSync {
 			return cachedClangAvailable;
 		var available = try {
 			ProcessRunner.capture("clang", ["--version"]).status == 0;
-		} catch (_:haxe.Exception) false;
+		} catch (_:Exception) false;
 		cachedClangAvailable = available;
 		return available;
 	}

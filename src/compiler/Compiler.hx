@@ -981,7 +981,7 @@ class Compiler {
 		try {
 			FrontendCompilation.run(new CompilationContext(this, candidate), entryModule, token, state.modules,
 				Sys.time() * 1000.0, false);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			state.undoUntaken();
 			if (error is CompileError)
 				return {valid: false, diagnostic: (cast error: CompileError).diagnostic};
@@ -1001,7 +1001,7 @@ class Compiler {
 			"__repl__"),
 			startedAt = Sys.time() * 1000.0;
 		var result = try CompilationPipeline.compile(new CompilationContext(this, candidate), "__repl__", null,
-			state.modules, startedAt, startedAt, startedAt) catch (error:haxe.Exception) {
+			state.modules, startedAt, startedAt, startedAt) catch (error:Exception) {
 				state.undoUntaken();
 				throw error;
 			}

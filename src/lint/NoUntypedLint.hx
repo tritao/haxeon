@@ -27,7 +27,7 @@ class NoUntypedLint {
 			?code:Array<FormatToken>):Array<NoUntyped> {
 		var walker = new NoUntypedLint();
 		var tokens:Null<Array<FormatToken>> = code != null
-			? code : (try FormatTokenTools.code(path, source) catch (_:haxe.Exception) null);
+			? code : (try FormatTokenTools.code(path, source) catch (_:Exception) null);
 		if (tokens != null)
 			walker.scanUntypedTokens(tokens);
 		var ast:Null<AstProgram> = program != null

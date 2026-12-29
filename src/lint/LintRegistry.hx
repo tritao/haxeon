@@ -484,7 +484,7 @@ class LintRegistry {
 	}), {step: 340}),
 		new LintRule("function-lambda",
 		Text(context -> [
-			for (lambda in try FunctionLambdas.find(context.path, context.source) catch (_:haxe.Exception) [])
+			for (lambda in try FunctionLambdas.find(context.path, context.source) catch (_:Exception) [])
 				{
 					start: lambda.start,
 					message: FunctionLambdas.message(lambda),
@@ -602,7 +602,7 @@ class LintRegistry {
 		var code = context.code();
 		return code == null ? null : try NoUnsafeCastLint.fix(item, program, code, context.source,
 			name -> !NoUnsafeCastLint.importsErasedType(program.imports, name, context.resolve))
-			catch (_:haxe.Exception) null;
+			catch (_:Exception) null;
 	}
 
 	/** Where the accessors of the legacy property declared at `start` end: `var name(read, write)`. */

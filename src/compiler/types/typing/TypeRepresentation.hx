@@ -513,7 +513,7 @@ class TypeRepresentation {
 			table.set(keySym, new KeptAnswer(found, [], null));
 			return found;
 		}
-		var found = try work() catch (error:haxe.Exception) {
+		var found = try work() catch (error:Exception) {
 			recorder.collected();
 			throw error;
 		}
@@ -1203,7 +1203,7 @@ class TypeRepresentation {
 		var names:Array<String> = [];
 		if (recorder != null)
 			recorder.collect();
-		var owner = try resolveMapOwner(className, key, value, source, names) catch (error:haxe.Exception) {
+		var owner = try resolveMapOwner(className, key, value, source, names) catch (error:Exception) {
 			if (recorder != null)
 				recorder.collected();
 			throw error;

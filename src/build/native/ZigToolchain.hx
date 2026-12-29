@@ -123,7 +123,7 @@ class ZigToolchain {
 			try {
 				if (File.getContent(path) == content)
 					return;
-			} catch (_:haxe.Exception) {}
+			} catch (_:Exception) {}
 		}
 		File.saveContent(path, content);
 		if (!isWindows())

@@ -142,7 +142,7 @@ class LibraryCheck {
 					library.output = "no .hx file in " + manifest.sourceRoots.join(", ");
 				}
 				found.push(library);
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				var library = new CheckedLibrary(manifestPath, relative);
 				library.status = "FAIL";
 				library.output = error.message;
@@ -178,7 +178,7 @@ class LibraryCheck {
 					FfiProvider.syncProjectAudits(project, options.frozenFfi || FfiProvider.isCiEnvironment(),
 						args -> Cli.runCompilerRole("ffi-audit", "cli.ffi.AuditMain", args), Cli.displayPath);
 					library.buildDirectory = project.buildDirectory;
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					library.status = "FAIL";
 					library.output = error.message;
 				}
@@ -247,7 +247,7 @@ class LibraryCheck {
 			].concat(arguments).concat(["--color=" + color]));
 			library.output = StringTools.rtrim(result.output);
 			library.status = result.status == 0 ? "pass" : "FAIL";
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			library.output = error.message;
 			library.status = "FAIL";
 		}

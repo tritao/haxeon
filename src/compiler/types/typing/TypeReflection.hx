@@ -165,7 +165,7 @@ class TypeReflection {
 					generated.set(name,
 						creatorFunction(session, typer, request, StringTools.startsWith(name, CREATE_EMPTY_PREFIX)));
 					session.leaveBody(context);
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					session.leaveBody(context);
 					throw error;
 				}

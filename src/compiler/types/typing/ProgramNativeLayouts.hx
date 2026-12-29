@@ -281,7 +281,7 @@ class ProgramNativeLayouts {
 			{
 				name: field.name, type: StructProperties.isTagEnum(session.declarations,
 					field.type) ? TInt : field.type, span: field.span
-			}], nested, declaration.span) catch (error:haxe.Exception) {
+			}], nested, declaration.span) catch (error:Exception) {
 				visiting.remove(keySym);
 				BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 					'Invalid flat value record "$name": ${Std.string(error)}',

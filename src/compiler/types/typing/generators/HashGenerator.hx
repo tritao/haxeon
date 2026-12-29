@@ -71,7 +71,7 @@ class HashGenerator {
 				try {
 					generated.set(name, hashFunction(session, requested, builder));
 					session.leaveBody(context);
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					builder.abort();
 					session.leaveBody(context);
 					throw error;

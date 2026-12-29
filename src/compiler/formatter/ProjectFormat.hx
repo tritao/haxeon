@@ -145,7 +145,7 @@ class ProjectFormat {
 		var isToml = Paths.extension(manifest).toLowerCase() == "toml", raw:Dynamic;
 		try
 			raw = isToml ? TomlDocument.parse(File.getContent(manifest)) : Json.parse(File.getContent(manifest))
-		catch (error:haxe.Exception)
+		catch (error:Exception)
 			throw new InternalError('$manifest: not valid ${isToml ? "TOML" : "JSON"}: $error');
 		var section:Dynamic = Reflect.field(raw, "format");
 		if (section == null)

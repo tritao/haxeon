@@ -591,7 +591,7 @@ class HxiValidator {
 				}
 			case _: return;
 		};
-		var classified = try abi.classify(pointee) catch (error:haxe.Exception) {
+		var classified = try abi.classify(pointee) catch (error:Exception) {
 			fail(Std.string(error), span);
 			VoidValue;
 		};
@@ -880,7 +880,7 @@ class HxiValidator {
 					fail("Callbacks support scalar, aggregate, and pointer arguments with scalar, aggregate, or void results",
 						span);
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			fail(Std.string(error), span);
 		}
 

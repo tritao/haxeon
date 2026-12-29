@@ -113,7 +113,7 @@ class ShadowedLocalRename extends BindingWalker {
 		var mentions:Array<Mention> = [];
 		try
 			collectMentions(file, file.text, 0, names, mentions)
-		catch (_:haxe.Exception)
+		catch (_:Exception)
 			return [for (_ in shadows) refused("the file's tokens cannot be read")];
 		var walker = new ShadowedLocalRename(file, names, mentions);
 		walker.walkProgram(program);

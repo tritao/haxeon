@@ -309,7 +309,7 @@ class IrProgramInitializers {
 						cellCaptures: [],
 						span: classDecl.span
 					}));
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					body.release();
 					throw error;
 				}
@@ -393,7 +393,7 @@ class IrProgramInitializers {
 			});
 			body.release();
 			return generated;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			body.release();
 			throw error;
 		}
@@ -436,7 +436,7 @@ class IrProgramInitializers {
 			if (body != null)
 				body.release();
 			return generated;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			if (body != null)
 				body.release();
 			throw error;

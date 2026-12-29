@@ -732,7 +732,7 @@ class IrAssemblyStageList {
 					watches = watches || stage.prunePoint;
 				}
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			// A pass that throws ends the run, and the watch with it: the next compile on this thread must not inherit it.
 			if (memos != null)
 				memos.borrowedBaseline = null;

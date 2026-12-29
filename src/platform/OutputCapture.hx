@@ -74,7 +74,7 @@ class OutputCapture {
 			text = text.removeSuffix("\r");
 		try
 			target(text)
-		catch (_:haxe.Exception) {}
+		catch (_:Exception) {}
 	}
 
 	static inline function lock():Void {

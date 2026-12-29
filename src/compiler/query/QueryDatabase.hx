@@ -753,7 +753,7 @@ class QueryDatabase {
 			var result = fn();
 			leave();
 			return result;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			leave();
 			throw error;
 		}

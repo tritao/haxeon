@@ -1580,7 +1580,7 @@ class Parser {
 				parseStatements();
 				end = b.stmtSpanAt(stmtStack[stmtStack.length - 1]);
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			stmtStack.truncate(mark);
 			activeBuilder = prevBuilder;
 			throw error;
@@ -1647,7 +1647,7 @@ class Parser {
 		var mark = stmtStack.length;
 		try {
 			parseStatements();
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			stmtStack.truncate(mark);
 			activeBuilder = prevBuilder;
 			throw error;
@@ -3619,7 +3619,7 @@ class Parser {
 			exprStack.truncate(savedExprLen);
 			activeBuilder = prevBuilder;
 			return result;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			stmtStack.truncate(savedStmtLen);
 			exprStack.truncate(savedExprLen);
 			activeBuilder = prevBuilder;
@@ -3640,7 +3640,7 @@ class Parser {
 			var whenTrue:AstExprId;
 			try {
 				whenTrue = parseConditionalOperand();
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				ternaryWhenTrueStarts.pop();
 				throw error;
 			}

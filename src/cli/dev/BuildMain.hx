@@ -23,7 +23,7 @@ class BuildMain {
 	static function currentEnvironment():BuildEnvironment {
 		var current = environment;
 		if (current == null)
-			throw new haxe.Exception("Build environment is not initialized");
+			throw new Exception("Build environment is not initialized");
 		return current;
 	}
 
@@ -149,7 +149,7 @@ class BuildMain {
 		if (!inherit)
 			try {
 				return ProcessRunner.run(command, arguments, root(), new Map(), false);
-			} catch (_:haxe.Exception) {
+			} catch (_:Exception) {
 				return 127;
 			}
 		try {
@@ -159,7 +159,7 @@ class BuildMain {
 				Process(command, arguments, root(), new Map())),
 				result = new Executor(currentEnvironment(), 1).execute(new ExecutionPlan([action]));
 			return result.exitCode;
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return 127;
 		}
 	}

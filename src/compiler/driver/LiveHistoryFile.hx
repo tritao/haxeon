@@ -22,7 +22,7 @@ class LiveHistoryFile {
 		if (FileSystem.stat(state).size < expected.length)
 			return false;
 		var input = File.read(state, true);
-		var read = try input.read(expected.length) catch (error:haxe.Exception) {
+		var read = try input.read(expected.length) catch (error:Exception) {
 			input.close();
 			throw error;
 		}

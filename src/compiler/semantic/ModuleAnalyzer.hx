@@ -772,7 +772,7 @@ class ModuleAnalyzer {
 			var index = order[slot];
 			try
 				parsed[index] = parseText(pending[index], true, null, scratch)
-			catch (_:haxe.Exception) {}
+			catch (_:Exception) {}
 		}, 1);
 		for (index in 0...pending.length) {
 			var result = parsed[index];
@@ -826,7 +826,7 @@ class ModuleAnalyzer {
 			if (worker == null)
 				parseScratch = scratch;
 			parsed;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			if (!keepTokens)
 				Lexer.releaseBorrowed();
 			throw error;

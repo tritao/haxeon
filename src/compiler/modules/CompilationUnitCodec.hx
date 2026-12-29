@@ -20,7 +20,7 @@ import haxe.io.Bytes;
 import std.bytes.SegmentedBytes;
 
 /** Thrown by `CompilationUnitCodec.decode` when an artifact's bytes are malformed, truncated, or fail verification. */
-class CompilationUnitCodecError extends haxe.Exception {}
+class CompilationUnitCodecError extends Exception {}
 
 private typedef SectionSpan = {
 	final offset:Int;
@@ -139,7 +139,7 @@ class CompilationUnitCodec {
 			var header = decodeHeaderSection(input.read(length), {offset: 0, length: length});
 			input.close();
 			return header;
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			input.close();
 			return null;
 		}

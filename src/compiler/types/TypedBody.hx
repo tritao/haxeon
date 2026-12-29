@@ -1241,7 +1241,7 @@ final class TypedBody {
 			activeBorrowedIds = null;
 			activeBorrowedOut = null;
 			return out;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			activeBorrowedIds = null;
 			activeBorrowedOut = null;
 			throw error;

@@ -144,7 +144,7 @@ class CliBuildOptions {
 
 	/** The target `--target` names; a name that is none is a usage error that lists the valid ones. */
 	public static function parseTarget(value:String):Target
-		return try Target.parse(value) catch (error:haxe.Exception) throw new UsageError(error.message);
+		return try Target.parse(value) catch (error:Exception) throw new UsageError(error.message);
 
 	/**
 	 * Default `--jobs` of a project build: how many of its actions run at once. Every action holds one of these slots while it

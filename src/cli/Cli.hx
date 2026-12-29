@@ -141,7 +141,7 @@ class Cli {
 			// Digests a command made outside a build (`doctor`, `lsp`, `dev aot-compiler`) are kept for the next.
 			DigestStore.saveShared();
 			Sys.exit(status);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			Sys.stderr().writeString("haxeon: " + (expectedFailure(error) ? "" : "internal error: ") + Std.string(error)
 				+ "\n");
 			Sys.exit(exitStatus(error));
@@ -152,14 +152,14 @@ class Cli {
 	 * A failure the CLI reports for what the user asked or has (a usage error, a missing file, a failed step), not a bug in it:
 	 * the CLI's own errors and the runtime's I/O errors. Any other exception (a haxe.exceptions one, say) is a bug.
 	 */
-	static function expectedFailure(error:haxe.Exception):Bool
+	static function expectedFailure(error:Exception):Bool
 		return (error is haxe.ValueException) || (error is UsageError)
 			|| (error is InternalError)
 			|| (error is compiler.core.Diagnostic.CompileError)
 			|| (error is compiler.formatter.TokenPreservation.TokenMismatch);
 
 	/** 2 for a usage error, 1 for a failure, 70 (EX_SOFTWARE) for an error the CLI did not expect. */
-	static function exitStatus(error:haxe.Exception):Int
+	static function exitStatus(error:Exception):Int
 		return ((error is UsageError)
 			|| (error is compiler.formatter.TokenPreservation.TokenMismatch))
 			? 2 : (expectedFailure(error) ? 1 : 70);

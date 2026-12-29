@@ -214,7 +214,7 @@ class ModuleSourceLoader {
 							if (state != null)
 								visit(state);
 						}
-				} catch (_:haxe.Exception) {
+				} catch (_:Exception) {
 					// An inaccessible, changing or shadowed file cannot provide a reliable suggestion.
 				}
 			}
@@ -351,7 +351,7 @@ class ModuleSourceLoader {
 				for (entry in order)
 					names.set(entry, true);
 				result = {order: order, names: names};
-			} catch (_:haxe.Exception) {}
+			} catch (_:Exception) {}
 		}
 		listings.set(directory, result);
 		return result;

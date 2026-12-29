@@ -49,7 +49,7 @@ class TomlDocument {
 }
 
 /** A TOML document that is not valid, with where: `line` and `column` count from 1, the column in characters. */
-class TomlDocumentError extends haxe.Exception {
+class TomlDocumentError extends Exception {
 	public final line:Int;
 	public final column:Int;
 
@@ -80,7 +80,7 @@ class TomlDocumentError extends haxe.Exception {
 private class TomlDocumentPrinter {
 	public static function print(value:Dynamic, ?order:Array<String>):String {
 		if (!isTable(value))
-			throw new haxe.Exception("a TOML document is a table");
+			throw new Exception("a TOML document is a table");
 		var printer = new TomlDocumentPrinter(order == null ? [] : order);
 		printer.table(value, [], true);
 		return printer.output.toString();
@@ -137,7 +137,7 @@ private class TomlDocumentPrinter {
 		output.add("[\n");
 		for (item in items) {
 			if (item == null)
-				throw new haxe.Exception("TOML has no null: an array holds one");
+				throw new Exception("TOML has no null: an array holds one");
 			output.add("  ");
 			write(item);
 			output.add(",\n");
@@ -168,7 +168,7 @@ private class TomlDocumentPrinter {
 			var items:Array<Dynamic> = cast value;
 			return Array([
 				for (item in items)
-					item == null ? throw new haxe.Exception("TOML has no null: an array holds one") : typed(item)
+					item == null ? throw new Exception("TOML has no null: an array holds one") : typed(item)
 			]);
 		}
 		if (isTable(value))
@@ -177,7 +177,7 @@ private class TomlDocumentPrinter {
 					if (Reflect.field(value, name) != null)
 					new TomlField(name, typed(Reflect.field(value, name)))
 			]));
-		throw new haxe.Exception('cannot write ${Std.string(value)} as TOML');
+		throw new Exception('cannot write ${Std.string(value)} as TOML');
 	}
 
 	static function key(name:String):String

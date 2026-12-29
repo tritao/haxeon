@@ -21,10 +21,10 @@ class DetachedApi implements Api {
 		return false;
 
 	public function readByte(ptr:Pointer, pos:Int):Int
-		throw new haxe.Exception("The debugger is not attached");
+		throw new Exception("The debugger is not attached");
 
 	public function writeByte(ptr:Pointer, pos:Int, value:Int):Void
-		throw new haxe.Exception("The debugger is not attached");
+		throw new Exception("The debugger is not attached");
 
 	public function flush(ptr:Pointer, size:Int):Bool
 		return false;
@@ -38,7 +38,7 @@ class DetachedApi implements Api {
 		return false;
 
 	public function readRegister(tid:Int, register:Register):Pointer
-		throw new haxe.Exception("The debugger is not attached");
+		throw new Exception("The debugger is not attached");
 
 	public function writeRegister(tid:Int, register:Register, value:Pointer):Bool
 		return false;

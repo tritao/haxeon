@@ -362,7 +362,7 @@ class CompilerDriver {
 					], compiler.meterPasses);
 			progressReport("compiled " + Std.string(request.paths.length) + " source files -> " + request.output);
 			return result;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			var status = compiler.publicationStatus();
 			if (status.hasPendingRevision && status.pendingRevision == result.revision)
 				compiler.rejectPublication(result.revision);
@@ -847,7 +847,7 @@ class CompilerDriver {
 		}
 		try
 			FileSystem.createDirectory(directory)
-		catch (error:haxe.Exception)
+		catch (error:Exception)
 			throw new InternalError('Could not create the output folder $directory: ${error.message}');
 	}
 
@@ -863,7 +863,7 @@ class CompilerDriver {
 			try {
 				move(from, to);
 				return;
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				if (++attempt >= 50)
 					throw error;
 				Sys.sleep(0.01);

@@ -58,7 +58,7 @@ class ColdArena {
 		current = arena;
 		try
 			pack()
-		catch (error:haxe.Exception) {
+		catch (error:Exception) {
 			current = null;
 			throw error;
 		}

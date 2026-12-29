@@ -53,14 +53,14 @@ class IrInterpreter {
 		var name = functionName == null ? program.entryPoint : functionName;
 		var fn = functions.get(name);
 		if (fn == null)
-			throw new haxe.Exception('IR interpreter cannot find function "$name"');
+			throw new Exception('IR interpreter cannot find function "$name"');
 		steps = 0;
 		return execute(fn, arguments == null ? [] : arguments);
 	}
 
 	function execute(fn:IrFunction, arguments:Array<Dynamic>):Dynamic {
 		if (arguments.length != fn.arguments.length)
-			throw new haxe.Exception('IR interpreter call to ${fn.name} expected ${fn.arguments.length} arguments, got ${arguments.length}');
+			throw new Exception('IR interpreter call to ${fn.name} expected ${fn.arguments.length} arguments, got ${arguments.length}');
 		var body = fn.encodedBody(), blocks:Map<Int, Int> = [], values:Map<Int, Dynamic> = [];
 		for (block in 0...body.blockCount())
 			blocks.set(body.blockId(block), block);
@@ -72,10 +72,10 @@ class IrInterpreter {
 			thrown:Dynamic = null;
 		while (true) {
 			if (++steps > maxSteps)
-				throw new haxe.Exception('IR interpreter exceeded the ${maxSteps} step limit in ${fn.name}');
+				throw new Exception('IR interpreter exceeded the ${maxSteps} step limit in ${fn.name}');
 			var block = blocks.get(current);
 			if (block == null)
-				throw new haxe.Exception('IR interpreter reached unknown block $current in ${fn.name}');
+				throw new Exception('IR interpreter reached unknown block $current in ${fn.name}');
 			try {
 				var terminator = body.terminatorRow(block), row = body.firstRow(block);
 				while (row >= 0 && row != terminator) {
@@ -83,7 +83,7 @@ class IrInterpreter {
 					switch body.opcode(row) {
 						case IrOpcode.Phi:
 							if (predecessor == null)
-								throw new haxe.Exception('IR interpreter reached phi $output without a predecessor');
+								throw new Exception('IR interpreter reached phi $output without a predecessor');
 							var found = false;
 							for (input in 0...body.operandCount(row))
 								if (body.auxInt(row, input) == predecessor) {
@@ -92,7 +92,7 @@ class IrInterpreter {
 									break;
 								}
 							if (!found)
-								throw new haxe.Exception('IR interpreter has no phi input from block $predecessor');
+								throw new Exception('IR interpreter has no phi input from block $predecessor');
 						case IrOpcode.BeginTry:
 							activeCatches.push(body.auxInt(row, 0));
 						case IrOpcode.EndTry:
@@ -109,7 +109,7 @@ class IrInterpreter {
 					row = body.nextRow(row);
 				}
 				if (terminator < 0)
-					throw new haxe.Exception('IR interpreter reached unterminated block $current');
+					throw new Exception('IR interpreter reached unterminated block $current');
 				switch body.opcode(terminator) {
 					case IrOpcode.Unreachable:
 						// A trap, not a Haxe exception: nothing in the interpreted program may catch it.
@@ -131,7 +131,7 @@ class IrInterpreter {
 						current = (index >= 0
 							&& index < count) ? body.auxInt(terminator, 2 + index) : body.auxInt(terminator, 0);
 				}
-			} catch (failure:haxe.Exception) {
+			} catch (failure:Exception) {
 				// A trap is no exception of the interpreted program: its own try blocks do not see it.
 				if (activeCatches.length == 0 || (failure is IrInterpreterTrap))
 					throw failure;
@@ -164,9 +164,9 @@ class IrInterpreter {
 			case IrOpcode.ConstFloat: body.float(row);
 			case IrOpcode.ConstString: body.string(row);
 			case IrOpcode.StaticDataAddress:
-				throw new haxe.Exception("IR interpreter cannot execute target static data addresses");
+				throw new Exception("IR interpreter cannot execute target static data addresses");
 			case IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.SpanGet, IrOpcode.MemoryStore:
-				throw new haxe.Exception("IR interpreter cannot execute unmanaged native memory operations");
+				throw new Exception("IR interpreter cannot execute unmanaged native memory operations");
 			case IrOpcode.ConstBool: body.aux(row) != 0;
 			case IrOpcode.ConstNull: switch outType {
 					case EnumTag(_): 0;
@@ -192,12 +192,12 @@ class IrInterpreter {
 						checkArrayCast(actual, element);
 					case Obj(targetSym) if (actual != null
 						&& !objectIsOfType(actual, targetSym.name())): var target = targetSym.name();
-						throw new haxe.Exception('Cannot cast to "$target"');
+						throw new Exception('Cannot cast to "$target"');
 					case TypeRef if (actual != null && !(actual is InterpTypeRef)):
-						throw new haxe.Exception("Cannot cast to a type handle");
+						throw new Exception("Cannot cast to a type handle");
 					case I32 if (inputType(0) == Dyn && actual != null):
 						if (!numericValue(actual))
-							throw new haxe.Exception("Cannot cast to Int");
+							throw new Exception("Cannot cast to Int");
 						actual = Std.int(actual);
 					default:
 				}
@@ -304,12 +304,12 @@ class IrInterpreter {
 			case IrOpcode.IteratorNext:
 				var cursor = interpIterator(input(0));
 				if (cursor.position >= cursor.values.values.length)
-					throw new haxe.Exception("Iterator has no next value");
+					throw new Exception("Iterator has no next value");
 				cursor.values.values[cursor.position++];
 			case IrOpcode.Call:
 				executeCall(body, row, body.symbol(row).name, outType, values);
 			case IrOpcode.CNativeCall:
-				throw new haxe.Exception('IR interpreter cannot execute ordinary C native "${body.symbol(row).name}" without a host binding');
+				throw new Exception('IR interpreter cannot execute ordinary C native "${body.symbol(row).name}" without a host binding');
 			case IrOpcode.StaticClosure:
 				var name = body.symbol(row).name;
 				new InterpClosure(functions.get(name), null, outType, null, functions.exists(name) ? null : name);
@@ -323,14 +323,14 @@ class IrInterpreter {
 					target = functions.get(functionName),
 					args:Array<Dynamic> = [receiver];
 				if (target == null)
-					throw new haxe.Exception('IR interpreter has no method "$functionName"');
+					throw new Exception('IR interpreter has no method "$functionName"');
 				for (index in 1...body.operandCount(row)) {
 					var item = input(index);
 					// The interpreter has no non-null native pointer values; a Dynamic value cannot
 					// satisfy a pointer parameter merely because its host representation is an Int.
 					if (item != null && Type.enumEq(inputType(index), Dyn)
 						&& Type.enumEq(target.arguments[index].type, RawPtr))
-						throw new haxe.Exception("Invalid cast to runtime.RawBytes");
+						throw new Exception("Invalid cast to runtime.RawBytes");
 					args.push(item);
 				}
 				execute(target, args);
@@ -354,12 +354,12 @@ class IrInterpreter {
 					case EnumTag(_):
 						var tag:Int = input(0);
 						if (tag == 0)
-							throw new haxe.Exception("Null access");
+							throw new Exception("Null access");
 						tag - 1;
 					default: cast(input(0), InterpEnum).constructor;
 				};
 			case IrOpcode.EnumField: cast(input(0), InterpEnum).fields[body.auxInt(row, 1)];
-			default: throw new haxe.Exception('IR interpreter does not yet execute ${opcode.name()}');
+			default: throw new Exception('IR interpreter does not yet execute ${opcode.name()}');
 		};
 	}
 
@@ -388,17 +388,17 @@ class IrInterpreter {
 					case EnumTag(_):
 						var tag:Int = input(0);
 						if (tag == 0)
-							throw new haxe.Exception("Null access");
+							throw new Exception("Null access");
 					default:
 						if (input(0) == null)
-							throw new haxe.Exception("Null access");
+							throw new Exception("Null access");
 				}
 				return null;
 			case IrIntrinsic.ScalarWordPack, IrIntrinsic.ScalarWordUnpack
 				if (count == 1 && IrScalarWordBits.valid(intrinsic, inputType(0), outType)):
 				return switch [inputType(0), outType] {
 					case [EnumTag(_), I32] | [I32, EnumTag(_)]: input(0);
-					default: throw new haxe.Exception("IR interpreter cannot execute native scalar word transport");
+					default: throw new Exception("IR interpreter cannot execute native scalar word transport");
 				};
 			case IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack:
 				return input(0);
@@ -407,7 +407,7 @@ class IrInterpreter {
 		if (name == IrArrayFactory.NAME) {
 			var element = switch outType {
 				case Array(element): element;
-				default: throw new haxe.Exception("Invalid array factory result");
+				default: throw new Exception("Invalid array factory result");
 			}, length = Std.int(input(0));
 			return new InterpArray([for (_ in 0...length) defaultValue(element)], length + 8, element);
 		}
@@ -450,7 +450,7 @@ class IrInterpreter {
 			case "cleared": walk.cleared();
 			case "translate": walk.translate(arguments[1]);
 			case "successor": walk.next;
-			default: throw new haxe.Exception('Unsupported walk record operation "$operation"');
+			default: throw new Exception('Unsupported walk record operation "$operation"');
 		};
 	}
 
@@ -529,7 +529,7 @@ class IrInterpreter {
 				new InterpArray([for (_ in 0...Std.int(arguments[0])) null], Std.int(arguments[0]) + 8,
 					cast(arguments[1], InterpTypeRef).type);
 			case "__runtime_fail":
-				throw new haxe.Exception(Std.string(arguments[1]));
+				throw new Exception(Std.string(arguments[1]));
 			case "__array_check_cast":
 				checkArrayCast(arguments[0], cast(arguments[1], InterpTypeRef).type);
 			case "__array_join_bytes":
@@ -543,7 +543,7 @@ class IrInterpreter {
 				interpArray(arguments[0]).values[Std.int(arguments[1])] = arguments[2];
 			case "__string_length":
 				if (arguments[0] == null)
-					throw new haxe.Exception("Null access .length");
+					throw new Exception("Null access .length");
 				utf16Units(Std.string(arguments[0])).length;
 			case "__string_concat": [for (part in arguments) Std.string(part)].join("");
 			case "__string_concat3": Std.string(arguments[0]) + Std.string(arguments[1]) + Std.string(arguments[2]);
@@ -617,7 +617,7 @@ class IrInterpreter {
 			default:
 				var width = IrInstructions.sizedBoxWidth(name);
 				if (width == null)
-					throw new haxe.Exception('IR interpreter cannot execute native "$name"');
+					throw new Exception('IR interpreter cannot execute native "$name"');
 				new InterpSizedBox(width, arguments[0]);
 		};
 	}
@@ -789,7 +789,7 @@ class IrInterpreter {
 
 	function closureView(input:Dynamic, type:IrType):InterpClosure {
 		if (!(input is InterpClosure))
-			throw new haxe.Exception("Cannot cast to a function");
+			throw new Exception("Cannot cast to a function");
 		var source:InterpClosure = cast input;
 		if (IrVerifier.sameType(source.type, type))
 			return source;
@@ -802,7 +802,7 @@ class IrInterpreter {
 			default: -1;
 		};
 		if (sourceArity < 0 || sourceArity != targetArity)
-			throw new haxe.Exception("Cannot cast function with a different arity");
+			throw new Exception("Cannot cast function with a different arity");
 		return new InterpClosure(source.target, source.receiver, type, source, source.nativeName);
 	}
 
@@ -815,17 +815,17 @@ class IrInterpreter {
 				return execute(target, args);
 			var nativeName = closure.nativeName;
 			if (nativeName == null)
-				throw new haxe.Exception("IR interpreter closure has neither a target nor a native");
+				throw new Exception("IR interpreter closure has neither a target nor a native");
 			return executeNative(nativeName, args);
 		}
 		var source = closure.source;
 		var sourceSignature = switch source.type {
 			case Function(arguments, result): {arguments: arguments, result: result};
-			default: throw new haxe.Exception("Invalid function type");
+			default: throw new Exception("Invalid function type");
 		};
 		var targetSignature = switch closure.type {
 			case Function(arguments, result): {arguments: arguments, result: result};
-			default: throw new haxe.Exception("Invalid function type");
+			default: throw new Exception("Invalid function type");
 		};
 		var converted = [
 			for (index in 0...args.length)
@@ -854,7 +854,7 @@ class IrInterpreter {
 				&& numericValue(input)): haxe.io.FPHelper.i32ToFloat(haxe.io.FPHelper.floatToI32(input));
 			case [_, F64] if (input != null && numericValue(input)): (input:Float);
 			case [_, _] if (matchesArrayElement(input, to)): input;
-			default: throw new haxe.Exception('Cannot convert closure value from ${Std.string(from)} to ${Std.string(to)}');
+			default: throw new Exception('Cannot convert closure value from ${Std.string(from)} to ${Std.string(to)}');
 		};
 	}
 
@@ -862,7 +862,7 @@ class IrInterpreter {
 		if (input == null)
 			return null;
 		if (!(input is InterpArray))
-			throw new haxe.Exception("Cannot cast to Array");
+			throw new Exception("Cannot cast to Array");
 		var array:InterpArray = cast input;
 		// Open structures can view dynamic storage or records of a different shape.
 		if (element.match(Dyn | SharedRef)
@@ -873,10 +873,10 @@ class IrInterpreter {
 		var mismatch =
 			'Array element type mismatch: ${IrText.printType(array.elementType)} -> ${IrText.printType(element)}';
 		if (!Type.enumEq(IrTypeTools.runtimeType(array.elementType), Dyn))
-			throw new haxe.Exception(mismatch);
+			throw new Exception(mismatch);
 		for (item in array.values)
 			if (!matchesArrayElement(item, element))
-				throw new haxe.Exception(mismatch);
+				throw new Exception(mismatch);
 		array.elementType = element;
 		return array;
 	}
@@ -918,26 +918,26 @@ class IrInterpreter {
 
 	function classIdOf(object:Dynamic):Int {
 		if (object == null)
-			throw new haxe.Exception("IR interpreter: class id of null");
+			throw new Exception("IR interpreter: class id of null");
 		var id = program.classIds.ids.get((cast object:InterpObject).type);
 		if (id == null)
-			throw new haxe.Exception('IR interpreter: class ${(cast object : InterpObject).type} has no class id');
+			throw new Exception('IR interpreter: class ${(cast object : InterpObject).type} has no class id');
 		return id;
 	}
 
 	function objectField(object:Dynamic, name:String):Dynamic {
 		var value:InterpObject = cast object;
 		if (value == null)
-			throw new haxe.Exception("IR interpreter field access on null");
+			throw new Exception("IR interpreter field access on null");
 		if (value.fields.exists(name))
 			return value.fields.get(name);
-		throw new haxe.Exception('IR interpreter unknown field "$name"');
+		throw new Exception('IR interpreter unknown field "$name"');
 	}
 
 	function setObjectField(object:Dynamic, name:String, input:Dynamic):Void {
 		var value:InterpObject = cast object;
 		if (value == null)
-			throw new haxe.Exception("IR interpreter field write on null");
+			throw new Exception("IR interpreter field write on null");
 		var declaration = objectDeclaration(value.type);
 		while (declaration != null) {
 			var found = false;
@@ -1021,7 +1021,7 @@ class IrInterpreter {
 				var resized = interpArray(arguments[0]),
 					length = Std.int(arguments[1]);
 				if (length < 0)
-					throw new haxe.Exception("IR interpreter: Array.resize length must be non-negative");
+					throw new Exception("IR interpreter: Array.resize length must be non-negative");
 				if (length < resized.values.length)
 					resized.values.splice(length, resized.values.length - length);
 				while (resized.values.length < length)
@@ -1029,7 +1029,7 @@ class IrInterpreter {
 				if (resized.capacity < length)
 					resized.capacity = length;
 				null;
-			default: throw new haxe.Exception('IR interpreter cannot execute array operation "$operation"');
+			default: throw new Exception('IR interpreter cannot execute array operation "$operation"');
 		};
 
 	/** `value` as an array that keeps `element` holds it: an 8- or 16-bit integer wraps to its width and sign. */
@@ -1045,14 +1045,14 @@ class IrInterpreter {
 	function arrayGet(array:Dynamic, index:Int):Dynamic {
 		var value = interpArray(array);
 		if (index < 0 || index >= value.values.length)
-			throw new haxe.Exception('IR interpreter array index $index is out of bounds');
+			throw new Exception('IR interpreter array index $index is out of bounds');
 		return value.values[index];
 	}
 
 	function arraySet(array:Dynamic, index:Int, input:Dynamic, initial:Dynamic):Void {
 		var value = interpArray(array);
 		if (index < 0)
-			throw new haxe.Exception('IR interpreter array index $index is out of bounds');
+			throw new Exception('IR interpreter array index $index is out of bounds');
 		// Haxe array writes grow the array. Iterator comprehensions start with
 		// an empty result because their final length is not known in advance.
 		while (value.values.length <= index)
@@ -1065,21 +1065,21 @@ class IrInterpreter {
 	function interpArray(value:Dynamic):InterpArray {
 		var array:InterpArray = cast value;
 		if (array == null)
-			throw new haxe.Exception("IR interpreter array access on null");
+			throw new Exception("IR interpreter array access on null");
 		return array;
 	}
 
 	function interpIterator(value:Dynamic):InterpIterator {
 		var iterator:InterpIterator = cast value;
 		if (iterator == null)
-			throw new haxe.Exception("IR interpreter iterator access on null");
+			throw new Exception("IR interpreter iterator access on null");
 		return iterator;
 	}
 
 	function interpObject(value:Dynamic):InterpObject {
 		var object:InterpObject = cast value;
 		if (object == null)
-			throw new haxe.Exception("IR interpreter object access on null");
+			throw new Exception("IR interpreter object access on null");
 		return object;
 	}
 
@@ -1092,7 +1092,7 @@ class IrInterpreter {
 			if (declaration.base != null)
 				return methodFunction(declaration.base, name);
 		}
-		throw new haxe.Exception('IR interpreter unknown method "$typeName.$name"');
+		throw new Exception('IR interpreter unknown method "$typeName.$name"');
 	}
 
 	/** `__string_hash`: any hash of the text does, as nothing outside one run sees it; null hashes to 0. */
@@ -1164,7 +1164,7 @@ class IrInterpreter {
 
 	static function value(values:Map<Int, Dynamic>, value:IrValueId):Dynamic {
 		if (!values.exists(value))
-			throw new haxe.Exception('IR interpreter read of undefined value $value');
+			throw new Exception('IR interpreter read of undefined value $value');
 		return values.get(value);
 	}
 }
@@ -1358,7 +1358,7 @@ private class InterpMapWalk {
 	public function drop(index:Int, position:Int):Void {
 		var dropped = drops;
 		if (dropped == null)
-			throw new haxe.Exception("A walk record drop before its move");
+			throw new Exception("A walk record drop before its move");
 		dropped[index] = position;
 	}
 
@@ -1379,7 +1379,7 @@ private class InterpMapWalk {
 }
 
 /** A value thrown by the interpreted program, carried across host frames without wrapping in ValueException. */
-private class InterpThrown extends haxe.Exception {
+private class InterpThrown extends Exception {
 	public final payload:Dynamic;
 
 	public function new(payload:Dynamic) {
@@ -1389,7 +1389,7 @@ private class InterpThrown extends haxe.Exception {
 }
 
 /** The interpreter reached an `Unreachable` terminator: a trap, as on the backends. */
-class IrInterpreterTrap extends haxe.Exception {
+class IrInterpreterTrap extends Exception {
 	public function new(message:String)
 		super(message);
 }

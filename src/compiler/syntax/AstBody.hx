@@ -341,7 +341,7 @@ final class AstSpanSlab {
 				std.compression.Lz4Block.decompressTranspose8To(stored, 0, stored.length, cast at.asBytes(), count);
 				MemoryFence.full();
 				raw = at;
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				unpacking.release();
 				throw error;
 			}
@@ -614,7 +614,7 @@ final class AstBody {
 					std.compression.Lz4Block.decompressTo(stored, 0, stored.length, cast at.asBytes(), size);
 				MemoryFence.full();
 				slab = at;
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				unpacking.release();
 				throw error;
 			}

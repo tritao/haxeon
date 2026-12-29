@@ -71,7 +71,7 @@ class FlatLayouts {
 		var native = nativeLayout(held);
 		if (native != null)
 			return {size: native.size, align: native.alignment};
-		var nativeType:Null<HxiType> = try NativeLayout.fieldType(held) catch (_:haxe.Exception) null;
+		var nativeType:Null<HxiType> = try NativeLayout.fieldType(held) catch (_:Exception) null;
 		if (nativeType == null)
 			return null;
 		var abi = scalars ?? (scalars = HxiAbi.forTarget(session.nativeAbiTarget));

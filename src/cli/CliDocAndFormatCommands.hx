@@ -156,7 +156,7 @@ class CliDocAndFormatCommands {
 			return null;
 		var started = Sys.time() * 1000.0,
 			project:Null<ResolvedProject> = try Cli.discoverProject(manifest, null,
-				false) catch (_:haxe.Exception) null;
+				false) catch (_:Exception) null;
 		if (project == null || project.manifest.entry == null)
 			return null;
 		var target = Target.parse(project.manifest.target);

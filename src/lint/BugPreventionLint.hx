@@ -42,7 +42,7 @@ class BugPreventionLint {
 	/** `orphaned-doc-comment`: flags consecutive `/** ... *\/` doc comments with no code between them. */
 	public static function findOrphanedDocComments(path:String, source:String):Array<BugFinding> {
 		var file = new SourceFile(path, source);
-		var tokens:Null<Array<FormatToken>> = try new FormatScanner(file).scan() catch (_:haxe.Exception) null;
+		var tokens:Null<Array<FormatToken>> = try new FormatScanner(file).scan() catch (_:Exception) null;
 		if (tokens == null)
 			return [];
 		var found:Array<BugFinding> = [];

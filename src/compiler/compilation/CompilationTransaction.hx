@@ -9,7 +9,7 @@ import compiler.core.Diagnostic;
  * Internal retry signal raised when on-demand IR generation reaches a restored deferred function without a stored body. `missing`
  * holds each such function, and the function it is made with when it is no unit of its own: a dispatch entry's method.
  */
-class DemandBodiesNeeded extends haxe.Exception {
+class DemandBodiesNeeded extends Exception {
 	public final missing:Array<{module:String, name:String}>;
 
 	public function new(missing:Array<{module:String, name:String}>) {
@@ -22,7 +22,7 @@ class DemandBodiesNeeded extends haxe.Exception {
  * Internal retry signal raised when a boot function has to be made again from a static field restored without its initializer: the
  * retry types every declaration again (`CompilationContext.typesStaticInitializers`).
  */
-class StaticInitializersNeeded extends haxe.Exception {
+class StaticInitializersNeeded extends Exception {
 	public function new(name:String)
 		super('the boot function "$name" needs static initializers a store restored without');
 }
@@ -101,7 +101,7 @@ class CompilationTransaction {
 					throw new compiler.core.InternalError(needed.message);
 				typesStaticInitializers = true;
 				continue;
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				// What the build wrote to the session's database and no commit took is undone at once, so the compiler's state reads as
 				// it was taken. A compile that keeps no session built in place, and has no state to return to.
 				if (!inPlace)

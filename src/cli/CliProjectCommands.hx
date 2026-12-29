@@ -231,7 +231,7 @@ class CliProjectCommands {
 		}
 		var updated = lines.join("\n"), problem = "the result does not declare it";
 		var declares = try PackageManifest.parse(manifestPath,
-			updated).dependencies.exists(name) catch (error:haxe.Exception) {
+			updated).dependencies.exists(name) catch (error:Exception) {
 				problem = Std.string(error);
 				false;
 			}
@@ -421,7 +421,7 @@ class CliProjectCommands {
 			var result:build.execution.ActionResult.ExecutionResult;
 			try {
 				result = executor.execute(execution);
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				if (server != null)
 					server.stop();
 				throw error;

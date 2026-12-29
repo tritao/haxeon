@@ -428,7 +428,7 @@ class LintCommand {
 		if (startRules != null && !fix && typedRules != null)
 			try
 				early = planTyped()
-			catch (_:haxe.Exception) {}
+			catch (_:Exception) {}
 		if (startRules != null && early != null) {
 			var planned:Array<PlannedRule> = [];
 			for (plan in early) {
@@ -607,7 +607,7 @@ class LintCommand {
 		for (rule in active)
 			if (rule.name == "import-order") {
 				var tokens:Null<Array<compiler.syntax.Token>> = try ImportOrder.tokens(path, edited)
-					catch (_:haxe.Exception) null;
+					catch (_:Exception) null;
 				if (tokens != null)
 					edited = ImportOrder.sort(edited, tokens, context.resolve);
 			}
@@ -811,7 +811,7 @@ class LintCommand {
 				for (entry in (cast compat:Array<Dynamic>))
 					if (entry == "haxe")
 						return true;
-		} catch (_:haxe.Exception) {}
+		} catch (_:Exception) {}
 		return false;
 	}
 
@@ -836,7 +836,7 @@ class LintCommand {
 		var roots:Array<LintRoot> = [], directory = Paths.directory(key), raw:Dynamic = null;
 		try
 			raw = PackageManifest.decodeResolved(key, File.getContent(key))
-		catch (_:haxe.Exception) {}
+		catch (_:Exception) {}
 		if (raw != null) {
 			var sourceRoots:Null<Array<String>> = raw.sourceRoots;
 			var unscoped:Array<String> = (raw.unscopedSourceRoots is Array) ? cast raw.unscopedSourceRoots : [];
@@ -1052,7 +1052,7 @@ class LintCommand {
 		if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
 			try
 				program = new Parser(new Lexer(new SourceFile(path, File.getContent(path))).tokenize()).parseProgram()
-			catch (_:haxe.Exception) {}
+			catch (_:Exception) {}
 		programs.set(path, program);
 		return program;
 	}

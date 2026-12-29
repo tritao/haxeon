@@ -174,7 +174,7 @@ class WatchRun {
 				// Lines are queued under the capture lock and appended in batches (WatchEventLines), all before the result event.
 				var lines = new WatchEventLines(events, build);
 				OutputCapture.begin(lines.add);
-				var updated = try rebuild(change) catch (error:haxe.Exception) {
+				var updated = try rebuild(change) catch (error:Exception) {
 					OutputCapture.end();
 					lines.close();
 					throw error;
@@ -224,7 +224,7 @@ class WatchRun {
 					gcConcurrentMark, color);
 				logOffset = 0;
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			if (watcher != null)
 				watcher.close();
 			if (process != null)
@@ -393,7 +393,7 @@ class WatchRun {
 			try {
 				File.saveContent(path, "");
 				return;
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				if (Sys.time() > deadline)
 					throw error;
 				Sys.sleep(0.1);
@@ -449,7 +449,7 @@ class WatchRun {
 			// it in the buffer.
 			Sys.stdout().flush();
 			return started;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			Sys.setCwd(previous);
 			if (process != null)
 				stop(process);
@@ -468,7 +468,7 @@ class WatchRun {
 			input.seek(offset, sys.io.FileSeek.SeekBegin);
 			Sys.stdout().writeString(input.readString(size - offset));
 			Sys.stdout().flush();
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			input.close();
 			throw error;
 		}
@@ -648,7 +648,7 @@ class WatchRun {
 	static function statOrNull(path:String):Null<sys.FileStat> {
 		try {
 			return FileSystem.stat(path);
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return null;
 		}
 	}
@@ -674,7 +674,7 @@ class WatchRun {
 	static function digestOrNull(path:String):Null<String> {
 		try {
 			return std.crypto.Sha256.digest(File.getBytes(path)).toHex();
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return null;
 		}
 	}
@@ -741,7 +741,7 @@ class WatchRun {
 			if (FileSystem.exists(previous))
 				FileSystem.deleteFile(previous);
 			FileSystem.rename(path, previous);
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			WatchEvents.reset(path);
 		}
 	}
@@ -776,7 +776,7 @@ class WatchRun {
 			if (value.requiresReload == true && described.length == 0)
 				described.push("the build requires a reload");
 			return {revision: (value.revision: Int), reloadReasons: described};
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return null;
 		}
 	}

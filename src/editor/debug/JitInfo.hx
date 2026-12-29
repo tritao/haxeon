@@ -517,7 +517,7 @@ class JitInfo {
 		return fidx < 0 || fidx >= functions.length ? null : functions[fidx];
 
 	function mapping(fidx:Int):JitFunctionMapping
-		return functionAt(fidx) ?? throw new haxe.Exception('Function $fidx has no code');
+		return functionAt(fidx) ?? throw new Exception('Function $fidx has no code');
 
 	public function getFunctionPos(fidx:Int):Pointer {
 		return mapping(fidx).start;

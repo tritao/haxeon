@@ -31,7 +31,7 @@ class EncodedResult {
 }
 
 @:allow(editor.lsp)
-class LspRequestError extends haxe.Exception {
+class LspRequestError extends Exception {
 	public final code:Int;
 
 	public function new(code:Int, message:String) {
@@ -191,7 +191,7 @@ class LspProtocol {
 		var request:Dynamic;
 		try {
 			request = Json.parse(message);
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return [error(null, -32700, "Parse error")];
 		}
 		return handleParsed(request);
@@ -303,7 +303,7 @@ class LspProtocol {
 			return id == null ? [] : [error(id, failure.code, failure.message)];
 		} catch (_:CancellationError) {
 			return id == null ? [] : [error(id, -32800, "Request cancelled")];
-		} catch (failure:haxe.Exception) {
+		} catch (failure:Exception) {
 			return id == null ? [] : [error(id, -32603, Std.string(failure))];
 		}
 	}
@@ -726,7 +726,7 @@ class LspProtocol {
 			throw cancelled
 		catch (error:CompileError) {
 			foregroundAnalysisFailure = error.diagnostic.format();
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			foregroundAnalysisFailure = Std.string(error);
 		}
 		lastForegroundAnalysisMs = (Sys.time() - started) * 1000.0;
@@ -757,7 +757,7 @@ class LspProtocol {
 			var result = query(token);
 			removeRequest(key);
 			return [response(id, result)];
-		} catch (failure:haxe.Exception) {
+		} catch (failure:Exception) {
 			requestMutex.acquire();
 			var superseded = supersededRequests.exists(key);
 			requestMutex.release();

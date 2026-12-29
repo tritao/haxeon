@@ -102,7 +102,7 @@ class ValueEqualityGenerator {
 				try {
 					generated.set(name, compareFunction(session, requested, typer));
 					session.leaveBody(context);
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					session.leaveBody(context);
 					throw error;
 				}
@@ -269,7 +269,7 @@ class ValueEqualityGenerator {
 			var rootCount = b.stmtStack.length - rootMark,
 				rootStart = b.commitStmts(rootMark);
 			compactBody = typer.finishBuilder(rootStart, rootCount);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			typer.abortBuilder();
 			throw error;
 		}

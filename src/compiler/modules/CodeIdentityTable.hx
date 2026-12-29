@@ -265,7 +265,7 @@ class CodeIdentityTable {
 				hashes.push(sum == null ? "unreadable:" + program : FileSystem.stat(program).size + ":"
 					+ StringTools.hex(sum.first, 8) + StringTools.hex(sum.second, 8));
 			}
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			hashes.push("unreadable:" + program);
 		}
 		known = TextDigest.sha256(hashes.join("\n")).utf8Bytes().slice(0, 32);

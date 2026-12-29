@@ -54,7 +54,7 @@ class EnumAbstractValues {
 						decoded = compiler.types.TypedBody.decodeInitializer(valBody);
 					valBody.release();
 					return decoded;
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					typer.abortBuilder();
 					throw error;
 				}
@@ -63,7 +63,7 @@ class EnumAbstractValues {
 			session.constants.enumAbstractConstantsInProgress.remove(key);
 			session.constants.enumAbstractConstants.set(key, expression);
 			return expression;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			session.constants.enumAbstractConstantOwner = previous;
 			session.constants.enumAbstractConstantsInProgress.remove(key);
 			throw error;

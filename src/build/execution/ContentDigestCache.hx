@@ -123,7 +123,7 @@ class ContentDigestCache {
 				entries.set(key, stored);
 				return release(stored.digest);
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			unlock();
 			throw error;
 		}
@@ -134,7 +134,7 @@ class ContentDigestCache {
 			hashes++;
 			entries.set(key, {signature: signature, digest: digest, hashedAt: hashedAt});
 			store.record(key, signature, modified, changed, digest, hashedAt, racyMarginSeconds);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			unlock();
 			throw error;
 		}
@@ -198,7 +198,7 @@ class ContentDigestCache {
 			}
 			if (entry != null)
 				return release(entry.digest);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			unlock();
 			throw error;
 		}
@@ -214,7 +214,7 @@ class ContentDigestCache {
 			try {
 				entries.set(key, {signature: signature, digest: made, hashedAt: hashedAt});
 				store.record(key, signature, modified, changed, made, hashedAt, racyMarginSeconds);
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				unlock();
 				throw error;
 			}
@@ -238,7 +238,7 @@ class ContentDigestCache {
 					inode: stat.ino,
 					device: stat.dev
 				});
-			} catch (_:haxe.Exception) {}
+			} catch (_:Exception) {}
 		return statted;
 	}
 
@@ -303,7 +303,7 @@ class ContentDigestCache {
 					}
 				}
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			if (storeLocked)
 				store.unlockBatch();
 			unlock();
@@ -344,13 +344,13 @@ class ContentDigestCache {
 									var item = order[slot];
 									try
 										missDigests[item] = Sha256.digest(File.getBytes(misses[item].path)).toHex()
-									catch (_:haxe.Exception) {}
+									catch (_:Exception) {}
 								}
-							} catch (_:haxe.Exception) {}
+							} catch (_:Exception) {}
 							finished.release();
 						});
 						spawned++;
-					} catch (_:haxe.Exception) {
+					} catch (_:Exception) {
 						break;
 					}
 				}
@@ -369,7 +369,7 @@ class ContentDigestCache {
 			for (i in 0...misses.length)
 				try
 					missDigests[i] = Sha256.digest(File.getBytes(misses[i].path)).toHex()
-				catch (_:haxe.Exception) {}
+				catch (_:Exception) {}
 		}
 		// Record every hashed miss in original deterministic order under a single lock acquisition.
 		acquire();
@@ -394,7 +394,7 @@ class ContentDigestCache {
 				for (index in miss.indices)
 					resolved[index] = resolvedDigest;
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			if (storeLocked)
 				store.unlockBatch();
 			unlock();

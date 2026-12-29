@@ -51,8 +51,8 @@ class CaptureFile {
 				writeRecord(TYPE_COMPLETE, payload);
 				output.flush();
 			}
-		} catch (error:haxe.Exception) {
-			try output.close() catch (_:haxe.Exception) {}
+		} catch (error:Exception) {
+			try output.close() catch (_:Exception) {}
 			throw error;
 		}
 		output.close();

@@ -140,7 +140,7 @@ class DeclaredTypes implements DeclarationTypes {
 		var recorder = recordsReads();
 		if (recorder == null || !recorder.collect())
 			return resolve();
-		var type = try resolve() catch (error:haxe.Exception) {
+		var type = try resolve() catch (error:Exception) {
 			recorder.collected();
 			throw error;
 		}

@@ -90,7 +90,7 @@ class ColdColors {
 			}
 			encoded(document, augments, projects.expectedDefines(document.path) ?? LspSyntax.definesOf(null), start,
 				end);
-		} catch (_:haxe.Exception) null;
+		} catch (_:Exception) null;
 		if (data == null)
 			return null;
 		mutex.acquire();

@@ -82,7 +82,7 @@ class GeneratorBuild {
 				changedManifest = publish(files.manifestPath, manifestOf(files));
 			release();
 			return changedModule || changedManifest;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			release();
 			throw error;
 		}
@@ -107,5 +107,5 @@ class GeneratorBuild {
 
 	/** Whether the file at `path` has the content `text`; not when it cannot be read, as while Windows replaces it. */
 	static function holds(path:String, text:String):Bool
-		return try FileSystem.exists(path) && File.getContent(path) == text catch (_:haxe.Exception) false;
+		return try FileSystem.exists(path) && File.getContent(path) == text catch (_:Exception) false;
 }

@@ -415,7 +415,7 @@ class ProfilerSession {
 				if (Timer.stamp() > deadline)
 					throw new InternalError("The runtime did not push symbol metadata");
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			lastError = Std.string(error);
 			state = Failed;
 			// The runtime's session is stopped, and the capture file closed incomplete; the capture stays requested, so the
@@ -423,11 +423,11 @@ class ProfilerSession {
 			try {
 				if (started)
 					client.stop();
-			} catch (_:haxe.Exception) {}
+			} catch (_:Exception) {}
 			try {
 				if (capture != null)
 					capture.close(false);
-			} catch (_:haxe.Exception) {}
+			} catch (_:Exception) {}
 			capture = null;
 			throw error;
 		}
@@ -440,7 +440,7 @@ class ProfilerSession {
 		try {
 			updateStatus(client.stop());
 			drainQueued();
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			lastError = Std.string(error);
 			state = Failed;
 			throw error;
@@ -468,7 +468,7 @@ class ProfilerSession {
 				throw new InternalError("The runtime ended the profiling session");
 			lastError = null;
 			return records;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			lastError = Std.string(error);
 			state = Failed;
 			throw error;
@@ -504,7 +504,7 @@ class ProfilerSession {
 			return;
 		try
 			pause()
-		catch (_:haxe.Exception) {}
+		catch (_:Exception) {}
 		stopCapture();
 		client.close();
 		state = Closed;
@@ -530,8 +530,8 @@ class ProfilerSession {
 			if (threadsFrame != null)
 				activeCapture.frame(threadsFrame);
 			capture = activeCapture;
-		} catch (error:haxe.Exception) {
-			try activeCapture.close(false) catch (_:haxe.Exception) {}
+		} catch (error:Exception) {
+			try activeCapture.close(false) catch (_:Exception) {}
 			capture = null;
 			capturePath = null;
 			throw error;
@@ -618,7 +618,7 @@ class ProfilerSession {
 			var data = DiagnosticsFrames.data(frame.payload);
 			records = DiagnosticsFrames.records(clock, data.threadId, data.records);
 			generatedBytes = Int64.add(generatedBytes, Int64.ofInt(data.rawLength));
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			malformedSegments++;
 			return 0;
 		}

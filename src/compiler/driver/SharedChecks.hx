@@ -127,7 +127,7 @@ private class SharedGroup {
 		}
 		var active = compiler,
 			result = (active == null
-				|| typed.indexOf(member) < 0) ? null : try describe(member, active) catch (error:haxe.Exception) {
+				|| typed.indexOf(member) < 0) ? null : try describe(member, active) catch (error:Exception) {
 					note('${member.request.apiJsonOutput}: ${error.message}');
 					null;
 				};
@@ -177,7 +177,7 @@ private class SharedGroup {
 				if (sound.length == typed.length)
 					break;
 				typed = sound;
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				note("descriptions do not type together: " + error.message);
 				release();
 				break;
@@ -429,7 +429,7 @@ class SharedChecks {
 		var texts = new SharedTexts(), reported = new SharedWarnings(), byProfile:Map<String, Array<SharedGroup>> = [];
 		for (request in requests) {
 			var member = request == null || !shareable(request) ? null : try read(request,
-				texts) catch (_:haxe.Exception) null,
+				texts) catch (_:Exception) null,
 				taken:Null<SharedGroup> = null;
 			if (member != null) {
 				var key = profile(member.request), known = byProfile.get(key);

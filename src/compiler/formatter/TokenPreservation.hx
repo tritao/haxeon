@@ -10,7 +10,7 @@ private typedef PreservedToken = {
 	final text:String;
 }
 
-private class TokenizationFailure extends haxe.Exception {
+private class TokenizationFailure extends Exception {
 	public final prefix:Array<PreservedToken>;
 	public final diagnostic:String;
 
@@ -108,7 +108,7 @@ class TokenPreservation {
 }
 
 /** Kept distinct from an ordinary --check formatting difference. */
-class TokenMismatch extends haxe.Exception {
+class TokenMismatch extends Exception {
 	public function new(message:String)
 		super(message);
 }

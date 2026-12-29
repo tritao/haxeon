@@ -223,7 +223,7 @@ class AnalysisTransaction {
 				storedModulesRestored: candidate.storedModules.restoredReport(),
 				impliedModules: context.runtimeModules.concat([SharedHelperModule.NAME])
 			};
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			// What the analysis wrote to the session's database and no commit took is undone at once, so the compiler's state reads
 			// as it was taken.
 			if (error is KeptFailure)
@@ -681,7 +681,7 @@ class AnalysisTransaction {
 				// What the editor indexes of the bodies that failed (`TypingSession.typePartialBodies`).
 				if (recoveredErrors.length > 0)
 					partial = typingSession.typePartialBodies();
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				cleanupTypingBindings(semantic, typingSession, prevDeclTypes);
 				if (PeakProbe.on())
 					PeakProbe.mark("fast-type-done", "typed=" + typedCount);

@@ -105,7 +105,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 					mismatch = matchFunctionList(reader, table, inputs.initializers, "initializer");
 				mismatch;
 			});
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			reader.seek(savedPos);
 			throw error;
 		};
@@ -265,7 +265,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 					profile: null
 				}:RecordedSnapshot);
 			});
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			input.seek(savedPos);
 			throw error;
 		};

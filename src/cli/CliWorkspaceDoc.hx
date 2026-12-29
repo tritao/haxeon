@@ -128,7 +128,7 @@ class CliWorkspaceDoc {
 			"batch-" + StringTools.hex(Std.random(0x3fffffff), 8)
 		]);
 		Files.createDirectory(work).unwrap();
-		var status = try answer(options, packages, work, minimal) catch (error:haxe.Exception) {
+		var status = try answer(options, packages, work, minimal) catch (error:Exception) {
 			FileTree.removeAll(work).unwrap();
 			throw error;
 		};

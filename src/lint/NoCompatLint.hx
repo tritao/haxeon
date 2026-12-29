@@ -63,13 +63,13 @@ class NoCompatLint {
 		var content:String;
 		try {
 			content = File.getContent(manifest);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			findings.push({path: manifest, line: 1, message: 'unreadable manifest: $error'});
 			return;
 		}
 		var doc:Dynamic = try {
 			StringTools.endsWith(manifest, ".toml") ? TomlDocument.parse(content) : Json.parse(content);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			findings.push({path: manifest, line: 1, message: 'unreadable manifest: $error'});
 			return;
 		}

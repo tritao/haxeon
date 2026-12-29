@@ -977,7 +977,7 @@ class BodyMemberTyper {
 			var rootMark = b.markStmts();
 			b.pushStmt(b.emitExpressionStmtId(initId, b.exprSpanAt(initId)));
 			initializer = typer.finishBuilder(b.commitStmts(rootMark), 1);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			typer.abortBuilder();
 			typer.leaveBody(body);
 			throw error;
@@ -994,7 +994,7 @@ class BodyMemberTyper {
 				var valBody = typer.finishBuilder(vb.commitStmts(valMark), 1);
 				value = TypedBody.decodeInitializer(valBody);
 				valBody.release();
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				typer.abortBuilder();
 				typer.leaveBody(body);
 				throw error;

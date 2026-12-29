@@ -129,7 +129,7 @@ class LiveHost {
 									// Closures the app stored still reach a function the edit drops; the message names it and what holds them.
 									held = error.match(ClosuresHeld(_));
 							}
-						} catch (error:haxe.Exception) {
+						} catch (error:Exception) {
 							failure = Std.string(error);
 						}
 						ProfileSpan.end("live.patch");
@@ -213,10 +213,10 @@ class LiveHost {
 			var status = module.callInt(entryPoint(module, entry + "." + LiveEntryPoints.CLOSE));
 			if (status != 0)
 				Sys.exit(status);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			try
 				module.callInt(entryPoint(module, entry + "." + LiveEntryPoints.CLOSE))
-			catch (_:haxe.Exception) {}
+			catch (_:Exception) {}
 			module.dispose();
 			throw error;
 		}
@@ -228,7 +228,7 @@ class LiveHost {
 			arguments:String):Null<LoadedModule> {
 		ProfileSpan.begin("live.reload");
 		var replacement = try reloadModule(current, previous, next, bytes, entry,
-			arguments) catch (error:haxe.Exception) {
+			arguments) catch (error:Exception) {
 				ProfileSpan.end("live.reload");
 				throw error;
 			}
@@ -240,7 +240,7 @@ class LiveHost {
 			entry:String,
 			arguments:String):Null<LoadedModule> {
 		var state = try current.callString(entryPoint(current, entry + "." + LiveEntryPoints.SAVE_STATE))
-			catch (error:haxe.Exception) {
+			catch (error:Exception) {
 				reportStyled(YELLOW,
 					'could not save live state; keeping revision ${previous.revision}: ${Std.string(error)}');
 				return null;
@@ -253,7 +253,7 @@ class LiveHost {
 		var replacement:LoadedModule;
 		try {
 			replacement = LoadedModule.load(bytes.module, bytes.identity).unwrap();
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			reportStyled(YELLOW,
 				'could not load replacement; keeping revision ${previous.revision}: ${Std.string(error)}');
 			return null;
@@ -267,17 +267,17 @@ class LiveHost {
 				state);
 			try
 				current.dispose()
-			catch (error:haxe.Exception)
+			catch (error:Exception)
 				reportStyled(YELLOW, 'previous module retirement is pending: ${Std.string(error)}');
 			reportStyled(YELLOW, 'reloaded live module to revision ${next.revision}');
 			return replacement;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			try
 				replacement.callInt(entryPoint(replacement, entry + "." + LiveEntryPoints.CLOSE))
-			catch (_:haxe.Exception) {}
+			catch (_:Exception) {}
 			try
 				replacement.dispose()
-			catch (_:haxe.Exception) {}
+			catch (_:Exception) {}
 			if (oldClosed) {
 				current.callStringArg(entryPoint(current, entry + "." + LiveEntryPoints.START), arguments);
 				current.callStringArg(entryPoint(current, entry + "." + LiveEntryPoints.RESTORE_STATE),
@@ -380,7 +380,7 @@ class LiveHost {
 	static function readMarker(path:String):Null<String> {
 		try
 			return File.getContent(path + ".live.full")
-		catch (_:haxe.Exception)
+		catch (_:Exception)
 			return null;
 	}
 
@@ -391,7 +391,7 @@ class LiveHost {
 	static function readStamp(path:String):Null<String> {
 		try
 			return File.getContent(path + ".live.stamp")
-		catch (_:haxe.Exception)
+		catch (_:Exception)
 			return null;
 	}
 
@@ -421,13 +421,13 @@ class LiveHost {
 		try
 			return readDescription(path,
 				FileSystem.exists(path + ".live.patch.json") ? ".live.patch.json" : ".live.json")
-		catch (_:haxe.Exception)
+		catch (_:Exception)
 			return null;
 	}
 
 	/** The full description of the summary's publication, or null when another build has replaced it since. */
 	static function completeDescription(path:String, summary:LiveDescription):Null<LiveDescription> {
-		var full = try readDescription(path) catch (_:haxe.Exception) {
+		var full = try readDescription(path) catch (_:Exception) {
 			return null;
 		}
 		return publicationKey(full) == publicationKey(summary) ? full : null;

@@ -62,7 +62,7 @@ class AbstractUnits {
 					canonicalUnit = unit.name;
 			}
 			session.constants.abstractUnitsInProgress.remove(decl.name);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			session.constants.abstractUnitsInProgress.remove(decl.name);
 			throw error;
 		}
@@ -184,7 +184,7 @@ class AbstractUnits {
 										DiagnosticCode.ASSIGNMENT_OR_BINDING);
 									evaluated = InlineConstantEvaluator.evaluateId(b, typedId);
 									typer.abortBuilder();
-								} catch (error:haxe.Exception) {
+								} catch (error:Exception) {
 									typer.abortBuilder();
 									throw error;
 								}
@@ -221,7 +221,7 @@ class AbstractUnits {
 					'unit "$owner.$unitName" factor', DiagnosticCode.ASSIGNMENT_OR_BINDING);
 				evaluated = InlineConstantEvaluator.evaluateId(b, typedId);
 				typer.abortBuilder();
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				typer.abortBuilder();
 				throw error;
 			}

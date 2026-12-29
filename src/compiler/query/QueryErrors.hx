@@ -1,7 +1,7 @@
 package compiler.query;
 
 /** A query read itself, directly or through others: `path` is the queries on the cycle, the first read again last. */
-class QueryCycle extends haxe.Exception {
+class QueryCycle extends Exception {
 	public final path:Array<String>;
 
 	public function new(path:Array<String>) {
@@ -11,7 +11,7 @@ class QueryCycle extends haxe.Exception {
 }
 
 /** Check mode found a reused query whose value differs from computing it again: it read something it did not record. */
-class QueryReuseMismatch extends haxe.Exception {
+class QueryReuseMismatch extends Exception {
 	public final query:String;
 
 	public function new(query:String) {

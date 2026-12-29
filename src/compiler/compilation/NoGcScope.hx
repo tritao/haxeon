@@ -52,7 +52,7 @@ enum NoGcScopeVerdict {
 }
 
 /** What keeps the islands from being judged alone. */
-private class NoGcOutside extends haxe.Exception {}
+private class NoGcOutside extends Exception {}
 
 /**
  * The `@:noGc` functions of an analysed program as a program of their own: they, what they call and the types those name, lowered

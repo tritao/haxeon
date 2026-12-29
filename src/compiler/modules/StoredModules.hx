@@ -481,12 +481,12 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 						try {
 							absolute.set(compiler.core.Paths.key(sys.FileSystem.absolutePath(sourcePath)),
 								module.source);
-						} catch (_:haxe.Exception) {}
+						} catch (_:Exception) {}
 				}
 				byAbsolutePath = absolute;
 			}
 			return try absolute.get(compiler.core.Paths.key(sys.FileSystem.absolutePath(path)))
-				catch (_:haxe.Exception) null;
+				catch (_:Exception) null;
 		}
 		if (declared != null) {
 			restoredDeclarationsInBuild = true;

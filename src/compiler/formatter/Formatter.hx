@@ -54,7 +54,7 @@ final class Formatter {
 				result = joinRendered(rendered, newline, StringTools.endsWith(source, "\n"));
 		} catch (_:CompileError) {
 			return null;
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return null;
 		}
 		TokenPreservation.verify(file.path, source, result);

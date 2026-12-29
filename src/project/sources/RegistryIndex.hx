@@ -152,7 +152,7 @@ class RegistryIndex {
 		if (FileSystem.exists(path)) {
 			try {
 				raw = Json.parse(File.getContent(path));
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				throw new InternalError('Could not parse registry index $path: ${Std.string(error)}');
 			}
 		} else {

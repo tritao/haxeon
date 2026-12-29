@@ -202,7 +202,7 @@ class QueryStoreFormat {
 			return null;
 		return {first: output.getInt32(0), second: output.getInt32(4)};
 		#else
-		var bytes = try sys.io.File.getBytes(path) catch (_:haxe.Exception) null;
+		var bytes = try sys.io.File.getBytes(path) catch (_:Exception) null;
 		return bytes == null ? null : SegmentChecksum.of(bytes, 0);
 		#end
 	}

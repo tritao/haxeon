@@ -174,7 +174,7 @@ class StatementTyper {
 		bodyTyper.pushBuilder();
 		try {
 			bodyTyper.typeColumnarBlock(body, start, count, checkScope, expectedReturn);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			bodyTyper.abortBuilder();
 			context.expectedReturnType = savedExpectedReturn;
 			context.inferredResult = savedInferredResult;

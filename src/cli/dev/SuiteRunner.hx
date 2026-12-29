@@ -184,7 +184,7 @@ class SuiteRunner {
 					mutex.acquire();
 					resolved.set(pin.variable, path);
 					mutex.release();
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					mutex.acquire();
 					errors.push('${pin.main}: $error');
 					mutex.release();
@@ -218,7 +218,7 @@ class SuiteRunner {
 			try {
 				for (suite in members)
 					lane.results.push(runOne(suite, false));
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				summaryMutex.acquire();
 				failed = true;
 				summaryMutex.release();
@@ -248,7 +248,7 @@ class SuiteRunner {
 							break;
 						results[index] = runOne(members[index], false);
 					}
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					summaryMutex.acquire();
 					failed = true;
 					summaryMutex.release();
@@ -342,7 +342,7 @@ class SuiteRunner {
 			return 127;
 		}
 		launchMutex.acquire();
-		var process = try new Process(bashExecutable, ["-c", 'exec 2>&1\n$command']) catch (error:haxe.Exception) {
+		var process = try new Process(bashExecutable, ["-c", 'exec 2>&1\n$command']) catch (error:Exception) {
 			launchMutex.release();
 			File.saveContent(log, 'Could not start bash: $error\n');
 			return 127;
@@ -350,7 +350,7 @@ class SuiteRunner {
 		launchMutex.release();
 		process.stdin.close();
 		var output:Null<sys.io.FileOutput> = null, buffer = Bytes.alloc(16384);
-		var failure:Null<haxe.Exception> = null;
+		var failure:Null<Exception> = null;
 		try {
 			output = File.write(log);
 			while (true) {
@@ -363,14 +363,14 @@ class SuiteRunner {
 					try {
 						Sys.stdout().writeBytes(buffer, 0, count);
 						Sys.stdout().flush();
-					} catch (error:haxe.Exception) {
+					} catch (error:Exception) {
 						consoleMutex.release();
 						throw error;
 					}
 					consoleMutex.release();
 				}
 			}
-		} catch (_:haxe.io.Eof) {} catch (error:haxe.Exception) {
+		} catch (_:haxe.io.Eof) {} catch (error:Exception) {
 			failure = error;
 		}
 		if (output != null)
@@ -479,17 +479,17 @@ class SuiteRunner {
 		if (!FileSystem.exists("/proc/loadavg"))
 			return "n/a";
 		var input = File.read("/proc/loadavg");
-		var text = try input.readAll().toString() catch (_:haxe.Exception) "";
+		var text = try input.readAll().toString() catch (_:Exception) "";
 		input.close();
 		var value = text.split(" ")[0];
 		return value == "" ? "n/a" : value;
 	}
 
 	static function cores():String
-		return try StringTools.trim(capture("getconf", ["_NPROCESSORS_ONLN"])) catch (_:haxe.Exception) "n/a";
+		return try StringTools.trim(capture("getconf", ["_NPROCESSORS_ONLN"])) catch (_:Exception) "n/a";
 
 	static function git(home:String, arguments:Array<String>):String
-		return try StringTools.rtrim(capture("git", ["-C", home].concat(arguments))) catch (_:haxe.Exception) "";
+		return try StringTools.rtrim(capture("git", ["-C", home].concat(arguments))) catch (_:Exception) "";
 
 	static function capture(command:String, arguments:Array<String>):String {
 		var process = new Process(command, arguments);

@@ -6,7 +6,7 @@ import sys.io.Process;
 class ProcessStatus {
 	/** Waits for `process` to end and returns its exit code: a blocking `exitCode()`, which always has one. */
 	public static function wait(process:Process):Int
-		return process.exitCode() ?? throw new haxe.Exception("A process waited for has no exit code");
+		return process.exitCode() ?? throw new Exception("A process waited for has no exit code");
 
 	/**
 	 * Runs `program` with `arguments` in this process's directory and standard streams, waits for it and returns its exit

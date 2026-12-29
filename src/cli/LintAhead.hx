@@ -21,7 +21,7 @@ private typedef StartedLint = {
 	final lines:Array<PrintedLine>;
 	final done:Lock;
 	var status:Null<Int>;
-	var failure:Null<haxe.Exception>;
+	var failure:Null<Exception>;
 }
 
 /**
@@ -56,7 +56,7 @@ class LintAhead {
 				try
 					entry.status = serve(home, directory, entry.request,
 						(text, error) -> entry.lines.push({text: text, error: error}))
-				catch (failure:haxe.Exception)
+				catch (failure:Exception)
 					entry.failure = failure;
 				entry.done.release();
 			}

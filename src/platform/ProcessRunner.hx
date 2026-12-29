@@ -28,7 +28,7 @@ class ProcessRunner {
 		var value:Null<String> = null;
 		try {
 			value = copyOf(Sys.getEnv(name));
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			launchMutex.release();
 			throw error;
 		}
@@ -50,7 +50,7 @@ class ProcessRunner {
 				if (value != null && Sys.getEnv(key) != value)
 					Sys.putEnv(key, value);
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			launchMutex.release();
 			throw error;
 		}
@@ -95,7 +95,7 @@ class ProcessRunner {
 					Sys.putEnv(key, value);
 				}
 			launched = new Process(command, arguments);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			restore(previousDirectory, oldEnvironment);
 			launchMutex.release();
 			throw new InternalError('Could not start $command: ${Std.string(error)}');
@@ -159,7 +159,7 @@ class ProcessRunner {
 					Sys.setCwd(cwd);
 			}
 			process = new Process(command, arguments);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			restoreDirectory(previousDirectory);
 			launchMutex.release();
 			return {
@@ -231,7 +231,7 @@ class ProcessRunner {
 					timedOut = true;
 					try
 						child.kill()
-					catch (_:haxe.Exception) {}
+					catch (_:Exception) {}
 					break;
 				}
 				waited++;
@@ -247,19 +247,19 @@ class ProcessRunner {
 					waited++;
 				}
 			} else {
-				status = try child.exitCode(false) catch (_:haxe.Exception) null;
+				status = try child.exitCode(false) catch (_:Exception) null;
 				while (status == null) {
 					var remaining = deadline - Sys.time();
 					if (remaining <= 0) {
 						timedOut = true;
 						try
 							child.kill()
-						catch (_:haxe.Exception) {}
+						catch (_:Exception) {}
 						reapChild(child, 0.15);
 						break;
 					}
 					Sys.sleep(remaining < 0.01 ? remaining : 0.01);
-					status = try child.exitCode(false) catch (_:haxe.Exception) null;
+					status = try child.exitCode(false) catch (_:Exception) null;
 				}
 			}
 			var shouldCloseNow = false;
@@ -290,7 +290,7 @@ class ProcessRunner {
 			status = child.exitCode();
 			try
 				child.close()
-			catch (_:haxe.Exception) {}
+			catch (_:Exception) {}
 		}
 		return {
 			status: timedOut ? 124 : (status == null ? 1 : status),
@@ -315,11 +315,11 @@ class ProcessRunner {
 	}
 
 	static function readStream(input:haxe.io.Input):Bytes {
-		return try input.readAll() catch (_:haxe.Exception) emptyBytes;
+		return try input.readAll() catch (_:Exception) emptyBytes;
 	}
 
 	static function reapChild(child:Process, maxWaitSeconds:Float):Null<Int> {
-		var code:Null<Int> = try child.exitCode(false) catch (_:haxe.Exception) null;
+		var code:Null<Int> = try child.exitCode(false) catch (_:Exception) null;
 		if (code != null || maxWaitSeconds <= 0)
 			return code;
 		var deadline = Sys.time() + maxWaitSeconds;
@@ -328,7 +328,7 @@ class ProcessRunner {
 			if (remaining <= 0)
 				break;
 			Sys.sleep(remaining < 0.01 ? remaining : 0.01);
-			code = try child.exitCode(false) catch (_:haxe.Exception) null;
+			code = try child.exitCode(false) catch (_:Exception) null;
 		}
 		return code;
 	}
@@ -337,23 +337,23 @@ class ProcessRunner {
 		if (tryReap)
 			try
 				child.exitCode(false)
-			catch (_:haxe.Exception) {}
+			catch (_:Exception) {}
 		try
 			child.close()
-		catch (_:haxe.Exception) {}
+		catch (_:Exception) {}
 	}
 
 	static function restoreDirectory(previousDirectory:Null<String>):Void {
 		if (previousDirectory == null || previousDirectory == "")
 			return;
 		try {
-			var currentPath:Null<String> = try FileSystem.fullPath(Sys.getCwd()) catch (_:haxe.Exception) null;
-			var previousPath:Null<String> = try FileSystem.fullPath(previousDirectory) catch (_:haxe.Exception) null;
+			var currentPath:Null<String> = try FileSystem.fullPath(Sys.getCwd()) catch (_:Exception) null;
+			var previousPath:Null<String> = try FileSystem.fullPath(previousDirectory) catch (_:Exception) null;
 			if (currentPath == null || previousPath == null)
 				Sys.setCwd(previousDirectory);
 			else if (Paths.normalize(currentPath) != Paths.normalize(previousPath))
 				Sys.setCwd(previousDirectory);
-		} catch (_:haxe.Exception) {}
+		} catch (_:Exception) {}
 	}
 
 	static function restore(previousDirectory:Null<String>, oldEnvironment:Map<String, Null<String>>):Void {
@@ -361,7 +361,7 @@ class ProcessRunner {
 			var previous = oldEnvironment.get(key);
 			try
 				Sys.putEnv(key, cast previous)
-			catch (_:haxe.Exception) {}
+			catch (_:Exception) {}
 		}
 		restoreDirectory(previousDirectory);
 	}
@@ -394,7 +394,7 @@ class ProcessRunner {
 			}
 			if (output != null)
 				output.flush();
-		} catch (_:haxe.Exception) {}
+		} catch (_:Exception) {}
 	}
 
 }

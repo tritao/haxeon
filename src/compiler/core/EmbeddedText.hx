@@ -33,7 +33,7 @@ class EmbeddedText {
 			Paths.directory((from ?? span.file).physicalPath),
 			relative
 		])))
-			catch (_:haxe.Exception) throw error('Could not resolve embedded text "$relative"', span);
+			catch (_:Exception) throw error('Could not resolve embedded text "$relative"', span);
 		var map = values;
 		if (map == null) {
 			map = new Map();
@@ -43,7 +43,7 @@ class EmbeddedText {
 		if (cached != null)
 			return cached.text;
 
-		var bytes = try FileVersion.unchangedRead(path, File.getBytes, 4) catch (_:haxe.Exception) null;
+		var bytes = try FileVersion.unchangedRead(path, File.getBytes, 4) catch (_:Exception) null;
 		if (bytes == null)
 			throw error('Could not read embedded text "$relative"', span);
 		if (!validUtf8(bytes))
@@ -61,7 +61,7 @@ class EmbeddedText {
 
 	/** The digest of the file at `path` as it is now, or an empty string when it cannot be read. */
 	public static function currentDigest(path:String):String
-		return try Sha256.make(File.getBytes(path)).toHex() catch (_:haxe.Exception) "";
+		return try Sha256.make(File.getBytes(path)).toHex() catch (_:Exception) "";
 
 	static function error(message:String, span:SourceSpan):CompileError
 		return new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, span));

@@ -27,10 +27,10 @@ class AtomicFile {
 		while (true) {
 			try {
 				if (Sys.systemName() == "Windows" && FileSystem.exists(destination))
-					try FileSystem.deleteFile(destination) catch (_:haxe.Exception) {}
+					try FileSystem.deleteFile(destination) catch (_:Exception) {}
 				FileSystem.rename(source, destination);
 				return;
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				if (Sys.time() >= deadline)
 					throw error;
 			}
@@ -57,6 +57,6 @@ class AtomicFile {
 		switch result {
 			case Ok():
 			case Err(error):
-				throw new haxe.Exception('cannot write "$path": ${error.describe()}');
+				throw new Exception('cannot write "$path": ${error.describe()}');
 		}
 }

@@ -196,7 +196,7 @@ class BodyResolution {
 				scratch == null ? [] : scratch.tryDepths);
 			try {
 				resolver.recordBody(arguments, body, outer);
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				if (scratch != null)
 					scratch.reset();
 				throw error;

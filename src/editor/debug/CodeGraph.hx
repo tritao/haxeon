@@ -74,7 +74,7 @@ class CodeGraph {
 		this.fun = f;
 		nargs = switch (fun.t) {
 			case HFun(f): f.args.length;
-			default: throw new haxe.Exception("assert");
+			default: throw new Exception("assert");
 		};
 		// build graph
 		for (i in 0...f.ops.length)
@@ -283,7 +283,7 @@ class CodeGraph {
 							en = e;
 							e.constructs[0].params[k];
 						default:
-							throw new haxe.Exception("assert");
+							throw new Exception("assert");
 					};
 					return {rid: i, vid: i, index: k, container: en, t: t};
 				}
@@ -383,7 +383,7 @@ class CodeGraph {
 					continue;
 				case CRet:
 					if (b.trap.length != 0)
-						throw new haxe.Exception("assert");
+						throw new Exception("assert");
 					b.end = i;
 				case CJAlways(d):
 					b.end = i;
@@ -405,14 +405,14 @@ class CodeGraph {
 					b.end = i;
 					if (b.trap.length > 0) {
 						var tl = b.trap.copy();
-						var p = tl.pop() ?? throw new haxe.Exception("assert");
+						var p = tl.pop() ?? throw new Exception("assert");
 						b.next = [goto(p - 1 - i, tl)];
 					}
 				case CCatch:
 					if (b.trap.length == 0)
-						throw new haxe.Exception("assert");
+						throw new Exception("assert");
 					var tl = b.trap.copy();
-					var p = tl.pop() ?? throw new haxe.Exception("assert");
+					var p = tl.pop() ?? throw new Exception("assert");
 					b.end = i;
 					b.next = [goto(0, tl), goto(p - 1 - i, tl)];
 				case CLabel:

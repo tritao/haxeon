@@ -104,7 +104,7 @@ class DebugAdapter {
 	}
 
 	function get_dbg():Debugger
-		return attached ?? throw new haxe.Exception(NOT_DEBUGGING);
+		return attached ?? throw new Exception(NOT_DEBUGGING);
 
 	/** Serves the client until it disconnects or closes its end. **/
 	public function serve() {
@@ -113,7 +113,7 @@ class DebugAdapter {
 	}
 
 	function handle(request:DapRequest) {
-		try dispatch(request) catch (error:haxe.Exception) client.fail(request, error.message);
+		try dispatch(request) catch (error:Exception) client.fail(request, error.message);
 	}
 
 	function dispatch(request:DapRequest) {
@@ -234,7 +234,7 @@ class DebugAdapter {
 	}
 
 	function sourceContentHash(path:String):Null<Int>
-		return try Module.hashSource(sys.io.File.getBytes(path)) catch (_:haxe.Exception) null;
+		return try Module.hashSource(sys.io.File.getBytes(path)) catch (_:Exception) null;
 
 	inline function sourceSnapshotMatches(path:String, expectedHash:Int):Bool {
 		if (expectedHash == 0) return true;
@@ -255,7 +255,7 @@ class DebugAdapter {
 		var port = debugging ? availablePort() : 0;
 		var scratch = switch (std.fs.TempDir.create("debug-launch-")) {
 			case Ok(directory): directory;
-			case Err(error): throw new haxe.Exception("Could not create a temporary directory: " + error.describe());
+			case Err(error): throw new Exception("Could not create a temporary directory: " + error.describe());
 		};
 		var planFile = scratch.path.join("launch.json").toString();
 		var command = ["run", "--color=never", "--launch-plan", planFile];
@@ -292,9 +292,9 @@ class DebugAdapter {
 				listener.dispose();
 				switch (bound) {
 					case Ok(address): address.port;
-					case Err(_): throw new haxe.Exception("Could not allocate a local debug port.");
+					case Err(_): throw new Exception("Could not allocate a local debug port.");
 				}
-			case Err(_): throw new haxe.Exception("Could not allocate a local debug port.");
+			case Err(_): throw new Exception("Could not allocate a local debug port.");
 		}
 	}
 
@@ -508,7 +508,7 @@ class DebugAdapter {
 					client.event("terminated");
 				}
 			});
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			launchFailed(request, error.message);
 			return;
 		}
@@ -530,7 +530,7 @@ class DebugAdapter {
 	/** Connects the debugger to the program at `port` and attaches it; then calls `done`, with a message when it could not. **/
 	function startDebug(port:Int, @:escaping done:Null<String>->Void) {
 		var debugger:Debugger;
-		try debugger = new Debugger(loop, sys.io.File.getBytes(programPath)) catch (error:haxe.Exception) {
+		try debugger = new Debugger(loop, sys.io.File.getBytes(programPath)) catch (error:Exception) {
 			done("Could not load debug bytecode at " + programPath + ": " + error.message);
 			return;
 		}
@@ -790,7 +790,7 @@ class DebugAdapter {
 			else try {
 				var value = dbg.getValue(expression);
 				output.add(value == null ? "null" : dbg.eval.valueStr(value));
-			} catch (e:haxe.Exception) {
+			} catch (e:Exception) {
 				output.add("<error: " + e.message + ">");
 			}
 			pos = message.indexAfter(end);
@@ -1068,7 +1068,7 @@ class DebugAdapter {
 						expensive: false,
 						namedVariables: fields.length
 					});
-			} catch (e:haxe.Exception) {
+			} catch (e:Exception) {
 				errorMessage(e.message);
 			}
 		}
@@ -1078,7 +1078,7 @@ class DebugAdapter {
 				var fields = dbg.getClassStatics(cl);
 				for (f in fields.copy()) {
 					var v:Null<Value> = null;
-					try v = dbg.getValue(cl + "." + f, true) catch (e:haxe.Exception) {
+					try v = dbg.getValue(cl + "." + f, true) catch (e:Exception) {
 						errorMessage(e.message + " (" + cl + "." + f + ")");
 						continue;
 					}
@@ -1092,7 +1092,7 @@ class DebugAdapter {
 						expensive: false,
 						namedVariables: fields.length
 					});
-			} catch (e:haxe.Exception) {
+			} catch (e:Exception) {
 				errorMessage(e.message);
 			}
 		}
@@ -1225,7 +1225,7 @@ class DebugAdapter {
 
 	function variablesRequest(request:DapRequest, args:VariablesArguments) {
 		var body:Dynamic = null;
-		var vref = varsValues.get(args.variablesReference) ?? throw new haxe.Exception("Unknown variables reference");
+		var vref = varsValues.get(args.variablesReference) ?? throw new Exception("Unknown variables reference");
 		var vars:Array<Variable> = [];
 		body = {variables: vars};
 		switch (vref) {
@@ -1237,7 +1237,7 @@ class DebugAdapter {
 						var value = dbg.getValue(v);
 						if (v == "$ret") v = "(return)";
 						vars.push(makeVar(v, value, v));
-					} catch (e:haxe.Exception) {
+					} catch (e:Exception) {
 						vars.push({
 							name: v,
 							value: e.message,
@@ -1278,7 +1278,7 @@ class DebugAdapter {
 							try {
 								var value = dbg.eval.readField(v, f);
 								vars.push(makeVar(f, value, evalName == null ? null : evalName + "." + f));
-							} catch (e:haxe.Exception) {
+							} catch (e:Exception) {
 								vars.push({
 									name: f,
 									value: e.message,
@@ -1293,7 +1293,7 @@ class DebugAdapter {
 							try {
 								var value = get(i);
 								vars.push(makeVar("" + i, value, evalName == null ? null : evalName + "[" + i + "]"));
-							} catch (e:haxe.Exception) {
+							} catch (e:Exception) {
 								vars.push({
 									name: "" + i,
 									value: e.message,
@@ -1319,7 +1319,7 @@ class DebugAdapter {
 							try {
 								var value = values[i];
 								vars.push(makeVar("" + i, value, evalName == null ? null : evalName + ".$" + i));
-							} catch (e:haxe.Exception) {
+							} catch (e:Exception) {
 								vars.push({
 									name: "" + i,
 									value: e.message,
@@ -1340,7 +1340,7 @@ class DebugAdapter {
 								} else
 									vars.push(makeVar(dbg.eval.valueStr(key), value,
 										evalName == null ? null : evalName + ".$" + i + ".$value"));
-							} catch (e:haxe.Exception) {
+							} catch (e:Exception) {
 								vars.push({
 									name: "" + i,
 									value: e.message,
@@ -1375,7 +1375,7 @@ class DebugAdapter {
 							try {
 								var value = dbg.eval.readField(v, f.name);
 								vars.push(makeVar(f.name, value, evalName == null ? null : evalName + "." + f.name));
-							} catch (e:haxe.Exception) {
+							} catch (e:Exception) {
 								vars.push({
 									name: f.name,
 									value: e.message,
@@ -1405,7 +1405,7 @@ class DebugAdapter {
 					});
 				}
 			case VUnkownFile(_), VCompiledSource(_):
-				throw new haxe.Exception("assert");
+				throw new Exception("assert");
 		}
 		client.respond(request, body);
 	}
@@ -1440,7 +1440,7 @@ class DebugAdapter {
 	function safe(f:Void->Void) {
 		try {
 			f();
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			errorMessage("***** ERRROR ***** " + e + haxe.CallStack.toString(haxe.CallStack.exceptionStack()));
 		}
 	}
@@ -1471,7 +1471,7 @@ class DebugAdapter {
 			case VUnkownFile(file):
 				client.respond(request, {content: "Unknown file " + file});
 			default:
-				throw new haxe.Exception("assert");
+				throw new Exception("assert");
 		}
 	}
 
@@ -1608,7 +1608,7 @@ class DebugAdapter {
 					indexedVariables: v.indexedVariables
 				};
 			}
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			body = {
 				result: e.message,
 				variablesReference: 0
@@ -1626,14 +1626,14 @@ class DebugAdapter {
 					dbg.setValue(args.name, args.value);
 				default:
 					var ptr = getVarAddress(args.variablesReference, args.name);
-					if (ptr == null) throw new haxe.Exception("Can't get address for " + args.name);
+					if (ptr == null) throw new Exception("Can't get address for " + args.name);
 					var value = dbg.eval.eval(args.value);
 					if (value != null) dbg.eval.setPtr(ptr, value);
 					value;
 			}
-			if (value == null) throw new haxe.Exception("Can't evaluate " + args.value);
+			if (value == null) throw new Exception("Can't evaluate " + args.value);
 			client.respond(request, makeVar(args.name, value));
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			failRequest(request, e.message);
 		}
 	}
@@ -1680,7 +1680,7 @@ class DebugAdapter {
 				var watch = dbg.watch(handle.address);
 				activeDataBreakpoints.push({handle: handle, watch: watch});
 				results.push({verified: true});
-			} catch (e:haxe.Exception) {
+			} catch (e:Exception) {
 				errorMessage(e.message);
 				results.push({verified: false, message: e.message});
 			}
@@ -1739,7 +1739,7 @@ class DebugAdapter {
 					accessTypes: ["write"]
 				};
 			}
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			body = {
 				dataId: null,
 				description: e.message

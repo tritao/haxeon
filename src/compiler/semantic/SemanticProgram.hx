@@ -317,7 +317,7 @@ class SemanticProgram {
 		declarations.tolerateUnresolvedReadOnly = false;
 		declarations.bindTolerated(patchTolerated, patchToleratedIn);
 		var patchedIndex = try declarations.patchClasses(indexPatches, nextClasses,
-			checks) catch (error:haxe.Exception) {
+			checks) catch (error:Exception) {
 				declarations.bindTolerated(null, null);
 				declarations.tolerateUnresolvedReadOnly = (tolerated != null);
 				throw error;

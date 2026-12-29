@@ -88,7 +88,7 @@ class Module {
 		input.bigEndian = false;
 		code = new editor.debug.bytecode.Reader(input).read();
 		if (!code.hasDebug)
-			throw new haxe.Exception("Debug info not available in the bytecode");
+			throw new Exception("Debug info not available in the bytecode");
 		indexFunctions();
 		if (version >= 7) readDebugSections(data, input.position);
 	}
@@ -266,7 +266,7 @@ class Module {
 			var length = readUnsignedIndex(input);
 			var key = kind + ":" + version;
 			if (kind <= 0 || version <= 0 || length > data.length - input.position || seen.exists(key))
-				throw new haxe.Exception("Invalid HLB debug section");
+				throw new Exception("Invalid HLB debug section");
 			seen.set(key, true);
 			var payload = input.read(length);
 			if (flags & 1 != 0) {
@@ -278,7 +278,7 @@ class Module {
 			}
 			sections.push({kind: kind, version: version, payload: payload});
 		}
-		if (input.position != data.length) throw new haxe.Exception("Trailing data after HLB debug sections");
+		if (input.position != data.length) throw new Exception("Trailing data after HLB debug sections");
 		for (section in sections)
 			if (section.kind == 1 && section.version == 1) readFunctionIdentities(section.payload);
 		for (section in sections) if (section.kind == 2 && section.version == 2) readOpcodeSourceSpans(section.payload);
@@ -290,10 +290,10 @@ class Module {
 		for (_ in 0...readUnsignedIndex(input)) {
 			var sourceHash = input.readInt32(), content = input.read(readUnsignedIndex(input));
 			if (seen.exists(sourceHash) || !addSourceSnapshot(sourceHash, content))
-				throw new haxe.Exception("Invalid HLB source snapshot");
+				throw new Exception("Invalid HLB source snapshot");
 			seen.set(sourceHash, true);
 		}
-		if (input.position != input.length) throw new haxe.Exception("Trailing data in HLB source snapshots");
+		if (input.position != input.length) throw new Exception("Trailing data in HLB source snapshots");
 	}
 
 	/** FNV-1a of a source's bytes, as the compiler records it. */
@@ -320,7 +320,7 @@ class Module {
 			var ifun = functionsIndexes.get(functionIndex);
 			if (ifun == null || ifun >= code.functions.length || name == "" || displayName == ""
 				|| functionOfStableId.exists(stableId) || functionIds.exists(functionIndex))
-				throw new haxe.Exception("Invalid HLB function identity");
+				throw new Exception("Invalid HLB function identity");
 			functionIds.set(functionIndex, true);
 			var identity = {
 				stableId: stableId,
@@ -337,7 +337,7 @@ class Module {
 			identityOfFunction.set(ifun, identity);
 			functionOfStableId.set(stableId, ifun);
 		}
-		if (input.position != input.length) throw new haxe.Exception("Trailing data in HLB function identities");
+		if (input.position != input.length) throw new Exception("Trailing data in HLB function identities");
 	}
 
 	function readOpcodeSourceSpans(bytes:haxe.io.Bytes) {
@@ -347,7 +347,7 @@ class Module {
 		for (_ in 0...readUnsignedIndex(input)) {
 			var stableId = readUnsignedIndex(input), ifun = functionOfStableId.get(stableId);
 			if (ifun == null || seenFunctions.exists(stableId))
-				throw new haxe.Exception("Invalid HLB opcode source-span function");
+				throw new Exception("Invalid HLB opcode source-span function");
 			seenFunctions.set(stableId, true);
 			var mappings:Map<Int, OpcodeSourceSpan> = [];
 			for (_ in 0...readUnsignedIndex(input)) {
@@ -365,7 +365,7 @@ class Module {
 				if (opcode >= code.functions[ifun].ops.length || file >= files.length || mappings.exists(opcode)
 					|| line < 1 || column < 1 || endLine < line || endColumn < 1
 					|| endLine == line && endColumn < column
-					|| !validRange) throw new haxe.Exception("Invalid HLB opcode source span");
+					|| !validRange) throw new Exception("Invalid HLB opcode source span");
 				mappings.set(opcode, {
 					sourcePath: files[file],
 					start: start,
@@ -380,7 +380,7 @@ class Module {
 			}
 			opcodeSourceSpans.set(ifun, mappings);
 		}
-		if (input.position != input.length) throw new haxe.Exception("Trailing data in HLB opcode source spans");
+		if (input.position != input.length) throw new Exception("Trailing data in HLB opcode source spans");
 	}
 
 	static function readSizedString(input:haxe.io.BytesInput) {
@@ -390,7 +390,7 @@ class Module {
 
 	static function readUnsignedIndex(input:haxe.io.BytesInput) {
 		var value = readIndex(input);
-		if (value < 0) throw new haxe.Exception("Negative HLB unsigned index");
+		if (value < 0) throw new Exception("Negative HLB unsigned index");
 		return value;
 	}
 
@@ -414,18 +414,18 @@ class Module {
 			if (o.tsuper == null) break;
 			switch (o.tsuper) {
 				case HObj(s): o = s;
-				default: throw new haxe.Exception("assert");
+				default: throw new Exception("assert");
 			}
 		}
 		if (fid < 0 || fid >= fcount)
-			throw new haxe.Exception("assert");
+			throw new Exception("assert");
 		for (i in 0...pl.length) {
 			var o = pl[pl.length - i - 1];
 			if (fid < o.fields.length)
 				return o.fields[fid].name;
 			fid -= o.fields.length;
 		}
-		throw new haxe.Exception("assert");
+		throw new Exception("assert");
 	}
 
 	public function init(align:Align) {
@@ -502,7 +502,7 @@ class Module {
 
 		var parent = o.tsuper == null ? null : switch (o.tsuper) {
 			case HObj(o), HStruct(o): getObjectProto(o, isStruct);
-			default: throw new haxe.Exception("assert");
+			default: throw new Exception("assert");
 		};
 		var size = parent == null ? (isStruct ? 0 : align.ptr) : parent.size - parent.padSize;
 		var largestField = parent == null ? size : parent.largestField;
@@ -524,7 +524,7 @@ class Module {
 								size += large - pad;
 							if (large > largestField)
 								largestField = large;
-						default: throw new haxe.Exception("assert");
+						default: throw new Exception("assert");
 					}
 				default:
 					size += align.padStruct(size, pad);
@@ -532,7 +532,7 @@ class Module {
 			fields.set(f.name, {name: f.name, t: f.t, offset: size});
 			size += switch (f.t) {
 				case HPacked({v: HStruct(o)}): getObjectProto(o, true).size;
-				case HPacked(_): throw new haxe.Exception("assert");
+				case HPacked(_): throw new Exception("assert");
 				default:
 					var sz = align.typeSize(f.t);
 					if (sz > largestField) largestField = sz;
@@ -550,7 +550,7 @@ class Module {
 		}
 
 		for (m in o.proto) {
-			var idx = functionsIndexes.get(m.findex) ?? throw new haxe.Exception("assert");
+			var idx = functionsIndexes.get(m.findex) ?? throw new Exception("assert");
 			var f = code.functions[idx];
 			// parent methods are placed before child
 			if (parent != null && m.pindex >= 0) {
@@ -812,7 +812,7 @@ class Module {
 		var f = code.functions[fidx];
 		var nargs = switch (f.t) {
 			case HFun(f): f.args.length;
-			default: throw new haxe.Exception("assert");
+			default: throw new Exception("assert");
 		};
 		regs = [];
 

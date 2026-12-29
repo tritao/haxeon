@@ -33,7 +33,7 @@ class PackageCompatibility {
 				try {
 					if (Target.parse(declared).equals(target))
 						matches = true;
-				} catch (_:haxe.Exception) {}
+				} catch (_:Exception) {}
 			if (!matches)
 				throw new InternalError('Package $packageName does not support target ${target.toString()} (supported: ${targets.join(", ")})');
 		}
@@ -53,7 +53,7 @@ class PackageCompatibility {
 		for (target in targets)
 			try {
 				Target.parse(target);
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				throw new InternalError('$path "compatibility.targets" contains an invalid target "$target": ${Std.string(error)}');
 			}
 		return new PackageCompatibility(haxeon, targets, runtimeAbi, nativeRequirements, features);

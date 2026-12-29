@@ -357,7 +357,7 @@ class MonomorphFrames {
 				check();
 			for (make in added.settledValues)
 				make();
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			settling = around;
 			throw error;
 		}

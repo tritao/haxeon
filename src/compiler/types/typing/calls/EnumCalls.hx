@@ -86,7 +86,7 @@ class EnumCalls {
 				scope);
 			patterns.pop();
 			return typedId;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			patterns.pop();
 			throw error;
 		}

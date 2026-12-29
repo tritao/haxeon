@@ -55,7 +55,7 @@ class TargetProcess {
 				command.env(name, value);
 		return switch command.spawn() {
 			case Ok(child): new TargetProcess(loop, child, events);
-			case Err(error): throw new haxe.Exception('Could not start $program: ${error.describe()}');
+			case Err(error): throw new Exception('Could not start $program: ${error.describe()}');
 		}
 	}
 
@@ -98,7 +98,7 @@ class TargetProcess {
 
 	function read(stream:Null<ChildOutput>, error:Bool):Void {
 		if (stream == null)
-			throw new haxe.Exception("The program's output is not piped");
+			throw new Exception("The program's output is not piped");
 		var source = stream;
 		Thread.spawn(error ? "adapter.stderr" : "adapter.stdout", () -> {
 			var chunk = Bytes.alloc(16384), held = 0;

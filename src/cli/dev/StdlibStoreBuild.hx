@@ -222,7 +222,7 @@ class StdlibStoreBuild {
 			var totalMs = Math.round((Sys.time() - startedAt) * 1000);
 			Sys.println('Built stdlib unit cache in ${options.output} (targets=${options.targets.join(",")}, build-modes=${options.buildModes.join(",")}, ${totalMs} ms)');
 			return 0;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			_ = FileTree.removeAll(stagingOutput);
 			_ = FileTree.removeAll(workDir);
 			throw error;

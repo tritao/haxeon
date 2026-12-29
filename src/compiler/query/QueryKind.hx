@@ -755,7 +755,7 @@ class QueryKind<V> extends QueryKindBase {
 					result = false;
 					break;
 				}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			end(database, key);
 			throw error;
 		}
@@ -769,7 +769,7 @@ class QueryKind<V> extends QueryKindBase {
 		var value;
 		try
 			value = computeValue(database, key)
-		catch (error:haxe.Exception) {
+		catch (error:Exception) {
 			end(database, key);
 			throw error;
 		}
@@ -807,7 +807,7 @@ class QueryKind<V> extends QueryKindBase {
 		var fresh;
 		try
 			fresh = computeValue(database, key)
-		catch (error:haxe.Exception) {
+		catch (error:Exception) {
 			end(database, key);
 			throw error;
 		}

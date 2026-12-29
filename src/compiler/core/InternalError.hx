@@ -9,10 +9,10 @@ import compiler.core.Source.SourceSpan;
  * so an error printed with `Std.string`, or one nobody catches, reads as the message alone. `span` is the source it concerns, when
  * the thrower knows it.
  */
-class InternalError extends haxe.Exception {
+class InternalError extends Exception {
 	public final span:Null<SourceSpan>;
 
-	public function new(message:String, ?span:SourceSpan, ?previous:haxe.Exception) {
+	public function new(message:String, ?span:SourceSpan, ?previous:Exception) {
 		super(message, previous);
 		this.span = span;
 	}

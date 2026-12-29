@@ -83,7 +83,7 @@ class TypeInfoGenerator {
 				};
 			session.leaveBody(context);
 			return fn;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			session.leaveBody(context);
 			throw error;
 		}

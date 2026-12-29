@@ -196,7 +196,7 @@ class WorkspaceLintPolicy {
 
 	/** The policies of the file at `path`. */
 	public static function load(path:String):WorkspaceLintPolicy {
-		var content = try File.getContent(path) catch (error:haxe.Exception)
+		var content = try File.getContent(path) catch (error:Exception)
 			throw new InternalError('Invalid workspace lint configuration $path: $error');
 		return new WorkspaceLintPolicy(ManifestObject.of(WorkspaceManifest.decode(path, content), path), path);
 	}
@@ -404,7 +404,7 @@ class WorkspaceManifest {
 	public static function decode(path:String, content:String):Dynamic {
 		try {
 			return isToml(path) ? TomlDocument.parse(content) : Json.parse(content);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			throw new InternalError('Invalid workspace file $path: $error');
 		}
 	}
@@ -430,7 +430,7 @@ class WorkspaceManifest {
 		var absolute = Paths.normalize(FileSystem.fullPath(path)), content:String;
 		try {
 			content = File.getContent(absolute);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			throw new InternalError('Invalid workspace file $absolute: $error');
 		}
 		return parse(absolute, content, true);

@@ -303,7 +303,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 						} else
 							codec.write(value, slot, output);
 					}
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					if (batchFinish != null)
 						batchFinish();
 					throw error;
@@ -716,7 +716,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		reader.seek(at);
 		var value = try {
 			decode(reader, slot);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			reader.seek(saved);
 			throw error;
 		};
@@ -794,7 +794,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 					break;
 				}
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			if (called) {
 				verifying--;
 				database.leave();

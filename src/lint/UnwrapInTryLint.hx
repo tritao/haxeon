@@ -53,7 +53,7 @@ class UnwrapInTryLint {
 		return try {
 			var conditional = ConditionalCompilation.process(file, [], false);
 			new Parser(new Lexer(file, conditional.text).tokenizeTable(), null, conditional.inactive).parseProgram();
-		} catch (_:haxe.Exception) null;
+		} catch (_:Exception) null;
 
 	public static function functionsOf(program:AstProgram):Array<AstFunction> {
 		var all = program.functions.copy();

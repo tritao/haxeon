@@ -314,10 +314,10 @@ class CompilerServer {
 					if (activity && running)
 						try
 							publishState()
-						catch (_:haxe.Exception) {}
+						catch (_:Exception) {}
 					if (!answered)
 						send(client, Status(status));
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					// A failed compile rolled back its own transaction (`CompilationTransaction`), so the session keeps the last good
 					// build and its live history: the edit that fixes the error patches the module the host runs.
 					// Keep internal failures in the worker log without changing the protocol or printing source diagnostics twice.
@@ -337,7 +337,7 @@ class CompilerServer {
 							} else
 								send(client, Message(Std.string(error)));
 							send(client, Status(1));
-						} catch (_:haxe.Exception) {}
+						} catch (_:Exception) {}
 				}
 				if (!answered) {
 					if (compiled)
@@ -386,7 +386,7 @@ class CompilerServer {
 				if (activity)
 					idleDeadline = Sys.time() + idleSeconds;
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			Sys.stderr().writeString("Compiler server stopped: " + Std.string(error) + "\n");
 		}
 		recordLiveState(session);
@@ -399,12 +399,12 @@ class CompilerServer {
 		try {
 			if (File.getContent(statePath) == descriptor)
 				FileSystem.deleteFile(statePath);
-		} catch (_:haxe.Exception) {}
+		} catch (_:Exception) {}
 		listener.close();
 		if (shutdown != null) {
 			try
 				send(shutdown, Status(0))
-			catch (_:haxe.Exception) {}
+			catch (_:Exception) {}
 			shutdown.close();
 		}
 	}
@@ -417,7 +417,7 @@ class CompilerServer {
 			session:CompilerSession):ServedCompile {
 		var cancellation = new CancellationToken();
 		var retyped = 0;
-		var failure:Null<haxe.Exception> = null;
+		var failure:Null<Exception> = null;
 		var fullModule = new FullModuleWrite();
 		// Stage every artifact so cancellation preserves the previous successful publication.
 		var staged:Dynamic = Reflect.copy(request);
@@ -491,7 +491,7 @@ class CompilerServer {
 				retyped = request.noOutput ? CompilerDriver.check(cast staged, progress, session, cancellation,
 					diagnostics).retyped.length : CompilerDriver.compile(cast staged, progress, session, cancellation,
 					publishEarly, diagnostics, fullModule).metrics.retypedFunctions
-			catch (error:haxe.Exception) {
+			catch (error:Exception) {
 				failure = error;
 			}
 			if (counting)
@@ -508,7 +508,7 @@ class CompilerServer {
 			// The person who asked for the build waits on it: else a loaded machine may run it on efficiency cores.
 			compile = std.thread.Thread.spawn("haxeon.compile", run, std.thread.Thread.ThreadUrgency.Interactive);
 			watchRequester(client, finished, cancellation);
-		} catch (_:haxe.Exception)
+		} catch (_:Exception)
 			cancellation.cancel();
 		// Joined, not only finished: the collection after the build must not scan the thread's stack, whose stale values it would
 		// keep alive, more or fewer as the thread happens to be further along leaving.
@@ -524,7 +524,7 @@ class CompilerServer {
 				try
 					if (FileSystem.exists(output.temporary))
 						FileSystem.deleteFile(output.temporary)
-				catch (_:haxe.Exception) {}
+				catch (_:Exception) {}
 			throw thrown;
 		}
 		CompilerMemoryLog.record(request.output, session);
@@ -580,13 +580,13 @@ class CompilerServer {
 					written();
 					session.confirmPublishedOutput(request.output);
 					Sys.println('wrote the full module after the reply: ${Math.round((Sys.time() - started) * 1000)} ms');
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					session.descriptors.forget();
 					for (output in outputs)
 						try
 							if (FileSystem.exists(output.temporary))
 								FileSystem.deleteFile(output.temporary)
-						catch (_:haxe.Exception) {}
+						catch (_:Exception) {}
 					Sys.println("could not write the full module: " + Std.string(error));
 				}
 			}
@@ -628,7 +628,7 @@ class CompilerServer {
 					Paths.directory(workspace.file), lint.stdlib, workspace.policy, true, kept);
 			else
 				report = TypedLint.findFiles(lint.rule, files ?? [], lint.stdlib, kept);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			kept.end();
 			Sys.println('lint ${lint.rule} left to a process of its own: ${Std.string(error)}');
 			return CompilerServerProtocol.LINT_OUTSIDE_PROGRAM;
@@ -799,7 +799,7 @@ class CompilerServer {
 	 * one at its end.
 	 */
 	static function requesterGone(client:Socket):Bool
-		return try Socket.select([client], [], [], 0).read.length > 0 catch (_:haxe.Exception) true;
+		return try Socket.select([client], [], [], 0).read.length > 0 catch (_:Exception) true;
 
 	/**
 	 * The diagnostics an editor shows for `state` after an analysis: its own, each warning at the level the request's rules give it
@@ -894,7 +894,7 @@ class CompilerServer {
 			Sys.println(written
 				? 'wrote the query store: ${Math.round((Sys.time() - started) * 1000)} ms'
 				: "query store not written: another process held the store lock");
-		} catch (error:haxe.Exception)
+		} catch (error:Exception)
 			Sys.println("query store not written: "
 				+ (CompilerSession.traceFailures(request) ? error.details() : error.message));
 	}
@@ -906,7 +906,7 @@ class CompilerServer {
 		try {
 			if (session.recordLiveState())
 				Sys.println('recorded live history: ${Math.round((Sys.time() - started) * 1000)} ms');
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			Sys.println("could not record live history: " + Std.string(error));
 		}
 	}
@@ -934,7 +934,7 @@ class CompilerServer {
 					cancellation.cancel();
 					try
 						watched.input.readByte()
-					catch (_:haxe.Exception) {}
+					catch (_:Exception) {}
 					break;
 				}
 		while (!finished()) {}
@@ -957,7 +957,7 @@ class CompilerServer {
 			client.setTimeout(REQUESTER_CLOSE_SECONDS);
 			while (Sys.time() < deadline)
 				client.input.readByte();
-		} catch (_:haxe.Exception) {}
+		} catch (_:Exception) {}
 	}
 
 	static function send(client:Socket, response:CompilerServerResponse):Void

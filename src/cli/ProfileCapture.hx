@@ -296,7 +296,7 @@ class ProfileCapture {
 				socket.bind(new sys.net.Host("127.0.0.1"), port);
 				socket.close();
 				return port;
-			} catch (_:haxe.Exception) {
+			} catch (_:Exception) {
 				socket.close();
 			}
 		}

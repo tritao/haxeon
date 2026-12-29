@@ -227,7 +227,7 @@ class Debugger {
 				var identityLow = input.readInt32();
 				var identityHigh = jit.is64 ? input.readInt32() : 0;
 				var revision = input.readInt32();
-				if (revision <= 0) throw new haxe.Exception("Invalid REV3 revision");
+				if (revision <= 0) throw new Exception("Invalid REV3 revision");
 				DebugTrace.write("debugger", "rev3_received", {
 					moduleLow: identityLow,
 					moduleHigh: identityHigh,
@@ -238,7 +238,7 @@ class Debugger {
 			case "REM3":
 				var identityLow = input.readInt32();
 				var identity = Pointer.make(identityLow, jit.is64 ? input.readInt32() : 0);
-				if (!removeDebugModule(identity)) throw new haxe.Exception("Unknown REM3 module");
+				if (!removeDebugModule(identity)) throw new Exception("Unknown REM3 module");
 				DebugTrace.write("debugger", "rem3_applied", {module: identity.toString()});
 				if (onDebugMappingsChanged != null) onDebugMappingsChanged();
 				send("A");
@@ -257,12 +257,12 @@ class Debugger {
 			case "ACK3":
 				// confirms the A of the first run, which released the target
 				DebugTrace.write("debugger", "ack3_received");
-				if (!debugProtocolStarted) throw new haxe.Exception("Unexpected ACK3");
+				if (!debugProtocolStarted) throw new Exception("Unexpected ACK3");
 			case "BRK3":
 				var count = input.readInt32();
 				var pendingRebinds = this.pendingRebinds;
 				if (pendingRebinds == null || count != pendingRebinds.length)
-					throw new haxe.Exception("Invalid BRK3 response");
+					throw new Exception("Invalid BRK3 response");
 				var bytes = haxe.io.Bytes.alloc(count);
 				input.readFullBytes(bytes, 0, count);
 				for (index in 0...count) pendingRebinds[index].oldByte = bytes.get(index);
@@ -427,7 +427,7 @@ class Debugger {
 
 	public function pause():Api.WaitResult {
 		if (!api.breakpoint())
-			throw new haxe.Exception("Failed to break process");
+			throw new Exception("Failed to break process");
 		var r = wait(false, false, true);
 		// if we have stopped on a not HL thread, let's switch on main thread
 		var found = false;
@@ -466,7 +466,7 @@ class Debugger {
 			return null;
 		try {
 			return decodeException(exception);
-		} catch (e:haxe.Exception) {
+		} catch (e:Exception) {
 			exceptionDecodeError = e.message;
 			if (DEBUG) trace("Failed to decode exception: " + exceptionDecodeError);
 			return null;
@@ -477,7 +477,7 @@ class Debugger {
 		var v = eval.readVal(exc, HDyn);
 		switch (v.t) {
 			case HObj({name: "haxe.ValueException"}):
-				try v = eval.readField(v, "value") ?? v catch (_:haxe.Exception) {}
+				try v = eval.readField(v, "value") ?? v catch (_:Exception) {}
 			case HObj({name: "SysError"}):
 				try {
 					switch ((eval.readField(v, "msg") ?? v).v) {
@@ -485,12 +485,12 @@ class Debugger {
 							v = new Value(VString("SysError: " + msg, p), v.t);
 						default:
 					}
-				} catch (_:haxe.Exception) {}
+				} catch (_:Exception) {}
 			default:
 		}
 		switch (v.v) {
 			case VBytes(_, _, p) if (p != null && v.t.match(HBytes)):
-				var str = try eval.readUCSBytes(p) catch (_:haxe.Exception) "";
+				var str = try eval.readUCSBytes(p) catch (_:Exception) "";
 				v = new Value(VString(str, p), v.t);
 			default:
 		}
@@ -569,7 +569,7 @@ class Debugger {
 	public function getClassStatics(cl:String):Array<String> {
 		var v = getValue(cl, true);
 		if (v == null)
-			throw new haxe.Exception("No such class " + cl);
+			throw new Exception("No such class " + cl);
 		var fields = eval.getFields(v) ?? [];
 		fields.remove("__name__");
 		fields.remove("__type__");
@@ -706,7 +706,7 @@ class Debugger {
 						default:
 					}
 				}
-			} catch (e:haxe.Exception) {
+			} catch (e:Exception) {
 				trace("Can't evaluate condition (" + condition + ") for breakpoint: " + e.message);
 			}
 		}
@@ -1051,7 +1051,7 @@ class Debugger {
 		if (whole == null) {
 			var skip = findReadableBase(memBase, size);
 			if (skip >= size)
-				throw new haxe.Exception("Failed to read stack @" + memBase.toString() + "[" + size + "]");
+				throw new Exception("Failed to read stack @" + memBase.toString() + "[" + size + "]");
 			memBase = memBase.offset(skip);
 			size -= skip;
 			whole = readMem(memBase, size);
@@ -1397,7 +1397,7 @@ class Debugger {
 		while (size > 0) {
 			var r = availableRegs.shift();
 			if (r == null)
-				throw new haxe.Exception("Not enough hardware register to watch: remove previous watches");
+				throw new Exception("Not enough hardware register to watch: remove previous watches");
 			var v = if (size >= 8) 2 else if (size >= 4) 3 else if (size >= 2) 1 else 0;
 			w.regs.push({r: r, offset: offset, bits: v});
 			var delta = bitSize[v];
@@ -1448,12 +1448,12 @@ class Debugger {
 	public function resume():Void {
 		var stoppedThread = this.stoppedThread;
 		if (stoppedThread == null)
-			throw new haxe.Exception("No thread stopped");
+			throw new Exception("No thread stopped");
 		if (DEBUG) trace("RUN " + jit.codePtrToString(getCodePos(currentThread)));
 		// a thread stepping past a breakpoint whose original byte is back runs alone, so no other thread runs through it
 		var alone = jit.isCodePtr(nextStep) && steppingThread == stoppedThread;
 		if (!(alone ? api.resumeAlone(stoppedThread) : api.resume(stoppedThread)) && !processExit)
-			throw new haxe.Exception("Could not resume " + stoppedThread);
+			throw new Exception("Could not resume " + stoppedThread);
 		this.stoppedThread = null;
 		watchBreak = null;
 	}
@@ -1480,7 +1480,7 @@ class Debugger {
 	function readMem(addr:Pointer, size:Int) {
 		var mem = tryReadMem(addr, size);
 		if (mem == null)
-			throw new haxe.Exception("Failed to read memory @" + addr.toString() + "[" + size + "]");
+			throw new Exception("Failed to read memory @" + addr.toString() + "[" + size + "]");
 		return mem;
 	}
 
@@ -1496,20 +1496,20 @@ class Debugger {
 
 	function getAsm(ptr:Pointer) {
 		if (!jit.isCodePtr(ptr))
-			throw new haxe.Exception("Assert invalid ptr " + ptr.toString());
+			throw new Exception("Assert invalid ptr " + ptr.toString());
 		return api.readByte(ptr, 0);
 	}
 
 	function setAsm(ptr:Pointer, byte:Int) {
 		if (!jit.isCodePtr(ptr))
-			throw new haxe.Exception("Assert invalid ptr " + ptr.toString());
+			throw new Exception("Assert invalid ptr " + ptr.toString());
 		if (DEBUG) trace('Set ${jit.codePtrToString(ptr)}=$byte');
 		api.writeByte(ptr, 0, byte);
 		if (!api.flush(ptr, 1))
-			throw new haxe.Exception("Failed to flush code @" + ptr.toString());
+			throw new Exception("Failed to flush code @" + ptr.toString());
 		var actual = api.readByte(ptr, 0);
 		if (actual != (byte & 0xFF))
-			throw new haxe.Exception('Failed to verify code write @${ptr.toString()}: expected ${byte & 0xFF}, got $actual');
+			throw new Exception('Failed to verify code write @${ptr.toString()}: expected ${byte & 0xFF}, got $actual');
 		DebugTrace.write("debugger", "code_write", {address: ptr.toString(), value: byte & 0xFF, verified: actual});
 	}
 
@@ -1519,7 +1519,7 @@ class Debugger {
 
 	function setReg(tid:Int, reg:Api.Register, value:Pointer):Void {
 		if (!api.writeRegister(tid, reg, value))
-			throw new haxe.Exception("Failed to set register " + reg.toInt());
+			throw new Exception("Failed to set register " + reg.toInt());
 	}
 
 	public function checkBreakpointLine(file:String, line:Int) {

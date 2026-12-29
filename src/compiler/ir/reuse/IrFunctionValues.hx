@@ -159,7 +159,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 		reader.seek(at);
 		var value = try {
 			table.withSegment(segment, () -> codec.read(reader, keys[entry]));
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			reader.seek(saved);
 			throw error;
 		};

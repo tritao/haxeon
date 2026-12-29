@@ -894,7 +894,7 @@ interface QueryTableState {
  * A store on disk that cannot be read: a segment damaged or cut short (its checksum says so), or one whose files went away under
  * the reader. A build then discards the store and builds without it (`compiler.driver.CompilerSession`).
  */
-class StoreUnreadable extends haxe.Exception {}
+class StoreUnreadable extends Exception {}
 
 /**
  * The checksum a segment holds of its bytes after it (`QueryStoreSegment`): eight lanes of 32-bit multiply-rotate rounds over

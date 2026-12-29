@@ -17,6 +17,6 @@ class DebugTrace {
 			var output = sys.io.File.append(path);
 			output.writeString(haxe.Json.stringify(record) + "\n");
 			output.close();
-		} catch (_:haxe.Exception) {}
+		} catch (_:Exception) {}
 	}
 }

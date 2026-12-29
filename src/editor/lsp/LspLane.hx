@@ -81,7 +81,7 @@ class LspLane<T> {
 				if (next != null)
 					handle(next);
 			}
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			// The client is gone: a handler answers its own failures, and only sending throws.
 			mutex.acquire();
 			closed = true;

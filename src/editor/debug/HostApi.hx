@@ -33,14 +33,14 @@ class HostApi implements Api {
 
 	public function readByte(ptr:Pointer, pos:Int):Int {
 		if (!read(ptr.offset(pos), byte, 1))
-			throw new haxe.Exception("Failed to read @" + ptr.offset(pos).toString());
+			throw new Exception("Failed to read @" + ptr.offset(pos).toString());
 		return byte.getUI8(0);
 	}
 
 	public function writeByte(ptr:Pointer, pos:Int, value:Int):Void {
 		byte.setUI8(0, value & 0xFF);
 		if (!write(ptr.offset(pos), byte, 1))
-			throw new haxe.Exception("Failed to write @" + ptr.offset(pos).toString());
+			throw new Exception("Failed to write @" + ptr.offset(pos).toString());
 	}
 
 	public function flush(ptr:Pointer, size:Int):Bool

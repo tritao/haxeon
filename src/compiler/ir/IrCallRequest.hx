@@ -131,7 +131,7 @@ class IrCallRequests {
 			var parts = parseStringArray(name.removePrefix(IrOptionalFieldStorage.METHOD_PREFIX));
 			(parts != null
 				&& parts.length >= 3) ? OptionalFieldMethod(parts[0], parts[1], parts[2], parts.slice(3)) : None;
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			None;
 		};
 	}
@@ -167,7 +167,7 @@ class IrCallRequests {
 	static function decodeEnumDynamic(name:String, prefix:String, view:Bool):IrCallRequest {
 		return try {
 			EnumDynamic(IrTypeCodec.decode(haxe.crypto.Base64.decode(name.removePrefix(prefix))), view);
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			None;
 		};
 	}
@@ -195,7 +195,7 @@ class IrCallRequests {
 			} else {
 				None;
 			}
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			None;
 		};
 	}

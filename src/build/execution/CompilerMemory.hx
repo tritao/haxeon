@@ -74,7 +74,7 @@ class CompilerMemory {
 	/** The bytes a process holds in memory, or the most it held (`peak`): 0 when they cannot be read. */
 	public static function ofProcess(pid:Int, peak:Bool = false):Float
 		return try kilobytesOf(readProcFile('/proc/$pid/status'), peak ? "VmHWM:" : "VmRSS:")
-			catch (_:haxe.Exception) 0;
+			catch (_:Exception) 0;
 
 	static function kilobytesOf(text:String, name:String):Float {
 		for (line in text.split("\n"))
@@ -93,7 +93,7 @@ class CompilerMemory {
 		var path = peakPath(directory, output);
 		if (!FileSystem.exists(path))
 			return UNKNOWN_PEAK;
-		var megabytes = try Std.parseInt(File.getContent(path)) catch (_:haxe.Exception) null;
+		var megabytes = try Std.parseInt(File.getContent(path)) catch (_:Exception) null;
 		return megabytes == null || megabytes <= 0 ? UNKNOWN_PEAK : megabytes * MEGABYTE;
 	}
 
@@ -103,7 +103,7 @@ class CompilerMemory {
 		if (peak > 0)
 			try
 				File.saveContent(peakPath(directory, output), Std.string(Math.ceil(peak / MEGABYTE)))
-			catch (_:haxe.Exception) {}
+			catch (_:Exception) {}
 	}
 
 	static function releaseAndRemove(lock:std.fs.FileLock, path:String):Void {
@@ -173,7 +173,7 @@ class CompilerMemory {
 			var text = bytes.toString();
 			input.close();
 			return text;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			input.close();
 			throw error;
 		}

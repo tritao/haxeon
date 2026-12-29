@@ -312,7 +312,7 @@ class CliBuildCommands {
 				&& options.jobs > 1 && AppRunner.nativeTargets(project).length > 0;
 			var nativeDone:Null<sys.thread.Lock> = null;
 			var nativeStatus = 0;
-			var nativeError:Null<haxe.Exception> = null;
+			var nativeError:Null<Exception> = null;
 			if (overlapNative) {
 				var done = new sys.thread.Lock();
 				nativeDone = done;
@@ -320,7 +320,7 @@ class CliBuildCommands {
 					std.thread.Thread.nameCurrent("haxeon.build.native");
 					try {
 						nativeStatus = AppRunner.prepareNative(project, home, hostPlatform, output, options.quiet);
-					} catch (error:haxe.Exception) {
+					} catch (error:Exception) {
 						nativeError = error;
 						nativeStatus = 1;
 					}
@@ -348,7 +348,7 @@ class CliBuildCommands {
 				aheadOfTime: aheadOfTime,
 				scriptModule: program == null ? null : program.scriptModule,
 				consoleProgram: consoleRelease
-			}) catch (error:haxe.Exception) {
+			}) catch (error:Exception) {
 				if (nativeDone != null)
 					nativeDone.wait();
 				releaseQuietOutput(options, true);
@@ -461,7 +461,7 @@ class CliBuildCommands {
 						Sys.putEnv("PATH", buildPath);
 						try
 							liveHost = LiveHostBuild.program(home, options.jobs, instrument, session, options.style)
-						catch (error:haxe.Exception) {
+						catch (error:Exception) {
 							Sys.putEnv("PATH", runPath);
 							throw error;
 						}
@@ -524,7 +524,7 @@ class CliBuildCommands {
 							if (windows && savedRunPath != null)
 								Sys.putEnv("PATH", savedRunPath);
 							return status == 0 ? candidate : null;
-						} catch (error:haxe.Exception) {
+						} catch (error:Exception) {
 							if (windows && savedRunPath != null)
 								Sys.putEnv("PATH", savedRunPath);
 							Sys.stderr().writeString("haxeon: " + Std.string(error) + "\n");
@@ -594,7 +594,7 @@ class CliBuildCommands {
 				nativesFromHost: command == Test,
 				wasmMemoryStats: options.wasmMemoryStats,
 				wasmGcAllocationCount: options.wasmGcAllocationCount
-			}) catch (error:haxe.Exception) {
+			}) catch (error:Exception) {
 				releaseQuietOutput(options, true);
 				throw error;
 			}
@@ -646,7 +646,7 @@ class CliBuildCommands {
 			session: session,
 			target: targetInfo,
 			style: options.style
-		}) catch (error:haxe.Exception) {
+		}) catch (error:Exception) {
 			releaseQuietOutput(options, true);
 			throw error;
 		}
@@ -842,14 +842,14 @@ class CliBuildCommands {
 					try {
 						output.writeBytes(bytes, 0, count);
 						output.flush();
-					} catch (error:haxe.Exception) {
+					} catch (error:Exception) {
 						outputLock.release();
 						throw error;
 					}
 					outputLock.release();
 					count = input.readBytes(bytes, 0, bytes.length);
 				}
-			} catch (_:haxe.Exception) {}
+			} catch (_:Exception) {}
 			done.release();
 		});
 	}
@@ -882,7 +882,7 @@ class CliBuildCommands {
 		var profilerProcess:sys.io.Process;
 		try {
 			profilerProcess = new sys.io.Process(profiler, profile.recorderArguments());
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			app.kill();
 			ProcessStatus.wait(app);
 			app.close();

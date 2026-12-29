@@ -203,7 +203,7 @@ class ToolArtifacts {
 		if (status == 0 && FileSystem.exists(built) && !FileSystem.exists(output))
 			try
 				FileSystem.rename(built, output)
-			catch (_:haxe.Exception) {} // Another caller may have built and moved the equivalent output meanwhile.
+			catch (_:Exception) {} // Another caller may have built and moved the equivalent output meanwhile.
 		_ = FileTree.removeAll(work);
 		if (status != 0 || !FileSystem.exists(output))
 			throw new InternalError('Building ${request.main} with Haxeon failed (exit $status)');
@@ -228,12 +228,12 @@ class ToolArtifacts {
 		sys.thread.Thread.create(() -> {
 			try
 				copyTo(process.stdout, Sys.stderr(), stderrLock)
-			catch (_:haxe.Exception) {}
+			catch (_:Exception) {}
 			done.release();
 		});
 		try
 			copyTo(process.stderr, Sys.stderr(), stderrLock)
-		catch (_:haxe.Exception) {}
+		catch (_:Exception) {}
 		done.wait();
 		var status = ProcessStatus.wait(process);
 		process.close();
@@ -252,7 +252,7 @@ class ToolArtifacts {
 				try {
 					output.writeBytes(buffer, 0, count);
 					output.flush();
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					if (lock != null)
 						lock.release();
 					throw error;
@@ -270,7 +270,7 @@ class ToolArtifacts {
 			var path = Paths.join([directory, entry]), time:Float;
 			try
 				time = FileSystem.stat(path).mtime.getTime() / 1000.0
-			catch (_:haxe.Exception)
+			catch (_:Exception)
 				continue;
 			if (StringTools.startsWith(entry, ".")) {
 				if (now - time > PRUNE_AGE_SECONDS)
@@ -305,6 +305,6 @@ class ToolArtifacts {
 		try
 			if (FileSystem.exists(path))
 				FileSystem.deleteFile(path)
-		catch (_:haxe.Exception) {}
+		catch (_:Exception) {}
 	}
 }

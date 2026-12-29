@@ -151,7 +151,7 @@ class Value {
 
 	public static function int64Str(value:haxe.Int64, base:Int, is32bit:Bool = false):String {
 		if (base != 2 && base != 16)
-			throw new haxe.Exception("Unsupported int base " + base);
+			throw new Exception("Unsupported int base " + base);
 		var prefix = base == 2 ? "0b" : "0x";
 		if (value == haxe.Int64.make(0, 0))
 			return prefix + "0";
@@ -222,7 +222,7 @@ class Value {
 
 	public static function intEnumIndex(value:Int, eproto:editor.debug.bytecode.Data.EnumPrototype):String {
 		if (value < 0 || value >= eproto.constructs.length)
-			throw new haxe.Exception("Out of range [0," + eproto.constructs.length + ")");
+			throw new Exception("Out of range [0," + eproto.constructs.length + ")");
 		return eproto.constructs[value].name;
 	}
 

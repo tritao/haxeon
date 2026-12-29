@@ -47,7 +47,7 @@ class ClangFrontend {
 				"-fsyntax-only",
 				layoutInput
 			]), null);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			if (options.language == "c++" && layoutInput != options.header)
 				FileSystem.deleteFile(layoutInput);
 			throw error;
@@ -78,7 +78,7 @@ class ClangFrontend {
 					"-o",
 					platformNullDevice()
 				]), null);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			if (FileSystem.exists(probePath))
 				FileSystem.deleteFile(probePath);
 			throw error;

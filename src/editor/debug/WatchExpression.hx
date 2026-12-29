@@ -184,7 +184,7 @@ class WatchParser {
 		}
 		var literal = between(start, pos), value = Std.parseInt(literal);
 		if (value == null)
-			throw new haxe.Exception('Invalid number $literal');
+			throw new Exception('Invalid number $literal');
 		return EInt(value);
 	}
 
@@ -208,13 +208,13 @@ class WatchParser {
 					case "t".code: code = "\t".code;
 					case "0".code: code = 0;
 					case "\\".code, "\"".code, "'".code:
-					case _: throw new haxe.Exception("Invalid escape in a string");
+					case _: throw new Exception("Invalid escape in a string");
 				}
 				result.addChar(code);
 				run = pos;
 			}
 		}
-		throw new haxe.Exception("Unterminated string");
+		throw new Exception("Unterminated string");
 	}
 
 	function name():String {
@@ -262,9 +262,9 @@ class WatchParser {
 
 	function unexpected():Void {
 		if (pos >= bytes.length)
-			throw new haxe.Exception('Unexpected end of "$text"');
+			throw new Exception('Unexpected end of "$text"');
 		var at = bytes.textIndex(pos);
-		throw new haxe.Exception('Unexpected "${text.slice(at, text.indexAfter(at))}" in "$text"');
+		throw new Exception('Unexpected "${text.slice(at, text.indexAfter(at))}" in "$text"');
 	}
 
 	static function isDigit(code:Int):Bool

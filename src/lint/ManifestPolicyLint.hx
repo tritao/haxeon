@@ -166,12 +166,12 @@ class ManifestPolicyLint {
 		var content:String;
 		try {
 			content = File.getContent(manifest);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			findings.push({path: manifest, line: 1, message: 'unreadable manifest: $error'});
 			return;
 		}
 		var doc:Dynamic = try PackageManifest.expandShorthand(TomlDocument.parse(content),
-			manifest) catch (error:haxe.Exception) {
+			manifest) catch (error:Exception) {
 				findings.push({path: manifest, line: 1, message: 'unreadable manifest: $error'});
 				return;
 			};
@@ -291,7 +291,7 @@ class ManifestPolicyLint {
 			return;
 		// With each `${workspace}` replaced; a manifest that uses it wrongly does not load at all, which its build reports.
 		var resolved = try strings(Reflect.field(PackageManifest.decodeResolved(manifest, content),
-			"sourceRoots")) catch (_:haxe.Exception) written;
+			"sourceRoots")) catch (_:Exception) written;
 		var directory = Paths.removeTrailingSlashes(Paths.normalize(Paths.directory(manifest)));
 		for (index in 0...written.length) {
 			var root = Paths.removeTrailingSlashes(Paths.normalize(Paths.isAbsolute(resolved[index])
@@ -316,7 +316,7 @@ class ManifestPolicyLint {
 		if (written.length == 0)
 			return {written: [], absPaths: [], explicit: explicit};
 		var resolved = explicit ? (try strings(Reflect.field(PackageManifest.decodeResolved(manifest, content),
-			field)) catch (_:haxe.Exception) written) : written;
+			field)) catch (_:Exception) written) : written;
 		if (resolved.length != written.length)
 			resolved = written;
 		var directory = Paths.removeTrailingSlashes(Paths.normalize(Paths.directory(manifest)));
@@ -442,7 +442,7 @@ class ManifestPolicyLint {
 	}
 
 	static function containsHxFile(directory:String):Bool {
-		var entries = try FileSystem.readDirectory(directory) catch (_:haxe.Exception) [];
+		var entries = try FileSystem.readDirectory(directory) catch (_:Exception) [];
 		for (name in entries) {
 			var path = Paths.addTrailingSlash(directory) + name;
 			if (FileSystem.isDirectory(path)) {
@@ -583,7 +583,7 @@ class ManifestPolicyLint {
 		try {
 			var inherited = ProjectFormat.inherited(manifest);
 			return inherited != null && ProjectFormat.same(ProjectFormat.parse(section, manifest), inherited);
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return false;
 		}
 	}

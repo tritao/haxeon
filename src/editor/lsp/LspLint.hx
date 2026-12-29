@@ -268,7 +268,7 @@ class LspLint {
 				known = {
 					time: time,
 					size: stat.size,
-					files: try WorkspaceFiles.load(workspace) catch (_: haxe.Exception) null
+					files: try WorkspaceFiles.load(workspace) catch (_: Exception) null
 				};
 				workspaces.set(workspace, known);
 			}
@@ -279,7 +279,7 @@ class LspLint {
 				return [];
 			var excluded = files.excludedRules(path);
 			return rules.filter(rule -> !excluded.contains(rule));
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return rules;
 		}
 	}
@@ -318,7 +318,7 @@ class LspLint {
 		} catch (cancelled:CancellationError) {
 			SourceFile.discardTransients(document.snapshot);
 			throw cancelled;
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			SourceFile.discardTransients(document.snapshot);
 			return [];
 		}
@@ -392,7 +392,7 @@ class LspLint {
 		for (rule in rules) {
 			proceed(token);
 			// A rule that fails on a text being typed finds nothing in it, and the others go on.
-			var found = try rule.find(context) catch (_:haxe.Exception) [];
+			var found = try rule.find(context) catch (_:Exception) [];
 			if (found.length == 0)
 				continue;
 			var whole = wholeFileEdits(rule, context, file);
@@ -436,7 +436,7 @@ class LspLint {
 		var recorder = new RecordingEdits(file);
 		try
 			write(context, recorder)
-		catch (_:haxe.Exception) {}
+		catch (_:Exception) {}
 		return recorder.recorded;
 	}
 
@@ -448,7 +448,7 @@ class LspLint {
 				recorder.removeStatement(edit.start, edit.end);
 		else
 			recorder.replace(edit.start, edit.end, edit.text)
-				catch (_:haxe.Exception) {}
+				catch (_:Exception) {}
 		return recorder.recorded;
 	}
 
@@ -462,14 +462,14 @@ class LspLint {
 
 	/** Resolves active lint rules from the nearest `haxeon.toml`, falling back to `LintManifest.DEFAULT_RULES`. */
 	static function activeRulesFor(path:String):Map<String, Bool> {
-		var manifest = try LintCommand.nearestManifest(path) catch (_:haxe.Exception) null;
+		var manifest = try LintCommand.nearestManifest(path) catch (_:Exception) null;
 		if (manifest != null) {
 			try {
 				var key = FileSystem.absolutePath(manifest);
 				var lintManifest = PackageManifest.parseLint(key, File.getContent(key));
 				if (lintManifest != null)
 					return lintManifest.resolveRules();
-			} catch (_:haxe.Exception) {}
+			} catch (_:Exception) {}
 		}
 		var map:Map<String, Bool> = [];
 		for (rule in LintManifest.DEFAULT_RULES)
@@ -483,8 +483,8 @@ class LspLint {
 			var root = ModulePath.packageRoot(Paths.directory(path), ModulePath.declaredPackage(source));
 			if (root != null)
 				addRoot(roots, {path: root, packagePrefix: null});
-		} catch (_:haxe.Exception) {}
-		var manifest = try LintCommand.nearestManifest(path) catch (_:haxe.Exception) null;
+		} catch (_:Exception) {}
+		var manifest = try LintCommand.nearestManifest(path) catch (_:Exception) null;
 		if (manifest != null)
 			for (projectRoot in manifestRoots(manifest, []))
 				addRoot(roots, projectRoot);
@@ -494,14 +494,14 @@ class LspLint {
 	}
 
 	static function manifestRoots(manifest:String, visiting:Array<String>):Array<LintRoot> {
-		var key:Null<String> = try FileSystem.absolutePath(manifest) catch (_:haxe.Exception) null;
+		var key:Null<String> = try FileSystem.absolutePath(manifest) catch (_:Exception) null;
 		if (key == null || visiting.indexOf(key) >= 0)
 			return [];
 		visiting.push(key);
 		var roots:Array<LintRoot> = [], directory = Paths.directory(key), raw:Dynamic = null;
 		try
 			raw = PackageManifest.decodeResolved(key, File.getContent(key))
-		catch (_:haxe.Exception) {}
+		catch (_:Exception) {}
 		if (raw != null) {
 			var sourceRoots:Null<Array<String>> = raw.sourceRoots;
 			var unscoped:Array<String> = (raw.unscopedSourceRoots is Array) ? cast raw.unscopedSourceRoots : [];
@@ -580,7 +580,7 @@ class LspLint {
 				programs.set(path, null);
 				return null;
 			}
-			source = try File.getContent(path) catch (_:haxe.Exception) null;
+			source = try File.getContent(path) catch (_:Exception) null;
 			if (source == null) {
 				programs.set(path, null);
 				return null;
@@ -589,7 +589,7 @@ class LspLint {
 		var program:Null<AstProgram> = try {
 			var processed = ConditionalCompilation.process(new SourceFile(path, source), ["hl" => "1"]).text;
 			new Parser(new Lexer(new SourceFile(path, processed)).tokenize()).parseProgram();
-		} catch (_:haxe.Exception) null;
+		} catch (_:Exception) null;
 		programs.set(path, program);
 		return program;
 	}

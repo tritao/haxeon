@@ -55,7 +55,7 @@ class ProfilerService {
 			};
 			mutex.release();
 			return result;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			mutex.release();
 			throw error;
 		}
@@ -201,7 +201,7 @@ class ProfilerService {
 								newRevision: change.newRevision
 							});
 						}
-					} catch (error:haxe.Exception) {
+					} catch (error:Exception) {
 						message = snapshot(current, true);
 						Reflect.setField(message, "error", Std.string(error));
 					}
@@ -212,7 +212,7 @@ class ProfilerService {
 						output({method: "haxeon/profilerMetadataChanged", params: change});
 				}
 			}
-		} catch (_:haxe.Exception) {}
+		} catch (_:Exception) {}
 		stopped.release();
 	}
 

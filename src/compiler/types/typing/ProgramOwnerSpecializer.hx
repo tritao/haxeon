@@ -361,7 +361,7 @@ class ProgramOwnerSpecializer {
 				request)
 				: typer.bodyTyper.typeFunction(method, declaration.name, method.isStatic, request.substitutions,
 				methodName, null, request.name, request.typeArguments);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			session.endUnit(unit);
 			throw error;
 		}
@@ -618,7 +618,7 @@ class ProgramOwnerSpecializer {
 					throw new InternalError('No shape was made for owner specialization "${request.name}"');
 				shape = madeShape;
 				fields = completeOwnerFields(typer, declaration, request, shape);
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				session.endUnit(shapeUnit);
 				throw error;
 			}
@@ -708,7 +708,7 @@ class ProgramOwnerSpecializer {
 					typedMethod = ProgramBodyTyping.prependInstanceInitializers(bodyTyper, typedMethod,
 						declaration.name, instanceInitializers,
 						session.representation.receiverType(declaration.name, substitutions));
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				session.endUnit(methodUnit);
 				throw error;
 			}

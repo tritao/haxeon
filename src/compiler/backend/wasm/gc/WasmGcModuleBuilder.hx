@@ -371,7 +371,7 @@ class WasmGcModuleBuilder {
 					-1, 0, 0, globalsById, [], closureTypes, tableSlots, exceptionTag, [], program,
 					representation, staticData.addresses, false, false, null, null),
 					() -> gcContext.stringLiteralTouches == beforeStrings);
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				throw new InternalError('Wasm GC lowering failed in ${fn.name}: ${Std.string(error)}');
 			}
 		}
@@ -1034,7 +1034,7 @@ class WasmGcModuleBuilder {
 				case Value:
 					try
 						gcCNativeValueType(native.arguments[index])
-					catch (error:haxe.Exception)
+					catch (error:Exception)
 						throw new InternalError('Wasm GC C native "${native.name}" value argument $index is unsupported: $error');
 				case BytesInput(lengthArgument):
 					if ((switch (native.arguments[index]) {

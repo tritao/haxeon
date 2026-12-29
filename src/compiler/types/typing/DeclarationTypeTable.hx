@@ -277,7 +277,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 		if (typing == null || ownerShapes.exists(request.name) || shaping.exists(request.name))
 			return;
 		shaping.set(request.name, true);
-		var shape = try typing.typeOwnerShape(request) catch (error:haxe.Exception) {
+		var shape = try typing.typeOwnerShape(request) catch (error:Exception) {
 			shaping.remove(request.name);
 			throw error;
 		}
@@ -562,7 +562,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 		}
 		fields.set(key, InProgress(null));
 		forcing.push(key);
-		var unit = try typeUnit(classDecl, field, null) catch (error:haxe.Exception) {
+		var unit = try typeUnit(classDecl, field, null) catch (error:Exception) {
 			forcing.pop();
 			fields.set(key, Failed);
 			throw error;
@@ -786,7 +786,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 			typingSession.recover(mark, error);
 			typingSession.leavesOutBodies = true;
 			return;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			forcing.pop();
 			functions.set(key, Failed);
 			throw error;

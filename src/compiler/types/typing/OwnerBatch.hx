@@ -32,7 +32,7 @@ class OwnerWork {
 	/** What each method's signature and body use (`TypedProgramAssembler.functionUses`), or null when typing has yet to settle one. */
 	var uses:Null<Array<Null<ProgramTypeUses>>> = null;
 
-	var failure:Null<haxe.Exception> = null;
+	var failure:Null<Exception> = null;
 
 	function new(request:GenericOwnerRepresentation, declaration:AstClass, shape:TypedClass) {
 		this.request = request;
@@ -180,7 +180,7 @@ private class OwnerWorker {
 				: null).typed;
 			work.uses = usesOf(session, typed);
 			work.typed = typed;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			failed = true;
 			work.failure = error;
 		}

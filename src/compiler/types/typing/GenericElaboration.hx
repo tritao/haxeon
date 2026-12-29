@@ -76,7 +76,7 @@ class GenericElaboration extends TypedTypeMap {
 		try {
 			var rootStart = rewriteStmts(body, body.rootStart, body.rootCount, dst);
 			return typer.finishBuilder(rootStart, body.rootCount);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			typer.abortBuilder();
 			throw error;
 		}
@@ -128,7 +128,7 @@ class GenericElaboration extends TypedTypeMap {
 								];
 								madeId = typer.elaborateGenericCallId(call, rawArgs, span, type);
 								tempBody = typer.finishBuilder(0, 0);
-							} catch (error:haxe.Exception) {
+							} catch (error:Exception) {
 								typer.abortBuilder();
 								throw error;
 							}
@@ -136,7 +136,7 @@ class GenericElaboration extends TypedTypeMap {
 							try {
 								resultId = rewriteExpr(tempBody, madeId, dst);
 								tempBody.release();
-							} catch (error:haxe.Exception) {
+							} catch (error:Exception) {
 								tempBody.release();
 								throw error;
 							}
@@ -161,7 +161,7 @@ class GenericElaboration extends TypedTypeMap {
 								];
 								madeId = typer.elaborateDecisionId(madeIn(decision), rawValues, type);
 								tempBody = typer.finishBuilder(0, 0);
-							} catch (error:haxe.Exception) {
+							} catch (error:Exception) {
 								typer.abortBuilder();
 								throw error;
 							}
@@ -169,7 +169,7 @@ class GenericElaboration extends TypedTypeMap {
 							try {
 								resultId = rewriteExpr(tempBody, madeId, dst);
 								tempBody.release();
-							} catch (error:haxe.Exception) {
+							} catch (error:Exception) {
 								tempBody.release();
 								throw error;
 							}

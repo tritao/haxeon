@@ -892,7 +892,7 @@ class LanguageService {
 			recoverCurrentSyntax(entryModule);
 			PeakProbe.mark("lsp-recover-done");
 			throw error;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			var message = Std.string(error);
 			if ((roots == null || roots.length == 0) && message == "Stack overflow")
 				recordAnalysisOutcome(entryModule, Failed(message));
@@ -1475,7 +1475,7 @@ class LanguageService {
 				if (indexModuleBodies(state, token))
 					indexed = true;
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			if (readsSession)
 				compiler.semanticWorkspace.invalidateResolutionCache();
 			throw error;

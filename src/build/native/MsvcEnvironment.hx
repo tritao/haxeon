@@ -40,7 +40,7 @@ class MsvcEnvironment {
 				unavailable.set(tools.argument, true);
 				result = false;
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			ensureMutex.release();
 			throw error;
 		}

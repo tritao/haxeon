@@ -260,7 +260,7 @@ class ActionFingerprint {
 						return reported;
 					}, (index, digest) -> digest == expected[index] ? null : differing(index, digest));
 				fields.add('compiler-inputs:$current');
-			} catch (_:haxe.Exception) {
+			} catch (_:Exception) {
 				fields.add("invalid-compiler-inputs");
 			}
 		}
@@ -307,7 +307,7 @@ class ActionFingerprint {
 			return null;
 		try {
 			return ManifestObject.parseJson(File.getContent(path), path).nullableString("fingerprint");
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return null;
 		}
 	}
@@ -535,7 +535,7 @@ class ActionFingerprint {
 				}
 			}
 			return revision;
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return null;
 		}
 	}

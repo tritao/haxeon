@@ -173,10 +173,10 @@ class CompilerClient {
 			input.close();
 			return "sampled:" + path + ":" + stat.dev + ":" + stat.ino + ":" + stat.size + ":"
 				+ stat.mtime.getTime() + ":" + stat.ctime.getTime() + ":" + std.crypto.Sha256.digest(sample).toHex();
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			try
 				input.close()
-			catch (_:haxe.Exception) {}
+			catch (_:Exception) {}
 			throw error;
 		}
 	}
@@ -348,7 +348,7 @@ class CompilerClient {
 							return lint != null ? lint.answered(code) : code;
 					}
 				}
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				if (release != null)
 					release();
 				if (releaseStart != null)
@@ -356,7 +356,7 @@ class CompilerClient {
 				if (connection != null)
 					try
 						connection.socket.close()
-					catch (_:haxe.Exception) {}
+					catch (_:Exception) {}
 				// A connection queued at idle shutdown closes after the worker drops its rendezvous and saves history.
 				if (!retried && !received && connection != null && statePath != null) {
 					var state = readState(statePath);
@@ -455,11 +455,11 @@ class CompilerClient {
 						return code;
 				}
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			if (connection != null)
 				try
 					connection.socket.close()
-				catch (_:haxe.Exception) {}
+				catch (_:Exception) {}
 			if (releaseMemory != null)
 				releaseMemory();
 			BuildOutput.line("One-shot compiler server unavailable; using direct compilation: "
@@ -475,7 +475,7 @@ class CompilerClient {
 		try {
 			ensureArtifact(compilerSource, workerArtifact, home, build.CompilerSources.WORKER_MAIN,
 				session == null ? null : session.digests, true, prebuiltWorker);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			releaseBuild();
 			throw error;
 		}
@@ -560,10 +560,10 @@ class CompilerClient {
 		try {
 			CompilerServerProtocol.writeRequest(connection.socket.output, connection.token, Ping);
 			connection.socket.close();
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			try
 				connection.socket.close()
-			catch (_:haxe.Exception) {}
+			catch (_:Exception) {}
 			return null;
 		}
 		return Math.max(0.25, idleSeconds / 3);
@@ -571,7 +571,7 @@ class CompilerClient {
 
 	/** The state a worker published, or null when there is none a client can reach. */
 	static function readState(statePath:String):Null<CompilerServerState> {
-		var text:Null<String> = try File.getContent(statePath) catch (_:haxe.Exception) null;
+		var text:Null<String> = try File.getContent(statePath) catch (_:Exception) null;
 		return text == null ? null : CompilerServerProtocol.decodeState(text);
 	}
 
@@ -585,11 +585,11 @@ class CompilerClient {
 			socket.setTimeout(0.2);
 			socket.connect(new Host("127.0.0.1"), state.port);
 			return {socket: socket, token: state.token};
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			if (socket != null)
 				try
 					socket.close()
-				catch (_:haxe.Exception) {}
+				catch (_:Exception) {}
 			return null;
 		}
 	}
@@ -649,11 +649,11 @@ class CompilerClient {
 			try {
 				File.copy(artifact, temporary);
 				AtomicFile.replaceFile(temporary, artifact, PUBLISH_RETRY_SECONDS);
-			} catch (_:haxe.Exception) {
+			} catch (_:Exception) {
 				_ = FileTree.removeAll(temporary);
 			}
 			return FileSystem.exists(artifact);
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return FileSystem.exists(artifact);
 		}
 	}
@@ -701,7 +701,7 @@ class CompilerClient {
 				File.saveContent(artifact + TextDigest.PROGRAM_IDENTITY_SUFFIX, identity);
 			AtomicFile.replaceFile(built, artifact, PUBLISH_RETRY_SECONDS);
 			_ = FileTree.removeAll(temporary);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			_ = FileTree.removeAll(temporary);
 			throw error;
 		}
@@ -779,7 +779,7 @@ class CompilerClient {
 			text = Json.stringify({state: statePath, arguments: arguments});
 		try {
 			AtomicFile.writeText(path, text);
-		} catch (_:haxe.Exception) {}
+		} catch (_:Exception) {}
 	}
 
 	/**
@@ -792,7 +792,7 @@ class CompilerClient {
 			var link = ManifestObject.parseJson(File.getContent(path), path);
 			state = link.nullableString("state");
 			items = link.optionalArray("arguments");
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return null;
 		}
 		if (state == null || items == null)
@@ -870,10 +870,10 @@ class CompilerClient {
 					case response:
 						take(response);
 				}
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			try
 				socket.close()
-			catch (_:haxe.Exception) {}
+			catch (_:Exception) {}
 			return false;
 		}
 	}
@@ -1006,7 +1006,7 @@ class CompilerClient {
 				Paths.withoutExtension(Paths.withoutDirectory(artifact)) + "-one-shot");
 			try {
 				ensureArtifact(compilerSource, artifact, home, "compiler.driver.CompilerMain");
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				releaseBuild();
 				throw error;
 			}
@@ -1014,12 +1014,12 @@ class CompilerClient {
 			var release = lockSessions(directory);
 			try {
 				removeStaleFiles(directory, Paths.withoutDirectory(artifact));
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				release();
 				throw error;
 			}
 			release();
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			BuildOutput.line("Compiled one-shot compiler unavailable; interpreting the compiler: "
 				+ Std.string(error));
 			return fallback();
@@ -1090,7 +1090,7 @@ class CompilerClient {
 			close();
 			_ = FileTree.removeAll(script);
 			return status;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			_ = FileTree.removeAll(script);
 			throw error;
 		}
@@ -1189,7 +1189,7 @@ class CompilerClient {
 								+ '${Math.ceil(missing / 1048576)} MB more than is free');
 						}
 				}
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				release();
 				throw error;
 			}
@@ -1224,7 +1224,7 @@ class CompilerClient {
 			else if (path != ownState && !running.exists(output) && stateFileName().match(entry))
 				try
 					idle.push({path: path, modified: FileSystem.stat(path).mtime.getTime(), memory: memory})
-				catch (_:haxe.Exception) {}
+				catch (_:Exception) {}
 		}
 		// Another request for this output is being served: this one waits for its worker, which takes nothing more for it.
 		var need = running.exists(outputKey) ? 0 : expected - own,
@@ -1308,7 +1308,7 @@ class CompilerClient {
 			release = lockSessions(directory, lockSeconds);
 			retireWorkers(directory, version, key, retireSeconds, answerSeconds);
 			ran = true;
-		} catch (_:haxe.Exception) {}
+		} catch (_:Exception) {}
 		if (release != null)
 			release();
 		return ran;
@@ -1346,7 +1346,7 @@ class CompilerClient {
 				// A PID may be invisible in this client's process namespace even while its worker is serving.
 				try
 					FileSystem.deleteFile(statePath)
-				catch (_:haxe.Exception) {}
+				catch (_:Exception) {}
 				continue;
 			}
 			if (entry == currentKey + ".json") {
@@ -1364,7 +1364,7 @@ class CompilerClient {
 					memory: memory == null ? 0 : memory,
 					busy: busy
 				})
-			catch (_:haxe.Exception) {}
+			catch (_:Exception) {}
 		}
 		resident.sort((left, right) -> left.modified < right.modified ? -1 : (left.modified > right.modified ? 1 : 0));
 		var limit = positiveSetting("HAXEON_COMPILER_WORKERS", 4),
@@ -1405,7 +1405,7 @@ class CompilerClient {
 			if (!commandLine.contains(Paths.withoutDirectory(statePath)))
 				return null;
 			return CompilerMemory.ofProcess(pid);
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return 0;
 		}
 	}
@@ -1448,7 +1448,7 @@ class CompilerClient {
 					continue;
 				}
 				liveVersions.set(entry.split("-")[0], true);
-			} catch (_:haxe.Exception) {}
+			} catch (_:Exception) {}
 		}
 		for (entry in entries) {
 			var path = Paths.join([directory, entry]);
@@ -1460,7 +1460,7 @@ class CompilerClient {
 					|| temporaryName.match(entry);
 				if (stale && FileSystem.stat(path).mtime.getTime() < cutoff)
 					_ = FileTree.removeAll(path);
-			} catch (_:haxe.Exception) {}
+			} catch (_:Exception) {}
 		}
 	}
 
@@ -1495,7 +1495,7 @@ class CompilerClient {
 				case Status(0): true;
 				case _: false;
 			};
-		} catch (_:haxe.Exception) {}
+		} catch (_:Exception) {}
 		connection.socket.close();
 		return retired;
 	}

@@ -28,7 +28,7 @@ import compiler.types.TypedAst.TypedProgram;
 import compiler.types.TypedBody;
 
 /** What keeps an enum from being proven unboxed: the program may box it, or may not. */
-private class NoGcUnproven extends haxe.Exception {}
+private class NoGcUnproven extends Exception {}
 
 /**
  * Proves from the typed program that its build keeps an enum with payloads unboxed, without lowering the program.

@@ -148,7 +148,7 @@ class EnumEqualityGenerator {
 						parameters ? parametersFunction(session, typer, request) : creator ? creatorFunction(session,
 						typer, request, builder) : equalityFunction(session, request, reflective, builder));
 					session.leaveBody(context);
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					builder.abort();
 					session.leaveBody(context);
 					throw error;
@@ -187,7 +187,7 @@ class EnumEqualityGenerator {
 			var rootCount = b.stmtStack.length - rootMark,
 				rootStart = b.commitStmts(rootMark);
 			compactBody = typer.finishBuilder(rootStart, rootCount);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			typer.abortBuilder();
 			throw error;
 		}

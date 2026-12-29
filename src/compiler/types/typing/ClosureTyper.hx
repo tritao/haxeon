@@ -497,7 +497,7 @@ class ClosureTyper {
 				var count = b.stmtStack.length - mark;
 				var start = b.commitStmts(mark);
 				compactBody = bodyTyper.finishBuilder(start, count);
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				bodyTyper.abortBuilder();
 				throw error;
 			}

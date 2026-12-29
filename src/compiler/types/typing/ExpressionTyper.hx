@@ -112,7 +112,7 @@ class ExpressionTyper {
 				try {
 					softConditionalExpected = isSoftExpected;
 					value = typeColumnarExpressionId(body, innerId, scope, expectedType, inferDynamicLambdaResult);
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					softConditionalExpected = false;
 					session.currentContext.scopeMetadata(meta, -1);
 					throw error;
@@ -858,7 +858,7 @@ class ExpressionTyper {
 			bodyTyper.enterStructureSwitch(span, rewrite.columns);
 			try
 				typedId = bodyTyper.typeExpressionId(rewrite.rewritten, scope, expectedType)
-			catch (error:haxe.Exception) {
+			catch (error:Exception) {
 				bodyTyper.leaveStructureSwitch();
 				throw error;
 			}

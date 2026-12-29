@@ -198,21 +198,21 @@ class LintContext {
 	public function rawTokens():Null<Array<Token>> {
 		var known = raw;
 		if (known == null)
-			raw = known = {tokens: try new Lexer(file).tokenize() catch (_: haxe.Exception) null};
+			raw = known = {tokens: try new Lexer(file).tokenize() catch (_: Exception) null};
 		return known.tokens;
 	}
 
 	public function orderTokens():Null<Array<Token>> {
 		var known = ordered;
 		if (known == null)
-			ordered = known = {tokens: try ImportOrder.tokens(path, source) catch (_: haxe.Exception) null};
+			ordered = known = {tokens: try ImportOrder.tokens(path, source) catch (_: Exception) null};
 		return known.tokens;
 	}
 
 	public function code():Null<Array<FormatToken>> {
 		var known = formatted;
 		if (known == null)
-			formatted = known = {tokens: try FormatTokenTools.code(path, source) catch (_: haxe.Exception) null};
+			formatted = known = {tokens: try FormatTokenTools.code(path, source) catch (_: Exception) null};
 		return known.tokens;
 	}
 

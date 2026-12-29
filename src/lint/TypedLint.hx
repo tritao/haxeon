@@ -453,7 +453,7 @@ class TypedLint {
 		for (member in projects) {
 			var project:Null<ResolvedProject> = try ProjectDiscovery.resolveWith(resolver, member.manifestPath, null,
 				null,
-				false) catch (error:haxe.Exception) {
+				false) catch (error:Exception) {
 					if (workspaceFiles != null)
 						throw error;
 					null;
@@ -541,7 +541,7 @@ class TypedLint {
 			if (owned.length > 0)
 				try
 					prepared.set(memberIndex, prepare(memberIndex))
-				catch (_:haxe.Exception) {
+				catch (_:Exception) {
 					// Reported below, when the member's turn comes.
 				}
 		}
@@ -1343,7 +1343,7 @@ class TypedLint {
 					lint.reportErrors(error);
 					failed = true;
 				}
-			} catch (_:haxe.Exception) {
+			} catch (_:Exception) {
 				if (recordCandidates)
 					failed = true;
 			}
@@ -1381,7 +1381,7 @@ class TypedLint {
 							roots: roots,
 							recordCandidates: true
 						});
-				} catch (_:haxe.Exception) {
+				} catch (_:Exception) {
 					// Reported below via standalone fallback.
 				}
 			}
@@ -1639,7 +1639,7 @@ class TypedLint {
 									roots: roots,
 									recordCandidates: false
 								});
-						} catch (_:haxe.Exception) {}
+						} catch (_:Exception) {}
 					}
 					if (specs.length >= 2) {
 						var answered = SharedLint.analyzeUnreachable(specs, stdlib, (spec, found) -> {
@@ -1889,7 +1889,7 @@ class TypedLint {
 			if (TypedSharedMutableStatics.isRuleDisabledInSource(file.text))
 				continue;
 			var code:Null<Array<compiler.formatter.FormatToken>> = try FormatTokenTools.code(file.path, file.text)
-				catch (_:haxe.Exception) null;
+				catch (_:Exception) null;
 			if (code == null)
 				continue;
 			for (shared in SharedMutableStatics.find(code)) {
@@ -1948,7 +1948,7 @@ class TypedLint {
 	function turnedOff(path:String, file:SourceFile):Bool {
 		var known = off.get(path);
 		if (known == null) {
-			var source = try File.getContent(path) catch (_:haxe.Exception) file.text;
+			var source = try File.getContent(path) catch (_:Exception) file.text;
 			known = LintSuppressions.rulesOff(source).exists(rule);
 			off.set(path, known);
 		}

@@ -183,7 +183,7 @@ class BodyTyper implements BodyTyping {
 				builderPool.pop();
 			builderDepth--;
 			return id;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			if (previous != null)
 				builderPool[index] = previous;
 			else
@@ -423,7 +423,7 @@ class BodyTyper implements BodyTyping {
 			pool.end(around);
 			declarations.typingFunction = enclosingFunction;
 			return typed;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			pool.abandon(around);
 			declarations.typingFunction = enclosingFunction;
 			// The editor indexes what the body's statements that type give (`TypingSession.typePartialBodies`): a declared body, as
@@ -449,7 +449,7 @@ class BodyTyper implements BodyTyping {
 			var typed = type();
 			partialBody = false;
 			return typed;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			partialBody = false;
 			throw error;
 		}
@@ -463,7 +463,7 @@ class BodyTyper implements BodyTyping {
 			var typed = type();
 			declarations.typingFunction = enclosingFunction;
 			return typed;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			declarations.typingFunction = enclosingFunction;
 			throw error;
 		}
@@ -788,7 +788,7 @@ class BodyTyper implements BodyTyping {
 				var count = b.stmtStack.length - mark;
 				var start = b.commitStmts(mark);
 				compactBody = finishBuilder(start, count);
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				abortBuilder();
 				throw error;
 			}
@@ -1039,7 +1039,7 @@ class BodyTyper implements BodyTyping {
 					owner, isStatic, () -> captured))));
 			}
 			return new GenericBody(name, fn, owner, isStatic, receiver, substitutions, made.reads, null, error);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			pool.resume(around);
 			throw error;
 		}
@@ -1259,7 +1259,7 @@ class BodyTyper implements BodyTyping {
 			var made = genericInstantiation.makeCallId(call, argIds, span, represent);
 			context.localTypeRepresentation = previous;
 			return made;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			context.localTypeRepresentation = previous;
 			throw error;
 		}
@@ -1418,7 +1418,7 @@ class BodyTyper implements BodyTyping {
 				cellCaptures: [],
 				span: span
 			};
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			abortBuilder();
 			throw error;
 		}
@@ -1476,7 +1476,7 @@ class BodyTyper implements BodyTyping {
 			var typed = typeFieldInitializerExpression(field, scope, type, label);
 			declarations.typingFunction = enclosingFunction;
 			return typed;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			declarations.typingFunction = enclosingFunction;
 			throw error;
 		}
@@ -1496,7 +1496,7 @@ class BodyTyper implements BodyTyping {
 			var rootMark = b.markStmts();
 			b.pushStmt(b.emitExpressionStmtId(exprId, b.exprSpanAt(exprId)));
 			typed = finishBuilder(b.commitStmts(rootMark), 1);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			abortBuilder();
 			session.monomorphs.discard(frame);
 			throw error;
@@ -1520,7 +1520,7 @@ class BodyTyper implements BodyTyping {
 			var typed = typeInferredFieldInitializerExpression(declared, scope, owner, provisional);
 			declarations.typingFunction = enclosingFunction;
 			return typed;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			declarations.typingFunction = enclosingFunction;
 			throw error;
 		}
@@ -1559,7 +1559,7 @@ class BodyTyper implements BodyTyping {
 			var rootMark = b.markStmts();
 			b.pushStmt(b.emitExpressionStmtId(exprId, b.exprSpanAt(exprId)));
 			typed = finishBuilder(b.commitStmts(rootMark), 1);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			abortBuilder();
 			session.monomorphs.discard(frame);
 			throw error;
@@ -1838,7 +1838,7 @@ class BodyTyper implements BodyTyping {
 				session.currentContext.scopeMetadata(meta, 1);
 				try {
 					typeColumnarStatement(body, innerId, scope, result);
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					session.currentContext.scopeMetadata(meta, -1);
 					throw error;
 				}
@@ -1908,7 +1908,7 @@ class BodyTyper implements BodyTyping {
 				enterStructureSwitch(span, rewrite.columns);
 				try
 					typeBuiltStatements(rewrite.rewritten, scope, result)
-				catch (error:haxe.Exception) {
+				catch (error:Exception) {
 					leaveStructureSwitch();
 					throw error;
 				}

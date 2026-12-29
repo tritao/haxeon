@@ -421,7 +421,7 @@ class NoGcCheck {
 				// What else keeps this program from building is the build's to say.
 				errors = [for (diagnostic in error.diagnostics) if (diagnostic.code == DiagnosticCode.NO_GC_ALLOCATION)
 					diagnostic];
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				host.state.undoUntaken();
 				throw error;
 			}

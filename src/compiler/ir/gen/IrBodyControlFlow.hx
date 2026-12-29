@@ -31,7 +31,7 @@ class IrBodyControlFlow {
 		gen.scratch.loweringScopedDisposal = scopedDisposal;
 		try {
 			IrBodyLowering.lowerStmts(gen, typedBody, stmtsStart, stmtsCount, builder, localTypes, span.end);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			gen.scratch.loweringScopedDisposal = previous;
 			throw error;
 		}

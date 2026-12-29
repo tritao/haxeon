@@ -58,12 +58,12 @@ class ArtifactCache {
 				applyMode(output, outputs[index].mode);
 			}
 			return true;
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			for (temp in temporary)
 				try
 					if (FileSystem.exists(temp))
 						FileSystem.deleteFile(temp)
-				catch (_:haxe.Exception) {}
+				catch (_:Exception) {}
 			return false;
 		}
 	}
@@ -97,7 +97,7 @@ class ArtifactCache {
 				FileSystem.rename(temporary, directory);
 			else
 				FileTree.removeAll(temporary).unwrap();
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			if (FileSystem.exists(temporary))
 				FileTree.removeAll(temporary).unwrap();
 		}
@@ -122,7 +122,7 @@ class ArtifactCache {
 				});
 			}
 			return outputs;
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return null;
 		}
 	}

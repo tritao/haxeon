@@ -299,7 +299,7 @@ class LayeringLint {
 		var document:Dynamic = try {
 			var content = File.getContent(policyPath);
 			WorkspaceManifest.isToml(policyPath) ? TomlDocument.parse(content) : Json.parse(content);
-		} catch (error:haxe.Exception)
+		} catch (error:Exception)
 			throw new InternalError('Invalid layering policy $policyPath: $error');
 		var policy:Dynamic = Reflect.field(document, "layering");
 		if (policy == null)
@@ -940,7 +940,7 @@ class LayeringLint {
 
 	/** Reads the leading `package a.b;` header of `file`, returning `""` for `package;`, or null when absent. */
 	static function declaredPackage(path:String):Null<String> {
-		var source:Null<String> = try File.getContent(path) catch (_:haxe.Exception) null;
+		var source:Null<String> = try File.getContent(path) catch (_:Exception) null;
 		if (source == null)
 			return null;
 		var bytes = source.utf8Bytes(), i = 0, len = bytes.length;
@@ -1161,7 +1161,7 @@ class LayeringLint {
 	static function tokenize(path:String, file:SourceFile):Null<Array<Token>> {
 		try {
 			return new Lexer(file).tokenize();
-		} catch (_:haxe.Exception) {}
+		} catch (_:Exception) {}
 		var bytes = file.bytes.sub(0, file.bytes.length);
 		try {
 			for (offset in 0...bytes.length)
@@ -1169,7 +1169,7 @@ class LayeringLint {
 					for (index in offset...ConditionalCompilation.directiveEnd(file, offset))
 						bytes.set(index, " ".code);
 			return new Lexer(new SourceFile(path, bytes.toString())).tokenize();
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return null;
 		}
 	}

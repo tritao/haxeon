@@ -80,7 +80,7 @@ class NativeManifest {
 			try {
 				if (Target.parse(supportedTarget).equals(target))
 					return true;
-			} catch (_:haxe.Exception) {
+			} catch (_:Exception) {
 				// PackageManifest validates these values; keep this check defensive.
 			}
 		return false;
@@ -1047,7 +1047,7 @@ class PackageManifest {
 		var raw:Dynamic;
 		try {
 			raw = isToml(path) ? TomlDocument.parse(content) : Json.parse(content);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			throw new InternalError('Could not parse $path: ${Std.string(error)}');
 		}
 		if (!ManifestSchema.isObject(raw))
@@ -1127,7 +1127,7 @@ class PackageManifest {
 				throw new InternalError('$path "unscopedSourceRoots" must name roots listed in "sourceRoots"');
 		try {
 			Target.parse(target);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			throw new InternalError('$path has an invalid target "$target": ${Std.string(error)}');
 		}
 		var rawDependencies = raw.optionalObject("dependencies");
@@ -1179,7 +1179,7 @@ class PackageManifest {
 			for (supportedTarget in supportedTargets)
 				try {
 					Target.parse(supportedTarget);
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					throw new InternalError('$path "native.targets" contains an invalid target "$supportedTarget": ${Std.string(error)}');
 				}
 			native = new NativeManifest(nativeSources, includeDirs, standard, cmake, supportedTargets, cargo,
@@ -1711,7 +1711,7 @@ class PackageManifest {
 		if (target != null)
 			try {
 				Target.parse(target);
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				throw new InternalError('$path defaults has an invalid target "$target": ${Std.string(error)}');
 			}
 		var lint = parseWorkspaceLint(defaults, path);
@@ -1874,7 +1874,7 @@ class PackageManifest {
 	 */
 	public static function dependencyDirectory(raw:Dynamic, name:String, manifestPath:String):Null<String> {
 		var source:Null<project.sources.PackageSource> = try resolveDependencySource(raw, name, manifestPath)
-			catch (_:haxe.Exception) null;
+			catch (_:Exception) null;
 		return source == null ? null : switch source {
 			case Path(path) | Workspace(path): path;
 			default: null;
@@ -2045,7 +2045,7 @@ class PackageManifest {
 		var stat:sys.FileStat;
 		try {
 			stat = FileSystem.stat(wsFile);
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return null;
 		}
 		var mtime = stat.mtime.getTime(), size = stat.size;
@@ -2080,7 +2080,7 @@ class PackageManifest {
 					error: null
 				}:WorkspaceContext);
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			({
 				path: wsFile,
 				root: root,
@@ -2120,7 +2120,7 @@ class PackageManifest {
 
 	/** What tells an edit of the file at `path`, or that it is gone. */
 	static function fileStamp(path:String):String {
-		var stat:Null<sys.FileStat> = try FileSystem.stat(path) catch (_:haxe.Exception) null;
+		var stat:Null<sys.FileStat> = try FileSystem.stat(path) catch (_:Exception) null;
 		return stat == null ? "" : '${stat.mtime.getTime()}:${stat.size}';
 	}
 

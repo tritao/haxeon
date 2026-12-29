@@ -72,7 +72,7 @@ class CompareGenerator {
 				try {
 					generated.set(name, compareFunction(session, requested, builder));
 					session.leaveBody(context);
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					builder.abort();
 					session.leaveBody(context);
 					throw error;

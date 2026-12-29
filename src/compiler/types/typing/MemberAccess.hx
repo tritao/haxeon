@@ -428,7 +428,7 @@ class MemberAccess {
 			var result = read();
 			context.privateAccessDepth--;
 			return result;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			context.privateAccessDepth--;
 			throw error;
 		}

@@ -120,7 +120,7 @@ class AotCompiler {
 				if (!unchangedSince(Paths.join([source, path]), published))
 					return false;
 			return true;
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return false;
 		}
 	}
@@ -296,7 +296,7 @@ class SourcesDigest {
 				return null;
 			var known = value();
 			return known != null && StringTools.trim(File.getContent(stampPath)) == known ? known : null;
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return null;
 		}
 	}

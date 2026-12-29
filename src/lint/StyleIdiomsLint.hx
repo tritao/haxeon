@@ -624,7 +624,7 @@ class StyleIdiomsLint {
 		try {
 			src = sys.io.File.getContent(siblingPath);
 			tokens = FormatTokenTools.code(siblingPath, src);
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return false;
 		}
 		var declCount = 0;

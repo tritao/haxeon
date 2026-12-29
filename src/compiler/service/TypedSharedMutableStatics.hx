@@ -595,7 +595,7 @@ class TypedSharedMutableStatics {
 		var index = declarations;
 		if (index == null)
 			return null;
-		return try index.resolve(type, span, subst) catch (_:haxe.Exception) null;
+		return try index.resolve(type, span, subst) catch (_:Exception) null;
 	}
 
 	static function substituteType(type:CompilerType, subst:Map<String, CompilerType>, depth:Int = 0):CompilerType {

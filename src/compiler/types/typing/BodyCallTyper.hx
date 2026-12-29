@@ -849,7 +849,7 @@ class BodyCallTyper {
 			typer.leaveBody(body);
 			typer.defaultArgumentCaller = previousCaller;
 			return typedId;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			typer.leaveBody(body);
 			typer.defaultArgumentCaller = previousCaller;
 			throw error;

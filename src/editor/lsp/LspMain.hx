@@ -60,7 +60,7 @@ class LspMain {
 				output.writeString('Content-Length: ${bytes.length}\r\n\r\n');
 				output.write(bytes);
 				output.flush();
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				outputMutex.release();
 				throw error;
 			}

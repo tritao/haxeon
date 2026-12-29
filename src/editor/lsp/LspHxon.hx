@@ -268,7 +268,7 @@ class LspHxon {
 			if (read != null && read.compare(stamp) == 0)
 				return known;
 		}
-		var text:Null<String> = try File.getContent(path) catch (_:haxe.Exception) null;
+		var text:Null<String> = try File.getContent(path) catch (_:Exception) null;
 		return text == null ? null : remember(key, path, text, stamp, new SourceFile(path, text), known);
 	}
 
@@ -355,11 +355,11 @@ class LspHxon {
 		var queue = [root], next = 0;
 		while (next < queue.length && next < DIRECTORY_LIMIT) {
 			var directory = queue[next++],
-				resolved = try Paths.resolvedKey(FileSystem.fullPath(directory)) catch (_:haxe.Exception) continue;
+				resolved = try Paths.resolvedKey(FileSystem.fullPath(directory)) catch (_:Exception) continue;
 			if (visited.exists(resolved))
 				continue;
 			visited.set(resolved, true);
-			var names = try FileSystem.readDirectory(directory) catch (_:haxe.Exception) continue;
+			var names = try FileSystem.readDirectory(directory) catch (_:Exception) continue;
 			names.sort(Reflect.compare);
 			for (name in names) {
 				var path = Paths.normalize(Paths.join([directory, name]));
@@ -369,7 +369,7 @@ class LspHxon {
 					declaredSchemas(path, into, visited);
 				else if (deep && !StringTools.startsWith(name, ".") && name != "node_modules" && name != "build"
 					&& name != "out"
-					&& (try FileSystem.isDirectory(path) catch (_:haxe.Exception) false))
+					&& (try FileSystem.isDirectory(path) catch (_:Exception) false))
 					queue.push(path);
 			}
 		}
@@ -397,7 +397,7 @@ class LspHxon {
 			var generatedShaders = Paths.normalize(Paths.join([buildRoot, "host", "generated", "shaders"]));
 			if (FileSystem.exists(generatedShaders) && FileSystem.isDirectory(generatedShaders))
 				search(generatedShaders, true, into, visited);
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			// The project's own configuration reports a manifest that does not parse.
 		}
 	}

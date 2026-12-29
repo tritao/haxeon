@@ -168,7 +168,7 @@ class RawMemoryCalls {
 				return {size: layout.size, signed: false};
 		}
 		var shown = compiler.semantic.SemanticSignature.display(type);
-		var hxiType = try NativeLayout.fieldType(type) catch (_:haxe.Exception) {
+		var hxiType = try NativeLayout.fieldType(type) catch (_:Exception) {
 			// A generic class's own methods are typed with its parameters erased, so memory of `T` there has no layout.
 			var erased =
 				"; in a generic class's own methods its type parameters are erased, so use the memory where its type is known";

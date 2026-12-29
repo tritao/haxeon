@@ -451,13 +451,13 @@ class CompilerSession {
 			path = LiveRefusal.path(published);
 		if (!FileSystem.exists(path))
 			return null;
-		var text:Null<String> = try File.getContent(path) catch (_:haxe.Exception) null;
+		var text:Null<String> = try File.getContent(path) catch (_:Exception) null;
 		try
 			FileSystem.deleteFile(path)
-		catch (_:haxe.Exception) {}
+		catch (_:Exception) {}
 		if (text == null)
 			return null;
-		var marker:Null<String> = try File.getContent(published + ".live.full") catch (_:haxe.Exception) null,
+		var marker:Null<String> = try File.getContent(published + ".live.full") catch (_:Exception) null,
 			stated = marker == null ? null : marker.splitOnceLast(":"),
 			expectedIdentity = marker == null ? active.moduleIdentity() : stated == null ? "" : stated.before,
 			record = LiveRefusal.parse(text);
@@ -534,7 +534,7 @@ class CompilerSession {
 				return false;
 			}
 			CompilerDriver.replaceFile(temporary, output + ".live.state");
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			if (FileSystem.exists(temporary))
 				FileSystem.deleteFile(temporary);
 			throw error;
@@ -574,7 +574,7 @@ class CompilerSession {
 				new FfiConfiguration(interfaces, projections));
 			report("resuming the published live module " + File.getContent(published + ".live.full"));
 			return resumed;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			report("live history could not be resumed (" + Std.string(error) + "); starting a new module");
 			return null;
 		}
@@ -721,7 +721,7 @@ class CompilerSession {
 				active.refreshLoadedSource(name, overlay.text);
 			}
 			analysis(active);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			restore();
 			throw error;
 		}
@@ -774,7 +774,7 @@ class CompilerSession {
 					unsavedStore = request;
 					return "another process held the store lock";
 				}
-			} catch (error:haxe.Exception)
+			} catch (error:Exception)
 				return traceFailures(request) ? error.details() : error.message;
 		return null;
 	}
@@ -803,7 +803,7 @@ class CompilerSession {
 						IrFunctionTable.NAME);
 				if (segment != null && input != null)
 					evictedBodies = current.sessionScope.stageMemos.evict(segment, input);
-			} catch (error:haxe.Exception)
+			} catch (error:Exception)
 				Sys.stderr().writeString("IR bodies stay in memory: " + error.message + "\n");
 		functions.forgetWritten();
 		if (unwritten == null && store != null) {

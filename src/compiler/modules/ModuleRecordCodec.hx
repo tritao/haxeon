@@ -311,7 +311,7 @@ class ModuleRecordWriter {
 }
 
 /** Thrown while reading a record that names a file this process does not hold as the record saw it: the record is not taken. */
-class StaleRecord extends haxe.Exception {}
+class StaleRecord extends Exception {}
 
 /** Reads what `ModuleRecordWriter` wrote, placing spans in the files `files` gives by path. */
 class ModuleRecordReader {

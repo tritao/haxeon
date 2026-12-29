@@ -135,7 +135,7 @@ class SourceManifestLoader {
 				}
 				compiler.update(place.path, source, place.module, place.physical, place.packageCode);
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			throw new InternalError("Could not load compiler source " + current + ": " + Std.string(error));
 		}
 		// The manifest is the program's list of files, not the session's identity: a file it no longer names leaves the program
@@ -159,7 +159,7 @@ class SourceManifestLoader {
 	/** The text of the file at `path`, or null when there is none to read. */
 	static function readable(path:String):Null<String>
 		return try (FileSystem.exists(path)
-			&& !FileSystem.isDirectory(path)) ? File.getContent(path) : null catch (_:haxe.Exception) null;
+			&& !FileSystem.isDirectory(path)) ? File.getContent(path) : null catch (_:Exception) null;
 
 	/** The roots in `paths` resolved once, so that placing each of many files does not canonicalize every root again. */
 	static function resolve(paths:Array<String>, ?packageNames:Array<String>):Array<ResolvedRoot> {

@@ -473,7 +473,7 @@ class DeclarationIndex {
 		try {
 			dims = evaluateDimensionExpr(dimExpr);
 			abstractDimensionInProgress.remove(name);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			abstractDimensionInProgress.remove(name);
 			throw error;
 		}
@@ -1126,7 +1126,7 @@ class DeclarationIndex {
 						checkClass(decl);
 						reads.endTo(depth);
 					}
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					reads.endTo(depth);
 					bindReads(null);
 					throw error;
@@ -1146,7 +1146,7 @@ class DeclarationIndex {
 				for (patch in patches)
 					checkClass(patch.next);
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			restore();
 			throw error;
 		}
@@ -1384,7 +1384,7 @@ class DeclarationIndex {
 				checkClass(decl);
 				reads.endTo(depth);
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			reads.endTo(depth);
 			throw error;
 		}
@@ -2304,7 +2304,7 @@ class DeclarationIndex {
 				default:
 					resolved = resolveInner(alias.type, alias.span, resolving, substitutions);
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			// A failed resolution must leave the index as it found it: the next one starts from these counters.
 			if (opened) {
 				openDepth--;

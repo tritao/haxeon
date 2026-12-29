@@ -539,7 +539,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			endSharedReads(recording);
 			endUnit(output);
 			return {typed: typed, output: output};
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			endSharedReads(recording);
 			endUnit(output);
 			throw error;
@@ -715,7 +715,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			var recording = beginSharedReads(name);
 			try {
 				type();
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				endSharedReads(recording);
 				throw error;
 			}
@@ -731,7 +731,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		var recording = beginSharedReads(name);
 		try {
 			type();
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			endSharedReads(recording);
 			endUnit(unit);
 			throw error;
@@ -837,7 +837,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 				if (!field.isStatic && field.initializer != null)
 					recorder.readMember(FactAspect.Initializer, origin.name, field.name);
 		}
-		var typed = try type() catch (error:haxe.Exception) {
+		var typed = try type() catch (error:Exception) {
 			if (recorder != null)
 				recorder.end();
 			endUnit(unit);
@@ -875,7 +875,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		var recorder = reads();
 		if (recorder == null || !recorder.beginDeclaration(name, path, methods, true))
 			return type();
-		var typed = try type() catch (error:haxe.Exception) {
+		var typed = try type() catch (error:Exception) {
 			recorder.end();
 			throw error;
 		}
@@ -898,7 +898,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 				if (!method.isStatic)
 					recorder.readMember(FactAspect.Signature, origin.name, method.name);
 		}
-		var typed = try type() catch (error:haxe.Exception) {
+		var typed = try type() catch (error:Exception) {
 			if (recorder != null)
 				recorder.end();
 			endUnit(unit);
@@ -935,7 +935,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 				if (!field.isStatic && field.initializer != null)
 					recorder.readMember(FactAspect.Initializer, origin.name, field.name);
 		}
-		var result = try type() catch (error:haxe.Exception) {
+		var result = try type() catch (error:Exception) {
 			if (recorder != null)
 				recorder.end();
 			throw error;
@@ -2097,7 +2097,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			var made = withLexicalContext(context, () -> decision.makeId(b, decision.types, valueIds));
 			context.localTypeRepresentation = previous;
 			return made;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			context.localTypeRepresentation = previous;
 			throw error;
 		}
@@ -2235,7 +2235,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 				recorder.standalone.set(helper, true);
 			recorder.end();
 			return made;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			recorder.end();
 			throw error;
 		}
@@ -2311,7 +2311,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			var result = run();
 			bodyContexts.truncate(depth);
 			return result;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			bodyContexts.truncate(depth);
 			throw error;
 		}

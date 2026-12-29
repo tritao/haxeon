@@ -110,7 +110,7 @@ class CompilationUnitSession {
 
 			var created = new Compiler(request.stdlib, null, null, stored);
 			return created.storeLoaded ? {compiler: created, units: [for (unit in matched) unit.header]} : null;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			report("compilation unit cache ignored: " + Std.string(error));
 			return null;
 		}
@@ -192,14 +192,14 @@ class CompilationUnitSession {
 			// 3. Enforce bounded disk cache size while protecting all keys used or saved in this build.
 			cache.prune(DEFAULT_MAX_ENTRIES_PER_UNIT, maxTotalBytes, keepKeys);
 			return new SavedUnits(active, unitCacheDir, saved);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			unsaved(report, error);
 			return null;
 		}
 	}
 
 	/** A failed save costs later builds the reuse and this one nothing, so it is reported and does not fail the build. */
-	static function unsaved(report:Null<(String) -> Void>, error:haxe.Exception):Void
+	static function unsaved(report:Null<(String) -> Void>, error:Exception):Void
 		if (report != null)
 			report("compilation units not saved: " + Std.string(error));
 
@@ -245,7 +245,7 @@ class CompilationUnitSession {
 				if (header != null)
 					interfaceDigests.set(pkg.unitName, header.interfaceDigest);
 			}
-		} catch (_:haxe.Exception) {}
+		} catch (_:Exception) {}
 		return false;
 	}
 
@@ -363,7 +363,7 @@ class CompilationUnitSession {
 			cache.prune(DEFAULT_MAX_ENTRIES_PER_UNIT, DEFAULT_MAX_TOTAL_BYTES, keepKeys);
 			writeUnitStamp(request.unitStamp, cache.heldPath(target.unitName, target.cacheKey));
 			return target;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			unsaved(report, error);
 			writeUnitStamp(request.unitStamp, null);
 			return null;
@@ -424,7 +424,7 @@ class CompilationUnitSession {
 			return null;
 		if (StringTools.endsWith(trimmed, CompilationUnitCache.FILE_EXTENSION))
 			return trimmed;
-		var content:Null<String> = try File.getContent(trimmed) catch (_:haxe.Exception) null;
+		var content:Null<String> = try File.getContent(trimmed) catch (_:Exception) null;
 		if (content == null)
 			return null;
 		for (line in content.split("\n")) {
@@ -447,7 +447,7 @@ class CompilationUnitSession {
 			if (dir != "" && !FileSystem.exists(dir))
 				FileSystem.createDirectory(dir);
 			File.saveContent(stampPath, (artifactPath ?? "") + "\n");
-		} catch (_:haxe.Exception) {}
+		} catch (_:Exception) {}
 	}
 
 	/**
@@ -802,7 +802,7 @@ class CompilationUnitSession {
 			var full = FileSystem.fullPath(path);
 			if (full != null)
 				return Paths.key(full);
-		} catch (_:haxe.Exception) {}
+		} catch (_:Exception) {}
 		return Paths.key(Paths.normalize(path));
 	}
 

@@ -31,7 +31,7 @@ class MemoryContractCodec {
 		var parsed:Dynamic;
 		try {
 			parsed = haxe.Json.parse(File.getContent(path));
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			throw new InternalError('Invalid Wasm memory contract "$path": $error');
 		}
 		var result:MemoryContract = {

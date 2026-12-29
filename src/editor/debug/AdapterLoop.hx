@@ -26,12 +26,12 @@ class LoopTimer {
  */
 class AdapterLoop {
 	final posted = new Channel<Void->Void>();
-	final failed:haxe.Exception->Void;
+	final failed:Exception->Void;
 	var timers:Array<LoopTimer> = [];
 	var stopped = false;
 
 	/** `failed` is told of an exception a posted function or a timer let out; the loop goes on. */
-	public function new(@:escaping failed:haxe.Exception->Void)
+	public function new(@:escaping failed:Exception->Void)
 		this.failed = failed;
 
 	/** Has the loop run `work`; from any thread. */
@@ -85,7 +85,7 @@ class AdapterLoop {
 	function guarded(work:Void->Void):Void {
 		try
 			work()
-		catch (error:haxe.Exception)
+		catch (error:Exception)
 			failed(error);
 	}
 }

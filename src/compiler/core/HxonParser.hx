@@ -194,7 +194,7 @@ class HxonParser {
 		var decoded:Dynamic;
 		try {
 			decoded = Json.parse(raw);
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			fail("Invalid string");
 			return "";
 		}

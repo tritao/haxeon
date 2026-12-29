@@ -32,7 +32,7 @@ class HlcDirectory {
 		var output = File.write(file, true);
 		try {
 			output.writeFullBytes(bytes, 0, length);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			output.close();
 			throw error;
 		}
@@ -56,7 +56,7 @@ class HlcDirectory {
 				same = CText.prefix(block, count).compare(part(bytes, at, count)) == 0;
 				at += count;
 			}
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			// Someone else changed the file while it was read: it is written again.
 			same = false;
 		}

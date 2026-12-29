@@ -35,14 +35,14 @@ class ProcessOutputCapture {
 			stderrDone = new Lock(),
 			stdoutBytes:Null<Bytes> = null,
 			stderrResult:Null<CapturedBytes> = null,
-			stdoutError:Null<haxe.Exception> = null,
-			stderrError:Null<haxe.Exception> = null;
+			stdoutError:Null<Exception> = null,
+			stderrError:Null<Exception> = null;
 
 		Thread.create(() -> {
 			std.thread.Thread.nameCurrent("haxeon.capture.stdout");
 			try
 				stdoutBytes = process.stdout.readAll()
-			catch (error:haxe.Exception) {
+			catch (error:Exception) {
 				stdoutError = error;
 				kill(process);
 			}
@@ -52,7 +52,7 @@ class ProcessOutputCapture {
 			std.thread.Thread.nameCurrent("haxeon.capture.stderr");
 			try
 				stderrResult = read(process.stderr, stderrLimit)
-			catch (error:haxe.Exception) {
+			catch (error:Exception) {
 				stderrError = error;
 				kill(process);
 			}
@@ -74,7 +74,7 @@ class ProcessOutputCapture {
 		var exitCode:Null<Int>;
 		try
 			exitCode = process.exitCode()
-		catch (error:haxe.Exception) {
+		catch (error:Exception) {
 			process.close();
 			throw error;
 		}
@@ -138,6 +138,6 @@ class ProcessOutputCapture {
 	static function kill(process:Process):Void {
 		try
 			process.kill()
-		catch (_:haxe.Exception) {}
+		catch (_:Exception) {}
 	}
 }

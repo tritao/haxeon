@@ -325,7 +325,7 @@ class TestRegistration {
 				if (bytes.get(index) == 0)
 					return "";
 			return bytes.toString();
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return "";
 		}
 	}

@@ -96,7 +96,7 @@ class StructureRelations {
 		converting.push(new StructureConversion(actual, expectedFields));
 		var result = try {
 			firstMismatch(actual, expectedFields) == null;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			converting.pop();
 			throw error;
 		}

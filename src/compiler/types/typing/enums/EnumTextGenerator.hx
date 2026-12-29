@@ -81,7 +81,7 @@ class EnumTextGenerator {
 				try {
 					generated.set(name, textFunction(session, name, request, b));
 					session.leaveBody(context);
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					session.leaveBody(context);
 					throw error;
 				}

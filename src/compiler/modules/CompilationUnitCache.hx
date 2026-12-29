@@ -206,7 +206,7 @@ class CompilationUnitCache {
 		var path = heldPath(unitName, cacheKey);
 		if (path == null)
 			return null;
-		var found = try CompilationUnitCodec.readHeader(path) catch (_:haxe.Exception) null;
+		var found = try CompilationUnitCodec.readHeader(path) catch (_:Exception) null;
 		return found != null && found.unitName == unitName && found.cacheKey.equals(cacheKey) ? found : null;
 	}
 
@@ -218,7 +218,7 @@ class CompilationUnitCache {
 		if (writtenSize(unitName, cacheKey) > 0)
 			try
 				File.saveContent(checkedPath(artifactPath(unitName, cacheKey)), settings)
-			catch (_:haxe.Exception) {}
+			catch (_:Exception) {}
 
 	/** Whether `markChecked` recorded `settings` for the unit where it is held. */
 	public function isChecked(unitName:String, cacheKey:UnitDigest, settings:String):Bool {
@@ -226,7 +226,7 @@ class CompilationUnitCache {
 		if (path == null)
 			return false;
 		var record = checkedPath(path);
-		return try FileSystem.exists(record) && File.getContent(record) == settings catch (_:haxe.Exception) false;
+		return try FileSystem.exists(record) && File.getContent(record) == settings catch (_:Exception) false;
 	}
 
 	static function checkedPath(artifactPath:String):String
@@ -234,7 +234,7 @@ class CompilationUnitCache {
 
 	/** The bytes the writable cache spends on `(unitName, cacheKey)`: 0 when it does not hold it. */
 	public function writtenSize(unitName:String, cacheKey:UnitDigest):Int
-		return try FileSystem.stat(artifactPath(unitName, cacheKey)).size catch (_:haxe.Exception) 0;
+		return try FileSystem.stat(artifactPath(unitName, cacheKey)).size catch (_:Exception) 0;
 
 	/**
 	 * Encodes and atomically stores `artifact` under `<cacheRoot>/<unitName>/<cacheKey>.hxcu`
@@ -251,14 +251,14 @@ class CompilationUnitCache {
 			var output = File.write(tempPath, true);
 			try {
 				compiler.core.SegmentedOutput.write(encoded, output);
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				output.close();
 				throw error;
 			}
 			output.close();
 			try {
 				FileSystem.rename(tempPath, finalPath);
-			} catch (_:haxe.Exception) {
+			} catch (_:Exception) {
 				// On platforms where rename does not overwrite an existing destination (e.g. Windows),
 				// replace explicitly and retry once.
 				if (FileSystem.exists(finalPath) && !FileSystem.isDirectory(finalPath))
@@ -266,11 +266,11 @@ class CompilationUnitCache {
 				FileSystem.rename(tempPath, finalPath);
 			}
 			return finalPath;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			try {
 				if (FileSystem.exists(tempPath))
 					FileSystem.deleteFile(tempPath);
-			} catch (_:haxe.Exception) {}
+			} catch (_:Exception) {}
 			throw error;
 		}
 	}
@@ -300,7 +300,7 @@ class CompilationUnitCache {
 	public static function loadFile(path:String):Null<CompilationUnitArtifact> {
 		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
 			return null;
-		var bytes:Null<haxe.io.Bytes> = try File.getBytes(path) catch (_:haxe.Exception) null;
+		var bytes:Null<haxe.io.Bytes> = try File.getBytes(path) catch (_:Exception) null;
 		if (bytes == null)
 			return null;
 		var artifact = CompilationUnitCodec.tryDecode(bytes);
@@ -319,7 +319,7 @@ class CompilationUnitCache {
 	static function loadFromPath(path:String, unitName:String, expectedKey:UnitDigest):Null<CompilationUnitArtifact> {
 		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
 			return null;
-		var bytes:Null<haxe.io.Bytes> = try File.getBytes(path) catch (_:haxe.Exception) null;
+		var bytes:Null<haxe.io.Bytes> = try File.getBytes(path) catch (_:Exception) null;
 		if (bytes == null)
 			return null;
 		var artifact = CompilationUnitCodec.tryDecode(bytes);
@@ -359,7 +359,7 @@ class CompilationUnitCache {
 		if (cacheRoot == "" || !FileSystem.exists(cacheRoot) || !FileSystem.isDirectory(cacheRoot))
 			return 0;
 
-		var unitDirs:Null<Array<String>> = try FileSystem.readDirectory(cacheRoot) catch (_:haxe.Exception) null;
+		var unitDirs:Null<Array<String>> = try FileSystem.readDirectory(cacheRoot) catch (_:Exception) null;
 		if (unitDirs == null)
 			return 0;
 		unitDirs.sort(Reflect.compare);
@@ -371,11 +371,11 @@ class CompilationUnitCache {
 		for (unitDir in unitDirs) {
 			var dirPath = Paths.join([cacheRoot, unitDir]);
 			var isDir = try FileSystem.exists(dirPath)
-				&& FileSystem.isDirectory(dirPath) catch (_:haxe.Exception) false;
+				&& FileSystem.isDirectory(dirPath) catch (_:Exception) false;
 			if (!isDir)
 				continue;
 
-			var files:Null<Array<String>> = try FileSystem.readDirectory(dirPath) catch (_:haxe.Exception) null;
+			var files:Null<Array<String>> = try FileSystem.readDirectory(dirPath) catch (_:Exception) null;
 			if (files == null)
 				continue;
 			var unitEntries:Array<PruneEntry> = [];
@@ -383,7 +383,7 @@ class CompilationUnitCache {
 				if (fileName.contains(TEMPORARY_INFIX) && !fileName.startsWith(TEMPORARY_INFIX)) {
 					var left = Paths.join([dirPath, fileName]);
 					var age = try Sys.time() - FileSystem.stat(left).mtime.getTime()
-						/ 1000.0 catch (_:haxe.Exception) 0.0;
+						/ 1000.0 catch (_:Exception) 0.0;
 					if (age > ABANDONED_AFTER_SECONDS)
 						tryDeleteFile(left);
 					continue;
@@ -393,7 +393,7 @@ class CompilationUnitCache {
 				var fullPath = Paths.join([dirPath, fileName]);
 				var stat:Null<sys.FileStat> = try {
 					if (FileSystem.isDirectory(fullPath)) null else FileSystem.stat(fullPath);
-				} catch (_:haxe.Exception) null;
+				} catch (_:Exception) null;
 				if (stat == null)
 					continue;
 				unitEntries.push({
@@ -470,7 +470,7 @@ class CompilationUnitCache {
 				return false;
 			FileSystem.deleteFile(path);
 			true;
-		} catch (_:haxe.Exception) false;
+		} catch (_:Exception) false;
 	}
 
 	static function feedDigest(digest:WideDigest, value:UnitDigest):Void

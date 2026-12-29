@@ -532,7 +532,7 @@ class LspDocumentSync {
 								diagnosticMutex.release();
 							}
 							throw cancel;
-						} catch (_:CompileError) {} catch (_:haxe.Exception) {
+						} catch (_:CompileError) {} catch (_:Exception) {
 							std.thread.Thread.recoverStackOverflow();
 						}
 						if (trackBackground) {

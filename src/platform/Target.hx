@@ -50,7 +50,7 @@ class Target {
 			var input = sys.io.File.read("/proc/sys/kernel/arch"), name = StringTools.trim(input.readAll().toString());
 			input.close();
 			return name == "" ? null : name;
-		} catch (_:haxe.Exception) {
+		} catch (_:Exception) {
 			return null;
 		}
 	}

@@ -384,7 +384,7 @@ class FrontendTypingPhase {
 				inferredSignatures: [],
 				checkedBodies: []
 			} : try Typer.type(semantic,
-				typingRequest(keptTyped, unkeptSources, lazySlots)) catch (error:haxe.Exception) {
+				typingRequest(keptTyped, unkeptSources, lazySlots)) catch (error:Exception) {
 					semantic.declarations.bindTolerated(null, null);
 					semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
 					semantic.declarations.bindReads(null);
@@ -515,7 +515,7 @@ class FrontendTypingPhase {
 				semantic.declarations.tolerateUnresolvedReadOnly = false;
 				semantic.declarations.bindTolerated(semantic.tolerated, semantic.toleratedIn);
 				typedResult = try Typer.type(semantic,
-					typingRequest(keptTyped, unkeptSources, lazySlots)) catch (error:haxe.Exception) {
+					typingRequest(keptTyped, unkeptSources, lazySlots)) catch (error:Exception) {
 						semantic.declarations.bindTolerated(null, null);
 						semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
 						semantic.declarations.bindReads(null);

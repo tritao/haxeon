@@ -45,7 +45,7 @@ class Reader {
 
 	function uindex() {
 		var v = index();
-		if (v < 0) throw new haxe.Exception("Expected uindex but got " + v);
+		if (v < 0) throw new Exception("Expected uindex but got " + v);
 		return v;
 	}
 
@@ -65,13 +65,13 @@ class Reader {
 
 	function getString() {
 		var i = index();
-		if (i < 0 || i >= strings.length) throw new haxe.Exception("No string @" + i);
+		if (i < 0 || i >= strings.length) throw new Exception("No string @" + i);
 		return strings[i];
 	}
 
 	function getType():HLType {
 		var i = index();
-		if (i < 0 || i >= types.length) throw new haxe.Exception("No type @" + i);
+		if (i < 0 || i >= types.length) throw new Exception("No type @" + i);
 		return types[i];
 	}
 
@@ -146,7 +146,7 @@ class Reader {
 				for (_ in 0...uindex()) uindex();
 				return HI32;
 			case x:
-				throw new haxe.Exception("Unsupported type value " + x);
+				throw new Exception("Unsupported type value " + x);
 		}
 	}
 
@@ -219,7 +219,7 @@ class Reader {
 						for (_ in 0...uindex()) uindex();
 						uindex();
 					default:
-						throw new haxe.Exception("Don't know how to handle opcode " + op + "("
+						throw new Exception("Don't know how to handle opcode " + op + "("
 							+ Type.getEnumConstructs(Opcode)[op] + ")");
 				}
 			} else {
@@ -253,7 +253,7 @@ class Reader {
 						args3[2] = uindex();
 						return opcode(op, args3);
 					default:
-						throw new haxe.Exception("Don't know how to handle opcode " + op + "("
+						throw new Exception("Don't know how to handle opcode " + op + "("
 							+ Type.getEnumConstructs(Opcode)[op] + ")");
 				}
 			case 1:
@@ -291,12 +291,12 @@ class Reader {
 				c >>= 1;
 				curfile = (c << 8) | _read();
 				if (curfile >= debugFiles.length)
-					throw new haxe.Exception("Invalid debug file");
+					throw new Exception("Invalid debug file");
 			} else if ((c & 2) != 0) {
 				var delta = c >> 6;
 				var count = (c >> 2) & 15;
 				if (i + count > nops)
-					throw new haxe.Exception("Outside range");
+					throw new Exception("Outside range");
 				while (count-- > 0) {
 					debug.push(curfile);
 					debug.push(curline);
@@ -322,10 +322,10 @@ class Reader {
 
 	public function read():Data {
 		if (i.readString(3) != "HLB")
-			throw new haxe.Exception("Invalid HL file");
+			throw new Exception("Invalid HL file");
 		version = _read();
 		if (version <= 1 || version == 9 || version > 11)
-			throw new haxe.Exception("HL Version " + version + " is not supported");
+			throw new Exception("HL Version " + version + " is not supported");
 		hasDebug = uindex() & 1 != 0;
 		var nints = uindex();
 		var nfloats = uindex();

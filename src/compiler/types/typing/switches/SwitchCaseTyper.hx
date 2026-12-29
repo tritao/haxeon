@@ -66,7 +66,7 @@ class SwitchCaseTyper {
 			var match:SwitchPatternMatch;
 			try
 				match = typePattern(patterns[index], caseSpan, subjectId, tupleTypes, constantType, outer, scope)
-			catch (error:haxe.Exception) {
+			catch (error:Exception) {
 				bodyTyper.patternNames = saved;
 				throw error;
 			}

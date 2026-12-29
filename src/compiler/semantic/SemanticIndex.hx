@@ -293,7 +293,7 @@ class SemanticIndex {
 				try
 					setDeclarationType(owner + "." + field.name, field.span,
 						declarations.resolve(fieldType, field.span))
-				catch (_:haxe.Exception)
+				catch (_:Exception)
 					setDeclarationType(owner + "." + field.name, field.span, writtenType(fieldType));
 		}
 		for (method in methods) {
@@ -303,7 +303,7 @@ class SemanticIndex {
 				try
 					setDeclarationType(owner + "." + method.name, method.span,
 						declarations.types.resultType(method))
-				catch (_:haxe.Exception)
+				catch (_:Exception)
 					setDeclarationType(owner + "." + method.name, method.span, writtenType(method.result));
 		}
 	}

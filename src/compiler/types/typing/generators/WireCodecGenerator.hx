@@ -293,7 +293,7 @@ class WireCodecGenerator {
 			var fn = session.typeHelper(name, () -> {
 				var built = try {
 					make();
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					b.abort();
 					throw error;
 				};

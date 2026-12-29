@@ -84,7 +84,7 @@ class Diagnostic {
  * Exception wrapper used to propagate structured diagnostics internally: one, or, when typing recovered from errors in several
  * independent bodies, all of them (`diagnostics`), the first of which is `diagnostic`.
  */
-class CompileError extends haxe.Exception {
+class CompileError extends Exception {
 	public final diagnostic:Diagnostic;
 
 	/** Every diagnostic of the failure, `diagnostic` first. */

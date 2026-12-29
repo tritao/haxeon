@@ -324,7 +324,7 @@ class IrFunctionTable extends QueryObjectTable {
 			loadedFuncBase = previousFuncBase;
 			loadedBodyBase = previousBodyBase;
 			return result;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			reading = previousReading;
 			loaded = previousLoaded;
 			loadedBodyIds = previousBodyIds;

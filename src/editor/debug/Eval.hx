@@ -132,7 +132,7 @@ class Eval {
 				setPtr({ptr: ptr, t: t}, value);
 			case ANative(r, t):
 				if (r.isFpu())
-					throw new haxe.Exception("Can't set a value kept in " + nativeRegName(r));
+					throw new Exception("Can't set a value kept in " + nativeRegName(r));
 				value = castTo(value, t);
 				// a 32-bit write leaves the upper half of a 64-bit register zero, as the code that keeps it there does
 				var bits = switch ([t, value.v]) {
@@ -141,17 +141,17 @@ class Eval {
 					default: t.isPtr() ? getPtr(value) : null;
 				}
 				if (bits == null)
-					throw new haxe.Exception("Don't know how to set " + t.toString());
+					throw new Exception("Don't know how to set " + t.toString());
 				if (!api.writeRegister(currentThread, Api.Register.makeCpu(r.toInt()), bits))
-					throw new haxe.Exception("Can't write " + nativeRegName(r));
+					throw new Exception("Can't write " + nativeRegName(r));
 			default:
-				throw new haxe.Exception("Can't set this value");
+				throw new Exception("Can't set this value");
 		}
 	}
 
 	public function setPtr(ref:Debugger.Address, value:Value):Void {
 		if (ref.ptr.isNull())
-			throw new haxe.Exception("Can't set null ptr");
+			throw new Exception("Can't set null ptr");
 		value = castTo(value, ref.t);
 		switch ([ref.t, value.v]) {
 			case [HI32, VInt(i)]:
@@ -172,7 +172,7 @@ class Eval {
 						return;
 					}
 				}
-				throw new haxe.Exception("Don't know how to set " + ref.t.toString());
+				throw new Exception("Don't know how to set " + ref.t.toString());
 		}
 	}
 
@@ -195,7 +195,7 @@ class Eval {
 				return new Value(VNull, t);
 			default:
 		}
-		throw new haxe.Exception("Don't know how to cast " + v.t.toString() + " to " + t.toString());
+		throw new Exception("Don't know how to cast " + v.t.toString() + " to " + t.toString());
 	}
 
 	function safeCastTo(t:HLType, to:HLType) {
@@ -219,7 +219,7 @@ class Eval {
 			case AAddr(ptr, t):
 				return {ptr: ptr, t: t};
 			default:
-				throw new haxe.Exception("Can't reference " + exprSrc);
+				throw new Exception("Can't reference " + exprSrc);
 		}
 	}
 
@@ -232,7 +232,7 @@ class Eval {
 			case EIdent(i):
 				getVarAddress(i);
 			default:
-				throw new haxe.Exception("Can't get ref for " + exprSrc);
+				throw new Exception("Can't get ref for " + exprSrc);
 		}
 	}
 
@@ -343,7 +343,7 @@ class Eval {
 				return new Value(VString(s, null), t_string);
 			case EIdent(i):
 				var v = evalPath([i]);
-				if (v == null) throw new haxe.Exception("Unknown identifier " + i);
+				if (v == null) throw new Exception("Unknown identifier " + i);
 				return v;
 			case EArray(v, i):
 				var v = evalExpr(v, source);
@@ -358,7 +358,7 @@ class Eval {
 							? new Value(VUndef, HUi8) : new Value(VInt(read(i)), HUi8);
 					default:
 				}
-				throw new haxe.Exception("Can't access " + valueStr(v) + "[" + valueStr(i) + "]");
+				throw new Exception("Can't access " + valueStr(v) + "[" + valueStr(i) + "]");
 			case EArrayDecl(vl):
 				var vl = [for (v in vl) evalExpr(v, source)];
 				return new Value(VArray(HDyn, vl.length, function(i) return vl[i], null), HDyn);
@@ -376,7 +376,7 @@ class Eval {
 				var none:Value = new Value(VNull, HDyn);
 				if (compare(v, none) == 0) return none;
 				var field = readField(v, f);
-				if (field == null) throw new haxe.Exception(valueStr(v) + " has no field " + f);
+				if (field == null) throw new Exception(valueStr(v) + " has no field " + f);
 				return field;
 			case EField(e, f):
 				var e = e;
@@ -400,7 +400,7 @@ class Eval {
 								}
 							}
 							if (v == null)
-								throw new haxe.Exception("Unknown value " + path.join("."));
+								throw new Exception("Unknown value " + path.join("."));
 							return v;
 						case EField(e2, f):
 							path.unshift(f);
@@ -409,7 +409,7 @@ class Eval {
 							var holder = evalExpr(e, source);
 							for (f in path)
 								holder = readField(holder, f)
-									?? throw new haxe.Exception(valueStr(holder) + " has no field " + f);
+									?? throw new Exception(valueStr(holder) + " has no field " + f);
 							return holder;
 					}
 				}
@@ -429,15 +429,15 @@ class Eval {
 						vargs.unshift(obj);
 					case VFunction(_, _):
 					default:
-						throw new haxe.Exception(valueStr(vfun) + " is not a function in " + source);
+						throw new Exception(valueStr(vfun) + " is not a function in " + source);
 				}
 				var ft = switch (vfun.t) {
 					case HFun(ft): ft;
-					default: throw new haxe.Exception("assert");
+					default: throw new Exception("assert");
 				}
 				for (i => v in vargs) {
 					if (i >= ft.args.length)
-						throw new haxe.Exception("Too many arguments");
+						throw new Exception("Too many arguments");
 					vargs[i] = castTo(v, ft.args[i]);
 				}
 				while (vargs.length < ft.args.length) {
@@ -445,7 +445,7 @@ class Eval {
 					if (at.isPtr())
 						vargs.push(new Value(VNull, at));
 					else
-						throw new haxe.Exception("Missing argument");
+						throw new Exception("Missing argument");
 				}
 				if (Debugger.DEBUG || printEvalCall)
 					trace("EVAL " + source);
@@ -459,15 +459,15 @@ class Eval {
 
 	function evalCall(vfun:Value, vargs:Array<Value>):Value {
 		if (!jit.is64)
-			throw new haxe.Exception("Can't call function in x32 mode : not implemented");
+			throw new Exception("Can't call function in x32 mode : not implemented");
 		var tret = switch (vfun.t) {
 			case HFun(f), HMethod(f): f.ret;
-			default: throw new haxe.Exception("Not a function");
+			default: throw new Exception("Not a function");
 		}
 		var addr = switch (vfun.v) {
 			case VFunction(_, p), VClosure(_, _, p): readPointer(p.offset(align.ptr));
 			case VMethod(_, _, p): p;
-			default: throw new haxe.Exception("Not a function");
+			default: throw new Exception("Not a function");
 		}
 		var eax = Api.Register.makeCpu(0);
 		var prevEax = api.readRegister(currentThread, eax);
@@ -537,7 +537,7 @@ class Eval {
 				nextCpu >= callRegs.length ? null : NativeReg.XMM(nextCpu++)
 				else nextFpu >= callRegs.length ? null : NativeReg.XMM(nextFpu++);
 			if (r == null)
-				throw new haxe.Exception("TODO : stack arguments");
+				throw new Exception("TODO : stack arguments");
 			regs.push(r);
 		}
 
@@ -560,11 +560,11 @@ class Eval {
 					if (ptr == null) {
 						var msg = "Unsupported arg " + valueStr(v) + ":" + typeStr(v.t);
 						msg += v.v.match(VString(_, _)) ? " literal" : " null pointer";
-						throw new haxe.Exception(msg);
+						throw new Exception(msg);
 					}
 					setReg(r, ptr);
 				default:
-					throw new haxe.Exception("Unsupported arg " + valueStr(v) + ":" + typeStr(v.t));
+					throw new Exception("Unsupported arg " + valueStr(v) + ":" + typeStr(v.t));
 			}
 		}
 		// insert call asm
@@ -602,12 +602,12 @@ class Eval {
 			trace("ASM Eval code [" + asmSize + "] = " + asmOut.toHex());
 		var prevAsm = new Buffer(asmSize);
 		if (!api.read(eip, prevAsm, asmSize))
-			throw new haxe.Exception("assert");
+			throw new Exception("assert");
 		var buffer = new Buffer(asmSize);
 		for (i in 0...asmSize)
 			buffer.setUI8(i, asmOut.get(i));
 		if (!api.write(eip, buffer, asmSize))
-			throw new haxe.Exception("assert");
+			throw new Exception("assert");
 		api.flush(eip, asmSize);
 		var isSingleStep = (api.readRegister(currentThread, EFlags).toInt() & 256) == 256;
 		if (isSingleStep)
@@ -633,31 +633,31 @@ class Eval {
 		if (hasError) {
 			if (Debugger.DEBUG || printEvalCall)
 				trace("EVAL Exception has occured");
-			throw new haxe.Exception("Exception has occured");
+			throw new Exception("Exception has occured");
 		}
 		return convertVal(ptr, tret);
 	}
 
 	public dynamic function resumeDebug() {
-		throw new haxe.Exception("Not implemented");
+		throw new Exception("Not implemented");
 	}
 
 	public dynamic function setSingleStep(tid:Int, set:Bool) {
-		throw new haxe.Exception("Not implemented");
+		throw new Exception("Not implemented");
 	}
 
 	function getNum(v:Value):Float {
 		return switch (v.v) {
 			case VInt(i): i;
 			case VFloat(f): f;
-			default: throw new haxe.Exception(valueStr(v) + " should be a number");
+			default: throw new Exception(valueStr(v) + " should be a number");
 		}
 	}
 
 	function getInt(v:Value):Int {
 		return switch (v.v) {
 			case VInt(i): i;
-			default: throw new haxe.Exception(valueStr(v) + " should be a number");
+			default: throw new Exception(valueStr(v) + " should be a number");
 		}
 	}
 
@@ -665,7 +665,7 @@ class Eval {
 		return switch (v.v) {
 			case VInt64(i): i;
 			case VInt(i): i;
-			default: throw new haxe.Exception(valueStr(v) + " should be a number");
+			default: throw new Exception(valueStr(v) + " should be a number");
 		}
 	}
 
@@ -704,7 +704,7 @@ class Eval {
 				}
 				return -1;
 			default:
-				throw new haxe.Exception("Don't know how to compare " + a.v.getName() + " and " + b.v.getName());
+				throw new Exception("Don't know how to compare " + a.v.getName() + " and " + b.v.getName());
 		}
 	}
 
@@ -745,7 +745,7 @@ class Eval {
 			case ">=": mkBool(compare(v1, v2) >= 0);
 			case "<=": mkBool(compare(v1, v2) <= 0);
 			default:
-				throw new haxe.Exception("Can't eval " + valueStr(v1) + " " + op + " " + valueStr(v2));
+				throw new Exception("Can't eval " + valueStr(v1) + " " + op + " " + valueStr(v2));
 		}
 	}
 
@@ -756,16 +756,16 @@ class Eval {
 					case VInt(i): new Value(VInt(-i), v.t);
 					case VFloat(f): new Value(VFloat(-f), v.t);
 					default: getNum(v);
-						throw new haxe.Exception("assert");
+						throw new Exception("assert");
 				}
 			case "!":
 				switch (v.v) {
 					case VBool(b): mkBool(!b);
 					case VNull: mkBool(true);
-					default: throw new haxe.Exception("Can't do !" + valueStr(v));
+					default: throw new Exception("Can't do !" + valueStr(v));
 				}
 			default:
-				throw new haxe.Exception("Can't eval " + op + valueStr(v));
+				throw new Exception("Can't eval " + op + valueStr(v));
 		}
 	}
 
@@ -792,7 +792,7 @@ class Eval {
 			case VFloat(f):
 				return Std.int(f);
 			default:
-				throw new haxe.Exception("Can't cast " + valueStr(v) + " to int");
+				throw new Exception("Can't cast " + valueStr(v) + " to int");
 		}
 	}
 
@@ -803,7 +803,7 @@ class Eval {
 			case VBool(b):
 				return b;
 			default:
-				throw new haxe.Exception("Can't cast " + valueStr(v) + " to bool");
+				throw new Exception("Can't cast " + valueStr(v) + " to bool");
 		}
 	}
 
@@ -857,7 +857,7 @@ class Eval {
 	/** Where a closure's context keeps the captured variable `loc`. **/
 	function contextOffset(loc:CodeGraph.LocalAccess):Int {
 		var container = loc.container, index = loc.index;
-		if (container == null || index == null) throw new haxe.Exception("assert");
+		if (container == null || index == null) throw new Exception("assert");
 		return module.getEnumProto(container)[0].params[index].offset;
 	}
 
@@ -877,7 +877,7 @@ class Eval {
 					case ANative(r, _):
 						return AAddr(readNatReg(r).offset(contextOffset(loc)), loc.t);
 					default:
-						throw new haxe.Exception("assert");
+						throw new Exception("assert");
 				}
 			}
 			return v;
@@ -1022,22 +1022,22 @@ class Eval {
 					case HEnumFlags(t):
 						var eproto = module.resolveEnum(t);
 						if (eproto == null)
-							throw new haxe.Exception("Can't resolve enum " + t);
+							throw new Exception("Can't resolve enum " + t);
 						Value.intEnumFlags(i, eproto);
 					case HEnumIndex(t):
 						var eproto = module.resolveEnum(t);
 						if (eproto == null)
-							throw new haxe.Exception("Can't resolve enum " + t);
+							throw new Exception("Can't resolve enum " + t);
 						Value.intEnumIndex(i, eproto);
 					case HCdbEnum(t):
 						var enames = eval(t + ".NAMES");
 						if (enames == null)
-							throw new haxe.Exception("Can't resolve CDB " + t + ".NAMES");
+							throw new Exception("Can't resolve CDB " + t + ".NAMES");
 						switch (enames.v) {
 							case VArray(_, _, read, _):
 								valueStr(read(i));
 							default:
-								throw new haxe.Exception("Can't resolve CDB " + t + ".NAMES array");
+								throw new Exception("Can't resolve CDB " + t + ".NAMES array");
 						}
 					default: "" + i;
 				}
@@ -1108,7 +1108,7 @@ class Eval {
 						var bytes = haxe.io.Bytes.alloc(blen);
 						var count = 0;
 						while (count < blen) {
-							var b:Null<Int> = if (length < 0 && count > 0) try read(count) catch (_:haxe.Exception) null
+							var b:Null<Int> = if (length < 0 && count > 0) try read(count) catch (_:Exception) null
 								else read(count);
 							if (b == null) break;
 							bytes.set(count, b);
@@ -1165,7 +1165,7 @@ class Eval {
 	function readBytesAt(length:Int, read:Int->Int, t:HLType, pos:Int):Value {
 		var blen = align.typeSize(t);
 		if (pos < 0 || (length >= 0 && pos > length - blen))
-			throw new haxe.Exception("Out of bound [0," + (length < 0
+			throw new Exception("Out of bound [0," + (length < 0
 				? "???" : "" + length) + ") for " + pos + "+" + (blen - 1));
 		var bytes = haxe.io.Bytes.alloc(blen);
 		for (i in 0...blen)
@@ -1178,7 +1178,7 @@ class Eval {
 			case HF32: new Value(VFloat(bytes.getFloat(0)), t);
 			case HF64: new Value(VFloat(bytes.getDouble(0)), t);
 			default:
-				throw new haxe.Exception("assert");
+				throw new Exception("assert");
 		}
 	}
 
@@ -1651,7 +1651,7 @@ class Eval {
 				keyPadding = 4;
 				valueStride = align.ptr;
 			default:
-				throw new haxe.Exception("Unsupported map " + tkey.toString());
+				throw new Exception("Unsupported map " + tkey.toString());
 		}
 
 		var isSmall = isV13 && maxEntries < 128;
@@ -1661,7 +1661,7 @@ class Eval {
 
 		function fetch(k:Int):{key:Value, value:Value} {
 			while (content.length <= k) {
-				if (curCell == ncells) throw new haxe.Exception("assert");
+				if (curCell == ncells) throw new Exception("assert");
 				var c = isSmall ? readByte(cells.offset(curCell++)) : readI32(cells.offset((curCell++) << 2));
 				while (c >= 0) {
 					if (isSmall && c == 255)
@@ -1678,7 +1678,7 @@ class Eval {
 						case HDyn:
 							readVal(keyPtr, HDyn);
 						default:
-							throw new haxe.Exception("Unsupported map " + tkey.toString());
+							throw new Exception("Unsupported map " + tkey.toString());
 					}
 					content.push({key: key, value: value});
 					if (isV13)
@@ -1700,25 +1700,25 @@ class Eval {
 		switch ([v.v, v.t, v.hint]) {
 			case [VPointer(p), HAbstract("hl_carray"), HCArray(t, size, pos)]:
 				// hl.CArray
-				final at = module.resolveType(t) ?? throw new haxe.Exception("assert: invalid CArray t");
+				final at = module.resolveType(t) ?? throw new Exception("assert: invalid CArray t");
 				var mproto = switch (at) {
 					case HObj(o): module.getObjectProto(o, false);
 					case HStruct(o): module.getObjectProto(o, true);
-					default: throw new haxe.Exception("assert: invalid CArray t");
+					default: throw new Exception("assert: invalid CArray t");
 				}
 				if (pos != null) {
 					var index = evalInt(pos);
 					if (index < 0)
-						throw new haxe.Exception("assert: invalid CArray index " + index);
+						throw new Exception("assert: invalid CArray index " + index);
 					return convertVal(p.offset(mproto.size * index), at);
 				} else if (size != null) {
 					var length = evalInt(size);
 					if (length < 0)
-						throw new haxe.Exception("assert: invalid CArray size " + size);
+						throw new Exception("assert: invalid CArray size " + size);
 					var varr = VArray(at, length, function(i) return convertVal(p.offset(mproto.size * i), at), null);
 					return new Value(varr, v.t);
 				} else {
-					throw new haxe.Exception("Missing CArray size or pos");
+					throw new Exception("Missing CArray size or pos");
 				}
 			case [VBytes(length, read, _), _, HArray(t, size, pos)]:
 				// haxe.io.Bytes and hl.Bytes, the latter with length < 0
@@ -1733,7 +1733,7 @@ class Eval {
 				else if (length >= 0)
 					alen = Std.int(length / tsize);
 				else
-					throw new haxe.Exception("Missing Array size or pos");
+					throw new Exception("Missing Array size or pos");
 				var varr = VArray(t, alen, function(i) return readBytesAt(length, read, t, i * tsize), null);
 				return new Value(varr, v.t);
 			default:
@@ -1759,7 +1759,7 @@ class Eval {
 				function getRec(o:editor.debug.bytecode.Data.ObjPrototype) {
 					var fields = o.tsuper == null ? [] : getRec(switch (o.tsuper) {
 						case HObj(o), HStruct(o): o;
-						default: throw new haxe.Exception("assert");
+						default: throw new Exception("assert");
 					});
 					for (f in o.fields)
 						if (f.name != "")
@@ -1893,7 +1893,7 @@ class Eval {
 					if (ptr == null)
 						return AUndef(f.t);
 					if (!allowEvalGetters)
-						throw new haxe.Exception("Eval not allowed get_" + name + "()");
+						throw new Exception("Eval not allowed get_" + name + "()");
 					var f = readFieldAddress(v, "get_" + name);
 					switch (f) {
 						case AMethod(obj, ptr, HFun(ft)) if (ft.args.length == 1):
@@ -1985,7 +1985,7 @@ class Eval {
 	public function readMem(p:Pointer, size:Int):Buffer {
 		var b = new Buffer(size);
 		if (!api.read(p, b, size))
-			throw new haxe.Exception("Failed to read @" + p.toString() + ":" + size);
+			throw new Exception("Failed to read @" + p.toString() + ":" + size);
 		return b;
 	}
 
@@ -2045,7 +2045,7 @@ class Eval {
 
 	function writeMem(p:Pointer, b:Buffer, size:Int) {
 		if (!api.write(p, b, size))
-			throw new haxe.Exception("Failed to write @" + p.toString() + ":" + size);
+			throw new Exception("Failed to write @" + p.toString() + ":" + size);
 	}
 
 	function readType(p:Pointer, direct = false):HLType {
@@ -2086,7 +2086,7 @@ class Eval {
 					case HFun(f): var args = f.args.copy();
 						args.shift();
 						HFun({args: args, ret: f.ret});
-					default: throw new haxe.Exception("assert");
+					default: throw new Exception("assert");
 				}
 			case 12:
 				return HArray;
@@ -2098,13 +2098,13 @@ class Eval {
 				return HDynObj;
 			case 11, 15, 17, 18, 21:
 				// HObj, HVirtual, HAbstract, HEnum, HStruct
-				return typeFromAddr(p) ?? throw new haxe.Exception("Unknown type @" + p.toString());
+				return typeFromAddr(p) ?? throw new Exception("Unknown type @" + p.toString());
 			case 19:
 				return HNull(readType(p.offset(align.ptr)));
 			case 23:
 				return HGUID;
 			case x:
-				throw new haxe.Exception("Unknown type #" + x);
+				throw new Exception("Unknown type #" + x);
 		}
 	}
 
@@ -2136,7 +2136,7 @@ class Eval {
 									default:
 								}
 							}
-						default: throw new haxe.Exception("assert");
+						default: throw new Exception("assert");
 					}
 				}
 			}

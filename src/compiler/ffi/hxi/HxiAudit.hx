@@ -63,7 +63,7 @@ class HxiAudit {
 					identical = false;
 					issues.push({target: target, kind: "abi-drift", message: firstDifference(baseline, normalized)});
 				}
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				identical = false;
 				issues.push({target: target, kind: "import-error", message: Std.string(error)});
 			}
