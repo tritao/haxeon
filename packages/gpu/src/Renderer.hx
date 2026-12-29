@@ -18,14 +18,14 @@ import haxeon.gpu.Shader.ShaderBuilder;
 
 /** Owns one renderer and all resources created through it. */
 class Renderer implements Disposable {
-	final registration:haxeon.platform.interop.DisposalRegistration;
+	final registration:Null<haxeon.platform.interop.DisposalRegistration>;
 	final resources = haxeon.platform.interop.DisposalRegistry();
 	var disposed:Bool = false;
 	var frameActive:Bool = false;
 	var passActive:Bool = false;
 
-	private function new(final surface:Surface, var value:nkgpu_renderer) {
-		registration = surface.registerDependent(dispose);
+	private function new(final surface:Null<Surface>, var value:nkgpu_renderer) {
+		registration = surface == null ? null : surface.registerDependent(dispose);
 	}
 
 	/**
@@ -35,6 +35,15 @@ class Renderer implements Disposable {
 	public static function create(surface:Surface):Result<Renderer, GpuError> {
 		var made = NativeKitGpu.nkgpu_renderer_create(surface.nativeHandle());
 		return GpuResult.made(made.status, "renderer.create", () -> Renderer(surface, made.out_renderer));
+	}
+
+	/**
+	 * A windowless GPU renderer for offscreen render passes, compute, and readback without creating an OS window or
+	 * display surface (`Unsupported` where no headless graphics backend is available).
+	 */
+	public static function createHeadless():Result<Renderer, GpuError> {
+		var made = NativeKitGpu.nkgpu_renderer_create_headless();
+		return GpuResult.made(made.status, "renderer.createHeadless", () -> Renderer(null, made.out_renderer));
 	}
 
 	/**
@@ -326,7 +335,7 @@ class Renderer implements Disposable {
 
 	@:allow(haxeon.gpu.Batch)
 	function ownsFrame(frame:haxeon.platform.window.SurfaceFrame):Bool
-		return frame.belongsTo(surface);
+		return surface != null && frame.belongsTo(surface);
 
 	/** Starts a uniform block of `size` bytes for the next draws. */
 	public function uniforms(size:Int):Uniforms {
@@ -353,7 +362,7 @@ class Renderer implements Disposable {
 			throw BindingError.invalidState("Renderer.dispose", "Cannot dispose a GPU renderer during an active frame");
 		GpuResult.check(NativeKitGpu.nkgpu_renderer_destroy(value), "renderer.dispose");
 		disposed = true;
-		registration.detach();
+		registration?.detach();
 		resources.releaseAll();
 	}
 

@@ -1320,6 +1320,20 @@ interface NativeKitGpu @target("portable") @library("nativekit_gpu") @depends("N
 		out_renderer: ptr<nkgpu_renderer> @out
 	) -> nkgpu_result;
 	/**
+	 * Creates a windowless GPU renderer for offscreen rendering, compute, and
+	 * image/buffer readback without creating an OS window or display surface.
+	 */
+	extern fn nkgpu_renderer_create_headless(
+		out_renderer: ptr<nkgpu_renderer> @out
+	) -> nkgpu_result;
+	/**
+	 * Creates a windowless GPU renderer for an explicit graphics API.
+	 */
+	extern fn nkgpu_renderer_create_headless_for_api(
+		api: nk_graphics_api,
+		out_renderer: ptr<nkgpu_renderer> @out
+	) -> nkgpu_result;
+	/**
 	 * Destroys a renderer and all resources still owned by it.
 	 *
 	 * The renderer must not have an active frame. This also releases unfinished
