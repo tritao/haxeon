@@ -102,6 +102,7 @@ class IrStageQueries {
 			output.text(partNames[key]);
 			output.writeNamed(IrStageMemos.functionKeys, byKey[key], IrStageMemos.functionName);
 		}
+		this.database = database;
 		functions = database.register(new compiler.query.ComputedQueryKind<IrFunction>(name,
 			settles ? compiler.ir.codec.IrFunctionStateEquality.same : IrStageMemos.sameObject, null, keyName),
 			Recomputable);
@@ -439,14 +440,35 @@ class IrStageQueries {
 			keys.narrow();
 	}
 
-	/** Clears slot metadata (`inputs`, `summaries`, `asks`, `requests`) for slots dropped by `sweep()` or rollback. */
-	public function pruneDroppedSlots():Void {
+	/** The kinds' database: with `--check-reuse` a skipped scan still reads the slots, and fails on metadata it would clear. */
+	final database:compiler.query.QueryDatabase;
+
+	/** `functions.drops` when `pruneDroppedSlots` last ran: with no memo dropped since, it has nothing to clear. */
+	var prunedDrops = 0;
+
+	/**
+	 * Clears slot metadata (`inputs`, `summaries`, `asks`, `requests`) for slots dropped by `sweep()` or rollback. It reads every
+	 * slot of the stage, and runs for every stage after each build, so it does nothing when no memo was dropped since it last ran.
+	 * A rollback asks for the scan whatever was dropped (`rolledBack`): a failed build may have recorded a slot it never
+	 * verified.
+	 */
+	public function pruneDroppedSlots(rolledBack = false):Void {
 		var limit = inputs.length;
 		if (limit == 0)
 			return;
-		var cap = functions.capacity();
+		// `capacity` loads what a store holds lazily, which drops the memos it cannot keep: the count is read after it.
+		var cap = functions.capacity(), drops = functions.drops;
 		if (limit > cap)
 			limit = cap;
+		if (drops == prunedDrops && !rolledBack) {
+			if (database.checkReuse)
+				for (slot in 0...limit)
+					if (functions.verifiedIn(slot) == 0
+						&& (inputs[slot] != 0 || (slot < asks.length && asks[slot] != 0)))
+						throw new compiler.core.InternalError('--check-reuse: ${functions.kindName} holds metadata of slot $slot, which has no memo and was not dropped');
+			return;
+		}
+		prunedDrops = drops;
 		for (slot in 0...limit)
 			if (functions.verifiedIn(slot) == 0) {
 				inputs[slot] = 0;

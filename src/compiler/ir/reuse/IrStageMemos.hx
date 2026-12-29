@@ -789,7 +789,7 @@ class IrStageMemos {
 		startInputs.forget();
 		stageFacts.clearSources();
 		for (stage in queries) {
-			stage.pruneDroppedSlots();
+			stage.pruneDroppedSlots(true);
 			stage.clearFactSnapshot();
 		}
 		inlineQueries.onRollback();

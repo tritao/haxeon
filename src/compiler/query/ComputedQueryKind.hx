@@ -102,6 +102,12 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	public var rollbackDrops(default, null) = 0;
 
 	/**
+	 * Counts the memos dropped, by whatever dropped them, and the columns cleared: what a holder keeps by slot needs clearing
+	 * only after one of these (`IrStageQueries.pruneDroppedSlots`).
+	 */
+	public var drops(default, null) = 0;
+
+	/**
 	 * The slots whose value independent segments of a store disagree on: each segment's memos were made over its own, so whichever
 	 * value the slot keeps, it changed for the others' (`QueryDatabase.disagreedAt`).
 	 */
@@ -1048,6 +1054,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	public function clear():Void {
 		cancelPendingLoad();
 		rollbackDrops++;
+		drops++;
 		slots = new NarrowColumn();
 		keys = new NarrowColumn();
 		given = 0;
@@ -1181,6 +1188,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * made after it was verified: it does not hold.
 	 */
 	function drop(slot:Int):Void {
+		drops++;
 		verifiedAt[slot] = 0;
 		values[slot] = null;
 		clearLazy(slot);

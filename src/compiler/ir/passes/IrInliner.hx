@@ -424,12 +424,19 @@ class IrInlineQueries {
 	/** How many times the inliner ran full Tarjan SCC (`IrInliner.strongComponents`) in this session, for tests. */
 	public var tarjanRuns:Int = 0;
 
+	/** `forms.drops` and `callees.drops` together when `pruneDropped` last ran. */
+	var prunedDrops = 0;
+
+	/** The kinds' database: with `--check-reuse` a skipped scan still reads the slots, and fails on metadata it would clear. */
+	final database:QueryDatabase;
+
 	/**
 	 * The inliner's kinds in `database`, persisted (ADR 0025, the step 3 plan's slice 3.4): a function's form as the number of its
 	 * body in `table`, with the function it was made from (as a version, and whether the inlining left it as it was) and its cleaned
 	 * form beside it; what a caller reads of a callee as its two numbers.
 	 */
 	public function new(database:QueryDatabase, table:compiler.ir.codec.IrFunctionTable) {
+		this.database = database;
 		var name = (key:Int) -> IrSymbol.ofFunctionKey(key).name,
 			identity = compiler.ir.reuse.IrStageMemos.functionKeyIdentity;
 		forms = database.register(new ComputedQueryKind<IrInlinedForm>("inliner", IrInlinedForm.same, null, name),
@@ -560,7 +567,7 @@ class IrInlineQueries {
 	/** Discards failed-build unpacked forms queued for packing and prunes rolled-back slots (`IrStageMemos.onRollback`). */
 	public function onRollback():Void {
 		formsToPack.truncate(0);
-		pruneDropped();
+		pruneDropped(true);
 	}
 
 	/** How many unpacked inlined forms are currently queued for packing. */
@@ -569,11 +576,22 @@ class IrInlineQueries {
 
 	/**
 	 * Clears slot columns (`inputs`, `asIs`, `cleaned`) and reverse-dependency entries for any slot that `forms` or `callees`
-	 * dropped during `QueryDatabase.sweep()` or rollback so swept slots never retain dead `IrFunction`s between builds.
+	 * dropped during `QueryDatabase.sweep()` or rollback so swept slots never retain dead `IrFunction`s between builds. It
+	 * reads every slot, so it does nothing when neither kind dropped a memo since it last ran; a rollback asks for the scan
+	 * whatever was dropped (`rolledBack`).
 	 */
-	public function pruneDropped():Void {
+	public function pruneDropped(rolledBack = false):Void {
+		// `capacity` loads what a store holds lazily, which drops the memos it cannot keep: the counts are read after it.
+		var cap = forms.capacity(), calleeCap = callees.capacity(), drops = forms.drops + callees.drops;
+		if (drops == prunedDrops && !rolledBack) {
+			if (database.checkReuse)
+				for (slot in 0...(cleaned.length > cap ? cap : cleaned.length))
+					if ((cleaned[slot] != null || inputs[slot] != 0) && forms.verifiedIn(slot) == 0)
+						throw new InternalError('--check-reuse: the inliner holds metadata of slot $slot, which has no memo and was not dropped');
+			return;
+		}
+		prunedDrops = drops;
 		var limit = cleaned.length;
-		var cap = forms.capacity();
 		if (limit > cap)
 			limit = cap;
 		for (slot in 0...limit)
@@ -588,7 +606,7 @@ class IrInlineQueries {
 		for (slot in 0...formRevLimit)
 			if (callersOfForm[slot] != null && forms.verifiedIn(slot) == 0)
 				callersOfForm[slot] = null;
-		var calleeCap = callees.capacity(), calleeRevLimit = callersOfCallee.length;
+		var calleeRevLimit = callersOfCallee.length;
 		if (calleeRevLimit > calleeCap)
 			calleeRevLimit = calleeCap;
 		for (slot in 0...calleeRevLimit)
