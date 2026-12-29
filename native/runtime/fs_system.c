@@ -798,22 +798,18 @@ bool hx_fs_create_directory( hx_fs_directory *root, const wchar_t *path ) {
 }
 
 /* Deletes what `handle` is open on although it is marked read-only, which Windows refuses and POSIX does not (Git writes its
-   objects so): the attribute is cleared, then put back, as the file's other hard links share it. Both go through a second
-   handle on the same file, so no path is resolved again, outside a root or otherwise. */
+   objects so): the attribute is cleared, then put back, as the file's other hard links share it. `handle` was opened with
+   FILE_WRITE_ATTRIBUTES for this, as ReOpenFile can be refused on a handle opened to delete. */
 static bool hx_fs_dispose_read_only( HANDLE handle, DWORD attributes ) {
-	HANDLE writer = ReOpenFile(handle,FILE_WRITE_ATTRIBUTES,HX_FS_SHARE_ALL,
-		FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
-	if( writer == INVALID_HANDLE_VALUE ) return hx_fs_fail(GetLastError());
 	/* Zero times are left as they are, and so would zero attributes be: NORMAL says there are none. */
 	FILE_BASIC_INFO basic;
 	memset(&basic,0,sizeof(basic));
 	basic.FileAttributes = attributes & ~(DWORD)FILE_ATTRIBUTE_READONLY;
 	if( basic.FileAttributes == 0 ) basic.FileAttributes = FILE_ATTRIBUTE_NORMAL;
-	bool deleted = SetFileInformationByHandle(writer,FileBasicInfo,&basic,sizeof(basic))
-		? hx_fs_dispose(handle) : hx_fs_fail(GetLastError());
+	if( !SetFileInformationByHandle(handle,FileBasicInfo,&basic,sizeof(basic)) ) return hx_fs_fail(GetLastError());
+	bool deleted = hx_fs_dispose(handle);
 	basic.FileAttributes = attributes;
-	SetFileInformationByHandle(writer,FileBasicInfo,&basic,sizeof(basic));
-	CloseHandle(writer);
+	SetFileInformationByHandle(handle,FileBasicInfo,&basic,sizeof(basic));
 	return deleted;
 }
 
@@ -822,7 +818,11 @@ static bool hx_fs_delete( hx_fs_directory *root, const wchar_t *path, bool direc
 	hx_fs_place place;
 	if( !hx_fs_place_of(root,path,&place,ERROR_ACCESS_DENIED) ) return false;
 	HANDLE handle;
-	bool opened = hx_fs_open_at(&place,NULL,DELETE | FILE_READ_ATTRIBUTES,FILE_OPEN,FILE_OPEN_REPARSE_POINT,&handle);
+	ACCESS_MASK access = DELETE | FILE_READ_ATTRIBUTES;
+	/* Permissions can allow the delete and refuse writing attributes, which only a read-only target needs. */
+	bool opened = hx_fs_open_at(&place,NULL,access | FILE_WRITE_ATTRIBUTES,FILE_OPEN,FILE_OPEN_REPARSE_POINT,&handle)
+		|| (hx_fs_code == ERROR_ACCESS_DENIED
+			&& hx_fs_open_at(&place,NULL,access,FILE_OPEN,FILE_OPEN_REPARSE_POINT,&handle));
 	hx_fs_place_release(&place);
 	if( !opened ) return false;
 	FILE_ATTRIBUTE_TAG_INFO tag;
