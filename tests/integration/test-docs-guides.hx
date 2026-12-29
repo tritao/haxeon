@@ -43,7 +43,7 @@ function main() {
 		pages = 0,
 		checked = 0;
 	var args = Environment.arguments(),
-		errorsOnly = args.indexOf("--errors-only") >= 0;
+		errorsOnly = args.contains("--errors-only");
 	for (section in PUBLISHED) {
 		var directory = joinPath([root, "docs", section]);
 		var names = markdownPages(directory, "");
@@ -71,7 +71,7 @@ function main() {
 			var example = joinPath([directory, "examples", withoutExtension(name)]),
 				files = exists(example) ? exampleFiles(example, "") : [];
 			for (block in fencedBlocks(text)) {
-				var output = block.language == "text" && block.info.indexOf('title="Output"') >= 0;
+				var output = block.language == "text" && block.info.contains('title="Output"');
 				if (block.language != "haxe" && block.language != "hx" && block.language != "toml" && !output)
 					continue;
 				checked++;
@@ -100,7 +100,7 @@ function main() {
 		Script.fail("FAIL: blocks do not match their examples, or links leave the published docs:\n\n"
 			+ failures.join("\n\n"));
 	var pageSummary = '$checked blocks match their examples and links in $pages published pages pass';
-	if (args.indexOf("--no-build") >= 0) {
+	if (args.contains("--no-build")) {
 		println('PASS: $pageSummary');
 		return;
 	}
@@ -138,7 +138,7 @@ function main() {
 		}
 		var log = joinPath([project, "build.log"]);
 		expectStatus(haxeon(["build"], project, log), 0, log, '${example.slug}: haxeon build');
-		if (app && WITHOUT_UI_HOST.indexOf(example.slug) >= 0)
+		if (app && WITHOUT_UI_HOST.contains(example.slug))
 			presentFrames(project);
 		else if (app)
 			openWindow(project, ["run", "--"], "run");
@@ -314,7 +314,7 @@ function liveEditing(root:String, example:String, project:String):Void {
 		};
 	var steps = [for (name in entryNames(joinPath([example, "steps"]))) name];
 	steps.sort(compareStrings);
-	waitFor(watch, log, () -> content(log).indexOf("haxeon: running") >= 0, 900, "the app to start");
+	waitFor(watch, log, () -> content(log).contains("haxeon: running"), 900, "the app to start");
 	for (index in 0...steps.length) {
 		var step = steps[index],
 			expected = step.endsWith("-patch") ? '"kind":"patch-applied"' : step.endsWith("-reload")
@@ -333,12 +333,12 @@ function liveEditing(root:String, example:String, project:String):Void {
 			applied = waitFor(watch, log, () -> {
 				var added = lines(events).slice(before);
 				for (line in added)
-					if (line.indexOf(expectedEvent) >= 0)
+					if (line.contains(expectedEvent))
 						return true;
 				for (line in added)
-					if (line.indexOf('"kind":"patch-rejected"') >= 0
-						|| (expected != '"kind":"build-failed"' && line.indexOf('"kind":"build-failed"') >= 0)
-						|| (step.endsWith("-patch") && line.indexOf('"kind":"reload"') >= 0))
+					if (line.contains('"kind":"patch-rejected"')
+						|| (expected != '"kind":"build-failed"' && line.contains('"kind":"build-failed"'))
+						|| (step.endsWith("-patch") && line.contains('"kind":"reload"')))
 						stop(watch,
 							'FAIL: steps/$step: expected $expected, got $line; the watch log:\n${content(log)}');
 				return false;
@@ -348,7 +348,7 @@ function liveEditing(root:String, example:String, project:String):Void {
 				before = lines(events).length;
 				Files.writeText(main, original).unwrap();
 				waitFor(watch, log,
-					() -> lines(events).slice(before).filter(line -> line.indexOf('"kind":"build-ok"') >= 0)
+					() -> lines(events).slice(before).filter(line -> line.contains('"kind":"build-ok"'))
 					.length > 0, 300, "the first version to build again");
 				Clock.sleep(2);
 			}
@@ -365,7 +365,7 @@ function liveEditing(root:String, example:String, project:String):Void {
 		'error[E1005]: Unknown static field "Main.stpe"',
 		"haxeon: build failed; keeping the current app open"
 	])
-		if (content(log).indexOf(text) < 0)
+		if (!content(log).contains(text))
 			Script.fail('FAIL: the live session did not print "$text", which docs/guides/02-live-editing.md shows; its log:\n'
 				+ content(log));
 }
@@ -621,7 +621,7 @@ function fencedBlocks(text:String):Array<Block> {
 			index++;
 			continue;
 		}
-		var indent = (found.group(1) ?? "").length,
+		var indent = (found.group(1) ?? "").byteLength(),
 			fence = found.group(2) ?? "",
 			language = (found.group(3) ?? "").toLowerCase(),
 			info = ((found.group(3) ?? "") + (found.group(4) ?? "")).trim(),
@@ -631,12 +631,15 @@ function fencedBlocks(text:String):Array<Block> {
 		while (index < lines.length) {
 			var trimmed = lines[index].trim();
 			if (trimmed.startsWith(fence)
-				&& trimmed.replace(fence.charAt(0), "").trim() == "")
+				&& trimmed.replace(fence.slice(fence.startIndex(), fence.indexAfter(fence.startIndex())),
+				"").trim() == "")
 				break;
-			var line = lines[index], cut = 0;
-			while (cut < indent && cut < line.length && line.charAt(cut) == " ")
+			var line = lines[index], at = line.startIndex(), cut = 0;
+			while (cut < indent && at.isBefore(line.endIndex()) && line.codePointAt(at) == " ".code) {
+				at = line.indexAfter(at);
 				cut++;
-			body.push(line.substr(cut));
+			}
+			body.push(line.slice(at));
 			index++;
 		}
 		index++;
@@ -699,21 +702,22 @@ function dedent(lines:Array<String>):Array<String> {
 	for (line in trimmed) {
 		if (line == "")
 			continue;
-		var end = 0;
-		while (end < line.length && (line.charAt(end) == " " || line.charAt(end) == "\t"))
-			end++;
-		var lead = line.substr(0, end);
+		var end = line.startIndex();
+		while (end.isBefore(line.endIndex())
+			&& (line.codePointAt(end) == " ".code || line.codePointAt(end) == "\t".code))
+			end = line.indexAfter(end);
+		var lead = line.slice(line.startIndex(), end);
 		if (common == null)
 			common = lead;
 		else {
-			var shared = 0;
-			while (shared < common.length && shared < lead.length && common.charAt(shared) == lead.charAt(shared))
-				shared++;
-			common = common.substr(0, shared);
+			var shared:String = common;
+			while (!lead.startsWith(shared))
+				shared = shared.slice(shared.startIndex(), shared.indexBefore(shared.endIndex()));
+			common = shared;
 		}
 	}
-	var cut = common == null ? 0 : common.length;
-	return [for (line in trimmed) line == "" ? "" : line.substr(cut)];
+	var indent = common ?? "";
+	return [for (line in trimmed) line == "" ? "" : line.removePrefix(indent)];
 }
 
 function trimBlank(lines:Array<String>):Array<String> {
@@ -732,7 +736,7 @@ function checkLinks(root:String, page:String, shown:String, text:String, failure
 		var trimmed = line.trim();
 		if (!inFence && (trimmed.startsWith("```") || trimmed.startsWith("~~~"))) {
 			inFence = true;
-			fence = trimmed.substr(0, 3);
+			fence = trimmed.startsWith("```") ? "```" : "~~~";
 			continue;
 		}
 		if (inFence) {
@@ -758,7 +762,7 @@ function checkLinks(root:String, page:String, shown:String, text:String, failure
 			continue;
 		var path = target.split("#")[0];
 		var resolved = collapsedPath(joinPath([directoryOf(page), path])),
-			relative = resolved.substr(root.length + 1);
+			relative = resolved.removePrefix(root + "/");
 		var published = false;
 		for (section in PUBLISHED)
 			if ((relative + (exists(resolved) && isDirectory(resolved) ? "/" : "")).startsWith('docs/$section/'))
@@ -827,7 +831,7 @@ function directoryOf(path:String):String
 /** `path` without its name's extension. */
 function withoutExtension(path:String):String {
 	var extension = Path.of(path).extension();
-	return extension == "" ? path : path.substr(0, path.length - extension.length - 1);
+	return extension == "" ? path : path.removeSuffix("." + extension);
 }
 
 /** Whether something is at `path`. */

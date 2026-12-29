@@ -79,7 +79,7 @@ function main() {
 	log = '$work/nothing.log';
 	expectStatus(haxeon(["-cp", "src", "--hl", "out/nothing.hl"], work, log), 0, log,
 		"a command line with nothing to compile");
-	if (Files.readText(log).unwrap().indexOf("Usage: haxeon") < 0)
+	if (!Files.readText(log).unwrap().contains("Usage: haxeon"))
 		Script.fail('FAIL: nothing to compile did not print the help; it printed:\n${Files.readText(log).unwrap()}');
 	log = '$work/missing.log';
 	expectStatus(haxeon(["-main", "Missing", "--hl", "out/missing.hl"], work, log), 1, log, "a missing entry");
@@ -96,7 +96,7 @@ function main() {
 	// No target: the program is only type-checked, so a type error fails and nothing is written.
 	log = '$work/check.log';
 	expectStatus(haxeon(["-main", "Broken"], work, log), 1, log, "a check of a program with a type error");
-	if (Files.readText(log).unwrap().indexOf("Broken.hx:3:") < 0)
+	if (!Files.readText(log).unwrap().contains("Broken.hx:3:"))
 		Script.fail('FAIL: the check did not report the type error; its log:\n${Files.readText(log).unwrap()}');
 
 	// A compilation that fails stops the ones after it, as in Haxe.
@@ -113,7 +113,7 @@ function main() {
 		2, log, "unsupported options");
 	var message = Files.readText(log).unwrap();
 	for (expected in ["--js out/main.js", "--macro include('pack')", "-lib heaps", "--interp"])
-		if (message.indexOf(expected) < 0)
+		if (!message.contains(expected))
 			Script.fail('FAIL: the usage error does not name "$expected"; it says:\n$message');
 	println("PASS: .hxml files and Haxe arguments build as stock Haxe builds them; unsupported options are one usage error");
 }

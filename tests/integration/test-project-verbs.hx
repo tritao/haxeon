@@ -27,13 +27,13 @@ function main() {
 	for (command in ["check", "test", "clean"]) {
 		var help = '$work/$command-help.log';
 		expectStatus(haxeon([command, "--help"], work, help), 0, help, 'haxeon $command --help');
-		if (Files.readText(help).unwrap().indexOf('Usage: haxeon $command') < 0)
+		if (!Files.readText(help).unwrap().contains('Usage: haxeon $command'))
 			Script.fail('FAIL: haxeon $command --help printed:\n${Files.readText(help).unwrap()}');
 	}
 
 	var log = '$work/check-error.log';
 	expectStatus(haxeon(["check"], work, log), 1, log, "a check of a type error");
-	if (Files.readText(log).unwrap().indexOf("src/Main.hx:2:") < 0)
+	if (!Files.readText(log).unwrap().contains("src/Main.hx:2:"))
 		Script.fail('FAIL: the check did not report the type error; its log:\n${Files.readText(log).unwrap()}');
 	if (exists('$work/build/host/main.hl'))
 		Script.fail("FAIL: a check wrote a module");
@@ -41,7 +41,7 @@ function main() {
 	write(work, "src/Main.hx", "function notMain():Int return 0;\n");
 	log = '$work/check-entry.log';
 	expectStatus(haxeon(["check"], work, log), 1, log, "a check of a program without main");
-	if (Files.readText(log).unwrap().indexOf("entry point") < 0)
+	if (!Files.readText(log).unwrap().contains("entry point"))
 		Script.fail('FAIL: the check did not report the missing entry point; its log:\n${Files.readText(log).unwrap()}');
 	write(work, "src/Main.hx", "function main():Int return 0;\n");
 	log = '$work/check.log';
@@ -58,7 +58,7 @@ function main() {
 	for (command in ["check", "build"]) {
 		log = '$work/dependency-$command.log';
 		expectStatus(haxeon([command], dependent, log), 1, log, 'a $command of a dependency with an unreached error');
-		if (Files.readText(log).unwrap().indexOf("library/Unused.hx:3:") < 0)
+		if (!Files.readText(log).unwrap().contains("library/Unused.hx:3:"))
 			Script.fail('FAIL: the $command did not report the unreached module\'s error; its log:\n${Files.readText(log).unwrap()}');
 	}
 	log = '$work/check-options.log';
@@ -66,7 +66,7 @@ function main() {
 
 	log = '$work/no-tests.log';
 	expectStatus(haxeon(["test"], work, log), 1, log, "test without a tests project");
-	if (Files.readText(log).unwrap().indexOf("tests/haxeon.toml") < 0)
+	if (!Files.readText(log).unwrap().contains("tests/haxeon.toml"))
 		Script.fail('FAIL: test without tests did not name tests/haxeon.toml; its log:\n${Files.readText(log).unwrap()}');
 	write(work, "tests/haxeon.toml",
 		'version = 1\nentry = "TestMain"\nsourceRoots = ["src"]\ntarget = "host"\n\n[package]\nname = "verbs-tests"\n');
@@ -75,7 +75,7 @@ function main() {
 		"function main():Int {\n\tvar arguments = std.process.Environment.arguments();\n\tprintln(\"ran \" + arguments.length);\n\treturn arguments.length == 0 ? 0 : 3;\n}\n");
 	log = '$work/test-pass.log';
 	expectStatus(haxeon(["test"], work, log), 0, log, "passing tests");
-	if (Files.readText(log).unwrap().indexOf("ran 0") < 0)
+	if (!Files.readText(log).unwrap().contains("ran 0"))
 		Script.fail('FAIL: the tests did not run; the log:\n${Files.readText(log).unwrap()}');
 	log = '$work/test-fail.log';
 	expectStatus(haxeon(["test", "--", "fail"], work, log), 1, log, "failing tests");
@@ -107,18 +107,18 @@ function verifyDiscoveredTests(work:String):Void {
 	var log = '$work/discovered-fail.log';
 	expectStatus(haxeon(["test"], work, log), 1, log, "discovered tests with a failure");
 	var output = Files.readText(log).unwrap();
-	if (output.indexOf("FAIL checks.Arithmetic.catchesAMistake") < 0
-		|| output.indexOf("Arithmetic.hx:9: expected 5, got 4") < 0
-		|| output.indexOf("1 passed, 1 failed") < 0 || output.indexOf("FAIL checks.Arithmetic.addsNumbers") >= 0)
+	if (!output.contains("FAIL checks.Arithmetic.catchesAMistake")
+		|| !output.contains("Arithmetic.hx:9: expected 5, got 4")
+		|| !output.contains("1 passed, 1 failed") || output.contains("FAIL checks.Arithmetic.addsNumbers"))
 		Script.fail('FAIL: the discovered tests did not report the failing one where it failed; its log:\n$output');
 	log = '$work/discovered-filter.log';
 	expectStatus(haxeon(["test", "--", "--filter", "adds"], work, log), 0, log, "a filtered test run");
-	if (Files.readText(log).unwrap().indexOf("1 passed, 0 failed") < 0)
+	if (!Files.readText(log).unwrap().contains("1 passed, 0 failed"))
 		Script.fail('FAIL: --filter did not run only the matching test; its log:\n${Files.readText(log).unwrap()}');
 	write(work, "tests/src/checks/Arguments.hx", "package checks;\n\n@:test function takesOne(value:Int):Void {}\n");
 	log = '$work/discovered-arguments.log';
 	expectStatus(haxeon(["test"], work, log), 2, log, "a test that takes an argument");
-	if (Files.readText(log).unwrap().indexOf('test "takesOne" takes arguments') < 0)
+	if (!Files.readText(log).unwrap().contains('test "takesOne" takes arguments'))
 		Script.fail('FAIL: a test taking an argument was not reported; its log:\n${Files.readText(log).unwrap()}');
 	Files.delete('$work/tests/src/checks/Arguments.hx').unwrap();
 	// A source root holding the build directory would claim the written entry under another name.
@@ -126,7 +126,7 @@ function verifyDiscoveredTests(work:String):Void {
 		'version = 1\nsourceRoots = ["."]\ntarget = "host"\n\n[package]\nname = "verbs-tests"\n');
 	log = '$work/discovered-root.log';
 	expectStatus(haxeon(["test"], work, log), 2, log, "a source root holding the build directory");
-	if (Files.readText(log).unwrap().indexOf("holds the build directory") < 0)
+	if (!Files.readText(log).unwrap().contains("holds the build directory"))
 		Script.fail('FAIL: a source root holding the build directory was not reported; its log:\n${Files.readText(log).unwrap()}');
 	write(work, "tests/haxeon.toml",
 		'version = 1\nsourceRoots = ["src"]\ntarget = "host"\n\n[package]\nname = "verbs-tests"\n');
@@ -136,7 +136,7 @@ function verifyDiscoveredTests(work:String):Void {
 		+ "@:test function onHost():Void\n\tExpect.that(true);\n#end\n");
 	log = '$work/discovered-conditional.log';
 	expectStatus(haxeon(["test", "--", "--filter", "Conditional"], work, log), 0, log, "a test under #if");
-	if (Files.readText(log).unwrap().indexOf("1 passed, 0 failed") < 0)
+	if (!Files.readText(log).unwrap().contains("1 passed, 0 failed"))
 		Script.fail('FAIL: a test in an inactive branch was discovered; its log:\n${Files.readText(log).unwrap()}');
 	// On Wasm the other branch is the test, Node runs the module, and the filter is written into it.
 	write(work, "tests/src/checks/Conditional.hx", "package checks;\n\nimport std.test.Expect;\n\n#if wasm\n"
@@ -146,7 +146,7 @@ function verifyDiscoveredTests(work:String):Void {
 		log = '$work/discovered-$target.log';
 		expectStatus(haxeon(["test", "--target", target, "--no-inline", "--", "--filter", "Conditional"], work, log), 0,
 			log, 'the tests on $target');
-		if (Files.readText(log).unwrap().indexOf("1 passed, 0 failed") < 0)
+		if (!Files.readText(log).unwrap().contains("1 passed, 0 failed"))
 			Script.fail('FAIL: the Wasm branch\'s test did not run alone on $target; its log:\n${Files.readText(log).unwrap()}');
 	}
 	Files.delete('$work/tests/src/checks/Conditional.hx').unwrap();
@@ -156,7 +156,7 @@ function verifyDiscoveredTests(work:String):Void {
 	log = '$work/discovered-timeout.log';
 	expectStatus(haxeon(["test", "--", "--timeout", "1", "--filter", "spins"], work, log), 1, log,
 		"a test past its time");
-	if (Files.readText(log).unwrap().indexOf("FAIL checks.Slow.spins\n  timed out after 1 s") < 0)
+	if (!Files.readText(log).unwrap().contains("FAIL checks.Slow.spins\n  timed out after 1 s"))
 		Script.fail('FAIL: a test past --timeout was not reported as timed out; its log:\n${Files.readText(log).unwrap()}');
 	Files.delete('$work/tests/src/checks/Slow.hx').unwrap();
 }
@@ -167,20 +167,20 @@ function verifyEmbeddedText(work:String):Void {
 		'class Main { static final text = Embed.text("message.txt"); static function main():Void println(text); }');
 	write(work, "src/message.txt", "first é");
 	expectStatus(haxeon(["run"], work, log), 0, log, "run with embedded text");
-	if (Files.readText(log).unwrap().indexOf("first é") < 0)
+	if (!Files.readText(log).unwrap().contains("first é"))
 		Script.fail("FAIL: the first embedded message did not reach the program");
 	write(work, "src/message.txt", "second λ");
 	expectStatus(haxeon(["run"], work, log), 0, log, "run after editing only embedded text");
-	if (Files.readText(log).unwrap().indexOf("second λ") < 0)
+	if (!Files.readText(log).unwrap().contains("second λ"))
 		Script.fail("FAIL: changing the embedded file did not rebuild the program");
 
 	Files.write('$work/src/message.txt', Hex.decode("eda080").unwrap()).unwrap();
 	expectStatus(haxeon(["check"], work, log), 1, log, "invalid embedded UTF-8");
-	if (Files.readText(log).unwrap().indexOf("not valid UTF-8") < 0)
+	if (!Files.readText(log).unwrap().contains("not valid UTF-8"))
 		Script.fail("FAIL: the invalid UTF-8 diagnostic was missing");
 	Files.delete('$work/src/message.txt').unwrap();
 	expectStatus(haxeon(["check"], work, log), 1, log, "missing embedded file");
-	if (Files.readText(log).unwrap().indexOf("Could not read embedded text") < 0)
+	if (!Files.readText(log).unwrap().contains("Could not read embedded text"))
 		Script.fail("FAIL: the missing embedded file diagnostic was missing");
 }
 

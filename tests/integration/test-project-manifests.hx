@@ -24,7 +24,7 @@ function main() {
 	for (command in ["create", "migrate"]) {
 		var help = '$work/$command-help.log';
 		expectStatus(haxeon([command, "--help"], work, help), 0, help, 'haxeon $command --help');
-		if (Files.readText(help).unwrap().indexOf('Usage: haxeon $command') < 0)
+		if (!Files.readText(help).unwrap().contains('Usage: haxeon $command'))
 			Script.fail('FAIL: haxeon $command --help printed:\n${Files.readText(help).unwrap()}');
 	}
 
@@ -107,8 +107,7 @@ function main() {
 		"add");
 	var manifest = Files.readText('$app/haxeon.toml').unwrap();
 	if (!manifest.startsWith("# The app.\n")
-		|| manifest.indexOf("greet = { path = \"../lib\" }\nextra = { git = \"https://example.org/extra.git\", rev = \"v1\" }\n")
-		< 0)
+		|| !manifest.contains("greet = { path = \"../lib\" }\nextra = { git = \"https://example.org/extra.git\", rev = \"v1\" }\n"))
 		Script.fail('FAIL: add did not insert the dependency into [dependencies]:\n$manifest');
 
 	// add NAME takes the latest release that is not yanked from the haxeon registry, written as its version range alone: the SDK's
@@ -122,7 +121,7 @@ function main() {
 	for (added in [{key: "ui", value: "^"}, {key: "widgets", value: "^1.3.1\""}]) {
 		log = '$work/add-${added.key}.log';
 		expectStatus(haxeon(["add", added.key], app, log), 0, log, 'add ${added.key}');
-		if (Files.readText('$app/haxeon.toml').unwrap().indexOf('\n${added.key} = "${added.value}') < 0)
+		if (!Files.readText('$app/haxeon.toml').unwrap().contains('\n${added.key} = "${added.value}'))
 			Script.fail('FAIL: add ${added.key} did not write ${added.key} = "${added.value}...:\n${Files.readText('$app/haxeon.toml').unwrap()}');
 	}
 	log = '$work/add-missing.log';
@@ -228,7 +227,7 @@ function expectStatus(status:Int, expected:Int, log:String, what:String):Void
 		Script.fail('FAIL: $what exited with $status, expected $expected; its log:\n${Files.readText(log).unwrap()}');
 
 function expectText(log:String, text:String, what:String):Void
-	if (Files.readText(log).unwrap().indexOf(text) < 0)
+	if (!Files.readText(log).unwrap().contains(text))
 		Script.fail('FAIL: $what lacks "$text"; the log:\n${Files.readText(log).unwrap()}');
 
 function write(directory:String, path:String, content:String):Void

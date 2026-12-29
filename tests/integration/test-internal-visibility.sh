@@ -26,7 +26,7 @@ package widgets.layout;
 
 internal class Measure {
 	public static function width(text:String):Int {
-		return text.length * 8;
+		return text.byteLength() * 8;
 	}
 }
 

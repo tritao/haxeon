@@ -134,11 +134,11 @@ function main() {
 		if (exists('$bundle/CMakeLists.txt'))
 			Script.fail('FAIL: the $target web bundle has the host\'s CMake project');
 		var exports = Files.readText('$app/build/generated/web/host-exports.json').unwrap();
-		if (exports.indexOf('"_counter_step"') < 0)
+		if (!exports.contains('"_counter_step"'))
 			Script.fail('FAIL: the host does not export the program\'s import counter_step: $exports');
 		var contractText = Files.readText('$bundle/host/haxeon_memory_contract.json').unwrap();
 		var expectedVersion = target == "wasm-gc" ? '"version": 2' : '"version": 1';
-		if (contractText.indexOf(expectedVersion) < 0)
+		if (!contractText.contains(expectedVersion))
 			Script.fail('FAIL: expected $expectedVersion in $target host contract, got:\n$contractText');
 		log = '$work/$target-node.log';
 		expectStatus(Script.run("node", ['$root/tests/integration/web-native-host.cjs', bundle, target],
@@ -168,7 +168,7 @@ function expectStatus(status:Int, expected:Int, log:String, what:String):Void
 		Script.fail('FAIL: $what exited with $status, expected $expected; its log:\n${Files.readText(log).unwrap()}');
 
 function expectText(log:String, text:String, what:String):Void
-	if (Files.readText(log).unwrap().indexOf(text) < 0)
+	if (!Files.readText(log).unwrap().contains(text))
 		Script.fail('FAIL: $what lacks "$text"; the log:\n${Files.readText(log).unwrap()}');
 
 function write(directory:String, path:String, content:String):Void {

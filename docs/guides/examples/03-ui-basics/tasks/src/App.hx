@@ -122,12 +122,12 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 		return Row([
 			Keyed("field", field),
 			Keyed("add",
-				Button("Add", onClick: add, enabled: draft.length > 0, variant: ButtonVariant.Primary))
+				Button("Add", onClick: add, enabled: !draft.isEmpty(), variant: ButtonVariant.Primary))
 		], style);
 	}
 
 	function add():Void {
-		if (draft.length == 0)
+		if (draft.isEmpty())
 			return;
 		tasks.push(Task(draft));
 		selected = tasks.length - 1;

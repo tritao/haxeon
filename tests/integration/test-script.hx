@@ -40,7 +40,7 @@ function main() {
 
 	var mistyped = '$work/mistyped.log';
 	status = Script.run(Script.haxeon(), ['$work/mistyped.hx'], {env: env, log: mistyped});
-	if (status == 0 || Files.readText(mistyped).unwrap().indexOf("mistyped.hx:2:") < 0)
+	if (status == 0 || !Files.readText(mistyped).unwrap().contains("mistyped.hx:2:"))
 		Script.fail('FAIL: a script that does not compile exited with $status; its log:\n${Files.readText(mistyped).unwrap()}');
 
 	checkTopLevelStatements(work, env);
@@ -131,6 +131,6 @@ class Later {
 function checkScriptError(arguments:Array<String>, env:Map<String, String>, log:String, expected:String):Void {
 	var status = Script.run(Script.haxeon(), arguments, {env: env, log: log}),
 		output = Files.readText(log).unwrap();
-	if (status == 0 || output.indexOf(expected) < 0)
+	if (status == 0 || !output.contains(expected))
 		Script.fail('FAIL: expected "$expected", got status $status and output:\n$output');
 }

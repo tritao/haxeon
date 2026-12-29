@@ -55,7 +55,7 @@ function main() {
 		"[app]",
 		'platforms = ["android", "linux", "macos", "web", "windows"]'
 	])
-		if (manifest.indexOf(text) < 0)
+		if (!manifest.contains(text))
 			Script.fail('FAIL: the app manifest lacks $text:\n$manifest');
 	// Apps use SDK-managed runners by default: no platform runner directories are committed until --eject.
 	for (dir in ["android", "linux", "macos", "web", "windows"])
@@ -125,7 +125,7 @@ function main() {
 	log = '$work/update-runner.log';
 	expectStatus(haxeon(["create", ".", "--update-runner", "--platforms", platform], app, log), 0, log,
 		"updating the ejected runner in place");
-	if (Files.readText(cmakePath).unwrap().indexOf("# user customization") < 0)
+	if (!Files.readText(cmakePath).unwrap().contains("# user customization"))
 		Script.fail("FAIL: --update-runner overwrote a user-modified runner file");
 	if (exists('$app/$platform.new'))
 		Script.fail('FAIL: --update-runner left a $platform.new directory behind');
@@ -154,7 +154,7 @@ function main() {
 	expectText(log, "src/Main.hx", "the restored file");
 	if (!exists('$app/src/Main.hx'))
 		Script.fail("FAIL: create . did not restore src/Main.hx");
-	if (Files.readText('$app/haxeon.toml').unwrap().indexOf("# edited") < 0)
+	if (!Files.readText('$app/haxeon.toml').unwrap().contains("# edited"))
 		Script.fail("FAIL: create . changed haxeon.toml");
 
 	println("PASS: create makes a console program and an app that build (through its runner, also ahead of time) and run, restores missing files, and rejects bad options");
@@ -214,7 +214,7 @@ function expectRendered(capture:String, log:String, what:String):Void {
 }
 
 function expectText(log:String, text:String, what:String):Void
-	if (Files.readText(log).unwrap().indexOf(text) < 0)
+	if (!Files.readText(log).unwrap().contains(text))
 		Script.fail('FAIL: $what lacks "$text"; the log:\n${Files.readText(log).unwrap()}');
 
 function write(directory:String, path:String, content:String):Void

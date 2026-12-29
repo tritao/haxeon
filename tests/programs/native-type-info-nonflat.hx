@@ -51,7 +51,7 @@ function main():Int {
 	if (info.fields[2].arguments.length != 1) return 8;
 	if (info.fields[2].arguments[0].type != "Int") return 9;
 	if (info.fields[2].arguments[0].flat != true) return 10;
-	if (info.hash.length != 64 || info.hash != typeInfo<ManagedPayload>().hash) return 11;
+	if (info.hash.byteLength() != 64 || info.hash != typeInfo<ManagedPayload>().hash) return 11;
 	var defaults = typeInfo<DescriptorDefaultRoot>();
 	if (defaults.fields.length != 1 || defaults.fields[0].defaultValue != null) return 14;
 	var nestedDefaults = defaults.fields[0].fields;

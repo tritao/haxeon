@@ -40,7 +40,7 @@ class Main {
 	static function readBack(path:String):Int {
 		var length = 0, reads = 0;
 		while (reads < 1) {
-			length += Files.readText(path).unwrap().length;
+			length += Files.readText(path).unwrap().byteLength();
 			reads++;
 		}
 		return length;

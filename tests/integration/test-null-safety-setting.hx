@@ -20,7 +20,7 @@ function main() {
 
 	var fresh = '$work/fresh', log = '$work/create.log';
 	expectStatus(haxeon(["create", ".", "--template", "console"], fresh, log), 0, log, "create");
-	if (Files.readText('$fresh/haxeon.toml').unwrap().indexOf("nullSafety") >= 0)
+	if (Files.readText('$fresh/haxeon.toml').unwrap().contains("nullSafety"))
 		Script.fail("FAIL: haxeon create should not emit redundant nullSafety setting");
 
 	var source = "function main():Int {\n\tvar s:String = null;\n\treturn 0;\n}\n";
@@ -34,7 +34,7 @@ function main() {
 		write(project, "src/Main.hx", source);
 		log = '$work/$name.log';
 		var status = haxeon(["build"], project, log),
-			reported = Files.readText(log).unwrap().indexOf("Null safety") >= 0;
+			reported = Files.readText(log).unwrap().contains("Null safety");
 		switch setting {
 			case "strict", null:
 				expectFailure(status, log, 'a $name build of a null String');
@@ -74,7 +74,7 @@ function expectFailure(status:Int, log:String, what:String):Void
 		Script.fail('FAIL: $what succeeded; its log:\n${Files.readText(log).unwrap()}');
 
 function expectText(log:String, text:String, what:String):Void
-	if (Files.readText(log).unwrap().indexOf(text) < 0)
+	if (!Files.readText(log).unwrap().contains(text))
 		Script.fail('FAIL: $what lacks "$text"; the log:\n${Files.readText(log).unwrap()}');
 
 function write(directory:String, path:String, content:String):Void

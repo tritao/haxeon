@@ -15,7 +15,7 @@ JSON
 haxeon_export_library_path
 for target in wasm32 wasm-gc; do
 	for threads in 1 8; do
-		"$hashlink_dir/hl" "$compiler" --target="$target" --parse-threads="$threads" --entry=wasm-boundary \
+		"$hashlink_dir/hl" "$compiler" --compat=haxe --target="$target" --parse-threads="$threads" --entry=wasm-boundary \
 			--output="$build_dir/$target-$threads.wasm" --wasm-import-memory \
 			--wasm-memory-contract="$build_dir/contract.json" --root=tests/ffi --export=wasm-boundary.benchBytes \
 			--export=wasm-boundary.benchText --export=wasm-boundary.benchPrint tests/ffi/wasm-boundary.hx

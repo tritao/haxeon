@@ -50,7 +50,7 @@ function main() {
 
 	var log = '$work/missing.log';
 	if (Script.run(Script.haxeon(), ["heap", "allocations", '$work/none.json'], {log: log}) == 0
-		|| Files.readText(log).unwrap().indexOf("No allocation census at") < 0)
+		|| !Files.readText(log).unwrap().contains("No allocation census at"))
 		Script.fail('FAIL: a missing census was not reported:\n${Files.readText(log).unwrap()}');
 	println("PASS: haxeon heap allocations ranks sites past library frames, limits rankings, and sums a compiler's by phase");
 }
@@ -58,9 +58,9 @@ function main() {
 function expectReport(arguments:Array<String>, present:Array<String>, absent:Array<String>):Void {
 	var report = Script.output(Script.haxeon(), ["heap", "allocations"].concat(arguments)), lines = report.split("\n");
 	for (line in present)
-		if (lines.indexOf(line) < 0)
+		if (!lines.contains(line))
 			Script.fail('FAIL: haxeon heap allocations ${arguments.join(" ")} has no line\n$line\nin\n$report');
 	for (text in absent)
-		if (report.indexOf(text) >= 0)
+		if (report.contains(text))
 			Script.fail('FAIL: haxeon heap allocations ${arguments.join(" ")} mentions "$text":\n$report');
 }

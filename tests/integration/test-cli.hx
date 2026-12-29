@@ -51,8 +51,9 @@ function main() {
 		expectFile('$generated/assets/$artifact');
 	expectText('$generated/inputs.properties', "id=com.example.android_project");
 	expectText('$generated/haxeon.cmake', "HAXEON_APP_ID");
-	if (Script.output(Script.haxeon(), ["build", "--target", "android", "--project", android, "--plan"], {cwd: work})
-		.indexOf("app.hl.hcs") < 0)
+	var plan = Script.output(Script.haxeon(), ["build", "--target", "android", "--project", android, "--plan"],
+		{cwd: work});
+	if (!plan.contains("app.hl.hcs"))
 		Script.fail("FAIL: the Android build plan does not name app.hl.hcs");
 	var gradle = Regex.compile("(?m)^gradle=(.*)$").unwrap()
 		.find(Files.readText('$root/native/android/versions.txt').unwrap())?.group(1);
@@ -101,7 +102,7 @@ function checkFormat(work:String):Void {
 		// A line ends as the system ends it.
 		var written = output.stdoutText().split("\r\n").join("\n");
 		if (code != status || written != stdout || stderr != null
-			&& output.stderrText().indexOf(stderr) < 0)
+			&& !output.stderrText().contains(stderr))
 			Script.fail('FAIL: haxeon fmt ${arguments.join(" ")} returned $code, expected $status; it wrote\n'
 				+ output.stdoutText() + output.stderrText());
 	}
@@ -129,6 +130,6 @@ function expectFile(path:String):Void
 
 function expectText(path:String, text:String):Void {
 	expectFile(path);
-	if (Files.readText(path).unwrap().indexOf(text) < 0)
+	if (!Files.readText(path).unwrap().contains(text))
 		Script.fail('FAIL: $path does not contain $text');
 }
