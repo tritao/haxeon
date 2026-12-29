@@ -1,4 +1,3 @@
-import driver.NamedMains;
 import build.BuildEnvironment;
 import build.BuildEnvironment.BuildProfile;
 import build.BuildIntent;
@@ -13,6 +12,7 @@ import build.execution.ExecutionAction;
 import build.execution.ExecutionPlan;
 import build.execution.Executor;
 import build.provider.GeneratorProvider;
+import driver.NamedMains;
 import haxe.Json;
 import haxe.io.Path;
 import lint.SharedLint.LintMember;

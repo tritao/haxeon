@@ -1,4 +1,3 @@
-import driver.NamedMains;
 import BuildSystemTestSupport.action;
 import BuildSystemTestSupport.compilerAction;
 import BuildSystemTestSupport.ensureDirectory;
@@ -48,6 +47,7 @@ import cli.live.WatchEvents;
 import cli.live.WatchRun;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerResponses;
+import driver.NamedMains;
 import haxe.Json;
 import haxe.crypto.Sha256;
 import haxe.io.Path;

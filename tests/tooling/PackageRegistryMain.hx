@@ -1,4 +1,3 @@
-import driver.NamedMains;
 import BuildSystemTestSupport.RecordingSourceAcquirer;
 import BuildSystemTestSupport.action;
 import BuildSystemTestSupport.compilerAction;
@@ -46,6 +45,7 @@ import cli.live.LiveHostBuild;
 import cli.live.WatchEventLines;
 import cli.live.WatchEvents;
 import cli.live.WatchRun;
+import driver.NamedMains;
 import haxe.Json;
 import haxe.crypto.Sha256;
 import haxe.io.Path;

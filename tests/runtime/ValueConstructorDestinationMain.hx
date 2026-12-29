@@ -1,9 +1,9 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
-import driver.NamedMains;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
+import driver.NamedMains;
 import std.code.LoadedModule;
 import sys.FileSystem;
 import sys.io.File;

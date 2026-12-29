@@ -1,4 +1,3 @@
-import driver.NamedMains;
 import build.execution.CompilerClient;
 import compiler.Compiler;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
@@ -14,6 +13,7 @@ import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitBuilder;
 import compiler.modules.CompilationUnitCache;
 import compiler.modules.CompilationUnitLoader;
+import driver.NamedMains;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import platform.UserCache;

@@ -1,10 +1,10 @@
-import driver.NamedMains;
 import build.execution.CompilerClient;
 import cli.dev.ReleasePackage;
 import cli.dev.StdlibStoreBuild;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
+import driver.NamedMains;
 import haxe.io.Path;
 import platform.UserCache;
 import sys.FileSystem;

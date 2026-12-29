@@ -1,8 +1,8 @@
-import driver.NamedMains;
 import cli.IdentityPath;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
+import driver.NamedMains;
 import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;

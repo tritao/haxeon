@@ -1,7 +1,7 @@
-import driver.NamedMains;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
+import driver.NamedMains;
 import haxe.Json;
 import sys.FileSystem;
 import sys.io.File;

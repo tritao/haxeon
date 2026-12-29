@@ -1,10 +1,10 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
-import driver.NamedMains;
 import compiler.Compiler.CompileResult;
 import compiler.core.FileVersion;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
+import driver.NamedMains;
 import sys.FileSystem;
 import sys.io.File;
 

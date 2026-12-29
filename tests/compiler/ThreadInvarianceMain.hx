@@ -1,7 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
-import driver.NamedMains;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import driver.NamedMains;
 import haxe.io.Bytes;
 
 /**

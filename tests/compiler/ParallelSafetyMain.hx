@@ -1,7 +1,7 @@
-import driver.NamedMains;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
+import driver.NamedMains;
 
 /**
  * Verifies ADR 0039 Step 2 (`ParallelSafetyChecker`):

@@ -1,4 +1,3 @@
-import driver.NamedMains;
 import LspTestSupport.applyLspEdit;
 import LspTestSupport.applySemanticEdits;
 import LspTestSupport.byteOf;
@@ -17,6 +16,7 @@ import compiler.core.CancellationToken;
 import compiler.core.Paths;
 import compiler.service.LanguageService;
 import compiler.service.LanguageService.CompletionItem;
+import driver.NamedMains;
 import editor.lsp.ByteOffset;
 import editor.lsp.DocumentStore;
 import editor.lsp.DocumentStore.LspDocument;
