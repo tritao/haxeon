@@ -334,11 +334,12 @@ class MemberDemands {
 	}
 
 	function waitsByName(name:String):Bool {
-		var split = name.splitOnceLast(">.");
-		if (split == null)
+		// In bytes: a body edit asks this of every unit, and `splitOnceLast` would add a record and a second owner string.
+		var bytes = name.utf8Bytes(), split = bytes.lastIndexOf(">.");
+		if (split < 0)
 			return false;
-		var declaration = declarationOf(split.before + ">");
-		return declaration != null && SpecializationMembers.waits(declaration, split.after);
+		var declaration = declarationOf(bytes.take(split + 1));
+		return declaration != null && SpecializationMembers.waits(declaration, bytes.drop(split + 2));
 	}
 
 	/** Whether unit `name` is the program's as far as the members of owner specializations go: no member that waits, or one its specialization has. */
@@ -481,8 +482,6 @@ class DemandDeclarations {
 			|| (GeneratedNames.inOwnerSpecialization(note) && lastMemberAfterOwner(note));
 
 	/** Whether the last `>.` of `note` comes after its start: an owner is before it. */
-	static function lastMemberAfterOwner(note:String):Bool {
-		var split = note.splitOnceLast(">.");
-		return split != null && !split.before.isEmpty();
-	}
+	static inline function lastMemberAfterOwner(note:String):Bool
+		return note.utf8Bytes().lastIndexOf(">.") > 0;
 }

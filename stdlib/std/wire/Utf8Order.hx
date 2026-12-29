@@ -9,17 +9,17 @@ class Utf8Order {
 	public static function compare(left:String, right:String):Int {
 		var leftOffset = 0,
 			rightOffset = 0,
-			leftEnd = std.text.Storage.end(left),
-			rightEnd = std.text.Storage.end(right);
+			leftEnd = left.byteLength(),
+			rightEnd = right.byteLength();
 		while (leftOffset < leftEnd && rightOffset < rightEnd) {
-			var leftCode = std.text.Storage.codePointAt(left, leftOffset),
-				rightCode = std.text.Storage.codePointAt(right, rightOffset);
+			var leftCode = left.utf8Bytes().codePointAt(leftOffset),
+				rightCode = right.utf8Bytes().codePointAt(rightOffset);
 			if (leftCode < rightCode)
 				return -1;
 			if (leftCode > rightCode)
 				return 1;
-			leftOffset = std.text.Storage.next(left, leftOffset);
-			rightOffset = std.text.Storage.next(right, rightOffset);
+			leftOffset = left.utf8Bytes().offsetAfter(leftOffset);
+			rightOffset = right.utf8Bytes().offsetAfter(rightOffset);
 		}
 		return leftOffset < leftEnd ? 1 : (rightOffset < rightEnd ? -1 : 0);
 	}

@@ -1,6 +1,5 @@
 package compiler.semantic;
 
-import compiler.core.QualifiedName;
 import compiler.types.analysis.GenericOwnerMembers;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
@@ -999,7 +998,7 @@ class DeclarationPrints {
 		entry(signatureId, FACT,
 			FUNCTIONS | (DemandedBodies.kept(fn.metadata) ? KEPT : 0) | (isOwnerMethod ? OWNER_BODY : 0));
 		// A function named as a setter, added or removed, is a setter some type may have (`DeclarationFacts.KIND_ACCESSORS`).
-		if (StringTools.startsWith(QualifiedName.last(name), "set_"))
+		if (name.utf8Bytes().startsAt(name.utf8Bytes().lastIndexOf(".") + 1, "set_"))
 			record(signatureId, KINDS_ONLY, ACCESSORS, 0, 0, 0, 0);
 		facts.setDependencies(signatureId, kindsOf(signatureTypes([fn])));
 		body(facts.id(FactAspect.Body, name), fn, isOwnerMethod ? OWNER_BODY : 0);

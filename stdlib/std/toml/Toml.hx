@@ -1,7 +1,6 @@
 // @lint:off unused-imports: codec reader/wire helpers are preloaded for compiler-generated Toml.decode
 package std.toml;
 
-import std.text.Storage;
 import std.text.StringBuilder;
 import std.toml.TomlCodecReader;
 import std.toml.TomlDateTime.TomlDateTimeKind;
@@ -79,7 +78,7 @@ private class TomlReader {
 	var depth = 0;
 
 	public function new(final text:String, final maxDepth:Int) {
-		length = Storage.end(text);
+		length = text.byteLength();
 	}
 
 	public function document():TomlTable {
@@ -209,7 +208,7 @@ private class TomlReader {
 			position++;
 		if (position == start)
 			throw error(position >= length ? "expected a key, found the end of the document" : "expected a key", start);
-		return Storage.slice(text, start, position);
+		return text.utf8Bytes().slice(start, position);
 	}
 
 	function value():Entry {
@@ -316,12 +315,12 @@ private class TomlReader {
 				throw error("unterminated string", start);
 			var code = at(position);
 			if (code == '"'.code) {
-				output.append(Storage.slice(text, run, position));
+				output.append(text.utf8Bytes().slice(run, position));
 				position++;
 				return output.toString();
 			}
 			if (code == "\\".code) {
-				output.append(Storage.slice(text, run, position));
+				output.append(text.utf8Bytes().slice(run, position));
 				escape(output);
 				run = position;
 			} else if (code == "\n".code || code == "\r".code) {
@@ -343,11 +342,11 @@ private class TomlReader {
 				throw error("unterminated multi-line string", start);
 			var code = at(position);
 			if (code == '"'.code && startsWith('"""')) {
-				output.append(Storage.slice(text, run, position));
+				output.append(text.utf8Bytes().slice(run, position));
 				return closeMultiLine(output, '"'.code);
 			}
 			if (code == "\\".code) {
-				output.append(Storage.slice(text, run, position));
+				output.append(text.utf8Bytes().slice(run, position));
 				if (!lineEndingBackslash())
 					escape(output);
 				run = position;
@@ -366,7 +365,7 @@ private class TomlReader {
 			var code = at(position);
 			if (code == "'".code) {
 				position++;
-				return Storage.slice(text, run, position - 1);
+				return text.utf8Bytes().slice(run, position - 1);
 			}
 			if (code == "\n".code || code == "\r".code)
 				throw error("a literal string cannot span lines; use ''' for a multi-line string", position);
@@ -386,7 +385,7 @@ private class TomlReader {
 			var code = at(position);
 			if (code == "'".code && startsWith("'''")) {
 				var output = StringBuilder();
-				output.append(Storage.slice(text, run, position));
+				output.append(text.utf8Bytes().slice(run, position));
 				return closeMultiLine(output, "'".code);
 			}
 			multiLineCharacter(code);
@@ -490,42 +489,42 @@ private class TomlReader {
 			position++;
 		if (position == start)
 			throw error("expected a value", start);
-		var token = Storage.slice(text, start, position);
+		var token = text.utf8Bytes().slice(start, position);
 		var sign = token.startsWith("+") || token.startsWith("-") ? 1 : 0,
 			negative = token.startsWith("-"),
-			body = Storage.slice(token, sign, Storage.end(token));
+			body = token.utf8Bytes().slice(sign, token.byteLength());
 		if (body == "inf")
 			return Float(negative ? Math.NEGATIVE_INFINITY : Math.POSITIVE_INFINITY);
 		if (body == "nan")
 			return Float(Math.NaN);
-		if (sign == 0 && Storage.end(body) > 2 && body.startsWith("0")) {
-			var prefix = Storage.byteAt(body, 1);
+		if (sign == 0 && body.byteLength() > 2 && body.startsWith("0")) {
+			var prefix = body.utf8Bytes().get(1);
 			var base = prefix == "x".code ? 16 : prefix == "o".code ? 8 : prefix == "b".code ? 2 : 0;
 			if (base != 0)
-				return Integer(radixInteger(Storage.slice(body, 2, Storage.end(body)), base, start));
+				return Integer(radixInteger(body.utf8Bytes().slice(2, body.byteLength()), base, start));
 		}
-		var bodyLength = Storage.end(body);
-		if (bodyLength == 0 || !isDigit(Storage.byteAt(body, 0)))
+		var bodyLength = body.byteLength();
+		if (bodyLength == 0 || !isDigit(body.utf8Bytes().get(0)))
 			throw error('invalid value "$token"', start);
 		var digits = StringBuilder();
 		if (negative)
 			digits.appendChar("-".code);
 		var index = digitRun(body, 0, digits, "integer part", start), decimal = false;
-		if (Storage.byteAt(body, 0) == "0".code && index > 1)
+		if (body.utf8Bytes().get(0) == "0".code && index > 1)
 			throw error("invalid number: leading zeros are not allowed", start);
-		if (index < bodyLength && Storage.byteAt(body, index) == ".".code) {
+		if (index < bodyLength && body.utf8Bytes().get(index) == ".".code) {
 			decimal = true;
 			digits.appendChar(".".code);
 			index = digitRun(body, index + 1, digits, "fraction", start);
 		}
 		if (index < bodyLength
-			&& (Storage.byteAt(body, index) == "e".code || Storage.byteAt(body, index) == "E".code)) {
+			&& (body.utf8Bytes().get(index) == "e".code || body.utf8Bytes().get(index) == "E".code)) {
 			decimal = true;
 			digits.appendChar("e".code);
 			index++;
 			if (index < bodyLength
-				&& (Storage.byteAt(body, index) == "+".code || Storage.byteAt(body, index) == "-".code)) {
-				digits.appendChar(Storage.byteAt(body, index));
+				&& (body.utf8Bytes().get(index) == "+".code || body.utf8Bytes().get(index) == "-".code)) {
+				digits.appendChar(body.utf8Bytes().get(index));
 				index++;
 			}
 			index = digitRun(body, index, digits, "exponent", start);
@@ -546,13 +545,13 @@ private class TomlReader {
 
 	/** Digits from `index` of `body`, with single underscores between them, appended to `output`; the index after them. */
 	function digitRun(body:String, index:Int, output:StringBuilder, what:String, start:Int):Int {
-		var first = index, end = Storage.end(body);
+		var first = index, end = body.byteLength();
 		while (index < end) {
-			var code = Storage.byteAt(body, index);
+			var code = body.utf8Bytes().get(index);
 			if (isDigit(code)) {
 				output.appendChar(code);
 				index++;
-			} else if (code == "_".code && index > first && index + 1 < end && isDigit(Storage.byteAt(body, index + 1)))
+			} else if (code == "_".code && index > first && index + 1 < end && isDigit(body.utf8Bytes().get(index + 1)))
 				index++;
 			else
 				break;
@@ -563,9 +562,9 @@ private class TomlReader {
 	}
 
 	function radixInteger(body:String, base:Int, start:Int):Int64 {
-		var digits = StringBuilder(), previousDigit = false, end = Storage.end(body);
+		var digits = StringBuilder(), previousDigit = false, end = body.byteLength();
 		for (index in 0...end) {
-			var code = Storage.byteAt(body, index);
+			var code = body.utf8Bytes().get(index);
 			if (code == "_".code && previousDigit && index + 1 < end) {
 				previousDigit = false;
 				continue;
@@ -613,7 +612,7 @@ private class TomlReader {
 		}
 		if (position < length && !isDelimiter(at(position)))
 			throw error("invalid date or time", start);
-		return TomlDateTime(kind, Storage.slice(text, start, position));
+		return TomlDateTime(kind, text.utf8Bytes().slice(start, position));
 	}
 
 	function date(start:Int):Void {
@@ -713,26 +712,24 @@ private class TomlReader {
 		position++;
 	}
 
-	function startsWith(literal:String):Bool {
-		var literalLength = Storage.end(literal);
-		return position + literalLength <= length && Storage.matchesAt(text, literal, position, literalLength);
-	}
+	inline function startsWith(literal:String):Bool
+		return text.utf8Bytes().startsAt(position, literal);
 
 	/** The byte at `offset`, or -1 past the end. */
 	inline function at(offset:Int):Int
-		return offset < length ? Storage.byteAt(text, offset) : -1;
+		return offset < length ? text.utf8Bytes().get(offset) : -1;
 
 	/** The failure `reason` at the byte `offset`, with its line and column. */
 	function error(reason:String, offset:Int):TomlFailure {
 		var line = 1, lineStart = 0, end = offset < length ? offset : length;
 		for (index in 0...end)
-			if (Storage.byteAt(text, index) == "\n".code) {
+			if (text.utf8Bytes().get(index) == "\n".code) {
 				line++;
 				lineStart = index + 1;
 			}
 		var column = 1;
 		for (index in lineStart...end)
-			if (Storage.byteAt(text, index) & 0xC0 != 0x80)
+			if (text.utf8Bytes().get(index) & 0xC0 != 0x80)
 				column++;
 		return TomlFailure(TomlError(reason, line, column));
 	}
@@ -917,9 +914,9 @@ private class TomlWriter {
 
 	function string(value:String):Void {
 		output.appendChar('"'.code);
-		var end = Storage.end(value), run = 0;
+		var end = value.byteLength(), run = 0;
 		for (index in 0...end) {
-			var code = Storage.byteAt(value, index);
+			var code = value.utf8Bytes().get(index);
 			var escaped:Null<String> = switch code {
 				case '"'.code: '\\"';
 				case "\\".code: "\\\\";
@@ -933,22 +930,22 @@ private class TomlWriter {
 			}
 			if (escaped != null) {
 				if (index > run)
-					output.append(Storage.slice(value, run, index));
+					output.append(value.utf8Bytes().slice(run, index));
 				output.append(escaped);
 				run = index + 1;
 			}
 		}
 		if (run < end)
-			output.append(run == 0 ? value : Storage.slice(value, run, end));
+			output.append(run == 0 ? value : value.utf8Bytes().slice(run, end));
 		output.appendChar('"'.code);
 	}
 
 	/** `name` bare when TOML allows it, quoted otherwise. */
 	public function key(name:String):Void {
-		var end = Storage.end(name);
+		var end = name.byteLength();
 		var bare = end > 0;
 		for (index in 0...end) {
-			var code = Storage.byteAt(name, index);
+			var code = name.utf8Bytes().get(index);
 			if (!(code >= "a".code && code <= "z".code || code >= "A".code && code <= "Z".code
 				|| code >= "0".code && code <= "9".code || code == "_".code || code == "-".code)) {
 				bare = false;

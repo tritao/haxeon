@@ -1135,8 +1135,10 @@ class DemandedBodies {
 
 	/** A static field's initializer and accessors, when `name` names one. */
 	function readStatic(name:String):Void {
+		if (readFields.exists(name))
+			return;
 		var className = QualifiedName.parentOrEmpty(name);
-		if (className.isEmpty() || readFields.exists(name))
+		if (className.isEmpty())
 			return;
 		var found = typeLookup(className),
 			owner = found == null ? null : found.classes.get(className);
@@ -1223,7 +1225,7 @@ private class ModuleLookup {
 			var list = members.get(owner);
 			if (list != null)
 				for (full in list)
-					named.set(full.removePrefix(owner + "."), full);
+					named.set(full.utf8Bytes().drop(owner.byteLength() + 1), full);
 			byShortName.set(owner, named);
 		}
 		return named.get(name);

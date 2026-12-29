@@ -33,6 +33,23 @@ abstract Utf8Bytes(String) {
 		return Storage.byteAt(this, offset);
 	}
 
+	/**
+		The code point that starts at byte `offset`, from 0 to `length - 1`; throws outside them. A byte that starts no UTF-8
+		sequence stands for itself.
+	 **/
+	public inline function codePointAt(offset:Int):Int {
+		if (offset < 0 || offset >= Storage.byteLength(this))
+			outsideBytes(offset, Storage.byteLength(this));
+		return Storage.codePointAt(this, offset);
+	}
+
+	/** The offset after the code point that starts at byte `offset`, from 0 to `length - 1`; throws outside them. */
+	@:noGc public inline function offsetAfter(offset:Int):Int {
+		if (offset < 0 || offset >= Storage.byteLength(this))
+			outsideBytes(offset, Storage.byteLength(this));
+		return Storage.next(this, offset);
+	}
+
 	/** Whether a code point starts at byte `offset`, or the text ends there; false outside the text. */
 	@:noGc public inline function isBoundary(offset:Int):Bool
 		return Storage.isBoundary(this, offset);

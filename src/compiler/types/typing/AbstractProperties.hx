@@ -69,10 +69,10 @@ class AbstractProperties {
 		var size = name.byteLength();
 		if (read && span.end - size >= span.start && span.file.slice(span.end - size, span.end) == name)
 			return new SourceSpan(span.file, span.end - size, span.end);
-		var text = span.file.slice(span.start, span.end), dot = text.find("." + name);
-		if (dot == null)
+		var dot = span.file.slice(span.start, span.end).utf8Bytes().indexOf("." + name);
+		if (dot < 0)
 			return span;
-		var start = span.start + text.slice(text.startIndex(), dot).byteLength() + 1;
+		var start = span.start + dot + 1;
 		return new SourceSpan(span.file, start, start + size);
 	}
 

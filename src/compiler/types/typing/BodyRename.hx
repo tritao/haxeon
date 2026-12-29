@@ -26,27 +26,25 @@ class BodyRename {
 
 	/** `name` with each whole segment that is the declaration's name replaced by the function's. */
 	public function name(name:String):String {
-		var found = name.find(from);
-		if (found == null)
+		var bytes = name.utf8Bytes(), at = bytes.indexOf(from);
+		if (at < 0)
 			return name;
-		var bytes = name.utf8Bytes(), length = from.byteLength();
-		var renamed:Null<StringBuf> = null, kept = name.startIndex();
-		while (found != null) {
-			var at = name.slice(name.startIndex(), found).byteLength(), end = at + length;
-			var next = name.indexAfter(found);
+		var length = from.byteLength();
+		var renamed:Null<StringBuf> = null, kept = 0;
+		while (at >= 0) {
+			var end = at + length;
 			if ((at == 0 || bytes.get(at - 1) == ":".code) && (end == bytes.length || bytes.get(end) == ":".code)) {
 				if (renamed == null)
 					renamed = new StringBuf();
-				renamed.add(name.slice(kept, found));
+				renamed.add(bytes.slice(kept, at));
 				renamed.add(to);
-				kept = bytes.textIndex(end);
-				next = kept;
+				kept = end;
 			}
-			found = name.find(from, next);
+			at = bytes.indexOf(from, kept > at ? kept : at + 1);
 		}
 		if (renamed == null)
 			return name;
-		renamed.add(name.slice(kept));
+		renamed.add(bytes.drop(kept));
 		return renamed.toString();
 	}
 
