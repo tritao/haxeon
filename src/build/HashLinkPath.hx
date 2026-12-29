@@ -20,6 +20,15 @@ class HashLinkPath {
 		return Path.join([directory(home), name + (Sys.systemName() == "Windows" ? ".exe" : "")]);
 
 	/**
+	 * The VM's command line before the bytecode of a program that holds the compiler. Its functions are many and most of its
+	 * processes short, or mark concurrently, so it gains nothing by young collections, and compiling the card marks they need
+	 * into every store takes a small build about 15% longer (docs/design/GENERATIONAL_NURSERY_GC.md). An option of the VM and
+	 * not of the environment, which the programs a command runs would inherit.
+	 */
+	public static function compilerVm(home:String):Array<String>
+		return [executable(home), "--gc-full-only"];
+
+	/**
 	 * The directories the VM loads native libraries from by name: the VM's own and, in a checkout, `out/`, where the native build
 	 * leaves the libraries tests load.
 	 */

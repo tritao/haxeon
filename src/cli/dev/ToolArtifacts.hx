@@ -68,9 +68,10 @@ class ToolArtifacts {
 	 * Runs the build of `request` on this checkout's VM with `arguments`, the caller's standard streams and directory, and
 	 * returns its exit status: `haxeon dev run`, `haxeon lsp` and `haxeon ffi`.
 	 */
-	public function run(request:ToolRequest, arguments:Array<String>):Int
-		return ProcessRunner.runStep(HashLinkPath.executable(Sdk.ofCheckout(home)),
-			[resolve(request)].concat(arguments));
+	public function run(request:ToolRequest, arguments:Array<String>):Int {
+		var vm = HashLinkPath.compilerVm(Sdk.ofCheckout(home));
+		return ProcessRunner.runStep(vm[0], vm.slice(1).concat([resolve(request)]).concat(arguments));
+	}
 
 	/** The path of an up-to-date build of `request`, building it first when there is none. Throws when the build fails. */
 	public function resolve(request:ToolRequest):String {
@@ -196,7 +197,8 @@ class ToolArtifacts {
 		for (define in request.defines)
 			arguments.push('--define=$define');
 		arguments.push(source);
-		var status = runForwardingToStderr(HashLinkPath.executable(Sdk.ofCheckout(home)), arguments);
+		var vm = HashLinkPath.compilerVm(Sdk.ofCheckout(home)),
+			status = runForwardingToStderr(vm[0], vm.slice(1).concat(arguments));
 		if (status == 0 && FileSystem.exists(built) && !FileSystem.exists(output))
 			try
 				FileSystem.rename(built, output)

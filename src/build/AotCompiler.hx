@@ -136,7 +136,7 @@ class AotCompiler {
 		}
 		var code = bytecode(home), bytecodeDigest = digest.matching(code, stampOf(code));
 		return bytecodeDigest != null ? {
-			command: [HashLinkPath.executable(home), code],
+			command: HashLinkPath.compilerVm(home).concat([code]),
 			native: false,
 			sourceDigest: bytecodeDigest
 		} : null;

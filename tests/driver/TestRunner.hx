@@ -99,7 +99,7 @@ class TestRunner {
 		var server = Sys.getEnv("HAXEON_COMPILER_SERVER_HL");
 		if (server == null || !FileSystem.exists(server))
 			throw new haxe.Exception('HAXEON_COMPILER_SERVER_HL names no compile server build ($server); run the driver through `haxeon dev test-driver`');
-		serverCommand = [hl, server];
+		serverCommand = [hl, "--gc-full-only", server];
 		configureRuntimeLibraryPath();
 	}
 

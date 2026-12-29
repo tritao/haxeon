@@ -352,7 +352,7 @@ set(_haxeon_cli_compat_sources_file "${CMAKE_BINARY_DIR}/haxeon-cli-compat-sourc
 file(CONFIGURE OUTPUT "${_haxeon_cli_compat_sources_file}" CONTENT "${_haxeon_cli_compat_text}\n")
 set(_haxeon_cli_staged "${HAXEON_PROGRAM_STAGING_DIR}/haxeon-cli/haxeon-cli.hl")
 add_custom_command(OUTPUT "${_haxeon_cli_staged}"
-  COMMAND "$<TARGET_FILE:hl>" "${HAXEON_BOOTSTRAP_COMPILER}" --build-mode=release --verbosity=quiet --compat=haxe
+  COMMAND "$<TARGET_FILE:hl>" --gc-full-only "${HAXEON_BOOTSTRAP_COMPILER}" --build-mode=release --verbosity=quiet --compat=haxe
     --entry=cli.Cli "--stdlib=${CMAKE_SOURCE_DIR}/stdlib" "--output=${_haxeon_cli_staged}"
     "--root=${CMAKE_SOURCE_DIR}/src" "--root=${CMAKE_SOURCE_DIR}/stdlib/compat"
     ${_haxeon_package_arguments}
@@ -439,7 +439,7 @@ if(HAXEON_PREBUILT_WORKER)
     VERBATIM
   )
   add_custom_command(OUTPUT "${_worker_dir}/program.hl"
-    COMMAND "$<TARGET_FILE:hl>" "${HAXEON_BOOTSTRAP_COMPILER}" ${HAXEON_WORKER_ARGUMENTS}
+    COMMAND "$<TARGET_FILE:hl>" --gc-full-only "${HAXEON_BOOTSTRAP_COMPILER}" ${HAXEON_WORKER_ARGUMENTS}
       "--sources-file=${_haxeon_worker_sources_file}" "--output=${_worker_dir}/program.hl"
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     DEPENDS "${_worker_dir}/snapshot.txt" ${_worker_inputs}

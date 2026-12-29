@@ -76,10 +76,11 @@ class CompilerExecutable {
 		if (home != null) {
 			var sources = new build.AotCompiler.SourcesDigest(home, null, null),
 				digest = sources.matching(AotCompiler.executable(home), AotCompiler.stamp(home));
-			if (digest == null)
-				Sys.exit(ProcessStatus.run(HashLinkPath.executable(home),
-					[Path.join([HashLinkPath.directory(home), CLI_BYTECODE])].concat(arguments)));
-			else
+			if (digest == null) {
+				var vm = HashLinkPath.compilerVm(home);
+				Sys.exit(ProcessStatus.run(vm[0],
+					vm.slice(1).concat([Path.join([HashLinkPath.directory(home), CLI_BYTECODE])]).concat(arguments)));
+			} else
 				AotCompiler.rememberVerified(home, sources.compilerSource, digest);
 		}
 		Cli.run(arguments);

@@ -104,7 +104,7 @@ static int enable_windows_vt( DWORD which, FILE *stream ) {
 
 int wmain( int argc, wchar_t *argv[] ) {
 	wchar_t *bin = NULL, *sdk = sdk_root(&bin), *cli;
-	wchar_t **arguments = (wchar_t**)malloc(sizeof(wchar_t*) * (size_t)(argc + 2));
+	wchar_t **arguments = (wchar_t**)malloc(sizeof(wchar_t*) * (size_t)(argc + 3));
 	SetConsoleOutputCP(CP_UTF8);
 	if( sdk == NULL ) {
 		fwprintf(stderr,L"This haxeon is not in a Haxeon SDK: no " L"" SDK_MANIFEST L" beside its directory\n");
@@ -129,10 +129,11 @@ int wmain( int argc, wchar_t *argv[] ) {
 		return 1;
 	}
 	arguments[0] = argv[0];
-	arguments[1] = cli;
-	memcpy(arguments + 2,argv + 1,sizeof(wchar_t*) * (size_t)(argc - 1));
-	arguments[argc + 1] = NULL;
-	return hl_vm_main(argc + 1,arguments);
+	arguments[1] = L"--gc-full-only"; /* as build.HashLinkPath.compilerVm runs the compiler's programs */
+	arguments[2] = cli;
+	memcpy(arguments + 3,argv + 1,sizeof(wchar_t*) * (size_t)(argc - 1));
+	arguments[argc + 2] = NULL;
+	return hl_vm_main(argc + 2,arguments);
 }
 #else
 #	include <unistd.h>
@@ -198,7 +199,7 @@ static void run_ahead_of_time( const char *directory, int argc, char *argv[] ) {
 int main( int argc, char *argv[] ) {
 	char *bin = NULL, *sdk = sdk_root(&bin);
 	const char *cli;
-	char **arguments = (char**)malloc(sizeof(char*) * (size_t)(argc + 2));
+	char **arguments = (char**)malloc(sizeof(char*) * (size_t)(argc + 3));
 	if( sdk == NULL ) {
 		fprintf(stderr,"This haxeon is not in a Haxeon SDK: no " SDK_MANIFEST " beside its directory\n");
 		return 1;
@@ -215,9 +216,10 @@ int main( int argc, char *argv[] ) {
 		return 1;
 	}
 	arguments[0] = argv[0];
-	arguments[1] = (char*)cli;
-	memcpy(arguments + 2,argv + 1,sizeof(char*) * (size_t)(argc - 1));
-	arguments[argc + 1] = NULL;
-	return hl_vm_main(argc + 1,arguments);
+	arguments[1] = "--gc-full-only"; /* as build.HashLinkPath.compilerVm runs the compiler's programs */
+	arguments[2] = (char*)cli;
+	memcpy(arguments + 3,argv + 1,sizeof(char*) * (size_t)(argc - 1));
+	arguments[argc + 2] = NULL;
+	return hl_vm_main(argc + 2,arguments);
 }
 #endif

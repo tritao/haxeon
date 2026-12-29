@@ -384,7 +384,7 @@ Medians. All 7 AOT pairs at 8 threads were faster after, by 280 ms in the median
 - **`PreparedEdges` for the null folds' reachability walks**: 69 to about 65 ms each. The walk itself takes the time, not the reading.
 
 **Young collections on the JIT** exist behind `HL_GC_YOUNG=auto`, which makes compiled code mark cards and also turns on the 32 MB trigger
-of small heaps. They are off by default because code compiled without the barrier could never use them. Medians of 9 alternating runs:
+of small heaps. They were off by default when this was measured, because code compiled without the barrier could never use them. Medians of 9 alternating runs:
 
 | JIT program | wall ms default | auto | CPU ms default | auto | peak RSS MiB default | auto |
 |---|---:|---:|---:|---:|---:|---:|
@@ -395,8 +395,8 @@ of small heaps. They are off by default because code compiled without the barrie
 | the compiler, 8 threads (3 runs) | 5,550 | 5,620 | 21,040 | 21,470 | 783 | 801 (+2%) |
 
 `HL_GC_YOUNG_VERIFY=2` found no missed block in either tree program, nor in a self-compile on 8 threads forced through 6 young collections.
-Making `auto` the JIT's default would pay for small programs. It is a change of its own: it needs the GC suites and live patching run with
-it on, and one-shot compiles better left out.
+`auto` has since become the JIT's default on Linux and macOS, with the compiler's own processes left out (`hl --gc-full-only`):
+[measurements](../reports/2026-12-gc-idle-release.md#the-jit-too).
 
 **Next**, by what is still serial at 8 threads: generated functions (355 ms), inline enum lowering's eligibility (113 ms) and typed dispatch
 (113 ms), and the two walks of the null folds (about 135 ms).

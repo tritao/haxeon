@@ -125,7 +125,7 @@ def main(arguments):
         state = os.path.join(tree, "server.json")
         if os.path.exists(state):
             os.remove(state)
-        return guard.CompileServer([hl, server], tree, warm_arguments, os.path.join(out, f"server-{step}.log" if restart
+        return guard.CompileServer([hl, "--gc-full-only", server], tree, warm_arguments, os.path.join(out, f"server-{step}.log" if restart
                                                                                     else "server.log"), reports=False)
 
     session = start(0)
@@ -144,7 +144,7 @@ def main(arguments):
             started = time.monotonic()
             # The fresh build runs beside the warm one: they share nothing but the sources, which neither writes.
             with open(os.path.join(out, f"cold-{step}.log"), "w") as log:
-                cold = subprocess.Popen([hl, compiler] + guard.compiler_arguments("sources.txt", "cold.hl"), cwd=tree,
+                cold = subprocess.Popen([hl, "--gc-full-only", compiler] + guard.compiler_arguments("sources.txt", "cold.hl"), cwd=tree,
                                         stdout=log, stderr=subprocess.STDOUT)
             responses = session.request({"arguments": session.arguments})
             cold_status = cold.wait()

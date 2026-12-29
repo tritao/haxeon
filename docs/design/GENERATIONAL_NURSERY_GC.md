@@ -1,7 +1,7 @@
 # Young collections that turn themselves on
 
 Status: built, in the HashLink fork (branch `feat/nursery-gc`). On by default for programs compiled ahead of time on
-Linux x86-64; `HL_GC_YOUNG=auto` turns it on for the JIT. It builds on the young collector of
+Linux x86-64 and, since December 2026, for those the JIT compiles on Linux and macOS ([JIT](#what-was-built)). It builds on the young collector of
 [COLLECTOR_PLAN.md](COLLECTOR_PLAN.md) phase 2.
 
 ## Summary
@@ -11,7 +11,7 @@ Linux x86-64; `HL_GC_YOUNG=auto` turns it on for the JIT. It builds on the young
 - The cost is memory: +5% peak RSS on `binarytrees` 18, up to +8% on `merkletrees` 18 (whose peak also varied between 158
   and 170 MiB before the change), and +5% on a one-shot self-compile with the compiler built ahead of time (740 to
   775 MB), which does not get faster.
-- Programs that seldom collect (`lru`, `nbody`) and JIT programs without the opt-in are unchanged.
+- Programs that seldom collect (`lru`, `nbody`) are unchanged.
 - The compile server gains nothing: it marks concurrently, which keeps young collections off, and its edits do not collect.
 - Nothing moves. A moving nursery is still ahead; [Phase 2](#phase-2-a-moving-nursery) lists what it needs.
 
@@ -100,15 +100,26 @@ never undercut. An earlier version did undercut it, using no extra memory, and b
 **Compiled C.** Its barrier already tested the card table at run time, so its code did not change.
 
 **JIT.** A card path has to be compiled into every pointer store. On the compiler, that cost about 2% of a self-compile and
-20 MB even with young collections never on. So the JIT emits it only with `HL_GC_YOUNG=auto`, and otherwise the code it did
-before.
+20 MB even with young collections never on, and 15% of a one-file compile, most of whose time is compiling the compiler's own
+code. At first the JIT emitted it only with `HL_GC_YOUNG=auto`. Now it does by default, decided once per process before it
+compiles the first function, so that live patches get the same stores as the code they replace. It does not:
+
+- with `hl --gc-full-only`, which every process of the compiler's own programs is started with
+  (`build.HashLinkPath.compilerVm`): one-shot compiles, compile servers, the language server and the CLI;
+- when concurrent marking is on before the program is compiled, or a loaded native library bars young collections;
+- on Windows, where no suite checks young collections, on Android, and in line-page builds.
+
+A program that turns concurrent marking on once it runs, as `haxeon-ui` hosts do, has the longer stores and no use for them.
+What small JIT programs save is in
+[the idle-release report](../reports/2026-12-gc-idle-release.md#the-jit-too).
 
 `Collector`'s counts and pause times now include young collections.
 
 | Setting | Effect |
 |---|---|
-| `HL_GC_YOUNG` unset | Compiled C: automatic. JIT: off |
-| `HL_GC_YOUNG=auto` | Automatic in both |
+| `HL_GC_YOUNG` unset | Automatic, compiled C on Linux x86-64 and the JIT on Linux and macOS |
+| `hl --gc-full-only` | JIT: off, with shorter stores |
+| `HL_GC_YOUNG=auto` | Automatic everywhere, whatever the option says |
 | `HL_GC_YOUNG=0` | Off |
 | `HL_GC_YOUNG=1` | Always on, as before |
 | `HL_GC_YOUNG_AUTO_TEST=1` | For tests: switches on and off regardless of what it costs |
@@ -171,6 +182,7 @@ platform and a package with a `.hdll`, both compiled ahead of time and on the JI
 | `aot-programs-sanitized` (ASan and UBSan) | 730 pass, 1 skipped by the suite |
 
 `tests/integration/test-gc-young-natives.sh` is the permanent test for switching: 0 misses, ahead of time and on the JIT.
+`tests/integration/test-gc-young-jit.sh` checks the JIT's default, also in functions patched while they run.
 
 ## Results
 

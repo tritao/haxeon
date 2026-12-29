@@ -390,7 +390,8 @@ function checkCompiler(root:String, aot:Bool):Void {
 	if (built != null)
 		fail('the compiler was built from sources: $built');
 	if (!WINDOWS) {
-		var worker = aot ? '$root/bin/haxeon-aot serve' : '$root/bin/hl $root/bin/haxeon-compiler.hl serve';
+		var worker = aot
+			? '$root/bin/haxeon-aot serve' : '$root/bin/hl --gc-full-only $root/bin/haxeon-compiler.hl serve';
 		if (execute("pgrep", ["-f", worker], work).status != 0) {
 			var running = [
 				for (line in execute("ps", ["-ax", "-o", "command="], work).out.split("\n"))

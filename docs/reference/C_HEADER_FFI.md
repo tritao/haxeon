@@ -1032,7 +1032,8 @@ none can say so too. A block counts as old once any collection has run after it 
 made, one inside the same primitive included: allocate, then allocate again, then
 store into the first needs the barrier. A library that does not declare it keeps
 young collections off for the rest of the process, also where they would turn on by
-themselves (programs compiled ahead of time on Linux x86-64); with `HL_GC_YOUNG=1`
+themselves (programs compiled ahead of time on Linux x86-64, and those the JIT
+compiles on Linux and macOS); with `HL_GC_YOUNG=1`
 the VM says once which library did. Calls through `@:cNative` see no collector
 blocks and need nothing.
 

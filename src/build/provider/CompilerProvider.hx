@@ -229,8 +229,9 @@ class CompilerProvider {
 		if (context.selfHosted) {
 			var checkout = Sdk.requireSource(home, "--self-hosted"),
 				artifact = haxe.io.Path.join([checkout, "bootstrap", "compiler.hl"]);
-			command = build.HashLinkPath.executable(home);
-			argumentsWithLauncher = [artifact].concat(arguments);
+			var vm = build.HashLinkPath.compilerVm(home);
+			command = vm[0];
+			argumentsWithLauncher = vm.slice(1).concat([artifact]).concat(arguments);
 			inputs.push(command);
 			inputs.push(artifact);
 			inputs.push(stdlib);

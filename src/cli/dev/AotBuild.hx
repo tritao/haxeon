@@ -168,7 +168,8 @@ class AotBuild {
 			classPaths: [],
 			defines: []
 		});
-		return ProcessRunner.run(HashLinkPath.executable(sdk), [compiler].concat(arguments), home, environment);
+		var vm = HashLinkPath.compilerVm(sdk);
+		return ProcessRunner.run(vm[0], vm.slice(1).concat([compiler]).concat(arguments), home, environment);
 	}
 
 	/** Builds the executable `output` from its C with CMake, in `directory`/build; only the C files that changed compile. */

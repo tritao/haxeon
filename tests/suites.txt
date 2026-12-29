@@ -130,6 +130,7 @@ gc-cards                         ci          pool=gc -- bash tests/integration/t
 gc-native-threads                ci          pool=gc -- bash tests/integration/test-gc-native-threads.sh
 gc-young-natives                 ci          pool=gc -- bash tests/integration/test-gc-young-natives.sh
 gc-young                         ci          pool=gc -- bash tests/integration/test-gc-young.sh
+gc-young-jit                     ci          pool=gc -- bash tests/integration/test-gc-young-jit.sh
 gc-compact                       ci          pool=gc -- bash tests/integration/test-gc-compact.sh
 float-text                       ci          pool=gc -- bash tests/integration/test-float-text.sh
 gc-move-stress                   ci          pool=gc -- bash tests/integration/test-gc-move-stress.sh

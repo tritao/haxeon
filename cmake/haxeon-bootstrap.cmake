@@ -30,7 +30,7 @@ function(compile_with compiler output)
   set(after --root=src --root=stdlib --root=stdlib/compat "--sources-file=${sources_file}")
   say("[bootstrap] ${HL} ${compiler} -> ${output}")
   execute_process(
-    COMMAND "${HL}" "${compiler}" "--output=${output}" ${before} --compat=haxe ${after}
+    COMMAND "${HL}" --gc-full-only "${compiler}" "--output=${output}" ${before} --compat=haxe ${after}
     WORKING_DIRECTORY "${repository}"
     RESULT_VARIABLE status
     ERROR_VARIABLE errors
@@ -38,7 +38,7 @@ function(compile_with compiler output)
   # A stage0 compiler older than the option refuses it, and compiles these sources without it.
   if(NOT status EQUAL 0 AND errors MATCHES "Unknown compiler option \"--compat=haxe\"")
     execute_process(
-      COMMAND "${HL}" "${compiler}" "--output=${output}" ${before} ${after}
+      COMMAND "${HL}" --gc-full-only "${compiler}" "--output=${output}" ${before} ${after}
       WORKING_DIRECTORY "${repository}"
       RESULT_VARIABLE status)
   endif()

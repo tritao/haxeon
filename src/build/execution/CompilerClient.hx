@@ -453,7 +453,7 @@ class CompilerClient {
 			throw error;
 		}
 		releaseBuild();
-		var program = [build.HashLinkPath.executable(home)];
+		var program = build.HashLinkPath.compilerVm(home);
 		if (profilePort != null) {
 			program.push("--diagnostics");
 			program.push(Std.string(profilePort));
@@ -659,8 +659,10 @@ class CompilerClient {
 			} else if (selfHosted != null) {
 				// As the CLI is built: the checkout's compiler on the VM.
 				var compilerArtifact:String = selfHosted;
-				status = ProcessRunner.run(build.HashLinkPath.executable(home),
-					[compilerArtifact].concat(build.CompilerSources.selfHostedArguments(sources, mainClass, built,
+				var vm = build.HashLinkPath.compilerVm(home);
+				status = ProcessRunner.run(vm[0],
+					vm.slice(1).concat([compilerArtifact]).concat(build.CompilerSources.selfHostedArguments(sources,
+					mainClass, built,
 					Path.join([temporary, "sources.txt"]))),
 					build.CompilerSources.checkout(sources), runtimeLibraryEnvironment(home));
 			} else
@@ -996,7 +998,8 @@ class CompilerClient {
 				+ Std.string(error));
 			return fallback();
 		}
-		return ProcessRunner.run(hashlink, [artifact].concat(arguments), home, environment);
+		var vm = build.HashLinkPath.compilerVm(home);
+		return ProcessRunner.run(vm[0], vm.slice(1).concat([artifact]).concat(arguments), home, environment);
 	}
 
 	/**

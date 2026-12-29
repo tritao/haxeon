@@ -19,7 +19,7 @@ every empty page is still released at each sweep.
 **Trigger.** In programs compiled ahead of time on Linux x86-64, which can turn young collections on, the default least
 trigger is 32 MiB while up to 32 MiB is alive, and rises to 64 MiB at 48 MiB alive. Bytes promoted by young collections
 count against it. A trigger set by the program or by `HL_GC_MIN_TRIGGER`, the JIT, concurrent marking and live-sized
-triggers are unchanged.
+triggers are unchanged. (The JIT has it too now: [below](#the-jit-too).)
 
 An [earlier adaptive floor](2026-12-tree-memory.md) was reverted because larger inputs slowed down. This one leaves
 heaps over 48 MiB alone, and needs young collections: with them off, binarytrees 18 and merkletrees 18 took about 10%
@@ -71,3 +71,36 @@ six times (AOT, resident MiB):
 
 `tests/native/gc_empty_pages.c` checks that kept pages stay resident at first, leave memory without another collection,
 and are zeroed on reuse.
+
+## The JIT too
+
+Young collections now turn themselves on in programs the JIT compiles as well, on Linux and macOS
+([design](../design/GENERATIONAL_NURSERY_GC.md#what-was-built)), and the lower trigger comes with them. Medians of 11
+rotating runs, release bytecode, on the same machine at a load of 9 to 12:
+
+| Program | Wall ms before | after | CPU ms before | after | Peak MiB before | after |
+|---|---:|---:|---:|---:|---:|---:|
+| binarytrees 18 | 390 | 409 | 538 | 544 | 93.1 | 68.9 (-26%) |
+| merkletrees 16 | 114 | 107 | 130 | 126 | 74.1 | 46.0 (-38%) |
+| merkletrees 18 | 547 | 543 | 799 | 732 | 106.3 | 85.1 (-20%) |
+| binarytrees 20 (5 runs) | 2,266 | 1,854 | 4,467 | 2,733 | 197.8 | 198.0 |
+| lru 4,000,000 | 239 | 239 | 239 | 239 | 12.2 | 12.2 |
+
+Binarytrees 18 took 5% longer in this session, and 1% in one before it. `HL_GC_YOUNG_VERIFY=2` found no missed block in these
+programs (binarytrees 20 aside, which was not checked), nor in 13,636 young collections of 104 processes of the program,
+runtime and tooling tests, live patching's among them, which switched throughout.
+
+The compiler gains nothing from it, so its processes run with `hl --gc-full-only`. Compiled by the checked-in compiler on
+four cores, medians of 9 runs (one file) and 3 (the compiler's sources), with identical output:
+
+| Compile | Before | JIT default | `--gc-full-only` |
+|---|---:|---:|---:|
+| One file: wall ms | 460 | 529 | 465 |
+| One file: CPU ms | 1,237 | 1,445 | 1,228 |
+| One file: peak MiB | 234.6 | 259.0 | 234.2 |
+| The compiler: wall ms | 8,928 | 9,085 | 8,892 |
+| The compiler: CPU ms | 24,119 | 24,507 | 24,049 |
+| The compiler: peak MiB | 790.2 | 804.4 | 785.8 |
+
+The cost is the longer code of each pointer store, paid when the JIT compiles it. Other large JIT programs pay it as well
+when they start; `--gc-full-only` or `HL_GC_YOUNG=0` takes it away. macOS and Linux arm64 were not measured.

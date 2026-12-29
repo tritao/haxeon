@@ -232,7 +232,7 @@ frame.submit([step]);
   - Put `try`/`catch` in the **caller** of a hot kernel. A handler anywhere in the function can block JIT loop-register optimization and release allocation sinking. Prefix `try` on Result needs no handler.
   - Walk `for (k in map.keys())` directly rather than saving the iterator. `std.collections.SmallArray<T>` holds four items before allocating a backing array. Try local `inline function` or a borrowed lambda into a small helper; measure rather than assuming zero allocation.
 - **Collector presets:** `Collector.setMode(Interactive)` requests concurrent marking for latency (32 MiB trigger floor); `Throughput` favors batches (64 MiB), `LowMemory` collects earlier (16 MiB). Check `concurrentMark()` and `lastPauseSeconds()`.
-  - Optional Immix VM build `-DHL_GC_LINES=ON` (default OFF): 128-byte lines, opportunistic parallel evacuation. Neither line pages nor opt-in `HL_GC_YOUNG=1` support concurrent marking.
+  - Optional Immix VM build `-DHL_GC_LINES=ON` (default OFF): 128-byte lines, opportunistic parallel evacuation. Neither line pages nor `HL_GC_YOUNG=1` support concurrent marking. Young collections turn themselves on where they pay (JIT on Linux and macOS, AOT on Linux x86-64); `HL_GC_YOUNG=0` keeps them off.
   - Separate long-lived class/enum pages from scratch with `@:lifetime(graph)` (eight named groups per program). Between phases `Collector.collectFully()` clears 64 KiB of stale stack and forces full collection; follow with `Collector.trim()` to release free memory.
 
 ## Live edits: confirm the running revision

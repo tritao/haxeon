@@ -12,7 +12,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 source "$root/scripts/lib/env.sh"
 haxeon_require_hashlink
 if [[ $(uname -sm) != "Linux x86_64" ]]; then
-	echo "SKIP: young collections turn themselves on for programs compiled ahead of time on Linux x86-64 only"
+	echo "SKIP: young collections turn themselves on for programs compiled ahead of time on Linux x86-64 only (test-gc-young-jit.sh checks the JIT)"
 	exit 0
 fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-gc-young-natives.XXXXXX")
@@ -74,13 +74,10 @@ rm "$work/undeclared/cells.hdll"
 
 # The program on BACKEND with the libraries of DIRECTORY, switching young collections on and off throughout.
 run() {
-	local backend=$1 directory=$2 command=("$work/$2/gc-young-packages") young=
-	if [ "$backend" = jit ]; then
-		command=("$haxeon_hl" "$work/main.hl")
-		young=auto
-	fi
+	local backend=$1 directory=$2 command=("$work/$2/gc-young-packages")
+	if [ "$backend" = jit ]; then command=("$haxeon_hl" "$work/main.hl"); fi
 	: >"$work/log"
-	LD_LIBRARY_PATH="$work/$directory:$(dirname "$haxeon_hl"):$root/out" HL_GC_YOUNG=$young HL_GC_YOUNG_AUTO_TEST=1 \
+	LD_LIBRARY_PATH="$work/$directory:$(dirname "$haxeon_hl"):$root/out" HL_GC_YOUNG_AUTO_TEST=1 \
 		HL_GC_YOUNG_VERIFY=2 HL_GC_YOUNG_TRIGGER=262144 HL_GC_MIN_TRIGGER=524288 HL_GC_YOUNG_LOG="$work/log" \
 		haxeon_timeout 60 "${command[@]}" >"$work/out" 2>"$work/err" && grep -q '^packages checked ' "$work/out" ||
 		fail "the program over the packages ($backend, $directory)" "$work/out" "$work/err"

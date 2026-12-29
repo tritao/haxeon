@@ -264,7 +264,7 @@ def compiler_arguments(sources, output, entry=ENTRY):
 def build_compiler(hl, compiler, sources, output, entry, log_path):
     """Builds the checkout's `entry` with `compiler` (compiler_arguments)."""
     with open(log_path, "w") as log:
-        status = subprocess.run([hl, compiler] + compiler_arguments(sources, output, entry), cwd=ROOT, stdout=log,
+        status = subprocess.run([hl, "--gc-full-only", compiler] + compiler_arguments(sources, output, entry), cwd=ROOT, stdout=log,
                                 stderr=subprocess.STDOUT).returncode
     if status != 0:
         raise SystemExit(f"perf-guard: building {entry} failed (exit {status}); log: {log_path}")
@@ -406,7 +406,7 @@ def measure(hl, compiler, tree, log_path):
                HAXEON_IR_THREADS=os.environ.get("HAXEON_IR_THREADS", "4"),
                HAXEON_SECTION_THREADS=os.environ.get("HAXEON_SECTION_THREADS", "4"))
     skip = perf_unavailable()
-    command, prefix = [hl, compiler] + frozen_request(tree), ""
+    command, prefix = [hl, "--gc-full-only", compiler] + frozen_request(tree), ""
     if skip is None:
         pin, prefix = performance_cores()
         command = pin + command
@@ -455,7 +455,7 @@ def measure_live(hl, compiler, tree, log_path):
                HAXEON_SECTION_THREADS=os.environ.get("HAXEON_SECTION_THREADS", "4"),
                HAXEON_PEAK_CENSUS=",".join(f"{name}-end" for name in BOUNDARIES))
     with open(log_path, "w") as log:
-        status = subprocess.run([hl, compiler] + frozen_request(tree), cwd=tree, env=env, stdout=log,
+        status = subprocess.run([hl, "--gc-full-only", compiler] + frozen_request(tree), cwd=tree, env=env, stdout=log,
                                 stderr=subprocess.STDOUT).returncode
     with open(log_path) as source:
         log = source.read()
@@ -700,7 +700,7 @@ def measure_incremental(hl, compiler, out, frozen, aot):
     server = build_server(hl, compiler, out)
     tree = copy_frozen(frozen, os.path.join(MEASURED, "incremental"))
     open(os.path.join(out, "server-messages.log"), "w").close()
-    session = CompileServer([hl, server], tree, frozen_request(tree), os.path.join(out, "server.log"))
+    session = CompileServer([hl, "--gc-full-only", server], tree, frozen_request(tree), os.path.join(out, "server.log"))
     try:
         builds = [session.compile("cold"), session.compile("first no-op"), session.compile("no-op")]
         for index in range(BODY_EDITS):
@@ -831,7 +831,7 @@ def measure_edit_cost(hl, server, frozen, out, signature_edit=True):
     tree = copy_frozen(frozen, os.path.join(MEASURED, "edit-cost"))
     skip = perf_unavailable()
     pin, prefix = performance_cores() if skip is None else ([], "")
-    session = CompileServer(pin + [hl, server], tree, frozen_request(tree), os.path.join(out, "edit-cost-server.log"),
+    session = CompileServer(pin + [hl, "--gc-full-only", server], tree, frozen_request(tree), os.path.join(out, "edit-cost-server.log"),
                             reports=False)
 
     def counted(label):
@@ -941,7 +941,7 @@ def measure_edit_scaling(hl, server, out):
         largest = units == SCALING_UNITS[-1]
         declaration = edit_changes(tree, generated_program(
             units, os.path.join(MEASURED, f"scaling-{units}-signature"), "signature:1")) if largest else []
-        session = CompileServer(pin + [hl, server], tree, generated_request(tree, measured_stdlib(), REPORTS),
+        session = CompileServer(pin + [hl, "--gc-full-only", server], tree, generated_request(tree, measured_stdlib(), REPORTS),
                                 os.path.join(out, f"scaling-{units}-server.log"), reports=False)
         body, signature = [], None
         try:
@@ -1091,7 +1091,7 @@ def measure_restart(hl, server, logs, times):
     request = scenario_request(tree) + ["--build-cache=" + os.path.join(tree, "build", ".haxeon", "queries")]
 
     def start(index):
-        return CompileServer([hl, server], tree, request, os.path.join(logs, f"restart-{index}.log"), reports=False,
+        return CompileServer([hl, "--gc-full-only", server], tree, request, os.path.join(logs, f"restart-{index}.log"), reports=False,
                              environment={"HAXEON_PEAK_MARKS": "1"})
 
     session = start(0)
@@ -1160,7 +1160,7 @@ def measure_hlc_edit(hl, server, logs, times):
                               stderr=subprocess.STDOUT).returncode != 0:
                 raise SystemExit(f"perf-guard: building the C of the hlc scenario failed; log: {log_path}")
 
-    session = CompileServer([hl, server], tree, scenario_request(tree, "hlc"), os.path.join(logs, "hlc.log"), reports=False)
+    session = CompileServer([hl, "--gc-full-only", server], tree, scenario_request(tree, "hlc"), os.path.join(logs, "hlc.log"), reports=False)
     walls = []
     try:
         report_scenario(session.compile("hlc cold"))
@@ -1202,7 +1202,7 @@ def measure_wasm_gc_edit(hl, server, logs, times):
     """Body edits of the program compiled to a Wasm-GC module."""
     unit = SCENARIO_UNITS // 2
     tree = generated_program(SCENARIO_UNITS, os.path.join(MEASURED, "scenario-wasm-gc"))
-    session = CompileServer([hl, server], tree, scenario_request(tree, "wasm-gc"), os.path.join(logs, "wasm-gc.log"),
+    session = CompileServer([hl, "--gc-full-only", server], tree, scenario_request(tree, "wasm-gc"), os.path.join(logs, "wasm-gc.log"),
                             reports=False)
     try:
         report_scenario(session.compile("wasm-gc cold"))
@@ -1253,7 +1253,7 @@ def measure_recovery(hl, server, logs):
     then a module added with a call of it and deleted again."""
     unit = SCENARIO_UNITS - 1
     tree = generated_program(SCENARIO_UNITS, os.path.join(MEASURED, "scenario-recovery"))
-    session = CompileServer([hl, server], tree, scenario_request(tree), os.path.join(logs, "recovery.log"), reports=False)
+    session = CompileServer([hl, "--gc-full-only", server], tree, scenario_request(tree), os.path.join(logs, "recovery.log"), reports=False)
     metrics = {}
     try:
         report_scenario(session.compile("recovery cold"))
@@ -1285,7 +1285,7 @@ def measure_module_retention(hl, server, logs):
     a new name and delete it, from a heap census once each build's request is done (`request-done`)."""
     tree = generated_program(SCENARIO_UNITS, os.path.join(MEASURED, "scenario-modules"))
     log_path = os.path.join(logs, "modules.log")
-    session = CompileServer([hl, server], tree, scenario_request(tree), log_path, reports=False,
+    session = CompileServer([hl, "--gc-full-only", server], tree, scenario_request(tree), log_path, reports=False,
                             environment={"HAXEON_PEAK_CENSUS": "request-done", "HL_GC_CENSUS_PAGES_ONLY": "1"})
     kept = []
     try:
@@ -2971,8 +2971,8 @@ def measure_lsp(hl, out):
     shutil.rmtree(stdlib, ignore_errors=True)
     shutil.copytree(os.path.join(ROOT, "stdlib"), stdlib)
     lsp_tool = run([os.path.join(ROOT, "scripts", "haxeon"), "dev", "tool-path", LSP_ENTRY]).strip()
-    local_command = [hl, lsp_tool, f"--stdlib={stdlib}", "--no-server", "--build-cache=off", "--unit-cache=off"]
-    delegated_command = [hl, lsp_tool, f"--stdlib={stdlib}", "--build-cache=off", "--unit-cache=off"]
+    local_command = [hl, "--gc-full-only", lsp_tool, f"--stdlib={stdlib}", "--no-server", "--build-cache=off", "--unit-cache=off"]
+    delegated_command = [hl, "--gc-full-only", lsp_tool, f"--stdlib={stdlib}", "--build-cache=off", "--unit-cache=off"]
     work = os.path.join(MEASURED, "lsp")
     os.makedirs(work, exist_ok=True)
     metrics = {}
@@ -3037,7 +3037,7 @@ def measure_codegen(hl, out):
         hl_out = os.path.join(work, "main.hl")
         with open(hl_log, "w", encoding="utf-8") as log:
             status = subprocess.run(
-                [hl, compiler, "--target=hl", "--build-mode=release", "--ir-census",
+                [hl, "--gc-full-only", compiler, "--target=hl", "--build-mode=release", "--ir-census",
                  "--entry=Main", "--root=.", "--stdlib=../stdlib", "--output=main.hl", "Main.hx"],
                 cwd=work, env=run_env, stdout=subprocess.DEVNULL, stderr=log).returncode
         if status != 0 or not os.path.isfile(hl_out):
@@ -3080,7 +3080,7 @@ def measure_codegen(hl, out):
         wasm_out = os.path.join(work, "main.wasm")
         with open(wasm_log, "w", encoding="utf-8") as log:
             status = subprocess.run(
-                [hl, compiler, "--target=wasm-gc", "--build-mode=release", "--ir-census",
+                [hl, "--gc-full-only", compiler, "--target=wasm-gc", "--build-mode=release", "--ir-census",
                  "--entry=Main", "--root=.", "--stdlib=../stdlib", "--output=main.wasm", "Main.hx"],
                 cwd=work, env=run_env, stdout=subprocess.DEVNULL, stderr=log).returncode
         if status != 0 or not os.path.isfile(wasm_out):

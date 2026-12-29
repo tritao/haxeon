@@ -34,7 +34,7 @@ haxeon_run_compiler() {
 		cd "$root_dir"
 		LD_LIBRARY_PATH="$root_dir/out:$hashlink_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 			DYLD_LIBRARY_PATH="$root_dir/out:$hashlink_dir${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
-			"$haxeon_hl" "$HAXEON_COMPILER_HL" "$@"
+			"$haxeon_hl" --gc-full-only "$HAXEON_COMPILER_HL" "$@"
 	)
 }
 
