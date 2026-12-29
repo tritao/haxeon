@@ -127,7 +127,7 @@ class HlRequestKeys {
 	}
 
 	public function recordConstFloat(value:Float, index:Int, keys:Array<Int>, answers:Array<Int>):Void {
-		var bits = haxe.io.FPHelper.doubleToI64(value), key = getIntPair(floats, bits.low, bits.high);
+		var bits = runtime.FloatBits.toInt64(value), key = getIntPair(floats, bits.low, bits.high);
 		recordKey(key != null ? key : keyOf(ConstFloat(value, index)), index, keys, answers);
 	}
 
@@ -206,7 +206,7 @@ class HlRequestKeys {
 		var known:Null<Int> = switch request {
 			case ConstInt(value, _): ints.get(value);
 			case ConstFloat(value, _):
-				var bits = haxe.io.FPHelper.doubleToI64(value);
+				var bits = runtime.FloatBits.toInt64(value);
 				getIntPair(floats, bits.low, bits.high);
 			case ConstString(value, _): strings.get(value);
 			case TypeOf(type, _): byType(types, type);
@@ -231,7 +231,7 @@ class HlRequestKeys {
 		switch request {
 			case ConstInt(value, _): ints.set(value, key);
 			case ConstFloat(value, _):
-				var bits = haxe.io.FPHelper.doubleToI64(value);
+				var bits = runtime.FloatBits.toInt64(value);
 				setIntPair(floats, bits.low, bits.high, key);
 			case ConstString(value, _): strings.set(value, key);
 			case TypeOf(type, _): setByType(types, type, key);

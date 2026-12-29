@@ -1,6 +1,6 @@
 package compiler.core;
 
-import sys.thread.Mutex;
+import std.thread.Mutex;
 
 /** Immutable source text and its diagnostic path for one compiler input. */
 @:allow(compiler.core.SourceFileTable)
@@ -579,7 +579,7 @@ private class SourceFileTable {
 
 	/** The ids of the files the running thread registered since `trackTransients`, null while it tracks none. */
 	@:processWide("one list per thread, of that thread's own registrations")
-	static final transients = new sys.thread.Tls<Null<Array<Int>>>();
+	static final transients = new std.thread.ThreadLocal<Null<Array<Int>>>();
 
 	static function trackTransients():Void
 		transients.value = [];

@@ -1,13 +1,14 @@
 package compiler.backend.hl.persistence;
 
+import compiler.core.ByteReader.EndOfBytes;
 import compiler.core.InternalError;
 import compiler.backend.hl.incremental.HlSymbolTable;
 import compiler.backend.hl.incremental.HlSymbolTable.HlNamedIndex;
 import compiler.backend.hl.incremental.HlSymbolTable.HlNamedSlots;
 import compiler.backend.hl.incremental.HlSymbolTable.HlSymbolState;
 import std.bytes.Bytes;
-import haxe.io.BytesInput;
-import haxe.io.BytesOutput;
+import compiler.core.ByteReader;
+import compiler.core.ByteWriter;
 
 /** Deterministic binary persistence for all HashLink symbol-table state. */
 class HlSymbolStateCodec {
@@ -15,8 +16,7 @@ class HlSymbolStateCodec {
 	static inline final MAX_BYTES = 0x1000000;
 
 	public static function encode(state:HlSymbolState):Bytes {
-		var out = new BytesOutput();
-		out.bigEndian = false;
+		var out = new ByteWriter();
 		out.writeString("HSS");
 		out.writeByte(2);
 		writeInts(out, state.ints);
@@ -32,8 +32,7 @@ class HlSymbolStateCodec {
 	}
 
 	public static function decode(bytes:Bytes):HlSymbolState {
-		var input = new BytesInput(bytes);
-		input.bigEndian = false;
+		var input = new ByteReader(bytes);
 		try {
 			if (input.readString(3) != "HSS" || input.readByte() != 2)
 				throw new InternalError("Invalid HashLink symbol state");
@@ -63,41 +62,41 @@ class HlSymbolStateCodec {
 				objectIndices: objectIndices,
 				objectMethodIndices: objectMethods
 			};
-		} catch (_:haxe.io.Eof)
+		} catch (_:EndOfBytes)
 			throw new InternalError("Truncated HashLink symbol state");
 	}
 
 	public static function restore(bytes:Bytes):HlSymbolTable
 		return HlSymbolTable.fromState(decode(bytes));
 
-	static function writeInts(out:BytesOutput, values:Array<Int>):Void {
+	static function writeInts(out:ByteWriter, values:Array<Int>):Void {
 		writeCount(out, values.length);
 		for (value in values)
 			out.writeInt32(value);
 	}
 
-	static function readInts(input:BytesInput):Array<Int>
+	static function readInts(input:ByteReader):Array<Int>
 		return [for (_ in 0...readCount(input)) input.readInt32()];
 
-	static function writeFloats(out:BytesOutput, values:Array<Float>):Void {
+	static function writeFloats(out:ByteWriter, values:Array<Float>):Void {
 		writeCount(out, values.length);
 		for (value in values)
 			out.writeDouble(value);
 	}
 
-	static function readFloats(input:BytesInput):Array<Float>
+	static function readFloats(input:ByteReader):Array<Float>
 		return [for (_ in 0...readCount(input)) input.readDouble()];
 
-	static function writeStrings(out:BytesOutput, values:Array<String>):Void {
+	static function writeStrings(out:ByteWriter, values:Array<String>):Void {
 		writeCount(out, values.length);
 		for (value in values)
 			writeString(out, value);
 	}
 
-	static function readStrings(input:BytesInput, total:Int):Array<String>
+	static function readStrings(input:ByteReader, total:Int):Array<String>
 		return [for (_ in 0...readCount(input)) readString(input, total)];
 
-	static function writeMap(out:BytesOutput, values:Array<HlNamedIndex>):Void {
+	static function writeMap(out:ByteWriter, values:Array<HlNamedIndex>):Void {
 		writeCount(out, values.length);
 		for (entry in values) {
 			writeString(out, entry.name);
@@ -105,7 +104,7 @@ class HlSymbolStateCodec {
 		}
 	}
 
-	static function readMap(input:BytesInput, total:Int):Array<HlNamedIndex> {
+	static function readMap(input:ByteReader, total:Int):Array<HlNamedIndex> {
 		var result = [], seen:Map<String, Bool> = [];
 		for (_ in 0...readCount(input)) {
 			var name = readString(input, total), index = input.readInt32();
@@ -117,7 +116,7 @@ class HlSymbolStateCodec {
 		return result;
 	}
 
-	static function writeNested(out:BytesOutput, values:Array<HlNamedSlots>):Void {
+	static function writeNested(out:ByteWriter, values:Array<HlNamedSlots>):Void {
 		writeCount(out, values.length);
 		for (entry in values) {
 			writeString(out, entry.name);
@@ -125,7 +124,7 @@ class HlSymbolStateCodec {
 		}
 	}
 
-	static function readNested(input:BytesInput, total:Int):Array<HlNamedSlots> {
+	static function readNested(input:ByteReader, total:Int):Array<HlNamedSlots> {
 		var result = [], seen:Map<String, Bool> = [];
 		for (_ in 0...readCount(input)) {
 			var name = readString(input, total);
@@ -142,35 +141,35 @@ class HlSymbolStateCodec {
 			if (entry.index >= limit)
 				throw new InternalError('Invalid HashLink $kind index');
 
-	static function writeBytes(out:BytesOutput, bytes:Bytes):Void {
+	static function writeBytes(out:ByteWriter, bytes:Bytes):Void {
 		if (bytes.length > MAX_BYTES)
 			throw new InternalError("HashLink symbol section is too large");
 		out.writeInt32(bytes.length);
 		out.write(bytes);
 	}
 
-	static function readBytes(input:BytesInput, total:Int):Bytes {
+	static function readBytes(input:ByteReader, total:Int):Bytes {
 		var length = input.readInt32();
 		if (length < 0 || length > MAX_BYTES || length > total - input.position)
 			throw new InternalError("Invalid HashLink symbol section");
 		return input.read(length);
 	}
 
-	static function writeString(out:BytesOutput, value:String):Void {
+	static function writeString(out:ByteWriter, value:String):Void {
 		var bytes = Bytes.ofString(value);
 		writeBytes(out, bytes);
 	}
 
-	static function readString(input:BytesInput, total:Int):String
+	static function readString(input:ByteReader, total:Int):String
 		return readBytes(input, total).toString();
 
-	static function writeCount(out:BytesOutput, count:Int):Void {
+	static function writeCount(out:ByteWriter, count:Int):Void {
 		if (count < 0 || count > MAX_ITEMS)
 			throw new InternalError("Too many HashLink symbols");
 		out.writeInt32(count);
 	}
 
-	static function readCount(input:BytesInput):Int {
+	static function readCount(input:ByteReader):Int {
 		var count = input.readInt32();
 		if (count < 0 || count > MAX_ITEMS)
 			throw new InternalError("Invalid HashLink symbol count");

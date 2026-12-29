@@ -1,12 +1,12 @@
 package compiler.driver;
 
 import compiler.core.Diagnostic;
+import compiler.core.DiskFiles;
 import compiler.core.Paths;
 import compiler.core.Source.SourceSpan;
 import compiler.driver.SourceManifestLoader.SourcePlaces;
 import std.text.StringBuilder;
 import std.text.Utf16;
-import sys.FileSystem;
 
 /** Renders a compile's diagnostics in the format its request asks for. */
 class DiagnosticPrinter {
@@ -128,17 +128,17 @@ class DiagnosticPrinter {
 		var found = places.file(projectPath);
 		var physical:String = if (found != null) found else if (!Paths.isAbsolute(projectPath)) {
 			var standard = Paths.join([request.stdlib, projectPath]);
-			if (FileSystem.exists(standard))
+			if (DiskFiles.exists(standard))
 				standard;
 			else {
 				var compat = Paths.join([request.stdlib, "compat", projectPath]);
-				FileSystem.exists(compat) ? compat : projectPath;
+				DiskFiles.exists(compat) ? compat : projectPath;
 			}
 		} else projectPath;
 		var directory = request.diagnosticDirectory;
-		if (directory == null || !FileSystem.exists(physical))
+		if (directory == null || !DiskFiles.exists(physical))
 			return physical;
-		var full = Paths.normalize(FileSystem.fullPath(physical)),
+		var full = Paths.normalize(DiskFiles.fullPath(physical)),
 			base = Paths.removeTrailingSlashes(Paths.normalize(directory));
 		var prefix = Paths.addTrailingSlash(base);
 		return full.startsWith(prefix) ? full.removePrefix(prefix) : full;

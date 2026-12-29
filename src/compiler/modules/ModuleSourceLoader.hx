@@ -1,12 +1,12 @@
 package compiler.modules;
 
+import compiler.core.DiskFiles;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.QualifiedName;
 import compiler.core.Source.SourceFile;
 import compiler.core.UsageError;
-import sys.FileSystem;
 
 /** A root of a loader (`ModuleSourceLoader.roots`). */
 private typedef SourceRoot = {
@@ -57,7 +57,7 @@ class ModuleSourceLoader {
 	public function addStandardLibraryRoot(path:String):Void {
 		var normalized = directoryRoot(path, "Standard library source root");
 		var compat = normalized + "/compat";
-		var hasCompat = FileSystem.exists(compat) && FileSystem.isDirectory(compat);
+		var hasCompat = DiskFiles.exists(compat) && DiskFiles.isDirectory(compat);
 		addRootMapping(normalized, null, true, true, hasCompat ? "compat" : null);
 		if (hasCompat)
 			addRootMapping(directoryRoot(compat, "Standard library compatibility source root"), null, true, true, null);
@@ -184,7 +184,7 @@ class ModuleSourceLoader {
 	function visitDirectory(directory:String, packageName:String, packageRoot:Null<String>, matches:(String) -> Bool,
 			seen:Map<String, ModuleState>, visit:(ModuleState) -> Void, ancestors:Array<String>,
 			excludedSubdir:Null<String> = null):Void {
-		var real = Paths.key(FileSystem.fullPath(directory));
+		var real = Paths.key(DiskFiles.fullPath(directory));
 		if (ancestors.indexOf(real) >= 0)
 			return;
 		var entries = listing(directory);
@@ -196,17 +196,17 @@ class ModuleSourceLoader {
 			prefix = packageName.isEmpty() ? "" : packageName + ".";
 		for (entry in entries.order) {
 			var path = directory + "/" + entry;
-			if (packageSegment.match(entry) && FileSystem.isDirectory(path)) {
+			if (packageSegment.match(entry) && DiskFiles.isDirectory(path)) {
 				if (packageName.isEmpty() && excludedSubdir != null && entry == excludedSubdir)
 					continue;
 				visitDirectory(path, prefix + entry, packageRoot, matches, seen, visit, ancestors, null);
-			} else if (entry != "import.hx" && moduleFile.match(entry) && !FileSystem.isDirectory(path)) {
+			} else if (entry != "import.hx" && moduleFile.match(entry) && !DiskFiles.isDirectory(path)) {
 				var relative = prefix + moduleFile.matched(1);
 				var names = packageRoot == null ? [relative] : [packageRoot + "." + relative];
 				if (packageRoot != null && relative.startsWith(packageRoot + "."))
 					names.push(relative);
 				try {
-					if (!matches(sys.io.File.getContent(path)))
+					if (!matches(DiskFiles.readText(path)))
 						continue;
 					for (name in names)
 						if (!seen.exists(name)) {
@@ -241,9 +241,9 @@ class ModuleSourceLoader {
 	 * document of its own is still the standard library's.
 	 */
 	public function isStandardLibraryFile(path:String):Bool {
-		if (!FileSystem.exists(path))
+		if (!DiskFiles.exists(path))
 			return false;
-		var file = Paths.key(FileSystem.fullPath(path));
+		var file = Paths.key(DiskFiles.fullPath(path));
 		for (root in roots)
 			if (root.isStandardLibrary && Paths.keyContains(root.keyPath, file))
 				return true;
@@ -343,10 +343,10 @@ class ModuleSourceLoader {
 		if (listings.exists(directory))
 			return listings.get(directory);
 		var result:Null<DirectoryListing> = null;
-		if (FileSystem.exists(directory) && FileSystem.isDirectory(directory)) {
+		if (DiskFiles.exists(directory) && DiskFiles.isDirectory(directory)) {
 			listingReads++;
 			try {
-				var order = FileSystem.readDirectory(directory);
+				var order = DiskFiles.readDirectory(directory);
 				var names:Map<String, Bool> = [];
 				for (entry in order)
 					names.set(entry, true);
@@ -423,9 +423,9 @@ class ModuleSourceLoader {
 	/** `path` as a root, full and without a trailing separator, or an error naming it as `what` when it is not a directory. */
 	static function directoryRoot(path:String, what:String):String {
 		// Checked first: the full path of a missing directory is null.
-		if (!FileSystem.exists(path) || !FileSystem.isDirectory(path))
+		if (!DiskFiles.exists(path) || !DiskFiles.isDirectory(path))
 			throw new UsageError('$what "$path" is not a directory');
-		var result = Paths.normalize(FileSystem.fullPath(path));
+		var result = Paths.normalize(DiskFiles.fullPath(path));
 		while (result.byteLength() > 1 && result.endsWith("/"))
 			result = result.removeSuffix("/");
 		return result;

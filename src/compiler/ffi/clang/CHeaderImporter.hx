@@ -1,11 +1,10 @@
 package compiler.ffi.clang;
 
+import compiler.core.DiskFiles;
 import std.Int64;
 import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Paths;
-import sys.FileSystem;
-import sys.io.File;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.ffi.hxi.HxiModel.HxiDeclaration;
@@ -82,14 +81,14 @@ class CHeaderImporter {
 		}),
 			layouts = frontend.layouts,
 			declarations:Array<Dynamic> = [],
-			roots = [FileSystem.fullPath(Paths.directory(header))];
+			roots = [DiskFiles.fullPath(Paths.directory(header))];
 		var excluded = [];
 		if (excludedHeaders != null)
 			for (excludedHeader in excludedHeaders)
-				excluded.push(ClangAstTools.pathKey(FileSystem.fullPath(excludedHeader)));
+				excluded.push(ClangAstTools.pathKey(DiskFiles.fullPath(excludedHeader)));
 		for (include in includes)
-			roots.push(FileSystem.fullPath(include));
-		collect(frontend.ast, declarations, roots, FileSystem.fullPath(header), excluded, filter);
+			roots.push(DiskFiles.fullPath(include));
+		collect(frontend.ast, declarations, roots, DiskFiles.fullPath(header), excluded, filter);
 		for (declaration in declarations) {
 			if (ClangAstTools.stringField(declaration, "kind") != "EnumDecl")
 				continue;
@@ -171,7 +170,7 @@ class CHeaderImporter {
 				}
 		}
 		requireClangLayouts(hxiDeclarations, dependencyDeclarations, target, layouts);
-		var source = sourceFile(FileSystem.fullPath(header));
+		var source = sourceFile(DiskFiles.fullPath(header));
 		return new HxiInterface(interfaceName == null ? HxiInterface.defaultName(header) : interfaceName, target,
 			library,
 			dependencies == null ? [] : dependencies.copy(),
@@ -228,7 +227,7 @@ class CHeaderImporter {
 			return currentFile;
 		var locationFile:Null<String> = ClangAstTools.locationPath(node);
 		if (locationFile != null)
-			currentFile = FileSystem.fullPath(locationFile);
+			currentFile = DiskFiles.fullPath(locationFile);
 		Reflect.setField(node, "_hxiFile", currentFile);
 		var kind:Null<String> = ClangAstTools.stringField(node, "kind"),
 			name:Null<String> = ClangAstTools.stringField(node, "name"),
@@ -565,7 +564,7 @@ class CHeaderImporter {
 	} {
 		var file:Null<String> = ClangAstTools.stringField(parameter, "_hxiFile"),
 			metadata:Map<String, Array<String>> = [];
-		if (file == null || !FileSystem.exists(file))
+		if (file == null || !DiskFiles.exists(file))
 			return {direction: In, metadata: metadata};
 		var capacity = initialCapacity(parameter, file);
 		if (capacity != null)
@@ -607,7 +606,8 @@ class CHeaderImporter {
 						offset:Dynamic = ClangAstTools.field(expansion, "offset"),
 						expansionFile:Null<String> = ClangAstTools.stringField(expansion, "file");
 					if (offset != null) {
-						var invocation = byteSlice(File.getBytes(expansionFile == null ? file : expansionFile), offset,
+						var invocation = byteSlice(DiskFiles.readBytes(expansionFile == null ? file : expansionFile),
+							offset,
 							offset + 256),
 							pattern = ~/^[A-Za-z_][A-Za-z0-9_]*\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)/;
 						if (pattern.match(invocation))
@@ -762,7 +762,7 @@ class CHeaderImporter {
 		var cached = sourceFiles.get(path);
 		if (cached != null)
 			return cached;
-		var text = FileSystem.exists(path) ? File.getContent(path) : "",
+		var text = DiskFiles.exists(path) ? DiskFiles.readText(path) : "",
 			source = new SourceFile(path, text);
 		sourceFiles.set(path, source);
 		return source;
@@ -810,11 +810,11 @@ class CHeaderImporter {
 			range:Dynamic = ClangAstTools.field(comment, "range"),
 			begin:Dynamic = ClangAstTools.field(range, "begin"),
 			offset:Dynamic = ClangAstTools.field(begin, "offset");
-		if (file == null || offset == null || !FileSystem.exists(file))
+		if (file == null || offset == null || !DiskFiles.exists(file))
 			return null;
 		var source = sourceCache.get(file);
 		if (source == null) {
-			source = File.getBytes(file);
+			source = DiskFiles.readBytes(file);
 			sourceCache.set(file, source);
 		}
 		var start = lastByteIndexOf(source, "/**", Std.int(offset));
@@ -893,7 +893,7 @@ class CHeaderImporter {
 
 	static function hasAnnotation(node:Dynamic, expected:String):Bool {
 		var file:Null<String> = ClangAstTools.stringField(node, "_hxiFile");
-		if (file == null || !FileSystem.exists(file))
+		if (file == null || !DiskFiles.exists(file))
 			return false;
 		for (child in ClangAstTools.children(node)) {
 			if (ClangAstTools.stringField(child, "kind") != "AnnotateAttr")
@@ -949,7 +949,7 @@ class CHeaderImporter {
 		if (file == null)
 			return null;
 		// Clang reports byte offsets; slice the raw bytes so non-ASCII text earlier in the header cannot shift them.
-		var invocation = byteSlice(File.getBytes(file), offset, offset + 256),
+		var invocation = byteSlice(DiskFiles.readBytes(file), offset, offset + 256),
 			argument = new EReg("^[A-Za-z_][A-Za-z0-9_]*\\s*\\(\\s*("
 				+ (argumentPattern == null ? "[A-Za-z_][A-Za-z0-9_]*" : argumentPattern) + ")\\s*\\)",
 				"");
@@ -963,7 +963,7 @@ class CHeaderImporter {
 		if (start == null || finish == null)
 			return "";
 		var sourceFile:Null<String> = ClangAstTools.stringField(begin, "file"),
-			source = File.getBytes(sourceFile == null ? defaultFile : sourceFile);
+			source = DiskFiles.readBytes(sourceFile == null ? defaultFile : sourceFile);
 		return byteSlice(source, start, finish + (tokenLength == null ? 1 : tokenLength));
 	}
 

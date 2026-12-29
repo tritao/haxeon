@@ -49,7 +49,7 @@ class IrPackedBody implements IrBodySource {
 	static inline final GROUP_WORDS = 4096;
 
 	@:processWide("per-thread 2-slot decode cache and LZ4 scratch buffers for packed IR string pools")
-	static final decodeCache = new sys.thread.Tls<Null<IrPackedStringCache>>();
+	static final decodeCache = new std.thread.ThreadLocal<Null<IrPackedStringCache>>();
 
 	@:processWide("the columns of a form until its group is packed")
 	static final NO_COLUMNS = Bytes.alloc(0);

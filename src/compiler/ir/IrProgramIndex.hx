@@ -915,7 +915,7 @@ class IrEnumTables {
  * reuse makes its own.
  */
 class IrIndexTablesKept {
-	final lock = new sys.thread.Mutex();
+	final lock = new std.thread.Mutex();
 	var classes:Array<IrClassTables> = [];
 	var enums:Array<IrEnumTables> = [];
 	var build = 0;

@@ -1,5 +1,7 @@
 package compiler.ir.passes.cleanup;
 
+import compiler.core.ErrorStream;
+import std.process.Environment;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -58,7 +60,7 @@ class IrGvn extends IrFunctionPass {
 	static inline final OBJECT_IS_VALUE = 0;
 
 	@:processWide("per-thread IrBodyGvn scratch for parallel IR stages")
-	static final threadWorker = new sys.thread.Tls<IrBodyGvn>();
+	static final threadWorker = new std.thread.ThreadLocal<IrBodyGvn>();
 
 	static function worker():IrBodyGvn {
 		var current = threadWorker.value;
@@ -78,7 +80,7 @@ class IrGvn extends IrFunctionPass {
 		var objects = context.scalarObjects;
 		if (objects == null)
 			objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
-		var stats = Sys.getEnv("HAXEON_IR_GVN_STATS");
+		var stats = Environment.variable("HAXEON_IR_GVN_STATS");
 		var statsEnabled = stats != null && !stats.isEmpty() && stats != "0";
 		return new IrGvn(objects, context.passScratch, context.stageMemos, context.stageMemos == null, statsEnabled,
 			program);
@@ -285,8 +287,7 @@ class IrGvn extends IrFunctionPass {
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
 		if (statsEnabled) {
 			var total = eliminatedPure + eliminatedArraySize + eliminatedFieldGet;
-			Sys.stderr()
-				.writeString('IR_GVN total=$total pure=$eliminatedPure array_size=$eliminatedArraySize field_get=$eliminatedFieldGet functions=$eliminatedFunctions\n');
+			ErrorStream.write('IR_GVN total=$total pure=$eliminatedPure array_size=$eliminatedArraySize field_get=$eliminatedFieldGet functions=$eliminatedFunctions\n');
 		}
 		return functions;
 	}

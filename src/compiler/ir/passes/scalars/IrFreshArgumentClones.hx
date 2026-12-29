@@ -1,6 +1,6 @@
 package compiler.ir.passes.scalars;
 
-import std.text.StringBuilder;
+import compiler.core.ErrorStream;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -24,6 +24,8 @@ import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.pipeline.IrPipelineContext;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
+import std.process.Environment;
+import std.text.StringBuilder;
 
 /**
  * What a function reads of one of its parameters that it only reads or passes on to functions that only read it in turn: the
@@ -442,7 +444,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		var objects = context.scalarObjects;
 		if (objects == null)
 			objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
-		var stats = Sys.getEnv("HAXEON_IR_ESCAPE_SROA_STATS");
+		var stats = Environment.variable("HAXEON_IR_ESCAPE_SROA_STATS");
 		return new IrFreshArgumentClones(program.objects, objects, context.passScratch, context.stageMemos,
 			stats != null && !stats.isEmpty() && stats != "0", noGcOnly);
 	}
@@ -500,7 +502,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	 */
 	final idle:Array<IrFreshArgumentClones> = [];
 
-	final planners = new sys.thread.Mutex();
+	final planners = new std.thread.Mutex();
 
 	public function new(objectList:Array<IrObject>, objects:IrObjectTable, scratch:IrPassScratch,
 			memos:Null<IrStageMemos> = null, statsEnabled:Bool = false, noGcOnly:Bool = false) {
@@ -656,8 +658,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 				if (shape != null && shape.passesOn(maskOf(name)))
 					passing++;
 			}
-			Sys.stderr()
-				.writeString('IR_FRESH_ARGUMENTS calls=$redirectedCalls functions=$redirectedFunctions clones=${names.length} passing=$passing\n');
+			ErrorStream.write('IR_FRESH_ARGUMENTS calls=$redirectedCalls functions=$redirectedFunctions clones=${names.length} passing=$passing\n');
 		}
 		if (names.length == 0)
 			return [];

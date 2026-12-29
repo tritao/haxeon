@@ -1,5 +1,6 @@
 package compiler.ir.inspect;
 
+import compiler.core.ErrorStream;
 import compiler.ir.analysis.IrLoopBounds;
 import compiler.ir.analysis.IrLoopBounds.IrLoopBoundsTables;
 import compiler.ir.IrBodyGraph;
@@ -158,9 +159,8 @@ class IrOpportunityCensus {
 		}
 		rows.sort((a, b) -> Reflect.compare(a.name, b.name));
 		for (row in rows)
-			Sys.stderr().writeString("IR_CENSUS " + encodeRow(row) + "\n");
-		Sys.stderr()
-			.writeString("IR_CENSUS {\"name\":\"TOTAL\",\"labels\":" + haxe.Json.stringify(labels) + ",\"counts\":"
+			ErrorStream.write("IR_CENSUS " + encodeRow(row) + "\n");
+		ErrorStream.write("IR_CENSUS {\"name\":\"TOTAL\",\"labels\":" + haxe.Json.stringify(labels) + ",\"counts\":"
 			+ haxe.Json.stringify(totals)
 			+ ",\"weighted\":" + haxe.Json.stringify(weights) + "}\n");
 	}

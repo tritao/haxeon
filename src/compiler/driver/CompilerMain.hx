@@ -1,15 +1,18 @@
 package compiler.driver;
 
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.DiskFiles;
+import compiler.core.ErrorStream;
 import compiler.core.UsageError;
 import compiler.driver.DiagnosticFormat;
+import std.io.Stdio;
+import std.process.Environment;
 import std.text.StringBuilder;
-import sys.io.File;
 
 /** Normal command-line entry point for Haxeon compilation. */
 class CompilerMain {
 	public static function main():Void
-		Sys.exit(run(Sys.args()));
+		Environment.exit(run(Environment.arguments()));
 
 	/**
 	 * `--batch FILE`: compiles every request of FILE in this process, one after the other, rather than one process for each, which
@@ -31,26 +34,26 @@ class CompilerMain {
 			return batch(arguments[1]);
 		if (arguments.length == 2 && arguments[0] == CompilerBatch.SHARED)
 			return sharedBatch(arguments[1]);
-		return compile(arguments, Sys.println, text -> {
-			Sys.stdout().flush();
-			Sys.stderr().writeString(text);
+		return compile(arguments, line -> println(line), text -> {
+			DiskFiles.written(Stdio.stdout().flush());
+			ErrorStream.write(text);
 		});
 	}
 
 	static function batch(path:String):Int {
 		var failed = false;
-		for (request in CompilerBatch.parse(path, File.getContent(path))) {
+		for (request in CompilerBatch.parse(path, DiskFiles.readText(path))) {
 			// A log takes both outputs in the order they came; without one, each goes where a compile of its own would print it.
 			var log = request.log,
 				output = new StringBuilder(),
 				errors = log == "" ? new StringBuilder() : output,
 				status = compile(request.arguments, line -> output.append(line + "\n"), text -> errors.append(text));
 			if (log != "")
-				File.saveContent(log, output.toString());
+				DiskFiles.writeText(log, output.toString());
 			else {
-				Sys.print(output.toString());
-				Sys.stdout().flush();
-				Sys.stderr().writeString(errors.toString());
+				DiskFiles.written(Stdio.stdout().writeText(output.toString()));
+				DiskFiles.written(Stdio.stdout().flush());
+				ErrorStream.write(errors.toString());
 				failed = failed || status != 0;
 			}
 			ProcessMemory.betweenRequests();
@@ -59,7 +62,7 @@ class CompilerMain {
 	}
 
 	static function sharedBatch(path:String):Int {
-		var requests = CompilerBatch.parse(path, File.getContent(path)),
+		var requests = CompilerBatch.parse(path, DiskFiles.readText(path)),
 			parsed:Array<Null<CompilerRequest>> = [
 				for (request in requests)
 					try CompilerArguments.parse(request.arguments) catch (_:UsageError) null
@@ -67,21 +70,21 @@ class CompilerMain {
 			detailed = false;
 		for (request in parsed)
 			detailed = detailed || (request != null && request.verbosity.atLeast(Verbosity.Detailed));
-		var shared = new SharedChecks(parsed, text -> if (detailed) Sys.println(text)),
+		var shared = new SharedChecks(parsed, text -> if (detailed) println(text)),
 			statuses = [for (_ in requests) 0],
 			failed = false;
 		for (index in shared.order()) {
 			var output = new StringBuilder();
 			if (!shared.answer(index, text -> output.append(text + "\n"))) {
 				if (detailed)
-					Sys.println('describing ${parsed[index]?.apiJsonOutput ?? requests[index].log} with a compiler of its own');
+					println('describing ${parsed[index]?.apiJsonOutput ?? requests[index].log} with a compiler of its own');
 				statuses[index] = compile(requests[index].arguments, line -> output.append(line + "\n"),
 					text -> output.append(text));
 				failed = failed || statuses[index] != 0;
 			}
-			File.saveContent(requests[index].log, output.toString());
+			DiskFiles.writeText(requests[index].log, output.toString());
 		}
-		File.saveContent(path + ".status", statuses.join("\n") + "\n");
+		DiskFiles.writeText(path + ".status", statuses.join("\n") + "\n");
 		return failed ? 1 : 0;
 	}
 
@@ -111,8 +114,8 @@ class CompilerMain {
 				CompilerDriver.check(request, printLine, session, null, printed);
 			else
 				CompilerDriver.compileOnce(request, printLine, session, printed);
-			Sys.stdout().flush();
-			Sys.stderr().flush();
+			DiskFiles.written(Stdio.stdout().flush());
+			ErrorStream.flush();
 			session.saveOneShotQueryStore(request);
 		} catch (failure:CompileError) {
 			// The diagnostics are the whole report: a failed compile is not a crash, so it gets no exception trace.

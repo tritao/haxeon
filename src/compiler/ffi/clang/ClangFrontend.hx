@@ -1,5 +1,9 @@
 package compiler.ffi.clang;
 
+import compiler.core.DiskFiles;
+import std.process.Environment;
+import std.process.OperatingSystem;
+import std.time.Clock;
 import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ffi.ProcessOutputCapture;
@@ -9,8 +13,6 @@ import compiler.ffi.clang.ClangRecordLayouts.RecordLayout;
 import compiler.ffi.clang.ClangVtableLayouts.VtableLayout;
 import haxe.Json;
 import compiler.core.Paths;
-import sys.FileSystem;
-import sys.io.File;
 
 typedef ClangFrontendResult = {
 	final ast:Dynamic;
@@ -50,11 +52,11 @@ class ClangFrontend {
 			]), null);
 		} catch (error:Exception) {
 			if (options.language == "c++" && layoutInput != options.header)
-				FileSystem.deleteFile(layoutInput);
+				DiskFiles.deleteFile(layoutInput);
 			throw error;
 		}
 		if (options.language == "c++" && layoutInput != options.header)
-			FileSystem.deleteFile(layoutInput);
+			DiskFiles.deleteFile(layoutInput);
 		if (layoutProcess.exitCode != 0)
 			throw new InternalError('Clang could not calculate layouts for ${options.header}:\n${diagnostics(layoutProcess.stderr, layoutProcess.stderrTruncated)}');
 		var vtableText = options.language == "c++" && itaniumTarget(options.target) ? cxxVtableDump(options, ast) : "";
@@ -80,19 +82,19 @@ class ClangFrontend {
 					platformNullDevice()
 				]), null);
 		} catch (error:Exception) {
-			if (FileSystem.exists(probePath))
-				FileSystem.deleteFile(probePath);
+			if (DiskFiles.exists(probePath))
+				DiskFiles.deleteFile(probePath);
 			throw error;
 		}
-		if (FileSystem.exists(probePath))
-			FileSystem.deleteFile(probePath);
+		if (DiskFiles.exists(probePath))
+			DiskFiles.deleteFile(probePath);
 		if (process.exitCode != 0)
 			return "";
 		return process.stdout + process.stderr;
 	}
 
 	static function platformNullDevice():String
-		return Sys.systemName() == "Windows" ? "NUL" : "/dev/null";
+		return Environment.operatingSystem() == OperatingSystem.Windows ? "NUL" : "/dev/null";
 
 	static function itaniumTarget(target:String):Bool {
 		var value = target.toLowerCase();
@@ -100,48 +102,48 @@ class ClangFrontend {
 	}
 
 	static function cxxLayoutProbe(header:String, ast:Dynamic, includes:Array<String>):String {
-		var sourcePath = FileSystem.fullPath(header),
-			roots = [FileSystem.fullPath(Paths.directory(sourcePath))],
+		var sourcePath = DiskFiles.fullPath(header),
+			roots = [DiskFiles.fullPath(Paths.directory(sourcePath))],
 			names:Array<String> = [],
 			seen:Map<String, Bool> = [];
 		for (include in includes)
-			roots.push(FileSystem.fullPath(include));
+			roots.push(DiskFiles.fullPath(include));
 		collectCxxRecords(ast, [], null, sourcePath, roots, names, seen);
-		var tempRoot:Null<String> = Sys.getEnv("TMPDIR");
+		var tempRoot:Null<String> = Environment.variable("TMPDIR");
 		if (tempRoot == null || tempRoot.isEmpty())
-			tempRoot = Sys.getEnv("TEMP");
+			tempRoot = Environment.variable("TEMP");
 		if (tempRoot == null || tempRoot.isEmpty())
-			tempRoot = Sys.getEnv("TMP");
+			tempRoot = Environment.variable("TMP");
 		if (tempRoot == null || tempRoot.isEmpty())
 			tempRoot = "/tmp";
-		var suffix = Std.string(Sys.time()).replace(".", "_") + "-" + StringTools.hex(Std.random(0x7fffffff), 8),
+		var suffix = Std.string(Clock.unixTime()).replace(".", "_") + "-" + StringTools.hex(Std.random(0x7fffffff), 8),
 			probePath = Paths.join([tempRoot, 'haxeon-cxx-layout-$suffix.cpp']),
 			includePath = sourcePath.replace("\\", "/").replace('"', '\\"'),
 			content = new StringBuilder();
 		content.append('#include "$includePath"\n');
 		for (name in names)
 			content.append('static_assert(sizeof($name) > 0, "Haxeon C++ layout probe");\n');
-		File.saveContent(probePath, content.toString());
+		DiskFiles.writeText(probePath, content.toString());
 		return probePath;
 	}
 
 	static function cxxVtableProbe(header:String, ast:Dynamic, includes:Array<String>):String {
-		var sourcePath = FileSystem.fullPath(header),
-			roots = [FileSystem.fullPath(Paths.directory(sourcePath))],
+		var sourcePath = DiskFiles.fullPath(header),
+			roots = [DiskFiles.fullPath(Paths.directory(sourcePath))],
 			names:Array<String> = [],
 			seen:Map<String, Bool> = [],
 			methods:Map<String, Array<VtableProbeMethod>> = [];
 		for (include in includes)
-			roots.push(FileSystem.fullPath(include));
+			roots.push(DiskFiles.fullPath(include));
 		collectConstructibleCxxRecords(ast, [], null, sourcePath, roots, names, seen, methods);
-		var tempRoot:Null<String> = Sys.getEnv("TMPDIR");
+		var tempRoot:Null<String> = Environment.variable("TMPDIR");
 		if (tempRoot == null || tempRoot.isEmpty())
-			tempRoot = Sys.getEnv("TEMP");
+			tempRoot = Environment.variable("TEMP");
 		if (tempRoot == null || tempRoot.isEmpty())
-			tempRoot = Sys.getEnv("TMP");
+			tempRoot = Environment.variable("TMP");
 		if (tempRoot == null || tempRoot.isEmpty())
 			tempRoot = "/tmp";
-		var suffix = Std.string(Sys.time()).replace(".", "_") + "-" + StringTools.hex(Std.random(0x7fffffff), 8),
+		var suffix = Std.string(Clock.unixTime()).replace(".", "_") + "-" + StringTools.hex(Std.random(0x7fffffff), 8),
 			probePath = Paths.join([tempRoot, 'haxeon-cxx-vtable-$suffix.cpp']),
 			includePath = sourcePath.replace("\\", "/").replace('"', '\\"'),
 			content = new StringBuilder();
@@ -156,7 +158,7 @@ class ClangFrontend {
 				content.append('    (void)haxeon_vtable_value_$index.${method.name}(${[for (_ in 0...method.argumentCount) "{}"].join(", ")});\n');
 			content.append('}\n');
 		}
-		File.saveContent(probePath, content.toString());
+		DiskFiles.writeText(probePath, content.toString());
 		return probePath;
 	}
 

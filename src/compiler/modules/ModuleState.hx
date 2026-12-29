@@ -8,7 +8,7 @@ import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.AstFunctions;
 import compiler.syntax.TokenTable;
 import compiler.types.DeclarationTypes.InferredSignature;
-import sys.thread.Mutex;
+import std.thread.Mutex;
 
 /**
  * Incremental artifacts and last-known-good state owned by one source module.

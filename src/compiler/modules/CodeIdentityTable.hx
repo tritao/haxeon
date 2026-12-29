@@ -1,14 +1,14 @@
 package compiler.modules;
 
 import compiler.compilation.CompilationContext;
+import compiler.core.DiskFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.core.StdlibNames;
 import compiler.core.TextDigest;
+import std.process.Environment;
 import std.text.StringBuilder;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * Code identities for the program being compiled, published to the running program through the stdlib module
@@ -53,7 +53,7 @@ class CodeIdentityTable {
 	 */
 	static function dumpGraph(modules:Map<String, ModuleState>, names:Array<String>,
 			computed:Map<String, String>):Void {
-		var path = Sys.getEnv("HAXEON_IDENTITY_GRAPH");
+		var path = Environment.variable("HAXEON_IDENTITY_GRAPH");
 		if (path == null || path == "")
 			return;
 		var lines:Array<String> = [];
@@ -67,7 +67,7 @@ class CodeIdentityTable {
 			imports.sort(Reflect.compare);
 			lines.push(name + "\t" + imports.join(","));
 		}
-		File.saveContent(path, lines.join("\n") + "\n");
+		DiskFiles.writeText(path, lines.join("\n") + "\n");
 	}
 
 	/** `template` with the text between the markers replaced by the table literal. */
@@ -251,10 +251,10 @@ class CodeIdentityTable {
 			return version;
 		}
 		#end
-		var program = Sys.programPath(), hashes = [];
+		var program = Environment.programPath().toString(), hashes = [];
 		try {
-			if (FileSystem.exists(program + TextDigest.PROGRAM_IDENTITY_SUFFIX))
-				hashes.push("identity:" + File.getContent(program + TextDigest.PROGRAM_IDENTITY_SUFFIX));
+			if (DiskFiles.exists(program + TextDigest.PROGRAM_IDENTITY_SUFFIX))
+				hashes.push("identity:" + DiskFiles.readText(program + TextDigest.PROGRAM_IDENTITY_SUFFIX));
 			else if (program.endsWith(".hx")) {
 				var root = Paths.directory(program);
 				while (root.byteLength() > 1 && Paths.withoutDirectory(root) != "compiler")
@@ -263,7 +263,7 @@ class CodeIdentityTable {
 			} else {
 				// A module is megabytes, which a hash in Haxe would read at every start: the runtime's checksum reads it in pieces.
 				var sum = compiler.query.QueryStore.SegmentChecksum.ofFile(program);
-				hashes.push(sum == null ? "unreadable:" + program : FileSystem.stat(program).size + ":"
+				hashes.push(sum == null ? "unreadable:" + program : DiskFiles.size(program) + ":"
 					+ StringTools.hex(sum.first, 8) + StringTools.hex(sum.second, 8));
 			}
 		} catch (_:Exception) {
@@ -275,14 +275,14 @@ class CodeIdentityTable {
 	}
 
 	static function hashTree(directory:String, into:Array<String>):Void {
-		var entries = FileSystem.readDirectory(directory);
+		var entries = DiskFiles.readDirectory(directory);
 		entries.sort(Reflect.compare);
 		for (entry in entries) {
 			var path = directory + "/" + entry;
-			if (FileSystem.isDirectory(path))
+			if (DiskFiles.isDirectory(path))
 				hashTree(path, into);
 			else if (entry.endsWith(".hx"))
-				into.push(entry + " " + SourceFile.hashBytes(File.getBytes(path)));
+				into.push(entry + " " + SourceFile.hashBytes(DiskFiles.readBytes(path)));
 		}
 	}
 }

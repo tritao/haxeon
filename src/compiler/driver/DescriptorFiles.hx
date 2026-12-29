@@ -1,9 +1,8 @@
 package compiler.driver;
 
+import compiler.core.DiskFiles;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorData;
 import compiler.types.NativeTypeDescriptorCodec;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * Writes the `.descriptors` and `.descriptors.json` files beside a module, and leaves them unwritten when the module's
@@ -23,12 +22,12 @@ class DescriptorFiles {
 	 * the published ones are already those of `descriptors`.
 	 */
 	public function write(output:String, published:String, descriptors:Array<NativeTypeDescriptorData>):Void {
-		if (published == this.published && same(descriptors) && FileSystem.exists(published + ".descriptors")
-			&& FileSystem.exists(published + ".descriptors.json"))
+		if (published == this.published && same(descriptors) && DiskFiles.exists(published + ".descriptors")
+			&& DiskFiles.exists(published + ".descriptors.json"))
 			return;
 		this.published = null;
-		File.saveBytes(output + ".descriptors", NativeTypeDescriptorCodec.encode(descriptors));
-		File.saveContent(output + ".descriptors.json", NativeTypeDescriptorCodec.toJson(descriptors));
+		DiskFiles.writeBytes(output + ".descriptors", NativeTypeDescriptorCodec.encode(descriptors));
+		DiskFiles.writeText(output + ".descriptors.json", NativeTypeDescriptorCodec.toJson(descriptors));
 		this.published = published;
 		hashes = [for (descriptor in descriptors) descriptor.hash];
 	}

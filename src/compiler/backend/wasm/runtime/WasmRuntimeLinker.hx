@@ -7,10 +7,11 @@ import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
+import compiler.core.ByteWriter;
+import compiler.core.DiskFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import std.bytes.Bytes;
-import haxe.io.BytesOutput;
 
 /**
  * Links a precompiled runtime module into a module being built (docs/design/WASM_LINEAR_RUNTIME.md).
@@ -26,7 +27,7 @@ class WasmRuntimeLinker {
 	@:processWide("the bytes of the runtimes shipped with the compiler, read once per path")
 	static final shippedRuntimes:Map<String, Bytes> = [];
 	@:processWide("guards shippedRuntimes")
-	static final shippedLock = new sys.thread.Mutex();
+	static final shippedLock = new std.thread.Mutex();
 
 	/**
 	 * A runtime shipped in the standard library at `standardLibrary` (`runtime/wasm/NAME`; `stdlib` in the working directory when
@@ -39,9 +40,9 @@ class WasmRuntimeLinker {
 		shippedLock.release();
 		if (known != null)
 			return known;
-		if (!sys.FileSystem.exists(path))
+		if (!DiskFiles.exists(path))
 			throw new InternalError('The Wasm backend links $path, which is missing; build it with the haxeon-wasm-runtime target of the native build');
-		var bytes = sys.io.File.getBytes(path);
+		var bytes = DiskFiles.readBytes(path);
 		shippedLock.acquire();
 		shippedRuntimes.set(path, bytes);
 		shippedLock.release();
@@ -181,7 +182,7 @@ class WasmRuntimeLinker {
 	function relocate(start:Int, end:Int, targets:Array<Int>, types:Array<WasmFunctionType>, module:WasmModule,
 			entryFuelFunction:Null<Int>,
 			globalBase:Int, references:Array<WasmEncodedReference>):Bytes {
-		var output = new BytesOutput();
+		var output = new ByteWriter();
 		position = start;
 		var groups = u32();
 		for (_ in 0...groups) {
@@ -311,7 +312,7 @@ class WasmRuntimeLinker {
 			case code: throw new InternalError('The Wasm runtime uses value type 0x${StringTools.hex(code, 2)}');
 		};
 
-	static function writeU32(output:BytesOutput, value:Int):Void {
+	static function writeU32(output:ByteWriter, value:Int):Void {
 		var remaining = value;
 		do {
 			var byte = remaining & 0x7f;

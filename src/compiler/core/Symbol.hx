@@ -1,6 +1,6 @@
 package compiler.core;
 
-import sys.thread.Mutex;
+import std.thread.Mutex;
 
 /**
  * Process-wide interned identifier handle, represented as an unboxed dense `Int`.

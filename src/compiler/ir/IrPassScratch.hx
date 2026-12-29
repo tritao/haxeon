@@ -14,7 +14,7 @@ import compiler.ir.passes.scalars.IrScalarReplacement.IrBodyScalarReplacement;
  */
 class IrPassScratch {
 	@:processWide("per-thread IrPassScratch for parallel IR stages")
-	static final threadScratch = new sys.thread.Tls<Null<IrPassScratch>>();
+	static final threadScratch = new std.thread.ThreadLocal<Null<IrPassScratch>>();
 
 	/** A reusable scratch owned by the calling thread, for parallel IR stages. */
 	public static function worker():IrPassScratch {

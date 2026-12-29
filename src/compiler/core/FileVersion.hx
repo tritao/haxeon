@@ -1,5 +1,6 @@
 package compiler.core;
 
+import compiler.core.DiskFiles;
 import std.bytes.Bytes;
 import std.fs.FileStamp;
 
@@ -13,7 +14,7 @@ class FileVersion {
 
 	/** The source at `path`, read once while nothing wrote it; a read a write overlapped is repeated a few times. */
 	public static function readSource(path:String):String {
-		var text = unchangedRead(path, sys.io.File.getContent, READ_ATTEMPTS);
+		var text = unchangedRead(path, DiskFiles.readText, READ_ATTEMPTS);
 		if (text == null)
 			throw new InternalError('Source changed while being read: $path');
 		return text;
@@ -35,7 +36,7 @@ class FileVersion {
 	/** `readSource`, with the version the file held still at while it was read. */
 	public static function readVersionedSource(path:String):{text:String, version:Bytes} {
 		for (_ in 0...READ_ATTEMPTS) {
-			var before = FileStamp.read(path), text = sys.io.File.getContent(path), after = FileStamp.read(path);
+			var before = FileStamp.read(path), text = DiskFiles.readText(path), after = FileStamp.read(path);
 			if (before != null && after != null && before.compare(after) == 0)
 				return {text: text, version: before};
 		}
@@ -58,7 +59,7 @@ class FileVersion {
 
 	/** What `holds` reads a file through, one per thread, kept so that a build that reads every source again allocates none. */
 	@:processWide("a scratch buffer per thread, which no read outlives")
-	static final buffers = new sys.thread.Tls<Null<Bytes>>();
+	static final buffers = new std.thread.ThreadLocal<Null<Bytes>>();
 
 	/** Whether the file at `path` holds exactly `expected`; false when it cannot be read. */
 	static function holds(path:String, expected:Bytes):Bool {

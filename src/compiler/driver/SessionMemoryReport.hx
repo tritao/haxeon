@@ -1,8 +1,10 @@
 package compiler.driver;
 
 import compiler.Compiler;
+import compiler.core.ErrorStream;
 import compiler.query.QueryMemoryClass;
 import compiler.query.QueryMemoryClass.QueryKindMemory;
+import std.process.Environment;
 
 /** One non-database session store classified alongside the query database's kinds (`docs/design/COMPILER_FOUNDATIONS.md`, gap 3). */
 typedef SessionStoreMemory = {
@@ -45,7 +47,7 @@ class SessionMemoryReport {
 
 	public static function isEnabled():Bool {
 		if (enabled < 0)
-			enabled = Sys.getEnv("HAXEON_MEMORY_REPORT") != null ? 1 : 0;
+			enabled = Environment.variable("HAXEON_MEMORY_REPORT") != null ? 1 : 0;
 		return enabled == 1;
 	}
 
@@ -254,12 +256,11 @@ class SessionMemoryReport {
 	/** Prints a concise per-class and top-kind memory report to stderr. */
 	public static function print(label:String, session:CompilerSession, topKinds:Int = 25):Void {
 		var report = snapshot(session);
-		var out = Sys.stderr();
-		out.writeString('memory $label summary total=${mb(report.totalBytes)} MB functions=${report.functions} '
+		ErrorStream.write('memory $label summary total=${mb(report.totalBytes)} MB functions=${report.functions} '
 			+ 'bytes/fn=${report.bytesPerFunction} scratch=${report.scratchBytes} B '
 			+ 'kinds=${report.kinds.length} undeclared=${report.undeclaredKinds.length}\n');
 		for (c in report.byClass)
-			out.writeString('memory $label class ${QueryMemoryClass.label(c.memoryClass)} '
+			ErrorStream.write('memory $label class ${QueryMemoryClass.label(c.memoryClass)} '
 				+ 'bytes=${mb(c.estimatedBytes)} MB kinds=${c.kindCount} stores=${c.storeCount}\n');
 		var sortedKinds = report.kinds.copy();
 		sortedKinds.sort((a, b) -> b.estimatedBytes - a.estimatedBytes);
@@ -268,12 +269,12 @@ class SessionMemoryReport {
 			var k = sortedKinds[i];
 			if (k.estimatedBytes == 0 && k.scratchBytes == 0)
 				break;
-			out.writeString('memory $label kind ${QueryMemoryClass.label(k.memoryClass)} '
+			ErrorStream.write('memory $label kind ${QueryMemoryClass.label(k.memoryClass)} '
 				+ '${mb(k.estimatedBytes)} MB entries=${k.liveEntries}/${k.entries} '
 				+ 'scratch=${k.scratchBytes} B ${k.name}\n');
 		}
 		for (s in report.stores)
-			out.writeString('memory $label store ${QueryMemoryClass.label(s.memoryClass)} '
+			ErrorStream.write('memory $label store ${QueryMemoryClass.label(s.memoryClass)} '
 				+ '${mb(s.estimatedBytes)} MB entries=${s.entries} ${s.name}\n');
 	}
 

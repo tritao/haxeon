@@ -76,7 +76,7 @@ class IrStructureAccess extends IrFunctionPass {
 	final run:{} = {};
 
 	@:processWide("per-thread structure demotion of parallel memoized runs, made again for each run")
-	static final workers = new sys.thread.Tls<IrStructureWorker>();
+	static final workers = new std.thread.ThreadLocal<IrStructureWorker>();
 
 	/** Whether every access is demoted (the Wasm backend's run), not only those to fields stored otherwise. */
 	final demotesAll:Bool;

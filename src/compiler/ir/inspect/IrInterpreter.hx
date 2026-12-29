@@ -136,8 +136,8 @@ class IrInterpreter {
 				if (activeCatches.length == 0 || (failure is IrInterpreterTrap))
 					throw failure;
 				thrown = if (failure is InterpThrown) cast(failure,
-					InterpThrown).payload else if (failure is haxe.ValueException)
-					cast(failure, haxe.ValueException).value else failure.message;
+					InterpThrown).payload else if (failure is ValueException)
+					cast(failure, ValueException).value else failure.message;
 				predecessor = current;
 				var nextCatch = activeCatches.pop();
 				if (nextCatch == null)
@@ -270,7 +270,7 @@ class IrInterpreter {
 			case IrOpcode.FloatToInt: Std.int(input(0));
 			case IrOpcode.FloatToFloat:
 				var floatValue:Float = input(0);
-				outType == F32 ? haxe.io.FPHelper.i32ToFloat(haxe.io.FPHelper.floatToI32(floatValue)) : floatValue;
+				outType == F32 ? runtime.FloatBits.fromInt32(runtime.FloatBits.toInt32(floatValue)) : floatValue;
 			case IrOpcode.GlobalGet: globals.get(body.symbol(row).name);
 			case IrOpcode.TypeDescriptor: globals.get(compiler.ir.passes.objects.IrTypeDescriptors
 				.global(body.symbol(row).name));
@@ -565,12 +565,12 @@ class IrInterpreter {
 			case "__string_char_code_at": utf16Units(Std.string(arguments[0]))[Std.int(arguments[1])];
 			case "__string_to_lower_case": Std.string(arguments[0]).toLowerCase();
 			case "__string_to_upper_case": Std.string(arguments[0]).toUpperCase();
-			case "__f32_to_i32_bits", "__float_to_f32_bits": haxe.io.FPHelper.floatToI32(arguments[0]);
-			case "__i32_to_f32_bits", "__f32_bits_to_float": haxe.io.FPHelper.i32ToFloat(arguments[0]);
-			case "__f64_to_i64_bits": haxe.io.FPHelper.doubleToI64(arguments[0]);
+			case "__f32_to_i32_bits", "__float_to_f32_bits": runtime.FloatBits.toInt32(arguments[0]);
+			case "__i32_to_f32_bits", "__f32_bits_to_float": runtime.FloatBits.fromInt32(arguments[0]);
+			case "__f64_to_i64_bits": runtime.FloatBits.toInt64(arguments[0]);
 			case "__i64_to_f64_bits":
 				var bits:Int64 = cast arguments[0];
-				haxe.io.FPHelper.i64ToDouble(bits.low, bits.high);
+				runtime.FloatBits.fromInt64(std.Int64.make(bits.high, bits.low));
 			case "__int64_make": std.Int64.make(arguments[0], arguments[1]);
 			case "__int64_of_int": std.Int64.ofInt(arguments[0]);
 			case "__int64_ushr": std.Int64.ushr(cast arguments[0], Std.int(arguments[1]));
@@ -851,7 +851,7 @@ class IrInterpreter {
 			case [_, Function(_, _)] if (input != null): closureView(input, to);
 			case [_, I32] if (input != null && numericValue(input)): Std.int(input);
 			case [_, F32] if (input != null
-				&& numericValue(input)): haxe.io.FPHelper.i32ToFloat(haxe.io.FPHelper.floatToI32(input));
+				&& numericValue(input)): runtime.FloatBits.fromInt32(runtime.FloatBits.toInt32(input));
 			case [_, F64] if (input != null && numericValue(input)): (input:Float);
 			case [_, _] if (matchesArrayElement(input, to)): input;
 			default: throw new Exception('Cannot convert closure value from ${Std.string(from)} to ${Std.string(to)}');
@@ -957,7 +957,7 @@ class IrInterpreter {
 							truncated = Std.int(input) << shift;
 						input = scalar.signed ? truncated >> shift : truncated >>> shift;
 					} else if (IrTypeTools.valueType(field.type) == F32)
-						input = haxe.io.FPHelper.i32ToFloat(haxe.io.FPHelper.floatToI32(input));
+						input = runtime.FloatBits.fromInt32(runtime.FloatBits.toInt32(input));
 					break;
 				}
 			if (found || declaration.base == null)

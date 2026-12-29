@@ -1,5 +1,6 @@
 package compiler.modules;
 
+import compiler.core.DiskFiles;
 import compiler.semantic.UnitKind;
 import compiler.compilation.ModuleStructures;
 import compiler.compilation.SessionState;
@@ -479,13 +480,13 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 					var sourcePath = module.source.path;
 					if (sourcePath != "")
 						try {
-							absolute.set(compiler.core.Paths.key(sys.FileSystem.absolutePath(sourcePath)),
+							absolute.set(compiler.core.Paths.key(DiskFiles.absolutePath(sourcePath)),
 								module.source);
 						} catch (_:Exception) {}
 				}
 				byAbsolutePath = absolute;
 			}
-			return try absolute.get(compiler.core.Paths.key(sys.FileSystem.absolutePath(path)))
+			return try absolute.get(compiler.core.Paths.key(DiskFiles.absolutePath(path)))
 				catch (_:Exception) null;
 		}
 		if (declared != null) {

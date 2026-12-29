@@ -1,6 +1,7 @@
 package compiler.modules;
 
 import compiler.compilation.SessionState;
+import compiler.core.DiskFiles;
 import compiler.core.Paths;
 import compiler.core.WideDigest;
 import compiler.ir.codec.IrBodyCodec;
@@ -30,8 +31,6 @@ import compiler.types.TypedDeclarations.ModuleTypedDeclarations;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
 import std.text.StringBuilder;
-import sys.FileSystem;
-import sys.io.File;
 
 /** Result of scanning one package unit's source root(s) for its digest, module names, and referenced dependency packages. */
 typedef PackageUnitScan = {
@@ -223,7 +222,7 @@ class CompilationUnitBuilder {
 		var seen:Map<String, Bool> = [];
 		var trimmed = trimTrailingSlashes(stdlibPath);
 		var compat = trimmed + "/compat";
-		var hasCompat = FileSystem.exists(compat) && FileSystem.isDirectory(compat);
+		var hasCompat = DiskFiles.exists(compat) && DiskFiles.isDirectory(compat);
 		var hasher = new SourceHasher();
 		collectDirectorySources(trimmed, null, entries, seen, null, null, hasCompat ? compat : null, loadedModules,
 			hasher);
@@ -693,11 +692,11 @@ class CompilationUnitBuilder {
 			out:Array<{name:String, first:Int, second:Int, length:Int}>, seen:Map<String, Bool>,
 			candidatePackages:Null<Map<String, Bool>>, referenced:Null<Map<String, Bool>>,
 			?skipDirectory:String, ?loadedModules:Map<String, ModuleState>, ?hasher:SourceHasher):Void {
-		if (rootPath == "" || !FileSystem.exists(rootPath) || !FileSystem.isDirectory(rootPath))
+		if (rootPath == "" || !DiskFiles.exists(rootPath) || !DiskFiles.isDirectory(rootPath))
 			return;
 		var visitedDirs:Map<String, Bool> = [];
-		if (skipDirectory != null && FileSystem.exists(skipDirectory))
-			visitedDirs.set(Paths.key(FileSystem.fullPath(skipDirectory)), true);
+		if (skipDirectory != null && DiskFiles.exists(skipDirectory))
+			visitedDirs.set(Paths.key(DiskFiles.fullPath(skipDirectory)), true);
 		walkDirectory(trimTrailingSlashes(rootPath), "", packagePrefix, out, seen, visitedDirs, candidatePackages,
 			referenced, hasher ?? new SourceHasher(), loadedModules);
 	}
@@ -707,17 +706,17 @@ class CompilationUnitBuilder {
 			visitedDirs:Map<String, Bool>, candidatePackages:Null<Map<String, Bool>>,
 			referenced:Null<Map<String, Bool>>, hasher:SourceHasher,
 			loadedModules:Null<Map<String, ModuleState>>):Void {
-		var real = Paths.key(FileSystem.fullPath(directory));
+		var real = Paths.key(DiskFiles.fullPath(directory));
 		if (visitedDirs.exists(real))
 			return;
 		visitedDirs.set(real, true);
-		var entries = FileSystem.readDirectory(directory);
+		var entries = DiskFiles.readDirectory(directory);
 		entries.sort(Reflect.compare);
 		var prefix = packageName.isEmpty() ? "" : packageName + ".";
 		for (entry in entries) {
 			if (entry != "import.hx" && entry.endsWith(".hx")) {
 				var full = directory + "/" + entry;
-				if (FileSystem.isDirectory(full))
+				if (DiskFiles.isDirectory(full))
 					continue;
 				var stem = entry.removeSuffix(".hx");
 				if (!isModuleIdentifier(stem))
@@ -743,7 +742,7 @@ class CompilationUnitBuilder {
 					}
 				}
 				var bytes = (scope != null
-					|| (candidatePackages != null && referenced != null)) ? File.getBytes(full) : null;
+					|| (candidatePackages != null && referenced != null)) ? DiskFiles.readBytes(full) : null;
 				var moduleName = scope != null && bytes != null ? ModulePath.inPackageRoot(relative, scope,
 					ModulePath.declaredPackage(bytes.toString())) : relative;
 				if (seen.exists(moduleName))
@@ -758,7 +757,7 @@ class CompilationUnitBuilder {
 				out.push({name: moduleName, first: hasher.first, second: hasher.second, length: hasher.length});
 			} else if (isPackageSegment(entry)) {
 				var full = directory + "/" + entry;
-				if (FileSystem.isDirectory(full))
+				if (DiskFiles.isDirectory(full))
 					walkDirectory(full, prefix + entry, packagePrefix, out, seen, visitedDirs, candidatePackages,
 						referenced, hasher, loadedModules);
 			}
@@ -885,7 +884,7 @@ private class SourceHasher {
 	}
 
 	public function hashFile(path:String):Void {
-		// Input recording needs the complete bytes and the read-failure notifications from File.getBytes.
+		// Input recording needs the complete bytes and the read-failure notifications from DiskFiles.readBytes.
 		if (!std.fs.FileObservation.isRecording()) {
 			var buffer = scratch;
 			if (buffer == null)
@@ -893,7 +892,7 @@ private class SourceHasher {
 			hashStream(path, buffer);
 			return;
 		}
-		hashBytes(File.getBytes(path));
+		hashBytes(DiskFiles.readBytes(path));
 	}
 
 	function hashStream(path:String, buffer:Bytes):Void {

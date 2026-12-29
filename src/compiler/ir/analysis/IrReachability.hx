@@ -1,5 +1,6 @@
 package compiler.ir.analysis;
 
+import compiler.core.DiskFiles;
 import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
@@ -13,6 +14,7 @@ import compiler.ir.analysis.IrEdges.IrEdgeGivers;
 import compiler.ir.analysis.IrEdges.IrEdgeKind;
 import compiler.ir.pipeline.IrColdReads;
 import compiler.ir.pipeline.IrFunctionIndex;
+import std.process.Environment;
 
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrObject;
@@ -23,7 +25,7 @@ import compiler.ir.Ir;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.reuse.IrWalkMemo.IrWalkGrowth;
 import compiler.semantic.SemanticSignature;
-import sys.thread.Mutex;
+import std.thread.Mutex;
 
 /**
  * Which functions of an IR program are reachable, and the natives they call.
@@ -1118,12 +1120,12 @@ class IrConstructed {
  */
 class IrReachabilityReport {
 	public static function enabled():Bool {
-		var path = Sys.getEnv("HAXEON_REACHABILITY_REPORT");
+		var path = Environment.variable("HAXEON_REACHABILITY_REPORT");
 		return path != null && path != "";
 	}
 
 	public static function report(point:String, program:IrProgram):Void {
-		var path = Sys.getEnv("HAXEON_REACHABILITY_REPORT");
+		var path = Environment.variable("HAXEON_REACHABILITY_REPORT");
 		if (path == null || path == "")
 			return;
 		var entries = [program.entryPoint];
@@ -1133,7 +1135,7 @@ class IrReachabilityReport {
 		var lines = IrTypeAwareWalk.compare(program, {functions: entries, types: []});
 		var text = point + ", entry " + program.entryPoint + " (" + entries.length + " roots)\n  " + lines.join("\n  ")
 			+ "\n";
-		sys.io.File.saveContent(path, (sys.FileSystem.exists(path) ? sys.io.File.getContent(path) : "") + text);
+		DiskFiles.writeText(path, (DiskFiles.exists(path) ? DiskFiles.readText(path) : "") + text);
 	}
 }
 

@@ -3,14 +3,16 @@ package compiler.driver;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.core.DiskFiles;
+import compiler.core.ErrorStream;
 import compiler.core.Paths;
 import compiler.modules.ModulePath;
-import sys.io.File;
+import std.process.Environment;
 
 /** Command-line compiler entry point for producing a complete HashLink module. */
 class SimpleMain {
 	static function main():Void
-		compileRequest(Sys.args());
+		compileRequest(Environment.arguments());
 
 	static function compileRequest(arguments:Array<String>):Void {
 		// `--plain` builds as `haxeon build` does: not for live patching, so what nothing reaches is not in the module.
@@ -26,14 +28,14 @@ class SimpleMain {
 		var directory = Paths.directory(sourcePath);
 		var module = ModulePath.fromFile(Paths.withoutDirectory(sourcePath));
 		var compiler = newCompiler(plain, directory, options);
-		compiler.update(sourcePath, File.getContent(sourcePath), module);
+		compiler.update(sourcePath, DiskFiles.readText(sourcePath), module);
 		var result = compiler.compile(module);
 		// Warnings go to stderr, as `haxeon build` reports them (CompilerDriver).
 		compiler.reportWarnings(result.moduleNames, warnings -> for (warning in warnings)
-			Sys.stderr().writeString(warning.format() + "\n"));
-		File.saveBytes(outputPath,
+			ErrorStream.write(warning.format() + "\n"));
+		DiskFiles.writeBytes(outputPath,
 			BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(result.artifact)).toBytes());
-		Sys.println('compiled $sourcePath -> $outputPath');
+		println('compiled $sourcePath -> $outputPath');
 	}
 
 	static function newCompiler(plain:Bool, directory:String, options:CompileOptions):Compiler {

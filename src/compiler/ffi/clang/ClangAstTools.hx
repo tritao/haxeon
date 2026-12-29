@@ -1,9 +1,8 @@
 package compiler.ffi.clang;
 
+import compiler.core.DiskFiles;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
-import sys.FileSystem;
-import sys.io.File;
 
 /** Small AST and source-location helpers shared by language importers. */
 class ClangAstTools {
@@ -108,7 +107,7 @@ class ClangAstTools {
 	/** Returns whether Clang attached the requested source annotation to a declaration. */
 	public static function hasAnnotation(node:Dynamic, expected:String, ?fallbackFile:String):Bool {
 		var file:Null<String> = stringField(node, "_hxiFile") ?? locationPath(node) ?? fallbackFile;
-		if (file == null || !FileSystem.exists(file))
+		if (file == null || !DiskFiles.exists(file))
 			return false;
 		for (child in children(node)) {
 			if (stringField(child, "kind") != "AnnotateAttr")
@@ -170,7 +169,7 @@ class ClangAstTools {
 		if (path == null || path.isEmpty() || (path.startsWith("<") && path.endsWith(">")))
 			return null;
 		try {
-			return FileSystem.fullPath(path);
+			return DiskFiles.fullPath(path);
 		} catch (_:Exception) {
 			return null;
 		}
@@ -199,7 +198,7 @@ class ClangAstTools {
 		var cached = sourceFiles.get(path);
 		if (cached != null)
 			return cached;
-		var source = new SourceFile(path, FileSystem.exists(path) ? File.getContent(path) : "");
+		var source = new SourceFile(path, DiskFiles.exists(path) ? DiskFiles.readText(path) : "");
 		sourceFiles.set(path, source);
 		return source;
 	}

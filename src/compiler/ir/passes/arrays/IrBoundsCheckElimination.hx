@@ -1,5 +1,6 @@
 package compiler.ir.passes.arrays;
 
+import compiler.core.ErrorStream;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -16,6 +17,7 @@ import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrPipelineContext;
 import compiler.ir.reuse.IrFactReader;
+import std.process.Environment;
 
 /**
  * Sound intra-procedural bounds-check elimination (BCE) for `ArrayGet` and `ArraySet`.
@@ -50,7 +52,7 @@ class IrBoundsCheckElimination extends IrFunctionPass {
 		return aux & UNCHECKED_AUX != 0;
 
 	@:processWide("per-thread IrBodyBoundsCheckElimination scratch for parallel IR stages")
-	static final threadWorker = new sys.thread.Tls<IrBodyBoundsCheckElimination>();
+	static final threadWorker = new std.thread.ThreadLocal<IrBodyBoundsCheckElimination>();
 
 	static function worker():IrBodyBoundsCheckElimination {
 		var current = threadWorker.value;
@@ -63,7 +65,7 @@ class IrBoundsCheckElimination extends IrFunctionPass {
 
 	/** Pipeline stage factory (`IrPipeline.target`). */
 	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass {
-		var stats = Sys.getEnv("HAXEON_IR_BCE_STATS");
+		var stats = Environment.variable("HAXEON_IR_BCE_STATS");
 		var statsEnabled = stats != null && !stats.isEmpty() && stats != "0";
 		// On Wasm, all array types emit inline bounds checks. On HashLink bytecode, only raw scalar
 		// arrays (`Array<I32>` / `Array<F64>`) lower with inline checks, so filtering to raw arrays
@@ -179,8 +181,7 @@ class IrBoundsCheckElimination extends IrFunctionPass {
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
 		if (statsEnabled) {
 			var total = eliminatedLoop + eliminatedGuard + eliminatedConst + eliminatedRedundant;
-			Sys.stderr()
-				.writeString('IR_BCE total=$total loop=$eliminatedLoop guard=$eliminatedGuard const=$eliminatedConst redundant=$eliminatedRedundant functions=$eliminatedFunctions\n');
+			ErrorStream.write('IR_BCE total=$total loop=$eliminatedLoop guard=$eliminatedGuard const=$eliminatedConst redundant=$eliminatedRedundant functions=$eliminatedFunctions\n');
 		}
 		return functions;
 	}

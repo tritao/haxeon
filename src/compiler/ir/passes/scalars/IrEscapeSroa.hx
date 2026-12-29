@@ -1,6 +1,6 @@
 package compiler.ir.passes.scalars;
 
-import std.text.StringBuilder;
+import compiler.core.ErrorStream;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
@@ -25,6 +25,8 @@ import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrPipelineContext;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
+import std.process.Environment;
+import std.text.StringBuilder;
 
 /**
  * Intra-procedural escape analysis and scalar replacement of aggregates (SRoA) for heap allocations (`NewObject`,
@@ -85,7 +87,7 @@ class IrEscapeSroa extends IrFunctionPass {
 	static inline final OBJECT_LAYOUT = 0;
 
 	@:processWide("per-thread IrBodyEscapeSroa scratch for parallel IR stages")
-	static final threadWorker = new sys.thread.Tls<IrBodyEscapeSroa>();
+	static final threadWorker = new std.thread.ThreadLocal<IrBodyEscapeSroa>();
 
 	static function worker():IrBodyEscapeSroa {
 		var current = threadWorker.value;
@@ -101,7 +103,7 @@ class IrEscapeSroa extends IrFunctionPass {
 		var objects = context.scalarObjects;
 		if (objects == null)
 			objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
-		var stats = Sys.getEnv("HAXEON_IR_ESCAPE_SROA_STATS");
+		var stats = Environment.variable("HAXEON_IR_ESCAPE_SROA_STATS");
 		var statsEnabled = stats != null && !stats.isEmpty() && stats != "0";
 		var preserveBindings = context.developmentMetadata || context.livePatching;
 		return new IrEscapeSroa(objects, context.passScratch, context.stageMemos, context.stageMemos == null,
@@ -235,8 +237,7 @@ class IrEscapeSroa extends IrFunctionPass {
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
 		if (statsEnabled) {
 			var total = eliminatedObjects + eliminatedEnums + eliminatedArrays;
-			Sys.stderr()
-				.writeString('IR_ESCAPE_SROA objects=$eliminatedObjects enums=$eliminatedEnums arrays=$eliminatedArrays total=$total functions=$eliminatedFunctions\n');
+			ErrorStream.write('IR_ESCAPE_SROA objects=$eliminatedObjects enums=$eliminatedEnums arrays=$eliminatedArrays total=$total functions=$eliminatedFunctions\n');
 		}
 		return functions;
 	}

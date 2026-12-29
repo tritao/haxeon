@@ -1,12 +1,14 @@
 package compiler.ffi;
 
 import compiler.core.InternalError;
-import haxe.Timer;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
-import sys.io.Process;
-import sys.thread.Lock;
-import sys.thread.Thread;
+import std.io.Reader;
+import std.process.Child;
+import std.process.Command;
+import std.thread.Semaphore;
+import std.thread.Thread;
+import std.time.Clock;
 
 private typedef CapturedBytes = {
 	final bytes:Bytes;
@@ -30,28 +32,32 @@ class ProcessOutputCapture {
 			throw new InternalError("Process stderr limit cannot be negative");
 		if (timeoutSeconds != null && timeoutSeconds <= 0)
 			throw new InternalError("Process timeout must be positive");
-		var process = new Process(command, arguments),
-			stdoutDone = new Lock(),
-			stderrDone = new Lock(),
+		var process = switch new Command(command).args(arguments).stdin(Pipe).stdout(Pipe).stderr(Pipe).spawn() {
+			case Ok(child): child;
+			case Err(error): throw Exception('Process creation failure : $command: ${error.describe()}');
+		};
+		var output = process.stdout, errors = process.stderr;
+		if (output == null || errors == null)
+			throw Exception("Process creation failure : the streams were not piped");
+		var stdoutDone = new Semaphore(),
+			stderrDone = new Semaphore(),
 			stdoutBytes:Null<Bytes> = null,
 			stderrResult:Null<CapturedBytes> = null,
 			stdoutError:Null<Exception> = null,
 			stderrError:Null<Exception> = null;
 
-		Thread.create(() -> {
-			std.thread.Thread.nameCurrent("haxeon.capture.stdout");
+		Thread.spawn("haxeon.capture.stdout", () -> {
 			try
-				stdoutBytes = process.stdout.readAll()
+				stdoutBytes = read(output, null).bytes
 			catch (error:Exception) {
 				stdoutError = error;
 				kill(process);
 			}
 			stdoutDone.release();
 		});
-		Thread.create(() -> {
-			std.thread.Thread.nameCurrent("haxeon.capture.stderr");
+		Thread.spawn("haxeon.capture.stderr", () -> {
 			try
-				stderrResult = read(process.stderr, stderrLimit)
+				stderrResult = read(errors, stderrLimit)
 			catch (error:Exception) {
 				stderrError = error;
 				kill(process);
@@ -59,25 +65,25 @@ class ProcessOutputCapture {
 			stderrDone.release();
 		});
 
-		var deadline = timeoutSeconds == null ? null : Timer.stamp() + timeoutSeconds,
+		var deadline = timeoutSeconds == null ? null : Clock.unixTime() + timeoutSeconds,
 			stdoutFinished = waitFor(stdoutDone, deadline),
 			stderrFinished = waitFor(stderrDone, deadline),
 			timedOut = !stdoutFinished || !stderrFinished;
 		if (timedOut) {
 			kill(process);
 			if (!stdoutFinished)
-				stdoutDone.wait();
+				stdoutDone.acquire();
 			if (!stderrFinished)
-				stderrDone.wait();
+				stderrDone.acquire();
 		}
 
-		var exitCode:Null<Int>;
-		try
-			exitCode = process.exitCode()
-		catch (error:Exception) {
-			process.close();
-			throw error;
-		}
+		var exitCode:Null<Int> = switch process.wait() {
+			case Ok(Exited(code)): code;
+			case Ok(Signaled(signal)): 128 + signal;
+			case Err(error):
+				process.close();
+				throw Exception("Process wait failure : " + error.describe());
+		};
 		process.close();
 
 		if (timedOut)
@@ -98,17 +104,18 @@ class ProcessOutputCapture {
 		};
 	}
 
-	static function read(input:haxe.io.Input, limit:Null<Int>):CapturedBytes {
+	static function read(input:Reader, limit:Null<Int>):CapturedBytes {
 		var chunk = Bytes.alloc(16 * 1024),
 			captured = new BytesBuffer(),
 			capturedLength = 0,
 			truncated = false;
 		while (true) {
-			var length = try input.readBytes(chunk, 0, chunk.length) catch (_:haxe.io.Eof) -1;
-			if (length < 0)
-				break;
+			var length = switch input.read(chunk) {
+				case Ok(count): count;
+				case Err(error): throw Exception(error.describe());
+			}
 			if (length == 0)
-				throw new InternalError("a read of the process output returned no bytes, as a read that would block does");
+				break;
 			if (limit == null) {
 				captured.addBytes(chunk, 0, length);
 				continue;
@@ -126,16 +133,16 @@ class ProcessOutputCapture {
 		return {bytes: captured.getBytes(), truncated: truncated};
 	}
 
-	static function waitFor(lock:Lock, deadline:Null<Float>):Bool {
+	static function waitFor(done:Semaphore, deadline:Null<Float>):Bool {
 		if (deadline == null) {
-			lock.wait();
+			done.acquire();
 			return true;
 		}
-		var remaining = deadline - Timer.stamp();
-		return remaining > 0 && lock.wait(remaining);
+		var remaining = deadline - Clock.unixTime();
+		return remaining > 0 && done.tryAcquire(remaining);
 	}
 
-	static function kill(process:Process):Void {
+	static function kill(process:Child):Void {
 		try
 			process.kill()
 		catch (_:Exception) {}

@@ -1,10 +1,11 @@
 package compiler.backend.hl;
 
+import compiler.core.ByteReader.EndOfBytes;
 import compiler.backend.hl.HlWriter;
 import compiler.core.InternalError;
 import std.bytes.Bytes;
-import haxe.io.BytesInput;
-import haxe.io.BytesOutput;
+import compiler.core.ByteReader;
+import compiler.core.ByteWriter;
 
 /** A key of a module of sections: the home section's module path and the member (docs/design/MODULE_SECTIONS.md, section 1). */
 typedef HlSectionKey = {
@@ -39,8 +40,7 @@ class HlSectionPatch {
 			throw new InternalError("Module ID must contain 16 bytes");
 		if (baseRevision < 0 || revision <= baseRevision)
 			throw new InternalError("Invalid patch revision range");
-		var out = new BytesOutput();
-		out.bigEndian = false;
+		var out = new ByteWriter();
 		out.writeString(MAGIC);
 		out.writeByte(VERSION);
 		out.write(moduleId);
@@ -81,8 +81,7 @@ class HlSectionPatch {
 		revision:Int,
 		content:HlSectionPatchContent
 	} {
-		var input = new BytesInput(bytes);
-		input.bigEndian = false;
+		var input = new ByteReader(bytes);
 		try {
 			if (input.readString(3) != MAGIC || input.readByte() != VERSION)
 				throw new InternalError("Not an HLP 14 patch");
@@ -126,34 +125,34 @@ class HlSectionPatch {
 					migrations: migrations
 				}
 			};
-		} catch (_:haxe.io.Eof)
+		} catch (_:EndOfBytes)
 			throw new InternalError("Truncated HLP 14 patch");
 	}
 
-	static function readCount(input:BytesInput):Int
+	static function readCount(input:ByteReader):Int
 		return compiler.backend.hl.HlBytecodeInput.unsigned(input, "HLP");
 
-	static function readText(input:BytesInput):String
+	static function readText(input:ByteReader):String
 		return input.readString(readCount(input));
 
-	static function readKey(input:BytesInput):HlSectionKey {
+	static function readKey(input:ByteReader):HlSectionKey {
 		var module = readText(input);
 		return {module: module, member: readText(input)};
 	}
 
-	static function count(out:BytesOutput, value:Int):Void {
+	static function count(out:ByteWriter, value:Int):Void {
 		if (value < 0)
 			throw new InternalError('Negative patch count $value');
 		out.write(HlWriter.encodeIndex(value));
 	}
 
-	static function text(out:BytesOutput, value:String):Void {
+	static function text(out:ByteWriter, value:String):Void {
 		var bytes = Bytes.ofString(value);
 		count(out, bytes.length);
 		out.write(bytes);
 	}
 
-	static function key(out:BytesOutput, value:HlSectionKey):Void {
+	static function key(out:ByteWriter, value:HlSectionKey):Void {
 		text(out, value.module);
 		text(out, value.member);
 	}

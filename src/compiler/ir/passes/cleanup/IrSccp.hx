@@ -33,7 +33,7 @@ class IrSccp {
 	static inline final INT32_MIN = -2147483648;
 
 	@:processWide("per-thread scratch for parallel IrSccp")
-	static final threadWorker = new sys.thread.Tls<IrSccp>();
+	static final threadWorker = new std.thread.ThreadLocal<IrSccp>();
 
 	public static function worker():IrSccp {
 		var current = threadWorker.value;

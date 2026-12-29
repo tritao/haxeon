@@ -1,12 +1,13 @@
 package compiler.backend.hl.persistence;
 
+import compiler.core.ByteReader.EndOfBytes;
 import compiler.core.InternalError;
 import compiler.backend.hl.incremental.HlFunctionCache;
 import compiler.backend.hl.incremental.HlFunctionCache.HlFunctionCacheState;
 import compiler.ir.codec.IrTypeCodec;
 import std.bytes.Bytes;
-import haxe.io.BytesInput;
-import haxe.io.BytesOutput;
+import compiler.core.ByteReader;
+import compiler.core.ByteWriter;
 
 /** Strict deterministic persistence for an {@link HlFunctionCache} baseline. */
 class HlFunctionCacheStateCodec {
@@ -16,8 +17,7 @@ class HlFunctionCacheStateCodec {
 	static inline final VERSION = 4;
 
 	public static function encode(state:HlFunctionCacheState):Bytes {
-		var out = new BytesOutput();
-		out.bigEndian = false;
+		var out = new ByteWriter();
 		out.writeString("HFC");
 		out.writeByte(VERSION);
 		writeCount(out, state.slots.length);
@@ -37,8 +37,7 @@ class HlFunctionCacheStateCodec {
 	}
 
 	public static function decode(bytes:Bytes):HlFunctionCacheState {
-		var input = new BytesInput(bytes);
-		input.bigEndian = false;
+		var input = new ByteReader(bytes);
 		try {
 			if (input.readString(3) != "HFC" || input.readByte() != VERSION)
 				throw new InternalError("Invalid function cache state");
@@ -65,34 +64,34 @@ class HlFunctionCacheStateCodec {
 				signatures: signatures,
 				functions: functions
 			};
-		} catch (_:haxe.io.Eof)
+		} catch (_:EndOfBytes)
 			throw new InternalError("Truncated function cache state");
 	}
 
 	public static function restore(bytes:Bytes):HlFunctionCache
 		return HlFunctionCache.fromState(decode(bytes));
 
-	static function writeCount(out:BytesOutput, count:Int):Void {
+	static function writeCount(out:ByteWriter, count:Int):Void {
 		if (count < 0 || count > MAX_ITEMS)
 			throw new InternalError("Too many function cache entries");
 		out.writeInt32(count);
 	}
 
-	static function readCount(input:BytesInput):Int {
+	static function readCount(input:ByteReader):Int {
 		var count = input.readInt32();
 		if (count < 0 || count > MAX_ITEMS)
 			throw new InternalError("Invalid function cache count");
 		return count;
 	}
 
-	static function writeBytes(out:BytesOutput, bytes:Bytes):Void {
+	static function writeBytes(out:ByteWriter, bytes:Bytes):Void {
 		if (bytes.length > 0x10000000)
 			throw new InternalError("Cached function is too large");
 		out.writeInt32(bytes.length);
 		out.write(bytes);
 	}
 
-	static function readBytes(input:BytesInput, total:Int):Bytes {
+	static function readBytes(input:ByteReader, total:Int):Bytes {
 		var length = input.readInt32();
 		if (length < 0 || length > 0x10000000 || length > total - input.position)
 			throw new InternalError("Invalid cached function length");

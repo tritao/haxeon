@@ -1,5 +1,6 @@
 package compiler.driver;
 
+import compiler.core.DiskFiles;
 import compiler.core.Paths;
 import compiler.CompileOptions;
 import compiler.Compiler;
@@ -16,7 +17,6 @@ import compiler.modules.ModulePath;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import compiler.modules.SharedHelperModule;
-import sys.io.File;
 
 /** An FFI interface of a request, with the projection it is given. */
 private typedef SharedInterface = {
@@ -406,7 +406,7 @@ private class SharedTexts {
 	public function read(path:String):String {
 		var known = texts.get(path);
 		if (known == null)
-			texts.set(path, known = File.getContent(path));
+			texts.set(path, known = DiskFiles.readText(path));
 		return known;
 	}
 

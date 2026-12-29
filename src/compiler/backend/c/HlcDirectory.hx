@@ -1,9 +1,8 @@
 package compiler.backend.c;
 
+import compiler.core.DiskFiles;
 import std.bytes.Bytes;
-import sys.FileSystem;
-import sys.io.File;
-import sys.thread.Mutex;
+import std.thread.Mutex;
 
 /**
  * The directory a C build's files go to. A file whose text did not change is not written, so a C build compiles only what an edit
@@ -21,22 +20,22 @@ class HlcDirectory {
 
 	public function new(path:String) {
 		this.path = path;
-		FileSystem.createDirectory(path);
+		DiskFiles.createDirectory(path);
 	}
 
 	/** Makes the file `name` hold the first `length` bytes of `bytes`; whether it did not already. */
 	public function write(name:String, bytes:Bytes, length:Int):Bool {
 		var file = path + "/" + name;
-		if (FileSystem.exists(file) && FileSystem.stat(file).size == length && holds(file, bytes, length))
+		if (DiskFiles.exists(file) && DiskFiles.size(file) == length && holds(file, bytes, length))
 			return false;
-		var output = File.write(file, true);
+		var output = DiskFiles.open(file, Write);
 		try {
-			output.writeFullBytes(bytes, 0, length);
+			DiskFiles.written(output.write(bytes, 0, length));
 		} catch (error:Exception) {
-			output.close();
+			_ = output.close();
 			throw error;
 		}
-		output.close();
+		DiskFiles.written(output.close());
 		return true;
 	}
 
@@ -46,13 +45,13 @@ class HlcDirectory {
 		var spare = blocks.pop();
 		lock.release();
 		var block = spare ?? Bytes.alloc(COMPARED_BYTES),
-			input = File.read(file, true),
+			input = DiskFiles.open(file, Read),
 			at = 0,
 			same = true;
 		try {
 			while (same && at < length) {
 				var count = length - at < block.length ? length - at : block.length;
-				input.readFullBytes(block, 0, count);
+				DiskFiles.readExactly(input, block, 0, count);
 				same = CText.prefix(block, count).compare(part(bytes, at, count)) == 0;
 				at += count;
 			}
@@ -60,7 +59,7 @@ class HlcDirectory {
 			// Someone else changed the file while it was read: it is written again.
 			same = false;
 		}
-		input.close();
+		_ = input.close();
 		lock.acquire();
 		blocks.push(block);
 		lock.release();
@@ -75,8 +74,8 @@ class HlcDirectory {
 		var kept:Map<String, Bool> = [];
 		for (file in files)
 			kept.set(file.path, true);
-		for (name in FileSystem.readDirectory(path))
+		for (name in DiskFiles.readDirectory(path))
 			if ((name.endsWith(".c") || name.endsWith(".h")) && !kept.exists(name))
-				FileSystem.deleteFile(path + "/" + name);
+				DiskFiles.deleteFile(path + "/" + name);
 	}
 }

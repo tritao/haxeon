@@ -5,7 +5,7 @@ import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.ir.SourceProvenance.SourceLocation;
 import compiler.ir.SourceProvenance.SourceOrigin;
-import sys.thread.Mutex;
+import std.thread.Mutex;
 
 /**
  * Where an IR row comes from (`SourceProvenance`), interned for the process like `IrSymbol` and `IrTypeIds`: equal positions get

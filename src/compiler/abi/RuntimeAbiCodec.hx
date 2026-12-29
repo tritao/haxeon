@@ -1,9 +1,10 @@
 package compiler.abi;
 
+import compiler.core.ByteReader.EndOfBytes;
 import compiler.abi.RuntimeAbi.RuntimeAbiDescriptor;
 import compiler.core.InternalError;
-import haxe.io.BytesInput;
-import haxe.io.BytesOutput;
+import compiler.core.ByteReader;
+import compiler.core.ByteWriter;
 import std.bytes.Bytes;
 
 /** Strict deterministic persistence for the compiler's published runtime ABI. */
@@ -14,8 +15,7 @@ class RuntimeAbiCodec {
 	static inline final MAX_STRING_BYTES = 0x1000000;
 
 	public static function encode(descriptor:RuntimeAbiDescriptor):Bytes {
-		var output = new BytesOutput();
-		output.bigEndian = false;
+		var output = new ByteWriter();
 		output.writeString(MAGIC);
 		output.writeByte(VERSION);
 		writeMap(output, descriptor.functions);
@@ -31,8 +31,7 @@ class RuntimeAbiCodec {
 	}
 
 	public static function decode(bytes:Bytes):RuntimeAbiDescriptor {
-		var input = new BytesInput(bytes);
-		input.bigEndian = false;
+		var input = new ByteReader(bytes);
 		try {
 			if (input.readString(3) != MAGIC)
 				throw new InternalError("Invalid runtime ABI state");
@@ -58,12 +57,12 @@ class RuntimeAbiCodec {
 				uninitialized: uninitialized,
 				positional: positional
 			};
-		} catch (_:haxe.io.Eof) {
+		} catch (_:EndOfBytes) {
 			throw new InternalError("Truncated runtime ABI state");
 		}
 	}
 
-	static function writeMap(output:BytesOutput, values:Map<String, String>):Void {
+	static function writeMap(output:ByteWriter, values:Map<String, String>):Void {
 		var names = [for (name in values.keys()) name];
 		names.sort(Reflect.compare);
 		output.writeInt32(names.length);
@@ -76,7 +75,7 @@ class RuntimeAbiCodec {
 		}
 	}
 
-	static function readMap(input:BytesInput, totalLength:Int):Map<String, String> {
+	static function readMap(input:ByteReader, totalLength:Int):Map<String, String> {
 		var count = input.readInt32(), result:Map<String, String> = [];
 		if (count < 0 || count > MAX_ENTRIES)
 			throw new InternalError("Invalid runtime ABI entry count");
@@ -90,13 +89,13 @@ class RuntimeAbiCodec {
 		return result;
 	}
 
-	static function writeString(output:BytesOutput, value:String):Void {
+	static function writeString(output:ByteWriter, value:String):Void {
 		var bytes = Bytes.ofString(value);
 		output.writeInt32(bytes.length);
 		output.write(bytes);
 	}
 
-	static function readString(input:BytesInput, totalLength:Int):String {
+	static function readString(input:ByteReader, totalLength:Int):String {
 		var length = input.readInt32();
 		if (length < 0 || length > MAX_STRING_BYTES || length > totalLength - input.position)
 			throw new InternalError("Invalid runtime ABI string");

@@ -1,12 +1,16 @@
 package compiler.core;
 
-import sys.thread.Lock;
-import sys.thread.Mutex;
+import compiler.core.ErrorStream;
+import std.process.Command;
+import std.process.Environment;
+import std.process.OperatingSystem;
+import std.thread.Mutex;
+import std.thread.Semaphore;
 
 private class PoolWorker {
-	public final wake = new Lock();
+	public final wake = new Semaphore();
 	public var job:Null<() -> Void> = null;
-	public var done:Null<Lock> = null;
+	public var done:Null<Semaphore> = null;
 	public var stopped = false;
 	final thread:std.thread.Thread<Void>;
 
@@ -31,7 +35,7 @@ private class PoolWorker {
 
 	function loop():Void {
 		while (true) {
-			wake.wait();
+			wake.acquire();
 			if (stopped)
 				return;
 			runOnce();
@@ -48,7 +52,7 @@ private class PoolWorker {
 		} catch (error:Exception) {
 			// `forEach`/`forEachWith` catch inside `run`, so reaching here means a caller passed an unguarded job.
 			// Still release `signal` so `dispatch` never deadlocks.
-			Sys.stderr().writeString("compiler.worker uncaught error: " + Std.string(error) + "\n");
+			ErrorStream.write("compiler.worker uncaught error: " + Std.string(error) + "\n");
 		}
 		fn = null;
 		if (signal != null)
@@ -102,7 +106,7 @@ class Parallel {
 
 	/** Worker count for a phase: parses `envVar` if set to a positive integer (clamped to `1..256`), otherwise `defaultThreads()`. */
 	public static function configuredThreads(envVar:String):Int {
-		var parsed = parsePositiveInt(Sys.getEnv(envVar));
+		var parsed = parsePositiveInt(Environment.variable(envVar));
 		if (parsed != null)
 			return parsed > MAX_CONFIGURED_THREADS ? MAX_CONFIGURED_THREADS : parsed;
 		return defaultThreads();
@@ -126,38 +130,27 @@ class Parallel {
 	 * or `nproc` elsewhere.
 	 */
 	public static function logicalProcessors():Null<Int> {
-		var envCount = parsePositiveInt(Sys.getEnv("NUMBER_OF_PROCESSORS"));
+		var envCount = parsePositiveInt(Environment.variable("NUMBER_OF_PROCESSORS"));
 		if (envCount != null)
 			return envCount;
-		if (Sys.systemName() == "Windows")
+		if (Environment.operatingSystem() == OperatingSystem.Windows)
 			return null;
 		var allowed = allowedProcessors();
 		if (allowed != null)
 			return allowed;
-		var process:Null<sys.io.Process> = null;
-		try {
-			process = new sys.io.Process(Sys.systemName() == "Mac" ? "sysctl" : "nproc",
-				Sys.systemName() == "Mac" ? ["-n", "hw.logicalcpu"] : []);
-			var output = process.stdout.readAll().toString(),
-				status = process.exitCode();
-			process.close();
-			process = null;
-			if (status == 0)
-				return parsePositiveInt(output);
-		} catch (_:Exception) {
-			if (process != null)
-				try
-					process.close()
-				catch (_:Exception) {}
+		var system = Environment.operatingSystem(),
+			mac = system == OperatingSystem.MacOs || system == OperatingSystem.Ios,
+			command = new Command(mac ? "sysctl" : "nproc").args(mac ? ["-n", "hw.logicalcpu"] : []);
+		return switch command.output() {
+			case Ok(finished) if (finished.succeeded()): parsePositiveInt(finished.stdoutText());
+			case _: null;
 		}
-		return null;
 	}
 
 	/** The number of processors Linux lets this process run on, as `nproc` counts them, or `null` on another system. */
 	static function allowedProcessors():Null<Int> {
 		try {
-			var input = sys.io.File.read("/proc/self/status"), status = input.readAll().toString();
-			input.close();
+			var status = DiskFiles.readStream("/proc/self/status");
 			var list = ~/^Cpus_allowed_list:[ \t]*([0-9,-]+)$/m;
 			return list.match(status) ? countProcessorList(list.matched(1)) : null;
 		} catch (_:Exception) {
@@ -214,7 +207,7 @@ class Parallel {
 			throw error;
 		}
 		poolLock.release();
-		var finished = new Lock();
+		var finished = new Semaphore();
 		for (i in 0...workerCount) {
 			var worker = pool[i];
 			worker.job = run;
@@ -227,7 +220,7 @@ class Parallel {
 		catch (error:Exception)
 			thrown = error;
 		for (_ in 0...workerCount)
-			finished.wait();
+			finished.acquire();
 		poolLock.acquire();
 		poolBusy = false;
 		poolLock.release();

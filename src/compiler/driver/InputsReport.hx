@@ -1,5 +1,6 @@
 package compiler.driver;
 
+import compiler.core.DiskFiles;
 import compiler.core.EmbeddedText.EmbeddedInput;
 import compiler.core.InternalError;
 import compiler.core.Paths;
@@ -8,7 +9,6 @@ import compiler.modules.ModuleState;
 import haxe.Json;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
-import sys.FileSystem;
 
 /** A module's rows of the report, in UTF-8, and what they were made from. */
 private class ModuleRows {
@@ -67,15 +67,15 @@ class InputsReport {
 	/** The module's rows, each as `Json.stringify` writes it, joined as it joins the elements of an array. */
 	static function rows(name:String, state:ModuleState, request:CompilerRequest, places:SourcePlaces):String {
 		// Explicit manifests use root-relative diagnostic paths; reports must name the physical input files.
-		var file = places.file(state.source.path), path = file == null ? state.source.path : FileSystem.fullPath(file);
+		var file = places.file(state.source.path), path = file == null ? state.source.path : DiskFiles.fullPath(file);
 		if (file == null && !Paths.isAbsolute(path)) {
 			var standard = Paths.join([request.stdlib, path]);
-			if (FileSystem.exists(standard))
-				path = FileSystem.fullPath(standard);
+			if (DiskFiles.exists(standard))
+				path = DiskFiles.fullPath(standard);
 			else {
 				var compat = Paths.join([request.stdlib, "compat", path]);
-				if (FileSystem.exists(compat))
-					path = FileSystem.fullPath(compat);
+				if (DiskFiles.exists(compat))
+					path = DiskFiles.fullPath(compat);
 			}
 		}
 		// The identity table's text is generated from every other module during the compile; its file is the input.

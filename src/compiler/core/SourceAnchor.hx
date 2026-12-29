@@ -2,7 +2,7 @@ package compiler.core;
 
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
-import sys.thread.Mutex;
+import std.thread.Mutex;
 
 /**
  * A place source positions are counted from: a member declaration of a file (a method, a field, an enum constructor), named by

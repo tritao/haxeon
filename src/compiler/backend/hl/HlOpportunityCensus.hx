@@ -1,5 +1,6 @@
 package compiler.backend.hl;
 
+import compiler.core.ErrorStream;
 import compiler.ir.inspect.IrOpportunityCensus;
 
 /** The HashLink part of the `IrOpportunityCensus`: what lowering emitted. */
@@ -32,8 +33,7 @@ class HlOpportunityCensus {
 			for (op in fn.opcodes)
 				IrOpportunityCensus.addOpcode(histogram, IrOpportunityCensus.constructorName(Std.string(op)));
 			var name = names.get(index);
-			Sys.stderr()
-				.writeString("EMITTED_CENSUS {\"target\":\"hl\",\"name\":"
+			ErrorStream.write("EMITTED_CENSUS {\"target\":\"hl\",\"name\":"
 				+ haxe.Json.stringify(name == null ? "#" + index : name)
 				+ ",\"index\":"
 				+ index
@@ -56,8 +56,7 @@ class HlOpportunityCensus {
 			for (index in 0...parts.length)
 				haxe.Json.stringify(parts[index].name) + ":" + (parts[index].bytes + (index == 0 ? 4 : 0))
 		];
-		Sys.stderr()
-			.writeString('SIZE_CENSUS {"target":"hl",' + fields.join(",")
+		ErrorStream.write('SIZE_CENSUS {"target":"hl",' + fields.join(",")
 			+ ',"sections":[],"topTypes":[],"topStrings":[],"topStringUses":[],"topFunctionDebug":[]}\n');
 	}
 }

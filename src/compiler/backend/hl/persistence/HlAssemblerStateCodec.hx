@@ -1,13 +1,14 @@
 package compiler.backend.hl.persistence;
 
+import compiler.core.ByteReader.EndOfBytes;
 import compiler.core.InternalError;
 import compiler.backend.hl.incremental.HlModuleAssembler;
 import compiler.backend.hl.incremental.HlModuleAssembler.HlAssemblerState;
 import compiler.ir.Ir.IrNative;
 import compiler.ir.codec.IrTypeCodec;
 import std.bytes.Bytes;
-import haxe.io.BytesInput;
-import haxe.io.BytesOutput;
+import compiler.core.ByteReader;
+import compiler.core.ByteWriter;
 
 /** Versioned physical backend baseline used to resume patch construction. */
 class HlAssemblerStateCodec {
@@ -15,8 +16,7 @@ class HlAssemblerStateCodec {
 	static inline final VERSION = 6;
 
 	public static function encode(assembler:HlModuleAssembler):Bytes {
-		var state = assembler.exportState(), output = new BytesOutput();
-		output.bigEndian = false;
+		var state = assembler.exportState(), output = new ByteWriter();
 		output.writeString("HAS");
 		output.writeByte(VERSION);
 		output.writeByte(state.initialized ? 1 : 0);
@@ -49,8 +49,7 @@ class HlAssemblerStateCodec {
 	}
 
 	public static function decode(bytes:Bytes):HlModuleAssembler {
-		var input = new BytesInput(bytes);
-		input.bigEndian = false;
+		var input = new ByteReader(bytes);
 		try {
 			if (input.readString(3) != "HAS")
 				throw new InternalError("Invalid HashLink assembler state");
@@ -81,11 +80,11 @@ class HlAssemblerStateCodec {
 			if (input.position != bytes.length)
 				throw new InternalError("Trailing HashLink assembler state data");
 			return HlModuleAssembler.fromState(state);
-		} catch (_:haxe.io.Eof)
+		} catch (_:EndOfBytes)
 			throw new InternalError("Truncated HashLink assembler state");
 	}
 
-	static function writeNatives(out:BytesOutput, natives:Array<IrNative>):Void {
+	static function writeNatives(out:ByteWriter, natives:Array<IrNative>):Void {
 		out.writeInt32(natives.length);
 		for (native in natives) {
 			IrTypeCodec.writeString(out, native.name);
@@ -103,7 +102,7 @@ class HlAssemblerStateCodec {
 		}
 	}
 
-	static function readDispatchNatives(input:BytesInput, limit:Int):Null<Array<String>> {
+	static function readDispatchNatives(input:ByteReader, limit:Int):Null<Array<String>> {
 		var present = input.readByte();
 		if (present == 0)
 			return null;
@@ -112,14 +111,14 @@ class HlAssemblerStateCodec {
 		return [for (_ in 0...readCount(input)) IrTypeCodec.readString(input, limit)];
 	}
 
-	static function readCount(input:BytesInput):Int {
+	static function readCount(input:ByteReader):Int {
 		var count = input.readInt32();
 		if (count < 0 || count > 0x100000)
 			throw new InternalError("Invalid native import count");
 		return count;
 	}
 
-	static function readNatives(input:BytesInput, limit:Int):Array<IrNative> {
+	static function readNatives(input:ByteReader, limit:Int):Array<IrNative> {
 		var result:Array<IrNative> = [], names:Map<String, Bool> = [];
 		for (_ in 0...readCount(input)) {
 			var name = IrTypeCodec.readString(input, limit),
@@ -143,14 +142,14 @@ class HlAssemblerStateCodec {
 		return result;
 	}
 
-	static function writeSection(output:BytesOutput, bytes:Bytes):Void {
+	static function writeSection(output:ByteWriter, bytes:Bytes):Void {
 		if (bytes.length > 0x10000000)
 			throw new InternalError("HashLink assembler section is too large");
 		output.writeInt32(bytes.length);
 		output.write(bytes);
 	}
 
-	static function readSection(input:BytesInput, total:Int):Bytes {
+	static function readSection(input:ByteReader, total:Int):Bytes {
 		var length = input.readInt32();
 		if (length < 0 || length > 0x10000000 || length > total - input.position)
 			throw new InternalError("Invalid HashLink assembler section");

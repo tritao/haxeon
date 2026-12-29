@@ -1,5 +1,7 @@
 package compiler.ir.passes;
 
+import compiler.core.ErrorStream;
+import std.process.Environment;
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrEffectQueries;
 import compiler.ir.analysis.IrEffectQueries.IrHeldEffect;
@@ -74,7 +76,7 @@ class IrLicm extends IrFunctionPass {
 	static inline final METHOD_RECEIVER = 1;
 
 	@:processWide("per-thread IrBodyLicm scratch for parallel IR stages")
-	static final threadWorker = new sys.thread.Tls<IrBodyLicm>();
+	static final threadWorker = new std.thread.ThreadLocal<IrBodyLicm>();
 
 	static function worker():IrBodyLicm {
 		var current = threadWorker.value;
@@ -90,7 +92,7 @@ class IrLicm extends IrFunctionPass {
 		var objects = context.scalarObjects;
 		if (objects == null)
 			objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
-		var stats = Sys.getEnv("HAXEON_IR_LICM_STATS");
+		var stats = Environment.variable("HAXEON_IR_LICM_STATS");
 		var statsEnabled = stats != null && !stats.isEmpty() && stats != "0";
 		return new IrLicm(objects, context.passScratch, context.stageMemos, context.stageMemos == null, statsEnabled,
 			program);
@@ -309,8 +311,7 @@ class IrLicm extends IrFunctionPass {
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
 		if (statsEnabled) {
 			var total = hoistedPure + hoistedArraySize + hoistedFieldGet;
-			Sys.stderr()
-				.writeString('IR_LICM total=$total pure=$hoistedPure array_size=$hoistedArraySize field_get=$hoistedFieldGet functions=$hoistedFunctions\n');
+			ErrorStream.write('IR_LICM total=$total pure=$hoistedPure array_size=$hoistedArraySize field_get=$hoistedFieldGet functions=$hoistedFunctions\n');
 		}
 		return functions;
 	}

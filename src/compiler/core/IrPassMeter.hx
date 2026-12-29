@@ -1,5 +1,7 @@
 package compiler.core;
 
+import std.time.Clock;
+
 /** One IR pass's time and allocation in one compile. */
 typedef IrPassCost = {
 	final name:String;
@@ -42,11 +44,11 @@ class IrPassMeter {
 
 	/** The sample `stop` measures from. */
 	public function start():IrPassStart
-		return {time: haxe.Timer.stamp(), allocation: AllocationMeter.sample()};
+		return {time: Clock.unixTime(), allocation: AllocationMeter.sample()};
 
 	/** Records the time taken and what was allocated since `before` under `name`. */
 	public function stop(name:String, before:IrPassStart):Void {
-		record(name, before, AllocationMeter.sample(), haxe.Timer.stamp());
+		record(name, before, AllocationMeter.sample(), Clock.unixTime());
 	}
 
 	function record(name:String, before:IrPassStart, after:AllocationMeter.AllocationSnapshot, time:Float):Void {

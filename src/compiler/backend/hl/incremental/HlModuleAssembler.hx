@@ -1,5 +1,6 @@
 package compiler.backend.hl.incremental;
 
+import std.time.Clock;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
@@ -1068,7 +1069,7 @@ class HlModuleAssembler {
 			?movesSlot:(name:String) -> Bool, ?resumed:Map<String, std.bytes.Bytes>,
 			?verified:IrVerifyProgram,
 			?programChange:compiler.ir.pipeline.IrFunctionStages.ProgramChange):HlAssemblyResult {
-		var startedAt = Sys.time() * 1000.0, sources = this.sources ?? new SourceAnchors([]);
+		var startedAt = Clock.unixTime() * 1000.0, sources = this.sources ?? new SourceAnchors([]);
 		// Runtime calls the lowering writes a fast path for go through one helper each (`IrSharedRuntimeCalls`); a helper this module
 		// has not published yet is new code, which a patch must carry. A function that is the same object keeps the form the last
 		// build gave it, so the states a live session keeps to take back share it instead of each holding its own.
@@ -1205,7 +1206,7 @@ class HlModuleAssembler {
 		// Cached object prototypes contain absolute function indices, just like opcodes.
 		if (initialized && reload)
 			startFresh();
-		var cachePreparedAt = Sys.time() * 1000.0;
+		var cachePreparedAt = Clock.unixTime() * 1000.0;
 		var previousNatives = runtimeNatives;
 		// A live build adds to the published natives those of the functions it lowers again, so it keeps no function's.
 		var nativeUses = queries == null || livePatching ? null : queries.natives;
@@ -1387,7 +1388,7 @@ class HlModuleAssembler {
 			loweredTables = lowered.tables;
 		reusedFunctions = lowered.reusedFunctions;
 		movedFunctions = lowered.movedFunctions;
-		var loweredAt = Sys.time() * 1000.0;
+		var loweredAt = Clock.unixTime() * 1000.0;
 		// A running module can take new String constants and the value slots of new object types but no other global, so a
 		// build that adds any other publishes a fresh module. The ABI plan already asks for that when a static field is added; this guards the rest.
 		if (initialized && !reload && !addsOnlyPatchableGlobals(module)) {
@@ -1436,7 +1437,7 @@ class HlModuleAssembler {
 			revision: revision,
 			cachePreparationMs: cachePreparedAt - startedAt,
 			loweringMs: loweredAt - cachePreparedAt,
-			publicationMs: Sys.time() * 1000.0 - loweredAt,
+			publicationMs: Clock.unixTime() * 1000.0 - loweredAt,
 			verificationMs: lowered.metrics.verificationMs,
 			metadataMs: lowered.metrics.metadataMs,
 			functionLoweringMs: lowered.metrics.functionsMs,

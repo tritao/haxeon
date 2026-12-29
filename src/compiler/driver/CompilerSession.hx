@@ -1,5 +1,9 @@
 package compiler.driver;
 
+import compiler.core.DiskFiles;
+import compiler.core.ErrorStream;
+import std.process.Environment;
+import std.process.OperatingSystem;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
@@ -38,8 +42,6 @@ import compiler.types.analysis.ScopeScratch;
 import haxe.Json;
 import std.bytes.Bytes;
 import std.fs.FileStamp;
-import sys.FileSystem;
-import sys.io.File;
 
 private typedef SourceRead = {
 	final version:Bytes;
@@ -174,7 +176,7 @@ class CompilerSession {
 		// What the compiler holds is written before it goes: the next compiler may load it.
 		var unwritten = saveDeferredQueryStore();
 		if (unwritten != null)
-			Sys.stderr().writeString("query store not written: " + unwritten + "\n");
+			ErrorStream.write("query store not written: " + unwritten + "\n");
 		// Then its sources' texts go, which the process-wide table of files (`SourceSpan`) would keep past the compiler.
 		var discarded = compiler;
 		if (discarded != null) {
@@ -226,11 +228,11 @@ class CompilerSession {
 		var current = FileStamp.read(published);
 		if (current == null || current.compare(known) != 0)
 			return false;
-		if (!FileSystem.exists(published + ".build-id") || File.getContent(published + ".build-id") != buildId)
+		if (!DiskFiles.exists(published + ".build-id") || DiskFiles.readText(published + ".build-id") != buildId)
 			return false;
-		return FileSystem.exists(published + ".functions")
-			&& FileSystem.exists(published + ".descriptors")
-			&& FileSystem.exists(published + ".descriptors.json");
+		return DiskFiles.exists(published + ".functions")
+			&& DiskFiles.exists(published + ".descriptors")
+			&& DiskFiles.exists(published + ".descriptors.json");
 	}
 
 	public function writeHashLink(artifact:HlArtifact, path:String):Void
@@ -289,7 +291,7 @@ class CompilerSession {
 		var baseline = request.baseline,
 			retracted = false;
 		if (baseline != null) {
-			var requestedDigest = digest(File.getBytes(baseline));
+			var requestedDigest = digest(DiskFiles.readBytes(baseline));
 			if (writtenBaseline != requestedDigest) {
 				var running = request.live ? takeBackRefusedRevisions(request, report) : null;
 				retracted = true;
@@ -333,7 +335,7 @@ class CompilerSession {
 			for (name => state in existing.modules) {
 				var path = state.source.path;
 				if (Paths.isAbsolute(path)) {
-					if (!FileSystem.exists(path))
+					if (!DiskFiles.exists(path))
 						gone.push(name);
 					else
 						snapshot.set(path, read(path));
@@ -449,15 +451,15 @@ class CompilerSession {
 			return null;
 		var published = request.publishedOutput == null ? request.output : request.publishedOutput,
 			path = LiveRefusal.path(published);
-		if (!FileSystem.exists(path))
+		if (!DiskFiles.exists(path))
 			return null;
-		var text:Null<String> = try File.getContent(path) catch (_:Exception) null;
+		var text:Null<String> = try DiskFiles.readText(path) catch (_:Exception) null;
 		try
-			FileSystem.deleteFile(path)
+			DiskFiles.deleteFile(path)
 		catch (_:Exception) {}
 		if (text == null)
 			return null;
-		var marker:Null<String> = try File.getContent(published + ".live.full") catch (_:Exception) null,
+		var marker:Null<String> = try DiskFiles.readText(published + ".live.full") catch (_:Exception) null,
 			stated = marker == null ? null : marker.splitOnceLast(":"),
 			expectedIdentity = marker == null ? active.moduleIdentity() : stated == null ? "" : stated.before,
 			record = LiveRefusal.parse(text);
@@ -478,7 +480,7 @@ class CompilerSession {
 			projections:Array<FfiProjectionSource>,
 			report:(String) -> Void):Compiler {
 		report("compiling against the baseline " + path);
-		return new Compiler(stdlib, File.getBytes(path), new FfiConfiguration(interfaces, projections));
+		return new Compiler(stdlib, DiskFiles.readBytes(path), new FfiConfiguration(interfaces, projections));
 	}
 
 	/** Writes the session's identity state to `path`: the baseline a later request compiles against (`CompilerRequest.baseline`). */
@@ -487,7 +489,7 @@ class CompilerSession {
 		if (active == null)
 			throw new InternalError("No compiler to write a baseline from");
 		var state = active.exportIdentityState();
-		File.saveBytes(path, state);
+		DiskFiles.writeBytes(path, state);
 		var stateDigest = digest(state);
 		writtenBaseline = stateDigest;
 		var revision = active.publicationStatus().acknowledgedRevision;
@@ -518,7 +520,7 @@ class CompilerSession {
 			return false;
 		var output = publication.output;
 		// A module published since (by another compiler) is not the one this history describes.
-		if (!FileSystem.exists(output + ".live.full") || File.getContent(output + ".live.full") != publication.marker)
+		if (!DiskFiles.exists(output + ".live.full") || DiskFiles.readText(output + ".live.full") != publication.marker)
 			return false;
 		var key = Bytes.ofString(liveStateKey(publication.marker, current) + "\n"),
 			state = active.exportIdentityState(),
@@ -527,16 +529,16 @@ class CompilerSession {
 		bytes.blit(key.length, state, 0, state.length);
 		var temporary = output + ".live.state.tmp." + Std.string(Std.random(0x3fffffff));
 		try {
-			File.saveBytes(temporary, bytes);
+			DiskFiles.writeBytes(temporary, bytes);
 			// A different compiler can finish publishing while this one encodes its history.
-			if (File.getContent(output + ".live.full") != publication.marker) {
-				FileSystem.deleteFile(temporary);
+			if (DiskFiles.readText(output + ".live.full") != publication.marker) {
+				DiskFiles.deleteFile(temporary);
 				return false;
 			}
 			CompilerDriver.replaceFile(temporary, output + ".live.state");
 		} catch (error:Exception) {
-			if (FileSystem.exists(temporary))
-				FileSystem.deleteFile(temporary);
+			if (DiskFiles.exists(temporary))
+				DiskFiles.deleteFile(temporary);
 			throw error;
 		}
 		return true;
@@ -554,12 +556,12 @@ class CompilerSession {
 			projections:Array<FfiProjectionSource>,
 			report:(String) -> Void):Null<Compiler> {
 		var published = request.publishedOutput == null ? request.output : request.publishedOutput;
-		if (published == null || !FileSystem.exists(published + ".live.full")
-			|| !FileSystem.exists(published + ".live.state"))
+		if (published == null || !DiskFiles.exists(published + ".live.full")
+			|| !DiskFiles.exists(published + ".live.state"))
 			return null;
 		try {
-			var key = liveStateKey(File.getContent(published + ".live.full"), identity),
-				bytes = File.getBytes(published + ".live.state"),
+			var key = liveStateKey(DiskFiles.readText(published + ".live.full"), identity),
+				bytes = DiskFiles.readBytes(published + ".live.state"),
 				separator = -1;
 			for (index in 0...bytes.length)
 				if (bytes.get(index) == "\n".code) {
@@ -572,7 +574,7 @@ class CompilerSession {
 			}
 			var resumed = new Compiler(request.stdlib, bytes.sub(separator + 1, bytes.length - separator - 1),
 				new FfiConfiguration(interfaces, projections));
-			report("resuming the published live module " + File.getContent(published + ".live.full"));
+			report("resuming the published live module " + DiskFiles.readText(published + ".live.full"));
 			return resumed;
 		} catch (error:Exception) {
 			report("live history could not be resumed (" + Std.string(error) + "); starting a new module");
@@ -708,7 +710,7 @@ class CompilerSession {
 		// What it could not write now it never writes: the next build owes the store again.
 		unsavedStore = null;
 		if (unwritten != null)
-			Sys.stderr().writeString("query store not written before an editor's analysis: " + unwritten + "\n");
+			ErrorStream.write("query store not written before an editor's analysis: " + unwritten + "\n");
 		try {
 			for (overlay in overlays) {
 				var name = byPath.get(Paths.key(overlay.path));
@@ -804,7 +806,7 @@ class CompilerSession {
 				if (segment != null && input != null)
 					evictedBodies = current.sessionScope.stageMemos.evict(segment, input);
 			} catch (error:Exception)
-				Sys.stderr().writeString("IR bodies stay in memory: " + error.message + "\n");
+				ErrorStream.write("IR bodies stay in memory: " + error.message + "\n");
 		functions.forgetWritten();
 		if (unwritten == null && store != null) {
 			final active = current;
@@ -869,7 +871,7 @@ class CompilerSession {
 				name: (StringTools.hex(sum.first, 8) + StringTools.hex(sum.second, 8)).toLowerCase()
 			};
 		}
-		return Paths.join([FileSystem.absolutePath(root), named.name]);
+		return Paths.join([DiskFiles.absolutePath(root), named.name]);
 	}
 
 	/** The name of the last configuration's store (`storeDirectory`). */
@@ -1009,7 +1011,7 @@ class CompilerSession {
 		var identity = identityOf(request, interfaces, projections),
 			store = storeDirectory(request.queryStore, identity);
 		return store == null ? null : BuildResults.answer(storeIdentity(identity), QueryStoreFiles.newestFirst(store),
-			request.entry, request.paths, FileSystem.absolutePath(request.output));
+			request.entry, request.paths, DiskFiles.absolutePath(request.output));
 	}
 
 	/** What a session is a session of (`configuration`): what a build of `request` reads but its sources. */
@@ -1070,7 +1072,7 @@ class CompilerSession {
 		var current = compiler;
 		if (request.queryStore.match(ReadWrite(_)) && current != null && answerable(request))
 			current.state.buildResults.record(current.state, request.entry, request.paths, result.moduleNames,
-				FileSystem.absolutePath(request.output));
+				DiskFiles.absolutePath(request.output));
 	}
 
 	/** Whether a build of `request` writes only its output and the files named after it, which a stored result vouches for. */
@@ -1109,7 +1111,7 @@ class CompilerSession {
 	// POSIX HashLink stamps include the device, inode and status-change time. Other hosts
 	// still resolve the path first, since size and modification time alone can match a replacement.
 	#if hl
-	static final checkDirectPath = Sys.systemName() != "Windows";
+	static final checkDirectPath = Environment.operatingSystem() != OperatingSystem.Windows;
 	#end
 
 	function read(path:String):String {
@@ -1125,7 +1127,7 @@ class CompilerSession {
 		}
 		#end
 		// fullPath is null for a path that does not exist (a source list that names a deleted file).
-		var resolved = FileSystem.fullPath(path);
+		var resolved = DiskFiles.fullPath(path);
 		if (resolved == null)
 			throw new InternalError('Source file does not exist: $path');
 		var key = Paths.resolvedKey(resolved);

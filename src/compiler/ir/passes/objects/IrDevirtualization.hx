@@ -1,5 +1,7 @@
 package compiler.ir.passes.objects;
 
+import compiler.core.ErrorStream;
+import std.process.Environment;
 import std.text.StringBuilder;
 import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
@@ -61,7 +63,7 @@ class IrDevirtualization extends IrFunctionPass {
 	static inline final INTERFACE_UNIQUE_TARGET = 3;
 
 	@:processWide("per-thread scratch for parallel IrDevirtualization")
-	static final threadScratch = new sys.thread.Tls<Null<DevirtScratch>>();
+	static final threadScratch = new std.thread.ThreadLocal<Null<DevirtScratch>>();
 
 	static function workerScratch():DevirtScratch {
 		var current = threadScratch.value;
@@ -78,7 +80,7 @@ class IrDevirtualization extends IrFunctionPass {
 
 	/** Pipeline stage factory (`IrPipeline.target`). */
 	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass {
-		var stats = Sys.getEnv("HAXEON_IR_DEVIRT_STATS");
+		var stats = Environment.variable("HAXEON_IR_DEVIRT_STATS");
 		var statsEnabled = stats != null && !stats.isEmpty() && stats != "0";
 		return new IrDevirtualization(IrProgramIndex.of(program), context.passScratch, context.stageMemos,
 			true, statsEnabled, program);
@@ -700,8 +702,7 @@ class IrDevirtualization extends IrFunctionPass {
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
 		if (statsEnabled) {
 			var total = devirtMonomorphic + devirtExact + devirtInterfaceConcrete + devirtInterfaceMonomorphic;
-			Sys.stderr()
-				.writeString('IR_DEVIRT monomorphic=$devirtMonomorphic exact=$devirtExact interface_concrete=$devirtInterfaceConcrete interface_monomorphic=$devirtInterfaceMonomorphic total=$total checks_inserted=$checksInserted checks_elided=$checksElided functions=$rewrittenFunctions\n');
+			ErrorStream.write('IR_DEVIRT monomorphic=$devirtMonomorphic exact=$devirtExact interface_concrete=$devirtInterfaceConcrete interface_monomorphic=$devirtInterfaceMonomorphic total=$total checks_inserted=$checksInserted checks_elided=$checksElided functions=$rewrittenFunctions\n');
 		}
 		return functions;
 	}

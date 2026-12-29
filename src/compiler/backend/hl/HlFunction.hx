@@ -289,7 +289,7 @@ class HlFunction {
 	}
 
 	@:processWide("each thread's own buffer to expand packed tables in, read before the thread expands others")
-	static final tablesBuffer = new sys.thread.Tls<Bytes>();
+	static final tablesBuffer = new std.thread.ThreadLocal<Bytes>();
 
 	/** The words `packTables` laid out, from the first byte of what this gives on: this thread's buffer, until it is asked again. */
 	function unpackedTables():Bytes {

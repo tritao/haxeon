@@ -927,7 +927,7 @@ class IrBuilderScratch {
 	static inline final TRIM_VALUES = 2048;
 
 	@:processWide("per-thread IrBuilderScratch for IR generation")
-	static final threadScratch = new sys.thread.Tls<Null<IrBuilderScratch>>();
+	static final threadScratch = new std.thread.ThreadLocal<Null<IrBuilderScratch>>();
 
 	var inUse = false;
 

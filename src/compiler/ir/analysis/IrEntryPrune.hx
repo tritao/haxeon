@@ -750,7 +750,7 @@ class IrEntryPrune {
 	 * compile only ever sees its own, and cleared when the list ends, also when a pass throws.
 	 */
 	@:threadScoped("the check-mode watch of the pipeline run on this thread, cleared when its stage list ends")
-	static final current = new sys.thread.Tls<Null<IrPruneWatch>>();
+	static final current = new std.thread.ThreadLocal<Null<IrPruneWatch>>();
 
 	/** Watches the passes on this thread for lookups of what the prune removed, until `watching(null)`. */
 	public static function watching(watch:Null<IrPruneWatch>):Void

@@ -1,6 +1,9 @@
 package compiler.core;
 
+import compiler.core.ErrorStream;
 import std.memory.Collector;
+import std.process.Environment;
+import std.time.Clock;
 
 /**
  * Phase marks for finding what sets the compiler's peak memory (`scripts/peak-census.sh`), a no-op unless asked for.
@@ -18,8 +21,8 @@ class PeakProbe {
 	/** Whether marks print: a caller that builds a mark's name checks this first. */
 	public static function on():Bool {
 		if (state < 0) {
-			censusAt = Sys.getEnv("HAXEON_PEAK_CENSUS");
-			state = Sys.getEnv("HAXEON_PEAK_MARKS") != null || censusAt != null ? 1 : 0;
+			censusAt = Environment.variable("HAXEON_PEAK_CENSUS");
+			state = Environment.variable("HAXEON_PEAK_MARKS") != null || censusAt != null ? 1 : 0;
 		}
 		return state == 1;
 	}
@@ -27,7 +30,7 @@ class PeakProbe {
 	public static function mark(name:String, ?detail:String):Void {
 		if (!on())
 			return;
-		Sys.stderr().writeString("mark " + name + " " + Std.string(Sys.time())
+		ErrorStream.write("mark " + name + " " + Std.string(Clock.unixTime())
 			+ (detail == null ? "" : " " + detail) + "\n");
 		var at = censusAt;
 		if (at != null && (at == "all" || at.split(",").indexOf(name) >= 0))

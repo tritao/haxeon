@@ -1,5 +1,6 @@
 package compiler.modules;
 
+import compiler.core.DiskFiles;
 import compiler.core.Paths;
 import compiler.core.WideDigest;
 import compiler.modules.CompilationUnitArtifact.CompilationUnitHeader;
@@ -8,9 +9,10 @@ import compiler.modules.CompilationUnitArtifact.NamedBlob;
 import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDigest;
 import std.fs.Files;
+import std.process.Environment;
+import std.process.OperatingSystem;
 import std.text.StringBuilder;
-import sys.FileSystem;
-import sys.io.File;
+import std.time.Clock;
 
 private typedef PruneEntry = {
 	final unitDir:String;
@@ -58,11 +60,11 @@ class CompilationUnitCache {
 	 * when the SDK ships a prebuilt stdlib unit cache.
 	 */
 	public static function defaultReadOnlyRoots(?writableRoot:String):Array<String> {
-		var roots = parseReadOnlyRoots(Sys.getEnv(READONLY_ENV), writableRoot);
-		var sdk = Sys.getEnv("HAXEON_SDK");
+		var roots = parseReadOnlyRoots(Environment.variable(READONLY_ENV), writableRoot);
+		var sdk = Environment.variable("HAXEON_SDK");
 		if (sdk != null && sdk.trim() != "") {
 			var sdkUnitCache = Paths.join([Paths.normalize(sdk.trim()), "unit-cache"]);
-			if (FileSystem.exists(sdkUnitCache) && FileSystem.isDirectory(sdkUnitCache))
+			if (DiskFiles.exists(sdkUnitCache) && DiskFiles.isDirectory(sdkUnitCache))
 				roots = normalizeReadOnlyRoots(roots.concat([sdkUnitCache]), writableRoot);
 		}
 		return roots;
@@ -76,7 +78,7 @@ class CompilationUnitCache {
 	public static function parseReadOnlyRoots(raw:Null<String>, ?writableRoot:String):Array<String> {
 		if (raw == null || raw.trim() == "")
 			return [];
-		var separator = Sys.systemName() == "Windows" ? ";" : ":";
+		var separator = Environment.operatingSystem() == OperatingSystem.Windows ? ";" : ":";
 		return normalizeReadOnlyRoots(raw.split(separator), writableRoot);
 	}
 
@@ -171,11 +173,11 @@ class CompilationUnitCache {
 	public function hasUnitDirectory(unitName:String):Bool {
 		var sanitized = sanitizeUnitName(unitName);
 		var path = Paths.join([cacheRoot, sanitized]);
-		if (FileSystem.exists(path) && FileSystem.isDirectory(path))
+		if (DiskFiles.exists(path) && DiskFiles.isDirectory(path))
 			return true;
 		for (roRoot in readOnlyRoots) {
 			var roPath = Paths.join([roRoot, sanitized]);
-			if (FileSystem.exists(roPath) && FileSystem.isDirectory(roPath))
+			if (DiskFiles.exists(roPath) && DiskFiles.isDirectory(roPath))
 				return true;
 		}
 		return false;
@@ -196,7 +198,7 @@ class CompilationUnitCache {
 	public function heldPath(unitName:String, cacheKey:UnitDigest):Null<String> {
 		for (root in [cacheRoot].concat(readOnlyRoots)) {
 			var path = artifactPathIn(root, unitName, cacheKey);
-			if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
+			if (DiskFiles.exists(path) && !DiskFiles.isDirectory(path))
 				return path;
 		}
 		return null;
@@ -218,7 +220,7 @@ class CompilationUnitCache {
 	public function markChecked(unitName:String, cacheKey:UnitDigest, settings:String):Void
 		if (writtenSize(unitName, cacheKey) > 0)
 			try
-				File.saveContent(checkedPath(artifactPath(unitName, cacheKey)), settings)
+				DiskFiles.writeText(checkedPath(artifactPath(unitName, cacheKey)), settings)
 			catch (_:Exception) {}
 
 	/** Whether `markChecked` recorded `settings` for the unit where it is held. */
@@ -227,7 +229,7 @@ class CompilationUnitCache {
 		if (path == null)
 			return false;
 		var record = checkedPath(path);
-		return try FileSystem.exists(record) && File.getContent(record) == settings catch (_:Exception) false;
+		return try DiskFiles.exists(record) && DiskFiles.readText(record) == settings catch (_:Exception) false;
 	}
 
 	static function checkedPath(artifactPath:String):String
@@ -235,7 +237,7 @@ class CompilationUnitCache {
 
 	/** The bytes the writable cache spends on `(unitName, cacheKey)`: 0 when it does not hold it. */
 	public function writtenSize(unitName:String, cacheKey:UnitDigest):Int
-		return try FileSystem.stat(artifactPath(unitName, cacheKey)).size catch (_:Exception) 0;
+		return try DiskFiles.size(artifactPath(unitName, cacheKey)) catch (_:Exception) 0;
 
 	/**
 	 * Encodes and atomically stores `artifact` under `<cacheRoot>/<unitName>/<cacheKey>.hxcu`
@@ -249,28 +251,28 @@ class CompilationUnitCache {
 		var encoded = CompilationUnitCodec.encodeSegments(artifact);
 		var tempPath = finalPath + '.tmp.${Std.random(1000000000)}.${Std.random(1000000000)}';
 		try {
-			var output = File.write(tempPath, true);
+			var output = DiskFiles.open(tempPath, Write);
 			try {
-				compiler.core.SegmentedOutput.write(encoded, output);
+				compiler.core.SegmentedOutput.writeStream(encoded, output);
 			} catch (error:Exception) {
-				output.close();
+				_ = output.close();
 				throw error;
 			}
-			output.close();
+			DiskFiles.written(output.close());
 			try {
-				FileSystem.rename(tempPath, finalPath);
+				DiskFiles.rename(tempPath, finalPath);
 			} catch (_:Exception) {
 				// On platforms where rename does not overwrite an existing destination (e.g. Windows),
 				// replace explicitly and retry once.
-				if (FileSystem.exists(finalPath) && !FileSystem.isDirectory(finalPath))
-					FileSystem.deleteFile(finalPath);
-				FileSystem.rename(tempPath, finalPath);
+				if (DiskFiles.exists(finalPath) && !DiskFiles.isDirectory(finalPath))
+					DiskFiles.deleteFile(finalPath);
+				DiskFiles.rename(tempPath, finalPath);
 			}
 			return finalPath;
 		} catch (error:Exception) {
 			try {
-				if (FileSystem.exists(tempPath))
-					FileSystem.deleteFile(tempPath);
+				if (DiskFiles.exists(tempPath))
+					DiskFiles.deleteFile(tempPath);
 			} catch (_:Exception) {}
 			throw error;
 		}
@@ -299,9 +301,9 @@ class CompilationUnitCache {
 	 * and interface digest), without needing to know its cache root. Returns `null` on any error.
 	 */
 	public static function loadFile(path:String):Null<CompilationUnitArtifact> {
-		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
+		if (!DiskFiles.exists(path) || DiskFiles.isDirectory(path))
 			return null;
-		var bytes:Null<std.bytes.Bytes> = try File.getBytes(path) catch (_:Exception) null;
+		var bytes:Null<std.bytes.Bytes> = try DiskFiles.readBytes(path) catch (_:Exception) null;
 		if (bytes == null)
 			return null;
 		var artifact = CompilationUnitCodec.tryDecode(bytes);
@@ -318,9 +320,9 @@ class CompilationUnitCache {
 	}
 
 	static function loadFromPath(path:String, unitName:String, expectedKey:UnitDigest):Null<CompilationUnitArtifact> {
-		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
+		if (!DiskFiles.exists(path) || DiskFiles.isDirectory(path))
 			return null;
-		var bytes:Null<std.bytes.Bytes> = try File.getBytes(path) catch (_:Exception) null;
+		var bytes:Null<std.bytes.Bytes> = try DiskFiles.readBytes(path) catch (_:Exception) null;
 		if (bytes == null)
 			return null;
 		var artifact = CompilationUnitCodec.tryDecode(bytes);
@@ -338,7 +340,7 @@ class CompilationUnitCache {
 	/** Removes the cached artifact at `(unitName, cacheKey)` if present. Returns true if a file was deleted. */
 	public function remove(unitName:String, cacheKey:UnitDigest):Bool {
 		var path = artifactPath(unitName, cacheKey);
-		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
+		if (!DiskFiles.exists(path) || DiskFiles.isDirectory(path))
 			return false;
 		return tryDeleteUnit(path);
 	}
@@ -357,10 +359,10 @@ class CompilationUnitCache {
 	 */
 	public function prune(maxEntriesPerUnit:Int = 4, maxTotalBytes:Int = 512 * 1024 * 1024,
 			?keepKeys:Map<String, Bool>):Int {
-		if (cacheRoot == "" || !FileSystem.exists(cacheRoot) || !FileSystem.isDirectory(cacheRoot))
+		if (cacheRoot == "" || !DiskFiles.exists(cacheRoot) || !DiskFiles.isDirectory(cacheRoot))
 			return 0;
 
-		var unitDirs:Null<Array<String>> = try FileSystem.readDirectory(cacheRoot) catch (_:Exception) null;
+		var unitDirs:Null<Array<String>> = try DiskFiles.readDirectory(cacheRoot) catch (_:Exception) null;
 		if (unitDirs == null)
 			return 0;
 		unitDirs.sort(Reflect.compare);
@@ -371,20 +373,19 @@ class CompilationUnitCache {
 
 		for (unitDir in unitDirs) {
 			var dirPath = Paths.join([cacheRoot, unitDir]);
-			var isDir = try FileSystem.exists(dirPath)
-				&& FileSystem.isDirectory(dirPath) catch (_:Exception) false;
+			var isDir = try DiskFiles.exists(dirPath)
+				&& DiskFiles.isDirectory(dirPath) catch (_:Exception) false;
 			if (!isDir)
 				continue;
 
-			var files:Null<Array<String>> = try FileSystem.readDirectory(dirPath) catch (_:Exception) null;
+			var files:Null<Array<String>> = try DiskFiles.readDirectory(dirPath) catch (_:Exception) null;
 			if (files == null)
 				continue;
 			var unitEntries:Array<PruneEntry> = [];
 			for (fileName in files) {
 				if (fileName.contains(TEMPORARY_INFIX) && !fileName.startsWith(TEMPORARY_INFIX)) {
 					var left = Paths.join([dirPath, fileName]);
-					var age = try Sys.time() - FileSystem.stat(left).mtime.getTime()
-						/ 1000.0 catch (_:Exception) 0.0;
+					var age = try Clock.unixTime() - DiskFiles.modifiedSeconds(left) catch (_:Exception) 0.0;
 					if (age > ABANDONED_AFTER_SECONDS)
 						tryDeleteFile(left);
 					continue;
@@ -392,8 +393,11 @@ class CompilationUnitCache {
 				if (!fileName.endsWith(FILE_EXTENSION))
 					continue;
 				var fullPath = Paths.join([dirPath, fileName]);
-				var stat:Null<sys.FileStat> = try {
-					if (FileSystem.isDirectory(fullPath)) null else FileSystem.stat(fullPath);
+				var stat = try {
+					if (DiskFiles.isDirectory(fullPath)) null else ({
+						modified: DiskFiles.modifiedSeconds(fullPath),
+						size: DiskFiles.size(fullPath)
+					});
 				} catch (_:Exception) null;
 				if (stat == null)
 					continue;
@@ -401,7 +405,7 @@ class CompilationUnitCache {
 					unitDir: unitDir,
 					fileName: fileName,
 					path: fullPath,
-					mtime: stat.mtime.getTime(),
+					mtime: stat.modified * 1000.0,
 					size: stat.size,
 					protected: isProtectedKey(keepKeys, unitDir, fileName, fullPath)
 				});
@@ -467,9 +471,9 @@ class CompilationUnitCache {
 
 	static function tryDeleteFile(path:String):Bool {
 		return try {
-			if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
+			if (!DiskFiles.exists(path) || DiskFiles.isDirectory(path))
 				return false;
-			FileSystem.deleteFile(path);
+			DiskFiles.deleteFile(path);
 			true;
 		} catch (_:Exception) false;
 	}

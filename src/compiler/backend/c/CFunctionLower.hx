@@ -759,7 +759,7 @@ class CFunctionLower {
 	}
 
 	static function floatLiteral(value:Float):String {
-		var bits = haxe.io.FPHelper.doubleToI64(value);
+		var bits = runtime.FloatBits.toInt64(value);
 		return 'hlc_f64(0x${StringTools.hex(bits.high, 8)}u,0x${StringTools.hex(bits.low, 8)}u)';
 	}
 

@@ -1,5 +1,7 @@
 package compiler.driver;
 
+import compiler.core.DiskFiles;
+import std.time.Clock;
 import compiler.Compiler.CompileResult;
 import compiler.abi.AbiChangeSchema;
 import compiler.backend.BackendTargets;
@@ -26,8 +28,6 @@ import haxe.Json;
 import std.encoding.Base64;
 import std.bytes.Bytes;
 import compiler.core.Paths;
-import sys.FileSystem;
-import sys.io.File;
 
 /** Executes one compiler request and writes its deterministic artifacts. */
 class CompilerDriver {
@@ -60,7 +60,7 @@ class CompilerDriver {
 			compileUnit(request, progress, session, null, diagnostics);
 			return;
 		}
-		var startedAt = Sys.time() * 1000.0, stored = session.storedBuild(request);
+		var startedAt = Clock.unixTime() * 1000.0, stored = session.storedBuild(request);
 		if (stored == null) {
 			session.recordBuild(request,
 				compileWithStoreFallback(request, progress, session, true, null, null, diagnostics, null));
@@ -70,7 +70,7 @@ class CompilerDriver {
 		compiler.Compiler.reportStoredWarnings(request.options.warnings, stored.warnings,
 			warnings -> diagnostics(printer.warnings(warnings)), request.options.warningsAsErrors);
 		if (request.verbosity.atLeast(Verbosity.Detailed))
-			progress("driver phases (ms): answer=" + milliseconds(Sys.time() * 1000.0 - startedAt)
+			progress("driver phases (ms): answer=" + milliseconds(Clock.unixTime() * 1000.0 - startedAt)
 				+ " (reused: stored result, modules: " + stored.moduleNames.length + ")");
 		if (request.verbosity.atLeast(Verbosity.Normal))
 			progress("compiled " + Std.string(request.paths.length) + " source files -> " + request.output
@@ -104,7 +104,7 @@ class CompilerDriver {
 		// Progress at `normal`; the phase and allocation reports, which tools parse, at `detailed`; the pass reports at `diagnostic`.
 		var progressReport:(String) -> Void = request.verbosity.atLeast(Verbosity.Normal)
 			? report : (message:String) -> {};
-		var requestStartedAt = Sys.time() * 1000.0;
+		var requestStartedAt = Clock.unixTime() * 1000.0;
 		// Before the first sample: a census here collects, which drops what other threads' buffers reserved and have not handed
 		// out. The count includes those until a collection, so one inside a phase (the census after the write) would take a load
 		// dependent amount off it.
@@ -121,7 +121,7 @@ class CompilerDriver {
 			session: session,
 			compilerSession: compilerSession,
 			compiler: compilerSession.prepare(request, report),
-			preparedAt: Sys.time() * 1000.0
+			preparedAt: Clock.unixTime() * 1000.0
 		};
 	}
 
@@ -183,11 +183,11 @@ class CompilerDriver {
 				ensureParentDirectory(path, ensuredDirectories);
 			if (target == HashLinkC)
 				return writeC(compiler, compilerSession, result, request, report, preparedAt, finishLater == null);
-			var compiledAt = Sys.time() * 1000.0;
+			var compiledAt = Clock.unixTime() * 1000.0;
 			var allocationAfterCompile = AllocationMeter.sample();
 			if (cancellation != null)
 				cancellation.check();
-			var backendStartedAt = Sys.time() * 1000.0;
+			var backendStartedAt = Clock.unixTime() * 1000.0;
 			if (request.dumpFunction >= 0 && !isWasm)
 				dumpFunction(result, request.dumpFunction, report);
 			var outputBytes:Null<Bytes> = null,
@@ -223,19 +223,19 @@ class CompilerDriver {
 			}
 			if (cancellation != null && !deferFullModule)
 				cancellation.check();
-			var backendDoneAt = Sys.time() * 1000.0;
+			var backendDoneAt = Clock.unixTime() * 1000.0;
 			var allocationAfterEncode = AllocationMeter.sample();
 			var stampedAt = -1.0;
 			var publishPatch = () -> {
 				var build = BackendArtifacts.hashLink(result.artifact);
 				var patch = build.patchBytes;
 				if (patch != null)
-					File.saveBytes(request.output + ".hlp", patch);
+					DiskFiles.writeBytes(request.output + ".hlp", patch);
 				else
 					deleteIfExists(request.output + ".hlp");
 				// The host applies a patch from this summary alone and finds functions by name in the module it runs.
 				var summary = request.output + ".live.patch.json";
-				File.saveContent(summary + ".tmp", Json.stringify({
+				DiskFiles.writeText(summary + ".tmp", Json.stringify({
 					revision: result.revision,
 					baseRevision: result.baseRevision,
 					moduleIdentity: Base64.encode(build.runtimeIdentity.sub(4, 16)),
@@ -247,7 +247,7 @@ class CompilerDriver {
 				replaceFile(summary + ".tmp", summary);
 				var manifest = request.output + ".live.json";
 				var temporary = manifest + ".tmp";
-				File.saveContent(temporary, Json.stringify({
+				DiskFiles.writeText(temporary, Json.stringify({
 					revision: result.revision,
 					baseRevision: result.baseRevision,
 					unchanged: result.unchanged,
@@ -260,10 +260,10 @@ class CompilerDriver {
 				replaceFile(temporary, manifest);
 				// The live host reads this small stamp every tick, and the description only when the stamp changes.
 				var stamp = request.output + ".live.stamp";
-				File.saveContent(stamp + ".tmp",
+				DiskFiles.writeText(stamp + ".tmp",
 					Base64.encode(build.runtimeIdentity.sub(4, 16)) + ":" + result.revision);
 				replaceFile(stamp + ".tmp", stamp);
-				stampedAt = Sys.time() * 1000.0;
+				stampedAt = Clock.unixTime() * 1000.0;
 				var onPublished = published;
 				if (onPublished != null)
 					onPublished();
@@ -277,8 +277,8 @@ class CompilerDriver {
 			if (isWasm) {
 				if (outputBytes == null)
 					throw new InternalError("Missing Wasm output bytes");
-				File.saveBytes(request.output, outputBytes);
-				File.saveContent(request.output + ".functions", wasmFunctionMap(result.ir));
+				DiskFiles.writeBytes(request.output, outputBytes);
+				DiskFiles.writeText(request.output + ".functions", wasmFunctionMap(result.ir));
 				// A Wasm module has no live host to acknowledge it: writing it publishes it.
 				var status = compiler.publicationStatus();
 				if (status.hasPendingRevision && status.pendingRevision == result.revision)
@@ -287,11 +287,12 @@ class CompilerDriver {
 			if (!isWasm && !intactOutput && !deferFullModule) {
 				if (outputIndices == null)
 					throw new InternalError("Missing HashLink function indices");
-				File.saveBytes(request.output + ".functions", session == null
+				DiskFiles.writeBytes(request.output + ".functions", session == null
 					? functionMap(outputIndices) : session.functionMap.of(outputIndices, functionMap));
 			}
 			if (publishes && !deferFullModule) {
-				File.saveBytes(request.output + ".hli", BackendArtifacts.hashLink(result.artifact).runtimeIdentity);
+				DiskFiles.writeBytes(request.output + ".hli",
+					BackendArtifacts.hashLink(result.artifact).runtimeIdentity);
 				publishPatch();
 			}
 			// After the publication is acknowledged, so the state is the published module's.
@@ -299,13 +300,13 @@ class CompilerDriver {
 			if (baselineOutput != null)
 				compilerSession.writeBaseline(baselineOutput);
 			if (request.irOutput != null)
-				File.saveBytes(request.irOutput, CanonicalIrCodec.encode(result.ir));
+				DiskFiles.writeBytes(request.irOutput, CanonicalIrCodec.encode(result.ir));
 			if (request.inputsOutput != null)
-				File.saveBytes(request.inputsOutput,
+				DiskFiles.writeBytes(request.inputsOutput,
 					compilerSession.inputsReport.of(compiler, result.moduleNames, request,
 					compilerSession.sourcePlaces));
 			if (request.ffiHeader != null && request.ffiLibrary != null)
-				File.saveContent(request.ffiHeader, CHeaderEmitter.emit(result.ir.natives, request.ffiLibrary));
+				DiskFiles.writeText(request.ffiHeader, CHeaderEmitter.emit(result.ir.natives, request.ffiLibrary));
 			// The module and what vouches for it. After a patch the host already runs, nothing waits on them but a reload, which
 			// waits for the marker, and the next request, which the server serves after these writes.
 			function writeFullModule():Void {
@@ -318,10 +319,10 @@ class CompilerDriver {
 					var indices = outputIndices;
 					if (indices == null)
 						throw new InternalError("Missing HashLink function indices");
-					File.saveBytes(request.output + ".functions", activeSession == null
+					DiskFiles.writeBytes(request.output + ".functions", activeSession == null
 						? functionMap(indices) : activeSession.functionMap.of(indices, functionMap));
 					if (publishes)
-						File.saveBytes(request.output + ".hli", build.runtimeIdentity);
+						DiskFiles.writeBytes(request.output + ".hli", build.runtimeIdentity);
 				}
 				if (!intactOutput) {
 					var buildId = if (isWasm) {
@@ -330,19 +331,20 @@ class CompilerDriver {
 							throw new InternalError("Missing Wasm output bytes");
 						std.crypto.Sha256.digest(bytes).toHex();
 					} else BackendArtifacts.hashLink(result.artifact).buildId;
-					File.saveContent(request.output + ".build-id", buildId);
+					DiskFiles.writeText(request.output + ".build-id", buildId);
 					compilerSession.descriptors.write(request.output, publishedPath, result.nativeTypeDescriptors);
 				}
 				// Every file a reload reads now belongs to the published revision; the marker is the host's licence to load them.
 				if (!isWasm)
-					File.saveContent(request.output + ".live.full",
+					DiskFiles.writeText(request.output + ".live.full",
 						Base64.encode(BackendArtifacts.hashLink(result.artifact).runtimeIdentity.sub(4, 16)) + ":"
 						+ result.revision);
 				// The history this revision was assembled from is recorded beside it once the session is idle, so a session that
 				// starts after this one patches the module it published. An edit against a baseline is resumed from that
 				// baseline.
 				if (!isWasm && request.live && request.baseline == null && activeSession != null)
-					activeSession.recordLivePublication(publishedPath, File.getContent(request.output + ".live.full"));
+					activeSession.recordLivePublication(publishedPath,
+						DiskFiles.readText(request.output + ".live.full"));
 			}
 			if (deferFullModule && finishLater != null)
 				finishLater.write = writeFullModule;
@@ -350,7 +352,7 @@ class CompilerDriver {
 				writeFullModule();
 			if (finishLater == null)
 				compilerSession.saveUnitCache(request, report);
-			var artifactsWrittenAt = Sys.time() * 1000.0;
+			var artifactsWrittenAt = Clock.unixTime() * 1000.0;
 			var allocationAfterWrite = AllocationMeter.sample();
 			if (verbosity.atLeast(Verbosity.Detailed))
 				reportCosts(report, result, requestStartedAt, preparedAt, compiledAt, backendStartedAt, backendDoneAt,
@@ -578,8 +580,8 @@ class CompilerDriver {
 		var path = request.apiJsonOutput;
 		if (path == null)
 			return;
-		sys.FileSystem.createDirectory(Paths.directory(absolutePath(path)));
-		File.saveContent(path, ApiJsonWriter.emit(model));
+		DiskFiles.createDirectory(Paths.directory(absolutePath(path)));
+		DiskFiles.writeText(path, ApiJsonWriter.emit(model));
 	}
 
 	/**
@@ -628,7 +630,7 @@ class CompilerDriver {
 		return [for (source in sources) Paths.addTrailingSlash(absolutePath(source))];
 
 	static function absolutePath(path:String):String
-		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Sys.getCwd(), path]));
+		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([DiskFiles.workingDirectory(), path]));
 
 	/**
 	 * The `detailed` reports: where the request's time and allocations went, phase by phase; and pass by pass when the compile
@@ -674,7 +676,7 @@ class CompilerDriver {
 	static function writeC(owner:compiler.Compiler, session:CompilerSession, result:CompileResult,
 			request:CompilerRequest,
 			@:escaping report:(String) -> Void, preparedAt:Float, savesUnits:Bool):CompileResult {
-		var compiledAt = Sys.time() * 1000.0;
+		var compiledAt = Clock.unixTime() * 1000.0;
 		// The sources are written in place, so a C build (this one's or an app runner's) compiles only those that changed. A compile
 		// that keeps no session wrote them as it made them (`Compiler.cDirectory`): one that fails after that leaves some of
 		// them, and the next one that succeeds makes the directory whole again.
@@ -682,12 +684,12 @@ class CompilerDriver {
 		var sources = BackendArtifacts.c(result.artifact).files, directory = cDirectory(request);
 		var buildId = cBuildId(sources), files = sources.concat([buildIdSource(buildId)]);
 		var changed = writeCSources(files, directory);
-		File.saveContent(published + ".build-id", buildId);
+		DiskFiles.writeText(published + ".build-id", buildId);
 		// What the program was compiled from, which a project build reads to know when to compile it again.
 		if (request.inputsOutput != null)
-			File.saveBytes(request.inputsOutput,
+			DiskFiles.writeBytes(request.inputsOutput,
 				session.inputsReport.of(owner, result.moduleNames, request, session.sourcePlaces));
-		var writtenAt = Sys.time() * 1000.0;
+		var writtenAt = Clock.unixTime() * 1000.0;
 		report("driver phases (ms): compile=" + milliseconds(compiledAt - preparedAt) + " write-c="
 			+ milliseconds(writtenAt - compiledAt));
 		report(phaseReport(result, 0));
@@ -740,10 +742,10 @@ class CompilerDriver {
 	/** Keep the last patch available until the live host has had a chance to observe its stamp. */
 	static function hasPublication(output:String, result:CompileResult):Bool {
 		var stamp = output + ".live.stamp";
-		return FileSystem.exists(stamp)
-			&& FileSystem.exists(output + ".live.json")
-			&& FileSystem.exists(output + ".hli")
-			&& File.getContent(stamp)
+		return DiskFiles.exists(stamp)
+			&& DiskFiles.exists(output + ".live.json")
+			&& DiskFiles.exists(output + ".hli")
+			&& DiskFiles.readText(stamp)
 			== Base64.encode(BackendArtifacts.hashLink(result.artifact).runtimeIdentity.sub(4, 16))
 			+ ":" + result.revision;
 	}
@@ -757,8 +759,8 @@ class CompilerDriver {
 	}
 
 	static function deleteIfExists(path:String):Void
-		if (FileSystem.exists(path))
-			FileSystem.deleteFile(path);
+		if (DiskFiles.exists(path))
+			DiskFiles.deleteFile(path);
 
 	static function phaseReport(result:CompileResult, outputBackendMs:Float):String {
 		var metrics = result.metrics;
@@ -839,13 +841,13 @@ class CompilerDriver {
 				return;
 			seen.set(directory, true);
 		}
-		if (FileSystem.exists(directory)) {
-			if (!FileSystem.isDirectory(directory))
+		if (DiskFiles.exists(directory)) {
+			if (!DiskFiles.isDirectory(directory))
 				throw new InternalError('Output folder "$directory" exists and is not a directory');
 			return;
 		}
 		try
-			FileSystem.createDirectory(directory)
+			DiskFiles.createDirectory(directory)
 		catch (error:Exception)
 			throw new InternalError('Could not create the output folder $directory: ${error.message}');
 	}
@@ -856,7 +858,7 @@ class CompilerDriver {
 	 * the file, where the plain rename would wait for the new one to be written out (`std.fs.PublishedFile`).
 	 */
 	public static function replaceFile(from:String, to:String, ?rename:(String, String) -> Void):Void {
-		var move = rename ?? FileSystem.rename;
+		var move = rename ?? DiskFiles.rename;
 		var attempt = 0;
 		while (true) {
 			try {
@@ -865,7 +867,7 @@ class CompilerDriver {
 			} catch (error:Exception) {
 				if (++attempt >= 50)
 					throw error;
-				Sys.sleep(0.01);
+				Clock.sleep(0.01);
 			}
 		}
 	}

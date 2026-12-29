@@ -1,5 +1,6 @@
 package compiler.driver;
 
+import compiler.core.DiskFiles;
 import compiler.Compiler;
 import compiler.NullSafetyRule;
 import compiler.compilation.SessionState;
@@ -18,8 +19,6 @@ import compiler.modules.CompilationUnitLoader;
 import compiler.modules.ModuleState;
 import compiler.modules.UnitSelector;
 import std.memory.Collector;
-import sys.FileSystem;
-import sys.io.File;
 
 /** One dependency package unit discovered from a `CompilerRequest`'s `--package-root` and `--dependency-root` flags. */
 typedef DependencyPackageUnit = {
@@ -420,11 +419,11 @@ class CompilationUnitSession {
 
 	static function resolveUnitInputPath(entry:String):Null<String> {
 		var trimmed = entry.trim();
-		if (trimmed == "" || !FileSystem.exists(trimmed) || FileSystem.isDirectory(trimmed))
+		if (trimmed == "" || !DiskFiles.exists(trimmed) || DiskFiles.isDirectory(trimmed))
 			return null;
 		if (trimmed.endsWith(CompilationUnitCache.FILE_EXTENSION))
 			return trimmed;
-		var content:Null<String> = try File.getContent(trimmed) catch (_:Exception) null;
+		var content:Null<String> = try DiskFiles.readText(trimmed) catch (_:Exception) null;
 		if (content == null)
 			return null;
 		for (line in content.split("\n")) {
@@ -444,9 +443,9 @@ class CompilationUnitSession {
 			return;
 		try {
 			var dir = Paths.directory(stampPath);
-			if (dir != "" && !FileSystem.exists(dir))
-				FileSystem.createDirectory(dir);
-			File.saveContent(stampPath, (artifactPath ?? "") + "\n");
+			if (dir != "" && !DiskFiles.exists(dir))
+				DiskFiles.createDirectory(dir);
+			DiskFiles.writeText(stampPath, (artifactPath ?? "") + "\n");
 		} catch (_:Exception) {}
 	}
 
@@ -799,7 +798,7 @@ class CompilationUnitSession {
 
 	static function normalizedPathKey(path:String):String {
 		try {
-			var full = FileSystem.fullPath(path);
+			var full = DiskFiles.fullPath(path);
 			if (full != null)
 				return Paths.key(full);
 		} catch (_:Exception) {}
@@ -810,8 +809,8 @@ class CompilationUnitSession {
 		var mcKey = "";
 		var mc = request.memoryContract;
 		if (mc != null) {
-			if (FileSystem.exists(mc) && !FileSystem.isDirectory(mc))
-				mcKey = ":mc=" + Paths.withoutDirectory(mc) + ":" + UnitDigest.ofBytes(File.getBytes(mc)).toHex();
+			if (DiskFiles.exists(mc) && !DiskFiles.isDirectory(mc))
+				mcKey = ":mc=" + Paths.withoutDirectory(mc) + ":" + UnitDigest.ofBytes(DiskFiles.readBytes(mc)).toHex();
 			else
 				mcKey = ":mc=" + Paths.withoutDirectory(mc);
 		}
@@ -982,16 +981,16 @@ class CompilationUnitSession {
 		digest.int(interfaces.length);
 		for (path in interfaces) {
 			digest.string(Paths.withoutDirectory(path));
-			if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
-				digest.bytes(File.getBytes(path));
+			if (DiskFiles.exists(path) && !DiskFiles.isDirectory(path))
+				digest.bytes(DiskFiles.readBytes(path));
 		}
 		var projections = rawProjections.copy();
 		projections.sort(Reflect.compare);
 		digest.int(projections.length);
 		for (path in projections) {
 			digest.string(Paths.withoutDirectory(path));
-			if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
-				digest.bytes(File.getBytes(path));
+			if (DiskFiles.exists(path) && !DiskFiles.isDirectory(path))
+				digest.bytes(DiskFiles.readBytes(path));
 		}
 		digest.finish();
 		return UnitDigest.ofWideDigest(digest);

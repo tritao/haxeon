@@ -248,7 +248,7 @@ class HlSymbolTable {
 	/** The table pools floats by their bits: a NaN is never taken for another, nor 0 for -0. */
 	public static function sameFloat(left:Float, right:Float):Bool {
 		if (Math.isNaN(left) && Math.isNaN(right))
-			return haxe.io.FPHelper.doubleToI64(left) == haxe.io.FPHelper.doubleToI64(right);
+			return runtime.FloatBits.toInt64(left) == runtime.FloatBits.toInt64(right);
 		return left == right && (left != 0 || 1 / left == 1 / right);
 	}
 
@@ -582,7 +582,7 @@ class HlSymbolTable {
 		return RUNTIME_HEADER_PREFIX + Std.string(kind);
 
 	public static function floatKey(value:Float):String {
-		var bits = haxe.io.FPHelper.doubleToI64(value);
+		var bits = runtime.FloatBits.toInt64(value);
 		return bits.low + ":" + bits.high;
 	}
 

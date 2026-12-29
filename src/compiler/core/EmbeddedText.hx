@@ -1,12 +1,11 @@
 package compiler.core;
 
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.DiskFiles;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import std.bytes.Bytes;
 import std.crypto.Sha256;
-import sys.FileSystem;
-import sys.io.File;
 
 typedef EmbeddedInput = {
 	final path:String;
@@ -29,7 +28,7 @@ class EmbeddedText {
 		for (index in 0...relative.byteLength())
 			if (relative.utf8Bytes().get(index) == 0)
 				throw error('$caller paths cannot contain NUL', span);
-		var path = try Paths.normalize(FileSystem.absolutePath(Paths.join([
+		var path = try Paths.normalize(DiskFiles.absolutePath(Paths.join([
 			Paths.directory((from ?? span.file).physicalPath),
 			relative
 		])))
@@ -43,7 +42,7 @@ class EmbeddedText {
 		if (cached != null)
 			return cached.text;
 
-		var bytes = try FileVersion.unchangedRead(path, File.getBytes, 4) catch (_:Exception) null;
+		var bytes = try FileVersion.unchangedRead(path, DiskFiles.readBytes, 4) catch (_:Exception) null;
 		if (bytes == null)
 			throw error('Could not read embedded text "$relative"', span);
 		if (!validUtf8(bytes))
@@ -61,7 +60,7 @@ class EmbeddedText {
 
 	/** The digest of the file at `path` as it is now, or an empty string when it cannot be read. */
 	public static function currentDigest(path:String):String
-		return try Sha256.digest(File.getBytes(path)).toHex() catch (_:Exception) "";
+		return try Sha256.digest(DiskFiles.readBytes(path)).toHex() catch (_:Exception) "";
 
 	static function error(message:String, span:SourceSpan):CompileError
 		return new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, span));

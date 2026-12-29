@@ -1,6 +1,5 @@
 package compiler.ir.passes.values;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrObject;
@@ -9,6 +8,7 @@ import compiler.ir.Ir.IrType;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
+import std.text.StringBuilder;
 
 /** One storage slot in a recursively flattened value. */
 typedef IrInlineValueSlot = {
@@ -41,7 +41,7 @@ private class SlotNameNode {
  */
 class IrInlineValueLayout {
 	@:threadScoped("per-thread trie of pure deterministic slot-name strings")
-	static final slotCache = new sys.thread.Tls<Null<Map<String, SlotNameNode>>>();
+	static final slotCache = new std.thread.ThreadLocal<Null<Map<String, SlotNameNode>>>();
 
 	final objects:IrObjectTable;
 

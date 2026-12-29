@@ -1,5 +1,6 @@
 package compiler.backend.wasm;
 
+import compiler.core.ErrorStream;
 import compiler.ir.inspect.IrOpportunityCensus;
 
 /** The Wasm part of the `IrOpportunityCensus`: what the module builders emitted. */
@@ -16,15 +17,14 @@ class WasmOpportunityCensus {
 				+ WasmEncoder.encodedDataSegmentLength(segment)
 				+ '}'
 		];
-		Sys.stderr().writeString('SIZE_DATA_CENSUS {"target":' + haxe.Json.stringify(target) + ',"segments":['
+		ErrorStream.write('SIZE_DATA_CENSUS {"target":' + haxe.Json.stringify(target) + ',"segments":['
 			+ segments.join(",") + ']}\n');
 		var functions = plan == null ? module.functions : [for (position in plan.functions) module.functions[position]];
 		for (fn in functions) {
 			var histogram:Map<String, Int> = [];
 			for (op in fn.body)
 				IrOpportunityCensus.addOpcode(histogram, IrOpportunityCensus.constructorName(Std.string(op)));
-			Sys.stderr()
-				.writeString("EMITTED_CENSUS {\"target\":"
+			ErrorStream.write("EMITTED_CENSUS {\"target\":"
 				+ haxe.Json.stringify(target)
 				+ ",\"name\":"
 				+ haxe.Json.stringify(fn.name)

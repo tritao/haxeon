@@ -1,12 +1,13 @@
 package compiler.ir.codec;
 
+import compiler.core.ByteReader.EndOfBytes;
 import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrType;
-import haxe.io.BytesInput;
-import haxe.io.BytesOutput;
+import compiler.core.ByteReader;
+import compiler.core.ByteWriter;
 
 /** Deterministic, strictly validated persistence for IR types. */
 class IrTypeCodec {
@@ -16,8 +17,7 @@ class IrTypeCodec {
 	static inline final MAX_STRING_BYTES = 0x100000;
 
 	public static function encode(type:IrType):std.bytes.Bytes {
-		var output = new BytesOutput();
-		output.bigEndian = false;
+		var output = new ByteWriter();
 		output.writeString("IRT");
 		output.writeByte(VERSION);
 		writeType(output, type, 0);
@@ -25,8 +25,7 @@ class IrTypeCodec {
 	}
 
 	public static function decode(bytes:std.bytes.Bytes):IrType {
-		var input = new BytesInput(bytes);
-		input.bigEndian = false;
+		var input = new ByteReader(bytes);
 		try {
 			if (input.readString(3) != "IRT")
 				throw new InternalError("Invalid IR type state");
@@ -37,7 +36,7 @@ class IrTypeCodec {
 			if (input.position != bytes.length)
 				throw new InternalError("Trailing IR type state data");
 			return result;
-		} catch (_:haxe.io.Eof) {
+		} catch (_:EndOfBytes) {
 			throw new InternalError("Truncated IR type state");
 		}
 	}
@@ -47,7 +46,7 @@ class IrTypeCodec {
 	 * a lambda's environment and the lambdas written in it are named after it, so without this a lambda that only moved among
 	 * its siblings would look like different code.
 	 */
-	public static function writeType(output:BytesOutput, type:IrType, depth:Int, erase:Bool = false):Void {
+	public static function writeType(output:ByteWriter, type:IrType, depth:Int, erase:Bool = false):Void {
 		if (depth >= MAX_DEPTH)
 			throw new InternalError("IR type nesting limit exceeded");
 		switch type {
@@ -119,7 +118,7 @@ class IrTypeCodec {
 		}
 	}
 
-	public static function readType(input:BytesInput, totalLength:Int, depth:Int):IrType {
+	public static function readType(input:ByteReader, totalLength:Int, depth:Int):IrType {
 		if (depth >= MAX_DEPTH)
 			throw new InternalError("IR type nesting limit exceeded");
 		return switch input.readByte() {
@@ -160,7 +159,7 @@ class IrTypeCodec {
 		};
 	}
 
-	static function writeNamed(output:BytesOutput, tag:Int, symbol:SymbolId, erase:Bool):Void {
+	static function writeNamed(output:ByteWriter, tag:Int, symbol:SymbolId, erase:Bool):Void {
 		if (symbol.isNone())
 			throw new InternalError("IR named type cannot be empty");
 		var name = symbol.name();
@@ -197,7 +196,7 @@ class IrTypeCodec {
 	static function endsStep(code:Int):Bool
 		return code == ":".code || code == ")".code || code == ",".code || code == ">".code;
 
-	public static function writeString(output:BytesOutput, value:String):Void {
+	public static function writeString(output:ByteWriter, value:String):Void {
 		var bytes = value.utf8Bytes();
 		if (bytes.length > MAX_STRING_BYTES)
 			throw new InternalError("IR state string is too long");
@@ -206,7 +205,7 @@ class IrTypeCodec {
 			output.writeByte(bytes.get(i));
 	}
 
-	public static function readString(input:BytesInput, totalLength:Int):String {
+	public static function readString(input:ByteReader, totalLength:Int):String {
 		var length = input.readInt32();
 		if (length < 0 || length > MAX_STRING_BYTES || length > totalLength - input.position)
 			throw new InternalError("Invalid IR state string");

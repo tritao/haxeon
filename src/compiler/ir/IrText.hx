@@ -1,6 +1,5 @@
 package compiler.ir;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
@@ -9,6 +8,7 @@ import compiler.ir.IrFunction.IrRetention;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
+import std.text.StringBuilder;
 
 /** What a text holds (`IrText.parse`): its objects and its functions, in order. */
 typedef IrTextModule = {
@@ -217,7 +217,7 @@ class IrText {
 		var text = Std.string(value);
 		if (Std.parseFloat(text) == value && !(value == 0 && 1 / value < 0))
 			return text.contains(".") || text.contains("e") ? text : text + ".0";
-		var bits = haxe.io.FPHelper.doubleToI64(value);
+		var bits = runtime.FloatBits.toInt64(value);
 		return "bits(" + bits.high + ", " + bits.low + ")";
 	}
 
@@ -601,7 +601,7 @@ private class IrTextParser {
 			expect(",");
 			var low = int();
 			expect(")");
-			return haxe.io.FPHelper.i64ToDouble(low, high);
+			return runtime.FloatBits.fromInt64(std.Int64.make(high, low));
 		}
 		var start = at;
 		while (at < bytes.length) {

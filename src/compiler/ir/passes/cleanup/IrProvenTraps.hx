@@ -40,7 +40,7 @@ class IrProvenTraps {
 	static inline final MAX_PATH = 64;
 
 	@:processWide("per-thread scratch for parallel IR stages")
-	static final threadWorker = new sys.thread.Tls<IrProvenTraps>();
+	static final threadWorker = new std.thread.ThreadLocal<IrProvenTraps>();
 
 	public static function worker():IrProvenTraps {
 		var current = threadWorker.value;

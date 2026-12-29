@@ -1,5 +1,6 @@
 package compiler.modules;
 
+import compiler.core.DiskFiles;
 import compiler.modules.CompilationUnitArtifact.CompilationUnitHeader;
 import compiler.modules.CompilationUnitArtifact.CompilationUnitImplementation;
 import compiler.modules.CompilationUnitArtifact.CompilationUnitInterface;
@@ -127,20 +128,27 @@ class CompilationUnitCodec {
 	 * not read, so it is not checked.
 	 */
 	public static function readHeader(path:String):Null<CompilationUnitHeader> {
-		var input = sys.io.File.read(path, true);
+		var input = DiskFiles.open(path, Read);
 		try {
-			var start = input.read(PROLOGUE_SIZE + SECTION_COUNT * 8), at = PROLOGUE_SIZE + SECTION_HEADER * 8;
+			var start = Bytes.alloc(PROLOGUE_SIZE + SECTION_COUNT * 8);
+			DiskFiles.readExactly(input, start, 0, start.length);
+			var at = PROLOGUE_SIZE + SECTION_HEADER * 8;
 			if (start.getInt32(0) != MAGIC || start.getInt32(4) != VERSION || start.getInt32(20) != SECTION_COUNT)
 				throw new CompilationUnitCodecError("not a compilation unit artifact of this version");
 			var offset = start.getInt32(at), length = start.getInt32(at + 4);
 			if (offset < start.length || length < 0 || length > start.getInt32(16))
 				throw new CompilationUnitCodecError("compilation unit artifact section is out of bounds");
-			input.seek(offset, sys.io.FileSeek.SeekBegin);
-			var header = decodeHeaderSection(input.read(length), {offset: 0, length: length});
-			input.close();
+			switch input.seek(offset) {
+				case Ok(_):
+				case Err(error): throw Exception(error.describe());
+			}
+			var section = Bytes.alloc(length);
+			DiskFiles.readExactly(input, section, 0, length);
+			var header = decodeHeaderSection(section, {offset: 0, length: length});
+			_ = input.close();
 			return header;
 		} catch (_:Exception) {
-			input.close();
+			_ = input.close();
 			return null;
 		}
 	}

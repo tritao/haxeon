@@ -5,7 +5,7 @@ class CancellationToken {
 	public var cancelled(get, never):Bool;
 
 	var requested:Bool = false;
-	final mutex = new sys.thread.Mutex();
+	final mutex = new std.thread.Mutex();
 
 	function get_cancelled():Bool {
 		mutex.acquire();

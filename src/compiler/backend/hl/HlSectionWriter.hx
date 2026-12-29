@@ -1037,7 +1037,7 @@ class HlSectionWriter {
 			}
 		}
 		// The encoders' scratch is dropped once every section is written: a parked worker's stack may still name its encoder.
-		var encoders:Array<SectionEncoder> = [], encodersLock = new sys.thread.Mutex();
+		var encoders:Array<SectionEncoder> = [], encodersLock = new std.thread.Mutex();
 		function newEncoder():SectionEncoder {
 			var made = new SectionEncoder(this, pending.length > 1);
 			encodersLock.acquire();
@@ -3355,7 +3355,7 @@ private class HlSectionReads {
 	}
 
 	static inline function digestFloat(value:Float, d:WideDigest):Void {
-		var bits = haxe.io.FPHelper.doubleToI64(value);
+		var bits = runtime.FloatBits.toInt64(value);
 		d.int(bits.low);
 		d.int(bits.high);
 	}
@@ -3363,7 +3363,7 @@ private class HlSectionReads {
 	static function sameBits(left:Float, right:Float):Bool
 		return HlSymbolTable.sameFloat(left, right)
 			|| (Math.isNaN(left) && Math.isNaN(right)
-			&& haxe.io.FPHelper.doubleToI64(left) == haxe.io.FPHelper.doubleToI64(right));
+			&& runtime.FloatBits.toInt64(left) == runtime.FloatBits.toInt64(right));
 
 	public function string(value:String):Void {
 		var d = digest;

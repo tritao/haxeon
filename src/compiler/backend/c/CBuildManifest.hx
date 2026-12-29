@@ -1,5 +1,7 @@
 package compiler.backend.c;
 
+import compiler.core.ByteReader;
+import compiler.core.ByteWriter;
 import compiler.core.WideDigest;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
@@ -10,8 +12,6 @@ import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.StoredBackendUnits;
 import std.bytes.Bytes;
-import haxe.io.BytesInput;
-import haxe.io.BytesOutput;
 
 /**
  * Persisted build-level manifest for the HLC backend (`hlc-manifest`): a 128-bit process-independent structural digest of the
@@ -164,8 +164,7 @@ class CBuildManifest {
 	}
 
 	static function encodeFiles(files:Array<HlcFile>):Bytes {
-		var out = new BytesOutput();
-		out.bigEndian = false;
+		var out = new ByteWriter();
 		out.writeInt32(files.length);
 		for (file in files) {
 			var pathBytes = Bytes.ofString(file.path);
@@ -181,8 +180,7 @@ class CBuildManifest {
 	static function decodeFiles(bytes:Bytes):Array<HlcFile> {
 		if (bytes.length == 0)
 			return [];
-		var input = new BytesInput(bytes);
-		input.bigEndian = false;
+		var input = new ByteReader(bytes);
 		var count = input.readInt32();
 		var result:Array<HlcFile> = [];
 		for (_ in 0...count) {

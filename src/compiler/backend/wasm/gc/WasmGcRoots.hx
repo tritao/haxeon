@@ -1,5 +1,6 @@
 package compiler.backend.wasm.gc;
 
+import compiler.core.ByteWriter;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrBody;
@@ -9,7 +10,6 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrValueId;
 import compiler.ir.codec.IrTypeCodec;
 import std.bytes.Bytes;
-import haxe.io.BytesOutput;
 
 typedef WasmSafepoint = {
 	final block:Int;
@@ -147,8 +147,7 @@ class WasmGcRoots {
 
 	/** Encodes root metadata and lets the caller consume each function analysis before moving on. */
 	public static function encodeAndVisit(program:IrProgram, ?visit:WasmAnalysisVisitor):Bytes {
-		var fields = allocatingFields(program), output = new BytesOutput();
-		output.bigEndian = false;
+		var fields = allocatingFields(program), output = new ByteWriter();
 		output.writeString("HGR");
 		output.writeByte(SECTION_VERSION);
 		output.writeInt32(program.functions.length);

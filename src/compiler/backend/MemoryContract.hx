@@ -1,9 +1,9 @@
 package compiler.backend;
 
+import compiler.core.ByteWriter;
+import compiler.core.DiskFiles;
 import compiler.core.InternalError;
 import std.bytes.Bytes;
-import haxe.io.BytesOutput;
-import sys.io.File;
 
 typedef MemoryContract = {
 	final name:String;
@@ -30,7 +30,7 @@ class MemoryContractCodec {
 	public static function load(path:String):MemoryContract {
 		var parsed:Dynamic;
 		try {
-			parsed = haxe.Json.parse(File.getContent(path));
+			parsed = haxe.Json.parse(DiskFiles.readText(path));
 		} catch (error:Exception) {
 			throw new InternalError('Invalid Wasm memory contract "$path": $error');
 		}
@@ -83,8 +83,7 @@ class MemoryContractCodec {
 	/** Binary payload embedded in the guest Wasm custom section. */
 	public static function encode(contract:MemoryContract):Bytes {
 		validate(contract);
-		var output = new BytesOutput();
-		output.bigEndian = false;
+		var output = new ByteWriter();
 		output.writeString(MAGIC);
 		output.writeByte(contract.version);
 		output.writeInt32(contract.pageSize);

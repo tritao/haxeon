@@ -4,6 +4,7 @@ import compiler.Compiler;
 import compiler.backend.hl.incremental.HlModuleAssembler;
 import compiler.driver.CompilerSession;
 import std.memory.Collector;
+import std.process.Environment;
 
 private typedef CensusStep = {name:String, release:() -> Void}
 
@@ -23,11 +24,11 @@ class CompilerMemoryCensus {
 
 	public static function run(session:CompilerSession):Bool {
 		#if hl
-		if (Sys.getEnv("HAXEON_COMPILER_CENSUS") == null || done)
+		if (Environment.variable("HAXEON_COMPILER_CENSUS") == null || done)
 			return false;
 		// HAXEON_COMPILER_CENSUS_BUILD=<n> takes the census after the n-th build of the worker (default the first), to see an edited state.
 		builds++;
-		var wanted = Sys.getEnv("HAXEON_COMPILER_CENSUS_BUILD");
+		var wanted = Environment.variable("HAXEON_COMPILER_CENSUS_BUILD");
 		if (builds < (wanted == null ? 1 : Std.parseInt(wanted) ?? 1))
 			return false;
 		done = true;
@@ -52,7 +53,7 @@ class CompilerMemoryCensus {
 		if (compiler == null)
 			return;
 		var steps = stepsOf(session, compiler),
-			limit = Sys.getEnv("HAXEON_COMPILER_CENSUS_STEPS"),
+			limit = Environment.variable("HAXEON_COMPILER_CENSUS_STEPS"),
 			count = steps.length;
 		if (limit != null)
 			count = Std.int(Math.min(count, Std.parseInt(limit) ?? count));
@@ -138,7 +139,7 @@ class CompilerMemoryCensus {
 				release: () -> state.declarationOwners = new compiler.semantic.DeclarationOwners()
 			}];
 		// HAXEON_COMPILER_CENSUS=kinds: each query kind that is left is a step of its own.
-		if (Sys.getEnv("HAXEON_COMPILER_CENSUS") == "kinds")
+		if (Environment.variable("HAXEON_COMPILER_CENSUS") == "kinds")
 			for (kind in state.queries.registeredKinds())
 				steps.push({name: "kind " + kind.kindName, release: kind.dropValues});
 		else

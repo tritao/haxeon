@@ -6,7 +6,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrCallRequest.IrCallRequests;
 import compiler.ir.passes.enums.IrArrayRuntimeNatives;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
-import sys.thread.Mutex;
+import std.thread.Mutex;
 
 /**
  * A name the IR refers to, such as a call's target, backed directly by the compiler's process-wide `SymbolTable` (`SymbolId`):

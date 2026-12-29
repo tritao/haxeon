@@ -382,7 +382,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 				threads = count >= 64 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1,
 				workers:Array<IrClosedTagWorker> = [for (_ in 0...threads) new IrClosedTagWorker()];
 			if (threads > 1) {
-				var lock = new sys.thread.Mutex(), nextWorker = 0;
+				var lock = new std.thread.Mutex(), nextWorker = 0;
 				compiler.core.Parallel.forEachWith(count, threads, () -> {
 					lock.acquire();
 					var worker = workers[nextWorker++];

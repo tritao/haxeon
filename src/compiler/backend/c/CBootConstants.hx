@@ -82,7 +82,7 @@ class CBootConstants {
 			case null: "";
 			case BootInt(value): 'i$value';
 			case BootFloat(value):
-				var bits = haxe.io.FPHelper.doubleToI64(value);
+				var bits = runtime.FloatBits.toInt64(value);
 				'f${bits.high}:${bits.low}';
 			case BootBool(value): 'b$value';
 		}

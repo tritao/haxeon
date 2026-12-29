@@ -1,5 +1,6 @@
 package compiler.ir.reuse;
 
+import compiler.core.ByteWriter;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
 import compiler.ir.IrTypeIdentity;
@@ -427,7 +428,7 @@ private class WalkSectionCache<T> {
 	public function new() {}
 
 	public function digest(nextItems:Array<T>, nameOf:(T) -> String,
-			writeEntry:(haxe.io.BytesOutput, T) -> Void):std.bytes.Bytes {
+			writeEntry:(ByteWriter, T) -> Void):std.bytes.Bytes {
 		var prevDigests = entryDigests, prevDigest = cachedDigest, prevItems = items, count = nextItems.length;
 		if (prevDigests != null && prevDigest != null && prevItems.length == count) {
 			var allSame = true;
@@ -468,8 +469,7 @@ private class WalkSectionCache<T> {
 					continue;
 				}
 			}
-			var output = new haxe.io.BytesOutput();
-			output.bigEndian = false;
+			var output = new ByteWriter();
 			writeEntry(output, item);
 			var entryDigest = std.crypto.Sha256.digest(output.getBytes());
 			nextDigests.blit(4 + i * 32, entryDigest, 0, 32);

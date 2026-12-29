@@ -1,12 +1,11 @@
 package compiler.formatter;
 
+import compiler.core.DiskFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TomlDocument;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import haxe.Json;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * The formatting of a source file, from its project: the nearest `format` section above it, else the standard style (tabs, 120
@@ -52,7 +51,7 @@ class ProjectFormat {
 
 	/** The configuration for the file at `path` (it need not exist, so `<dir>/<stdin>` names a directory's). */
 	public function forFile(path:String):FormatConfig {
-		var directory = Paths.directory(FileSystem.absolutePath(path)), visited = [], config:Null<FormatConfig> = null;
+		var directory = Paths.directory(DiskFiles.absolutePath(path)), visited = [], config:Null<FormatConfig> = null;
 		while (true) {
 			var cached = cache.get(directory);
 			if (cached != null) {
@@ -77,7 +76,7 @@ class ProjectFormat {
 
 	/** What the sources of the manifest at `path` would follow without a `format` section of its own; null for the standard style. */
 	public static function inherited(path:String):Null<FormatConfig> {
-		var directory = Paths.directory(FileSystem.absolutePath(path)), config = workspaceFormat(directory);
+		var directory = Paths.directory(DiskFiles.absolutePath(path)), config = workspaceFormat(directory);
 		while (config == null) {
 			var parent = parentOf(directory);
 			if (parent == null)
@@ -90,12 +89,12 @@ class ProjectFormat {
 
 	static function manifestFormat(directory:String):Null<FormatConfig> {
 		var manifest = Paths.join([directory, MANIFEST]);
-		return FileSystem.exists(manifest) ? read(manifest) : null;
+		return DiskFiles.exists(manifest) ? read(manifest) : null;
 	}
 
 	/** The directory above `directory`, or null where the lookup ends: at a repository's root or the file system's. */
 	static function parentOf(directory:String):Null<String> {
-		if (FileSystem.exists(Paths.join([directory, ".git"])))
+		if (DiskFiles.exists(Paths.join([directory, ".git"])))
 			return null;
 		var parent = Paths.directory(directory);
 		return parent == directory || parent == "" ? null : parent;
@@ -107,9 +106,9 @@ class ProjectFormat {
 	 * the order the directory lists them in.
 	 */
 	static function workspaceFormat(directory:String):Null<FormatConfig> {
-		if (!FileSystem.isDirectory(directory))
+		if (!DiskFiles.isDirectory(directory))
 			return null;
-		var names = FileSystem.readDirectory(directory);
+		var names = DiskFiles.readDirectory(directory);
 		names.sort(Reflect.compare);
 		var toml = workspaceFormatWithSuffix(directory, names, WORKSPACE_TOML_SUFFIX);
 		return toml != null ? toml : workspaceFormatWithSuffix(directory, names, WORKSPACE_JSON_SUFFIX);
@@ -120,7 +119,7 @@ class ProjectFormat {
 		var config:Null<FormatConfig> = null, origin = "";
 		for (name in names) {
 			var path = Paths.join([directory, name]);
-			if (!name.endsWith(suffix) || FileSystem.isDirectory(path))
+			if (!name.endsWith(suffix) || DiskFiles.isDirectory(path))
 				continue;
 			var found = read(path);
 			if (found == null)
@@ -144,7 +143,7 @@ class ProjectFormat {
 	public static function read(manifest:String):Null<FormatConfig> {
 		var isToml = Paths.extension(manifest).toLowerCase() == "toml", raw:Dynamic;
 		try
-			raw = isToml ? TomlDocument.parse(File.getContent(manifest)) : Json.parse(File.getContent(manifest))
+			raw = isToml ? TomlDocument.parse(DiskFiles.readText(manifest)) : Json.parse(DiskFiles.readText(manifest))
 		catch (error:Exception)
 			throw new InternalError('$manifest: not valid ${isToml ? "TOML" : "JSON"}: $error');
 		var section:Dynamic = Reflect.field(raw, "format");

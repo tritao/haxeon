@@ -1,9 +1,11 @@
 package compiler.driver;
 
 import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.core.DiskFiles;
 import compiler.driver.CompilerSession;
 import std.memory.Collector;
-import sys.io.File;
+import std.process.Environment;
+import std.time.Clock;
 
 /**
  * A compiler worker's memory after a build, for finding what a warm session keeps (see docs/reports/2026-11-compiler-memory.md): with HAXEON_COMPILER_MEMORY_LOG=<file> every build
@@ -19,26 +21,24 @@ class CompilerMemoryLog {
 
 	public static function record(label:String, ?session:CompilerSession):Void {
 		#if hl
-		var path = Sys.getEnv("HAXEON_COMPILER_MEMORY_LOG");
+		var path = Environment.variable("HAXEON_COMPILER_MEMORY_LOG");
 		if (path == null)
 			return;
 		var build = ++builds;
 		var heapBefore = Collector.heapBytes().toFloat(),
 			residentBefore = residentGb(),
-			startedAt = Sys.time();
+			startedAt = Clock.unixTime();
 		Collector.collectFully();
-		var collectedMs = (Sys.time() - startedAt) * 1000.0;
+		var collectedMs = (Clock.unixTime() - startedAt) * 1000.0;
 		var line =
 			'$label heap-before=${gb(heapBefore)} live-after-major=${gb(Collector.heapBytes().toFloat())} resident-before=$residentBefore resident-after=${residentGb()} '
 			+ 'allocated-total=${gb(Collector.allocatedBytes().toFloat())} major-ms=${Std.int(collectedMs)}';
 		if (session != null)
 			line += ' modules=' + moduleIdentities(session);
 		line += ' build=$build\n';
-		var out = File.append(path);
-		out.writeString(line);
-		out.close();
-		var dump = Sys.getEnv("HAXEON_COMPILER_HEAP_DUMP"),
-			on = Sys.getEnv("HAXEON_COMPILER_HEAP_DUMP_ON");
+		DiskFiles.appendText(path, line);
+		var dump = Environment.variable("HAXEON_COMPILER_HEAP_DUMP"),
+			on = Environment.variable("HAXEON_COMPILER_HEAP_DUMP_ON");
 		if (dump != null && (on == null || on.split(",").contains(Std.string(build))))
 			Collector.writeHeapDump(dump + "." + build);
 		#end
@@ -66,10 +66,8 @@ class CompilerMemoryLog {
 
 	static function residentGb():String {
 		try {
-			var input = File.read("/proc/self/statm"),
-				text = input.readAll().toString();
-			input.close();
-			var fields = text.trim().split(" ");
+			var text = DiskFiles.readStream("/proc/self/statm"),
+				fields = text.trim().split(" ");
 			return Std.string(Math.round(Std.parseFloat(fields[1]) * 4096.0 / 1073741.824) / 1000.0);
 		} catch (_:Exception)
 			return "?";

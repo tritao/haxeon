@@ -1,8 +1,7 @@
 package compiler.driver;
 
+import compiler.core.DiskFiles;
 import std.bytes.Bytes;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * The history of a live module recorded beside it (`<output>.live.state`, written by `CompilerSession.recordLiveState`), as the CLI
@@ -15,18 +14,16 @@ class LiveHistoryFile {
 	 */
 	public static function isRecorded(output:String):Bool {
 		var state = output + ".live.state", marker = output + ".live.full";
-		if (!FileSystem.exists(state) || !FileSystem.exists(marker))
+		if (!DiskFiles.exists(state) || !DiskFiles.exists(marker))
 			return false;
 		// The history is megabytes; its key, which starts with the marker (`CompilerSession.liveStateKey`), is its first line.
-		var expected = Bytes.ofString(File.getContent(marker) + " ");
-		if (FileSystem.stat(state).size < expected.length)
+		var expected = Bytes.ofString(DiskFiles.readText(marker) + " ");
+		if (DiskFiles.size(state) < expected.length)
 			return false;
-		var input = File.read(state, true);
-		var read = try input.read(expected.length) catch (error:Exception) {
-			input.close();
-			throw error;
-		}
-		input.close();
+		var input = DiskFiles.open(state, Read);
+		defer _ = input.close();
+		var read = Bytes.alloc(expected.length);
+		DiskFiles.readExactly(input, read, 0, read.length);
 		return read.compare(expected) == 0;
 	}
 }

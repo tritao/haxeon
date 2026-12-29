@@ -1,12 +1,11 @@
 package compiler.driver;
 
 import compiler.Compiler;
+import compiler.core.DiskFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.driver.CompilerRequest.PackageSourceRoot;
 import compiler.modules.ModulePath;
-import sys.FileSystem;
-import sys.io.File;
 
 /** A source root as every file under it is matched: its canonical path with a trailing slash, and the package its files belong to, if any. */
 private typedef ResolvedRoot = {
@@ -123,7 +122,7 @@ class SourceManifestLoader {
 		try {
 			for (path in ordered) {
 				current = path;
-				var source = readSource == null ? File.getContent(path) : readSource(path);
+				var source = readSource == null ? DiskFiles.readText(path) : readSource(path);
 				if (source == null)
 					continue;
 				placed.set(path, true);
@@ -158,8 +157,8 @@ class SourceManifestLoader {
 
 	/** The text of the file at `path`, or null when there is none to read. */
 	static function readable(path:String):Null<String>
-		return try (FileSystem.exists(path)
-			&& !FileSystem.isDirectory(path)) ? File.getContent(path) : null catch (_:Exception) null;
+		return try (DiskFiles.exists(path)
+			&& !DiskFiles.isDirectory(path)) ? DiskFiles.readText(path) : null catch (_:Exception) null;
 
 	/** The roots in `paths` resolved once, so that placing each of many files does not canonicalize every root again. */
 	static function resolve(paths:Array<String>, ?packageNames:Array<String>):Array<ResolvedRoot> {
@@ -252,7 +251,7 @@ class SourceManifestLoader {
 	static function canonicalPath(path:String):String {
 		var normalized = normalizePath(path);
 		return normalizePath(Paths.normalize(Paths.isAbsolute(normalized)
-			? normalized : FileSystem.absolutePath(normalized)));
+			? normalized : DiskFiles.absolutePath(normalized)));
 	}
 
 	static function normalizePath(path:String):String

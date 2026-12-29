@@ -2,9 +2,9 @@ package compiler.backend.hl;
 
 import compiler.backend.hl.HlCode.HlFunctionIdentity;
 import compiler.backend.hl.HlCode.HlTypeDef;
+import compiler.core.ByteReader;
 import compiler.core.InternalError;
 import std.bytes.Bytes;
-import haxe.io.BytesInput;
 import std.compression.Lz4Block;
 
 /**
@@ -44,8 +44,7 @@ class HlModuleReader {
 	}
 
 	static function readDense(bytes:Bytes):HlModule {
-		var input = new BytesInput(bytes);
-		input.bigEndian = false;
+		var input = new ByteReader(bytes);
 		if (bytes.length < 4 || input.readString(3) != "HLB")
 			throw new InternalError("Not a HashLink module");
 		var version = input.readByte();
@@ -180,13 +179,13 @@ class HlModuleReader {
 
 	/** A COMPRESSED section's payload: its decoded size, then the LZ4 block. */
 	static function decompress(payload:Bytes):Bytes {
-		var input = new BytesInput(payload), size = unsigned(input);
+		var input = new ByteReader(payload), size = unsigned(input);
 		return Lz4Block.decompress(payload, input.position, payload.length - input.position, size);
 	}
 
 	/** The function identities of a FUNCTION_IDENTITIES section, as HlWriter.encodeFunctionIdentities writes them. */
 	public static function functionIdentities(payload:Bytes):Array<HlFunctionIdentity> {
-		var input = new BytesInput(payload);
+		var input = new ByteReader(payload);
 		function text():String
 			return input.readString(unsigned(input));
 		return [for (_ in 0...unsigned(input))
@@ -207,7 +206,7 @@ class HlModuleReader {
 	 * The file and line of each instruction, as `hl_read_debug_infos` decodes them: a file change (bit 0), a run of
 	 * instructions on one line then a line delta (bit 1), one instruction after a small delta (bit 2), or an absolute line.
 	 */
-	static function readLines(input:BytesInput, count:Int, files:Int):Array<HlModuleLine> {
+	static function readLines(input:ByteReader, count:Int, files:Int):Array<HlModuleLine> {
 		var result:Array<HlModuleLine> = [], file = -1, line = 0;
 		while (result.length < count) {
 			var c = input.readByte();
@@ -234,7 +233,7 @@ class HlModuleReader {
 		return result;
 	}
 
-	static inline function unsigned(input:BytesInput):Int
+	static inline function unsigned(input:ByteReader):Int
 		return HlBytecodeInput.unsigned(input, "HLB");
 }
 

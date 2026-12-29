@@ -118,7 +118,7 @@ class IrBodyBuilder {
 	}
 
 	@:processWide("per-thread IrBodyBuilder scratch for parallel IR stages")
-	static final threadBuilder = new sys.thread.Tls<Null<IrBodyBuilder>>();
+	static final threadBuilder = new std.thread.ThreadLocal<Null<IrBodyBuilder>>();
 
 	/** A reusable builder owned by the calling thread, for parallel IR stages. */
 	public static function worker():IrBodyBuilder {

@@ -5,6 +5,8 @@ import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlFunction.HlDebugLocation;
 import compiler.backend.hl.HlFunction.HlInstruction;
 import compiler.backend.hl.HlType.HlValueKind;
+import compiler.core.DiskFiles;
+import compiler.core.ErrorStream;
 import compiler.core.InternalError;
 import compiler.core.SegmentedOutput;
 import compiler.core.SourceAnchor.SourceAnchors;
@@ -12,7 +14,6 @@ import std.bytes.Bytes as HaxeBytes;
 import std.bytes.BytesBuffer;
 import std.bytes.SegmentedBytes;
 import std.compression.Lz4Block;
-import sys.io.File;
 
 /** The source locations of one function's opcodes, by the function's index; `locations[i]` belongs to opcode i. */
 typedef HlOpcodeSourceSpanGroup = {
@@ -97,17 +98,17 @@ class HlWriter {
 	/** Writes a module to `path` through a temporary file beside it, so a reader never sees half a module. */
 	public static function saveSegments(module:SegmentedBytes, path:String):Void {
 		var temporary = path + ".tmp." + Std.string(Std.random(0x3fffffff)),
-			destination = File.write(temporary, true),
+			destination = DiskFiles.open(temporary, Write),
 			open = true;
 		try {
-			SegmentedOutput.write(module, destination);
+			SegmentedOutput.writeStream(module, destination);
 			open = false;
-			destination.close();
-			sys.FileSystem.rename(temporary, path);
+			DiskFiles.written(destination.close());
+			DiskFiles.rename(temporary, path);
 		} catch (error:Exception) {
 			if (open)
-				try destination.close() catch (_:Exception) {}
-			try sys.FileSystem.deleteFile(temporary) catch (_:Exception) {}
+				_ = destination.close();
+			try DiskFiles.deleteFile(temporary) catch (_:Exception) {}
 			throw error;
 		}
 	}
@@ -250,8 +251,7 @@ class HlWriter {
 		];
 		var scalarConstants = code.ints.length * 4 + code.floats.length * 8;
 		var header = prefix - strings - debugFiles - types - globals - natives - scalarConstants;
-		Sys.stderr()
-			.writeString('SIZE_CENSUS {"target":"hl","header":' + header + ',"scalarConstants":' + scalarConstants
+		ErrorStream.write('SIZE_CENSUS {"target":"hl","header":' + header + ',"scalarConstants":' + scalarConstants
 			+ ',"strings":' + strings
 			+ ',"debugFiles":' + debugFiles + ',"types":' + (types - reflection) + ',"reflectionMembers":' + reflection
 			+ ',"globals":' + globals

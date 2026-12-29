@@ -584,7 +584,7 @@ class IrRuntimeSurface {
 	 */
 	static function readNeeds(functions:Array<IrFunction>, cNativeNames:Map<String, Bool>,
 			runtimeSymbols:Map<String, String>, fastPaths:Map<String, Bool>):Array<Int> {
-		var count = functions.length, flags:Array<Int> = [], lock = new sys.thread.Mutex();
+		var count = functions.length, flags:Array<Int> = [], lock = new std.thread.Mutex();
 		flags.resize(count);
 		// Each thread works out what a call of a name needs once.
 		compiler.core.Parallel.forEachWith(count, IrColdReads.threads(count), () -> new Map<Int, Int>(),

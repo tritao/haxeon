@@ -1,15 +1,15 @@
 package compiler.ir.codec;
 
+import compiler.core.ByteWriter;
 import compiler.core.WideDigest;
-import haxe.io.Bytes;
-import haxe.io.BytesOutput;
-import haxe.io.Encoding;
+import std.bytes.Bytes;
+import std.bytes.Encoding;
 
 /**
  * An output for the IR's codecs that digests what they write and keeps none of it: two values whose encodings have the same digest
  * are taken to be the same, whatever the codec writes of them. Used again after `reset`, it allocates nothing.
  */
-class DigestOutput extends BytesOutput {
+class DigestOutput extends ByteWriter {
 	final digest = new WideDigest();
 
 	/** The bytes written since the last whole word, and how many bits they fill. */
@@ -19,7 +19,6 @@ class DigestOutput extends BytesOutput {
 
 	public function new() {
 		super();
-		bigEndian = false;
 	}
 
 	/** Starts another value. */
@@ -56,7 +55,7 @@ class DigestOutput extends BytesOutput {
 		return length;
 	}
 
-	override public function writeString(value:String, ?encoding:Encoding):Void {
+	override public function writeString(value:String, encoding:Encoding = Utf8):Void {
 		var bytes = Bytes.ofString(value, encoding);
 		writeBytes(bytes, 0, bytes.length);
 	}

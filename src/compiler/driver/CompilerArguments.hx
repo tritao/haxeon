@@ -2,12 +2,12 @@ package compiler.driver;
 
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
+import compiler.core.DiskFiles;
 import compiler.core.UsageError;
 import compiler.driver.CompilerRequest.CompileSessionMode;
 import compiler.driver.CompilerRequest.PackageSourceRoot;
 import compiler.driver.CompilerRequest.QueryStoreMode;
 import compiler.driver.DiagnosticFormat;
-import sys.io.File;
 
 /** Parses and validates the stable command-line build interface. */
 class CompilerArguments {
@@ -122,7 +122,7 @@ class CompilerArguments {
 			else if (argument.startsWith("--stdlib="))
 				stdlib = value(argument, "--stdlib=");
 			else if (argument.startsWith("--sources-file=")) {
-				var manifest = File.getContent(value(argument, "--sources-file="));
+				var manifest = DiskFiles.readText(value(argument, "--sources-file="));
 				for (path in manifest.split("\n")) {
 					if (path.endsWith("\r"))
 						path = path.removeSuffix("\r");

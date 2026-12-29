@@ -1,5 +1,6 @@
 package compiler.ir.codec;
 
+import compiler.core.ByteReader.EndOfBytes;
 import compiler.core.IntColumn;
 import compiler.core.InternalError;
 import compiler.ir.IrColumn;
@@ -7,8 +8,8 @@ import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import std.bytes.Bytes;
-import haxe.io.BytesInput;
-import haxe.io.BytesOutput;
+import compiler.core.ByteReader;
+import compiler.core.ByteWriter;
 
 /**
  * The identities IR bodies name, written as tables that rows index (ADR 0025, 3): strings by their text, types by their
@@ -28,7 +29,7 @@ class IrIdentityWriter {
 	var stringSize = 0;
 	final typeIndices:IdIndices;
 	final typeEnds = new IrColumn();
-	final typeBytes = new BytesOutput();
+	final typeBytes = new ByteWriter();
 	final symbolIndices:IdIndices;
 	final symbols = new IrColumn();
 	final anchorIndices:IdIndices;
@@ -44,7 +45,6 @@ class IrIdentityWriter {
 
 	function new(fingerprint:Bool, dense:Bool) {
 		this.fingerprint = fingerprint;
-		typeBytes.bigEndian = false;
 		typeIndices = new IdIndices(dense);
 		symbolIndices = new IdIndices(dense);
 		anchorIndices = new IdIndices(dense);
@@ -403,10 +403,9 @@ class IrIdentityReader {
 		var start = index == 0 ? 0 : int(IrBodyCodec.TYPE_ENDS, index - 1), end = int(IrBodyCodec.TYPE_ENDS, index);
 		if (start < 0 || end < start || end > lengths[IrBodyCodec.TYPE_BYTES])
 			throw new InternalError("Invalid IR body type table");
-		var input = new BytesInput(bytes.sub(offsets[IrBodyCodec.TYPE_BYTES] + start, end - start));
-		input.bigEndian = false;
+		var input = new ByteReader(bytes.sub(offsets[IrBodyCodec.TYPE_BYTES] + start, end - start));
 		var type = try IrTypeCodec.readType(input, end - start,
-			0) catch (_:haxe.io.Eof) throw new InternalError("Truncated IR body type");
+			0) catch (_:EndOfBytes) throw new InternalError("Truncated IR body type");
 		if (input.position != end - start)
 			throw new InternalError("Trailing IR body type data");
 		var id = IrTypeIds.id(type);

@@ -3542,7 +3542,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var waves = wavesByDepth(resolved);
 		var waveCallees = new IrWaveCopyElisionCallees(idsByKey, pristine, resolved, MaxSubclassWalk),
 			workers = [for (_ in 0...threads) new IrWaveWorker(table)],
-			workerLock = new sys.thread.Mutex(),
+			workerLock = new std.thread.Mutex(),
 			waveBodies:Array<Null<IrBody>> = [],
 			waveUnchanged:Array<Bool> = [];
 		for (wave in waves) {
@@ -3844,7 +3844,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			for (_ in 0...threads)
 				new IrMemoWaveWorker(objects, subclasses, idsByKey, functions, resolved, MaxSubclassWalk)
 		],
-			workerLock = new sys.thread.Mutex(),
+			workerLock = new std.thread.Mutex(),
 			waveDirty:Array<Int> = [],
 			waveResults:Array<Null<IrMemoWaveResult>> = [];
 		for (wave in waves) {

@@ -1,6 +1,8 @@
 package compiler.core;
 
 import std.fs.Path as FsPath;
+import std.process.Environment;
+import std.process.OperatingSystem;
 import std.text.TextIndex;
 
 /**
@@ -8,7 +10,7 @@ import std.text.TextIndex;
  * Windows separator and drive-letter/case differences never cause map-key or lookup mismatches.
  */
 class Paths {
-	static final windows:Bool = Sys.systemName() == "Windows";
+	static final windows:Bool = Environment.operatingSystem() == OperatingSystem.Windows;
 
 	/**
 	 * Normalizes separators to `/` and collapses `.`, `..`, and redundant slashes while preserving
@@ -133,7 +135,7 @@ class Paths {
 	}
 
 	/**
-	 * A key for a path returned by `FileSystem.fullPath`. POSIX realpath already resolved the segments.
+	 * A key for a path returned by `DiskFiles.fullPath`. POSIX realpath already resolved the segments.
 	 * A backslash still needs our separator policy, and Windows keys also need case folding.
 	 */
 	public static function resolvedKey(resolved:String):String

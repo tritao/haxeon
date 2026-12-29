@@ -1,5 +1,7 @@
 package compiler.ir.passes.cleanup;
 
+import compiler.core.ErrorStream;
+import std.process.Environment;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -84,7 +86,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	}
 
 	static inline function envFlagEnabled(name:String):Bool {
-		var value = Sys.getEnv(name);
+		var value = Environment.variable(name);
 		return value != null && !value.isEmpty() && value != "0";
 	}
 
@@ -656,27 +658,22 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
 		if (sroaStatsEnabled) {
 			var total = eliminatedObjects + eliminatedEnums + eliminatedArrays;
-			Sys.stderr()
-				.writeString('IR_ESCAPE_SROA objects=$eliminatedObjects enums=$eliminatedEnums arrays=$eliminatedArrays total=$total functions=$eliminatedSroaFunctions\n');
+			ErrorStream.write('IR_ESCAPE_SROA objects=$eliminatedObjects enums=$eliminatedEnums arrays=$eliminatedArrays total=$total functions=$eliminatedSroaFunctions\n');
 		}
 		if (sccpStatsEnabled) {
-			Sys.stderr()
-				.writeString('IR_SCCP values=$sccpFoldedValues branches=$sccpFoldedBranches blocks=$sccpRemovedBlocks functions=$sccpFunctions\n');
+			ErrorStream.write('IR_SCCP values=$sccpFoldedValues branches=$sccpFoldedBranches blocks=$sccpRemovedBlocks functions=$sccpFunctions\n');
 		}
 		if (bceStatsEnabled) {
 			var total = eliminatedLoop + eliminatedGuard + eliminatedConst + eliminatedRedundant;
-			Sys.stderr()
-				.writeString('IR_BCE total=$total loop=$eliminatedLoop guard=$eliminatedGuard const=$eliminatedConst redundant=$eliminatedRedundant functions=$eliminatedBceFunctions\n');
+			ErrorStream.write('IR_BCE total=$total loop=$eliminatedLoop guard=$eliminatedGuard const=$eliminatedConst redundant=$eliminatedRedundant functions=$eliminatedBceFunctions\n');
 		}
 		if (licmStatsEnabled) {
 			var total = hoistedPure + hoistedArraySize + hoistedFieldGet;
-			Sys.stderr()
-				.writeString('IR_LICM total=$total pure=$hoistedPure array_size=$hoistedArraySize field_get=$hoistedFieldGet functions=$hoistedFunctions\n');
+			ErrorStream.write('IR_LICM total=$total pure=$hoistedPure array_size=$hoistedArraySize field_get=$hoistedFieldGet functions=$hoistedFunctions\n');
 		}
 		if (gvnStatsEnabled) {
 			var total = gvnPure + gvnArraySize + gvnFieldGet;
-			Sys.stderr()
-				.writeString('IR_GVN total=$total pure=$gvnPure array_size=$gvnArraySize field_get=$gvnFieldGet functions=$gvnFunctions\n');
+			ErrorStream.write('IR_GVN total=$total pure=$gvnPure array_size=$gvnArraySize field_get=$gvnFieldGet functions=$gvnFunctions\n');
 		}
 		return functions;
 	}

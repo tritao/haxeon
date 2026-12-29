@@ -8,8 +8,8 @@ import compiler.ir.IrFunction;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.codec.IrTypeCodec;
 import std.bytes.Bytes;
-import haxe.io.BytesInput;
-import haxe.io.BytesOutput;
+import compiler.core.ByteReader;
+import compiler.core.ByteWriter;
 import compiler.backend.wasm.WasmTypeIdPlan;
 
 typedef WasmFunctionIdentity = {
@@ -65,8 +65,7 @@ class WasmPatch {
 			for (name in selected.keys())
 				if (!byName.exists(name))
 					throw new InternalError('Unknown changed Wasm function "$name"');
-		var output = new BytesOutput();
-		output.bigEndian = false;
+		var output = new ByteWriter();
 		output.writeString("HWP");
 		output.writeByte(VERSION);
 		var entries = selected == null ? all : [for (entry in all) if (selected.exists(entry.name)) entry];
@@ -83,8 +82,7 @@ class WasmPatch {
 	public static function tableManifest(slots:Map<String, Int>):Bytes {
 		var names = [for (name in slots.keys()) name];
 		names.sort(Reflect.compare);
-		var output = new BytesOutput();
-		output.bigEndian = false;
+		var output = new ByteWriter();
 		output.writeString("HWT");
 		output.writeByte(VERSION);
 		output.writeInt32(names.length);
@@ -97,8 +95,7 @@ class WasmPatch {
 	}
 
 	public static function readManifest(bytes:Bytes):Array<WasmFunctionIdentity> {
-		var input = new BytesInput(bytes);
-		input.bigEndian = false;
+		var input = new ByteReader(bytes);
 		if (input.readString(3) != "HWP" || input.readByte() != VERSION)
 			throw new InternalError("Invalid Wasm patch manifest");
 		var result:Array<WasmFunctionIdentity> = [];
@@ -116,8 +113,7 @@ class WasmPatch {
 	}
 
 	public static function readTableManifest(bytes:Bytes):Array<WasmTableIdentity> {
-		var input = new BytesInput(bytes);
-		input.bigEndian = false;
+		var input = new ByteReader(bytes);
 		if (input.readString(3) != "HWT" || input.readByte() != VERSION)
 			throw new InternalError("Invalid Wasm table manifest");
 		var result:Array<WasmTableIdentity> = [];
@@ -159,7 +155,7 @@ class WasmPatch {
 		return hash;
 	}
 
-	static function readCount(input:BytesInput, limit:Int):Int {
+	static function readCount(input:ByteReader, limit:Int):Int {
 		var count = input.readInt32();
 		if (count < 0 || count > 0x100000 || input.position > limit)
 			throw new InternalError("Invalid Wasm patch manifest count");

@@ -22,7 +22,7 @@ import std.memory.Arena.ArenaMark;
  */
 class IrScratchArena {
 	@:processWide("per-thread arena for the scratch of one function's analysis")
-	static final threadArena = new sys.thread.Tls<Null<Arena>>();
+	static final threadArena = new std.thread.ThreadLocal<Null<Arena>>();
 
 	/** The most a thread keeps between functions: past it the arena goes back to its first chunk, so one huge function pins nothing. */
 	static inline final KEPT_BYTES = 1 << 20;

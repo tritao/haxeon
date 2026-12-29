@@ -3,7 +3,7 @@ package compiler.ir;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
 import compiler.ir.Ir.IrType;
-import sys.thread.Mutex;
+import std.thread.Mutex;
 
 /**
  * Dense ids for IR types, one table for the process, like `IrSymbol`: equal types (by `IrTypeIdentity.same`) get one id, in the

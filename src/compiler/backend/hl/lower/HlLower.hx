@@ -1,5 +1,7 @@
 package compiler.backend.hl.lower;
 
+import compiler.core.ErrorStream;
+import std.time.Clock;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
@@ -267,7 +269,7 @@ class HlLower {
 			?manifestInputs:compiler.backend.hl.persistence.HlSectionManifest.HlManifestInputs,
 			?slots:compiler.backend.hl.incremental.HlFunctionSlots,
 			?programChange:compiler.ir.pipeline.IrFunctionStages.ProgramChange):MeasuredHlCode {
-		var startedAt = Sys.time() * 1000.0;
+		var startedAt = Clock.unixTime() * 1000.0;
 		var allocationAtStart = AllocationMeter.sample();
 		var affected = regenerated;
 		var cacheEmpty = published == null || !published.entries.iterator().hasNext();
@@ -294,7 +296,7 @@ class HlLower {
 					selected.set(name, true);
 				IrVerifier.verifyFunctions(program, selected);
 			}
-		var verifiedAt = Sys.time() * 1000.0,
+		var verifiedAt = Clock.unixTime() * 1000.0,
 			allocationAfterVerification = AllocationMeter.sample(),
 			relocatable = !trustCache && (queries != null || checkReuse),
 			lowerer = new HlLower(program, symbols, indices, affected, runtimeNatives, fieldReserve,
@@ -759,7 +761,7 @@ class HlLower {
 				if (declared != "")
 					slotFieldNames.set(declared, true);
 			}
-		var startedAt = Sys.time() * 1000.0;
+		var startedAt = Clock.unixTime() * 1000.0;
 		var allocationAtStart = AllocationMeter.sample();
 		var layoutExtended = false;
 		if (!functionIndices.iterator().hasNext()) {
@@ -897,7 +899,7 @@ class HlLower {
 			// Stored sections already hold the signatures. Linking still needs each library and
 			// exported symbol, including aliases whose IR name differs from the native symbol.
 			lowerNatives(runtimeNatives, false);
-			var metadataDoneAt = Sys.time() * 1000.0;
+			var metadataDoneAt = Clock.unixTime() * 1000.0;
 			var allocationAfterMetadata = AllocationMeter.sample();
 			var fnCount = program.functions.length;
 			var relocated:Array<compiler.backend.hl.incremental.HlLoweredFunction> =
@@ -907,7 +909,7 @@ class HlLower {
 			code.functions = [for (_ in 0...fnCount) SKIPPED_FUNCTION];
 			reusedFunctions = fnCount;
 			movedFunctions = 0;
-			var functionsDoneAt = Sys.time() * 1000.0;
+			var functionsDoneAt = Clock.unixTime() * 1000.0;
 			var allocationAfterFunctions = AllocationMeter.sample();
 			code.entryPoint = requireFunction(program.entryPoint);
 			code.ints = symbols.ints;
@@ -920,7 +922,7 @@ class HlLower {
 			code.relocations = new compiler.backend.hl.incremental.HlRelocations(code.functions, relocated,
 				[for (fn in program.functions) requireFunction(fn.name)], relocatedTypes, relocatedMoves, null, 0, 0, 0,
 				[]);
-			var finalizedAt = Sys.time() * 1000.0;
+			var finalizedAt = Clock.unixTime() * 1000.0;
 			var allocationAfterFinalize = AllocationMeter.sample();
 			allocationPhases = [
 				AllocationMeter.delta("backend-metadata", allocationAtStart, allocationAfterMetadata),
@@ -993,7 +995,7 @@ class HlLower {
 				}
 		}
 		var globalsBeforeLowering = symbols.globalCount;
-		var metadataDoneAt = Sys.time() * 1000.0;
+		var metadataDoneAt = Clock.unixTime() * 1000.0;
 		PeakProbe.mark("lower-metadata-done");
 		var allocationAfterMetadata = AllocationMeter.sample();
 		var chain = extended != null ? extended.chain : previousTables == null ? 0 : previousTables.chain + 1;
@@ -1465,8 +1467,7 @@ class HlLower {
 			skippedKeptTotal += skippedKept.length;
 			if (!reportedSkips) {
 				reportedSkips = true;
-				Sys.stderr()
-					.writeString('--check-reuse: kept functions could not be lowered again because their objects or fields are gone, e.g. ${skippedKept.slice(0, 3).join(", ")}\n');
+				ErrorStream.write('--check-reuse: kept functions could not be lowered again because their objects or fields are gone, e.g. ${skippedKept.slice(0, 3).join(", ")}\n');
 			}
 		}
 		// The String constants' globals each hold the literal's String: its data, its byte length and its hash, which a string map
@@ -1557,7 +1558,7 @@ class HlLower {
 				? extended.begun : symbols.lengths(), declarations, slots, settings, symbols, current, code.constants,
 				chain, serial, fnNames, fnIndices, program.functions, relocated, code.functions, relocatedTypes,
 				relocatedMoves, movedFunctions, relocationEpoch, programChange == null ? 0 : programChange.producer);
-		var functionsDoneAt = Sys.time() * 1000.0;
+		var functionsDoneAt = Clock.unixTime() * 1000.0;
 		PeakProbe.mark("lower-functions-done");
 		var allocationAfterFunctions = AllocationMeter.sample();
 		var allocationAfterSpanGroups = allocationAfterFunctions;
@@ -1575,7 +1576,7 @@ class HlLower {
 			}, Lz4Block.FAST));
 			allocationAfterSpanGroups = AllocationMeter.sample();
 		}
-		var debugDoneAt = Sys.time() * 1000.0;
+		var debugDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterDebug = AllocationMeter.sample();
 
 		code.entryPoint = requireFunction(program.entryPoint);
@@ -1595,7 +1596,7 @@ class HlLower {
 		else if (trustCache || sectioned)
 			code.relocations = compiler.backend.hl.incremental.HlRelocations.identity(code.functions,
 				trustCache ? relocated : null, liveChain, serial, extendedSerial, changed);
-		var finalizedAt = Sys.time() * 1000.0;
+		var finalizedAt = Clock.unixTime() * 1000.0;
 		var allocationAfterFinalize = AllocationMeter.sample();
 		allocationPhases = [
 			AllocationMeter.delta("backend-metadata", allocationAtStart, allocationAfterMetadata),

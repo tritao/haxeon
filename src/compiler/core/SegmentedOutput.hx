@@ -9,4 +9,10 @@ class SegmentedOutput {
 		for (index in 0...segments.segmentCount)
 			output.writeFullBytes(segments.segmentBytes(index), 0, segments.segmentLength(index));
 	}
+
+	/** Writes everything `segments` holds to the std stream `output`, in order. */
+	public static function writeStream(segments:SegmentedBytes, output:std.io.Writer):Void {
+		for (index in 0...segments.segmentCount)
+			DiskFiles.written(output.write(segments.segmentBytes(index), 0, segments.segmentLength(index)));
+	}
 }

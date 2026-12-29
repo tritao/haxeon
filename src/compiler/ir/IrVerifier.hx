@@ -2581,7 +2581,7 @@ class IrVerifier {
 	}
 
 	@:processWide("per-thread verification scratch for parallel IR verification")
-	static final tlsScratch = new sys.thread.Tls<IrVerifyScratch>();
+	static final tlsScratch = new std.thread.ThreadLocal<IrVerifyScratch>();
 
 	static function verifyScratch():IrVerifyScratch {
 		var current = tlsScratch.value;
@@ -3502,7 +3502,7 @@ class IrVerifyTable<V> {
 	final kind:Int;
 
 	@:processWide("per-thread IrFactReader for parallel memoized IR verification")
-	public static final threadReader = new sys.thread.Tls<Null<compiler.ir.reuse.IrFactReader>>();
+	public static final threadReader = new std.thread.ThreadLocal<Null<compiler.ir.reuse.IrFactReader>>();
 
 	public var reader:Null<compiler.ir.reuse.IrFactReader> = null;
 	public var useTlsReader:Bool = false;

@@ -1,10 +1,11 @@
 package compiler.driver;
 
+import compiler.core.DiskFiles;
 import compiler.core.Paths;
 import compiler.query.QueryStore.StoreUnreadable;
 import std.bytes.Bytes;
-import sys.FileSystem;
-import sys.io.File;
+import std.fs.FileHandle;
+import std.time.Clock;
 
 /**
  * A query store on disk (ADR 0025 decision 6): a directory of numbered segments (`QueryDatabase.save`), loaded oldest first from
@@ -45,7 +46,7 @@ class QueryStoreFiles {
 	public static function read(directory:String):StoreSegments {
 		var empty:StoreSegments = {segments: [], tip: NO_TIP};
 		// When a writer is writing the store's first segment, `LOCK` exists before any `.segment` file is renamed into place.
-		if (files(directory).length == 0 && !FileSystem.exists(Paths.join([directory, LOCK])))
+		if (files(directory).length == 0 && !DiskFiles.exists(Paths.join([directory, LOCK])))
 			return empty;
 		var release = lock(directory);
 		if (release == null)
@@ -58,7 +59,7 @@ class QueryStoreFiles {
 				tip: live.length == 0 ? NO_TIP : live[live.length - 1].id
 			};
 			if (live.length > 0)
-				File.saveContent(Paths.join([directory, USED]), "");
+				DiskFiles.writeText(Paths.join([directory, USED]), "");
 			release();
 			return result;
 		} catch (error:Exception) {
@@ -93,11 +94,11 @@ class QueryStoreFiles {
 	public static function lastUsedTime(directory:String):Float {
 		try {
 			var used = Paths.join([directory, USED]);
-			if (FileSystem.exists(used))
-				return FileSystem.stat(used).mtime.getTime() / 1000.0;
+			if (DiskFiles.exists(used))
+				return DiskFiles.modifiedSeconds(used);
 			var newest = 0.0;
 			for (file in live(directory)) {
-				var mtime = FileSystem.stat(file.path).mtime.getTime() / 1000.0;
+				var mtime = DiskFiles.modifiedSeconds(file.path);
 				if (mtime > newest)
 					newest = mtime;
 			}
@@ -112,7 +113,7 @@ class QueryStoreFiles {
 	 * reader started right after a writer that returned early observes the segment it was writing.
 	 */
 	public static function newestFirst(directory:String):Array<String> {
-		if (FileSystem.exists(Paths.join([directory, LOCK]))) {
+		if (DiskFiles.exists(Paths.join([directory, LOCK]))) {
 			var release = lock(directory);
 			if (release == null)
 				return [];
@@ -142,7 +143,7 @@ class QueryStoreFiles {
 		if (mapped != null)
 			return mapped;
 		#end
-		return File.getBytes(path);
+		return DiskFiles.readBytes(path);
 	}
 
 	/**
@@ -216,8 +217,8 @@ class QueryStoreFiles {
 	 */
 	public static function save(directory:String, tip:String, compactAt:Int,
 			write:(Bool, compiler.query.QueryStore.QueryStoreOutput) -> Void):Null<String> {
-		if (!FileSystem.exists(directory))
-			FileSystem.createDirectory(directory);
+		if (!DiskFiles.exists(directory))
+			DiskFiles.createDirectory(directory);
 		var release = lock(directory);
 		if (release == null)
 			return null;
@@ -236,13 +237,13 @@ class QueryStoreFiles {
 				output.finish();
 			} catch (error:Exception) {
 				output.close();
-				FileSystem.deleteFile(temporary);
+				DiskFiles.deleteFile(temporary);
 				throw error;
 			}
 			CompilerDriver.replaceFile(temporary, target);
 			if (whole)
 				removeReplaced(directory);
-			File.saveContent(Paths.join([directory, USED]), "");
+			DiskFiles.writeText(Paths.join([directory, USED]), "");
 			release();
 			return id;
 		} catch (error:Exception) {
@@ -266,31 +267,31 @@ class QueryStoreFiles {
 	 */
 	public static function evict(root:String, current:String, keptSeconds:Float = KEPT_SECONDS,
 			keptBytes:Float = KEPT_BYTES):Void {
-		var entries:Null<Array<String>> = try FileSystem.readDirectory(root) catch (_:Exception) null;
+		var entries:Null<Array<String>> = try DiskFiles.readDirectory(root) catch (_:Exception) null;
 		if (entries == null)
 			return;
-		var now = Sys.time(),
+		var now = Clock.unixTime(),
 			normalizedCurrent = Paths.normalize(current),
 			stores:Array<{directory:String, used:Float, bytes:Float}> = [],
 			total = 0.0;
 		for (name in entries) {
 			var directory = Paths.join([root, name]);
-			var isDir = try FileSystem.exists(directory)
-				&& FileSystem.isDirectory(directory) catch (_:Exception) false;
+			var isDir = try DiskFiles.exists(directory)
+				&& DiskFiles.isDirectory(directory) catch (_:Exception) false;
 			if (!isDir)
 				continue;
 			var used = Paths.join([directory, USED]),
 				bytes = 0.0;
 			for (file in files(directory))
 				try
-					bytes += FileSystem.stat(file.path).size
+					bytes += DiskFiles.size(file.path)
 				catch (_:Exception) {}
 			total += bytes;
 			if (Paths.normalize(directory) != normalizedCurrent) {
 				var usedTime = 0.0;
 				try
-					if (FileSystem.exists(used))
-						usedTime = FileSystem.stat(used).mtime.getTime() / 1000
+					if (DiskFiles.exists(used))
+						usedTime = DiskFiles.modifiedSeconds(used)
 				catch (_:Exception) {}
 				stores.push({
 					directory: directory,
@@ -307,24 +308,24 @@ class QueryStoreFiles {
 					continue;
 				remove(store.directory, files(store.directory));
 				try
-					FileSystem.deleteFile(Paths.join([store.directory, USED]))
+					DiskFiles.deleteFile(Paths.join([store.directory, USED]))
 				catch (_:Exception) {}
 				total -= store.bytes;
 				releaseLock();
 				// The lock's file and the directory go once the lock is released, which Windows requires: a process that took
 				// the lock meanwhile finds an empty store, and deleting only the lock file leaves any new segment it wrote.
 				try {
-					FileSystem.deleteFile(Paths.join([store.directory, LOCK]));
-					FileSystem.deleteDirectory(store.directory);
+					DiskFiles.deleteFile(Paths.join([store.directory, LOCK]));
+					DiskFiles.deleteDirectory(store.directory);
 				} catch (_:Exception) {}
 			}
 	}
 
 	/** The stores under `root`, one directory per store identity (`CompilerSession.storeDirectory`), by name. */
 	public static function stores(root:String):Array<String> {
-		if (!FileSystem.exists(root))
+		if (!DiskFiles.exists(root))
 			return [];
-		var names = [for (name in FileSystem.readDirectory(root)) if (FileSystem.isDirectory(Paths.join([
+		var names = [for (name in DiskFiles.readDirectory(root)) if (DiskFiles.isDirectory(Paths.join([
 			root,
 			name
 		]))) name];
@@ -340,14 +341,14 @@ class QueryStoreFiles {
 	static function remove(directory:String, files:Array<SegmentFile>):Void {
 		for (file in files)
 			try
-				FileSystem.deleteFile(file.path)
+				DiskFiles.deleteFile(file.path)
 			catch (_:Exception) {}
-		var entries:Null<Array<String>> = try FileSystem.readDirectory(directory) catch (_:Exception) null;
+		var entries:Null<Array<String>> = try DiskFiles.readDirectory(directory) catch (_:Exception) null;
 		if (entries != null)
 			for (name in entries)
 				if (name.contains(SUFFIX + ".tmp."))
 					try
-						FileSystem.deleteFile(Paths.join([directory, name]))
+						DiskFiles.deleteFile(Paths.join([directory, name]))
 					catch (_:Exception) {}
 	}
 
@@ -385,24 +386,24 @@ class QueryStoreFiles {
 
 	/** Takes the store's lock, waiting while another process holds it; returns its release, or null after the wait. */
 	static function lock(directory:String):Null<() -> Void> {
-		var file = Paths.join([directory, LOCK]), deadline = Sys.time() + LOCK_WAIT_SECONDS;
+		var file = Paths.join([directory, LOCK]), deadline = Clock.unixTime() + LOCK_WAIT_SECONDS;
 		while (true) {
 			var releaseLock = tryLock(file);
 			if (releaseLock != null)
 				return releaseLock;
-			if (Sys.time() >= deadline)
+			if (Clock.unixTime() >= deadline)
 				return null;
-			Sys.sleep(0.01);
+			Clock.sleep(0.01);
 		}
 	}
 
 	/** Every segment file in `directory`, the store's and those it replaced, by number. */
 	static function files(directory:String):Array<SegmentFile> {
 		var entries:Null<Array<String>> = try {
-			if (!FileSystem.exists(directory) || !FileSystem.isDirectory(directory))
+			if (!DiskFiles.exists(directory) || !DiskFiles.isDirectory(directory))
 				null;
 			else
-				FileSystem.readDirectory(directory);
+				DiskFiles.readDirectory(directory);
 		} catch (_:Exception) null;
 		if (entries == null)
 			return [];
@@ -437,7 +438,7 @@ class QueryStoreFiles {
 
 	/** An id no other segment has: the time to the microsecond, which orders nothing, and a random number. */
 	static function newId():String {
-		var now = Sys.time(), seconds = Math.ffloor(now);
+		var now = Clock.unixTime(), seconds = Math.ffloor(now);
 		return (StringTools.hex(Std.int(seconds % 0x40000000), 8) + StringTools.hex(Std.int((now - seconds) * 1e6), 5)
 			+ StringTools.hex(Std.random(0x3fffffff), 8)).toLowerCase();
 	}
@@ -466,17 +467,17 @@ typedef StoreSegments = {
  * prologue at `finish` when provided by `QueryStoreWriter.finishStream`.
  */
 private class StreamedSegment implements compiler.query.QueryStore.QueryStoreOutput {
-	final output:sys.io.FileOutput;
+	final output:FileHandle;
 	var checksumFirst = 0;
 	var checksumSecond = 0;
 	var hasChecksum = false;
 	var open = true;
 
 	public function new(path:String)
-		output = File.write(path, true);
+		output = DiskFiles.open(path, Write);
 
 	public function append(bytes:Bytes, from:Int, length:Int):Void
-		output.writeFullBytes(bytes, from, length);
+		DiskFiles.written(output.write(bytes, from, length));
 
 	public function setChecksum(first:Int, second:Int):Void {
 		checksumFirst = first;
@@ -489,16 +490,21 @@ private class StreamedSegment implements compiler.query.QueryStore.QueryStoreOut
 		if (open) {
 			open = false;
 			if (hasChecksum) {
-				output.seek(8, sys.io.FileSeek.SeekBegin);
-				output.writeInt32(checksumFirst);
-				output.writeInt32(checksumSecond);
+				switch output.seek(8) {
+					case Ok(_):
+					case Err(error): throw Exception(error.describe());
+				}
+				var trailer = Bytes.alloc(8);
+				trailer.setInt32(0, checksumFirst);
+				trailer.setInt32(4, checksumSecond);
+				DiskFiles.written(output.write(trailer));
 			}
-			output.close();
+			DiskFiles.written(output.close());
 		}
 
 	public function close():Void
 		if (open) {
 			open = false;
-			output.close();
+			DiskFiles.written(output.close());
 		}
 }

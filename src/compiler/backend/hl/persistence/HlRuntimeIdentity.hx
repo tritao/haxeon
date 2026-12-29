@@ -1,12 +1,13 @@
 package compiler.backend.hl.persistence;
 
+import compiler.core.ByteReader.EndOfBytes;
 import compiler.abi.RuntimeAbi.RuntimeAbiDescriptor;
 import compiler.abi.RuntimeAbiCodec;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrClassIdState;
 import std.bytes.Bytes;
-import haxe.io.BytesInput;
-import haxe.io.BytesOutput;
+import compiler.core.ByteReader;
+import compiler.core.ByteWriter;
 
 /** Compiler identity and acknowledged publication baseline restored across sessions. */
 typedef HlPersistentIdentity = {
@@ -64,8 +65,7 @@ class HlRuntimeIdentity {
 		if (revision < 0)
 			throw new InternalError("Runtime revision cannot be negative");
 		var initializer = Bytes.ofString(initialized ? INITIALIZER : "");
-		var out = new BytesOutput();
-		out.bigEndian = false;
+		var out = new ByteWriter();
 		out.writeString("HLI");
 		out.writeByte(RUNTIME_VERSION);
 		out.write(moduleId);
@@ -88,8 +88,7 @@ class HlRuntimeIdentity {
 			|| (ackRevision > 0 && (acknowledgedAbi == null || assemblerState == null))
 			|| (ackRevision == 0 && assemblerState != null))
 			throw new InternalError("Invalid acknowledged publication state");
-		var out = new BytesOutput();
-		out.bigEndian = false;
+		var out = new ByteWriter();
 		out.writeString("HCS");
 		out.writeByte(VERSION);
 		out.write(moduleId);
@@ -129,8 +128,7 @@ class HlRuntimeIdentity {
 	}
 
 	public static function decodePersistent(bytes:Bytes):HlPersistentIdentity {
-		var input = new BytesInput(bytes);
-		input.bigEndian = false;
+		var input = new ByteReader(bytes);
 		try {
 			if (input.readString(3) != "HCS")
 				throw new InternalError("Invalid compiler identity state");
@@ -209,7 +207,7 @@ class HlRuntimeIdentity {
 				specializationState: specializationState,
 				classIds: classIds
 			};
-		} catch (_:haxe.io.Eof) {
+		} catch (_:EndOfBytes) {
 			throw new InternalError("Truncated compiler identity state");
 		}
 	}

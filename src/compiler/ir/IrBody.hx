@@ -2401,7 +2401,7 @@ private class IrEditBlock {
 	static inline final FIRST = 64;
 
 	@:processWide("per-thread spare blocks for IR edits")
-	public static final spares = new sys.thread.Tls<Null<Array<IrEditBlock>>>();
+	public static final spares = new std.thread.ThreadLocal<Null<Array<IrEditBlock>>>();
 
 	public var words = 0;
 	public var block:IrBodyBlock = AtomicSlab.nullSlab();

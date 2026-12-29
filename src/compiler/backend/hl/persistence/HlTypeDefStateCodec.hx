@@ -1,5 +1,6 @@
 package compiler.backend.hl.persistence;
 
+import compiler.core.ByteReader.EndOfBytes;
 import compiler.backend.hl.HlCode.HlEnumConstructor;
 import compiler.backend.hl.HlCode.HlObjectField;
 import compiler.backend.hl.HlCode.HlObjectMethod;
@@ -8,16 +9,15 @@ import compiler.backend.hl.HlCode.HlVirtualField;
 import compiler.backend.hl.HlType;
 import compiler.core.InternalError;
 import std.bytes.Bytes;
-import haxe.io.BytesInput;
-import haxe.io.BytesOutput;
+import compiler.core.ByteReader;
+import compiler.core.ByteWriter;
 
 /** Explicit persistence for the complete HashLink type-definition table. */
 class HlTypeDefStateCodec {
 	static inline final MAX_ITEMS = 0x100000;
 
 	public static function encode(types:Array<HlTypeDef>):Bytes {
-		var output = new BytesOutput();
-		output.bigEndian = false;
+		var output = new ByteWriter();
 		output.writeString("HTD");
 		output.writeByte(3);
 		writeList(output, types);
@@ -25,8 +25,7 @@ class HlTypeDefStateCodec {
 	}
 
 	public static function decode(bytes:Bytes, stringCount:Int, globalCount:Int):Array<HlTypeDef> {
-		var input = new BytesInput(bytes);
-		input.bigEndian = false;
+		var input = new ByteReader(bytes);
 		try {
 			if (input.readString(3) != "HTD" || input.readByte() != 3)
 				throw new InternalError("Invalid HashLink type state");
@@ -35,11 +34,11 @@ class HlTypeDefStateCodec {
 				throw new InternalError("Trailing HashLink type state data");
 			validateReferences(result, stringCount, globalCount);
 			return result;
-		} catch (_:haxe.io.Eof)
+		} catch (_:EndOfBytes)
 			throw new InternalError("Truncated HashLink type state");
 	}
 
-	static function writeList(output:BytesOutput, types:Array<HlTypeDef>):Void {
+	static function writeList(output:ByteWriter, types:Array<HlTypeDef>):Void {
 		if (types.length > MAX_ITEMS)
 			throw new InternalError("Too many HashLink types");
 		output.writeInt32(types.length);
@@ -127,7 +126,7 @@ class HlTypeDefStateCodec {
 			}
 	}
 
-	static function readList(input:BytesInput, stringCount:Int, globalCount:Int):Array<HlTypeDef> {
+	static function readList(input:ByteReader, stringCount:Int, globalCount:Int):Array<HlTypeDef> {
 		var count = readCount(input), result:Array<HlTypeDef> = [];
 		for (_ in 0...count)
 			result.push(switch input.readByte() {
@@ -292,7 +291,7 @@ class HlTypeDefStateCodec {
 			throw new InternalError("Invalid HashLink type reference");
 	}
 
-	static function writeInts(output:BytesOutput, values:Array<Int>):Void {
+	static function writeInts(output:ByteWriter, values:Array<Int>):Void {
 		if (values.length > MAX_ITEMS)
 			throw new InternalError("Too many HashLink type references");
 		output.writeInt32(values.length);
@@ -300,10 +299,10 @@ class HlTypeDefStateCodec {
 			output.writeInt32(value);
 	}
 
-	static function readInts(input:BytesInput):Array<Int>
+	static function readInts(input:ByteReader):Array<Int>
 		return [for (_ in 0...readCount(input)) input.readInt32()];
 
-	static function readCount(input:BytesInput):Int {
+	static function readCount(input:ByteReader):Int {
 		var count = input.readInt32();
 		if (count < 0 || count > MAX_ITEMS)
 			throw new InternalError("Invalid HashLink type item count");

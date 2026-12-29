@@ -1,5 +1,6 @@
 package compiler.ffi.cxx;
 
+import compiler.core.DiskFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
@@ -24,7 +25,6 @@ import compiler.ffi.hxi.HxiAbi.HxiAbi;
 import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiNativeSignature;
 import compiler.ffi.hxi.HxiNativeSignature.HxiFunctionAbi;
-import sys.FileSystem;
 
 typedef CxxImportResult = {
 	final model:CxxModel;
@@ -59,14 +59,14 @@ class CxxHeaderImporter {
 			compileCommands: compileCommands,
 			useHostTarget: ClangInvocation.isHostTarget(target, clang)
 		});
-		var sourcePath = FileSystem.fullPath(header),
-			roots = [FileSystem.fullPath(Paths.directory(sourcePath))];
+		var sourcePath = DiskFiles.fullPath(header),
+			roots = [DiskFiles.fullPath(Paths.directory(sourcePath))];
 		for (include in includes)
-			roots.push(FileSystem.fullPath(include));
+			roots.push(DiskFiles.fullPath(include));
 		var excluded:Array<String> = [];
 		if (excludedHeaders != null)
 			for (excludedHeader in excludedHeaders)
-				excluded.push(ClangAstTools.pathKey(FileSystem.fullPath(excludedHeader)));
+				excluded.push(ClangAstTools.pathKey(DiskFiles.fullPath(excludedHeader)));
 		var builder = new CxxAstBuilder(sourcePath, target, roots, excluded, frontend.layouts, frontend.vtableLayouts,
 			selectedDeclarations, cxxOwnership);
 		builder.visit(frontend.ast, [], null, sourcePath);
@@ -238,7 +238,7 @@ private class CxxAstBuilder {
 		selectedAliases.sort((left, right) -> Reflect.compare(left.qualifiedName, right.qualifiedName));
 		selectedFunctions.sort((left, right) -> Reflect.compare(left.symbol, right.symbol));
 		var source = new SourceFile(sourcePath,
-			FileSystem.exists(sourcePath) ? sys.io.File.getContent(sourcePath) : "");
+			DiskFiles.exists(sourcePath) ? DiskFiles.readText(sourcePath) : "");
 		return new CxxModel(target, sourcePath, source.span(0, source.bytes.length), selectedRecords, selectedEnums,
 			selectedAliases, selectedFunctions);
 	}

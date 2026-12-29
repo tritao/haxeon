@@ -1,12 +1,11 @@
 package compiler.ffi.clang;
 
+import compiler.core.DiskFiles;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.ffi.ProcessOutputCapture;
 import haxe.Json;
 import std.text.StringBuilder;
-import sys.FileSystem;
-import sys.io.File;
 
 typedef ClangInvocationOptions = {
 	final header:String;
@@ -77,24 +76,24 @@ class ClangInvocation {
 	}
 
 	function compileDatabaseFlags(path:String, header:String):Array<String> {
-		if (!FileSystem.exists(path))
+		if (!DiskFiles.exists(path))
 			throw new InternalError('Compilation database "$path" does not exist');
 		var parsed:Dynamic;
 		try {
-			parsed = Json.parse(File.getContent(path));
+			parsed = Json.parse(DiskFiles.readText(path));
 		} catch (error:Exception)
 			throw new InternalError('Could not parse compilation database "$path": $error');
 		var entries:Null<Array<Dynamic>> = parsed;
 		if (entries == null)
 			throw new InternalError('Compilation database "$path" must contain an array');
-		var headerPath = FileSystem.fullPath(header), selected:Dynamic = null;
+		var headerPath = DiskFiles.fullPath(header), selected:Dynamic = null;
 		for (entry in entries) {
 			var file:Null<String> = ClangAstTools.stringField(entry, "file"),
 				directory:Null<String> = ClangAstTools.stringField(entry, "directory");
 			if (file == null)
 				continue;
 			var candidate = isAbsolute(file) || directory == null ? file : Paths.join([directory, file]),
-				resolved = FileSystem.fullPath(candidate);
+				resolved = DiskFiles.fullPath(candidate);
 			if (resolved == headerPath) {
 				selected = entry;
 				break;
