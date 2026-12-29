@@ -57,7 +57,7 @@
 			"why": "The edited function and what is typed with it: the target does not widen an edit. Deterministic."
 		},
 		"wasm_gc_body_edit_allocated_bytes": {
-			"value": 224235904,
+			"value": 216835600,
 			"tolerance": 0.03,
 			"why": "What the server allocates for a one-file body edit of the program as a Wasm-GC module (its worker allocations). Deterministic to about half a percent."
 		},
