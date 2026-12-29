@@ -289,6 +289,8 @@ class SemanticIndex {
 			if (fieldType == null)
 				for (id in declarationIds(owner + "." + field.name, field.span))
 					inferredFields.set(id, true);
+			else if (namesUndeclared(fieldType, declarations))
+				setDeclarationType(owner + "." + field.name, field.span, writtenType(fieldType));
 			else
 				try
 					setDeclarationType(owner + "." + field.name, field.span,
@@ -299,7 +301,11 @@ class SemanticIndex {
 		for (method in methods) {
 			declaredFunctions.set(owner + "." + method.name, method);
 			// An unannotated result is the body's: typing gives it (`indexTypedFunction`, `recordInferredSignature`).
-			if (!compiler.syntax.AstFunctions.isInferred(method.result))
+			if (compiler.syntax.AstFunctions.isInferred(method.result))
+				continue;
+			if (namesUndeclared(method.result, declarations))
+				setDeclarationType(owner + "." + method.name, method.span, writtenType(method.result));
+			else
 				try
 					setDeclarationType(owner + "." + method.name, method.span,
 						declarations.types.resultType(method))
@@ -307,6 +313,32 @@ class SemanticIndex {
 					setDeclarationType(owner + "." + method.name, method.span, writtenType(method.result));
 		}
 	}
+
+	/**
+	 * Whether `type` surely does not resolve in `declarations`, a module's own: it names a type that is neither the module's
+	 * nor built in, as an imported one is, and the type as written stands for it. Asking the index to resolve it raised an
+	 * error for each, which cost an editor's first analysis more than the rest of these declarations' types.
+	 */
+	static function namesUndeclared(type:AstType, declarations:DeclarationIndex):Bool
+		return switch type {
+			case ArrayType(element) | NullableType(element): namesUndeclared(element, declarations);
+			case MapType(key, value): namesUndeclared(key, declarations) || namesUndeclared(value, declarations);
+			case NamedType(name):
+				switch name {
+					case "Dynamic" | "Int64" | "Flat" | "Portable": false;
+					default: name != compiler.core.StdlibNames.INT64 && name != compiler.core.StdlibNames.BYTES
+						&& name != compiler.core.StdlibNames.RAW_BYTES && name != compiler.core.StdlibNames.HL_BYTES
+						&& compiler.ffi.NativeLayout.scalarTag(name) == null
+						&& !compiler.runtime.PlatformAbi.isType(name)
+						&& !declarations.classes.withoutReads().exists(name)
+						&& !declarations.interfaces.withoutReads().exists(name)
+						&& !declarations.enums.withoutReads().exists(name)
+						&& !declarations.abstracts.withoutReads().exists(name)
+						&& !declarations.aliases.withoutReads().exists(name)
+						&& !declarations.enumAbstracts.withoutReads().exists(name);
+				}
+			default: false;
+		};
 
 	/** Records the type typing gave the unannotated field `key` of this module, and indexes it as the field's type. */
 	public function recordInferredField(key:String, type:CompilerType):Void {
