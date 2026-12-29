@@ -13,8 +13,9 @@ import editor.lsp.LspProtocol.EncodedResult;
 import editor.lsp.LspProtocol.LocalRequirement;
 import editor.lsp.LspProtocol.LspRequestError;
 
+/** A whole document's tokens as they were answered under `id`, which a delta can be relative to. */
 private typedef SemanticTokenSnapshot = {
-	final uri:String;
+	final id:String;
 	final context:String;
 	final data:Array<Int>;
 }
@@ -67,9 +68,18 @@ class LspFeatureHandlers {
 		"defaultLibrary"
 	];
 
+	/**
+	 * How many of its latest token answers a document keeps. An editor asks for changes since the last one it applied, which is
+	 * at most a few behind when it gives up requests while its user types; one older is answered in full. A large file's answer
+	 * is some 400 KB.
+	 */
+	static inline final KEPT_TOKEN_RESULTS = 8;
+
 	final semanticTokenMutex = new sys.thread.Mutex();
-	final semanticTokenSnapshots:Map<String, SemanticTokenSnapshot> = [];
-	final semanticTokenOrder:Array<String> = [];
+
+	/** Each open document's latest token answers, by URI, the oldest first. */
+	final semanticTokenSnapshots:Map<String, Array<SemanticTokenSnapshot>> = [];
+
 	var semanticTokenSequence = 0;
 	var completionSnippets = false;
 
@@ -299,11 +309,10 @@ class LspFeatureHandlers {
 	function semanticTokenDelta(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
 		var document = protocol.document(request),
 			previousId = LspProtocol.requiredString(LspProtocol.required(request, "params"), "previousResultId"),
-			previous = semanticTokenSnapshot(previousId),
+			previous = semanticTokenSnapshot(document.uri, previousId),
 			data = encodedSemanticTokens(protocol, document, token),
 			resultId = rememberSemanticTokens(protocol, document.uri, data);
-		if (previous == null || previous.uri != document.uri
-			|| previous.context != semanticTokenContext(protocol, document))
+		if (previous == null || previous.context != semanticTokenContext(protocol, document))
 			return allSemanticTokens(data, resultId);
 		var oldTokens = Std.int(previous.data.length / 5), newTokens = Std.int(data.length / 5), prefix = 0;
 		while (prefix < oldTokens && prefix < newTokens && sameSemanticToken(previous.data, data, prefix, prefix)) {
@@ -803,28 +812,33 @@ class LspFeatureHandlers {
 		var document = protocol.documents.get(uri),
 			context = semanticTokenContext(protocol, document);
 		semanticTokenMutex.acquire();
-		var id = context + ":" + document.version + ":" + semanticTokenSequence++;
-		semanticTokenSnapshots.set(id, {uri: uri, context: context, data: data.copy()});
-		semanticTokenOrder.push(id);
-		while (semanticTokenOrder.length > 64) {
-			var oldest = semanticTokenOrder.shift();
-			if (oldest != null)
-				semanticTokenSnapshots.remove(oldest);
-		}
+		var id = context + ":" + document.version + ":" + semanticTokenSequence++,
+			kept = semanticTokenSnapshots.get(uri);
+		if (kept == null)
+			semanticTokenSnapshots.set(uri, kept = []);
+		kept.push({id: id, context: context, data: data.copy()});
+		while (kept.length > KEPT_TOKEN_RESULTS)
+			kept.shift();
 		semanticTokenMutex.release();
 		return id;
 	}
 
-	function semanticTokenSnapshot(id:String):Null<SemanticTokenSnapshot> {
+	/** The answer to `uri` kept under `id`, or null. Its data is not written once kept. */
+	function semanticTokenSnapshot(uri:String, id:String):Null<SemanticTokenSnapshot> {
 		semanticTokenMutex.acquire();
-		var snapshot = semanticTokenSnapshots.get(id),
-			result:Null<SemanticTokenSnapshot> = snapshot == null ? null : {
-				uri: snapshot.uri,
-				context: snapshot.context,
-				data: snapshot.data.copy()
-			};
+		var found:Null<SemanticTokenSnapshot> = null;
+		for (snapshot in semanticTokenSnapshots.get(uri) ?? [])
+			if (snapshot.id == id)
+				found = snapshot;
 		semanticTokenMutex.release();
-		return result;
+		return found;
+	}
+
+	function semanticTokenSnapshotCount(uri:String):Int {
+		semanticTokenMutex.acquire();
+		var count = semanticTokenSnapshots.get(uri)?.length ?? 0;
+		semanticTokenMutex.release();
+		return count;
 	}
 
 	function semanticTokenContext(protocol:LspProtocol, document:LspDocument):String {
@@ -833,24 +847,13 @@ class LspFeatureHandlers {
 
 	function clearSemanticTokenSnapshots(uri:String):Void {
 		semanticTokenMutex.acquire();
-		var retained = [];
-		for (id in semanticTokenOrder) {
-			var snapshot = semanticTokenSnapshots.get(id);
-			if (snapshot != null && snapshot.uri == uri)
-				semanticTokenSnapshots.remove(id);
-			else
-				retained.push(id);
-		}
-		semanticTokenOrder.truncate(0);
-		for (id in retained)
-			semanticTokenOrder.push(id);
+		semanticTokenSnapshots.remove(uri);
 		semanticTokenMutex.release();
 	}
 
 	function clearAllSemanticTokenSnapshots():Void {
 		semanticTokenMutex.acquire();
 		semanticTokenSnapshots.clear();
-		semanticTokenOrder.truncate(0);
 		semanticTokenMutex.release();
 	}
 

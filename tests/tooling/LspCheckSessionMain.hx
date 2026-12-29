@@ -37,6 +37,7 @@ private typedef Answer = {
 
 @:access(build.execution.CompilerClient)
 @:access(editor.lsp.LspProtocol)
+@:access(cli.CompilerServer)
 class LspCheckSessionMain {
 	static final UTIL = ['package app;', '', 'function size(text:String):Int', '	return text.length;', ''];
 	static final BROKEN_UTIL = ['package app;', '', 'function size(text:String):Int', '	return "long";', ''];
@@ -216,6 +217,7 @@ class LspCheckSessionMain {
 		singleFileQueries(statePath, check, mainFile, util);
 		workspaceQueries(statePath, check, mainFile, util);
 		editorModelsInSession(check, mainFile);
+		bodyErrorsStayFast(base);
 
 		// An analysis given up before the server answers (the editor cancelled its pass) leaves the session as it was.
 		var cancelled = new compiler.core.CancellationToken();
@@ -713,6 +715,87 @@ class LspCheckSessionMain {
 				'a request without buffers lexes ${counts.lexes} and indexes ${counts.indexings} modules, got ${served.lexes} and ${served.indexings}');
 		}
 		compiler.driver.CompilerDriver.check(request, null, session);
+	}
+
+	/**
+	 * An editor's analysis in the server's session (`cli.CompilerServer.editorDiagnostics`) that fails in bodies keeps its
+	 * program: an edit of another body types beside the error without a full analysis, says what a fresh session says, and a check
+	 * after it still fails on a saved error.
+	 */
+	static function bodyErrorsStayFast(base:String):Void {
+		var project = Path.join([base, "beside"]);
+		FileSystem.createDirectory(Path.join([project, "src/app"]));
+		function utilText(broken:String, size:String):Array<String>
+			return [
+				'package app;', '', 'function broken():Int', '	return $broken;', '', 'function size(text:String):Int',
+				'	return $size;', ''
+			];
+		var mainLines = [
+			'package app;',
+			'',
+			'import app.Util;',
+			'',
+			'function main() {',
+			'	trace(Util.size("abc"));',
+			'	trace(Util.broken());',
+			'}',
+			''
+		];
+		write(project, "src/app/Util.hx", utilText("1", "text.length"));
+		write(project, "src/app/Main.hx", mainLines);
+		var util = Path.join([project, "src/app/Util.hx"]),
+			mainFile = Path.join([project, "src/app/Main.hx"]),
+			files = [mainFile, util],
+			check = compiler.driver.CompilerArguments.parse([
+				"--target=hl",
+				"--entry=app.Main",
+				"--no-output",
+				"--root=" + Path.join([project, "src"]),
+				"--stdlib=" + FileSystem.absolutePath("stdlib")
+			].concat(files)),
+			session = new compiler.driver.CompilerSession();
+		compiler.driver.CompilerDriver.check(check, null, session);
+		function diagnosed(in_:compiler.driver.CompilerSession, overlays:Array<SourceOverlay>):String
+			return Json.stringify(cli.CompilerServer.editorDiagnostics(check, {files: files, overlays: overlays}, in_));
+		function program():Dynamic {
+			var found:Dynamic = null;
+			session.withOverlays([], active -> found = active.state.semanticProgram);
+			return found;
+		}
+		// The error comes with the first of these: that analysis keeps its program, and each after it types bodies alone.
+		diagnosed(session, [overlay(util, utilText('"long"', "text.length"))]);
+		var kept = program();
+		for (step in [
+			{broken: '"long"', size: "text.length + 1", errors: true},
+			{broken: '"long"', size: "text.length + 2", errors: true},
+			{broken: '"long"', size: '"short"', errors: true},
+			{broken: "missing", size: "text.length", errors: true},
+			{broken: "2", size: "text.length", errors: false},
+			{broken: "2", size: "nothing", errors: true}
+		]) {
+			var overlays = [overlay(util, utilText(step.broken, step.size))],
+				given = diagnosed(session, overlays),
+				fresh = diagnosed(new compiler.driver.CompilerSession(), overlays);
+			expect(given == fresh,
+				'beside an error, ${step.broken} / ${step.size} told $given, a fresh session $fresh');
+			expect((given.indexOf('"Error"') >= 0) == step.errors, '${step.broken} / ${step.size} told $given');
+			expect(program() == kept, '${step.broken} / ${step.size} analysed the whole program again');
+		}
+		// A check after a kept failure fails on the saved error, and passes once it is fixed.
+		function checks():Bool
+			return try {
+				compiler.driver.CompilerDriver.check(check, null, session);
+				true;
+			} catch (_:compiler.core.Diagnostic.CompileError)
+				false;
+		write(project, "src/app/Util.hx", utilText('"long"', "text.length"));
+		session.prepare(check, _ -> {});
+		expect(diagnosed(session, []).indexOf('"Error"') >= 0, "a saved error is told");
+		expect(!checks() && !checks(), "a check after a kept failure reports the saved error");
+		expect(diagnosed(session, []).indexOf('"Error"') >= 0, "the saved error is told after a check");
+		write(project, "src/app/Util.hx", utilText("1", "text.length"));
+		expect(checks(), "a check passes once the error is fixed");
+		expect(diagnosed(session, []).indexOf('"Error"') < 0, "nothing is told once the error is fixed");
 	}
 
 	/**

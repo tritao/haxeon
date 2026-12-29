@@ -73,6 +73,9 @@ class AnalysisTransaction {
 	/** Tolerate missing modules and unknown types or variables (`AnalysisRequest.tolerateUnresolved`). */
 	final tolerateUnresolved:Bool;
 
+	/** Keep the program when only bodies fail, without tolerating anything (`AnalysisRequest.keepsFailedBodies`). */
+	final keepsFailedBodies:Bool;
+
 	/** Modules whose typed bodies are indexed (`AnalysisRequest.indexedBodyModules`), or null for all. */
 	final indexedBodyModules:Null<Map<String, Bool>>;
 
@@ -95,6 +98,7 @@ class AnalysisTransaction {
 		this.indexSemantics = request.indexSemantics ?? true;
 		this.roots = request.roots ?? [];
 		this.tolerateUnresolved = request.tolerateUnresolved ?? false;
+		this.keepsFailedBodies = request.keepsFailedBodies ?? false;
 		this.indexedBodyModules = request.indexedBodyModules;
 		this.repairsSyntax = request.repairsSyntax ?? false;
 		this.readsBodies = request.readsBodies ?? false;
@@ -131,7 +135,7 @@ class AnalysisTransaction {
 		}
 		try {
 			var context = new CompilationContext(compiler, candidate, indexSemantics, requireEntry, lowers,
-				tolerateUnresolved, indexedBodyModules, repairsSyntax, readsBodies);
+				tolerateUnresolved, indexedBodyModules, repairsSyntax, readsBodies, keepsFailedBodies);
 			for (root in roots)
 				if (context.rootModules.indexOf(root) < 0)
 					context.rootModules.push(root);
@@ -298,6 +302,9 @@ class AnalysisTransaction {
 			if (state == null || ModuleReachability.isPlaceholder(state))
 				return null;
 			var isDirty = state.ast == null || state.revision != state.lastGoodRevision;
+			// An editor's analysis left bodies that failed: any other analysis finds their errors by typing them again.
+			if (!keepsFailures && state.failedBodies != null)
+				return null;
 			if (isDirty) {
 				dirtyStates.push(state);
 				if (dirtyStates.length > (keepsFailures ? MAX_FAST_MODULES : 1))
@@ -345,7 +352,7 @@ class AnalysisTransaction {
 	 * modules not edited stand, and those of an edited one are found again.
 	 */
 	function keepsFailures():Bool
-		return tolerateUnresolved && indexSemantics;
+		return keepsFailedBodies || (tolerateUnresolved && indexSemantics);
 
 	/** The errors standing in the modules `names`, in their order. */
 	static function programErrors(snapshot:SessionState, names:Array<String>):Array<Diagnostic> {
@@ -463,6 +470,9 @@ class AnalysisTransaction {
 		var newAst = writable.ast,
 			newModel = writable.semanticModel;
 		if (newAst == null || (indexSemantics && newModel == null))
+			return null;
+		// A check's program is not kept as the parser repaired it (`FrontendTypingPhase.requireKeepable`).
+		if (keepsFailedBodies && writable.syntaxRepairs.length > 0)
 			return null;
 		if (!sameLeftOut(dirtyState.leftOut, writable.leftOut))
 			return null;

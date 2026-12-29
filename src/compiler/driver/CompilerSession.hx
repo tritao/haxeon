@@ -686,9 +686,10 @@ class CompilerSession {
 	 * Runs `analysis` on the compiler `prepare` left, with each overlay's text in place of its file's (`Analyze`), and then puts
 	 * back the text `prepare` read from disk, whether the analysis succeeded or threw: the session keeps what is on disk, so a
 	 * check or build after it reads the files and types again what the overlays changed. An overlay of a file the session has not
-	 * loaded is left out, as is one whose text is the file's. Before the first overlay goes in, the query store a build left
-	 * unwritten is written, and no store is owed after: a store captures the modules as they are when it is written
-	 * (`StoredModules.capture`), and those the overlays typed hold none of what is on disk. Returns how many overlays went in.
+	 * loaded is left out, as is one whose text is the file's. Before the analysis, the query store a build left unwritten is
+	 * written, and no store is owed after: a store captures the modules as they are when it is written
+	 * (`StoredModules.capture`), and those the overlays typed hold none of what is on disk, while a program kept with failed
+	 * bodies (`AnalysisRequest.keepsFailedBodies`) is no build's. Returns how many overlays went in.
 	 */
 	public function withOverlays(overlays:Array<SourceOverlay>, analysis:(Compiler) -> Void):Int {
 		final current = compiler;
@@ -703,6 +704,11 @@ class CompilerSession {
 		function restore():Void
 			for (entry in replaced)
 				active.refreshLoadedSource(entry.name, entry.text);
+		var unwritten = saveDeferredQueryStore();
+		// What it could not write now it never writes: the next build owes the store again.
+		unsavedStore = null;
+		if (unwritten != null)
+			Sys.stderr().writeString("query store not written before an editor's analysis: " + unwritten + "\n");
 		try {
 			for (overlay in overlays) {
 				var name = byPath.get(Paths.key(overlay.path));
@@ -711,14 +717,6 @@ class CompilerSession {
 				var state = active.modules.get(name);
 				if (state == null || state.loadedText == overlay.text)
 					continue;
-				if (replaced.length == 0) {
-					var unwritten = saveDeferredQueryStore();
-					// What it could not write now it never writes: the next build owes the store again.
-					unsavedStore = null;
-					if (unwritten != null)
-						Sys.stderr().writeString("query store not written before an editor's analysis: " + unwritten
-							+ "\n");
-				}
 				replaced.push({name: name, text: state.loadedText});
 				active.refreshLoadedSource(name, overlay.text);
 			}

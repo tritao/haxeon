@@ -656,7 +656,19 @@ class CompilerServer {
 	 * it.
 	 */
 	static function analyzeConnected(client:Socket, request:CompilerRequest, analysis:EditorAnalysis,
-			session:CompilerSession):Void {
+			session:CompilerSession):Void
+		for (answer in editorDiagnostics(request, analysis, session))
+			send(client, FileDiagnostics(answer.file, answer.diagnostics));
+
+	/**
+	 * What `analyzeConnected` answers. The program is kept when only bodies fail (`AnalysisRequest.keepsFailedBodies`), so an edit
+	 * beside an error types the changed and failed bodies alone; a check or lint after it types the failed ones again.
+	 */
+	static function editorDiagnostics(request:CompilerRequest, analysis:EditorAnalysis,
+			session:CompilerSession):Array<{
+				file:String,
+				diagnostics:Array<ServedDiagnostic>
+			}> {
 		if (!request.noOutput)
 			throw new UsageError("An editor's analysis prepares its session as a check does: its arguments take --no-output");
 		session.prepare(request, _ -> {});
@@ -683,6 +695,7 @@ class CompilerServer {
 						roots: roots,
 						repairsSyntax: true,
 						indexSemantics: false,
+						keepsFailedBodies: true,
 						describesDeclarations: request.options.requireDocumentation,
 						fastCheck: !request.options.requireDocumentation,
 						auditsNoGc: true
@@ -713,8 +726,7 @@ class CompilerServer {
 				answers.push({file: file, diagnostics: diagnostics});
 			}
 		});
-		for (answer in answers)
-			send(client, FileDiagnostics(answer.file, answer.diagnostics));
+		return answers;
 	}
 
 	/**
@@ -764,6 +776,7 @@ class CompilerServer {
 						indexSemantics: false,
 						indexedBodyModules: bodies,
 						readsBodies: true,
+						keepsFailedBodies: true,
 						fastCheck: true
 					})
 				catch (failure:compiler.types.typing.TypingFailure) {

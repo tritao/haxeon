@@ -408,14 +408,21 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	/** Whether a body failed and nothing stands in for it, so the typed program is not whole. */
 	public var leavesOutBodies = false;
 
+	/** Whether signatures stand in for failed bodies although nothing is tolerated (`TypingRequest.keepsFailedBodies`). */
+	public var keepsFailedBodies = false;
+
+	/** Whether the typed program is whole when bodies fail (`standIn`), as far as none was left out. */
+	public function standsIn():Bool
+		return (keepsFailedBodies || declarations.tolerated != null) && !leavesOutBodies;
+
 	/**
-	 * What stands for the body of `name` that failed: the function's `signature`, in an editor's analysis, which goes on past what
-	 * is unknown (`DeclarationIndex.tolerated`) and makes no code. The program is whole with it, so the analysis can keep what
+	 * What stands for the body of `name` that failed: the function's `signature`, in an editor's analysis, which makes no code
+	 * (`keepsFailedBodies`, or one that goes on past what is unknown, `DeclarationIndex.tolerated`). The program is whole with it, so the analysis can keep what
 	 * it typed. Null in any other typing, and for a signature that does not type: the body is left out.
 	 */
 	public function standIn(name:String,
 			signature:() -> compiler.types.TypedAst.TypedFunction):Null<compiler.types.TypedAst.TypedFunction> {
-		if (declarations.tolerated != null) {
+		if (keepsFailedBodies || declarations.tolerated != null) {
 			var mark = checkpoint();
 			try {
 				var made = signature();
@@ -1462,6 +1469,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		worker.recordsUnitLintFacts = recordsUnitLintFacts;
 		worker.keepsCheckedBodies = keepsCheckedBodies;
 		worker.keepsPartialBodies = keepsPartialBodies;
+		worker.keepsFailedBodies = keepsFailedBodies;
 		if (declarations.tolerated != null)
 			worker.declarations.bindTolerated([], []);
 		return worker;

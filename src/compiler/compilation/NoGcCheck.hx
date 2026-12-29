@@ -390,6 +390,7 @@ class NoGcCheck {
 			var errors:Null<Array<Diagnostic>> = null;
 			try {
 				var context = new CompilationContext(host, candidate, false, false, true, false, null, false, false,
+					false,
 					host.options.withoutReuseChecks());
 				context.exportsInstead = exports;
 				context.keepsTypedBodies = true;

@@ -276,6 +276,13 @@ typedef AnalysisRequest = {
 	final ?tolerateUnresolved:Bool;
 
 	/**
+	 * Keep the program when only function bodies fail, with their signatures standing for them (`compiler.compilation.FailedBodies`),
+	 * so that the next analysis types the changed and failed bodies alone. The analysis still fails, with the errors. Nothing is
+	 * tolerated, so the errors are a check's. For an editor's analysis in a session that builds nothing. False by default.
+	 */
+	final ?keepsFailedBodies:Bool;
+
+	/**
 	 * The modules whose typed bodies this analysis indexes into their semantic models (`SemanticIndex.indexTypedFunction`), or
 	 * whose bodies its caller reads (`readsBodies`), or null for every module it types. Null by default.
 	 */

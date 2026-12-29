@@ -55,6 +55,9 @@ class CompilationContext {
 	/** `AnalysisRequest.tolerateUnresolved`: tolerate missing modules and unknown types or variables as `Dynamic`. */
 	public final tolerateUnresolved:Bool;
 
+	/** `AnalysisRequest.keepsFailedBodies`. */
+	public final keepsFailedBodies:Bool;
+
 	/** `AnalysisRequest.repairsSyntax`: type a module that does not parse as the parser repairs it. */
 	public final repairsSyntax:Bool;
 
@@ -152,7 +155,8 @@ class CompilationContext {
 
 	public function new(compiler:Compiler, state:SessionState, buildSemanticModels = true, requireEntry = false,
 			lowers = true, tolerateUnresolved = false, ?indexedBodyModules:Map<String, Bool>,
-			repairsSyntax = false, readsBodies = false, ?options:compiler.CompileOptions) {
+			repairsSyntax = false, readsBodies = false, keepsFailedBodies = false, ?options:compiler.CompileOptions) {
+		this.keepsFailedBodies = keepsFailedBodies ?? false;
 		this.readsBodies = readsBodies ?? false;
 		var buildSemanticModels = buildSemanticModels ?? true;
 		var requireEntry = requireEntry ?? false;
@@ -234,7 +238,7 @@ class CompilationContext {
 	/** A context with this one's configuration over `state`. */
 	public function over(state:SessionState):CompilationContext
 		return new CompilationContext(owner, state, buildSemanticModels, requireEntry, lowers, tolerateUnresolved,
-			indexedBodyModules, repairsSyntax, readsBodies);
+			indexedBodyModules, repairsSyntax, readsBodies, keepsFailedBodies);
 
 	public function parse(module:ModuleState):Void {
 		var startedAt = Sys.time() * 1000.0, before = AllocationMeter.sample();

@@ -86,6 +86,9 @@ typedef TypingRequest = {
 	/** Return the bodies typed for their errors alone (`TypingSession.keepChecked`), for the editor to index and lint to read. */
 	final ?keepCheckedBodies:Bool;
 
+	/** Keep the program whole when bodies fail, with their signatures standing for them (`TypingSession.standIn`). */
+	final ?keepsFailedBodies:Bool;
+
 	/** Return the lint facts by unit (`TypingSession.recordsUnitLintFacts`): a build that keeps a session keeps them with its modules. */
 	final ?unitLintFacts:Bool;
 
@@ -112,6 +115,7 @@ class Typer {
 		var session = new compiler.types.typing.TypingSession(request.externals, request.specializations,
 			request.nativeAbiTarget, null, request.syntaxResolutions);
 		session.env.compatHaxe = request.compatHaxe == true;
+		session.keepsFailedBodies = request.keepsFailedBodies == true;
 		var typer = new ProgramTyper(BodyTyper.fromSession(session),
 			request.reverseTypingOrder == true, request.nullSafety,
 			request.lambdaTrailingValues == true, request.everyMember == true);

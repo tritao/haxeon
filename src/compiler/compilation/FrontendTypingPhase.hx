@@ -143,11 +143,10 @@ class FrontendTypingPhase {
 			retentionSelected = selected.copy();
 			selectReleasedIndexedBodies(build, selected);
 		}
-		if (context.tolerateUnresolved) {
-			FailedBodies.select(build, selected);
-			if (retentionSelected != selected)
-				FailedBodies.select(build, retentionSelected);
-		}
+		// Also by a build or check after an editor's analysis kept a program: nothing else types those bodies again.
+		FailedBodies.select(build, selected);
+		if (retentionSelected != selected)
+			FailedBodies.select(build, retentionSelected);
 		build.allocationAfterAnalysis = build.allocationAfterSemantic;
 		build.analysisDoneAt = build.frontendDoneAt;
 		build.typingDoneAt = build.frontendDoneAt;
@@ -332,6 +331,7 @@ class FrontendTypingPhase {
 					defaults: selectedDefaults(build),
 					// The editor indexes the bodies checked alone, and lint reads them.
 					keepCheckedBodies: build.indexSemantics || context.readsBodies,
+					keepsFailedBodies: context.keepsFailedBodies,
 					unitLintFacts: context.session != null,
 					repairedSyntax: repairedSyntax(build),
 					previousSpecialization: previousSpecialization(context.session),
@@ -568,12 +568,12 @@ class FrontendTypingPhase {
 	static function requireKeepable(build:FrontendBuild, failure:Null<TypingFailure>, semantic:SemanticProgram):Void {
 		build.failure = null;
 		if (failure == null) {
-			if (build.context.tolerateUnresolved)
-				FailedBodies.record(build, []);
+			FailedBodies.record(build, []);
 			return;
 		}
 		var bodies = FailedBodies.of(build.context.state, build.names, failure, semantic.tolerated);
-		if (bodies == null)
+		// Without tolerating, a module the parser repaired is not kept: a check reports its syntax, not what the repair types to.
+		if (bodies == null || (!build.context.tolerateUnresolved && repairedSyntax(build).length > 0))
 			throw failure;
 		build.failure = failure;
 		FailedBodies.record(build, bodies);

@@ -271,7 +271,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		if (repairedSyntax != null)
 			session.recordRepairedSyntax(repairedSyntax);
 		// The editor indexes what a failed body's statements that type give too.
-		session.keepsPartialBodies = keepCheckedBodies;
+		// A kept program's failed bodies answer the editor's later queries as far as they type.
+		session.keepsPartialBodies = keepCheckedBodies || session.keepsFailedBodies;
 		this.previousSpecialization = previousSpecialization;
 		this.invalidatedUnits = invalidated;
 		this.typedProgram = semantic;
@@ -279,7 +280,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		try {
 			var typed = typeProgramPhases(semantic, selected, requireMain, entryPoint, keptTyped, facts, retained,
 				kept, entrySpan, defaults ?? [], unkeptSources, nativeOrder, lazySlots);
-			if (session.declarations.tolerated == null || session.leavesOutBodies)
+			if (!session.standsIn())
 				session.failIfRecovered([]);
 			return typed;
 		} catch (caught:CompileError) {
@@ -761,7 +762,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					for (index in 0...conversion.generatedFunctionCount())
 						conversion.generatedFunction(index)
 				]);
-			if (session.declarations.tolerated == null || session.leavesOutBodies)
+			if (!session.standsIn())
 				session.failIfRecovered(typed);
 			bodyFailure = session.recoveredFailure(typed);
 			session.recoveredErrors.truncate(0);
@@ -1367,7 +1368,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var allocationAfterFinalize = AllocationMeter.sample();
 		var inferredSignatures = requiredTypes().typedSignatures();
 		var failure:Null<TypingFailure> = null;
-		if (session.declarations.tolerated != null && !session.leavesOutBodies) {
+		if (session.standsIn()) {
 			// Errors met once the bodies had failed are of what is made for them, which the program does not come to.
 			failure = session.recoveredFailure([]);
 			if (bodyFailure != null && failure != null)

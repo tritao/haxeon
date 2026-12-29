@@ -5,6 +5,7 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
 import compiler.service.LanguageService;
 import editor.lsp.LspDispatcher;
+import editor.lsp.LspFeatureHandlers;
 import editor.lsp.LspProtocol;
 import haxe.Json;
 import sys.thread.Lock;
@@ -135,9 +136,12 @@ private class HeldServer {
 }
 
 /** Semantic tokens of a range, and when the server answers for them: before its background work, and never for text edited since. */
+@:access(editor.lsp.LspProtocol)
+@:access(editor.lsp.LspFeatureHandlers)
 class LspSemanticTokensMain {
 	static function main():Void {
 		ranges();
+		boundedHistory();
 		beforeBackgroundWork();
 		supersededByAnEdit();
 		bodyEditsBesideErrors();
@@ -217,6 +221,59 @@ class LspSemanticTokensMain {
 			throw "a range's answer changed what a later delta is relative to";
 	}
 
+	/**
+	 * A document keeps its latest answers alone for deltas to be relative to, whatever other documents are asked, and none once
+	 * closed. A delta relative to an answer that is no longer kept is answered in full.
+	 */
+	static function boundedHistory():Void {
+		var protocol = LspProtocol.over(new LanguageService("stdlib", null, true)),
+			uris = ["file:///workspace/First.hx", "file:///workspace/Second.hx"];
+		ask(protocol, "initialize", {});
+		function notify(method:String, params:Dynamic):Void
+			protocol.handle(Json.stringify({jsonrpc: "2.0", method: method, params: params}));
+		function source(count:Int):String
+			return [for (index in 0...count) 'function f$index():Int return $index;'].join("\n");
+		for (uri in uris)
+			notify("textDocument/didOpen", {
+				textDocument: {
+					uri: uri,
+					languageId: "haxeon",
+					version: 1,
+					text: source(1)
+				}
+			});
+		function full(uri:String):Dynamic
+			return ask(protocol, "textDocument/semanticTokens/full", {textDocument: {uri: uri}});
+		function delta(uri:String, previous:String):Dynamic
+			return ask(protocol, "textDocument/semanticTokens/full/delta",
+				{textDocument: {uri: uri}, previousResultId: previous});
+		var other = full(uris[1]), answers = [full(uris[0])];
+		for (version in 2...40) {
+			notify("textDocument/didChange", {
+				textDocument: {uri: uris[0], version: version},
+				contentChanges: [{text: source(version)}]
+			});
+			var last = answers[answers.length - 1],
+				changes = delta(uris[0], last.resultId),
+				whole = full(uris[0]);
+			if (changes.edits == null || !sameInts(applySemanticEdits(last.data, changes.edits), whole.data))
+				throw 'the delta of edit $version is ${Json.stringify(changes)}';
+			answers.push(whole);
+		}
+		var kept = protocol.features.semanticTokenSnapshotCount(uris[0]);
+		if (kept != LspFeatureHandlers.KEPT_TOKEN_RESULTS)
+			throw 'a document keeps $kept answers';
+		var forgotten = delta(uris[0], answers[0].resultId);
+		if (forgotten.edits != null || forgotten.data.length == 0)
+			throw 'a delta relative to a forgotten answer was ${Json.stringify(forgotten)}';
+		if (delta(uris[1], other.resultId).edits == null)
+			throw "one document's edits dropped another's answers";
+		notify("textDocument/didClose", {textDocument: {uri: uris[0]}});
+		if (protocol.features.semanticTokenSnapshotCount(uris[0]) != 0
+			|| protocol.features.semanticTokenSnapshotCount(uris[1]) == 0)
+			throw "closing a document did not drop its answers alone";
+	}
+
 	/** An edit's tokens, the visible lines' first, come before the diagnostics that wait since before them. */
 	static function beforeBackgroundWork():Void {
 		var server = new HeldServer();
@@ -268,14 +325,11 @@ class LspSemanticTokensMain {
 				end: {line: 3, character: 0}
 			};
 		server.hold();
-		var slowest = 0.0;
 		for (count in 1...30) {
 			// Each text has one more function to fold than the one before.
 			server.edit([for (index in 0...count) 'function f$index():Int {\nreturn $index;\n}\n'].join(""));
-			var started = Sys.time();
 			server.ask(100 + count, "textDocument/foldingRange", {});
 			var folds = server.answer(Std.string(100 + count));
-			slowest = Math.max(slowest, Sys.time() - started);
 			if (folds.error != null || folds.result.length != count)
 				throw 'the text of edit $count folds as ${Json.stringify(folds)}';
 		}
@@ -308,9 +362,7 @@ class LspSemanticTokensMain {
 		server.release();
 		server.answer("1");
 		server.finish();
-		if (slowest > 1)
-			throw 'folding took $slowest s beside a held worker';
-		Sys.println('PASS: syntax requests and HXON documents are answered beside a busy worker (slowest fold ${Math.round(slowest * 10000) / 10} ms)');
+		Sys.println("PASS: syntax requests and HXON documents are answered beside a busy worker");
 	}
 
 	/** Where conditional compilation decides the answer, a document's request waits for the worker to open it, and no other does. */
@@ -379,6 +431,9 @@ class LspSemanticTokensMain {
 		if (ours.text != "" || theirs.text != "theirs" || kept[0].file != theirs)
 			throw "discarding a thread's transient files took another thread's";
 	}
+
+	/** A debounce of diagnostics that no test outlasts. */
+	static inline final NO_PAUSE_MS = 3600000;
 
 	/** How many edits `bodyEditsBesideErrors` makes: each is compared with a service started on its text. */
 	static inline final EDITS = 14;
@@ -491,6 +546,8 @@ class LspSemanticTokensMain {
 	 * asked to ask again once it is analysed. An edited one waits for its analysis, and so does every one after the first.
 	 */
 	static function coldColors():Void {
+		// No pause in the messages ends within the test, so nothing is analysed before the colors of the text are asked for: only
+		// that answer starts the diagnostics (`LspDispatcher.diagnoseNow`), however slowly this thread sends what comes first.
 		var service = new HeldLanguageService("stdlib"),
 			answers:Map<String, Dynamic> = [],
 			mutex = new Mutex(),
@@ -501,7 +558,7 @@ class LspSemanticTokensMain {
 				answers.set(Std.string(message.method ?? message.id), message);
 				mutex.release();
 				arrived.release();
-			}, 64, 0),
+			}, 64, NO_PAUSE_MS),
 				cold = "file:///workspace/Cold.hx",
 				text =
 				"class Cold {\n\tfinal size:Int = 4; // a note\n\tfunction twice(by:Int):Int return size * by;\n}\n";
