@@ -1270,22 +1270,34 @@ HL_PRIM double HL_NAME(__std_parse_float)( vstring *value ) {
 }
 DEFINE_PRIM(_F64,__std_parse_float,_STRING);
 
-/* `__std_parse_float` of the ASCII text in `length` bytes from `offset`, outside the collector's heap whatever its length. */
-HL_PRIM double HL_NAME(__bytes_parse_float)( hx_bytes *bytes, int offset, int length ) {
+/* `__std_parse_float` of the ASCII text in `length` bytes at `text`, outside the collector's heap whatever its length. */
+static double hx_parse_ascii_float( const vbyte *text, int length ) {
 	uchar fixed[128], *wide = fixed;
 	int consumed = 0;
-	hx_bytes_bounds(bytes, offset, length);
 	if( length > 128 ) {
 		wide = (uchar *)malloc((size_t)length * sizeof(uchar));
 		if( wide == NULL ) hl_error("Out of memory reading a number");
 	}
 	for( int i = 0; i < length; i++ )
-		wide[i] = (uchar)bytes->data[offset + i];
+		wide[i] = (uchar)text[i];
 	double result = hl_parse_double(wide, length, &consumed);
 	if( wide != fixed ) free(wide);
 	return consumed == 0 ? NAN : result;
 }
+
+HL_PRIM double HL_NAME(__bytes_parse_float)( hx_bytes *bytes, int offset, int length ) {
+	hx_bytes_bounds(bytes, offset, length);
+	return hx_parse_ascii_float(bytes->data + offset, length);
+}
 DEFINE_PRIM(_F64,__bytes_parse_float,_ABSTRACT(hx_bytes) _I32 _I32);
+
+/* The same of a range of a String's UTF-8. */
+HL_PRIM double HL_NAME(__string_parse_float_range)( vstring *value, int offset, int length ) {
+	if( offset < 0 || length < 0 || length > hx_string_units(value) - offset )
+		hl_error_kind(HL_ERROR_INDEX_OUT_OF_BOUNDS, "String access out of bounds");
+	return length == 0 ? NAN : hx_parse_ascii_float((const vbyte *)hx_string_data(value) + offset, length);
+}
+DEFINE_PRIM(_F64,__string_parse_float_range,_STRING _I32 _I32);
 
 HL_PRIM int HL_NAME(__std_int_f64)( double value ) { return float_to_int(value); }
 DEFINE_PRIM(_I32,__std_int_f64,_F64);

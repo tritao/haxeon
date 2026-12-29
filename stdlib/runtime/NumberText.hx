@@ -22,6 +22,10 @@ extern function parseFloat(value:String):Float;
 /** `parseFloat` of the ASCII text in the `length` bytes of `bytes` from `offset`, a range inside them; it allocates nothing. */
 @:hlNative("haxeon_runtime", "__bytes_parse_float") @:noGc
 extern function parseFloatBytes(bytes:Bytes, offset:Int, length:Int):Float;
+
+/** `parseFloatBytes` of a part of a String's UTF-8. */
+@:hlNative("haxeon_runtime", "__string_parse_float_range") @:noGc
+extern function parseFloatRange(value:String, offset:Int, length:Int):Float;
 #else
 /**
  * The number `value` starts with, after leading whitespace, rounded correctly to the nearest double (`"2.5px"` gives 2.5),
@@ -32,7 +36,11 @@ inline function parseFloat(value:String):Float
 
 /** `parseFloat` of the ASCII text in the `length` bytes of `bytes` from `offset`, a range inside them; it allocates nothing. */
 @:noGc inline function parseFloatBytes(bytes:Bytes, offset:Int, length:Int):Float
-	return FloatBytes.parse(bytes, offset, length);
+	return FloatBytes.parse(bytes, null, offset, length);
+
+/** `parseFloatBytes` of a part of a String's UTF-8. */
+@:noGc inline function parseFloatRange(value:String, offset:Int, length:Int):Float
+	return FloatBytes.parse(null, value, offset, length);
 
 #end
 
