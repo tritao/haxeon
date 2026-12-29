@@ -307,10 +307,12 @@ package-document                 wave,ci     pool=packages shard=packages,one-pl
 package-expression               wave,ci     pool=packages shard=packages,one-platform -- scripts/haxeon test --project packages/expression
 package-mcp                      wave,ci     pool=packages shard=packages,one-platform -- scripts/haxeon test --project packages/mcp
 package-agentkit                 wave,ci     pool=packages shard=packages,one-platform -- scripts/haxeon test --project packages/agentkit
+package-plugins                  wave,ci     pool=packages shard=packages,one-platform -- scripts/haxeon test --project packages/plugins
 # On NativeKit without its GUI libraries; net also compiled ahead of time.
 package-platform-core            wave,ci     pool=packages shard=nativekit-packages,one-platform -- scripts/haxeon test --project packages/platform-core
 package-http                     wave,ci     pool=packages shard=nativekit-packages,one-platform -- scripts/haxeon test --project packages/http
 package-net                      wave,ci     pool=packages shard=nativekit-packages,one-platform -- scripts/haxeon test --project packages/net && scripts/haxeon test --project packages/net --build-mode release
+package-image                    wave,ci     pool=packages shard=nativekit-packages,one-platform -- scripts/haxeon test --project packages/image
 package-agentkit-nativekit       wave,ci     pool=packages shard=nativekit-packages,one-platform -- scripts/haxeon test --project packages/agentkit-nativekit
 # Against a keyring of its own, never the caller's; skipped without gnome-keyring-daemon.
 package-credentials              wave,ci     pool=packages shard=nativekit-packages,one-platform -- bash packages/credentials/tools/test-credentials.sh

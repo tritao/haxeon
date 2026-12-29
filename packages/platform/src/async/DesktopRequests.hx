@@ -52,8 +52,7 @@ class DesktopRequests {
 	}
 
 	/** Reads the clipboard's image as tightly packed RGBA8 pixels, or `null` when no image is present. */
-	public static function readClipboardImage(
-			requests:Requests):Future<Result<Null<ClipboardImage>, NativeKitError>> {
+	public static function readClipboardImage(requests:Requests):Future<Result<Null<ClipboardImage>, NativeKitError>> {
 		requests.ensureLive();
 		return requests.registerRequest(NativeKitWindow.nk_clipboard_read_image_checked(),
 			(value, _) -> switch value {

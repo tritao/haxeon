@@ -382,7 +382,8 @@ class SourcePlugin implements Disposable {
 		var stateVersionId = findInModule(previous, "stateVersion"),
 			saveStateId = findInModule(previous, "saveState"),
 			hasState = stateVersionId != null && saveStateId != null;
-		var previousStateVersion = stateVersionId != null && saveStateId != null ? previous.callInt(stateVersionId) : -1;
+		var previousStateVersion = stateVersionId != null && saveStateId != null
+			? previous.callInt(stateVersionId) : -1;
 		var savedState = stateVersionId != null && saveStateId != null ? (previous.callString(saveStateId) ?? "") : "";
 		var replacement:LoadedModule;
 		switch LoadedModule.load(BackendArtifacts.hashLinkBytes(artifact).toBytes(), artifact.runtimeIdentity) {

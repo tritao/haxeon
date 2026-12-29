@@ -108,9 +108,9 @@ class Images {
 		var result = NativeKitImage.nk_image_resize(pixels, srcWidth, srcHeight, format, dstWidth,
 			dstHeight, chosenFilter);
 		return NativeKitStatus.made(result.status, "image.resize",
-			NativeKitImage.nk_image_last_error(), () ->
-				RasterImage(dstWidth, dstHeight, format, result.out_pixels, ImageFormat.Unknown,
-					bytesPerPixel(format)));
+			NativeKitImage.nk_image_last_error(),
+			() -> RasterImage(dstWidth, dstHeight, format, result.out_pixels, ImageFormat.Unknown,
+			bytesPerPixel(format)));
 	}
 
 	/** Encodes tightly packed pixels as PNG bytes. */
