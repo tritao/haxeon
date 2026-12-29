@@ -760,6 +760,8 @@ class LanguageServiceMain {
 			throw "semantic index was reused across build configurations";
 		// A module removed while another configuration is active leaves no name resolution behind in the one that waits.
 		var removalService = new LanguageService("stdlib");
+		// The waiting compiler must be kept whatever the heap holds: a process that ran other work is past the default budget.
+		removalService.configurationHeapBudget = haxe.Int64.make(0x7FFFFFFF, 0);
 		removalService.configure("removal-a", "removal-scope-a", []);
 		removalService.update("first/Twin.hx", "package first; class Twin { public function new() {} }");
 		removalService.update("second/Twin.hx", "package second; class Twin { public function new() {} }");
