@@ -20,11 +20,11 @@ jobs:
       BUILD_JOBS: '2'
       CMAKE_BUILD_PARALLEL_LEVEL: '2'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
       - uses: ./.github/actions/setup-host
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: site/.nvmrc
           cache: npm

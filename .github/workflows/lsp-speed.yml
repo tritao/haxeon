@@ -38,7 +38,7 @@ jobs:
       RUNS: ${{ inputs.runs || '3' }}
       ONLY: ${{ inputs.only }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
 
@@ -48,7 +48,7 @@ jobs:
           haxe: true
 
       # Two of the servers run on Node.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: site/.nvmrc
 
@@ -64,7 +64,7 @@ jobs:
       - name: Week
         id: week
         run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
           path: |
             .tools/go
@@ -111,7 +111,7 @@ jobs:
 
       - name: Upload the results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: lsp-speed
           path: |

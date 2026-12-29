@@ -27,11 +27,11 @@ jobs:
     env:
       HAXEON_UNIT_CACHE: ${{ github.workspace }}/out/unit-cache
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
       - name: Restore compilation unit cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ github.workspace }}/out/unit-cache
           key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx') }}
@@ -73,7 +73,7 @@ jobs:
       GLSLANG_REVISION: 1062752a891c95b2bfeed9e356562d88f9df84ac
       GLSLANG_ARCHIVE_SHA256: 46a05bba7675a3ab1912a0908183b9eee8daa06bb8047943bac54a6f0de2cfce
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
       - name: Install Ninja
@@ -81,7 +81,7 @@ jobs:
       # The validator is one program, linked statically with glslang's own libraries: it changes only with the pinned revision.
       - name: Restore the pinned GLSL validator
         id: glslang
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ github.workspace }}/out/glslang/bin
           key: glslang-${{ runner.os }}-${{ runner.arch }}-${{ env.GLSLANG_REVISION }}
@@ -111,11 +111,11 @@ jobs:
     env:
       HAXEON_UNIT_CACHE: ${{ github.workspace }}/out/unit-cache
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
       - name: Restore compilation unit cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ github.workspace }}/out/unit-cache
           key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx') }}
@@ -145,7 +145,7 @@ jobs:
         run: ./packages/ui/tools/test-web-visual.sh
       - name: Upload Web UI visual diffs
         if: failure() && steps.web-visual.outcome == 'failure'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: nativekit-ui-web-visual-diffs
           path: packages/ui/build-web/visual-diffs/*.png
@@ -155,7 +155,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
       - name: Install build dependencies
@@ -192,7 +192,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
       - name: Set up Windows toolchain
@@ -218,11 +218,11 @@ jobs:
     env:
       HAXEON_UNIT_CACHE: ${{ github.workspace }}/out/unit-cache
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
       - name: Restore compilation unit cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ github.workspace }}/out/unit-cache
           key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx') }}
@@ -249,11 +249,11 @@ jobs:
     env:
       HAXEON_UNIT_CACHE: ${{ github.workspace }}/out/unit-cache
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
       - name: Restore compilation unit cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ github.workspace }}/out/unit-cache
           key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx') }}
@@ -343,11 +343,11 @@ jobs:
     env:
       HAXEON_UNIT_CACHE: ${{ github.workspace }}/out/unit-cache
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
       - name: Restore compilation unit cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ github.workspace }}/out/unit-cache
           key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx') }}
@@ -379,11 +379,11 @@ jobs:
     env:
       HAXEON_UNIT_CACHE: ${{ github.workspace }}/out/unit-cache
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
       - name: Restore compilation unit cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ github.workspace }}/out/unit-cache
           key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx') }}

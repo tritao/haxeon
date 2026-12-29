@@ -10,7 +10,7 @@ on:
       platform:
         description: Platform, as ci.yml names it
         type: choice
-        options: [macos-arm64, macos, linux-arm64, test, windows]
+        options: [macos-arm64, linux-arm64, test, windows]
         default: macos-arm64
       suites:
         description: Suite names, comma-separated (scripts/test.sh --only); empty runs none
@@ -24,7 +24,7 @@ on:
 jobs:
   suites:
     name: ${{ inputs.platform }}
-    runs-on: ${{ fromJSON('{"macos-arm64":"macos-15","macos":"macos-15-intel","linux-arm64":"ubuntu-24.04-arm","test":"ubuntu-24.04","windows":"windows-2022"}')[inputs.platform] }}
+    runs-on: ${{ fromJSON('{"macos-arm64":"macos-15","linux-arm64":"ubuntu-24.04-arm","test":"ubuntu-24.04","windows":"windows-2022"}')[inputs.platform] }}
     timeout-minutes: 60
     defaults:
       run:
@@ -34,7 +34,7 @@ jobs:
       TEST_JOBS: 4
       SKIP_FORMAT_CHECK: 1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
 

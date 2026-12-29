@@ -73,7 +73,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           # The live part builds the app template over haxeon-ui, whose native libraries are submodules.
           submodules: recursive
@@ -122,7 +122,7 @@ jobs:
 
       - name: Upload the guard's logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: perf-guard-logs
           path: out/perf-guard/**/*.log
@@ -138,7 +138,7 @@ jobs:
       # Each restarted edit also loads the store.
       RESTARTED_EDITS: 8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
           # Enough first-parent history for the replayed edits; the script deepens a clone that falls short.
@@ -169,7 +169,7 @@ jobs:
 
       - name: Upload the replay's logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: edit-replay-logs
           path: out/edit-replay*/*.log
