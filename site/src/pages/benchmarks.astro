@@ -622,6 +622,22 @@ const strippedNote =
           </div>
 
           <div class="toolbar-right">
+            {
+              coldSizes.length > 1 && (
+                <div class="seg-group" role="group" aria-label="Project size">
+                  {coldSizes.map((u) => (
+                    <button
+                      type="button"
+                      class:list={['seg', { 'is-active': u === defaultEditSize }]}
+                      data-compile-size={u}
+                    >
+                      {thousands(u)} units
+                    </button>
+                  ))}
+                </div>
+              )
+            }
+
             <div class="seg-group" role="group" aria-label="Entries shown">
               <button type="button" class="seg is-active" data-compile-view="headline">
                 Headline
@@ -1549,6 +1565,7 @@ const strippedNote =
     let compileMetric: 'body' | 'noop' | 'signature' | 'cold' = 'body';
     let compileView: 'headline' | 'all' | 'check' = 'headline';
     let compileScale: 'log' | 'linear' = 'log';
+    let compileSize: number = data.defaultEditSize;
 
     const compileBarsEl = document.getElementById('compile-bars');
     const compileTitleEl = document.getElementById('compile-chart-title');
@@ -1559,7 +1576,7 @@ const strippedNote =
       let items: { entry: string; short: string; full: string; badge: string | null; isHaxeon: boolean; val: number }[] = [];
 
       if (compileMetric === 'cold') {
-        const rows = data.cold.filter((r: any) => r.units === data.defaultColdSize);
+        const rows = data.cold.filter((r: any) => r.units === compileSize);
         const filtered = rows.filter((r: any) =>
           compileView === 'headline' ? r.headline : compileView === 'check' ? r.checkOnly : true,
         );
@@ -1572,7 +1589,7 @@ const strippedNote =
           val: r.wall,
         }));
       } else {
-        const rows = data.edits.filter((r: any) => r.units === data.defaultEditSize);
+        const rows = data.edits.filter((r: any) => r.units === compileSize);
         const filtered = rows.filter((r: any) =>
           compileView === 'headline' ? r.headline : compileView === 'check' ? r.checkOnly : true,
         );
@@ -1591,10 +1608,10 @@ const strippedNote =
       items.sort((a, b) => a.val - b.val);
 
       const metricLabels: Record<string, string> = {
-        body: `Incremental rebuild after a single function body edit (${data.defaultEditSize.toLocaleString('en-US')} units)`,
-        noop: `Incremental rebuild with no changes (${data.defaultEditSize.toLocaleString('en-US')} units)`,
-        signature: `Incremental rebuild after a shared signature edit (${data.defaultEditSize.toLocaleString('en-US')} units)`,
-        cold: `Cold whole-project build from scratch (${data.defaultColdSize.toLocaleString('en-US')} units)`,
+        body: `Incremental rebuild after a single function body edit (${compileSize.toLocaleString('en-US')} units)`,
+        noop: `Incremental rebuild with no changes (${compileSize.toLocaleString('en-US')} units)`,
+        signature: `Incremental rebuild after a shared signature edit (${compileSize.toLocaleString('en-US')} units)`,
+        cold: `Cold whole-project build from scratch (${compileSize.toLocaleString('en-US')} units)`,
       };
       if (compileTitleEl) {
         compileTitleEl.textContent = `${metricLabels[compileMetric]} — lower is faster (${compileScale} scale)`;
@@ -1667,6 +1684,13 @@ const strippedNote =
       btn.addEventListener('click', () => {
         compileScale = (btn.dataset.compileScale as any) || 'log';
         document.querySelectorAll('[data-compile-scale]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        renderCompileChart();
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-compile-size]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        compileSize = Number(btn.dataset.compileSize) || data.defaultEditSize;
+        document.querySelectorAll('[data-compile-size]').forEach((b) => b.classList.toggle('is-active', b === btn));
         renderCompileChart();
       });
     });
