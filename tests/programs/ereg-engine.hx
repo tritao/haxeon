@@ -54,9 +54,9 @@ function main():Int {
 		|| emoji.matched(0) != "🙂🙂"
 		|| ~/x*/g.replace("🙂e", "-") != "-🙂-e-")
 		return 8;
-	var long = new StringBuf();
+	var long = new std.text.StringBuilder();
 	for (index in 0...20000)
-		long.add("ab");
+		long.append("ab");
 	if (!~/^(ab)+$/.match(long.toString()) || !~/^.*$/.match(long.toString()))
 		return 8;
 	// `$` is the end of the text, as in JavaScript and RE2: a final line feed is not passed over, except by `m`.

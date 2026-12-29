@@ -1,10 +1,10 @@
 package compiler.ffi.clang;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.ffi.ProcessOutputCapture;
 import haxe.Json;
+import std.text.StringBuilder;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -200,14 +200,14 @@ class ClangInvocation {
 				quote = character;
 			else if (character == " ".code || character == "\t".code || character == "\r".code
 				|| character == "\n".code) {
-				if (current.utf16Length() > 0) {
+				if (current.byteLength() > 0) {
 					result.push(current.toString());
 					current = new StringBuilder();
 				}
 			} else
 				current.appendChar(character);
 		}
-		if (current.utf16Length() > 0)
+		if (current.byteLength() > 0)
 			result.push(current.toString());
 		return result;
 	}

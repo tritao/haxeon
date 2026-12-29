@@ -100,7 +100,7 @@ class ThreadInvarianceMain {
 
 	/** Classes that each instantiate themselves without end, which only typing one specialization after another finds. */
 	static function failingSources():Map<String, String> {
-		var files:Map<String, String> = [], calls = new StringBuf();
+		var files:Map<String, String> = [], calls = new std.text.StringBuilder();
 		for (unit in 0...FAILING_UNITS) {
 			files.set('Grow$unit.hx',
 				'class Grow$unit<T> {
@@ -109,7 +109,7 @@ class ThreadInvarianceMain {
 	public function grow(more:Bool):Int { if (more) new Grow$unit<Triple<T, T, T>>().grow(false); return items.length; }
 }');
 			files.set('Cell$unit.hx', 'struct Cell$unit { public var a:Int; }');
-			calls.add('\t\ttotal += new Grow$unit<Cell$unit>().grow(true);\n');
+			calls.append('\t\ttotal += new Grow$unit<Cell$unit>().grow(true);\n');
 		}
 		files.set("Triple.hx", "struct Triple<A, B, C> { public var a:A; public var b:B; public var c:C; }");
 		files.set("Main.hx",
@@ -149,7 +149,7 @@ class ThreadInvarianceMain {
 	public function swap():Pair<T> return new Pair(right, left);
 }"
 		],
-			calls = new StringBuf();
+			calls = new std.text.StringBuilder();
 		for (unit in 0...UNITS) {
 			var next = (unit + 1) % UNITS,
 				chain = [for (level in 0...CALL_DEPTH) '	public static function level$level(n:Int):Int return '
@@ -167,8 +167,8 @@ class ThreadInvarianceMain {
 $chain
 }');
 			files.set('Cell$unit.hx', 'struct Cell$unit { public var a:Int; public var b$unit:Int; }');
-			calls.add('\t\tvar held$unit = new Holder<Cell$unit>(); total += held$unit.put("c", new Cell$unit($unit, 1)).swap().left.a + held$unit.count($step);\n');
-			calls.add('\t\tshapes.push(new Unit$unit($unit)); total += Unit$unit.other(2) + Unit$unit.level0(total);\n');
+			calls.append('\t\tvar held$unit = new Holder<Cell$unit>(); total += held$unit.put("c", new Cell$unit($unit, 1)).swap().left.a + held$unit.count($step);\n');
+			calls.append('\t\tshapes.push(new Unit$unit($unit)); total += Unit$unit.other(2) + Unit$unit.level0(total);\n');
 		}
 		files.set("Main.hx",
 			'class Main {

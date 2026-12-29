@@ -2,6 +2,7 @@ package haxe;
 
 import std.StackTrace;
 import std.StackTrace.StackFrame;
+import std.text.StringBuilder;
 
 /** One portable call-stack entry. */
 enum StackItem {
@@ -63,42 +64,42 @@ abstract CallStack(Array<StackItem>) from Array<StackItem> {
 
 	/** `\nCalled from <item>` for each item, as Haxe prints a stack. */
 	public static function toString(stack:CallStack):String {
-		var buffer = new StringBuf();
+		var buffer = new StringBuilder();
 		for (item in stack.asArray()) {
-			buffer.add("\nCalled from ");
+			buffer.append("\nCalled from ");
 			itemToString(buffer, item);
 		}
 		return buffer.toString();
 	}
 
-	static function itemToString(buffer:StringBuf, item:StackItem):Void {
+	static function itemToString(buffer:StringBuilder, item:StackItem):Void {
 		switch item {
 			case CFunction:
-				buffer.add("a C function");
+				buffer.append("a C function");
 			case Module(module):
-				buffer.add("module ");
-				buffer.add(module);
+				buffer.append("module ");
+				buffer.append(module);
 			case FilePos(inner, file, line, column):
 				if (inner != null) {
 					itemToString(buffer, inner);
-					buffer.add(" (");
+					buffer.append(" (");
 				}
-				buffer.add(file);
-				buffer.add(" line ");
-				buffer.add(line);
+				buffer.append(file);
+				buffer.append(" line ");
+				buffer.append('$line');
 				if (column != null) {
-					buffer.add(" column ");
-					buffer.add(column);
+					buffer.append(" column ");
+					buffer.append('$column');
 				}
 				if (inner != null)
-					buffer.add(")");
+					buffer.append(")");
 			case Method(className, method):
-				buffer.add(className == null ? "<unknown>" : className);
-				buffer.add(".");
-				buffer.add(method);
+				buffer.append(className == null ? "<unknown>" : className);
+				buffer.append(".");
+				buffer.append(method);
 			case LocalFunction(index):
-				buffer.add("local function #");
-				buffer.add(index);
+				buffer.append("local function #");
+				buffer.append('$index');
 		}
 	}
 

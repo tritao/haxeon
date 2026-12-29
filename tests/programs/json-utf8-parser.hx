@@ -59,25 +59,25 @@ function main():Int {
 		if (!rejected)
 			return 6;
 	}
-	var buffer = new StringBuf();
+	var buffer = new std.text.StringBuilder();
 	if (buffer.toString() != "")
 		return 8;
-	buffer.add("é水🙂");
-	buffer.addSub("ab\nc", 1, 2);
-	buffer.addChar(65);
+	buffer.append("é水🙂");
+	buffer.append("ab\nc".substr(1, 2));
+	buffer.appendChar(65);
 	if (buffer.toString() != "é水🙂b\nA" || buffer.toString() != "é水🙂b\nA")
 		return 9;
-	buffer.add("tail");
+	buffer.append("tail");
 	if (buffer.toString() != "é水🙂b\nAtail")
 		return 10;
-	var large = new StringBuf();
-	large.add("[");
+	var large = new std.text.StringBuilder();
+	large.append("[");
 	for (i in 0...10000) {
 		if (i > 0)
-			large.add(",");
-		large.add('"é水🙂"');
+			large.append(",");
+		large.append('"é水🙂"');
 	}
-	large.add("]");
+	large.append("]");
 	var values:Array<Dynamic> = cast Json.parse(large.toString());
 	return values.length == 10000 && values[9999] == "é水🙂" ? 42 : 7;
 }

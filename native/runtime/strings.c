@@ -486,15 +486,11 @@ static vstring *hx_string_concat_many( vstring **parts, int count ) {
 	return result;
 }
 
-/* StringBuf: a growable buffer of UTF-8 bytes. Its UTF-16 unit length is counted when asked for, on from the bytes
-   counted before.
+/* std.text.StringBuilder: a growable buffer of UTF-8 bytes.
    The handle is scanned (it points at its storage); the storage holds no pointers. */
 typedef struct hx_string_buffer {
 	vbyte *data;
 	int byte_length;
-	/* The UTF-16 units of the first `counted_bytes` bytes. */
-	int units;
-	int counted_bytes;
 	int capacity;
 } hx_string_buffer;
 
@@ -504,7 +500,7 @@ static void hx_string_buffer_reserve( hx_string_buffer *buffer, int needed ) {
 	int capacity = buffer->capacity < 64 ? 64 : buffer->capacity;
 	while( capacity < needed ) {
 		if( capacity > 0x3FFFFFFF )
-			hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuf is too large");
+			hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuilder is too large");
 		capacity *= 2;
 	}
 	vbyte *data = (vbyte *)hl_gc_alloc_noptr((size_t)capacity);
@@ -526,7 +522,7 @@ HL_PRIM void HL_NAME(__string_buffer_add)( hx_string_buffer *buffer, vstring *va
 	if( bytes <= 0 )
 		return;
 	if( bytes > 0x7FFFFFFF - buffer->byte_length )
-		hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuf is too large");
+		hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuilder is too large");
 	hx_string_buffer_reserve(buffer, buffer->byte_length + bytes);
 	const vbyte *src = hx_string_data(value);
 	if( bytes == 1 )
@@ -546,7 +542,7 @@ HL_PRIM void HL_NAME(__string_buffer_add_bytes)( hx_string_buffer *buffer, vstri
 	if( bytes <= 0 )
 		return;
 	if( bytes > 0x7FFFFFFF - buffer->byte_length )
-		hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuf is too large");
+		hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuilder is too large");
 	hx_string_buffer_reserve(buffer, buffer->byte_length + bytes);
 	memcpy(buffer->data + buffer->byte_length, hx_string_data(value) + start, (size_t)bytes);
 	buffer->byte_length += bytes;
@@ -561,14 +557,13 @@ HL_PRIM void HL_NAME(__string_buffer_add_char)( hx_string_buffer *buffer, int co
 		hl_throw((vdynamic *)hx_string_from_utf8(message));
 	}
 	vbyte encoded[4];
-	int bytes = 0, units = 1;
+	int bytes = 0;
 	if( code > 0 && code < 0x10000 ) {
 		bytes = hx_utf8_encode_cp(code, encoded);
 	} else {
-		/* Match Haxe/HashLink: negative or astral code points produce a surrogate pair (2 UTF-16 units). */
+		/* Match Haxe/HashLink: a negative code point produces a surrogate pair, as an astral one does. */
 		if( code >= 0x10000 ) {
 			bytes = hx_utf8_encode_cp(code, encoded);
-			units = 2;
 		} else {
 			int offset = (int)((unsigned int)code - 0x10000u);
 			int hi = ((offset >> 10) & 1023) + 0xD800;
@@ -578,7 +573,7 @@ HL_PRIM void HL_NAME(__string_buffer_add_char)( hx_string_buffer *buffer, int co
 			int b1 = hx_utf8_encode_cp(lo, pair_buf + b0);
 			int total = b0 + b1;
 			if( total > 0x7FFFFFFF - buffer->byte_length )
-				hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuf is too large");
+				hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuilder is too large");
 			hx_string_buffer_reserve(buffer, buffer->byte_length + total);
 			memcpy(buffer->data + buffer->byte_length, pair_buf, (size_t)total);
 			buffer->byte_length += total;
@@ -586,7 +581,7 @@ HL_PRIM void HL_NAME(__string_buffer_add_char)( hx_string_buffer *buffer, int co
 		}
 	}
 	if( bytes > 0x7FFFFFFF - buffer->byte_length )
-		hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuf is too large");
+		hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuilder is too large");
 	hx_string_buffer_reserve(buffer, buffer->byte_length + bytes);
 	if( bytes == 1 )
 		buffer->data[buffer->byte_length] = encoded[0];
@@ -595,78 +590,6 @@ HL_PRIM void HL_NAME(__string_buffer_add_char)( hx_string_buffer *buffer, int co
 	buffer->byte_length += bytes;
 }
 DEFINE_PRIM(_VOID,__string_buffer_add_char,_ABSTRACT(hx_string_buffer) _I32);
-
-/* Appends UTF-16 slice [start_u, end_u) of `value` into `buffer`. */
-static void hx_string_buffer_append_utf16_slice( hx_string_buffer *buffer, vstring *value, int start_u, int end_u ) {
-	int count = end_u - start_u;
-	if( count <= 0 ) return;
-	const vbyte *src = hx_string_data(value);
-	int length = hx_string_length(value);
-	if( value->length == length ) {
-		if( count > 0x7FFFFFFF - buffer->byte_length )
-			hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuf is too large");
-		hx_string_buffer_reserve(buffer, buffer->byte_length + count);
-		if( count == 1 )
-			buffer->data[buffer->byte_length] = src[start_u];
-		else
-			memcpy(buffer->data + buffer->byte_length, src + start_u, (size_t)count);
-		buffer->byte_length += count;
-		return;
-	}
-	int start_half = 0, end_half = 0;
-	int start_b = hx_utf16_to_byte(src, value->length, length, start_u, &start_half);
-	int end_b = hx_utf16_to_byte(src, value->length, length, end_u, &end_half);
-	if( !start_half && !end_half ) {
-		int bytes = end_b - start_b;
-		if( bytes > 0x7FFFFFFF - buffer->byte_length )
-			hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuf is too large");
-		hx_string_buffer_reserve(buffer, buffer->byte_length + bytes);
-		if( bytes > 0 ) memcpy(buffer->data + buffer->byte_length, src + start_b, (size_t)bytes);
-		buffer->byte_length += bytes;
-		return;
-	}
-	vbyte lead_buf[3], trail_buf[3];
-	int lead_bytes = 0, trail_bytes = 0;
-	int mid_start = start_b, mid_end = end_b;
-	if( start_half ) {
-		int next = start_b;
-		int cp = hx_utf8_decode_at(src, value->length, start_b, &next);
-		int lo = 0xDC00 + ((cp - 0x10000) & 0x3FF);
-		lead_bytes = hx_utf8_encode_cp(lo, lead_buf);
-		mid_start = next;
-	}
-	if( end_half ) {
-		int next = end_b;
-		int cp = hx_utf8_decode_at(src, value->length, end_b, &next);
-		int hi = 0xD800 + ((cp - 0x10000) >> 10);
-		trail_bytes = hx_utf8_encode_cp(hi, trail_buf);
-		mid_end = end_b;
-	}
-	int mid_bytes = mid_end > mid_start ? mid_end - mid_start : 0;
-	int total_bytes = lead_bytes + mid_bytes + trail_bytes;
-	if( total_bytes > 0x7FFFFFFF - buffer->byte_length )
-		hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuf is too large");
-	hx_string_buffer_reserve(buffer, buffer->byte_length + total_bytes);
-	if( lead_bytes > 0 ) memcpy(buffer->data + buffer->byte_length, lead_buf, (size_t)lead_bytes);
-	if( mid_bytes > 0 ) memcpy(buffer->data + buffer->byte_length + lead_bytes, src + mid_start, (size_t)mid_bytes);
-	if( trail_bytes > 0 ) memcpy(buffer->data + buffer->byte_length + lead_bytes + mid_bytes, trail_buf, (size_t)trail_bytes);
-	buffer->byte_length += total_bytes;
-}
-
-HL_PRIM void HL_NAME(__string_buffer_add_sub)( hx_string_buffer *buffer, vstring *value, int pos, int len ) {
-	int total = hx_string_length(value);
-	if( pos < 0 ) {
-		pos += total;
-		if( pos < 0 ) pos = 0;
-	}
-	if( pos >= total || len <= 0 )
-		return;
-	int count = total - pos;
-	if( len < count )
-		count = len;
-	hx_string_buffer_append_utf16_slice(buffer, value, pos, pos + count);
-}
-DEFINE_PRIM(_VOID,__string_buffer_add_sub,_ABSTRACT(hx_string_buffer) _STRING _I32 _I32);
 
 /* What JSON writes after the backslash for a byte of a string: 'u' for the \u00xx form, 0 for a byte written as it is. */
 static const vbyte hx_json_escapes[256] = {
@@ -699,7 +622,7 @@ HL_PRIM void HL_NAME(__string_buffer_add_json)( hx_string_buffer *buffer, vstrin
 	for( int at = hx_json_plain_end(source, 0, length); at < length; at = hx_json_plain_end(source, at + 1, length) )
 		added += hx_json_escapes[source[at]] == 'u' ? 5 : 1;
 	if( added + length > 0x7FFFFFFF - buffer->byte_length )
-		hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuf is too large");
+		hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuilder is too large");
 	hx_string_buffer_reserve(buffer, buffer->byte_length + length + (int)added);
 	source = hx_string_data(value);
 	vbyte *output = buffer->data + buffer->byte_length;
@@ -733,7 +656,7 @@ DEFINE_PRIM(_VOID,__string_buffer_add_json,_ABSTRACT(hx_string_buffer) _STRING _
 /* Appends `length` ASCII characters. */
 static void hx_string_buffer_append_ascii( hx_string_buffer *buffer, const vbyte *text, int length ) {
 	if( length > 0x7FFFFFFF - buffer->byte_length )
-		hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuf is too large");
+		hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuilder is too large");
 	hx_string_buffer_reserve(buffer, buffer->byte_length + length);
 	memcpy(buffer->data + buffer->byte_length, text, (size_t)length);
 	buffer->byte_length += length;
@@ -769,15 +692,6 @@ HL_PRIM int HL_NAME(__string_buffer_byte_length)( hx_string_buffer *buffer ) {
 	return buffer->byte_length;
 }
 DEFINE_PRIM(_I32,__string_buffer_byte_length,_ABSTRACT(hx_string_buffer));
-
-HL_PRIM int HL_NAME(__string_buffer_length)( hx_string_buffer *buffer ) {
-	/* Appends are whole UTF-8 sequences, so the bytes counted before end between two. */
-	buffer->units += hx_utf8_utf16_length(buffer->data + buffer->counted_bytes,
-		buffer->byte_length - buffer->counted_bytes);
-	buffer->counted_bytes = buffer->byte_length;
-	return buffer->units;
-}
-DEFINE_PRIM(_I32,__string_buffer_length,_ABSTRACT(hx_string_buffer));
 
 HL_PRIM vstring *HL_NAME(__string_buffer_to_string)( hx_string_buffer *buffer ) {
 	return hx_string_copy_utf8(buffer->data, buffer->byte_length);
@@ -904,7 +818,7 @@ HL_PRIM bool HL_NAME(__string_equal)( vstring *left, vstring *right ) {
 	if( left == NULL || right == NULL ) return false;
 	if( left->length != right->length ) return false;
 	if( left->bytes == right->bytes ) return true;
-	if( left->t == hl_string_type && right->t == hl_string_type && hl_string_hashes() ) {
+	if( left->t == hl_string_type && right->t == hl_string_type ) {
 		int lh = left->hash, rh = right->hash;
 		if( lh != 0 && rh != 0 && lh != rh ) return false;
 	}
@@ -918,7 +832,7 @@ DEFINE_PRIM(_BOOL,__string_equal,_STRING _STRING);
 */
 HL_PRIM int HL_NAME(__string_hash)( vstring *value ) {
 	if( value == NULL ) return 0;
-	bool keeps = value->t == hl_string_type && hl_string_hashes();
+	bool keeps = value->t == hl_string_type;
 	if( keeps && value->hash != 0 ) return value->hash;
 	uint64_t wide = value->length < 0 ? 0 : rapidhash(value->bytes, (size_t)value->length);
 	unsigned hash = (unsigned)(wide ^ (wide >> 32));

@@ -22,6 +22,8 @@
 
 package haxe.xml;
 
+import std.text.StringBuilder;
+
 /**
 	This class provides utility methods to convert Xml instances to
 	String representation.
@@ -38,11 +40,11 @@ class Printer {
 		return printer.output.toString();
 	}
 
-	var output:StringBuf;
+	var output:StringBuilder;
 	var pretty:Bool;
 
 	function new(pretty) {
-		output = new StringBuf();
+		output = new StringBuilder();
 		this.pretty = pretty;
 	}
 
@@ -103,12 +105,12 @@ class Printer {
 	}
 
 	inline function write(input:String) {
-		output.add(input);
+		output.append(input);
 	}
 
 	inline function newline() {
 		if (pretty) {
-			output.add("\n");
+			output.append("\n");
 		}
 	}
 

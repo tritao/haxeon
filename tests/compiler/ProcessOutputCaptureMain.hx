@@ -48,9 +48,9 @@ class ProcessOutputCaptureMain {
 	}
 
 	static function emitPipeFlood():Void {
-		var chunkBuilder = new StringBuf();
+		var chunkBuilder = new std.text.StringBuilder();
 		for (_ in 0...4096)
-			chunkBuilder.add("e");
+			chunkBuilder.append("e");
 		var chunk = chunkBuilder.toString();
 		for (_ in 0...64)
 			Sys.stderr().writeString(chunk);

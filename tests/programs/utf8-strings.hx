@@ -43,16 +43,16 @@ function main():Int {
 		|| repeated.lastIndexOf("😀", 3) != 1)
 		return 10;
 
-	// String.fromCharCode + StringBuf (add, addChar, addSub).
+	// String.fromCharCode + StringBuilder (append, appendChar).
 	if (String.fromCharCode(0xE9) != "é" || String.fromCharCode(0x4E2D) != "中" || String.fromCharCode(0x1F600) != "😀")
 		return 11;
-	var buf = new StringBuf();
-	buf.add("a");
-	buf.addChar(0xE9);
-	buf.addChar(0x4E2D);
-	buf.addChar(0x1F600);
-	buf.addSub(mixed, 5, 1);
-	if (buf.length != 6 || buf.toString() != mixed)
+	var buf = new std.text.StringBuilder();
+	buf.append("a");
+	buf.appendChar(0xE9);
+	buf.appendChar(0x4E2D);
+	buf.appendChar(0x1F600);
+	buf.append(mixed.substr(5, 1));
+	if (buf.toString().length != 6 || buf.toString() != mixed)
 		return 12;
 
 	// split, replace, startsWith, endsWith, trim, case mapping.

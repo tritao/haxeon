@@ -19,6 +19,8 @@
  * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
  * IN THE SOFTWARE.
  */
+import std.text.StringBuilder;
+
 #if !wasm
 @:pure
 @:hlNative("haxeon_runtime", "__string_starts_with")
@@ -150,11 +152,14 @@ class StringTools {
 	public static function lpad(s:String, c:String, length:Int):String {
 		if (c.length == 0)
 			return s;
-		var buffer = new StringBuf();
+		var buffer = new StringBuilder();
 		var padding = length - s.length;
-		while (buffer.length < padding)
-			buffer.add(c);
-		buffer.add(s);
+		var added = 0;
+		while (added < padding) {
+			buffer.append(c);
+			added += c.length;
+		}
+		buffer.append(s);
 		return buffer.toString();
 	}
 
@@ -162,10 +167,13 @@ class StringTools {
 	public static function rpad(s:String, c:String, length:Int):String {
 		if (c.length == 0)
 			return s;
-		var buffer = new StringBuf();
-		buffer.add(s);
-		while (buffer.length < length)
-			buffer.add(c);
+		var buffer = new StringBuilder();
+		buffer.append(s);
+		var written = s.length;
+		while (written < length) {
+			buffer.append(c);
+			written += c.length;
+		}
 		return buffer.toString();
 	}
 
@@ -199,7 +207,7 @@ class StringTools {
 		Characters are copied as UTF-16 code units, so non-ASCII text passes through unchanged.
 	 **/
 	public static function htmlEscape(s:String, ?quotes:Bool):String {
-		var escapeQuotes = quotes == true, buf = new StringBuf(), start = 0;
+		var escapeQuotes = quotes == true, buf = new StringBuilder(), start = 0;
 		for (index in 0...s.length) {
 			var entity = switch s.charCodeAt(index) {
 				case '&'.code: "&amp;";
@@ -210,12 +218,12 @@ class StringTools {
 				default: null;
 			};
 			if (entity != null) {
-				buf.addSub(s, start, index - start);
-				buf.add(entity);
+				buf.append(s.substr(start, index - start));
+				buf.append(entity);
 				start = index + 1;
 			}
 		}
-		buf.addSub(s, start, s.length - start);
+		buf.append(s.substr(start, s.length - start));
 		return buf.toString();
 	}
 

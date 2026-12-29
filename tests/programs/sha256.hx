@@ -190,11 +190,11 @@ function main():Int {
 }
 
 function hex(bytes:Bytes):String {
-	var digits = "0123456789abcdef", result = new StringBuf();
+	var digits = "0123456789abcdef", result = new std.text.StringBuilder();
 	for (i in 0...bytes.length) {
 		var value = bytes.get(i);
-		result.add(digits.charAt(value >>> 4));
-		result.add(digits.charAt(value & 15));
+		result.append(digits.charAt(value >>> 4));
+		result.append(digits.charAt(value & 15));
 	}
 	return result.toString();
 }

@@ -82,10 +82,10 @@ function main():Int {
 		return 16;
 	// The automaton for "an a sixteen from the end" needs a state per pattern of the last sixteen letters, more than it
 	// keeps: it drops its states, and then leaves the search to the Pike VM, with the same answer.
-	var letters = new StringBuf(), seed = 7;
+	var letters = new std.text.StringBuilder(), seed = 7;
 	for (_ in 0...20000) {
 		seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
-		letters.add((seed >> 16) % 2 == 0 ? "a" : "b");
+		letters.append((seed >> 16) % 2 == 0 ? "a" : "b");
 	}
 	var text = letters.toString(), wide = compiled("[ab]*a[ab]{15}"), found = wide.find(text);
 	if (found == null || text.slice(text.startIndex(), found.start) != "" || found.value().length < 16

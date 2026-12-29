@@ -1,4 +1,4 @@
-// A String's length and a Dynamic value's field throw a catchable null access on null, as in Haxe; Reflect.field does not.
+// A method of a null String, an Array's length and a Dynamic value's field throw a catchable null access on null, as in Haxe; Reflect.field does not.
 @:nullSafety(Off)
 class Holder {
 	public var text:String;
@@ -30,12 +30,12 @@ function throwsBoth(read:() -> Dynamic, message:String):Int {
 
 @:nullSafety(Off)
 function lengthOf(text:String):Int
-	return text.length;
+	return text.byteLength();
 
 /** The second read of the same string is proven non-null by the first and stays unchecked. */
 @:nullSafety(Off)
 function twice(text:String):Int
-	return text.length + text.length;
+	return text.byteLength() + text.byteLength();
 
 @:nullSafety(Off)
 function arrayLength(values:Array<Int>):Int
@@ -56,15 +56,15 @@ function fieldOf(value:Dynamic):Dynamic
 function main():Int {
 	var count = 0;
 	var missing:String = null;
-	count += throwsBoth(() -> lengthOf(missing), "Null access .length");
-	count += throwsBoth(() -> twice(missing), "Null access .length");
+	count += throwsBoth(() -> lengthOf(missing), "Null access");
+	count += throwsBoth(() -> twice(missing), "Null access");
 	var noValues:Array<Int> = null;
 	count += throwsBoth(() -> arrayLength(noValues), "Null access .length");
 	count += throwsBoth(() -> writeFirst(noValues), "Null access");
 	var holder = new Holder(null);
-	count += throwsBoth(() -> holder.text.length, "Null access .length");
+	count += throwsBoth(() -> holder.text.byteLength(), "Null access");
 	count += throwsBoth(() -> holder.other.text, "Null access .text");
-	if (lengthOf("abc") + twice("ab") + new Holder("held").text.length == 11)
+	if (lengthOf("abc") + twice("ab") + new Holder("held").text.byteLength() == 11)
 		count++;
 	var nothing:Dynamic = null;
 	count += throwsBoth(() -> fieldOf(nothing), "Null access");
@@ -77,7 +77,7 @@ function main():Int {
 	if (Reflect.field(nothing, "name") == null)
 		count++;
 	var named:Dynamic = {name: "named"};
-	if (fieldOf(named) == "named" && (fieldOf(named):String).length == 5)
+	if (fieldOf(named) == "named" && (fieldOf(named):String).byteLength() == 5)
 		count++;
 	return count * 3 + 6;
 }

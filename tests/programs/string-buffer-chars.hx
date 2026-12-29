@@ -1,33 +1,34 @@
 function main():Int {
-	var buf = new StringBuf();
-	if (buf.length != 0 || buf.toString() != "")
+	var buf = new std.text.StringBuilder();
+	if (buf.byteLength() != 0 || buf.toString() != "")
 		return 1;
-	buf.add("abc");
-	buf.add(12);
-	buf.add(1.5);
-	buf.add(true);
-	if (buf.toString() != "abc121.5true" || buf.length != 12)
+	buf.append("abc");
+	buf.append("12");
+	buf.append("1.5");
+	buf.append("true");
+	if (buf.toString() != "abc121.5true" || buf.byteLength() != 12)
 		return 2;
-	buf.addChar(65);
-	buf.addChar(66);
-	buf.addSub("hello", 1, 3);
-	buf.addSub("world", 2);
+	buf.appendChar(65);
+	buf.appendChar(66);
+	buf.append("hello".substr(1, 3));
+	buf.append("world".substr(2));
 	var expected = "abc121.5trueABellrld";
-	if (buf.toString() != expected || buf.length != expected.length)
+	if (buf.toString() != expected || buf.byteLength() != expected.length)
 		return 3;
 
 	// toString is a snapshot: the buffer keeps accepting pieces afterwards.
 	var first = buf.toString();
-	buf.add("!");
+	buf.append("!");
 	if (first != expected || buf.toString() != expected + "!")
 		return 4;
 
 	// Growth across many reallocations.
-	var big = new StringBuf();
+	var big = new std.text.StringBuilder();
 	for (i in 0...100000)
-		big.add("xy");
+		big.append("xy");
 	var joined = big.toString();
-	if (big.length != 200000 || joined.length != 200000 || joined.charAt(199999) != "y" || joined.charAt(0) != "x")
+	if (big.byteLength() != 200000 || joined.length != 200000 || joined.charAt(199999) != "y"
+		|| joined.charAt(0) != "x")
 		return 5;
 
 	// charAt: in range, out of range, and repeated.
@@ -40,22 +41,22 @@ function main():Int {
 	var a = String.fromCharCode(97);
 	if (a != "a" || a + a != "aa" || (a + "b").charAt(1) != "b")
 		return 7;
-	var line = new StringBuf();
+	var line = new std.text.StringBuilder();
 	for (i in 0...60)
-		line.add("ACGT".charAt(i % 4));
+		line.append("ACGT".charAt(i % 4));
 	if (line.toString().length != 60 || line.toString().charAt(59) != "T")
 		return 8;
 
 	// addSub edge cases: negative pos, negative/zero/oversized len, out-of-bounds pos, empty source.
-	var sub = new StringBuf();
-	sub.addSub("abcdef", -2);
-	sub.addSub("abcdef", -3, 2);
-	sub.addSub("abcdef", -100, 2);
-	sub.addSub("abcdef", 1, 0);
-	sub.addSub("abcdef", 1, -5);
-	sub.addSub("abcdef", 10, 2);
-	sub.addSub("abcdef", 4, 100);
-	sub.addSub("", 0, 5);
+	var sub = new std.text.StringBuilder();
+	sub.append("abcdef".substr(-2));
+	sub.append("abcdef".substr(-3, 2));
+	sub.append("abcdef".substr(-100, 2));
+	sub.append("abcdef".substr(1, 0));
+	sub.append("abcdef".substr(1, -5));
+	sub.append("abcdef".substr(10, 2));
+	sub.append("abcdef".substr(4, 100));
+	sub.append("".substr(0, 5));
 	if (sub.toString() != "efdeabef")
 		return 9;
 

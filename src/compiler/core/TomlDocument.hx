@@ -120,13 +120,13 @@ private class TomlDocumentPrinter {
 			if (section.array) {
 				var items:Array<Dynamic> = cast Reflect.field(value, section.name);
 				for (item in items) {
-					if (output.utf16Length() > 0)
+					if (output.byteLength() > 0)
 						output.append("\n");
 					output.append("[[" + header + "]]\n");
 					table(item, sectionPath, false);
 				}
 			} else {
-				if (output.utf16Length() > 0)
+				if (output.byteLength() > 0)
 					output.append("\n");
 				output.append("[" + header + "]\n");
 				table(Reflect.field(value, section.name), sectionPath, false);

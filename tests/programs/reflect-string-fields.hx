@@ -1,12 +1,12 @@
-// A String reflects as stock Haxe's: never the hash string maps keep in it. On HashLink its fields are its data and length,
-// as in Haxe there; the Wasm targets reflect none.
+// A String never reflects the hash string maps keep in it. On HashLink its one reflected field is its data; a dynamic read
+// of `length` still answers, and the Wasm targets reflect no fields.
 function main():Int {
 	var text:Dynamic = "ab" + "c";
 	var keys:Map<String, Int> = [];
 	keys.set(text, 1);
 	var fields = Reflect.fields(text);
 	#if !wasm
-	if (fields.join(",") != "bytes,length")
+	if (fields.join(",") != "bytes")
 		return 1;
 	#end
 	return fields.indexOf("hash") < 0

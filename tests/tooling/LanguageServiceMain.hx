@@ -714,10 +714,10 @@ class LanguageServiceMain {
 			|| updatedConsumerIndex.symbolIdAt(choiceUse) == null)
 			throw "public enum change did not selectively refresh dependent semantic indexes";
 		var largeService = new LanguageService("stdlib"),
-			largeSource = new StringBuf();
+			largeSource = new std.text.StringBuilder();
 		for (index in 0...260)
-			largeSource.add('function candidate${StringTools.lpad(Std.string(index), "0", 3)}():Int return $index; ');
-		largeSource.add("function main():Int return 0;");
+			largeSource.append('function candidate${StringTools.lpad(Std.string(index), "0", 3)}():Int return $index; ');
+		largeSource.append("function main():Int return 0;");
 		var largeText = largeSource.toString();
 		largeService.update("Large.hx", largeText);
 		largeService.compile("Large");

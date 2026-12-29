@@ -167,10 +167,10 @@ class DeletedModuleRetentionMain {
 				while (length < wanted.length && bytes.get(at + length) == wanted.get(length))
 					length++;
 				if (length == wanted.length) {
-					var text = new StringBuf(), first = at < 48 ? 0 : at - 48;
+					var text = new std.text.StringBuilder(), first = at < 48 ? 0 : at - 48;
 					for (near in first...(at + 48 < bytes.length ? at + 48 : bytes.length)) {
 						var byte = bytes.get(near);
-						text.addChar(byte < 32 || byte > 126 ? ".".code : byte);
+						text.appendChar(byte < 32 || byte > 126 ? ".".code : byte);
 					}
 					return text.toString();
 				}

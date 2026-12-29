@@ -52,11 +52,11 @@ int main( void ) {
 	string_type(&hashed_type,&hashed_object,hashed_fields,3,USTR(""));
 	string_type(&stock_type,&stock_object,stock_fields,2,NULL);
 	string_type(&misnamed_type,&misnamed_object,misnamed_fields,3,USTR("hash"));
-	ok &= check(hl_is_string_type(&stock_type),"a String of two fields is a String");
+	ok &= check(!hl_is_string_type(&stock_type),"a String of two fields is no String");
 	ok &= check(hl_is_string_type(&hashed_type),"a String with unnamed length and hash is a String");
 	ok &= check(!hl_is_string_type(&misnamed_type),"a named third field makes no String");
 	hl_register_string_type(&hashed_type);
-	ok &= check(hl_string_hashes(),"the registered String type keeps hashes");
+	ok &= check(hl_string_type == &hashed_type,"the String type registers");
 
 	map = hl_hsalloc();
 	hl_add_root(&map);

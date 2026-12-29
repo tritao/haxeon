@@ -130,8 +130,8 @@ class IrEffectQueries {
 					"__string_to_lower_case", "__string_to_upper_case", "__string_ltrim", "__string_rtrim",
 					"__string_trim", "__string_replace", "__string_split", "__string_from_bytes", "__string_bytes",
 					"__string_buffer_new", "__string_buffer_add", "__string_buffer_add_char",
-					"__string_buffer_add_sub", "__string_buffer_add_bytes",
-					"__string_buffer_to_string", "__string_buffer_length", "__string_buffer_byte_length":
+					"__string_buffer_add_bytes",
+					"__string_buffer_to_string", "__string_buffer_byte_length":
 					true;
 				default:
 					false;

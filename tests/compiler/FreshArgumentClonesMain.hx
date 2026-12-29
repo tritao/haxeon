@@ -358,10 +358,10 @@ class FreshArgumentClonesMain {
 	 * the forwarding budget still keep their allocations.
 	 */
 	static function recursiveCallsAndLongChains():Void {
-		var chain = new StringBuf();
+		var chain = new std.text.StringBuilder();
 		// chain1 -> chain2 -> chain3 -> chain4 -> chain5 -> score: five calls from chain1, four from chain2.
 		for (link in 1...6)
-			chain.add('function chain$link(p:Point, k:Int):Int { '
+			chain.append('function chain$link(p:Point, k:Int):Int { '
 				+ mix(link % 2 == 0 ? "p.x" : "p.y",
 				link == 5 ? "score(p, i)" : 'chain${link + 1}(p, i)') + "return s; } ");
 		var source = declarations + readers + chain.toString()

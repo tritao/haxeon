@@ -1,6 +1,7 @@
 import std.regex.Program.SearchThreads;
 import std.regex.Regex;
 import std.text.Storage;
+import std.text.StringBuilder;
 import std.text.Utf16;
 
 private typedef ERegMatch = {
@@ -113,13 +114,13 @@ class EReg {
 	 * stand for a group and `$$` for `$`.
 	 */
 	public function replace(value:String, replacement:String):String {
-		var output = new StringBuf(), offset = 0, end = Storage.end(value);
+		var output = new StringBuilder(), offset = 0, end = Storage.end(value);
 		while (offset <= end) {
 			var found = search(value, offset, end);
 			if (!remember(value, found) || found == null)
 				break;
-			output.add(Storage.slice(value, offset, found[0]));
-			output.add(expandReplacement(replacement));
+			output.append(Storage.slice(value, offset, found[0]));
+			output.append(expandReplacement(replacement));
 			var next = found[1];
 			if (!global) {
 				offset = next;
@@ -132,12 +133,12 @@ class EReg {
 					break;
 				}
 				var advanced = Storage.next(value, next);
-				output.add(Storage.slice(value, next, advanced));
+				output.append(Storage.slice(value, next, advanced));
 				next = advanced;
 			}
 			offset = next;
 		}
-		output.add(Storage.slice(value, offset, end));
+		output.append(Storage.slice(value, offset, end));
 		return output.toString();
 	}
 
@@ -167,19 +168,19 @@ class EReg {
 
 	/** Replaces each match (or only the first, without `g`) with what `f` returns for it. */
 	public function map(value:String, f:EReg->String):String {
-		var output = new StringBuf(), offset = 0, end = Storage.end(value);
+		var output = new StringBuilder(), offset = 0, end = Storage.end(value);
 		while (offset < end) {
 			var found = search(value, offset, end);
 			if (!remember(value, found) || found == null) {
-				output.add(Storage.slice(value, offset, end));
+				output.append(Storage.slice(value, offset, end));
 				offset = end;
 				break;
 			}
-			output.add(Storage.slice(value, offset, found[0]));
-			output.add(f(this));
+			output.append(Storage.slice(value, offset, found[0]));
+			output.append(f(this));
 			if (found[1] == found[0]) {
 				var next = Storage.next(value, found[0]);
-				output.add(Storage.slice(value, found[0], next));
+				output.append(Storage.slice(value, found[0], next));
 				offset = next;
 			} else
 				offset = found[1];
@@ -187,7 +188,7 @@ class EReg {
 				break;
 		}
 		if (!global && offset < end)
-			output.add(Storage.slice(value, offset, end));
+			output.append(Storage.slice(value, offset, end));
 		return output.toString();
 	}
 
@@ -216,37 +217,37 @@ class EReg {
 	}
 
 	function expandReplacement(replacement:String):String {
-		var output = new StringBuf(), index = 0, groups = matchedNum();
+		var output = new StringBuilder(), index = 0, groups = matchedNum();
 		while (index < replacement.length) {
 			if (replacement.charAt(index) != "$" || index + 1 >= replacement.length) {
-				output.add(replacement.charAt(index++));
+				output.append(replacement.charAt(index++));
 				continue;
 			}
 			var code = replacement.charCodeAt(index + 1);
 			if (code == 36) {
-				output.add("$");
+				output.append("$");
 				index += 2;
 			} else if (code >= 49 && code <= 57) {
 				var group = code - 48;
 				if (group < groups)
-					output.add(matched(group));
+					output.append(Std.string(matched(group)));
 				else
-					output.add("$" + replacement.charAt(index + 1));
+					output.append("$" + replacement.charAt(index + 1));
 				index += 2;
 			} else
-				output.add(replacement.charAt(index++));
+				output.append(replacement.charAt(index++));
 		}
 		return output.toString();
 	}
 
 	/** `value` with each character that is special in a pattern escaped, so the expression matches it literally. */
 	public static function escape(value:String):String {
-		var output = new StringBuf();
+		var output = new StringBuilder();
 		for (index in 0...value.length) {
 			var character = value.charAt(index);
 			if ("\\^$.*+?()[]{}|".indexOf(character) >= 0)
-				output.add("\\");
-			output.add(character);
+				output.append("\\");
+			output.append(character);
 		}
 		return output.toString();
 	}

@@ -272,10 +272,10 @@ class BackendUnitCacheRestartMain {
 	 */
 	static function testLargeIrSection():Void {
 		var length = 0x1000000 + 4096,
-			text = new StringBuf(),
+			text = new std.text.StringBuilder(),
 			line = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_";
-		while (text.length < length)
-			text.add(line);
+		while (text.byteLength() < length)
+			text.append(line);
 		var sources = ["Main.hx" => 'function main():Int\n\treturn "${text.toString()}".byteLength();\n'],
 			cold = makeCompiler("wasm-gc");
 		updateAll(cold, sources);

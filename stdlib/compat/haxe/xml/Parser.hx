@@ -22,6 +22,8 @@
 
 package haxe.xml;
 
+import std.text.StringBuilder;
+
 private enum abstract S(Int) {
 	var IGNORE_SPACES;
 	var BEGIN;
@@ -124,7 +126,7 @@ class Parser {
 		var start = 0;
 		var nsubs = 0;
 		var nbrackets = 0;
-		var buf = new StringBuf();
+		var buf = new StringBuilder();
 		// need extra state because next is in use
 		var escapeNext = S.BEGIN;
 		var attrValQuote = -1;
@@ -154,14 +156,14 @@ class Parser {
 					}
 				case S.PCDATA:
 					if (c == '<'.code) {
-						buf.addSub(str, start, p - start);
+						buf.append(str.substr(start, p - start));
 						var child = Xml.createPCData(buf.toString());
-						buf = new StringBuf();
+						buf = new StringBuilder();
 						addChild(child);
 						state = S.IGNORE_SPACES;
 						next = S.BEGIN_NODE;
 					} else if (c == '&'.code) {
-						buf.addSub(str, start, p - start);
+						buf.append(str.substr(start, p - start));
 						state = S.ESCAPE;
 						escapeNext = S.PCDATA;
 						start = p + 1;
@@ -258,7 +260,7 @@ class Parser {
 				case S.ATTVAL_BEGIN:
 					switch (c) {
 						case '"'.code | '\''.code:
-							buf = new StringBuf();
+							buf = new StringBuilder();
 							state = S.ATTRIB_VAL;
 							start = p + 1;
 							attrValQuote = c;
@@ -268,7 +270,7 @@ class Parser {
 				case S.ATTRIB_VAL:
 					switch (c) {
 						case '&'.code:
-							buf.addSub(str, start, p - start);
+							buf.append(str.substr(start, p - start));
 							state = S.ESCAPE;
 							escapeNext = S.ATTRIB_VAL;
 							start = p + 1;
@@ -277,9 +279,9 @@ class Parser {
 							throw new XmlParserException("Invalid unescaped " + String.fromCharCode(c)
 								+ " in attribute value", str, p);
 						case _ if (c == attrValQuote):
-							buf.addSub(str, start, p - start);
+							buf.append(str.substr(start, p - start));
 							var val = buf.toString();
-							buf = new StringBuf();
+							buf = new StringBuilder();
 							xml.set(aname, val);
 							state = S.IGNORE_SPACES;
 							next = S.BODY;
@@ -350,17 +352,17 @@ class Parser {
 							var c = StringTools.fastCodeAt(s, 1) == 'x'.code ? Std.parseInt("0" + s.substr(1,
 								s.length - 1)) : Std.parseInt(s.substr(1, s.length - 1));
 							if (c != null)
-								buf.addChar(c);
+								buf.appendChar(c);
 							else if (strict)
 								throw new XmlParserException("Invalid character reference: " + s, str, p);
 							else
-								buf.add('&$s;');
+								buf.append('&$s;');
 						} else if (!escapes.exists(s)) {
 							if (strict)
 								throw new XmlParserException("Undefined entity: " + s, str, p);
-							buf.add('&$s;');
+							buf.append('&$s;');
 						} else {
-							buf.add(escapes.get(s));
+							buf.append(Std.string(escapes.get(s)));
 						}
 						start = p + 1;
 						state = escapeNext;
@@ -368,8 +370,8 @@ class Parser {
 						if (strict)
 							throw new XmlParserException("Invalid character in entity: " + String.fromCharCode(c), str,
 								p);
-						buf.addChar("&".code);
-						buf.addSub(str, start, p - start);
+						buf.appendChar("&".code);
+						buf.append(str.substr(start, p - start));
 						p--;
 						start = p + 1;
 						state = escapeNext;
@@ -388,15 +390,15 @@ class Parser {
 				throw new XmlParserException("Unclosed node <" + parent.nodeName + ">", str, p);
 			}
 			if (p != start || nsubs == 0) {
-				buf.addSub(str, start, p - start);
+				buf.append(str.substr(start, p - start));
 				addChild(Xml.createPCData(buf.toString()));
 			}
 			return p;
 		}
 
 		if (!strict && state == S.ESCAPE && escapeNext == S.PCDATA) {
-			buf.addChar("&".code);
-			buf.addSub(str, start, p - start);
+			buf.appendChar("&".code);
+			buf.append(str.substr(start, p - start));
 			addChild(Xml.createPCData(buf.toString()));
 			return p;
 		}

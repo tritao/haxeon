@@ -144,9 +144,9 @@ class RetainedColumnsMain {
 	}
 
 	static function coldSource():Void {
-		var text = new StringBuf();
+		var text = new std.text.StringBuilder();
 		for (line in 0...500)
-			text.add('function f$line() return "\u00e9$line";\n');
+			text.append('function f$line() return "\u00e9$line";\n');
 		var content = text.toString(),
 			expected = haxe.io.Bytes.ofString(content),
 			other = content,

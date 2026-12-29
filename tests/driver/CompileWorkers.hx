@@ -99,13 +99,13 @@ class CompileWorker {
 	 * for it may still be busy with this request, and the next one sent to it would wait behind it.
 	 */
 	public function answer(socket:Socket):CompileOutcome {
-		var output = new StringBuf();
+		var output = new std.text.StringBuilder();
 		try {
 			var responses = new CompilerServerResponses(socket.input);
 			while (true)
 				switch responses.next() {
 					case Message(text) | Diagnostics(text):
-						output.add(text + "\n");
+						output.append(text + "\n");
 					case FileDiagnostics(_, _) | QueryAnswer(_):
 					case Status(code):
 						socket.close();

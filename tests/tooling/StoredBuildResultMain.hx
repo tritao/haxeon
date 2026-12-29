@@ -383,8 +383,8 @@ class StoredBuildResultMain {
 		args.push(root + "/Main.hx");
 		args.push(root + "/Lib.hx");
 		var request = CompilerArguments.parse(args);
-		var lines:Array<String> = [], warnings = new StringBuf(), session = new CompilerSession();
-		CompilerDriver.compileOnce(request, line -> lines.push(line), session, text -> warnings.add(text));
+		var lines:Array<String> = [], warnings = new std.text.StringBuilder(), session = new CompilerSession();
+		CompilerDriver.compileOnce(request, line -> lines.push(line), session, text -> warnings.append(text));
 		session.saveOneShotQueryStore(request);
 		return {
 			answered: [for (line in lines) if (StringTools.endsWith(line, "(stored result)")) line].length > 0,

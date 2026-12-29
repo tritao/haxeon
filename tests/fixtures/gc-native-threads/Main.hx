@@ -71,10 +71,10 @@ class Worker {
 				}
 			}
 			list.sort((a, b) -> a.id - b.id);
-			var text = new StringBuf();
+			var text = new std.text.StringBuilder();
 			for (item in list)
 				if (item.id % 11 == 0)
-					text.add(item.label);
+					text.append(item.label);
 			for (id in numbers.keys())
 				checked += check(numbers.get(id), id) + check(names.get("item" + id), id);
 			for (key in keys) {
@@ -94,7 +94,7 @@ class Worker {
 				if (item != null)
 					checked += check(item, item.id);
 			}
-			if (text.length == 0)
+			if (text.byteLength() == 0)
 				throw "no text built";
 			// the next round stores into what is old by then
 			if (list.length > 4000)

@@ -11,11 +11,6 @@ import std.text.Storage;
 class StringBuilder {
 	final buffer = std.bytes.BytesBuffer();
 
-	/** The UTF-16 units of the first `counted` bytes (`utf16Length`). */
-	var units = 0;
-
-	var counted = 0;
-
 	/** An empty builder. */
 	public inline function new() {}
 
@@ -30,18 +25,6 @@ class StringBuilder {
 	/** How many UTF-8 bytes the text takes. */
 	public inline function byteLength():Int
 		return buffer.length;
-
-	/** How many UTF-16 code units the text holds, counted on from the last call: what Haxe's `StringBuf.length` answers. */
-	public function utf16Length():Int {
-		var view = buffer.asView();
-		for (at in counted...view.length) {
-			var byte = view.get(at);
-			if (!Storage.isContinuation(byte))
-				units += byte >= 0xF0 ? 2 : 1;
-		}
-		counted = view.length;
-		return units;
-	}
 
 	/** Appends the character whose code is `code`. */
 	@:noWarning("throw-non-exception")
@@ -66,13 +49,6 @@ class StringBuilder {
 			buffer.addByte(0x80 | (code & 0x3f));
 		}
 	}
-
-	/**
-		Appends `len` UTF-16 code units of `text` from `pos`, or the rest of `text` without `len`, as Haxe's `substr` takes
-		them: Haxe's `StringBuf.addSub`.
-	 **/
-	public inline function appendUtf16Sub(text:String, pos:Int, ?len:Int):Void
-		append(len == null ? text.substr(pos) : text.substr(pos, len));
 
 	/** Appends `text` as a JSON string, in quotes; the digits of `\u00xx` are in upper case with `upper`. */
 	internal function appendJson(text:String, upper:Bool):Void {
@@ -133,9 +109,6 @@ internal extern function bufferAdd(buffer:BufferHandle, value:String):Void;
 @:hlNative("haxeon_runtime", "__string_buffer_add_char")
 internal extern function bufferAddChar(buffer:BufferHandle, code:Int):Void;
 
-@:hlNative("haxeon_runtime", "__string_buffer_add_sub")
-internal extern function bufferAddSub(buffer:BufferHandle, value:String, pos:Int, len:Int):Void;
-
 @:hlNative("haxeon_runtime", "__string_buffer_add_bytes")
 internal extern function bufferAddBytes(buffer:BufferHandle, value:String, start:Int, end:Int):Void;
 
@@ -150,9 +123,6 @@ internal extern function bufferAddNumber(buffer:BufferHandle, value:Float):Void;
 
 @:hlNative("haxeon_runtime", "__string_buffer_byte_length")
 internal extern function bufferByteLength(buffer:BufferHandle):Int;
-
-@:hlNative("haxeon_runtime", "__string_buffer_length")
-internal extern function bufferLength(buffer:BufferHandle):Int;
 
 @:hlNative("haxeon_runtime", "__string_buffer_to_string")
 internal extern function bufferToString(buffer:BufferHandle):String;
@@ -180,20 +150,9 @@ class StringBuilder {
 	public inline function byteLength():Int
 		return bufferByteLength(buffer);
 
-	/** How many UTF-16 code units the text holds, counted on from the last call: what Haxe's `StringBuf.length` answers. */
-	public inline function utf16Length():Int
-		return bufferLength(buffer);
-
 	/** Appends the character whose code is `code`. */
 	public inline function appendChar(code:Int):Void
 		bufferAddChar(buffer, code);
-
-	/**
-		Appends `len` UTF-16 code units of `text` from `pos`, or the rest of `text` without `len`, as Haxe's `substr` takes
-		them: Haxe's `StringBuf.addSub`.
-	 **/
-	public inline function appendUtf16Sub(text:String, pos:Int, ?len:Int):Void
-		bufferAddSub(buffer, text, pos, len == null ? 0x7FFFFFFF : len);
 
 	/** Appends `text` as a JSON string, in quotes; the digits of `\u00xx` are in upper case with `upper`. */
 	internal inline function appendJson(text:String, upper:Bool):Void

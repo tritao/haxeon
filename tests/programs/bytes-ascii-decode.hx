@@ -6,11 +6,11 @@ class Main {
 		for (length in [0, 1, 7, 15, 16, 17, 31, 32, 33, 60, 63, 64, 65, 127, 128, 129, 255, 1024]) {
 			var bytes = Bytes.alloc(length + 2);
 			bytes.set(length + 1, 128);
-			var expected = new StringBuf();
+			var expected = new std.text.StringBuilder();
 			for (i in 0...length) {
 				var code = 1 + i % 127;
 				bytes.set(i + 1, code);
-				expected.addChar(code);
+				expected.appendChar(code);
 			}
 			var text = bytes.getString(1, length);
 			if (text != expected.toString())

@@ -67,7 +67,7 @@ function main():Int {
 	var inner:Dynamic = Type.enumParameters(values[1])[0];
 	if (Type.enumConstructor(inner) != "Red" || Type.enumParameters(values[0])[0] != "c")
 		return 7;
-	if (!throws(null) || !throws(5) || !throws("Red") || !throws(new StringBuf()))
+	if (!throws(null) || !throws(5) || !throws("Red") || !throws(new std.text.StringBuilder()))
 		return 8;
 	return 42;
 }

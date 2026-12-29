@@ -1,3 +1,5 @@
+import std.text.StringBuilder;
+
 /** Haxe's DateTools: formatting and arithmetic on Date values. */
 @:noWarning("throw-non-exception")
 class DateTools {
@@ -12,17 +14,17 @@ class DateTools {
 	 * %m %M %n %p %r %R %s %S %t %T %u %w %y %Y and %%. An unknown conversion throws.
 	 */
 	public static function format(d:Date, f:String):String {
-		var text = new StringBuf(), index = 0;
+		var text = new StringBuilder(), index = 0;
 		while (index < f.length) {
 			var percent = f.indexOf("%", index);
 			if (percent < 0) {
-				text.add(f.substr(index));
+				text.append(f.substr(index));
 				break;
 			}
-			text.add(f.substr(index, percent - index));
+			text.append(f.substr(index, percent - index));
 			if (percent + 1 >= f.length)
 				throw new Exception("Date.format: a lone % ends the format");
-			text.add(conversion(d, f.charAt(percent + 1)));
+			text.append(conversion(d, f.charAt(percent + 1)));
 			index = percent + 2;
 		}
 		return text.toString();

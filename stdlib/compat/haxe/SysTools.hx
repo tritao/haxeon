@@ -1,6 +1,7 @@
 package haxe;
 
 import haxe.ds.ReadOnlyArray;
+import std.text.StringBuilder;
 
 /** Quoting of command line arguments, as in Haxe's standard library. */
 class SysTools {
@@ -28,46 +29,46 @@ class SysTools {
 	public static function quoteWinArg(argument:String, escapeMetaCharacters:Bool):String {
 		// Unless there is no space, tab, slash, backslash or double quote and it is not empty. Based on cpython's subprocess.list2cmdline().
 		if (!winPlain(argument)) {
-			var result = new StringBuf();
+			var result = new StringBuilder();
 			var needquote = argument.indexOf(" ") != -1 || argument.indexOf("\t") != -1 || argument == ""
 				|| argument.indexOf("/") > 0;
 			if (needquote)
-				result.add('"');
-			var backslashes = new StringBuf();
+				result.append('"');
+			var backslashes = new StringBuilder();
 			for (i in 0...argument.length) {
 				var code = StringTools.fastCodeAt(argument, i);
 				if (code == "\\".code) {
 					// Whether they double is known at the next character.
-					backslashes.add("\\");
+					backslashes.append("\\");
 				} else if (code == '"'.code) {
 					var run = backslashes.toString();
-					result.add(run);
-					result.add(run);
-					backslashes = new StringBuf();
-					result.add('\\"');
+					result.append(run);
+					result.append(run);
+					backslashes = new StringBuilder();
+					result.append('\\"');
 				} else {
-					if (backslashes.length > 0) {
-						result.add(backslashes.toString());
-						backslashes = new StringBuf();
+					if (backslashes.byteLength() > 0) {
+						result.append(backslashes.toString());
+						backslashes = new StringBuilder();
 					}
-					result.addChar(code);
+					result.appendChar(code);
 				}
 			}
-			result.add(backslashes.toString());
+			result.append(backslashes.toString());
 			if (needquote) {
-				result.add(backslashes.toString());
-				result.add('"');
+				result.append(backslashes.toString());
+				result.append('"');
 			}
 			argument = result.toString();
 		}
 		if (!escapeMetaCharacters)
 			return argument;
-		var result = new StringBuf();
+		var result = new StringBuilder();
 		for (i in 0...argument.length) {
 			var code = StringTools.fastCodeAt(argument, i);
 			if (winMetaCharacters.indexOf(code) >= 0)
-				result.addChar("^".code);
-			result.addChar(code);
+				result.appendChar("^".code);
+			result.appendChar(code);
 		}
 		return result.toString();
 	}

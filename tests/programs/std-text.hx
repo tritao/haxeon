@@ -14,19 +14,19 @@ function main():Int {
 	builder.append("ab");
 	builder.appendChar("c".code);
 	builder.append("");
-	if (builder.toString() != "abc" || builder.utf16Length() != 3)
+	if (builder.toString() != "abc" || builder.byteLength() != 3)
 		return 1;
 	builder.append("d");
 	if (builder.toString() != "abcd")
 		return 2;
-	// Haxe's StringBuf is the same buffer under Haxe's names.
-	var buffer = new StringBuf();
-	buffer.add(4);
-	buffer.add("2");
-	buffer.addChar("!".code);
-	buffer.addSub("xyz", 1);
-	buffer.addSub("xyz", 0, 1);
-	if (buffer.toString() != "42!yzx" || buffer.length != 6)
+	// Characters and slices go into the same buffer.
+	var buffer = new std.text.StringBuilder();
+	buffer.append("4");
+	buffer.append("2");
+	buffer.appendChar("!".code);
+	buffer.append("xyz".substr(1));
+	buffer.append("xyz".substr(0, 1));
+	if (buffer.toString() != "42!yzx" || buffer.byteLength() != 6)
 		return 3;
 
 	if (!parsesInt("42", 42) || !parsesInt("-17", -17) || !parsesInt("+8", 8) || !parsesInt("ff", 255, 16)

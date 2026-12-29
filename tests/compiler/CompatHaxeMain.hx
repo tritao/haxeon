@@ -31,8 +31,6 @@ class CompatHaxeMain {
 			"Array or std.collections.Deque");
 		testRejectedWithoutCompat("import List;\nfunction main():Int { var xs:List<Int> = []; return xs.length; }\n",
 			"Array or std.collections.Deque");
-		testRejectedWithoutCompat("function main():String { var b = new StringBuf(); b.add(\"hi\"); return b.toString(); }\n",
-			"std.text.StringBuilder or std.bytes.BytesBuffer");
 		testRejectedWithoutCompat("import haxe.ds.ObjectMap;\nclass Key { public function new() {} }\nfunction main():Void { var m = new ObjectMap<Key, Int>(); }\n",
 			"std.*");
 		testRejectedWithoutCompat("import haxe.StringCodes;\nfunction main():Void {}\n", "std.*");
@@ -202,8 +200,6 @@ class CompatHaxeMain {
 			"  var xml = Xml.parse(\"<a/>\");",
 			"  var list = new List<Int>();",
 			"  list.add(1);",
-			"  var buf = new StringBuf();",
-			"  buf.add(\"ok\");",
 			"  var hasTwo = Lambda.exists([1, 2], x -> x == 2);",
 			"  var trimmed = StringTools.trim(\" ok \");",
 			"  var objMap = new ObjectMap<Key, Int>();",
@@ -216,7 +212,7 @@ class CompatHaxeMain {
 			"  var ctorName = Type.enumConstructor(Red);",
 			"  var cmp = Reflect.compare(1, 2);",
 			"  var gcCols = Gc.collections();",
-			"  return parsed != null && FileSystem.exists(\".\") && re.match(\"aaa\") && now > 0 && sec > 0 && xml != null && list.length == 1 && buf.toString() == \"ok\" && hasTwo && trimmed == \"ok\" && objMap.get(key) == 7 && enumName == \"Color\" && caseName == \"Red\" && argCount >= 0 && asText == \"42\" && ctorName == \"Red\" && cmp < 0 && gcCols >= 0 ? 0 : 1;",
+			"  return parsed != null && FileSystem.exists(\".\") && re.match(\"aaa\") && now > 0 && sec > 0 && xml != null && list.length == 1 && hasTwo && trimmed == \"ok\" && objMap.get(key) == 7 && enumName == \"Color\" && caseName == \"Red\" && argCount >= 0 && asText == \"42\" && ctorName == \"Red\" && cmp < 0 && gcCols >= 0 ? 0 : 1;",
 			"}"
 		].join("\n"));
 		compiler.compile("Main");

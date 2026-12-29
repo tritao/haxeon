@@ -23,7 +23,7 @@ function main():Int {
 A `StringBuilder` collects text: `append(text)`, `appendChar(code)`, `byteLength()` (UTF-8 bytes),
 `utf16Length()` (UTF-16 units, for the edges that need them) and `toString()`, which leaves the builder as it was so appending can go on. On HashLink and the C backend what is
 appended is copied into one growing buffer in the runtime, so the parts do not stay alive; on Wasm the parts are joined
-once, when `toString` is called. Haxe's `StringBuf` is the same buffer under Haxe's names (`add`, `addChar`, `addSub`).
+once, when `toString` is called.
 
 ## Positions in text
 

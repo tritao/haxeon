@@ -21,9 +21,9 @@ class StringConstantsMain {
 		if (fixedResult.artifact.hashLink().module.constants.length < 2)
 			throw 'A build nothing patches should hold each literal as a constant, got ${fixedResult.artifact.hashLink().module.constants.length}';
 		for (constant in fixedResult.artifact.hashLink().module.constants)
-			if (constant.fields.length != 4)
-				throw "A String constant has four fields (HlSymbolTable): its data, its length, its hash (0 until a map computes it) "
-					+ "and its UTF-8 byte length";
+			if (constant.fields.length != 3)
+				throw "A String constant has three fields (HlSymbolTable): its UTF-8 data, their byte length and its hash "
+					+ "(0 until a map computes it)";
 		var live = new Compiler("stdlib");
 		live.livePatching = true;
 		live.registerNative("allocated", "std", "gc_total_allocated", [], CompilerType.TFloat);

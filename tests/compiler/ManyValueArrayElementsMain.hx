@@ -12,16 +12,16 @@ class ManyValueArrayElementsMain {
 	static inline final ELEMENTS = 300;
 
 	static function source(edited:Int):String {
-		var buffer = new StringBuf();
-		buffer.add("class Main { static function main():Int { var sum = 0; ");
+		var buffer = new std.text.StringBuilder();
+		buffer.append("class Main { static function main():Int { var sum = 0; ");
 		for (index in 0...ELEMENTS)
-			buffer.add('sum += f$index(); ');
-		buffer.add("return sum; } ");
+			buffer.append('sum += f$index(); ');
+		buffer.append("return sum; } ");
 		for (index in 0...ELEMENTS)
-			buffer.add('static function f$index():Int { var items = [new S$index(${index == edited ? 7 : index})]; return items[0].a; } ');
-		buffer.add("}\n");
+			buffer.append('static function f$index():Int { var items = [new S$index(${index == edited ? 7 : index})]; return items[0].a; } ');
+		buffer.append("}\n");
 		for (index in 0...ELEMENTS)
-			buffer.add('struct S$index { public var a:Int; public function new(a:Int) this.a = a; }\n');
+			buffer.append('struct S$index { public var a:Int; public function new(a:Int) this.a = a; }\n');
 		return buffer.toString();
 	}
 

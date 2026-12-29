@@ -19,13 +19,13 @@ import compiler.syntax.Parser;
  */
 class TypeDescriptorInitializerMain {
 	static function main():Void {
-		var count = 300, source = new StringBuf();
-		source.add("class C0 { public function new() {} }\n");
+		var count = 300, source = new std.text.StringBuilder();
+		source.append("class C0 { public function new() {} }\n");
 		for (index in 1...count)
-			source.add('class C$index extends C${index - 1} {}\n');
-		source.add("function main():Int { var all:Array<Dynamic> = [");
-		source.add([for (index in 0...count) 'C$index'].join(", "));
-		source.add("]; return all.length; }\n");
+			source.append('class C$index extends C${index - 1} {}\n');
+		source.append("function main():Int { var all:Array<Dynamic> = [");
+		source.append([for (index in 0...count) 'C$index'].join(", "));
+		source.append("]; return all.length; }\n");
 		var program = Frontend.compile(source.toString()), parts = 0, made = 0, bases = 0;
 		for (fn in program.functions) {
 			if (!StringTools.startsWith(fn.name, IrTypeDescriptors.INITIALIZER))

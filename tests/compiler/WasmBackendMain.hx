@@ -56,13 +56,13 @@ class WasmBackendMain {
 
 	/** Closure adapters grow with the signatures cast to, not with the pairs of a signature made and one cast to. */
 	static function checkClosureAdapterCount():Void {
-		var signatures = 12, source = new StringBuf(), body = new StringBuf();
+		var signatures = 12, source = new std.text.StringBuilder(), body = new std.text.StringBuilder();
 		for (index in 0...signatures) {
-			source.add('class C$index { public function new() {} } function f$index(value:C$index):C$index return value; ');
-			body.add('var erased$index:Dynamic = f$index; var cast$index:C$index->C$index = cast erased$index; ');
-			body.add('if (cast$index(new C$index()) == null) return 1; ');
+			source.append('class C$index { public function new() {} } function f$index(value:C$index):C$index return value; ');
+			body.append('var erased$index:Dynamic = f$index; var cast$index:C$index->C$index = cast erased$index; ');
+			body.append('if (cast$index(new C$index()) == null) return 1; ');
 		}
-		source.add('function main():Int { ${body.toString()} return 42; }');
+		source.append('function main():Int { ${body.toString()} return 42; }');
 		for (target in [Wasm32, WasmGc]) {
 			var bytes = new WasmBackend().compile(Frontend.compile(source.toString(),
 				target == Wasm32 ? "wasm32" : "wasm-gc"), {
@@ -82,15 +82,15 @@ class WasmBackendMain {
 	/** A cast to an interface that many structs implement grows with their number, not with its square. */
 	static function checkInterfaceCastGrowth():Void {
 		function size(structs:Int):Int {
-			var source = new StringBuf(), made = new StringBuf();
-			source.add("interface Shape { function area():Int; } ");
+			var source = new std.text.StringBuilder(), made = new std.text.StringBuilder();
+			source.append("interface Shape { function area():Int; } ");
 			for (index in 0...structs) {
-				source.add('struct S$index implements Shape { public final a:Int; public final b:String; ');
-				source.add('public function new(a:Int) { this.a = a; b = ""; } public function area():Int return a; } ');
-				made.add('case $index: new S$index(1); ');
+				source.append('struct S$index implements Shape { public final a:Int; public final b:String; ');
+				source.append('public function new(a:Int) { this.a = a; b = ""; } public function area():Int return a; } ');
+				made.append('case $index: new S$index(1); ');
 			}
-			source.add('function make(index:Int):Dynamic return switch index { ${made.toString()} default: null; }; ');
-			source.add("function main():Int { var shape:Shape = cast make(0); return shape.area() + 41; }");
+			source.append('function make(index:Int):Dynamic return switch index { ${made.toString()} default: null; }; ');
+			source.append("function main():Int { var shape:Shape = cast make(0); return shape.area() + 41; }");
 			return new WasmBackend().compile(Frontend.compile(source.toString(), "wasm-gc"), {
 				target: WasmGc,
 				debugNames: false,

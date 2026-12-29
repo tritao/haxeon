@@ -1,6 +1,8 @@
 /* Derived from the Haxe standard library JsonParser under the MIT license. */
 package haxe.format;
 
+import std.text.StringBuilder;
+
 #if !wasm
 internal inline function jsonDynamicObject():Dynamic
 	return __reflect_dynamic_object();
@@ -108,25 +110,25 @@ class JsonParser {
 
 	function parseString():String {
 		position++;
-		var output = new StringBuf(), start = position;
+		var output = new StringBuilder(), start = position;
 		while (position < inputLength) {
 			var code = codeAt(position++);
 			if (code == 34) {
-				output.add(slice(start, position - start - 1));
+				output.append(slice(start, position - start - 1));
 				return output.toString();
 			}
 			if (code < 32) throw invalid("control character in string");
 			if (code != 92) continue;
-			output.add(slice(start, position - start - 1));
+			output.append(slice(start, position - start - 1));
 			if (position >= inputLength) throw invalid("unfinished escape");
 			var escaped = codeAt(position++);
 			switch escaped {
-				case 34, 47, 92: output.addChar(escaped);
-				case 98: output.addChar(8);
-				case 102: output.addChar(12);
-				case 110: output.addChar(10);
-				case 114: output.addChar(13);
-				case 116: output.addChar(9);
+				case 34, 47, 92: output.appendChar(escaped);
+				case 98: output.appendChar(8);
+				case 102: output.appendChar(12);
+				case 110: output.appendChar(10);
+				case 114: output.appendChar(13);
+				case 116: output.appendChar(9);
 				case 117:
 					var high = hex4();
 					if (high >= 0xd800 && high <= 0xdbff) {
@@ -135,9 +137,9 @@ class JsonParser {
 						position += 2;
 						var low = hex4();
 						if (low < 0xdc00 || low > 0xdfff) throw invalid("invalid low surrogate");
-						output.addChar(0x10000 + ((high - 0xd800) << 10) + low - 0xdc00);
+						output.appendChar(0x10000 + ((high - 0xd800) << 10) + low - 0xdc00);
 					} else if (high >= 0xdc00 && high <= 0xdfff) throw invalid("unpaired low surrogate");
-					else output.addChar(high);
+					else output.appendChar(high);
 				default: throw invalid("invalid escape");
 			}
 			start = position;

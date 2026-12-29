@@ -1274,7 +1274,6 @@ class ModuleAnalyzer {
 			|| matchesCompatPath(path, "StringTools")
 			|| matchesCompatPath(path, "Xml")
 			|| matchesCompatPath(path, "List")
-			|| matchesCompatPath(path, "StringBuf")
 			|| matchesCompatPath(path, "Sys")
 			|| matchesCompatPath(path, "Std")
 			|| matchesCompatPath(path, "Type")
@@ -1339,8 +1338,6 @@ class ModuleAnalyzer {
 			return "std.*";
 		if (matchesCompatPath(path, "List"))
 			return "Array or std.collections.Deque";
-		if (matchesCompatPath(path, "StringBuf"))
-			return "std.text.StringBuilder or std.bytes.BytesBuffer";
 		if (matchesCompatPath(path, "Sys"))
 			return "println, std.process.*, std.io.Stdio, or std.fs.*";
 		if (matchesCompatPath(path, "Std"))

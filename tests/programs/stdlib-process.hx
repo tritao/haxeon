@@ -61,9 +61,9 @@ final ECHO = "--stdlib-process-echo";
 final ECHO_TO_FILE = "--stdlib-process-echo-to-file";
 
 function describe(arguments:Array<String>):String {
-	var out = new StringBuf();
+	var out = new std.text.StringBuilder();
 	for (argument in arguments)
-		out.add(argument.length + ":" + argument + ";");
+		out.append(argument.length + ":" + argument + ";");
 	return out.toString();
 }
 

@@ -1,8 +1,8 @@
 // String == decides one object, null on either side and different lengths inline on HashLink, and calls the runtime only
 // for two Strings of one length: each case answers as the runtime would.
 function copy(text:String):String {
-	var buffer = new StringBuf();
-	buffer.add(text);
+	var buffer = new std.text.StringBuilder();
+	buffer.append(text);
 	return buffer.toString();
 }
 
