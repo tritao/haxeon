@@ -34,9 +34,33 @@ class InitializerStructureRestartMain {
 				replay("the initializer edited after the restart", packageCode, checkReuse,
 					[Build(1), Build(2), Restart, BuildPlain(2), Restart, BuildPlain(2), Build(2)]);
 			}
+		bootReferencesStay();
 		if (failures.length > 0)
 			throw failures.join("\n");
 		Sys.println("PASS: a structure only a static initializer uses stays in the program of a session restarted after an edit");
+	}
+
+	/**
+	 * What the boot functions reference (`SessionState.staticReferences`) stays in the store of a session that keeps them while a
+	 * module is added and deleted, whether it made them or loaded them: a restart decodes no body to find it.
+	 */
+	static function bootReferencesStay():Void {
+		var target = session([], false);
+		for (generation in 0...3) {
+			var built = build(target, TABLE, 1, false), decoded = built.metrics.storedBodiesDecoded ?? "0 of 0";
+			if (generation > 0 && !decoded.startsWith("0 of "))
+				failures.push('restart $generation after modules were added and deleted decoded stored bodies: $decoded');
+			for (round in 0...2) {
+				target.update("Added.hx",
+					"class Added { public static function run(by:Int):Int return by <= 0 ? 0 : run(by - 1); }");
+				target.update("Main.hx", "function main():Int return Table.size() + Added.run(3);");
+				target.compile("Main", null, false);
+				target.remove("Added.hx");
+				build(target, TABLE, 1, false);
+			}
+			target.state.storedModules.capture(target.state);
+			target = session([target.state.queries.save(IDENTITY, true).bytes()], false);
+		}
 	}
 
 	static function replay(what:String, packageCode:Bool, checkReuse:Bool, steps:Array<Step>):Void {

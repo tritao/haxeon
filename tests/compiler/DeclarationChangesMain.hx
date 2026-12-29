@@ -30,6 +30,7 @@ class DeclarationChangesMain {
 		lazyRestartTypeDescriptors();
 		enumShapeChanges();
 		keptChecks();
+		provisionalNamesAreNoReads();
 		expectChange("a body edit", "function value():Int return 1; function main():Int return value();",
 			"function value():Int return 2; function main():Int return value();", false);
 		expectChange("a body edit of a function whose result is inferred",
@@ -426,6 +427,25 @@ class DeclarationChangesMain {
 		if (restarted.state.canonicalOf("Unrelated") != null)
 			throw new InternalError("the restart loaded every declaration, so it took no stored descriptor");
 		edit("public static function two():Int return 2; public function three():Int return 3;", 11);
+	}
+
+	/**
+	 * A helper's name in a body typed with its own `T` is provisional until the body is elaborated, numbered by what the process
+	 * typed before (`TypingSession.representedName`). Asking whether such a call is pure is no read: a restart would record another.
+	 */
+	static function provisionalNamesAreNoReads():Void {
+		var compiler = new Compiler("stdlib");
+		compiler.update("Main.hx", "enum Failure { Empty; } class Holder<T> { final held:T; final limit:Int; "
+			+ "public function new(held:T, limit:Int) { this.held = held; this.limit = limit; } "
+			+ "public function take():Result<T, Failure> { "
+			+ "var answer:Result<T, Failure> = limit > 1 ? Ok(held) : Err(Empty); "
+			+ "if (limit > 0 && answer.isOk()) return answer; return Err(Empty); } } "
+			+ "function main():Int return new Holder<() -> Int>(() -> 1, 2).take().isOk() ? 1 : 0;");
+		compiler.compile("Main");
+		var facts = compiler.state.declarationFacts;
+		for (id in 0...facts.factCount())
+			if (facts.name(id).indexOf("$parameter-name:") >= 0 || facts.name(id).indexOf("$open-name:") >= 0)
+				throw new InternalError('a unit read the provisional name "${facts.name(id)}"');
 	}
 
 	static function expectChange(what:String, before:String, after:String, changes:Bool):Void {

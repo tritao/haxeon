@@ -154,6 +154,10 @@ class MonomorphFrames {
 	/** The prefix of a provisional helper name (`knownName`), which never leaves the typer. */
 	static final OPEN_NAME_PREFIX = "$open-name:";
 
+	/** Whether `name` is a provisional helper name (`knownName`). */
+	public static inline function isProvisionalName(name:String):Bool
+		return StringTools.startsWith(name, OPEN_NAME_PREFIX);
+
 	/** The prefix of the provisional local standing for a value (`knownValue`, `settledValue`), which never leaves the typer. */
 	static final OPEN_VALUE_PREFIX = "$open-value:";
 

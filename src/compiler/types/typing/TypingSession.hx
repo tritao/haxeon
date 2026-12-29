@@ -1728,8 +1728,17 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * A specialization, as a typed call names its callee, answers as the generic function it is made from.
 	 */
 	public function isPureCall(name:String):Bool
-		return env.isPureCall(compiler.semantic.GeneratedNames.specializationOrigin(name), signatures, classDecls,
+		return !isProvisionalName(name) && env.isPureCall(compiler.semantic.GeneratedNames.specializationOrigin(name),
+			signatures, classDecls,
 			reads());
+
+	/**
+	 * Whether `name` stands for a helper's name until its type is known (`representedName`, `MonomorphFrames.knownName`). No fact is
+	 * known of it, so a call of it can have any effect; and it is no read, as its number counts what this process typed before it,
+	 * so that a restart would record another.
+	 */
+	static inline function isProvisionalName(name:String):Bool
+		return StringTools.startsWith(name, PARAMETER_NAME_PREFIX) || MonomorphFrames.isProvisionalName(name);
 
 	/**
 	 * Records that the unit being typed read what `unit` gave an unannotated declaration: its result and arguments, or its field's
@@ -1743,7 +1752,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	/** A value method can have global effects without writing its receiver. */
 	public inline function isReadOnlyReceiver(name:String):Bool
-		return env.isReadOnlyReceiver(name, reads());
+		return !isProvisionalName(name) && env.isReadOnlyReceiver(name, reads());
 
 	/** Whether writes through a binding may update the binding itself rather than a referenced object. */
 	public function mayHoldValue(type:Null<compiler.syntax.Ast.AstType>,
@@ -1968,7 +1977,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	/** Whether a call to `name` was typed as never returning; recorded the same way as `isPureCall`. */
 	public inline function isNoReturnCall(name:String):Bool
-		return env.isNoReturnCall(name, reads());
+		return !isProvisionalName(name) && env.isNoReturnCall(name, reads());
 
 	/** Selects and registers the class a map of `key` to `value` is an instance of (`mapOwner`); null when it has none. */
 	public function mapName(key:CompilerType, value:CompilerType):Null<String> {

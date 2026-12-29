@@ -701,8 +701,10 @@ class FrontendIrAssemblyPhase {
 		if (settledLazy || stripped > 0) {
 			var kept = generation.kept(key);
 			if (kept != null && !lowering.staleIr(queries, generation, key, kept)
-				&& initializesOnly(state, kept, slot, owners, from))
+				&& initializesOnly(state, kept, slot, owners, from)) {
+				holdReferences(state, kept);
 				return kept;
+			}
 			if (stripped > 0)
 				throw new CompilationTransaction.StaticInitializersNeeded(name);
 		}
@@ -732,9 +734,38 @@ class FrontendIrAssemblyPhase {
 	 * Has the session keep what the boot function `fn` references, for a restart to tell what it initializes (`initializesOnly`). The
 	 * walk of the static initialization order asks for a probe's alone.
 	 */
-	static function keepReferences(build:FrontendBuild, fn:IrFunction):Void
-		if (build.context.session != null && !StringTools.startsWith(fn.name, IrProgramInitializers.PROBE))
-			_ = build.context.state.staticReferences.get(build.context.state.queries, IrSymbol.of(fn.name).id);
+	static function keepReferences(build:FrontendBuild, fn:IrFunction):Void {
+		if (build.context.session == null)
+			return;
+		var state = build.context.state;
+		if (StringTools.startsWith(fn.name, IrProgramInitializers.PROBE))
+			holdReferences(state, fn);
+		else
+			_ = state.staticReferences.get(state.queries, IrSymbol.of(fn.name).id);
+	}
+
+	/**
+	 * Takes the session's memo of what the boot function `fn` references as used by this build, which keeps `fn` without asking for
+	 * it. Otherwise the sweep of a build that adds a function drops the memo, the store lacks it, and each restart from that store
+	 * decodes the body for it (`keptReferences`). `fn` must be the build's: a memo held is not made again in this revision.
+	 */
+	static function holdReferences(state:SessionState, fn:IrFunction):Void {
+		var references = state.staticReferences, key = IrSymbol.of(fn.name).id;
+		if (referencesHold(state, key))
+			references.hold(state.queries, references.slotOf(key));
+	}
+
+	/** Whether the session has a memo of what the function the generation kind holds by `key` references, made since that changed. */
+	static function referencesHold(state:SessionState, key:Int):Bool {
+		var references = state.staticReferences,
+			slot = references.slotOf(key),
+			generation = state.irGeneration,
+			generated = generation.slotOf(key);
+		return slot >= 0
+			&& generated >= 0
+			&& references.verifiedIn(slot) != 0
+			&& references.computedIn(slot) >= generation.valueChangedRevision(generated);
+	}
 
 	/**
 	 * Whether the boot function `kept` initializes `from`, fields of `owners`, in that order and nothing else: it writes the statics
@@ -779,12 +810,8 @@ class FrontendIrAssemblyPhase {
 	static function keptReferences(state:SessionState,
 			fn:IrFunction):compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences {
 		var key = IrSymbol.of(fn.name).id,
-			references = state.staticReferences,
-			held = references.kept(key),
-			generation = state.irGeneration;
-		return held != null
-			&& references.computedIn(references.slotOf(key)) >= generation.valueChangedRevision(generation.slotOf(key))
-			? held : compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences.of(fn);
+			held = referencesHold(state, key) ? state.staticReferences.kept(key) : null;
+		return held ?? compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences.of(fn);
 	}
 
 	/**
@@ -1204,6 +1231,10 @@ class FrontendIrAssemblyPhase {
 		// `__init`, made from names alone, and the live initializers are made every build: one made the same is last build's.
 		for (index in 0...initializers.length)
 			initializers[index] = reuseOrPut(initializers[index]);
+		// The boot functions kept as a whole (`StaticInitializationKept.heldBoot`) were not asked for one by one (`bootFunction`).
+		if (session != null)
+			for (fn in initializers)
+				holdReferences(state, fn);
 		build.initializers = initializers;
 		if (context.livePatching && !context.isWasmTarget())
 			for (warning in compiler.ir.analysis.IrNoGcAudit.liveBoxes(build.cached, build.objects,
