@@ -237,16 +237,16 @@ class LanguageServiceReferences {
 				"property";
 			} else switch tokens.kind(lexical) {
 				case Identifier: var semantic = semanticTokenType(service, model, tokenStart, semanticTypes);
-					semantic == "variable" && isParameterToken(tokens, index) ? "parameter" : semantic;
-				case TypeInt, TypeBool, TypeFloat, TypeString, Void: "type";
-				case Integer, Float, QuantityLiteral: "number";
-				case StringLiteral: "string";
-				case LeftParen, RightParen, LeftBrace, RightBrace, Colon, Semicolon, Comma, Dot, Assign, PlusAssign,
-					MinusAssign, Increment, Decrement, Plus,
-					Minus, Arrow, Star, Slash, Percent, Less, Greater, LessEqual, GreaterEqual, EqualEqual, NotEqual,
-					Not, BitNot, AndAnd, OrOr, Ampersand,
-					Pipe, Caret, LeftBracket, RightBracket, Question, At: "operator";
-				default: "keyword";
+					if (semantic != "variable")
+						semantic;
+					else if (isParameterToken(tokens, index))
+						"parameter";
+					else if (model == null || model.index.symbolIdAt(tokenStart + 1) == null)
+						// The language's own types and their methods have no declaration to find.
+						nameType(tokens, index) ?? (startsLowercase(tokens.text(lexical)) ? semantic : "class");
+					else
+						semantic;
+				case kind: lexicalType(kind);
 			};
 			if (type != null) {
 				// Only identifiers are bound to symbols (`SemanticIndex.declarationToken`, `referenceToken`).
@@ -415,7 +415,94 @@ class LanguageServiceReferences {
 		return type;
 	}
 
-	static function isParameterToken(tokens:TokenTable, index:Int):Bool {
+	/** The type of a token that is no name. */
+	public static function lexicalType(kind:TokenKind):String {
+		return switch kind {
+			case TypeInt, TypeBool, TypeFloat, TypeString, Void: "type";
+			case Integer, Float, QuantityLiteral: "number";
+			case StringLiteral: "string";
+			case LeftParen, RightParen, LeftBrace, RightBrace, Colon, Semicolon, Comma, Dot, Assign, PlusAssign,
+				MinusAssign, Increment, Decrement, Plus, Minus, Arrow, Star, Slash, Percent, Less, Greater, LessEqual,
+				GreaterEqual, EqualEqual, NotEqual, Not, BitNot, AndAnd, OrOr, Ampersand, Pipe, Caret, LeftBracket,
+				RightBracket, Question, At: "operator";
+			default: "keyword";
+		};
+	}
+
+	/**
+	 * What the name at `row` is by the tokens beside it, for one no symbol is known of; null when they do not tell, as for `Name`
+	 * where a value is expected, which may be an enum's. `properties` are the fields the file declares, when known.
+	 */
+	public static function nameType(tokens:TokenTable, row:Int, ?properties:Map<String, Bool>):Null<String> {
+		function kindAt(index:Int):TokenKind
+			return index < 0 || index >= tokens.length ? Eof : tokens.kind(TokenId.ofRow(index));
+		var name = tokens.text(TokenId.ofRow(row)),
+			before = kindAt(row - 1),
+			after = kindAt(row + 1),
+			field = properties != null && properties.exists(name);
+		switch before {
+			case Class | Struct:
+				return "class";
+			case Interface:
+				return "interface";
+			case Enum:
+				return "enum";
+			case Typedef:
+				return "type";
+			case Function:
+				return "method";
+			case At:
+				return null;
+			case Colon if (kindAt(row - 2) == At):
+				return null;
+			default:
+		}
+		if (!startsLowercase(name)) {
+			// A name of capitals is a constant, a type's or a case's.
+			if (name.length > 1 && name.toUpperCase() == name)
+				return field ? "property" : null;
+			if (before == Dot)
+				return null;
+			return switch before {
+				case New | Colon | Less | Arrow | Extends | Implements: "class";
+				case _: after == Dot || after == Less ? "class" : null;
+			};
+		}
+		if (before != Dot && isContextualWord(name, after))
+			return "keyword";
+		if (after == LeftParen)
+			return "method";
+		if (before == Dot)
+			return "property";
+		if (isParameterToken(tokens, row))
+			return "parameter";
+		return field ? "property" : "variable";
+	}
+
+	static function startsLowercase(name:String):Bool {
+		var first = StringTools.fastCodeAt(name, 0);
+		return first < "A".code || first > "Z".code;
+	}
+
+	/** Whether `name`, which the lexer reads as a name, is a word of the language before a token of kind `after`. */
+	static function isContextualWord(name:String, after:TokenKind):Bool {
+		return switch name {
+			case "null" | "cast": true;
+			case "as": after == Question;
+			case "override" | "extern" | "abstract" | "macro" | "dynamic" | "async" | "await" | "internal" | "is"
+				| "using"
+				| "untyped" | "escaping" | "scoped" | "from" | "to":
+				switch after {
+					case Identifier | TypeInt | TypeBool | TypeFloat | TypeString | Void | Function | Var | Final
+						| Static | Inline
+						| Public | Private | Class | Struct | Interface | Enum | Typedef | This | New: true;
+					case _: false;
+				};
+			case _: false;
+		};
+	}
+
+	public static function isParameterToken(tokens:TokenTable, index:Int):Bool {
 		if (index + 1 >= tokens.length || tokens.kind(TokenId.ofRow(index + 1)) != Colon)
 			return false;
 		var depth = 0, cursor = index - 1;
@@ -457,8 +544,8 @@ class LanguageServiceReferences {
 	}
 
 	/** The comments of `file` that touch `from` to `to`, in order. */
-	static function commentSpans(file:SourceFile, from:Int, to:Int):Array<SourceSpan> {
-		var result:Array<SourceSpan> = [], bytes = file.bytes, length = bytes.length, position = 0;
+	public static function commentSpans(file:SourceFile, from:Int, to:Int):Array<{start:Int, end:Int}> {
+		var result:Array<{start:Int, end:Int}> = [], bytes = file.bytes, length = bytes.length, position = 0;
 		while (position + 1 < length && position < to) {
 			var code = bytes.get(position);
 			if (code == "\"".code || code == "'".code) {
@@ -487,7 +574,7 @@ class LanguageServiceReferences {
 				continue;
 			}
 			if (position > from)
-				result.push(file.span(start, position));
+				result.push({start: start, end: position});
 		}
 		return result;
 	}

@@ -206,6 +206,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	/** Whether this build keeps the last one's declarations (`keptTyped`), from which the generators make their functions. */
 	var declarationsKept = false;
 
+	/**
+	 * What the bodies failed with, once they are typed, when the program is whole without them (`TypingSession.standIn`): the rest of
+	 * the typing goes on, for an editor's analysis to keep, and whatever it meets, the program fails with this.
+	 */
+	var bodyFailure:Null<TypingFailure> = null;
+
 	public function new(bodyTyper:BodyTyper, reverseTypingOrder:Bool = false,
 			?nullSafety:Array<compiler.NullSafetyRule>, lambdaTrailingValues:Bool = false, everyMember:Bool = false) {
 		this.bodyTyper = bodyTyper;
@@ -273,9 +279,17 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		try {
 			var typed = typeProgramPhases(semantic, selected, requireMain, entryPoint, keptTyped, facts, retained,
 				kept, entrySpan, defaults ?? [], unkeptSources, nativeOrder, lazySlots);
-			session.failIfRecovered([]);
+			if (session.declarations.tolerated == null || session.leavesOutBodies)
+				session.failIfRecovered([]);
 			return typed;
-		} catch (error:CompileError) {
+		} catch (caught:CompileError) {
+			var bodies = bodyFailure, error = caught;
+			// As if typing had stopped once the bodies were typed.
+			if (bodies != null) {
+				session.indexPartialBodies(bodies);
+				bodyFailure = null;
+				error = bodies;
+			}
 			previousClasses = null;
 			this.previousSpecialization = null;
 			this.invalidatedUnits = null;
@@ -742,11 +756,15 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		// What the bodies ask for is generated next: not from a program some of whose bodies failed. The ones that typed go with
 		// the failure, with the lambdas and specializations they made and the bodies checked for the editor.
 		if (session.recoveredErrors.length > 0) {
-			var conversion = session.programOutput.closureConversion;
-			session.failIfRecovered(typedFunctions.concat([
-				for (index in 0...conversion.generatedFunctionCount())
-					conversion.generatedFunction(index)
-			]));
+			var conversion = session.programOutput.closureConversion,
+				typed = [for (fn in typedFunctions) if (!session.standIns.exists(fn.name)) fn].concat([
+					for (index in 0...conversion.generatedFunctionCount())
+						conversion.generatedFunction(index)
+				]);
+			if (session.declarations.tolerated == null || session.leavesOutBodies)
+				session.failIfRecovered(typed);
+			bodyFailure = session.recoveredFailure(typed);
+			session.recoveredErrors.truncate(0);
 		}
 		var functionBodiesDoneAt = Sys.time() * 1000.0;
 		var allocationAfterFunctionBodies = AllocationMeter.sample();
@@ -1329,9 +1347,23 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var typedRuntimeDependencies = assembler.runtimeDependencies();
 		var allocationAfterFinalize = AllocationMeter.sample();
 		var inferredSignatures = requiredTypes().typedSignatures();
+		var failure:Null<TypingFailure> = null;
+		if (session.declarations.tolerated != null && !session.leavesOutBodies) {
+			// Errors met once the bodies had failed are of what is made for them, which the program does not come to.
+			failure = session.recoveredFailure([]);
+			if (bodyFailure != null && failure != null)
+				throw failure;
+			failure = bodyFailure ?? failure;
+			if (failure != null) {
+				for (body in failure.checkedBodies)
+					checkedBodies.push(body);
+				session.indexPartialBodies(failure);
+			}
+		}
 		requiredTypes().endTyping();
 		previousClasses = null;
 		return {
+			failure: failure,
 			program: result,
 			runtimeDependencies: typedRuntimeDependencies,
 			typedUnits: session.programOutput.records.typedUnits,

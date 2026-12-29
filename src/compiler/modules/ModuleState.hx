@@ -79,6 +79,15 @@ class ModuleState {
 	public var diagnostics:Array<Diagnostic> = [];
 
 	/**
+	 * The functions whose bodies failed in the last analysis of an editor that kept its program (`compiler.compilation.FailedBodies`),
+	 * by canonical name: the next one types them again, whatever changed. Null for none.
+	 */
+	public var failedBodies:Null<Map<String, Bool>> = null;
+
+	/** Whether the last analysis that typed the module kept its program with errors, its own or another module's. */
+	public var inFailedProgram:Bool = false;
+
+	/**
 	 * What a kept session records of this module for its next build (`ModuleSessionRecord`): null in a compile that keeps no session,
 	 * which never writes one. Made by `SessionScope.moduleRecord` or restored from a query store (`StoredModules`).
 	 */
@@ -340,6 +349,8 @@ class ModuleState {
 		result.conditionalDefines = conditionalDefines.copy();
 		result.embeddedInputs = embeddedInputs.copy();
 		result.diagnostics = diagnostics.copy();
+		result.failedBodies = failedBodies;
+		result.inFailedProgram = inFailedProgram;
 		result.typingWarnings = [for (key => warnings in typingWarnings) key => warnings.copy()];
 		result.generationWarnings = generationWarnings.copy();
 		result.parseWarnings = parseWarnings;

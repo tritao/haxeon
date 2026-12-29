@@ -16,6 +16,11 @@ language server never starts a compile server; without one, for a project whose 
 outside the check's program, it analyses in its own process, with the same diagnostics. The features that read only syntax
 (folding, selection ranges, formatting, document links) always do. `--no-server` keeps every request in its process.
 
+The semantic tokens of a document whose program is not analysed yet come at once from its text alone; the server asks the client
+for a refresh (`workspace/semanticTokens/refresh`) when the analysis has the full ones. For a client that sets
+`augmentsSyntaxTokens`, as VS Code does, they leave out keywords, comments, strings, numbers and operators, which its grammar
+colours. An error in a body does not slow the edits after it: only the bodies that changed or have errors are typed again.
+
 For an HXON document (`.hxon`) the server needs neither a compiler nor a project. It reads the document with the files it
 imports, open ones as the editor holds them, and a file others import as part of those. It gives:
 

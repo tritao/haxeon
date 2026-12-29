@@ -27,77 +27,6 @@ private typedef ActionEdit = {
 	final newText:String;
 }
 
-/** The LSP positions of offsets asked for in order, found in one pass over the text instead of a search and a line's scan each. */
-private class PositionCursor {
-	final source:SourceFile;
-	var offset = 0;
-
-	public var line(default, null) = 0;
-
-	/** In UTF-16 units, as LSP counts. */
-	public var character(default, null) = 0;
-
-	public function new(source:SourceFile)
-		this.source = source;
-
-	/** Moves to `target`; one before the last, or outside the text, is looked up on its own (`SourceFile.lspPosition`). */
-	public function moveTo(target:Int):Void {
-		var bytes = source.bytes;
-		if (target < offset || target > bytes.length) {
-			var found = source.lspPosition(target);
-			offset = target;
-			line = found.line;
-			character = found.character;
-			return;
-		}
-		while (offset < target) {
-			var code = bytes.get(offset++);
-			if (code == "\n".code) {
-				line++;
-				character = 0;
-			} else if (code < 0x80 || code >= 0xC0)
-				// A sequence counts at its first byte: two units for the four-byte ones, one for the others.
-				character += code >= 0xF0 ? 2 : 1;
-		}
-	}
-}
-
-/** Encodes tokens added in order, by their offsets in `source`, in LSP's relative encoding. */
-private class SemanticTokenEncoder {
-	public final data:Array<Int> = [];
-
-	final positions:PositionCursor;
-	var previousLine = 0;
-	var previousCharacter = 0;
-
-	public function new(source:SourceFile)
-		positions = new PositionCursor(source);
-
-	/** Adds the token from `start` to `end`; one that is empty, on several lines, or of a type the legend lacks is left out. */
-	public function add(start:Int, end:Int, type:String, modifiers:Array<String>):Void {
-		positions.moveTo(start);
-		var line = positions.line, character = positions.character;
-		positions.moveTo(end);
-		var length = positions.character - character,
-			typeIndex = LspFeatureHandlers.SEMANTIC_TOKEN_TYPES.indexOf(type);
-		if (positions.line != line || length <= 0 || typeIndex < 0)
-			return;
-		var modifierBits = 0;
-		for (modifier in modifiers) {
-			var modifierIndex = LspFeatureHandlers.SEMANTIC_TOKEN_MODIFIERS.indexOf(modifier);
-			if (modifierIndex >= 0)
-				modifierBits |= 1 << modifierIndex;
-		}
-		data.push(line - previousLine);
-		data.push(line == previousLine ? character - previousCharacter : character);
-		data.push(length);
-		data.push(typeIndex);
-		data.push(modifierBits);
-		previousLine = line;
-		previousCharacter = character;
-	}
-}
-
 /** Language feature request handlers (navigation, completion, symbols, actions, hierarchy, formatting, semantic tokens). */
 @:allow(editor.lsp)
 class LspFeatureHandlers {
@@ -409,7 +338,7 @@ class LspFeatureHandlers {
 		var from = start ?? ByteOffset.ZERO,
 			to = end ?? ByteOffset.ZERO,
 			last = end == null ? document.snapshot.byteLength : end.toInt(),
-			encoder = new SemanticTokenEncoder(document.snapshot);
+			encoder = new SemanticTokenEncoder(document.snapshot, protocol.coldColors.augments);
 		protocol.servedOrLocal(document, SemanticTokens, from, to, token, NavigationSyntax, served -> {
 			for (semantic in served.tokens ?? []) {
 				token.check();
@@ -447,7 +376,7 @@ class LspFeatureHandlers {
 			local -> [for (action in local.codeActions(protocol.compilerPath(document), start.toInt(), end.toInt()))
 			codeActionJson(protocol, action.title, action.preferred, action.diagnostic,
 			[for (edit in action.edits) codeActionEdit(protocol, edit)])]);
-		for (lintAction in protocol.lint.codeActions(document, start.toInt(), end.toInt()))
+		for (lintAction in protocol.lint.codeActions(document, start.toInt(), end.toInt(), token))
 			actions.push(lintAction);
 		return actions;
 	}

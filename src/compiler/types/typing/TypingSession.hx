@@ -53,6 +53,27 @@ typedef ClassBodyDelta = {
 
 	/** The lint facts the worker recorded outside its units (a generic body checked alone), when it records each unit's. */
 	final lintFacts:Null<compiler.types.typing.UnitRecords.UnitLintFacts>;
+
+	/** What an editor's analysis keeps besides (`EditorDelta`), or null in a build. */
+	final editor:Null<EditorDelta>;
+}
+
+/** What an editor's analysis keeps of the bodies a worker typed: the lists of the worker's session of the same names. */
+typedef EditorDelta = {
+	final tolerated:Array<Diagnostic>;
+	final toleratedIn:Array<Null<String>>;
+	final checkedBodies:Array<compiler.types.typing.TypingMetrics.CheckedBody>;
+	final memberBodies:Array<{unit:String, name:String}>;
+	final failedBodies:Array<FailedBody>;
+	final standIns:Array<String>;
+	final leavesOutBodies:Bool;
+}
+
+/** A body whose typing failed (`TypingSession.recordFailedBody`), and how `session`, which typed it, types it as far as it types. */
+typedef FailedBody = {
+	final name:String;
+	final session:TypingSession;
+	final retype:() -> compiler.types.TypedAst.TypedFunction;
 }
 
 /** Where typing stood before a body: see `TypingSession.checkpoint`. */
@@ -379,7 +400,33 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public var keepsPartialBodies = false;
 
 	/** The bodies whose typing failed (`recordFailedBody`), by name, each with how to type it again as far as it types. */
-	final failedBodies:Array<{name:String, retype:() -> compiler.types.TypedAst.TypedFunction}> = [];
+	final failedBodies:Array<FailedBody> = [];
+
+	/** The functions whose bodies failed and which have their signature in the typed program (`standIn`), by name. */
+	public final standIns:Map<String, Bool> = [];
+
+	/** Whether a body failed and nothing stands in for it, so the typed program is not whole. */
+	public var leavesOutBodies = false;
+
+	/**
+	 * What stands for the body of `name` that failed: the function's `signature`, in an editor's analysis, which goes on past what
+	 * is unknown (`DeclarationIndex.tolerated`) and makes no code. The program is whole with it, so the analysis can keep what
+	 * it typed. Null in any other typing, and for a signature that does not type: the body is left out.
+	 */
+	public function standIn(name:String,
+			signature:() -> compiler.types.TypedAst.TypedFunction):Null<compiler.types.TypedAst.TypedFunction> {
+		if (declarations.tolerated != null) {
+			var mark = checkpoint();
+			try {
+				var made = signature();
+				standIns.set(name, true);
+				return made;
+			} catch (_:CompileError)
+				rewind(mark);
+		}
+		leavesOutBodies = true;
+		return null;
+	}
 
 	/** The checked bodies kept so far (`keepChecked`); `takeCheckedBodies` adds the abstracts' members nothing called. */
 	final checkedBodies:Array<compiler.types.typing.TypingMetrics.CheckedBody> = [];
@@ -1052,9 +1099,24 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * table gave the unannotated declarations that typed.
 	 */
 	public function failIfRecovered(typed:Array<compiler.types.TypedAst.TypedFunction>):Void {
+		var failure = recoveredFailure(typed);
+		if (failure != null) {
+			// Last, as what it types is dropped: the failure is the program's as typing left it.
+			indexPartialBodies(failure);
+			throw failure;
+		}
+	}
+
+	/** Adds to `failure` what the bodies that failed give as far as they type (`typePartialBodies`): once typing is over. */
+	public function indexPartialBodies(failure:TypingFailure):Void
+		for (fn in typePartialBodies())
+			failure.partial.push(fn);
+
+	/** What `failIfRecovered` fails with, without the partial bodies (`indexPartialBodies`), or null when typing recovered from nothing. */
+	public function recoveredFailure(typed:Array<compiler.types.TypedAst.TypedFunction>):Null<TypingFailure> {
 		recordNullSafetyFindings();
 		if (recoveredErrors.length == 0)
-			return;
+			return null;
 		var table = types,
 			checked = takeCheckedBodies(),
 			lint = programOutput.records.lintFacts(),
@@ -1069,11 +1131,13 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			fieldTypes:Map<String, CompilerType> = table == null ? [] : table.knownFieldTypes(),
 			signatures:Map<String, compiler.types.DeclarationTypes.InferredSignature> = table == null
 				? [] : table.typedSignatures();
-		// Last, as what it types is dropped: the failure is the program's as typing left it.
-		var partial = typePartialBodies();
-		throw new TypingFailure(errors, typed, unboundLocals, nonExceptionThrows, lambdaTrailingValues, fieldTypes,
+		var failure = new TypingFailure(errors, typed, unboundLocals, nonExceptionThrows, lambdaTrailingValues,
+			fieldTypes,
 			signatures,
-			checked, partial, typedefMutations, discardedResults, unclosedDisposables, mutexDeferReleases);
+			checked, [], typedefMutations, discardedResults, unclosedDisposables, mutexDeferReleases);
+		for (name in standIns.keys())
+			failure.standIns.set(name, true);
+		return failure;
 	}
 
 	/**
@@ -1094,7 +1158,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		for (failed in failedBodies)
 			if (failed.name == name)
 				return;
-		failedBodies.push({name: name, retype: retype});
+		failedBodies.push({name: name, session: this, retype: retype});
 	}
 
 	/**
@@ -1106,14 +1170,16 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public function typePartialBodies():Array<compiler.types.TypedAst.TypedFunction> {
 		var result:Array<compiler.types.TypedAst.TypedFunction> = [];
 		for (failed in failedBodies) {
-			var mark = checkpoint(), unit = beginDroppedUnit();
+			var session = failed.session,
+				mark = session.checkpoint(),
+				unit = session.beginDroppedUnit();
 			try {
 				result.push(failed.retype());
 				var conversion = unit.closureConversion;
 				for (index in 0...conversion.generatedFunctionCount())
 					result.push(conversion.generatedFunction(index));
 			} catch (_:CompileError) {}
-			rewind(mark);
+			session.rewind(mark);
 		}
 		failedBodies.truncate(0);
 		return result;
@@ -1394,6 +1460,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public function workerClone():TypingSession {
 		var worker = new TypingSession(null, null, null, this);
 		worker.recordsUnitLintFacts = recordsUnitLintFacts;
+		worker.keepsCheckedBodies = keepsCheckedBodies;
+		worker.keepsPartialBodies = keepsPartialBodies;
+		if (declarations.tolerated != null)
+			worker.declarations.bindTolerated([], []);
 		return worker;
 	}
 
@@ -1465,9 +1535,72 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			unitReads: unitReads,
 			standaloneUnits: standaloneUnits,
 			programUnits: progUnits,
-			lintFacts: recordsUnitLintFacts ? programOutput.records.takeLintFacts() : null
+			lintFacts: recordsUnitLintFacts ? programOutput.records.takeLintFacts() : null,
+			editor: drainEditorDelta()
 		};
 	}
+
+	function drainEditorDelta():Null<EditorDelta> {
+		var tolerated = declarations.tolerated, toleratedIn = declarations.toleratedIn;
+		if (!keepsCheckedBodies && !keepsPartialBodies && tolerated == null)
+			return null;
+		var delta:EditorDelta = {
+			tolerated: tolerated == null ? [] : tolerated,
+			toleratedIn: toleratedIn == null ? [] : toleratedIn,
+			checkedBodies: checkedBodies.copy(),
+			memberBodies: memberBodies.copy(),
+			failedBodies: failedBodies.copy(),
+			standIns: [for (name in standIns.keys()) name],
+			leavesOutBodies: leavesOutBodies
+		};
+		if (tolerated != null)
+			declarations.bindTolerated([], []);
+		checkedBodies.truncate(0);
+		memberBodies.truncate(0);
+		failedBodies.truncate(0);
+		standIns.clear();
+		leavesOutBodies = false;
+		return delta;
+	}
+
+	function mergeEditorDelta(delta:EditorDelta):Void {
+		var tolerated = declarations.tolerated, toleratedIn = declarations.toleratedIn;
+		if (tolerated != null && toleratedIn != null)
+			for (index in 0...delta.tolerated.length) {
+				var found = delta.tolerated[index], known = false;
+				for (other in tolerated)
+					if (other.message == found.message && other.span.start == found.span.start
+						&& other.span.file.path == found.span.file.path)
+						known = true;
+				if (!known) {
+					tolerated.push(found);
+					toleratedIn.push(delta.toleratedIn[index]);
+				}
+			}
+		// Two workers can each have typed a shared body the other did: it is kept once, as one session keeps it.
+		for (body in delta.checkedBodies) {
+			var key = body.unit + "\n" + body.typed.name;
+			if (!mergedChecked.exists(key)) {
+				mergedChecked.set(key, true);
+				checkedBodies.push(body);
+			}
+		}
+		for (member in delta.memberBodies)
+			if (!mergedChecked.exists(member.unit)) {
+				mergedChecked.set(member.unit, true);
+				memberBodies.push(member);
+			}
+		for (failed in delta.failedBodies)
+			if (!Lambda.exists(failedBodies, known -> known.name == failed.name))
+				failedBodies.push(failed);
+		for (name in delta.standIns)
+			standIns.set(name, true);
+		if (delta.leavesOutBodies)
+			leavesOutBodies = true;
+	}
+
+	/** The checked bodies and abstract members merged from workers (`mergeEditorDelta`), by unit and function, and by unit. */
+	final mergedChecked:Map<String, Bool> = [];
 
 	/** Merges a drained per-class delta into this main session in exact declaration order. */
 	public function mergeClassDelta(delta:ClassBodyDelta):Void {
@@ -1484,6 +1617,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 				programOutput.records.typedUnits.set(name, true);
 		if (delta.lintFacts != null)
 			programOutput.records.addLintFacts(delta.lintFacts);
+		if (delta.editor != null)
+			mergeEditorDelta(delta.editor);
 		representation.mergeOwnerDelta(delta.ownerDelta);
 		keyPaths.mergeDelta(delta.keyPathDelta);
 		if (delta.recoveredErrors != null)
@@ -1741,6 +1876,12 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 */
 	public function localFunctionIsPure(local:compiler.types.analysis.Scope.LocalFunction, owner:Null<String>):Bool
 		return bodyIsPure(local.arguments, local.body, local.outerLocals, owner);
+
+	/** Whether `fn`, the program's function `name` with another body, is pure as `PurityInference` infers it, against the answers now. */
+	public function functionIsPure(fn:AstFunction, name:String):Bool {
+		var dependencies = localPurityInference().dependenciesOf(fn, name);
+		return dependencies != null && dependenciesArePure([for (dependency in dependencies.keys()) dependency]);
+	}
 
 	/** Whether running these statements can change state flow facts describe; `outerLocals` are locals it may freely write. */
 	public function bodyIsPure(arguments:Array<AstArgument>,

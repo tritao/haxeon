@@ -3,6 +3,7 @@ package compiler.service;
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
 import compiler.backend.BackendTargets;
+import compiler.compilation.FailedBodies.KeptFailure;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
@@ -792,6 +793,11 @@ class LanguageService {
 			lastAnalysisBodyOnly = previousSemantic != null && compiler.state.semanticProgram == previousSemantic;
 			// The closure typed whole with it (the workspace's own modules, not package code) has its diagnostics too: a
 			// dependent queued for diagnostics after an edit is usually in it, and analysing each again cost 2-3 s apiece.
+			for (name in result.moduleNames) {
+				var state = compiler.modules.get(name);
+				if (state != null)
+					state.inFailedProgram = false;
+			}
 			if (roots == null || roots.length == 0) {
 				recordAnalysisOutcome(entryModule, Succeeded);
 				for (name in result.moduleNames) {
@@ -827,6 +833,21 @@ class LanguageService {
 			// which would keep errors of its own unreported.
 			if (roots == null || roots.length == 0)
 				recordAnalysisOutcome(entryModule, Failed(error.diagnostic.format()));
+			if (error is KeptFailure) {
+				// The program was typed whole all the same: each module of it has its errors, and none needs its syntax recovered.
+				lastAnalysisBodyOnly = previousSemantic != null && compiler.state.semanticProgram == previousSemantic;
+				for (name in (cast error:KeptFailure).moduleNames) {
+					var state = compiler.modules.get(name);
+					if (state == null)
+						continue;
+					state.inFailedProgram = true;
+					if (!state.packageCode && (roots == null || roots.length == 0))
+						recordAnalysisOutcome(name, Failed(error.diagnostic.format()));
+				}
+				if (PeakProbe.on())
+					PeakProbe.mark("lsp-analyze-kept", entryModule + " bodyOnly=" + lastAnalysisBodyOnly);
+				throw error;
+			}
 			if (PeakProbe.on())
 				PeakProbe.mark("lsp-analyze-failed", entryModule);
 			recoverCurrentSyntax(entryModule);
@@ -1076,10 +1097,10 @@ class LanguageService {
 	public function documentLinks(path:String, ?token:CancellationToken):Array<DocumentLink>
 		return LanguageServiceDocumentFeatures.documentLinks(this, path, token);
 
-	/** Whether editor spans and typed data belong to the latest source revision. */
+	/** Whether editor spans and typed data belong to the latest source revision, of a program that has no errors. */
 	public function isCurrent(path:String):Bool {
 		var state = stateFor(path);
-		return state != null && state.ast != null && state.lastGoodRevision == state.revision;
+		return state != null && state.ast != null && state.lastGoodRevision == state.revision && !state.inFailedProgram;
 	}
 
 	/** Current syntax facts remain safe for navigation when dependency typing fails. */

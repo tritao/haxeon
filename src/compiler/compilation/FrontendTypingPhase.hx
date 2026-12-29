@@ -143,6 +143,11 @@ class FrontendTypingPhase {
 			retentionSelected = selected.copy();
 			selectReleasedIndexedBodies(build, selected);
 		}
+		if (context.tolerateUnresolved) {
+			FailedBodies.select(build, selected);
+			if (retentionSelected != selected)
+				FailedBodies.select(build, retentionSelected);
+		}
 		build.allocationAfterAnalysis = build.allocationAfterSemantic;
 		build.analysisDoneAt = build.frontendDoneAt;
 		build.typingDoneAt = build.frontendDoneAt;
@@ -370,6 +375,7 @@ class FrontendTypingPhase {
 			build.allocationAfterProgramTyping = AllocationMeter.sample();
 			build.typingDoneAt = now();
 			var typedNew = typedResult.program;
+			requireKeepable(build, typedResult.failure, semantic);
 			if (lazyRestart && !settledLazy && context.state.lastBuild.anonymousTypes.length > 0) {
 				var existingAnon = new SymbolMap<Bool>();
 				for (a in typedNew.anonymousTypes)
@@ -493,6 +499,7 @@ class FrontendTypingPhase {
 				semantic.declarations.bindTolerated(null, null);
 				semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
 				typedNew = typedResult.program;
+				requireKeepable(build, typedResult.failure, semantic);
 				build.typingDoneAt = now();
 				build.typedNew = typedNew;
 				context.state.lastBuild.anonymousTypes = typedNew.anonymousTypes;
@@ -536,36 +543,14 @@ class FrontendTypingPhase {
 			context.state.semanticProgramAt = context.state.declarationFacts.revision;
 			semantic.declarations.bindReads(null);
 			reportTolerated(build, toleratedFrom, names);
-		} catch (error:CompileError) {
+			var failure = build.failure;
+			if (failure != null)
+				recordErrors(build, failure);
+		} catch (caught:CompileError) {
+			// What the bodies failed with stands before anything met after them.
+			var error:CompileError = build.failure ?? caught;
 			reportTolerated(build, toleratedFrom, names);
-			context.moduleAnalyzer.suggestImports(error.diagnostics);
-			// Typing recovers from a failed body and goes on, so the error can carry one diagnostic per failed body: each goes to
-			// the module of its file.
-			var byPath = new SymbolMap<Array<String>>();
-			for (name in names) {
-				var state = context.state.modules.get(name);
-				if (state == null)
-					continue;
-				var pathSym = SymbolTable.intern(state.source.path),
-					list = byPath.get(pathSym);
-				if (list == null) {
-					list = [];
-					byPath.set(pathSym, list);
-				}
-				list.push(name);
-			}
-			for (diagnostic in error.diagnostics) {
-				var pathSym = SymbolTable.known(diagnostic.span.file.path),
-					matching = pathSym.isNone() ? null : byPath.get(pathSym);
-				if (matching == null)
-					continue;
-				for (name in matching) {
-					var state = context.state.modules.get(name);
-					// A repaired module's syntax errors are its own already (`ModuleState.syntaxRepairs`).
-					if (state != null && state.diagnostics.indexOf(diagnostic) < 0)
-						context.state.writableState(name, build.rollbackModules).diagnostics.push(diagnostic);
-				}
-			}
+			recordErrors(build, error);
 			if (build.indexSemantics && (error is TypingFailure)) {
 				var failure:TypingFailure = cast error;
 				indexRecoveredTyping(build, failure);
@@ -573,6 +558,57 @@ class FrontendTypingPhase {
 					failure.indexedModules.set(module, true);
 			}
 			throw error;
+		}
+	}
+
+	/**
+	 * Fails with `failure`, what an editor's typing recovered from, unless the analysis can keep the program with it: it then goes on
+	 * as if the program typed, with the bodies that failed on their modules (`FailedBodies`).
+	 */
+	static function requireKeepable(build:FrontendBuild, failure:Null<TypingFailure>, semantic:SemanticProgram):Void {
+		build.failure = null;
+		if (failure == null) {
+			if (build.context.tolerateUnresolved)
+				FailedBodies.record(build, []);
+			return;
+		}
+		var bodies = FailedBodies.of(build.context.state, build.names, failure, semantic.tolerated);
+		if (bodies == null)
+			throw failure;
+		build.failure = failure;
+		FailedBodies.record(build, bodies);
+	}
+
+	/** Gives each error of `error` to the module of its file. */
+	static function recordErrors(build:FrontendBuild, error:CompileError):Void {
+		var context = build.context, names = build.names;
+		context.moduleAnalyzer.suggestImports(error.diagnostics);
+		// Typing recovers from a failed body and goes on, so the error can carry one diagnostic per failed body: each goes to
+		// the module of its file.
+		var byPath = new SymbolMap<Array<String>>();
+		for (name in names) {
+			var state = context.state.modules.get(name);
+			if (state == null)
+				continue;
+			var pathSym = SymbolTable.intern(state.source.path),
+				list = byPath.get(pathSym);
+			if (list == null) {
+				list = [];
+				byPath.set(pathSym, list);
+			}
+			list.push(name);
+		}
+		for (diagnostic in error.diagnostics) {
+			var pathSym = SymbolTable.known(diagnostic.span.file.path),
+				matching = pathSym.isNone() ? null : byPath.get(pathSym);
+			if (matching == null)
+				continue;
+			for (name in matching) {
+				var state = context.state.modules.get(name);
+				// A repaired module's syntax errors are its own already (`ModuleState.syntaxRepairs`).
+				if (state != null && state.diagnostics.indexOf(diagnostic) < 0)
+					context.state.writableState(name, build.rollbackModules).diagnostics.push(diagnostic);
+			}
 		}
 	}
 
@@ -1611,6 +1647,27 @@ class FrontendTypingPhase {
 			if (owning != null)
 				for (model in owning)
 					model.index.recordInferredField(key, type);
+		}
+	}
+
+	/**
+	 * Indexes, in the modules whose models this build made anew, the bodies it kept as they were: it types a body again in a module
+	 * that did not change (`FailedBodies.select`, `reselectTolerating`), whose others are not of its typed program.
+	 */
+	public static function indexKeptBodies(build:FrontendBuild):Void {
+		var context = build.context, indexedBodies = context.indexedBodyModules;
+		for (module in build.reindexedModules.keys()) {
+			var state = context.state.modules.get(module);
+			if (state != null)
+				for (name => unit in state.units.all) {
+					var fn = unit.typed;
+					if (fn == null || fn.releasedReaches != null || build.typedByName.exists(name)
+						|| FrontendLoweringPhase.defaultCopy(build, fn))
+						continue;
+					indexRecoveredFunction(build, module, fn);
+					if (context.session != null && indexedBodies != null && !indexedBodies.exists(module))
+						context.session.moduleRecord(state).markUnindexedBody(name);
+				}
 		}
 	}
 

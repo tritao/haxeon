@@ -443,6 +443,7 @@ class ProgramBodyTyping {
 					outputs[index] = unit;
 				} catch (error:CompileError) {
 					session.recover(mark, error);
+					typed[index] = session.standIn(fn.name, () -> functionSignature(typer, fn));
 				}
 			}
 		}
@@ -501,6 +502,7 @@ class ProgramBodyTyping {
 				outputs[index] = unit;
 			} catch (error:CompileError) {
 				session.recover(mark, error);
+				session.leavesOutBodies = true;
 			}
 		}
 		for (index in typingOrder(typer, unspecialized.length))
@@ -587,8 +589,7 @@ class ProgramBodyTyping {
 			methods:Array<Null<Array<TypedFunction>>> = [for (_ in classes) null],
 			outputs:Array<Array<TypingOutput>> = [for (_ in classes) []],
 			threads = compiler.ir.pipeline.IrFunctionStages.irThreads(),
-			parallelEligible = threads > 1 && !typer.reverseTypingOrder && !session.keepsCheckedBodies
-				&& session.declarations.tolerated == null,
+			parallelEligible = threads > 1 && !typer.reverseTypingOrder,
 			workIndices:Null<Array<Int>> = null,
 			workCount = classes.length;
 		for (declaration in declarations)
@@ -810,6 +811,9 @@ class ProgramBodyTyping {
 				if (specialization != null || !typeBody)
 					throw error;
 				session.recover(mark, error);
+				methodsTyped[methodIndex] = session.standIn(qualified,
+					() -> methodSignature(typer, method, classDecl.name,
+					genericDynamic ? DynamicMethods.eraseParameters(method, substitutions) : substitutions));
 			}
 		}
 		// The constructor as this compile typed its body; one it did not type again is only its signature (`methodSignature`).
@@ -818,7 +822,7 @@ class ProgramBodyTyping {
 			var typedMethod = methodsTyped[methodIndex];
 			if (typedMethod != null) {
 				typedMethods.push(typedMethod);
-				if (typedMethod.isConstructor && !deferBodies
+				if (typedMethod.isConstructor && !deferBodies && !session.standIns.exists(typedMethod.name)
 					&& (specialization != null || (selected == null
 					|| selected.exists(classDecl.name + "." + classDecl.methods[methodIndex].name))))
 					constructor = typedMethod;
@@ -912,6 +916,27 @@ class ProgramBodyTyping {
 			&& declaration.typeParameters.length > 0
 			&& declaration.typeConstraints != null
 			&& declaration.typeConstraints.length > 0;
+	}
+
+	/** The signature of the module function `fn`. */
+	static function functionSignature(typer:ProgramTyper, fn:AstFunction):TypedFunction {
+		var bodyTyper = typer.bodyTyper,
+			argumentTypes = bodyTyper.argumentTypesOf(fn);
+		return {
+			name: fn.name,
+			role: UserFunction,
+			owner: null,
+			isStatic: true,
+			isConstructor: false,
+			arguments: [for (index in 0...fn.arguments.length)
+				{local: new TypedLocal(fn.arguments[index].name), type: argumentTypes[index]}],
+			result: bodyTyper.functionResultType(fn, fn.span),
+			dispatchEntry: DefaultArguments.hasDispatchEntry(fn.arguments, argumentTypes, typer.session.relations)
+				? DefaultArguments.dispatchName(fn.name) : null,
+			cells: EMPTY_CELLS,
+			cellCaptures: EMPTY_CAPTURES,
+			span: fn.span
+		};
 	}
 
 	/** The signature of `method` of `owner`, named after `physicalOwner` when it is a specialization's. */

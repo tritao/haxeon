@@ -595,6 +595,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 			if ((error is DeclarationCycle) && (cast error:DeclarationCycle).target != key)
 				throw error;
 			typingSession.recover(mark, error);
+			typingSession.leavesOutBodies = true;
 			return {
 				type: type == null ? TDynamic : type,
 				initializer: null,
@@ -774,6 +775,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 			if ((error is DeclarationCycle) && (cast error:DeclarationCycle).target != key)
 				throw error;
 			typingSession.recover(mark, error);
+			typingSession.leavesOutBodies = true;
 			return;
 		} catch (error:haxe.Exception) {
 			forcing.pop();

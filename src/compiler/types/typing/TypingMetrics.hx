@@ -67,6 +67,12 @@ typedef MeasuredTypedProgram = {
 	 * The bodies typed for their errors alone that no code is made from, when the editor keeps them (`TypingSession.checkedBodies`).
 	 */
 	final checkedBodies:Array<CheckedBody>;
+
+	/**
+	 * What this typing recovered from, when `program` is whole all the same (`TypingSession.standIn`): the program fails with it, and
+	 * an editor's analysis keeps the program.
+	 */
+	final ?failure:TypingFailure;
 }
 
 /**

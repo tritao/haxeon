@@ -55,6 +55,9 @@ typedef FrontendResult = {
 	/** The bodies typed for their errors alone, in a build that indexes semantics (`FrontendBuild.checkedBodies`). */
 	final checkedBodies:Array<compiler.types.typing.TypingMetrics.CheckedBody>;
 
+	/** What the bodies failed with, in an editor's analysis that keeps the program (`FrontendBuild.failure`). */
+	final failure:Null<compiler.types.typing.TypingFailure>;
+
 	final retyped:Array<String>;
 	final invalidations:Array<compiler.semantic.Invalidation.InvalidatedArtifact>;
 	final regenerated:Array<String>;
@@ -207,6 +210,9 @@ class FrontendBuild {
 	 * `publishIndex` indexes them in their modules.
 	 */
 	public var checkedBodies:Array<compiler.types.typing.TypingMetrics.CheckedBody> = [];
+
+	/** What the bodies of an editor's analysis failed with, when it keeps the program all the same (`FailedBodies`). */
+	public var failure:Null<compiler.types.typing.TypingFailure> = null;
 
 	// Publication of the typed program, pruning and IR generation.
 	public var reindexedModules:Map<String, Bool> = [];
@@ -744,6 +750,11 @@ class FrontendCompilation {
 			PeakProbe.mark("publish-index-done");
 			FrontendPrunePhase.pruneCachedFunctions(build);
 			PeakProbe.mark("prune-done");
+			if (context.tolerateUnresolved && build.indexSemantics)
+				FrontendTypingPhase.indexKeptBodies(build);
+			var failure = build.failure;
+			if (failure != null)
+				FailedBodies.publishPartial(build, failure);
 			FrontendIrAssemblyPhase.publishKeptStructures(build);
 			FrontendLoweringPhase.generatePendingIr(build);
 			PeakProbe.mark("pending-ir-done");
@@ -943,6 +954,7 @@ class FrontendCompilation {
 			programFacts: build.generator.facts,
 			nativeTypeDescriptors: build.nativeTypeDescriptors,
 			checkedBodies: build.checkedBodies,
+			failure: build.failure,
 			retyped: build.retyped,
 			invalidations: semanticAssembly.invalidations,
 			regenerated: build.regenerated,

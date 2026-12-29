@@ -96,6 +96,45 @@ class ModuleAnalyzer {
 					indexDeclarations(name, state.parsedAst());
 	}
 
+	/** The words a declaration `suggestImports` can suggest has just before its name. */
+	static final DECLARING_WORDS = ["class", "interface", "enum", "abstract", "struct", "typedef", "function"];
+
+	/**
+	 * Whether `text` may declare `name`: it has the word after one that declares, or after a comment. Found without parsing, as an
+	 * editor asks it of every module at each edit while a name is unknown, and a common one is in most of them.
+	 */
+	static function mayDeclare(text:String, name:String):Bool {
+		var at = text.indexOf(name);
+		while (at >= 0) {
+			var before = at - 1, after = at + name.length;
+			while (before >= 0 && StringTools.isSpace(text, before))
+				before--;
+			if (before >= 0 && before < at - 1 && (after >= text.length || !isWordPart(text, after))) {
+				if (!isWordPart(text, before)) {
+					if (StringTools.fastCodeAt(text, before) == "/".code)
+						return true;
+				} else {
+					var start = before;
+					while (start > 0 && isWordPart(text, start - 1))
+						start--;
+					if (DECLARING_WORDS.indexOf(text.substring(start, before + 1)) >= 0)
+						return true;
+					// The line may be a comment's end, between the word and the name.
+					if (text.substring(before + 1, at).indexOf("\n") >= 0)
+						return true;
+				}
+			}
+			at = text.indexOf(name, at + 1);
+		}
+		return false;
+	}
+
+	static function isWordPart(text:String, index:Int):Bool {
+		var code = StringTools.fastCodeAt(text, index);
+		return (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code)
+			|| (code >= "0".code && code <= "9".code) || code == "_".code;
+	}
+
 	/** Suggests import paths for unresolved bare names, including declarations in modules the build never opened. */
 	public function suggestImports(diagnostics:Array<compiler.core.Diagnostic>):Void {
 		var pending = [];
@@ -154,9 +193,15 @@ class ModuleAnalyzer {
 			}
 		}
 
+		// A name unknown in many places is looked for once.
+		var names:Array<String> = [];
+		for (item in pending)
+			if (!names.contains(item.name))
+				names.push(item.name);
+
 		function matches(text:String):Bool {
-			for (item in pending)
-				if (text.indexOf(item.name) >= 0)
+			for (name in names)
+				if (mayDeclare(text, name))
 					return true;
 			return false;
 		}

@@ -64,6 +64,12 @@ class TypingFailure extends CompileError {
 	 */
 	public final partial:Array<TypedFunction>;
 
+	/**
+	 * The functions the program has only the signature of, as their bodies failed (`TypingSession.standIn`), by name: an editor's
+	 * analysis keeps the program with them and types them again with every edit, until they type.
+	 */
+	public final standIns:Map<String, Bool> = [];
+
 	public function new(diagnostics:Array<Diagnostic>, typed:Array<TypedFunction>, unboundLocals:Array<UnboundLocal>,
 			nonExceptionThrows:Array<NonExceptionThrow>, lambdaTrailingValues:Array<LambdaTrailingValue>,
 			inferredFieldTypes:Map<String, CompilerType>,

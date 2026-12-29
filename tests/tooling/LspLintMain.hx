@@ -1,6 +1,9 @@
+import compiler.core.CancellationError;
+import compiler.core.CancellationToken;
 import compiler.service.LanguageService;
 import editor.lsp.ByteOffset;
 import editor.lsp.DocumentStore.LspDocument;
+import editor.lsp.LspLint;
 import editor.lsp.LspProtocol;
 import haxe.Json;
 import haxe.io.Path;
@@ -8,6 +11,24 @@ import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 import workspace.FileUri;
+
+/** A token cancelled by the request itself at its check number `at`; never when negative. */
+private class StepToken extends CancellationToken {
+	public var steps(default, null) = 0;
+
+	final at:Int;
+
+	public function new(at:Int) {
+		super();
+		this.at = at;
+	}
+
+	public override function check():Void {
+		if (steps++ == at)
+			cancel();
+		super.check();
+	}
+}
 
 class LspLintMain {
 	static function main():Void {
@@ -21,6 +42,7 @@ class LspLintMain {
 		unsafeCastFixes();
 		qualityRuleQuickFixes();
 		findingsKeptByText();
+		cancelledPass();
 		Sys.println("PASS: LspLintMain");
 	}
 
@@ -638,6 +660,62 @@ class LspLintMain {
 			for (index in 0...40)
 				lint.findings(new LspDocument('file:///many/M$index.hx', '/many/M$index.hx', 1, source));
 			assertTrue(@:privateAccess lint.cached.length <= 16, "the texts kept are bounded");
+		} catch (e:haxe.Exception) {
+			_ = FileTree.removeAll(root);
+			throw e;
+		}
+		_ = FileTree.removeAll(root);
+	}
+
+	/**
+	 * A pass cancelled at any of its steps gives up with `CancellationError`, and what is asked after it is found whole: nothing of
+	 * the pass given up is kept.
+	 */
+	static function cancelledPass():Void {
+		var root = createTempDir("lsp-lint-cancel");
+		try {
+			var source = "import std.text.StringBuilder;\n\nclass Main {\n\tstatic function main():Void {\n"
+				+ "\t\tvar box = new Main();\n\t\ttrace(box == null ? null : box);\n\t}\n}\n",
+				path = Path.join([root, "src", "Main.hx"]),
+				uri = FileUri.fromPath(path);
+			FileSystem.createDirectory(Path.join([root, "src"]));
+			File.saveContent(Path.join([root, "haxeon.toml"]), '[package]\nname = "demo"\n\n[lint]\npreset = "all"\n');
+			File.saveContent(path, source);
+			var document = new LspDocument(uri, path, 1, source),
+				expected = Json.stringify(new LspLint("stdlib").findings(document)),
+				counting = new StepToken(-1);
+			new LspLint("stdlib").findings(document, counting);
+			assertTrue(counting.steps > 30,
+				'a pass can be cancelled between its rules, not at ${counting.steps} steps');
+			for (step in 0...counting.steps) {
+				var lint = new LspLint("stdlib"), cancelled = false;
+				try
+					lint.findings(document, new StepToken(step))
+				catch (_:CancellationError)
+					cancelled = true;
+				assertTrue(cancelled, 'a pass cancelled at step $step ended');
+				assertEqual(@:privateAccess lint.cached.length, 0, 'findings kept of a pass cancelled at step $step');
+				assertEqual(Json.stringify(lint.findings(document)), expected,
+					'findings after one cancelled at step $step');
+			}
+			// What is known already is answered to a request cancelled meanwhile, as it costs nothing.
+			var lint = new LspLint("stdlib");
+			lint.findings(document);
+			assertEqual(Json.stringify(lint.findings(document, new StepToken(0))), expected, "kept findings");
+			assertEqual(lint.analyses, 1, "passes over a linted text");
+
+			// Diagnostics given up while they lint are published by the pass after.
+			var protocol = makeProtocol(root);
+			protocol.enableDeferredDiagnostics();
+			openDocument(protocol, uri, source);
+			@:privateAccess protocol.lint.beforeRules = () -> protocol.cancelPendingDiagnostics();
+			assertEqual(protocol.analyzePendingDiagnostics().length, 0, "publications of a pass given up");
+			assertTrue(protocol.hasPendingDiagnostics(), "a pass given up is to be done again");
+			@:privateAccess protocol.lint.beforeRules = null;
+			var published = findPublishedDiagnostics([
+				for (message in protocol.analyzePendingDiagnostics()) Json.parse(message)
+			], uri);
+			assertTrue(findLintDiagnostic(published, "unused-imports") != null, "the lint of the pass after");
 		} catch (e:haxe.Exception) {
 			_ = FileTree.removeAll(root);
 			throw e;

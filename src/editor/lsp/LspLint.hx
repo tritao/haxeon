@@ -1,5 +1,7 @@
 package editor.lsp;
 
+import compiler.core.CancellationError;
+import compiler.core.CancellationToken;
 import compiler.core.Source.SourceFile;
 import compiler.formatter.FormatToken;
 import compiler.formatter.FormatToken.FormatTokenTools;
@@ -118,6 +120,9 @@ class LspLint {
 	/** How many times the rules ran, for the tests of the cache. */
 	public var analyses(default, null) = 0;
 
+	/** Called as a pass starts, for the tests of its cancelling. */
+	var beforeRules:Null<() -> Void> = null;
+
 	final stdlib:Null<String>;
 	final openText:Null<(String) -> Null<String>>;
 
@@ -126,9 +131,12 @@ class LspLint {
 		this.openText = openText;
 	}
 
-	/** Runs all active fast syntax lint rules on `document`'s current text (including unsaved buffer text). */
-	public function findings(document:LspDocument):Array<LintFinding>
-		return allFindings(document).filter(finding -> finding.reported != false);
+	/**
+	 * Runs all active fast syntax lint rules on `document`'s current text (including unsaved buffer text). Cancelling `token` gives
+	 * the pass up between two rules (`CancellationError`), and nothing of it is kept.
+	 */
+	public function findings(document:LspDocument, ?token:CancellationToken):Array<LintFinding>
+		return allFindings(document, token).filter(finding -> finding.reported != false);
 
 	/**
 	 * Drops the findings kept, for `allFindings` to find them again: what they were found from changed. Findings read the
@@ -141,7 +149,7 @@ class LspLint {
 	 * `findings`, and the rewrites offered without one, kept for the document's text until `invalidate`: the editor asks for the
 	 * code actions at each move of the cursor.
 	 */
-	function allFindings(document:LspDocument):Array<LintFinding> {
+	function allFindings(document:LspDocument, ?token:CancellationToken):Array<LintFinding> {
 		for (index in 0...cached.length)
 			if (cached[index].uri == document.uri) {
 				var known = cached[index];
@@ -151,21 +159,28 @@ class LspLint {
 				cached.push(known);
 				return known.findings;
 			}
-		var findings = findAll(document);
+		var findings = findAll(document, token);
 		cached.push({uri: document.uri, snapshot: document.snapshot, findings: findings});
 		if (cached.length > CACHED_DOCUMENTS)
 			cached.shift();
 		return findings;
 	}
 
-	function findAll(document:LspDocument):Array<LintFinding> {
+	function findAll(document:LspDocument, ?token:CancellationToken):Array<LintFinding> {
+		proceed(token);
 		analyses++;
+		var started = beforeRules;
+		if (started != null)
+			started();
 		// Lint rules only return Int byte offsets; discard transient SourceFiles registered while lexing/parsing.
 		var mark = SourceFile.registrationMark();
 		try {
-			var found = analyze(document.path, document.source, document.snapshot);
+			var found = analyze(document.path, document.source, document.snapshot, token);
 			SourceFile.discardRegistrationsSince(mark, document.snapshot);
 			return found;
+		} catch (cancelled:CancellationError) {
+			SourceFile.discardRegistrationsSince(mark, document.snapshot);
+			throw cancelled;
 		} catch (_:haxe.Exception) {
 			SourceFile.discardRegistrationsSince(mark, document.snapshot);
 			return [];
@@ -176,9 +191,9 @@ class LspLint {
 	 * Returns `quickfix` CodeAction JSON objects for fixable lint findings overlapping `[start, end]`, and for the rewrites the
 	 * active rules offer without a finding.
 	 */
-	public function codeActions(document:LspDocument, start:Int, end:Int):Array<Dynamic> {
+	public function codeActions(document:LspDocument, start:Int, end:Int, ?token:CancellationToken):Array<Dynamic> {
 		var result:Array<Dynamic> = [];
-		for (finding in allFindings(document)) {
+		for (finding in allFindings(document, token)) {
 			if (finding.fixTitle == null || finding.edits.length == 0)
 				continue;
 			if (finding.start <= end && finding.end >= start)
@@ -221,7 +236,7 @@ class LspLint {
 		};
 	}
 
-	function analyze(path:String, source:String, file:SourceFile):Array<LintFinding> {
+	function analyze(path:String, source:String, file:SourceFile, ?token:CancellationToken):Array<LintFinding> {
 		var active = activeRulesFor(path);
 		for (rule in LintCommand.rulesOff(source).keys())
 			active.remove(rule);
@@ -285,8 +300,9 @@ class LspLint {
 		var result:Array<LintFinding> = [];
 		var programs:Map<String, Null<AstProgram>> = [];
 		var roots = (checkUnused || checkOrder || checkUnsafeCasts) ? rootsFor(path, source) : [];
-		var resolve = (importPath:String) -> resolveImport(roots, programs, importPath);
+		var resolve = (importPath:String) -> resolveImport(roots, programs, importPath, token);
 
+		proceed(token);
 		if (checkUnused) {
 			var tokens:Null<Array<Token>> = try new Lexer(file).tokenize() catch (_:haxe.Exception) null;
 			if (tokens != null) {
@@ -310,6 +326,7 @@ class LspLint {
 			}
 		}
 
+		proceed(token);
 		if (checkOrder) {
 			var orderTokens:Null<Array<Token>> = try ImportOrder.tokens(path, source) catch (_:haxe.Exception) null;
 			if (orderTokens != null) {
@@ -338,10 +355,12 @@ class LspLint {
 			|| checkSingleVar || checkModernFnType || checkInlineFinal || checkRedundantOptParam
 			|| checkSamePkgImport || checkQualifiedName || checkRedundantElse || checkControlBraces
 			|| checkNoPrivateAccess || checkNoAccessEscape || checkNoAllowEscape || checkNoWildcardImport;
+		proceed(token);
 		var code:Null<Array<FormatToken>> = needsCode
 			? (try FormatTokenTools.code(path, source) catch (_:haxe.Exception) null) : null;
 
 		if (code != null) {
+			proceed(token);
 			if (checkArguments)
 				for (item in (try RedundantArgumentNames.find(code) catch (_:haxe.Exception) []))
 					result.push({
@@ -355,6 +374,7 @@ class LspLint {
 						edits: [{start: item.removeStart, end: item.removeEnd, newText: ""}]
 					});
 
+			proceed(token);
 			if (checkResize)
 				for (call in (try ResizeToEmpty.find(code) catch (_:haxe.Exception) []))
 					result.push({
@@ -368,6 +388,7 @@ class LspLint {
 						edits: [{start: call.start, end: call.end, newText: "truncate"}]
 					});
 
+			proceed(token);
 			if (checkBooleans)
 				for (item in (try RedundantBooleans.find(code, source) catch (_:haxe.Exception) []))
 					result.push({
@@ -381,6 +402,7 @@ class LspLint {
 						edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
 					});
 
+			proceed(token);
 			if (checkInitializers)
 				for (item in (try ObjectInitializers.find(code, source) catch (_:haxe.Exception) []))
 					result.push({
@@ -394,6 +416,7 @@ class LspLint {
 						edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
 					});
 
+			proceed(token);
 			if (checkClassViews)
 				for (item in (try ClassViewLint.find(code) catch (_:haxe.Exception) []))
 					result.push({
@@ -407,6 +430,7 @@ class LspLint {
 						edits: []
 					});
 
+			proceed(token);
 			if (checkStatics)
 				for (shared in (try SharedMutableStatics.find(code) catch (_:haxe.Exception) []))
 					result.push({
@@ -420,6 +444,7 @@ class LspLint {
 						edits: []
 					});
 
+			proceed(token);
 			if (checkLegacyProperties) {
 				var legacyProperties = try LegacyPropertyLint.find(code) catch (_:haxe.Exception) [];
 				if (legacyProperties.length > 0) {
@@ -446,6 +471,7 @@ class LspLint {
 				}
 			}
 
+			proceed(token);
 			if (checkRedundantNew)
 				for (item in (try RedundantNewLint.find(code, source) catch (_:haxe.Exception) []))
 					result.push({
@@ -459,6 +485,7 @@ class LspLint {
 						edits: [{start: item.removeStart, end: item.removeEnd, newText: ""}]
 					});
 
+			proceed(token);
 			if (checkEscapingMetadata)
 				for (item in (try EscapingMetadataLint.find(code) catch (_:haxe.Exception) []))
 					result.push({
@@ -472,6 +499,7 @@ class LspLint {
 						edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
 					});
 
+			proceed(token);
 			if (checkObjectInitShorthand)
 				for (item in (try ObjectInitShorthandLint.find(code, source) catch (_:haxe.Exception) []))
 					result.push({
@@ -485,6 +513,7 @@ class LspLint {
 						edits: [{start: item.removeStart, end: item.removeEnd, newText: ""}]
 					});
 
+			proceed(token);
 			if (checkConstructorParams)
 				for (item in (try ConstructorParamsLint.find(path, source, code) catch (_:haxe.Exception) [])) {
 					var recorder = new RecordingEdits(file);
@@ -504,6 +533,7 @@ class LspLint {
 					});
 				}
 
+			proceed(token);
 			if (checkSingleArmSwitch)
 				for (item in (try SingleArmSwitchLint.find(path, source, code, true) catch (_:haxe.Exception) []))
 					result.push({
@@ -519,9 +549,11 @@ class LspLint {
 						reported: !item.hasElse
 					});
 
+			proceed(token);
 			if (checkUnsafeCasts)
 				unsafeCasts(result, code, source, file, resolve);
 
+			proceed(token);
 			if (checkResultTry)
 				for (item in (try ResultTryLint.find(path, source, code) catch (_:haxe.Exception) []))
 					result.push({
@@ -535,25 +567,30 @@ class LspLint {
 						edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
 					});
 
+			proceed(token);
 			if (checkSingleVar)
 				for (item in (try StyleIdiomsLint.findSingleDeclaratorPerVar(code, source) catch (_:haxe.Exception) []))
 					pushStyleFinding(result, file, "single-declarator-per-var", item,
 						"Split into one variable per declaration");
 
+			proceed(token);
 			if (checkModernFnType)
 				for (item in (try StyleIdiomsLint.findModernFunctionType(code, source) catch (_:haxe.Exception) []))
 					pushStyleFinding(result, file, "modern-function-type", item,
 						"Convert to parenthesized function type");
 
+			proceed(token);
 			if (checkInlineFinal)
 				for (item in (try StyleIdiomsLint.findPreferInlineFinal(code) catch (_:haxe.Exception) []))
 					pushStyleFinding(result, file, "prefer-inline-final", item, 'Replace "var" with "final"');
 
+			proceed(token);
 			if (checkRedundantOptParam)
 				for (item in (try StyleIdiomsLint.findRedundantOptionalParam(code, source) catch (_:haxe.Exception) []))
 					pushStyleFinding(result, file, "redundant-optional-param", item,
 						"Remove redundant optionality marker");
 
+			proceed(token);
 			if (checkSamePkgImport)
 				for (item in (try StyleIdiomsLint.findRedundantSamePackageImports(code, source, path)
 					catch (_:haxe.Exception) [])) {
@@ -574,15 +611,18 @@ class LspLint {
 					});
 				}
 
+			proceed(token);
 			if (checkQualifiedName)
 				for (item in (try StyleIdiomsLint.findRedundantQualifiedNames(code,
 					source) catch (_:haxe.Exception) []))
 					pushStyleFinding(result, file, "redundant-qualified-name", item, "Use imported short name");
 
+			proceed(token);
 			if (checkRedundantElse)
 				for (item in (try StyleIdiomsLint.findRedundantElseAfterJump(code, source) catch (_:haxe.Exception) []))
 					pushStyleFinding(result, file, "redundant-else-after-jump", item, 'Remove redundant "else"');
 
+			proceed(token);
 			if (checkControlBraces)
 				for (item in (try BugPreventionLint.findConsistentControlBraces(code, source)
 					catch (_:haxe.Exception) []))
@@ -598,23 +638,28 @@ class LspLint {
 						edits: [for (e in item.edits) {start: e.start, end: e.end, newText: e.text}]
 					});
 
+			proceed(token);
 			if (checkNoPrivateAccess)
 				for (item in (try PolicyAndMaintainabilityLint.findNoPrivateAccess(code) catch (_:haxe.Exception) []))
 					pushDiagnosticOnly(result, file, "no-private-access", item.start, item.message);
 
+			proceed(token);
 			if (checkNoAccessEscape)
 				for (item in (try PolicyAndMaintainabilityLint.findNoAccessEscape(code) catch (_:haxe.Exception) []))
 					pushDiagnosticOnly(result, file, "no-access-escape", item.start, item.message);
 
+			proceed(token);
 			if (checkNoAllowEscape)
 				for (item in (try PolicyAndMaintainabilityLint.findNoAllowEscape(code) catch (_:haxe.Exception) []))
 					pushDiagnosticOnly(result, file, "no-allow-escape", item.start, item.message);
 
+			proceed(token);
 			if (checkNoWildcardImport)
 				for (item in (try PolicyAndMaintainabilityLint.findNoWildcardImport(code) catch (_:haxe.Exception) []))
 					pushDiagnosticOnly(result, file, "no-wildcard-import", item.start, item.message);
 		}
 
+		proceed(token);
 		if (checkOrphanedDoc)
 			for (item in (try BugPreventionLint.findOrphanedDocComments(path, source) catch (_:haxe.Exception) []))
 				pushDiagnosticOnly(result, file, "orphaned-doc-comment", item.start, item.message);
@@ -625,16 +670,20 @@ class LspLint {
 			|| checkMutateIter || checkIdentityTernary || checkMixedLogical || checkNoUnwrap
 			|| checkNoCheckedCast || checkNoNestedTernary || checkNoChainedAssign || checkMaxParams
 			|| checkSentinelExtrema;
+		proceed(token);
 		var astProgram = needsAst ? UnwrapInTryLint.parseProgram(file) : null;
 		if (astProgram != null) {
+			proceed(token);
 			if (checkNanComparison)
 				for (item in (try NanComparisonLint.findInProgram(astProgram) catch (_:haxe.Exception) []))
 					pushDiagnosticOnly(result, file, "nan-comparison", item.start, NanComparisonLint.message(item));
 
+			proceed(token);
 			if (checkDuplicateBranch)
 				for (item in (try DuplicateBranchLint.findInProgram(astProgram) catch (_:haxe.Exception) []))
 					pushDiagnosticOnly(result, file, "duplicate-branch", item.start, item.message);
 
+			proceed(token);
 			if (checkNullCoalesce || checkSafeNav) {
 				var nullIdioms = try NullIdiomsLint.findInProgram(file, astProgram, checkNullCoalesce, checkSafeNav)
 					catch (_:haxe.Exception) {coalesce: [], safeNav: []};
@@ -662,6 +711,7 @@ class LspLint {
 					});
 			}
 
+			proceed(token);
 			if (checkStdlibMethods || checkArrayPredicates || checkStdComparison || checkMapKvIter
 				|| checkMapDoubleLookup || checkMathSqrt || checkInlineArrayContains) {
 				var stdlibWalk:Null<StdlibIdiomsLint> = try StdlibIdiomsLint.findInProgram(file, astProgram,
@@ -685,10 +735,12 @@ class LspLint {
 				}
 			}
 
+			proceed(token);
 			if (checkUnusedParam)
 				for (item in (try BugPreventionLint.findUnusedParameters(astProgram, file) catch (_:haxe.Exception) []))
 					pushDiagnosticOnly(result, file, "unused-parameter", item.start, item.message);
 
+			proceed(token);
 			if (checkMutateIter || checkIdentityTernary || checkMixedLogical) {
 				var bugWalk = try BugPreventionLint.findInProgram(file, astProgram, checkMutateIter,
 					checkIdentityTernary, checkMixedLogical)
@@ -713,6 +765,7 @@ class LspLint {
 						pushDiagnosticOnly(result, file, "mixed-logical-operators", item.start, item.message);
 			}
 
+			proceed(token);
 			if (checkNoUnwrap || checkNoCheckedCast || checkNoNestedTernary || checkNoChainedAssign || checkMaxParams
 				|| checkMaxFnLines || checkMaxNesting || checkSentinelExtrema) {
 				var policyWalk:Null<PolicyAstWalker> = try
@@ -753,6 +806,7 @@ class LspLint {
 			}
 		}
 
+		proceed(token);
 		if (checkLambdas)
 			for (lambda in (try FunctionLambdas.find(path, source) catch (_:haxe.Exception) []))
 				result.push({
@@ -767,6 +821,7 @@ class LspLint {
 						? [{start: lambda.start, end: lambda.bodyStart, newText: lambda.arrowHead}] : []
 				});
 
+		proceed(token);
 		if (checkFinals || checkShadows) {
 			var bindings = try LocalBindingLint.find(path, source, checkShadows) catch (_:haxe.Exception) null;
 			if (bindings != null) {
@@ -807,10 +862,17 @@ class LspLint {
 			}
 		}
 
+		// A rule cancelled while it read an import found nothing there: what is returned was found to the end.
+		proceed(token);
 		result.sort((left, right) -> left.start != right.start ? left.start - right.start : Reflect.compare(left.rule,
 			right.rule));
 		return result;
 	}
+
+	/** Gives up the pass (`CancellationError`) once `token` is cancelled: called before each rule, and before a text is parsed. */
+	static inline function proceed(token:Null<CancellationToken>):Void
+		if (token != null)
+			token.check();
 
 	/** Adds the unsafe casts of `source`, each with a safe cast as its fix where `NoUnsafeCastLint.fix` gives one. */
 	static function unsafeCasts(result:Array<LintFinding>, code:Array<FormatToken>, source:String, file:SourceFile,
@@ -987,18 +1049,18 @@ class LspLint {
 	}
 
 	function resolveImport(roots:Array<LintRoot>, programs:Map<String, Null<AstProgram>>,
-			importPath:String):Null<ImportTarget> {
+			importPath:String, ?token:CancellationToken):Null<ImportTarget> {
 		var parts = importPath.split("."), count = parts.length;
 		while (count > 0) {
 			var module = parts.slice(0, count).join("/") + ".hx";
 			for (root in roots) {
 				var base = root.path == "" ? "." : root.path;
-				var program = loadProgram(programs, Path.join([base, module]));
+				var program = loadProgram(programs, token, Path.join([base, module]));
 				if (program == null && root.packagePrefix != null) {
 					var prefixParts = root.packagePrefix.split(".");
 					if (count > prefixParts.length && startsWithSegments(parts, prefixParts)) {
 						var stripped = parts.slice(prefixParts.length, count).join("/") + ".hx";
-						program = loadProgram(programs, Path.join([base, stripped]));
+						program = loadProgram(programs, token, Path.join([base, stripped]));
 					}
 				}
 				if (program != null) {
@@ -1018,9 +1080,11 @@ class LspLint {
 		return true;
 	}
 
-	function loadProgram(programs:Map<String, Null<AstProgram>>, path:String):Null<AstProgram> {
+	function loadProgram(programs:Map<String, Null<AstProgram>>, token:Null<CancellationToken>,
+			path:String):Null<AstProgram> {
 		if (programs.exists(path))
 			return programs.get(path);
+		proceed(token);
 		var source:Null<String> = openText != null ? openText(path) : null;
 		if (source == null) {
 			if (!FileSystem.exists(path) || FileSystem.isDirectory(path)) {

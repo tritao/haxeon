@@ -497,7 +497,9 @@ class FrontendLoweringPhase {
 			if (held != fn)
 				keepMadeObjects(state, fn.name, objectsMadeBy(fn, closureObjects));
 			var model = state.semanticModel;
-			if (indexSemantics && model != null && !defaultCopy(build, fn)) {
+			// What stands for a body that failed is indexed as far as it types (`FailedBodies.publishPartial`).
+			var standsIn = build.failure != null && build.failure.standIns.exists(fn.name);
+			if (indexSemantics && model != null && !standsIn && !defaultCopy(build, fn)) {
 				if (indexedBodies == null || indexedBodies.exists(module)) {
 					model.index.indexTypedFunction(fn, context.state.semanticWorkspace.resolveSymbolId,
 						context.state.semanticWorkspace.resolveEnumCaseId, token);

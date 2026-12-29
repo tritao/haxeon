@@ -152,11 +152,21 @@ class LspDocumentSync {
 			analysed = analyzeTargetsByConfiguration(protocol, targets, token, true, true);
 		for (remaining in analysed.remaining)
 			pendingDiagnosticTargets.set(remaining, true);
-		clearDiagnosticToken(token);
 		protocol.lastBackgroundAnalysisMs = (Sys.time() - started) * 1000.0;
-		if (analysed.cancelled)
-			return [];
-		return generation == analysisGeneration ? diagnosticNotifications(protocol, generation, analysed.modules) : [];
+		var published:Array<String> = [];
+		if (!analysed.cancelled && generation == analysisGeneration)
+			try
+				published = diagnosticNotifications(protocol, generation, analysed.modules, token)
+			catch (_:CancellationError) {
+				// Given up while linting the open documents: nothing was published, and the pass after finds the analyses done.
+				for (target in targets)
+					pendingDiagnosticTargets.set(target, true);
+			}
+		clearDiagnosticToken(token);
+		if (targets.length > 0 && !analysed.cancelled && protocol.coldColors.analysed())
+			for (message in protocol.refreshRequests("semanticTokens"))
+				published.push(message);
+		return published;
 	}
 
 	function clearDiagnosticToken(token:CancellationToken):Void {
@@ -398,7 +408,19 @@ class LspDocumentSync {
 			configurations:Map<String, Null<HaxeProjectConfiguration>> = [],
 			order:Array<String> = [],
 			sorted = targets.copy();
-		sorted.sort(Reflect.compare);
+		function colorless(target:String):Bool {
+			var source = protocol.sourceOf(target);
+			return source != null
+				&& protocol.coldColors.awaits(protocol.documents.uri(protocol.project.diskPath(source.path)));
+		}
+		var waiting:Map<String, Bool> = [];
+		if (trackBackground)
+			for (target in targets)
+				if (colorless(target))
+					waiting.set(target, true);
+		// The documents the editor shows without their analysis' colors come first.
+		sorted.sort((left, right) -> waiting.exists(left) != waiting.exists(right) ? (waiting.exists(left) ? -1 : 1)
+			: Reflect.compare(left, right));
 		for (target in sorted) {
 			var configuration = protocol.configurationForModule(target),
 				key = configuration == null ? "" : configuration.id,
@@ -524,7 +546,7 @@ class LspDocumentSync {
 					targetIndex++;
 					if (trackBackground && token != null) {
 						diagnosticMutex.acquire();
-						var yieldNow = joinYieldToken == token;
+						var yieldNow = joinYieldToken == token || waiting.exists(target);
 						diagnosticMutex.release();
 						if (yieldNow && (targetIndex < group.length || groupIndex + 1 < order.length)) {
 							collectRemaining(groupIndex, targetIndex);
@@ -650,7 +672,7 @@ class LspDocumentSync {
 	}
 
 	function diagnosticNotifications(protocol:LspProtocol, generation:Int,
-			?analysed:Map<String, AnalysedModule>):Array<String> {
+			?analysed:Map<String, AnalysedModule>, ?token:CancellationToken):Array<String> {
 		var pending:Array<{uri:String, path:String, fingerprint:String, message:String}> = [],
 			candidates:Array<AnalysedModule> = [];
 		for (module in analysedModules(protocol, analysed)) {
@@ -671,7 +693,7 @@ class LspDocumentSync {
 				uri = protocol.documents.uri(diskPath),
 				open = protocol.documents.forPath(diskPath),
 				diagnostics = module.diagnostics,
-				lintFindings = open != null ? protocol.lint.findings(open) : LspLint.EMPTY_FINDINGS,
+				lintFindings = open != null ? protocol.lint.findings(open, token) : LspLint.EMPTY_FINDINGS,
 				fingerprint = diagnosticFingerprint(diagnostics, lintFindings),
 				published = publishedDiagnostics.get(uri);
 			if (published == fingerprint)
@@ -733,7 +755,7 @@ class LspDocumentSync {
 			previous:Dynamic = Reflect.field(LspProtocol.required(request, "params"), "previousResultId");
 		if (previous != null && !(previous is String))
 			throw new LspRequestError(-32602, 'Field "previousResultId" must be a string');
-		var lintFindings = protocol.lint.findings(document);
+		var lintFindings = protocol.lint.findings(document, token);
 		var served = servedPull(protocol, document, token);
 		if (served != null)
 			return diagnosticReport(document.uri, document.version, protocol.diagnosticContext(document.path), served,
@@ -774,7 +796,7 @@ class LspDocumentSync {
 				open = protocol.documents.forPath(diskPath),
 				version:Null<Int> = open == null ? null : open.version,
 				diagnostics = module.diagnostics,
-				lintFindings = open != null ? protocol.lint.findings(open) : LspLint.EMPTY_FINDINGS,
+				lintFindings = open != null ? protocol.lint.findings(open, token) : LspLint.EMPTY_FINDINGS,
 				report:Dynamic = diagnosticReport(uri, version, protocol.diagnosticContext(diskPath), diagnostics,
 					previous.get(uri), open != null ? open.snapshot : null, lintFindings);
 			Reflect.setField(report, "uri", uri);

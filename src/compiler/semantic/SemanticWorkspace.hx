@@ -133,6 +133,11 @@ class SemanticWorkspace {
 			if (model.program.enums.length > 0)
 				addEnumCases(model, packagePrefix);
 			for (symbol in model.index.symbols) {
+				// Nothing outside its function names a local: one of a module's function would hide the field `Module.name`, once
+				// its body is indexed.
+				var id:String = symbol.id;
+				if (id.indexOf(":local:") >= 0)
+					continue;
 				addResolutionCandidate(symbolResolutionIndex, symbol.name, symbol.id);
 				addResolutionCandidate(symbolResolutionIndex, state.name + "." + symbol.name, symbol.id);
 				if (packagePrefix != "")

@@ -178,6 +178,7 @@ jobs:
         run: |
           node scripts/test-cli-resolve.cjs
           node scripts/test-explorer-parse.cjs
+          node scripts/test-grammar.cjs
       - name: Package .vsix
         working-directory: extensions/vscode
         run: npx --yes @vscode/vsce package

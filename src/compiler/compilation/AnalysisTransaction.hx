@@ -2,9 +2,11 @@ package compiler.compilation;
 
 import compiler.Compiler;
 import compiler.Compiler.AnalysisResult;
+import compiler.compilation.FailedBodies.KeptFailure;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.core.PeakProbe;
@@ -44,6 +46,10 @@ private typedef FastBodyTarget = {
 /** Runs compiler analysis transactionally without assembling or publishing a runtime artifact. */
 class AnalysisTransaction {
 	static inline final MAX_FAST_SHIFTED_FUNCTIONS = 64;
+
+	/** How many edited modules an editor's fast path types: those edited since the last analysis, which are one but for a rename. */
+	static inline final MAX_FAST_MODULES = 8;
+
 	static final CLASS_HEADER_SKIP = ["methods"];
 	static final FUNCTION_BODY_SKIP = ["statements"];
 
@@ -135,8 +141,11 @@ class AnalysisTransaction {
 				throw new InternalError("An analysis keeps its typed program");
 			// A module the parser repaired fails the analysis (`ModuleState.syntaxRepairs`): the typing did with its errors, and one
 			// outside the program, which nothing typed, does here.
-			for (state in candidate.modules)
-				if (state.syntaxRepairs.length > 0)
+			var failure = frontend.failure,
+				failedProgram:Map<String, Bool> = failure == null
+					? [] : [for (name in frontend.moduleNames) name => true];
+			for (name => state in candidate.modules)
+				if (state.syntaxRepairs.length > 0 && !failedProgram.exists(name))
 					throw new CompileError(state.syntaxRepairs[0], state.syntaxRepairs.slice(1));
 			candidate.lastTypedProgram = typed;
 			candidate.lastProgramFacts = frontend.programFacts;
@@ -151,6 +160,9 @@ class AnalysisTransaction {
 				}
 			}
 			compiler.adoptCandidate(candidate);
+			// The program is kept with what stands for the bodies that failed, for the next edit to start from (`FailedBodies`).
+			if (failure != null)
+				throw new KeptFailure(failure.diagnostics, frontend.moduleNames);
 			var diagnosticModules:Array<String> = [];
 			for (name => state in candidate.modules) {
 				var previous = snapshot.modules.get(name);
@@ -204,6 +216,8 @@ class AnalysisTransaction {
 		} catch (error:haxe.Exception) {
 			// What the analysis wrote to the session's database and no commit took is undone at once, so the compiler's state reads
 			// as it was taken.
+			if (error is KeptFailure)
+				throw error;
 			compiler.state.undoUntaken();
 			if (error is compiler.core.CancellationError)
 				throw error;
@@ -260,7 +274,8 @@ class AnalysisTransaction {
 			return null;
 		if ((semantic.tolerated != null) != tolerateUnresolved)
 			return null;
-		if (semantic.tolerated != null && semantic.tolerated.length > 0)
+		var keepsFailures = this.keepsFailures();
+		if (!keepsFailures && semantic.tolerated != null && semantic.tolerated.length > 0)
 			return null;
 		var typedDeclarations = snapshot.typedDeclarations;
 		var lastTyped = snapshot.lastTypedProgram;
@@ -275,8 +290,7 @@ class AnalysisTransaction {
 			return null;
 
 		var inProgram:Map<String, Bool> = [];
-		var dirtyState:Null<ModuleState> = null;
-		var dirtyCount = 0;
+		var dirtyStates:Array<ModuleState> = [];
 		for (name in programNames.moduleOrder) {
 			inProgram.set(name, true);
 			var state = snapshot.modules.get(name);
@@ -284,11 +298,10 @@ class AnalysisTransaction {
 				return null;
 			var isDirty = state.ast == null || state.revision != state.lastGoodRevision;
 			if (isDirty) {
-				dirtyCount++;
-				if (dirtyCount > 1)
+				dirtyStates.push(state);
+				if (dirtyStates.length > (keepsFailures ? MAX_FAST_MODULES : 1))
 					return null;
-				dirtyState = state;
-			} else if (hasErrors(state))
+			} else if (keepsFailures ? hasStaleErrors(state) : hasErrors(state))
 				return null;
 		}
 		if (entryModule != ModuleReachability.NO_ENTRY) {
@@ -308,11 +321,62 @@ class AnalysisTransaction {
 			if (!inProgram.exists(root))
 				return null;
 
-		if (dirtyCount == 0)
-			return tryNoOpFastPath(snapshot, programNames, startedAt);
-		if (dirtyState == null)
-			return null;
-		return trySingleFileBodyFastPath(snapshot, programNames, semantic, typedDeclarations, dirtyState, startedAt);
+		var result:Null<AnalysisResult> = null;
+		if (dirtyStates.length == 0)
+			result = tryNoOpFastPath(snapshot, programNames, startedAt);
+		// Each module is kept as it is typed: one that leaves the fast path leaves those before it typed for the full analysis.
+		for (dirtyState in dirtyStates) {
+			result = trySingleFileBodyFastPath(snapshot, programNames, semantic, typedDeclarations, dirtyState,
+				startedAt);
+			if (result == null)
+				return null;
+		}
+		if (result != null && keepsFailures) {
+			var errors = programErrors(snapshot, programNames.moduleOrder);
+			if (errors.length > 0)
+				throw new KeptFailure(errors, programNames.moduleOrder.copy());
+		}
+		return result;
+	}
+
+	/**
+	 * Whether this is an editor's analysis, whose failure in bodies leaves the program kept (`FailedBodies`): the errors of the
+	 * modules not edited stand, and those of an edited one are found again.
+	 */
+	function keepsFailures():Bool
+		return tolerateUnresolved && indexSemantics;
+
+	/** The errors standing in the modules `names`, in their order. */
+	static function programErrors(snapshot:SessionState, names:Array<String>):Array<Diagnostic> {
+		var errors:Array<Diagnostic> = [];
+		for (name in names) {
+			var state = snapshot.modules.get(name);
+			if (state != null)
+				for (diagnostic in state.diagnostics)
+					if (FailedBodies.isError(diagnostic) && !tolerates(snapshot, diagnostic))
+						errors.push(diagnostic);
+		}
+		return errors;
+	}
+
+	/** Whether the analysis goes on past `diagnostic`, an unknown name (`SemanticProgram.tolerated`), rather than failing with it. */
+	static function tolerates(snapshot:SessionState, diagnostic:Diagnostic):Bool {
+		var semantic = snapshot.semanticProgram, tolerated = semantic == null ? null : semantic.tolerated;
+		if (tolerated == null)
+			return false;
+		for (known in tolerated)
+			if (known.message == diagnostic.message && known.span.start == diagnostic.span.start
+				&& known.span.file.path == diagnostic.span.file.path)
+				return true;
+		return false;
+	}
+
+	/** Whether `state` has an error that a check after typing found (`NoGcCheck`): only the full analysis finds it again. */
+	static function hasStaleErrors(state:ModuleState):Bool {
+		for (diagnostic in state.diagnostics)
+			if (diagnostic.code == DiagnosticCode.NO_GC_ALLOCATION && FailedBodies.isError(diagnostic))
+				return true;
+		return false;
 	}
 
 	/**
@@ -337,7 +401,8 @@ class AnalysisTransaction {
 				checkModules.push(name);
 		for (name in checkModules) {
 			var state = snapshot.modules.get(name);
-			if (state == null || (indexSemantics && state.semanticModel == null) || hasErrors(state))
+			if (state == null || (indexSemantics && state.semanticModel == null)
+				|| (!keepsFailures() && hasErrors(state)))
 				return null;
 			if ((indexSemantics || (readsBodies && (requestedBodies == null || requestedBodies.exists(name))))
 				&& hasReleasedUnits(state, readsBodies))
@@ -400,17 +465,28 @@ class AnalysisTransaction {
 			return null;
 		if (!sameLeftOut(dirtyState.leftOut, writable.leftOut))
 			return null;
-		if (!dependenciesSubset(writable.dependencies, dirtyState.dependencies))
+		// An editor's program is as it was when the body names a module it already has; a build orders its modules by them.
+		if (!dependenciesSubset(writable.dependencies,
+			keepsFailures() ? dirtyState.dependencies.concat(programNames.moduleOrder) : dirtyState.dependencies))
 			return null;
 
 		if (PeakProbe.on())
 			PeakProbe.mark("fast-parse-done", dirtyState.name);
-		var targets = diffBodyOnly(dirtyState.name, oldAst, newAst, snapshot.purity);
+		var keepsFailures = this.keepsFailures(),
+			again:Map<String, Bool> = [];
+		if (keepsFailures) {
+			var found = bodiesTypedAgain(semantic, dirtyState);
+			if (found == null)
+				return null;
+			again = found;
+		}
+		var targets = diffBodyOnly(dirtyState.name, oldAst, newAst, snapshot.purity, again);
 		if (targets == null)
 			return null;
 		// If the file had prior diagnostics and only whitespace/comments changed, let the normal path re-verify. So with syntax the
 		// parser repaired, which no body typed here fails.
-		if (targets.length == 0 && (dirtyState.diagnostics.length > 0 || writable.syntaxRepairs.length > 0))
+		if (!keepsFailures && targets.length == 0
+			&& (dirtyState.diagnostics.length > 0 || writable.syntaxRepairs.length > 0))
 			return null;
 		if (PeakProbe.on())
 			PeakProbe.mark("fast-diff-done", "targets=" + targets.length);
@@ -428,6 +504,7 @@ class AnalysisTransaction {
 		var typedFunctions:Array<TypedFunction> = [];
 		var typedCount = 0;
 		var previousDiagnostics = dirtyState.diagnostics;
+		var partial:Array<TypedFunction> = [];
 
 		if (targets.length > 0) {
 			var index = programNames.index(),
@@ -498,13 +575,21 @@ class AnalysisTransaction {
 			if (PeakProbe.on())
 				PeakProbe.mark("fast-bind-done", "keys=" + moduleKeys.length);
 
-			var recoveredErrors:Array<Diagnostic> = [],
-				partial:Array<TypedFunction> = [];
+			var recoveredErrors:Array<Diagnostic> = [];
 			var targetSet:Map<String, Bool> = [];
 			for (entry in canonicalTargets)
 				targetSet.set(entry.target.canonicalName, true);
 
 			try {
+				// Its callers were typed as calling a pure function: they are as long as it still is one, which an editor's analysis
+				// finds out.
+				for (entry in canonicalTargets)
+					if (entry.target.bodyChanged && snapshot.purity.pure.exists(entry.target.canonicalName)
+						&& (!keepsFailures
+						|| !typingSession.functionIsPure(entry.canonical, entry.target.canonicalName))) {
+						cleanupTypingBindings(semantic, typingSession, prevDeclTypes);
+						return null;
+					}
 				for (entry in canonicalTargets) {
 					if (token != null)
 						token.check();
@@ -590,7 +675,33 @@ class AnalysisTransaction {
 			if (localTolerated != null)
 				for (d in localTolerated)
 					allDiagnostics.push(d);
-			if (recoveredErrors.length > 0) {
+			if (keepsFailures) {
+				context.moduleAnalyzer.suggestImports(recoveredErrors.concat(localTolerated ?? []));
+				for (d in recoveredErrors)
+					if (allDiagnostics.indexOf(d) < 0)
+						allDiagnostics.push(d);
+				// Errors in no body of the module leave nothing to type again: the full analysis tells of them.
+				writable.failedBodies = FailedBodies.inModule(writable, allDiagnostics);
+				if (writable.failedBodies == null)
+					return null;
+				if (Maps.isEmpty(writable.failedBodies))
+					writable.failedBodies = null;
+				replaceTolerated(semantic, targetSet, localTolerated ?? [], localToleratedIn ?? []);
+				// What the bodies that failed give as far as they type stands for them, as after a full analysis.
+				for (fn in partial) {
+					if (fn.origin == null)
+						removeOwnedLambdas(writable, fn.name);
+					writable.units.setTyped(fn.name, fn, writable.revision);
+				}
+				// One that gives nothing leaves none of its earlier text behind.
+				for (name in targetSet.keys()) {
+					var unit = writable.units.all.get(name);
+					if (unit != null && unit.typedAt != writable.revision) {
+						removeOwnedLambdas(writable, name);
+						writable.units.removeFunction(name);
+					}
+				}
+			} else if (recoveredErrors.length > 0) {
 				context.moduleAnalyzer.suggestImports(recoveredErrors);
 				for (d in recoveredErrors)
 					allDiagnostics.push(d);
@@ -633,6 +744,8 @@ class AnalysisTransaction {
 			for (warnings in writable.typingWarnings)
 				for (w in warnings)
 					allDiagnostics.push(w);
+			for (repair in writable.syntaxRepairs)
+				allDiagnostics.push(repair);
 			writable.diagnostics = allDiagnostics;
 		}
 
@@ -644,7 +757,7 @@ class AnalysisTransaction {
 			newModel.index.indexTypeReferences(snapshot.semanticWorkspace.resolveTypeSymbolId, token);
 			var indexedNow:Map<String, Bool> = [];
 			var indexAllBodies = indexedBodyModules == null;
-			for (fn in typedFunctions) {
+			for (fn in typedFunctions.concat(partial)) {
 				newModel.index.indexTypedFunction(fn, snapshot.semanticWorkspace.resolveSymbolId,
 					snapshot.semanticWorkspace.resolveEnumCaseId, token);
 				indexedNow.set(fn.name, true);
@@ -777,6 +890,51 @@ class AnalysisTransaction {
 			typingSession.types.endTyping();
 	}
 
+	/**
+	 * The bodies of `state` that failed in the analysis before, or named what there is not (`SemanticProgram.toleratedIn`): an edit of
+	 * the module types them again wherever it is. Null when a declaration of the module names what there is not, which only the full
+	 * analysis finds again.
+	 */
+	static function bodiesTypedAgain(semantic:compiler.semantic.SemanticProgram,
+			state:ModuleState):Null<Map<String, Bool>> {
+		var again:Map<String, Bool> = [],
+			failed = state.failedBodies,
+			tolerated = semantic.tolerated,
+			functions = semantic.toleratedIn;
+		if (failed != null)
+			for (name in failed.keys())
+				again.set(name, true);
+		if (tolerated != null && functions != null)
+			for (index in 0...tolerated.length)
+				if (tolerated[index].span.file.path == state.source.path) {
+					var fn = functions[index];
+					if (fn == null)
+						return null;
+					again.set(fn, true);
+				}
+		return again;
+	}
+
+	/** Records in `semantic` what the bodies `typed` again tolerated, in place of what they did before. */
+	static function replaceTolerated(semantic:compiler.semantic.SemanticProgram, typed:Map<String, Bool>,
+			found:Array<Diagnostic>, foundIn:Array<Null<String>>):Void {
+		var tolerated = semantic.tolerated, functions = semantic.toleratedIn;
+		if (tolerated == null || functions == null)
+			return;
+		var index = tolerated.length;
+		while (index-- > 0) {
+			var fn = functions[index];
+			if (fn != null && typed.exists(fn)) {
+				tolerated.splice(index, 1);
+				functions.splice(index, 1);
+			}
+		}
+		for (index in 0...found.length) {
+			tolerated.push(found[index]);
+			functions.push(foundIn[index]);
+		}
+	}
+
 	static function removeOwnedLambdas(state:ModuleState, ownerName:String):Void {
 		var toRemove:Array<String> = [];
 		for (name => unit in state.units.all) {
@@ -828,10 +986,12 @@ class AnalysisTransaction {
 	/**
 	 * Verifies `newAst` differs from `oldAst` ONLY in non-inline, explicitly-typed function/method bodies,
 	 * returning the list of functions to retype (changed bodies + any shifted bodies within `MAX_FAST_SHIFTED_FUNCTIONS`),
-	 * or null if any declaration, import, field, constructor, signature, or unsupported construct changed.
+	 * or null if any declaration, import, field, constructor, signature, or unsupported construct changed. The functions `again`
+	 * names are retyped whether or not their bodies changed; null when one cannot be.
 	 */
 	static function diffBodyOnly(moduleName:String, oldAst:AstProgram, newAst:AstProgram,
-			purity:compiler.semantic.ProgramPurity):Null<Array<FastBodyTarget>> {
+			purity:compiler.semantic.ProgramPurity,
+			again:Map<String, Bool>):Null<Array<FastBodyTarget>> {
 		if (oldAst.packageName != newAst.packageName)
 			return null;
 		if (oldAst.imports.length != newAst.imports.length)
@@ -893,7 +1053,7 @@ class AnalysisTransaction {
 			return null;
 
 		var targets:Array<FastBodyTarget> = [];
-		var shiftedCount = 0;
+		var shiftedCount = 0, retyped = 0;
 
 		inline function eligibleFunction(fn:AstFunction, ownerTypeParams:Int, ownerExtern:Bool,
 				canonicalName:String, bodyChanged:Bool):Bool {
@@ -903,7 +1063,7 @@ class AnalysisTransaction {
 				return false;
 			if (AstFunctions.leavesSignatureToInference(fn))
 				return false;
-			if (bodyChanged && (purity.pure.exists(canonicalName) || purity.noReturn.exists(canonicalName)))
+			if (bodyChanged && purity.noReturn.exists(canonicalName))
 				return false;
 			return true;
 		}
@@ -918,9 +1078,12 @@ class AnalysisTransaction {
 			var bodyChanged = !sameDigest(d -> d.body(oldFn.body, PositionsCount.Ignored),
 				d -> d.body(newFn.body, PositionsCount.Ignored));
 			var shifted = !bodyChanged && (oldFn.span.start != newFn.span.start || oldFn.span.end != newFn.span.end);
-			if (bodyChanged) {
+			var typedAgain = again.exists(ModuleCanonicalizer.canonicalName(moduleName, newFn.name));
+			if (typedAgain)
+				retyped++;
+			if (bodyChanged || typedAgain) {
 				var canonicalName = ModuleCanonicalizer.canonicalName(moduleName, newFn.name);
-				if (!eligibleFunction(newFn, 0, false, canonicalName, true))
+				if (!eligibleFunction(newFn, 0, false, canonicalName, bodyChanged))
 					return null;
 				targets.push({
 					canonicalName: canonicalName,
@@ -967,9 +1130,12 @@ class AnalysisTransaction {
 				var bodyChanged = !sameDigest(d -> d.body(oldM.body, PositionsCount.Ignored),
 					d -> d.body(newM.body, PositionsCount.Ignored));
 				var shifted = !bodyChanged && (oldM.span.start != newM.span.start || oldM.span.end != newM.span.end);
-				if (bodyChanged) {
+				var typedAgain = again.exists(className + "." + newM.name);
+				if (typedAgain)
+					retyped++;
+				if (bodyChanged || typedAgain) {
 					var canonicalName = className + "." + newM.name;
-					if (!eligibleFunction(newM, ownerTypeParams, ownerExtern, canonicalName, true))
+					if (!eligibleFunction(newM, ownerTypeParams, ownerExtern, canonicalName, bodyChanged))
 						return null;
 					targets.push({
 						canonicalName: canonicalName,
@@ -995,7 +1161,8 @@ class AnalysisTransaction {
 				}
 			}
 		}
-		return targets;
+		// One of an abstract, or named otherwise, is not among them.
+		return retyped < Maps.size(again) ? null : targets;
 	}
 
 	static function diagnosticFingerprint(diagnostics:Array<Diagnostic>):String

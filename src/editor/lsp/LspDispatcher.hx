@@ -80,6 +80,15 @@ class LspDispatcher {
 			protocol.handleParsed(parsed);
 			return false;
 		}
+		protocol.coldColors.follow(method, parsed);
+		if (method != null && isColoring(method)) {
+			var colors = protocol.coldColors.answer(method, parsed);
+			if (colors != null) {
+				emit(colors);
+				diagnoseNow();
+				return false;
+			}
+		}
 		var unchangedOpen = method == "textDocument/didOpen" && protocol.opensUnchangedDocument(parsed),
 			changesDocument = method == "textDocument/didOpen"
 				|| method == "textDocument/didChange"
@@ -249,6 +258,21 @@ class LspDispatcher {
 		}
 		available.release();
 		debounceWake.release();
+	}
+
+	/** Has the diagnostics that wait for a pause in the edits analysed once the messages before are handled, without that wait. */
+	function diagnoseNow():Void {
+		available.acquire();
+		if (!finished && diagnosticsPending && !Lambda.exists(background, task -> task.diagnostics))
+			background.push({
+				message: "",
+				diagnostics: true,
+				workspaceIndex: false,
+				stop: false,
+				generation: debounceGeneration
+			});
+		announce();
+		available.release();
 	}
 
 	function scheduleDiagnosticsIfIdle():Void {

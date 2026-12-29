@@ -111,6 +111,10 @@ class LspProtocol {
 
 	final documentSync = new LspDocumentSync();
 	final features = new LspFeatureHandlers();
+
+	/** The colors of documents opened before anything is analysed. */
+	final coldColors = new ColdColors();
+
 	final lint:LspLint;
 
 	/** What answers for `.hxon` documents, in place of `documentSync`, `features` and the compiler. */
@@ -340,6 +344,7 @@ class LspProtocol {
 		var params = required(request, "params");
 		features.completionSnippets = clientCompletionSnippets(params);
 		refreshSupported.set("semanticTokens", clientRefreshSupport(params, "semanticTokens"));
+		coldColors.configure(clientRefreshSupport(params, "semanticTokens"), clientAugmentsSyntax(params));
 		refreshSupported.set("diagnostic", clientRefreshSupport(params, "diagnostics"));
 		refreshSupported.set("inlayHint", clientRefreshSupport(params, "inlayHint"));
 		project.initialize(params, sources);
@@ -990,6 +995,14 @@ class LspProtocol {
 		return value != null && Reflect.field(value, "snippetSupport") == true;
 	}
 
+	/** Whether the client colors words, literals and comments itself, and wants of the server only what a grammar cannot tell. */
+	static function clientAugmentsSyntax(params:Dynamic):Bool {
+		var capabilities:Dynamic = Reflect.field(params, "capabilities"),
+			textDocument:Dynamic = capabilities == null ? null : Reflect.field(capabilities, "textDocument"),
+			options:Dynamic = textDocument == null ? null : Reflect.field(textDocument, "semanticTokens");
+		return options != null && Reflect.field(options, "augmentsSyntaxTokens") == true;
+	}
+
 	static function clientRefreshSupport(params:Dynamic, feature:String):Bool {
 		var capabilities:Dynamic = Reflect.field(params, "capabilities"),
 			workspace:Dynamic = capabilities == null ? null : Reflect.field(capabilities, "workspace"),
@@ -997,9 +1010,9 @@ class LspProtocol {
 		return options != null && Reflect.field(options, "refreshSupport") == true;
 	}
 
-	function refreshRequests():Array<String> {
+	function refreshRequests(?only:String):Array<String> {
 		var result:Array<String> = [];
-		for (feature in ["semanticTokens", "diagnostic", "inlayHint"])
+		for (feature in only == null ? ["semanticTokens", "diagnostic", "inlayHint"] : [only])
 			if (refreshSupported.get(feature) == true) {
 				if (refreshPending.exists(feature))
 					refreshQueued.set(feature, true);
