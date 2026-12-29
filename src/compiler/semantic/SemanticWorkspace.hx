@@ -1,5 +1,6 @@
 package compiler.semantic;
 
+import compiler.core.InternalError;
 import compiler.core.QualifiedName;
 import compiler.core.CancellationToken;
 import compiler.core.Source.SourceSpan;
@@ -32,6 +33,83 @@ enum WorkspaceResolution {
 	Missing;
 }
 
+/** The symbols one name stands for, each with how many modules' entries gave it. */
+private class NameCandidates {
+	public var first:SemanticSymbolId;
+	public var count = 1;
+
+	/** The other ids of the name: a name with any resolves to none. */
+	public var others:Null<Map<String, {id:SemanticSymbolId, count:Int}>> = null;
+
+	public function new(first:SemanticSymbolId)
+		this.first = first;
+
+	public function add(id:SemanticSymbolId):Void {
+		if (id == first) {
+			count++;
+			return;
+		}
+		var rest = others;
+		if (rest == null)
+			others = rest = [];
+		var found = rest.get(id);
+		if (found == null)
+			rest.set(id, {id: id, count: 1});
+		else
+			found.count++;
+	}
+
+	/** Takes back one entry of `id`; returns whether the name has none left. */
+	public function remove(id:SemanticSymbolId):Bool {
+		var rest = others;
+		if (id == first) {
+			if (--count > 0)
+				return false;
+			if (rest == null)
+				return true;
+			for (key => candidate in rest) {
+				first = candidate.id;
+				count = candidate.count;
+				rest.remove(key);
+				break;
+			}
+		} else if (rest != null) {
+			var found = rest.get(id);
+			if (found != null && --found.count == 0)
+				rest.remove(id);
+		}
+		if (rest != null && !rest.keys().hasNext())
+			others = null;
+		return false;
+	}
+
+	public function resolved():Null<SemanticSymbolId>
+		return others == null ? first : null;
+}
+
+/**
+ * The names the modules' models give, kept up to date module by module. A session's copy of its state, made for each build, holds
+ * the same ones: a workspace reads them only once they are its own (`owner`), reconciled with its modules first.
+ */
+class NameIndexes {
+	public final symbols:Map<String, NameCandidates> = [];
+	public final types:Map<String, NameCandidates> = [];
+
+	/** By enum name, as written or qualified by its package, the symbols of each case by index: one when the case resolves. */
+	public final enumCases:Map<String, Array<Array<SemanticSymbolId>>> = [];
+
+	/**
+	 * The model whose names the maps hold for each module, by module name. Its names are read again to take them back: a model's
+	 * declarations stay as they are once made (the symbols of locals, added as bodies are indexed, are in no map).
+	 */
+	public final modules:Map<String, SemanticModel> = [];
+
+	/** The workspace that last reconciled them with its modules. */
+	public var owner:Null<SemanticWorkspace> = null;
+
+	public function new() {}
+}
+
 /**
  * Shared cross-module name and member resolution over current or last-good models. In a session whose builds make no models, those
  * an editor's query reads are made on demand (`EditorModels`): what it scans of every module, of its declarations only.
@@ -44,14 +122,14 @@ class SemanticWorkspace {
 
 	/** The program the session last typed, whose fields' initializers an editor model indexes (`EditorModels.typed`). */
 	final lastTypedProgram:() -> Null<compiler.types.TypedAst.TypedProgram>;
-	final symbolResolutionIndex:Map<String, Null<SemanticSymbolId>> = [];
-	final typeResolutionIndex:Map<String, Null<SemanticSymbolId>> = [];
-	/** By enum name, as written or qualified by its package, the symbols of each case by index: one when the case resolves. */
-	final enumCaseResolutionIndex:Map<String, Array<Array<SemanticSymbolId>>> = [];
+	/** The name indexes, which the session's copies of its state share. */
+	public final nameIndexes:NameIndexes;
+
 	var resolutionIndexesValid = false;
 
 	public function new(modules:Map<String, ModuleState>, ?editorModels:EditorModels,
-			?lastTypedProgram:() -> Null<compiler.types.TypedAst.TypedProgram>) {
+			?lastTypedProgram:() -> Null<compiler.types.TypedAst.TypedProgram>, ?nameIndexes:NameIndexes) {
+		this.nameIndexes = nameIndexes ?? new NameIndexes();
 		this.modules = modules;
 		this.editorModels = editorModels;
 		this.lastTypedProgram = lastTypedProgram ?? () -> null;
@@ -112,54 +190,102 @@ class SemanticWorkspace {
 
 	public function resolveSymbolId(name:String):Null<SemanticSymbolId> {
 		ensureResolutionIndexes();
-		return symbolResolutionIndex.get(name);
+		return nameIndexes.symbols.get(name)?.resolved();
 	}
 
 	public function resolveTypeSymbolId(name:String):Null<SemanticSymbolId> {
 		ensureResolutionIndexes();
-		return typeResolutionIndex.get(name);
+		return nameIndexes.types.get(name)?.resolved();
 	}
 
+	/** Brings the indexes up to the modules' models: only the modules added, removed or modelled anew since are read again. */
 	function ensureResolutionIndexes():Void {
-		if (resolutionIndexesValid)
+		if (resolutionIndexesValid && nameIndexes.owner == this)
 			return;
-		symbolResolutionIndex.clear();
-		typeResolutionIndex.clear();
-		enumCaseResolutionIndex.clear();
-		for (state in orderedStates()) {
+		for (name in [for (name in nameIndexes.modules.keys()) name])
+			if (!modules.exists(name))
+				dropModule(name);
+		for (name => state in modules) {
 			var model = effectiveModel(state);
-			if (model == null)
+			if (nameIndexes.modules.get(name) == model)
 				continue;
-			var packagePrefix = model.program.packageName == null ? "" : Std.string(model.program.packageName) + ".";
-			if (model.program.enums.length > 0)
-				addEnumCases(model, packagePrefix);
-			for (symbol in model.index.symbols) {
-				// Nothing outside its function names a local: one of a module's function would hide the field `Module.name`, once
-				// its body is indexed.
-				var id:String = symbol.id;
-				if (id.contains(":local:"))
-					continue;
-				addResolutionCandidate(symbolResolutionIndex, symbol.name, symbol.id);
-				addResolutionCandidate(symbolResolutionIndex, state.name + "." + symbol.name, symbol.id);
-				if (packagePrefix != "")
-					addResolutionCandidate(symbolResolutionIndex, packagePrefix + symbol.name, symbol.id);
-				if (isTypeKind(symbol.kind)) {
-					addResolutionCandidate(typeResolutionIndex, symbol.name, symbol.id);
-					addResolutionCandidate(typeResolutionIndex, state.name + "." + symbol.name, symbol.id);
-					if (packagePrefix != "")
-						addResolutionCandidate(typeResolutionIndex, packagePrefix + symbol.name, symbol.id);
-				}
+			dropModule(name);
+			if (model != null) {
+				indexNames(name, model, true);
+				nameIndexes.modules.set(name, model);
 			}
 		}
 		resolutionIndexesValid = true;
+		nameIndexes.owner = this;
 	}
 
-	static function addResolutionCandidate(index:Map<String, Null<SemanticSymbolId>>, name:String,
-			id:SemanticSymbolId):Void {
-		if (!index.exists(name))
-			index.set(name, id);
-		else if (index.get(name) != id)
-			index.set(name, null);
+	function dropModule(moduleName:String):Void {
+		var model = nameIndexes.modules.get(moduleName);
+		if (model == null)
+			return;
+		indexNames(moduleName, model, false);
+		nameIndexes.modules.remove(moduleName);
+	}
+
+	/** Puts the names `model` of module `moduleName` gives into the maps, or takes them back. */
+	function indexNames(moduleName:String, model:SemanticModel, adding:Bool):Void {
+		var packagePrefix = model.program.packageName == null ? "" : Std.string(model.program.packageName) + ".";
+		if (model.program.enums.length > 0)
+			indexEnumCases(model, packagePrefix, adding);
+		for (symbol in model.index.symbols) {
+			// Nothing outside its function names a local: one of a module's function would hide the field `Module.name`, once
+			// its body is indexed.
+			var id:String = symbol.id;
+			if (id.contains(":local:"))
+				continue;
+			indexName(nameIndexes.symbols, symbol.name, symbol.id, adding);
+			indexName(nameIndexes.symbols, moduleName + "." + symbol.name, symbol.id, adding);
+			if (packagePrefix != "")
+				indexName(nameIndexes.symbols, packagePrefix + symbol.name, symbol.id, adding);
+			if (isTypeKind(symbol.kind)) {
+				indexName(nameIndexes.types, symbol.name, symbol.id, adding);
+				indexName(nameIndexes.types, moduleName + "." + symbol.name, symbol.id, adding);
+				if (packagePrefix != "")
+					indexName(nameIndexes.types, packagePrefix + symbol.name, symbol.id, adding);
+			}
+		}
+	}
+
+	static function indexName(index:Map<String, NameCandidates>, name:String, id:SemanticSymbolId, adding:Bool):Void {
+		var candidates = index.get(name);
+		if (!adding) {
+			if (candidates != null && candidates.remove(id))
+				index.remove(name);
+		} else if (candidates == null)
+			index.set(name, new NameCandidates(id));
+		else
+			candidates.add(id);
+	}
+
+	/** Throws where the indexes, kept up to date module by module, differ from indexes made afresh (`--check-reuse`). */
+	public function checkResolutionIndexes():Void {
+		var fresh = new SemanticWorkspace(modules, editorModels, lastTypedProgram);
+		ensureResolutionIndexes();
+		fresh.ensureResolutionIndexes();
+		compareNames("symbol", nameIndexes.symbols, fresh.nameIndexes.symbols);
+		compareNames("type", nameIndexes.types, fresh.nameIndexes.types);
+		for (names in [nameIndexes.enumCases, fresh.nameIndexes.enumCases])
+			for (name => cases in names)
+				for (index in 0...cases.length)
+					if (resolveEnumCaseId(name, index) != fresh.resolveEnumCaseId(name, index))
+						throw new InternalError('--check-reuse: the kept index of enum case $name#$index differs from a fresh one');
+	}
+
+	static function compareNames(kind:String, kept:Map<String, NameCandidates>,
+			fresh:Map<String, NameCandidates>):Void {
+		for (name => candidates in fresh) {
+			var held = kept.get(name);
+			if (held == null || held.resolved() != candidates.resolved())
+				throw new InternalError('--check-reuse: the kept $kind name index differs from a fresh one at $name');
+		}
+		for (name in kept.keys())
+			if (!fresh.exists(name))
+				throw new InternalError('--check-reuse: the kept $kind name index holds $name, which no module gives');
 	}
 
 	static function isTypeKind(kind:DeclarationKind):Bool
@@ -171,12 +297,12 @@ class SemanticWorkspace {
 		if (index < 0)
 			return null;
 		ensureResolutionIndexes();
-		var cases = enumCaseResolutionIndex.get(enumName),
+		var cases = nameIndexes.enumCases.get(enumName),
 			matches = cases == null || index >= cases.length ? null : cases[index];
 		return matches != null && matches.length == 1 ? matches[0] : null;
 	}
 
-	function addEnumCases(model:SemanticModel, packagePrefix:String):Void {
+	function indexEnumCases(model:SemanticModel, packagePrefix:String, adding:Bool):Void {
 		var byName:Map<String, Array<SemanticSymbolId>> = [];
 		for (symbol in model.index.symbols) {
 			var named = byName.get(symbol.name);
@@ -188,10 +314,10 @@ class SemanticWorkspace {
 		for (declaration in model.program.enums) {
 			var names = packagePrefix == "" ? [declaration.name] : [declaration.name, packagePrefix + declaration.name];
 			for (name in names) {
-				var cases = enumCaseResolutionIndex.get(name);
+				var cases = nameIndexes.enumCases.get(name);
 				if (cases == null) {
 					cases = [];
-					enumCaseResolutionIndex.set(name, cases);
+					nameIndexes.enumCases.set(name, cases);
 				}
 				for (index in 0...declaration.cases.length) {
 					if (cases.length <= index)
@@ -199,18 +325,18 @@ class SemanticWorkspace {
 					var symbols = byName.get(declaration.name + "." + declaration.cases[index].name);
 					if (symbols != null)
 						for (id in symbols)
-							cases[index].push(id);
+							if (adding)
+								cases[index].push(id);
+							else
+								cases[index].remove(id);
 				}
 			}
 		}
 	}
 
-	public function invalidateResolutionCache():Void {
+	/** The next resolution reads again the modules whose models changed. */
+	public function invalidateResolutionCache():Void
 		resolutionIndexesValid = false;
-		symbolResolutionIndex.clear();
-		typeResolutionIndex.clear();
-		enumCaseResolutionIndex.clear();
-	}
 
 	/** The symbol `id`, with the module that declares it and that module's index. */
 	public function indexedSymbol(id:SemanticSymbolId):Null<{

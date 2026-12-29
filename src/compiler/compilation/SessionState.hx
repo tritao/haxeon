@@ -559,7 +559,8 @@ class SessionState {
 		this.genericSpecializations = genericSpecializations;
 		this.backend = backend;
 		editorModels = sharing == null ? new compiler.semantic.EditorModels(queries) : sharing.editorModels;
-		semanticWorkspace = new SemanticWorkspace(modules, editorModels, typedProgram);
+		semanticWorkspace = new SemanticWorkspace(modules, editorModels, typedProgram,
+			sharing == null ? null : sharing.semanticWorkspace.nameIndexes);
 		// A copy takes its modules from the state it copies; the helper module is one of them.
 		if (sharing == null)
 			modules.set(compiler.modules.SharedHelperModule.NAME, compiler.modules.SharedHelperModule.make());

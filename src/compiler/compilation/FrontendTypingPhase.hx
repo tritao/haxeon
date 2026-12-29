@@ -1852,6 +1852,8 @@ class FrontendTypingPhase {
 				state.clearUnindexedBodies();
 			}
 			context.state.semanticWorkspace.invalidateResolutionCache();
+			if (context.options.checkReuse)
+				context.state.semanticWorkspace.checkResolutionIndexes();
 			for (module in reindexedModules.keys()) {
 				var state = context.state.modules.get(module);
 				if (state != null) {

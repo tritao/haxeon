@@ -51,6 +51,22 @@ class SemanticWorkspaceMain {
 				throw "workspace should report ambiguous imported declarations";
 		}
 
+		// The indexes follow the modules: a name one module takes back resolves again, and one that leaves takes its own.
+		var kept = new SemanticWorkspace(modules);
+		expect(kept.resolveSymbolId("Base") == null, "a name two modules declare should not resolve");
+		modules.remove(other.name);
+		kept.invalidateResolutionCache();
+		expect(kept.resolveSymbolId("Base") == resolvedBase, "a removed module should take its names back");
+		kept.checkResolutionIndexes();
+		var renamed = parsedState("demo.Base", "package demo; class Renamed {}");
+		modules.set(renamed.name, renamed);
+		kept.invalidateResolutionCache();
+		expect(kept.resolveTypeSymbolId("Base") == null && kept.resolveTypeSymbolId("Renamed") != null,
+			"a module's new model should replace its names");
+		kept.checkResolutionIndexes();
+		modules.set(base.name, base);
+		modules.set(other.name, other);
+
 		var service = new LanguageService("stdlib"),
 			query = parsedState("Query", "function main():Int return Base;");
 		query.dependencies = [base.name, other.name];
