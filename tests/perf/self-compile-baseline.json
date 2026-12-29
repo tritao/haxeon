@@ -3,16 +3,15 @@
 	"input_revision": "6e9b1673da140b0fe3d3a4714697aedabccde18b",
 	"metrics": {
 		"allocated_bytes": {
-			"value": 4110221976,
+			"value": 3787362144,
 			"tolerance": 0.02,
-			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates.",
-			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
+			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates."
 		},
 		"collections": {
-			"value": 19,
+			"value": 27,
 			"tolerance_abs": 1,
 			"why": "Phase-end collections (CompileOptions.phaseCollections) plus the byte trigger as a safety net; one extra collection can come from crossing a trigger boundary.",
-			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
+			"raise_reason": "Wave 104-1 (18adda6b44) lowered one-shot GC floor 192->128 MB to cut cold peak RAM 31% (self-compile peak -5.8%, allocated_bytes -7.7%)"
 		},
 		"live_bytes_tables": {
 			"value": 182871654,

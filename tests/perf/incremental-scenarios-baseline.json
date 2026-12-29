@@ -2,7 +2,7 @@
 	"about": "scripts/perf-guard.py, incremental-scenarios part: the compile server built in release mode from the checkout, on the VM, on the compile-speed benchmark's generated program in development mode: restarted from its query store (1200 units), and, at 300 units, body edits compiled to C and to Wasm-GC, the builds after a syntax and a type error, and a module added and deleted. Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it. Tolerances are fractions of the value (tolerance) or amounts (tolerance_abs).",
 	"metrics": {
 		"restarted_noop_allocated_bytes": {
-			"value": 271388784,
+			"value": 262045976,
 			"tolerance": 0.03,
 			"why": "What the server allocates for the first build after a restart from the query store, with nothing changed: it loads the store and restores every module. Deterministic to about half a percent; work that follows the program's size (a module parsed or a body decoded again) shows here."
 		},

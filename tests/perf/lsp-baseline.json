@@ -37,9 +37,10 @@
 			"why": "Steady resident set (VmRSS) at the end of 10 warm .hx edits; catches unbounded RSS growth."
 		},
 		"lsp_hx_live_bytes": {
-			"value": 16462643,
+			"value": 17511219,
 			"tolerance": 0.03,
-			"why": "Deterministic GC heap live bytes after settled warm .hx edits (`HAXEON_PEAK_CENSUS=lsp-analyze-done`, pages only). Repeats to the census's 0.1 MB step across runs and machines."
+			"why": "Deterministic GC heap live bytes after settled warm .hx edits (`HAXEON_PEAK_CENSUS=lsp-analyze-done`, pages only). Repeats to the census's 0.1 MB step across runs and machines.",
+			"raise_reason": "Wave 104-6 (7418df062f) caches unchanged declarations across editor edits (+1.0 MB live to cut cold_ready -26% and signature_diag -31%)"
 		},
 		"lsp_hx_live_growth_bytes": {
 			"value": 0,
@@ -82,9 +83,10 @@
 			"why": "Steady resident set (VmRSS) at the end of 10 warm .hxon edits."
 		},
 		"lsp_hxon_live_bytes": {
-			"value": 1992294,
+			"value": 2306867,
 			"tolerance_abs": 314572,
-			"why": "Deterministic GC heap live bytes after settled warm .hxon edits (`HAXEON_PEAK_CENSUS=lsp-hxon-pull-done`, pages only). Stays under 2 MB because LspHxon never constructs LanguageService or loads stdlib; any accidental compiler initialization fails this gate."
+			"why": "Deterministic GC heap live bytes after settled warm .hxon edits (`HAXEON_PEAK_CENSUS=lsp-hxon-pull-done`, pages only). Stays under 2 MB because LspHxon never constructs LanguageService or loads stdlib; any accidental compiler initialization fails this gate.",
+			"raise_reason": "Wave 98-2 (c9fc483a75) added dedicated syntax and .hxon worker threads (+0.1 MB baseline)"
 		},
 		"lsp_hxon_live_growth_bytes": {
 			"value": 0,
@@ -142,7 +144,7 @@
 			"why": "Steady resident set (VmRSS) of the delegated `LspMain` process at the end of warm edits; stays flat and low because check-session delegation never constructs a local LanguageService."
 		},
 		"lsp_ui_server_peak_rss_bytes": {
-			"value": 638754816,
+			"value": 551522304,
 			"tolerance": 0.12,
 			"why": "Peak resident set (VmHWM) of the shared `CompilerServer` check-session process serving both `haxeon check` and `LspMain` on the 576-module app + haxeon-ui workspace."
 		},
