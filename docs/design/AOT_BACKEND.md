@@ -242,11 +242,10 @@ from. Whether it inlines generated functions into each other follows the build m
 every development rebuild and decoded at every load, where speed matters. Platform formats use the platform's standard codec, so
 standard tools keep working: an ELF executable's DWARF is compressed with zlib (`SHF_COMPRESSED`, `ELFCOMPRESS_ZLIB`), which
 gdb, perf and addr2line read; a PDB stays as the linker writes it, uncompressed (DbgHelp and debuggers read no other form; a
-release archive compresses it), and macOS will follow dSYM conventions when that build comes. Both libraries are already
-vendored in the fork, so no other codec (zstd) is added. A release build on Linux links with `--compress-debug-sections=zlib`;
-the stack capture inflates the sections it reads with the fork's zlib (linked into the SDK's `libhl.a` with prefixed, hidden
-symbols): the inline records' sections when a stack's inline chains are first restored, the line table when a frame is first
-named.
+release archive compresses it), and macOS will follow dSYM conventions when that build comes. No other codec (zstd) is
+added. A release build on Linux links with `--compress-debug-sections=zlib`; the stack capture inflates the sections it reads
+with its own small inflater (`native/aot/hlc_inflate.h`; an executable carries no zlib for it): the inline records' sections
+when a stack's inline chains are first restored, the line table when a frame is first named.
 
 **What a release executable keeps.** The generated C is compiled with `-fvisibility=hidden`, so the dynamic symbol table
 lists libhl's functions at most, and those only when a native library may look for them (see "What an executable links"). A

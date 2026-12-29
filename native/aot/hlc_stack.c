@@ -54,8 +54,7 @@ extern const int hlc_qualified_name_starts[];
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#define Z_PREFIX
-#include <zlib.h>
+#include "hlc_inflate.h"
 
 extern char __start_hlc_text[], __stop_hlc_text[];
 #define hlc_text_begin __start_hlc_text
@@ -564,23 +563,15 @@ static int hlc_find_bias( struct dl_phdr_info *info, size_t size, void *data ) {
 	return 1; // the first object is the executable
 }
 
-/* A compressed debug section's contents (SHF_COMPRESSED: an Elf64_Chdr, then the data), inflated with the zlib libhl carries; null
- * for another codec or a damaged section. Release builds compress their DWARF (`HlcBuild`), as gdb, perf and addr2line read it. */
+/* A compressed debug section's contents (SHF_COMPRESSED: an Elf64_Chdr, then the data), inflated; null for another codec or a
+ * damaged section. Release builds compress their DWARF (`HlcBuild`), as gdb, perf and addr2line read it. */
 static unsigned char *hlc_inflate_section( const unsigned char *data, size_t size, size_t *out_size ) {
 	if( size < sizeof(Elf64_Chdr) ) return NULL;
 	const Elf64_Chdr *header = (const Elf64_Chdr*)data;
 	if( header->ch_type != ELFCOMPRESS_ZLIB || header->ch_size == 0 ) return NULL;
 	unsigned char *out = (unsigned char*)malloc(header->ch_size);
 	if( out == NULL ) return NULL;
-	z_stream z;
-	memset(&z, 0, sizeof(z));
-	z.next_in = (Bytef*)(data + sizeof(Elf64_Chdr));
-	z.avail_in = (uInt)(size - sizeof(Elf64_Chdr));
-	z.next_out = out;
-	z.avail_out = (uInt)header->ch_size;
-	bool done = inflateInit(&z) == Z_OK && inflate(&z, Z_FINISH) == Z_STREAM_END && z.total_out == header->ch_size;
-	inflateEnd(&z);
-	if( !done ) { free(out); return NULL; }
+	if( !hlc_inflate_zlib(data + sizeof(Elf64_Chdr), size - sizeof(Elf64_Chdr), out, header->ch_size) ) { free(out); return NULL; }
 	*out_size = header->ch_size;
 	return out;
 }

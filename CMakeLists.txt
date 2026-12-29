@@ -185,19 +185,6 @@ target_include_directories(hlvm_jit_none PRIVATE vendor/hashlink/src)
 # In one library with libhl, whose functions are then not a DLL's imports.
 target_compile_definitions(hlvm_jit_none PRIVATE HL_LIBHL_IN_VM)
 set_target_properties(hlvm_jit_none PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
-# zlib's inflate, with which the stack traces read the compressed DWARF of release executables (native/aot/hlc_stack.c): prefixed
-# and hidden, so it never meets another zlib a native library brings.
-add_library(hlc_zlib OBJECT
-  vendor/hashlink/include/zlib/adler32.c vendor/hashlink/include/zlib/crc32.c vendor/hashlink/include/zlib/inffast.c
-  vendor/hashlink/include/zlib/inflate.c vendor/hashlink/include/zlib/inftrees.c vendor/hashlink/include/zlib/zutil.c)
-target_compile_definitions(hlc_zlib PRIVATE Z_PREFIX)
-set_target_properties(hlc_zlib PROPERTIES C_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON)
-# The DWARF is compressed as zlib, never gzip: without gzip, zlib's 8 KB of CRC tables stay out of every executable.
-target_compile_definitions(hlc_zlib PRIVATE NO_GZIP)
-# It inflates a few sections, once, when a stack trace is first named.
-if(NOT MSVC)
-  target_compile_options(hlc_zlib PRIVATE -Os)
-endif()
 # Size, in what an executable compiled ahead of time carries of the VM. The bytecode reader and the loader are not among what
 # is made smaller: every start of an executable compiled ahead of time decodes its module image with them, and `haxeon-aot`'s
 # is 5 MB, which a warm build waits for. The collector stays at -O3 (-O2 costs 6% of binarytrees), without the vectorization and alignment
@@ -215,7 +202,7 @@ if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
 endif()
 set(_process_debug_objects "/(runtime/process_debug|std/debug|mdbg/[a-zA-Z_]+)[.]c[.]o")
 add_library(hlvm_aot STATIC $<FILTER:${_haxeon_vm_objects},EXCLUDE,${_process_debug_objects}>
-  $<TARGET_OBJECTS:hlvm_jit_none> $<TARGET_OBJECTS:hlc_zlib>)
+  $<TARGET_OBJECTS:hlvm_jit_none>)
 set_target_properties(hlvm_aot PROPERTIES OUTPUT_NAME hl-aot)
 add_library(hlvm_debug STATIC $<FILTER:${_haxeon_vm_objects},INCLUDE,${_process_debug_objects}>)
 set_target_properties(hlvm_debug PROPERTIES OUTPUT_NAME hl-debug LINKER_LANGUAGE C)
@@ -229,7 +216,7 @@ haxeon_target_triple(_sdk_target)
 set(_sdk_headers
   vendor/hashlink/src/hl.h vendor/hashlink/src/hlc.h vendor/hashlink/src/hlmodule.h vendor/hashlink/src/hlsystem.h
   vendor/hashlink/src/opcodes.h vendor/hashlink/src/gc_inline.h vendor/hashlink/src/gc_write.h vendor/hashlink/src/hl_ffi.h
-  vendor/hashlink/include/zlib/zlib.h vendor/hashlink/include/zlib/zconf.h native/aot/hlc_prelude.h
+  native/aot/hlc_prelude.h
   native/shared/float_to_int.h)
 list(TRANSFORM _sdk_headers PREPEND "${CMAKE_SOURCE_DIR}/")
 
@@ -300,7 +287,7 @@ endif()
 # The stack traces of release executables compiled ahead of time (the SDK's lib/<target>/libhaxeon-stack), the same for every
 # program, so no program's build compiles them: with the flags of its C, and for size, as they run when a stack is named.
 add_library(hlc_stack STATIC native/aot/hlc_stack.c)
-target_include_directories(hlc_stack PRIVATE vendor/hashlink/src vendor/hashlink/include/zlib native/aot native/shared)
+target_include_directories(hlc_stack PRIVATE vendor/hashlink/src native/aot native/shared)
 target_compile_options(hlc_stack PRIVATE ${HAXEON_C_MODULE_OPTIONS} $<IF:$<BOOL:${MSVC}>,/O2,-Os>)
 if(WIN32)
   target_compile_definitions(hlc_stack PRIVATE HL_IMPORT=extern)
@@ -319,7 +306,7 @@ endif()
 haxeon_stage(_sdk_files "${HAXEON_SDK_DIR}/include" ${_sdk_headers})
 haxeon_stage(_sdk_files "${HAXEON_SDK_DIR}/src" "${CMAKE_SOURCE_DIR}/native/app/haxeon_app.c"
   "${CMAKE_SOURCE_DIR}/native/aot/hlc_main.c" "${CMAKE_SOURCE_DIR}/native/aot/hlc_stack.c"
-  "${CMAKE_SOURCE_DIR}/native/aot/hlc_cxx_terminate.cpp")
+  "${CMAKE_SOURCE_DIR}/native/aot/hlc_inflate.h" "${CMAKE_SOURCE_DIR}/native/aot/hlc_cxx_terminate.cpp")
 add_custom_target(haxeon-sdk ALL DEPENDS ${_sdk_files} ${_sdk_cmake_files})
 
 if(TARGET nkgpu-shaders)
