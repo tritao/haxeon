@@ -14,6 +14,7 @@ import compiler.ir.analysis.IrExactValues;
 import compiler.ir.analysis.IrFunctionEffects;
 import compiler.ir.analysis.IrFunctionEffects.IrCalleeEffects;
 import compiler.ir.passes.IrLicm;
+import compiler.ir.passes.IrLoopFieldCarry;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.passes.objects.IrStructureDemotion;
@@ -30,7 +31,7 @@ import compiler.ir.reuse.IrStageMemos;
  * 0. exact-receiver structure accesses folded to field accesses (`IrStructureAccess.foldExactAccesses`),
  * 1. `IrEscapeSroa` (intra-procedural escape analysis + SRoA),
  * 2. `IrBoundsCheckElimination` (sound array bounds-check elimination),
- * 3. `IrLicm` (sound loop-invariant code motion),
+ * 3. `IrLicm` (sound loop-invariant code motion), then `IrLoopFieldCarry` (fields a loop reads back),
  * 4. `IrGvn` (sound dominator-tree global value numbering), and
  * 5. `IrProvenTraps` (checks written as branches that cannot fail, or that a loop asks again each time).
  *
@@ -499,6 +500,20 @@ class IrPostInlineCleanup extends IrFunctionPass {
 				}
 			}
 			licm.releaseLargeBuffers();
+		}
+
+		// 4.1. A field a loop both reads and writes stays in an SSA value around it (no block changes, the graph holds).
+		if (IrLoopFieldCarry.mayHaveCandidates(currentBody)) {
+			var s:IrPassScratch = localScratch != null
+				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
+			localScratch = s;
+			var target = currentBody;
+			var changed = IrLoopFieldCarry.run(target, flow, objects, () -> edited ?? acquireEditable(target, s));
+			if (changed != null) {
+				edited = changed;
+				currentBody = changed;
+				mutated = true;
+			}
 		}
 
 		// 4.25. Post-LICM GVN on functions where LICM hoisted instructions: co-located hoisted ops in

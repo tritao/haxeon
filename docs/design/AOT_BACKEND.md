@@ -331,6 +331,13 @@ is CMake's choice (`CC`, `-DCMAKE_C_COMPILER`, a toolchain file for MinGW), as i
 what changed; the SDK's target (`linux-x86_64-gnu`, `macos-arm64`, `windows-x86_64-msvc`, as `platform.Target` spells them)
 follows from the compiler, so a compiler of the other ABI finds no libraries.
 
+Neither compiler is preferred over CMake's choice, `CC=clang` picking the other. Measured on Linux x86-64 (GCC 13, Clang 18,
+2026-12-29) over the six programs of `benchmarks/cross-lang`, the geometric mean of the run times is the same: clang is
+12% ahead on nbody and 6% on lru, GCC 14% on binarytrees (it inlines the recursion) and 4% on fasta and merkletrees. For
+the compiler itself (`haxeon-aot`, 1535 C files) clang takes 16% less CPU to build, makes an executable 5% smaller and runs
+as fast. clang needs the inline allocator marked `always_inline` (`hlc_prelude.h`): without it `nomerge` keeps the
+allocator a call, which costs binarytrees 8%. `-fno-math-errno` made no difference beyond the noise.
+
 The release flags are `-O2 -g1 -fwrapv -fno-strict-aliasing -fno-optimize-sibling-calls -fvisibility=hidden` with
 `-std=gnu11`; `DEVELOPMENT` has `-O0` and `HLC_EXACT_FRAMES` (see Debug information). Haxe's `Int` wraps, and objects are read
 through each other's structs; `-g1` keeps the line tables and inline records the stack traces read and leaves out the

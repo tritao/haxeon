@@ -440,6 +440,7 @@ class TestCatalog {
 		"ReadonlyViewsMain",
 		"IrGvnMain",
 		"IrLicmMain",
+		"IrLoopFieldCarryMain",
 		"IrBoundsCheckEliminationMain",
 		"IrProvenTrapsMain",
 		"IrDevirtualizationMain",

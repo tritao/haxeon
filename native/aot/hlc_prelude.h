@@ -31,6 +31,16 @@
 
 /* The VM's functions, hl_throw and the failed checks among them. */
 HLC_NOMERGE_BEGIN
+/*
+ * The inline allocator is inlined into its callers, as gcc does unasked. Kept apart by `nomerge`, the calls of its slow paths
+ * make it too big for clang to inline on its own, and each allocation then costs a call.
+ */
+#if defined(__clang__)
+#include <hl.h>
+static inline __attribute__((always_inline)) void *hl_inline_alloc_prefix( const hl_jit_alloc_data *d, hl_type *t,
+	size_t block, size_t initialized );
+static inline __attribute__((always_inline)) void *hl_inline_alloc_obj( const hl_jit_alloc_data *d, hl_type *t, size_t block );
+#endif
 #include <gc_inline.h>
 #include <float_to_int.h>
 void hl_jit_null_field_access( int fhash );

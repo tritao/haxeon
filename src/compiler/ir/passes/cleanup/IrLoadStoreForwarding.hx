@@ -30,6 +30,10 @@ class IrLoadStoreForwarding {
 	public static function runBody(body:IrBody, objects:Null<IrObjectTable>, scratch:IrPassScratch):Bool
 		return IrBodyLoadStoreForwarding.run(body, objects, scratch);
 
+	/** Whether `row` may write some object's field other than as its own `FieldSet` names, so no field's value outlives it. */
+	public static function forgetsFields(body:IrBody, row:Int, objects:Null<IrObjectTable>):Bool
+		return IrBodyLoadStoreForwarding.forgetsFields(body, row, objects);
+
 	/** A native-width store may change its input before a later load observes it. */
 	public static function storeNeedsNormalization(body:IrBody, receiver:IrValueId, field:String, value:IrValueId,
 			objects:Null<IrObjectTable>):Bool {
@@ -73,6 +77,7 @@ class IrLoadStoreForwarding {
 }
 
 /** `IrLoadStoreForwarding.runBody`: the facts are value ids, field names symbol ids. */
+@:allow(compiler.ir.passes.cleanup.IrLoadStoreForwarding)
 private class IrBodyLoadStoreForwarding {
 	public static function run(body:IrBody, objects:Null<IrObjectTable>, scratch:IrPassScratch):Bool {
 		var hasFieldGet = body.mayContain(IrOpcode.FieldGet),
