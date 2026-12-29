@@ -17,6 +17,7 @@ import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedBody;
 import compiler.types.analysis.Scope;
+import compiler.types.typing.OwnerBatch.OwnerWork;
 import compiler.types.typing.ProgramTyper.DemandOwner;
 import compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation;
 
@@ -194,12 +195,16 @@ class ProgramOwnerSpecializer {
 		var keptFn = typer.keptFunction, declarations = typer.demandDeclarations;
 		function note(name:String):Void
 			typer.memberNotes.set(SymbolTable.intern(name), true);
+		var unread:Array<TypedFunction> = [];
 		while (typer.memberWalked < typedFunctions.length) {
 			var fn = typedFunctions[typer.memberWalked++];
 			if (!skipsKept || fn.physicalOwner != null
 				|| !(typer.keptSpecializationMethods.exists(fn.name) || (keptFn != null && keptFn(fn.name) == fn)))
-				SpecializationMembers.notesOfFunction(fn, declarations, note);
+				unread.push(fn);
 		}
+		for (name in ReachedNames.of(unread,
+			(fn, noted, _) -> SpecializationMembers.notesOfFunction(fn, declarations, noted)).noted.keys())
+			note(name);
 		for (made in generated)
 			for (name => fn in made) {
 				var nameSym = SymbolTable.intern(name);
@@ -583,12 +588,14 @@ class ProgramOwnerSpecializer {
 	/**
 	 * The owner specialization `request` as the drain types it: its shape (`typeOwnerShape`), made now if this build has not asked
 	 * for it, with its fields' initializers and its methods' bodies. Each method is typed in its own `TypingOutput`, so when only
-	 * some methods are invalidated, unchanged methods are reused from `previous` along with their outputs.
+	 * some methods are invalidated, unchanged methods are reused from `previous` along with their outputs. On a thread of an
+	 * `OwnerBatch`, `worker` has the shape, and takes each output for the main thread to merge.
 	 */
 	static function completeOwner(typer:ProgramTyper, declaration:AstClass,
 			request:GenericOwnerRepresentation,
 			previous:Null<RetainedFromPrevious.OwnerSpecialization>,
-			previousAliases:Null<Map<String, Array<String>>>):RetainedFromPrevious.OwnerSpecialization {
+			previousAliases:Null<Map<String, Array<String>>>,
+			?worker:OwnerWork):RetainedFromPrevious.OwnerSpecialization {
 		var session = typer.session,
 			bodyTyper = typer.bodyTyper,
 			canReuseShape = previousAliases != null && canReuseOwnerShape(typer, declaration, request, previous);
@@ -604,8 +611,9 @@ class ProgramOwnerSpecializer {
 			var shapeKeyPaths = session.keyPathDefinitionCount(),
 				shapeUnit = session.beginUnit();
 			try {
-				typer.requiredTypes().requestOwnerShape(request);
-				var madeShape = typer.requiredTypes().ownerShape(request.name);
+				if (worker == null)
+					typer.requiredTypes().requestOwnerShape(request);
+				var madeShape = worker == null ? typer.requiredTypes().ownerShape(request.name) : worker.shape;
 				if (madeShape == null)
 					throw new InternalError('No shape was made for owner specialization "${request.name}"');
 				shape = madeShape;
@@ -615,7 +623,10 @@ class ProgramOwnerSpecializer {
 				throw error;
 			}
 			session.endUnit(shapeUnit);
-			session.mergeUnits([shapeUnit]);
+			if (worker != null)
+				worker.take(session, shapeUnit, null);
+			else
+				session.mergeUnits([shapeUnit]);
 			shapeOutput = session.keyPathDefinitionCount() == shapeKeyPaths ? shapeUnit : null;
 		}
 		var instanceInitializers:Array<TypedField> = [];
@@ -706,10 +717,15 @@ class ProgramOwnerSpecializer {
 			var cacheableMethod = session.keyPathDefinitionCount() == methodKeyPaths;
 			if (!cacheableMethod)
 				allMethodsCacheable = false;
-			if (methodUnit.isEmpty())
+			if (methodUnit.isEmpty()) {
 				typer.scratchOwnerMethodUnit = methodUnit;
-			else {
-				session.mergeUnits([methodUnit]);
+				if (worker != null)
+					worker.take(session, null, typedMethod.name);
+			} else {
+				if (worker != null)
+					worker.take(session, methodUnit, typedMethod.name);
+				else
+					session.mergeUnits([methodUnit]);
 				if (cacheableMethod)
 					methodOutputs.push({name: typedMethod.name, output: methodUnit});
 			}

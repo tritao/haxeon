@@ -323,6 +323,12 @@ class IrDemandWalk {
 	final reflectionDepSymbols:Array<String>;
 	final erasedProcessed:Map<String, Bool> = [];
 
+	/** `derivedFrom`'s answers for every owner, made when first asked. */
+	var derivedByOrigin:Null<Map<String, Array<IrObject>>> = null;
+
+	/** The declarations `facts.genericOwnerOrigins` names, made when first asked (`hasGenericOwnerSpecializations`). */
+	var specializedOrigins:Null<Map<String, Bool>> = null;
+
 	final pendingIr:Array<IrFunction> = [];
 	final pendingTyped:Array<TypedFunction> = [];
 	final missingBodies:Array<String> = [];
@@ -830,9 +836,7 @@ class IrDemandWalk {
 		if (erasedProcessed.exists(key))
 			return;
 		erasedProcessed.set(key, true);
-		for (object in index.objects()) {
-			if (object.isValue || !IrGenericOwnerErasure.derivesFrom(facts, object, owner, objectTable))
-				continue;
+		for (object in derivedFrom(owner)) {
 			if (op == "call") {
 				if (index.findMethodSymbol(object.name, member) != null) {
 					createClass(object.name);
@@ -845,6 +849,35 @@ class IrDemandWalk {
 			} else if (IrGenericOwnerErasure.findField(object, member, objectTable) != null)
 				createClass(object.name);
 		}
+	}
+
+	/**
+	 * The program's reference classes that are, or extend, `owner` or a specialization of it (`IrGenericOwnerErasure.derivesFrom`),
+	 * in program order. One pass over the classes answers for every owner: each erased member asks.
+	 */
+	function derivedFrom(owner:String):Array<IrObject> {
+		var known = derivedByOrigin;
+		if (known == null) {
+			known = [];
+			for (object in index.objects()) {
+				if (object.isValue)
+					continue;
+				var current:Null<IrObject> = object;
+				while (current != null) {
+					var origin = facts.genericOwnerOrigin(current.name), derived = known.get(origin);
+					if (derived == null) {
+						derived = [];
+						known.set(origin, derived);
+					}
+					// A class can meet one origin twice, as a specialization that extends another of the same declaration.
+					if (derived.length == 0 || derived[derived.length - 1] != object)
+						derived.push(object);
+					current = current.base == null ? null : objectTable.get(current.base);
+				}
+			}
+			derivedByOrigin = known;
+		}
+		return known.get(owner) ?? [];
 	}
 
 	function methodReferenceSite(symbol:IrSymbol):Void {
@@ -870,10 +903,12 @@ class IrDemandWalk {
 	}
 
 	function hasGenericOwnerSpecializations(owner:String):Bool {
-		for (origin in facts.genericOwnerOrigins)
-			if (origin == owner)
-				return true;
-		return false;
+		var known = specializedOrigins;
+		if (known == null) {
+			known = [for (origin in facts.genericOwnerOrigins) origin => true];
+			specializedOrigins = known;
+		}
+		return known.exists(owner);
 	}
 
 	inline function dispatcherSite(symbol:IrSymbol):Void

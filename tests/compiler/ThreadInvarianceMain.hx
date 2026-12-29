@@ -15,10 +15,14 @@ class ThreadInvarianceMain {
 	/** How deep the calls between units go: the inliner takes one wave for each level (`IrInliner.wavesByDepth`). */
 	static inline final CALL_DEPTH = 12;
 
+	/** Enough for each round of specializations to be typed on threads (`OwnerBatch.LEAST`). */
+	static inline final FAILING_UNITS = 30;
+
 	static function main():Void {
 		var before = Sys.getEnv("HAXEON_IR_THREADS");
 		try {
 			check();
+			checkFailure();
 		} catch (error:haxe.Exception) {
 			Sys.putEnv("HAXEON_IR_THREADS", before ?? "");
 			throw error;
@@ -50,6 +54,29 @@ class ThreadInvarianceMain {
 		}
 	}
 
+	/** A specialization that fails to type gives the error one thread meets first, whichever a thread typed first. */
+	static function checkFailure():Void {
+		var files = failingSources();
+		threads(1);
+		var expected = failure(files);
+		if (expected.indexOf("Grow0") < 0)
+			throw 'the program fails for another reason: $expected';
+		for (count in [4, 8]) {
+			threads(count);
+			var actual = failure(files);
+			if (actual != expected)
+				throw 'on $count threads the program fails with "$actual", on one with "$expected"';
+		}
+	}
+
+	static function failure(files:Map<String, String>):String {
+		try
+			bytes(newCompiler(files, false), false)
+		catch (error:compiler.core.Diagnostic.CompileError)
+			return error.formatAll();
+		throw "a program that does not type compiled";
+	}
+
 	static function threads(count:Int):Void
 		Sys.putEnv("HAXEON_IR_THREADS", Std.string(count));
 
@@ -70,13 +97,58 @@ class ThreadInvarianceMain {
 		return compiler;
 	}
 
+	/** Classes that each instantiate themselves without end, which only typing one specialization after another finds. */
+	static function failingSources():Map<String, String> {
+		var files:Map<String, String> = [], calls = new StringBuf();
+		for (unit in 0...FAILING_UNITS) {
+			files.set('Grow$unit.hx',
+				'class Grow$unit<T> {
+	final items:Array<T> = [];
+	public function new() {}
+	public function grow(more:Bool):Int { if (more) new Grow$unit<Triple<T, T, T>>().grow(false); return items.length; }
+}');
+			files.set('Cell$unit.hx', 'struct Cell$unit { public var a:Int; }');
+			calls.add('\t\ttotal += new Grow$unit<Cell$unit>().grow(true);\n');
+		}
+		files.set("Triple.hx", "struct Triple<A, B, C> { public var a:A; public var b:B; public var c:C; }");
+		files.set("Main.hx",
+			'class Main { static function main():Int {\n\t\tvar total = 0;\n${calls.toString()}\t\treturn total;\n} }');
+		return files;
+	}
+
 	/**
 	 * Units whose functions store and read fields, may pass null, and call through an interface: what the phases read on threads
 	 * (`IrNonNullFields`, `IrEdges`). Each also starts a chain of calls through `CALL_DEPTH` units, so that every wave of the inliner is
-	 * wide enough for threads. `step` is in a recursive function's body, a field store and the end of the chains.
+	 * wide enough for threads. `step` is in a recursive function's body, a field store and the end of the chains. Each has a
+	 * struct, whose `Holder` is a specialization of its own that makes closures, structures and another owner (`OwnerBatch`).
 	 */
 	static function sources(step:Int):Map<String, String> {
-		var files = ["Shape.hx" => "interface Shape { function area(n:Int):Int; }"], calls = new StringBuf();
+		var files = [
+			"Shape.hx" => "interface Shape { function area(n:Int):Int; }",
+			"Holder.hx"
+				=> "class Holder<T> {
+	final items:Array<T> = [];
+	final byName:Map<String, T> = [];
+	public function new() {}
+	public function put(name:String, item:T):Pair<T> {
+		items.push(item);
+		byName.set(name, item);
+		return new Pair(item, items[0]);
+	}
+	public function count(offset:Int):Int {
+		var named = items.map(item -> {item: item, at: offset});
+		return named.length + [for (name in byName.keys()) name.length + offset].length;
+	}
+}",
+			"Pair.hx"
+				=> "class Pair<T> {
+	public final left:T;
+	public final right:T;
+	public function new(left:T, right:T) { this.left = left; this.right = right; }
+	public function swap():Pair<T> return new Pair(right, left);
+}"
+		],
+			calls = new StringBuf();
 		for (unit in 0...UNITS) {
 			var next = (unit + 1) % UNITS,
 				chain = [for (level in 0...CALL_DEPTH) '	public static function level$level(n:Int):Int return '
@@ -93,6 +165,8 @@ class ThreadInvarianceMain {
 	public static function other(n:Int):Int return n > 0 ? other(n - 1) : Unit$next.read(new Unit$next(n), $step);
 $chain
 }');
+			files.set('Cell$unit.hx', 'struct Cell$unit { public var a:Int; public var b$unit:Int; }');
+			calls.add('\t\tvar held$unit = new Holder<Cell$unit>(); total += held$unit.put("c", new Cell$unit($unit, 1)).swap().left.a + held$unit.count($step);\n');
 			calls.add('\t\tshapes.push(new Unit$unit($unit)); total += Unit$unit.other(2) + Unit$unit.level0(total);\n');
 		}
 		files.set("Main.hx",

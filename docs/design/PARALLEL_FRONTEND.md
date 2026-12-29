@@ -197,7 +197,7 @@ seen, which depends on the threads: **an id must never decide the order of anyth
 | `SymbolTable` (`core/Symbol.hx`) | 16 shards; one lock for new ids; reading a name takes none | yes, about 9% of waits together with `IrSymbol` |
 | `IrSymbol` slots and `functionKey` numbers | two locks, for the first use only | as above |
 | `IrTypeIds` | **one lock for every lookup** of a type that is not a simple one | yes |
-| `IrPosition` | sharded; one lock for new chunks | no |
+| `IrPosition` | 128 shards (16 before wave 99); one lock for new chunks | yes: about a quarter of IR generation at 8 threads with 16 shards ("Wave 99") |
 | `SourceAnchor` | one lock | no |
 | `DeclarationIndex`, `CompilerTypes` canonical types | one lock each | no |
 | `ModuleState.lastRevision`, `IrFunction` versions | one lock each | no |
@@ -213,7 +213,7 @@ lowering worker, and now `IrFunctionStoresReader`.
 | state | why it matters |
 |---|---|
 | `IrWalkTables.lastOf`, `lastDigested`, `sameShapes` and its section caches | caches replaced without a lock |
-| `ProgramTyper`'s maps of generated functions, `TypingSession`'s requests, specializations and declaration tables | generators (equality, hashes, codecs, reflection, generic owners) repeat over the whole program until none asks for more: this is why "Generated functions" is serial. Class-body workers fill a session of their own, merged in class order |
+| `ProgramTyper`'s maps of generated functions, `TypingSession`'s requests, specializations and declaration tables | generators (equality, hashes, codecs, reflection, generic owners) repeat over the whole program until none asks for more. Class-body workers fill a session of their own, merged in class order; since wave 99 so do the workers that type generic owners, merged in request order |
 | `ModuleState` records, unit tables and `FrontendBuild` | written by the publish loop, after the workers |
 | the query database, `IrStageMemos`, `IrFunctionValues`, `IrWalkMemo` | hits are looked up and results stored on the main thread; the workers only compute misses |
 | `IrFieldKeys`, `IrProgramIndex`, the reachability walks' sets | built in program order |
@@ -398,7 +398,54 @@ of small heaps. They were off by default when this was measured, because code co
 `auto` has since become the JIT's default on Linux and macOS, with the compiler's own processes left out (`hl --gc-full-only`):
 [measurements](../reports/2026-12-gc-idle-release.md#the-jit-too).
 
-**Next**, by what is still serial at 8 threads: generated functions (355 ms), inline enum lowering's eligibility (113 ms) and typed dispatch
+**Next** (generated functions, first on this list, are in "Wave 99"), by what is still serial at 8 threads: inline enum lowering's eligibility (113 ms) and typed dispatch
 (113 ms), and the two walks of the null folds (about 135 ms).
 
 Not measured: a compile server's cold build, whose waves changed too, an idle machine, macOS and Windows.
+
+## Wave 99: generated functions and IR generation
+
+The goals were 355 ms to about 90 ms for generated functions and 566 ms to 250-300 ms for IR generation, at 8 threads. **Neither was
+reached**: generated functions take about 30% less and IR generation about 19% less.
+
+Measured ahead of time on the compiler's own sources (one frozen copy, release, to HashLink bytecode), alternating the compiler before
+and after. The machine was busier than in wave 96 (load average 9 to 17), so compare columns here, not with the tables above. All 30
+compiles wrote the same bytes (SHA-256 `b1937b9b79bcd99c...`), before and after, on 1, 4 and 8 threads. Median (minimum), ms:
+
+| phase | threads | before | after | median | pairs faster after |
+|---|---:|---:|---:|---:|---:|
+| Generated functions | 1 | 347 (342) | 332 (313) | -4% | 2 of 3 |
+| Generated functions | 4 | 381 (350) | 266 (219) | -30% | 5 of 5 |
+| Generated functions | 8 | 465 (389) | 326 (231) | -30% | 7 of 7 |
+| IR generation | 1 | 1,434 (1,408) | 1,435 (1,300) | 0% | 2 of 3 |
+| IR generation | 4 | 1,045 (800) | 821 (796) | -21% | 4 of 5 |
+| IR generation | 8 | 935 (725) | 762 (672) | -19% | 5 of 7 |
+| Wall | 1 | 12,180 (11,220) | 12,480 (11,180) | +2% | 2 of 3 |
+| Wall | 4 | 7,040 (6,250) | 6,750 (6,530) | -4% | 4 of 5 |
+| Wall | 8 | 6,830 (5,280) | 6,320 (5,130) | -7% | 5 of 7 |
+
+By the minimums, the runs least disturbed, IR generation gains 7% at 8 threads and nothing at 4, and wall time 3% at 8 and nothing at 4.
+Only the gain in generated functions is well clear of the noise. Peak RSS is about 24 MiB higher at 4 threads and 15 MiB at 8 (medians).
+
+**What was serial in generated functions.** Not the generators of equality, hashes, codecs and reflection, which hardly show in a
+profile. It was typing the 366 specializations of generic owners (40%), reading the types each function uses (24%), reading which
+members the program reaches (16%) and which bodies are missing (12%).
+
+- **Generic owners** pending together, when 24 or more, are typed on the threads (`OwnerBatch`). Each unit's additions to the session are
+  drained apart and merged where one thread would have typed it, so requests keep their order. A failure is thrown at its merge, after
+  what precedes it. A build that keeps specializations of an earlier one, or keeps checked bodies, types them serially as before.
+- **Type uses** are read on the threads (`TypedProgramAssembler.registerFunctions`, `OwnerWork.uses`) and registered in order.
+- **Reached names** are collected per thread and joined (`ReachedNames`). Missing bodies are asked for in name order.
+
+**What slowed IR generation.** Lowering runs in about 44 waves, as each finds the functions of the next.
+
+- `IrPosition.intern` was contended: 128 shards rather than 16.
+- A wave ended waiting for its largest function: the largest now go first, two at a time.
+- `followErasedGeneric` scanned every object for each owner: one index of specializations by origin replaces it.
+- Every expression lowered set up a `try` that only threw its error again: removed.
+
+**What is left.** In generated functions: setting up the workers' sessions, merging and registering in order, and later rounds with too few
+owners to share out. In IR generation: waits for the collector's lock (see wave 96), the reachability walk between waves, publishing
+objects and the compacting collection at the end, which holds the peak down. The last two were not changed.
+
+Not measured: an idle machine, a compile server's cold build, macOS and Windows.

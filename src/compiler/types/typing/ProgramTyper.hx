@@ -165,7 +165,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * What the program reaches of owner specializations' members (`SpecializationMembers`): the notes of the code this build typed,
 	 * and those of the units the last build's program kept (`KeptDeclarations.memberDemands`).
 	 */
-	final memberNotes:SymbolMap<Bool> = new SymbolMap();
+	var memberNotes:SymbolMap<Bool> = new SymbolMap();
 
 	/** The owner specializations of this build whose members are on demand, by name. */
 	final demandOwners:SymbolMap<DemandOwner> = new SymbolMap();
@@ -881,7 +881,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			generatedIndex = 0,
 			pathClassIndex = 0,
 			enumIndex = 0;
-		var keyPaths = new KeyPathRuntime(session, typedClasses);
+		var keyPaths = new KeyPathRuntime(session, typedClasses),
+			ownerBatch:Null<OwnerBatch> = null;
 		function drainRuntimeTypes():Void
 			while (true) {
 				while (enumIndex < session.enumRepresentations.count()) {
@@ -907,9 +908,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					assembler.registerClass(cache);
 				}
 				while (generatedIndex < session.programOutput.closureConversion.generatedFunctionCount()) {
-					var fn = session.programOutput.closureConversion.generatedFunction(generatedIndex++);
-					typedFunctions.push(fn);
-					assembler.registerFunction(fn);
+					var made = [for (index in generatedIndex...session.programOutput.closureConversion
+						.generatedFunctionCount())
+						session.programOutput.closureConversion.generatedFunction(index)];
+					generatedIndex += made.length;
+					for (fn in made)
+						typedFunctions.push(fn);
+					assembler.registerFunctions(made);
 				}
 				if (enumIndex < session.enumRepresentations.count())
 					continue;
@@ -934,6 +939,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				}
 				var keptOutput = kept == null ? null : kept.output,
 					keepsSpecialization = false,
+					methodUses:Null<Array<Null<ProgramTypeUses>>> = null,
 					specialization:RetainedFromPrevious.OwnerSpecialization;
 				var aliases = previousAliases;
 				if (kept != null && keptOutput != null && aliases != null) {
@@ -945,11 +951,23 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				} else {
 					// A kept owner restored without its substitutions is typed again when it no longer keeps (`withSubstitutions`).
 					request = session.representation.withSubstitutions(request);
-					var previousSpec = previousSpecialization == null ? null : previousSpecialization(request.name);
-					specialization = session.typeOwnerSpecializationParts(request.name, ownerDecl,
-						() -> ProgramOwnerSpecializer.completeOwner(this, ownerDecl, request, previousSpec, aliases),
-						onDemand ? member -> SpecializationMembers.waits(ownerDecl,
-						member.substr(request.name.length + 1)) : null);
+					var batch = ownerBatch;
+					if (retained == null && (batch == null || !batch.holds(ownerIndex - 1))) {
+						batch = OwnerBatch.typed(this, ownerIndex - 1);
+						ownerBatch = batch;
+					}
+					var made = batch == null ? null : batch.merge(ownerIndex - 1);
+					if (made != null) {
+						specialization = made;
+						methodUses = batch == null ? null : batch.mergedUses;
+					} else {
+						var previousSpec = previousSpecialization == null ? null : previousSpecialization(request.name);
+						specialization = session.typeOwnerSpecializationParts(request.name, ownerDecl,
+							() -> ProgramOwnerSpecializer.completeOwner(this, ownerDecl, request, previousSpec,
+							aliases),
+							onDemand ? member -> SpecializationMembers.waits(ownerDecl,
+							member.substr(request.name.length + 1)) : null);
+					}
 				}
 				var specialized = specialization.typed;
 				typedClasses.push(specialized);
@@ -970,7 +988,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					demandOwners.set(SymbolTable.intern(request.name), demandOwner);
 				}
 				// A kept specialization is registered as the build that typed it registered it, and is kept as it is.
-				var registration = assembler.registerSpecialization(specialized, specialization.registration);
+				var registration = assembler.registerSpecialization(specialized, specialization.registration,
+					methodUses);
 				if (specialization.output != null) {
 					ownerSpecializations.push(keepsSpecialization ? specialization : {
 						typed: specialized,
@@ -1488,6 +1507,14 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		return workerTyper;
 	}
 
+	/** A worker for `OwnerBatch`: it reads this typer's member notes, which no one writes meanwhile. */
+	function createOwnerWorker():ProgramTyper {
+		var worker = createClassBodyWorker();
+		worker.memberNotes = memberNotes;
+		worker.demandDeclarations = demandDeclarations;
+		return worker;
+	}
+
 	function erasureType(declaration:compiler.syntax.Ast.AstInterface, type:compiler.syntax.Ast.AstType,
 			span:SourceSpan):CompilerType {
 		return session.representation.physicalType(type, span,
@@ -1991,13 +2018,19 @@ class ReachedBodies {
 				};
 			}
 		}
+		var changed:Array<TypedFunction> = [];
 		while (walked < functions.length) {
 			var fn = functions[walked++];
 			if (!unchanged(fn))
-				reachesOfFunction(fn, note, create);
+				changed.push(fn);
 			else
 				followKept(fn.name);
 		}
+		var reachedNames = ReachedNames.of(changed, reachesOfFunction);
+		for (name in reachedNames.noted.keys())
+			note(name);
+		for (name in reachedNames.created.keys())
+			create(name);
 		for (made in generated)
 			for (name => fn in made) {
 				var nameSym = SymbolTable.intern(name);
@@ -2015,6 +2048,9 @@ class ReachedBodies {
 				for (method in adapter.methods)
 					reachesOfFunction(method, note, create);
 			}
-		return result;
+		// Threads give the names in any order; what is typed for them must not depend on it.
+		var names = [for (name in result.keys()) name];
+		names.sort(Reflect.compare);
+		return [for (name in names) name => true];
 	}
 }

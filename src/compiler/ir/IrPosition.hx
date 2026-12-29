@@ -193,7 +193,12 @@ private class IrPositionTable {
 
 	static inline final CHUNK_BITS = 9;
 	static inline final CHUNK_SIZE = 1 << CHUNK_BITS;
-	static inline final SHARD_BITS = 4;
+
+	/**
+	 * Lowering interns a position for most rows it makes: with 16 shards, 8 threads waited for one another's a fifth of the time
+	 * (docs/design/PARALLEL_FRONTEND.md, "Wave 99").
+	 */
+	static inline final SHARD_BITS = 7;
 	static inline final SHARD_COUNT = 1 << SHARD_BITS;
 	static inline final INITIAL_SHARD_SLOTS = 64;
 

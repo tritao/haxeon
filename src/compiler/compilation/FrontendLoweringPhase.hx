@@ -176,7 +176,7 @@ class FrontendLoweringPhase {
 							edges:Array<Null<compiler.ir.analysis.IrEdges>> = [];
 						slots.resize(waveCount);
 						edges.resize(waveCount);
-						var waveWorkers:Array<IrGenerator> = [];
+						var waveWorkers:Array<IrGenerator> = [], order = largestFirst(wave);
 						compiler.core.Parallel.forEachWith(waveCount, threads, () -> {
 							workersLock.acquire();
 							var worker = freeWorkers.pop();
@@ -185,15 +185,17 @@ class FrontendLoweringPhase {
 							waveWorkers.push(worker);
 							workersLock.release();
 							return worker;
-						}, (index, worker) -> {
+						}, (position, worker) -> {
 							checkCancelled(token);
-							var fn = wave[index];
+							var index = order[position], fn = wave[index];
 							var ir = worker.generateFunction(fn);
 							slots[index] = ir;
+							// The function keeps its symbol, which the walk looks it up by: interned here, not on the main thread.
+							ir.symbol;
 							// The walk follows every function of the wave next.
 							edges[index] = worker.edgesOf(ir);
 							compiler.types.TypedAst.TypedAstTools.releaseBody(fn);
-						}, 16);
+						}, 2);
 						for (worker in waveWorkers)
 							freeWorkers.push(worker);
 						for (i in 0...waveCount) {
@@ -324,6 +326,20 @@ class FrontendLoweringPhase {
 		build.allocationAfterModulePrune = doneSample;
 		build.allocationAfterPrune = doneSample;
 		build.irGenerationDoneAt = now();
+	}
+
+	/**
+	 * The indices of `functions`, those of the largest bodies first: a wave ends when its last function is lowered, so a large one
+	 * taken last leaves every other thread waiting for it.
+	 */
+	static function largestFirst(functions:Array<compiler.types.TypedAst.TypedFunction>):Array<Int> {
+		var sizes = [for (fn in functions) {
+			var body = fn.body;
+			body == null ? 0 : body.exprCount;
+		}],
+			order = [for (index in 0...functions.length) index];
+		order.sort((left, right) -> sizes[left] != sizes[right] ? sizes[right] - sizes[left] : left - right);
+		return order;
 	}
 
 	/**

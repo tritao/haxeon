@@ -139,8 +139,24 @@ class TypedProgramAssembler {
 			uses.register(session, null, checkUses);
 	}
 
-	/** Registers the uses of `fn`'s signature; returns them, or null when it has none to keep. */
-	public function registerFunction(fn:TypedFunction):Null<ProgramTypeUses> {
+	/** The uses of `fn`'s signature, and the maps its body holds, or null for none. */
+	public static function functionUses(session:TypingSession, fn:TypedFunction):Null<ProgramTypeUses> {
+		var made:Null<ProgramTypeUses> = null, body = fn.body;
+		for (argument in fn.arguments)
+			made = ProgramTypeUses.add(session, made, argument.type);
+		made = ProgramTypeUses.add(session, made, fn.result);
+		if (body != null)
+			for (type in body.types)
+				made = ProgramTypeUses.addBodyMaps(session, made, type);
+		return made;
+	}
+
+	/**
+	 * Registers the uses of `fn`'s signature; returns them, or null when it has none to keep. With `isRead`, `read` is what
+	 * `functionUses` gave for it.
+	 */
+	public function registerFunction(fn:TypedFunction, isRead:Bool = false,
+			?read:ProgramTypeUses):Null<ProgramTypeUses> {
 		// Only a generated class's method is registered again as the same function (a generic owner's specialization a build
 		// keeps); the uses of any other would be kept for nothing.
 		var keeps = fn.physicalOwner != null,
@@ -149,13 +165,7 @@ class TypedProgramAssembler {
 			body = fn.body;
 		// A body a build let go of (`releasedReaches`) is not read again: what it gave is what was kept of it.
 		if (uses == null || (checkUses && (body != null || fn.releasedReaches == null))) {
-			var made:Null<ProgramTypeUses> = null;
-			for (argument in fn.arguments)
-				made = ProgramTypeUses.add(session, made, argument.type);
-			made = ProgramTypeUses.add(session, made, fn.result);
-			if (body != null)
-				for (type in body.types)
-					made = ProgramTypeUses.addBodyMaps(session, made, type);
+			var made = isRead ? read : functionUses(session, fn);
 			uses = keptOrMade(fn.name, fn, kept, made, keeps);
 			var structures = made == null ? null : made.structures;
 			if (kept == null && structures != null)
@@ -164,7 +174,7 @@ class TypedProgramAssembler {
 						structure.fields);
 		}
 		if (uses != null)
-			uses.register(session, fn.name, checkUses);
+			uses.register(session, fn.name, checkUses, keeps);
 		return uses;
 	}
 
@@ -173,9 +183,11 @@ class TypedProgramAssembler {
 	 * specialization gave an earlier build (`OwnerSpecialization.registration`): for the same `TypedClass` its uses are kept and
 	 * registered again as they are, rather than each method's and the class's found again by name. Returns what this
 	 * registration gave, to keep with the specialization; null when some of it is not settled, which a later build makes again.
+	 * `read` is what `functionUses` gave for each method, when a thread read them.
 	 */
 	public function registerSpecialization(specialized:TypedClass,
-			kept:Null<SpecializationRegistration>):Null<SpecializationRegistration> {
+			kept:Null<SpecializationRegistration>,
+			?read:Array<Null<ProgramTypeUses>>):Null<SpecializationRegistration> {
 		var methods = specialized.methods, origin = methods.length > 0 ? methods[0].name : null;
 		if (kept != null && kept.typed == specialized && !checkUses) {
 			for (index in 0...methods.length) {
@@ -189,8 +201,9 @@ class TypedProgramAssembler {
 			return kept;
 		}
 		var methodUses:Array<ProgramTypeUses> = [], settled = true;
-		for (method in methods) {
-			var uses = registerFunction(method);
+		for (index in 0...methods.length) {
+			var method = methods[index],
+				uses = read == null ? registerFunction(method) : registerFunction(method, true, read[index]);
 			// A registration keeps each method's uses again (`keepAgain`), which `registerFunction` does only with a physical owner.
 			settled = settled && method.physicalOwner != null && uses != null && uses.settled;
 			if (uses != null)
@@ -322,11 +335,30 @@ class TypedProgramAssembler {
 		}
 	}
 
+	/** `registerFunction` for each of `functions`, in order; many functions' types are read on the threads first. */
+	public function registerFunctions(functions:Array<TypedFunction>):Void {
+		var count = functions.length, threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
+		if (threads <= 1 || count < compiler.ir.pipeline.IrFunctionStages.PARALLEL_MIN_FUNCTIONS) {
+			for (fn in functions)
+				registerFunction(fn);
+			return;
+		}
+		var read:Array<Null<ProgramTypeUses>> = [];
+		read.resize(count);
+		compiler.core.Parallel.forEachWith(count, threads, () -> 0, (index, _) -> {
+			var fn = functions[index];
+			// A specialization's method can have uses an earlier build kept, which are not made again.
+			if (fn.physicalOwner == null)
+				read[index] = functionUses(session, fn);
+		});
+		for (index in 0...count)
+			registerFunction(functions[index], functions[index].physicalOwner == null, read[index]);
+	}
+
 	public function registerProgramTypes(functions:Array<TypedFunction>, classes:Array<TypedClass>,
 			interfaces:Array<TypedInterface>, enums:Array<TypedEnum>,
 			natives:Array<TypedNative>):Void {
-		for (fn in functions)
-			registerFunction(fn);
+		registerFunctions(functions);
 		var fallbackOrigin = functions.length > 0 ? functions[0].name : null;
 		for (i in 0...classes.length)
 			registerClass(classes[i], fallbackOrigin, i);

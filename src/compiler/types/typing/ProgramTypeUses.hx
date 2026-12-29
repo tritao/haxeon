@@ -209,8 +209,9 @@ class ProgramTypeUses {
 	 * Registers all of the uses with `session`; `origin` is what a map's owner is recorded as a runtime dependency of. Settled uses
 	 * ask again for the owners they resolved to while what owners are decided from is as it was then
 	 * (`TypingSession.ownerDecisionsVersion`); with `check` (`--check-reuse`) they decide them again, which must give the same.
+	 * Uses no one registers again (`again` false) keep no owners.
 	 */
-	public function register(session:TypingSession, origin:Null<String>, check:Bool):Void {
+	public function register(session:TypingSession, origin:Null<String>, check:Bool, again:Bool = true):Void {
 		if (isEmpty())
 			return;
 		registerStructures(session);
@@ -218,7 +219,7 @@ class ProgramTypeUses {
 		var owners = this.owners;
 		if (owners == null)
 			return;
-		var version = settled ? session.ownerDecisionsVersion() : -1, kept = resolved;
+		var version = settled && again ? session.ownerDecisionsVersion() : -1, kept = resolved;
 		if (kept != null && (version < 0 || kept.version != version))
 			kept = null;
 		if (kept != null && !check) {

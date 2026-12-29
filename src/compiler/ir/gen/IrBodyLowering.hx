@@ -515,14 +515,11 @@ class IrBodyLowering {
 				return res;
 			default:
 		}
-		try {
-			var result = lowerExprAt(gen, body, id, base, exprKind, builder, localTypes);
-			builder.restoreSource(previous);
-			return result;
-		} catch (error:haxe.Exception) {
-			builder.restoreSource(previous);
-			throw error;
-		}
+		// An error ends the function's lowering and its builder with it, so there is no source to restore then: a `try` here
+		// would set up a trap for every expression.
+		var result = lowerExprAt(gen, body, id, base, exprKind, builder, localTypes);
+		builder.restoreSource(previous);
+		return result;
 	}
 
 	static inline function isArithmeticKind(k:TypedExprKind):Bool {
