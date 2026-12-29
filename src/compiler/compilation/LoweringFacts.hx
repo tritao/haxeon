@@ -122,6 +122,35 @@ class LoweringFacts {
 			kind.snapshotKeys(key -> taken().exists(QueryRead.of(kind.index, kind.slotOf(key))))];
 	}
 
+	/**
+	 * The types whose owner only IR that is made again read: the memos of `generation` whose keys `remade` takes. A build does
+	 * not restore the alias of such a type from the last one (`TypeRepresentation.restoreGenericOwnerAliases`): its readers ask
+	 * for it again when they are typed, and one the edit no longer names would stay in the program for the life of the
+	 * session. A type kept IR read, or that no IR read, is not among them.
+	 */
+	public function releasedOwners(generation:ComputedQueryKind<IrFunction>, remade:(Int) -> Bool):Map<String, Bool> {
+		var released:Map<Int, Bool> = [], kept:Map<Int, Bool> = [];
+		for (slot in 0...generation.capacity()) {
+			var key = generation.keyOf(slot);
+			if (key < 0)
+				continue;
+			var made = generation.readsMade(slot), into = made > 0 && remade(key) ? released : kept;
+			for (position in 0...made) {
+				var read = generation.readMade(slot, position);
+				if (QueryRead.kind(read) == owners.index)
+					into.set(QueryRead.key(read), true);
+			}
+		}
+		var result:Map<String, Bool> = [];
+		for (read in released.keys())
+			if (!kept.exists(read)) {
+				var key = owners.keyOf(read);
+				if (key >= 0)
+					result.set(IrSymbol.at(key).name, true);
+			}
+		return result;
+	}
+
 	/** Drops the facts of type `name`, whose module left the session: `publish` puts every fact it finds again, needed or not. */
 	public function forget(name:String):Void {
 		var key = IrSymbol.of(name).id;

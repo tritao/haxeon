@@ -339,8 +339,9 @@ class FrontendTypingPhase {
 					nativeOrder: nativeOrder,
 					lazySlots: lazySlots,
 					facts: semanticAssembly.facts,
-					retained: retainedFromPrevious(context, names, retentionSelected, semanticAssembly.invalidated,
-						semanticAssembly.owners, build.lowerToIr, semanticAssembly.unitsReach),
+					retained: releasingAliases(context, retainedFromPrevious(context, names, retentionSelected,
+						semanticAssembly.invalidated, semanticAssembly.owners, build.lowerToIr,
+						semanticAssembly.unitsReach), retentionSelected, semanticAssembly.invalidated),
 					kept: keptDeclarations(context, names, semanticAssembly, typeUses,
 						summary -> nextRegistrationSummary = summary),
 					reverseTypingOrder: context.options.reverseTypingOrder,
@@ -357,6 +358,15 @@ class FrontendTypingPhase {
 					previousSpecialization: previousSpecialization(context.session),
 					invalidated: semanticAssembly.invalidated
 				};
+			// The specializations of an edited generic function wait to be made again (`SemanticAssembly`), and typing takes them: a
+			// build that types twice gives them to both typings, or the second, which keeps no typed body of them, loses those no
+			// unit it types asks for, while kept callers still call them.
+			var specializationRegistry = context.state.genericSpecializations,
+				rebuilds = specializationRegistry.takeRebuilds();
+			function scheduleRebuilds():Void
+				for (request in rebuilds)
+					specializationRegistry.scheduleRebuild(request);
+			scheduleRebuilds();
 			var typedResult:compiler.types.Typer.MeasuredTypedProgram = settledLazy && keptTyped != null ? {
 				program: settledTypedProgram(build, keptTyped),
 				metrics: {
@@ -514,6 +524,7 @@ class FrontendTypingPhase {
 				semantic.declarations.bindSourcePackages(new compiler.SourcePackages(context.options.sourcePackages));
 				semantic.declarations.tolerateUnresolvedReadOnly = false;
 				semantic.declarations.bindTolerated(semantic.tolerated, semantic.toleratedIn);
+				scheduleRebuilds();
 				typedResult = try Typer.type(semantic,
 					typingRequest(keptTyped, unkeptSources, lazySlots)) catch (error:Exception) {
 						semantic.declarations.bindTolerated(null, null);
@@ -2285,6 +2296,35 @@ class FrontendTypingPhase {
 			helpers: helpers,
 			specializations: specializations
 		};
+	}
+
+	/**
+	 * `retained` without the aliases only IR that leaves or is made again read (`LoweringFacts.releasedOwners`): that of a unit
+	 * `selected` or `invalidated`, which this build types again, and of a member of an owner specialization it does not retain,
+	 * whose IR the session still holds.
+	 */
+	static function releasingAliases(context:CompilationContext, retained:Null<RetainedFromPrevious>,
+			selected:Map<String, Bool>, invalidated:Map<String, Bool>):Null<RetainedFromPrevious> {
+		if (retained == null)
+			return null;
+		var classes = retained.classes;
+		function remade(key:Int):Bool {
+			var name = IrSymbol.at(key).name, unit = LambdaName.outermost(name);
+			if (selected.exists(unit) || invalidated.exists(unit) || invalidated.exists(name))
+				return true;
+			if (!compiler.semantic.GeneratedNames.inOwnerSpecialization(unit))
+				return false;
+			// The owner ends at the `>` before the member's name.
+			var member = unit.findLast(">.");
+			return !classes.exists(member == null
+				? unit : unit.slice(unit.utf8Bytes().textIndex(0), unit.indexAfter(member)));
+		}
+		retained.releasedAliases = context.session == null
+			|| (Maps.isEmpty(selected)
+			&& Maps.isEmpty(invalidated))
+			? null : context.state.loweringFacts.releasedOwners(context.state.irGeneration,
+			remade);
+		return retained;
 	}
 
 	/**

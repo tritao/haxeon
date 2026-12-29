@@ -1150,18 +1150,24 @@ class TypeRepresentation {
 		return true;
 	}
 
-	/** Preserve aliases referenced by unchanged cached callers during incremental typing. */
-	public function restoreGenericOwnerAliases(previous:Map<String, String>, retained:Map<String, Bool>):Void
-		for (signature => name in previous) if (retained.exists(name)) ownerAliases.set(SymbolTable.intern(signature),
-			name);
+	/** Preserve aliases referenced by unchanged cached callers during incremental typing, but for those `released`. */
+	public function restoreGenericOwnerAliases(previous:Map<String, String>, retained:Map<String, Bool>,
+			released:Null<Map<String, Bool>>):Void
+		for (signature => name in previous)
+			if (retained.exists(name) && (released == null || !released.exists(signature)))
+				ownerAliases.set(SymbolTable.intern(signature), name);
 
 	/**
 	 * The signatures `previous` (a build's `genericOwnerAliases`) names each owner by, by the owner's name: what an owner a kept
 	 * unit asked for is restored with (`restoreOwnerAliases`), found alone rather than by walking every alias for each unit.
+	 * The signatures `released` names are left out.
 	 */
-	public static function aliasesByOwner(previous:Map<String, String>):Map<String, Array<String>> {
+	public static function aliasesByOwner(previous:Map<String, String>,
+			released:Null<Map<String, Bool>>):Map<String, Array<String>> {
 		var byOwner:Map<String, Array<String>> = [];
 		for (signature => name in previous) {
+			if (released != null && released.exists(signature))
+				continue;
 			var signatures = byOwner.get(name);
 			if (signatures == null) {
 				signatures = [];

@@ -92,6 +92,7 @@ class TestCatalog {
 		"TyperStateMain",
 		"WarmStageFactsMain",
 		"CalleeEffectsWarmEditMain",
+		"OwnerAliasWarmEditMain",
 		"IrPackedBodyMain",
 		"RetainedColumnsMain",
 		"KeptTablesWarmMain",

@@ -29,6 +29,11 @@ typedef RetainedTypes = {
 	program, so they are built from the current declarations and nothing else of the previous program is kept.
  **/
 typedef RetainedFromPrevious = {
+	/**
+	 * The types of `declarations.genericOwnerAliases` whose alias is not restored: only code typed again lowered them
+	 * (`compiler.compilation.LoweringFacts.releasedOwners`). Null for none.
+	 */
+	var ?releasedAliases:Null<Map<String, Bool>>;
 	/** The last build's typed declarations, which the generated classes and enum specializations are taken from. */
 	final declarations:compiler.types.TypedDeclarations;
 	final classes:Map<String, Bool>;

@@ -162,7 +162,7 @@ class ProgramTyperReuse {
 			session.enumRepresentations.restore(previous.enums, retained.enums);
 		if (carriedSpecializations != null)
 			session.representation.restoreGenericOwnerAliases(previous.genericOwnerAliases,
-				[for (c in previous.classes) c.name => true]);
+				[for (c in previous.classes) c.name => true], retained.releasedAliases);
 		var named:Map<String, Bool> = [];
 		for (cached in previous.classes) {
 			if (carriedSpecializations != null && cached.specializationOrigin != null) {
@@ -220,7 +220,8 @@ class ProgramTyperReuse {
 			}
 		}
 		if (carriedSpecializations == null)
-			session.representation.restoreGenericOwnerAliases(previous.genericOwnerAliases, named);
+			session.representation.restoreGenericOwnerAliases(previous.genericOwnerAliases, named,
+				retained.releasedAliases);
 		return carried;
 	}
 

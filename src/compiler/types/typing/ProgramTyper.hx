@@ -880,7 +880,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			session.programOutput.restoreOwnerOrder(retained.declarations);
 		var ownerSpecializations:Array<RetainedFromPrevious.OwnerSpecialization> = [],
 			previousAliases = retained == null ? null
-				: TypeRepresentation.aliasesByOwner(retained.declarations.genericOwnerAliases),
+				: TypeRepresentation.aliasesByOwner(retained.declarations.genericOwnerAliases,
+				retained.releasedAliases),
 			ownerIndex = 0,
 			generatedIndex = 0,
 			pathClassIndex = 0,
@@ -1236,7 +1237,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				classes: more.classes,
 				enums: more.enums,
 				helpers: retained.helpers,
-				specializations: retained.specializations
+				specializations: retained.specializations,
+				releasedAliases: retained.releasedAliases
 			}, carryClasses, keptSpecializationMethods, carriedSpecializations, carriedEnumSpecializations, typedEnums))
 				{
 				typedClasses.push(carried);
