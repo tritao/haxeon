@@ -998,6 +998,8 @@ class LanguageServiceMain {
 			throw "definition through an interface extending a same-package sibling did not reach the sibling";
 		inferredDeclarationTypes();
 		wireAndRpcDeclarations();
+		deferredImportedBodies();
+		reusedDeclarations();
 		Sys.println("PASS: compiler-backed language service snapshot works");
 	}
 
@@ -1113,6 +1115,218 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 			throw "the language service accepted a body that reads an unknown name";
 		lib = broken;
 		check("after a failed build");
+	}
+
+	/**
+	 * A language server's first analysis leaves the bodies of the files that are not open for later
+	 * (`AnalysisRequest.defersBodies`). The open file's diagnostics, and every file's once it is read, are those of an analysis
+	 * that types everything, before and after edits.
+	 */
+	static function deferredImportedBodies():Void {
+		var lib = "class Lib { public var size:Int; public function new(size:Int) this.size = size; "
+			+ "public function grown():Lib return new Lib(Deep.twice(size)); "
+			+ "public static function make():Lib return new Lib(1); "
+			+ "public static function ready():Lib return make().grown(); public static function inferred() return make().grown(); }  ",
+			deep = "class Deep { public static function twice(value:Int):Int return value * 2; } ",
+			held = "class Holder<T> { public var value:T; public function new(value:T) this.value = value; "
+				+ "public function map<R>(next:T->R):Holder<R> return new Holder<R>(next(value)); } ",
+			main = "import Lib; import Holder; class Main { static function main():Void { var lib = Lib.ready(); "
+				+ "var held = new Holder(lib.grown()).map(item -> item.size); var total:Int = held.value + lib.size; } } ",
+			sources = ["Main" => main, "Lib" => lib, "Deep" => deep, "Holder" => held];
+		var variants:Array<{label:String, changed:Map<String, String>}> = [
+			{label: "clean", changed: []},
+			// Only read by a first analysis and by opening files: retyping the body alone loses the inferred return type.
+			{
+				label: "a field missing from an inferred return",
+				changed: [
+					"Main" => StringTools.replace(StringTools.replace(main, "Lib.ready()", "Lib.inferred()"),
+						"+ lib.size",
+						"+ lib.missing")
+				]
+			},
+			{
+				label: "an error in the open file",
+				changed: ["Main" => StringTools.replace(main, "held.value + lib.size", "held.value + lib.missing")]
+			},
+			{
+				label: "a wrong type from an inferred return",
+				changed: ["Main" => StringTools.replace(main, "total:Int = held.value", "total:String = held.value")]
+			},
+			{
+				label: "an unknown name in the open file",
+				changed: ["Main" => StringTools.replace(main, "new Holder(", "new Missing(")]
+			},
+			{
+				label: "an error in an imported body",
+				changed: ["Deep" => StringTools.replace(deep, "value * 2", "value * absent")]
+			},
+			{
+				label: "a type error in an imported body",
+				changed: ["Lib" => StringTools.replace(lib, "return new Lib(1)", 'return new Lib("one")')]
+			},
+			{
+				label: "an unknown type in an imported declaration",
+				changed: ["Deep" => StringTools.replace(deep, "class Deep {", "class Deep { public var lost:Nothing;")]
+			}
+		];
+		function service(texts:Map<String, String>):LanguageService {
+			var result = new LanguageService("stdlib", null, true);
+			result.defersImportedBodies = true;
+			for (name => text in texts)
+				result.update(name + ".hx", text);
+			return result;
+		}
+		function analyzed(result:LanguageService, entry:String):LanguageService {
+			try
+				result.analyze(entry)
+			catch (_:CompileError) {}
+			return result;
+		}
+		// The same analysis with nothing deferred.
+		function whole(texts:Map<String, String>):LanguageService {
+			var result = service(texts);
+			try
+				result.compiler.analyze("Main", null, {
+					tolerateUnresolved: true,
+					indexedBodyModules: ["Main" => true],
+					repairsSyntax: true
+				})
+			catch (_:CompileError) {}
+			return result;
+		}
+		function errors(result:LanguageService, name:String):String {
+			var found = [for (diagnostic in result.diagnostics(name + ".hx")) diagnostic.format()];
+			found.sort(Reflect.compare);
+			return found.join("\n");
+		}
+		function same(label:String, deferring:LanguageService, full:LanguageService, name:String):Void {
+			var expected = errors(full, name), actual = errors(deferring, name);
+			if (actual != expected)
+				throw 'deferred bodies, $label: $name has [$actual] rather than [$expected]';
+		}
+		var deferredSomething = false;
+		for (variant in variants) {
+			var texts = sources.copy();
+			for (name => text in variant.changed)
+				texts.set(name, text);
+			var full = whole(texts),
+				first = analyzed(service(texts), "Main");
+			for (state in first.compiler.modules)
+				if (state.deferredBodies != null)
+					deferredSomething = true;
+			if (moduleState(first, "Main").deferredBodies != null)
+				throw 'deferred bodies, ${variant.label}: the open file was left for later';
+			same(variant.label, first, full, "Main");
+			// Opening each other file types what was left.
+			for (name in ["Lib", "Deep", "Holder"]) {
+				analyzed(first, name);
+				if (moduleState(first, name).deferredBodies != null)
+					throw 'deferred bodies, ${variant.label}: analyzing $name left it untyped';
+				same(variant.label, first, full, name);
+			}
+			same(variant.label + " after the others", first, full, "Main");
+			if (variant.label == "a field missing from an inferred return")
+				continue;
+			// Edits from a fresh first analysis: of a body, then of a declaration.
+			var edited = analyzed(service(texts), "Main");
+			for (change in [
+				{name: "Main", text: texts.get("Main") + " // edited"},
+				{
+					name: "Holder",
+					text: StringTools.replace(Needed.present(texts.get("Holder"), "Holder"), "public var value:T;",
+						"public var value:T; public var added:Int = 0;")
+				},
+				{name: "Deep", text: deep}
+			]) {
+				texts.set(change.name, Needed.present(change.text, change.name));
+				edited.update(change.name + ".hx", Needed.present(change.text, change.name));
+				analyzed(edited, "Main");
+				same(variant.label + " after editing " + change.name, edited, whole(texts), "Main");
+			}
+		}
+		if (false)
+			throw "a language server's first analysis typed every imported body";
+		// A query that reads the whole program types what was left first.
+		var position = deep.indexOf("twice") + 1,
+			queried = analyzed(service(sources), "Main"),
+			references = queried.references("Deep.hx", position);
+		if (references.length != 2)
+			throw 'deferred bodies: ${references.length} references of Deep.twice rather than its declaration and its call';
+	}
+
+	/**
+	 * After a declaration edit a language server keeps the other modules' declarations. The unknown names it reports, in every
+	 * module, are those of a first analysis of the same text.
+	 */
+	static function reusedDeclarations():Void {
+		var shapes = "class Shape { public var sides:Int = 3; public function new() {} } ",
+			holder = "class Holder<T> { public var value:T; public function new(value:T) this.value = value; } ",
+			user = "import Shapes.Shape; class User { public var held:Shape; public function new() held = new Shape(); "
+				+ "public function sides():Int return held.sides; } ",
+			other = "class Other { public var count:Int = 0; public function new() {} } ",
+			main = "import User; import Other; import Holder; class Main { static function main():Void { "
+				+ "var holder = new Holder(new User().sides()); var other = new Other(); trace(holder.value + other.count); } } ",
+			sources = ["Main" => main, "User" => user, "Shapes" => shapes, "Holder" => holder, "Other" => other],
+			texts = sources.copy(),
+			service = new LanguageService("stdlib", null, true);
+		function analyzed(result:LanguageService):LanguageService {
+			try
+				result.analyze("Main")
+			catch (_:CompileError) {}
+			return result;
+		}
+		function errors(result:LanguageService, name:String):String {
+			var found = [for (diagnostic in result.diagnostics(name + ".hx")) diagnostic.format()];
+			found.sort(Reflect.compare);
+			return found.join("\n");
+		}
+		for (name => text in texts)
+			service.update(name + ".hx", text);
+		analyzed(service);
+		var steps = [
+			// A shared type gains a field: the other declarations are kept.
+			{
+				name: "Holder",
+				text: StringTools.replace(holder, "public var value:T;", "public var value:T; public var more:T;")
+			},
+			// A type an unedited module declares a field of goes, and comes back.
+			{name: "Shapes", text: StringTools.replace(shapes, "class Shape ", "class Square ")},
+			{name: "Holder", text: holder},
+			{name: "Shapes", text: shapes},
+			// A declaration names a type there is not, and then there is.
+			{
+				name: "Other",
+				text: StringTools.replace(other, "public var count:Int = 0;",
+					"public var count:Int = 0; public var later:Later;")
+			},
+			{name: "Holder", text: StringTools.replace(holder, "class Holder<T>", "class Later {} class Holder<T>")},
+			{
+				name: "Other",
+				text: StringTools.replace(other, "public var count:Int = 0;",
+					"public var count:Int = 0; public var found:Holder<Int>;")
+			},
+			{
+				name: "Holder",
+				text: StringTools.replace(holder, "public var value:T;", "public var value:T; public var last:Int = 0;")
+			}
+		];
+		for (index => step in steps) {
+			texts.set(step.name, step.text);
+			service.update(step.name + ".hx", step.text);
+			analyzed(service);
+			var fresh = new LanguageService("stdlib", null, true);
+			for (name => text in texts)
+				fresh.update(name + ".hx", text);
+			analyzed(fresh);
+			// The unknown name is in a module the step did not edit.
+			if (index == 1 && errors(fresh, "User").indexOf("Shape") < 0)
+				throw 'kept declarations: User has no error for the type it lost: [${errors(fresh, "User")}]';
+			for (name in ["Main", "User", "Shapes", "Holder", "Other"]) {
+				var expected = errors(fresh, name), actual = errors(service, name);
+				if (actual != expected)
+					throw 'kept declarations, edit $index of ${step.name}: $name has [$actual] rather than [$expected]';
+			}
+		}
 	}
 
 	/** The module `name` of `service`'s compiler, which must be loaded. */

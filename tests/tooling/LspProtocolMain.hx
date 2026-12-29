@@ -1807,7 +1807,66 @@ class LspProtocolMain {
 			throw "LSP exit lifecycle was not recorded";
 		checkPhysicalQuantities();
 		checkNoGcAudit();
+		checkDeferredBodies();
 		Sys.println("PASS: standard LSP adapter maps compiler language queries");
+	}
+
+	/**
+	 * A server that diagnoses in the background answers for the open file before it types the other files' bodies, and then
+	 * types them and publishes what they have wrong.
+	 */
+	static function checkDeferredBodies():Void {
+		// Real files: a server publishes a file it has not opened only when it is on the disk.
+		var root = Path.join([
+			Sys.getEnv("TMPDIR") ?? "/tmp",
+			"haxeon-lsp-deferred-" + Math.floor(Sys.time() * 1000) + "-" + Std.random(1000000)
+		]),
+			openedPath = Path.join([root, "Opened.hx"]),
+			importedPath = Path.join([root, "Imported.hx"]),
+			source = "import Imported; class Opened { static function main():Void trace(Imported.value()); }";
+		sys.FileSystem.createDirectory(root);
+		sys.io.File.saveContent(openedPath, source);
+		sys.io.File.saveContent(importedPath, 'class Imported { public static function value():Int return "wrong"; }');
+		var service = new LanguageService("stdlib", null, true),
+			protocol = LspProtocol.over(service),
+			uri = FileUri.fromPath(openedPath);
+		protocol.enableDeferredDiagnostics();
+		request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 950,
+			method: "initialize",
+			params: {rootUri: FileUri.fromPath(root)}
+		}));
+		protocol.handle(Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {textDocument: {uri: uri, languageId: "haxe", version: 1, text: source}}
+		}));
+		var opened = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 951,
+			method: "textDocument/diagnostic",
+			params: {textDocument: {uri: uri}}
+		}));
+		if (opened.result.items.length != 0 || !service.hasDeferredBodies())
+			throw 'the first analysis did not answer for the open file alone: ${Json.stringify(opened)}';
+		var published:Array<String> = [];
+		for (pass in 0...4)
+			if (protocol.hasPendingDiagnostics())
+				published = published.concat(protocol.analyzePendingDiagnostics());
+		sys.FileSystem.deleteFile(openedPath);
+		sys.FileSystem.deleteFile(importedPath);
+		sys.FileSystem.deleteDirectory(root);
+		if (service.hasDeferredBodies() || protocol.hasPendingDiagnostics())
+			throw "the background diagnostics left bodies untyped";
+		for (message in published) {
+			var notification:Dynamic = Json.parse(message);
+			if (notification.method == "textDocument/publishDiagnostics"
+				&& StringTools.endsWith(notification.params.uri, "Imported.hx")
+				&& notification.params.diagnostics.length == 1)
+				return;
+		}
+		throw 'the imported file\'s error was not published: $published';
 	}
 
 	/** What only the optimized code of a `@:noGc` function shows is a diagnostic of its file, until the edit that mends it. */

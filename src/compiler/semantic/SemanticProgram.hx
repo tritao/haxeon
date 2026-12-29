@@ -100,6 +100,20 @@ class SemanticProgram {
 
 	public var toleratedIn(default, null):Null<Array<Null<String>>> = null;
 
+	/**
+	 * Whether an unknown name was tolerated outside a function body: in a declaration or a field's initializer. Only checking
+	 * every declaration again lists those names; without one, the declarations are as a build would have them, and are kept
+	 * as a build keeps them.
+	 */
+	public function toleratesInDeclarations():Bool {
+		var functions = toleratedIn;
+		if (functions != null)
+			for (fn in functions)
+				if (fn == null || compiler.semantic.UnitKind.initializedClass(fn) != null)
+					return true;
+		return false;
+	}
+
 	/** Whether this semantic program was constructed lazily for demand-loaded materialization (ADR 0025, F5.3c). */
 	public var isLazy(default, null):Bool = false;
 
@@ -250,7 +264,7 @@ class SemanticProgram {
 				rollback:() -> Void,
 				commit:() -> Void
 			}> {
-		if (isLazy || tolerated != null || declarations.revision != declarationsRevision
+		if (isLazy || toleratesInDeclarations() || declarations.revision != declarationsRevision
 			|| !declarations.sameLeftOut(leftOut))
 			return null;
 		if (!sameObjectArray(program.aliases, current.aliases)
@@ -297,7 +311,18 @@ class SemanticProgram {
 			nextClassSources[p.index] = p.raw;
 			indexPatches.push({prev: p.prev, next: p.next});
 		}
-		var patchedIndex = declarations.patchClasses(indexPatches, nextClasses, checks);
+		// An editor's program records the unknown names the patched classes have, as analysing them would.
+		var patchTolerated:Null<Array<compiler.core.Diagnostic>> = tolerated == null ? null : [],
+			patchToleratedIn:Null<Array<Null<String>>> = tolerated == null ? null : [];
+		declarations.tolerateUnresolvedReadOnly = false;
+		declarations.bindTolerated(patchTolerated, patchToleratedIn);
+		var patchedIndex = try declarations.patchClasses(indexPatches, nextClasses,
+			checks) catch (error:haxe.Exception) {
+				declarations.bindTolerated(null, null);
+				declarations.tolerateUnresolvedReadOnly = (tolerated != null);
+				throw error;
+			}
+		declarations.bindTolerated(null, null);
 		var nextSignatures = signatures.copy(),
 			nextMethodInfo = methodInfo.copy(),
 			nextSignaturesByOwner = signaturesByOwner.copy(),
@@ -366,7 +391,9 @@ class SemanticProgram {
 		next.parallelSafetyMetadata = hasParallelMeta ? null : parallelSafetyMetadata;
 		next.demandDeclarations = hasGenericPatch ? null : demandDeclarations;
 		next.hasNativeAnnotations = hasStructPatch ? null : hasNativeAnnotations;
-		declarations.tolerateUnresolvedReadOnly = false;
+		next.tolerated = patchTolerated;
+		next.toleratedIn = patchToleratedIn;
+		declarations.tolerateUnresolvedReadOnly = (tolerated != null);
 		return {
 			semantic: next,
 			hasExternChange: hasExternChange,

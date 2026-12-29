@@ -289,6 +289,15 @@ typedef AnalysisRequest = {
 	final ?indexedBodyModules:Map<String, Bool>;
 
 	/**
+	 * A session's first analysis types the declarations of the whole program but, of the function bodies, only those of
+	 * `indexedBodyModules` (and the constructors and the entry point): an editor shows the open files before the rest is typed.
+	 * The modules left (`ModuleState.deferredBodies`) are typed by the next full analysis. Ignored without
+	 * `indexedBodyModules`, by a later analysis, and by a program with a `@:noGc` function, whose audit reads every body.
+	 * False by default.
+	 */
+	final ?defersBodies:Bool;
+
+	/**
 	 * Type a module that does not parse as the parser repairs it (`Parser.parseProgramRecovering`), for the editor to index what
 	 * typing finds there; the analysis still fails, with the module's syntax errors. False by default.
 	 */

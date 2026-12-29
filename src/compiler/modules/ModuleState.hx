@@ -84,6 +84,12 @@ class ModuleState {
 	 */
 	public var failedBodies:Null<Map<String, Bool>> = null;
 
+	/**
+	 * The function bodies of this module an editor's analysis left untyped (`AnalysisRequest.defersBodies`), by name, or null:
+	 * it has no errors of theirs and no index of them. The next full analysis types them.
+	 */
+	public var deferredBodies:Null<Map<String, Bool>> = null;
+
 	/** Whether the last analysis that typed the module kept its program with errors, its own or another module's. */
 	public var inFailedProgram:Bool = false;
 
@@ -350,6 +356,7 @@ class ModuleState {
 		result.embeddedInputs = embeddedInputs.copy();
 		result.diagnostics = diagnostics.copy();
 		result.failedBodies = failedBodies;
+		result.deferredBodies = deferredBodies;
 		result.inFailedProgram = inFailedProgram;
 		result.typingWarnings = [for (key => warnings in typingWarnings) key => warnings.copy()];
 		result.generationWarnings = generationWarnings.copy();

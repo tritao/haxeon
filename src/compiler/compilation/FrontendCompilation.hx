@@ -155,6 +155,12 @@ class FrontendBuild {
 	// Signature inference and typing.
 	public var allocationAfterAnalysis:AllocationSnapshot = EMPTY_ALLOCATION;
 	public var analysisDoneAt:Float = 0.0;
+
+	/**
+	 * Whether declarations may be kept from the last typing (`FrontendTypingPhase.typeProgram`): always by a build or a check,
+	 * and by an editor's analysis only when the last one had no unknown name in a declaration.
+	 */
+	public var keepsDeclarations = false;
 	public var typingDoneAt:Float = 0.0;
 	public var allocationAfterProgramTyping:AllocationSnapshot = EMPTY_ALLOCATION;
 	/** Null once released (`FrontendCompilation.throughTables`); its native type descriptors are kept below. */

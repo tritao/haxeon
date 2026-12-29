@@ -203,6 +203,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 */
 	var typesBodies = false;
 
+	/** `TypingRequest.leavesReachedBodies`. */
+	public var leavesReachedBodies = false;
+
 	/** Whether this build keeps the last one's declarations (`keptTyped`), from which the generators make their functions. */
 	var declarationsKept = false;
 
@@ -1306,7 +1309,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			drainRuntimeTypes();
 			reflectNewClasses();
 			if (before == requestCount()
-				&& (selectedBodies == null || !typesBodies
+				&& (selectedBodies == null || !typesBodies || leavesReachedBodies
 				|| !reached.pending(typedFunctions, generatedNow(), enumAdapters))
 				&& !ProgramOwnerSpecializer.membersPending(this, typedClasses, typedFunctions, generatedNow(),
 				enumAdapters))

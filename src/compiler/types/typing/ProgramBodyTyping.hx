@@ -1062,7 +1062,7 @@ class ProgramBodyTyping {
 			typedClasses:Array<TypedClass>, typedFunctions:Array<TypedFunction>,
 			generated:Array<Map<String, TypedFunction>>, adapters:SymbolMap<TypedClass>):Void {
 		var selected = typer.selectedBodies;
-		if (selected == null || !typer.typesBodies)
+		if (selected == null || !typer.typesBodies || typer.leavesReachedBodies)
 			return;
 		var session = typer.session;
 		final selectedMap:Map<String, Bool> = selected;

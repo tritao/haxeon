@@ -246,6 +246,12 @@ class LanguageService {
 	var activeSourceScope:Null<Array<String>> = null;
 
 	/**
+	 * Whether a first analysis types the other modules' bodies later (`AnalysisRequest.defersBodies`), in a session that only
+	 * analyses. A server that sets it types them once it is idle (`typeDeferredBodies`); a query that reads them does so first.
+	 */
+	public var defersImportedBodies = false;
+
+	/**
 	 * How many project configurations keep their compiler, the active one included: going back to one of them types nothing again
 	 * but what was edited since, as `update` and `remove` reach each compiler that has the file. The one used longest ago goes
 	 * first, and types its whole closure again when it comes back.
@@ -806,6 +812,8 @@ class LanguageService {
 				indexedBodyModules: indexedBodies,
 				repairsSyntax: true,
 				describesDeclarations: documentedPackage != null,
+				// A first analysis answers for the open files before the rest of the program's bodies are typed.
+				defersBodies: analysisOnly && defersImportedBodies,
 				auditsNoGc: true
 			});
 			lastAnalysisBodyOnly = previousSemantic != null && compiler.state.semanticProgram == previousSemantic;
@@ -815,12 +823,15 @@ class LanguageService {
 				var state = compiler.modules.get(name);
 				if (state != null)
 					state.inFailedProgram = false;
+				if (state != null && state.deferredBodies != null)
+					deferredFrom.set(activeConfiguration ?? "default", {entry: entryModule, roots: roots ?? []});
 			}
 			if (roots == null || roots.length == 0) {
 				recordAnalysisOutcome(entryModule, Succeeded);
 				for (name in result.moduleNames) {
 					var state = compiler.modules.get(name);
-					if (state != null && !state.packageCode)
+					// A module with bodies left for later has no outcome yet: analysing it types them.
+					if (state != null && !state.packageCode && state.deferredBodies == null)
 						recordAnalysisOutcome(name, Succeeded);
 				}
 			}
@@ -859,7 +870,9 @@ class LanguageService {
 					if (state == null)
 						continue;
 					state.inFailedProgram = true;
-					if (!state.packageCode && (roots == null || roots.length == 0))
+					if (state.deferredBodies != null)
+						deferredFrom.set(activeConfiguration ?? "default", {entry: entryModule, roots: roots ?? []});
+					if (!state.packageCode && state.deferredBodies == null && (roots == null || roots.length == 0))
 						recordAnalysisOutcome(name, Failed(error.diagnostic.format()));
 				}
 				if (PeakProbe.on())
@@ -1301,6 +1314,10 @@ class LanguageService {
 		}
 		if (!analysisOnly)
 			return state;
+		if (state.deferredBodies != null) {
+			typeDeferredBodies(token);
+			state = compiler.modules.get(state.name) ?? state;
+		}
 		var indexed = false;
 		try {
 			indexed = position != null ? indexModuleBodiesAt(state, position, token) : indexModuleBodies(state, token);
@@ -1358,6 +1375,47 @@ class LanguageService {
 	}
 
 	/**
+	 * By configuration, the entry and roots of an analysis that left bodies for later, to type them as it would have.
+	 */
+	final deferredFrom:Map<String, {entry:String, roots:Array<String>}> = [];
+
+	/** Whether an analysis left bodies that no analysis has typed since. */
+	public function hasDeferredBodies():Bool {
+		if (!deferredFrom.exists(activeConfiguration ?? "default"))
+			return false;
+		for (state in compiler.modules)
+			if (state.deferredBodies != null)
+				return true;
+		return false;
+	}
+
+	/**
+	 * Types the bodies an analysis left for later (`AnalysisRequest.defersBodies`), for what reads the whole program. Their
+	 * index stays left out, for the query that reads it to make.
+	 */
+	public function typeDeferredBodies(?token:CancellationToken):Void {
+		var from = deferredFrom.get(activeConfiguration ?? "default");
+		if (from == null || readsSession)
+			return;
+		var deferred = [for (state in compiler.modules) if (state.deferredBodies != null) state.name];
+		if (deferred.length == 0)
+			return;
+		deferred.sort(Reflect.compare);
+		var roots = [for (root in from.roots) if (compiler.modules.exists(root)) root];
+		try {
+			compiler.analyze(compiler.modules.exists(from.entry) ? from.entry : deferred[0], token, {
+				roots: roots.concat(deferred),
+				tolerateUnresolved: analysisOnly,
+				indexedBodyModules: [],
+				repairsSyntax: true,
+				describesDeclarations: documentedPackage != null
+			});
+		} catch (cancelled:compiler.core.CancellationError) {
+			throw cancelled;
+		} catch (_:CompileError) {}
+	}
+
+	/**
 		Indexes the typed bodies analyses left out (`AnalysisRequest.indexedBodyModules`), for a query that reads every
 		module's index: references, rename, implementations and the call hierarchy. The first such query pays what each
 		analysis saved. Over a session (`readsSession`) the session's own analysis typed the bodies the query reads
@@ -1365,6 +1423,7 @@ class LanguageService {
 		declarations is in the standard library or a package, and their models would be made on demand for nothing.
 	 **/
 	function indexLeftOutBodies(?token:CancellationToken):Void {
+		typeDeferredBodies(token);
 		if (!hydratingReleasedBodies && !readsSession) {
 			var releasedModules:Array<String> = [];
 			for (state in compiler.modules) {

@@ -995,6 +995,8 @@ class LspProtocol {
 			service = makeService();
 			made = service;
 		}
+		// Only a server that diagnoses in the background finishes what an analysis leaves for later.
+		service.defersImportedBodies = documentSync.deferDiagnostics;
 		if (configurationPending) {
 			configurationPending = false;
 			var configuration = localConfiguration;

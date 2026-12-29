@@ -91,6 +91,9 @@ class AnalysisTransaction {
 	/** The caller permits fast no-op and single-file body-only checks without `indexSemantics` (`AnalysisRequest.fastCheck`). */
 	final fastCheck:Bool;
 
+	/** Leave the other modules' bodies for later (`AnalysisRequest.defersBodies`). */
+	final defersBodies:Bool;
+
 	public function new(compiler:Compiler, entryModule:String, token:Null<CancellationToken>,
 			request:Compiler.AnalysisRequest) {
 		this.requireEntry = request.requireEntry ?? false;
@@ -104,6 +107,7 @@ class AnalysisTransaction {
 		this.readsBodies = request.readsBodies ?? false;
 		this.describesDeclarations = request.describesDeclarations ?? false;
 		this.fastCheck = request.fastCheck ?? false;
+		this.defersBodies = request.defersBodies ?? false;
 		this.compiler = compiler;
 		this.entryModule = entryModule;
 		this.token = token;
@@ -136,6 +140,7 @@ class AnalysisTransaction {
 		try {
 			var context = new CompilationContext(compiler, candidate, indexSemantics, requireEntry, lowers,
 				tolerateUnresolved, indexedBodyModules, repairsSyntax, readsBodies, keepsFailedBodies);
+			context.defersBodies = defersBodies;
 			for (root in roots)
 				if (context.rootModules.indexOf(root) < 0)
 					context.rootModules.push(root);
@@ -277,6 +282,9 @@ class AnalysisTransaction {
 		var semantic = snapshot.semanticProgram;
 		if (semantic == null || semantic.isLazy)
 			return null;
+		// A module whose bodies were left for later is typed once it is asked for.
+		if (asksDeferred(snapshot))
+			return null;
 		if ((semantic.tolerated != null) != tolerateUnresolved)
 			return null;
 		var keepsFailures = this.keepsFailures();
@@ -345,6 +353,23 @@ class AnalysisTransaction {
 				throw new KeptFailure(errors, programNames.moduleOrder.copy());
 		}
 		return result;
+	}
+
+	/** Whether the analysis reads the bodies of a module that has some no analysis typed (`ModuleState.deferredBodies`). */
+	function asksDeferred(snapshot:SessionState):Bool {
+		function deferred(name:String):Bool {
+			var state = snapshot.modules.get(name);
+			return state != null && state.deferredBodies != null;
+		}
+		for (name in [entryModule].concat(roots))
+			if (deferred(name))
+				return true;
+		var indexed = indexedBodyModules;
+		if (indexed != null)
+			for (name in indexed.keys())
+				if (deferred(name))
+					return true;
+		return false;
 	}
 
 	/**

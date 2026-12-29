@@ -500,7 +500,7 @@ class LspDocumentSync {
 					servedCount += before - group.length;
 					groups.set(key, group);
 				}
-				var groupTargets:Map<String, Bool> = [], yielded = false;
+				var groupTargets:Map<String, Bool> = [], yielded = false, analysedAnew = false;
 				// Only what no session served makes the editor's own compiler answer, given its configuration and sources first.
 				var local = group.length == 0 ? null : protocol.localService();
 				targetIndex = 0;
@@ -514,6 +514,7 @@ class LspDocumentSync {
 					protocol.servedDiagnostics.remove(servedKey);
 					protocol.servedLint.remove(servedKey);
 					if (!skipCached || local.cachedAnalysisOutcome(target) == null) {
+						analysedAnew = analysedAnew || local.cachedAnalysisOutcome(target) == null;
 						if (trackBackground) {
 							var state = local.compiler.modules.get(target),
 								targetPath = state == null
@@ -551,6 +552,14 @@ class LspDocumentSync {
 							break;
 						}
 					}
+				}
+				// The bodies a first analysis left (`LanguageService.defersImportedBodies`) are typed now; a background pass that
+				// analysed something publishes it first, and types them in the pass after.
+				if (local != null && !yielded && local.hasDeferredBodies()) {
+					if (trackBackground && analysedAnew)
+						remaining.push(group[0]);
+					else
+						local.typeDeferredBodies(token);
 				}
 				if (local != null)
 					snapshotCurrent(local, groupTargets);

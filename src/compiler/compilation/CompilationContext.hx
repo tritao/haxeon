@@ -52,6 +52,9 @@ class CompilationContext {
 	/** `Compiler.analysisOnly`: the frontend makes no IR objects. */
 	public final analysisOnly:Bool;
 
+	/** `AnalysisRequest.defersBodies`; set by the analysis that asked. */
+	public var defersBodies = false;
+
 	/** `AnalysisRequest.tolerateUnresolved`: tolerate missing modules and unknown types or variables as `Dynamic`. */
 	public final tolerateUnresolved:Bool;
 

@@ -19,6 +19,12 @@ typedef TypingRequest = {
 	/** The declarations to type, by name; every one when null. */
 	final ?selected:Map<String, Bool>;
 
+	/**
+	 * Leave untyped a body outside `selected` that typed code calls (`ProgramTyper.typeReachedBodies`): for a typing that
+	 * leaves bodies for a later one (`AnalysisRequest.defersBodies`).
+	 */
+	final ?leavesReachedBodies:Bool;
+
 	/** The signatures of the native functions the program may call, by name. */
 	final ?externals:Map<String, {arguments:Array<CompilerType>, result:CompilerType}>;
 
@@ -120,6 +126,7 @@ class Typer {
 			request.reverseTypingOrder == true, request.nullSafety,
 			request.lambdaTrailingValues == true, request.everyMember == true);
 		typer.setupAgain = request.setupAgain == true;
+		typer.leavesReachedBodies = request.leavesReachedBodies == true;
 		return typer.typeProgramMeasured(semantic,
 			request.selected,
 			request.requireMain != false, request.entryPoint, request.keptTyped, request.facts, request.retained,

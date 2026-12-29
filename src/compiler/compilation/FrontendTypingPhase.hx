@@ -8,6 +8,7 @@ import compiler.compilation.RetentionDemand.RetentionScan;
 import compiler.core.AllocationMeter;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.PeakProbe;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.core.QualifiedName;
@@ -145,8 +146,11 @@ class FrontendTypingPhase {
 		}
 		// Also by a build or check after an editor's analysis kept a program: nothing else types those bodies again.
 		FailedBodies.select(build, selected);
-		if (retentionSelected != selected)
+		selectDeferredBodies(build, selected);
+		if (retentionSelected != selected) {
 			FailedBodies.select(build, retentionSelected);
+			selectDeferredBodies(build, retentionSelected);
+		}
 		build.allocationAfterAnalysis = build.allocationAfterSemantic;
 		build.analysisDoneAt = build.frontendDoneAt;
 		build.typingDoneAt = build.frontendDoneAt;
@@ -169,6 +173,11 @@ class FrontendTypingPhase {
 				context.session == null && !context.options.checkReuse);
 			var lazyRestart = semanticAssembly.lazyRestart == true && !canReuseSemantic && !context.tolerateUnresolved;
 			var patchedSemantic = false, patchedHasExternChange = false;
+			// An editor's analysis keeps declarations as a build does while none of them has an unknown name to list again.
+			var keepsDeclarations = !context.tolerateUnresolved
+				|| (previousSemantic != null && previousSemantic.tolerated != null
+				&& !previousSemantic.toleratesInDeclarations() && context.state.moduleSetChanges.length == 0);
+			build.keepsDeclarations = keepsDeclarations;
 			// Reused declarations are the same declarations, from the same modules, so what they left out is the same too.
 			if (canReuseSemantic && previousSemantic != null) {
 				semantic = previousSemantic.replaceBodies(canonicalProgram, selected);
@@ -215,13 +224,19 @@ class FrontendTypingPhase {
 					if (!semantic.lifetimeGroups.exists(name))
 						semantic.lifetimeGroups.set(name, group);
 			} else {
-				var patched = previousSemantic != null && !context.tolerateUnresolved
+				var patched = previousSemantic != null && keepsDeclarations
 					? previousSemantic.patchClasses(canonicalProgram, leftOut, recordedChecks(build, reads)) : null;
 				if (patched != null) {
 					semantic = patched.semantic;
 					patchedSemantic = true;
 					patchedHasExternChange = patched.hasExternChange;
 					context.state.registerDeclarationPatch(patched.rollback, patched.commit);
+					// The bodies that had an unknown name record it again.
+					if (previousSemantic != null && context.tolerateUnresolved) {
+						reselectTolerating(previousSemantic, semantic, canonicalProgram, selected);
+						if (retentionSelected != selected)
+							reselectTolerating(previousSemantic, semantic, canonicalProgram, retentionSelected);
+					}
 				} else {
 					semantic = SemanticProgram.analyze(canonicalProgram, leftOut, context.tolerateUnresolved,
 						recordedChecks(build, reads));
@@ -245,6 +260,7 @@ class FrontendTypingPhase {
 			semantic.declarations.bindSourcePackages(new compiler.SourcePackages(context.options.sourcePackages));
 			build.allocationAfterAnalysis = AllocationMeter.sample();
 			build.analysisDoneAt = now();
+			PeakProbe.mark("signature-inference-done");
 			semantic.declarations.tolerateUnresolvedReadOnly = false;
 			semantic.declarations.bindTolerated(semantic.tolerated, semantic.toleratedIn);
 			var keptTyped:Null<compiler.types.TypedDeclarations> = canReuseSemantic
@@ -267,7 +283,7 @@ class FrontendTypingPhase {
 			// and none of whose types read, as a declaration, a fact that changed (`UnitKind.Declaration`): the others are typed again,
 			// and so are the natives and each declaration's checks, which are the whole program's.
 			var sessionTyped = context.state.typedDeclarations, setupAgain = false;
-			if (keptTyped == null && context.session != null && !context.tolerateUnresolved && !lazyRestart
+			if (keptTyped == null && context.session != null && keepsDeclarations && !lazyRestart
 				&& semanticAssembly.invalidDeclarations != null && sessionTyped != null) {
 				var again = declarationsTypedAgain(build);
 				// A session restored from a store holds the generated declarations alone: the others are on their modules.
@@ -298,6 +314,9 @@ class FrontendTypingPhase {
 				keptTyped = null;
 				unkeptSources = null;
 			}
+			var deferred:Map<String, Map<String, Bool>> = [],
+				typingSelected = context.defersBodies && previousSemantic == null
+					? withoutDeferrable(build, selected, deferred) : selected;
 			var settledLazy = lazyRestart && keptTyped != null && unkeptSources != null
 				&& Maps.isEmpty(unkeptSources) && Maps.isEmpty(selected);
 			// Both typings of a build ask for the same thing: what the second one leaves out it would take as kept from the last build.
@@ -305,7 +324,8 @@ class FrontendTypingPhase {
 					unkeptSources:Null<Map<String, Bool>>,
 					lazySlots:Null<compiler.types.typing.ProgramTyper.LazyDeclarationSlots>):TypingRequest
 				return {
-					selected: selected,
+					selected: typingSelected,
+					leavesReachedBodies: !Maps.isEmpty(deferred),
 					externals: context.natives.signatures(),
 					entryPoint: semanticAssembly.entryPoint,
 					entrySpan: semanticAssembly.entrySpan,
@@ -375,6 +395,11 @@ class FrontendTypingPhase {
 			build.allocationAfterProgramTyping = AllocationMeter.sample();
 			build.typingDoneAt = now();
 			var typedNew = typedResult.program;
+			for (name in names) {
+				var state = context.state.modules.get(name), left = deferred.get(name);
+				if (state != null && (left != null || state.deferredBodies != null))
+					context.state.writableState(name, build.rollbackModules).deferredBodies = left;
+			}
 			requireKeepable(build, typedResult.failure, semantic);
 			if (lazyRestart && !settledLazy && context.state.lastBuild.anonymousTypes.length > 0) {
 				var existingAnon = new SymbolMap<Bool>();
@@ -733,10 +758,56 @@ class FrontendTypingPhase {
 	}
 
 	/**
+	 * `selected` without the bodies an editor's first analysis leaves for later (`AnalysisRequest.defersBodies`), whose modules
+	 * it records in `deferred` by module: those of modules whose bodies are not indexed, but for constructors and the entry point. A body
+	 * left out has its signature in the typed program, and the next full analysis selects it (`selectDeferredBodies`). A program with a `@:noGc` function defers nothing, as its audit reads every body.
+	 */
+	static function withoutDeferrable(build:FrontendBuild, selected:Map<String, Bool>,
+			deferred:Map<String, Map<String, Bool>>):Map<String, Bool> {
+		var context = build.context, indexed = context.indexedBodyModules;
+		if (indexed == null)
+			return selected;
+		for (name in build.names) {
+			var state = context.state.modules.get(name);
+			if (state != null && !state.source.isStandardLibrarySource && state.source.text.indexOf("@:noGc") >= 0)
+				return selected;
+		}
+		var owners = build.semanticAssembly.owners,
+			entryPoint = build.semanticAssembly.entryPoint,
+			result:Map<String, Bool> = [];
+		for (name in selected.keys()) {
+			var owner = owners.get(name);
+			if (owner == null || indexed.exists(owner) || name == entryPoint || StringTools.endsWith(name, ".new"))
+				result.set(name, true);
+			else {
+				var left = deferred.get(owner);
+				if (left == null)
+					deferred.set(owner, left = []);
+				left.set(name, true);
+			}
+		}
+		return result;
+	}
+
+	/** Selects the bodies an earlier analysis left for later (`ModuleState.deferredBodies`) that are still declared. */
+	static function selectDeferredBodies(build:FrontendBuild, selected:Map<String, Bool>):Void {
+		var owners = build.semanticAssembly.owners;
+		for (name in build.names) {
+			var state = build.context.state.modules.get(name),
+				left = state == null ? null : state.deferredBodies;
+			if (left != null)
+				for (body in left.keys())
+					if (owners.exists(body))
+						selected.set(body, true);
+		}
+	}
+
+	/**
 	 * How analysis checks the program's classes, enums and interfaces: each under its declaration's unit in `reads`. A
 	 * declaration is not checked again when its module's source is as the last good build had it, no declaration of the module
 	 * read a fact that changed (`SemanticAssembly.invalidDeclarations`), and it has a record, which its checks' reads are part
-	 * of. A build that tolerates unresolved names checks them all, as the checks are what lists those names.
+	 * of. An analysis after declarations had unresolved names (`FrontendBuild.keepsDeclarations`) checks them all, as the
+	 * checks are what lists those names.
 	 */
 	static function recordedChecks(build:FrontendBuild,
 			reads:compiler.semantic.DeclarationReads):compiler.types.DeclarationIndex.RecordedChecks {
@@ -744,7 +815,7 @@ class FrontendTypingPhase {
 			facts = context.state.declarationFacts,
 			invalid = build.semanticAssembly.invalidDeclarations;
 		var kept:(String, String) -> Bool = (_, _) -> false;
-		if (invalid != null && context.session != null && !context.tolerateUnresolved && !reads.unitsOnly) {
+		if (invalid != null && context.session != null && build.keepsDeclarations && !reads.unitsOnly) {
 			var again = declarationsTypedAgain(build);
 			kept = (name, path) -> !again.exists(path)
 				&& facts.unitRecord(facts.id(compiler.semantic.DeclarationFacts.FactAspect.Unit,
