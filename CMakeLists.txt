@@ -188,6 +188,17 @@ add_library(hlc_zlib OBJECT
   vendor/hashlink/include/zlib/inflate.c vendor/hashlink/include/zlib/inftrees.c vendor/hashlink/include/zlib/zutil.c)
 target_compile_definitions(hlc_zlib PRIVATE Z_PREFIX)
 set_target_properties(hlc_zlib PROPERTIES C_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON)
+# The DWARF is compressed as zlib, never gzip: without gzip, zlib's 8 KB of CRC tables stay out of every executable.
+target_compile_definitions(hlc_zlib PRIVATE NO_GZIP)
+# Size, in what an executable compiled ahead of time carries of the VM. The bytecode reader and the loader run once at startup
+# and are compiled for size. The collector stays at -O3 (-O2 costs 6% of binarytrees), without the vectorization and alignment
+# padding that its pointer-chasing loops get nothing from.
+if(NOT MSVC)
+  set_property(SOURCE vendor/hashlink/src/code.c vendor/hashlink/src/module.c TARGET_DIRECTORY hl_vm_objects
+    APPEND PROPERTY COMPILE_OPTIONS -Os)
+  set_property(SOURCE vendor/hashlink/src/gc.c TARGET_DIRECTORY libhl
+    APPEND PROPERTY COMPILE_OPTIONS -fno-tree-vectorize -fno-tree-slp-vectorize -fno-align-functions -fno-align-loops -fno-align-jumps)
+endif()
 set(_process_debug_objects "/(runtime/process_debug|std/debug|mdbg/[a-zA-Z_]+)[.]c[.]o")
 add_library(hlvm_aot STATIC $<FILTER:${_haxeon_vm_objects},EXCLUDE,${_process_debug_objects}>
   $<TARGET_OBJECTS:hlvm_jit_none> $<TARGET_OBJECTS:hlc_zlib>)

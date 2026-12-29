@@ -151,6 +151,10 @@ function(haxeon_add_c_executable target)
   else()
     target_compile_options(${target} PRIVATE $<IF:$<BOOL:${C_DEVELOPMENT}>,-O0,-O2>)
   endif()
+  # The stack traces' DWARF reader, for size: it runs when a stack is named. Capturing one is the C library's backtrace.
+  if(NOT MSVC AND NOT C_DEVELOPMENT)
+    set_property(SOURCE "${HAXEON_SDK_DIR}/src/hlc_stack.c" APPEND PROPERTY COMPILE_OPTIONS -Os)
+  endif()
   # The DLL C runtime, as the SDK's libraries are built with.
   set_target_properties(${target} PROPERTIES C_STANDARD 11 C_EXTENSIONS ON MSVC_RUNTIME_LIBRARY MultiThreadedDLL
     ENABLE_EXPORTS ${C_EXPORTS})
