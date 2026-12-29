@@ -2,6 +2,8 @@
 
 **A language and runtime for cross-platform apps and tools.**
 
+**[Website](https://haxeon-language.pages.dev/)** · **[Benchmarks](https://haxeon-language.pages.dev/benchmarks/)** · **[Get started](docs/guides/00-get-started.md)** · **[Language](https://haxeon-language.pages.dev/language/)** · **[Download](https://haxeon-language.pages.dev/download/)**
+
 Develop on a live VM that patches your running program as you edit, ship one codebase as native executables or
 WebAssembly, and call C and C++ directly. Haxeon is built on Haxe and compiles a growing subset of it.
 
@@ -13,11 +15,23 @@ To build it from source, use the [Quick start](#-quick-start) below, then follow
 
 | | |
 |---|---|
-| **One language** | Haxe-compatible syntax with static typing, served by a self-hosted, incremental compiler |
-| **Many targets** | Desktop JIT and native AOT, Android on HashLink, plus WebAssembly (`wasm32`, `wasm-gc`), all lowered from one IR |
-| **Native code, typed** | HXI bindings generated from C and C++ headers, fixed-layout records, raw pointers, and arenas |
-| **Always on** | Compatible edits patch the running program; a rejected patch does not publish new code |
-| **One CLI** | `haxeon` creates, builds, runs, formats, and packages projects, including their native dependencies |
+| **One language** | Haxe-compatible syntax with static typing, value structs, `@:noGc` regions, arenas, and checked `Result` errors, served by a self-hosted parallel incremental compiler |
+| **Many targets** | Desktop JIT and native AOT executables, Android on HashLink, plus WebAssembly (`wasm32`, `wasm-gc`), all lowered from one SSA IR |
+| **Native code, typed** | HXI bindings generated from C and C++ headers, fixed-layout records, raw pointers, and zero-copy arenas |
+| **Always on** | Compatible edits patch the running program atomically; a rejected patch leaves live code untouched |
+| **Batteries included** | One native CLI (`haxeon`) covering builds, live patching, testing, formatting, workspace linting, API docs, LSP, and native debugging |
+
+## ⚡ Performance at a glance
+
+Measured on GitHub-hosted `ubuntu-24.04` runners against Rust, Go, C#, Java, Dart, Kotlin, Swift, TypeScript 7, `tsrs`, Blood, and Haxe — see the interactive charts and methodology on the **[live benchmarks page](https://haxeon-language.pages.dev/benchmarks/)**:
+
+| Metric | Haxeon | Context |
+|---|---|---|
+| **Incremental body edit** (82k lines) | **99 ms** CLI / **47 ms** server | vs. Rust `11.07 s`, Go `882 ms`, TS 7 `200 ms`, `tsrs` `63 ms` |
+| **No-op rebuild** (82k lines) | **42 ms** CLI / **11 ms** server | Persistent compile server keeps ~444 MiB warm |
+| **Native AOT runtime** (6 benchmarks) | **1.00×** geomean | Ties C# NativeAOT (`1.01×`) and Rust (`1.06×`), faster than Go (`1.55×`) |
+| **Standalone native executable** | **422 KiB** | Runtime + generational GC included (vs. Go `1.52 MiB`, C# `1.27 MiB`, Rust `329 KiB`) |
+| **Native cold startup & memory floor** | **1.22 ms** · **2.7 MiB** RSS | Self-contained release binary, start to exit |
 
 ## 🔥 Always on
 
@@ -62,7 +76,7 @@ or with `--restart`; see [Project CLI](docs/reference/cli/build-run.md#watch-mod
 |---|---|
 | Linux, macOS (x86-64 and Apple Silicon), Windows | Supported host targets |
 | Android (`arm64-v8a`, `x86_64`) | Supported, with live patching |
-| WebAssembly (`wasm32`, `wasm-gc`) | Experimental browser bundles |
+| WebAssembly (`wasm32`, `wasm-gc`) | Self-hosted browser & Wasm bundles |
 
 ## 🧬 What Haxeon adds over Haxe
 
@@ -100,12 +114,15 @@ owned handles that you `close()`, and byte buffers.
         HDLL glue code             native packages        clang/Emscripten C ABI
 ```
 
-Attach an import to a package with a recipe; the build regenerates the HXI when
+Attach an import to a package manifest (`haxeon.toml`) with a recipe; the build regenerates the HXI when
 the recipe or headers change:
 
-```json
-{ "version": 1, "package": { "name": "mylib-bindings" },
-  "ffi": { "imports": ["ffi/mylib.ffi.json"] } }
+```toml
+[package]
+name = "mylib-bindings"
+
+[ffi]
+imports = ["ffi/mylib.ffi.json"]
 ```
 
 ```json
@@ -185,6 +202,7 @@ of a language that targets many platforms.
 | Android host | [`docs/reference/ANDROID.md`](docs/reference/ANDROID.md) |
 | Building, testing, bootstrapping, formatting | [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) |
 | Profiling a program or an app | [`docs/reference/PROFILING.md`](docs/reference/PROFILING.md) |
+| Live benchmarks (compile, runtime, startup & size) | [haxeon-language.pages.dev/benchmarks](https://haxeon-language.pages.dev/benchmarks/) |
 | Benchmarks and profiling the compiler | [`docs/internals/BENCHMARKS.md`](docs/internals/BENCHMARKS.md) |
 | Everything else: design notes, decisions, reports | [`docs/README.md`](docs/README.md) |
 
