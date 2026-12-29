@@ -3,12 +3,12 @@ package haxeon.plugins;
 import std.collections.ReadonlyArray;
 import std.fs.Files;
 import std.fs.Path;
-import std.json.Json;
-import std.json.JsonValue;
+import std.toml.Toml;
+import std.toml.TomlValue;
 
 /**
 	Declarative metadata for a `.hx` source plugin, readable before compiling any plugin code.
-	Supports both directory manifests (`plugin.json`) and zero-config single-file `.hx` plugins.
+	Supports `plugin.toml`, a `[plugin]` section inside `haxeon.toml`, and zero-config standalone `.hx` files.
  **/
 struct PluginManifest {
 	/** Stable unique plugin identifier (for example `"user.demo"`). */
@@ -39,7 +39,10 @@ struct PluginManifest {
 	public final directory:String;
 
 	/** Default filename for directory-based declarative plugin manifests. */
-	public static inline final MANIFEST_FILE = "plugin.json";
+	public static inline final MANIFEST_FILE = "plugin.toml";
+
+	/** Optional package manifest filename that may carry a `[plugin]` table. */
+	public static inline final PACKAGE_FILE = "haxeon.toml";
 
 	/** Creates a zero-config manifest for a single standalone `.hx` source file. */
 	public static function fromSourceFile(sourcePath:String, apiVersion:Int = 1):PluginManifest {
@@ -48,35 +51,38 @@ struct PluginManifest {
 		return PluginManifest("user." + stem.toLowerCase(), "0.1.0", apiVersion, "", stem, [sourcePath], [], [], dir);
 	}
 
-	/** Loads and parses a `plugin.json` manifest file from disk. */
-	public static function loadJsonFile(manifestPath:String):Result<PluginManifest, String> {
+	/** Loads and parses a `plugin.toml` (or `haxeon.toml` with `[plugin]`) manifest file from disk. */
+	public static function loadTomlFile(manifestPath:String):Result<PluginManifest, String> {
 		var text = switch Files.readText(manifestPath) {
 			case Ok(content): content;
 			case Err(err): return Err('Cannot read plugin manifest "$manifestPath": ${err.describe()}');
 		};
-		return parseJson(text, parentDir(manifestPath));
+		return parseToml(text, parentDir(manifestPath));
 	}
 
-	/** Parses a JSON plugin manifest string, resolving relative `sources` against `baseDir`. */
-	public static function parseJson(jsonText:String, baseDir:String):Result<PluginManifest, String> {
-		var parsed:JsonValue = switch Json.parse(jsonText) {
-			case Ok(v): v;
-			case Err(err): return Err('Invalid plugin manifest JSON: $err');
+	/**
+		Parses a TOML plugin manifest string, resolving relative `sources` against `baseDir`.
+		Accepts either top-level fields (`plugin.toml`) or a `[plugin]` table (with fallback metadata from `[package]`).
+	 **/
+	public static function parseToml(tomlText:String, baseDir:String):Result<PluginManifest, String> {
+		var root = switch Toml.parse(tomlText) {
+			case Ok(table): table;
+			case Err(err): return Err('Invalid plugin manifest TOML: $err');
 		};
-		var obj = parsed.asObject();
-		if (obj == null)
-			return Err("Plugin manifest root must be a JSON object");
-		var id = obj.string("id")?.trim() ?? "";
+		var pkgTable = root.table("package");
+		var pluginTable = root.table("plugin") ?? root;
+
+		var id = (pluginTable.string("id") ?? pkgTable?.string("name") ?? "").trim();
 		if (id.isEmpty())
 			return Err("Plugin manifest requires a non-empty \"id\"");
-		var version = obj.string("version")?.trim() ?? "0.1.0";
+		var version = (pluginTable.string("version") ?? pkgTable?.string("version") ?? "0.1.0").trim();
 		if (version.isEmpty())
 			version = "0.1.0";
-		var apiVersion = obj.int("apiVersion") ?? 1;
-		var displayName = obj.string("displayName") ?? "";
+		var apiVersion = pluginTable.int("apiVersion") ?? 1;
+		var displayName = pluginTable.string("displayName") ?? "";
 
-		var rawSources = readStringArray(obj.field("sources"));
-		var singleSource = obj.string("source");
+		var rawSources = readStringArray(pluginTable.array("sources"));
+		var singleSource = pluginTable.string("source");
 		if (singleSource != null && !singleSource.trim().isEmpty())
 			rawSources.push(singleSource.trim());
 		if (rawSources.length == 0)
@@ -88,19 +94,19 @@ struct PluginManifest {
 			var resolved = isAbsolute(src) ? src : basePath.join(src).toString();
 			resolvedSources.push(resolved);
 		}
-		var entry = obj.string("entry")?.trim() ?? "";
+		var entry = (pluginTable.string("entry") ?? "").trim();
 		if (entry.isEmpty())
 			entry = fileStem(resolvedSources[0]);
 
-		var dependsOn = readStringArray(obj.field("dependsOn"));
-		var capabilities = readStringArray(obj.field("capabilities"));
+		var dependsOn = readStringArray(pluginTable.array("dependsOn"));
+		var capabilities = readStringArray(pluginTable.array("capabilities"));
 		return Ok(PluginManifest(id, version, apiVersion, displayName, entry, resolvedSources, dependsOn, capabilities,
 			baseDir));
 	}
 
 	/**
-		Discovers plugins in `directory` (both `<subdir>/plugin.json` folders and top-level `*.hx` files),
-		sorted deterministically by path.
+		Discovers plugins in `directory` (`<subdir>/plugin.toml`, `<subdir>/haxeon.toml` containing `[plugin]`,
+		and top-level `*.hx` files), sorted deterministically by name.
 	 **/
 	public static function discoverDirectory(directory:String,
 			defaultApiVersion:Int = 1):Result<Array<PluginManifest>, String> {
@@ -115,14 +121,18 @@ struct PluginManifest {
 			var entryPath = dirPath.join(entry.name);
 			if (entry.kind == Directory) {
 				var manifestPath = entryPath.join(MANIFEST_FILE).toString();
-				var hasManifest = switch Files.metadata(manifestPath) {
-					case Ok(meta): meta.isFile();
-					case Err(_): false;
-				};
-				if (hasManifest) {
-					switch loadJsonFile(manifestPath) {
+				if (isFile(manifestPath)) {
+					switch loadTomlFile(manifestPath) {
 						case Ok(manifest): found.push(manifest);
 						case Err(err): return Err(err);
+					}
+				} else {
+					var pkgPath = entryPath.join(PACKAGE_FILE).toString();
+					if (isFile(pkgPath) && hasPluginSection(pkgPath)) {
+						switch loadTomlFile(pkgPath) {
+							case Ok(manifest): found.push(manifest);
+							case Err(err): return Err(err);
+						}
 					}
 				}
 			} else if (entry.kind == File && entry.name.endsWith(".hx")) {
@@ -132,50 +142,71 @@ struct PluginManifest {
 		return Ok(found);
 	}
 
-	/** Discovers manifests from either a single `plugin.json`, a single `.hx` file, or a directory of plugins. */
+	/** Discovers manifests from a `plugin.toml`, a `haxeon.toml` with `[plugin]`, a `.hx` file, or a directory. */
 	public static function discoverPath(path:String, defaultApiVersion:Int = 1):Result<Array<PluginManifest>, String> {
 		return switch Files.metadata(path) {
 			case Ok(meta) if (meta.isDirectory()):
-				var directManifest = (path : Path).join(MANIFEST_FILE).toString();
-				var hasDirect = switch Files.metadata(directManifest) {
-					case Ok(m): m.isFile();
-					case Err(_): false;
-				};
-				if (hasDirect) {
-					switch loadJsonFile(directManifest) {
+				var dirPath:Path = path;
+				var directManifest = dirPath.join(MANIFEST_FILE).toString();
+				if (isFile(directManifest)) {
+					switch loadTomlFile(directManifest) {
 						case Ok(manifest): Ok([manifest]);
 						case Err(err): Err(err);
 					}
 				} else {
-					discoverDirectory(path, defaultApiVersion);
+					var directPkg = dirPath.join(PACKAGE_FILE).toString();
+					if (isFile(directPkg) && hasPluginSection(directPkg)) {
+						switch loadTomlFile(directPkg) {
+							case Ok(manifest): Ok([manifest]);
+							case Err(err): Err(err);
+						}
+					} else {
+						discoverDirectory(path, defaultApiVersion);
+					}
 				}
 			case Ok(_):
-				if (path.endsWith(".json")) {
-					switch loadJsonFile(path) {
+				if (path.endsWith(".toml")) {
+					switch loadTomlFile(path) {
 						case Ok(manifest): Ok([manifest]);
 						case Err(err): Err(err);
 					}
 				} else if (path.endsWith(".hx")) {
 					Ok([fromSourceFile(path, defaultApiVersion)]);
 				} else {
-					Err('Unsupported plugin path "$path" (expected .hx, plugin.json, or directory)');
+					Err('Unsupported plugin path "$path" (expected .hx, plugin.toml, haxeon.toml, or directory)');
 				}
 			case Err(err):
 				Err('Plugin path "$path" is not accessible: ${err.describe()}');
 		};
 	}
 
-	static function readStringArray(value:Null<JsonValue>):Array<String> {
-		if (value == null)
+	static function isFile(path:String):Bool {
+		return switch Files.metadata(path) {
+			case Ok(meta): meta.isFile();
+			case Err(_): false;
+		};
+	}
+
+	static function hasPluginSection(path:String):Bool {
+		return switch Files.readText(path) {
+			case Ok(text):
+				switch Toml.parse(text) {
+					case Ok(table): table.table("plugin") != null;
+					case Err(_): false;
+				};
+			case Err(_): false;
+		};
+	}
+
+	static function readStringArray(items:Null<Array<TomlValue>>):Array<String> {
+		if (items == null)
 			return [];
 		var out:Array<String> = [];
-		if (value is List(items)) {
-			for (item in items) {
-				if (item is Text(text)) {
-					var trimmed = text.trim();
-					if (!trimmed.isEmpty())
-						out.push(trimmed);
-				}
+		for (item in items) {
+			if (item is String(text)) {
+				var trimmed = text.trim();
+				if (!trimmed.isEmpty())
+					out.push(trimmed);
 			}
 		}
 		return out;

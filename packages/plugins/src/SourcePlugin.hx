@@ -56,6 +56,9 @@ typedef SourcePluginOptions = {
 
 	/** Whether to inject `HaxeonPluginHost.hxi` and `haxeon/PluginRpc.hx` automatically (defaults to `false`). */
 	final ?includePluginRpc:Bool;
+
+	/** Optional `PluginHostRouter` token automatically bound into `haxeon.PluginRpc` on initial load and every reload. */
+	final ?hostToken:String;
 }
 
 /** Outcome of `SourcePlugin.refresh()` or `SourcePlugin.applyPrepared()`. */
@@ -116,6 +119,8 @@ class SourcePlugin implements Disposable {
 
 	final compiler:Compiler;
 	final contents:Array<String> = [];
+	final includePluginRpc:Bool;
+	var hostToken:Null<String>;
 	var module:Null<LoadedModule>;
 	var disposed:Bool = false;
 
@@ -123,17 +128,19 @@ class SourcePlugin implements Disposable {
 	public function new(options:SourcePluginOptions) {
 		this.entry = options.entry;
 		this.sources = options.sources.copy();
+		this.includePluginRpc = options.includePluginRpc == true;
+		this.hostToken = options.hostToken;
 		var stdlib = options.stdlibPath ?? resolveStandardLibrary();
 		compiler = Compiler(stdlib);
 		compiler.livePatching = options.livePatching ?? true;
-		if (options.includePluginRpc == true)
+		if (this.includePluginRpc)
 			compiler.addFfiInterface("HaxeonPluginHost.hxi", PluginBridge.NATIVE_INTERFACE);
 		if (options.ffiInterfaces != null) {
 			for (iface in options.ffiInterfaces)
 				compiler.addFfiInterface(iface.name, iface.content);
 		}
 		compiler.enablePublicationTracking();
-		if (options.includePluginRpc == true)
+		if (this.includePluginRpc)
 			compiler.update(PluginHostRouter.RPC_CLIENT_PATH, PluginHostRouter.RPC_CLIENT_SOURCE);
 		if (options.virtualSources != null) {
 			for (virtual in options.virtualSources)
@@ -148,6 +155,7 @@ class SourcePlugin implements Disposable {
 		switch LoadedModule.load(BackendArtifacts.hashLinkBytes(artifact).toBytes(), artifact.runtimeIdentity) {
 			case Ok(loaded):
 				module = loaded;
+				applyHostToken(loaded);
 			case Err(error):
 				throw Exception(error.describe());
 		}
@@ -258,7 +266,7 @@ class SourcePlugin implements Disposable {
 	/** Compiles and loads the plugin described by declarative `manifest`. */
 	public static function fromManifest(manifest:PluginManifest, ?virtualSources:Array<VirtualSource>,
 			?ffiInterfaces:Array<PluginFfiInterface>, ?stdlibPath:String, livePatching:Bool = true,
-			includePluginRpc:Bool = true):SourcePlugin {
+			includePluginRpc:Bool = true, ?hostToken:String):SourcePlugin {
 		return SourcePlugin({
 			entry: manifest.entry,
 			sources: manifest.sources.copy(),
@@ -266,8 +274,17 @@ class SourcePlugin implements Disposable {
 			ffiInterfaces: ffiInterfaces,
 			stdlibPath: stdlibPath,
 			livePatching: livePatching,
-			includePluginRpc: includePluginRpc
+			includePluginRpc: includePluginRpc,
+			hostToken: hostToken
 		});
+	}
+
+	/** Binds (or updates) the `PluginHostRouter` token inside the currently loaded module and remembers it for future reloads. */
+	public function bindHostToken(token:String):Void {
+		hostToken = token;
+		var loaded = module;
+		if (loaded != null)
+			applyHostToken(loaded);
 	}
 
 	/** Resolves the Haxeon standard library directory from `Sdk.current()`, `HAXEON_ROOT`, or nearby checkouts. */
@@ -406,6 +423,7 @@ class SourcePlugin implements Disposable {
 			swapped = true;
 			module = replacement;
 			revision = build.revision;
+			applyHostToken(replacement);
 			if (hasState && restoreStateId != null && previousStateVersion == nextStateVersion) {
 				replacement.callStringArg(restoreStateId, savedState);
 				stateRestored = true;
@@ -445,6 +463,8 @@ class SourcePlugin implements Disposable {
 
 	function exportedFunctions():Array<String> {
 		var names:Array<String> = [];
+		if (includePluginRpc)
+			names.push(PluginHostRouter.BIND_FUNCTION);
 		for (index in 0...sources.length) {
 			var path = modulePath(sources[index]);
 			if (path != entry + ".hx")
@@ -462,6 +482,15 @@ class SourcePlugin implements Disposable {
 			}
 		}
 		return names;
+	}
+
+	function applyHostToken(loaded:LoadedModule):Void {
+		var token = hostToken;
+		if (token == null || token.isEmpty())
+			return;
+		var bindId = loaded.functionId(PluginHostRouter.BIND_FUNCTION);
+		if (bindId != null)
+			loaded.callStringArg(bindId, token);
 	}
 
 	function findInModule(loaded:LoadedModule, name:String):Null<Int> {

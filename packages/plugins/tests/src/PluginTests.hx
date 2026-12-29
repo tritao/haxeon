@@ -3,13 +3,9 @@ import haxeon.plugins.PluginBridge;
 import haxeon.plugins.PluginHostRouter;
 import haxeon.plugins.PluginManifest;
 import haxeon.plugins.PluginOrder;
+import haxeon.plugins.PluginSdkGenerator;
 import haxeon.plugins.SourcePlugin;
-import std.Exception;
 import std.fs.Files;
-import std.json.Json;
-import std.json.JsonField;
-import std.json.JsonObject;
-import std.json.JsonValue;
 import std.rpc.ServiceDispatch;
 import std.test.Expect;
 
@@ -18,6 +14,10 @@ interface DemoHostService {
 	/** Greets a caller by name. */
 	@:readOnly
 	function greet(name:String):Result<String, String>;
+
+	/** Adds two integers. */
+	@:readOnly
+	function add(a:Int, b:Int):Result<Int, String>;
 }
 
 class DemoHostServiceImpl implements DemoHostService {
@@ -28,6 +28,9 @@ class DemoHostServiceImpl implements DemoHostService {
 			return Err("name must not be empty");
 		return Ok('hello $name');
 	}
+
+	public function add(a:Int, b:Int):Result<Int, String>
+		return Ok(a + b);
 }
 
 @:test function bridgeRoundTripWithUnicode():Void {
@@ -57,21 +60,48 @@ class DemoHostServiceImpl implements DemoHostService {
 	Expect.equal(retiredRaw, "error:plugin host token is invalid or retired");
 }
 
-@:test function manifestDiscoveryAndTopologicalOrdering():Void {
+@:test function tomlManifestDiscoveryAndTopologicalOrdering():Void {
 	var root = Files.workingDirectory().join("packages/plugins/tests/build/tmp-manifests");
 	_ = Files.removeTree(root);
 	_ = Files.createDirectory(root);
 	var pluginADir = root.join("plugin-a");
 	var pluginBDir = root.join("plugin-b");
+	var pluginCDir = root.join("plugin-c");
 	_ = Files.createDirectory(pluginADir);
 	_ = Files.createDirectory(pluginBDir);
+	_ = Files.createDirectory(pluginCDir);
 
-	_ = Files.writeText(pluginADir.join("plugin.json"),
-		'{"id":"ext.a","version":"1.0.0","apiVersion":2,"displayName":"Ext A","source":"MainA.hx","dependsOn":["ext.b"],"capabilities":["commands"]}');
+	_ = Files.writeText(pluginADir.join("plugin.toml"), [
+		'id = "ext.a"',
+		'version = "1.0.0"',
+		'apiVersion = 2',
+		'displayName = "Ext A"',
+		'source = "MainA.hx"',
+		'dependsOn = ["ext.b"]',
+		'capabilities = ["commands"]',
+	].join("\n"));
 	_ = Files.writeText(pluginADir.join("MainA.hx"), "function main():Void {}\n");
-	_ = Files.writeText(pluginBDir.join("plugin.json"),
-		'{"id":"ext.b","version":"1.0.0","apiVersion":2,"source":"MainB.hx"}');
+
+	_ = Files.writeText(pluginBDir.join("plugin.toml"), [
+		'id = "ext.b"',
+		'version = "1.0.0"',
+		'apiVersion = 2',
+		'source = "MainB.hx"',
+	].join("\n"));
 	_ = Files.writeText(pluginBDir.join("MainB.hx"), "function main():Void {}\n");
+
+	// Also support [plugin] inside a standard haxeon.toml.
+	_ = Files.writeText(pluginCDir.join("haxeon.toml"), [
+		'[package]',
+		'name = "ext.c"',
+		'version = "0.5.0"',
+		'[plugin]',
+		'apiVersion = 2',
+		'source = "MainC.hx"',
+		'dependsOn = ["ext.a"]',
+	].join("\n"));
+	_ = Files.writeText(pluginCDir.join("MainC.hx"), "function main():Void {}\n");
+
 	_ = Files.writeText(root.join("Standalone.hx"), "function main():Void {}\n");
 
 	var discovered = switch PluginManifest.discoverDirectory(root.toString(), 2) {
@@ -80,7 +110,7 @@ class DemoHostServiceImpl implements DemoHostService {
 			Expect.fail('discoverDirectory failed: $err');
 			[];
 	};
-	Expect.equal(discovered.length, 3);
+	Expect.equal(discovered.length, 4);
 
 	var ordered = switch PluginOrder.resolveManifests(discovered, _ -> false) {
 		case Ok(list): list;
@@ -91,23 +121,25 @@ class DemoHostServiceImpl implements DemoHostService {
 	Expect.equal(ordered[0].id, "user.standalone");
 	Expect.equal(ordered[1].id, "ext.b");
 	Expect.equal(ordered[2].id, "ext.a");
+	Expect.equal(ordered[3].id, "ext.c");
+	Expect.equal(ordered[3].version, "0.5.0");
 
-	switch PluginOrder.checkApiVersion(ordered[0], 2) {
+	switch PluginOrder.checkApiVersion(ordered[1], 2) {
 		case Ok(_):
 		case Err(err): Expect.fail('expected compatible API version: $err');
 	}
-	switch PluginOrder.checkApiVersion(ordered[0], 1) {
+	switch PluginOrder.checkApiVersion(ordered[1], 1) {
 		case Ok(_): Expect.fail("expected API version mismatch");
 		case Err(_):
 	}
 }
 
-@:test function sourcePluginWithRpcReloaderAndStatefulReload():Void {
+@:test function generatedTypedSdkTokenBoundHotPatchAndStatefulReload():Void {
 	var dir = Files.workingDirectory().join("packages/plugins/tests/build/tmp-plugin");
 	_ = Files.createDirectory(dir);
 	var sourcePath = dir.join("SamplePlugin.hx");
 	var v1 = [
-		'import haxeon.PluginRpc;',
+		'import demo.HostApi;',
 		'class State {',
 		'  public static var count:Int = 0;',
 		'}',
@@ -115,29 +147,34 @@ class DemoHostServiceImpl implements DemoHostService {
 		'function saveState():String return "" + State.count;',
 		'function restoreState(s:String):Void { var parsed = Int.parse(s); State.count = switch parsed { case Ok(v): v; case Err(_): 0; }; }',
 		'function bump():Int { State.count += 1; return State.count; }',
-		'function hostEcho():Int { return PluginRpc.call("t1", "echo", "hi-é😀") == "echo:hi-é😀" ? 1 : 0; }',
+		'function hostProbe():Int { return (HostApi.greet("é😀") == "hello é😀" && HostApi.add(20, 22) == 42) ? 1 : 0; }',
 		'function main():Void {}',
 	].join("\n");
-	switch Files.writeText(sourcePath, v1) {
-		case Ok(_):
-		case Err(e): Expect.fail('writeText failed: ${e.describe()}');
-	}
+	if (Files.writeText(sourcePath, v1) is Err(e))
+		Expect.fail('writeText failed: ${e.describe()}');
 
+	var methods = ServiceDispatch.of<DemoHostService>(DemoHostServiceImpl());
+	var sdkSource = PluginSdkGenerator.generate({packageName: "demo", className: "HostApi", apiVersion: 1}, methods);
+
+	// Strictly token-bound routing with NO fallback handler installed!
 	PluginHostRouter.acquire();
 	defer PluginHostRouter.release();
-	PluginHostRouter.setFallback((_, method, payload) -> method == "echo" ? 'echo:$payload' : "");
+	var token = PluginHostRouter.registerToken((method, payload) -> PluginHostRouter.dispatchService(methods, method,
+		payload));
+	defer PluginHostRouter.unregisterToken(token);
 
 	var manifest = PluginManifest.fromSourceFile(sourcePath.toString());
-	var plugin = SourcePlugin.fromManifest(manifest);
+	var plugin = SourcePlugin.fromManifest(manifest, [{path: "demo/HostApi.hx", content: sdkSource}], null, null, true,
+		true, token);
 	defer plugin.dispose();
 	var reloader = LivePluginReloader(plugin, {pollSeconds: 0.0, debounceSeconds: 0.0});
 	defer reloader.dispose();
 
-	Expect.equal(plugin.callInt("hostEcho"), 1);
+	Expect.equal(plugin.callInt("hostProbe"), 1);
 	Expect.equal(plugin.callInt("bump"), 1);
 	Expect.equal(plugin.callInt("bump"), 2);
 
-	// Compatible function-body edit -> synchronous reloader.refresh() live-patches in place (2 -> 12).
+	// Compatible function-body edit -> live-patches in place preserving State.count (2 -> 12) and bound token.
 	var v2 = v1.replace("State.count += 1", "State.count += 10");
 	_ = Files.writeText(sourcePath, v2);
 	switch reloader.refresh() {
@@ -146,8 +183,9 @@ class DemoHostServiceImpl implements DemoHostService {
 		case Err(err): Expect.fail('patch failed: $err');
 	}
 	Expect.equal(plugin.callInt("bump"), 12);
+	Expect.equal(plugin.callInt("hostProbe"), 1);
 
-	// Structural edit (new static field) -> full reload restores State.count (12 -> 22).
+	// Structural edit -> full reload automatically re-binds token AND restores State.count (12 -> 22).
 	var v3 = v2.replace("public static var count:Int = 0;",
 		"public static var count:Int = 0;\n  public static var extra:Int = 99;");
 	_ = Files.writeText(sourcePath, v3);
@@ -158,4 +196,5 @@ class DemoHostServiceImpl implements DemoHostService {
 		case Err(err): Expect.fail('reload failed: $err');
 	}
 	Expect.equal(plugin.callInt("bump"), 22);
+	Expect.equal(plugin.callInt("hostProbe"), 1);
 }
