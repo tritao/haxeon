@@ -35,7 +35,7 @@ symbol table and the program it lowered. That assembly decides everything the ru
 
 The C backend reuses those decisions; it never lays out a type itself. `CModule` lowers each function's body to C
 (`CFunctionLower`), resolving names through the same symbol table (function slots, global indices, type indices, field
-indices), and writes the module image (below). The bytecode `HlLower` produced alongside is not used except as the
+indices), and writes the module's data (below). The bytecode `HlLower` produced alongside is not used except as the
 image's function signatures; a later step skips lowering bodies to bytecode for `hlc`. The assembler keeps the program it
 lowered for this (`HlModuleAssembler.keepsProgram`), so the C backend sees exactly the functions the slots were given,
 after `IrSharedRuntimeCalls`.
@@ -47,37 +47,31 @@ globals, nullary enum constructors cached in globals, enum tags as `index + 1`. 
 share these by calling the same helpers; once the C backend covers the IR, the decisions move into one
 `HlLoweringDecisions` that `HlLower` and `CFunctionLower` both read, so neither can drift.
 
-## Runtime image and initialization
+## Static runtime data and initialization
 
-The runtime builds its `hl_type`s from a module image: the assembled `HlCode` with every function's body empty, encoded by
-`HlWriter` and embedded as a byte array. At startup the generated `main` reads it with `hl_code_read_image`, allocates the module with the fork's own
-`hl_module_alloc` and initializes it with `hl_module_init_aot`, given the C functions as the module's code: the same
-initialization as the JIT's `hl_module_init` (types, enums, virtuals, enum tags, globals and their GC roots, natives,
-String constants, the module registry), sharing its code in the fork, with nothing compiled. So the type descriptors,
-field offsets, natives resolution and constants are the fork's code, not a copy: the C backend cannot disagree with the
-JIT about a layout, and the executable never starts the JIT.
+`image.c` holds the module's `hl_code` as initialized C data (`CStaticCode`): the types with their `hl_type_obj`,
+`hl_type_fun`, `hl_type_enum` and `hl_type_virtual` parts, names as UTF-16 units, globals, natives, functions without bodies
+and the String constants as initialized structs. Nothing is decoded or allocated for them at start-up. The function table
+and the global types are zero in the file, filled from tables of indices. The entry point fills those,
+registers each member name with the runtime, stores each constant in its global, and passes `hlc_code` to the fork's own
+`hl_module_alloc` and `hl_module_init_aot` with the C functions as the module's code: the same initialization as the JIT's
+`hl_module_init` (enums, virtuals, enum tags, GC roots, natives, the module registry), with nothing compiled. A constant
+already in its global is neither built nor rooted. So field offsets and natives resolution are the fork's code, not a copy,
+and the executable never starts the JIT.
+
+Two things tie the data to the fork. Field hashes are not a pure function of names: `hl_hash_gen` resolves a collision by
+the order names are first registered. The generator computes them by the same rule, in that order (`hlc_member_names`), and
+the entry point stops if the runtime gives a name another hash. The structs of `hl.h` and `hlmodule.h` are initialized by
+position (`hl_code` by name), so a change to their members changes `CStaticCode` with it.
+
+The data is writable (the runtime fills in layouts, modules and method classes) and full of pointers, which a
+position-independent executable relocates at load, so it takes more of the file than an encoded image would.
 
 What the JIT would have provided the entry point sets itself: `hl_setup.static_call` (how `hl_dyn_call` calls a compiled
 function with its arguments in memory) and `get_wrapper` (the function a closure wrapped to another function type calls,
 which unpacks its arguments for `hl_wrapper_call`) are generated trampolines, one pair per C calling shape of the program's
 function types (and of each with its first argument bound), keyed by the result's and arguments' shapes (`hlc_signatures`
-in `image.c`, found by binary search); `resolve_symbol` and `capture_stack` are the stack traces below. The type tables could
-later be emitted as static C data to skip decoding (below).
-
-**Static type tables (designed).** Start-up decodes the image: in a hello-world compile by the AOT compiler (about 100 ms
-of processor time), `hl_code_read` is about 19% and `hl_module_init_aot` about 4%. It needs no IR or `HlLower` change: the
-C backend already has the assembled `HlCode` it encodes, so it can emit the `hl_code` itself as static C data (types with
-their `hl_type_obj`, `hl_type_fun`, `hl_type_enum` and `hl_type_virtual` parts, field and constructor arrays, names as
-UTF-16 literals, globals, natives, constants, strings, the functions without bodies) and
-give it to `hl_module_alloc` and `hl_module_init_aot` unchanged, which compute the runtime parts (object layouts,
-enum offsets, virtual tables) as now. Two constraints shape it. Field hashes are not a pure function of names:
-`hl_hash_gen` resolves a collision by the order names are first registered, and registers each name for `hl_field_name`;
-so the static code keeps calling it, in `hl_code_read`'s order, at start-up (a fork function that fills the hashes of a
-static `hl_code`), and that registration is itself a good part of the decode (an insertion into a sorted array per name;
-making it a hash table is a separate, simple fork change that helps the JIT too). And `hl_code`'s layout becomes an ABI
-between the generated C and the fork, checked as the object layouts are (`sizeof` and offsets at start-up, or a version
-in `hlmodule.h`). Expected gain: most of the decode except the name registration, on the order of 10 ms per start of the
-compiler, less for small programs (a hello-world executable starts in about 6 ms in all).
+in `image.c`, found by binary search); `resolve_symbol` and `capture_stack` are the stack traces below.
 
 Layout checks: the generated code accesses object fields through C structs and globals at offsets computed by the backend
 (`hl_module_alloc`'s rule). With `HAXEON_AOT_CHECK_LAYOUTS=1` (or built with `-DHLC_CHECK_LAYOUTS`), before running
@@ -113,7 +107,7 @@ The sources go to `OUTPUT.c/`:
   index), the type descriptors, globals and allocation descriptors it reads, the natives it calls and the prototypes of
   the functions it names, each kind sorted by name. So no file parses the whole program's declarations (one header of all
   of them was 3 MB, parsed by each of 517 files), and a declaration's change rebuilds only the files that use it.
-- `image.c` (`CImage`): the module image (as little-endian 64-bit words, which a C compiler reads far faster than bytes), the slot
+- `image.c` (`CImage`): the module's `hl_code` as data (`CStaticCode`), the slot
   table (function pointers by slot), the generated functions by C name, the layouts to check, and the pointers the files
   name with their table positions (below). It is the one file that depends on table positions.
 - `build_id.c`: the build id, the digest of the other sources, which the program reads as `std.process.ProgramIdentity.linked`

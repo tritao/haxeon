@@ -1,15 +1,34 @@
-/* The start of a program Haxeon compiled to C (docs/design/AOT_BACKEND.md). The generated image.c holds the module image,
- * the slot table, the call trampolines and the layouts the C code assumes. The runtime builds its types, globals, natives and
- * constants from the image with the fork's own module initialization, given the C functions as the module's code
- * (`hl_module_init_aot`: nothing is compiled), so the C code shares every layout decision with the JIT. */
+/* The start of a program Haxeon compiled to C (docs/design/AOT_BACKEND.md). The generated image.c holds the module's
+ * `hl_code` as initialized data (types, globals, natives, functions and constant objects), the slot table, the call
+ * trampolines and the layouts the C code assumes. The fork's own module initialization reads that data, given the C functions
+ * as the module's code (`hl_module_init_aot`: nothing is decoded or compiled), so the C code shares every layout decision
+ * with the JIT. */
 #include <hl.h>
 #include <hlmodule.h>
 #include <hlc_prelude.h>
 
 HL_API vbyte *hl_sys_exe_path( void );
 
-extern const unsigned long long hlc_image[]; // the image's bytes as little-endian words
-extern const int hlc_image_size;
+extern hl_code hlc_code;
+/* The function table and the global types of `hlc_code`, zero until the start fills them: a slot and a type per function,
+ * and a type per global, by index in the type table. */
+extern hl_type hlc_type_table[];
+extern const int hlc_function_indices[];
+extern const int hlc_global_type_indices[];
+/* The member names by their first UTF-16 unit in `hlc_names`, with the hash `image.c` gave each in the data. */
+extern const unsigned long long hlc_names[];
+extern const int hlc_member_count;
+extern const int hlc_member_names[];
+extern const int hlc_member_hashes[];
+/* The constant objects and the global each one is. */
+extern const int hlc_constant_count;
+extern void *const hlc_constant_objects[];
+extern const int hlc_constant_globals[];
+/* The lifetime groups of types (docs/adr/0037). */
+extern const int hlc_lifetime_count;
+extern const char *const hlc_lifetime_names[];
+extern const int hlc_lifetime_sizes[];
+extern const int hlc_lifetime_types[];
 extern void *hlc_functions[];
 extern const hl_native_registration hlc_native_registrations[]; // by position in the native table; NULL for a loaded library's
 extern const int hlc_slot_count;
@@ -21,10 +40,8 @@ extern const int hlc_alloc_count;
 extern const int hlc_alloc_types[];
 extern hl_jit_alloc_data *const hlc_alloc_refs[];
 /* The generated code names types, globals and natives by stable names, not table positions, so an added type recompiles only
- * the files that use it; image.c lists each named one with its position, and the pointers are set here before anything runs. */
-extern const int hlc_type_ref_count;
-extern hl_type **const hlc_type_refs[];
-extern const int hlc_type_ref_indices[];
+ * the files that use it. image.c points each type's name at its data; it lists the other named ones with their positions, and
+ * those pointers are set here before anything runs. */
 extern const int hlc_global_ref_count;
 extern void **const hlc_global_refs[];
 extern const int hlc_global_ref_indices[];
@@ -39,8 +56,6 @@ HL_API void hx_set_program_build_id( const char *id );
 
 void hlc_stack_init( hl_module *m, void **functions, int count );
 void hlc_expand_exception_stack( void );
-
-static hl_type *hlc_types;
 
 static void hlc_fail( const char *message, int a, int b, int c ) {
 	fprintf(stderr, "hlc: %s (%d, %d, %d)\n", message, a, b, c);
@@ -152,7 +167,7 @@ static void hlc_check_layouts( hl_module *m ) {
 	const int *p = hlc_object_layouts;
 	while( *p >= 0 ) {
 		int type = *p++, count = *p++;
-		hl_runtime_obj *rt = hl_get_obj_rt(hlc_types + type);
+		hl_runtime_obj *rt = hl_get_obj_rt(hlc_code.types + type);
 		for(int i=0;i<count;i++) {
 			int field = *p++, offset = *p++;
 			if( rt->fields_indexes[field] != offset )
@@ -172,6 +187,39 @@ static bool hlc_layouts_checked( void ) {
 #endif
 }
 
+/* Makes the runtime know the member names, which field reflection and error messages ask for by hash. */
+static void hlc_register_names( void ) {
+	for(int i=0;i<hlc_member_count;i++) {
+		int hash = hl_hash_lasting((const uchar*)hlc_names + hlc_member_names[i]);
+		if( hash != hlc_member_hashes[i] )
+			hlc_fail("member name hash differs from the runtime's", i, hlc_member_hashes[i], hash);
+	}
+}
+
+static void hlc_fill_tables( void ) {
+	for(int i=0;i<hlc_code.nfunctions;i++) {
+		hl_function *f = hlc_code.functions + i;
+		f->findex = hlc_function_indices[i * 2];
+		f->type = hlc_type_table + hlc_function_indices[i * 2 + 1];
+	}
+	for(int i=0;i<hlc_code.nglobals;i++)
+		hlc_code.globals[i] = hlc_type_table + hlc_global_type_indices[i];
+}
+
+/* The owner of each type of a lifetime group, which only the runtime can name. */
+static void hlc_assign_lifetimes( void ) {
+	if( hlc_lifetime_count == 0 ) return;
+	void **owners = (void**)calloc(hlc_code.ntypes + 1,sizeof(void*));
+	if( owners == NULL ) hlc_fail("out of memory for lifetime groups", hlc_lifetime_count, 0, 0);
+	const int *type = hlc_lifetime_types;
+	for(int g=0;g<hlc_lifetime_count;g++) {
+		void *owner = hl_gc_lifetime(hlc_lifetime_names[g]);
+		for(int i=0;i<hlc_lifetime_sizes[g];i++)
+			owners[*type++] = owner;
+	}
+	hlc_code.type_lifetimes = owners;
+}
+
 // The program, run by the SDK's entry points (haxeon_app.c), as an app's development build runs its module. Its arguments are
 // the runtime's characters: UTF-16 on Windows, where the entry points are wide (-municode).
 #ifdef HL_WIN
@@ -181,7 +229,6 @@ int haxeon_app_run( int argc, char *argv[] ) {
 #endif
 	vdynamic *ret;
 	bool isExc = false;
-	char *error = NULL;
 #ifdef HLC_STATIC_LIBRARIES
 	hlc_register_static_libraries();
 #endif
@@ -201,22 +248,22 @@ int haxeon_app_run( int argc, char *argv[] ) {
 #endif
 	}
 	hx_set_program_build_id(hlc_build_id);
-	hl_code *code = hl_code_read_image((const unsigned char*)hlc_image, hlc_image_size, &error);
-	if( code == NULL ) {
-		fprintf(stderr, "hlc: invalid module image: %s\n", error ? error : "?");
-		return 70;
-	}
+	hl_code *code = &hlc_code;
+	hlc_fill_tables();
+	hlc_register_names();
+	hlc_assign_lifetimes();
 	hl_setup.static_call = hlc_static_call;
 	hl_setup.get_wrapper = hlc_get_wrapper;
 	hl_module *m = hl_module_alloc(code);
+	if( m != NULL ) {
+		// The constants are in their globals before initialization, which then leaves them alone and roots the others.
+		for(int i=0;i<hlc_constant_count;i++)
+			*(void**)(m->globals_data + m->globals_indexes[hlc_constant_globals[i]]) = hlc_constant_objects[i];
+	}
 	if( m == NULL || !hl_module_init_aot(m, hlc_functions, hlc_native_registrations) ) {
 		fprintf(stderr, "hlc: module initialization failed\n");
 		return 70;
 	}
-	hl_code_free_function_data(code);
-	hlc_types = code->types;
-	for(int i=0;i<hlc_type_ref_count;i++)
-		*hlc_type_refs[i] = hlc_types + hlc_type_ref_indices[i];
 	for(int i=0;i<hlc_global_ref_count;i++)
 		*hlc_global_refs[i] = m->globals_data + m->globals_indexes[hlc_global_ref_indices[i]];
 	hlc_link_static_libraries(m);
@@ -227,7 +274,7 @@ int haxeon_app_run( int argc, char *argv[] ) {
 	// The collector describes its allocation fast path for each type the code allocates inline; an empty descriptor allocates
 	// through hl_alloc_obj.
 	for(int i=0;i<hlc_alloc_count;i++)
-		if( !hl_jit_alloc_supported() || !hl_jit_alloc_prepare(hlc_types + hlc_alloc_types[i], hlc_alloc_refs[i])
+		if( !hl_jit_alloc_supported() || !hl_jit_alloc_prepare(code->types + hlc_alloc_types[i], hlc_alloc_refs[i])
 			|| !hl_inline_alloc_layout(hlc_alloc_refs[i]) )
 			memset(hlc_alloc_refs[i], 0, sizeof(hl_jit_alloc_data));
 	vclosure cl = { 0 };

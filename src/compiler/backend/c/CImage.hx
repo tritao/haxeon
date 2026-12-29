@@ -1,18 +1,16 @@
 package compiler.backend.c;
 
 import compiler.backend.hl.HlCode;
-import compiler.backend.hl.HlFunction;
-import compiler.backend.hl.HlWriter;
 import compiler.core.InternalError;
 
 /**
- * `image.c` of a C build (docs/design/AOT_BACKEND.md): the module image the runtime builds its types, globals, natives and
- * constants from, the slot table, the generated functions by C name, the call trampolines, the tables the entry point fills
+ * `image.c` of a C build (docs/design/AOT_BACKEND.md): the module's `hl_code`, the runtime's types, globals, natives and
+ * constants as initialized data (`CStaticCode`), the slot table, the generated functions by C name, the call trampolines, the tables the entry point fills
  * the files' pointers from, and the layouts the runtime checks. It is written last, from the tables of `module` once every
  * function is written, and is the one file that depends on table positions.
  */
 class CImage {
-	/** Room for what a small program's image file holds beside its image. */
+	/** Room for what a small program's image file holds beside its tables. */
 	static inline final RESERVED_BYTES = 65536;
 
 	final module:CModule;
@@ -166,7 +164,7 @@ class CImage {
 	}
 
 	/** The definition of `bytes` as the array `name`. */
-	static function words(buffer:CText, name:String, bytes:haxe.io.Bytes):Void {
+	public static function words(buffer:CText, name:String, bytes:haxe.io.Bytes):Void {
 		// As little-endian 64-bit words, the byte order of every HashLink target: a C compiler reads an eighth of the numbers it
 		// would read as bytes.
 		buffer.add('const unsigned long long $name[] = {');
@@ -194,7 +192,7 @@ class CImage {
 
 	/**
 	 * The functions' names, which stack traces show as the JIT's do: `hlc_qualified_names`, a zero after each, and where each slot's
-	 * begins. They are not in the image, which the runtime decodes at every start.
+	 * begins. The `hl_code` does not hold them.
 	 */
 	function qualifiedNames(buffer:CText):Void {
 		var starts = [for (_ in 0...module.slotTypes.length) -1], names = new haxe.io.BytesBuffer();
@@ -208,32 +206,19 @@ class CImage {
 	}
 
 	/**
-	 * The module image: this module with every function's body empty, which the runtime decodes into its types, globals,
-	 * natives and constants (`hl_code_read`, `hl_module_init`) before the slots are pointed at the C functions; the slot table;
-	 * and the layouts the C code assumes, which the runtime checks against its own before running anything. What the text
-	 * names is `named`, so its declarations are written before it is.
+	 * The module's `hl_code` as data (`CStaticCode`); the slot table; and the layouts the C code assumes, which the runtime
+	 * checks against its own when asked to. What the text names is `named`, so its declarations are written before it is.
 	 */
 	public function write(buffer:CText):Void {
-		var stubbed = new HlCode();
-		stubbed.ints = code.ints;
-		stubbed.floats = code.floats;
-		stubbed.strings = code.strings;
-		stubbed.types = code.types;
-		stubbed.globals = code.globals;
-		stubbed.natives = code.natives;
-		stubbed.constants = code.constants;
-		stubbed.typeLifetimes = code.typeLifetimes;
-		stubbed.entryPoint = code.entryPoint;
-		stubbed.functions = [for (fn in code.functions) new HlFunction(fn.type, fn.functionIndex, [], [])];
-		var bytes = HlWriter.encode(stubbed);
-		// Room for all of the text, so that the largest file's buffer does not double. A byte of the image or of the names is up to
-		// 19 characters in 8 of a word table; the names are written twice more, and the tables of types about double the image.
-		var reserved = bytes.length;
+		// Room for most of the text, so that the largest file's buffer does not double as often.
+		var reserved = 0;
 		for (name in code.functionNames)
 			reserved += name.byteLength();
-		buffer.reserve(reserved * 5 + RESERVED_BYTES);
-		buffer.add('const int hlc_image_size = ${bytes.length};\n');
-		words(buffer, "hlc_image", bytes);
+		for (value in code.strings)
+			reserved += value.byteLength();
+		buffer.reserve(reserved * 5 + code.types.length * 200 + RESERVED_BYTES);
+		buffer.add("#include <hlmodule.h>\n\n");
+		new CStaticCode(module).write(buffer);
 		qualifiedNames(buffer);
 		buffer.add('const int hlc_slot_count = ${module.slotTypes.length};\n');
 		buffer.add('const int hlc_entry = ${code.entryPoint};\n');
@@ -257,10 +242,13 @@ class CImage {
 		buffer.add("\n\t{NULL,-1}};\n\n");
 		registrations(buffer);
 		trampolines(buffer);
-		// What the files name by stable names, each pointed at by the entry point before anything runs: the type descriptors, the
+		// What the files name by stable names: the type descriptors, and, pointed at by the entry point before anything runs, the
 		// globals, the natives' pointers and the inline allocation descriptors.
-		references(buffer, "hl_type", "type", [for (type in module.used.types.keys()) type],
-			index -> module.typeNames[index]);
+		var usedTypes = [for (type in module.used.types.keys()) type];
+		usedTypes.sort((a, b) -> a - b);
+		for (type in usedTypes)
+			buffer.add('hl_type *${module.typeNames[type]} = ${CStaticCode.typeAddress(type)};\n');
+		buffer.add("\n");
 		references(buffer, "void", "global", [for (global in module.used.globals.keys()) global],
 			index -> module.globalNames[index]);
 		references(buffer, "void", "native", [for (slot in module.used.natives.keys()) slot], slot -> {

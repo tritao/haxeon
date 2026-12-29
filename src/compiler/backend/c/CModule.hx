@@ -59,7 +59,7 @@ private typedef HlcModuleGroupResult = {
 
 /**
  * The C sources of one HashLink assembly (docs/design/AOT_BACKEND.md): `hlc.h` with what every file shares, one file per
- * Haxe source of the functions, each with the declarations it uses, and `image.c` (`CImage`) with the module image the
+ * Haxe source of the functions, each with the declarations it uses, and `image.c` (`CImage`) with the module data the
  * runtime builds its types from, the slot table and the layout checks. `code`, `symbols` and `slots` are the assembly's;
  * `program` is the program it lowered.
  */
