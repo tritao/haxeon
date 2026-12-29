@@ -1,10 +1,12 @@
 package editor.lsp;
 
 import compiler.service.LanguageServiceReferences;
+import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Token.TokenKind;
 import compiler.syntax.TokenTable;
 import editor.lsp.DocumentStore.LspDocument;
+import editor.lsp.LspSyntax.SyntaxProjects;
 import haxe.Json;
 import workspace.FileUri;
 
@@ -32,13 +34,17 @@ class ColdColors {
 	/** Whether the editor colors words, literals and comments itself (`SemanticTokenEncoder`). */
 	var augments = false;
 
+	/** The projects as `initialize` found them, whose defines decide a document's conditional branches. */
+	var projects = new SyntaxProjects(0, [], []);
+
 	function new() {}
 
 	/** The editor takes a refresh of its colors (`refreshes`), and colors the syntax itself (`augments`), as `initialize` says. */
-	function configure(refreshes:Bool, augments:Bool):Void {
+	function configure(refreshes:Bool, augments:Bool, projects:SyntaxProjects):Void {
 		mutex.acquire();
 		cold = refreshes;
 		this.augments = augments;
+		this.projects = projects;
 		mutex.release();
 	}
 
@@ -71,7 +77,7 @@ class ColdColors {
 			return null;
 		var uri:String = cast rawUri;
 		mutex.acquire();
-		var document = cold ? texts.get(uri) : null, augments = this.augments;
+		var document = cold ? texts.get(uri) : null, augments = this.augments, projects = this.projects;
 		mutex.release();
 		if (document == null)
 			return null;
@@ -82,7 +88,8 @@ class ColdColors {
 				start = LspProtocol.positionOffset(document, LspProtocol.required(range, "start")).toInt();
 				end = LspProtocol.positionOffset(document, LspProtocol.required(range, "end")).toInt();
 			}
-			encoded(document, augments, start, end);
+			encoded(document, augments, projects.expectedDefines(document.path) ?? LspSyntax.definesOf(null), start,
+				end);
 		} catch (_:haxe.Exception) null;
 		if (data == null)
 			return null;
@@ -115,9 +122,11 @@ class ColdColors {
 	}
 
 	/** The tokens of `document` that touch `from` to `to`, as LSP encodes them. */
-	static function encoded(document:LspDocument, augments:Bool, from:Int, to:Int):Array<Int> {
+	static function encoded(document:LspDocument, augments:Bool, defines:Map<String, String>, from:Int,
+			to:Int):Array<Int> {
 		var file = document.snapshot,
-			tokens = new Lexer(file).tokenizeTable(),
+			// The branches of other defines are blanked, as they are for the analysis: the lexer takes no `#`.
+			tokens = new Lexer(file, ConditionalCompilation.process(file, defines, false).text).tokenizeTable(),
 			encoder = new SemanticTokenEncoder(file, augments),
 			comments = augments ? [] : LanguageServiceReferences.commentSpans(file, from, to),
 			nextComment = 0,

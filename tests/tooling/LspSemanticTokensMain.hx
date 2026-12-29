@@ -563,7 +563,7 @@ class LspSemanticTokensMain {
 			}, 64, NO_PAUSE_MS),
 				cold = "file:///workspace/Cold.hx",
 				text =
-				"class Cold {\n\tfinal size:Int = 4; // a note\n\tfunction twice(by:Int):Int return size * by;\n}\n";
+				"class Cold {\n\tfinal size:Int = #if haxeon 4 #else 5 #end; // a note\n\tfunction twice(by:Int):Int return size * by;\n}\n";
 		function send(message:Dynamic):Void {
 			message.jsonrpc = "2.0";
 			dispatcher.dispatch(Json.stringify(message));

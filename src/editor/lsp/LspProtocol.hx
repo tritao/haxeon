@@ -392,7 +392,6 @@ class LspProtocol {
 		var params = required(request, "params");
 		features.completionSnippets = clientCompletionSnippets(params);
 		refreshSupported.set("semanticTokens", clientRefreshSupport(params, "semanticTokens"));
-		coldColors.configure(clientRefreshSupport(params, "semanticTokens"), clientAugmentsSyntax(params));
 		refreshSupported.set("diagnostic", clientRefreshSupport(params, "diagnostics"));
 		refreshSupported.set("inlayHint", clientRefreshSupport(params, "inlayHint"));
 		project.initialize(params, sources);
@@ -402,6 +401,8 @@ class LspProtocol {
 			configure(project.configurations[0]);
 		else if (project.implicitConfiguration != null)
 			configure(project.implicitConfiguration);
+		coldColors.configure(clientRefreshSupport(params, "semanticTokens"), clientAugmentsSyntax(params),
+			syntaxProjects(0));
 		var result = [response(id, initializeResult())];
 		for (message in project.errors)
 			result.push(projectProblem(message));
