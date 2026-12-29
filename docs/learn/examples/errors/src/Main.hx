@@ -9,14 +9,14 @@ enum ConfigError {
 }
 
 function parsePort(text:String):Result<Int, ParseError> {
-	if (text.length == 0)
+	if (text.isEmpty())
 		return Err(Empty);
-	var value = 0;
-	for (index in 0...text.length) {
-		var code = text.charCodeAt(index);
+	var value = 0, at = 0;
+	for (code in text.codePoints()) {
 		if (code < "0".code || code > "9".code)
-			return Err(BadDigit(index));
+			return Err(BadDigit(at));
 		value = value * 10 + code - "0".code;
+		at++;
 	}
 	return Ok(value);
 }

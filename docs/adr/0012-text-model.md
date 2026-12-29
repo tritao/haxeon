@@ -4,9 +4,8 @@ Date: 2026-11-30
 
 ## Status
 
-Accepted, staged: steps 1–4 are landed; step 5 waits on [ADR 0006](0006-haxeon-only-compiler-source.md)'s gates below. It continues
-[ADR 0007](0007-standard-library-layout.md), which leaves Haxe's API to a compatibility package, into what a `String`
-is.
+Done: steps 1–5 are landed. It continues [ADR 0007](0007-standard-library-layout.md), which leaves Haxe's API to a
+compatibility package, into what a `String` is. The Context below describes what this replaced.
 
 ## Context
 
@@ -110,24 +109,27 @@ that confusion enters.
      count of units (an ASCII string's being its byte length) keeps ASCII text (all of the compiler's input today) O(1).
    - **Gate:** main-thread instruction counts on self-compile and the edit benchmarks, plus differential tests on
      non-ASCII text against stock Haxe. Self-compile cannot catch a mistake here, because its input is ASCII.
-5. **The integer API leaves core.** This happens once [ADR 0006](0006-haxeon-only-compiler-source.md)'s gates hold, so
-   the compiler's source no longer builds with stock Haxe:
-   - `length`, `charCodeAt`, `substr`, `substring` and integer `indexOf` move to the compatibility package, as the
-     UTF-16 view;
-   - the coordinate layer is deleted on every target.
+5. **The integer API leaves core** *(landed)*, after [ADR 0006](0006-haxeon-only-compiler-source.md)'s gates held:
+   - `length`, `charCodeAt`, `charAt`, `substr`, `substring`, `indexOf` and `lastIndexOf` on a `String` compile only with
+     `--compat=haxe` (and inside the standard library, which implements that API). Without it, each is E1005, naming the
+     replacement. They are still compiler builtins, not members declared in `stdlib/compat/`: compat is what admits them.
+   - No string is counted unless Haxe's API can ask. On HashLink and the C backend the `length` field stays in `vstring`,
+     because `libhl` requires it. A program built without compat leaves the field unnamed and uncounted (-1), and the
+     runtime counts when something asks; a program built with compat counts each string when it is made, as before.
+   - On Wasm the count is gone from the string header and the GC struct. `length` and `charCodeAt` read the UTF-8 bytes on
+     each call, so they are linear, and a loop that indexes a long string by integers is quadratic.
+   - `tests/integration/test-integer-text.hx` keeps the integer calls out of `src`, the packages and `std`.
 
-   None of this is a shim. Until step 5 the Haxe methods are the existing API; after it they are in the package that
-   holds Haxe's API.
+   None of this is a shim: the methods are now part of Haxe's API, which a program asks for.
 
 ## Consequences
 
 - Every target answers the same sizes and positions, so serialized offsets, hashes and tests do not vary by target.
-- Text crosses FFI, files, sockets and wire formats without transcoding once step 4 lands. Until then HashLink keeps
-  paying for it at those boundaries, as today.
+- Text crosses FFI, files, sockets and wire formats without transcoding.
 - `text.charCodeAt(i)` in a loop is the idiom that gets slower. After step 4 it costs O(1) only on ASCII text, so `std`
   and the UI move to views and indices first (step 3).
-- The compiler's own source keeps the integer API until step 5. That source has about 1,350 integer-index calls; they
-  stay correct because the coordinate layer preserves their meaning.
+- The compiler's own source reads text through `TextIndex`, views and searches. It is still built with `--compat=haxe`,
+  for `Sys` and `haxe.io`, so the check above, not the compiler, is what keeps integer calls out of it.
 
 ## Rejected
 

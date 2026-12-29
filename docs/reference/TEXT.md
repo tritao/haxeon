@@ -20,16 +20,19 @@ function main():Int {
 
 ## Building text
 
-A `StringBuilder` collects text: `append(text)`, `appendChar(code)`, `length` (in code units, as `String.length` counts
-them) and `toString()`, which leaves the builder as it was so appending can go on. On HashLink and the C backend what is
+A `StringBuilder` collects text: `append(text)`, `appendChar(code)`, `byteLength()` (UTF-8 bytes),
+`utf16Length()` (UTF-16 units, for the edges that need them) and `toString()`, which leaves the builder as it was so appending can go on. On HashLink and the C backend what is
 appended is copied into one growing buffer in the runtime, so the parts do not stay alive; on Wasm the parts are joined
 once, when `toString` is called. Haxe's `StringBuf` is the same buffer under Haxe's names (`add`, `addChar`, `addSub`).
 
 ## Positions in text
 
-Strings store UTF-8 on every target. The Haxe-compatible `length`, `charCodeAt`, `indexOf` and `substring`
-count UTF-16 code units. The methods below use `std.text.TextIndex` for positions instead: a boundary
-between code points that only makes sense in the original string.
+Strings store UTF-8 on every target. A position is a `std.text.TextIndex`: a boundary between code points that only
+makes sense in the string it came from.
+
+Haxe's `length`, `charCodeAt`, `charAt`, `substr`, `substring`, `indexOf` and `lastIndexOf` count UTF-16 code units.
+They are part of Haxe's API, so they compile only with `--compat=haxe` (`compat = ["haxe"]` in `haxeon.toml`). On Wasm
+`length` and `charCodeAt` count from the start of the string on each call.
 
 | Call | Answers |
 | --- | --- |
@@ -115,8 +118,8 @@ matches are checked against RE2's, on RE2's own search tests. A program that use
 Unicode tables they read, about 15 KB, decoded only when a pattern uses a property or `(?i)`.
 
 Haxe's `EReg`, and the `~/pattern/options` literal, run on this engine too, so they take the same syntax: `$` is the end
-of the text, with no final line feed passed over unless the `m` option is given. Their positions count code units, as
-`String.length` does.
+of the text, with no final line feed passed over unless the `m` option is given. Their positions count UTF-16 code units, as
+Haxe's API does.
 
 | Call | Answers |
 | --- | --- |
@@ -209,5 +212,5 @@ A `String` pads itself to a width, and `Format` lays text out and writes numbers
 | `Format.hex(value, digits = 1)` | an `Int`'s 32 bits in lowercase hexadecimal, zeros before to `digits`: `-1` is `ffffffff` |
 
 Text already as wide is returned as it is, never cut. Widths count code points, not UTF-16 units or grapheme
-clusters: `"😀".padStart(2, ".")` gives `".😀"` even though `"😀".length` is already 2.
+clusters: `"😀".padStart(2, ".")` gives `".😀"` though the emoji is two UTF-16 units.
 
