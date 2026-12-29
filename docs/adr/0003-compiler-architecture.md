@@ -282,6 +282,14 @@ and never reach a compiler. The `LanguageService` itself is made on that first a
 its compiler and any build or base cache it loads: while a session serves every request, the language server makes no compiler
 at all. This is the memory decision 9 was after on the editor's side.
 
+Seventh step (2026-12-29): what needs no compiler no longer waits for one. Folding, selection ranges, formatting and document
+links are answered on a thread of their own (`LspSyntaxLane`), and `.hxon` documents on another (`LspHxonLane`). Each thread gets
+the documents' notifications with its requests in the order the client sent them and keeps documents of its own, so a request
+reads the edits before it and none after, without a lock. The worker publishes what they need of the projects as a value that
+never changes (`SyntaxProjects`). The editor's own compiler, for its part, keeps the compilers of the last three configurations
+(`LanguageService.configurationCompilerLimit`, and `configurationHeapBudget` for the heap) though no document of theirs is open:
+one `LanguageService` holds them all, so an edit of a file they share reaches each.
+
 ### 10. Incremental equals fresh, enforced
 
 The invariant stays absolute: an incremental result equals a fresh compile, byte for byte for module output.

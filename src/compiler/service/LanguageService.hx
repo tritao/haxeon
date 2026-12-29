@@ -33,6 +33,8 @@ import compiler.syntax.Parser;
 import compiler.syntax.TokenTable;
 import compiler.types.DeclarationIndex.DeclarationKind;
 import compiler.types.Type.CompilerType;
+import haxe.ds.ReadOnlyArray;
+import std.memory.Collector;
 
 /** Editor-facing declaration summary, optionally marked as stale. */
 typedef DocumentSymbol = {
@@ -244,26 +246,53 @@ class LanguageService {
 	var activeSourceScope:Null<Array<String>> = null;
 
 	/**
-		How many project configurations keep their compiler, the active one included. Keeping two avoids cold-compile
-		ping-pong in two-project workspaces while keeping memory bounded; going back to an evicted configuration types
-		that configuration's closure again.
-	 **/
-	public var configurationCompilerLimit = 2;
+	 * How many project configurations keep their compiler, the active one included: going back to one of them types nothing again
+	 * but what was edited since, as `update` and `remove` reach each compiler that has the file. The one used longest ago goes
+	 * first, and types its whole closure again when it comes back.
+	 */
+	public var configurationCompilerLimit = 3;
 
-	/** Evicts inactive cached configuration compilers whose keys fail `keep`, keeping the active compiler. */
-	public function pruneInactiveConfigurations(keep:(String) -> Bool):Void {
-		var index = configurationOrder.length;
-		while (index-- > 0) {
-			var key = configurationOrder[index];
-			if (key == activeConfiguration || keep(key))
-				continue;
-			configurationOrder.splice(index, 1);
-			var evictedCompiler = configurationCompilers.get(key);
-			configurationCompilers.remove(key);
-			if (evictedCompiler != null && evictedCompiler != compiler)
-				evictedCompiler.retireSources();
-			configurationScopes.remove(key);
-			analysisOutcomes.remove(key);
+	/**
+	 * The size of the heap past which a switch of configuration also lets go of the inactive compiler used longest ago, whatever
+	 * their number. One each switch: the heap holds what it let go of until the next collection.
+	 */
+	public var configurationHeapBudget:Int64 = 1536 * 1024 * 1024;
+
+	/** The configurations whose compiler is kept, as `configurationKey` names them, the one used longest ago first. */
+	public function warmConfigurations():ReadOnlyArray<String>
+		return configurationOrder;
+
+	/** What names the compiler of a configuration: configurations with the same sources and FFI share it. */
+	public static inline function configurationKey(scopeIdentity:String, ffiIdentity:String):String
+		return scopeIdentity + "\n" + ffiIdentity;
+
+	/** Lets go of the inactive compilers whose configurations fail `keep`. */
+	public function pruneInactiveConfigurations(keep:(String) -> Bool):Void
+		for (key in configurationOrder.copy())
+			if (key != activeConfiguration && !keep(key))
+				dropConfiguration(key);
+
+	/** Lets go of the inactive compilers past `configurationCompilerLimit` and `configurationHeapBudget`. */
+	function trimConfigurations():Void {
+		var limit = configurationCompilerLimit < 1 ? 1 : configurationCompilerLimit;
+		// The active configuration is the last.
+		if (configurationOrder.length > 1 && configurationOrder.length <= limit
+			&& Collector.heapBytes() > configurationHeapBudget)
+			dropConfiguration(configurationOrder[0]);
+		while (configurationOrder.length > limit)
+			dropConfiguration(configurationOrder[0]);
+	}
+
+	/** Lets go of the compiler of the inactive configuration `key`, with its sources' text and the store it has mapped. */
+	function dropConfiguration(key:String):Void {
+		configurationOrder.remove(key);
+		configurationScopes.remove(key);
+		analysisOutcomes.remove(key);
+		var dropped = configurationCompilers.get(key);
+		configurationCompilers.remove(key);
+		if (dropped != null && dropped != compiler) {
+			dropped.retireSources();
+			dropped.close();
 		}
 	}
 
@@ -550,7 +579,7 @@ class LanguageService {
 			?warnings:Array<compiler.WarningRule>, ?escapingClosures:Array<String>,
 			?sourceScope:Array<String>, ?buildCacheDirectories:Array<String>, compatHaxe:Bool = false):Void {
 		requireOwnCompiler();
-		var key = scopeIdentity + "\n" + ffiIdentity,
+		var key = configurationKey(scopeIdentity, ffiIdentity),
 			nextNullSafety = nullSafety == null ? [] : nullSafety,
 			nextSourcePackages = sourcePackages == null ? [] : sourcePackages,
 			nextWarnings = warnings == null ? [] : warnings,
@@ -579,7 +608,7 @@ class LanguageService {
 		this.documentedPackage = documentedPackage;
 		if (activeConfiguration != key) {
 			// Typed declarations and frozen FFI models belong to one configuration.
-			// Keep at most configurationCompilerLimit of them; updates reach every cached scope that owns the path.
+			// `trimConfigurations` bounds how many are kept; updates reach every cached scope that owns the path.
 			var selected = configurationCompilers.get(key);
 			if (selected == null) {
 				if (activeConfiguration == null && key == "default\n" && ffi == null && nextScope == null) {
@@ -611,18 +640,7 @@ class LanguageService {
 			activeConfiguration = key;
 			configurationOrder.remove(key);
 			configurationOrder.push(key);
-			var limit = configurationCompilerLimit < 1 ? 1 : configurationCompilerLimit;
-			while (configurationOrder.length > limit) {
-				var evicted = configurationOrder.shift();
-				if (evicted != null) {
-					var evictedCompiler = configurationCompilers.get(evicted);
-					configurationCompilers.remove(evicted);
-					if (evictedCompiler != null && evictedCompiler != compiler)
-						evictedCompiler.retireSources();
-					configurationScopes.remove(evicted);
-					analysisOutcomes.remove(evicted);
-				}
-			}
+			trimConfigurations();
 			apiBuilder = null;
 			apiBuilderProgram = null;
 			apiBuilderDeclarations = null;

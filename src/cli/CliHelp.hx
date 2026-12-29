@@ -379,10 +379,11 @@ class CliHelp {
 					name: "lsp",
 					summary: "The language server, over standard input and output",
 					details: [
-						"Usage: haxeon lsp [--no-server]",
+						"Usage: haxeon lsp [--no-server] [--warm-projects=N]",
 						"",
 						"  --no-server                  Answer every request in the language server, not in the session the project's",
-						"                               last haxeon check keeps"
+						"                               last haxeon check keeps",
+						"  --warm-projects=N            Keep what the language server itself typed of the N projects used last (3)"
 					]
 				},
 				{

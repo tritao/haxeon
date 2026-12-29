@@ -8,7 +8,6 @@ import compiler.driver.CompilerServerProtocol.EditorQueryKind;
 import compiler.driver.CompilerServerProtocol.ServedHierarchyItem;
 import compiler.driver.CompilerServerProtocol.ServedSignature;
 import compiler.service.LanguageService.TextEdit;
-import compiler.service.SyntaxFeatures;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol.EncodedResult;
 import editor.lsp.LspProtocol.LocalRequirement;
@@ -404,31 +403,31 @@ class LspFeatureHandlers {
 			kind: "quickfix",
 			diagnostics: [LspDocumentSync.diagnosticJson(diagnostic)],
 			isPreferred: preferred,
-			edit: workspaceEditJson(protocol, edits)
+			edit: workspaceEditJson(protocol.documents, edits)
 		};
 
-	/** The workspace edit of `edits` (a code action's or a rename's), by file, versioned for the documents open. */
-	function workspaceEditJson(protocol:LspProtocol, edits:Array<ActionEdit>):Dynamic {
+	/** The workspace edit of `edits` (a code action's or a rename's), by file, versioned for those of `documents`. */
+	static function workspaceEditJson(documents:DocumentStore, edits:Array<ActionEdit>):Dynamic {
 		var changes:Map<String, Array<Dynamic>> = [],
-			openTargets:Map<String, LspDocument> = [],
+			versions:Map<String, Int> = [],
 			order:Array<String> = [];
 		for (edit in edits) {
-			var uri = protocol.documents.uri(edit.path),
-				open = protocol.documents.forPath(edit.path),
+			var uri = documents.uri(edit.path),
+				open = documents.forPath(edit.path),
 				existing = changes.get(uri);
 			if (existing == null) {
 				changes.set(uri, existing = []);
 				order.push(uri);
 			}
 			if (open != null)
-				openTargets.set(uri, open);
+				versions.set(uri, open.version);
 			existing.push({range: edit.range, newText: edit.newText});
 		}
 		return {documentChanges: [for (uri in order)
 			{
 				textDocument: {
 					uri: uri,
-					version: protocol.versionOf(openTargets.get(uri))
+					version: versions.get(uri)
 				},
 				edits: changes.get(uri)
 			}]};
@@ -608,117 +607,6 @@ class LspFeatureHandlers {
 		};
 	}
 
-	/**
-	 * The defines `document`'s configuration compiles it with, which decide its conditional compilation for the features that read
-	 * only its syntax (`SyntaxFeatures`): those answer of the document's text alone, so no compiler, a session's or the editor's,
-	 * loads or analyses anything for them.
-	 */
-	function syntaxDefines(protocol:LspProtocol, document:LspDocument):Map<String, String> {
-		var configuration = protocol.project.configurationFor(document.path, protocol.activeConfigurationId),
-			defines = configuration == null
-				? compiler.backend.BackendTargets.defines("hl") : configuration.defines.copy();
-		return [for (define in defines) define => "1"];
-	}
-
-	function foldingRanges(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Array<Dynamic> {
-		var document = protocol.document(request);
-		var result:Array<Dynamic> = [];
-		for (fold in SyntaxFeatures.foldingRanges(document.snapshot, syntaxDefines(protocol, document))) {
-			token.check();
-			var start:Dynamic = document.position(ByteOffset.of(fold.span.start)),
-				end:Dynamic = document.position(ByteOffset.of(fold.span.end));
-			if (start.line < end.line)
-				result.push({
-					startLine: start.line,
-					startCharacter: start.character,
-					endLine: end.line,
-					endCharacter: end.character,
-					kind: fold.kind
-				});
-		}
-		return result;
-	}
-
-	function formatting(protocol:LspProtocol, request:Dynamic, token:CancellationToken, ranged:Bool):Array<Dynamic> {
-		token.check();
-		// The editor's tabSize and insertSpaces are ignored: the project's haxeon.toml decides (ProjectFormat), so a file formats the
-		// same from every editor and from `haxeon fmt`. Read fresh per request, so an edit to the setting takes effect at once.
-		var document = protocol.document(request),
-			params = LspProtocol.required(request, "params"),
-			start = ByteOffset.ZERO,
-			end = ByteOffset.endOf(document.snapshot);
-		if (ranged) {
-			var range = LspProtocol.required(params, "range"),
-				startPosition = LspProtocol.required(range, "start"),
-				endPosition = LspProtocol.required(range, "end");
-			start = document.offset(LspProtocol.requiredInt(startPosition, "line"),
-				LspProtocol.requiredInt(startPosition, "character"));
-			end = document.offset(LspProtocol.requiredInt(endPosition, "line"),
-				LspProtocol.requiredInt(endPosition, "character"));
-		}
-		var edits = SyntaxFeatures.format(protocol.project.compilerPath(document.path), document.snapshot,
-			start.toInt(),
-			end.toInt(), new compiler.formatter.ProjectFormat().forFile(document.path));
-		return [for (edit in edits)
-			{
-				range: document.spanRange(edit.span), newText: edit.replacement
-			}];
-	}
-
-	function selectionRanges(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Array<Dynamic> {
-		var document = protocol.document(request),
-			positions:Array<Dynamic> = cast LspProtocol.required(LspProtocol.required(request, "params"), "positions"),
-			offsets:Array<Int> = [];
-		for (position in positions) {
-			token.check();
-			offsets.push(LspProtocol.positionOffset(document, position).toInt());
-		}
-		return [
-			for (spans in SyntaxFeatures.selectionRanges(document.snapshot, syntaxDefines(protocol, document), offsets))
-				selectionRange(document, spans)
-		];
-	}
-
-	static function selectionRange(document:LspDocument, spans:Array<compiler.core.Source.SourceSpan>):Dynamic {
-		var parent:Dynamic = null, index = spans.length - 1;
-		while (index >= 0) {
-			var item:Dynamic = {range: document.spanRange(spans[index])};
-			if (parent != null)
-				Reflect.setField(item, "parent", parent);
-			parent = item;
-			index--;
-		}
-		return parent;
-	}
-
-	function documentLinks(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Array<Dynamic> {
-		var document = protocol.document(request);
-		return [for (link in SyntaxFeatures.documentLinks(document.snapshot, syntaxDefines(protocol, document),
-			module -> linkedModuleFile(protocol, module), token))
-			{
-				range: document.spanRange(link.span),
-				target: protocol.documents.uri(protocol.project.diskPath(link.targetPath)),
-				tooltip: link.tooltip
-			}];
-	}
-
-	/**
-	 * The file an import of `module` opens: a workspace module's or an open document's (`sources`), else the standard library's,
-	 * so a link needs no compiler to have loaded it.
-	 */
-	function linkedModuleFile(protocol:LspProtocol, module:String):Null<String> {
-		var path = protocol.sources.pathOf(module);
-		if (path != null)
-			return path;
-		var stdlibRoot = sys.FileSystem.absolutePath(protocol.stdlib),
-			parts = module.split("."),
-			standard = haxe.io.Path.join([stdlibRoot].concat(parts)) + ".hx";
-		if (sys.FileSystem.exists(standard))
-			return standard;
-		var compat = haxe.io.Path.join([stdlibRoot, "compat"].concat(parts)) + ".hx";
-		return sys.FileSystem.exists(compat) ? compat : null;
-	}
-
 	function hover(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
 		var document = protocol.document(request),
 			offset = LspProtocol.positionOffset(document, LspProtocol.position(request));
@@ -895,7 +783,7 @@ class LspFeatureHandlers {
 					throw new LspRequestError(-32801, "Rename result is based on stale source");
 				codeActionEdit(protocol, edit);
 			}], newName);
-		return workspaceEditJson(protocol, edits);
+		return workspaceEditJson(protocol.documents, edits);
 	}
 
 	/** The start of the identifier (ASCII letters, digits, `_`) that ends at `position` of `source`. */

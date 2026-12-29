@@ -309,16 +309,16 @@ class LspLint {
 		if (started != null)
 			started();
 		// Lint rules only return Int byte offsets; discard transient SourceFiles registered while lexing/parsing.
-		var mark = SourceFile.registrationMark();
+		SourceFile.trackTransients();
 		try {
 			var found = analyze(document, token);
-			SourceFile.discardRegistrationsSince(mark, document.snapshot);
+			SourceFile.discardTransients(document.snapshot);
 			return found;
 		} catch (cancelled:CancellationError) {
-			SourceFile.discardRegistrationsSince(mark, document.snapshot);
+			SourceFile.discardTransients(document.snapshot);
 			throw cancelled;
 		} catch (_:haxe.Exception) {
-			SourceFile.discardRegistrationsSince(mark, document.snapshot);
+			SourceFile.discardTransients(document.snapshot);
 			return [];
 		}
 	}

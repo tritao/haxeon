@@ -110,6 +110,7 @@ class LspProtocolMain {
 			{range: {start: {line: 1, character: 5}, end: {line: 1, character: 5}}, rangeLength: 0, text: "!"},
 			{range: {start: {line: 0, character: 0}, end: {line: 0, character: 3}}, rangeLength: 3, text: "ONE"}
 		]);
+		incrementalDocument = incrementalStore.get(incrementalDocument.uri);
 		if (incrementalDocument.source != "ONE\n😀TWO!\nthree"
 			|| incrementalDocument.position(incrementalDocument.offset(1, 2)).character != 2)
 			throw "incremental LSP edits did not apply sequentially with UTF-16 positions";
@@ -122,10 +123,12 @@ class LspProtocolMain {
 			])
 		catch (_:Dynamic)
 			rejectedIncrementalBatch = true;
+		incrementalDocument = incrementalStore.get(incrementalDocument.uri);
 		if (!rejectedIncrementalBatch || incrementalDocument.version != 2
 			|| incrementalDocument.source != beforeRejectedSource)
 			throw "failed incremental LSP edit batch was not rolled back transactionally";
 		incrementalStore.applyChanges(incrementalDocument.uri, 3, [{text: "replacement"}]);
+		incrementalDocument = incrementalStore.get(incrementalDocument.uri);
 		if (incrementalDocument.source != "replacement")
 			throw "incremental synchronization rejected a compatible full-document change";
 		var service = new LanguageService("stdlib"),
@@ -438,7 +441,7 @@ class LspProtocolMain {
 			"package lib; class Helper { public function new() {} public function answer():Int return 2; public function diskOnly():Int return 3; }");
 		watchProtocol.handle(watchedFileMessage(watchHelperUri, 2));
 		watchMainSource = StringTools.replace(watchMainSource, "helper.answer", "helper.diskOnly");
-		watchDocument.replace(2, watchMainSource);
+		watchDocument = watchDocument.replaced(2, watchMainSource) ?? watchDocument;
 		watchProtocol.handle(documentChangeMessage(watchMainUri, 2, watchMainSource));
 		if (!definitionTargets(watchProtocol, watchMainUri, watchDocument, "diskOnly", 44, watchHelperUri))
 			throw "external source edit did not refresh unopened navigation";
@@ -457,7 +460,7 @@ class LspProtocolMain {
 			}
 		}));
 		watchMainSource = StringTools.replace(watchMainSource, "helper.diskOnly", "helper.overlayOnly");
-		watchDocument.replace(3, watchMainSource);
+		watchDocument = watchDocument.replaced(3, watchMainSource) ?? watchDocument;
 		watchProtocol.handle(documentChangeMessage(watchMainUri, 3, watchMainSource));
 		sys.io.File.saveContent(watchHelperPath,
 			"package lib; class Helper { public function new() {} public function answer():Int return 6; public function newestDisk():Int return 7; }");
@@ -470,7 +473,7 @@ class LspProtocolMain {
 			params: {textDocument: {uri: watchHelperUri}}
 		}));
 		watchMainSource = StringTools.replace(watchMainSource, "helper.overlayOnly", "helper.newestDisk");
-		watchDocument.replace(4, watchMainSource);
+		watchDocument = watchDocument.replaced(4, watchMainSource) ?? watchDocument;
 		watchProtocol.handle(documentChangeMessage(watchMainUri, 4, watchMainSource));
 		if (!definitionTargets(watchProtocol, watchMainUri, watchDocument, "newestDisk", 47, watchHelperUri))
 			throw "closing an overlay did not restore the newest disk source";

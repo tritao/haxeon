@@ -2,6 +2,7 @@ import LspTestSupport.applySemanticEdits;
 import LspTestSupport.request;
 import LspTestSupport.sameInts;
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.Source.SourceFile;
 import compiler.service.LanguageService;
 import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
@@ -59,21 +60,44 @@ private class HeldServer {
 		ask(1, "textDocument/hover", {position: {line: 0, character: 10}});
 		if (!service.entered.wait(20))
 			throw "the hover that holds the server did not start";
+		// The diagnostics of the open may have come before the hover: only what comes from here on counts.
+		mutex.acquire();
+		order.truncate(0);
+		answers.clear();
+		mutex.release();
 	}
 
 	public function release():Void
 		service.resume.release();
 
-	public function edit():Void {
+	public function edit(?replacement:String):Void {
 		version++;
 		notify("textDocument/didChange", {
 			textDocument: {uri: URI, version: version},
-			contentChanges: [{text: text(version)}]
+			contentChanges: [{text: replacement ?? text(version)}]
 		});
 	}
 
-	public function ask(id:Int, method:String, parameters:Dynamic):Void {
-		parameters.textDocument = {uri: URI};
+	public function open(uri:String, language:String, source:String):Void
+		notify("textDocument/didOpen", {
+			textDocument: {
+				uri: uri,
+				languageId: language,
+				version: 1,
+				text: source
+			}
+		});
+
+	/** Whether request `name` is answered by now. */
+	public function answered(name:String):Bool {
+		mutex.acquire();
+		var found = answers.exists(name);
+		mutex.release();
+		return found;
+	}
+
+	public function ask(id:Int, method:String, parameters:Dynamic, uri:String = URI):Void {
+		parameters.textDocument = {uri: uri};
 		dispatcher.dispatch(Json.stringify({
 			jsonrpc: "2.0",
 			id: id,
@@ -82,7 +106,7 @@ private class HeldServer {
 		}));
 	}
 
-	function notify(method:String, parameters:Dynamic):Void
+	public function notify(method:String, parameters:Dynamic):Void
 		dispatcher.dispatch(Json.stringify({jsonrpc: "2.0", method: method, params: parameters}));
 
 	/** The answer to request or the notification `name`, once it came. */
@@ -119,6 +143,10 @@ class LspSemanticTokensMain {
 		bodyEditsBesideErrors();
 		pureBodyEdits();
 		coldColors();
+		syntaxBesideTheWorker();
+		syntaxWaitsForItsProject();
+		syntaxOnShutdown();
+		transientSources();
 		Sys.println("PASS: semantic tokens of a range, ahead of diagnostics, given up on an edit, and at once beside errors and before an analysis");
 	}
 
@@ -229,6 +257,127 @@ class LspSemanticTokensMain {
 			throw 'the tokens of the latest text were answered ${Json.stringify(latest)}';
 		if (hover.error != null)
 			throw "an edit gave up a request other than for tokens";
+	}
+
+	/** Syntax requests and HXON documents are answered while the worker is held, each of the text as the edits before it left it. */
+	static function syntaxBesideTheWorker():Void {
+		var server = new HeldServer(),
+			plan = "file:///workspace/plan.hxon",
+			whole = {
+				start: {line: 0, character: 0},
+				end: {line: 3, character: 0}
+			};
+		server.hold();
+		var slowest = 0.0;
+		for (count in 1...30) {
+			// Each text has one more function to fold than the one before.
+			server.edit([for (index in 0...count) 'function f$index():Int {\nreturn $index;\n}\n'].join(""));
+			var started = Sys.time();
+			server.ask(100 + count, "textDocument/foldingRange", {});
+			var folds = server.answer(Std.string(100 + count));
+			slowest = Math.max(slowest, Sys.time() - started);
+			if (folds.error != null || folds.result.length != count)
+				throw 'the text of edit $count folds as ${Json.stringify(folds)}';
+		}
+		server.edit("import std.Missing;\nfunction f():Int {\nreturn 1;\n}\n");
+		server.ask(200, "textDocument/formatting", {options: {tabSize: 4, insertSpaces: false}});
+		server.ask(201, "textDocument/rangeFormatting", {range: whole, options: {tabSize: 4, insertSpaces: false}});
+		server.ask(202, "textDocument/selectionRange", {positions: [{line: 2, character: 2}]});
+		server.ask(203, "textDocument/documentLink", {});
+		// Asked before the edit that follows, so of the text before it.
+		server.ask(204, "textDocument/foldingRange", {});
+		server.edit("function f():Int return 1;\n");
+		server.ask(205, "textDocument/foldingRange", {});
+		for (id in [200, 201])
+			if (server.answer(Std.string(id)).result[0].newText.indexOf("\t") < 0)
+				throw "formatting did not indent the latest text";
+		if (server.answer("202").result.length != 1 || server.answer("203").error != null)
+			throw "selection ranges or links were not answered";
+		if (server.answer("204").result.length != 1 || server.answer("205").result.length != 0)
+			throw "a syntax request read an edit sent after it, or missed the one before";
+		server.open(plan, "hxon", 'plan "a" {\n        x = 1\n}\n');
+		server.ask(206, "textDocument/formatting", {}, plan);
+		server.ask(207, "textDocument/hover", {position: {line: 0, character: 1}}, plan);
+		if (server.answer("206").error != null || server.answer("207").error != null)
+			throw 'an HXON document was answered ${Json.stringify(server.answer("206"))}';
+		server.ask(208, "textDocument/foldingRange", {}, "file:///workspace/NotOpen.hx");
+		if (server.answer("208").error == null)
+			throw "a document that is not open was folded";
+		if (server.answered("1"))
+			throw "the worker was not held while the syntax requests were answered";
+		server.release();
+		server.answer("1");
+		server.finish();
+		if (slowest > 1)
+			throw 'folding took $slowest s beside a held worker';
+		Sys.println('PASS: syntax requests and HXON documents are answered beside a busy worker (slowest fold ${Math.round(slowest * 10000) / 10} ms)');
+	}
+
+	/** Where conditional compilation decides the answer, a document's request waits for the worker to open it, and no other does. */
+	static function syntaxWaitsForItsProject():Void {
+		var server = new HeldServer(),
+			conditional = "file:///workspace/Conditional.hx",
+			plain = "file:///workspace/Plain.hx",
+			body = "function f():Int {\nreturn 1;\n}\n";
+		server.hold();
+		server.open(conditional, "haxeon", '#if wasm\nfunction g():Int {\nreturn 2;\n}\n#end\n$body');
+		server.open(plain, "haxeon", body);
+		server.ask(300, "textDocument/foldingRange", {}, conditional);
+		server.ask(301, "textDocument/foldingRange", {}, conditional);
+		server.ask(302, "textDocument/formatting", {}, conditional);
+		server.ask(303, "textDocument/foldingRange", {}, plain);
+		server.notify("$/cancelRequest", {id: 301});
+		if (server.answer("303").result.length != 1 || server.answer("302").error != null)
+			throw "a request that reads no project was not answered";
+		if (server.answered("300"))
+			throw "folds were given before the document's defines were known";
+		server.release();
+		// The conditional block and `f`; not `g`, which the defines leave out.
+		if (server.answer("300").result.length != 2)
+			throw 'a conditional document folds as ${Json.stringify(server.answer("300"))}';
+		var cancelled = server.answer("301");
+		if (cancelled.error == null || cancelled.error.code != -32800)
+			throw 'a cancelled fold was answered ${Json.stringify(cancelled)}';
+		server.finish();
+	}
+
+	/** Every syntax request sent before the shutdown is answered by the end, and one sent after it is refused. */
+	static function syntaxOnShutdown():Void {
+		var server = new HeldServer(), waits = "file:///workspace/Waits.hx";
+		server.hold();
+		server.open(waits, "haxeon", "#if hl\nfunction f():Int {\nreturn 1;\n}\n#end\n");
+		for (id in 400...420)
+			server.ask(id, "textDocument/foldingRange", {}, id % 2 == 0 ? waits : "file:///workspace/Held.hx");
+		server.ask(420, "shutdown", {});
+		server.ask(421, "textDocument/foldingRange", {});
+		server.notify("exit", {});
+		server.release();
+		server.finish();
+		for (id in 400...420)
+			if (!server.answered(Std.string(id)) || server.answer(Std.string(id)).error != null)
+				throw 'a fold asked before the shutdown was not answered: $id';
+		if (!server.answered("420") || server.answer("421").error.code != -32600)
+			throw "a request after the shutdown was not refused";
+	}
+
+	/** A pass that discards the files it registered leaves those another thread registered meanwhile. */
+	static function transientSources():Void {
+		var ours = new SourceFile("Ours.hx", "ours"),
+			theirs = new SourceFile("Theirs.hx", "theirs"),
+			done = new Lock();
+		SourceFile.trackTransients();
+		_ = ours.span(0, 1);
+		var kept:Array<compiler.core.Source.SourceSpan> = [];
+		sys.thread.Thread.create(() -> {
+			kept.push(theirs.span(1, 3));
+			done.release();
+		});
+		done.wait();
+		SourceFile.discardTransients();
+		// Another file takes an id after: it must not be the other thread's.
+		_ = new SourceFile("Later.hx", "later").span(0, 1);
+		if (ours.text != "" || theirs.text != "theirs" || kept[0].file != theirs)
+			throw "discarding a thread's transient files took another thread's";
 	}
 
 	/** How many edits `bodyEditsBesideErrors` makes: each is compared with a service started on its text. */

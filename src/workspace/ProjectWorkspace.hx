@@ -200,10 +200,6 @@ class ProjectWorkspace {
 
 	public function new() {}
 
-	/** The directories the editor opened, as `Paths.normalize` spells them. */
-	public function folders():ReadOnlyArray<String>
-		return workspaceRootPaths;
-
 	public function initialize(params:Dynamic, sources:EditorSources):Void {
 		for (root in workspaceRoots(params))
 			workspaceRootPaths.push(root);
@@ -212,17 +208,25 @@ class ProjectWorkspace {
 
 	public function changeWorkspaceFolders(added:Array<String>, removed:Array<String>, sources:EditorSources,
 			isOpen:(String) -> Bool, ?currentConfigurationId:String):Void {
-		for (uri in removed) {
-			var root = uriPath(uri);
-			while (workspaceRootPaths.remove(root)) {}
-		}
+		var folders = changedFolders(workspaceRootPaths, added, removed);
+		workspaceRootPaths.truncate(0);
+		for (folder in folders)
+			workspaceRootPaths.push(folder);
+		reload(sources, isOpen, currentConfigurationId);
+	}
+
+	/** The directories open once the folders with the URIs `added` and `removed` changed `folders`. */
+	public static function changedFolders(folders:ReadOnlyArray<String>, added:Array<String>,
+			removed:Array<String>):Array<String> {
+		var gone = [for (uri in removed) uriPath(uri)],
+			result = [for (folder in folders) if (gone.indexOf(folder) < 0) folder];
 		for (uri in added) {
 			var root = uriPath(uri);
-			if (workspaceRootPaths.indexOf(root) < 0)
-				workspaceRootPaths.push(root);
+			if (result.indexOf(root) < 0)
+				result.push(root);
 		}
-		workspaceRootPaths.sort(Reflect.compare);
-		reload(sources, isOpen, currentConfigurationId);
+		result.sort(Reflect.compare);
+		return result;
 	}
 
 	public function reload(sources:EditorSources, isOpen:(String) -> Bool, ?currentConfigurationId:String):Void {
@@ -315,6 +319,10 @@ class ProjectWorkspace {
 		return false;
 	}
 
+	/** The configuration selected for every file (`selectConfiguration`), null when each file has its own. */
+	public function selectedConfiguration():Null<HaxeProjectConfiguration>
+		return configurations.find(configuration -> configuration.id == preferredConfigurationId);
+
 	/** Every configuration that compiles the file at `path`: its detached one, or each project that owns it. */
 	public function configurationsOwning(path:String):Array<HaxeProjectConfiguration> {
 		var normalized = normalize(path), detached = detachedConfigurations.get(Paths.key(normalized));
@@ -337,6 +345,16 @@ class ProjectWorkspace {
 			if (detached.id == id)
 				return detached;
 		return null;
+	}
+
+	/** Every configuration there is: the projects', the implicit one, and those kept for open documents whose project went. */
+	public function everyConfiguration():Array<HaxeProjectConfiguration> {
+		var all = configurations.copy(), implicit = implicitConfiguration;
+		if (implicit != null)
+			all.push(implicit);
+		for (detached in detachedConfigurations)
+			all.push(detached);
+		return all;
 	}
 
 	/** All physical source root directories belonging to `configuration`: its class paths plus any document roots attached to it. */
@@ -1013,7 +1031,8 @@ class ProjectWorkspace {
 					append(cast item);
 	}
 
-	static function workspaceRoots(params:Dynamic):Array<String> {
+	/** The directories an `initialize` request with `params` opens, as `Paths.normalize` spells them. */
+	public static function workspaceRoots(params:Dynamic):Array<String> {
 		var result:Array<String> = [],
 			folders:Dynamic = Reflect.field(params, "workspaceFolders");
 		if (folders is Array)

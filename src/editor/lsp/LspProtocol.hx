@@ -5,6 +5,7 @@ import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.driver.CompilerServerProtocol.EditorAnswer;
 import compiler.driver.CompilerServerProtocol.EditorQuery;
@@ -123,6 +124,9 @@ class LspProtocol {
 	/** What answers for `.hxon` documents, in place of `documentSync`, `features` and the compiler. */
 	final hxon:LspHxon;
 
+	/** Whether `hxon` is another thread's (`detachHxon`), and nothing here touches it. */
+	var hxonDetached = false;
+
 	final activeRequests:Map<String, CancellationToken> = [];
 
 	/** The document of each request for semantic tokens not answered yet, by request (under `requestMutex`). */
@@ -158,7 +162,7 @@ class LspProtocol {
 			var open = documents.forPath(path);
 			return open == null ? null : open.source;
 		});
-		this.hxon = new LspHxon(documents, project);
+		this.hxon = new LspHxon();
 		project.bundledPackages = bundledPackages(stdlib);
 	}
 
@@ -206,8 +210,8 @@ class LspProtocol {
 				? [] : [error(id, -32600, "Invalid Request")];
 		if (shutdownRequested && method != "exit")
 			return id == null ? [] : [error(id, -32600, "Server has shut down")];
-		try {
-			if (hxon.handles(method, request))
+		return guarded(id, () -> {
+			if (!hxonDetached && hxon.handles(method, request))
 				return hxon.handle(this, method, request, id);
 			return switch method {
 				case "initialize": initialize(request, id);
@@ -225,10 +229,10 @@ class LspProtocol {
 				case "textDocument/didChange": documentSync.synchronize(this, request, false);
 				case "textDocument/didClose": documentSync.closeDocument(this, request);
 				case "workspace/didChangeWatchedFiles": documentSync.watchedFiles(this, request)
-					.concat(hxon.watchedFiles(this, request));
+					.concat(hxonDetached ? [] : hxon.watchedFiles(this, request));
 				case "workspace/didChangeConfiguration": changeConfiguration(request);
 				case "workspace/didChangeWorkspaceFolders": documentSync.changeWorkspaceFolders(this, request)
-					.concat(hxon.workspaceChanged(this));
+					.concat(hxonDetached ? [] : hxon.changeFolders(this, request));
 				case "workspace/symbol": cancellable(id, token -> features.workspaceSymbols(this, request, token));
 				case "workspace/diagnostic": cancellable(id,
 					token -> documentSync.workspaceDiagnostic(this, request, token));
@@ -263,16 +267,7 @@ class LspProtocol {
 					token -> features.typeHierarchyTypes(this, request, token, true));
 				case "typeHierarchy/subtypes": cancellable(id,
 					token -> features.typeHierarchyTypes(this, request, token, false));
-				case "textDocument/foldingRange": cancellable(id,
-					token -> features.foldingRanges(this, request, token));
-				case "textDocument/formatting": cancellable(id,
-					token -> features.formatting(this, request, token, false));
-				case "textDocument/rangeFormatting": cancellable(id,
-					token -> features.formatting(this, request, token, true));
-				case "textDocument/selectionRange": cancellable(id,
-					token -> features.selectionRanges(this, request, token));
-				case "textDocument/documentLink": cancellable(id,
-					token -> features.documentLinks(this, request, token));
+				case _ if (LspSyntax.answers(method)): cancellable(id, token -> syntaxAnswer(method, request, token));
 				case "textDocument/hover": cancellable(id, token -> features.hover(this, request, token));
 				case "textDocument/signatureHelp": cancellable(id,
 					token -> features.signatureHelp(this, request, token));
@@ -290,6 +285,20 @@ class LspProtocol {
 					[];
 				default: id == null ? [] : [error(id, -32601, 'Method not found: $method')];
 			};
+		});
+	}
+
+	/** The answer to a request of a document's syntax, when no lane beside the worker takes it (`LspSyntaxLane`). */
+	function syntaxAnswer(method:String, request:Dynamic, token:CancellationToken):Dynamic {
+		var document = document(request),
+			defines = LspSyntax.definesOf(project.configurationFor(document.path, activeConfigurationId));
+		return LspSyntax.answer(method, request, document, defines, documents, sources, stdlib, token);
+	}
+
+	/** What `answer` gives for request `id`, null for a notification; else the error response its failure is, on any thread. */
+	function guarded(id:Dynamic, answer:() -> Array<String>):Array<String> {
+		try {
+			return answer();
 		} catch (failure:LspRequestError) {
 			return id == null ? [] : [error(id, failure.code, failure.message)];
 		} catch (_:CancellationError) {
@@ -333,15 +342,51 @@ class LspProtocol {
 	public function opensUnchangedDocument(request:Dynamic):Bool
 		return documentSync.opensUnchangedDocument(this, request);
 
+	/**
+	 * Whether parsed `workspace/didChangeWatchedFiles` `request` changes what the projects are or which sources they have: a
+	 * configuration, or a source made or deleted. Safe on the reader thread.
+	 */
+	function changesProjects(request:Dynamic):Bool {
+		var changes:Dynamic = Reflect.field(Reflect.field(request, "params"), "changes");
+		if (!(changes is Array))
+			return false;
+		for (change in cast(changes, Array<Dynamic>)) {
+			var uri:Dynamic = Reflect.field(change, "uri");
+			if ((uri is String) && (Reflect.field(change, "type") != 2 || project.isConfiguration(uri)))
+				return true;
+		}
+		return false;
+	}
+
+	/** Leaves the `.hxon` documents to the caller, whose thread alone uses what this returns from then on (`LspHxonLane`). */
+	function detachHxon():LspHxon {
+		hxonDetached = true;
+		return hxon;
+	}
+
+	/**
+	 * The projects as they are once message `sequence` is handled, for the syntax requests answered on another thread
+	 * (`LspSyntaxLane`).
+	 */
+	function syntaxProjects(sequence:Int):LspSyntax.SyntaxProjects {
+		var defines:Map<String, Map<String, String>> = [];
+		for (document in documents)
+			defines.set(Paths.key(document.path),
+				LspSyntax.definesOf(project.configurationFor(document.path, activeConfigurationId)));
+		var selected = project.selectedConfiguration();
+		return new LspSyntax.SyntaxProjects(sequence, defines,
+			selected == null ? project.configurations.copy() : [selected]);
+	}
+
 	/** Whether deferred diagnostics still have queued targets waiting to be analysed. */
 	public function hasPendingDiagnostics():Bool
-		return hxon.pending || documentSync.hasPendingDiagnostics();
+		return (!hxonDetached && hxon.pending) || documentSync.hasPendingDiagnostics();
 
 	public function cancelPendingDiagnostics():Void
 		documentSync.cancelPendingDiagnostics();
 
 	public function analyzePendingDiagnostics():Array<String>
-		return hxon.diagnosePending().concat(documentSync.analyzePendingDiagnostics(this));
+		return (hxonDetached ? [] : hxon.diagnosePending()).concat(documentSync.analyzePendingDiagnostics(this));
 
 	function initialize(request:Dynamic, id:Dynamic):Array<String> {
 		var params = required(request, "params");
@@ -351,6 +396,8 @@ class LspProtocol {
 		refreshSupported.set("diagnostic", clientRefreshSupport(params, "diagnostics"));
 		refreshSupported.set("inlayHint", clientRefreshSupport(params, "inlayHint"));
 		project.initialize(params, sources);
+		if (!hxonDetached)
+			hxon.initialize(request);
 		if (project.configurations.length > 0)
 			configure(project.configurations[0]);
 		else if (project.implicitConfiguration != null)
@@ -903,18 +950,24 @@ class LspProtocol {
 		return project.compilerPath(path);
 	}
 
+	/**
+	 * Lets go of the compilers of configurations the projects no longer have, as an edit of a manifest makes another. The others
+	 * stay when their last document closes, as many as `LanguageService.configurationCompilerLimit` allows, so coming back to
+	 * a project types nothing again.
+	 */
 	function pruneUnusedConfigurations():Void {
-		var keep:Map<String, Bool> = [];
-		for (openPath in openDocumentPaths.keys()) {
-			var cfg = project.configurationFor(openPath, activeConfigurationId);
-			if (cfg != null)
-				keep.set(cfg.scopeId + "\n" + cfg.ffiIdentity, true);
-			else
-				keep.set("default\n", true);
-		}
 		var local = made;
-		if (local != null)
-			local.pruneInactiveConfigurations(key -> keep.exists(key));
+		if (local == null)
+			return;
+		var keep:Map<String, Bool> = [];
+		for (configuration in project.everyConfiguration())
+			keep.set(LanguageService.configurationKey(configuration.scopeId, configuration.ffiIdentity), true);
+		for (openPath in openDocumentPaths.keys())
+			if (project.configurationFor(openPath, activeConfigurationId) == null) {
+				keep.set(LanguageService.configurationKey("default", ""), true);
+				break;
+			}
+		local.pruneInactiveConfigurations(key -> keep.exists(key));
 	}
 
 	/** Makes `configuration` the active one, which the editor's compiler answers in from its next answer (`localService`). */
@@ -1079,10 +1132,6 @@ class LspProtocol {
 			return '{"jsonrpc":"2.0","id":${Json.stringify(id)},"result":${(cast result : EncodedResult).json}}';
 		return Json.stringify({jsonrpc: "2.0", id: id, result: result});
 	}
-
-	/** The version of the document an edit applies to, or null when that document is not open. */
-	function versionOf(target:Null<LspDocument>):Null<Int>
-		return target == null || documents.forPath(target.path) == null ? null : target.version;
 
 	static function notification(method:String, params:Dynamic):String
 		return Json.stringify({jsonrpc: "2.0", method: method, params: params});

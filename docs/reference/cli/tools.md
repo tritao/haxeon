@@ -16,6 +16,14 @@ language server never starts a compile server; without one, for a project whose 
 outside the check's program, it analyses in its own process, with the same diagnostics. The features that read only syntax
 (folding, selection ranges, formatting, document links) always do. `--no-server` keeps every request in its process.
 
+Those features, and everything for `.hxon` documents, answer on threads of their own, each of the text with every edit sent before
+the request, so they do not wait while the server analyses. Only where the answer depends on the project, a link or a text with
+`#if`, does a request wait until the server has loaded a document's project.
+
+Of what it analyses itself, the server keeps the three projects used last, though their documents are closed: going back to one
+types nothing again but what changed, and an edit of a library reaches each. `--warm-projects=N` sets another number. When its
+heap passes 1.5 GB, each switch of project also lets go of the one used longest ago.
+
 The semantic tokens of a document whose program is not analysed yet come at once from its text alone; the server asks the client
 for a refresh (`workspace/semanticTokens/refresh`) when the analysis has the full ones. For a client that sets
 `augmentsSyntaxTokens`, as VS Code does, they leave out keywords, comments, strings, numbers and operators, which its grammar

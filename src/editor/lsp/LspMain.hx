@@ -14,11 +14,16 @@ class LspMain {
 	 * Serves one client on standard input and output until it exits. `--stdlib=PATH` names the standard library, as `haxeon lsp`
 	 * does with its SDK's; without it, `stdlib` in the working directory. `--build-cache=PATH|off|on` (or `HAXEON_BUILD_CACHE`)
 	 * and `--unit-cache=PATH|off` (or `HAXEON_UNIT_CACHE`) configure read-only warm-boot loading from disk caches.
+	 * `--warm-projects=N` keeps the types of at most N projects (3 unless given), as `LanguageService.configurationCompilerLimit`.
 	 * `--no-server` keeps every analysis in this process, off the sessions `haxeon check` keeps (`editor.lsp.CheckSessions`).
 	 */
 	public static function run(arguments:Array<String>):Int {
 		ProcessMemory.languageServer();
-		var stdlib = "stdlib", buildCache:Null<String> = null, unitCache:Null<String> = null, checkSessions = true;
+		var stdlib = "stdlib",
+			buildCache:Null<String> = null,
+			unitCache:Null<String> = null,
+			checkSessions = true,
+			warmProjects:Null<Int> = null;
 		for (argument in arguments)
 			if (StringTools.startsWith(argument, "--stdlib=") && argument.length > "--stdlib=".length)
 				stdlib = argument.substr("--stdlib=".length);
@@ -26,30 +31,41 @@ class LspMain {
 				buildCache = argument.substr("--build-cache=".length);
 			else if (StringTools.startsWith(argument, "--unit-cache=") && argument.length > "--unit-cache=".length)
 				unitCache = argument.substr("--unit-cache=".length);
-			else if (argument == "--no-server")
+			else if (StringTools.startsWith(argument, "--warm-projects=")) {
+				var count = Std.parseInt(argument.substr("--warm-projects=".length));
+				if (count == null || count < 1)
+					throw new InternalError('$argument: the number of projects must be at least 1');
+				warmProjects = count;
+			} else if (argument == "--no-server")
 				checkSessions = false;
 			else
 				throw new InternalError('Unexpected lsp argument "$argument"');
 		std.io.Stdio.setBinary();
+		final warmLimit = warmProjects;
 		// The editor's own compiler, and any cache it loads, is made only when a request no check session serves needs it.
 		var protocol = new LspProtocol(stdlib,
-			() -> new compiler.service.LanguageService(stdlib, null, true, buildCache, unitCache), checkSessions),
-			input = Sys.stdin(),
-			output = Sys.stdout(),
-			outputMutex = new sys.thread.Mutex(),
-			dispatcher = new LspDispatcher(protocol, response -> {
-				var bytes = Bytes.ofString(escapeControlCharacters(response));
-				outputMutex.acquire();
-				try {
-					output.writeString('Content-Length: ${bytes.length}\r\n\r\n');
-					output.write(bytes);
-					output.flush();
-				} catch (error:haxe.Exception) {
-					outputMutex.release();
-					throw error;
-				}
+			() -> {
+				var service = new compiler.service.LanguageService(stdlib, null, true, buildCache, unitCache);
+				if (warmLimit != null)
+					service.configurationCompilerLimit = warmLimit;
+				service;
+			}, checkSessions),
+				input = Sys.stdin(),
+				output = Sys.stdout(),
+				outputMutex = new sys.thread.Mutex(),
+				dispatcher = new LspDispatcher(protocol, response -> {
+			var bytes = Bytes.ofString(escapeControlCharacters(response));
+			outputMutex.acquire();
+			try {
+				output.writeString('Content-Length: ${bytes.length}\r\n\r\n');
+				output.write(bytes);
+				output.flush();
+			} catch (error:haxe.Exception) {
 				outputMutex.release();
-			});
+				throw error;
+			}
+			outputMutex.release();
+		});
 		while (true) {
 			var contentLength = -1;
 			try {

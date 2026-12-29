@@ -27,7 +27,7 @@ class EditorSources {
 	/** The compiler paths whose source changed or went since the compiler was last given them. */
 	final pending:Map<String, Bool> = [];
 
-	/** Guards the maps the LSP reader thread reads (`loadedText`) while the worker changes them. */
+	/** Guards the maps the LSP reader and syntax threads read (`loadedText`, `fileOf`) while the worker changes them. */
 	final mutex = new sys.thread.Mutex();
 
 	public function new() {}
@@ -84,9 +84,13 @@ class EditorSources {
 		return names;
 	}
 
-	/** The compiler path of `module`, or null when it has no source here. */
-	public inline function pathOf(module:String):Null<String>
-		return pathByModule.get(module);
+	/** `physicalPathOf`, safe on any thread. */
+	public function fileOf(module:String):Null<String> {
+		mutex.acquire();
+		var file = physicalPathOf(module);
+		mutex.release();
+		return file;
+	}
 
 	/** The file on disk of `module`, or null when it has no source here. */
 	public function physicalPathOf(module:String):Null<String> {

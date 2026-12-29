@@ -17,9 +17,15 @@ private typedef LspDispatchTask = {
 	final stop:Bool;
 	final generation:Int;
 	final ?submittedAt:Float;
+
+	/** The number of a message that changes the projects or opens a document, to publish them under (`LspSyntaxLane.publish`). */
+	final ?projects:Int;
 }
 
-/** Ordered compiler lane with immediate cancellation and debounced diagnostics. */
+/**
+ * Ordered compiler lane with immediate cancellation and debounced diagnostics, and beside it the lanes that need no compiler:
+ * requests of one document's syntax (`LspSyntaxLane`) and `.hxon` documents (`LspHxonLane`), which answer while it is busy.
+ */
 class LspDispatcher {
 	/** How long no message comes before the worker gives back memory: longer than the pauses inside a burst of requests. */
 	static inline final IDLE_SECONDS = 0.05;
@@ -42,6 +48,14 @@ class LspDispatcher {
 	final arrived = new Lock();
 	final debounceWake = new Lock();
 	final debounceStopped = new Lock();
+	final syntax:LspSyntaxLane;
+	final hxon:LspHxonLane;
+
+	/** How many messages that change the projects or open a document came (the reader thread's). */
+	var projectMessages = 0;
+
+	/** Whether the client asked to shut down (the reader thread's): the worker refuses every request after. */
+	var shuttingDown = false;
 	final stopped = new Lock();
 	var debounceGeneration = 0;
 	var workspaceIndexScheduled = false;
@@ -60,6 +74,8 @@ class LspDispatcher {
 		debounceSeconds = debounceMs / 1000.0;
 		protocol.enableDeferredDiagnostics();
 		protocol.enableProfilerNotifications(emit);
+		syntax = new LspSyntaxLane(protocol, emit);
+		hxon = new LspHxonLane(protocol, emit, debounceSeconds, wakeForGarbage);
 		Thread.create(() -> {
 			std.thread.Thread.nameCurrent("haxeon.lsp.dispatch");
 			// Requests and diagnostics as the person types: else a loaded machine may answer them from efficiency cores.
@@ -80,6 +96,19 @@ class LspDispatcher {
 			protocol.handleParsed(parsed);
 			return false;
 		}
+		var requestId:Dynamic = parsed == null ? null : Reflect.field(parsed, "id");
+		if (method == "shutdown")
+			shuttingDown = true;
+		if (!shuttingDown && method != null) {
+			if (hxon.concerns(method, parsed)) {
+				answerApart(requestId, () -> hxon.submit(method, parsed, requestId));
+				return false;
+			}
+			if (requestId != null && LspSyntax.answers(method)) {
+				answerApart(requestId, () -> syntax.request(requestId, method, parsed));
+				return false;
+			}
+		}
 		protocol.coldColors.follow(method, parsed);
 		if (method != null && isColoring(method)) {
 			var colors = protocol.coldColors.answer(method, parsed);
@@ -94,7 +123,6 @@ class LspDispatcher {
 				|| method == "textDocument/didChange"
 				|| method == "textDocument/didClose"
 				|| method == "workspace/didChangeWatchedFiles",
-			requestId:Dynamic = parsed == null ? null : Reflect.field(parsed, "id"),
 			foregroundRequest = requestId != null,
 			resumeDiagnostics = changesDocument
 				|| (foregroundRequest && hasDiagnosticsPending()),
@@ -117,6 +145,7 @@ class LspDispatcher {
 		// Registered now rather than when the worker runs it, so a `$/cancelRequest` while it is queued is not lost.
 		if (requestId != null && method != null)
 			protocol.admitRequest(requestId, isColoring(method) ? parsed : null);
+		var projects = shuttingDown || method == null ? null : followApart(method, parsed);
 		if (!enqueue({
 			message: message,
 			parsed: parsed,
@@ -126,7 +155,8 @@ class LspDispatcher {
 			diagnostics: false,
 			workspaceIndex: false,
 			stop: false,
-			generation: 0
+			generation: 0,
+			projects: projects
 		}, isColoring(method) ? coloring : interactive)) {
 			if (requestId != null && method != null)
 				protocol.retireRequest(requestId);
@@ -141,7 +171,54 @@ class LspDispatcher {
 		return method == "exit";
 	}
 
-	/** Cancel background work and stop after previously submitted interactive work. */
+	/** Has a lane beside the worker answer request `id` (null for a notification) by `submit`, registered first as any request is. */
+	function answerApart(id:Dynamic, submit:() -> Bool):Void {
+		if (id != null)
+			protocol.admitRequest(id);
+		if (!submit() && id != null)
+			protocol.retireRequest(id);
+	}
+
+	/**
+	 * Tells the other lanes of notification or request `method`, before the worker is given it, when it concerns them. Returns the
+	 * number the worker publishes the projects under once it handled the message, null when that leaves them as they are.
+	 */
+	function followApart(method:String, parsed:Dynamic):Null<Int>
+		return switch method {
+			case "textDocument/didChange", "textDocument/didClose":
+				syntax.documentChanged(method, parsed, projectMessages);
+				null;
+			case "textDocument/didOpen":
+				syntax.documentChanged(method, parsed, ++projectMessages);
+				projectMessages;
+			case "initialize", "workspace/didChangeWorkspaceFolders", "workspace/didChangeConfiguration":
+				if (method != "workspace/didChangeConfiguration")
+					hxon.submit(method, parsed, null);
+				syntax.projectsWillChange(++projectMessages);
+				projectMessages;
+			case "workspace/didChangeWatchedFiles":
+				hxon.submit(method, parsed, null);
+				if (protocol.changesProjects(parsed)) {
+					syntax.projectsWillChange(++projectMessages);
+					projectMessages;
+				} else
+					null;
+			case _: null;
+		}
+
+	/** Has the worker give back the memory another lane left, once nothing comes for a moment: that lane alone never wakes it. */
+	function wakeForGarbage():Void {
+		if (!ProcessMemory.editorHasGarbage())
+			return;
+		available.acquire();
+		announce();
+		available.release();
+	}
+
+	/**
+	 * Cancel background work and stop after previously submitted interactive work. The other lanes stop after the worker, which
+	 * publishes the projects they may wait for, and answer everything submitted before too.
+	 */
 	public function finish():Void {
 		available.acquire();
 		if (finished) {
@@ -168,6 +245,8 @@ class LspDispatcher {
 		available.release();
 		stopped.wait();
 		debounceStopped.wait();
+		syntax.finish();
+		hxon.finish();
 		protocol.dispose();
 	}
 
@@ -218,6 +297,9 @@ class LspDispatcher {
 							? protocol.handleParsed(task.parsed) : protocol.handle(task.message);
 					if (task.requestId != null && task.method != null)
 						protocol.retireRequest(task.requestId);
+					var projects = task.projects;
+					if (projects != null)
+						syntax.publish(protocol.syntaxProjects(projects));
 					for (response in responses)
 						emit(response);
 					var method = task.method;

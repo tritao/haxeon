@@ -23,6 +23,16 @@ import haxe.io.Path;
 import std.fs.FileTree;
 import workspace.FileUri;
 
+private class CountingLanguageService extends LanguageService {
+	public var analyses = 0;
+
+	public override function analyze(entryModule:String, ?token:CancellationToken,
+			?roots:Array<String>):compiler.Compiler.AnalysisResult {
+		analyses++;
+		return super.analyze(entryModule, token, roots);
+	}
+}
+
 class LspWorkspaceManifestMain {
 	static function main():Void {
 		fileUris();
@@ -34,6 +44,7 @@ class LspWorkspaceManifestMain {
 		internalAcrossPackages();
 		linkedManifestWorkspace();
 		workspaceOfPackages();
+		warmProjects();
 		Sys.println("PASS: LSP file URIs, path normalization, and manifest workspaces");
 	}
 
@@ -101,6 +112,148 @@ class LspWorkspaceManifestMain {
 		}
 		_ = FileTree.removeAll(base);
 		Sys.println("PASS: a folder with a workspace file loads the project of each document opened in it, and no more");
+	}
+
+	/**
+	 * In a workspace of packages, going back to a project types nothing again, though its documents were closed; an edit of
+	 * a library reaches every project that is kept; and only the projects used last are.
+	 */
+	static function warmProjects():Void {
+		var base = haxe.io.Path.normalize(sys.FileSystem.fullPath("out")) + "/lsp-warm-" + Std.random(0x7fffffff);
+		try {
+			warmProjectsAt(base);
+		} catch (failure:Dynamic) {
+			_ = FileTree.removeAll(base);
+			throw failure;
+		}
+		_ = FileTree.removeAll(base);
+	}
+
+	static function warmProjectsAt(base:String):Void {
+		function write(relative:String, text:String):Void {
+			sys.FileSystem.createDirectory(haxe.io.Path.directory(base + "/" + relative));
+			sys.io.File.saveContent(base + "/" + relative, text);
+		}
+		final names = ["a", "b", "c", "d"],
+			shared = "kits/shared/src/shared/Value.hx",
+			number = "package shared; class Value { public static function answer():Int return 42; }",
+			text = "package shared; class Value { public static function answer():String return \"no\"; }";
+		function app(name:String):String
+			return 'kits/$name/src/$name/App.hx';
+		function source(name:String):String
+			return 'package $name; class App { public static function run():Int return shared.Value.answer(); }';
+		write("mono.workspace.toml", 'version = 1\nmembers = ["kits/*"]\n');
+		write("kits/shared/haxeon.toml", 'version = 1\n\n[package]\nname = "shared"\n');
+		write(shared, number);
+		for (name in names) {
+			write('kits/$name/haxeon.toml',
+				'version = 1\n\n[package]\nname = "$name"\n\n[dependencies]\nshared = { workspace = true }\n');
+			write(app(name), source(name));
+		}
+		var service = new CountingLanguageService("stdlib", null, true),
+			protocol = LspProtocol.over(service, false),
+			sequence = 0;
+		protocol.enableDeferredDiagnostics();
+		function notify(method:String, parameters:Dynamic):Void
+			for (raw in protocol.handle(Json.stringify({jsonrpc: "2.0", method: method, params: parameters})))
+				if ((Json.parse(raw):Dynamic).error != null)
+					throw '$method failed: $raw';
+		function ask(method:String, relative:String, parameters:Dynamic):Dynamic {
+			parameters.textDocument = {uri: FileUri.fromPath(base + "/" + relative)};
+			return request(protocol, Json.stringify({
+				jsonrpc: "2.0",
+				id: ++sequence,
+				method: method,
+				params: parameters
+			})).result;
+		}
+		function open(relative:String, source:String):Void
+			notify("textDocument/didOpen", {
+				textDocument: {
+					uri: FileUri.fromPath(base + "/" + relative),
+					version: 1,
+					languageId: "haxeon",
+					text: source
+				}
+			});
+		function close(relative:String):Void
+			notify("textDocument/didClose", {textDocument: {uri: FileUri.fromPath(base + "/" + relative)}});
+		/** The compiler that says what `run` of project `name` is. */
+		function hover(name:String):compiler.Compiler {
+			var found = ask("textDocument/hover", app(name),
+				{position: {line: 0, character: source(name).indexOf("run") + 1}});
+			if (found == null || Std.string(found.contents.value).indexOf("Int") < 0)
+				throw 'the function of $name is ${Json.stringify(found)}';
+			return service.compiler;
+		}
+		/** Whether project `name` has an error, in the compiler `kept`. */
+		function wrong(name:String, kept:compiler.Compiler):Bool {
+			var items:Array<Dynamic> = ask("textDocument/diagnostic", app(name), {}).items;
+			if (service.compiler != kept)
+				throw 'project $name was typed again from nothing after an edit of a library';
+			return items.exists(item -> item.severity == 1);
+		}
+		function expectWrong(expected:Bool, a:compiler.Compiler, b:compiler.Compiler, moment:String):Void {
+			// The pass the dispatcher runs after a change: of the dependents too, in each compiler kept.
+			while (protocol.hasPendingDiagnostics())
+				_ = protocol.analyzePendingDiagnostics();
+			if (wrong("a", a) != expected || wrong("b", b) != expected)
+				throw 'the projects of a library ${expected ? "miss its error" : "keep an error"} after $moment';
+		}
+		_ = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: ++sequence,
+			method: "initialize",
+			params: {rootUri: FileUri.fromPath(base)}
+		}));
+		open(app("a"), source("a"));
+		var a = hover("a");
+		close(app("a"));
+		open(app("b"), source("b"));
+		var b = hover("b");
+		if (a == b)
+			throw "two projects share a compiler";
+		var analyses = service.analyses, started = Sys.time();
+		open(app("a"), source("a"));
+		if (hover("a") != a || hover("b") != b || hover("a") != a)
+			throw "going back to a project made another compiler";
+		var elapsed = Sys.time() - started;
+		if (service.analyses != analyses)
+			throw 'going back to a project analysed ${service.analyses - analyses} times';
+		// The library as the editor holds it, then as the disk does.
+		open(shared, number);
+		expectWrong(false, a, b, "opening it");
+		notify("textDocument/didChange", {
+			textDocument: {uri: FileUri.fromPath(base + "/" + shared), version: 2},
+			contentChanges: [{text: text}]
+		});
+		expectWrong(true, a, b, "an edit");
+		close(shared);
+		expectWrong(false, a, b, "closing it unsaved");
+		write(shared, text);
+		protocol.handle(watchedFileMessage(FileUri.fromPath(base + "/" + shared), 2));
+		expectWrong(true, a, b, "a change on disk");
+		write(shared, number);
+		protocol.handle(watchedFileMessage(FileUri.fromPath(base + "/" + shared), 2));
+		expectWrong(false, a, b, "a change back");
+		// `b` was used last, so `a` goes when a fourth project comes.
+		for (name in ["c", "d"]) {
+			open(app(name), source(name));
+			_ = hover(name);
+		}
+		if (service.warmConfigurations().length != 3)
+			throw '${service.warmConfigurations().length} projects are kept, not 3';
+		if (hover("b") != b)
+			throw "the project used longest ago was not the one let go of";
+		if (hover("a") == a || service.warmConfigurations().length != 3)
+			throw "a project past the limit was kept";
+		// A heap past its budget lets go of one more project at each switch.
+		service.configurationHeapBudget = 1;
+		_ = hover("b");
+		_ = hover("a");
+		if (service.warmConfigurations().length != 1)
+			throw '${service.warmConfigurations().length} projects are kept past the heap budget';
+		Sys.println('PASS: a workspace keeps the projects used last warm (three switches in ${Math.round(elapsed * 10000) / 10} ms), a library edit reaches each, and the oldest goes');
 	}
 
 	static function workspaceOfPackagesAt(base:String):Void {

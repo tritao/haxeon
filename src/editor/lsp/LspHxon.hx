@@ -113,8 +113,11 @@ class LspHxon {
 	static inline final REFERENCE_ITEM = 18;
 	static inline final VALUE_ITEM = 20;
 
-	final documents:DocumentStore;
-	final project:ProjectWorkspace;
+	/** The open HXON documents' text. */
+	final documents = new DocumentStore();
+
+	/** The directories the editor opened. */
+	var folders:Array<String> = [];
 
 	/** The open HXON documents, path by URI. One without a file is known by the language it was opened with. */
 	final opened:Map<String, String> = [];
@@ -129,22 +132,37 @@ class LspHxon {
 	/** Whether a change has not been diagnosed yet. */
 	var pending = false;
 
-	function new(documents:DocumentStore, project:ProjectWorkspace) {
-		this.documents = documents;
-		this.project = project;
+	function new() {}
+
+	/** Follows the `initialize` request: the folders the editor opens. */
+	function initialize(request:Dynamic):Array<String> {
+		folders = ProjectWorkspace.workspaceRoots(LspProtocol.required(request, "params"));
+		return [];
 	}
+
+	/** Follows a `workspace/didChangeWorkspaceFolders`. */
+	function changeFolders(protocol:LspProtocol, request:Dynamic):Array<String> {
+		var event = LspProtocol.required(LspProtocol.required(request, "params"), "event");
+		folders = ProjectWorkspace.changedFolders(folders,
+			LspProtocol.workspaceFolderUris(LspProtocol.required(event, "added")),
+			LspProtocol.workspaceFolderUris(LspProtocol.required(event, "removed")));
+		return workspaceChanged(protocol);
+	}
+
+	/** Whether `message` names an HXON document at `uri`, by its file or by the language it is opened with. */
+	static function isHxon(uri:String, message:Dynamic):Bool
+		return StringTools.endsWith(FileUri.toPath(uri), EXTENSION)
+			|| Reflect.field(Reflect.field(Reflect.field(message, "params"), "textDocument"), "languageId") == "hxon";
+
+	function document(request:Dynamic):LspDocument
+		return documents.get(LspProtocol.documentUri(request));
 
 	/** Whether `request` is about an HXON document, which the compiler's handlers must not see. */
 	function handles(method:String, request:Dynamic):Bool {
 		if (!StringTools.startsWith(method, "textDocument/"))
 			return false;
-		var params:Dynamic = Reflect.field(request, "params"),
-			textDocument:Dynamic = params == null ? null : Reflect.field(params, "textDocument"),
-			uri:Dynamic = textDocument == null ? null : Reflect.field(textDocument, "uri");
-		if (!(uri is String))
-			return false;
-		return opened.exists(uri) || StringTools.endsWith(FileUri.toPath(uri), EXTENSION)
-			|| Reflect.field(textDocument, "languageId") == "hxon";
+		var uri = LspProtocol.namedDocument(request);
+		return uri != null && (opened.exists(uri) || isHxon(uri, request));
 	}
 
 	function handle(protocol:LspProtocol, method:String, request:Dynamic, id:Dynamic):Array<String> {
@@ -154,37 +172,28 @@ class LspHxon {
 			case "textDocument/didOpen": synchronize(protocol, request, true);
 			case "textDocument/didChange": synchronize(protocol, request, false);
 			case "textDocument/didClose": close(protocol, request);
-			case "textDocument/diagnostic": answer(() -> pull(protocol.document(request)));
-			case "textDocument/definition": answer(() -> definition(protocol.document(request), request));
-			case "textDocument/prepareRename": answer(() -> prepareRename(protocol.document(request), request));
-			case "textDocument/rename": answer(() -> rename(protocol, protocol.document(request), request));
-			case "textDocument/hover": answer(() -> hover(protocol.document(request), request));
-			case "textDocument/completion": answer(() -> completion(protocol.document(request), request));
-			case "textDocument/formatting": answer(() -> formatting(protocol.document(request)));
+			case "textDocument/diagnostic": answer(() -> pull(document(request)));
+			case "textDocument/definition": answer(() -> definition(document(request), request));
+			case "textDocument/prepareRename": answer(() -> prepareRename(document(request), request));
+			case "textDocument/rename": answer(() -> rename(document(request), request));
+			case "textDocument/hover": answer(() -> hover(document(request), request));
+			case "textDocument/completion": answer(() -> completion(document(request), request));
+			case "textDocument/formatting": answer(() -> formatting(document(request)));
 			// The server offers these for Haxeon sources, and a client asks for every document it sends.
 			default: id == null ? [] : answer(() -> null);
 		}
 	}
 
 	function synchronize(protocol:LspProtocol, request:Dynamic, opening:Bool):Array<String> {
-		var params = LspProtocol.required(request, "params"),
-			textDocument = LspProtocol.required(params, "textDocument"),
-			uri = LspProtocol.requiredString(textDocument, "uri"),
-			version = LspProtocol.requiredInt(textDocument, "version");
+		var document = documents.synchronize(request, opening);
+		if (document == null)
+			return [];
 		if (opening) {
-			var document = documents.open(uri, version, LspProtocol.requiredString(textDocument, "text"));
-			opened.set(uri, normalized(document.path));
+			opened.set(document.uri, normalized(document.path));
 			// A file the search of the workspace did not find is new, or outside it.
 			var known = catalog;
 			if (known != null && !known.paths.exists(Paths.key(document.path)))
 				catalog = null;
-		} else {
-			var raw = LspProtocol.required(params, "contentChanges"),
-				changes:Null<Array<Dynamic>> = (raw is Array) ? raw : null;
-			if (changes == null)
-				throw new LspRequestError(-32602, 'Field "contentChanges" must be an array');
-			if (documents.applyChanges(uri, version, changes) == null)
-				return [];
 		}
 		return changed(protocol);
 	}
@@ -313,7 +322,6 @@ class LspHxon {
 		if (current != null)
 			return current;
 		var found:HxonCatalog = {paths: [], declared: []},
-			folders = [for (folder in project.folders()) folder],
 			visited:Map<String, Bool> = [];
 		for (folder in folders)
 			search(folder, true, found, visited);
@@ -518,7 +526,7 @@ class LspHxon {
 
 	/** Workspace-relative path for hover display. */
 	function displayPath(path:String):String {
-		for (folder in project.folders())
+		for (folder in folders)
 			if (path != folder && Paths.keyContains(Paths.key(folder), Paths.key(path)))
 				return path.substr(StringTools.endsWith(folder, "/") ? folder.length : folder.length + 1);
 		return path;
@@ -752,7 +760,7 @@ class LspHxon {
 	}
 
 	/** Renames the ID under the cursor in every document that has its block, or in none. */
-	function rename(protocol:LspProtocol, document:LspDocument, request:Dynamic):Dynamic {
+	function rename(document:LspDocument, request:Dynamic):Dynamic {
 		var path = normalized(document.path),
 			offset = offsetOf(document, request),
 			typed = LspProtocol.requiredString(LspProtocol.required(request, "params"), "newName"),
@@ -772,7 +780,7 @@ class LspHxon {
 			throw new LspRequestError(-32803, "There is no block ID to rename here");
 		var edits = [], seen:Map<String, Bool> = [];
 		if (name == id)
-			return protocol.features.workspaceEditJson(protocol, []);
+			return LspFeatureHandlers.workspaceEditJson(documents, []);
 		// The block's file may be in documents that this one is not in.
 		for (main in mains(home)) {
 			var program = program(main), parsed = program.document;
@@ -797,7 +805,7 @@ class LspHxon {
 				});
 			}
 		}
-		return protocol.features.workspaceEditJson(protocol, edits);
+		return LspFeatureHandlers.workspaceEditJson(documents, edits);
 	}
 
 	// ---- Hover ----

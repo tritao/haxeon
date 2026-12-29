@@ -4,33 +4,28 @@ import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
+import editor.lsp.LspProtocol.LspRequestError;
 import workspace.FileUri;
 
-/** One open LSP document with monotonically versioned text and position conversion. */
+/** One version of an open LSP document, with position conversion. Never changed: an edit makes the next version (`edited`). */
 class LspDocument {
 	public final uri:String;
 	public final path:String;
-	public var version(default, null):Int;
-	public var source(default, null):String;
+	public final version:Int;
+	public final source:String;
+	public final snapshot:SourceFile;
 
-	public var snapshot(default, null):SourceFile;
-
-	public function new(uri:String, path:String, version:Int, source:String) {
+	public function new(uri:String, path:String, version:Int, source:String, ?snapshot:SourceFile) {
 		this.uri = uri;
 		this.path = path;
 		this.version = version;
 		this.source = source;
-		this.snapshot = new SourceFile(path, source, false, path);
+		this.snapshot = snapshot ?? new SourceFile(path, source, false, path);
 	}
 
-	public function replace(version:Int, source:String):Bool {
-		if (version <= this.version)
-			return false;
-		this.version = version;
-		this.source = source;
-		rebuildLines();
-		return true;
-	}
+	/** The document with the text `source`, or null when `version` is no later than this one's. */
+	public function replaced(version:Int, source:String):Null<LspDocument>
+		return version <= this.version ? null : new LspDocument(uri, path, version, source);
 
 	/** The offset of zero-based LSP position `line`:`character` (UTF-16 units). */
 	public function offset(line:Int, character:Int):ByteOffset
@@ -48,16 +43,14 @@ class LspDocument {
 		return range(ByteOffset.of(span.start), ByteOffset.of(span.end));
 
 	/**
-		Applies `changes` in order. A batch edits one `DocumentEdit` (UTF-8 bytes and line starts) and makes the `SourceFile`
+		The document with `changes` applied in order, or null when `version` is no later than this one's. A batch edits one `DocumentEdit` (UTF-8 bytes and line starts) and makes the `SourceFile`
 		(encoding, line table and content hashes) once at the end, not once per change.
 	 **/
-	public function applyChanges(version:Int, changes:Array<Dynamic>):Bool {
+	public function edited(version:Int, changes:Array<Dynamic>):Null<LspDocument> {
 		if (version <= this.version)
-			return false;
-		if (changes.length == 0) {
-			this.version = version;
-			return true;
-		}
+			return null;
+		if (changes.length == 0)
+			return new LspDocument(uri, path, version, source, snapshot);
 		var replaced:Null<String> = null, edit:Null<DocumentEdit> = null;
 		for (change in changes) {
 			var text = stringField(change, "text"),
@@ -90,10 +83,7 @@ class LspDocument {
 		}
 		var finalEdit = edit;
 		var candidate = finalEdit != null ? finalEdit.text() : replaced != null ? replaced : source;
-		this.version = version;
-		source = candidate;
-		rebuildLines();
-		return true;
+		return new LspDocument(uri, path, version, candidate);
 	}
 
 	static function positionField(value:Dynamic, name:String):{line:Int, character:Int} {
@@ -113,14 +103,10 @@ class LspDocument {
 			throw new InternalError('Field "$name" must be a string');
 		return cast field;
 	}
-
-	function rebuildLines():Void {
-		snapshot = new SourceFile(path, source);
-	}
 }
 
 /**
-	The text of an open document while `LspDocument.applyChanges` applies a batch: its UTF-8 bytes and line starts, which each
+	The text of an open document while `LspDocument.edited` applies a batch: its UTF-8 bytes and line starts, which each
 	change splices, positions resolving as `SourceFile.byteOffsetAt` does.
  **/
 private class DocumentEdit {
@@ -221,27 +207,59 @@ class DocumentStore {
 	public function new() {}
 
 	public function open(uri:String, version:Int, source:String):LspDocument {
-		var path = FileUri.toPath(uri), previous = byUri.get(uri);
+		var document = new LspDocument(uri, FileUri.toPath(uri), version, source);
+		adopt(document);
+		return document;
+	}
+
+	/** Holds `document`, another store's, in place of what is open at its URI. */
+	public function adopt(document:LspDocument):Void {
+		var previous = byUri.get(document.uri);
 		if (previous != null)
 			uriByPath.remove(Paths.key(previous.path));
-		var document = new LspDocument(uri, path, version, source);
-		byUri.set(uri, document);
-		uriByPath.set(Paths.key(path), uri);
-		return document;
+		byUri.set(document.uri, document);
+		uriByPath.set(Paths.key(document.path), document.uri);
+	}
+
+	public function iterator():Iterator<LspDocument>
+		return byUri.iterator();
+
+	/**
+		Applies parsed notification `request`, a `didOpen` when `opening` and else a `didChange`: the document as it is now, or
+		null when the change is of a version it is past.
+	 **/
+	public function synchronize(request:Dynamic, opening:Bool):Null<LspDocument> {
+		var params = LspProtocol.required(request, "params"),
+			textDocument = LspProtocol.required(params, "textDocument"),
+			uri = LspProtocol.requiredString(textDocument, "uri"),
+			version = LspProtocol.requiredInt(textDocument, "version");
+		if (opening)
+			return open(uri, version, LspProtocol.requiredString(textDocument, "text"));
+		var changes = LspProtocol.required(params, "contentChanges");
+		if (!(changes is Array))
+			throw new LspRequestError(-32602, 'Field "contentChanges" must be an array');
+		return applyChanges(uri, version, cast changes);
 	}
 
 	public function replace(uri:String, version:Int, source:String):Null<LspDocument> {
 		var document = byUri.get(uri);
 		if (document == null)
 			throw new InternalError('Document is not open: $uri');
-		return document.replace(version, source) ? document : null;
+		return next(document.replaced(version, source));
 	}
 
 	public function applyChanges(uri:String, version:Int, changes:Array<Dynamic>):Null<LspDocument> {
 		var document = byUri.get(uri);
 		if (document == null)
 			throw new InternalError('Document is not open: $uri');
-		return document.applyChanges(version, changes) ? document : null;
+		return next(document.edited(version, changes));
+	}
+
+	/** Holds `version`, the next of an open document, when there is one. */
+	function next(version:Null<LspDocument>):Null<LspDocument> {
+		if (version != null)
+			byUri.set(version.uri, version);
+		return version;
 	}
 
 	public function close(uri:String):Void {

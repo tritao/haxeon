@@ -106,16 +106,19 @@ class SourceFile {
 		return id >= 0 ? id : SourceFileTable.register(this);
 	}
 
-	/** Current registration watermark in `SourceFileTable`, paired with `discardRegistrationsSince` for transient syntax passes. */
-	public static function registrationMark():Int
-		return SourceFileTable.mark();
+	/**
+	 * From now until `discardTransients`, notes which files this thread registers in `SourceFileTable`: a syntax pass whose
+	 * `SourceSpan`s never escape it lets go of them there. Other threads register files of their own meanwhile, which stay.
+	 */
+	public static function trackTransients():Void
+		SourceFileTable.trackTransients();
 
 	/**
-	 * Discards non-generated `SourceFile` registrations added since `mark`, freeing them from `SourceFileTable` and releasing
-	 * text/bytes on all but `keepText`. Only for single-threaded passes (such as syntax linting) whose `SourceSpan`s never escape.
+	 * Discards the non-generated files this thread registered since `trackTransients`, freeing them from `SourceFileTable` and
+	 * releasing text/bytes on all but `keepText`. Only for passes on one thread whose `SourceSpan`s never escape.
 	 */
-	public static function discardRegistrationsSince(mark:Int, ?keepText:SourceFile):Void
-		SourceFileTable.discardSince(mark, keepText);
+	public static function discardTransients(?keepText:SourceFile):Void
+		SourceFileTable.discardTransients(keepText);
 
 	public inline function span(start:Int, end:Int):SourceSpan
 		return new SourceSpan(this, start, end);
@@ -518,23 +521,21 @@ private class SourceFileTable {
 	@:processWide("number of overflow SourceSpan entries, written under lock")
 	static var overflowCount = 0;
 
-	static function mark():Int {
-		lock.acquire();
-		var current = count;
-		lock.release();
-		return current;
-	}
+	/** The ids of the files the running thread registered since `trackTransients`, null while it tracks none. */
+	@:processWide("one list per thread, of that thread's own registrations")
+	static final transients = new sys.thread.Tls<Null<Array<Int>>>();
 
-	static function discardSince(mark:Int, keepText:Null<SourceFile>):Void {
+	static function trackTransients():Void
+		transients.value = [];
+
+	static function discardTransients(keepText:Null<SourceFile>):Void {
+		var ids = transients.value;
+		transients.value = null;
+		if (ids == null)
+			return;
 		lock.acquire();
-		var id = count - 1, canRewind = true;
-		while (id >= mark) {
+		for (id in ids) {
 			var entry = id < FAST_SIZE ? fastFiles[id] : slowAt(id);
-			if (entry != null && entry.generatedReason != null) {
-				canRewind = false;
-				id--;
-				continue;
-			}
 			if (id < FAST_SIZE)
 				fastFiles[id] = null;
 			else {
@@ -547,10 +548,10 @@ private class SourceFileTable {
 				if (entry != keepText)
 					entry.releaseText(true);
 			}
-			if (canRewind)
-				count = id;
-			id--;
 		}
+		// The ids at the end that no file has any more are given out again; one below another thread's file is not.
+		while (count > 0 && (count <= FAST_SIZE ? fastFiles[count - 1] : slowAt(count - 1)) == null)
+			count--;
 		lock.release();
 	}
 
@@ -580,6 +581,9 @@ private class SourceFileTable {
 		}
 		file.cachedSpanFileId = id;
 		count = id + 1;
+		var tracked = file.generatedReason == null ? transients.value : null;
+		if (tracked != null)
+			tracked.push(id);
 		lock.release();
 		return id;
 	}

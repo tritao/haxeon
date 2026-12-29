@@ -184,19 +184,7 @@ class LspDocumentSync {
 	}
 
 	function synchronize(protocol:LspProtocol, request:Dynamic, opening:Bool):Array<String> {
-		var params:Dynamic = LspProtocol.required(request, "params"),
-			textDocument:Dynamic = LspProtocol.required(params, "textDocument"),
-			uri = LspProtocol.requiredString(textDocument, "uri"),
-			version = LspProtocol.requiredInt(textDocument, "version"),
-			document:Null<LspDocument>;
-		if (opening)
-			document = protocol.documents.open(uri, version, LspProtocol.requiredString(textDocument, "text"));
-		else {
-			var rawChanges:Dynamic = LspProtocol.required(params, "contentChanges");
-			if (!(rawChanges is Array))
-				throw new LspRequestError(-32602, 'Field "contentChanges" must be an array');
-			document = protocol.documents.applyChanges(uri, version, cast rawChanges);
-		}
+		var document = protocol.documents.synchronize(request, opening);
 		if (document == null)
 			return [];
 		protocol.lint.invalidate();

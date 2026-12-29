@@ -338,8 +338,8 @@ class LspRecoveryNavigationMain {
 			sys.io.File.saveContent(pathB, sourceB);
 			var service = new LanguageService("stdlib", null, true),
 				protocol = LspProtocol.over(service);
-			if (service.configurationCompilerLimit != 2)
-				throw 'expected configurationCompilerLimit == 2, got ${service.configurationCompilerLimit}';
+			if (service.configurationCompilerLimit != 3)
+				throw 'expected configurationCompilerLimit == 3, got ${service.configurationCompilerLimit}';
 			request(protocol, Json.stringify({
 				jsonrpc: "2.0",
 				id: 9120,
