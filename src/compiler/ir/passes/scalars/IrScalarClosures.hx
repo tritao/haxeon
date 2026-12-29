@@ -307,6 +307,9 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			for (at in 0...using.length)
 				read[using[at]] = uses[at];
 		}
+		var session = stageMemos;
+		if (walk != null && session != null)
+			IrClosureUses.readAhead(inputs, session);
 		for (position in 0...inputs.length) {
 			var fn = inputs[position], summary = summaries[position];
 			if (summary & EXPOSED != 0) {
@@ -1479,6 +1482,11 @@ class IrClosureUses {
 	static final NONE = new IrClosureUses();
 
 	function new() {}
+
+	/** Reads on the IR threads the uses of those of `functions` the session does not keep (`IrFunctionValues.readAhead`). */
+	public static function readAhead(functions:Array<IrFunction>, stageMemos:compiler.ir.reuse.IrStageMemos):Void
+		IrScalarClosures.USES.of(stageMemos)
+			.readAhead(functions, stageMemos, () -> fn -> read(fn.encodedBody(), IrPassScratch.worker().firstInts));
 
 	public static function of(fn:IrFunction, scratch:IrPassScratch, useCounts:Array<Int>,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrClosureUses {

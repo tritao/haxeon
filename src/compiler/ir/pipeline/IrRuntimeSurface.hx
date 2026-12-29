@@ -285,6 +285,7 @@ class IrRuntimeSurface {
 				fn -> IrRuntimeNeeds.of(fn, stageMemos), toldRun);
 			if (summary == null) {
 				walk.begin(stageMemos.database);
+				IrRuntimeNeeds.readAhead(allFunctions, stageMemos);
 				var cNativeSet:Array<String> = [];
 				for (index in 0...allFunctions.length) {
 					var fn = allFunctions[index],
@@ -324,6 +325,8 @@ class IrRuntimeSurface {
 				take(whole);
 				return whole.flags;
 			}
+			if (stageMemos != null)
+				IrRuntimeNeeds.readAhead(allFunctions, stageMemos);
 			var readFlags = stageMemos == null
 				? readNeeds(allFunctions, cNativeNames, runtimeSymbols, stringFastPathNames) : null;
 			for (index in 0...allFunctions.length) {
@@ -1030,6 +1033,10 @@ class IrRuntimeNeeds {
 	public static function of(fn:IrFunction, stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrRuntimeNeeds
 		return (stageMemos == null
 			|| fn.version == 0) ? read(fn) : IrProgramAssembler.RUNTIME_NEEDS.of(stageMemos).made(fn, read);
+
+	/** Reads on the IR threads what those of `functions` need that the session does not keep (`IrFunctionValues.readAhead`). */
+	public static function readAhead(functions:Array<IrFunction>, stageMemos:compiler.ir.reuse.IrStageMemos):Void
+		IrProgramAssembler.RUNTIME_NEEDS.of(stageMemos).readAhead(functions, stageMemos, () -> read);
 
 	/**
 		What a call needs that reaches the runtime native `name`, of a function that is a C native when `cNative`.

@@ -77,7 +77,7 @@ class IrGenericOwnerErasure {
 			return compiler.ir.pipeline.IrColdReads.all(functions, () -> 0, (fn, _) -> readRequests(fn));
 		var summary = asked.of(stageMemos);
 		return summary.collect(stageMemos.database, functions, readRequests, requestText, stageMemos.checks,
-			"generic owner requests");
+			"generic owner requests", null, stageMemos);
 	}
 
 	/** What tells two requests apart: their kind, name and signature. */

@@ -135,6 +135,7 @@ class IrTypeAwareWalk {
 				return kept.copy();
 			}
 			session.begin(stageMemos.database);
+			stageMemos.readEdgesAhead(functions);
 			memo = session;
 		}
 		if (memo != null)
@@ -314,6 +315,7 @@ class IrTypeAwareWalk {
 			return kept;
 		}
 		memo.begin(stageMemos.database);
+		stageMemos.readEdgesAhead(program.functions);
 		var walk = new IrTypeAwareWalkState(program, roots, defaultDynamicSites(), false, keepCreatedClassMethods,
 			classDependencies, memo),
 			result = walk.run();

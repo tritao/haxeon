@@ -87,14 +87,8 @@ class IrFunctionEffects {
 		var step = SOLVED.of(memos),
 			stored = BODIES.of(memos),
 			previous = step.previousResult();
-		if (previous == null && !memos.checks) {
-			var missing = [for (fn in functions) if (stored.of(fn) == null) fn];
-			for (fn in missing)
-				memos.unpack(fn);
-			var made = readAll(missing);
-			for (index in 0...missing.length)
-				stored.keep(missing[index], made[index]);
-		}
+		if (previous == null)
+			stored.readAhead(functions, memos, () -> IrBodyEffects.read);
 		var kept = step.kept(memos.database, program, functions, [], [], fn -> stored.made(fn, IrBodyEffects.read),
 			run);
 		if (kept != null) {

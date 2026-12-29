@@ -249,7 +249,7 @@ class IrInterfaceDispatch {
 		else {
 			var summary = CALL_REQUESTS.of(stageMemos);
 			listed = summary.collect(stageMemos.database, functions, readRequests, name -> name, stageMemos.checks,
-				"interface call requests", run);
+				"interface call requests", run, stageMemos);
 		}
 		var seen:Map<String, Bool> = [], result:Array<String> = [];
 		for (name in listed)

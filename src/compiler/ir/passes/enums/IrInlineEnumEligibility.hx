@@ -309,24 +309,20 @@ class IrInlineEnumEligibility {
 	function decide(program:IrProgram, reflectableObjects:Null<Array<String>>, builder:Null<IrBodyBuilder>,
 			memo:Null<compiler.ir.reuse.IrWalkMemo<IrInlineEnumUses, IrInlineEnumDecision>>):Void {
 		// The reach follows the closures and map stores the records name.
-		var fns = program.functions, count = fns.length, uses:Array<IrInlineEnumUses> = [];
-		if (memo != null)
-			uses = [for (fn in fns) memo.summary(fn)];
-		else {
-			var threads = count >= 64 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
-			if (threads > 1) {
-				var collected:Array<Null<IrInlineEnumUses>> = [];
-				collected.resize(count);
-				compiler.core.Parallel.forEachWith(count, threads, () -> new IrInlineEnumUsesScratch(),
-					(index, workerScratch) -> collected[index] = IrInlineEnumUses.read(fns[index], workerScratch));
-				for (item in collected)
-					if (item != null)
-						uses.push(item);
-			} else {
-				var singleScratch = new IrInlineEnumUsesScratch();
-				uses = [for (fn in fns) IrInlineEnumUses.read(fn, singleScratch)];
-			}
+		var fns = program.functions, uses:Array<IrInlineEnumUses> = [];
+		// Each thread that reads uses a scratch of its own.
+		function reader():(IrFunction) -> IrInlineEnumUses {
+			var scratch = new IrInlineEnumUsesScratch();
+			return fn -> IrInlineEnumUses.read(fn, scratch);
 		}
+		var session = stageMemos;
+		if (memo != null && session != null) {
+			USES.of(session).readAhead(fns, session, reader);
+			uses = [for (fn in fns) memo.summary(fn)];
+		} else
+			for (read in compiler.ir.pipeline.IrColdReads.each(fns, reader, (fn, read) -> read(fn)))
+				if (read != null)
+					uses.push(read);
 		for (record in uses)
 			record.follow(escapeReach());
 		for (index in 0...names.length) {

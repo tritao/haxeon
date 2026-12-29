@@ -150,6 +150,9 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 
 	final database:Null<compiler.query.QueryDatabase>;
 
+	/** The session's memos, whose missed creations are read on the IR threads; null outside a session. */
+	final memos:Null<compiler.ir.reuse.IrStageMemos>;
+
 	/** In a session, what the last run worked out (`IrCreatedTypes`), which holds while nothing it was worked out from changed. */
 	final held:Null<compiler.ir.reuse.IrStageMemos.IrWarmCache<IrCreatedTypes>>;
 
@@ -168,8 +171,10 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 	public function new(scratch:IrPassScratch, reached:Null<compiler.core.Symbol.SymbolMap<Bool>>,
 			index:compiler.ir.IrProgramIndex, ?database:compiler.query.QueryDatabase,
 			?creations:compiler.ir.reuse.IrStageMemos.IrContributionSummary<IrTypeCreation>,
-			?held:compiler.ir.reuse.IrStageMemos.IrWarmCache<IrCreatedTypes>) {
+			?held:compiler.ir.reuse.IrStageMemos.IrWarmCache<IrCreatedTypes>,
+			?memos:compiler.ir.reuse.IrStageMemos) {
 		this.held = held;
+		this.memos = memos;
 		this.database = database;
 		this.creations = creations;
 		this.scratch = scratch;
@@ -306,7 +311,7 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 		var made:haxe.ds.ReadOnlyArray<IrTypeCreation> = kept == null || database == null
 			? creationsOf(reachedFunctions)
 			: kept.collect(database, reachedFunctions, IrTypeCreation.read, IrTypeCreation.text, database.checkReuse,
-			"type creations");
+			"type creations", null, memos);
 		for (creation in made) {
 			var type = creation.type, callee = creation.callee;
 			if (type == null) {

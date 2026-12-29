@@ -193,6 +193,25 @@ class IrFunctionValues<V> extends QueryKindBase {
 		return known;
 	}
 
+	/**
+	 * Makes and keeps, on the IR threads (`IrStageMemos.readMisses`), the values of those of `functions` that have none, so that
+	 * a loop asking `made` of each reads no body. `reader` gives a thread its `make`.
+	 */
+	public function readAhead(functions:Array<IrFunction>, memos:IrStageMemos,
+			@:escaping reader:() -> ((IrFunction) -> V)):Void {
+		if (memos.checks || functions.length < compiler.ir.pipeline.IrFunctionStages.PARALLEL_MIN_FUNCTIONS)
+			return;
+		var missed = [for (fn in functions) if (fn.version != 0 && of(fn) == null) fn],
+			made = memos.readMisses(missed, reader);
+		if (made == null)
+			return;
+		for (index in 0...missed.length) {
+			var value = made[index];
+			if (value != null)
+				keep(missed[index], value);
+		}
+	}
+
 	/** Keeps `value`, made from `fn` alone, and returns it. */
 	public function keep(fn:IrFunction, value:V):V {
 		ensureLoaded();

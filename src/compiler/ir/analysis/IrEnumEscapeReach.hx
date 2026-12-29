@@ -105,6 +105,7 @@ class IrEnumEscapeReach {
 			return kept.copy();
 		}
 		memo.begin(stageMemos.database);
+		closures.readAhead(program.functions, stageMemos, () -> closuresOf);
 		for (fn in program.functions)
 			reach.give(memo.summary(fn));
 		reach.recordSignature = memo.signature;

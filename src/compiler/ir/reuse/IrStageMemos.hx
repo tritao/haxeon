@@ -225,6 +225,21 @@ class IrStageMemos {
 		made.truncate(kept);
 	}
 
+	/**
+	 * What a step's memo missed, `functions`, read on the IR threads, in their order; null where they are too few to (or
+	 * `--check-reuse` reads each as it is asked for), and the step reads each as it reaches it. `reader` gives a thread its read,
+	 * which may use only its function and what it made of the thread's own. The bodies are decoded here first (`unpack`), and the
+	 * caller keeps the results in the memo on its own thread. The build's thread only.
+	 */
+	public function readMisses<T>(functions:Array<IrFunction>,
+			@:escaping reader:() -> ((IrFunction) -> T)):Null<Array<Null<T>>> {
+		if (checks || compiler.ir.pipeline.IrColdReads.threads(functions.length) <= 1)
+			return null;
+		for (fn in functions)
+			unpack(fn);
+		return compiler.ir.pipeline.IrColdReads.each(functions, reader, (fn, read) -> read(fn));
+	}
+
 	/** `fn`'s body decoded for the workers of the stage about to run (`IrFunction.unpack`), until `pack`. The build's thread only. */
 	public function unpack(fn:IrFunction):Void
 		if (!fn.bodyDecoded()) {
@@ -709,6 +724,13 @@ class IrStageMemos {
 	 * The edges of `fn` the session's type-aware walks follow, kept by the function with the store: read from its body only when
 	 * the session has none for it.
 	 */
+	public function readEdgesAhead(functions:Array<IrFunction>):Void
+		edgeLists.readAhead(functions, this, () -> {
+			var scratch = IrEdges.scratch();
+			fn -> IrEdges.copyOfTypes(fn, scratch);
+		});
+
+	/** The edges of `fn` as a walk follows them, kept by the function (`readEdgesAhead` reads many at once). */
 	public inline function edgesOf(fn:IrFunction):IrEdges
 		return edgeLists.made(fn, fn -> IrEdges.ofTypes(fn));
 
@@ -1712,12 +1734,15 @@ class IrContributionSummary<T> {
 	/**
 	 * The items some function of `functions` names, each once, in the order of their keys: `read` gives what one function names, in
 	 * the order it names them, and `text` an item's identity. With `checks` a kept contribution is read again and compared. The
-	 * order is not the program's, so a caller orders what it makes of them itself.
+	 * order is not the program's, so a caller orders what it makes of them itself. With `memos`, the functions whose contribution
+	 * is not held are read on the IR threads (`IrStageMemos.readMisses`); `reader` gives a thread its `read`, where `read` itself
+	 * uses what only one thread may.
 	 */
 	public function collect(database:compiler.query.QueryDatabase, functions:Array<IrFunction>,
-			read:(IrFunction) -> haxe.ds.ReadOnlyArray<T>,
+			@:escaping read:(IrFunction) -> haxe.ds.ReadOnlyArray<T>,
 			text:(T) -> String, checks:Bool, what:String,
-			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Array<T> {
+			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun, ?memos:IrStageMemos,
+			?reader:() -> ((IrFunction) -> haxe.ds.ReadOnlyArray<T>)):Array<T> {
 		var summary = keys;
 		var prevKeys = lastKeys, prevVersions = lastVersions;
 		var count = functions.length, noted = visits;
@@ -1756,26 +1781,30 @@ class IrContributionSummary<T> {
 				}
 			}
 			if (canPatch) {
-				if (dirty != null)
+				if (dirty != null) {
+					var ahead = readAhead(functions, dirty, memos, reader ?? () -> read);
 					for (index in dirty) {
 						var fn = functions[index], key = fn.symbol.functionKey();
 						if (!summary.hasFrom(key, fn.version))
-							summary.updateExisting(database, key, keysOf(read(fn), text), fn.version);
+							summary.updateExisting(database, key, keysOf(ahead.get(index) ?? read(fn), text),
+								fn.version);
 						prevVersions[index] = fn.version;
 					}
+				}
 				lastRun = run == null ? 0 : run.number;
 				return [for (key in summary.keys(database)) items[key]];
 			}
 		}
 		summary.open(database);
-		for (fn in functions) {
-			var key = fn.symbol.functionKey();
+		var ahead = readAhead(functions, null, memos, reader ?? () -> read);
+		for (index in 0...count) {
+			var fn = functions[index], key = fn.symbol.functionKey();
 			if (summary.holdsFrom(database, key, fn.version)) {
 				if (checks && !sameKeys(summary.contribution(key), keysOf(read(fn), text)))
 					throw new compiler.core.InternalError('--check-reuse: the $what reused for ${fn.name} differ from its code');
 				continue;
 			}
-			summary.contribute(database, key, keysOf(read(fn), text), fn.version);
+			summary.contribute(database, key, keysOf(ahead.get(index) ?? read(fn), text), fn.version);
 		}
 		summary.close(database);
 		var keysNow = new NarrowColumn(), versions = new NarrowColumn();
@@ -1789,6 +1818,34 @@ class IrContributionSummary<T> {
 		lastVersions = versions;
 		lastRun = run == null ? 0 : run.number;
 		return [for (key in summary.keys(database)) items[key]];
+	}
+
+	/**
+	 * What `reader` reads of those of `functions` at `places` (all of them when null) that no contribution is held of, by place,
+	 * where they are read ahead (`IrStageMemos.readMisses`).
+	 */
+	function readAhead(functions:Array<IrFunction>, places:Null<Array<Int>>, memos:Null<IrStageMemos>,
+			@:escaping reader:() -> ((IrFunction) -> haxe.ds.ReadOnlyArray<T>)):Map<Int, haxe.ds.ReadOnlyArray<T>> {
+		var read:Map<Int, haxe.ds.ReadOnlyArray<T>> = [],
+			count = places == null ? functions.length : places.length;
+		if (memos == null || count < compiler.ir.pipeline.IrFunctionStages.PARALLEL_MIN_FUNCTIONS)
+			return read;
+		var missed:Array<IrFunction> = [], at:Array<Int> = [];
+		for (position in 0...count) {
+			var index = places == null ? position : places[position], fn = functions[index];
+			if (!keys.hasFrom(fn.symbol.functionKey(), fn.version)) {
+				missed.push(fn);
+				at.push(index);
+			}
+		}
+		var made = memos.readMisses(missed, reader);
+		if (made != null)
+			for (position in 0...missed.length) {
+				var named = made[position];
+				if (named != null)
+					read.set(at[position], named);
+			}
+		return read;
 	}
 
 	/**

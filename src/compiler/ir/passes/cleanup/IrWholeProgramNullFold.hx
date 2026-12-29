@@ -272,11 +272,34 @@ class IrNullFoldSession {
 
 	public final checks:Bool;
 
+	/** The facts read ahead of the functions neither build holds them of (`readAhead`). */
+	final ahead = new IrNullFoldReads();
+
 	public function new(memos:IrStageMemos) {
 		this.memos = memos;
 		checks = memos.checks;
 		previous = memos.nullFoldCache.get();
 		memos.nullFoldCache.set(current);
+	}
+
+	/** Reads on the IR threads the facts of those of `functions` that neither build holds. */
+	public function readAhead(functions:Array<IrFunction>):Void {
+		if (checks)
+			return;
+		var missed = [for (fn in functions) if (!holds(fn)) fn];
+		if (compiler.ir.pipeline.IrColdReads.threads(missed.length) <= 1)
+			return;
+		for (fn in missed)
+			memos.unpack(fn);
+		ahead.read(missed);
+	}
+
+	function holds(fn:IrFunction):Bool {
+		var key = fn.symbol.symbolId(), found = current.facts.get(key);
+		if (found != null && found.version == fn.version)
+			return true;
+		var old = previous == null ? null : previous.facts.get(key);
+		return old != null && old.version == fn.version;
 	}
 
 	/** The facts of `fn`: the ones kept of that very function, which leave its body unread, else read from its body. */
@@ -287,7 +310,7 @@ class IrNullFoldSession {
 		var old = previous == null ? null : previous.facts.get(key);
 		// Only the facts of a frozen body are kept, so the function they name has the body they were read from.
 		var kept = old != null && old.version == fn.version;
-		var result = old != null && kept ? old : IrWholeProgramNullFold.collect(fn, true);
+		var result = old != null && kept ? old : ahead.of(fn);
 		// The first round's input: a later round gives the functions it folded, which that round keeps itself.
 		if (found == null && (kept || fn.bodyFrozen()))
 			current.facts.set(key, result);
@@ -313,6 +336,7 @@ class IrNullFoldSession {
 			return kept;
 		}
 		memo.begin(database);
+		readAhead(program.functions);
 		var walk = IrWholeProgramNullFold.walk(program, exported, {
 			edges: fn -> memo.summary(fn).edges(),
 			find: memo.functionOf,
@@ -517,6 +541,9 @@ class IrWholeProgramNullFold {
 		var facts:Array<IrNullFoldFacts>, changed:Array<Int> = [], sameWrites = sameOrder;
 		if (last != null && sameOrder && dirtyIn != null) {
 			facts = dirtyIn.length == 0 ? last.facts : last.facts.copy();
+			if (session != null)
+				session.readAhead([for (index in dirtyIn) if (last.functions[index] != functions[index])
+					functions[index]]);
 			for (index in dirtyIn) {
 				var fn = functions[index];
 				if (last.functions[index] == fn)
@@ -560,6 +587,7 @@ class IrWholeProgramNullFold {
 				changed.push(index);
 			}
 		} else if (session != null) {
+			session.readAhead(functions);
 			facts = [];
 			facts.reserve(functions.length);
 			for (fn in functions)

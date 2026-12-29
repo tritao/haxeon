@@ -92,10 +92,12 @@ class IrInitializationCalls {
 	}
 
 	/**
-	 * The functions that evaluating `root` can call, `root` included, among those `exists` says the program has. With `alone`, `detail`
-	 * reads its function and nothing else, so what each step of the walk reaches is read on the IR threads before the next step.
+	 * The functions that evaluating `root` can call, `root` included, among those `exists` says the program has. `detail` reads its
+	 * function and nothing else, so what each step of the walk reaches is read on the IR threads before the next step; with
+	 * `memos`, the session's, `detail` gives what they keep, and the threads read what they do not.
 	 */
-	public function reachable(root:String, exists:(String) -> Bool, alone:Bool = false):SymbolMap<Bool> {
+	public function reachable(root:String, exists:(String) -> Bool,
+			?memos:compiler.ir.reuse.IrStageMemos):SymbolMap<Bool> {
 		var reached = new SymbolMap<Bool>(), pending = [root];
 		while (pending.length > 0) {
 			var step:Array<String> = [];
@@ -106,8 +108,7 @@ class IrInitializationCalls {
 				reached.set(id, true);
 				step.push(name);
 			}
-			if (alone)
-				readAll(step);
+			readAll(step, memos);
 			pending = [];
 			for (name in step)
 				for (callee in calls(name))
@@ -117,12 +118,16 @@ class IrInitializationCalls {
 	}
 
 	/** Reads what the functions `names` call, those not read before. */
-	function readAll(names:Array<String>):Void {
+	function readAll(names:Array<String>, memos:Null<compiler.ir.reuse.IrStageMemos>):Void {
 		var unread:Array<IrFunction> = [];
 		for (name in names) {
 			var fn = summaries.exists(name) ? null : find(name);
 			if (fn != null)
 				unread.push(fn);
+		}
+		if (memos != null) {
+			CALLS.of(memos).readAhead(unread, memos, () -> fn -> IrInitCalls.read(fn, null, true));
+			return;
 		}
 		var read = compiler.ir.pipeline.IrColdReads.each(unread, () -> 0, (fn, _) -> detail(fn));
 		for (index in 0...unread.length) {

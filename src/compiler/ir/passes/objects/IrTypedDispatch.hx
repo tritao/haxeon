@@ -194,7 +194,7 @@ class IrTypedDispatch {
 			return compiler.ir.pipeline.IrColdReads.all(functions, () -> 0, (fn, _) -> readRequests(fn));
 		var summary = site.requests.of(stageMemos);
 		return summary.collect(stageMemos.database, functions, readRequests, requestText, stageMemos.checks,
-			"typed dispatch requests", run);
+			"typed dispatch requests", run, stageMemos);
 	}
 
 	/** Textual identity of a dispatcher request (`name argTypes:resultType`). */

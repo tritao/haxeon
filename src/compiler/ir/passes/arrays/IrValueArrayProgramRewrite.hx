@@ -1111,7 +1111,7 @@ class IrValueArrayProgramRewrite {
 		}
 		var summary = ARRAY_TYPES.of(stageMemos);
 		return summary.collect(stageMemos.database, functions, fn -> readArrayTypes(fn.encodedBody()),
-			id -> IrTypeIdentity.text(IrTypeIds.type(id)), stageMemos.checks, "array types", run);
+			id -> IrTypeIdentity.text(IrTypeIds.type(id)), stageMemos.checks, "array types", run, stageMemos);
 	}
 
 	static function namesArray(type:IrType):Bool
