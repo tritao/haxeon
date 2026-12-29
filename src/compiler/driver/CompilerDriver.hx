@@ -23,7 +23,7 @@ import compiler.ir.Ir.IrProgram;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import haxe.Json;
-import haxe.crypto.Base64;
+import std.encoding.Base64;
 import std.bytes.Bytes;
 import compiler.core.Paths;
 import sys.FileSystem;

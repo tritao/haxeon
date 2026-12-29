@@ -5,7 +5,7 @@ import cli.live.LivePublication.LiveDescription;
 import compiler.core.InternalError;
 import compiler.driver.LiveRefusal;
 import haxe.Json;
-import haxe.crypto.Base64;
+import std.encoding.Base64;
 import std.code.CodeError;
 import std.code.LoadedModule;
 import std.code.Patch;

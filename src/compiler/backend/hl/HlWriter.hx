@@ -8,7 +8,7 @@ import compiler.backend.hl.HlType.HlValueKind;
 import compiler.core.InternalError;
 import compiler.core.SegmentedOutput;
 import compiler.core.SourceAnchor.SourceAnchors;
-import haxe.io.Bytes as HaxeBytes;
+import std.bytes.Bytes as HaxeBytes;
 import std.bytes.BytesBuffer;
 import std.bytes.SegmentedBytes;
 import std.compression.Lz4Block;

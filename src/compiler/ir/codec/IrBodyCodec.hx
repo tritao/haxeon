@@ -421,7 +421,7 @@ class IrBodyCodec {
 	 * lambdas are renamed with it (see `LambdaAlignment`).
 	 */
 	public static function codeFingerprint(fn:IrFunction):String
-		return haxe.crypto.Base64
+		return std.encoding.Base64
 			.encode(std.crypto.Sha256.digest(new IrBodyCodec(new IrIdentityWriter(true, false), false)
 			.alone(fn.encodedBody())));
 

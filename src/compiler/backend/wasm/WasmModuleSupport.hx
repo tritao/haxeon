@@ -15,7 +15,7 @@ import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrCNative;
 import compiler.ir.IrFunction;
 import compiler.ir.IrFunction.IrRetention;
-import haxe.io.Bytes as HaxeBytes;
+import std.bytes.Bytes as HaxeBytes;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;

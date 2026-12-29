@@ -13,7 +13,7 @@ import compiler.service.LanguageService;
 import compiler.service.LanguageService.DocumentSymbol;
 import compiler.service.LanguageService.SymbolLocation;
 import haxe.Json;
-import haxe.crypto.Base64;
+import std.encoding.Base64;
 import sys.thread.Mutex;
 
 /** JSON-lines adapter for the persistent compiler service.
@@ -110,7 +110,7 @@ class LanguageServiceProtocol {
 					service.compiler.rejectPublication(requiredInt(request, "revision"));
 					result = cast publicationJson();
 				case "reconnect":
-					var identity = Base64.decode(requiredString(request, "domainIdentity"));
+					var identity = std.encoding.Base64.decode(requiredString(request, "domainIdentity")).unwrap();
 					result = cast reconnectJson(service.compiler.reconcileRuntime(identity,
 						requiredInt(request, "revision")));
 				case "validate":
