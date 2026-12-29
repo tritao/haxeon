@@ -218,22 +218,22 @@ enum Expr$I {
     if "iface" in f:
         run.append("\t\tvar shapes:Array<Shape$I> = [new Rect$I(seed % 7 + 1, $H), new Circle$I(seed % 3 + 1)];")
         run.append("\t\tfor (s in shapes) {")
-        run.append("\t\t\tacc = (acc * 31 + s.area() + s.label().length) % 1000003;")
+        run.append("\t\t\tacc = (acc * 31 + s.area() + (#if haxeon s.label().byteLength() #else s.label().length #end)) % 1000003;")
         run.append(record.format(label="s.label()", area="s.area()"))
         run.append("\t\t}")
     else:
         run.append("\t\tvar w = seed % 7 + 1, r = seed % 3 + 1;")
         for label, area in (('"rect" + $I', "w * $H"), ('"circle" + $I', "r * r * 3")):
-            run.append(f"\t\tacc = (acc * 31 + {area} + ({label}).length) % 1000003;")
+            run.append(f"\t\tacc = (acc * 31 + {area} + (#if haxeon ({label}).byteLength() #else ({label}).length #end)) % 1000003;")
             run.append(record.format(label=label, area=area).replace("\t\t\t", "\t\t", 1))
     if "map" in f:
         run.append("\t\tvar total = 0;\n\t\tfor (v in areas)\n\t\t\ttotal += v;")
     run.append("\t\tacc = (acc + total) % 1000003;")
     if "closure" in f:
         run.append("\t\tvar k = $K;\n\t\tvar b = new Holder(acc).map(x -> x + k);\n\t\tvar s = b.map(x -> \"v\" + x);")
-        run.append("\t\tacc = (b.value + s.value.length) % 1000003;")
+        run.append("\t\tacc = (b.value + (#if haxeon s.value.byteLength() #else s.value.length #end)) % 1000003;")
     else:
-        run.append("\t\tvar b = acc + $K;\n\t\tvar s = \"v\" + b;\n\t\tacc = (b + s.length) % 1000003;")
+        run.append("\t\tvar b = acc + $K;\n\t\tvar s = \"v\" + b;\n\t\tacc = (b + #if haxeon s.byteLength() #else s.length #end) % 1000003;")
     run.append("\t\tacc = pick(acc, seed, acc % 2 == 0);" if "pick" in f else "\t\tacc = acc % 2 == 0 ? acc : seed;")
     if "enum" in f:
         run.append("\t\tvar e = Add$I(Lit$I(acc % 100), Mul$I(Lit$I($D), Neg$I(Lit$I(3))));")
@@ -245,10 +245,10 @@ enum Expr$I {
         add = "#if haxeon sb.append #else sb.add #end"
         run.append("\t\tvar sb = new #if haxeon std.text.StringBuilder #else StringBuf #end();\n\t\tfor (j in 0...4) {\n"
                    f"\t\t\t{add}(\"\" + (j + $C));\n\t\t\t{add}(\",\");\n\t\t}}")
-        run.append("\t\tacc = (acc + sb.toString().length) % 1000003;")
+        run.append("\t\tacc = (acc + (#if haxeon sb.toString().byteLength() #else sb.toString().length #end)) % 1000003;")
     else:
         run.append("\t\tvar str = \"\";\n\t\tfor (j in 0...4)\n\t\t\tstr += (j + $C) + \",\";")
-        run.append("\t\tacc = (acc + str.length) % 1000003;")
+        run.append("\t\tacc = (acc + #if haxeon str.byteLength() #else str.length #end) % 1000003;")
     run.append("$PREV\t\treturn acc;")
     body.append("\n\tpublic static function run(seed:Int$STEPS):Int {\n" + "\n".join(run) + "\n\t}\n")
     parts.append("\nclass U$I {" + "".join(body).rstrip("\n").replace("\n\n\n", "\n\n") + "\n}\n")
