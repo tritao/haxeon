@@ -336,7 +336,6 @@ class IrNullFoldSession {
 			return kept;
 		}
 		memo.begin(database);
-		readAhead(program.functions);
 		var walk = IrWholeProgramNullFold.walk(program, exported, {
 			edges: fn -> memo.summary(fn).edges(),
 			find: memo.functionOf,

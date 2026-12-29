@@ -724,13 +724,6 @@ class IrStageMemos {
 	 * The edges of `fn` the session's type-aware walks follow, kept by the function with the store: read from its body only when
 	 * the session has none for it.
 	 */
-	public function readEdgesAhead(functions:Array<IrFunction>):Void
-		edgeLists.readAhead(functions, this, () -> {
-			var scratch = IrEdges.scratch();
-			fn -> IrEdges.copyOfTypes(fn, scratch);
-		});
-
-	/** The edges of `fn` as a walk follows them, kept by the function (`readEdgesAhead` reads many at once). */
 	public inline function edgesOf(fn:IrFunction):IrEdges
 		return edgeLists.made(fn, fn -> IrEdges.ofTypes(fn));
 

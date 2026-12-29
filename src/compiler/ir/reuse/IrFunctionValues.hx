@@ -193,6 +193,15 @@ class IrFunctionValues<V> extends QueryKindBase {
 		return known;
 	}
 
+	/** Whether the store or memory already holds a value for `fn`, without decoding a lazy entry from the store. */
+	public function has(fn:IrFunction):Bool {
+		if (fn.version == 0)
+			return false;
+		ensureLoaded();
+		var entry = entryOf(fn.symbol.functionKey(), fn.version);
+		return entry >= 0 && (values[entry] != null || lazyOffsets[entry] != 0);
+	}
+
 	/**
 	 * Makes and keeps, on the IR threads (`IrStageMemos.readMisses`), the values of those of `functions` that have none, so that
 	 * a loop asking `made` of each reads no body. `reader` gives a thread its `make`.
@@ -201,7 +210,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 			@:escaping reader:() -> ((IrFunction) -> V)):Void {
 		if (memos.checks || functions.length < compiler.ir.pipeline.IrFunctionStages.PARALLEL_MIN_FUNCTIONS)
 			return;
-		var missed = [for (fn in functions) if (fn.version != 0 && of(fn) == null) fn],
+		var missed = [for (fn in functions) if (fn.version != 0 && !has(fn)) fn],
 			made = memos.readMisses(missed, reader);
 		if (made == null)
 			return;
