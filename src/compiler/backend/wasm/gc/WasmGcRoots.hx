@@ -27,9 +27,24 @@ class WasmGcRoots {
 	public static inline final SECTION_VERSION:Int = 1;
 
 	public static function analyze(fn:IrFunction, ?program:IrProgram):Array<WasmSafepoint>
-		return analyzeWithFields(fn.encodedBody(), allocatingFields(program));
+		return analyzeWithFields(fn.encodedBody(), allocatingFields(program), false);
 
-	static function analyzeWithFields(body:IrBody, fields:Map<String, Bool>):Array<WasmSafepoint> {
+	/**
+	 * The references live before each row but the terminator, by block id and instruction index. A runtime check can fail in
+	 * any row that is no safepoint, and raising allocates: a row under a handler roots these on its failing path.
+	 */
+	public static function liveBeforeRows(body:IrBody):Map<Int, Map<Int, Array<Int>>> {
+		var result:Map<Int, Map<Int, Array<Int>>> = [];
+		for (point in analyzeWithFields(body, [], true)) {
+			var block = result.get(point.block);
+			if (block == null)
+				result.set(point.block, block = []);
+			block.set(point.instruction, point.liveReferences);
+		}
+		return result;
+	}
+
+	static function analyzeWithFields(body:IrBody, fields:Map<String, Bool>, everyRow:Bool):Array<WasmSafepoint> {
 		var graph = new IrBodyGraph().reset(body, true),
 			referenceIds:Array<Int> = [],
 			seenReferences:Map<Int, Bool> = [];
@@ -98,7 +113,7 @@ class WasmGcRoots {
 			while (row >= 0) {
 				index--;
 				transfer(current, body, row, referenceIndices);
-				if (isSafepoint(body, row, fields))
+				if (everyRow || isSafepoint(body, row, fields))
 					result.push({block: id, instruction: index,
 						liveReferences: liveReferenceIds(current, referenceIds)});
 				row = body.previousRow(row);
@@ -139,7 +154,7 @@ class WasmGcRoots {
 		output.writeInt32(program.functions.length);
 		for (fn in program.functions) {
 			IrTypeCodec.writeString(output, fn.name);
-			var points = analyzeWithFields(fn.encodedBody(), fields);
+			var points = analyzeWithFields(fn.encodedBody(), fields, false);
 			output.writeInt32(points.length);
 			for (point in points) {
 				output.writeInt32(point.block);

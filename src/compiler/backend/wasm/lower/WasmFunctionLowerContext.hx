@@ -7,6 +7,7 @@ import compiler.backend.wasm.WasmRepresentation.WasmRepresentationSet;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmValuePlacement;
 import compiler.backend.wasm.gc.WasmGcRoots.WasmSafepoint;
+import compiler.backend.wasm.linear.WasmLinearSafepointAudit;
 import compiler.backend.wasm.runtime.WasmRootFrame;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrBody;
@@ -51,6 +52,13 @@ class WasmFunctionLowerContext {
 	public final locals:Array<WasmLocal>;
 	public var exceptionState:Null<WasmFunctionExceptionState>;
 	public var gcRootState:Null<WasmFunctionGcRootState>;
+
+	/** What wasm32 checks every emitted call with; null on Wasm GC, whose engine finds the roots. */
+	public var safepoints:Null<WasmLinearSafepointAudit>;
+
+	/** The rows the root analysis recorded a safepoint for, by block id and instruction index. */
+	public final safepointRows:Map<Int, Map<Int, Bool>> = [];
+
 	/**
 	 * The branch depth, from the instruction being lowered, to where an exception it raises goes in the neutral
 	 * profile: the handler's `block`, or the pending return when no handler here is active.

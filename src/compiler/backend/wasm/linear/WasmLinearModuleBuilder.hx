@@ -529,6 +529,7 @@ class WasmLinearModuleBuilder {
 		var rep = requiredRepresentation();
 		var functionsById = WasmModulePipeline.symbolIndexMap(functions),
 			globalsById = WasmModulePipeline.symbolIndexMap(globals);
+		var safepoints = WasmLinearSafepointAudit.of(context);
 		var metadata = WasmGcRoots.encodeAndVisit(program, (fn, rootPoints) -> {
 			if (!reachable.exists(fn.symbol.symbolId())
 				|| (fn.name == "__entry" && preferredEntry != "__entry")
@@ -540,7 +541,7 @@ class WasmLinearModuleBuilder {
 				rootPoints, fnType -> WasmFunctionLower.lower(module, fn, functionsById, fnType, layout, allocator,
 				rootTop, rootLimit, globalsById, strings, closureTypes, tableSlots, exceptionTag,
 				rootPoints, program, rep, staticDataAddresses, runtimeNeutral, hasHaxeExceptions,
-				pendingExceptionFlag, pendingExceptionValue));
+				pendingExceptionFlag, pendingExceptionValue, safepoints));
 		});
 		WasmLinearGc.wrapRuntimeFunctions(context, context.runtimePositions);
 		WasmTypedInterfaceTables.lower(module, program, functions, tableSlots);

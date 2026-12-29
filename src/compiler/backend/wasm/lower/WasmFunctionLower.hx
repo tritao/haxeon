@@ -18,7 +18,9 @@ import compiler.ir.Ir.IrCNative;
 import compiler.ir.IrFunction;
 import compiler.ir.IrSwitch;
 import compiler.backend.wasm.WasmModuleSupport.WasmClosureTypes;
+import compiler.backend.wasm.gc.WasmGcRoots;
 import compiler.backend.wasm.gc.WasmGcRoots.WasmSafepoint;
+import compiler.backend.wasm.linear.WasmLinearSafepointAudit;
 import compiler.backend.wasm.WasmLayout.WasmFieldLayout;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
@@ -333,7 +335,8 @@ class WasmFunctionLower {
 			runtimeNeutral:Bool = false,
 			hasHaxeExceptions:Bool = false,
 			?pendingExceptionFlag:Int,
-			?pendingExceptionValue:Int):WasmFunction {
+			?pendingExceptionValue:Int,
+			?safepoints:WasmLinearSafepointAudit):WasmFunction {
 		var context = new WasmFunctionLowerContext(module,
 			fn,
 			program,
@@ -347,6 +350,7 @@ class WasmFunctionLower {
 			hasHaxeExceptions,
 			pendingExceptionFlag,
 			pendingExceptionValue);
+		context.safepoints = safepoints;
 		return new WasmFunctionLower(context).lowerFunction(functions,
 			type,
 			layout,
@@ -389,30 +393,45 @@ class WasmFunctionLower {
 			}
 			scalarRoots.set(owner, ids);
 		}
+		// A scalar place roots each of its reference locals, under a synthetic id.
+		function roots(values:Array<Int>):Array<Int> {
+			var references:Array<Int> = [];
+			for (valueId in values) {
+				var ids = scalarRoots.get(valueId);
+				if (ids != null) for (id in ids) references.push(id);
+				else references.push(valueId);
+			}
+			for (valueId in references)
+				rootIds.set(valueId, true);
+			return references;
+		}
 		for (point in context.rootPoints) {
 			var blockLive = live.get(point.block);
 			if (blockLive == null) {
 				blockLive = [];
 				live.set(point.block, blockLive);
 			}
-			var references:Array<Int> = [];
-			for (valueId in point.liveReferences) {
-				var ids = scalarRoots.get(valueId);
-				if (ids != null) for (id in ids) references.push(id);
-				else references.push(valueId);
-			}
-			blockLive.set(point.instruction, references);
-			for (valueId in references) {
-				rootIds.set(valueId, true);
-			}
+			blockLive.set(point.instruction, roots(point.liveReferences));
+			var rows = context.safepointRows.get(point.block);
+			if (rows == null)
+				context.safepointRows.set(point.block, rows = []);
+			rows.set(point.instruction, true);
 		}
+		var failing:Map<Int, Map<Int, Array<Int>>> = [];
+		if (context.safepoints != null && graph.hasTry)
+			for (block => rows in WasmGcRoots.liveBeforeRows(ir)) {
+				var underHandler:Map<Int, Array<Int>> = [];
+				for (instruction => references in rows)
+					underHandler.set(instruction, roots(references));
+				failing.set(block, underHandler);
+			}
 		var rootValueIds = [for (valueId in rootIds.keys()) valueId];
 		rootValueIds.sort((left, right) -> left - right);
 		var rootLocals:Map<Int, Int> = [for (valueId in rootValueIds) valueId => requiredLocal(valueLocals, valueId)];
 		if (rootValueIds.length == 0)
 			context.gcRootState = null;
 		else {
-			var plan = new WasmRootFrame(ir, graph, live, rootValueIds);
+			var plan = new WasmRootFrame(ir, graph, live, failing, rootValueIds);
 			context.gcRootState = {
 				frame: placement.allocate(I32),
 				top: rootTop,
@@ -461,7 +480,13 @@ class WasmFunctionLower {
 		restoreRoots(cleanup);
 		var wrapped = context.representation.model.scalarExceptionWrapper(ir, body, valueLocals, context.exceptionTag,
 			cleanup);
-		if (wrapped != null) body = wrapped;
+		if (wrapped != null) {
+			// What the wrapper adds around the body belongs to no row, so it must not allocate.
+			var audit = context.safepoints;
+			if (audit != null)
+				audit.requireNone(wrapped, body, 'the exception wrapper of ${ir.name}');
+			body = wrapped;
+		}
 		return new WasmFunction(fn.name, type, locals, body);
 	}
 
@@ -665,6 +690,24 @@ class WasmFunctionLower {
 		}
 		if (neutral)
 			context.exceptionDepth = state.exceptionDepth(handler);
+		var audit = context.safepoints;
+		// Holds row `index`'s calls, from `start` in `covered`, against the safepoints the root analysis recorded.
+		function checkRow(start:Int, index:Int, opcode:IrOpcode):Void {
+			var checker = audit;
+			if (checker == null)
+				return;
+			var rootState = context.gcRootState,
+				points = context.safepointRows.get(id),
+				safepoint = points != null && points.exists(index),
+				failureRoots:Null<Array<WasmInstruction>> = null;
+			if (!safepoint && handler >= 0 && rootState != null) {
+				var stores = rootState.plan.failureStores(id, index);
+				if (stores != null)
+					failureRoots = [for (store in stores) for (instruction in rootStore(rootState, store)) instruction];
+			}
+			checker.row(covered, start, safepoint, failureRoots,
+				'${ir.name} block $id instruction $index, ${opcode.name()}');
+		}
 		// Its phis were assigned on the edge that entered it (emitEdgeCopies).
 		var terminator = ir.terminatorRow(block), row = ir.firstRow(block), index = 0;
 		while (row >= 0 && row != terminator) {
@@ -723,12 +766,14 @@ class WasmFunctionLower {
 									MemoryInit(dataIndex)
 								]);
 						}
+						checkRow(start, index, ir.opcode(row));
 						row = ir.nextRow(row);
 						index++;
 						continue;
 					}
 					lowerInstruction(covered, block, row, state.values, state.functions, state.layout, state.allocator,
 						state.globals, state.closureTypes, nonNull.has(row));
+					checkRow(start, index, ir.opcode(row));
 					if (neutral && containsCall(covered.slice(start)))
 						emitPendingCallBranch(covered);
 			}

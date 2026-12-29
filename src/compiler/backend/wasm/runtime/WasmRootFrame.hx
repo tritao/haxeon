@@ -22,6 +22,9 @@ typedef WasmRootStore = {
  * of paths that disagree and a handler's entry, which an exception reaches from anywhere in its try.
  *
  * Values of scalar places (negative ids) change without a definition, so every safepoint they are live at writes them.
+ *
+ * A failing runtime check under a handler is a safepoint too, on a path that never returns: it writes the whole frame there
+ * (`failureStores`), so nothing the other paths know about the slots changes.
  */
 class WasmRootFrame {
 	/** A store of null, clearing a slot. */
@@ -53,14 +56,20 @@ class WasmRootFrame {
 	final graph:IrBodyGraph;
 	final live:Map<Int, Map<Int, Array<Int>>>;
 
+	/** As `live`, for the rows whose checks can fail into a handler: they take part in slot assignment only. */
+	final failing:Map<Int, Map<Int, Array<Int>>>;
+
 	/**
 	 * The plan of `ir`, whose reachable blocks `graph` (with handler edges) orders, for the live root values `live` gives per
-	 * block id and instruction index; `values` are every root value, in a stable order.
+	 * block id and instruction index; `failing` likewise for the rows under a handler; `values` are every root value of both,
+	 * in a stable order.
 	 */
-	public function new(ir:IrBody, graph:IrBodyGraph, live:Map<Int, Map<Int, Array<Int>>>, values:Array<Int>) {
+	public function new(ir:IrBody, graph:IrBodyGraph, live:Map<Int, Map<Int, Array<Int>>>,
+			failing:Map<Int, Map<Int, Array<Int>>>, values:Array<Int>) {
 		this.ir = ir;
 		this.graph = graph;
 		this.live = live;
+		this.failing = failing;
 		assignSlots(values);
 		findLoops();
 		var entry = ir.blockId(0), exits:Map<Int, Array<Int>> = [], changed = true;
@@ -92,17 +101,31 @@ class WasmRootFrame {
 		return stores == null ? null : stores.get(instruction);
 	}
 
+	/** Every slot and the count, for the failing path of instruction `instruction` of block `block` (an id); null if no row of a handler. */
+	public function failureStores(block:Int, instruction:Int):Null<Array<WasmRootStore>> {
+		var rows = failing.get(block), references = rows == null ? null : rows.get(instruction);
+		if (references == null)
+			return null;
+		var wanted = [for (_ in 0...slotCount) NONE];
+		for (value in references)
+			wanted[slotFor(value)] = value;
+		var stores:Array<WasmRootStore> = [for (slot in 0...slotCount) {slot: slot, value: wanted[slot]}];
+		stores.push({slot: COUNT, value: NONE});
+		return stores;
+	}
+
 	/** Greedy slots in `values` order: the lowest slot no value live with it at one of its safepoints has. */
 	function assignSlots(values:Array<Int>):Void {
 		var pointsOf:Map<Int, Array<Array<Int>>> = [];
-		for (blockLive in live)
-			for (references in blockLive)
-				for (value in references) {
-					var points = pointsOf.get(value);
-					if (points == null)
-						pointsOf.set(value, points = []);
-					points.push(references);
-				}
+		for (rows in [live, failing])
+			for (blockLive in rows)
+				for (references in blockLive)
+					for (value in references) {
+						var points = pointsOf.get(value);
+						if (points == null)
+							pointsOf.set(value, points = []);
+						points.push(references);
+					}
 		var taken:Array<Bool> = [];
 		for (value in values) {
 			for (index in 0...taken.length)
