@@ -1,7 +1,11 @@
+// @lint:off unused-imports: codec reader/writer and wire failure types are preloaded for compiler-generated RpcMethod.wire
 package std.rpc;
 
 import std.bytes.Bytes;
+import std.wire.MessagePackReader;
+import std.wire.MessagePackWriter;
 import std.wire.WireError;
+import std.wire.WireFailure;
 
 internal typedef RpcRoute = {
 	final selectors:Array<RpcMethodKey>;

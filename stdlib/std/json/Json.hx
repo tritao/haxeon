@@ -1,11 +1,10 @@
-// @lint:off unused-imports: codec reader/writer/wire helpers are preloaded for compiler-generated Json.encode/decode
+// @lint:off unused-imports: codec reader/writer and wire failure types are preloaded for compiler-generated Json.encode/decode
 package std.json;
 
 import std.json.JsonCodecReader;
 import std.json.JsonCodecWriter;
 import std.json.JsonReader;
 import std.text.StringBuilder;
-import std.wire.MessagePackWriter;
 import std.wire.WireError;
 import std.wire.WireFailure;
 

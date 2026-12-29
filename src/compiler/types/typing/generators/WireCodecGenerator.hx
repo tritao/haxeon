@@ -1437,13 +1437,17 @@ class WireCodecGenerator {
 		var rootMark = b.markStmts(),
 			left = local(localNamed("left"), TString, request.span),
 			right = local(localNamed("right"), TString, request.span),
-			result = b.emitCall2(StdlibNames.MESSAGE_PACK_COMPARE_UTF8, left, right, TInt, request.span);
+			result = b.emitCall2(compareUtf8Name(), left, right, TInt, request.span);
 		b.pushStmt(b.emitReturnId(result, request.span));
 		return generatedFunction(stringCompareName(), [
 			{local: localNamed("left"), type: TString},
 			{local: localNamed("right"), type: TString}
 		], TInt, rootMark, request, "map-string-compare", TString);
 	}
+
+	/** The UTF-8 order of this format's writer, which every encoding codec loads: it constructs one. */
+	inline function compareUtf8Name():String
+		return writerClassName() + ".compareUtf8";
 
 	function enumComparatorName(type:CompilerType):String
 		return formatPrefix() + "map-enum-compare:" + typeKey(type);
@@ -1473,7 +1477,7 @@ class WireCodecGenerator {
 			leftKey = enumKeyExpression(left, cases, request.span),
 			rightKey = enumKeyExpression(right, cases, request.span),
 			result = (isPlainFormat() || cases[0].id == 0)
-				? b.emitCall2(StdlibNames.MESSAGE_PACK_COMPARE_UTF8, leftKey, rightKey, TInt, request.span)
+				? b.emitCall2(compareUtf8Name(), leftKey, rightKey, TInt, request.span)
 				: b.emitConditional(b.emitBinary(KLess, leftKey, rightKey, TBool, request.span),
 				intLiteral(-1, request.span),
 				b.emitConditional(b.emitBinary(KLess, rightKey, leftKey, TBool, request.span),

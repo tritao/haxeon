@@ -3,6 +3,7 @@ package std.wire;
 import runtime.FloatBits;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
+import std.wire.Utf8Order;
 
 /**
 	Small, deterministic MessagePack writer for typed codecs.
@@ -100,24 +101,9 @@ class MessagePackWriter {
 		writeBytes(bytes);
 	}
 
-	/** Compares string map keys by their encoded UTF-8 bytes (identical to Unicode scalar value order). */
-	public static function compareUtf8(left:String, right:String):Int {
-		var leftOffset = 0,
-			rightOffset = 0,
-			leftEnd = std.text.Storage.end(left),
-			rightEnd = std.text.Storage.end(right);
-		while (leftOffset < leftEnd && rightOffset < rightEnd) {
-			var leftCode = std.text.Storage.codePointAt(left, leftOffset),
-				rightCode = std.text.Storage.codePointAt(right, rightOffset);
-			if (leftCode < rightCode)
-				return -1;
-			if (leftCode > rightCode)
-				return 1;
-			leftOffset = std.text.Storage.next(left, leftOffset);
-			rightOffset = std.text.Storage.next(right, rightOffset);
-		}
-		return leftOffset < leftEnd ? 1 : (rightOffset < rightEnd ? -1 : 0);
-	}
+	/** Orders the map keys this writer is given (`Utf8Order`). */
+	public static function compareUtf8(left:String, right:String):Int
+		return Utf8Order.compare(left, right);
 
 	/** Writes `value` as a binary value. Throws for null. */
 	public function writeBinary(value:Bytes):Void {

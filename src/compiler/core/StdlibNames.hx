@@ -371,7 +371,6 @@ class StdlibNames {
 	public static inline final MESSAGE_PACK_ENCODE = "std.wire.MessagePack.encode";
 	public static inline final MESSAGE_PACK_DECODE = "std.wire.MessagePack.decode";
 	public static inline final MESSAGE_PACK_WRITER = "std.wire.MessagePackWriter";
-	public static inline final MESSAGE_PACK_COMPARE_UTF8 = "std.wire.MessagePackWriter.compareUtf8";
 	public static inline final MESSAGE_PACK_READER = "std.wire.MessagePackReader";
 	public static inline final JSON_WIRE_ENCODE = "std.wire.JsonWire.encode";
 	public static inline final JSON_WIRE_DECODE = "std.wire.JsonWire.decode";
@@ -699,7 +698,6 @@ class StdlibNames {
 		MESSAGE_PACK_ENCODE,
 		MESSAGE_PACK_DECODE,
 		MESSAGE_PACK_WRITER,
-		MESSAGE_PACK_COMPARE_UTF8,
 		MESSAGE_PACK_READER,
 		JSON_WIRE_ENCODE,
 		JSON_WIRE_DECODE,

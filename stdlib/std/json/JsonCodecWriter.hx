@@ -2,6 +2,7 @@ package std.json;
 
 import std.bytes.Bytes;
 import std.encoding.Base64;
+import std.wire.Utf8Order;
 
 /**
  * Writes one value as plain JSON, event by event: what the `std.json.Json.encode` codecs the compiler generates call.
@@ -70,6 +71,10 @@ internal class JsonCodecWriter {
 		output.append(value);
 		endValue();
 	}
+
+	/** Orders the map keys this writer is given (`Utf8Order`). */
+	public static function compareUtf8(left:String, right:String):Int
+		return Utf8Order.compare(left, right);
 
 	/** Writes null. */
 	public function writeNil():Void
