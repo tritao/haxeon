@@ -1,6 +1,5 @@
 package compiler.backend.wasm;
 
-import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import haxe.io.Bytes;
 
 typedef WasmPackedStringPool = {
@@ -8,7 +7,6 @@ typedef WasmPackedStringPool = {
 	final offsets:Bytes;
 	final narrow:Bool;
 	final count:Int;
-	final allAscii:Bool;
 }
 
 /**
@@ -19,7 +17,6 @@ class WasmStringPool {
 	final ids:Map<String, Int> = [];
 	final entries:Array<{bytes:Bytes, offset:Int}> = [];
 	public var totalBytes(default, null):Int = 0;
-	public var allAscii(default, null):Bool = true;
 	public var count(get, never):Int;
 
 	public function new() {}
@@ -34,12 +31,6 @@ class WasmStringPool {
 			id = entries.length;
 			ids.set(value, id);
 			entries.push({bytes: utf8, offset: totalBytes});
-			if (allAscii)
-				for (index in 0...utf8.length)
-					if (utf8.get(index) >= 0x80) {
-						allAscii = false;
-						break;
-					}
 			totalBytes += utf8.length;
 		}
 		return id;
@@ -81,57 +72,7 @@ class WasmStringPool {
 			bytes: bytesBlob,
 			offsets: offsetsBlob,
 			narrow: narrow,
-			count: count,
-			allAscii: allAscii
+			count: count
 		};
-	}
-
-	/**
-	 * Counts UTF-16 code units in a UTF-8 byte sequence of length `lengthLocal`, storing the result in `utf16Local`.
-	 * `readByteAtCursor` must push the unsigned byte at `cursorLocal` (0..255) onto the Wasm value stack.
-	 */
-	public static function utf16LengthLoop(lengthLocal:Int, cursorLocal:Int, utf16Local:Int, byteLocal:Int,
-			readByteAtCursor:Array<WasmInstruction>):Array<WasmInstruction> {
-		var out:Array<WasmInstruction> = [
-			I32Const(0),
-			LocalSet(cursorLocal),
-			I32Const(0),
-			LocalSet(utf16Local),
-			Block(null),
-			Loop(null),
-			LocalGet(lengthLocal),
-			LocalGet(cursorLocal),
-			I32LeU,
-			BrIf(1)
-		];
-		for (instruction in readByteAtCursor)
-			out.push(instruction);
-		for (instruction in [
-			LocalTee(byteLocal),
-			I32Const(0xC0),
-			I32And,
-			I32Const(0x80),
-			I32Eq,
-			I32Eqz,
-			If(null),
-			LocalGet(utf16Local),
-			I32Const(1),
-			I32Const(0xF0),
-			LocalGet(byteLocal),
-			I32LeU,
-			I32Add,
-			I32Add,
-			LocalSet(utf16Local),
-			End,
-			LocalGet(cursorLocal),
-			I32Const(1),
-			I32Add,
-			LocalSet(cursorLocal),
-			Br(0),
-			End,
-			End
-		])
-			out.push(instruction);
-		return out;
 	}
 }

@@ -29,7 +29,8 @@ class WasmLinearStrings {
 			strings = context.strings;
 		return switch symbol {
 			case "__haxeon_cstring_copy": addCStringCopy(module, allocator);
-			case "__string_length":
+			// The IR's __string_length, under its runtime symbol.
+			case "__string_utf16_length":
 				var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]});
 				var result = builder.local("length", I32);
 				builder.emitAll(WasmUtf16Strings.length(utf8String(0),
@@ -103,9 +104,6 @@ class WasmLinearStrings {
 			LocalGet(size),
 			I32Store(WasmLayout.STRING_LENGTH_OFFSET),
 			LocalGet(result),
-			I32Const(0),
-			I32Store(WasmLayout.STRING_UNITS_OFFSET),
-			LocalGet(result),
 			I32Const(WasmLayout.STRING_DATA_OFFSET),
 			I32Add,
 			LocalGet(0),
@@ -116,30 +114,19 @@ class WasmLinearStrings {
 			LocalGet(size),
 			MemoryCopy
 		]);
-		builder.emitAll(countUnits(result, () -> builder.local("units-" + builder.locals.length, I32), 0));
 		builder.emitAll([LocalGet(result), Return]);
 		return module.addFunction(builder.finish());
 	}
 
-	/** The string in local `source` for WasmUtf16Strings, with the count of UTF-16 units its header holds. */
+	/** The string in local `source` for WasmUtf16Strings. */
 	static function utf8String(source:Int):Utf8String
 		return {
 			byteLength: [LocalGet(source), I32Load(WasmLayout.STRING_LENGTH_OFFSET)],
 			byteAt: index -> stringByteAt(source, index),
-			units: [LocalGet(source), I32Load(WasmLayout.STRING_UNITS_OFFSET)]
+			asciiWordAt: index -> stringAsciiWord(source, index)
 		};
 
-	/**
-	 * Stores the count of UTF-16 units of the string in local `target`, whose bytes are written: its byte length when it
-	 * is a slice of `asciiSource` and that string is ASCII, else counted from the bytes.
-	 */
-	public static function countUnits(target:Int, allocate:() -> Int, ?asciiSource:Int):Array<WasmInstruction>
-		return WasmStringSupport.countUnits(target, s -> [LocalGet(s), I32Load(WasmLayout.STRING_LENGTH_OFFSET)],
-			s -> [LocalGet(s), I32Load(WasmLayout.STRING_UNITS_OFFSET)], stringByteAt,
-			(t, units) -> [LocalGet(t), LocalGet(units), I32Store(WasmLayout.STRING_UNITS_OFFSET)], allocate,
-			asciiSource, stringAsciiWord);
-
-	/** Whether the eight bytes at `index` of the string are all ASCII, as `WasmUtf16Strings.count` asks. */
+	/** Whether the eight bytes at `index` of the string are all ASCII, as WasmUtf16Strings asks. */
 	static function stringAsciiWord(source:Int, index:Int):Array<WasmInstruction>
 		return [
 			LocalGet(source),
@@ -163,12 +150,14 @@ class WasmLinearStrings {
 
 	/** Copies a borrowed, NUL-terminated native UTF-8 value into a managed string. */
 	public static function addCStringCopy(module:WasmModule, allocator:Int):Int {
-		// Locals 1 and 2 hold the length and the copy; the count of its units takes the rest.
-		var nextLocal = 3;
+		// Locals 1 and 2 hold the length and the copy.
 		return module.addFunction(WasmFunctionBuilder.fromRaw("__haxeon_cstring_copy", {
 			parameters: [I32],
 			results: [I32]
-		}, [for (_ in 0...7) {type: I32}], [
+		}, [
+			{type: I32},
+			{type: I32}
+		], [
 			LocalGet(0),
 			I32Eqz,
 			If(null),
@@ -193,11 +182,10 @@ class WasmLinearStrings {
 			I32Add,
 			LocalGet(0),
 			LocalGet(1),
-			MemoryCopy
-		].concat(countUnits(2, () -> nextLocal++)).concat([
+			MemoryCopy,
 			LocalGet(2),
 			Return
-		])));
+		]));
 	}
 
 	/** Concatenates two strings; a null operand is written as "null" (`nullString`, its static data), as Haxe does. */
@@ -258,13 +246,6 @@ class WasmLinearStrings {
 			LocalGet(3),
 			I32Add,
 			I32Store(WasmLayout.STRING_LENGTH_OFFSET),
-			LocalGet(4),
-			LocalGet(0),
-			I32Load(WasmLayout.STRING_UNITS_OFFSET),
-			LocalGet(1),
-			I32Load(WasmLayout.STRING_UNITS_OFFSET),
-			I32Add,
-			I32Store(WasmLayout.STRING_UNITS_OFFSET),
 			LocalGet(4),
 			Return
 		]));

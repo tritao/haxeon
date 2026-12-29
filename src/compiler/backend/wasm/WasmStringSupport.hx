@@ -2,35 +2,12 @@ package compiler.backend.wasm;
 
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.runtime.WasmNumberBoxes;
-import compiler.backend.wasm.runtime.WasmUtf16Strings;
 
 /**
  * Shared backend-agnostic string instruction builders for Wasm32 (`linear/WasmLinearStrings.hx`) and Wasm GC
  * (`gc/WasmGcStrings.hx`).
  */
 class WasmStringSupport {
-	/**
-	 * Computes and stores the UTF-16 code-unit count of the string in `target`. When `asciiSource` is provided and is
-	 * ASCII (`units == byteLength`), copies `target`'s byte length directly instead of scanning UTF-8 bytes.
-	 */
-	public static function countUnits(target:Int, loadLength:(Int) -> Array<WasmInstruction>,
-			loadUnits:(Int) -> Array<WasmInstruction>, byteAt:(Int, Int) -> Array<WasmInstruction>,
-			storeUnits:(Int, Int) -> Array<WasmInstruction>, allocate:() -> Int,
-			?asciiSource:Int, ?asciiWordAt:(Int, Int) -> Array<WasmInstruction>):Array<WasmInstruction> {
-		var units = allocate(),
-			body = WasmUtf16Strings.count(loadLength(target), index -> byteAt(target, index), allocate, units,
-				asciiWordAt == null ? null : index -> asciiWordAt(target, index));
-		if (asciiSource != null)
-			body = loadUnits(asciiSource)
-				.concat(loadLength(asciiSource))
-				.concat([I32Eq, If(null)])
-				.concat(loadLength(target))
-				.concat([LocalSet(units), Else])
-				.concat(body)
-				.concat([End]);
-		return body.concat(storeUnits(target, units));
-	}
-
 	/**
 	 * Reads a string byte at `offsetLocal`, yielding `-1` outside `[0, length)`. When `outputLocal` is null, returns
 	 * directly; otherwise stores the result into `outputLocal`.

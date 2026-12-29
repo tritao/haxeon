@@ -65,7 +65,6 @@ class WasmLinearModuleBuilder {
 	var stringPoolCacheBytes:Int = 0;
 	var stringPoolArenaCursor:Int = -1;
 	var stringPoolNarrow:Bool = false;
-	var stringPoolAllAscii:Bool = true;
 	var rootBase = 0;
 	var rootTop = 0;
 	var rootLimit = 0;
@@ -234,7 +233,6 @@ class WasmLinearModuleBuilder {
 			var packed = pool.pack();
 			stringPool = pool;
 			stringPoolNarrow = packed.narrow;
-			stringPoolAllAscii = packed.allAscii;
 			if (packed.bytes.length > 0) {
 				stringPoolBytesAddr = nextData;
 				module.data.push({offset: stringPoolBytesAddr, bytes: packed.bytes, censusCategory: "strings"});
@@ -672,7 +670,7 @@ class WasmLinearModuleBuilder {
 		var shift = stringPoolNarrow ? 1 : 2,
 			loadOffset:compiler.backend.wasm.WasmTypes.WasmInstruction = stringPoolNarrow ? I32Load16U(0) : I32Load(0),
 			bytesTypeId = runtimeTypeIds.id(Bytes);
-		// Locals: 0=id, 1=cacheSlot, 2=ptr, 3=offset, 4=length (+ 5=cursor, 6=utf16Length, 7=byte when !allAscii)
+		// Locals: 0=id, 1=cacheSlot, 2=ptr, 3=offset, 4=length 
 		var locals:Array<compiler.backend.wasm.WasmModule.WasmLocal> = [
 			{type: I32},
 			{type: I32},
@@ -732,31 +730,6 @@ class WasmLinearModuleBuilder {
 			LocalGet(4),
 			MemoryCopy
 		];
-		if (stringPoolAllAscii) {
-			for (instruction in [
-				LocalGet(2),
-				LocalGet(4),
-				I32Store(WasmLayout.STRING_UNITS_OFFSET)
-			])
-				body.push(instruction);
-		} else {
-			locals.push({type: I32});
-			locals.push({type: I32});
-			locals.push({type: I32});
-			for (instruction in WasmStringPool.utf16LengthLoop(4, 5, 6, 7, [
-				LocalGet(3),
-				I32Const(stringPoolBytesAddr),
-				I32Add,
-				LocalGet(5),
-				I32Add,
-				I32Load8U(0)
-			]).concat([
-				LocalGet(2),
-				LocalGet(6),
-				I32Store(WasmLayout.STRING_UNITS_OFFSET)
-			]))
-				body.push(instruction);
-		}
 		var tail:Array<WasmInstruction> = [LocalGet(1), LocalGet(2), I32Store(0), End, LocalGet(2), Return];
 		for (instruction in tail)
 			body.push(instruction);

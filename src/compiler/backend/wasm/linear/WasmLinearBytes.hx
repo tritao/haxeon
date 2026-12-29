@@ -91,9 +91,9 @@ class WasmLinearBytes {
 			LocalGet(resultLocal)
 		]).concat(lengthExpr).concat([I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET)]);
 
-	/** Allocates a linear `Bytes` string header of `lengthExpr` bytes into `resultLocal` with `unitsExpr` stored at `STRING_UNITS_OFFSET`. */
+	/** Allocates a linear `Bytes` string header of `lengthExpr` bytes into `resultLocal` */
 	static function allocStringHeader(module:WasmModule, allocator:Int, lengthExpr:Array<WasmInstruction>,
-			resultLocal:Int, unitsExpr:Array<WasmInstruction>):Array<WasmInstruction>
+			resultLocal:Int):Array<WasmInstruction>
 		return lengthExpr.concat([
 			I32Const(WasmLayout.STRING_BLOCK_OVERHEAD),
 			I32Add,
@@ -103,10 +103,7 @@ class WasmLinearBytes {
 			I32Const(module.runtimeTypeId(Bytes)),
 			I32Store(0),
 			LocalGet(resultLocal)
-		]).concat(lengthExpr).concat([
-			I32Store(WasmLayout.STRING_LENGTH_OFFSET),
-			LocalGet(resultLocal)
-		]).concat(unitsExpr).concat([I32Store(WasmLayout.STRING_UNITS_OFFSET)]);
+		]).concat(lengthExpr).concat([I32Store(WasmLayout.STRING_LENGTH_OFFSET)]);
 
 	/** Allocates a linear bytes-view header in `resultLocal`. */
 	static function allocBytesView(module:WasmModule, allocator:Int, lengthLocal:Int, ownerLocal:Int,
@@ -147,7 +144,7 @@ class WasmLinearBytes {
 			[LocalGet(0), I32Const(0), I32LtS, If(null)]
 			.concat(failure.instructions(NegativeByteLength, [I32]))
 			.concat([End])
-			.concat(allocStringHeader(module, allocator, [LocalGet(0)], 1, [LocalGet(0)]))
+			.concat(allocStringHeader(module, allocator, [LocalGet(0)], 1))
 			.concat([LocalGet(1), Return])));
 
 	/** RuntimeData.setAscii: one byte of a string `__runtime_ascii_string` made; an index outside it traps. */
@@ -236,7 +233,7 @@ class WasmLinearBytes {
 			bytes = builder.parameter("bytes", 0),
 			lengthExpr = explicitLength ? [LocalGet(1)] : loadBytesLength(0),
 			result = builder.local("result", I32);
-		builder.emitAll(allocStringHeader(module, allocator, lengthExpr, result, [I32Const(0)]));
+		builder.emitAll(allocStringHeader(module, allocator, lengthExpr, result));
 		builder.emitAll([
 			LocalGet(result),
 			I32Const(WasmLayout.STRING_DATA_OFFSET),
@@ -244,8 +241,6 @@ class WasmLinearBytes {
 			LocalGet(bytes),
 			Call(bytesDataPointer)
 		].concat(lengthExpr).concat([MemoryCopy]));
-		builder.emitAll(WasmLinearStrings.countUnits(result,
-			() -> builder.local("units-" + builder.locals.length, I32)));
 		builder.emitAll([LocalGet(result), Return]);
 		return module.addFunction(builder.finish());
 	}
@@ -621,7 +616,7 @@ class WasmLinearBytes {
 			Call(WasmCStringLength.findOrAdd(module)),
 			LocalSet(index)
 		]);
-		builder.emitAll(allocStringHeader(module, allocator, [LocalGet(index)], result, [I32Const(0)]));
+		builder.emitAll(allocStringHeader(module, allocator, [LocalGet(index)], result));
 		builder.emitAll([
 			LocalGet(result),
 			I32Const(WasmLayout.STRING_DATA_OFFSET),
@@ -631,8 +626,6 @@ class WasmLinearBytes {
 			MemoryCopy,
 			End
 		]);
-		builder.emitAll(WasmLinearStrings.countUnits(result,
-			() -> builder.local("units-" + builder.locals.length, I32)));
 		builder.emitAll([LocalGet(result), Return]);
 		return module.addFunction(builder.finish());
 	}

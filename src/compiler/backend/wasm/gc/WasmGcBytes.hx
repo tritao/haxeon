@@ -526,13 +526,12 @@ class WasmGcBytes {
 			LocalGet(storage),
 			I32Const(0),
 			LocalGet(length),
-			I32Const(0),
 			StructNew(plan.bytesTypeIndex),
 			LocalSet(destination)
-		].concat(representation.strings.countUnits(destination));
+		];
 	}
 
-	/** A string of `length` zero bytes; an ASCII string counts as many UTF-16 units as bytes. */
+	/** A string of `length` zero bytes. */
 	function asciiString(lengthLocal:Int, destination:Int):Array<WasmInstruction>
 		return [LocalGet(lengthLocal), I32Const(0), I32LtS, If(null)]
 			.concat(trapInstructions(NegativeByteLength))
@@ -541,7 +540,6 @@ class WasmGcBytes {
 				LocalGet(lengthLocal),
 				ArrayNewDefault(plan.byteArrayTypeIndex),
 				I32Const(0),
-				LocalGet(lengthLocal),
 				LocalGet(lengthLocal),
 				StructNew(plan.bytesTypeIndex),
 				LocalSet(destination)

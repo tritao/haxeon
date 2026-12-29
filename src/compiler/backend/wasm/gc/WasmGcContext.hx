@@ -746,7 +746,7 @@ class WasmGcContext {
 				init: [RefNull(Type(cacheType))]
 			});
 			var readOffset:WasmInstruction = narrow ? ArrayGetUnsigned(metaType) : ArrayGet(metaType);
-			// Locals: 0=id, 1=result, 2=offset, 3=length, 4=meta, 5=cache (+ 6=rawBytes, 7=cursor, 8=utf16Length, 9=byte when !allAscii)
+			// Locals: 0=id, 1=result, 2=offset, 3=length, 4=meta, 5=cache 
 			var locals:Array<WasmLocal> = [
 				{type: Ref({nullable: true, heap: Type(plan.bytesTypeIndex)})},
 				{type: I32},
@@ -776,46 +776,19 @@ class WasmGcContext {
 				I32Sub,
 				LocalSet(3)
 			];
-			if (packed.allAscii) {
-				for (instruction in [
-					LocalGet(5),
-					LocalGet(0),
-					LocalGet(2),
-					LocalGet(3),
-					ArrayNewData(plan.byteArrayTypeIndex, bytesSegment),
-					I32Const(0),
-					LocalGet(3),
-					LocalGet(3),
-					StructNew(plan.bytesTypeIndex),
-					LocalTee(1),
-					ArraySet(cacheType)
-				])
-					body.push(instruction);
-			} else {
-				locals.push({type: Ref({nullable: true, heap: Type(plan.byteArrayTypeIndex)})});
-				locals.push({type: I32});
-				locals.push({type: I32});
-				locals.push({type: I32});
-				for (instruction in [
-					LocalGet(2),
-					LocalGet(3),
-					ArrayNewData(plan.byteArrayTypeIndex, bytesSegment),
-					LocalSet(6)
-				].concat(WasmStringPool.utf16LengthLoop(3, 7, 8, 9,
-					[LocalGet(6), LocalGet(7), ArrayGetUnsigned(plan.byteArrayTypeIndex)])).concat([
-						LocalGet(5),
-						LocalGet(0),
-						LocalGet(6),
-						RefCast({nullable: false, heap: Type(plan.byteArrayTypeIndex)}),
-						I32Const(0),
-						LocalGet(3),
-						LocalGet(8),
-						StructNew(plan.bytesTypeIndex),
-						LocalTee(1),
-						ArraySet(cacheType)
-					]))
-					body.push(instruction);
-			}
+			for (instruction in [
+				LocalGet(5),
+				LocalGet(0),
+				LocalGet(2),
+				LocalGet(3),
+				ArrayNewData(plan.byteArrayTypeIndex, bytesSegment),
+				I32Const(0),
+				LocalGet(3),
+				StructNew(plan.bytesTypeIndex),
+				LocalTee(1),
+				ArraySet(cacheType)
+			])
+				body.push(instruction);
 			body.push(End);
 			body.push(LocalGet(1));
 			body.push(Return);

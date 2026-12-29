@@ -2,10 +2,7 @@ package compiler.backend.wasm.runtime;
 
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 
-/**
- * One string as generated code reaches it: its UTF-8 bytes, and the count of its UTF-16 units, which every string holds
- * from its creation, so an ASCII string, whose count is its byte length, is indexed directly.
- */
+/** One string as generated code reaches it: its UTF-8 bytes. */
 typedef Utf8String = {
 	/** Pushes the byte length. */
 	final byteLength:Array<WasmInstruction>;
@@ -13,30 +10,26 @@ typedef Utf8String = {
 	/** Pushes the byte at the offset in a local. */
 	final byteAt:(Int) -> Array<WasmInstruction>;
 
-	/** Pushes the count of UTF-16 units. */
-	final units:Array<WasmInstruction>;
+	/** Pushes whether the eight bytes at the offset in a local are all ASCII, where they can be read at once. */
+	final ?asciiWordAt:(Int) -> Array<WasmInstruction>;
 }
 
-/** UTF-16 coordinates over the UTF-8 storage shared by the Wasm string ABIs. */
+/**
+ * UTF-16 coordinates over the UTF-8 storage shared by the Wasm string ABIs, for Haxe's integer String API. No string
+ * holds its count of UTF-16 units: each call reads the bytes (ADR 0012).
+ */
 class WasmUtf16Strings {
-	/** The string's length in UTF-16 units, which it holds. */
+	/** The string's length in UTF-16 units, counted from its bytes. */
 	public static function length(text:Utf8String, allocate:() -> Int, destination:Int):Array<WasmInstruction>
-		return text.units.concat([LocalSet(destination)]);
-
-	/** Whether the string is ASCII, its UTF-16 units then being its bytes, as 1 or 0. */
-	public static function ascii(text:Utf8String, allocate:() -> Int, destination:Int):Array<WasmInstruction>
-		return length(text, allocate, destination).concat([LocalGet(destination)]).concat(text.byteLength).concat([
-			I32Eq,
-			LocalSet(destination)
-		]);
+		return count(text.byteLength, text.byteAt, allocate, destination, text.asciiWordAt);
 
 	/**
-	 * Counts the UTF-16 units of UTF-8 bytes, for a string made from bytes whose count nothing gives: one for each byte
+	 * Counts the UTF-16 units of UTF-8 bytes: one for each byte
 	 * that starts a character, and one more for a character past the basic plane (a surrogate pair).
 	 * `asciiWordAt`, when the bytes can be read eight at a time, is nonzero if the eight at an offset are all ASCII;
 	 * it is asked at every eighth offset.
 	 */
-	public static function count(byteLength:Array<WasmInstruction>, byteAt:(Int) -> Array<WasmInstruction>,
+	static function count(byteLength:Array<WasmInstruction>, byteAt:(Int) -> Array<WasmInstruction>,
 			allocate:() -> Int, destination:Int,
 			?asciiWordAt:(Int) -> Array<WasmInstruction>):Array<WasmInstruction> {
 		var size = allocate(),
@@ -124,12 +117,11 @@ class WasmUtf16Strings {
 		return body;
 	}
 
-	/** The UTF-16 unit at `index`, or `-1` outside the string: an ASCII string's byte there, read directly. */
+	/** The UTF-16 unit at `index`, or `-1` outside the string, found by reading the characters before it. */
 	public static function charCodeAt(text:Utf8String, allocate:() -> Int, index:Int,
 			destination:Int):Array<WasmInstruction> {
 		var byteLength = text.byteLength,
 			byteAt = text.byteAt,
-			isAscii = allocate(),
 			size = allocate(),
 			offset = allocate(),
 			units = allocate(),
@@ -287,22 +279,7 @@ class WasmUtf16Strings {
 			Unreachable,
 			End
 		]);
-		// Outside the string, the scan below leaves `destination` at -1.
-		return ascii(text, allocate, isAscii).concat([
-			LocalGet(isAscii),
-			LocalGet(index),
-			I32Const(0),
-			I32LtS,
-			I32Eqz,
-			I32And,
-			LocalGet(index)
-		]).concat(byteLength).concat([
-			I32LtS,
-			I32And,
-			If(null)
-		]).concat(byteAt(index)).concat([
-			LocalSet(destination),
-			Else
-		]).concat(body).concat([End]);
+		// Outside the string, the scan leaves `destination` at -1.
+		return body;
 	}
 }

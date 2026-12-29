@@ -902,7 +902,7 @@ class WasmGcModuleBuilder {
 	static function isOutlinedGcNative(symbol:String):Bool {
 		return switch (symbol) {
 			case "__string_concat", "__string_equal", "__string_hash", "__string_length",
-				"__string_char_code_at", "__string_byte_slice",
+				"__string_utf16_length", "__string_char_code_at", "__string_byte_slice",
 				"__bytes_of_string", "__bytes_to_string",
 				"__bytes_try_blit", "__bytes_set_utf8",
 				"__dynamic_equal", "__dynamic_object_type_id", "fun_compare", "__std_int_dynamic":
@@ -1003,6 +1003,7 @@ class WasmGcModuleBuilder {
 				"nativeCallbackPointer",
 				"structGetPointer", "structGetUtf8",
 				"native_pointer_close", "native_pointer_is_closed", "native_pointer_owned_from_slot", "__string_length",
+				"__string_utf16_length",
 				"__string_char_code_at", "__string_concat", "__string_equal", "__string_hash",
 				"__wasm_memory_load_i32", "__runtime_ascii_string", "__runtime_set_ascii",
 				"__runtime_error_install", WasmModuleSupport.IDENTITY_HASH: true;

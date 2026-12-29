@@ -81,11 +81,10 @@ class WasmGcStrings {
 					LocalGet(end),
 					LocalGet(start),
 					I32Sub,
-					I32Const(0),
 					StructNew(plan.bytesTypeIndex),
 					LocalSet(outputLocal)
-				].concat(countUnits(outputLocal, text));
-			case "__string_length":
+				];
+			case "__string_length", "__string_utf16_length":
 				WasmRuntimeSupport.expectSignature(output, arguments, argumentLocals, I32, [Bytes],
 					"Invalid Wasm GC string length signature");
 				WasmUtf16Strings.length(utf8String(argumentLocals[0]),
@@ -193,16 +192,14 @@ class WasmGcStrings {
 			ArrayNewData(plan.byteArrayTypeIndex, table.segment),
 			I32Const(0),
 			LocalGet(length),
-			I32Const(0),
 			StructNew(plan.bytesTypeIndex),
-			LocalSet(result)
-		].concat(countUnits(result)).concat([
+			LocalSet(result),
 			GlobalGet(table.cacheGlobal),
 			LocalGet(name),
 			LocalGet(result),
 			ArraySet(table.cacheTypeIndex),
 			End
-		]);
+		];
 	}
 
 	/** The body of the module's shared Std.string(Dynamic) function. */
@@ -802,23 +799,12 @@ class WasmGcStrings {
 			.concat([End, End]);
 	}
 
-	/** The string in local `source` for WasmUtf16Strings, with the count of UTF-16 units its last field holds. */
+	/** The string in local `source` for WasmUtf16Strings. */
 	function utf8String(source:Int):Utf8String
 		return {
 			byteLength: stringByteLength(source),
-			byteAt: index -> stringByteAt(source, index),
-			units: [LocalGet(source), StructGet(plan.bytesTypeIndex, 3)]
+			byteAt: index -> stringByteAt(source, index)
 		};
-
-	/**
-	 * Sets the count of UTF-16 units of the string just made in local `target`: its byte length when it is part of
-	 * `asciiSource` and that string is ASCII, else counted from its bytes.
-	 */
-	function countUnits(target:Int, ?asciiSource:Int):Array<WasmInstruction>
-		return WasmStringSupport.countUnits(target, stringByteLength,
-			s -> [LocalGet(s), StructGet(plan.bytesTypeIndex, 3)], stringByteAt,
-			(t, units) -> [LocalGet(t), LocalGet(units), StructSet(plan.bytesTypeIndex, 3)],
-			() -> representation.allocateLocal(I32), asciiSource);
 
 	function stringByteLength(source:Int):Array<WasmInstruction>
 		return [LocalGet(source), StructGet(plan.bytesTypeIndex, 2)];
@@ -890,11 +876,6 @@ class WasmGcStrings {
 			LocalGet(storage),
 			I32Const(0),
 			LocalGet(totalLength),
-			LocalGet(leftLocal),
-			StructGet(plan.bytesTypeIndex, 3),
-			LocalGet(rightLocal),
-			StructGet(plan.bytesTypeIndex, 3),
-			I32Add,
 			StructNew(plan.bytesTypeIndex),
 			LocalSet(destination)
 		]);
