@@ -54,7 +54,7 @@ jobs:
       # The Wasm targets run under Node, which needs Wasm GC: newer than the one the build dependencies install.
       - uses: actions/setup-node@v5
         with:
-          node-version: "22.21.1"
+          node-version: "24"
       - name: Build candidate
         run: scripts/build-native.sh
       - uses: actions/checkout@v5
