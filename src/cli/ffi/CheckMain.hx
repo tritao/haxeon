@@ -1,6 +1,7 @@
 package cli.ffi;
 
 import compiler.core.InternalError;
+import compiler.driver.ResponseFile;
 import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiParser;
 import compiler.ffi.hxi.HxiValidator;
@@ -17,7 +18,7 @@ class CheckMain {
 
 	public static function run(arguments:Array<String>):Int {
 		var paths:Array<String> = [], profile = "portable-abi64";
-		for (argument in arguments)
+		for (argument in ResponseFile.expand(arguments))
 			if (argument.startsWith("--profile="))
 				profile = argument.removePrefix("--profile=");
 			else if (argument.startsWith("--"))

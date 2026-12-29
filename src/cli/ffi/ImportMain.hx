@@ -2,6 +2,7 @@ package cli.ffi;
 
 import compiler.core.InternalError;
 import compiler.core.Paths;
+import compiler.driver.ResponseFile;
 import compiler.ffi.clang.CHeaderImporter;
 import compiler.ffi.cxx.CxxHeaderImporter;
 import compiler.ffi.cxx.CxxProjection;
@@ -27,6 +28,7 @@ class ImportMain {
 	}
 
 	public static function run(args:Array<String>):Int {
+		args = ResponseFile.expand(args);
 		for (arg in args)
 			if (arg == "--help" || arg == "-h") {
 				Console.write(cli.CliHelp.FFI_IMPORT_USAGE + "\n");

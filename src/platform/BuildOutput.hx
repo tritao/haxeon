@@ -17,6 +17,9 @@ class BuildOutput {
 	/** Actions run on several threads, and each one's output arrives as it finishes. */
 	static final keeping = new Mutex();
 
+	/** The failed actions of the last execution, for the command's closing summary (`takeFailures`). */
+	static var failures:Array<String> = [];
+
 	/** Whether CLI status lines use ANSI colour sequences (set from the command's `--color` and terminal detection). */
 	public static var color = false;
 
@@ -58,6 +61,23 @@ class BuildOutput {
 		}
 		// Listeners (a watch's events file) get the text without the terminal's colours.
 		OutputCapture.record(stripAnsi(text) + "\n");
+	}
+
+	/** A failed build action's line: printed as an error, and kept to be said again when the command ends. */
+	public static function failure(text:String):Void {
+		keeping.acquire();
+		failures.push(text);
+		keeping.release();
+		error(text);
+	}
+
+	/** The lines `failure` printed since the last call, which forgets them. */
+	public static function takeFailures():Array<String> {
+		keeping.acquire();
+		var taken = failures;
+		failures = [];
+		keeping.release();
+		return taken;
 	}
 
 	static function tryKeep(text:String):Bool {

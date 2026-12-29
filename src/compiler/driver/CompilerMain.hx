@@ -26,10 +26,16 @@ class CompilerMain {
 	/**
 	 * Compiles once with the compiler's command-line `arguments` (`CompilerArguments`), in a process that then exits with the
 	 * returned status: 0, 1 when the compile fails, 2 for a usage error, 3 when the compiler itself fails. Or, with `BATCH`, the
-	 * compiles a file lists.
+	 * compiles a file lists. An `@FILE` argument stands for the arguments of a file (`ResponseFile`).
 	 */
 	public static function run(arguments:Array<String>):Int {
 		ProcessMemory.oneShotCompile();
+		try
+			arguments = ResponseFile.expand(arguments)
+		catch (error:UsageError) {
+			ErrorStream.write("haxeon compiler: " + error.message + "\n");
+			return 2;
+		}
 		if (arguments.length == 2 && arguments[0] == BATCH)
 			return batch(arguments[1]);
 		if (arguments.length == 2 && arguments[0] == CompilerBatch.SHARED)

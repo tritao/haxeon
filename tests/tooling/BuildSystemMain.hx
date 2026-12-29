@@ -45,8 +45,12 @@ import cli.live.LiveHostBuild;
 import cli.live.WatchEventLines;
 import cli.live.WatchEvents;
 import cli.live.WatchRun;
+import compiler.core.UsageError;
+import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerResponses;
+import compiler.driver.ResponseFile;
+import compiler.driver.Verbosity;
 import driver.NamedMains;
 import haxe.Json;
 import haxe.crypto.Sha256;
@@ -141,6 +145,8 @@ class BuildSystemMain {
 		testNativeConfigureOrderingAndDedupe();
 		testCMakeLibraryOutputs();
 		testMissingDeclaredOutputs();
+		testResponseFiles();
+		testFailedActionsAreSaid();
 		testDirectoryOutputs();
 		testTargetsAndToolchains();
 		testZigToolchain();
@@ -440,6 +446,80 @@ class BuildSystemMain {
 						_ -> {}).execute(new ExecutionPlan([process, dependent]));
 			expect(failure.exitCode != 0 && !ran,
 				"a missing process output must block dependents in either executor backend");
+		}
+		FileTree.removeAll(root).unwrap();
+	}
+
+	static function testResponseFiles():Void {
+		var short = ["--define=a", "src/Main.hx"], passed:Array<String> = [];
+		ResponseFile.launch(short, arguments -> {
+			passed = arguments;
+			return 0;
+		});
+		expect(passed.join("|") == short.join("|"), "a short command line is passed as it is");
+
+		// Beyond the 32767 characters Windows starts a process with.
+		var long = ["--define=quoted=say \"hello\" twice", "--root=C:\\Program Files\\trailing\\", "@not-a-file"];
+		for (index in 0...900)
+			long.push('--root=/work space/π packages/package-$index/src');
+		var length = 0;
+		for (argument in long)
+			length += argument.byteLength() + 1;
+		expect(length > 40000, "the synthetic command line is longer than 40 KB");
+		var response = "", expanded:Array<String> = [];
+		var status = ResponseFile.launch(long, arguments -> {
+			expect(arguments.length == 1 && arguments[0].startsWith("@"),
+				"a long command line is passed as a response file");
+			response = arguments[0].removePrefix("@");
+			expanded = ResponseFile.expand(arguments);
+			return 7;
+		});
+		expect(status == 7, "the status of the launched process is returned");
+		// `@not-a-file` is a line of the file, which is not expanded again.
+		expect(expanded.join("\n") == long.join("\n"), "a response file gives back every argument as it was");
+		expect(!FileSystem.exists(response), "the response file is removed after the launch");
+		var threw = false;
+		try
+			ResponseFile.launch(long, arguments -> {
+				response = arguments[0].removePrefix("@");
+				throw new haxe.Exception("could not start");
+			})
+			catch (_:haxe.Exception)
+				threw = true;
+		expect(threw && !FileSystem.exists(response), "the response file is removed when the launch fails");
+		expect(expandFails("@" + response), "a missing response file is a usage error");
+
+		var root = temporaryDirectory("response-file"), file = root + "/a file with spaces.rsp";
+		File.saveContent(file, "--define=crlf\r\n\r\nsrc/Main.hx");
+		var request = CompilerArguments.parse(ResponseFile.expand(["--define", "before", "@" + file]));
+		expect(request.defines.join(",") == "before,crlf" && request.paths.join(",") == "src/Main.hx",
+			"the compiler reads a written response file among other arguments");
+		FileTree.removeAll(root).unwrap();
+	}
+
+	static function expandFails(argument:String):Bool {
+		try
+			ResponseFile.expand([argument])
+		catch (_:UsageError)
+			return true;
+		return false;
+	}
+
+	/** At every verbosity a failed action says why, a compile that could not start included: it has no diagnostics. */
+	static function testFailedActionsAreSaid():Void {
+		var root = temporaryDirectory("failed-action"),
+			environment = new BuildEnvironment(root, root + "/build");
+		for (verbosity in [Verbosity.Quiet, Verbosity.Minimal, Verbosity.Normal]) {
+			var action = new ExecutionAction(new ActionId("compile-project:unstartable"), [], [], [],
+				"Compile unstartable",
+				Compiler("fixture", [], root, new Map(),
+				() -> throw new haxe.Exception("Could not start hl.exe: too long")));
+			BuildOutput.capture();
+			new Executor(environment, 1, null, null, verbosity).execute(new ExecutionPlan([action]));
+			var printed = BuildOutput.release().join("\n"), kept = BuildOutput.takeFailures();
+			expect(printed.contains("failed: ") && printed.contains("Could not start hl.exe: too long"),
+				'a failed compile says why at $verbosity verbosity');
+			expect(kept.length == 1 && kept[0].contains("too long"), "and is kept for the command's summary");
 		}
 		FileTree.removeAll(root).unwrap();
 	}

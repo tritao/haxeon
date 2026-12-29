@@ -1,6 +1,7 @@
 package cli.ffi;
 
 import compiler.core.InternalError;
+import compiler.driver.ResponseFile;
 import compiler.ffi.clang.CDeclarationFilter;
 import compiler.ffi.hxi.HxiAudit;
 import compiler.ffi.hxi.HxiModel.HxiDeclaration;
@@ -34,7 +35,7 @@ class AuditMain {
 			excludedDeclarations:Array<String> = [],
 			keptDeclarations:Array<String> = [],
 			dependencyPaths:Array<String> = [];
-		for (argument in arguments)
+		for (argument in ResponseFile.expand(arguments))
 			if (argument.startsWith("--target="))
 				targets.push(argument.removePrefix("--target="));
 			else if (argument.startsWith("--include="))

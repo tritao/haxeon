@@ -1,5 +1,6 @@
 package cli;
 
+import compiler.driver.ResponseFile;
 import lint.TypedLint;
 import platform.Console;
 import std.fs.Files;
@@ -26,7 +27,7 @@ class LintMain {
 			workspace:Null<String> = null,
 			policy:Null<String> = null,
 			rest:Array<String> = [];
-		arguments = arguments.copy();
+		arguments = ResponseFile.expand(arguments);
 		while (arguments.length > 0 && arguments[0].startsWith("--")) {
 			var flag = arguments.shift();
 			if (flag == null)

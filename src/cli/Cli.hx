@@ -9,6 +9,7 @@ import cli.diagnostics.HeapInspector;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.UsageError;
+import compiler.driver.ResponseFile;
 import lint.LintCommand;
 import platform.Console;
 import platform.HostFiles;
@@ -191,15 +192,18 @@ class Cli {
 	public static function runCompilerRole(role:String, main:String, arguments:Array<String>):Int {
 		var home = haxeonHome(), program = AotCompiler.program(home);
 		if (program != null)
-			return ProcessRunner.runStep(program.command[0], program.command.slice(1).concat([role]).concat(arguments));
+			return ResponseFile.launch(arguments,
+				passed -> ProcessRunner.runStep(program.command[0],
+				program.command.slice(1).concat([role]).concat(passed)));
 		if (Sdk.isRelease(home))
 			throw new InternalError('This Haxeon release has no current compiler to run (${AotCompiler.bytecode(home)}); '
 				+ "install the release again");
-		return new cli.dev.ToolArtifacts(Sdk.requireSource(home, "This command")).run({
+		var tools = new cli.dev.ToolArtifacts(Sdk.requireSource(home, "This command"));
+		return ResponseFile.launch(arguments, passed -> tools.run({
 			main: main,
 			classPaths: [],
 			defines: []
-		}, arguments);
+		}, passed));
 	}
 
 	/** `haxeon lsp`: the language server, given its SDK's standard library. */

@@ -106,15 +106,19 @@ class CliBuildCommands {
 	 */
 	public static function reportBuilt(options:BuildOptions, output:Null<String>, status:Int, started:Float,
 			?done:String):Void {
+		var failures = BuildOutput.takeFailures();
 		if (options.plan || options.quiet || !options.verbosity.atLeast(Verbosity.Minimal))
 			return;
 		var color = options.style.color,
 			tenths = Math.round((Clock.unixTime() - started) * 10),
 			seconds = paint(color, ANSI_DIM, ' (${Std.int(tenths / 10)}.${tenths % 10} s)');
-		if (status != 0)
+		if (status != 0) {
 			BuildOutput.error(paint(color, ANSI_BOLD_RED, "\u2718") + " "
 				+ paint(color, ANSI_RED, '${done == null ? "Build" : "Check"} failed') + seconds);
-		else if (done != null)
+			// Said again here: a build that ran on beside the failed action may have printed pages since.
+			for (failure in failures)
+				BuildOutput.error("  " + failure);
+		} else if (done != null)
 			BuildOutput.line(paint(color, ANSI_BOLD_GREEN, "\u2714") + ' $done$seconds');
 		else if (output != null)
 			BuildOutput.line(paint(color, ANSI_BOLD_GREEN, "\u2714") + ' ${Cli.displayPath(output)}$seconds');

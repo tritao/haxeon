@@ -73,8 +73,34 @@ function main() {
 			{cwd: work, log: log});
 	if (status != 42)
 		Script.fail('FAIL: haxeon run returned $status, expected 42; its log:\n${Files.readText(log).unwrap()}');
+	checkLongCommandLine(work);
 	checkFormat(work);
 	println("PASS: project CLI create, doctor, target listing, host run, wasm32 build, Android asset generation, and formatting of HXON");
+}
+
+/**
+ * A build whose compiler command line is longer than the 32767 characters Windows starts a process with, without a compile
+ * server, which takes the arguments over a socket: the compiler gets them in a response file.
+ */
+function checkLongCommandLine(work:String):Void {
+	var project = '$work/with spaces/long-command-line';
+	Files.createDirectory(project).unwrap();
+	Script.check(Script.haxeon(), ["create", ".", "--template", "console"],
+		{cwd: project, log: '$work/create-long.log'});
+	var padding = "0123456789012345678901234567890123456789012345678901234567890123456789",
+		defines = [for (index in 0...600) '"long_define_${index}_$padding"'],
+		manifest = Files.readText('$project/haxeon.toml').unwrap();
+	Files.writeText('$project/haxeon.toml', 'defines = [${defines.join(", ")}]\n' + manifest)
+		.unwrap();
+	Files.writeText('$project/src/Main.hx',
+		'function main():Int {\n\t#if long_define_599_$padding\n\treturn 42;\n\t#else\n\treturn 1;\n\t#end\n}\n')
+		.unwrap();
+	var log = '$work/run-long.log',
+		status = Script.run(Script.haxeon(), ["run"],
+			{cwd: project, log: log, env: ["HAXEON_COMPILER_SERVER" => "0"]});
+	if (status != 42)
+		Script.fail('FAIL: haxeon run of the long command line returned $status, expected 42; its log:\n'
+			+ Files.readText(log).unwrap());
 }
 
 /** `haxeon fmt` of HXON: what it writes, and the exit status that says what it found. */

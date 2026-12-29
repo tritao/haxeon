@@ -2,6 +2,7 @@ package cli.ffi;
 
 import compiler.backend.hl.lower.HlLoweringDecisions;
 import compiler.core.InternalError;
+import compiler.driver.ResponseFile;
 import compiler.ffi.FfiRegistry;
 import compiler.ffi.hxi.HxiParser;
 import compiler.ir.Ir.IrCNative;
@@ -23,7 +24,7 @@ class ProjectMain {
 			profile = "portable-abi64",
 			module:Null<String> = null,
 			calls = false;
-		for (argument in arguments)
+		for (argument in ResponseFile.expand(arguments))
 			if (argument.startsWith("--profile="))
 				profile = argument.removePrefix("--profile=");
 			else if (argument.startsWith("--projection="))

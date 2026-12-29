@@ -20,6 +20,10 @@ class Executor implements ExecutionBackend {
 	final environment:BuildEnvironment;
 	final workerCount:Int;
 	final print:(String) -> Void;
+
+	/** Where the line of a failed action goes, at every verbosity: with `print` when the caller gave one, else as an error. */
+	final printFailure:(String) -> Void;
+
 	final artifactCache:ArtifactCache;
 	var digests = new ContentDigestCache();
 	final sharedDigests:Null<ContentDigestCache>;
@@ -39,7 +43,7 @@ class Executor implements ExecutionBackend {
 	 */
 	var startedMs = "";
 
-	/** Which lines it prints: each action from `normal` up; below, only a failure the compiler's diagnostics do not explain. */
+	/** Which lines it prints: each action from `normal` up; a failed one always. */
 	final verbosity:Verbosity;
 
 	public function new(environment:BuildEnvironment, workerCount:Int = 1, ?print:(String) -> Void,
@@ -50,6 +54,7 @@ class Executor implements ExecutionBackend {
 		this.environment = environment;
 		this.workerCount = workerCount < 1 ? 1 : workerCount;
 		this.print = print == null ? BuildOutput.line : print;
+		this.printFailure = print == null ? BuildOutput.failure : print;
 		this.artifactCache = new ArtifactCache();
 	}
 
@@ -64,6 +69,7 @@ class Executor implements ExecutionBackend {
 				planOutputs.set(Paths.normalize(output), true);
 		}
 		startedMs = millisecondsNow();
+		BuildOutput.takeFailures();
 		var result = executeQueued(plan);
 		// Kept now, not when the process ends: a watch session or the program `haxeon run` starts may run for hours.
 		if (saveDigests)
@@ -76,13 +82,12 @@ class Executor implements ExecutionBackend {
 			print('[${action.id}] ${action.description}');
 
 	function finishedLine(action:ExecutionAction, result:ActionResult):Void {
-		if (verbosity.atLeast(Verbosity.Normal)) {
-			if (result.skipped)
-				print('[${result.id}] clean (fingerprint match)');
-			else if (!result.succeeded() && !result.blocked)
-				print('[${result.id}] failed: ${result.message}');
-		} else if (!result.succeeded() && !result.blocked && !isCompiler(action))
-			print('${action.description} failed: ${result.message}');
+		var normal = verbosity.atLeast(Verbosity.Normal);
+		if (normal && result.skipped)
+			print('[${result.id}] clean (fingerprint match)');
+		// Said even for a compile, whose diagnostics usually explain it: one that could not start or crashed has none.
+		else if (!result.succeeded() && !result.blocked)
+			printFailure('${normal ? '[${result.id}]' : action.description} failed: ${result.message}');
 	}
 
 	/**

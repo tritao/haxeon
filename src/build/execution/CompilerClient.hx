@@ -12,6 +12,7 @@ import compiler.driver.CompilerServerProtocol.EditorAnswer;
 import compiler.driver.CompilerServerProtocol.EditorQuery;
 import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
 import compiler.driver.CompilerServerResponses;
+import compiler.driver.ResponseFile;
 import haxe.Json;
 import platform.BuildOutput;
 import platform.HostFiles;
@@ -984,8 +985,9 @@ class CompilerClient {
 		// The compiler built ahead of time, or a release's bytecode, when it is current, on every platform.
 		var prebuilt = build.AotCompiler.programOf(sources);
 		if (prebuilt != null)
-			return ProcessRunner.run(prebuilt.command[0], prebuilt.command.slice(1).concat(arguments), home,
-				environment);
+			return ResponseFile.launch(arguments,
+				passed -> ProcessRunner.run(prebuilt.command[0], prebuilt.command.slice(1).concat(passed), home,
+				environment));
 		// Elsewhere only a one-shot compiler built by the self-hosted compiler runs on the VM; else the interpreter does.
 		if (!HostSystem.isLinux() && !HostSystem.isMac()
 			&& (compilerSource == null || build.CompilerSources.selfHostedCompiler(compilerSource) == null))
@@ -1030,7 +1032,8 @@ class CompilerClient {
 			return fallback();
 		}
 		var vm = build.HashLinkPath.compilerVm(home);
-		return ProcessRunner.run(vm[0], vm.slice(1).concat([artifact]).concat(arguments), home, environment);
+		return ResponseFile.launch(arguments,
+			passed -> ProcessRunner.run(vm[0], vm.slice(1).concat([artifact]).concat(passed), home, environment));
 	}
 
 	/**
