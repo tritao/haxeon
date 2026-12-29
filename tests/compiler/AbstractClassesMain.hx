@@ -53,8 +53,8 @@ class AbstractClassesMain {
 		} catch (error:CompileError) {
 			if (error.diagnostic.message != message)
 				throw '$label: expected "$message", got ${error.diagnostic.format()}';
-			if (at != null && error.diagnostic.span.start != TextOffsets.first(source, at))
-				throw '$label: expected the error at "$at" (${TextOffsets.first(source, at)}), got ${error.diagnostic.format()}';
+			if (at != null && error.diagnostic.span.start != source.utf8Bytes().indexOf(at))
+				throw '$label: expected the error at "$at" (${source.utf8Bytes().indexOf(at)}), got ${error.diagnostic.format()}';
 			return;
 		}
 		throw '$label: the source was expected not to compile';

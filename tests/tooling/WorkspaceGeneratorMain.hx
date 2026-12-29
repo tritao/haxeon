@@ -218,8 +218,8 @@ class WorkspaceGeneratorMain {
 		// in canonical sorted order and excludes unrelated sibling deps (extra1, extra2).
 		var sharedCfg = findConfigure("shared-native--shared_target"),
 			sharedPrefix = prefixPath(sharedCfg),
-			basePos = TextOffsets.first(sharedPrefix, "base-native--base_lib"),
-			commonPos = TextOffsets.first(sharedPrefix, "common-native--common_lib");
+			basePos = sharedPrefix.utf8Bytes().indexOf("base-native--base_lib"),
+			commonPos = sharedPrefix.utf8Bytes().indexOf("common-native--common_lib");
 		expect(basePos >= 0 && commonPos > basePos
 			&& !sharedPrefix.contains("extra1") && !sharedPrefix.contains("extra2"),
 			'shared_target CMAKE_PREFIX_PATH must have sorted common deps only, got "$sharedPrefix"');
@@ -555,8 +555,8 @@ schema "rig" {
 			generate('type = "String" values = ["power", "water",] default = "power" description = "What it\\n carries */."');
 		expect(code.contains('\t/** What it carries * /. One of "power", "water". */\n\tpublic final x:String;'),
 			'a field documents its description and values: $code');
-		expect(TextOffsets.first(generate('type = "Int"'), "/**") > TextOffsets.first(generate('type = "Int"'),
-			"public final x:Int;"),
+		expect(generate('type = "Int"').utf8Bytes().indexOf("/**")
+			> generate('type = "Int"').utf8Bytes().indexOf("public final x:Int;"),
 			"a field without a description or values has no comment");
 		for (good in [
 			'type = "List<String>" values = ["a", "b"] default = ["a",]',

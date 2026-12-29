@@ -857,15 +857,15 @@ class LintGroupsMain {
 		var lintHelp = CliHelp.command("lint");
 		if (lintHelp == null)
 			throw new Exception('CliHelp.command("lint") returned null');
-		var fixStart = TextOffsets.first(lintHelp, "  --fix ");
-		var allStart = TextOffsets.first(lintHelp, "  --all ");
-		var onlyStart = TextOffsets.first(lintHelp, "  --only ");
-		var excludeStart = TextOffsets.first(lintHelp, "  --exclude ");
-		var noServerStart = TextOffsets.first(lintHelp, "  --no-server ");
-		var manifestStart = TextOffsets.first(lintHelp, "  --manifest ");
-		var fixSection = TextOffsets.slice(lintHelp, fixStart, allStart);
-		var onlySection = TextOffsets.slice(lintHelp, onlyStart, excludeStart);
-		var noServerSection = TextOffsets.slice(lintHelp, noServerStart, manifestStart);
+		var fixStart = lintHelp.utf8Bytes().indexOf("  --fix ");
+		var allStart = lintHelp.utf8Bytes().indexOf("  --all ");
+		var onlyStart = lintHelp.utf8Bytes().indexOf("  --only ");
+		var excludeStart = lintHelp.utf8Bytes().indexOf("  --exclude ");
+		var noServerStart = lintHelp.utf8Bytes().indexOf("  --no-server ");
+		var manifestStart = lintHelp.utf8Bytes().indexOf("  --manifest ");
+		var fixSection = lintHelp.utf8Bytes().slice(fixStart, allStart);
+		var onlySection = lintHelp.utf8Bytes().slice(onlyStart, excludeStart);
+		var noServerSection = lintHelp.utf8Bytes().slice(noServerStart, manifestStart);
 		for (rule in LintManifest.FILE_RULES.concat(LintManifest.WORKSPACE_RULES))
 			if (!onlySection.contains(rule))
 				throw new Exception('CliHelp lint --only is missing rule "$rule"');

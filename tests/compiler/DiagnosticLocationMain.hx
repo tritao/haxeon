@@ -39,7 +39,7 @@ class DiagnosticLocationMain {
 				var span = error.diagnostic.span;
 				if (error.diagnostic.message != 'Program must define executable entry point "main"')
 					throw 'unexpected error "${error.diagnostic.format()}"';
-				if (span.file.path != "Main.hx" || span.start != TextOffsets.first(source.text, source.at))
+				if (span.file.path != "Main.hx" || span.start != source.text.utf8Bytes().indexOf(source.at))
 					throw 'expected the missing entry point at "${source.at}" of Main.hx, got ${error.diagnostic.format()}';
 				continue;
 			}

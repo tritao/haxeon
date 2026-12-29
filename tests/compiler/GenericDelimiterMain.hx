@@ -85,7 +85,7 @@ class GenericDelimiterMain {
 			parse(malformed);
 			throw "Missing initializer parsed";
 		} catch (error:CompileError) {
-			if (error.diagnostic.span.start != TextOffsets.first(malformed, ";"))
+			if (error.diagnostic.span.start != malformed.utf8Bytes().indexOf(";"))
 				throw "Splitting the delimiter lost the diagnostic byte offset";
 		}
 		Sys.println("PASS: generic closing delimiters next to assignment, incremental builds and operator token boundaries");

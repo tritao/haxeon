@@ -431,8 +431,8 @@ class FormatterMain {
 			throw "array and object literal groups were not stable";
 
 		var rangeSource = "function main():Int {\nvar first=1;\nvar second=2;\nreturn first+second;\n}\n",
-			rangeStart = TextOffsets.first(rangeSource, "first"),
-			rangeEnd = TextOffsets.first(rangeSource, "second") + "second=2;".byteLength(),
+			rangeStart = rangeSource.utf8Bytes().indexOf("first"),
+			rangeEnd = rangeSource.utf8Bytes().indexOf("second") + "second=2;".byteLength(),
 			rangeFormatted = Formatter.format(rangeSource, FormatConfigTools.make(2, true), rangeStart, rangeEnd);
 		if (rangeFormatted == null
 			|| !rangeFormatted.contains("\n  var first = 1;\n  var second = 2;\nreturn first+second;"))
@@ -441,7 +441,7 @@ class FormatterMain {
 		rangeConfig.lineWidth = 40;
 		var callRangeSource =
 			"function main():Int {\nvar result=compute(firstArgument,secondArgument,thirdArgument);\nreturn result;\n}\n",
-			callRangeStart = TextOffsets.first(callRangeSource, "secondArgument"),
+			callRangeStart = callRangeSource.utf8Bytes().indexOf("secondArgument"),
 			callRangeEnd = callRangeStart + "secondArgument".byteLength(),
 			callRangeFormatted = Formatter.format(callRangeSource, rangeConfig, callRangeStart, callRangeEnd),
 			expectedCallRange =
@@ -498,7 +498,7 @@ class FormatterMain {
 
 		var crlf = Formatter.format(StringTools.replace(source, "\n", "\r\n"), FormatConfigTools.make(2, true));
 		if (crlf == null || !crlf.contains("\r\n")
-			|| TextOffsets.first(crlf, "\n") != TextOffsets.first(crlf, "\r\n") + 1)
+			|| crlf.utf8Bytes().indexOf("\n") != crlf.utf8Bytes().indexOf("\r\n") + 1)
 			throw "formatter did not preserve CRLF output";
 		if (Formatter.format("function main(:Int {", FormatConfigTools.make(2, true)) != null)
 			throw "formatter accepted malformed source";

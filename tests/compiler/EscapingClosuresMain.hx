@@ -70,7 +70,7 @@ class EscapingClosuresMain {
 			var edits = error.fixes == null || error.fixes.length != 1 ? [] : error.fixes[0].edits;
 			if (edits.length != 1 || edits[0].replacement != "@:escaping " || edits[0].span.start != edits[0].span.end)
 				throw 'the fix of "${error.message}" does not insert @:escaping';
-			var marked = TextOffsets.slice(source, edits[0].span.start, edits[0].span.start + 4);
+			var marked = source.utf8Bytes().slice(edits[0].span.start, edits[0].span.start + 4);
 			if (marked != "make" && marked != "run:")
 				throw 'the fix of "${error.message}" is not at its parameter: "$marked"';
 		}

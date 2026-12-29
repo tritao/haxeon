@@ -56,13 +56,13 @@ class Main {
 		// The graph also holds the standard-library modules the program reaches.
 		expect(lines.length >= 9, "one line per module: " + lines.length);
 		var mainLine = [for (line in lines) if (StringTools.startsWith(line, "Main\t")) line][0];
-		expect(TextOffsets.first(mainLine, "A,D,E") > 0 && TextOffsets.first(mainLine, "Z") > 0,
+		expect(mainLine.utf8Bytes().indexOf("A,D,E") > 0 && mainLine.utf8Bytes().indexOf("Z") > 0,
 			"Main's imports: " + mainLine);
 		expect(lines.indexOf("C\t") >= 0, "a leaf has no imports");
 		expect(lines.indexOf("X\tY") >= 0 && lines.indexOf("Y\tX") >= 0, "a cycle is two edges");
 
 		var toC = IdentityPath.report(text, "Main", "C");
-		expect(toC.contains("covers ") && TextOffsets.first(toC, " modules (itself included).") > 0,
+		expect(toC.contains("covers ") && toC.utf8Bytes().indexOf(" modules (itself included).") > 0,
 			"Main's closure is reported: " + toC);
 		expect(toC.contains("Shortest import path (2 edges):\n  Main -> D\n  D -> C"),
 			"shortest path Main to C: " + toC);

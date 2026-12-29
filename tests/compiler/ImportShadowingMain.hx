@@ -65,7 +65,7 @@ class ImportShadowingMain {
 			throw 'Expected E1029 "$message", got ${error == null ? "success" : error.diagnostic.code + " " + error.diagnostic.message}';
 		var span = error.diagnostic.span;
 		if (!StringTools.endsWith(span.file.path, file)
-			|| !TextOffsets.slice(user, span.start, span.end).contains("Kind"))
+			|| !user.utf8Bytes().slice(span.start, span.end).contains("Kind"))
 			throw 'E1029 was not reported at a use of the name: ${span.file.path} ${span.start}..${span.end}';
 	}
 }

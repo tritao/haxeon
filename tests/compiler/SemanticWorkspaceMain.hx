@@ -57,7 +57,7 @@ class SemanticWorkspaceMain {
 		service.compiler.modules.set(query.name, query);
 		service.compiler.modules.set(base.name, base);
 		service.compiler.modules.set(other.name, other);
-		expect(service.definition("Query.hx", TextOffsets.first(query.source.text, "Base") + 1) == null,
+		expect(service.definition("Query.hx", query.source.text.utf8Bytes().indexOf("Base") + 1) == null,
 			"editor queries should not guess an unbound ambiguous symbol");
 
 		Sys.println("PASS: cross-module semantic workspace");

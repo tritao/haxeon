@@ -21,10 +21,10 @@ class ParserRecoveryMain {
 		for (item in completion)
 			if ((item.label == "value" || item.label == "read") && item.stale == true)
 				throw "recovered current completion was incorrectly marked stale";
-		var boxDeclaration = TextOffsets.first(source, "box:Box");
+		var boxDeclaration = source.utf8Bytes().indexOf("box:Box");
 		if (service.hover("Main.hx", boxDeclaration + 1) != "box:Box")
 			throw "recovered semantic model did not expose the current local type";
-		var boxUse = TextOffsets.last(source, "box.");
+		var boxUse = source.utf8Bytes().lastIndexOf("box.");
 		var definition = service.definition("Main.hx", boxUse + 1),
 			references = service.references("Main.hx", boxUse + 1),
 			rename = service.rename("Main.hx", boxUse + 1, "renamed"),
@@ -36,8 +36,8 @@ class ParserRecoveryMain {
 		for (edit in rename)
 			if (edit.stale == true)
 				throw "recovered rename produced stale edits";
-		var valueUse = TextOffsets.last(source, "value;"),
-			valueDeclaration = TextOffsets.first(source, "value:Int"),
+		var valueUse = source.utf8Bytes().lastIndexOf("value;"),
+			valueDeclaration = source.utf8Bytes().indexOf("value:Int"),
 			memberDefinition = service.definition("Main.hx", valueUse + 1);
 		if (memberDefinition == null
 			|| valueDeclaration < memberDefinition.span.start
@@ -134,19 +134,19 @@ class ParserRecoveryMain {
 		if (names.indexOf("push") < 0 || names.indexOf("length") < 0)
 			throw 'member access on an inferred local in an unclosed block did not complete its type: $names';
 		var locals =
-			[for (item in service.complete("Repaired.hx", TextOffsets.first(source, "inner.") - 1)) item.label];
+			[for (item in service.complete("Repaired.hx", source.utf8Bytes().indexOf("inner.") - 1)) item.label];
 		for (name in ["box", "broken", "after", "inner"])
 			if (locals.indexOf(name) < 0)
 				throw 'repaired body lost local $name: $locals';
-		var afterHover = service.hover("Repaired.hx", TextOffsets.first(source, "after =") + 1);
+		var afterHover = service.hover("Repaired.hx", source.utf8Bytes().indexOf("after =") + 1);
 		if (afterHover != "after:Int")
 			throw 'a local after a failed statement was not typed by its initializer: $afterHover';
-		var boxHover = service.hover("Repaired.hx", TextOffsets.first(source, "box =") + 1);
+		var boxHover = service.hover("Repaired.hx", source.utf8Bytes().indexOf("box =") + 1);
 		if (boxHover != "box:Box")
 			throw 'an inferred local in a repaired body was not typed: $boxHover';
-		var readDefinition = service.definition("Repaired.hx", TextOffsets.first(source, "read();") + 1);
-		if (readDefinition == null || readDefinition.span.start > TextOffsets.first(source, "read():Int")
-			|| readDefinition.span.end < TextOffsets.first(source, "read():Int"))
+		var readDefinition = service.definition("Repaired.hx", source.utf8Bytes().indexOf("read();") + 1);
+		if (readDefinition == null || readDefinition.span.start > source.utf8Bytes().indexOf("read():Int")
+			|| readDefinition.span.end < source.utf8Bytes().indexOf("read():Int"))
 			throw "a member call in a repaired body did not resolve to its declaration";
 		var messages = [for (diagnostic in service.diagnostics("Repaired.hx")) diagnostic.message].join("\n");
 		if (!messages.contains("missing"))
@@ -159,7 +159,7 @@ class ParserRecoveryMain {
 		var source =
 			"package demo; class Box { public var value:Int; public function read(scale:Int):Int { if (scale > 0) return value * scale; return 0; } } function main():Int { var box:Box = new Box(); var values = [1, 2]; var read = (item:Int) -> item + box.value; return switch (values[0]) { case 1: read(41); default: 0; }; }";
 		for (end in 0...source.byteLength() + 1) {
-			var prefix = TextOffsets.slice(source, 0, end),
+			var prefix = source.utf8Bytes().slice(0, end),
 				file = new SourceFile("Truncated.hx", prefix);
 			try {
 				var recovered = new Parser(new Lexer(file).tokenize()).parseProgramRecovering();

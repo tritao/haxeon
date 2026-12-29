@@ -59,10 +59,10 @@ class ClassPropertiesMain {
 		} catch (error:CompileError) {
 			if (error.diagnostic.message != message)
 				throw '$label: expected "$message", got ${error.diagnostic.format()}';
-			var after = at == null ? -1 : TextOffsets.first(source.removePrefix(declarations), at);
+			var after = at == null ? -1 : source.removePrefix(declarations).utf8Bytes().indexOf(at);
 			var expected = after < 0 ? -1 : declarations.byteLength() + after;
 			if (at != null && expected < 0)
-				expected = TextOffsets.first(source, at);
+				expected = source.utf8Bytes().indexOf(at);
 			if (at != null && error.diagnostic.span.start != expected)
 				throw '$label: expected the error at "$at" ($expected), got ${error.diagnostic.format()}';
 			return;

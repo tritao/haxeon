@@ -148,8 +148,8 @@ class StructPropertiesMain {
 		} catch (error:CompileError) {
 			if (!error.diagnostic.message.contains(fragment))
 				throw 'expected "$fragment", got "${error.diagnostic.message}"';
-			if (error.diagnostic.span.start != TextOffsets.first(source, marker))
-				throw 'expected diagnostic at ${TextOffsets.first(source, marker)}, got ${error.diagnostic.span.start}';
+			if (error.diagnostic.span.start != source.utf8Bytes().indexOf(marker))
+				throw 'expected diagnostic at ${source.utf8Bytes().indexOf(marker)}, got ${error.diagnostic.span.start}';
 		}
 	}
 

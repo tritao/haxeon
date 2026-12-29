@@ -55,7 +55,7 @@ class MissingImportMain {
 				throw "The import search retained a standard-library candidate";
 			// A missing module is reported at the name, not at the start of the file.
 			if (fixture.code == "E2001"
-				&& failure.diagnostic.span.start != TextOffsets.first(failure.diagnostic.span.file.text, fixture.name))
+				&& failure.diagnostic.span.start != failure.diagnostic.span.file.text.utf8Bytes().indexOf(fixture.name))
 				throw 'Diagnostic for ${fixture.body} is not at "${fixture.name}": ${failure.diagnostic.format()}';
 			var lines = failure.formatAll().split("\n");
 			if (lines[0] != failure.diagnostic.format() || lines.slice(1).join("\n")

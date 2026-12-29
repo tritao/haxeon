@@ -74,8 +74,8 @@ class RecordUpdateMain {
 		if (!message.contains(expected))
 			throw '$parameters: $expression: expected "$expected", got "$message"';
 		if (at != null) {
-			var body = TextOffsets.last(source, "return ") + "return ".byteLength(),
-				start = at == "r" ? body : TextOffsets.last(source, at);
+			var body = source.utf8Bytes().lastIndexOf("return ") + "return ".byteLength(),
+				start = at == "r" ? body : source.utf8Bytes().lastIndexOf(at);
 			if (diagnostic.span.start != start)
 				throw '$parameters: $expression: expected the error at $start, got ${diagnostic.span.start}';
 		}

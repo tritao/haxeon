@@ -69,7 +69,7 @@ class ProtocolMain {
 		var source =
 			"class Editor { public var active:Int = 0; public function new() { } } function main():Int { std.time.Clock.unixTime(); var editor = new Editor(); editor.active; return 42; }",
 			completion:Dynamic = Json.parse(protocol.handle('{"id":3,"method":"complete","path":"Main.hx","position":'
-				+ (TextOffsets.first(source, "editor.active") + "editor.".byteLength())
+				+ (source.utf8Bytes().indexOf("editor.active") + "editor.".byteLength())
 				+ '}'));
 		var hasActive = false;
 		if (completion.ok) {

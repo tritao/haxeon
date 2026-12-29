@@ -121,12 +121,12 @@ class PrivateAccessMain {
 		try {
 			Frontend.compile(source);
 		} catch (error:CompileError) {
-			var diagnostic = error.diagnostic, expectedStart = TextOffsets.first(source, at);
+			var diagnostic = error.diagnostic, expectedStart = source.utf8Bytes().indexOf(at);
 			if (diagnostic.code != "E1030" || diagnostic.message != message)
 				throw 'Expected E1030 "$message", got ${diagnostic.code} "${diagnostic.message}" for: $source';
 			if (diagnostic.span.start != expectedStart)
 				throw 'Expected "$message" at "$at" (offset $expectedStart), got offset ${diagnostic.span.start}: '
-					+ TextOffsets.slice(source, diagnostic.span.start).split("\n")[0];
+					+ source.utf8Bytes().drop(diagnostic.span.start).split("\n")[0];
 			return;
 		}
 		throw 'Expected "$message", but it compiled: $source';

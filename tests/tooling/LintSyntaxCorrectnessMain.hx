@@ -96,7 +96,7 @@ class LintSyntaxCorrectnessMain {
 
 		var findings = NoUnsafeCastLint.find(path, source);
 		// Two in `bad3`, whose casts nest: the type written around an untyped cast does not check it.
-		var lines = [for (finding in findings) TextOffsets.slice(source, 0, finding.start).split("\n").length];
+		var lines = [for (finding in findings) source.utf8Bytes().slice(0, finding.start).split("\n").length];
 		if (lines.join(",") != "3,4,5,5,7,8,9")
 			throw new Exception('expected no-unsafe-cast on lines 3, 4, 5 (twice), 7, 8 and 9, got ${lines.join(",")}');
 		assertOptInAndUnfixable("no-unsafe-cast", dir, path, source);

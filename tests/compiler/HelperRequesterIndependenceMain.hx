@@ -62,7 +62,7 @@ class HelperRequesterIndependenceMain {
 		var names = [for (name in found.keys()) name];
 		names.sort(Reflect.compare);
 		return [for (name in names)(name.byteLength() <= 40
-			? name : TextOffsets.slice(name, 0, 40)) + " -> " + found.get(name)].join("\n");
+			? name : name.utf8Bytes().slice(0, 40)) + " -> " + found.get(name)].join("\n");
 	}
 
 	static function same(label:String, left:Map<String, String>, right:Map<String, String>):Void {

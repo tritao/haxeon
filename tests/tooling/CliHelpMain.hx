@@ -41,18 +41,18 @@ class CliHelpMain {
 
 		// Verify `haxeon lint --help` stays in sync with LintManifest rules, --fix support, and --no-server rules.
 		var lintHelp = help(["lint"]);
-		var fixStart = TextOffsets.first(lintHelp, "  --fix ");
-		var allStart = TextOffsets.first(lintHelp, "  --all ");
-		var onlyStart = TextOffsets.first(lintHelp, "  --only ");
-		var excludeStart = TextOffsets.first(lintHelp, "  --exclude ");
-		var noServerStart = TextOffsets.first(lintHelp, "  --no-server ");
-		var manifestStart = TextOffsets.first(lintHelp, "  --manifest ");
+		var fixStart = lintHelp.utf8Bytes().indexOf("  --fix ");
+		var allStart = lintHelp.utf8Bytes().indexOf("  --all ");
+		var onlyStart = lintHelp.utf8Bytes().indexOf("  --only ");
+		var excludeStart = lintHelp.utf8Bytes().indexOf("  --exclude ");
+		var noServerStart = lintHelp.utf8Bytes().indexOf("  --no-server ");
+		var manifestStart = lintHelp.utf8Bytes().indexOf("  --manifest ");
 		if (fixStart < 0 || allStart <= fixStart || onlyStart <= allStart || excludeStart <= onlyStart
 			|| noServerStart <= excludeStart || manifestStart <= noServerStart)
 			throw 'haxeon lint --help is missing expected option sections:\n$lintHelp';
-		var fixSection = TextOffsets.slice(lintHelp, fixStart, allStart);
-		var onlySection = TextOffsets.slice(lintHelp, onlyStart, excludeStart);
-		var noServerSection = TextOffsets.slice(lintHelp, noServerStart, manifestStart);
+		var fixSection = lintHelp.utf8Bytes().slice(fixStart, allStart);
+		var onlySection = lintHelp.utf8Bytes().slice(onlyStart, excludeStart);
+		var noServerSection = lintHelp.utf8Bytes().slice(noServerStart, manifestStart);
 		for (rule in LintManifest.FILE_RULES.concat(LintManifest.WORKSPACE_RULES))
 			if (!containsRuleToken(onlySection, rule))
 				throw 'haxeon lint --help (--only) is missing rule "$rule"';

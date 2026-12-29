@@ -55,7 +55,7 @@ class NullSafetySettingMain {
 				'a manifest refuses nullSafety $bad, naming the valid values');
 		var migrated = PackageManifest.migrateToToml("app/haxeon.json", json + ',"inline":false,"nullSafety":"off"}');
 		expect(migrated.contains('nullSafety = "off"')
-			&& TextOffsets.first(migrated, "inline") < TextOffsets.first(migrated, "nullSafety"),
+			&& migrated.utf8Bytes().indexOf("inline") < migrated.utf8Bytes().indexOf("nullSafety"),
 			"migrate keeps the setting, after inline: " + migrated);
 	}
 

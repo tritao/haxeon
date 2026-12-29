@@ -24,7 +24,7 @@ class InheritedDocumentationServiceMain {
 
 	static function markdown(service:LanguageService, source:String, call:String):String {
 		var documentation = service.hoverDocumentation("Main.hx",
-			TextOffsets.first(source, call) + TextOffsets.first(call, ".") + 2);
+			source.utf8Bytes().indexOf(call) + call.utf8Bytes().indexOf(".") + 2);
 		return documentation == null ? "(none)" : StringTools.trim(documentation.markdown);
 	}
 

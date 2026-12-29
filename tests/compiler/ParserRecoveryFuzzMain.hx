@@ -23,11 +23,11 @@ class ParserRecoveryFuzzMain {
 				width = 1 + caseIndex % 3,
 				end = Std.int(Math.min(source.byteLength(), position + width)),
 				mutated = switch caseIndex % 3 {
-					case 0: TextOffsets.slice(source, 0, position) + TextOffsets.slice(source, end);
-					case 1: TextOffsets.slice(source, 0,
-						position) + fragments[caseIndex % fragments.length] + TextOffsets.slice(source, position);
-					default: TextOffsets.slice(source, 0,
-						position) + fragments[caseIndex % fragments.length] + TextOffsets.slice(source, end);
+					case 0: source.utf8Bytes().slice(0, position) + source.utf8Bytes().drop(end);
+					case 1: source.utf8Bytes().slice(0,
+						position) + fragments[caseIndex % fragments.length] + source.utf8Bytes().drop(position);
+					default: source.utf8Bytes().slice(0,
+						position) + fragments[caseIndex % fragments.length] + source.utf8Bytes().drop(end);
 				};
 			// The best of a few analyses: one run can take a collection or a scheduler pause, which says nothing about recovery.
 			var elapsed = bestAnalysisMs(service, mutated);
@@ -89,7 +89,7 @@ class ParserRecoveryFuzzMain {
 				assertSpan(range, length, "selection", caseIndex);
 		service.complete("Main.hx", length);
 		service.hover("Main.hx", length);
-		var probe = TextOffsets.last(source, "box");
+		var probe = source.utf8Bytes().lastIndexOf("box");
 		if (probe < 0)
 			return;
 		var definition = service.definition("Main.hx", probe + 1);

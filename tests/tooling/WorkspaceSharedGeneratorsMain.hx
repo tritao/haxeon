@@ -92,7 +92,7 @@ class WorkspaceSharedGeneratorsMain {
 
 		// The linter makes the module where the builds do; the language server reads it there.
 		expect(found().length == 0, "planning makes no module");
-		var sourceRoot = TextOffsets.slice(shared, 0,
+		var sourceRoot = shared.utf8Bytes().slice(0,
 			shared.byteLength() - "/genlib/gen/".byteLength() - MODULE.byteLength()),
 			member = new LintMember("alpha", alpha,
 				new TargetLayout(BuildEnvironment.ofProject(alpha, BuildProfile.Debug, Target.detectHost())), _ -> []);
@@ -253,7 +253,7 @@ class WorkspaceSharedGeneratorsMain {
 	static function defaultIn(path:String):Int {
 		var text = File.getContent(path), declared = text.splitOnce("default = ");
 		return declared == null || declared.after.isEmpty() ? -1
-			: Std.parseInt(TextOffsets.slice(declared.after, 0, 1)) ?? -1;
+			: Std.parseInt(declared.after.utf8Bytes().slice(0, 1)) ?? -1;
 	}
 
 	function onlyModule(path:String):Void

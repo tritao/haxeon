@@ -15,8 +15,8 @@ class StructSyntaxMain {
 		if (program.classes.length != 1)
 			throw "struct syntax did not produce a nominal declaration";
 		var declaration = program.classes[0],
-			structStart = TextOffsets.first(source, "struct Pair"),
-			structEnd = TextOffsets.last(source, "}") + 1;
+			structStart = source.utf8Bytes().indexOf("struct Pair"),
+			structEnd = source.utf8Bytes().lastIndexOf("}") + 1;
 		if (declaration.isStruct != true
 			|| declaration.name != "Pair"
 			|| declaration.span.start != structStart
@@ -24,7 +24,7 @@ class StructSyntaxMain {
 			throw "struct declaration did not preserve its identity and full source span";
 		if (declaration.typeParameters.length != 1 || declaration.interfaces.length != 2 || declaration.base != null)
 			throw "struct generic parameters or interface list were parsed incorrectly";
-		if (!TextOffsets.slice(source, declaration.fields[0].span.start,
+		if (!source.utf8Bytes().slice(declaration.fields[0].span.start,
 			declaration.fields[0].span.end).contains("x:Int"))
 			throw "struct field source span did not cover its declaration";
 		var enumSource = "enum Message<T> implements Equatable implements Hashable { Text(value:T); Empty; }",
@@ -89,7 +89,7 @@ class StructSyntaxMain {
 		} catch (error:CompileError) {
 			if (!error.diagnostic.message.contains(fragment))
 				throw 'expected "$fragment", got "${error.diagnostic.message}"';
-			var expectedStart = TextOffsets.first(source, marker);
+			var expectedStart = source.utf8Bytes().indexOf(marker);
 			if (error.diagnostic.span.start != expectedStart)
 				throw 'expected diagnostic at $expectedStart, got ${error.diagnostic.span.start}';
 		}

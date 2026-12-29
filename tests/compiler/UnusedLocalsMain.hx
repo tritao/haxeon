@@ -75,7 +75,7 @@ class UnusedLocalsMain {
 				throw 'expected W1005 warnings, got ${describe(warnings)}';
 			var name = warning.message.split(" ")[warning.message.startsWith("Local ")
 				? 1 : warning.message.split(" ").length - 1];
-			if (TextOffsets.slice(source, warning.span.start, warning.span.end) != name)
+			if (source.utf8Bytes().slice(warning.span.start, warning.span.end) != name)
 				throw 'the warning for $name is not at its name: ${warning.format()}';
 		}
 		// A name bound by each alternative of a case is renamed in all of them, which must bind the same names.
