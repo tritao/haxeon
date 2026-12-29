@@ -1322,10 +1322,16 @@ interface NativeKitGpu @target("portable") @library("nativekit_gpu") @depends("N
 	/**
 	 * Creates a windowless GPU renderer for offscreen rendering, compute, and
 	 * image/buffer readback without creating an OS window or display surface.
+	 *
+	 * Uses the build's default graphics API (EGL surfaceless OpenGL on Linux,
+	 * Metal system device on Apple platforms, D3D11 on Windows). Calling
+	 * nkgpu_begin_frame() or nkgpu_begin_window_pass() on a headless renderer
+	 * returns NKGPU_ERROR_UNSUPPORTED; use nkgpu_frame_begin() with offscreen
+	 * render, compute, or copy passes instead.
+	 *
+	 * Destroy the returned handle with nkgpu_renderer_destroy().
 	 */
-	extern fn nkgpu_renderer_create_headless(
-		out_renderer: ptr<nkgpu_renderer> @out
-	) -> nkgpu_result;
+	extern fn nkgpu_renderer_create_headless(out_renderer: ptr<nkgpu_renderer> @out) -> nkgpu_result;
 	/**
 	 * Creates a windowless GPU renderer for an explicit graphics API.
 	 */

@@ -535,10 +535,10 @@ class NoGcEnums {
 			var fn = functions.get(method.functionName.name);
 			if (fn == null)
 				continue;
-			var signature = signatureOf(fn), led = reach.leadsById(signature);
+			var fnName = fn.name, signature = signatureOf(fn), led = reach.leadsById(signature);
 			overridden(declaration, method.name, other -> {
 				if (other != signature && (led || reach.leadsById(other)))
-					unproven('"${fn.name}" overrides another signature');
+					unproven('"$fnName" overrides another signature');
 			});
 		}
 	}
