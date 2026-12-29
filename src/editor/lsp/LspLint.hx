@@ -1,56 +1,32 @@
 package editor.lsp;
 
+import compiler.Compiler;
 import compiler.core.CancellationError;
 import compiler.core.CancellationToken;
 import compiler.core.Source.SourceFile;
-import compiler.formatter.FormatToken;
-import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.modules.ModulePath;
-import compiler.service.FunctionLambdas;
-import compiler.service.ImportOrder;
-import compiler.service.ObjectInitializers;
-import compiler.service.RedundantArgumentNames;
-import compiler.service.RedundantBooleans;
-import compiler.service.ResizeToEmpty;
-import compiler.service.SharedMutableStatics;
+import compiler.modules.ModuleState;
+import compiler.modules.ModuleUnits.UnitVersion;
 import compiler.service.SourceEdits;
-import compiler.service.UnusedImports;
 import compiler.service.UnusedImports.ImportTarget;
-import compiler.syntax.Ast.AstImport;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
-import compiler.syntax.Token;
-import compiler.syntax.TokenTable;
 import editor.lsp.DocumentStore.LspDocument;
 import haxe.io.Path;
-import lint.BugPreventionLint;
-import lint.ClassViewLint;
-import lint.ConstructorParamsLint;
-import lint.DuplicateBranchLint;
-import lint.EscapingMetadataLint;
-import lint.LegacyPropertyLint;
 import lint.LintCommand;
-import lint.LocalBindingLint;
-import lint.NanComparisonLint;
-import lint.NoUnsafeCastLint;
-import lint.NullIdiomsLint;
-import lint.ObjectInitShorthandLint;
-import lint.PolicyAndMaintainabilityLint;
-import lint.PolicyAndMaintainabilityLint.PolicyAstWalker;
-import lint.RedundantNewLint;
-import lint.ResultTryLint;
-import lint.SingleArmSwitchLint;
-import lint.StdlibIdiomsLint;
-import lint.StdlibIdiomsLint.StdlibFinding;
-import lint.StyleIdiomsLint;
-import lint.StyleIdiomsLint.StyleFinding;
-import lint.UnwrapInTryLint;
+import lint.LintRegistry;
+import lint.LintRule;
+import lint.LintRule.LintContext;
+import lint.LintRule.LintFinding as RuleFinding;
+import lint.ModuleLint;
+import lint.ModuleLint.ModuleFinding;
 import project.PackageManifest;
 import project.PackageManifest.LintManifest;
 import sys.FileSystem;
 import sys.io.File;
+import workspace.WorkspaceFiles;
 
 /** One byte-offset text edit belonging to a lint quick fix. */
 typedef LintEdit = {
@@ -84,6 +60,23 @@ private typedef CachedFindings = {
 	final findings:Array<LintFinding>;
 }
 
+/** What `LspLint.typedFindings` found in one text of a document, by the analysis it was read from. */
+private typedef CachedTypedFindings = {
+	final uri:String;
+	final snapshot:SourceFile;
+	final revision:Int;
+	final units:UnitVersion;
+	final findings:Array<LintFinding>;
+}
+
+/** The rules of a document's text: those `LintRegistry` checks, and those `ModuleLint` reads of its typing. */
+private typedef DocumentRules = {
+	final uri:String;
+	final snapshot:SourceFile;
+	final syntax:Array<LintRule>;
+	final typed:Array<String>;
+}
+
 private typedef LintRoot = {
 	final path:String;
 	final packagePrefix:Null<String>;
@@ -102,7 +95,8 @@ private class RecordingEdits extends SourceEdits {
 }
 
 /**
- * Live fast syntax linting and quick-fix code actions for the Haxeon LSP server.
+ * Live linting and quick-fix code actions for the Haxeon LSP server: the rules of `LintRegistry`, which read the text alone, and
+ * those of `ModuleLint`, read of the analysis the document's diagnostics came from.
  *
  * Respects `[lint]` in the nearest `haxeon.toml` (falling back to `LintManifest.DEFAULT_RULES`) and per-file
  * `// @lint:off RULE` directives. Never throws on partial or unparseable buffers while typing.
@@ -111,14 +105,42 @@ private class RecordingEdits extends SourceEdits {
 class LspLint {
 	public static final EMPTY_FINDINGS:Array<LintFinding> = [];
 
+	/** The rules of `LintRegistry` an editor does not show: `haxeon lint` alone reports them. */
+	static final COMMAND_ONLY_RULES = [
+		"catch-exception",
+		"catch-string",
+		"unwrap-in-try",
+		"silent-catch",
+		"catch-cleanup-defer",
+		"no-dynamic",
+		"no-untyped",
+		"no-null-safety-off",
+		"disposable-interface",
+		"math-round-overflow"
+	];
+
+	/** The rules whose findings are text a file does not need, which an editor fades. */
+	static final UNNECESSARY_RULES = ["unused-imports", "redundant-same-package-import"];
+
 	/** How many documents' findings are kept: those an editor shows side by side, and a few it goes back to. */
 	static inline final CACHED_DOCUMENTS = 16;
 
 	/** The findings of the documents asked for last, the latest at the end (`allFindings`). */
 	final cached:Array<CachedFindings> = [];
 
+	/** `typedFindings` and `rulesOf` of the documents asked for last, which `invalidate` drops too. */
+	final cachedTyped:Array<CachedTypedFindings> = [];
+
+	final cachedRules:Array<DocumentRules> = [];
+
+	/** The files each workspace leaves out of its rules, by its file, as read when that had this time and size. */
+	final workspaces:Map<String, {time:Float, size:Int, files:Null<WorkspaceFiles>}> = [];
+
 	/** How many times the rules ran, for the tests of the cache. */
 	public var analyses(default, null) = 0;
+
+	/** How many times the typed rules ran, for the tests of the cache. */
+	public var typedAnalyses(default, null) = 0;
 
 	/** Called as a pass starts, for the tests of its cancelling. */
 	var beforeRules:Null<() -> Void> = null;
@@ -142,8 +164,124 @@ class LspLint {
 	 * Drops the findings kept, for `allFindings` to find them again: what they were found from changed. Findings read the
 	 * document, the manifests above it and the modules it imports, open or on disk, so an edit of any file drops them all.
 	 */
-	public function invalidate():Void
+	public function invalidate():Void {
 		cached.truncate(0);
+		cachedTyped.truncate(0);
+		cachedRules.truncate(0);
+	}
+
+	/** The typed rules the document's manifest enables that neither its workspace nor its text turns off for it. */
+	public function typedRules(document:LspDocument):Array<String>
+		return rulesOf(document).typed;
+
+	/**
+	 * What the document's typed rules find in what the last analysis of `compiler` left of `state`, its module, kept until another
+	 * analysis types it or `invalidate`. Nothing is typed for them: a module that does not hold the document's text has none.
+	 */
+	public function typedFindings(document:LspDocument, compiler:Compiler, state:ModuleState,
+			?token:CancellationToken):Array<LintFinding> {
+		var rules = typedRules(document);
+		if (rules.length == 0 || state.source.text != document.source)
+			return EMPTY_FINDINGS;
+		// Another module's change may leave this one's units as they are and change what its declarations mean.
+		var revision = compiler.state.queries.revision, units = state.units.versionStamp();
+		for (known in cachedTyped)
+			if (known.uri == document.uri && known.snapshot == document.snapshot && known.revision == revision
+				&& known.units == units)
+				return known.findings;
+		proceed(token);
+		typedAnalyses++;
+		var findings = typedFindingsOf(document.snapshot, ModuleLint.find(compiler, state, rules, token));
+		keep(cachedTyped, {
+			uri: document.uri,
+			snapshot: document.snapshot,
+			revision: revision,
+			units: units,
+			findings: findings
+		});
+		return findings;
+	}
+
+	/** `found` in the text of `file` as an editor shows it. */
+	public static function typedFindingsOf(file:SourceFile, found:Array<ModuleFinding>):Array<LintFinding>
+		return [for (finding in found) if (finding.start < file.bytes.length)
+			shown(finding.rule, {
+				start: finding.start,
+				end: finding.end,
+				message: finding.message,
+				edits: []
+			}, [], file)];
+
+	/** `syntax` and `typed` in source order, with what a rule finds both in the text and in its types as the types have it. */
+	public static function together(syntax:Array<LintFinding>, typed:Array<LintFinding>):Array<LintFinding> {
+		if (typed.length == 0)
+			return syntax;
+		var known = [for (finding in typed) '${finding.rule}:${finding.start}' => true],
+			result = typed.concat(syntax.filter(finding -> !known.exists('${finding.rule}:${finding.start}')));
+		result.sort(inSourceOrder);
+		return result;
+	}
+
+	/** Puts `entry` last in `entries`, in place of its document's before, and drops the oldest past `CACHED_DOCUMENTS`. */
+	static function keep<T:{final uri:String;
+	}>(entries:Array<T>, entry:T):Void {
+		for (index in 0...entries.length)
+			if (entries[index].uri == entry.uri) {
+				entries.splice(index, 1);
+				break;
+			}
+		entries.push(entry);
+		if (entries.length > CACHED_DOCUMENTS)
+			entries.shift();
+	}
+
+	function rulesOf(document:LspDocument):DocumentRules {
+		for (known in cachedRules)
+			if (known.uri == document.uri && known.snapshot == document.snapshot)
+				return known;
+		var active = activeRulesFor(document.path);
+		for (rule in LintCommand.rulesOff(document.source).keys())
+			active.remove(rule);
+		for (rule in COMMAND_ONLY_RULES)
+			active.remove(rule);
+		var typed = [for (rule in ModuleLint.RULES) if (active.exists(rule)) rule],
+			rules:DocumentRules = {
+				uri: document.uri,
+				snapshot: document.snapshot,
+				syntax: LintRegistry.selected(active, false),
+				typed: typed.length == 0 ? typed : withoutExcluded(typed, document.path)
+			};
+		keep(cachedRules, rules);
+		return rules;
+	}
+
+	/** Those of `rules` that the workspace of the file at `path` does not leave it out of (`WorkspaceFiles`). */
+	function withoutExcluded(rules:Array<String>, path:String):Array<String> {
+		try {
+			var manifest = LintCommand.nearestManifest(path),
+				workspace = manifest == null ? null : PackageManifest.workspaceFileOf(manifest);
+			if (workspace == null)
+				return rules;
+			var stat = FileSystem.stat(workspace), time = stat.mtime.getTime(), known = workspaces.get(workspace);
+			if (known == null || known.time != time || known.size != stat.size) {
+				known = {
+					time: time,
+					size: stat.size,
+					files: try WorkspaceFiles.load(workspace) catch (_: haxe.Exception) null
+				};
+				workspaces.set(workspace, known);
+			}
+			var files = known.files;
+			if (files == null)
+				return rules;
+			if (files.excludes(path))
+				return [];
+			var excluded = files.excludedRules(path);
+			return rules.filter(rule -> !excluded.contains(rule));
+		} catch (_:haxe.Exception) {
+			return rules;
+		}
+	}
 
 	/**
 	 * `findings`, and the rewrites offered without one, kept for the document's text until `invalidate`: the editor asks for the
@@ -160,9 +298,7 @@ class LspLint {
 				return known.findings;
 			}
 		var findings = findAll(document, token);
-		cached.push({uri: document.uri, snapshot: document.snapshot, findings: findings});
-		if (cached.length > CACHED_DOCUMENTS)
-			cached.shift();
+		keep(cached, {uri: document.uri, snapshot: document.snapshot, findings: findings});
 		return findings;
 	}
 
@@ -175,7 +311,7 @@ class LspLint {
 		// Lint rules only return Int byte offsets; discard transient SourceFiles registered while lexing/parsing.
 		var mark = SourceFile.registrationMark();
 		try {
-			var found = analyze(document.path, document.source, document.snapshot, token);
+			var found = analyze(document, token);
 			SourceFile.discardRegistrationsSince(mark, document.snapshot);
 			return found;
 		} catch (cancelled:CancellationError) {
@@ -236,741 +372,92 @@ class LspLint {
 		};
 	}
 
-	function analyze(path:String, source:String, file:SourceFile, ?token:CancellationToken):Array<LintFinding> {
-		var active = activeRulesFor(path);
-		for (rule in LintCommand.rulesOff(source).keys())
-			active.remove(rule);
-		if (!active.keys().hasNext())
+	/** What the active rules of `LintRegistry` find in the text, in source order, as an editor shows it. */
+	function analyze(document:LspDocument, ?token:CancellationToken):Array<LintFinding> {
+		var path = document.path,
+			source = document.source,
+			file = document.snapshot,
+			rules = rulesOf(document).syntax;
+		if (rules.length == 0)
 			return [];
-		var checkUnused = active.exists("unused-imports"),
-			checkOrder = active.exists("import-order"),
-			checkArguments = active.exists("redundant-argument-name"),
-			checkLambdas = active.exists("function-lambda"),
-			checkResize = active.exists("resize-to-empty"),
-			checkBooleans = active.exists("redundant-boolean"),
-			checkInitializers = active.exists("object-initializer"),
-			checkStatics = active.exists("shared-mutable-static"),
-			checkClassViews = active.exists("class-view"),
-			checkFinals = active.exists("prefer-final"),
-			checkShadows = active.exists("shadowed-local"),
-			checkLegacyProperties = active.exists("legacy-property"),
-			checkRedundantNew = active.exists("redundant-new"),
-			checkEscapingMetadata = active.exists("escaping-metadata"),
-			checkObjectInitShorthand = active.exists("object-init-shorthand"),
-			checkConstructorParams = active.exists("constructor-params"),
-			checkSingleArmSwitch = active.exists("single-arm-switch"),
-			checkResultTry = active.exists("result-try"),
-			checkUnsafeCasts = active.exists("no-unsafe-cast"),
-			checkNanComparison = active.exists("nan-comparison"),
-			checkDuplicateBranch = active.exists("duplicate-branch"),
-			checkNullCoalesce = active.exists("prefer-null-coalesce"),
-			checkSafeNav = active.exists("prefer-safe-navigation"),
-			checkSingleVar = active.exists("single-declarator-per-var"),
-			checkModernFnType = active.exists("modern-function-type"),
-			checkStdlibMethods = active.exists("prefer-stdlib-methods"),
-			checkInlineFinal = active.exists("prefer-inline-final"),
-			checkRedundantOptParam = active.exists("redundant-optional-param"),
-			checkSamePkgImport = active.exists("redundant-same-package-import"),
-			checkQualifiedName = active.exists("redundant-qualified-name"),
-			checkArrayPredicates = active.exists("prefer-array-predicate-helpers"),
-			checkStdComparison = active.exists("prefer-std-comparison"),
-			checkMapKvIter = active.exists("prefer-map-key-value-iter"),
-			checkMapDoubleLookup = active.exists("map-double-lookup"),
-			checkRedundantElse = active.exists("redundant-else-after-jump"),
-			checkMathSqrt = active.exists("prefer-math-sqrt"),
-			checkInlineArrayContains = active.exists("inline-array-contains"),
-			checkOrphanedDoc = active.exists("orphaned-doc-comment"),
-			checkUnusedParam = active.exists("unused-parameter"),
-			checkMutateIter = active.exists("mutate-collection-during-iteration"),
-			checkIdentityTernary = active.exists("identity-ternary"),
-			checkControlBraces = active.exists("consistent-control-braces"),
-			checkMixedLogical = active.exists("mixed-logical-operators"),
-			checkNoPrivateAccess = active.exists("no-private-access"),
-			checkNoAccessEscape = active.exists("no-access-escape"),
-			checkNoAllowEscape = active.exists("no-allow-escape"),
-			checkNoUnwrap = active.exists("no-unwrap"),
-			checkNoCheckedCast = active.exists("no-checked-cast"),
-			checkNoNestedTernary = active.exists("no-nested-ternary"),
-			checkNoWildcardImport = active.exists("no-wildcard-import"),
-			checkNoChainedAssign = active.exists("no-chained-assignment"),
-			checkMaxParams = active.exists("max-parameters"),
-			checkMaxFnLines = active.exists("max-function-lines"),
-			checkMaxNesting = active.exists("max-nesting-depth"),
-			checkSentinelExtrema = active.exists("sentinel-extrema-literal");
-		var result:Array<LintFinding> = [];
-		var programs:Map<String, Null<AstProgram>> = [];
-		var roots = (checkUnused || checkOrder || checkUnsafeCasts) ? rootsFor(path, source) : [];
-		var resolve = (importPath:String) -> resolveImport(roots, programs, importPath, token);
-
-		proceed(token);
-		if (checkUnused) {
-			var tokens:Null<Array<Token>> = try new Lexer(file).tokenize() catch (_:haxe.Exception) null;
-			if (tokens != null) {
-				var unused = try UnusedImports.find(TokenTable.ofTokens(tokens), resolve) catch (_:haxe.Exception) [];
-				for (item in unused) {
-					var recorder = new RecordingEdits(file);
-					try
-						recorder.removeStatement(item.start, item.end)
-					catch (_:haxe.Exception) {}
-					result.push({
-						rule: "unused-imports",
-						start: item.start,
-						end: item.end,
-						severity: 4,
-						unnecessary: true,
-						message: 'unused import ${item.path}',
-						fixTitle: recorder.recorded.length > 0 ? 'Remove unused import ${item.path}' : null,
-						edits: recorder.recorded
-					});
-				}
-			}
+		var result:Array<LintFinding> = [],
+			programs:Map<String, Null<AstProgram>> = [],
+			roots:Null<Array<LintRoot>> = null,
+			context = new LintContext(path, source, rules, false, importPath -> {
+				var known = roots ?? rootsFor(path, source);
+				roots = known;
+				resolveImport(known, programs, importPath, token);
+			}, _ -> null, true, file);
+		for (rule in rules) {
+			proceed(token);
+			// A rule that fails on a text being typed finds nothing in it, and the others go on.
+			var found = try rule.find(context) catch (_:haxe.Exception) [];
+			if (found.length == 0)
+				continue;
+			var whole = wholeFileEdits(rule, context, file);
+			for (finding in found)
+				result.push(shown(rule.name, finding, whole ?? editsOf(finding, file), file));
 		}
-
-		proceed(token);
-		if (checkOrder) {
-			var orderTokens:Null<Array<Token>> = try ImportOrder.tokens(path, source) catch (_:haxe.Exception) null;
-			if (orderTokens != null) {
-				var unordered = try ImportOrder.find(source, orderTokens, resolve)
-					.filter(block -> block.sorted != null) catch (_:haxe.Exception) [];
-				for (block in unordered) {
-					var sorted = block.sorted;
-					result.push({
-						rule: "import-order",
-						start: block.start,
-						end: block.end,
-						severity: 2,
-						unnecessary: false,
-						message: "imports not in order",
-						fixTitle: sorted != null ? "Sort imports" : null,
-						edits: sorted != null ? [{start: block.start, end: block.end, newText: sorted}] : []
-					});
-				}
-			}
-		}
-
-		var needsCode = checkArguments || checkResize || checkBooleans || checkInitializers || checkStatics
-			|| checkClassViews
-			|| checkLegacyProperties || checkRedundantNew || checkEscapingMetadata || checkObjectInitShorthand
-			|| checkConstructorParams || checkSingleArmSwitch || checkResultTry || checkUnsafeCasts
-			|| checkSingleVar || checkModernFnType || checkInlineFinal || checkRedundantOptParam
-			|| checkSamePkgImport || checkQualifiedName || checkRedundantElse || checkControlBraces
-			|| checkNoPrivateAccess || checkNoAccessEscape || checkNoAllowEscape || checkNoWildcardImport;
-		proceed(token);
-		var code:Null<Array<FormatToken>> = needsCode
-			? (try FormatTokenTools.code(path, source) catch (_:haxe.Exception) null) : null;
-
-		if (code != null) {
-			proceed(token);
-			if (checkArguments)
-				for (item in (try RedundantArgumentNames.find(code) catch (_:haxe.Exception) []))
-					result.push({
-						rule: "redundant-argument-name",
-						start: item.start,
-						end: item.removeEnd,
-						severity: 2,
-						unnecessary: false,
-						message: 'argument "${item.name}: ${item.name}" is "${item.name}:"',
-						fixTitle: 'Use shorthand "${item.name}:"',
-						edits: [{start: item.removeStart, end: item.removeEnd, newText: ""}]
-					});
-
-			proceed(token);
-			if (checkResize)
-				for (call in (try ResizeToEmpty.find(code) catch (_:haxe.Exception) []))
-					result.push({
-						rule: "resize-to-empty",
-						start: call.start,
-						end: call.end,
-						severity: 2,
-						unnecessary: false,
-						message: '"resize(0)" empties the array; it is written "truncate(0)"',
-						fixTitle: 'Replace "resize(0)" with "truncate(0)"',
-						edits: [{start: call.start, end: call.end, newText: "truncate"}]
-					});
-
-			proceed(token);
-			if (checkBooleans)
-				for (item in (try RedundantBooleans.find(code, source) catch (_:haxe.Exception) []))
-					result.push({
-						rule: "redundant-boolean",
-						start: item.replaceStart,
-						end: item.replaceEnd,
-						severity: 2,
-						unnecessary: false,
-						message: item.message,
-						fixTitle: 'Replace with "${item.replacement}"',
-						edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
-					});
-
-			proceed(token);
-			if (checkInitializers)
-				for (item in (try ObjectInitializers.find(code, source) catch (_:haxe.Exception) []))
-					result.push({
-						rule: "object-initializer",
-						start: item.start,
-						end: item.replaceEnd,
-						severity: 2,
-						unnecessary: false,
-						message: '"${item.name}" has ${item.count} field assignments after new; write an object initializer',
-						fixTitle: 'Convert "${item.name}" to object initializer',
-						edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
-					});
-
-			proceed(token);
-			if (checkClassViews)
-				for (item in (try ClassViewLint.find(code) catch (_:haxe.Exception) []))
-					result.push({
-						rule: "class-view",
-						start: item.start,
-						end: clampEnd(file, item.start + item.name.length),
-						severity: 2,
-						unnecessary: false,
-						message: ClassViewLint.message(item),
-						fixTitle: null,
-						edits: []
-					});
-
-			proceed(token);
-			if (checkStatics)
-				for (shared in (try SharedMutableStatics.find(code) catch (_:haxe.Exception) []))
-					result.push({
-						rule: "shared-mutable-static",
-						start: shared.start,
-						end: clampEnd(file, shared.start + shared.name.length),
-						severity: 2,
-						unnecessary: false,
-						message: SharedMutableStatics.message(shared),
-						fixTitle: null,
-						edits: []
-					});
-
-			proceed(token);
-			if (checkLegacyProperties) {
-				var legacyProperties = try LegacyPropertyLint.find(code) catch (_:haxe.Exception) [];
-				if (legacyProperties.length > 0) {
-					var recorder = new RecordingEdits(file);
-					try
-						LegacyPropertyLint.applyFixes(recorder, code, source)
-					catch (_:haxe.Exception) {}
-					var title = legacyProperties.length == 1
-						? 'Convert legacy property "${legacyProperties[0].name}"'
-						: "Convert legacy properties";
-					for (prop in legacyProperties) {
-						var propEnd = legacyPropertyEnd(code, prop.start, file);
-						result.push({
-							rule: "legacy-property",
-							start: prop.start,
-							end: propEnd,
-							severity: 2,
-							unnecessary: false,
-							message: 'legacy property "${prop.name}(${prop.read}, ${prop.write})"; ${prop.suggestion}',
-							fixTitle: recorder.recorded.length > 0 ? title : null,
-							edits: recorder.recorded
-						});
-					}
-				}
-			}
-
-			proceed(token);
-			if (checkRedundantNew)
-				for (item in (try RedundantNewLint.find(code, source) catch (_:haxe.Exception) []))
-					result.push({
-						rule: "redundant-new",
-						start: item.start,
-						end: clampEnd(file, item.start + "new".length),
-						severity: 2,
-						unnecessary: false,
-						message: 'redundant "new" before "${item.typeName}"; omit "new"',
-						fixTitle: 'Remove redundant "new"',
-						edits: [{start: item.removeStart, end: item.removeEnd, newText: ""}]
-					});
-
-			proceed(token);
-			if (checkEscapingMetadata)
-				for (item in (try EscapingMetadataLint.find(code) catch (_:haxe.Exception) []))
-					result.push({
-						rule: "escaping-metadata",
-						start: item.replaceStart,
-						end: item.replaceEnd,
-						severity: 2,
-						unnecessary: false,
-						message: '"@:escaping" on parameter "${item.paramName}" is written "escaping"',
-						fixTitle: 'Replace "@:escaping" with "escaping"',
-						edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
-					});
-
-			proceed(token);
-			if (checkObjectInitShorthand)
-				for (item in (try ObjectInitShorthandLint.find(code, source) catch (_:haxe.Exception) []))
-					result.push({
-						rule: "object-init-shorthand",
-						start: item.start,
-						end: item.removeEnd,
-						severity: 2,
-						unnecessary: false,
-						message: 'object initializer field "${item.field} = ${item.field}" is written "${item.field}"',
-						fixTitle: 'Use shorthand "${item.field}"',
-						edits: [{start: item.removeStart, end: item.removeEnd, newText: ""}]
-					});
-
-			proceed(token);
-			if (checkConstructorParams)
-				for (item in (try ConstructorParamsLint.find(path, source, code) catch (_:haxe.Exception) [])) {
-					var recorder = new RecordingEdits(file);
-					try
-						ConstructorParamsLint.applyFixes(recorder, [item])
-					catch (_:haxe.Exception) {}
-					result.push({
-						rule: "constructor-params",
-						start: item.fieldStart,
-						end: item.fieldEnd,
-						severity: 2,
-						unnecessary: false,
-						message: 'field "${item.field}" assigned in constructor can be a constructor parameter "${item.suggestion}"',
-						fixTitle: recorder.recorded.length > 0
-							? 'Promote "${item.field}" to constructor parameter' : null,
-						edits: recorder.recorded
-					});
-				}
-
-			proceed(token);
-			if (checkSingleArmSwitch)
-				for (item in (try SingleArmSwitchLint.find(path, source, code, true) catch (_:haxe.Exception) []))
-					result.push({
-						rule: "single-arm-switch",
-						start: item.replaceStart,
-						end: item.replaceEnd,
-						severity: 2,
-						unnecessary: false,
-						message: 'single-arm switch can be written "if (${item.condition})"',
-						fixTitle: 'Convert switch to "if (${item.condition})"${item.hasElse ? ' with an "else"' : ""}',
-						edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}],
-						preferred: !item.hasElse,
-						reported: !item.hasElse
-					});
-
-			proceed(token);
-			if (checkUnsafeCasts)
-				unsafeCasts(result, code, source, file, resolve);
-
-			proceed(token);
-			if (checkResultTry)
-				for (item in (try ResultTryLint.find(path, source, code) catch (_:haxe.Exception) []))
-					result.push({
-						rule: "result-try",
-						start: item.replaceStart,
-						end: item.replaceEnd,
-						severity: 2,
-						unnecessary: false,
-						message: 'Result propagation switch can be written "${item.replacement}"',
-						fixTitle: 'Replace switch with "${item.replacement}"',
-						edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
-					});
-
-			proceed(token);
-			if (checkSingleVar)
-				for (item in (try StyleIdiomsLint.findSingleDeclaratorPerVar(code, source) catch (_:haxe.Exception) []))
-					pushStyleFinding(result, file, "single-declarator-per-var", item,
-						"Split into one variable per declaration");
-
-			proceed(token);
-			if (checkModernFnType)
-				for (item in (try StyleIdiomsLint.findModernFunctionType(code, source) catch (_:haxe.Exception) []))
-					pushStyleFinding(result, file, "modern-function-type", item,
-						"Convert to parenthesized function type");
-
-			proceed(token);
-			if (checkInlineFinal)
-				for (item in (try StyleIdiomsLint.findPreferInlineFinal(code) catch (_:haxe.Exception) []))
-					pushStyleFinding(result, file, "prefer-inline-final", item, 'Replace "var" with "final"');
-
-			proceed(token);
-			if (checkRedundantOptParam)
-				for (item in (try StyleIdiomsLint.findRedundantOptionalParam(code, source) catch (_:haxe.Exception) []))
-					pushStyleFinding(result, file, "redundant-optional-param", item,
-						"Remove redundant optionality marker");
-
-			proceed(token);
-			if (checkSamePkgImport)
-				for (item in (try StyleIdiomsLint.findRedundantSamePackageImports(code, source, path)
-					catch (_:haxe.Exception) [])) {
-					var recorder = new RecordingEdits(file);
-					for (edit in item.edits)
-						try
-							recorder.removeStatement(edit.start, edit.end)
-						catch (_:haxe.Exception) {}
-					result.push({
-						rule: "redundant-same-package-import",
-						start: item.start,
-						end: item.edits.length > 0 ? item.edits[0].end : clampEnd(file, item.start + 6),
-						severity: 4,
-						unnecessary: true,
-						message: item.message,
-						fixTitle: recorder.recorded.length > 0 ? "Remove redundant same-package import" : null,
-						edits: recorder.recorded
-					});
-				}
-
-			proceed(token);
-			if (checkQualifiedName)
-				for (item in (try StyleIdiomsLint.findRedundantQualifiedNames(code,
-					source) catch (_:haxe.Exception) []))
-					pushStyleFinding(result, file, "redundant-qualified-name", item, "Use imported short name");
-
-			proceed(token);
-			if (checkRedundantElse)
-				for (item in (try StyleIdiomsLint.findRedundantElseAfterJump(code, source) catch (_:haxe.Exception) []))
-					pushStyleFinding(result, file, "redundant-else-after-jump", item, 'Remove redundant "else"');
-
-			proceed(token);
-			if (checkControlBraces)
-				for (item in (try BugPreventionLint.findConsistentControlBraces(code, source)
-					catch (_:haxe.Exception) []))
-					result.push({
-						rule: "consistent-control-braces",
-						start: item.start,
-						end: item.edits.length > 0 ? item.edits[item.edits.length - 1].end
-							: clampEnd(file, item.start + 2),
-						severity: 2,
-						unnecessary: false,
-						message: item.message,
-						fixTitle: item.edits.length > 0 ? 'Wrap body in "{ ... }"' : null,
-						edits: [for (e in item.edits) {start: e.start, end: e.end, newText: e.text}]
-					});
-
-			proceed(token);
-			if (checkNoPrivateAccess)
-				for (item in (try PolicyAndMaintainabilityLint.findNoPrivateAccess(code) catch (_:haxe.Exception) []))
-					pushDiagnosticOnly(result, file, "no-private-access", item.start, item.message);
-
-			proceed(token);
-			if (checkNoAccessEscape)
-				for (item in (try PolicyAndMaintainabilityLint.findNoAccessEscape(code) catch (_:haxe.Exception) []))
-					pushDiagnosticOnly(result, file, "no-access-escape", item.start, item.message);
-
-			proceed(token);
-			if (checkNoAllowEscape)
-				for (item in (try PolicyAndMaintainabilityLint.findNoAllowEscape(code) catch (_:haxe.Exception) []))
-					pushDiagnosticOnly(result, file, "no-allow-escape", item.start, item.message);
-
-			proceed(token);
-			if (checkNoWildcardImport)
-				for (item in (try PolicyAndMaintainabilityLint.findNoWildcardImport(code) catch (_:haxe.Exception) []))
-					pushDiagnosticOnly(result, file, "no-wildcard-import", item.start, item.message);
-		}
-
-		proceed(token);
-		if (checkOrphanedDoc)
-			for (item in (try BugPreventionLint.findOrphanedDocComments(path, source) catch (_:haxe.Exception) []))
-				pushDiagnosticOnly(result, file, "orphaned-doc-comment", item.start, item.message);
-
-		var needsAst = checkNanComparison || checkDuplicateBranch || checkNullCoalesce || checkSafeNav
-			|| checkStdlibMethods || checkArrayPredicates || checkStdComparison || checkMapKvIter
-			|| checkMapDoubleLookup || checkMathSqrt || checkInlineArrayContains || checkUnusedParam
-			|| checkMutateIter || checkIdentityTernary || checkMixedLogical || checkNoUnwrap
-			|| checkNoCheckedCast || checkNoNestedTernary || checkNoChainedAssign || checkMaxParams
-			|| checkSentinelExtrema;
-		proceed(token);
-		var astProgram = needsAst ? UnwrapInTryLint.parseProgram(file) : null;
-		if (astProgram != null) {
-			proceed(token);
-			if (checkNanComparison)
-				for (item in (try NanComparisonLint.findInProgram(astProgram) catch (_:haxe.Exception) []))
-					pushDiagnosticOnly(result, file, "nan-comparison", item.start, NanComparisonLint.message(item));
-
-			proceed(token);
-			if (checkDuplicateBranch)
-				for (item in (try DuplicateBranchLint.findInProgram(astProgram) catch (_:haxe.Exception) []))
-					pushDiagnosticOnly(result, file, "duplicate-branch", item.start, item.message);
-
-			proceed(token);
-			if (checkNullCoalesce || checkSafeNav) {
-				var nullIdioms = try NullIdiomsLint.findInProgram(file, astProgram, checkNullCoalesce, checkSafeNav)
-					catch (_:haxe.Exception) {coalesce: [], safeNav: []};
-				for (item in nullIdioms.coalesce)
-					result.push({
-						rule: "prefer-null-coalesce",
-						start: item.replaceStart,
-						end: item.replaceEnd,
-						severity: 2,
-						unnecessary: false,
-						message: item.message,
-						fixTitle: 'Replace with "${item.replacement}"',
-						edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
-					});
-				for (item in nullIdioms.safeNav)
-					result.push({
-						rule: "prefer-safe-navigation",
-						start: item.replaceStart,
-						end: item.replaceEnd,
-						severity: 2,
-						unnecessary: false,
-						message: item.message,
-						fixTitle: 'Replace with "${item.replacement}"',
-						edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
-					});
-			}
-
-			proceed(token);
-			if (checkStdlibMethods || checkArrayPredicates || checkStdComparison || checkMapKvIter
-				|| checkMapDoubleLookup || checkMathSqrt || checkInlineArrayContains) {
-				var stdlibWalk:Null<StdlibIdiomsLint> = try StdlibIdiomsLint.findInProgram(file, astProgram,
-					checkStdlibMethods, checkArrayPredicates, checkStdComparison, checkMapKvIter, checkMathSqrt,
-					checkInlineArrayContains, checkMapDoubleLookup) catch (_:haxe.Exception) null;
-				if (stdlibWalk != null) {
-					for (item in stdlibWalk.stdlibFindings)
-						pushStdlibFinding(result, file, "prefer-stdlib-methods", item);
-					for (item in stdlibWalk.predicateFindings)
-						pushStdlibFinding(result, file, "prefer-array-predicate-helpers", item);
-					for (item in stdlibWalk.comparisonFindings)
-						pushStdlibFinding(result, file, "prefer-std-comparison", item);
-					for (item in stdlibWalk.mapKvFindings)
-						pushStdlibFinding(result, file, "prefer-map-key-value-iter", item);
-					for (item in stdlibWalk.mapDoubleLookupFindings)
-						pushDiagnosticOnly(result, file, "map-double-lookup", item.start, item.message);
-					for (item in stdlibWalk.sqrtFindings)
-						pushStdlibFinding(result, file, "prefer-math-sqrt", item);
-					for (item in stdlibWalk.inlineContainsFindings)
-						pushStdlibFinding(result, file, "inline-array-contains", item);
-				}
-			}
-
-			proceed(token);
-			if (checkUnusedParam)
-				for (item in (try BugPreventionLint.findUnusedParameters(astProgram, file) catch (_:haxe.Exception) []))
-					pushDiagnosticOnly(result, file, "unused-parameter", item.start, item.message);
-
-			proceed(token);
-			if (checkMutateIter || checkIdentityTernary || checkMixedLogical) {
-				var bugWalk = try BugPreventionLint.findInProgram(file, astProgram, checkMutateIter,
-					checkIdentityTernary, checkMixedLogical)
-					catch (_:haxe.Exception) {mutateIter: [], identityTernary: [], mixedLogical: []};
-				for (item in bugWalk.mutateIter)
-					pushDiagnosticOnly(result, file, "mutate-collection-during-iteration", item.start, item.message);
-				for (item in bugWalk.identityTernary)
-					pushDiagnosticOnly(result, file, "identity-ternary", item.start, item.message);
-				for (item in bugWalk.mixedLogical)
-					if (item.replaceStart != null && item.replaceEnd != null && item.replacement != null)
-						result.push({
-							rule: "mixed-logical-operators",
-							start: item.replaceStart,
-							end: item.replaceEnd,
-							severity: 2,
-							unnecessary: false,
-							message: item.message,
-							fixTitle: "Add clarifying parentheses",
-							edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
-						});
-					else
-						pushDiagnosticOnly(result, file, "mixed-logical-operators", item.start, item.message);
-			}
-
-			proceed(token);
-			if (checkNoUnwrap || checkNoCheckedCast || checkNoNestedTernary || checkNoChainedAssign || checkMaxParams
-				|| checkMaxFnLines || checkMaxNesting || checkSentinelExtrema) {
-				var policyWalk:Null<PolicyAstWalker> = try
-					PolicyAndMaintainabilityLint.findInProgram(file,
-					astProgram, checkNoUnwrap, checkNoCheckedCast, checkNoNestedTernary, checkNoChainedAssign,
-					checkMaxParams, checkSentinelExtrema, checkMaxFnLines,
-					checkMaxNesting) catch (_:haxe.Exception) null;
-				if (policyWalk != null) {
-					for (item in policyWalk.unwraps)
-						pushDiagnosticOnly(result, file, "no-unwrap", item.start, item.message);
-					for (item in policyWalk.checkedCasts)
-						pushDiagnosticOnly(result, file, "no-checked-cast", item.start, item.message);
-					for (item in policyWalk.nestedTernaries)
-						pushDiagnosticOnly(result, file, "no-nested-ternary", item.start, item.message);
-					for (item in policyWalk.chainedAssigns)
-						if (item.replaceStart != null && item.replaceEnd != null && item.replacement != null)
-							result.push({
-								rule: "no-chained-assignment",
-								start: item.replaceStart,
-								end: item.replaceEnd,
-								severity: 2,
-								unnecessary: false,
-								message: item.message,
-								fixTitle: "Split into separate assignment statements",
-								edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
-							});
-						else
-							pushDiagnosticOnly(result, file, "no-chained-assignment", item.start, item.message);
-					for (item in policyWalk.maxParams)
-						pushDiagnosticOnly(result, file, "max-parameters", item.start, item.message);
-					for (item in policyWalk.maxFunctionLines)
-						pushDiagnosticOnly(result, file, "max-function-lines", item.start, item.message);
-					for (item in policyWalk.maxNestingDepth)
-						pushDiagnosticOnly(result, file, "max-nesting-depth", item.start, item.message);
-					for (item in policyWalk.sentinelExtremas)
-						pushDiagnosticOnly(result, file, "sentinel-extrema-literal", item.start, item.message);
-				}
-			}
-		}
-
-		proceed(token);
-		if (checkLambdas)
-			for (lambda in (try FunctionLambdas.find(path, source) catch (_:haxe.Exception) []))
-				result.push({
-					rule: "function-lambda",
-					start: lambda.start,
-					end: lambda.bodyStart,
-					severity: 2,
-					unnecessary: false,
-					message: FunctionLambdas.message(lambda),
-					fixTitle: lambda.proven ? 'Convert to arrow lambda' : null,
-					edits: lambda.proven
-						? [{start: lambda.start, end: lambda.bodyStart, newText: lambda.arrowHead}] : []
-				});
-
-		proceed(token);
-		if (checkFinals || checkShadows) {
-			var bindings = try LocalBindingLint.find(path, source, checkShadows) catch (_:haxe.Exception) null;
-			if (bindings != null) {
-				if (checkFinals)
-					for (candidate in bindings.finals)
-						result.push({
-							rule: "prefer-final",
-							start: candidate.start,
-							end: clampEnd(file, candidate.start + "var".length),
-							severity: 2,
-							unnecessary: false,
-							message: LocalBindingLint.finalMessage(candidate),
-							fixTitle: 'Declare as "final"',
-							edits: [{
-								start: candidate.start,
-								end: clampEnd(file, candidate.start + "var".length),
-								newText: "final"
-							}]
-						});
-				if (checkShadows)
-					for (index in 0...bindings.shadows.length) {
-						var shadow = bindings.shadows[index], rename = bindings.renames[index];
-						result.push({
-							rule: "shadowed-local",
-							start: shadow.start,
-							end: clampEnd(file, shadow.start + shadow.name.length),
-							severity: 2,
-							unnecessary: false,
-							message: '${shadow.what} "${shadow.name}" shadows the ${shadow.outerWhat} '
-								+ 'declared on line ${file.lineAt(shadow.outerStart)}',
-							fixTitle: rename.replacement == null ? null : 'Rename to "${rename.replacement}"',
-							edits: [
-								for (edit in rename.edits)
-									{start: edit.start, end: edit.end, newText: edit.text}
-							]
-						});
-					}
-			}
-		}
-
 		// A rule cancelled while it read an import found nothing there: what is returned was found to the end.
 		proceed(token);
-		result.sort((left, right) -> left.start != right.start ? left.start - right.start : Reflect.compare(left.rule,
-			right.rule));
+		result.sort(inSourceOrder);
 		return result;
 	}
 
-	/** Gives up the pass (`CancellationError`) once `token` is cancelled: called before each rule, and before a text is parsed. */
-	static inline function proceed(token:Null<CancellationToken>):Void
-		if (token != null)
-			token.check();
+	static function inSourceOrder(left:LintFinding, right:LintFinding):Int
+		return left.start != right.start ? left.start - right.start : Reflect.compare(left.rule, right.rule);
 
-	/** Adds the unsafe casts of `source`, each with a safe cast as its fix where `NoUnsafeCastLint.fix` gives one. */
-	static function unsafeCasts(result:Array<LintFinding>, code:Array<FormatToken>, source:String, file:SourceFile,
-			resolve:(String) -> Null<ImportTarget>):Void {
-		var program = UnwrapInTryLint.parseProgram(file);
-		if (program == null)
-			return;
-		var imports = program.imports;
-		for (item in (try NoUnsafeCastLint.findInProgram(program) catch (_:haxe.Exception) [])) {
-			var fix = try NoUnsafeCastLint.fix(item, program, code, source,
-				name -> !importsErasedType(imports, name, resolve)) catch (_:haxe.Exception) null;
-			result.push({
-				rule: "no-unsafe-cast",
-				start: fix == null ? item.start : fix.start,
-				end: fix == null ? item.end : fix.end,
-				severity: 2,
-				unnecessary: false,
-				message: "Unchecked untyped cast; use the checked cast(expr, Type), expr as? Type or explicit typing instead",
-				fixTitle: fix == null ? null : 'Replace with safe cast "as? ${fix.type}"'
-					+ (fix.wasNullable ? "" : ' (Null<${fix.type}>: null for another type)'),
-				edits: fix == null ? [] : [{start: fix.start, end: fix.end, newText: fix.replacement}],
-				preferred: false
-			});
-		}
+	/** `finding` of `rule` as an editor shows it: over the text it is about, with its fix when that has `edits`. */
+	static function shown(rule:String, finding:RuleFinding, edits:Array<LintEdit>, file:SourceFile):LintFinding {
+		var start = finding.from ?? finding.start,
+			last = finding.edits.length > 0 ? finding.edits[finding.edits.length - 1].end : start + 1,
+			end = finding.end ?? last,
+			unnecessary = UNNECESSARY_RULES.contains(rule);
+		return {
+			rule: rule,
+			start: start,
+			end: clampEnd(file, end > start ? end : start + 1),
+			severity: unnecessary ? 4 : 2,
+			unnecessary: unnecessary,
+			message: finding.message,
+			fixTitle: edits.length > 0 ? finding.title : null,
+			edits: edits,
+			preferred: finding.preferred,
+			reported: finding.reported
+		};
 	}
 
-	/** Whether an import brings in `name` as an abstract or typedef, which a value cannot be tested against at run time. */
-	static function importsErasedType(imports:Array<AstImport>, name:String,
-			resolve:(String) -> Null<ImportTarget>):Bool {
-		for (item in imports) {
-			var last = item.path.substr(item.path.lastIndexOf(".") + 1);
-			if ((item.alias ?? last) != name)
-				continue;
-			var target = resolve(item.path);
-			if (target != null)
-				for (declarations in [
-					[for (alias in target.program.aliases) alias.name],
-					[for (declaration in target.program.abstracts) declaration.name]
-				])
-					if (declarations.contains(last))
-						return true;
-		}
-		return false;
+	/** The edits of a rule that fixes a file at once (`LintFix.write`), which each of its findings offers; null for another. */
+	static function wholeFileEdits(rule:LintRule, context:LintContext, file:SourceFile):Null<Array<LintEdit>> {
+		var fix = rule.fix, write = fix == null ? null : fix.write;
+		if (write == null)
+			return null;
+		var recorder = new RecordingEdits(file);
+		try
+			write(context, recorder)
+		catch (_:haxe.Exception) {}
+		return recorder.recorded;
+	}
+
+	static function editsOf(finding:RuleFinding, file:SourceFile):Array<LintEdit> {
+		var recorder = new RecordingEdits(file);
+		try
+			for (edit in finding.edits)
+				if (edit.statement == true)
+				recorder.removeStatement(edit.start, edit.end);
+		else
+			recorder.replace(edit.start, edit.end, edit.text)
+				catch (_:haxe.Exception) {}
+		return recorder.recorded;
 	}
 
 	static function clampEnd(file:SourceFile, offset:Int):Int
 		return offset > file.bytes.length ? file.bytes.length : offset;
 
-	static function pushDiagnosticOnly(result:Array<LintFinding>, file:SourceFile, rule:String, start:Int,
-			message:String):Void {
-		result.push({
-			rule: rule,
-			start: start,
-			end: clampEnd(file, start + 1),
-			severity: 2,
-			unnecessary: false,
-			message: message,
-			fixTitle: null,
-			edits: []
-		});
-	}
-
-	static function pushStyleFinding(result:Array<LintFinding>, file:SourceFile, rule:String,
-			item:StyleFinding, fixTitle:String):Void {
-		var end = item.edits.length > 0 ? item.edits[item.edits.length - 1].end : clampEnd(file, item.start + 1);
-		result.push({
-			rule: rule,
-			start: item.start,
-			end: end > item.start ? end : clampEnd(file, item.start + 1),
-			severity: 2,
-			unnecessary: false,
-			message: item.message,
-			fixTitle: item.edits.length > 0 ? fixTitle : null,
-			edits: [for (e in item.edits) {start: e.start, end: e.end, newText: e.text}]
-		});
-	}
-
-	static function pushStdlibFinding(result:Array<LintFinding>, file:SourceFile, rule:String,
-			item:StdlibFinding):Void {
-		var rep = item.replacement;
-		result.push({
-			rule: rule,
-			start: item.replaceStart >= 0 ? item.replaceStart : item.start,
-			end: item.replaceEnd > item.start ? item.replaceEnd : clampEnd(file, item.start + 1),
-			severity: 2,
-			unnecessary: false,
-			message: item.message,
-			fixTitle: rep != null ? 'Replace with "$rep"' : null,
-			edits: rep != null ? [{start: item.replaceStart, end: item.replaceEnd, newText: rep}] : []
-		});
-	}
-
-	static function legacyPropertyEnd(code:Array<FormatToken>, start:Int, file:SourceFile):Int {
-		for (index in 0...code.length)
-			if (code[index].start == start && index + 6 < code.length)
-				return code[index + 6].end;
-		return clampEnd(file, start + "var".length);
-	}
+	/** Gives up the pass (`CancellationError`) once `token` is cancelled: called before each rule, and before a text is parsed. */
+	static inline function proceed(token:Null<CancellationToken>):Void
+		if (token != null)
+			token.check();
 
 	/** Resolves active lint rules from the nearest `haxeon.toml`, falling back to `LintManifest.DEFAULT_RULES`. */
 	static function activeRulesFor(path:String):Map<String, Bool> {

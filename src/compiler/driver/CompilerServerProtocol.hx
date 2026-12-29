@@ -82,11 +82,21 @@ typedef SourceOverlay = {
 typedef EditorAnalysis = {
 	final files:Array<String>;
 	final overlays:Array<SourceOverlay>;
+
+	/** The typed lint rules to read of what the analysis typed, by file (`lint.ModuleLint`); a file left out is not linted. */
+	final ?lint:Array<FileLint>;
+}
+
+/** The rules `EditorAnalysis.lint` asks for in `file`, one of its files. */
+typedef FileLint = {
+	final file:String;
+	final rules:Array<String>;
 }
 
 /**
  * A diagnostic of an analysed file, as an editor shows it: its span as offsets into the text the analysis read (the overlay's,
- * else the file's), its severity (`Error` or `Warning`), its code and its message.
+ * else the file's), its severity (`Error` or `Warning`), its code and its message. A finding of a lint rule asked for
+ * (`EditorAnalysis.lint`) has severity `CompilerServerProtocol.LINT_SEVERITY`, and the rule as its code.
  */
 typedef ServedDiagnostic = {
 	final start:Int;
@@ -453,6 +463,9 @@ class CompilerServerProtocol {
 	/** The largest request a server reads. */
 	public static inline final MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 
+	/** The severity of a `ServedDiagnostic` that is a finding of a typed lint rule. */
+	public static inline final LINT_SEVERITY = "Lint";
+
 	/**
 	 * The typed lint rules a server lints (`Lint`): those that only read a typed program. `unreachable` compiles each of a
 	 * file's projects whole, without inlining, and the fixes write files and type them again, so those run in a lint process
@@ -614,7 +627,15 @@ class CompilerServerProtocol {
 				throw new InternalError("Invalid analysis request: a file is not a path");
 			files.push(path);
 		}
-		return {files: files, overlays: readOverlays(value.overlays)};
+		var lint:Null<Array<Dynamic>> = (value.lint is Array) ? cast value.lint : null;
+		return {
+			files: files,
+			overlays: readOverlays(value.overlays),
+			lint: lint == null ? null : [for (entry in lint) {
+				file: requiredString(entry.file),
+				rules: [for (rule in readList(entry.rules)) requiredString(rule)]
+			}]
+		};
 	}
 
 	static function readOverlays(value:Dynamic):Array<SourceOverlay> {

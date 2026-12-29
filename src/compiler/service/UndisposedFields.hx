@@ -4,6 +4,8 @@ import compiler.Compiler;
 import compiler.Compiler.AnalysisResult;
 import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
+import compiler.modules.ModuleState;
+import compiler.semantic.ModuleCanonicalizer;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstField;
 import compiler.syntax.Ast.AstFunction;
@@ -51,11 +53,17 @@ class UndisposedFields {
 	final relations:TypeRelations;
 	final classes:Map<String, AstClass>;
 	final typedClasses:Map<String, TypedClass>;
+
+	/** The classes of the module looked into, as its current text has them, for `inModule`; empty for `find`. */
+	final current:Map<String, AstClass>;
+
 	final disposable = CompilerTypes.bareInstance(NominalKind.Interface, DeclarationId.of(StdlibNames.DISPOSABLE));
 
-	function new(declarations:DeclarationIndex, relations:TypeRelations, typed:Array<TypedClass>) {
+	function new(declarations:DeclarationIndex, relations:TypeRelations, typed:Array<TypedClass>,
+			?current:Map<String, AstClass>) {
 		this.declarations = declarations;
 		this.relations = relations;
+		this.current = current ?? [];
 		classes = declarations.classes.withoutReads();
 		typedClasses = [for (typedClass in typed) typedClass.name => typedClass];
 	}
@@ -77,6 +85,31 @@ class UndisposedFields {
 				for (declaration in canonical.classes)
 					finder.inClass(declaration, found);
 		}
+		return found;
+	}
+
+	/**
+	 * `find` in one module, whose own methods are read from its current text: an analysis that typed changed bodies alone
+	 * (`AnalysisTransaction`) leaves the canonical form, and the positions in it, as they were before the edit.
+	 */
+	public static function inModule(compiler:Compiler, module:ModuleState):Array<UndisposedField> {
+		var semantic = compiler.state.semanticProgram,
+			typed = compiler.state.typedDeclarations,
+			canonical = compiler.state.canonicalOf(module.name);
+		if (semantic == null || typed == null || canonical == null || canonical.classes.length == 0
+			|| !semantic.declarations.interfaces.withoutReads().exists(StdlibNames.DISPOSABLE))
+			return [];
+		var current:Map<String, AstClass> = [], program = module.ast ?? module.recoveredAst;
+		if (program != null)
+			for (declaration in program.classes)
+				current.set(ModuleCanonicalizer.typePath(module.name, program.packageName, declaration.name,
+					declaration.visibility), declaration);
+		var own = [for (declaration in canonical.classes) declaration.name => true],
+			finder = new UndisposedFields(semantic.declarations, semantic.relations,
+				typed.classes.filter(declaration -> own.exists(declaration.name)), current),
+			found:Array<UndisposedField> = [];
+		for (declaration in canonical.classes)
+			finder.inClass(declaration, found);
 		return found;
 	}
 
@@ -137,8 +170,8 @@ class UndisposedFields {
 	static function isUnowned(metadata:Array<AstMetadata>):Bool
 		return Lambda.exists(metadata, entry -> UNOWNED_METADATA.indexOf(entry.name) >= 0);
 
-	static function methodOf(declaration:AstClass, name:String):Null<AstFunction>
-		return Lambda.find(declaration.methods, method -> method.name == name);
+	function methodOf(declaration:AstClass, name:String):Null<AstFunction>
+		return Lambda.find((current.get(declaration.name) ?? declaration).methods, method -> method.name == name);
 
 	/**
 	 * The names `declaration`'s `dispose()` uses bare or on `this`, with those of the methods and accessors they name, as an

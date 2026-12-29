@@ -1,5 +1,6 @@
 package lint;
 
+import compiler.formatter.FormatToken;
 import compiler.service.FunctionLambdas;
 import compiler.service.ImportOrder;
 import compiler.service.ObjectInitializers;
@@ -8,10 +9,14 @@ import compiler.service.RedundantBooleans;
 import compiler.service.ResizeToEmpty;
 import compiler.service.SharedMutableStatics;
 import compiler.service.UnusedImports;
+import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.TokenTable;
 import lint.BugPreventionLint.BugFinding;
+import lint.LintRule.LintContext;
 import lint.LintRule.LintEdit;
 import lint.LintRule.LintFinding;
+import lint.NoUnsafeCastLint.NoUnsafeCast;
+import lint.NoUnsafeCastLint.SafeCastFix;
 import lint.PolicyAndMaintainabilityLint.PolicyFinding;
 import lint.StdlibIdiomsLint.StdlibFinding;
 import lint.StyleIdiomsLint.StyleFinding;
@@ -34,99 +39,120 @@ class LintRegistry {
 	public static final RULES:Array<LintRule> = [new LintRule("unused-imports",
 		RawTokens((context, tokens) -> [
 			for (item in UnusedImports.find(TokenTable.ofTokens(tokens), context.resolve))
-				fixable(item.start, 'unused import ${item.path}', [removal(item.start, item.end)])
+				fixable(item.start, 'unused import ${item.path}', [removal(item.start, item.end)],
+				'Remove unused import ${item.path}')
 		]), {step: 350}),
 		// Sorted after every other fix: a removal can join two runs of imports or empty one.
 		new LintRule("import-order",
-		OrderTokens((context, tokens) -> [
-			for (block in ImportOrder.find(context.source, tokens, context.resolve))
-				if (block.sorted != null) fixable(block.start, "imports not in order", [])
-		])),
-		new LintRule("redundant-argument-name",
-		FormatTokens((_, code) -> [
-			for (item in RedundantArgumentNames.find(code))
-				fixable(item.start, 'argument "${item.name}: ${item.name}" is "${item.name}:"',
-				[replacement(item.removeStart, item.removeEnd, "")])
-		]), {step: 130}),
-		new LintRule("resize-to-empty",
-		FormatTokens((_, code) -> [
-			for (call in ResizeToEmpty.find(code))
-				fixable(call.start, '"resize(0)" empties the array; it is written "truncate(0)"',
-				[replacement(call.start, call.end, "truncate")])
-		]), {step: 140}),
-		new LintRule("redundant-boolean",
-		FormatTokens((context, code) -> [
-			for (item in RedundantBooleans.find(code, context.source))
-				fixable(item.start, item.message,
-				[replacement(item.replaceStart, item.replaceEnd, item.replacement)])
-		]), {step: 70}),
-		new LintRule("object-initializer",
-		FormatTokens((context, code) -> [
-			for (item in ObjectInitializers.find(code, context.source))
-				fixable(item.start,
-				'"${item.name}" has ${item.count} field assignments after new; write an object initializer',
-				[replacement(item.replaceStart, item.replaceEnd, item.replacement)])
-		]), {step: 10}),
-		new LintRule("shared-mutable-static",
-		FormatTokens((_, code) -> [
-			for (shared in SharedMutableStatics.find(code))
-				unfixable(shared.start, SharedMutableStatics.message(shared))
-		]), null, 'move each static it names into an object '
-		+ 'the job owns, or say why it may be shared with @:processWide("reason") or @:threadScoped("reason")',
-		false, true),
-		new LintRule("class-view",
-		FormatTokens((_, code) -> [
-			for (item in ClassViewLint.find(code)) unfixable(item.start, ClassViewLint.message(item))
-		]), null, 'make each class it names a struct, its fields typed '
-		+ 'by how they compare (Child, Shared, Handler, Builder)'),
-		new LintRule("legacy-property",
-		FormatTokens((_, code) -> [
-			for (prop in LegacyPropertyLint.find(code))
-				fixable(prop.start,
-				'legacy property "${prop.name}(${prop.read}, ${prop.write})"; ${prop.suggestion}', [])
-		]), {step: 50,
+		OrderTokens((context, tokens) -> [for (block in ImportOrder.find(context.source, tokens, context.resolve)) {
+			var sorted = block.sorted;
+			// `--fix` sorts the text every other fix left, not this one.
+			if (sorted != null) marked(block.start, block.end, "imports not in order",
+				context.editor ? [replacement(block.start, block.end, sorted)] : [], "Sort imports");
+		}])),
+			new LintRule("redundant-argument-name",
+			FormatTokens((_, code) -> [
+				for (item in RedundantArgumentNames.find(code))
+					fixable(item.start, 'argument "${item.name}: ${item.name}" is "${item.name}:"',
+					[replacement(item.removeStart, item.removeEnd, "")], 'Use shorthand "${item.name}:"')
+			]), {step: 130}),
+			new LintRule("resize-to-empty",
+			FormatTokens((_, code) -> [
+				for (call in ResizeToEmpty.find(code))
+					fixable(call.start, '"resize(0)" empties the array; it is written "truncate(0)"',
+					[replacement(call.start, call.end, "truncate")], 'Replace "resize(0)" with "truncate(0)"')
+			]), {step: 140}),
+			new LintRule("redundant-boolean",
+			FormatTokens((context, code) -> [
+				for (item in RedundantBooleans.find(code, context.source))
+					replacing(item.start, item.message, item.replaceStart, item.replaceEnd, item.replacement,
+					'Replace with "${item.replacement}"')
+			]), {step: 70}),
+			new LintRule("object-initializer",
+			FormatTokens((context, code) -> [
+				for (item in ObjectInitializers.find(code, context.source))
+					fixable(item.start,
+					'"${item.name}" has ${item.count} field assignments after new; write an object initializer',
+					[replacement(item.replaceStart, item.replaceEnd, item.replacement)],
+					'Convert "${item.name}" to object initializer')
+			]), {step: 10}),
+			new LintRule("shared-mutable-static",
+			FormatTokens((_, code) -> [
+				for (shared in SharedMutableStatics.find(code))
+					unfixable(shared.start, SharedMutableStatics.message(shared), shared.start + shared.name.length)
+			]), null, 'move each static it names into an object '
+			+ 'the job owns, or say why it may be shared with @:processWide("reason") or @:threadScoped("reason")',
+			false, true),
+			new LintRule("class-view",
+			FormatTokens((_, code) -> [
+				for (item in ClassViewLint.find(code))
+					unfixable(item.start, ClassViewLint.message(item), item.start + item.name.length)
+			]), null, 'make each class it names a struct, its fields typed '
+			+ 'by how they compare (Child, Shared, Handler, Builder)'),
+			new LintRule("legacy-property",
+			FormatTokens((_, code) -> {
+		var found = LegacyPropertyLint.find(code),
+			title = found.length == 1 ? 'Convert legacy property "${found[0].name}"' : "Convert legacy properties";
+		[for (prop in found)
+			marked(prop.start, legacyPropertyEnd(code, prop.start),
+			'legacy property "${prop.name}(${prop.read}, ${prop.write})"; ${prop.suggestion}', [], title)];
+	}), {step: 50,
 		write: (context, edits) -> {
-			var code = context.code();
-			if (code != null)
-				LegacyPropertyLint.applyFixes(edits, code, context.source);
-		}
+		var code = context.code();
+		if (code != null)
+			LegacyPropertyLint.applyFixes(edits, code, context.source);
+	}
 	}),
 		new LintRule("redundant-new",
 		FormatTokens((context, code) -> [
 			for (item in RedundantNewLint.find(code, context.source))
-				fixable(item.start, 'redundant "new" before "${item.typeName}"; omit "new"',
-				[replacement(item.removeStart, item.removeEnd, "")])
+				marked(item.start, item.start + "new".length,
+				'redundant "new" before "${item.typeName}"; omit "new"',
+				[replacement(item.removeStart, item.removeEnd, "")], 'Remove redundant "new"')
 		]), {step: 80}),
 		new LintRule("escaping-metadata",
 		FormatTokens((_, code) -> [
 			for (item in EscapingMetadataLint.find(code))
-				fixable(item.start, '"@:escaping" on parameter "${item.paramName}" is written "escaping"',
-				[replacement(item.replaceStart, item.replaceEnd, item.replacement)])
+				replacing(item.start, '"@:escaping" on parameter "${item.paramName}" is written "escaping"',
+				item.replaceStart, item.replaceEnd, item.replacement, 'Replace "@:escaping" with "escaping"')
 		]), {step: 100}),
 		new LintRule("object-init-shorthand",
 		FormatTokens((context, code) -> [
 			for (item in ObjectInitShorthandLint.find(code, context.source))
 				fixable(item.start,
 				'object initializer field "${item.field} = ${item.field}" is written "${item.field}"',
-				[replacement(item.removeStart, item.removeEnd, "")])
+				[replacement(item.removeStart, item.removeEnd, "")], 'Use shorthand "${item.field}"')
 		]), {step: 90}),
 		new LintRule("constructor-params",
 		FormatTokens((context, code) -> [
 			for (item in ConstructorParamsLint.find(context.path, context.source, code))
-				fixable(item.start,
-				'field "${item.field}" assigned in constructor can be a constructor parameter "${item.suggestion}"',
-				[
-					removal(item.fieldStart, item.fieldEnd),
-					removal(item.assignStart, item.assignEnd),
-					replacement(item.paramInsertOffset, item.paramInsertOffset, item.modifiersPrefix + " ")
-				])
+				{
+					start: item.start,
+					from: item.fieldStart,
+					end: item.fieldEnd,
+					message: 'field "${item.field}" assigned in constructor can be a constructor parameter "${item.suggestion}"',
+					edits: [
+						removal(item.fieldStart, item.fieldEnd),
+						removal(item.assignStart, item.assignEnd),
+						replacement(item.paramInsertOffset, item.paramInsertOffset, item.modifiersPrefix + " ")
+					],
+					title: 'Promote "${item.field}" to constructor parameter'
+				}
 		]), {step: 40}),
 		new LintRule(
 			"single-arm-switch",
 			FormatTokens((context, code) -> [
-				for (item in SingleArmSwitchLint.find(context.path, context.source, code))
-					fixable(item.start, 'single-arm switch can be written "if (${item.condition})"',
-					[replacement(item.replaceStart, item.replaceEnd, item.replacement)])
+				// Of a switch with a second arm an editor offers the rewrite, which is no better: it is not reported.
+				for (item in SingleArmSwitchLint.find(context.path, context.source, code, context.editor))
+					{
+						start: item.start,
+						from: item.replaceStart,
+						message: 'single-arm switch can be written "if (${item.condition})"',
+						edits: [replacement(item.replaceStart, item.replaceEnd, item.replacement)],
+						title: 'Convert switch to "if (${item.condition})"${item.hasElse ? ' with an "else"' : ""}',
+						preferred: !item.hasElse,
+						reported: !item.hasElse
+					}
 			]),
 			// Each pass rewrites the outermost switches, so one nested in another is found by the next.
 			{step: 20, repeats: true, nests: true, pick: apart}
@@ -135,8 +161,8 @@ class LintRegistry {
 			"result-try",
 			FormatTokens((context, code) -> [
 				for (item in ResultTryLint.find(context.path, context.source, code))
-					fixable(item.start, 'Result propagation switch can be written "${item.replacement}"',
-					[replacement(item.replaceStart, item.replaceEnd, item.replacement)])
+					replacing(item.start, 'Result propagation switch can be written "${item.replacement}"',
+					item.replaceStart, item.replaceEnd, item.replacement, 'Replace switch with "${item.replacement}"')
 			]),
 			// Each pass rewrites the outermost switches, so one inside another's subject is found by the next.
 			{step: 30, repeats: true, nests: true}
@@ -180,237 +206,259 @@ class LintRegistry {
 					'Duplicate cleanup in try/catch-rethrow (${item.preview}) can be replaced with defer')
 			]), null, "replace the duplicated try/catch-rethrow cleanup with defer"),
 			new LintRule("no-unsafe-cast",
-			ErrorAst((_, program) -> [
-				for (item in NoUnsafeCastLint.findInProgram(program))
-					unfixable(item.start,
-					"Unchecked untyped cast; use the checked cast(expr, Type), expr as? Type or explicit typing instead")
-			]), null, "replace the untyped cast with cast(expr, Type), expr as? Type or proper typing"),
-			new LintRule("no-dynamic",
-			ErrorAst((_, program) -> [
-				for (item in NoDynamicLint.findInProgram(program))
-					unfixable(item.start,
-					"Avoid explicit Dynamic type annotation; use a concrete type, type parameter, or interface instead")
-			]), null, "replace explicit Dynamic annotations with concrete types, type parameters, or interfaces"),
-			// Reads the tree and the tokens, and either alone in a file the other cannot be had from.
-			new LintRule("no-untyped",
-			Text(context -> [
-				for (item in NoUntypedLint.find(context.path, context.source, context.program(), context.code()))
-					unfixable(item.start, item.message)
-			]), null, "replace untyped/Reflect usage with typed APIs or interfaces"),
-			new LintRule("no-null-safety-off",
-			ErrorAst((_, program) -> [
-				for (item in NoNullSafetyOffLint.findInProgram(program))
-					unfixable(item.start,
-					'Avoid ${item.form}; keep null safety enabled and handle nullable values explicitly')
-			]), null, "remove @:nullSafety(Off) and handle nullable values explicitly"),
-			new LintRule("disposable-interface",
-			ErrorAst((context, program) -> [
-				for (item in DisposableInterfaceLint.findInProgram(context.file, program))
-					{
-						start: item.start,
-						message: 'Class "${item.className}" declares public function dispose():Void without implementing std.Disposable',
-						edits: item.insertAt < 0 ? []
-							: [replacement(item.insertAt, item.insertAt, DisposableInterfaceLint.INSERTED)],
-						unfixable: item.insertAt < 0
-					}
-			]), {step: 330}),
-			new LintRule("nan-comparison",
-			ErrorAst((_, program) -> [
-				for (item in NanComparisonLint.findInProgram(program))
-					unfixable(item.start, NanComparisonLint.message(item))
-			]), null, "replace Math.NaN comparisons with Math.isNaN(x)"),
-			new LintRule("duplicate-branch",
-			ErrorAst((_, program) -> [
-				for (item in DuplicateBranchLint.findInProgram(program)) unfixable(item.start, item.message)
-			]), null, "remove or fix the duplicate condition, branch body, or self-assignment"),
-			new LintRule("math-round-overflow",
-			ErrorAst((_, program) -> [
-				for (item in MathRoundOverflowLint.findInProgram(program)) unfixable(item.start, item.message)
-			]), null, "use Float.roundTo(places), Math.fround(...), or x.round().toInt64()"),
-			new LintRule("prefer-null-coalesce",
-			ErrorAst((context, program) -> [
-				for (item in context.nullIdioms(program).coalesce)
-					fixable(item.start, item.message,
-					[replacement(item.replaceStart, item.replaceEnd, item.replacement)])
-			]), {
-				step: 180,
-				repeats: true,
-				nests: true,
-				pick: apartInOrder
-			}),
-			new LintRule("prefer-safe-navigation",
-			ErrorAst((context, program) -> [
-				for (item in context.nullIdioms(program).safeNav)
-					fixable(item.start, item.message,
-					[replacement(item.replaceStart, item.replaceEnd, item.replacement)])
-			]), {
-				step: 190,
-				repeats: true,
-				nests: true,
-				pick: apartInOrder
-			}),
-			new LintRule("single-declarator-per-var",
-			FormatTokens((context, code) -> styled(StyleIdiomsLint.findSingleDeclaratorPerVar(code, context.source))),
-			{
-				step: 150,
-				nestsWith: "prefer-final"
-			}),
-			new LintRule("modern-function-type",
-			FormatTokens((context, code) -> styled(StyleIdiomsLint.findModernFunctionType(code, context.source))),
-			{step: 200}),
-			new LintRule("prefer-inline-final",
-			FormatTokens((_, code) -> styled(StyleIdiomsLint.findPreferInlineFinal(code))), {step: 210}),
-			new LintRule("redundant-optional-param",
-			FormatTokens((context, code) -> styled(StyleIdiomsLint.findRedundantOptionalParam(code, context.source))),
-			{step: 220}),
-			new LintRule("redundant-same-package-import",
-			FormatTokens((context, code) -> [
-				for (item in StyleIdiomsLint.findRedundantSamePackageImports(code, context.source, context.path))
-					fixable(item.start, item.message, [for (edit in item.edits) removal(edit.start, edit.end)])
-			]), {step: 310}),
-			new LintRule("redundant-qualified-name",
-			FormatTokens((context, code) -> styled(StyleIdiomsLint.findRedundantQualifiedNames(code, context.source))),
-			{step: 315}),
-			new LintRule("redundant-else-after-jump",
-			FormatTokens((context, code) -> styled(StyleIdiomsLint.findRedundantElseAfterJump(code, context.source))),
-			{
-				step: 170,
-				repeats: true,
-				nests: true,
-				pick: findings -> findings.slice(0, 1)
-			}),
-			new LintRule("prefer-stdlib-methods",
-			ErrorAst((context, program) -> replaced(context.stdlibIdioms(program).stdlibFindings)),
-			{
-				step: 230,
-				repeats: true,
-				nests: true,
-				pick: apartInOrder
-			}, null, true),
-			new LintRule("prefer-array-predicate-helpers",
-			ErrorAst((context, program) -> replaced(context.stdlibIdioms(program).predicateFindings)),
-			{
-				step: 240,
-				pick: apartInOrder
-			}),
-			new LintRule("prefer-std-comparison",
-			ErrorAst((context, program) -> replaced(context.stdlibIdioms(program).comparisonFindings)),
-			{
-				step: 250,
-				pick: apartInOrder
-			}),
-			new LintRule("prefer-map-key-value-iter",
-			ErrorAst((context, program) -> replacedOrLeft(context.stdlibIdioms(program).mapKvFindings)),
-			{
-				step: 260,
-				repeats: true,
-				nests: true,
-				pick: apartInOrder
-			}),
-			new LintRule("map-double-lookup",
-			ErrorAst((context, program) -> [
-				for (item in context.stdlibIdioms(program).mapDoubleLookupFindings) unfixable(item.start, item.message)
-			]), null, 'bind "final v = map.get(k);" and check null instead of exists + get'),
-			new LintRule("prefer-math-sqrt",
-			ErrorAst((context, program) -> replaced(context.stdlibIdioms(program).sqrtFindings)),
-			{
-				step: 270,
-				pick: apartInOrder
-			}),
-			new LintRule("inline-array-contains",
-			ErrorAst((context, program) -> replacedOrLeft(context.stdlibIdioms(program).inlineContainsFindings)),
-			{
-				step: 280,
-				repeats: true,
-				nests: true,
-				pick: apartInOrder
-			}),
-			new LintRule("orphaned-doc-comment",
-			Text(context -> reported(BugPreventionLint.findOrphanedDocComments(context.path, context.source))), null,
-			"move the orphaned doc comment to its declaration or remove it"),
-			new LintRule("unused-parameter",
-			ErrorAst((context, program) -> reported(BugPreventionLint.findUnusedParameters(program, context.file))),
-			null, 'remove each unused parameter or prefix its name with "_"'),
-			new LintRule("mutate-collection-during-iteration",
-			ErrorAst((context, program) -> reported(context.bugs(program).mutateIter)), null,
-			"snapshot keys or elements before mutating the collection"),
-			new LintRule("identity-ternary",
-			ErrorAst((context, program) -> reported(context.bugs(program).identityTernary)), null,
-			"remove the tautological ternary or fix its condition"),
-			new LintRule("mixed-logical-operators",
-			ErrorAst((context, program) -> [
-				for (item in context.bugs(program).mixedLogical)
-					rewritten(item.start, item.message, item.replaceStart, item.replaceEnd, item.replacement)
-			]), {
-				step: 290,
-				repeats: true,
-				nests: true,
-				pick: apartInOrder
-			}),
-			new LintRule("consistent-control-braces",
-			FormatTokens((context, code) -> [
-				for (item in BugPreventionLint.findConsistentControlBraces(code, context.source))
-					{
-						start: item.start,
-						message: item.message,
-						edits: [for (edit in item.edits) replacement(edit.start, edit.end, edit.text)],
-						unfixable: item.edits.length == 0
-					}
-			]), {
-				step: 160,
-				repeats: true,
-				nests: true,
-				pick: findings -> findings.filter(finding -> finding.edits.length > 0).slice(0, 1)
-			}),
-			new LintRule("no-private-access",
-			FormatTokens((_, code) -> policed(PolicyAndMaintainabilityLint.findNoPrivateAccess(code))), null,
-			"replace @:privateAccess with internal visibility or typed accessors"),
-			new LintRule("no-access-escape",
-			FormatTokens((_, code) -> policed(PolicyAndMaintainabilityLint.findNoAccessEscape(code))), null,
-			"replace @:access(...) with internal visibility or typed public APIs"),
-			new LintRule("no-allow-escape",
-			FormatTokens((_, code) -> policed(PolicyAndMaintainabilityLint.findNoAllowEscape(code))), null,
-			'replace @:allow(...) with "internal" and [package] friends or an explicit public/narrow interface'),
-			new LintRule("no-wildcard-import",
-			FormatTokens((context, code) -> [
-				// What the package holds is only read to write its imports out.
-				for (item in PolicyAndMaintainabilityLint.findNoWildcardImport(code,
-					context.fix ? context.source : null,
-					context.fix ? context.listSymbols : null))
-					rewritten(item.start, item.message, item.replaceStart, item.replaceEnd, item.replacement, true)
-			]), {step: 300}),
-			new LintRule("no-unwrap",
-			ErrorAst((context, program) -> policed(context.policies(program).unwraps)), null,
-			"handle or propagate the Result instead of calling .unwrap()"),
-			new LintRule("no-checked-cast",
-			ErrorAst((context, program) -> policed(context.policies(program).checkedCasts)), null,
-			'replace cast(expr, Type) with typed abstractions, "as?", or "is"'),
-			new LintRule("no-nested-ternary",
-			ErrorAst((context, program) -> policed(context.policies(program).nestedTernaries)), null,
-			"rewrite nested ternaries with if/else, switch, or ??"),
-			new LintRule("no-chained-assignment",
-			ErrorAst((context, program) -> [
-				for (item in context.policies(program).chainedAssigns)
-					rewritten(item.start, item.message, item.replaceStart, item.replaceEnd, item.replacement)
-			]), {step: 305}),
-			new LintRule("max-parameters",
-			ErrorAst((context, program) -> policed(context.policies(program).maxParams)), null,
-			"group related parameters into an options struct or typedef"),
-			new LintRule("max-function-lines",
-			ErrorAst((context, program) -> policed(context.policies(program).maxFunctionLines)), null,
-			"extract smaller helper functions"),
-			new LintRule("max-nesting-depth",
-			ErrorAst((context, program) -> policed(context.policies(program).maxNestingDepth)), null,
-			"flatten deeply nested control flow with early returns or helpers"),
-			new LintRule("sentinel-extrema-literal",
-			ErrorAst((context, program) -> policed(context.policies(program).sentinelExtremas)), null,
-			"replace magic extrema literals with Math.POSITIVE_INFINITY / Math.NEGATIVE_INFINITY"),
-			new LintRule("prefer-final", Text(context -> {
+			ErrorAst((context, program) -> [for (item in NoUnsafeCastLint.findInProgram(program)) {
+		// A safe cast is null where the unchecked one went on: an editor offers it, and `--fix` leaves it.
+		var fix = context.editor ? safeCast(context, program, item) : null;
+		{
+			start: item.start,
+			from: fix == null ? item.start : fix.start,
+			end: fix == null ? item.end : fix.end,
+			message: "Unchecked untyped cast; use the checked cast(expr, Type), expr as? Type or explicit typing instead",
+			edits: fix == null ? [] : [replacement(fix.start, fix.end, fix.replacement)],
+			unfixable: true,
+			title: fix == null ? null : 'Replace with safe cast "as? ${fix.type}"'
+				+ (fix.wasNullable ? "" : ' (Null<${fix.type}>: null for another type)'),
+			preferred: false
+		};
+	}]), null, "replace the untyped cast with cast(expr, Type), expr as? Type or proper typing"),
+		new LintRule("no-dynamic",
+		ErrorAst((_, program) -> [
+			for (item in NoDynamicLint.findInProgram(program))
+				unfixable(item.start,
+				"Avoid explicit Dynamic type annotation; use a concrete type, type parameter, or interface instead")
+		]), null, "replace explicit Dynamic annotations with concrete types, type parameters, or interfaces"),
+		// Reads the tree and the tokens, and either alone in a file the other cannot be had from.
+		new LintRule("no-untyped",
+		Text(context -> [
+			for (item in NoUntypedLint.find(context.path, context.source, context.program(), context.code()))
+				unfixable(item.start, item.message)
+		]), null, "replace untyped/Reflect usage with typed APIs or interfaces"),
+		new LintRule("no-null-safety-off",
+		ErrorAst((_, program) -> [
+			for (item in NoNullSafetyOffLint.findInProgram(program))
+				unfixable(item.start,
+				'Avoid ${item.form}; keep null safety enabled and handle nullable values explicitly')
+		]), null, "remove @:nullSafety(Off) and handle nullable values explicitly"),
+		new LintRule("disposable-interface",
+		ErrorAst((context, program) -> [
+			for (item in DisposableInterfaceLint.findInProgram(context.file, program))
+				{
+					start: item.start,
+					message: 'Class "${item.className}" declares public function dispose():Void without implementing std.Disposable',
+					edits: item.insertAt < 0 ? []
+						: [replacement(item.insertAt, item.insertAt, DisposableInterfaceLint.INSERTED)],
+					unfixable: item.insertAt < 0
+				}
+		]), {step: 330}),
+		new LintRule("nan-comparison",
+		ErrorAst((_, program) -> [
+			for (item in NanComparisonLint.findInProgram(program))
+				unfixable(item.start, NanComparisonLint.message(item))
+		]), null, "replace Math.NaN comparisons with Math.isNaN(x)"),
+		new LintRule("duplicate-branch",
+		ErrorAst((_, program) -> [
+			for (item in DuplicateBranchLint.findInProgram(program)) unfixable(item.start, item.message)
+		]), null, "remove or fix the duplicate condition, branch body, or self-assignment"),
+		new LintRule("math-round-overflow",
+		ErrorAst((_, program) -> [
+			for (item in MathRoundOverflowLint.findInProgram(program)) unfixable(item.start, item.message)
+		]), null, "use Float.roundTo(places), Math.fround(...), or x.round().toInt64()"),
+		new LintRule("prefer-null-coalesce",
+		ErrorAst((context, program) -> [
+			for (item in context.nullIdioms(program).coalesce)
+				replacing(item.start, item.message, item.replaceStart, item.replaceEnd, item.replacement,
+				'Replace with "${item.replacement}"')
+		]), {
+			step: 180,
+			repeats: true,
+			nests: true,
+			pick: apartInOrder
+		}),
+		new LintRule("prefer-safe-navigation",
+		ErrorAst((context, program) -> [
+			for (item in context.nullIdioms(program).safeNav)
+				replacing(item.start, item.message, item.replaceStart, item.replaceEnd, item.replacement,
+				'Replace with "${item.replacement}"')
+		]), {
+			step: 190,
+			repeats: true,
+			nests: true,
+			pick: apartInOrder
+		}),
+		new LintRule("single-declarator-per-var",
+		FormatTokens((context, code) -> styled(StyleIdiomsLint.findSingleDeclaratorPerVar(code, context.source),
+		"Split into one variable per declaration")),
+		{
+			step: 150,
+			nestsWith: "prefer-final"
+		}),
+		new LintRule("modern-function-type",
+		FormatTokens((context, code) -> styled(StyleIdiomsLint.findModernFunctionType(code, context.source),
+		"Convert to parenthesized function type")),
+		{step: 200}),
+		new LintRule("prefer-inline-final",
+		FormatTokens((_, code) -> styled(StyleIdiomsLint.findPreferInlineFinal(code),
+		'Replace "var" with "final"')), {step: 210}),
+		new LintRule("redundant-optional-param",
+		FormatTokens((context, code) -> styled(StyleIdiomsLint.findRedundantOptionalParam(code, context.source),
+		"Remove redundant optionality marker")),
+		{step: 220}),
+		new LintRule("redundant-same-package-import",
+		FormatTokens((context, code) -> [
+			for (item in StyleIdiomsLint.findRedundantSamePackageImports(code, context.source, context.path))
+				marked(item.start, item.edits.length > 0 ? item.edits[0].end : item.start + "import".length,
+				item.message, [for (edit in item.edits) removal(edit.start, edit.end)],
+				"Remove redundant same-package import")
+		]), {step: 310}),
+		new LintRule("redundant-qualified-name",
+		FormatTokens((context, code) -> styled(StyleIdiomsLint.findRedundantQualifiedNames(code, context.source),
+		"Use imported short name")),
+		{step: 315}),
+		new LintRule("redundant-else-after-jump",
+		FormatTokens((context, code) -> styled(StyleIdiomsLint.findRedundantElseAfterJump(code, context.source),
+		'Remove redundant "else"')),
+		{
+			step: 170,
+			repeats: true,
+			nests: true,
+			pick: findings -> findings.slice(0, 1)
+		}),
+		new LintRule("prefer-stdlib-methods",
+		ErrorAst((context, program) -> replaced(context.stdlibIdioms(program).stdlibFindings)),
+		{
+			step: 230,
+			repeats: true,
+			nests: true,
+			pick: apartInOrder
+		}, null, true),
+		new LintRule("prefer-array-predicate-helpers",
+		ErrorAst((context, program) -> replaced(context.stdlibIdioms(program).predicateFindings)),
+		{
+			step: 240,
+			pick: apartInOrder
+		}),
+		new LintRule("prefer-std-comparison",
+		ErrorAst((context, program) -> replaced(context.stdlibIdioms(program).comparisonFindings)),
+		{
+			step: 250,
+			pick: apartInOrder
+		}),
+		new LintRule("prefer-map-key-value-iter",
+		ErrorAst((context, program) -> replacedOrLeft(context.stdlibIdioms(program).mapKvFindings)),
+		{
+			step: 260,
+			repeats: true,
+			nests: true,
+			pick: apartInOrder
+		}),
+		new LintRule("map-double-lookup",
+		ErrorAst((context, program) -> [
+			for (item in context.stdlibIdioms(program).mapDoubleLookupFindings) unfixable(item.start, item.message)
+		]), null, 'bind "final v = map.get(k);" and check null instead of exists + get'),
+		new LintRule("prefer-math-sqrt",
+		ErrorAst((context, program) -> replaced(context.stdlibIdioms(program).sqrtFindings)),
+		{
+			step: 270,
+			pick: apartInOrder
+		}),
+		new LintRule("inline-array-contains",
+		ErrorAst((context, program) -> replacedOrLeft(context.stdlibIdioms(program).inlineContainsFindings)),
+		{
+			step: 280,
+			repeats: true,
+			nests: true,
+			pick: apartInOrder
+		}),
+		new LintRule("orphaned-doc-comment",
+		Text(context -> reported(BugPreventionLint.findOrphanedDocComments(context.path, context.source))), null,
+		"move the orphaned doc comment to its declaration or remove it"),
+		new LintRule("unused-parameter",
+		ErrorAst((context, program) -> reported(BugPreventionLint.findUnusedParameters(program, context.file))),
+		null, 'remove each unused parameter or prefix its name with "_"'),
+		new LintRule("mutate-collection-during-iteration",
+		ErrorAst((context, program) -> reported(context.bugs(program).mutateIter)), null,
+		"snapshot keys or elements before mutating the collection"),
+		new LintRule("identity-ternary",
+		ErrorAst((context, program) -> reported(context.bugs(program).identityTernary)), null,
+		"remove the tautological ternary or fix its condition"),
+		new LintRule("mixed-logical-operators",
+		ErrorAst((context, program) -> [
+			for (item in context.bugs(program).mixedLogical)
+				rewritten(item.start, item.message, item.replaceStart, item.replaceEnd, item.replacement,
+				"Add clarifying parentheses")
+		]), {
+			step: 290,
+			repeats: true,
+			nests: true,
+			pick: apartInOrder
+		}),
+		new LintRule("consistent-control-braces",
+		FormatTokens((context, code) -> [
+			for (item in BugPreventionLint.findConsistentControlBraces(code, context.source))
+				{
+					start: item.start,
+					message: item.message,
+					edits: [for (edit in item.edits) replacement(edit.start, edit.end, edit.text)],
+					unfixable: item.edits.length == 0,
+					title: 'Wrap body in "{ ... }"',
+					end: item.edits.length > 0 ? null : item.start + 2
+				}
+		]), {
+			step: 160,
+			repeats: true,
+			nests: true,
+			pick: findings -> findings.filter(finding -> finding.edits.length > 0).slice(0, 1)
+		}),
+		new LintRule("no-private-access",
+		FormatTokens((_, code) -> policed(PolicyAndMaintainabilityLint.findNoPrivateAccess(code))), null,
+		"replace @:privateAccess with internal visibility or typed accessors"),
+		new LintRule("no-access-escape",
+		FormatTokens((_, code) -> policed(PolicyAndMaintainabilityLint.findNoAccessEscape(code))), null,
+		"replace @:access(...) with internal visibility or typed public APIs"),
+		new LintRule("no-allow-escape",
+		FormatTokens((_, code) -> policed(PolicyAndMaintainabilityLint.findNoAllowEscape(code))), null,
+		'replace @:allow(...) with "internal" and [package] friends or an explicit public/narrow interface'),
+		new LintRule("no-wildcard-import",
+		FormatTokens((context, code) -> [
+			// What the package holds is only read to write its imports out.
+			for (item in PolicyAndMaintainabilityLint.findNoWildcardImport(code,
+				context.fix ? context.source : null,
+				context.fix ? context.listSymbols : null))
+				rewritten(item.start, item.message, item.replaceStart, item.replaceEnd, item.replacement, null, true)
+		]), {step: 300}),
+		new LintRule("no-unwrap",
+		ErrorAst((context, program) -> policed(context.policies(program).unwraps)), null,
+		"handle or propagate the Result instead of calling .unwrap()"),
+		new LintRule("no-checked-cast",
+		ErrorAst((context, program) -> policed(context.policies(program).checkedCasts)), null,
+		'replace cast(expr, Type) with typed abstractions, "as?", or "is"'),
+		new LintRule("no-nested-ternary",
+		ErrorAst((context, program) -> policed(context.policies(program).nestedTernaries)), null,
+		"rewrite nested ternaries with if/else, switch, or ??"),
+		new LintRule("no-chained-assignment",
+		ErrorAst((context, program) -> [
+			for (item in context.policies(program).chainedAssigns)
+				rewritten(item.start, item.message, item.replaceStart, item.replaceEnd, item.replacement,
+				"Split into separate assignment statements")
+		]), {step: 305}),
+		new LintRule("max-parameters",
+		ErrorAst((context, program) -> policed(context.policies(program).maxParams)), null,
+		"group related parameters into an options struct or typedef"),
+		new LintRule("max-function-lines",
+		ErrorAst((context, program) -> policed(context.policies(program).maxFunctionLines)), null,
+		"extract smaller helper functions"),
+		new LintRule("max-nesting-depth",
+		ErrorAst((context, program) -> policed(context.policies(program).maxNestingDepth)), null,
+		"flatten deeply nested control flow with early returns or helpers"),
+		new LintRule("sentinel-extrema-literal",
+		ErrorAst((context, program) -> policed(context.policies(program).sentinelExtremas)), null,
+		"replace magic extrema literals with Math.POSITIVE_INFINITY / Math.NEGATIVE_INFINITY"),
+		new LintRule("prefer-final", Text(context -> {
 		var bindings = context.bindings();
 		return bindings == null ? [] : [
 			for (candidate in bindings.finals)
 				fixable(candidate.start, LocalBindingLint.finalMessage(candidate),
-				[replacement(candidate.start, candidate.start + "var".length, "final")])
+				[replacement(candidate.start, candidate.start + "var".length, "final")], 'Declare as "final"')
 		];
 	}), {step: 320}),
 		new LintRule("shadowed-local", Text(context -> {
@@ -419,14 +467,17 @@ class LintRegistry {
 			var shadow = bindings.shadows[index],
 				rename = index < bindings.renames.length ? bindings.renames[index] : null,
 				reason = rename == null ? null : rename.unsafeReason,
-				edits = rename == null ? [] : rename.edits;
+				edits = rename == null ? [] : rename.edits,
+				renamed = rename == null ? null : rename.replacement;
 			{
 				start: shadow.start,
 				message: '${shadow.what} "${shadow.name}" shadows the ${shadow.outerWhat} '
 					+ 'declared on line ${context.file.lineAt(shadow.outerStart)}'
-					+ (reason != null ? '; cannot auto-fix ($reason)' : ""),
+					+ (reason != null && !context.editor ? '; cannot auto-fix ($reason)' : ""),
 				edits: [for (edit in edits) replacement(edit.start, edit.end, edit.text)],
-				unfixable: edits.length == 0
+				unfixable: edits.length == 0,
+				title: renamed == null ? null : 'Rename to "$renamed"',
+				end: shadow.start + shadow.name.length
 			};
 		}];
 	}), {step: 340}),
@@ -437,7 +488,9 @@ class LintRegistry {
 					start: lambda.start,
 					message: FunctionLambdas.message(lambda),
 					edits: lambda.proven ? [replacement(lambda.start, lambda.bodyStart, lambda.arrowHead)] : [],
-					needsTypes: !lambda.proven
+					needsTypes: !lambda.proven,
+					title: "Convert to arrow lambda",
+					end: lambda.bodyStart
 				}
 		]), {step: 60})];
 
@@ -510,20 +563,53 @@ class LintRegistry {
 	static function removal(start:Int, end:Int):LintEdit
 		return {start: start, end: end, text: "", statement: true};
 
-	static function fixable(start:Int, message:String, edits:Array<LintEdit>):LintFinding
-		return {start: start, message: message, edits: edits};
+	/** A finding whose fix an editor calls `title`, and marks from `start` to where the last of `edits` ends. */
+	static function fixable(start:Int, message:String, edits:Array<LintEdit>, ?title:String):LintFinding
+		return {start: start, message: message, edits: edits, title: title};
 
-	static function unfixable(start:Int, message:String):LintFinding
-		return {start: start, message: message, edits: [], unfixable: true};
+	/** `fixable`, which an editor marks to `end`. */
+	static function marked(start:Int, end:Int, message:String, edits:Array<LintEdit>, title:String):LintFinding
+		return {start: start, end: end, message: message, edits: edits, title: title};
+
+	/** `fixable` with one replacement, which is what an editor marks. */
+	static function replacing(start:Int, message:String, replaceStart:Int, replaceEnd:Int, text:String,
+			?title:String):LintFinding
+		return {
+			start: start,
+			from: replaceStart,
+			message: message,
+			edits: [replacement(replaceStart, replaceEnd, text)],
+			title: title
+		};
+
+	static function unfixable(start:Int, message:String, ?end:Int):LintFinding
+		return {start: start, message: message, edits: [], unfixable: true, end: end};
 
 	/** A finding with a fix when it has a replacement; an empty one of a `statement` removes it with its line. */
 	static function rewritten(start:Int, message:String, replaceStart:Null<Int>, replaceEnd:Null<Int>,
-			text:Null<String>, statement = false):LintFinding {
+			text:Null<String>, title:Null<String>, statement = false):LintFinding {
 		if (text == null)
 			return unfixable(start, message);
-		return fixable(start, message, replaceStart == null || replaceEnd == null ? []
-			: [statement && text == ""
-			? removal(replaceStart, replaceEnd) : replacement(replaceStart, replaceEnd, text)]);
+		if (replaceStart == null || replaceEnd == null)
+			return fixable(start, message, []);
+		return statement && text == "" ? fixable(start, message, [removal(replaceStart, replaceEnd)], title)
+			: replacing(start, message, replaceStart, replaceEnd, text, title);
+	}
+
+	/** The safe cast to write for `item`, null where its type cannot be tested when the program runs. */
+	static function safeCast(context:LintContext, program:AstProgram, item:NoUnsafeCast):Null<SafeCastFix> {
+		var code = context.code();
+		return code == null ? null : try NoUnsafeCastLint.fix(item, program, code, context.source,
+			name -> !NoUnsafeCastLint.importsErasedType(program.imports, name, context.resolve))
+			catch (_:haxe.Exception) null;
+	}
+
+	/** Where the accessors of the legacy property declared at `start` end: `var name(read, write)`. */
+	static function legacyPropertyEnd(code:Array<FormatToken>, start:Int):Int {
+		for (index in 0...code.length)
+			if (code[index].start == start && index + 6 < code.length)
+				return code[index + 6].end;
+		return start + "var".length;
 	}
 
 	static function reported(items:Array<BugFinding>):Array<LintFinding>
@@ -532,26 +618,32 @@ class LintRegistry {
 	static function policed(items:Array<PolicyFinding>):Array<LintFinding>
 		return [for (item in items) unfixable(item.start, item.message)];
 
-	static function styled(items:Array<StyleFinding>):Array<LintFinding>
+	static function styled(items:Array<StyleFinding>, title:String):Array<LintFinding>
 		return [
 			for (item in items)
 				fixable(item.start, item.message,
-				[for (edit in item.edits) replacement(edit.start, edit.end, edit.text)])
+				[for (edit in item.edits) replacement(edit.start, edit.end, edit.text)], title)
 		];
 
 	/** The findings of a rule that counts each as fixed, with or without a replacement. */
 	static function replaced(items:Array<StdlibFinding>):Array<LintFinding>
-		return [for (item in items) {
-			var text = item.replacement;
-			fixable(item.start, item.message,
-				text == null ? [] : [replacement(item.replaceStart, item.replaceEnd, text)]);
-		}];
+		return [for (item in items) idiom(item, false)];
 
 	static function replacedOrLeft(items:Array<StdlibFinding>):Array<LintFinding>
-		return [
-			for (item in items)
-				rewritten(item.start, item.message, item.replaceStart, item.replaceEnd, item.replacement)
-		];
+		return [for (item in items) idiom(item, item.replacement == null)];
+
+	static function idiom(item:StdlibFinding, unfixable:Bool):LintFinding {
+		var text = item.replacement;
+		return {
+			start: item.start,
+			from: item.replaceStart >= 0 ? item.replaceStart : item.start,
+			end: item.replaceEnd > item.start ? item.replaceEnd : item.start + 1,
+			message: item.message,
+			edits: text == null ? [] : [replacement(item.replaceStart, item.replaceEnd, text)],
+			unfixable: unfixable,
+			title: text == null ? null : 'Replace with "$text"'
+		};
+	}
 
 	/** Those of `findings`, each with one edit, whose edit starts past the end of the last one taken. */
 	static function apart(findings:Array<LintFinding>):Array<LintFinding> {

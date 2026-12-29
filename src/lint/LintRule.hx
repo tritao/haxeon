@@ -33,6 +33,21 @@ typedef LintFinding = {
 
 	/** Whether only the types show that a fix is right, so that `--fix` hands the file to the typed rule of the same name. */
 	final ?needsTypes:Bool;
+
+	/** What an editor calls the fix, when the finding has edits. */
+	final ?title:String;
+
+	/** Where an editor starts to mark the finding, when that is not `start`, whose line `haxeon lint` prints. */
+	final ?from:Int;
+
+	/** Where an editor's mark ends; when absent, where the last edit does, or else one past its start. */
+	final ?end:Int;
+
+	/** False for a fix that changes a type or is one choice among others, which an editor must not apply unasked. */
+	final ?preferred:Bool;
+
+	/** False for a rewrite an editor offers where nothing is wrong, found only for one (`LintContext.editor`). */
+	final ?reported:Bool;
 }
 
 /** How a rule finds what it reports, by what it reads of a file. A file that input cannot be read from has no findings. */
@@ -136,6 +151,9 @@ class LintContext {
 	/** Whether the findings are to be fixed, for those whose edits cost more than finding them. */
 	public final fix:Bool;
 
+	/** Whether an editor reads the findings, which shows each fix beside its finding and offers rewrites without one. */
+	public final editor:Bool;
+
 	/** Resolves an import path against the file's source roots. */
 	public final resolve:(importPath:String) -> Null<ImportTarget>;
 
@@ -162,14 +180,15 @@ class LintContext {
 
 	public function new(path:String, source:String, active:Array<LintRule>, fix:Bool,
 			escaping resolve:(importPath:String) -> Null<ImportTarget>,
-			escaping listSymbols:(packagePath:String) -> Null<Map<String, String>>) {
+			escaping listSymbols:(packagePath:String) -> Null<Map<String, String>>, editor = false, ?file:SourceFile) {
 		this.path = path;
 		this.source = source;
 		this.fix = fix;
+		this.editor = editor;
 		this.resolve = resolve;
 		this.listSymbols = listSymbols;
 		this.active = [for (rule in active) rule.name => true];
-		file = new SourceFile(path, source);
+		this.file = file ?? new SourceFile(path, source);
 	}
 
 	/** The same file with the text `edited`, read by `rule` alone. */
@@ -204,11 +223,12 @@ class LintContext {
 		return known.program;
 	}
 
-	/** The locals `prefer-final` and `shadowed-local` read, with the renames that fix the latter when it is to be fixed. */
+	/** The locals `prefer-final` and `shadowed-local` read, with the renames that fix the latter when its fixes are read. */
 	public function bindings():Null<LocalBindings> {
 		var known = bound;
 		if (known == null)
-			bound = known = {bindings: LocalBindingLint.find(path, source, fix && active.exists("shadowed-local"))};
+			bound = known = {bindings: LocalBindingLint.find(path, source,
+				(fix || editor) && active.exists("shadowed-local"))};
 		return known.bindings;
 	}
 

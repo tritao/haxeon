@@ -296,6 +296,7 @@ class LspCheckSessionMain {
 		languageServer(app, restartedPath, stored, mainFile, manifest);
 		documentedLibrary(base);
 		checkedPackageRoots(base);
+		lintedProject(base);
 		Sys.println("PASS: the language server analyses in the check's warm session, and its unsaved buffers never reach it");
 	}
 
@@ -888,6 +889,104 @@ class LspCheckSessionMain {
 		expectEditorFeatures("a link whose server is gone", protocol, uri, unsaved, util, false, false);
 		// Every fallback answered in the one compiler the first one made.
 		expectLocalModules("a language server after its fallbacks", protocol, true);
+	}
+
+	/**
+	 * A project with typed lint rules on: the session of its check answers an open buffer's findings with its diagnostics
+	 * (`EditorAnalysis.lint`), as the buffer is written and beside its errors, the editor's own compiler finds the same, and the
+	 * rules a file is not asked for are not reported.
+	 */
+	static function lintedProject(base:String):Void {
+		var project = Path.join([base, "linted"]),
+			source = [
+				'package app;',
+				'',
+				'function maybe():Null<Result<Int, String>>',
+				'	return Ok(1);',
+				'',
+				'function main():Void {',
+				'	maybe();',
+				'	trace("text".length);',
+				'}',
+				''
+			];
+		write(project, "haxeon.toml", [
+			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n',
+			'[lint]\nenable = ["discarded-result", "integer-text"]\ndisable = ["default"]\n'
+		]);
+		write(project, "src/app/Main.hx", source);
+		var file = Path.join([project, "src/app/Main.hx"]),
+			uri = FileUri.fromPath(file),
+			check = [
+				"--target=hl",
+				"--entry=app.Main",
+				"--no-output",
+				"--root=" + Path.join([project, "src"]),
+				"--stdlib=" + FileSystem.absolutePath("stdlib"),
+				file
+			],
+			statePath = Path.join([base, "linted.json"]);
+		start(statePath);
+		expectStatus("the check of a project with typed lint rules", request(statePath, Compile(check)), 0);
+		expect(analyze(statePath, check, [file], []).files.get(file)?.length == 0,
+			"an analysis that asks for no rule reports none");
+
+		var edited = source.copy();
+		edited[6] = '	_ = maybe();\n	var unused = 1;';
+		edited.insert(6, '	trace("above");');
+		var broken = edited.copy();
+		broken.insert(5, 'function wrong():Int\n	return "long";\n');
+		for (checkSessions in [true, false]) {
+			var protocol = openProject(project, checkSessions),
+				label = checkSessions ? "the session" : "the editor's own compiler";
+			if (checkSessions) {
+				var linkPath = Needed.present(protocol.project.configurations[0].checkSession,
+					"linted check session path");
+				CompilerClient.linkCheckSession(Path.directory(Path.directory(linkPath)), statePath, check);
+			}
+			open(protocol, uri, source.join("\n"));
+			expectLint('$label of an opened file', protocol.analyzePendingDiagnostics(), uri,
+				["discarded-result:7", "integer-text:8"]);
+			expectLint('$label of an edited file', change(protocol, uri, 2, edited.join("\n")), uri,
+				["integer-text:10"], ["W1005:9"]);
+			expectLint('$label of a file with an error', change(protocol, uri, 3, broken.join("\n")), uri,
+				["integer-text:13"]);
+			expectLint('$label of the first text again', change(protocol, uri, 4, source.join("\n")), uri,
+				["discarded-result:7", "integer-text:8"]);
+			expect(served(protocol) == checkSessions, '$label analyses the linted file');
+			expectLocalModules(label, protocol, !checkSessions);
+		}
+		expectStatus("shutdown of the linted project's server", request(statePath, Shutdown), 0);
+	}
+
+	/**
+	 * That the diagnostics `published` last for `uri` hold exactly the lint findings `expected`, each `rule:line` from 1, and
+	 * exactly the compiler's `others`, unless null.
+	 */
+	static function expectLint(label:String, published:Array<String>, uri:String, expected:Array<String>,
+			?others:Array<String>):Void {
+		var found:Null<Array<String>> = null, beside:Array<String> = [];
+		for (line in published) {
+			var message:Dynamic = Json.parse(line);
+			if (message.method == "textDocument/publishDiagnostics" && message.params.uri == uri) {
+				var diagnostics:Array<Dynamic> = message.params.diagnostics;
+				found = [
+					for (diagnostic in diagnostics)
+						if (diagnostic.source == "haxeon-lint")
+						diagnostic.code + ":" + (diagnostic.range.start.line + 1)
+				];
+				found.sort(Reflect.compare);
+				beside = [
+					for (diagnostic in diagnostics)
+						if (diagnostic.source != "haxeon-lint")
+						diagnostic.code + ":" + (diagnostic.range.start.line + 1)
+				];
+			}
+		}
+		if (others != null)
+			expect(beside.join(" ") == others.join(" "), '$label: expected $others beside the findings, got $beside');
+		expect(found != null && found.join(" ") == expected.join(" "),
+			'$label: expected the findings $expected, got $found in ${published.join("\n")}');
 	}
 
 	/**

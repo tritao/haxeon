@@ -33,6 +33,7 @@ import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import haxe.io.Path;
 import lint.LintCompilers;
+import lint.ModuleLint;
 import lint.TypedLint;
 import lint.TypedLint.TypedLintReport;
 import std.fs.PublishedFile;
@@ -649,7 +650,8 @@ class CompilerServer {
 	 * parser repairs it, and with the overlays in place of their files' text only while it runs (`CompilerSession.withOverlays`).
 	 * Each file of the program gets its diagnostics, which a failed typing leaves on its modules too, and, when the check requires
 	 * its package's documentation, E1032 for each undocumented declaration of a module it describes, as the check reports them
-	 * (`CompilerDriver.requiresDocumentation`), from the semantic program the analysis typed with the overlays. A file the session
+	 * (`CompilerDriver.requiresDocumentation`), from the semantic program the analysis typed with the overlays, and what the typed
+	 * lint rules the editor asks for find in it (`ModuleLint`), read from what was typed. A file the session
 	 * has not loaded gets none, and the editor analyses it itself. Nothing is built or published, and no query store is owed for
 	 * it.
 	 */
@@ -689,13 +691,26 @@ class CompilerServer {
 					failure = error;
 			}
 			for (file in analysis.files) {
-				var state = byPath.get(Paths.key(file));
-				if (state == null)
+				var before = byPath.get(Paths.key(file));
+				if (before == null)
 					continue;
+				// The analysis puts a copy in place of a module it types again.
+				var state = active.modules.get(before.name) ?? before;
 				// A failed typing left the semantic program of other text: the errors are what the file shows.
 				var undocumented = (failure == null && CompilerDriver.requiresDocumentation(request,
 					state)) ? DocumentationCoverage.ofModule(active, state) : [];
-				answers.push({file: file, diagnostics: servedDiagnostics(active, state, failure, undocumented)});
+				var diagnostics = servedDiagnostics(active, state, failure, undocumented);
+				for (asked in analysis.lint ?? [])
+					if (asked.file == file)
+						for (finding in ModuleLint.find(active, state, asked.rules))
+							diagnostics.push({
+								start: finding.start,
+								end: finding.end,
+								severity: CompilerServerProtocol.LINT_SEVERITY,
+								code: finding.rule,
+								message: finding.message
+							});
+				answers.push({file: file, diagnostics: diagnostics});
 			}
 		});
 		for (answer in answers)

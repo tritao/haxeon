@@ -9,8 +9,10 @@ import compiler.core.Source.SourceFile;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerProtocol.EditorAnswer;
 import compiler.driver.CompilerServerProtocol.EditorQuery;
+import compiler.driver.CompilerServerProtocol.FileLint;
 import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
 import compiler.driver.CompilerServerProtocol.SourceOverlay;
+import lint.ModuleLint.ModuleFinding;
 import sys.FileSystem;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
 
@@ -42,17 +44,17 @@ class CheckSessions {
 
 	/**
 	 * The diagnostics of `files` (absolute paths) from the session of `configuration`'s check, with `overlays` as the files' text
-	 * for this analysis, by file, with the missing documentation of a package that requires it; a file the session's program has
+	 * for this analysis, by file, with what the rules `lint` names find (`findings`) and the missing documentation of a package that requires it; a file the session's program has
 	 * not loaded is missing, and the editor analyses it itself. Null when no session serves the configuration (`link`) or when
 	 * `token` was cancelled while the server had not answered.
 	 */
 	public function analyze(configuration:HaxeProjectConfiguration, files:Array<String>, overlays:Array<SourceOverlay>,
-			?token:CancellationToken):Null<Map<String, Array<ServedDiagnostic>>> {
+			lint:Array<FileLint>, ?token:CancellationToken):Null<Map<String, Array<ServedDiagnostic>>> {
 		if (files.length == 0)
 			return null;
 		var link = link(configuration, overlays);
-		return link == null ? null : CompilerClient.analyzeInCheckSession(link, {files: files, overlays: overlays},
-			token);
+		return link == null ? null : CompilerClient.analyzeInCheckSession(link,
+			{files: files, overlays: overlays, lint: lint}, token);
 	}
 
 	/**
@@ -98,7 +100,7 @@ class CheckSessions {
 	 */
 	public static function diagnostics(source:SourceFile, served:Array<ServedDiagnostic>):Array<Diagnostic> {
 		var length = ByteOffset.endOf(source);
-		return [for (diagnostic in served) {
+		return [for (diagnostic in served) if (diagnostic.severity != CompilerServerProtocol.LINT_SEVERITY) {
 			var start = ByteOffset.of(diagnostic.start).clamp(length),
 				end = ByteOffset.max(start, ByteOffset.of(diagnostic.end).clamp(length));
 			var code:DiagnosticCode = cast diagnostic.code;
@@ -106,4 +108,17 @@ class CheckSessions {
 				diagnostic.severity == "Warning" ? DiagnosticSeverity.Warning : DiagnosticSeverity.Error);
 		}];
 	}
+
+	/** The lint findings among `served` (`EditorAnalysis.lint`). */
+	public static function findings(served:Array<ServedDiagnostic>):Array<ModuleFinding>
+		return [
+			for (item in served)
+				if (item.severity == CompilerServerProtocol.LINT_SEVERITY)
+				{
+					rule: item.code,
+					start: item.start,
+					end: item.end,
+					message: item.message
+				}
+		];
 }

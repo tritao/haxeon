@@ -33,6 +33,7 @@ import compiler.types.TypedDeclarations;
 import compiler.types.typing.BodyTyper;
 import compiler.types.typing.TypingFailure;
 import compiler.types.typing.TypingSession;
+import compiler.types.typing.UnitRecords;
 
 private typedef FastBodyTarget = {
 	final canonicalName:String;
@@ -576,6 +577,7 @@ class AnalysisTransaction {
 				PeakProbe.mark("fast-bind-done", "keys=" + moduleKeys.length);
 
 			var recoveredErrors:Array<Diagnostic> = [];
+			var lintRecords = new UnitRecords();
 			var targetSet:Map<String, Bool> = [];
 			for (entry in canonicalTargets)
 				targetSet.set(entry.target.canonicalName, true);
@@ -598,6 +600,8 @@ class AnalysisTransaction {
 					try {
 						var typedFn = bodyTyper.typeFunction(entry.canonical, target.owner, target.isStatic);
 						typingSession.endUnit(unitOut);
+						// No unit typed here is merged into the program's output, whose records hold none of its facts.
+						unitOut.records.mergeLintFactsInto(lintRecords);
 						typedCount++;
 						typedFunctions.push(typedFn);
 						if (target.bodyChanged)
@@ -653,7 +657,7 @@ class AnalysisTransaction {
 			}
 			cleanupTypingBindings(semantic, typingSession, prevDeclTypes);
 			if (typingSession.recordsUnitLintFacts) {
-				var lintUnits = typingSession.programOutput.records.lintFacts().byUnit();
+				var lintUnits = lintRecords.lintFacts().byUnit();
 				for (fn in typedFunctions)
 					if (fn.releasedReaches == null)
 						writable.units.setLintFacts(fn.name,

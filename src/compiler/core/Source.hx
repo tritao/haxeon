@@ -290,6 +290,10 @@ class SourceFile {
 	public inline function anchorOffset(index:Int):Int
 		return index == FILE_ANCHOR ? 0 : origin.anchorStarts[index];
 
+	/** The length in bytes of declaration `index`. */
+	public inline function anchorLength(index:Int):Int
+		return index == FILE_ANCHOR ? byteLength : origin.anchorEnds[index] - origin.anchorStarts[index];
+
 	/**
 	 * Where the member declaration at `start`...`end` is in `current`, another text of this file: its start there, or -1 when the
 	 * range is no member declaration's, or `current` has none of that name and length. Reads neither text, which may be released.

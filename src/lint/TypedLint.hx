@@ -1761,56 +1761,28 @@ class TypedLint {
 
 	/** The uses of String's integer API in the analysis' program and in the bodies it checked alone (`AnalysisResult.integerTextUses`). */
 	static function integerText(uses:Array<IntegerTextUse>):Array<TypedFinding>
-		return [for (use in uses)
-			{
-				span: use.span,
-				message: '${use.operation} reads a String by integer position or size: use TextIndex, a view or a search'
-			}];
+		return [for (use in uses) {span: use.span, message: ModuleLint.integerText(use)}];
 
 	static function unbound(locals:Array<UnboundLocal>):Array<TypedFinding>
-		return [for (local in locals)
-			{
-				span: local.span, message: 'local "${local.name}" is Dynamic: nothing fixes ${local.what}'
-			}];
+		return [for (local in locals) {span: local.span, message: ModuleLint.unboundLocal(local)}];
 
 	static function nonExceptions(throws:Array<NonExceptionThrow>):Array<TypedFinding>
-		return [for (thrown in throws)
-			{
-				span: thrown.span,
-				message: 'throw of ${thrown.thrown}, not an Exception: throw an Exception'
-			}];
+		return [for (thrown in throws) {span: thrown.span, message: ModuleLint.nonException(thrown)}];
 
 	static function typedefMutations(mutations:Array<TypedefMutation>):Array<TypedFinding>
-		return [for (mutation in mutations)
-			{
-				span: mutation.span,
-				message: 'mutating field "${mutation.field}" on anonymous typedef "${mutation.typeName}" '
-					+ 'in place uses structural field dispatch: convert the typedef to a class or struct, '
-					+ 'or return a new value instead'
-			}];
+		return [for (mutation in mutations) {span: mutation.span, message: ModuleLint.typedefMutation(mutation)}];
 
 	static function discardedResults(results:Array<DiscardedResult>):Array<TypedFinding>
-		return [for (result in results)
-			{
-				span: result.span,
-				message: 'discarded Result value of type ${result.typeName}: handle it, or drop it with "_ = value;"'
-			}];
+		return [for (result in results) {span: result.span, message: ModuleLint.discardedResult(result)}];
 
 	static function unclosedDisposables(disposables:Array<UnclosedDisposable>):Array<TypedFinding>
-		return [for (disposable in disposables)
-			{
-				span: disposable.span,
-				message: 'local "${disposable.name}" of Disposable type ${disposable.typeName} is never disposed or escaped: '
-					+ 'add "defer ${disposable.name}.dispose();" or transfer ownership'
-			}];
+		return [for (disposable in disposables) {
+			span: disposable.span,
+			message: ModuleLint.unclosedDisposable(disposable)
+		}];
 
 	static function mutexDeferReleases(releases:Array<MutexDeferRelease>):Array<TypedFinding>
-		return [for (release in releases)
-			{
-				span: release.span,
-				message: '"${release.receiver}.acquire()" has no matching "${release.receiver}.release()" in this scope; '
-					+ 'add "defer ${release.receiver}.release();"'
-			}];
+		return [for (release in releases) {span: release.span, message: ModuleLint.mutexDeferRelease(release)}];
 
 	static function namespaceUses(uses:Array<ModuleNamespaceUse>):Array<TypedFinding>
 		return [for (use in uses)

@@ -6,6 +6,7 @@ import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
+import compiler.driver.CompilerServerProtocol.FileLint;
 import compiler.modules.ModulePath;
 import compiler.service.LanguageService;
 import editor.lsp.DocumentStore.LspDocument;
@@ -29,6 +30,9 @@ private typedef AnalysedModule = {
 	final path:String;
 
 	final diagnostics:Array<Diagnostic>;
+
+	/** What the typed lint rules found, of an open document. */
+	final lint:Array<LspLint.LintFinding>;
 }
 
 private typedef MultiConfigAnalysis = {
@@ -450,14 +454,17 @@ class LspDocumentSync {
 					if (!protocol.isDiagnosed(diskPath))
 						continue;
 					var open = protocol.documents.forPath(diskPath),
-						served = protocol.servedDiagnostics.get(LspProtocol.servedKey(protocol.activeConfigurationId,
-							name));
+						key = LspProtocol.servedKey(protocol.activeConfigurationId, name),
+						served = protocol.servedDiagnostics.get(key);
 					modules.set(name, {
 						name: name,
 						path: state.source.path,
 						diagnostics: served != null ? served : open == null
 							? (state.diagnostics.length == 0 ? EMPTY_DIAGNOSTICS : state.diagnostics.copy())
-							: local.moduleDiagnostics(state)
+							: local.moduleDiagnostics(state),
+						lint: open == null ? LspLint.EMPTY_FINDINGS : served != null
+							? protocol.servedLint.get(key) ?? LspLint.EMPTY_FINDINGS
+							: protocol.lint.typedFindings(open, local.compiler, state, token)
 					});
 				}
 			}
@@ -515,7 +522,9 @@ class LspDocumentSync {
 					var target = group[targetIndex];
 					analysedHere++;
 					groupTargets.set(target, true);
-					protocol.servedDiagnostics.remove(LspProtocol.servedKey(protocol.activeConfigurationId, target));
+					var servedKey = LspProtocol.servedKey(protocol.activeConfigurationId, target);
+					protocol.servedDiagnostics.remove(servedKey);
+					protocol.servedLint.remove(servedKey);
 					if (!skipCached || local.cachedAnalysisOutcome(target) == null) {
 						if (trackBackground) {
 							var state = local.compiler.modules.get(target),
@@ -595,7 +604,8 @@ class LspDocumentSync {
 		var served:Map<String, Bool> = [],
 			files:Array<String> = [],
 			targetByFile:Map<String, String> = [],
-			sourceByTarget:Map<String, SourceFile> = [];
+			sourceByTarget:Map<String, SourceFile> = [],
+			lint:Array<FileLint> = [];
 		for (target in targets) {
 			var source = protocol.sourceOf(target);
 			if (source == null)
@@ -606,8 +616,12 @@ class LspDocumentSync {
 			files.push(file);
 			targetByFile.set(file, target);
 			sourceByTarget.set(target, source);
+			var open = protocol.documents.forPath(file);
+			if (open != null)
+				lint.push({file: file, rules: protocol.lint.typedRules(open)});
 		}
-		var answer = protocol.checkSessions.analyze(configuration, files, protocol.openOverlays(configuration), token);
+		var answer = protocol.checkSessions.analyze(configuration, files, protocol.openOverlays(configuration), lint,
+			token);
 		if (answer == null)
 			return served;
 		for (file => found in answer) {
@@ -618,8 +632,18 @@ class LspDocumentSync {
 			if (source == null)
 				continue;
 			var shown = CheckSessions.diagnostics(source, found);
-			modules.set(target, {name: target, path: source.path, diagnostics: shown});
-			protocol.servedDiagnostics.set(LspProtocol.servedKey(configuration.id, target), shown);
+			var open = protocol.documents.forPath(file),
+				findings = open == null
+					? LspLint.EMPTY_FINDINGS : LspLint.typedFindingsOf(open.snapshot, CheckSessions.findings(found)),
+				key = LspProtocol.servedKey(configuration.id, target);
+			modules.set(target, {
+				name: target,
+				path: source.path,
+				diagnostics: shown,
+				lint: findings
+			});
+			protocol.servedDiagnostics.set(key, shown);
+			protocol.servedLint.set(key, findings);
 			served.set(target, true);
 		}
 		return served;
@@ -630,27 +654,34 @@ class LspDocumentSync {
 	 * diagnostics are), with the configuration's open documents as overlays: null when none serves it, and the caller analyses it
 	 * here.
 	 */
-	function servedPull(protocol:LspProtocol, document:LspDocument, token:CancellationToken):Null<Array<Diagnostic>> {
+	function servedPull(protocol:LspProtocol, document:LspDocument, token:CancellationToken):Null<{
+		diagnostics:Array<Diagnostic>,
+		lint:Array<LspLint.LintFinding>
+	}> {
 		protocol.lastQueryServed = false;
 		var configuration = protocol.project.configurationFor(document.path, protocol.activeConfigurationId);
 		if (configuration == null)
 			return null;
 		var answer = protocol.checkSessions.analyze(configuration, [document.path],
 			protocol.openOverlays(configuration),
-			token);
+			[{file: document.path, rules: protocol.lint.typedRules(document)}], token);
 		token.check();
 		var found = answer == null ? null : answer.get(document.path);
 		if (found == null)
 			return null;
 		protocol.lastQueryServed = true;
-		return CheckSessions.diagnostics(document.snapshot, found);
+		return {
+			diagnostics: CheckSessions.diagnostics(document.snapshot, found),
+			lint: LspLint.typedFindingsOf(document.snapshot, CheckSessions.findings(found))
+		};
 	}
 
 	/**
 	 * Each module of `analysed`, and the editor's compiler's for the modules its analysis added (the standard library's) while it
 	 * answers in the active configuration.
 	 */
-	function analysedModules(protocol:LspProtocol, ?analysed:Map<String, AnalysedModule>):Array<AnalysedModule> {
+	function analysedModules(protocol:LspProtocol, ?analysed:Map<String, AnalysedModule>,
+			?token:CancellationToken):Array<AnalysedModule> {
 		var modules = analysed == null ? [] : [for (module in analysed) module], local = protocol.answeredService();
 		if (local == null || protocol.appliedConfigurationId != (protocol.activeConfigurationId ?? ""))
 			return modules;
@@ -665,7 +696,9 @@ class LspDocumentSync {
 				modules.push({
 					name: name,
 					path: state.source.path,
-					diagnostics: open == null ? state.diagnostics : local.moduleDiagnostics(state)
+					diagnostics: open == null ? state.diagnostics : local.moduleDiagnostics(state),
+					lint: open == null ? LspLint.EMPTY_FINDINGS
+						: protocol.lint.typedFindings(open, local.compiler, state, token)
 				});
 			}
 		return modules;
@@ -675,7 +708,7 @@ class LspDocumentSync {
 			?analysed:Map<String, AnalysedModule>, ?token:CancellationToken):Array<String> {
 		var pending:Array<{uri:String, path:String, fingerprint:String, message:String}> = [],
 			candidates:Array<AnalysedModule> = [];
-		for (module in analysedModules(protocol, analysed)) {
+		for (module in analysedModules(protocol, analysed, token)) {
 			if (generation != analysisGeneration)
 				return [];
 			if (module.diagnostics.length == 0 && !publishedNonEmptyPaths.exists(module.path)) {
@@ -693,7 +726,8 @@ class LspDocumentSync {
 				uri = protocol.documents.uri(diskPath),
 				open = protocol.documents.forPath(diskPath),
 				diagnostics = module.diagnostics,
-				lintFindings = open != null ? protocol.lint.findings(open, token) : LspLint.EMPTY_FINDINGS,
+				lintFindings = open != null ? LspLint.together(protocol.lint.findings(open, token), module.lint)
+					: LspLint.EMPTY_FINDINGS,
 				fingerprint = diagnosticFingerprint(diagnostics, lintFindings),
 				published = publishedDiagnostics.get(uri);
 			if (published == fingerprint)
@@ -758,8 +792,8 @@ class LspDocumentSync {
 		var lintFindings = protocol.lint.findings(document, token);
 		var served = servedPull(protocol, document, token);
 		if (served != null)
-			return diagnosticReport(document.uri, document.version, protocol.diagnosticContext(document.path), served,
-				cast previous, document.snapshot, lintFindings);
+			return diagnosticReport(document.uri, document.version, protocol.diagnosticContext(document.path),
+				served.diagnostics, cast previous, document.snapshot, LspLint.together(lintFindings, served.lint));
 		protocol.ensureAnalyzed(document, token);
 		token.check();
 		var path = protocol.compilerPath(document),
@@ -769,7 +803,8 @@ class LspDocumentSync {
 			throw new LspRequestError(-32801, "Diagnostic snapshot does not match the current document version");
 		// What the background pass publishes for an open document, as a session's pull answers it too.
 		return diagnosticReport(document.uri, document.version, protocol.diagnosticContext(document.path),
-			local.moduleDiagnostics(state), cast previous, document.snapshot, lintFindings);
+			local.moduleDiagnostics(state), cast previous, document.snapshot,
+			LspLint.together(lintFindings, protocol.lint.typedFindings(document, local.compiler, state, token)));
 	}
 
 	function workspaceDiagnostic(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
@@ -784,7 +819,7 @@ class LspDocumentSync {
 		}
 		// The modules of a configuration whose check session runs are analysed there, as the background diagnostics are.
 		var analysed = analyzeTargetsByConfiguration(protocol, protocol.diagnosedModules(), token, false, false),
-			modules = analysedModules(protocol, analysed.modules);
+			modules = analysedModules(protocol, analysed.modules, token);
 		protocol.lastQueryServed = analysed.served > 0 && analysed.analysedHere == 0;
 		modules.sort((left, right) -> Reflect.compare(protocol.project.diskPath(left.path),
 			protocol.project.diskPath(right.path)));
@@ -796,7 +831,8 @@ class LspDocumentSync {
 				open = protocol.documents.forPath(diskPath),
 				version:Null<Int> = open == null ? null : open.version,
 				diagnostics = module.diagnostics,
-				lintFindings = open != null ? protocol.lint.findings(open, token) : LspLint.EMPTY_FINDINGS,
+				lintFindings = open != null ? LspLint.together(protocol.lint.findings(open, token), module.lint)
+					: LspLint.EMPTY_FINDINGS,
 				report:Dynamic = diagnosticReport(uri, version, protocol.diagnosticContext(diskPath), diagnostics,
 					previous.get(uri), open != null ? open.snapshot : null, lintFindings);
 			Reflect.setField(report, "uri", uri);

@@ -98,6 +98,12 @@ Opt-in syntax and correctness rules can be enabled via `--only RULE` or `[lint] 
 In an editor, a file's `[lint]` rules that have a safe rewrite show it as a quick fix. With `single-arm-switch` on, a switch whose
 second arm is a `default:` with statements also offers an `if` with an `else`; the rule does not report that switch.
 
+These typed rules also show in an open document as it is written, when its `[lint]` or its workspace's `[defaults.lint]`
+enables them: `discarded-result`, `integer-text`, `mutex-defer-release`, `no-typedef-mutation`, `shared-mutable-static`,
+`throw-non-exception`, `unbound-local`, `unclosed-disposable` and `undisposed-field`. The editor reads them from the analysis
+that gives the document its errors, and leaves out a rule that `[lint.excludeFilesByRule]` excludes the file from or that a
+`// @lint:off RULE` comment turns off. The other typed rules run from the command line only.
+
 Select or exclude rules and groups on the command line:
 
 ```sh

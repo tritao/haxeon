@@ -1969,6 +1969,10 @@ class PackageManifest {
 			? manifestPath : Path.join([Sys.getCwd(), manifestPath])));
 
 	/** Finds `[defaults]` and `[dependencies]` in the nearest enclosing `*.workspace.toml` (or legacy `*.workspace.json`) above `manifestPath`. */
+	/** The workspace file whose `[defaults]` the manifest at `manifestPath` inherits; null for a package in no workspace. */
+	public static function workspaceFileOf(manifestPath:String):Null<String>
+		return findWorkspaceContext(manifestPath)?.path;
+
 	static function findWorkspaceContext(manifestPath:String):Null<WorkspaceContext> {
 		var absolute = Path.normalize(Path.isAbsolute(manifestPath)
 			? manifestPath : Path.join([Sys.getCwd(), manifestPath]));

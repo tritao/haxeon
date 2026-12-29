@@ -4,7 +4,9 @@ import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.formatter.FormatToken;
 import compiler.formatter.FormatToken.FormatTokenTools;
+import compiler.service.UnusedImports.ImportTarget;
 import compiler.syntax.Ast.AstExpression;
+import compiler.syntax.Ast.AstImport;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
@@ -365,5 +367,24 @@ class NoUnsafeCastLint {
 				| DefaultArgument(_) | BreakExpression(_) | ContinueExpression(_) | NativeLayoutQuery(_, _, _, _)
 				| KeyPathLiteral(_, _, _) | NewMap(_, _, _):
 		}
+	}
+
+	/** Whether an import brings in `name` as an abstract or typedef, which a value cannot be tested against at run time. */
+	public static function importsErasedType(imports:Array<AstImport>, name:String,
+			resolve:(String) -> Null<ImportTarget>):Bool {
+		for (item in imports) {
+			var last = item.path.substr(item.path.lastIndexOf(".") + 1);
+			if ((item.alias ?? last) != name)
+				continue;
+			var target = resolve(item.path);
+			if (target != null)
+				for (declarations in [
+					[for (alias in target.program.aliases) alias.name],
+					[for (declaration in target.program.abstracts) declaration.name]
+				])
+					if (declarations.contains(last))
+						return true;
+		}
+		return false;
 	}
 }

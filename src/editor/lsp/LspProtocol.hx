@@ -92,6 +92,9 @@ class LspProtocol {
 	 */
 	final servedDiagnostics:Map<String, Array<Diagnostic>> = [];
 
+	/** What the typed lint rules found in the open documents a check session last served, as `servedDiagnostics` keeps the rest. */
+	final servedLint:Map<String, Array<LspLint.LintFinding>> = [];
+
 	/**
 	 * Whether a check session answered the last query (`servedIn`) or pull of diagnostics (`servedPull`, and every module of a
 	 * workspace pull).

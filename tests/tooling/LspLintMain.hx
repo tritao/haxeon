@@ -7,6 +7,8 @@ import editor.lsp.LspLint;
 import editor.lsp.LspProtocol;
 import haxe.Json;
 import haxe.io.Path;
+import lint.ModuleLint;
+import lint.TypedLint;
 import std.fs.FileTree;
 import sys.FileSystem;
 import sys.io.File;
@@ -43,6 +45,10 @@ class LspLintMain {
 		qualityRuleQuickFixes();
 		findingsKeptByText();
 		cancelledPass();
+		registryFindings();
+		typedFindings();
+		typedFindingsMoved();
+		typedRulesTurnedOff();
 		Sys.println("PASS: LspLintMain");
 	}
 
@@ -684,9 +690,11 @@ class LspLintMain {
 			var document = new LspDocument(uri, path, 1, source),
 				expected = Json.stringify(new LspLint("stdlib").findings(document)),
 				counting = new StepToken(-1);
-			new LspLint("stdlib").findings(document, counting);
-			assertTrue(counting.steps > 30,
-				'a pass can be cancelled between its rules, not at ${counting.steps} steps');
+			var counted = new LspLint("stdlib");
+			counted.findings(document, counting);
+			var active = @:privateAccess counted.rulesOf(document).syntax.length;
+			assertTrue(active > 10 && counting.steps > active,
+				'a pass can be cancelled before each of its $active rules, not at ${counting.steps} steps');
 			for (step in 0...counting.steps) {
 				var lint = new LspLint("stdlib"), cancelled = false;
 				try
@@ -788,6 +796,343 @@ class LspLintMain {
 			throw e;
 		}
 		FileTree.removeAll(root).unwrap();
+	}
+
+	/** One text with a finding of most ways a rule of `LintRegistry` is shown, and what the editor shows of each. */
+	static final SHOWN = [
+		"package app;",
+		"",
+		"import std.text.StringBuilder;",
+		"import app.Other;",
+		"",
+		"/** Orphaned. */",
+		"/** Attached. */",
+		"class Shown {",
+		"\tpublic static inline var LIMIT = 10;",
+		"\tpublic static var shared = 0;",
+		"\tpublic var size(get, null):Int;",
+		"\tvar name:String;",
+		"",
+		"\tpublic function new(name:String) {",
+		"\t\tthis.name = name;",
+		"\t}",
+		"",
+		"\tfunction get_size():Int",
+		"\t\treturn 1;",
+		"",
+		"\tfunction run(items:Array<Int>, given:Null<String>, unused:Int, value:Any):Int {",
+		"\t\tvar first = 1, second = 2;",
+		"\t\titems.resize(0);",
+		"\t\tfinal text = given == null ? \"none\" : given;",
+		"\t\tfinal made:Shown = cast value;",
+		"\t\tfinal same = first == 1 ? second : second;",
+		"\t\tif (first > second) first = 3;",
+		"\t\tfinal has = items.indexOf(1) >= 0 || first > 1 && second > 1;",
+		"\t\titems.map(function(item) return item + 1);",
+		"\t\tfor (item in items) {",
+		"\t\t\tfinal text = item;",
+		"\t\t\ttrace(text);",
+		"\t\t}",
+		"\t\tif (has) {",
+		"\t\t\treturn 1;",
+		"\t\t} else {",
+		"\t\t\ttrace(text, new Shown(\"a\"), made, same);",
+		"\t\t}",
+		"\t\treturn 2;",
+		"\t}",
+		"}",
+		""
+	];
+
+	/** The rule, the first line of the text marked, the fix's title and what it writes, in the order shown. */
+	static final SHOWN_FINDINGS:Array<String> = [
+		"import-order ~ import std.text.StringBuilder; ~ Sort imports ~ import app.Other;\nimport std.text.StringBuilder;",
+		"unused-imports ~ import std.text.StringBuilder; ~ Remove unused import std.text.StringBuilder ~ ",
+		"orphaned-doc-comment ~ / ~  ~ ",
+		"prefer-inline-final ~ var ~ Replace \"var\" with \"final\" ~ final",
+		"shared-mutable-static ~ shared ~  ~ ",
+		"legacy-property ~ var size(get, null) ~  ~ ",
+		"constructor-params ~ var name:String; ~ Promote \"name\" to constructor parameter ~ ||var ",
+		"unused-parameter ~ u ~  ~ ",
+		"single-declarator-per-var ~ var first = 1,  ~ Split into one variable per declaration ~ ;\n\t\tvar ",
+		"resize-to-empty ~ resize ~ Replace \"resize(0)\" with \"truncate(0)\" ~ truncate",
+		"prefer-null-coalesce ~ given == null ? \"none\" : given ~ Replace with \"given ?? \"none\"\" ~ given ?? \"none\"",
+		"no-unsafe-cast ~ cast value ~  ~ ",
+		"duplicate-branch ~ f ~  ~ ",
+		"prefer-stdlib-methods ~ items.indexOf(1) >= 0 ~ Replace with \"items.contains(1)\" ~ items.contains(1)",
+		"mixed-logical-operators ~ first > 1 && second > 1 ~ Add clarifying parentheses ~ (first > 1 && second > 1)",
+		"function-lambda ~ function(item) return  ~ Convert to arrow lambda ~ item -> ",
+		"shadowed-local ~ text ~ Rename to \"innerText\" ~ innerText|innerText",
+		"redundant-else-after-jump ~ else { ~ Remove redundant \"else\" ~ \n\t\ttrace(text, new Shown(\"a\"), made, same);",
+		"redundant-new ~ new ~ Remove redundant \"new\" ~ "
+	];
+
+	/** The rules `haxeon lint` runs say of a text what the editor always showed of it, and what to call the fix. */
+	static function registryFindings():Void {
+		var root = createTempDir("lsp-lint-registry");
+		try {
+			var path = Path.join([root, "src", "app", "Shown.hx"]), source = SHOWN.join("\n");
+			FileSystem.createDirectory(Path.directory(path));
+			File.saveContent(Path.join([root, "haxeon.toml"]),
+				'[package]\nname = "app"\n\n[lint]\npreset = "strict"\nenable = ["object-initializer", '
+				+ '"shared-mutable-static", "single-declarator-per-var", "unused-parameter"]\n');
+			File.saveContent(path, source);
+			var document = new LspDocument(FileUri.fromPath(path), path, 1, source),
+				shown = [for (finding in new LspLint("stdlib").findings(document))
+					[
+						finding.rule,
+						document.snapshot.slice(finding.start, finding.end).split("\n")[0],
+						finding.fixTitle ?? "",
+						[for (edit in finding.edits) edit.newText].join("|")
+					].join(" ~ ")];
+			if (Sys.getEnv("LSP_LINT_SHOW") != null)
+				for (line in shown)
+					Sys.println(Json.stringify(line));
+			assertEqual(shown.join("\n"), SHOWN_FINDINGS.join("\n"), "what the editor shows of the registry's rules");
+		} catch (e:haxe.Exception) {
+			_ = FileTree.removeAll(root);
+			throw e;
+		}
+		_ = FileTree.removeAll(root);
+	}
+
+	/** A finding of each rule of `ModuleLint`, on the line the comment beside it names the rule on. */
+	static final TYPED_SOURCE = [
+		"package app;",
+		"",
+		"import app.Handle;",
+		"import std.thread.Mutex;",
+		"",
+		"typedef Point = {x:Int};",
+		"",
+		"class Holder implements std.Disposable {",
+		"\tfinal handle:Handle = new Handle(); // undisposed-field",
+		"\tstatic final kept:Handle = new Handle(); // shared-mutable-static",
+		"",
+		"\tpublic function new() {}",
+		"",
+		"\tpublic function dispose():Void {",
+		"\t\ttrace(1);",
+		"\t}",
+		"}",
+		"",
+		"function maybe():Null<Result<Int, String>>",
+		"\treturn Ok(1);",
+		"",
+		"function main():Void {",
+		"\tvar loose; // unbound-local",
+		"\tmaybe(); // discarded-result",
+		"\tfinal open = new Handle(); // unclosed-disposable",
+		"}",
+		"",
+		"function other(point:Point, mutex:Mutex):Int {",
+		"\tpoint.x = 2; // no-typedef-mutation",
+		"\tmutex.acquire(); // mutex-defer-release",
+		"\tif (point.x > 3)",
+		"\t\tthrow 3; // throw-non-exception",
+		"\treturn \"text\".length; // integer-text",
+		"}",
+		""
+	];
+
+	static final HANDLE = [
+		"package app;",
+		"",
+		"class Handle implements std.Disposable {",
+		"\tpublic var uses = 0;",
+		"\tpublic function new() {}",
+		"\tpublic function dispose():Void uses = 0;",
+		"}",
+		""
+	];
+
+	/** A project whose rules are `ModuleLint.RULES` by its workspace's default, with `Handle` and `source` as `Main` on disk. */
+	static function typedProject(source:String, manifest = "", workspace = ""):{root:String, path:String, uri:String} {
+		var root = createTempDir("lsp-lint-typed"),
+			path = Path.join([root, "app", "src", "app", "Main.hx"]);
+		FileSystem.createDirectory(Path.directory(path));
+		File.saveContent(Path.join([root, "demo.workspace.toml"]),
+			'version = 1\nmembers = ["app"]\n\n[defaults.lint]\nenable = ['
+			+ [for (rule in ModuleLint.RULES) '"$rule"'].join(", ") + ']\ndisable = ["default"]\n$workspace');
+		File.saveContent(Path.join([root, "app", "haxeon.toml"]),
+			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n$manifest');
+		File.saveContent(Path.join([root, "app", "src", "app", "Handle.hx"]), HANDLE.join("\n"));
+		File.saveContent(path, source);
+		return {root: root, path: path, uri: FileUri.fromPath(path)};
+	}
+
+	/** The lint findings among `diagnostics`, as `rule:line` from the first line on. */
+	static function lintLines(diagnostics:Array<Dynamic>):Array<String>
+		return [
+			for (diagnostic in diagnostics)
+				if (diagnostic.source == "haxeon-lint") '${diagnostic.code}:${diagnostic.range.start.line + 1}'
+		];
+
+	/** What `lintLines` is of `lines`, by their comments. */
+	static function commentedLines(lines:Array<String>):Array<String>
+		return [for (index in 0...lines.length) {
+			var at = lines[index].indexOf("// ");
+			if (at >= 0) '${lines[index].substr(at + 3)}:${index + 1}';
+		}];
+
+	static function same(actual:Array<String>, expected:Array<String>, message:String):Void {
+		var left = actual.copy(), right = expected.copy();
+		left.sort(Reflect.compare);
+		right.sort(Reflect.compare);
+		assertEqual(left.join("\n"), right.join("\n"), message);
+	}
+
+	/**
+	 * The typed rules show in an open document as it is typed, where `haxeon lint` reports them and in its words, and an edit
+	 * brings them up to date by what the analysis typed for it: nothing of the module beside it is typed again.
+	 */
+	static function typedFindings():Void {
+		var lines = TYPED_SOURCE.copy(), project = typedProject(lines.join("\n"));
+		try {
+			var protocol = makeProtocol(project.root),
+				lint = @:privateAccess protocol.lint,
+				uri = project.uri,
+				version = 1;
+			function edited():Array<Dynamic>
+				return findPublishedDiagnostics(changeDocument(protocol, uri, ++version, lines.join("\n")), uri);
+			var opened = findPublishedDiagnostics(openDocument(protocol, uri, lines.join("\n")), uri);
+			same(lintLines(opened), commentedLines(lines), "the typed rules of an opened document");
+			var pulled = pullDiagnostics(protocol, 7000, uri);
+			same(lintLines(pulled), commentedLines(lines), "the typed rules of pulled diagnostics");
+			for (rule in ModuleLint.RULES) {
+				var reported = TypedLint.find(rule, [project.path], "/").lines,
+					shown = findLintDiagnostic(opened, rule);
+				assertEqual(reported.join("\n"),
+					shown == null ? "" : '${project.path}:${shown.range.start.line + 1}: ${shown.message}',
+					'what haxeon lint says of $rule');
+			}
+
+			// Nothing is found again until something changes.
+			var before = lint.typedAnalyses;
+			for (index in 0...4)
+				pullDiagnostics(protocol, 7001 + index, uri);
+			assertEqual(lint.typedAnalyses, before, "typed rules run for a document already linted");
+
+			var modules = @:privateAccess protocol.localService().compiler.modules,
+				handle = modules.get("app.Handle");
+			if (handle == null)
+				throw "app.Handle is not loaded";
+			var typed = handle.units.versionStamp();
+
+			// A body typed alone: the finding goes, one it moves is moved, and one it adds is shown.
+			lines[lines.indexOf("\tmaybe(); // discarded-result")] = "\t_ = maybe();";
+			same(lintLines(edited()), commentedLines(lines), "once the Result is dropped explicitly");
+			lines.insert(lines.indexOf("\t_ = maybe();"), "\tmaybe(); // discarded-result");
+			same(lintLines(edited()), commentedLines(lines), "once a line above is written");
+			// `dispose()` is read as it is written now, though its class is not declared again.
+			lines[lines.indexOf("\t\ttrace(1);")] = "\t\thandle.dispose();";
+			lines[8] = "\tfinal handle:Handle = new Handle();";
+			same(lintLines(edited()), commentedLines(lines), "once dispose() disposes of the field");
+			lines[lines.indexOf("\t\thandle.dispose();")] = "\t\ttrace(1);\n\t\ttrace(2);";
+			lines = lines.join("\n").split("\n");
+			lines[8] = "\tfinal handle:Handle = new Handle(); // undisposed-field";
+			same(lintLines(edited()), commentedLines(lines), "once it no longer does");
+
+			// An error in one body leaves what is found in the others.
+			var broken = lines.indexOf("\tvar loose; // unbound-local");
+			lines.insert(broken, "\tvar wrong:Int = \"text\";");
+			var beside = lintLines(edited());
+			for (rule in ["no-typedef-mutation", "mutex-defer-release", "throw-non-exception", "integer-text"])
+				assertTrue(beside.contains(Lambda.find(commentedLines(lines),
+					line -> StringTools.startsWith(line, rule))
+					?? rule), 'no $rule beside an error, got $beside');
+			lines.splice(broken, 1);
+			same(lintLines(edited()), commentedLines(lines), "once the error is gone");
+			var after = modules.get("app.Handle");
+			assertTrue(after != null && after.units.versionStamp() == typed, "an edit of Main types Handle again");
+
+			// A pass can be given up between two typed rules, and keeps nothing.
+			lint.invalidate();
+			var document = @:privateAccess protocol.documents.get(uri),
+				local = @:privateAccess protocol.localService(),
+				state = local.compiler.modules.get("app.Main");
+			if (state == null)
+				throw "app.Main is not loaded";
+			var counting = new StepToken(-1);
+			lint.typedFindings(document, local.compiler, state, counting);
+			assertTrue(counting.steps >= ModuleLint.RULES.length, "a check before each typed rule");
+			for (step in 0...counting.steps) {
+				lint.invalidate();
+				var cancelled = false;
+				try
+					lint.typedFindings(document, local.compiler, state, new StepToken(step))
+				catch (_:CancellationError)
+					cancelled = true;
+				assertTrue(cancelled, 'typed rules cancelled at step $step ended');
+				assertEqual(@:privateAccess lint.cachedTyped.length, 0, "typed findings kept of a pass given up");
+			}
+		} catch (e:haxe.Exception) {
+			_ = FileTree.removeAll(project.root);
+			throw e;
+		}
+		_ = FileTree.removeAll(project.root);
+	}
+
+	/** An edit types few of the bodies it only moves: what is found in the rest is where they are now, not where they were. */
+	static function typedFindingsMoved():Void {
+		var lines = ["package app;", "", "function main():Void {", "\ttrace(0);", "}", ""];
+		for (index in 0...150) {
+			lines.push('function f$index():Int {');
+			lines.push('\treturn "text$index".length; // integer-text');
+			lines.push("}");
+		}
+		lines.push("class Statics {");
+		lines.push("\tstatic final kept:Array<Int> = [1]; // shared-mutable-static");
+		lines.push("}");
+		var project = typedProject(lines.join("\n"));
+		try {
+			var protocol = makeProtocol(project.root);
+			same(lintLines(findPublishedDiagnostics(openDocument(protocol, project.uri, lines.join("\n")),
+				project.uri)), commentedLines(lines), "a long document");
+			for (version in 2...5) {
+				lines.insert(3, '\ttrace($version);');
+				same(lintLines(findPublishedDiagnostics(changeDocument(protocol, project.uri, version,
+					lines.join("\n")),
+					project.uri)), commentedLines(lines), 'a long document moved by edit $version');
+			}
+		} catch (e:haxe.Exception) {
+			_ = FileTree.removeAll(project.root);
+			throw e;
+		}
+		_ = FileTree.removeAll(project.root);
+	}
+
+	/** A manifest, the workspace, or the file itself turns a typed rule off for a document, and the others stay. */
+	static function typedRulesTurnedOff():Void {
+		function shown(source:Array<String>, manifest:String, workspace:String):Array<String> {
+			var text = source.join("\n"), project = typedProject(text, manifest, workspace), found:Array<String>;
+			try
+				found = lintLines(findPublishedDiagnostics(openDocument(makeProtocol(project.root), project.uri, text),
+					project.uri))
+			catch (e:haxe.Exception) {
+				_ = FileTree.removeAll(project.root);
+				throw e;
+			}
+			_ = FileTree.removeAll(project.root);
+			return found;
+		}
+		function without(lines:Array<String>, rules:Array<String>):Array<String>
+			return commentedLines(lines).filter(line -> !rules.contains(line.split(":")[0]));
+		var lines = TYPED_SOURCE;
+		same(shown(lines, '\n[lint]\ndisable = ["discarded-result", "shared-mutable-static"]\n', ""),
+			without(lines, ["discarded-result", "shared-mutable-static"]), "rules the manifest disables");
+		same(shown(lines, "",
+			'\n[lint.excludeFilesByRule]\ninteger-text = ["app/src/app/Main.hx"]\nunbound-local = ["Handle.hx"]\n'),
+			without(lines, ["integer-text"]), "a rule the workspace leaves the file out of");
+		same(shown(lines, "", '\n[lint]\nexcludeFiles = ["Main.hx"]\n'), [], "a file the workspace does not lint");
+		var off = lines.copy();
+		off.insert(1, "");
+		off[2] = "@lint:off integer-text: a count";
+		off[2] = "// " + off[2];
+		off.insert(3, "// @lint:off undisposed-field");
+		same(shown(off, "", ""),
+			without(off, ["integer-text", "undisposed-field"]).filter(line -> !StringTools.startsWith(line, "@lint")),
+			"rules the file turns off");
 	}
 
 	static function requestCodeActions(protocol:LspProtocol, id:Int, uri:String, range:Dynamic):Array<Dynamic> {
