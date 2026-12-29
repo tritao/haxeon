@@ -91,6 +91,16 @@ class HashLinkBackendSession implements BackendSession {
 					lowered.fn.pack(scratch);
 	}
 
+	/** Moves the packed functions, with the requests they made, out of the heap (`ColdArena`): called by a waiting server. */
+	public function keepLoweredCold():Void {
+		var tables = loweredTables;
+		if (tables != null)
+			for (lowered in tables.lowered) {
+				lowered.fn.keepCold();
+				lowered.requests.keepCold();
+			}
+	}
+
 	/** Lowering keeps what it made of each function (`HlFunctionQueries`), and lowers again the ones a build changed. */
 	public function readsEveryFunction():Bool
 		return false;

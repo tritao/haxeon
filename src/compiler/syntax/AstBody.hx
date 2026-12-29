@@ -292,6 +292,12 @@ final class AstSpanSlab {
 
 	/** Holds the span slab packed (8-byte plane transpose + LZ4) and frees the raw slab; returns bytes freed. */
 	public function pack(scratch:compiler.core.Lz4Scratch):Int {
+		var freed = packSlab(scratch);
+		compiler.core.ColdArena.keep(packed);
+		return freed;
+	}
+
+	function packSlab(scratch:compiler.core.Lz4Scratch):Int {
 		var at = raw;
 		if (at.isNull())
 			return 0;
@@ -523,6 +529,12 @@ final class AstBody {
 	 * unpacks itself. Returns the bytes this freed, 0 for a body already packed, a small one, or one that packs poorly.
 	 */
 	public function pack(scratch:compiler.core.Lz4Scratch, ?names:compiler.core.SharedNames):Int {
+		var freed = packColumns(scratch, names);
+		compiler.core.ColdArena.keep(packed);
+		return freed;
+	}
+
+	function packColumns(scratch:compiler.core.Lz4Scratch, names:Null<compiler.core.SharedNames>):Int {
 		if (names != null && !namesShared) {
 			namesShared = true;
 			names.within(cast strings);

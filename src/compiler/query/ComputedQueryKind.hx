@@ -1,5 +1,6 @@
 package compiler.query;
 
+import compiler.core.IntColumn;
 import compiler.core.InternalError;
 import compiler.query.QueryErrors.QueryCycle;
 import compiler.query.QueryErrors.QueryReuseMismatch;
@@ -67,7 +68,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * The memos' reads (`QueryRead`), each memo's in one run after the count of its reads; the run at 0 is empty, the run of every
 	 * memo that read nothing. A run a memo no longer has is garbage until `compact`.
 	 */
-	var pool:Array<Int> = [0];
+	var pool = IntColumn.of([0]);
 
 	var garbage = 0;
 
@@ -413,7 +414,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		if (hasReads) {
 			var count = pool[at];
 			output.int(count);
-			output.ints(pool, at + 1, count);
+			output.column(pool, at + 1, count);
 		}
 		return slot;
 	}
@@ -1035,8 +1036,12 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		}
 		if (pool.length > poolRoom) {
 			poolRoom = compiler.core.Arrays.roomFor(pool.length);
-			pool = compiler.core.Arrays.fitted(pool);
+			var fitted = new IntColumn();
+			fitted.reserve(poolRoom);
+			fitted.appendFrom(pool);
+			pool = fitted;
 		}
+		pool.keepCold();
 	}
 
 	/** Drops every memo and the columns, for a compile that keeps no session: their values would stay alive. */
@@ -1056,7 +1061,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		changes = new NarrowColumn();
 		computedAt = new NarrowColumn();
 		readsAt = new NarrowColumn();
-		pool = [0];
+		pool = IntColumn.of([0]);
 		valuesRoom = 0;
 		poolRoom = 0;
 		garbage = 0;
@@ -1207,7 +1212,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 				break;
 			}
 		if (!inOrder) {
-			var held = pool.slice(at + 1, at + 1 + reads.length), given = reads.copy();
+			var held = [for (index in 0...reads.length) pool[at + 1 + index]], given = reads.copy();
 			held.sort((left, right) -> left < right ? -1 : left > right ? 1 : 0);
 			given.sort((left, right) -> left < right ? -1 : left > right ? 1 : 0);
 			for (index in 0...given.length)
@@ -1250,7 +1255,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			garbage = 0;
 			return;
 		}
-		var kept:Array<Int> = [0];
+		var kept = IntColumn.of([0]);
 		for (slot in 0...given) {
 			var at = readSlotAt(slot);
 			if (at > 0) {

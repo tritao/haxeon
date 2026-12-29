@@ -1,5 +1,6 @@
 package compiler.semantic;
 
+import compiler.core.NameIndex;
 import compiler.query.NarrowColumn;
 import compiler.semantic.GenericSpecializationRegistry.GenericSpecializationRequest;
 
@@ -212,9 +213,13 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 * The names facts have, each once and numbered: a declaration's facts of its several aspects share its name. By name, the fact of
 	 * it made last; by fact, its name and the fact of the same name made before it (0 for none, else its id plus 1).
 	 */
-	var nameNumbers:Map<String, Int> = [];
+	var nameNumbers = new FactNames();
 
-	var texts:Array<String> = [];
+	var texts(get, never):Array<String>;
+
+	inline function get_texts():Array<String>
+		return nameNumbers.texts;
+
 	var newest:Array<Int> = [];
 	var named = new NarrowColumn();
 	var older = new NarrowColumn();
@@ -286,8 +291,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	public function clear():Void {
 		cancelPendingLoad();
 		storedKeys.forget();
-		nameNumbers = [];
-		texts = [];
+		nameNumbers = new FactNames();
 		newest = [];
 		named = new NarrowColumn();
 		older = new NarrowColumn();
@@ -408,11 +412,11 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	}
 
 	function rawId(aspect:FactAspect, name:String):Int {
-		var number = nameNumbers.get(name), made = aspects.length;
-		if (number == null) {
+		var number = nameNumbers.find(name), made = aspects.length;
+		if (number < 0) {
 			number = texts.length;
-			nameNumbers.set(name, number);
 			texts.push(name);
+			nameNumbers.add(name, number);
 			newest.push(-1);
 		} else {
 			var known = factOf(aspect, number);
@@ -439,8 +443,8 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	/** The fact `aspect` of `name`, or -1, without loading what the store holds. */
 	function known(aspect:FactAspect, name:String):Int {
-		var number = nameNumbers.get(name);
-		return number == null ? -1 : factOf(aspect, number);
+		var number = nameNumbers.find(name);
+		return number < 0 ? -1 : factOf(aspect, number);
 	}
 
 	inline function nameOf(id:Int):String
@@ -463,6 +467,8 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		super.releaseScratch();
 		for (column in [named, older, aspects, throughAt, printChangedAt, stateChangedAt])
 			column.narrow();
+		nameNumbers.keepCold();
+		prints.keepCold();
 	}
 
 	/** The fact `aspect` of `owner.member`, as `id` gives it, with the name built only the first time the member is named. */
@@ -1427,4 +1433,15 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		ensureLoaded();
 		return aspects.length;
 	}
+}
+
+/** The names facts have, by number, and the numbers by name. */
+private class FactNames extends NameIndex {
+	public final texts:Array<String> = [];
+
+	public function new()
+		super();
+
+	function text(number:Int):String
+		return texts[number];
 }

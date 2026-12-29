@@ -109,8 +109,8 @@ class SymbolTable {
 			return SymbolId.NONE;
 		var shard = shardOf(name);
 		shard.hold();
-		var existing = shard.byName.get(name);
-		if (existing != null) {
+		var existing = shard.byName.find(name);
+		if (existing >= 0) {
 			shard.lock.release();
 			return SymbolId.fromInt(existing);
 		}
@@ -135,7 +135,7 @@ class SymbolTable {
 		}
 		symbolCount = id + 1;
 		allocLock.release();
-		shard.byName.set(name, id);
+		shard.byName.add(name, id);
 		shard.lock.release();
 		return SymbolId.fromInt(id);
 	}
@@ -168,9 +168,9 @@ class SymbolTable {
 			return SymbolId.NONE;
 		var shard = shardOf(name);
 		shard.hold();
-		var existing = shard.byName.get(name);
+		var existing = shard.byName.find(name);
 		shard.lock.release();
-		return existing != null ? SymbolId.fromInt(existing) : SymbolId.NONE;
+		return existing >= 0 ? SymbolId.fromInt(existing) : SymbolId.NONE;
 	}
 
 	/** The table's own text of `name` when it is a symbol's, else `name`: for a name made anew that is kept for long. */
@@ -185,6 +185,11 @@ class SymbolTable {
 		var name = raw >= 0 && raw < FAST_SIZE ? fastNames[raw] : slowNameOf(raw);
 		return name != null ? name : missingSymbol(raw);
 	}
+
+	/** Moves the tables names are found by out of the heap (`ColdArena`): called by a waiting server, when no other thread runs. */
+	public static function keepCold():Void
+		for (shard in shards)
+			shard.byName.keepCold();
 
 	/** Number of interned symbols currently in the table, including `SymbolId.NONE` (`0`). */
 	public static function count():Int {
@@ -221,9 +226,15 @@ private class SymbolPairShard {
 	public function new() {}
 }
 
+/** Finds symbols by their names, which `SymbolTable` holds by id. */
+private class SymbolNames extends NameIndex {
+	function text(number:Int):String
+		return SymbolTable.nameOf(SymbolId.fromInt(number));
+}
+
 private class SymbolShard {
 	public final lock = new Mutex();
-	public final byName:Map<String, Int> = [];
+	public final byName = new SymbolNames();
 
 	public function new() {}
 

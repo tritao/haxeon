@@ -189,6 +189,26 @@ static void store_unmap(void *value) {
 #endif
 }
 
+/* The collected object for the mapping of `size` bytes at `data`, on the list. */
+static store_mapping *store_mapping_make(void *data, size_t size) {
+	store_mapping *mapping = (store_mapping *)hl_gc_alloc_finalizer(sizeof(store_mapping));
+	mapping->finalize = store_unmap;
+	mapping->data = data;
+	mapping->size = size;
+	STORE_LOCK();
+	mapping->next = store_mappings;
+	mapping->link = &store_mappings;
+	if (store_mappings != NULL) store_mappings->link = &mapping->next;
+	store_mappings = mapping;
+	STORE_UNLOCK();
+#ifdef HL_WIN
+	InterlockedAdd64((volatile LONG64 *)&store_mapped, (LONG64)size);
+#else
+	__atomic_add_fetch(&store_mapped, (int64)size, __ATOMIC_RELAXED);
+#endif
+	return mapping;
+}
+
 /*
  * Opens and maps `path` read-only into a GC-finalized `store_mapping`, or returns NULL: setting `*is_empty` for 0-byte files, else
  * after recording why, as std.fs's natives do (`hx_fs_fail`).
@@ -261,22 +281,7 @@ static store_mapping *store_map_open(vstring *path, bool *is_empty) {
 	}
 	size = (size_t)status.st_size;
 #endif
-	store_mapping *mapping = (store_mapping *)hl_gc_alloc_finalizer(sizeof(store_mapping));
-	mapping->finalize = store_unmap;
-	mapping->data = data;
-	mapping->size = size;
-	STORE_LOCK();
-	mapping->next = store_mappings;
-	mapping->link = &store_mappings;
-	if (store_mappings != NULL) store_mappings->link = &mapping->next;
-	store_mappings = mapping;
-	STORE_UNLOCK();
-#ifdef HL_WIN
-	InterlockedAdd64((volatile LONG64 *)&store_mapped, (LONG64)size);
-#else
-	__atomic_add_fetch(&store_mapped, (int64)size, __ATOMIC_RELAXED);
-#endif
-	return mapping;
+	return store_mapping_make(data, size);
 }
 
 /*
@@ -295,6 +300,122 @@ HL_PRIM hx_bytes *HL_NAME(__store_map)(vstring *path) {
 	return bytes;
 }
 DEFINE_PRIM(_ABSTRACT(hx_bytes),__store_map,_STRING);
+
+/*
+ * `size` bytes of a file of their own in `directory`, mapped to be written and read as memory is: for what a waiting process keeps
+ * but seldom reads (compiler.core.ColdArena), whose pages the system can write out and take back where a heap's it cannot. The file
+ * has no name once this returns, so it goes with the mapping or the process. Its blocks are allocated here, as a page the disk had
+ * no room for would fail at the write to it. NULL where that cannot be done (and on Windows): the caller keeps what it has.
+ */
+HL_PRIM hx_bytes *HL_NAME(__store_scratch)(vstring *directory, int size) {
+	if (directory == NULL || size <= 0) hl_error("Invalid scratch mapping");
+#ifdef HL_WIN
+	return NULL;
+#else
+	char *owned = hx_utf8_copy(directory);
+	size_t length = strlen(owned);
+	static const char name[] = "/.cold-XXXXXX";
+	char *path = malloc(length + sizeof(name));
+	if (path == NULL) {
+		free(owned);
+		return NULL;
+	}
+	memcpy(path, owned, length);
+	memcpy(path + length, name, sizeof(name));
+	free(owned);
+	int descriptor = mkstemp(path);
+	if (descriptor < 0) {
+		free(path);
+		return NULL;
+	}
+	unlink(path);
+	free(path);
+	fcntl(descriptor, F_SETFD, FD_CLOEXEC);
+	bool allocated;
+#ifdef __linux__
+	allocated = posix_fallocate(descriptor, 0, size) == 0;
+#else
+	static const char zeros[1 << 16];
+	size_t written = 0;
+	while (written < (size_t)size) {
+		size_t rest = (size_t)size - written;
+		ssize_t count = write(descriptor, zeros, rest < sizeof(zeros) ? rest : sizeof(zeros));
+		if (count < 0 && errno == EINTR) continue;
+		if (count <= 0) break;
+		written += (size_t)count;
+	}
+	allocated = written == (size_t)size;
+#endif
+	void *data = allocated ? mmap(NULL, (size_t)size, PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0) : MAP_FAILED;
+	close(descriptor);
+	if (data == MAP_FAILED) return NULL;
+	store_mapping *mapping = store_mapping_make(data, (size_t)size);
+	hx_bytes *bytes = hx_bytes_wrap((vbyte *)data, size);
+	bytes->owner = mapping;
+	return bytes;
+#endif
+}
+DEFINE_PRIM(_ABSTRACT(hx_bytes),__store_scratch,_STRING _I32);
+
+/* Whether `at` is in a mapping, whoever made it. */
+HL_PRIM bool HL_NAME(__store_holds)(vbyte *at) {
+	bool held = false;
+	STORE_LOCK();
+	for (store_mapping *mapping = store_mappings; mapping != NULL && !held; mapping = mapping->next)
+		held = (char *)at >= (char *)mapping->data && (char *)at < (char *)mapping->data + mapping->size;
+	STORE_UNLOCK();
+	return held;
+}
+DEFINE_PRIM(_BOOL,__store_holds,_BYTES);
+
+/*
+ * Has `bytes` hold what it holds in `target` (`__store_scratch`) from `offset`, copied there, so its own block is the collector's to
+ * free; every holder of `bytes` reads the same bytes as before. Nothing for Bytes over memory another object owns. No view of `bytes`
+ * may be kept, as it would read the block that is gone.
+ */
+HL_PRIM bool HL_NAME(__store_move)(hx_bytes *bytes, hx_bytes *target, int offset) {
+	if (bytes == NULL || bytes->owner != NULL || bytes->roots != NULL || bytes->length == 0) return false;
+	hx_bytes_bounds(target, offset, bytes->length);
+	vbyte *to = target->data + offset;
+	memcpy(to, bytes->data, bytes->length);
+	hl_gc_store_ref(&bytes->owner, target, &hlt_abstract);
+	hl_gc_store_ref(&bytes->data, to, &hlt_bytes);
+	return true;
+}
+DEFINE_PRIM(_BOOL,__store_move,_ABSTRACT(hx_bytes) _ABSTRACT(hx_bytes) _I32);
+
+HL_PRIM int HL_NAME(__store_text_size)(vstring *text) {
+	return hx_string_units(text);
+}
+DEFINE_PRIM(_I32,__store_text_size,_STRING);
+
+HL_PRIM bool HL_NAME(__store_holds_text)(vstring *text) {
+	return text != NULL && HL_NAME(__store_holds)((vbyte *)text->bytes);
+}
+DEFINE_PRIM(_BOOL,__store_holds_text,_STRING);
+
+/*
+ * Has the String `text` read its storage, and the NUL after it, in `target` (`__store_scratch`) from `offset`. A String has no owner
+ * to hold the mapping by, so the caller keeps `target` for as long as any may hold the String. `over`, Bytes over the whole text
+ * (`__bytes_over_string`) or NULL, follow it; other Bytes over the old block keep that.
+ */
+HL_PRIM void HL_NAME(__store_move_text)(vstring *text, hx_bytes *over, hx_bytes *target, int offset) {
+	if (text == NULL) hl_error("Cannot move a null text");
+	int size = hx_string_units(text) + 1;
+	hx_bytes_bounds(target, offset, size);
+	vbyte *to = target->data + offset;
+	memcpy(to, hx_string_data(text), size);
+	if (over != NULL && over->owner == text && over->data == (vbyte *)text->bytes)
+		hl_gc_store_ref(&over->data, to, &hlt_bytes);
+	hl_gc_store_ref(&text->bytes, to, &hlt_bytes);
+}
+DEFINE_PRIM(_VOID,__store_move_text,_STRING _ABSTRACT(hx_bytes) _ABSTRACT(hx_bytes) _I32);
+
+/* `bytes` as the owner of a span over its memory (runtime.memory.Span.owner). */
+HL_PRIM vbyte *HL_NAME(__store_owner)(hx_bytes *bytes) {
+	return (vbyte *)bytes;
+}
+DEFINE_PRIM(_BYTES,__store_owner,_ABSTRACT(hx_bytes));
 
 /*
  * Raw read-only mapping handle for stock-Haxe HL builds (`portable.StoreNatives.map`), where `haxe.io.Bytes` is a Haxe class
@@ -361,8 +482,8 @@ DEFINE_PRIM(_VOID,__store_unmap_raw,_ABSTRACT(store_mapping));
 
 /*
  * Gives the pages of a mapping that `length` bytes from `offset` touch back to the system: they leave the resident set now, and the
- * next read of one brings it back from the file, or from the page cache, where it most often still is. The mapping is read-only, so
- * a page partly outside the range loses nothing either.
+ * next read of one brings it back from the file, or from the page cache, where it most often still is. A mapping is read-only or
+ * shared with its file, so a page written, or partly outside the range, loses nothing.
  */
 static void store_evict_pages(store_mapping *mapping, size_t offset, size_t length) {
 	if (length == 0) return;

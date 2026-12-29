@@ -71,6 +71,10 @@ abstract HlRequestList(Bytes) {
 	public inline function isSame(other:HlRequestList):Bool
 		return this == other.bytes();
 
+	/** Moves the list out of the heap (`ColdArena`). */
+	public inline function keepCold():Void
+		compiler.core.ColdArena.keep(this);
+
 	inline function bytes():Bytes
 		return this;
 

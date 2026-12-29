@@ -58,6 +58,10 @@ abstract IrPosition(Int) {
 			endColumn, flags));
 	}
 
+	/** Moves the table out of the heap (`ColdArena`): called by a waiting server, when no other thread runs. */
+	public static function keepCold():Void
+		IrPositionTable.keepCold();
+
 	/** A position the compiler made for `reason`: at `anchor` when given, else at no source location. */
 	public static function generatedAt(reason:String, ?anchor:SourceSpan):IrPosition
 		return anchor == null ? generated(reason) : ofSpan(anchor, reason);
@@ -228,10 +232,28 @@ private class IrPositionTable {
 			new IrPositionShard(emptySlots(INITIAL_SHARD_SLOTS))
 	];
 
-	// These tables never grow in place. A range comprehension allocates the exact
-	// length, while resizing an empty array reserves spare capacity for appends.
-	static function emptySlots(size:Int):Array<Int>
-		return [for (_ in 0...size) -1];
+	// These tables never grow in place, so each has room for exactly its length.
+	static function emptySlots(size:Int):IrColumn {
+		var slots = new IrColumn();
+		slots.reserve(size);
+		slots.resize(size);
+		for (index in 0...size)
+			slots[index] = -1;
+		return slots;
+	}
+
+	static function keepCold():Void {
+		for (index in 0...nextChunk) {
+			var chunk = chunks[index];
+			if (chunk != null)
+				chunk.keepCold();
+		}
+		for (chunk in wideChunks)
+			if (chunk != null)
+				chunk.keepCold();
+		for (shard in shards)
+			shard.slots.keepCold();
+	}
 
 	static inline function chunkOf(id:Int):IrColumn {
 		var chunk = chunks[id >> CHUNK_BITS];
@@ -469,12 +491,12 @@ private class IrPositionTable {
 
 private class IrPositionShard {
 	public final lock = new Mutex();
-	public var slots:Array<Int>;
+	public var slots:IrColumn;
 	public var count = 0;
 	public var chunk:Null<IrColumn> = null;
 	public var chunkBase = 0;
 	public var chunkNext = 0;
 
-	public function new(initialSlots:Array<Int>)
+	public function new(initialSlots:IrColumn)
 		slots = initialSlots;
 }

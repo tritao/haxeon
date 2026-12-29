@@ -88,6 +88,10 @@ abstract IntColumn(IntColumnStorage) {
 	public inline function release():Void
 		this.release();
 
+	/** Moves the entries out of the heap when a waiting server does so (`ColdArena`): they are read and written there. */
+	public inline function keepCold():Void
+		this.keepCold();
+
 	/** Removes `count` entries from `start`. */
 	public inline function splice(start:Int, count:Int):Void
 		this.splice(start, count);
@@ -255,8 +259,10 @@ private class IntColumnStorage extends Span<Int> {
 		if (required > MAX_ENTRIES)
 			throw new InternalError('An integer column cannot hold $required entries');
 		var grown:RawPtr<Int> = CollectedBlocks.allocate(required * 4).castTo(), old = base;
-		if (length > 0)
-			CollectedBlocks.copy(grown, 0, base, 0, length * 4);
+		// A column over another's block has no room of its own, whatever its length.
+		var kept = length < required ? length : required;
+		if (kept > 0)
+			CollectedBlocks.copy(grown, 0, base, 0, kept * 4);
 		base = grown;
 		owner = grown.castTo();
 		// A block the column made (it had room) is its alone, as `release` says: it goes back now, not at the next collection.
@@ -345,6 +351,23 @@ private class IntColumnStorage extends Span<Int> {
 		base = RawPtr.nullPtr();
 		owner = RawPtr.nullPtr();
 		length = 0;
+		capacity = 0;
+	}
+
+	public function keepCold():Void {
+		var arena = ColdArena.active();
+		if (arena == null || length == 0 || runtime.StoreNatives.holds(base))
+			return;
+		var at = arena.place(length * 4), chunk = arena.chunk;
+		if (at < 0 || chunk == null)
+			return;
+		var to:RawPtr<Int> = AtomicSlab.ofBytes(chunk).asBytes().offset(at).castTo(), old = base;
+		CollectedBlocks.copy(to, 0, old, 0, length * 4);
+		base = to;
+		owner = runtime.StoreNatives.owner(chunk);
+		if (capacity > 0)
+			CollectedBlocks.free(old);
+		// None is its own, so one more entry moves the column back.
 		capacity = 0;
 	}
 

@@ -1,5 +1,6 @@
 package compiler.ir.codec;
 
+import compiler.core.IntColumn;
 import compiler.core.InternalError;
 import compiler.ir.IrColumn;
 import compiler.ir.IrPosition;
@@ -67,7 +68,15 @@ class IrIdentityWriter {
 	 */
 	public function resolved(table:Bytes):IrIdentityReader
 		return IrIdentityReader.ofResolved(table, typeIndices.ids(typeEnds.length), symbolIndices.ids(symbols.length),
-			anchorIndices.ids(anchors.length), [for (index in 0...positions.length) positions[index]]);
+			anchorIndices.ids(anchors.length), positionIds());
+
+	function positionIds():IntColumn {
+		var ids = new IntColumn();
+		ids.reserve(positions.length);
+		for (index in 0...positions.length)
+			ids.push(positions[index]);
+		return ids;
+	}
 
 	/** Puts the length of each table in its section of `lengths`. */
 	function measure(lengths:Array<Int>):Void {
@@ -281,7 +290,7 @@ class IrIdentityReader {
 	var types:Null<Array<Int>> = null;
 	var symbols:Null<Array<Int>> = null;
 	var anchors:Null<Array<Int>> = null;
-	var positions:Null<Array<Int>> = null;
+	var positions:Null<IntColumn> = null;
 
 	/** The table `IrIdentityWriter.toBytes` wrote. */
 	public static function of(bytes:Bytes):IrIdentityReader {
@@ -297,7 +306,7 @@ class IrIdentityReader {
 	/** A reader of `table` with every index but the strings' resolved (`IrIdentityWriter.resolved`), holding a copy of the strings alone. */
 	@:allow(compiler.ir.codec)
 	static function ofResolved(table:Bytes, types:Array<Int>, symbols:Array<Int>, anchors:Array<Int>,
-			positions:Array<Int>):IrIdentityReader {
+			positions:IntColumn):IrIdentityReader {
 		var offsets:Array<Int> = [], lengths:Array<Int> = [];
 		IrBodyCodec.readSections(table, offsets, lengths);
 		var ends = lengths[IrBodyCodec.STRING_ENDS] * 4, size = lengths[IrBodyCodec.STRING_BYTES];
@@ -334,6 +343,14 @@ class IrIdentityReader {
 	 */
 	static inline function publish():Void {
 		runtime.memory.MemoryFence.full();
+	}
+
+	/** Moves the texts and the positions out of the heap (`ColdArena`), for a table a waiting server keeps to read bodies by. */
+	public function keepCold():Void {
+		compiler.core.ColdArena.keep(bytes);
+		var positions = this.positions;
+		if (positions != null)
+			positions.keepCold();
 	}
 
 	public function text(index:Int):String {
@@ -439,7 +456,10 @@ class IrIdentityReader {
 			throw new InternalError('IR body names position $index, which it does not have');
 		var cache = positions;
 		if (cache == null) {
-			cache = [for (_ in 0...positionCount) -1];
+			cache = new IntColumn();
+			cache.resize(positionCount);
+			for (entry in 0...positionCount)
+				cache[entry] = -1;
 			publish();
 			positions = cache;
 		}

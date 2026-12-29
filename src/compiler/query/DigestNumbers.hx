@@ -1,5 +1,7 @@
 package compiler.query;
 
+import compiler.core.IntColumn;
+
 import compiler.core.WideDigest;
 
 /**
@@ -10,12 +12,12 @@ class DigestNumbers {
 	static inline final LANES = 4;
 
 	/** By slot its entry plus one, or 0: a power of two of slots, at most half of them taken. */
-	var slots:Array<Int> = [];
+	var slots = new IntColumn();
 
 	/** By entry, its digest's four words and its number. */
-	final lanes:Array<Int> = [];
+	final lanes = new IntColumn();
 
-	final numbers:Array<Int> = [];
+	final numbers = new IntColumn();
 
 	public function new() {}
 
@@ -46,6 +48,13 @@ class DigestNumbers {
 		slots[slot] = numbers.length;
 	}
 
+	/** Moves the digests out of the heap when a waiting server does so (`compiler.core.ColdArena`). */
+	public function keepCold():Void {
+		slots.keepCold();
+		lanes.keepCold();
+		numbers.keepCold();
+	}
+
 	/** Drops the numbers `keeps` does not accept. */
 	public function retain(keeps:(Int) -> Bool):Void {
 		var kept = 0;
@@ -59,7 +68,7 @@ class DigestNumbers {
 			return;
 		lanes.truncate(kept * LANES);
 		numbers.truncate(kept);
-		slots = [];
+		slots.release();
 		reserve(kept);
 	}
 
@@ -112,10 +121,10 @@ class DigestNumbers {
 		var length = slots.length == 0 ? 64 : slots.length;
 		while (length < count * 2)
 			length <<= 1;
-		slots = [];
+		// Emptied first: `resize` clears what it adds.
+		slots.release();
+		slots.reserve(length);
 		slots.resize(length);
-		for (slot in 0...length)
-			slots[slot] = 0;
 		for (entry in 0...numbers.length) {
 			var at = entry * LANES;
 			slots[slotOf(lanes[at], lanes[at + 1], lanes[at + 2], lanes[at + 3])] = entry + 1;

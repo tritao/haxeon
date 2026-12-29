@@ -282,6 +282,9 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			summariesRoom = compiler.core.Arrays.roomFor(summaries.length);
 			summaries = compiler.core.Arrays.fitted(summaries);
 		}
+		var givers = followed;
+		if (givers != null)
+			givers.keepCold();
 		if (presenceMarks.length > 0)
 			presenceMarks = [];
 		presenceSparse = null;

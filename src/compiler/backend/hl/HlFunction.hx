@@ -400,6 +400,17 @@ class HlFunction {
 		columns = null;
 	}
 
+	/** Moves what `pack` made out of the heap (`ColdArena`), where every read of it finds it. */
+	public function keepCold():Void {
+		var stored = packed;
+		// A body not compressed is read as a view of what holds it, which one held still may be.
+		if (stored != null && packedSize == 0)
+			packed = compiler.core.ColdArena.copied(stored);
+		else
+			compiler.core.ColdArena.keep(stored);
+		compiler.core.ColdArena.keep(tables);
+	}
+
 	/** The fewest words `packTables` packs: below it the lists take no more than the packed form. */
 	static inline final TABLES_WORTH = 4;
 

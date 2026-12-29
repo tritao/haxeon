@@ -242,11 +242,18 @@ class QueryStoreWriter {
 		int(value);
 
 	/** `count` Ints of `values` from `from`. */
-	public function ints(values:haxe.ds.ReadOnlyArray<Int>, from:Int, count:Int):Void {
+	public function ints(values:haxe.ds.ReadOnlyArray<Int>, from:Int, count:Int):Void
+		eachInt(index -> values[index], from, count);
+
+	/** `count` Ints of `values` from `from`, as `ints` writes an array's. */
+	public function column(values:compiler.core.IntColumn, from:Int, count:Int):Void
+		eachInt(index -> values[index], from, count);
+
+	inline function eachInt(value:(Int) -> Int, from:Int, count:Int):Void {
 		var digest = running;
 		if (digest != null)
 			for (index in from...from + count)
-				digest.int(values[index]);
+				digest.int(value(index));
 		var held = body;
 		if (held == null || count <= 0)
 			return;
@@ -263,7 +270,7 @@ class QueryStoreWriter {
 			if (take > room)
 				take = room;
 			for (i in 0...take) {
-				chunk.setInt32(at, values[index + i]);
+				chunk.setInt32(at, value(index + i));
 				at += 4;
 			}
 			index += take;

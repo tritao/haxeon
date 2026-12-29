@@ -187,6 +187,7 @@ class IrStageFacts extends QueryKindBase {
 		readerHead.narrow();
 		idsByKey.narrow();
 		symbols.narrow();
+		interned.keepCold();
 		for (facts in spaceFacts)
 			facts.narrow();
 		edgeReader.settle();

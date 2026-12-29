@@ -68,6 +68,16 @@ class IrFunctionTable extends QueryObjectTable {
 	/** The identities of the last segment written, as `written` is held: this process's ids, which its bodies are read by. */
 	var writtenIdentities:Null<IrIdentityReader> = null;
 
+	/** The identities of the segments whose bodies are read from them (`evict`), for `keepCold` to move once. */
+	var evictedIdentities:Array<IrIdentityReader> = [];
+
+	/** Moves what the evicted bodies are read by out of the heap (`ColdArena`): called by a waiting server. */
+	public function keepCold():Void {
+		for (identities in evictedIdentities)
+			identities.keepCold();
+		evictedIdentities = [];
+	}
+
 	/** While loading, the functions (materialized lazily on first `loadedAt`) and bodies by number. */
 	var loaded:Array<Null<IrFunction>> = [];
 
@@ -408,6 +418,8 @@ class IrFunctionTable extends QueryObjectTable {
 			others:(evicted:(IrBodySource) -> Null<IrBodySource>) -> Void):Int {
 		var functions = written, identities = writtenIdentities;
 		forgetWritten();
+		if (identities != null)
+			evictedIdentities.push(identities);
 		var first = input.int(), bodyCount = input.int();
 		if (identities == null || first + bodyCount != nextBody || bodyCount < 0)
 			throw new InternalError("the segment to read function bodies from is not the last one written");

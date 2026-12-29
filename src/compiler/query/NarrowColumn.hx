@@ -1,6 +1,7 @@
 package compiler.query;
 
 import compiler.core.AtomicSlab;
+import compiler.core.ColdArena;
 import compiler.core.InternalError;
 import runtime.memory.RawPtr;
 
@@ -136,6 +137,10 @@ private class NarrowColumnStorage {
 	public var length = 0;
 
 	var block:AtomicSlab;
+
+	/** What holds `block` when it lies in a waiting server's files (`ColdArena`), where it is read and written as in the heap. */
+	var cold:Null<haxe.io.Bytes> = null;
+
 	var capacity = 0;
 
 	/** Bytes an entry takes, 1 to 4, and the bits those are of the 4 a read loads. */
@@ -299,7 +304,7 @@ private class NarrowColumnStorage {
 			grown.copyFrom(0, old, 0, used);
 			block = grown;
 			size = larger;
-			old.free();
+			letGo(old);
 		}
 		var to = again ? place >> PLACE_SHIFT : used, base = made == 4 ? 0 : least - 1;
 		for (at in first...first + RUN) {
@@ -386,7 +391,7 @@ private class NarrowColumnStorage {
 		inRuns = true;
 		width = 0;
 		capacity = runs << RUN_SHIFT;
-		wide.free();
+		letGo(wide);
 		return true;
 	}
 
@@ -413,8 +418,7 @@ private class NarrowColumnStorage {
 			grown.copyFrom(0, old, 0, length * width);
 		block = grown;
 		capacity = required;
-		if (!old.isNull())
-			old.free();
+		letGo(old);
 	}
 
 	public function resize(required:Int):Void {
@@ -450,10 +454,39 @@ private class NarrowColumnStorage {
 		mask = -1;
 		base = 0;
 		wideAt = -1;
+		letGo(old);
+	}
+
+	/** Gives back `old`, the block another took the place of. */
+	inline function letGo(old:AtomicSlab):Void
+		if (cold != null)
+			cold = null;
+		else if (!old.isNull())
+			old.free();
+
+	/** Moves the block out of the heap when a waiting server does so (`ColdArena`), with the room it has. */
+	function keepCold():Void {
+		var arena = ColdArena.active();
+		if (arena == null || cold != null || block.isNull())
+			return;
+		var held = inRuns ? size : capacity * width + 4 - width,
+			at = arena.place(held),
+			chunk = arena.chunk;
+		if (at < 0 || chunk == null)
+			return;
+		var to:AtomicSlab = AtomicSlab.ofBytes(chunk).asBytes().offset(at), old = block;
+		to.copyFrom(0, old, 0, held);
+		block = to;
 		old.free();
+		cold = chunk;
 	}
 
 	public function narrow(expected:Int):Void {
+		narrowBlock(expected);
+		keepCold();
+	}
+
+	function narrowBlock(expected:Int):Void {
 		if (width != 4 || length < LEAST || length == wideAt)
 			return;
 		var least = 0, most = 0, some = false, block = this.block;
@@ -495,12 +528,14 @@ private class NarrowColumnStorage {
 			var value = block.getInt(index);
 			setCode(index, value == 0 ? 0 : value - from);
 		}
-		block.free();
+		letGo(block);
 	}
 
-	public function settle():Void
+	public function settle():Void {
 		if (width == 4)
 			trim(length >> 3);
+		keepCold();
+	}
 
 	/** Gives back the room of a column that stays wide past `room` more entries, when it is more than an eighth. */
 	function trim(room:Int):Void {
@@ -510,7 +545,7 @@ private class NarrowColumnStorage {
 		exact.copyFrom(0, old, 0, length * 4);
 		block = exact;
 		capacity = length + room;
-		old.free();
+		letGo(old);
 	}
 
 	public function bytes():Int

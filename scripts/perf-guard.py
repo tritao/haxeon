@@ -713,6 +713,9 @@ def measure_incremental(hl, compiler, out, frozen, aot):
             edit(tree, BODY_EDIT, forward=index % 2 == 0)
             builds.append(session.compile(f"late body edit {index + 1}"))
         idle_live = session.paused_live_bytes()
+        # Served once the pause is over, the mapped files' pages given back.
+        session.settle()
+        idle_resident, _ = resident_memory(session.process.pid)
     finally:
         session.stop()
     for build in builds:
@@ -731,6 +734,7 @@ def measure_incremental(hl, compiler, out, frozen, aot):
     metrics["server_live_growth_bytes"] = settled[-1]["live_bytes"] - settled[0]["live_bytes"]
     metrics["late_server_live_bytes"] = builds[-1]["live_bytes"]
     metrics["idle_server_live_bytes"] = idle_live
+    metrics["idle_server_rss_bytes"] = idle_resident
     metrics.update(measure_edit_cost(hl, server, frozen, out))
     metrics.update(measure_edit_scaling(hl, server, out))
     aot.ready()

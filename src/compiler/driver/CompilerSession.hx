@@ -21,7 +21,10 @@ import compiler.ffi.FfiRegistry.FfiInterfaceSource;
 import compiler.ffi.FfiRegistry.FfiProjectionSource;
 import compiler.ffi.hxi.HxiInterfaceOrder;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrPosition;
 import compiler.ir.IrPassScratch;
+import compiler.core.ColdArena;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrSsaVariables.IrBuilderScratch;
 import compiler.ir.codec.IrFunctionTable;
 import compiler.ir.passes.objects.IrDevirtualization;
@@ -805,7 +808,41 @@ class CompilerSession {
 			} catch (error:haxe.Exception)
 				Sys.stderr().writeString("IR bodies stay in memory: " + error.message + "\n");
 		functions.forgetWritten();
+		if (unwritten == null && store != null)
+			coldBytes += ColdArena.during(store, () -> packCold(current));
 		return unwritten;
+	}
+
+	/** How many bytes `saveAndEvictDeferred` moved out of the heap so far. */
+	public var coldBytes(default, null) = 0;
+
+	/** Goes through what the session keeps packed and in columns, as `betweenBuilds` does, for a `ColdArena` to take. */
+	function packCold(current:Compiler):Void {
+		var state = current.state, scope = current.sessionScope;
+		scope.stageMemos.releaseScratch();
+		state.queries.releaseScratch();
+		state.storedFunctions.keepCold();
+		// Packed since the build, but not moved: every body is gone through again.
+		scope.bodiesToPack = true;
+		state.packBodies();
+		var hashLink = state.backend.hashLink();
+		if (hashLink != null)
+			hashLink.keepLoweredCold();
+		functionMap.keepCold();
+		current.keepSourcesCold();
+		// Mostly the Strings the modules hold, moved with them; a file read twice has another.
+		for (read in sourceReads)
+			ColdArena.keepText(read.text);
+		var cached = current.cachedCompileResult;
+		if (cached != null)
+			switch cached.artifact {
+				case HashLinkBuild(build):
+					for (index in 0...build.sections.segmentCount)
+						ColdArena.keep(build.sections.segmentBytes(index));
+				default:
+			}
+		SymbolTable.keepCold();
+		IrPosition.keepCold();
 	}
 
 	/**

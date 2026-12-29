@@ -2,9 +2,14 @@ import compiler.backend.hl.HlBody;
 import compiler.backend.hl.HlFunction;
 import compiler.backend.hl.HlFunctionEquality;
 import compiler.backend.hl.incremental.HlRequestList;
+import compiler.core.ColdArena;
+import compiler.core.IntColumn;
+import compiler.core.NameIndex;
 import compiler.core.SharedNames;
+import compiler.core.Source.SourceFile;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrFunction;
+import compiler.ir.analysis.IrEdges.IrEdgeGivers;
 import compiler.ir.reuse.IrFunctionList;
 import compiler.query.NarrowColumn;
 
@@ -12,7 +17,8 @@ import compiler.query.NarrowColumn;
  * What a session keeps between builds in fewer bytes reads back as what it was made from: integer columns narrowed and written
  * again (`NarrowColumn`), lists of functions that share pages (`IrFunctionList`), lowered functions packed with their tables
  * (`HlFunction.pack`), their requests (`HlRequestList`) and names made one string (`SharedNames`). The first two are compared with
- * plain arrays over many random edits.
+ * plain arrays over many random edits. What a waiting server moves out of the heap (`ColdArena`) reads the same there, after a
+ * collection too, and is written there or moves back.
  */
 @:access(compiler.ir.IrFunction)
 class RetainedColumnsMain {
@@ -25,6 +31,10 @@ class RetainedColumnsMain {
 
 	static function main():Void {
 		columns();
+		coldColumns();
+		coldNames();
+		coldSource();
+		coldEdges();
 		functionLists();
 		loweredFunctions();
 		requestLists();
@@ -49,9 +59,11 @@ class RetainedColumnsMain {
 				column.push(next);
 			}
 			for (step in 0...8) {
-				switch random(3) {
+				switch random(4) {
 					case 0:
 						column.narrow();
+					case 3:
+						ColdArena.during(directory(), () -> column.narrow());
 					case 1:
 						column.settle();
 					default:
@@ -66,6 +78,124 @@ class RetainedColumnsMain {
 					if (column[index] != model[index])
 						throw 'round $round, step $step, shape $shape: entry $index is ${column[index]}, not ${model[index]}';
 			}
+		}
+	}
+
+	static function directory():String {
+		var path = "build/tests/retained-columns";
+		sys.FileSystem.createDirectory(path);
+		return path;
+	}
+
+	/**
+	 * Runs `pack` as a pause does, then collects. With `first`, something must have moved, where files can be mapped to be written; after
+	 * it, what was only written in place is there already.
+	 */
+	static function pause(what:String, first:Bool, pack:() -> Void):Void {
+		var moved = ColdArena.during(directory(), pack);
+		if (first && moved == 0 && Sys.systemName() != "Windows")
+			throw '$what: nothing left the heap';
+		hl.Gc.major();
+	}
+
+	static function coldColumns():Void {
+		var columns = [for (_ in 0...40) new IntColumn()], models = [for (_ in columns) new Array<Int>()];
+		for (round in 0...6) {
+			for (index in 0...columns.length)
+				for (_ in 0...random(400)) {
+					var column = columns[index], model = models[index], next = random(1 << 20);
+					if (random(3) == 0 || model.length == 0) {
+						model.push(next);
+						column.push(next);
+					} else {
+						var at = random(model.length);
+						model[at] = next;
+						column[at] = next;
+					}
+				}
+			pause("columns", round == 0, () -> for (column in columns) column.keepCold());
+			for (index in 0...columns.length) {
+				if (columns[index].length != models[index].length)
+					throw 'cold round $round: column $index has ${columns[index].length} entries';
+				for (at in 0...models[index].length)
+					if (columns[index][at] != models[index][at])
+						throw 'cold round $round: column $index holds ${columns[index][at]} at $at, not ${models[index][at]}';
+			}
+		}
+	}
+
+	static function coldNames():Void {
+		var names = new TestNames();
+		for (round in 0...4) {
+			for (_ in 0...3000) {
+				var name = "name" + names.texts.length;
+				if (names.find(name) != -1)
+					throw '$name was found before it was added';
+				names.texts.push(name);
+				names.add(name, names.texts.length - 1);
+			}
+			pause("names", round == 0, () -> names.keepCold());
+			for (number in 0...names.texts.length)
+				if (names.find("name" + number) != number)
+					throw 'name$number has the number ${names.find("name" + number)}';
+			if (names.find("other") != -1)
+				throw "a name never added was found";
+		}
+	}
+
+	static function coldSource():Void {
+		var text = new StringBuf();
+		for (line in 0...500)
+			text.add('function f$line() return "\u00e9$line";\n');
+		var content = text.toString(),
+			expected = haxe.io.Bytes.ofString(content),
+			other = content,
+			file = new SourceFile("Cold.hx", content),
+			view = file.generatedView("test"),
+			held = file.bytes,
+			starts:Array<Int> = [],
+			ends:Array<Int> = [],
+			keys:Array<String> = [],
+			at = 0;
+		for (line in 0...500) {
+			var end = at + haxe.io.Bytes.ofString('function f$line() return "\u00e9$line";').length;
+			starts.push(at);
+			ends.push(end);
+			keys.push("f" + line);
+			at = end + 1;
+		}
+		file.declareAnchors(starts, ends, keys);
+		pause("source", true, () -> file.keepCold());
+		// Blocks of the text's size take the place of any that was let go of too soon.
+		var filler = [for (_ in 0...200) haxe.io.Bytes.alloc(expected.length + 1)];
+		for (block in filler)
+			block.fill(0, block.length, 0x7E);
+		for (bytes in [file.bytes, view.bytes, held])
+			if (bytes.compare(expected) != 0)
+				throw "the bytes of a moved text differ";
+		if (file.text != other || other.length != content.length || haxe.io.Bytes.ofString(other).compare(expected) != 0
+			|| file.text + "" != expected.toString())
+			throw "a moved text differs";
+		for (index in 0...starts.length)
+			if (file.lineAt(starts[index]) != index + 1 || file.anchorAt(starts[index]) != index
+				|| file.anchorIndex(file.anchorId(index)) != index)
+				throw 'declaration $index of a moved source is not found';
+	}
+
+	static function coldEdges():Void {
+		var givers = new IrEdgeGivers(), model:Map<Int, Int> = [];
+		for (round in 0...4) {
+			for (_ in 0...2000) {
+				var edge = random(6000) - 1000, giver = random(50), first = !model.exists(edge);
+				if (first)
+					model.set(edge, giver);
+				if (givers.take(edge, giver) != first)
+					throw 'edge $edge was ${first ? "already" : "not"} taken';
+			}
+			pause("edges", round == 0, () -> givers.keepCold());
+			for (edge in -1100...5100)
+				if (givers.has(edge) != model.exists(edge))
+					throw 'edge $edge is ${givers.has(edge) ? "" : "not "}held';
 		}
 	}
 
@@ -258,4 +388,11 @@ class RetainedColumnsMain {
 		if (given.join("|") != held.join("|"))
 			throw "names shared in place differ";
 	}
+}
+
+private class TestNames extends NameIndex {
+	public final texts:Array<String> = [];
+
+	function text(number:Int):String
+		return texts[number];
 }

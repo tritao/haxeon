@@ -1424,6 +1424,11 @@ class Compiler {
 		heldSources = new haxe.ds.ObjectMap();
 	}
 
+	/** Moves the texts of the sources the session holds out of the heap when a waiting server does so (`compiler.core.ColdArena`). */
+	public function keepSourcesCold():Void
+		for (file in heldSourcesNow().keys())
+			file.keepCold();
+
 	/** Deterministically releases any memory-mapped query store segments held by this compiler. */
 	public function close():Void {
 		state.queries.close();

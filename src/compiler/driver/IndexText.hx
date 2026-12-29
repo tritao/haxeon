@@ -31,6 +31,10 @@ class IndexText {
 		return encoded;
 	}
 
+	/** Moves the bytes out of the heap (`ColdArena`). */
+	public function keepCold():Void
+		encoded = compiler.core.ColdArena.copied(encoded);
+
 	public function entryCount():Int
 		return lastCount;
 

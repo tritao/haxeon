@@ -1,5 +1,6 @@
 package compiler.ir.analysis;
 
+import compiler.core.IntColumn;
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolId;
@@ -470,20 +471,62 @@ class IrEdges {
  * functions gave before it was, or through a root, so while the first givers give their edges, all the walk found is found again.
  */
 class IrEdgeGivers {
-	final givers:Map<Int, Int> = [];
+	/** Two per slot, a power of two of slots, two thirds of them taken at most: an edge, and its giver's key plus one or 0 for none. */
+	var slots = new IntColumn();
 
-	public function new() {}
+	var count = 0;
+
+	public function new()
+		slots.resize(32);
+
+	/** Where the slot is that holds `edge`, or the free one it goes in. */
+	function slotOf(edge:Int):Int {
+		var mask = slots.length - 1, mixed = edge * -1640531535, at = ((mixed ^ (mixed >>> 15)) << 1) & mask;
+		while (slots[at + 1] != 0 && slots[at] != edge)
+			at = at + 2 & mask;
+		return at;
+	}
+
+	function widen():Void {
+		var held = slots, wider = new IntColumn();
+		wider.reserve(held.length * 2);
+		wider.resize(held.length * 2);
+		slots = wider;
+		var at = 0;
+		while (at < held.length) {
+			if (held[at + 1] != 0) {
+				var to = slotOf(held[at]);
+				wider[to] = held[at];
+				wider[to + 1] = held[at + 1];
+			}
+			at += 2;
+		}
+		held.release();
+	}
+
+	/** Moves the edges out of the heap when a waiting server does so (`compiler.core.ColdArena`). */
+	public function keepCold():Void
+		slots.keepCold();
 
 	/** Notes that the function with the key `giver` gives `edge`; whether none gave it before, so the walk has it to follow. */
 	public function take(edge:Int, giver:Int):Bool {
-		if (givers.exists(edge))
+		if (giver < 0)
+			throw new InternalError('A function cannot have the key $giver');
+		var at = slotOf(edge);
+		if (slots[at + 1] != 0)
 			return false;
-		givers.set(edge, giver);
+		if ((count + 1) * 3 > slots.length) {
+			widen();
+			at = slotOf(edge);
+		}
+		slots[at] = edge;
+		slots[at + 1] = giver + 1;
+		count++;
 		return true;
 	}
 
 	public inline function has(edge:Int):Bool
-		return givers.exists(edge);
+		return slots[slotOf(edge) + 1] != 0;
 
 	/**
 	 * Whether the walk finds the same when the function with the key `giver`, which it followed, gives `now` in place of `before`:
@@ -497,7 +540,7 @@ class IrEdgeGivers {
 		while (end < shorter - start && before.at(before.length - 1 - end) == now.at(now.length - 1 - end))
 			end++;
 		for (index in start...now.length - end)
-			if (!givers.exists(now.at(index)))
+			if (!has(now.at(index)))
 				return false;
 		return keeps(giver, before, now);
 	}
@@ -506,7 +549,7 @@ class IrEdgeGivers {
 	public function keeps(giver:Int, before:IrEdges, now:IrEdges):Bool {
 		for (index in 0...before.length) {
 			var edge = before.at(index);
-			if (givers.get(edge) == giver && !now.gives(edge))
+			if (slots[slotOf(edge) + 1] == giver + 1 && !now.gives(edge))
 				return false;
 		}
 		return true;

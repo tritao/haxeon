@@ -22,6 +22,12 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr < UInt8 > to RawPtr<UInt8> {
 		return p;
 	}
 
+	/** Where the contents of `bytes` lie, which `bytes` keeps. */
+	public static inline function ofBytes(bytes:haxe.io.Bytes):AtomicSlab {
+		var p:RawPtr<UInt8> = cast bytes.getData();
+		return p;
+	}
+
 	/** Allocates a pointer-free collector block of `byteCount` bytes (uninitialized). */
 	public static inline function alloc(byteCount:Int):AtomicSlab
 		return CollectedBlocks.allocate(byteCount);

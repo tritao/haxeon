@@ -8,6 +8,7 @@ import compiler.query.QueryStore.QueryKeyIdentity;
 import compiler.query.QueryStore.QueryStoreLoad;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
+import compiler.core.IntColumn;
 import compiler.core.WideDigest;
 import compiler.query.WrittenQueryKind;
 import compiler.syntax.CanonicalDigest;
@@ -53,25 +54,32 @@ typedef PrintsUpdate = {
 class ModulePrints {
 	public static final EMPTY = new ModulePrints([], [], []);
 
-	public final keys:Array<Int>;
+	public final keys:IntColumn;
 
 	/** Per entry, the kinds its change moves and, for a type's shape, the kind of declaration it is. */
-	public final tags:Array<Int>;
+	public final tags:IntColumn;
 
 	/** Four per entry: its digest. */
-	public final lanes:Array<Int>;
+	public final lanes:IntColumn;
 
 	public function new(keys:Array<Int>, tags:Array<Int>, lanes:Array<Int>) {
-		this.keys = keys;
-		this.tags = tags;
-		this.lanes = lanes;
+		this.keys = IntColumn.of(keys);
+		this.tags = IntColumn.of(tags);
+		this.lanes = IntColumn.of(lanes);
+	}
+
+	/** Moves the entries out of the heap when a waiting server does so (`compiler.core.ColdArena`). */
+	public function keepCold():Void {
+		keys.keepCold();
+		tags.keepCold();
+		lanes.keepCold();
 	}
 
 	/** Whether `other` holds the same entries. */
 	public function same(other:ModulePrints):Bool
 		return sameInts(keys, other.keys) && sameInts(tags, other.tags) && sameInts(lanes, other.lanes);
 
-	static function sameInts(left:Array<Int>, right:Array<Int>):Bool {
+	static function sameInts(left:IntColumn, right:IntColumn):Bool {
 		if (left.length != right.length)
 			return false;
 		for (index in 0...left.length)
@@ -96,16 +104,16 @@ class ModulePrints {
 	}
 
 	/** Whether entry `entry` has the digest that starts at `lanes[at]` of `other`. */
-	public inline function sameLanes(entry:Int, other:Array<Int>, at:Int):Bool
+	public inline function sameLanes(entry:Int, other:IntColumn, at:Int):Bool
 		return lanes[entry * 4] == other[at] && lanes[entry * 4 + 1] == other[at + 1]
 			&& lanes[entry * 4 + 2] == other[at + 2] && lanes[entry * 4 + 3] == other[at + 3];
 
 	/** Writes the entries to a store: a key names its fact by the fact's id, which the facts' section of the segment lists. */
 	public static function write(prints:ModulePrints, output:QueryStoreWriter):Void {
 		output.count(prints.keys.length);
-		output.ints(prints.keys, 0, prints.keys.length);
-		output.ints(prints.tags, 0, prints.tags.length);
-		output.ints(prints.lanes, 0, prints.lanes.length);
+		output.column(prints.keys, 0, prints.keys.length);
+		output.column(prints.tags, 0, prints.tags.length);
+		output.column(prints.lanes, 0, prints.lanes.length);
 	}
 
 	/**
@@ -239,7 +247,7 @@ class ModulePrintTables {
 			output.int((tag << 10) | ((facts.aspect(id):Int) << 2) | (key & 3));
 			output.text(facts.name(id));
 		}
-		output.ints(prints.lanes, 0, prints.lanes.length);
+		output.column(prints.lanes, 0, prints.lanes.length);
 	}
 
 	/** Owned prints use the segment's numbered keys. External comparisons have their own names. */
@@ -252,6 +260,11 @@ class ModulePrintTables {
 						visit(key >> 2);
 			}
 	}
+
+	/** Moves the prints out of the heap when a waiting server does so (`ModulePrints.keepCold`). */
+	public function keepCold():Void
+		for (table in [kind, validation])
+			table.eachValue(held -> held.keepCold());
 
 	/** The fact of every print the tables hold, the modules' own and those only compared with. */
 	public function visitAllKeys(visit:(Int) -> Void):Void
@@ -443,7 +456,7 @@ class DeclarationPrints {
 
 	var keys:Array<Int> = [];
 	var tags:Array<Int> = [];
-	var lanes:Array<Int> = [];
+	final lanes = new IntColumn();
 
 	var changedKinds = 0;
 

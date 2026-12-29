@@ -32,7 +32,7 @@ class SourceFile {
 	/** FNV-1a of `path`, which identifies the file in a build's key of its sources (`CompilationContext.sourcesKey`). */
 	public final pathHash:Int;
 
-	final lineStarts:Array<Int>;
+	final lineStarts:IntColumn;
 	final hash:Int;
 	final secondHash:Int;
 	var cachedPathKey:Null<String> = null;
@@ -52,12 +52,18 @@ class SourceFile {
 	 * them (`declareAnchors`): their ranges, anchor ids and first lines. Empty until then, which anchors every position to the
 	 * whole file.
 	 */
-	var anchorStarts:haxe.ds.ReadOnlyArray<Int> = [];
+	var anchorStarts = NO_ANCHORS;
 
-	var anchorEnds:haxe.ds.ReadOnlyArray<Int> = [];
-	var anchorIds:haxe.ds.ReadOnlyArray<Int> = [];
-	var anchorLines:haxe.ds.ReadOnlyArray<Int> = [];
-	var anchorIndices:Null<Map<Int, Int>> = null;
+	var anchorEnds = NO_ANCHORS;
+	var anchorIds = NO_ANCHORS;
+	var anchorLines = NO_ANCHORS;
+
+	/** Where in `anchorIds` an id is: by slot, a power of two of them, the index plus one, or 0. None is looked through in order. */
+	var anchorSlots:Null<IntColumn> = null;
+
+	@:processWide("the empty column of every file without anchors, never written")
+	static final NO_ANCHORS = new IntColumn();
+
 	var wholeFile = -1;
 	var anchorsDeclared = false;
 
@@ -83,7 +89,8 @@ class SourceFile {
 		} else {
 			bytes = std.bytes.Bytes.overString(text);
 			byteLength = bytes.length;
-			lineStarts = [0];
+			lineStarts = new IntColumn();
+			lineStarts.push(0);
 			var contentHash:Int = cast 0x811C9DC5;
 			var second:Int = cast 0x2545F491;
 			for (index in 0...bytes.length) {
@@ -133,7 +140,7 @@ class SourceFile {
 		if (releaseBytes) {
 			bytes = EMPTY_BYTES;
 			// Retained spans still need the declarations, but no longer need a separate lookup table.
-			anchorIndices = null;
+			anchorSlots = null;
 		}
 		var existingViews = views;
 		if (existingViews != null)
@@ -200,18 +207,18 @@ class SourceFile {
 		if (!ordered)
 			order.sort((a, b) -> starts[a] != starts[b] ? starts[a] - starts[b] : ends[a] != ends[b] ? ends[b]
 				- ends[a] : Reflect.compare(keys[a], keys[b]));
-		var indices:Map<Int, Int> = [],
-			kept:Array<Int> = [],
-			keptEnds:Array<Int> = [],
-			ids:Array<Int> = [],
-			lines:Array<Int> = [],
+		var kept = new IntColumn(),
+			keptEnds = new IntColumn(),
+			ids = new IntColumn(),
+			lines = new IntColumn(),
 			lastEnd = -1;
+		for (column in [kept, keptEnds, ids, lines])
+			column.reserve(order.length);
 		for (index in order) {
 			var start = starts[index], end = ends[index];
 			if (start < lastEnd || start < 0 || end < start || end > byteLength)
 				continue;
 			var id = SourceAnchor.of(path, keys[index]).id;
-			indices.set(id, ids.length);
 			kept.push(start);
 			keptEnds.push(end);
 			ids.push(id);
@@ -222,7 +229,7 @@ class SourceFile {
 		anchorEnds = keptEnds;
 		anchorIds = ids;
 		anchorLines = lines;
-		anchorIndices = indices;
+		anchorSlots = slotsOf(ids);
 		anchorsDeclared = true;
 	}
 
@@ -247,9 +254,9 @@ class SourceFile {
 			return origin.anchorIndex(id);
 		if (id == anchorId(FILE_ANCHOR))
 			return FILE_ANCHOR;
-		var indices = anchorIndices;
-		if (indices == null) {
-			// Match Map.set for repeated keys: the last declaration wins.
+		var slots = anchorSlots;
+		if (slots == null) {
+			// As `slotsOf` has it for repeated ids: the last declaration wins.
 			var i = anchorIds.length;
 			while (i > 0) {
 				i--;
@@ -258,8 +265,52 @@ class SourceFile {
 			}
 			return NO_ANCHOR;
 		}
-		var index = indices.get(id);
-		return index == null ? NO_ANCHOR : index;
+		var found = slots[slotOf(slots, anchorIds, id)];
+		return found == 0 ? NO_ANCHOR : found - 1;
+	}
+
+	/** The slots of `ids` (`anchorSlots`), at most half of them taken. */
+	static function slotsOf(ids:IntColumn):IntColumn {
+		var size = 4, slots = new IntColumn();
+		while (size < ids.length * 2)
+			size <<= 1;
+		slots.reserve(size);
+		slots.resize(size);
+		for (index in 0...ids.length)
+			slots[slotOf(slots, ids, ids[index])] = index + 1;
+		return slots;
+	}
+
+	/** The slot that holds `id`, or the free one it goes in. */
+	static function slotOf(slots:IntColumn, ids:IntColumn, id:Int):Int {
+		var mask = slots.length - 1, mixed = id * -1640531535, slot = (mixed ^ (mixed >>> 16)) & mask;
+		while (true) {
+			var held = slots[slot];
+			if (held == 0 || ids[held - 1] == id)
+				return slot;
+			slot = slot + 1 & mask;
+		}
+	}
+
+	/**
+	 * Moves the text, and what is found by position or declaration, out of the heap when a waiting server does so (`ColdArena`): the
+	 * text for all that hold it, and `bytes` with it.
+	 */
+	public function keepCold():Void {
+		if (origin != this) {
+			origin.keepCold();
+			return;
+		}
+		lineStarts.keepCold();
+		anchorStarts.keepCold();
+		anchorEnds.keepCold();
+		anchorIds.keepCold();
+		anchorLines.keepCold();
+		var slots = anchorSlots;
+		if (slots != null)
+			slots.keepCold();
+		if (text.length > 0)
+			ColdArena.keepText(text, bytes);
 	}
 
 	/** The member declaration ranges and anchor keys recorded by `declareAnchors`, for store persistence without reparsing. */

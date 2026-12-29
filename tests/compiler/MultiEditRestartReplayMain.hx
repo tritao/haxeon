@@ -431,10 +431,12 @@ class MultiEditRestartReplayMain {
 			session.deferQueryStore(warm);
 			session.betweenBuilds();
 			if (pauses) {
-				var unwritten = session.saveAndEvictDeferred();
+				var moved = session.coldBytes, unwritten = session.saveAndEvictDeferred();
 				expect(unwritten == null, 'evicted/$step: the store was not written: $unwritten');
 				#if haxeon
 				expect(session.evictedBodies > 0, 'evicted/$step: no body left the session for the store');
+				if (Sys.systemName() != "Windows")
+					expect(session.coldBytes > moved, 'evicted/$step: nothing else left the heap');
 				#end
 			}
 		}

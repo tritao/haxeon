@@ -401,4 +401,36 @@ query store too, which a server writes at its first pause (10 s, `HAXEON_COMPILE
 each decode reads the store's form; its wall time and a body edit's are within the noise of the runs. The guard keeps the figure
 (`idle_server_live_bytes`).
 
-Syntax is not evicted: it is the smaller part, and `AOT_SERVER_AND_EVICTION.md` has why a type added anywhere reads it all again.
+Syntax is not evicted: it is the smaller part, and `AOT_SERVER_AND_EVICTION.md` has why a type added anywhere reads it all again. (Step 7
+moves its packed blocks without reading them again.)
+
+### Step 7: blocks without pointers leave the heap while a server waits
+
+At the pause (743 MB live) no table stood out: the session's objects are many and small, but about 200 MB of the heap was blocks that hold no
+pointers, which the heap gains nothing by holding: columns of integers, packed syntax and lowered bodies, the written module's sections,
+source texts.
+
+- **They move to mapped files that are read and written in place** (`ColdArena`, `StoreNatives.scratch`), in the query store's directory,
+  with no name, so that they go with the process. The next build finds each where it lies and may write there, so nothing is read back,
+  decoded or allocated for it, unlike a body evicted to the store. The system can take the pages back; those of a heap it can only swap.
+- **What packs already moves them.** `CompilerSession.packCold` goes through what `betweenBuilds` packs (`NarrowColumn.narrow`,
+  `AstBody.pack`, `HlFunction.pack`), and through the tables of names, positions, prints and first givers. A column that outgrows its
+  block goes back to the heap until the next pause.
+- **A chunk lives as long as something in it**: a column or `Bytes` holds its chunk as it does another's memory, and the collector unmaps it.
+  A `String` has no word for that, so texts move to chunks that stay, 64 MB at most; past that texts stay in the heap. A partial view of a
+  `Bytes` or text that moves would read freed memory: none is kept of what moves in place, and what may have one is copied (`copied`).
+- **Tables became flat first**: names by one integer per slot (`NameIndex`, for symbols and facts, instead of `Map<String, Int>`), first givers
+  (`IrEdgeGivers`), a source's lines and declarations, prints and digest numbers as `IntColumn`.
+- On Windows, or where the file cannot be made, all of it stays in the heap. The files take disk while the server runs, as much as they hold.
+
+| self-compile, after a pause | before | after |
+| --- | --- | --- |
+| live, first build | 743 MB | 545 MB |
+| live, four body edits later | 751 MB | 551 MB |
+| live, after a signature and a body edit | 770 MB | 559 MB |
+| resident, first build | 987 MB | 774 to 782 MB |
+
+The output is byte for byte the same after every step. A no-op allocates what it did, and a body edit and a signature edit within 1%.
+
+What is left is objects with pointers, none above 11 MB: IR functions and values, field stores, syntax nodes, maps by name. Less than this
+takes fewer objects, or references half as wide.
