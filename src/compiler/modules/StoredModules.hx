@@ -986,10 +986,6 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 					output.count(2);
 					writer.span(lambda.span);
 					output.flag(lambda.arrowAgrees);
-				case IntegerText(use):
-					output.count(3);
-					writer.span(use.span);
-					output.text(use.operation);
 				case TypedefMutated(mutation):
 					output.count(4);
 					writer.span(mutation.span);
@@ -1023,7 +1019,6 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 					Unbound({name: name, span: span, what: input.text(), unit: unit});
 				case 1: NonExceptionThrown({span: span, thrown: input.text(), unit: unit});
 				case 2: TrailingValue({span: span, arrowAgrees: input.flag(), unit: unit});
-				case 3: IntegerText({span: span, operation: input.text(), unit: unit});
 				case 4:
 					var typeName = input.text();
 					TypedefMutated({span: span, typeName: typeName, field: input.text(), unit: unit});

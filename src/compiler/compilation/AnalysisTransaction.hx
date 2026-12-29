@@ -198,7 +198,6 @@ class AnalysisTransaction {
 				unboundLocals: typed.unboundLocals,
 				nonExceptionThrows: typed.nonExceptionThrows,
 				lambdaTrailingValues: typed.lambdaTrailingValues,
-				integerTextUses: [],
 				typedefMutations: typed.typedefMutations,
 				discardedResults: typed.discardedResults,
 				unclosedDisposables: typed.unclosedDisposables,
@@ -212,7 +211,6 @@ class AnalysisTransaction {
 				unboundLocals: lint.unboundLocals,
 				nonExceptionThrows: lint.nonExceptionThrows,
 				lambdaTrailingValues: lint.lambdaTrailingValues,
-				integerTextUses: lint.integerTextUses,
 				typedefMutations: lint.typedefMutations,
 				discardedResults: lint.discardedResults,
 				unclosedDisposables: lint.unclosedDisposables,
@@ -455,7 +453,6 @@ class AnalysisTransaction {
 			unboundLocals: lint.unboundLocals,
 			nonExceptionThrows: lint.nonExceptionThrows,
 			lambdaTrailingValues: lint.lambdaTrailingValues,
-			integerTextUses: lint.integerTextUses,
 			typedefMutations: lint.typedefMutations,
 			discardedResults: lint.discardedResults,
 			unclosedDisposables: lint.unclosedDisposables,
@@ -699,7 +696,7 @@ class AnalysisTransaction {
 				for (fn in typedFunctions)
 					if (fn.releasedReaches == null)
 						writable.units.setLintFacts(fn.name,
-							FrontendLoweringPhase.lintFactsOf(fn, lintUnits.get(fn.name)));
+							lintUnits.get(fn.name));
 			}
 			if (PeakProbe.on())
 				PeakProbe.mark("fast-type-done", "typed=" + typedCount);
@@ -847,7 +844,6 @@ class AnalysisTransaction {
 			unboundLocals: [],
 			nonExceptionThrows: [],
 			lambdaTrailingValues: [],
-			integerTextUses: [],
 			typedefMutations: [],
 			discardedResults: [],
 			unclosedDisposables: [],
@@ -867,7 +863,6 @@ class AnalysisTransaction {
 		unboundLocals:Array<compiler.types.TypedAst.UnboundLocal>,
 		nonExceptionThrows:Array<compiler.types.TypedAst.NonExceptionThrow>,
 		lambdaTrailingValues:Array<compiler.types.TypedAst.LambdaTrailingValue>,
-		integerTextUses:Array<compiler.types.TypedAst.IntegerTextUse>,
 		typedefMutations:Array<compiler.types.TypedAst.TypedefMutation>,
 		discardedResults:Array<compiler.types.TypedAst.DiscardedResult>,
 		unclosedDisposables:Array<compiler.types.TypedAst.UnclosedDisposable>,
@@ -876,7 +871,6 @@ class AnalysisTransaction {
 		var unboundLocals:Array<compiler.types.TypedAst.UnboundLocal> = [],
 			nonExceptionThrows:Array<compiler.types.TypedAst.NonExceptionThrow> = [],
 			lambdaTrailingValues:Array<compiler.types.TypedAst.LambdaTrailingValue> = [],
-			integerTextUses:Array<compiler.types.TypedAst.IntegerTextUse> = [],
 			typedefMutations:Array<compiler.types.TypedAst.TypedefMutation> = [],
 			discardedResults:Array<compiler.types.TypedAst.DiscardedResult> = [],
 			unclosedDisposables:Array<compiler.types.TypedAst.UnclosedDisposable> = [],
@@ -902,7 +896,6 @@ class AnalysisTransaction {
 						case Unbound(local): unboundLocals.push(local);
 						case NonExceptionThrown(thrown): nonExceptionThrows.push(thrown);
 						case TrailingValue(lambda): lambdaTrailingValues.push(lambda);
-						case IntegerText(use): integerTextUses.push(use);
 						case TypedefMutated(mutation): typedefMutations.push(mutation);
 						case ResultDiscarded(result): discardedResults.push(result);
 						case DisposableUnclosed(disposable): unclosedDisposables.push(disposable);
@@ -914,7 +907,6 @@ class AnalysisTransaction {
 			unboundLocals: unboundLocals,
 			nonExceptionThrows: nonExceptionThrows,
 			lambdaTrailingValues: lambdaTrailingValues,
-			integerTextUses: integerTextUses,
 			typedefMutations: typedefMutations,
 			discardedResults: discardedResults,
 			unclosedDisposables: unclosedDisposables,

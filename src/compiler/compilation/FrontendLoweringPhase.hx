@@ -508,7 +508,7 @@ class FrontendLoweringPhase {
 			state.units.setTyped(fn.name, fn, state.revision, openedRecord, enumRecord);
 			// A function the database holds without its body (`releasedReaches`) keeps the facts it was typed with.
 			if (keepsLintFacts && wasTyped && fn.releasedReaches == null)
-				state.units.setLintFacts(fn.name, lintFactsOf(fn, lintUnits.get(fn.name)));
+				state.units.setLintFacts(fn.name, lintUnits.get(fn.name));
 			// A function kept as the last build made it keeps the objects it made then.
 			if (held != fn)
 				keepMadeObjects(state, fn.name, objectsMadeBy(fn, closureObjects));
@@ -609,22 +609,6 @@ class FrontendLoweringPhase {
 	}
 
 	/**
-	 * The lint facts of a function typed in this build: those its typing recorded (`recorded`), and the uses of String's integer
-	 * API in its body, found here, as the body is at hand; null for none.
-	 */
-	public static function lintFactsOf(fn:compiler.types.TypedAst.TypedFunction,
-			recorded:Null<Array<LintFact>>):Null<Array<LintFact>> {
-		var uses:Array<compiler.types.TypedAst.IntegerTextUse> = [];
-		compiler.types.analysis.IntegerTextUses.inFunction(fn, fn.name, uses);
-		if (uses.length == 0)
-			return recorded;
-		var facts = recorded == null ? [] : recorded.copy();
-		for (use in uses)
-			facts.push(IntegerText(use));
-		return facts;
-	}
-
-	/**
 	 * Keeps with their modules the lint facts of the units `publishFunctions` does not visit, in a build that keeps a session: a
 	 * field initializer's, and a body's checked alone (`TypingSession.keepChecked`). A unit typed again gives its own, and one
 	 * whose declaration is gone takes its own with it, as a function the prune removes does (`ModuleUnits.removeFunction`).
@@ -691,7 +675,6 @@ class FrontendLoweringPhase {
 			case [Unbound(a), Unbound(b)]: a.name == b.name && a.what == b.what && sameSpan(a.span, b.span);
 			case [NonExceptionThrown(a), NonExceptionThrown(b)]: a.thrown == b.thrown && sameSpan(a.span, b.span);
 			case [TrailingValue(a), TrailingValue(b)]: a.arrowAgrees == b.arrowAgrees && sameSpan(a.span, b.span);
-			case [IntegerText(a), IntegerText(b)]: a.operation == b.operation && sameSpan(a.span, b.span);
 			case [TypedefMutated(a), TypedefMutated(b)]:
 				a.typeName == b.typeName && a.field == b.field && sameSpan(a.span, b.span);
 			case [ResultDiscarded(a), ResultDiscarded(b)]:

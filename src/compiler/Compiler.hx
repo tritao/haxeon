@@ -215,9 +215,6 @@ typedef AnalysisResult = {
 	/** The lambdas whose block ends in an expression (`TypedProgram.lambdaTrailingValues`). */
 	final lambdaTrailingValues:Array<compiler.types.TypedAst.LambdaTrailingValue>;
 
-	/** The uses of String's integer API (`IntegerTextUses`), found only in a compiler that keeps a session; none otherwise. */
-	final integerTextUses:Array<compiler.types.TypedAst.IntegerTextUse>;
-
 	/** In-place field mutations on anonymous structural types (`TypedProgram.typedefMutations`). */
 	final typedefMutations:Array<compiler.types.TypedAst.TypedefMutation>;
 

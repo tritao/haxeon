@@ -9,7 +9,6 @@ typedef LintFactCounts = {
 	final unboundLocals:Int;
 	final nonExceptionThrows:Int;
 	final lambdaTrailingValues:Int;
-	final integerTextUses:Int;
 	final typedefMutations:Int;
 	final discardedResults:Int;
 	final unclosedDisposables:Int;
@@ -35,7 +34,6 @@ class UnitLintFacts {
 	 * The uses of String's integer API in the bodies checked alone, found when a session keeps each unit's facts
 	 * (`TypingSession.recordsUnitLintFacts`): the program's functions' are found as they are published, with their bodies.
 	 */
-	public final integerTextUses:Array<compiler.types.TypedAst.IntegerTextUse> = [];
 
 	/** In-place field mutations on anonymous structural types (`TAnonymous`), in typing order; kept only for bodies that typed. */
 	public final typedefMutations:Array<compiler.types.TypedAst.TypedefMutation> = [];
@@ -53,7 +51,7 @@ class UnitLintFacts {
 
 	public function isEmpty():Bool
 		return unboundLocals.length == 0 && nonExceptionThrows.length == 0 && lambdaTrailingValues.length == 0
-			&& integerTextUses.length == 0 && typedefMutations.length == 0 && discardedResults.length == 0
+			&& typedefMutations.length == 0 && discardedResults.length == 0
 			&& unclosedDisposables.length == 0 && mutexDeferReleases.length == 0;
 
 	/** These facts by the unit that recorded each, in recording order. */
@@ -71,8 +69,6 @@ class UnitLintFacts {
 			add(thrown.unit, NonExceptionThrown(thrown));
 		for (lambda in lambdaTrailingValues)
 			add(lambda.unit, TrailingValue(lambda));
-		for (use in integerTextUses)
-			add(use.unit, IntegerText(use));
 		for (mutation in typedefMutations)
 			add(mutation.unit, TypedefMutated(mutation));
 		for (result in discardedResults)
@@ -111,7 +107,6 @@ class UnitRecords {
 		unboundLocals: 0,
 		nonExceptionThrows: 0,
 		lambdaTrailingValues: 0,
-		integerTextUses: 0,
 		typedefMutations: 0,
 		discardedResults: 0,
 		unclosedDisposables: 0,
@@ -213,7 +208,6 @@ class UnitRecords {
 			unboundLocals: facts.unboundLocals.length,
 			nonExceptionThrows: facts.nonExceptionThrows.length,
 			lambdaTrailingValues: facts.lambdaTrailingValues.length,
-			integerTextUses: facts.integerTextUses.length,
 			typedefMutations: facts.typedefMutations.length,
 			discardedResults: facts.discardedResults.length,
 			unclosedDisposables: facts.unclosedDisposables.length,
@@ -229,7 +223,6 @@ class UnitRecords {
 		var unboundLocals = facts.unboundLocals,
 			nonExceptionThrows = facts.nonExceptionThrows,
 			lambdaTrailingValues = facts.lambdaTrailingValues,
-			integerTextUses = facts.integerTextUses,
 			typedefMutations = facts.typedefMutations,
 			discardedResults = facts.discardedResults,
 			unclosedDisposables = facts.unclosedDisposables,
@@ -241,8 +234,6 @@ class UnitRecords {
 		if (lambdaTrailingValues.length > counts.lambdaTrailingValues)
 			lambdaTrailingValues.splice(counts.lambdaTrailingValues,
 				lambdaTrailingValues.length - counts.lambdaTrailingValues);
-		if (integerTextUses.length > counts.integerTextUses)
-			integerTextUses.splice(counts.integerTextUses, integerTextUses.length - counts.integerTextUses);
 		if (typedefMutations.length > counts.typedefMutations)
 			typedefMutations.splice(counts.typedefMutations, typedefMutations.length - counts.typedefMutations);
 		if (discardedResults.length > counts.discardedResults)
@@ -362,8 +353,6 @@ class UnitRecords {
 				arrowAgrees: lambda.arrowAgrees,
 				unit: rename(lambda.unit)
 			});
-		for (use in facts.integerTextUses)
-			into.integerTextUses.push({span: use.span, operation: use.operation, unit: rename(use.unit)});
 		for (mutation in facts.typedefMutations)
 			into.typedefMutations.push({
 				span: mutation.span,
@@ -410,8 +399,6 @@ class UnitRecords {
 			into.nonExceptionThrows.push(thrown);
 		for (lambda in facts.lambdaTrailingValues)
 			into.lambdaTrailingValues.push(lambda);
-		for (use in facts.integerTextUses)
-			into.integerTextUses.push(use);
 		for (mutation in facts.typedefMutations)
 			into.typedefMutations.push(mutation);
 		for (result in facts.discardedResults)

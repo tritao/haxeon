@@ -433,7 +433,6 @@ class CompilerDriver {
 			unboundLocals: [],
 			nonExceptionThrows: [],
 			lambdaTrailingValues: [],
-			integerTextUses: [],
 			typedefMutations: [],
 			discardedResults: [],
 			unclosedDisposables: [],

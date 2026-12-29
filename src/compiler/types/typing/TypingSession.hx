@@ -388,8 +388,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	/**
 	 * Whether each unit's lint facts are kept with its module (`ModuleUnit.lintFacts`), for a build that keeps a session: those of
-	 * the bodies checked alone are kept, as `keepsCheckedBodies` keeps them, with the uses of String's integer API found in them
-	 * (`IntegerTextUses`), each as the unit checked, which is what its module keeps.
+	 * the bodies checked alone are kept, as `keepsCheckedBodies` keeps them, each as the unit checked, which is what its module
+	 * keeps.
 	 */
 	public var recordsUnitLintFacts = false;
 
@@ -469,12 +469,6 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			output.records.mergeLintFactsInto(programOutput.records);
 			return;
 		}
-		// No code is made from a checked body, so its integer text is found here rather than as its functions are published.
-		var uses = output.records.lintFacts().integerTextUses;
-		if (typed != null)
-			compiler.types.analysis.IntegerTextUses.inFunction(typed, unit, uses);
-		for (made in lambdas)
-			compiler.types.analysis.IntegerTextUses.inFunction(made, unit, uses);
 		output.records.mergeRenamedLintFactsInto(programOutput.records, _ -> unit);
 	}
 

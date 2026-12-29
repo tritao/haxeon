@@ -1210,21 +1210,6 @@ typedef LambdaTrailingValue = {
 }
 
 /**
- * A use of String's integer positions and sizes (`length`, `charCodeAt`, `charAt`, `substr`, `substring`, integer `indexOf` and
- * `lastIndexOf`, `StringBuf.addSub`), which ADR 0012 moves to the compatibility package: once a lint named
- * them (`compiler.types.analysis.IntegerTextUses`, which now finds none).
- */
-typedef IntegerTextUse = {
-	final span:SourceSpan;
-
-	/** The operation, as the lint names it: `length`, `indexOf`, `substr/substring`. */
-	final operation:String;
-
-	/** The function or checked body it is written in (`LintFact`). */
-	final unit:String;
-}
-
-/**
  * An in-place field mutation (`x.field = ...`, `x.field += ...`, `x.field++`, `--x.field`) on an anonymous structural type
  * (`TAnonymous`), which emits structural field dispatch (`$structure:set` / `__reflect_set_field*`) on HashLink.
  * `haxeon lint --only no-typedef-mutation` reports these so callers can convert the `typedef` to a `class` or `struct`,
@@ -1303,7 +1288,6 @@ enum LintFact {
 	Unbound(local:UnboundLocal);
 	NonExceptionThrown(thrown:NonExceptionThrow);
 	TrailingValue(lambda:LambdaTrailingValue);
-	IntegerText(use:IntegerTextUse);
 	TypedefMutated(mutation:TypedefMutation);
 	ResultDiscarded(result:DiscardedResult);
 	DisposableUnclosed(disposable:UnclosedDisposable);
