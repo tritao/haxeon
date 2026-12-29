@@ -15,6 +15,7 @@ haxeon_compile_options=(--compat=haxe)
 cmake --build "$("$root_dir/scripts/hashlink-path.sh" --build-dir)" --target haxeon-wasm-runtime-check
 "$root_dir/scripts/haxeon" dev run --cp tests --cp tests/compiler WasmBackendMain
 bash "$root_dir/tests/wasm/test-wasm-shared-memory.sh"
+bash "$root_dir/tests/wasm/test-wasm-boundary.sh"
 bash "$root_dir/tests/wasm/test-wasm32-gc-reuse.sh"
 bash "$root_dir/tests/wasm/test-wasm32-gc-invariants.sh"
 haxeon_compile_async \

@@ -487,40 +487,15 @@ class WasmGcBytes {
 			destination:Int):Array<WasmInstruction> {
 		var pointer = representation.allocateLocal(I32),
 			length = representation.allocateLocal(I32),
-			storage = representation.allocateLocal(Ref({nullable: false, heap: Type(plan.byteArrayTypeIndex)})),
-			index = representation.allocateLocal(I32);
+			storage = representation.allocateLocal(Ref({nullable: false, heap: Type(plan.byteArrayTypeIndex)}));
 		return managedByteGetI32(bytesLocal, pointerOffsetLocal, pointer)
 			.concat(managedByteGetI32(bytesLocal, lengthOffsetLocal, length))
 			.concat([LocalGet(length), I32Const(0), I32LtS, If(null)])
 			.concat(trapInstructions(NegativeByteLength))
+			.concat([End, LocalGet(length), ArrayNewDefault(plan.byteArrayTypeIndex), LocalSet(storage)])
+			.concat(WasmGcBoundaryCopy.fromLinear(gc, [LocalGet(storage)], [I32Const(0)], [LocalGet(pointer)],
+			[LocalGet(length)]))
 			.concat([
-				End,
-				LocalGet(length),
-				ArrayNewDefault(plan.byteArrayTypeIndex),
-				LocalSet(storage),
-				I32Const(0),
-				LocalSet(index),
-				Block(null),
-				Loop(null),
-				LocalGet(index),
-				LocalGet(length),
-				I32LtS,
-				I32Eqz,
-				BrIf(1),
-				LocalGet(storage),
-				LocalGet(index),
-				LocalGet(pointer),
-				LocalGet(index),
-				I32Add,
-				I32Load8U(0),
-				ArraySet(plan.byteArrayTypeIndex),
-				LocalGet(index),
-				I32Const(1),
-				I32Add,
-				LocalSet(index),
-				Br(0),
-				End,
-				End,
 				LocalGet(storage),
 				I32Const(0),
 				LocalGet(length),

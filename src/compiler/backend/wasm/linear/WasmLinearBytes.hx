@@ -6,6 +6,7 @@ import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
+import compiler.backend.wasm.runtime.WasmCStringLength;
 import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 
 /** Linear32 Wasm bytes and struct-buffer runtime primitives, mirroring `gc/WasmGcBytes.hx`. */
@@ -616,23 +617,9 @@ class WasmLinearBytes {
 			I32Const(0),
 			LocalSet(result),
 			Else,
-			I32Const(0),
-			LocalSet(index),
-			Block(null),
-			Loop(null),
 			LocalGet(pointer),
-			LocalGet(index),
-			I32Add,
-			I32Load8U(0),
-			I32Eqz,
-			BrIf(1),
-			LocalGet(index),
-			I32Const(1),
-			I32Add,
-			LocalSet(index),
-			Br(0),
-			End,
-			End
+			Call(WasmCStringLength.findOrAdd(module)),
+			LocalSet(index)
 		]);
 		builder.emitAll(allocStringHeader(module, allocator, [LocalGet(index)], result, [I32Const(0)]));
 		builder.emitAll([

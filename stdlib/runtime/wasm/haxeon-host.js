@@ -143,9 +143,12 @@ var HaxeonWasmHost = (() => {
       if (start >= bytes.length) return "";
       // An unterminated string ends with the memory.
       const end = bytes.indexOf(0, start);
-      // TextDecoder rejects SharedArrayBuffer-backed views. Copy the C string
-      // to a stable snapshot; worker-owned native memory may be shared.
-      return decoder.decode(bytes.slice(start, end < 0 ? bytes.length : end));
+      const stop = end < 0 ? bytes.length : end;
+      if (stop === start) return "";
+      // TextDecoder rejects SharedArrayBuffer-backed views, so shared memory is copied to a stable snapshot first;
+      // other memory is decoded where it is.
+      const shared = typeof SharedArrayBuffer !== "undefined" && bytes.buffer instanceof SharedArrayBuffer;
+      return decoder.decode(shared ? bytes.slice(start, stop) : bytes.subarray(start, stop));
     };
     const writeOutput = (pointer, error) => {
       const stream = error ? 1 : 0;

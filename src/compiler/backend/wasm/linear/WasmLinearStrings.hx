@@ -10,6 +10,7 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmLocalRef;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
+import compiler.backend.wasm.runtime.WasmCStringLength;
 import compiler.backend.wasm.runtime.WasmUtf16Strings.Utf8String;
 import compiler.backend.wasm.runtime.WasmUtf16Strings;
 import compiler.core.InternalError;
@@ -136,7 +137,19 @@ class WasmLinearStrings {
 		return WasmStringSupport.countUnits(target, s -> [LocalGet(s), I32Load(WasmLayout.STRING_LENGTH_OFFSET)],
 			s -> [LocalGet(s), I32Load(WasmLayout.STRING_UNITS_OFFSET)], stringByteAt,
 			(t, units) -> [LocalGet(t), LocalGet(units), I32Store(WasmLayout.STRING_UNITS_OFFSET)], allocate,
-			asciiSource);
+			asciiSource, stringAsciiWord);
+
+	/** Whether the eight bytes at `index` of the string are all ASCII, as `WasmUtf16Strings.count` asks. */
+	static function stringAsciiWord(source:Int, index:Int):Array<WasmInstruction>
+		return [
+			LocalGet(source),
+			LocalGet(index),
+			I32Add,
+			I64Load(WasmLayout.STRING_DATA_OFFSET),
+			I64Const(haxe.Int64.make(0x80808080, 0x80808080)),
+			I64And,
+			I64Eqz
+		];
 
 	static function stringByteAt(source:Int, index:Int):Array<WasmInstruction>
 		return [
@@ -162,24 +175,9 @@ class WasmLinearStrings {
 			I32Const(0),
 			Return,
 			End,
-			I32Const(0),
-			LocalSet(1),
-			Block(null),
-			Loop(null),
 			LocalGet(0),
-			LocalGet(1),
-			I32Add,
-			I32Load8U(0),
-			I32Eqz,
-			BrIf(1),
-			LocalGet(1),
-			I32Const(1),
-			I32Add,
-			LocalSet(1),
-			Br(0),
-			End,
-			End,
-			LocalGet(1),
+			Call(WasmCStringLength.findOrAdd(module)),
+			LocalTee(1),
 			I32Const(WasmLayout.STRING_BLOCK_OVERHEAD),
 			I32Add,
 			Call(allocator),

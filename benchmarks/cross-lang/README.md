@@ -1,7 +1,8 @@
 # Cross-language benchmarks
 
 Compare Haxeon with stock Haxe/HashLink, .NET, Dart, Go, Rust and Blood on the same algorithms, like with like: release native
-executables against each other (AOT vs. AOT), and programs run by a JIT or VM against each other (JIT vs. JIT).
+executables against each other (AOT vs. AOT), and programs run by a JIT or VM against each other (JIT vs. JIT). A third
+group, WebAssembly, tracks Haxeon's Wasm GC and wasm32 backends (`haxeon-wasm-gc`, `haxeon-wasm32`) under Node.
 
 ```sh
 ./benchmarks/cross-lang/run.py --test-only             # build + verify output only
@@ -14,10 +15,22 @@ The runner uses the toolchains in `.tools/`, then those on `PATH`, and skips a t
 `benchmarks/compile-speed/install-toolchains.sh go dotnet dart blood` installs four of them there; Rust comes from the system,
 and so do the `llc-18` and `clang-18` Blood runs (on Ubuntu 24.04, `apt install llvm-18 clang-18`).
 
+## WebAssembly
+
+The Wasm targets need Node 22 or newer and are skipped without it. They run the same programs with one change: a Wasm GC
+program has no `Sys.args()`, so `run.py` replaces it with a module that asks the host for the arguments, which
+[`wasm-host.js`](wasm-host.js) gives it over the web SDK's `haxeon-host.js`. Each is built with
+`haxeon build --target TARGET --build-mode release`. Program size is the `.wasm` module; Shipped adds the host script, and
+Runtime is Node. Times include Node's startup and its compilation of the module.
+
+```sh
+./benchmarks/cross-lang/run.py --langs haxeon-wasm-gc,haxeon-wasm32 --runs 3
+```
+
 ## GitHub Actions
 
 [Runtime speed](../../.github/workflows/runtime-speed.yml) runs weekly on Tuesday and on demand.
-Choose the candidate branch in **Run workflow**. Leave the baseline blank for the two comparison tables,
+Choose the candidate branch in **Run workflow**. Leave the baseline blank for the three comparison tables,
 or enter a commit SHA to also compare Haxeon's three targets against an earlier revision. For example,
 
 ```sh
@@ -28,7 +41,7 @@ Each checkout builds its own compiler, SDK and pinned VM. All targets use the ca
 and expected outputs. The three extra baseline targets join the same rotation on the same CPU.
 To reproduce locally, build both checkouts first and pass `--baseline-root ../other-checkout`.
 
-The job summary shows one table of median times and ratios for AOT vs. AOT and one for JIT vs. JIT,
+The job summary shows one table of median times and ratios for each group,
 then memory and variability for each group, startup and size from `hello`, and build times. Download the `runtime-speed` artifact for individual samples
 and host information. The default is 15 samples at size 0, and always 30 of `hello`. A change of 5% or more is highlighted for review. Shared runner timings can vary, so timing
 changes never fail the job. CI requires every requested target to build, agree on output and

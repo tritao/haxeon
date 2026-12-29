@@ -65,7 +65,7 @@ def convert(run, label, date, note=None, url=None, cpu=None, versions=None):
     rows = {(row["problem"], row["lang"]): row for row in run["results"]}
     ok = {key: row for key, row in rows.items() if row["status"] == "ok"}
     groups = []
-    for (title, members), kind in zip(GROUPS, ("aot", "jit")):
+    for (title, members), kind in zip(GROUPS, ("aot", "jit", "wasm")):
         entries = [lang for lang in members if lang in langs and
                    any(rows.get((problem, lang), {}).get("status", "skip") != "skip" for problem in run["problems"])]
         if not entries:

@@ -16,9 +16,10 @@ class WasmStringSupport {
 	public static function countUnits(target:Int, loadLength:(Int) -> Array<WasmInstruction>,
 			loadUnits:(Int) -> Array<WasmInstruction>, byteAt:(Int, Int) -> Array<WasmInstruction>,
 			storeUnits:(Int, Int) -> Array<WasmInstruction>, allocate:() -> Int,
-			?asciiSource:Int):Array<WasmInstruction> {
+			?asciiSource:Int, ?asciiWordAt:(Int, Int) -> Array<WasmInstruction>):Array<WasmInstruction> {
 		var units = allocate(),
-			body = WasmUtf16Strings.count(loadLength(target), index -> byteAt(target, index), allocate, units);
+			body = WasmUtf16Strings.count(loadLength(target), index -> byteAt(target, index), allocate, units,
+				asciiWordAt == null ? null : index -> asciiWordAt(target, index));
 		if (asciiSource != null)
 			body = loadUnits(asciiSource)
 				.concat(loadLength(asciiSource))

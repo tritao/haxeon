@@ -69,7 +69,8 @@ class RunnerTest(unittest.TestCase):
 
     def test_targets(self):
         self.assertEqual(run.LANGS, ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust", "blood",
-                                     "haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit"])
+                                     "haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit",
+                                     "haxeon-wasm-gc", "haxeon-wasm32"])
         self.assertEqual(set(run.TITLES), set(run.LANGS))
         for lang in run.LANGS:
             for spec in run.PROBLEMS.values():
@@ -87,6 +88,33 @@ class RunnerTest(unittest.TestCase):
             commands, cmd, _ = self.commands(lang)
             self.assertEqual([c[2:] for c in commands], [options])
             self.assertEqual(any(part.endswith("main.hl") for part in cmd), lang != "haxeon-aot")
+
+    def test_wasm_builds(self):
+        def execute(cmd, cwd, env=None):
+            module = cwd / "build" / cmd[cmd.index("--target") + 1] / "main.wasm"
+            module.parent.mkdir(parents=True)
+            module.write_bytes(bytes(5))
+
+        for lang, target in [("haxeon-wasm-gc", "wasm-gc"), ("haxeon-wasm32", "wasm32")]:
+            with tempfile.TemporaryDirectory() as tmp, patch.object(run, "vm", return_value=Path(tmp)), \
+                    patch.object(run, "find_node", return_value=sys.executable), \
+                    patch.object(run, "sh", side_effect=execute):
+                work = Path(tmp) / lang
+                cmd, _ = run.build(lang, "nbody", run.PROBLEMS["nbody"], work)
+                manifest = tomllib.loads((work / "haxeon.toml").read_text())
+                self.assertEqual((manifest["target"], manifest["ffi"]["interfaces"]), (target, ["bench.hxi"]))
+                source = (work / "src/App.hx").read_text()
+                self.assertIn("BenchArgs.args()", source)
+                self.assertNotIn("Sys.args()", source)
+                sizes = run.sizes(lang, cmd)
+                self.assertEqual((sizes["exe_bytes"], sizes["shipped_bytes"]),
+                                 (5, 5 + Path(cmd[-2]).stat().st_size))
+
+    def test_old_node_is_skipped(self):
+        with patch.object(run.shutil, "which", return_value="node"), patch.object(run.subprocess, "run") as node:
+            node.return_value.stdout = "v20.19.0\n"
+            with self.assertRaisesRegex(run.Skip, "Node 22"):
+                run.find_node()
 
     def test_haxe_hlc_build(self):
         commands, cmd, files = self.commands("haxe-hlc")
@@ -260,8 +288,8 @@ class RunnerTest(unittest.TestCase):
             rows = run.measure("binarytrees", run.LANGS, Path("."), 0, 1, False, baseline)
         self.assertEqual([r["lang"] for r in rows], run.LANGS +
                          ["base-haxeon-aot", "base-haxeon-jit", "base-haxeon"])
-        self.assertEqual([c.args[-1] for c in build.call_args_list], [run.ROOT]*12 + [baseline]*3)
-        self.assertEqual(len({c.args[3] for c in build.call_args_list}), 15)
+        self.assertEqual([c.args[-1] for c in build.call_args_list], [run.ROOT]*14 + [baseline]*3)
+        self.assertEqual(len({c.args[3] for c in build.call_args_list}), 17)
         self.assertTrue(all(r["times"] == [1] for r in rows))
 
 
@@ -375,6 +403,15 @@ class ReportTest(unittest.TestCase):
                          [("haxeon-aot", 200, 1), ("go", 300, 1.5)])
         self.assertEqual([(r["entry"], r["median_ms"], r["exe_bytes"]) for r in aot["startup"]], [("haxeon-aot", 1, 2048)])
         self.assertEqual(site["failed"], [dict(entry="rust", problem="nbody", reason="error: no")])
+
+    def test_site_wasm_group(self):
+        langs = ["haxeon-wasm-gc", "haxeon-wasm32"]
+        data = dict(self.data([], langs=langs, problems=["nbody"], startup_runs=1), test_only=False, system="Linux")
+        data["results"] = [dict(problem="nbody", lang=lang, status="ok", input="", **run.summarize([(median, 2)]))
+                           for lang, median in zip(langs, [.2, .4])]
+        [group] = to_site.convert(data, "a machine", "2026-12-28")["groups"]
+        self.assertEqual(group["kind"], "wasm")
+        self.assertEqual([r["ratio"] for r in group["problems"][0]["results"]], [1, 2])
 
     def test_site_host(self):
         with tempfile.TemporaryDirectory() as tmp:

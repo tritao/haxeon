@@ -30,9 +30,15 @@ class WasmUtf16Strings {
 			LocalSet(destination)
 		]);
 
-	/** Counts the UTF-16 units of UTF-8 bytes, for a string made from bytes whose count nothing gives. */
+	/**
+	 * Counts the UTF-16 units of UTF-8 bytes, for a string made from bytes whose count nothing gives: one for each byte
+	 * that starts a character, and one more for a character past the basic plane (a surrogate pair).
+	 * `asciiWordAt`, when the bytes can be read eight at a time, is nonzero if the eight at an offset are all ASCII;
+	 * it is asked at every eighth offset.
+	 */
 	public static function count(byteLength:Array<WasmInstruction>, byteAt:(Int) -> Array<WasmInstruction>,
-			allocate:() -> Int, destination:Int):Array<WasmInstruction> {
+			allocate:() -> Int, destination:Int,
+			?asciiWordAt:(Int) -> Array<WasmInstruction>):Array<WasmInstruction> {
 		var size = allocate(),
 			offset = allocate(),
 			count = allocate(),
@@ -51,6 +57,36 @@ class WasmUtf16Strings {
 			I32Eqz,
 			BrIf(1)
 		]);
+		if (asciiWordAt != null) {
+			body = body.concat([
+				LocalGet(offset),
+				I32Const(7),
+				I32And,
+				I32Eqz,
+				LocalGet(offset),
+				LocalGet(size),
+				I32Const(8),
+				I32Sub,
+				I32LeS,
+				I32And,
+				If(null)
+			]);
+			// Nested so that no byte past the length is read.
+			body = body.concat(asciiWordAt(offset)).concat([
+				If(null),
+				LocalGet(count),
+				I32Const(8),
+				I32Add,
+				LocalSet(count),
+				LocalGet(offset),
+				I32Const(8),
+				I32Add,
+				LocalSet(offset),
+				Br(2),
+				End,
+				End
+			]);
+		}
 		body = body.concat(byteAt(offset)).concat([
 			LocalSet(lead),
 			LocalGet(lead),

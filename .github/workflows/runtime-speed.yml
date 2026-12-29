@@ -51,6 +51,10 @@ jobs:
       - uses: ./.github/actions/setup-host
         with:
           haxe: true
+      # The Wasm targets run under Node, which needs Wasm GC: newer than the one the build dependencies install.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.21.1"
       - name: Build candidate
         run: scripts/build-native.sh
       - uses: actions/checkout@v4
@@ -86,6 +90,7 @@ jobs:
             .tools/dart-sdk/bin/dart --version 2>&1
             go version
             rustc --version
+            node --version | sed 's/^v/Node /'
             echo "Blood $(cat .tools/blood/COMMIT)"
             llc-18 --version | sed -n 's/^ *\(LLVM version\)/\1/p'
             cc --version | sed -n '1p'

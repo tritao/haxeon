@@ -140,43 +140,19 @@ class WasmGcInterop implements WasmInteropRepresentation {
 			}) || argumentLocals.length != 2)
 				throw new InternalError("Invalid Wasm GC HXI linear record copy signature");
 			var storage = allocateLocal(Ref({nullable: false, heap: Type(plan.byteArrayTypeIndex)})),
-				position = allocateLocal(I32),
 				pointer = argumentLocals[0],
 				size = argumentLocals[1];
-			return Handled([
-				LocalGet(size),
-				ArrayNewDefault(plan.byteArrayTypeIndex),
-				LocalSet(storage),
-				I32Const(0),
-				LocalSet(position),
-				Block(null),
-				Loop(null),
-				LocalGet(position),
-				LocalGet(size),
-				I32LtS,
-				I32Eqz,
-				BrIf(1),
-				LocalGet(storage),
-				LocalGet(position),
-				LocalGet(pointer),
-				LocalGet(position),
-				I32Add,
-				I32Load8U(0),
-				ArraySet(plan.byteArrayTypeIndex),
-				LocalGet(position),
-				I32Const(1),
-				I32Add,
-				LocalSet(position),
-				Br(0),
-				End,
-				End,
-				LocalGet(storage),
-				I32Const(0),
-				LocalGet(size),
-				RefNull(Any),
-				StructNew(plan.managedBytesTypeIndex),
-				LocalSet(outputLocal)
-			]);
+			return Handled([LocalGet(size), ArrayNewDefault(plan.byteArrayTypeIndex), LocalSet(storage)]
+				.concat(WasmGcBoundaryCopy.fromLinear(gc, [LocalGet(storage)], [I32Const(0)], [LocalGet(pointer)],
+				[LocalGet(size)]))
+				.concat([
+					LocalGet(storage),
+					I32Const(0),
+					LocalGet(size),
+					RefNull(Any),
+					StructNew(plan.managedBytesTypeIndex),
+					LocalSet(outputLocal)
+				]));
 		}
 		if (name == "structToLinear") {
 			if ((switch (output.type) {
@@ -791,7 +767,6 @@ class WasmGcInterop implements WasmInteropRepresentation {
 		if (layout == null)
 			throw new InternalError('Wasm GC C native "${native.name}" has no fixed result layout');
 		var storage = allocateLocal(Ref({nullable: false, heap: Type(plan.byteArrayTypeIndex)})),
-			position = allocateLocal(I32),
 			body:Array<WasmInstruction> = [
 				LocalGet(pointer),
 				I32Eqz,
@@ -808,38 +783,18 @@ class WasmGcInterop implements WasmInteropRepresentation {
 				End,
 				I32Const(layout.size),
 				ArrayNewDefault(plan.byteArrayTypeIndex),
-				LocalSet(storage),
-				I32Const(0),
-				LocalSet(position),
-				Block(null),
-				Loop(null),
-				LocalGet(position),
-				I32Const(layout.size),
-				I32LtS,
-				I32Eqz,
-				BrIf(1),
-				LocalGet(storage),
-				LocalGet(position),
-				LocalGet(pointer),
-				LocalGet(position),
-				I32Add,
-				I32Load8U(0),
-				ArraySet(plan.byteArrayTypeIndex),
-				LocalGet(position),
-				I32Const(1),
-				I32Add,
-				LocalSet(position),
-				Br(0),
-				End,
-				End,
+				LocalSet(storage)
+			];
+		return body.concat(WasmGcBoundaryCopy.fromLinear(gc, [LocalGet(storage)], [I32Const(0)], [LocalGet(pointer)],
+			[I32Const(layout.size)]))
+			.concat([
 				LocalGet(storage),
 				I32Const(0),
 				I32Const(layout.size),
 				RefNull(Any),
 				StructNew(plan.managedBytesTypeIndex),
 				LocalSet(outputLocal)
-			];
-		return body;
+			]);
 	}
 
 	function copyNativeBytesResult(native:IrCNative, argumentLocals:Array<Int>, pointer:Int, outputLocal:Int,
@@ -847,7 +802,6 @@ class WasmGcInterop implements WasmInteropRepresentation {
 			releaseImportIndex:Int):Array<WasmInstruction> {
 		var length = allocateLocal(I32),
 			storage = allocateLocal(Ref({nullable: false, heap: Type(plan.byteArrayTypeIndex)})),
-			position = allocateLocal(I32),
 			body:Array<WasmInstruction> = [LocalGet(pointer), I32Eqz, If(null)];
 		if (native.pointerNullable)
 			body = body.concat([RefNull(Type(plan.managedBytesTypeIndex)), LocalSet(outputLocal)]);
@@ -867,37 +821,17 @@ class WasmGcInterop implements WasmInteropRepresentation {
 			End,
 			LocalGet(length),
 			ArrayNewDefault(plan.byteArrayTypeIndex),
-			LocalSet(storage),
-			I32Const(0),
-			LocalSet(position),
-			Block(null),
-			Loop(null),
-			LocalGet(position),
-			LocalGet(length),
-			I32LtS,
-			I32Eqz,
-			BrIf(1),
-			LocalGet(storage),
-			LocalGet(position),
-			LocalGet(pointer),
-			LocalGet(position),
-			I32Add,
-			I32Load8U(0),
-			ArraySet(plan.byteArrayTypeIndex),
-			LocalGet(position),
-			I32Const(1),
-			I32Add,
-			LocalSet(position),
-			Br(0),
-			End,
-			End,
-			LocalGet(storage),
-			I32Const(0),
-			LocalGet(length),
-			RefNull(Any),
-			StructNew(plan.managedBytesTypeIndex),
-			LocalSet(outputLocal)
+			LocalSet(storage)
 		]);
+		body = body.concat(WasmGcBoundaryCopy.fromLinear(gc, [LocalGet(storage)], [I32Const(0)], [LocalGet(pointer)],
+			[LocalGet(length)])).concat([
+				LocalGet(storage),
+				I32Const(0),
+				LocalGet(length),
+				RefNull(Any),
+				StructNew(plan.managedBytesTypeIndex),
+				LocalSet(outputLocal)
+			]);
 		if (native.pointerOwnership == "owned")
 			body = body.concat([LocalGet(pointer), Call(releaseImportIndex)]);
 		body.push(End);
@@ -907,7 +841,6 @@ class WasmGcInterop implements WasmInteropRepresentation {
 	function copyNativeCStringResult(pointer:Int, outputLocal:Int):Array<WasmInstruction> {
 		var length = allocateLocal(I32),
 			storage = allocateLocal(Ref({nullable: false, heap: Type(plan.byteArrayTypeIndex)})),
-			position = allocateLocal(I32),
 			body:Array<WasmInstruction> = [
 				LocalGet(pointer),
 				I32Eqz,
@@ -915,50 +848,14 @@ class WasmGcInterop implements WasmInteropRepresentation {
 				RefNull(Type(plan.bytesTypeIndex)),
 				LocalSet(outputLocal),
 				Else,
-				I32Const(0),
-				LocalSet(length),
-				Block(null),
-				Loop(null),
 				LocalGet(pointer),
-				LocalGet(length),
-				I32Add,
-				I32Load8U(0),
-				I32Eqz,
-				BrIf(1),
-				LocalGet(length),
-				I32Const(1),
-				I32Add,
-				LocalSet(length),
-				Br(0),
-				End,
-				End,
-				LocalGet(length),
+				Call(cStringLengthFunction()),
+				LocalTee(length),
 				ArrayNewDefault(plan.byteArrayTypeIndex),
-				LocalSet(storage),
-				I32Const(0),
-				LocalSet(position),
-				Block(null),
-				Loop(null),
-				LocalGet(position),
-				LocalGet(length),
-				I32LtS,
-				I32Eqz,
-				BrIf(1),
-				LocalGet(storage),
-				LocalGet(position),
-				LocalGet(pointer),
-				LocalGet(position),
-				I32Add,
-				I32Load8U(0),
-				ArraySet(plan.byteArrayTypeIndex),
-				LocalGet(position),
-				I32Const(1),
-				I32Add,
-				LocalSet(position),
-				Br(0),
-				End,
-				End
+				LocalSet(storage)
 			];
+		body = body.concat(WasmGcBoundaryCopy.fromLinear(gc, [LocalGet(storage)], [I32Const(0)], [LocalGet(pointer)],
+			[LocalGet(length)]));
 		var units = allocateLocal(I32);
 		return body.concat(compiler.backend.wasm.runtime.WasmUtf16Strings.count([LocalGet(length)],
 			index -> [LocalGet(storage), LocalGet(index), ArrayGetUnsigned(plan.byteArrayTypeIndex)],
@@ -974,76 +871,21 @@ class WasmGcInterop implements WasmInteropRepresentation {
 			]);
 	}
 
-	function copyGcBytesToLinear(bytesLocal:Int, pointer:Int):Array<WasmInstruction> {
-		var position = allocateLocal(I32);
-		return [
-			I32Const(0),
-			LocalSet(position),
-			Block(null),
-			Loop(null),
-			LocalGet(position),
-			LocalGet(bytesLocal),
-			StructGet(plan.managedBytesTypeIndex, 2),
-			I32LtS,
-			I32Eqz,
-			BrIf(1),
-			LocalGet(pointer),
-			LocalGet(position),
-			I32Add,
-			LocalGet(bytesLocal),
-			StructGet(plan.managedBytesTypeIndex, 0),
-			LocalGet(bytesLocal),
-			StructGet(plan.managedBytesTypeIndex, 1),
-			LocalGet(position),
-			I32Add,
-			ArrayGetUnsigned(plan.byteArrayTypeIndex),
-			I32Store8(0),
-			LocalGet(position),
-			I32Const(1),
-			I32Add,
-			LocalSet(position),
-			Br(0),
-			End,
-			End
-		];
-	}
+	function copyGcBytesToLinear(bytesLocal:Int, pointer:Int):Array<WasmInstruction>
+		return WasmGcBoundaryCopy.toLinear(gc, [LocalGet(bytesLocal), StructGet(plan.managedBytesTypeIndex, 0)],
+			[LocalGet(bytesLocal), StructGet(plan.managedBytesTypeIndex, 1)], [LocalGet(pointer)],
+			[LocalGet(bytesLocal), StructGet(plan.managedBytesTypeIndex, 2)]);
 
-	function copyGcStringToLinear(stringLocal:Int, pointer:Int, length:Int):Array<WasmInstruction> {
-		var position = allocateLocal(I32);
-		return [
-			I32Const(0),
-			LocalSet(position),
-			Block(null),
-			Loop(null),
-			LocalGet(position),
-			LocalGet(length),
-			I32LtS,
-			I32Eqz,
-			BrIf(1),
-			LocalGet(pointer),
-			LocalGet(position),
-			I32Add,
-			LocalGet(stringLocal),
-			StructGet(plan.bytesTypeIndex, 0),
-			LocalGet(stringLocal),
-			StructGet(plan.bytesTypeIndex, 1),
-			LocalGet(position),
-			I32Add,
-			ArrayGetUnsigned(plan.byteArrayTypeIndex),
-			I32Store8(0),
-			LocalGet(position),
-			I32Const(1),
-			I32Add,
-			LocalSet(position),
-			Br(0),
-			End,
-			End,
-			LocalGet(pointer),
-			LocalGet(length),
-			I32Add,
-			I32Const(0),
-			I32Store8(0)
-		];
+	function copyGcStringToLinear(stringLocal:Int, pointer:Int, length:Int):Array<WasmInstruction>
+		return WasmGcBoundaryCopy.toLinear(gc, [LocalGet(stringLocal), StructGet(plan.bytesTypeIndex, 0)],
+			[LocalGet(stringLocal), StructGet(plan.bytesTypeIndex, 1)], [LocalGet(pointer)], [LocalGet(length)])
+			.concat([LocalGet(pointer), LocalGet(length), I32Add, I32Const(0), I32Store8(0)]);
+
+	function cStringLengthFunction():Int {
+		var index = gc.functions.get("__haxeon_cstring_length");
+		if (index == null)
+			throw new InternalError("Wasm GC C string length function was not registered");
+		return index;
 	}
 
 	/** Gives C real addresses for a record copied to linear memory at `aggregatePointer` (see addRootRelocator). */
@@ -1296,39 +1138,10 @@ class WasmGcInterop implements WasmInteropRepresentation {
 		return body;
 	}
 
-	function copyLinearToGcBytes(bytesLocal:Int, pointer:Int):Array<WasmInstruction> {
-		var position = allocateLocal(I32);
-		return [
-			I32Const(0),
-			LocalSet(position),
-			Block(null),
-			Loop(null),
-			LocalGet(position),
-			LocalGet(bytesLocal),
-			StructGet(plan.managedBytesTypeIndex, 2),
-			I32LtS,
-			I32Eqz,
-			BrIf(1),
-			LocalGet(bytesLocal),
-			StructGet(plan.managedBytesTypeIndex, 0),
-			LocalGet(bytesLocal),
-			StructGet(plan.managedBytesTypeIndex, 1),
-			LocalGet(position),
-			I32Add,
-			LocalGet(pointer),
-			LocalGet(position),
-			I32Add,
-			I32Load8U(0),
-			ArraySet(plan.byteArrayTypeIndex),
-			LocalGet(position),
-			I32Const(1),
-			I32Add,
-			LocalSet(position),
-			Br(0),
-			End,
-			End
-		];
-	}
+	function copyLinearToGcBytes(bytesLocal:Int, pointer:Int):Array<WasmInstruction>
+		return WasmGcBoundaryCopy.fromLinear(gc, [LocalGet(bytesLocal), StructGet(plan.managedBytesTypeIndex, 0)],
+			[LocalGet(bytesLocal), StructGet(plan.managedBytesTypeIndex, 1)], [LocalGet(pointer)],
+			[LocalGet(bytesLocal), StructGet(plan.managedBytesTypeIndex, 2)]);
 
 	function requireGcBytesLength(bytesLocal:Int, minimum:Int):Array<WasmInstruction>
 		return [

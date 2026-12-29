@@ -35,6 +35,7 @@ import compiler.backend.wasm.WasmModule.WasmDataSegment;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.runtime.RuntimeType;
 import compiler.backend.wasm.incremental.WasmUnitCache;
+import compiler.backend.wasm.runtime.WasmCStringLength;
 import compiler.backend.wasm.runtime.WasmBuiltinRuntime;
 import compiler.backend.wasm.runtime.WasmReflectionTable;
 import compiler.backend.wasm.runtime.WasmTypedInterfaceTables;
@@ -172,6 +173,8 @@ class WasmGcModuleBuilder {
 					fn.result) : plan.scalarSignatureType(scalarSignature);
 			functions.set(fn.name, module.addFunction(new WasmFunction(fn.name, type)));
 		}
+		registerBoundaryFunctions(gcContext, module, program, usedNatives, usedCNatives, requiresScratchMemory,
+			requiresLinearMemory);
 		// Before the runtime natives: equality among them compares closures by identity (WasmClosureIdentity).
 		var closureAdapters = WasmGcClosureAdapters.reserve(module, plan, functions, program, reachable);
 		addGcRuntimeNativeFunctions(module, functions, plan, gcRepresentation, program, usedNatives,
@@ -866,6 +869,32 @@ class WasmGcModuleBuilder {
 				functions.set(native.name,
 					module.addFunction(new WasmFunction(native.name, functionType, locals, body)));
 			}
+	}
+
+	/** The shared functions that move bytes across the host boundary, for a program that crosses it. */
+	static function registerBoundaryFunctions(gc:WasmGcContext, module:WasmModule, program:IrProgram,
+			usedNatives:Map<String, Bool>, usedCNatives:SymbolMap<Bool>, scratch:Bool, linearResults:Bool):Void {
+		// A C call that moves no bytes leaves the module without linear memory, which these functions need.
+		var toLinear = scratch,
+			fromLinear = scratch
+				|| linearResults && Lambda.exists(program.cNatives, native -> hasSymbol(usedCNatives, native.name)),
+			cStrings = Lambda.exists(program.cNatives, native -> hasSymbol(usedCNatives, native.name)
+				&& native.result.match(Bytes));
+		for (native in program.natives)
+			if (usedNatives.exists(native.name))
+				switch native.symbol {
+					case "structToLinear":
+						toLinear = true;
+					case "structFromLinear", "structCopyPointer":
+						fromLinear = true;
+					case "structGetUtf8":
+						fromLinear = true;
+						cStrings = true;
+					default:
+				}
+		WasmGcBoundaryCopy.register(gc, module, toLinear, fromLinear);
+		if (cStrings)
+			gc.functions.set("__haxeon_cstring_length", WasmCStringLength.findOrAdd(module));
 	}
 
 	/** Runtime natives emitted as shared module functions instead of inlined at every call site. */

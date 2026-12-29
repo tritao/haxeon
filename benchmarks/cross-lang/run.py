@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Cross-language benchmark runner: Haxeon, stock Haxe, .NET, Dart, Go, Rust and Blood, ahead of time and on their JITs.
 
-Targets come in two groups, compared like with like (GROUPS): release native executables, and programs a JIT or VM runs.
+Targets come in three groups, compared like with like (GROUPS): release native executables, programs a JIT or VM runs, and
+Haxeon's two Wasm backends under Node.
 
 Sources live in <problem>/<variant>.{hx,cs,dart,go,rs,blood}; expected outputs in
 <problem>/<input>_out. Problems and variants are adapted from
@@ -99,13 +100,16 @@ PROBLEMS = {
 GROUPS = [
     ("AOT vs. AOT (Release)", ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust", "blood"]),
     ("JIT / VM vs. JIT / VM", ["haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit"]),
+    ("WebAssembly (Node / V8)", ["haxeon-wasm-gc", "haxeon-wasm32"]),
 ]
 AOT_LANGS = GROUPS[0][1]
+WASM_LANGS = GROUPS[2][1]
 LANGS = [lang for _, langs in GROUPS for lang in langs]
 TITLES = {
     "haxeon-aot": "Haxeon AOT", "haxe-hlc": "Haxe HL/C", "csharp-aot": "C# NativeAOT", "dart-aot": "Dart AOT",
     "haxeon-jit": "Haxeon JIT", "haxeon": "Haxeon JIT (dev)", "haxe-hl": "Haxe/HL JIT", "csharp": "C# JIT",
     "dart-jit": "Dart JIT", "go": "Go", "rust": "Rust", "blood": "Blood",
+    "haxeon-wasm-gc": "Haxeon Wasm GC", "haxeon-wasm32": "Haxeon Wasm32",
 }
 # Other names --langs accepts; results always carry the canonical one.
 ALIASES = {"dart": "dart-aot", "haxeon-dev": "haxeon"}
@@ -191,26 +195,76 @@ def build_haxe(lang, src, work, root):
     return [str(work / "build" / "bin" / "app")], None
 
 
-def build_haxeon(lang, src, work, root):
-    hl = vm(root)
-    if not hl.exists():
+# Where a Wasm program's arguments come from (wasm-host.js): a Wasm GC program has no Sys.args(), and every benchmark's
+# are numbers.
+BENCH_ARGS = """\
+import BenchHost;
+
+function args():Array<String>
+	return [for (index in 0...BenchHost.count()) Std.string(BenchHost.argument(index))];
+"""
+BENCH_HOST = """\
+interface BenchHost @target("portable-abi32") @library("bench_host") {
+	extern fn count() -> i32 @symbol("argument_count");
+	extern fn argument(index: i32) -> i32 @symbol("argument");
+}
+"""
+# The first Node that runs Wasm GC and the exception instructions Haxeon emits without flags.
+NODE_VERSION = 22
+
+
+def find_node():
+    node = shutil.which("node")
+    if not node:
+        raise Skip("node not installed")
+    version = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip()
+    if int(version.lstrip("v").partition(".")[0] or 0) < NODE_VERSION:
+        raise Skip(f"Wasm targets need Node {NODE_VERSION} or newer (found {version})")
+    return node
+
+
+def build_haxeon_wasm(lang, src, work, root):
+    if not vm(root).exists():
         raise Skip(NATIVE_MISSING)
+    node = find_node()
+    target = lang.removeprefix("haxeon-")
     (work / "src").mkdir(exist_ok=True)
-    shutil.copy(src, work / "src" / "App.hx")
+    (work / "src" / "App.hx").write_text(src.read_text().replace("Sys.args()", "BenchArgs.args()"))
+    (work / "src" / "BenchArgs.hx").write_text(BENCH_ARGS)
+    (work / "bench.hxi").write_text(BENCH_HOST)
+    write_manifest(work, target, ["src/App.hx", "src/BenchArgs.hx"], '\n[ffi]\ninterfaces = ["bench.hxi"]\n')
+    sh([str(root / "scripts" / "haxeon"), "build", "--target", target, "--build-mode", "release"], work)
+    module = work / "build" / target / "main.wasm"
+    if not module.is_file():
+        raise RuntimeError(f"{target} build did not produce {module}")
+    host = root / "stdlib/runtime/wasm/haxeon-host.js"
+    return [node, str(HERE / "wasm-host.js"), str(host), str(module)], None
+
+
+def write_manifest(work, target, sources, tables=""):
     (work / "haxeon.toml").write_text(
         'version = 1\n'
         'entry = "App"\n'
-        'sources = ["src/App.hx"]\n'
+        f'sources = {json.dumps(sources)}\n'
         'sourceRoots = ["src"]\n'
-        'target = "host"\n'
+        f'target = "{target}"\n'
         'defines = []\n'
         'compat = ["haxe"]\n'
         'nullSafety = "off"\n'
         'outputDir = "build"\n'
         '\n'
         '[package]\n'
-        'name = "bench"\n'
+        'name = "bench"\n' + tables
     )
+
+
+def build_haxeon(lang, src, work, root):
+    hl = vm(root)
+    if not hl.exists():
+        raise Skip(NATIVE_MISSING)
+    (work / "src").mkdir(exist_ok=True)
+    shutil.copy(src, work / "src" / "App.hx")
+    write_manifest(work, "host", ["src/App.hx"])
     build_cmd = [str(root / "scripts" / "haxeon"), "build"]
     if lang == "haxeon-aot":
         if not shutil.which("cmake"):
@@ -319,6 +373,8 @@ def build(lang, problem, spec, work, root=ROOT):
         raise ValueError(lang)
     src = HERE / problem / source_name(lang, spec)
     work.mkdir(parents=True, exist_ok=True)
+    if lang in WASM_LANGS:
+        return build_haxeon_wasm(lang, src, work, root)
     if lang.startswith("haxeon"):
         return build_haxeon(lang, src, work, root)
     if lang.startswith("haxe-"):
@@ -376,6 +432,8 @@ def tree_bytes(directory):
 def runtime_bytes(lang, cmd):
     """What a JIT or VM target needs installed to run its program."""
     program = Path(cmd[0]).resolve()
+    if lang in WASM_LANGS:
+        return program.stat().st_size  # Node
     if lang.startswith("haxe"):
         return program.stat().st_size  # the runtime library is linked in
     if lang == "csharp":
@@ -396,6 +454,10 @@ def sizes(lang, cmd):
         return dict(exe_bytes=program.stat().st_size, shipped_bytes=tree_bytes(program.parent))
     program = Path(cmd[-1])
     size = program.stat().st_size
+    if lang in WASM_LANGS:
+        # A Wasm program ships with the JavaScript that hosts it.
+        return dict(exe_bytes=size, shipped_bytes=size + Path(cmd[-2]).stat().st_size,
+                    runtime_bytes=runtime_bytes(lang, cmd))
     # A .NET program is a directory. The others are one file, among intermediate files of the build.
     return dict(exe_bytes=size, shipped_bytes=tree_bytes(program.parent) if lang == "csharp" else size,
                 runtime_bytes=runtime_bytes(lang, cmd))
@@ -579,7 +641,7 @@ def footprint_tables(results):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--langs", default=",".join(LANGS), help="comma-separated list (default: %(default)s); dart means dart-aot, haxeon-dev means haxeon")
+    ap.add_argument("--langs", "--only", default=",".join(LANGS), help="comma-separated list (default: %(default)s); dart means dart-aot, haxeon-dev means haxeon")
     ap.add_argument("--problems", default=",".join(PROBLEMS))
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--startup-runs", type=int, default=30,
