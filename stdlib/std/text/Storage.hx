@@ -61,40 +61,8 @@ internal function previous(text:String, offset:Int):Int {
 internal function slice(text:String, start:Int, end:Int):String
 	return byteSlice(text, start, end);
 
-// The searches are the runtime's `memchr` and `memcmp`, and on Wasm, which has neither, loops over the bytes. A `from`
+// The searches are the runtime's, `memchr` and `memcmp`; each Wasm backend makes them of a scan of the bytes. A `from`
 // below 0 counts as 0, a `before` past the end of the text as its end.
-#if wasm
-/** Where `needle` first starts at `from` or after it; -1 when it does not. */
-@:noGc internal function find(text:String, needle:String, from:Int):Int {
-	var length = end(needle), last = end(text) - length;
-	var at = from < 0 ? 0 : from;
-	while (at <= last) {
-		if (matchesAt(text, needle, at, length))
-			return at;
-		at++;
-	}
-	return -1;
-}
-
-/** Where the last `needle` that ends at `before` or earlier starts; -1 when there is none. */
-@:noGc internal function findLast(text:String, needle:String, before:Int):Int {
-	var length = end(needle), textEnd = end(text), at = (before > textEnd ? textEnd : before) - length;
-	while (at >= 0) {
-		if (matchesAt(text, needle, at, length))
-			return at;
-		at--;
-	}
-	return -1;
-}
-
-/** Whether the first `length` bytes of `needle`, which has them, are at `at` in `text`, which has room for them. */
-@:noGc internal function matchesAt(text:String, needle:String, at:Int, length:Int):Bool {
-	for (index in 0...length)
-		if (byteAt(text, at + index) != byteAt(needle, index))
-			return false;
-	return true;
-}
-#else
 /** Where `needle` first starts at `from` or after it; -1 when it does not. */
 @:hlNative("haxeon_runtime", "__string_byte_find") @:noGc
 internal extern function find(text:String, needle:String, from:Int):Int;
@@ -106,7 +74,6 @@ internal extern function findLast(text:String, needle:String, before:Int):Int;
 /** Whether the first `length` bytes of `needle`, which has them, are at `at` in `text`, which has room for them. */
 @:hlNative("haxeon_runtime", "__string_byte_matches_at") @:noGc
 internal extern function matchesAt(text:String, needle:String, at:Int, length:Int):Bool;
-#end
 
 /** How many bytes `text` takes as UTF-8. */
 @:noGc internal inline function byteLength(text:String):Int
