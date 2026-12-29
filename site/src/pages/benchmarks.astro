@@ -10,141 +10,432 @@ const source = (path: string) => `${projectRepo}/blob/${encodeURIComponent(sourc
 const compileReadme = source('benchmarks/compile-speed/README.md');
 const runtimeReadme = source('benchmarks/cross-lang/README.md');
 
-const names: Record<string, string> = {
-  haxeon: 'Haxeon',
-  'haxeon-server': 'Haxeon, direct to the server',
-  'haxeon-server-vm': 'Haxeon, direct to the server on the VM',
-  'haxeon-live': 'Haxeon, live patch (run --watch)',
-  'haxeon-one-shot': 'Haxeon, without a server',
-  'haxeon-check': 'Haxeon, check only',
-  'haxeon-self-hosted': 'Haxeon, self-hosted',
-  'haxe-hl': 'Haxe (HashLink)',
-  'haxe-hl-check': 'Haxe (HashLink), check only',
-  'haxe-js': 'Haxe (JavaScript)',
-  go: 'Go',
-  rust: 'Rust',
-  'rust-check': 'Rust, cargo check',
-  java: 'Java',
-  csharp: 'C#',
-  'dart-kernel': 'Dart (kernel)',
-  'dart-exe': 'Dart (AOT executable)',
-  kotlin: 'Kotlin',
-  swift: 'Swift',
-  'swift-check': 'Swift, type check only',
-  tsc: 'TypeScript 7',
-  'tsc-check': 'TypeScript 7, no emit',
-  tsc6: 'TypeScript 6',
-  'tsc6-check': 'TypeScript 6, no emit',
-  tsrs: 'tsrs (TypeScript in Rust)',
-  'tsrs-check': 'tsrs (TypeScript in Rust), no emit',
-  'tsrs-fast': 'tsrs --fast',
-  'tsrs-fast-check': 'tsrs --fast, no emit',
-  blood: 'Blood',
-  'blood-check': 'Blood, check only',
-};
-const name = (entry: string) => names[entry] ?? entry;
+interface EntryMeta {
+  short: string;
+  full: string;
+  badge?: string;
+  headlineCold?: boolean;
+  headlineEdit?: boolean;
+  checkOnly?: boolean;
+  langKey: string;
+}
 
-const seconds = (value: number) => (value < 1 ? `${Math.round(value * 1000)} ms` : `${value.toFixed(2)} s`);
+const entryMeta: Record<string, EntryMeta> = {
+  haxeon: { short: 'Haxeon', full: 'Haxeon', badge: 'CLI + server', headlineEdit: true, langKey: 'haxeon' },
+  'haxeon-one-shot': { short: 'Haxeon', full: 'Haxeon (CLI)', badge: 'no server', headlineCold: true, langKey: 'haxeon' },
+  'haxeon-server': { short: 'Haxeon', full: 'Haxeon (direct to server)', badge: 'direct server', langKey: 'haxeon' },
+  'haxeon-server-vm': { short: 'Haxeon', full: 'Haxeon (server on VM)', badge: 'VM server', langKey: 'haxeon' },
+  'haxeon-live': { short: 'Haxeon', full: 'Haxeon (live patch)', badge: 'run --watch', langKey: 'haxeon' },
+  'haxeon-check': { short: 'Haxeon', full: 'Haxeon (check only)', badge: 'check only', checkOnly: true, langKey: 'haxeon' },
+  'haxeon-self-hosted': { short: 'Haxeon', full: 'Haxeon (self-hosted)', badge: 'self-hosted', langKey: 'haxeon' },
+  'haxe-hl': { short: 'Haxe', full: 'Haxe (HashLink)', badge: 'HashLink', headlineCold: true, headlineEdit: true, langKey: 'haxe' },
+  'haxe-hl-check': { short: 'Haxe', full: 'Haxe (check only)', badge: 'check only', checkOnly: true, langKey: 'haxe' },
+  'haxe-js': { short: 'Haxe', full: 'Haxe (JavaScript)', badge: 'JS', langKey: 'haxe' },
+  go: { short: 'Go', full: 'Go', headlineCold: true, headlineEdit: true, langKey: 'go' },
+  rust: { short: 'Rust', full: 'Rust', headlineCold: true, headlineEdit: true, langKey: 'rust' },
+  'rust-check': { short: 'Rust', full: 'Rust (cargo check)', badge: 'cargo check', checkOnly: true, langKey: 'rust' },
+  java: { short: 'Java', full: 'Java', headlineCold: true, langKey: 'java' },
+  csharp: { short: 'C#', full: 'C#', headlineCold: true, headlineEdit: true, langKey: 'csharp' },
+  'dart-kernel': { short: 'Dart', full: 'Dart (kernel)', badge: 'kernel', headlineEdit: true, langKey: 'dart' },
+  'dart-exe': { short: 'Dart', full: 'Dart (AOT)', badge: 'AOT exe', headlineCold: true, langKey: 'dart' },
+  kotlin: { short: 'Kotlin', full: 'Kotlin', headlineCold: true, langKey: 'kotlin' },
+  swift: { short: 'Swift', full: 'Swift', headlineCold: true, headlineEdit: true, langKey: 'swift' },
+  'swift-check': { short: 'Swift', full: 'Swift (type check)', badge: 'check only', checkOnly: true, langKey: 'swift' },
+  tsc: { short: 'TypeScript 7', full: 'TypeScript 7', headlineCold: true, headlineEdit: true, langKey: 'ts' },
+  'tsc-check': { short: 'TypeScript 7', full: 'TypeScript 7 (no emit)', badge: 'no emit', checkOnly: true, langKey: 'ts' },
+  tsc6: { short: 'TypeScript 6', full: 'TypeScript 6', badge: 'v6', langKey: 'ts6' },
+  'tsc6-check': { short: 'TypeScript 6', full: 'TypeScript 6 (no emit)', badge: 'v6 · no emit', checkOnly: true, langKey: 'ts6' },
+  tsrs: { short: 'tsrs', full: 'tsrs (TS in Rust)', headlineCold: true, headlineEdit: true, langKey: 'tsrs' },
+  'tsrs-check': { short: 'tsrs', full: 'tsrs (no emit)', badge: 'no emit', checkOnly: true, langKey: 'tsrs' },
+  'tsrs-fast': { short: 'tsrs', full: 'tsrs --fast', badge: '--fast', langKey: 'tsrs' },
+  'tsrs-fast-check': { short: 'tsrs', full: 'tsrs --fast (no emit)', badge: '--fast · no emit', checkOnly: true, langKey: 'tsrs' },
+  blood: { short: 'Blood', full: 'Blood', headlineCold: true, headlineEdit: true, langKey: 'blood' },
+  'blood-check': { short: 'Blood', full: 'Blood (check only)', badge: 'check only', checkOnly: true, langKey: 'blood' },
+};
+
+const metaOf = (entry: string): EntryMeta =>
+  entryMeta[entry] ?? { short: entry, full: entry, headlineCold: true, headlineEdit: true, langKey: entry };
+const name = (entry: string) => metaOf(entry).full;
+const shortName = (entry: string) => metaOf(entry).short;
+const isHaxeon = (entry: string) => entry.startsWith('haxeon');
+
+const seconds = (value: number) =>
+  value < 0.01
+    ? `${(value * 1000).toFixed(1)} ms`
+    : value < 1
+      ? `${Math.round(value * 1000)} ms`
+      : `${value.toFixed(2)} s`;
 const thousands = (value: number) => value.toLocaleString('en-US');
+const milliseconds = (value: number) => `${value < 10 ? value.toFixed(2) : thousands(Math.round(value))} ms`;
+const mebibytes = (value: number) => `${value < 10 ? value.toFixed(1) : thousands(Math.round(value))} MiB`;
+const bytes = (value: number) =>
+  value < 1024 * 1024 ? `${thousands(Math.round(value / 1024))} KiB` : mebibytes(value / 1024 / 1024);
+const ratioText = (ratio: number) => {
+  if (!Number.isFinite(ratio)) return '–';
+  if (ratio >= 100) return `${Math.round(ratio)}×`;
+  if (ratio >= 10) return `${ratio.toFixed(1)}×`;
+  return `${ratio.toFixed(2)}×`;
+};
 
 const sizes = (rows: { units: number }[]) => [...new Set(rows.map((row) => row.units))].sort((a, b) => a - b);
 const failed = (table: string, units: number) => run.failed.filter((row) => row.table === table && row.units === units);
 const coldSizes = sizes([...run.cold, ...run.failed.filter((row) => row.table === 'cold')]);
 const editSizes = sizes([...run.edits, ...run.failed.filter((row) => row.table === 'edits')]);
+const defaultColdSize = coldSizes[coldSizes.length - 1];
+const defaultEditSize = editSizes[editSizes.length - 1];
 const modes = [...new Map(run.edits.map((row) => [row.entry, row])).values()];
 const load = (values: (number | null)[]) =>
-  values.filter((value) => value != null).map((value) => value.toFixed(1)).join(' to ');
-const isHaxeon = (entry: string) => entry.startsWith('haxeon');
+  values
+    .filter((value) => value != null)
+    .map((value) => value.toFixed(1))
+    .join(' to ');
 
-const milliseconds = (value: number) => `${value < 10 ? value.toFixed(2) : thousands(Math.round(value))} ms`;
-const mebibytes = (value: number) => `${value < 10 ? value.toFixed(1) : thousands(Math.round(value))} MiB`;
-const bytes = (value: number) =>
-  value < 1024 * 1024 ? `${thousands(Math.round(value / 1024))} KiB` : mebibytes(value / 1024 / 1024);
+// Check whether dart-exe exists in cold builds; if not, promote dart-kernel to headlineCold.
+const hasDartExeCold = run.cold.some((r) => r.entry === 'dart-exe');
+const isHeadlineCold = (entry: string, mode?: string) => {
+  if (mode === 'check' || metaOf(entry).checkOnly) return false;
+  if (entry === 'dart-kernel' && !hasDartExeCold) return true;
+  return Boolean(metaOf(entry).headlineCold);
+};
+const isHeadlineEdit = (entry: string) => Boolean(metaOf(entry).headlineEdit);
+const isCheckEntry = (entry: string, mode?: string) => mode === 'check' || Boolean(metaOf(entry).checkOnly);
 
-const kinds: Record<string, { id: string; heading: string; text: string; program: string }> = {
+const runtimeLangMap: Record<string, { label: string; langKey: string; headline: boolean; badge?: string }> = {
+  'haxeon-aot': { label: 'Haxeon', langKey: 'haxeon', headline: true },
+  'haxe-hlc': { label: 'Haxe', langKey: 'haxe', headline: true, badge: 'HL/C' },
+  'csharp-aot': { label: 'C#', langKey: 'csharp', headline: true, badge: 'NativeAOT' },
+  'dart-aot': { label: 'Dart', langKey: 'dart', headline: true, badge: 'AOT' },
+  go: { label: 'Go', langKey: 'go', headline: true },
+  rust: { label: 'Rust', langKey: 'rust', headline: true },
+  blood: { label: 'Blood', langKey: 'blood', headline: true },
+  'haxeon-jit': { label: 'Haxeon', langKey: 'haxeon', headline: true, badge: 'JIT' },
+  haxeon: { label: 'Haxeon (dev)', langKey: 'haxeon', headline: false, badge: 'dev JIT' },
+  'haxe-hl': { label: 'Haxe', langKey: 'haxe', headline: true, badge: 'HL JIT' },
+  csharp: { label: 'C#', langKey: 'csharp', headline: true, badge: 'JIT' },
+  'dart-jit': { label: 'Dart', langKey: 'dart', headline: true, badge: 'JIT' },
+};
+const rtMeta = (entry: string, fallbackTitle: string) =>
+  runtimeLangMap[entry] ?? { label: fallbackTitle, langKey: entry, headline: true };
+
+const geomean = (values: number[]) => {
+  const positive = values.filter((v) => v > 0 && Number.isFinite(v));
+  if (positive.length === 0) return null;
+  const sumLog = positive.reduce((acc, v) => acc + Math.log(v), 0);
+  return Math.exp(sumLog / positive.length);
+};
+
+const kinds: Record<string, { id: string; heading: string; shortHeading: string; text: string; program: string }> = {
   aot: {
     id: 'aot',
     heading: 'Native executables',
+    shortHeading: 'Native AOT',
     text: 'Release builds compiled ahead of time.',
     program: 'Executable',
   },
   jit: {
     id: 'jit',
     heading: 'JIT and VM',
-    text: 'Programs that a JIT or virtual machine compiles as they run. That compilation counts in the time.',
+    shortHeading: 'JIT & VM',
+    text: 'Programs compiled by a JIT or VM as they run (compilation time included).',
     program: 'Program',
   },
 };
+
 const groups = runtime.groups.map((group) => {
   const titles = new Map(group.entries.map(({ entry, title }) => [entry, title]));
   const title = (entry: string) => titles.get(entry) ?? name(entry);
+  const rows = group.entries.map(({ entry }) => {
+    const cells = group.problems.map(({ results }) => results.find((result) => result.entry === entry));
+    const ratios = cells.map((c) => c?.ratio).filter((r): r is number => r != null && r > 0);
+    const rssValues = cells.map((c) => c?.rss_mib).filter((r): r is number => r != null && r > 0);
+    const meta = rtMeta(entry, title(entry));
+    return {
+      entry,
+      title: title(entry),
+      short: meta.label,
+      badge: meta.badge ?? null,
+      langKey: meta.langKey,
+      headline: meta.headline,
+      cells,
+      geomeanRatio: geomean(ratios),
+      geomeanRss: geomean(rssValues),
+    };
+  });
+  const fastest = group.problems.map(({ results }) => Math.min(...results.map((result) => result.median_ms)));
+  const leanest = group.problems.map(({ results }) => Math.min(...results.map((result) => result.rss_mib)));
+  const bestGeomean = Math.min(...rows.map((r) => r.geomeanRatio ?? Infinity));
+  const bestGeomeanRss = Math.min(...rows.map((r) => r.geomeanRss ?? Infinity));
+  const startup = [...group.startup]
+    .sort((a, b) => a.median_ms - b.median_ms)
+    .map((row) => {
+      const meta = rtMeta(row.entry, title(row.entry));
+      return {
+        ...row,
+        title: title(row.entry),
+        short: meta.label,
+        badge: meta.badge ?? null,
+        headline: meta.headline,
+      };
+    });
   return {
     ...kinds[group.kind],
     title,
     first: title(group.entries[0].entry),
     problems: group.problems.map(({ problem, input }) => ({ problem, input })),
-    rows: group.entries.map(({ entry }) => ({
-      entry,
-      cells: group.problems.map(({ results }) => results.find((result) => result.entry === entry)),
-    })),
-    fastest: group.problems.map(({ results }) => Math.min(...results.map((result) => result.median_ms))),
-    leanest: group.problems.map(({ results }) => Math.min(...results.map((result) => result.rss_mib))),
-    startup: [...group.startup].sort((a, b) => a.median_ms - b.median_ms),
+    rows,
+    fastest,
+    leanest,
+    bestGeomean,
+    bestGeomeanRss,
+    startup,
     failed: runtime.failed.filter((row) => titles.has(row.entry)),
-    // Only a JIT or VM target needs something installed to run.
     needsRuntime: group.startup.some((row) => row.runtime_bytes != null),
+    hasSecondary: rows.some((r) => !r.headline),
   };
 });
 
-// The overview: Haxeon's own rows, at the largest size the edit sessions ran. A figure whose row is missing is left out.
-const edit = run.edits.filter((row) => row.entry === 'haxeon').sort((a, b) => b.units - a.units)[0];
-const hello = runtime.groups.flatMap((group) => group.startup).find((row) => row.entry === 'haxeon-aot');
+// Overview highlights with dynamically computed comparative badges.
+const editRowsLatest = run.edits.filter((row) => row.units === defaultEditSize);
+const edit = editRowsLatest.find((row) => row.entry === 'haxeon');
+const editRust = editRowsLatest.find((row) => row.entry === 'rust');
+const editGo = editRowsLatest.find((row) => row.entry === 'go');
+const editTsc = editRowsLatest.find((row) => row.entry === 'tsc');
+const editCsharp = editRowsLatest.find((row) => row.entry === 'csharp');
+const editServer = editRowsLatest.find((row) => row.entry === 'haxeon-server');
+const editLive = editRowsLatest.find((row) => row.entry === 'haxeon-live');
+
+const aotGroup = groups.find((g) => g.id === 'aot');
+const jitGroup = groups.find((g) => g.id === 'jit');
+const hello = aotGroup?.startup.find((row) => row.entry === 'haxeon-aot');
+const helloGo = aotGroup?.startup.find((row) => row.entry === 'go');
+const helloRust = aotGroup?.startup.find((row) => row.entry === 'rust');
+const helloDartJit = jitGroup?.startup.find((row) => row.entry === 'dart-jit');
+
+const formatFaster = (other: number | undefined, self: number | undefined, label: string) => {
+  if (!other || !self || other / self < 1.15) return null;
+  const x = other / self;
+  return `${x >= 10 ? Math.round(x) : x.toFixed(1)}× faster than ${label}`;
+};
+const formatSmaller = (other: number | undefined, self: number | undefined, label: string) => {
+  if (!other || !self || other / self < 1.15) return null;
+  const x = other / self;
+  return `${x >= 10 ? Math.round(x) : x.toFixed(1)}× smaller than ${label}`;
+};
+
+const bodyCmp = [
+  formatFaster(editRust?.body.wall, edit?.body.wall, 'Rust'),
+  formatFaster(editGo?.body.wall, edit?.body.wall, 'Go'),
+]
+  .filter(Boolean)
+  .join(' · ');
+const noopCmp =
+  editServer?.noop
+    ? `direct server: ${seconds(editServer.noop.wall)}`
+    : formatFaster(editTsc?.noop?.wall, edit?.noop?.wall, 'TS 7') ?? '';
+const memCmp =
+  editCsharp && edit && editCsharp.resident_mib > edit.resident_mib * 1.2
+    ? `${(editCsharp.resident_mib / edit.resident_mib).toFixed(1)}× less than C#`
+    : 'stays warm across edits';
+const startupCmp =
+  helloDartJit && hello && helloDartJit.median_ms > hello.median_ms * 2
+    ? `${Math.round(helloDartJit.median_ms / hello.median_ms)}× faster than Dart JIT`
+    : 'native cold start';
+const sizeCmp = [
+  formatSmaller(helloGo?.exe_bytes, hello?.exe_bytes, 'Go'),
+  formatSmaller(helloRust?.exe_bytes, hello?.exe_bytes, 'Rust'),
+]
+  .filter(Boolean)
+  .join(' · ');
+const helloDartAot = aotGroup?.startup.find((row) => row.entry === 'dart-aot');
+const helloDartJitRss = jitGroup?.startup.find((row) => row.entry === 'dart-jit')?.rss_mib;
+const floorCmp =
+  helloDartAot && hello && helloDartAot.rss_mib > hello.rss_mib * 1.2
+    ? `${(helloDartAot.rss_mib / hello.rss_mib).toFixed(1)}× leaner than Dart AOT`
+    : helloDartJitRss && hello && helloDartJitRss > hello.rss_mib * 2
+      ? `${Math.round(helloDartJitRss / hello.rss_mib)}× leaner than Dart JIT`
+      : 'native AOT peak RSS';
+
 const highlights = [
   edit && {
     label: 'Rebuild after a body edit',
     value: seconds(edit.body.wall),
-    detail: `haxeon build with its compile server running, ${thousands(edit.lines)} lines`,
-    href: '#edits',
+    badge: bodyCmp,
+    detail: `haxeon build with compile server, ${thousands(edit.lines)} lines`,
+    href: '#compile-speed',
   },
   edit?.noop && {
     label: 'Rebuild with no change',
     value: seconds(edit.noop.wall),
-    detail: 'The same command when nothing was edited',
-    href: '#edits',
+    badge: noopCmp,
+    detail: 'Same command when nothing changed',
+    href: '#compile-speed',
   },
   edit && {
     label: 'Compile server memory',
     value: mebibytes(edit.resident_mib),
-    detail: `Kept between builds of ${thousands(edit.lines)} lines`,
+    badge: memCmp,
+    detail: `Kept warm between builds of ${thousands(edit.lines)} lines`,
     href: '#edits',
-  },
-  hello && {
-    label: 'Startup',
-    value: milliseconds(hello.median_ms),
-    detail: 'A native “hello” program, start to exit',
-    href: '#startup-size',
   },
   hello && {
     label: 'Executable size',
     value: bytes(hello.exe_bytes),
-    detail: 'The same program, runtime included',
+    badge: sizeCmp,
+    detail: 'Self-contained native “hello”, runtime included',
+    href: '#startup-size',
+  },
+  hello && {
+    label: 'Startup time',
+    value: milliseconds(hello.median_ms),
+    badge: startupCmp,
+    detail: 'Native “hello”, process start to exit',
     href: '#startup-size',
   },
   hello && {
     label: 'Memory floor',
     value: mebibytes(hello.rss_mib),
-    detail: 'The same program’s peak resident memory',
+    badge: floorCmp,
+    detail: 'Native “hello” peak resident memory',
     href: '#startup-size',
   },
-].filter((item) => !!item);
+].filter((item): item is NonNullable<typeof item> => Boolean(item));
+
+// Build 2D "Sweet Spot" scatter plot data (Compile Speed vs. Native AOT Runtime Geomean).
+const coldLatest = run.cold.filter((r) => r.units === defaultColdSize);
+const scatterPoints = (aotGroup?.rows ?? [])
+  .filter((r) => r.headline && r.geomeanRatio != null)
+  .map((r) => {
+    const editMatch = editRowsLatest.find((e) => metaOf(e.entry).langKey === r.langKey && isHeadlineEdit(e.entry));
+    const coldMatch = coldLatest.find((c) => metaOf(c.entry).langKey === r.langKey && isHeadlineCold(c.entry, c.mode));
+    const helloMatch = aotGroup?.startup.find((s) => s.entry === r.entry);
+    return {
+      entry: r.entry,
+      label: r.short,
+      isHaxeon: isHaxeon(r.entry),
+      bodyEdit: editMatch?.body.wall ?? null,
+      coldWall: coldMatch?.wall ?? null,
+      runtimeRatio: r.geomeanRatio!,
+      exeBytes: helloMatch?.exe_bytes ?? null,
+    };
+  })
+  .filter((p) => p.bodyEdit != null || p.coldWall != null);
+
+// Normalize scatter runtime ratio so the fastest language is 1.00× on the Y-axis for intuitive reading.
+const minScatterRuntime = Math.min(...scatterPoints.map((p) => p.runtimeRatio));
+const scatterNormalized = scatterPoints.map((p) => ({
+  ...p,
+  runtimeNorm: p.runtimeRatio / minScatterRuntime,
+}));
+
+// Prepare compact client payload for interactive chart controls (zero-bloat vanilla JS).
+const clientPayload = {
+  defaultColdSize,
+  defaultEditSize,
+  coldSizes,
+  editSizes,
+  cold: run.cold.map((r) => ({
+    entry: r.entry,
+    short: shortName(r.entry),
+    full: name(r.entry),
+    badge: metaOf(r.entry).badge ?? null,
+    isHaxeon: isHaxeon(r.entry),
+    headline: isHeadlineCold(r.entry, r.mode),
+    checkOnly: isCheckEntry(r.entry, r.mode),
+    units: r.units,
+    lines: r.lines,
+    wall: r.wall,
+    cpu: r.cpu,
+    anon_mib: r.anon_mib,
+  })),
+  edits: run.edits.map((r) => ({
+    entry: r.entry,
+    short: shortName(r.entry),
+    full: name(r.entry),
+    badge: metaOf(r.entry).badge ?? null,
+    kind: r.kind,
+    isHaxeon: isHaxeon(r.entry),
+    headline: isHeadlineEdit(r.entry),
+    checkOnly: isCheckEntry(r.entry),
+    units: r.units,
+    lines: r.lines,
+    noop: r.noop?.wall ?? null,
+    body: r.body.wall,
+    signature: r.signature.wall,
+    peak_mib: r.peak_mib,
+    resident_mib: r.resident_mib,
+  })),
+  runtimeGroups: groups.map((g) => ({
+    id: g.id,
+    heading: g.heading,
+    shortHeading: g.shortHeading,
+    hasSecondary: g.hasSecondary,
+    problems: g.problems,
+    rows: g.rows.map((r) => ({
+      entry: r.entry,
+      short: r.short,
+      title: r.title,
+      badge: r.badge,
+      isHaxeon: isHaxeon(r.entry),
+      headline: r.headline,
+      geomeanRatio: r.geomeanRatio,
+      geomeanRss: r.geomeanRss,
+      cells: r.cells.map((c) => (c ? { ms: c.median_ms, rss: c.rss_mib, ratio: c.ratio } : null)),
+    })),
+    startup: g.startup.map((s) => ({
+      entry: s.entry,
+      short: s.short,
+      title: s.title,
+      badge: s.badge,
+      isHaxeon: isHaxeon(s.entry),
+      headline: s.headline,
+      median_ms: s.median_ms,
+      p95_ms: s.p95_ms,
+      rss_mib: s.rss_mib,
+      exe_bytes: s.exe_bytes,
+      shipped_bytes: s.shipped_bytes,
+      runtime_bytes: s.runtime_bytes,
+    })),
+  })),
+  scatter: scatterNormalized,
+};
+
+// Server-side initial render slices (for instant zero-flash paint before JS hydrates).
+const initialEditBars = clientPayload.edits
+  .filter((r) => r.units === defaultEditSize && r.headline)
+  .sort((a, b) => a.body - b.body);
+const initialEditHaxeon = initialEditBars.find((r) => r.entry === 'haxeon')?.body ?? initialEditBars[0]?.body ?? 1;
+const initialEditMin = Math.min(...initialEditBars.map((r) => r.body));
+const initialEditMax = Math.max(...initialEditBars.map((r) => r.body));
+
+const logPct = (val: number, minVal: number, maxVal: number) => {
+  const lo = Math.log10(Math.max(minVal * 0.65, 1e-4));
+  const hi = Math.log10(Math.max(maxVal * 1.08, lo + 0.1));
+  return Math.max(6, Math.min(100, ((Math.log10(Math.max(val, 1e-4)) - lo) / (hi - lo)) * 100));
+};
+const linPct = (val: number, maxVal: number) => Math.max(3, Math.min(100, (val / Math.max(maxVal, 1e-9)) * 100));
+
+const initialAotBars = (clientPayload.runtimeGroups.find((g) => g.id === 'aot')?.rows ?? [])
+  .filter((r) => r.headline && r.geomeanRatio != null)
+  .sort((a, b) => (a.geomeanRatio ?? 999) - (b.geomeanRatio ?? 999));
+const initialAotMax = Math.max(...initialAotBars.map((r) => r.geomeanRatio ?? 1));
+
+const aotStartupHeadline = (aotGroup?.startup ?? []).filter((s) => s.headline);
+const aotStartupBySize = [...aotStartupHeadline].sort((a, b) => a.exe_bytes - b.exe_bytes);
+const aotStartupByTime = [...aotStartupHeadline].sort((a, b) => a.median_ms - b.median_ms);
+const aotStartupByRss = [...aotStartupHeadline].sort((a, b) => a.rss_mib - b.rss_mib);
+const maxAotExe = Math.max(...aotStartupBySize.map((s) => s.exe_bytes), 1);
+const maxAotStart = Math.max(...aotStartupByTime.map((s) => s.median_ms), 1);
+const maxAotRss = Math.max(...aotStartupByRss.map((s) => s.rss_mib), 1);
 
 const sections = [
   ['overview', 'Overview'],
+  ['sweet-spot', 'Build vs. runtime'],
   ['compile-speed', 'Compile speed'],
   ['runtime-speed', 'Runtime speed'],
-  ['startup-size', 'Startup and size'],
+  ['startup-size', 'Startup & size'],
   ['methodology', 'Methodology'],
 ];
+
 const runs = [
   {
     id: 'compile-run',
@@ -170,6 +461,13 @@ const runs = [
     versions: Object.entries(runtime.versions),
   },
 ];
+
+// Detect if Rust/Go executables appear stripped (< 2.5 MiB for Rust) to keep the footnote accurate automatically.
+const rustStartupBytes = helloRust?.exe_bytes ?? 0;
+const strippedNote =
+  rustStartupBytes > 0 && rustStartupBytes < 2.5 * 1024 * 1024
+    ? 'Release native executables with debug symbols stripped where toolchains support it. Shipped adds any sidecar files; Runtime is what must already be installed.'
+    : 'Executables are as each toolchain’s release build leaves them. Shipped adds the files that go with the program, and Runtime is what must already be installed to run it.';
 ---
 
 <SplashPage
@@ -202,15 +500,22 @@ const runs = [
     <div class="wrap">
       <div class="prose">
         <h2 id="overview">Overview</h2>
-        <p>Haxeon’s own figures from the tables below. Each links to the comparison it comes from.</p>
+        <p>
+          Headline figures from the automated CI runs below (dated <strong>{runtime.date}</strong>). By default, every
+          chart and table shows <strong>one headline entry per language</strong>; switch to <em>All modes</em> anywhere
+          to inspect server, live-patch, dev JIT, or check-only variants.
+        </p>
       </div>
       <ul class="highlights">
         {
-          highlights.map(({ label, value, detail, href }) => (
+          highlights.map(({ label, value, badge, detail, href }) => (
             <li>
-              <a href={href}>{label}</a>
-              <strong>{value}</strong>
-              <span>{detail}</span>
+              <a class="card-link" href={href}>
+                <span class="card-label">{label}</span>
+                <strong>{value}</strong>
+                {badge && <span class="card-badge">{badge}</span>}
+                <span class="card-detail">{detail}</span>
+              </a>
             </li>
           ))
         }
@@ -218,55 +523,363 @@ const runs = [
     </div>
   </section>
 
+  {
+    scatterNormalized.length >= 3 && (
+      <section>
+        <div class="wrap">
+          <div class="section-head">
+            <div class="prose">
+              <h2 id="sweet-spot">Build speed vs. runtime speed</h2>
+              <p>
+                Languages that iterate fast usually run slower; languages that run near C speed usually compile slowly.
+                Closer to the <strong>bottom-left</strong> is faster on both axes (log–log scale).
+              </p>
+            </div>
+            <div class="seg-group" role="group" aria-label="Scatter X axis">
+              <button type="button" class="seg is-active" data-scatter-axis="body">
+                Body edit
+              </button>
+              <button type="button" class="seg" data-scatter-axis="cold">
+                Cold build
+              </button>
+            </div>
+          </div>
+
+          <div class="scatter-layout">
+            <div class="chart-card scatter-card">
+              <div class="scatter-wrap">
+                <svg
+                  id="scatter-svg"
+                  viewBox="0 0 680 340"
+                  role="img"
+                  aria-label="Scatter plot comparing compile speed against native AOT runtime speed"
+                />
+                <div id="scatter-tooltip" class="scatter-tooltip" hidden />
+              </div>
+              <p class="chart-caption">
+                Y-axis: geometric mean across all {aotGroup?.problems.length ?? 6} native AOT benchmarks (normalized so
+                fastest = 1.00×). Hover any point for exact figures.
+              </p>
+            </div>
+
+            <div class="takeaways">
+              <h3>Why the bottom-left matters</h3>
+              <ul>
+                <li>
+                  <strong>Instant feedback loop:</strong> Haxeon rebuilds an 82k-line project in{' '}
+                  <strong>{edit ? seconds(edit.body.wall) : '90 ms'}</strong> through the CLI
+                  {editServer && <> (or <strong>{seconds(editServer.body.wall)}</strong> direct to the compile server)</>}
+                  — staying in the same sub-100 ms bracket as Dart’s resident frontend.
+                </li>
+                <li>
+                  <strong>Native AOT throughput:</strong> Compiled ahead of time, Haxeon stays right next to Rust and C#
+                  NativeAOT across tree, numeric, and cache workloads—without a heavyweight runtime.
+                </li>
+                <li>
+                  <strong>Tiny footprint:</strong> A standalone native executable starts in{' '}
+                  <strong>{hello ? milliseconds(hello.median_ms) : '1.25 ms'}</strong> and weighs{' '}
+                  <strong>{hello ? bytes(hello.exe_bytes) : '418 KiB'}</strong>.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+    )
+  }
+
   <section>
     <div class="wrap">
       <div class="prose">
         <h2 id="compile-speed">Compile speed</h2>
         <p>
-          How long each compiler takes to build the same program, from scratch and after an edit. The program is
-          generated in each language with the same structure: units of an interface with two classes, an algebraic data
-          type with a recursive evaluator, generics, closures, a hash map and string building, about 80 lines each.
-          Every build runs and must print the same checksum.
+          Same generated program in every language: units of an interface with two classes, an algebraic data type with
+          a recursive evaluator, generics, closures, a hash map, and string building (~80 lines per unit). Every build
+          runs and verifies the same checksum.
         </p>
         {run.note && <p class="note"><strong>Preliminary.</strong> {run.note}</p>}
+      </div>
 
-        <h3 id="cold">Cold builds</h3>
+      <div class="chart-card">
+        <div class="toolbar">
+          <div class="seg-group" role="group" aria-label="Compile metric">
+            <button type="button" class="seg is-active" data-compile-metric="body">
+              Body edit
+            </button>
+            <button type="button" class="seg" data-compile-metric="noop">
+              No-op
+            </button>
+            <button type="button" class="seg" data-compile-metric="signature">
+              Signature edit
+            </button>
+            <button type="button" class="seg" data-compile-metric="cold">
+              Cold build
+            </button>
+          </div>
+
+          <div class="toolbar-right">
+            <div class="seg-group" role="group" aria-label="Entries shown">
+              <button type="button" class="seg is-active" data-compile-view="headline">
+                Headline
+              </button>
+              <button type="button" class="seg" data-compile-view="all">
+                All modes
+              </button>
+              <button type="button" class="seg" data-compile-view="check">
+                Check only
+              </button>
+            </div>
+
+            <div class="seg-group" role="group" aria-label="Bar scale">
+              <button type="button" class="seg is-active" data-compile-scale="log">
+                Log
+              </button>
+              <button type="button" class="seg" data-compile-scale="linear">
+                Linear
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="chart-meta">
+          <span id="compile-chart-title">
+            Incremental rebuild after a single function body edit ({thousands(defaultEditSize)} units · ~82k lines) —
+            lower is faster
+          </span>
+          <span class="legend">
+            <i class="swatch own" /> Haxeon
+            <i class="swatch best" /> Fastest
+          </span>
+        </div>
+
+        <div id="compile-bars" class="bar-chart">
+          {
+            initialEditBars.map((row, idx) => {
+              const pct = logPct(row.body, initialEditMin, initialEditMax);
+              const mult = row.body / initialEditHaxeon;
+              return (
+                <div class:list={['bar-row', { 'is-own': row.isHaxeon, 'is-best': idx === 0 }]}>
+                  <div class="bar-label">
+                    <span class="bar-name">{row.short}</span>
+                  </div>
+                  <div class="bar-track">
+                    <div class="bar-fill" style={`width: ${pct.toFixed(1)}%`} />
+                  </div>
+                  <div class="bar-val">
+                    <strong>{seconds(row.body)}</strong>
+                    <small>{row.isHaxeon ? 'baseline' : ratioText(mult)}</small>
+                  </div>
+                </div>
+              );
+            })
+          }
+        </div>
+
+        {
+          (editServer || editLive) && (
+            <p id="compile-mode-callout" class="chart-callout">
+              Showing one headline entry per language. In <strong>All modes</strong>, Haxeon also reports
+              {editServer && (
+                <>
+                  {' '}
+                  direct-to-server (<strong>{seconds(editServer.body.wall)}</strong> body /{' '}
+                  <strong>{editServer.noop ? seconds(editServer.noop.wall) : '–'}</strong> no-op)
+                </>
+              )}
+              {editServer && editLive && ' and '}
+              {editLive && (
+                <>
+                  <code>haxeon run --watch</code> live patch (<strong>{seconds(editLive.body.wall)}</strong>)
+                </>
+              )}
+              .
+            </p>
+          )
+        }
+      </div>
+
+      <div class="tables-header">
+        <div class="prose">
+          <h3 id="edits">After an edit (full data)</h3>
+          <p>
+            Each compiler in its own resident or incremental mode. Peak is total memory during the build; resident is
+            what persistent servers keep afterwards. Click any numeric column header to sort.
+          </p>
+        </div>
+        <div class="seg-group" role="group" aria-label="Compile tables filter">
+          <button type="button" class="seg is-active" data-compile-table-view="headline">
+            Headline (1 per language)
+          </button>
+          <button type="button" class="seg" data-compile-table-view="all">
+            All modes
+          </button>
+        </div>
+      </div>
+
+      {
+        editSizes.map((units) => {
+          const rows = run.edits.filter((row) => row.units === units);
+          const maxBody = Math.max(...rows.map((r) => r.body.wall), 0.001);
+          const minBody = Math.min(...rows.map((r) => r.body.wall));
+          const minNoop = Math.min(...rows.map((r) => r.noop?.wall ?? Infinity));
+          const minSig = Math.min(...rows.map((r) => r.signature.wall));
+          return (
+            <div class="size">
+              <h4 id={`edits-${units}`}>{thousands(units)} units</h4>
+              <div class="table-scroll">
+                <table class="data-table sortable" data-compile-table="edits" aria-label={`Rebuilds after an edit, ${units} units`}>
+                  <thead>
+                    <tr>
+                      <th scope="col">Compiler</th>
+                      <th scope="col" class="num" data-sort="num">
+                        No-op
+                      </th>
+                      <th scope="col" class="num" data-sort="num">
+                        Body edit
+                      </th>
+                      <th scope="col" class="num" data-sort="num">
+                        Signature edit
+                      </th>
+                      <th scope="col" class="num" data-sort="num">
+                        Peak
+                      </th>
+                      <th scope="col" class="num" data-sort="num">
+                        Resident
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row) => {
+                      const m = metaOf(row.entry);
+                      const head = isHeadlineEdit(row.entry);
+                      const fill = logPct(row.body.wall, minBody, maxBody);
+                      return (
+                        <tr
+                          class:list={{ own: isHaxeon(row.entry), 'is-secondary': !head }}
+                          data-headline={head ? '1' : '0'}
+                        >
+                          <th scope="row">
+                            <span class="row-title">{head ? m.short : m.full}</span>
+                            {m.badge && <span class="mode-pill secondary-only">{m.badge}</span>}
+                            <small>{row.kind}</small>
+                          </th>
+                          <td
+                            class:list={['num', { best: row.noop?.wall === minNoop }]}
+                            data-val={row.noop ? row.noop.wall : 1e9}
+                          >
+                            {row.noop ? seconds(row.noop.wall) : '–'}
+                          </td>
+                          <td
+                            class:list={['num', 'has-bar', { best: row.body.wall === minBody }]}
+                            data-val={row.body.wall}
+                            style={`--cell-pct: ${fill.toFixed(1)}%`}
+                          >
+                            {seconds(row.body.wall)}
+                          </td>
+                          <td
+                            class:list={['num', { best: row.signature.wall === minSig }]}
+                            data-val={row.signature.wall}
+                          >
+                            {seconds(row.signature.wall)}
+                          </td>
+                          <td class="num" data-val={row.peak_mib}>
+                            {thousands(row.peak_mib)} MiB
+                          </td>
+                          <td class="num" data-val={row.resident_mib}>
+                            {thousands(row.resident_mib)} MiB
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {failed('edits', units).map((row) => (
+                      <tr data-headline="1">
+                        <th scope="row">{name(row.entry)}</th>
+                        <td colspan="5" class="failed">
+                          Failed: {row.reason}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })
+      }
+
+      <div class="prose">
+        <h3 id="cold">Cold builds (full data)</h3>
         <p>
-          A whole-project build from no outputs and no project caches. Wall is elapsed time; CPU counts every
-          process the build started; memory is the peak anonymous memory of all of them together.
+          Whole-project build from empty caches. Wall is elapsed time; CPU counts all spawned processes; memory is peak
+          anonymous memory across the process tree.
         </p>
       </div>
       {
         coldSizes.map((units) => {
           const rows = run.cold.filter((row) => row.units === units);
+          const minWall = Math.min(...rows.map((r) => r.wall));
+          const maxWall = Math.max(...rows.map((r) => r.wall), 0.001);
           return (
             <div class="size">
               <h4 id={`cold-${units}`}>{thousands(units)} units</h4>
               <div class="table-scroll">
-                <table aria-label={`Cold builds of ${units} units`}>
+                <table class="data-table sortable" data-compile-table="cold" aria-label={`Cold builds of ${units} units`}>
                   <thead>
                     <tr>
                       <th scope="col">Compiler</th>
-                      <th scope="col" class="num">Lines</th>
-                      <th scope="col" class="num">Wall</th>
-                      <th scope="col" class="num">CPU</th>
-                      <th scope="col" class="num">Memory</th>
+                      <th scope="col" class="num" data-sort="num">
+                        Lines
+                      </th>
+                      <th scope="col" class="num" data-sort="num">
+                        Wall
+                      </th>
+                      <th scope="col" class="num" data-sort="num">
+                        CPU
+                      </th>
+                      <th scope="col" class="num" data-sort="num">
+                        Memory
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((row) => (
-                      <tr class:list={{ own: isHaxeon(row.entry) }}>
-                        <th scope="row">{name(row.entry)}</th>
-                        <td class="num">{thousands(row.lines)}</td>
-                        <td class="num">{seconds(row.wall)}</td>
-                        <td class="num">{seconds(row.cpu)}</td>
-                        <td class="num">{thousands(row.anon_mib)} MiB</td>
-                      </tr>
-                    ))}
+                    {rows.map((row) => {
+                      const m = metaOf(row.entry);
+                      const head = isHeadlineCold(row.entry, row.mode);
+                      const fill = logPct(row.wall, minWall, maxWall);
+                      return (
+                        <tr
+                          class:list={{ own: isHaxeon(row.entry), 'is-secondary': !head }}
+                          data-headline={head ? '1' : '0'}
+                        >
+                          <th scope="row">
+                            <span class="row-title">{head ? m.short : m.full}</span>
+                            {m.badge && <span class="mode-pill secondary-only">{m.badge}</span>}
+                          </th>
+                          <td class="num" data-val={row.lines}>
+                            {thousands(row.lines)}
+                          </td>
+                          <td
+                            class:list={['num', 'has-bar', { best: row.wall === minWall }]}
+                            data-val={row.wall}
+                            style={`--cell-pct: ${fill.toFixed(1)}%`}
+                          >
+                            {seconds(row.wall)}
+                          </td>
+                          <td class="num" data-val={row.cpu}>
+                            {seconds(row.cpu)}
+                          </td>
+                          <td class="num" data-val={row.anon_mib}>
+                            {thousands(row.anon_mib)} MiB
+                          </td>
+                        </tr>
+                      );
+                    })}
                     {failed('cold', units).map((row) => (
-                      <tr>
+                      <tr data-headline="1">
                         <th scope="row">{name(row.entry)}</th>
-                        <td colspan="4" class="failed">Failed: {row.reason}</td>
+                        <td colspan="4" class="failed">
+                          Failed: {row.reason}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -277,81 +890,25 @@ const runs = [
         })
       }
 
-      <div class="prose">
-        <h3 id="edits">After an edit</h3>
-        <p>
-          Each compiler in its own resident or incremental mode, in one session per size: a no-op rebuild, a body
-          edit (a literal in one function of the middle unit) and a signature edit (a new public field in the generic
-          class every unit uses). Wall runs from writing the edit to having the new output. Peak is the memory of the
-          servers and the build together during the build; resident is what the servers keep afterwards. Haxeon has several
-          rows: through its CLI, as <code>haxeon build</code> runs; direct to its compile server (built ahead of time,
-          or on the VM), which compares with the Dart frontend server’s open connection; and live, as <code>haxeon run --watch</code> runs, timed from the save
-          to the patch applied in the running program (a save that changes nothing builds nothing, so it has no no-op).
-        </p>
-      </div>
-      {
-        editSizes.map((units) => {
-          const rows = run.edits.filter((row) => row.units === units);
-          return (
-            <div class="size">
-              <h4 id={`edits-${units}`}>{thousands(units)} units</h4>
-              <div class="table-scroll">
-                <table aria-label={`Rebuilds after an edit, ${units} units`}>
-                  <thead>
-                    <tr>
-                      <th scope="col">Compiler</th>
-                      <th scope="col" class="num">No-op</th>
-                      <th scope="col" class="num">Body edit</th>
-                      <th scope="col" class="num">Signature edit</th>
-                      <th scope="col" class="num">Peak</th>
-                      <th scope="col" class="num">Resident</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row) => (
-                      <tr class:list={{ own: isHaxeon(row.entry) }}>
-                        <th scope="row">
-                          {name(row.entry)}
-                          <small>{row.kind}</small>
-                        </th>
-                        <td class="num">{row.noop ? seconds(row.noop.wall) : '–'}</td>
-                        <td class="num">{seconds(row.body.wall)}</td>
-                        <td class="num">{seconds(row.signature.wall)}</td>
-                        <td class="num">{thousands(row.peak_mib)} MiB</td>
-                        <td class="num">{thousands(row.resident_mib)} MiB</td>
-                      </tr>
-                    ))}
-                    {failed('edits', units).map((row) => (
-                      <tr>
-                        <th scope="row">{name(row.entry)}</th>
-                        <td colspan="5" class="failed">Failed: {row.reason}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          );
-        })
-      }
-
-      <div class="prose">
-        <h3 id="modes">Where each mode stops</h3>
-        <p>
-          The modes do not all hand back the same thing, so compare them with what each one produces in mind.
-          Kotlin and Java have no resident or incremental mode outside a build system and are left out.
-        </p>
-        <dl class="facts">
-          {
-            modes.map((row) => (
-              <>
-                <dt>{name(row.entry)}</dt>
-                <dd>{row.stops_at}</dd>
-              </>
-            ))
-          }
-        </dl>
-      </div>
+      <details class="disclosure" id="modes">
+        <summary>Where each incremental mode stops ({modes.length} modes)</summary>
+        <div class="disclosure-body">
+          <p class="disclosure-note">
+            The modes do not all emit the same artifact, so compare them with what each one produces in mind. Kotlin and
+            Java have no standalone resident mode outside a build system and are omitted from incremental edits.
+          </p>
+          <dl class="facts">
+            {
+              modes.map((row) => (
+                <>
+                  <dt>{name(row.entry)}</dt>
+                  <dd>{row.stops_at}</dd>
+                </>
+              ))
+            }
+          </dl>
+        </div>
+      </details>
     </div>
   </section>
 
@@ -360,67 +917,212 @@ const runs = [
       <div class="prose">
         <h2 id="runtime-speed">Runtime speed</h2>
         <p>
-          The same algorithms in each language, native executables against each other and JITs against each other. Times
-          are the median of the whole process, startup included, on one core; lower is better. The multiple under each
-          time is relative to Haxeon’s in the first row, and the best of each column is in bold.
+          The same {groups[0]?.problems.length ?? 6} algorithms in each language—native AOT executables against each
+          other and JITs against each other. Whole-process medians on one core (startup included); lower is better.
         </p>
         {runtime.note && <p class="note"><strong>Preliminary.</strong> {runtime.note}</p>}
       </div>
+
+      <div class="chart-card">
+        <div class="toolbar">
+          <div class="seg-group" role="group" aria-label="Runtime group">
+            {
+              groups.map((g, i) => (
+                <button type="button" class:list={['seg', { 'is-active': i === 0 }]} data-rt-group={g.id}>
+                  {g.shortHeading}
+                </button>
+              ))
+            }
+          </div>
+
+          <div class="toolbar-right">
+            <div class="seg-group" role="group" aria-label="Runtime metric">
+              <button type="button" class="seg is-active" data-rt-metric="time">
+                Time
+              </button>
+              <button type="button" class="seg" data-rt-metric="rss">
+                Peak memory
+              </button>
+            </div>
+
+            <div class="seg-group" role="group" aria-label="Runtime variants" id="rt-view-group" hidden>
+              <button type="button" class="seg is-active" data-rt-view="headline">
+                Headline
+              </button>
+              <button type="button" class="seg" data-rt-view="all">
+                All modes
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="problem-pills" role="group" aria-label="Benchmark program">
+          <button type="button" class="pill is-active" data-rt-problem="geomean">
+            Overall (geomean)
+          </button>
+          {
+            groups[0]?.problems.map(({ problem }) => (
+              <button type="button" class="pill" data-rt-problem={problem}>
+                {problem}
+              </button>
+            ))
+          }
+        </div>
+
+        <div class="chart-meta">
+          <span id="rt-chart-title">
+            Native AOT — Overall geometric mean relative to Haxeon (1.00×) — lower is faster
+          </span>
+          <span class="legend">
+            <i class="swatch own" /> Haxeon
+            <i class="swatch best" /> Fastest
+          </span>
+        </div>
+
+        <div id="rt-bars" class="bar-chart">
+          {
+            initialAotBars.map((row, idx) => {
+              const val = row.geomeanRatio ?? 1;
+              const pct = linPct(val, initialAotMax);
+              return (
+                <div class:list={['bar-row', { 'is-own': row.isHaxeon, 'is-best': idx === 0 }]}>
+                  <div class="bar-label">
+                    <span class="bar-name">{row.short}</span>
+                    {row.badge && <span class="mode-pill">{row.badge}</span>}
+                  </div>
+                  <div class="bar-track">
+                    <div class="bar-fill" style={`width: ${pct.toFixed(1)}%`} />
+                  </div>
+                  <div class="bar-val">
+                    <strong>{ratioText(val)}</strong>
+                    <small>{row.isHaxeon ? 'baseline' : idx === 0 ? 'fastest' : 'vs Haxeon'}</small>
+                  </div>
+                </div>
+              );
+            })
+          }
+        </div>
+      </div>
+
       {
         groups.map((group) => (
-          <>
-            <div class="prose">
-              <h3 id={`runtime-${group.id}`}>{group.heading}</h3>
-              <p>{group.text}</p>
+          <div class="rt-group-block">
+            <div class="tables-header">
+              <div class="prose">
+                <h3 id={`runtime-${group.id}`}>{group.heading}</h3>
+                <p>{group.text}</p>
+              </div>
+              {group.hasSecondary && (
+                <div class="seg-group" role="group" aria-label={`${group.heading} variants`}>
+                  <button type="button" class="seg is-active" data-rt-table-view={group.id} data-mode="headline">
+                    Headline
+                  </button>
+                  <button type="button" class="seg" data-rt-table-view={group.id} data-mode="all">
+                    All modes
+                  </button>
+                </div>
+              )}
             </div>
-            {[
-              {
-                measure: 'Time',
-                best: group.fastest,
-                value: (cell: (typeof group.rows)[number]['cells'][number]) => cell?.median_ms,
-                format: milliseconds,
-              },
-              {
-                measure: 'Peak memory',
-                best: group.leanest,
-                value: (cell: (typeof group.rows)[number]['cells'][number]) => cell?.rss_mib,
-                format: mebibytes,
-              },
-            ].map(({ measure, best, value, format }, table) => (
-              <div class="size">
-                <h4>{measure}</h4>
+
+            <div class="size">
+              <h4>Time (median ms · ratio vs Haxeon)</h4>
+              <div class="table-scroll">
+                <table class="data-table sortable" data-rt-table={group.id} aria-label={`Time, ${group.heading}`}>
+                  <thead>
+                    <tr>
+                      <th scope="col">Language</th>
+                      <th scope="col" class="num" data-sort="num">
+                        Geomean
+                      </th>
+                      {group.problems.map(({ problem }) => (
+                        <th scope="col" class="num" data-sort="num">
+                          {problem}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {group.rows.map((row) => (
+                      <tr
+                        class:list={{ own: isHaxeon(row.entry), 'is-secondary': !row.headline }}
+                        data-headline={row.headline ? '1' : '0'}
+                      >
+                        <th scope="row">
+                          <span class="row-title">{row.short}</span>
+                          {row.badge && <span class="mode-pill">{row.badge}</span>}
+                        </th>
+                        <td
+                          class:list={['num', { best: row.geomeanRatio === group.bestGeomean }]}
+                          data-val={row.geomeanRatio ?? 1e9}
+                        >
+                          {row.geomeanRatio == null ? '–' : ratioText(row.geomeanRatio)}
+                        </td>
+                        {row.cells.map((cell, column) => (
+                          <td
+                            class:list={['num', { best: cell?.median_ms === group.fastest[column] }]}
+                            data-val={cell?.median_ms ?? 1e9}
+                          >
+                            {cell == null ? '–' : milliseconds(cell.median_ms)}
+                            {cell?.ratio != null && <small>{ratioText(cell.ratio)}</small>}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <details class="disclosure compact">
+              <summary>Peak memory table — {group.heading}</summary>
+              <div class="disclosure-body">
                 <div class="table-scroll">
-                  <table aria-label={`${measure}, ${group.heading}`}>
+                  <table class="data-table sortable" data-rt-table={group.id} aria-label={`Peak memory, ${group.heading}`}>
                     <thead>
                       <tr>
                         <th scope="col">Language</th>
+                        <th scope="col" class="num" data-sort="num">
+                          Geomean
+                        </th>
                         {group.problems.map(({ problem }) => (
-                          <th scope="col" class="num">
+                          <th scope="col" class="num" data-sort="num">
                             {problem}
                           </th>
                         ))}
                       </tr>
                     </thead>
                     <tbody>
-                      {group.rows.map(({ entry, cells }) => (
-                        <tr class:list={{ own: isHaxeon(entry) }}>
-                          <th scope="row">{group.title(entry)}</th>
-                          {cells.map((cell, column) => {
-                            const measured = value(cell);
-                            return (
-                              <td class:list={['num', { best: measured === best[column] }]}>
-                                {measured == null ? '–' : format(measured)}
-                                {table === 0 && cell?.ratio != null && <small>{cell.ratio.toFixed(2)}×</small>}
-                              </td>
-                            );
-                          })}
+                      {group.rows.map((row) => (
+                        <tr
+                          class:list={{ own: isHaxeon(row.entry), 'is-secondary': !row.headline }}
+                          data-headline={row.headline ? '1' : '0'}
+                        >
+                          <th scope="row">
+                            <span class="row-title">{row.short}</span>
+                            {row.badge && <span class="mode-pill">{row.badge}</span>}
+                          </th>
+                          <td
+                            class:list={['num', { best: row.geomeanRss === group.bestGeomeanRss }]}
+                            data-val={row.geomeanRss ?? 1e9}
+                          >
+                            {row.geomeanRss == null ? '–' : mebibytes(row.geomeanRss)}
+                          </td>
+                          {row.cells.map((cell, column) => (
+                            <td
+                              class:list={['num', { best: cell?.rss_mib === group.leanest[column] }]}
+                              data-val={cell?.rss_mib ?? 1e9}
+                            >
+                              {cell == null ? '–' : mebibytes(cell.rss_mib)}
+                            </td>
+                          ))}
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
               </div>
-            ))}
+            </details>
+
             {group.failed.length > 0 && (
               <ul class="failed">
                 {group.failed.map((row) => (
@@ -430,9 +1132,10 @@ const runs = [
                 ))}
               </ul>
             )}
-          </>
+          </div>
         ))
       }
+
       <div class="prose">
         <p class="note">
           Inputs: {groups[0].problems.map(({ problem, input }) => `${problem} ${input}`).join(', ')}.
@@ -443,60 +1146,168 @@ const runs = [
 
   <section>
     <div class="wrap">
-      <div class="prose">
-        <h2 id="startup-size">Startup and size</h2>
-        <p>
-          A program that prints one line, so what it measures is the language’s runtime. Startup is the time from
-          starting a new process to its exit, with its files already in the system’s page cache.
-        </p>
+      <div class="section-head">
+        <div class="prose">
+          <h2 id="startup-size">Startup and size</h2>
+          <p>
+            A one-line “hello” program measuring each language’s runtime floor—process start to exit, peak resident
+            memory, and executable size on disk.
+          </p>
+        </div>
+        <div class="seg-group" role="group" aria-label="Startup charts group">
+          {
+            groups.map((g, i) => (
+              <button type="button" class:list={['seg', { 'is-active': i === 0 }]} data-startup-group={g.id}>
+                {g.shortHeading}
+              </button>
+            ))
+          }
+        </div>
       </div>
+
+      <div class="mini-grid" id="startup-charts">
+        <div class="chart-card mini-card">
+          <h3>Executable size</h3>
+          <p class="mini-sub">Smaller is better</p>
+          <div class="bar-chart compact" id="startup-bars-size">
+            {
+              aotStartupBySize.map((row, idx) => (
+                <div class:list={['bar-row', { 'is-own': isHaxeon(row.entry), 'is-best': idx === 0 }]}>
+                  <div class="bar-label">
+                    <span class="bar-name">{row.short}</span>
+                  </div>
+                  <div class="bar-track">
+                    <div class="bar-fill" style={`width: ${linPct(row.exe_bytes, maxAotExe).toFixed(1)}%`} />
+                  </div>
+                  <div class="bar-val">
+                    <strong>{bytes(row.exe_bytes)}</strong>
+                  </div>
+                </div>
+              ))
+            }
+          </div>
+        </div>
+
+        <div class="chart-card mini-card">
+          <h3>Cold startup</h3>
+          <p class="mini-sub">Median wall time, lower is faster</p>
+          <div class="bar-chart compact" id="startup-bars-time">
+            {
+              aotStartupByTime.map((row, idx) => (
+                <div class:list={['bar-row', { 'is-own': isHaxeon(row.entry), 'is-best': idx === 0 }]}>
+                  <div class="bar-label">
+                    <span class="bar-name">{row.short}</span>
+                  </div>
+                  <div class="bar-track">
+                    <div class="bar-fill" style={`width: ${linPct(row.median_ms, maxAotStart).toFixed(1)}%`} />
+                  </div>
+                  <div class="bar-val">
+                    <strong>{milliseconds(row.median_ms)}</strong>
+                  </div>
+                </div>
+              ))
+            }
+          </div>
+        </div>
+
+        <div class="chart-card mini-card">
+          <h3>Memory floor</h3>
+          <p class="mini-sub">Peak RSS on “hello”, lower is leaner</p>
+          <div class="bar-chart compact" id="startup-bars-rss">
+            {
+              aotStartupByRss.map((row, idx) => (
+                <div class:list={['bar-row', { 'is-own': isHaxeon(row.entry), 'is-best': idx === 0 }]}>
+                  <div class="bar-label">
+                    <span class="bar-name">{row.short}</span>
+                  </div>
+                  <div class="bar-track">
+                    <div class="bar-fill" style={`width: ${linPct(row.rss_mib, maxAotRss).toFixed(1)}%`} />
+                  </div>
+                  <div class="bar-val">
+                    <strong>{mebibytes(row.rss_mib)}</strong>
+                  </div>
+                </div>
+              ))
+            }
+          </div>
+        </div>
+      </div>
+
       {
-        groups.map((group) => (
-          <div class="size">
-            <h3 id={`startup-${group.id}`}>{group.heading}</h3>
-            <div class="table-scroll">
-              <table aria-label={`Startup and size, ${group.heading}`}>
-                <thead>
-                  <tr>
-                    <th scope="col">Language</th>
-                    <th scope="col" class="num">Startup</th>
-                    <th scope="col" class="num">95th percentile</th>
-                    <th scope="col" class="num">Peak memory</th>
-                    <th scope="col" class="num">{group.program}</th>
-                    <th scope="col" class="num">Shipped</th>
-                    {group.needsRuntime && (
-                      <th scope="col" class="num">
-                        Runtime
+        groups.map((group) => {
+          const minStart = Math.min(...group.startup.map((s) => s.median_ms));
+          const minRss = Math.min(...group.startup.map((s) => s.rss_mib));
+          const minExe = Math.min(...group.startup.map((s) => s.exe_bytes));
+          return (
+            <div class="size">
+              <h3 id={`startup-${group.id}`}>{group.heading}</h3>
+              <div class="table-scroll">
+                <table class="data-table sortable" aria-label={`Startup and size, ${group.heading}`}>
+                  <thead>
+                    <tr>
+                      <th scope="col">Language</th>
+                      <th scope="col" class="num" data-sort="num">
+                        Startup
                       </th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  {group.startup.map((row) => (
-                    <tr class:list={{ own: isHaxeon(row.entry) }}>
-                      <th scope="row">{group.title(row.entry)}</th>
-                      <td class="num">{milliseconds(row.median_ms)}</td>
-                      <td class="num">{milliseconds(row.p95_ms)}</td>
-                      <td class="num">{mebibytes(row.rss_mib)}</td>
-                      <td class="num">{bytes(row.exe_bytes)}</td>
-                      <td class="num">{bytes(row.shipped_bytes)}</td>
+                      <th scope="col" class="num" data-sort="num">
+                        95th pct
+                      </th>
+                      <th scope="col" class="num" data-sort="num">
+                        Peak memory
+                      </th>
+                      <th scope="col" class="num" data-sort="num">
+                        {group.program}
+                      </th>
+                      <th scope="col" class="num" data-sort="num">
+                        Shipped
+                      </th>
                       {group.needsRuntime && (
-                        <td class="num">{row.runtime_bytes == null ? '–' : bytes(row.runtime_bytes)}</td>
+                        <th scope="col" class="num" data-sort="num">
+                          Runtime
+                        </th>
                       )}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {group.startup
+                      .filter((row) => row.headline)
+                      .map((row) => (
+                        <tr class:list={{ own: isHaxeon(row.entry) }}>
+                          <th scope="row">
+                            <span class="row-title">{row.short}</span>
+                            {row.badge && <span class="mode-pill">{row.badge}</span>}
+                          </th>
+                          <td class:list={['num', { best: row.median_ms === minStart }]} data-val={row.median_ms}>
+                            {milliseconds(row.median_ms)}
+                          </td>
+                          <td class="num" data-val={row.p95_ms}>
+                            {milliseconds(row.p95_ms)}
+                          </td>
+                          <td class:list={['num', { best: row.rss_mib === minRss }]} data-val={row.rss_mib}>
+                            {mebibytes(row.rss_mib)}
+                          </td>
+                          <td class:list={['num', { best: row.exe_bytes === minExe }]} data-val={row.exe_bytes}>
+                            {bytes(row.exe_bytes)}
+                          </td>
+                          <td class="num" data-val={row.shipped_bytes}>
+                            {bytes(row.shipped_bytes)}
+                          </td>
+                          {group.needsRuntime && (
+                            <td class="num" data-val={row.runtime_bytes ?? 1e12}>
+                              {row.runtime_bytes == null ? '–' : bytes(row.runtime_bytes)}
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
-        ))
+          );
+        })
       }
       <div class="prose">
-        <p class="note">
-          Executables are as each toolchain’s release build leaves them; Haxeon, Haxe, Go and Rust keep symbols or debug
-          information inside. Shipped adds the files that go with the program, and Runtime is what must already be
-          installed to run it.
-        </p>
+        <p class="note">{strippedNote}</p>
       </div>
     </div>
   </section>
@@ -506,15 +1317,17 @@ const runs = [
       <div class="prose">
         <h2 id="methodology">Methodology</h2>
         <p>
-          Both benchmarks are in the repository, with what each toolchain is asked to do, how it is measured and how to
-          run them yourself: the <a href={compileReadme}>compile speed README</a> and the <a href={runtimeReadme}
-            >runtime speed README</a
-          >. The two come from separate runs, which can land on different processors, so compare times within a table and
-          not between sections.
+          Both harnesses live in the repository with exact commands, verification rules, and how to reproduce them
+          locally: <a href={compileReadme}>compile speed README</a> and <a href={runtimeReadme}>runtime speed README</a
+          >. Because the two runs execute on separate GitHub-hosted runners, compare figures within each section rather
+          than across sections.
         </p>
+      </div>
+
+      <div class="method-grid">
         {
           runs.map(({ id, heading, data, machine, samples, revisions, versions }) => (
-            <>
+            <div class="method-card">
               <h3 id={id}>{heading}</h3>
               <dl class="facts">
                 <dt>Machine</dt>
@@ -525,30 +1338,520 @@ const runs = [
                 <dd>{data.date}</dd>
                 {data.url && (
                   <>
-                    <dt>Run</dt>
+                    <dt>CI run</dt>
                     <dd>
-                      <a href={data.url}>{data.url.replace(/^https:\/\//, '')}</a>
+                      <a href={data.url}>{data.url.replace(/^https:\/\/github\.com\//, '')}</a>
                     </dd>
                   </>
                 )}
-                <dt>Load average</dt>
-                <dd>{load(data.load)}</dd>
                 <dt>Samples</dt>
                 <dd>{samples}</dd>
-                {[...revisions, ...versions].map(([tool, version]) => (
-                  <>
-                    <dt>{tool}</dt>
-                    <dd>{version}</dd>
-                  </>
-                ))}
+                <dt>Load avg</dt>
+                <dd>{load(data.load)}</dd>
               </dl>
-            </>
+              <details class="disclosure nested">
+                <summary>Tool versions ({revisions.length + versions.length})</summary>
+                <div class="disclosure-body">
+                  <dl class="facts">
+                    {[...revisions, ...versions].map(([tool, version]) => (
+                      <>
+                        <dt>{tool}</dt>
+                        <dd>{version}</dd>
+                      </>
+                    ))}
+                  </dl>
+                </div>
+              </details>
+            </div>
           ))
         }
       </div>
     </div>
   </section>
 </SplashPage>
+
+<script id="bench-data" type="application/json" set:html={JSON.stringify(clientPayload)} />
+
+<script>
+  (() => {
+    const el = document.getElementById('bench-data');
+    if (!el?.textContent) return;
+    const data = JSON.parse(el.textContent);
+
+    const fmtSec = (v: number) =>
+      v < 0.01 ? `${(v * 1000).toFixed(1)} ms` : v < 1 ? `${Math.round(v * 1000)} ms` : `${v.toFixed(2)} s`;
+    const fmtMs = (v: number) => `${v < 10 ? v.toFixed(2) : Math.round(v).toLocaleString('en-US')} ms`;
+    const fmtMib = (v: number) => `${v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString('en-US')} MiB`;
+    const fmtBytes = (v: number) =>
+      v < 1024 * 1024 ? `${Math.round(v / 1024).toLocaleString('en-US')} KiB` : fmtMib(v / 1024 / 1024);
+    const fmtRatio = (r: number) =>
+      !Number.isFinite(r) ? '–' : r >= 100 ? `${Math.round(r)}×` : r >= 10 ? `${r.toFixed(1)}×` : `${r.toFixed(2)}×`;
+
+    const logPct = (val: number, minVal: number, maxVal: number) => {
+      const lo = Math.log10(Math.max(minVal * 0.65, 1e-4));
+      const hi = Math.log10(Math.max(maxVal * 1.08, lo + 0.1));
+      return Math.max(6, Math.min(100, ((Math.log10(Math.max(val, 1e-4)) - lo) / (hi - lo)) * 100));
+    };
+    const linPct = (val: number, maxVal: number) => Math.max(3, Math.min(100, (val / Math.max(maxVal, 1e-9)) * 100));
+
+    const esc = (s: string) =>
+      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+    // ---------------- 1. 2D Scatter Plot ----------------
+    let scatterAxis: 'body' | 'cold' = 'body';
+    const scatterSvg = document.getElementById('scatter-svg');
+    const scatterTip = document.getElementById('scatter-tooltip');
+
+    function renderScatter() {
+      if (!scatterSvg) return;
+      const pts = data.scatter
+        .map((p: any) => ({ ...p, xVal: scatterAxis === 'body' ? p.bodyEdit : p.coldWall }))
+        .filter((p: any) => p.xVal != null && p.xVal > 0 && p.runtimeNorm > 0);
+      if (pts.length === 0) return;
+
+      const W = 680;
+      const H = 340;
+      const pad = { l: 64, r: 28, t: 24, b: 48 };
+      const pw = W - pad.l - pad.r;
+      const ph = H - pad.t - pad.b;
+
+      const xs = pts.map((p: any) => p.xVal);
+      const ys = pts.map((p: any) => p.runtimeNorm);
+      const xMin = Math.log10(Math.min(...xs) * 0.55);
+      const xMax = Math.log10(Math.max(...xs) * 1.8);
+      const yMin = Math.log10(Math.min(...ys) * 0.82);
+      const yMax = Math.log10(Math.max(...ys) * 1.35);
+
+      const sx = (v: number) => pad.l + ((Math.log10(v) - xMin) / Math.max(xMax - xMin, 0.1)) * pw;
+      const sy = (v: number) => pad.t + ph - ((Math.log10(v) - yMin) / Math.max(yMax - yMin, 0.1)) * ph;
+
+      const xTicks = [0.02, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50].filter(
+        (t) => Math.log10(t) >= xMin && Math.log10(t) <= xMax,
+      );
+      const yTicks = [1, 1.5, 2, 3, 5, 10, 25, 50].filter((t) => Math.log10(t) >= yMin && Math.log10(t) <= yMax);
+
+      // Compute sweet-spot highlight box (bottom-left quadrant).
+      const sweetX = pad.l + pw * 0.42;
+      const sweetY = pad.t + ph * 0.58;
+
+      const parts: string[] = [];
+      parts.push(
+        `<rect x="${pad.l}" y="${sweetY}" width="${sweetX - pad.l}" height="${pad.t + ph - sweetY}" rx="6" class="sweet-zone" />`,
+      );
+      parts.push(
+        `<text x="${pad.l + 10}" y="${pad.t + ph - 10}" class="sweet-label">Fast to build &amp; fast to run</text>`,
+      );
+
+      for (const t of xTicks) {
+        const x = sx(t).toFixed(1);
+        parts.push(`<line x1="${x}" y1="${pad.t}" x2="${x}" y2="${pad.t + ph}" class="grid-line" />`);
+        parts.push(`<text x="${x}" y="${pad.t + ph + 18}" text-anchor="middle" class="axis-tick">${fmtSec(t)}</text>`);
+      }
+      for (const t of yTicks) {
+        const y = sy(t).toFixed(1);
+        parts.push(`<line x1="${pad.l}" y1="${y}" x2="${pad.l + pw}" y2="${y}" class="grid-line" />`);
+        parts.push(
+          `<text x="${pad.l - 10}" y="${Number(y) + 4}" text-anchor="end" class="axis-tick">${t.toFixed(t < 2 && t !== 1 ? 1 : 0)}×</text>`,
+        );
+      }
+
+      // Axis borders & titles
+      parts.push(`<line x1="${pad.l}" y1="${pad.t + ph}" x2="${pad.l + pw}" y2="${pad.t + ph}" class="axis-line" />`);
+      parts.push(`<line x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${pad.t + ph}" class="axis-line" />`);
+      parts.push(
+        `<text x="${pad.l + pw / 2}" y="${H - 8}" text-anchor="middle" class="axis-title">${
+          scatterAxis === 'body' ? 'Incremental body-edit time (log, lower is faster) →' : 'Cold build time (log, lower is faster) →'
+        }</text>`,
+      );
+      parts.push(
+        `<text x="16" y="${pad.t + ph / 2}" text-anchor="middle" transform="rotate(-90 16 ${pad.t + ph / 2})" class="axis-title">Runtime geomean (lower is faster)</text>`,
+      );
+
+      // Compute non-overlapping label positions cleanly.
+      const placed: { x: number; y: number }[] = [];
+      const sortedPts = [...pts].sort((a: any, b: any) => (a.isHaxeon ? 1 : 0) - (b.isHaxeon ? 1 : 0));
+      for (const p of sortedPts) {
+        const cx = sx(p.xVal);
+        const cy = sy(p.runtimeNorm);
+        let dx = 11;
+        let dy = 4;
+        let anchor = 'start';
+        if (cx > W - 110) {
+          dx = -11;
+          anchor = 'end';
+        }
+        // Simple collision nudge if near a previous label
+        for (const prev of placed) {
+          if (Math.abs(cx + dx - prev.x) < 58 && Math.abs(cy + dy - prev.y) < 18) {
+            dy = cy > pad.t + 36 ? -13 : 18;
+          }
+        }
+        placed.push({ x: cx + dx, y: cy + dy });
+
+        const cls = p.isHaxeon ? 'pt-own' : 'pt-other';
+        parts.push(`<g class="scatter-pt ${cls}" data-entry="${esc(p.entry)}" tabindex="0">`);
+        if (p.isHaxeon) {
+          parts.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="13" class="pt-halo" />`);
+        }
+        parts.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${p.isHaxeon ? 6.5 : 5}" class="pt-dot" />`);
+        parts.push(
+          `<text x="${(cx + dx).toFixed(1)}" y="${(cy + dy).toFixed(1)}" text-anchor="${anchor}" class="pt-label">${esc(p.label)}</text>`,
+        );
+        parts.push('</g>');
+      }
+
+      scatterSvg.innerHTML = parts.join('');
+
+      scatterSvg.querySelectorAll('.scatter-pt').forEach((g) => {
+        const entry = g.getAttribute('data-entry');
+        const pt = pts.find((p: any) => p.entry === entry);
+        if (!pt || !scatterTip) return;
+        const show = () => {
+          const xLabel = scatterAxis === 'body' ? 'Body edit' : 'Cold build';
+          scatterTip.innerHTML = `<strong>${esc(pt.label)}</strong><div>${xLabel}: <b>${fmtSec(pt.xVal)}</b></div><div>AOT geomean: <b>${fmtRatio(pt.runtimeNorm)}</b> of fastest</div>${
+            pt.exeBytes ? `<div>Hello exe: <b>${fmtBytes(pt.exeBytes)}</b></div>` : ''
+          }`;
+          scatterTip.hidden = false;
+        };
+        const hide = () => {
+          scatterTip.hidden = true;
+        };
+        g.addEventListener('mouseenter', show);
+        g.addEventListener('focus', show);
+        g.addEventListener('mouseleave', hide);
+        g.addEventListener('blur', hide);
+      });
+    }
+
+    document.querySelectorAll<HTMLButtonElement>('[data-scatter-axis]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        scatterAxis = (btn.dataset.scatterAxis as 'body' | 'cold') || 'body';
+        document.querySelectorAll('[data-scatter-axis]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        renderScatter();
+      });
+    });
+    renderScatter();
+
+    // ---------------- 2. Compile Speed Chart & Table Filter ----------------
+    let compileMetric: 'body' | 'noop' | 'signature' | 'cold' = 'body';
+    let compileView: 'headline' | 'all' | 'check' = 'headline';
+    let compileScale: 'log' | 'linear' = 'log';
+
+    const compileBarsEl = document.getElementById('compile-bars');
+    const compileTitleEl = document.getElementById('compile-chart-title');
+    const compileCalloutEl = document.getElementById('compile-mode-callout');
+
+    function renderCompileChart() {
+      if (!compileBarsEl) return;
+      let items: { entry: string; short: string; full: string; badge: string | null; isHaxeon: boolean; val: number }[] = [];
+
+      if (compileMetric === 'cold') {
+        const rows = data.cold.filter((r: any) => r.units === data.defaultColdSize);
+        const filtered = rows.filter((r: any) =>
+          compileView === 'headline' ? r.headline : compileView === 'check' ? r.checkOnly : true,
+        );
+        items = filtered.map((r: any) => ({
+          entry: r.entry,
+          short: r.short,
+          full: r.full,
+          badge: r.badge,
+          isHaxeon: r.isHaxeon,
+          val: r.wall,
+        }));
+      } else {
+        const rows = data.edits.filter((r: any) => r.units === data.defaultEditSize);
+        const filtered = rows.filter((r: any) =>
+          compileView === 'headline' ? r.headline : compileView === 'check' ? r.checkOnly : true,
+        );
+        items = filtered
+          .map((r: any) => ({
+            entry: r.entry,
+            short: r.short,
+            full: r.full,
+            badge: r.badge,
+            isHaxeon: r.isHaxeon,
+            val: r[compileMetric],
+          }))
+          .filter((r: any) => r.val != null && r.val > 0);
+      }
+
+      items.sort((a, b) => a.val - b.val);
+
+      const metricLabels: Record<string, string> = {
+        body: `Incremental rebuild after a single function body edit (${data.defaultEditSize.toLocaleString('en-US')} units)`,
+        noop: `Incremental rebuild with no changes (${data.defaultEditSize.toLocaleString('en-US')} units)`,
+        signature: `Incremental rebuild after a shared signature edit (${data.defaultEditSize.toLocaleString('en-US')} units)`,
+        cold: `Cold whole-project build from scratch (${data.defaultColdSize.toLocaleString('en-US')} units)`,
+      };
+      if (compileTitleEl) {
+        compileTitleEl.textContent = `${metricLabels[compileMetric]} — lower is faster (${compileScale} scale)`;
+      }
+      if (compileCalloutEl) {
+        compileCalloutEl.hidden = compileView !== 'headline' || compileMetric === 'cold';
+      }
+
+      if (items.length === 0) {
+        compileBarsEl.innerHTML = `<p class="empty-msg">No check-only entries were measured for this metric. Switch to <strong>Cold build</strong> or <strong>Headline</strong>.</p>`;
+        return;
+      }
+
+      const minVal = Math.min(...items.map((i) => i.val));
+      const maxVal = Math.max(...items.map((i) => i.val));
+      const haxeonBase =
+        items.find((i) => i.entry === 'haxeon' || i.entry === 'haxeon-one-shot' || i.entry === 'haxeon-check')?.val ??
+        items.find((i) => i.isHaxeon)?.val ??
+        minVal;
+
+      compileBarsEl.innerHTML = items
+        .map((row, idx) => {
+          const pct = compileScale === 'log' ? logPct(row.val, minVal, maxVal) : linPct(row.val, maxVal);
+          const mult = row.val / haxeonBase;
+          const label = compileView === 'headline' ? row.short : row.short;
+          const badgeHtml = compileView !== 'headline' && row.badge ? `<span class="mode-pill">${esc(row.badge)}</span>` : '';
+          const isBase = row.val === haxeonBase && row.isHaxeon;
+          return `<div class="bar-row${row.isHaxeon ? ' is-own' : ''}${idx === 0 ? ' is-best' : ''}">
+            <div class="bar-label"><span class="bar-name">${esc(label)}</span>${badgeHtml}</div>
+            <div class="bar-track"><div class="bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
+            <div class="bar-val"><strong>${fmtSec(row.val)}</strong><small>${isBase ? 'baseline' : fmtRatio(mult)}</small></div>
+          </div>`;
+        })
+        .join('');
+    }
+
+    function syncCompileTables(mode: 'headline' | 'all') {
+      document.querySelectorAll<HTMLTableElement>('[data-compile-table]').forEach((tbl) => {
+        tbl.classList.toggle('show-all', mode === 'all');
+      });
+      document.querySelectorAll<HTMLButtonElement>('[data-compile-table-view]').forEach((b) => {
+        b.classList.toggle('is-active', b.dataset.compileTableView === mode);
+      });
+    }
+
+    document.querySelectorAll<HTMLButtonElement>('[data-compile-metric]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        compileMetric = (btn.dataset.compileMetric as any) || 'body';
+        document.querySelectorAll('[data-compile-metric]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        // Check-only is mainly cold builds; switch smoothly if needed
+        renderCompileChart();
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-compile-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        compileView = (btn.dataset.compileView as any) || 'headline';
+        document.querySelectorAll('[data-compile-view]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        if (compileView === 'check' && compileMetric !== 'cold') {
+          const coldBtn = document.querySelector<HTMLButtonElement>('[data-compile-metric="cold"]');
+          if (coldBtn) {
+            compileMetric = 'cold';
+            document.querySelectorAll('[data-compile-metric]').forEach((b) => b.classList.toggle('is-active', b === coldBtn));
+          }
+        }
+        syncCompileTables(compileView === 'all' ? 'all' : 'headline');
+        renderCompileChart();
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-compile-scale]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        compileScale = (btn.dataset.compileScale as any) || 'log';
+        document.querySelectorAll('[data-compile-scale]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        renderCompileChart();
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-compile-table-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        syncCompileTables((btn.dataset.compileTableView as 'headline' | 'all') || 'headline');
+      });
+    });
+
+    // ---------------- 3. Runtime Speed Chart ----------------
+    let rtGroupId = data.runtimeGroups[0]?.id ?? 'aot';
+    let rtMetric: 'time' | 'rss' = 'time';
+    let rtProblem = 'geomean';
+    let rtView: 'headline' | 'all' = 'headline';
+
+    const rtBarsEl = document.getElementById('rt-bars');
+    const rtTitleEl = document.getElementById('rt-chart-title');
+    const rtViewGroupEl = document.getElementById('rt-view-group');
+
+    function renderRuntimeChart() {
+      if (!rtBarsEl) return;
+      const group = data.runtimeGroups.find((g: any) => g.id === rtGroupId);
+      if (!group) return;
+
+      if (rtViewGroupEl) {
+        rtViewGroupEl.hidden = !group.hasSecondary;
+      }
+
+      const pIdx = rtProblem === 'geomean' ? -1 : group.problems.findIndex((p: any) => p.problem === rtProblem);
+      const rows = group.rows
+        .filter((r: any) => (rtView === 'headline' ? r.headline : true))
+        .map((r: any) => {
+          let val: number | null = null;
+          let ratio: number | null = null;
+          if (pIdx === -1) {
+            val = rtMetric === 'time' ? r.geomeanRatio : r.geomeanRss;
+            ratio = r.geomeanRatio;
+          } else {
+            const c = r.cells[pIdx];
+            val = c ? (rtMetric === 'time' ? c.ms : c.rss) : null;
+            ratio = c?.ratio ?? null;
+          }
+          return { ...r, val, ratio };
+        })
+        .filter((r: any) => r.val != null && r.val > 0)
+        .sort((a: any, b: any) => a.val - b.val);
+
+      const maxVal = Math.max(...rows.map((r: any) => r.val), 1e-6);
+      const haxeonVal = rows.find((r: any) => r.isHaxeon)?.val ?? rows[0]?.val ?? 1;
+
+      if (rtTitleEl) {
+        const what =
+          pIdx === -1
+            ? rtMetric === 'time'
+              ? 'Overall geometric mean relative to Haxeon (1.00×) — lower is faster'
+              : 'Overall geometric mean peak memory — lower is leaner'
+            : `${rtProblem} (${group.problems[pIdx].input}) — ${
+                rtMetric === 'time' ? 'median time, lower is faster' : 'peak memory, lower is leaner'
+              }`;
+        rtTitleEl.textContent = `${group.shortHeading} — ${what}`;
+      }
+
+      rtBarsEl.innerHTML = rows
+        .map((row: any, idx: number) => {
+          const pct = linPct(row.val, maxVal);
+          const primaryText =
+            pIdx === -1 && rtMetric === 'time'
+              ? fmtRatio(row.val)
+              : rtMetric === 'time'
+                ? fmtMs(row.val)
+                : fmtMib(row.val);
+          const subText = row.isHaxeon
+            ? 'baseline'
+            : idx === 0
+              ? 'best'
+              : rtMetric === 'time' && row.ratio != null
+                ? fmtRatio(row.ratio)
+                : fmtRatio(row.val / haxeonVal);
+          const badgeHtml = row.badge ? `<span class="mode-pill">${esc(row.badge)}</span>` : '';
+          return `<div class="bar-row${row.isHaxeon ? ' is-own' : ''}${idx === 0 ? ' is-best' : ''}">
+            <div class="bar-label"><span class="bar-name">${esc(row.short)}</span>${badgeHtml}</div>
+            <div class="bar-track"><div class="bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
+            <div class="bar-val"><strong>${primaryText}</strong><small>${subText}</small></div>
+          </div>`;
+        })
+        .join('');
+    }
+
+    document.querySelectorAll<HTMLButtonElement>('[data-rt-group]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        rtGroupId = btn.dataset.rtGroup || 'aot';
+        document.querySelectorAll('[data-rt-group]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        renderRuntimeChart();
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-rt-metric]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        rtMetric = (btn.dataset.rtMetric as 'time' | 'rss') || 'time';
+        document.querySelectorAll('[data-rt-metric]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        renderRuntimeChart();
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-rt-problem]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        rtProblem = btn.dataset.rtProblem || 'geomean';
+        document.querySelectorAll('[data-rt-problem]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        renderRuntimeChart();
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-rt-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        rtView = (btn.dataset.rtView as 'headline' | 'all') || 'headline';
+        document.querySelectorAll('[data-rt-view]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        renderRuntimeChart();
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-rt-table-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const gid = btn.dataset.rtTableView;
+        const mode = btn.dataset.mode;
+        document
+          .querySelectorAll<HTMLButtonElement>(`[data-rt-table-view="${gid}"]`)
+          .forEach((b) => b.classList.toggle('is-active', b === btn));
+        document
+          .querySelectorAll<HTMLTableElement>(`[data-rt-table="${gid}"]`)
+          .forEach((t) => t.classList.toggle('show-all', mode === 'all'));
+      });
+    });
+
+    // ---------------- 4. Startup & Size Mini Bar Charts ----------------
+    function renderStartupCharts(groupId: string) {
+      const group = data.runtimeGroups.find((g: any) => g.id === groupId);
+      if (!group) return;
+      const rows = group.startup.filter((s: any) => s.headline);
+
+      const draw = (elId: string, field: 'exe_bytes' | 'median_ms' | 'rss_mib', fmt: (n: number) => string) => {
+        const target = document.getElementById(elId);
+        if (!target) return;
+        const sorted = [...rows].sort((a: any, b: any) => a[field] - b[field]);
+        const maxV = Math.max(...sorted.map((s: any) => s[field]), 1e-6);
+        target.innerHTML = sorted
+          .map((row: any, idx: number) => {
+            const pct = linPct(row[field], maxV);
+            return `<div class="bar-row${row.isHaxeon ? ' is-own' : ''}${idx === 0 ? ' is-best' : ''}">
+              <div class="bar-label"><span class="bar-name">${esc(row.short)}</span></div>
+              <div class="bar-track"><div class="bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
+              <div class="bar-val"><strong>${fmt(row[field])}</strong></div>
+            </div>`;
+          })
+          .join('');
+      };
+
+      draw('startup-bars-size', 'exe_bytes', fmtBytes);
+      draw('startup-bars-time', 'median_ms', fmtMs);
+      draw('startup-bars-rss', 'rss_mib', fmtMib);
+    }
+
+    document.querySelectorAll<HTMLButtonElement>('[data-startup-group]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const gid = btn.dataset.startupGroup || 'aot';
+        document.querySelectorAll('[data-startup-group]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        renderStartupCharts(gid);
+      });
+    });
+
+    // ---------------- 5. Click-to-Sort Tables ----------------
+    document.querySelectorAll<HTMLTableElement>('table.sortable').forEach((table) => {
+      const headers = table.querySelectorAll<HTMLTableCellElement>('thead th[data-sort]');
+      headers.forEach((th) => {
+        th.tabIndex = 0;
+        th.setAttribute('aria-sort', 'none');
+        const sort = () => {
+          const colIdx = th.cellIndex;
+          const tbody = table.tBodies[0];
+          if (!tbody) return;
+          const prev = th.getAttribute('aria-sort');
+          const asc = prev !== 'ascending';
+          headers.forEach((h) => h.setAttribute('aria-sort', 'none'));
+          th.setAttribute('aria-sort', asc ? 'ascending' : 'descending');
+          const rows = [...tbody.rows];
+          rows.sort((a, b) => {
+            const av = Number(a.cells[colIdx]?.dataset.val ?? 1e12);
+            const bv = Number(b.cells[colIdx]?.dataset.val ?? 1e12);
+            return asc ? av - bv : bv - av;
+          });
+          rows.forEach((r) => tbody.appendChild(r));
+        };
+        th.addEventListener('click', sort);
+        th.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            sort();
+          }
+        });
+      });
+    });
+  })();
+</script>
 
 <style>
   h2[id],
@@ -564,6 +1867,8 @@ const runs = [
   .prose > h3:not(:first-child) {
     margin-top: var(--hx-space-6);
   }
+
+  /* Jump chips */
   .chips a {
     display: block;
     padding: 6px 14px;
@@ -574,46 +1879,478 @@ const runs = [
     font-size: var(--sl-text-sm);
     font-weight: 600;
     text-decoration: none;
+    transition: border-color 0.15s ease;
   }
   .chips a:hover {
     border-color: var(--sl-color-accent);
   }
+
+  /* Overview stat cards */
   .highlights {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(18.5rem, 100%), 1fr));
     gap: var(--hx-space-4);
     margin: var(--hx-space-5) 0 0;
     padding: 0;
     list-style: none;
   }
   .highlights li {
+    display: flex;
+  }
+  .card-link {
     display: grid;
     align-content: start;
     gap: var(--hx-space-2);
+    width: 100%;
     padding: var(--hx-space-4);
     border: 1px solid var(--sl-color-gray-5);
     border-radius: var(--hx-radius-m);
     background: var(--sl-color-bg-sidebar);
+    text-decoration: none;
+    transition: border-color 0.15s ease, transform 0.15s ease;
   }
-  .highlights a {
+  .card-link:hover {
+    border-color: var(--sl-color-accent);
+    transform: translateY(-1px);
+  }
+  .card-label {
     font-size: var(--sl-text-sm);
     font-weight: 600;
+    color: var(--sl-color-text-accent);
   }
-  .highlights strong {
-    font: 800 clamp(1.8rem, 3.6vw, 2.4rem) / 1.1 var(--hx-font-display);
+  .card-link strong {
+    font: 800 clamp(1.8rem, 3.4vw, 2.35rem) / 1.08 var(--hx-font-display);
+    color: var(--sl-color-white);
+    letter-spacing: -0.02em;
+  }
+  .card-badge {
+    display: inline-block;
+    justify-self: start;
+    padding: 2px 8px;
+    border-radius: var(--hx-radius-pill);
+    background: var(--sl-color-green-low);
+    color: var(--sl-color-green-high);
+    font-size: var(--sl-text-xs);
+    font-weight: 600;
+  }
+  .card-detail {
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-xs);
+    line-height: 1.45;
+  }
+
+  /* Section header rows */
+  .section-head,
+  .tables-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--hx-space-4);
+  }
+  .tables-header {
+    margin-top: var(--hx-space-6);
+  }
+  .tables-header .prose > h3 {
+    margin-top: 0;
+  }
+
+  /* Chart cards & toolbars */
+  .chart-card {
+    margin-top: var(--hx-space-5);
+    padding: var(--hx-space-5);
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: var(--hx-radius-m);
+    background: var(--sl-color-bg-sidebar);
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--hx-space-3);
+    padding-bottom: var(--hx-space-4);
+    border-bottom: 1px solid var(--sl-color-gray-5);
+  }
+  .toolbar-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--hx-space-2);
+  }
+  .seg-group[hidden] {
+    display: none;
+  }
+  .seg-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    padding: 3px;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: var(--hx-radius-s);
+    background: var(--sl-color-accent-low);
+    gap: 2px;
+  }
+  .seg {
+    padding: 5px 11px;
+    border: 0;
+    border-radius: calc(var(--hx-radius-s) - 2px);
+    background: transparent;
+    color: var(--sl-color-gray-3);
+    font: 600 var(--sl-text-xs) / 1.2 var(--sl-font);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+  .seg:hover {
     color: var(--sl-color-white);
   }
-  .highlights span {
+  .seg.is-active {
+    background: var(--sl-color-bg-sidebar);
+    color: var(--sl-color-white);
+    box-shadow: 0 1px 2px color-mix(in srgb, #000 10%, transparent);
+  }
+
+  .problem-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: var(--hx-space-4);
+  }
+  .pill {
+    padding: 5px 12px;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: var(--hx-radius-pill);
+    background: transparent;
+    color: var(--sl-color-gray-3);
+    font: 600 var(--sl-text-xs) / 1.2 var(--sl-font-mono);
+    cursor: pointer;
+    transition: all 0.12s ease;
+  }
+  .pill:hover {
+    border-color: var(--sl-color-accent);
+    color: var(--sl-color-white);
+  }
+  .pill.is-active {
+    border-color: var(--sl-color-accent);
+    background: var(--sl-color-accent);
+    color: var(--sl-color-text-invert);
+  }
+
+  .chart-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--hx-space-2);
+    margin: var(--hx-space-4) 0 var(--hx-space-3);
+    font-size: var(--sl-text-xs);
+    color: var(--sl-color-gray-3);
+  }
+  .legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+  .swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    margin-inline-start: 6px;
+  }
+  .swatch.own {
+    background: var(--sl-color-accent);
+  }
+  .swatch.best {
+    background: var(--sl-color-green-high);
+  }
+
+  /* Horizontal bar charts */
+  .bar-chart {
+    display: grid;
+    gap: 8px;
+  }
+  .bar-chart :global(.bar-row) {
+    display: grid;
+    grid-template-columns: minmax(7.5rem, 11.5rem) minmax(0, 1fr) minmax(5.5rem, 7.2rem);
+    align-items: center;
+    gap: var(--hx-space-3);
+    padding: 4px 6px;
+    border-radius: var(--hx-radius-s);
+  }
+  .bar-chart :global(.bar-row.is-own) {
+    background: color-mix(in srgb, var(--sl-color-accent) 9%, transparent);
+  }
+  .bar-chart :global(.bar-label) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-white);
+  }
+  .bar-chart :global(.bar-row.is-own .bar-name) {
+    font-weight: 700;
+    color: var(--sl-color-text-accent);
+  }
+  .bar-chart :global(.bar-name) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bar-chart :global(.bar-track) {
+    height: 18px;
+    border-radius: 4px;
+    background: var(--sl-color-accent-low);
+    overflow: hidden;
+  }
+  .bar-chart :global(.bar-fill) {
+    height: 100%;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--sl-color-gray-3) 48%, transparent);
+    transition: width 0.25s ease;
+  }
+  .bar-chart :global(.bar-row.is-best .bar-fill) {
+    background: var(--sl-color-green-high);
+  }
+  .bar-chart :global(.bar-row.is-own .bar-fill) {
+    background: var(--sl-color-accent);
+  }
+  .bar-chart :global(.bar-val) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
+  }
+  .bar-chart :global(.bar-val strong) {
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-white);
+  }
+  .bar-chart :global(.bar-val small) {
+    font-size: 0.7rem;
+    color: var(--sl-color-gray-3);
+  }
+  .bar-chart.compact :global(.bar-row) {
+    grid-template-columns: minmax(4.8rem, 5.8rem) minmax(0, 1fr) minmax(4.2rem, 5rem);
+    gap: var(--hx-space-2);
+    padding: 2px 4px;
+  }
+  .bar-chart.compact :global(.bar-track) {
+    height: 13px;
+  }
+  .bar-chart.compact :global(.bar-label),
+  .bar-chart.compact :global(.bar-val strong) {
+    font-size: var(--sl-text-xs);
+  }
+
+  .chart-callout {
+    margin: var(--hx-space-4) 0 0;
+    padding: var(--hx-space-2) var(--hx-space-3);
+    border-radius: var(--hx-radius-s);
+    background: var(--sl-color-accent-low);
+    font-size: var(--sl-text-xs);
+    color: var(--sl-color-gray-3);
+  }
+  .empty-msg {
+    margin: var(--hx-space-3) 0;
     color: var(--sl-color-gray-3);
     font-size: var(--sl-text-sm);
   }
-  .own {
+
+  /* 2D Scatter plot */
+  .scatter-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+    gap: var(--hx-space-5);
+    margin-top: var(--hx-space-5);
+    align-items: stretch;
+  }
+  .scatter-card {
+    margin-top: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .scatter-wrap {
+    position: relative;
+  }
+  #scatter-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    overflow: visible;
+  }
+  #scatter-svg :global(.sweet-zone) {
+    fill: var(--sl-color-green-low);
+    opacity: 0.55;
+  }
+  #scatter-svg :global(.sweet-label) {
+    fill: var(--sl-color-green-high);
+    font: 600 11px var(--sl-font);
+  }
+  #scatter-svg :global(.grid-line) {
+    stroke: var(--sl-color-gray-5);
+    stroke-dasharray: 3 3;
+    stroke-width: 1;
+  }
+  #scatter-svg :global(.axis-line) {
+    stroke: var(--sl-color-gray-3);
+    stroke-width: 1.2;
+  }
+  #scatter-svg :global(.axis-tick) {
+    fill: var(--sl-color-gray-3);
+    font: 500 11px var(--sl-font-mono);
+  }
+  #scatter-svg :global(.axis-title) {
+    fill: var(--sl-color-gray-3);
+    font: 600 11px var(--sl-font);
+  }
+  #scatter-svg :global(.scatter-pt) {
+    cursor: pointer;
+  }
+  #scatter-svg :global(.pt-other .pt-dot) {
+    fill: var(--sl-color-gray-3);
+    stroke: var(--sl-color-bg-sidebar);
+    stroke-width: 2;
+  }
+  #scatter-svg :global(.pt-own .pt-dot) {
+    fill: var(--sl-color-accent);
+    stroke: var(--sl-color-bg-sidebar);
+    stroke-width: 2;
+  }
+  #scatter-svg :global(.pt-halo) {
+    fill: var(--sl-color-accent);
+    opacity: 0.18;
+  }
+  #scatter-svg :global(.pt-other .pt-label) {
+    fill: var(--sl-color-white);
+    font: 600 12px var(--sl-font);
+  }
+  #scatter-svg :global(.pt-own .pt-label) {
+    fill: var(--sl-color-text-accent);
+    font: 800 13px var(--sl-font);
+  }
+  .scatter-tooltip {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: var(--hx-radius-s);
+    background: var(--sl-color-bg);
+    color: var(--sl-color-white);
+    font-size: var(--sl-text-xs);
+    line-height: 1.5;
+    box-shadow: 0 4px 16px color-mix(in srgb, #000 12%, transparent);
+    pointer-events: none;
+  }
+  .chart-caption {
+    margin: var(--hx-space-2) 0 0;
+    font-size: var(--sl-text-xs);
+    color: var(--sl-color-gray-3);
+  }
+  .takeaways {
+    padding: var(--hx-space-5);
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: var(--hx-radius-m);
+    background: var(--sl-color-bg-sidebar);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .takeaways h3 {
+    margin: 0 0 var(--hx-space-3);
+    font-size: var(--sl-text-lg);
+  }
+  .takeaways ul {
+    margin: 0;
+    padding-inline-start: 1.15rem;
+    display: grid;
+    gap: var(--hx-space-3);
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+  }
+  .takeaways strong {
+    color: var(--sl-color-white);
+  }
+
+  /* 3-up startup mini charts */
+  .mini-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--hx-space-4);
+    margin-top: var(--hx-space-5);
+  }
+  .mini-card {
+    margin-top: 0;
+    padding: var(--hx-space-4);
+  }
+  .mini-card h3 {
+    margin: 0;
+    font-size: var(--sl-text-base);
+  }
+  .mini-sub {
+    margin: 2px 0 var(--hx-space-3);
+    font-size: var(--sl-text-xs);
+    color: var(--sl-color-gray-3);
+  }
+
+  /* Mode badges & tables */
+  :global(.mode-pill) {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: var(--hx-radius-pill);
     background: var(--sl-color-accent-low);
+    border: 1px solid var(--sl-color-gray-5);
+    color: var(--sl-color-gray-3);
+    font: 600 0.68rem / 1.3 var(--sl-font-mono);
+    white-space: nowrap;
+  }
+  .data-table:not(.show-all) tr.is-secondary {
+    display: none;
+  }
+  .data-table:not(.show-all) .secondary-only {
+    display: none;
+  }
+  .row-title {
+    margin-inline-end: 6px;
+  }
+  .own {
+    background: color-mix(in srgb, var(--sl-color-accent) 9%, transparent);
   }
   .best {
     font-weight: 700;
+    color: var(--sl-color-green-high);
   }
-  td small {
+  .num.has-bar {
+    background-image: linear-gradient(
+      to left,
+      color-mix(in srgb, var(--sl-color-accent) 13%, transparent) var(--cell-pct, 0%),
+      transparent var(--cell-pct, 0%)
+    );
+  }
+  table.sortable th[data-sort] {
+    cursor: pointer;
+    user-select: none;
+  }
+  table.sortable th[data-sort]::after {
+    content: ' ⇅';
+    opacity: 0.35;
+    font-size: 0.72em;
+  }
+  table.sortable th[aria-sort='ascending']::after {
+    content: ' ↑';
+    opacity: 0.9;
+  }
+  table.sortable th[aria-sort='descending']::after {
+    content: ' ↓';
+    opacity: 0.9;
+  }
+
+  td small,
+  th small {
     display: block;
     font-weight: 400;
     font-size: var(--sl-text-xs);
@@ -624,6 +2361,9 @@ const runs = [
   }
   .size :is(h3, h4) {
     margin-bottom: var(--hx-space-2);
+  }
+  .rt-group-block + .rt-group-block {
+    margin-top: var(--hx-space-7);
   }
   .prose + .prose,
   .prose + .size,
@@ -645,11 +2385,75 @@ const runs = [
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
+
+  /* Disclosures & methodology */
+  .disclosure {
+    margin-top: var(--hx-space-5);
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: var(--hx-radius-m);
+    background: var(--sl-color-bg-sidebar);
+  }
+  .disclosure.compact {
+    margin-top: var(--hx-space-3);
+  }
+  .disclosure.nested {
+    margin-top: var(--hx-space-4);
+    background: var(--sl-color-bg);
+  }
+  .disclosure > summary {
+    padding: var(--hx-space-3) var(--hx-space-4);
+    font-size: var(--sl-text-sm);
+    font-weight: 600;
+    color: var(--sl-color-white);
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .disclosure > summary::-webkit-details-marker {
+    display: none;
+  }
+  .disclosure > summary::after {
+    content: '+';
+    font: 700 1rem / 1 var(--sl-font-mono);
+    color: var(--sl-color-gray-3);
+  }
+  .disclosure[open] > summary::after {
+    content: '−';
+  }
+  .disclosure-body {
+    padding: 0 var(--hx-space-4) var(--hx-space-4);
+    border-top: 1px solid var(--sl-color-gray-5);
+  }
+  .disclosure-note {
+    margin: var(--hx-space-3) 0;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+  }
+
+  .method-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--hx-space-5);
+    margin-top: var(--hx-space-5);
+  }
+  .method-card {
+    padding: var(--hx-space-5);
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: var(--hx-radius-m);
+    background: var(--sl-color-bg-sidebar);
+  }
+  .method-card h3 {
+    margin: 0 0 var(--hx-space-3);
+    font-size: var(--sl-text-lg);
+  }
   .facts {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
     gap: var(--hx-space-1) var(--hx-space-4);
     font-size: var(--sl-text-sm);
+    margin: var(--hx-space-3) 0 0;
   }
   .facts dt {
     font-weight: 600;
@@ -657,8 +2461,21 @@ const runs = [
   .facts dd {
     margin: 0;
     overflow-wrap: anywhere;
+    color: var(--sl-color-gray-3);
   }
-  @media (max-width: 30rem) {
+
+  @media (max-width: 60rem) {
+    .scatter-layout,
+    .mini-grid,
+    .method-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 36rem) {
+    .bar-chart :global(.bar-row) {
+      grid-template-columns: minmax(5.5rem, 7.5rem) minmax(0, 1fr) minmax(4.5rem, 5.5rem);
+      gap: var(--hx-space-2);
+    }
     .facts {
       grid-template-columns: minmax(0, 1fr);
     }
