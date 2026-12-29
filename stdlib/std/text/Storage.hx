@@ -37,8 +37,19 @@ internal function next(text:String, offset:Int):Int {
 internal inline function width(code:Int):Int
 	return code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
 
-/** Whether `text` is ASCII: at once, as a string's count of UTF-16 units is its byte count exactly when it is. */
-internal inline function isAscii(text:String):Bool
+/** Whether `text` is ASCII, read byte by byte. */
+internal function isAscii(text:String):Bool {
+	for (offset in 0...end(text))
+		if (byteAt(text, offset) >= 0x80)
+			return false;
+	return true;
+}
+
+/**
+	Whether `text` is ASCII, for the UTF-16 offsets Haxe's API counts: its count of units, which a compatible program keeps,
+	is its byte count exactly when it is.
+ **/
+internal inline function unitsAreBytes(text:String):Bool
 	return utf8Length(text) == text.length;
 
 /** The offset of the code point that ends at `offset`, which is after the start of `text`. */
@@ -106,7 +117,7 @@ internal function offsetOfUnits(text:String, units:Int, fromUnits:Int, fromOffse
 	var count = fromUnits, offset = fromOffset, end = end(text);
 	if (units >= text.length)
 		return end;
-	if (isAscii(text))
+	if (unitsAreBytes(text))
 		return units;
 	while (count < units && offset < end) {
 		count += codePointAt(text, offset) >= 0x10000 ? 2 : 1;
@@ -117,7 +128,7 @@ internal function offsetOfUnits(text:String, units:Int, fromUnits:Int, fromOffse
 
 /** How many UTF-16 units come before the storage offset `offset` in `text`, counting on from an earlier pair. */
 internal function unitsOfOffset(text:String, offset:Int, fromUnits:Int, fromOffset:Int):Int {
-	if (isAscii(text))
+	if (unitsAreBytes(text))
 		return offset;
 	var count = fromUnits, at = fromOffset;
 	while (at < offset) {

@@ -26,6 +26,7 @@ import compiler.types.TypedBody.TypedExprKind;
 import compiler.types.TypeRelations;
 import compiler.semantic.SemanticSignature;
 import compiler.core.StdlibNames;
+import compiler.types.typing.HaxeStringApi;
 import compiler.types.typing.BodyTyping;
 import compiler.types.typing.GenericInstantiation;
 import compiler.types.typing.generators.ValueEqualityGenerator;
@@ -232,6 +233,7 @@ class BuiltinMethodCalls {
 			span:SourceSpan, scope:Scope):TypedExprId {
 		if (!TypeRelations.equals(bodyTyper.activeBuilder.exprTypeAt(receiverId), TString))
 			return TypedExprId.NONE;
+		HaxeStringApi.require(session, name, span);
 		var build = STRING_INTRINSICS.get(name);
 		if (build != null)
 			return build(this,

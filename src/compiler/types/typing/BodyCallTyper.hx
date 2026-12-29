@@ -202,7 +202,7 @@ class BodyCallTyper {
 						return b.emitCollectionCallIds(objId, "exists", argStart, 1, TBool, span);
 					default:
 				}
-			case TString if (plainArgs):
+			case TString if (plainArgs && HaxeStringApi.allows(typer.session, name, span)):
 				switch name {
 					case "charAt" if (argCount == 1):
 						var idxId = typer.coerceArgumentId(typeFastArgId(typer, body, argStartSrc, 0, scope, TInt),

@@ -26,7 +26,7 @@ class HxonPath {
 			final isLetter = unit >= 97 && unit <= 122;
 			final isDigit = unit >= 48 && unit <= 57;
 			if (isLetter || isDigit) {
-				if (out.length == 0 && isDigit) out.append("_");
+				if (out.byteLength() == 0 && isDigit) out.append("_");
 				out.appendChar(unit);
 				lastUnderscore = false;
 			} else if (!lastUnderscore) {

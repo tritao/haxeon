@@ -116,7 +116,7 @@ class CompareGenerator {
 				b.pushStmt(b.emitIfSingle(bNaN, b.emitReturnId(int(-1), span), span));
 				emitOrderStatements(b, a, bVal, span);
 			case TString:
-				emitStringStatements(b, leftId, rightId, span);
+				emitStringStatements(session, b, leftId, rightId, span);
 			case TAbstract(_, _, representation):
 				request(session, representation, req.span);
 				b.pushStmt(b.emitReturnId(call(b, representation, b.emitCastId(leftId, representation, span),
@@ -258,35 +258,17 @@ class CompareGenerator {
 			b.emitReturnId(localId, span), span));
 	}
 
-	/** Strings by their code units, in order; a prefix comes first. */
-	static function emitStringStatements(b:TypedBodyBuilder, leftId:TypedExprId, rightId:TypedExprId,
-			span:SourceSpan):Void {
-		var indexLocal = new TypedLocal("$compare-index");
-		var limitLocal = new TypedLocal("$compare-limit");
-		inline function int(value:Int):TypedExprId
-			return b.emitIntLiteral(value, TInt, span);
-		var leftLength = b.emitStringLength(leftId, span),
-			rightLength = b.emitStringLength(rightId, span),
-			index = b.emitLocal(indexLocal, TInt, span),
-			leftCode = b.emitBinary(KStringCharCodeAt, leftId, index, TInt, span),
-			rightCode = b.emitBinary(KStringCharCodeAt, rightId, index, TInt, span),
-			shorter = b.emitConditional(b.emitBinary(KLess, leftLength, rightLength, TBool, span), leftLength,
-				rightLength, TInt, span),
-			limit = b.emitLocal(limitLocal, TInt, span);
-		b.pushStmt(b.emitVarId(limitLocal, shorter, span));
-		b.pushStmt(b.emitVarId(indexLocal, int(0), span));
-		var loopMark = b.markStmts();
-		var diffMark = b.markStmts();
-		emitOrderStatements(b, leftCode, rightCode, span);
-		var diffCount = b.stmtStack.length - diffMark,
-			diffStart = b.commitStmts(diffMark);
-		b.pushStmt(b.emitIfId(b.emitUnary(KNot, b.emitBinary(KEqual, leftCode, rightCode, TBool, span), TBool, span),
-			diffStart, diffCount, 0, 0, span));
-		b.pushStmt(b.emitAssignId(indexLocal, b.emitBinary(KAdd, index, int(1), TInt, span), span));
-		var loopCount = b.stmtStack.length - loopMark,
-			loopStart = b.commitStmts(loopMark);
-		b.pushStmt(b.emitWhileId(b.emitBinary(KLess, index, limit, TBool, span), loopStart, loopCount, span));
-		emitOrderStatements(b, leftLength, rightLength, span);
+	/** Strings by their code points, in order, which is the order of their UTF-8 bytes; a prefix comes first. */
+	static function emitStringStatements(session:TypingSession, b:TypedBodyBuilder, leftId:TypedExprId,
+			rightId:TypedExprId, span:SourceSpan):Void {
+		var target = "__string_compare_full";
+		if (session.signatureOf(StdlibNames.WASM_STRINGS_COMPARE) != null) {
+			session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.WASM_STRINGS);
+			target = StdlibNames.WASM_STRINGS_COMPARE;
+		}
+		var held = new TypedLocal("$compare-strings"), order = b.emitLocal(held, TInt, span);
+		b.pushStmt(b.emitVarId(held, b.emitCall2(target, leftId, rightId, TInt, span), span));
+		emitOrderStatements(b, order, b.emitIntLiteral(0, TInt, span), span);
 	}
 
 	static function call(b:TypedBodyBuilder, type:CompilerType, leftId:TypedExprId, rightId:TypedExprId,

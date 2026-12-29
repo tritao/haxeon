@@ -857,7 +857,7 @@ private class TomlWriter {
 		}
 		for (section in sections) {
 			var sectionPath = path.concat([section.name]);
-			if (output.length > 0)
+			if (output.byteLength() > 0)
 				output.appendChar("\n".code);
 			output.appendChar("[".code);
 			for (index in 0...sectionPath.length) {

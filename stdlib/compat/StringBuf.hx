@@ -27,10 +27,7 @@ import std.text.StringBuilder;
  * the builder's.
  */
 abstract StringBuf(StringBuilder) {
-	/**
-	 * How many code units the buffer holds, as `String.length` counts them: UTF-16 units on HashLink, UTF-8 bytes on
-	 * Wasm.
-	 */
+	/** How many code units the buffer holds, as `String.length` counts them: UTF-16 units, on every target. */
 	public var length(get, never):Int;
 
 	/** An empty buffer. */
@@ -38,7 +35,7 @@ abstract StringBuf(StringBuilder) {
 		this = new StringBuilder();
 
 	inline function get_length():Int
-		return this.length;
+		return this.utf16Length();
 
 	/** Appends `x`, as `Std.string` gives it. */
 	public inline function add<T>(x:T):Void
@@ -50,7 +47,7 @@ abstract StringBuf(StringBuilder) {
 
 	/** Appends `len` characters of `s` from `pos`, or the rest of `s` without `len`, as `substr` takes them. */
 	public inline function addSub(s:String, pos:Int, ?len:Int):Void
-		this.appendSub(s, pos, len);
+		this.appendUtf16Sub(s, pos, len);
 
 	/** What the buffer holds, as a string. The buffer is unchanged and can be appended to. */
 	public inline function toString():String

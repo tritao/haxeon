@@ -14,7 +14,7 @@ function main():Int {
 	builder.append("ab");
 	builder.appendChar("c".code);
 	builder.append("");
-	if (builder.toString() != "abc" || builder.length != 3)
+	if (builder.toString() != "abc" || builder.utf16Length() != 3)
 		return 1;
 	builder.append("d");
 	if (builder.toString() != "abcd")

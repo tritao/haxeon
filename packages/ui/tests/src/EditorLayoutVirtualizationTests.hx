@@ -80,7 +80,7 @@ class EditorLayoutVirtualizationTests {
 		var text = StringBuilder();
 		text.append("[");
 		var index = 0;
-		while (text.length < targetChars) {
+		while (text.byteLength() < targetChars) {
 			if (index > 0)
 				text.append(",");
 			text.append('{"id":$index,"key":"val_${index % 997}","ok":${index % 2 == 0},"tag":"α🙂"}');

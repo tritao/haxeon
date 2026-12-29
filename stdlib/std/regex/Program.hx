@@ -142,8 +142,9 @@ internal class Program {
 			} else
 				break;
 		}
-		if (literal.length > 0) {
-			startLiteral = literal.toString();
+		var prefix = literal.toString();
+		if (!prefix.isEmpty()) {
+			startLiteral = prefix;
 			return;
 		}
 		var ranges:Array<Int> = [], seen = [for (_ in 0...operations.length) false], pending = [0];

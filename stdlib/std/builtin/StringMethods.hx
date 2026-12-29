@@ -47,8 +47,8 @@ internal function asciiUpperCase(text:String):String {
 	`text.name(arguments)`, is typed as `StringMethods.name(text, arguments)`, so adding a string method means adding a function
 	here.
 
-	The Haxe-style methods count code units, as `String.length` does: UTF-16 units on every target (Wasm counts them over its
-	UTF-8 storage). Positions are `TextIndex` values in the methods that take or answer one (ADR 0012). Whitespace is a space, a tab, a line feed, a vertical tab, a form feed or a carriage
+	The Haxe-style methods, which count UTF-16 code units, are Haxe's API: only a program built with `--compat=haxe` calls
+	them (`compiler.types.typing.HaxeStringApi`). Every other method takes and answers `TextIndex` positions (ADR 0012). Whitespace is a space, a tab, a line feed, a vertical tab, a form feed or a carriage
 	return.
  **/
 class StringMethods {
@@ -90,12 +90,16 @@ class StringMethods {
 	public static extern function split(text:String, delimiter:String):Array<String>;
 
 	/** `text.startsWith(prefix)`: whether `text` begins with `prefix`; every text begins with the empty one. */
-	public static function startsWith(text:String, prefix:String):Bool
-		return text.length >= prefix.length && matchesAt(text, prefix, 0);
+	public static function startsWith(text:String, prefix:String):Bool {
+		var length = Storage.end(prefix);
+		return length <= Storage.end(text) && Storage.matchesAt(text, prefix, 0, length);
+	}
 
 	/** `text.endsWith(suffix)`: whether `text` ends with `suffix`; every text ends with the empty one. */
-	public static function endsWith(text:String, suffix:String):Bool
-		return text.length >= suffix.length && matchesAt(text, suffix, text.length - suffix.length);
+	public static function endsWith(text:String, suffix:String):Bool {
+		var length = Storage.end(suffix), at = Storage.end(text) - length;
+		return at >= 0 && Storage.matchesAt(text, suffix, at, length);
+	}
 
 	/** `text.removePrefix(prefix)`: `text` without `prefix` when it begins with it, else `text` as it is. */
 	public static function removePrefix(text:String, prefix:String):String
@@ -109,34 +113,34 @@ class StringMethods {
 			: text;
 	}
 
-	/** `text.isEmpty()`: whether `text` has no code units. */
+	/** `text.isEmpty()`: whether `text` has no text. */
 	public static inline function isEmpty(text:String):Bool
-		return text.length == 0;
+		return Storage.end(text) == 0;
 
 	/** `text.trim()`: `text` without the whitespace at its start and end. */
 	public static function trim(text:String):String {
-		var start = 0, end = text.length;
-		while (start < end && isSpace(text.charCodeAt(start)))
+		var start = 0, end = Storage.end(text), length = end;
+		while (start < end && isSpace(Storage.byteAt(text, start)))
 			start++;
-		while (end > start && isSpace(text.charCodeAt(end - 1)))
+		while (end > start && isSpace(Storage.byteAt(text, end - 1)))
 			end--;
-		return start == 0 && end == text.length ? text : text.substring(start, end);
+		return start == 0 && end == length ? text : Storage.slice(text, start, end);
 	}
 
 	/** `text.trimStart()`: `text` without the whitespace at its start. */
 	public static function trimStart(text:String):String {
-		var start = 0;
-		while (start < text.length && isSpace(text.charCodeAt(start)))
+		var start = 0, length = Storage.end(text);
+		while (start < length && isSpace(Storage.byteAt(text, start)))
 			start++;
-		return start == 0 ? text : text.substring(start);
+		return start == 0 ? text : Storage.slice(text, start, length);
 	}
 
 	/** `text.trimEnd()`: `text` without the whitespace at its end. */
 	public static function trimEnd(text:String):String {
-		var end = text.length;
-		while (end > 0 && isSpace(text.charCodeAt(end - 1)))
+		var end = Storage.end(text), length = end;
+		while (end > 0 && isSpace(Storage.byteAt(text, end - 1)))
 			end--;
-		return end == text.length ? text : text.substring(0, end);
+		return end == length ? text : Storage.slice(text, 0, end);
 	}
 
 	/**
@@ -144,19 +148,20 @@ class StringMethods {
 		replacements never overlap. Replacing an empty string is a misuse: it throws.
 	 **/
 	public static function replace(text:String, from:String, to:String):String {
-		if (from.length == 0)
+		var length = Storage.end(from);
+		if (length == 0)
 			throw Exception("the text to replace is empty");
-		var found = text.indexOf(from);
+		var found = Storage.find(text, from, 0);
 		if (found < 0)
 			return text;
 		var result = std.text.StringBuilder(), start = 0;
 		while (found >= 0) {
-			result.appendSub(text, start, found - start);
+			result.appendBytes(text, start, found);
 			result.append(to);
-			start = found + from.length;
-			found = text.indexOf(from, start);
+			start = found + length;
+			found = Storage.find(text, from, start);
 		}
-		result.appendSub(text, start);
+		result.appendBytes(text, start, Storage.end(text));
 		return result.toString();
 	}
 
@@ -191,14 +196,14 @@ class StringMethods {
 		A line feed at the very end ends the last line, and starts no empty one: `"a\nb\n"` has two lines, `""` none.
 	 **/
 	public static function lines(text:String):Array<String> {
-		var result:Array<String> = [], start = 0;
-		while (start < text.length) {
-			var end = text.indexOf("\n", start), next = end < 0 ? text.length : end + 1;
+		var result:Array<String> = [], start = 0, length = Storage.end(text);
+		while (start < length) {
+			var end = Storage.find(text, "\n", start), next = end < 0 ? length : end + 1;
 			if (end < 0)
-				end = text.length;
-			if (end > start && text.charCodeAt(end - 1) == "\r".code)
+				end = length;
+			if (end > start && Storage.byteAt(text, end - 1) == "\r".code)
 				end--;
-			result.push(text.substring(start, end));
+			result.push(Storage.slice(text, start, end));
 			start = next;
 		}
 		return result;
@@ -363,19 +368,12 @@ class StringMethods {
 		return offset;
 	}
 
-	static function matchesAt(text:String, part:String, offset:Int):Bool {
-		for (index in 0...part.length)
-			if (text.charCodeAt(offset + index) != part.charCodeAt(index))
-				return false;
-		return true;
-	}
-
-	static function isSpace(code:Null<Int>):Bool
-		return code == " ".code || code != null && code >= 9 && code <= 13;
+	static function isSpace(code:Int):Bool
+		return code == " ".code || code >= 9 && code <= 13;
 
 	/** `count` code points of `fill` repeated, the last copy cut short. */
 	static function padding(count:Int, fill:String):String {
-		if (fill.length == 0)
+		if (Storage.end(fill) == 0)
 			throw Exception("String padding: the fill is empty");
 		var result = std.text.StringBuilder(), remaining = count;
 		while (remaining > 0)

@@ -563,8 +563,10 @@ class BodyMemberTyper {
 		if (name == "length") {
 			if (objType.match(TArray(_)))
 				return b.emitArrayLength(objId, span);
-			if (objType.match(TString))
+			if (objType.match(TString)) {
+				HaxeStringApi.require(typer.session, name, span);
 				return b.emitStringLength(objId, span);
+			}
 		}
 		if (b.exprKindAt(objId) == KClassRef) {
 			var className = b.stringAt(b.exprArg0At(objId));
@@ -744,8 +746,10 @@ class BodyMemberTyper {
 			return typedMemberId(typer, typer.session.representation.boundaryCastId(b, objId, forwardedClass), name,
 				span,
 				scope);
-		if (name == "length" && BodyTyper.sameType(objType, TString))
+		if (name == "length" && BodyTyper.sameType(objType, TString)) {
+			HaxeStringApi.require(typer.session, name, span);
 			return b.emitStringLength(objId, span);
+		}
 		if (name == "code" && b.exprKindAt(objId) == KStringLiteral) {
 			var value = b.stringAt(b.exprArg0At(objId));
 			// One UTF-16 unit: a single code point of the basic plane.

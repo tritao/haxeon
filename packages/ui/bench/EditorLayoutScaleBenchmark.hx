@@ -54,7 +54,7 @@ class EditorLayoutScaleBenchmark {
 		var sb = StringBuilder();
 		sb.append("[");
 		var i = 0;
-		while (sb.length < 200000) {
+		while (sb.byteLength() < 200000) {
 			if (i > 0)
 				sb.append(",");
 			sb.append('{"id":$i,"name":"node_${i % 997}","active":${i % 2 == 0},"tag":"α🙂"}');
