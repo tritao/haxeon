@@ -9,7 +9,6 @@ import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
 import haxe.Json;
 import haxe.io.Path;
-import std.fs.FileTree;
 import workspace.FileUri;
 
 /** Shared helpers for the split LSP tooling suites (`LspProtocolMain`, `LspRecoveryNavigationMain`, `LspWorkspaceManifestMain`). */

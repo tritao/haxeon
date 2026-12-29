@@ -18,7 +18,9 @@ import sys.io.File;
 class LanguageServiceBuildCacheMain {
 	static function main():Void {
 		// Each step names its caches itself. The environment's come before the project's, and `scripts/test.sh` gives every suite
-		// a `HAXEON_BUILD_CACHE` of its own. A value set to nothing counts as unset (a test worker restores them afterwards).
+		// a `HAXEON_BUILD_CACHE` of its own. Restore the original values on exit so the test worker's isolation check passes.
+		var restoreEnv = driver.NamedMains.keeping(["HAXEON_BUILD_CACHE", "HAXEON_QUERY_STORE", "HAXEON_UNIT_CACHE",
+			"HAXEON_UNIT_CACHE_READONLY"]);
 		for (variable in ["HAXEON_BUILD_CACHE", "HAXEON_QUERY_STORE", "HAXEON_UNIT_CACHE",
 			"HAXEON_UNIT_CACHE_READONLY"])
 			Sys.putEnv(variable, "");
@@ -255,8 +257,10 @@ class LanguageServiceBuildCacheMain {
 
 			Sys.println('LanguageServiceBuildCacheMain ok (coldTyped=$coldTyped, warmTyped=$warmTyped, restored=${warmResult.storedModulesRestored})');
 			removeTree(root);
+			restoreEnv();
 		} catch (error:Dynamic) {
 			removeTree(root);
+			restoreEnv();
 			throw error;
 		}
 	}

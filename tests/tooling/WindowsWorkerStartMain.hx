@@ -1,4 +1,3 @@
-import driver.NamedMains;
 import build.CompilerSources;
 import build.HashLinkPath;
 import build.execution.AtomicFile;
@@ -27,21 +26,33 @@ import sys.io.Process;
 @:access(build.execution.CompilerClient)
 class WindowsWorkerStartMain {
 	static function main():Void {
-		var restore = NamedMains.keeping(["HAXEON_COMPILER_IDLE_SECONDS"]);
+		var savedIdle = Sys.getEnv("HAXEON_COMPILER_IDLE_SECONDS");
 		var arguments = Sys.args();
-		switch arguments.length == 0 ? "" : arguments[0] {
-			case "start" if (arguments.length == 4):
-				start(arguments[1], arguments[2], arguments[3]);
-			case "cli" if (arguments.length == 3):
-				cli(arguments[1], arguments[2]);
-			case "artifact" if (arguments.length == 4):
-				artifact(arguments[1], arguments[2], arguments[3]);
-			case "publish" if (arguments.length == 2):
-				publish(arguments[1]);
-			case _:
-				fail("Usage: start SDK DIRECTORY PROGRAM | cli SDK LOG | artifact SDK DIRECTORY STAMP | publish DIRECTORY");
+		function restoreIdle():Void {
+			var value = savedIdle;
+			if (value == null)
+				std.process.Environment.removeVariable("HAXEON_COMPILER_IDLE_SECONDS");
+			else
+				Sys.putEnv("HAXEON_COMPILER_IDLE_SECONDS", value);
 		}
-		restore();
+		try {
+			switch arguments.length == 0 ? "" : arguments[0] {
+				case "start" if (arguments.length == 4):
+					start(arguments[1], arguments[2], arguments[3]);
+				case "cli" if (arguments.length == 3):
+					cli(arguments[1], arguments[2]);
+				case "artifact" if (arguments.length == 4):
+					artifact(arguments[1], arguments[2], arguments[3]);
+				case "publish" if (arguments.length == 2):
+					publish(arguments[1]);
+				case _:
+					fail("Usage: start SDK DIRECTORY PROGRAM | cli SDK LOG | artifact SDK DIRECTORY STAMP | publish DIRECTORY");
+			}
+			restoreIdle();
+		} catch (error:Dynamic) {
+			restoreIdle();
+			throw error;
+		}
 	}
 
 	static function start(sdk:String, directory:String, program:String):Void {
