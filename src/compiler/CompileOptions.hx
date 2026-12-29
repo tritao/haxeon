@@ -375,6 +375,8 @@ class CompileOptions {
 			flags.push(SOURCE_PACKAGE + entry.argument());
 			for (friend in entry.friends)
 				flags.push(PACKAGE_FRIEND + entry.name + "=" + friend);
+			if (entry.compatHaxe)
+				flags.push(PACKAGE_COMPAT_HAXE + entry.name);
 		}
 		return flags;
 	}
@@ -421,6 +423,9 @@ class CompileOptions {
 
 	/** A package that may use another's internal declarations (`SourcePackage.friends`): OWNER=FRIEND. */
 	public static inline final PACKAGE_FRIEND = "--package-friend=";
+
+	/** A package that declared `compat = ["haxe"]` (`SourcePackage.compatHaxe`): NAME. */
+	public static inline final PACKAGE_COMPAT_HAXE = "--package-compat-haxe=";
 
 	public static inline final NO_KEEP_SESSION = "--no-keep-session";
 
@@ -476,6 +481,7 @@ class CompileOptions {
 				if (!flag.startsWith(PARSE_THREADS) && !flag.startsWith(WARNING)
 				&& flag != WARNINGS_AS_ERRORS
 				&& !flag.startsWith(SOURCE_PACKAGE) && !flag.startsWith(PACKAGE_FRIEND)
+				&& !flag.startsWith(PACKAGE_COMPAT_HAXE)
 				&& !flag.startsWith(ESCAPING_CLOSURES) && !flag.startsWith(SCRIPT_MODULE)
 				&& !isScopedNullSafety(flag)
 				&& flag != NO_KEEP_SESSION && flag != KEEP_IR && flag != PHASE_COLLECTIONS
@@ -502,6 +508,7 @@ class CompileOptions {
 			default: argument.startsWith(PARSE_THREADS) || argument.startsWith(NULL_SAFETY)
 				|| argument.startsWith(WARNING) || argument.startsWith(SOURCE_PACKAGE)
 				|| argument.startsWith(PACKAGE_FRIEND)
+				|| argument.startsWith(PACKAGE_COMPAT_HAXE)
 				|| argument.startsWith(ESCAPING_CLOSURES)
 				|| argument.startsWith(SCRIPT_MODULE)
 				|| argument.startsWith(COMPAT_PREFIX)
@@ -541,7 +548,8 @@ class CompileOptions {
 
 	/** The packages of the `--source-package=` flags among `arguments`, in order. A malformed one is a usage error. */
 	static function sourcePackagesFrom(arguments:Array<String>):Array<SourcePackage> {
-		var packages:Array<SourcePackage> = [], friends:Map<String, Array<String>> = [];
+		var packages:Array<SourcePackage> = [], friends:Map<String, Array<String>> = [],
+			compatPackages:Map<String, Bool> = [];
 		for (argument in arguments)
 			if (argument.startsWith(SOURCE_PACKAGE)) {
 				var value = argument.removePrefix(SOURCE_PACKAGE), entry = SourcePackage.parse(value);
@@ -559,10 +567,17 @@ class CompileOptions {
 					friends.set(owner, list);
 				}
 				list.push(pair.after);
+			} else if (argument.startsWith(PACKAGE_COMPAT_HAXE)) {
+				var name = argument.removePrefix(PACKAGE_COMPAT_HAXE);
+				if (name.isEmpty())
+					throw new compiler.core.UsageError('Compiler option "$PACKAGE_COMPAT_HAXE" takes NAME, not "$name"');
+				compatPackages.set(name, true);
 			}
 		return [for (entry in packages) {
 			final entryFriends = friends.get(entry.name);
-			entryFriends != null ? new SourcePackage(entry.name, entry.root, entryFriends) : entry;
+			final entryCompat = compatPackages.exists(entry.name);
+			entryFriends != null || entryCompat
+				? new SourcePackage(entry.name, entry.root, entryFriends, entryCompat) : entry;
 		}];
 	}
 

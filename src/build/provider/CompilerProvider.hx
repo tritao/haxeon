@@ -112,6 +112,8 @@ class CompilerProvider {
 			arguments.push(compiler.CompileOptions.SOURCE_PACKAGE + entry.argument());
 			for (friend in entry.friends)
 				arguments.push(compiler.CompileOptions.PACKAGE_FRIEND + entry.name + "=" + friend);
+			if (entry.compatHaxe)
+				arguments.push(compiler.CompileOptions.PACKAGE_COMPAT_HAXE + entry.name);
 		}
 		if (describe) {
 			var api = context.api;
@@ -383,10 +385,13 @@ class CompilerProvider {
 			arguments.push(CompileOptions.INLINE_ALLOCATION);
 
 		for (pkg in unitPackages) {
-			var srcPkg = new compiler.SourcePackages.SourcePackage(pkg.name, pkg.root, pkg.manifest.friends);
+			var srcPkg = new compiler.SourcePackages.SourcePackage(pkg.name, pkg.root, pkg.manifest.friends,
+				pkg.manifest.compatHaxe);
 			arguments.push(CompileOptions.SOURCE_PACKAGE + srcPkg.argument());
 			for (friend in srcPkg.friends)
 				arguments.push(CompileOptions.PACKAGE_FRIEND + srcPkg.name + "=" + friend);
+			if (srcPkg.compatHaxe)
+				arguments.push(CompileOptions.PACKAGE_COMPAT_HAXE + srcPkg.name);
 		}
 		var localWarnings:Array<compiler.WarningRule> = [], fetchedWarnings:Array<compiler.WarningRule> = [];
 		for (pkg in unitPackages) {

@@ -230,7 +230,7 @@ class CompilerInputs {
 			localWarnings, fetchedWarnings, [
 				for (resolvedPackage in project.packages.packages)
 					new compiler.SourcePackages.SourcePackage(resolvedPackage.name, resolvedPackage.root,
-					resolvedPackage.manifest.friends)
+					resolvedPackage.manifest.friends, resolvedPackage.manifest.compatHaxe)
 			], escapingClosures, compatHaxe, project.manifest.warningsAsErrors);
 	}
 
