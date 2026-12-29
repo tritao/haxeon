@@ -104,3 +104,38 @@ four cores, medians of 9 runs (one file) and 3 (the compiler's sources), with id
 
 The cost is the longer code of each pointer store, paid when the JIT compiles it. Other large JIT programs pay it as well
 when they start; `--gc-full-only` or `HL_GC_YOUNG=0` takes it away. macOS and Linux arm64 were not measured.
+
+## A trigger under 32 MiB: tried, not kept
+
+A program with 2 to 14 MiB alive still allocates 32 MiB between collections. A lower trigger was tried: a least value up to 8 MiB
+alive, rising to 32 MiB at 16 MiB alive, unchanged above. No value kept every program within 2% of its CPU time, so the runtime
+is unchanged.
+
+Same machine at a load of 10 to 22, runs interleaved, one core each. CPU time is the fastest run against the fastest of the
+32 MiB trigger. Medians of two identical configurations differed by up to 10% in these runs and 19% in shorter ones; their
+fastest runs mostly agreed within 1%, but by 4.6 and 5.5% in two of twelve comparisons, so single small differences prove little. `Steady N` keeps N MiB of small objects and drops 200 objects per request. Peak is the median in MiB.
+
+| Program | Peak at 32 | 28 | 24 | 16 | CPU at 28 | 24 | 16 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Steady 2, AOT | 37 | 34 | 30 | 22 | +3.0% | +4.8% | +9.9% |
+| Steady 6, AOT | 41 | 37 | 35 | 26 | -0.5% | +10.3% | +20.8% |
+| Steady 12, AOT | 46 | 43 | 41 | 34 | +5.0% | +2.5% | +9.0% |
+| Steady 6, JIT | 43 | 38 | 36 | 27 | -0.8% | +8.2% | +18.4% |
+| merkletrees 16, AOT | 69 | 53 | 60 | 58 | +2.5% | +0.8% | +11.8% |
+| merkletrees 16, JIT | 46 | 42 | 40 | 32 | -0.5% | -0.1% | +6.0% |
+| binarytrees 18, AOT | 67 | 63 | 61 | 54 | +0.3% | +0.2% | -1.5% |
+| binarytrees 18, JIT | 69 | 65 | 62 | 55 | +0.5% | -0.2% | -2.1% |
+
+These include a full collection every 256 MiB rather than every eight young ones, which the lower triggers need. At 8 MiB,
+merkletrees 16 took 17 to 25% more. With 28 MiB the median of paired runs for Steady 12 was 4.0% higher (95% interval 1.3 to
+7.8%), and merkletrees 18 on the JIT peaked at 129 MiB instead of 83. Binarytrees 20 showed no difference beyond the noise.
+`lru` stays under 5 MiB and never collects.
+
+- **The cost is collecting more often, not how young collections switch on.** With them always on (`HL_GC_YOUNG=1`), going from
+  32 to 16 MiB still took 11 to 19% more CPU time on these programs. With full collections only it took 4 to 26% more.
+- **Lowering it only once young collections are on saves nothing.** The trees' peak comes before that.
+- **A first collection at 16 MiB, then 32, looked free and was chance.** It took merkletrees 16 (AOT) from 69 to 52 MiB with no
+  more CPU time, but merkletrees 17 from 78 to 87 and binarytrees 17 from 47 to 51: it moves where the collections fall.
+
+A program that prefers memory to time can call `Collector.setMinimumTriggerBytes` or set `HL_GC_MIN_TRIGGER`. The compiler
+sets its own triggers and runs with `--gc-full-only`, so none of this reaches it, and it was not measured.
