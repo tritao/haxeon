@@ -23,7 +23,7 @@ private typedef CommentMarkers = {
  */
 class FormatScanner {
 	final file:SourceFile;
-	var source:haxe.io.Bytes;
+	var source:std.bytes.Bytes;
 	var position:Int = 0;
 	var protectedRanges:Array<{start:Int, end:Int}> = [];
 	var protectedIndex:Int = 0;

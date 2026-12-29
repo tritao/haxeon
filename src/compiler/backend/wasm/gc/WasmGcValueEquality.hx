@@ -490,7 +490,7 @@ class WasmGcValueEquality {
 		// Pack sorted `(typeId, tag)` pairs into a passive immutable i32 array.
 		entries.sort((left, right) -> left.typeId < right.typeId ? -1 : left.typeId > right.typeId ? 1 : 0);
 		var count = entries.length,
-			bytes = haxe.io.Bytes.alloc(count * 8);
+			bytes = std.bytes.Bytes.alloc(count * 8);
 		for (i in 0...count) {
 			bytes.setInt32(i * 8, entries[i].typeId);
 			bytes.setInt32(i * 8 + 4, entries[i].tag);

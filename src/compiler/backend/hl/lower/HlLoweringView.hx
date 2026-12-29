@@ -29,7 +29,7 @@ class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 	public final fields = new haxe.ds.IntMap<Null<IrObjectField>>();
 
 	/** By fact id, the non-null field names for `NON_NULL` facts. */
-	public final fieldNames = new haxe.ds.IntMap<haxe.ds.ReadOnlyArray<String>>();
+	public final fieldNames = new haxe.ds.IntMap<std.collections.ReadonlyArray<String>>();
 	public final texts = new haxe.ds.IntMap<String>();
 
 	/** By fact id, whether this process has the fact's answer, which for an object fact may be null. */
@@ -321,14 +321,14 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	static final NO_FIELDS:SymbolMap<Bool> = new SymbolMap();
 
 	/** The indices of the arguments of function `id` never null on entry (`IrNonNullFields.argumentsOfId`). */
-	public function nonNullArgumentsById(id:SymbolId):haxe.ds.ReadOnlyArray<Int> {
+	public function nonNullArgumentsById(id:SymbolId):std.collections.ReadonlyArray<Int> {
 		readById(ARGUMENTS, id);
 		var fields = nonNullFields;
 		return fields == null ? NO_ARGUMENTS : fields.argumentsOfId(id);
 	}
 
 	/** The indices of the arguments of function `name` never null on entry (`IrNonNullFields.argumentsOf`). */
-	public function nonNullArguments(name:String):haxe.ds.ReadOnlyArray<Int> {
+	public function nonNullArguments(name:String):std.collections.ReadonlyArray<Int> {
 		var id = recording ? SymbolTable.intern(name) : SymbolTable.known(name);
 		return nonNullArgumentsById(id);
 	}
@@ -359,7 +359,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		return nonNullGlobalById(id);
 	}
 
-	static final NO_ARGUMENTS:haxe.ds.ReadOnlyArray<Int> = [];
+	static final NO_ARGUMENTS:std.collections.ReadonlyArray<Int> = [];
 
 	/** `nonNullArguments(name)` as a fact's answer: the indices, comma-separated. */
 	function argumentsText(name:String):String {
@@ -450,7 +450,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			var same = !loaded && before != null
 				&& (fields == null ? before.length == 0 : fields.hasNames(key, before));
 			if (!same) {
-				var names:haxe.ds.ReadOnlyArray<String> = fields == null ? [] : fields.namesOf(key);
+				var names:std.collections.ReadonlyArray<String> = fields == null ? [] : fields.namesOf(key);
 				fieldNameAnswers.set(id, names);
 			}
 			if (loaded)

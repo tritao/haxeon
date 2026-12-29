@@ -575,11 +575,11 @@ class IrProgramIndex {
 	}
 
 	/** Classes implementing `interfaceName` directly or through a base, in declaration order. */
-	public function implementorsOf(interfaceName:String):haxe.ds.ReadOnlyArray<IrObject>
+	public function implementorsOf(interfaceName:String):std.collections.ReadonlyArray<IrObject>
 		return implementors().get(interfaceName);
 
 	/** `SymbolId` variant of `implementorsOf`: classes implementing `interfaceId` directly or through a base, in declaration order. */
-	public function implementorsOfById(interfaceId:SymbolId):haxe.ds.ReadOnlyArray<IrObject>
+	public function implementorsOfById(interfaceId:SymbolId):std.collections.ReadonlyArray<IrObject>
 		return implementors().getById(interfaceId);
 
 	/** Prepare the complete lookup before handing it to parallel workers. */
@@ -589,21 +589,21 @@ class IrProgramIndex {
 
 /** Published after construction. A miss must never resize a map other workers are reading. */
 class IrImplementors {
-	static final EMPTY:haxe.ds.ReadOnlyArray<IrObject> = [];
+	static final EMPTY:std.collections.ReadonlyArray<IrObject> = [];
 	final byInterface:SymbolMap<Array<IrObject>>;
 
 	@:allow(compiler.ir.IrClassTables)
 	function new(byInterface:SymbolMap<Array<IrObject>>)
 		this.byInterface = byInterface;
 
-	public function get(interfaceName:String):haxe.ds.ReadOnlyArray<IrObject> {
+	public function get(interfaceName:String):std.collections.ReadonlyArray<IrObject> {
 		var id = SymbolTable.known(interfaceName);
 		if (id.isNone() && !interfaceName.isEmpty())
 			return EMPTY;
 		return getById(id);
 	}
 
-	public inline function getById(interfaceId:SymbolId):haxe.ds.ReadOnlyArray<IrObject> {
+	public inline function getById(interfaceId:SymbolId):std.collections.ReadonlyArray<IrObject> {
 		var found = byInterface.get(interfaceId);
 		return found == null ? EMPTY : found;
 	}
@@ -801,11 +801,11 @@ class IrClassTables {
 			var objectMap = objectsById(),
 				interfaceMap = interfacesById(),
 				closures = new SymbolMap<Array<SymbolId>>(),
-				implementedById:Null<SymbolMap<haxe.ds.ReadOnlyArray<SymbolId>>> = objectTable.unique
-					? null : new SymbolMap<haxe.ds.ReadOnlyArray<SymbolId>>();
+				implementedById:Null<SymbolMap<std.collections.ReadonlyArray<SymbolId>>> = objectTable.unique
+					? null : new SymbolMap<std.collections.ReadonlyArray<SymbolId>>();
 			for (object in objects) {
 				var objectId = SymbolTable.intern(object.name);
-				var implemented:Null<haxe.ds.ReadOnlyArray<SymbolId>> = implementedById == null
+				var implemented:Null<std.collections.ReadonlyArray<SymbolId>> = implementedById == null
 					? null : implementedById.get(objectId);
 				if (implemented == null) {
 					var found:Null<Array<SymbolId>> = null,
@@ -883,7 +883,7 @@ class IrClassTables {
 		return result;
 	}
 
-	static final EMPTY_IDS:haxe.ds.ReadOnlyArray<SymbolId> = [];
+	static final EMPTY_IDS:std.collections.ReadonlyArray<SymbolId> = [];
 }
 
 /** The enums by name and by `SymbolId` over a copy of one list of them, shared as `IrClassTables` are. */

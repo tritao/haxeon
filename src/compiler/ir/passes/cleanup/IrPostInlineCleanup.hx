@@ -111,7 +111,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	/** What each function of the program may do, from `prepare`; null when `knowsCallees` is false. */
 	var effects:Null<Map<Int, Int>> = null;
 
-	var soleBodies:Null<haxe.ds.ObjectMap<IrBody, Bool>> = null;
+	var soleBodies:Null<runtime.ObjectMap<IrBody, Bool>> = null;
 	var eliminatedObjects = 0;
 	var eliminatedEnums = 0;
 	var eliminatedArrays = 0;

@@ -1,6 +1,6 @@
 package compiler.backend.hl;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * The source snapshots `HlValidator` has checked, by source hash with the content checked against it: a build that keeps them

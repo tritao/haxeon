@@ -1,6 +1,6 @@
 package compiler.backend.c;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import sys.FileSystem;
 import sys.io.File;
 import sys.thread.Mutex;

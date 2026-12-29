@@ -204,7 +204,7 @@ class WasmUnitCache {
 		} else {
 			var pendingEntries = pending;
 			var fns = [for (entry in pendingEntries) module.functionAt(entry.functionIndex)];
-			var encoded:Array<Null<haxe.io.Bytes>> = [for (_ in 0...count) null];
+			var encoded:Array<Null<std.bytes.Bytes>> = [for (_ in 0...count) null];
 			compiler.core.Parallel.forEachWith(count, threads, () -> new std.bytes.BytesBuffer(),
 				(index, scratch) -> {
 					encoded[index] = WasmEncoder.encodeFunctionBody(fns[index], scratch);

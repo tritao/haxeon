@@ -773,7 +773,7 @@ class IrBlockVariableTable {
 }
 
 /** The declared IR type of each local of a function being generated, by the local. */
-typedef IrLocalTypes = haxe.ds.ObjectMap<TypedLocal, IrType>;
+typedef IrLocalTypes = runtime.ObjectMap<TypedLocal, IrType>;
 
 /**
  * Flat reusable SoA storage for source-level debug locals of one function, avoiding per-function `StringMap` buckets,
@@ -996,7 +996,7 @@ class IrBuilderScratch {
 	/** Per variable, whether it is an argument. */
 	public var argumentVariables:Array<Bool> = [];
 
-	public var slots = new haxe.ds.ObjectMap<TypedLocal, Int>();
+	public var slots = new runtime.ObjectMap<TypedLocal, Int>();
 	public var variableLocals:Array<TypedLocal> = [];
 	public var variableNames:Array<String> = [];
 	public var variableTypes:Array<IrType> = [];
@@ -1168,7 +1168,7 @@ class IrBuilderScratch {
 		}
 		if (maxVariables > TRIM_VARS) {
 			localTypes = new IrLocalTypes();
-			slots = new haxe.ds.ObjectMap<TypedLocal, Int>();
+			slots = new runtime.ObjectMap<TypedLocal, Int>();
 			variableLocals = [];
 			variableNames = [];
 			variableTypes = [];

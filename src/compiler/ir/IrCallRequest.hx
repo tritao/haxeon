@@ -167,7 +167,7 @@ class IrCallRequests {
 
 	static function decodeEnumDynamic(name:String, prefix:String, view:Bool):IrCallRequest {
 		return try {
-			EnumDynamic(IrTypeCodec.decode(haxe.crypto.Base64.decode(name.removePrefix(prefix))), view);
+			EnumDynamic(IrTypeCodec.decode(std.encoding.Base64.decode(name.removePrefix(prefix)).unwrap()), view);
 		} catch (_:Exception) {
 			None;
 		};

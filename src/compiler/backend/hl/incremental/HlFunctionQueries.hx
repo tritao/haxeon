@@ -24,7 +24,7 @@ class HlFunctionQueries {
 	public final abi:compiler.abi.RuntimeAbi.RuntimeAbiTexts;
 
 	/** The runtime natives each function's rows call (`HlLower.discoverRuntimeNatives`). */
-	public final natives:IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>;
+	public final natives:IrFunctionValues<std.collections.ReadonlyArray<IrNative>>;
 
 	/** The field stores each function makes (`IrNonNullFields`), with the field keys they name, which only grow. */
 	public final fieldStores:IrFunctionValues<IrFieldStores>;
@@ -132,10 +132,12 @@ class HlFunctionQueries {
 		loweredVisits = new compiler.ir.reuse.IrStageFacts.IrFactVisits<HlLoweredFunction>(lowered);
 		facts.printWith(compiler.backend.hl.lower.HlLoweringView.SPACE, loweringAnswers);
 		abi = new compiler.abi.RuntimeAbi.RuntimeAbiTexts(database);
-		natives = new IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>(database, "hl-runtime-natives", sameNatives,
+		natives = new IrFunctionValues<std.collections.ReadonlyArray<IrNative>>(database, "hl-runtime-natives",
+			sameNatives,
 			Decides)
 			.keepingLatest()
-			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<haxe.ds.ReadOnlyArray<IrNative>>((found, _,
+			.persistAs(table,
+			new compiler.query.QueryStore.QueryValueCodec<std.collections.ReadonlyArray<IrNative>>((found, _,
 			output) -> writeNatives(found, table, output),
 			(input, _) -> readNatives(table, input)));
 		var fieldKeyTable = fieldKeys;
@@ -290,7 +292,7 @@ class HlFunctionQueries {
 
 	/** Whether two lists of natives name the same ones in the same order. */
 	/** Writes the runtime natives a function calls, types through the segment's identities (ADR 0025 decision 9). */
-	static function writeNatives(found:haxe.ds.ReadOnlyArray<IrNative>, table:compiler.ir.codec.IrFunctionTable,
+	static function writeNatives(found:std.collections.ReadonlyArray<IrNative>, table:compiler.ir.codec.IrFunctionTable,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
 		output.int(found.length);
 		for (native in found) {
@@ -308,7 +310,7 @@ class HlFunctionQueries {
 	}
 
 	static function readNatives(table:compiler.ir.codec.IrFunctionTable,
-			input:compiler.query.QueryStore.QueryStoreReader):haxe.ds.ReadOnlyArray<IrNative>
+			input:compiler.query.QueryStore.QueryStoreReader):std.collections.ReadonlyArray<IrNative>
 		return [for (_ in 0...input.count()) {
 			var name = input.text(),
 				library = input.text(),
@@ -333,7 +335,8 @@ class HlFunctionQueries {
 			native;
 		}];
 
-	static function sameNatives(left:haxe.ds.ReadOnlyArray<IrNative>, right:haxe.ds.ReadOnlyArray<IrNative>):Bool {
+	static function sameNatives(left:std.collections.ReadonlyArray<IrNative>,
+			right:std.collections.ReadonlyArray<IrNative>):Bool {
 		if (left.length != right.length)
 			return false;
 		for (index in 0...left.length)

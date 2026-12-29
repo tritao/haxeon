@@ -9,7 +9,7 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
 import compiler.core.Paths;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.BytesOutput;
 
 /**

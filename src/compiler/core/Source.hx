@@ -13,12 +13,12 @@ class SourceFile {
 	/** True only when the configured source loader resolved this file from its standard-library root. */
 	public final isStandardLibrarySource:Bool;
 	/** The text's UTF-8, which it shares with `text`: never written. */
-	public var bytes(default, null):haxe.io.Bytes;
+	public var bytes(default, null):std.bytes.Bytes;
 
 	/** The length of the text in UTF-8 bytes, which stays when the text is let go of (`releaseText`): lines are found up to it. */
 	public final byteLength:Int;
 
-	static final EMPTY_BYTES = haxe.io.Bytes.alloc(0);
+	static final EMPTY_BYTES = std.bytes.Bytes.alloc(0);
 
 	/**
 	 * Why the compiler-owned code a span in this file covers was made: set only on a view of a file (`generatedView`), which
@@ -503,7 +503,7 @@ class SourceFile {
 		return code < 0x80 ? 1 : code < 0xE0 ? 2 : code < 0xF0 ? 3 : 4;
 
 	/** The same identity as `strongHash` for bytes that are not a source file. */
-	public static function hashBytes(bytes:haxe.io.Bytes):String {
+	public static function hashBytes(bytes:std.bytes.Bytes):String {
 		var first:Int = cast 0x811C9DC5, second:Int = cast 0x2545F491;
 		for (index in 0...bytes.length) {
 			var code = bytes.get(index);
@@ -697,14 +697,14 @@ private class SourceFileTable {
 		return chunk[(index & OVERFLOW_CHUNK_MASK) * OVERFLOW_FIELDS + field];
 	}
 
-	static function overflowFile(raw:haxe.Int64):SourceFile
-		return at(overflowField(haxe.Int64.toInt(raw & (0x7FFFFFFF:haxe.Int64)), 0));
+	static function overflowFile(raw:Int64):SourceFile
+		return at(overflowField(std.Int64.toInt(raw & (0x7FFFFFFF:Int64)), 0));
 
-	static function overflowStart(raw:haxe.Int64):Int
-		return overflowField(haxe.Int64.toInt(raw & (0x7FFFFFFF:haxe.Int64)), 1);
+	static function overflowStart(raw:Int64):Int
+		return overflowField(std.Int64.toInt(raw & (0x7FFFFFFF:Int64)), 1);
 
-	static function overflowEnd(raw:haxe.Int64):Int
-		return overflowField(haxe.Int64.toInt(raw & (0x7FFFFFFF:haxe.Int64)), 2);
+	static function overflowEnd(raw:Int64):Int
+		return overflowField(std.Int64.toInt(raw & (0x7FFFFFFF:Int64)), 2);
 }
 
 /**
@@ -714,7 +714,7 @@ private class SourceFileTable {
  *
  * What was written at a reference is the AST node's (`AstReference`), not its span's.
  */
-abstract SourceSpan(haxe.Int64) {
+abstract SourceSpan(Int64) {
 	static inline final OFFSET_BITS = 22;
 	static inline final FILE_SHIFT = 44;
 	static inline final OFFSET_MASK = 0x3FFFFF;
@@ -733,35 +733,35 @@ abstract SourceSpan(haxe.Int64) {
 		this = pack(file.spanFileId(), start, end);
 	}
 
-	static inline function fromRaw(raw:haxe.Int64):SourceSpan
+	static inline function fromRaw(raw:Int64):SourceSpan
 		return cast raw;
 
-	static inline function pack(fileId:Int, start:Int, end:Int):haxe.Int64 {
+	static inline function pack(fileId:Int, start:Int, end:Int):Int64 {
 		return if (((start | end) & INV_OFFSET_MASK) == 0 && (fileId & INV_FILE_MASK) == 0) {
-			((fileId:haxe.Int64) << FILE_SHIFT) | ((start:haxe.Int64) << OFFSET_BITS) | (end:haxe.Int64);
+			((fileId:Int64) << FILE_SHIFT) | ((start:Int64) << OFFSET_BITS) | (end:Int64);
 		} else {
 			packOverflow(fileId, start, end);
 		}
 	}
 
-	static function packOverflow(fileId:Int, start:Int, end:Int):haxe.Int64 {
+	static function packOverflow(fileId:Int, start:Int, end:Int):Int64 {
 		var index = SourceFileTable.addOverflow(fileId, start, end);
-		return haxe.Int64.make(cast 0x80000000, index);
+		return std.Int64.make(cast 0x80000000, index);
 	}
 
 	inline function get_file():SourceFile {
-		return this >= (0:haxe.Int64)
-			? SourceFileTable.at(haxe.Int64.toInt(this >>> FILE_SHIFT)) : SourceFileTable.overflowFile(this);
+		return this >= (0:Int64)
+			? SourceFileTable.at(std.Int64.toInt(this >>> FILE_SHIFT)) : SourceFileTable.overflowFile(this);
 	}
 
 	inline function get_start():Int {
-		return this >= (0:haxe.Int64)
-			? haxe.Int64.toInt((this >>> OFFSET_BITS) & (OFFSET_MASK:haxe.Int64)) : SourceFileTable.overflowStart(this);
+		return this >= (0:Int64)
+			? std.Int64.toInt((this >>> OFFSET_BITS) & (OFFSET_MASK:Int64)) : SourceFileTable.overflowStart(this);
 	}
 
 	inline function get_end():Int {
-		return this >= (0:haxe.Int64)
-			? haxe.Int64.toInt(this & (OFFSET_MASK:haxe.Int64)) : SourceFileTable.overflowEnd(this);
+		return this >= (0:Int64)
+			? std.Int64.toInt(this & (OFFSET_MASK:Int64)) : SourceFileTable.overflowEnd(this);
 	}
 
 	inline function get_generatedReason():Null<String>
@@ -776,16 +776,16 @@ abstract SourceSpan(haxe.Int64) {
 
 	/** The range covering both spans, in this one's file; it stays generated only when both were, for the same reason. */
 	public inline function merge(other:SourceSpan):SourceSpan {
-		var otherRaw:haxe.Int64 = cast other;
-		return if (this >= (0:haxe.Int64) && otherRaw >= (0:haxe.Int64)
+		var otherRaw:Int64 = cast other;
+		return if (this >= (0:Int64) && otherRaw >= (0:Int64)
 			&& (this >>> FILE_SHIFT) == (otherRaw >>> FILE_SHIFT)) {
-				var s1 = haxe.Int64.toInt((this >>> OFFSET_BITS) & (OFFSET_MASK:haxe.Int64)),
-					s2 = haxe.Int64.toInt((otherRaw >>> OFFSET_BITS) & (OFFSET_MASK:haxe.Int64)),
-					e1 = haxe.Int64.toInt(this & (OFFSET_MASK:haxe.Int64)),
-					e2 = haxe.Int64.toInt(otherRaw & (OFFSET_MASK:haxe.Int64));
-				fromRaw((this & ((FILE_MASK:haxe.Int64) << FILE_SHIFT))
-					| (((s1 < s2 ? s1 : s2):haxe.Int64) << OFFSET_BITS)
-					| ((e1 > e2 ? e1 : e2):haxe.Int64));
+				var s1 = std.Int64.toInt((this >>> OFFSET_BITS) & (OFFSET_MASK:Int64)),
+					s2 = std.Int64.toInt((otherRaw >>> OFFSET_BITS) & (OFFSET_MASK:Int64)),
+					e1 = std.Int64.toInt(this & (OFFSET_MASK:Int64)),
+					e2 = std.Int64.toInt(otherRaw & (OFFSET_MASK:Int64));
+				fromRaw((this & ((FILE_MASK:Int64) << FILE_SHIFT))
+					| (((s1 < s2 ? s1 : s2):Int64) << OFFSET_BITS)
+					| ((e1 > e2 ? e1 : e2):Int64));
 			} else {
 			mergeSlow(other);
 		}

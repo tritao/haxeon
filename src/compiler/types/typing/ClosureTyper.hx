@@ -511,7 +511,7 @@ class ClosureTyper {
 		// On the body as typed (`ClosureEscapes`, `ScopedSpans`): the lambda's own closure and scoped span parameters, and which
 		// closures and spans it captures it keeps.
 		var keptCaptures = if (needsEscapeCheck && compactBody != null && usedBuilder != null) {
-			var decodedBorrowed = new haxe.ds.ObjectMap<compiler.types.TypedAst.TypedExpression, Bool>();
+			var decodedBorrowed = new runtime.ObjectMap<compiler.types.TypedAst.TypedExpression, Bool>();
 			var decodedForEscapes = compactBody.decodeWithBorrowed(usedBuilder.lastBorrowedExprIds,
 				decodedBorrowed);
 			var keeps = context.lambdaKeeps();

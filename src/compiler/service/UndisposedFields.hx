@@ -47,7 +47,11 @@ class UndisposedFields {
 	static inline final DISPOSE = "dispose";
 
 	/** The metadata, without its `@:`, that says a field does not own what it holds. */
-	static final UNOWNED_METADATA:haxe.ds.ReadOnlyArray<String> = [AstPredicates.BORROWED_METADATA, "unowned", "weak"];
+	static final UNOWNED_METADATA:std.collections.ReadonlyArray<String> = [
+		AstPredicates.BORROWED_METADATA,
+		"unowned",
+		"weak"
+	];
 
 	final declarations:DeclarationIndex;
 	final relations:TypeRelations;

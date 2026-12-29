@@ -26,7 +26,7 @@ class WasmGcReflection {
 	 */
 	public static function addTable(module:WasmModule, globals:Map<String, Int>, plan:WasmGcTypePlan,
 			program:IrProgram, ?usedNatives:Map<String, Bool>, ?reachable:SymbolMap<Bool>):Null<{
-				bytes:haxe.io.Bytes,
+				bytes:std.bytes.Bytes,
 				init:Array<WasmInstruction>
 			}> {
 		var size = WasmReflectionTable.tableSize(program, plan.runtimeTypeIds, usedNatives, reachable);
@@ -34,7 +34,7 @@ class WasmGcReflection {
 			return null;
 		if (plan.staticDataTypeIndex < 0)
 			throw new InternalError("Wasm GC reflection table has no planned array type");
-		var bytes = haxe.io.Bytes.alloc(size);
+		var bytes = std.bytes.Bytes.alloc(size);
 		module.data.push({offset: 0, bytes: bytes, passive: true, censusCategory: "reflection"});
 		var global = module.globals.length;
 		module.globals.push({

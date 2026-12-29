@@ -39,9 +39,9 @@ class HlLoweredStore extends QueryObjectTable {
 
 	static inline final PARALLEL_MIN_ENTRIES = 64;
 
-	var rawScratch = haxe.io.Bytes.alloc(0);
+	var rawScratch = std.bytes.Bytes.alloc(0);
 	#if hl
-	var packedScratch = haxe.io.Bytes.alloc(0);
+	var packedScratch = std.bytes.Bytes.alloc(0);
 	#end
 	final debugDistinct = new Map<Int, Int>();
 	final debugOrder:Array<HlDebugLocation> = [];
@@ -52,7 +52,7 @@ class HlLoweredStore extends QueryObjectTable {
 
 	var preparedCursor = 0;
 	final preparedSizes:Array<Int> = [];
-	final preparedSlabs:Array<Null<haxe.io.Bytes>> = [];
+	final preparedSlabs:Array<Null<std.bytes.Bytes>> = [];
 	final preparedOffsets:Array<Int> = [];
 	final preparedLengths:Array<Int> = [];
 
@@ -150,13 +150,13 @@ class HlLoweredStore extends QueryObjectTable {
 			+ 4 + made.length * 4
 			+ 4 + made.length * 4;
 		if (worker.rawScratch.length < payloadSize)
-			worker.rawScratch = haxe.io.Bytes.alloc(payloadSize + (payloadSize >> 2));
+			worker.rawScratch = std.bytes.Bytes.alloc(payloadSize + (payloadSize >> 2));
 		var buf = worker.rawScratch, pos = 0;
 		inline function putInt(value:Int):Void {
 			buf.setInt32(pos, value);
 			pos += 4;
 		}
-		inline function putInts(values:haxe.ds.ReadOnlyArray<Int>):Void {
+		inline function putInts(values:std.collections.ReadonlyArray<Int>):Void {
 			putInt(values.length);
 			for (value in values)
 				putInt(value);
@@ -191,7 +191,7 @@ class HlLoweredStore extends QueryObjectTable {
 		if (payloadSize >= COMPRESS_THRESHOLD) {
 			var maxPacked = std.compression.Lz4Block.maxCompressedSize(payloadSize);
 			if (worker.packedScratch.length < maxPacked)
-				worker.packedScratch = haxe.io.Bytes.alloc(maxPacked + (maxPacked >> 2));
+				worker.packedScratch = std.bytes.Bytes.alloc(maxPacked + (maxPacked >> 2));
 			var packedSize = std.compression.Lz4Block.compressInto(buf, payloadSize, worker.packedScratch,
 				std.compression.Lz4Block.FAST);
 			if (packedSize > 0 && packedSize < payloadSize) {
@@ -253,13 +253,13 @@ class HlLoweredStore extends QueryObjectTable {
 			+ 4 + made.length * 4
 			+ 4 + made.length * 4;
 		if (rawScratch.length < payloadSize)
-			rawScratch = haxe.io.Bytes.alloc(payloadSize + (payloadSize >> 2));
+			rawScratch = std.bytes.Bytes.alloc(payloadSize + (payloadSize >> 2));
 		var buf = rawScratch, pos = 0;
 		inline function putInt(value:Int):Void {
 			buf.setInt32(pos, value);
 			pos += 4;
 		}
-		inline function putInts(values:haxe.ds.ReadOnlyArray<Int>):Void {
+		inline function putInts(values:std.collections.ReadonlyArray<Int>):Void {
 			putInt(values.length);
 			for (value in values)
 				putInt(value);
@@ -295,19 +295,19 @@ class HlLoweredStore extends QueryObjectTable {
 		if (payloadSize >= COMPRESS_THRESHOLD) {
 			var maxPacked = std.compression.Lz4Block.maxCompressedSize(payloadSize);
 			if (packedScratch.length < maxPacked)
-				packedScratch = haxe.io.Bytes.alloc(maxPacked + (maxPacked >> 2));
+				packedScratch = std.bytes.Bytes.alloc(maxPacked + (maxPacked >> 2));
 			var packedSize = std.compression.Lz4Block.compressInto(buf, payloadSize, packedScratch,
 				std.compression.Lz4Block.FAST);
 			if (packedSize > 0 && packedSize < payloadSize) {
 				output.int(payloadSize);
-				var view = haxe.io.Bytes.view(packedScratch, 0, packedSize);
+				var view = std.bytes.Bytes.view(packedScratch, 0, packedSize);
 				output.bytes(view);
 				return;
 			}
 		}
 		#end
 		output.int(0);
-		var rawView = haxe.io.Bytes.view(buf, 0, payloadSize);
+		var rawView = std.bytes.Bytes.view(buf, 0, payloadSize);
 		output.bytes(rawView);
 	}
 
@@ -415,9 +415,9 @@ class HlLoweredStore extends QueryObjectTable {
 			output.text(anchor.path);
 			output.text(anchor.key);
 		}
-		rawScratch = haxe.io.Bytes.alloc(0);
+		rawScratch = std.bytes.Bytes.alloc(0);
 		#if hl
-		packedScratch = haxe.io.Bytes.alloc(0);
+		packedScratch = std.bytes.Bytes.alloc(0);
 		#end
 		debugDistinct.clear();
 		debugOrder.truncate(0);
@@ -681,23 +681,23 @@ private class StoreNumbers {
 private class HlLoweredPackWorker {
 	static inline final SLAB_SIZE = 262144;
 
-	public var rawScratch = haxe.io.Bytes.alloc(16384);
-	public var packedScratch = haxe.io.Bytes.alloc(16384);
+	public var rawScratch = std.bytes.Bytes.alloc(16384);
+	public var packedScratch = std.bytes.Bytes.alloc(16384);
 	public final debugDistinct = new Map<Int, Int>();
 	public final debugOrder:Array<HlDebugLocation> = [];
 	public final debugRuns:Array<Int> = [];
-	var slab = haxe.io.Bytes.alloc(SLAB_SIZE);
+	var slab = std.bytes.Bytes.alloc(SLAB_SIZE);
 	var slabPos = 0;
 	public var lastUncompressedSize = 0;
-	public var lastSlab:Null<haxe.io.Bytes> = null;
+	public var lastSlab:Null<std.bytes.Bytes> = null;
 	public var lastOffset = 0;
 	public var lastLength = 0;
 
 	public function new() {}
 
-	public inline function emitIntoSlab(src:haxe.io.Bytes, len:Int):Void {
+	public inline function emitIntoSlab(src:std.bytes.Bytes, len:Int):Void {
 		if (slabPos + len > slab.length) {
-			slab = haxe.io.Bytes.alloc(len > SLAB_SIZE ? len : SLAB_SIZE);
+			slab = std.bytes.Bytes.alloc(len > SLAB_SIZE ? len : SLAB_SIZE);
 			slabPos = 0;
 		}
 		if (len > 0)

@@ -1,7 +1,7 @@
 package compiler.backend.c;
 
 import compiler.core.InternalError;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * One generated C file: its path in the output directory, its size and digest, and its text, which a file that was written

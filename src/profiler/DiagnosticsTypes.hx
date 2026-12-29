@@ -1,7 +1,7 @@
 package profiler;
 
-import haxe.Int64;
-import haxe.io.Bytes;
+import std.Int64;
+import std.bytes.Bytes;
 
 class DiagnosticsHello {
 	public final version:Int;

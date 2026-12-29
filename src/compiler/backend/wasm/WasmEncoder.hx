@@ -1,7 +1,7 @@
 package compiler.backend.wasm;
 
 import compiler.core.InternalError;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmCatchClause;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
@@ -1007,13 +1007,13 @@ class WasmEncoder {
 		output.writeVarInt(value);
 
 	/** `value` as a signed LEB128, seven bits a byte from the lowest, until the rest is the sign of the last byte written. */
-	static function writeS64(output:BytesBuffer, value:haxe.Int64):Void {
-		var zero = haxe.Int64.ofInt(0), minusOne = haxe.Int64.ofInt(-1);
+	static function writeS64(output:BytesBuffer, value:Int64):Void {
+		var zero = std.Int64.ofInt(0), minusOne = std.Int64.ofInt(-1);
 		while (true) {
-			var byte = haxe.Int64.toInt(value) & 0x7f;
-			value = haxe.Int64.shr(value, 7);
-			var last = (haxe.Int64.compare(value, zero) == 0 && byte & 0x40 == 0)
-				|| (haxe.Int64.compare(value, minusOne) == 0 && byte & 0x40 != 0);
+			var byte = std.Int64.toInt(value) & 0x7f;
+			value = std.Int64.shr(value, 7);
+			var last = (std.Int64.compare(value, zero) == 0 && byte & 0x40 == 0)
+				|| (std.Int64.compare(value, minusOne) == 0 && byte & 0x40 != 0);
 			output.writeByte(last ? byte : byte | 0x80);
 			if (last)
 				return;

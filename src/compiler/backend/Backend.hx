@@ -2,7 +2,7 @@ package compiler.backend;
 
 import compiler.backend.MemoryContract.MemoryContract;
 import compiler.ir.Ir.IrProgram;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** Options shared by target backends without exposing target representation. */
 typedef BackendOptions = {
@@ -33,7 +33,7 @@ typedef BackendOptions = {
 	final ?exports:Array<String>;
 
 	/** The C runtime linked into wasm32 modules; defaults to `runtime/wasm/linear-runtime.wasm` of `standardLibrary`. */
-	final ?wasmLinearRuntime:haxe.io.Bytes;
+	final ?wasmLinearRuntime:std.bytes.Bytes;
 
 	/**
 	 * The standard library the program was compiled with, which holds the Wasm runtimes the backend links

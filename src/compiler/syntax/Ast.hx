@@ -541,7 +541,7 @@ enum AstExpression {
 	HexBitsLiteral(bits:Int, span:SourceSpan);
 
 	/** An integer literal beyond the 32-bit range: an `Int64` (ADR 0019). */
-	Int64Literal(value:haxe.Int64, span:SourceSpan);
+	Int64Literal(value:Int64, span:SourceSpan);
 	FloatLiteral(value:Float, span:SourceSpan);
 
 	/** A decimal numeric literal with an attached unit suffix (`14mm`, `30deg`, `1.27Nm`, `5eV`). */

@@ -6,7 +6,7 @@ import compiler.ir.IrColumn;
 import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 

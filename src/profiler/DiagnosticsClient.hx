@@ -1,7 +1,7 @@
 package profiler;
 
 import compiler.core.InternalError;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import profiler.DiagnosticsCodec.DiagnosticsReader;
 import profiler.DiagnosticsTypes.DiagnosticsFrame;
 import profiler.DiagnosticsTypes.DiagnosticsHello;

@@ -3,7 +3,7 @@ package lint;
 import compiler.formatter.FormatToken;
 import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.syntax.Token.TokenKind;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** One redundant `new` keyword before a type construction found by rule `redundant-new`. */
 typedef RedundantNew = {

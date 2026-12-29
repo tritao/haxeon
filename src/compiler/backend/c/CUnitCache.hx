@@ -12,7 +12,7 @@ import compiler.ir.IrOpcode;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.query.StoredBackendUnits;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 

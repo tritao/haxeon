@@ -3,7 +3,7 @@ package compiler.core;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
 import haxe.Json;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** One HXON expression. */
 enum HxonExpr {

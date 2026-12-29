@@ -13,7 +13,7 @@ import compiler.core.TextDigest;
 import compiler.driver.SourceManifestLoader;
 import compiler.modules.ModulePath;
 import haxe.Json;
-import haxe.ds.ReadOnlyArray;
+import std.collections.ReadonlyArray;
 import platform.Target;
 import platform.TargetLayout;
 import project.CompilerInputs;
@@ -29,37 +29,37 @@ class HaxeProjectConfiguration {
 	public final id:String;
 	public final scopeId:String;
 	public final file:String;
-	public final classPaths:ReadOnlyArray<String>;
+	public final classPaths:ReadonlyArray<String>;
 	@:allow(workspace.ProjectWorkspace)
-	final classPathKeys:ReadOnlyArray<String>;
-	public final ownClassPaths:ReadOnlyArray<String>;
-	final ownClassPathKeys:ReadOnlyArray<String>;
-	public final entries:ReadOnlyArray<String>;
-	public final defines:ReadOnlyArray<String>;
-	public final libraries:ReadOnlyArray<String>;
+	final classPathKeys:ReadonlyArray<String>;
+	public final ownClassPaths:ReadonlyArray<String>;
+	final ownClassPathKeys:ReadonlyArray<String>;
+	public final entries:ReadonlyArray<String>;
+	public final defines:ReadonlyArray<String>;
+	public final libraries:ReadonlyArray<String>;
 	public final ffi:compiler.ffi.FfiRegistry.FfiConfiguration;
 	public final ffiIdentity:String;
 
 	/** The project's null-safety rules, as its build passes them (`CompilerInputs.nullSafety`). */
-	public final nullSafety:ReadOnlyArray<compiler.NullSafetyRule>;
+	public final nullSafety:ReadonlyArray<compiler.NullSafetyRule>;
 
 	/** The project's warning rules, as its build passes them (`CompilerInputs.warnings`). */
-	public final warnings:ReadOnlyArray<compiler.WarningRule>;
+	public final warnings:ReadonlyArray<compiler.WarningRule>;
 
 	/** The project's packages and their directories, as its build passes them (`CompilerInputs.sourcePackages`). */
-	public final sourcePackages:ReadOnlyArray<compiler.SourcePackages.SourcePackage>;
+	public final sourcePackages:ReadonlyArray<compiler.SourcePackages.SourcePackage>;
 
 	/** The project's own package when its manifest requires its documentation (`package.documentation`), else null. */
 	public final documentedPackage:Null<String>;
 
 	/** The source roots whose function-typed parameters escape by default, as its build passes them (`CompilerInputs.escapingClosures`). */
-	public final escapingClosures:ReadOnlyArray<String>;
+	public final escapingClosures:ReadonlyArray<String>;
 
 	/** Whether legacy Haxe 4 compatibility APIs (`compat = ["haxe"]`, ADR 0047) are enabled for this configuration. */
 	public final compatHaxe:Bool;
 
 	/** Candidate project build cache directories (`<buildDir>/.haxeon/queries`, `<projectRoot>/.haxeon/queries`) for warm-booting LSP. */
-	public final buildCacheDirectories:ReadOnlyArray<String>;
+	public final buildCacheDirectories:ReadonlyArray<String>;
 
 	/**
 	 * Where the project's check records the session it keeps (`build.execution.CompilerClient.checkSessionPath`), which the
@@ -216,7 +216,7 @@ class ProjectWorkspace {
 	}
 
 	/** The directories open once the folders with the URIs `added` and `removed` changed `folders`. */
-	public static function changedFolders(folders:ReadOnlyArray<String>, added:Array<String>,
+	public static function changedFolders(folders:ReadonlyArray<String>, added:Array<String>,
 			removed:Array<String>):Array<String> {
 		var gone = [for (uri in removed) uriPath(uri)],
 			result = [for (folder in folders) if (gone.indexOf(folder) < 0) folder];
@@ -493,7 +493,7 @@ class ProjectWorkspace {
 		without writing temporary manifests to disk or mutating global project outputs/errors. Null when the SDK bundles
 		no package or resolution fails.
 	 **/
-	function bundledConfiguration(roots:ReadOnlyArray<String>):Null<HaxeProjectConfiguration> {
+	function bundledConfiguration(roots:ReadonlyArray<String>):Null<HaxeProjectConfiguration> {
 		var directory = bundledPackages;
 		if (directory == null || !FileSystem.isDirectory(directory))
 			return null;
@@ -572,7 +572,7 @@ class ProjectWorkspace {
 	}
 
 	/** Adds `roots` as source roots and loads their sources, once all are known: a file goes to the deepest root holding it. */
-	function addSourceRoots(roots:ReadOnlyArray<String>, sources:EditorSources, isOpen:(String) -> Bool):Void {
+	function addSourceRoots(roots:ReadonlyArray<String>, sources:EditorSources, isOpen:(String) -> Bool):Void {
 		for (root in roots)
 			if (sourceRoots.indexOf(root) < 0)
 				sourceRoots.push(root);
@@ -799,7 +799,7 @@ class ProjectWorkspace {
 	}
 
 	function configurationFromResolved(file:String, resolved:project.ResolvedProject, recordGlobalState:Bool,
-			?extraRoots:ReadOnlyArray<String>):HaxeProjectConfiguration {
+			?extraRoots:ReadonlyArray<String>):HaxeProjectConfiguration {
 		var target = Target.parse(resolved.manifest.target),
 			layout = new TargetLayout(BuildEnvironment.ofProject(resolved, BuildProfile.Debug, target)),
 			inputs = CompilerInputs.of(resolved, layout),

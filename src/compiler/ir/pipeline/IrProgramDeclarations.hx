@@ -354,7 +354,7 @@ class IrProgramDeclarations {
 		return true;
 	}
 
-	public static function selectedNativeLayout(layouts:haxe.ds.ReadOnlyArray<TypedNativeLayout>,
+	public static function selectedNativeLayout(layouts:std.collections.ReadonlyArray<TypedNativeLayout>,
 			target:String):Null<TypedNativeLayout> {
 		for (layout in layouts)
 			if (layout.target == target)

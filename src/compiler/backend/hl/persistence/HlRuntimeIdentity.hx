@@ -4,7 +4,7 @@ import compiler.abi.RuntimeAbi.RuntimeAbiDescriptor;
 import compiler.abi.RuntimeAbiCodec;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrClassIdState;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 

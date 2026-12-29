@@ -285,7 +285,7 @@ class IrClassTypeTests extends IrFunctionPass {
 		return true;
 
 	/** The helpers asked for, after the functions; a plan no build asks for goes with the kind's sweep. */
-	override public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>,
+	override public function finishAppended(functions:std.collections.ReadonlyArray<IrFunction>,
 			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction>
 		return helpers;
 

@@ -693,9 +693,9 @@ class WasmGcStrings {
 				targetCount = denseTargets.length,
 				tableArrayType:Int,
 				readTable:WasmInstruction,
-				tableBytes:haxe.io.Bytes;
+				tableBytes:std.bytes.Bytes;
 			if (targetCount <= 0xFF) {
-				tableBytes = haxe.io.Bytes.alloc(span);
+				tableBytes = std.bytes.Bytes.alloc(span);
 				for (i in 0...span) {
 					var target = idToTarget.get(minId + i);
 					tableBytes.set(i, target == null ? 0 : target + 1);
@@ -703,7 +703,7 @@ class WasmGcStrings {
 				tableArrayType = gc.immutableI8ArrayType();
 				readTable = ArrayGetUnsigned(tableArrayType);
 			} else if (targetCount <= 0xFFFF) {
-				tableBytes = haxe.io.Bytes.alloc(span * 2);
+				tableBytes = std.bytes.Bytes.alloc(span * 2);
 				for (i in 0...span) {
 					var target = idToTarget.get(minId + i);
 					tableBytes.setUInt16(i * 2, target == null ? 0 : target + 1);
@@ -711,7 +711,7 @@ class WasmGcStrings {
 				tableArrayType = gc.immutableI16ArrayType();
 				readTable = ArrayGetUnsigned(tableArrayType);
 			} else {
-				tableBytes = haxe.io.Bytes.alloc(span * 4);
+				tableBytes = std.bytes.Bytes.alloc(span * 4);
 				for (i in 0...span) {
 					var target = idToTarget.get(minId + i);
 					tableBytes.setInt32(i * 4, target == null ? 0 : target + 1);
@@ -761,7 +761,7 @@ class WasmGcStrings {
 		if (sparseToString.length > 0) {
 			sparseToString.sort((left, right) -> left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
 			var sparseCount = sparseToString.length,
-				sparseBytes = haxe.io.Bytes.alloc(sparseCount * 8);
+				sparseBytes = std.bytes.Bytes.alloc(sparseCount * 8);
 			for (i in 0...sparseCount) {
 				var entry = sparseToString[i],
 					key = entry.methodIndex + ":" + entry.castClass,

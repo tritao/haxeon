@@ -250,7 +250,7 @@ class IrStageMemos {
 	 * Has every form the last store segment holds read from it (`IrFunctionTable.evict`), the stages' and the inliner's: what `pack`
 	 * packed then leaves the heap. Called between builds, after `pack` and the write.
 	 */
-	public function evict(segment:haxe.io.Bytes, input:compiler.query.QueryStore.QueryStoreReader):Int
+	public function evict(segment:std.bytes.Bytes, input:compiler.query.QueryStore.QueryStoreReader):Int
 		return table.evict(segment, input,
 			evicted -> inlineQueries.forms.eachValue(form -> form.replaceSource(evicted)));
 

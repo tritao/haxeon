@@ -6,7 +6,7 @@ import compiler.formatter.FormatToken;
 import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.service.SourceEdits;
 import compiler.syntax.Token.TokenKind;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** One foldable field + constructor assignment pair found by rule `constructor-params`. */
 typedef ConstructorParamCandidate = {

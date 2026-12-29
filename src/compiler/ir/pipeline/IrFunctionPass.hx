@@ -112,7 +112,8 @@ class IrFunctionPass extends IrFactSource {
 	 * per run in place of `finish` when `finishAppends`. The caller neither keeps nor changes the array, so a pass may return one
 	 * it keeps.
 	 */
-	public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>, run:Null<IrStageRun>):Array<IrFunction>
+	public function finishAppended(functions:std.collections.ReadonlyArray<IrFunction>,
+			run:Null<IrStageRun>):Array<IrFunction>
 		throw unimplemented();
 
 	/**
@@ -292,9 +293,9 @@ class IrStageRun {
 	public final since:Int;
 
 	/** The positions whose function differs from that run's input, in order; null when `since` is 0. */
-	public final changed:Null<haxe.ds.ReadOnlyArray<Int>>;
+	public final changed:Null<std.collections.ReadonlyArray<Int>>;
 
-	public function new(number:Int, since:Int, changed:Null<haxe.ds.ReadOnlyArray<Int>>) {
+	public function new(number:Int, since:Int, changed:Null<std.collections.ReadonlyArray<Int>>) {
 		this.number = number;
 		this.since = changed == null ? 0 : since;
 		this.changed = this.since == 0 ? null : changed;

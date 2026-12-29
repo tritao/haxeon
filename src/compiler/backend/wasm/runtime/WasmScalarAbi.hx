@@ -284,7 +284,7 @@ class WasmScalarAbi {
 				if (seen.exists(keyId))
 					continue;
 				seen.set(keyId, true);
-				var possible:haxe.ds.ReadOnlyArray<IrObject> = switch receiver {
+				var possible:std.collections.ReadonlyArray<IrObject> = switch receiver {
 					case Obj(nameSym): var name = nameSym.name();
 						index.subtypesOf(name);
 					case Virtual(nameSym): var name = nameSym.name();
@@ -531,7 +531,8 @@ class WasmScalarAbi {
 				// A typed virtual call transports the same closure reference. Its scalar callable ABI is safe
 				// only when every possible implementation accepts the exact declared signature at that position.
 				var index = IrProgramIndex.of(program),
-					targets:haxe.ds.ReadOnlyArray<compiler.ir.Ir.IrObject> = switch body.valueType(body.operand(row,
+					targets:std.collections.ReadonlyArray<compiler.ir.Ir.IrObject> =
+						switch body.valueType(body.operand(row,
 						0)) {
 							case Obj(nameSym): index.subtypesOf(nameSym.name());
 							case Virtual(nameSym): index.implementorsOf(nameSym.name());

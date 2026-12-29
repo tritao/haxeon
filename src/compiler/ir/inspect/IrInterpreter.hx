@@ -32,7 +32,7 @@ class IrInterpreter {
 	var steps:Int = 0;
 	var maxSteps:Int;
 	var identityHashState:Int = 0x6d2b79f5;
-	final identityHashes:haxe.ds.ObjectMap<InterpObject, Int> = new haxe.ds.ObjectMap();
+	final identityHashes:runtime.ObjectMap<InterpObject, Int> = new runtime.ObjectMap();
 
 	public function new(program:IrProgram, maxSteps:Int = 1000000) {
 		this.program = program;
@@ -159,8 +159,8 @@ class IrInterpreter {
 			return [for (index in from...body.operandCount(row)) input(index)];
 		return switch opcode {
 			case IrOpcode.ConstVoid: null;
-			case IrOpcode.ConstInt: outType == I64 ? haxe.Int64.ofInt(body.aux(row)) : (body.aux(row):Dynamic);
-			case IrOpcode.ConstInt64: haxe.Int64.make(body.auxInt(row, 0), body.auxInt(row, 1));
+			case IrOpcode.ConstInt: outType == I64 ? std.Int64.ofInt(body.aux(row)) : (body.aux(row):Dynamic);
+			case IrOpcode.ConstInt64: std.Int64.make(body.auxInt(row, 0), body.auxInt(row, 1));
 			case IrOpcode.ConstFloat: body.float(row);
 			case IrOpcode.ConstString: body.string(row);
 			case IrOpcode.StaticDataAddress:
@@ -175,11 +175,11 @@ class IrInterpreter {
 			case IrOpcode.TypeValue: new InterpTypeRef(body.typeOperand(row));
 			// A Float32 boxes at its width, as a sized integer does through its box function.
 			case IrOpcode.ToDyn: inputType(0) == F32 ? new InterpSizedBox(F32, input(0)) : input(0);
-			case IrOpcode.IntToInt64: haxe.Int64.ofInt(input(0));
-			case IrOpcode.Int64ToInt: haxe.Int64.toInt(input(0));
+			case IrOpcode.IntToInt64: std.Int64.ofInt(input(0));
+			case IrOpcode.Int64ToInt: std.Int64.toInt(input(0));
 			case IrOpcode.Int64ToFloat:
 				// The high word times 2^32 is exact, so adding the unsigned low word rounds once, as the targets' conversion does.
-				var wide:haxe.Int64 = input(0);
+				var wide:Int64 = input(0);
 				wide.high * 4294967296.0 + (wide.low < 0 ? wide.low + 4294967296.0 : wide.low);
 			case IrOpcode.SafeCast:
 				var actual:Dynamic = input(0);
@@ -204,7 +204,7 @@ class IrInterpreter {
 				actual;
 			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
 				IrOpcode.BitOr if (outType == I64):
-				var a:haxe.Int64 = cast input(0), b:haxe.Int64 = cast input(1);
+				var a:Int64 = cast input(0), b:Int64 = cast input(1);
 				switch opcode {
 					case IrOpcode.Add: a + b;
 					case IrOpcode.Sub: a - b;
@@ -216,25 +216,25 @@ class IrInterpreter {
 					default: a | b;
 				}
 			case IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight if (outType == I64):
-				var a:haxe.Int64 = cast input(0), shift:Int = input(1);
+				var a:Int64 = cast input(0), shift:Int = input(1);
 				switch opcode {
 					case IrOpcode.ShiftLeft: a << shift;
 					case IrOpcode.ShiftRight: a >> shift;
 					default: a >>> shift;
 				}
-			case IrOpcode.Less if (inputType(0) == I64): haxe.Int64.compare(cast input(0), cast input(1)) < 0;
-			case IrOpcode.LessEqual if (inputType(0) == I64): haxe.Int64.compare(cast input(0), cast input(1)) <= 0;
+			case IrOpcode.Less if (inputType(0) == I64): std.Int64.compare(cast input(0), cast input(1)) < 0;
+			case IrOpcode.LessEqual if (inputType(0) == I64): std.Int64.compare(cast input(0), cast input(1)) <= 0;
 			case IrOpcode.Equal if (inputType(0) == I64 && inputType(1) == I64):
-				haxe.Int64.compare(cast input(0), cast input(1)) == 0;
+				std.Int64.compare(cast input(0), cast input(1)) == 0;
 			case IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual:
-				var order = haxe.Int64.ucompare(unsignedWide(input(0), inputType(0)),
+				var order = std.Int64.ucompare(unsignedWide(input(0), inputType(0)),
 					unsignedWide(input(1), inputType(1)));
 				opcode == IrOpcode.UnsignedLess ? order < 0 : order <= 0;
 			case IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod:
 				var division = unsignedDivision(unsignedWide(input(0), inputType(0)),
 					unsignedWide(input(1), inputType(1))),
 					result = opcode == IrOpcode.UnsignedDiv ? division.quotient : division.remainder;
-				outType == I32 ? haxe.Int64.toInt(result) : result;
+				outType == I32 ? std.Int64.toInt(result) : result;
 			case IrOpcode.UnsignedToFloat:
 				var wide = unsignedWide(input(0), inputType(0));
 				(wide.high < 0 ? wide.high + 4294967296.0 : wide.high) * 4294967296.0
@@ -558,7 +558,7 @@ class IrInterpreter {
 				Std.int(arguments[2]));
 			case "__string_byte_matches_at": utf8MatchesAt(Std.string(arguments[0]), Std.string(arguments[1]),
 				Std.int(arguments[2]), Std.int(arguments[3]));
-			case "__string_byte_slice": haxe.io.Bytes.ofString(Std.string(arguments[0]))
+			case "__string_byte_slice": std.bytes.Bytes.ofString(Std.string(arguments[0]))
 				.getString(Std.int(arguments[1]), Std.int(arguments[2]) - Std.int(arguments[1]));
 			case "__string_compare_full": compareUtf8(Std.string(arguments[0]), Std.string(arguments[1]));
 			case "__string_index_of": utf16IndexOf(Std.string(arguments[0]), Std.string(arguments[1]));
@@ -569,17 +569,17 @@ class IrInterpreter {
 			case "__i32_to_f32_bits", "__f32_bits_to_float": haxe.io.FPHelper.i32ToFloat(arguments[0]);
 			case "__f64_to_i64_bits": haxe.io.FPHelper.doubleToI64(arguments[0]);
 			case "__i64_to_f64_bits":
-				var bits:haxe.Int64 = cast arguments[0];
+				var bits:Int64 = cast arguments[0];
 				haxe.io.FPHelper.i64ToDouble(bits.low, bits.high);
-			case "__int64_make": haxe.Int64.make(arguments[0], arguments[1]);
-			case "__int64_of_int": haxe.Int64.ofInt(arguments[0]);
-			case "__int64_ushr": haxe.Int64.ushr(cast arguments[0], Std.int(arguments[1]));
-			case "__int64_xor": haxe.Int64.xor(cast arguments[0], cast arguments[1]);
-			case "__int64_mul": haxe.Int64.mul(cast arguments[0], cast arguments[1]);
-			case "__int64_div": haxe.Int64.div(cast arguments[0], cast arguments[1]);
-			case "__int64_mod": haxe.Int64.mod(cast arguments[0], cast arguments[1]);
-			case "__int64_and": haxe.Int64.and(cast arguments[0], cast arguments[1]);
-			case "__int64_compare": haxe.Int64.compare(cast arguments[0], cast arguments[1]);
+			case "__int64_make": std.Int64.make(arguments[0], arguments[1]);
+			case "__int64_of_int": std.Int64.ofInt(arguments[0]);
+			case "__int64_ushr": std.Int64.ushr(cast arguments[0], Std.int(arguments[1]));
+			case "__int64_xor": std.Int64.xor(cast arguments[0], cast arguments[1]);
+			case "__int64_mul": std.Int64.mul(cast arguments[0], cast arguments[1]);
+			case "__int64_div": std.Int64.div(cast arguments[0], cast arguments[1]);
+			case "__int64_mod": std.Int64.mod(cast arguments[0], cast arguments[1]);
+			case "__int64_and": std.Int64.and(cast arguments[0], cast arguments[1]);
+			case "__int64_compare": std.Int64.compare(cast arguments[0], cast arguments[1]);
 			case "__std_int_f64": Std.int(arguments[0]);
 			case "__std_int_dynamic": Std.int(arguments[0]);
 			case "__math_ceil": Std.int(Math.ceil(arguments[0]));
@@ -750,23 +750,23 @@ class IrInterpreter {
 	 * Whether `input` is a box of a 64-bit integer. An Int is an Int64 too, as it widens to one, so its box is told apart.
 	 */
 	public static function isInt64(input:Dynamic):Bool
-		return input is haxe.Int64 && !(input is Int);
+		return input is Int64 && !(input is Int);
 
 	/** Whether `input` is a Bytes object: haxe.io.Bytes is std.bytes.Bytes, a typedef that is not a runtime type. */
 	static function isBytes(input:Dynamic):Bool
 		return input is std.bytes.Bytes;
 
 	/** An `I32` read as unsigned, zero-extended, or an `I64` as it is. */
-	static function unsignedWide(input:Dynamic, type:IrType):haxe.Int64
-		return type == I32 ? haxe.Int64.make(0, (input:Int)) : (cast input:haxe.Int64);
+	static function unsignedWide(input:Dynamic, type:IrType):Int64
+		return type == I32 ? std.Int64.make(0, (input:Int)) : (cast input:Int64);
 
 	/** Unsigned 64-bit division from the signed one; a zero divisor gives 0, as the targets do. */
-	static function unsignedDivision(a:haxe.Int64, b:haxe.Int64):{quotient:haxe.Int64, remainder:haxe.Int64} {
+	static function unsignedDivision(a:Int64, b:Int64):{quotient:Int64, remainder:Int64} {
 		if (b == 0)
 			return {quotient: 0, remainder: 0};
-		var quotient:haxe.Int64 = if (b < 0)(haxe.Int64.ucompare(a, b) >= 0 ? 1 : 0) else ((a >>> 1) / b) << 1;
+		var quotient:Int64 = if (b < 0)(std.Int64.ucompare(a, b) >= 0 ? 1 : 0) else ((a >>> 1) / b) << 1;
 		var remainder = a - quotient * b;
-		if (haxe.Int64.ucompare(remainder, b) >= 0) {
+		if (std.Int64.ucompare(remainder, b) >= 0) {
 			quotient += 1;
 			remainder -= b;
 		}
@@ -841,7 +841,7 @@ class IrInterpreter {
 		return switch [from, to] {
 			case [_, Void]: null;
 			case [Void, I32]: 0;
-			case [Void, I64]: haxe.Int64.ofInt(0);
+			case [Void, I64]: std.Int64.ofInt(0);
 			case [Void, Bool]: false;
 			case [Void, F32 | F64]: 0.0;
 			case [Void, _]: null;
@@ -1156,7 +1156,7 @@ class IrInterpreter {
 	static function defaultValue(type:compiler.ir.Ir.IrType):Dynamic
 		return switch type {
 			case I32, EnumTag(_), I8, U8, I16, U16, U32: 0;
-			case I64, U64: haxe.Int64.ofInt(0);
+			case I64, U64: std.Int64.ofInt(0);
 			case Bool: false;
 			case F32, F64: 0.0;
 			default: null;
@@ -1187,18 +1187,18 @@ private class InterpSizedBox {
 	public function number():InterpNumber
 		return switch width {
 			case F32: new InterpNumber(InterpNumber.FLOAT, 0, held);
-			case U32: new InterpNumber(InterpNumber.INTEGER, haxe.Int64.make(0, held), 0);
+			case U32: new InterpNumber(InterpNumber.INTEGER, std.Int64.make(0, held), 0);
 			case U64:
-				var bits:haxe.Int64 = held;
+				var bits:Int64 = held;
 				new InterpNumber(bits < 0 ? InterpNumber.UNSIGNED : InterpNumber.INTEGER, bits, 0);
-			default: new InterpNumber(InterpNumber.INTEGER, haxe.Int64.ofInt(held), 0);
+			default: new InterpNumber(InterpNumber.INTEGER, std.Int64.ofInt(held), 0);
 		};
 
 	public function unboxAs(type:IrType):Dynamic {
 		var number = number();
 		return switch type {
 			case I32: number.kind == InterpNumber.FLOAT ? Std.int(number.number) : number.integer.low;
-			case I64: number.kind == InterpNumber.FLOAT ? haxe.Int64.fromFloat(number.number) : number.integer;
+			case I64: number.kind == InterpNumber.FLOAT ? std.Int64.fromFloat(number.number) : number.integer;
 			case F64 | F32: number.asFloat();
 			case Nullable(element): unboxAs(element);
 			default: this;
@@ -1211,9 +1211,9 @@ private class InterpSizedBox {
 			case InterpNumber.FLOAT: Std.string(number.number);
 			case InterpNumber.UNSIGNED:
 				// The tenth by a signed division of the halved bits, then the last digit.
-				var tenth = haxe.Int64.div(haxe.Int64.ushr(number.integer, 1), 5);
-				haxe.Int64.toStr(tenth) + haxe.Int64.toStr(haxe.Int64.sub(number.integer, haxe.Int64.mul(tenth, 10)));
-			default: haxe.Int64.toStr(number.integer);
+				var tenth = std.Int64.div(std.Int64.ushr(number.integer, 1), 5);
+				std.Int64.toStr(tenth) + std.Int64.toStr(std.Int64.sub(number.integer, std.Int64.mul(tenth, 10)));
+			default: std.Int64.toStr(number.integer);
 		};
 	}
 }
@@ -1228,10 +1228,10 @@ private class InterpNumber {
 	public static inline final UNSIGNED = 3;
 
 	public final kind:Int;
-	public final integer:haxe.Int64;
+	public final integer:Int64;
 	public final number:Float;
 
-	public function new(kind:Int, integer:haxe.Int64, number:Float) {
+	public function new(kind:Int, integer:Int64, number:Float) {
 		this.kind = kind;
 		this.integer = integer;
 		this.number = number;
@@ -1242,7 +1242,7 @@ private class InterpNumber {
 		if (input is InterpSizedBox)
 			return cast(input, InterpSizedBox).number();
 		if (input is Int)
-			return new InterpNumber(INTEGER, haxe.Int64.ofInt(input), 0);
+			return new InterpNumber(INTEGER, std.Int64.ofInt(input), 0);
 		if (IrInterpreter.isInt64(input))
 			return new InterpNumber(INTEGER, input, 0);
 		return input is Float ? new InterpNumber(FLOAT, 0, input) : null;

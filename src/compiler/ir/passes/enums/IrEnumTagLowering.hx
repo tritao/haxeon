@@ -486,7 +486,7 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 	var existing:Null<IrFunctionIndex> = null;
 	var escapesRunNumber = 0;
 	var escapesRunSince = 0;
-	var escapesRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+	var escapesRunChanged:Null<std.collections.ReadonlyArray<Int>> = null;
 
 	public function new(program:IrProgram, builder:IrBodyBuilder, ?memos:compiler.ir.reuse.IrStageMemos,
 			stageKey:String = "tag-escapes") {
@@ -620,7 +620,7 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 	override public function finishAppends():Bool
 		return true;
 
-	override public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>,
+	override public function finishAppended(functions:std.collections.ReadonlyArray<IrFunction>,
 			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction> {
 		var names = existing;
 		if (tags && names != null && !required.isEmpty())
@@ -1167,7 +1167,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	var prepareCacheEntry:Null<compiler.ir.reuse.IrWarmRecords.IrEnumTagLoweringCache> = null;
 	var currentRunNumber = 0;
 	var currentRunSince = 0;
-	var currentRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+	var currentRunChanged:Null<std.collections.ReadonlyArray<Int>> = null;
 
 	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, index:IrFunctionIndex,
 			run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
@@ -1180,7 +1180,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 
 	var finishRunNumber = 0;
 	var finishRunSince = 0;
-	var finishRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+	var finishRunChanged:Null<std.collections.ReadonlyArray<Int>> = null;
 
 	/** The output places `finish` changed since its last output, when it reused that output's layout (`finishChanged`). */
 	var lastFinishChanged:Null<Array<Int>> = null;

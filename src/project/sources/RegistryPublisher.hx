@@ -3,7 +3,7 @@ package project.sources;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
-import haxe.crypto.Sha256;
+import std.crypto.Sha256;
 import platform.ProcessRunner;
 import project.PackageManifest.PublishManifest;
 import project.sources.RegistryIndex.RegistryPackage;
@@ -272,7 +272,7 @@ class RegistryPublisher {
 			if (FileSystem.isDirectory(path))
 				collectChecksums(path, child, result);
 			else
-				result.push(child + "\t" + Sha256.make(File.getBytes(path)).toHex());
+				result.push(child + "\t" + Sha256.digest(File.getBytes(path)).toHex());
 		}
 	}
 

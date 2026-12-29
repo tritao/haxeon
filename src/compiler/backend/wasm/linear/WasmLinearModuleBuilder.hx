@@ -72,7 +72,7 @@ class WasmLinearModuleBuilder {
 	var heapState = 0;
 	var reflectionTable = 0;
 	var reflectionCount = 0;
-	var reflectionBytes:Null<haxe.io.Bytes>;
+	var reflectionBytes:Null<std.bytes.Bytes>;
 	var markStackTop = 0;
 	var rootGlobals:Array<Int> = [];
 	var functions:Map<String, Int> = [];
@@ -83,7 +83,7 @@ class WasmLinearModuleBuilder {
 	var fuelImport = -1;
 	var staticDataAddresses:Map<String, Int> = [];
 	var staticClosureDescriptors:Map<String, Int> = [];
-	var staticClosureRecords:Map<String, {name:String, bytes:haxe.io.Bytes}> = [];
+	var staticClosureRecords:Map<String, {name:String, bytes:std.bytes.Bytes}> = [];
 	var closureTypes:Map<Int, WasmClosureTypes> = [];
 	var representation:Null<WasmRepresentationSet>;
 	var tableSlots:Map<String, Int> = [];
@@ -270,7 +270,7 @@ class WasmLinearModuleBuilder {
 								key = WasmLinearClosureAdapters.staticDescriptorKey(name, type);
 							if (!staticClosureDescriptors.exists(key)) {
 								var offset = WasmModuleSupport.align(nextData, 8),
-									bytes = haxe.io.Bytes.alloc(WasmLayout.STATIC_CLOSURE_SIZE);
+									bytes = std.bytes.Bytes.alloc(WasmLayout.STATIC_CLOSURE_SIZE);
 								bytes.setInt32(WasmLayout.STATIC_CLOSURE_SIGNATURE_OFFSET,
 									closureAdapters.signatureId(type));
 								module.data.push({
@@ -292,7 +292,7 @@ class WasmLinearModuleBuilder {
 		if (reflectionSize > 0) {
 			reflectionTable = WasmModuleSupport.align(nextData, 8);
 			reflectionCount = Std.int(reflectionSize / WasmReflectionTable.ROW_SIZE);
-			var bytes = haxe.io.Bytes.alloc(reflectionSize);
+			var bytes = std.bytes.Bytes.alloc(reflectionSize);
 			reflectionBytes = bytes;
 			module.data.push({offset: reflectionTable, bytes: bytes, censusCategory: "reflection"});
 			nextData = reflectionTable + reflectionSize;
@@ -314,7 +314,7 @@ class WasmLinearModuleBuilder {
 		markStackTop = module.globals.length;
 		module.globals.push({type: I32, mutable: true, init: [I32Const(0)]});
 		// The C runtime's heap state starts empty, with the minimum collection budget.
-		var state = haxe.io.Bytes.alloc(WasmLayout.HEAP_STATE_SIZE);
+		var state = std.bytes.Bytes.alloc(WasmLayout.HEAP_STATE_SIZE);
 		state.setInt32(WasmLayout.HEAP_STATE_HEAP_START, heapStart);
 		state.setInt32(WasmLayout.HEAP_STATE_HEAP_TOP, heapStart);
 		state.setInt32(WasmLayout.HEAP_STATE_BUDGET, WasmLayout.GC_MIN_ALLOCATION_BUDGET);
@@ -524,7 +524,7 @@ class WasmLinearModuleBuilder {
 		module.exportTable = module.tableMin != null && options.developmentMetadata != false;
 	}
 
-	function lowerFunctions():haxe.io.Bytes {
+	function lowerFunctions():std.bytes.Bytes {
 		var context = requiredLinear();
 		var rep = requiredRepresentation();
 		var functionsById = WasmModulePipeline.symbolIndexMap(functions),
@@ -548,7 +548,7 @@ class WasmLinearModuleBuilder {
 		return metadata;
 	}
 
-	function publishMetadata(gcRootMetadata:haxe.io.Bytes):Void {
+	function publishMetadata(gcRootMetadata:std.bytes.Bytes):Void {
 		if (runtimeNeutral || options.developmentMetadata != false)
 			module.customSections.push({name: "haxeon.gc.roots", bytes: gcRootMetadata});
 		if (runtimeNeutral)

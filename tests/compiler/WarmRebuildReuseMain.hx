@@ -1956,11 +1956,11 @@ class WarmRebuildReuseMain {
 					|| p.generatedReason() != c.reason)
 					throw 'IrPosition roundtrip mismatch for start=${c.start} line=${c.line}';
 			}
-			var unpacked:haxe.ds.ReadOnlyArray<compiler.backend.hl.HlFunction.HlDebugAssignment> = [
+			var unpacked:std.collections.ReadonlyArray<compiler.backend.hl.HlFunction.HlDebugAssignment> = [
 				{name: 7, position: -1, scopeEnd: -1},
 				{name: 11, position: 4, scopeEnd: 19}
 			];
-			var packed:haxe.ds.ReadOnlyArray<Int> = [7, -1, -1, 11, 4, 19];
+			var packed:std.collections.ReadonlyArray<Int> = [7, -1, -1, 11, 4, 19];
 			var fnFromStructs = compiler.backend.hl.HlFunction.ofBody(0, 0, [], compiler.backend.hl.HlBody.EMPTY,
 				null, unpacked);
 			var fnFromPacked = compiler.backend.hl.HlFunction.ofBody(0, 0, [], compiler.backend.hl.HlBody.EMPTY, null,

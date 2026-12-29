@@ -18,7 +18,7 @@ class BodyRename {
 	public final to:String;
 
 	/** The locals renamed so far: a local renamed twice is one local. */
-	final locals = new haxe.ds.ObjectMap<TypedLocal, TypedLocal>();
+	final locals = new runtime.ObjectMap<TypedLocal, TypedLocal>();
 
 	public function new(from:String, to:String) {
 		this.from = from;

@@ -63,7 +63,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 	var pendingCache:Null<IrStaticNullChecksCache> = null;
 	var currentRunNumber = 0;
 	var currentRunSince = 0;
-	var currentRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+	var currentRunChanged:Null<std.collections.ReadonlyArray<Int>> = null;
 
 	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
 			run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
@@ -280,7 +280,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 	override public function finishAppends():Bool
 		return true;
 
-	override public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>,
+	override public function finishAppended(functions:std.collections.ReadonlyArray<IrFunction>,
 			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction> {
 		var memos = stageMemos, cached = cacheHit;
 		if (cached != null && memos != null) {

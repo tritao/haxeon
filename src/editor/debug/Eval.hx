@@ -59,7 +59,7 @@ class Eval {
 	final savedRegs:Map<Int, Map<Int, Int>> = [];
 	final varRecords:Map<Int, Array<VarRecord>> = [];
 	final opOffsets:Map<Int, Array<Int>> = [];
-	var guidNames:Null<Map<haxe.Int64, String>>;
+	var guidNames:Null<Map<Int64, String>>;
 
 	public static inline var TRAMPOLINE_FIDX = -1;
 
@@ -474,7 +474,7 @@ class Eval {
 		var eip = api.readRegister(currentThread, Eip);
 		var prevEsp = api.readRegister(currentThread, Esp);
 		// set registers
-		var asmOut = new haxe.io.BytesBuffer();
+		var asmOut = new std.bytes.BytesBuffer();
 
 		function pushReg(r:NativeReg) {
 			if (r.isFpu()) {
@@ -661,7 +661,7 @@ class Eval {
 		}
 	}
 
-	function getInt64(v:Value):haxe.Int64 {
+	function getInt64(v:Value):Int64 {
 		return switch (v.v) {
 			case VInt64(i): i;
 			case VInt(i): i;
@@ -1051,15 +1051,15 @@ class Eval {
 			case VFloat(i):
 				switch (v.hint) {
 					case HHex:
-						var i64 = haxe.Int64.fromFloat(i);
+						var i64 = std.Int64.fromFloat(i);
 						var is32 = i64.high == (i64.low >> 31);
 						is32 ? Value.intStr(i64.low, 16) : Value.int64Str(i64, 16);
 					case HBin:
-						var i64 = haxe.Int64.fromFloat(i);
+						var i64 = std.Int64.fromFloat(i);
 						var is32 = i64.high == (i64.low >> 31);
 						is32 ? Value.intStr(i64.low, 2) : Value.int64Str(i64, 2);
 					case HGuid:
-						var i64 = haxe.Int64.fromFloat(i);
+						var i64 = std.Int64.fromFloat(i);
 						Value.int64GuidStr(i64);
 					default: "" + i;
 				}
@@ -1105,7 +1105,7 @@ class Eval {
 					default:
 						var blen = length < 0
 							? maxUnknownBytesLength : (length < maxBytesLength ? length : maxBytesLength);
-						var bytes = haxe.io.Bytes.alloc(blen);
+						var bytes = std.bytes.Bytes.alloc(blen);
 						var count = 0;
 						while (count < blen) {
 							var b:Null<Int> = if (length < 0 && count > 0) try read(count) catch (_:Exception) null
@@ -1167,7 +1167,7 @@ class Eval {
 		if (pos < 0 || (length >= 0 && pos > length - blen))
 			throw new Exception("Out of bound [0," + (length < 0
 				? "???" : "" + length) + ") for " + pos + "+" + (blen - 1));
-		var bytes = haxe.io.Bytes.alloc(blen);
+		var bytes = std.bytes.Bytes.alloc(blen);
 		for (i in 0...blen)
 			bytes.set(i, read(pos + i));
 		return switch (t) {
@@ -1437,13 +1437,13 @@ class Eval {
 			case HUi8, HUi16, HI32:
 				VInt(p.i64.low);
 			case HI64:
-				VInt64(haxe.Int64.make(p.i64.high, p.i64.low));
+				VInt64(std.Int64.make(p.i64.high, p.i64.low));
 			case HF64, HF32:
 				VFloat(haxe.io.FPHelper.i64ToDouble(p.i64.low, p.i64.high));
 			case HBool:
 				VBool(p.toInt() & 0xFF != 0);
 			case HGUID:
-				var i64 = haxe.Int64.make(p.i64.high, p.i64.low);
+				var i64 = std.Int64.make(p.i64.high, p.i64.low);
 				VGuid(i64, getGuidName(i64));
 			default:
 				return valueCast(p, t);
@@ -1464,7 +1464,7 @@ class Eval {
 			case HI32:
 				VInt(readI32(p));
 			case HI64:
-				VInt64(haxe.Int64.make(readI32(p.offset(4)), readI32(p)));
+				VInt64(std.Int64.make(readI32(p.offset(4)), readI32(p)));
 			case HF32:
 				var m = readMem(p, 4);
 				VFloat(m.getF32(0));
@@ -1477,7 +1477,7 @@ class Eval {
 			case HPacked(t):
 				return new Value(VPointer(p), t.v);
 			case HGUID:
-				var i64 = haxe.Int64.make(readI32(p.offset(4)), readI32(p));
+				var i64 = std.Int64.make(readI32(p.offset(4)), readI32(p));
 				var name = getGuidName(i64);
 				return new Value(VGuid(i64, name), t);
 			default:
@@ -1998,7 +1998,7 @@ class Eval {
 		if (byteLength <= 0)
 			return "";
 		var mem = readMem(ptr, byteLength);
-		var bytes = haxe.io.Bytes.alloc(byteLength);
+		var bytes = std.bytes.Bytes.alloc(byteLength);
 		for (i in 0...byteLength)
 			bytes.set(i, mem.getUI8(i));
 		return bytes.getString(0, byteLength);
@@ -2028,7 +2028,7 @@ class Eval {
 
 	public function readI64(p:Pointer) {
 		var mem = readMem(p, 8);
-		return haxe.Int64.make(mem.getI32(4), mem.getI32(0));
+		return std.Int64.make(mem.getI32(4), mem.getI32(0));
 	}
 
 	public function writeI32(p:Pointer, v:Int) {
@@ -2117,7 +2117,7 @@ class Eval {
 		return tid < 0 || tid >= types.length ? null : types[tid];
 	}
 
-	function getGuidName(i64:haxe.Int64):Null<String> {
+	function getGuidName(i64:Int64):Null<String> {
 		var guidNames = this.guidNames;
 		if (guidNames == null) {
 			this.guidNames = guidNames = new Map();

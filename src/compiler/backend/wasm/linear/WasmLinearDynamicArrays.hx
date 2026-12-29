@@ -111,7 +111,7 @@ class WasmLinearDynamicArrays {
 			return {address: 0, count: 0, end: start};
 		entries.sort((a, b) -> a.id < b.id ? -1 : (a.id > b.id ? 1 : 0));
 		var address = WasmModuleSupport.align(start, 4),
-			bytes = haxe.io.Bytes.alloc(entries.length * 8);
+			bytes = std.bytes.Bytes.alloc(entries.length * 8);
 		for (i in 0...entries.length) {
 			var at = i * 8;
 			bytes.setInt32(at, entries[i].id);

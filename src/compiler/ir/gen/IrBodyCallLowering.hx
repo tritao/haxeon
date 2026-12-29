@@ -24,7 +24,7 @@ import compiler.types.TypedBody.TypedExprId;
 @:allow(compiler.ir.gen)
 class IrBodyCallLowering {
 	/** A call's operands after its receiver. */
-	static function withReceiver(receiver:IrValue, arguments:haxe.ds.ReadOnlyArray<IrValue>):Array<IrValue> {
+	static function withReceiver(receiver:IrValue, arguments:std.collections.ReadonlyArray<IrValue>):Array<IrValue> {
 		var values = [receiver];
 		for (argument in arguments)
 			values.push(argument);
@@ -32,7 +32,7 @@ class IrBodyCallLowering {
 	}
 
 	static function lowerOperands(gen:IrGenerator, body:TypedBody, start:Int, count:Int, builder:IrBuilder,
-			localTypes:IrLocalTypes, firstOwner:Bool = false):haxe.ds.ReadOnlyArray<IrValue> {
+			localTypes:IrLocalTypes, firstOwner:Bool = false):std.collections.ReadonlyArray<IrValue> {
 		if (count == 0)
 			return IrGenerator.EMPTY_VALUES;
 		var values:Array<IrValue> = [];

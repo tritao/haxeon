@@ -5,7 +5,7 @@ import compiler.core.InternalError;
 
 /** Passive data for the shared GC enum formatter; offsets in metadata are array indices. */
 class WasmGcEnumStringTable {
-	public final bytes:haxe.io.Bytes;
+	public final bytes:std.bytes.Bytes;
 	public final words:Int;
 	public final names:Int;
 
@@ -14,14 +14,14 @@ class WasmGcEnumStringTable {
 
 	public function new(model:EnumStringDescriptors, accessors:Map<String, Array<Int>>, matchers:Map<String, Int>) {
 		var data:Array<Int> = [0, 0, 0, 0],
-			nameBytes:Array<haxe.io.Bytes> = [],
+			nameBytes:Array<std.bytes.Bytes> = [],
 			nameIds:Map<String, Int> = [];
 		function nameId(value:String):Int {
 			var existing = nameIds.get(value);
 			if (existing != null)
 				return existing;
 			var result = nameBytes.length;
-			nameBytes.push(haxe.io.Bytes.ofString(value));
+			nameBytes.push(std.bytes.Bytes.ofString(value));
 			nameIds.set(value, result);
 			return result;
 		}
@@ -102,7 +102,7 @@ class WasmGcEnumStringTable {
 				fits = false;
 		narrow = fits;
 		var width = narrow ? 2 : 4, cursor = words * width;
-		bytes = haxe.io.Bytes.alloc(cursor + nameSize);
+		bytes = std.bytes.Bytes.alloc(cursor + nameSize);
 		for (index in 0...nameBytes.length) {
 			var name = nameBytes[index], at = data[3] + index * 2;
 			data[at] = cursor;

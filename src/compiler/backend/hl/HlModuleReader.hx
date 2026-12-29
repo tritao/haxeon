@@ -3,7 +3,7 @@ package compiler.backend.hl;
 import compiler.backend.hl.HlCode.HlFunctionIdentity;
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.core.InternalError;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import std.compression.Lz4Block;
 

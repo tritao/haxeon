@@ -5,7 +5,7 @@ import build.WorkspaceManifest;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
-import haxe.crypto.Sha256;
+import std.crypto.Sha256;
 import platform.ProcessRunner;
 import project.FfiManifest.ResolvedFfiAudit;
 import project.LogicalPath;
@@ -168,7 +168,7 @@ class FfiAuditSync {
 			buf.append(":");
 			buf.append('${bytes.length}');
 			buf.append(":");
-			buf.append(Sha256.make(bytes).toHex());
+			buf.append(Sha256.digest(bytes).toHex());
 			buf.append("\n");
 		}
 		for (depPath in resolvedDependencyHxi) {

@@ -56,7 +56,7 @@ class ProgramTypeEnv {
 	public final noReturnFunctions:Map<String, Bool>;
 
 	/** Validated bitmasks for `@:flags` enum abstracts. */
-	public final flagsMasks:Map<String, haxe.Int64>;
+	public final flagsMasks:Map<String, Int64>;
 
 	/** Functions bound as direct C native calls. */
 	public final cNativeFunctions:Map<String, Bool>;
@@ -341,7 +341,7 @@ class ProgramTypeEnv {
 	 * against them, its own abstract's and the imported ones (which name resolution qualifies), as in Haxe.
 	 */
 	public function enumAbstractsInFile(path:String, sessionEnumAbstractDecls:DeclarationTable<AstAbstract>,
-			isLazy:Bool, recorder:Null<DeclarationReads>):haxe.ds.ReadOnlyArray<AstAbstract> {
+			isLazy:Bool, recorder:Null<DeclarationReads>):std.collections.ReadonlyArray<AstAbstract> {
 		if (isLazy) {
 			var found:Null<Array<AstAbstract>> = null;
 			for (declaration in sessionEnumAbstractDecls.loadedEntries())

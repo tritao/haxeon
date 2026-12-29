@@ -784,7 +784,7 @@ class IrValueArrayProgramRewrite {
 			if (seen.exists(id))
 				return;
 			seen.set(id, true);
-			elements.set(SymbolTable.intern(haxe.crypto.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(element))),
+			elements.set(SymbolTable.intern(std.encoding.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(element))),
 				element);
 		}
 		function visit(type:IrType):Void
@@ -1043,7 +1043,7 @@ class IrValueArrayProgramRewrite {
 		}
 	}
 
-	static final EMPTY_ARRAY_TYPES:haxe.ds.ReadOnlyArray<Int> = [];
+	static final EMPTY_ARRAY_TYPES:std.collections.ReadonlyArray<Int> = [];
 
 	/**
 	 * The ids of the types naming an array or an iterator that some function of `functions` has, each once: in a session, a summary
@@ -1063,7 +1063,7 @@ class IrValueArrayProgramRewrite {
 				visited[i] = false;
 			var found:Array<Int> = [];
 			if (threads > 1) {
-				var perFunction:Array<Null<haxe.ds.ReadOnlyArray<Int>>> = [];
+				var perFunction:Array<Null<std.collections.ReadonlyArray<Int>>> = [];
 				perFunction.resize(count);
 				compiler.core.Parallel.forEachWith(count, threads, () -> new Array<Int>(),
 					(index, scratchIds) -> perFunction[index] = readArrayTypesFast(functions[index].encodedBody(),
@@ -1123,7 +1123,7 @@ class IrValueArrayProgramRewrite {
 		};
 
 	static function readArrayTypesFast(body:IrBody, isArray:Array<Bool>,
-			scratch:Array<Int>):haxe.ds.ReadOnlyArray<Int> {
+			scratch:Array<Int>):std.collections.ReadonlyArray<Int> {
 		scratch.truncate(0);
 		var total = isArray.length;
 		inline function add(id:Int):Void
@@ -1146,7 +1146,7 @@ class IrValueArrayProgramRewrite {
 		return scratch.length == 0 ? EMPTY_ARRAY_TYPES : scratch.copy();
 	}
 
-	static function readArrayTypes(body:IrBody):haxe.ds.ReadOnlyArray<Int> {
+	static function readArrayTypes(body:IrBody):std.collections.ReadonlyArray<Int> {
 		var found:Null<Array<Int>> = null;
 		inline function add(id:Int):Void
 			if (id >= 0 && (found == null || found.indexOf(id) < 0) && namesArray(IrTypeIds.type(id))) {

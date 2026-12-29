@@ -36,7 +36,7 @@ class IrValueArrayBridge {
 		this.storage = storage;
 		this.objects = objects;
 		this.helpers = helpers;
-		this.name = "$value-array:bridge:" + haxe.crypto.Base64.encode(IrTypeCodec.encode(element));
+		this.name = "$value-array:bridge:" + std.encoding.Base64.encode(IrTypeCodec.encode(element));
 		this.dynamicForm = !holdsPrivateLanes(valueType(element), []);
 	}
 

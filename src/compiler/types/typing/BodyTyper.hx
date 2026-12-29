@@ -142,7 +142,7 @@ class BodyTyper implements BodyTyping {
 	inline function get_activeBuilder():compiler.types.TypedBody.TypedBodyBuilder
 		return builderPool[builderDepth - 1];
 
-	public function pushBuilder(?borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>):compiler.types.TypedBody.TypedBodyBuilder {
+	public function pushBuilder(?borrowed:runtime.ObjectMap<TypedExpression, Bool>):compiler.types.TypedBody.TypedBodyBuilder {
 		var index = builderDepth;
 		builderDepth++;
 		if (index >= builderPool.length)
@@ -540,7 +540,7 @@ class BodyTyper implements BodyTyping {
 		if (specializedName == null && !partial && (closureParameters.length > 0 || scopedParameters.length > 0)) {
 			var builder = typedBody.builder;
 			if (compactBody != null && builder != null) {
-				var borrowed = new haxe.ds.ObjectMap<TypedExpression, Bool>();
+				var borrowed = new runtime.ObjectMap<TypedExpression, Bool>();
 				var checked = compactBody.decodeWithBorrowed(builder.lastBorrowedExprIds, borrowed);
 				checkEscapes(checked, closureParameters, scopedParameters, borrowed, context.lambdaKeeps());
 			}
@@ -802,7 +802,7 @@ class BodyTyper implements BodyTyping {
 
 	/** Fails where `checked`, a body typed from its source, lets a closure or a `@:scoped` span outlive the call it is lent to. */
 	function checkEscapes(checked:Array<TypedStatement>, closureParameters:Array<CheckedParameter>,
-			scopedParameters:Array<CheckedParameter>, borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>,
+			scopedParameters:Array<CheckedParameter>, borrowed:runtime.ObjectMap<TypedExpression, Bool>,
 			keeps:Map<String, Map<String, compiler.types.analysis.ClosureEscapes.ClosureEscape>>):Void {
 		if (closureParameters.length > 0)
 			ClosureEscapes.check(checked, closureParameters, [], borrowed, keeps, true);
@@ -1052,7 +1052,7 @@ class BodyTyper implements BodyTyping {
 		if (compactBody == null)
 			return;
 		if (closureParameters.length > 0 || scopedParameters.length > 0) {
-			var borrowed = new haxe.ds.ObjectMap<TypedExpression, Bool>();
+			var borrowed = new runtime.ObjectMap<TypedExpression, Bool>();
 			var checked = body.borrowedExprIds != null ? compactBody.decodeWithBorrowed(body.borrowedExprIds,
 				borrowed) : compactBody.decode();
 			checkEscapes(checked, closureParameters, scopedParameters, borrowed, context.lambdaKeeps());
@@ -1088,8 +1088,8 @@ class BodyTyper implements BodyTyping {
 				specializedName == null ? null : body.name);
 			var rename = new BodyRename(body.name, functionName),
 				temporaries =
-					new haxe.ds.ObjectMap<compiler.syntax.Ast.TemporaryNumbers, compiler.syntax.Ast.TemporaryNumbers>(),
-				contexts = new haxe.ds.ObjectMap<TypingContext, TypingContext>();
+					new runtime.ObjectMap<compiler.syntax.Ast.TemporaryNumbers, compiler.syntax.Ast.TemporaryNumbers>(),
+				contexts = new runtime.ObjectMap<TypingContext, TypingContext>();
 			function numbers(typedNumbers:compiler.syntax.Ast.TemporaryNumbers):compiler.syntax.Ast.TemporaryNumbers {
 				var copy = temporaries.get(typedNumbers);
 				if (copy == null)

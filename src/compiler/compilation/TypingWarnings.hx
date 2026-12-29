@@ -7,7 +7,7 @@ import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.UnitKind;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedProgram;
-import haxe.ds.ReadOnlyArray;
+import std.collections.ReadonlyArray;
 
 /**
 	Keeps the typer's warnings across incremental compiles. A compile types only what changed, so each module remembers its
@@ -266,7 +266,7 @@ class TypingWarnings {
 	}
 
 	/** The typing warnings `byKey` holds (`unique`), without a new list when there are none: most modules have none. */
-	static function typingWarnings(byKey:Map<String, Array<Diagnostic>>):ReadOnlyArray<Diagnostic> {
+	static function typingWarnings(byKey:Map<String, Array<Diagnostic>>):ReadonlyArray<Diagnostic> {
 		if (!hasWarnings(byKey))
 			return [];
 		return unique(byKey);
@@ -281,7 +281,7 @@ class TypingWarnings {
 
 	/** Whether the warnings among `diagnostics` are, in order, `parse`, then `typing`, then `generation`: the same objects. */
 	static function listsWarnings(diagnostics:Array<Diagnostic>, parse:Array<Diagnostic>,
-			typing:ReadOnlyArray<Diagnostic>,
+			typing:ReadonlyArray<Diagnostic>,
 			generation:Array<Diagnostic>):Bool {
 		var index = 0, count = parse.length + typing.length + generation.length;
 		for (diagnostic in diagnostics)
@@ -293,7 +293,7 @@ class TypingWarnings {
 		return index == count;
 	}
 
-	static function warningAt(index:Int, parse:Array<Diagnostic>, typing:ReadOnlyArray<Diagnostic>,
+	static function warningAt(index:Int, parse:Array<Diagnostic>, typing:ReadonlyArray<Diagnostic>,
 			generation:Array<Diagnostic>):Diagnostic {
 		if (index < parse.length)
 			return parse[index];

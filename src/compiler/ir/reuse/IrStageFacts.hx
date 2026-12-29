@@ -1002,7 +1002,7 @@ class IrStageFacts extends QueryKindBase {
 
 	/** A fact no memo reads is worked out by the stage that next asks for it. */
 	override function forgetUnread(database:QueryDatabase):Void {
-		var read = haxe.io.Bytes.alloc(spaceOf.length);
+		var read = std.bytes.Bytes.alloc(spaceOf.length);
 		database.eachReadOf(this, id -> read.set(id, 1));
 		dropAllBut(id -> read.get(id) != 0);
 	}

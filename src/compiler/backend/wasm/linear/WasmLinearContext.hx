@@ -25,7 +25,7 @@ typedef WasmLinearContextState = {
 	final reflectionTable:Int;
 
 	final reflectionCount:Int;
-	final reflectionBytes:Null<haxe.io.Bytes>;
+	final reflectionBytes:Null<std.bytes.Bytes>;
 }
 
 /** Shared state used while generating the Linear32 runtime functions. */
@@ -51,7 +51,7 @@ class WasmLinearContext {
 
 	public final reflectionTable:Int;
 	public final reflectionCount:Int;
-	public final reflectionBytes:Null<haxe.io.Bytes>;
+	public final reflectionBytes:Null<std.bytes.Bytes>;
 
 	public var enumStringDescriptors:Null<EnumStringDescriptors>;
 	public var enumStringTable:Int = 0;

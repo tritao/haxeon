@@ -320,14 +320,14 @@ class InlineConstantEvaluator {
 		var leftLong = longValue(left), rightLong = longValue(right);
 		// An Int64 operand makes the operation 64-bit; a shift counts with the right operand's low bits either way.
 		if (leftLong != null && rightLong != null && (left.match(Long(_, _)) || right.match(Long(_, _)))) {
-			var count = haxe.Int64.toInt(rightLong) & 63;
+			var count = std.Int64.toInt(rightLong) & 63;
 			var bits = switch operation {
-				case 0: haxe.Int64.and(leftLong, rightLong);
-				case 1: haxe.Int64.xor(leftLong, rightLong);
-				case 2: haxe.Int64.or(leftLong, rightLong);
-				case 3: haxe.Int64.shl(leftLong, count);
-				case 4: haxe.Int64.shr(leftLong, count);
-				case 5: haxe.Int64.ushr(leftLong, count);
+				case 0: std.Int64.and(leftLong, rightLong);
+				case 1: std.Int64.xor(leftLong, rightLong);
+				case 2: std.Int64.or(leftLong, rightLong);
+				case 3: std.Int64.shl(leftLong, count);
+				case 4: std.Int64.shr(leftLong, count);
+				case 5: std.Int64.ushr(leftLong, count);
 				default: return null;
 			};
 			return InlineConstantValue.Long(bits.high, bits.low);
@@ -388,10 +388,10 @@ class InlineConstantEvaluator {
 		};
 
 	/** `value` as 64 bits: an Int one sign-extended. */
-	static function longValue(value:Null<InlineConstantValue>):Null<haxe.Int64>
+	static function longValue(value:Null<InlineConstantValue>):Null<Int64>
 		return switch value {
-			case InlineConstantValue.Integer(number): haxe.Int64.ofInt(number);
-			case InlineConstantValue.Long(high, low): haxe.Int64.make(high, low);
+			case InlineConstantValue.Integer(number): std.Int64.ofInt(number);
+			case InlineConstantValue.Long(high, low): std.Int64.make(high, low);
 			default: null;
 		};
 

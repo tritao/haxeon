@@ -1,6 +1,6 @@
 package editor.debug;
 
-import haxe.Int64;
+import std.Int64;
 
 /** An address in the debugged process. */
 struct Pointer implements Equatable {

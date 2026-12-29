@@ -23,7 +23,7 @@ import compiler.core.InternalError;
 import compiler.core.UsageError;
 import compiler.driver.Verbosity;
 import haxe.Json;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import compiler.core.Paths;
 import platform.BuildOutput;
 import platform.OutputCapture;
@@ -835,7 +835,7 @@ class CliBuildCommands {
 		sys.thread.Thread.create(() -> {
 			std.thread.Thread.nameCurrent("haxeon.cli.pump");
 			try {
-				var bytes = haxe.io.Bytes.alloc(8192),
+				var bytes = std.bytes.Bytes.alloc(8192),
 					count = input.readBytes(bytes, 0, bytes.length);
 				while (count > 0) {
 					outputLock.acquire();
@@ -944,6 +944,6 @@ class CliBuildCommands {
 	 **/
 	static function environmentCopy(name:String):Null<String> {
 		var value = Sys.getEnv(name);
-		return value == null ? null : haxe.io.Bytes.ofString(value).toString();
+		return value == null ? null : std.bytes.Bytes.ofString(value).toString();
 	}
 }

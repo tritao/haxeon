@@ -1,7 +1,7 @@
 package platform;
 
-import haxe.io.Bytes;
-import haxe.io.BytesBuffer;
+import std.bytes.Bytes;
+import std.bytes.BytesBuffer;
 
 /**
  * Hands each line a build prints to a listener while one is set. `haxeon run --watch` streams a rebuild's output into

@@ -1,7 +1,7 @@
 package editor.debug;
 
 import editor.debug.Api;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import runtime.ProcessDebug;
 
 /** The debugged process through this machine's debugging primitives (`runtime.ProcessDebug`), from the one thread that attached. */

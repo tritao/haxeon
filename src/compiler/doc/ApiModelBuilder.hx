@@ -25,7 +25,7 @@ import compiler.syntax.Ast;
 import compiler.syntax.AstPredicates;
 import compiler.syntax.Parser;
 import compiler.types.Type.CompilerType;
-import haxe.ds.ObjectMap;
+import runtime.ObjectMap;
 import compiler.core.Paths;
 
 private typedef ApiOwner = {

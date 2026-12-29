@@ -47,7 +47,7 @@ class HxiAbi {
 	final structLayouts:Map<String, HxiRecordLayout> = [];
 	final model:Null<HxiInterface>;
 	final classifications:Map<String, HxiAbiValue> = [];
-	final flagMasks:Map<String, haxe.Int64> = [];
+	final flagMasks:Map<String, Int64> = [];
 	final voidClassifications:Map<String, HxiAbiValue> = [];
 	var cachedFunctions:Null<Array<HxiFunctionAbi>>;
 
@@ -283,15 +283,15 @@ class HxiAbi {
 		};
 
 	/** The schema is immutable; compute each native flags mask once per ABI. */
-	public function flagsMask(name:String):haxe.Int64 {
+	public function flagsMask(name:String):Int64 {
 		var cached = flagMasks.get(name);
 		if (cached != null)
 			return cached;
-		var mask = haxe.Int64.ofInt(0);
+		var mask = std.Int64.ofInt(0);
 		switch declarations.get(name) {
 			case Enumeration(_, _, true, values, _):
 				for (value in values)
-					mask = haxe.Int64.or(mask, value.value);
+					mask = std.Int64.or(mask, value.value);
 			default:
 				throw new InternalError('Not a native flags declaration "$name"');
 		}

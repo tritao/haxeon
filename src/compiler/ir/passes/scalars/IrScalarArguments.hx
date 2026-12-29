@@ -73,7 +73,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	/** The functions each function takes as closures (`closureNames`). */
 	@:processWide("a contribution's declaration, only ever read")
 	public static final CLOSURE_NAMES =
-		new compiler.ir.reuse.IrContributionKey<haxe.ds.ReadOnlyArray<String>>("ir-closure-names",
+		new compiler.ir.reuse.IrContributionKey<std.collections.ReadonlyArray<String>>("ir-closure-names",
 		IrObjectTools.sameNames,
 		(names, _, output) -> {
 			output.count(names.length);
@@ -127,7 +127,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		};
 	}
 
-	static function writeNames(names:haxe.ds.ReadOnlyArray<String>,
+	static function writeNames(names:std.collections.ReadonlyArray<String>,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
 		output.int(names.length);
 		for (name in names)
@@ -715,7 +715,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	 * for the Wasm ABI, which reads them of no function).
 	 */
 	function choiceRead(fn:IrFunction):IrScalarChoiceRead {
-		var closures:haxe.ds.ReadOnlyArray<String> = if (argumentsOnly) [] else closureNames(fn);
+		var closures:std.collections.ReadonlyArray<String> = if (argumentsOnly) [] else closureNames(fn);
 		return new IrScalarChoiceRead(mayBeCandidate(fn) ? fn : null, closures);
 	}
 
@@ -731,7 +731,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		// cycle that prevents allocation-free forwarding of value arguments/results.
 		var closureTargets:Map<String, Bool> = [];
 		for (index in 0...functions.length) {
-			var names:haxe.ds.ReadOnlyArray<String> = if (memo != null) memo.summary(functions[index]).closures
+			var names:std.collections.ReadonlyArray<String> = if (memo != null) memo.summary(functions[index]).closures
 				else if (!argumentsOnly && summaries[index] & CLOSES != 0) closureNames(functions[index])
 				else [];
 			for (name in names)
@@ -1226,7 +1226,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	 * build's list itself while the choice, the objects, the clones the rewrites asked for and each published
 	 * clone's candidate version are the same (`IrStageMemos.scalarArgumentsFinishCache`), its derived memos held.
 	 */
-	override public function finishAppended(rewritten:haxe.ds.ReadOnlyArray<IrFunction>,
+	override public function finishAppended(rewritten:std.collections.ReadonlyArray<IrFunction>,
 			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction> {
 		if (candidateOrder.length == 0 && calledClones.length == 0)
 			return [];
@@ -1311,12 +1311,12 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	/** The functions `fn` takes as closures: in a session kept by the function with the store (`CLOSURE_NAMES`). */
-	function closureNames(fn:IrFunction):haxe.ds.ReadOnlyArray<String> {
+	function closureNames(fn:IrFunction):std.collections.ReadonlyArray<String> {
 		var known = stageMemos;
 		return known == null ? readClosureNames(fn) : CLOSURE_NAMES.of(known).made(fn, readClosureNames);
 	}
 
-	static function readClosureNames(fn:IrFunction):haxe.ds.ReadOnlyArray<String> {
+	static function readClosureNames(fn:IrFunction):std.collections.ReadonlyArray<String> {
 		var body = fn.encodedBody();
 		var names:Array<String> = [];
 		for (block in 0...body.blockCount()) {
@@ -2420,12 +2420,12 @@ class IrScalarChoiceRead {
 	public final whole:Null<IrFunction>;
 
 	@:processWide("an empty list, only ever read")
-	public static final NO_CLOSURES:haxe.ds.ReadOnlyArray<String> = [];
+	public static final NO_CLOSURES:std.collections.ReadonlyArray<String> = [];
 
 	/** The functions it takes as closures. */
-	public final closures:haxe.ds.ReadOnlyArray<String>;
+	public final closures:std.collections.ReadonlyArray<String>;
 
-	public function new(whole:Null<IrFunction>, closures:haxe.ds.ReadOnlyArray<String>) {
+	public function new(whole:Null<IrFunction>, closures:std.collections.ReadonlyArray<String>) {
 		this.whole = whole;
 		if (closures.length == 0)
 			closures = NO_CLOSURES;

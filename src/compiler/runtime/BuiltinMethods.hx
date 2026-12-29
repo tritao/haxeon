@@ -221,10 +221,10 @@ class BuiltinMethods {
 	public static function modulesGiving(name:String):Array<String>
 		return [for (entry in MODULES) if (entry.methods.indexOf(name) >= 0) entry.module];
 
-	static final EMPTY_MODULES:haxe.ds.ReadOnlyArray<String> = [];
+	static final EMPTY_MODULES:std.collections.ReadonlyArray<String> = [];
 
 	/** The modules that give a method named as the last part of the dotted `path`, read in place. */
-	public static function modulesGivingLastOf(path:String):haxe.ds.ReadOnlyArray<String> {
+	public static function modulesGivingLastOf(path:String):std.collections.ReadonlyArray<String> {
 		if (!path.contains("."))
 			return EMPTY_MODULES;
 		var result:Null<Array<String>> = null;

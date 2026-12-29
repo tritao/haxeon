@@ -4,7 +4,7 @@ import compiler.core.InternalError;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.QueryStore.SegmentChecksum;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** One segment's part of the bytes: how much of the earlier value's start and end it keeps, and where what it has between is. */
 private typedef StoredPatch = {

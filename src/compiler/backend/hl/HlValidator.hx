@@ -213,7 +213,7 @@ class HlValidator {
 				throw new InternalError('Duplicate HLB debug section $key');
 			debugSections.set(key, true);
 		}
-		var validated:Map<Int, haxe.io.Bytes> = [];
+		var validated:Map<Int, std.bytes.Bytes> = [];
 		for (snapshot in code.sourceSnapshots) {
 			if (snapshot.sourceHash == 0
 				|| validated.exists(snapshot.sourceHash)
@@ -242,7 +242,7 @@ class HlValidator {
 		}
 	}
 
-	static function hashBytes(bytes:haxe.io.Bytes):Int {
+	static function hashBytes(bytes:std.bytes.Bytes):Int {
 		var hash:Int = cast 0x811C9DC5;
 		for (index in 0...bytes.length)
 			hash = (hash ^ bytes.get(index)) * 16777619;

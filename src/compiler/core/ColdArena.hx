@@ -1,6 +1,6 @@
 package compiler.core;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import runtime.StoreNatives;
 
 /**

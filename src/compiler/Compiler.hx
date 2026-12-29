@@ -46,7 +46,7 @@ import compiler.types.TypeRegistry;
 import compiler.types.TypedAst.TypedProgram;
 import compiler.types.Typer;
 import compiler.types.Typer.TyperPhaseMetrics;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** Public alias for a host-native declaration accepted by the compiler. */
 typedef NativeFunction = NativeDefinition;
@@ -491,7 +491,7 @@ class Compiler {
 	 * The module sources of the states the session could return to when it last took a build (`heldSourcesNow`). Spans name a
 	 * file by a process-wide id (`SourceSpan`), so a version of a file nothing holds any more keeps its text until it is retired.
 	 */
-	var heldSources = new haxe.ds.ObjectMap<SourceFile, Bool>();
+	var heldSources = new runtime.ObjectMap<SourceFile, Bool>();
 	/** The input revision (`BuildInputs`) the cached result was built at. */
 	var cachedCompileRevision = -1;
 	var cachedCompileEntry:Null<String>;
@@ -591,7 +591,7 @@ class Compiler {
 
 	/** The module's Base64-encoded 16-byte runtime identity, as `.live.full` and `LiveRefusal` record it. */
 	public function moduleIdentity():String
-		return haxe.crypto.Base64.encode(moduleId);
+		return std.encoding.Base64.encode(moduleId);
 
 	public function reconcileRuntime(runtimeModuleId:Bytes, runtimeRevision:Int):ReconnectDecision {
 		if (runtimeModuleId.length != moduleId.length || runtimeModuleId.compare(moduleId) != 0)
@@ -1447,7 +1447,7 @@ class Compiler {
 			file.releaseText(true);
 		for (file in heldSourcesNow().keys())
 			file.releaseText(true);
-		heldSources = new haxe.ds.ObjectMap();
+		heldSources = new runtime.ObjectMap();
 	}
 
 	/** Moves the texts of the sources the session holds out of the heap when a waiting server does so (`compiler.core.ColdArena`). */
@@ -1464,8 +1464,8 @@ class Compiler {
 	 * The source of each module of the current state, of the modules it removed, and of the states a rejected or retracted
 	 * publication returns to.
 	 */
-	function heldSourcesNow():haxe.ds.ObjectMap<SourceFile, Bool> {
-		var held = new haxe.ds.ObjectMap<SourceFile, Bool>();
+	function heldSourcesNow():runtime.ObjectMap<SourceFile, Bool> {
+		var held = new runtime.ObjectMap<SourceFile, Bool>();
 		function hold(modules:Map<String, ModuleState>):Void
 			for (module in modules)
 				held.set(module.source.origin, true);

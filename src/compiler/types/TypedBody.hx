@@ -7,7 +7,7 @@ import compiler.core.ByteColumn;
 import compiler.core.IntColumn;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst;
-import haxe.ds.ReadOnlyArray;
+import std.collections.ReadonlyArray;
 
 /** Index into a `TypedBody`'s expression rows, or `NONE` (-1). */
 enum abstract TypedExprId(Int) from Int to Int {
@@ -281,10 +281,10 @@ final class TypedBodySwitchArrayElement {
 	public final isCatchAll:Bool;
 	public final constructorIndex:Int;
 	public final bindings:Array<TypedSwitchBinding>;
-	public final predicates:ReadOnlyArray<TypedBodySwitchPredicate>;
+	public final predicates:ReadonlyArray<TypedBodySwitchPredicate>;
 
 	public function new(type:Int, valueExpr:TypedExprId, subjectBinding:Int, isCatchAll:Bool, constructorIndex:Int,
-			bindings:Array<TypedSwitchBinding>, predicates:ReadOnlyArray<TypedBodySwitchPredicate>) {
+			bindings:Array<TypedSwitchBinding>, predicates:ReadonlyArray<TypedBodySwitchPredicate>) {
 		this.type = type;
 		this.valueExpr = valueExpr;
 		this.subjectBinding = subjectBinding;
@@ -306,7 +306,7 @@ final class TypedBodySwitchArm {
 	public final enumName:Int;
 	public final constructorIndex:Int;
 	public final bindings:Array<TypedSwitchBinding>;
-	public final predicates:ReadOnlyArray<TypedBodySwitchPredicate>;
+	public final predicates:ReadonlyArray<TypedBodySwitchPredicate>;
 	public final spanFile:Int;
 	public final spanStart:Int;
 	public final spanEnd:Int;
@@ -314,7 +314,7 @@ final class TypedBodySwitchArm {
 	public function new(valueExpr:TypedExprId, subjectBinding:Int,
 			arrayPattern:Null<Array<TypedBodySwitchArrayElement>>, isCatchAll:Bool, guardExpr:TypedExprId,
 			enumName:Int, constructorIndex:Int, bindings:Array<TypedSwitchBinding>,
-			predicates:ReadOnlyArray<TypedBodySwitchPredicate>, spanFile:Int, spanStart:Int, spanEnd:Int) {
+			predicates:ReadonlyArray<TypedBodySwitchPredicate>, spanFile:Int, spanStart:Int, spanEnd:Int) {
 		this.valueExpr = valueExpr;
 		this.subjectBinding = subjectBinding;
 		this.arrayPattern = arrayPattern;
@@ -396,12 +396,12 @@ final class TypedBody {
 	public var strings:Array<String>;
 	public var locals:Array<TypedLocal>;
 	public var types:Array<CompilerType>;
-	public var files:ReadOnlyArray<SourceFile>;
+	public var files:ReadonlyArray<SourceFile>;
 	public var cold:Null<TypedBodyCold>;
 
 	public function new(bytes:ByteColumn, ints:IntColumn, exprCount:Int, stmtBase:Int, poolBase:Int, rootStart:Int,
 			rootCount:Int, floats:Array<Float>, strings:Array<String>, locals:Array<TypedLocal>,
-			types:Array<CompilerType>, files:ReadOnlyArray<SourceFile>, cold:Null<TypedBodyCold>) {
+			types:Array<CompilerType>, files:ReadonlyArray<SourceFile>, cold:Null<TypedBodyCold>) {
 		this.bytes = bytes;
 		this.ints = ints;
 		this.exprCount = exprCount;
@@ -1201,7 +1201,7 @@ final class TypedBody {
 		return out;
 	}
 
-	function decodeSwitchPredicates(list:ReadOnlyArray<TypedBodySwitchPredicate>):Array<TypedSwitchPredicate> {
+	function decodeSwitchPredicates(list:ReadonlyArray<TypedBodySwitchPredicate>):Array<TypedSwitchPredicate> {
 		if (list.length == 0)
 			return [];
 		var out:Array<TypedSwitchPredicate> = [];
@@ -1220,7 +1220,7 @@ final class TypedBody {
 	}
 
 	var activeBorrowedIds:Null<Array<Int>> = null;
-	var activeBorrowedOut:Null<haxe.ds.ObjectMap<TypedExpression, Bool>> = null;
+	var activeBorrowedOut:Null<runtime.ObjectMap<TypedExpression, Bool>> = null;
 
 	/**
 	 * The body decoded, with the expressions of `borrowedIds` (the arguments the typer marked borrowed) put in `borrowedOut`.
@@ -1229,7 +1229,7 @@ final class TypedBody {
 	 * sorted for the lookup.
 	 */
 	public function decodeWithBorrowed(borrowedIds:Array<Int>,
-			borrowedOut:haxe.ds.ObjectMap<TypedExpression, Bool>):Array<TypedStatement> {
+			borrowedOut:runtime.ObjectMap<TypedExpression, Bool>):Array<TypedStatement> {
 		if (borrowedIds.length == 0)
 			return decode();
 		var sorted = borrowedIds.copy();
@@ -1535,7 +1535,7 @@ final class TypedBodyBuilder {
 	static final EMPTY_TYPES:Array<CompilerType> = [];
 	@:processWide("the pool of bodies without entries: an empty pool is replaced, never written (`TypedTypeMap`)")
 	static final EMPTY_FILES:Array<SourceFile> = [];
-	static final EMPTY_PREDICATES:ReadOnlyArray<TypedBodySwitchPredicate> = [];
+	static final EMPTY_PREDICATES:ReadonlyArray<TypedBodySwitchPredicate> = [];
 	@:processWide("shared immutable empty switch-bindings sentinel, never mutated")
 	static final EMPTY_BINDINGS:Array<compiler.types.TypedAst.TypedSwitchBinding> = [];
 
@@ -1550,7 +1550,7 @@ final class TypedBodyBuilder {
 	public final stmtStack:Array<TypedStmtId> = [];
 	public final exprStack:Array<TypedExprId> = [];
 	public final lastBorrowedExprIds:Array<Int> = [];
-	var borrowedSource:Null<haxe.ds.ObjectMap<TypedExpression, Bool>> = null;
+	var borrowedSource:Null<runtime.ObjectMap<TypedExpression, Bool>> = null;
 	public var trackingBorrowed = false;
 
 	// Reusable scratch pools (copied exact-sized into the resulting TypedBody to avoid intermediate array growth).
@@ -1564,7 +1564,7 @@ final class TypedBodyBuilder {
 	 * The pool of the last body all in one file, or of the body this one is made from, which the next body in that file shares:
 	 * nothing writes a finished body's files.
 	 */
-	public var soleFile:ReadOnlyArray<SourceFile> = EMPTY_FILES;
+	public var soleFile:ReadonlyArray<SourceFile> = EMPTY_FILES;
 	static inline final SCALAR_TYPE_SLOTS = 19;
 
 	/** How many of the last entries `internType` looks for a type without a key in. */
@@ -1621,7 +1621,7 @@ final class TypedBodyBuilder {
 	inline function unpackSpanEnd(packed:Int):Int
 		return packed >= 0 ? ((packed >>> 12) + (packed & 0xFFF)) : scratchLongSpans[(~packed) * 2 + 1];
 
-	public function begin(?borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>):Void {
+	public function begin(?borrowed:runtime.ObjectMap<TypedExpression, Bool>):Void {
 		reset();
 		stmtStack.truncate(0);
 		exprStack.truncate(0);
@@ -1942,7 +1942,7 @@ final class TypedBodyBuilder {
 	}
 
 	/** The files of the body being finished, as it keeps them (`soleFile`). */
-	function finishedFiles():ReadOnlyArray<SourceFile> {
+	function finishedFiles():ReadonlyArray<SourceFile> {
 		if (scratchFiles.length == 0)
 			return EMPTY_FILES;
 		if (scratchFiles.length > 1)
@@ -3085,7 +3085,7 @@ final class TypedBodyBuilder {
 		return start;
 	}
 
-	function encodeSwitchPredicateIds(list:Array<compiler.types.typing.switches.SwitchTypingRules.SwitchPredicateId>):ReadOnlyArray<TypedBodySwitchPredicate> {
+	function encodeSwitchPredicateIds(list:Array<compiler.types.typing.switches.SwitchTypingRules.SwitchPredicateId>):ReadonlyArray<TypedBodySwitchPredicate> {
 		if (list.length == 0)
 			return EMPTY_PREDICATES;
 		var out:Array<TypedBodySwitchPredicate> = [];
@@ -3126,7 +3126,7 @@ final class TypedBodyBuilder {
 		return start;
 	}
 
-	function encodeSwitchPredicates(list:Array<TypedSwitchPredicate>):ReadOnlyArray<TypedBodySwitchPredicate> {
+	function encodeSwitchPredicates(list:Array<TypedSwitchPredicate>):ReadonlyArray<TypedBodySwitchPredicate> {
 		if (list.length == 0)
 			return EMPTY_PREDICATES;
 		var out:Array<TypedBodySwitchPredicate> = [];

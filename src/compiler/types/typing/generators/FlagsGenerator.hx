@@ -71,28 +71,28 @@ class FlagsGenerator {
 
 	/** The bits of `value`, a constant of `declaration`, whose bits are kept in `bits`: an Int one's own 32 in an Int. */
 	static function code(typer:BodyTyper, declaration:AstAbstract, value:compiler.syntax.Ast.AstEnumAbstractValue,
-			bits:CompilerType):haxe.Int64 {
+			bits:CompilerType):Int64 {
 		var constant = InlineConstantEvaluator.evaluate(EnumAbstractValues.raw(typer, declaration, value));
 		if (constant != null)
 			switch constant.expression {
 				case TIntLiteral(code):
-					return bits.match(TInt64) ? haxe.Int64.ofInt(code) : haxe.Int64.make(0, code);
+					return bits.match(TInt64) ? std.Int64.ofInt(code) : std.Int64.make(0, code);
 				case TInt64Literal(high, low):
-					return haxe.Int64.make(high, low);
+					return std.Int64.make(high, low);
 				default:
 			}
 		throw new compiler.core.Diagnostic.CompileError(new compiler.core.Diagnostic(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 			"Flags requires compile-time integer constants", value.span));
 	}
 
-	static function isZero(value:haxe.Int64):Bool
-		return haxe.Int64.compare(value, haxe.Int64.ofInt(0)) == 0;
+	static function isZero(value:Int64):Bool
+		return std.Int64.compare(value, std.Int64.ofInt(0)) == 0;
 
-	static function complement(value:haxe.Int64):haxe.Int64
-		return haxe.Int64.xor(value, haxe.Int64.ofInt(-1));
+	static function complement(value:Int64):Int64
+		return std.Int64.xor(value, std.Int64.ofInt(-1));
 
-	static function single(value:haxe.Int64):Bool
-		return !isZero(value) && isZero(haxe.Int64.and(value, haxe.Int64.sub(value, haxe.Int64.ofInt(1))));
+	static function single(value:Int64):Bool
+		return !isZero(value) && isZero(std.Int64.and(value, std.Int64.sub(value, std.Int64.ofInt(1))));
 
 	public static function validate(session:TypingSession, typer:BodyTyper, declaration:AstAbstract):Void {
 		if (!conforms(session, declaration))
@@ -110,7 +110,7 @@ class FlagsGenerator {
 			BodyTyper.fail(DiagnosticCode.CONFORMANCE,
 				'Enum "${declaration.name}" has raw values, so it is a closed set, not Flags; declare it as an enum abstract',
 				declaration.span);
-		var bitsType = storage(typer, declaration), mask = haxe.Int64.ofInt(0);
+		var bitsType = storage(typer, declaration), mask = std.Int64.ofInt(0);
 		for (value in declaration.values ?? []) {
 			if (isMember(value.name, true) || isMember(value.name, false))
 				BodyTyper.fail(DiagnosticCode.DECLARATION_CONFLICT,
@@ -118,10 +118,10 @@ class FlagsGenerator {
 					value.span);
 			var bits = code(typer, declaration, value, bitsType);
 			if (single(bits))
-				mask = haxe.Int64.or(mask, bits);
+				mask = std.Int64.or(mask, bits);
 		}
 		for (value in declaration.values ?? [])
-			if (!isZero(haxe.Int64.and(code(typer, declaration, value, bitsType), complement(mask))))
+			if (!isZero(std.Int64.and(code(typer, declaration, value, bitsType), complement(mask))))
 				BodyTyper.fail(DiagnosticCode.CONFORMANCE,
 					'Flags constant "${declaration.name}.${value.name}" contains bits without a declared single-bit constant',
 					value.span);
@@ -172,11 +172,11 @@ class FlagsGenerator {
 			}];
 		b.begin();
 		var rootMark = b.markStmts();
-		function integer(value:haxe.Int64):TypedExprId
+		function integer(value:Int64):TypedExprId
 			return bitsType.match(TInt64) ? b.emitInt64Literal(value.high, value.low, TInt64, span)
-				: b.emitIntLiteral(haxe.Int64.toInt(value), TInt, span);
+				: b.emitIntLiteral(std.Int64.toInt(value), TInt, span);
 		function small(value:Int):TypedExprId
-			return integer(haxe.Int64.ofInt(value));
+			return integer(std.Int64.ofInt(value));
 		function text(value:String):TypedExprId
 			return b.emitStringLiteral(value, TString, span);
 		function binary(kind:TypedExprKind, left:TypedExprId, right:TypedExprId):TypedExprId
@@ -234,9 +234,9 @@ class FlagsGenerator {
 				var seen:Map<String, Bool> = [];
 				for (value in declaration.values ?? []) {
 					var bit = code(typer, declaration, value, bitsType);
-					if (!single(bit) || seen.exists(haxe.Int64.toStr(bit)))
+					if (!single(bit) || seen.exists(std.Int64.toStr(bit)))
 						continue;
-					seen.set(haxe.Int64.toStr(bit), true);
+					seen.set(std.Int64.toStr(bit), true);
 					var separatorId = b.emitConditional(b.emitLocal(firstLocal, TBool, span), text(""), text(" | "),
 						TString, span),
 						combinedId = b.emitBinary(KAdd, b.emitLocal(textLocal, TString, span),

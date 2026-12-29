@@ -14,7 +14,7 @@ import compiler.backend.hl.incremental.HlFunctionQueries;
 import compiler.backend.hl.incremental.HlPlainBuild;
 import compiler.ir.Ir.IrProgram;
 import compiler.core.CancellationToken;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import compiler.backend.hl.HlCode;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.BackendTarget;

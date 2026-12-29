@@ -1,5 +1,6 @@
 package compiler.syntax;
 
+import std.Int64;
 import std.text.StringBuilder;
 import compiler.core.QualifiedName;
 import compiler.core.DiagnosticCode;
@@ -41,7 +42,6 @@ import compiler.core.Source.SourceFile;
 import compiler.syntax.Token.TokenKind;
 import compiler.syntax.TokenTable.TokenId;
 import compiler.core.Diagnostic.CompileError;
-import haxe.Int64;
 import compiler.core.StdlibNames;
 
 typedef RecoveredParse = {

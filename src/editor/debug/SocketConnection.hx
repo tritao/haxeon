@@ -1,6 +1,6 @@
 package editor.debug;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.Eof;
 import haxe.io.Input;

@@ -449,7 +449,7 @@ class LocalBindingChecker extends BindingWalker {
 	 * too: a name is ASCII, and no byte of a multi-byte character is one.
 	 */
 	/** The first offset from `from` before `limit` in `bytes` where `name` is written as a whole word, or -1. */
-	public static function wordAt(bytes:haxe.io.Bytes, name:String, from:Int, limit:Int):Int {
+	public static function wordAt(bytes:std.bytes.Bytes, name:String, from:Int, limit:Int):Int {
 		if (name.isEmpty())
 			return -1;
 		var length = name.byteLength(),

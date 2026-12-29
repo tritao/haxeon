@@ -4,7 +4,7 @@ import compiler.core.AtomicSlab;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast;
-import haxe.ds.ReadOnlyArray;
+import std.collections.ReadonlyArray;
 import runtime.memory.MemoryFence;
 
 /** Index into an `AstBody`'s expression rows, or `NONE` (-1). */
@@ -279,7 +279,7 @@ final class AstSpanSlab {
 	static final unpacking = new sys.thread.Mutex();
 
 	var raw:AtomicSlab;
-	var packed:Null<haxe.io.Bytes>;
+	var packed:Null<std.bytes.Bytes>;
 	final count:Int;
 	var packsPoorly:Bool;
 
@@ -382,9 +382,9 @@ final class AstBody {
 	public static inline final BARE_REFERENCE = 1;
 
 	@:allow(compiler.syntax.AstBodyBuilder)
-	static final EMPTY_STRINGS:ReadOnlyArray<String> = [];
+	static final EMPTY_STRINGS:ReadonlyArray<String> = [];
 	@:allow(compiler.syntax.AstBodyBuilder)
-	static final EMPTY_FLOATS:ReadOnlyArray<Float> = [];
+	static final EMPTY_FLOATS:ReadonlyArray<Float> = [];
 
 	var released:Bool;
 
@@ -401,7 +401,7 @@ final class AstBody {
 	 * The slab as `pack` wrote it, LZ4-compressed. Kept once the body is read again, so that packing it once more frees the
 	 * slab and writes nothing.
 	 */
-	var packed:Null<haxe.io.Bytes>;
+	var packed:Null<std.bytes.Bytes>;
 
 	/** Whether `pack` found the slab packs to little less than it is, and leaves it. */
 	var packsPoorly:Bool;
@@ -421,11 +421,11 @@ final class AstBody {
 	public var rootStart:Int;
 	public var rootCount:Int;
 
-	public var strings:ReadOnlyArray<String>;
+	public var strings:ReadonlyArray<String>;
 
 	/** Whether `strings` holds the session's shared names (`pack`). */
 	var namesShared = false;
-	public var floats:ReadOnlyArray<Float>;
+	public var floats:ReadonlyArray<Float>;
 	public var cold:Null<AstBodyCold>;
 
 	function new() {
@@ -452,7 +452,7 @@ final class AstBody {
 	@:allow(compiler.semantic)
 	static function fromSlab(slab:AtomicSlab, spans:Null<AstSpanSlab>, intsBase:Int, slabIntsEnd:Int,
 			spanCount:Int, exprCount:Int, stmtBase:Int, poolBase:Int, extraSpanBase:Int, rootStart:Int, rootCount:Int,
-			strings:ReadOnlyArray<String>, floats:ReadOnlyArray<Float>,
+			strings:ReadonlyArray<String>, floats:ReadonlyArray<Float>,
 			cold:Null<AstBodyCold>):AstBody {
 		var body = new AstBody();
 		body.slab = slab;
@@ -1198,7 +1198,7 @@ final class AstBody {
 			case KHexBitsLiteral:
 				HexBitsLiteral(exprArg0At(id), span);
 			case KInt64Literal:
-				Int64Literal(haxe.Int64.make(exprArg0At(id), exprArg1At(id)), span);
+				Int64Literal(std.Int64.make(exprArg0At(id), exprArg1At(id)), span);
 			case KFloatLiteral:
 				FloatLiteral(floats[exprArg0At(id)], span);
 			case KQuantityLiteral:

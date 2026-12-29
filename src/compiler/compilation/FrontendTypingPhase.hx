@@ -1604,7 +1604,7 @@ class FrontendTypingPhase {
 		return low;
 	}
 
-	static function matchingMultiLines(bytes:haxe.io.Bytes, candidates:Null<Array<Int>>, line:haxe.io.Bytes,
+	static function matchingMultiLines(bytes:std.bytes.Bytes, candidates:Null<Array<Int>>, line:std.bytes.Bytes,
 			lineStart:Int, length:Int):Array<Int> {
 		var result:Array<Int> = [];
 		if (candidates == null)
@@ -1617,7 +1617,8 @@ class FrontendTypingPhase {
 		return result;
 	}
 
-	static function sameBytes(left:haxe.io.Bytes, leftStart:Int, right:haxe.io.Bytes, rightStart:Int, length:Int):Bool {
+	static function sameBytes(left:std.bytes.Bytes, leftStart:Int, right:std.bytes.Bytes, rightStart:Int,
+			length:Int):Bool {
 		for (offset in 0...length)
 			if (left.get(leftStart + offset) != right.get(rightStart + offset))
 				return false;

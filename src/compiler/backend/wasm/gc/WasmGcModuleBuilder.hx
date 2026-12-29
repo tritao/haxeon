@@ -432,7 +432,7 @@ class WasmGcModuleBuilder {
 			return null;
 		if (plan.staticDataTypeIndex < 0)
 			throw new InternalError("Wasm GC static data has no planned array type");
-		var blob = haxe.io.Bytes.alloc(staticData.end);
+		var blob = std.bytes.Bytes.alloc(staticData.end);
 		for (segment in staticData.segments)
 			blob.blit(segment.offset, segment.bytes, 0, segment.bytes.length);
 		module.data.push({

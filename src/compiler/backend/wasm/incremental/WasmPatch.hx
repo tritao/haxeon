@@ -7,7 +7,7 @@ import compiler.core.InternalError;
 import compiler.ir.IrFunction;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.codec.IrTypeCodec;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 import compiler.backend.wasm.WasmTypeIdPlan;

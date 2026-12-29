@@ -1,5 +1,6 @@
 package compiler.ffi.cxx;
 
+import std.Int64;
 import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ffi.cxx.CxxModel.CxxAlias;
@@ -19,7 +20,6 @@ import compiler.ffi.hxi.HxiModel.HxiOwnership;
 import compiler.ffi.hxi.HxiModel.HxiHandleDisposition;
 import compiler.ffi.hxi.HxiModel.HxiResultPolicy;
 import compiler.ffi.NativeCallPlan.NativeDispatch;
-import haxe.Int64;
 import compiler.ffi.hxi.HxiAbi;
 
 private typedef CxxCallbackType = {

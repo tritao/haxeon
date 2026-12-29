@@ -52,7 +52,7 @@ class IrOverrideBridges extends IrFunctionPass {
 	var index:Null<IrFunctionIndex> = null;
 	var currentRunNumber = 0;
 	var currentRunSince = 0;
-	var currentRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+	var currentRunChanged:Null<std.collections.ReadonlyArray<Int>> = null;
 	var bridges:Array<IrFunction> = [];
 	var rewrittenByName:IrObjectTable = IrObjectTable.of([]);
 	var adapters = new SymbolMap<IrFunction>();

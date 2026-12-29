@@ -8,11 +8,11 @@ import compiler.backend.wasm.WasmTypes.WasmSubtype;
 import compiler.backend.wasm.WasmTypes.WasmTypeGroup;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 typedef WasmDataSegment = {
 	final offset:Int;
-	final bytes:haxe.io.Bytes;
+	final bytes:std.bytes.Bytes;
 
 	/** Passive segments are not copied into memory; instructions such as `array.new_data` read them. */
 	@:optional final passive:Bool;
@@ -47,7 +47,7 @@ class WasmFunction {
 	 * A body already in binary form (locals, code and its `end`), as linked from a precompiled module
 	 * (WasmRuntimeLinker). Passes that rewrite instructions leave such a function alone.
 	 */
-	public final encodedBody:Null<haxe.io.Bytes>;
+	public final encodedBody:Null<std.bytes.Bytes>;
 
 	/** Every function and type `encodedBody` names, in order; null when nobody recorded them. */
 	public final encodedReferences:Null<Array<WasmEncodedReference>>;
@@ -56,7 +56,7 @@ class WasmFunction {
 	public var signature = -1;
 
 	public function new(name:String, type:WasmFunctionType, ?locals:Array<WasmLocal>, ?body:Array<WasmInstruction>,
-			?encodedBody:haxe.io.Bytes, ?encodedReferences:Array<WasmEncodedReference>) {
+			?encodedBody:std.bytes.Bytes, ?encodedReferences:Array<WasmEncodedReference>) {
 		this.name = name;
 		this.type = type;
 		this.locals = locals == null ? [] : locals;
@@ -79,7 +79,7 @@ typedef WasmExport = {
 
 typedef WasmCustomSection = {
 	final name:String;
-	final bytes:haxe.io.Bytes;
+	final bytes:std.bytes.Bytes;
 }
 
 /** In-memory Wasm module, kept separate from Haxeon lowering and byte encoding. */

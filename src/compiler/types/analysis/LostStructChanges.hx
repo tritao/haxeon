@@ -12,7 +12,7 @@ import compiler.types.TypedBody.TypedBodySwitchArm;
 import compiler.types.TypedBody.TypedBodySwitchPredicate;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedBody.TypedStmtId;
-import haxe.ds.ReadOnlyArray;
+import std.collections.ReadonlyArray;
 
 /**
  * Changes made to a struct local that nothing sees (W1004): a write into a struct local's own storage (a field, a
@@ -457,7 +457,7 @@ class LostStructChanges {
 		predicates(arm.predicates);
 	}
 
-	function predicates(list:ReadOnlyArray<TypedBodySwitchPredicate>):Void
+	function predicates(list:ReadonlyArray<TypedBodySwitchPredicate>):Void
 		for (predicate in list)
 			optional(predicate.valueExpr);
 

@@ -140,7 +140,7 @@ class WasmFunctionLower {
 	final exactTypes:compiler.ir.analysis.IrExactTypeFacts;
 	final nullValues:Map<Int, Bool> = [];
 	final typeValues:Map<Int, IrType> = [];
-	final constArrays:Map<Int, {element:IrType, length:Int, bytes:haxe.io.Bytes}> = [];
+	final constArrays:Map<Int, {element:IrType, length:Int, bytes:std.bytes.Bytes}> = [];
 	final skippedConstArrayRows:Map<Int, Bool> = [];
 
 	function new(context:WasmFunctionLowerContext) {
@@ -190,7 +190,7 @@ class WasmFunctionLower {
 			default: false;
 		};
 
-	function writeConstElement(bytes:haxe.io.Bytes, element:IrType, index:Int, valRow:Int):Void {
+	function writeConstElement(bytes:std.bytes.Bytes, element:IrType, index:Int, valRow:Int):Void {
 		var stride = WasmLayout.arrayStride(element), off = index * stride;
 		switch element {
 			case I8 | U8:
@@ -268,7 +268,7 @@ class WasmFunctionLower {
 									}
 									if (distinct >= 4 && distinct * 2 >= length) {
 										var stride = WasmLayout.arrayStride(elem),
-											bytes = haxe.io.Bytes.alloc(length * stride);
+											bytes = std.bytes.Bytes.alloc(length * stride);
 										for (w in writes) {
 											writeConstElement(bytes, elem, w.index, w.valRow);
 											skippedConstArrayRows.set(w.row, true);
@@ -1096,7 +1096,7 @@ class WasmFunctionLower {
 			case IrOpcode.ConstInt64:
 				var output = ir.value(ir.output(row));
 				emit(body, [
-					I64Const(haxe.Int64.make(ir.auxInt(row, 0), ir.auxInt(row, 1))),
+					I64Const(std.Int64.make(ir.auxInt(row, 0), ir.auxInt(row, 1))),
 					LocalSet(requiredLocal(values, output.id))
 				]);
 			case IrOpcode.ConstBool:
@@ -2812,7 +2812,7 @@ class WasmFunctionLower {
 			GlobalGet(state.top),
 			LocalTee(state.frame),
 			// The frame's size and a count of 0, in one store.
-			I64Const(haxe.Int64.ofInt(state.size)),
+			I64Const(std.Int64.ofInt(state.size)),
 			I64Store(WasmLayout.ROOT_FRAME_SIZE_OFFSET),
 			LocalGet(state.frame),
 			I32Const(state.size),

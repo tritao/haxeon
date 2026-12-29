@@ -50,7 +50,7 @@ class TypingContext {
 	 * The function values this body passes to parameters that do not keep them (`ClosureEscapes.isBorrowedParameter`): each such
 	 * argument as `ClosureEscapes.core` gives it, recorded when the call is resolved.
 	 */
-	var borrowed:Null<haxe.ds.ObjectMap<compiler.types.TypedAst.TypedExpression, Bool>> = null;
+	var borrowed:Null<runtime.ObjectMap<compiler.types.TypedAst.TypedExpression, Bool>> = null;
 
 	/** For each lambda written in this body, by name, the captures its own body keeps (`ClosureEscapes`). */
 	var keptByLambda:Null<Map<String, Map<String, compiler.types.analysis.ClosureEscapes.ClosureEscape>>> = null;
@@ -59,10 +59,10 @@ class TypingContext {
 	var assigned:Null<Map<Int, Bool>> = null;
 
 	/** The function values this body passes to parameters that do not keep them (`borrowed`). */
-	public function borrowedArguments():haxe.ds.ObjectMap<compiler.types.TypedAst.TypedExpression, Bool> {
+	public function borrowedArguments():runtime.ObjectMap<compiler.types.TypedAst.TypedExpression, Bool> {
 		var table = borrowed;
 		if (table == null)
-			borrowed = table = new haxe.ds.ObjectMap();
+			borrowed = table = new runtime.ObjectMap();
 		return table;
 	}
 

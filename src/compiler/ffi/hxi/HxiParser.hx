@@ -1,9 +1,9 @@
 package compiler.ffi.hxi;
 
+import std.Int64;
 import std.text.StringBuilder;
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
-import haxe.Int64;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;

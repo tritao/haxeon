@@ -1,8 +1,8 @@
 package profiler;
 
+import std.Int64;
 import compiler.core.InternalError;
-import haxe.Int64;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.FPHelper;
 import profiler.DiagnosticsTypes.DiagnosticsClockPair;
 import profiler.DiagnosticsTypes.DiagnosticsDataFrame;

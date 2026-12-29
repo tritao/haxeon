@@ -1,8 +1,8 @@
 package workspace;
 
 import std.text.StringBuilder;
-import haxe.io.Bytes;
-import haxe.io.BytesBuffer;
+import std.bytes.Bytes;
+import std.bytes.BytesBuffer;
 
 /**
 	`file:` URIs (RFC 8089) and the paths they name. A URI's path is percent-encoded UTF-8 (RFC 3986): `%XX` is a byte and

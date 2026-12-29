@@ -19,7 +19,7 @@ class CompilerTypeWriter {
 	final output:QueryStoreWriter;
 
 	/** By the field list of each anonymous type written, its number in the segment. */
-	final anonymous = new haxe.ds.ObjectMap<Array<AnonymousField>, Int>();
+	final anonymous = new runtime.ObjectMap<Array<AnonymousField>, Int>();
 
 	var anonymousCount = 0;
 

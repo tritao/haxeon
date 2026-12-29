@@ -23,7 +23,7 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr < UInt8 > to RawPtr<UInt8> {
 	}
 
 	/** Where the contents of `bytes` lie, which `bytes` keeps. */
-	public static inline function ofBytes(bytes:haxe.io.Bytes):AtomicSlab {
+	public static inline function ofBytes(bytes:std.bytes.Bytes):AtomicSlab {
 		var p:RawPtr<UInt8> = cast bytes.getData();
 		return p;
 	}
@@ -68,7 +68,7 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr < UInt8 > to RawPtr<UInt8> {
 		return this.castTo();
 
 	/** Reinterprets this slab as a typed `RawPtr<haxe.Int64>`. */
-	public inline function asInt64s():RawPtr<haxe.Int64>
+	public inline function asInt64s():RawPtr<Int64>
 		return this.castTo();
 
 	/** Reinterprets this slab as an untyped `RawPtr<Dynamic>` suitable for `Span.owner`. */
@@ -96,14 +96,14 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr < UInt8 > to RawPtr<UInt8> {
 	}
 
 	/** Loads the 64-bit `Int64` at `index` (in 8-byte units from the slab start). */
-	public inline function getInt64(index:Int):haxe.Int64 {
-		var p:RawPtr<haxe.Int64> = this.castTo();
+	public inline function getInt64(index:Int):Int64 {
+		var p:RawPtr<Int64> = this.castTo();
 		return p.offset(index).load();
 	}
 
 	/** Stores the 64-bit `Int64` `value` at `index` (in 8-byte units from the slab start). */
-	public inline function setInt64(index:Int, value:haxe.Int64):Void {
-		var p:RawPtr<haxe.Int64> = this.castTo();
+	public inline function setInt64(index:Int, value:Int64):Void {
+		var p:RawPtr<Int64> = this.castTo();
 		p.offset(index).store(value);
 	}
 
@@ -112,7 +112,7 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr < UInt8 > to RawPtr<UInt8> {
 		CollectedBlocks.copy(this, destByteOffset, source.asBytes(), sourceByteOffset, byteCount);
 
 	/** Copies `byteCount` bytes from this slab at `sourceByteOffset` into `target` at `destByteOffset`. */
-	public inline function copyToBytes(target:haxe.io.Bytes, destByteOffset:Int, sourceByteOffset:Int,
+	public inline function copyToBytes(target:std.bytes.Bytes, destByteOffset:Int, sourceByteOffset:Int,
 			byteCount:Int):Void
 		CollectedBlocks.copy((cast target.getData():RawPtr<UInt8>), destByteOffset, this, sourceByteOffset, byteCount);
 

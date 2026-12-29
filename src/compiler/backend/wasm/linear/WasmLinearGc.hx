@@ -150,7 +150,7 @@ class WasmLinearGc {
 		if (totalSize == 0)
 			return {denseAddress: 0, denseCount: 0, sparseAddress: 0, sparseCount: 0, end: start};
 
-		var bytes = haxe.io.Bytes.alloc(totalSize);
+		var bytes = std.bytes.Bytes.alloc(totalSize);
 		function encodeDesc(kind:Int, index:Int):Int
 			return switch kind {
 				case 0: TRACE_LEAF;

@@ -28,7 +28,7 @@ import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedInterface;
 import compiler.types.TypedAst.TypedNative;
 import compiler.types.TypedDeclarations.ModuleTypedDeclarations;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
 import sys.FileSystem;
 import sys.io.File;

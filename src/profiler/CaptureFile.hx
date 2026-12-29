@@ -1,8 +1,8 @@
 package profiler;
 
-import haxe.Int64;
+import std.Int64;
 import haxe.Timer;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import profiler.DiagnosticsCodec.DiagnosticsFrames;
 import profiler.DiagnosticsTypes.DiagnosticsFrame;
 import sys.io.File;

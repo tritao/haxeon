@@ -42,7 +42,7 @@ class WasmBodyScratch {
 	public final nullNone:WasmInstruction = RefNull(None);
 
 	public final zeroI32:WasmInstruction = I32Const(0);
-	public final zeroI64:WasmInstruction = I64Const(haxe.Int64.ofInt(0));
+	public final zeroI64:WasmInstruction = I64Const(std.Int64.ofInt(0));
 	public final zeroF32:WasmInstruction = F32Const(0.0);
 	public final zeroF64:WasmInstruction = F64Const(0.0);
 

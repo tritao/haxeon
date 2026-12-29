@@ -45,8 +45,8 @@ typedef HlAssemblerState = {
 	/** Globals the published module holds. Absent in older baselines, which published no literal globals. */
 	@:optional final publishedGlobals:Int;
 
-	final symbols:haxe.io.Bytes;
-	final cache:haxe.io.Bytes;
+	final symbols:std.bytes.Bytes;
+	final cache:std.bytes.Bytes;
 	@:optional final runtimeNatives:Array<IrNative>;
 
 	/** Names of the C dispatch natives, which follow the runtime natives in the layout. Absent in older baselines. */
@@ -1045,7 +1045,7 @@ class HlModuleAssembler {
 
 	/** Of the regenerated functions, those that differ from their form in the resumed module, or that it does not have. */
 	static function changedSinceResumed(regenerated:Array<String>, program:IrProgram,
-			resumed:Map<String, haxe.io.Bytes>):Array<String> {
+			resumed:Map<String, std.bytes.Bytes>):Array<String> {
 		var current = new SymbolMap<IrFunction>();
 		for (fn in program.functions)
 			current.set(fn.symbol.symbolId(), fn);
@@ -1070,7 +1070,7 @@ class HlModuleAssembler {
 	 * assemblers of the revisions a session can take back would each hold a program.
 	 */
 	public function assemble(program:IrProgram, regenerated:Array<String>, decision:PatchDecision,
-			?movesSlot:(name:String) -> Bool, ?resumed:Map<String, haxe.io.Bytes>,
+			?movesSlot:(name:String) -> Bool, ?resumed:Map<String, std.bytes.Bytes>,
 			?verified:IrVerifyProgram,
 			?programChange:compiler.ir.pipeline.IrFunctionStages.ProgramChange):HlAssemblyResult {
 		var startedAt = Sys.time() * 1000.0, sources = this.sources ?? new SourceAnchors([]);

@@ -3,7 +3,7 @@ package cli;
 import std.text.StringBuilder;
 import compiler.core.Paths;
 import compiler.core.UsageError;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
 import project.PackageManifest;

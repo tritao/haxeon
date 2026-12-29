@@ -13,7 +13,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.DimensionFactor;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedBody.TypedExprKind;
-import haxe.ds.ReadOnlyArray;
+import std.collections.ReadonlyArray;
 
 /**
  * Compile-time F#-lite dimensional algebra over sparse user-declared `(dimId, exp)` vectors:
@@ -36,7 +36,7 @@ class DimensionalOps {
 	 * - the unique in-scope named dimensional `abstract(Float)` matching `dims`;
 	 * - otherwise anonymous `TQuantity(dims)`.
 	 */
-	public static function resolveResultType(session:TypingSession, dims:ReadOnlyArray<DimensionFactor>,
+	public static function resolveResultType(session:TypingSession, dims:ReadonlyArray<DimensionFactor>,
 			filePath:String,
 			expectedType:Null<CompilerType>, ?preferredAbstract:CompilerType):CompilerType {
 		if (dims.length == 0)
@@ -123,8 +123,8 @@ class DimensionalOps {
 			rd = session.declarations.dimensionOfType(rt);
 		if (ld == null && rd == null)
 			return TypedExprId.NONE;
-		var leftDims:ReadOnlyArray<DimensionFactor> = DimensionAlgebra.EMPTY,
-			rightDims:ReadOnlyArray<DimensionFactor> = DimensionAlgebra.EMPTY,
+		var leftDims:ReadonlyArray<DimensionFactor> = DimensionAlgebra.EMPTY,
+			rightDims:ReadonlyArray<DimensionFactor> = DimensionAlgebra.EMPTY,
 			leftF:TypedExprId = TypedExprId.NONE,
 			rightF:TypedExprId = TypedExprId.NONE;
 		if (ld != null) {
@@ -264,7 +264,7 @@ class DimensionalOps {
 		};
 
 	static function describeWithDims(session:TypingSession, type:CompilerType,
-			dims:ReadOnlyArray<DimensionFactor>):String {
+			dims:ReadonlyArray<DimensionFactor>):String {
 		var shown = describeType(session, type),
 			dimText = DimensionAlgebra.display(dims);
 		return shown == dimText ? shown : '$shown ($dimText)';

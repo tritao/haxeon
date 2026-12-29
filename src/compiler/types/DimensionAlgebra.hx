@@ -3,7 +3,7 @@ package compiler.types;
 import compiler.core.QualifiedName;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.DimensionFactor;
-import haxe.ds.ReadOnlyArray;
+import std.collections.ReadonlyArray;
 
 /**
  * Pure compile-time algebra over canonical sorted sparse `(dimension, exponent)` vectors.
@@ -14,10 +14,10 @@ import haxe.ds.ReadOnlyArray;
  * - The empty vector `[]` represents dimensionless `Float`.
  */
 class DimensionAlgebra {
-	public static final EMPTY:ReadOnlyArray<DimensionFactor> = [];
+	public static final EMPTY:ReadonlyArray<DimensionFactor> = [];
 
 	/** Canonicalize an arbitrary factor list: sort by dimension name, merge duplicates, drop zeros. */
-	public static function canonical(factors:ReadOnlyArray<DimensionFactor>):ReadOnlyArray<DimensionFactor> {
+	public static function canonical(factors:ReadonlyArray<DimensionFactor>):ReadonlyArray<DimensionFactor> {
 		if (factors.length == 0)
 			return EMPTY;
 		var sorted = factors.copy();
@@ -39,7 +39,7 @@ class DimensionAlgebra {
 	}
 
 	/** Componentwise equality of two canonical sparse dimension vectors. */
-	public static function equals(left:ReadOnlyArray<DimensionFactor>, right:ReadOnlyArray<DimensionFactor>):Bool {
+	public static function equals(left:ReadonlyArray<DimensionFactor>, right:ReadonlyArray<DimensionFactor>):Bool {
 		if (left == right)
 			return true;
 		if (left.length != right.length)
@@ -51,17 +51,17 @@ class DimensionAlgebra {
 	}
 
 	/** Componentwise addition of exponents (`left * right`), dropping zero sums. */
-	public static function multiply(left:ReadOnlyArray<DimensionFactor>,
-			right:ReadOnlyArray<DimensionFactor>):ReadOnlyArray<DimensionFactor>
+	public static function multiply(left:ReadonlyArray<DimensionFactor>,
+			right:ReadonlyArray<DimensionFactor>):ReadonlyArray<DimensionFactor>
 		return combine(left, right, 1);
 
 	/** Componentwise subtraction of exponents (`left / right`), dropping zero differences. */
-	public static function divide(left:ReadOnlyArray<DimensionFactor>,
-			right:ReadOnlyArray<DimensionFactor>):ReadOnlyArray<DimensionFactor>
+	public static function divide(left:ReadonlyArray<DimensionFactor>,
+			right:ReadonlyArray<DimensionFactor>):ReadonlyArray<DimensionFactor>
 		return combine(left, right, -1);
 
 	/** Raise every exponent in `base` by integer `exponent`. */
-	public static function power(base:ReadOnlyArray<DimensionFactor>, exponent:Int):ReadOnlyArray<DimensionFactor> {
+	public static function power(base:ReadonlyArray<DimensionFactor>, exponent:Int):ReadonlyArray<DimensionFactor> {
 		if (exponent == 0 || base.length == 0)
 			return EMPTY;
 		if (exponent == 1)
@@ -70,7 +70,7 @@ class DimensionAlgebra {
 	}
 
 	/** Halve every exponent if all exponents are even; returns null if any exponent is odd. */
-	public static function sqrt(dims:ReadOnlyArray<DimensionFactor>):Null<ReadOnlyArray<DimensionFactor>> {
+	public static function sqrt(dims:ReadonlyArray<DimensionFactor>):Null<ReadonlyArray<DimensionFactor>> {
 		for (f in dims)
 			if ((f.exponent & 1) != 0)
 				return null;
@@ -80,7 +80,7 @@ class DimensionAlgebra {
 	}
 
 	/** First factor with an odd exponent (for clear `sqrt` diagnostics), or null if all are even. */
-	public static function firstOdd(dims:ReadOnlyArray<DimensionFactor>):Null<DimensionFactor> {
+	public static function firstOdd(dims:ReadonlyArray<DimensionFactor>):Null<DimensionFactor> {
 		for (f in dims)
 			if ((f.exponent & 1) != 0)
 				return f;
@@ -88,7 +88,7 @@ class DimensionAlgebra {
 	}
 
 	/** Deterministic canonical signature key for `SemanticSignature`, hashing, and codecs. */
-	public static function key(dims:ReadOnlyArray<DimensionFactor>):String {
+	public static function key(dims:ReadonlyArray<DimensionFactor>):String {
 		if (dims.length == 0)
 			return "";
 		var parts = [for (f in dims) f.dimension.name + ":" + f.exponent];
@@ -99,7 +99,7 @@ class DimensionAlgebra {
 	 * Human-readable dimension notation for diagnostics and hover (e.g. `Length^4`, `Pixel / Length`,
 	 * `Length^2 * Mass / Time^2`, `Time^-1`).
 	 */
-	public static function display(dims:ReadOnlyArray<DimensionFactor>, ?labelOf:(DeclarationId) -> String):String {
+	public static function display(dims:ReadonlyArray<DimensionFactor>, ?labelOf:(DeclarationId) -> String):String {
 		if (dims.length == 0)
 			return "Float";
 		inline function formatFactor(f:DimensionFactor, exp:Int):String {
@@ -122,8 +122,8 @@ class DimensionAlgebra {
 		return negatives.length == 1 ? '$numerator / $denominator' : '$numerator / ($denominator)';
 	}
 
-	static function combine(left:ReadOnlyArray<DimensionFactor>, right:ReadOnlyArray<DimensionFactor>,
-			sign:Int):ReadOnlyArray<DimensionFactor> {
+	static function combine(left:ReadonlyArray<DimensionFactor>, right:ReadonlyArray<DimensionFactor>,
+			sign:Int):ReadonlyArray<DimensionFactor> {
 		if (left.length == 0 && sign == 1)
 			return right;
 		if (right.length == 0)

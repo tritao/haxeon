@@ -2,7 +2,7 @@ package compiler.query;
 
 import compiler.query.QueryStore.SegmentChecksum;
 import compiler.query.QueryStore.StoreUnreadable;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** Decoded framing metadata from a query store segment's prologue and trailer (`QueryStoreFormat.openFrame`). */
 typedef SegmentFrame = {

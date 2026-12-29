@@ -35,7 +35,7 @@ typedef RedundantBoolean = {
 class RedundantBooleans {
 	/** `code` is a file's code tokens (`FormatTokenTools.code`); `source` is the raw file text. */
 	public static function find(code:Array<FormatToken>, source:String):Array<RedundantBoolean> {
-		var bytes = haxe.io.Bytes.ofString(source), found:Array<RedundantBoolean> = [], i = 0;
+		var bytes = std.bytes.Bytes.ofString(source), found:Array<RedundantBoolean> = [], i = 0;
 		while (i < code.length) {
 			// Pattern 1: `if (cond) return true; else return false;` and `if (cond) return true; return false;` (and vice versa).
 			if (kindOf(code[i]) == TokenKind.If && i + 1 < code.length
@@ -216,10 +216,10 @@ class RedundantBooleans {
 		};
 	}
 
-	static function sliceBytes(bytes:haxe.io.Bytes, start:Int, end:Int):String
+	static function sliceBytes(bytes:std.bytes.Bytes, start:Int, end:Int):String
 		return end > start ? bytes.getString(start, end - start) : "";
 
-	static function hasComment(bytes:haxe.io.Bytes, start:Int, end:Int):Bool {
+	static function hasComment(bytes:std.bytes.Bytes, start:Int, end:Int):Bool {
 		var slice = sliceBytes(bytes, start, end);
 		return slice.contains("//") || slice.contains("/*");
 	}

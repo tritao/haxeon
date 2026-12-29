@@ -15,7 +15,7 @@ import compiler.ir.IrFunction.IrValueArraySlotOperation;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrValueId;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * A function's body as bytes (ADR 0025, 6 and 7; `docs/design/IR_CORE_COLUMNS.md`, step 5): a header, a table of sections, and
@@ -148,7 +148,7 @@ class IrBodyCodec {
 		#end
 		var codec = new IrBodyCodec(identities, true), fill = codec.fill;
 		#if hl
-		var rawScratch = haxe.io.Bytes.alloc(0), packedScratch = haxe.io.Bytes.alloc(0);
+		var rawScratch = std.bytes.Bytes.alloc(0), packedScratch = std.bytes.Bytes.alloc(0);
 		#end
 		var headers = headerBuffer(bodies);
 		for (body in bodies) {
@@ -156,16 +156,16 @@ class IrBodyCodec {
 			#if hl
 			if (size >= COMPRESS_THRESHOLD) {
 				if (rawScratch.length < size)
-					rawScratch = haxe.io.Bytes.alloc(size + (size >> 2));
+					rawScratch = std.bytes.Bytes.alloc(size + (size >> 2));
 				codec.fill(rawScratch, 0);
 				var maxPacked = std.compression.Lz4Block.maxCompressedSize(size);
 				if (packedScratch.length < maxPacked)
-					packedScratch = haxe.io.Bytes.alloc(maxPacked + (maxPacked >> 2));
+					packedScratch = std.bytes.Bytes.alloc(maxPacked + (maxPacked >> 2));
 				var packedSize = std.compression.Lz4Block.compressInto(rawScratch, size, packedScratch,
 					std.compression.Lz4Block.FAST);
 				if (packedSize > 0 && packedSize < size) {
 					output.int(size);
-					var view = haxe.io.Bytes.view(packedScratch, 0, packedSize);
+					var view = std.bytes.Bytes.view(packedScratch, 0, packedSize);
 					output.bytes(view);
 				} else {
 					output.int(0);
@@ -450,7 +450,7 @@ class IrBodyCodec {
 	final kind:Array<Int> = [];
 
 	/** While `fill` writes: its bytes, where the pools start in them, and how many entries each pool has. */
-	var target:Bytes = haxe.io.Bytes.alloc(0);
+	var target:Bytes = std.bytes.Bytes.alloc(0);
 
 	var intsAt = 0;
 	var floatsAt = 0;
@@ -675,11 +675,11 @@ class IrBodyCodec {
 	 * writing filled them. The sections after the tables start on 8-byte boundaries wherever they begin, so the move is one copy.
 	 */
 	function alone(body:IrBody):Bytes {
-		var size = measure(body), written = haxe.io.Bytes.alloc(size);
+		var size = measure(body), written = std.bytes.Bytes.alloc(size);
 		fill(written, 0);
 		var from = offsets[VALUE_TYPES];
 		identities.measure(lengths);
-		var total = place(lengths, offsets), result = haxe.io.Bytes.alloc(total);
+		var total = place(lengths, offsets), result = std.bytes.Bytes.alloc(total);
 		writeHead(result, 0, fingerprint ? FINGERPRINT : IDENTIFIED, lengths, offsets);
 		result.blit(offsets[META], written, offsets[META], from - offsets[META]);
 		identities.fill(result, 0, offsets);
@@ -2134,12 +2134,12 @@ private class SharedCompressWorker {
 	static inline final SLAB_SIZE = 64 * 1024;
 
 	final codec:IrBodyCodec;
-	var rawScratch:haxe.io.Bytes = haxe.io.Bytes.alloc(16384);
-	var packedScratch:haxe.io.Bytes = haxe.io.Bytes.alloc(16384);
-	var slab:haxe.io.Bytes = haxe.io.Bytes.alloc(0);
+	var rawScratch:std.bytes.Bytes = std.bytes.Bytes.alloc(16384);
+	var packedScratch:std.bytes.Bytes = std.bytes.Bytes.alloc(16384);
+	var slab:std.bytes.Bytes = std.bytes.Bytes.alloc(0);
 	var slabPos:Int = 0;
 	public var lastUncompressedSize:Int = 0;
-	public var lastSlab:Null<haxe.io.Bytes> = null;
+	public var lastSlab:Null<std.bytes.Bytes> = null;
 	public var lastOffset:Int = 0;
 	public var lastLength:Int = 0;
 	public var lastMissing:Null<MissingIdentities> = null;
@@ -2160,7 +2160,7 @@ private class SharedCompressWorker {
 		}
 		var size = codec.measureReadOnly(body, metaData, metaBase, kindData, kindStart, kindLen);
 		if (rawScratch.length < size)
-			rawScratch = haxe.io.Bytes.alloc(size + (size >> 2));
+			rawScratch = std.bytes.Bytes.alloc(size + (size >> 2));
 		var missing = codec.tryFillReadOnly(rawScratch, 0);
 		if (missing != null) {
 			lastMissing = missing;
@@ -2178,7 +2178,7 @@ private class SharedCompressWorker {
 			kindStart:Int, kindLen:Int):Void {
 		var size = codec.measureReadOnly(body, metaData, metaBase, kindData, kindStart, kindLen);
 		if (rawScratch.length < size)
-			rawScratch = haxe.io.Bytes.alloc(size + (size >> 2));
+			rawScratch = std.bytes.Bytes.alloc(size + (size >> 2));
 		codec.fillReadOnly(rawScratch, 0);
 		compressRaw(size);
 	}
@@ -2187,7 +2187,7 @@ private class SharedCompressWorker {
 		if (size >= IrBodyCodec.COMPRESS_THRESHOLD) {
 			var maxPacked = std.compression.Lz4Block.maxCompressedSize(size);
 			if (packedScratch.length < maxPacked)
-				packedScratch = haxe.io.Bytes.alloc(maxPacked + (maxPacked >> 2));
+				packedScratch = std.bytes.Bytes.alloc(maxPacked + (maxPacked >> 2));
 			var packedSize = std.compression.Lz4Block.compressInto(rawScratch, size, packedScratch,
 				std.compression.Lz4Block.FAST);
 			if (packedSize > 0 && packedSize < size) {
@@ -2200,9 +2200,9 @@ private class SharedCompressWorker {
 		emitIntoSlab(rawScratch, size);
 	}
 
-	inline function emitIntoSlab(src:haxe.io.Bytes, len:Int):Void {
+	inline function emitIntoSlab(src:std.bytes.Bytes, len:Int):Void {
 		if (slabPos + len > slab.length) {
-			slab = haxe.io.Bytes.alloc(len > SLAB_SIZE ? len : SLAB_SIZE);
+			slab = std.bytes.Bytes.alloc(len > SLAB_SIZE ? len : SLAB_SIZE);
 			slabPos = 0;
 		}
 		if (len > 0)

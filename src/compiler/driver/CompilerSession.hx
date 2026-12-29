@@ -36,7 +36,7 @@ import compiler.query.QueryStore.StoredQueries;
 import compiler.types.analysis.PurityInference;
 import compiler.types.analysis.ScopeScratch;
 import haxe.Json;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import std.fs.FileStamp;
 import sys.FileSystem;
 import sys.io.File;

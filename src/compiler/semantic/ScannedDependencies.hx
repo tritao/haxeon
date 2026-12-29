@@ -61,11 +61,11 @@ class BodyReferences {
  */
 @:allow(compiler.modules.StoredModules)
 class StoredReferences {
-	static final EMPTY_VALUES:haxe.ds.ReadOnlyArray<String> = [];
+	static final EMPTY_VALUES:std.collections.ReadonlyArray<String> = [];
 	public static final EMPTY = new StoredReferences(EMPTY_VALUES, 0, 0);
 
 	/** The names, then the types, then the methods, each part in its map's order. */
-	var values:haxe.ds.ReadOnlyArray<String>;
+	var values:std.collections.ReadonlyArray<String>;
 
 	/** Whether `values` are the session's shared strings (`shareNames`). */
 	var shared = false;
@@ -80,7 +80,7 @@ class StoredReferences {
 	 */
 	public final scannedAt:Int;
 
-	function new(values:haxe.ds.ReadOnlyArray<String>, typesStart:Int, methodsStart:Int, scannedAt = 0) {
+	function new(values:std.collections.ReadonlyArray<String>, typesStart:Int, methodsStart:Int, scannedAt = 0) {
 		this.values = values;
 		this.typesStart = typesStart;
 		this.methodsStart = methodsStart;

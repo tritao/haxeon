@@ -121,7 +121,7 @@ class SharedMutableStatics {
 	}
 
 	/** Words Haxe reads as modifiers of a field, which its lexer leaves identifiers. */
-	static final MODIFIERS:haxe.ds.ReadOnlyArray<String> = ["override", "dynamic", "macro", "extern"];
+	static final MODIFIERS:std.collections.ReadonlyArray<String> = ["override", "dynamic", "macro", "extern"];
 
 	/**
 	 * Whether the `var` whose name ends before `index` has storage: it does unless it is a property both of whose accessors do
@@ -184,7 +184,7 @@ class SharedMutableStatics {
 	}
 
 	/** The library's types whose values change after `new`: collections, buffers, and the thread-local slot and locks. */
-	static final CONTAINERS:haxe.ds.ReadOnlyArray<String> = [
+	static final CONTAINERS:std.collections.ReadonlyArray<String> = [
 		"Array", "List", "Map", "StringMap", "IntMap", "ObjectMap", "EnumValueMap", "HashMap", "BalancedTree",
 		"GenericStack", "Vector",
 		"StringBuf", "BytesBuffer", "Tls", "Mutex", "Lock", "Deque"

@@ -498,7 +498,7 @@ class AppRunner {
 	 * The imports of a WebAssembly module, from its import section: each one's module, name and whether it is a function. Value
 	 * types of the GC proposal (wasm-gc) are read as far as an import needs: a reference type's heap type.
 	 */
-	static function wasmImports(bytes:haxe.io.Bytes):Array<{module:String, name:String, isFunction:Bool}> {
+	static function wasmImports(bytes:std.bytes.Bytes):Array<{module:String, name:String, isFunction:Bool}> {
 		var position = 8;
 		if (bytes.length < 8 || bytes.getInt32(0) != 0x6d736100)
 			throw new UsageError("The program is not a WebAssembly module");

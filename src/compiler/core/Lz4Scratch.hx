@@ -1,6 +1,6 @@
 package compiler.core;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** The buffers a packer lays a body out and LZ4-compresses it in (`Lz4Block.compressInto`), reused across bodies by the one thread that packs. */
 @:nullSafety(Strict)

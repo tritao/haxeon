@@ -3,7 +3,7 @@ package cli.dev;
 import cli.dev.SuiteManifest.Suite;
 import cli.dev.SuiteManifest.SuiteFilter;
 import compiler.core.Paths;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import platform.ProcessStatus;
 import project.Sdk;
 import std.fs.FileTree;

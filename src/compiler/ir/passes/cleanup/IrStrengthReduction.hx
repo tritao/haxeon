@@ -126,7 +126,7 @@ class IrStrengthReduction {
 
 	/** A normal binary power of two whose reciprocal is also normal. */
 	public static function exactNormalReciprocal(value:Float):Bool {
-		var bits = haxe.io.Bytes.alloc(8);
+		var bits = std.bytes.Bytes.alloc(8);
 		bits.setDouble(0, value);
 		var low = bits.getInt32(0), high = bits.getInt32(4);
 		var exponent = (high >>> 20) & 0x7ff;

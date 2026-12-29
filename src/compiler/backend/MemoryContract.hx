@@ -1,7 +1,7 @@
 package compiler.backend;
 
 import compiler.core.InternalError;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.BytesOutput;
 import sys.io.File;
 

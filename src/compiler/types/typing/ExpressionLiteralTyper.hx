@@ -114,16 +114,16 @@ class ExpressionLiteralTyper {
 			var expected = compiler.types.Monomorphs.follow(expectedType);
 			switch expected {
 				case TFloat:
-					return b.emitFloatLiteral(int64ToFloat(haxe.Int64.make(high, low)), TFloat, span);
+					return b.emitFloatLiteral(int64ToFloat(std.Int64.make(high, low)), TFloat, span);
 				case TNativeScalar("f32"):
-					return b.emitFloatLiteral(int64ToFloat(haxe.Int64.make(high, low)), expected, span);
+					return b.emitFloatLiteral(int64ToFloat(std.Int64.make(high, low)), expected, span);
 				case TNativeScalar("u32") if (high == 0):
 					return b.emitIntLiteral(low, expected, span);
 				case TNativeScalar("u64"):
 					return b.emitCastId(b.emitInt64Literal(high, low, TInt64, span), expected, span);
 				case TInt | TNativeScalar(_):
 					throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
-						'Integer literal ${haxe.Int64.toStr(haxe.Int64.make(high, low))} is outside the 32-bit range of Int: it is an Int64',
+						'Integer literal ${std.Int64.toStr(std.Int64.make(high, low))} is outside the 32-bit range of Int: it is an Int64',
 						span));
 				case _:
 			}
@@ -132,7 +132,7 @@ class ExpressionLiteralTyper {
 	}
 
 	/** `value` as the nearest Float, from its halves: both compilers' Int64 have `high` and `low`. */
-	static function int64ToFloat(value:haxe.Int64):Float {
+	static function int64ToFloat(value:Int64):Float {
 		var low = value.low;
 		return value.high * 4294967296.0 + (low < 0 ? low + 4294967296.0 : low);
 	}

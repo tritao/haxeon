@@ -1,7 +1,7 @@
 package compiler.syntax;
 
 import compiler.core.QualifiedName;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * Identifier names, one `String` per distinct name: a name read again is found from its bytes, without making a string.

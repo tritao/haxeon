@@ -80,10 +80,10 @@ class IrContributionSummary<T> {
 	 * uses what only one thread may.
 	 */
 	public function collect(database:compiler.query.QueryDatabase, functions:Array<IrFunction>,
-			@:escaping read:(IrFunction) -> haxe.ds.ReadOnlyArray<T>,
+			@:escaping read:(IrFunction) -> std.collections.ReadonlyArray<T>,
 			text:(T) -> String, checks:Bool, what:String,
 			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun, ?memos:IrStageMemos,
-			?reader:() -> ((IrFunction) -> haxe.ds.ReadOnlyArray<T>)):Array<T> {
+			?reader:() -> ((IrFunction) -> std.collections.ReadonlyArray<T>)):Array<T> {
 		var summary = keys;
 		var prevKeys = lastKeys, prevVersions = lastVersions;
 		var count = functions.length, noted = visits;
@@ -168,8 +168,8 @@ class IrContributionSummary<T> {
 	 * earlier collection that left `lastKeys`).
 	 */
 	function readAhead(functions:Array<IrFunction>, places:Null<Array<Int>>, memos:Null<IrStageMemos>,
-			@:escaping reader:() -> ((IrFunction) -> haxe.ds.ReadOnlyArray<T>)):Map<Int, haxe.ds.ReadOnlyArray<T>> {
-		var read:Map<Int, haxe.ds.ReadOnlyArray<T>> = [],
+			@:escaping reader:() -> ((IrFunction) -> std.collections.ReadonlyArray<T>)):Map<Int, std.collections.ReadonlyArray<T>> {
+		var read:Map<Int, std.collections.ReadonlyArray<T>> = [],
 			count = places == null ? functions.length : places.length;
 		if (memos == null || count < compiler.ir.pipeline.IrFunctionStages.PARALLEL_MIN_FUNCTIONS)
 			return read;
@@ -196,7 +196,7 @@ class IrContributionSummary<T> {
 	 * does for it, in the time of the one function.
 	 */
 	public function update(database:compiler.query.QueryDatabase, fn:IrFunction,
-			read:(IrFunction) -> haxe.ds.ReadOnlyArray<T>, text:(T) -> String):Void {
+			read:(IrFunction) -> std.collections.ReadonlyArray<T>, text:(T) -> String):Void {
 		var key = fn.symbol.functionKey();
 		if (keys.hasFrom(key, fn.version))
 			return;
@@ -220,7 +220,7 @@ class IrContributionSummary<T> {
 		return keys.changedAt(database, 0);
 
 	/** The keys of the items `fn` named when last collected (`collect`), in the order it named them; read each with `item`. */
-	public function namedBy(fn:IrFunction):haxe.ds.ReadOnlyArray<Int> {
+	public function namedBy(fn:IrFunction):std.collections.ReadonlyArray<Int> {
 		var named = keys.contribution(fn.symbol.functionKey());
 		return named == null ? none : named;
 	}
@@ -229,13 +229,13 @@ class IrContributionSummary<T> {
 	public inline function item(key:Int):T
 		return items[key];
 
-	function keysOf(named:haxe.ds.ReadOnlyArray<T>, text:(T) -> String):Array<Int>
+	function keysOf(named:std.collections.ReadonlyArray<T>, text:(T) -> String):Array<Int>
 		return named.length == 0 ? none : [for (item in named) {
 			var identity = text(item), known = ids.get(SymbolTable.intern(identity));
 			known != null ? known : intern(identity, item);
 		}];
 
-	static function sameKeys(left:Null<haxe.ds.ReadOnlyArray<Int>>, right:Array<Int>):Bool {
+	static function sameKeys(left:Null<std.collections.ReadonlyArray<Int>>, right:Array<Int>):Bool {
 		if (left == null || left.length != right.length)
 			return false;
 		for (index in 0...right.length)

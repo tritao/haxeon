@@ -835,7 +835,7 @@ class HlSymbolTable {
 
 	/** Length in UTF-16 code units, independent of the host's own String encoding. */
 	public static function utf16Length(value:String):Int {
-		var bytes = haxe.io.Bytes.ofString(value), length = 0;
+		var bytes = std.bytes.Bytes.ofString(value), length = 0;
 		for (index in 0...bytes.length) {
 			var byte = bytes.get(index);
 			if ((byte & 0xC0) != 0x80)
@@ -846,7 +846,7 @@ class HlSymbolTable {
 
 	/** Length in UTF-8 bytes, independent of the host's own String encoding. */
 	public static function utf8ByteLength(value:String):Int
-		return haxe.io.Bytes.ofString(value).length;
+		return std.bytes.Bytes.ofString(value).length;
 
 	public function internEnum(enumDecl:IrEnum):Int {
 		var key = SymbolTable.intern('enum:${enumDecl.name}');

@@ -1,10 +1,10 @@
 package profiler;
 
+import std.Int64;
 import std.text.StringBuilder;
 import compiler.core.InternalError;
-import haxe.Int64;
 import haxe.Timer;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import profiler.DiagnosticsCodec.DiagnosticsClock;
 import profiler.DiagnosticsCodec.DiagnosticsFrames;
 import profiler.DiagnosticsCodec.DiagnosticsReader;

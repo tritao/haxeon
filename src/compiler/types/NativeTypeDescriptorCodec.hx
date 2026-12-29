@@ -9,7 +9,7 @@ import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorData;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorDefault;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorField;
 import haxe.Json;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 

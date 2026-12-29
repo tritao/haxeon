@@ -143,7 +143,7 @@ class QueryDatabase {
 		return [for (kind in kinds) kind.memoryUsage()];
 
 	/** Every registered kind in registration order, for the census that releases them one at a time. */
-	public function registeredKinds():haxe.ds.ReadOnlyArray<QueryKindBase>
+	public function registeredKinds():std.collections.ReadonlyArray<QueryKindBase>
 		return kinds;
 
 	/** Names of any registered kinds whose `QueryMemoryClass` has not been explicitly declared. */
@@ -252,7 +252,7 @@ class QueryDatabase {
 	}
 
 	/** Segment byte buffers loaded into this database, kept so `close()` can unmap them deterministically. */
-	var mappedSegments:Array<haxe.io.Bytes> = [];
+	var mappedSegments:Array<std.bytes.Bytes> = [];
 
 	/** The project store revision a delta can extend, or zero when a whole save is required. */
 	public var savedAt(default, null) = 0;
@@ -369,7 +369,7 @@ class QueryDatabase {
 	 * (`ComputedQueryKind`). Returns false, loading nothing, when a segment is not a store of this
 	 * version or of `identity`, or the segments are not in order.
 	 */
-	public function load(identity:String, segments:Array<haxe.io.Bytes>, prefixMatch:Bool = false,
+	public function load(identity:String, segments:Array<std.bytes.Bytes>, prefixMatch:Bool = false,
 			independentSegments:Bool = false):Bool {
 		if (revision != 1 || computations != 0 || lastCommit != 0)
 			throw new compiler.core.InternalError("a query store is loaded into a new database");
@@ -711,7 +711,7 @@ class QueryDatabase {
 	 * when the segment is not a store of this version or of `identity`, or holds no such section. For a kind read on its own,
 	 * without a load (`compiler.compilation.BuildResults.answer`).
 	 */
-	public static function storedSection(identity:String, segment:haxe.io.Bytes,
+	public static function storedSection(identity:String, segment:std.bytes.Bytes,
 			name:String):Null<compiler.query.QueryStore.QueryStoreReader> {
 		var input = compiler.query.QueryStore.QueryStoreReader.open(segment);
 		if (input == null || input.header.length != 2 || input.text() != identity)
@@ -733,7 +733,7 @@ class QueryDatabase {
 	 * not a store of this version or of `identity`, or its first table is not `name`. For objects read again from a store this
 	 * process wrote, without a load (`compiler.ir.codec.IrFunctionTable.evict`).
 	 */
-	public static function storedFirstTable(identity:String, segment:haxe.io.Bytes,
+	public static function storedFirstTable(identity:String, segment:std.bytes.Bytes,
 			name:String):Null<compiler.query.QueryStore.QueryStoreReader> {
 		var input = compiler.query.QueryStore.QueryStoreReader.open(segment);
 		if (input == null || input.header.length != 2 || input.text() != identity)

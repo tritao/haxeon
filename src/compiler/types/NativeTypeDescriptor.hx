@@ -1,8 +1,8 @@
 package compiler.types;
 
 import std.text.StringBuilder;
-import haxe.crypto.Sha256;
-import haxe.io.Bytes;
+import std.crypto.Sha256;
+import std.bytes.Bytes;
 import std.text.TextCursor;
 
 /** Typed constant captured from one checked source metadata annotation argument. */
@@ -245,7 +245,7 @@ class NativeTypeDescriptor {
 		appendAnnotationValues(canonical, annotationValues);
 		appendNodes(canonical, fields);
 		appendNodes(canonical, arguments);
-		var digest = Sha256.make(Bytes.ofString(canonical.toString())),
+		var digest = Sha256.digest(Bytes.ofString(canonical.toString())),
 			result = new StringBuilder();
 		for (index in 0...digest.length)
 			result.append(StringTools.hex(digest.get(index), 2));

@@ -278,7 +278,7 @@ class ModuleState {
 	public function loadedDigest():String {
 		var known = loadedTextDigest;
 		if (known == null)
-			loadedTextDigest = known = std.crypto.Sha256.digest(haxe.io.Bytes.ofString(loadedText)).toHex();
+			loadedTextDigest = known = std.crypto.Sha256.digest(std.bytes.Bytes.ofString(loadedText)).toHex();
 		return known;
 	}
 

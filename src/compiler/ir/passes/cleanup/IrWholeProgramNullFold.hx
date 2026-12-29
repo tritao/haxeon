@@ -24,7 +24,7 @@ import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrStepKey;
-import haxe.ds.ReadOnlyArray;
+import std.collections.ReadonlyArray;
 import std.memory.Arena;
 import std.memory.Arena.ArenaSlice;
 
@@ -49,11 +49,11 @@ class IrNullFoldFacts {
 
 	public static inline final GLOBAL = -1;
 
-	public final globals:ReadOnlyArray<SymbolId>;
-	public final fields:ReadOnlyArray<SymbolId>;
+	public final globals:ReadonlyArray<SymbolId>;
+	public final fields:ReadonlyArray<SymbolId>;
 
 	/** The distinct reads of a global, or of a field through an object of a class, which some answers may fold (`READ_STRIDE`). */
-	public final reads:ReadOnlyArray<Int>;
+	public final reads:ReadonlyArray<Int>;
 
 	public final opaque:Bool;
 
@@ -68,7 +68,7 @@ class IrNullFoldFacts {
 		this.opaque = opaque;
 	}
 
-	static function sameSymbols(a:ReadOnlyArray<SymbolId>, b:ReadOnlyArray<SymbolId>):Bool {
+	static function sameSymbols(a:ReadonlyArray<SymbolId>, b:ReadonlyArray<SymbolId>):Bool {
 		if (a.length != b.length)
 			return false;
 		for (i in 0...a.length)

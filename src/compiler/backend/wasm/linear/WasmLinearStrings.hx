@@ -177,7 +177,7 @@ class WasmLinearStrings {
 			LocalGet(index),
 			I32Add,
 			I64Load(WasmLayout.STRING_DATA_OFFSET),
-			I64Const(haxe.Int64.make(0x80808080, 0x80808080)),
+			I64Const(std.Int64.make(0x80808080, 0x80808080)),
 			I64And,
 			I64Eqz
 		];
@@ -600,7 +600,7 @@ class WasmLinearStrings {
 		if (count == 0)
 			return {address: 0, count: 0, end: start};
 		var address = WasmModuleSupport.align(start, 4),
-			bytes = haxe.io.Bytes.alloc(count * 4),
+			bytes = std.bytes.Bytes.alloc(count * 4),
 			any = false;
 		for (object in program.objects) {
 			if (isSyntheticRuntimeObject(object) || (liveObjects != null && !liveObjects.exists(object.name)))

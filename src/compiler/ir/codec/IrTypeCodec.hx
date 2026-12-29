@@ -15,7 +15,7 @@ class IrTypeCodec {
 	static inline final MAX_ARGUMENTS = 0x10000;
 	static inline final MAX_STRING_BYTES = 0x100000;
 
-	public static function encode(type:IrType):haxe.io.Bytes {
+	public static function encode(type:IrType):std.bytes.Bytes {
 		var output = new BytesOutput();
 		output.bigEndian = false;
 		output.writeString("IRT");
@@ -24,7 +24,7 @@ class IrTypeCodec {
 		return output.getBytes();
 	}
 
-	public static function decode(bytes:haxe.io.Bytes):IrType {
+	public static function decode(bytes:std.bytes.Bytes):IrType {
 		var input = new BytesInput(bytes);
 		input.bigEndian = false;
 		try {

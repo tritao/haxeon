@@ -34,7 +34,7 @@ class Digest {
 	}
 
 	/** Bytes, with their length first. */
-	public function bytes(value:haxe.io.Bytes):Digest {
+	public function bytes(value:std.bytes.Bytes):Digest {
 		int(value.length);
 		for (index in 0...value.length)
 			byte(value.get(index));

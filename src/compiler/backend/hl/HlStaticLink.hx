@@ -1,8 +1,8 @@
 package compiler.backend.hl;
 
 import compiler.backend.hl.HlType.HlValueKind;
-import haxe.io.Bytes;
-import haxe.io.BytesBuffer;
+import std.bytes.Bytes;
+import std.bytes.BytesBuffer;
 import std.compression.Lz4Block;
 
 /**

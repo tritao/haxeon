@@ -315,7 +315,10 @@ class ModuleReachability {
 	}
 
 	static function occurrence(state:ModuleState, dependency:String):Null<compiler.core.Source.SourceSpan> {
-		var bytes = state.source.bytes, needle = haxe.io.Bytes.ofString(dependency), length = needle.length, start = 0;
+		var bytes = state.source.bytes,
+			needle = std.bytes.Bytes.ofString(dependency),
+			length = needle.length,
+			start = 0;
 		while (length > 0 && start + length <= bytes.length) {
 			var matches = true;
 			for (index in 0...length)

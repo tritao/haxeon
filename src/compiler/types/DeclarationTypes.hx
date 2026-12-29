@@ -5,7 +5,7 @@ import compiler.syntax.Ast.AstEnumParameter;
 import compiler.syntax.Ast.AstField;
 import compiler.syntax.Ast.AstFunction;
 import compiler.types.Type.CompilerType;
-import haxe.ds.ObjectMap;
+import runtime.ObjectMap;
 
 /**
  * The parts of an unannotated function's signature its body gives it, in the function's own and its owner's type parameters: an

@@ -1,6 +1,6 @@
 package compiler.backend.wasm;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 typedef WasmPackedStringPool = {
 	final bytes:Bytes;

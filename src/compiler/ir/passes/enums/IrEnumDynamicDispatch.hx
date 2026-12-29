@@ -44,7 +44,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	/** The enum types each function boxes as `Dyn` and views as `Array<Dyn>` (`boxesOf`). */
 	@:processWide("a contribution's declaration, only ever read")
 	public static final BOXES_OF =
-		new compiler.ir.reuse.IrContributionKey<haxe.ds.ReadOnlyArray<Int>>("ir-enum-dynamic-boxes",
+		new compiler.ir.reuse.IrContributionKey<std.collections.ReadonlyArray<Int>>("ir-enum-dynamic-boxes",
 		compiler.ir.IrTypeIds.sameList, writeBoxes, readBoxes);
 
 	/** Read-only: no type values in a function. */
@@ -136,10 +136,10 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	var prepareCacheEntry:Null<compiler.ir.reuse.IrWarmRecords.IrEnumDynamicDispatchCache> = null;
 	var currentRunNumber = 0;
 	var currentRunSince = 0;
-	var currentRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+	var currentRunChanged:Null<std.collections.ReadonlyArray<Int>> = null;
 	var finishRunNumber = 0;
 	var finishRunSince = 0;
-	var finishRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+	var finishRunChanged:Null<std.collections.ReadonlyArray<Int>> = null;
 	var lastFinishChanged:Null<Array<Int>> = null;
 	var trackedOutput = false;
 
@@ -193,7 +193,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	}
 
 	static function encoded(type:IrType):String
-		return haxe.crypto.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(type));
+		return std.encoding.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(type));
 
 	/** The content name of a helper of `prefix` for `type`, whose key is `keyId`. */
 	function helperName(prefix:String, type:IrType, ?keyId:SymbolId, cache = true):String {
@@ -280,13 +280,13 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		return IrVerifier.sameType(body.valueType(body.operand(row, 0)), Dyn)
 			&& isEnum(body.valueType(body.output(row)));
 
-	static final EMPTY_INTS:haxe.ds.ReadOnlyArray<Int> = [];
+	static final EMPTY_INTS:std.collections.ReadonlyArray<Int> = [];
 
 	/**
 	 * What `fn` boxes and views of enums, pairs of 1 for a box or 0 for a view and the enum's type id, each call checked
 	 * against the signature it must have.
 	 */
-	static function boxesOf(fn:IrFunction):haxe.ds.ReadOnlyArray<Int> {
+	static function boxesOf(fn:IrFunction):std.collections.ReadonlyArray<Int> {
 		var body = fn.encodedBody();
 		if (!body.mayContain(IrOpcode.Call))
 			return EMPTY_INTS;
@@ -316,7 +316,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		return found == null ? EMPTY_INTS : found;
 	}
 
-	static function writeBoxes(found:haxe.ds.ReadOnlyArray<Int>, table:compiler.ir.codec.IrFunctionTable,
+	static function writeBoxes(found:std.collections.ReadonlyArray<Int>, table:compiler.ir.codec.IrFunctionTable,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
 		output.count(found.length);
 		var entry = 0;
@@ -328,7 +328,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	}
 
 	static function readBoxes(table:compiler.ir.codec.IrFunctionTable,
-			input:compiler.query.QueryStore.QueryStoreReader):haxe.ds.ReadOnlyArray<Int> {
+			input:compiler.query.QueryStore.QueryStoreReader):std.collections.ReadonlyArray<Int> {
 		var found:Array<Int> = [], count = input.count();
 		while (found.length < count) {
 			found.push(input.int());

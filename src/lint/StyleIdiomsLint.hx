@@ -31,7 +31,7 @@ typedef StyleFinding = {
 class StyleIdiomsLint {
 	/** `single-declarator-per-var`: flags local `var`/`final` statements declaring 2+ comma-separated bindings. */
 	public static function findSingleDeclaratorPerVar(code:Array<FormatToken>, source:String):Array<StyleFinding> {
-		var bytes = haxe.io.Bytes.ofString(source);
+		var bytes = std.bytes.Bytes.ofString(source);
 		var found:Array<StyleFinding> = [];
 		var braceDepth = 0;
 		var parenDepth = 0;
@@ -165,7 +165,7 @@ class StyleIdiomsLint {
 
 	/** `redundant-optional-param`: flags `?x:Null<T>` and `?x:T = nonNullDefault` in function parameter lists. */
 	public static function findRedundantOptionalParam(code:Array<FormatToken>, source:String):Array<StyleFinding> {
-		var bytes = haxe.io.Bytes.ofString(source);
+		var bytes = std.bytes.Bytes.ofString(source);
 		var found:Array<StyleFinding> = [];
 		var i = 0;
 		var depth = 0;
@@ -244,7 +244,7 @@ class StyleIdiomsLint {
 		return false;
 	}
 
-	static function scanParamList(code:Array<FormatToken>, bytes:haxe.io.Bytes, start:Int, end:Int,
+	static function scanParamList(code:Array<FormatToken>, bytes:std.bytes.Bytes, start:Int, end:Int,
 			allowDropQuestion:Bool, found:Array<StyleFinding>):Void {
 		var idx = start;
 		while (idx < end) {
@@ -342,7 +342,7 @@ class StyleIdiomsLint {
 	 * annotations and rewrites them to parenthesized syntax (`() -> R`, `(A) -> R`, `(A, B) -> R`).
 	 */
 	public static function findModernFunctionType(code:Array<FormatToken>, source:String):Array<StyleFinding> {
-		var bytes = haxe.io.Bytes.ofString(source);
+		var bytes = std.bytes.Bytes.ofString(source);
 		var found:Array<StyleFinding> = [];
 		var i = 0;
 		while (i < code.length) {
@@ -830,7 +830,7 @@ class StyleIdiomsLint {
 	 * in statement position.
 	 */
 	public static function findRedundantElseAfterJump(code:Array<FormatToken>, source:String):Array<StyleFinding> {
-		var bytes = haxe.io.Bytes.ofString(source);
+		var bytes = std.bytes.Bytes.ofString(source);
 		var found:Array<StyleFinding> = [];
 		var i = 0;
 		while (i < code.length) {
@@ -1031,7 +1031,7 @@ class StyleIdiomsLint {
 		return -1;
 	}
 
-	static function lineIndentAt(bytes:haxe.io.Bytes, offset:Int):String {
+	static function lineIndentAt(bytes:std.bytes.Bytes, offset:Int):String {
 		var lineStart = offset;
 		while (lineStart > 0 && bytes.get(lineStart - 1) != "\n".code)
 			lineStart--;
@@ -1041,7 +1041,7 @@ class StyleIdiomsLint {
 		return end > lineStart ? bytes.getString(lineStart, end - lineStart) : "";
 	}
 
-	static function sliceBytes(bytes:haxe.io.Bytes, start:Int, end:Int):String
+	static function sliceBytes(bytes:std.bytes.Bytes, start:Int, end:Int):String
 		return end > start && start >= 0 && end <= bytes.length ? bytes.getString(start, end - start) : "";
 
 	static function kindOf(token:FormatToken):Null<TokenKind>

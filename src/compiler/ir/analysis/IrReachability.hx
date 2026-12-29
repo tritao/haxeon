@@ -268,11 +268,11 @@ class IrReachability {
 	 * and `"U"` when any block terminates in `IrOpcode.Unreachable`. Depends only on `fn`, so `IrContributionSummary` can persist it
 	 * across restarts without decoding stored bodies.
 	 */
-	public static function tableUsesOf(fn:IrFunction):haxe.ds.ReadOnlyArray<String>
+	public static function tableUsesOf(fn:IrFunction):std.collections.ReadonlyArray<String>
 		return tableUsesWithScratch(fn, new IrTableUsesScratch());
 
 	public static function tableUsesWithScratch(fn:IrFunction,
-			scratch:IrTableUsesScratch):haxe.ds.ReadOnlyArray<String> {
+			scratch:IrTableUsesScratch):std.collections.ReadonlyArray<String> {
 		var result:Array<String> = [],
 			seenClasses = scratch.seenClasses,
 			seenNatives = scratch.seenNatives,

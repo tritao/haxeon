@@ -501,7 +501,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	 * session last build's list itself while the choice, the objects, each candidate's version and shape and the helpers asked for are
 	 * the same (`IrStageMemos.nullableScalarFlowFinishCache`), its derived memos held.
 	 */
-	override public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>,
+	override public function finishAppended(functions:std.collections.ReadonlyArray<IrFunction>,
 			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction> {
 		var memos = stageMemos,
 			cache = choiceKept && memos != null ? memos.nullableScalarFlowFinishCache.active(checks) : null,

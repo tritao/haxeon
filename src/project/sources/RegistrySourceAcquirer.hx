@@ -3,7 +3,7 @@ package project.sources;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
-import haxe.crypto.Sha256;
+import std.crypto.Sha256;
 import platform.ProcessRunner;
 import project.ManifestSchema;
 import project.PackageCompatibility;
@@ -109,7 +109,7 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 		if (!FileSystem.exists(archive))
 			throw new InternalError('Registry release "$name@$version" is not in the Haxeon cache; place its archive at $archive');
 		var bytes = File.getBytes(archive);
-		if (Sha256.make(bytes).toHex() != checksum)
+		if (Sha256.digest(bytes).toHex() != checksum)
 			throw new InternalError('Registry release "$packageId" failed checksum verification');
 		Files.createDirectory(Paths.directory(destination)).unwrap();
 		var temporary = destination + '.extract-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}';

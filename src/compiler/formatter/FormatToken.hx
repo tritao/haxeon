@@ -53,7 +53,7 @@ class FormatTokenTools {
 	 * Whether only whitespace separates the code tokens from index `first` to `last` (`code` of the text in `bytes`): no comment,
 	 * directive or `@formatter:off` region, which an edit that moves the tokens would lose or misplace.
 	 */
-	public static function areAdjacent(code:Array<FormatToken>, first:Int, last:Int, bytes:haxe.io.Bytes):Bool {
+	public static function areAdjacent(code:Array<FormatToken>, first:Int, last:Int, bytes:std.bytes.Bytes):Bool {
 		for (index in first...last)
 			for (offset in code[index].end...code[index + 1].start)
 				switch bytes.get(offset) {

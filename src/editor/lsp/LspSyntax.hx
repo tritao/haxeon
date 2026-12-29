@@ -6,7 +6,7 @@ import compiler.core.Paths;
 import compiler.core.Source.SourceSpan;
 import compiler.service.SyntaxFeatures;
 import editor.lsp.DocumentStore.LspDocument;
-import haxe.ds.ReadOnlyArray;
+import std.collections.ReadonlyArray;
 import sys.FileSystem;
 import workspace.EditorSources;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
@@ -22,10 +22,10 @@ class SyntaxProjects {
 	/** The defines of each open document's configuration, by `Paths.key`. */
 	final documents:Map<String, Map<String, String>>;
 
-	final configurations:ReadOnlyArray<HaxeProjectConfiguration>;
+	final configurations:ReadonlyArray<HaxeProjectConfiguration>;
 
 	public function new(sequence:Int, documents:Map<String, Map<String, String>>,
-			configurations:ReadOnlyArray<HaxeProjectConfiguration>) {
+			configurations:ReadonlyArray<HaxeProjectConfiguration>) {
 		this.sequence = sequence;
 		this.documents = documents;
 		this.configurations = configurations;

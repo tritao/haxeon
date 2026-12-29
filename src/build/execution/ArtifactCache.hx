@@ -3,7 +3,7 @@ package build.execution;
 import std.text.StringBuilder;
 import compiler.core.InternalError;
 import haxe.Json;
-import haxe.crypto.Sha256;
+import std.crypto.Sha256;
 import compiler.core.Paths;
 import platform.ProcessRunner;
 import platform.UserCache;
@@ -44,7 +44,7 @@ class ArtifactCache {
 					source = Paths.join([directory, cached.file]);
 				if (!FileSystem.exists(source)
 					|| FileSystem.isDirectory(source)
-					|| Sha256.make(File.getBytes(source)).toHex() != cached.checksum)
+					|| Sha256.digest(File.getBytes(source)).toHex() != cached.checksum)
 					throw new InternalError("invalid cached output");
 				var temp = AtomicFile.uniqueTemp(action.outputs[index], 'haxeon-cache-$index');
 				Files.createDirectory(Paths.directory(temp)).unwrap();
@@ -87,7 +87,7 @@ class ArtifactCache {
 				File.copy(output, destination);
 				outputs.push({
 					file: cachedFile,
-					checksum: Sha256.make(File.getBytes(destination)).toHex(),
+					checksum: Sha256.digest(File.getBytes(destination)).toHex(),
 					mode: FileSystem.stat(output).mode & 0x1ff
 				});
 			}

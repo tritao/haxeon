@@ -2,7 +2,7 @@ package compiler.driver;
 
 import compiler.core.InternalError;
 import haxe.Json;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.Input;
 import haxe.io.Output;
 

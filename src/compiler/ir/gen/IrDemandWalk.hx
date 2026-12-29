@@ -949,7 +949,7 @@ class IrDemandWalk {
 		} else if (methods.indexOf(method) < 0)
 			methods.push(method);
 		// Match against classes that are already created (zero allocation: reads cached `index` lists directly).
-		var list:haxe.ds.ReadOnlyArray<IrObject> = isInterface ? index.implementorsOfById(typeId)
+		var list:std.collections.ReadonlyArray<IrObject> = isInterface ? index.implementorsOfById(typeId)
 			: index.subtypesOfById(typeId);
 		for (candidate in list) {
 			var candId = SymbolTable.known(candidate.name);

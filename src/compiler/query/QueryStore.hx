@@ -8,7 +8,7 @@ import compiler.query.QueryStoreFormat.BlockChecksum;
 import compiler.query.QueryStoreFormat.QueryStoreFormat;
 import compiler.query.QueryStoreIdentity.NameTableReader;
 import compiler.query.QueryStoreIdentity.NameTableWriter;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * How a kind's keys, dense ids of one process, are written to a store and found again in another (ADR 0025 decision 3): `write`
@@ -242,7 +242,7 @@ class QueryStoreWriter {
 		int(value);
 
 	/** `count` Ints of `values` from `from`. */
-	public function ints(values:haxe.ds.ReadOnlyArray<Int>, from:Int, count:Int):Void
+	public function ints(values:std.collections.ReadonlyArray<Int>, from:Int, count:Int):Void
 		eachInt(index -> values[index], from, count);
 
 	/** `count` Ints of `values` from `from`, as `ints` writes an array's. */

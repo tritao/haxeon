@@ -368,7 +368,8 @@ class IrObjectTools {
 		return sameNames(left ?? [], right ?? []);
 
 	/** Whether two lists of names are equal. */
-	public static function sameNames(left:haxe.ds.ReadOnlyArray<String>, right:haxe.ds.ReadOnlyArray<String>):Bool {
+	public static function sameNames(left:std.collections.ReadonlyArray<String>,
+			right:std.collections.ReadonlyArray<String>):Bool {
 		if (left.length != right.length)
 			return false;
 		for (index in 0...left.length)

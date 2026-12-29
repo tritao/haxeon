@@ -16,7 +16,7 @@ import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDigest;
 import compiler.modules.UnitSelector.RequiredFunctions;
 import compiler.query.QueryStore.SegmentChecksum;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import std.bytes.SegmentedBytes;
 
 /** Thrown by `CompilationUnitCodec.decode` when an artifact's bytes are malformed, truncated, or fail verification. */

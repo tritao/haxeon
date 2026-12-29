@@ -206,7 +206,7 @@ class IrTypedDispatch {
 			+ IrTypeIdentity.text(request.result);
 
 	/** Reads the dispatcher requests of `fn` (`requests`). A function read past the encode point is its body; one before it, its objects. */
-	public static function readRequests(fn:IrFunction):haxe.ds.ReadOnlyArray<IrTypedDispatchRequest> {
+	public static function readRequests(fn:IrFunction):std.collections.ReadonlyArray<IrTypedDispatchRequest> {
 		var found:Null<Array<IrTypedDispatchRequest>> = null;
 		function request(name:String, arguments:Array<IrType>, result:IrType):Void {
 			var list = found;

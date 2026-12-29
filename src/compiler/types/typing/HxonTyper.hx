@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import std.Int64;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
@@ -29,7 +30,6 @@ import compiler.types.TypedBody.TypedExprId;
 import compiler.types.analysis.Scope;
 import compiler.types.typing.calls.CallResolver;
 import compiler.types.typing.calls.ConstructionCalls;
-import haxe.Int64;
 
 private typedef FieldConstraints = {
 	final ?choices:Array<String>;

@@ -3,7 +3,7 @@ package compiler.query;
 import compiler.core.InternalError;
 import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
-import haxe.ds.ReadOnlyArray;
+import std.collections.ReadonlyArray;
 
 /**
  * A whole-program step's summary over per-key contributions (`docs/design/QUERY_ENGINE.md`, Whole-program steps): each
@@ -142,7 +142,7 @@ class QuerySummary extends QueryKindBase {
 	}
 
 	/** Whether the contribution at `at` in the pool names `keys`, in their order. */
-	function names(at:Int, keys:ReadOnlyArray<Int>):Bool {
+	function names(at:Int, keys:ReadonlyArray<Int>):Bool {
 		if (pool[at] != keys.length)
 			return false;
 		for (index in 0...keys.length)
@@ -152,7 +152,7 @@ class QuerySummary extends QueryKindBase {
 	}
 
 	/** Puts a contribution of `keys` in the pool; returns where. */
-	function keep(keys:ReadOnlyArray<Int>):Int {
+	function keep(keys:ReadonlyArray<Int>):Int {
 		if (keys.length == 0)
 			return 0;
 		var at = pool.length;
@@ -187,7 +187,7 @@ class QuerySummary extends QueryKindBase {
 	 * Gives `contributor`'s contribution: the keys it names, which are copied. The same keys as last run are the same
 	 * contribution. `from`, when not 0, names what it was made of (`holdsFrom`).
 	 */
-	public function contribute(database:QueryDatabase, contributor:Int, keys:ReadOnlyArray<Int>,
+	public function contribute(database:QueryDatabase, contributor:Int, keys:ReadonlyArray<Int>,
 			from = 0):Void {
 		if (!opened)
 			throw new InternalError("summary " + kindName + " takes contributions only while open");
@@ -259,7 +259,7 @@ class QuerySummary extends QueryKindBase {
 	 * Updates a single existing contributor in place (outside `open`/`close`) when the set of contributors is unchanged:
 	 * keeps its contribution when `from` matches, else replaces it with `keys`.
 	 */
-	public function updateExisting(database:QueryDatabase, contributor:Int, keys:ReadOnlyArray<Int>,
+	public function updateExisting(database:QueryDatabase, contributor:Int, keys:ReadonlyArray<Int>,
 			from:Int):Void {
 		ensureLoaded();
 		if (opened)
@@ -287,7 +287,7 @@ class QuerySummary extends QueryKindBase {
 	}
 
 	/** The contribution `contributor` gave last, or null. */
-	public function contribution(contributor:Int):Null<ReadOnlyArray<Int>> {
+	public function contribution(contributor:Int):Null<ReadonlyArray<Int>> {
 		ensureLoaded();
 		var at = contributor < pooledAt.length ? pooledAt[contributor] - 1 : -1;
 		return at < 0 ? null : keysAt(at);
@@ -456,11 +456,11 @@ class QuerySummary extends QueryKindBase {
 	}
 
 	/** By key, whether the next segment, a whole one, names it (`forgetUnread`); null for every key. */
-	var writtenOnly:Null<haxe.io.Bytes> = null;
+	var writtenOnly:Null<std.bytes.Bytes> = null;
 
 	/** Leaves out of the store written next the keys no contribution names and no memo reads. */
 	override function forgetUnread(database:QueryDatabase):Void {
-		var named = haxe.io.Bytes.alloc(keyLimit);
+		var named = std.bytes.Bytes.alloc(keyLimit);
 		for (key in 0...keyLimit)
 			if (key < counts.length && counts[key] > 0)
 				named.set(key, 1);

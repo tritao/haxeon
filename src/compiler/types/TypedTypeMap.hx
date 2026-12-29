@@ -5,7 +5,7 @@ import compiler.core.Source.SourceSpan;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst;
 import compiler.types.TypedBody;
-import haxe.ds.ReadOnlyArray;
+import std.collections.ReadonlyArray;
 
 /**
  * A copy of typed code with every type in it passed through `map`: the types of expressions, declarations, captures, switch
@@ -323,8 +323,8 @@ class TypedTypeMap {
 		return dst.appendSwitchArms(built);
 	}
 
-	function rewriteSwitchPredicates(src:TypedBody, list:ReadOnlyArray<TypedBodySwitchPredicate>,
-			dst:TypedBodyBuilder):ReadOnlyArray<TypedBodySwitchPredicate> {
+	function rewriteSwitchPredicates(src:TypedBody, list:ReadonlyArray<TypedBodySwitchPredicate>,
+			dst:TypedBodyBuilder):ReadonlyArray<TypedBodySwitchPredicate> {
 		if (list.length == 0)
 			return list;
 		var out:Array<TypedBodySwitchPredicate> = [];
@@ -683,7 +683,7 @@ class TypedTypeMap {
 		return id;
 	}
 
-	function bodyPredicates(list:ReadOnlyArray<TypedBodySwitchPredicate>):ReadOnlyArray<TypedBodySwitchPredicate>
+	function bodyPredicates(list:ReadonlyArray<TypedBodySwitchPredicate>):ReadonlyArray<TypedBodySwitchPredicate>
 		return list.length == 0 ? list : [
 			for (p in list)
 				new TypedBodySwitchPredicate(p.valueExpr, p.arrayLength, p.type, p.fieldStorageType,

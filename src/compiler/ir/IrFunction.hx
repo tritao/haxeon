@@ -520,8 +520,8 @@ class IrFunction {
 	 * The bodies only one of `functions` holds: what a backend that consumes them may edit in place (`IrBody.claim`) and let go once
 	 * lowered (`IrBody.release`). A body two functions hold stays as it is.
 	 */
-	public static function soleBodies(functions:Array<IrFunction>):haxe.ds.ObjectMap<IrBody, Bool> {
-		var sole = new haxe.ds.ObjectMap<IrBody, Bool>();
+	public static function soleBodies(functions:Array<IrFunction>):runtime.ObjectMap<IrBody, Bool> {
+		var sole = new runtime.ObjectMap<IrBody, Bool>();
 		for (fn in functions) {
 			var body = fn.body;
 			if (body != null)

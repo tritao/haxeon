@@ -133,7 +133,7 @@ class HlLower {
 	 * The bodies this lowering consumes, those only one function holds (`IrFunction.soleBodies`): each is let go once its function is
 	 * lowered (`IrBody.release`). Null when the program is read again.
 	 */
-	var consumed:Null<haxe.ds.ObjectMap<IrBody, Bool>> = null;
+	var consumed:Null<runtime.ObjectMap<IrBody, Bool>> = null;
 
 	/** The row `lowerFunction` is lowering, which a lowering error names. */
 	var loweringRow = -1;
@@ -263,7 +263,7 @@ class HlLower {
 			?sources:compiler.core.SourceAnchor.SourceAnchors, liveChain:Int = 0,
 			?queries:compiler.backend.hl.incremental.HlFunctionQueries,
 			?previousTables:compiler.backend.hl.incremental.HlRelocations.HlLoweredTables,
-			?consumed:haxe.ds.ObjectMap<IrBody, Bool>,
+			?consumed:runtime.ObjectMap<IrBody, Bool>,
 			?manifestInputs:compiler.backend.hl.persistence.HlSectionManifest.HlManifestInputs,
 			?slots:compiler.backend.hl.incremental.HlFunctionSlots,
 			?programChange:compiler.ir.pipeline.IrFunctionStages.ProgramChange):MeasuredHlCode {
@@ -555,7 +555,7 @@ class HlLower {
 	 * rows need. `memo` keeps each function's own list (`functionNatives`) while the function is the same object.
 	 */
 	public static function discoverRuntimeNatives(program:IrProgram,
-			?memo:compiler.ir.reuse.IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>):Array<IrNative> {
+			?memo:compiler.ir.reuse.IrFunctionValues<std.collections.ReadonlyArray<IrNative>>):Array<IrNative> {
 		var runtimeNatives = program.natives.copy();
 		var byId = new SymbolMap<IrNative>();
 		for (native in runtimeNatives)
@@ -570,7 +570,7 @@ class HlLower {
 	 * `runtimeNatives` without scanning the unchanged functions; when false, the caller falls back to `discoverRuntimeNatives`.
 	 */
 	public static function carryRuntimeNatives(byName:Map<String, IrNative>, changed:Array<IrFunction>,
-			?memo:compiler.ir.reuse.IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>):Bool {
+			?memo:compiler.ir.reuse.IrFunctionValues<std.collections.ReadonlyArray<IrNative>>):Bool {
 		var accesses = new ValueArrayAccessSymbols();
 		for (fn in changed) {
 			if (compiler.ir.passes.objects.IrTypedDispatch.isDispatcher(fn.kind))
@@ -603,7 +603,7 @@ class HlLower {
 	 * library, symbol or signature: the published module's code calls them as they were, so they cannot be kept.
 	 */
 	public static function extendRuntimeNatives(baseline:Array<IrNative>, program:IrProgram, selected:Array<String>,
-			?memo:compiler.ir.reuse.IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>):{
+			?memo:compiler.ir.reuse.IrFunctionValues<std.collections.ReadonlyArray<IrNative>>):{
 				natives:Array<IrNative>,
 				changed:Array<String>
 			} {
@@ -621,7 +621,7 @@ class HlLower {
 	static function addRuntimeNatives(runtimeNatives:Array<IrNative>, byName:SymbolMap<IrNative>,
 			changed:Null<Array<String>>,
 			program:IrProgram, selected:Null<Array<String>>,
-			memo:Null<compiler.ir.reuse.IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>>):Void {
+			memo:Null<compiler.ir.reuse.IrFunctionValues<std.collections.ReadonlyArray<IrNative>>>):Void {
 		if (program.functions.any(fn -> compiler.ir.passes.objects.IrTypedDispatch.isDispatcher(fn.kind))) {
 			addNative(runtimeNatives, byName, {
 				name: HlTypedMethodTables.SLOT_NATIVE,
@@ -660,7 +660,7 @@ class HlLower {
 			for (fn in program.functions)
 				if (selectedNames.exists(fn.symbol.symbolId())) fn
 		];
-		var found:Array<Null<haxe.ds.ReadOnlyArray<IrNative>>> = [
+		var found:Array<Null<std.collections.ReadonlyArray<IrNative>>> = [
 			for (fn in functions)
 				memo == null ? null : memo.of(fn)
 		];
@@ -668,7 +668,7 @@ class HlLower {
 			for (index in 0...functions.length)
 				if (found[index] == null) index
 		];
-		var made:Array<Null<haxe.ds.ReadOnlyArray<IrNative>>> = [];
+		var made:Array<Null<std.collections.ReadonlyArray<IrNative>>> = [];
 		made.resize(unread.length);
 		var threads = unread.length < PARALLEL_MIN_FUNCTIONS ? 1 : compiler.ir.pipeline.IrFunctionStages.irThreads();
 		compiler.core.Parallel.forEachWith(unread.length, threads, () -> new ValueArrayAccessSymbols(),
@@ -686,7 +686,8 @@ class HlLower {
 	}
 
 	/** The runtime natives lowering the rows of `fn` calls, each once, in the order they come; they depend on nothing else. */
-	static function functionNatives(fn:IrFunction, accesses:ValueArrayAccessSymbols):haxe.ds.ReadOnlyArray<IrNative> {
+	static function functionNatives(fn:IrFunction,
+			accesses:ValueArrayAccessSymbols):std.collections.ReadonlyArray<IrNative> {
 		var own:Array<IrNative> = [], body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block), terminator = body.terminatorRow(block);

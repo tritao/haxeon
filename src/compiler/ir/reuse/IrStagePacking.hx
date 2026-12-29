@@ -56,11 +56,11 @@ class IrStagePacking {
 		for (fn in made)
 			if (fn.version < earliest)
 				earliest = fn.version;
-		var ending:Null<haxe.ds.ObjectMap<IrFunction, Bool>> = null;
+		var ending:Null<runtime.ObjectMap<IrFunction, Bool>> = null;
 		for (fn in endedWith)
 			if (fn.version >= earliest) {
 				if (ending == null)
-					ending = new haxe.ds.ObjectMap();
+					ending = new runtime.ObjectMap();
 				ending.set(fn, true);
 			}
 		if (ending == null)

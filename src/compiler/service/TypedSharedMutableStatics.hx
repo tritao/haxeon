@@ -56,7 +56,7 @@ class TypedSharedMutableStatics {
 	static inline final MAX_DEPTH = 32;
 
 	/** Known mutable classes whose mutability may be backed by native/extern storage rather than Haxe `var` fields. */
-	static final MUTABLE_CLASSES:haxe.ds.ReadOnlyArray<String> = [
+	static final MUTABLE_CLASSES:std.collections.ReadonlyArray<String> = [
 		"Array",
 		"Map",
 		"List",
@@ -107,10 +107,10 @@ class TypedSharedMutableStatics {
 	 * Classes that store a value at most once and never replace it, so that what they hold is as shareable as the value: their
 	 * mutability depends only on their type arguments, not on the lock, flag, and slot they write it with.
 	 */
-	static final WRITE_ONCE_WRAPPER_CLASSES:haxe.ds.ReadOnlyArray<String> = [StdlibNames.THREAD_ONCE];
+	static final WRITE_ONCE_WRAPPER_CLASSES:std.collections.ReadonlyArray<String> = [StdlibNames.THREAD_ONCE];
 
 	/** Known mutable abstracts whose underlying representation may be opaque or extern. */
-	static final MUTABLE_ABSTRACTS:haxe.ds.ReadOnlyArray<String> = [
+	static final MUTABLE_ABSTRACTS:std.collections.ReadonlyArray<String> = [
 		"Map",
 		"haxe.ds.Map",
 		"haxe.ds.Vector",
@@ -124,7 +124,7 @@ class TypedSharedMutableStatics {
 	];
 
 	/** Read-only wrapper abstracts whose mutability depends only on their type arguments, not their underlying container. */
-	static final READONLY_CONTAINER_ABSTRACTS:haxe.ds.ReadOnlyArray<String> = [
+	static final READONLY_CONTAINER_ABSTRACTS:std.collections.ReadonlyArray<String> = [
 		"std.collections.ReadonlyArray",
 		"haxe.ds.ReadOnlyArray",
 		"ReadOnlyArray",
@@ -138,7 +138,7 @@ class TypedSharedMutableStatics {
 	];
 
 	/** Abstracts that are always immutable regardless of their representation type. */
-	static final IMMUTABLE_ABSTRACTS:haxe.ds.ReadOnlyArray<String> = [
+	static final IMMUTABLE_ABSTRACTS:std.collections.ReadonlyArray<String> = [
 		"std.Any",
 		"Any",
 		"std.Class",

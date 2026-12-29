@@ -5,7 +5,7 @@ import compiler.formatter.FormatScanner;
 import compiler.formatter.FormatToken;
 import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.syntax.Token.TokenKind;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** One single-arm enum `switch` statement found by rule `single-arm-switch`. */
 typedef SingleArmSwitch = {

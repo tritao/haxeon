@@ -301,7 +301,7 @@ class CompilationUnitCache {
 	public static function loadFile(path:String):Null<CompilationUnitArtifact> {
 		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
 			return null;
-		var bytes:Null<haxe.io.Bytes> = try File.getBytes(path) catch (_:Exception) null;
+		var bytes:Null<std.bytes.Bytes> = try File.getBytes(path) catch (_:Exception) null;
 		if (bytes == null)
 			return null;
 		var artifact = CompilationUnitCodec.tryDecode(bytes);
@@ -320,7 +320,7 @@ class CompilationUnitCache {
 	static function loadFromPath(path:String, unitName:String, expectedKey:UnitDigest):Null<CompilationUnitArtifact> {
 		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
 			return null;
-		var bytes:Null<haxe.io.Bytes> = try File.getBytes(path) catch (_:Exception) null;
+		var bytes:Null<std.bytes.Bytes> = try File.getBytes(path) catch (_:Exception) null;
 		if (bytes == null)
 			return null;
 		var artifact = CompilationUnitCodec.tryDecode(bytes);

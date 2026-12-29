@@ -24,7 +24,7 @@ import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import haxe.Json;
 import haxe.crypto.Base64;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import compiler.core.Paths;
 import sys.FileSystem;
 import sys.io.File;
@@ -888,7 +888,7 @@ class CompilerDriver {
 	static function functionMap(indices:Map<String, Int>):Bytes {
 		var names = [for (name in indices.keys()) name];
 		names.sort(Reflect.compare);
-		var buf = new haxe.io.BytesBuffer();
+		var buf = new std.bytes.BytesBuffer();
 		var digits = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 		for (name in names) {
 			var idx = indices.get(name) ?? 0;

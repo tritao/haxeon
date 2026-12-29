@@ -842,7 +842,7 @@ private class LintGroup {
 	 * for executables, valid entry point); any remaining specs fall back to standalone analysis. With `warm`, the answer it kept
 	 * of the same members is given while nothing they read changed, and this one is kept.
 	 */
-	public function analyzeUnreachable(stdlib:String, specByMember:haxe.ds.ObjectMap<LintMember, UnreachableMemberSpec>,
+	public function analyzeUnreachable(stdlib:String, specByMember:runtime.ObjectMap<LintMember, UnreachableMemberSpec>,
 			onResult:(UnreachableMemberSpec, UnreachableAnalysis) -> Void,
 			?warm:LintCompilers):Array<UnreachableMemberSpec> {
 		var specs = [for (member in members) specByMember.get(member)],
@@ -1231,9 +1231,9 @@ class SharedLint {
 			if (pending.length < 2)
 				break;
 			var known = answered.length,
-				specByMember = new haxe.ds.ObjectMap<LintMember, UnreachableMemberSpec>(),
+				specByMember = new runtime.ObjectMap<LintMember, UnreachableMemberSpec>(),
 				members:Array<LintMember> = [],
-				failedMembers = new haxe.ds.ObjectMap<LintMember, Bool>();
+				failedMembers = new runtime.ObjectMap<LintMember, Bool>();
 			for (spec in pending) {
 				specByMember.set(spec.member, spec);
 				members.push(spec.member);

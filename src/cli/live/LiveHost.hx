@@ -14,8 +14,8 @@ import sys.FileSystem;
 import sys.io.File;
 
 private typedef FullModule = {
-	final module:haxe.io.Bytes;
-	final identity:haxe.io.Bytes;
+	final module:std.bytes.Bytes;
+	final identity:std.bytes.Bytes;
 }
 
 /** Stable process that calls one application pump step at a time. */
@@ -310,7 +310,7 @@ class LiveHost {
 			recordForCompiler:Bool):String {
 		if (recordForCompiler)
 			switch std.fs.Files.writeAtomic(std.fs.Path.of(LiveRefusal.path(path)),
-				haxe.io.Bytes.ofString(new LiveRefusal(current.moduleIdentity, revision,
+				std.bytes.Bytes.ofString(new LiveRefusal(current.moduleIdentity, revision,
 				candidate.revision).encode())) {
 				case Ok(_):
 				case Err(error):
@@ -371,7 +371,7 @@ class LiveHost {
 		return null;
 	}
 
-	static function identityMatches(identity:haxe.io.Bytes, target:LiveDescription):Bool {
+	static function identityMatches(identity:std.bytes.Bytes, target:LiveDescription):Bool {
 		if (identity.length < 24 || identity.getString(0, 3) != "HLI" || identity.get(3) != 4)
 			return false;
 		return Base64.encode(identity.sub(4, 16)) == target.moduleIdentity && identity.getInt32(20) == target.revision;

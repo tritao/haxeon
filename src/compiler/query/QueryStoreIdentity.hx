@@ -1,7 +1,7 @@
 package compiler.query;
 
 import compiler.query.QueryStore.QueryNames;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * Store identity matching helpers (exact and layered `--query-store-base` prefix matching).
@@ -49,7 +49,7 @@ class NameTableWriter {
 	 * By `QueryNames`, the name-table index + 1 of each key already written (`writeNamed`); 0 until written. In pages made as keys
 	 * are met: keys are often symbol ids, and a small segment, as a compilation unit's, names few of those the process has.
 	 */
-	final written = new haxe.ds.ObjectMap<QueryNames, Array<Null<Array<Int>>>>();
+	final written = new runtime.ObjectMap<QueryNames, Array<Null<Array<Int>>>>();
 
 	static inline final WRITTEN_PAGE_BITS = 8;
 	static inline final WRITTEN_PAGE_SIZE = 1 << WRITTEN_PAGE_BITS;
@@ -113,7 +113,7 @@ class NameTableReader {
 	var decodedPages:Null<Array<Null<Array<Null<String>>>>> = null;
 
 	/** By `QueryNames`, two-level lazy page table of what each name denotes once asked (`resolve`), plus two (0 until then). */
-	final resolved = new haxe.ds.ObjectMap<QueryNames, Array<Null<Array<Int>>>>();
+	final resolved = new runtime.ObjectMap<QueryNames, Array<Null<Array<Int>>>>();
 
 	/** 1-entry inline cache for the most recently resolved `QueryNames` (almost always `functionKeys`). */
 	var lastResolvedNames:Null<QueryNames> = null;

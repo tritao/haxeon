@@ -73,7 +73,7 @@ interface BodyTyping {
 	function typeColumnarBlock(body:compiler.syntax.AstBody, start:Int, count:Int, scope:Scope,
 			result:Null<CompilerType>, ?prologue:compiler.syntax.AstBody):Void;
 	var activeBuilder(get, never):compiler.types.TypedBody.TypedBodyBuilder;
-	function pushBuilder(?borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>):compiler.types.TypedBody.TypedBodyBuilder;
+	function pushBuilder(?borrowed:runtime.ObjectMap<TypedExpression, Bool>):compiler.types.TypedBody.TypedBodyBuilder;
 	function finishBuilder(rootStart:Int, rootCount:Int):compiler.types.TypedBody;
 	function abortBuilder():Void;
 	function settleMonomorphsEmpty(frame:MonomorphFrame):Void;

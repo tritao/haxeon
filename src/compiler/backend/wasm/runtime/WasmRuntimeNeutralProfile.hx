@@ -4,7 +4,7 @@ import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** The versioned module contract shared by the compiler and a runtime-neutral Wasm host. */
 class WasmRuntimeNeutralProfile {

@@ -2,7 +2,7 @@ package compiler.driver;
 
 import compiler.core.Paths;
 import compiler.query.QueryStore.StoreUnreadable;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import sys.FileSystem;
 import sys.io.File;
 

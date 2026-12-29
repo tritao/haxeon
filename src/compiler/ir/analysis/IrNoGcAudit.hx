@@ -560,7 +560,7 @@ class IrNoGcAudit extends IrFunctionPass {
 		if (!result.match(Dyn))
 			return boxesResult(result);
 		var index = IrProgramIndex.of(program),
-			owners:haxe.ds.ReadOnlyArray<IrObject> = switch receiver {
+			owners:std.collections.ReadonlyArray<IrObject> = switch receiver {
 				case Obj(name): index.subtypesOf(name.name());
 				case Virtual(name): index.implementorsOf(name.name());
 				default: [];

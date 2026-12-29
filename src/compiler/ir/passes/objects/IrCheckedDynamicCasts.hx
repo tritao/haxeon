@@ -147,7 +147,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 	override public function finishAppends():Bool
 		return true;
 
-	override public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>,
+	override public function finishAppended(functions:std.collections.ReadonlyArray<IrFunction>,
 			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction>
 		return generated;
 

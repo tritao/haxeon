@@ -3,7 +3,7 @@ package compiler.backend.c;
 import compiler.backend.hl.HlCode;
 import compiler.backend.hl.HlType;
 import compiler.core.InternalError;
-import haxe.io.BytesBuffer;
+import std.bytes.BytesBuffer;
 
 /** The text of one C array under construction: its rows and how many there are. */
 private class CTable {

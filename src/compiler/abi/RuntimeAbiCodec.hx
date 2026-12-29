@@ -2,7 +2,7 @@ package compiler.abi;
 
 import compiler.abi.RuntimeAbi.RuntimeAbiDescriptor;
 import compiler.core.InternalError;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 

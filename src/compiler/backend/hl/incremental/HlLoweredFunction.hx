@@ -1,7 +1,7 @@
 package compiler.backend.hl.incremental;
 
 import compiler.ir.IrFunction;
-import haxe.ds.ReadOnlyArray;
+import std.collections.ReadonlyArray;
 
 /**
  * A lowered function with the requests lowering made to the symbol tables and the function layout (`HlSymbolRequest`, numbered by
@@ -29,8 +29,8 @@ class HlLoweredFunction {
 	}
 
 	/** A function whose lowering made the requests numbered `keys` and got `answers` for them. */
-	public static function recorded(name:String, source:Null<IrFunction>, fn:HlFunction, keys:ReadOnlyArray<Int>,
-			answers:ReadOnlyArray<Int>):HlLoweredFunction
+	public static function recorded(name:String, source:Null<IrFunction>, fn:HlFunction, keys:ReadonlyArray<Int>,
+			answers:ReadonlyArray<Int>):HlLoweredFunction
 		return new HlLoweredFunction(name, source, fn, HlRequestList.of(keys, answers));
 
 	/** The same lowering, for an IR function that compares equal to its source (so the next comparison is by identity). */

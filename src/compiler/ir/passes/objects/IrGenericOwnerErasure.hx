@@ -103,7 +103,7 @@ class IrGenericOwnerErasure {
 		return true;
 	}
 
-	static function readRequests(fn:IrFunction):haxe.ds.ReadOnlyArray<IrErasureRequest> {
+	static function readRequests(fn:IrFunction):std.collections.ReadonlyArray<IrErasureRequest> {
 		var found:Null<Array<IrErasureRequest>> = null;
 		function add(kind:Int, name:String, arguments:Array<IrType>, result:IrType):Void {
 			var list = found;

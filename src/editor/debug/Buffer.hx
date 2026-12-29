@@ -1,7 +1,7 @@
 package editor.debug;
 
 import std.text.StringBuilder;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** Little-endian memory read from the debugged process, or to be written to it. */
 class Buffer {

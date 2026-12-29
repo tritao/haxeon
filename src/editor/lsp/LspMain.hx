@@ -3,7 +3,7 @@ package editor.lsp;
 import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.driver.ProcessMemory;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.Eof;
 
 /** Standard Language Server Protocol entry point over stdio: `haxeon lsp`. */

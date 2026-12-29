@@ -6,8 +6,8 @@ import compiler.core.Paths;
 import compiler.driver.SourceManifestLoader.SourcePlaces;
 import compiler.modules.ModuleState;
 import haxe.Json;
-import haxe.io.Bytes;
-import haxe.io.BytesBuffer;
+import std.bytes.Bytes;
+import std.bytes.BytesBuffer;
 import sys.FileSystem;
 
 /** A module's rows of the report, in UTF-8, and what they were made from. */

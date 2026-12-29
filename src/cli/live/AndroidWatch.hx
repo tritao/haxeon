@@ -8,7 +8,7 @@ import compiler.core.Paths;
 import compiler.driver.LiveRefusal;
 import haxe.Json;
 import haxe.crypto.Base64;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.BytesOutput;
 import platform.ProcessStatus;
 import platform.Target;

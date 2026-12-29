@@ -1,8 +1,8 @@
 package compiler.ffi.clang;
 
+import std.Int64;
 import std.text.StringBuilder;
 import compiler.core.InternalError;
-import haxe.Int64;
 import compiler.core.Paths;
 import sys.FileSystem;
 import sys.io.File;
@@ -28,7 +28,7 @@ typedef CLayout = ClangRecordLayouts.RecordLayout;
 class CHeaderImporter {
 	/** The headers of the import in progress, by path, as bytes (for doc comments) and as source files (for spans). */
 	@:processWide("the headers of one import, cleared when the next begins, so an edited header is read again; a concurrent import only re-reads")
-	static final sourceCache:Map<String, haxe.io.Bytes> = [];
+	static final sourceCache:Map<String, std.bytes.Bytes> = [];
 
 	@:processWide("the headers of one import, cleared when the next begins, so an edited header is read again; a concurrent import only re-reads")
 	static final sourceFiles:Map<String, SourceFile> = [];
@@ -845,14 +845,14 @@ class CHeaderImporter {
 	}
 
 	/** Clang reports byte offsets, so header text is sliced as bytes: multibyte characters must not shift them. */
-	static function byteSlice(source:haxe.io.Bytes, start:Int, end:Int):String {
+	static function byteSlice(source:std.bytes.Bytes, start:Int, end:Int):String {
 		var first = Std.int(Math.max(0, Math.min(source.length, start))),
 			last = Std.int(Math.max(first, Math.min(source.length, end)));
 		return source.getString(first, last - first);
 	}
 
-	static function byteIndexOf(source:haxe.io.Bytes, needle:String, from:Int):Int {
-		var pattern = haxe.io.Bytes.ofString(needle);
+	static function byteIndexOf(source:std.bytes.Bytes, needle:String, from:Int):Int {
+		var pattern = std.bytes.Bytes.ofString(needle);
 		for (index in Std.int(Math.max(0, from))...source.length - pattern.length + 1)
 			if (matchesAt(source, pattern, index))
 				return index;
@@ -860,8 +860,8 @@ class CHeaderImporter {
 	}
 
 	/** Last occurrence starting at or before `from`. */
-	static function lastByteIndexOf(source:haxe.io.Bytes, needle:String, from:Int):Int {
-		var pattern = haxe.io.Bytes.ofString(needle),
+	static function lastByteIndexOf(source:std.bytes.Bytes, needle:String, from:Int):Int {
+		var pattern = std.bytes.Bytes.ofString(needle),
 			index = Std.int(Math.min(from, source.length - pattern.length));
 		while (index >= 0) {
 			if (matchesAt(source, pattern, index))
@@ -871,7 +871,7 @@ class CHeaderImporter {
 		return -1;
 	}
 
-	static function matchesAt(source:haxe.io.Bytes, pattern:haxe.io.Bytes, index:Int):Bool {
+	static function matchesAt(source:std.bytes.Bytes, pattern:std.bytes.Bytes, index:Int):Bool {
 		for (offset in 0...pattern.length)
 			if (source.get(index + offset) != pattern.get(offset))
 				return false;

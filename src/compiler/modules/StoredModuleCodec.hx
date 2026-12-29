@@ -669,7 +669,7 @@ class StoredModuleCodec {
 				HexBitsLiteral(bits, reader.span());
 			case 3:
 				var high = input.int(), low = input.int();
-				Int64Literal(haxe.Int64.make(high, low), reader.span());
+				Int64Literal(std.Int64.make(high, low), reader.span());
 			case 4:
 				var value = input.float();
 				FloatLiteral(value, reader.span());

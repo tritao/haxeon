@@ -45,7 +45,7 @@ class IrValueArraySlotHelpers {
 		this.element = element;
 		this.shape = shape;
 		this.access = new IrValueArrayAccess(shape.scalarWordBits);
-		suffix = ":" + haxe.crypto.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(element));
+		suffix = ":" + std.encoding.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(element));
 	}
 
 	/** The prefix of the helpers' names, which name what each does, so a rewrite's calls name the same helper whatever else asks. */

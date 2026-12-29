@@ -13,7 +13,7 @@ import compiler.ir.codec.IrBodyCodec;
 /** Serialized SSA body associated with a cached function name. */
 typedef HlCachedFunctionState = {
 	final name:String;
-	final bytes:haxe.io.Bytes;
+	final bytes:std.bytes.Bytes;
 }
 
 /** Cached semantic signature used to classify function changes. */

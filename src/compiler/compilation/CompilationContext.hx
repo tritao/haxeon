@@ -8,7 +8,7 @@ import compiler.modules.ModuleGraph;
 import compiler.modules.ModuleState;
 import compiler.runtime.NativeRegistry;
 import compiler.semantic.ModuleAnalyzer;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * One build: the state it works on (`state`, a copy of the compiler's that the compiler takes when the build succeeds), the

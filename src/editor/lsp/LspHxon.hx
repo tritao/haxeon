@@ -6,7 +6,7 @@ import compiler.core.PeakProbe;
 import compiler.core.Source.SourceFile;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol.LspRequestError;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import project.PackageManifest;
 import std.document.Document;
 import std.document.Problem;

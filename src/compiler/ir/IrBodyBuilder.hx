@@ -5,7 +5,7 @@ import compiler.ir.Ir;
 import compiler.ir.IrBody.IrBodyBlock;
 import compiler.ir.IrBody.IrBodyColumns;
 import compiler.ir.IrFunction;
-import haxe.ds.ReadOnlyArray;
+import std.collections.ReadonlyArray;
 
 /**
  * Appends the rows of an `IrBody`, block by block, and makes the body (`finish`): `IrBuilder` writes its functions through it,
@@ -642,7 +642,7 @@ class IrBodyBuilder {
 		operand(b);
 	}
 
-	function operandList(values:ReadOnlyArray<IrValue>):Void {
+	function operandList(values:ReadonlyArray<IrValue>):Void {
 		for (value in values)
 			operand(value);
 	}
@@ -685,7 +685,7 @@ class IrBodyBuilder {
 
 	/** A call of `opcode`, of `callee` when it has one (a closure call), then `arguments`; `aux` names the target. */
 	public function call(opcode:IrOpcode, output:IrValue, callee:Null<IrValue>,
-			arguments:ReadOnlyArray<IrValue>, aux:Int,
+			arguments:ReadonlyArray<IrValue>, aux:Int,
 			where:IrPosition):Void {
 		if (callee != null)
 			operand(callee);
@@ -693,14 +693,14 @@ class IrBodyBuilder {
 		row(opcode, value(output), aux, where);
 	}
 
-	public function methodCall(output:IrValue, object:IrValue, name:String, arguments:ReadOnlyArray<IrValue>,
+	public function methodCall(output:IrValue, object:IrValue, name:String, arguments:ReadonlyArray<IrValue>,
 			terminal:Bool,
 			where:IrPosition):Void {
 		methodCallSymbol(output, object, symbol(name), arguments, terminal, where);
 	}
 
 	/** `methodCall` with a pre-interned `IrSymbol` id, avoiding string hashing and map lookup. */
-	public function methodCallSymbol(output:IrValue, object:IrValue, symbolId:Int, arguments:ReadOnlyArray<IrValue>,
+	public function methodCallSymbol(output:IrValue, object:IrValue, symbolId:Int, arguments:ReadonlyArray<IrValue>,
 			terminal:Bool, where:IrPosition):Void {
 		operand(object);
 		operandList(arguments);
@@ -753,7 +753,7 @@ class IrBodyBuilder {
 		row(IrOpcode.EndTry, -1, start, where);
 	}
 
-	public function makeEnum(output:IrValue, name:String, constructor:Int, arguments:ReadOnlyArray<IrValue>,
+	public function makeEnum(output:IrValue, name:String, constructor:Int, arguments:ReadonlyArray<IrValue>,
 			where:IrPosition):Void {
 		operandList(arguments);
 		var start = int(symbol(name));

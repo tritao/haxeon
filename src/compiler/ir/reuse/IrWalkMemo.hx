@@ -158,7 +158,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	var lookupSummary:Null<(IrFunction) -> Null<S>> = null;
 
 	/** The digest of the tables of a memo a store gave, until a build compares its program's tables with it (`settle`). */
-	var storedTables:Null<haxe.io.Bytes> = null;
+	var storedTables:Null<std.bytes.Bytes> = null;
 
 	/** The revision the memo last changed at (its tables, what it was given, a function settled, its result), for `save`. */
 	var changedIn = 0;
@@ -938,7 +938,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			&& left.fourth == right.fourth;
 
 	/** Whether `tables` have the digest `stored`. */
-	static function sameDigest(stored:Null<haxe.io.Bytes>, tables:IrWalkTables):Bool
+	static function sameDigest(stored:Null<std.bytes.Bytes>, tables:IrWalkTables):Bool
 		return stored != null && stored.compare(tables.digest()) == 0;
 
 	/** Starts a walk: the keys read until `end` are the memo's. */

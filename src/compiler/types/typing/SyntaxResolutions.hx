@@ -7,7 +7,7 @@ import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.AstBody;
 import compiler.types.analysis.BodyResolution;
 import compiler.types.analysis.BodyResolution.BodyResolutionScratch;
-import haxe.ds.ObjectMap;
+import runtime.ObjectMap;
 
 /**
  * The resolutions of syntax that is typed more than once: a field's or an inline constant's initializer, an argument's

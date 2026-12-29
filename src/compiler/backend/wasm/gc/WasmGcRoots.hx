@@ -8,7 +8,7 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrValueId;
 import compiler.ir.codec.IrTypeCodec;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.BytesOutput;
 
 typedef WasmSafepoint = {

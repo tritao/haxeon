@@ -7,7 +7,7 @@ import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlCode.HlVirtualField;
 import compiler.backend.hl.HlType;
 import compiler.core.InternalError;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 

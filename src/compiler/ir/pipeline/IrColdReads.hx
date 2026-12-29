@@ -2,7 +2,7 @@ package compiler.ir.pipeline;
 
 import compiler.core.Parallel;
 import compiler.ir.IrFunction;
-import haxe.ds.ReadOnlyArray;
+import std.collections.ReadonlyArray;
 
 /**
  * What each function's body gives a stage of a compile outside a session, read on the IR threads where there are many functions and
@@ -26,7 +26,7 @@ class IrColdReads {
 
 	/** Every item `read` lists of a function, in program order. */
 	public static function all<S, T>(functions:Array<IrFunction>, @:escaping state:() -> S,
-			@:escaping read:(IrFunction, S) -> ReadOnlyArray<T>):Array<T> {
+			@:escaping read:(IrFunction, S) -> ReadonlyArray<T>):Array<T> {
 		var items:Array<T> = [];
 		for (listed in each(functions, state, (fn, shared) -> {
 			var given = read(fn, shared);

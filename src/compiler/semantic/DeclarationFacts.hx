@@ -1028,7 +1028,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	function writeSelected(output:compiler.query.QueryStore.QueryStoreWriter, include:(String) -> Bool,
 			leftOut:Map<String, Bool>, purity:StoredPurity):Void {
-		var records = storedSince(0), seen = haxe.io.Bytes.alloc(aspects.length), pending:Array<Int> = [];
+		var records = storedSince(0), seen = std.bytes.Bytes.alloc(aspects.length), pending:Array<Int> = [];
 		var declared:Map<String, Bool> = [];
 		function visit(id:Int):Void {
 			if (seen.get(id) == 0) {
@@ -1094,7 +1094,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	}
 
 	/** Writes the names of the facts `seen` marks. Each key packs the original 24-bit query slot and the eight-bit aspect. */
-	function writeListed(output:compiler.query.QueryStore.QueryStoreWriter, seen:haxe.io.Bytes):Void {
+	function writeListed(output:compiler.query.QueryStore.QueryStoreWriter, seen:std.bytes.Bytes):Void {
 		var listed = [for (id in 0...aspects.length) if (seen.get(id) != 0) id];
 		output.int(compiler.query.QueryStoreFormat.QueryStoreFormat.KEYS_LISTED);
 		output.int(listed.length);
@@ -1109,8 +1109,8 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 * units with a record and the specializations they ask for, the facts the modules' prints are of, and all of these go through. A
 	 * fact in none of them says nothing to a later build: named again, it is as new.
 	 */
-	function reached():haxe.io.Bytes {
-		var seen = haxe.io.Bytes.alloc(aspects.length), pending:Array<Int> = [];
+	function reached():std.bytes.Bytes {
+		var seen = std.bytes.Bytes.alloc(aspects.length), pending:Array<Int> = [];
 		function visit(id:Int):Void
 			if (seen.get(id) == 0) {
 				seen.set(id, 1);
@@ -1148,7 +1148,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	}
 
 	/** What the next segment, a whole one, holds of the facts (`forgetUnread`); null for all of them. */
-	var writtenOnly:Null<haxe.io.Bytes> = null;
+	var writtenOnly:Null<std.bytes.Bytes> = null;
 
 	/** The facts keep their numbers, which are the database's reads: only the store written next leaves out those nothing names. */
 	override function forgetUnread(_:compiler.query.QueryDatabase):Void
@@ -1194,7 +1194,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	}
 
 	function writeMemos(output:compiler.query.QueryStore.QueryStoreWriter, since:Int, records:Array<Int>,
-			selected:Null<haxe.io.Bytes>):Void {
+			selected:Null<std.bytes.Bytes>):Void {
 		// Only retained readers can observe historical change stamps. Keep the dependency edges of every selected fact
 		// alongside the restored prints, even for declarations first read after the restart.
 		var written = [

@@ -28,7 +28,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.types.typing.keypaths.KeyPathTyping.KeyPathDefinition;
 import compiler.types.typing.enums.EnumRuntimeRepresentations;
 import compiler.types.typing.keypaths.KeyPathState;
-import haxe.ds.ReadOnlyArray;
+import std.collections.ReadonlyArray;
 
 /** Per-class side-effect delta captured by a parallel worker and merged in exact declaration order. */
 typedef ClassBodyDelta = {
@@ -786,7 +786,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	/** By abstract constructor, the function each construction calls (`constructorFunction`). */
 	final constructorFunctions =
-		new haxe.ds.ObjectMap<compiler.syntax.Ast.AstFunction, compiler.syntax.Ast.AstFunction>();
+		new runtime.ObjectMap<compiler.syntax.Ast.AstFunction, compiler.syntax.Ast.AstFunction>();
 
 	/**
 	 * The constructor `constructor` of an abstract over `underlying`, as the function a construction calls: one that returns the
@@ -1322,9 +1322,9 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	public final runtimeDependencyTracker = new RuntimeDependencyTracker();
 
-	public var flagsMasks(get, never):Map<String, haxe.Int64>;
+	public var flagsMasks(get, never):Map<String, Int64>;
 
-	inline function get_flagsMasks():Map<String, haxe.Int64>
+	inline function get_flagsMasks():Map<String, Int64>
 		return env.flagsMasks;
 
 	public var cNativeFunctions(get, never):Map<String, Bool>;
@@ -1716,7 +1716,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * The enum abstracts declared in the file at `path`. A bare value name with no expected type resolves
 	 * against them, its own abstract's and the imported ones (which name resolution qualifies), as in Haxe.
 	 */
-	public inline function enumAbstractsInFile(path:String):ReadOnlyArray<compiler.syntax.Ast.AstAbstract>
+	public inline function enumAbstractsInFile(path:String):ReadonlyArray<compiler.syntax.Ast.AstAbstract>
 		return env.enumAbstractsInFile(path, enumAbstractDecls, declarations != null && declarations.isLazy(),
 			reads());
 
@@ -1821,10 +1821,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		};
 	}
 
-	static final EMPTY_BINDINGS:ReadOnlyArray<compiler.types.analysis.Scope.LocalBinding> = [];
+	static final EMPTY_BINDINGS:ReadonlyArray<compiler.types.analysis.Scope.LocalBinding> = [];
 
 	/** The visible locals a closure can write, so a call can change: the innermost of each name. */
-	public function closureWritableBindings(scope:Scope):ReadOnlyArray<compiler.types.analysis.Scope.LocalBinding> {
+	public function closureWritableBindings(scope:Scope):ReadonlyArray<compiler.types.analysis.Scope.LocalBinding> {
 		var storage = currentContext.storage;
 		if (!storage.hasClosureWrites())
 			return EMPTY_BINDINGS;

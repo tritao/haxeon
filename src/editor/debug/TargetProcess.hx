@@ -1,7 +1,7 @@
 package editor.debug;
 
 import editor.debug.AdapterLoop.LoopTimer;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import std.process.Child;
 import std.process.ChildOutput;
 import std.process.Command;

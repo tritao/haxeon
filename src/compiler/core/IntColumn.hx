@@ -107,11 +107,11 @@ abstract IntColumn(IntColumnStorage) {
 		return new IntColumnIterator(cast this);
 
 	/** Copies the column's `length` little-endian 32-bit integers into `target` from byte `at`. */
-	public inline function writeTo(target:haxe.io.Bytes, at:Int):Void
+	public inline function writeTo(target:std.bytes.Bytes, at:Int):Void
 		this.writeTo(target, at);
 
 	/** Copies `count` little-endian 32-bit integers starting at `start` into `target` from byte `at`. */
-	public inline function writeSliceTo(start:Int, count:Int, target:haxe.io.Bytes, at:Int):Void
+	public inline function writeSliceTo(start:Int, count:Int, target:std.bytes.Bytes, at:Int):Void
 		this.writeSliceTo(start, count, target, at);
 
 	/** Copies the column's entries to `target` from entry `at`, which must have room for them: a block of another layout. */
@@ -126,7 +126,7 @@ abstract IntColumn(IntColumnStorage) {
 	 * A column of the `count` little-endian 32-bit integers of `bytes` from byte `at`, which must hold them: a stored column
 	 * read as it lies, in one copy.
 	 */
-	public static function ofBytes(bytes:haxe.io.Bytes, at:Int, count:Int):IntColumn {
+	public static function ofBytes(bytes:std.bytes.Bytes, at:Int, count:Int):IntColumn {
 		if (at < 0 || count < 0 || at + count * 4 > bytes.length)
 			throw new InternalError('An integer column of $count entries from $at is outside its ${bytes.length} bytes');
 		var storage = new IntColumnStorage();
@@ -306,7 +306,7 @@ private class IntColumnStorage extends Span<Int> {
 	}
 
 	/** Holds the `count` entries of `bytes` from byte `at`, in a block of their size. */
-	public function take(bytes:haxe.io.Bytes, at:Int, count:Int):Void {
+	public function take(bytes:std.bytes.Bytes, at:Int, count:Int):Void {
 		reserve(count);
 		if (count > 0)
 			CollectedBlocks.copy(base, 0, (cast bytes.getData():RawPtr<Int>), at, count * 4);
@@ -314,7 +314,7 @@ private class IntColumnStorage extends Span<Int> {
 	}
 
 	/** Copies the column's entries into `target` from byte `at`. */
-	public function writeTo(target:haxe.io.Bytes, at:Int):Void
+	public function writeTo(target:std.bytes.Bytes, at:Int):Void
 		if (length > 0)
 			CollectedBlocks.copy((cast target.getData():RawPtr<Int>), at, base, 0, length * 4);
 
@@ -331,7 +331,7 @@ private class IntColumnStorage extends Span<Int> {
 	}
 
 	/** Copies `count` entries starting at `start` into `target` from byte `at`. */
-	public function writeSliceTo(start:Int, count:Int, target:haxe.io.Bytes, at:Int):Void
+	public function writeSliceTo(start:Int, count:Int, target:std.bytes.Bytes, at:Int):Void
 		if (count > 0)
 			CollectedBlocks.copy((cast target.getData():RawPtr<Int>), at, base, start * 4, count * 4);
 

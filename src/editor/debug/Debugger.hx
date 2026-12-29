@@ -132,7 +132,7 @@ class Debugger {
 	public var processId(get, never):Int;
 
 	public var eval:Eval;
-	var evalByModule = new haxe.ds.ObjectMap<Module, Eval>();
+	var evalByModule = new runtime.ObjectMap<Module, Eval>();
 	public var currentStackFrame:Int = 0;
 	public var breakOnThrow(default, set):Bool = false;
 	public var stackFrameCount(get, never):Int;
@@ -147,10 +147,10 @@ class Debugger {
 	public var watchBreak:Null<Address>; // set if breakpoint occur on watch expression
 
 	/** A debugger of the program `bytecode`, whose connection to it arrives on `loop`, which every call of it must come from. **/
-	public function new(loop:AdapterLoop, bytecode:haxe.io.Bytes) {
+	public function new(loop:AdapterLoop, bytecode:std.bytes.Bytes) {
 		this.loop = loop;
 		module = new Module(bytecode);
-		jit = new JitInfo(module, new haxe.io.BytesInput(haxe.io.Bytes.alloc(0)));
+		jit = new JitInfo(module, new haxe.io.BytesInput(std.bytes.Bytes.alloc(0)));
 		eval = new Eval(module, api, jit);
 	}
 
@@ -263,7 +263,7 @@ class Debugger {
 				var pendingRebinds = this.pendingRebinds;
 				if (pendingRebinds == null || count != pendingRebinds.length)
 					throw new Exception("Invalid BRK3 response");
-				var bytes = haxe.io.Bytes.alloc(count);
+				var bytes = std.bytes.Bytes.alloc(count);
 				input.readFullBytes(bytes, 0, count);
 				for (index in 0...count) pendingRebinds[index].oldByte = bytes.get(index);
 				DebugTrace.write("debugger", "brk3_received", {count: count});
@@ -275,7 +275,7 @@ class Debugger {
 	}
 
 	function send(command:String) {
-		if (sock != null) sock.send(haxe.io.Bytes.ofString(command));
+		if (sock != null) sock.send(std.bytes.Bytes.ofString(command));
 	}
 
 	/** Attaches to the program through `api`, and says whether it did. **/
@@ -1580,7 +1580,7 @@ class Debugger {
 		return result;
 	}
 
-	public function getSourceSnapshot(sourceHash:Int):Null<haxe.io.Bytes> {
+	public function getSourceSnapshot(sourceHash:Int):Null<std.bytes.Bytes> {
 		for (owner in allJitModules()) {
 			var content = owner.module.getSourceSnapshot(sourceHash);
 			if (content != null) return content;

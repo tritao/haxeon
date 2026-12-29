@@ -445,7 +445,7 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 		}
 	}
 
-	override public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>,
+	override public function finishAppended(functions:std.collections.ReadonlyArray<IrFunction>,
 			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction> {
 		var hasEmpty = !Maps.isEmpty(emptyHelpers);
 		if (!typed && !hasEmpty)

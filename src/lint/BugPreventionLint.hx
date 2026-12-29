@@ -204,7 +204,7 @@ class BugPreventionLint {
 	 * mixes braced and unbraced branches.
 	 */
 	public static function findConsistentControlBraces(code:Array<FormatToken>, source:String):Array<BraceFinding> {
-		var bytes = haxe.io.Bytes.ofString(source);
+		var bytes = std.bytes.Bytes.ofString(source);
 		var found:Array<BraceFinding> = [];
 		var i = 0;
 		while (i < code.length) {
@@ -444,7 +444,7 @@ class BugPreventionLint {
 		return -1;
 	}
 
-	static function lineIndentAt(bytes:haxe.io.Bytes, offset:Int):String {
+	static function lineIndentAt(bytes:std.bytes.Bytes, offset:Int):String {
 		var lineStart = offset;
 		while (lineStart > 0 && bytes.get(lineStart - 1) != "\n".code)
 			lineStart--;
@@ -454,7 +454,7 @@ class BugPreventionLint {
 		return end > lineStart ? bytes.getString(lineStart, end - lineStart) : "";
 	}
 
-	static function sliceBytes(bytes:haxe.io.Bytes, start:Int, end:Int):String
+	static function sliceBytes(bytes:std.bytes.Bytes, start:Int, end:Int):String
 		return end > start && start >= 0 && end <= bytes.length ? bytes.getString(start, end - start) : "";
 
 	static function kindOf(token:FormatToken):Null<TokenKind>

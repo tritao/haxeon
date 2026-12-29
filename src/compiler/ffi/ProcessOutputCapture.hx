@@ -2,8 +2,8 @@ package compiler.ffi;
 
 import compiler.core.InternalError;
 import haxe.Timer;
-import haxe.io.Bytes;
-import haxe.io.BytesBuffer;
+import std.bytes.Bytes;
+import std.bytes.BytesBuffer;
 import sys.io.Process;
 import sys.thread.Lock;
 import sys.thread.Thread;

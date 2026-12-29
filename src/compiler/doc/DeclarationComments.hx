@@ -30,7 +30,7 @@ private typedef DeclarationPlace = {
  */
 class DeclarationComments {
 	final places:Map<String, DeclarationPlace> = [];
-	final scanned:haxe.ds.ObjectMap<SourceFile, Array<DocumentationComment>> = new haxe.ds.ObjectMap();
+	final scanned:runtime.ObjectMap<SourceFile, Array<DocumentationComment>> = new runtime.ObjectMap();
 
 	public function new(written:AstProgram) {
 		for (decl in written.aliases)

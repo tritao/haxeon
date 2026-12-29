@@ -1,8 +1,8 @@
 package compiler.core;
 
 import std.text.StringBuilder;
-import haxe.crypto.Sha256;
-import haxe.io.Bytes;
+import std.crypto.Sha256;
+import std.bytes.Bytes;
 
 /**
  * The lowercase hex SHA-256 of a string's UTF-8 bytes. Stock Haxe's `Sha256.encode` pads a non-ASCII string by its UTF-16
@@ -16,7 +16,7 @@ class TextDigest {
 	public static inline final PROGRAM_IDENTITY_SUFFIX = ".identity";
 
 	public static function sha256(text:String):String
-		return Sha256.make(Bytes.ofString(text)).toHex();
+		return Sha256.digest(Bytes.ofString(text)).toHex();
 
 	static inline final COMPACT_DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
@@ -28,7 +28,7 @@ class TextDigest {
 	 * the C backend writes each of those as `_` (`CModule.identifier`), which would make different names one.
 	 */
 	public static function compact(text:String):String {
-		var digest = Sha256.make(Bytes.ofString(text)), buffer = new StringBuilder();
+		var digest = Sha256.digest(Bytes.ofString(text)), buffer = new StringBuilder();
 		for (index in 0...COMPACT_LENGTH) {
 			// A byte alone would favour the first eight digits; two leave a bias below one part in a thousand.
 			var value = (digest.get(index * 2) << 8) | digest.get(index * 2 + 1);

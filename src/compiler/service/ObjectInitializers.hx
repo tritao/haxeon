@@ -42,7 +42,7 @@ class ObjectInitializers {
 
 	/** `code` is a file's code tokens (`FormatTokenTools.code`); `source` is the raw file text. */
 	public static function find(code:Array<FormatToken>, source:String):Array<ObjectInitializerCandidate> {
-		var bytes = haxe.io.Bytes.ofString(source), found:Array<ObjectInitializerCandidate> = [], i = 0;
+		var bytes = std.bytes.Bytes.ofString(source), found:Array<ObjectInitializerCandidate> = [], i = 0;
 		while (i < code.length - 8) {
 			var kw = kindOf(code[i]);
 			if (kw != TokenKind.Var && kw != TokenKind.Final) {
@@ -243,7 +243,7 @@ class ObjectInitializers {
 	}
 
 	/** The initializer of `fields`, whose values are code tokens from `start` to before `end`, written at offset `at`. */
-	static function initializer(code:Array<FormatToken>, bytes:haxe.io.Bytes,
+	static function initializer(code:Array<FormatToken>, bytes:std.bytes.Bytes,
 			fields:Array<{name:String, start:Int, end:Int}>, at:Int):String {
 		var lineStart = at;
 		while (lineStart > 0 && bytes.get(lineStart - 1) != "\n".code)
@@ -262,7 +262,7 @@ class ObjectInitializers {
 	}
 
 	/** The tokens from `start` to before `end`, their lines after the first a tab deeper; a string's own lines stay as they are. */
-	static function indented(code:Array<FormatToken>, bytes:haxe.io.Bytes, start:Int, end:Int):String {
+	static function indented(code:Array<FormatToken>, bytes:std.bytes.Bytes, start:Int, end:Int):String {
 		var out = new StringBuilder();
 		for (index in start...end) {
 			if (index > start) {
@@ -274,6 +274,6 @@ class ObjectInitializers {
 		return out.toString();
 	}
 
-	static function sliceBytes(bytes:haxe.io.Bytes, start:Int, end:Int):String
+	static function sliceBytes(bytes:std.bytes.Bytes, start:Int, end:Int):String
 		return end > start ? bytes.getString(start, end - start) : "";
 }

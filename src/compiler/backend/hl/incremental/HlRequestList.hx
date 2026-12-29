@@ -1,8 +1,8 @@
 package compiler.backend.hl.incremental;
 
 import compiler.core.InternalError;
-import haxe.ds.ReadOnlyArray;
-import haxe.io.Bytes;
+import std.collections.ReadonlyArray;
+import std.bytes.Bytes;
 
 /**
  * The distinct requests a function made while it was lowered, by number (`HlRequestKeys`), in the order it first made them, each
@@ -23,7 +23,7 @@ abstract HlRequestList(Bytes) {
 	inline function new(bytes:Bytes)
 		this = bytes;
 
-	public static function of(keys:ReadOnlyArray<Int>, answers:ReadOnlyArray<Int>):HlRequestList {
+	public static function of(keys:ReadonlyArray<Int>, answers:ReadonlyArray<Int>):HlRequestList {
 		var count = keys.length, largestKey = 0, largestAnswer = 0;
 		if (answers.length != count)
 			throw new InternalError("a lowered function recorded requests without their answers");

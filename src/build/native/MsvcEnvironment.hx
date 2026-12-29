@@ -2,7 +2,7 @@ package build.native;
 
 import std.text.StringBuilder;
 import compiler.core.Paths;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import platform.ProcessRunner;
 import platform.Target.TargetArch;
 import sys.FileSystem;

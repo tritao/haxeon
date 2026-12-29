@@ -4,7 +4,7 @@ import compiler.core.InternalError;
 import compiler.backend.hl.incremental.HlFunctionCache;
 import compiler.backend.hl.incremental.HlFunctionCache.HlFunctionCacheState;
 import compiler.ir.codec.IrTypeCodec;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 

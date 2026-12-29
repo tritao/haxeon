@@ -2,7 +2,7 @@ package platform;
 
 import compiler.core.InternalError;
 import compiler.core.Paths;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;

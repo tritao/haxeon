@@ -1164,7 +1164,7 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 	/** The word access natives a function calls (`nativesOf`), by name, kept with the store. */
 	@:processWide("a contribution's declaration, only ever read")
 	public static final WORD_NATIVES =
-		new compiler.ir.reuse.IrContributionKey<haxe.ds.ReadOnlyArray<String>>("ir-word-natives",
+		new compiler.ir.reuse.IrContributionKey<std.collections.ReadonlyArray<String>>("ir-word-natives",
 		IrObjectTools.sameNames, (names, _, output) -> {
 			output.int(names.length);
 			for (name in names)
@@ -1345,12 +1345,12 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 
 	/** The word access natives `body` calls: asked for through `reader` when given, else noted. */
 	/** The word access natives `fn` calls: in a session, kept by the function with the store (`WORD_NATIVES`). */
-	public function nativesOf(fn:IrFunction):haxe.ds.ReadOnlyArray<String> {
+	public function nativesOf(fn:IrFunction):std.collections.ReadonlyArray<String> {
 		var session = stageMemos;
 		return session == null ? nativesIn(fn) : WORD_NATIVES.of(session).made(fn, nativesIn);
 	}
 
-	static function nativesIn(fn:IrFunction):haxe.ds.ReadOnlyArray<String> {
+	static function nativesIn(fn:IrFunction):std.collections.ReadonlyArray<String> {
 		var body = fn.encodedBody(), found:Array<String> = [];
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -1403,7 +1403,7 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 	override public function finishAppends():Bool
 		return true;
 
-	override public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>,
+	override public function finishAppended(functions:std.collections.ReadonlyArray<IrFunction>,
 			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction>
 		return [];
 }

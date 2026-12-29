@@ -36,9 +36,9 @@ class NominalInheritance {
 		}
 	}
 
-	static final EMPTY_PARENTS:haxe.ds.ReadOnlyArray<CompilerType> = [];
+	static final EMPTY_PARENTS:std.collections.ReadonlyArray<CompilerType> = [];
 
-	public function parents(type:CompilerType):haxe.ds.ReadOnlyArray<CompilerType> {
+	public function parents(type:CompilerType):std.collections.ReadonlyArray<CompilerType> {
 		switch type {
 			case TInstance(Class, name, arguments):
 				var decl = declarations.classes.headerById(name.symbol);

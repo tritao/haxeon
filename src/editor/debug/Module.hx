@@ -74,14 +74,14 @@ class Module {
 	final identityOfFunction:Map<Int, FunctionIdentity> = [];
 	final functionOfStableId:Map<Int, Int> = [];
 	final opcodeSourceSpans:Map<Int, Map<Int, OpcodeSourceSpan>> = [];
-	final sourceSnapshots:Map<Int, haxe.io.Bytes> = [];
+	final sourceSnapshots:Map<Int, std.bytes.Bytes> = [];
 	/** By the index the bytecode gives a function: its place in `code.functions`, natives after them. **/
 	public final functionsIndexes:Map<Int, Int> = [];
 	final isWindows = Sys.systemName() == "Windows";
 	var closureContextId:Int = 0;
 
 	/** Reads a program's `bytecode`; `init` completes it once the program said how it lays out memory. **/
-	public function new(bytecode:haxe.io.Bytes) {
+	public function new(bytecode:std.bytes.Bytes) {
 		var data = HlStaticLink.isSectioned(bytecode) ? HlStaticLink.link(bytecode) : bytecode;
 		var version = data.length > 3 ? data.get(3) : 0;
 		var input = new haxe.io.BytesInput(data);
@@ -173,7 +173,7 @@ class Module {
 		opcodeSourceSpans.set(ifun, mappings);
 	}
 
-	public function addSourceSnapshot(sourceHash:Int, content:haxe.io.Bytes):Bool {
+	public function addSourceSnapshot(sourceHash:Int, content:std.bytes.Bytes):Bool {
 		if (sourceHash == 0 || hashSource(content) != sourceHash) return false;
 		var existing = sourceSnapshots.get(sourceHash);
 		if (existing != null && existing.compare(content) != 0) return false;
@@ -181,7 +181,7 @@ class Module {
 		return true;
 	}
 
-	public function getSourceSnapshot(sourceHash:Int):Null<haxe.io.Bytes>
+	public function getSourceSnapshot(sourceHash:Int):Null<std.bytes.Bytes>
 		return sourceSnapshots.get(sourceHash);
 
 	public function getLoadedSourceSnapshots() {
@@ -253,7 +253,7 @@ class Module {
 			functionsIndexes.set(code.natives[i].findex, code.functions.length + i);
 	}
 
-	function readDebugSections(data:haxe.io.Bytes, position:Int) {
+	function readDebugSections(data:std.bytes.Bytes, position:Int) {
 		var input = new haxe.io.BytesInput(data);
 		input.position = position;
 		input.bigEndian = false;
@@ -285,7 +285,7 @@ class Module {
 		for (section in sections) if (section.kind == 3 && section.version == 1) readSourceSnapshots(section.payload);
 	}
 
-	function readSourceSnapshots(bytes:haxe.io.Bytes) {
+	function readSourceSnapshots(bytes:std.bytes.Bytes) {
 		var input = new haxe.io.BytesInput(bytes), seen = new Map<Int, Bool>();
 		for (_ in 0...readUnsignedIndex(input)) {
 			var sourceHash = input.readInt32(), content = input.read(readUnsignedIndex(input));
@@ -297,13 +297,13 @@ class Module {
 	}
 
 	/** FNV-1a of a source's bytes, as the compiler records it. */
-	public static function hashSource(bytes:haxe.io.Bytes):Int {
+	public static function hashSource(bytes:std.bytes.Bytes):Int {
 		var hash:Int = cast 0x811C9DC5;
 		for (index in 0...bytes.length) hash = (hash ^ bytes.get(index)) * 16777619;
 		return hash;
 	}
 
-	function readFunctionIdentities(bytes:haxe.io.Bytes) {
+	function readFunctionIdentities(bytes:std.bytes.Bytes) {
 		var input = new haxe.io.BytesInput(bytes);
 		var count = readUnsignedIndex(input);
 		var functionIds = new Map<Int, Bool>();
@@ -340,7 +340,7 @@ class Module {
 		if (input.position != input.length) throw new Exception("Trailing data in HLB function identities");
 	}
 
-	function readOpcodeSourceSpans(bytes:haxe.io.Bytes) {
+	function readOpcodeSourceSpans(bytes:std.bytes.Bytes) {
 		var input = new haxe.io.BytesInput(bytes), files = [];
 		for (_ in 0...readUnsignedIndex(input)) files.push(readSizedString(input));
 		var seenFunctions = new Map<Int, Bool>();

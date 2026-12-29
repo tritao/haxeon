@@ -599,7 +599,7 @@ class WasmOptimizer {
 		return columns;
 	}
 
-	static function bodyHash(typeIndex:Int, bytes:haxe.io.Bytes, start:Int, end:Int):Int {
+	static function bodyHash(typeIndex:Int, bytes:std.bytes.Bytes, start:Int, end:Int):Int {
 		var hash = (typeIndex * 16777619) ^ (end - start);
 		for (i in start...end)
 			hash = (hash ^ bytes.get(i)) * 16777619;
@@ -607,7 +607,7 @@ class WasmOptimizer {
 	}
 
 	/** Whether the bytes from `leftStart` to `leftEnd` are those from `start` to `end`. */
-	static function sameRange(bytes:haxe.io.Bytes, leftStart:Int, leftEnd:Int, start:Int, end:Int):Bool {
+	static function sameRange(bytes:std.bytes.Bytes, leftStart:Int, leftEnd:Int, start:Int, end:Int):Bool {
 		if (leftEnd - leftStart != end - start)
 			return false;
 		for (i in 0...end - start)
@@ -665,7 +665,7 @@ class WasmOptimizer {
 				oldToNew[index] = target;
 				merged.push(first);
 			} else {
-				var combined = haxe.io.Bytes.alloc(end - first.offset);
+				var combined = std.bytes.Bytes.alloc(end - first.offset);
 				for (i in index...(last + 1)) {
 					oldToNew[i] = target;
 					var seg = data[i];
@@ -1121,7 +1121,7 @@ class WasmOptimizer {
 				var cleared = zeroStorePair(current, index);
 				if (cleared != null) {
 					next.push(current[index]);
-					next.push(I64Const(haxe.Int64.ofInt(0)));
+					next.push(I64Const(std.Int64.ofInt(0)));
 					next.push(cleared);
 					index += 6;
 					changed = true;
@@ -1604,13 +1604,13 @@ class WasmOptimizer {
 			default: false;
 		};
 
-	static inline function isI64Zero(value:haxe.Int64):Bool
+	static inline function isI64Zero(value:Int64):Bool
 		return value.high == 0 && value.low == 0;
 
-	static inline function isI64One(value:haxe.Int64):Bool
+	static inline function isI64One(value:Int64):Bool
 		return value.high == 0 && value.low == 1;
 
-	static inline function isI64AllOnes(value:haxe.Int64):Bool
+	static inline function isI64AllOnes(value:Int64):Bool
 		return value.high == -1 && value.low == -1;
 
 	/** What replaces the adjacent instructions `left` and `right`: one instruction, `Nop` for none at all, or null to leave them. */
@@ -1637,8 +1637,8 @@ class WasmOptimizer {
 				Nop;
 			case [I64Const(value), I64Mul | I64DivS | I64DivU] if (isI64One(value)): Nop;
 			case [I64Const(value), I64And] if (isI64AllOnes(value)): Nop;
-			case [I32Const(value), I64ExtendI32S]: I64Const(haxe.Int64.ofInt(value));
-			case [I32Const(value), I64ExtendI32U]: I64Const(haxe.Int64.make(0, value));
+			case [I32Const(value), I64ExtendI32S]: I64Const(std.Int64.ofInt(value));
+			case [I32Const(value), I64ExtendI32U]: I64Const(std.Int64.make(0, value));
 			case [I64Const(value), I32WrapI64]: I32Const(value.low);
 			case [I32Const(value), F64ConvertI32S]: F64Const(value * 1.0);
 			case [RefNull(_), RefIsNull]: I32Const(1);
@@ -1713,20 +1713,20 @@ class WasmOptimizer {
 				switch right {
 					case I64Const(b):
 						switch operation {
-							case I64Add: I64Const(haxe.Int64.add(a, b));
-							case I64Sub: I64Const(haxe.Int64.sub(a, b));
-							case I64Mul: I64Const(haxe.Int64.mul(a, b));
-							case I64And: I64Const(haxe.Int64.and(a, b));
-							case I64Xor: I64Const(haxe.Int64.xor(a, b));
-							case I64Or: I64Const(haxe.Int64.or(a, b));
-							case I64Shl: I64Const(haxe.Int64.shl(a, b.low & 63));
-							case I64ShrS: I64Const(haxe.Int64.shr(a, b.low & 63));
-							case I64ShrU: I64Const(haxe.Int64.ushr(a, b.low & 63));
+							case I64Add: I64Const(std.Int64.add(a, b));
+							case I64Sub: I64Const(std.Int64.sub(a, b));
+							case I64Mul: I64Const(std.Int64.mul(a, b));
+							case I64And: I64Const(std.Int64.and(a, b));
+							case I64Xor: I64Const(std.Int64.xor(a, b));
+							case I64Or: I64Const(std.Int64.or(a, b));
+							case I64Shl: I64Const(std.Int64.shl(a, b.low & 63));
+							case I64ShrS: I64Const(std.Int64.shr(a, b.low & 63));
+							case I64ShrU: I64Const(std.Int64.ushr(a, b.low & 63));
 							case I64Eq: I32Const(a.high == b.high && a.low == b.low ? 1 : 0);
-							case I64LtS: I32Const(haxe.Int64.compare(a, b) < 0 ? 1 : 0);
-							case I64LeS: I32Const(haxe.Int64.compare(a, b) <= 0 ? 1 : 0);
-							case I64LtU: I32Const(haxe.Int64.ucompare(a, b) < 0 ? 1 : 0);
-							case I64LeU: I32Const(haxe.Int64.ucompare(a, b) <= 0 ? 1 : 0);
+							case I64LtS: I32Const(std.Int64.compare(a, b) < 0 ? 1 : 0);
+							case I64LeS: I32Const(std.Int64.compare(a, b) <= 0 ? 1 : 0);
+							case I64LtU: I32Const(std.Int64.ucompare(a, b) < 0 ? 1 : 0);
+							case I64LeU: I32Const(std.Int64.ucompare(a, b) <= 0 ? 1 : 0);
 							default: null;
 						};
 					default: null;

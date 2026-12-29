@@ -11,7 +11,7 @@ import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.Token.TokenKind;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** One untyped `cast expr` found by opt-in rule `no-unsafe-cast`. */
 typedef NoUnsafeCast = {

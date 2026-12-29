@@ -14,7 +14,7 @@ import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
 import compiler.driver.CompilerServerResponses;
 import haxe.Json;
 import haxe.SysTools;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import platform.BuildOutput;
 import platform.ProcessRunner;
 import platform.UserCache;

@@ -66,7 +66,7 @@ typedef WireConstraint = {
 /** The literal a constraint annotation takes: `text` as JSON, and what compares it with the other bound. */
 private typedef WireBound = {
 	final text:String;
-	final integer:Null<haxe.Int64>;
+	final integer:Null<Int64>;
 	final number:Float;
 }
 
@@ -1266,8 +1266,8 @@ class WireCodecGenerator {
 		return result;
 	}
 
-	static function integerBound(value:haxe.Int64):WireBound {
-		var text = haxe.Int64.toStr(value);
+	static function integerBound(value:Int64):WireBound {
+		var text = std.Int64.toStr(value);
 		return {text: text, integer: value, number: Std.parseFloat(text)};
 	}
 
@@ -1277,7 +1277,7 @@ class WireCodecGenerator {
 			return null;
 		// A whole number is written alike by every build of the compiler, `5` for `5.0`.
 		if (value == Math.ffloor(value) && Math.abs(value) < 9007199254740992.0)
-			return haxe.Int64.toStr(haxe.Int64.fromFloat(value));
+			return std.Int64.toStr(std.Int64.fromFloat(value));
 		return haxe.Json.stringify(value);
 	}
 
@@ -1285,14 +1285,14 @@ class WireCodecGenerator {
 	static function numericBound(value:compiler.syntax.Ast.AstExpression, negated:Bool = false):Null<WireBound>
 		return switch value {
 			case IntegerLiteral(number, _), HexBitsLiteral(number, _):
-				var wide:haxe.Int64 = number;
-				integerBound(negated ? haxe.Int64.neg(wide) : wide);
-			case Int64Literal(number, _): integerBound(negated ? haxe.Int64.neg(number) : number);
+				var wide:Int64 = number;
+				integerBound(negated ? std.Int64.neg(wide) : wide);
+			case Int64Literal(number, _): integerBound(negated ? std.Int64.neg(number) : number);
 			case FloatLiteral(number, _):
 				var signed = negated ? -number : number;
 				// A whole number is written alike by every build of the compiler, `5` for `5.0`.
 				if (signed == Math.ffloor(signed) && Math.abs(signed) < 9007199254740992.0)
-					integerBound(haxe.Int64.fromFloat(signed));
+					integerBound(std.Int64.fromFloat(signed));
 				else if (Math.isFinite(signed))
 					{text: haxe.Json.stringify(signed), integer: null, number: signed};
 				else
@@ -1346,9 +1346,9 @@ class WireCodecGenerator {
 			case [TString, StringLiteral(text, _)]: haxe.Json.stringify(text);
 			case [TBool, BoolLiteral(flag, _)]: flag ? "true" : "false";
 			// There the literal is the value its digits write, not the Int of its bits.
-			case [TInt64, HexBitsLiteral(bits, _)]: haxe.Int64.toStr(haxe.Int64.make(0, bits));
+			case [TInt64, HexBitsLiteral(bits, _)]: std.Int64.toStr(std.Int64.make(0, bits));
 			case [TInt64,
-				Negate(HexBitsLiteral(bits, _), _)]: haxe.Int64.toStr(haxe.Int64.neg(haxe.Int64.make(0, bits)));
+				Negate(HexBitsLiteral(bits, _), _)]: std.Int64.toStr(std.Int64.neg(std.Int64.make(0, bits)));
 			case [TInt | TInt64 | TFloat, _]: var number = numericBound(value);
 				number == null ? null : number.text;
 			default: null;
@@ -1357,7 +1357,7 @@ class WireCodecGenerator {
 
 	static function above(left:WireBound, right:WireBound):Bool {
 		var low = left.integer, high = right.integer;
-		return low != null && high != null ? haxe.Int64.compare(low, high) > 0 : left.number > right.number;
+		return low != null && high != null ? std.Int64.compare(low, high) > 0 : left.number > right.number;
 	}
 
 	static function hasOmitNull(metadata:Array<AstMetadata>):Bool {

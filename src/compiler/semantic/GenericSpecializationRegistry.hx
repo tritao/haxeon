@@ -2,7 +2,7 @@ package compiler.semantic;
 
 import compiler.core.InternalError;
 import compiler.types.Type.CompilerType;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 

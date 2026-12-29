@@ -555,7 +555,7 @@ class ParallelSafetyChecker {
 		if (!hasReceiver && fn.arguments.length == 0)
 			return 0;
 		visitingParamMutations.set(fnName, true);
-		var paramBits = new haxe.ds.ObjectMap<TypedLocal, Int>();
+		var paramBits = new runtime.ObjectMap<TypedLocal, Int>();
 		var shift = hasReceiver ? 1 : 0;
 		var maxArgs = hasReceiver ? 29 : 30;
 		var limit = fn.arguments.length < maxArgs ? fn.arguments.length : maxArgs;

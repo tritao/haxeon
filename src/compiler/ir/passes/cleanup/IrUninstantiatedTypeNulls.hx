@@ -78,7 +78,7 @@ class IrTypeCreation {
 			default:
 		}
 
-	public static function read(fn:IrFunction):haxe.ds.ReadOnlyArray<IrTypeCreation> {
+	public static function read(fn:IrFunction):std.collections.ReadonlyArray<IrTypeCreation> {
 		var made:Array<IrTypeCreation> = [];
 		if (fn.retention != Reachable)
 			for (arg in fn.arguments)
@@ -308,7 +308,7 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 		if (reached != null)
 			reachedFunctions = [for (fn in functions) if (reached.exists(fn.symbol.symbolId())) fn];
 		var kept = creations, database = this.database;
-		var made:haxe.ds.ReadOnlyArray<IrTypeCreation> = kept == null || database == null
+		var made:std.collections.ReadonlyArray<IrTypeCreation> = kept == null || database == null
 			? creationsOf(reachedFunctions)
 			: kept.collect(database, reachedFunctions, IrTypeCreation.read, IrTypeCreation.text, database.checkReuse,
 			"type creations", null, memos);

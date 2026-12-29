@@ -7,7 +7,7 @@ typedef Data = {
 	var ints:Array<Int>;
 	var floats:Array<Float>;
 	var strings:Array<String>;
-	var bytes:haxe.io.Bytes;
+	var bytes:std.bytes.Bytes;
 	var bytesPos:Array<Int>;
 	var debugFiles:Array<String>;
 	var types:Array<HLType>;

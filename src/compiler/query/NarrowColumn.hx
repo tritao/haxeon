@@ -139,7 +139,7 @@ private class NarrowColumnStorage {
 	var block:AtomicSlab;
 
 	/** What holds `block` when it lies in a waiting server's files (`ColdArena`), where it is read and written as in the heap. */
-	var cold:Null<haxe.io.Bytes> = null;
+	var cold:Null<std.bytes.Bytes> = null;
 
 	var capacity = 0;
 

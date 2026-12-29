@@ -101,7 +101,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 
 	var preparedRunNumber = 0;
 	var preparedRunSince = 0;
-	var preparedRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+	var preparedRunChanged:Null<std.collections.ReadonlyArray<Int>> = null;
 
 	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>,
 			names:compiler.ir.pipeline.IrFunctionIndex, run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {

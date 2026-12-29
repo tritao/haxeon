@@ -130,7 +130,7 @@ class WasmGcContext {
 			segment = module.data.length;
 			module.data.push({
 				offset: 0,
-				bytes: haxe.io.Bytes.ofString(value),
+				bytes: std.bytes.Bytes.ofString(value),
 				passive: true,
 				censusCategory: "strings"
 			});
@@ -230,7 +230,7 @@ class WasmGcContext {
 		if (!any)
 			return null;
 		var narrow = maxEntry <= 0xFFFF,
-			bytes = haxe.io.Bytes.alloc(count * (narrow ? 2 : 4));
+			bytes = std.bytes.Bytes.alloc(count * (narrow ? 2 : 4));
 		if (narrow)
 			for (i in 0...count)
 				bytes.setUInt16(i * 2, entries[i]);
@@ -319,7 +319,7 @@ class WasmGcContext {
 		if (!any)
 			return null;
 		var narrow = maxEntry <= 0xFFFF,
-			bytes = haxe.io.Bytes.alloc(count * (narrow ? 2 : 4));
+			bytes = std.bytes.Bytes.alloc(count * (narrow ? 2 : 4));
 		if (narrow)
 			for (i in 0...count)
 				bytes.setUInt16(i * 2, entries[i]);
@@ -377,7 +377,7 @@ class WasmGcContext {
 		var active = plan.activeEnums, count = active.length;
 		if (count == 0 || plan.enumRootTypeIndex < 0)
 			return null;
-		var bytes = haxe.io.Bytes.alloc(count * 4);
+		var bytes = std.bytes.Bytes.alloc(count * 4);
 		for (i in 0...count)
 			bytes.setInt32(i * 4,
 				plan.runtimeTypeIds.id(Enum(compiler.core.Symbol.SymbolTable.intern(active[i].name))));
@@ -441,7 +441,7 @@ class WasmGcContext {
 			return body;
 		}
 		var count = entries.length,
-			bytes = haxe.io.Bytes.alloc(count * 8);
+			bytes = std.bytes.Bytes.alloc(count * 8);
 		for (i in 0...count) {
 			bytes.setInt32(i * 8, entries[i].id);
 			bytes.setInt32(i * 8 + 4, internStringPool(entries[i].name));
@@ -555,7 +555,7 @@ class WasmGcContext {
 			return body;
 		}
 		var count = unique.length,
-			bytes = haxe.io.Bytes.alloc(count * 4);
+			bytes = std.bytes.Bytes.alloc(count * 4);
 		for (i in 0...count)
 			bytes.setInt32(i * 4, unique[i]);
 		var segment = module.data.length;
@@ -671,7 +671,7 @@ class WasmGcContext {
 	 * Registers a passive data segment materialized into a module-wide immutable GC array during `__haxeon_start`,
 	 * returning the global index that holds the array.
 	 */
-	public function addPassiveArrayTable(bytes:haxe.io.Bytes, elementCount:Int, arrayType:Int,
+	public function addPassiveArrayTable(bytes:std.bytes.Bytes, elementCount:Int, arrayType:Int,
 			censusCategory:String):Int {
 		var segment = module.data.length;
 		module.data.push({

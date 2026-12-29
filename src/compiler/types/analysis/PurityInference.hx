@@ -98,7 +98,7 @@ class PurityInference {
 	 * The functions an expression may run without naming them, by the role each has (`roleOf`): a body with such an expression
 	 * depends on the name of the set, which is pure when all its functions are.
 	 */
-	public static final SETS:haxe.ds.ReadOnlyArray<{role:Int, name:String}> = [
+	public static final SETS:std.collections.ReadonlyArray<{role:Int, name:String}> = [
 		{role: STRING, name: TO_STRING},
 		{role: ARITHMETIC, name: ARITHMETIC_OPERATORS},
 		{role: COMPARISON, name: COMPARISON_OPERATORS},
@@ -1069,7 +1069,7 @@ private class PurityWalker {
 	static inline final MAP = 32;
 
 	/** The facts of locals of no known class, by the flags above: most are, and share these, which are never changed. */
-	static final UNNAMED_FACTS:haxe.ds.ReadOnlyArray<LocalFact> = [
+	static final UNNAMED_FACTS:std.collections.ReadonlyArray<LocalFact> = [
 		for (flags in 0...64)
 			{
 				numeric: flags & NUMERIC != 0,

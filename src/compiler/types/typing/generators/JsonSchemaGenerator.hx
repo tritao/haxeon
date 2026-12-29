@@ -373,7 +373,7 @@ class JsonSchemaGenerator {
 							low = Std.parseInt(parts[1]);
 						if (high == null || low == null)
 							throw new InternalError('Malformed enum abstract constant "${value.key}"');
-						haxe.Int64.toStr(haxe.Int64.make(high, low));
+						std.Int64.toStr(std.Int64.make(high, low));
 					default: raw;
 				};
 			if (result.indexOf(json) < 0)

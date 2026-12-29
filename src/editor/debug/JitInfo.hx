@@ -17,8 +17,8 @@ private typedef JitFunctionMapping = {
 	var stableId:Int;
 	var start:Pointer;
 	var large:Bool;
-	var offsets:haxe.io.Bytes;
-	var vars:Null<haxe.io.Bytes>;
+	var offsets:std.bytes.Bytes;
+	var vars:Null<std.bytes.Bytes>;
 	var ?sourceSpans:Array<FunctionSourceSpan>;
 }
 
@@ -64,7 +64,7 @@ class JitInfo {
 	/** By function index; null where nothing is mapped. **/
 	var functions:Array<Null<JitFunctionMapping>> = [];
 	var baseFunctions:Array<Null<JitFunctionMapping>> = [];
-	var functionByCodePos:Map<haxe.Int64, Int> = [];
+	var functionByCodePos:Map<Int64, Int> = [];
 	public final module:Module;
 	var codeRanges:Array<{start:Pointer, end:Pointer}> = [];
 	public var patchRegions(default, null):Array<{start:Pointer, end:Pointer, retired:Bool, functionCount:Int}> = [];
@@ -499,7 +499,7 @@ class JitInfo {
 		};
 	}
 
-	public function getFunctionVars(fidx:Int):Null<haxe.io.Bytes> {
+	public function getFunctionVars(fidx:Int):Null<std.bytes.Bytes> {
 		var fn = functionAt(fidx);
 		return fn == null ? null : fn.vars;
 	}

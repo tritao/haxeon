@@ -3,8 +3,8 @@ package compiler.core;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
-import haxe.crypto.Sha256;
-import haxe.io.Bytes;
+import std.crypto.Sha256;
+import std.bytes.Bytes;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -49,7 +49,7 @@ class EmbeddedText {
 		if (!validUtf8(bytes))
 			throw error('Embedded text "$relative" is not valid UTF-8', span);
 		var text = bytes.toString();
-		map.set(path, {input: {path: path, digest: Sha256.make(bytes).toHex()}, text: text});
+		map.set(path, {input: {path: path, digest: Sha256.digest(bytes).toHex()}, text: text});
 		return text;
 	}
 
@@ -61,7 +61,7 @@ class EmbeddedText {
 
 	/** The digest of the file at `path` as it is now, or an empty string when it cannot be read. */
 	public static function currentDigest(path:String):String
-		return try Sha256.make(File.getBytes(path)).toHex() catch (_:Exception) "";
+		return try Sha256.digest(File.getBytes(path)).toHex() catch (_:Exception) "";
 
 	static function error(message:String, span:SourceSpan):CompileError
 		return new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, span));

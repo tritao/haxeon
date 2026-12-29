@@ -104,19 +104,19 @@ class IrFieldStores {
 
 	// An absent list has no entries. Readers share immutable empty views. Only writers allocate storage.
 	@:processWide("read-only empty field keys")
-	static final EMPTY_KEYS:haxe.ds.ReadOnlyArray<Int> = [];
+	static final EMPTY_KEYS:std.collections.ReadonlyArray<Int> = [];
 	@:processWide("read-only empty field names")
-	static final EMPTY_NAMES:haxe.ds.ReadOnlyArray<String> = [];
+	static final EMPTY_NAMES:std.collections.ReadonlyArray<String> = [];
 	@:processWide("read-only empty initializations")
-	static final EMPTY_INITS:haxe.ds.ReadOnlyArray<IrObjectInit> = [];
+	static final EMPTY_INITS:std.collections.ReadonlyArray<IrObjectInit> = [];
 
-	public static inline function ints(values:Null<Array<Int>>):haxe.ds.ReadOnlyArray<Int>
+	public static inline function ints(values:Null<Array<Int>>):std.collections.ReadonlyArray<Int>
 		return values == null ? EMPTY_KEYS : values;
 
-	public static inline function texts(values:Null<Array<String>>):haxe.ds.ReadOnlyArray<String>
+	public static inline function texts(values:Null<Array<String>>):std.collections.ReadonlyArray<String>
 		return values == null ? EMPTY_NAMES : values;
 
-	public static inline function objects(values:Null<Array<IrObjectInit>>):haxe.ds.ReadOnlyArray<IrObjectInit>
+	public static inline function objects(values:Null<Array<IrObjectInit>>):std.collections.ReadonlyArray<IrObjectInit>
 		return values == null ? EMPTY_INITS : values;
 
 	public static inline function append<T>(values:Null<Array<T>>, value:T):Array<T> {
@@ -746,13 +746,13 @@ class IrNonNullFields {
 	}
 
 	/** The indices of the arguments of function `id` never null on entry, ascending; empty for any other function. */
-	public inline function argumentsOfId(id:SymbolId):haxe.ds.ReadOnlyArray<Int> {
+	public inline function argumentsOfId(id:SymbolId):std.collections.ReadonlyArray<Int> {
 		var proven = id.isNone() ? null : provenArguments.get(id);
 		return proven != null ? proven : NO_ARGUMENTS;
 	}
 
 	/** The indices of the arguments of function `name` never null on entry, ascending; empty for any other function. */
-	public function argumentsOf(name:String):haxe.ds.ReadOnlyArray<Int> {
+	public function argumentsOf(name:String):std.collections.ReadonlyArray<Int> {
 		var id = SymbolTable.known(name);
 		return id.isNone() ? NO_ARGUMENTS : argumentsOfId(id);
 	}
@@ -777,7 +777,7 @@ class IrNonNullFields {
 		return !id.isNone() && provenGlobals.exists(id);
 	}
 
-	static final NO_ARGUMENTS:haxe.ds.ReadOnlyArray<Int> = [];
+	static final NO_ARGUMENTS:std.collections.ReadonlyArray<Int> = [];
 
 	/**
 	 * The names of `fieldsOfId(typeId)` in declaration order, the class's own before its bases': what a lowering that read them
@@ -805,7 +805,7 @@ class IrNonNullFields {
 	}
 
 	/** Whether `namesOfId(typeId)` would be `names`, without making it. */
-	public function hasNamesId(typeId:SymbolId, names:haxe.ds.ReadOnlyArray<String>):Bool {
+	public function hasNamesId(typeId:SymbolId, names:std.collections.ReadonlyArray<String>):Bool {
 		if (typeId.isNone())
 			return names.length == 0;
 		var index = indices.get(typeId), depth = 0, position = 0;
@@ -820,7 +820,7 @@ class IrNonNullFields {
 	}
 
 	/** Whether `namesOf(type)` would be `names`, without making it. */
-	public function hasNames(type:String, names:haxe.ds.ReadOnlyArray<String>):Bool {
+	public function hasNames(type:String, names:std.collections.ReadonlyArray<String>):Bool {
 		var typeId = SymbolTable.known(type);
 		return typeId.isNone() ? names.length == 0 : hasNamesId(typeId, names);
 	}

@@ -152,7 +152,8 @@ class IrSwitchLowering {
 	}
 
 	static function lowerEnumPredicates(gen:IrGenerator, body:TypedBody, subjectLocal:TypedLocal, subjectType:IrType,
-			constructorIndex:Int, predicates:haxe.ds.ReadOnlyArray<TypedBodySwitchPredicate>, firstBlock:IrBlockId,
+			constructorIndex:Int, predicates:std.collections.ReadonlyArray<TypedBodySwitchPredicate>,
+			firstBlock:IrBlockId,
 			matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrBuilder, localTypes:IrLocalTypes):Void {
 		var checkBlock = firstBlock;
 		for (index in 0...predicates.length) {

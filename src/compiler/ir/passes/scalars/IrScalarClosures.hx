@@ -561,7 +561,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		return true;
 
 	/** The adapters made for the candidates' mapped types (`finishAppends`). */
-	override public function finishAppended(rewritten:haxe.ds.ReadOnlyArray<IrFunction>,
+	override public function finishAppended(rewritten:std.collections.ReadonlyArray<IrFunction>,
 			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction> {
 		if (Maps.isEmpty(candidates))
 			return [];

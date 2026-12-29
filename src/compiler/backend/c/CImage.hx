@@ -184,7 +184,7 @@ class CImage {
 	}
 
 	/** The definition of `bytes` as the array `name`. */
-	public static function words(buffer:CText, name:String, bytes:haxe.io.Bytes):Void {
+	public static function words(buffer:CText, name:String, bytes:std.bytes.Bytes):Void {
 		// As little-endian 64-bit words, the byte order of every HashLink target: a C compiler reads an eighth of the numbers it
 		// would read as bytes.
 		buffer.add('const unsigned long long $name[] = {');
@@ -216,7 +216,7 @@ class CImage {
 	 */
 	function functionNames(buffer:CText, slots:Array<Int>):Void {
 		slots.sort((a, b) -> Reflect.compare(module.cNames[a], module.cNames[b]));
-		var names = new haxe.io.BytesBuffer(), entries = new CText();
+		var names = new std.bytes.BytesBuffer(), entries = new CText();
 		for (slot in slots) {
 			entries.add("\n\t{").int(names.length).add(",").int(slot).add("},");
 			names.addString(module.cNames[slot]);
@@ -234,7 +234,7 @@ class CImage {
 	 * begins. The `hl_code` does not hold them.
 	 */
 	function qualifiedNames(buffer:CText):Void {
-		var starts = [for (_ in 0...module.slotTypes.length) -1], names = new haxe.io.BytesBuffer();
+		var starts = [for (_ in 0...module.slotTypes.length) -1], names = new std.bytes.BytesBuffer();
 		for (position in 0...code.functionNames.length) {
 			starts[code.functions[position].functionIndex] = names.length;
 			names.addString(code.functionNames[position]);

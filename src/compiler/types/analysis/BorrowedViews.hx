@@ -145,7 +145,7 @@ class BorrowedViews {
 			}
 		if (!found)
 			return;
-		var borrowed = new haxe.ds.ObjectMap<TypedExpression, Bool>(), captured = capturedLocals(captures);
+		var borrowed = new runtime.ObjectMap<TypedExpression, Bool>(), captured = capturedLocals(captures);
 		var statements = borrowedIds == null ? body.decode() : body.decodeWithBorrowed(borrowedIds, borrowed);
 		new BorrowedViewEscapes(this, borrowed, captured).run(statements);
 		var given = [for (argument in arguments) if (isView(argument.type)) argument.local];
@@ -194,7 +194,7 @@ private typedef ScopedOwner = {
 /** The walk of one body that uses borrowed views (`BorrowedViews.check`). */
 private class BorrowedViewEscapes {
 	final views:BorrowedViews;
-	final borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>;
+	final borrowed:runtime.ObjectMap<TypedExpression, Bool>;
 	final captured:Map<String, TypedLocal>;
 
 	/** The body's scoped bindings. */
@@ -211,7 +211,7 @@ private class BorrowedViewEscapes {
 	/** Whether the last pass of `bind` learned of an origin. */
 	var bound = false;
 
-	public function new(views:BorrowedViews, borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>,
+	public function new(views:BorrowedViews, borrowed:runtime.ObjectMap<TypedExpression, Bool>,
 			captured:Map<String, TypedLocal>) {
 		this.views = views;
 		this.captured = captured;

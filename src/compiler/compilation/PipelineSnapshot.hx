@@ -9,7 +9,7 @@ import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.pipeline.ProgramFacts;
 import compiler.ir.pipeline.TargetProfile;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import std.text.TextCursor;
 
 /**

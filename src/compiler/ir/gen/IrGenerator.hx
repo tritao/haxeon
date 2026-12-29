@@ -41,12 +41,12 @@ private class FunctionScratch {
 	public var catchLocals:Array<TypedLocal> = [];
 	public var loweringScopedDisposal = false;
 	public final bodyLocalOptionalPlaces =
-		new haxe.ds.ObjectMap<TypedLocal, compiler.ir.gen.IrBodyLowering.BodyOptionalFieldPlace>();
+		new runtime.ObjectMap<TypedLocal, compiler.ir.gen.IrBodyLowering.BodyOptionalFieldPlace>();
 	public var hasOptionalPlaces = false;
 
 	/** The receivers of compound assignments that stand for memory a `RawPtr` points to. */
 	public final bodyLocalFlatPlaces =
-		new haxe.ds.ObjectMap<TypedLocal, compiler.ir.gen.IrBodyPlaceLowering.BodyFlatProjection>();
+		new runtime.ObjectMap<TypedLocal, compiler.ir.gen.IrBodyPlaceLowering.BodyFlatProjection>();
 	public var hasFlatPlaces = false;
 	public var arrayValuePlaceSerial = 0;
 
@@ -64,7 +64,7 @@ private class FunctionScratch {
 	public var cellCaptures:compiler.core.ReadOnlyMap<String, String> = EMPTY_STRINGS;
 
 	/** The locals derived from another local (its cell, a tuple subject's elements), one object per local and spelling. */
-	final derivedLocals = new haxe.ds.ObjectMap<TypedLocal, Map<String, TypedLocal>>();
+	final derivedLocals = new runtime.ObjectMap<TypedLocal, Map<String, TypedLocal>>();
 	var hasDerivedLocals = false;
 
 	public function new(isConstructor:Bool)
@@ -734,7 +734,7 @@ class IrGenerator {
 		}
 	}
 
-	static final EMPTY_VALUES:haxe.ds.ReadOnlyArray<IrValue> = [];
+	static final EMPTY_VALUES:std.collections.ReadonlyArray<IrValue> = [];
 
 	/** The program's native ABI, made the first time a C long asks for it (`IrTypeLowering.cLongBits`). */
 	var nativeAbi:Null<compiler.ffi.hxi.HxiAbi> = null;

@@ -363,7 +363,7 @@ class IrFunctionTable extends QueryObjectTable {
 		#if hl
 		if (idBytes.length >= 128) {
 			var maxPacked = std.compression.Lz4Block.maxCompressedSize(idBytes.length);
-			var packed = haxe.io.Bytes.alloc((maxPacked + 3) & ~3);
+			var packed = std.bytes.Bytes.alloc((maxPacked + 3) & ~3);
 			var packedSize = std.compression.Lz4Block.compressInto(idBytes, idBytes.length, packed,
 				std.compression.Lz4Block.FAST);
 			if (packedSize > 0 && packedSize < idBytes.length) {
@@ -414,7 +414,7 @@ class IrFunctionTable extends QueryObjectTable {
 	 * segment), for the holders of bodies that are not functions: the forms packed together share their bytes, which stay until
 	 * the last lets go. Returns how many bodies the segment holds. Called between builds, when no other thread reads a function.
 	 */
-	public function evict(segment:haxe.io.Bytes, input:QueryStoreReader,
+	public function evict(segment:std.bytes.Bytes, input:QueryStoreReader,
 			others:(evicted:(IrBodySource) -> Null<IrBodySource>) -> Void):Int {
 		var functions = written, identities = writtenIdentities;
 		forgetWritten();
@@ -461,8 +461,8 @@ class IrFunctionTable extends QueryObjectTable {
 	 * `known`, for a caller that has them, else the segment's.
 	 */
 	static function readBodies(input:QueryStoreReader, bodyCount:Int, known:Null<IrIdentityReader>,
-			body:(Int, haxe.io.Bytes, Int) -> Void,
-			header:(Int, Int, haxe.io.Bytes, Int, Int, IrIdentityReader) -> Void):IrIdentityReader {
+			body:(Int, std.bytes.Bytes, Int) -> Void,
+			header:(Int, Int, std.bytes.Bytes, Int, Int, IrIdentityReader) -> Void):IrIdentityReader {
 		var uncompressedSizes:Array<Int> = [];
 		uncompressedSizes.resize(bodyCount);
 		for (index in 0...bodyCount) {
@@ -534,7 +534,7 @@ class IrFunctionTable extends QueryObjectTable {
 			loadedBodyBase = 0;
 			loadedFuncBase = 0;
 		}
-		var bodies:Array<Null<haxe.io.Bytes>> = [];
+		var bodies:Array<Null<std.bytes.Bytes>> = [];
 		bodies.resize(bodyCount);
 		loadedBodies.resize(bodyBase + bodyCount);
 		reading = readBodies(input, bodyCount, null, (index, bytes, _) -> bodies[index] = bytes,
@@ -641,16 +641,16 @@ private class IrStoredBody implements compiler.ir.IrFunction.IrBodySource {
 	final epoch:Int;
 
 	final number:Int;
-	var bytes:Null<haxe.io.Bytes>;
+	var bytes:Null<std.bytes.Bytes>;
 	final uncompressedSize:Int;
-	var headers:Null<haxe.io.Bytes>;
+	var headers:Null<std.bytes.Bytes>;
 	final headerOffset:Int;
 	final opcodeOffset:Int;
 	var identities:Null<IrIdentityReader>;
 	var decoded:Null<compiler.ir.IrBody> = null;
 
-	public function new(table:IrFunctionTable, epoch:Int, number:Int, bytes:haxe.io.Bytes,
-			uncompressedSize:Int, headers:haxe.io.Bytes, headerOffset:Int, opcodeOffset:Int,
+	public function new(table:IrFunctionTable, epoch:Int, number:Int, bytes:std.bytes.Bytes,
+			uncompressedSize:Int, headers:std.bytes.Bytes, headerOffset:Int, opcodeOffset:Int,
 			identities:IrIdentityReader) {
 		this.table = table;
 		this.epoch = epoch;
@@ -716,11 +716,11 @@ private class IrStoredBody implements compiler.ir.IrFunction.IrBodySource {
 
 /** What the bodies read from one written segment share (`IrFunctionTable.evict`): its mapped bytes, the bodies' headers and identities. */
 private class IrEvictedSegment {
-	public final bytes:haxe.io.Bytes;
-	public final headers:haxe.io.Bytes;
+	public final bytes:std.bytes.Bytes;
+	public final headers:std.bytes.Bytes;
 	public final identities:IrIdentityReader;
 
-	public function new(bytes:haxe.io.Bytes, headers:haxe.io.Bytes, identities:IrIdentityReader) {
+	public function new(bytes:std.bytes.Bytes, headers:std.bytes.Bytes, identities:IrIdentityReader) {
 		this.bytes = bytes;
 		this.headers = headers;
 		this.identities = identities;

@@ -34,12 +34,12 @@ class ScopedSpans {
 	/** Each tracked value, with the parameter or capture it borrows from, which an error names. */
 	final tracked:Tracked<TrackedValue>;
 
-	final borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>;
+	final borrowed:runtime.ObjectMap<TypedExpression, Bool>;
 	final lambdaKeeps:Map<String, Map<String, ClosureEscape>>;
 	final isSpan:(CompilerType) -> Bool;
 	final found = new Tracked<ClosureEscape>();
 
-	function new(tracked:Tracked<TrackedValue>, borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>,
+	function new(tracked:Tracked<TrackedValue>, borrowed:runtime.ObjectMap<TypedExpression, Bool>,
 			lambdaKeeps:Map<String, Map<String, ClosureEscape>>, @:escaping isSpan:(CompilerType) -> Bool) {
 		this.tracked = tracked;
 		this.borrowed = borrowed;
@@ -53,7 +53,7 @@ class ScopedSpans {
 	 * type is a span, to know which calls return one.
 	 */
 	public static function check(statements:Array<TypedStatement>, parameters:Array<CheckedParameter>,
-			captured:Array<String>, borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>,
+			captured:Array<String>, borrowed:runtime.ObjectMap<TypedExpression, Bool>,
 			lambdaKeeps:Map<String, Map<String, ClosureEscape>>,
 			@:escaping isSpan:(CompilerType) -> Bool):Map<String, ClosureEscape> {
 		var tracked = new Tracked<TrackedValue>();

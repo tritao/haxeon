@@ -58,7 +58,8 @@ class IrTypeIds {
 	}
 
 	/** Whether two lists of type ids name the same types, in order. */
-	public static function sameList(left:haxe.ds.ReadOnlyArray<Int>, right:haxe.ds.ReadOnlyArray<Int>):Bool {
+	public static function sameList(left:std.collections.ReadonlyArray<Int>,
+			right:std.collections.ReadonlyArray<Int>):Bool {
 		if (left.length != right.length)
 			return false;
 		for (index in 0...left.length)

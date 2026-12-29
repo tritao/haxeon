@@ -3,7 +3,7 @@ package compiler.modules;
 import std.text.StringBuilder;
 import compiler.core.WideDigest;
 import compiler.modules.UnitSelector.RequiredFunctions;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * A 128-bit content digest (matching `WideDigest`'s four 32-bit lanes) used for source digests,

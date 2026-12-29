@@ -24,7 +24,7 @@ class IrValueArrayFactory {
 		layout = new IrValueArrayLayout(objects, element, pointerBits, target, enums);
 		helpers = new IrValueArraySlotHelpers(slotNamespace, element, layout.lanes);
 		bridge = new IrValueArrayBridge(element, layout.storage, objects, helpers);
-		suffix = haxe.crypto.Base64.encode(IrTypeCodec.encode(element));
+		suffix = std.encoding.Base64.encode(IrTypeCodec.encode(element));
 	}
 
 	public function allocateName():String

@@ -166,11 +166,11 @@ class CModule {
 	final nonNullFields:compiler.ir.analysis.IrNonNullFields;
 
 	/** The indices of the arguments of function `id` never null on entry (`IrNonNullFields.argumentsOfId`). */
-	public inline function nonNullArgumentsOfId(id:SymbolId):haxe.ds.ReadOnlyArray<Int>
+	public inline function nonNullArgumentsOfId(id:SymbolId):std.collections.ReadonlyArray<Int>
 		return nonNullFields.argumentsOfId(id);
 
 	/** The indices of the arguments of function `name` never null on entry (`IrNonNullFields.argumentsOf`). */
-	public inline function nonNullArgumentsOf(name:String):haxe.ds.ReadOnlyArray<Int>
+	public inline function nonNullArgumentsOf(name:String):std.collections.ReadonlyArray<Int>
 		return nonNullFields.argumentsOf(name);
 
 	/** Whether function `id` is proven to always return a non-null reference (`IrNonNullFields.returnsNonNullId`). */
@@ -270,7 +270,7 @@ class CModule {
 	public static function quote(text:String):String {
 		var buffer = new StringBuilder();
 		buffer.appendChar('"'.code);
-		var bytes = haxe.io.Bytes.ofString(text);
+		var bytes = std.bytes.Bytes.ofString(text);
 		for (index in 0...bytes.length) {
 			var byte = bytes.get(index);
 			if (byte == '"'.code || byte == "\\".code) {

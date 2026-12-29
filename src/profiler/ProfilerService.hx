@@ -1,7 +1,7 @@
 package profiler;
 
+import std.Int64;
 import compiler.core.InternalError;
-import haxe.Int64;
 import profiler.ProfilerSession.ProfileAggregate;
 import profiler.ProfilerSession.ProfileLeaf;
 import profiler.ProfilerSession.ProfileStack;

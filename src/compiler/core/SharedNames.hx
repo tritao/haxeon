@@ -32,7 +32,7 @@ class SharedNames {
 	}
 
 	/** `names` in an array of exactly their number. */
-	public function list(names:haxe.ds.ReadOnlyArray<String>):Array<String> {
+	public function list(names:std.collections.ReadonlyArray<String>):Array<String> {
 		var shared = names.copy();
 		for (index in 0...shared.length)
 			shared[index] = of(shared[index]);

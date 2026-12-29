@@ -55,7 +55,7 @@ class WasmLinearEnumStringTable {
 							? 4 + field.tagNames.length * 4 : 0);
 				}
 		}
-		var bytes = haxe.io.Bytes.alloc(size),
+		var bytes = std.bytes.Bytes.alloc(size),
 			cursor = groups.length * 12,
 			encoded:Map<String, Int> = [];
 		for (i in 0...groups.length) {

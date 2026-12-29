@@ -10,7 +10,7 @@ import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstInterface;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.AstFunctions;
-import haxe.ds.ObjectMap;
+import runtime.ObjectMap;
 
 /** A function's declaration key, and the same key when its signature is left, in part, to its body; else null. */
 class DeclarationKey {

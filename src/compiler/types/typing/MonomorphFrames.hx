@@ -146,7 +146,7 @@ class MonomorphFrames {
 	var structureCount = 0;
 
 	/** The declaration whose unit closed each literal structure that reached an unannotated declaration's type, by its fields. */
-	final literalOrigins = new haxe.ds.ObjectMap<Dynamic, {declaration:String, isField:Bool}>();
+	final literalOrigins = new runtime.ObjectMap<Dynamic, {declaration:String, isField:Bool}>();
 
 	/** Registers a structure once it is closed (`AnonymousTypeRegistry.register`), in the unit being typed. */
 	final register:(CompilerType) -> Void;

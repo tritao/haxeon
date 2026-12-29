@@ -2,7 +2,7 @@ package compiler.backend.hl;
 
 import compiler.core.InternalError;
 import compiler.ir.IrPosition;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * HashLink debugger location corresponding exactly to one encoded opcode, counted from its anchor as an IR location is
@@ -114,25 +114,25 @@ class HlFunction {
 	var packedPrefix = 0;
 
 	@:processWide("shared empty list for functions with no debug locations")
-	static final EMPTY_LOCATIONS:haxe.ds.ReadOnlyArray<HlDebugLocation> = [];
+	static final EMPTY_LOCATIONS:std.collections.ReadonlyArray<HlDebugLocation> = [];
 
 	@:processWide("shared empty list for functions with no debug assignments")
-	static final EMPTY_ASSIGNMENTS:haxe.ds.ReadOnlyArray<HlDebugAssignment> = [];
+	static final EMPTY_ASSIGNMENTS:std.collections.ReadonlyArray<HlDebugAssignment> = [];
 
 	@:processWide("shared empty list for functions referencing no other function slots")
-	static final EMPTY_SLOTS:haxe.ds.ReadOnlyArray<Int> = [];
+	static final EMPTY_SLOTS:std.collections.ReadonlyArray<Int> = [];
 
 	/** Decoded symbolic instructions (for tests and diagnostics; compiler passes read `body` directly). */
 	public var opcodes(get, never):Array<HlInstruction>;
 
-	public var debugLocations(get, never):haxe.ds.ReadOnlyArray<HlDebugLocation>;
-	var knownDebugLocations:Null<haxe.ds.ReadOnlyArray<HlDebugLocation>>;
+	public var debugLocations(get, never):std.collections.ReadonlyArray<HlDebugLocation>;
+	var knownDebugLocations:Null<std.collections.ReadonlyArray<HlDebugLocation>>;
 	final debugLocationTotal:Int;
 
 	/** Flat `[name, position, scopeEnd, ...]` triples for debug assignments, avoiding per-assignment heap objects. */
-	public var packedDebugAssignments(get, never):haxe.ds.ReadOnlyArray<Int>;
+	public var packedDebugAssignments(get, never):std.collections.ReadonlyArray<Int>;
 
-	var heldAssignments:Null<haxe.ds.ReadOnlyArray<Int>>;
+	var heldAssignments:Null<std.collections.ReadonlyArray<Int>>;
 
 	/**
 	 * The registers, the debug assignments and the debug locations as `packTables` laid them out, LZ4-compressed when
@@ -142,12 +142,12 @@ class HlFunction {
 
 	var tablesSize = 0;
 
-	public var debugAssignments(get, never):haxe.ds.ReadOnlyArray<HlDebugAssignment>;
+	public var debugAssignments(get, never):std.collections.ReadonlyArray<HlDebugAssignment>;
 
 	public function new(type:Int, functionIndex:Int, registers:Array<Int>, opcodes:Null<Array<HlInstruction>>,
-			?debugLocations:haxe.ds.ReadOnlyArray<HlDebugLocation>,
-			?debugAssignments:haxe.ds.ReadOnlyArray<HlDebugAssignment>, ?body:HlBody,
-			?packedDebugAssignments:haxe.ds.ReadOnlyArray<Int>) {
+			?debugLocations:std.collections.ReadonlyArray<HlDebugLocation>,
+			?debugAssignments:std.collections.ReadonlyArray<HlDebugAssignment>, ?body:HlBody,
+			?packedDebugAssignments:std.collections.ReadonlyArray<Int>) {
 		this.type = type;
 		this.functionIndex = functionIndex;
 		this.heldRegisters = registers;
@@ -176,9 +176,9 @@ class HlFunction {
 
 	/** Constructs a function directly from a flat `HlBody` without allocating `HlInstruction` objects. */
 	public static inline function ofBody(type:Int, functionIndex:Int, registers:Array<Int>, body:HlBody,
-			?debugLocations:haxe.ds.ReadOnlyArray<HlDebugLocation>,
-			?debugAssignments:haxe.ds.ReadOnlyArray<HlDebugAssignment>,
-			?packedDebugAssignments:haxe.ds.ReadOnlyArray<Int>):HlFunction
+			?debugLocations:std.collections.ReadonlyArray<HlDebugLocation>,
+			?debugAssignments:std.collections.ReadonlyArray<HlDebugAssignment>,
+			?packedDebugAssignments:std.collections.ReadonlyArray<Int>):HlFunction
 		return new HlFunction(type, functionIndex, registers, null, debugLocations, debugAssignments, body,
 			packedDebugAssignments);
 
@@ -203,7 +203,7 @@ class HlFunction {
 		}
 	}
 
-	function get_debugAssignments():haxe.ds.ReadOnlyArray<HlDebugAssignment> {
+	function get_debugAssignments():std.collections.ReadonlyArray<HlDebugAssignment> {
 		var packed = packedDebugAssignments;
 		if (packed.length == 0)
 			return EMPTY_ASSIGNMENTS;
@@ -235,14 +235,14 @@ class HlFunction {
 		return HlBody.readFrom(decoded, 0, size, false);
 	}
 
-	function get_debugLocations():haxe.ds.ReadOnlyArray<HlDebugLocation> {
+	function get_debugLocations():std.collections.ReadonlyArray<HlDebugLocation> {
 		var held = knownDebugLocations;
 		if (held != null)
 			return held;
 		return locationsIn(unpackedTables());
 	}
 
-	function locationsIn(words:Bytes):haxe.ds.ReadOnlyArray<HlDebugLocation> {
+	function locationsIn(words:Bytes):std.collections.ReadonlyArray<HlDebugLocation> {
 		var count = debugLocationTotal, result:Array<HlDebugLocation> = [];
 		if (count == 0)
 			return EMPTY_LOCATIONS;
@@ -269,12 +269,12 @@ class HlFunction {
 		return result;
 	}
 
-	function get_packedDebugAssignments():haxe.ds.ReadOnlyArray<Int> {
+	function get_packedDebugAssignments():std.collections.ReadonlyArray<Int> {
 		var held = heldAssignments;
 		return held != null ? held : assignmentsIn(unpackedTables());
 	}
 
-	function assignmentsIn(words:Bytes):haxe.ds.ReadOnlyArray<Int> {
+	function assignmentsIn(words:Bytes):std.collections.ReadonlyArray<Int> {
 		var at = registerCount << 2,
 			count = tableWords() - registerCount - debugLocationTotal;
 		if (count == 0)
@@ -470,13 +470,13 @@ class HlFunction {
 		knownDebugLocations = null;
 	}
 
-	var referencedSlotList:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+	var referencedSlotList:Null<std.collections.ReadonlyArray<Int>> = null;
 
 	/**
 	 * Distinct function slots this function's bytecode calls, closes over, or reads/writes via struct accessors
 	 * (`HlModuleAssembler.referencesAny`). Computed once and cached before `pack(..., true)` releases the body.
 	 */
-	public function referencedSlots():haxe.ds.ReadOnlyArray<Int> {
+	public function referencedSlots():std.collections.ReadonlyArray<Int> {
 		var known = referencedSlotList;
 		if (known != null)
 			return known;
@@ -512,7 +512,7 @@ class HlFunction {
 					addSlot(b.poolAt(index, 0));
 				default:
 			}
-		var frozen:haxe.ds.ReadOnlyArray<Int> = result == null ? EMPTY_SLOTS : result;
+		var frozen:std.collections.ReadonlyArray<Int> = result == null ? EMPTY_SLOTS : result;
 		referencedSlotList = frozen;
 		return frozen;
 	}
@@ -538,13 +538,13 @@ class HlFunction {
 	 */
 	public var validated = false;
 
-	var distinctAnchors:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+	var distinctAnchors:Null<std.collections.ReadonlyArray<Int>> = null;
 
 	/**
 	 * The anchors the debug locations count from, each once, in the order they first appear: what the files a function names
 	 * and the places its encoding depends on follow from. Kept with the function, which never changes.
 	 */
-	public function anchors():haxe.ds.ReadOnlyArray<Int> {
+	public function anchors():std.collections.ReadonlyArray<Int> {
 		var known = distinctAnchors;
 		if (known != null)
 			return known;
@@ -560,7 +560,7 @@ class HlFunction {
 				if (result.indexOf(previous) < 0)
 					result.push(previous);
 			}
-		var anchored:haxe.ds.ReadOnlyArray<Int> = if (result.length == 0) EMPTY_SLOTS else result.copy();
+		var anchored:std.collections.ReadonlyArray<Int> = if (result.length == 0) EMPTY_SLOTS else result.copy();
 		distinctAnchors = anchored;
 		return anchored;
 	}

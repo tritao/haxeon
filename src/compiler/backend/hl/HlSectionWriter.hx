@@ -18,7 +18,7 @@ import compiler.ir.pipeline.StaticInitializationOrder;
 import compiler.core.WideDigest;
 import compiler.semantic.DeclarationOwners;
 import compiler.semantic.DeclarationOwners.DeclarationLineage;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import std.bytes.SegmentedBytes;
 
 /** An HLB 9 module (`HlSectionWriter.write`) and the function indices the loader gives it. */

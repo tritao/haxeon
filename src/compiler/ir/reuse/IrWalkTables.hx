@@ -88,7 +88,7 @@ class IrWalkTables {
 	 * A digest of the tables, which a walk loaded from a query store compares with the program's (`digestOf`) where it has no
 	 * tables to compare.
 	 */
-	public function digest():haxe.io.Bytes {
+	public function digest():std.bytes.Bytes {
 		var known = digested;
 		if (known != null)
 			return known;
@@ -97,7 +97,7 @@ class IrWalkTables {
 			digested = last.digest;
 			return last.digest;
 		}
-		var combined = haxe.io.Bytes.alloc(192);
+		var combined = std.bytes.Bytes.alloc(192);
 		combined.blit(0,
 			nativesSection.digest(natives, n -> n.name, compiler.ir.codec.CanonicalIrCodec.writeNativeEntry),
 			0, 32);
@@ -123,13 +123,13 @@ class IrWalkTables {
 	}
 
 	/** `digest`, once worked out: the tables never change. */
-	var digested:Null<haxe.io.Bytes> = null;
+	var digested:Null<std.bytes.Bytes> = null;
 
 	/** The last tables digested, reused by walks seeing identical immutable table entries. */
 	@:processWide("a single digest memo over immutable table entries; a miss recomputes the digest")
 	static var lastDigested:Null<{
 		tables:IrWalkTables,
-		digest:haxe.io.Bytes
+		digest:std.bytes.Bytes
 	}> = null;
 
 	@:processWide("per-section encoded byte cache over immutable walk table entries")
@@ -165,7 +165,7 @@ class IrWalkTables {
 	}
 
 	/** The digest of `program`'s tables (`digest`). */
-	public static function digestOf(program:IrProgram):haxe.io.Bytes
+	public static function digestOf(program:IrProgram):std.bytes.Bytes
 		return of(program).digest();
 
 	/** Whether two functions of one name declare the same to a walk: provider row, retention and signature. */
@@ -420,14 +420,14 @@ class IrWalkTables {
 @:generic
 private class WalkSectionCache<T> {
 	var items:Array<T> = [];
-	var entryDigests:Null<haxe.io.Bytes> = null;
-	var cachedDigest:Null<haxe.io.Bytes> = null;
+	var entryDigests:Null<std.bytes.Bytes> = null;
+	var cachedDigest:Null<std.bytes.Bytes> = null;
 	var byName:Null<Map<String, Int>> = null;
 
 	public function new() {}
 
 	public function digest(nextItems:Array<T>, nameOf:(T) -> String,
-			writeEntry:(haxe.io.BytesOutput, T) -> Void):haxe.io.Bytes {
+			writeEntry:(haxe.io.BytesOutput, T) -> Void):std.bytes.Bytes {
 		var prevDigests = entryDigests, prevDigest = cachedDigest, prevItems = items, count = nextItems.length;
 		if (prevDigests != null && prevDigest != null && prevItems.length == count) {
 			var allSame = true;
@@ -439,7 +439,7 @@ private class WalkSectionCache<T> {
 			if (allSame)
 				return prevDigest;
 		}
-		var nextDigests = haxe.io.Bytes.alloc(4 + count * 32);
+		var nextDigests = std.bytes.Bytes.alloc(4 + count * 32);
 		nextDigests.setInt32(0, count);
 		var prevCount = prevItems.length;
 		var i = 0;

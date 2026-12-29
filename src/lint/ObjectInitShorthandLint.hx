@@ -3,7 +3,7 @@ package lint;
 import compiler.formatter.FormatToken;
 import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.syntax.Token.TokenKind;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** One redundant `field = field` entry inside an object initializer found by rule `object-init-shorthand`. */
 typedef ObjectInitShorthand = {

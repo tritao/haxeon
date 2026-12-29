@@ -94,12 +94,12 @@ class IrValueArrayPlaceMethods {
 		var observe = observer;
 		if (observe != null)
 			observe.valueSetter(type, path);
-		var encoded = haxe.crypto.Base64.encode(haxe.io.Bytes.ofString(haxe.Json.stringify([
-			haxe.crypto.Base64.encode(IrTypeCodec.encode(type)),
+		var encoded = std.encoding.Base64.encode(std.bytes.Bytes.ofString(haxe.Json.stringify([
+			std.encoding.Base64.encode(IrTypeCodec.encode(type)),
 			path
 		]))),
 			name = IrValueArrayElements.PREFIX + "place-write:" + encoded + ":"
-				+ haxe.crypto.Base64.encode(IrTypeCodec.encode(element));
+				+ std.encoding.Base64.encode(IrTypeCodec.encode(element));
 		if (!valueWrites.exists(name))
 			valueWrites.set(name, {name: name, type: type, path: path.copy()});
 		return name;
@@ -112,12 +112,12 @@ class IrValueArrayPlaceMethods {
 		var observe = observer;
 		if (observe != null)
 			observe.scalarGetter(type, path);
-		var encoded = haxe.crypto.Base64.encode(haxe.io.Bytes.ofString(haxe.Json.stringify([
-			haxe.crypto.Base64.encode(IrTypeCodec.encode(type)),
+		var encoded = std.encoding.Base64.encode(std.bytes.Bytes.ofString(haxe.Json.stringify([
+			std.encoding.Base64.encode(IrTypeCodec.encode(type)),
 			path
 		]))),
 			name = IrValueArrayElements.PREFIX + "place-read:" + encoded + ":"
-				+ haxe.crypto.Base64.encode(IrTypeCodec.encode(element));
+				+ std.encoding.Base64.encode(IrTypeCodec.encode(element));
 		if (!scalarReads.exists(name))
 			scalarReads.set(name, {name: name, type: type, path: path.copy()});
 		return name;
@@ -746,8 +746,8 @@ class IrValueArrayPlaceMethods {
 		var observe = observer;
 		if (observe != null)
 			observe.method(receiverType, method, path);
-		var encoded = haxe.crypto.Base64.encode(haxe.io.Bytes.ofString(haxe.Json.stringify([method, path]))),
-			name = PREFIX + haxe.crypto.Base64.encode(IrTypeCodec.encode(element)) + ":" + encoded;
+		var encoded = std.encoding.Base64.encode(std.bytes.Bytes.ofString(haxe.Json.stringify([method, path]))),
+			name = PREFIX + std.encoding.Base64.encode(IrTypeCodec.encode(element)) + ":" + encoded;
 		if (!requested.exists(name)) {
 			requested.set(name, true);
 			requests.push({
@@ -766,7 +766,7 @@ class IrValueArrayPlaceMethods {
 			return null;
 		var colon = name.findLast(":"),
 			encoded = colon == null ? name : name.slice(name.indexAfter(colon)),
-			parts:Null<Array<Dynamic>> = haxe.Json.parse(haxe.crypto.Base64.decode(encoded).toString());
+			parts:Null<Array<Dynamic>> = haxe.Json.parse(std.encoding.Base64.decode(encoded).unwrap().toString());
 		return parts == null ? null : parts[0];
 	}
 

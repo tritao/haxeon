@@ -14,7 +14,7 @@ import compiler.core.AllocationMeter;
 import compiler.core.CancellationToken;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrProgram;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * The Wasm backend of a compilation session (`wasm32`, `wasm-gc`). A build runs the Wasm backend on the final IR and nothing of

@@ -53,7 +53,7 @@ class IrValueArrayElements {
 		this.helpers = helpers;
 		this.bridge = bridge;
 		storage = bridge.storage;
-		suffix = haxe.crypto.Base64.encode(IrTypeCodec.encode(element));
+		suffix = std.encoding.Base64.encode(IrTypeCodec.encode(element));
 	}
 
 	public function getName():String return PREFIX + "get:" + suffix;
@@ -100,7 +100,7 @@ class IrValueArrayElements {
 		}
 	];
 	public static function spliceNativeName(element:IrType):String
-		return "$value-array:native-splice:" + haxe.crypto.Base64.encode(IrTypeCodec.encode(element));
+		return "$value-array:native-splice:" + std.encoding.Base64.encode(IrTypeCodec.encode(element));
 
 	public function functions():Array<IrFunction> {
 		var result:Array<IrFunction> = [];

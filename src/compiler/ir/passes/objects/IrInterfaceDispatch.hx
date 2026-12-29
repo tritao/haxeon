@@ -219,7 +219,7 @@ class IrInterfaceDispatch {
 	}
 
 	/** The entries `fn` calls. */
-	static function readRequests(fn:IrFunction):haxe.ds.ReadOnlyArray<String> {
+	static function readRequests(fn:IrFunction):std.collections.ReadonlyArray<String> {
 		var found:Null<Array<String>> = null;
 		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
@@ -288,7 +288,8 @@ class IrInterfaceDispatch {
 		return true;
 	}
 
-	static function sameStringList(left:haxe.ds.ReadOnlyArray<String>, right:haxe.ds.ReadOnlyArray<String>):Bool {
+	static function sameStringList(left:std.collections.ReadonlyArray<String>,
+			right:std.collections.ReadonlyArray<String>):Bool {
 		if (left.length != right.length)
 			return false;
 		for (i in 0...left.length)

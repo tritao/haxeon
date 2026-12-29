@@ -12,7 +12,7 @@ enum VarValue {
 	VScope(k:Int);
 	VValue(v:Value, evalName:Null<String>);
 	VUnkownFile(file:String);
-	VCompiledSource(content:haxe.io.Bytes);
+	VCompiledSource(content:std.bytes.Bytes);
 	VObjFields(v:Value, o:editor.debug.bytecode.Data.ObjPrototype, evalName:Null<String>);
 	VStatics(cl:String);
 	VStack(stack:Array<Debugger.StackInfo>);
@@ -1310,7 +1310,7 @@ class DebugAdapter {
 						for (i in start...start + count) {
 							var p = i * 16;
 							var size = p + 16 > len ? len - p : 16;
-							var b = haxe.io.Bytes.alloc(size);
+							var b = std.bytes.Bytes.alloc(size);
 							for (k in 0...size)
 								b.set(k, read(p + k));
 							vars.push({name: "" + p, value: "0x" + b.toHex().toUpperCase(), variablesReference: 0});

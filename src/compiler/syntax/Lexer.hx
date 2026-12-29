@@ -10,7 +10,7 @@ import compiler.syntax.Token.TokenKind;
 /** Converts one source file into a positioned token stream or a lexical diagnostic. */
 class Lexer {
 	final file:SourceFile;
-	final source:haxe.io.Bytes;
+	final source:std.bytes.Bytes;
 	var position:Int = 0;
 
 	public function new(file:SourceFile, ?source:String) {
@@ -22,7 +22,7 @@ class Lexer {
 		operators = table;
 		this.names = threadNames();
 		this.file = file;
-		this.source = source == null || source == file.text ? file.bytes : haxe.io.Bytes.ofString(source);
+		this.source = source == null || source == file.text ? file.bytes : std.bytes.Bytes.ofString(source);
 	}
 
 	/** This thread's table of names, made when it has none. */

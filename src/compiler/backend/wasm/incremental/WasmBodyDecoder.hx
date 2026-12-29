@@ -9,7 +9,7 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmRefType;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * Reads back a body `WasmEncoder.encodeFunctionBody` wrote, so what runs over a whole module after lowering (folding identical
@@ -317,15 +317,15 @@ class WasmBodyDecoder {
 		}
 	}
 
-	function s64():haxe.Int64 {
-		var result = haxe.Int64.ofInt(0), shift = 0;
+	function s64():Int64 {
+		var result = std.Int64.ofInt(0), shift = 0;
 		while (true) {
 			var part = byte();
-			result = haxe.Int64.or(result, haxe.Int64.shl(haxe.Int64.ofInt(part & 0x7f), shift));
+			result = std.Int64.or(result, std.Int64.shl(std.Int64.ofInt(part & 0x7f), shift));
 			shift += 7;
 			if (part & 0x80 == 0)
 				return shift < 64
-					&& part & 0x40 != 0 ? haxe.Int64.or(result, haxe.Int64.shl(haxe.Int64.ofInt(-1), shift)) : result;
+					&& part & 0x40 != 0 ? std.Int64.or(result, std.Int64.shl(std.Int64.ofInt(-1), shift)) : result;
 		}
 	}
 }

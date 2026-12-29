@@ -224,7 +224,7 @@ private class TypeInfoTable {
 	static function constant(value:NativeTypeAnnotationValue):String
 		return switch value {
 			case IntValue(value): 'i$value';
-			case FloatValue(value): "f" + haxe.Int64.toStr(haxe.io.FPHelper.doubleToI64(value));
+			case FloatValue(value): "f" + std.Int64.toStr(haxe.io.FPHelper.doubleToI64(value));
 			case StringValue(value): "s" + text(value);
 			case BoolValue(value): value ? "b1" : "b0";
 			case NullValue: "n";

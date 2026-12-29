@@ -24,7 +24,7 @@ import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedProgram;
 import compiler.types.typing.DeclarationKeys.ModuleDeclarationKeys;
 import compiler.types.typing.RetainedFromPrevious.OwnerSpecialization;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * Everything a build owns: the modules and what was derived from them, the types, the caches that define "the previous build" and

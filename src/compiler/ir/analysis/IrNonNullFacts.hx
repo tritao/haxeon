@@ -32,7 +32,7 @@ class IrNonNullFacts {
 	 * as `analyzeBody` takes them.
 	 */
 	public function new(fn:IrFunction, ?objectNamed:(String) -> Null<IrObject>,
-			?fields:(SymbolId) -> SymbolMap<Bool>, ?arguments:haxe.ds.ReadOnlyArray<Int>,
+			?fields:(SymbolId) -> SymbolMap<Bool>, ?arguments:std.collections.ReadonlyArray<Int>,
 			?returns:(SymbolId) -> Bool, ?globals:(SymbolId) -> Bool) {
 		var body = fn.encodedBody(),
 			tables = new IrNonNullScratch(),
@@ -93,7 +93,7 @@ class IrNonNullFacts {
 	public static function analyzeBody(body:IrBody, graph:IrBodyGraph,
 			scratch:IrNonNullScratch,
 			receiver = false, ?fields:(SymbolId) -> SymbolMap<Bool>,
-			?arguments:haxe.ds.ReadOnlyArray<Int>, ?returns:(SymbolId) -> Bool, ?globals:(SymbolId) -> Bool,
+			?arguments:std.collections.ReadonlyArray<Int>, ?returns:(SymbolId) -> Bool, ?globals:(SymbolId) -> Bool,
 			?packedField:(SymbolId, SymbolId, SymbolId) -> Bool):IrValueMarks {
 		scratch.provenRows.clear();
 		var any = false;
@@ -212,7 +212,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 	final fields:Null<(SymbolId) -> SymbolMap<Bool>>;
 
 	/** The indices of the arguments non-null on entry besides the receiver, or null for none. */
-	final arguments:Null<haxe.ds.ReadOnlyArray<Int>>;
+	final arguments:Null<std.collections.ReadonlyArray<Int>>;
 
 	/** Whether a direct call to a function returns a non-null value, or null when unavailable. */
 	final returns:Null<(SymbolId) -> Bool>;
@@ -235,7 +235,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 
 	public function new(body:IrBody, graph:IrBodyGraph, scratch:IrNonNullScratch,
 			receiver:Bool,
-			fields:Null<(SymbolId) -> SymbolMap<Bool>>, arguments:Null<haxe.ds.ReadOnlyArray<Int>>,
+			fields:Null<(SymbolId) -> SymbolMap<Bool>>, arguments:Null<std.collections.ReadonlyArray<Int>>,
 			returns:Null<(SymbolId) -> Bool>, globals:Null<(SymbolId) -> Bool>,
 			?packedField:(SymbolId, SymbolId, SymbolId) -> Bool) {
 		this.receiver = receiver;

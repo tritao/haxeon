@@ -156,14 +156,14 @@ class WideDigest {
 			| (value.utf8Bytes().get(at + 3) << 24);
 
 	/** The bytes of `value`, with their count first, four to a word. */
-	public function bytes(value:haxe.io.Bytes):Void
+	public function bytes(value:std.bytes.Bytes):Void
 		byteRange(value, 0, value.length);
 
 	/**
 	 * The bytes of `value` from `start` to `end`, with their count first, four to a word: whole blocks of four words are mixed in
 	 * place, as `substring` mixes them, which is the digest `int` gives each word in turn.
 	 */
-	public function byteRange(value:haxe.io.Bytes, start:Int, end:Int):Void {
+	public function byteRange(value:std.bytes.Bytes, start:Int, end:Int):Void {
 		int(end - start);
 		var index = start;
 		while (pending != 0 && index + 4 <= end) {

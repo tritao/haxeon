@@ -210,7 +210,7 @@ class IrFunctionEffects {
  * same. It is read without the program's objects, taking what they would have told as the worse of the two.
  */
 class IrBodyEffects {
-	static final NO_CALLEES:haxe.ds.ReadOnlyArray<Int> = [];
+	static final NO_CALLEES:std.collections.ReadonlyArray<Int> = [];
 	static inline final MANY_CALLEES = 24;
 
 	@:processWide("immutable")
@@ -220,9 +220,9 @@ class IrBodyEffects {
 	public final bits:Int;
 
 	/** The ids of the symbols it calls that no pass knows by name, each once, in row order; none when `bits` is `UNKNOWN`. */
-	public final callees:haxe.ds.ReadOnlyArray<Int>;
+	public final callees:std.collections.ReadonlyArray<Int>;
 
-	function new(bits:Int, callees:haxe.ds.ReadOnlyArray<Int>) {
+	function new(bits:Int, callees:std.collections.ReadonlyArray<Int>) {
 		this.bits = bits;
 		this.callees = callees;
 	}

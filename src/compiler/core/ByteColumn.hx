@@ -52,7 +52,7 @@ abstract ByteColumn(ByteColumnStorage) {
 		this.release();
 
 	/** Copies the column's `length` bytes into `target` from byte `at`. */
-	public inline function writeTo(target:haxe.io.Bytes, at:Int):Void
+	public inline function writeTo(target:std.bytes.Bytes, at:Int):Void
 		this.writeTo(target, at);
 
 	/** Copies the column's bytes to `target` from byte `at`, which must have room for them: a block of another layout. */
@@ -64,7 +64,7 @@ abstract ByteColumn(ByteColumnStorage) {
 		this.assignRaw(source, at, count);
 
 	/** A byte column of the `count` bytes of `bytes` from byte `at`, which must hold them: a stored column read as it lies. */
-	public static function ofBytes(bytes:haxe.io.Bytes, at:Int, count:Int):ByteColumn {
+	public static function ofBytes(bytes:std.bytes.Bytes, at:Int, count:Int):ByteColumn {
 		if (at < 0 || count < 0 || at + count > bytes.length)
 			throw new InternalError('A byte column of $count entries from $at is outside its ${bytes.length} bytes');
 		var storage = new ByteColumnStorage();
@@ -154,14 +154,14 @@ private class ByteColumnStorage extends Span<UInt8> {
 	}
 
 	/** Holds the `count` entries of `bytes` from byte `at`, in a block of their size. */
-	public function take(bytes:haxe.io.Bytes, at:Int, count:Int):Void {
+	public function take(bytes:std.bytes.Bytes, at:Int, count:Int):Void {
 		reserve(count);
 		if (count > 0)
 			CollectedBlocks.copy(base, 0, (cast bytes.getData():RawPtr<UInt8>), at, count);
 		length = count;
 	}
 
-	public function writeTo(target:haxe.io.Bytes, at:Int):Void
+	public function writeTo(target:std.bytes.Bytes, at:Int):Void
 		if (length > 0)
 			CollectedBlocks.copy((cast target.getData():RawPtr<UInt8>), at, base, 0, length);
 

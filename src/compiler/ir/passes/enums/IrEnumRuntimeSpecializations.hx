@@ -41,7 +41,7 @@ class IrEnumRuntimeSpecializations {
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
 			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Array<String> {
 		// Each thread that reads marks the types it has seen in marks of its own.
-		function reader():(IrFunction) -> haxe.ds.ReadOnlyArray<String> {
+		function reader():(IrFunction) -> std.collections.ReadonlyArray<String> {
 			var marks = new IrValueMarks();
 			return fn -> {
 				marks.clear();
@@ -56,7 +56,7 @@ class IrEnumRuntimeSpecializations {
 	}
 
 	/** Reads each type `marks` does not hold once, in encounter order; `marks` is cleared between functions. */
-	static function readMentions(fn:IrFunction, marks:IrValueMarks):haxe.ds.ReadOnlyArray<String> {
+	static function readMentions(fn:IrFunction, marks:IrValueMarks):std.collections.ReadonlyArray<String> {
 		var names:Array<String> = [], body = fn.encodedBody();
 		inline function visitId(id:Int):Void {
 			if (marks.add(id))

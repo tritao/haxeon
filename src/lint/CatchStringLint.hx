@@ -6,7 +6,7 @@ import compiler.formatter.FormatToken;
 import compiler.formatter.FormatToken.FormatTokenKind;
 import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.syntax.Token.TokenKind;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** One UTF-8 byte replacement produced by `--fix` for `catch-string`. */
 typedef CatchStringEdit = {

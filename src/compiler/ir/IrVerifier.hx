@@ -3098,7 +3098,7 @@ class IrVerifyFunctions {
 	 * its name, since no two share one.
 	 */
 	public function planChanged(now:Array<IrFunction>, names:compiler.ir.pipeline.IrFunctionIndex,
-			changed:haxe.ds.ReadOnlyArray<Int>):Null<IrVerifyEdit> {
+			changed:std.collections.ReadonlyArray<Int>):Null<IrVerifyEdit> {
 		var joined:Array<IrFunction> = [], left:Array<IrFunction> = [];
 		for (index in changed) {
 			var fn = now[index], before = functions[index];
@@ -3185,7 +3185,7 @@ class IrVerifyFunctions {
 	 * function that left, then adds each that joined.
 	 */
 	public function apply(edit:IrVerifyEdit, now:Array<IrFunction>, names:compiler.ir.pipeline.IrFunctionIndex,
-			?changed:haxe.ds.ReadOnlyArray<Int>):Void {
+			?changed:std.collections.ReadonlyArray<Int>):Void {
 		var byKey = madeByKey;
 		for (fn in edit.left) {
 			var fnId = SymbolTable.known(fn.name);
@@ -3371,7 +3371,7 @@ class IrVerifyProgram {
 	 * prepared again then, which gives the same error a fresh one would.
 	 */
 	public function update(program:IrProgram, functions:Array<IrFunction>, names:compiler.ir.pipeline.IrFunctionIndex,
-			?changed:haxe.ds.ReadOnlyArray<Int>):Null<IrVerifyEdit> {
+			?changed:std.collections.ReadonlyArray<Int>):Null<IrVerifyEdit> {
 		// Told what changed since the functions it holds (`IrStageRun`), it compares those alone.
 		var byChanges = changed != null && held.follows(functions) ? changed : null;
 		var edit = byChanges != null ? held.planChanged(functions, names, byChanges) : held.plan(functions, names);

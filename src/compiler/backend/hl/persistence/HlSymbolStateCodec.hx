@@ -5,7 +5,7 @@ import compiler.backend.hl.incremental.HlSymbolTable;
 import compiler.backend.hl.incremental.HlSymbolTable.HlNamedIndex;
 import compiler.backend.hl.incremental.HlSymbolTable.HlNamedSlots;
 import compiler.backend.hl.incremental.HlSymbolTable.HlSymbolState;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 

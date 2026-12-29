@@ -33,7 +33,7 @@ import compiler.syntax.Parser;
 import compiler.syntax.TokenTable;
 import compiler.types.DeclarationIndex.DeclarationKind;
 import compiler.types.Type.CompilerType;
-import haxe.ds.ReadOnlyArray;
+import std.collections.ReadonlyArray;
 import std.memory.Collector;
 
 /** Editor-facing declaration summary, optionally marked as stale. */
@@ -266,7 +266,7 @@ class LanguageService {
 	public var configurationHeapBudget:Int64 = 1536 * 1024 * 1024;
 
 	/** The configurations whose compiler is kept, as `configurationKey` names them, the one used longest ago first. */
-	public function warmConfigurations():ReadOnlyArray<String>
+	public function warmConfigurations():ReadonlyArray<String>
 		return configurationOrder;
 
 	/** What names the compiler of a configuration: configurations with the same sources and FFI share it. */
@@ -465,7 +465,7 @@ class LanguageService {
 	 */
 	public final readsSession:Bool;
 
-	public function new(stdlib:String, ?identityState:haxe.io.Bytes, analysisOnly = false, ?buildCache:String,
+	public function new(stdlib:String, ?identityState:std.bytes.Bytes, analysisOnly = false, ?buildCache:String,
 			?unitCache:String, ?session:Compiler) {
 		this.stdlib = stdlib;
 		this.analysisOnly = analysisOnly;
@@ -494,7 +494,7 @@ class LanguageService {
 		if (readsSession)
 			throw new compiler.core.InternalError("A language service over a build session does not change its compiler");
 
-	function createCompiler(identityState:Null<haxe.io.Bytes>, ffi:Null<compiler.ffi.FfiRegistry.FfiConfiguration>,
+	function createCompiler(identityState:Null<std.bytes.Bytes>, ffi:Null<compiler.ffi.FfiRegistry.FfiConfiguration>,
 			defines:Array<String>, projectCacheDirectories:Null<Array<String>>):Compiler {
 		var stored = BuildCacheLoader.load(stdlib, defines, ffi, buildCache, unitCache, projectCacheDirectories);
 		if (stored != null) {

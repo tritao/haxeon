@@ -11,7 +11,7 @@ import compiler.ir.IrSsaVariables;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.types.TypedAst.TypedLocal;
-import haxe.ds.ReadOnlyArray;
+import std.collections.ReadonlyArray;
 
 /**
  * Builds one well-formed SSA function, writing its rows into the function's body as they are made (`finish` makes the
@@ -705,32 +705,32 @@ class IrBuilder {
 	 * A call of `name`, declared to return `result`. A call's value, as a method's and a closure's, is held in the result's
 	 * compute type: a sized result names its width only where it is declared (ADR 0024 step 6).
 	 */
-	public function call(name:String, args:ReadOnlyArray<IrValue>, result:IrType):IrValue
+	public function call(name:String, args:ReadonlyArray<IrValue>, result:IrType):IrValue
 		return callSymbol(rows.symbolId(name), args, result);
 
 	/** `call` with a pre-interned `IrSymbol` id, avoiding string hashing and map lookup. */
-	public function callSymbol(symbolId:Int, args:ReadOnlyArray<IrValue>, result:IrType):IrValue {
+	public function callSymbol(symbolId:Int, args:ReadonlyArray<IrValue>, result:IrType):IrValue {
 		var out = temporary(IrTypeTools.valueType(result));
 		writable().call(IrOpcode.Call, out, null, withoutUnits(args), symbolId, here());
 		return out;
 	}
 
 	/** A `Void` parameter takes no argument (`VoidArguments`), so the unit values passed for one are left out of a call. */
-	static function withoutUnits(args:ReadOnlyArray<IrValue>):ReadOnlyArray<IrValue> {
+	static function withoutUnits(args:ReadonlyArray<IrValue>):ReadonlyArray<IrValue> {
 		for (arg in args)
 			if (arg.type.match(Void))
 				return [for (kept in args) if (!kept.type.match(Void)) kept];
 		return args;
 	}
 
-	public function cNativeCall(name:String, args:ReadOnlyArray<IrValue>, result:IrType):IrValue {
+	public function cNativeCall(name:String, args:ReadonlyArray<IrValue>, result:IrType):IrValue {
 		var out = temporary(result);
 		writable().call(IrOpcode.CNativeCall, out, null, args, rows.symbolId(name), here());
 		return out;
 	}
 
 	/** A call of method `name` on `receiver`; a `terminal` one dispatches to no override. */
-	public function methodCall(receiver:IrValue, name:String, args:ReadOnlyArray<IrValue>, result:IrType,
+	public function methodCall(receiver:IrValue, name:String, args:ReadonlyArray<IrValue>, result:IrType,
 			terminal = false):IrValue {
 		requireRecord(receiver, 'The method call $name');
 		var out = temporary(IrTypeTools.valueType(result));
@@ -739,7 +739,7 @@ class IrBuilder {
 	}
 
 	/** `methodCall` with a pre-interned `IrSymbol` id. */
-	public function methodCallSymbol(receiver:IrValue, symbolId:Int, args:ReadOnlyArray<IrValue>, result:IrType,
+	public function methodCallSymbol(receiver:IrValue, symbolId:Int, args:ReadonlyArray<IrValue>, result:IrType,
 			terminal = false):IrValue {
 		requireRecord(receiver, 'The method call');
 		var out = temporary(IrTypeTools.valueType(result));
@@ -754,7 +754,7 @@ class IrBuilder {
 	public function staticClosureSymbol(symbolId:Int, type:IrType):IrValue
 		return plain(IrOpcode.StaticClosure, type, symbolId);
 
-	public function callClosure(closure:IrValue, args:ReadOnlyArray<IrValue>, result:IrType):IrValue {
+	public function callClosure(closure:IrValue, args:ReadonlyArray<IrValue>, result:IrType):IrValue {
 		var out = temporary(IrTypeTools.valueType(result));
 		writable().call(IrOpcode.CallClosure, out, closure, withoutUnits(args), 0, here());
 		return out;
@@ -981,7 +981,7 @@ class IrBuilder {
 	}
 
 	/** Case `constructor` of enum `name`, of `arguments`. */
-	public function makeEnum(name:String, constructor:Int, arguments:ReadOnlyArray<IrValue>):IrValue {
+	public function makeEnum(name:String, constructor:Int, arguments:ReadonlyArray<IrValue>):IrValue {
 		var out = temporary(Enum(SymbolTable.intern(name)));
 		writable().makeEnum(out, name, constructor, arguments, here());
 		return out;

@@ -410,7 +410,7 @@ class IrOpportunityCensus {
 
 	/** Finite normal and subnormal powers, regardless of reciprocal eligibility. */
 	static function isPowerOfTwo(value:Float):Bool {
-		var bits = haxe.io.Bytes.alloc(8);
+		var bits = std.bytes.Bytes.alloc(8);
 		bits.setDouble(0, value);
 		var rawHigh = bits.getInt32(4), low = bits.getInt32(0);
 		var exponent = (rawHigh >>> 20) & 2047, high = rawHigh & 1048575;

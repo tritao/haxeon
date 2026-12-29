@@ -2,7 +2,7 @@ package cli;
 
 import compiler.core.InternalError;
 import compiler.core.Paths;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;

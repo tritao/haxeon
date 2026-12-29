@@ -278,7 +278,7 @@ class LspFeatureHandlers {
 		if (values.length > 0)
 			length--;
 		// Written from the end, where each number's last digit is.
-		var text = haxe.io.Bytes.alloc(length), position = length - 1, index = values.length;
+		var text = std.bytes.Bytes.alloc(length), position = length - 1, index = values.length;
 		text.set(position, "]".code);
 		while (index-- > 0) {
 			var rest = values[index];

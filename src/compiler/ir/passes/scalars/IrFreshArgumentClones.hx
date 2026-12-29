@@ -633,7 +633,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	 * The rewritten functions, then the clones the rewrites asked for, by name: with the clones those clones ask for in turn, for
 	 * the calls they pass a parameter taken apart on to (`passOn`), until none asks for another.
 	 */
-	override public function finishAppended(rewritten:haxe.ds.ReadOnlyArray<IrFunction>,
+	override public function finishAppended(rewritten:std.collections.ReadonlyArray<IrFunction>,
 			run:Null<IrStageRun>):Array<IrFunction> {
 		var published = new compiler.core.Symbol.SymbolMap<IrFunction>(), names:Array<String> = [];
 		while (true) {

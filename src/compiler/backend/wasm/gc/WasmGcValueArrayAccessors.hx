@@ -148,7 +148,7 @@ class WasmGcValueArrayAccessors {
 				if (compiler.ir.passes.enums.IrInlineEnumStorage.resolve(enums, objects, name) == null) return null;
 			default: return null;
 		}
-		var key = haxe.crypto.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(element)), layout = layouts.get(key);
+		var key = std.encoding.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(element)), layout = layouts.get(key);
 		if (layout == null) {
 			layout = new IrValueArrayLayout(objects, element, 32, WasmGc, enums);
 			layouts.set(key, layout);

@@ -527,7 +527,7 @@ class IrBody extends runtime.memory.Span<Int> {
 	}
 
 	/** `bytes` read and written as a block (`load`, `store`), for as long as they are. */
-	static inline function blockOf(bytes:haxe.io.Bytes):IrBodyBlock {
+	static inline function blockOf(bytes:std.bytes.Bytes):IrBodyBlock {
 		var data:runtime.memory.RawPtr<UInt8> = cast bytes.getData();
 		return data;
 	}
@@ -969,14 +969,14 @@ class IrBody extends runtime.memory.Span<Int> {
 	}
 
 	/** Copies integer column `column` into `target` from byte `at`, as little-endian 32-bit integers. */
-	function writeColumnTo(column:Int, target:haxe.io.Bytes, at:Int):Void {
+	function writeColumnTo(column:Int, target:std.bytes.Bytes, at:Int):Void {
 		var count = columnLength(column), from = columnAt(column);
 		if (count > 0)
 			currentBlock().copyToBytes(target, at, from << 2, count << 2);
 	}
 
 	/** Copies the opcodes into `target` from byte `at`, a byte each. */
-	function writeOpcodesTo(target:haxe.io.Bytes, at:Int):Void {
+	function writeOpcodesTo(target:std.bytes.Bytes, at:Int):Void {
 		if (opcodesLength > 0)
 			currentBlock().copyToBytes(target, at, opcodesAt << 2, opcodesLength);
 	}

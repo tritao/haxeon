@@ -110,16 +110,16 @@ class LspDocument {
 	change splices, positions resolving as `SourceFile.byteOffsetAt` does.
  **/
 private class DocumentEdit {
-	var bytes:haxe.io.Bytes;
+	var bytes:std.bytes.Bytes;
 	var lineStarts:Array<Int>;
 
-	function new(bytes:haxe.io.Bytes, lineStarts:Array<Int>) {
+	function new(bytes:std.bytes.Bytes, lineStarts:Array<Int>) {
 		this.bytes = bytes;
 		this.lineStarts = lineStarts;
 	}
 
 	public static function ofText(text:String):DocumentEdit {
-		var bytes = haxe.io.Bytes.ofString(text);
+		var bytes = std.bytes.Bytes.ofString(text);
 		return new DocumentEdit(bytes, scanLines(bytes));
 	}
 
@@ -129,7 +129,7 @@ private class DocumentEdit {
 		return bytes.length == snapshot.byteLength ? new DocumentEdit(bytes, scanLines(bytes)) : ofText(source);
 	}
 
-	static function scanLines(bytes:haxe.io.Bytes):Array<Int> {
+	static function scanLines(bytes:std.bytes.Bytes):Array<Int> {
 		var starts = [0];
 		for (index in 0...bytes.length)
 			if (bytes.get(index) == "\n".code)
@@ -168,9 +168,9 @@ private class DocumentEdit {
 
 	/** Replaces `startOffset` (on `startLine`) to `endOffset` (on `endLine`) with `text`, keeping the line starts outside it. */
 	public function replace(startLine:Int, startOffset:Int, endLine:Int, endOffset:Int, text:String):Void {
-		var inserted = haxe.io.Bytes.ofString(text),
+		var inserted = std.bytes.Bytes.ofString(text),
 			tail = bytes.length - endOffset,
-			next = haxe.io.Bytes.alloc(startOffset + inserted.length + tail);
+			next = std.bytes.Bytes.alloc(startOffset + inserted.length + tail);
 		next.blit(0, bytes, 0, startOffset);
 		next.blit(startOffset, inserted, 0, inserted.length);
 		next.blit(startOffset + inserted.length, bytes, endOffset, tail);

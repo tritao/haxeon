@@ -5,7 +5,7 @@ import compiler.formatter.FormatScanner;
 import compiler.formatter.FormatToken;
 import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.syntax.Token.TokenKind;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** One boilerplate `Result` propagation `switch` expression found by rule `result-try`. */
 typedef ResultTrySwitch = {

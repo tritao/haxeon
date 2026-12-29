@@ -1,7 +1,7 @@
 package compiler.ffi.hxi;
 
+import std.Int64;
 import std.text.StringBuilder;
-import haxe.Int64;
 import compiler.formatter.FormatConfig;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import compiler.formatter.ProjectFormat;

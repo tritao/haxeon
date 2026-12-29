@@ -1,6 +1,6 @@
 package compiler.driver;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * A session writes the function map on each module rebuild. Keep its encoded bytes while the entries stay the same.

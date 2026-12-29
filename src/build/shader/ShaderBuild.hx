@@ -5,7 +5,7 @@ import compiler.core.DiagnosticCode;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import haxe.Json;
-import haxe.crypto.Sha256;
+import std.crypto.Sha256;
 import platform.ProcessRunner;
 import project.ManifestSchema.ManifestObject;
 import std.fs.Files;
@@ -166,8 +166,8 @@ class ShaderBuild {
 			publish(record, Json.stringify({
 				dependencies: files,
 				signature: signature,
-				output: Sha256.encode(text),
-				schema: Sha256.encode(schemaText)
+				output: Sha256.digest(std.bytes.Bytes.ofString(text)).toHex(),
+				schema: Sha256.digest(std.bytes.Bytes.ofString(schemaText)).toHex()
 			}));
 			removeWork(directory);
 			return files;
@@ -261,11 +261,11 @@ class ShaderBuild {
 			parts.push(path);
 			parts.push(digest(path));
 		}
-		return Sha256.encode(Json.stringify(parts));
+		return Sha256.digest(std.bytes.Bytes.ofString(Json.stringify(parts))).toHex();
 	}
 
 	static function digest(path:String):String
-		return Sha256.make(File.getBytes(path)).toHex();
+		return Sha256.digest(File.getBytes(path)).toHex();
 
 	static function unique(path:String):String
 		return AtomicFile.uniqueTemp(path, "work");

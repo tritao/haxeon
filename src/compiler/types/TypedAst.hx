@@ -983,7 +983,7 @@ typedef TypedClass = {
 	final ?isNullSafe:Bool;
 
 	/** Portable and selected-target layouts retained for compile-time layout queries. */
-	final nativeLayouts:haxe.ds.ReadOnlyArray<TypedNativeLayout>;
+	final nativeLayouts:std.collections.ReadonlyArray<TypedNativeLayout>;
 
 	final base:Null<String>;
 

@@ -154,7 +154,7 @@ class PositionalName {
 				text.append(fold(child));
 			}
 			var print =
-				haxe.crypto.Base64.encode(std.crypto.Sha256.digest(haxe.io.Bytes.ofString(text.toString())));
+				std.encoding.Base64.encode(std.crypto.Sha256.digest(std.bytes.Bytes.ofString(text.toString())));
 			result.set(name, print);
 			return print;
 		}

@@ -47,7 +47,7 @@ class HxiProjectionPlanner {
 							{
 								nativeName: value.name,
 								name: HxiHaxeEmitter.enumValueName(value.name, prefix, name, profile),
-								value: haxe.Int64.toStr(value.value)
+								value: std.Int64.toStr(value.value)
 							}]
 					});
 				case Structure(name, fields, _):

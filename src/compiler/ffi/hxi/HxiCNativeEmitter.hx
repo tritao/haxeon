@@ -598,14 +598,14 @@ class HxiCNativeEmitter {
 		`value` as a literal of a 64-bit value: decimal, which reads as an `Int64` beyond the `Int` range and widens to one
 		within it, except the least value, whose magnitude no decimal literal reaches.
 	 **/
-	public static function int64Literal(value:haxe.Int64):String
-		return haxe.Int64.compare(value, haxe.Int64.make(0x80000000, 0)) == 0
-			? "0x8000000000000000" : haxe.Int64.toStr(value);
+	public static function int64Literal(value:Int64):String
+		return std.Int64.compare(value, std.Int64.make(0x80000000, 0)) == 0
+			? "0x8000000000000000" : std.Int64.toStr(value);
 
-	public static function int64PartAsInt(value:haxe.Int64):String {
-		if (haxe.Int64.compare(value, haxe.Int64.parseString("2147483647")) > 0)
-			value = haxe.Int64.sub(value, haxe.Int64.parseString("4294967296"));
-		return haxe.Int64.toStr(value);
+	public static function int64PartAsInt(value:Int64):String {
+		if (std.Int64.compare(value, std.Int64.parseString("2147483647")) > 0)
+			value = std.Int64.sub(value, std.Int64.parseString("4294967296"));
+		return std.Int64.toStr(value);
 	}
 
 	/**
@@ -613,28 +613,28 @@ class HxiCNativeEmitter {
 		others are the `Int` their low 32 bits make.
 	 **/
 	public static function nativeEnumCodeGuard(values:Array<String>, wide:Bool):String {
-		var codes:Array<haxe.Int64> = [], seen:Map<String, Bool> = [];
+		var codes:Array<Int64> = [], seen:Map<String, Bool> = [];
 		for (value in values) {
-			var parsed = haxe.Int64.parseString(value),
-				code = wide ? parsed : haxe.Int64.ofInt(haxe.Int64.toInt(parsed)),
-				key = haxe.Int64.toStr(code);
+			var parsed = std.Int64.parseString(value),
+				code = wide ? parsed : std.Int64.ofInt(std.Int64.toInt(parsed)),
+				key = std.Int64.toStr(code);
 			if (!seen.exists(key)) {
 				seen.set(key, true);
 				codes.push(code);
 			}
 		}
-		codes.sort(haxe.Int64.compare);
-		var greatest = wide ? haxe.Int64.make(0x7FFFFFFF, 0xFFFFFFFF) : haxe.Int64.ofInt(0x7FFFFFFF),
-			one = haxe.Int64.ofInt(1);
-		function literal(code:haxe.Int64):String
-			return wide ? int64Literal(code) : haxe.Int64.toStr(code);
+		codes.sort(std.Int64.compare);
+		var greatest = wide ? std.Int64.make(0x7FFFFFFF, 0xFFFFFFFF) : std.Int64.ofInt(0x7FFFFFFF),
+			one = std.Int64.ofInt(1);
+		function literal(code:Int64):String
+			return wide ? int64Literal(code) : std.Int64.toStr(code);
 		var ranges:Array<String> = [], index = 0;
 		while (index < codes.length) {
 			var first = codes[index++], last = first;
-			while (index < codes.length && haxe.Int64.compare(last, greatest) != 0
-				&& haxe.Int64.compare(codes[index], haxe.Int64.add(last, one)) == 0)
+			while (index < codes.length && std.Int64.compare(last, greatest) != 0
+				&& std.Int64.compare(codes[index], std.Int64.add(last, one)) == 0)
 				last = codes[index++];
-			ranges.push(haxe.Int64.compare(first, last) == 0 ? 'value == ${literal(first)}'
+			ranges.push(std.Int64.compare(first, last) == 0 ? 'value == ${literal(first)}'
 				: '(value >= ${literal(first)} && value <= ${literal(last)})');
 		}
 		return ranges.length == 0 ? "false" : ranges.join(" || ");

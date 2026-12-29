@@ -3,7 +3,7 @@ package cli;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.modules.ModulePath;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import project.PackageManifest;
 import std.crypto.Sha256;
 import sys.FileSystem;

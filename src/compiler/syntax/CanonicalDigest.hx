@@ -238,7 +238,7 @@ class CanonicalDigest {
 		digest.int(bits.high);
 	}
 
-	function int64(value:haxe.Int64):Void {
+	function int64(value:Int64):Void {
 		digest.int(value.low);
 		digest.int(value.high);
 	}
@@ -1349,7 +1349,7 @@ class CanonicalDigest {
 				span(sp);
 			case KInt64Literal:
 				digest.int(2);
-				int64(haxe.Int64.make(body.exprArg0At(id), body.exprArg1At(id)));
+				int64(std.Int64.make(body.exprArg0At(id), body.exprArg1At(id)));
 				span(sp);
 			case KFloatLiteral:
 				digest.int(3);

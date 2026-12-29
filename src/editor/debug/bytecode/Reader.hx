@@ -340,7 +340,7 @@ class Reader {
 		var ints = [for (_ in 0...nints) i.readInt32()];
 		var floats = [for (_ in 0...nfloats) i.readDouble()];
 		strings = readStrings(nstrings);
-		var bytes = haxe.io.Bytes.alloc(0), bytesPos:Array<Int> = [];
+		var bytes = std.bytes.Bytes.alloc(0), bytesPos:Array<Int> = [];
 		if (version >= 5) {
 			bytes = i.read(i.readInt32());
 			bytesPos = [for (_ in 0...nbytes) uindex()];

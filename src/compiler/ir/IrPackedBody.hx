@@ -2,7 +2,7 @@ package compiler.ir;
 
 import compiler.ir.IrBody.IrBodyBlock;
 import compiler.ir.IrFunction;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * A frozen body held packed (`IrFunction.holdPacked`): its block LZ4-compressed, beside the header and the pools it shares with the body it

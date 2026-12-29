@@ -2,7 +2,7 @@ package compiler.compilation;
 
 import compiler.backend.hl.HlCode;
 import compiler.core.InternalError;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** What a HashLink build emits: the module and what binds it to a running one. */
 typedef HlArtifact = {

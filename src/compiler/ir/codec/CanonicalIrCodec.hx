@@ -17,7 +17,7 @@ import compiler.ir.Ir.IrStaticField;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrFunction;
 import compiler.ir.IrVerifier;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 

@@ -5,7 +5,7 @@ import compiler.backend.hl.incremental.HlModuleAssembler;
 import compiler.backend.hl.incremental.HlModuleAssembler.HlAssemblerState;
 import compiler.ir.Ir.IrNative;
 import compiler.ir.codec.IrTypeCodec;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
 

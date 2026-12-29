@@ -50,7 +50,7 @@ class HlOpportunityCensus {
 	}
 
 	/** The parts of a module of sections, summed over its sections (`HlStaticLink.linkWithParts`); the header counts the magic. */
-	static function reportSectionSizes(bytes:haxe.io.Bytes):Void {
+	static function reportSectionSizes(bytes:std.bytes.Bytes):Void {
 		var parts = HlStaticLink.linkWithParts(bytes).parts;
 		var fields = [
 			for (index in 0...parts.length)

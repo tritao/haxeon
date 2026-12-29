@@ -125,11 +125,11 @@ final class Tracked<T> {
  */
 class ClosureEscapes {
 	final tracked:Tracked<Bool>;
-	final borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>;
+	final borrowed:runtime.ObjectMap<TypedExpression, Bool>;
 	final lambdaKeeps:Map<String, Map<String, ClosureEscape>>;
 	final found = new Tracked<ClosureEscape>();
 
-	function new(tracked:Tracked<Bool>, borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>,
+	function new(tracked:Tracked<Bool>, borrowed:runtime.ObjectMap<TypedExpression, Bool>,
 			lambdaKeeps:Map<String, Map<String, ClosureEscape>>) {
 		this.tracked = tracked;
 		this.borrowed = borrowed;
@@ -149,7 +149,7 @@ class ClosureEscapes {
 	 * value the body does not keep is absent.
 	 */
 	static function uses(statements:Array<TypedStatement>, tracked:Tracked<Bool>,
-			borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>,
+			borrowed:runtime.ObjectMap<TypedExpression, Bool>,
 			lambdaKeeps:Map<String, Map<String, ClosureEscape>>):Tracked<ClosureEscape> {
 		var locals = localFunctions(statements);
 		if (locals.isEmpty()) {
@@ -161,7 +161,7 @@ class ClosureEscapes {
 		// to a parameter that does not keep it, so its lambda is borrowed too. Whether it is only called is found with every local
 		// function assumed so, dropping each that is kept until none is: a function that calls itself, or two that call each
 		// other, are only called if nothing else keeps them.
-		var assumed = new haxe.ds.ObjectMap<TypedExpression, Bool>(),
+		var assumed = new runtime.ObjectMap<TypedExpression, Bool>(),
 			all = new Tracked<Bool>(),
 			declared = locals.keys();
 		for (value in borrowed.keys())
@@ -212,7 +212,7 @@ class ClosureEscapes {
 	 */
 	public static function check(statements:Array<TypedStatement>, parameters:Array<CheckedParameter>,
 			captured:Array<String>,
-			borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>, lambdaKeeps:Map<String, Map<String, ClosureEscape>>,
+			borrowed:runtime.ObjectMap<TypedExpression, Bool>, lambdaKeeps:Map<String, Map<String, ClosureEscape>>,
 			declared:Bool):Map<String, ClosureEscape> {
 		var tracked = new Tracked<Bool>();
 		for (parameter in parameters)

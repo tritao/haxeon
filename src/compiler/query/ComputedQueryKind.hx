@@ -204,12 +204,12 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	}
 
 	/** How a value is fingerprinted in a store, for a kind persisted by fingerprint (`persistByFingerprint`); else null. */
-	var fingerprint:Null<(V) -> haxe.io.Bytes> = null;
+	var fingerprint:Null<(V) -> std.bytes.Bytes> = null;
 
 	/**
 	 * By slot, the fingerprint a load gave a memo in place of its value, until a build puts a value (`put`): empty but after a load.
 	 */
-	final loadedFingerprints:Map<Int, haxe.io.Bytes> = [];
+	final loadedFingerprints:Map<Int, std.bytes.Bytes> = [];
 
 	/**
 	 * Writes the kind to a store by fingerprint (ADR 0025 decision 4, the Fingerprint policy), for a kind whose values a build puts
@@ -218,7 +218,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * that read it hold.
 	 */
 	public function persistByFingerprint(identity:compiler.query.QueryStore.QueryKeyIdentity,
-			@:escaping fingerprint:(V) -> haxe.io.Bytes):ComputedQueryKind<V> {
+			@:escaping fingerprint:(V) -> std.bytes.Bytes):ComputedQueryKind<V> {
 		keyIdentity = identity;
 		this.fingerprint = fingerprint;
 		return this;

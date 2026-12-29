@@ -1,7 +1,7 @@
 package editor.debug;
 
 import haxe.Json;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxe.io.Eof;
 import std.thread.Thread;
 

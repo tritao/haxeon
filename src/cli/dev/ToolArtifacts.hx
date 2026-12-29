@@ -5,7 +5,7 @@ import build.CompilerSources;
 import build.HashLinkPath;
 import compiler.core.InternalError;
 import compiler.core.Paths;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
 import project.Sdk;

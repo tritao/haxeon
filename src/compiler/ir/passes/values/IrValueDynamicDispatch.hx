@@ -81,7 +81,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	var pendingCache:Null<IrValueDynamicDispatchCache> = null;
 	var currentRunNumber = 0;
 	var currentRunSince = 0;
-	var currentRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+	var currentRunChanged:Null<std.collections.ReadonlyArray<Int>> = null;
 
 	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
 			run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {

@@ -4,7 +4,7 @@ import compiler.formatter.FormatToken;
 import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.service.SourceEdits;
 import compiler.syntax.Token.TokenKind;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** One legacy Haxe 4 property declaration `var name(read, write)` found by rule `legacy-property`. */
 typedef LegacyProperty = {

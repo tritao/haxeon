@@ -34,7 +34,7 @@ class IrVerifyStage extends IrFunctionPass {
 	var reading = false;
 
 	/** In a session's run, the positions that changed since the run the kept program holds the functions of (`prepareRun`). */
-	var changedSince:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+	var changedSince:Null<std.collections.ReadonlyArray<Int>> = null;
 
 	public function new(program:IrProgram, answers:Null<IrVerifyAnswers>, checkBodies:Bool, checkReuse:Bool = false) {
 		this.program = program;
@@ -283,7 +283,7 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 	 */
 	public function reusedPrepare(program:IrProgram, functions:Array<IrFunction>,
 			names:compiler.ir.pipeline.IrFunctionIndex, checkBodies:Bool,
-			?changed:haxe.ds.ReadOnlyArray<Int>):Null<IrVerifyProgram> {
+			?changed:std.collections.ReadonlyArray<Int>):Null<IrVerifyProgram> {
 		var cache = prepareCache;
 		prepareCache = null;
 		if (cache == null

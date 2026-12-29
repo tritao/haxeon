@@ -100,7 +100,7 @@ class ModuleRecordWriter {
 		}
 	}
 
-	public function texts(values:haxe.ds.ReadOnlyArray<String>):Void {
+	public function texts(values:std.collections.ReadonlyArray<String>):Void {
 		output.count(values.length);
 		for (value in values)
 			output.text(value);

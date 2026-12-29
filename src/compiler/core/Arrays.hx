@@ -46,6 +46,7 @@ class Arrays {
 	 * `count` references to the same read-only `list`: per-index lists that start out shared and empty, and are replaced by a list
 	 * of their own on first use. The type keeps every list read-only; only the code that replaces them writes.
 	 */
-	public static function shared(count:Int, list:haxe.ds.ReadOnlyArray<Int>):Array<haxe.ds.ReadOnlyArray<Int>>
+	public static function shared(count:Int,
+			list:std.collections.ReadonlyArray<Int>):Array<std.collections.ReadonlyArray<Int>>
 		return [for (_ in 0...count) list];
 }

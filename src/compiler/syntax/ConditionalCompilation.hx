@@ -232,13 +232,13 @@ class ConditionalCompilation {
 	static function isDirectiveLetter(code:Int):Bool
 		return (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code);
 
-	static function findLineEnd(source:haxe.io.Bytes, offset:Int):Int {
+	static function findLineEnd(source:std.bytes.Bytes, offset:Int):Int {
 		while (offset < source.length && source.get(offset) != "\n".code)
 			offset++;
 		return offset;
 	}
 
-	static function isLineDirective(source:haxe.io.Bytes, offset:Int):Bool {
+	static function isLineDirective(source:std.bytes.Bytes, offset:Int):Bool {
 		var position = offset - 1;
 		while (position >= 0 && source.get(position) != "\n".code) {
 			var code = source.get(position);
@@ -260,7 +260,7 @@ class ConditionalCompilation {
 	}
 
 	/** `mask` for a branch left out, whose range it adds to `inactive`. */
-	static function leaveOut(source:haxe.io.Bytes, start:Int, end:Int, inactive:Array<Int>):String {
+	static function leaveOut(source:std.bytes.Bytes, start:Int, end:Int, inactive:Array<Int>):String {
 		if (end > start) {
 			inactive.push(start);
 			inactive.push(end);
@@ -268,7 +268,7 @@ class ConditionalCompilation {
 		return mask(source, start, end);
 	}
 
-	static function mask(source:haxe.io.Bytes, start:Int, end:Int):String {
+	static function mask(source:std.bytes.Bytes, start:Int, end:Int):String {
 		var result = new StringBuilder();
 		for (index in start...end) {
 			var code = source.get(index);
@@ -281,7 +281,7 @@ class ConditionalCompilation {
 	static function fail(file:SourceFile, offset:Int, message:String):Dynamic
 		throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, file.span(offset, offset)));
 
-	static function skipRegex(source:haxe.io.Bytes, index:Int):Int {
+	static function skipRegex(source:std.bytes.Bytes, index:Int):Int {
 		var inClass = false, escaped = false;
 		while (index < source.length) {
 			var c = source.get(index++);
@@ -309,7 +309,7 @@ class ConditionalCompilation {
 		return index;
 	}
 
-	static function skipInterpolation(source:haxe.io.Bytes, index:Int):Int {
+	static function skipInterpolation(source:std.bytes.Bytes, index:Int):Int {
 		var depth = 1;
 		while (index < source.length) {
 			var c = source.get(index),

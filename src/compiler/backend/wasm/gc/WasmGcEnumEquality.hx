@@ -647,9 +647,9 @@ class WasmGcEnumEquality {
 			maxTag = 1 + thunks.length,
 			tableArrayType:Int,
 			readTable:WasmInstruction,
-			tableBytes:haxe.io.Bytes;
+			tableBytes:std.bytes.Bytes;
 		if (maxTag <= 0x7F) {
-			tableBytes = haxe.io.Bytes.alloc(span);
+			tableBytes = std.bytes.Bytes.alloc(span);
 			for (i in 0...span) {
 				var tag = tagsByEnumId.get(minEnumId + i) ?? 0;
 				tableBytes.set(i, tag & 0xFF);
@@ -657,7 +657,7 @@ class WasmGcEnumEquality {
 			tableArrayType = gc.immutableI8ArrayType();
 			readTable = ArrayGetSigned(tableArrayType);
 		} else if (maxTag <= 0x7FFF) {
-			tableBytes = haxe.io.Bytes.alloc(span * 2);
+			tableBytes = std.bytes.Bytes.alloc(span * 2);
 			for (i in 0...span) {
 				var tag = tagsByEnumId.get(minEnumId + i) ?? 0;
 				tableBytes.setUInt16(i * 2, tag & 0xFFFF);
@@ -665,7 +665,7 @@ class WasmGcEnumEquality {
 			tableArrayType = gc.immutableI16ArrayType();
 			readTable = ArrayGetSigned(tableArrayType);
 		} else {
-			tableBytes = haxe.io.Bytes.alloc(span * 4);
+			tableBytes = std.bytes.Bytes.alloc(span * 4);
 			for (i in 0...span) {
 				var tag = tagsByEnumId.get(minEnumId + i) ?? 0;
 				tableBytes.setInt32(i * 4, tag);

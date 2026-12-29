@@ -31,7 +31,7 @@ class IrValueArrayOptionalComponents {
 		this.helpers = helpers;
 		this.bridge = new IrValueArrayBridge(element, element, objects, helpers);
 		this.slots = new IrInlineValueLayout(objects).slots(element);
-		this.suffix = haxe.crypto.Base64.encode(IrTypeCodec.encode(element));
+		this.suffix = std.encoding.Base64.encode(IrTypeCodec.encode(element));
 	}
 
 	public function getName():String

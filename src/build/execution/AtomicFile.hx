@@ -1,7 +1,7 @@
 package build.execution;
 
 import compiler.core.Paths;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import std.fs.Files;
 import sys.FileSystem;
 

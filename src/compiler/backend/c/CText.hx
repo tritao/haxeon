@@ -1,7 +1,7 @@
 package compiler.backend.c;
 
-import haxe.io.Bytes;
-import haxe.io.BytesBuffer;
+import std.bytes.Bytes;
+import std.bytes.BytesBuffer;
 
 /**
  * C text being written, as UTF-8 bytes in one buffer that is reused from file to file: a part is copied straight into it, so

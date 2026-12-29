@@ -8,7 +8,7 @@ enum ValueRepr {
 	VOverwritten;
 	VNull;
 	VInt(i:Int);
-	VInt64(i:haxe.Int64);
+	VInt64(i:Int64);
 	VFloat(v:Float);
 	VBool(b:Bool);
 	VPointer(v:Pointer);
@@ -23,7 +23,7 @@ enum ValueRepr {
 	VEnum(c:String, values:Array<Value>, p:Null<Pointer>);
 	VBytes(length:Int, read:Int->Int, p:Null<Pointer>);
 	VInlined(fields:Array<InlinedField>);
-	VGuid(i:haxe.Int64, name:Null<String>);
+	VGuid(i:Int64, name:Null<String>);
 }
 
 enum FunRepr {
@@ -149,17 +149,17 @@ class Value {
 		return int64Str(value, base, true);
 	}
 
-	public static function int64Str(value:haxe.Int64, base:Int, is32bit:Bool = false):String {
+	public static function int64Str(value:Int64, base:Int, is32bit:Bool = false):String {
 		if (base != 2 && base != 16)
 			throw new Exception("Unsupported int base " + base);
 		var prefix = base == 2 ? "0b" : "0x";
-		if (value == haxe.Int64.make(0, 0))
+		if (value == std.Int64.make(0, 0))
 			return prefix + "0";
 		var mask = base - 1;
 		var shift = base == 2 ? 1 : 4;
 		var maxlen = base == 2 ? (is32bit ? 32 : 64) : (is32bit ? 8 : 16);
 		var s = "";
-		var positive = value >= haxe.Int64.make(0, 0);
+		var positive = value >= std.Int64.make(0, 0);
 		var abs = positive ? value : -(value + 1); // 2's complement
 		while (abs > 0) {
 			var cur = positive ? (abs.low & mask) : (mask - abs.low & mask);
@@ -173,8 +173,8 @@ class Value {
 		return prefix + s;
 	}
 
-	public static function parseInt64(str:String):haxe.Int64 {
-		var value = haxe.Int64.make(0, 0);
+	public static function parseInt64(str:String):Int64 {
+		var value = std.Int64.make(0, 0);
 		var shift = 4;
 		var i = 0;
 		if (str.startsWith("0x")) {
@@ -194,7 +194,7 @@ class Value {
 	}
 
 	static final GUIDBASE = "#&0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-	public static function int64GuidStr(value:haxe.Int64):String {
+	public static function int64GuidStr(value:Int64):String {
 		if (value == 0)
 			return "0";
 		var s = "";

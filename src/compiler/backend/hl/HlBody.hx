@@ -4,7 +4,7 @@ import compiler.backend.hl.HlFunction.HlInstruction;
 import compiler.core.InternalError;
 import compiler.ir.IrColumn;
 import compiler.ir.IrColumn.IrColumnPacker;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * Flat, pointer-free columnar representation of a HashLink function's symbolic instructions

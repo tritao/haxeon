@@ -118,13 +118,13 @@ class HlDebugSection {
 	/** The LZ4 level the writer compresses the payload at (Lz4Block.FAST or HC's 1 to 12), or null to store it as it is. */
 	public final compression:Null<Int>;
 
-	public var payload(get, never):haxe.io.Bytes;
+	public var payload(get, never):std.bytes.Bytes;
 
-	final stored:Null<haxe.io.Bytes>;
-	final produce:Null<() -> haxe.io.Bytes>;
+	final stored:Null<std.bytes.Bytes>;
+	final produce:Null<() -> std.bytes.Bytes>;
 
-	function new(kind:Int, version:Int, flags:Int, compression:Null<Int>, stored:Null<haxe.io.Bytes>,
-			produce:Null<() -> haxe.io.Bytes>) {
+	function new(kind:Int, version:Int, flags:Int, compression:Null<Int>, stored:Null<std.bytes.Bytes>,
+			produce:Null<() -> std.bytes.Bytes>) {
 		this.kind = kind;
 		this.version = version;
 		this.flags = flags;
@@ -133,10 +133,11 @@ class HlDebugSection {
 		this.produce = produce;
 	}
 
-	public static function of(kind:Int, version:Int, flags:Int, payload:haxe.io.Bytes, ?compression:Int):HlDebugSection
+	public static function of(kind:Int, version:Int, flags:Int, payload:std.bytes.Bytes,
+			?compression:Int):HlDebugSection
 		return new HlDebugSection(kind, version, flags, compression, payload, null);
 
-	public static function lazy(kind:Int, version:Int, flags:Int, @:escaping produce:() -> haxe.io.Bytes,
+	public static function lazy(kind:Int, version:Int, flags:Int, @:escaping produce:() -> std.bytes.Bytes,
 			?compression:Int):HlDebugSection
 		return new HlDebugSection(kind, version, flags, compression, null, produce);
 
@@ -144,7 +145,7 @@ class HlDebugSection {
 	public function hasPayload():Bool
 		return stored != null || produce != null;
 
-	function get_payload():haxe.io.Bytes {
+	function get_payload():std.bytes.Bytes {
 		if (stored != null)
 			return stored;
 		var encode = produce;
@@ -160,7 +161,7 @@ typedef HlSourceSnapshot = {
 
 	/** The files of the build that hold this text, in order. */
 	final paths:Array<String>;
-	final content:haxe.io.Bytes;
+	final content:std.bytes.Bytes;
 }
 
 /** Stable debugger identity for a compiled function. */

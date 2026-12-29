@@ -93,7 +93,7 @@ class WasmReflectionTable {
 		return declares(program, usedNatives) ? rows(program, typeIds, usedNatives, reachable).length * ROW_SIZE : 0;
 
 	/** Writes the rows once every function has a slot in the table; a function the program never reaches gets -1. */
-	public static function fill(bytes:haxe.io.Bytes, program:IrProgram, slots:Map<String, Int>,
+	public static function fill(bytes:std.bytes.Bytes, program:IrProgram, slots:Map<String, Int>,
 			typeIds:WasmTypeIdPlan, ?usedNatives:Map<String, Bool>, ?reachable:SymbolMap<Bool>):Void {
 		var all = rows(program, typeIds, usedNatives, reachable);
 		for (index in 0...all.length) {

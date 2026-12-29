@@ -216,7 +216,7 @@ class DeclarationIndex {
 	public final dimensions:DeclarationTable<compiler.syntax.Ast.AstDimension>;
 
 	/** Cached resolved sparse dimension vector per dimensional `abstract(Float)` name. */
-	final abstractDimensions:SymbolMap<haxe.ds.ReadOnlyArray<compiler.types.Type.DimensionFactor>>;
+	final abstractDimensions:SymbolMap<std.collections.ReadonlyArray<compiler.types.Type.DimensionFactor>>;
 
 	/** Cycle-detection guard while resolving `AstDimensionExpr` references across abstracts. */
 	final abstractDimensionInProgress:Map<String, Bool>;
@@ -444,7 +444,7 @@ class DeclarationIndex {
 	 * Resolves and caches the canonical sparse `(dimension, exponent)` vector for `abstractName`, returning null if
 	 * `abstractName` does not declare a `dimension` clause.
 	 */
-	public function dimensionOfAbstract(name:String):Null<haxe.ds.ReadOnlyArray<compiler.types.Type.DimensionFactor>> {
+	public function dimensionOfAbstract(name:String):Null<std.collections.ReadonlyArray<compiler.types.Type.DimensionFactor>> {
 		var sym = SymbolTable.intern(name);
 		var cached = abstractDimensions.get(sym);
 		if (cached != null)
@@ -469,7 +469,7 @@ class DeclarationIndex {
 			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
 				'Abstract "$name" declares a dimension, which requires underlying type Float', decl.span));
 		abstractDimensionInProgress.set(name, true);
-		var dims:haxe.ds.ReadOnlyArray<compiler.types.Type.DimensionFactor>;
+		var dims:std.collections.ReadonlyArray<compiler.types.Type.DimensionFactor>;
 		try {
 			dims = evaluateDimensionExpr(dimExpr);
 			abstractDimensionInProgress.remove(name);
@@ -486,14 +486,14 @@ class DeclarationIndex {
 	}
 
 	/** Canonical sparse dimension vector of `type` (`TQuantity` or dimensional `TAbstract(Float)`), or null if non-dimensional. */
-	public function dimensionOfType(type:CompilerType):Null<haxe.ds.ReadOnlyArray<compiler.types.Type.DimensionFactor>>
+	public function dimensionOfType(type:CompilerType):Null<std.collections.ReadonlyArray<compiler.types.Type.DimensionFactor>>
 		return switch Monomorphs.follow(type) {
 			case TQuantity(dims): dims;
 			case TAbstract(id, args, TFloat) if (args.length == 0): dimensionOfAbstract(id.name);
 			default: null;
 		};
 
-	function evaluateDimensionExpr(expr:compiler.syntax.Ast.AstDimensionExpr):haxe.ds.ReadOnlyArray<compiler.types.Type.DimensionFactor>
+	function evaluateDimensionExpr(expr:compiler.syntax.Ast.AstDimensionExpr):std.collections.ReadonlyArray<compiler.types.Type.DimensionFactor>
 		return switch expr {
 			case DimOne(_): DimensionAlgebra.EMPTY;
 			case DimRef(refName, span):

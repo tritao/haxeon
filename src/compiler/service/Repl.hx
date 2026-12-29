@@ -3,7 +3,7 @@ package compiler.service;
 import compiler.Compiler;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.core.InternalError;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** Ephemeral wrapper module and generated function used for one REPL expression. */
 typedef ReplProgram = {
