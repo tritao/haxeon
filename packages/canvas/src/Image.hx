@@ -57,6 +57,17 @@ class Image extends CanvasResource {
 		return Image(made.out_image, made.out_width, made.out_height,
 			ImageFormat.Rgba8, filter);
 	}
+
+	/** Synchronously decodes encoded image bytes in memory as RGBA8. */
+	public static function loadBytes(data:Bytes,
+			filter:ImageFilter = ImageFilter.Linear):Image {
+		if (data == null || data.length == 0)
+			throw Exception("Image data must not be empty");
+		var made = NativeKitCanvas.nkcanvas_image_load_memory(data, filter);
+		CanvasResult.check(made.status, "image.loadBytes");
+		return Image(made.out_image, made.out_width, made.out_height,
+			ImageFormat.Rgba8, filter);
+	}
 }
 
 /** Texture sampling used when an image is drawn larger or smaller than its source. */

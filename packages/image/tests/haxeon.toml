@@ -1,0 +1,9 @@
+name = "image-tests"
+scopeSourceRoots = false
+
+[dependencies]
+haxeon-image = { path = ".." }
+haxeon-platform-core = { path = "../../platform-core" }
+
+[lint]
+preset = "default"

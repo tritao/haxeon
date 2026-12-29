@@ -176,8 +176,9 @@ class Requests {
 		return switch completion {
 			case TaskProgress(task, _) | TaskComplete(task, _) | TaskFailed(task, _, _) | TaskCancelled(task):
 				"task:" + task.rawValue;
-			case ClipboardText(id, _) | ClipboardFiles(id, _) | ClipboardResources(id, _) | DialogResources(id, _)
-				| DialogMessage(id, _) | WebViewEvaluation(id, _) | ResourceCommit(id, _) | ResourceData(id, _):
+			case ClipboardText(id, _) | ClipboardFiles(id, _) | ClipboardResources(id, _) | ClipboardImage(id, _)
+				| DialogResources(id, _) | DialogMessage(id, _) | WebViewEvaluation(id, _) | ResourceCommit(id, _)
+				| ResourceData(id, _):
 				"request:" + id;
 		};
 

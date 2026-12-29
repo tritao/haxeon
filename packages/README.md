@@ -10,6 +10,7 @@
 | `animation` | `haxeon-animation` | `haxeon.animation.*` |
 | `gpu` | `haxeon-gpu` | `haxeon.gpu.*` |
 | `canvas` | `haxeon-canvas` | `haxeon.canvas.*` |
+| `image` | `haxeon-image` | `haxeon.image.*` |
 | `editor` | `haxeon-editor` | `haxeon.editor.*` |
 | [`document`](document/README.md) (experimental, unpublished) | `haxeon-document` | `std.document.*` |
 | [`expression`](expression/README.md) (experimental, unpublished) | `haxeon-expression` | `std.expression.*` |

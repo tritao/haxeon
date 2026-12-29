@@ -14,6 +14,9 @@ internal class ServiceEventDecoder {
 		case EventKind.ClipboardFilesComplete:
 			Answered(ClipboardFiles(c.request, c.result == NativeResult.Ok
 				? Ok(EventBytes.decodeClipboardFiles(c.data, c.dataCount)) : Err(failure(c, null))));
+		case EventKind.ClipboardImageComplete:
+			Answered(ClipboardImage(c.request, c.result == NativeResult.Ok
+				? Ok(EventBytes.decodeClipboardImage(c.data)) : Err(failure(c, null))));
 		case EventKind.DropFiles: Happened(DropFiles(c.source, EventBytes.decodeDropItems(c.data, c.dataCount)));
 		case EventKind.DropText: Happened(DropText(c.source, EventBytes.decodeDropItems(c.data, c.dataCount).join("")));
 		case EventKind.DialogMessageComplete:

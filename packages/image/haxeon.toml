@@ -1,0 +1,22 @@
+rootPackage = "haxeon.image"
+
+[package]
+name = "haxeon-image"
+documentation = "required"
+
+[dependencies]
+haxeon-nativekit = { path = "../nativekit" }
+haxeon-platform-core = { path = "../platform-core" }
+
+[nativeFeatures]
+haxeon-nativekit = ["io"]
+
+[native]
+cmake = { target = "nativekit_image", library = "nativekit_image", source = "native" }
+
+[ffi]
+interfaces = ["bindings/nativekit-image.hxi"]
+projections = ["bindings/nativekit-image.hxmap"]
+
+[publish]
+exclude = ["tests", "tools"]

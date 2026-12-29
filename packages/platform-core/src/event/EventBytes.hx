@@ -2,6 +2,7 @@ package haxeon.platform.event;
 
 import haxeon.platform.BindingError;
 import haxeon.platform.resource.Resource;
+import haxeon.platform.system.ClipboardImage;
 import nativekit.ffi.NativeKit;
 
 /** Validates and decodes byte-oriented NativeKit event payloads. */
@@ -22,6 +23,21 @@ internal class EventBytes {
 
 	public static function decodeClipboardFiles(data:std.bytes.Bytes, expectedCount:Int):Array<String>
 		return decodePackedStrings(data, expectedCount, 8);
+
+	public static function decodeClipboardImage(data:std.bytes.Bytes):Null<ClipboardImage> {
+		if (data.length == 0) return null;
+		requireMinimumSize(data, 16);
+		var width = readU32(data, 0),
+			height = readU32(data, 4),
+			offset = readU32(data, 8),
+			size = readU32(data, 12);
+		if (width <= 0 || height <= 0 || offset < 16 || size <= 0 || offset > data.length - size
+			|| size != width * height * 4) {
+			throw BindingError.invalidData("EventBytes.decodeClipboardImage",
+				"NativeKit clipboard image payload has an invalid header");
+		}
+		return ClipboardImage(width, height, data.sub(offset, size));
+	}
 
 	public static function decodeDropItems(data:std.bytes.Bytes, expectedCount:Int):Array<String>
 		return decodePackedStrings(data, expectedCount, 16);

@@ -1,0 +1,22 @@
+{
+	"interface": "NativeKitImage",
+	"package": "nativekit.ffi",
+	"modules": {
+		"functions": "NativeKitImage",
+		"types": "NativeKitImageTypes"
+	},
+	"dependencyModules": {
+		"NativeKit": "nativekit.ffi.NativeKit"
+	},
+	"dependencyTypeModules": {
+		"NativeKit": "nativekit.ffi.NativeKitTypes"
+	},
+	"typeNames": {
+		"nk_result": "NativeKitTypes.Result",
+		"nk_image_format": "ImageFormat",
+		"nk_image_pixel_format": "PixelFormat",
+		"nk_image_resize_filter": "ResizeFilter",
+		"nk_image_limits": "ImageLimitsRecord",
+		"nk_image_info": "ImageInfoRecord"
+	}
+}

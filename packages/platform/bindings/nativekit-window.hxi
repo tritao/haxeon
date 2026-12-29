@@ -13,6 +13,14 @@ interface NativeKitWindow @target("portable") @library("nativekit") @depends("Na
 	 */
 	const NK_ACCESSIBILITY_TEXT_POSITION_NONE = -1;
 	/**
+	 * Maximum image width or height accepted by clipboard image transfers.
+	 */
+	const NK_CLIPBOARD_IMAGE_MAX_DIMENSION = 8192;
+	/**
+	 * Maximum pixel count (width * height) accepted by clipboard image transfers.
+	 */
+	const NK_CLIPBOARD_IMAGE_MAX_PIXELS = 16777216;
+	/**
 	 * Sentinel meaning that a position, such as an absent composition, is not present.
 	 */
 	const NK_TEXT_POSITION_NONE = -1;
@@ -1054,6 +1062,19 @@ interface NativeKitWindow @target("portable") @library("nativekit") @depends("Na
 		 * Pause navigations for decisions delivered through NK_EVENT_WEBVIEW_NAVIGATION_REQUEST.
 		 */
 		NK_WEBVIEW_NAVIGATION_POLICY = 4;
+		/**
+		 * Disable page JavaScript execution and the nativekit JavaScript message bridge.
+		 */
+		NK_WEBVIEW_DISABLE_SCRIPT = 8;
+		/**
+		 * Disable the platform's default WebView context menu.
+		 */
+		NK_WEBVIEW_DISABLE_CONTEXT_MENU = 16;
+		/**
+		 * Block external network requests, popups, downloads, and permission prompts.
+		 * Intended for inert local HTML/SVG previews when combined with NK_WEBVIEW_DISABLE_SCRIPT.
+		 */
+		NK_WEBVIEW_SANDBOXED = 32;
 	}
 	/**
 	 * Native behavior assigned to one app-provided window decoration region.
@@ -1159,9 +1180,25 @@ interface NativeKitWindow @target("portable") @library("nativekit") @depends("Na
 		out_length: ptr<u32>
 	) -> nk_result;
 	/**
+	 * Extracts dimensions and a borrowed RGBA8 pixel view from an
+	 * NK_EVENT_CLIPBOARD_IMAGE_COMPLETE event. Returns NK_ERROR_NOT_FOUND when the
+	 * event carries no image. The returned pointer stays valid until nk_event_release().
+	 */
+	extern fn nk_clipboard_event_image(
+		event: ptr<const<nk_event>>,
+		out_width: ptr<u32>,
+		out_height: ptr<u32>,
+		out_pixels: ptr<ptr<const<u8>>>,
+		out_pixel_bytes: ptr<u32>
+	) -> nk_result;
+	/**
 	 * Starts an asynchronous read of local clipboard files.
 	 */
 	extern fn nk_clipboard_read_files(out_request: ptr<nk_request_id> @out) -> nk_result;
+	/**
+	 * Starts an asynchronous read of clipboard image pixels as tightly packed RGBA8.
+	 */
+	extern fn nk_clipboard_read_image(out_request: ptr<nk_request_id> @out) -> nk_result;
 	/**
 	 * Starts an asynchronous read of URI resources from the system clipboard.
 	 */
@@ -1176,6 +1213,17 @@ interface NativeKitWindow @target("portable") @library("nativekit") @depends("Na
 	 * Copies local paths into the clipboard as a URI list. UI thread only.
 	 */
 	extern fn nk_clipboard_set_files(paths: ptr<utf8> @in_array("path_count"), path_count: u32) -> nk_result;
+	/**
+	 * Copies tightly packed RGBA8 pixels into the system clipboard. UI thread only.
+	 * `pixel_bytes` must equal `width * height * 4`, bounded by
+	 * NK_CLIPBOARD_IMAGE_MAX_DIMENSION and NK_CLIPBOARD_IMAGE_MAX_PIXELS.
+	 */
+	extern fn nk_clipboard_set_image(
+		width: u32,
+		height: u32,
+		pixels: ptr<const<u8>> @in_array("pixel_bytes"),
+		pixel_bytes: u32
+	) -> nk_result;
 	/**
 	 * Copies URI resources into the system clipboard.
 	 */
@@ -2642,6 +2690,27 @@ interface NativeKitWindow @target("portable") @library("nativekit") @depends("Na
 		 * Byte offset from this header to the packed UTF-8 path strings.
 		 */
 		strings_offset: u32;
+	}
+	/**
+	 * Header at the start of NK_EVENT_CLIPBOARD_IMAGE_COMPLETE data.
+	 */
+	struct nk_clipboard_image {
+		/**
+		 * Image width in pixels.
+		 */
+		width: u32;
+		/**
+		 * Image height in pixels.
+		 */
+		height: u32;
+		/**
+		 * Byte offset from this header to the tightly packed RGBA8 pixel payload.
+		 */
+		pixels_offset: u32;
+		/**
+		 * Byte length of the tightly packed RGBA8 pixel payload (width * height * 4).
+		 */
+		pixels_size: u32;
 	}
 	/**
 	 * Options for observing clipboard changes. Starting establishes a baseline.

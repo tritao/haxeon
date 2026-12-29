@@ -3,6 +3,7 @@ package haxeon.platform.event;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.dialog.MessageAnswer;
 import haxeon.platform.resource.Resource;
+import haxeon.platform.system.ClipboardImage;
 import nativekit.ffi.NativeKitTypes.Handle;
 
 /**
@@ -14,6 +15,7 @@ internal enum Completion {
 	ClipboardText(request:Int64, text:Result<String, NativeKitError>);
 	ClipboardFiles(request:Int64, paths:Result<Array<String>, NativeKitError>);
 	ClipboardResources(request:Int64, items:Result<Array<Resource>, NativeKitError>);
+	ClipboardImage(request:Int64, image:Result<Null<ClipboardImage>, NativeKitError>);
 	DialogResources(request:Int64, items:Result<Array<Resource>, NativeKitError>);
 	DialogMessage(request:Int64, answer:Result<MessageAnswer, NativeKitError>);
 	WebViewEvaluation(request:Int64, json:Result<String, NativeKitError>);

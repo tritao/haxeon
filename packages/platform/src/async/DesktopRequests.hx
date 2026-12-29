@@ -4,14 +4,18 @@ import std.async.Future;
 import std.async.Outcome;
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitError;
+import haxeon.platform.NativeKitStatus;
 import haxeon.platform.dialog.FileDialogOptions;
 import haxeon.platform.dialog.MessageAnswer;
 import haxeon.platform.dialog.MessageDialogOptions;
 import haxeon.platform.resource.Resource;
+import haxeon.platform.system.ClipboardImage;
 import haxeon.platform.window.WebView;
 import haxeon.platform.window.Window;
+import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.Handle;
 import nativekit.ffi.NativeKitWindow;
+import std.bytes.Bytes;
 
 /**
  * The requests a desktop answers: the clipboard, dialogs and web views. With `using haxeon.platform.async.DesktopRequests`
@@ -44,6 +48,24 @@ class DesktopRequests {
 				case Answered(ClipboardResources(_, items)): Requests.settled(items);
 				case _: Requests.wrongEvent("clipboard resource read");
 			});
+	}
+
+	/** Reads the clipboard's image as tightly packed RGBA8 pixels, or `null` when no image is present. */
+	public static function readClipboardImage(
+			requests:Requests):Future<Result<Null<ClipboardImage>, NativeKitError>> {
+		requests.ensureLive();
+		return requests.registerRequest(NativeKitWindow.nk_clipboard_read_image_checked(),
+			(value, _) -> switch value {
+				case Answered(ClipboardImage(_, image)): Requests.settled(image);
+				case _: Requests.wrongEvent("clipboard image read");
+			});
+	}
+
+	/** Copies tightly packed RGBA8 pixels into the system clipboard. */
+	public static function writeClipboardImage(width:Int, height:Int,
+			pixels:Bytes):Result<Void, NativeKitError> {
+		var status = NativeKitWindow.nk_clipboard_set_image(width, height, pixels);
+		return NativeKitStatus.result(status, "clipboard.setImage", NativeKit.nk_last_error());
 	}
 
 	/** Asks the user to pick resources to open. */
