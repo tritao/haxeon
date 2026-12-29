@@ -155,6 +155,12 @@ class CModule {
 	public final inlineAllocation:Bool;
 
 	/** The fields of the program never null once constructed, and the arguments never null on entry. */
+	/** The statics that hold one constant for every read (`CBootConstants`), by global name; set before any function is lowered. */
+	var bootConstants:Map<String, CBootConstants.CBootConstant> = [];
+
+	public function bootConstant(name:String):Null<CBootConstants.CBootConstant>
+		return bootConstants.get(name);
+
 	final nonNullFields:compiler.ir.analysis.IrNonNullFields;
 
 	/** The indices of the arguments of function `id` never null on entry (`IrNonNullFields.argumentsOfId`). */
@@ -592,6 +598,7 @@ class CModule {
 		}
 		functions.sort((a, b) -> (slots.get(a.symbol.symbolId()) ?? 0) - (slots.get(b.symbol.symbolId()) ?? 0));
 		var bodies = [for (fn in functions) fn.encodedBody()], functionSlots = [for (fn in functions) slotOf(fn.name)];
+		bootConstants = CBootConstants.of(program, bodies);
 		var collector = new CFunctionLower(this);
 		for (index in 0...functions.length)
 			try

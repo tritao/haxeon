@@ -740,6 +740,28 @@ class CFunctionLower {
 		endAssign(converted);
 	}
 
+	/** Assigns the constant a static holds (`CBootConstants`), in the static's type, to `row`'s output. */
+	function assignConstant(row:Int, type:Int, constant:CBootConstants.CBootConstant):Void
+		switch constant {
+			case BootInt(value): assignInt(row, type, value);
+			case BootFloat(value): assign(row, floatLiteral(value), type);
+			case BootBool(value): assign(row, value ? "true" : "false", type);
+		}
+
+	function assignInt(row:Int, type:Int, value:Int):Void {
+		var converted = beginAssign(row, type);
+		if (value == -2147483648)
+			out.add("(-2147483647 - 1)");
+		else
+			out.int(value);
+		endAssign(converted);
+	}
+
+	static function floatLiteral(value:Float):String {
+		var bits = haxe.io.FPHelper.doubleToI64(value);
+		return 'hlc_f64(0x${StringTools.hex(bits.high, 8)}u,0x${StringTools.hex(bits.low, 8)}u)';
+	}
+
 	/** Writes field `field` of `object`, whose record is type `type`, as a C place. */
 	function writeField(object:IrValueId, type:Int, field:HlcField):CText
 		return out.add("((")
@@ -788,20 +810,12 @@ class CFunctionLower {
 		switch opcode {
 			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.Catch:
 			case IrOpcode.ConstInt:
-				var value = body.aux(row);
-				var converted = beginAssign(row, module.i32);
-				if (value == -2147483648)
-					out.add("(-2147483647 - 1)");
-				else
-					out.int(value);
-				endAssign(converted);
+				assignInt(row, module.i32, body.aux(row));
 			case IrOpcode.ConstInt64:
 				var high = StringTools.hex(body.auxInt(row, 0), 8), low = StringTools.hex(body.auxInt(row, 1), 8);
 				assign(row, '(int64)(((uint64)0x${high}u << 32) | 0x${low}u)', typeOf(output));
 			case IrOpcode.ConstFloat:
-				var bits = haxe.io.FPHelper.doubleToI64(body.float(row));
-				assign(row, 'hlc_f64(0x${StringTools.hex(bits.high, 8)}u,0x${StringTools.hex(bits.low, 8)}u)',
-					module.f64);
+				assign(row, floatLiteral(body.float(row)), module.f64);
 			case IrOpcode.PointerOffset:
 				// What `HlLower` folds into the access when it can, and makes with an `ORefOffset` when it cannot.
 				line('${v(output)} = (${cTypeOf(typeOf(output))})((char*)${v(body.operand(row, 0))} + ${byteOffset(row)});');
@@ -871,7 +885,11 @@ class CFunctionLower {
 			case IrOpcode.SafeCast:
 				lowerCast(row);
 			case IrOpcode.GlobalGet:
-				assignGlobal(row, module.symbols.requireGlobalIndex(body.symbol(row).name));
+				var name = body.symbol(row).name, constant = module.bootConstant(name);
+				if (constant == null)
+					assignGlobal(row, module.symbols.requireGlobalIndex(name));
+				else
+					assignConstant(row, module.code.globals[module.symbols.requireGlobalIndex(name)], constant);
 			case IrOpcode.TypeDescriptor:
 				assignGlobal(row, module.symbols
 					.requireGlobalIndex(compiler.ir.passes.objects.IrTypeDescriptors.global(body.symbol(row).name)));

@@ -164,6 +164,7 @@ class TestCatalog {
 		"BackendUnitCacheRestartMain",
 		"WasmDispatcherRestartMain",
 		"HlcLeafOptMain",
+		"CBootConstantsMain",
 		"StoredModulesRestartMain",
 		"ClosureTargetRestartMain",
 		"InitializerStructureRestartMain",

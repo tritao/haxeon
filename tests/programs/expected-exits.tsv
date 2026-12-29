@@ -105,6 +105,7 @@ enum-jump-table	42
 static-class	42
 static-field	81
 static-field-init	42
+constant-statics	42
 instance-class	42
 instance-field-init	42
 instance-field-init-constructor	42

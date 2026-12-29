@@ -185,6 +185,10 @@ value id.
   (`IrLoopBounds`, milestone 2).
 - **Null access messages.** A failed check before a field access throws the JIT's "Null access .field"
   (`hl_jit_null_field_access`); others throw "Null access", as the JIT's do.
+- **Constant statics.** An `Int`, `Float` or `Bool` static stored once, with a constant, before anything can read it is
+  written as that value (`CBootConstants`), so the C compiler folds what uses it: `value % M` needs no division. The
+  order is Haxe's, where an initializer that reads a later static sees 0 or false, so the proof follows boot code and
+  stops at the first branch, dispatched call or call through a value.
 - **GC roots.** The collector scans each thread's stack conservatively, as for JIT frames and `hl2c`, so C locals need no
   registration; globals are registered by the module initialization. Stores of pointers into the heap go through
   `hl_gc_store_ref`, which records the write for incremental marking (`gc_write.h`), exactly where the JIT emits its

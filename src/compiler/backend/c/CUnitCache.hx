@@ -131,7 +131,10 @@ class CUnitCache {
 							digestGlobal(module.enumConstant(body.symbol(row).name,
 								body.auxInt(row, 1)), d);
 					case IrOpcode.GlobalGet, IrOpcode.GlobalSet:
-						digestGlobal(module.symbols.requireGlobalIndex(body.symbol(row).name), d);
+						var name = body.symbol(row).name;
+						digestGlobal(module.symbols.requireGlobalIndex(name), d);
+						// A read the C names by its value rather than by its global.
+						d.string(CBootConstants.key(module.bootConstant(name)));
 					case IrOpcode.TypeDescriptor:
 						digestGlobal(module.symbols
 							.requireGlobalIndex(compiler.ir.passes.objects.IrTypeDescriptors.global(body.symbol(row)
