@@ -103,6 +103,9 @@ class CompilerClient {
 	 */
 	static inline final PUBLISH_RETRY_SECONDS = 10.0;
 
+	/** How long a build waits for a worker it started to listen. */
+	static inline final WORKER_READY_SECONDS = 30.0;
+
 	/**
 	 * The compiler build that names a worker program. A watch memoizes its choice to keep the same compiler across edits.
 	 * Replacing a prebuilt program or changing the sources it was built from selects a new worker. `profilePort` is the
@@ -283,11 +286,7 @@ class CompilerClient {
 						release = null;
 					}
 					startWorkerProcess(home, program, statePath, logPath);
-					var deadline = Sys.time() + 30;
-					while (connection == null && Sys.time() < deadline) {
-						Sys.sleep(0.05);
-						connection = connect(statePath);
-					}
+					connection = awaitWorker(statePath);
 					if (connection == null)
 						throw new InternalError("Compiler worker did not become ready; see " + logPath);
 				}
@@ -419,11 +418,7 @@ class CompilerClient {
 			statePath = Paths.join([directory, name + ".json"]);
 			var logPath = Paths.join([directory, name + ".log"]);
 			startWorkerProcess(home, program, statePath, logPath);
-			var deadline = Sys.time() + 30;
-			while (connection == null && Sys.time() < deadline) {
-				Sys.sleep(0.05);
-				connection = connect(statePath);
-			}
+			connection = awaitWorker(statePath);
 			if (connection == null)
 				throw new InternalError("One-shot compiler server did not become ready; see " + logPath);
 			var socket = connection.socket;
@@ -491,6 +486,21 @@ class CompilerClient {
 
 	static inline function portText(port:Null<Int>):Null<String>
 		return port == null ? null : Std.string(port);
+
+	/**
+	 * Connects to a worker just started, or null when it did not become ready. The executable built ahead of time listens
+	 * within a few tens of milliseconds, which the build waits on, so the first second is polled often; a worker on the VM
+	 * that takes longer is polled seldom.
+	 */
+	static function awaitWorker(statePath:String):Null<Connection> {
+		var started = Sys.time(),
+			connection:Null<Connection> = null;
+		while (connection == null && Sys.time() < started + WORKER_READY_SECONDS) {
+			Sys.sleep(Sys.time() < started + 1 ? 0.002 : 0.05);
+			connection = connect(statePath);
+		}
+		return connection;
+	}
 
 	static function startWorkerProcess(home:String, program:Array<String>, statePath:String, logPath:String):Void {
 		if (Sys.systemName() == "Windows") {
