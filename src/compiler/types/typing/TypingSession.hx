@@ -2268,8 +2268,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 				? currentContext.lexicalOwner : parentPath(name)),
 			source = sourceFunctionName != null ? sourceFunctionName : isLambda
 				? currentContext.sourceFunctionName : null,
-			body = new TypingContext(name, typeSubstitutions, owner, source);
-		nullSafety.enter(body, bodyContexts.length == 0 ? null : currentContext);
+			body = new TypingContext(name, typeSubstitutions, owner, source),
+			parent = bodyContexts.length == 0 ? null : currentContext;
 		if (isLambda) {
 			body.privateAccessDepth = currentContext.privateAccessDepth;
 			body.generatedDepth = currentContext.generatedDepth;
@@ -2286,6 +2286,9 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			if (sharedReadDepths.length == 0 || sharedReadDepths[sharedReadDepths.length - 1] != bodyContexts.length)
 				body.recordsReads = beginReads(name, false);
 		}
+		// It reads the body's own declaration (its metadata), which the body's unit records: before `beginReads`, the unit
+		// that first asked for this body would record it, and a restart asks in another order.
+		nullSafety.enter(body, parent);
 		if (StringTools.startsWith(name, DEFAULT_ARGUMENT_PREFIX))
 			defaultArgumentDepth++;
 		bodyContexts.push(body);

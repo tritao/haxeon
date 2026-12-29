@@ -31,6 +31,7 @@ class DeclarationChangesMain {
 		enumShapeChanges();
 		keptChecks();
 		provisionalNamesAreNoReads();
+		bodyOnDemandKeepsItsReads();
 		expectChange("a body edit", "function value():Int return 1; function main():Int return value();",
 			"function value():Int return 2; function main():Int return value();", false);
 		expectChange("a body edit of a function whose result is inferred",
@@ -446,6 +447,29 @@ class DeclarationChangesMain {
 		for (id in 0...facts.factCount())
 			if (facts.name(id).indexOf("$parameter-name:") >= 0 || facts.name(id).indexOf("$open-name:") >= 0)
 				throw new InternalError('a unit read the provisional name "${facts.name(id)}"');
+	}
+
+	/**
+	 * Entering a body reads its own declaration (its null safety metadata), which is that body's read. A body typed on demand,
+	 * here for its result, is first asked for by whichever unit comes first, and a restart asks in another order.
+	 */
+	static function bodyOnDemandKeepsItsReads():Void {
+		var compiler = new Compiler("stdlib");
+		compiler.update("Main.hx", "class Lib { public static function value() return 1; } "
+			+ "class Main { static function main():Int return Lib.value(); }");
+		compiler.compile("Main");
+		var facts = compiler.state.declarationFacts;
+		var own = facts.existing(ClassField, "Lib.value");
+		function reads(unit:String):Bool {
+			var record = facts.unitRecord(facts.existing(Unit, unit));
+			if (record == null)
+				throw new InternalError('no record of what "$unit" read');
+			return record.reads.contains(own);
+		}
+		if (own < 0 || !reads("Lib.value"))
+			throw new InternalError("a body typed on demand did not record the read of its own declaration");
+		if (reads("Main.main"))
+			throw new InternalError("a unit recorded what entering a body it asked for read");
 	}
 
 	static function expectChange(what:String, before:String, after:String, changes:Bool):Void {
