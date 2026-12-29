@@ -18,13 +18,15 @@ void hlc_expand_exception_stack( void );
 /* The runtime names captured frames (native/runtime/strings.c); it restores the inlined ones through the expander set here. */
 void hx_set_frame_expander( int (*expand)( void **frames, int count, void **out, int size ) );
 
-/* The names of the generated functions, sorted, with their slots (image.c): an inlined scope is a frame when its function is one. */
+/* The names of the generated functions, sorted, with their slots (image.c): an inlined scope is a frame when its function is one.
+ * A name is where it begins in `hlc_c_names`, as a pointer would be a relocation at every start. */
 typedef struct {
-	const char *name;
+	int name;
 	int slot;
 } hlc_function_name;
 extern const hlc_function_name hlc_function_names[];
 extern const int hlc_function_name_count;
+extern const unsigned long long hlc_c_names[];
 
 /* The qualified name of each slot's function, as the JIT's stack traces show it (image.c): where it begins in the names, which end
  * in a zero each, or -1. Read where they lie, so a program that names no frame pays nothing for them. */
@@ -130,7 +132,7 @@ static int hlc_function_at( void *address ) {
 static int hlc_function_named( const char *name ) {
 	int low = 0, high = hlc_function_name_count - 1;
 	while( low <= high ) {
-		int middle = (low + high) >> 1, order = strcmp(hlc_function_names[middle].name, name);
+		int middle = (low + high) >> 1, order = strcmp((const char*)hlc_c_names + hlc_function_names[middle].name, name);
 		if( order == 0 ) return hlc_function_names[middle].slot;
 		if( order < 0 ) low = middle + 1; else high = middle - 1;
 	}

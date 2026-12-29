@@ -5,13 +5,19 @@ import compiler.core.InternalError;
 
 /**
  * `image.c` of a C build (docs/design/AOT_BACKEND.md): the module's `hl_code`, the runtime's types, globals, natives and
- * constants as initialized data (`CStaticCode`), the slot table, the generated functions by C name, the call trampolines, the tables the entry point fills
- * the files' pointers from, and the layouts the runtime checks. It is written last, from the tables of `module` once every
- * function is written, and is the one file that depends on table positions.
+ * constants as tables of numbers (`CStaticCode`), the slot table, the generated functions by C name, the call trampolines, the
+ * code that sets the pointers the files name, and the layouts the runtime checks. It is written last, from the tables of
+ * `module` once every function is written, and is the one file that depends on table positions.
+ *
+ * Its initialized data holds hardly any pointer: the executable is position independent, so each one would be a relocation
+ * the loader applies at every start. A pointer only the linker knows, to a function or a variable, is set by code instead.
  */
 class CImage {
 	/** Room for what a small program's image file holds beside its tables. */
 	static inline final RESERVED_BYTES = 65536;
+
+	/** The most assignments one C function of `assignments` has, which keeps the C compiler's time on it small. */
+	static inline final ASSIGNMENTS = 500;
 
 	final module:CModule;
 	final code:HlCode;
@@ -122,25 +128,39 @@ class CImage {
 			});
 			buffer.add("}\n");
 		}
-		buffer.add("const hlc_signature hlc_signatures[] = {\n");
-		for (key in sorted)
-			buffer.add('\t{"$key",hlc_call_$key,(void*)hlc_wrap_$key},\n');
-		buffer.add('\t{NULL,NULL,NULL}};\nconst int hlc_signature_count = ${sorted.length};\n\n');
+		buffer.add('hlc_signature hlc_signatures[${sorted.length + 1}];\n');
+		buffer.add('const int hlc_signature_count = ${sorted.length};\n');
+		assignments(buffer, "hlc_fill_signatures", "void", "", sorted.length, index -> {
+			var key = sorted[index];
+			buffer.add('hlc_signatures[$index].key = "$key";\n\t')
+				.add('hlc_signatures[$index].call = hlc_call_$key;\n\t')
+				.add('hlc_signatures[$index].wrap = (void*)hlc_wrap_$key;');
+		});
 	}
 
 	/**
-	 * The definitions of the pointers `names` gives for `indices` of a table, and the table the entry point fills them from:
-	 * `hlc_KIND_refs` (each pointer's address) and `hlc_KIND_ref_indices`, in index order.
+	 * The function `name`, which makes `count` assignments, each written by `assign`, in functions of at most `ASSIGNMENTS`.
+	 * The addresses it stores are computed by its code, so none is a relocation. The parts are compiled without optimisation
+	 * (`HLC_ONCE`): each runs once, and gcc takes a time quadratic in such a run of stores to find none of them dead. An
+	 * optimising gcc would also store neighbouring function addresses from a vector register it loads from the GOT, whose
+	 * entries the linker could then not do without.
 	 */
-	function references(buffer:CText, type:String, kind:String, indices:Array<Int>, names:(Int) -> String):Void {
-		indices.sort((a, b) -> a - b);
-		for (index in indices)
-			buffer.add('$type *${names(index)};\n');
-		buffer.add('const int hlc_${kind}_ref_count = ${indices.length};\n');
-		buffer.add('$type **const hlc_${kind}_refs[] = {');
-		for (index in indices)
-			buffer.add('&${names(index)},');
-		buffer.add('NULL};\nconst int hlc_${kind}_ref_indices[] = {${indices.concat([-1]).join(",")}};\n\n');
+	static function assignments(buffer:CText, name:String, parameters:String, arguments:String, count:Int,
+			assign:(Int) -> Void):Void {
+		var parts = Std.int((count + ASSIGNMENTS - 1) / ASSIGNMENTS);
+		for (part in 0...parts) {
+			buffer.add('HLC_ONCE static void ${name}_$part( $parameters ) {');
+			var end = (part + 1) * ASSIGNMENTS;
+			for (index in part * ASSIGNMENTS...(end < count ? end : count)) {
+				buffer.add("\n\t");
+				assign(index);
+			}
+			buffer.add("\n}\n");
+		}
+		buffer.add('void $name( $parameters ) {');
+		for (part in 0...parts)
+			buffer.add('\n\t${name}_$part($arguments);');
+		buffer.add("\n}\n\n");
 	}
 
 	/**
@@ -191,6 +211,25 @@ class CImage {
 	}
 
 	/**
+	 * `hlc_function_names`, by C name, for the stack capture: a function the C compiler inlined is a frame when it is a generated
+	 * one. Each entry is where the name starts in `hlc_c_names` and the function's slot.
+	 */
+	function functionNames(buffer:CText, slots:Array<Int>):Void {
+		slots.sort((a, b) -> Reflect.compare(module.cNames[a], module.cNames[b]));
+		var names = new haxe.io.BytesBuffer(), entries = new CText();
+		for (slot in slots) {
+			entries.add("\n\t{").int(names.length).add(",").int(slot).add("},");
+			names.addString(module.cNames[slot]);
+			names.addByte(0);
+		}
+		words(buffer, "hlc_c_names", names.getBytes());
+		buffer.add('const int hlc_function_name_count = ${slots.length};\n');
+		buffer.add("const struct { int name; int slot; } hlc_function_names[] = {");
+		buffer.addText(entries);
+		buffer.add("\n\t{-1,-1}};\n\n");
+	}
+
+	/**
 	 * The functions' names, which stack traces show as the JIT's do: `hlc_qualified_names`, a zero after each, and where each slot's
 	 * begins. The `hl_code` does not hold them.
 	 */
@@ -206,7 +245,7 @@ class CImage {
 	}
 
 	/**
-	 * The module's `hl_code` as data (`CStaticCode`); the slot table; and the layouts the C code assumes, which the runtime
+	 * The module's `hl_code` as tables (`CStaticCode`); the slot table; and the layouts the C code assumes, which the runtime
 	 * checks against its own when asked to. What the text names is `named`, so its declarations are written before it is.
 	 */
 	public function write(buffer:CText):Void {
@@ -218,28 +257,22 @@ class CImage {
 			reserved += value.byteLength();
 		buffer.reserve(reserved * 5 + code.types.length * 200 + RESERVED_BYTES);
 		buffer.add("#include <hlmodule.h>\n\n");
+		buffer.add('#if defined(__clang__)\n#define HLC_ONCE __attribute__((optnone))\n'
+			+ '#elif defined(__GNUC__)\n#define HLC_ONCE __attribute__((optimize("O0")))\n'
+			+ '#else\n#define HLC_ONCE\n#endif\n\n');
 		new CStaticCode(module).write(buffer);
 		qualifiedNames(buffer);
 		buffer.add('const int hlc_slot_count = ${module.slotTypes.length};\n');
 		buffer.add('const int hlc_entry = ${code.entryPoint};\n');
-		buffer.add("void *hlc_functions[] = {");
-		for (slot in 0...module.slotTypes.length) {
-			buffer.add(slot % 4 == 0 ? "\n\t" : " ");
-			if (module.slotTypes[slot] >= 0 && !module.native[slot])
-				buffer.add("(void*)").add(module.functionPointer(slot, null)).add(",");
-			else
-				buffer.add("NULL,");
-		}
-		buffer.add("\n\tNULL};\n\n");
-		// By C name, for the stack capture: a function the C compiler inlined is a frame when it is a generated one.
-		var named =
+		// Zero until the entry point has them filled, as each would be a relocation.
+		var generated =
 			[for (slot in 0...module.slotTypes.length) if (module.slotTypes[slot] >= 0 && !module.native[slot]) slot];
-		named.sort((a, b) -> Reflect.compare(module.cNames[a], module.cNames[b]));
-		buffer.add('const int hlc_function_name_count = ${named.length};\n');
-		buffer.add("const struct { const char *name; int slot; } hlc_function_names[] = {");
-		for (slot in named)
-			buffer.add('\n\t{"').add(module.cNames[slot]).add('",').int(slot).add("},");
-		buffer.add("\n\t{NULL,-1}};\n\n");
+		buffer.add('void *hlc_functions[${module.slotTypes.length + 1}];\n');
+		assignments(buffer, "hlc_fill_functions", "void", "", generated.length, index -> {
+			var slot = generated[index];
+			buffer.add('hlc_functions[$slot] = (void*)').add(module.functionPointer(slot, null)).add(";");
+		});
+		functionNames(buffer, generated.copy());
 		registrations(buffer);
 		trampolines(buffer);
 		// What the files name by stable names: the type descriptors, and, pointed at by the entry point before anything runs, the
@@ -247,16 +280,32 @@ class CImage {
 		var usedTypes = [for (type in module.used.types.keys()) type];
 		usedTypes.sort((a, b) -> a - b);
 		for (type in usedTypes)
-			buffer.add('hl_type *${module.typeNames[type]} = ${CStaticCode.typeAddress(type)};\n');
-		buffer.add("\n");
-		references(buffer, "void", "global", [for (global in module.used.globals.keys()) global],
-			index -> module.globalNames[index]);
-		references(buffer, "void", "native", [for (slot in module.used.natives.keys()) slot], slot -> {
-			var ptr = module.nativePointers[slot];
-			if (ptr == null)
-				throw new InternalError('Missing native pointer for slot $slot');
-			ptr;
+			buffer.add('hl_type *${module.typeNames[type]};\n');
+		assignments(buffer, "hlc_fill_types", "void", "", usedTypes.length, index -> {
+			var type = usedTypes[index];
+			buffer.add('${module.typeNames[type]} = hlc_type_table + $type;');
 		});
+		var usedGlobals = [for (global in module.used.globals.keys()) global];
+		usedGlobals.sort((a, b) -> a - b);
+		for (global in usedGlobals)
+			buffer.add('void *${module.globalNames[global]};\n');
+		assignments(buffer, "hlc_fill_globals", "unsigned char *data, const int *at", "data,at", usedGlobals.length,
+			index -> {
+				var global = usedGlobals[index];
+				buffer.add('${module.globalNames[global]} = data + at[$global];');
+			});
+		var usedNatives = [for (slot in module.used.natives.keys()) slot];
+		usedNatives.sort((a, b) -> a - b);
+		var nativeNames = [for (slot in usedNatives) {
+			var pointer = module.nativePointers[slot];
+			if (pointer == null)
+				throw new InternalError('Missing native pointer for slot $slot');
+			pointer;
+		}];
+		for (name in nativeNames)
+			buffer.add('void *$name;\n');
+		assignments(buffer, "hlc_fill_natives", "void **functions", "functions", usedNatives.length,
+			index -> buffer.add('${nativeNames[index]} = functions[${usedNatives[index]}];'));
 		var allocations = [for (type in module.allocationTypes.keys()) type];
 		allocations.sort((a, b) -> a - b);
 		buffer.add('const int hlc_alloc_count = ${allocations.length};\n');

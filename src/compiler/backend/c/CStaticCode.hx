@@ -5,17 +5,31 @@ import compiler.backend.hl.HlType;
 import compiler.core.InternalError;
 import haxe.io.BytesBuffer;
 
-/** The text of one C array under construction: its elements and how many there are. */
+/** The text of one C array under construction: its rows and how many there are. */
 private class CTable {
 	public final text = new CText();
 	public var count(default, null):Int = 0;
 
 	public function new() {}
 
-	/** Starts the next element and returns its position. */
+	/** Starts the next row and returns its position. */
 	public function next():Int {
 		text.add("\n\t");
 		return count++;
+	}
+
+	/** Starts a row of these numbers and returns its position. */
+	public function row(values:Array<Int>):Int {
+		var at = next();
+		for (value in values) {
+			// The most negative Int is no literal of its type in C.
+			if (value == -2147483648)
+				text.add("-2147483647 - 1");
+			else
+				text.int(value);
+			text.addChar(",".code);
+		}
+		return at;
 	}
 
 	/** Writes the array `declaration[]`. A last zero element keeps an empty table valid C. */
@@ -26,15 +40,39 @@ private class CTable {
 	}
 }
 
+/** The constant objects of one type: its place in `hlc_constant_groups` and its objects in order. */
+private class CConstantGroup {
+	public final index:Int;
+	public final type:Int;
+	public final forms:Array<Int> = [];
+	public var count = 0;
+
+	public function new(index:Int, type:Int) {
+		this.index = index;
+		this.type = type;
+	}
+}
+
 /**
- * The module's `hl_code` as C data (`hlc_code`), in `image.c`: the types, globals, natives, functions and String constants
- * the runtime's module initialization reads (`hl_module_init_aot`), laid out as `hl_code_read` would have allocated them, so
- * a program's start decodes and allocates nothing. What the runtime writes into them (a type's runtime description,
- * its module, a method's class) is why they are data and not `const`; names and String bytes are `const`.
+ * The module's `hl_code` (`hlc_code`), in `image.c`: the types, globals, natives, functions and String constants the runtime's
+ * module initialization reads (`hl_module_init_aot`). The file holds them as tables of numbers, which the entry point turns
+ * into the runtime's structs (`hlc_main.c`), laid out as `hl_code_read` would have allocated them, so a start decodes no
+ * bytecode. A table names a type, a string or a run of another table by its position and holds no pointer: in a
+ * position-independent executable each pointer in initialized data is a relocation the loader applies at every start. The
+ * structs themselves are zeroed memory. Names and String bytes stay where they are in the file.
  *
- * Arrays the structs point into are one table per element type, so a large module adds no code and a fixed number of symbols.
+ * The rows of each kind are one table, so a large module adds no code and a fixed number of symbols.
  */
 class CStaticCode {
+	/** How a field of a constant object is filled from its number (`hlc_main.c`'s `hlc_fill_constants`). */
+	static inline final FORM_INT = 0;
+
+	static inline final FORM_BOOL = 1;
+	static inline final FORM_CHARS = 2;
+	static inline final FORM_NAME = 3;
+	static inline final FORM_TYPE = 4;
+	static inline final FORM_CONSTANT = 5;
+
 	final module:CModule;
 	final code:HlCode;
 	final types:CTypes;
@@ -53,6 +91,7 @@ class CStaticCode {
 	final hashOf:Map<Int, Int> = [];
 	final hashOwners:Map<Int, Int> = [];
 
+	// The rows `hlc_main.c` reads; the order of a row's numbers is its reader's.
 	final typeLists = new CTable();
 	final ints = new CTable();
 	final funs = new CTable();
@@ -72,57 +111,56 @@ class CStaticCode {
 		types = module.types;
 	}
 
-	/** The address of type `type` in the type table. */
-	public static function typeAddress(type:Int):String
-		return '&hlc_type_table[$type]';
-
 	public function write(buffer:CText):Void {
 		for (index in 0...code.types.length)
 			writeType(index);
 
 		var natives = new CTable();
-		for (native in code.natives) {
-			natives.next();
-			natives.text.add("{")
-				.add(charPointer(native.library))
-				.add(",")
-				.add(charPointer(native.name))
-				.add(",")
-				.add(typeAddress(native.type))
-				.add(",")
-				.int(native.functionIndex)
-				.add("},");
-		}
-		var constants = new CTable(), constantGlobals = new CTable(), objectsText = new CText();
-		writeConstants(objectsText, constants, constantGlobals);
+		for (native in code.natives)
+			natives.row([
+				charOffset(native.library),
+				charOffset(native.name),
+				native.type,
+				native.functionIndex
+			]);
+		var constantsText = new CText();
+		writeConstants(constantsText);
 
 		CImage.words(buffer, "hlc_names", names.getBytes());
 		CImage.words(buffer, "hlc_chars", chars.getBytes());
-		buffer.add("extern hl_type hlc_type_table[];\n\n");
-		typeLists.write(buffer, "hl_type *hlc_type_lists", "NULL");
+		writeStructs(buffer, "hl_type", "hlc_type_table", typeTable.count);
+		writeStructs(buffer, "hl_type *", "hlc_type_lists", typeLists.count);
+		writeStructs(buffer, "int", "hlc_enum_offsets", enumOffsets);
+		writeStructs(buffer, "hl_type_fun", "hlc_type_funs", funs.count);
+		writeStructs(buffer, "hl_obj_field", "hlc_type_fields", fields.count);
+		writeStructs(buffer, "hl_obj_proto", "hlc_type_protos", protos.count);
+		writeStructs(buffer, "hl_type_obj", "hlc_type_objects", objects.count);
+		writeStructs(buffer, "hl_type_virtual", "hlc_type_virtuals", virtuals.count);
+		writeStructs(buffer, "hl_enum_construct", "hlc_type_constructs", constructs.count);
+		writeStructs(buffer, "hl_type_enum", "hlc_type_enums", enums.count);
+		writeStructs(buffer, "hl_type_enum_tag", "hlc_type_tags", tags.count);
+		writeStructs(buffer, "hl_native", "hlc_native_table", natives.count);
 		ints.write(buffer, "int hlc_type_ints", "0");
-		buffer.add('int hlc_enum_offsets[${enumOffsets + 1}];\n\n');
-		funs.write(buffer, "hl_type_fun hlc_type_funs", "{0}");
-		fields.write(buffer, "hl_obj_field hlc_type_fields", "{0}");
-		protos.write(buffer, "hl_obj_proto hlc_type_protos", "{0}");
-		objects.write(buffer, "hl_type_obj hlc_type_objects", "{0}");
-		virtuals.write(buffer, "hl_type_virtual hlc_type_virtuals", "{0}");
-		constructs.write(buffer, "hl_enum_construct hlc_type_constructs", "{0}");
-		enums.write(buffer, "hl_type_enum hlc_type_enums", "{0}");
-		tags.write(buffer, "hl_type_enum_tag hlc_type_tags", "{0}");
-		typeTable.write(buffer, "hl_type hlc_type_table", "{0}");
-		natives.write(buffer, "hl_native hlc_native_table", "{0}");
+
+		writeCount(buffer, "hlc_type_list_count", typeLists.count);
+		typeLists.write(buffer, "const int hlc_data_type_lists", "0");
+		writeRows(buffer, "types", typeTable);
+		writeRows(buffer, "funs", funs);
+		writeRows(buffer, "fields", fields);
+		writeRows(buffer, "protos", protos);
+		writeRows(buffer, "objects", objects);
+		writeRows(buffer, "virtuals", virtuals);
+		writeRows(buffer, "constructs", constructs);
+		writeRows(buffer, "enums", enums);
+		writeRows(buffer, "tags", tags);
+		writeRows(buffer, "natives", natives);
 		writeZeroed(buffer);
 
-		buffer.add('const int hlc_member_count = ${memberNames.count};\n');
+		writeCount(buffer, "hlc_member_count", memberNames.count);
 		memberNames.write(buffer, "const int hlc_member_names", "0");
 		memberHashes.write(buffer, "const int hlc_member_hashes", "0");
 
-		buffer.addText(objectsText);
-		buffer.add('const int hlc_constant_count = ${constants.count};\n');
-		constants.write(buffer, "void *const hlc_constant_objects", "NULL");
-		constantGlobals.write(buffer, "const int hlc_constant_globals", "-1");
-
+		buffer.addText(constantsText);
 		writeLifetimes(buffer);
 
 		buffer.add("hl_code hlc_code = {\n");
@@ -135,30 +173,36 @@ class CStaticCode {
 		buffer.add("\t.natives = hlc_native_table,\n\t.functions = hlc_function_table\n};\n\n");
 	}
 
+	/** The zeroed memory of `count` elements the entry point fills; one more keeps an empty array valid C. */
+	static function writeStructs(buffer:CText, type:String, name:String, count:Int):Void
+		buffer.add('$type $name[${count + 1}];\n');
+
+	static function writeCount(buffer:CText, name:String, count:Int):Void
+		buffer.add('const int $name = $count;\n');
+
+	/** The table `hlc_data_NAME` and its number of rows, `hlc_data_NAME_count`. */
+	static function writeRows(buffer:CText, name:String, table:CTable):Void {
+		writeCount(buffer, 'hlc_data_${name}_count', table.count);
+		table.write(buffer, 'const int hlc_data_$name', "0");
+	}
+
 	/**
 	 * The functions and the global types, zero in the file, with the indices the entry point fills them from: most of a
-	 * function's struct is zero, and either table's pointers would each be a relocation at load.
+	 * function's struct is zero.
 	 */
 	function writeZeroed(buffer:CText):Void {
 		var functions = new CTable(), globals = new CTable();
-		for (fn in code.functions) {
-			functions.next();
-			functions.text.int(fn.functionIndex).add(",").int(fn.type).add(",");
-		}
-		for (type in code.globals) {
-			globals.next();
-			globals.text.int(type).add(",");
-		}
-		buffer.add('hl_function hlc_function_table[${code.functions.length + 1}];\n');
-		buffer.add('hl_type *hlc_global_types[${code.globals.length + 1}];\n');
+		for (fn in code.functions)
+			functions.row([fn.functionIndex, fn.type]);
+		for (type in code.globals)
+			globals.row([type]);
+		writeStructs(buffer, "hl_function", "hlc_function_table", code.functions.length);
+		writeStructs(buffer, "hl_type *", "hlc_global_types", code.globals.length);
 		functions.write(buffer, "const int hlc_function_indices", "-1");
 		globals.write(buffer, "const int hlc_global_type_indices", "-1");
 	}
 
-	/** A pointer to the UTF-16 text of string `index`. */
-	function namePointer(index:Int):String
-		return '(const uchar*)hlc_names+${nameUnit(index)}';
-
+	/** Where the UTF-16 text of string `index` starts in `hlc_names`, in units. */
 	function nameUnit(index:Int):Int {
 		var known = nameAt.get(index);
 		if (known != null)
@@ -174,8 +218,8 @@ class CStaticCode {
 		return unit;
 	}
 
-	/** A pointer to the UTF-8 text of string `index`. */
-	function charPointer(index:Int):String {
+	/** Where the UTF-8 text of string `index` starts in `hlc_chars`. */
+	function charOffset(index:Int):Int {
 		var at = charAt.get(index);
 		if (at == null) {
 			at = chars.length;
@@ -183,7 +227,7 @@ class CStaticCode {
 			chars.addByte(0);
 			charAt.set(index, at);
 		}
-		return '(char*)hlc_chars+$at';
+		return at;
 	}
 
 	/**
@@ -206,132 +250,105 @@ class CStaticCode {
 			hash++;
 		hashOwners.set(hash, index);
 		hashOf.set(index, hash);
-		memberNames.next();
-		memberNames.text.int(nameUnit(index)).add(",");
-		memberHashes.next();
-		memberHashes.text.int(hash).add(",");
+		memberNames.row([nameUnit(index)]);
+		memberHashes.row([hash]);
 		return hash;
 	}
 
-	/** A pointer to the types `list` in the type lists, or NULL for none. */
-	function typeList(list:Array<Int>):String {
-		if (list.length == 0)
-			return "NULL";
+	/** The start in the type lists of the types `list`. */
+	function typeList(list:Array<Int>):Int {
 		var start = typeLists.count;
-		for (type in list) {
-			typeLists.next();
-			typeLists.text.add(typeAddress(type)).add(",");
-		}
-		return 'hlc_type_lists+$start';
+		for (type in list)
+			typeLists.row([type]);
+		return start;
 	}
 
-	function intList(list:Array<Int>):String {
-		if (list.length == 0)
-			return "NULL";
+	/** The start in `hlc_type_ints` of the numbers `list`. */
+	function intList(list:Array<Int>):Int {
 		var start = ints.count;
-		for (value in list) {
-			ints.next();
-			ints.text.int(value).add(",");
-		}
-		return 'hlc_type_ints+$start';
+		for (value in list)
+			ints.row([value]);
+		return start;
 	}
 
-	/** A module's global by its index plus one, which the runtime's initialization turns into the global's address. */
-	static function globalValue(global:Int):String
-		return global == 0 ? "NULL" : '(void**)$global';
-
-	function objectFields(list:Array<compiler.backend.hl.HlCode.HlObjectField>):String {
-		if (list.length == 0)
-			return "NULL";
+	function objectFields(list:Array<compiler.backend.hl.HlCode.HlObjectField>):Int {
 		var start = fields.count;
 		for (field in list) {
 			var hash = memberHash(field.name);
-			fields.next();
-			fields.text.add("{")
-				.add(namePointer(field.name))
-				.add(",")
-				.add(typeAddress(field.type))
-				.add(",")
-				.int(hash)
-				.add("},");
+			fields.row([nameUnit(field.name), field.type, hash]);
 		}
-		return 'hlc_type_fields+$start';
+		return start;
 	}
 
+	/** A type's row: its kind, class id and the value of the union of `hl_type`, which the kind says how to read. */
 	function writeType(index:Int):Void {
 		var classId = -1,
 			value = switch code.types[index] {
-				case Simple(_): "";
-				case Flavored(_, kind): '.value_kind=${(kind : Int)}';
-				case Parameterized(_, parameter): '.tparam=${typeAddress(parameter)}';
-				case Abstract(name): '.abs_name=${namePointer(name)}';
+				case Simple(_): 0;
+				case Flavored(_, kind): (kind:Int);
+				case Parameterized(_, parameter): parameter;
+				case Abstract(name): nameUnit(name);
 				case Function(arguments, result), Method(arguments, result):
-					var args = typeList(arguments), at = funs.next();
-					funs.text.add('{$args,${typeAddress(result)},${arguments.length}},');
-					'.fun=hlc_type_funs+$at';
+					var args = typeList(arguments);
+					funs.row([args, arguments.length, result]);
 				case Object(name, base, global, own, methods, bindings, id, interfaces):
 					classId = id;
-					'.obj=${object(name, base, global, own, methods, bindings, interfaces)}';
+					object(name, base, global, own, methods, bindings, interfaces);
 				case Structure(name, global, own, methods, bindings, interfaces):
-					'.obj=${object(name, -1, global, own, methods, bindings, interfaces)}';
+					object(name, -1, global, own, methods, bindings, interfaces);
 				case Virtual(name, own):
-					var members = objectFields(own), at = virtuals.next();
-					virtuals.text.add('{$members,${own.length},0,NULL,NULL,${namePointer(name)}},');
-					'.virt=hlc_type_virtuals+$at';
+					var members = objectFields(own);
+					virtuals.row([members, own.length, nameUnit(name)]);
 				case Enum(name, global, constructors):
 					var start = constructs.count;
 					for (constructor in constructors) {
 						var params = typeList(constructor.params);
-						constructs.next();
-						constructs.text
-							.add('{${namePointer(constructor.name)},${constructor.params.length},$params,0,0,hlc_enum_offsets+$enumOffsets},');
+						constructs.row([nameUnit(constructor.name), constructor.params.length, params]);
 						enumOffsets += constructor.params.length;
 					}
-					var at = enums.next();
-					enums.text
-						.add('{${namePointer(name)},${constructors.length},hlc_type_constructs+$start,${globalValue(global)}},');
-					'.tenum=hlc_type_enums+$at';
+					enums.row([nameUnit(name), constructors.length, start, global]);
 				case EnumTag(boxedType, cacheGlobals):
-					var cache = intList(cacheGlobals), at = tags.next();
-					tags.text.add('{${typeAddress(boxedType)},${cacheGlobals.length},$cache,NULL},');
-					'.tenumtag=hlc_type_tags+$at';
+					var cache = intList(cacheGlobals);
+					tags.row([boxedType, cacheGlobals.length, cache]);
 			};
-		typeTable.next();
-		typeTable.text.add("{").int((types.kind(index):Int)).add(",").int(classId);
-		if (value != "")
-			typeTable.text.add(",{").add(value).add("}");
-		typeTable.text.add("},");
+		typeTable.row([(types.kind(index):Int), classId, value]);
 	}
 
-	/** The object description of an object or struct type, and its place in the table. */
+	/** The row of the object description of an object or struct type. A base of -1 is none, a global of 0 none. */
 	function object(name:Int, base:Int, global:Int, own:Array<compiler.backend.hl.HlCode.HlObjectField>,
 			methods:Array<compiler.backend.hl.HlCode.HlObjectMethod>, bindings:Array<Int>,
-			interfaces:Array<Int>):String {
-		var members = objectFields(own), prototypes = "NULL";
-		if (methods.length > 0) {
-			prototypes = 'hlc_type_protos+${protos.count}';
-			for (method in methods) {
-				var hash = memberHash(method.name);
-				protos.next();
-				protos.text.add('{${namePointer(method.name)},${method.functionIndex},${method.prototype},$hash},');
-			}
+			interfaces:Array<Int>):Int {
+		var members = objectFields(own), prototypes = protos.count;
+		for (method in methods) {
+			var hash = memberHash(method.name);
+			protos.row([nameUnit(method.name), method.functionIndex, method.prototype, hash]);
 		}
 		var bound = intList(bindings),
-			implemented = typeList(interfaces),
-			at = objects.next();
-		objects.text.add('{${own.length},${methods.length},${bindings.length >> 1},${namePointer(name)},');
-		objects.text.add(base < 0 ? "NULL" : typeAddress(base));
-		objects.text
-			.add(',$members,$prototypes,$bound,${globalValue(global)},NULL,NULL,${interfaces.length},$implemented},');
-		return 'hlc_type_objects+$at';
+			implemented = typeList(interfaces);
+		return objects.row([
+			own.length,
+			methods.length,
+			bindings.length >> 1,
+			nameUnit(name),
+			base,
+			members,
+			prototypes,
+			bound,
+			global,
+			interfaces.length,
+			implemented
+		]);
 	}
 
 	/**
-	 * The constant objects, each an initialized struct of its type, which the entry point stores in its global before the
-	 * module is initialized, so the runtime neither builds it nor roots the global.
+	 * The constant objects: zeroed structs, an array per type, and the numbers the entry point fills each one's fields from,
+	 * in the order of the constants. It then stores each in its global before the module is initialized, so the runtime neither
+	 * builds it nor roots the global.
 	 */
-	function writeConstants(objectsText:CText, constants:CTable, constantGlobals:CTable):Void {
+	function writeConstants(buffer:CText):Void {
 		var written:Map<Int, Int> = [];
+		var groups:Array<CConstantGroup> = [], groupOf:Map<Int, CConstantGroup> = [];
+		var rows = new CTable(), constantGlobals = new CTable();
 		for (position in 0...code.constants.length) {
 			var constant = code.constants[position], type = code.globals[constant.global];
 			var own = switch code.types[type] {
@@ -340,49 +357,83 @@ class CStaticCode {
 			};
 			// The runtime's test for a String stored as UTF-8 (`hl_is_string_type`): its first field's bytes are the UTF-8 text.
 			var utf8String = types.typeName(type) == "String" && own.length == 4;
-			var structName = types.structName(type, null);
-			objectsText.add('static struct $structName hlc_constant_$position = {${typeAddress(type)}');
-			var values = 0;
+			var group = groupOf.get(type), fresh = group == null;
+			if (group == null) {
+				group = new CConstantGroup(groups.length, type);
+				groups.push(group);
+				groupOf.set(type, group);
+			}
+			group.count++;
+			var values = [group.index];
 			for (field in types.fields(type)) {
 				if (types.isVoid(field.type))
 					continue;
-				objectsText.add(",");
-				values++;
-				if (field.index >= constant.fields.length) {
-					objectsText.add("0");
-					continue;
-				}
-				var index = constant.fields[field.index], cType = types.cType(field.type, null);
+				var index = field.index < constant.fields.length ? constant.fields[field.index] : -1;
+				var form:Int, value:Int;
 				switch types.kind(field.type) {
 					case I32:
-						var value = code.ints[index];
-						objectsText.add(value == -2147483648 ? "(-2147483647 - 1)" : Std.string(value));
+						form = FORM_INT;
+						value = index < 0 ? 0 : code.ints[index];
 					case Bool:
-						objectsText.add(index != 0 ? "1" : "0");
+						form = FORM_BOOL;
+						value = index > 0 ? 1 : 0;
 					case Bytes:
-						objectsText.add('($cType)(')
-							.add(utf8String && field.index == 0 ? charPointer(index) : namePointer(index))
-							.add(")");
+						form = utf8String && field.index == 0 ? FORM_CHARS : FORM_NAME;
+						value = index < 0 ? -1 : (form == FORM_CHARS ? charOffset(index) : nameUnit(index));
 					case Type:
-						objectsText.add(typeAddress(index));
+						form = FORM_TYPE;
+						value = index;
 					default:
 						if (!types.isPointer(field.type))
 							throw new InternalError('C backend: unsupported constant field of HashLink type ${field.type}');
+						form = FORM_CONSTANT;
 						// The global's value when this constant is built: an earlier constant, or nothing yet.
-						var earlier = written.get(index);
-						objectsText.add(earlier == null ? "0" : '($cType)&hlc_constant_$earlier');
+						value = index < 0 ? -1 : written.get(index) ?? -1;
 				}
+				if (fresh)
+					group.forms.push(form);
+				values.push(value);
 			}
-			if (values == 0 && types.fields(type).length > 0)
+			if (values.length == 1 && types.fields(type).length > 0)
 				throw new InternalError('C backend: constant of HashLink type $type has no storage');
-			objectsText.add("};\n");
+			rows.row(values);
 			written.set(constant.global, position);
-			constants.next();
-			constants.text.add('&hlc_constant_$position,');
-			constantGlobals.next();
-			constantGlobals.text.int(constant.global).add(",");
+			constantGlobals.row([constant.global]);
 		}
-		objectsText.add("\n");
+
+		// Each group: its type, its struct's size, its number of fields, then each field's offset and form.
+		var descriptions = new CTable(), starts = new CTable(), numbers = 0;
+		for (group in groups) {
+			var structName = types.structName(group.type, null);
+			buffer.add('static struct $structName hlc_constants_${group.index}[${group.count}];\n');
+			starts.row([numbers]);
+			descriptions.next();
+			descriptions.text.int(group.type).add(',(int)sizeof(struct $structName),').int(group.forms.length).add(",");
+			var at = 0;
+			for (field in types.fields(group.type)) {
+				if (types.isVoid(field.type))
+					continue;
+				descriptions.text
+					.add('(int)offsetof(struct $structName,f')
+					.int(field.index)
+					.add("),")
+					.int(group.forms[at++])
+					.add(",");
+			}
+			numbers += 3 + group.forms.length * 2;
+		}
+		// Where each group's next object goes.
+		writeStructs(buffer, "char *", "hlc_constant_next", groups.length);
+		buffer.add("void hlc_constant_bases( void ) {\n");
+		for (group in groups)
+			buffer.add('\thlc_constant_next[${group.index}] = (char*)hlc_constants_${group.index};\n');
+		buffer.add("}\n");
+		descriptions.write(buffer, "const int hlc_constant_groups", "0");
+		starts.write(buffer, "const int hlc_constant_group_starts", "0");
+		writeCount(buffer, "hlc_constant_count", code.constants.length);
+		writeStructs(buffer, "void *", "hlc_constant_objects", code.constants.length);
+		rows.write(buffer, "const int hlc_constant_rows", "0");
+		constantGlobals.write(buffer, "const int hlc_constant_globals", "-1");
 	}
 
 	/** The lifetime groups of types (docs/adr/0037), which the entry point turns into the owners `hl_code` holds. */

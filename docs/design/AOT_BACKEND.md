@@ -49,23 +49,29 @@ share these by calling the same helpers; once the C backend covers the IR, the d
 
 ## Static runtime data and initialization
 
-`image.c` holds the module's `hl_code` as initialized C data (`CStaticCode`): the types with their `hl_type_obj`,
+`image.c` holds the module's `hl_code` as tables of numbers (`CStaticCode`): the types with their `hl_type_obj`,
 `hl_type_fun`, `hl_type_enum` and `hl_type_virtual` parts, names as UTF-16 units, globals, natives, functions without bodies
-and the String constants as initialized structs. Nothing is decoded or allocated for them at start-up. The function table
-and the global types are zero in the file, filled from tables of indices. The entry point fills those,
-registers each member name with the runtime, stores each constant in its global, and passes `hlc_code` to the fork's own
-`hl_module_alloc` and `hl_module_init_aot` with the C functions as the module's code: the same initialization as the JIT's
-`hl_module_init` (enums, virtuals, enum tags, GC roots, natives, the module registry), with nothing compiled. A constant
-already in its global is neither built nor rooted. So field offsets and natives resolution are the fork's code, not a copy,
-and the executable never starts the JIT.
+and the String constants. The entry point (`hlc_main.c`) turns them into the runtime's structs, which are zeroed memory,
+with one loop per kind, so no bytecode is decoded and nothing is allocated. It then registers each member name with the
+runtime, stores each constant in its global, and passes `hlc_code` to the fork's own `hl_module_alloc` and
+`hl_module_init_aot` with the C functions as the module's code: the same initialization as the JIT's `hl_module_init`
+(enums, virtuals, enum tags, GC roots, natives, the module registry), with nothing compiled. A constant already in its
+global is neither built nor rooted. So field offsets and natives resolution are the fork's code, not a copy, and the
+executable never starts the JIT.
+
+The tables hold no pointers. The executable is position independent, so each pointer in initialized data is a relocation
+the loader applies before `main`, and the structs written out as C data made 585,000 of them in the compiler: 14 MB of
+`.rela.dyn` and the file pages they dirtied. A table names a type, a string or a run of another table by its position, and
+`hlc_function_names` names a C function by where its name starts in one pool. What only the linker or the runtime knows (the
+function of each slot, the trampolines, and the pointers the files name by stable names) is set by straight-line code in
+`image.c`, in functions of 500 assignments compiled without optimisation (they run once, and optimised they triple the
+time `image.c` takes), whose addresses are relative to the instruction. New tables must not add
+pointers to initialized data; `readelf -r` on the compiler shows one that does.
 
 Two things tie the data to the fork. Field hashes are not a pure function of names: `hl_hash_gen` resolves a collision by
 the order names are first registered. The generator computes them by the same rule, in that order (`hlc_member_names`), and
 the entry point stops if the runtime gives a name another hash. The structs of `hl.h` and `hlmodule.h` are initialized by
-position (`hl_code` by name), so a change to their members changes `CStaticCode` with it.
-
-The data is writable (the runtime fills in layouts, modules and method classes) and full of pointers, which a
-position-independent executable relocates at load, so it takes more of the file than an encoded image would.
+name in `hlc_main.c` (`hl_code` in `image.c`), so a change to their members changes it and `CStaticCode` with them.
 
 What the JIT would have provided the entry point sets itself: `hl_setup.static_call` (how `hl_dyn_call` calls a compiled
 function with its arguments in memory) and `get_wrapper` (the function a closure wrapped to another function type calls,
@@ -107,9 +113,9 @@ The sources go to `OUTPUT.c/`:
   index), the type descriptors, globals and allocation descriptors it reads, the natives it calls and the prototypes of
   the functions it names, each kind sorted by name. So no file parses the whole program's declarations (one header of all
   of them was 3 MB, parsed by each of 517 files), and a declaration's change rebuilds only the files that use it.
-- `image.c` (`CImage`): the module's `hl_code` as data (`CStaticCode`), the slot
-  table (function pointers by slot), the generated functions by C name, the layouts to check, and the pointers the files
-  name with their table positions (below). It is the one file that depends on table positions.
+- `image.c` (`CImage`): the module's `hl_code` as tables (`CStaticCode`), the slot
+  table (function pointers by slot), the generated functions by C name, the layouts to check, and the code that sets the
+  pointers the files name (below). It is the one file that depends on table positions.
 - `build_id.c`: the build id, the digest of the other sources, which the program reads as `std.process.ProgramIdentity.linked`
   and the compiler names its caches by. It is a file of its own, as every edit changes it.
 - `main`: the SDK's `src/hlc_main.c` (`native/aot/hlc_main.c` in the repository), compiled with them: `haxeon_app_run`,
@@ -567,7 +573,7 @@ compiler's from 19.64 MB to 19.47 MB; start-up is the same (about 6 ms for hello
 compiler about 0.1 s either way). The library was linked whole then, with the hot reload and debugger code inert in it; see
 "What an executable links" for what became of that.
 
-Type tables as static data: designed, not done (see Runtime image and initialization).
+Type tables as static data: done (see Static runtime data and initialization).
 
 Release builds let the C compiler inline, with the frames restored from DWARF (see Debug information); development builds
 keep exact frames, and the parity runner uses them. In release the four stack programs (throw-string, try-rethrow,
