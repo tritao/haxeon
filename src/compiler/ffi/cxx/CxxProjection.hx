@@ -440,7 +440,7 @@ class CxxProjection {
 		output.add('@:noCompletion\nprivate class $helperName {\n');
 		output.add('\tpublic static function throwIfFailed(library:String):Void {\n');
 		output.add('\t\tvar error = $nativeHelperName.native_cxx_last_error(library);\n');
-		output.add('\t\tif (error != null && error.length > 0) throw new std.Exception("C++ exception: " + error);\n');
+		output.add('\t\tif (error != null && !error.isEmpty()) throw new std.Exception("C++ exception: " + error);\n');
 		output.add('\t}\n');
 		output.add('}\n\n');
 	}
