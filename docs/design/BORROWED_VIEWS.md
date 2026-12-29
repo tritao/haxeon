@@ -9,7 +9,7 @@ marked types, one for each kind of memory, and two that read them as text or as 
 | `std.bytes.BytesView` | any bytes, read-only | `bytes.view()`, `BytesView.of`, `MappedFile.view()`, `ArenaSlice.asView()`, `BytesBuffer.asView()`, `BytesView.viewStructs` |
 | `std.memory.ArenaSlice<T>` | an arena's memory, as flat values, read and written | `Arena.alloc<T>`, `allocBytes` |
 | `std.memory.ArenaList<T>` | a list of flat values that grows in an arena | `Arena.list<T>` |
-| `std.text.StringView` | any bytes, as UTF-8 text | `StringView.ofUtf8` |
+| `std.text.StringView` | any bytes, or a `String`, as UTF-8 text | `StringView.ofUtf8`, `string.view()` |
 | `std.collections.Span<T>`, `ReadonlySpan<T>` | part of an `Array<T>`, whatever `T` is | `Span.of`, `array.asSpan()` |
 
 **Problem.** A view reads memory another value owns: a file's mapping, an arena's chunk, an array's lane. Kept in a field, it

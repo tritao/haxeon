@@ -79,7 +79,7 @@ It allocates its message, but the island has ended by then. An index out of boun
 leave the island and allocate the exception. An island that runs to its end allocates nothing.
 
 **Library marks.** `Math` but `random`; the arithmetic methods of `Int`, `Float` and `Int64`; `Bytes` reads, writes, `fill`, `blit` and
-`compare`; `bytes.view()` and `MappedFile.view()`; `BytesView` but `getString` and `toBytes`; `StringView` but `toString`; `ArenaSlice`; `ArenaList`; and `Arena`, all but its
+`compare`; `bytes.view()` and `MappedFile.view()`; `BytesView` but `getString` and `toBytes`; `StringView` but `toString`, and `String.view()`; `ArenaSlice`; `ArenaList`; and `Arena`, all but its
 constructor.
 
 **Defaults.** A method call passes an argument that has a default as `Null<T>`, since the method that runs fills it in

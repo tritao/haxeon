@@ -65,8 +65,8 @@ function main():Int {
 
 ## Text in bytes
 
-`std.text.StringView` is UTF-8 text read where its bytes lie: in `Bytes`, a [mapped file](FILES.md#mapped-files) or an
-[arena](ARENAS.md), through a [`BytesView`](BYTES.md#reading-in-place). Making, slicing, trimming and comparing one copies no byte and makes no object,
+`std.text.StringView` is UTF-8 text read where its bytes lie: in a `String` (`text.view()`), or in `Bytes`, a
+[mapped file](FILES.md#mapped-files) or an [arena](ARENAS.md), through a [`BytesView`](BYTES.md#reading-in-place). Making, slicing, trimming and comparing one copies no byte and makes no object,
 so a parser or a router can run in a [`@:noGc`](ERRORS.md#e1038-allocation-in-a-nogc-function) function.
 
 ```haxe
@@ -84,6 +84,7 @@ import std.text.StringView;
 
 | Call | Answers |
 | --- | --- |
+| `string.view()`, `StringView.ofString(string)` | the text of a `String`, where it lies |
 | `StringView.ofUtf8(bytes)`, `text.asView()` | the text a `BytesView` holds, and its bytes again |
 | `byteLength()`, `isEmpty()`, `byteAt(index)`, `indexOfByte(byte)` | the size in bytes, a byte, and where the first such byte is, or -1 |
 | `slice(start, length)` | part of it, in bytes; a range outside the text throws |
@@ -96,7 +97,10 @@ import std.text.StringView;
 
 - Positions count bytes, and nothing checks that the bytes are UTF-8 or that a `slice` cuts between characters.
 - It is a borrowed view ([error E1037](ERRORS.md#e1037-borrowed-view-escapes)): it stays in locals, arguments and results.
-- A `String` has no `StringView`: reaching its bytes would make an object. The `Literal` methods read one in place.
+- A `String`'s view holds the `String`, so the collector keeps it. It is a borrowed view all the same. It has no `BytesView`:
+  `asView()` throws, and `Bytes.ofString(text.toString())` makes a copy.
+- `startsWithLiteral(string)` is `startsWith(string.view())`, and so on.
+- `toString()` of the view of a whole `String` gives that `String`, and allocates nothing.
 
 ## Regular expressions
 
