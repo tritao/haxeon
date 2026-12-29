@@ -1,9 +1,10 @@
 # Cross-language benchmarks
 
-Compare Haxeon with stock Haxe/HashLink, .NET, Dart, Go, Rust and Blood on the same algorithms, like with like: release native
+Compare Haxeon with stock Haxe/HashLink, .NET, Dart, Go, Rust, Zig, Nim and Blood on the same algorithms, like with like: release native
 executables against each other (AOT vs. AOT), and programs run by a JIT or VM against each other (JIT vs. JIT). A third
 group, WebAssembly, runs modules under Node: Haxeon's Wasm GC and wasm32 backends (`haxeon-wasm-gc`, `haxeon-wasm32`),
-Dart (`dart-wasm`, `dart compile wasm`) and Rust (`rust-wasm32`, `wasm32-wasip1`).
+Dart (`dart-wasm`, `dart compile wasm`), Rust (`rust-wasm32`, `wasm32-wasip1`) and Zig (`zig-wasm32`,
+`wasm32-wasi`).
 
 ```sh
 ./benchmarks/cross-lang/run.py --test-only             # build + verify output only
@@ -13,8 +14,9 @@ Dart (`dart-wasm`, `dart compile wasm`) and Rust (`rust-wasm32`, `wasm32-wasip1`
 ```
 
 The runner uses the toolchains in `.tools/`, then those on `PATH`, and skips a target whose toolchain is missing.
-`benchmarks/compile-speed/install-toolchains.sh go dotnet dart blood` installs four of them there; Rust comes from the system,
-and so do the `llc-18` and `clang-18` Blood runs (on Ubuntu 24.04, `apt install llvm-18 clang-18`).
+`benchmarks/compile-speed/install-toolchains.sh go dotnet dart zig nim blood` installs six of them there; Rust comes from the
+system, and so do the `gcc` Nim compiles with and the `llc-18` and `clang-18` Blood runs (on Ubuntu 24.04,
+`apt install llvm-18 clang-18`).
 
 ## WebAssembly
 
@@ -32,7 +34,7 @@ dart2wasm has no `dart:io`, so `fasta` writes through a stand-in for `stdout` th
 RSS does not count buffered output.
 
 ```sh
-./benchmarks/cross-lang/run.py --langs haxeon-wasm-gc,haxeon-wasm32,dart-wasm,rust-wasm32 --runs 3
+./benchmarks/cross-lang/run.py --langs haxeon-wasm-gc,haxeon-wasm32,dart-wasm,rust-wasm32,zig-wasm32 --runs 3
 ```
 
 ## GitHub Actions
@@ -58,7 +60,7 @@ complete all samples on a pinned CPU.
 ## Local results
 
 Results go to `out/cross-lang.json`; `report.py out/cross-lang.json` renders them as the job summary does. The default run
-includes all twelve targets. Ratios are relative to the first target of each group.
+includes every target. Ratios are relative to the first target of each group.
 
 `to-site.py` turns a chosen run (this machine's or a downloaded artifact) into `site/src/data/runtime-speed.json`, which
 the website's `/benchmarks/` page renders. Label it with the machine it ran on:
@@ -79,6 +81,8 @@ gh run download RUN_ID -n runtime-speed -D out/ci
 | `dart-aot` | `dart compile exe` (`dart` is accepted as another name) |
 | `go` | `go build` |
 | `rust` | `rustc -O`, with the standard library only |
+| `zig` | `zig build-exe -OReleaseFast -fstrip` |
+| `nim` | `nim c -d:release --mm:orc --passC:-O3`, stripped, compiled by the system's `gcc` |
 | `blood` | `blood build --release`: Blood's self-hosted compiler at a pinned commit, then LLVM 18's `llc -O2` and `clang` to link, stripped |
 
 ### JIT / VM vs. JIT / VM
@@ -108,6 +112,11 @@ for Haxeon because the imported Haxe programs use implicit nullability, includin
 - **`dart run` adds** its own startup to `dart-jit`.
 - **`go` collects garbage on other threads**, which the pinned core keeps from running in parallel; `--no-pin` does not.
 - **`rust` frees each tree node** through the default allocator, where the other languages collect garbage. So does `blood`.
+- **`zig` frees each tree node** as `rust` does, through the standard library's general-purpose allocator. `-OReleaseFast`
+  removes the safety checks, which the other native targets keep. `lru` uses the array hash map, whose removals leave no
+  tombstones behind.
+- **`nim` counts references** (ORC). The tree types are marked `{.acyclic.}`, as a Nim program that knows its trees have
+  no cycles would, so the cycle collector does not trace them.
 - **`blood` is an early compiler**, and its numbers show it (at the pinned commit). `--release` optimizes in `llc` only; we
   saw no use of LLVM's IR optimizer. A method whose `&self` is passed on to another method moves the reference to the heap
   and does not free it, which is the likely source of `lru`'s memory: it grows with the number of operations (770 MiB
@@ -126,8 +135,8 @@ for Haxeon because the imported Haxe programs use implicit nullability, includin
   directly and passes on its own pinning, since `time` and `taskset` would add their startup to about a millisecond.
 - **Peak RSS** is the runtime's memory floor, from separate runs under `time`. Readings cannot go below about 1.1 MiB,
   the memory of `time` itself.
-- **Executable** is the program file as the toolchain's release build leaves it. Haxeon, Haxe HL/C, Go and Rust leave
-  symbols or debug information inside it; Blood strips it; .NET writes them to a separate file, which is not counted.
+- **Executable** is the program file as the toolchain's release build leaves it. Haxeon and Haxe HL/C leave
+  symbols or debug information inside it; Go, Rust, Zig, Nim and Blood strip it; .NET writes them to a separate file, which is not counted.
 - **Shipped** adds everything beside the executable, such as shared libraries, without separate debug information. For a
   JIT or VM the program is its bytecode (`.hl`, `.dll` or `.dill`), .NET ships its configuration and launcher with it,
   and **Runtime** is what must be installed to run it: `hl`; `dotnet` with its host resolver and

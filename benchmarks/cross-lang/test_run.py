@@ -68,14 +68,15 @@ class RunnerTest(unittest.TestCase):
         return commands, [part.replace(str(work), "WORK") for part in cmd], files
 
     def test_targets(self):
-        self.assertEqual(run.LANGS, ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust", "blood",
-                                     "haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit",
-                                     "haxeon-wasm-gc", "haxeon-wasm32", "dart-wasm", "rust-wasm32"])
+        self.assertEqual(run.LANGS, ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust", "zig", "nim",
+                                     "blood", "haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit",
+                                     "haxeon-wasm-gc", "haxeon-wasm32", "dart-wasm", "rust-wasm32", "zig-wasm32"])
         self.assertEqual(set(run.TITLES), set(run.LANGS))
         for lang in run.LANGS:
             for spec in run.PROBLEMS.values():
                 self.assertTrue(run.source_name(lang, spec).endswith(
-                    {"h": ".hx", "c": ".cs", "d": ".dart", "g": ".go", "r": ".rs", "b": ".blood"}[lang[0]]), lang)
+                    {"h": ".hx", "c": ".cs", "d": ".dart", "g": ".go", "r": ".rs", "b": ".blood",
+                     "z": ".zig", "n": ".nim"}[lang[0]]), lang)
         with self.assertRaises(ValueError):
             run.build("cobol", "nbody", run.PROBLEMS["nbody"], Path("."))
 
@@ -197,6 +198,29 @@ class RunnerTest(unittest.TestCase):
                     patch.object(run.shutil, "which", return_value=None), \
                     self.assertRaisesRegex(run.Skip, "not installed"):
                 run.build(lang, "nbody", run.PROBLEMS["nbody"], Path(tmp))
+
+    def test_zig_and_nim_builds(self):
+        commands, cmd, files = self.commands("zig")
+        self.assertEqual(commands[0][:4], ["zig", "build-exe", "-OReleaseFast", "-fstrip"])
+        self.assertNotIn("-target", commands[0])
+        self.assertEqual(cmd, ["WORK/bin/app"])
+        self.assertIn("app.zig", files)
+        commands, cmd, files = self.commands("nim")
+        self.assertEqual(commands[0][:5], ["nim", "c", "-d:release", "--mm:orc", "--passC:-O3"])
+        self.assertEqual(cmd, ["WORK/bin/app"])
+        self.assertIn("app.nim", files)  # `1.nim` would not name a module
+        for lang in ("zig", "nim"):
+            with tempfile.TemporaryDirectory() as tmp, patch.object(run, "find", return_value=None), \
+                    self.assertRaisesRegex(run.Skip, "not installed"):
+                run.build(lang, "nbody", run.PROBLEMS["nbody"], Path(tmp))
+
+    def test_zig_wasm_build(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(run, "find", return_value="zig"), \
+                patch.object(run, "find_node", return_value="node"), patch.object(run, "sh") as sh:
+            cmd, _ = run.build("zig-wasm32", "fasta", run.PROBLEMS["fasta"], Path(tmp) / "zig-wasm32")
+            self.assertEqual(cmd[2:], [str(run.HERE / "wasi-host.js"), str(Path(tmp) / "zig-wasm32" / "app.wasm")])
+            build = sh.call_args.args[0]
+            self.assertEqual(build[build.index("-target") + 1], "wasm32-wasi")
 
     def test_blood_build(self):
         def execute(cmd, cwd, env=None):
@@ -331,8 +355,8 @@ class ReportTest(unittest.TestCase):
         status, text = self.render(self.data(run.LANGS))
         self.assertEqual(status, 0)
         self.assertIn("### AOT vs. AOT (Release)\n\n"
-                      "| Problem | Haxeon AOT | Haxe HL/C | C# NativeAOT | Dart AOT | Go | Rust | Blood |\n"
-                      "|---|---:|---:|---:|---:|---:|---:|---:|\n"
+                      "| Problem | Haxeon AOT | Haxe HL/C | C# NativeAOT | Dart AOT | Go | Rust | Zig | Nim | Blood |\n"
+                      "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n"
                       "| binarytrees | 1000.00 (1.00×) |", text)
         self.assertIn("### JIT / VM vs. JIT / VM\n\n"
                       "| Problem | Haxeon JIT | Haxeon JIT (dev) | Haxe/HL JIT | C# JIT | Dart JIT |\n"
@@ -344,7 +368,7 @@ class ReportTest(unittest.TestCase):
             row["median"] = {"haxeon-aot": 2, "dart-aot": 1, "haxeon-jit": 4, "dart-jit": 6}.get(row["lang"], 1)
         _, text = self.render(data)
         self.assertIn("| lru | 2000.00 (1.00×) | 1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) | "
-                      "1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) |", text)
+                      "1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) |", text)
         self.assertIn("| 6000.00 (1.50×) |", text)
 
     def test_requested_targets_only(self):

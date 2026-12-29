@@ -82,8 +82,8 @@ jobs:
         # come with the runner image; printing their versions fails the step if they ever stop doing so.
         run: |
           sudo apt-get install -y clang zlib1g-dev llvm-18 clang-18
-          benchmarks/compile-speed/install-toolchains.sh dotnet dart blood
-          # rust-wasm32's standard library; dart-wasm needs only the Dart SDK.
+          benchmarks/compile-speed/install-toolchains.sh dotnet dart blood zig nim
+          # rust-wasm32's standard library; dart-wasm needs only the Dart SDK, and zig-wasm32 only Zig. Nim links with gcc.
           rustup target add wasm32-wasip1
           {
             grep -m1 '^model name' /proc/cpuinfo
@@ -92,6 +92,8 @@ jobs:
             .tools/dart-sdk/bin/dart --version 2>&1
             go version
             rustc --version
+            .tools/zig/zig version | sed 's/^/Zig /'
+            .tools/nim/bin/nim --version | sed -n '1s/.*Version \([^ ]*\).*/Nim \1/p'
             node --version | sed 's/^v/Node /'
             echo "Blood $(cat .tools/blood/COMMIT)"
             llc-18 --version | sed -n 's/^ *\(LLVM version\)/\1/p'

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Cross-language benchmark runner: Haxeon, stock Haxe, .NET, Dart, Go, Rust and Blood, ahead of time and on their JITs.
+"""Cross-language benchmark runner: Haxeon, stock Haxe, .NET, Dart, Go, Rust, Zig, Nim and Blood, ahead of time and on their JITs.
 
 Targets come in three groups, compared like with like (GROUPS): release native executables, programs a JIT or VM runs, and
-Wasm modules under Node: Haxeon's two backends, Dart and Rust.
+Wasm modules under Node: Haxeon's two backends, Dart, Rust and Zig.
 
-Sources live in <problem>/<variant>.{hx,cs,dart,go,rs,blood}; expected outputs in
+Sources live in <problem>/<variant>.{hx,cs,dart,go,rs,zig,nim,blood}; expected outputs in
 <problem>/<input>_out. Problems and variants are adapted from
 hanabi1224/Programming-Language-Benchmarks (see NOTICE.md).
 
@@ -40,6 +40,8 @@ DOTNET = TOOLS / "dotnet" / "dotnet"
 DART = TOOLS / "dart-sdk" / "bin" / "dart"
 GO = TOOLS / "go" / "bin" / "go"
 BLOOD = TOOLS / "blood" / "bin" / "blood"
+ZIG = TOOLS / "zig" / "zig"
+NIM = TOOLS / "nim" / "bin" / "nim"
 EXE = ".exe" if os.name == "nt" else ""
 
 
@@ -79,28 +81,28 @@ def tool_env():
 STARTUP = "hello"
 # variant file per language, unit-test inputs (with expected-output file) and bench inputs.
 PROBLEMS = {
-    STARTUP: dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", blood="1.blood",
+    STARTUP: dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood",
                   tests=[("", "expected_out")], bench=["", ""]),
-    "binarytrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", blood="1.blood",
+    "binarytrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood",
                         tests=[("10", "10_out")], bench=["18", "20"]),
     # The C# source calls AVX intrinsics unconditionally. The .NET JIT compiles for the host, but NativeAOT's default x64
     # baseline has no AVX, so this one program asks for it.
-    "nbody": dict(haxe="1.hx", csharp="2.cs", dart="3.dart", go="1.go", rust="1.rs", blood="1.blood", csharp_aot_isa="avx",
+    "nbody": dict(haxe="1.hx", csharp="2.cs", dart="3.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", csharp_aot_isa="avx",
                   tests=[("1000", "1000_out")], bench=["5000000", "20000000"]),
-    "spectral-norm": dict(haxe="1.hx", csharp="3.cs", dart="1.dart", go="1.go", rust="1.rs", blood="1.blood",
+    "spectral-norm": dict(haxe="1.hx", csharp="3.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood",
                           tests=[("100", "100_out")], bench=["2000", "4000"]),
-    "fasta": dict(haxe="1.hx", csharp="5.cs", dart="1.dart", go="1.go", rust="1.rs", blood="1.blood",
+    "fasta": dict(haxe="1.hx", csharp="5.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood",
                   tests=[("1000", "1000_out")], bench=["2500000", "10000000"]),
-    "merkletrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", blood="1.blood",
+    "merkletrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood",
                         tests=[("10", "10_out")], bench=["16", "18"]),
-    "lru": dict(haxe="1.hx", csharp="2.cs", dart="1.dart", go="1.go", rust="1.rs", blood="1.blood",
+    "lru": dict(haxe="1.hx", csharp="2.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood",
                 tests=[("10 1000", "10_1000_out")], bench=["100 1000000", "1000 3000000"]),
 }
 # Report groups: targets are compared within their group.
 GROUPS = [
-    ("AOT vs. AOT (Release)", ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust", "blood"]),
+    ("AOT vs. AOT (Release)", ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust", "zig", "nim", "blood"]),
     ("JIT / VM vs. JIT / VM", ["haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit"]),
-    ("WebAssembly (Node / V8)", ["haxeon-wasm-gc", "haxeon-wasm32", "dart-wasm", "rust-wasm32"]),
+    ("WebAssembly (Node / V8)", ["haxeon-wasm-gc", "haxeon-wasm32", "dart-wasm", "rust-wasm32", "zig-wasm32"]),
 ]
 AOT_LANGS = GROUPS[0][1]
 WASM_LANGS = GROUPS[2][1]
@@ -108,9 +110,9 @@ LANGS = [lang for _, langs in GROUPS for lang in langs]
 TITLES = {
     "haxeon-aot": "Haxeon AOT", "haxe-hlc": "Haxe HL/C", "csharp-aot": "C# NativeAOT", "dart-aot": "Dart AOT",
     "haxeon-jit": "Haxeon JIT", "haxeon": "Haxeon JIT (dev)", "haxe-hl": "Haxe/HL JIT", "csharp": "C# JIT",
-    "dart-jit": "Dart JIT", "go": "Go", "rust": "Rust", "blood": "Blood",
+    "dart-jit": "Dart JIT", "go": "Go", "rust": "Rust", "zig": "Zig", "nim": "Nim", "blood": "Blood",
     "haxeon-wasm-gc": "Haxeon Wasm GC", "haxeon-wasm32": "Haxeon Wasm32",
-    "dart-wasm": "Dart Wasm GC", "rust-wasm32": "Rust Wasm32",
+    "dart-wasm": "Dart Wasm GC", "rust-wasm32": "Rust Wasm32", "zig-wasm32": "Zig Wasm32",
 }
 # Other names --langs accepts; results always carry the canonical one.
 ALIASES = {"dart": "dart-aot", "haxeon-dev": "haxeon"}
@@ -400,6 +402,39 @@ def build_rust(src, work):
     return [exe], None
 
 
+def build_zig(lang, src, work):
+    zig = find(ZIG, "zig")
+    if not zig:
+        raise Skip("zig not installed (.tools/zig)")
+    shutil.copy(src, work / "app.zig")
+    # The local cache is the build's own, so a build compiles the program. The global one holds compiler_rt and the like,
+    # which `prime` builds once, as Go's build cache holds its standard library.
+    cmd = [zig, "build-exe", "-OReleaseFast", "-fstrip", "--cache-dir", str(work / "cache"),
+           "--global-cache-dir", str(work.parent / "zig-global-cache")]
+    if lang == "zig-wasm32":
+        node = find_node()
+        module = work / "app.wasm"
+        sh([*cmd, "-target", "wasm32-wasi", f"-femit-bin={module}", "app.zig"], work)
+        return [node, "--no-warnings", str(HERE / "wasi-host.js"), str(module)], None
+    exe = bin_app(work)
+    sh([*cmd, f"-femit-bin={exe}", "app.zig"], work)
+    return [exe], None
+
+
+def build_nim(src, work):
+    nim = find(NIM, "nim")
+    if not nim:
+        raise Skip("nim not installed (.tools/nim)")
+    if not shutil.which("gcc"):
+        raise Skip("Nim compiles through C and needs gcc")
+    # A module is named after its file, and `1` is not an identifier.
+    shutil.copy(src, work / "app.nim")
+    exe = bin_app(work)
+    sh([nim, "c", "-d:release", "--mm:orc", "--passC:-O3", "--passL:-s", "--hints:off",
+        f"--nimcache:{work / 'nimcache'}", f"--out:{exe}", "app.nim"], work)
+    return [exe], None
+
+
 def build_blood(src, work):
     blood = find(BLOOD, "blood")
     if not blood:
@@ -424,6 +459,8 @@ def build(lang, problem, spec, work, root=ROOT):
         return build_dart_wasm(src, work)
     if lang == "rust-wasm32":
         return build_rust_wasm(src, work)
+    if lang.startswith("zig"):
+        return build_zig(lang, src, work)
     if lang in WASM_LANGS:
         return build_haxeon_wasm(lang, src, work, root)
     if lang.startswith("haxeon"):
@@ -436,6 +473,8 @@ def build(lang, problem, spec, work, root=ROOT):
         return build_go(src, work)
     if lang == "rust":
         return build_rust(src, work)
+    if lang == "nim":
+        return build_nim(src, work)
     if lang == "blood":
         return build_blood(src, work)
     return build_dart(lang, src, work)
