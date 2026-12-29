@@ -1,11 +1,11 @@
 package build.generator;
 
-import std.text.StringBuilder;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.HxonParser;
 import compiler.core.Source.SourceFile;
 import compiler.core.UsageError;
 import haxe.Json;
+import std.text.StringBuilder;
 
 private typedef ParsedField = {
 	final name:String;

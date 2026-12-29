@@ -1,7 +1,7 @@
 package compiler.abi;
 
-import std.text.StringBuilder;
 import compiler.semantic.LambdaName;
+import std.text.StringBuilder;
 
 /**
  * Generated functions named by their position among their siblings: lambdas (`$lambda:<enclosing>:<member>#<ordinal>`, see

@@ -2,9 +2,9 @@ package compiler.abi;
 
 import compiler.abi.RuntimeAbi.RuntimeAbiDescriptor;
 import compiler.core.InternalError;
-import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
+import std.bytes.Bytes;
 
 /** Strict deterministic persistence for the compiler's published runtime ABI. */
 class RuntimeAbiCodec {

@@ -1,11 +1,11 @@
 package compiler.ffi.hxi;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ffi.clang.CDeclarationFilter;
 import compiler.ffi.clang.CHeaderImporter;
 import compiler.ffi.hxi.HxiModel;
 import compiler.ffi.hxi.HxiWriter;
+import std.text.StringBuilder;
 
 typedef HxiAuditIssue = {
 	final target:String;

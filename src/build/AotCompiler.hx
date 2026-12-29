@@ -1,12 +1,12 @@
 package build;
 
-import std.text.StringBuilder;
 import build.execution.ContentDigestCache;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
 import platform.BuildOutput;
 import project.Sdk;
 import std.fs.Files;
+import std.text.StringBuilder;
 import sys.FileSystem;
 import sys.io.File;
 

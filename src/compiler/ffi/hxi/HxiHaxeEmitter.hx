@@ -1,6 +1,5 @@
 package compiler.ffi.hxi;
 
-import std.text.StringBuilder;
 import compiler.ffi.HaxeProjectionModel;
 import compiler.ffi.hxi.HxiAbi.HxiAbiValue;
 import compiler.ffi.hxi.HxiModel.HxiDeclaration;
@@ -11,6 +10,7 @@ import compiler.ffi.hxi.HxiModel.HxiType;
 import compiler.ffi.hxi.HxiNativeSignature.HxiFunctionAbi;
 import compiler.ffi.hxi.HxiProjectionProfile.HxiResultErrorProjection;
 import compiler.ir.Ir.IrCNative;
+import std.text.StringBuilder;
 
 /** Projects bridgeable HXI functions into a synthetic, source-visible module. */
 class HxiHaxeEmitter {

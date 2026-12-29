@@ -1,7 +1,7 @@
 package build.execution;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
+import std.text.StringBuilder;
 
 class ExecutionPlan {
 	public final actions:Array<ExecutionAction>;

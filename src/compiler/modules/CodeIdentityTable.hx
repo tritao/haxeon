@@ -1,12 +1,12 @@
 package compiler.modules;
 
-import std.text.StringBuilder;
 import compiler.compilation.CompilationContext;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.core.StdlibNames;
 import compiler.core.TextDigest;
+import std.text.StringBuilder;
 import sys.FileSystem;
 import sys.io.File;
 

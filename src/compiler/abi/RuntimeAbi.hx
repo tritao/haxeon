@@ -1,11 +1,11 @@
 package compiler.abi;
 
-import std.text.StringBuilder;
 import compiler.ir.Ir;
 import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeIds;
+import std.text.StringBuilder;
 
 /** Deterministic semantic descriptions of every runtime-visible declaration. */
 typedef RuntimeAbiDescriptor = {

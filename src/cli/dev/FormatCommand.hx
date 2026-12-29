@@ -1,8 +1,8 @@
 package cli.dev;
 
-import std.text.StringBuilder;
 import compiler.core.Paths;
 import platform.ProcessStatus;
+import std.text.StringBuilder;
 import sys.FileSystem;
 import sys.io.Process;
 

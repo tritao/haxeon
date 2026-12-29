@@ -1,6 +1,5 @@
 package compiler.ffi.cxx;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import compiler.ffi.cxx.CxxModel.CxxFunction;
@@ -9,6 +8,7 @@ import compiler.ffi.cxx.CxxModel.CxxModel;
 import compiler.ffi.cxx.CxxModel.CxxRecord;
 import compiler.ffi.cxx.CxxModel.CxxSpanElement;
 import compiler.ffi.cxx.CxxModel.CxxType;
+import std.text.StringBuilder;
 
 /** Emits C-ABI entry points which adapt supported C++ calls before they reach Haxeon. */
 class CxxThunkGenerator {

@@ -1,9 +1,9 @@
 package compiler.driver;
 
-import std.text.StringBuilder;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.UsageError;
 import compiler.driver.DiagnosticFormat;
+import std.text.StringBuilder;
 import sys.io.File;
 
 /** Normal command-line entry point for Haxeon compilation. */

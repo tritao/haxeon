@@ -1,17 +1,17 @@
 package cli;
 
-import std.text.StringBuilder;
 import compiler.core.Paths;
 import compiler.core.UsageError;
-import std.bytes.Bytes;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
 import project.PackageManifest;
 import project.PackageManifest.AppManifest;
 import project.ResolvedProject;
 import project.Sdk;
+import std.bytes.Bytes;
 import std.crypto.Sha256;
 import std.fs.TempDir;
+import std.text.StringBuilder;
 import sys.FileSystem;
 import sys.io.File;
 

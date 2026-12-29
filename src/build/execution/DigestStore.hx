@@ -2,8 +2,8 @@ package build.execution;
 
 import build.execution.ContentDigestCache.DigestEntry;
 import compiler.core.WideDigest;
-import std.bytes.Bytes;
 import platform.UserCache;
+import std.bytes.Bytes;
 import sys.io.File;
 import sys.thread.Mutex;
 

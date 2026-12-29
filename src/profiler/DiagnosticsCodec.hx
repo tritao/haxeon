@@ -1,8 +1,6 @@
 package profiler;
 
-import std.Int64;
 import compiler.core.InternalError;
-import std.bytes.Bytes;
 import haxe.io.FPHelper;
 import profiler.DiagnosticsTypes.DiagnosticsClockPair;
 import profiler.DiagnosticsTypes.DiagnosticsDataFrame;
@@ -12,6 +10,8 @@ import profiler.DiagnosticsTypes.DiagnosticsSessionInfo;
 import profiler.DiagnosticsTypes.DiagnosticsSourceLine;
 import profiler.DiagnosticsTypes.DiagnosticsStats;
 import profiler.DiagnosticsTypes.DiagnosticsSymbol;
+import std.Int64;
+import std.bytes.Bytes;
 import std.compression.Lz4Block;
 
 class DiagnosticsReader {

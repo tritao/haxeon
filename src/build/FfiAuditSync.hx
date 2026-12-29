@@ -1,18 +1,18 @@
 package build;
 
-import std.text.StringBuilder;
 import build.WorkspaceManifest;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
-import std.crypto.Sha256;
 import platform.ProcessRunner;
 import project.FfiManifest.ResolvedFfiAudit;
 import project.LogicalPath;
 import project.MissingPath;
 import project.PackageManifest;
 import project.ResolvedProject;
+import std.crypto.Sha256;
 import std.fs.Files;
+import std.text.StringBuilder;
 import sys.FileSystem;
 import sys.io.File;
 

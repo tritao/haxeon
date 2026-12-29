@@ -1,6 +1,5 @@
 package build.execution;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
@@ -8,6 +7,7 @@ import haxe.Json;
 import platform.ProcessRunner;
 import project.ManifestSchema.ManifestObject;
 import std.fs.Files;
+import std.text.StringBuilder;
 import std.text.TextCursor;
 import sys.FileSystem;
 import sys.io.File;

@@ -1,8 +1,8 @@
 package editor.debug;
 
 import haxe.Json;
-import std.bytes.Bytes;
 import haxe.io.Eof;
+import std.bytes.Bytes;
 import std.thread.Thread;
 
 /** A request of the client, answered once with `DapConnection.respond` or `DapConnection.fail`. */

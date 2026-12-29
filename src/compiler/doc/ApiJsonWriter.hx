@@ -1,6 +1,5 @@
 package compiler.doc;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.doc.ApiModel.ApiArgument;
 import compiler.doc.ApiModel.ApiDeclaration;
@@ -11,6 +10,7 @@ import compiler.doc.ApiModel.ApiSource;
 import compiler.doc.ApiModel.ApiType;
 import compiler.doc.ApiModel.ApiTypeParameter;
 import haxe.Json;
+import std.text.StringBuilder;
 
 /**
  * Writes the model as docs/design/API_MODEL.md specifies it: each record's fields in the order the schema lists them, and

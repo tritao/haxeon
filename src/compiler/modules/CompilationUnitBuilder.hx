@@ -1,6 +1,5 @@
 package compiler.modules;
 
-import std.text.StringBuilder;
 import compiler.compilation.SessionState;
 import compiler.core.Paths;
 import compiler.core.WideDigest;
@@ -30,6 +29,7 @@ import compiler.types.TypedAst.TypedNative;
 import compiler.types.TypedDeclarations.ModuleTypedDeclarations;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
+import std.text.StringBuilder;
 import sys.FileSystem;
 import sys.io.File;
 

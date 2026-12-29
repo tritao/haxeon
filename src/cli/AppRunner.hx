@@ -1,6 +1,5 @@
 package cli;
 
-import std.text.StringBuilder;
 import build.ProjectBuild;
 import build.native.CMakeInvocation;
 import build.native.MsvcEnvironment;
@@ -11,6 +10,7 @@ import platform.Target;
 import project.PackageManifest.AppManifest;
 import project.ResolvedProject;
 import project.Sdk;
+import std.text.StringBuilder;
 import sys.FileSystem;
 import sys.io.File;
 

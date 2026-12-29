@@ -1,7 +1,7 @@
 package build;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
+import std.text.StringBuilder;
 
 /** Semantic artifact graph. No command lines or filesystem probes live here. */
 class BuildPlan {

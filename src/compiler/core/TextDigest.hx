@@ -1,8 +1,8 @@
 package compiler.core;
 
-import std.text.StringBuilder;
-import std.crypto.Sha256;
 import std.bytes.Bytes;
+import std.crypto.Sha256;
+import std.text.StringBuilder;
 
 /**
  * The lowercase hex SHA-256 of a string's UTF-8 bytes. Stock Haxe's `Sha256.encode` pads a non-ASCII string by its UTF-16

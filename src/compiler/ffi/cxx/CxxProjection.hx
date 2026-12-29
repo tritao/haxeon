@@ -1,6 +1,5 @@
 package compiler.ffi.cxx;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ffi.NativeCallPlan.NativeDispatch;
 import compiler.ffi.cxx.CxxModel.CxxFunction;
@@ -16,6 +15,7 @@ import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiModel.HxiOwnership;
 import compiler.ffi.hxi.HxiNativeSignature.HxiFunctionAbi;
 import compiler.ffi.hxi.HxiProjectionProfile.HxiProjectionProfile;
+import std.text.StringBuilder;
 
 typedef CxxProjectionSource = {
 	final file:String;

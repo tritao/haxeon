@@ -1,9 +1,9 @@
 package compiler.formatter;
 
-import std.text.StringBuilder;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import compiler.formatter.FormatToken.FormatTokenKind;
 import compiler.formatter.LayoutSolver.LineLayout;
+import std.text.StringBuilder;
 import std.text.TextCursor;
 
 /** Renders a solved logical line without consulting the original whitespace. */

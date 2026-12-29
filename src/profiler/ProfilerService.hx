@@ -1,11 +1,11 @@
 package profiler;
 
-import std.Int64;
 import compiler.core.InternalError;
 import profiler.ProfilerSession.ProfileAggregate;
 import profiler.ProfilerSession.ProfileLeaf;
 import profiler.ProfilerSession.ProfileStack;
 import profiler.ProfilerSession.ProfilerSessionState;
+import std.Int64;
 import sys.thread.Lock;
 import sys.thread.Mutex;
 import sys.thread.Thread;

@@ -1,12 +1,12 @@
 package profiler;
 
 import compiler.core.InternalError;
-import std.bytes.Bytes;
 import profiler.DiagnosticsCodec.DiagnosticsReader;
 import profiler.DiagnosticsTypes.DiagnosticsFrame;
 import profiler.DiagnosticsTypes.DiagnosticsHello;
 import profiler.DiagnosticsTypes.DiagnosticsMetadata;
 import profiler.DiagnosticsTypes.DiagnosticsStatus;
+import std.bytes.Bytes;
 import sys.net.Host;
 import sys.net.Socket;
 

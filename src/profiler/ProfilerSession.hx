@@ -1,10 +1,7 @@
 package profiler;
 
-import std.Int64;
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import haxe.Timer;
-import std.bytes.Bytes;
 import profiler.DiagnosticsCodec.DiagnosticsClock;
 import profiler.DiagnosticsCodec.DiagnosticsFrames;
 import profiler.DiagnosticsCodec.DiagnosticsReader;
@@ -13,6 +10,9 @@ import profiler.DiagnosticsTypes.DiagnosticsMetadata;
 import profiler.DiagnosticsTypes.DiagnosticsRecord;
 import profiler.DiagnosticsTypes.DiagnosticsSourceLine;
 import profiler.DiagnosticsTypes.DiagnosticsSymbol;
+import std.Int64;
+import std.bytes.Bytes;
+import std.text.StringBuilder;
 
 enum abstract ProfilerSessionState(String) from String to String {
 	var Connected = "connected";

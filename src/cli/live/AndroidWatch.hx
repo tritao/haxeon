@@ -7,13 +7,13 @@ import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.driver.LiveRefusal;
 import haxe.Json;
-import std.encoding.Base64;
-import std.bytes.Bytes;
 import haxe.io.BytesOutput;
 import platform.ProcessStatus;
 import platform.Target;
 import project.ResolvedProject;
 import project.ShaderInputs;
+import std.bytes.Bytes;
+import std.encoding.Base64;
 import sys.FileSystem;
 import sys.io.File;
 

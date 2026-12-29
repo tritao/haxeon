@@ -1,9 +1,9 @@
 package compiler.modules;
 
-import std.text.StringBuilder;
 import compiler.core.WideDigest;
 import compiler.modules.UnitSelector.RequiredFunctions;
 import std.bytes.Bytes;
+import std.text.StringBuilder;
 
 /**
  * A 128-bit content digest (matching `WideDigest`'s four 32-bit lanes) used for source digests,

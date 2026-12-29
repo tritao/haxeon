@@ -1,8 +1,8 @@
 package cli.diagnostics;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import haxe.Json;
+import std.text.StringBuilder;
 import sys.FileSystem;
 import sys.io.File;
 

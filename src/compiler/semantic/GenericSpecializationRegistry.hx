@@ -2,9 +2,9 @@ package compiler.semantic;
 
 import compiler.core.InternalError;
 import compiler.types.Type.CompilerType;
-import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
+import std.bytes.Bytes;
 
 /** Structured identity and deterministic naming for generated generic ABI bodies. */
 typedef GenericSpecialization = {

@@ -1,7 +1,7 @@
 package compiler.core;
 
-import std.bytes.Bytes;
 import runtime.StoreNatives;
+import std.bytes.Bytes;
 
 /**
  * Where a server that waits puts what its session keeps but a build seldom reads: blocks without pointers (a memo's columns, a packed

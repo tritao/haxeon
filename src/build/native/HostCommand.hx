@@ -1,7 +1,7 @@
 package build.native;
 
-import std.bytes.Bytes;
 import platform.ProcessRunner;
+import std.bytes.Bytes;
 
 /** Runs a short host command, such as a tool's version query, and reads what it printed. */
 class HostCommand {

@@ -1,9 +1,9 @@
 package compiler.driver;
 
 import compiler.driver.CompilerServerProtocol.CompilerServerResponse;
+import haxe.io.Input;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
-import haxe.io.Input;
 
 /** The responses a compile server writes on one connection, which this alone reads: it takes from `input` as much as has come. */
 class CompilerServerResponses {

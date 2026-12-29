@@ -1,10 +1,10 @@
 package build.native;
 
-import std.text.StringBuilder;
 import compiler.core.Paths;
-import std.bytes.Bytes;
 import platform.ProcessRunner;
 import platform.Target.TargetArch;
+import std.bytes.Bytes;
+import std.text.StringBuilder;
 import sys.FileSystem;
 
 /**

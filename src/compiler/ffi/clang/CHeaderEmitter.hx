@@ -1,9 +1,9 @@
 package compiler.ffi.clang;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrNative;
 import compiler.ir.Ir.IrType;
+import std.text.StringBuilder;
 
 /** Emits the C-facing contract for one typed HashLink native library. */
 class CHeaderEmitter {

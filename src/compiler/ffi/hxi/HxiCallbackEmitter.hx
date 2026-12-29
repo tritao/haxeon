@@ -1,12 +1,12 @@
 package compiler.ffi.hxi;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ffi.HaxeProjectionModel;
 import compiler.ffi.hxi.HxiAbi.HxiAbiValue;
 import compiler.ffi.hxi.HxiModel.HxiDeclaration;
 import compiler.ffi.hxi.HxiModel.HxiDocumentation;
 import compiler.ffi.hxi.HxiModel.HxiParameter;
+import std.text.StringBuilder;
 
 /** Emits HXI callback types, Wasm/HL callback trampolines, entry wrappers, and error marshalling. */
 class HxiCallbackEmitter {

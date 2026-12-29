@@ -1,8 +1,8 @@
 package editor.debug;
 
 import editor.debug.Api;
-import std.bytes.Bytes;
 import runtime.ProcessDebug;
+import std.bytes.Bytes;
 
 /** The debugged process through this machine's debugging primitives (`runtime.ProcessDebug`), from the one thread that attached. */
 class HostApi implements Api {

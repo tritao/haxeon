@@ -1,8 +1,8 @@
 package compiler.abi;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.semantic.LambdaName;
+import std.text.StringBuilder;
 import std.text.Utf8Bytes;
 
 /**

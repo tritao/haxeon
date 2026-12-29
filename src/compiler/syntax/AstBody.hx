@@ -4,8 +4,8 @@ import compiler.core.AtomicSlab;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast;
-import std.collections.ReadonlyArray;
 import runtime.memory.MemoryFence;
+import std.collections.ReadonlyArray;
 
 /** Index into an `AstBody`'s expression rows, or `NONE` (-1). */
 enum abstract AstExprId(Int) from Int to Int {

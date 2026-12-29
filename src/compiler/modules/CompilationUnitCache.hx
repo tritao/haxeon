@@ -1,6 +1,5 @@
 package compiler.modules;
 
-import std.text.StringBuilder;
 import compiler.core.Paths;
 import compiler.core.WideDigest;
 import compiler.modules.CompilationUnitArtifact.CompilationUnitHeader;
@@ -9,6 +8,7 @@ import compiler.modules.CompilationUnitArtifact.NamedBlob;
 import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDigest;
 import std.fs.Files;
+import std.text.StringBuilder;
 import sys.FileSystem;
 import sys.io.File;
 

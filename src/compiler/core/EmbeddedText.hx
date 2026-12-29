@@ -3,8 +3,8 @@ package compiler.core;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
-import std.crypto.Sha256;
 import std.bytes.Bytes;
+import std.crypto.Sha256;
 import sys.FileSystem;
 import sys.io.File;
 

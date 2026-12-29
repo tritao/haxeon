@@ -1,10 +1,10 @@
 package compiler.formatter;
 
-import std.text.StringBuilder;
 import compiler.core.Source.SourceFile;
 import compiler.formatter.FormatToken.FormatTokenKind;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Token.TokenKind;
+import std.text.StringBuilder;
 import std.text.TextCursor;
 import std.text.Utf8Bytes;
 

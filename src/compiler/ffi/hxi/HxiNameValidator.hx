@@ -1,6 +1,5 @@
 package compiler.ffi.hxi;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ffi.HaxeProjectionModel.ProjectedEnum;
 import compiler.ffi.hxi.HxiModel.HxiDeclaration;
@@ -9,6 +8,7 @@ import compiler.ffi.hxi.HxiModel.HxiEnumValue;
 import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiModel.HxiType;
 import compiler.ffi.hxi.HxiProjectionProfile.HxiResultErrorProjection;
+import std.text.StringBuilder;
 
 /** Identifier/path/keyword validation, projected naming, and declaration lookup helpers for HXI emission. */
 class HxiNameValidator {

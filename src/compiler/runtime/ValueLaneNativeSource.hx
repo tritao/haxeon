@@ -1,12 +1,12 @@
 package compiler.runtime;
 
-import std.text.StringBuilder;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrValueId;
 import compiler.ir.passes.values.IrValueLaneRuntime;
+import std.text.StringBuilder;
 
 /**
  * Emit the lane policy SSA as native C, without maintaining another implementation of that policy.

@@ -2,8 +2,8 @@ package cli;
 
 import compiler.core.InternalError;
 import compiler.core.Paths;
-import std.bytes.Bytes;
 import project.Sdk;
+import std.bytes.Bytes;
 import sys.FileSystem;
 import sys.io.File;
 

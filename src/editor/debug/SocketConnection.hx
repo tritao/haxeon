@@ -1,9 +1,9 @@
 package editor.debug;
 
-import std.bytes.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.Eof;
 import haxe.io.Input;
+import std.bytes.Bytes;
 import std.net.IpAddress;
 import std.net.Shutdown;
 import std.net.SocketAddress;
