@@ -1,7 +1,6 @@
 package compiler.modules;
 
 import compiler.compilation.CompilationContext;
-import compiler.core.ByteText;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
@@ -196,7 +195,7 @@ class CodeIdentityTable {
 		dependencies.sort(Reflect.compare);
 		for (identity in dependencies)
 			text.add("\nneeds " + identity);
-		return ByteText.slice(TextDigest.sha256(text.toString()), 0, 32);
+		return TextDigest.sha256(text.toString()).utf8Bytes().slice(0, 32);
 	}
 
 	static function requiredState(source:Map<String, ModuleState>, name:String):ModuleState {
@@ -245,7 +244,7 @@ class CodeIdentityTable {
 		if (linked != null) {
 			var version:String = linked;
 			if (version.byteLength() > 32)
-				version = ByteText.slice(version, 0, 32);
+				version = version.utf8Bytes().slice(0, 32);
 			known = version;
 			cachedVersion = version;
 			return version;
@@ -269,7 +268,7 @@ class CodeIdentityTable {
 		} catch (_:haxe.Exception) {
 			hashes.push("unreadable:" + program);
 		}
-		known = ByteText.slice(TextDigest.sha256(hashes.join("\n")), 0, 32);
+		known = TextDigest.sha256(hashes.join("\n")).utf8Bytes().slice(0, 32);
 		cachedVersion = known;
 		return known;
 	}

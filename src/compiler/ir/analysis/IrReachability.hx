@@ -1,6 +1,5 @@
 package compiler.ir.analysis;
 
-import compiler.core.ByteText;
 import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
@@ -144,7 +143,7 @@ class IrReachability {
 	 * (`CompilerSession.hostModules`): `haxeon.wasm.Uncaught`, `UncaughtStack` and `HostError`.
 	 */
 	static function reportsToHost(name:String):Bool
-		return name.byteLength() > 12 && ByteText.at(name, 0) == "h".code
+		return name.byteLength() > 12 && name.utf8Bytes().get(0) == "h".code
 			&& StringTools.startsWith(name, "haxeon.wasm.")
 			&& (StringTools.startsWith(name, StdlibNames.WASM_UNCAUGHT + ".")
 			|| StringTools.startsWith(name, StdlibNames.WASM_UNCAUGHT_STACK + ".")
@@ -378,9 +377,9 @@ class IrReachability {
 		for (entry in uses) {
 			if (entry == "U") {
 				endsUnreachable = true;
-			} else if (entry.byteLength() >= 2 && ByteText.at(entry, 1) == ":".code) {
+			} else if (entry.byteLength() >= 2 && entry.utf8Bytes().get(1) == ":".code) {
 				var name = entry.slice(entry.utf8Bytes().textIndex(2));
-				switch ByteText.at(entry, 0) {
+				switch entry.utf8Bytes().get(0) {
 					case "N".code:
 						usedNatives.set(SymbolTable.intern(name), true);
 					case "G".code:

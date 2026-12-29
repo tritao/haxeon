@@ -1,6 +1,5 @@
 package compiler.syntax;
 
-import compiler.core.ByteText;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
@@ -182,7 +181,7 @@ class ConditionalCompilation {
 					if (message.byteLength() >= 2
 						&& ((message.startsWith("\"") && message.endsWith("\""))
 						|| (message.startsWith("'") && message.endsWith("'"))))
-						message = ByteText.slice(message, 1, message.byteLength() - 1);
+						message = message.utf8Bytes().slice(1, message.byteLength() - 1);
 					throw new ErrorDirective(new Diagnostic(DiagnosticCode.SYNTAX_ERROR,
 						message == "" ? "#error" : message,
 						file.span(scan, scan)));
@@ -437,15 +436,15 @@ private class DefineExpression {
 		var length = expression.byteLength();
 		if (position >= length)
 			fail("Expected conditional comparison value");
-		var quote = ByteText.at(expression, position);
+		var quote = expression.utf8Bytes().get(position);
 		if (quote == '"'.code || quote == "'".code) {
 			position++;
 			var start = position;
-			while (position < length && ByteText.at(expression, position) != quote)
+			while (position < length && expression.utf8Bytes().get(position) != quote)
 				position++;
 			if (position >= length)
 				fail("Unclosed conditional string value");
-			var result = ByteText.slice(expression, start, position);
+			var result = expression.utf8Bytes().slice(start, position);
 			position++;
 			return result;
 		}
@@ -458,7 +457,7 @@ private class DefineExpression {
 				fail("Expected ) after version value");
 			return result;
 		}
-		var first = ByteText.at(value, 0);
+		var first = value.utf8Bytes().get(0);
 		if (!(first >= "0".code && first <= "9".code))
 			referenced.set(value, true);
 		var defined = defines.get(value);
@@ -504,7 +503,7 @@ private class DefineExpression {
 			if (part.isEmpty())
 				return null;
 			for (index in 0...part.byteLength()) {
-				var code = ByteText.at(part, index);
+				var code = part.utf8Bytes().get(index);
 				if (code < "0".code || code > "9".code)
 					return null;
 			}
@@ -521,19 +520,19 @@ private class DefineExpression {
 		var start = position;
 		var length = expression.byteLength();
 		while (position < length) {
-			var code = ByteText.at(expression, position);
+			var code = expression.utf8Bytes().get(position);
 			if (!((code >= "A".code && code <= "Z".code) || (code >= "a".code && code <= "z".code) || (code >= "0".code
 				&& code <= "9".code) || code == "_".code
 				|| code == ".".code))
 				break;
 			position++;
 		}
-		return ByteText.slice(expression, start, position);
+		return expression.utf8Bytes().slice(start, position);
 	}
 
 	function consume(value:String):Bool {
 		skipWhitespace();
-		if (!ByteText.startsAt(expression, position, value))
+		if (!expression.utf8Bytes().startsAt(position, value))
 			return false;
 		position += value.byteLength();
 		return true;
@@ -541,7 +540,7 @@ private class DefineExpression {
 
 	function skipWhitespace():Void {
 		var length = expression.byteLength();
-		while (position < length && isSpace(ByteText.at(expression, position)))
+		while (position < length && isSpace(expression.utf8Bytes().get(position)))
 			position++;
 	}
 

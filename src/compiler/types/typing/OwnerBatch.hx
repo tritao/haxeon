@@ -176,7 +176,7 @@ private class OwnerWorker {
 				() -> ProgramOwnerSpecializer.completeOwner(typer, declaration, request, null, null, work),
 				ProgramOwnerSpecializer.demandsMembers(typer, declaration)
 				? member -> SpecializationMembers.waits(declaration,
-				TextPrefix.after(member, request.name.byteLength() + 1))
+				member.utf8Bytes().drop(request.name.byteLength() + 1))
 				: null).typed;
 			work.uses = usesOf(session, typed);
 			work.typed = typed;

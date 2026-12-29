@@ -1,6 +1,6 @@
 package compiler.formatter;
 
-import compiler.Utf16Text;
+import std.text.Utf16;
 import compiler.formatter.Boundary.BreakLayout;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import compiler.formatter.FormatToken.FormatTokenKind;
@@ -806,7 +806,7 @@ class BreakAnalyzer {
 			if (index > start)
 				width += spacing(tokens, index - 1, FormatTokenTools.syntaxKind(tokens[index - 1]),
 					FormatTokenTools.syntaxKind(tokens[index]), syntax);
-			width += Utf16Text.length(tokens[index].text);
+			width += Utf16.unitCount(tokens[index].text);
 		}
 		return width;
 	}

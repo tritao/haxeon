@@ -1,6 +1,5 @@
 package compiler.modules;
 
-import compiler.core.ByteText;
 import compiler.core.QualifiedName;
 
 /**
@@ -68,23 +67,23 @@ class ImportPrediction {
 					found.push(name);
 			}
 		while (index < length) {
-			if (!isStart(ByteText.at(text, index))) {
+			if (!isStart(text.utf8Bytes().get(index))) {
 				index++;
 				continue;
 			}
 			var start = index, segment = index;
 			while (true) {
 				index++;
-				while (index < length && isPart(ByteText.at(text, index)))
+				while (index < length && isPart(text.utf8Bytes().get(index)))
 					index++;
 				// A module is named as a type is, so only a capitalized segment ends one.
-				if (isUpper(ByteText.at(text, segment))) {
-					add(ByteText.slice(text, start, index));
+				if (isUpper(text.utf8Bytes().get(segment))) {
+					add(text.utf8Bytes().slice(start, index));
 					if (segment == start && prefix != "")
-						add(prefix + ByteText.slice(text, start, index));
+						add(prefix + text.utf8Bytes().slice(start, index));
 				}
-				if (index + 1 >= length || ByteText.at(text, index) != ".".code
-					|| !isStart(ByteText.at(text, index + 1)))
+				if (index + 1 >= length || text.utf8Bytes().get(index) != ".".code
+					|| !isStart(text.utf8Bytes().get(index + 1)))
 					break;
 				segment = ++index;
 			}

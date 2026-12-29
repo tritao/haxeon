@@ -1,7 +1,5 @@
 package compiler.core;
 
-import compiler.core.ByteText;
-
 /**
  * A 128-bit digest of the parts fed in, in order: MurmurHash3's x86 128-bit mixing over 32-bit words. Wide enough that two
  * values with equal digests are taken to be equal without keeping either value, as a stored print is compared with a new
@@ -145,7 +143,7 @@ class WideDigest {
 		if (index < end) {
 			var last = 0, shift = 0;
 			while (index < end) {
-				last |= ByteText.at(value, index++) << shift;
+				last |= value.utf8Bytes().get(index++) << shift;
 				shift += 8;
 			}
 			int(last);
@@ -154,8 +152,8 @@ class WideDigest {
 
 	/** The four bytes of `value` from byte `at`, little-endian, as a word. */
 	static inline function word(value:String, at:Int):Int
-		return ByteText.at(value, at) | (ByteText.at(value, at + 1) << 8) | (ByteText.at(value, at + 2) << 16)
-			| (ByteText.at(value, at + 3) << 24);
+		return value.utf8Bytes().get(at) | (value.utf8Bytes().get(at + 1) << 8) | (value.utf8Bytes().get(at + 2) << 16)
+			| (value.utf8Bytes().get(at + 3) << 24);
 
 	/** The bytes of `value`, with their count first, four to a word. */
 	public function bytes(value:haxe.io.Bytes):Void

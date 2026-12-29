@@ -342,7 +342,7 @@ class BodyTyper implements BodyTyping {
 		var end = count - 1;
 		for (index in 0...count)
 			end += parts[index].byteLength();
-		return TextPrefix.of(path, end);
+		return path.utf8Bytes().take(end);
 	}
 
 	public static function enumId(type:Null<CompilerType>):Null<DeclarationId> {

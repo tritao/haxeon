@@ -378,7 +378,7 @@ class MemberDemands {
 					if (wanted.exists(fn.name))
 						continue;
 					var method = SpecializationMembers.instanceMethod(declaration,
-						TextPrefix.after(fn.name, typed.name.byteLength() + 1));
+						fn.name.utf8Bytes().drop(typed.name.byteLength() + 1));
 					if (method == null || SpecializationMembers.wanted(declaration, method, typed.name, has)) {
 						wanted.set(fn.name, true);
 						var notes = unitNotes.get(fn.name);

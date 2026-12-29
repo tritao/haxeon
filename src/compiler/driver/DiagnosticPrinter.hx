@@ -1,10 +1,10 @@
 package compiler.driver;
 
-import compiler.Utf16Text;
 import compiler.core.Diagnostic;
 import compiler.core.Paths;
 import compiler.core.Source.SourceSpan;
 import compiler.driver.SourceManifestLoader.SourcePlaces;
+import std.text.Utf16;
 import sys.FileSystem;
 
 /** Renders a compile's diagnostics in the format its request asks for. */
@@ -87,14 +87,14 @@ class DiagnosticPrinter {
 			lineEnd++;
 		var spanEnd = span.end > lineEnd ? lineEnd : (span.end < span.start ? span.start : span.end),
 			before = expandTabs(bytes.getString(lineStart, span.start - lineStart), 0),
-			marked = expandTabs(bytes.getString(span.start, spanEnd - span.start), Utf16Text.length(before)),
+			marked = expandTabs(bytes.getString(span.start, spanEnd - span.start), Utf16.unitCount(before)),
 			after = expandTabs(bytes.getString(spanEnd, lineEnd - spanEnd),
-				Utf16Text.length(before) + Utf16Text.length(marked)),
+				Utf16.unitCount(before) + Utf16.unitCount(marked)),
 			number = Std.string(line),
 			gutter = StringTools.lpad("", " ", number.byteLength());
 		return paint(BLUE, ' $number | ') + before + marked + after + "\n" + paint(BLUE, ' $gutter | ')
-			+ StringTools.lpad("", " ", Utf16Text.length(before)) + paint(accent,
-			StringTools.lpad("", "^", marked.isEmpty() ? 1 : Utf16Text.length(marked)));
+			+ StringTools.lpad("", " ", Utf16.unitCount(before)) + paint(accent,
+			StringTools.lpad("", "^", marked.isEmpty() ? 1 : Utf16.unitCount(marked)));
 	}
 
 	/** `text` with each tab replaced by the spaces to the next stop, for text that starts at display column `column`. */

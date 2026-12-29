@@ -61,7 +61,7 @@ class ProgramOwnerSpecializer {
 				var fnSym = SymbolTable.intern(fn.name);
 				if (wanted.exists(fnSym))
 					continue;
-				var methodSym = SymbolTable.known(TextPrefix.after(fn.name, owner.byteLength() + 1)),
+				var methodSym = SymbolTable.known(fn.name.utf8Bytes().drop(owner.byteLength() + 1)),
 					method = methodSym.isNone() ? null : declared.get(methodSym);
 				if (method == null || SpecializationMembers.wanted(declaration, method, owner, has)) {
 					wanted.set(fnSym, true);

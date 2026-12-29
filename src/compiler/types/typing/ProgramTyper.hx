@@ -970,7 +970,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 							() -> ProgramOwnerSpecializer.completeOwner(this, ownerDecl, request, previousSpec,
 							aliases),
 							onDemand ? member -> SpecializationMembers.waits(ownerDecl,
-							TextPrefix.after(member, request.name.byteLength() + 1)) : null);
+							member.utf8Bytes().drop(request.name.byteLength() + 1)) : null);
 					}
 				}
 				var specialized = specialization.typed;
@@ -981,7 +981,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				if (onDemand) {
 					var members = new SymbolMap<Bool>();
 					for (method in specialized.methods)
-						members.set(SymbolTable.intern(TextPrefix.after(method.name, request.name.byteLength() + 1)),
+						members.set(SymbolTable.intern(method.name.utf8Bytes().drop(request.name.byteLength() + 1)),
 							true);
 					demandOwner = {
 						declaration: ownerDecl,

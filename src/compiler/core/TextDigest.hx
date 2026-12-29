@@ -1,6 +1,5 @@
 package compiler.core;
 
-import compiler.core.ByteText;
 import haxe.crypto.Sha256;
 import haxe.io.Bytes;
 
@@ -32,7 +31,7 @@ class TextDigest {
 		for (index in 0...COMPACT_LENGTH) {
 			// A byte alone would favour the first eight digits; two leave a bias below one part in a thousand.
 			var value = (digest.get(index * 2) << 8) | digest.get(index * 2 + 1);
-			buffer.addChar(ByteText.at(COMPACT_DIGITS, value % COMPACT_DIGITS.byteLength()));
+			buffer.addChar(COMPACT_DIGITS.utf8Bytes().get(value % COMPACT_DIGITS.byteLength()));
 		}
 		return buffer.toString();
 	}

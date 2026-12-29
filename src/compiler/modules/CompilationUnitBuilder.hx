@@ -1,7 +1,6 @@
 package compiler.modules;
 
 import compiler.compilation.SessionState;
-import compiler.core.ByteText;
 import compiler.core.Paths;
 import compiler.core.WideDigest;
 import compiler.ir.codec.IrBodyCodec;
@@ -664,7 +663,7 @@ class CompilationUnitBuilder {
 	static function trimTrailingSlashes(path:String):String {
 		var trimmed = path;
 		while (trimmed.byteLength() > 1 && (StringTools.endsWith(trimmed, "/") || StringTools.endsWith(trimmed, "\\")))
-			trimmed = ByteText.slice(trimmed, 0, trimmed.byteLength() - 1);
+			trimmed = trimmed.utf8Bytes().slice(0, trimmed.byteLength() - 1);
 		return trimmed;
 	}
 
@@ -826,11 +825,11 @@ class CompilationUnitBuilder {
 	static function isPackageSegment(name:String):Bool {
 		if (name.isEmpty())
 			return false;
-		var first = ByteText.at(name, 0);
+		var first = name.utf8Bytes().get(0);
 		if (!((first >= 97 && first <= 122) || first == 95))
 			return false;
 		for (i in 1...name.byteLength()) {
-			var c = ByteText.at(name, i);
+			var c = name.utf8Bytes().get(i);
 			if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95))
 				return false;
 		}
@@ -840,11 +839,11 @@ class CompilationUnitBuilder {
 	static function isModuleIdentifier(name:String):Bool {
 		if (name.isEmpty())
 			return false;
-		var first = ByteText.at(name, 0);
+		var first = name.utf8Bytes().get(0);
 		if (!((first >= 97 && first <= 122) || (first >= 65 && first <= 90) || first == 95))
 			return false;
 		for (i in 1...name.byteLength()) {
-			var c = ByteText.at(name, i);
+			var c = name.utf8Bytes().get(i);
 			if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95))
 				return false;
 		}

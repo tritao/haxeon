@@ -1,6 +1,5 @@
 package compiler.core;
 
-import compiler.core.ByteText;
 import std.fs.Path as FsPath;
 import std.text.TextIndex;
 
@@ -50,7 +49,7 @@ class Paths {
 	/** Whether `path` starts at a root: with `/` or `\`, or with a drive letter like `C:`. */
 	public static function isAbsolute(path:String):Bool
 		return path.startsWith("/") || path.startsWith("\\")
-			|| path.byteLength() > 2 && ByteText.at(path, 1) == ":".code;
+			|| path.byteLength() > 2 && path.utf8Bytes().get(1) == ":".code;
 
 	/**
 	 * `path` without its last part, as written: `a/b` for `a/b/c`, `""` when it has no separator. A root (`/`, `C:/`,
@@ -114,7 +113,7 @@ class Paths {
 	public static function removeTrailingSlashes(path:String):String {
 		var result = path;
 		while ((result.endsWith("/") || result.endsWith("\\")) && result.byteLength() > 1
-			&& !(result.byteLength() == 3 && ByteText.at(result, 1) == ":".code))
+			&& !(result.byteLength() == 3 && result.utf8Bytes().get(1) == ":".code))
 			result = result.slice(result.startIndex(), lastSeparator(result));
 		return result;
 	}
@@ -156,8 +155,8 @@ class Paths {
 		if (!StringTools.startsWith(candidateKey, rootKey))
 			return false;
 		return StringTools.endsWith(rootKey, "/")
-			|| (candidateKey.byteLength() > rootKey.byteLength() && ByteText.at(candidateKey,
-			rootKey.byteLength()) == "/".code);
+			|| (candidateKey.byteLength() > rootKey.byteLength()
+			&& candidateKey.utf8Bytes().get(rootKey.byteLength()) == "/".code);
 	}
 
 	/** Whether `path` starts with a Windows UNC/extended prefix (`//host/...`, `//?/C:/...`) rather than `///...`. */
@@ -167,22 +166,22 @@ class Paths {
 	/** Whether `path` has a `//`, trailing `/`, or `.` / `..` segment that collapsing would change. */
 	static function needsPathNormalize(path:String, startIndex:Int = 0):Bool {
 		var length = path.byteLength();
-		if (length > 1 && ByteText.at(path, length - 1) == "/".code)
+		if (length > 1 && path.utf8Bytes().get(length - 1) == "/".code)
 			return true;
 		var index = startIndex;
 		while (index < length) {
-			var code = ByteText.at(path, index);
+			var code = path.utf8Bytes().get(index);
 			if (code == "/".code) {
-				if (index + 1 < length && ByteText.at(path, index + 1) == "/".code)
+				if (index + 1 < length && path.utf8Bytes().get(index + 1) == "/".code)
 					return true;
 			} else if (code == ".".code
-				&& (index == 0 || ByteText.at(path, index - 1) == "/".code
-				|| (index == 2 && ByteText.at(path, 1) == ":".code))) {
+				&& (index == 0 || path.utf8Bytes().get(index - 1) == "/".code
+				|| (index == 2 && path.utf8Bytes().get(1) == ":".code))) {
 				var next = index + 1;
-				if (next == length || ByteText.at(path, next) == "/".code)
+				if (next == length || path.utf8Bytes().get(next) == "/".code)
 					return true;
-				if (ByteText.at(path, next) == ".".code
-					&& (next + 1 == length || ByteText.at(path, next + 1) == "/".code))
+				if (path.utf8Bytes().get(next) == ".".code
+					&& (next + 1 == length || path.utf8Bytes().get(next + 1) == "/".code))
 					return true;
 			}
 			index++;
@@ -193,7 +192,7 @@ class Paths {
 	/** Avoids allocating a lowercase copy when `text` has no uppercase or non-ASCII characters. */
 	static function toLowerIfNeeded(text:String):String {
 		for (index in 0...text.byteLength()) {
-			var code = ByteText.at(text, index);
+			var code = text.utf8Bytes().get(index);
 			if ((code >= 128 || (code >= "A".code && code <= "Z".code)))
 				return text.toLowerCase();
 		}

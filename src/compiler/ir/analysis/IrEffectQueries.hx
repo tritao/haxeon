@@ -1,6 +1,5 @@
 package compiler.ir.analysis;
 
-import compiler.core.ByteText;
 import compiler.core.StdlibNames;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -116,7 +115,7 @@ class IrEffectQueries {
 	 * and write no Haxe object fields or globals.
 	 */
 	public static function isLengthPreservingRuntimeCall(name:String, allowMap:Bool = true):Bool {
-		if (name.byteLength() < 7 || ByteText.at(name, 0) != 95 || ByteText.at(name, 1) != 95)
+		if (name.byteLength() < 7 || name.utf8Bytes().get(0) != 95 || name.utf8Bytes().get(1) != 95)
 			return false;
 		if (name == "__int64_to_string")
 			return true;

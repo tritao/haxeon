@@ -18,7 +18,6 @@ import compiler.types.TypedBody;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.AnonymousTypeRegistry;
-import compiler.types.typing.TextPrefix;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.keypaths.KeyPathTyping.KeyPathDefinition;
 
@@ -65,7 +64,7 @@ class KeyPathRuntime {
 			var span = definition.span,
 				pathType = TKeyPath(definition.root, definition.value, definition.writable),
 				cacheName = cacheOwner(definition),
-				fieldName = "$p$" + TextPrefix.of(TextDigest.sha256(name), 32),
+				fieldName = "$p$" + TextDigest.sha256(name).utf8Bytes().take(32),
 				cache = caches.get(cacheName);
 			new AnonymousTypeRegistry(session).register(pathType);
 			if (cache == null) {
@@ -176,8 +175,8 @@ class KeyPathRuntime {
 			case TInstance(_, name, _): name;
 			default: throw new InternalError("Invalid key path root");
 		};
-		return rootName + CACHE_SEPARATOR + TextPrefix.of(TextDigest.sha256(SemanticSignature.type(definition.root)),
-			16);
+		return rootName + CACHE_SEPARATOR
+			+ TextDigest.sha256(SemanticSignature.type(definition.root)).utf8Bytes().take(16);
 	}
 
 	static inline function nilId(b:TypedBodyBuilder, type:CompilerType, span:SourceSpan):TypedExprId

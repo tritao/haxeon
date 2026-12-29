@@ -18,7 +18,6 @@ import compiler.types.typing.BodyTyper;
 import compiler.types.typing.GenericElaboration;
 import compiler.types.typing.HelperRequests.HelperRequest;
 import compiler.types.typing.HelperRequests;
-import compiler.types.typing.TextPrefix;
 import compiler.types.typing.TypingSession;
 
 /**
@@ -42,9 +41,8 @@ class EnumConformanceMethods {
 	/** The helper for `method` of the enum `type`, with the method's own `typeArguments` when it is generic. */
 	public static function name(type:CompilerType, method:String, ?typeArguments:Array<CompilerType>):String
 		return PREFIX + method + ":"
-			+ TextPrefix.of(TextDigest.sha256(compiler.semantic.SemanticSignature.type(type)
-			+ typeArgumentsSignature(typeArguments)),
-			32);
+			+ TextDigest.sha256(compiler.semantic.SemanticSignature.type(type)
+			+ typeArgumentsSignature(typeArguments)).utf8Bytes().take(32);
 
 	/**
 	 * What the helper serves for its enum type: the method, and for a generic method its type arguments, since each of

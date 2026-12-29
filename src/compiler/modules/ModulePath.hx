@@ -1,6 +1,5 @@
 package compiler.modules;
 
-import compiler.core.ByteText;
 import compiler.core.QualifiedName;
 
 /** Canonicalizes source file paths into dot-separated module identities. */
@@ -14,15 +13,16 @@ class ModulePath {
 
 	public static function fromFile(path:String):String {
 		var start = 0, end = path.byteLength();
-		while (start + 1 < end && ByteText.at(path, start) == ".".code && isSeparator(ByteText.at(path, start + 1)))
+		while (start + 1 < end && path.utf8Bytes().get(start) == ".".code
+			&& isSeparator(path.utf8Bytes().get(start + 1)))
 			start += 2;
 		if (end - start >= 3 && path.endsWith(".hx"))
 			end -= 3;
 		var segments:Array<String> = [], segmentStart = start;
 		for (cursor in start...end + 1)
-			if (cursor == end || isSeparator(ByteText.at(path, cursor))) {
+			if (cursor == end || isSeparator(path.utf8Bytes().get(cursor))) {
 				if (cursor > segmentStart)
-					segments.push(ByteText.slice(path, segmentStart, cursor));
+					segments.push(path.utf8Bytes().slice(segmentStart, cursor));
 				segmentStart = cursor + 1;
 			}
 		return segments.join(".");
@@ -51,41 +51,41 @@ class ModulePath {
 	public static function declaredPackage(text:String):String {
 		var index = 0, length = text.byteLength();
 		if (text.startsWith("#!")) {
-			while (index < length && ByteText.at(text, index) != "\n".code)
+			while (index < length && text.utf8Bytes().get(index) != "\n".code)
 				index++;
 			if (index == length)
 				return "";
 		}
 		while (index < length) {
-			var code = ByteText.at(text, index);
+			var code = text.utf8Bytes().get(index);
 			if (code == " ".code || code == "\t".code || code == "\n".code || code == "\r".code) {
 				index++;
-			} else if (ByteText.startsAt(text, index, "\uFEFF")) {
+			} else if (text.utf8Bytes().startsAt(index, "\uFEFF")) {
 				index += 3;
-			} else if (ByteText.startsAt(text, index, "//")) {
-				while (index < length && ByteText.at(text, index) != "\n".code)
+			} else if (text.utf8Bytes().startsAt(index, "//")) {
+				while (index < length && text.utf8Bytes().get(index) != "\n".code)
 					index++;
-			} else if (ByteText.startsAt(text, index, "/*")) {
+			} else if (text.utf8Bytes().startsAt(index, "/*")) {
 				index += 2;
-				while (index < length && !ByteText.startsAt(text, index, "*/"))
+				while (index < length && !text.utf8Bytes().startsAt(index, "*/"))
 					index++;
 				index = index < length ? index + 2 : length;
 			} else {
 				break;
 			}
 		}
-		if (!ByteText.startsAt(text, index, "package"))
+		if (!text.utf8Bytes().startsAt(index, "package"))
 			return "";
 		var after = index + 7;
 		if (after < length) {
-			var next = ByteText.at(text, after);
+			var next = text.utf8Bytes().get(after);
 			if (next != " ".code && next != "\t".code && next != "\n".code && next != "\r".code && next != ";".code)
 				return ""; // an identifier such as `packageName`, not the keyword
 		}
 		var end = after;
-		while (end < length && ByteText.at(text, end) != ";".code)
+		while (end < length && text.utf8Bytes().get(end) != ";".code)
 			end++;
-		return end == length ? "" : StringTools.trim(ByteText.slice(text, after, end));
+		return end == length ? "" : StringTools.trim(text.utf8Bytes().slice(after, end));
 	}
 
 	/**

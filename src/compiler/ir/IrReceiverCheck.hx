@@ -1,7 +1,5 @@
 package compiler.ir;
 
-import compiler.core.ByteText;
-
 /** Target-independent null check for a receiver whose method call is lowered or inlined. */
 class IrReceiverCheck {
 	public static inline final NAME = "$receiver:check";
@@ -37,13 +35,13 @@ class IrReceiverCheck {
 	 * checks the array as a receiver. An allocation has no array yet and a cast passes null through.
 	 */
 	public static function readsArray(name:String):Bool
-		return name.byteLength() > 8 && ByteText.at(name, 0) == 95 && ByteText.at(name, 1) == 95
-			&& ByteText.at(name, 2) == 97 && StringTools.startsWith(name, "__array_")
+		return name.byteLength() > 8 && name.utf8Bytes().get(0) == 95 && name.utf8Bytes().get(1) == 95
+			&& name.utf8Bytes().get(2) == 97 && StringTools.startsWith(name, "__array_")
 			&& !allocatesArray(name) && name != "__array_check_cast"
 			&& compiler.ir.passes.enums.IrArrayRuntimeNatives.isStorage(name);
 
 	/** Whether a call of `name` makes a new array, which is never null. */
 	public static function allocatesArray(name:String):Bool
-		return name.byteLength() > 14 && ByteText.at(name, 0) == 95 && ByteText.at(name, 1) == 95
-			&& ByteText.at(name, 2) == 97 && StringTools.startsWith(name, "__array_alloc_");
+		return name.byteLength() > 14 && name.utf8Bytes().get(0) == 95 && name.utf8Bytes().get(1) == 95
+			&& name.utf8Bytes().get(2) == 97 && StringTools.startsWith(name, "__array_alloc_");
 }

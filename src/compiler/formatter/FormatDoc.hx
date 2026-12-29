@@ -1,6 +1,6 @@
 package compiler.formatter;
 
-import compiler.Utf16Text;
+import std.text.Utf16;
 
 /** Small document algebra used by the formatter layout engine. */
 enum FormatDoc {
@@ -32,7 +32,7 @@ class FormatDocTools {
 
 	public static function flatLength(doc:FormatDoc):Int
 		return switch doc {
-			case Text(value): Utf16Text.length(value);
+			case Text(value): Utf16.unitCount(value);
 			case HardLine: 0;
 			case SoftLine(_): 1;
 			case Concat(items):

@@ -1,7 +1,5 @@
 package compiler.core;
 
-import compiler.core.ByteText;
-
 /**
  * The standard-library declarations the compiler knows by name: the types it checks for, the modules it loads, and the
  * functions it calls or recognizes. The compiler names them only through this table, so moving a declaration changes one
@@ -475,7 +473,7 @@ class StdlibNames {
 		return [
 			for (name in intrinsics.keys())
 				if (name.byteLength() > owner.byteLength() + 1 && StringTools.startsWith(name, owner)
-				&& ByteText.at(name, owner.byteLength()) == ".".code
+				&& name.utf8Bytes().get(owner.byteLength()) == ".".code
 				&& QualifiedName.parent(name) == owner) QualifiedName.last(name)
 		];
 
@@ -488,7 +486,7 @@ class StdlibNames {
 			return true;
 		var start = declaration.byteLength() - callee.byteLength();
 		return start > 0
-			&& ByteText.at(declaration, start - 1) == ".".code
+			&& declaration.utf8Bytes().get(start - 1) == ".".code
 			&& callee.contains(".")
 			&& !callee.startsWith(".")
 			&& declaration.endsWith(callee);

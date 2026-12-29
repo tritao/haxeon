@@ -1,6 +1,5 @@
 package compiler.core;
 
-import compiler.core.ByteText;
 import sys.thread.Mutex;
 
 /**
@@ -96,9 +95,9 @@ class SymbolTable {
 		var len = name.byteLength();
 		var h = len;
 		if (len > 0) {
-			h = h * 31 + ByteText.at(name, 0);
-			h = h * 31 + ByteText.at(name, len - 1);
-			h = h * 31 + ByteText.at(name, len >>> 1);
+			h = h * 31 + name.utf8Bytes().get(0);
+			h = h * 31 + name.utf8Bytes().get(len - 1);
+			h = h * 31 + name.utf8Bytes().get(len >>> 1);
 		}
 		h ^= h >>> 8;
 		return shards[h & (SHARD_COUNT - 1)];

@@ -1,6 +1,5 @@
 package compiler.core;
 
-import compiler.core.ByteText;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
@@ -28,7 +27,7 @@ class EmbeddedText {
 		if (relative.isEmpty() || Paths.isAbsolute(relative))
 			throw error('$caller requires a nonempty relative path', span);
 		for (index in 0...relative.byteLength())
-			if (ByteText.at(relative, index) == 0)
+			if (relative.utf8Bytes().get(index) == 0)
 				throw error('$caller paths cannot contain NUL', span);
 		var path = try Paths.normalize(FileSystem.absolutePath(Paths.join([
 			Paths.directory((from ?? span.file).physicalPath),

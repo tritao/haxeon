@@ -1,6 +1,5 @@
 package compiler.types.analysis;
 
-import compiler.core.ByteText;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
@@ -405,7 +404,7 @@ class LocalBindingChecker extends BindingWalker {
 			var local = locals.get(declaration);
 			// A built-in type's name starts with a capital, which few locals' do.
 			if (local == null || isExempt(declaration) || local.name.isEmpty()
-				|| !isCapital(ByteText.at(local.name, 0)))
+				|| !isCapital(local.name.utf8Bytes().get(0)))
 				continue;
 			var statics = compiler.runtime.BuiltinMethods.staticsOf(local.name);
 			if (statics == null || statics.length == 0)
@@ -426,11 +425,11 @@ class LocalBindingChecker extends BindingWalker {
 			return false;
 		// Read in place, allocating nothing: in an ASCII name a code unit is a byte, and any other is refused at its first unit
 		// that is not.
-		var first = ByteText.at(name, 0);
+		var first = name.utf8Bytes().get(0);
 		if (!(first >= "a".code && first <= "z".code) && !(first >= "A".code && first <= "Z".code))
 			return false;
 		for (index in 1...name.byteLength())
-			if (!isIdentifierPart(ByteText.at(name, index)))
+			if (!isIdentifierPart(name.utf8Bytes().get(index)))
 				return false;
 		return true;
 	}
@@ -451,15 +450,17 @@ class LocalBindingChecker extends BindingWalker {
 	 */
 	/** The first offset from `from` before `limit` in `bytes` where `name` is written as a whole word, or -1. */
 	public static function wordAt(bytes:haxe.io.Bytes, name:String, from:Int, limit:Int):Int {
+		if (name.isEmpty())
+			return -1;
 		var length = name.byteLength(),
 			last = (limit > bytes.length ? bytes.length : limit) - length,
-			first = ByteText.at(name, 0);
+			first = name.utf8Bytes().get(0);
 		var at = from < 0 ? 0 : from;
 		while (at <= last) {
 			if (bytes.get(at) == first && (at == 0 || !isIdentifierPart(bytes.get(at - 1)))
 				&& (at + length >= bytes.length || !isIdentifierPart(bytes.get(at + length)))) {
 				var index = 1;
-				while (index < length && bytes.get(at + index) == ByteText.at(name, index))
+				while (index < length && bytes.get(at + index) == name.utf8Bytes().get(index))
 					index++;
 				if (index == length)
 					return at;

@@ -1,6 +1,5 @@
 package compiler.syntax;
 
-import compiler.core.ByteText;
 import compiler.core.QualifiedName;
 import haxe.io.Bytes;
 
@@ -49,10 +48,10 @@ class NameTable {
 	public function member(owner:String, member:String):String {
 		var hash = 0x811c9dc5;
 		for (index in 0...owner.byteLength())
-			hash = (hash ^ ByteText.at(owner, index)) * 0x01000193;
+			hash = (hash ^ owner.utf8Bytes().get(index)) * 0x01000193;
 		hash = (hash ^ ".".code) * 0x01000193;
 		for (index in 0...member.byteLength())
-			hash = (hash ^ ByteText.at(member, index)) * 0x01000193;
+			hash = (hash ^ member.utf8Bytes().get(index)) * 0x01000193;
 		var slot = hash & mask;
 		while (true) {
 			var name = names[slot];
@@ -80,7 +79,7 @@ class NameTable {
 		if (length != end - start)
 			return false;
 		for (index in 0...length)
-			if (ByteText.at(name, index) != source.get(start + index))
+			if (name.utf8Bytes().get(index) != source.get(start + index))
 				return false;
 		return true;
 	}

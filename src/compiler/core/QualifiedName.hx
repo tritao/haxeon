@@ -1,7 +1,5 @@
 package compiler.core;
 
-import compiler.core.ByteText;
-
 /** Operations on canonical dot-separated compiler names. */
 class QualifiedName {
 	public static function parent(path:String):Null<String> {
@@ -27,16 +25,16 @@ class QualifiedName {
 	/** Whether `path` is `owner + "." + name`, found without building it. */
 	public static function isMember(path:String, owner:String, name:String):Bool
 		return path.byteLength() == owner.byteLength() + 1 + name.byteLength()
-			&& ByteText.at(path, owner.byteLength()) == ".".code && path.startsWith(owner) && path.endsWith(name);
+			&& path.utf8Bytes().get(owner.byteLength()) == ".".code && path.startsWith(owner) && path.endsWith(name);
 
 	public static function split(path:String):Array<String> {
 		var parts:Array<String> = [], length = path.byteLength(), start = 0;
 		for (cursor in 0...length)
-			if (ByteText.at(path, cursor) == ".".code) {
-				parts.push(ByteText.slice(path, start, cursor));
+			if (path.utf8Bytes().get(cursor) == ".".code) {
+				parts.push(path.utf8Bytes().slice(start, cursor));
 				start = cursor + 1;
 			}
-		parts.push(ByteText.slice(path, start, length));
+		parts.push(path.utf8Bytes().slice(start, length));
 		return parts;
 	}
 

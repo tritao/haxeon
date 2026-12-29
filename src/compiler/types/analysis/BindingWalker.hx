@@ -1,6 +1,5 @@
 package compiler.types.analysis;
 
-import compiler.core.ByteText;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstExpression;
@@ -194,7 +193,7 @@ class BindingWalker implements AstChildVisitor {
 			return name.byteLength();
 		// A root is a declared name, which is ASCII: its code units are its bytes.
 		var length = 0;
-		while (ByteText.at(name, length) != ".".code)
+		while (name.utf8Bytes().get(length) != ".".code)
 			length++;
 		return length;
 	}

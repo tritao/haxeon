@@ -1,6 +1,5 @@
 package compiler.modules;
 
-import compiler.core.ByteText;
 import compiler.core.WideDigest;
 import compiler.modules.UnitSelector.RequiredFunctions;
 import haxe.io.Bytes;
@@ -105,7 +104,7 @@ class UnitDigest {
 	static function appendHex32(buf:StringBuf, value:Int):Void {
 		var shift = 28;
 		while (shift >= 0) {
-			buf.addChar(ByteText.at(HEX_CHARS, (value >>> shift) & 0xF));
+			buf.addChar(HEX_CHARS.utf8Bytes().get((value >>> shift) & 0xF));
 			shift -= 4;
 		}
 	}
@@ -113,7 +112,7 @@ class UnitDigest {
 	static function parseHex32(hex:String, offset:Int):Null<Int> {
 		var value = 0;
 		for (i in 0...8) {
-			var code = ByteText.at(hex, offset + i);
+			var code = hex.utf8Bytes().get(offset + i);
 			var nibble:Int;
 			if (code >= 48 && code <= 57)
 				nibble = code - 48;

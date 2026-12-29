@@ -1,6 +1,5 @@
 package compiler.core;
 
-import compiler.core.ByteText;
 import sys.thread.Mutex;
 
 /** Immutable source text and its diagnostic path for one compiler input. */
@@ -74,7 +73,7 @@ class SourceFile {
 		this.path = path;
 		var pathHash:Int = cast 0x811C9DC5;
 		for (index in 0...path.byteLength())
-			pathHash = (pathHash ^ ByteText.at(path, index)) * 16777619;
+			pathHash = (pathHash ^ path.utf8Bytes().get(index)) * 16777619;
 		this.pathHash = pathHash;
 		this.physicalPath = physicalPath ?? path;
 		this.text = text;
@@ -377,7 +376,7 @@ class SourceFile {
 		if (offset < 0 || offset + length > bytes.length)
 			return -1;
 		for (index in 0...length)
-			if (bytes.get(offset + index) != ByteText.at(text, index))
+			if (bytes.get(offset + index) != text.utf8Bytes().get(index))
 				return -1;
 		return length;
 	}

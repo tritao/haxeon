@@ -4,7 +4,6 @@ import compiler.core.TextDigest;
 import compiler.semantic.SemanticSignature;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
-import compiler.types.typing.TextPrefix;
 
 /** Stable runtime descriptors retain the semantic arguments of a generic boxed enum. */
 class EnumRuntimeType {
@@ -18,8 +17,8 @@ class EnumRuntimeType {
 			case TNullable(inner), TAbstract(_, _, inner): name(inner);
 			case TInstance(NominalKind.Enum, name, arguments):
 				arguments.length == 0
-					? name.name : name.name + SEPARATOR + TextPrefix.of(TextDigest.sha256(SemanticSignature.type(type)),
-					HASH_LENGTH);
+					? name.name : name.name + SEPARATOR
+					+ TextDigest.sha256(SemanticSignature.type(type)).utf8Bytes().take(HASH_LENGTH);
 			default: null;
 		};
 

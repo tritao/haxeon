@@ -1,6 +1,5 @@
 package compiler.service;
 
-import compiler.core.ByteText;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
@@ -482,7 +481,9 @@ class LanguageServiceReferences {
 	}
 
 	static function startsLowercase(name:String):Bool {
-		var first = ByteText.at(name, 0);
+		if (name.isEmpty())
+			return false;
+		var first = name.utf8Bytes().get(0);
 		return first < "A".code || first > "Z".code;
 	}
 

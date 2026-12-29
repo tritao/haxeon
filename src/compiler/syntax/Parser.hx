@@ -1,6 +1,5 @@
 package compiler.syntax;
 
-import compiler.core.ByteText;
 import compiler.core.QualifiedName;
 import compiler.core.DiagnosticCode;
 import compiler.syntax.AstBody;
@@ -868,7 +867,7 @@ class Parser {
 				var suffixToken = check(TokenKind.In) ? advance() : consume(TokenKind.Identifier),
 					suffixName = textOf(suffixToken),
 					suffixSpan = spanOf(suffixToken),
-					firstCode = ByteText.at(suffixName, 0);
+					firstCode = suffixName.utf8Bytes().get(0);
 				if (!((firstCode >= "A".code && firstCode <= "Z".code)
 					|| (firstCode >= "a".code && firstCode <= "z".code)))
 					failAt(suffixSpan, 'Unit suffix "$suffixName" must start with an ASCII letter');
@@ -1381,7 +1380,7 @@ class Parser {
 			return anchor;
 		var hash:Int = cast 0x811C9DC5;
 		for (index in 0...anchor.byteLength())
-			hash = (hash ^ ByteText.at(anchor, index)) * 16777619;
+			hash = (hash ^ anchor.utf8Bytes().get(index)) * 16777619;
 		return lambdaPath.step(lambdaPath.length - 1) + "~" + StringTools.hex(hash & 0x7FFFFFFF, 8);
 	}
 
@@ -6243,7 +6242,7 @@ class Parser {
 			normalized = normalizeNumericLiteral(textOf(token)),
 			value = ZERO;
 		for (index in (hexadecimal || binary ? 2 : 0)...normalized.byteLength()) {
-			var code = ByteText.at(normalized, index);
+			var code = normalized.utf8Bytes().get(index);
 			if (binary) {
 				if (Int64.compare(Int64.ushr(value, 63), ZERO) != 0)
 					fail(token, 'Integer literal "${textOf(token)}" is outside the supported range');
@@ -6292,18 +6291,18 @@ class Parser {
 	public static function splitQuantityLiteral(text:String):{spelling:String, suffix:String} {
 		var index = 0, length = text.byteLength();
 		while (index < length) {
-			var code = ByteText.at(text, index);
+			var code = text.utf8Bytes().get(index);
 			if ((code >= "0".code && code <= "9".code) || code == "_".code)
 				index++;
 			else
 				break;
 		}
-		if (index + 1 < length && ByteText.at(text, index) == ".".code) {
-			var next = ByteText.at(text, index + 1);
+		if (index + 1 < length && text.utf8Bytes().get(index) == ".".code) {
+			var next = text.utf8Bytes().get(index + 1);
 			if (next >= "0".code && next <= "9".code) {
 				index++;
 				while (index < length) {
-					var code = ByteText.at(text, index);
+					var code = text.utf8Bytes().get(index);
 					if ((code >= "0".code && code <= "9".code) || code == "_".code)
 						index++;
 					else
@@ -6312,15 +6311,15 @@ class Parser {
 			}
 		}
 		if (index + 1 < length) {
-			var exp = ByteText.at(text, index);
+			var exp = text.utf8Bytes().get(index);
 			if (exp == "e".code || exp == "E".code) {
-				var next = ByteText.at(text, index + 1);
+				var next = text.utf8Bytes().get(index + 1);
 				if ((next >= "0".code && next <= "9".code) || next == "+".code || next == "-".code) {
 					index++;
 					if (next == "+".code || next == "-".code)
 						index++;
 					while (index < length) {
-						var code = ByteText.at(text, index);
+						var code = text.utf8Bytes().get(index);
 						if ((code >= "0".code && code <= "9".code) || code == "_".code)
 							index++;
 						else
@@ -6330,8 +6329,8 @@ class Parser {
 			}
 		}
 		return {
-			spelling: ByteText.slice(text, 0, index),
-			suffix: ByteText.slice(text, index, length)
+			spelling: text.utf8Bytes().slice(0, index),
+			suffix: text.utf8Bytes().slice(index, length)
 		};
 	}
 
@@ -6374,17 +6373,17 @@ class Parser {
 	static function decodeString(text:String, span:SourceSpan):String {
 		var end = text.byteLength() - 1, escapeAt = byteFrom(text, "\\".code, 1, end);
 		if (escapeAt == end)
-			return ByteText.slice(text, 1, end);
+			return text.utf8Bytes().slice(1, end);
 		var out = new StringBuf(), start = 1;
 		while (escapeAt < end) {
-			out.add(ByteText.slice(text, start, escapeAt));
+			out.add(text.utf8Bytes().slice(start, escapeAt));
 			var escape = readEscape(text, escapeAt + 1, end, span);
 			out.add(escape.value);
 			start = escape.next;
 			escapeAt = byteFrom(text, "\\".code, start, end);
 		}
 		if (start < end)
-			out.add(ByteText.slice(text, start, end));
+			out.add(text.utf8Bytes().slice(start, end));
 		return out.toString();
 	}
 
@@ -6397,7 +6396,7 @@ class Parser {
 	static function readEscape(text:String, index:Int, end:Int, span:SourceSpan):{value:String, next:Int} {
 		if (index >= end)
 			return {value: "\\", next: index};
-		switch ByteText.at(text, index) {
+		switch text.utf8Bytes().get(index) {
 			case "n".code:
 				return {value: "\n", next: index + 1};
 			case "r".code:
@@ -6410,7 +6409,7 @@ class Parser {
 					invalidEscape("\\x needs two hexadecimal digits", span);
 				return {value: codePointString(code, span), next: index + 3};
 			case "u".code:
-				if (index + 1 < end && ByteText.at(text, index + 1) == "{".code) {
+				if (index + 1 < end && text.utf8Bytes().get(index + 1) == "{".code) {
 					var close = byteFrom(text, "}".code, index + 2, end);
 					if (close >= end || close == index + 2 || close - index - 2 > 6)
 						invalidEscape("\\u{...} needs one to six hexadecimal digits", span);
@@ -6422,8 +6421,8 @@ class Parser {
 				var unit = hexDigits(text, index + 1, 4, end);
 				if (unit < 0)
 					invalidEscape("\\u needs four hexadecimal digits", span);
-				if (unit >= 0xD800 && unit <= 0xDBFF && index + 6 < end && ByteText.at(text, index + 5) == "\\".code
-					&& ByteText.at(text, index + 6) == "u".code) {
+				if (unit >= 0xD800 && unit <= 0xDBFF && index + 6 < end && text.utf8Bytes().get(index + 5) == "\\".code
+					&& text.utf8Bytes().get(index + 6) == "u".code) {
 					var low = hexDigits(text, index + 7, 4, end);
 					if (low >= 0xDC00 && low <= 0xDFFF)
 						return {
@@ -6435,7 +6434,7 @@ class Parser {
 			case "0".code, "1".code, "2".code, "3".code:
 				var octal = 0, digits = 0;
 				while (digits < 3 && index + digits < end) {
-					var digit = ByteText.at(text, index + digits) - "0".code;
+					var digit = text.utf8Bytes().get(index + digits) - "0".code;
 					if (digit < 0 || digit > 7)
 						break;
 					octal = octal * 8 + digit;
@@ -6447,9 +6446,9 @@ class Parser {
 			default:
 				// Any other character stands for itself, whole.
 				var next = index + 1;
-				while (next < end && ByteText.at(text, next) & 0xC0 == 0x80)
+				while (next < end && text.utf8Bytes().get(next) & 0xC0 == 0x80)
 					next++;
-				return {value: ByteText.slice(text, index, next), next: next};
+				return {value: text.utf8Bytes().slice(index, next), next: next};
 		}
 	}
 
@@ -6459,7 +6458,7 @@ class Parser {
 			return -1;
 		var value = 0;
 		for (offset in 0...count) {
-			var code = ByteText.at(text, start + offset), digit = -1;
+			var code = text.utf8Bytes().get(start + offset), digit = -1;
 			if (code >= "0".code && code <= "9".code)
 				digit = code - "0".code;
 			else if (code >= "a".code && code <= "f".code)
@@ -6475,7 +6474,7 @@ class Parser {
 
 	/** Where the first byte `byte` from `from` on is, before `end`; `end` when there is none. */
 	static function byteFrom(text:String, byte:Int, from:Int, end:Int):Int {
-		while (from < end && ByteText.at(text, from) != byte)
+		while (from < end && text.utf8Bytes().get(from) != byte)
 			from++;
 		return from < end ? from : end;
 	}
@@ -6517,7 +6516,7 @@ class Parser {
 			return b.emitStringLiteral(decodeString(text, spanOf(token)), spanOf(token));
 		var parts:Array<AstExprId> = [], literal = new StringBuf(), index = 1, end = text.byteLength() - 1;
 		while (index < end) {
-			var character = ByteText.at(text, index);
+			var character = text.utf8Bytes().get(index);
 			if (character == "\\".code) {
 				var escape = readEscape(text, index + 1, end, spanOf(token));
 				literal.add(escape.value);
@@ -6526,19 +6525,19 @@ class Parser {
 			}
 			if (character != "$".code) {
 				var next = index + 1;
-				while (next < end && ByteText.at(text, next) != "\\".code && ByteText.at(text, next) != "$".code)
+				while (next < end && text.utf8Bytes().get(next) != "\\".code && text.utf8Bytes().get(next) != "$".code)
 					next++;
-				literal.add(ByteText.slice(text, index, next));
+				literal.add(text.utf8Bytes().slice(index, next));
 				index = next;
 				continue;
 			}
-			if (index + 1 < end && ByteText.at(text, index + 1) == "$".code) {
+			if (index + 1 < end && text.utf8Bytes().get(index + 1) == "$".code) {
 				literal.add("$");
 				index += 2;
 				continue;
 			}
-			if (index + 1 >= end || (ByteText.at(text, index + 1) != "{".code
-				&& !isInterpolationIdentifierStart(ByteText.at(text, index + 1)))) {
+			if (index + 1 >= end || (text.utf8Bytes().get(index + 1) != "{".code
+				&& !isInterpolationIdentifierStart(text.utf8Bytes().get(index + 1)))) {
 				literal.add("$");
 				index++;
 				continue;
@@ -6546,17 +6545,17 @@ class Parser {
 			appendStringLiteralCol(b, parts, literal.toString(), spanOf(token));
 			literal = new StringBuf();
 			var expressionStart = index + 1, expressionEnd = expressionStart;
-			if (expressionStart < end && ByteText.at(text, expressionStart) == "{".code) {
+			if (expressionStart < end && text.utf8Bytes().get(expressionStart) == "{".code) {
 				expressionStart++;
 				expressionEnd = interpolationEnd(text, expressionStart, end, spanOf(token));
 				index = expressionEnd + 1;
 			} else {
 				while (expressionEnd < end
-					&& isInterpolationIdentifierPart(ByteText.at(text, expressionEnd)))
+					&& isInterpolationIdentifierPart(text.utf8Bytes().get(expressionEnd)))
 					expressionEnd++;
 				index = expressionEnd;
 			}
-			var expression = parseInterpolatedExpressionCol(ByteText.slice(text, expressionStart, expressionEnd),
+			var expression = parseInterpolatedExpressionCol(text.utf8Bytes().slice(expressionStart, expressionEnd),
 				spanOf(token), expressionStart);
 			parts.push(b.emitTextOf(expression, b.exprSpanAt(expression)));
 		}
@@ -6578,19 +6577,19 @@ class Parser {
 	public static function interpolationEnd(text:String, start:Int, end:Int, span:SourceSpan):Int {
 		var depth = 1, index = start;
 		while (index < end) {
-			var code = ByteText.at(text, index),
-				next = index + 1 < end ? ByteText.at(text, index + 1) : -1;
+			var code = text.utf8Bytes().get(index),
+				next = index + 1 < end ? text.utf8Bytes().get(index + 1) : -1;
 			if (code == "/".code && next == "/".code) {
 				index += 2;
-				while (index < end && ByteText.at(text, index) != "\n".code)
+				while (index < end && text.utf8Bytes().get(index) != "\n".code)
 					index++;
 				continue;
 			}
 			if (code == "/".code && next == "*".code) {
 				index += 2;
 				while (index + 1 < end
-					&& !(ByteText.at(text, index) == "*".code
-					&& ByteText.at(text, index + 1) == "/".code))
+					&& !(text.utf8Bytes().get(index) == "*".code
+					&& text.utf8Bytes().get(index + 1) == "/".code))
 					index++;
 				index = index + 2 <= end ? index + 2 : end;
 				continue;
@@ -6600,8 +6599,8 @@ class Parser {
 				index++;
 				var escaped = false;
 				while (index < end) {
-					var sc = ByteText.at(text, index),
-						sn = index + 1 < end ? ByteText.at(text, index + 1) : -1;
+					var sc = text.utf8Bytes().get(index),
+						sn = index + 1 < end ? text.utf8Bytes().get(index + 1) : -1;
 					if (escaped) {
 						escaped = false;
 						index++;

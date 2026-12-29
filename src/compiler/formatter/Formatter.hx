@@ -1,6 +1,6 @@
 package compiler.formatter;
 
-import compiler.Utf16Text;
+import std.text.Utf16;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Maps;
@@ -48,7 +48,7 @@ final class Formatter {
 				units = UnwrappedLineBuilder.build(tokens, syntax, comments),
 				rendered = renderUnits(units, tokens, syntax, config),
 				newline = source.contains("\r\n") ? "\r\n" : "\n";
-			if (rangeStart != null && rangeEnd != null && (rangeStart > 0 || rangeEnd < Utf16Text.length(source)))
+			if (rangeStart != null && rangeEnd != null && (rangeStart > 0 || rangeEnd < Utf16.unitCount(source)))
 				result = formatRange(file, tokens, syntax, units, rendered, newline, rangeStart, rangeEnd);
 			else
 				result = joinRendered(rendered, newline, StringTools.endsWith(source, "\n"));
@@ -254,8 +254,8 @@ final class Formatter {
 			units:Array<UnwrappedLine>, rendered:Array<RenderedUnit>,
 			newline:String, rangeStart:Int, rangeEnd:Int):String {
 		var start =
-			file.byteOffsetForStringOffset(Std.int(Math.max(0, Math.min(Utf16Text.length(file.text), rangeStart)))),
-			end = file.byteOffsetForStringOffset(Std.int(Math.max(0, Math.min(Utf16Text.length(file.text), rangeEnd)))),
+			file.byteOffsetForStringOffset(Std.int(Math.max(0, Math.min(Utf16.unitCount(file.text), rangeStart)))),
+			end = file.byteOffsetForStringOffset(Std.int(Math.max(0, Math.min(Utf16.unitCount(file.text), rangeEnd)))),
 			intersectingUnits = 0,
 			selectedUnit:Null<UnwrappedLine> = null;
 		for (unit in units)

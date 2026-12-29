@@ -1,6 +1,5 @@
 package compiler.core;
 
-import compiler.core.ByteText;
 import compiler.core.Diagnostic.UnresolvedName;
 
 /**
@@ -82,9 +81,9 @@ class NameMarker {
 	/** The name and the two candidates of the marker whose body `text` starts with, or null when it is malformed. */
 	static function markerParts(text:String):Null<Array<String>> {
 		var length = text.byteLength(), end = 0;
-		while (end < length && isMarkerCharacter(ByteText.at(text, end)))
+		while (end < length && isMarkerCharacter(text.utf8Bytes().get(end)))
 			end++;
-		var parts = ByteText.slice(text, 0, end).split(SEPARATOR);
+		var parts = text.utf8Bytes().slice(0, end).split(SEPARATOR);
 		return parts.length == 3 ? parts : null;
 	}
 
