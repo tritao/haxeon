@@ -38,6 +38,12 @@ class AotCompiler {
 	static inline final FORMAT = 1;
 
 	/**
+	 * The files and directories of the compiler's sources whose text `haxeon --help` and `--version` print: the CLI, the
+	 * project settings the help lists (lint rules and groups) and the lint rules the compiler server runs.
+	 */
+	public static final INFORMATION_SOURCES = ["cli", "project", "compiler/driver/CompilerServerProtocol.hx"];
+
+	/**
 	 * Whether `program` says, once, that the executable is stale and the compiler runs on the VM instead (`staleNotice`). The CLI
 	 * turns it on for builds that print progress, so a quiet build or a script says nothing.
 	 */
@@ -96,6 +102,43 @@ class AotCompiler {
 	public static function sources(home:String):Null<String> {
 		var source = Sdk.source(home);
 		return source == null ? null : Paths.join([source, "src"]);
+	}
+
+	/**
+	 * Whether the executable of checkout SDK `home` still prints what its sources say for help and the version: it was published
+	 * after every file of `INFORMATION_SOURCES` last changed. Only those commands may ask this instead of `current`, which
+	 * walks every source: it costs a `stat()` of a few dozen files, and an executable that is stale elsewhere still answers
+	 * them. False when in doubt, as in a release, which has no sources.
+	 */
+	public static function informationCurrent(home:String):Bool {
+		var source = sources(home);
+		if (source == null)
+			return false;
+		try {
+			var published = changedAt(stamp(home));
+			for (path in INFORMATION_SOURCES)
+				if (!unchangedSince(Paths.join([source, path]), published))
+					return false;
+			return true;
+		} catch (_:haxe.Exception) {
+			return false;
+		}
+	}
+
+	/** Whether the file `path`, or every file below the directory `path`, last changed in a second before `time`. */
+	static function unchangedSince(path:String, time:Float):Bool {
+		if (!FileSystem.isDirectory(path))
+			return changedAt(path) < time;
+		for (entry in Files.list(path).unwrap())
+			if (!unchangedSince(path + "/" + entry.name, time))
+				return false;
+		return true;
+	}
+
+	/** When the file `path` last changed, in milliseconds: its status change too, which no write can put back. */
+	static function changedAt(path:String):Float {
+		var stat = FileSystem.stat(path), modified = stat.mtime.getTime(), changed = stat.ctime.getTime();
+		return modified > changed ? modified : changed;
 	}
 
 	/**

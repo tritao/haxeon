@@ -43,7 +43,8 @@ if ! "$root_dir/scripts/haxeon" dev aot > "$work/build.log" 2>&1; then
 fi
 current || { echo "FAIL: haxeon doctor does not report a current compiler built ahead of time" >&2; exit 1; }
 
-# The haxeon command runs the CLI in the executable, or on the VM while the stamp is stale.
+# The haxeon command runs the CLI in the executable, or on the VM while the stamp is stale, and prints the same either way.
+# (`--version` stays in the executable while the sources it prints from are unchanged; `fmt` below runs on the VM.)
 version=$("$root_dir/scripts/haxeon" --version)
 cp "$stamp" "$work/stamp"
 echo stale > "$stamp"

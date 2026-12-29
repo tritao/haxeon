@@ -1,6 +1,11 @@
+import build.AotCompiler;
+import compiler.core.Paths;
 import compiler.driver.CompilerServerProtocol;
 import haxe.io.Path;
 import project.PackageManifest.LintManifest;
+import std.fs.Files;
+import sys.FileSystem;
+import sys.io.File;
 import sys.io.Process;
 
 class CliHelpMain {
@@ -38,6 +43,7 @@ class CliHelpMain {
 			}
 		}
 		help(["dev", "help"]);
+		informationFreshness();
 
 		// Verify `haxeon lint --help` stays in sync with LintManifest rules, --fix support, and --no-server rules.
 		var lintHelp = help(["lint"]);
@@ -67,6 +73,59 @@ class CliHelpMain {
 		for (rule in CompilerServerProtocol.LINT_RULES)
 			if (!containsRuleToken(noServerSection, rule))
 				throw 'haxeon lint --help (--no-server) is missing server lint rule "$rule"';
+	}
+
+	/** When help and the version may be printed without walking the sources (`AotCompiler.informationCurrent`). */
+	static function informationFreshness():Void {
+		// Help's constants come from these imports: each must be among the sources whose change makes it stale.
+		var sources = Needed.present(AotCompiler.sources(Needed.present(Sys.getEnv("HAXEON_SDK"), "HAXEON_SDK")),
+			"sources");
+		for (line in File.getContent(Paths.join([sources, "cli", "CliHelp.hx"])).split("\n")) {
+			if (!line.startsWith("import "))
+				continue;
+			var module = line.removePrefix("import ").removeSuffix(";").split(".");
+			// A module's name is the first capitalized part.
+			var path:Array<String> = [];
+			for (part in module) {
+				path.push(part);
+				var first = part.codePointAt(part.startIndex());
+				if (first >= "A".code && first <= "Z".code)
+					break;
+			}
+			var file = path.join("/") + ".hx";
+			if (AotCompiler.INFORMATION_SOURCES.filter(root -> file == root || file.startsWith(root + "/")).length == 0)
+				throw 'CliHelp imports $file, which AotCompiler.INFORMATION_SOURCES does not cover';
+		}
+
+		var home = Paths.join([
+			Needed.present(Sys.getEnv("HAXEON_SDK"), "HAXEON_SDK"),
+			"..",
+			'help-freshness-${Sys.time()}'
+		]),
+			help = Paths.join([home, "src", "cli", "CliHelp.hx"]),
+			stamp = AotCompiler.stamp(home);
+		for (directory in ["src/cli/nested", "src/project", "src/compiler/driver", "bin"])
+			FileSystem.createDirectory(Paths.join([home, directory]));
+		File.saveContent(Paths.join([home, "haxeon-sdk.toml"]), 'source = "$home"\n');
+		File.saveContent(help, "a");
+		File.saveContent(Paths.join([home, "src", "compiler", "driver", "CompilerServerProtocol.hx"]), "a");
+		function expect(current:Bool, when:String):Void
+			if (AotCompiler.informationCurrent(home) != current)
+				throw 'informationCurrent should be $current $when';
+		expect(false, "without a stamp");
+		// Times are whole seconds: a source must have changed in a second before the stamp's.
+		Sys.sleep(1.1);
+		File.saveContent(stamp, "digest\n");
+		expect(true, "with a stamp newer than every source");
+		File.saveContent(Paths.join([home, "src", "compiler", "driver", "Other.hx"]), "a");
+		expect(true, "after an edit outside the printed sources");
+		File.saveContent(help, "b");
+		expect(false, "after an edit to the help");
+		Sys.sleep(1.1);
+		File.saveContent(stamp, "digest\n");
+		File.saveContent(Paths.join([home, "src", "cli", "nested", "Added.hx"]), "a");
+		expect(false, "after a file is added below src/cli");
+		Files.removeTree(home).unwrap();
 	}
 
 	static function containsRuleToken(text:String, rule:String):Bool {

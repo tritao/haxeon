@@ -2,6 +2,7 @@ package cli;
 
 import build.AotCompiler;
 import build.HashLinkPath;
+import cli.CliHelp;
 import cli.LintMain;
 import cli.diagnostics.ModuleStatCommand;
 import cli.ffi.AuditMain;
@@ -73,7 +74,8 @@ class CompilerExecutable {
 	 */
 	static function cli(arguments:Array<String>):Void {
 		var home = Sdk.current();
-		if (home != null) {
+		// Help and the version need only the sources they print to be unchanged, not the whole compiler to be walked.
+		if (home != null && !(informational(arguments) && AotCompiler.informationCurrent(home))) {
 			var sources = new build.AotCompiler.SourcesDigest(home, null, null),
 				digest = sources.matching(AotCompiler.executable(home), AotCompiler.stamp(home));
 			if (digest == null) {
@@ -85,4 +87,13 @@ class CompilerExecutable {
 		}
 		Cli.run(arguments);
 	}
+
+	/** Whether `arguments` of the CLI only print help or the version (`cli.Cli.run`), and run no compiler. */
+	static function informational(arguments:Array<String>):Bool
+		return switch arguments {
+			case ["--help" | "-h" | "help" | "--version" | "version"]: true;
+			case ["help", _]: true;
+			case [command, "--help" | "-h"]: CliHelp.command(command) != null;
+			case _: false;
+		};
 }

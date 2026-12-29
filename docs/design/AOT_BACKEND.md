@@ -442,6 +442,10 @@ says where it is and whether it is current, and each place that would start the 
   instead (`hl haxeon-cli.hl ARGUMENTS`), so an edit to the CLI never runs an older CLI. Only the stamp check of a stale
   executable runs, which compares the digest of the sources as they are now with the one it was built from. To run the CLI's
   bytecode while the executable is current (to debug the CLI on the VM), remove or rename the executable.
+  `--help`, `help`, `--version`, `version` and `COMMAND --help` run no compiler, so they ask less
+  (`AotCompiler.informationCurrent`): only the sources whose text they print (`src/cli`, `src/project` and the server's lint
+  rules) must be unchanged since the executable was published, by their times. An edit elsewhere leaves the executable stale but
+  still answering them, rather than the VM compiling the CLI's bytecode to print help.
 - `CompilerClient.run` starts `haxeon-aot serve STATE` instead of `hl worker.hl STATE`, under a worker version of its own
   (`compiler-session-v9:aot`), so a bytecode worker of the same sources is not reused once the executable is installed. A worker
   profiled with `haxeon build --compiler-profile-port` stays on the VM, whose diagnostics port it is.
