@@ -209,6 +209,7 @@ const jitGroup = groups.find((g) => g.id === 'jit');
 const hello = aotGroup?.startup.find((row) => row.entry === 'haxeon-aot');
 const helloGo = aotGroup?.startup.find((row) => row.entry === 'go');
 const helloRust = aotGroup?.startup.find((row) => row.entry === 'rust');
+const helloCsharp = aotGroup?.startup.find((row) => row.entry === 'csharp-aot');
 const helloDartJit = jitGroup?.startup.find((row) => row.entry === 'dart-jit');
 
 const formatFaster = (other: number | undefined, self: number | undefined, label: string) => {
@@ -242,7 +243,8 @@ const startupCmp =
     : 'native cold start';
 const sizeCmp = [
   formatSmaller(helloGo?.exe_bytes, hello?.exe_bytes, 'Go'),
-  formatSmaller(helloRust?.exe_bytes, hello?.exe_bytes, 'Rust'),
+  formatSmaller(helloRust?.exe_bytes, hello?.exe_bytes, 'Rust') ??
+    formatSmaller(helloCsharp?.exe_bytes, hello?.exe_bytes, 'C#'),
 ]
   .filter(Boolean)
   .join(' · ');
@@ -417,7 +419,9 @@ const linPct = (val: number, maxVal: number) => Math.max(3, Math.min(100, (val /
 const initialAotBars = (clientPayload.runtimeGroups.find((g) => g.id === 'aot')?.rows ?? [])
   .filter((r) => r.headline && r.geomeanRatio != null)
   .sort((a, b) => (a.geomeanRatio ?? 999) - (b.geomeanRatio ?? 999));
+const initialAotMin = Math.min(...initialAotBars.map((r) => r.geomeanRatio ?? 1));
 const initialAotMax = Math.max(...initialAotBars.map((r) => r.geomeanRatio ?? 1));
+const initialRtLog = initialAotMax / Math.max(initialAotMin, 1e-6) > 5;
 
 const aotStartupHeadline = (aotGroup?.startup ?? []).filter((s) => s.headline);
 const aotStartupBySize = [...aotStartupHeadline].sort((a, b) => a.exe_bytes - b.exe_bytes);
@@ -945,6 +949,15 @@ const strippedNote =
               </button>
             </div>
 
+            <div class="seg-group" role="group" aria-label="Runtime bar scale">
+              <button type="button" class:list={['seg', { 'is-active': initialRtLog }]} data-rt-scale="log">
+                Log
+              </button>
+              <button type="button" class:list={['seg', { 'is-active': !initialRtLog }]} data-rt-scale="linear">
+                Linear
+              </button>
+            </div>
+
             <div class="seg-group" role="group" aria-label="Runtime variants" id="rt-view-group" hidden>
               <button type="button" class="seg is-active" data-rt-view="headline">
                 Headline
@@ -971,7 +984,7 @@ const strippedNote =
 
         <div class="chart-meta">
           <span id="rt-chart-title">
-            Native AOT — Overall geometric mean relative to Haxeon (1.00×) — lower is faster
+            Native AOT — Overall geometric mean relative to Haxeon (1.00×) — lower is faster ({initialRtLog ? 'log' : 'linear'} scale)
           </span>
           <span class="legend">
             <i class="swatch own" /> Haxeon
@@ -983,7 +996,7 @@ const strippedNote =
           {
             initialAotBars.map((row, idx) => {
               const val = row.geomeanRatio ?? 1;
-              const pct = linPct(val, initialAotMax);
+              const pct = initialRtLog ? logPct(val, initialAotMin, initialAotMax) : linPct(val, initialAotMax);
               return (
                 <div class:list={['bar-row', { 'is-own': row.isHaxeon, 'is-best': idx === 0 }]}>
                   <div class="bar-label">
@@ -1668,6 +1681,8 @@ const strippedNote =
     let rtMetric: 'time' | 'rss' = 'time';
     let rtProblem = 'geomean';
     let rtView: 'headline' | 'all' = 'headline';
+    let rtScale: 'log' | 'linear' =
+      document.querySelector<HTMLButtonElement>('[data-rt-scale].is-active')?.dataset.rtScale === 'log' ? 'log' : 'linear';
 
     const rtBarsEl = document.getElementById('rt-bars');
     const rtTitleEl = document.getElementById('rt-chart-title');
@@ -1701,6 +1716,7 @@ const strippedNote =
         .filter((r: any) => r.val != null && r.val > 0)
         .sort((a: any, b: any) => a.val - b.val);
 
+      const minVal = Math.min(...rows.map((r: any) => r.val), 1e-6);
       const maxVal = Math.max(...rows.map((r: any) => r.val), 1e-6);
       const haxeonVal = rows.find((r: any) => r.isHaxeon)?.val ?? rows[0]?.val ?? 1;
 
@@ -1713,12 +1729,12 @@ const strippedNote =
             : `${rtProblem} (${group.problems[pIdx].input}) — ${
                 rtMetric === 'time' ? 'median time, lower is faster' : 'peak memory, lower is leaner'
               }`;
-        rtTitleEl.textContent = `${group.shortHeading} — ${what}`;
+        rtTitleEl.textContent = `${group.shortHeading} — ${what} (${rtScale} scale)`;
       }
 
       rtBarsEl.innerHTML = rows
         .map((row: any, idx: number) => {
-          const pct = linPct(row.val, maxVal);
+          const pct = rtScale === 'log' ? logPct(row.val, minVal, maxVal) : linPct(row.val, maxVal);
           const primaryText =
             pIdx === -1 && rtMetric === 'time'
               ? fmtRatio(row.val)
@@ -1767,6 +1783,13 @@ const strippedNote =
       btn.addEventListener('click', () => {
         rtView = (btn.dataset.rtView as 'headline' | 'all') || 'headline';
         document.querySelectorAll('[data-rt-view]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        renderRuntimeChart();
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-rt-scale]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        rtScale = (btn.dataset.rtScale as 'log' | 'linear') || 'log';
+        document.querySelectorAll('[data-rt-scale]').forEach((b) => b.classList.toggle('is-active', b === btn));
         renderRuntimeChart();
       });
     });
