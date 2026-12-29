@@ -45,13 +45,6 @@ internal function isAscii(text:String):Bool {
 	return true;
 }
 
-/**
-	Whether `text` is ASCII, for the UTF-16 offsets Haxe's API counts: its count of units, which a compatible program keeps,
-	is its byte count exactly when it is.
- **/
-internal inline function unitsAreBytes(text:String):Bool
-	return utf8Length(text) == text.length;
-
 /** The offset of the code point that ends at `offset`, which is after the start of `text`. */
 internal function previous(text:String, offset:Int):Int {
 	var at = offset - 1;
@@ -108,32 +101,3 @@ internal function slice(text:String, start:Int, end:Int):String
 
 @:noGc internal function isContinuation(byte:Int):Bool
 	return byte & 0xC0 == 0x80;
-/**
-	The storage offset `units` UTF-16 units into `text`, counting on from `fromUnits` units at `fromOffset`, an earlier
-	pair: the Haxe API counts in units, and counting on from the last pair keeps a scan forward linear. In an ASCII text, and
-	for the text's end, nothing is counted.
- **/
-internal function offsetOfUnits(text:String, units:Int, fromUnits:Int, fromOffset:Int):Int {
-	var count = fromUnits, offset = fromOffset, end = end(text);
-	if (units >= text.length)
-		return end;
-	if (unitsAreBytes(text))
-		return units;
-	while (count < units && offset < end) {
-		count += codePointAt(text, offset) >= 0x10000 ? 2 : 1;
-		offset = next(text, offset);
-	}
-	return offset;
-}
-
-/** How many UTF-16 units come before the storage offset `offset` in `text`, counting on from an earlier pair. */
-internal function unitsOfOffset(text:String, offset:Int, fromUnits:Int, fromOffset:Int):Int {
-	if (unitsAreBytes(text))
-		return offset;
-	var count = fromUnits, at = fromOffset;
-	while (at < offset) {
-		count += codePointAt(text, at) >= 0x10000 ? 2 : 1;
-		at = next(text, at);
-	}
-	return count;
-}

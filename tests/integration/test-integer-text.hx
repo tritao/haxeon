@@ -14,7 +14,7 @@ import std.fs.Path;
 import std.script.Script;
 
 final ROOTS = ["stdlib/std", "src"];
-final IMPLEMENTATION = ["stdlib/std/text/Storage.hx"];
+final IMPLEMENTATION = ["stdlib/std/text/Storage.hx", "stdlib/std/text/Utf16.hx"];
 final HIDDEN = ["StringTools.fastCodeAt", "StringTools.unsafeCodeAt"];
 
 function excluded(path:String):Bool

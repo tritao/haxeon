@@ -49,7 +49,7 @@ self-build                       quick,ci    pool=quick-checks shard=checks -- b
 bootstrap-loads                  quick,ci    pool=quick-checks shard=self-hosting -- bash tests/integration/test-bootstrap-loads.sh
 driver-temp                      quick       pool=quick-checks -- scripts/haxeon dev run --cp tests --cp tests/compiler DriverTemporaryDirectoryMain
 # ADR 0012: std, the compiler and its tools and the packages read text through TextIndex, views and searches, not integer
-# positions. Storage reads offsets by design.
+# positions. Storage and Utf16 read offsets by design.
 integer-text                     ci          pool=quick-checks shard=checks -- scripts/haxeon tests/integration/test-integer-text.hx
 # nullSafety in haxeon.toml (strict/absent fail, warn is rejected, off stays quiet) and --macro nullSafety(...).
 null-safety-setting              ci          pool=quick-checks shard=checks -- scripts/haxeon tests/integration/test-null-safety-setting.hx

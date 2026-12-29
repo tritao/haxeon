@@ -1,6 +1,7 @@
 import std.regex.Program.SearchThreads;
 import std.regex.Regex;
 import std.text.Storage;
+import std.text.Utf16;
 
 private typedef ERegMatch = {
 	final pos:Int;
@@ -69,8 +70,8 @@ class EReg {
 			length = available;
 		if (last != value || position < knownPosition)
 			know(0, 0);
-		var start = Storage.offsetOfUnits(value, position, knownPosition, knownOffset),
-			end = Storage.offsetOfUnits(value, position + length, position, start);
+		var start = Utf16.offsetOfUnits(value, position, knownPosition, knownOffset),
+			end = Utf16.offsetOfUnits(value, position + length, position, start);
 		last = value;
 		know(position, start);
 		return remember(value, search(value, start, end));
@@ -98,9 +99,9 @@ class EReg {
 	/** Where the last match is in the string: its position and length. Throws when there is no match. */
 	public function matchedPos():ERegMatch {
 		var found = matchSlots(),
-			position = Storage.unitsOfOffset(last, found[0], knownPosition, knownOffset);
+			position = Utf16.unitsOfOffset(last, found[0], knownPosition, knownOffset);
 		know(position, found[0]);
-		return {pos: position, len: Storage.unitsOfOffset(last, found[1], position, found[0]) - position};
+		return {pos: position, len: Utf16.unitsOfOffset(last, found[1], position, found[0]) - position};
 	}
 
 	/** How many groups the last match has, the whole match counted. Throws when there is no match. */
