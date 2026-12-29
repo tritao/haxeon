@@ -1860,7 +1860,7 @@ class WireCodecGenerator {
 					else
 						b.pushStmt(b.emitVarId(fieldLocal(index), defaultValue(field.type, request.span),
 							request.span));
-					if (requiresWirePresence(field.type) && field.initializer == null)
+					if (mustBePresent(field))
 						b.pushStmt(b.emitVarId(fieldSeenLocal(index), b.emitBoolLiteral(false, TBool, request.span),
 							request.span));
 				}
@@ -1872,11 +1872,10 @@ class WireCodecGenerator {
 					request.span));
 				for (index in 0...fields.length) {
 					var field = fields[index].field;
-					if (requiresWirePresence(field.type) && field.initializer == null)
+					if (mustBePresent(field))
 						b.pushStmt(b.emitIfSingle(b.emitUnary(KNot, local(fieldSeenLocal(index), TBool, request.span),
 							TBool, request.span),
-							malformed('Missing required MessagePack field "${name}.${field.name}"', request.span),
-							request.span));
+							missingField(reader, name + "." + field.name, request.span), request.span));
 				}
 				var declaration = switch type {
 					case TAnonymous(_, _): null;
@@ -2178,7 +2177,7 @@ class WireCodecGenerator {
 				condition = matchesMemberKey(named ? 0 : wireField.id, wireField.wireName, span),
 				thenMark = b.markStmts();
 			emitDecodeFieldAssignment(session, classes, enums, field, fieldIndex, readerId, span);
-			if (requiresWirePresence(field.type) && field.initializer == null)
+			if (mustBePresent(field))
 				b.pushStmt(b.emitAssignId(fieldSeenLocal(fieldIndex), b.emitBoolLiteral(true, TBool, span), span));
 			var thenCount = b.stmtStack.length - thenMark,
 				thenStart = b.commitStmts(thenMark),
@@ -2222,6 +2221,22 @@ class WireCodecGenerator {
 		emitDecodeValueAssignment(session, classes, enums,
 			valId -> b.emitAssignId(fieldLocal(fieldIndex), valId, span), field.type, readerId, span);
 	}
+
+	/**
+	 * Whether decoding a record fails when `field` is absent. A declared initializer is the field's value then, in every
+	 * format. JsonWire requires every other field that cannot hold null (`@:optional` ones can, see `serializableFields`);
+	 * the other formats give scalars, strings and containers their empty value instead.
+	 */
+	function mustBePresent(field:TypedField):Bool
+		return field.initializer == null
+			&& (requiresWirePresence(field.type) || (format == JsonWire && !isNullableType(field.type)));
+
+	/** Fails the decode of a record that lacks `name`; a JsonWire reader adds where in the input the record is. */
+	function missingField(readerId:TypedExprId, name:String, span:SourceSpan):TypedStmtId
+		return format == JsonWire
+			? b.emitExpressionStmtId(readerCall1(readerId, "failMissingField", stringLiteral(name, span), TVoid, span),
+			span)
+			: malformed('Missing required MessagePack field "$name"', span);
 
 	function nullableValueField(session:TypingSession, field:TypedField):Bool
 		return field.initializer == null && requiresWirePresence(field.type)

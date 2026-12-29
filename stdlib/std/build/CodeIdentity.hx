@@ -8,6 +8,12 @@ import std.fs.Path;
 import std.process.Environment;
 #end
 
+#if !wasm
+/** The files of the loaded libraries on Windows and Apple systems; empty elsewhere. */
+@:hlNative("haxeon_runtime", "__sys_loaded_libraries")
+internal extern function nativeLoadedLibraries():Array<String>;
+#end
+
 /**
  * Which code and native libraries a running program was built from, for caches whose entries are only valid for the code that
  * computed them.
@@ -24,31 +30,21 @@ class CodeIdentity {
 
 	/**
 	 * The files of the shared libraries this process has loaded whose names start with `namePrefix`, as the loader maps them
-	 * (wherever they were found, sorted). Call it after the first call into the library, which is what loads it. Empty where the
-	 * loaded libraries cannot be listed (anything but Linux).
+	 * (wherever they were found, each once, sorted). Call it after the first call into the library, which is what loads it.
+	 * Lists on Linux, Windows and macOS; empty elsewhere. A library that is not a file, as macOS's system libraries in the
+	 * shared cache are not, is left out.
 	 */
 	public static function mappedLibraries(namePrefix:String):Array<String> {
 		#if wasm
 		return [];
 		#else
-		if (Environment.operatingSystem() != Linux)
-			return [];
-		var maps = switch Files.readText("/proc/self/maps") {
-			case Ok(text): text;
-			case Err(_): return [];
-		};
 		var seen = Map<String, Bool>();
 		var paths:Array<String> = [];
-		for (line in maps.split("\n")) {
-			var slash = line.find("/");
-			if (slash == null)
-				continue;
-			var path = line.slice(slash);
+		for (path in loadedFiles()) {
 			if (!Path.of(path).name().startsWith(namePrefix) || seen.exists(path))
 				continue;
-			if (Files.metadata(path) is Err(_)) {
+			if (Files.metadata(path) is Err(_))
 				continue;
-			}
 			seen.set(path, true);
 			paths.push(path);
 		}
@@ -56,6 +52,25 @@ class CodeIdentity {
 		return paths;
 		#end
 	}
+
+	#if !wasm
+	/** Every file the loader has mapped, possibly more than once. */
+	static function loadedFiles():Array<String> {
+		if (Environment.operatingSystem() != Linux)
+			return nativeLoadedLibraries();
+		var maps = switch Files.readText("/proc/self/maps") {
+			case Ok(text): text;
+			case Err(_): return [];
+		};
+		var paths:Array<String> = [];
+		for (line in maps.split("\n")) {
+			var slash = line.find("/");
+			if (slash != null)
+				paths.push(line.slice(slash));
+		}
+		return paths;
+	}
+	#end
 
 	/**
 	 * A fingerprint of the content of the shared libraries this process has loaded whose file names start with `namePrefix`

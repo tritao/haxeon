@@ -26,6 +26,9 @@ private class JsonWireReadFrame {
 	/** In a map, whether a pair's `[` has been read and its `]` not yet. */
 	public var inPair:Bool = false;
 
+	/** The name in a record, or the key in a map, of the value being read; null before it is read. */
+	public var key:Null<String> = null;
+
 	public function new(kind:JsonWireFrameKind)
 		this.kind = kind;
 }
@@ -93,8 +96,43 @@ class JsonWireReader {
 		}
 		if (frames.length == 0)
 			consumed = true;
+		else
+			noteKey(frames[frames.length - 1], token);
 		return token;
 	}
+
+	/** Remembers the key `token` is, if it is one, for `path`. */
+	function noteKey(frame:JsonWireReadFrame, token:JsonToken):Void
+		switch [frame.kind, token] {
+			case [Fields, Name(name)]:
+				frame.key = name;
+			case [Pairs, Text(key) | Name(key)] if (frame.key == null):
+				frame.key = key;
+			case [Pairs, Integer(key)] if (frame.key == null):
+				frame.key = '$key';
+			case _:
+		}
+
+	/** Where the value being read is, such as `$.items[2]`; a numbered record's field is written `["id:name"]`. */
+	function path():String {
+		var result = "$";
+		for (frame in frames) {
+			var key = frame.key ?? "";
+			result += switch frame.kind {
+				case Items: '[${frame.items - 1}]';
+				case Pairs: '["$key"]';
+				case Fields: '.$key';
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * Fails the decode: the record just read, at this point of the input, has no field `name`. Generated decoders call
+	 * it after the record's end.
+	 */
+	public function failMissingField(name:String):Void
+		throw WireFailure(Malformed('Missing required JsonWire field "$name" at ${path()}'));
 
 	/** Whether the whole value has been read. */
 	public function atEnd():Bool
@@ -254,6 +292,7 @@ class JsonWireReader {
 			case [Pairs, ListStart]:
 				take();
 				frame.inPair = true;
+				frame.key = null;
 				true;
 			case [Pairs, _]:
 				throw WireFailure(Malformed("Invalid JSON wire map pair"));

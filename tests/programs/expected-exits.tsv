@@ -737,6 +737,7 @@ wire-scalar-abstracts	42
 wire-readonly-array	42
 wire-readonly-map	42
 wire-struct-defaults	42
+wire-json-required	42
 scalar-closure-boundaries	42
 map-comprehension-value-storage	42
 duplicate-import-occurrences	42
@@ -976,6 +977,7 @@ std-lz4	42
 std-lz4-block	42
 std-segmented-bytes	42
 std-fs-tree-atomic	42
+code-identity-libraries	42
 std-worker-pool	42
 std-columns	42
 std-aead	42

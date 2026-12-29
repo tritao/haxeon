@@ -1,5 +1,10 @@
 #define HL_GC_WRITE_FAMILY "runtime/system"
 #include "runtime.h"
+#if defined(_WIN32)
+/* Version 2 binds EnumProcessModules to kernel32's K32EnumProcessModules (Windows 7), so nothing links psapi.lib. */
+#define PSAPI_VERSION 2
+#include <psapi.h>
+#endif
 #include <stdatomic.h>
 #if !defined(_WIN32)
 #include <pthread.h>
@@ -7,6 +12,7 @@
 #endif
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
+#include <mach-o/dyld.h>
 #include <sys/qos.h>
 #elif defined(__linux__) && !defined(__ANDROID__)
 #include <sys/syscall.h>
@@ -276,6 +282,87 @@ HL_PRIM int HL_NAME(__sys_operating_system)( void ) {
 #endif
 }
 DEFINE_PRIM(_I32,__sys_operating_system,_NO_ARG);
+
+#if defined(_WIN32)
+/* The file of `module` as a malloc'd path, or NULL when it cannot be read (it was unloaded meanwhile). */
+static wchar_t *hx_module_path( HMODULE module ) {
+	/* GetModuleFileNameW cuts a path that does not fit and answers the buffer's size; 32768 units hold any path. */
+	for( DWORD size = MAX_PATH; size <= 32768; size *= 2 ) {
+		wchar_t *path = (wchar_t *)malloc(size * sizeof(wchar_t));
+		if( path == NULL )
+			return NULL;
+		DWORD length = GetModuleFileNameW(module,path,size);
+		if( length > 0 && length < size )
+			return path;
+		free(path);
+		if( length == 0 )
+			return NULL;
+	}
+	return NULL;
+}
+#endif
+
+/*
+	The files of the images this process has loaded, the executable among them, in the loader's order
+	(std.build.CodeIdentity.mappedLibraries). Windows and Apple systems; empty elsewhere, where Linux programs read
+	/proc/self/maps instead.
+*/
+HL_PRIM varray *HL_NAME(__sys_loaded_libraries)( void ) {
+#if defined(_WIN32)
+	HMODULE *modules = NULL;
+	DWORD capacity = 256 * sizeof(HMODULE), needed = 0;
+	for(;;) {
+		HMODULE *grown = (HMODULE *)realloc(modules,capacity);
+		if( grown == NULL ) {
+			free(modules);
+			hl_error("Could not list the loaded libraries");
+		}
+		modules = grown;
+		if( !EnumProcessModules(GetCurrentProcess(),modules,capacity,&needed) ) {
+			needed = 0;
+			break;
+		}
+		if( needed <= capacity )
+			break;
+		capacity = needed;
+	}
+	int listed = (int)(needed / sizeof(HMODULE)), count = 0;
+	wchar_t **paths = listed == 0 ? NULL : (wchar_t **)malloc(listed * sizeof(wchar_t *));
+	for( int index = 0; paths != NULL && index < listed; index++ ) {
+		wchar_t *path = hx_module_path(modules[index]);
+		if( path != NULL )
+			paths[count++] = path;
+	}
+	free(modules);
+	varray *result = hl_alloc_array(hl_string_type,count);
+	vstring **target = hl_aptr(result,vstring *);
+	for( int index = 0; index < count; index++ ) {
+		hl_gc_store_ref(&target[index],hx_string_from_platform((vbyte *)paths[index]),hl_string_type);
+		free(paths[index]);
+	}
+	free(paths);
+	return result;
+#elif defined(__APPLE__)
+	/* Another thread may load or unload an image meanwhile: a name past the end is NULL, so the names are collected first. */
+	uint32_t listed = _dyld_image_count();
+	int count = 0;
+	const char **names = listed == 0 ? NULL : (const char **)malloc(listed * sizeof(char *));
+	for( uint32_t index = 0; names != NULL && index < listed; index++ ) {
+		const char *name = _dyld_get_image_name(index);
+		if( name != NULL && name[0] != 0 )
+			names[count++] = name;
+	}
+	varray *result = hl_alloc_array(hl_string_type,count);
+	vstring **target = hl_aptr(result,vstring *);
+	for( int index = 0; index < count; index++ )
+		hl_gc_store_ref(&target[index],hx_string_from_utf8(names[index]),hl_string_type);
+	free(names);
+	return result;
+#else
+	return hl_alloc_array(hl_string_type,0);
+#endif
+}
+DEFINE_PRIM(_ARR,__sys_loaded_libraries,_NO_ARG);
 
 HL_PRIM vstring *HL_NAME(__sys_get_env)( vstring *name ) {
 #if defined(_WIN32)

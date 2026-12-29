@@ -166,7 +166,7 @@ function readUnder(dir:Path, name:Path):Result<String, FileError> {
 
 - **External JSON:** `std.json.Json.parse(text)` returns `Result<JsonValue,JsonError>` and rejects duplicate keys. `value.field("x")?.asInteger()` yields `Null<Int64>`; also `asNumber()`, `asText()`. `Json.print(value)` writes plain JSON.
 - **Typed peers:** in `std.wire`, use `MessagePack` (Bytes) or `JsonWire` (versioned JSON). `MessagePack.encode(item)` and `MessagePack.decode<Item>(bytes)` generate codecs; decode returns `Result<Item,WireError>`. `MessagePackFrame.pack(payload)` frames bytes; `unpack(frame)` returns `Result<Bytes,WireError>`.
-  - Use concrete acyclic stored data, not Dynamic or computed properties. Validate after decoding: constructors can be bypassed even for finals. On HL both readers can throw `NullAccess` on a present required scalar abstract; decode its underlying scalar, then wrap.
+  - Use concrete acyclic stored data, not Dynamic or computed properties. `JsonWire` fails on a missing field unless it has a default, is `@:optional` or is `Null<T>`; `MessagePack` gives missing scalars and containers empty values. Validate after decoding: constructors can be bypassed even for finals. On HL both readers can throw `NullAccess` on a present required scalar abstract; decode its underlying scalar, then wrap.
   - For durable schemas run `haxeon lint --fix --pin-wire Item src/Item.hx` per declaration, including nested types. Pin all fields/cases or none; use unique positive IDs. Migrate name keys before renaming. Add nullable/defaulted fields; unknown fields can be skipped, unknown cases fail.
 
 ```haxe

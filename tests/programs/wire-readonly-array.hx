@@ -123,7 +123,7 @@ function checkRoots():Void {
 	expect(30, MessagePack.decode<ReadonlyArray<Int>>(nothing.getBytes()).isErr());
 	expect(31, Json.decode<ReadonlyArray<Int>>('["a"]').isErr());
 
-	// A missing array is empty, and a missing nullable one null.
+	// A missing array is empty, and a missing nullable one null; JsonWire requires the array.
 	final empty = Json.decode<Frozen>("{}").unwrap();
 	expect(32, empty.numbers.isEmpty() && empty.grid.isEmpty() && empty.names == null);
 	final noFields = MessagePackWriter();
@@ -131,7 +131,7 @@ function checkRoots():Void {
 	expect(33, MessagePack.decode<Frozen>(noFields.getBytes()).unwrap().points.isEmpty());
 	final noMembers = JsonWireWriter();
 	noMembers.writeMapHeader(0);
-	expect(34, JsonWire.decode<Frozen>(noMembers.getString()).unwrap().sparse.isEmpty());
+	expect(34, JsonWire.decode<Frozen>(noMembers.getString()).isErr());
 
 	final defaults = Json.decode<Defaults>("{}").unwrap();
 	expect(35, defaults.numbers.length == 2 && defaults.numbers[1] == 2);

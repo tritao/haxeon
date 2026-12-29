@@ -11,9 +11,26 @@ var restored = JsonWire.decode<MyRecord>(text);
 ```
 
 Codecs are inferred from those calls, including the supported types nested in
-records, enums, arrays, and maps. JSON uses the same key mode, defaults and
-required-field rules as [MessagePack](MESSAGEPACK.md). Unknown record members
-are skipped as complete values, including nested values.
+records, enums, arrays, and maps. JSON uses the same key mode and defaults as
+[MessagePack](MESSAGEPACK.md). Unknown record members are skipped as complete
+values, including nested values.
+
+## Required fields
+
+Decoding fails when a record lacks a field that has no initializer, is not
+`@:optional` (or `?name` in a typedef) and is not `Null<T>`. This is stricter
+than MessagePack, which gives a missing number, boolean, string, `Bytes`,
+array or map its empty value. A field with an initializer takes it, and an
+`@:optional` or `Null<T>` field takes `null`. An explicit `null` is accepted
+for a nullable field. The `Err` is `Malformed` and names the field and where
+its record is:
+
+```text
+Missing required JsonWire field "Item.count" at $.items[1]
+```
+
+In the path, `.name` is a member of an object, `[0]` an element of an array and
+`["key"]` an entry of a map or of a numbered record.
 
 On HashLink, a required scalar abstract can trigger `NullAccess` even when its
 field is present. Use the underlying scalar in the wire record and wrap it after

@@ -167,7 +167,8 @@ for each value. Exact byte-vector tests cover the stable numbered format.
 
 Decoding is permissive about field order and unknown record fields. Missing
 fields receive the documented defaults, or fail when a required record/enum
-field has no explicit default. If a map or record contains a duplicate
+field has no explicit default. [JsonWire](JSON_WIRE.md#required-fields) also
+requires scalar, string and container fields. If a map or record contains a duplicate
 key, the last occurrence wins. A top-level generated decode and
 `decodeWith` must consume exactly one value; trailing bytes are `TrailingData`. The
 low-level reader remains stream-oriented, so callers using it directly may
