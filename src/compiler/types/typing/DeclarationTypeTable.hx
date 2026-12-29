@@ -201,6 +201,12 @@ class DeclarationTypeTable implements DeclarationTypes {
 	/** The owner specializations whose shape is being made. */
 	final shaping:Map<String, Bool> = [];
 
+	/**
+	 * Whether a function's signature was asked for that this table had no seed of and no typer to make: the reader got Dynamic,
+	 * which is not what a build gives it.
+	 */
+	public var unanswered(default, null) = false;
+
 	/** The signature an earlier build gave an unannotated function this build does not type again (`seedFunctions`). */
 	var previousSignature:Null<(String) -> Null<InferredSignature>> = null;
 
@@ -695,10 +701,13 @@ class DeclarationTypeTable implements DeclarationTypes {
 					provisional;
 				}
 			case null:
-				if (typing == null)
-					return null;
-				if (!seed(fn, key))
+				if (!seed(fn, key)) {
+					if (typing == null) {
+						unanswered = true;
+						return null;
+					}
 					forceFunction(fn, key);
+				}
 				functionSignature(fn, key);
 		};
 	}

@@ -998,6 +998,7 @@ class LanguageServiceMain {
 			throw "definition through an interface extending a same-package sibling did not reach the sibling";
 		inferredDeclarationTypes();
 		wireAndRpcDeclarations();
+		retypedCallerKeepsInferredReturns();
 		deferredImportedBodies();
 		reusedDeclarations();
 		Sys.println("PASS: compiler-backed language service snapshot works");
@@ -1117,6 +1118,45 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 		check("after a failed build");
 	}
 
+	/** A body-only retype of the open file keeps the types another file's unannotated functions return. */
+	static function retypedCallerKeepsInferredReturns():Void {
+		var lib = "class Lib { public static var count = 3; public var label = 'a'; public function new() {} "
+			+ "public static function make() return new Lib(); public function size() return 1; } ",
+			main = "import Lib; class Main { static function made():Void { var made:String = Lib.make(); made; } "
+				+ "static function sized():Void { var sized:String = new Lib().size(); sized; } "
+				+ "static function counted():Void { var counted:String = Lib.count; counted; } "
+				+ "static function labelled():Void { var labelled:Int = new Lib().label; labelled; } "
+				+ "static function main():Void {} }";
+		for (defers in [false, true]) {
+			var service = new LanguageService("stdlib", null, true), text = main;
+			service.defersImportedBodies = defers;
+			service.update("Lib.hx", lib);
+			service.update("Main.hx", text);
+			function errors():String {
+				try
+					service.analyze("Main")
+				catch (_:CompileError) {}
+				var found = [for (diagnostic in service.diagnostics("Main.hx")) diagnostic.message];
+				found.sort(Reflect.compare);
+				return found.join("\n");
+			}
+			var expected = errors();
+			if (expected.split("Type mismatch").length != 5)
+				throw 'retyped caller (deferred: $defers): the first analysis reports [$expected]';
+			// A comment in one body retypes that body, then those it moved.
+			for (name in ["labelled", "counted", "sized", "made"]) {
+				text = StringTools.replace(text, 'var $name:', '/* edited */ var $name:');
+				service.update("Main.hx", text);
+				var actual = errors();
+				if (actual != expected)
+					throw 'retyped caller (deferred: $defers), edit of $name: [$actual] rather than [$expected]';
+				// The signatures kept of Lib serve the retype: it does not fall back to the whole program.
+				if (!service.lastAnalysisBodyOnly)
+					throw 'retyped caller (deferred: $defers), edit of $name: typed the program again';
+			}
+		}
+	}
+
 	/**
 	 * A language server's first analysis leaves the bodies of the files that are not open for later
 	 * (`AnalysisRequest.defersBodies`). The open file's diagnostics, and every file's once it is read, are those of an analysis
@@ -1135,7 +1175,6 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 			sources = ["Main" => main, "Lib" => lib, "Deep" => deep, "Holder" => held];
 		var variants:Array<{label:String, changed:Map<String, String>}> = [
 			{label: "clean", changed: []},
-			// Only read by a first analysis and by opening files: retyping the body alone loses the inferred return type.
 			{
 				label: "a field missing from an inferred return",
 				changed: [
@@ -1225,8 +1264,6 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 				same(variant.label, first, full, name);
 			}
 			same(variant.label + " after the others", first, full, "Main");
-			if (variant.label == "a field missing from an inferred return")
-				continue;
 			// Edits from a fresh first analysis: of a body, then of a declaration.
 			var edited = analyzed(service(texts), "Main");
 			for (change in [

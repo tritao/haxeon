@@ -691,6 +691,9 @@ class AnalysisTransaction {
 				return null;
 			}
 			cleanupTypingBindings(semantic, typingSession, prevDeclTypes);
+			// A callee whose inferred signature no module keeps: only the full frontend types its body for one.
+			if (declTypes != null && declTypes.unanswered)
+				return null;
 			if (typingSession.recordsUnitLintFacts) {
 				var lintUnits = lintRecords.lintFacts().byUnit();
 				for (fn in typedFunctions)
