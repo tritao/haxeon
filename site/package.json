@@ -11,6 +11,7 @@
     "build:api": "bash scripts/build-api.sh",
     "capture:posters": "node scripts/capture-posters.mjs",
     "preview": "astro preview",
+    "deploy": "wrangler pages deploy dist --project-name haxeon-language --branch main",
     "check:commands": "node scripts/check-commands.mjs",
     "check:embeds": "node scripts/check-embeds.mjs",
     "check:download": "node scripts/check-download.mjs",

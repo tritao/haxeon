@@ -95,12 +95,12 @@ benchmark with `../benchmarks/compile-speed/to-site.py` and `../benchmarks/cross
 
 ## Deploy
 
-`wrangler.jsonc` serves `dist/` as a Cloudflare Worker with static assets, named `haxeon-site`. After building the site
-with the workflow's `build:*` steps above, so that the live embeds and the API reference are in it, run:
+`wrangler.jsonc` targets the Cloudflare Pages project `haxeon-language` (`https://haxeon-language.pages.dev`). After
+building the site with the workflow's `build:*` steps above, so that the live embeds and the API reference are in it,
+run:
 
 ```sh
-npx wrangler deploy --dry-run   # check the configuration without publishing
-npx wrangler deploy             # needs `npx wrangler login` or CLOUDFLARE_API_TOKEN
+npm run deploy   # runs `wrangler pages deploy dist --project-name haxeon-language --branch main`
 ```
 
 ## Versions
