@@ -27,6 +27,11 @@ internal extern function mathIsNaN(value:Float):Bool;
 @:pure @:noGc @:hlNative("haxeon_runtime", "__math_is_finite")
 internal extern function mathIsFinite(value:Float):Bool;
 
+#if !wasm
+@:pure @:noGc @:hlNative("haxeon_runtime", "__math_fma")
+internal extern function mathFma(a:Float, b:Float, c:Float):Float;
+#end
+
 @:pure @:noGc @:hlNative("haxeon_runtime", "__math_pow")
 internal extern function mathPow(value:Float, exponent:Float):Float;
 
@@ -111,6 +116,13 @@ class Math {
 	/** Whether `value` is neither infinite nor NaN. */
 	@:pure @:noGc public static inline function isFinite(value:Float):Bool
 		return mathIsFinite(value);
+
+	/**
+	 * `a * b + c` with a single rounding (IEEE 754 fusedMultiplyAdd), so `fma(0.1, 10.0, -1.0)` is 2^-54, not 0. It costs
+	 * far more than `a * b + c` where the CPU or target has no such instruction.
+	 */
+	@:pure @:noGc public static inline function fma(a:Float, b:Float, c:Float):Float
+		return #if wasm runtime.SoftFma.fma(a, b, c) #else mathFma(a, b, c) #end;
 
 	/** `value` raised to `exponent`. */
 	@:pure @:noGc public static inline function pow(value:Float, exponent:Float):Float

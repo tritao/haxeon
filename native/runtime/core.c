@@ -11,6 +11,11 @@ HL_PRIM bool HL_NAME(__math_is_finite)(double value) {
 }
 DEFINE_PRIM(_BOOL,__math_is_finite,_F64);
 
+HL_PRIM double HL_NAME(__math_fma)(double a, double b, double c) {
+	return fma(a, b, c);
+}
+DEFINE_PRIM(_F64,__math_fma,_F64 _F64 _F64);
+
 HL_PRIM double HL_NAME(__math_pow)(double value, double exponent) {
 	return pow(value, exponent);
 }

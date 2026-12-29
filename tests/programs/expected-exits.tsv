@@ -278,6 +278,7 @@ dynamic-array-references	42
 math-float-rounding	42
 math-inverse-trig	42
 math-exp-log	42
+math-fma	42
 statement-forms	42
 array-filter-map-join	42
 math-constants	42

@@ -1971,6 +1971,10 @@ class CFunctionLower {
 				if (out != "")
 					line('${out}sqrt(${v(body.operand(row, 0))});');
 				return true;
+			case "__math_fma":
+				if (out != "")
+					line('${out}fma(${v(body.operand(row, 0))}, ${v(body.operand(row, 1))}, ${v(body.operand(row, 2))});');
+				return true;
 			case "__math_floor":
 				if (out != "")
 					line('${out}float_to_int(floor(${v(body.operand(row, 0))}));');
