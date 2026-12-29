@@ -173,8 +173,7 @@ class IrBodyCallLowering {
 				var v1 = IrBodyLowering.lowerExpr(gen, body, cntId, builder, localTypes);
 				if (builder.isTerminated())
 					return v1;
-				handledCall = builder.pointerOffset(v0,
-					builder.mul(v1, builder.constInt(body.exprArg0At(strideId))));
+				handledCall = builder.elementOffset(v0, v1, body.exprArg0At(strideId));
 			} else if (name == "$rawptr.byteOffset" && argsCount == 2) {
 				var v0 = IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
 				if (builder.isTerminated())

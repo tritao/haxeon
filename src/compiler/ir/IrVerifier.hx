@@ -1831,6 +1831,8 @@ class IrVerifier {
 						throw new InternalError("IR static data contains a value outside the byte range");
 				}
 			case IrOpcode.PointerOffset:
+				if (body.aux(row) & ~IrBody.ELEMENT_OFFSET != 0)
+					throw new InternalError('IR pointer offset has unknown flags ${body.aux(row)}');
 				expect(body, body.operand(row, 0), RawPtr);
 				expect(body, body.operand(row, 1), I32);
 				expect(body, out, RawPtr);

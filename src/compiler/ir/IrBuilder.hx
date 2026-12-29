@@ -957,6 +957,13 @@ class IrBuilder {
 	public function pointerOffset(pointer:IrValue, byteOffset:IrValue):IrValue
 		return binary(IrOpcode.PointerOffset, RawPtr, pointer, byteOffset);
 
+	/** `pointer` moved by `count` elements of `size` bytes, a product that does not wrap (`IrBody.ELEMENT_OFFSET`). */
+	public function elementOffset(pointer:IrValue, count:IrValue, size:Int):IrValue {
+		var bytes = mul(count, constInt(size)), out = temporary(RawPtr);
+		writable().binary(IrOpcode.PointerOffset, out, pointer, bytes, here(), IrBody.ELEMENT_OFFSET);
+		return out;
+	}
+
 	public function memoryLoad(pointer:IrValue, type:IrType, size:Int, signed:Bool):IrValue {
 		var out = temporary(type);
 		writable().unaryAux(IrOpcode.MemoryLoad, out, pointer, size << 1 | (signed ? 1 : 0), here());

@@ -35,7 +35,7 @@ abstract RawPtr<T>(runtime.RawBytes) from runtime.RawBytes to runtime.RawBytes {
 	 */
 	public inline function store(value:T):Void {}
 
-	/** Move by a number of elements of T. */
+	/** Move by a number of elements of T. How many bytes that is must fit in an `Int`. */
 	public inline function offset(elements:Int):RawPtr<T>
 		return cast this;
 

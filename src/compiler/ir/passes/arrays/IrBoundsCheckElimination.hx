@@ -934,10 +934,9 @@ class IrBodyBoundsCheckElimination {
 					switch def < 0 ? IrOpcode.Phi : body.opcode(def) {
 						case IrOpcode.Sub if (isOne(body, body.operand(def, 1))):
 							initial = body.operand(def, 0);
-						case IrOpcode.ConstInt:
-							initialOffset = 1;
 						default:
-							return false;
+							// A constant, or some `i` where the loop starts at `i + 1`.
+							initialOffset = 1;
 					}
 				}
 				if (start.exists() && (start != initial || offset != initialOffset))
@@ -1018,7 +1017,10 @@ class IrBodyBoundsCheckElimination {
 		if (offset == 0)
 			return isNonnegative(body, loops, value, header);
 		var literal = constInt(body, value);
-		return literal != null && literal < INT32_MAX && literal + offset >= 0;
+		if (literal != null)
+			return literal < INT32_MAX && literal + offset >= 0;
+		// An index below some array's length: one more is no overflow.
+		return isBoundedLoopCounter(body, loops, value, header);
 	}
 
 	/**

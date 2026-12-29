@@ -1186,7 +1186,63 @@ class IrBoundsCheckEliminationMain {
 		IrVerifier.verify(makeProgram([fn2]));
 	}
 
+	/**
+	 * `for (i in 0...limit) for (j in i + 1...n) sum += a[j]`, with `n` the array's length: the inner counter starts one past the outer.
+	 * When the outer limit is no array's length, `i + 1` is not known to be no overflow, and the check stays.
+	 */
+	static function testInnerLoopFromNextIndex():Void {
+		for (bounded in [true, false]) {
+			var b = new IrBuilder();
+			var arr = b.argument("arr", Array(I32)), given = b.argument("limit", I32);
+			var entry = b.currentBlock(),
+				outer = b.createBlock(),
+				enter = b.createBlock(),
+				inner = b.createBlock(),
+				access = b.createBlock(),
+				next = b.createBlock(),
+				exit = b.createBlock();
+			var one = b.constInt(1), from = b.constInt(-1), zero = b.constInt(0), size = b.arraySize(arr);
+			b.jump(outer);
+			b.select(outer);
+			var outerInputs:Array<IrPhiInput> = [{block: entry.id, value: from}],
+				totals:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+			var before = b.phi(I32, outerInputs), total = b.phi(I32, totals), i = b.add(before, one);
+			b.branch(b.less(i, bounded ? size : given), enter, exit);
+			b.select(enter);
+			b.jump(inner);
+			b.select(inner);
+			var innerInputs:Array<IrPhiInput> = [{block: enter.id, value: i}],
+				sums:Array<IrPhiInput> = [{block: enter.id, value: total}];
+			var last = b.phi(I32, innerInputs), sum = b.phi(I32, sums), j = b.add(last, one);
+			b.branch(b.less(j, size), access, next);
+			b.select(access);
+			var added = b.add(sum, b.arrayGet(arr, j, I32));
+			innerInputs.push({block: access.id, value: j});
+			sums.push({block: access.id, value: added});
+			b.jump(inner);
+			b.select(next);
+			outerInputs.push({block: next.id, value: i});
+			totals.push({block: next.id, value: sum});
+			b.jump(outer);
+			b.select(exit);
+			b.returnValue(total);
+			var fn = IrBoundsCheckElimination.rewriteBody(b.finish("pairs", I32, Ordinary), new IrPassScratch());
+			var checks = countChecks(fn);
+			expect(bounded ? checks.unchecked == 1 && checks.checked == 0 : checks.checked == 1,
+				'inner loop from i + 1 (bounded=$bounded): ${checks.checked} checked, ${checks.unchecked} unchecked');
+			var driver = new IrBuilder(), values = driver.call("__array_alloc_i32", [driver.constInt(3)], Array(I32));
+			for (index in 0...3)
+				driver.arraySet(values, driver.constInt(index), driver.constInt(index + 1));
+			driver.returnValue(driver.call("pairs", [values, driver.constInt(3)], I32));
+			var program = makeProgram([driver.finish("main", I32, Ordinary), fn]);
+			IrVerifier.verify(program);
+			var got:Dynamic = new IrInterpreter(program).run("main", []);
+			expect(got == 8, 'inner loop from i + 1: gave $got');
+		}
+	}
+
 	public static function main():Void {
+		testInnerLoopFromNextIndex();
 		testCountedLoopPostIncrement();
 		testCountedLoopPreIncrement();
 		testCountedLoopGuardedLimit();

@@ -1168,7 +1168,8 @@ class IrBodyLicm {
 				IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
 				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual, IrOpcode.Equal,
 				IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
-				IrOpcode.UnsignedToFloat, IrOpcode.FloatToFloat, IrOpcode.Upcast, IrOpcode.ExactTypeTest:
+				IrOpcode.UnsignedToFloat, IrOpcode.FloatToFloat, IrOpcode.Upcast, IrOpcode.ExactTypeTest,
+				IrOpcode.PointerOffset:
 				true;
 			default:
 				false;

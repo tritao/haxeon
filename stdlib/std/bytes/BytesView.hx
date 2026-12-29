@@ -64,31 +64,55 @@ struct BytesView {
 
 	/** The byte at `position`. */
 	@:noGc public inline function get(position:Int):Int
+	#if wasm
 		return bytes.get(at(position, 1));
+	#else
+	return place<UInt8>(position, 1).load();
+	#end
 
 	/** The signed 16-bit integer at `position`. */
 	@:noGc public inline function getInt16(position:Int):Int
-		return (bytes.getUInt16(at(position, 2)) << 16) >> 16;
+		return (getUInt16(position) << 16) >> 16;
 
 	/** The unsigned 16-bit integer at `position`. */
 	@:noGc public inline function getUInt16(position:Int):Int
+	#if wasm
 		return bytes.getUInt16(at(position, 2));
+	#else
+	return place<UInt16>(position, 2).load();
+	#end
 
 	/** The 32-bit integer at `position`. */
 	@:noGc public inline function getInt32(position:Int):Int
+	#if wasm
 		return bytes.getInt32(at(position, 4));
+	#else
+	return place<Int>(position, 4).load();
+	#end
 
 	/** The 64-bit integer at `position`. */
 	@:noGc public inline function getInt64(position:Int):Int64
+	#if wasm
 		return bytes.getInt64(at(position, 8));
+	#else
+	return place<Int64>(position, 8).load();
+	#end
 
 	/** The 32-bit float at `position`. */
 	@:noGc public inline function getFloat32(position:Int):Float
+	#if wasm
 		return bytes.getFloat(at(position, 4));
+	#else
+	return place<Float32>(position, 4).load();
+	#end
 
 	/** The 64-bit float at `position`. */
 	@:noGc public inline function getFloat64(position:Int):Float
+	#if wasm
 		return bytes.getDouble(at(position, 8));
+	#else
+	return place<Float>(position, 8).load();
+	#end
 
 	/** The flat value whose layout starts at `position`, as `Bytes.getStruct` reads one. */
 	@:noGc public inline function getStruct<T:Portable>(position:Int):T
@@ -122,6 +146,21 @@ struct BytesView {
 		#end
 		return start;
 	}
+
+	#if !wasm
+	/**
+	 * Where the `count` bytes to read from `position` of the view are, one or more. Throws as `at` does, which it is for a read that
+	 * loads its value itself: the runtime's accessors would check the same range again, and are calls on the JIT.
+	 */
+	@:noGc inline function place<V>(position:Int, count:Int):RawPtr<V> {
+		if (position < 0 || position > length - count)
+			outsideBounds();
+		var held = nativeHeld(bytes, offset + length);
+		if (held.isNull())
+			outsideBounds();
+		return held.byteOffset(offset).byteOffset(position).castTo();
+	}
+	#end
 
 	/** Where in `bytes` the `count` bytes from `position` of the view start; throws when they are not all inside it. */
 	@:noGc inline function within(position:Int, count:Int):Int {

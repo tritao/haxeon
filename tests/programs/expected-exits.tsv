@@ -932,6 +932,7 @@ std-bytes-buffer	42
 std-string-view	42
 std-mapped-file	42
 std-memory-arena	42
+proven-view-checks	42
 std-arena-list	42
 std-memory-arena-structs	42
 std-memory-arena-system	42

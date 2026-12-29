@@ -32,7 +32,7 @@ typedef IrBodyBlock = AtomicSlab;
  * it changes a copy (`thaw`). One no cache holds is owned by the stage that has it, which edits it in place (`forEditing`).
  *
  * The auxiliary field by opcode: a constant (`ConstInt`, `ConstBool` 0 or 1, `MemoryStore` size, `MemoryLoad` and
- * `SpanGet` size << 1 | signed, `Jump` target, `SafeCast` `IrBuilder.PROVEN_CAST` for a cast the typer proved, `ArraySet` flags: `OWN_STORAGE`, `IrBoundsCheckElimination.UNCHECKED_AUX`, `ArrayGet` flags: `IrBoundsCheckElimination.UNCHECKED_AUX`, `NON_NULL_ELEMENT`); an index into the float or string pool (`ConstFloat`, `ConstString`); a type id (`TypeValue`);
+ * `SpanGet` size << 1 | signed, `PointerOffset` `ELEMENT_OFFSET`, `Jump` target, `SafeCast` `IrBuilder.PROVEN_CAST` for a cast the typer proved, `ArraySet` flags: `OWN_STORAGE`, `IrBoundsCheckElimination.UNCHECKED_AUX`, `ArrayGet` flags: `IrBoundsCheckElimination.UNCHECKED_AUX`, `NON_NULL_ELEMENT`); an index into the float or string pool (`ConstFloat`, `ConstString`); a type id (`TypeValue`);
  * a symbol id (`Call`, `StaticClosure`, `InstanceClosure`, `CNativeCall`, `GlobalGet`, `GlobalSet`, `NewObject`, `FieldGet`,
  * `FieldSet`, `StructureGet`, `StructureSet`; `MethodCall` as symbol << 1 | terminal receiver); or the start of a run in the
  * int pool: `Phi` one predecessor block per operand, `StaticDataAddress` [count, bytes], `BeginTry` [catch, after, preserve], `EndTry` [catch, preserve], `MakeEnum`
@@ -50,6 +50,13 @@ class IrBody extends runtime.memory.Span<Int> {
 	 * lowering clears it, as a later stage's nonzero auxiliary field marks a proven in-bounds store.
 	 */
 	public static inline final OWN_STORAGE = 1;
+
+	/**
+	 * The auxiliary field of a `PointerOffset` whose byte offset is a number of elements times their size (`RawPtr.offset`): the
+	 * product is an address's, and does not wrap at 32 bits. The C backend scales it as wide as a pointer, so that a C compiler
+	 * sees a loop's addresses go up evenly.
+	 */
+	public static inline final ELEMENT_OFFSET = 1;
 
 	/**
 	 * Bit 1 of `aux` on `ArrayGet`: the array's element type is a declared non-nullable reference type in a

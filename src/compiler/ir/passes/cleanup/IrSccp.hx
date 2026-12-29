@@ -362,33 +362,37 @@ class IrSccp {
 		}
 
 		var beforeBlocks = body.blockCount();
-		if (foldedBranches > 0 || anyUnreachable) {
-			IrUnreachableBlocks.removeBody(body, scratch);
-			var aliased = false;
-			for (b in 0...body.blockCount()) {
-				var row = body.firstRow(b);
-				while (row >= 0 && body.opcode(row) == IrOpcode.Phi) {
-					var next = body.nextRow(row);
-					if (body.operandCount(row) == 1) {
-						var out = body.output(row), input = body.resolve(body.operand(row, 0));
-						if (out.exists() && input != out) {
-							body.alias(out, input);
-							body.removeRow(b, row);
-							aliased = true;
-						}
-					}
-					row = next;
-				}
-			}
-			if (aliased)
-				body.sweepAliases();
-		}
+		if (foldedBranches > 0 || anyUnreachable)
+			dropUnreached(body, scratch);
 		var removedBlocks = beforeBlocks - body.blockCount();
 
 		lastFoldedValues = foldedValues;
 		lastFoldedBranches = foldedBranches;
 		lastRemovedBlocks = removedBlocks;
 		return foldedValues > 0 || foldedBranches > 0 || removedBlocks > 0;
+	}
+
+	/** Removes the blocks nothing reaches any more, and the phis left with one input, which are that input. */
+	public static function dropUnreached(body:IrBody, scratch:IrPassScratch):Void {
+		IrUnreachableBlocks.removeBody(body, scratch);
+		var aliased = false;
+		for (b in 0...body.blockCount()) {
+			var row = body.firstRow(b);
+			while (row >= 0 && body.opcode(row) == IrOpcode.Phi) {
+				var next = body.nextRow(row);
+				if (body.operandCount(row) == 1) {
+					var out = body.output(row), input = body.resolve(body.operand(row, 0));
+					if (out.exists() && input != out) {
+						body.alias(out, input);
+						body.removeRow(b, row);
+						aliased = true;
+					}
+				}
+				row = next;
+			}
+		}
+		if (aliased)
+			body.sweepAliases();
 	}
 
 	public function releaseLargeBuffers():Void {

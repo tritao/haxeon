@@ -441,6 +441,7 @@ class TestCatalog {
 		"IrGvnMain",
 		"IrLicmMain",
 		"IrBoundsCheckEliminationMain",
+		"IrProvenTrapsMain",
 		"IrDevirtualizationMain",
 		"IrEscapeSroaMain",
 		"SafeAnyMain",

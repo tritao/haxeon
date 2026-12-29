@@ -804,7 +804,7 @@ class CFunctionLower {
 					module.f64);
 			case IrOpcode.PointerOffset:
 				// What `HlLower` folds into the access when it can, and makes with an `ORefOffset` when it cannot.
-				line('${v(output)} = (${cTypeOf(typeOf(output))})((char*)${v(body.operand(row, 0))} + ${v(body.operand(row, 1))});');
+				line('${v(output)} = (${cTypeOf(typeOf(output))})((char*)${v(body.operand(row, 0))} + ${byteOffset(row)});');
 			case IrOpcode.MemoryLoad:
 				loadMemory(output, '(char*)${v(body.operand(row, 0))}', body.aux(row));
 			case IrOpcode.SpanGet:
@@ -2280,6 +2280,19 @@ class CFunctionLower {
 			default:
 				throw unsupported('a method call on ${types.typeName(type)}');
 		}
+	}
+
+	/**
+	 * How far the `PointerOffset` at `row` moves its pointer. A number of elements is scaled as wide as a pointer: in `int`, where
+	 * the C may wrap (`-fwrapv`), a C compiler could not tell that a loop's addresses are evenly apart, and would not vectorize it.
+	 */
+	function byteOffset(row:Int):String {
+		var bytes = body.operand(row, 1), scale = body.definingRow(bytes);
+		if (body.aux(row) & IrBody.ELEMENT_OFFSET == 0 || scale < 0 || body.opcode(scale) != IrOpcode.Mul)
+			return v(bytes);
+		var size = body.definingRow(body.operand(scale, 1));
+		return size >= 0 && body.opcode(size) == IrOpcode.ConstInt
+			? '(int_val)${v(body.operand(scale, 0))} * ${body.aux(size)}' : v(bytes);
 	}
 
 	function lowerMakeEnum(row:Int):Void {

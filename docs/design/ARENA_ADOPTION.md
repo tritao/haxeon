@@ -205,7 +205,7 @@ reads through one, as `StringView` does; `std-memory-arena` and `std-mapped-file
 | `get` the `Int` the last one names | 3.23 | 3.45 | 5.40 | 3.67 |
 | `Array<Int>`, each | 0.20 | 0.20 | 0.40 | 0.40 |
 
-Dependent reads ahead of time are 7% slower. On the JIT, where the compiler runs, a view still costs several times an array's read, so the advice below stands.
+Dependent reads ahead of time are 7% slower. On the JIT, where the compiler runs, a view still cost several times an array's read then ([no longer](#checks-a-loop-proves) in a loop that proves its checks).
 
 ### The held test before the loop
 
@@ -273,6 +273,55 @@ runs and those ahead of time the lower of two, at a load average of 6 to 11 on 2
 
 A sum of structs now costs what a sum of single `Float` values does. These do not compare with the tables above, taken under another load.
 
+### Checks a loop proves
+
+Done 2026-12-29, after `d4147fcb15`. What was left of each access was three branches: `index < 0`, `length <= index`, and whether the held pointer is null.
+`IrProvenTraps`, the last step of a release build's cleanup, takes them out of a loop:
+
+- **The index.** A check goes when the branches that dominate it decide it: the loop's own test, `n <= view.length` before the loop, or a limit that is the
+  smaller of two lengths. A counter is known not to be negative when it starts so and a branch keeps it below something before it is counted up, as
+  `i <= n` alone would let it pass the greatest `Int`. A check that nothing decides stays, as does one that always fails.
+- **The null test.** It gives the same answer in every iteration once the held test is before the loop, so it is made there too. The loop's condition is
+  asked first, so a loop of no iterations over a disposed arena still throws nothing. It stays where the first iteration does something that can be
+  observed before it, such as a call or a store.
+
+Three changes go with it:
+
+- `RawPtr.offset` scales its count as wide as a pointer in C (`IrBody.ELEMENT_OFFSET`). In wrapping 32-bit arithmetic GCC cannot tell that a loop's
+  addresses are evenly apart, and it vectorized no loop over a slice. A slice's access now moves to the slice's start, which `IrLicm` does before the loop, and
+  from there by elements.
+- `BytesView` reads its numbers through the pointer it was given, as `ArenaSlice` does. The runtime's accessor checked the range again, and was a call on the JIT.
+- An array's check goes too in `for (j in i + 1...a.length)` inside `for (i in 0...a.length)`, which the array passes did not know.
+
+65,536 elements, 150 rounds, the lowest of 25 batches, ns for each element. i5-13600K, one benchmark built by both compilers, each target pinned to a
+core, at a load average of 2 to 12 on 20 threads. Two more runs after the change were within 0.01.
+
+| Loop | AOT before | AOT after | JIT before | JIT after |
+|---|---:|---:|---:|---:|
+| `set` each `Int` | 0.30 | 0.20 | 0.70 | 0.46 |
+| `get` each `Int` | 0.33 | 0.20 | 0.69 | 0.46 |
+| `get` and `set` each `Int` | 0.32 | 0.15 | 0.98 | 0.47 |
+| `get` each `Float` | 0.39 | 0.39 | 1.58 | 0.39 |
+| `get` and `set` each `Float` | 0.35 | 0.19 | 0.98 | 0.52 |
+| `get` a struct of three `Float` | 0.40 | 0.40 | 1.59 | 0.72 |
+| `get` and `set` a struct of three `Float` | 0.39 | 0.30 | 1.67 | 1.07 |
+| `BytesView.get` each byte | 0.33 | 0.20 | 1.18 | 0.39 |
+| `BytesView.getInt32` at `i * 4`, whose checks stay | 0.59 | 0.30 | 3.35 | 0.67 |
+| `Array<Int>`, `get` each | 0.20 | 0.20 | 0.39 | 0.39 |
+| `Array<Int>`, `get` and `set` each | 0.20 | 0.20 | 0.50 | 0.50 |
+| `Array<Float>`, `get` each | 0.39 | 0.39 | 0.39 | 0.39 |
+
+A view now costs what an array does, or within a fifth of it. A sum of `Float` is bound by the latency of one addition, which is why it does not gain ahead of time.
+A self-compile takes the same time and memory within noise (25.7 to 28.9 s of CPU before, 26.6 to 28.4 after), and its output is 12 KB smaller.
+
+`IrProvenTrapsMain` and `proven-view-checks` hold the cases that must still throw, at the iteration they did.
+
+**`restrict` was tried and is not emitted.** No type of the language says that two pointers do not overlap: two slices may lie over each other, and two
+elements of an array may be one object. Nor would it pay. The C of three cross-language benchmarks was edited by hand and timed against itself, GCC 13 at
+`-O2`, median of 7: `nbody` with the fields of the outer body read once, as if nothing aliased it, 186.3 ms against 186.2; `spectral-norm` with no
+array check at all 135.1 against 134.8; `fasta` the same way 229.4 against 229.9. Built with clang, unedited, `nbody` and `lru` run about as fast as Rust (0.99
+to 1.03 and 1.00 times its time, 1.12 and 1.05 with GCC), so that part of the gap is the C compiler's; `fasta` is slower with clang (1.18 against 1.11).
+
 ## What did not pay
 
 ### Checked views in a hot loop
@@ -294,9 +343,8 @@ file out as it is made, which came later, removed both.
 
 ## Next
 
-1. **A view as cheap as an array on the JIT.** The test that the chunk is held is
-   [out of the loop](#the-held-test-before-the-loop). What is left is the index, tested against both ends where an array's is proven inside, and the null
-   test.
+1. **A view as cheap as an array on the JIT.** Done where the loop [proves its checks](#checks-a-loop-proves). What is left is an index computed
+   from the counter, as `i * 4`, which is tested each time.
 
 ### Phase 2: syntax and typed bodies in arenas
 

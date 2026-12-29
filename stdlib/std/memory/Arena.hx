@@ -457,7 +457,7 @@ abstract ArenaSlice<T>(ArenaSliceView) {
 		#if wasm
 		return this.chunk.getStruct<T>(this.offset + index * Bytes.sizeOf<T>());
 		#else
-		return held().byteOffset(this.offset + index * Bytes.sizeOf<T>()).load();
+		return held().byteOffset(this.offset).offset(index).load();
 		#end
 	}
 
@@ -468,7 +468,7 @@ abstract ArenaSlice<T>(ArenaSliceView) {
 		#if wasm
 		this.chunk.setStruct<T>(this.offset + index * Bytes.sizeOf<T>(), value);
 		#else
-		held().byteOffset(this.offset + index * Bytes.sizeOf<T>()).store(value);
+		held().byteOffset(this.offset).offset(index).store(value);
 		#end
 	}
 

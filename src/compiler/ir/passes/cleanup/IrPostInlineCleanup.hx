@@ -30,10 +30,11 @@ import compiler.ir.reuse.IrStageMemos;
  * 0. exact-receiver structure accesses folded to field accesses (`IrStructureAccess.foldExactAccesses`),
  * 1. `IrEscapeSroa` (intra-procedural escape analysis + SRoA),
  * 2. `IrBoundsCheckElimination` (sound array bounds-check elimination),
- * 3. `IrLicm` (sound loop-invariant code motion), and
- * 4. `IrGvn` (sound dominator-tree global value numbering).
+ * 3. `IrLicm` (sound loop-invariant code motion),
+ * 4. `IrGvn` (sound dominator-tree global value numbering), and
+ * 5. `IrProvenTraps` (checks written as branches that cannot fail, or that a loop asks again each time).
  *
- * Running all four under a single `IrFunctionStages.programStage` boundary means `IrStageMemos`
+ * Running them all under a single `IrFunctionStages.programStage` boundary means `IrStageMemos`
  * freezes and retains at most one output `IrBody` per function (instead of four), and a function
  * is thawed lazily at most once—only when the first pass that actually needs to mutate it runs.
  * Subsequent passes mutate that same thawed `IrBody` in place.
@@ -541,6 +542,18 @@ class IrPostInlineCleanup extends IrFunctionPass {
 					eliminatedConst += bce2.lastConst;
 					eliminatedRedundant += bce2.lastRedundant;
 				}
+			}
+		}
+
+		// 4.75. The checks library code writes as branches: folded where they cannot fail, and the null tests LICM made invariant moved
+		//       before their loop. It changes blocks, so the shared graph ends here.
+		if (IrProvenTraps.mayHaveCandidates(currentBody)) {
+			var s = flowScratch, target = currentBody;
+			var changed = IrProvenTraps.worker().run(target, flow, s, () -> edited ?? acquireEditable(target, s));
+			if (changed != null) {
+				edited = changed;
+				currentBody = changed;
+				mutated = true;
 			}
 		}
 

@@ -889,7 +889,10 @@ class IrLoopBounds {
 		if (offset == 0)
 			return nonnegative(value, header);
 		var literal = integer(value, 0);
-		return literal != null && literal < INT32_MAX && literal + offset >= 0;
+		if (literal != null)
+			return literal < INT32_MAX && literal + offset >= 0;
+		// An index below some array's length: one more is no overflow.
+		return boundedIndex(value, header);
 	}
 
 	/**
@@ -925,10 +928,9 @@ class IrLoopBounds {
 					switch definition < 0 ? IrOpcode.Phi : body.opcode(definition) {
 						case IrOpcode.Sub if (one(body.operand(definition, 1))):
 							initial = body.operand(definition, 0);
-						case IrOpcode.ConstInt:
-							initialOffset = 1;
 						default:
-							return false;
+							// A constant, or some `i` where the loop starts at `i + 1`.
+							initialOffset = 1;
 					}
 				}
 				if (start.exists() && (start != initial || offset != initialOffset))
