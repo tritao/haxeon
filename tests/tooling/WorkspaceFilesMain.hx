@@ -21,6 +21,7 @@ class WorkspaceFilesMain {
 
 	static function main():Void {
 		checkGlobs();
+		checkPathSpellings();
 		var base = Path.join([FileSystem.absolutePath("out"), "workspace-files-" + Std.random(0x7fffffff)]);
 		checkDiscovery(Path.join([base, "discovery"]));
 		checkLint(Path.join([base, "lint"]));
@@ -66,6 +67,26 @@ class WorkspaceFilesMain {
 			throw "Expected patterns that say equally much to compare equal";
 	}
 
+	/** Windows spellings of a path below a directory, which are checked as text on every system. */
+	static function checkPathSpellings():Void {
+		function below(root:String, path:String, expected:Null<String>):Void {
+			var actual = WorkspaceFiles.relativeBelow(root, path);
+			if (actual != expected)
+				throw 'Expected "$path" below "$root" to be $expected, got $actual';
+		}
+		below("D:/tmp/ws", "D:\\tmp\\ws\\app\\Main.hx", "app/Main.hx");
+		below("D:\\tmp\\ws\\", "d:/tmp/ws/app/Main.hx", "app/Main.hx");
+		// An editor's `/tmp/...`, beside a resolved workspace directory, and the other way round.
+		below("D:/tmp/ws", "/tmp/ws/app/Main.hx", "app/Main.hx");
+		below("\\tmp\\ws", "C:\\tmp\\ws\\app\\Main.hx", "app/Main.hx");
+		below("D:/", "/Main.hx", "Main.hx");
+		below("D:/tmp/ws", "C:/tmp/ws/app/Main.hx", null);
+		below("D:/tmp/ws", "/tmp/wsx/Main.hx", null);
+		below("D:/tmp/ws", "/tmp/ws", null);
+		below("D:/tmp/ws", "tmp/ws/Main.hx", null);
+		below("/tmp/ws", "/tmp/ws/app/../Main.hx", "Main.hx");
+	}
+
 	static function checkDiscovery(root:String):Void {
 		workspace(root, 'buildDir = "generated/ws"\n',
 			'exclude = ["legacy", "tools/old"]\nexcludeFiles = ["kit/src/Imported.hx", "*.gen.hx", "schemas/**"]\n');
@@ -106,6 +127,9 @@ class WorkspaceFilesMain {
 		expectPaths(root, files.sources([Path.join([root, "kit"]), Path.join([root, "legacy.hx"])]),
 			["kit/src/A.hx", "legacy.hx"]);
 		expectPaths(root, files.sources([Path.join([root, "kit/src/Imported.hx"])]), []);
+		for (path in ["kit/src/Imported.hx", "tools/old/Old.hx", "schemas/deep/S.hx"])
+			if (!files.excludes(StringTools.replace(Path.join([root, path]), "/", "\\")))
+				throw 'Expected the backslash spelling of $path to be left out';
 		expectError(() -> files.sources([Path.join([root, "kit/src/None.hx"])]), "not found");
 
 		// A policy file's [lint] section stands for the workspace's; without one the workspace's applies.

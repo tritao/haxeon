@@ -116,13 +116,13 @@ class WorkspaceFiles {
 
 	/** The lint rules `[lint.excludeFilesByRule]` leaves the source file at `path` out of. */
 	public function excludedRules(path:String):Array<String> {
-		var normalized = Path.normalize(path);
+		var normalized = rooted(path);
 		return [for (rule => files in excludedFilesByRule) if (matchesSource(files, normalized)) rule];
 	}
 
 	/** Whether the file or directory at `path` is left out; one outside the workspace's directory is only by its whole path. */
 	public function excludes(path:String):Bool {
-		var normalized = Path.removeTrailingSlashes(Path.normalize(path));
+		var normalized = Path.removeTrailingSlashes(rooted(path));
 		if (isExcludedDirectory(normalized))
 			return true;
 		if (!StringTools.startsWith(normalized, root + "/"))
@@ -136,6 +136,34 @@ class WorkspaceFiles {
 				return true;
 		return isExcludedSource(normalized);
 	}
+
+	/** `path` spelled below `root` as `root` is, when it lies there; else `path` normalized. */
+	function rooted(path:String):String {
+		var relative = relativeBelow(root, path);
+		return relative == null ? Path.normalize(path) : root + "/" + relative;
+	}
+
+	/**
+	 * What of `path` is below the directory `root`, with `/` separators; null when it is not below it. On Windows either may use
+	 * `\`, the drive letter is in either case, and a path from a `/` without one is on the other's drive: an editor's `/tmp/A.hx`
+	 * is the `D:/tmp/A.hx` that the workspace's own, resolved, directory holds.
+	 */
+	public static function relativeBelow(root:String, path:String):Null<String> {
+		var base = Path.removeTrailingSlashes(Path.normalize(root)),
+			target = Path.removeTrailingSlashes(Path.normalize(path)),
+			baseDrive = drive(base),
+			targetDrive = drive(target);
+		if (baseDrive != "" && targetDrive != "" && baseDrive.toUpperCase() != targetDrive.toUpperCase())
+			return null;
+		base = base.substr(baseDrive.length);
+		target = target.substr(targetDrive.length);
+		if (!StringTools.endsWith(base, "/"))
+			base += "/";
+		return target.length > base.length && StringTools.startsWith(target, base) ? target.substr(base.length) : null;
+	}
+
+	static function drive(path:String):String
+		return path.length >= 2 && path.charCodeAt(1) == ":".code ? path.substr(0, 2) : "";
 
 	function isExcludedName(name:String):Bool
 		return StringTools.startsWith(name, ".") || excludedNames.exists(name);
