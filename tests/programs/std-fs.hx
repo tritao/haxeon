@@ -50,6 +50,65 @@ function paths():Int {
 	return 0;
 }
 
+/** Drive and share rules, whatever the host. */
+function windowsRules():Int {
+	var at = (text:String) -> Path.ofSystem(text, true);
+	var up = (text:String) -> at(text).parent(true)?.toString() ?? "none";
+	if (up("D:/a") != "D:/" || up("D:\\a\\b") != "D:/a" || up("D:/") != "none" || up("D:") != "." || up("D:a") != ".")
+		return 40;
+	if (up("//server/share/a") != "//server/share" || up("//server/share") != "none"
+		|| up("\\\\server\\share\\a\\b") != "//server/share/a")
+		return 41;
+	if (at("D:").isAbsolute(true) || !at("D:/").isAbsolute(true) || at("D://").toString() != "D:/"
+		|| at("D:/a").root(true) != "D:/" || at("//server/share/a").name(true) != "a" || at("D:/").name(true) != "")
+		return 42;
+	if (ancestorText("D:/a/b", true) != "D:/a/b|D:/a|D:/" || ancestorText("//server/share/a", true)
+		!= "//server/share/a|//server/share")
+		return 43;
+	if (at("../c").resolve(at("D:/a/b"), true).toString() != "D:/a/c"
+		|| at("../../../x").resolve(at("D:/a"), true).toString() != "D:/x"
+		|| at("E:/y/../z").resolve(at("D:/a"), true).toString() != "E:/z"
+		|| at("..").resolve(at("//server/share"), true).toString() != "//server/share")
+		return 44;
+	if (relative("D:/a/c", "d:/A/b", true) != "../c" || relative("D:/a", "C:/a", true) != "none"
+		|| relative("//server/one/a", "//server/two/a", true) != "none" || relative("D:/a", "a", true) != "none"
+		|| relative("D:/a", "D:/a", true) != "." || relative("//server/share/a/b", "//SERVER/share", true) != "a/b")
+		return 45;
+	if (at("d:\\Foo\\x\\..").comparisonKey(true) != at("D:/Foo").comparisonKey(true)
+		|| at("D:/Foo").comparisonKey(true) != "d:/foo")
+		return 46;
+	if (at("C:./foo").toString() != "C:foo" || at("C:.").toString() != "C:"
+		|| at("C:a/../b").collapsed(true).toString() != "C:b"
+		|| at("C:../a").collapsed(true).toString() != "C:../a")
+		return 47;
+	return 0;
+}
+
+function posixRules():Int {
+	var at = (text:String) -> Path.ofSystem(text, false);
+	if (at("D:/a").isAbsolute(false) || ancestorText("D:/a", false) != "D:/a|D:|." || at("a\\b").toString() != "a\\b")
+		return 50;
+	if (ancestorText("/a/b", false) != "/a/b|/a|/" || ancestorText("a/b", false) != "a/b|a|.")
+		return 51;
+	if (at("../../x").resolve(at("/a"), false).toString() != "/x"
+		|| at("../../x").resolve(at("a"), false).toString() != "../x"
+		|| at("a/..").collapsed(false).toString() != ".")
+		return 52;
+	if (relative("/a/c", "/a/b", false) != "../c" || relative("/A", "/a", false) != "../A"
+		|| relative("a", "/a", false) != "none" || relative("a", "../b", false) != "none"
+		|| relative("../a", "../b", false) != "../a")
+		return 53;
+	if (at("/Foo/./x/..").comparisonKey(false) != "/Foo")
+		return 54;
+	return 0;
+}
+
+function ancestorText(text:String, windows:Bool):String
+	return [for (path in Path.ofSystem(text, windows).ancestors(windows)) path.toString()].join("|");
+
+function relative(path:String, base:String, windows:Bool):String
+	return Path.ofSystem(path, windows).relativeTo(Path.ofSystem(base, windows), windows)?.toString() ?? "none";
+
 function files(base:Path):Int {
 	var file = base.join("notes.txt");
 	if (failure(Files.writeText(file, "first")) != "ok" || failure(Files.appendText(file, " second")) != "ok")
@@ -242,6 +301,10 @@ function main():Int {
 	Files.removeTree(base).unwrap();
 	Files.createDirectory(base).unwrap();
 	var failed = paths();
+	if (failed == 0)
+		failed = windowsRules();
+	if (failed == 0)
+		failed = posixRules();
 	if (failed == 0)
 		failed = files(base);
 	if (failed == 0)
