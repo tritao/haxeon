@@ -4,7 +4,7 @@ set -euo pipefail
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root_dir"
 
-"$root_dir/scripts/haxeon" dev run --cp tests/compiler HxiAbiMain
+"$root_dir/scripts/haxeon" dev run --cp tests --cp tests/compiler HxiAbiMain
 "$root_dir/scripts/haxeon" dev run --cp tests/compiler HxiParserMain
 
 probe="$root_dir/tests/native/hxi_value_records_abi.c"
