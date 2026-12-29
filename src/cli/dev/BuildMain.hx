@@ -85,6 +85,8 @@ class BuildMain {
 		var nativeStatus = native([]);
 		if (nativeStatus != 0)
 			return nativeStatus;
+		// The scripts the cases run must not build the tree again: run beside each other, their CMake reconfigures collide.
+		Sys.putEnv("HAXEON_NATIVE_READY", "1");
 		configureRuntimeLibraryPath();
 		// Program cases compile in compile servers prebuilt to bytecode, as scripts/test-driver.sh gives them:
 		// the compiler's own start for every one of them would dominate the run.
