@@ -7,10 +7,10 @@
 			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth."
 		},
 		"first_noop_allocated_bytes": {
-			"value": 2482360,
+			"value": 2602464,
 			"tolerance": 0.02,
 			"why": "The first rebuild after the cold build, with nothing changed: deterministic. It should cost what the next no-op costs; while it does more, a fix shows here as an improvement.",
-			"raise_reason": "frozen inputs moved to 6e9b1673da14: Repin frozen inputs after Waves 82-93 (BytesView/Arena unification, zero-alloc async, generic structs, uniform @:noGc)"
+			"raise_reason": "The count now starts from dropped allocation buffers (the request-start census): before, a collection inside the build took what other threads had reserved and not used off it, a load dependent 0.1 to 0.2 MB."
 		},
 		"first_noop_stage_rewrites": {
 			"value": 0,
@@ -18,9 +18,10 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"noop_allocated_bytes": {
-			"value": 1204312,
+			"value": 1325448,
 			"tolerance": 0.02,
-			"why": "A no-op rebuild of a warm session: deterministic; it reads and compares the sources and reuses the module."
+			"why": "A no-op rebuild of a warm session: deterministic; it reads and compares the sources and reuses the module.",
+			"raise_reason": "The count now starts from dropped allocation buffers (the request-start census): before, a collection inside the build took what other threads had reserved and not used off it, a load dependent 0.1 to 0.2 MB."
 		},
 		"noop_retyped_functions": {
 			"value": 0,

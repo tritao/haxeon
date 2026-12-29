@@ -549,8 +549,10 @@ class CompileServer:
             env["HL_GC_MARK_SERIAL"] = "1"
         if reports:
             # The census at the end of each build (`write-done`) collects first and reports the live data per size class only;
-            # the explanation of each build's invalidation names what it retyped and regenerated.
-            env.update(HAXEON_PEAK_CENSUS="write-done,pause-done", HL_GC_CENSUS_PAGES_ONLY="1", HAXEON_EXPLAIN_INVALIDATION="1")
+            # the explanation of each build's invalidation names what it retyped and regenerated. The one at `request-start`
+            # keeps the allocation count of a build from depending on what the server's threads reserved before it.
+            env.update(HAXEON_PEAK_CENSUS="request-start,write-done,pause-done", HL_GC_CENSUS_PAGES_ONLY="1",
+                       HAXEON_EXPLAIN_INVALIDATION="1")
         env.update(environment or {})
         self.log = open(log_path, "w")
         self.offset = 0

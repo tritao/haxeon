@@ -105,6 +105,10 @@ class CompilerDriver {
 		var progressReport:(String) -> Void = request.verbosity.atLeast(Verbosity.Normal)
 			? report : (message:String) -> {};
 		var requestStartedAt = Sys.time() * 1000.0;
+		// Before the first sample: a census here collects, which drops what other threads' buffers reserved and have not handed
+		// out. The count includes those until a collection, so one inside a phase (the census after the write) would take a load
+		// dependent amount off it.
+		compiler.core.PeakProbe.mark("request-start");
 		var allocationAtStart = AllocationMeter.sample();
 		progressReport("loading " + Std.string(request.paths.length) + " sources");
 		var compilerSession:CompilerSession = session == null ? new CompilerSession() : session;
