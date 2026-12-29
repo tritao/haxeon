@@ -6,6 +6,7 @@ package runtime;
  * apart from a NaN's payload.
  */
 class SoftFma {
+	/** Returns `a * b + c` rounded once (IEEE 754 fused multiply-add, ties to even). */
 	@:pure @:noGc public static function fma(a:Float, b:Float, c:Float):Float {
 		var aBits = FloatBits.toInt64(a), bBits = FloatBits.toInt64(b), cBits = FloatBits.toInt64(c);
 		var aExponent = ((aBits >>> 52) & 0x7ff).toInt(),
