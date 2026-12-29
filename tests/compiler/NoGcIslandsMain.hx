@@ -851,18 +851,26 @@ class NoGcIslandsMain {
 			checksAlike(declarations, source(declarations), found);
 	}
 
-	/** The check of every program `accept` and `reject` build for HashLink, one session's, each program an edit of the last. */
-	static final checking = new Compiler("stdlib");
+	/**
+	 * The check of every program `accept` and `reject` build for HashLink, one session's, each program an edit of the last; then the
+	 * same with `--check-reuse`: the islands judged alone are judged in their whole program too, and the two are compared.
+	 * Made on first use: this main shares a program with the others (`NamedMains`), which also runs from directories without `stdlib`.
+	 */
+	static var checks:Null<Array<Compiler>>;
 
-	/** The same with `--check-reuse`: the islands judged alone are judged in their whole program too, and the two are compared. */
-	static final proving = {var compiler = new Compiler("stdlib");
-	compiler.options = new CompileOptions({checkReuse: true});
-	compiler;
-	};
+	static function checkSessions():Array<Compiler> {
+		var sessions = checks;
+		if (sessions == null) {
+			var proving = new Compiler("stdlib");
+			proving.options = new CompileOptions({checkReuse: true});
+			sessions = checks = [new Compiler("stdlib"), proving];
+		}
+		return sessions;
+	}
 
 	/** Expects checks of the program `text` to report `built`, what its build did. */
 	static function checksAlike(what:String, text:String, built:Null<Diagnostic>):Void {
-		for (check in [checking, proving]) {
+		for (check in checkSessions()) {
 			check.update("Main.hx", text);
 			var found = checked(check, "Main", []);
 			if ((found == null ? null : found.format()) != (built == null ? null : built.format()))
