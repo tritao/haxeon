@@ -398,7 +398,7 @@ private class IrNullFoldRead {
 	public final fn:IrFunction;
 	public final facts:IrNullFoldFacts;
 
-	public function new(fn:IrFunction, scratch:IrEdges) {
+	public function new(fn:IrFunction, scratch:compiler.ir.analysis.IrEdges.IrEdgeReader) {
 		this.fn = fn;
 		facts = IrWholeProgramNullFold.collect(fn, true, scratch);
 	}
@@ -872,7 +872,8 @@ class IrWholeProgramNullFold {
 	}
 
 	/** What the body of `fn` gives the folds, `walked` with the edges a walk follows, read through `scratch` where many are read. */
-	public static function collect(fn:IrFunction, walked:Bool, ?scratch:IrEdges):IrNullFoldFacts {
+	public static function collect(fn:IrFunction, walked:Bool,
+			?scratch:compiler.ir.analysis.IrEdges.IrEdgeReader):IrNullFoldFacts {
 		var body = fn.encodedBody(), globals:Array<SymbolId> = [], fields:Array<SymbolId> = [];
 		var opaque = false, arena = IrScratchArena.worker(), mark = arena.save();
 		// The distinct reads, copied out at their number. By a hash of the symbol, the last of them with it, and by each the one

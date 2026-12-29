@@ -446,8 +446,11 @@ class IrFunctionTable extends QueryObjectTable {
 			var index = source.numberIn(epoch) - first;
 			return index >= 0 && index < bodyCount ? evicted[index] : null;
 		};
-		for (fn in functions)
+		var shared = new compiler.ir.IrSharedValues();
+		for (fn in functions) {
 			fn.replaceSource(replacement);
+			fn.shareArguments(shared);
+		}
 		others(replacement);
 		return bodyCount;
 	}

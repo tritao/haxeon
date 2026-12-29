@@ -695,11 +695,11 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				return false;
 			walked.set(stored.idOf(name), record);
 			count++;
-			if (before == null || !sameDependencies(before.dependencies, record.dependencies))
+			if (before == null || !PurityDependencyEntry.sameDependencies(before.dependencies, record.dependencies))
 				otherwise = true;
 			var needs = record.dependencies;
 			if (needs != null)
-				for (needed in needs.keys())
+				for (needed in needs)
 					reached.push(needed);
 			return true;
 		}
@@ -967,7 +967,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 					var id = nodeOf(key);
 					roles[id] = role;
 					entries[id] = new compiler.types.analysis.PurityInference.PurityDependencyEntry(0, [],
-						depsOut[index]);
+						PurityDependencyEntry.listed(depsOut[index]));
 					attach(id);
 				}
 			}
@@ -979,7 +979,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 					var id = nodeOf(PurityInference.constructorFact(name));
 					roles[id] = role;
 					entries[id] = new compiler.types.analysis.PurityInference.PurityDependencyEntry(0, [],
-						currentInference.constructionDependencies(name, declaration, fn));
+						PurityDependencyEntry.listed(currentInference.constructionDependencies(name, declaration, fn)));
 					attach(id);
 				}
 			}
@@ -1407,7 +1407,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		var found = requireInference().record(facts, own, compute);
 		if (recordInStore)
 			stored.setNode(name, role, module, found);
-		var same = roles[id] == role && entry != null && sameDependencies(entry.dependencies, found.dependencies);
+		var same = roles[id] == role && entry != null && PurityDependencyEntry.sameDependencies(entry.dependencies,
+			found.dependencies);
 		if (!same)
 			detach(id);
 		roles[id] = role;
@@ -1422,7 +1423,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	function attach(id:Int):Void {
 		var entry = entries[id], needs = entry == null ? null : entry.dependencies;
 		if (needs != null)
-			for (dependency in needs.keys()) {
+			for (dependency in needs) {
 				var list = dependents.get(dependency);
 				if (list == null)
 					dependents.set(dependency, list = []);
@@ -1433,7 +1434,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	function detach(id:Int):Void {
 		var entry = entries[id];
 		if (entry != null && entry.dependencies != null)
-			for (dependency in entry.dependencies.keys()) {
+			for (dependency in entry.dependencies) {
 				var list = dependents.get(dependency);
 				if (list != null)
 					list.remove(id);
@@ -1463,7 +1464,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		var id = nodeOf(name);
 		detach(id);
 		roles[id] = SET;
-		entries[id] = new PurityDependencyEntry(facts.revision, [], [for (member in members.keys()) member => true]);
+		entries[id] = new PurityDependencyEntry(facts.revision, [], [for (member in members.keys()) member]);
 		attach(id);
 		if (nodesChanged != null)
 			nodesChanged.set(name, true);
@@ -1551,7 +1552,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				continue;
 			var needs = entry.dependencies, impure = needs == null;
 			if (needs != null)
-				for (dependency in needs.keys())
+				for (dependency in needs)
 					if (!valueOf(dependency)) {
 						impure = true;
 						break;
@@ -1662,7 +1663,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			var id = ids.get(name), entry = id == null ? null : entries[id];
 			if (id == null || entry == null || roles[id] & SET != 0)
 				fail('has no node for $name');
-			else if (!sameDependencies(entry.dependencies, needs))
+			else if (!PurityDependencyEntry.sameDependencies(entry.dependencies, PurityDependencyEntry.listed(needs)))
 				fail('takes $name to depend on other functions than inference anew');
 		}
 		for (id in 0...names.length)
@@ -1678,7 +1679,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				var name = names[id];
 				expected.set(name, true);
 				var rec = stored.nodeByName(name);
-				if (rec == null || rec.role != role || !sameDependencies(rec.dependencies, entry.dependencies))
+				if (rec == null || rec.role != role
+					|| !PurityDependencyEntry.sameDependencies(rec.dependencies, entry.dependencies))
 					fail('stores other node for $name than it has');
 			}
 			for (storedId in 0...stored.resultLimit) {
@@ -1686,20 +1688,6 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 					fail('stores extra node ${stored.nameOf(storedId)}');
 			}
 		}
-	}
-
-	static function sameDependencies(left:Null<Map<String, Bool>>, right:Null<Map<String, Bool>>):Bool {
-		if (left == null || right == null)
-			return left == right;
-		var count = 0;
-		for (name in left.keys()) {
-			if (!right.exists(name))
-				return false;
-			count++;
-		}
-		for (_ in right.keys())
-			count--;
-		return count == 0;
 	}
 }
 

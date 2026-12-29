@@ -66,30 +66,16 @@ enum abstract IrEdgeKind(Int) from Int to Int {
  * What one function gives a reachability walk, read once from its body: its edges, each a kind and a subject in one number, and
  * each listed once. They depend on the function alone, and the walk resolves them against the program, so a session keeps them while
  * the function is the same (`IrWalkMemo`). Symbol and type ids are the process's: a store gets the names and the types (`write`).
+ *
+ * A session keeps one of these per function and stage that reads them, about a hundred thousand in the compiler's own, so the
+ * edges are the list itself, with no object around it. What making a list takes besides is `IrEdgeReader`'s.
  */
-class IrEdges {
+abstract IrEdges(Array<Int>) {
 	static inline final KIND_BITS = 4;
 	static inline final KIND_MASK = (1 << KIND_BITS) - 1;
 
 	/** Parts the class or interface from the method in a site's name. */
 	static inline final SITE_SEPARATOR = SymbolTable.PAIR_SEPARATOR;
-
-	/** The method the runtime makes a value's text with: a class's `toString()`, under HashLink's name for it. */
-	static inline final STRING_METHOD = "__string";
-
-	/** Past this many edges a repeat is found by a map, not by looking through the list. */
-	static inline final SCANNED = 32;
-
-	final list:Array<Int>;
-
-	/** Whether functions are read into these one after the other (`scratch`), so what reading one takes is used for the next. */
-	final reused:Bool;
-
-	/** The edges of a long list, so that each is listed once (`add`). */
-	var seen:Null<Map<Int, Bool>> = null;
-
-	/** The sites found so far, as pairs of the receiver's type id and the method's symbol id, so each is named once (`addSite`). */
-	var sites:Null<Array<Int>> = null;
 
 	/** The edges of a function that has none, shared. */
 	@:processWide("an empty list of edges, only ever read")
@@ -98,19 +84,21 @@ class IrEdges {
 	public var length(get, never):Int;
 
 	inline function get_length():Int
-		return list.length;
+		return this.length;
 
-	function new(list:Array<Int>, reused:Bool = false) {
-		this.list = list;
-		this.reused = reused;
-	}
+	inline function new(list:Array<Int>)
+		this = list;
 
-	/** Edges to read functions into one after the other, for a walk that keeps none, or keeps copies (`copyOfTypes`). */
-	public static function scratch():IrEdges
-		return new IrEdges([], true);
+	/** A reader to read functions into one after the other, for a walk that keeps no edges, or keeps copies (`copyOfTypes`). */
+	public static function scratch():IrEdgeReader
+		return new IrEdgeReader();
 
 	public inline function at(index:Int):Int
-		return list[index];
+		return this[index];
+
+	/** The list itself, for what reads all of it. */
+	inline function listed():Array<Int>
+		return this;
 
 	/** The edge of `kind` to the symbol or type with id `subject`. */
 	public static inline function edge(kind:IrEdgeKind, subject:Int):Int
@@ -149,7 +137,7 @@ class IrEdges {
 			SymbolTable.internPair(SymbolTable.intern(typeName), SymbolTable.intern(method)).toInt());
 
 	/** `site` of a class or interface and a method that are symbols already. */
-	static inline function siteOf(type:SymbolId, method:SymbolId, isInterface:Bool):Int
+	public static inline function siteOf(type:SymbolId, method:SymbolId, isInterface:Bool):Int
 		return edge(isInterface ? InterfaceSite : ClassSite, SymbolTable.internPair(type, method).toInt());
 
 	/** Whether `edge` goes to a function or native by name: a call or a closure. */
@@ -160,18 +148,18 @@ class IrEdges {
 		return kind == Value || kind == Convert || kind == Name;
 
 	public inline function gives(edge:Int):Bool
-		return list.contains(edge);
+		return this.contains(edge);
 
 	/** Whether the function calls or closes over any function or native. */
 	public function referencesAny():Bool {
-		for (edge in list)
+		for (edge in this)
 			if (references(edge))
 				return true;
 		return false;
 	}
 
 	/** What the type-aware walk follows of `fn` (`IrTypeAwareWalk`), read into `into` or a list of its own. */
-	public static function ofTypes(fn:IrFunction, ?into:IrEdges):IrEdges {
+	public static function ofTypes(fn:IrFunction, ?into:IrEdgeReader):IrEdges {
 		var edges = emptied(into), body = fn.encodedBody();
 		eachRow(body, (row, opcode) -> {
 			var output = body.output(row);
@@ -213,12 +201,12 @@ class IrEdges {
 			}
 		});
 		edges.addThrows(body);
-		return edges.finished();
+		return finished(edges, into);
 	}
 
 	/** `ofTypes`, read into `scratch` and copied from it, so that making the list leaves no garbage: for many functions' edges kept. */
-	public static function copyOfTypes(fn:IrFunction, scratch:IrEdges):IrEdges {
-		var list = ofTypes(fn, scratch).list;
+	public static function copyOfTypes(fn:IrFunction, scratch:IrEdgeReader):IrEdges {
+		var list = ofTypes(fn, scratch).listed();
 		return list.length == 0 ? NONE : new IrEdges(list.copy());
 	}
 
@@ -226,16 +214,16 @@ class IrEdges {
 	 * What a walk follows that reaches a method once a class it is called through has instances (`IrReachabilityWalk`), read into
 	 * `into` or a list of its own.
 	 */
-	public static function ofDispatch(body:IrBody, ?into:IrEdges):IrEdges {
+	public static function ofDispatch(body:IrBody, ?into:IrEdgeReader):IrEdges {
 		var edges = emptied(into);
 		eachRow(body, (row, opcode) -> edges.addDispatchRow(body, row, opcode));
 		edges.addThrows(body);
-		return edges.finished();
+		return finished(edges, into);
 	}
 
 	/** `ofDispatch`, read into `scratch` and copied from it (`copyOfTypes`). */
-	public static function copyOfDispatch(body:IrBody, scratch:IrEdges):IrEdges {
-		var list = ofDispatch(body, scratch).list;
+	public static function copyOfDispatch(body:IrBody, scratch:IrEdgeReader):IrEdges {
+		var list = ofDispatch(body, scratch).listed();
 		return list.length == 0 ? NONE : new IrEdges(list.copy());
 	}
 
@@ -243,7 +231,7 @@ class IrEdges {
 	 * What a walk follows that keeps the methods of each class a function has a value of, and what the tables of the module it
 	 * leaves are trimmed by (`IrReachability.trimTables`), read into `into` or a list of its own.
 	 */
-	public static function ofModule(fn:IrFunction, ?into:IrEdges):IrEdges {
+	public static function ofModule(fn:IrFunction, ?into:IrEdgeReader):IrEdges {
 		var edges = emptied(into), body = fn.encodedBody();
 		eachRow(body, (row, opcode) -> {
 			var output = body.output(row);
@@ -275,7 +263,7 @@ class IrEdges {
 			if (terminator >= 0 && body.opcode(terminator) == IrOpcode.Unreachable)
 				edges.add(Fatal, 0);
 		}
-		return edges.finished();
+		return finished(edges, into);
 	}
 
 	/** Visits the rows of `body` but the terminators, which go to no function. */
@@ -288,7 +276,76 @@ class IrEdges {
 			}
 		}
 
-	function addDispatchRow(body:IrBody, row:Int, opcode:IrOpcode):Void
+	static inline function emptied(into:Null<IrEdgeReader>):IrEdgeReader {
+		if (into == null)
+			return new IrEdgeReader();
+		into.empty();
+		return into;
+	}
+
+	/** The list a reader read: a reader of one's own leaves it to stand alone, one passed in lends it until its next read. */
+	static inline function finished(reader:IrEdgeReader, into:Null<IrEdgeReader>):IrEdges
+		return into == null && reader.list.length == 0 ? NONE : new IrEdges(reader.list);
+
+	/** Whether two functions give a walk the same edges, in the same order. */
+	public static function same(left:IrEdges, right:IrEdges):Bool
+		return left.listed() == right.listed() || IrTypeIds.sameList(left.listed(), right.listed());
+
+	/** Writes `edges` to a store, types through the segment's identities (`IrFunctionTable.typeIndex`), so a restart reads no body. */
+	public static function write(edges:IrEdges, table:IrFunctionTable, output:QueryStoreWriter):Void {
+		output.int(edges.length);
+		for (edge in edges.listed()) {
+			var kind = kindOf(edge);
+			output.int(kind);
+			if (namesType(kind))
+				output.int(table.typeIndex(IrTypeIds.type(subject(edge))));
+			else
+				output.text(nameOf(edge));
+		}
+	}
+
+	public static function read(table:IrFunctionTable, input:QueryStoreReader):IrEdges {
+		var edges:Array<Int> = [];
+		for (_ in 0...input.count()) {
+			var kind:IrEdgeKind = input.int();
+			if ((kind:Int) < 0 || (kind:Int) > (Thrown:Int))
+				throw new InternalError("invalid walk edge in query store");
+			edges.push(edge(kind,
+				namesType(kind)
+				? IrTypeIds.id(table.typeAt(input.int())) : SymbolTable.intern(input.text()).toInt()));
+		}
+		return edges.length == 0 ? NONE : new IrEdges(edges);
+	}
+}
+
+/** What reading a function's edges takes besides the list itself (`IrEdges`), used again for the next function when kept. */
+class IrEdgeReader {
+	/** Past this many edges a repeat is found by a map, not by looking through the list. */
+	static inline final SCANNED = 32;
+
+	/** The method the runtime makes a value's text with: a class's `toString()`, under HashLink's name for it. */
+	static inline final STRING_METHOD = "__string";
+
+	public final list:Array<Int> = [];
+
+	/** The edges of a long list, so that each is listed once (`add`). */
+	var seen:Null<Map<Int, Bool>> = null;
+
+	/** The sites found so far, as pairs of the receiver's type id and the method's symbol id, so each is named once (`addSite`). */
+	var sites:Null<Array<Int>> = null;
+
+	public function new() {}
+
+	/** Forgets the last function's edges, keeping the arrays. */
+	public function empty():Void {
+		list.resize(0);
+		seen = null;
+		var known = sites;
+		if (known != null)
+			known.resize(0);
+	}
+
+	public function addDispatchRow(body:IrBody, row:Int, opcode:IrOpcode):Void
 		switch opcode {
 			case IrOpcode.NewObject:
 				add(Construct, body.symbol(row).id);
@@ -313,7 +370,7 @@ class IrEdges {
 	 * What nothing catches the runtime prints, for a program or for the host that called a live module: a throw is a call of
 	 * `toString` through the class of the value. A value thrown again is one thrown before.
 	 */
-	function addThrows(body:IrBody):Void
+	public function addThrows(body:IrBody):Void
 		for (block in 0...body.blockCount()) {
 			var terminator = body.terminatorRow(block);
 			if (terminator < 0 || body.opcode(terminator) != IrOpcode.Throw)
@@ -325,14 +382,14 @@ class IrEdges {
 			}
 			switch body.valueType(body.operand(boxed, 0)) {
 				case Obj(name):
-					addEdge(site(name.name(), STRING_METHOD, false));
+					addEdge(IrEdges.site(name.name(), STRING_METHOD, false));
 				case Dyn, Virtual(_):
 					add(Thrown, 0);
 				default:
 			}
 		}
 
-	inline function addReference(body:IrBody, row:Int, opcode:IrOpcode):Void
+	public inline function addReference(body:IrBody, row:Int, opcode:IrOpcode):Void
 		switch opcode {
 			case IrOpcode.Call:
 				add(Call, body.symbol(row).id);
@@ -344,7 +401,7 @@ class IrEdges {
 		}
 
 	/** A structure access reads any other object by name, and a split field through its helper. */
-	function addStructureHelpers(body:IrBody, row:Int):Void
+	public function addStructureHelpers(body:IrBody, row:Int):Void
 		IrStructureAccess.eachRequiredHelper(body, row, name -> add(Call, IrSymbol.of(name).id));
 
 	/**
@@ -372,7 +429,7 @@ class IrEdges {
 		}
 	}
 
-	function addSite(body:IrBody, row:Int):Void {
+	public function addSite(body:IrBody, row:Int):Void {
 		var receiver = body.operand(row, 0), type = body.valueTypeId(receiver), method = body.symbol(row);
 		var known = sites;
 		if (known == null)
@@ -390,17 +447,17 @@ class IrEdges {
 		}
 		switch IrTypeIds.type(type) {
 			case Obj(name):
-				addEdge(siteOf(name, SymbolId.fromInt(method.id), false));
+				addEdge(IrEdges.siteOf(name, SymbolId.fromInt(method.id), false));
 			case Virtual(name):
-				addEdge(siteOf(name, SymbolId.fromInt(method.id), true));
+				addEdge(IrEdges.siteOf(name, SymbolId.fromInt(method.id), true));
 			default:
 		}
 	}
 
-	inline function add(kind:IrEdgeKind, subject:Int):Void
-		addEdge(edge(kind, subject));
+	public inline function add(kind:IrEdgeKind, subject:Int):Void
+		addEdge(IrEdges.edge(kind, subject));
 
-	function addEdge(edge:Int):Void {
+	public function addEdge(edge:Int):Void {
 		var known = seen;
 		if (known == null) {
 			if (list.indexOf(edge) >= 0)
@@ -414,55 +471,6 @@ class IrEdges {
 			return;
 		known.set(edge, true);
 		list.push(edge);
-	}
-
-	static function emptied(into:Null<IrEdges>):IrEdges {
-		if (into == null || !into.reused)
-			return new IrEdges([]);
-		into.list.truncate(0);
-		var sites = into.sites;
-		if (sites != null)
-			sites.truncate(0);
-		return into;
-	}
-
-	/** The list alone stays once a function is read, and in a scratch the sites' array. */
-	function finished():IrEdges {
-		seen = null;
-		if (reused)
-			return this;
-		sites = null;
-		return list.length == 0 ? NONE : this;
-	}
-
-	/** Whether two functions give a walk the same edges, in the same order. */
-	public static function same(left:IrEdges, right:IrEdges):Bool
-		return left == right || IrTypeIds.sameList(left.list, right.list);
-
-	/** Writes `edges` to a store, types through the segment's identities (`IrFunctionTable.typeIndex`), so a restart reads no body. */
-	public static function write(edges:IrEdges, table:IrFunctionTable, output:QueryStoreWriter):Void {
-		output.int(edges.length);
-		for (edge in edges.list) {
-			var kind = kindOf(edge);
-			output.int(kind);
-			if (namesType(kind))
-				output.int(table.typeIndex(IrTypeIds.type(subject(edge))));
-			else
-				output.text(nameOf(edge));
-		}
-	}
-
-	public static function read(table:IrFunctionTable, input:QueryStoreReader):IrEdges {
-		var edges = new IrEdges([]);
-		for (_ in 0...input.count()) {
-			var kind:IrEdgeKind = input.int();
-			if ((kind:Int) < 0 || (kind:Int) > (Thrown:Int))
-				throw new InternalError("invalid walk edge in query store");
-			edges.list.push(edge(kind,
-				namesType(kind)
-				? IrTypeIds.id(table.typeAt(input.int())) : SymbolTable.intern(input.text()).toInt()));
-		}
-		return edges.finished();
 	}
 }
 

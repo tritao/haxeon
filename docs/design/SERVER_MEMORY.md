@@ -434,3 +434,48 @@ The output is byte for byte the same after every step. A no-op allocates what it
 
 What is left is objects with pointers, none above 11 MB: IR functions and values, field stores, syntax nodes, maps by name. Less than this
 takes fewer objects, or references half as wide.
+
+### Step 8: fewer objects in the three most numerous kinds that could give them up
+
+Step 7 left objects with pointers. A census after a self-compile's first pause (546.6 MiB live in 8.27 million blocks) has no
+large kind among them: the compiler objects with the most blocks were argument values (`IrValue`, 157,710), stored bodies'
+handles (`IrEvictedBody`, 126,585), functions (119,060), walk edges (`IrEdges`, 97,663) and symbol requests
+(`HlSymbolRequest`, 96,643), none above 11 MB.
+
+- **Argument values are shared** (`IrSharedValues`). Each form of a function kept by a stage, a walk or the backend had its own
+  `IrValue` per argument, equal to the other forms' and, for receivers and common parameters, to other functions'. At the pause,
+  where the session already goes through every stored function (`IrFunctionTable.evict`), equal ones (id, name and type) become
+  one. 157,710 → 24,840. No build does anything more for it; a session that never pauses keeps them apart.
+- **Walk edges are their list** (`IrEdges`, an abstract over `Array<Int>`). The object held the list and two fields used only
+  while the list was read, which are now `IrEdgeReader`'s. 97,663 objects fewer after every build, not only after a pause.
+- **Purity dependencies are arrays** (`PurityDependencyEntry.dependencies`). Each node kept the walk's set, a map of several
+  blocks; it keeps the names, in the order met.
+
+| self-compile, one run each, same frozen input | before | after |
+| --- | --- | --- |
+| blocks live after the first pause | 8,267,027 | 7,987,611 |
+| live, first build, after a pause | 546.6 MiB | 535.6 MiB |
+| live, four body edits later | 552.6 MiB | 541.7 MiB |
+| live, after a signature and a body edit | 566.2 MiB | 555.1 MiB |
+| resident, first build | 788.4 MiB | 773.9 MiB |
+| resident, four body edits later | 792.8 MiB | 776.7 MiB |
+| resident, after a signature and a body edit | 819.9 MiB | 806.3 MiB |
+| cold build allocates | 5,881.8 MB | 5,876.7 MB |
+| no-op allocates | 1.2 MB | 1.2 MB |
+| body edit allocates (the fourth) | 79.1 MB | 79.1 MB |
+| signature edit allocates | 2,721.0 MB | 2,728.4 MB |
+| body edit after it allocates | 104.3 MB | 104.2 MB |
+| cold build wall | 11.48 s | 11.19 s |
+| body edit wall (the fourth) | 0.16 s | 0.17 s |
+| signature edit wall | 5.88 s | 5.80 s |
+
+(Census MiB; allocations in millions of bytes. Walls were taken on a loaded machine and differ within its noise.) The server
+built before and after writes the same bytes for a cold build, a body edit after a pause, a signature edit, a body edit after a
+second pause, a restart from the query store and a body edit after it.
+
+**Under 420 MiB was not reached, and this way does not reach it.** The three changes are 11 MiB of the 127 that would take.
+What is left is spread thin: maps (the compiler's `HashMap`s alone own about 90 MiB of blocks, mostly small ones), 749,000
+`Array<Int>` headers, and records with a handful of fields each. `IrEvictedBody` could give up its 4.8 MB only for an index in
+every holder of a body and columns in its segment, about 2 MB net. The larger steps are dropping or packing whole tables while a
+server waits, which the next edit pays for: the resolved declaration types (`DeclaredTypes`, about 15 MiB), the walk memos
+(32 MiB) and what the backend keeps per function to lower it again (`HlFunctionQueries`, 47 MiB).

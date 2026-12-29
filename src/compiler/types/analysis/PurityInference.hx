@@ -19,11 +19,40 @@ import compiler.syntax.AstBody.AstStmtKind;
  * (`DeclarationFacts`): its own signature and body, and what it asked of the rest of the program (`PurityInference.record`).
  */
 class PurityDependencyEntry extends compiler.query.RecordedQueryKind.RecordedResult {
-	public final dependencies:Null<Map<String, Bool>>;
+	/**
+	 * The names the fact depends on, each once, in the order the walk met them, or null. A list and not the walk's set: a session
+	 * keeps one per node, and a map is several blocks.
+	 */
+	public final dependencies:Null<Array<String>>;
 
-	public function new(revision:Int, reads:Array<Int>, dependencies:Null<Map<String, Bool>>) {
+	public function new(revision:Int, reads:Array<Int>, dependencies:Null<Array<String>>) {
 		super(revision, reads);
 		this.dependencies = dependencies;
+	}
+
+	/** The walk's set of names as an entry keeps it. */
+	public static function listed(dependencies:Null<Map<String, Bool>>):Null<Array<String>> {
+		if (dependencies == null)
+			return null;
+		return [for (name in dependencies.keys()) name];
+	}
+
+	/** Whether two entries depend on the same names, in whatever order. */
+	public static function sameDependencies(left:Null<Array<String>>, right:Null<Array<String>>):Bool {
+		if (left == null || right == null)
+			return left == right;
+		if (left.length != right.length)
+			return false;
+		var index = 0;
+		while (index < left.length && left[index] == right[index])
+			index++;
+		if (index == left.length)
+			return true;
+		var names:Map<String, Bool> = [for (name in right) name => true];
+		for (name in left)
+			if (!names.exists(name))
+				return false;
+		return true;
 	}
 }
 
@@ -142,7 +171,7 @@ class PurityInference {
 		}
 		var list = table.database.endRecording();
 		recordedFacts = outer;
-		return new PurityDependencyEntry(table.revision, list, found);
+		return new PurityDependencyEntry(table.revision, list, PurityDependencyEntry.listed(found));
 	}
 
 	/**

@@ -388,6 +388,15 @@ class IrFunction {
 	}
 
 	/**
+	 * Takes each argument from `shared`, so that equal arguments of many functions are one value. A value is immutable, so what
+	 * reads the array reads what it did. Called between builds, as `holdPacked` is.
+	 */
+	public function shareArguments(shared:IrSharedValues):Void {
+		for (index in 0...arguments.length)
+			arguments[index] = shared.of(arguments[index]);
+	}
+
+	/**
 	 * The number the store table of `epoch` gave this function's body, or -1 when it gave none, without decoding a body the
 	 * function holds packed or stored.
 	 */

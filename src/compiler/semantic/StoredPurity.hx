@@ -20,7 +20,7 @@ class PurityNodeRecord extends PurityDependencyEntry {
 	public final group:Int;
 
 	public function new(role:Int, module:String, group:Int, revision:Int, reads:Array<Int>,
-			dependencies:Null<Map<String, Bool>>) {
+			dependencies:Null<Array<String>>) {
 		super(revision, reads, dependencies);
 		this.role = role;
 		this.module = module;
@@ -85,7 +85,7 @@ class StoredPurity extends RecordedQueryKind {
 			return true;
 		var a:PurityNodeRecord = cast before, b:PurityNodeRecord = cast after;
 		return a.role == b.role && a.module == b.module && a.revision == b.revision
-			&& sameInts(a.reads, b.reads) && sameDeps(a.dependencies, b.dependencies);
+			&& sameInts(a.reads, b.reads) && PurityDependencyEntry.sameDependencies(a.dependencies, b.dependencies);
 	}
 
 	/** Interns node `name` to a dense key id. */
@@ -146,7 +146,8 @@ class StoredPurity extends RecordedQueryKind {
 		var modName = module ?? "";
 		var before = nodeAt(id);
 		if (before != null && before.role == role && before.module == modName && sameInts(before.reads, entry.reads)
-			&& sameDeps(before.dependencies, entry.dependencies) && facts.currentSince(before.reads, before.revision))
+			&& PurityDependencyEntry.sameDependencies(before.dependencies,
+			entry.dependencies) && facts.currentSince(before.reads, before.revision))
 			return id;
 		var record = new PurityNodeRecord(role, modName, groupOf(modName), entry.revision, entry.reads,
 			entry.dependencies);
@@ -259,7 +260,7 @@ class StoredPurity extends RecordedQueryKind {
 			var deps = rec.dependencies;
 			output.flag(deps != null);
 			if (deps != null) {
-				var depKeys = [for (dep in deps.keys()) dep];
+				var depKeys = deps.copy();
 				depKeys.sort(Reflect.compare);
 				output.count(depKeys.length);
 				for (dep in depKeys)
@@ -292,12 +293,9 @@ class StoredPurity extends RecordedQueryKind {
 					known = false;
 				reads.push(read);
 			}
-			var deps:Null<Map<String, Bool>> = null;
+			var deps:Null<Array<String>> = null;
 			if (input.flag()) {
-				var map:Map<String, Bool> = [];
-				for (_ in 0...input.count())
-					map.set(input.text(), true);
-				deps = map;
+				deps = [for (_ in 0...input.count()) input.text()];
 			}
 			if (known)
 				restoreResult(id, new PurityNodeRecord(role, module, groupOf(module), revision, reads, deps));
@@ -313,19 +311,5 @@ class StoredPurity extends RecordedQueryKind {
 			if (left[index] != right[index])
 				return false;
 		return true;
-	}
-
-	static function sameDeps(left:Null<Map<String, Bool>>, right:Null<Map<String, Bool>>):Bool {
-		if (left == null || right == null)
-			return left == right;
-		var count = 0;
-		for (key in left.keys()) {
-			if (!right.exists(key))
-				return false;
-			count++;
-		}
-		for (_ in right.keys())
-			count--;
-		return count == 0;
 	}
 }
