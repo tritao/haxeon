@@ -9,6 +9,8 @@
 set -euo pipefail
 
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
+# The program checks its struct and global offsets against the runtime's at its start, which a release leaves out.
+export HAXEON_AOT_CHECK_LAYOUTS=1
 jobs=${1:-4}
 hashlink_dir=$("$root_dir/scripts/hashlink-path.sh")
 executable=$hashlink_dir/haxeon-aot

@@ -19,6 +19,8 @@
 # new run.
 set -uo pipefail
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
+# The program checks its struct and global offsets against the runtime's at its start, which a release leaves out.
+export HAXEON_AOT_CHECK_LAYOUTS=1
 source "$root_dir/scripts/lib/env.sh"
 source "$root_dir/scripts/lib/haxeon-compiler.sh"
 # Many of the programs use Haxe 4 modules (ADR 0047), as the test driver compiles them.

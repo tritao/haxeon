@@ -80,12 +80,14 @@ in `hlmodule.h`). Expected gain: most of the decode except the name registration
 compiler, less for small programs (a hello-world executable starts in about 6 ms in all).
 
 Layout checks: the generated code accesses object fields through C structs and globals at offsets computed by the backend
-(`hl_module_alloc`'s rule). At startup, before running anything, the entry point checks each struct's field offsets
+(`hl_module_alloc`'s rule). With `HAXEON_AOT_CHECK_LAYOUTS=1` (or built with `-DHLC_CHECK_LAYOUTS`), before running
+anything, the entry point checks each struct's field offsets
 against `hl_get_obj_rt(t)->fields_indexes` and each global's offset against `globals_indexes`, and exits on a difference.
 The runtime's own structures (`varray` with its `data` pointer, `vclosure`, `venum`, `vvirtual`) are never copied: the
 generated code includes the fork's `hl.h` from the SDK and uses its macros (`hl_aptr`, `hl_vfields`), and enum payloads
-are read at the runtime's constructor offsets, so a change in the fork's layouts is a C compile error or a startup check
-failure, never silent corruption.
+are read at the runtime's constructor offsets, so a change in the fork's layouts is a C compile error or a failure of the
+check, which the AOT tests turn on. It is off otherwise: it computes the runtime description of every object type, which
+otherwise waits for a type's first use.
 
 ## The C shape
 

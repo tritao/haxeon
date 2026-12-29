@@ -161,6 +161,17 @@ static void hlc_check_layouts( hl_module *m ) {
 	}
 }
 
+/* `HAXEON_AOT_CHECK_LAYOUTS=1`, or a build with HLC_CHECK_LAYOUTS, checks the layouts the C code was compiled with: the
+ * check describes every object type, which would otherwise wait for its first use. */
+static bool hlc_layouts_checked( void ) {
+#ifdef HLC_CHECK_LAYOUTS
+	return true;
+#else
+	const char *value = getenv("HAXEON_AOT_CHECK_LAYOUTS");
+	return value != NULL && strcmp(value,"1") == 0;
+#endif
+}
+
 // The program, run by the SDK's entry points (haxeon_app.c), as an app's development build runs its module. Its arguments are
 // the runtime's characters: UTF-16 on Windows, where the entry points are wide (-municode).
 #ifdef HL_WIN
@@ -211,7 +222,7 @@ int haxeon_app_run( int argc, char *argv[] ) {
 	hlc_link_static_libraries(m);
 	for(int i=0;i<hlc_native_ref_count;i++)
 		*hlc_native_refs[i] = m->functions_ptrs[hlc_native_ref_indices[i]];
-	hlc_check_layouts(m);
+	if( hlc_layouts_checked() ) hlc_check_layouts(m);
 	hlc_stack_init(m, hlc_functions, hlc_slot_count);
 	// The collector describes its allocation fast path for each type the code allocates inline; an empty descriptor allocates
 	// through hl_alloc_obj.
