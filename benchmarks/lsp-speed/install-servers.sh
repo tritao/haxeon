@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs the language servers for lsp-speed into .tools/ (git-ignored), on the toolchains that
-# benchmarks/compile-speed/install-toolchains.sh installs: run that first, with at least go dotnet dart swift typescript.
-# Each one is skipped when present. Pass names to install a subset: tsgo gopls rust-analyzer dart csharp swift tsc6 haxe.
+# benchmarks/compile-speed/install-toolchains.sh installs: run that first, with at least go dotnet dart swift typescript zig nim.
+# Each one is skipped when present. Pass names to install a subset: tsgo gopls rust-analyzer dart csharp swift tsc6 haxe zls nimlangserver.
 # tsgo, dart and swift are part of their toolchains, so they are only looked for. rust-analyzer goes into the active rustup
 # toolchain (RUSTUP_HOME). A server whose toolchain is missing is reported, and the others are still installed.
 set -euo pipefail
@@ -10,13 +10,18 @@ set -euo pipefail
 csharp_ls_version=0.20.0
 # haxe-language-server has no package of its own: it ships in the VS Code extension vshaxe, taken from Open VSX.
 vshaxe_version=2.34.2
+# ZLS follows Zig's release (install-toolchains.sh's zig_version); nimlangserver runs nim's own nimsuggest.
+zls_version=0.17.1
+zls_sha256=ea33f60cf1dc01bffd8c3894ebbef1979268b4e3377851fa1beb5366d369c183
+nimlangserver_version=1.18.0
+nimlangserver_sha256=5101ae277f9f391d02e9b8416ae7060f8e1478d848b9f916175159dc6032b398
 vshaxe_sha256=104d785e3f7b57a7f3debf520d9751f7e7abf3a7e78d203db1a8ff3dc7ca30e2
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tools=$root/.tools
 lsp=$tools/lsp
 mkdir -p "$lsp"
-want=${*:-tsgo gopls rust-analyzer dart csharp swift tsc6 haxe}
+want=${*:-tsgo gopls rust-analyzer dart csharp swift tsc6 haxe zls nimlangserver}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 missing=0
@@ -75,6 +80,26 @@ for name in $want; do
 			echo "$vshaxe_sha256  $tmp/vshaxe.zip" | sha256sum -c --quiet
 			mkdir -p "$lsp/vshaxe"
 			unzip -q "$tmp/vshaxe.zip" -d "$lsp/vshaxe"
+		fi
+		;;
+	zls)
+		find_tool "$tools/zig/zig" zig >/dev/null || { lacks zls "run install-toolchains.sh zig"; continue; }
+		if [[ ! -x $lsp/zls-$zls_version/zls ]]; then
+			curl -fsSL "https://github.com/zigtools/zls/releases/download/$zls_version/zls-x86_64-linux.tar.xz" -o "$tmp/zls.tar.xz"
+			echo "$zls_sha256  $tmp/zls.tar.xz" | sha256sum -c --quiet
+			mkdir -p "$lsp/zls-$zls_version"
+			tar -xJf "$tmp/zls.tar.xz" -C "$lsp/zls-$zls_version" zls
+		fi
+		;;
+	nimlangserver)
+		find_tool "$tools/nim/bin/nimsuggest" nimsuggest >/dev/null || { lacks nimlangserver "run install-toolchains.sh nim"; continue; }
+		if [[ ! -x $lsp/nimlangserver-$nimlangserver_version/nimlangserver ]]; then
+			curl -fsSL "https://github.com/nim-lang/langserver/releases/download/v$nimlangserver_version/nimlangserver-linux-amd64.tar.gz" \
+				-o "$tmp/nimlangserver.tar.gz"
+			echo "$nimlangserver_sha256  $tmp/nimlangserver.tar.gz" | sha256sum -c --quiet
+			mkdir -p "$tmp/nimlangserver" "$lsp/nimlangserver-$nimlangserver_version"
+			tar -xzf "$tmp/nimlangserver.tar.gz" -C "$tmp/nimlangserver"
+			install -m 0755 "$(find "$tmp/nimlangserver" -type f -name nimlangserver | head -1)" "$lsp/nimlangserver-$nimlangserver_version/nimlangserver"
 		fi
 		;;
 	*) echo "unknown server: $name" >&2; exit 1 ;;

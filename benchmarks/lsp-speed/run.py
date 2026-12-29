@@ -86,10 +86,10 @@ class Program:
         self.base = (tree / self.unit).read_text()
         self.holder_base = (tree / self.holder).read_text()
         self.k = self.find(r"\bk :?= (\d+)")
-        self.helper = self.find(r"\(x ?\* ?7 \+ \d+\) % 1000003")
+        self.helper = self.find(r"\(x ?\* ?7 \+ \d+\) (?:%|mod) 1000003")
         self.anchor = self.find(r"^([ \t]*)acc = \(b\.([vV]alue) \+.*\n", re.M)
         callee = (tree / self.callee).read_text()
-        self.callee_line = callee[:re.search(r"[hH]elper\d*\((?=[^)]*\bx\b)", callee).start()].count("\n")
+        self.callee_line = callee[:re.search(r"[hH]elper\d*\*?\((?=[^)]*\bx\b)", callee).start()].count("\n")
         self.helper_line = self.base[:self.helper.start()].count("\n")
         value = self.anchor[2]
         # Go's Map is a function of the package, because its methods take no type parameters.
@@ -293,6 +293,7 @@ class Server:
     initialization_options = None
     configuration = None  # sent in workspace/didChangeConfiguration once initialized, for a server that waits for it
     saves = ()  # the scenarios whose edits are saved, for a server that looks at the files on the disk
+    unsupported = {}  # scenarios the server cannot answer although no capability says so, each with why
     notes = ""
 
     def setup(self, work, state):
@@ -530,7 +531,71 @@ class Haxe(Server):
         return f"vshaxe {package['version']}, " + cs.Haxe("js", "build").version()
 
 
-SERVERS = [Haxeon(), Tsgo(), Gopls(), RustAnalyzer(), Dart(), CSharp(), Swift(), Tsc6(), Haxe()]
+class Zls(Server):
+    name, source, language_id = "zls", "zig", "zig"
+    quiet = 1.3
+    saves = ("body_diag", "error_edit_tokens", "signature_diag")
+    notes = ("ZLS itself reports syntax errors; type errors come from its build-on-save, which runs the project's `check` step "
+             "in the Zig compiler, so the edits of the diagnostics scenarios are saved.")
+
+    def binary(self):
+        installed = sorted(LSP_TOOLS.glob("zls-*/zls"))
+        return str(installed[-1]) if installed else cs.tool(Path("/nonexistent"), "zls")
+
+    def setup(self, work, state):
+        self.binary()
+        self.zig = cs.tool(cs.ZIG, "zig")
+
+    def command(self, work):
+        return [self.binary()]
+
+    def env(self, state):
+        path = Path(cs.tool(cs.ZIG, "zig")).resolve().parent
+        return cs.base_env(XDG_CACHE_HOME=str(state / "cache"), ZIG_GLOBAL_CACHE_DIR=str(state / "zig-cache"),
+                           PATH=f"{path}:{os.environ['PATH']}")
+
+    def settings(self, section):
+        options = dict(zig_exe_path=self.zig, enable_build_on_save=True)
+        return options.get(section.removeprefix("zls.")) if section else None
+
+    def version(self):
+        return "ZLS " + cs.first_line([self.binary(), "--version"])
+
+
+class NimLangServer(Server):
+    name, source, language_id = "nimlangserver", "nim", "nim"
+    quiet = 1.3
+    saves = ("body_diag", "signature_diag")
+    unsupported = dict(signature_diag="it checks only the saved file, so the open one keeps its error until it is saved again")
+    notes = ("Over nimsuggest, with the project's main module mapped. Pushed diagnostics, from checking a file when it is "
+             "opened, changed or saved; its check of the whole project on save cancels that one, and is turned off.")
+
+    def binary(self):
+        installed = sorted(LSP_TOOLS.glob("nimlangserver-*/nimlangserver"))
+        return str(installed[-1]) if installed else cs.tool(Path("/nonexistent"), "nimlangserver")
+
+    def setup(self, work, state):
+        self.binary()
+        self.nim = Path(cs.tool(cs.NIM, "nim")).resolve().parent
+
+    def command(self, work):
+        return [self.binary(), "--stdio"]
+
+    def env(self, state):
+        path = Path(cs.tool(cs.NIM, "nim")).resolve().parent
+        (state / "tmp").mkdir(exist_ok=True)  # where it keeps the unsaved texts nimsuggest reads
+        return cs.base_env(XDG_CACHE_HOME=str(state / "cache"), TMPDIR=str(state / "tmp"), PATH=f"{path}:{os.environ['PATH']}")
+
+    def settings(self, section):
+        return dict(nimsuggestPath=str(self.nim / "nimsuggest"), autoCheckFile=True, autoCheckProject=False,
+                    projectMapping=[dict(projectFile="src/main.nim", fileRegex=r".*\.nim")]) if section == "nim" else None
+
+    def version(self):
+        nim = cs.Nim("build").version()
+        return f"nimlangserver {cs.first_line([self.binary(), '--version'])}, {nim}"
+
+
+SERVERS = [Haxeon(), Tsgo(), Gopls(), RustAnalyzer(), Dart(), CSharp(), Swift(), Tsc6(), Haxe(), Zls(), NimLangServer()]
 
 
 # --- Processes and memory ---
@@ -878,6 +943,7 @@ class Session:
         if not self.token_methods:
             raise Unsupported("unsupported: the server has no semantic tokens")
         start = self.edit(self.unit, self.program.text(self.next_k(), error=0))
+        self.save(self.unit, "error_edit_tokens")
         self.wait_errors(self.unit, start, self.in_helper, "error for the type error")
 
         def once(measured):
@@ -969,6 +1035,8 @@ class Session:
             self.cold()
             for name in LATENCIES[2:]:
                 try:
+                    if name in self.server.unsupported:
+                        raise Unsupported("unsupported: " + self.server.unsupported[name])
                     getattr(self, name)()
                 except Died:
                     raise

@@ -6,7 +6,7 @@ written in its language by compile-speed's `gen.py`, over the Language Server Pr
 
 ```sh
 scripts/build-native.sh && scripts/haxeon dev aot       # once: Haxeon's language server, built ahead of time as a release ships it
-./benchmarks/compile-speed/install-toolchains.sh go dotnet dart swift typescript   # once: the toolchains, into .tools/
+./benchmarks/compile-speed/install-toolchains.sh go dotnet dart swift typescript zig nim   # once: the toolchains, into .tools/
 ./benchmarks/lsp-speed/install-servers.sh               # once: the servers on them, into .tools/ (and rustup's toolchain)
 ./benchmarks/lsp-speed/run.py                           # 1000 units, every installed server, 3 sessions each
 ./benchmarks/lsp-speed/run.py --sizes 100 --runs 2 --only haxeon,gopls,tsgo
@@ -37,6 +37,8 @@ label it with the machine it ran on.
 | `swift` | SourceKit-LSP | pulled | The sources get a `Package.swift`. It reads the program's other files from the disk, so `signature_diag` saves the edited file. |
 | `tsc6` | typescript-language-server, on TypeScript 6's tsserver | pushed | tsserver waits before it diagnoses, which is most of its diagnostics times. |
 | `haxe` | haxe-language-server, from the VS Code extension vshaxe, on stock Haxe | pushed | It diagnoses a file on save, so `body_diag` and `signature_diag` save it. It has no semantic tokens. |
+| `zls` | [ZLS](https://github.com/zigtools/zls), of Zig's release | pushed | Type errors come from its build-on-save (`enable_build_on_save`), which runs the `check` step of the project's `build.zig` in the Zig compiler, so the diagnostics scenarios save their edits. Its own are syntax errors only, which is why `cold_tokens` and `cold_ready` take so little. |
+| `nimlangserver` | [nimlangserver](https://github.com/nim-lang/langserver) over `nimsuggest` | pushed | `src/main.nim` is mapped as the project of every file. It has no semantic tokens. It checks the file that is saved and no other (its check of the whole project on save cancels that one, and is turned off), so `signature_diag` is n/a. |
 
 Settings other than those are each server's defaults.
 
