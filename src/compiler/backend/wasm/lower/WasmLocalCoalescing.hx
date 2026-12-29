@@ -14,14 +14,15 @@ import std.memory.Arena;
  * Liveness runs over the body's structured control flow: blocks, loops, ifs, branches, and `try`/`catch`, where a call
  * or a throw inside a try body may continue at any of its handlers or at the handlers of a try around it. Two locals
  * interfere when one is written while the other is live, which also covers a local read before any write: it holds
- * its zero from the function's entry, so it is live there and no other local's write may come before its read. A
- * parameter keeps its slot. A body with a `try_table` is left alone; lowering emits the older `try` form.
+ * its zero from the function's entry, so it is live there and no other local's write may come before its read. A copy
+ * from one local to another is no such write for its source, and the two take one slot where they can, which drops the
+ * copy. A parameter keeps its slot. A body with a `try_table` is left alone; lowering emits the older `try` form.
  *
  * The liveness sets, the interference matrix, the slots and the control-flow tables are in the caller's scratch.
  */
 class WasmLocalCoalescing {
 	/** A function with more locals than this keeps them: the interference matrix grows with their square. */
-	static inline final MAX_LOCALS = 4096;
+	static inline final MAX_LOCALS = 8192;
 
 	/** Coalesces `locals`, those after the `parameters`, in the body of `scratch`, where it leaves the result; returns the locals. */
 	public static function run(scratch:WasmBodyScratch, locals:Array<WasmLocal>, parameters:Int):Array<WasmLocal> {
@@ -46,6 +47,7 @@ class WasmLocalCoalescing {
 			typeOf = arena.alloc<Int>(count),
 			nextOfType = arena.alloc<Int>(count),
 			types = arena.alloc<Int>(count),
+			copies = copyPairs(body, count, parameters, arena),
 			typeCount = 0,
 			slotCount = 0;
 		nextInSlot.fill(-1);
@@ -57,15 +59,14 @@ class WasmLocalCoalescing {
 					type = types.get(index);
 					break;
 				}
-			var slot = type, last = -1;
-			while (slot >= 0) {
-				var member = slot;
-				while (member >= 0 && !interferes(interference, words, local, member))
-					member = nextInSlot.get(member);
-				if (member < 0)
-					break;
-				last = slot;
-				slot = nextOfType.get(slot);
+			var slot = type < 0 ? -1 : slotOfCopy(copies, local, type, slotOf, typeOf, nextInSlot, interference, words),
+				last = -1;
+			if (slot < 0) {
+				slot = type;
+				while (slot >= 0 && !fits(slot, local, nextInSlot, interference, words)) {
+					last = slot;
+					slot = nextOfType.get(slot);
+				}
 			}
 			if (slot < 0) {
 				slot = local;
@@ -268,6 +269,77 @@ class WasmLocalCoalescing {
 		return merged;
 	}
 
+	/**
+	 * The copies from one local to another, in order: from `count` on, each entry pair is the other local of a copy and the next pair
+	 * of the same local, and the first `count` entries are each local's first pair, -1 for none.
+	 */
+	static function copyPairs(body:Array<WasmInstruction>, count:Int, parameters:Int, arena:Arena):ArenaSlice<Int> {
+		var pairs = 0;
+		for (index in 1...body.length)
+			if (copiedLocal(body, index, parameters) >= 0)
+				pairs += 2;
+		var result = arena.alloc<Int>(count + pairs * 2), last = arena.alloc<Int>(count), free = count;
+		for (local in 0...count) {
+			result.set(local, -1);
+			last.set(local, local);
+		}
+		inline function add(local:Int, other:Int):Void {
+			result.set(last.get(local), free);
+			result.set(free, other);
+			result.set(free + 1, -1);
+			last.set(local, free + 1);
+			free += 2;
+		}
+		for (index in 1...body.length) {
+			var source = copiedLocal(body, index, parameters);
+			if (source >= 0)
+				switch body[index] {
+					case LocalSet(target) | LocalTee(target):
+						add(source, target - parameters);
+						add(target - parameters, source);
+					default:
+				}
+		}
+		return result;
+	}
+
+	/** The local, less the parameters, whose value the write at `index` copies to another such local, or -1. */
+	static function copiedLocal(body:Array<WasmInstruction>, index:Int, parameters:Int):Int
+		return switch [body[index - 1], body[index]] {
+			case [LocalGet(source),
+				LocalSet(target) | LocalTee(target)] if (source >= parameters && target >= parameters
+				&& source != target):
+				source - parameters;
+			default: -1;
+		};
+
+	/** A slot of `type` that a local `local` is copied from or to already has and that `local` can share, so the copy goes; or -1. */
+	static function slotOfCopy(copies:ArenaSlice<Int>, local:Int, type:Int, slotOf:ArenaSlice<Int>,
+			typeOf:ArenaSlice<Int>, nextInSlot:ArenaSlice<Int>, matrix:ArenaSlice<Int>, words:Int):Int {
+		var pair = copies.get(local);
+		while (pair >= 0) {
+			var other = copies.get(pair);
+			if (other < local) {
+				var slot = slotOf.get(other);
+				if (typeOf.get(slot) == type && fits(slot, local, nextInSlot, matrix, words))
+					return slot;
+			}
+			pair = copies.get(pair + 1);
+		}
+		return -1;
+	}
+
+	/** Whether `local` interferes with no local of `slot`. */
+	static function fits(slot:Int, local:Int, nextInSlot:ArenaSlice<Int>, matrix:ArenaSlice<Int>, words:Int):Bool {
+		var member = slot;
+		while (member >= 0) {
+			if (interferes(matrix, words, local, member))
+				return false;
+			member = nextInSlot.get(member);
+		}
+		return true;
+	}
+
 	static inline function interferes(matrix:ArenaSlice<Int>, words:Int, left:Int, right:Int):Bool
 		return matrix.get(left * words + (right >> 5)) & (1 << (right & 31)) != 0;
 
@@ -346,8 +418,12 @@ class WasmLocalCoalescing {
 					case LocalSet(index) | LocalTee(index) if (index >= parameters):
 						var written = local(index);
 						clearBits(live, written >> 5, 1 << (written & 31));
+						// A copy leaves both locals with one value, so it alone does not keep them apart.
+						var source = position > 0 ? copiedLocal(body, position, parameters) : -1;
 						for (word in 0...words) {
 							var bits = live.get(word);
+							if (source >= 0 && source >> 5 == word)
+								bits &= ~(1 << (source & 31));
 							while (bits != 0) {
 								var low = bits & -bits, other = (word << 5) + trailingZeros(low);
 								setBits(matrix, written * words + word, low);

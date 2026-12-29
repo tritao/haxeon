@@ -52,7 +52,7 @@
 			"why": "Deterministic runtime heap bytes allocated during numeric runWorkload(1) via std.memory.Collector.allocatedBytes()."
 		},
 		"codegen_numeric_wasm_gc_bytes": {
-			"value": 8926,
+			"value": 8315,
 			"tolerance": 0.03,
 			"why": "Serialized release Wasm-GC module bytes for numeric; deterministic across machines."
 		},
@@ -262,7 +262,7 @@
 			"why": "Deterministic runtime heap bytes allocated during closures runWorkload(1) via std.memory.Collector.allocatedBytes()."
 		},
 		"codegen_closures_wasm_gc_bytes": {
-			"value": 7065,
+			"value": 6743,
 			"tolerance": 0.03,
 			"why": "Serialized release Wasm-GC module bytes for closures; deterministic across machines."
 		},
@@ -332,12 +332,12 @@
 			"why": "Deterministic runtime heap bytes allocated during collections runWorkload(1) via std.memory.Collector.allocatedBytes()."
 		},
 		"codegen_collections_wasm_gc_bytes": {
-			"value": 24743,
+			"value": 23737,
 			"tolerance": 0.03,
 			"why": "Serialized release Wasm-GC module bytes for collections; deterministic across machines."
 		},
 		"codegen_collections_wasm_gc_max_bytes": {
-			"value": 2171,
+			"value": 1947,
 			"tolerance": 0.05,
 			"why": "Encoded bytes of the largest single Wasm-GC function in collections (EMITTED_CENSUS)."
 		},
@@ -367,7 +367,7 @@
 			"why": "Sum of ToDyn + SafeCast + DynGet opcodes across all 5 codegen workloads; zero tolerance catches accidental boxing regressions."
 		},
 		"codegen_total_wasm_gc_bytes": {
-			"value": 54463,
+			"value": 52417,
 			"tolerance": 0.02,
 			"why": "Sum of serialized release Wasm-GC module bytes across all 5 codegen workloads (regression guard)."
 		}

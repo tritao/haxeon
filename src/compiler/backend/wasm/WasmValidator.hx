@@ -874,7 +874,7 @@ class WasmValidator {
 		};
 	}
 
-	static function isHeapSubtype(actual:WasmHeapType, expected:WasmHeapType, module:WasmModule):Bool {
+	public static function isHeapSubtype(actual:WasmHeapType, expected:WasmHeapType, module:WasmModule):Bool {
 		if (WasmTypeEquality.heapTypes(actual, expected))
 			return true;
 		return switch actual {
@@ -923,6 +923,10 @@ class WasmValidator {
 					default: false;
 				}) || (switch (expected) {
 					case Array: true;
+					default: false;
+				}) || (switch (expected) {
+					case Type(index) if (index >= 0 && index < module.knownTypeCount()):
+						!module.knownTypeAt(index).composite.match(WasmCompositeType.Func(_));
 					default: false;
 				});
 			case NoFunc: (switch (expected) {

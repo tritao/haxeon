@@ -1,5 +1,6 @@
 package compiler.backend.wasm.runtime;
 
+import compiler.backend.wasm.WasmModule.WasmEncodedReference;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmGlobal;
 import compiler.backend.wasm.WasmModule.WasmModule;
@@ -167,16 +168,18 @@ class WasmRuntimeLinker {
 			module.globals.push(global);
 		for (index in 0...bodies.length) {
 			var body = bodies[index], type = types[functionTypes[index]];
-			module.addFunction(new WasmFunction('__haxeon_runtime_$index', type, null, null,
-				relocate(body.start, body.end, targets, types, module, entryFuelFunction, globalBase)));
+			var references:Array<WasmEncodedReference> = [],
+				code = relocate(body.start, body.end, targets, types, module, entryFuelFunction, globalBase,
+					references);
+			module.addFunction(new WasmFunction('__haxeon_runtime_$index', type, null, null, code, references));
 		}
 		return [for (entry in exports) entry.name => targets[entry.index]];
 	}
 
-	/** Copies one body, renumbering `call` targets and block types. */
+	/** Copies one body, renumbering `call` targets and block types, each of which it adds to `references`. */
 	function relocate(start:Int, end:Int, targets:Array<Int>, types:Array<WasmFunctionType>, module:WasmModule,
 			entryFuelFunction:Null<Int>,
-			globalBase:Int):Bytes {
+			globalBase:Int, references:Array<WasmEncodedReference>):Bytes {
 		var output = new BytesOutput();
 		position = start;
 		var groups = u32();
@@ -192,6 +195,7 @@ class WasmRuntimeLinker {
 		if (entryFuelFunction != null) {
 			flush(position);
 			output.writeByte(0x10);
+			references.push({at: output.length, index: entryFuelFunction, type: false});
 			writeU32(output, entryFuelFunction);
 			copied = position;
 		}
@@ -206,7 +210,9 @@ class WasmRuntimeLinker {
 					else {
 						var at = position, index = s32();
 						flush(at);
-						writeU32(output, module.typeIndex(types[index]));
+						var type = module.typeIndex(types[index]);
+						references.push({at: output.length, index: type, type: true});
+						writeU32(output, type);
 						copied = position;
 					}
 				case 0x0c | 0x0d | 0x20 | 0x21 | 0x22:
@@ -222,6 +228,7 @@ class WasmRuntimeLinker {
 				case 0x10:
 					var at = position, callee = u32();
 					flush(at);
+					references.push({at: output.length, index: targets[callee], type: false});
 					writeU32(output, targets[callee]);
 					copied = position;
 				case 0x1c:

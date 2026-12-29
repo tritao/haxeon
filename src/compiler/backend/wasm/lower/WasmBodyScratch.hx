@@ -36,6 +36,15 @@ class WasmBodyScratch {
 	final localGets:Array<WasmInstruction> = [];
 	final localSets:Array<WasmInstruction> = [];
 	final localTees:Array<WasmInstruction> = [];
+	final structNews:Array<Null<WasmInstruction>> = [];
+
+	/** The null every struct and array type has, in the fewest bytes. */
+	public final nullNone:WasmInstruction = RefNull(None);
+
+	public final zeroI32:WasmInstruction = I32Const(0);
+	public final zeroI64:WasmInstruction = I64Const(haxe.Int64.ofInt(0));
+	public final zeroF32:WasmInstruction = F32Const(0.0);
+	public final zeroF64:WasmInstruction = F64Const(0.0);
 
 	public function new() {}
 
@@ -65,6 +74,13 @@ class WasmBodyScratch {
 		var previous = body;
 		body = next;
 		next = previous;
+	}
+
+	/** The `struct.new` of a type. */
+	public function structNew(type:Int):WasmInstruction {
+		while (structNews.length <= type)
+			structNews.push(null);
+		return structNews[type] ?? (structNews[type] = StructNew(type));
 	}
 
 	public function localGet(index:Int):WasmInstruction {

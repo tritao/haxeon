@@ -10,6 +10,7 @@ import compiler.backend.wasm.gc.WasmGcRoots.WasmSafepoint;
 import compiler.backend.wasm.incremental.WasmPatch;
 import compiler.backend.wasm.incremental.WasmUnitCache;
 import compiler.backend.wasm.lower.WasmExceptionLowering;
+import compiler.backend.wasm.lower.WasmFailureOutlining;
 import compiler.backend.wasm.lower.WasmOptimizer;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolMap;
@@ -161,11 +162,14 @@ class WasmModulePipeline {
 			unitCache.finalize(module);
 		// One buffer for every encoding of the module's functions: to compare them, then for the module itself.
 		var scratch = new std.bytes.BytesBuffer();
+		WasmFailureOutlining.run(module);
 		WasmOptimizer.foldIdenticalFunctions(module, scratch);
-		WasmOpportunityCensus.report(module, censusTarget, options.irCensus == true);
+		// Development tools and patches compare a module with the one before it, so it keeps its order.
+		var plan = options.developmentMetadata == false ? new WasmIndexPlan(module) : null;
+		WasmOpportunityCensus.report(module, censusTarget, options.irCensus == true, plan);
 		WasmOptimizer.coalesceDataSegments(module);
 		return {
-			artifact: {target: options.target, bytes: WasmEncoder.encode(module, scratch)},
+			artifact: {target: options.target, bytes: WasmEncoder.encode(module, scratch, plan)},
 			runtimeTypeIds: runtimeTypeIds,
 			reusedFunctions: unitCache == null ? 0 : unitCache.reusedFunctions
 		};

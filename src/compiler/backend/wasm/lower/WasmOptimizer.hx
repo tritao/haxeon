@@ -5,18 +5,21 @@ import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmCatchClause;
+import compiler.backend.wasm.WasmTypes.WasmFieldType;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
+import compiler.backend.wasm.WasmTypes.WasmRefType;
 import compiler.backend.wasm.WasmTypes.WasmTypeEquality;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
+import compiler.backend.wasm.WasmValidator;
 import compiler.core.InternalError;
 import std.bytes.BytesBuffer;
 import std.memory.Arena;
 
 /** Small target-level cleanup passes over a lowered function body, safe before an external Wasm optimizer. */
 class WasmOptimizer {
-	/** How far past a local's write `forward` looks for its one read. */
-	static inline final FORWARD_WINDOW = 256;
+	/** How far past a local's write its one read may be for `forward` to consider it: a large struct's fields are all loaded, then all used. */
+	static inline final FORWARD_WINDOW = 2048;
 
 	/** The most instructions of one computation `sinkToRead` moves. */
 	static inline final SINK_LIMIT = 32;
@@ -29,12 +32,15 @@ class WasmOptimizer {
 	 *   and never reach below it, loses both: the value stays where it was computed, under what they push and pop. It is
 	 *   computed at the same point as before, so their side effects keep their order. Only straight-line instructions
 	 *   whose operands are known qualify (`stackEffect`); a call's come from `functionType`.
-	 * - otherwise, when the value's computation has no side effect and cannot trap, it moves down to the read, as
-	 *   LLVM's WebAssembly register stackifier sinks a definition to its use, unless something on the way writes a
-	 *   local it reads (`sinkToRead`);
+	 * - otherwise, when the value's computation has no side effect, it moves down to the read, as LLVM's WebAssembly
+	 *   register stackifier sinks a definition to its use, unless something on the way writes a local or a field,
+	 *   element, global or memory it reads (`sinkToRead`);
 	 * - a write read only by the next instruction becomes a `local.tee`;
 	 * - a write never read becomes a `drop`, so a computation that can trap still runs, and a constant or a read
 	 *   followed by a `drop` goes away.
+	 *
+	 * A Wasm GC object whose fields are written as soon as it is made is made with them (`WasmStructInitialization`), which
+	 * reads the fields' values in the order most were computed in, so more of them stay on the stack.
 	 *
 	 * The locals left then share slots where their values are never live at once (`WasmLocalCoalescing`).
 	 *
@@ -43,26 +49,29 @@ class WasmOptimizer {
 	 */
 	public static function compactLocals(body:Array<WasmInstruction>, locals:Array<WasmLocal>, parameters:Int,
 			scratch:WasmBodyScratch,
-			functionType:(Int) -> WasmFunctionType, ?structFieldCount:(Int) -> Int,
+			functionType:(Int) -> WasmFunctionType, ?structFields:(Int) -> Null<Array<WasmFieldType>>,
 			?callIndirectType:(Int) -> Null<WasmFunctionType>):{
 				body:Array<WasmInstruction>,
 				locals:Array<WasmLocal>
 			} {
 		scratch.load(body);
-		var compacted = compactScratch(locals, parameters, scratch, functionType, structFieldCount, callIndirectType);
+		var compacted = compactScratch(locals, parameters, scratch, functionType, structFields, callIndirectType);
 		return {body: scratch.result(), locals: compacted};
 	}
 
 	/** `compactLocals` of the body in `scratch`, where it leaves the result; returns the locals. */
 	static function compactScratch(locals:Array<WasmLocal>, parameters:Int, scratch:WasmBodyScratch,
-			functionType:(Int) -> WasmFunctionType, structFieldCount:Null<(Int) -> Int>,
+			functionType:(Int) -> WasmFunctionType, structFields:Null<(Int) -> Null<Array<WasmFieldType>>>,
 			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Array<WasmLocal> {
 		var arena = scratch.arena, start = arena.save();
-		while (forward(scratch, parameters + locals.length, functionType, structFieldCount, callIndirectType)) {
-			scratch.swap();
+		do {
+			while (forward(scratch, parameters + locals.length, functionType, structFields, callIndirectType)) {
+				scratch.swap();
+				arena.restore(start);
+			}
 			arena.restore(start);
-		}
-		arena.restore(start);
+		} while (structFields != null
+			&& WasmStructInitialization.fold(scratch, functionType, structFields, callIndirectType));
 		var retained = dropUnusedLocals(scratch, locals, parameters);
 		arena.restore(start);
 		retained = WasmLocalCoalescing.run(scratch, retained, parameters);
@@ -128,17 +137,27 @@ class WasmOptimizer {
 		var threads = count >= PARALLEL_MIN_FUNCTIONS ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
 		var importCount = module.imports.length;
 		var functionTypes = [for (i in 0...module.functionCount()) module.functionType(i)];
-		var structFieldCounts = [for (i in 0...module.knownTypeCount()) module.knownStructFieldCount(i)];
+		var structFields:Array<Null<Array<WasmFieldType>>> = [for (i in 0...module.knownTypeCount())
+			switch module.knownTypeAt(i).composite {
+				case Struct(fields): fields;
+				default: null;
+			}];
 		var callIndirectTypes:Array<Null<WasmFunctionType>> = [for (i in 0...module.knownTypeCount())
 			switch module.knownTypeAt(i).composite {
 				case Func(type): type;
 				default: null;
 			}];
+		var globalTypes = [for (global in module.globals) global.type];
+		// Made once, not for every function.
+		var functionTypeOf:(Int) -> WasmFunctionType = index -> functionTypes[index],
+			structFieldsOf:(Int) -> Null<Array<WasmFieldType>> = index -> structFields[index],
+			callIndirectTypeOf:(Int) -> Null<WasmFunctionType> = index -> callIndirectTypes[index];
 		function compacted(fn:WasmFunction, scratch:WasmBodyScratch):WasmFunction {
 			scratch.load(fn.body);
+			dropKnownCasts(module, fn, scratch, functionTypes, globalTypes, structFields);
 			optimizeScratch(scratch);
-			var locals = compactScratch(fn.locals, fn.type.parameters.length, scratch, idx -> functionTypes[idx],
-				idx -> structFieldCounts[idx], idx -> callIndirectTypes[idx]);
+			var locals = compactScratch(fn.locals, fn.type.parameters.length, scratch, functionTypeOf, structFieldsOf,
+				callIndirectTypeOf);
 			return new WasmFunction(fn.name, fn.type, locals, scratch.result());
 		}
 		if (threads <= 1) {
@@ -165,6 +184,70 @@ class WasmOptimizer {
 	}
 
 	/**
+	 * Drops each `ref.cast` of a value whose static type is already the one it casts to, and names the null of a struct or array type
+	 * `none`, their common null, whose type index is one byte.
+	 */
+	static function dropKnownCasts(module:WasmModule, fn:WasmFunction, scratch:WasmBodyScratch,
+			functionTypes:Array<WasmFunctionType>, globalTypes:Array<WasmValueType>,
+			structFields:Array<Null<Array<WasmFieldType>>>):Void {
+		var body = scratch.body, parameters = fn.type.parameters;
+		for (index in 0...body.length)
+			switch body[index] {
+				case RefNull(Type(type)) if (!module.knownTypeAt(type).composite.match(Func(_))):
+					body[index] = scratch.nullNone;
+				case RefCast(target) if (index > 0):
+					var holds = switch body[index - 1] {
+						case LocalGet(local) | LocalTee(local):
+							castHolds(local < parameters.length
+								? parameters[local] : fn.locals[local - parameters.length].type,
+								target, module);
+						case GlobalGet(global): castHolds(globalTypes[global], target, module);
+						case StructGet(type, field):
+							var fields = structFields[type];
+							switch (fields == null ? I8 : fields[field].type) {
+								case Value(type): castHolds(type, target, module);
+								default: false;
+							}
+						case ArrayGet(type):
+							switch module.knownTypeAt(type).composite {
+								case Array({type: Value(element)}): castHolds(element, target, module);
+								default: false;
+							}
+						case Call(callee):
+							var results = functionTypes[callee].results;
+							results.length > 0 && castHolds(results[results.length - 1], target, module);
+						case RefCast(type): isReferenceSubtype(type, target, module);
+						default: false;
+					};
+					if (holds)
+						body[index] = Nop;
+				default:
+			}
+	}
+
+	static function castHolds(known:WasmValueType, target:WasmRefType, module:WasmModule):Bool
+		return switch known {
+			case Ref(type): isReferenceSubtype(type, target, module);
+			default: false;
+		};
+
+	static function isReferenceSubtype(known:WasmRefType, target:WasmRefType, module:WasmModule):Bool
+		return (!known.nullable || target.nullable) && switch [known.heap, target.heap] {
+			case [Type(type), Type(expected)]: extendsType(type, expected, module);
+			case [heap, expected]: WasmValidator.isHeapSubtype(heap, expected, module);
+		};
+
+	/** Whether `type` is `expected` or declares it a supertype, itself or through another. */
+	static function extendsType(type:Int, expected:Int, module:WasmModule):Bool {
+		if (type == expected)
+			return true;
+		for (supertype in module.knownTypeAt(type).supertypes)
+			if (extendsType(supertype, expected, module))
+				return true;
+		return false;
+	}
+
+	/**
 	 * Folds defined functions that share the exact same Wasm signature and encoded body into one canonical
 	 * function, iterating to a fixed point so callers whose callees merged can also fold. Preserves all
 	 * pre-encoded functions (`encodedBody != null`) at their original indices, and preserves `tableElements`
@@ -188,7 +271,7 @@ class WasmOptimizer {
 			// Where each body lies in `scratch`: a canonical one's stays there.
 			var starts = [for (_ in 0...count) 0], ends = [for (_ in 0...count) 0];
 			scratch.reset();
-			var typeIndices:Array<Int> = [for (i in 0...count) module.typeIndex(module.functions[i].type)];
+			var typeIndices:Array<Int> = [for (i in 0...count) module.signatureIndex(module.functions[i])];
 			var buckets:Map<Int, Array<Int>> = [];
 			var canonical:Array<Int> = [for (i in 0...count) i];
 			var folded = 0;
@@ -309,7 +392,7 @@ class WasmOptimizer {
 		var count = module.functions.length;
 		if (count < 2)
 			return 0;
-		var typeIndices:Array<Int> = [for (i in 0...count) module.typeIndex(module.functions[i].type)];
+		var typeIndices:Array<Int> = [for (i in 0...count) module.signatureIndex(module.functions[i])];
 		// The skeleton of a function is its body with every constant written as 0; each lies in `scratch` from `starts` to `ends`.
 		var starts = [for (_ in 0...count) 0], ends = [for (_ in 0...count) 0];
 		scratch.reset();
@@ -329,7 +412,7 @@ class WasmOptimizer {
 			if (!constant)
 				continue;
 			starts[i] = scratch.length;
-			WasmEncoder.writeFunctionBody(scratch, fn, true);
+			WasmEncoder.writeFunctionBody(scratch, fn, null, true);
 			ends[i] = scratch.length;
 			var hash = bodyHash(typeIndices[i], scratch.rawBytes(), starts[i], ends[i]);
 			var bucket = buckets.get(hash);
@@ -631,31 +714,37 @@ class WasmOptimizer {
 	 * locals there are, the parameters included.
 	 */
 	static function forward(scratch:WasmBodyScratch, count:Int, functionType:(Int) -> WasmFunctionType,
-			structFieldCount:Null<(Int) -> Int>,
+			structFields:Null<(Int) -> Null<Array<WasmFieldType>>>,
 			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Bool {
 		var body = scratch.body,
 			arena = scratch.arena,
 			readCounts = arena.alloc<Int>(count),
+			lastReads = arena.alloc<Int>(count),
 			writes = arena.alloc<Int>(count);
 		readCounts.fill(0);
 		writes.fill(0);
-		for (instruction in body)
-			switch instruction {
-				case LocalGet(index):
-					readCounts.set(index, readCounts.get(index) + 1);
-				case LocalSet(index), LocalTee(index):
-					writes.set(index, writes.get(index) + 1);
+		for (index in 0...body.length)
+			switch body[index] {
+				case LocalGet(local):
+					readCounts.set(local, readCounts.get(local) + 1);
+					lastReads.set(local, index);
+				case LocalSet(local), LocalTee(local):
+					writes.set(local, writes.get(local) + 1);
 				default:
 			}
 		// What becomes of the instruction at each position: one of the constants below, or, from `MOVED` on, the read replaced by the
 		// computation that starts at the rest, which ends before the write in `movedEnds`.
 		var edits = arena.alloc<Int>(body.length), movedEnds = arena.alloc<Int>(body.length), changed = false;
 		edits.fill(KEPT);
-		// A rewrite leaves the instructions up to here alone for the rest of this round, so no later one moves a value
-		// across a range an earlier one counted on.
-		var settled = -1;
+		// Where the values this round leaves on the stack are read, innermost last. One left there from inside such a range must be
+		// read before the range ends, or the two would be read in the wrong order. A computation can move out of a range or into
+		// one, as it takes nothing from the stack and leaves one value where a read did.
+		var heldUntil = scratch.frames;
+		heldUntil.truncate(0);
 		for (index in 0...body.length) {
-			if (index <= settled)
+			while (heldUntil.length > 0 && heldUntil[heldUntil.length - 1] <= index)
+				heldUntil.pop();
+			if (edits.get(index) != KEPT)
 				continue;
 			switch body[index] {
 				case LocalSet(local):
@@ -664,30 +753,32 @@ class WasmOptimizer {
 						edits.set(index, DROPPED);
 						changed = true;
 					} else if (readCount == 1 && writes.get(local) == 1) {
-						var read = onlyRead(body, index, local, functionType, structFieldCount, callIndirectType);
-						if (read >= 0) {
+						var read = lastReads.get(local);
+						if (read < index || read - index > FORWARD_WINDOW)
+							continue;
+						if ((heldUntil.length == 0 || read < heldUntil[heldUntil.length - 1])
+							&& staysOnStack(body, index, read, functionType, structFields, callIndirectType)) {
 							edits.set(index, REMOVED);
 							edits.set(read, REMOVED);
-							settled = read;
+							heldUntil.push(read);
 							changed = true;
 						} else {
-							var start = computationStart(body, index, settled, functionType, structFieldCount,
+							var start = computationStart(body, index, edits, functionType, structFields,
 								callIndirectType);
-							read = start < 0 ? -1 : sinkToRead(body, start, index, local, functionType,
-								structFieldCount, callIndirectType);
-							if (read >= 0) {
+							if (start >= 0
+								&& sinksToRead(body, start, index, read, functionType, structFields,
+								callIndirectType)) {
 								for (position in start...index + 1)
 									edits.set(position, REMOVED);
 								edits.set(read, MOVED + start);
 								movedEnds.set(read, index);
-								settled = read;
 								changed = true;
 							}
 						}
-					} else if (index + 1 < body.length && reads(body[index + 1], local)) {
+					} else if (index + 1 < body.length && reads(body[index + 1], local)
+						&& edits.get(index + 1) == KEPT) {
 						edits.set(index, TEED);
 						edits.set(index + 1, REMOVED);
-						settled = index + 1;
 						changed = true;
 					}
 				case LocalTee(local) if (readCounts.get(local) == 0):
@@ -727,44 +818,41 @@ class WasmOptimizer {
 	static inline final MOVED = 4;
 
 	/**
-	 * The position of the read of `local` that follows its write at `write`, when everything between leaves the stack
-	 * as it found it without reaching below it, or -1.
+	 * Whether the value written at `write` can stay on the stack until its read at `read`: everything between leaves the stack as it
+	 * found it without reaching below it.
 	 */
-	static function onlyRead(body:Array<WasmInstruction>, write:Int, local:Int,
-			functionType:(Int) -> WasmFunctionType, structFieldCount:Null<(Int) -> Int>,
-			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Int {
-		var height = 0, end = Std.int(Math.min(body.length, write + 1 + FORWARD_WINDOW));
-		for (index in write + 1...end) {
-			var instruction = body[index];
-			if (reads(instruction, local))
-				return height == 0 ? index : -1;
-			var effect = stackEffect(instruction, functionType, structFieldCount, callIndirectType);
+	static function staysOnStack(body:Array<WasmInstruction>, write:Int, read:Int,
+			functionType:(Int) -> WasmFunctionType, structFields:Null<(Int) -> Null<Array<WasmFieldType>>>,
+			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Bool {
+		var height = 0;
+		for (index in write + 1...read) {
+			var effect = stackEffect(body[index], functionType, structFields, callIndirectType);
 			if (effect < 0)
-				return -1;
+				return false;
 			height -= effect >> 8;
 			if (height < 0)
-				return -1;
+				return false;
 			height += effect & 0xff;
 		}
-		return -1;
+		return height == 0;
 	}
 
 	/**
-	 * Where the computation of the value a write at `write` stores starts, when it can move: it has no side effect, cannot trap and
-	 * starts after `settled`. -1 otherwise.
+	 * Where the computation of the value a write at `write` stores starts, when it can move: it has no side effect and this round
+	 * has not changed it (`edits`). -1 otherwise.
 	 */
-	static function computationStart(body:Array<WasmInstruction>, write:Int, settled:Int,
-			functionType:(Int) -> WasmFunctionType, structFieldCount:Null<(Int) -> Int>,
+	static function computationStart(body:Array<WasmInstruction>, write:Int, edits:ArenaSlice<Int>,
+			functionType:(Int) -> WasmFunctionType, structFields:Null<(Int) -> Null<Array<WasmFieldType>>>,
 			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Int {
 		var needed = 1, start = write;
 		while (needed > 0) {
 			start--;
-			if (start <= settled || write - start > SINK_LIMIT)
+			if (start < 0 || write - start > SINK_LIMIT || edits.get(start) != KEPT)
 				return -1;
 			var instruction = body[start];
-			if (!movable(instruction))
+			if (dependsOn(instruction) < 0)
 				return -1;
-			var effect = stackEffect(instruction, functionType, structFieldCount, callIndirectType),
+			var effect = stackEffect(instruction, functionType, structFields, callIndirectType),
 				pushes = effect & 0xff;
 			if (pushes > needed)
 				return -1;
@@ -774,32 +862,53 @@ class WasmOptimizer {
 	}
 
 	/**
-	 * Where the one read of `local` is, when the computation from `start` to its write at `write` can move down to it: nothing on the
-	 * way writes a local that computation reads. -1 otherwise.
+	 * Whether the computation from `start` to its write at `write` can move down to the read at `read`: the way there is a straight
+	 * line, and nothing on it writes what the computation reads.
 	 */
-	static function sinkToRead(body:Array<WasmInstruction>, start:Int, write:Int, local:Int,
-			functionType:(Int) -> WasmFunctionType, structFieldCount:Null<(Int) -> Int>,
-			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Int {
-		var end = Std.int(Math.min(body.length, write + 1 + FORWARD_WINDOW));
-		for (index in write + 1...end) {
+	static function sinksToRead(body:Array<WasmInstruction>, start:Int, write:Int, read:Int,
+			functionType:(Int) -> WasmFunctionType, structFields:Null<(Int) -> Null<Array<WasmFieldType>>>,
+			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Bool {
+		var depends = 0;
+		for (input in start...write)
+			depends |= dependsOn(body[input]);
+		for (index in write + 1...read) {
 			var instruction = body[index];
-			if (reads(instruction, local))
-				return index;
-			if (stackEffect(instruction, functionType, structFieldCount, callIndirectType) < 0)
-				return -1;
+			if (stackEffect(instruction, functionType, structFields, callIndirectType) < 0)
+				return false;
 			switch instruction {
 				case LocalSet(written) | LocalTee(written):
 					for (input in start...write)
 						if (reads(body[input], written))
-							return -1;
+							return false;
+				case StructSet(_, field):
+					// A field keeps its index in a subtype, so a write of another index is of another field.
+					if (depends & STRUCTS != 0)
+						for (input in start...write)
+							switch body[input] {
+								case StructGet(_, read) | StructGetSigned(_, read) | StructGetUnsigned(_,
+									read) if (read == field):
+									return false;
+								default:
+							}
 				default:
+					if (depends & changes(instruction) != 0)
+						return false;
 			}
 		}
-		return -1;
+		return true;
 	}
 
-	/** An instruction that reads only locals and its operands, and cannot trap. */
-	static function movable(instruction:WasmInstruction):Bool
+	// What an instruction reads besides locals and its operands, and what one changes.
+	static inline final STRUCTS = 1;
+	static inline final ARRAYS = 2;
+	static inline final GLOBALS = 4;
+	static inline final MEMORY = 8;
+
+	/** It can trap, which must not come after what a call does: the host sees that. */
+	static inline final TRAPS = 16;
+
+	/** What the instruction depends on besides locals and its operands, or -1 when it has a side effect or cannot move. */
+	static function dependsOn(instruction:WasmInstruction):Int
 		return switch instruction {
 			case LocalGet(_) | I32Const(_) | I64Const(_) | F32Const(_) | F64Const(_) | RefNull(_) | I32Add | I32Sub
 				| I32Mul | I32And | I32Xor | I32Or | I32Shl | I32ShrS | I32ShrU | I32Eqz | I32Eq | I32LtS | I32LeS
@@ -809,13 +918,33 @@ class WasmOptimizer {
 				| F32Le | F64Eq | F64Lt | F64Le | F64ConvertI32S | F64ConvertI64S | F64ConvertI32U | F64ConvertI64U
 				| I64ExtendI32S | I64ExtendI32U | F64PromoteF32 | F32DemoteF64 | I32WrapI64 | I32ReinterpretF32
 				| F32ReinterpretI32 | I64ReinterpretF64 | F64ReinterpretI64 | RefIsNull | RefEq | RefTest(_):
-				true;
-			default: false;
+				0;
+			case GlobalGet(_): GLOBALS;
+			case StructGet(_, _) | StructGetSigned(_, _) | StructGetUnsigned(_, _): STRUCTS | TRAPS;
+			case ArrayGet(_) | ArrayGetSigned(_) | ArrayGetUnsigned(_): ARRAYS | TRAPS;
+			case ArrayLen | RefCast(_): TRAPS;
+			case I32Load(_) | I32Load8S(_) | I32Load8U(_) | I32Load16S(_) | I32Load16U(_) | I64Load(_) | F32Load(_)
+				| F64Load(_):
+				MEMORY | TRAPS;
+			default: -1;
+		};
+
+	/** What a straight-line instruction changes that another may depend on; a `struct.set` is compared by its field. */
+	static function changes(instruction:WasmInstruction):Int
+		return switch instruction {
+			case Call(_) | CallIndirect(_): STRUCTS | ARRAYS | GLOBALS | MEMORY | TRAPS;
+			case ArraySet(_) | ArrayFill(_) | ArrayCopy(_, _): ARRAYS;
+			case GlobalSet(_): GLOBALS;
+			case I32Store(_) | I32Store8(_) | I32Store16(_) | I64Store(_) | F32Store(_) | F64Store(_) | MemoryCopy
+				| MemoryFill | MemoryInit(_) | MemoryGrow:
+				MEMORY;
+			default: 0;
 		};
 
 	/** A straight-line instruction's operands popped (high byte) and results pushed (low byte), or -1 when unknown. */
-	static function stackEffect(instruction:WasmInstruction, functionType:(Int) -> WasmFunctionType,
-			structFieldCount:Null<(Int) -> Int>, callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Int {
+	public static function stackEffect(instruction:WasmInstruction, functionType:(Int) -> WasmFunctionType,
+			structFields:Null<(Int) -> Null<Array<WasmFieldType>>>,
+			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Int {
 		inline function effect(pops:Int, pushes:Int):Int
 			return (pops << 8) | pushes;
 		return switch instruction {
@@ -845,9 +974,9 @@ class WasmOptimizer {
 			case DataDrop(_): effect(0, 0);
 			case ArrayFill(_): effect(4, 0);
 			case ArrayCopy(_, _): effect(5, 0);
-			case StructNew(typeIndex) if (structFieldCount != null):
-				var fields = structFieldCount(typeIndex);
-				fields >= 0 && fields < 256 ? effect(fields, 1) : -1;
+			case StructNew(typeIndex) if (structFields != null):
+				var fields = structFields(typeIndex);
+				fields != null ? effect(fields.length, 1) : -1;
 			case Call(index):
 				var type = functionType(index);
 				type.parameters.length < 256 && type.results.length < 256 ? effect(type.parameters.length,
@@ -983,10 +1112,57 @@ class WasmOptimizer {
 					continue;
 				}
 			}
+			if (index + 4 < current.length && repeatsDeadLoad(current, index)) {
+				index += 3;
+				changed = true;
+				continue;
+			}
+			if (index + 5 < current.length) {
+				var cleared = zeroStorePair(current, index);
+				if (cleared != null) {
+					next.push(current[index]);
+					next.push(I64Const(haxe.Int64.ofInt(0)));
+					next.push(cleared);
+					index += 6;
+					changed = true;
+					continue;
+				}
+			}
 			next.push(current[index++]);
 		}
 		return changed;
 	}
+
+	/** Whether the load from `index`, whose value is dropped, is followed by one through the same local that traps whenever it does. */
+	static function repeatsDeadLoad(body:Array<WasmInstruction>, index:Int):Bool
+		return switch [body[index], body[index + 2], body[index + 3]] {
+			case [LocalGet(base), Drop, LocalGet(same)] if (base == same):
+				switch [body[index + 1], body[index + 4]] {
+					case [StructGet(_, _), StructGet(_, _)]: true;
+					case [dead, live]:
+						var end = loadEnd(dead);
+						end >= 0 && end <= loadEnd(live);
+				}
+			default: false;
+		};
+
+	/** The offset after the last byte that a load of a whole word reads, or -1 for any other instruction. */
+	static function loadEnd(instruction:WasmInstruction):Int
+		return switch instruction {
+			case I32Load(offset) | F32Load(offset): offset + 4;
+			case I64Load(offset) | F64Load(offset): offset + 8;
+			default: -1;
+		};
+
+	/** The one 64-bit store that clears what the two 32-bit stores from `index` clear, words next to each other, or null. */
+	static function zeroStorePair(body:Array<WasmInstruction>, index:Int):Null<WasmInstruction>
+		return switch [body[index], body[index + 1], body[index + 2], body[index + 3], body[index + 4],
+			body[index + 5]] {
+				case [LocalGet(base), I32Const(0), I32Store(first), LocalGet(same), I32Const(0), I32Store(second)]
+					if (base == same && second == first + 4):
+					I64Store(first);
+				default: null;
+			};
 
 	/**
 	 * Simplifies structured control flow emitted by lowering:
@@ -1469,6 +1645,7 @@ class WasmOptimizer {
 			case [RefNull(_), RefEq]: RefIsNull;
 			case [RefNull(heap), RefCast(target)] if (target.nullable && WasmTypeEquality.heapTypes(heap, target.heap)):
 				left;
+			case [RefNull(Any | Eq | Struct | Array | None), RefCast(target)] if (target.nullable): RefNull(None);
 			case [RefCast(a),
 				RefCast(b)] if ((!a.nullable || b.nullable) && WasmTypeEquality.heapTypes(a.heap, b.heap)):
 				left;

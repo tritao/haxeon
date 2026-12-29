@@ -320,7 +320,6 @@ class WasmFunctionLower {
 			layout:WasmLayout,
 			allocator:Int,
 			rootTop:Int,
-			rootFrameTop:Int,
 			rootLimit:Int,
 			globals:SymbolMap<Int>,
 			strings:Map<String, Int>,
@@ -353,7 +352,6 @@ class WasmFunctionLower {
 			layout,
 			allocator,
 			rootTop,
-			rootFrameTop,
 			rootLimit,
 			globals,
 			closureTypes);
@@ -364,7 +362,6 @@ class WasmFunctionLower {
 			layout:WasmLayout,
 			allocator:Int,
 			rootTop:Int,
-			rootFrameTop:Int,
 			rootLimit:Int,
 			globals:SymbolMap<Int>,
 			closureTypes:Map<Int, WasmClosureTypes>):WasmFunction {
@@ -419,7 +416,6 @@ class WasmFunctionLower {
 			context.gcRootState = {
 				frame: placement.allocate(I32),
 				top: rootTop,
-				frameTop: rootFrameTop,
 				locals: rootLocals,
 				plan: plan,
 				size: align(WasmLayout.ROOT_VALUES_OFFSET + plan.slotCount * 4, 8)
@@ -2769,37 +2765,24 @@ class WasmFunctionLower {
 			};
 
 	static function rootPrologue(state:WasmFunctionGcRootState, rootLimit:Int):Array<WasmInstruction> {
-		var result:Array<WasmInstruction> = [
+		// The count covers no slot until a safepoint has written them all (WasmRootFrame).
+		return [
+			I32Const(rootLimit - state.size),
 			GlobalGet(state.top),
-			I32Const(state.size),
-			I32Add,
-			I32Const(rootLimit),
-			I32LeS,
-			I32Eqz,
+			I32LtS,
 			If(null),
 			Unreachable,
 			End,
 			GlobalGet(state.top),
 			LocalTee(state.frame),
-			GlobalGet(state.top),
-			I32Store(WasmLayout.ROOT_PREVIOUS_TOP_OFFSET),
-			LocalGet(state.frame),
-			GlobalGet(state.frameTop),
-			I32Store(WasmLayout.ROOT_PREVIOUS_FRAME_OFFSET),
-		];
-		// The count covers no slot until a safepoint has written them all (WasmRootFrame).
-		result = result.concat([
-			LocalGet(state.frame),
-			I32Const(0),
-			I32Store(WasmLayout.ROOT_COUNT_OFFSET),
+			// The frame's size and a count of 0, in one store.
+			I64Const(haxe.Int64.ofInt(state.size)),
+			I64Store(WasmLayout.ROOT_FRAME_SIZE_OFFSET),
 			LocalGet(state.frame),
 			I32Const(state.size),
 			I32Add,
-			GlobalSet(state.top),
-			LocalGet(state.frame),
-			GlobalSet(state.frameTop)
-		]);
-		return result;
+			GlobalSet(state.top)
+		];
 	}
 
 	static inline function rootSlotOffset(slot:Int):Int
@@ -2830,12 +2813,9 @@ class WasmFunctionLower {
 	function restoreRoots(body:Array<WasmInstruction>):Void {
 		var rootState = context.gcRootState;
 		if (rootState != null) {
+			// The frame starts where the root stack ended before it.
 			body.push(LocalGet(rootState.frame));
-			body.push(I32Load(WasmLayout.ROOT_PREVIOUS_TOP_OFFSET));
 			body.push(GlobalSet(rootState.top));
-			body.push(LocalGet(rootState.frame));
-			body.push(I32Load(WasmLayout.ROOT_PREVIOUS_FRAME_OFFSET));
-			body.push(GlobalSet(rootState.frameTop));
 		}
 	}
 

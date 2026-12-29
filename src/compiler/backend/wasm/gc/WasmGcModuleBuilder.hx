@@ -327,7 +327,7 @@ class WasmGcModuleBuilder {
 				enumEqualBodies.push(loweredFn);
 		}
 		var lowerEqualityThunk = (irThunk:IrFunction, fnType:WasmFunctionType) -> WasmFunctionLower.lower(module,
-			irThunk, functionsById, fnType, (cast null:WasmLayout), -1, 0, 0, 0, globalsById, [], closureTypes,
+			irThunk, functionsById, fnType, (cast null:WasmLayout), -1, 0, 0, globalsById, [], closureTypes,
 			tableSlots, exceptionTag, [], program, representation, staticData.addresses, false, false, null, null);
 		var valueDynamicEqualDefined = WasmGcValueEquality.tryDefine(module, plan, gcContext, valueEqualBody,
 			functions, exceptionTag, lowerEqualityThunk);
@@ -365,7 +365,7 @@ class WasmGcModuleBuilder {
 				var beforeStrings = gcContext.stringLiteralTouches;
 				WasmModulePipeline.lowerFunctionWithCache(module, unitCache, deferredCompaction, body, functionIndex,
 					[], fnType -> WasmFunctionLower.lower(module, body, functionsById, fnType, (cast null:WasmLayout),
-					-1, 0, 0, 0, globalsById, [], closureTypes, tableSlots, exceptionTag, [], program,
+					-1, 0, 0, globalsById, [], closureTypes, tableSlots, exceptionTag, [], program,
 					representation, staticData.addresses, false, false, null, null),
 					() -> gcContext.stringLiteralTouches == beforeStrings);
 			} catch (error:haxe.Exception) {

@@ -65,8 +65,10 @@ adjacent dead blocks, and rebuilds the free list without an out-of-line
 allocation metadata table.
 
 Generated functions publish dense snapshots of live references at allocation
-and call safepoints. Their shadow frames restore the root chain during tagged
-exception unwinding. The reserved root area is bounds-checked and traps on
+and call safepoints. Shadow frames follow each other on the root stack, each
+starting with its size, which is how the collector walks them. A function pops
+its frame by setting the stack's top back to the frame's start, during tagged
+exception unwinding too. The reserved root area is bounds-checked and traps on
 exhaustion. The collector traces known layouts precisely: declared object
 fields, active enum payloads, live array elements, map keys and values, closure
 receivers, iterator arrays, and the owner retained by a `Bytes.view`. It uses
@@ -239,3 +241,15 @@ be decoded independently before Wasm or HashLink lowering.
 - Control flow is always structured; a body the structurer cannot place fails
   the IR verifier, not a slower lowering.
 
+## Module size
+
+After lowering, `WasmOptimizer` and its helpers shrink every body, and a few passes then work on the whole module:
+
+- `WasmStructInitialization` makes a GC object with its fields in one `struct.new` instead of a default object and a `struct.set` each.
+- `WasmLocalCoalescing` lets locals that are never live at once share a slot, a copy and its source first.
+- A cast goes when the static type already proves it. A cast of a Dynamic value to `eq` stays, since a foreign host reference must trap there.
+- `WasmFailureOutlining` shares the failing end of runtime checks.
+- `WasmIndexPlan`, in release modules only, leaves out functions and types nothing reaches, and gives the most used ones the lowest
+  indices, which take fewer bytes. Development modules keep their numbering, which patches and tools compare.
+
+The order depends only on the module, so the output is the same for any number of compiler threads.

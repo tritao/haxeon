@@ -29,6 +29,13 @@ typedef WasmLocal = {
 	final type:WasmValueType;
 }
 
+/** Where a body already in binary form names a function, or a type: the module's index, and the position of its encoding. */
+typedef WasmEncodedReference = {
+	final at:Int;
+	final index:Int;
+	final type:Bool;
+}
+
 class WasmFunction {
 	public final type:WasmFunctionType;
 	public final locals:Array<WasmLocal>;
@@ -41,13 +48,20 @@ class WasmFunction {
 	 */
 	public final encodedBody:Null<haxe.io.Bytes>;
 
+	/** Every function and type `encodedBody` names, in order; null when nobody recorded them. */
+	public final encodedReferences:Null<Array<WasmEncodedReference>>;
+
+	/** The index of `type` once `WasmModule.signatureIndex` looked it up, which takes a key of its own, or -1. */
+	public var signature = -1;
+
 	public function new(name:String, type:WasmFunctionType, ?locals:Array<WasmLocal>, ?body:Array<WasmInstruction>,
-			?encodedBody:haxe.io.Bytes) {
+			?encodedBody:haxe.io.Bytes, ?encodedReferences:Array<WasmEncodedReference>) {
 		this.name = name;
 		this.type = type;
 		this.locals = locals == null ? [] : locals;
 		this.body = body == null ? [] : body;
 		this.encodedBody = encodedBody;
+		this.encodedReferences = encodedReferences;
 	}
 }
 
@@ -134,6 +148,13 @@ class WasmModule {
 		flatten();
 		var index = functionTypeIndices.get(functionTypeKey(type));
 		return index != null ? index : addType({finalType: true, supertypes: [], composite: Func(type)});
+	}
+
+	/** `typeIndex` of the type of `fn`, one of this module's functions, which keeps it: a type never changes its index. */
+	public function signatureIndex(fn:WasmFunction):Int {
+		if (fn.signature < 0)
+			fn.signature = typeIndex(fn.type);
+		return fn.signature;
 	}
 
 	/**

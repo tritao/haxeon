@@ -17,7 +17,6 @@ typedef WasmLinearContextState = {
 	final heapStart:Int;
 	final rootBase:Int;
 	final rootTop:Int;
-	final rootFrameTop:Int;
 	final rootLimit:Int;
 	final markStackTop:Int;
 	final heapState:Int;
@@ -44,7 +43,6 @@ class WasmLinearContext {
 	public final heapStart:Int;
 	public final rootBase:Int;
 	public final rootTop:Int;
-	public final rootFrameTop:Int;
 	public final rootLimit:Int;
 	public final markStackTop:Int;
 
@@ -105,7 +103,6 @@ class WasmLinearContext {
 		heapStart = state.heapStart;
 		rootBase = state.rootBase;
 		rootTop = state.rootTop;
-		rootFrameTop = state.rootFrameTop;
 		rootLimit = state.rootLimit;
 		markStackTop = state.markStackTop;
 		heapState = state.heapState;

@@ -32,13 +32,16 @@ class WasmEncoder {
 	/** Export name of the module's exception tag. */
 	public static inline final EXCEPTION_TAG_EXPORT = "__haxeon_exception";
 
-	/** The module's binary, written in `scratch`, a contiguous sink whose content is dropped, or in one of its own. */
-	public static function encode(module:WasmModule, ?scratch:BytesBuffer):Bytes {
+	/**
+	 * The module's binary, written in `scratch`, a contiguous sink whose content is dropped, or in one of its own; with the
+	 * functions and types `plan` keeps, in its order.
+	 */
+	public static function encode(module:WasmModule, ?scratch:BytesBuffer, ?plan:WasmIndexPlan):Bytes {
 		WasmValidator.validate(module);
 		for (imported in module.imports)
 			module.importTypeIndex(imported.type);
 		for (fn in module.functions)
-			module.typeIndex(fn.type);
+			module.signatureIndex(fn);
 		var tableMin = module.tableMin,
 			memoryMin = module.memoryMin,
 			tagType = module.exceptionTagType,
@@ -49,15 +52,15 @@ class WasmEncoder {
 		output.writeInt32(0x6D736100); // The magic: a zero byte, then "asm".
 		output.writeInt32(1);
 		var start = beginSection(output, 1);
-		writeTypeGroups(output, module.types);
+		writeTypeGroups(output, plan == null ? module.types : plan.types, plan);
 		output.insertSize(start);
 		if (module.imports.length > 0 || module.importMemory) {
 			start = beginSection(output, 2);
-			writeImports(output, module);
+			writeImports(output, module, plan);
 			output.insertSize(start);
 		}
 		start = beginSection(output, 3);
-		writeFunctionTypes(output, module);
+		writeFunctionTypes(output, module, plan);
 		output.insertSize(start);
 		if (tableMin != null) {
 			start = beginSection(output, 4);
@@ -71,12 +74,12 @@ class WasmEncoder {
 		}
 		if (tagType != null) {
 			start = beginSection(output, 13);
-			writeTags(output, tagType);
+			writeTags(output, typeOf(tagType, plan));
 			output.insertSize(start);
 		}
 		if (module.globals.length > 0) {
 			start = beginSection(output, 6);
-			writeGlobals(output, module.globals);
+			writeGlobals(output, module.globals, plan);
 			output.insertSize(start);
 		}
 		var exports = module.exports.copy();
@@ -89,17 +92,17 @@ class WasmEncoder {
 			exports.push({name: EXCEPTION_TAG_EXPORT, functionIndex: -3});
 		if (exports.length > 0) {
 			start = beginSection(output, 7);
-			writeExports(output, exports, module.exportMemory, module.exportTable);
+			writeExports(output, exports, module.exportMemory, module.exportTable, plan);
 			output.insertSize(start);
 		}
 		if (startFunction != null) {
 			start = beginSection(output, 8);
-			writeStart(output, startFunction);
+			writeStart(output, functionOf(startFunction, plan));
 			output.insertSize(start);
 		}
 		if (tableMin != null && module.tableElements.length > 0) {
 			start = beginSection(output, 9);
-			writeElements(output, module.tableElements);
+			writeElements(output, module.tableElements, plan);
 			output.insertSize(start);
 		}
 		// Instructions that name a data segment require the data count section before the code.
@@ -109,7 +112,7 @@ class WasmEncoder {
 			output.insertSize(start);
 		}
 		start = beginSection(output, 10);
-		writeCode(output, module);
+		writeCode(output, module, plan);
 		output.insertSize(start);
 		if (module.data.length > 0) {
 			start = beginSection(output, 11);
@@ -118,7 +121,7 @@ class WasmEncoder {
 		}
 		if (customName != null) {
 			start = beginSection(output, 0);
-			writeName(output, customName, module);
+			writeName(output, customName, module, plan);
 			output.insertSize(start);
 		}
 		for (section in module.customSections) {
@@ -129,61 +132,71 @@ class WasmEncoder {
 		return output.takeBytes();
 	}
 
+	static inline function functionOf(index:Int, plan:Null<WasmIndexPlan>):Int
+		return plan == null ? index : plan.functionIndex(index);
+
+	static inline function typeOf(index:Int, plan:Null<WasmIndexPlan>):Int
+		return plan == null ? index : plan.typeIndex(index);
+
+	/** The defined functions in the order they are written. */
+	static function functionsOf(module:WasmModule, plan:Null<WasmIndexPlan>):Array<WasmFunction>
+		return plan == null ? module.functions : [for (position in plan.functions) module.functions[position]];
+
 	static function writeCustom(body:BytesBuffer, section:WasmCustomSection):Void {
 		writeString(body, section.name);
 		body.add(section.bytes);
 	}
 
-	static function writeTypeGroups(body:BytesBuffer, types:Array<WasmTypeGroup>):Void {
+	static function writeTypeGroups(body:BytesBuffer, types:Array<WasmTypeGroup>, ?plan:WasmIndexPlan):Void {
 		writeU32(body, types.length);
 		for (group in types)
 			switch group {
 				case Single(type):
-					writeSubtype(body, type);
+					writeSubtype(body, type, plan);
 				case RecGroup(groupTypes):
 					body.writeByte(0x4e);
 					writeU32(body, groupTypes.length);
 					for (type in groupTypes)
-						writeSubtype(body, type);
+						writeSubtype(body, type, plan);
 			}
 	}
 
-	static function writeSubtype(output:BytesBuffer, type:WasmSubtype):Void {
+	static function writeSubtype(output:BytesBuffer, type:WasmSubtype, plan:Null<WasmIndexPlan>):Void {
 		if (!type.finalType || type.supertypes.length != 0) {
 			output.writeByte(type.finalType ? 0x4f : 0x50);
 			writeU32(output, type.supertypes.length);
 			for (supertype in type.supertypes)
-				writeU32(output, supertype);
+				writeU32(output, typeOf(supertype, plan));
 		}
-		writeCompositeType(output, type.composite);
+		writeCompositeType(output, type.composite, plan);
 	}
 
-	static function writeCompositeType(output:BytesBuffer, type:WasmCompositeType):Void {
+	static function writeCompositeType(output:BytesBuffer, type:WasmCompositeType, plan:Null<WasmIndexPlan>):Void {
 		switch type {
 			case Func(functionType):
 				output.writeByte(0x60);
-				writeTypes(output, functionType.parameters);
-				writeTypes(output, functionType.results);
+				writeTypes(output, functionType.parameters, plan);
+				writeTypes(output, functionType.results, plan);
 			case Struct(fields):
 				output.writeByte(0x5f);
 				writeU32(output, fields.length);
 				for (field in fields)
-					writeFieldType(output, field);
+					writeFieldType(output, field, plan);
 			case Array(field):
 				output.writeByte(0x5e);
-				writeFieldType(output, field);
+				writeFieldType(output, field, plan);
 		}
 	}
 
-	static function writeFieldType(output:BytesBuffer, field:WasmFieldType):Void {
-		writeStorageType(output, field.type);
+	static function writeFieldType(output:BytesBuffer, field:WasmFieldType, plan:Null<WasmIndexPlan>):Void {
+		writeStorageType(output, field.type, plan);
 		output.writeByte(field.mutable ? 1 : 0);
 	}
 
-	static function writeStorageType(output:BytesBuffer, type:WasmStorageType):Void {
+	static function writeStorageType(output:BytesBuffer, type:WasmStorageType, plan:Null<WasmIndexPlan>):Void {
 		switch type {
 			case Value(value):
-				writeValueType(output, value);
+				writeValueType(output, value, plan);
 			case I8:
 				output.writeByte(0x78);
 			case I16:
@@ -191,19 +204,20 @@ class WasmEncoder {
 		}
 	}
 
-	static function writeFunctionTypes(body:BytesBuffer, module:WasmModule):Void {
-		writeU32(body, module.functions.length);
-		for (fn in module.functions)
-			writeU32(body, module.typeIndex(fn.type));
+	static function writeFunctionTypes(body:BytesBuffer, module:WasmModule, plan:Null<WasmIndexPlan>):Void {
+		var functions = functionsOf(module, plan);
+		writeU32(body, functions.length);
+		for (fn in functions)
+			writeU32(body, typeOf(module.signatureIndex(fn), plan));
 	}
 
-	static function writeImports(body:BytesBuffer, module:WasmModule):Void {
+	static function writeImports(body:BytesBuffer, module:WasmModule, plan:Null<WasmIndexPlan>):Void {
 		writeU32(body, module.imports.length + (module.importMemory ? 1 : 0));
 		for (imported in module.imports) {
 			writeString(body, imported.module);
 			writeString(body, imported.name);
 			body.writeByte(0);
-			writeU32(body, module.importTypeIndex(imported.type));
+			writeU32(body, typeOf(module.importTypeIndex(imported.type), plan));
 		}
 		if (module.importMemory) {
 			writeString(body, "env");
@@ -219,12 +233,12 @@ class WasmEncoder {
 		}
 	}
 
-	static function writeGlobals(body:BytesBuffer, globals:Array<WasmGlobal>):Void {
+	static function writeGlobals(body:BytesBuffer, globals:Array<WasmGlobal>, ?plan:WasmIndexPlan):Void {
 		writeU32(body, globals.length);
 		for (global in globals) {
-			writeValueType(body, global.type);
+			writeValueType(body, global.type, plan);
 			body.writeByte(global.mutable ? 1 : 0);
-			writeInstructions(body, global.init);
+			writeInstructions(body, global.init, plan);
 			body.writeByte(0x0b);
 		}
 	}
@@ -242,7 +256,7 @@ class WasmEncoder {
 		writeU32(body, minimum);
 	}
 
-	static function writeElements(body:BytesBuffer, elements:Array<Int>):Void {
+	static function writeElements(body:BytesBuffer, elements:Array<Int>, plan:Null<WasmIndexPlan>):Void {
 		writeU32(body, 1);
 		body.writeByte(0);
 		body.writeByte(0x41);
@@ -250,11 +264,11 @@ class WasmEncoder {
 		body.writeByte(0x0b);
 		writeU32(body, elements.length);
 		for (element in elements)
-			writeU32(body, element);
+			writeU32(body, functionOf(element, plan));
 	}
 
 	static function writeExports(body:BytesBuffer, exports:Array<WasmExport>, exportMemory:Bool,
-			exportTable:Bool):Void {
+			exportTable:Bool, plan:Null<WasmIndexPlan>):Void {
 		writeU32(body, exports.length);
 		for (entry in exports) {
 			writeString(body, entry.name);
@@ -269,7 +283,7 @@ class WasmEncoder {
 				writeU32(body, 0);
 			} else {
 				body.writeByte(0x00);
-				writeU32(body, entry.functionIndex);
+				writeU32(body, functionOf(entry.functionIndex, plan));
 			}
 		}
 	}
@@ -280,15 +294,15 @@ class WasmEncoder {
 
 	static inline final PARALLEL_MIN_FUNCTIONS = 32;
 
-	static function writeCode(output:BytesBuffer, module:WasmModule):Void {
-		var functions = module.functions;
+	static function writeCode(output:BytesBuffer, module:WasmModule, plan:Null<WasmIndexPlan>):Void {
+		var functions = functionsOf(module, plan);
 		var count = functions.length;
 		writeU32(output, count);
 		var threads = count >= PARALLEL_MIN_FUNCTIONS ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
 		if (threads <= 1) {
 			for (fn in functions) {
 				var start = output.length;
-				writeFunctionBody(output, fn);
+				writeFunctionBody(output, fn, plan);
 				output.insertSize(start);
 			}
 			return;
@@ -300,20 +314,20 @@ class WasmEncoder {
 		compiler.core.Parallel.forEachWith(count, threads, () -> new BytesBuffer(), (index, sink) -> {
 			starts[index] = sink.length;
 			var fn = functions[index];
-			// A body that is bytes already is copied from there.
-			if (fn.encodedBody == null)
-				writeFunctionBody(sink, fn);
+			// A body that is bytes already is copied from there, unless its indices change.
+			if (fn.encodedBody == null || plan != null)
+				writeFunctionBody(sink, fn, plan);
 			ends[index] = sink.length;
 			sinks[index] = sink;
 		}, 16);
 		var total = 0;
 		for (index in 0...count) {
-			var held = functions[index].encodedBody;
+			var held = plan == null ? functions[index].encodedBody : null;
 			total += 5 + (held == null ? ends[index] - starts[index] : held.length);
 		}
 		output.ensure(total);
 		for (index in 0...count) {
-			var held = functions[index].encodedBody, sink = sinks[index];
+			var held = plan == null ? functions[index].encodedBody : null, sink = sinks[index];
 			if (sink == null)
 				throw new InternalError('Missing encoded Wasm function body at index $index');
 			if (held != null) {
@@ -328,12 +342,12 @@ class WasmEncoder {
 	}
 
 	/** The code-section payload for one function, excluding its length prefix; written in `scratch`, as `encode` writes. */
-	public static function encodeFunctionBody(fn:WasmFunction, ?scratch:BytesBuffer):Bytes {
-		if (fn.encodedBody != null)
+	public static function encodeFunctionBody(fn:WasmFunction, ?scratch:BytesBuffer, ?plan:WasmIndexPlan):Bytes {
+		if (fn.encodedBody != null && plan == null)
 			return fn.encodedBody;
 		var output = scratch ?? new BytesBuffer();
 		output.reset();
-		writeFunctionBody(output, fn);
+		writeFunctionBody(output, fn, plan);
 		return output.takeBytes();
 	}
 
@@ -341,9 +355,14 @@ class WasmEncoder {
 	 * Writes what `encodeFunctionBody` encodes. With `constantsMasked` every `i32.const` is written as 0, so that functions which
 	 * differ only in those constants are written alike.
 	 */
-	public static function writeFunctionBody(output:BytesBuffer, fn:WasmFunction, constantsMasked = false):Void {
-		if (fn.encodedBody != null) {
-			output.add(fn.encodedBody);
+	public static function writeFunctionBody(output:BytesBuffer, fn:WasmFunction, ?plan:WasmIndexPlan,
+			constantsMasked = false):Void {
+		var held = fn.encodedBody;
+		if (held != null) {
+			if (plan == null)
+				output.add(held);
+			else
+				writeRenumbered(output, fn, held, plan);
 			return;
 		}
 		var conversionLocal = -1;
@@ -354,9 +373,23 @@ class WasmEncoder {
 				locals = locals.concat([{type: F64}]);
 				break;
 			}
-		writeLocals(output, locals);
-		writeInstructions(output, fn.body, conversionLocal, constantsMasked);
+		writeLocals(output, locals, plan);
+		writeInstructions(output, fn.body, plan, conversionLocal, constantsMasked, plan != null);
 		output.writeByte(0x0b);
+	}
+
+	/** Copies the body `held` of `fn`, but for the functions and types it names, whose indices `plan` changes. */
+	static function writeRenumbered(output:BytesBuffer, fn:WasmFunction, held:Bytes, plan:WasmIndexPlan):Void {
+		var references = fn.encodedReferences, copied = 0;
+		if (references == null)
+			throw new InternalError('The encoded Wasm function ${fn.name} does not say which indices it uses');
+		for (reference in references) {
+			output.addBytes(held, copied, reference.at - copied);
+			writeU32(output, reference.type ? plan.typeIndex(reference.index) : plan.functionIndex(reference.index));
+			copied = reference.at;
+			while (held.get(copied++) & 0x80 != 0) {}
+		}
+		output.addBytes(held, copied, held.length - copied);
 	}
 
 	static function writeData(body:BytesBuffer, data:Array<WasmDataSegment>):Void {
@@ -427,18 +460,19 @@ class WasmEncoder {
 		writeU32(body, typeIndex);
 	}
 
-	static function writeName(body:BytesBuffer, name:String, module:WasmModule):Void {
+	static function writeName(body:BytesBuffer, name:String, module:WasmModule, plan:Null<WasmIndexPlan>):Void {
 		writeString(body, "name");
 		body.writeByte(1);
 		var start = body.length;
-		writeU32(body, module.functionCount());
+		var functions = functionsOf(module, plan);
+		writeU32(body, module.imports.length + functions.length);
 		for (index in 0...module.imports.length) {
 			writeU32(body, index);
 			writeString(body, module.imports[index].name);
 		}
-		for (index in 0...module.functions.length) {
+		for (index in 0...functions.length) {
 			writeU32(body, module.imports.length + index);
-			writeString(body, module.functions[index].name);
+			writeString(body, functions[index].name);
 		}
 		body.insertSize(start);
 	}
@@ -450,7 +484,7 @@ class WasmEncoder {
 	}
 
 	/** The locals in runs of one type. */
-	static function writeLocals(output:BytesBuffer, locals:Array<WasmLocal>):Void {
+	static function writeLocals(output:BytesBuffer, locals:Array<WasmLocal>, plan:Null<WasmIndexPlan>):Void {
 		var runs = 0;
 		for (index in 0...locals.length)
 			if (startsRun(locals, index))
@@ -462,7 +496,7 @@ class WasmEncoder {
 			while (end < locals.length && !startsRun(locals, end))
 				end++;
 			writeU32(output, end - index);
-			writeValueType(output, locals[index].type);
+			writeValueType(output, locals[index].type, plan);
 			index = end;
 		}
 	}
@@ -470,15 +504,30 @@ class WasmEncoder {
 	static inline function startsRun(locals:Array<WasmLocal>, index:Int):Bool
 		return index == 0 || !WasmTypeEquality.valueTypes(locals[index - 1].type, locals[index].type);
 
-	static function writeTypes(output:BytesBuffer, types:Array<WasmValueType>):Void {
+	static function writeTypes(output:BytesBuffer, types:Array<WasmValueType>, plan:Null<WasmIndexPlan>):Void {
 		writeU32(output, types.length);
 		for (type in types)
-			writeValueType(output, type);
+			writeValueType(output, type, plan);
 	}
 
 	static function writeInstructions(output:BytesBuffer, instructions:Array<WasmInstruction>,
-			conversionLocal:Int = -1, constantsMasked = false):Void {
-		for (instruction in instructions)
+			?plan:WasmIndexPlan, conversionLocal:Int = -1, constantsMasked = false, shortConstants = false):Void {
+		// How many control frames are open, and how many were at the outermost open loop, whose constants are left whole: an engine's
+		// baseline tier converts a short one each time round.
+		var depth = 0, loopDepth = -1;
+		for (instruction in instructions) {
+			if (shortConstants)
+				switch instruction {
+					case Loop(_):
+						if (loopDepth < 0)
+							loopDepth = depth;
+						depth++;
+					case Block(_) | If(_) | Try(_) | TryTable(_, _): depth++;
+					case End:
+						if (--depth == loopDepth)
+							loopDepth = -1;
+					default:
+				}
 			switch instruction {
 				case Unreachable:
 					output.writeByte(0x00);
@@ -486,16 +535,16 @@ class WasmEncoder {
 					output.writeByte(0x01);
 				case Block(result):
 					output.writeByte(0x02);
-					writeBlockType(output, result);
+					writeBlockType(output, result, plan);
 				case Loop(result):
 					output.writeByte(0x03);
-					writeBlockType(output, result);
+					writeBlockType(output, result, plan);
 				case Try(result):
 					output.writeByte(0x06);
-					writeBlockType(output, result);
+					writeBlockType(output, result, plan);
 				case TryTable(result, catches):
 					output.writeByte(0x1f);
-					writeBlockType(output, result);
+					writeBlockType(output, result, plan);
 					writeU32(output, catches.length);
 					for (clause in catches)
 						switch clause {
@@ -509,7 +558,7 @@ class WasmEncoder {
 						}
 				case If(result):
 					output.writeByte(0x04);
-					writeBlockType(output, result);
+					writeBlockType(output, result, plan);
 				case Else:
 					output.writeByte(0x05);
 				case Catch(tag):
@@ -536,10 +585,10 @@ class WasmEncoder {
 					writeU32(output, tag);
 				case Call(index):
 					output.writeByte(0x10);
-					writeU32(output, index);
+					writeU32(output, functionOf(index, plan));
 				case CallIndirect(typeIndex):
 					output.writeByte(0x11);
-					writeU32(output, typeIndex);
+					writeU32(output, typeOf(typeIndex, plan));
 					output.writeByte(0);
 				case MemoryCopy:
 					output.writeByte(0xfc);
@@ -647,6 +696,10 @@ class WasmEncoder {
 				case F32Const(value):
 					output.writeByte(0x43);
 					output.addFloat(value);
+				case F64Const(value) if (shortConstants && loopDepth < 0 && isShortInteger(value)):
+					output.writeByte(0x41);
+					writeS32(output, Std.int(value));
+					output.writeByte(0xb7);
 				case F64Const(value):
 					output.writeByte(0x44);
 					output.writeDouble(value);
@@ -796,7 +849,7 @@ class WasmEncoder {
 					output.writeByte(0xbf);
 				case RefNull(heapType):
 					output.writeByte(0xd0);
-					writeHeapType(output, heapType);
+					writeHeapType(output, heapType, plan);
 				case RefIsNull:
 					output.writeByte(0xd1);
 				case RefEq:
@@ -804,54 +857,59 @@ class WasmEncoder {
 				case RefTest(type):
 					output.writeByte(0xfb);
 					writeU32(output, type.nullable ? 21 : 20);
-					writeHeapType(output, type.heap);
+					writeHeapType(output, type.heap, plan);
 				case RefCast(type):
 					output.writeByte(0xfb);
 					writeU32(output, type.nullable ? 23 : 22);
-					writeHeapType(output, type.heap);
+					writeHeapType(output, type.heap, plan);
 				case StructNew(typeIndex):
-					writeGcOpcode(output, 0, typeIndex);
+					writeGcOpcode(output, 0, typeOf(typeIndex, plan));
 				case StructNewDefault(typeIndex):
-					writeGcOpcode(output, 1, typeIndex);
+					writeGcOpcode(output, 1, typeOf(typeIndex, plan));
 				case StructGet(typeIndex, fieldIndex):
-					writeGcOpcode(output, 2, typeIndex);
+					writeGcOpcode(output, 2, typeOf(typeIndex, plan));
 					writeU32(output, fieldIndex);
 				case StructGetSigned(typeIndex, fieldIndex):
-					writeGcOpcode(output, 3, typeIndex);
+					writeGcOpcode(output, 3, typeOf(typeIndex, plan));
 					writeU32(output, fieldIndex);
 				case StructGetUnsigned(typeIndex, fieldIndex):
-					writeGcOpcode(output, 4, typeIndex);
+					writeGcOpcode(output, 4, typeOf(typeIndex, plan));
 					writeU32(output, fieldIndex);
 				case StructSet(typeIndex, fieldIndex):
-					writeGcOpcode(output, 5, typeIndex);
+					writeGcOpcode(output, 5, typeOf(typeIndex, plan));
 					writeU32(output, fieldIndex);
 				case ArrayNew(typeIndex):
-					writeGcOpcode(output, 6, typeIndex);
+					writeGcOpcode(output, 6, typeOf(typeIndex, plan));
 				case ArrayNewDefault(typeIndex):
-					writeGcOpcode(output, 7, typeIndex);
+					writeGcOpcode(output, 7, typeOf(typeIndex, plan));
 				case ArrayNewData(typeIndex, dataIndex):
-					writeGcOpcode(output, 9, typeIndex);
+					writeGcOpcode(output, 9, typeOf(typeIndex, plan));
 					writeU32(output, dataIndex);
 				case ArrayGet(typeIndex):
-					writeGcOpcode(output, 11, typeIndex);
+					writeGcOpcode(output, 11, typeOf(typeIndex, plan));
 				case ArrayGetSigned(typeIndex):
-					writeGcOpcode(output, 12, typeIndex);
+					writeGcOpcode(output, 12, typeOf(typeIndex, plan));
 				case ArrayGetUnsigned(typeIndex):
-					writeGcOpcode(output, 13, typeIndex);
+					writeGcOpcode(output, 13, typeOf(typeIndex, plan));
 				case ArraySet(typeIndex):
-					writeGcOpcode(output, 14, typeIndex);
+					writeGcOpcode(output, 14, typeOf(typeIndex, plan));
 				case ArrayLen:
 					output.writeByte(0xfb);
 					writeU32(output, 15);
 				case ArrayCopy(destinationTypeIndex, sourceTypeIndex):
 					output.writeByte(0xfb);
 					writeU32(output, 17);
-					writeU32(output, destinationTypeIndex);
-					writeU32(output, sourceTypeIndex);
+					writeU32(output, typeOf(destinationTypeIndex, plan));
+					writeU32(output, typeOf(sourceTypeIndex, plan));
 				case ArrayFill(typeIndex):
-					writeGcOpcode(output, 16, typeIndex);
+					writeGcOpcode(output, 16, typeOf(typeIndex, plan));
 			}
+		}
 	}
+
+	/** Whether `value` is an integer that an `i32.const` and a conversion give in fewer bytes than an `f64.const`; -0.0 is not one. */
+	static function isShortInteger(value:Float):Bool
+		return value > -134217728.0 && value < 134217728.0 && Std.int(value) == value && (value != 0 || 1 / value > 0);
 
 	static function writeSignedTruncation(output:BytesBuffer, local:Int, wide:Bool):Void {
 		if (local < 0) throw new InternalError("Signed float truncation requires a function local");
@@ -869,14 +927,14 @@ class WasmEncoder {
 		writeU32(output, typeIndex);
 	}
 
-	static function writeBlockType(output:BytesBuffer, type:Null<WasmValueType>):Void {
+	static function writeBlockType(output:BytesBuffer, type:Null<WasmValueType>, plan:Null<WasmIndexPlan>):Void {
 		if (type == null)
 			output.writeByte(0x40);
 		else
-			writeValueType(output, type);
+			writeValueType(output, type, plan);
 	}
 
-	static function writeValueType(output:BytesBuffer, type:WasmValueType):Void {
+	static function writeValueType(output:BytesBuffer, type:WasmValueType, plan:Null<WasmIndexPlan>):Void {
 		switch type {
 			case I32:
 				output.writeByte(0x7f);
@@ -887,26 +945,26 @@ class WasmEncoder {
 			case F64:
 				output.writeByte(0x7c);
 			case Ref(refType):
-				writeRefType(output, refType);
+				writeRefType(output, refType, plan);
 		}
 	}
 
-	static function writeRefType(output:BytesBuffer, type:WasmRefType):Void {
+	static function writeRefType(output:BytesBuffer, type:WasmRefType, plan:Null<WasmIndexPlan>):Void {
 		if (type.nullable) {
 			switch type.heap {
 				case Any, Eq, I31, Struct, Array, Func, Extern, None, NoExtern, NoFunc, Exn, NoExn:
-					writeHeapType(output, type.heap);
+					writeHeapType(output, type.heap, plan);
 				default:
 					output.writeByte(0x63);
-					writeHeapType(output, type.heap);
+					writeHeapType(output, type.heap, plan);
 			}
 		} else {
 			output.writeByte(0x64);
-			writeHeapType(output, type.heap);
+			writeHeapType(output, type.heap, plan);
 		}
 	}
 
-	static function writeHeapType(output:BytesBuffer, type:WasmHeapType):Void {
+	static function writeHeapType(output:BytesBuffer, type:WasmHeapType, plan:Null<WasmIndexPlan>):Void {
 		switch type {
 			case Any:
 				output.writeByte(0x6e);
@@ -933,7 +991,7 @@ class WasmEncoder {
 			case NoExn:
 				output.writeByte(0x74);
 			case Type(index):
-				writeS32(output, index);
+				writeS32(output, typeOf(index, plan));
 		}
 	}
 

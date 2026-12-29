@@ -95,10 +95,10 @@ class WasmLayout {
 	public static inline final MAP_WALK_SIZE = 16;
 	public static inline final MAP_WALK_DROPS_COUNT_OFFSET = 4;
 	public static inline final MAP_WALK_DROPS_DATA_OFFSET = 8;
-	public static inline final ROOT_PREVIOUS_FRAME_OFFSET = 0;
-	public static inline final ROOT_PREVIOUS_TOP_OFFSET = 4;
-	public static inline final ROOT_COUNT_OFFSET = 8;
-	public static inline final ROOT_VALUES_OFFSET = 12;
+	/** A root frame's size in bytes: frames follow each other from the root stack's base, so it is where the next one starts. */
+	public static inline final ROOT_FRAME_SIZE_OFFSET = 0;
+	public static inline final ROOT_COUNT_OFFSET = 4;
+	public static inline final ROOT_VALUES_OFFSET = 8;
 	public static inline final ROOT_RESERVE = 65536;
 	public static inline final GC_BLOCK_HEADER_SIZE = 16;
 	public static inline final GC_BLOCK_SIZE_OFFSET = 0;

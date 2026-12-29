@@ -1,4 +1,5 @@
 import compiler.backend.wasm.WasmEncoder;
+import compiler.backend.wasm.WasmIndexPlan;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
@@ -6,7 +7,9 @@ import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.lower.WasmBodyScratch;
+import compiler.backend.wasm.lower.WasmFailureOutlining;
 import compiler.backend.wasm.lower.WasmOptimizer;
+import haxe.io.Bytes;
 
 /**
  * Local compaction preserves live values, keeps trapping computations, and keeps a value on the stack only across
@@ -17,6 +20,96 @@ class WasmLocalCompactionMain {
 	static function compactBody(body:Array<WasmInstruction>, locals:Array<WasmLocal>, parameters:Int)
 		return WasmOptimizer.compactLocals(body, locals, parameters, new WasmBodyScratch(),
 			_ -> ({parameters: [I32], results: [I32]}:WasmFunctionType));
+
+	/**
+	 * The passes over a whole module: fields set right after an object is made become its `struct.new`, a load does not move past a
+	 * store it could see, a dead load gives way to the next one, equal failures share a function, and a release module leaves out
+	 * what nothing uses.
+	 */
+	static function wholeModule():Bytes {
+		var module = new WasmModule("whole-module"),
+			unused = module.addType({
+				finalType: true,
+				supertypes: [],
+				composite: Struct([{type: Value(I64), mutable: true}])
+			}),
+			record = module.addType({
+				finalType: true,
+				supertypes: [],
+				composite: Struct([
+					{type: Value(I32), mutable: true},
+					{type: Value(I32), mutable: true},
+					{type: Value(F64), mutable: true}
+				])
+			}),
+			unary:WasmFunctionType = {parameters: [I32], results: [I32]},
+			object:WasmLocal = {type: Ref({nullable: true, heap: Type(record)})};
+		function add(name:String, type:WasmFunctionType, locals:Array<WasmLocal>, body:Array<WasmInstruction>,
+				exported:Bool = true):Int {
+			var index:Int = module.addFunction(new WasmFunction(name, type, locals, body));
+			if (exported)
+				module.exports.push({name: name, functionIndex: index});
+			return index;
+		}
+		add("unused", {parameters: [], results: []}, [object], [StructNewDefault(unused), Drop], false);
+		var raise = add("raise", {parameters: [I32, I32], results: []}, [], [Unreachable], false);
+		var construct = add("construct", unary, [object], [
+			StructNewDefault(record), LocalSet(1),
+			LocalGet(1), LocalGet(0), StructSet(record, 0),
+			LocalGet(1), F64Const(3.0), StructSet(record, 2),
+			LocalGet(1), StructGet(record, 0), LocalGet(1), StructGet(record, 1), I32Add,
+			LocalGet(1), StructGet(record, 2), I32FromF64, I32Add, Return
+		]);
+		var clobbered = add("clobbered", unary, [object, {type: I32}], [
+			LocalGet(0), I32Const(1), F64Const(0.0), StructNew(record), LocalSet(1),
+			LocalGet(1), StructGet(record, 0), LocalSet(2),
+			LocalGet(1), I32Const(900), StructSet(record, 0),
+			LocalGet(1), StructGet(record, 0), LocalGet(2), I32Sub, Return
+		]);
+		var dead = add("dead", unary, [object], [
+			LocalGet(0), If(null), LocalGet(0), LocalGet(0), F64Const(0.0), StructNew(record), LocalSet(1), End,
+			LocalGet(1), StructGet(record, 0), Drop,
+			LocalGet(1), StructGet(record, 2), Drop,
+			LocalGet(1), StructGet(record, 1), Return
+		]);
+		add("constants", {parameters: [I32], results: [F64]}, [{type: F64}], [
+			F64Const(-0.0), LocalSet(1),
+			Loop(null),
+			LocalGet(1), F64Const(64.0), F64Add, LocalSet(1),
+			LocalGet(0), I32Const(1), I32Sub, LocalTee(0), BrIf(0),
+			End,
+			LocalGet(1), F64Const(-134217727.0), F64Add, F64Const(134217728.0), F64Add, F64Const(0.25), F64Add, Return
+		]);
+		add("negativeZero", {parameters: [], results: [F64]}, [], [F64Const(1.0), F64Const(-0.0), F64Div, Return]);
+		for (limit in 0...8)
+			add("check" + limit, unary, [], [
+				LocalGet(0), I32Const(limit), I32LtS, If(null), I32Const(7), I32Const(70000), Call(raise), Unreachable,
+				End,
+				LocalGet(0), I32Const(limit), I32Sub, Return
+			]);
+		WasmOptimizer.compactAndOptimizeModule(module);
+		function has(index:Int, matches:(WasmInstruction) -> Bool):Bool
+			return Lambda.exists(module.functionAt(index).body, matches);
+		if (has(construct, i -> i.match(StructSet(_, _))) || !has(construct, i -> i.match(StructNew(_))))
+			throw 'Field stores were not folded into struct.new: ${module.functionAt(construct).body}';
+		if (!has(clobbered, i -> i.match(StructSet(_, _))))
+			throw 'A field store was lost: ${module.functionAt(clobbered).body}';
+		if (Lambda.count(module.functionAt(dead).body, i -> i.match(StructGet(_, _))) != 1)
+			throw 'Dead loads were not removed: ${module.functionAt(dead).body}';
+		var before:Int = module.functionCount();
+		WasmFailureOutlining.run(module);
+		if (module.functionCount() != before + 1)
+			throw 'Expected one shared failure, got ${module.functionCount() - before}';
+		var plan = new WasmIndexPlan(module), written = 0;
+		for (group in plan.types)
+			switch group {
+				case Single(_): written++;
+				case RecGroup(members): written += members.length;
+			}
+		if (plan.functions.length != module.functions.length - 1 || written >= module.typeCount())
+			throw 'Unused functions or types were kept: ${plan.functions.length} functions, $written types';
+		return WasmEncoder.encode(module, null, plan);
+	}
 
 	static function main():Void {
 		var locals:Array<WasmLocal> = [{type: I32}, {type: I32}, {type: I32}],
@@ -306,6 +399,11 @@ class WasmLocalCompactionMain {
 				'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;for(let x of [-7,0,4])if(e.main(x)!==(x+5)*2)throw Error("local value changed");if(e.exception()!==26||e.pair(20,3)!==21||e.reference()!==1)throw Error("local changed across exception, parameters or reference");for(let x of [-2,0,5])if(e.across(x)!==x*3)throw Error("value kept on the stack changed: "+e.across(x));for(let x of [-3,0,9])if(e.sink(x)!==2*x+65)throw Error("sunk value changed: "+e.sink(x));for(let x of [1,3,5])if(e.shared(x)!==2*(x+1)*(x+1)||e.loop(x)!==2*(x+7)*x+3*x*(x+1)||e.handler(x)!==5*x+20)throw Error("coalesced locals changed a value: "+[e.shared(x),e.loop(x),e.handler(x)]);for(let x of [-4,0,7,12])if(e.peep(x)!==(x===0?100:x+10)||e.cf(x)!==(x<0?x-10:x+5)||e.grouped(x)!==7*x+12||e.gcCast(x)!==x||e.extPeep(x)!==(x<10?0:1)||e.constBr(x)!==x+10||e.boolSet(x)!==(x<0?0:1))throw Error("optimized Wasm changed behavior for "+x+": "+[e.peep(x),e.cf(x),e.grouped(x),e.gcCast(x),e.extPeep(x),e.constBr(x),e.boolSet(x)]);let trapped=false;try{e.trap()}catch(e){if(e instanceof WebAssembly.RuntimeError)trapped=true;else throw e}if(!trapped)throw Error("trap removed")';
 			if (Sys.command("node", ["-e", js, path]) != 0)
 				throw "Compacted Wasm changed behavior";
+			sys.io.File.saveBytes(path, wholeModule());
+			var js =
+				'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports,traps=(f,x)=>{try{f(x)}catch(e){if(e instanceof WebAssembly.RuntimeError)return true;throw e}return false};if(e.unused||e.construct(4)!==7||e.clobbered(5)!==895||e.dead(6)!==6||!traps(e.dead,0)||e.constants(2)!==129.25||e.negativeZero()!==-Infinity)throw Error("a whole-module pass changed a value: "+[e.construct(4),e.clobbered(5),e.dead(6),e.constants(2),e.negativeZero()]);for(let i=0;i<8;i++)if(e["check"+i](i+2)!==2||!traps(e["check"+i],i-1))throw Error("shared failure "+i)';
+			if (Sys.command("node", ["-e", js, path]) != 0)
+				throw "The passes over a whole module changed behavior";
 		} catch (error:Dynamic) {
 			if (sys.FileSystem.exists(path))
 				sys.FileSystem.deleteFile(path);

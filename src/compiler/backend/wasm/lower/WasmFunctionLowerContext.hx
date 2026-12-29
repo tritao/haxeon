@@ -21,7 +21,6 @@ typedef WasmFunctionExceptionState = {
 typedef WasmFunctionGcRootState = {
 	final frame:Int;
 	final top:Int;
-	final frameTop:Int;
 	/** Each root value's local. */
 	final locals:Map<Int, Int>;
 	final plan:WasmRootFrame;

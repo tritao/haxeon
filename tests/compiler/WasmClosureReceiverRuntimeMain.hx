@@ -50,7 +50,6 @@ class WasmClosureReceiverRuntimeMain {
 					heapStart: 0,
 					rootBase: 0,
 					rootTop: 0,
-					rootFrameTop: 0,
 					rootLimit: 0,
 					markStackTop: 0,
 					heapState: 0,

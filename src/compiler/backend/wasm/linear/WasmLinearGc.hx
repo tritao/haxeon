@@ -232,7 +232,6 @@ class WasmLinearGc {
 
 	static function wrapRuntimeFunction(context:WasmLinearContext, fn:WasmFunction):WasmFunction {
 		var rootTop = context.rootTop,
-			rootFrameTop = context.rootFrameTop,
 			rootLimit = context.rootLimit,
 			exceptionTag = context.exceptionTag,
 			runtimeNeutral = context.options.wasmRuntimeNeutral == true;
@@ -271,22 +270,16 @@ class WasmLinearGc {
 			locals.push({type: I32});
 		var body:Array<WasmInstruction> = [];
 		if (frame != null) {
-			var frameSize = WasmModuleSupport.align(12 + rootSlots.length * 4, 8),
+			var frameSize = WasmModuleSupport.align(WasmLayout.ROOT_VALUES_OFFSET + rootSlots.length * 4, 8),
 				guardBuilder = new WasmFunctionBuilder(fn.name, fn.type);
+			guardBuilder.emit(I32Const(rootLimit - frameSize));
 			guardBuilder.emit(GlobalGet(rootTop));
-			guardBuilder.emit(I32Const(frameSize));
-			guardBuilder.emit(I32Add);
-			guardBuilder.emit(I32Const(rootLimit));
-			guardBuilder.emit(I32LeS);
-			guardBuilder.emit(I32Eqz);
+			guardBuilder.emit(I32LtS);
 			guardBuilder.if_(builder -> builder.emit(Unreachable));
 			guardBuilder.emit(GlobalGet(rootTop));
 			guardBuilder.emit(LocalTee(frame));
-			guardBuilder.emit(GlobalGet(rootTop));
-			guardBuilder.emit(I32Store(WasmLayout.ROOT_PREVIOUS_TOP_OFFSET));
-			guardBuilder.emit(LocalGet(frame));
-			guardBuilder.emit(GlobalGet(rootFrameTop));
-			guardBuilder.emit(I32Store(WasmLayout.ROOT_PREVIOUS_FRAME_OFFSET));
+			guardBuilder.emit(I32Const(frameSize));
+			guardBuilder.emit(I32Store(WasmLayout.ROOT_FRAME_SIZE_OFFSET));
 			guardBuilder.emit(LocalGet(frame));
 			guardBuilder.emit(I32Const(rootSlots.length));
 			guardBuilder.emit(I32Store(WasmLayout.ROOT_COUNT_OFFSET));
@@ -294,8 +287,6 @@ class WasmLinearGc {
 			guardBuilder.emit(I32Const(frameSize));
 			guardBuilder.emit(I32Add);
 			guardBuilder.emit(GlobalSet(rootTop));
-			guardBuilder.emit(LocalGet(frame));
-			guardBuilder.emit(GlobalSet(rootFrameTop));
 			body = guardBuilder.body.copy();
 		}
 		for (instruction in fn.body) {
@@ -398,13 +389,10 @@ class WasmLinearGc {
 
 	static function emitRuntimeRootFrameRestore(body:Array<WasmInstruction>, frame:Int,
 			context:WasmLinearContext):Void {
-		var rootTop = context.rootTop, rootFrameTop = context.rootFrameTop;
+		var rootTop = context.rootTop;
+		// The frame starts where the root stack ended before it.
 		body.push(LocalGet(frame));
-		body.push(I32Load(WasmLayout.ROOT_PREVIOUS_TOP_OFFSET));
 		body.push(GlobalSet(rootTop));
-		body.push(LocalGet(frame));
-		body.push(I32Load(WasmLayout.ROOT_PREVIOUS_FRAME_OFFSET));
-		body.push(GlobalSet(rootFrameTop));
 	}
 
 	static function isRuntimeCall(instruction:WasmInstruction):Bool
@@ -835,7 +823,7 @@ class WasmLinearGc {
 	/** Marks from the shadow stack and root globals, then lets the C runtime sweep (native/wasm/heap.c). */
 	static function defineGcCollector(context:WasmLinearContext):Void {
 		var module = context.module,
-			rootFrameTop = context.rootFrameTop,
+			rootTop = context.rootTop,
 			mark = context.markFunction,
 			trace = context.traceFunction,
 			markStackTop = context.markStackTop,
@@ -849,12 +837,13 @@ class WasmLinearGc {
 		// The mark stack grows from the top of the heap.
 		loadHeapTop(builder, context);
 		builder.globalSet(builder.global(markStackTop));
-		builder.globalGet(builder.global(rootFrameTop));
+		builder.i32Const(context.rootBase);
 		builder.localSet(rootFrame);
 		builder.block(builder -> {
 			builder.loop(builder -> {
+				builder.globalGet(builder.global(rootTop));
 				builder.localGet(rootFrame);
-				builder.i32Eqz();
+				builder.emit(I32LeS);
 				builder.ifElse(builder -> {
 					builder.emit(Br(2));
 				}, builder -> {
@@ -889,7 +878,9 @@ class WasmLinearGc {
 						});
 					});
 					builder.localGet(rootFrame);
-					builder.emit(I32Load(WasmLayout.ROOT_PREVIOUS_FRAME_OFFSET));
+					builder.localGet(rootFrame);
+					builder.emit(I32Load(WasmLayout.ROOT_FRAME_SIZE_OFFSET));
+					builder.i32Add();
 					builder.localSet(rootFrame);
 					builder.emit(Br(1));
 				});

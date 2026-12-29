@@ -68,7 +68,6 @@ class WasmLinearModuleBuilder {
 	var stringPoolAllAscii:Bool = true;
 	var rootBase = 0;
 	var rootTop = 0;
-	var rootFrameTop = 0;
 	var rootLimit = 0;
 	var heapStart = 0;
 	var heapState = 0;
@@ -149,7 +148,6 @@ class WasmLinearModuleBuilder {
 				cacheStrings, methods, tableSlots, staticDataAddresses, closureTypes, [
 					allocator,
 					rootTop,
-					rootFrameTop,
 					rootLimit,
 					exceptionTag == null ? -1 : exceptionTag,
 					pendingExceptionFlag == null ? -1 : pendingExceptionFlag,
@@ -315,8 +313,6 @@ class WasmLinearModuleBuilder {
 			? WasmModuleSupport.memoryPages(heapStart) : WasmModuleSupport.memoryPages(contract.memorySize);
 		rootTop = module.globals.length;
 		module.globals.push({type: I32, mutable: true, init: [I32Const(rootBase)]});
-		rootFrameTop = module.globals.length;
-		module.globals.push({type: I32, mutable: true, init: [I32Const(0)]});
 		markStackTop = module.globals.length;
 		module.globals.push({type: I32, mutable: true, init: [I32Const(0)]});
 		// The C runtime's heap state starts empty, with the minimum collection budget.
@@ -364,7 +360,6 @@ class WasmLinearModuleBuilder {
 			heapStart: heapStart,
 			rootBase: rootBase,
 			rootTop: rootTop,
-			rootFrameTop: rootFrameTop,
 			rootLimit: rootLimit,
 			markStackTop: markStackTop,
 			heapState: heapState,
@@ -545,7 +540,7 @@ class WasmLinearModuleBuilder {
 			var functionIndex = WasmModuleSupport.requiredFunctionIndex(functions, fn.name);
 			WasmModulePipeline.lowerFunctionWithCache(module, unitCache, deferredCompaction, fn, functionIndex,
 				rootPoints, fnType -> WasmFunctionLower.lower(module, fn, functionsById, fnType, layout, allocator,
-				rootTop, rootFrameTop, rootLimit, globalsById, strings, closureTypes, tableSlots, exceptionTag,
+				rootTop, rootLimit, globalsById, strings, closureTypes, tableSlots, exceptionTag,
 				rootPoints, program, rep, staticDataAddresses, runtimeNeutral, hasHaxeExceptions,
 				pendingExceptionFlag, pendingExceptionValue));
 		});
