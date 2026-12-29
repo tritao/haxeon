@@ -823,7 +823,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 */
 	public function typeOwnerSpecialization(name:String, origin:compiler.syntax.Ast.AstClass,
 			type:() -> compiler.types.TypedAst.TypedClass):RetainedFromPrevious.OwnerSpecialization {
-		var unit = beginUnit(), keyPathCount = Lambda.count(keyPaths.definitions), recorder = reads();
+		var unit = beginUnit(), keyPathCount = keyPaths.definitions.size(), recorder = reads();
 		if (recorder != null) {
 			recorder.begin(name, false);
 			recorder.read(FactAspect.Shape, origin.name);
@@ -853,7 +853,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		}
 		endUnit(unit);
 		mergeUnits([unit]);
-		return {typed: typed, output: Lambda.count(keyPaths.definitions) == keyPathCount ? unit : null};
+		return {typed: typed, output: keyPaths.definitions.size() == keyPathCount ? unit : null};
 	}
 
 	/** Records that the unit being typed read all of type `name`'s declaration: its shape and its members. */
@@ -912,7 +912,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	public function keyPathDefinitionCount():Int
-		return Lambda.count(keyPaths.definitions);
+		return keyPaths.definitions.size();
 
 	/**
 	 * Types owner specialization `name` of `origin` as a unit whose shape and each method manage their own `TypingOutput`s so a
@@ -1599,7 +1599,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 				memberBodies.push(member);
 			}
 		for (failed in delta.failedBodies)
-			if (!Lambda.exists(failedBodies, known -> known.name == failed.name))
+			if (!failedBodies.any(known -> known.name == failed.name))
 				failedBodies.push(failed);
 		for (name in delta.standIns)
 			standIns.set(name, true);
@@ -2220,7 +2220,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 */
 	function madeBesidesRequests():Int
 		return programOutput.closureConversion.generatedFunctionCount() + representation.genericOwnerRequestCount()
-			+ enumRepresentations.count() + Lambda.count(keyPaths.definitions) + anonymousUses + specializationsAsked;
+			+ enumRepresentations.count() + keyPaths.definitions.size() + anonymousUses + specializationsAsked;
 
 	/** Makes generated helper `helper` with `make`, recording what it reads as the helper's unit (`requestHelper`). */
 	public function typeHelper<T>(helper:String, make:() -> T, reusable:Bool = false):T {

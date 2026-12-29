@@ -470,7 +470,7 @@ class ProgramDeclarationValidator {
 			case TNullable(element): constantType(session, element);
 			case TInstance(NominalKind.Enum, name, _):
 				var enumDecl = session.enumDecls.getById(name.symbol);
-				enumDecl != null && !Lambda.exists(enumDecl.cases, constructor -> constructor.params.length > 0);
+				enumDecl != null && !enumDecl.cases.any(constructor -> constructor.params.length > 0);
 			default: false;
 		};
 	}
@@ -541,7 +541,7 @@ class ProgramDeclarationValidator {
 					case TInstance(NominalKind.Enum, enumName, _):
 						var caseName = compiler.core.QualifiedName.last(name),
 							enumDecl = session.enumDecls.getById(enumName.symbol);
-						enumDecl != null && Lambda.exists(enumDecl.cases, constructor -> constructor.name == caseName);
+						enumDecl != null && enumDecl.cases.any(constructor -> constructor.name == caseName);
 					default: false;
 				}
 			case Member(Variable(prefix, span), name, _):

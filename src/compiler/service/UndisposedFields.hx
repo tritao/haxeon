@@ -143,7 +143,7 @@ class UndisposedFields {
 		var written = field.type;
 		if (written == null) {
 			var typed = typedClasses.get(declaration.name);
-			return typed == null ? null : Lambda.find(typed.fields, candidate -> candidate.name == field.name)?.type;
+			return typed == null ? null : typed.fields.find(candidate -> candidate.name == field.name)?.type;
 		}
 		var owner = DeclarationId.of(declaration.name);
 		return declarations.resolve(written, field.span, [
@@ -168,10 +168,10 @@ class UndisposedFields {
 		return relations.satisfiesConstraint(type, disposable);
 
 	static function isUnowned(metadata:Array<AstMetadata>):Bool
-		return Lambda.exists(metadata, entry -> UNOWNED_METADATA.indexOf(entry.name) >= 0);
+		return metadata.any(entry -> UNOWNED_METADATA.indexOf(entry.name) >= 0);
 
 	function methodOf(declaration:AstClass, name:String):Null<AstFunction>
-		return Lambda.find((current.get(declaration.name) ?? declaration).methods, method -> method.name == name);
+		return (current.get(declaration.name) ?? declaration).methods.find(method -> method.name == name);
 
 	/**
 	 * The names `declaration`'s `dispose()` uses bare or on `this`, with those of the methods and accessors they name, as an

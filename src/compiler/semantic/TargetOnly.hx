@@ -51,17 +51,17 @@ class TargetOnly {
 	/** Whether `program` marks any declaration `@:only`: its parse then depends on the target. */
 	public static function uses(program:AstProgram):Bool {
 		for (declaration in program.classes)
-			if (marked(declaration.metadata) || Lambda.exists(declaration.fields, field -> marked(field.metadata))
-				|| Lambda.exists(declaration.methods, method -> marked(method.metadata)))
+			if (marked(declaration.metadata) || declaration.fields.any(field -> marked(field.metadata))
+				|| declaration.methods.any(method -> marked(method.metadata)))
 				return true;
 		for (declaration in program.interfaces)
 			if (marked(declaration.documentationMetadata)
-				|| Lambda.exists(declaration.fields, field -> marked(field.metadata))
-				|| Lambda.exists(declaration.methods, method -> marked(method.metadata)))
+				|| declaration.fields.any(field -> marked(field.metadata))
+				|| declaration.methods.any(method -> marked(method.metadata)))
 				return true;
 		for (declaration in program.abstracts)
-			if (marked(declaration.metadata) || Lambda.exists(declaration.fields, field -> marked(field.metadata))
-				|| Lambda.exists(declaration.methods, method -> marked(method.metadata)))
+			if (marked(declaration.metadata) || declaration.fields.any(field -> marked(field.metadata))
+				|| declaration.methods.any(method -> marked(method.metadata)))
 				return true;
 		for (declaration in program.enums)
 			if (marked(declaration.metadata))
@@ -69,8 +69,8 @@ class TargetOnly {
 		for (declaration in program.aliases)
 			if (marked(declaration.metadata))
 				return true;
-		return Lambda.exists(program.functions, fn -> marked(fn.metadata))
-			|| (program.fields != null && Lambda.exists(program.fields, field -> marked(field.metadata)));
+		return program.functions.any(fn -> marked(fn.metadata))
+			|| (program.fields != null && program.fields.any(field -> marked(field.metadata)));
 	}
 
 	/**
@@ -195,7 +195,7 @@ class TargetOnly {
 	}
 
 	static function marked(metadata:Null<Array<AstMetadata>>):Bool
-		return metadata != null && Lambda.exists(metadata, entry -> entry.name == METADATA);
+		return metadata != null && metadata.any(entry -> entry.name == METADATA);
 
 	/** Whether a declaration on the targets `names` is on `target`. */
 	static function includes(names:Array<String>, target:BackendTarget):Bool {

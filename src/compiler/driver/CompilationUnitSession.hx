@@ -728,7 +728,7 @@ class CompilationUnitSession {
 			}
 		}
 		var last = pkg == null ? packages.length == 0
-			: !Lambda.exists(packages, other -> other.dependencies.indexOf(pkg.unitName) >= 0);
+			: !packages.any(other -> other.dependencies.indexOf(pkg.unitName) >= 0);
 		if (last) {
 			var packaged = CompilationUnitBuilder.combineFilters([CompilationUnitBuilder.stdlibFilter()]
 				.concat([for (other in packages) other.moduleFilter]));
@@ -892,7 +892,7 @@ class CompilationUnitSession {
 			var owners:Array<String> = [];
 			for (root in pkg.roots) {
 				var rootKey = normalizedPathKey(root);
-				var holder = Lambda.find(ownerRoots, entry -> isInsideRoot(rootKey, entry.rootKey));
+				var holder = ownerRoots.find(entry -> isInsideRoot(rootKey, entry.rootKey));
 				var owner = holder == null ? pkg.unitName : holder.owner;
 				if (holder == null)
 					ownRoots.push({owner: owner, rootKey: rootKey});
@@ -960,11 +960,11 @@ class CompilationUnitSession {
 						owning.set(owner, true);
 				var ifaces:Array<String> = [];
 				for (entry in ifaceEntries)
-					if (entry.owners.length == 0 || Lambda.exists(entry.owners, owner -> owning.exists(owner)))
+					if (entry.owners.length == 0 || entry.owners.any(owner -> owning.exists(owner)))
 						ifaces.push(entry.path);
 				var projs:Array<String> = [];
 				for (entry in projEntries)
-					if (entry.owners.length == 0 || Lambda.exists(entry.owners, owner -> owning.exists(owner)))
+					if (entry.owners.length == 0 || entry.owners.any(owner -> owning.exists(owner)))
 						projs.push(entry.path);
 				var key = ifaces.length == 0 && projs.length == 0 ? ""
 					: computeFfiDigestPaths(ifaces, projs).toHex();

@@ -73,7 +73,7 @@ class CxxProjection {
 					source: emitOwnedRecord(hxi, record, typeName, profile)
 				});
 		}
-		if (Lambda.exists(model.functions, functionModel -> functionModel.thunkSymbol != null
+		if (model.functions.any(functionModel -> functionModel.thunkSymbol != null
 			|| ownedRecords.exists(functionModel.qualifiedName)))
 			result.push({
 				file: hxi.name + "Functions.hx",
@@ -124,7 +124,7 @@ class CxxProjection {
 				}
 		}
 		var nativeType = CxxAbiLowerer.hxiNameForQualified(record.qualifiedName),
-			hasThunks = Lambda.exists(record.methods, method -> method.thunkSymbol != null),
+			hasThunks = record.methods.any(method -> method.thunkSymbol != null),
 			helperName = "__CxxThunk_" + typeName,
 			memoryHelper = "__CxxNativeMemory_" + typeName,
 			virtualHelper = "__CxxVirtual_" + typeName,
@@ -203,7 +203,7 @@ class CxxProjection {
 			var publicFunction = HxiHaxeEmitter.projectedFunctionName(loweredName, profile),
 				callArguments = (method.isStatic ? [] : ["nativeHandle()"]).concat(calls),
 				staticModifier = method.isStatic ? " static" : "";
-			if (Lambda.exists(method.parameters, parameter -> parameter.retained))
+			if (method.parameters.any(parameter -> parameter.retained))
 				output.append('\t/** Native C++ retains one or more callback arguments; unregister them before closing their callback handles. */\n');
 			output.append('\tpublic$staticModifier function $methodName(${arguments.join(", ")}):${result.haxeType} {\n');
 			for (line in setup)
@@ -309,7 +309,7 @@ class CxxProjection {
 		output.append('// Generated C++ free-function projection for ${hxi.name}. Do not edit.\n');
 		output.append('import ${hxi.name};\n');
 		var helperName = "__CxxThunk_" + hxi.name + "Functions";
-		var hasThunk = Lambda.exists(model.functions, functionModel -> functionModel.thunkSymbol != null);
+		var hasThunk = model.functions.any(functionModel -> functionModel.thunkSymbol != null);
 		if (hasThunk)
 			emitThunkErrorHelper(output, helperName);
 		output.append('class ${hxi.name}Functions {\n');
@@ -454,7 +454,7 @@ class CxxProjection {
 		for (record in model.records) {
 			var typeName = counts.get(record.name) == 1 ? record.name : pascalQualifiedName(record.qualifiedName);
 			validateTypeName(typeName, record);
-			if (Lambda.exists([for (other in result.keys()) result.get(other)], value -> value == typeName))
+			if ([for (other in result.keys()) result.get(other)].any(value -> value == typeName))
 				throw new InternalError('CXX202 projected class name collision for ${record.qualifiedName}: "$typeName"');
 			result.set(record.qualifiedName, typeName);
 		}

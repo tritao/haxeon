@@ -222,7 +222,7 @@ class WasmGcModuleBuilder {
 			gcPointerReleaseFunctionIndices(program, reachable, functions));
 		// Records hold roots in an Array<ManagedBytes>; without one, no pointer field borrows GC bytes.
 		if (requiresScratchMemory
-			&& Lambda.exists(plan.arrayElementTypes(), element -> Type.enumEq(element, ManagedBytes)))
+			&& plan.arrayElementTypes().any(element -> Type.enumEq(element, ManagedBytes)))
 			gcInterop.addRootRelocator(module);
 		var representation:WasmRepresentationSet = new WasmRepresentationSet(gcRepresentation, gcRepresentation,
 			gcRepresentation, gcInterop, gcRepresentation,
@@ -881,8 +881,8 @@ class WasmGcModuleBuilder {
 		// A C call that moves no bytes leaves the module without linear memory, which these functions need.
 		var toLinear = scratch,
 			fromLinear = scratch
-				|| linearResults && Lambda.exists(program.cNatives, native -> hasSymbol(usedCNatives, native.name)),
-			cStrings = Lambda.exists(program.cNatives, native -> hasSymbol(usedCNatives, native.name)
+				|| linearResults && program.cNatives.any(native -> hasSymbol(usedCNatives, native.name)),
+			cStrings = program.cNatives.any(native -> hasSymbol(usedCNatives, native.name)
 				&& native.result.match(Bytes));
 		for (native in program.natives)
 			if (usedNatives.exists(native.name))

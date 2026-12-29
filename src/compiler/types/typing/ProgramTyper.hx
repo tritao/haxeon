@@ -1208,7 +1208,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		if (lazyPartial && unkeptLazyClasses != null)
 			retainLazyValueEqualities(typedClasses, typedInterfaces, unkeptLazyClasses, fallbackOrigin, equalities);
 		function requestCount():Int
-			return session.programOutput.requests.count() + Lambda.count(session.keyPaths.definitions)
+			return session.programOutput.requests.count() + session.keyPaths.definitions.size()
 				+ session.representation.genericOwnerRequestCount()
 				+ session.programOutput.closureConversion.generatedFunctionCount()
 				+ session.enumRepresentations.count();

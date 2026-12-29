@@ -883,7 +883,7 @@ class IrInlineEnumSetup {
 			case Enum(nameSym): var name = nameSym.name();
 				selectedShapes.exists(SymbolTable.intern(name));
 			case Array(inner), Iterator(inner), Nullable(inner): containsMapped(inner);
-			case Function(arguments, result): Lambda.exists(arguments, containsMapped) || containsMapped(result);
+			case Function(arguments, result): arguments.any(containsMapped) || containsMapped(result);
 			default: false;
 		};
 

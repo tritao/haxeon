@@ -25,7 +25,7 @@ class HxiCallbackEmitter {
 		for (callbackDeclaration in callbackDeclarations)
 			switch callbackDeclaration {
 				case Callback(name, parameters, result, callConvention, _):
-					var projectedCallback = Lambda.find(plan.callbacks, callback -> callback.nativeName == name);
+					var projectedCallback = plan.callbacks.find(callback -> callback.nativeName == name);
 					if (projectedCallback == null)
 						throw new InternalError('Missing projected callback "$name"');
 					var projectedName = projectedCallback.name;
@@ -138,7 +138,7 @@ class HxiCallbackEmitter {
 		for (callbackDeclaration in callbackDeclarations)
 			switch callbackDeclaration {
 				case Callback(name, parameters, result, _, _):
-					var projectedCallback = Lambda.find(plan.callbacks, callback -> callback.nativeName == name);
+					var projectedCallback = plan.callbacks.find(callback -> callback.nativeName == name);
 					var entry = projectedCallback == null ? null : callbackEntry(projectedCallback.name, name,
 						parameters, result, abi, declarations, aggregateDescriptors, profile,
 						nativeCallbackEntry(projectedCallback.name, name, parameters, result, abi, declarations,
@@ -156,7 +156,7 @@ class HxiCallbackEmitter {
 		for (callbackDeclaration in callbackDeclarations)
 			switch callbackDeclaration {
 				case Callback(name, parameters, result, _, _):
-					var projectedCallback = Lambda.find(plan.callbacks, callback -> callback.nativeName == name);
+					var projectedCallback = plan.callbacks.find(callback -> callback.nativeName == name);
 					if (projectedCallback == null)
 						continue;
 					var entry = nativeCallbackEntry(projectedCallback.name, name, parameters, result, abi,
@@ -189,7 +189,7 @@ class HxiCallbackEmitter {
 		for (callbackDeclaration in callbackDeclarations)
 			switch callbackDeclaration {
 				case Callback(name, parameters, result, _, _):
-					var projectedCallback = Lambda.find(plan.callbacks, callback -> callback.nativeName == name);
+					var projectedCallback = plan.callbacks.find(callback -> callback.nativeName == name);
 					if (projectedCallback != null
 						&& nativeCallbackEntry(projectedCallback.name, name, parameters, result, abi, declarations,
 						profile) == null) {

@@ -90,7 +90,7 @@ class WasmLinearTargetIr {
 		// signature rewrite. Keep their checked closure casts on the target ABI too.
 		adapters.rewriteSignatureChecks();
 		compiler.ir.passes.enums.IrEnumTagLowering.escapes(logical);
-		if (!Lambda.exists(logical.natives, n -> n.name == "__std_is_of_type") && generated.length > 0)
+		if (!logical.natives.any(n -> n.name == "__std_is_of_type") && generated.length > 0)
 			logical.natives.push({
 				name: "__std_is_of_type",
 				library: "haxeon_runtime",

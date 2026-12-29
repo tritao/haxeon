@@ -345,7 +345,7 @@ class LspDispatcher {
 	/** Has the diagnostics that wait for a pause in the edits analysed once the messages before are handled, without that wait. */
 	function diagnoseNow():Void {
 		available.acquire();
-		if (!finished && diagnosticsPending && !Lambda.exists(background, task -> task.diagnostics))
+		if (!finished && diagnosticsPending && !background.any(task -> task.diagnostics))
 			background.push({
 				message: "",
 				diagnostics: true,

@@ -488,7 +488,7 @@ class SingleArmSwitchLint {
 			var line = lines[index], lineStart = offset;
 			offset += Bytes.ofString(line).length + 1;
 			// A line that starts inside a string literal is part of its value.
-			if (index == 0 || Lambda.exists(literals, token -> token.start < lineStart && token.end > lineStart)) line;
+			if (index == 0 || literals.any(token -> token.start < lineStart && token.end > lineStart)) line;
 			else if (line.trim().isEmpty()) "";
 			else if (!from.isEmpty() && line.startsWith(from)) indent + line.removePrefix(from);
 			else line;

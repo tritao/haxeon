@@ -187,7 +187,7 @@ class IrValueAndArrayLowering {
 		var currentName = recordName, offset = 0;
 		for (index in 0...path.length) {
 			var object = flatObject(gen, currentName, places),
-				field = Lambda.find(object.fields, candidate -> candidate.name == path[index]);
+				field = object.fields.find(candidate -> candidate.name == path[index]);
 			if (field == null)
 				throw new InternalError('Missing Flat field "$currentName.${path[index]}"');
 			var layout = flatFieldLayout(gen, currentName, field, path.slice(0, index), places);
@@ -236,7 +236,7 @@ class IrValueAndArrayLowering {
 			builder:IrBuilder, places:Null<FlatPlaces>):IrValue {
 		var value = lowerFlatValueLoad(gen, name, pointer, builder, [], places), current = name;
 		for (component in path) {
-			var field = Lambda.find(flatObject(gen, current, places).fields, candidate -> candidate.name == component);
+			var field = flatObject(gen, current, places).fields.find(candidate -> candidate.name == component);
 			if (field == null)
 				throw new InternalError('Missing Flat field "$current.$component"');
 			value = builder.fieldGet(value, component, IrTypeTools.valueType(field.type));

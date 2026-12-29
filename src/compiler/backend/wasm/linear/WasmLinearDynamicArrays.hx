@@ -774,7 +774,7 @@ class WasmLinearDynamicArrays {
 		return switch type {
 			case Obj(_): true;
 			case Virtual(nameSym): var name = nameSym.name();
-				Lambda.exists(program.interfaces, candidate -> candidate.name == name);
+				program.interfaces.any(candidate -> candidate.name == name);
 			default: false;
 		};
 

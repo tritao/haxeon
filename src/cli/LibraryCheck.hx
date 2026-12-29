@@ -65,7 +65,7 @@ class LibraryCheck {
 	}
 
 	public static function run(arguments:Array<String>):Int {
-		if (Lambda.exists(arguments, argument -> argument.split("=")[0] == "--project"))
+		if (arguments.any(argument -> argument.split("=")[0] == "--project"))
 			throw new UsageError('"--project" checks one project; it cannot be combined with "--workspace" or "--libraries"');
 		if (arguments.indexOf("--libraries") < 0)
 			return CliProjectCommands.workspaceCommand(["check"].concat(arguments));

@@ -78,7 +78,7 @@ class IrEnumTagLowering {
 
 	/** Ensures `__std_is_exact_type` is present on `program.natives` when at least one tag adapter is needed. */
 	public static function ensureExactTypeNative(program:IrProgram):Void {
-		if (!Lambda.exists(program.natives, native -> native.name == "__std_is_exact_type"))
+		if (!program.natives.any(native -> native.name == "__std_is_exact_type"))
 			program.natives.push(EXACT_TYPE_NATIVE);
 	}
 
@@ -1636,7 +1636,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				case EnumTag(_): true;
 				default: false;
 			};
-		if (!Lambda.exists(arguments, directTag) && !directTag(result))
+		if (!arguments.any(directTag) && !directTag(result))
 			return;
 		var wrapper = "$enum-tag:native:" + name,
 			b = new IrBuilder(),

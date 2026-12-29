@@ -168,7 +168,7 @@ class CliToolchainCommands {
 			+ property("assets", assets)
 			+ property("host", Paths.join([home, "platforms", "android", "haxeon-host.aar"]))
 			+ property("native",
-			Std.string(Lambda.exists(project.packages.packages, resolved -> resolved.manifest.native != null))));
+			Std.string(project.packages.packages.any(resolved -> resolved.manifest.native != null))));
 		return path;
 	}
 

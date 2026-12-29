@@ -807,7 +807,7 @@ class LanguageService {
 		var previousSemantic = compiler.state.semanticProgram;
 		try {
 			if (PeakProbe.on())
-				PeakProbe.mark("lsp-analyze-start", entryModule + " loaded=" + Lambda.count(compiler.modules));
+				PeakProbe.mark("lsp-analyze-start", entryModule + " loaded=" + compiler.modules.size());
 			var indexedBodies:Null<Map<String, Bool>> = null;
 			if (analysisOnly) {
 				indexedBodies = [entryModule => true];

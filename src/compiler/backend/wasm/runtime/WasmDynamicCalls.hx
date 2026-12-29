@@ -128,7 +128,7 @@ class WasmDynamicCalls {
 			}
 			result.functions.push(IrFunction.ofOwnedBody(body));
 		}
-		if (needsFunctionTest && !Lambda.exists(result.natives, n -> n.name == isFunction))
+		if (needsFunctionTest && !result.natives.any(n -> n.name == isFunction))
 			result.natives.push({
 				name: isFunction,
 				library: "haxeon_runtime",
@@ -150,7 +150,7 @@ class WasmDynamicCalls {
 				args = b.argument("arguments", Array(Dyn));
 			b.returnValue(b.callClosure(b.fieldGet(capture, "callback", callbackType()), [args], Dyn));
 			result.functions.push(b.finish(VARARGS_TARGET, Dyn, Ordinary));
-			if (!Lambda.exists(result.natives, n -> n.name == "__array_alloc_ref"))
+			if (!result.natives.any(n -> n.name == "__array_alloc_ref"))
 				result.natives.push({
 					name: "__array_alloc_ref",
 					library: "haxeon_runtime",
@@ -185,7 +185,7 @@ class WasmDynamicCalls {
 
 	/** Dependencies introduced by generated closure bodies belong to the same adapter plan. */
 	public static function missingVarargsAdapters(functions:Array<IrFunction>, enums:Array<IrEnum>):Array<IrFunction> {
-		if (!Lambda.exists(functions, fn -> fn.name == VARARGS_TARGET))
+		if (!functions.any(fn -> fn.name == VARARGS_TARGET))
 			return [];
 		var names = [for (fn in functions) fn.name => true],
 			targets:Map<String, IrType> = [];

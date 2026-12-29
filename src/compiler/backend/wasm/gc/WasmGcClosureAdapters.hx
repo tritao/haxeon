@@ -115,7 +115,7 @@ class WasmGcClosureAdapters {
 			if (object.isValue && object.interfaces.length > 0)
 				boxedValues.set(object.name, true);
 		var names:Array<String> = [], seen:Map<String, Bool> = [];
-		if (Lambda.count(boxedValues) > 0)
+		if (boxedValues.size() > 0)
 			for (fn in program.functions) {
 				var body = fn.encodedBody();
 				for (row in body.rows())
@@ -273,7 +273,7 @@ class WasmGcClosureAdapters {
 	function hasDynamicForm(type:IrType):Bool
 		return switch type {
 			case Function(arguments, result): partHasDynamicForm(result)
-				&& Lambda.foreach(arguments, partHasDynamicForm);
+				&& arguments.all(partHasDynamicForm);
 			default: partHasDynamicForm(type);
 		};
 

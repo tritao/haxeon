@@ -171,7 +171,7 @@ class LintCompilers {
 	 * it used or left any.
 	 */
 	public function end():Void {
-		if (Lambda.exists(answers, entry -> entry.request == request))
+		if (answers.any(entry -> entry.request == request))
 			for (entry in answers.copy())
 				if (entry.request != request)
 					answers.remove(entry);

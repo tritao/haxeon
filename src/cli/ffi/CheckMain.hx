@@ -50,7 +50,7 @@ class CheckMain {
 				breaches++;
 			}
 		}
-		var count = Lambda.count(functions);
+		var count = functions.size();
 		Sys.println('$count function${count == 1 ? "" : "s"} outside the direct-call rule ($breaches value${breaches == 1 ? "" : "s"})');
 		return 0;
 	}

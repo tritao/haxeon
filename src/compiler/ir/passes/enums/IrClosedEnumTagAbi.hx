@@ -113,7 +113,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			case EnumTag(nameSym): var name = nameSym.name();
 				closed.exists(name);
 			case Array(inner), Iterator(inner), Nullable(inner): changes(inner);
-			case Function(args, result): Lambda.exists(args, changes) || changes(result);
+			case Function(args, result): args.any(changes) || changes(result);
 			default: false;
 		};
 

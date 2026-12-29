@@ -54,7 +54,7 @@ class TypeStatics {
 			}];
 		var abstracts = [for (declaration in program.abstracts) {
 			var stored = [for (field in declaration.fields) if (isStored(field)) field];
-			if (stored.length == 0 && !Lambda.exists(declaration.methods, method -> method.isDynamic == true))
+			if (stored.length == 0 && !declaration.methods.any(method -> method.isDynamic == true))
 				declaration;
 			else {
 				storage.push(storageClass(declaration.name, declaration.metadata, stored, declaration.span));

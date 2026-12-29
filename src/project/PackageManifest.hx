@@ -64,7 +64,7 @@ class NativeManifest {
 			var variant = variants.get(name);
 			if (variant == null || variant.features.length == 0
 				|| (variant.platforms.length > 0 && variant.platforms.indexOf(platform) < 0)
-				|| Lambda.exists(needed, feature -> variant.features.indexOf(feature) < 0))
+				|| needed.any(feature -> variant.features.indexOf(feature) < 0))
 				continue;
 			if (chosen == null || variant.features.length < size) {
 				chosen = name;

@@ -192,7 +192,7 @@ class HxiValidator {
 								&& !utf8ArrayPointer(field.type)))
 								fail('@length_field on "${field.name}" requires a borrowed byte, void, or structure pointer',
 								field.span);
-							var length = Lambda.find(fields, candidate -> candidate.name == field.lengthField);
+							var length = fields.find(candidate -> candidate.name == field.lengthField);
 							if (length == null)
 								fail('@length_field on "${field.name}" references missing field "${field.lengthField}"',
 									field.span);
@@ -342,7 +342,7 @@ class HxiValidator {
 									|| !typedArrayElement(elementPointee, abi)))
 									fail('Input array "${parameter.name}" requires a byte, scalar, structure, or UTF-8 pointer array',
 										parameter.span);
-								var count = Lambda.find(parameters, candidate -> candidate.name == countParameter);
+								var count = parameters.find(candidate -> candidate.name == countParameter);
 								if (count == null)
 									fail('Input array "${parameter.name}" references missing count parameter "$countParameter"',
 										parameter.span);
@@ -727,7 +727,7 @@ class HxiValidator {
 	 **/
 	static function validateOutputArray(array:{name:String, countParameter:String, span:SourceSpan},
 			parameters:Array<HxiParameter>, abi:HxiAbi):Bool {
-		var count = Lambda.find(parameters, parameter -> parameter.name == array.countParameter);
+		var count = parameters.find(parameter -> parameter.name == array.countParameter);
 		if (count == null)
 			return fail('Output array "${array.name}" references missing count parameter "${array.countParameter}"',
 				array.span);
@@ -790,7 +790,7 @@ class HxiValidator {
 		};
 
 	static function arrayType(name:String, parameters:Array<HxiParameter>):HxiType {
-		var parameter = Lambda.find(parameters, parameter -> parameter.name == name);
+		var parameter = parameters.find(parameter -> parameter.name == name);
 		if (parameter == null)
 			throw new compiler.core.InternalError('Missing output array parameter "$name"');
 		return parameter.type;
@@ -1062,14 +1062,14 @@ class HxiValidator {
 				case Function(name, parameters, result, _, _, _, _, span):
 					function breach(reason:String, at:SourceSpan)
 						breaches.push({functionName: name, reason: reason, span: at});
-					var userData = Lambda.exists(parameters, parameter -> voidPointer(parameter.type, declarations));
+					var userData = parameters.any(parameter -> voidPointer(parameter.type, declarations));
 					for (parameter in parameters) {
 						var record = byValueRecord(parameter.type, declarations);
 						if (record != null)
 							breach('passes record "$record" by value (${parameter.name})', parameter.span);
 						switch callbackOf(parameter.type, declarations) {
 							case Callback(callbackName, callbackParameters, callbackResult, _, _):
-								if (!Lambda.exists(callbackParameters, each -> pointer(each.type, declarations)))
+								if (!callbackParameters.any(each -> pointer(each.type, declarations)))
 									breach('takes callback "$callbackName", which has no pointer to carry its closure (${parameter.name})',
 										parameter.span);
 								if (!userData)

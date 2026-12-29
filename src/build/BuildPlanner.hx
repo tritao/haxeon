@@ -240,7 +240,7 @@ class BuildPlanner {
 				|| (resolvedPackage.sources.length == 0 && resolvedPackage.generators.length == 0))
 				continue;
 			if (ShaderInputs.packageRoots(resolvedPackage).length > 0
-				|| Lambda.exists(resolvedPackage.dependencies, name -> withProject.exists(name))) {
+				|| resolvedPackage.dependencies.any(name -> withProject.exists(name))) {
 				withProject.set(resolvedPackage.name, true);
 				continue;
 			}

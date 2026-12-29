@@ -140,11 +140,11 @@ class ProgramBodyTyping {
 				structureMentionsParameter(session, key) || structureMentionsParameter(session, value);
 			case TFunction(arguments, result, _):
 				structureMentionsParameter(session, result)
-					|| Lambda.exists(arguments, arg -> structureMentionsParameter(session, arg));
+					|| arguments.any(arg -> structureMentionsParameter(session, arg));
 			case TInstance(_, _, arguments):
-				Lambda.exists(arguments, arg -> structureMentionsParameter(session, arg));
+				arguments.any(arg -> structureMentionsParameter(session, arg));
 			case TAbstract(_, arguments, representation):
-				Lambda.exists(arguments, arg -> structureMentionsParameter(session, arg))
+				arguments.any(arg -> structureMentionsParameter(session, arg))
 					|| structureMentionsParameter(session, representation);
 			case TAnonymous(_, _): session.representation.containsTypeParameter(type, []);
 			default: false;

@@ -36,7 +36,7 @@ class CxxSubsetValidator {
 			aliases.set(alias.qualifiedName, alias);
 		for (record in model.records) {
 			if (record.bases.length > 0
-				&& (!virtualDispatch || record.bases.length > 1 || Lambda.exists(record.bases, base -> base.isVirtual)))
+				&& (!virtualDispatch || record.bases.length > 1 || record.bases.any(base -> base.isVirtual)))
 				diagnostics.push({
 					code: "CXX005",
 					message: 'inheritance for ${record.qualifiedName} is unsupported by CXX_ABI_V1',

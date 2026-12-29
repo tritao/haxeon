@@ -97,8 +97,8 @@ class HxiTypeEmitter {
 		for (declaration in opaqueDeclarations)
 			switch declaration {
 				case Opaque(name, _):
-					var projectedHandle = Lambda.find(plan.handles,
-						handle -> handle.nativeName == name && handle.kind == OpaqueHandle);
+					var projectedHandle =
+						plan.handles.find(handle -> handle.nativeName == name && handle.kind == OpaqueHandle);
 					if (projectedHandle == null)
 						throw new InternalError('Missing projected opaque handle "$name"');
 					var projectedName = projectedHandle.name;
@@ -130,7 +130,7 @@ class HxiTypeEmitter {
 		for (declaration in enumDeclarations)
 			switch declaration {
 				case Enumeration(name, representation, flags, values, _):
-					var projectedEnum = Lambda.find(plan.enums, value -> value.nativeName == name);
+					var projectedEnum = plan.enums.find(value -> value.nativeName == name);
 					if (projectedEnum == null)
 						throw new InternalError('Missing projected enum "$name"');
 					var underlying = HxiCNativeEmitter.project(abi.classify(representation), false, profile);
@@ -167,8 +167,8 @@ class HxiTypeEmitter {
 		for (declaration in handleDeclarations)
 			switch declaration {
 				case Handle(name, _, _, _):
-					var projectedHandle = Lambda.find(plan.handles,
-						handle -> handle.nativeName == name && handle.kind == ValueHandle);
+					var projectedHandle =
+						plan.handles.find(handle -> handle.nativeName == name && handle.kind == ValueHandle);
 					if (projectedHandle == null)
 						throw new InternalError('Missing projected value handle "$name"');
 					var projectedName = projectedHandle.name;
@@ -241,7 +241,7 @@ class HxiTypeEmitter {
 			switch declaration {
 				case Structure(name, fields, _):
 					var size = abi.structLayout(name).size,
-						projectedStruct = Lambda.find(plan.structures, value -> value.nativeName == name);
+						projectedStruct = plan.structures.find(value -> value.nativeName == name);
 					if (projectedStruct == null)
 						throw new InternalError('Missing projected structure "$name"');
 					var fieldNames = [for (field in projectedStruct.fields) field.name],
@@ -262,15 +262,14 @@ class HxiTypeEmitter {
 						target.append('\tpublic static function arrayOf(values:Array<$projectedName>):$projectedName { var storage = ${model.name}.__hxi_struct_alloc(values.length * $size); var bytes = ${model.name}.__hxi_struct_storage(storage); for (index in 0...values.length) { ${model.name}.__hxi_struct_copy(storage, index * $size, values[index], $size); ${model.name}.__hxi_struct_move_roots(values[index], 1, bytes, index * $rootSlots + 1, $rootSlots, values.length * $rootSlots + 1); } return cast bytes; }\n');
 					}
 					usage.usesNestedStructures = true;
-					var sizeField = Lambda.find(fields, field -> field.structSize),
+					var sizeField = fields.find(field -> field.structSize),
 						sizeInitialization = sizeField == null ? ""
 							: ' ${model.name}.__hxi_struct_setI32(bytes, ${abi.fieldOffset(name, sizeField.name)}, $size);';
 					var retainStorage = pointerFree ? ' this = bytes;'
 						: ' this = ${model.name}.__hxi_struct_storage(bytes);';
 					target.append('\tpublic inline function new() { var bytes = std.bytes.Bytes.alloc($size); for (index in 0...$size) bytes.set(index, 0);$sizeInitialization$retainStorage }\n');
 					for (field in fields) {
-						var projectedField = Lambda.find(projectedStruct.fields,
-							value -> value.nativeName == field.name);
+						var projectedField = projectedStruct.fields.find(value -> value.nativeName == field.name);
 						if (projectedField == null)
 							throw new InternalError('Missing projected field "$name.${field.name}"');
 						var fieldName = projectedField.name,
@@ -279,7 +278,7 @@ class HxiTypeEmitter {
 							var pointed = HxiCNativeEmitter.structurePointerType(field.type, declarations, profile);
 							if (pointed != null) {
 								usage.usesPointerFields = true;
-								var lengthField = Lambda.find(fields, candidate -> candidate.name == field.lengthField);
+								var lengthField = fields.find(candidate -> candidate.name == field.lengthField);
 								if (lengthField == null)
 									throw new InternalError('Missing length field "${field.lengthField}"');
 								var lengthValue = abi.classify(lengthField.type),
@@ -292,7 +291,7 @@ class HxiTypeEmitter {
 										rootSlot = Std.int(fieldOffset / pointerSize) + 1;
 								HxiNameValidator.emitDocumentation(target, model, '$name.${field.name}', "\t");
 								target.append('\tpublic function set_$fieldName(values:Array<$pointed>):Void { var bytes = $pointed.arrayOf(values); ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
-								var pointedStruct = Lambda.find(plan.structures, value -> value.name == pointed);
+								var pointedStruct = plan.structures.find(value -> value.name == pointed);
 								if (pointedStruct != null
 									&& HxiCNativeEmitter.pointerFreeValue(Named(pointedStruct.nativeName),
 									declarations, [])) {
@@ -301,7 +300,7 @@ class HxiTypeEmitter {
 								}
 								continue;
 							}
-							var lengthField = Lambda.find(fields, candidate -> candidate.name == field.lengthField);
+							var lengthField = fields.find(candidate -> candidate.name == field.lengthField);
 							if (lengthField == null)
 								throw new InternalError('Missing length field "${field.lengthField}"');
 							var lengthValue = abi.classify(lengthField.type),
@@ -471,8 +470,7 @@ class HxiTypeEmitter {
 						target.append('\tpublic function copy(index:Int):$projectedName return cast ${model.name}.__hxi_struct_slice(this.bytes, this.offset(index), $size);\n');
 						target.append('\tpublic function set(index:Int, value:$projectedName):Void ${model.name}.__hxi_struct_copy(this.bytes, this.offset(index), value, $size);\n');
 						for (field in fields) {
-							var projectedField = Lambda.find(projectedStruct.fields,
-								value -> value.nativeName == field.name);
+							var projectedField = projectedStruct.fields.find(value -> value.nativeName == field.name);
 							if (projectedField == null)
 								continue;
 							var fieldName = projectedField.name,

@@ -228,7 +228,7 @@ class NoGcEnums {
 	function isReflection(fn:TypedFunction):Bool
 		return (fn.isStatic || fn.owner == null) && fn.isKept != true && fn.isExposed != true
 			&& !exports.contains(fn.name) && fn.name != entry
-			&& Lambda.exists(REFLECTION, start -> fn.name.startsWith(start));
+			&& REFLECTION.any(start -> fn.name.startsWith(start));
 
 	/** Fails when code outside the `library` over `natives` calls one of them, itself or through the library. */
 	function reflectsOnEnums(natives:Array<String>, library:Map<String, Bool>,
@@ -680,7 +680,7 @@ private class NoGcEnumReach {
 				Structure(symbol): isMarked(symbol.name());
 			case Nullable(inner), Array(inner), Iterator(inner): leads(inner);
 			case Function(arguments, result): isMarked(@:privateAccess NoGcEnums.functionNode(IrTypeIds.id(type)))
-				|| leads(result) || Lambda.exists(arguments, leads);
+				|| leads(result) || arguments.any(leads);
 			default: false;
 		};
 
@@ -697,7 +697,7 @@ private class NoGcEnumReach {
 		var holds = switch type {
 			case Enum(symbol), Obj(symbol): held.exists(symbol.name());
 			case Nullable(inner), Array(inner), Iterator(inner): isHeld(inner);
-			case Function(arguments, result): isHeld(result) || Lambda.exists(arguments, isHeld);
+			case Function(arguments, result): isHeld(result) || arguments.any(isHeld);
 			default: false;
 		};
 		heldTypes.set(id, holds);

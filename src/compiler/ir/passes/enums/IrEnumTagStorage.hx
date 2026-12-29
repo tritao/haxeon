@@ -80,7 +80,7 @@ class IrEnumTagStorage {
 			else if (fn.name == unbox)
 				foundUnbox = true;
 		if (!foundBox || !foundUnbox) {
-			var declaration = Lambda.find(program.enums, entry -> entry.name == name);
+			var declaration = program.enums.find(entry -> entry.name == name);
 			if (declaration == null)
 				throw new InternalError('Unknown tag-stored enum "$name"');
 			if (!foundBox)
@@ -88,7 +88,7 @@ class IrEnumTagStorage {
 			if (!foundUnbox)
 				program.functions.push(unboxAdapter(declaration, unbox));
 		}
-		if (!Lambda.exists(program.natives, native -> native.name == "__std_is_exact_type"))
+		if (!program.natives.any(native -> native.name == "__std_is_exact_type"))
 			program.natives.push({
 				name: "__std_is_exact_type",
 				library: "haxeon_runtime",

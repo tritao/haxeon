@@ -727,7 +727,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	 * dropped. `split` receives the scalar of each split field.
 	 */
 	public static function declaredFields(fields:Array<IrObjectField>, split:Map<String, IrType>):Array<IrObjectField> {
-		if (!Lambda.exists(fields, field -> IrInlineValueLayout.fieldOfSlot(field.name) != ""))
+		if (!fields.any(field -> IrInlineValueLayout.fieldOfSlot(field.name) != ""))
 			return fields;
 		var payloads:Map<String, IrObjectField> = [];
 		for (field in fields)

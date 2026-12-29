@@ -590,7 +590,7 @@ class WireCodecGenerator {
 				switch rep {
 					case TAnonymous(_, fields) if (fields.length != 1):
 						var alias = wireAlias(session, rep);
-						var explicitlyWired = alias != null && Lambda.exists(alias.metadata, m -> m.name == "wire");
+						var explicitlyWired = alias != null && alias.metadata.any(m -> m.name == "wire");
 						if (!explicitlyWired)
 							return 'Wire abstract "${name.name}" cannot wrap multi-field anonymous type "${compiler.semantic.SemanticSignature.display(rep)}"; use a scalar underlying type or a @:wire record';
 						null;
@@ -622,8 +622,8 @@ class WireCodecGenerator {
 				&& session.classDecls.existsById(name.symbol);
 			// A generic enum is a wire type for wire-typed arguments, `Void` among them: `Result<Answer, E>`.
 			case TInstance(NominalKind.Enum, name, arguments): session.enumDecls.existsById(name.symbol)
-				&& Lambda.foreach(arguments,
-				argument -> VoidArguments.isVoid(argument) || isRequestType(session, argument, format));
+				&& arguments.all(argument -> VoidArguments.isVoid(argument)
+				|| isRequestType(session, argument, format));
 			default: false;
 		};
 	}
@@ -653,11 +653,11 @@ class WireCodecGenerator {
 			var result = switch type {
 				case TNullable(element), TArray(element), TAbstract(_, _, element): supported(element);
 				case TMap(key, value): supported(key) && supported(value);
-				case TAnonymous(_, fields): Lambda.foreach(fields, field -> supported(field.type));
+				case TAnonymous(_, fields): fields.all(field -> supported(field.type));
 				case TInstance(NominalKind.Class, name, _):
 					var declaration = session.classDecls.headerById(name.symbol);
 					readShape(name.name);
-					declaration.base == null && Lambda.foreach(declaration.fields, field -> {
+					declaration.base == null && declaration.fields.all(field -> {
 						if (field.isStatic)
 							return true;
 						var fieldType = session.declarations.types.fieldType(name.name, field);
@@ -667,8 +667,8 @@ class WireCodecGenerator {
 				case TInstance(NominalKind.Enum, name, _):
 					var declaration = session.enumDecls.headerById(name.symbol);
 					readShape(name.name);
-					declaration.cases.length > 0 && Lambda.foreach(declaration.cases,
-						constructor -> Lambda.foreach(constructor.params, parameter -> {
+					declaration.cases.length > 0
+						&& declaration.cases.all(constructor -> constructor.params.all(parameter -> {
 							var payload = session.representation.enumParameterType(declaration.typeParameters,
 								parameter,
 								type);
@@ -694,11 +694,11 @@ class WireCodecGenerator {
 					case TArray(element): element;
 					default: type;
 				};
-				Lambda.foreach(values, value -> isPlainDefault(session, value, element));
+				values.all(value -> isPlainDefault(session, value, element));
 			case MapLiteral(entries, _):
 				switch viewedCollection(type) {
 					case TMap(key, element):
-						Lambda.foreach(entries, entry -> isPlainDefault(session, entry.key, key)
+						entries.all(entry -> isPlainDefault(session, entry.key, key)
 							&& isPlainDefault(session, entry.value, element));
 					default: entries.length == 0;
 				}
@@ -709,11 +709,11 @@ class WireCodecGenerator {
 				var last = compiler.core.QualifiedName.last(name);
 				switch type {
 					case TNullable(TInstance(NominalKind.Enum, owner, _)), TInstance(NominalKind.Enum, owner, _):
-						Lambda.exists(session.enumDecls.headerById(owner.symbol).cases, entry -> entry.name == last);
+						session.enumDecls.headerById(owner.symbol).cases.any(entry -> entry.name == last);
 					case TNullable(TAbstract(owner, _, _)), TAbstract(owner, _, _):
 						var declaration = session.enumAbstractDecls.get(owner.name),
 							values = declaration == null ? null : declaration.values;
-						values != null && Lambda.exists(values, entry -> entry.name == last);
+						values != null && values.any(entry -> entry.name == last);
 					default: false;
 				}
 			default: false;
@@ -729,7 +729,7 @@ class WireCodecGenerator {
 		return switch target {
 			case TInstance(NominalKind.Enum, owner, _):
 				var declaration = session.enumDecls.headerById(owner.symbol),
-					constructor = Lambda.find(declaration.cases, entry -> entry.name == called);
+					constructor = declaration.cases.find(entry -> entry.name == called);
 				if (constructor == null)
 					return false;
 				for (index => argument in arguments) {
@@ -751,7 +751,7 @@ class WireCodecGenerator {
 				var signature = session.signatureOf(owner.name + "." + called);
 				("." + owner.name + "." + called).endsWith("." + name) && signature != null
 					&& signature.isInline == true
-					&& Lambda.foreach(arguments, argument -> isPlainDefault(session, argument, target));
+					&& arguments.all(argument -> isPlainDefault(session, argument, target));
 			default: false;
 		};
 	}
@@ -869,10 +869,9 @@ class WireCodecGenerator {
 			case AnonymousType(fields): fields;
 			default: throw new InternalError("Wire alias must be anonymous");
 		};
-		return Lambda.exists(alias.metadata, meta -> meta.name == "wire" || meta.name == "omitNull")
-			|| Lambda.exists(source,
-			field -> Lambda.exists(field.metadata,
-			meta -> meta.name == "id" || isRename(meta) || meta.name == "omitNull" || isConstraint(meta.name)));
+		return alias.metadata.any(meta -> meta.name == "wire" || meta.name == "omitNull")
+			|| source.any(field -> field.metadata.any(meta -> meta.name == "id" || isRename(meta)
+			|| meta.name == "omitNull" || isConstraint(meta.name)));
 	}
 
 	function anonymousWireFields(session:TypingSession, type:CompilerType, span:SourceSpan):Array<WireField> {
@@ -949,7 +948,7 @@ class WireCodecGenerator {
 
 	function orderFields(fields:Array<WireField>, owner:String):Array<WireField> {
 		if (fields.length > 0) {
-			var named = !Lambda.exists(fields, member -> member.id != 0);
+			var named = !fields.any(member -> member.id != 0);
 			for (member in fields)
 				checkKeyMode(named, member.id, owner + "." + member.field.name, member.field.span);
 			if (!named)
@@ -1219,7 +1218,7 @@ class WireCodecGenerator {
 			var shown = "@:" + annotation.name, span = annotation.span;
 			function reject(message:String):Void
 				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, message, span);
-			if (Lambda.exists(metadata, other -> other != annotation && other.name == annotation.name))
+			if (metadata.any(other -> other != annotation && other.name == annotation.name))
 				reject('"$name" cannot declare $shown more than once');
 			var value = switch type {
 				case TNullable(element): TypeRelations.abstractRepresentation(element);
@@ -1402,7 +1401,7 @@ class WireCodecGenerator {
 			result.push({caseDecl: caseDecl, index: index, id: id, wireName: wireName});
 		}
 		if (result.length > 0) {
-			var named = !Lambda.exists(result, member -> member.id != 0);
+			var named = !result.any(member -> member.id != 0);
 			for (member in result)
 				checkKeyMode(named, member.id, declaration.name + "." + member.caseDecl.name, member.caseDecl.span);
 		}
@@ -1615,7 +1614,7 @@ class WireCodecGenerator {
 					var storedValue = b.emitField(valueId, field.name, storageType, field.span);
 					return b.emitCastId(storedValue, field.type, field.span);
 				}
-				var hasOmit = Lambda.exists(fields, wf -> wf.omitNull),
+				var hasOmit = fields.any(wf -> wf.omitNull),
 					headerMethod = recordHeader(true, isPlainFormat() || fields.length == 0 || fields[0].id == 0);
 				if (hasOmit) {
 					var fixedCount = 0;
@@ -1680,7 +1679,7 @@ class WireCodecGenerator {
 							caseOmitNull = enumOmitNull || hasOmitNull(wireCase.caseDecl.metadata),
 							payload = [for (field in wirePayload(session, type, name.name, wireCase.index))
 								if (field.type != null) field],
-							hasOmit = caseOmitNull && Lambda.exists(payload, f -> isNullableType(cast f.type)),
+							hasOmit = caseOmitNull && payload.any(f -> isNullableType(cast f.type)),
 							branchMark = b.markStmts();
 						if (hasOmit) {
 							var fixedCount = 1;
@@ -2663,7 +2662,7 @@ class WireCodecGenerator {
 					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 						'@:wire(string) on enum "${declaration.name}" requires all constructors to have no parameters',
 						constructor.span);
-				if (Lambda.exists(constructor.metadata, metadata -> metadata.name == "id"))
+				if (constructor.metadata.any(metadata -> metadata.name == "id"))
 					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 						'@:wire(string) on enum "${declaration.name}" writes names, so its constructors cannot have @:id',
 						constructor.span);

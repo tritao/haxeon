@@ -222,7 +222,7 @@ class DebugAdapter {
 			for (file in getLocalFiles(path))
 				for (location in dbg.getBreakpointLocations(file, args.line, args.column, args.endLine, args.endColumn))
 					if (sourceSnapshotMatches(path, location.sourceHash)
-						&& !Lambda.exists(locations, function(existing:BreakpointLocation) return existing.line
+						&& !locations.any(function(existing:BreakpointLocation) return existing.line
 						== location.line && existing.column == location.column
 						&& existing.endLine == location.endLine && existing.endColumn == location.endColumn))
 						locations.push({

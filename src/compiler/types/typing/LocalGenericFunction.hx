@@ -128,7 +128,7 @@ class LocalGenericFunction {
 			for (parameter in parameters)
 				session.monomorphs.closeReached(requiredType(substitutions, parameter))
 		];
-		if (!Lambda.exists(actuals, TypeRepresentation.mentionsTypeParameter)) {
+		if (!actuals.any(TypeRepresentation.mentionsTypeParameter)) {
 			var resolved = resolveCallee(session, substitutions);
 			return tb -> session.representation.boundaryCastId(tb,
 				tb.emitAbiCastId(tb.emitIndexIds(emitFamily(tb), tb.emitIntLiteral(resolved.index, TInt, span),
@@ -170,7 +170,7 @@ class LocalGenericFunction {
 				known = false;
 		if (known && compile != null && binding != null) {
 			type = instantiate(concrete, session.relations);
-			if (Lambda.exists(actuals, actual -> !actual.match(TDynamic))) {
+			if (actuals.any(actual -> !actual.match(TDynamic))) {
 				var key = variantKey(actuals);
 				var existing = variants.get(key);
 				if (existing == null && closed)

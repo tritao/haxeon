@@ -151,7 +151,7 @@ class AllocationReport {
 	static function siteOf(frames:Array<String>):String {
 		for (frame in frames) {
 			var name = ~/^(\$[^:]*:)+/.replace(frame, "");
-			if (!Lambda.exists(LIBRARY_PREFIXES, prefix -> name.startsWith(prefix))
+			if (!LIBRARY_PREFIXES.any(prefix -> name.startsWith(prefix))
 				&& !name.contains("(<generated>"))
 				return frame;
 		}

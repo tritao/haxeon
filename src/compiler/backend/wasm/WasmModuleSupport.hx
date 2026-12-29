@@ -162,7 +162,7 @@ class WasmModuleSupport {
 			return switch type {
 				case Dyn: true;
 				case Array(element), Iterator(element), Nullable(element): hasDynamic(element);
-				case Function(arguments, result): Lambda.exists(arguments, hasDynamic) || hasDynamic(result);
+				case Function(arguments, result): arguments.any(hasDynamic) || hasDynamic(result);
 				default: false;
 			};
 		function boundary(type:IrType):Void {

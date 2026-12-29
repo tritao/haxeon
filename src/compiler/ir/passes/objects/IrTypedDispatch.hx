@@ -157,7 +157,7 @@ class IrTypedDispatch {
 							switch [body.valueType(body.operand(row, 0)), body.valueType(body.output(row))] {
 								case [Virtual(ownerSym), Function(arguments, result)]
 									if (isValue(result)
-									|| Lambda.exists(arguments, isValue)): var owner = ownerSym.name();
+									|| arguments.any(isValue)): var owner = ownerSym.name();
 									changed = true;
 									if (edit)
 										body.setAux(row,

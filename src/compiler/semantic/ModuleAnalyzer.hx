@@ -153,7 +153,7 @@ class ModuleAnalyzer {
 			if (namespace != null) {
 				// The dependency graph prefixes an unresolved bare name with the source module's package.
 				if (kind != UnresolvedNameKind.WantedModule
-					|| !Lambda.exists(modules, state -> state.source.path == diagnostic.span.file.path
+					|| !modules.iterator().any(state -> state.source.path == diagnostic.span.file.path
 					&& ModulePath.packageName(state.name) == namespace))
 					continue;
 				name = QualifiedName.last(name);
@@ -171,27 +171,23 @@ class ModuleAnalyzer {
 				if (state.source.path == item.diagnostic.span.file.path)
 					continue;
 				var name = item.name;
-				var isClass = Lambda.exists(ast.classes,
-					decl -> decl.name == name && decl.visibility != AstVisibility.Private);
-				var isInterface = Lambda.exists(ast.interfaces,
-					decl -> decl.name == name && decl.visibility != AstVisibility.Private);
-				var isAbstract = Lambda.exists(ast.abstracts,
-					decl -> decl.name == name && decl.visibility != AstVisibility.Private);
+				var isClass = ast.classes.any(decl -> decl.name == name && decl.visibility != AstVisibility.Private);
+				var isInterface =
+					ast.interfaces.any(decl -> decl.name == name && decl.visibility != AstVisibility.Private);
+				var isAbstract =
+					ast.abstracts.any(decl -> decl.name == name && decl.visibility != AstVisibility.Private);
 				var type = switch item.kind {
 					case WantedFunction: false;
 					case WantedClass: isClass || isAbstract;
 					case WantedInterface: isInterface;
 					case WantedBaseClass: isClass;
 					case WantedType, WantedVariable, WantedModule: isClass || isInterface || isAbstract
-						|| Lambda.exists(ast.aliases,
-						decl -> decl.name == name && decl.visibility != AstVisibility.Private)
-						|| Lambda.exists(ast.enums,
-						decl -> decl.name == name && decl.visibility != AstVisibility.Private);
+						|| ast.aliases.any(decl -> decl.name == name && decl.visibility != AstVisibility.Private)
+						|| ast.enums.any(decl -> decl.name == name && decl.visibility != AstVisibility.Private);
 				};
 				if (type || ((item.kind == UnresolvedNameKind.WantedVariable
 					|| item.kind == UnresolvedNameKind.WantedFunction)
-					&& Lambda.exists(ast.functions,
-					decl -> decl.name == name && decl.visibility != AstVisibility.Private))) {
+					&& ast.functions.any(decl -> decl.name == name && decl.visibility != AstVisibility.Private))) {
 					var path = ModuleCanonicalizer.sourceDeclarationPath(state.name, name);
 					if (path != name && item.paths.indexOf(path) < 0)
 						item.paths.push(path);

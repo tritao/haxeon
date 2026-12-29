@@ -134,7 +134,7 @@ class IrClassIds {
 				if (hasId)
 					kept++;
 			}
-		return classes == Lambda.count(parents) && kept == state.next;
+		return classes == parents.size() && kept == state.next;
 	}
 
 	static function addsClass(objects:Array<IrObject>, state:IrClassIdState):Bool {

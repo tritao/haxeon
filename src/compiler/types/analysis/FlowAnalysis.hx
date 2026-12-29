@@ -229,7 +229,7 @@ class FlowAnalysis {
 			return {type: number, views: null};
 		var id = testedValueId(b, testedId), known = b.exprViewsAt(id);
 		// What an earlier test proved already says it.
-		if (known != null && Lambda.exists(known, view -> session.relations.isAssignable(view, target)))
+		if (known != null && known.any(view -> session.relations.isAssignable(view, target)))
 			return {type: b.exprTypeAt(id), views: known};
 		var type = testedType(session, b.exprTypeAt(id), target);
 		if (type == null)

@@ -104,7 +104,7 @@ class ShaderBuild {
 			var parts =
 				Paths.withoutExtension(path.slice(path.utf8Bytes().textIndex(root.byteLength() + 1))).split("/");
 			if (!~/^[A-Z]/.match(parts[parts.length - 1])
-				|| Lambda.exists(parts, part -> !~/^[A-Za-z_][A-Za-z0-9_]*$/.match(part)))
+				|| parts.any(part -> !~/^[A-Za-z_][A-Za-z0-9_]*$/.match(part)))
 				throw new UsageError(path + ": shader paths must use Haxe identifiers with an uppercase filename");
 			var name = "shaders." + parts.join("."), canonical = Paths.normalize(FileSystem.fullPath(path));
 			if (sources.exists(name) && sources.get(name) != canonical)

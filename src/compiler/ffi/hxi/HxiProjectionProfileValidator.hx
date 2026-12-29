@@ -17,7 +17,7 @@ class HxiProjectionProfileValidator {
 			HxiHaxeEmitter.profileError(path,
 				'names interface "${profile.interfaceName}" but was applied to "${model.name}"');
 		for (dependency in HxiHaxeEmitter.sortedKeys(profile.dependencyModules)) {
-			if (!Lambda.has(model.dependencies, dependency))
+			if (!model.dependencies.contains(dependency))
 				HxiHaxeEmitter.profileError(path,
 					'dependencyModules.$dependency does not name an HXI dependency of "${model.name}"');
 			var projected = profile.dependencyModules.get(dependency);
@@ -25,7 +25,7 @@ class HxiProjectionProfileValidator {
 				HxiHaxeEmitter.validateTypePath(path, 'dependencyModules.$dependency', projected, false);
 		}
 		for (dependency in HxiHaxeEmitter.sortedKeys(profile.dependencyTypeModules)) {
-			if (!Lambda.has(model.dependencies, dependency))
+			if (!model.dependencies.contains(dependency))
 				HxiHaxeEmitter.profileError(path,
 					'dependencyTypeModules.$dependency does not name an HXI dependency of "${model.name}"');
 			var projected = profile.dependencyTypeModules.get(dependency);
@@ -136,7 +136,7 @@ class HxiProjectionProfileValidator {
 						'$entry does not refer to a structure projected by this interface');
 					[];
 			};
-			if (!Lambda.exists(fields, field -> field.name == fieldName))
+			if (!fields.any(field -> field.name == fieldName))
 				HxiHaxeEmitter.profileError(path, '$entry references an unknown structure field');
 			var projectedField = profile.fieldNames.get(key);
 			if (projectedField != null)
@@ -168,9 +168,9 @@ class HxiProjectionProfileValidator {
 						HxiHaxeEmitter.profileError(path, '$entry does not refer to an enum');
 						[];
 				};
-			if (!Lambda.exists(values, value -> value.name == policy.successValue))
+			if (!values.any(value -> value.name == policy.successValue))
 				HxiHaxeEmitter.profileError(path, '$entry.successValue references an unknown enum value');
-			if (!Lambda.exists(model.declarations, declaration -> switch declaration {
+			if (!model.declarations.any(declaration -> switch declaration {
 				case Function(_, _, Named(resultName), _, _, _, _, _) if (resultName == name): true;
 				case _: false;
 			}))
@@ -231,7 +231,7 @@ class HxiProjectionProfileValidator {
 					case Opaque(_, _):
 						hasOpaqueTypes = true;
 					case Function(_, parameters, _, _, _, _, _, _):
-						if (Lambda.exists(parameters, parameter -> switch parameter.ownership {
+						if (parameters.any(parameter -> switch parameter.ownership {
 							case Owned(_): true;
 							case Borrowed | Unspecified: false;
 						}))
@@ -323,7 +323,7 @@ class HxiProjectionProfileValidator {
 					if (HxiHaxeEmitter.byteArrayParameter(parameters) != null)
 						HxiHaxeEmitter.addProjectedName(path, "module", publicName + "_slice",
 							'byte-slice wrapper for "$name"', functionModuleNames);
-					if (Lambda.exists(parameters, parameter -> parameter.direction.match(InArray(_)))) {
+					if (parameters.any(parameter -> parameter.direction.match(InArray(_)))) {
 						HxiHaxeEmitter.addProjectedName(path, "module", publicName + "_span",
 							'span wrapper for "$name"', functionModuleNames);
 						HxiHaxeEmitter.addProjectedName(path, "module", '__hxi_span_$name', 'raw span call for "$name"',

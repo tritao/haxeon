@@ -700,7 +700,7 @@ class FrontendCompilation {
 		compiler.syntax.Lexer.releaseScratch();
 		if (PeakProbe.on())
 			PeakProbe.mark("graph-done",
-				"modules=" + build.names.length + " loaded=" + Lambda.count(context.state.modules)
+				"modules=" + build.names.length + " loaded=" + context.state.modules.size()
 				+ " parses=" + (context.parseCount - build.parseCountAtStart) + " parseMs="
 				+ Math.round(context.parseMs - build.parseMsAtStart) + " parseBytes="
 				+ (context.parseBytes - build.parseBytesAtStart));

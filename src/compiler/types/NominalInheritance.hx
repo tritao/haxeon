@@ -194,7 +194,7 @@ class NominalInheritance {
 				if (instances == null)
 					seen.set(name.index, [type]);
 				else if (arguments.length == 0
-					|| Lambda.exists(instances, instance -> TypeRelations.equals(instance, type)))
+					|| instances.any(instance -> TypeRelations.equals(instance, type)))
 					return;
 				else
 					instances.push(type);

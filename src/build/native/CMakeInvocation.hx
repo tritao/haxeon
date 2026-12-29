@@ -107,7 +107,7 @@ class CMakeInvocation {
 	public function discardCacheOfOtherToolchain(buildDirectory:String):Void {
 		var configured = cacheEntry(buildDirectory, "CMAKE_C_COMPILER");
 		if (configured != null
-			&& isZig(configured) != Lambda.exists(toolchain, argument -> isZig(argument)))
+			&& isZig(configured) != toolchain.any(argument -> isZig(argument)))
 			FileSystem.deleteFile(cacheFile(buildDirectory));
 	}
 

@@ -61,7 +61,7 @@ class TypeParameterMembers {
 		if (builder.exprViewsAt(iterableId) == null)
 			return iterableId;
 		var type = builder.exprTypeAt(iterableId), names = [keyValue ? "keyValueIterator" : "iterator", "hasNext"];
-		if (!Lambda.exists(names, name -> hasMember(session, bodyTyper, type, name)))
+		if (!names.any(name -> hasMember(session, bodyTyper, type, name)))
 			for (name in names) {
 				var view = viewId(session, bodyTyper, builder, iterableId, name);
 				if (view != iterableId)
@@ -109,7 +109,7 @@ class TypeParameterMembers {
 			case TAbstract(owner, _, _):
 				session.hasSignature(owner + "." + name);
 			case TTypeParameter(_, _):
-				Lambda.exists(session.declarations.typeParameterBounds(type), bound -> hasMember(session, bodyTyper,
+				session.declarations.typeParameterBounds(type).any(bound -> hasMember(session, bodyTyper,
 					bound, name));
 			default: false;
 		};

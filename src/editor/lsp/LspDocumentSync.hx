@@ -891,7 +891,7 @@ class LspDocumentSync {
 		for (diagnostic in diagnostics) {
 			var json = diagnosticJson(diagnostic);
 			if (diagnostic.code == compiler.core.DiagnosticCode.THROW_NON_EXCEPTION) {
-				var same = Lambda.find(found, finding -> finding.code == "throw-non-exception"
+				var same = found.find(finding -> finding.code == "throw-non-exception"
 					&& finding.range.start.line == json.range.start.line
 					&& finding.range.start.character == json.range.start.character);
 				if (same != null) {

@@ -451,7 +451,7 @@ class WorkspaceManifest {
 			memberPatterns = WorkspaceMembers.patterns(document, "members"),
 			excludePatterns = WorkspaceMembers.patterns(document, "exclude"),
 			members = validatePaths ? WorkspaceMembers.scan(root, memberPatterns, excludePatterns) : [];
-		if (entries.length == 0 && !Lambda.exists(SHARED_FIELDS, field -> document.rawField(field) != null))
+		if (entries.length == 0 && !SHARED_FIELDS.any(field -> document.rawField(field) != null))
 			throw new InternalError('Workspace file $absolute must list at least one project, or set ${SHARED_FIELDS.join(", ")}');
 		var projects:Array<WorkspaceProject> = [],
 			// The manifest of each project, by the project's name.

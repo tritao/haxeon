@@ -709,7 +709,7 @@ class HxiWrapperEmitter {
 					var previous = arrayCounts.get(count);
 					if (previous != null)
 						setup.push('if ($previous.length != ${parameter.name}.length) throw new std.Exception("HXI arrays sharing a count must have equal lengths");');
-					var countParameter = Lambda.find(parameters, value -> value.name == count);
+					var countParameter = parameters.find(value -> value.name == count);
 					if (countParameter == null)
 						throw new InternalError('Missing input array count parameter "$count"');
 					var countLimit = unsignedCountLimit(countParameter.type, abi);
@@ -845,7 +845,7 @@ class HxiWrapperEmitter {
 					});
 				case OutArray(count):
 					// Fixed capacity: the count is passed by value, or derived from an input array sharing it.
-					var countParameter = Lambda.find(parameters, value -> value.name == count);
+					var countParameter = parameters.find(value -> value.name == count);
 					if (countParameter == null)
 						throw new InternalError('Missing output array count parameter "$count"');
 					var element = arrayElementInfo(parameter.type, abi, profile),
@@ -905,7 +905,7 @@ class HxiWrapperEmitter {
 		if (resultType != "Void")
 			output.append('\tvar __status:$resultType;\n');
 		if (queries.length > 0) {
-			var retry = Lambda.exists(queries, query -> query.initialCapacity > 0);
+			var retry = queries.any(query -> query.initialCapacity > 0);
 			for (query in queries) {
 				var slot = '__out_${query.count}',
 					capacity = '__capacity_${query.name}';
@@ -1021,14 +1021,14 @@ class HxiWrapperEmitter {
 		for (parameter in parameters)
 			switch parameter.direction {
 				case OutBuffer(count):
-					var countParameter = Lambda.find(parameters, value -> value.name == count);
+					var countParameter = parameters.find(value -> value.name == count);
 					if (countParameter != null && (switch (countParameter.direction) {
 						case InOut: true;
 						default: false;
 					}))
 						result.set(count, parameter.name);
 				case OutArray(count):
-					var countParameter = Lambda.find(parameters, value -> value.name == count);
+					var countParameter = parameters.find(value -> value.name == count);
 					if (countParameter != null && (switch (countParameter.direction) {
 						case InOut: true;
 						default: false;

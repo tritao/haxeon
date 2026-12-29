@@ -168,7 +168,7 @@ class WasmScalarClosureEscapes {
 	/** Reflection can synthesize a Dynamic closure escape after the language-level enum pass. */
 	function hasInlineEnumSignature(type:IrType):Bool
 		return switch type {
-			case Function(arguments, result): Lambda.exists(arguments, isInlineEnumStorage)
+			case Function(arguments, result): arguments.any(isInlineEnumStorage)
 				|| isInlineEnumStorage(result);
 			default: false;
 		};
@@ -294,7 +294,7 @@ class WasmScalarClosureEscapes {
 	}
 
 	function receiverQuery(name:String, first:IrType, second:IrType):String {
-		if (!Lambda.exists(generatedNatives, native -> native.name == name))
+		if (!generatedNatives.any(native -> native.name == name))
 			generatedNatives.push({
 				name: name,
 				library: "haxeon_runtime",

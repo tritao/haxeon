@@ -29,7 +29,7 @@ class IrInstructions {
 	public static function declareSizedBoxes(natives:Array<IrNative>):Void
 		for (width in SIZED_BOX_WIDTHS) {
 			var name = sizedBoxName(width);
-			if (!Lambda.exists(natives, native -> native.name == name))
+			if (!natives.any(native -> native.name == name))
 				natives.push({
 					name: name,
 					library: "haxeon_runtime",

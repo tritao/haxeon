@@ -674,13 +674,13 @@ class IrInlineEnumEligibility {
 			case Enum(nameSym): var name = nameSym.name();
 				mayHaveShape(name);
 			case Nullable(inner), Array(inner), Iterator(inner): hasSelectedEnum(inner, seenValues);
-			case Function(arguments, result): Lambda.exists(arguments,
-				argument -> hasSelectedEnum(argument, seenValues)) || hasSelectedEnum(result, seenValues);
+			case Function(arguments, result): arguments.any(argument -> hasSelectedEnum(argument, seenValues))
+				|| hasSelectedEnum(result, seenValues);
 			case Obj(nameSym): var name = nameSym.name();
 				var object = objectTable().get(name);
 				object != null && object.isValue && !seenValues.contains(name)
-					&& Lambda.exists(object.fields,
-					field -> hasSelectedEnum(IrTypeTools.valueType(field.type), seenValues.concat([name])));
+					&& object.fields.any(field -> hasSelectedEnum(IrTypeTools.valueType(field.type),
+					seenValues.concat([name])));
 			default: false;
 		};
 

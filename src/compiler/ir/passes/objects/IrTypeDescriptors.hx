@@ -377,7 +377,7 @@ class IrTypeDescriptors {
 			// An enum with no argument has none to read: null, which `runtime.EnumOf` gives as `[]`.
 			var arms = new SymbolMap<(IrBuilder, IrValue) -> IrValue>(), result = parametersNative.result;
 			for (layout in layouts())
-				if (!Lambda.exists(layout.cases, constructor -> constructor.params.length != 0))
+				if (!layout.cases.any(constructor -> constructor.params.length != 0))
 					arms.set(SymbolTable.intern(layout.name), (builder, value) -> builder.constNull(result));
 			for (fn in programFunctions)
 				switch [fn.provides, fn.arguments.length == 1 ? fn.arguments[0].type : null] {

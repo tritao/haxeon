@@ -487,8 +487,7 @@ class ActionFingerprint {
 	static function besideManifest(path:String):Bool {
 		var directory = Paths.directory(path);
 		return FileSystem.exists(Paths.join([directory, project.PackageManifest.TOML_NAME]))
-			|| Lambda.exists(FileSystem.readDirectory(directory),
-			name -> project.PackageManifest.variantOf(name) != null);
+			|| FileSystem.readDirectory(directory).any(name -> project.PackageManifest.variantOf(name) != null);
 	}
 
 	static function appendGitIdentity(fields:FingerprintFields, directory:String):Void {

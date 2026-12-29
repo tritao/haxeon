@@ -45,7 +45,7 @@ class GenericSpecializationRegistry {
 			case TMonomorph(_) | TTypeParameter(_, _) | TKeyPath(_, _, _): false;
 			case TAnonymous(name, fields): SemanticSignature.isAnonymousName(name)
 				&& !SemanticSignature.isRecursiveAnonymousName(name)
-				&& Lambda.foreach(fields, field -> closed(field.type));
+				&& fields.all(field -> closed(field.type));
 			case TInstance(_, _, arguments): allClosed(arguments);
 			case TAbstract(_, arguments, representation): allClosed(arguments) && closed(representation);
 			case TFunction(arguments, result, _): allClosed(arguments) && closed(result);

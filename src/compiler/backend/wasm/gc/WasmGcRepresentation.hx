@@ -1205,7 +1205,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				// A family's box answers for its widths too: exclude those the test does not accept.
 				for (member in WasmNumberBoxes.members(source))
 					if (!IrTypeIdentity.same(member, source)
-						&& !Lambda.exists(sources, s -> IrTypeIdentity.same(s, member))) {
+						&& !sources.any(s -> IrTypeIdentity.same(s, member))) {
 						body.push(LocalGet(valueLocal));
 						body.push(RefTest({nullable: false, heap: Type(plan.boxedPrimitiveType(member))}));
 						body.push(I32Eqz);

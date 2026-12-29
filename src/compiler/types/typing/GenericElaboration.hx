@@ -146,7 +146,7 @@ class GenericElaboration extends TypedTypeMap {
 						var viewId:TypedExprId = src.poolAt(argStart);
 						var mapped = decision.mapTypes(type);
 						// A decision that still depends on a type parameter is an enclosing elaboration's to make.
-						if (Lambda.exists(mapped.types, TypeRepresentation.mentionsTypeParameter)) {
+						if (mapped.types.any(TypeRepresentation.mentionsTypeParameter)) {
 							var newViewId = rewriteExpr(src, viewId, dst);
 							dst.emitParameterOperationIds(Represented(mapped), dst.commitExprIds([newViewId]), 1,
 								type(src.types[src.exprTypeAt(id)]), span);

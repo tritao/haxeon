@@ -68,7 +68,7 @@ class WasmGcDynamicArrays {
 				result:IrType = Bytes):Void
 			addShared(module, plan, program, representation, functions, name, arguments, build, result);
 		if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.isLinked(functions)
-			&& Lambda.exists(operations, native -> WasmArraySemantics.isDynamicValueReadOperation(native.name)))
+			&& operations.any(native -> WasmArraySemantics.isDynamicValueReadOperation(native.name)))
 			shared("$value-array:runtime:get", [Array(Dyn), I32], helper -> {
 				var result = helper.allocateLocal(plan.valueType(Dyn));
 				helper.get(0, 1, result);
@@ -82,13 +82,13 @@ class WasmGcDynamicArrays {
 		var adopted:Map<Int, Bool> = [];
 		for (nested in WasmArraySemantics.nestedArrayTypes(elements, true))
 			adopted.set(plan.runtimeTypeIds.id(nested.element), true);
-		var checksCasts = Lambda.exists(operations, native -> native.name == "__array_check_cast"),
-			writesValues = Lambda.exists(operations,
-				native -> native.name == "__array_set_any" || native.name == "__array_push_any"
+		var checksCasts = operations.any(native -> native.name == "__array_check_cast"),
+			writesValues = operations.any(native -> native.name == "__array_set_any"
+				|| native.name == "__array_push_any"
 				|| native.name == "__array_unshift_any" || native.name == "__array_insert_any"),
-			hasSharedRef = Lambda.exists(elements, plan.usesSharedAnyStorage),
-			hasAdoptedRef = Lambda.exists(elements,
-				element -> adopted.exists(plan.runtimeTypeIds.id(element)) && plan.usesSharedAnyStorage(element)),
+			hasSharedRef = elements.any(plan.usesSharedAnyStorage),
+			hasAdoptedRef = elements.any(element -> adopted.exists(plan.runtimeTypeIds.id(element))
+				&& plan.usesSharedAnyStorage(element)),
 			needsAcceptsRef = hasSharedRef && (checksCasts || writesValues || hasAdoptedRef),
 			needsRetypeRef = hasSharedRef && (checksCasts || hasAdoptedRef);
 		// Reserve shared reference helpers before nested-array adoption helpers because nested arrays of reference

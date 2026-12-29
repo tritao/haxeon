@@ -609,7 +609,7 @@ class ProgramFacts {
 		for (constructor in enumDecl.cases)
 			if (constructor.params.length > 0)
 				enumPayloadTypes.set(id, true);
-		if (Lambda.exists(enumDecl.cases, constructor -> Lambda.exists(constructor.params, isVoid)))
+		if (enumDecl.cases.any(constructor -> constructor.params.any(isVoid)))
 			enumVoidPayloads.set(id, [
 				for (constructor in enumDecl.cases)
 					[for (param in constructor.params) isVoid(param)]
@@ -672,12 +672,12 @@ class ProgramFacts {
 		addErasedArrays(classDecl, id, baseId);
 		var equatableBase = !baseId.isNone() && equatableTypeIds.exists(baseId);
 		if (equatableBase
-			|| Lambda.exists(classDecl.interfaces,
-			interfaceName -> extendsInterface(SymbolTable.intern(interfaceName), false, new SymbolMap())))
+			|| classDecl.interfaces.any(interfaceName -> extendsInterface(SymbolTable.intern(interfaceName), false,
+			new SymbolMap())))
 			equatableTypeIds.set(id, true);
 		var observableBase = !baseId.isNone() && observableClasses.exists(baseId) ? baseId : SymbolId.NONE;
-		if (observableBase.isNone() && !Lambda.exists(classDecl.interfaces,
-			interfaceName -> extendsInterface(SymbolTable.intern(interfaceName), true, new SymbolMap())))
+		if (observableBase.isNone() && !classDecl.interfaces
+			.any(interfaceName -> extendsInterface(SymbolTable.intern(interfaceName), true, new SymbolMap())))
 			return;
 		observableClasses.set(id, true);
 		var cur:Null<SymbolId> = id, steps = 0;
@@ -713,8 +713,8 @@ class ProgramFacts {
 		}
 		if (storage != null && classDecl.nativeLayouts.length == 0)
 			for (array in storage.arrays)
-				if (Lambda.exists(classDecl.fields,
-					field -> field.name == array.field && IrProgramAssembler.hasPhysicalStorage(field)))
+				if (classDecl.fields.any(field -> field.name == array.field
+					&& IrProgramAssembler.hasPhysicalStorage(field)))
 					fields.push({owner: classDecl.name, name: array.field, element: array.element});
 		if (fields.length > 0)
 			erasedArrays.set(id, {parameters: storage == null ? [] : storage.parameters, fields: fields});

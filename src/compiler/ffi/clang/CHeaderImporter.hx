@@ -209,7 +209,7 @@ class CHeaderImporter {
 					if (clang == null || (computed == null && dependencyDeclarations == null))
 						continue;
 					if (computed == null) {
-						var unsized = Lambda.find(fields, field -> abi.layout(field.type) == null);
+						var unsized = fields.find(field -> abi.layout(field.type) == null);
 						throw new InternalError('field "$name.${unsized == null ? "?" : unsized.name}" on $target has no fixed C layout');
 					}
 					var same = computed.size == clang.size && computed.align == clang.align;
@@ -476,8 +476,7 @@ class CHeaderImporter {
 		return [for (parameter in parameters)
 			switch parameter.direction {
 				case OutArray(count)
-					if (Lambda.exists(parameters,
-					candidate -> candidate.name == count && candidate.direction.match(InOut))
+					if (parameters.any(candidate -> candidate.name == count && candidate.direction.match(InOut))
 					&& !parameter.type.match(Nullable(_))):
 					{
 						name: parameter.name,

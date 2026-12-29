@@ -699,7 +699,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	function needsBoundaryAdapter(type:IrType):Bool
 		return switch type {
 			case Function(arguments, result): candidates.exists(key(type))
-				|| Lambda.exists(arguments, needsBoundaryAdapter) || needsBoundaryAdapter(result);
+				|| arguments.any(needsBoundaryAdapter) || needsBoundaryAdapter(result);
 			case Nullable(inner): needsBoundaryAdapter(inner);
 			default: false;
 		};
@@ -1171,7 +1171,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	function receiverQuery(name:String, first:IrType, second:IrType):String {
-		if (!Lambda.exists(program.natives, native -> native.name == name))
+		if (!program.natives.any(native -> native.name == name))
 			program.natives.push({
 				name: name,
 				library: "haxeon_runtime",

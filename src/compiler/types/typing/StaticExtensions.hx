@@ -79,7 +79,7 @@ class StaticExtensions {
 			case TNullable(inner): isEnumValue(inner);
 			case TInstance(NominalKind.Enum, _, _): true;
 			case TInstance(NominalKind.Interface, _, _): TypeRelations.isEnumValueType(type);
-			case TTypeParameter(_, _): Lambda.exists(session.declarations.typeParameterBounds(type), isEnumValue);
+			case TTypeParameter(_, _): session.declarations.typeParameterBounds(type).any(isEnumValue);
 			default: false;
 		};
 

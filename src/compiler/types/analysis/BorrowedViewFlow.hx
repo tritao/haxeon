@@ -378,7 +378,7 @@ class BorrowedViewFlow {
 		if (known == null)
 			return;
 		for (local => origins in known.origins)
-			if (Lambda.exists(origins, origin -> within(origin, path)))
+			if (origins.any(origin -> within(origin, path)))
 				known.origins.set(local, origins.filter(origin -> !within(origin, path)));
 		for (local in [for (local => alias in known.aliases) if (within(alias, path)) local])
 			known.aliases.remove(local);
@@ -412,7 +412,7 @@ class BorrowedViewFlow {
 			endings.push({local: roots[number], rest: dot == null ? "" : path.slice(dot), method: method});
 		var by = '${display(path)}.$method()';
 		for (local => origins in known.origins)
-			if (Lambda.exists(origins, origin -> within(origin, path)))
+			if (origins.any(origin -> within(origin, path)))
 				known.ended.set(local, by);
 		mayThrow();
 	}

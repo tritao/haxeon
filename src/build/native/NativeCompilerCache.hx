@@ -95,7 +95,8 @@ class NativeCompilerCache {
 				if (toolset != null)
 					result.set("CCACHE_COMPILERCHECK", "string:" + toolset);
 			} else
-				result.set("CCACHE_BASEDIR", Lambda.fold(directories, commonDirectory, directories[0]));
+				result.set("CCACHE_BASEDIR",
+					directories.fold(directories[0], (common, directory) -> commonDirectory(directory, common)));
 			result.set("CCACHE_NOHASHDIR", "1");
 			result.set("CCACHE_DEPEND", "1");
 		}

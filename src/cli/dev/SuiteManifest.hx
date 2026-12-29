@@ -138,12 +138,11 @@ class SuiteManifest {
 	 */
 	public static function filter(suites:Array<Suite>, mode:String, filter:SuiteFilter):Array<Suite> {
 		for (name in filter.only.concat(filter.exclude))
-			if (!Lambda.exists(suites, suite -> suite.name == name))
+			if (!suites.any(suite -> suite.name == name))
 				throw new InternalError('Suite "$name" is not in mode $mode');
 		for (shard in filter.shards.concat(filter.excludeShards))
 			requireShard(shard, "");
-		var inShards = (suite:Suite, shards:Array<String>) -> Lambda.exists(suite.shards,
-			shard -> shards.indexOf(shard) >= 0);
+		var inShards = (suite:Suite, shards:Array<String>) -> suite.shards.any(shard -> shards.indexOf(shard) >= 0);
 		var kept = suites.filter(suite -> (filter.only.length == 0 || filter.only.indexOf(suite.name) >= 0)
 			&& (filter.shards.length == 0 || inShards(suite, filter.shards))
 			&& filter.exclude.indexOf(suite.name) < 0

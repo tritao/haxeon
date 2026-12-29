@@ -1074,7 +1074,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	/** Asks, through `reader`, for each clone `body` calls that is made only when asked for (`CLONE_CALL`). */
 	function requestCloneCalls(body:IrBody, reader:compiler.ir.reuse.IrFactReader):Void {
-		if (pinnedCandidates.isEmpty() && !Lambda.exists(terminalOnly, _ -> true))
+		if (pinnedCandidates.isEmpty() && !terminalOnly.iterator().any(_ -> true))
 			return;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);

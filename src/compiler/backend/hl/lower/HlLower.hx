@@ -622,8 +622,7 @@ class HlLower {
 			changed:Null<Array<String>>,
 			program:IrProgram, selected:Null<Array<String>>,
 			memo:Null<compiler.ir.reuse.IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>>):Void {
-		if (Lambda.exists(program.functions,
-			fn -> compiler.ir.passes.objects.IrTypedDispatch.isDispatcher(fn.kind))) {
+		if (program.functions.any(fn -> compiler.ir.passes.objects.IrTypedDispatch.isDispatcher(fn.kind))) {
 			addNative(runtimeNatives, byName, {
 				name: HlTypedMethodTables.SLOT_NATIVE,
 				library: "std",
@@ -643,8 +642,7 @@ class HlLower {
 		// second then needs no new native, which would take a reload. So does a function an entry was spliced into, and the type
 		// tests' guarded read (`ObjectClassId`).
 		if (byName.exists(SymbolTable.intern(compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID))
-			|| Lambda.exists(program.functions,
-			fn -> compiler.ir.passes.objects.IrInterfaceDispatch.isEntryKind(fn.kind)
+			|| program.functions.any(fn -> compiler.ir.passes.objects.IrInterfaceDispatch.isEntryKind(fn.kind)
 			|| fn.mayContain(IrOpcode.ClassId)))
 			addNative(runtimeNatives, byName, {
 				name: HlLoweringDecisions.CLASS_ID,

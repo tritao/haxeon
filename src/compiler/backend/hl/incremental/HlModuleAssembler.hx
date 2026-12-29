@@ -845,7 +845,7 @@ class HlModuleAssembler {
 						planObjectFields(object, published.index, valueObjects, nativeVisible, layout, reasons);
 						planObjectMethods(object, prototype, program.objects, byId, reasons);
 						if (reasons.length == found && layout.fields.length == added
-							&& Lambda.foreach(object.methods, method -> prototype.indexOf(method.name) >= 0))
+							&& object.methods.all(method -> prototype.indexOf(method.name) >= 0))
 							planned.set(objectId, object);
 					default:
 						continue;

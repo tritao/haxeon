@@ -109,8 +109,7 @@ class WorkspaceFiles {
 		}];
 		return [
 			for (source in found)
-				if (Lambda.exists(filters,
-				filter -> source == filter || source.startsWith(Paths.addTrailingSlash(filter))))
+				if (filters.any(filter -> source == filter || source.startsWith(Paths.addTrailingSlash(filter))))
 				source
 		];
 	}

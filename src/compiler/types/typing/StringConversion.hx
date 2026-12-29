@@ -82,8 +82,7 @@ class StringConversion {
 				return TypedExprId.NONE;
 		};
 		if (methods != null
-			&& !Lambda.exists(methods,
-			method -> method.name == "toString" && !method.isStatic && method.arguments.length == 0))
+			&& !methods.any(method -> method.name == "toString" && !method.isStatic && method.arguments.length == 0))
 			return TypedExprId.NONE;
 		var inner = Scope.open(scope);
 		function hold(name:String, heldId:TypedExprId):{

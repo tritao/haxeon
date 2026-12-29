@@ -20,7 +20,7 @@ class HxiNameValidator {
 		};
 
 	public static function projectedEnumValueName(value:ProjectedEnum, nativeName:String):String {
-		var projected = Lambda.find(value.values, entry -> entry.nativeName == nativeName);
+		var projected = value.values.find(entry -> entry.nativeName == nativeName);
 		return projected == null
 			? throw new InternalError('Missing projected enum value "${value.nativeName}.$nativeName"')
 			: projected.name;
@@ -257,7 +257,7 @@ class HxiNameValidator {
 		return (isHaxeKeyword(name)
 			|| name == "byteSize"
 			|| name == "arrayOf"
-			|| (accessor && Lambda.exists(fields, field -> accessed == field || accessed == field + "_bytes"
+			|| (accessor && fields.any(field -> accessed == field || accessed == field + "_bytes"
 			|| accessed == field + "_packed"))
 			|| name.startsWith("__hxi_")) ? '__hxi_field_$name' : name;
 	}

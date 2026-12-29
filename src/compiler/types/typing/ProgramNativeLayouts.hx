@@ -213,7 +213,7 @@ class ProgramNativeLayouts {
 							metadata.span);
 						"";
 				}
-				var actual = Lambda.find(layout.fields, candidate -> candidate.name == field);
+				var actual = layout.fields.find(candidate -> candidate.name == field);
 				if (actual == null)
 					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH, 'Record "$name" has no field "$field"',
 						metadata.span);

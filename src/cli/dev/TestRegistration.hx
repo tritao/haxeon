@@ -257,8 +257,7 @@ class TestRegistration {
 			manifest: manifest,
 			directory: directory,
 			entry: fields.optionalNullableString("entry"),
-			sources: files.filter(path -> !isManifest(path) && Lambda.exists(roots,
-				root -> path.startsWith(root)))
+			sources: files.filter(path -> !isManifest(path) && roots.any(root -> path.startsWith(root)))
 		};
 	}
 

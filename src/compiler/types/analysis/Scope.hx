@@ -971,7 +971,7 @@ class Scope {
 		if (left == null || right == null)
 			return null;
 		var others:Array<CompilerType> = right,
-			common = [for (type in left) if (Lambda.exists(others, other -> TypeRelations.equals(type, other))) type];
+			common = [for (type in left) if (others.any(other -> TypeRelations.equals(type, other))) type];
 		return common.length == 0 ? null : common;
 	}
 

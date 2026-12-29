@@ -580,7 +580,7 @@ class LayeringLint {
 						var inPackage = packages.get(pkgName);
 						if (inPackage == null)
 							packages.set(pkgName, inPackage = []);
-						var entry = Lambda.find(inPackage, entry -> entry.unit == owner.unit);
+						var entry = inPackage.find(entry -> entry.unit == owner.unit);
 						if (entry == null)
 							inPackage.push({unit: owner.unit, file: file});
 						else if (file < entry.file)
@@ -1205,7 +1205,7 @@ class LayeringLint {
 					references.imports.push({path: path, line: file.lineAt(token.offset), verb: "imports"});
 			} else if (token.kind == TokenKind.Identifier && (index == 1 || tokens[index - 2].kind != TokenKind.Dot)) {
 				var path = qualifiedPath(tokens, index - 1), line = file.lineAt(token.offset);
-				if (path != null && !Lambda.exists(references.imports, reference -> reference.line == line
+				if (path != null && !references.imports.any(reference -> reference.line == line
 					&& reference.path.join(".") == path.join(".")))
 					references.imports.push({path: path, line: line, verb: "names"});
 			} else if (token.kind == TokenKind.At && index + 2 < tokens.length && tokens[index].kind == TokenKind.Colon

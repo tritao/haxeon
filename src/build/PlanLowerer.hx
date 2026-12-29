@@ -65,7 +65,7 @@ class PlanLowerer {
 				}
 			// The packages whose directories under `native/` this plan writes.
 			var nativePackages = new Map<String, Bool>(),
-				linked = Lambda.exists(plan.artifacts, artifact -> artifact.id.kind == ArtifactKind.Executable)
+				linked = plan.artifacts.any(artifact -> artifact.id.kind == ArtifactKind.Executable)
 					? [
 						for (resolved in ConsoleProgram.linkedPackages(project, context.environment.target))
 							resolved.name

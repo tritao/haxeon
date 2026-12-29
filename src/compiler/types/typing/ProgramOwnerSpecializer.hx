@@ -799,7 +799,7 @@ class ProgramOwnerSpecializer {
 			for (field in classDecl.fields) {
 				if (field.isStatic || field.isFinal)
 					continue;
-				var typed = Lambda.find(fields, entry -> entry.name == field.name),
+				var typed = fields.find(entry -> entry.name == field.name),
 					held = typed == null ? null : arrayElement(typed.type);
 				if (held == null || !holdsErased(held))
 					continue;

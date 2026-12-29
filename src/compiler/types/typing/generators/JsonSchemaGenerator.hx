@@ -211,8 +211,7 @@ class JsonSchemaGenerator {
 			var field = entry.field,
 				constraints = withRangeConstraints(entry.constraints, field.metadata),
 				value = constrained(field.type, constraints, field.span),
-				source = declaration == null ? null : Lambda.find(declaration.fields,
-					other -> other.name == field.name),
+				source = declaration == null ? null : declaration.fields.find(other -> other.name == field.name),
 				fallback = source == null ? null
 					: WireCodecGenerator.literalDefault(session, source.initializer, field.type, typer);
 			if (fallback != null)
@@ -237,8 +236,8 @@ class JsonSchemaGenerator {
 		if (typed.length == 0)
 			return existing;
 		var result:Null<Array<WireConstraint>> = null;
-		var hasMin = Lambda.exists(existing, c -> c.keyword == "minimum"),
-			hasMax = Lambda.exists(existing, c -> c.keyword == "maximum");
+		var hasMin = existing.any(c -> c.keyword == "minimum"),
+			hasMax = existing.any(c -> c.keyword == "maximum");
 		for (annotation in typed) {
 			if (annotation.name != "Range" && !annotation.name.endsWith(".Range"))
 				continue;

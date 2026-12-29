@@ -167,7 +167,7 @@ class EnumEqualityGenerator {
 		return switch type {
 			case TInstance(NominalKind.Enum, name, _):
 				var declaration = session.enumDecls.getById(name.symbol);
-				declaration != null && Lambda.exists(declaration.cases, constructor -> constructor.params.length != 0);
+				declaration != null && declaration.cases.any(constructor -> constructor.params.length != 0);
 			default: false;
 		};
 
@@ -292,7 +292,7 @@ class EnumEqualityGenerator {
 					EnumConformanceMethods.request(session, type, "equals", span);
 					b.pushStmt(b.emitReturnId(b.emitCall2(EnumConformanceMethods.name(type, "equals"), leftId, rightId,
 						TBool, span), span));
-				} else if (!Lambda.exists(declaration.cases, constructor -> constructor.params.length != 0)) {
+				} else if (!declaration.cases.any(constructor -> constructor.params.length != 0)) {
 					// A nominal tag has no payload to inspect. Keep this constant-size even when
 					// a Dynamic/reflection adapter needs a callable equality implementation.
 					b.pushStmt(b.emitReturnId(b.emitBinary(KEqual, leftId, rightId, TBool, span), span));

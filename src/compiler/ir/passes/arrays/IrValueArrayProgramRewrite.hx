@@ -396,7 +396,7 @@ class IrValueArrayProgramRewrite {
 			case Nullable(inner):
 				isSensitiveArrayType(inner, values, inlineEnums);
 			case Function(arguments, result):
-				Lambda.exists(arguments, arg -> isSensitiveArrayType(arg, values, inlineEnums))
+				arguments.any(arg -> isSensitiveArrayType(arg, values, inlineEnums))
 					|| isSensitiveArrayType(result, values, inlineEnums);
 			default: false;
 		};
@@ -1118,7 +1118,7 @@ class IrValueArrayProgramRewrite {
 		return switch type {
 			case Array(_), Iterator(_): true;
 			case Nullable(element): namesArray(element);
-			case Function(arguments, result): Lambda.exists(arguments, namesArray) || namesArray(result);
+			case Function(arguments, result): arguments.any(namesArray) || namesArray(result);
 			default: false;
 		};
 

@@ -66,7 +66,7 @@ class StructProperties {
 		return switch type {
 			case TInstance(NominalKind.Enum, name, _):
 				var declaration = declarations.enums.getById(name.symbol);
-				declaration != null && !Lambda.exists(declaration.cases, constructor -> constructor.params.length != 0);
+				declaration != null && !declaration.cases.any(constructor -> constructor.params.length != 0);
 			case TNullable(inner): isTagEnum(declarations, inner);
 			default: false;
 		};

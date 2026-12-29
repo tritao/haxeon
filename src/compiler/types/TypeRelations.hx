@@ -181,7 +181,7 @@ class TypeRelations {
 		return switch actual {
 			case TNullable(inner): convertsToEnumValue(inner);
 			case TInstance(NominalKind.Enum, _, _): true;
-			case TTypeParameter(_, _): Lambda.exists(declarations.typeParameterBounds(actual), isEnumValueType);
+			case TTypeParameter(_, _): declarations.typeParameterBounds(actual).any(isEnumValueType);
 			default: false;
 		};
 

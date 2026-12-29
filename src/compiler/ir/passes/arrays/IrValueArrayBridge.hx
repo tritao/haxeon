@@ -191,12 +191,12 @@ class IrValueArrayBridge {
 				var object = objects.get(name);
 				object != null && (object.inlineEnum != null
 					|| (object.isValue && !seen.contains(name)
-					&& Lambda.exists(object.fields,
-					field -> holdsPrivateLanes(IrTypeTools.valueType(field.type), seen.concat([name])))));
+					&& object.fields.any(field -> holdsPrivateLanes(IrTypeTools.valueType(field.type),
+					seen.concat([name])))));
 			case Nullable(inner), Array(inner), Iterator(inner): holdsPrivateLanes(inner, seen);
 			case Function(arguments, result):
 				holdsPrivateLanes(result, seen)
-					|| Lambda.exists(arguments, argument -> holdsPrivateLanes(argument, seen));
+					|| arguments.any(argument -> holdsPrivateLanes(argument, seen));
 			default: IrValueLaneReference.isCarrier(type);
 		};
 

@@ -378,7 +378,7 @@ class IrPipeline {
 				if (method != null)
 					result.push(method);
 			}
-			if (Lambda.exists(symbols, reflectsMethods))
+			if (symbols.any(reflectsMethods))
 				for (method in object.methods)
 					result.push(method.functionName);
 			return result;
@@ -1018,12 +1018,12 @@ class IrPipeline {
 			context.stageMemos, context.passScratch.bodyBuilder, changes);
 		var natives = assembly.natives;
 		if (foreign
-			&& !Lambda.exists(natives, native -> native.name == IrInterfaceDispatch.METHOD)
-			&& Lambda.exists(functions, fn -> IrInterfaceDispatch.isEntry(fn.name)))
+			&& !natives.any(native -> native.name == IrInterfaceDispatch.METHOD)
+			&& functions.any(fn -> IrInterfaceDispatch.isEntry(fn.name)))
 			natives.push(IrInterfaceDispatch.METHOD_NATIVE);
 		if (foreign && IrInterfaceDispatch.hasVariableEntry(functions))
 			for (native in [IrInterfaceDispatch.FIELD_NATIVE, IrInterfaceDispatch.SET_FIELD_NATIVE])
-				if (!Lambda.exists(natives, declared -> declared.name == native.name))
+				if (!natives.any(declared -> declared.name == native.name))
 					natives.push(native);
 		return assembly;
 	}
@@ -1058,7 +1058,7 @@ class IrPipeline {
 	static function classIdNative(assembly:IrAssembly, pass:IrFunctionPass):Void {
 		var natives = assembly.natives;
 		if ((cast pass:IrClassTypeTests).madeHelpers()
-			&& !Lambda.exists(natives, native -> native.name == IrClassTypeTests.CLASS_ID))
+			&& !natives.any(native -> native.name == IrClassTypeTests.CLASS_ID))
 			natives.push(IrClassTypeTests.CLASS_ID_NATIVE);
 	}
 

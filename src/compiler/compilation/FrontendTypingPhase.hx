@@ -1410,7 +1410,7 @@ class FrontendTypingPhase {
 							continue;
 						var edge = ModuleFunctionEdges.helperEdge(modState, unitName, facts, irFacts),
 							uses = edge == null ? null : edge.uses;
-						if (uses != null && Lambda.exists(uses, helper -> {
+						if (uses != null && uses.any(helper -> {
 							var helperSym = SymbolTable.known(helper);
 							!helperSym.isNone() && staleHelpers.exists(helperSym);
 						})) {

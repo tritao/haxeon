@@ -46,7 +46,7 @@ class WasmClosureDynamicBoundary {
 			changed = false;
 			for (object in program.objects)
 				if (object.isValue && !packetHolders.exists(object.name)
-					&& Lambda.exists(object.fields, field -> holdsPacket(IrTypeTools.valueType(field.type)))) {
+					&& object.fields.any(field -> holdsPacket(IrTypeTools.valueType(field.type)))) {
 					packetHolders.set(object.name, true);
 					changed = true;
 				}
@@ -61,7 +61,7 @@ class WasmClosureDynamicBoundary {
 			case Nullable(inner), Array(inner), Iterator(inner):
 				holdsPacket(inner);
 			case Function(arguments, result):
-				holdsPacket(result) || Lambda.exists(arguments, holdsPacket);
+				holdsPacket(result) || arguments.any(holdsPacket);
 			default:
 				false;
 		};
@@ -75,7 +75,7 @@ class WasmClosureDynamicBoundary {
 		return switch type {
 			case Function(arguments, result):
 				!IrScalarArguments.isPrivateClosureType(type) && crossesDynamic(result)
-					&& !Lambda.exists(arguments, argument -> !crossesDynamic(argument));
+					&& !arguments.any(argument -> !crossesDynamic(argument));
 			case Obj(nameSym) if (inlineEnums.exists(nameSym.name())):
 				true;
 			case _:

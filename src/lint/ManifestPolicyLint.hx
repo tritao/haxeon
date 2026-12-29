@@ -565,13 +565,13 @@ class ManifestPolicyLint {
 			off = expandRules(defaults.lintDisable ?? []);
 		// A rule the workspace disables too is on only because the package enables it.
 		if (sameRules(enabled, defaults.lintEnable)
-			&& !Lambda.exists(expandRules(enabled), rule -> off.indexOf(rule) >= 0))
+			&& !expandRules(enabled).any(rule -> off.indexOf(rule) >= 0))
 			redundant(keyLine(content, "enable", "lint"),
 				'[lint] enable = [${[for (rule in enabled) '"$rule"'].join(", ")}]', "defaults.lint");
 		// Likewise one the package enables is off only because it disables it.
 		var on = expandRules(enabled);
 		if (sameRules(disabled, defaults.lintDisable)
-			&& !Lambda.exists(expandRules(disabled), rule -> on.indexOf(rule) >= 0))
+			&& !expandRules(disabled).any(rule -> on.indexOf(rule) >= 0))
 			redundant(keyLine(content, "disable", "lint"),
 				'[lint] disable = [${[for (rule in disabled) '"$rule"'].join(", ")}]', "defaults.lint");
 	}
@@ -590,8 +590,8 @@ class ManifestPolicyLint {
 
 	/** Whether `rules` and `inherited` name the same rules and groups, in any order. */
 	static function sameRules(rules:Array<String>, inherited:Null<Array<String>>):Bool
-		return inherited != null && rules.length > 0 && !Lambda.exists(rules, rule -> inherited.indexOf(rule) < 0)
-			&& !Lambda.exists(inherited, rule -> rules.indexOf(rule) < 0);
+		return inherited != null && rules.length > 0 && !rules.any(rule -> inherited.indexOf(rule) < 0)
+			&& !inherited.any(rule -> rules.indexOf(rule) < 0);
 
 	static function expandRules(names:Array<String>):Array<String> {
 		var rules:Array<String> = [];

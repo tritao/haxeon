@@ -106,7 +106,7 @@ class EnumDynamicBox {
 			if (declaration != null && reads != null) {
 				var subject = session.helperType(type);
 				reads.askHelper(session.helperNames.named(EnumEqualityGenerator.REFLECTIVE_PREFIX, subject));
-				if (Lambda.exists(declaration.cases, item -> item.params.length != 0))
+				if (declaration.cases.any(item -> item.params.length != 0))
 					reads.askHelper(session.helperNames.named(EnumEqualityGenerator.PARAMETERS_PREFIX, subject));
 				if (declaration.equatable == true)
 					reads.askHelper(session.helperNames.named(EnumEqualityGenerator.EQUALS_PREFIX, subject));

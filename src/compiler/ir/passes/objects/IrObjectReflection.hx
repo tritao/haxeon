@@ -251,7 +251,7 @@ class IrObjectReflection {
 			verify(native, layouts, start);
 		}
 		if (dispatches.iterator().hasNext()
-			&& !Lambda.exists(remaining, native -> native.name == IrClassTypeTests.CLASS_ID))
+			&& !remaining.any(native -> native.name == IrClassTypeTests.CLASS_ID))
 			remaining.push(IrClassTypeTests.CLASS_ID_NATIVE);
 		return remaining;
 	}
@@ -305,7 +305,7 @@ class IrObjectReflection {
 				case "__reflect_set_field", "__reflect_delete_field", "__reflect_object_set_field",
 					"__reflect_object_delete_field":
 					var bits = layout.observableBits;
-					if (bits != null && Lambda.exists(layout.fields, field -> {
+					if (bits != null && layout.fields.any(field -> {
 						var fid = compiler.core.Symbol.SymbolTable.known(field.name);
 						!fid.isNone() && bits.exists(fid);
 					}))
@@ -472,7 +472,7 @@ class IrObjectReflection {
 			if (symbols.contains("__reflect_copy") || symbols.contains("__reflect_object_copy"))
 				needed.push(StdlibNames.RECORD_OBSERVABLE_CREATION);
 			var classId = compiler.core.Symbol.SymbolTable.known(object.name);
-			if (Lambda.exists(symbols, writesFields) && !classId.isNone() && observableBits.exists(classId))
+			if (symbols.any(writesFields) && !classId.isNone() && observableBits.exists(classId))
 				needed.push(StdlibNames.OBSERVABLE_WRITE_STATUS);
 		}
 		for (name in needed)
@@ -549,7 +549,7 @@ class IrObjectReflection {
 			case EnumTag(_): false;
 			case Nullable(inner): needsLogicalReflection(inner, values, projectValues);
 			case Function(arguments, result): projectValues
-				&& (Lambda.exists(arguments, argument -> needsLogicalReflection(argument, values, true))
+				&& (arguments.any(argument -> needsLogicalReflection(argument, values, true))
 				|| needsLogicalReflection(result, values, true));
 			default: false;
 		};
@@ -600,12 +600,12 @@ class IrObjectReflection {
 				var only = needsOnlyGuard(layout, values, projectValues);
 				if (only) {
 					guardOnly.set(layout.name, true);
-					if (Lambda.exists(layout.fields, field -> guards.checksErased(layout, field)))
+					if (layout.fields.any(field -> guards.checksErased(layout, field)))
 						{
 						checksArrays = true;
 						takesObject = true;
 					}
-					else if (Lambda.exists(layout.fields, guards.checksElements))
+					else if (layout.fields.any(guards.checksElements))
 						checksArrays = true;
 				} else
 					allGuardOnly = false;

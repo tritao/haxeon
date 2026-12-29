@@ -83,7 +83,7 @@ class WasmLinearClosureAdapters {
 			entry:String,
 			roots:Array<String>):WasmLinearClosureAdapters {
 		var adapters = new WasmLinearClosureAdapters(program);
-		if (Lambda.exists(program.functions, fn -> fn.name == SIGNATURE_FUNCTION))
+		if (program.functions.any(fn -> fn.name == SIGNATURE_FUNCTION))
 			throw new InternalError("Linear Wasm closure adapters were generated twice for one program");
 		// Every semantic signature a closure may have at runtime, which is also every signature cast to.
 		var planned:Map<String, IrType> = [];

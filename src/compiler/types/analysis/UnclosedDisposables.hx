@@ -73,7 +73,7 @@ class UnclosedDisposables {
 						case KLocal:
 							var text = body.locals[body.exprArg0At(id)].text;
 							return (viewed && text != "this"
-								&& !Lambda.exists(members, member -> isBorrowed(session, body, member))) ? text : null;
+								&& !members.any(member -> isBorrowed(session, body, member))) ? text : null;
 						case KField | KMethodCall if (body.exprKindAt(id) == KField || isGetterCall(body, id)):
 							if (members.length == 0
 								&& disposableElement(session, body.types[body.exprTypeAt(id)], disposableType) == null)
@@ -488,8 +488,7 @@ class UnclosedDisposables {
 			return true;
 		function marksField(fields:Array<AstField>):Bool
 			return property != null
-				&& Lambda.exists(fields,
-				field -> field.name == property && AstPredicates.marksBorrowed(field.metadata));
+				&& fields.any(field -> field.name == property && AstPredicates.marksBorrowed(field.metadata));
 		var bases:Array<AstType> = [];
 		var classDecl = session.classDecls.get(owner);
 		if (classDecl != null) {

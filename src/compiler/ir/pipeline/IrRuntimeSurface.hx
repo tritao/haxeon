@@ -91,7 +91,7 @@ class IrRuntimeSurface {
 				removedByPrune = merged;
 			}
 		}
-		var hasInit = Lambda.exists(staticInitializers, fn -> fn.name == "__init");
+		var hasInit = staticInitializers.any(fn -> fn.name == "__init");
 		var hasUnreachedNeeds = context.unreachedBodies.length > 0 || context.unreachedRuntimeFlags != 0
 			|| context.unreachedFastPaths.length > 0;
 		var stageMemos = context.stageMemos,
@@ -725,10 +725,10 @@ class IrRuntimeSurface {
 	static function synthesizeEntry(allFunctions:Array<IrFunction>, mainFunction:IrFunction,
 			staticInitializers:Array<IrFunction>,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>, installsRuntimeError:Bool):IrFunction {
-		var hasInit = Lambda.exists(staticInitializers, fn -> fn.name == "__init");
+		var hasInit = staticInitializers.any(fn -> fn.name == "__init");
 		// HashLink's runtime throws a failed check through the hook `install` gives it; a Wasm check calls `raise` itself.
 		var hasRuntimeErrorInstall = installsRuntimeError
-			&& Lambda.exists(allFunctions, fn -> fn.name == StdlibNames.RUNTIME_ERROR_INSTALL);
+			&& allFunctions.any(fn -> fn.name == StdlibNames.RUNTIME_ERROR_INSTALL);
 		function makeEntry():IrFunction {
 			var entry = new IrBuilder();
 			// First, so a failed runtime check anywhere after, initialization included, throws a `RuntimeError` (ADR 0033).

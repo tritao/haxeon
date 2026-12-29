@@ -623,7 +623,7 @@ class Debugger {
 					DebugTrace.write("debugger", "trap_received", {
 						thread: tid,
 						address: codePos.toString(),
-						known: Lambda.exists(breakPoints, function(b) return b.codePos == codePos)
+						known: breakPoints.any(function(b) return b.codePos == codePos)
 					});
 					for (b in breakPoints) {
 						if (b.codePos == codePos) {
@@ -1687,7 +1687,7 @@ class Debugger {
 			if (!owner.hasFunction(candidate.ifun) || owner.module.code.functions[candidate.ifun].debug.length == 0)
 				continue;
 			var codePos = owner.getCodePos(candidate.ifun, 0);
-			var existing = Lambda.find(breakPoints, bp -> bp.jit == owner && bp.fid == candidate.ifun && bp.pos == 0);
+			var existing = breakPoints.find(bp -> bp.jit == owner && bp.fid == candidate.ifun && bp.pos == 0);
 			if (existing != null) {
 				if (existing.functionBreakpoint == true) installed = true;
 				else sourceConflict = true;

@@ -40,7 +40,7 @@ class ConsoleProgram {
 			return [];
 		var packages = project.packages.packages;
 		function buildsOn(user:ResolvedPackage, name:String):Bool
-			return Lambda.exists(user.dependencies, dependency -> {
+			return user.dependencies.any(dependency -> {
 				var resolved = project.packages.get(dependency);
 				dependency == name || (resolved != null && buildsOn(resolved, name));
 			});
@@ -48,7 +48,7 @@ class ConsoleProgram {
 			var native = resolved.manifest.native,
 				cmake = native == null ? null : native.cmake;
 			if (cmake != null && cmake.staticTargets.keys().hasNext() && resolved.ffiImports.length == 0
-				&& !Lambda.exists(packages, user -> (user.manifest.native != null || user.nativeSources.length > 0)
+				&& !packages.any(user -> (user.manifest.native != null || user.nativeSources.length > 0)
 				&& buildsOn(user, resolved.name)))
 				resolved;
 		}];

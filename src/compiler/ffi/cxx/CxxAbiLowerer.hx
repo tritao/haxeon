@@ -99,7 +99,7 @@ class CxxAbiLowerer {
 		var releaseSymbols:Map<String, String> = [];
 		if (cxxOwnership != null)
 			for (ownerName => releaseName in cxxOwnership) {
-				var release = Lambda.find(model.functions, functionModel -> functionModel.qualifiedName == releaseName);
+				var release = model.functions.find(functionModel -> functionModel.qualifiedName == releaseName);
 				if (release != null)
 					releaseSymbols.set(ownerName, release.thunkSymbol == null ? release.symbol : release.thunkSymbol);
 			}

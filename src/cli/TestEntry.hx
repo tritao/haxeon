@@ -106,7 +106,7 @@ class TestEntry {
 				qualified = (ast.packageName == null
 					|| ast.packageName.isEmpty()) ? module : ast.packageName + "." + module;
 			for (fn in ast.functions) {
-				var meta = Lambda.find(fn.metadata ?? [], entry -> entry.name == "test");
+				var meta = (fn.metadata ?? []).find(entry -> entry.name == "test");
 				if (meta == null)
 					continue;
 				var location = file.lineColumnAt(fn.span.start);
@@ -196,7 +196,7 @@ class TestEntry {
 
 	/** The entry module running `tests`, as the command line asks. */
 	public static function source(tests:Array<DiscoveredTest>):String {
-		var expectImport = Lambda.exists(tests, test -> test.returnsResult) ? 'import std.test.Expect;\n' : '';
+		var expectImport = tests.any(test -> test.returnsResult) ? 'import std.test.Expect;\n' : '';
 		return '// Written by `haxeon test`: the entry of a tests project that names none, running its @:test functions.\n'
 			+ expectImport
 			+ 'import std.test.TestCase;\nimport std.test.TestCommand;\n\n'
@@ -205,7 +205,7 @@ class TestEntry {
 
 	/** The entry module running those of `tests` whose names hold `filter`, for a Wasm module. */
 	public static function wasmSource(tests:Array<DiscoveredTest>, filter:String):String {
-		var expectImport = Lambda.exists(tests, test -> test.returnsResult) ? 'import std.test.Expect;\n' : '';
+		var expectImport = tests.any(test -> test.returnsResult) ? 'import std.test.Expect;\n' : '';
 		var literal = escapeString(filter);
 		return '// Written by `haxeon test`: the entry of a tests project that names none, running its @:test functions.\n'
 			+ expectImport

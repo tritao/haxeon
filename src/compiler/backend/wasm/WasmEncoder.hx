@@ -106,7 +106,7 @@ class WasmEncoder {
 			output.insertSize(start);
 		}
 		// Instructions that name a data segment require the data count section before the code.
-		if (Lambda.exists(module.data, segment -> segment.passive == true)) {
+		if (module.data.any(segment -> segment.passive == true)) {
 			start = beginSection(output, 12);
 			writeDataCount(output, module.data.length);
 			output.insertSize(start);
@@ -393,7 +393,7 @@ class WasmEncoder {
 	}
 
 	static function writeData(body:BytesBuffer, data:Array<WasmDataSegment>):Void {
-		var hasPassive = Lambda.exists(data, segment -> segment.passive == true);
+		var hasPassive = data.any(segment -> segment.passive == true);
 		var segments = hasPassive ? data : coalesceActiveData(data);
 		writeU32(body, segments.length);
 		for (segment in segments) writeDataSegment(body, segment);
