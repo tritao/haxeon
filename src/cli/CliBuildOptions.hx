@@ -180,7 +180,7 @@ class CliBuildOptions {
 
 	/** A `--build-dir` value, absolute: relative to the directory the command runs in. */
 	static function buildDirectoryOption(value:String):String {
-		if (value.length == 0)
+		if (value.isEmpty())
 			throw new UsageError('Option "--build-dir" requires a directory');
 		return Cli.resolvePath(value, Sys.getCwd());
 	}
@@ -194,7 +194,7 @@ class CliBuildOptions {
 
 	/** A `--build-cache` value: `"off"`, `"on"` (for default build cache), or a directory path. */
 	static function parseCacheOption(option:String, value:String, allowOn:Bool):Null<String> {
-		if (value.length == 0)
+		if (value.isEmpty())
 			throw new UsageError('Option "$option" requires a directory or "off"');
 		if (value == "off")
 			return "off";
@@ -275,19 +275,19 @@ class CliBuildOptions {
 			else if (argument == "--warnings-as-errors")
 				warningsAsErrors = true;
 			else if (StringTools.startsWith(argument, "--compat="))
-				compatHaxe = parseCompatOption("--compat", argument.substr("--compat=".length), true);
+				compatHaxe = parseCompatOption("--compat", argument.removePrefix("--compat="), true);
 			else if (argument == "--compat") {
 				if (index >= arguments.length)
 					throw new UsageError('Option "$argument" requires a value');
 				compatHaxe = parseCompatOption(argument, arguments[index++], true);
 			} else if (StringTools.startsWith(argument, "--no-compat="))
-				compatHaxe = parseCompatOption("--no-compat", argument.substr("--no-compat=".length), false);
+				compatHaxe = parseCompatOption("--no-compat", argument.removePrefix("--no-compat="), false);
 			else if (argument == "--no-compat") {
 				if (index >= arguments.length)
 					throw new UsageError('Option "$argument" requires a value');
 				compatHaxe = parseCompatOption(argument, arguments[index++], false);
 			} else if (StringTools.startsWith(argument, "--build-cache="))
-				buildCache = parseCacheOption("--build-cache", argument.substr("--build-cache=".length), true);
+				buildCache = parseCacheOption("--build-cache", argument.removePrefix("--build-cache="), true);
 			else if (argument == "--build-cache") {
 				if (index >= arguments.length)
 					throw new UsageError('Option "$argument" requires a value');
@@ -317,7 +317,7 @@ class CliBuildOptions {
 			else if (argument == "--profile")
 				profile = true;
 			else if (StringTools.startsWith(argument, "--profile=")) {
-				profileSources = ProfileCapture.parseSources(argument.substr("--profile=".length));
+				profileSources = ProfileCapture.parseSources(argument.removePrefix("--profile="));
 				profile = true;
 			} else if (argument == "--profile-output") {
 				if (index >= arguments.length)
@@ -329,13 +329,13 @@ class CliBuildOptions {
 					throw new UsageError('Option "$argument" requires a value');
 				warnings.push(parseWarningRule(arguments[index++]));
 			} else if (StringTools.startsWith(argument, "--warning="))
-				warnings.push(parseWarningRule(argument.substr("--warning=".length)));
+				warnings.push(parseWarningRule(argument.removePrefix("--warning=")));
 			else if (argument == "-v" || argument == "--verbosity") {
 				if (index >= arguments.length)
 					throw new UsageError('Option "$argument" requires a value');
 				verbosity = parseVerbosity(arguments[index++]);
 			} else if (StringTools.startsWith(argument, "--verbosity="))
-				verbosity = parseVerbosity(argument.substr("--verbosity=".length));
+				verbosity = parseVerbosity(argument.removePrefix("--verbosity="));
 			else if (argument == "--color" || argument == "--diagnostic-format") {
 				if (index >= arguments.length)
 					throw new UsageError('Option "$argument" requires a value');
@@ -344,9 +344,9 @@ class CliBuildOptions {
 				else
 					diagnosticFormat = parseDiagnosticFormat(arguments[index++]);
 			} else if (StringTools.startsWith(argument, "--color="))
-				color = parseColor(argument.substr("--color=".length));
+				color = parseColor(argument.removePrefix("--color="));
 			else if (StringTools.startsWith(argument, "--diagnostic-format="))
-				diagnosticFormat = parseDiagnosticFormat(argument.substr("--diagnostic-format=".length));
+				diagnosticFormat = parseDiagnosticFormat(argument.removePrefix("--diagnostic-format="));
 			else if (argument == "--project" || argument == "--target" || argument == "--build-mode"
 				|| argument == "--output" || argument == "--build-dir" || argument == "--define"
 				|| argument == "--device" || argument == "--jobs" || argument == "-j" || argument == "--gradle-inputs"
@@ -387,7 +387,7 @@ class CliBuildOptions {
 							|| diagnosticsPort > 65535)
 							throw new UsageError('Option "--diagnostics-port" requires a port from 1 to 65535');
 					case "--launch-plan":
-						if (value.length == 0)
+						if (value.isEmpty())
 							throw new UsageError('Option "--launch-plan" requires a file path');
 						launchPlan = value;
 					case "--gradle-inputs":
@@ -400,50 +400,50 @@ class CliBuildOptions {
 					case _:
 				}
 			} else if (StringTools.startsWith(argument, "--project=")) {
-				projectPath = argument.substr("--project=".length);
+				projectPath = argument.removePrefix("--project=");
 				projectGiven = true;
 			} else if (StringTools.startsWith(argument, "--target="))
-				target = argument.substr("--target=".length);
+				target = argument.removePrefix("--target=");
 			else if (StringTools.startsWith(argument, "--build-mode=")) {
-				buildMode = argument.substr("--build-mode=".length);
+				buildMode = argument.removePrefix("--build-mode=");
 				buildModeExplicit = true;
 			} else if (StringTools.startsWith(argument, "--output="))
-				output = argument.substr("--output=".length);
+				output = argument.removePrefix("--output=");
 			else if (StringTools.startsWith(argument, "--build-dir="))
-				buildDirectory = buildDirectoryOption(argument.substr("--build-dir=".length));
+				buildDirectory = buildDirectoryOption(argument.removePrefix("--build-dir="));
 			else if (StringTools.startsWith(argument, "--device="))
-				device = argument.substr("--device=".length);
+				device = argument.removePrefix("--device=");
 			else if (StringTools.startsWith(argument, "--jobs=")) {
-				var parsedJobs = Std.parseInt(argument.substr("--jobs=".length));
+				var parsedJobs = Std.parseInt(argument.removePrefix("--jobs="));
 				if (parsedJobs == null || parsedJobs < 1)
 					throw new UsageError('Option "--jobs" requires a positive integer');
 				jobs = parsedJobs;
 			} else if (StringTools.startsWith(argument, "--define="))
-				defines.push(argument.substr("--define=".length));
+				defines.push(argument.removePrefix("--define="));
 			else if (StringTools.startsWith(argument, "--profile-start=")) {
 				profile = true;
-				profileStart = ProfileCapture.parseStart(argument.substr("--profile-start=".length));
+				profileStart = ProfileCapture.parseStart(argument.removePrefix("--profile-start="));
 			} else if (StringTools.startsWith(argument, "--profile-duration=")) {
 				profile = true;
-				profileDuration = nonNegativeInteger(argument.substr("--profile-duration=".length),
+				profileDuration = nonNegativeInteger(argument.removePrefix("--profile-duration="),
 					"--profile-duration");
 			} else if (StringTools.startsWith(argument, "--profile-max-size=")) {
 				profile = true;
-				profileMaxSize = nonNegativeInteger(argument.substr("--profile-max-size=".length),
+				profileMaxSize = nonNegativeInteger(argument.removePrefix("--profile-max-size="),
 					"--profile-max-size");
 			} else if (StringTools.startsWith(argument, "--profile-window=")) {
 				profile = true;
-				profileWindow = ProfileCapture.parseWindow(argument.substr("--profile-window=".length));
+				profileWindow = ProfileCapture.parseWindow(argument.removePrefix("--profile-window="));
 			} else if (StringTools.startsWith(argument, "--profile-min-call=")) {
 				profile = true;
-				profileMinCall = ProfileCapture.parseMinCall(argument.substr("--profile-min-call=".length));
+				profileMinCall = ProfileCapture.parseMinCall(argument.removePrefix("--profile-min-call="));
 			} else if (StringTools.startsWith(argument, "--profile-output=")) {
-				profileOutput = argument.substr("--profile-output=".length);
+				profileOutput = argument.removePrefix("--profile-output=");
 				profile = true;
 			} else
 				throw new UsageError('Unknown build option "$argument". See \'haxeon build --help\'.');
 		}
-		if (projectPath.length == 0)
+		if (projectPath.isEmpty())
 			throw new UsageError('Option "--project" requires a value');
 		if (buildMode != "release" && buildMode != "development")
 			throw new UsageError('Unknown build mode "$buildMode". Valid: development, release');
@@ -560,7 +560,7 @@ class CliBuildOptions {
 
 	/** A `-W` value: `NAME=LEVEL[:PATH]` as the compiler's `--warning=` takes it, or a bare `LEVEL` for every warning. */
 	static function parseWarningRule(value:String):compiler.WarningRule {
-		var rule = compiler.WarningRule.parse(value.indexOf("=") < 0 ? compiler.WarningRule.ALL + "=" + value : value);
+		var rule = compiler.WarningRule.parse(!value.contains("=") ? compiler.WarningRule.ALL + "=" + value : value);
 		if (rule == null)
 			throw new UsageError('Option "-W" takes NAME=LEVEL or LEVEL, NAME one of ${compiler.WarningRule.NAMES.join(", ")} and '
 				+ 'LEVEL one of ${compiler.WarningRule.WarningLevel.NAMES.join(", ")}, not "$value"');

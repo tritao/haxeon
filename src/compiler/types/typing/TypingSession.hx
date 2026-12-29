@@ -150,10 +150,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	function resolveStaticReference(name:String):String {
-		var dot = name.lastIndexOf(".");
-		if (dot <= 0 || hasSignature(name) || externals.exists(name))
+		var qualifier = compiler.core.QualifiedName.parentOrEmpty(name);
+		if (qualifier.isEmpty() || hasSignature(name) || externals.exists(name))
 			return name;
-		var alias = declarations.aliases.get(name.substr(0, dot));
+		var alias = declarations.aliases.get(qualifier);
 		if (alias == null)
 			return name;
 		// A placeholder alias (`typedef Missing = Dynamic`) must not rewrite to `"Dynamic.member"`, which would be
@@ -167,7 +167,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		// An enum's constructors take its type arguments, which a typedef can fix: `enumQualifierType` reaches them with those.
 		if (target == null || declarations.enums.exists(target))
 			return name;
-		return staticReference(target + name.substr(dot));
+		return staticReference(target + "." + compiler.core.QualifiedName.last(name));
 	}
 
 	/** What the program knows of method `name`, or null: a read of its signature. */

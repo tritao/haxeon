@@ -97,7 +97,7 @@ class SpecializationMembers {
 		if (isMapOwner(declaration.name) && MAP_ROOTS.exists(name))
 			return true;
 		if (StringTools.startsWith(name, "get_") || StringTools.startsWith(name, "set_")) {
-			var field = name.substr(4);
+			var field = name.removePrefix(name.startsWith("get_") ? "get_" : "set_");
 			for (declared in declaration.fields)
 				if (declared.name == field && !declared.isStatic)
 					return true;
@@ -334,11 +334,11 @@ class MemberDemands {
 	}
 
 	function waitsByName(name:String):Bool {
-		var split = name.lastIndexOf(">.");
-		if (split < 0)
+		var split = name.splitOnceLast(">.");
+		if (split == null)
 			return false;
-		var declaration = declarationOf(name.substr(0, split + 1));
-		return declaration != null && SpecializationMembers.waits(declaration, name.substr(split + 2));
+		var declaration = declarationOf(split.before + ">");
+		return declaration != null && SpecializationMembers.waits(declaration, split.after);
 	}
 
 	/** Whether unit `name` is the program's as far as the members of owner specializations go: no member that waits, or one its specialization has. */
@@ -378,7 +378,7 @@ class MemberDemands {
 					if (wanted.exists(fn.name))
 						continue;
 					var method = SpecializationMembers.instanceMethod(declaration,
-						fn.name.substr(typed.name.length + 1));
+						TextPrefix.after(fn.name, typed.name.byteLength() + 1));
 					if (method == null || SpecializationMembers.wanted(declaration, method, typed.name, has)) {
 						wanted.set(fn.name, true);
 						var notes = unitNotes.get(fn.name);
@@ -478,5 +478,11 @@ class DemandDeclarations {
 	 */
 	public function concerns(note:String):Bool
 		return SpecializationMembers.isDemandNote(note) || memberNames.exists(note)
-			|| (GeneratedNames.inOwnerSpecialization(note) && note.lastIndexOf(">.") > 0);
+			|| (GeneratedNames.inOwnerSpecialization(note) && lastMemberAfterOwner(note));
+
+	/** Whether the last `>.` of `note` comes after its start: an owner is before it. */
+	static function lastMemberAfterOwner(note:String):Bool {
+		var split = note.splitOnceLast(">.");
+		return split != null && !split.before.isEmpty();
+	}
 }

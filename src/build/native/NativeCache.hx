@@ -98,8 +98,8 @@ class NativeCache {
 			if (path == null || !FileSystem.exists(path))
 				continue;
 			var normalized = Path.normalize(FileSystem.fullPath(path));
-			if (realPaths.exists(normalized) || seen.exists(normalized) || normalized.indexOf(";") >= 0
-				|| normalized.indexOf("|") >= 0)
+			if (realPaths.exists(normalized) || seen.exists(normalized) || normalized.contains(";")
+				|| normalized.contains("|"))
 				continue;
 			seen.set(normalized, true);
 			pending.push(normalized);
@@ -123,8 +123,10 @@ class NativeCache {
 	}
 
 	static function remember(normalized:String, real:String):String {
-		if (Sys.systemName() == "Windows" && real.length > 1 && real.charAt(1) == ":")
-			real = real.charAt(0).toLowerCase() + real.substr(1);
+		if (Sys.systemName() == "Windows" && real.byteLength() > 1 && real.utf8Bytes().get(1) == ":".code) {
+			var second = real.utf8Bytes().textIndex(1);
+			real = real.slice(real.startIndex(), second).toLowerCase() + real.slice(second);
+		}
 		realPaths.set(normalized, real);
 		// A real path is its own real path, so canonical(canonical(path)) needs no second probe.
 		realPaths.set(real, real);
@@ -176,7 +178,8 @@ class NativeCache {
 		var identity = [environment.target.toString(), ninja].concat(entries).concat(toolchainEnvironment()).join("\n");
 		if (Sys.systemName() == "Windows" || Sys.systemName() == "Mac")
 			identity = identity.toLowerCase();
-		var key = TextDigest.sha256(identity).substr(0, 10),
+		var digest = TextDigest.sha256(identity),
+			key = digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(10)),
 			directory = Path.join([root, layout.targetDirectory(), "toolchain-" + key]),
 			marker = Path.join([directory, "probed"]);
 		forgetUnusableProbe(marker, directory + ".lock");
@@ -267,7 +270,8 @@ class NativeCache {
 		// Case-insensitive file systems (Windows, macOS) reach one directory by several spellings.
 		if (Sys.systemName() == "Windows" || Sys.systemName() == "Mac")
 			identity = identity.toLowerCase();
-		var key = TextDigest.sha256(identity).substr(0, 10),
+		var digest = TextDigest.sha256(identity),
+			key = digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(10)),
 			name = new EReg("[^A-Za-z0-9_.]+", "g").replace(resolvedPackage.name, "-");
 		return Path.join([root, layout.targetDirectory(), name + "-" + key]);
 	}

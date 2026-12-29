@@ -83,7 +83,7 @@ class CompilerServer {
 			} else if (StringTools.startsWith(argument, OWNER_OPTION)) {
 				if (owner != null)
 					throw new InternalError(USAGE);
-				owner = Std.parseInt(argument.substr(OWNER_OPTION.length));
+				owner = Std.parseInt(argument.removePrefix(OWNER_OPTION));
 				if (owner == null)
 					throw new InternalError(USAGE);
 			} else if (StringTools.startsWith(argument, "-") || statePath != null)

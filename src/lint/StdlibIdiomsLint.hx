@@ -218,8 +218,8 @@ class StdlibIdiomsLint {
 				var mp = simplePath(obj), kp = simplePath(args[0]);
 				mp != null && kp != null ? {map: mp, key: kp} : null;
 			case Call(callee, args, _, _) if (args.length == 1 && StringTools.endsWith(callee, ".exists")):
-				var mp = callee.substr(0, callee.length - ".exists".length), kp = simplePath(args[0]);
-				mp.length > 0 && kp != null ? {map: mp, key: kp} : null;
+				var mp = callee.removeSuffix(".exists"), kp = simplePath(args[0]);
+				!mp.isEmpty() && kp != null ? {map: mp, key: kp} : null;
 			default:
 				null;
 		};
@@ -330,13 +330,13 @@ class StdlibIdiomsLint {
 			case MethodCall(mapObj, "keys", args, _) if (args.length == 0):
 				simplePath(mapObj);
 			case Call(callee, args, _, _) if (args.length == 0 && StringTools.endsWith(callee, ".keys")):
-				callee.substr(0, callee.length - ".keys".length);
+				callee.removeSuffix(".keys");
 			default:
 				null;
 		};
-		if (mapPath == null || mapPath.length == 0)
+		if (mapPath == null || mapPath.isEmpty())
 			return;
-		var baseName = StringTools.startsWith(mapPath, "this.") ? mapPath.substr(5) : mapPath;
+		var baseName = StringTools.startsWith(mapPath, "this.") ? mapPath.removePrefix("this.") : mapPath;
 		if (nonKvMaps.exists(mapPath) || nonKvMaps.exists(baseName))
 			return;
 		var stats = {reads: 0, mutates: false};
@@ -416,7 +416,7 @@ class StdlibIdiomsLint {
 		if (hasComment(between) || hasComment(slice(span.start, declEnd)))
 			return null;
 		// Ensure it is a braced loop body (must contain `{` between `)` and the declaration).
-		if (between.indexOf("{") < 0)
+		if (!between.contains("{"))
 			return null;
 		return {
 			start: span.start,
@@ -828,10 +828,10 @@ class StdlibIdiomsLint {
 				walkExpr(key);
 				walkExpr(val);
 			case Call(callee, args, span, _):
-				var dot = callee.lastIndexOf(".");
-				if (dot > 0) {
-					var prefix = callee.substr(0, dot);
-					var method = callee.substr(dot + 1);
+				var parts = callee.splitOnceLast(".");
+				if (parts != null && !parts.before.isEmpty()) {
+					var prefix = parts.before;
+					var method = parts.after;
 					if (checkStdlib && tryStringToolsCall(prefix, method, args, span))
 						return;
 					if (checkSqrt && tryMathPowCall(prefix, method, args, span))
@@ -897,11 +897,11 @@ class StdlibIdiomsLint {
 				recvText = sliceSpan(exprSpan(obj));
 				argExpr = args[0];
 			case Call(callee, args, _, _) if (args.length == 1 && StringTools.endsWith(callee, ".indexOf")):
-				recvText = callee.substr(0, callee.length - ".indexOf".length);
+				recvText = callee.removeSuffix(".indexOf");
 				argExpr = args[0];
 			default:
 		}
-		if (recvText == null || argExpr == null || recvText.length == 0)
+		if (recvText == null || argExpr == null || recvText.isEmpty())
 			return false;
 		var outerRange = NullIdiomsLint.expandBalancedSpan(file, span.start, span.end, 0, file.bytes.length);
 		if (outerRange == null)
@@ -910,7 +910,7 @@ class StdlibIdiomsLint {
 		if (hasComment(raw))
 			return false;
 		var argText = sliceSpan(exprSpan(argExpr));
-		if (argText.length == 0)
+		if (argText.isEmpty())
 			return false;
 		if (objExpr != null && needsParensAsReceiver(objExpr))
 			recvText = '($recvText)';
@@ -966,14 +966,14 @@ class StdlibIdiomsLint {
 		if (hasComment(raw))
 			return false;
 		var recvText = sliceSpan(exprSpan(args[0]));
-		if (recvText.length == 0)
+		if (recvText.isEmpty())
 			return false;
 		if (needsParensAsReceiver(args[0]))
 			recvText = '($recvText)';
 		var restArgs:Array<String> = [];
 		for (idx in 1...args.length) {
 			var argText = sliceSpan(exprSpan(args[idx]));
-			if (argText.length == 0)
+			if (argText.isEmpty())
 				return false;
 			restArgs.push(argText);
 		}
@@ -1008,7 +1008,7 @@ class StdlibIdiomsLint {
 					if (hasComment(raw))
 						return false;
 					var predText = sliceSpan(exprSpan(flt.pred));
-					if (flt.arrText.length == 0 || predText.length == 0)
+					if (flt.arrText.isEmpty() || predText.isEmpty())
 						return false;
 					var replacement = negated ? '!${flt.arrText}.any($predText)' : '${flt.arrText}.any($predText)';
 					predicateFindings.push({
@@ -1037,7 +1037,7 @@ class StdlibIdiomsLint {
 		if (hasComment(raw))
 			return false;
 		var predText = sliceSpan(exprSpan(flt.pred));
-		if (flt.arrText.length == 0 || predText.length == 0)
+		if (flt.arrText.isEmpty() || predText.isEmpty())
 			return false;
 		var replacement = '${flt.arrText}.count($predText)';
 		predicateFindings.push({
@@ -1062,7 +1062,7 @@ class StdlibIdiomsLint {
 			case MethodCall(arr, "filter", args, _) if (args.length == 1):
 				{arrText: sliceSpan(exprSpan(arr)), arrExpr: arr, pred: args[0]};
 			case Call(callee, args, _, _) if (args.length == 1 && StringTools.endsWith(callee, ".filter")):
-				{arrText: callee.substr(0, callee.length - ".filter".length), arrExpr: null, pred: args[0]};
+				{arrText: callee.removeSuffix(".filter"), arrExpr: null, pred: args[0]};
 			default:
 				null;
 		};
@@ -1084,7 +1084,7 @@ class StdlibIdiomsLint {
 				if (hasComment(raw))
 					return false;
 				var baseText = sliceSpan(exprSpan(args[0]));
-				if (baseText.length == 0)
+				if (baseText.isEmpty())
 					return false;
 				var replacement = '$p.sqrt($baseText)';
 				sqrtFindings.push({
@@ -1114,7 +1114,7 @@ class StdlibIdiomsLint {
 				if (outerRange != null) {
 					var raw = slice(outerRange.start, outerRange.end);
 					var argText = sliceSpan(exprSpan(arg));
-					if (!hasComment(raw) && argText.length > 0) {
+					if (!hasComment(raw) && !argText.isEmpty()) {
 						var pats:Array<String> = [];
 						var allSwitchable = true;
 						for (v in values) {
@@ -1123,7 +1123,7 @@ class StdlibIdiomsLint {
 								break;
 							}
 							var pText = sliceSpan(exprSpan(v));
-							if (pText.length == 0) {
+							if (pText.isEmpty()) {
 								allSwitchable = false;
 								break;
 							}
@@ -1256,7 +1256,7 @@ class StdlibIdiomsLint {
 		if (lp == aName && rp == bName)
 			return true;
 		if (StringTools.startsWith(lp, aName + ".") && StringTools.startsWith(rp, bName + "."))
-			return lp.substr(aName.length) == rp.substr(bName.length);
+			return lp.removePrefix(aName) == rp.removePrefix(bName);
 		return false;
 	}
 
@@ -1339,5 +1339,5 @@ class StdlibIdiomsLint {
 	}
 
 	static function hasComment(text:String):Bool
-		return text.indexOf("//") >= 0 || text.indexOf("/*") >= 0;
+		return text.contains("//") || text.contains("/*");
 }

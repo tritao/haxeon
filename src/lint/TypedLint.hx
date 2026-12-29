@@ -628,9 +628,9 @@ class TypedLint {
 			var normRoot = Path.removeTrailingSlashes(Path.normalize(FileSystem.exists(sourceRoot)
 				? FileSystem.fullPath(sourceRoot) : sourceRoot));
 			if (StringTools.startsWith(normalized, normRoot + "/"))
-				if (bestRoot == null || normRoot.length > bestRoot.length) {
+				if (bestRoot == null || normRoot.byteLength() > bestRoot.byteLength()) {
 					bestRoot = normRoot;
-					bestRel = normalized.substr(normRoot.length + 1);
+					bestRel = normalized.removePrefix(normRoot + "/");
 				}
 		}
 		var relPath = bestRel ?? Path.withoutDirectory(normalized),
@@ -843,8 +843,8 @@ class TypedLint {
 		var prefix = stdlibRoot + "/";
 		if (!StringTools.startsWith(path, prefix))
 			return null;
-		var relative = path.substr(prefix.length);
-		return StringTools.startsWith(relative, "compat/") ? relative.substr("compat/".length) : relative;
+		var relative = path.removePrefix(prefix);
+		return StringTools.startsWith(relative, "compat/") ? relative.removePrefix("compat/") : relative;
 	}
 
 	/** The normalized absolute disk path of a span's file, the key of `linted` and `found`. */
@@ -1473,7 +1473,7 @@ class TypedLint {
 					text = cached;
 				}
 				for (token in tokens)
-					if (text.indexOf(token) >= 0)
+					if (text.contains(token))
 						return true;
 				return false;
 			}
@@ -1691,21 +1691,21 @@ class TypedLint {
 	/** Identifier tokens that a cross-package caller must mention to reach an unreached library candidate `name`. */
 	static function candidateTriggerTokens(name:String):Array<String> {
 		var tokens:Array<String> = [];
-		var lastDot = name.lastIndexOf(".");
-		var member = lastDot >= 0 ? name.substr(lastDot + 1) : name;
-		var ownerFull = lastDot >= 0 ? name.substr(0, lastDot) : "";
-		var ownerDot = ownerFull.lastIndexOf(".");
-		var ownerShort = ownerDot >= 0 ? ownerFull.substr(ownerDot + 1) : ownerFull;
+		var parts = name.splitOnceLast(".");
+		var member = parts != null ? parts.after : name;
+		var ownerFull = parts != null ? parts.before : "";
+		var ownerParts = ownerFull.splitOnceLast(".");
+		var ownerShort = ownerParts != null ? ownerParts.after : ownerFull;
 		if (member == "new") {
-			if (ownerShort.length > 0)
+			if (!ownerShort.isEmpty())
 				tokens.push(ownerShort);
 		} else {
-			if (member.length > 0)
+			if (!member.isEmpty())
 				tokens.push(member);
 			if ((StringTools.startsWith(member, "get_") || StringTools.startsWith(member, "set_"))
-				&& member.length > 4)
-				tokens.push(member.substr(4));
-			if (ownerShort.length > 0 && (StringTools.startsWith(ownerFull, "_") || ownerFull.indexOf("._") >= 0))
+				&& member.byteLength() > 4)
+				tokens.push(member.removePrefix(StringTools.startsWith(member, "get_") ? "get_" : "set_"));
+			if (!ownerShort.isEmpty() && (StringTools.startsWith(ownerFull, "_") || ownerFull.contains("._")))
 				tokens.push(ownerShort);
 		}
 		return tokens;
@@ -1899,7 +1899,7 @@ class TypedLint {
 					continue;
 				reported.set(key, true);
 				out.push({
-					span: new SourceSpan(file, shared.start, shared.start + shared.name.length),
+					span: new SourceSpan(file, shared.start, shared.start + shared.name.byteLength()),
 					message: SharedMutableStatics.message(shared),
 					dedupKey: shared.name
 				});
@@ -2012,8 +2012,8 @@ class TypedLint {
 		}
 
 	static function isDroppedResultMessage(message:String):Bool
-		return message.indexOf("of type Result<") >= 0 || message.indexOf("of type Result ") >= 0
-			|| message.indexOf("of type std.Result") >= 0;
+		return message.contains("of type Result<") || message.contains("of type Result ")
+			|| message.contains("of type std.Result");
 
 	function recordMissingImport(path:String, diagnostic:compiler.core.Diagnostic):Void {
 		// Not even `--fix` adds an import to a file that turns the rule off.

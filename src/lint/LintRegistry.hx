@@ -79,14 +79,15 @@ class LintRegistry {
 			new LintRule("shared-mutable-static",
 			FormatTokens((_, code) -> [
 				for (shared in SharedMutableStatics.find(code))
-					unfixable(shared.start, SharedMutableStatics.message(shared), shared.start + shared.name.length)
+					unfixable(shared.start, SharedMutableStatics.message(shared),
+					shared.start + shared.name.byteLength())
 			]), null, 'move each static it names into an object '
 			+ 'the job owns, or say why it may be shared with @:processWide("reason") or @:threadScoped("reason")',
 			false, true),
 			new LintRule("class-view",
 			FormatTokens((_, code) -> [
 				for (item in ClassViewLint.find(code))
-					unfixable(item.start, ClassViewLint.message(item), item.start + item.name.length)
+					unfixable(item.start, ClassViewLint.message(item), item.start + item.name.byteLength())
 			]), null, 'make each class it names a struct, its fields typed '
 			+ 'by how they compare (Child, Shared, Handler, Builder)'),
 			new LintRule("legacy-property",
@@ -106,7 +107,7 @@ class LintRegistry {
 		new LintRule("redundant-new",
 		FormatTokens((context, code) -> [
 			for (item in RedundantNewLint.find(code, context.source))
-				marked(item.start, item.start + "new".length,
+				marked(item.start, item.start + "new".byteLength(),
 				'redundant "new" before "${item.typeName}"; omit "new"',
 				[replacement(item.removeStart, item.removeEnd, "")], 'Remove redundant "new"')
 		]), {step: 80}),
@@ -306,7 +307,7 @@ class LintRegistry {
 		new LintRule("redundant-same-package-import",
 		FormatTokens((context, code) -> [
 			for (item in StyleIdiomsLint.findRedundantSamePackageImports(code, context.source, context.path))
-				marked(item.start, item.edits.length > 0 ? item.edits[0].end : item.start + "import".length,
+				marked(item.start, item.edits.length > 0 ? item.edits[0].end : item.start + "import".byteLength(),
 				item.message, [for (edit in item.edits) removal(edit.start, edit.end)],
 				"Remove redundant same-package import")
 		]), {step: 310}),
@@ -458,7 +459,7 @@ class LintRegistry {
 		return bindings == null ? [] : [
 			for (candidate in bindings.finals)
 				fixable(candidate.start, LocalBindingLint.finalMessage(candidate),
-				[replacement(candidate.start, candidate.start + "var".length, "final")], 'Declare as "final"')
+				[replacement(candidate.start, candidate.start + "var".byteLength(), "final")], 'Declare as "final"')
 		];
 	}), {step: 320}),
 		new LintRule("shadowed-local", Text(context -> {
@@ -477,7 +478,7 @@ class LintRegistry {
 				edits: [for (edit in edits) replacement(edit.start, edit.end, edit.text)],
 				unfixable: edits.length == 0,
 				title: renamed == null ? null : 'Rename to "$renamed"',
-				end: shadow.start + shadow.name.length
+				end: shadow.start + shadow.name.byteLength()
 			};
 		}];
 	}), {step: 340}),
@@ -609,7 +610,7 @@ class LintRegistry {
 		for (index in 0...code.length)
 			if (code[index].start == start && index + 6 < code.length)
 				return code[index + 6].end;
-		return start + "var".length;
+		return start + "var".byteLength();
 	}
 
 	static function reported(items:Array<BugFinding>):Array<LintFinding>

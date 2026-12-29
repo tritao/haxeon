@@ -307,7 +307,7 @@ class ProjectWorkspace {
 	}
 
 	public function selectConfiguration(id:Null<String>):Bool {
-		if (id == null || id.length == 0) {
+		if (id == null || id.isEmpty()) {
 			preferredConfigurationId = null;
 			return true;
 		}
@@ -374,7 +374,7 @@ class ProjectWorkspace {
 	 * compiler, which holds the whole closure again.
 	 */
 	public function configurationFor(path:String, ?current:String):Null<HaxeProjectConfiguration> {
-		if (path.length == 0) {
+		if (path.isEmpty()) {
 			if (preferredConfigurationId != null)
 				for (configuration in configurations)
 					if (configuration.id == preferredConfigurationId)
@@ -415,7 +415,7 @@ class ProjectWorkspace {
 			return matches[0];
 		var documentRoot:Null<String> = null;
 		for (root in documentRoots.keys())
-			if (contains(root, normalized) && (documentRoot == null || root.length > documentRoot.length))
+			if (contains(root, normalized) && (documentRoot == null || root.byteLength() > documentRoot.byteLength()))
 				documentRoot = root;
 		if (documentRoot != null)
 			for (configuration in configurations)
@@ -590,13 +590,13 @@ class ProjectWorkspace {
 
 	/** Whether `directory`, or one above it, holds a workspace file. */
 	static function inWorkspaceFile(directory:String):Bool {
-		while (directory.length > 0) {
+		while (!directory.isEmpty()) {
 			if (FileSystem.exists(directory) && FileSystem.isDirectory(directory))
 				for (name in FileSystem.readDirectory(directory))
 					if (WorkspaceManifest.isWorkspaceName(name))
 						return true;
 			var parent = Path.directory(directory);
-			if (parent.length == 2 && parent.charCodeAt(1) == ":".code)
+			if (parent.byteLength() == 2 && parent.utf8Bytes().get(1) == ":".code)
 				parent += "/";
 			if (parent == directory)
 				break;
@@ -611,7 +611,7 @@ class ProjectWorkspace {
 	 */
 	public static function nearestConfigurations(start:String):Array<String> {
 		var directory = start;
-		while (directory.length > 0) {
+		while (!directory.isEmpty()) {
 			var files:Array<String> = [], workspaceFile = false;
 			if (FileSystem.exists(directory) && FileSystem.isDirectory(directory))
 				for (name in FileSystem.readDirectory(directory))
@@ -627,7 +627,7 @@ class ProjectWorkspace {
 			if (workspaceFile)
 				break;
 			var parent = Path.directory(directory);
-			if (parent.length == 2 && parent.charCodeAt(1) == ":".code)
+			if (parent.byteLength() == 2 && parent.utf8Bytes().get(1) == ":".code)
 				parent += "/";
 			if (parent == directory)
 				break;
@@ -709,10 +709,10 @@ class ProjectWorkspace {
 			libraries:Array<String> = [],
 			words:Array<String> = [];
 		for (line in File.getContent(file).split("\n")) {
-			var clean = StringTools.trim(line), comment = clean.indexOf("#");
-			if (comment >= 0)
-				clean = StringTools.trim(clean.substr(0, comment));
-			if (clean.length > 0)
+			var clean = StringTools.trim(line), comment = clean.splitOnce("#");
+			if (comment != null)
+				clean = StringTools.trim(comment.before);
+			if (!clean.isEmpty())
 				for (word in ~/\s+/g.split(clean))
 					words.push(word);
 		}
@@ -757,7 +757,7 @@ class ProjectWorkspace {
 					}
 				default:
 					if (StringTools.startsWith(option, "-cp="))
-						classPaths.push(resolve(base, option.substr(4)));
+						classPaths.push(resolve(base, option.removePrefix("-cp=")));
 					else if (StringTools.endsWith(option, ".hxml")) {
 						var referenced = parseHxml(resolve(base, option), visiting);
 						for (path in referenced.classPaths)
@@ -826,7 +826,7 @@ class ProjectWorkspace {
 				outputDirectories.set(Paths.key(resolve(packageRoot, value.manifest.outputDir)), true);
 				for (source in value.sources) {
 					var directory = Path.directory(local(source));
-					while (directory.length > packageRoot.length) {
+					while (directory.byteLength() > packageRoot.byteLength()) {
 						declaredSourceDirectories.set(Paths.key(directory), true);
 						directory = Path.directory(directory);
 					}
@@ -997,7 +997,8 @@ class ProjectWorkspace {
 		var result:Null<String> = null;
 		for (index in 0...sourceRoots.length) {
 			var root = sourceRoots[index];
-			if (Paths.keyContains(sourceRootKeys[index], candidate) && (result == null || root.length > result.length))
+			if (Paths.keyContains(sourceRootKeys[index],
+				candidate) && (result == null || root.byteLength() > result.byteLength()))
 				result = root;
 		}
 		return result;
@@ -1059,9 +1060,9 @@ class ProjectWorkspace {
 			pathKey = Paths.key(normalized);
 		if (StringTools.startsWith(pathKey, rootKey)) {
 			if (StringTools.endsWith(rootKey, "/"))
-				return normalized.substr(rootKey.length);
-			if (pathKey.length > rootKey.length && pathKey.charCodeAt(rootKey.length) == "/".code)
-				return normalized.substr(rootKey.length + 1);
+				return afterKey(normalized, rootKey);
+			if (pathKey != rootKey && StringTools.startsWith(pathKey.removePrefix(rootKey), "/"))
+				return afterKey(normalized, rootKey).removePrefix("/");
 		}
 		return normalized;
 	}
@@ -1070,7 +1071,7 @@ class ProjectWorkspace {
 		var result = -1;
 		for (index in 0...configuration.classPathKeys.length)
 			if (Paths.keyContains(configuration.classPathKeys[index], candidateKey))
-				result = Std.int(Math.max(result, configuration.classPaths[index].length));
+				result = Std.int(Math.max(result, configuration.classPaths[index].byteLength()));
 		return result;
 	}
 
@@ -1093,14 +1094,14 @@ private class LinkSpelling {
 		var directory = anchor;
 		// A Windows drive ends the walk: "D:" names the current directory on drive D, not the drive's root, so resolving it
 		// would map the drive to wherever the process happens to run.
-		while (directory.length > 0 && !~/^[A-Za-z]:\/?$/.match(directory)) {
+		while (!directory.isEmpty() && !~/^[A-Za-z]:\/?$/.match(directory)) {
 			if (FileSystem.exists(directory)) {
 				var resolved = Paths.normalize(FileSystem.fullPath(directory));
 				if (resolved != directory)
 					ancestors.push({spelled: directory, resolved: resolved, resolvedKey: Paths.key(resolved)});
 			}
 			var parent = Path.directory(directory);
-			if (parent.length == 2 && parent.charCodeAt(1) == ":".code)
+			if (parent.byteLength() == 2 && parent.utf8Bytes().get(1) == ":".code)
 				parent += "/";
 			if (parent == directory)
 				break;
@@ -1115,7 +1116,18 @@ private class LinkSpelling {
 			if (pathKey == ancestor.resolvedKey)
 				return ancestor.spelled;
 			else if (Paths.keyContains(ancestor.resolvedKey, pathKey))
-				return ancestor.spelled + normalized.substr(ancestor.resolved.length);
+				return ancestor.spelled + afterKey(normalized, ancestor.resolved);
 		return normalized;
 	}
+}
+
+/**
+	`path` after as many code points as `key` holds, `key` being the `Paths.key` of the start of `path`: folding case can
+	change how many bytes a code point takes.
+ **/
+internal function afterKey(path:String, key:String):String {
+	var index = path.startIndex();
+	for (_ in 0...key.codePointCount())
+		index = path.indexAfter(index);
+	return path.slice(index);
 }

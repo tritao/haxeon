@@ -514,7 +514,7 @@ class BodySwitchPatterns {
 		catch (error:CompileError) {
 			switch value {
 				case Variable(name, span,
-					reference) if (name.indexOf(".") < 0 && AstPredicates.patternCaptureName(name, reference) == null
+					reference) if (!name.contains(".") && AstPredicates.patternCaptureName(name, reference) == null
 					&& error.diagnostic.message == 'Unknown variable "$name"'):
 					BodyTyper.fail(error.diagnostic.code,
 						'Unknown identifier : $name, pattern variables must be lower-case or with `var ` prefix', span);
@@ -558,7 +558,7 @@ class BodySwitchPatterns {
 				&& BodyMemberTyper.findStaticFieldNullable(typer, owner, sourceName) != null))
 				return null;
 		}
-		var info = name.indexOf(".") >= 0 ? typer.enumCaseInfo(name) : fileEnumCaseInfo(typer, name, span);
+		var info = name.contains(".") ? typer.enumCaseInfo(name) : fileEnumCaseInfo(typer, name, span);
 		if (info != null && info.enumName != expectedEnum) {
 			var found:CompilerType = CompilerTypes.bareInstance(NominalKind.Enum, DeclarationId.of(info.enumName)),
 				foundName = compiler.semantic.SemanticSignature.display(found),
@@ -667,7 +667,7 @@ class BodySwitchPatterns {
 					throw new InternalError("Equality payload predicate has no value");
 				Std.string(constantPatternKeyId(typer, b, valueId));
 			};
-		return path.length == 0 ? constraint : 'path:$path:$constraint';
+		return path.isEmpty() ? constraint : 'path:$path:$constraint';
 	}
 
 	static function boolCaseKey(typer:BodyTyper, value:TypedExpression):Null<String>
@@ -877,8 +877,9 @@ class BodySwitchPatterns {
 		if (values == null || open.length == rows.length)
 			return patternsCover(typer, open, rest);
 		for (value in values) {
-			var argumentTypes = value.indexOf("enum:") == 0 ? constructorArgumentTypes(typer, types[0],
-				Std.parseInt(value.substr(5)) ?? throw new InternalError('No constructor index in "$value"')) ?? []
+			var argumentTypes = value.startsWith("enum:") ? constructorArgumentTypes(typer, types[0],
+				Std.parseInt(value.removePrefix("enum:"))
+				?? throw new InternalError('No constructor index in "$value"')) ?? []
 				: [],
 				specialized:Array<Array<CoverageNode>> = [];
 			for (row in rows) {

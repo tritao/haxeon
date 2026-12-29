@@ -1,5 +1,6 @@
 package build.native;
 
+import std.text.TextCursor;
 import build.BuildEnvironment;
 import platform.Target.TargetAbi;
 import platform.Target.TargetArch;
@@ -57,7 +58,7 @@ class NativeToolchain {
 			source
 		])),
 			prefix = haxe.io.Path.addTrailingSlash(haxe.io.Path.normalize(root)),
-			relative = StringTools.startsWith(absolute, prefix) ? absolute.substr(prefix.length) : absolute;
+			relative = StringTools.startsWith(absolute, prefix) ? absolute.removePrefix(prefix) : absolute;
 		inline function matches(patterns:Array<String>):Bool {
 			var found = false;
 			for (pattern in patterns)
@@ -82,26 +83,21 @@ class NativeToolchain {
 
 	/** `*` within a path component, `**` across components, `?` one character (as in cmake/haxeon-instrument.cmake). */
 	static function globRegex(pattern:String):EReg {
-		var out = new StringBuf(), i = 0;
-		while (i < pattern.length) {
-			var c = pattern.charAt(i);
-			if (c == "*" && pattern.charAt(i + 1) == "*") {
-				if (pattern.charAt(i + 2) == "/") {
-					out.add("(.*/)?");
-					i += 3;
-				} else {
-					out.add(".*");
-					i += 2;
-				}
+		var out = new StringBuf(), cursor = new TextCursor(pattern);
+		while (!cursor.atEnd()) {
+			if (cursor.skipText("**")) {
+				out.add(cursor.skip("/".code) ? "(.*/)?" : ".*");
 				continue;
 			}
+			var start = cursor.index();
+			cursor.advance();
+			var c = cursor.sliceFrom(start);
 			out.add(switch c {
 				case "*": "[^/]*";
 				case "?": "[^/]";
-				case _ if ("\\^$.|+()[]{}".indexOf(c) >= 0): "\\" + c;
+				case _ if ("\\^$.|+()[]{}".contains(c)): "\\" + c;
 				case _: c;
 			});
-			i++;
 		}
 		return new EReg("^" + out.toString() + "$", "");
 	}

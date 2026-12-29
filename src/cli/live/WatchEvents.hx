@@ -35,7 +35,7 @@ class WatchEvents {
 	/** The events file of the watch this process runs under, or null outside one. */
 	public static function current():Null<String> {
 		var path = Sys.getEnv(ENVIRONMENT);
-		return path == null || path.length == 0 ? null : path;
+		return path == null || path.isEmpty() ? null : path;
 	}
 
 	/** Whether timing events are enabled (`HAXEON_WATCH_TIMINGS=1`), checked before measuring or formatting on the hot path. */

@@ -473,7 +473,7 @@ class CallArguments {
 			case TAnonymous(name, fields):
 				if (seen.indexOf(fields) >= 0)
 					false;
-				else if (SemanticSignature.isRecursiveAnonymousName(name) && name.indexOf("unknown:") >= 0)
+				else if (SemanticSignature.isRecursiveAnonymousName(name) && name.contains("unknown:"))
 					true;
 				else {
 					seen.push(fields);

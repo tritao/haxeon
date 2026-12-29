@@ -143,7 +143,7 @@ class NullIdiomsLint {
 				};
 				var raw = slice(span.start, span.end);
 				// Only rewrite simple `if (x != null) x.m(...);` without braces, metadata, or comments.
-				if (raw.indexOf("{") >= 0 || raw.indexOf("@:") >= 0 || hasComment(raw))
+				if (raw.contains("{") || raw.contains("@:") || hasComment(raw))
 					return false;
 				if (!StringTools.startsWith(raw, "if"))
 					return false;
@@ -269,8 +269,8 @@ class NullIdiomsLint {
 			return false;
 		var raw = slice(outerRange.start, outerRange.end);
 		// Must be an authored ternary (`?` and `:`), not `if (...) ... else ...`, metadata, or desugared `??` / `?.`.
-		if (StringTools.startsWith(raw, "if") || raw.indexOf("?") < 0 || raw.indexOf(":") < 0
-			|| raw.indexOf("@:") >= 0 || hasComment(raw))
+		if (StringTools.startsWith(raw, "if") || !raw.contains("?") || !raw.contains(":")
+			|| raw.contains("@:") || hasComment(raw))
 			return false;
 		var nullBranch = nullCheck.isEqual ? whenTrue : whenFalse;
 		var valueBranch = nullCheck.isEqual ? whenFalse : whenTrue;
@@ -281,9 +281,9 @@ class NullIdiomsLint {
 			var fbSpan = exprSpan(nullBranch);
 			var fbRange = expandBalancedSpan(file, fbSpan.start, fbSpan.end, outerRange.start, outerRange.end);
 			var fbText = fbRange == null ? "" : StringTools.trim(slice(fbRange.start, fbRange.end));
-			if (fbText.length > 0 && needsParensInCoalesce(nullBranch))
+			if (!fbText.isEmpty() && needsParensInCoalesce(nullBranch))
 				fbText = '($fbText)';
-			if (fbText.length > 0) {
+			if (!fbText.isEmpty()) {
 				var replacement = '$path ?? $fbText';
 				coalesceFindings.push({
 					start: outerRange.start,
@@ -331,7 +331,7 @@ class NullIdiomsLint {
 			if (sp == path)
 				return path;
 			if (StringTools.startsWith(sp, path + ".")) {
-				var rest = sp.substr(path.length + 1);
+				var rest = sp.removePrefix(path + ".");
 				return path + "?." + rest.split(".").join("?.");
 			}
 			return null;
@@ -349,18 +349,18 @@ class NullIdiomsLint {
 				if (objRange == null)
 					return null;
 				var tail = slice(objRange.end, cs.end);
-				var openParen = tail.indexOf("(");
-				if (openParen < 0)
+				var openParen = tail.find("(");
+				if (openParen == null)
 					return null;
-				prefix + "?." + method + tail.substr(openParen);
+				prefix + "?." + method + tail.slice(openParen);
 			case Call(callee, args, cs, _):
 				if (!StringTools.startsWith(callee, path + ".") || argsReferencePath(args, path))
 					return null;
 				var callText = slice(cs.start, cs.end);
 				if (!StringTools.startsWith(callText, callee))
 					return null;
-				var rest = callee.substr(path.length + 1);
-				path + "?." + rest.split(".").join("?.") + callText.substr(callee.length);
+				var rest = callee.removePrefix(path + ".");
+				path + "?." + rest.split(".").join("?.") + callText.removePrefix(callee);
 			default:
 				null;
 		};
@@ -369,9 +369,9 @@ class NullIdiomsLint {
 	/** Returns true if any expression inside `args` references `path` (which would lose flow-narrowing under `?.`). */
 	function argsReferencePath(args:Array<AstExpression>, path:String):Bool {
 		var root = path;
-		var dot = path.indexOf(".");
-		if (dot > 0)
-			root = path.substr(0, dot);
+		var parts = path.splitOnce(".");
+		if (parts != null && !parts.before.isEmpty())
+			root = parts.before;
 		for (arg in args) {
 			var sp = exprSpan(arg);
 			var range = expandBalancedSpan(file, sp.start, sp.end, 0, file.bytes.length);
@@ -384,21 +384,22 @@ class NullIdiomsLint {
 
 	static function containsIdentWord(text:String, ident:String):Bool {
 		var i = 0;
-		var len = text.length;
+		var bytes = text.utf8Bytes();
+		var len = bytes.length;
 		while (i < len) {
-			var c = StringTools.fastCodeAt(text, i);
+			var c = bytes.get(i);
 			if ((c >= "a".code && c <= "z".code) || (c >= "A".code && c <= "Z".code) || c == "_".code) {
 				var start = i;
 				i++;
 				while (i < len) {
-					var cc = StringTools.fastCodeAt(text, i);
+					var cc = bytes.get(i);
 					if ((cc >= "a".code && cc <= "z".code) || (cc >= "A".code && cc <= "Z".code)
 						|| (cc >= "0".code && cc <= "9".code) || cc == "_".code)
 						i++;
 					else
 						break;
 				}
-				if (text.substr(start, i - start) == ident)
+				if (text.slice(bytes.textIndex(start), bytes.textIndex(i)) == ident)
 					return true;
 			} else {
 				i++;
@@ -462,7 +463,7 @@ class NullIdiomsLint {
 	static function simplePath(expr:AstExpression):Null<String>
 		return switch unwrapAnnotatedExpr(expr) {
 			case Variable(name, _, _):
-				if (name.length == 0 || StringTools.startsWith(name, "$") || name.indexOf(":") >= 0)
+				if (name.isEmpty() || StringTools.startsWith(name, "$") || name.contains(":"))
 					null;
 				else
 					name;
@@ -592,5 +593,5 @@ class NullIdiomsLint {
 		return b == " ".code || b == "\t".code || b == "\r".code || b == "\n".code;
 
 	static function hasComment(text:String):Bool
-		return text.indexOf("//") >= 0 || text.indexOf("/*") >= 0;
+		return text.contains("//") || text.contains("/*");
 }

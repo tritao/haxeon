@@ -76,17 +76,17 @@ class LibraryCheck {
 			index = 0;
 		while (index < arguments.length) {
 			var argument = arguments[index++],
-				equals = StringTools.startsWith(argument, "--") ? argument.indexOf("=") : -1,
-				name = equals < 0 ? argument : argument.substr(0, equals);
+				parts = StringTools.startsWith(argument, "--") ? argument.splitOnce("=") : null,
+				name = parts == null ? argument : parts.before;
 			if (argument == "--libraries")
 				continue;
 			if (name != "--workspace" && name != "--jobs" && name != "-j") {
 				rest.push(argument);
 				continue;
 			}
-			if (equals < 0 && index >= arguments.length)
+			if (parts == null && index >= arguments.length)
 				throw new UsageError('Option "$name" requires a value');
-			var value = equals < 0 ? arguments[index++] : argument.substr(equals + 1);
+			var value = parts == null ? arguments[index++] : parts.after;
 			if (name == "--workspace") {
 				if (value == "")
 					throw new UsageError('Option "--workspace" requires a value');
@@ -127,7 +127,7 @@ class LibraryCheck {
 			if (!PackageManifest.isToml(manifestPath))
 				continue;
 			var relative = StringTools.startsWith(manifestPath, root)
-				? manifestPath.substr(root.length) : manifestPath;
+				? manifestPath.removePrefix(root) : manifestPath;
 			try {
 				var content = File.getContent(manifestPath);
 				// Before the rest of it is read: a file such as haxeon-sdk.toml is no manifest.

@@ -252,7 +252,7 @@ class BuildPlanner {
 		var normalizedRoot = haxe.io.Path.addTrailingSlash(haxe.io.Path.normalize(root)),
 			normalizedPath = haxe.io.Path.normalize(path);
 		if (StringTools.startsWith(normalizedPath, normalizedRoot))
-			return normalizedPath.substr(normalizedRoot.length);
+			return normalizedPath.removePrefix(normalizedRoot);
 		return normalizedPath;
 	}
 }

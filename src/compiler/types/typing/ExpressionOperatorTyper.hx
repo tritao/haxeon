@@ -340,13 +340,13 @@ class ExpressionOperatorTyper {
 					case KVariable:
 						var name = body.strings[body.exprArg0At(targetId)];
 						var variableSpan = body.exprSpanAt(targetId);
-						if (name.indexOf(".") < 0 && localAtColumnar(typer, body, targetId, scope) == null
+						if (!name.contains(".") && localAtColumnar(typer, body, targetId, scope) == null
 							&& scope.receiverType() != null)
 							{object: Variable("this", variableSpan), field: name};
-						else if (name.lastIndexOf(".") > 0)
+						else if (!compiler.core.QualifiedName.parentOrEmpty(name).isEmpty())
 							{
-								object: Variable(name.substring(0, name.lastIndexOf(".")), variableSpan),
-								field: name.substring(name.lastIndexOf(".") + 1)
+								object: Variable(compiler.core.QualifiedName.parentOrEmpty(name), variableSpan),
+								field: compiler.core.QualifiedName.last(name)
 							};
 						else
 							null;
@@ -452,17 +452,17 @@ class ExpressionOperatorTyper {
 		var place:Null<{owner:Null<String>, field:String}> = switch body.exprKindAt(targetId) {
 			case KVariable:
 				var name = body.strings[body.exprArg0At(targetId)];
-				if (name.indexOf(".") < 0)
+				if (!name.contains("."))
 					localAtColumnar(typer, body, targetId, scope) != null ? null : {
 						owner: session.currentContext.lexicalOwner,
 						field: name
 					};
 				else {
-					var dot = name.lastIndexOf(".");
 					{
-						owner: classReference(typer, Variable(name.substring(0, dot), body.exprSpanAt(targetId)),
+						owner: classReference(typer,
+							Variable(compiler.core.QualifiedName.parentOrEmpty(name), body.exprSpanAt(targetId)),
 							scope),
-						field: name.substring(dot + 1)
+						field: compiler.core.QualifiedName.last(name)
 					};
 				}
 			case KMember if (body.exprKindAt(body.exprArg0At(targetId)) == KVariable):

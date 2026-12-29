@@ -65,7 +65,7 @@ class PackageCompatibility {
 		var constraints:Array<String> = [];
 		for (piece in range.split(","))
 			for (term in StringTools.trim(piece).split(" "))
-				if (term.length > 0)
+				if (!term.isEmpty())
 					constraints.push(term);
 		if (constraints.length == 0)
 			return false;
@@ -74,13 +74,13 @@ class PackageCompatibility {
 			for (candidate in [">=", "<=", ">", "<", "="]) {
 				if (StringTools.startsWith(constraint, candidate)) {
 					comparator = candidate;
-					constraint = constraint.substr(candidate.length);
+					constraint = constraint.removePrefix(candidate);
 					break;
 				}
 			}
 			if (StringTools.startsWith(constraint, "^")) {
 				// The leftmost part that is not zero stays as it is, as in Cargo and npm: ^1.2 is below 2, ^0.3 below 0.4.
-				var lower = parseVersion(constraint.substr(1)),
+				var lower = parseVersion(constraint.removePrefix("^")),
 					current = parseVersion(actual);
 				if (compare(current, lower) < 0 || current[0] != lower[0]
 					|| (lower[0] == 0 && (current[1] != lower[1] || (lower[1] == 0 && current[2] != lower[2]))))
@@ -88,7 +88,7 @@ class PackageCompatibility {
 				continue;
 			}
 			if (StringTools.startsWith(constraint, "~")) {
-				var lower = parseVersion(constraint.substr(1)),
+				var lower = parseVersion(constraint.removePrefix("~")),
 					current = parseVersion(actual);
 				if (compare(current, lower) < 0 || current[0] != lower[0] || current[1] != lower[1])
 					return false;

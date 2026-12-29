@@ -12,6 +12,7 @@ import compiler.syntax.Ast.AstFieldAccess;
 import compiler.syntax.Ast.AstInterface;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
+import std.text.TextIndex;
 
 /** A variable or property of an interface and the interface that declares it. */
 typedef InterfaceProperty = {
@@ -205,14 +206,14 @@ class InterfaceProperties {
 	public static function nameSpan(span:SourceSpan, name:String):SourceSpan {
 		var text = span.file.slice(span.start, span.end);
 		for (keyword in ["var ", "final ", "function "]) {
-			var at = text.indexOf(keyword);
-			if (at < 0)
+			var at = text.splitOnce(keyword);
+			if (at == null)
 				continue;
-			var found = text.indexOf(name, at + keyword.length);
-			if (found < 0)
+			var found = at.after.splitOnce(name);
+			if (found == null)
 				continue;
-			var start = span.start + haxe.io.Bytes.ofString(text.substr(0, found)).length;
-			return new SourceSpan(span.file, start, start + haxe.io.Bytes.ofString(name).length);
+			var start = span.start + at.before.byteLength() + keyword.byteLength() + found.before.byteLength();
+			return new SourceSpan(span.file, start, start + name.byteLength());
 		}
 		return span;
 	}
@@ -225,14 +226,24 @@ class InterfaceProperties {
 	public static function classNameSpan(classDecl:AstClass):SourceSpan {
 		var span = classDecl.span,
 			text = span.file.slice(span.start, span.end),
-			simple = classDecl.name.substr(classDecl.name.lastIndexOf(".") + 1),
-			at = text.indexOf(" ");
-		while (at >= 0 && at < text.length && StringTools.isSpace(text, at))
-			at++;
-		if (at < 0 || text.substr(at, simple.length) != simple)
+			simple = compiler.core.QualifiedName.last(classDecl.name),
+			space = text.find(" ");
+		if (space == null)
 			return span;
-		var start = span.start + haxe.io.Bytes.ofString(text.substr(0, at)).length;
-		return new SourceSpan(span.file, start, start + haxe.io.Bytes.ofString(simple).length);
+		var at:TextIndex = space;
+		while (!at.equals(text.endIndex()) && isSpaceAt(text, at))
+			at = text.indexAfter(at);
+		var rest = text.slice(at);
+		if (!rest.startsWith(simple))
+			return span;
+		var start = span.start + text.slice(text.startIndex(), at).byteLength();
+		return new SourceSpan(span.file, start, start + simple.byteLength());
+	}
+
+	/** Whether the code point at `at` is whitespace, as `StringTools.isSpace` reads it. */
+	static function isSpaceAt(text:String, at:TextIndex):Bool {
+		var code = text.codePointAt(at);
+		return code == " ".code || code >= 9 && code <= 13;
 	}
 
 	static function fail(code:DiagnosticCode, message:String, span:SourceSpan):Void

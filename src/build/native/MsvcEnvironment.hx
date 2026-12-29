@@ -100,7 +100,7 @@ class MsvcEnvironment {
 			"-property",
 			"installationPath"
 		]);
-		if (install == null || install.length == 0)
+		if (install == null || install.isEmpty())
 			return false;
 		var vcvarsDirectory = StringTools.replace(Path.join([install.split("\n")[0], "VC", "Auxiliary", "Build"]), "/",
 			"\\"),
@@ -117,10 +117,10 @@ class MsvcEnvironment {
 			return false;
 		var updates = new Map<String, String>();
 		for (line in utf16(listing).split("\r\n")) {
-			var separator = line.indexOf("=");
-			if (separator <= 0)
+			var setting = line.splitOnce("=");
+			if (setting == null || setting.before.isEmpty())
 				continue;
-			updates.set(line.substr(0, separator), line.substr(separator + 1));
+			updates.set(setting.before, setting.after);
 		}
 		ProcessRunner.applyEnvironment(updates);
 		return active(tools);

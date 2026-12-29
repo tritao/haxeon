@@ -5,6 +5,7 @@ import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Ast.AstStatement;
+import std.text.TextCursor;
 
 /** One manual unconditional cleanup-and-rethrow `try/catch` found by opt-in rule `catch-cleanup-defer`. */
 typedef CatchCleanupDefer = {
@@ -142,8 +143,15 @@ class CatchCleanupDeferLint {
 		var span = stmtSpan(cleanup[0]);
 		var text = StringTools.trim(file.slice(span.start, span.end));
 		text = ~/\s+/g.replace(text, " ");
-		if (text.length > 48)
-			text = text.substr(0, 45) + "...";
+		// The preview is cut by UTF-16 units, without splitting a code point.
+		var cursor = new TextCursor(text), start = cursor.index(), cut = start, units = 0;
+		while (!cursor.atEnd()) {
+			units += cursor.advance() > 0xFFFF ? 2 : 1;
+			if (units <= 45)
+				cut = cursor.index();
+		}
+		if (units > 48)
+			text = text.slice(start, cut) + "...";
 		if (cleanup.length > 1)
 			return StringTools.endsWith(text, ";") ? '$text ...' : '$text; ...';
 		return text;
@@ -213,8 +221,8 @@ class CatchCleanupDeferLint {
 			case MethodCall(_, name, _, _):
 				CLEANUP_METHODS.indexOf(name) >= 0;
 			case Call(name, _, _):
-				var dot = name.lastIndexOf(".");
-				var leaf = dot >= 0 ? name.substr(dot + 1) : name;
+				var parts = name.splitOnceLast(".");
+				var leaf = parts != null ? parts.after : name;
 				CLEANUP_METHODS.indexOf(leaf) >= 0;
 			case GenericCall(inner, _, _):
 				isCleanupCallExpr(inner);

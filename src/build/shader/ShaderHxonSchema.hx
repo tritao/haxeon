@@ -343,8 +343,12 @@ class ShaderHxonSchema {
 			case _: 3;
 		};
 
-	static function capitalize(text:String):String
-		return text.length == 0 ? text : text.charAt(0).toUpperCase() + text.substr(1);
+	static function capitalize(text:String):String {
+		if (text.isEmpty())
+			return text;
+		var second = text.indexAfter(text.startIndex());
+		return text.slice(text.startIndex(), second).toUpperCase() + text.slice(second);
+	}
 
 	static function sortedKeys(set:Map<String, Bool>):Array<String> {
 		var result = [for (key in set.keys()) key];
@@ -380,15 +384,14 @@ class ShaderHxonSchema {
 	}
 
 	static function isValidIdentifier(name:String):Bool {
-		if (name.length == 0)
+		if (name.isEmpty())
 			return false;
-		var first = name.charCodeAt(0);
-		if (first == null || !(first == 95 || (first >= 65 && first <= 90) || (first >= 97 && first <= 122)))
+		var bytes = name.utf8Bytes(), first = bytes.get(0);
+		if (!(first == 95 || (first >= 65 && first <= 90) || (first >= 97 && first <= 122)))
 			return false;
-		for (i in 1...name.length) {
-			var c = name.charCodeAt(i);
-			if (c == null
-				|| !(c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57)))
+		for (i in 1...bytes.length) {
+			var c = bytes.get(i);
+			if (!(c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57)))
 				return false;
 		}
 		return true;

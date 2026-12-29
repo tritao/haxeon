@@ -296,22 +296,24 @@ class BodyCallTyper {
 			argCount:Int, span:SourceSpan,
 			scope:Scope):compiler.types.TypedBody.TypedExprId {
 		var b = typer.activeBuilder;
-		var dot = name.lastIndexOf(".");
-		if (dot > 0) {
+		var ownerPath = compiler.core.QualifiedName.parent(name);
+		if (ownerPath != null && !ownerPath.isEmpty()) {
 			var method = typer.session.signatureOf(name);
 			if (method != null && method.isExtern != true
 				&& (method.typeParameters == null || method.typeParameters.length == 0)
 				&& method.arguments.length == argCount && !hasRestParam(method)
-				&& typer.session.enumAbstractDecls.get(name.substring(0, dot)) == null) {
+				&& typer.session.enumAbstractDecls.get(ownerPath) == null) {
 				var info = typer.session.methodInfoOf(name);
 				if (info == null || (info.isStatic
-					&& DynamicMethods.declaration(typer.session, info.owner, name.substring(dot + 1), true) == null)) {
+					&& DynamicMethods.declaration(typer.session, info.owner, compiler.core.QualifiedName.last(name),
+					true) == null)) {
 					var argTypes = argumentTypesOf(typer, method, TypingContext.EMPTY_SUBSTITUTIONS);
 					var resType = typer.session.declarations.types.resultType(method,
 						TypingContext.EMPTY_SUBSTITUTIONS);
 					if (argTypes.length == argCount && areSimpleCallTypes(typer, method, argTypes, resType)) {
 						if (info != null)
-							MemberAccess.method(typer.session, info.owner, name.substring(dot + 1), span);
+							MemberAccess.method(typer.session, info.owner, compiler.core.QualifiedName.last(name),
+								span);
 						else if (method.visibility.isInternal())
 							compiler.types.InternalAccess.require(typer.session.declarations.sourcePackages, name,
 								method.span,
@@ -467,10 +469,9 @@ class BodyCallTyper {
 			var direct = tryFastDirectNamedCallId(typer, name, body, argStartSrc, argCount, span, scope);
 			if (direct != compiler.types.TypedBody.TypedExprId.NONE)
 				return direct;
-			var dot = name.lastIndexOf(".");
-			if (dot > 0) {
-				var prefix = name.substring(0, dot);
-				var memberName = name.substring(dot + 1);
+			var prefix = compiler.core.QualifiedName.parent(name);
+			if (prefix != null && !prefix.isEmpty()) {
+				var memberName = compiler.core.QualifiedName.last(name);
 				// Import expansion may have qualified a bare constructor with another enum than the one expected here, whose
 				// constructor of that name wins (`typeNamedCall`); only a constructor of the expected enum, or one where no enum
 				// is expected, is built directly.
@@ -489,7 +490,7 @@ class BodyCallTyper {
 						if (fast != compiler.types.TypedBody.TypedExprId.NONE)
 							return fast;
 					} else if (prefix != "this" && prefix != "super") {
-						if (prefix.indexOf(".") > 0) {
+						if (prefix.contains(".") && !prefix.startsWith(".")) {
 							var pathId = resolveColumnarReceiverPathId(typer, prefix, span, scope);
 							if (pathId != compiler.types.TypedBody.TypedExprId.NONE) {
 								var fast = tryFastMethodCallOnId(typer, pathId, memberName, body, argStartSrc, argCount,
@@ -556,10 +557,9 @@ class BodyCallTyper {
 	static function resolveColumnarReceiverPathId(typer:BodyTyper, path:String, span:SourceSpan,
 			scope:Scope):compiler.types.TypedBody.TypedExprId {
 		var b = typer.activeBuilder;
-		var firstDot = path.indexOf(".");
-		if (firstDot <= 0)
+		if (!path.contains(".") || path.startsWith("."))
 			return compiler.types.TypedBody.TypedExprId.NONE;
-		var seg0 = path.substring(0, firstDot);
+		var segments = path.split("."), seg0 = segments[0];
 		var curId = compiler.types.TypedBody.TypedExprId.NONE;
 		if (seg0 == "this") {
 			if (typer.context.memberInitializer)
@@ -604,10 +604,11 @@ class BodyCallTyper {
 				return compiler.types.TypedBody.TypedExprId.NONE;
 			}
 		}
-		var pos = firstDot + 1;
-		while (pos < path.length) {
-			var nextDot = path.indexOf(".", pos);
-			var seg = nextDot < 0 ? path.substring(pos) : path.substring(pos, nextDot);
+		for (index in 1...segments.length) {
+			var seg = segments[index];
+			// A dot at the very end starts no segment.
+			if (index == segments.length - 1 && seg.isEmpty())
+				break;
 			var curType = b.exprTypeAt(curId);
 			switch curType {
 				case TInstance(NominalKind.Class, className, args)
@@ -624,9 +625,6 @@ class BodyCallTyper {
 				default:
 					return compiler.types.TypedBody.TypedExprId.NONE;
 			}
-			if (nextDot < 0)
-				break;
-			pos = nextDot + 1;
 		}
 		return curId;
 	}
@@ -739,7 +737,7 @@ class BodyCallTyper {
 	static function constantReferenceType(typer:BodyTyper, name:String, owner:Null<String>,
 			span:SourceSpan):Null<CompilerType> {
 		name = typer.session.staticReference(name);
-		var type = name.indexOf(".") < 0 ? bareConstantType(typer, name, owner, span) : qualifiedConstantType(typer,
+		var type = !name.contains(".") ? bareConstantType(typer, name, owner, span) : qualifiedConstantType(typer,
 			name, span);
 		return type == null || compiler.types.Monomorphs.contains(type) ? null : type;
 	}
@@ -860,9 +858,7 @@ class BodyCallTyper {
 
 	static function posInfosExpression(typer:BodyTyper, span:SourceSpan):AstExpression {
 		var owner = BodyTyper.parentPath(typer.context.name),
-			separator = typer.context.name.lastIndexOf("."),
-			method = separator < 0 ? typer.context.name : typer.context.name.substring(separator + 1,
-				typer.context.name.length);
+			method = compiler.core.QualifiedName.last(typer.context.name);
 		return ObjectLiteral([
 			{name: "fileName", value: StringLiteral(span.file.path, span), span: span},
 			{name: "lineNumber", value: IntegerLiteral(span.file.lineAt(span.start), span), span: span},

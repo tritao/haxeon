@@ -353,7 +353,7 @@ class JsonSchemaGenerator {
 		if (reads != null)
 			readSource(reads, span);
 		var prose = DeclarationComments.prose(comment);
-		if (prose.length == 0)
+		if (prose.isEmpty())
 			return members;
 		var result = members.filter(member -> member.name != DESCRIPTION);
 		result.push({name: DESCRIPTION, json: text(prose)});
@@ -364,9 +364,9 @@ class JsonSchemaGenerator {
 	static function constants(values:Array<{name:String, key:String}>):Array<String> {
 		var result:Array<String> = [];
 		for (value in values) {
-			var colon = value.key.indexOf(":"),
-				raw = value.key.substr(colon + 1),
-				json = switch value.key.substr(0, colon) {
+			var split = value.key.splitOnce(":"),
+				raw = split == null ? value.key : split.after,
+				json = switch (split == null ? "" : split.before) {
 					case "string": text(raw);
 					case "int64":
 						var parts = raw.split(":"),

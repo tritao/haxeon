@@ -153,7 +153,7 @@ class NoUnsafeCastLint {
 
 	/** Whether `name` is one no value can be tested against, as far as the file tells: see `fix`. */
 	static function isErased(name:String, program:AstProgram):Bool {
-		if (name == "Dynamic" || name == "Any" || name == "Void" || name == "EnumValue" || name.length == 1)
+		if (name == "Dynamic" || name == "Any" || name == "Void" || name == "EnumValue" || name.codePointCount() == 1)
 			return true;
 		for (alias in program.aliases)
 			if (alias.name == name)
@@ -373,7 +373,8 @@ class NoUnsafeCastLint {
 	public static function importsErasedType(imports:Array<AstImport>, name:String,
 			resolve:(String) -> Null<ImportTarget>):Bool {
 		for (item in imports) {
-			var last = item.path.substr(item.path.lastIndexOf(".") + 1);
+			var parts = item.path.splitOnceLast(".");
+			var last = parts != null ? parts.after : item.path;
 			if ((item.alias ?? last) != name)
 				continue;
 			var target = resolve(item.path);

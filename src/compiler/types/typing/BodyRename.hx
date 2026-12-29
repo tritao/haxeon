@@ -26,25 +26,27 @@ class BodyRename {
 
 	/** `name` with each whole segment that is the declaration's name replaced by the function's. */
 	public function name(name:String):String {
-		var index = name.indexOf(from);
-		if (index < 0)
+		var found = name.find(from);
+		if (found == null)
 			return name;
-		var renamed:Null<StringBuf> = null, kept = 0;
-		while (index >= 0) {
-			var end = index + from.length;
-			if ((index == 0 || StringTools.fastCodeAt(name, index - 1) == ":".code)
-				&& (end == name.length || StringTools.fastCodeAt(name, end) == ":".code)) {
+		var bytes = name.utf8Bytes(), length = from.byteLength();
+		var renamed:Null<StringBuf> = null, kept = name.startIndex();
+		while (found != null) {
+			var at = name.slice(name.startIndex(), found).byteLength(), end = at + length;
+			var next = name.indexAfter(found);
+			if ((at == 0 || bytes.get(at - 1) == ":".code) && (end == bytes.length || bytes.get(end) == ":".code)) {
 				if (renamed == null)
 					renamed = new StringBuf();
-				renamed.addSub(name, kept, index - kept);
+				renamed.add(name.slice(kept, found));
 				renamed.add(to);
-				kept = end;
+				kept = bytes.textIndex(end);
+				next = kept;
 			}
-			index = name.indexOf(from, kept > index ? kept : index + 1);
+			found = name.find(from, next);
 		}
 		if (renamed == null)
 			return name;
-		renamed.addSub(name, kept, name.length - kept);
+		renamed.add(name.slice(kept));
 		return renamed.toString();
 	}
 

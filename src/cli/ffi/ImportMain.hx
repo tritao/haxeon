@@ -34,7 +34,7 @@ class ImportMain {
 		var manifestPath:Null<String> = null;
 		for (arg in args)
 			if (StringTools.startsWith(arg, "--manifest="))
-				manifestPath = arg.substring(arg.indexOf("=") + 1);
+				manifestPath = arg.removePrefix("--manifest=");
 		var manifest:Null<ResolvedFfiImport> = manifestPath == null ? null : FfiImportManifest.resolve(manifestPath,
 			Path.directory(manifestPath)),
 			config = manifest == null ? null : manifest.config,
@@ -66,23 +66,23 @@ class ImportMain {
 			if (StringTools.startsWith(arg, "--manifest="))
 				continue;
 			else if (StringTools.startsWith(arg, "--target="))
-				target = arg.substring(9);
+				target = arg.removePrefix("--target=");
 			else if (StringTools.startsWith(arg, "--language="))
-				language = arg.substring(11);
+				language = arg.removePrefix("--language=");
 			else if (StringTools.startsWith(arg, "--cxx-profile="))
-				profile = arg.substring(arg.indexOf("=") + 1);
+				profile = arg.removePrefix("--cxx-profile=");
 			else if (StringTools.startsWith(arg, "--std="))
-				standard = arg.substring(6);
+				standard = arg.removePrefix("--std=");
 			else if (StringTools.startsWith(arg, "--clang="))
-				clang = arg.substring(8);
+				clang = arg.removePrefix("--clang=");
 			else if (StringTools.startsWith(arg, "--output="))
-				output = arg.substring(9);
+				output = arg.removePrefix("--output=");
 			else if (StringTools.startsWith(arg, "--include="))
-				includes.push(arg.substring(10));
+				includes.push(arg.removePrefix("--include="));
 			else if (StringTools.startsWith(arg, "--define="))
-				defines.push(arg.substring(9));
+				defines.push(arg.removePrefix("--define="));
 			else if (StringTools.startsWith(arg, "--compile-commands="))
-				compileCommands = arg.substring(arg.indexOf("=") + 1);
+				compileCommands = arg.removePrefix("--compile-commands=");
 			else if (arg == "--cxx-trivial-values")
 				trivialValues = true;
 			else if (arg == "--cxx-lifetimes")
@@ -90,37 +90,37 @@ class ImportMain {
 			else if (arg == "--cxx-virtual")
 				cxxVirtual = true;
 			else if (StringTools.startsWith(arg, "--cxx-owned=")) {
-				var mapping = arg.substring(arg.indexOf("=") + 1),
-					separator = mapping.indexOf("=");
-				if (separator <= 0 || separator == mapping.length - 1)
+				var mapping = arg.removePrefix("--cxx-owned="),
+					parts = mapping.splitOnce("=");
+				if (parts == null || parts.before.isEmpty() || parts.after.isEmpty())
 					return usageError('Invalid --cxx-owned mapping "$mapping"; expected <factory>=<release>');
-				cxxOwnership.set(mapping.substring(0, separator), mapping.substr(separator + 1));
+				cxxOwnership.set(parts.before, parts.after);
 			} else if (StringTools.startsWith(arg, "--cxx-thunks="))
-				cxxThunksPath = arg.substring(arg.indexOf("=") + 1);
+				cxxThunksPath = arg.removePrefix("--cxx-thunks=");
 			else if (StringTools.startsWith(arg, "--library="))
-				library = arg.substring(10);
+				library = arg.removePrefix("--library=");
 			else if (StringTools.startsWith(arg, "--interface="))
-				interfaceName = arg.substring(12);
+				interfaceName = arg.removePrefix("--interface=");
 			else if (StringTools.startsWith(arg, "--depends="))
-				dependencies.push(arg.substring(10));
+				dependencies.push(arg.removePrefix("--depends="));
 			else if (StringTools.startsWith(arg, "--source-label="))
-				sourceLabel = arg.substring(15);
+				sourceLabel = arg.removePrefix("--source-label=");
 			else if (StringTools.startsWith(arg, "--haxe-output-dir="))
-				haxeOutputDir = arg.substring(arg.indexOf("=") + 1);
+				haxeOutputDir = arg.removePrefix("--haxe-output-dir=");
 			else if (StringTools.startsWith(arg, "--haxe-source-manifest="))
-				haxeSourceManifestPath = arg.substring(arg.indexOf("=") + 1);
+				haxeSourceManifestPath = arg.removePrefix("--haxe-source-manifest=");
 			else if (StringTools.startsWith(arg, "--cxx-select="))
-				cxxSelections.push(arg.substring(arg.indexOf("=") + 1));
+				cxxSelections.push(arg.removePrefix("--cxx-select="));
 			else if (StringTools.startsWith(arg, "--exclude-header="))
-				excludedHeaders.push(arg.substring(17));
-			else if (StringTools.startsWith(arg, "--") || (StringTools.startsWith(arg, "-") && arg.length > 1))
+				excludedHeaders.push(arg.removePrefix("--exclude-header="));
+			else if (StringTools.startsWith(arg, "--") || (StringTools.startsWith(arg, "-") && arg.byteLength() > 1))
 				return usageError('Unknown FFI import option "$arg"', true);
 			else
 				paths.push(arg);
 		if (paths.length == 0 && manifest != null)
 			paths.push(manifest.header);
 		if (manifest != null && manifest.config.cxxThunks && cxxThunksPath == null) {
-			if (output.length == 0)
+			if (output.isEmpty())
 				return usageError("FFI manifest cxxThunks requires --output so the generated source path can be derived");
 			cxxThunksPath = Path.withoutExtension(output) + "-thunks.cpp";
 		}
@@ -150,7 +150,7 @@ class ImportMain {
 			return usageError("--haxe-source-manifest requires --haxe-output-dir");
 		if (language == "c++" && clang == "clang")
 			clang = "clang++";
-		if (target.length == 0 || output.length == 0 || paths.length != 1)
+		if (target.isEmpty() || output.isEmpty() || paths.length != 1)
 			return usageError("Missing required options (--target, --output, and one header path)", true);
 		var cxxResult = language == "c++" ? CxxHeaderImporter.importHeader(paths[0], target, includes, clang, library,
 			interfaceName, dependencies,

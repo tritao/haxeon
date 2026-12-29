@@ -114,7 +114,7 @@ class HeapInspector {
 			return status;
 		}
 		for (line in output.split("\n"))
-			if (line.indexOf("live blocks") >= 0 || line.indexOf("unresolved type") >= 0)
+			if (line.contains("live blocks") || line.contains("unresolved type"))
 				Sys.println(line);
 		Sys.println('report=$reportPath');
 		return 0;
@@ -125,7 +125,7 @@ class HeapInspector {
 			throw new InternalError("Capture manifest has no artifacts");
 		var relative:Dynamic = Reflect.field(artifacts, name);
 		if (!(relative is String) || relative == "" || Path.isAbsolute(relative)
-			|| relative.indexOf("..") >= 0)
+			|| relative.contains(".."))
 			throw new InternalError('Capture manifest has no valid $name artifact');
 		return Path.join([directory, relative]);
 	}

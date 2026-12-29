@@ -332,7 +332,7 @@ class ManifestPolicyLint {
 		var prefix = Path.addTrailingSlash(Path.normalize(wsRoot));
 		var normalized = Path.removeTrailingSlashes(Path.normalize(path));
 		if (StringTools.startsWith(normalized, prefix))
-			return normalized.substr(prefix.length);
+			return normalized.removePrefix(prefix);
 		return normalized == Path.removeTrailingSlashes(Path.normalize(wsRoot)) ? "." : normalized;
 	}
 
@@ -388,8 +388,8 @@ class ManifestPolicyLint {
 								var rightInside = isInsideDirectory(rightRoot.absPath, right.directory);
 								if (leftInside != rightInside)
 									!leftInside;
-								else if (left.directory.length != right.directory.length)
-									left.directory.length < right.directory.length;
+								else if (left.directory.byteLength() != right.directory.byteLength())
+									left.directory.byteLength() < right.directory.byteLength();
 								else
 									false;
 							};
@@ -479,17 +479,17 @@ class ManifestPolicyLint {
 
 	/** Whether `name` is valid kebab-case: `[a-z]`, then `[a-z0-9]` or `-` immediately followed by `[a-z0-9]`. */
 	public static function isKebabCasePackageName(name:String):Bool {
-		if (name.length == 0)
+		if (name.isEmpty())
 			return false;
-		var first = StringTools.fastCodeAt(name, 0);
+		var bytes = name.utf8Bytes(), first = bytes.get(0);
 		if (first < "a".code || first > "z".code)
 			return false;
-		var last = StringTools.fastCodeAt(name, name.length - 1);
+		var last = bytes.get(bytes.length - 1);
 		if (!isLowerAlnum(last))
 			return false;
 		var prevHyphen = false;
-		for (index in 1...name.length) {
-			var code = StringTools.fastCodeAt(name, index);
+		for (index in 1...bytes.length) {
+			var code = bytes.get(index);
 			if (code == "-".code) {
 				if (prevHyphen)
 					return false;
@@ -634,7 +634,7 @@ class ManifestPolicyLint {
 			root:String):Bool {
 		var prefix = Path.addTrailingSlash(Path.normalize(root)), relativePath = Path.normalize(manifest);
 		if (StringTools.startsWith(relativePath, prefix))
-			relativePath = relativePath.substr(prefix.length);
+			relativePath = relativePath.removePrefix(prefix);
 		for (entry in allowlist) {
 			var normalized = Path.removeTrailingSlashes(StringTools.replace(StringTools.trim(entry), "\\", "/"));
 			if (normalized == "")
@@ -673,9 +673,9 @@ class ManifestPolicyLint {
 	static function valueLine(content:String, key:String, value:String, ?section:String):Int {
 		var lines = content.split("\n"), start = keyLine(content, key, section);
 		for (index in start - 1...lines.length) {
-			if (lines[index].indexOf('"$value"') >= 0 || lines[index].indexOf('\'$value\'') >= 0)
+			if (lines[index].contains('"$value"') || lines[index].contains('\'$value\''))
 				return index + 1;
-			if (lines[index].indexOf("]") >= 0)
+			if (lines[index].contains("]"))
 				break;
 		}
 		return start;

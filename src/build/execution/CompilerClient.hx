@@ -206,7 +206,8 @@ class CompilerClient {
 		var home = sources.home, compilerSource = sources.compilerSource;
 		var serverMode = serverMode(session != null || profilePort != null);
 		// A one-shot server keeps no session for a lint to share.
-		var outputKey = TextDigest.sha256(Json.stringify([projectRoot, buildRoot, output, target])).substr(0, 16);
+		var digest = TextDigest.sha256(Json.stringify([projectRoot, buildRoot, output, target])),
+			outputKey = digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(16));
 		if (serverMode == "once")
 			return background ? 0 : lint != null ? fallback() : runOneShotServer(command, sources, arguments, buildRoot,
 				fallback, session, false, profilePort, outputKey);
@@ -499,9 +500,9 @@ class CompilerClient {
 			var libraryVariable = Sys.systemName() == "Mac" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH",
 				existingLibraryPath = ProcessRunner.environmentValue(libraryVariable),
 				libraryEntries = build.HashLinkPath.libraryPath(home),
-				libraryPath = (existingLibraryPath != null && existingLibraryPath.length > 0
+				libraryPath = (existingLibraryPath != null && !existingLibraryPath.isEmpty()
 					? libraryEntries.concat([existingLibraryPath]) : libraryEntries)
-					.filter(value -> value.length > 0)
+					.filter(value -> !value.isEmpty())
 					.join(":"),
 				launch = program.concat([statePath]).map(SysTools.quoteUnixArg).join(" ");
 			// The shell redirects its own three streams first, so neither the worker nor the subshell that
@@ -597,9 +598,8 @@ class CompilerClient {
 		return code >= "0".code && code <= "9".code ? code - "0".code : code - "a".code + 10;
 
 	static function pooledLockName(prefix:String, key:String):String {
-		var digest = TextDigest.sha256(key),
-			slot = ((hexDigit(StringTools.fastCodeAt(digest, 0)) << 4)
-				| hexDigit(StringTools.fastCodeAt(digest, 1))) & 0x3f;
+		var digest = TextDigest.sha256(key).utf8Bytes(),
+			slot = ((hexDigit(digest.get(0)) << 4) | hexDigit(digest.get(1))) & 0x3f;
 		return prefix + "-" + StringTools.hex(slot, 2).toLowerCase() + ".lock";
 	}
 
@@ -962,7 +962,7 @@ class CompilerClient {
 		};
 		var directories = build.HashLinkPath.libraryPath(home),
 			existing = ProcessRunner.environmentValue(variable);
-		if (existing != null && existing.length > 0)
+		if (existing != null && !existing.isEmpty())
 			directories.push(existing);
 		var environment = new Map<String, String>();
 		environment.set(variable, directories.join(Sys.systemName() == "Windows" ? ";" : ":"));
@@ -1045,8 +1045,8 @@ class CompilerClient {
 	static function startWindowsWorker(home:String, launchArguments:Array<String>, logPath:String):Int {
 		var existingPath = ProcessRunner.environmentValue("PATH"),
 			pathEntries = build.HashLinkPath.libraryPath(home),
-			path = (existingPath != null && existingPath.length > 0 ? pathEntries.concat([existingPath]) : pathEntries)
-				.filter(value -> value.length > 0)
+			path = (existingPath != null && !existingPath.isEmpty() ? pathEntries.concat([existingPath]) : pathEntries)
+				.filter(value -> !value.isEmpty())
 				.join(";");
 		var keys = ["PATH", "HAXEON_WORKER_LOG"],
 			values = [path, logPath],
@@ -1064,7 +1064,7 @@ class CompilerClient {
 			content = '@start "" /b ${launch.join(" ")} > "%HAXEON_WORKER_LOG%" 2>&1 < nul\r\n';
 		File.saveContent(script, content);
 		var shell = ProcessRunner.environmentValue("ComSpec");
-		if (shell == null || shell.length == 0)
+		if (shell == null || shell.isEmpty())
 			shell = "cmd.exe";
 		try {
 			var command = new std.process.Command(shell).args(["/d", "/c", script]).directory(home)
@@ -1115,13 +1115,13 @@ class CompilerClient {
 	/** The per-user directory holding worker programs, connection metadata, and logs. */
 	static function sessionDirectory():String {
 		var configured = ProcessRunner.environmentValue("HAXEON_COMPILER_SESSION_DIR");
-		if (configured != null && configured.length > 0)
+		if (configured != null && !configured.isEmpty())
 			return configured;
 		var local = Sys.systemName() == "Windows" ? ProcessRunner.environmentValue("LOCALAPPDATA") : null;
-		if (local != null && local.length > 0)
+		if (local != null && !local.isEmpty())
 			return Path.join([local, "haxeon", "compiler"]);
 		var cache = ProcessRunner.environmentValue("XDG_CACHE_HOME");
-		if (cache == null || cache.length == 0) {
+		if (cache == null || cache.isEmpty()) {
 			var homeDirectory = ProcessRunner.environmentValue(Sys.systemName() == "Windows" ? "USERPROFILE" : "HOME");
 			cache = Path.join([homeDirectory == null ? "" : homeDirectory, ".cache"]);
 		}
@@ -1329,7 +1329,7 @@ class CompilerClient {
 			retireSeconds:Float = RETIRE_SECONDS,
 			answerSeconds:Float = 1):Void {
 		var deadline = Sys.time() + retireSeconds;
-		var outputSuffix = currentKey.substr(version.length),
+		var outputSuffix = currentKey.removePrefix(version),
 			resident:Array<{statePath:String, modified:Float, memory:Float, busy:Bool}> = [],
 			currentMemory = 0.0;
 		// One listing serves the whole pass: a user's session directory holds thousands of logs and peaks, and every build
@@ -1402,7 +1402,7 @@ class CompilerClient {
 			if (!FileSystem.exists(process))
 				return null;
 			var commandLine = CompilerMemory.readProcFile(process + "/cmdline");
-			if (commandLine.indexOf(Path.withoutDirectory(statePath)) < 0)
+			if (!commandLine.contains(Path.withoutDirectory(statePath)))
 				return null;
 			return CompilerMemory.ofProcess(pid);
 		} catch (_:haxe.Exception) {

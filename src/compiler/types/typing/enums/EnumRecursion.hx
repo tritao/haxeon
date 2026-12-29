@@ -55,7 +55,7 @@ class EnumRecursion {
 		var recorder = session.declarations.reads;
 		if (recorder != null)
 			for (key in reached(root)) {
-				var declaration = key.substr(key.indexOf(":") + 1);
+				var split = key.splitOnce(":"), declaration = split == null ? key : split.after;
 				recorder.read(compiler.semantic.DeclarationFacts.FactAspect.Shape, declaration);
 				if (nodes.exists(key))
 					recorder.read(compiler.semantic.DeclarationFacts.FactAspect.Members, declaration);
@@ -292,7 +292,7 @@ class EnumRecursion {
 	/** The node of `key` ("enum:" or "value:" and a declaration's name), or null when no enum or value class has the name. */
 	function makeNode(key:String):Null<PayloadDependencyNode> {
 		if (StringTools.startsWith(key, "enum:")) {
-			var declaration = session.enumDecls.entry(key.substr("enum:".length));
+			var declaration = session.enumDecls.entry(key.removePrefix("enum:"));
 			if (declaration == null) return null;
 			var arguments = [for (parameter in declaration.typeParameters)
 				TTypeParameter(DeclarationId.of(declaration.name), parameter)];
@@ -301,7 +301,7 @@ class EnumRecursion {
 				[for (constructor in declaration.cases) for (parameter in constructor.params)
 				session.representation.enumParameterType(declaration.typeParameters, parameter, instance)]);
 		}
-		var declaration = session.classDecls.entry(key.substr("value:".length));
+		var declaration = session.classDecls.entry(key.removePrefix("value:"));
 		if (declaration == null) return null;
 		var arguments = [for (parameter in declaration.typeParameters)
 			TTypeParameter(DeclarationId.of(declaration.name), parameter)];

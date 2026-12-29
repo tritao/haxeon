@@ -1,5 +1,6 @@
 package lint;
 
+import std.text.TextCursor;
 import build.WorkspaceManifest;
 import build.WorkspaceManifest.WorkspaceLintPolicy;
 import compiler.core.InternalError;
@@ -363,7 +364,7 @@ class LayeringLint {
 
 	/** Whether a policy entry names units by path: a package name has no `/`. */
 	static function isPath(pattern:String):Bool
-		return pattern.indexOf("/") >= 0;
+		return pattern.contains("/");
 
 	/**
 	 * Loads the `split-packages` policy: whether it is denied from the first of `policyPath` and `workspacePath` that says, and
@@ -441,8 +442,8 @@ class LayeringLint {
 	static function validatePattern(pattern:String, policyPath:String):Void {
 		if (isPath(pattern))
 			return;
-		var star = pattern.indexOf("*");
-		if (star >= 0 && star != pattern.length - 1)
+		var parts = pattern.splitOnce("*");
+		if (parts != null && !parts.after.isEmpty())
 			throw new InternalError('$policyPath: "$pattern" may hold "*" only at its end');
 	}
 
@@ -450,8 +451,8 @@ class LayeringLint {
 	function matchesPattern(pattern:String, unit:LayeringUnit):Bool {
 		if (isPath(pattern))
 			return matchesPath(new PathGlob(pattern), unit);
-		var star = pattern.indexOf("*");
-		return star < 0 ? unit.name == pattern : StringTools.startsWith(unit.name, pattern.substr(0, star));
+		var parts = pattern.splitOnce("*");
+		return parts == null ? unit.name == pattern : StringTools.startsWith(unit.name, parts.before);
 	}
 
 	function unitMatchesAnyForbid(unit:LayeringUnit):Bool {
@@ -520,13 +521,13 @@ class LayeringLint {
 				throw new InternalError('$policyPath: "$pattern" matches no unit of the workspace');
 			return matched;
 		}
-		var star = pattern.indexOf("*");
-		if (star >= 0 && star != pattern.length - 1)
+		var parts = pattern.splitOnce("*");
+		if (parts != null && !parts.after.isEmpty())
 			throw new InternalError('$policyPath: "$pattern" may hold "*" only at its end');
-		var prefix = pattern.substr(0, star),
+		var prefix = parts == null ? "" : parts.before,
 			found = [
 				for (unit in units)
-					if (star < 0 ? unit.name == pattern : StringTools.startsWith(unit.name, prefix)) unit
+					if (parts == null ? unit.name == pattern : StringTools.startsWith(unit.name, prefix)) unit
 			];
 		if (found.length == 0)
 			throw new InternalError('$policyPath: "$pattern" matches no unit of the workspace');
@@ -537,7 +538,7 @@ class LayeringLint {
 	function matchesPath(glob:PathGlob, unit:LayeringUnit):Bool {
 		if (!StringTools.startsWith(unit.manifest, root))
 			return false;
-		var manifest = unit.manifest.substr(root.length), directory = Path.directory(manifest);
+		var manifest = unit.manifest.removePrefix(root), directory = Path.directory(manifest);
 		if (StringTools.endsWith(glob.pattern, ".toml"))
 			return glob.matches(manifest);
 		return glob.matches(directory)
@@ -554,7 +555,7 @@ class LayeringLint {
 						for (file in sources(root))
 							if (!owners.exists(file)) {
 								var current = best.get(file);
-								if (current == null || root.length > current.root.length)
+								if (current == null || root.byteLength() > current.root.byteLength())
 									best.set(file, {unit: unit, root: root});
 							}
 			for (file => owner in best) {
@@ -565,7 +566,7 @@ class LayeringLint {
 					directoryOwners.set(directory, inDirectory = []);
 				if (inDirectory.indexOf(owner.unit) < 0)
 					inDirectory.push(owner.unit);
-				var relative = Path.withoutExtension(file.substr(owner.root.length)).split("/"),
+				var relative = Path.withoutExtension(file.removePrefix(owner.root)).split("/"),
 					module = relative.join("."),
 					withModule = modules.get(module);
 				if (withModule == null)
@@ -700,7 +701,7 @@ class LayeringLint {
 		for (unit in units) {
 			for (root in unit.roots)
 				for (file in sources(root)) {
-					var relative = Path.withoutExtension(file.substr(root.length)).split("/");
+					var relative = Path.withoutExtension(file.removePrefix(root)).split("/");
 					var relModule = relative.join(".");
 					addOwner(moduleOwners, relModule, unit);
 					if (relative.length > 1)
@@ -818,7 +819,7 @@ class LayeringLint {
 		for (unit in units) {
 			for (root in unit.roots)
 				for (file in sources(root)) {
-					var relative = Path.withoutExtension(file.substr(root.length)).split("/");
+					var relative = Path.withoutExtension(file.removePrefix(root)).split("/");
 					var stem = relative[relative.length - 1];
 					var declared = declaredPackage(file);
 					if (declared != null) {
@@ -942,40 +943,42 @@ class LayeringLint {
 		var source:Null<String> = try File.getContent(path) catch (_:haxe.Exception) null;
 		if (source == null)
 			return null;
-		var i = 0, len = source.length;
+		var bytes = source.utf8Bytes(), i = 0, len = bytes.length;
 		// Skip UTF-8 BOM if present.
-		if (len > 0 && source.charCodeAt(0) == 0xFEFF)
-			i = 1;
+		if (len >= 3 && bytes.get(0) == 0xEF && bytes.get(1) == 0xBB && bytes.get(2) == 0xBF)
+			i = 3;
 		while (i < len) {
-			var c = source.charCodeAt(i);
+			var c = bytes.get(i);
 			if (c == 32 || c == 9 || c == 10 || c == 13) {
 				i++;
-			} else if (c == "/".code && i + 1 < len && source.charCodeAt(i + 1) == "/".code) {
+			} else if (c == "/".code && i + 1 < len && bytes.get(i + 1) == "/".code) {
 				i += 2;
-				while (i < len && source.charCodeAt(i) != 10)
+				while (i < len && bytes.get(i) != 10)
 					i++;
-			} else if (c == "/".code && i + 1 < len && source.charCodeAt(i + 1) == "*".code) {
+			} else if (c == "/".code && i + 1 < len && bytes.get(i + 1) == "*".code) {
 				i += 2;
-				while (i + 1 < len && !(source.charCodeAt(i) == "*".code && source.charCodeAt(i + 1) == "/".code))
+				while (i + 1 < len && !(bytes.get(i) == "*".code && bytes.get(i + 1) == "/".code))
 					i++;
 				i = i + 2 <= len ? i + 2 : len;
 			} else
 				break;
 		}
-		if (i + 7 > len || source.substr(i, 7) != "package")
+		if (!new TextCursor(source, bytes.textIndex(i)).skipText("package"))
 			return null;
-		var after = i + 7 < len ? source.charCodeAt(i + 7) : -1;
-		if (after != null && (after == "_".code || (after >= "a".code && after <= "z".code)
+		var after = i + 7 < len ? bytes.get(i + 7) : -1;
+		if ((after == "_".code || (after >= "a".code && after <= "z".code)
 			|| (after >= "A".code && after <= "Z".code) || (after >= "0".code && after <= "9".code)))
 			return null;
 		i += 7;
-		var semi = source.indexOf(";", i);
-		if (semi < 0)
+		var semi = i;
+		while (semi < len && bytes.get(semi) != ";".code)
+			semi++;
+		if (semi == len)
 			return null;
-		var raw = source.substring(i, semi), buf = new StringBuf();
-		for (k in 0...raw.length) {
-			var ch = raw.charCodeAt(k);
-			if (ch == null || ch == 32 || ch == 9 || ch == 10 || ch == 13)
+		var buf = new StringBuf();
+		for (k in i...semi) {
+			var ch = bytes.get(k);
+			if (ch == 32 || ch == 9 || ch == 10 || ch == 13)
 				continue;
 			if (ch == ".".code || ch == "_".code || (ch >= "a".code && ch <= "z".code)
 				|| (ch >= "A".code && ch <= "Z".code) || (ch >= "0".code && ch <= "9".code))
@@ -1062,7 +1065,7 @@ class LayeringLint {
 			var rp = candidate.rootPackage;
 			if (dotted != rp && !StringTools.startsWith(dotted, rp + "."))
 				continue;
-			var tail = dotted == rp ? "" : dotted.substr(rp.length + 1);
+			var tail = dotted == rp ? "" : dotted.removePrefix(rp + ".");
 			if (wildcard) {
 				var dir = tail == "" ? "" : StringTools.replace(tail, ".", "/") + "/";
 				for (root in candidate.roots)
@@ -1230,7 +1233,7 @@ class LayeringLint {
 	static function qualifiedPath(tokens:Array<Token>, index:Int):Null<Array<String>> {
 		var path:Array<String> = [];
 		while (index < tokens.length && tokens[index].kind == TokenKind.Identifier && isWord(tokens[index].text)) {
-			var word = tokens[index].text, first = word.charCodeAt(0);
+			var word = tokens[index].text, first = word.utf8Bytes().get(0);
 			path.push(word);
 			if (first >= "A".code && first <= "Z".code)
 				return path.length > 1 ? path : null;
@@ -1253,15 +1256,16 @@ class LayeringLint {
 			line:Int):Void {
 		if (name == "")
 			return;
-		var qualified = name.indexOf(".") < 0 && packageName.length > 0 ? packageName.join(".") + "." + name : name;
+		var qualified = !name.contains(".") && packageName.length > 0 ? packageName.join(".") + "." + name : name;
 		references.grants.push({name: qualified, metadata: metadata, line: line});
 	}
 
 	static function isWord(text:String):Bool {
-		if (text.length == 0)
+		if (text.isEmpty())
 			return false;
-		for (index in 0...text.length) {
-			var code = text.charCodeAt(index);
+		var bytes = text.utf8Bytes();
+		for (index in 0...bytes.length) {
+			var code = bytes.get(index);
 			if (!(code == "_".code || (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code)
 				|| (index > 0 && code >= "0".code && code <= "9".code)))
 				return false;
@@ -1274,11 +1278,11 @@ class LayeringLint {
 		var lines = File.getContent(manifest).split("\n"), inDependencies = false;
 		for (index in 0...lines.length) {
 			var line = StringTools.trim(lines[index]);
-			if (line.indexOf("dependencies") >= 0) {
-				if (line.indexOf('dependencies.$name]') >= 0)
+			if (line.contains("dependencies")) {
+				if (line.contains('dependencies.$name]'))
 					return index + 1;
 				// An array of names may be on the key's own line.
-				if (line.indexOf('"$name"') >= 0)
+				if (line.contains('"$name"'))
 					return index + 1;
 				inDependencies = true;
 			} else if (inDependencies

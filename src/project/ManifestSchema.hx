@@ -21,8 +21,8 @@ class ManifestSchema {
 
 	/** Rejects a `value` that is not a single file name: empty, `.`, `..`, or with a path separator. */
 	public static function validatePathSegment(value:Null<String>, label:String):Void {
-		if (value == null || value.length == 0 || value == "." || value == ".." || value.indexOf("/") >= 0
-			|| value.indexOf("\\") >= 0)
+		if (value == null || value.isEmpty() || value == "." || value == ".." || value.contains("/")
+			|| value.contains("\\"))
 			throw new InternalError('Invalid $label "$value"');
 	}
 
@@ -189,7 +189,7 @@ class ManifestObject {
 			throw new InternalError('$context "$field" must be an array of strings');
 		var result:Array<String> = [];
 		for (item in (cast value:Array<Dynamic>)) {
-			if (!(item is String) || (cast item:String).length == 0)
+			if (!(item is String) || (cast item:String).isEmpty())
 				throw new InternalError('$context "$field" must contain only non-empty strings');
 			result.push(cast item);
 		}
@@ -222,7 +222,7 @@ class ManifestObject {
 	}
 
 	function nonEmptyString(value:Dynamic, field:String):String {
-		if (!(value is String) || (cast value:String).length == 0)
+		if (!(value is String) || (cast value:String).isEmpty())
 			throw new InternalError('$context requires a non-empty "$field" string');
 		return cast value;
 	}

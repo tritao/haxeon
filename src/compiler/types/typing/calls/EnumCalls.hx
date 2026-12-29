@@ -412,22 +412,21 @@ class EnumCalls {
 			};
 			if (path == null)
 				return -1;
-			var constructor = path.indexOf(".") < 0 ? uniqueEnumCaseInfo(path, 0, candidate.span) : enumCaseInfo(path);
+			var constructor = !path.contains(".") ? uniqueEnumCaseInfo(path, 0, candidate.span) : enumCaseInfo(path);
 			return constructor == null || constructor.params.length > 0 ? -1 : constructor.index;
 		}
 		return -1;
 	}
 
 	public function enumCaseInfo(name:String):Null<EnumConstructorInfo> {
-		var separator = name.lastIndexOf(".");
-		if (separator < 0)
+		var qualifier = compiler.core.QualifiedName.parent(name);
+		if (qualifier == null)
 			return null;
-		var qualifier = name.substring(0, separator),
-			qualifiedType = session.declarations.enumQualifierType(qualifier),
+		var qualifiedType = session.declarations.enumQualifierType(qualifier),
 			resolvedEnumId = enumId(qualifiedType);
 		if (resolvedEnumId == null || !session.enumDecls.existsById(resolvedEnumId.symbol))
 			return null;
-		return enumCaseInfoResolved(qualifier, qualifiedType, resolvedEnumId, name.substring(separator + 1));
+		return enumCaseInfoResolved(qualifier, qualifiedType, resolvedEnumId, compiler.core.QualifiedName.last(name));
 	}
 
 	/** The constructor `caseName` of the enum `qualifier` names, as `enumCaseInfo` finds `qualifier.caseName`. */

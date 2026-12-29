@@ -151,7 +151,7 @@ class AllocationReport {
 		for (frame in frames) {
 			var name = ~/^(\$[^:]*:)+/.replace(frame, "");
 			if (!Lambda.exists(LIBRARY_PREFIXES, prefix -> StringTools.startsWith(name, prefix))
-				&& name.indexOf("(<generated>") < 0)
+				&& !name.contains("(<generated>"))
 				return frame;
 		}
 		return frames.length > 0 ? frames[0] : "?";
@@ -162,7 +162,7 @@ class AllocationReport {
 		var index = frames.length;
 		while (index-- > 0)
 			for (entry in COMPILER_PHASES)
-				if (frames[index].indexOf(entry.frame) >= 0)
+				if (frames[index].contains(entry.frame))
 					return entry.phase;
 		return "other";
 	}

@@ -1535,7 +1535,7 @@ class PackageManifest {
 				throw new UsageError('$path "publish.vendor" must be a table of directories');
 			for (name in vendorTable.keys()) {
 				var directory:Dynamic = vendorTable.rawField(name);
-				if (!(directory is String) || (cast directory:String).length == 0)
+				if (!(directory is String) || (cast directory:String).isEmpty())
 					throw new InternalError('$path requires a non-empty "publish.vendor.$name" string');
 				vendor.set(name, cast directory);
 			}
@@ -1628,17 +1628,17 @@ class PackageManifest {
 
 	/** A dotted Haxe package path: one or more `.`-separated segments matching `[a-z_][a-zA-Z0-9_]*`. */
 	static function isDottedPackagePath(value:String):Bool {
-		if (value.length == 0)
+		if (value.isEmpty())
 			return false;
 		for (part in value.split(".")) {
-			if (part.length == 0)
+			if (part.isEmpty())
 				return false;
-			var first = part.charCodeAt(0);
-			if (first == null || !((first >= 97 && first <= 122) || first == 95))
+			var bytes = part.utf8Bytes(), first = bytes.get(0);
+			if (!((first >= 97 && first <= 122) || first == 95))
 				return false;
-			for (index in 1...part.length) {
-				var code = part.charCodeAt(index);
-				if (code == null || (!isAsciiLetter(code) && (code < 48 || code > 57) && code != 95))
+			for (index in 1...bytes.length) {
+				var code = bytes.get(index);
+				if ((!isAsciiLetter(code) && (code < 48 || code > 57) && code != 95))
 					return false;
 			}
 		}
@@ -1651,14 +1651,14 @@ class PackageManifest {
 		if (parts.length < 2)
 			return false;
 		for (part in parts) {
-			if (part.length == 0)
+			if (part.isEmpty())
 				return false;
-			var first = part.charCodeAt(0);
-			if (first == null || (!isAsciiLetter(first) && first != 95))
+			var bytes = part.utf8Bytes(), first = bytes.get(0);
+			if ((!isAsciiLetter(first) && first != 95))
 				return false;
-			for (index in 1...part.length) {
-				var code = part.charCodeAt(index);
-				if (code == null || (!isAsciiLetter(code) && (code < 48 || code > 57) && code != 95))
+			for (index in 1...bytes.length) {
+				var code = bytes.get(index);
+				if ((!isAsciiLetter(code) && (code < 48 || code > 57) && code != 95))
 					return false;
 			}
 		}
@@ -1833,7 +1833,7 @@ class PackageManifest {
 	public static function expandShorthand(raw:Dynamic, path:String):Dynamic {
 		var name:Dynamic = Reflect.field(raw, "name");
 		if (name != null) {
-			if (!(name is String) || (cast name:String).length == 0)
+			if (!(name is String) || (cast name:String).isEmpty())
 				throw new UsageError('$path "name" must be a non-empty string');
 			var packageData:Dynamic = Reflect.field(raw, "package");
 			if (packageData == null) {
@@ -1851,7 +1851,7 @@ class PackageManifest {
 		if (dependencies is Array) {
 			var table:Dynamic = {};
 			for (dependency in (cast dependencies:Array<Dynamic>)) {
-				if (!(dependency is String) || (cast dependency:String).length == 0)
+				if (!(dependency is String) || (cast dependency:String).isEmpty())
 					throw new UsageError('$path "dependencies" written as an array must hold only names of workspace dependencies');
 				var dependencyName:String = cast dependency;
 				if (Reflect.hasField(table, dependencyName))
@@ -1956,7 +1956,7 @@ class PackageManifest {
 	 * the nearest enclosing workspace file and a path below it; any other path is returned unchanged.
 	 */
 	static function resolveWorkspacePath(value:String, manifestPath:String, wsContext:Null<WorkspaceContext>):String {
-		if (value.indexOf(WORKSPACE_VARIABLE) < 0)
+		if (!value.contains(WORKSPACE_VARIABLE))
 			return value;
 		if (value != WORKSPACE_VARIABLE && !StringTools.startsWith(value, WORKSPACE_VARIABLE + "/"))
 			throw new UsageError('$manifestPath path "$value" may use $WORKSPACE_VARIABLE only as its first directory');
@@ -1965,7 +1965,7 @@ class PackageManifest {
 		if (wsContext.error != null)
 			throw new InternalError(wsContext.error);
 		return relativePath(absoluteDirectory(manifestPath),
-			Path.join([wsContext.root, value.substr(WORKSPACE_VARIABLE.length + 1)]));
+			Path.join([wsContext.root, value.removePrefix(WORKSPACE_VARIABLE).removePrefix("/")]));
 	}
 
 	/** The normalized absolute directory of the manifest at `manifestPath`, which may be relative to the current one. */
@@ -2131,7 +2131,7 @@ class PackageManifest {
 	public static function resolveTestInputs(inputs:Array<String>, path:String):Array<String>
 		return [
 			for (input in inputs)
-				input.indexOf(WORKSPACE_VARIABLE) < 0
+				!input.contains(WORKSPACE_VARIABLE)
 				? input : resolveWorkspacePath(input, path, findWorkspaceContext(path))
 		];
 

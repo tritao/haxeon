@@ -51,7 +51,7 @@ class DiffIntrinsics {
 			typeOf:(AstExpression) -> CompilerType,
 			pathOf:(AstExpression) -> Null<compiler.types.typing.keypaths.KeyPathTyping.KeyPathDefinition>,
 			readsInPlace:(AstExpression) -> Bool):AstExpression {
-		var operation = name.substr(name.lastIndexOf(".") + 1);
+		var operation = compiler.core.QualifiedName.last(name);
 		switch operation {
 			case "fingerprint":
 				expectArguments(name, arguments, 1, span);

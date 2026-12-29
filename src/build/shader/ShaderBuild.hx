@@ -101,7 +101,7 @@ class ShaderBuild {
 			var content = ~/\/\*[\s\S]*?\*\//g.replace(File.getContent(path), "");
 			if (!~/^\s*@program(?:\s|$)/m.match(content))
 				continue;
-			var parts = Path.withoutExtension(path.substr(root.length + 1)).split("/");
+			var parts = Path.withoutExtension(path.slice(path.utf8Bytes().textIndex(root.byteLength() + 1))).split("/");
 			if (!~/^[A-Z]/.match(parts[parts.length - 1])
 				|| Lambda.exists(parts, part -> !~/^[A-Za-z_][A-Za-z0-9_]*$/.match(part)))
 				throw new UsageError(path + ": shader paths must use Haxe identifiers with an uppercase filename");
@@ -212,12 +212,12 @@ class ShaderBuild {
 				warning = pattern.matched(4) == "warning",
 				message = pattern.matched(5);
 			var base = Path.addTrailingSlash(Path.normalize(project)),
-				name = StringTools.startsWith(path, base) ? path.substr(base.length) : path;
+				name = StringTools.startsWith(path, base) ? path.removePrefix(base) : path;
 			var code = warning ? DiagnosticCode.SHADER_WARNING : DiagnosticCode.SHADER_ERROR,
 				label = style == "short" ? code : (warning ? "warning" : "error") + '[$code]';
-			if (message.indexOf("non-opaque uniforms outside a block") >= 0)
+			if (message.contains("non-opaque uniforms outside a block"))
 				message = "Declare numeric uniforms inside a layout(std140, binding=N) uniform block";
-			if (message.indexOf("'#version'") >= 0)
+			if (message.contains("'#version'"))
 				message = "Remove #version. The shader tool sets the version for each target.";
 			var rendered = '$name:${number < 1 ? 1 : number}:${column < 1 ? 1 : column}: $label: $message';
 			if (seen.exists(rendered))
@@ -229,7 +229,7 @@ class ShaderBuild {
 				if (number <= source.length) {
 					Sys.stderr().writeString(' $number | ${source[number - 1]}\n');
 					Sys.stderr()
-						.writeString(' ${StringTools.lpad("", " ", Std.string(number).length)} | ${StringTools.lpad("^", " ", column < 1 ? 1 : column)}\n');
+						.writeString(' ${StringTools.lpad("", " ", Std.string(number).byteLength())} | ${StringTools.lpad("^", " ", column < 1 ? 1 : column)}\n');
 				}
 			}
 		}

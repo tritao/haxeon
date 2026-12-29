@@ -36,7 +36,7 @@ class AotBuild {
 		var toolchain:Null<String> = null, publish = true;
 		for (argument in arguments)
 			if (StringTools.startsWith(argument, "--toolchain="))
-				toolchain = argument.substr("--toolchain=".length);
+				toolchain = argument.removePrefix("--toolchain=");
 			else if (argument == "--no-publish")
 				publish = false;
 			else

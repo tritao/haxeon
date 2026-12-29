@@ -103,14 +103,13 @@ class NullSafety {
 			return;
 		}
 		// A member of `owner` is named `owner.member`.
-		if (source.length <= owner.length || StringTools.fastCodeAt(source, owner.length) != ".".code
-			|| !StringTools.startsWith(source, owner))
+		if (!source.startsWith(owner) || !source.removePrefix(owner).startsWith("."))
 			return;
-		var member = source.substr(owner.length + 1);
+		var member = source.removePrefix(owner).removePrefix(".");
 		var field = UnitKind.initializedField(source);
 		if (field != null)
-			member = field.substr(field.lastIndexOf(".") + 1);
-		if (member.indexOf(".") >= 0 || member.indexOf("$") >= 0)
+			member = compiler.core.QualifiedName.last(field);
+		if (member.contains(".") || member.contains("$"))
 			return;
 		// A class's copy of an interface default is the interface's code: the interface's rules and metadata decide its mode, as
 		// they decide the default's own check, and its warnings are the interface's (`compiler.semantic.InterfaceDefaults`).
@@ -134,13 +133,12 @@ class NullSafety {
 	 * name that is not the function's is no module-level function.
 	 */
 	function enterModuleFunction(context:TypingContext, name:String):Void {
-		var dot = name.lastIndexOf(".");
-		if (dot < 0 || name.indexOf("$") >= 0)
+		var module = compiler.core.QualifiedName.parent(name);
+		if (module == null || name.contains("$"))
 			return;
 		var fn = session.signatureOf(name);
 		if (fn == null || fn.name != name || fn.isExtern == true)
 			return;
-		var module = name.substr(0, dot);
 		context.nullSafetyMode = resolve(module, {metadata: [], span: fn.span, member: _ -> null},
 			fn.metadata == null ? [] : fn.metadata);
 	}
@@ -250,7 +248,7 @@ class NullSafety {
 		if (known != null && known.path == file.path)
 			return known;
 		var standardLibrary = file.isStandardLibrarySource,
-			typePath = NullSafetyRule.typePath(modulePathOf(owner, span), owner.substr(owner.lastIndexOf(".") + 1));
+			typePath = NullSafetyRule.typePath(modulePathOf(owner, span), compiler.core.QualifiedName.last(owner));
 		fold.reset();
 		for (rule in rules)
 			if (!(standardLibrary && rule.path == "") && rule.matches(typePath))
@@ -262,22 +260,24 @@ class NullSafety {
 
 	/** A module's dot path from the type's package and its file's name, which holds wherever the file was loaded from. */
 	static function modulePathOf(owner:String, span:SourceSpan):String {
-		var file = fileModule(span), dot = owner.lastIndexOf(".");
-		if (dot < 0)
+		var file = fileModule(span), pack = compiler.core.QualifiedName.parent(owner);
+		if (pack == null)
 			return file;
 		// A private type's path holds its module as `_Module` (`pack._Module.Type`), which is no package of it.
-		var pack = owner.substr(0, dot), last = pack.lastIndexOf(".");
-		if (pack.substr(last + 1) == "_" + file)
-			pack = last < 0 ? "" : pack.substr(0, last);
+		if (compiler.core.QualifiedName.last(pack) == "_" + file)
+			pack = compiler.core.QualifiedName.parentOrEmpty(pack);
 		return pack == "" ? file : pack + "." + file;
 	}
 
 	/** The module name of the file `span` is in: its file name without the directory or `.hx`. */
 	static function fileModule(span:SourceSpan):String {
-		var path = span.file.path,
-			slash = Std.int(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"))),
-			file = path.substr(slash + 1);
-		return StringTools.endsWith(file, ".hx") ? file.substr(0, file.length - 3) : file;
+		var file = span.file.path;
+		for (separator in ["/", "\\"]) {
+			var parts = file.splitOnceLast(separator);
+			if (parts != null)
+				file = parts.after;
+		}
+		return file.removeSuffix(".hx");
 	}
 
 	/** The mode `@:nullSafety(...)` states; bare `@:nullSafety` and legacy `@:nullSafety(Loose)` map to Strict. */
@@ -286,8 +286,7 @@ class NullSafety {
 			return Strict;
 		var mode = entry.arguments.length == 1 ? switch entry.arguments[0] {
 			case Variable(name, _):
-				var dot = name.lastIndexOf(".");
-				switch (dot >= 0 ? name.substr(dot + 1) : name) {
+				switch compiler.core.QualifiedName.last(name) {
 					case "Off": Off;
 					case "Loose", "Strict": Strict;
 					case "StrictThreaded": StrictThreaded;
@@ -471,7 +470,7 @@ class NullSafety {
 
 	/** The name a message gives a callee: a method's or function's own name, `new` for a constructor. */
 	static function displayName(callee:String):String
-		return callee.substr(callee.lastIndexOf(".") + 1);
+		return compiler.core.QualifiedName.last(callee);
 
 	static function unfoldNull(type:CompilerType):CompilerType
 		return switch type {
@@ -659,8 +658,8 @@ class NullSafety {
 		};
 
 	static function baseTypeName(owner:String):String {
-		var lt = owner.indexOf("<");
-		return lt < 0 ? owner : owner.substr(0, lt);
+		var parts = owner.splitOnce("<");
+		return parts == null ? owner : parts.before;
 	}
 
 	function isStrictClass(owner:String):Bool {
@@ -673,12 +672,12 @@ class NullSafety {
 	}
 
 	function isStrictFunction(callee:String):Bool {
-		if (callee.length == 0 || callee.indexOf("$") >= 0 || StringTools.startsWith(callee, "__"))
+		if (callee.isEmpty() || callee.contains("$") || callee.startsWith("__"))
 			return false;
-		var lastDot = callee.lastIndexOf(".");
-		if (lastDot > 0) {
-			var owner = baseTypeName(callee.substr(0, lastDot));
-			var member = callee.substr(lastDot + 1);
+		var module = compiler.core.QualifiedName.parent(callee);
+		if (module != null && !module.isEmpty()) {
+			var owner = baseTypeName(module);
+			var member = compiler.core.QualifiedName.last(callee);
 			var decl = declarationOf(owner);
 			if (decl != null) {
 				var memberMeta = decl.member(member);
@@ -689,9 +688,8 @@ class NullSafety {
 			}
 		}
 		var fn = session.signatureOf(callee);
-		if (fn == null || lastDot < 0 || fn.name != callee || fn.isExtern == true)
+		if (fn == null || module == null || fn.name != callee || fn.isExtern == true)
 			return false;
-		var module = callee.substr(0, lastDot);
 		var resolved = resolve(module, {metadata: [], span: fn.span, member: _ -> null},
 			fn.metadata == null ? [] : fn.metadata);
 		return resolved == Strict || resolved == StrictThreaded;
@@ -702,12 +700,11 @@ class NullSafety {
 			return false;
 		var signature = session.signatureOf(callee);
 		if (signature == null) {
-			var lastDot = callee.lastIndexOf(".");
-			if (lastDot > 0) {
-				var owner = callee.substr(0, lastDot);
+			var owner = compiler.core.QualifiedName.parent(callee);
+			if (owner != null && !owner.isEmpty()) {
 				var base = baseTypeName(owner);
 				if (base != owner)
-					signature = session.signatureOf(base + callee.substr(lastDot));
+					signature = session.signatureOf(base + "." + compiler.core.QualifiedName.last(callee));
 			}
 		}
 		if (signature == null || position > signature.arguments.length)

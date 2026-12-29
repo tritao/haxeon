@@ -107,7 +107,7 @@ class HostBindings {
 	}
 
 	static function isUpper(name:String):Bool {
-		var code = StringTools.fastCodeAt(name, 0);
+		var code = name.utf8Bytes().get(0);
 		return code >= "A".code && code <= "Z".code;
 	}
 }

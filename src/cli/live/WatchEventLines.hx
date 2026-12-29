@@ -62,7 +62,7 @@ class WatchEventLines {
 		pending = new StringBuf();
 		state.release();
 		var target = path;
-		if (text.length > 0 && target != null)
+		if (!text.isEmpty() && target != null)
 			WatchEvents.append(target, text);
 		writing.release();
 		return done;

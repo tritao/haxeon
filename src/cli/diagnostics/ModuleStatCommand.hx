@@ -142,7 +142,7 @@ class ModuleStatCommand {
 						+ '${fn.instructions.length} instructions');
 					for (at in 0...fn.instructions.length) {
 						var instruction = fn.instructions[at];
-						Sys.println('  ${leftPad(at, 5)} ${pad(opcodeName(instruction.opcode).substr(1), 14)} ${instruction.operands}');
+						Sys.println('  ${leftPad(at, 5)} ${pad(opcodeName(instruction.opcode).removePrefix("O"), 14)} ${instruction.operands}');
 					}
 				}
 			if (!found) {
@@ -233,7 +233,8 @@ class ModuleStatCommand {
 			opcode: opcode, n: n
 		}];
 		ranked.sort((a, b) -> b.n - a.n);
-		return [for (entry in ranked.slice(0, 12)) opcodeName(entry.opcode).substr(1) + " " + entry.n].join(", ");
+		return [for (entry in ranked.slice(0, 12)) opcodeName(entry.opcode).removePrefix("O") + " " + entry.n]
+			.join(", ");
 	}
 
 	static function pad(text:String, width:Int):String

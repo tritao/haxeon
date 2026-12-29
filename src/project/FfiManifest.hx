@@ -166,7 +166,7 @@ class FfiImportManifest {
 			throw new InternalError('${raw.context} "$field" must be an object mapping C++ declarations to release functions');
 		for (key in value.keys()) {
 			var release:Dynamic = value.rawField(key);
-			if (key.length == 0 || !(release is String) || (cast release:String).length == 0)
+			if (key.isEmpty() || !(release is String) || (cast release:String).isEmpty())
 				throw new InternalError('${raw.context} "$field" must map non-empty declaration names to non-empty release function names');
 			result.set(key, cast release);
 		}

@@ -350,8 +350,9 @@ class BuiltinMethodCalls {
 
 	/** Whether the compiler implements the built-in method `name` (`std.builtin.ArrayMethods.push`), declared `extern`. */
 	public static function implementsBuiltinMethod(name:String):Bool {
-		var dot = name.lastIndexOf(".");
-		return dot > 0 && builtinIntrinsics(name.substr(0, dot)).indexOf(name.substr(dot + 1)) >= 0;
+		var module = compiler.core.QualifiedName.parent(name);
+		return module != null && !module.isEmpty()
+			&& builtinIntrinsics(module).contains(compiler.core.QualifiedName.last(name));
 	}
 
 	/** The methods the compiler implements of the built-in type whose methods `module` declares. */

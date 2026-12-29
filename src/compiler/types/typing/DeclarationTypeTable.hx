@@ -827,10 +827,9 @@ class DeclarationTypeTable implements DeclarationTypes {
 	}
 
 	function fieldSpan(key:String):SourceSpan {
-		var dot = key.lastIndexOf("."),
-			classTable = classes,
-			owner = classTable == null ? null : classTable.get(key.substr(0, dot)),
-			name = key.substr(dot + 1);
+		var classTable = classes,
+			owner = classTable == null ? null : classTable.get(compiler.core.QualifiedName.parentOrEmpty(key)),
+			name = compiler.core.QualifiedName.last(key);
 		if (owner != null)
 			for (field in owner.fields)
 				if (field.name == name)

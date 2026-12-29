@@ -248,7 +248,7 @@ class LocalBindingLint extends BindingWalker {
 
 	override function written(name:String, declaration:Int, span:SourceSpan):Void {
 		// A write to a field or element of a local does not rebind it.
-		if (declaration != BindingWalker.NONE && name.indexOf(".") < 0)
+		if (declaration != BindingWalker.NONE && !name.contains("."))
 			writes.set(declaration, true);
 	}
 
@@ -270,7 +270,7 @@ class LocalBindingLint extends BindingWalker {
 			initializer:Null<AstExpression>, nameSpan:Null<SourceSpan>):Void {
 		kinds.set(declaration, kind);
 		// The parser's own names, an inline function's parameters declared again at a call, and `_` are not the author's.
-		if (nameSpan == null || name.length == 0 || name.charAt(0) == "_" || reported.exists(declaration)
+		if (nameSpan == null || name.isEmpty() || StringTools.startsWith(name, "_") || reported.exists(declaration)
 			|| (inlining != null && inlining.expanding.length > 0))
 			return;
 		// The binding just declared is the last; the alternatives of a case pattern bind one name, so start below them.

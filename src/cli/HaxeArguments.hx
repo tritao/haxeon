@@ -100,10 +100,10 @@ class HaxeArguments {
 			var line = unquote(StringTools.trim(rawLine));
 			if (line == "" || StringTools.startsWith(line, "#"))
 				continue;
-			var space = line.indexOf(" ");
-			if (StringTools.startsWith(line, "-") && space > 0) {
-				result.push(unquote(line.substr(0, space)));
-				result.push(unquote(StringTools.trim(line.substr(space + 1))));
+			var parts = line.splitOnce(" ");
+			if (StringTools.startsWith(line, "-") && parts != null) {
+				result.push(unquote(parts.before));
+				result.push(unquote(StringTools.trim(parts.after)));
 			} else
 				result.push(line);
 		}
@@ -140,7 +140,7 @@ class HaxeArguments {
 			case "-r", "-resource": "--resource";
 			case "-x": "-x";
 			case _ if (StringTools.startsWith(argument, "-") && !StringTools.startsWith(argument, "--")
-				&& argument.length > 2): "-" + argument;
+				&& argument.codePointCount() > 2): "-" + argument;
 			case _: argument;
 		};
 
@@ -242,9 +242,9 @@ class HaxeArguments {
 				case "--define":
 					defines.push(requireValue(argument.value, value));
 				case "--library":
-					var library = requireValue(argument.value, value), colon = library.indexOf(":");
-					if (colon > 0 && colon < library.length - 1)
-						libraries.push({name: library.substr(0, colon), version: library.substr(colon + 1)});
+					var library = requireValue(argument.value, value), parts = library.splitOnce(":");
+					if (parts != null && !parts.before.isEmpty() && !parts.after.isEmpty())
+						libraries.push({name: parts.before, version: parts.after});
 					else
 						unsupported.push('${argument.value} $library: give the version (-lib $library:VERSION), or declare the dependency in haxeon.toml; Haxeon does not read haxelib\'s global repository');
 				case "--hl":
@@ -366,10 +366,10 @@ class HaxeArguments {
 
 	/** A value without the quotes around it, as Haxe reads an .hxml line. */
 	static function unquote(value:String):String {
-		if (value.length >= 2) {
-			var first = value.charAt(0), last = value.charAt(value.length - 1);
-			if ((first == '"' && last == '"') || (first == "'" && last == "'"))
-				return value.substr(1, value.length - 2);
+		if (value.byteLength() >= 2) {
+			for (quote in ['"', "'"])
+				if (StringTools.startsWith(value, quote) && StringTools.endsWith(value, quote))
+					return value.removePrefix(quote).removeSuffix(quote);
 		}
 		return value;
 	}

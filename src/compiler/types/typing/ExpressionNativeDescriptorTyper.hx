@@ -507,7 +507,7 @@ class ExpressionNativeDescriptorTyper {
 					case _: throw new CompileError(new Diagnostic(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 						"@:renamedFrom requires exactly one string literal", annotation.span));
 				};
-				if (oldName.length == 0)
+				if (oldName.isEmpty())
 					fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, "@:renamedFrom cannot name an empty field",
 						annotation.span);
 				result.push({
@@ -667,7 +667,7 @@ class ExpressionNativeDescriptorTyper {
 		if (reads != null && span.file.origin.byteLength > 0)
 			reads.read(compiler.semantic.DeclarationFacts.FactAspect.Snapshot, span.file.path);
 		var prose = DeclarationComments.prose(comment);
-		return prose.length == 0 ? null : prose;
+		return prose.isEmpty() ? null : prose;
 	}
 
 	static function descriptorEnumValues(typer:ExpressionTyper, type:CompilerType):Null<Array<String>> {
@@ -682,7 +682,7 @@ class ExpressionNativeDescriptorTyper {
 				for (entry in closed) {
 					if (!StringTools.startsWith(entry.key, "string:"))
 						return null;
-					var raw = entry.key.substr("string:".length);
+					var raw = entry.key.removePrefix("string:");
 					if (values.indexOf(raw) < 0)
 						values.push(raw);
 				}

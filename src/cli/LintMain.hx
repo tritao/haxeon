@@ -29,15 +29,15 @@ class LintMain {
 			if (flag == null)
 				break;
 			if (StringTools.startsWith(flag, "--stdlib="))
-				stdlib = flag.substr("--stdlib=".length);
+				stdlib = flag.removePrefix("--stdlib=");
 			else if (flag == "--fix")
 				fix = true;
 			else if (flag == "--projects")
 				projects = true;
 			else if (StringTools.startsWith(flag, "--workspace="))
-				workspace = flag.substr("--workspace=".length);
+				workspace = flag.removePrefix("--workspace=");
 			else if (StringTools.startsWith(flag, "--layering="))
-				policy = flag.substr("--layering=".length);
+				policy = flag.removePrefix("--layering=");
 			else {
 				rest.push(flag);
 				break;

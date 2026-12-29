@@ -41,7 +41,7 @@ class NativeCompilerCache {
 		if (search == null)
 			return null;
 		for (directory in search.split(windows ? ";" : ":")) {
-			if (directory.length == 0)
+			if (directory.isEmpty())
 				continue;
 			var candidate = Path.join([directory, windows ? "ccache.exe" : "ccache"]);
 			if (FileSystem.exists(candidate) && !FileSystem.isDirectory(candidate))
@@ -113,6 +113,6 @@ class NativeCompilerCache {
 			shared.push(left[index]);
 		}
 		var result = shared.join("/");
-		return result.length == 0 ? "/" : result;
+		return result.isEmpty() ? "/" : result;
 	}
 }

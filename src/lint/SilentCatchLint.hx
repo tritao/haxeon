@@ -256,8 +256,8 @@ class SilentCatchLint {
 			case MethodCall(_, name, _, _):
 				CLEANUP_METHODS.indexOf(name) >= 0;
 			case Call(name, _, _):
-				var dot = name.lastIndexOf(".");
-				var leaf = dot >= 0 ? name.substr(dot + 1) : name;
+				var parts = name.splitOnceLast(".");
+				var leaf = parts != null ? parts.after : name;
 				CLEANUP_METHODS.indexOf(leaf) >= 0;
 			case GenericCall(inner, _, _):
 				isCleanupCallExpr(inner);

@@ -164,12 +164,12 @@ class ToolchainCheck {
 			return null;
 		var ids:Array<String> = [];
 		for (line in File.getContent(path).split("\n")) {
-			var separator = line.indexOf("=");
-			if (separator <= 0)
+			var setting = line.splitOnce("=");
+			if (setting == null || setting.before.isEmpty())
 				continue;
-			var key = line.substr(0, separator);
+			var key = setting.before;
 			if (key == "ID" || key == "ID_LIKE")
-				for (id in StringTools.replace(StringTools.replace(line.substr(separator + 1), '"', ""), "'",
+				for (id in StringTools.replace(StringTools.replace(setting.after, '"', ""), "'",
 					"").split(" "))
 					ids.push(StringTools.trim(id));
 		}

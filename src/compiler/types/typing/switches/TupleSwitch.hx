@@ -45,12 +45,15 @@ class TupleSwitch {
 		return true;
 	}
 
+	static function startsLowerOrUnderscore(name:String):Bool {
+		var first = name.utf8Bytes().get(0);
+		return first == "_".code || (first >= "a".code && first <= "z".code);
+	}
+
 	static function isWholeValuePattern(value:AstExpression):Bool
 		return switch value {
 			case Variable(name, _):
-				var first = name.charCodeAt(0);
-				name.indexOf(".") < 0 && first != null
-					&& (first == "_".code || (first >= "a".code && first <= "z".code));
+				!name.isEmpty() && !name.contains(".") && startsLowerOrUnderscore(name);
 			case Capture(_, inner, _): isWholeValuePattern(inner);
 			case NullLiteral(_): true;
 			default: false;
@@ -125,14 +128,13 @@ class TupleSwitch {
 	static function structureFields(fields:Array<{path:String, value:String}>, prefix:String):String {
 		var names:Array<String> = [], parts:Array<String> = [];
 		for (field in fields)
-			if (field.path.indexOf(prefix) == 0) {
-				var rest = field.path.substr(prefix.length), dot = rest.indexOf(".");
-				var name = dot < 0 ? rest : rest.substr(0, dot);
-				if (names.indexOf(name) < 0)
+			if (field.path.startsWith(prefix)) {
+				var name = compiler.core.QualifiedName.first(field.path.removePrefix(prefix));
+				if (!names.contains(name))
 					names.push(name);
 			}
 		for (name in names) {
-			var path = prefix + name, nested = [for (field in fields) if (field.path.indexOf(path + ".") == 0) field];
+			var path = prefix + name, nested = [for (field in fields) if (field.path.startsWith(path + ".")) field];
 			// A field matched by its own fields reads as their structure; one captured as a whole as its pattern.
 			if (nested.length > 0)
 				parts.push('$name: ${structureFields(nested, path + ".")}');
@@ -217,7 +219,10 @@ class TupleSwitch {
 			}
 			var rest = missing(session, bodyTyper, types, matching, column + 1, false);
 			if (rest != null)
-				return {witness: [key.substr(key.indexOf(":") + 1)].concat(rest)};
+				{
+				var split = key.splitOnce(":");
+				return {witness: [split == null ? key : split.after].concat(rest)};
+			}
 		}
 		return {witness: null};
 	}

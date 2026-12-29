@@ -30,7 +30,7 @@ class TypeParameterMembers {
 		var display = switch receiverType {
 			case TTypeParameter(owner, parameter):
 				var ownerName:String = owner.name;
-				ownerName.substr(ownerName.lastIndexOf(".") + 1) + "." + parameter;
+				compiler.core.QualifiedName.last(ownerName) + "." + parameter;
 			default:
 				return receiverId;
 		};

@@ -121,7 +121,10 @@ class CMakeInvocation {
 			return null;
 		for (line in File.getContent(cache).split("\n"))
 			if (StringTools.startsWith(line, name + ":"))
-				return StringTools.trim(line.substr(line.indexOf("=") + 1));
+				{
+				var setting = line.splitOnce("=");
+				return StringTools.trim(setting == null ? line : setting.after);
+			}
 		return null;
 	}
 

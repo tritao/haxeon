@@ -592,17 +592,18 @@ class CatchStringLint {
 	}
 
 	static function containsWholeWord(text:String, word:String):Bool {
-		var from = 0;
+		var bytes = text.utf8Bytes(), from = text.startIndex();
 		while (true) {
-			var idx = text.indexOf(word, from);
-			if (idx < 0)
+			var found = text.find(word, from);
+			if (found == null)
 				return false;
-			var beforeOk = idx == 0 || !isIdentPart(text.charCodeAt(idx - 1));
-			var afterIdx = idx + word.length;
-			var afterOk = afterIdx >= text.length || !isIdentPart(text.charCodeAt(afterIdx));
+			var idx = text.slice(text.startIndex(), found).byteLength();
+			var beforeOk = idx == 0 || !isIdentPart(bytes.get(idx - 1));
+			var afterIdx = idx + word.byteLength();
+			var afterOk = afterIdx >= bytes.length || !isIdentPart(bytes.get(afterIdx));
 			if (beforeOk && afterOk)
 				return true;
-			from = idx + 1;
+			from = text.indexAfter(found);
 		}
 	}
 

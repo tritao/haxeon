@@ -211,10 +211,10 @@ class ObjectInitShorthandLint {
 	}
 
 	static function startsUppercase(name:String):Bool {
-		if (name.length == 0)
+		if (name.isEmpty())
 			return false;
-		var c = name.charCodeAt(0);
-		return c != null && c >= "A".code && c <= "Z".code;
+		var c = name.utf8Bytes().get(0);
+		return c >= "A".code && c <= "Z".code;
 	}
 
 	static function matchClosing(code:Array<FormatToken>, open:Int, openKind:TokenKind, closeKind:TokenKind):Int {
@@ -293,5 +293,5 @@ class ObjectInitShorthandLint {
 		return end > start ? bytes.getString(start, end - start) : "";
 
 	static function hasComment(slice:String):Bool
-		return slice.indexOf("//") >= 0 || slice.indexOf("/*") >= 0;
+		return slice.contains("//") || slice.contains("/*");
 }

@@ -245,7 +245,9 @@ class CompilerInputs {
 	public static function generatedSource(resolvedPackage:ResolvedPackage, generator:ResolvedGenerator,
 			layout:TargetLayout):GeneratedSourceInputs {
 		var manifest = PackageManifest.relativePath(layout.generatorDirectory(), resolvedPackage.manifestPath),
-			directory = layout.generatorRoot(resolvedPackage.name + "-" + TextDigest.sha256(manifest).substr(0, 8),
+			digest = TextDigest.sha256(manifest),
+			directory = layout.generatorRoot(resolvedPackage.name + "-" + digest.slice(digest.startIndex(),
+				digest.utf8Bytes().textIndex(8)),
 				generator.config.name),
 			sourceRoot = Path.join([directory, "src"]);
 		return {

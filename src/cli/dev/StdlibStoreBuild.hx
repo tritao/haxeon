@@ -111,19 +111,19 @@ class StdlibStoreBuild {
 		}
 		for (argument in arguments)
 			if (StringTools.startsWith(argument, "--output="))
-				output = absolute(argument.substr("--output=".length));
+				output = absolute(argument.removePrefix("--output="));
 			else if (StringTools.startsWith(argument, "--target="))
-				addTargets(argument.substr("--target=".length));
+				addTargets(argument.removePrefix("--target="));
 			else if (StringTools.startsWith(argument, "--targets="))
-				addTargets(argument.substr("--targets=".length));
+				addTargets(argument.removePrefix("--targets="));
 			else if (argument == "--all-targets") {
 				for (item in ALL_TARGETS)
 					if (targets.indexOf(item) < 0)
 						targets.push(item);
 			} else if (StringTools.startsWith(argument, "--build-mode="))
-				addBuildModes(argument.substr("--build-mode=".length));
+				addBuildModes(argument.removePrefix("--build-mode="));
 			else if (StringTools.startsWith(argument, "--build-modes="))
-				addBuildModes(argument.substr("--build-modes=".length));
+				addBuildModes(argument.removePrefix("--build-modes="));
 			else
 				throw new InternalError('Usage: haxeon dev build-stdlib-cache [--output=DIR] [--target=TARGET[,...]] [--all-targets] [--build-mode=MODE[,...]] (unexpected "$argument")');
 		if (output == "")

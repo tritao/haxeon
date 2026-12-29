@@ -735,7 +735,7 @@ class CliBuildCommands {
 			if ((argument == "--filter" || argument == "-f") && index < arguments.length)
 				filter = arguments[index++];
 			else if (StringTools.startsWith(argument, "--filter="))
-				filter = argument.substr("--filter=".length);
+				filter = argument.removePrefix("--filter=");
 			else
 				throw new UsageError('A Wasm test run takes only --filter TEXT after --, not "$argument": a Wasm module has no time limit or other options');
 		}
@@ -802,7 +802,7 @@ class CliBuildCommands {
 			key = compilation.directory + "\n" + main + "\n" + (output == null ? "" : output),
 			program = new ProgramProject(
 				ProgramProject.directory("hxml", "HAXEON_HXML_CACHE",
-					Sha256.digest(Bytes.ofString(key)).toHex().substr(0, 16)),
+					Sha256.digest(Bytes.ofString(key)).sub(0, 8).toHex()),
 				// A class path holds any package, as Haxe's do, and legacy Haxe CLI invocations enable Haxe 4 compat.
 				// Use a root off-rule instead of per-file ownPaths so the implicit working-directory class path is never walked.
 				PackageManifest.program(main, main, sources, compilation.classPaths, false, compilation.defines,
@@ -933,7 +933,7 @@ class CliBuildCommands {
 			case _: "LD_LIBRARY_PATH";
 		};
 		var existing = Sys.getEnv(variable);
-		if (existing != null && existing.length > 0)
+		if (existing != null && !existing.isEmpty())
 			directories.push(existing);
 		return {name: variable, value: directories.join(Sys.systemName() == "Windows" ? ";" : ":")};
 	}

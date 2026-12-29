@@ -190,7 +190,7 @@ class HxonTyper {
 			if (!fieldByExternal.exists(field.name))
 				throw error(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 					'Unknown field "${field.name}" in block "${block.kind}"',
-					block.file.span(field.start, field.start + field.name.length));
+					block.file.span(field.start, field.start + field.name.byteLength()));
 			authoredFields.set(field.name, field);
 		}
 
@@ -273,7 +273,7 @@ class HxonTyper {
 			if (!fieldByExternal.exists(field.name))
 				throw error(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 					'Unknown field "${field.name}" in record for "$contextName"',
-					spanOfConstant(fields[0].constant, field.start, field.start + field.name.length));
+					spanOfConstant(fields[0].constant, field.start, field.start + field.name.byteLength()));
 			authoredFields.set(field.name, field);
 		}
 		var values:Array<TypedExprId> = [];
@@ -337,7 +337,7 @@ class HxonTyper {
 
 	function emitDefaultInitializer(ownerName:String, field:TargetField, at:SourceSpan):TypedExprId {
 		var recorder = session.declarations.reads;
-		if (recorder != null && ownerName.length > 0)
+		if (recorder != null && !ownerName.isEmpty())
 			recorder.read(FactAspect.Initializer, ownerName + "." + field.name);
 		var init = field.initializer;
 		if (init == null)
@@ -456,7 +456,7 @@ class HxonTyper {
 								var matched = false;
 								for (entry in closed)
 									if (StringTools.startsWith(entry.key, "string:")) {
-										var raw = entry.key.substr("string:".length);
+										var raw = entry.key.removePrefix("string:");
 										if (allowed.indexOf(raw) < 0)
 											allowed.push(raw);
 										if (raw == text)
@@ -485,7 +485,7 @@ class HxonTyper {
 								var matched = false;
 								for (entry in closed)
 									if (StringTools.startsWith(entry.key, "int:")) {
-										var raw = entry.key.substr("int:".length);
+										var raw = entry.key.removePrefix("int:");
 										if (allowed.indexOf(raw) < 0)
 											allowed.push(raw);
 										if (raw == Std.string(intVal))
@@ -635,7 +635,7 @@ class HxonTyper {
 				}
 				return {
 					ownerName: name,
-					displayName: name.length > 0 ? name : SemanticSignature.display(type),
+					displayName: !name.isEmpty() ? name : SemanticSignature.display(type),
 					isAnonymous: true,
 					hasRuntimeConstructor: false,
 					expectedKind: null,

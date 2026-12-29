@@ -217,5 +217,5 @@ private class ConstructorFlow {
 		};
 
 	static function memberName(method:String):String
-		return method.substr(method.lastIndexOf(".") + 1);
+		return compiler.core.QualifiedName.last(method);
 }

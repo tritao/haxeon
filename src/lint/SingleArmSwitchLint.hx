@@ -444,7 +444,8 @@ class SingleArmSwitchLint {
 			} else {
 				if (emptyCase > activeCase && (comment.start > emptyCase
 					|| (hasNewline(bytes, contentEnd, comment.start)
-					&& lineIndentAt(bytes, comment.start).length <= lineIndentAt(bytes, activeCase).length)))
+					&& lineIndentAt(bytes, comment.start).byteLength() <= lineIndentAt(bytes,
+					activeCase).byteLength())))
 					return null;
 				trailing.push(comment);
 			}
@@ -488,8 +489,8 @@ class SingleArmSwitchLint {
 			offset += Bytes.ofString(line).length + 1;
 			// A line that starts inside a string literal is part of its value.
 			if (index == 0 || Lambda.exists(literals, token -> token.start < lineStart && token.end > lineStart)) line;
-			else if (StringTools.trim(line).length == 0) "";
-			else if (from.length > 0 && StringTools.startsWith(line, from)) indent + line.substr(from.length);
+			else if (StringTools.trim(line).isEmpty()) "";
+			else if (!from.isEmpty() && StringTools.startsWith(line, from)) indent + line.removePrefix(from);
 			else line;
 		}].join("\n");
 	}
@@ -505,10 +506,10 @@ class SingleArmSwitchLint {
 	}
 
 	static function startsUppercase(name:String):Bool {
-		if (name.length == 0)
+		if (name.isEmpty())
 			return false;
-		var c = name.charCodeAt(0);
-		return c != null && c >= "A".code && c <= "Z".code;
+		var c = name.utf8Bytes().get(0);
+		return c >= "A".code && c <= "Z".code;
 	}
 
 	/** Whether `start...end` holds a directive or a region the formatter leaves alone, whose code the rule does not see. */

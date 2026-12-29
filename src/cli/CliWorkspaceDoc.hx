@@ -69,15 +69,15 @@ class CliWorkspaceDoc {
 			index = 0;
 		while (index < arguments.length) {
 			var argument = arguments[index++],
-				equals = argument.indexOf("="),
-				name = equals < 0 ? argument : argument.substr(0, equals);
+				parts = argument.splitOnce("="),
+				name = parts == null ? argument : parts.before;
 			if (OPTIONS.indexOf(name) < 0 && name != "--project") {
 				rest.push(argument);
 				continue;
 			}
-			if (equals < 0 && index >= arguments.length)
+			if (parts == null && index >= arguments.length)
 				throw new UsageError('Option "$name" requires a value');
-			var value = equals < 0 ? arguments[index++] : argument.substr(equals + 1);
+			var value = parts == null ? arguments[index++] : parts.after;
 			if (value == "")
 				throw new UsageError('Option "$name" requires a value');
 			switch name {

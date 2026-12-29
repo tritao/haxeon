@@ -61,11 +61,11 @@ class SuiteManifest {
 			var text = StringTools.trim(raw);
 			if (text == "" || StringTools.startsWith(text, "#"))
 				continue;
-			var separator = text.indexOf(" -- ");
-			if (separator < 0)
+			var parts = text.splitOnce(" -- ");
+			if (parts == null)
 				throw new InternalError('$path:$number: a suite line needs " -- " before its command');
-			var command = StringTools.trim(text.substr(separator + 4)),
-				fields = ~/\s+/g.split(StringTools.trim(text.substr(0, separator)));
+			var command = StringTools.trim(parts.after),
+				fields = ~/\s+/g.split(StringTools.trim(parts.before));
 			if (fields.length < 2 || command == "")
 				throw new InternalError('$path:$number: expected <name> <groups> [options] -- <command>');
 			var name = fields[0], groups = fields[1].split(",");
@@ -84,9 +84,9 @@ class SuiteManifest {
 				unlessEnv = [],
 				freshNative = false;
 			for (option in fields.slice(2)) {
-				var equals = option.indexOf("="),
-					key = equals < 0 ? option : option.substr(0, equals),
-					value = equals < 0 ? "" : option.substr(equals + 1);
+				var pair = option.splitOnce("="),
+					key = pair == null ? option : pair.before,
+					value = pair == null ? "" : pair.after;
 				switch key {
 					case "lane" if (value != ""):
 						lane = value;
@@ -100,7 +100,7 @@ class SuiteManifest {
 						requires.push(value);
 					case "unless-env" if (value != ""):
 						unlessEnv.push(value);
-					case "fresh-native" if (equals < 0):
+					case "fresh-native" if (pair == null):
 						freshNative = true;
 					case _:
 						throw new InternalError('$path:$number: unknown or malformed option "$option"');

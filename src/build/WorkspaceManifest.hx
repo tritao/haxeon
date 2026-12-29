@@ -462,7 +462,7 @@ class WorkspaceManifest {
 				relative = entry == null ? null : entry.nullableString("path");
 			if (entry == null || relative == null)
 				throw new InternalError('Every project in $absolute needs a "path"');
-			if (relative.length == 0)
+			if (relative.isEmpty())
 				throw new InternalError('Every project in $absolute needs a "path"');
 			var manifestPath = Path.normalize(Path.join([root, relative])),
 				declaredName = entry.nullableString("name"),

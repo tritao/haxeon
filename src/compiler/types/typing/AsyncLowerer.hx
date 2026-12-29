@@ -287,13 +287,13 @@ class AsyncLowerer {
 				owner:AstExpression,
 				tail:String
 			}> {
-		var dot = name.indexOf(".");
-		if (dot <= 0)
+		var split = name.splitOnce(".");
+		if (split == null || split.before.isEmpty())
 			return null;
-		var slot = env.get(name.substr(0, dot));
+		var slot = env.get(split.before);
 		if (slot == null)
 			return null;
-		var parts = name.substr(dot + 1).split(".");
+		var parts = split.after.split(".");
 		var cur:AstExpression = readSlot(slot, s);
 		for (i in 0...parts.length - 1)
 			cur = Member(cur, parts[i], s);
@@ -2346,9 +2346,9 @@ class AsyncLowerer {
 	static function collectPatternVars(pattern:AstExpression, out:Array<String>, seen:Map<String, Bool>):Void {
 		switch pattern {
 			case Variable(name, _, _):
-				if (name != "_" && name.length > 0 && name.indexOf(".") < 0) {
-					var c = name.charCodeAt(0);
-					if (c != null && ((c >= "a".code && c <= "z".code) || c == "_".code)) {
+				if (name != "_" && !name.isEmpty() && !name.contains(".")) {
+					var c = name.utf8Bytes().get(0);
+					if ((c >= "a".code && c <= "z".code) || c == "_".code) {
 						if (!seen.exists(name)) {
 							seen.set(name, true);
 							out.push(name);

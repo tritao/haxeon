@@ -6,7 +6,7 @@ class ActionId {
 	public final value:String;
 
 	public function new(value:String) {
-		if (value == null || value.length == 0)
+		if (value == null || value.isEmpty())
 			throw new InternalError("ActionId cannot be empty");
 		this.value = value;
 	}

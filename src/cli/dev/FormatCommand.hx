@@ -25,7 +25,8 @@ class FormatCommand {
 					check = true;
 				case "--changed":
 					changed = true;
-				case "--range" if (index + 1 < arguments.length && arguments[index + 1].indexOf("..") > 0):
+				case "--range" if (index + 1 < arguments.length && arguments[index + 1].contains("..")
+					&& !arguments[index + 1].startsWith("..")):
 					range = arguments[++index];
 				case _:
 					Sys.stderr().writeString("Usage: haxeon dev format [--check] [--changed | --range FROM..TO]\n");
@@ -61,8 +62,9 @@ class FormatCommand {
 		var worst = 0, index = 0;
 		while (index < files.length) {
 			var end = index, characters = 0;
-			while (end < files.length && (end == index || characters + files[end].length + 3 <= BATCH_CHARACTERS))
-				characters += files[end++].length + 3;
+			while (end < files.length
+				&& (end == index || characters + files[end].codePointCount() + 3 <= BATCH_CHARACTERS))
+				characters += files[end++].codePointCount() + 3;
 			var status = command(files.slice(index, end));
 			if (status > worst)
 				worst = status;
@@ -119,7 +121,7 @@ class FormatCommand {
 	}
 
 	static function isVendored(name:String):Bool
-		return StringTools.startsWith(name, "vendor/") || name.indexOf("/vendor/") >= 0;
+		return StringTools.startsWith(name, "vendor/") || name.contains("/vendor/");
 
 	static function lines(text:String):Array<String>
 		return [for (line in text.split("\n")) if (StringTools.trim(line) != "") StringTools.trim(line)];

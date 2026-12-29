@@ -186,18 +186,18 @@ class LintMember {
 		if (rel == "import.hx" || StringTools.endsWith(rel, "/import.hx"))
 			return null;
 		var relative = ModulePath.fromFile(rel),
-			dot = relative.lastIndexOf("."),
-			relPkg = dot < 0 ? "" : relative.substr(0, dot);
+			parts = relative.splitOnceLast("."),
+			relPkg = parts == null ? "" : parts.before;
 		if (packageName == null)
-			return declared.length == 0 || declared == relPkg ? relative : null;
+			return declared.isEmpty() || declared == relPkg ? relative : null;
 		if ((relPkg == packageName || StringTools.startsWith(relPkg, packageName + "."))
-			&& (declared.length == 0 || declared == relPkg))
+			&& (declared.isEmpty() || declared == relPkg))
 			return relative;
-		if (declared.length == 0)
+		if (declared.isEmpty())
 			return null;
 		var scoped = ModulePath.inPackageRoot(relative, packageName, declared),
-			sDot = scoped.lastIndexOf("."),
-			scopedPkg = sDot < 0 ? "" : scoped.substr(0, sDot);
+			scopedParts = scoped.splitOnceLast("."),
+			scopedPkg = scopedParts == null ? "" : scopedParts.before;
 		return (scopedPkg == declared
 			&& (scopedPkg == packageName || StringTools.startsWith(scopedPkg, packageName + ".")))
 			? scoped : null;
@@ -216,7 +216,7 @@ class LintMember {
 			if (StringTools.endsWith(entry, ".hx")) {
 				var full = root + "/" + path;
 				into.push({rel: path, path: full, declared: ModulePath.declaredPackage(File.getContent(full))});
-			} else if (entry.indexOf(".") < 0 && FileSystem.isDirectory(root + "/" + path))
+			} else if (!entry.contains(".") && FileSystem.isDirectory(root + "/" + path))
 				list(root, path + "/", into);
 		}
 	}
@@ -388,7 +388,7 @@ private class NameUses {
 	public static function of(holds:Map<String, String>):NameUses {
 		var uses = new NameUses(), known:Map<String, Bool> = [];
 		for (moduleName => _ in holds) {
-			if (moduleName.indexOf(".") >= 0)
+			if (moduleName.contains("."))
 				continue;
 			if (!known.exists(moduleName)) {
 				known.set(moduleName, true);
@@ -416,15 +416,27 @@ private class NameUses {
 	/** The capitalized names in `text` outside comments, each once; those after a `.` only when `qualified`. */
 	public static function capitalized(text:String, qualified:Bool):Array<String> {
 		var names:Map<String, Bool> = [], at = 0, previous = 0;
-		while (at < text.length) {
-			var code = StringTools.fastCodeAt(text, at);
-			if (code == "/".code && at + 1 < text.length) {
-				var next = StringTools.fastCodeAt(text, at + 1),
-					end = next == "/".code ? text.indexOf("\n", at) : next == "*".code ? text.indexOf("*/",
-						at + 2) : at;
-				if (end != at) {
-					if (end < 0)
+		var bytes = text.utf8Bytes(), length = bytes.length;
+		while (at < length) {
+			var code = bytes.get(at);
+			if (code == "/".code && at + 1 < length) {
+				var next = bytes.get(at + 1);
+				if (next == "/".code) {
+					var end = at;
+					while (end < length && bytes.get(end) != "\n".code)
+						end++;
+					if (end == length)
 						break;
+					at = end + 1;
+					continue;
+				}
+				if (next == "*".code) {
+					var end = at + 2;
+					while (end + 1 < length && !(bytes.get(end) == "*".code && bytes.get(end + 1) == "/".code))
+						end++;
+					if (end + 1 >= length)
+						break;
+					// The closing "/" is read again as the code after the comment.
 					at = end + 1;
 					continue;
 				}
@@ -435,10 +447,10 @@ private class NameUses {
 				continue;
 			}
 			var start = at;
-			while (at < text.length && isNamePart(StringTools.fastCodeAt(text, at)))
+			while (at < length && isNamePart(bytes.get(at)))
 				at++;
 			if (code >= "A".code && code <= "Z".code && (qualified || previous != ".".code))
-				names.set(text.substring(start, at), true);
+				names.set(text.slice(bytes.textIndex(start), bytes.textIndex(at)), true);
 			previous = 0;
 		}
 		return [for (name in names.keys()) name];
@@ -1134,7 +1146,7 @@ private class LintGroup {
 					taken = holder.path;
 					var root = standInFor.get(holder.root);
 					if (root != null)
-						ownFile = root + holder.path.substr(holder.root.length);
+						ownFile = root + holder.path.removePrefix(holder.root);
 				}
 				if (taken == null || LintMember.canonicalPath(taken) != LintMember.canonicalPath(file))
 					return false;

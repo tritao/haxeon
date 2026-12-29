@@ -243,10 +243,10 @@ class CliToolchainCommands {
 		var devices:Array<{serial:String, state:String}> = [];
 		for (line in result.output.split("\n")) {
 			var trimmed = StringTools.trim(line);
-			if (trimmed.length == 0)
+			if (trimmed.isEmpty())
 				continue;
 			var fields = ~/\s+/.split(trimmed);
-			if (fields.length >= 2 && fields[0] != "List" && fields[0].length > 0)
+			if (fields.length >= 2 && fields[0] != "List" && !fields[0].isEmpty())
 				devices.push({serial: fields[0], state: fields[1]});
 		}
 		return [for (device in devices) if (device.state == "device") device];
@@ -305,7 +305,7 @@ class CliToolchainCommands {
 	static function javaExecutable():String {
 		var javaHome = Sys.getEnv("JAVA_HOME"),
 			executable = "java" + (Sys.systemName() == "Windows" ? ".exe" : "");
-		if (javaHome != null && javaHome.length > 0) {
+		if (javaHome != null && !javaHome.isEmpty()) {
 			var candidate = Path.join([javaHome, "bin", executable]);
 			if (FileSystem.exists(candidate))
 				return candidate;

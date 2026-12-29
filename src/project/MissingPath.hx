@@ -32,12 +32,12 @@ class MissingPath {
 		while (repository != "" && repository != "/") {
 			var modules = Path.join([repository, ".gitmodules"]);
 			if (FileSystem.exists(modules)) {
-				var relative = existing.substr(repository.length + 1);
+				var relative = existing.removePrefix(repository).removePrefix("/");
 				for (line in File.getContent(modules).split("\n")) {
 					var entry = StringTools.trim(line);
-					if (StringTools.startsWith(entry, "path")
-						&& StringTools.trim(entry.substr(entry.indexOf("=") + 1)) == relative
-						&& StringTools.trim(entry.substr(0, entry.indexOf("="))) == "path")
+					var setting = StringTools.startsWith(entry, "path") ? entry.splitOnce("=") : null;
+					if (setting != null && StringTools.trim(setting.after) == relative
+						&& StringTools.trim(setting.before) == "path")
 						return {repository: repository, path: relative};
 				}
 				return null;

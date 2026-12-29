@@ -257,8 +257,8 @@ class PolicyAndMaintainabilityLint {
 				var prevKind = i > 0 ? kindOf(code[i - 1]) : null;
 				if (prevKind != TokenKind.Dot)
 					used.set(code[i].text, true);
-			} else if (k == TokenKind.StringLiteral && code[i].text.length >= 2
-				&& StringTools.startsWith(code[i].text, "'") && code[i].text.indexOf("$") >= 0) {
+			} else if (k == TokenKind.StringLiteral && code[i].text.byteLength() >= 2
+				&& StringTools.startsWith(code[i].text, "'") && code[i].text.contains("$")) {
 				scanInterpolatedIdentifiers(code[i].text, used);
 			}
 			i++;
@@ -267,22 +267,23 @@ class PolicyAndMaintainabilityLint {
 	}
 
 	static function scanInterpolatedIdentifiers(text:String, used:Map<String, Bool>):Void {
-		var n = text.length;
+		var bytes = text.utf8Bytes();
+		var n = bytes.length;
 		var i = 0;
 		while (i < n) {
-			var c = StringTools.fastCodeAt(text, i);
+			var c = bytes.get(i);
 			if ((c >= "A".code && c <= "Z".code) || (c >= "a".code && c <= "z".code) || c == "_".code) {
 				var start = i;
 				i++;
 				while (i < n) {
-					var ch = StringTools.fastCodeAt(text, i);
+					var ch = bytes.get(i);
 					if ((ch >= "A".code && ch <= "Z".code) || (ch >= "a".code && ch <= "z".code)
 						|| (ch >= "0".code && ch <= "9".code) || ch == "_".code)
 						i++;
 					else
 						break;
 				}
-				used.set(text.substr(start, i - start), true);
+				used.set(text.slice(bytes.textIndex(start), bytes.textIndex(i)), true);
 			} else
 				i++;
 		}
@@ -665,7 +666,7 @@ class PolicyAstWalker {
 
 	function isAuthoredTernary(span:SourceSpan):Bool {
 		var raw = slice(span.start, span.end);
-		return !StringTools.startsWith(raw, "if") && raw.indexOf("?") >= 0 && raw.indexOf(":") >= 0;
+		return !StringTools.startsWith(raw, "if") && raw.contains("?") && raw.contains(":");
 	}
 
 	function isSentinelExtrema(value:Float, span:SourceSpan):Bool {
@@ -724,10 +725,10 @@ class PolicyAstWalker {
 			if (end < file.bytes.length && file.bytes.get(end) == ";".code)
 				end++;
 			var raw = slice(span.start, end);
-			if (StringTools.endsWith(raw, ";") && raw.indexOf("//") < 0 && raw.indexOf("/*") < 0) {
+			if (StringTools.endsWith(raw, ";") && !raw.contains("//") && !raw.contains("/*")) {
 				var rhsSpan = exprSpan(finalRhs);
 				var rhsText = StringTools.trim(slice(rhsSpan.start, rhsSpan.end));
-				if (rhsText.length > 0 && targets.indexOf(rhsText) < 0) {
+				if (!rhsText.isEmpty() && targets.indexOf(rhsText) < 0) {
 					var indent = lineIndentAt(span.start);
 					var lines = [for (t in targets) '$t = $rhsText;'];
 					replaceStart = span.start;

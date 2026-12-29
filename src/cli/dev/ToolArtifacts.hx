@@ -77,7 +77,8 @@ class ToolArtifacts {
 	public function resolve(request:ToolRequest):String {
 		validateMain(request.main);
 		var builder = bootstrapCompiler(),
-			key = key(request, builder).substr(0, 16),
+			full = key(request, builder),
+			key = full.slice(full.startIndex(), full.utf8Bytes().textIndex(16)),
 			output = Path.join([directory, '${request.main}-$key.hl']);
 		if (FileSystem.exists(output))
 			return output;
@@ -100,7 +101,7 @@ class ToolArtifacts {
 		for (line in File.getContent(Path.join([home, "common.hxml"])).split("\n")) {
 			line = StringTools.trim(line);
 			if (StringTools.startsWith(line, "-cp "))
-				result.push(StringTools.trim(line.substr(4)));
+				result.push(StringTools.trim(line.removePrefix("-cp ")));
 		}
 		if (result.length == 0)
 			throw new InternalError('${Path.join([home, "common.hxml"])} lists no class path');
@@ -279,7 +280,7 @@ class ToolArtifacts {
 						removeQuietly(path);
 			} else if (StringTools.startsWith(entry, main + "-")
 				&& StringTools.endsWith(entry, ".hl")
-				&& entry.length == main.length + 20
+				&& entry.byteLength() == main.byteLength() + 20
 				&& path != keep)
 				builds.push({path: path, time: time});
 		}

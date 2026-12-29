@@ -64,7 +64,7 @@ class BodyMemberTyper {
 			scope:Scope):Null<compiler.types.analysis.Scope.LocalBinding> {
 		if (name == "this")
 			return scope.receiverBinding();
-		if (name.indexOf(".") >= 0)
+		if (name.contains("."))
 			return null;
 		var resolution = typer.context.resolution;
 		if (resolution == null)
@@ -181,7 +181,7 @@ class BodyMemberTyper {
 				: typer.callResolver.functionValues.instantiateLocalValueId(generic, valueId, expectedType);
 		}
 		// Fast path 0: Own-class `this.field` and own-class static field reads (bare identifier inside a class).
-		if (bound == null && resolvedName.indexOf(".") < 0) {
+		if (bound == null && !resolvedName.contains(".")) {
 			if (thisType != null && !thisType.match(TNullable(_))) {
 				switch thisType {
 					case TInstance(NominalKind.Class, className, args)
@@ -218,7 +218,7 @@ class BodyMemberTyper {
 			}
 		}
 		var resolvedStatic = typer.session.staticReference(resolvedName);
-		if (owner != null && resolvedStatic.indexOf(".") < 0) {
+		if (owner != null && !resolvedStatic.contains(".")) {
 			var ownStatic = findStaticFieldNullable(typer, owner, resolvedStatic);
 			if (ownStatic != null) {
 				var inlineId = inlineStaticFieldExpressionId(typer, b, ownStatic.owner, resolvedStatic, prefixSpan);
@@ -342,8 +342,7 @@ class BodyMemberTyper {
 				? staticFieldValueId(typer, staticField.owner, resolvedStatic, staticField.type, prefixSpan, scope)
 				: inlineId;
 		}
-		var dot = resolvedStatic.indexOf(".");
-		if (dot <= 0) {
+		if (!resolvedStatic.contains(".") || resolvedStatic.startsWith(".")) {
 			var expectedEnumId = BodyTyper.enumId(expectedType);
 			if (expectedEnumId != null && typer.session.enumDecls.existsById(expectedEnumId.symbol)) {
 				var expectedEnum = typer.session.enumDecls.getById(expectedEnumId.symbol);
@@ -749,12 +748,10 @@ class BodyMemberTyper {
 			return b.emitStringLength(objId, span);
 		if (name == "code" && b.exprKindAt(objId) == KStringLiteral) {
 			var value = b.stringAt(b.exprArg0At(objId));
-			if (value.length == 1) {
-				var code = value.charCodeAt(0);
-				if (code == null)
-					throw new InternalError("Expected character code for single-character string");
-				return b.emitIntLiteral(code, TInt, span);
-			}
+			// One UTF-16 unit: a single code point of the basic plane.
+			if (!value.isEmpty() && value.indexAfter(value.startIndex()) == value.endIndex()
+				&& value.codePointAt(value.startIndex()) < 0x10000)
+				return b.emitIntLiteral(value.codePointAt(value.startIndex()), TInt, span);
 			BodyTyper.fail(DiagnosticCode.DECLARATION_OR_MODIFIER,
 				"String literal .code requires exactly one character", span);
 		}
@@ -1228,15 +1225,15 @@ class BodyMemberTyper {
 
 	/** The enum abstract value `name` names, qualified (`Color.Blue`) or bare (`Blue`), or `TypedExprId.NONE` when it names none. */
 	static function enumAbstractValueReferenceId(typer:BodyTyper, name:String, span:SourceSpan):TypedExprId {
-		var dot = name.lastIndexOf("."), declaration:Null<compiler.syntax.Ast.AstAbstract> = null;
-		if (dot < 0)
+		var path = compiler.core.QualifiedName.parent(name), declaration:Null<compiler.syntax.Ast.AstAbstract> = null;
+		if (path == null)
 			declaration = findBareEnumAbstract(typer, name, span);
 		else {
-			var owner = typer.session.enumAbstractName(name.substr(0, dot));
+			var owner = typer.session.enumAbstractName(path);
 			declaration = owner == null ? null : typer.session.enumAbstractDecls.get(owner);
 		}
 		if (declaration != null) {
-			var valueName = name.substr(dot + 1);
+			var valueName = compiler.core.QualifiedName.last(name);
 			var values = declaration.values;
 			if (values != null)
 				for (value in values)

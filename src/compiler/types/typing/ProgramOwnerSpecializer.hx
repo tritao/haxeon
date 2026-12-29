@@ -61,7 +61,7 @@ class ProgramOwnerSpecializer {
 				var fnSym = SymbolTable.intern(fn.name);
 				if (wanted.exists(fnSym))
 					continue;
-				var methodSym = SymbolTable.known(fn.name.substr(owner.length + 1)),
+				var methodSym = SymbolTable.known(TextPrefix.after(fn.name, owner.byteLength() + 1)),
 					method = methodSym.isNone() ? null : declared.get(methodSym);
 				if (method == null || SpecializationMembers.wanted(declaration, method, owner, has)) {
 					wanted.set(fnSym, true);
@@ -113,8 +113,8 @@ class ProgramOwnerSpecializer {
 				for (unit in excluded.keys()) {
 					var notes = units.get(unit);
 					if (notes != null && notes.length > 0) {
-						var split = unit.lastIndexOf(">.");
-						if (split < 0 || !compiler.semantic.GeneratedNames.inOwnerSpecialization(unit))
+						var split = unit.findLast(">.");
+						if (split == null || !compiler.semantic.GeneratedNames.inOwnerSpecialization(unit))
 							for (note in notes) {
 								var sym = SymbolTable.intern(note);
 								subtracted.set(sym, (subtracted.get(sym) ?? 0) + 1);
@@ -130,8 +130,8 @@ class ProgramOwnerSpecializer {
 							|| (compiler.semantic.LambdaName.is(unit)
 							&& typedAgain.exists(compiler.semantic.LambdaName.outermost(unit))))
 							continue;
-						var split = unit.lastIndexOf(">.");
-						if (split < 0 || !carried.exists(unit.substr(0, split + 1)))
+						var split = unit.findLast(">.");
+						if (split == null || !carried.exists(unit.slice(unit.startIndex(), unit.indexAfter(split))))
 							continue;
 						var notes = units.get(unit);
 						if (notes != null)
@@ -146,9 +146,9 @@ class ProgramOwnerSpecializer {
 				|| (compiler.semantic.LambdaName.is(unit)
 				&& typedAgain.exists(compiler.semantic.LambdaName.outermost(unit))))
 				continue;
-			var split = unit.lastIndexOf(">.");
-			if (split >= 0 && compiler.semantic.GeneratedNames.inOwnerSpecialization(unit)
-				&& (carried == null || !carried.exists(unit.substr(0, split + 1))))
+			var split = unit.findLast(">.");
+			if (split != null && compiler.semantic.GeneratedNames.inOwnerSpecialization(unit)
+				&& (carried == null || !carried.exists(unit.slice(unit.startIndex(), unit.indexAfter(split)))))
 				continue;
 			for (note in notes)
 				typer.memberNotes.set(SymbolTable.intern(note), true);

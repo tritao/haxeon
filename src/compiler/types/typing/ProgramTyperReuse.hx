@@ -243,13 +243,12 @@ class ProgramTyperReuse {
 		if (selected != null)
 			for (name in selected.keys()) {
 				// Longest prefix first: one recorded before had its own prefixes recorded with it.
-				var dot = name.lastIndexOf(".");
-				while (dot >= 0) {
-					var owner = name.substr(0, dot);
+				var owner = compiler.core.QualifiedName.parent(name);
+				while (owner != null) {
 					if (owners.exists(owner))
 						break;
 					owners.set(owner, true);
-					dot = dot == 0 ? -1 : name.lastIndexOf(".", dot - 1);
+					owner = compiler.core.QualifiedName.parent(owner);
 				}
 			}
 		return owners;

@@ -15,13 +15,13 @@ class FileUri {
 	public static function toPath(uri:String):String {
 		if (!StringTools.startsWith(uri, "file://"))
 			return uri;
-		var path = uri.substr(7);
+		var path = uri.removePrefix("file://");
 		// The authority is empty or `localhost` for a local file.
 		if (StringTools.startsWith(path, "localhost/"))
-			path = path.substr(9);
+			path = path.removePrefix("localhost");
 		path = decode(path);
 		// file:///C:/x carries a slash before the Windows drive letter.
-		return windows && ~/^\/[A-Za-z]:/.match(path) ? path.substr(1) : path;
+		return windows && ~/^\/[A-Za-z]:/.match(path) ? path.removePrefix("/") : path;
 	}
 
 	/** The `file:` URI of an absolute path. */
@@ -35,7 +35,7 @@ class FileUri {
 
 	/** Percent-decodes `text` as UTF-8, leaving a `%` that does not start an escape as it is. */
 	static function decode(text:String):String {
-		if (text.indexOf("%") < 0)
+		if (!text.contains("%"))
 			return text;
 		var source = Bytes.ofString(text), bytes = new BytesBuffer(), index = 0;
 		while (index < source.length) {

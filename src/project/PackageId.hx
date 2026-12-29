@@ -7,7 +7,7 @@ class PackageId {
 	public final name:String;
 
 	public function new(name:String) {
-		if (name == null || name.length == 0)
+		if (name == null || name.isEmpty())
 			throw new InternalError("Package names must not be empty");
 		this.name = name;
 	}

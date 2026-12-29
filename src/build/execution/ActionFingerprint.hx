@@ -7,6 +7,7 @@ import haxe.io.Path;
 import platform.ProcessRunner;
 import project.ManifestSchema.ManifestObject;
 import std.fs.Files;
+import std.text.TextCursor;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -21,7 +22,7 @@ private class FingerprintFields {
 	public function new() {}
 
 	public function add(value:String):Void {
-		buffer.add(value.length);
+		buffer.add(value.byteLength());
 		buffer.add(":");
 		buffer.add(value);
 		buffer.add("\n");
@@ -149,11 +150,13 @@ class ActionFingerprint {
 
 	/** Whether `name` ends with `.so.<digits>(.<digits>)*` (Linux versioned shared libraries), without mutable shared EReg state. */
 	static function isVersionedSo(name:String):Bool {
-		var index = name.indexOf(".so.");
-		while (index >= 0) {
-			var position = index + 4, valid = position < name.length, sawDigit = false;
-			while (position < name.length) {
-				var code = StringTools.fastCodeAt(name, position);
+		var found = name.find(".so.");
+		while (found != null) {
+			var version = new TextCursor(name, found);
+			version.skipText(".so.");
+			var valid = !version.atEnd(), sawDigit = false;
+			while (!version.atEnd()) {
+				var code = version.advance();
 				if (code >= "0".code && code <= "9".code)
 					sawDigit = true;
 				else if (code == ".".code && sawDigit)
@@ -162,11 +165,10 @@ class ActionFingerprint {
 					valid = false;
 					break;
 				}
-				position++;
 			}
 			if (valid && sawDigit)
 				return true;
-			index = name.indexOf(".so.", index + 1);
+			found = name.find(".so.", name.indexAfter(found));
 		}
 		return false;
 	}
@@ -219,7 +221,7 @@ class ActionFingerprint {
 		for (argument in arguments) {
 			if (!StringTools.startsWith(argument, "--inputs-output="))
 				continue;
-			var path = argument.substr("--inputs-output=".length);
+			var path = argument.removePrefix("--inputs-output=");
 			if (!FileSystem.exists(path)) {
 				fields.add("missing-compiler-inputs");
 				continue;
@@ -473,7 +475,7 @@ class ActionFingerprint {
 			return true;
 		if ((name == "build" || name == "out") && besideManifest(path))
 			return true;
-		if (buildRoot == null || buildRoot.length == 0)
+		if (buildRoot == null || buildRoot.isEmpty())
 			return false;
 		if (!FileSystem.exists(buildRoot))
 			return false;
@@ -504,7 +506,7 @@ class ActionFingerprint {
 				var markerContent = StringTools.trim(File.getContent(marker));
 				if (!StringTools.startsWith(markerContent, "gitdir:"))
 					return null;
-				var configured = StringTools.trim(markerContent.substr(7));
+				var configured = StringTools.trim(markerContent.removePrefix("gitdir:"));
 				gitDirectory = Path.normalize(Path.isAbsolute(configured) ? configured : Path.join([
 					directory,
 					configured
@@ -516,7 +518,7 @@ class ActionFingerprint {
 			var head = StringTools.trim(File.getContent(headPath)),
 				revision = head;
 			if (StringTools.startsWith(head, "ref:")) {
-				var reference = StringTools.trim(head.substr(4)),
+				var reference = StringTools.trim(head.removePrefix("ref:")),
 					referencePath = Path.join([gitDirectory, reference]);
 				if (FileSystem.exists(referencePath))
 					revision = StringTools.trim(File.getContent(referencePath));
@@ -527,7 +529,7 @@ class ActionFingerprint {
 							if (!StringTools.startsWith(line, "#")
 								&& !StringTools.startsWith(line, "^")
 								&& StringTools.endsWith(line, ' $reference')) {
-								revision = line.substr(0, line.indexOf(" "));
+								revision = line.splitOnce(" ")?.before ?? "";
 								break;
 							}
 				}
@@ -550,7 +552,7 @@ class ActionFingerprint {
 	}
 
 	static function resolveTool(command:String):String {
-		if (Path.isAbsolute(command) || command.indexOf("/") >= 0 || command.indexOf("\\") >= 0)
+		if (Path.isAbsolute(command) || command.contains("/") || command.contains("\\"))
 			return FileSystem.exists(command) ? FileSystem.fullPath(command) : command;
 		var path = ProcessRunner.environmentValue("PATH");
 		if (path == null)

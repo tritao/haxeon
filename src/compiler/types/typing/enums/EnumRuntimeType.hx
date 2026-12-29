@@ -4,6 +4,7 @@ import compiler.core.TextDigest;
 import compiler.semantic.SemanticSignature;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
+import compiler.types.typing.TextPrefix;
 
 /** Stable runtime descriptors retain the semantic arguments of a generic boxed enum. */
 class EnumRuntimeType {
@@ -17,15 +18,15 @@ class EnumRuntimeType {
 			case TNullable(inner), TAbstract(_, _, inner): name(inner);
 			case TInstance(NominalKind.Enum, name, arguments):
 				arguments.length == 0
-					? name.name : name.name + SEPARATOR + TextDigest.sha256(SemanticSignature.type(type)).substr(0,
+					? name.name : name.name + SEPARATOR + TextPrefix.of(TextDigest.sha256(SemanticSignature.type(type)),
 					HASH_LENGTH);
 			default: null;
 		};
 
 	/** The hash that ends the name of an enum specialization, or null when `name` is not one. */
 	public static function specializationHash(name:String):Null<String> {
-		var index = name.indexOf(SEPARATOR);
-		return index < 0 ? null : name.substr(index + SEPARATOR.length);
+		var parts = name.splitOnce(SEPARATOR);
+		return parts == null ? null : parts.after;
 	}
 
 	/**
@@ -33,14 +34,14 @@ class EnumRuntimeType {
 		The hash is the last `HASH_LENGTH` characters, so colons earlier in the name do not matter.
 	 **/
 	public static function helperHash(functionName:String):Null<String> {
-		var start = functionName.length - HASH_LENGTH;
+		var bytes = functionName.utf8Bytes(), start = bytes.length - HASH_LENGTH;
 		return (StringTools.startsWith(functionName, "$enum")
 			&& start > 0
-			&& functionName.charAt(start - 1) == ":") ? functionName.substr(start) : null;
+			&& bytes.get(start - 1) == ":".code) ? functionName.slice(bytes.textIndex(start)) : null;
 	}
 
 	public static function declaration(name:String):String {
-		var index = name.indexOf(SEPARATOR);
-		return index < 0 ? name : name.substr(0, index);
+		var parts = name.splitOnce(SEPARATOR);
+		return parts == null ? name : parts.before;
 	}
 }

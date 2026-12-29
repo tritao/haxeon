@@ -216,7 +216,7 @@ class RegistryPublisher {
 		if (submodules.status == 0)
 			for (line in submodules.output.split("\n"))
 				if (StringTools.startsWith(line, "-"))
-					throw new InternalError('$directory has a submodule that is not checked out (${StringTools.trim(line.substr(1))}); '
+					throw new InternalError('$directory has a submodule that is not checked out (${StringTools.trim(line.removePrefix("-"))}); '
 						+ 'run git submodule update --init --recursive');
 		var untracked = ProcessRunner.capture("git", [
 			"-C",
@@ -231,7 +231,7 @@ class RegistryPublisher {
 			seen:Map<String, Bool> = [];
 		for (path in tracked.output.split("\n").concat(untracked.status == 0 ? untracked.output.split("\n") : []))
 			// A tracked file deleted in the work tree, or a submodule's entry, is not a file to copy.
-			if (path.length > 0 && !seen.exists(path) && FileSystem.exists(Path.join([directory, path]))
+			if (!path.isEmpty() && !seen.exists(path) && FileSystem.exists(Path.join([directory, path]))
 				&& !FileSystem.isDirectory(Path.join([directory, path]))) {
 				seen.set(path, true);
 				files.push(path);
@@ -277,14 +277,13 @@ class RegistryPublisher {
 	}
 
 	static function isExactVersion(value:String):Bool {
-		if (value.length == 0 || value.indexOf(".") < 0)
+		if (value.isEmpty() || !value.contains("."))
 			return false;
 		for (part in value.split(".")) {
-			if (part.length == 0)
+			if (part.isEmpty())
 				return false;
-			for (index in 0...part.length) {
-				var code = part.charCodeAt(index);
-				if (code == null || code < 48 || code > 57)
+			for (code in part.codePoints()) {
+				if (code < 48 || code > 57)
 					return false;
 			}
 		}

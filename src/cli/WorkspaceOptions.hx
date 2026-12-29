@@ -53,12 +53,12 @@ class WorkspaceOptions {
 		var index = 0;
 		while (index < arguments.length) {
 			var argument = arguments[index++],
-				equals = StringTools.startsWith(argument, "--") ? argument.indexOf("=") : -1,
-				name = equals < 0 ? argument : argument.substr(0, equals);
+				parts = StringTools.startsWith(argument, "--") ? argument.splitOnce("=") : null,
+				name = parts == null ? argument : parts.before;
 			if (VALUED.indexOf(name) >= 0) {
 				var value:String;
-				if (equals >= 0)
-					value = argument.substr(equals + 1);
+				if (parts != null)
+					value = parts.after;
 				else {
 					if (index >= arguments.length)
 						throw new UsageError('Option "$name" requires a value');

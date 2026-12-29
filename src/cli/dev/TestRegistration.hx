@@ -308,9 +308,9 @@ class TestRegistration {
 			var word = pattern.matched(0), matched = pattern.matchedPos();
 			position = matched.pos + matched.len;
 			while (StringTools.endsWith(word, "."))
-				word = word.substr(0, word.length - 1);
+				word = word.removeSuffix(".");
 			result.push(word);
-			if (word.indexOf(".") >= 0)
+			if (word.contains("."))
 				for (part in word.split("."))
 					result.push(part);
 		}

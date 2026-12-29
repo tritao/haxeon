@@ -89,8 +89,8 @@ class MathRoundOverflowLint {
 				if (args.length == 1
 				&& (name == "Math.round" || name == "Math.floor" || name == "Math.ceil"
 				|| name == "std.Math.round" || name == "std.Math.floor" || name == "std.Math.ceil")):
-				final dot = name.lastIndexOf(".");
-				{name: dot >= 0 ? name.substr(dot + 1) : name, arg: args[0], start: span.start};
+				final parts = name.splitOnceLast(".");
+				{name: parts != null ? parts.after : name, arg: args[0], start: span.start};
 			default:
 				null;
 		};

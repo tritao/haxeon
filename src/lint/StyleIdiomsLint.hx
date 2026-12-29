@@ -110,7 +110,7 @@ class StyleIdiomsLint {
 							break;
 						}
 						var between = sliceBytes(bytes, code[cIdx].end, code[cIdx + 1].start);
-						if (between.indexOf("//") >= 0 || between.indexOf("/*") >= 0) {
+						if (between.contains("//") || between.contains("/*")) {
 							// Keep any comment between `,` and next identifier intact.
 							edits.push({start: code[cIdx].start, end: code[cIdx].end, text: ";"});
 							edits.push({start: code[cIdx + 1].start, end: code[cIdx + 1].start, text: '$keyword '});
@@ -352,7 +352,7 @@ class StyleIdiomsLint {
 				var chain = parseLegacyArrowType(code, i);
 				if (chain != null) {
 					var raw = sliceBytes(bytes, code[chain.start].start, code[chain.end].end);
-					if (raw.indexOf("//") < 0 && raw.indexOf("/*") < 0) {
+					if (!raw.contains("//") && !raw.contains("/*")) {
 						var paramTexts:Array<String> = [];
 						for (part in chain.params) {
 							var text = sliceBytes(bytes, code[part.start].start, code[part.end].end);
@@ -496,10 +496,10 @@ class StyleIdiomsLint {
 					&& kindOf(code[head + 2]) == TokenKind.Identifier)
 					head += 2;
 				var text = code[head].text;
-				if (text.length == 0)
+				if (text.isEmpty())
 					return false;
-				var ch = text.charCodeAt(0);
-				return ch != null && ch >= "A".code && ch <= "Z".code;
+				var ch = text.utf8Bytes().get(0);
+				return ch >= "A".code && ch <= "Z".code;
 			default:
 				return false;
 		}
@@ -578,11 +578,11 @@ class StyleIdiomsLint {
 				if (j < code.length && kindOf(code[j]) == TokenKind.Semicolon) {
 					var full = segs.join(".");
 					if (!hasAlias && !hasStar && StringTools.startsWith(full, prefix)) {
-						var rest = full.substr(prefix.length);
+						var rest = full.removePrefix(prefix);
 						// Exactly one segment after package (top-level type in same package, not `pkg.Mod.SubType`).
-						if (rest.length > 0 && rest.indexOf(".") < 0) {
-							var firstCh = rest.charCodeAt(0);
-							if (firstCh != null && firstCh >= "A".code && firstCh <= "Z".code) {
+						if (!rest.isEmpty() && !rest.contains(".")) {
+							var firstCh = rest.utf8Bytes().get(0);
+							if (firstCh >= "A".code && firstCh <= "Z".code) {
 								var safe = true;
 								if (dir != null) {
 									var sibling = haxe.io.Path.join([dir, rest + ".hx"]);
@@ -687,8 +687,8 @@ class StyleIdiomsLint {
 				}
 				if (!hasAlias && !hasStar && segs.length >= 2) {
 					var last = segs[segs.length - 1];
-					var ch = last.length > 0 ? last.charCodeAt(0) : null;
-					if (ch != null && ch >= "A".code && ch <= "Z".code) {
+					var ch = last.isEmpty() ? -1 : last.utf8Bytes().get(0);
+					if (ch >= "A".code && ch <= "Z".code) {
 						var full = segs.join(".");
 						if (!importedPaths.exists(full)) {
 							importedPaths.set(full, last);
@@ -816,10 +816,11 @@ class StyleIdiomsLint {
 	}
 
 	static function isPascalCaseIdent(text:String):Bool {
-		if (text.length < 2)
+		var bytes = text.utf8Bytes();
+		if (bytes.length < 2)
 			return false;
-		var c0 = StringTools.fastCodeAt(text, 0);
-		var c1 = StringTools.fastCodeAt(text, 1);
+		var c0 = bytes.get(0);
+		var c1 = bytes.get(1);
 		return c0 >= "A".code && c0 <= "Z".code && c1 >= "a".code && c1 <= "z".code;
 	}
 
@@ -861,7 +862,7 @@ class StyleIdiomsLint {
 						if (kindOf(code[nextAfterElse]) == TokenKind.If) {
 							// `else if (...)` -> `if (...)`
 							var between = sliceBytes(bytes, code[afterThen - 1].end, code[nextAfterElse].start);
-							if (between.indexOf("//") < 0 && between.indexOf("/*") < 0) {
+							if (!between.contains("//") && !between.contains("/*")) {
 								var indent = lineIndentAt(bytes, code[i].start);
 								found.push({
 									start: elseTok.start,
@@ -878,7 +879,7 @@ class StyleIdiomsLint {
 								TokenKind.RightBrace);
 							if (elseClose > nextAfterElse) {
 								var between = sliceBytes(bytes, code[afterThen - 1].end, code[nextAfterElse].end);
-								if (between.indexOf("//") < 0 && between.indexOf("/*") < 0) {
+								if (!between.contains("//") && !between.contains("/*")) {
 									var innerStart = nextAfterElse + 1;
 									var inner = innerStart < elseClose
 										? StringTools.trim(sliceBytes(bytes, code[innerStart].start,
@@ -890,7 +891,7 @@ class StyleIdiomsLint {
 										edits: [{
 											start: code[afterThen - 1].end,
 											end: code[elseClose].end,
-											text: inner.length > 0 ? '\n$indent$inner' : ""
+											text: !inner.isEmpty() ? '\n$indent$inner' : ""
 										}]
 									});
 								}
@@ -974,10 +975,10 @@ class StyleIdiomsLint {
 		if (pos <= 0 || kindOf(code[pos - 1]) != TokenKind.Identifier)
 			return false;
 		var text = code[pos - 1].text;
-		if (text.length == 0)
+		if (text.isEmpty())
 			return false;
-		var ch = text.charCodeAt(0);
-		return ch != null && ch >= "A".code && ch <= "Z".code;
+		var ch = text.utf8Bytes().get(0);
+		return ch >= "A".code && ch <= "Z".code;
 	}
 
 	static function matchClosing(code:Array<FormatToken>, open:Int, openKind:TokenKind, closeKind:TokenKind):Int {

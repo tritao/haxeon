@@ -90,7 +90,7 @@ class PackageSourceCodec {
 		return requiredString(Reflect.field(raw, field), field, path);
 
 	static function requiredString(value:Dynamic, field:String, path:String):String {
-		if (!(value is String) || (cast value:String).length == 0)
+		if (!(value is String) || (cast value:String).isEmpty())
 			throw new InternalError('$path requires a non-empty "$field" string');
 		return cast value;
 	}

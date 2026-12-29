@@ -341,8 +341,8 @@ class BodyTyper implements BodyTyping {
 			return parts[0];
 		var end = count - 1;
 		for (index in 0...count)
-			end += parts[index].length;
-		return path.substring(0, end);
+			end += parts[index].byteLength();
+		return TextPrefix.of(path, end);
 	}
 
 	public static function enumId(type:Null<CompilerType>):Null<DeclarationId> {
@@ -2112,7 +2112,7 @@ class BodyTyper implements BodyTyping {
 		return switch body.exprKindAt(cur) {
 			case KVariable:
 				var name = body.strings[body.exprArg0At(cur)];
-				if (name.indexOf(".") >= 0) {
+				if (name.contains(".")) {
 					var trial = typeColumnarExpressionId(body, id, Scope.open(scope));
 					activeBuilder.exprTypeAt(trial);
 				} else {
@@ -2150,7 +2150,7 @@ class BodyTyper implements BodyTyping {
 	 */
 	function writtenMemberName(sourceName:Null<String>, scope:Scope):Null<String> {
 		var owner = context.lexicalOwner;
-		if (sourceName == null || sourceName.indexOf(".") >= 0 || owner == null)
+		if (sourceName == null || sourceName.contains(".") || owner == null)
 			return null;
 		var thisType = scope.receiverType();
 		return (findStaticFieldNullable(owner, sourceName) != null
@@ -2160,7 +2160,7 @@ class BodyTyper implements BodyTyping {
 
 	public function lexicalMethod(name:String):Null<SemanticMethodInfo> {
 		var owner = context.lexicalOwner;
-		if (name.indexOf(".") >= 0 || owner == null)
+		if (name.contains(".") || owner == null)
 			return null;
 		return findMethod(owner, name);
 	}

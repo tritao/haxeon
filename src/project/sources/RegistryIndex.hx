@@ -223,7 +223,7 @@ class RegistryIndex {
 	public static function isExactVersion(value:String):Bool
 		return !StringTools.startsWith(value, "<") && !StringTools.startsWith(value, ">")
 			&& !StringTools.startsWith(value, "^")
-			&& !StringTools.startsWith(value, "~") && value.indexOf(",") < 0 && value.indexOf(" ") < 0;
+			&& !StringTools.startsWith(value, "~") && !value.contains(",") && !value.contains(" ");
 
 	public static function compareVersions(left:String, right:String):Int {
 		var a = versionParts(left), b = versionParts(right);

@@ -327,8 +327,8 @@ class MemberAccess {
 		if (!member.visibility.isInternal())
 			return null;
 		var storage = ModuleFields.storageName("");
-		return StringTools.endsWith(member.owner, storage) ? member.owner.substr(0,
-			member.owner.length - storage.length) + "." + member.name : member.owner + "." + member.name;
+		return StringTools.endsWith(member.owner, storage)
+			? member.owner.removeSuffix(storage) + "." + member.name : member.owner + "." + member.name;
 	}
 
 	public static function isPublicMethod(session:TypingSession, owner:String, name:String):Bool {
@@ -513,7 +513,7 @@ class MemberAccess {
 		if (grants(declaration.metadata, "access", owner, owner + "." + member))
 			return true;
 		for (method in declaration.methods) {
-			var name = method.name.indexOf(".") >= 0 ? method.name : caller + "." + method.name;
+			var name = method.name.contains(".") ? method.name : caller + "." + method.name;
 			if (name == session.currentContext.sourceFunctionName) {
 				session.readSignature(name);
 				if (method.metadata != null && grants(method.metadata, "access", owner, owner + "." + member))

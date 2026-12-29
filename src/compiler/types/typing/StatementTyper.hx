@@ -601,10 +601,10 @@ class StatementTyper {
 			scope:Scope):TypedStmtId {
 		var written = name;
 		name = sourceTarget(name, span, reference, scope);
-		var dot = name.indexOf("."),
-			binding = dot < 0 ? bodyTyper.referenceBinding(written, span, name, scope) : null,
-			rootBinding = dot < 0 ? null : bodyTyper.referenceBinding(BindingWalker.rootOf(written), span,
-				name.substring(0, dot), scope);
+		var dotted = name.contains("."),
+			binding = !dotted ? bodyTyper.referenceBinding(written, span, name, scope) : null,
+			rootBinding = !dotted ? null : bodyTyper.referenceBinding(BindingWalker.rootOf(written), span,
+				compiler.core.QualifiedName.first(name), scope);
 		if (binding != null && binding.scoped)
 			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Cannot reassign scoped binding "$name"', span);
 		var current = binding == null ? null : scope.typeOf(binding);
@@ -623,9 +623,9 @@ class StatementTyper {
 		if (binding != null && !scope.isAssignedBinding(binding))
 			fail(DiagnosticCode.DEFINITE_ASSIGNMENT, 'Local "$name" may be used before assignment', span);
 		if (binding == null || current == null) {
-			var dot = name.indexOf("."),
-				owner = dot < 0 ? session.currentContext.lexicalOwner : name.substring(0, dot),
-				fieldName = dot < 0 ? name : name.substring(dot + 1, name.length),
+			var split = name.splitOnce("."),
+				owner = split == null ? session.currentContext.lexicalOwner : split.before,
+				fieldName = split == null ? name : split.after,
 				staticField:Null<StaticFieldInfo> = null;
 			if (owner != null)
 				staticField = bodyTyper.findStaticFieldNullable(owner, fieldName);
@@ -672,7 +672,7 @@ class StatementTyper {
 	 */
 	function sourceTarget(name:String, span:SourceSpan, reference:Null<AstReference>, scope:Scope):String {
 		var source = AstReference.bareName(reference);
-		if (source == null || source == name || source.indexOf(".") >= 0)
+		if (source == null || source == name || source.contains("."))
 			return name;
 		if (bodyTyper.referenceBinding(source, span, source, scope) != null)
 			return source;
@@ -779,8 +779,8 @@ class StatementTyper {
 			return builder.emitExpressionStmtId(bodyTyper.typeWrittenId(valueExpr, scope), span);
 		var written = name;
 		name = sourceTarget(name, span, reference, scope);
-		var dot = name.lastIndexOf(".");
-		if (dot < 0) {
+		var qualifier = compiler.core.QualifiedName.parent(name);
+		if (qualifier == null) {
 			var binding = bound != null ? bound : bodyTyper.referenceBinding(written, span, name, scope);
 			if (binding != null && binding.scoped)
 				fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Cannot reassign scoped binding "$name"', span);
@@ -861,8 +861,8 @@ class StatementTyper {
 			return localAssignment(name, valueExpr, span, scope, binding, assigned);
 		}
 
-		var objectName = name.substring(0, dot),
-			fieldName = name.substring(dot + 1, name.length),
+		var objectName = qualifier,
+			fieldName = compiler.core.QualifiedName.last(name),
 			declaredObjectId = bodyTyper.typeVariableExpressionId(objectName, span, null, scope, null, null, false,
 				true);
 		return typeFieldAssignmentOnReceiverId(declaredObjectId, fieldName, valueExpr, span, scope, assigned,

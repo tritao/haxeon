@@ -24,11 +24,11 @@ class ProjectMain {
 			calls = false;
 		for (argument in arguments)
 			if (StringTools.startsWith(argument, "--profile="))
-				profile = argument.substring("--profile=".length);
+				profile = argument.removePrefix("--profile=");
 			else if (StringTools.startsWith(argument, "--projection="))
-				projections.push(argument.substring("--projection=".length));
+				projections.push(argument.removePrefix("--projection="));
 			else if (StringTools.startsWith(argument, "--module=")) // A dotted module name, as `nativekit.ffi.NativeKit`.
-				module = argument.substring("--module=".length);
+				module = argument.removePrefix("--module=");
 			else if (argument == "--calls")
 				calls = true;
 			else if (StringTools.startsWith(argument, "--"))
@@ -64,7 +64,7 @@ class ProjectMain {
 			printed++;
 		}
 		if (module != null && printed == 0)
-			throw new InternalError('No projected module "$module"; the interfaces project ${[for (path in modules) if (sources.get(path) != "") path.substr(0, path.length - ".hx".length)].join(", ")}');
+			throw new InternalError('No projected module "$module"; the interfaces project ${[for (path in modules) if (sources.get(path) != "") path.removeSuffix(".hx")].join(", ")}');
 		return 0;
 	}
 

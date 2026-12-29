@@ -34,7 +34,7 @@ class ScriptRun {
 			directory = Path.directory(path),
 			module = Path.withoutExtension(Path.withoutDirectory(path));
 		// The file's name is its module's, dashes and all (as the program cases' are): an entry module is never imported by name.
-		if (module == "" || module.indexOf(".") >= 0)
+		if (module == "" || module.contains("."))
 			throw new InternalError('A script needs a name before ".hx" with no other dots: ${Path.withoutDirectory(path)}');
 		// A script whose folders do not spell its package keeps its own directory as its root.
 		var packagePath = ModulePath.declaredPackage(File.getContent(path)),
@@ -46,7 +46,7 @@ class ScriptRun {
 			dependencies.set(PackageManifest.parse(neighbour, File.getContent(neighbour)).packageName,
 				project.sources.PackageSource.Path(directory));
 		return new ProgramProject(ProgramProject.directory("scripts", "HAXEON_SCRIPT_CACHE",
-			Sha256.digest(Bytes.ofString(path)).toHex().substr(0, 16)),
+			Sha256.digest(Bytes.ofString(path)).sub(0, 8).toHex()),
 			PackageManifest.program("script-" + module.toLowerCase().split("_").join("-"), entry, [path], [root],
 			true, [],
 			null, dependencies), null, entry);

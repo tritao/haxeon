@@ -182,8 +182,8 @@ class CliHelp {
 						"                               FAIL or skip (it has no .hx file), and exits with 1 when one fails. The options",
 						"                               below apply to each library, except --project and --build-dir",
 						""
-					].concat(BUILD_OPTIONS.filter(line -> line.indexOf("--output") < 0
-						&& line.indexOf("--self-hosted") < 0))
+					].concat(BUILD_OPTIONS.filter(line -> !line.contains("--output")
+						&& !line.contains("--self-hosted")))
 						.concat(["  --timings                    Print where the check's time went, and the compiler's reports"])
 				},
 				{
@@ -198,8 +198,8 @@ class CliHelp {
 						"package named internal; a library needs no entry. The JSON format is versioned.",
 						"With --output-dir it describes many packages from one compiler process, each as DIR/<package>.json.",
 						""
-					].concat(BUILD_OPTIONS.filter(line -> line.indexOf("--output") < 0
-						&& line.indexOf("--self-hosted") < 0))
+					].concat(BUILD_OPTIONS.filter(line -> !line.contains("--output")
+						&& !line.contains("--self-hosted")))
 						.concat([
 							"  --output PATH                Write the description to PATH (default: build/api.json)",
 							"  --standard-library           Describe the standard library, each of its modules, instead of a project",
@@ -455,7 +455,7 @@ class CliHelp {
 		return [
 			for (group in GROUPS)
 				for (command in group.commands)
-				if (command.name.indexOf(".") < 0) command.name
+				if (!command.name.contains(".")) command.name
 		];
 
 	/** The group titles and command names in overview order. */
@@ -572,7 +572,7 @@ class CliHelp {
 		for (index in 0...items.length) {
 			var piece = items[index] + (index + 1 < items.length ? "," : "");
 			var sep = current == firstPrefix || current == continuationPrefix ? "" : " ";
-			if (sep != "" && current.length + sep.length + piece.length > maxLength) {
+			if (sep != "" && current.codePointCount() + sep.codePointCount() + piece.codePointCount() > maxLength) {
 				lines.push(current);
 				current = continuationPrefix + piece;
 			} else {
@@ -589,7 +589,7 @@ class CliHelp {
 		var current = firstPrefix;
 		for (word in text.split(" ")) {
 			var sep = current == firstPrefix || current == continuationPrefix ? "" : " ";
-			if (sep != "" && current.length + sep.length + word.length > maxLength) {
+			if (sep != "" && current.codePointCount() + sep.codePointCount() + word.codePointCount() > maxLength) {
 				lines.push(current);
 				current = continuationPrefix + word;
 			} else {
@@ -618,19 +618,21 @@ class CliHelp {
 				bestDistance = distance;
 			}
 		}
-		return best != null && bestDistance <= (best.length <= 3 ? 1 : (best.length <= 8 ? 2 : 3)) ? best : null;
+		return best != null && bestDistance <= (best.codePointCount() <= 3 ? 1 : (best.codePointCount() <= 8 ? 2 : 3))
+			? best : null;
 	}
 
 	static function editDistance(left:String, right:String):Int {
-		var previous = [for (index in 0...right.length + 1) index];
-		for (i in 0...left.length) {
+		var leftUnits = [for (unit in left.utf16Units()) unit], rightUnits = [for (unit in right.utf16Units()) unit];
+		var previous = [for (index in 0...rightUnits.length + 1) index];
+		for (i in 0...leftUnits.length) {
 			var current = [i + 1];
-			for (j in 0...right.length) {
-				var substitution = previous[j] + (left.charCodeAt(i) == right.charCodeAt(j) ? 0 : 1);
+			for (j in 0...rightUnits.length) {
+				var substitution = previous[j] + (leftUnits[i] == rightUnits[j] ? 0 : 1);
 				current.push(Std.int(Math.min(substitution, Math.min(previous[j + 1] + 1, current[j] + 1))));
 			}
 			previous = current;
 		}
-		return previous[right.length];
+		return previous[rightUnits.length];
 	}
 }

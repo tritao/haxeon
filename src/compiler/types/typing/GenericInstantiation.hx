@@ -461,7 +461,7 @@ class GenericInstantiation {
 		var arguments = fn.arguments;
 		for (parameter in request.substitutions.keys())
 			if (StringTools.startsWith(parameter, ITERATION_ARGUMENT)) {
-				var index = Std.parseInt(parameter.substr(ITERATION_ARGUMENT.length));
+				var index = Std.parseInt(parameter.removePrefix(ITERATION_ARGUMENT));
 				if (index == null || index < 0 || index >= arguments.length)
 					return null;
 				if (arguments == fn.arguments)

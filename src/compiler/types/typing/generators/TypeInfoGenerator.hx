@@ -67,7 +67,7 @@ class TypeInfoGenerator {
 				fn:TypedFunction = {
 					name: name,
 					role: ProviderFunction(TString,
-						ProviderOperations.detailed(ProviderOperation.TypeInfo, name.substr(PREFIX.length))),
+						ProviderOperations.detailed(ProviderOperation.TypeInfo, name.removePrefix(PREFIX))),
 					origin: HelperRequests.subjectOrigin(request.type),
 					originKind: Helper,
 					typeArguments: null,

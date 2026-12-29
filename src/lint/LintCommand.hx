@@ -528,13 +528,13 @@ class LintCommand {
 	static function argumentBatches(files:Array<String>):Array<Array<String>> {
 		var batches:Array<Array<String>> = [], batch:Array<String> = [], length = 0;
 		for (file in files) {
-			if (batch.length > 0 && length + file.length + 3 > TYPED_ARGUMENTS) {
+			if (batch.length > 0 && length + file.byteLength() + 3 > TYPED_ARGUMENTS) {
 				batches.push(batch);
 				batch = [];
 				length = 0;
 			}
 			batch.push(file);
-			length += file.length + 3;
+			length += file.byteLength() + 3;
 		}
 		if (batch.length > 0)
 			batches.push(batch);
@@ -544,7 +544,7 @@ class LintCommand {
 	static function splitRuleList(option:String, raw:String):Array<String> {
 		var parts = raw.split(",");
 		for (part in parts)
-			if (part.length == 0)
+			if (part.isEmpty())
 				throw new UsageError('Option "$option" requires a rule or group (groups: $GROUPS; rules: ${rulesList()})');
 		return parts;
 	}
@@ -843,7 +843,7 @@ class LintCommand {
 		if (raw != null) {
 			var sourceRoots:Null<Array<String>> = raw.sourceRoots;
 			var unscoped:Array<String> = (raw.unscopedSourceRoots is Array) ? cast raw.unscopedSourceRoots : [];
-			var rootPackage:Null<String> = (raw.rootPackage is String) && (cast raw.rootPackage:String).length > 0
+			var rootPackage:Null<String> = (raw.rootPackage is String) && !(cast raw.rootPackage:String).isEmpty()
 				? cast raw.rootPackage : null;
 			for (sourceRoot in sourceRoots ?? ["src"]) {
 				var prefix = rootPackage != null && unscoped.indexOf(sourceRoot) < 0 ? rootPackage : null;
@@ -956,7 +956,7 @@ class LintCommand {
 							var full = Path.join([dir, entry]);
 							if (FileSystem.isDirectory(full))
 								continue;
-							var modName = entry.substr(0, entry.length - 3);
+							var modName = entry.removeSuffix(".hx");
 							var program = load(full);
 							if (program != null)
 								addModuleExportedSymbols(program, '$pkgPath.$modName', modName, cached, false);
@@ -987,7 +987,7 @@ class LintCommand {
 			var prefixParts = root.packagePrefix.split(".");
 			if (parts.length >= prefixParts.length && startsWithSegments(parts, prefixParts)) {
 				var stripped = parts.slice(prefixParts.length).join("/");
-				var prefixedDir = stripped.length == 0 ? base : Path.join([base, stripped]);
+				var prefixedDir = stripped.isEmpty() ? base : Path.join([base, stripped]);
 				if (dirs.indexOf(prefixedDir) < 0)
 					dirs.push(prefixedDir);
 			}
@@ -998,7 +998,7 @@ class LintCommand {
 	static function addModuleExportedSymbols(program:AstProgram, moduleImportPath:String,
 			primaryName:Null<String>, out:Map<String, String>, includeMembers:Bool):Void {
 		inline function regType(name:String):Void {
-			if (name == null || name.length == 0)
+			if (name == null || name.isEmpty())
 				return;
 			var full = primaryName != null && name == primaryName ? moduleImportPath : '$moduleImportPath.$name';
 			if (!out.exists(name))

@@ -2630,7 +2630,7 @@ class WireCodecGenerator {
 		};
 
 	static function typeSegment(key:String):String
-		return key.length + ":" + key;
+		return key.byteLength() + ":" + key;
 
 	static function nominalKey(name:String):String
 		return StringTools.replace(StringTools.replace(name, "_", "_u"), ".", "_d");
@@ -2674,7 +2674,7 @@ class WireCodecGenerator {
 						'@:wire on an enum accepts only one of tag = "field" and string', metadata.span);
 				var parsed:Null<WireEnumStyle> = switch metadata.arguments[0] {
 					case AssignmentValue(Assignment("tag", StringLiteral(value, _), _), _),
-						NamedArgument("tag", StringLiteral(value, _), _) if (value.length > 0): Tagged(value);
+						NamedArgument("tag", StringLiteral(value, _), _) if (!value.isEmpty()): Tagged(value);
 					case Variable("string", _): Text;
 					default: null;
 				};

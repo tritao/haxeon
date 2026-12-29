@@ -38,8 +38,8 @@ class Cli {
 	/** The CLI with `arguments` (a command and its own), from the VM (`main`) or the executable built ahead of time. */
 	public static function run(arguments:Array<String>):Void {
 		invokedFrom = Sys.getCwd();
-		while (invokedFrom.length > 1 && StringTools.endsWith(invokedFrom, "/"))
-			invokedFrom = invokedFrom.substr(0, invokedFrom.length - 1);
+		while (invokedFrom.byteLength() > 1 && StringTools.endsWith(invokedFrom, "/"))
+			invokedFrom = invokedFrom.removeSuffix("/");
 		if (arguments.length == 0) {
 			usage();
 			Sys.exit(2);
@@ -212,7 +212,7 @@ class Cli {
 	/** `path` as the user would type it: relative to the directory the command was run from when it lies below it. */
 	public static function displayPath(path:String):String {
 		var normalized = Path.normalize(path), base = Path.normalize(invokedFrom);
-		return StringTools.startsWith(normalized, base + "/") ? normalized.substr(base.length + 1) : normalized;
+		return StringTools.startsWith(normalized, base + "/") ? normalized.removePrefix(base + "/") : normalized;
 	}
 
 	public static function discoverProject(manifestPath:String, ?target:Target,

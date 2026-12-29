@@ -399,8 +399,7 @@ class AppRunner {
 	/** A valid CMake target name for a plain `[native]` source package without `[native.cmake]`. */
 	static function sourceTarget(packageName:String):String {
 		var buffer = new StringBuf();
-		for (index in 0...packageName.length) {
-			var code = StringTools.fastCodeAt(packageName, index);
+		for (code in packageName.utf16Units()) {
 			var ok = (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code)
 				|| (code >= "0".code && code <= "9".code) || code == "_".code || code == "-".code;
 			buffer.addChar(ok ? code : "_".code);

@@ -1,5 +1,6 @@
 package lint;
 
+import std.text.TextCursor;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.formatter.FormatScanner;
@@ -16,7 +17,6 @@ import compiler.syntax.Parser;
 import compiler.syntax.Token.TokenKind;
 import compiler.types.analysis.BindingWalker;
 import compiler.types.analysis.LocalBindingChecker;
-import haxe.io.Bytes;
 
 /** One replacement of a rename, in byte offsets. */
 typedef RenameEdit = {
@@ -145,7 +145,7 @@ class ShadowedLocalRename extends BindingWalker {
 		for (mention in mentions) {
 			if (mention.name != name || mention.start < within.start || mention.start >= within.end)
 				continue;
-			var at = mention.start, end = at + name.length;
+			var at = mention.start, end = at + name.byteLength();
 			if (at == start) {
 				edits.push({start: at, end: end, text: replacement});
 				found++;
@@ -186,7 +186,9 @@ class ShadowedLocalRename extends BindingWalker {
 	 * and that no other rename in the function at `within` takes.
 	 */
 	function freshName(name:String, within:Int, taken:Map<String, Bool>):String {
-		var base = "inner" + name.charAt(0).toUpperCase() + name.substr(1), candidate = base, suffix = 2;
+		var second = name.isEmpty() ? name.endIndex() : name.indexAfter(name.startIndex());
+		var base = "inner" + name.slice(name.startIndex(), second).toUpperCase() + name.slice(second),
+			candidate = base, suffix = 2;
 		while (taken.exists('$within:$candidate') || LocalBindingChecker.wordAt(file.bytes, candidate, 0, file.bytes.length) >= 0)
 			candidate = base + suffix++;
 		return candidate;
@@ -272,8 +274,8 @@ class ShadowedLocalRename extends BindingWalker {
 	}
 
 	function resolvedTo(what:String, name:String, declaration:Int):Void {
-		var dot = name.indexOf("."), ordinal = ordinals.get(declaration);
-		resolved.push(ordinal == null ? '$what "$name"' : '$what $ordinal${dot < 0 ? "" : name.substring(dot)}');
+		var dot = name.find("."), ordinal = ordinals.get(declaration);
+		resolved.push(ordinal == null ? '$what "$name"' : '$what $ordinal${dot == null ? "" : name.slice(dot)}');
 	}
 
 	override function used(name:String, declaration:Int, span:SourceSpan):Void {
@@ -420,7 +422,7 @@ class ShadowedLocalRename extends BindingWalker {
 						isNamedShorthand: opens && after == TokenKind.Colon && omitted,
 						isOpaque: false
 					});
-				case TokenKind.StringLiteral if (token.text.charAt(0) == "'" && token.text.indexOf("$") >= 0):
+				case TokenKind.StringLiteral if (StringTools.startsWith(token.text, "'") && token.text.contains("$")):
 					collectInterpolated(file, token.text, shift + token.start, names, mentions);
 				default:
 			}
@@ -430,9 +432,9 @@ class ShadowedLocalRename extends BindingWalker {
 	/** Reads a single-quoted string as `Parser.parseStringExpressionCol` does: `$$` is a dollar, `$name` and `${...}` are code. */
 	static function collectInterpolated(file:SourceFile, text:String, shift:Int, names:Map<String, Bool>,
 			mentions:Array<Mention>):Void {
-		var index = 1, end = text.length - 1;
+		var bytes = text.utf8Bytes(), index = 1, end = bytes.length - 1;
 		while (index < end) {
-			var code = StringTools.fastCodeAt(text, index);
+			var code = bytes.get(index);
 			if (code == "\\".code) {
 				index += 2;
 				continue;
@@ -441,24 +443,46 @@ class ShadowedLocalRename extends BindingWalker {
 				index++;
 				continue;
 			}
-			var start = index + 1, next = StringTools.fastCodeAt(text, start);
+			var start = index + 1, next = bytes.get(start);
 			if (next == "$".code)
 				index += 2;
 			else if (next == "{".code) {
 				start++;
-				index = Parser.interpolationEnd(text, start, end, new SourceSpan(file, shift, shift));
-				collectMentions(file, text.substring(start, index), shift + byteLength(text, start), names, mentions);
+				index = interpolationClose(text, start, new SourceSpan(file, shift, shift));
+				collectMentions(file, text.slice(bytes.textIndex(start), bytes.textIndex(index)), shift + start, names,
+					mentions);
 				index++;
 			} else if (Parser.isInterpolationIdentifierStart(next)) {
 				index = start;
-				while (index < end && Parser.isInterpolationIdentifierPart(StringTools.fastCodeAt(text, index)))
+				while (index < end && Parser.isInterpolationIdentifierPart(bytes.get(index)))
 					index++;
-				var name = text.substring(start, index);
+				var name = text.slice(bytes.textIndex(start), bytes.textIndex(index));
 				if (names.exists(name))
-					mentions.push(mention(name, shift + byteLength(text, start), false));
+					mentions.push(mention(name, shift + start, false));
 			} else
 				index++;
 		}
+	}
+
+	/**
+		The byte of the string literal `text` where the `${` expression that begins at byte `start` ends.
+		`Parser.interpolationEnd` takes and answers UTF-16 units, so the two are converted around it.
+	 **/
+	static function interpolationClose(text:String, start:Int, span:SourceSpan):Int {
+		var bytes = text.utf8Bytes(),
+			from = bytes.textIndex(start),
+			units = 0,
+			total = 0;
+		for (_ in text.slice(text.startIndex(), from).utf16Units())
+			units++;
+		for (_ in text.utf16Units())
+			total++;
+		// The literal's closing quote is one unit.
+		var close = Parser.interpolationEnd(text, units, total - 1, span),
+			cursor = new TextCursor(text, from);
+		while (units < close)
+			units += cursor.advance() >= 0x10000 ? 2 : 1;
+		return text.slice(text.startIndex(), cursor.index()).byteLength();
 	}
 
 	static function mention(name:String, start:Int, isOpaque:Bool):Mention
@@ -470,10 +494,6 @@ class ShadowedLocalRename extends BindingWalker {
 			isNamedShorthand: false,
 			isOpaque: isOpaque
 		};
-
-	/** How many bytes the first `count` characters of `text` take. */
-	static function byteLength(text:String, count:Int):Int
-		return Bytes.ofString(text.substring(0, count)).length;
 
 	static function kindAt(code:Array<FormatToken>, index:Int):Null<TokenKind>
 		return index < 0 || index >= code.length ? null : FormatTokenTools.syntaxKind(code[index]);

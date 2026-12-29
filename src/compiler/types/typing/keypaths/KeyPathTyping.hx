@@ -82,12 +82,12 @@ class KeyPathTyping {
 		switch parsedRoot {
 			case NamedType(name):
 				var candidate = name, found = false;
-				while (candidate.length > 0) {
+				while (!candidate.isEmpty()) {
 					if (session.hasClass(candidate) || session.declarations.aliases.exists(candidate)
 						|| session.currentContext.typeSubstitutions.exists(candidate)) {
 						rootSyntax = NamedType(candidate);
-						var tail = name.substr(candidate.length);
-						names = (tail.length == 0 ? [] : tail.substr(1).split(".")).concat(names);
+						var tail = name.removePrefix(candidate);
+						names = (tail.isEmpty() ? [] : tail.removePrefix(".").split(".")).concat(names);
 						found = true;
 						break;
 					}

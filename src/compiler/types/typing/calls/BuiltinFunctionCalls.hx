@@ -628,13 +628,14 @@ class BuiltinFunctionCalls {
 						"RuntimeData.address requires an array of hexadecimal string literals", span);
 			}
 		var encoded = hex.toString();
-		if (encoded.length == 0 || (encoded.length & 7) != 0)
+		var digits = encoded.utf8Bytes();
+		if (digits.length == 0 || (digits.length & 7) != 0)
 			fail(DiagnosticCode.VALUE_CONVERSION,
 				"RuntimeData.address data must contain complete 32-bit hexadecimal words", span);
 		var result:Array<Int> = [];
-		for (index in 0...Std.int(encoded.length / 2)) {
-			var high = runtimeDataHexDigit(encoded.charCodeAt(index * 2) ?? -1),
-				low = runtimeDataHexDigit(encoded.charCodeAt(index * 2 + 1) ?? -1);
+		for (index in 0...Std.int(digits.length / 2)) {
+			var high = runtimeDataHexDigit(digits.get(index * 2)),
+				low = runtimeDataHexDigit(digits.get(index * 2 + 1));
 			if (high < 0 || low < 0)
 				fail(DiagnosticCode.VALUE_CONVERSION, "RuntimeData.address data contains a non-hexadecimal character",
 					span);
@@ -717,7 +718,7 @@ class BuiltinFunctionCalls {
 	function typeStdTypeTestId(name:String, arguments:AstExprList, span:SourceSpan,
 			scope:Scope):TypedExprId {
 		var b = bodyTyper.activeBuilder,
-			shortName = name.substr(name.lastIndexOf(".") + 1);
+			shortName = compiler.core.QualifiedName.last(name);
 		if (arguments.length != 2)
 			fail(DiagnosticCode.CALL_FORM, 'Function "Std.$shortName" expects 2 arguments, got ${arguments.length}',
 				span);

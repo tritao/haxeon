@@ -44,6 +44,7 @@ class LaunchIdentity {
 
 	/** A shared library's file name, as the native publish step copies them: `.so` (versioned too), `.dylib`, `.dll`, `.hdll`. */
 	public static function isSharedLibrary(name:String):Bool
-		return StringTools.endsWith(name, ".so") || name.indexOf(".so.") > 0 || StringTools.endsWith(name, ".dylib")
+		return StringTools.endsWith(name, ".so") || (name.contains(".so.") && !name.startsWith(".so."))
+			|| StringTools.endsWith(name, ".dylib")
 			|| StringTools.endsWith(name, ".dll") || StringTools.endsWith(name, ".hdll");
 }

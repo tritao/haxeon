@@ -453,7 +453,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 								&& ProgramDeclarationValidator.isIntrinsic(classDecl, method)))
 								continue;
 							else if (externClass || method.isExtern == true) {
-								var nativeName = method.name.indexOf(".") >= 0
+								var nativeName = method.name.contains(".")
 									? method.name : classDecl.name + "." + method.name;
 								if (!partialIndex.hasKeptNative(nativeName, classDecl.span)) {
 									missingExternMethod = true;
@@ -478,7 +478,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 							BodyTyper.fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
 								'Extern instance method "${classDecl.name}.${method.name}" is not supported yet',
 								method.span);
-						var nativeName = method.name.indexOf(".") >= 0
+						var nativeName = method.name.contains(".")
 							? method.name : classDecl.name + "." + method.name;
 						if (!keptSetup || partialIndex == null
 							|| !partialIndex.hasKeptNative(nativeName, classDecl.span))
@@ -492,7 +492,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					var missingExternMethod = false;
 					for (method in abstractDecl.methods)
 						if (abstractDecl.isExtern == true || method.isExtern == true) {
-							var nativeName = method.name.indexOf(".") >= 0
+							var nativeName = method.name.contains(".")
 								? method.name : abstractDecl.name + "." + method.name;
 							if (!partialIndex.hasKeptNative(nativeName, abstractDecl.span)) {
 								missingExternMethod = true;
@@ -506,7 +506,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					abstractDecl.metadata) : null;
 				for (method in abstractDecl.methods)
 					if (abstractDecl.isExtern == true || method.isExtern == true) {
-						var nativeName = method.name.indexOf(".") >= 0
+						var nativeName = method.name.contains(".")
 							? method.name : abstractDecl.name + "." + method.name;
 						if (keptSetup && partialIndex != null
 							&& partialIndex.hasKeptNative(nativeName, abstractDecl.span))
@@ -970,7 +970,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 							() -> ProgramOwnerSpecializer.completeOwner(this, ownerDecl, request, previousSpec,
 							aliases),
 							onDemand ? member -> SpecializationMembers.waits(ownerDecl,
-							member.substr(request.name.length + 1)) : null);
+							TextPrefix.after(member, request.name.byteLength() + 1)) : null);
 					}
 				}
 				var specialized = specialization.typed;
@@ -981,7 +981,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				if (onDemand) {
 					var members = new SymbolMap<Bool>();
 					for (method in specialized.methods)
-						members.set(SymbolTable.intern(method.name.substr(request.name.length + 1)), true);
+						members.set(SymbolTable.intern(TextPrefix.after(method.name, request.name.byteLength() + 1)),
+							true);
 					demandOwner = {
 						declaration: ownerDecl,
 						request: request,
@@ -1933,12 +1934,12 @@ class ReachedBodies {
 		}
 		if (!declares(name))
 			return false;
-		var dot = name.lastIndexOf("."), owner = dot > 0 ? classOf(name.substr(0, dot)) : null;
+		var path = compiler.core.QualifiedName.parentOrEmpty(name), owner = path.isEmpty() ? null : classOf(path);
 		if (owner == null)
 			return true;
 		if (owner.isExtern == true)
 			return false;
-		var method = name.substr(dot + 1);
+		var method = compiler.core.QualifiedName.last(name);
 		for (candidate in owner.methods)
 			if (candidate.name == method)
 				return candidate.isExtern != true;

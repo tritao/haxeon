@@ -19,7 +19,7 @@ class LogicalPath {
 	 */
 	public static function resolve(base:String, path:String):String {
 		var logical = absolute(Path.isAbsolute(path) ? path : Path.join([base, path]));
-		if (path.indexOf("..") < 0 || Path.isAbsolute(path) || FileSystem.exists(logical) || !FileSystem.exists(base))
+		if (!path.contains("..") || Path.isAbsolute(path) || FileSystem.exists(logical) || !FileSystem.exists(base))
 			return logical;
 		var physical = Path.normalize(Path.join([FileSystem.fullPath(base), path]));
 		return FileSystem.exists(physical) ? physical : logical;

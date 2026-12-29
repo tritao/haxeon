@@ -17,6 +17,7 @@ import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.typing.HelperRequests;
 import compiler.types.typing.HelperRequests.HelperRequest;
+import compiler.types.typing.TextPrefix;
 import compiler.types.typing.TypingSession;
 
 /** An enum obtains an object only at an explicit interface conversion boundary. */
@@ -29,8 +30,8 @@ class EnumInterfaceAdapter {
 		return StringTools.startsWith(name, PREFIX) && StringTools.endsWith(name, ".new");
 
 	public static function name(type:CompilerType, interfaceType:CompilerType):String
-		return PREFIX + TextDigest.sha256(compiler.semantic.SemanticSignature.type(type) + ":"
-			+ compiler.semantic.SemanticSignature.type(interfaceType)).substr(0, 32);
+		return PREFIX + TextPrefix.of(TextDigest.sha256(compiler.semantic.SemanticSignature.type(type) + ":"
+			+ compiler.semantic.SemanticSignature.type(interfaceType)), 32);
 
 	public static function request(session:TypingSession, type:CompilerType, interfaceType:CompilerType,
 			span:SourceSpan):String {

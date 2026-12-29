@@ -81,7 +81,7 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 		if (rawDependencies != null)
 			for (dependencyName in rawDependencies.keys()) {
 				var dependencyVersion:Dynamic = rawDependencies.rawField(dependencyName);
-				if (!(dependencyVersion is String) || (cast dependencyVersion:String).length == 0)
+				if (!(dependencyVersion is String) || (cast dependencyVersion:String).isEmpty())
 					throw new InternalError('$haxelibPath dependency "$dependencyName" must have an exact version for reproducible import');
 				Reflect.setField(dependencies, dependencyName, {
 					haxelib: dependencyName,
@@ -112,7 +112,7 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 		if (value == null)
 			return false;
 		if (value is String)
-			return (cast value:String).length > 0;
+			return !(cast value:String).isEmpty();
 		if (value is Array)
 			return (cast value:Array<Dynamic>).length > 0;
 		return true;

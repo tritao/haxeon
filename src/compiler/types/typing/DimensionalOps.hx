@@ -70,7 +70,7 @@ class DimensionalOps {
 			}
 		} else {
 			for (decl in session.declarations.abstracts.withoutReads())
-				if (decl.dimension != null && (decl.span.file.path == filePath || decl.name.indexOf(".") < 0)) {
+				if (decl.dimension != null && (decl.span.file.path == filePath || !decl.name.contains("."))) {
 					var candDims = session.declarations.dimensionOfAbstract(decl.name);
 					if (candDims != null && DimensionAlgebra.equals(candDims, dims))
 						matches.push(decl.name);

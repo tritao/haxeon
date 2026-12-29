@@ -175,7 +175,8 @@ private class OwnerWorker {
 			var typed = session.typeOwnerSpecializationParts(request.name, declaration,
 				() -> ProgramOwnerSpecializer.completeOwner(typer, declaration, request, null, null, work),
 				ProgramOwnerSpecializer.demandsMembers(typer, declaration)
-				? member -> SpecializationMembers.waits(declaration, member.substr(request.name.length + 1))
+				? member -> SpecializationMembers.waits(declaration,
+				TextPrefix.after(member, request.name.byteLength() + 1))
 				: null).typed;
 			work.uses = usesOf(session, typed);
 			work.typed = typed;

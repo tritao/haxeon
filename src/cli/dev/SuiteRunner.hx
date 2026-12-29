@@ -429,13 +429,13 @@ class SuiteRunner {
 	static function coverage(log:String):String {
 		var live = 0, plain = 0, warm = 0, liveWarm = 0;
 		for (line in File.getContent(log).split("\n")) {
-			if (!StringTools.startsWith(line, "PASS: ") || line.indexOf(" source compiled and executed") < 0)
+			if (!StringTools.startsWith(line, "PASS: ") || !line.contains(" source compiled and executed"))
 				continue;
-			if (line.indexOf("(live warm edit rebuilds) source compiled") >= 0)
+			if (line.contains("(live warm edit rebuilds) source compiled"))
 				liveWarm++;
-			else if (line.indexOf("(warm edit rebuilds) source compiled") >= 0)
+			else if (line.contains("(warm edit rebuilds) source compiled"))
 				warm++;
-			else if (line.indexOf("(plain build) source compiled") >= 0)
+			else if (line.contains("(plain build) source compiled"))
 				plain++;
 			else
 				live++;

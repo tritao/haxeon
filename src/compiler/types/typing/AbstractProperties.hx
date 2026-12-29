@@ -66,13 +66,13 @@ class AbstractProperties {
 	 * in the abstract's methods).
 	 */
 	public static function nameSpan(span:SourceSpan, name:String, read:Bool):SourceSpan {
-		var size = haxe.io.Bytes.ofString(name).length;
+		var size = name.byteLength();
 		if (read && span.end - size >= span.start && span.file.slice(span.end - size, span.end) == name)
 			return new SourceSpan(span.file, span.end - size, span.end);
-		var text = span.file.slice(span.start, span.end), dot = text.indexOf("." + name);
-		if (dot < 0)
+		var text = span.file.slice(span.start, span.end), dot = text.find("." + name);
+		if (dot == null)
 			return span;
-		var start = span.start + haxe.io.Bytes.ofString(text.substr(0, dot + 1)).length;
+		var start = span.start + text.slice(text.startIndex(), dot).byteLength() + 1;
 		return new SourceSpan(span.file, start, start + size);
 	}
 

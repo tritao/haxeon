@@ -94,7 +94,7 @@ class AbstractUnits {
 			// Standalone `SemanticProgram.analyze` without `SemanticAssembly`: check same-file or root abstracts.
 			for (decl in session.declarations.abstracts.withoutReads())
 				if (declaresSuffix(decl, suffix)
-					&& (decl.span.file.path == filePath || decl.name.indexOf(".") < 0))
+					&& (decl.span.file.path == filePath || !decl.name.contains(".")))
 					candidates.push(decl.name);
 			candidates.sort(Reflect.compare);
 		}
@@ -198,7 +198,7 @@ class AbstractUnits {
 					}
 				break;
 			}
-		if (dimension == null || dimension.length == 0)
+		if (dimension == null || dimension.isEmpty())
 			return null;
 		var recorder = session.declarations.reads;
 		if (recorder != null) {

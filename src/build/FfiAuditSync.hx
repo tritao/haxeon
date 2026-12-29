@@ -76,10 +76,10 @@ class FfiAuditSync {
 			limit = lines.length < 16 ? lines.length : 16;
 		for (i in 0...limit) {
 			var line = StringTools.trim(lines[i]);
-			if (line.length == 0)
+			if (line.isEmpty())
 				continue;
 			if (StringTools.startsWith(line, STAMP_PREFIX)) {
-				var hex = StringTools.trim(line.substr(STAMP_PREFIX.length));
+				var hex = StringTools.trim(line.removePrefix(STAMP_PREFIX));
 				return ~/^[0-9a-f]{64}$/.match(hex) ? hex : null;
 			}
 			if (!StringTools.startsWith(line, "//"))
@@ -525,39 +525,26 @@ class FfiAuditSync {
 
 	/** Extracts all `#include "..."` and `#include <...>` directives while skipping C line and block comments. */
 	static function extractIncludes(source:String):Array<IncludeDirective> {
-		var result:Array<IncludeDirective> = [],
-			len = source.length,
-			pos = 0,
-			inBlockComment = false;
-		while (pos < len) {
-			var lineEnd = source.indexOf("\n", pos);
-			if (lineEnd < 0)
-				lineEnd = len;
-			var cleaned = stripLineComments(source.substring(pos, lineEnd), inBlockComment);
+		var result:Array<IncludeDirective> = [], inBlockComment = false;
+		for (line in source.split("\n")) {
+			var cleaned = stripLineComments(line, inBlockComment);
 			inBlockComment = cleaned.inBlockComment;
 			var trimmed = StringTools.trim(cleaned.text);
 			if (StringTools.startsWith(trimmed, "#")) {
-				var rest = StringTools.trim(trimmed.substr(1));
+				var rest = StringTools.trim(trimmed.removePrefix("#"));
 				if (StringTools.startsWith(rest, "include")) {
-					var after = rest.substr(7);
-					if (after.length == 0 || isIncludeBoundary(after.charCodeAt(0))) {
-						var arg = StringTools.trim(after);
-						if (arg.length >= 3) {
-							var first = arg.charCodeAt(0);
-							if (first == "\"".code) {
-								var close = arg.indexOf("\"", 1);
-								if (close > 1)
-									result.push({path: arg.substring(1, close), quoted: true});
-							} else if (first == "<".code) {
-								var close = arg.indexOf(">", 1);
-								if (close > 1)
-									result.push({path: arg.substring(1, close), quoted: false});
-							}
+					var after = rest.removePrefix("include");
+					if (after.isEmpty() || isIncludeBoundary(after.codePointAt(after.startIndex()))) {
+						var arg = StringTools.trim(after),
+							quoted = StringTools.startsWith(arg, "\"");
+						if (quoted || StringTools.startsWith(arg, "<")) {
+							var close = arg.removePrefix(quoted ? "\"" : "<").splitOnce(quoted ? "\"" : ">");
+							if (close != null && !close.before.isEmpty())
+								result.push({path: close.before, quoted: quoted});
 						}
 					}
 				}
 			}
-			pos = lineEnd + 1;
 		}
 		return result;
 	}
@@ -566,33 +553,26 @@ class FfiAuditSync {
 		return code == " ".code || code == "\t".code || code == "\"".code || code == "<".code;
 
 	static function stripLineComments(line:String, inBlockComment:Bool):{text:String, inBlockComment:Bool} {
-		var out = new StringBuf(),
-			i = 0,
-			len = line.length,
-			inBlock = inBlockComment;
-		while (i < len) {
+		var out = new StringBuf(), rest = line, inBlock = inBlockComment;
+		while (!rest.isEmpty()) {
 			if (inBlock) {
-				var close = line.indexOf("*/", i);
-				if (close < 0)
+				var close = rest.splitOnce("*/");
+				if (close == null)
 					return {text: out.toString(), inBlockComment: true};
 				inBlock = false;
-				i = close + 2;
+				rest = close.after;
 				out.add(" ");
 				continue;
 			}
-			var c = line.charCodeAt(i);
-			if (c == "/".code && i + 1 < len) {
-				var next = line.charCodeAt(i + 1);
-				if (next == "/".code)
-					break;
-				if (next == "*".code) {
-					inBlock = true;
-					i += 2;
-					continue;
-				}
+			var lineComment = rest.find("//"), block = rest.find("/*");
+			if (block != null && (lineComment == null || block.isBefore(lineComment))) {
+				out.add(rest.slice(rest.startIndex(), block));
+				inBlock = true;
+				rest = rest.slice(rest.indexAfter(rest.indexAfter(block)));
+				continue;
 			}
-			out.addChar(c);
-			i++;
+			out.add(lineComment == null ? rest : rest.slice(rest.startIndex(), lineComment));
+			break;
 		}
 		return {text: out.toString(), inBlockComment: inBlock};
 	}
@@ -614,8 +594,8 @@ class FfiAuditSync {
 
 	/** Lightweight reader of `interface Name ... @depends("A", "B") {` from an existing `.hxi` file. */
 	static function readHxiHeaderInfo(content:String):Null<{name:String, depends:Array<String>}> {
-		var brace = content.indexOf("{");
-		var header = brace > 0 ? content.substring(0, brace) : content;
+		var brace = content.splitOnce("{");
+		var header = brace != null && !brace.before.isEmpty() ? brace.before : content;
 		var nameMatch = ~/\binterface\s+([A-Za-z_][A-Za-z0-9_]*)/;
 		if (!nameMatch.match(header))
 			return null;
@@ -639,8 +619,8 @@ class FfiAuditSync {
 
 	/** Machine-independent forward-slash relative path from `baseDir` to `targetPath`, by their text: symlinks are not followed. */
 	public static function relativeKey(baseDir:String, targetPath:String):String {
-		var from = normalizeSlashes(baseDir).split("/").filter(s -> s.length > 0),
-			to = normalizeSlashes(targetPath).split("/").filter(s -> s.length > 0),
+		var from = normalizeSlashes(baseDir).split("/").filter(s -> !s.isEmpty()),
+			to = normalizeSlashes(targetPath).split("/").filter(s -> !s.isEmpty()),
 			common = 0;
 		while (common < from.length && common < to.length && from[common] == to[common])
 			common++;

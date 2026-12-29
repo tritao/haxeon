@@ -750,8 +750,9 @@ class CallResolver {
 	/** How many dots `path` has: one fewer than its parts. */
 	static function dots(path:String):Int {
 		var count = 0;
-		for (index in 0...path.length)
-			if (StringTools.fastCodeAt(path, index) == ".".code)
+		var bytes = path.utf8Bytes();
+		for (index in 0...bytes.length)
+			if (bytes.get(index) == ".".code)
 				count++;
 		return count;
 	}
@@ -1007,7 +1008,7 @@ class CallResolver {
 		name = session.staticReference(name);
 		var calledMethod = session.methodInfoOf(name);
 		if (calledMethod != null)
-			MemberAccess.method(session, calledMethod.owner, name.substr(name.lastIndexOf(".") + 1), span);
+			MemberAccess.method(session, calledMethod.owner, compiler.core.QualifiedName.last(name), span);
 		var signature = session.signatureOf(name),
 			hasSignature = signature != null;
 		if (calledMethod == null && signature != null) {
@@ -1050,20 +1051,19 @@ class CallResolver {
 			expectedArguments = external.arguments;
 			result = external.result;
 		} else {
-			var dot = name.lastIndexOf(".");
-			var leftOut = dot > 0 ? session.declarations.leftOutDeclaration(name.substr(0, dot),
-				name.substr(dot + 1)) : null;
+			var ownerName = compiler.core.QualifiedName.parentOrEmpty(name),
+				memberName = compiler.core.QualifiedName.last(name);
+			var leftOut = ownerName.isEmpty() ? null : session.declarations.leftOutDeclaration(ownerName, memberName);
 			if (leftOut != null)
 				fail(DiagnosticCode.NAME_OR_MEMBER, compiler.semantic.TargetOnly.unavailable(leftOut), span);
-			if (dot > 0 && isStaticOwner(name.substr(0, dot))) {
-				var extId = typeNameExtensionCallId(name.substr(0, dot), name.substr(dot + 1), arguments, span, scope,
-					expectedType);
+			if (!ownerName.isEmpty() && isStaticOwner(ownerName)) {
+				var extId = typeNameExtensionCallId(ownerName, memberName, arguments, span, scope, expectedType);
 				if (extId != TypedExprId.NONE)
 					return extId;
-				throw missingStatic(name.substr(0, dot), name.substr(dot + 1), span);
+				throw missingStatic(ownerName, memberName, span);
 			}
-			if (dot > 0 && compiler.runtime.BuiltinMethods.isType(name.substr(0, dot)))
-				throw missingBuiltinStatic(name.substr(0, dot), name.substr(dot + 1), span);
+			if (!ownerName.isEmpty() && compiler.runtime.BuiltinMethods.isType(ownerName))
+				throw missingBuiltinStatic(ownerName, memberName, span);
 			throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
 				UnresolvedNameKind.WantedFunction, name, span));
 		}
@@ -1092,7 +1092,7 @@ class CallResolver {
 	public function resolveImplicitMethodCallId(name:String, arguments:AstExprList, span:SourceSpan,
 			reference:Null<AstReference>, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
 		var owner = session.currentContext.lexicalOwner;
-		if (name.indexOf(".") >= 0 || owner == null)
+		if (name.contains(".") || owner == null)
 			return TypedExprId.NONE;
 		var b = bodyTyper.activeBuilder;
 		var abstractDeclaration = session.declarations.abstracts.get(owner),
@@ -1177,10 +1177,10 @@ class CallResolver {
 				return dimSqrtId;
 		}
 		var b = bodyTyper.activeBuilder;
-		var lastDot = name.lastIndexOf("."),
-			qualifier = lastDot < 0 ? "" : name.substring(0, lastDot),
-			member = lastDot < 0 ? name : name.substring(lastDot + 1),
-			qualifierAbstract = lastDot > 0 ? session.enumAbstractName(qualifier) : null;
+		var dotted = name.contains("."),
+			qualifier = compiler.core.QualifiedName.parentOrEmpty(name),
+			member = compiler.core.QualifiedName.last(name),
+			qualifierAbstract = qualifier.isEmpty() ? null : session.enumAbstractName(qualifier);
 		if (qualifierAbstract != null) {
 			var declaration = session.enumAbstractDecls.get(qualifierAbstract);
 			if (declaration != null && !AbstractCalls.declaresMethod(declaration, member, true)
@@ -1212,10 +1212,10 @@ class CallResolver {
 					1, TNullable(TAbstract(DeclarationId.of(qualifierAbstract), [], raw)), span);
 			}
 		}
-		if (StringTools.startsWith(name, "super.") && name.indexOf(".", 6) < 0)
-			return typeSuperMethodCallId(name.substring(6), arguments, span, scope);
+		if (name.startsWith("super.") && !name.removePrefix("super.").contains("."))
+			return typeSuperMethodCallId(name.removePrefix("super."), arguments, span, scope);
 		var sourceName = AstReference.bareName(reference);
-		if (sourceName != null && sourceName.indexOf(".") < 0 && sourceName != name) {
+		if (sourceName != null && !sourceName.contains(".") && sourceName != name) {
 			var fieldCallId = functionValues.typeImplicitFunctionFieldCallId(sourceName, arguments, span, reference,
 				scope);
 			if (fieldCallId != TypedExprId.NONE)
@@ -1241,7 +1241,7 @@ class CallResolver {
 			return functionValues.typeClosureCallExprId(Variable(name, span, reference), arguments, span, scope, name,
 				local == null || !session.localFunctionIsPure(local, session.currentContext.lexicalOwner));
 		}
-		if (name.indexOf(".") < 0) {
+		if (!name.contains(".")) {
 			var fieldCallId = functionValues.typeImplicitFunctionFieldCallId(name, arguments, span, reference, scope);
 			if (fieldCallId != TypedExprId.NONE)
 				return fieldCallId;
@@ -1251,23 +1251,21 @@ class CallResolver {
 		}
 		var receiverId:TypedExprId = TypedExprId.NONE,
 			methodName:Null<String> = null;
-		if (lastDot >= 0) {
+		if (dotted) {
 			methodName = member;
 			if (!session.hasSignature(name)) {
 				var source = reference == null || reference.written == null ? name : reference.written,
-					firstDot = source.indexOf("."),
+					sourceRoot = source.splitOnce("."),
 					path = name,
 					firstMember = 1;
-				var initialReceiverName = firstDot < 0 ? source : (source == name
-					&& firstDot == lastDot) ? qualifier : source.substring(0, firstDot);
+				var initialReceiverName = sourceRoot == null ? source : sourceRoot.before;
 				receiverId = bodyTyper.resolveReceiverId(initialReceiverName, span, reference, scope);
 				if (receiverId != TypedExprId.NONE && b.exprKindAt(receiverId) == KClassRef)
 					receiverId = TypedExprId.NONE;
 				if (receiverId != TypedExprId.NONE)
 					path = source;
-				var prefixLength = dots(name), cut = lastDot;
+				var prefixLength = dots(name), prefix = qualifier;
 				while (receiverId == TypedExprId.NONE && prefixLength >= 1) {
-					var prefix = cut == lastDot ? qualifier : name.substring(0, cut);
 					if (session.declarations.isPlaceholderAlias(prefix)) {
 						receiverId = b.emitNullLiteral(TDynamic, BodyTyper.referencePrefixSpan(prefix, span));
 						firstMember = prefixLength;
@@ -1280,7 +1278,7 @@ class CallResolver {
 						}
 					}
 					prefixLength--;
-					cut = name.lastIndexOf(".", cut - 1);
+					prefix = compiler.core.QualifiedName.parentOrEmpty(prefix);
 				}
 				if (receiverId != TypedExprId.NONE && firstMember < dots(path)) {
 					var currentId = receiverId;
@@ -1300,10 +1298,10 @@ class CallResolver {
 		var enumCase = (expectedEnumName != null && reference != null
 			&& reference.isBare) ? enums.enumCaseInfoOf(expectedEnumName, member) : null;
 		if (enumCase == null) {
-			enumCase = lastDot < 0 ? null : enums.enumCaseInfoOf(qualifier, member);
-			if (enumCase == null && expectedEnumName != null && name.indexOf(".") < 0)
+			enumCase = !dotted ? null : enums.enumCaseInfoOf(qualifier, member);
+			if (enumCase == null && expectedEnumName != null && !name.contains("."))
 				enumCase = enums.enumCaseInfoOf(expectedEnumName, name);
-			if (enumCase == null && name.indexOf(".") < 0)
+			if (enumCase == null && !name.contains("."))
 				enumCase = enums.uniqueEnumCaseInfo(name, arguments.length, span);
 		}
 		if (enumCase != null)
@@ -1313,7 +1311,7 @@ class CallResolver {
 			if (resolvedMethodName == "match" && arguments.length == 1
 				&& b.exprTypeAt(receiverId).match(TInstance(NominalKind.Enum, _, _)))
 				return enums.typeEnumMatchId(Variable(qualifier, span, reference), arguments.syntax(0), span, scope);
-			if (qualifierAbstract != null && sourceName != null && sourceName.indexOf(".") < 0 && sourceName != name
+			if (qualifierAbstract != null && sourceName != null && !sourceName.contains(".") && sourceName != name
 				&& hasEnumAbstractValue(qualifierAbstract, resolvedMethodName)) {
 				var target = resolveOptionalNewTarget(sourceName);
 				if (target != null) {
@@ -1329,7 +1327,7 @@ class CallResolver {
 			var resolvedMethodName:String = methodName;
 			var prefix = qualifier,
 				constructor = enums.enumCaseInfo(prefix);
-			if (constructor == null && prefix.indexOf(".") < 0)
+			if (constructor == null && !prefix.contains("."))
 				constructor = enums.uniqueEnumCaseInfo(prefix, 0, span);
 			if (constructor != null && constructor.params.length == 0) {
 				var valueId = enums.typeEnumConstructorId(prefix, AstExprList.empty(), null, constructor, span, scope);
@@ -1344,7 +1342,7 @@ class CallResolver {
 				return typeMethodCallId(abstractValueId, resolvedMethodName, arguments, span, scope, expectedType,
 					false, false);
 		}
-		if (lastDot > 0) {
+		if (!qualifier.isEmpty()) {
 			var enumOwner = enums.enumTypeNamed(qualifier);
 			if (enumOwner != null) {
 				var enumMethod = enums.declaredEnumMethod(enumOwner, member);
@@ -1410,7 +1408,7 @@ class CallResolver {
 		if (scopeOwner == null)
 			scopeOwner = compiler.core.QualifiedName.parent(session.currentContext.sourceFunctionName);
 		var pkg = scopeOwner;
-		while (pkg != null && pkg.length > 0) {
+		while (pkg != null && !pkg.isEmpty()) {
 			var candidate = pkg + "." + sourceName;
 			if (isConstructibleTypeName(candidate))
 				return candidate;

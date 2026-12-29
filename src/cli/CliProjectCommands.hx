@@ -69,13 +69,13 @@ class CliProjectCommands {
 					throw new UsageError('Option "--project" requires a value');
 				projectPath = arguments[index++];
 			} else if (StringTools.startsWith(argument, "--project="))
-				projectPath = argument.substr("--project=".length);
+				projectPath = argument.removePrefix("--project=");
 			else if (argument == "--workspace") {
 				if (index >= arguments.length)
 					throw new UsageError('Option "--workspace" requires a value');
 				workspacePath = arguments[index++];
 			} else if (StringTools.startsWith(argument, "--workspace="))
-				workspacePath = argument.substr("--workspace=".length);
+				workspacePath = argument.removePrefix("--workspace=");
 			else
 				throw new UsageError('Unknown migrate option "$argument"');
 		}
@@ -169,7 +169,7 @@ class CliProjectCommands {
 		if (!FileSystem.exists(manifestPath))
 			throw new UsageError('Project file not found: $manifestPath');
 		var name = options.name != null ? options.name : (options.git == null ? null : inferPackageName(options.git));
-		if (name == null || name.length == 0)
+		if (name == null || name.isEmpty())
 			throw new UsageError('Git dependencies require a package name (pass it as the final argument or with --name)');
 		var source:Dynamic, added:String;
 		if (options.git != null) {
@@ -312,7 +312,7 @@ class CliProjectCommands {
 					throw new UsageError('Option "--project" requires a value');
 				projectPath = arguments[index++];
 			} else if (StringTools.startsWith(argument, "--project="))
-				projectPath = argument.substr("--project=".length);
+				projectPath = argument.removePrefix("--project=");
 			else if (StringTools.startsWith(argument, "--"))
 				throw new UsageError('Unknown why option "$argument"');
 			else if (packageName == null)
@@ -320,7 +320,7 @@ class CliProjectCommands {
 			else
 				throw new UsageError('Unexpected why argument "$argument"');
 		}
-		if (packageName == null || packageName.length == 0)
+		if (packageName == null || packageName.isEmpty())
 			throw new UsageError('Usage: haxeon why <package> [--project PATH]');
 		var project = Cli.discoverProject(Cli.projectManifest(projectPath)),
 			path = packagePath(project.rootPackage, packageName, project, new Map());
@@ -436,7 +436,7 @@ class CliProjectCommands {
 				];
 				say("Tests:");
 				for (item in tests)
-					say('  ${item.succeeded() ? (item.skipped ? "pass (cached)" : "pass") : (item.blocked ? "blocked" : "FAIL")}  ${item.id.key().substr(5)}'
+					say('  ${item.succeeded() ? (item.skipped ? "pass (cached)" : "pass") : (item.blocked ? "blocked" : "FAIL")}  ${item.id.key().removePrefix("test:")}'
 						+ (item.elapsedMs > 0 ? '  ${WorkspaceReport.duration(item.elapsedMs)}' : ""));
 			}
 			if (verbosity.atLeast(Verbosity.Normal)) {
@@ -531,7 +531,7 @@ class CliProjectCommands {
 					throw new UsageError('Option "--project" requires a value');
 				projectPath = arguments[index++];
 			} else if (StringTools.startsWith(argument, "--project="))
-				projectPath = argument.substr("--project=".length);
+				projectPath = argument.removePrefix("--project=");
 			else
 				throw new UsageError('Unknown $command option "$argument"');
 		}
@@ -569,17 +569,17 @@ class CliProjectCommands {
 					case _:
 				}
 			} else if (StringTools.startsWith(argument, "--registry="))
-				registry = argument.substr("--registry=".length);
+				registry = argument.removePrefix("--registry=");
 			else if (StringTools.startsWith(argument, "--version="))
-				version = argument.substr("--version=".length);
+				version = argument.removePrefix("--version=");
 			else if (StringTools.startsWith(argument, "--git="))
-				git = argument.substr("--git=".length);
+				git = argument.removePrefix("--git=");
 			else if (StringTools.startsWith(argument, "--rev="))
-				rev = argument.substr("--rev=".length);
+				rev = argument.removePrefix("--rev=");
 			else if (StringTools.startsWith(argument, "--name="))
-				name = argument.substr("--name=".length);
+				name = argument.removePrefix("--name=");
 			else if (StringTools.startsWith(argument, "--project="))
-				projectPath = argument.substr("--project=".length);
+				projectPath = argument.removePrefix("--project=");
 			else if (StringTools.startsWith(argument, "--"))
 				throw new UsageError('Unknown add option "$argument"');
 			else if (name == null)
@@ -590,16 +590,16 @@ class CliProjectCommands {
 		if (git == null) {
 			if (rev != null)
 				throw new UsageError('Option "--rev" needs "--git"');
-			if (name == null || name.length == 0)
+			if (name == null || name.isEmpty())
 				throw new UsageError('A registry dependency needs a package name: haxeon add NAME');
-			if ((registry != null && registry.length == 0) || (version != null && version.length == 0))
+			if ((registry != null && registry.isEmpty()) || (version != null && version.isEmpty()))
 				throw new UsageError('Options "--registry" and "--version" need a non-empty value');
 		} else {
 			if (registry != null || version != null)
 				throw new UsageError('Options "--registry" and "--version" are for registry dependencies, not "--git"');
-			if (git.length == 0)
+			if (git.isEmpty())
 				throw new UsageError('Option "--git" requires a non-empty URL');
-			if (rev == null || rev.length == 0)
+			if (rev == null || rev.isEmpty())
 				throw new UsageError('Option "--rev" requires a non-empty ref');
 		}
 		return {
@@ -630,17 +630,17 @@ class CliProjectCommands {
 					case _:
 				}
 			} else if (StringTools.startsWith(argument, "--registry="))
-				registry = argument.substr("--registry=".length);
+				registry = argument.removePrefix("--registry=");
 			else if (StringTools.startsWith(argument, "--version="))
-				version = argument.substr("--version=".length);
+				version = argument.removePrefix("--version=");
 			else if (StringTools.startsWith(argument, "--project="))
-				projectPath = argument.substr("--project=".length);
+				projectPath = argument.removePrefix("--project=");
 			else
 				throw new UsageError('Unknown publish option "$argument"');
 		}
-		if (registry == null || registry.length == 0)
+		if (registry == null || registry.isEmpty())
 			throw new UsageError('Option "--registry" requires a non-empty registry name');
-		if (version == null || version.length == 0)
+		if (version == null || version.isEmpty())
 			throw new UsageError('Option "--version" requires an exact package version');
 		return {projectPath: projectPath, registry: registry, version: version};
 	}
@@ -654,10 +654,10 @@ class CliProjectCommands {
 	static function inferPackageName(url:String):String {
 		var value = url;
 		while (StringTools.endsWith(value, "/"))
-			value = value.substr(0, value.length - 1);
-		var slash = value.lastIndexOf("/");
-		value = slash < 0 ? value : value.substr(slash + 1);
-		return StringTools.endsWith(value, ".git") ? value.substr(0, value.length - 4) : value;
+			value = value.removeSuffix("/");
+		var parts = value.splitOnceLast("/");
+		value = parts == null ? value : parts.after;
+		return value.removeSuffix(".git");
 	}
 
 	static function printTree(packageValue:ResolvedPackage, project:ResolvedProject, prefix:String,

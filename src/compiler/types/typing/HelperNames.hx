@@ -33,5 +33,5 @@ class HelperNames {
 		return spelled(prefix, SemanticSignature.type(type));
 
 	static function spelled(prefix:String, signature:String):String
-		return prefix + TextDigest.sha256(signature).substr(0, 32);
+		return prefix + TextPrefix.of(TextDigest.sha256(signature), 32);
 }

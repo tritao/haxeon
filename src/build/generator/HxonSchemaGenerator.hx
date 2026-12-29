@@ -94,9 +94,9 @@ class HxonSchemaGenerator {
 		var shortToFull = new Map<String, String>();
 		function mapBaseType(schemaType:String):String {
 			if (StringTools.startsWith(schemaType, "List<") && StringTools.endsWith(schemaType, ">"))
-				return "Array<" + mapBaseType(schemaType.substr(5, schemaType.length - 6)) + ">";
+				return "Array<" + mapBaseType(unwrapType(schemaType)) + ">";
 			if (StringTools.startsWith(schemaType, "Null<") && StringTools.endsWith(schemaType, ">")) {
-				var inner = mapBaseType(schemaType.substr(5, schemaType.length - 6));
+				var inner = mapBaseType(unwrapType(schemaType));
 				return StringTools.startsWith(inner, "Null<") ? inner : 'Null<$inner>';
 			}
 			return switch schemaType {
@@ -109,18 +109,18 @@ class HxonSchemaGenerator {
 					"JsonValue";
 				default:
 					if (StringTools.startsWith(schemaType, "reference:")) "String";
-					else if (StringTools.startsWith(schemaType, "quantity:") && schemaType.length > 9) {
-						var quantityKind = schemaType.substr(9);
+					else if (StringTools.startsWith(schemaType, "quantity:") && schemaType.byteLength() > 9) {
+						var quantityKind = schemaType.removePrefix("quantity:");
 						var resolvedUnitTypes = unitTypes;
 						var mapped = resolvedUnitTypes == null ? null : resolvedUnitTypes.get(quantityKind);
 						if (mapped != null) {
-							var lastDot = mapped.lastIndexOf(".");
-							var shortName = lastDot >= 0 ? mapped.substr(lastDot + 1) : mapped;
+							var split = mapped.splitOnceLast(".");
+							var shortName = split == null ? mapped : split.after;
 							var prior = shortToFull.get(shortName);
 							if (prior != null && prior != mapped)
 								throw new UsageError('$sourceLabel: unitTypes "$prior" and "$mapped" collide on short name "$shortName"');
 							shortToFull.set(shortName, mapped);
-							if (lastDot > 0 && mapped.substr(0, lastDot) != packageName)
+							if (split != null && !split.before.isEmpty() && split.before != packageName)
 								extraImports.set(mapped, true);
 							shortName;
 						} else {
@@ -447,7 +447,8 @@ class HxonSchemaGenerator {
 		if (description != null && StringTools.trim(description) != "")
 			parts.push(StringTools.trim(description));
 		if (values != null)
-			parts.push(values.length == 1 ? 'Always ${listed(values)}.' : 'One of ${listed(values).substr(7)}.');
+			parts.push(values.length == 1
+				? 'Always ${listed(values)}.' : 'One of ${listed(values).removePrefix("one of ")}.');
 		return parts.length == 0 ? null : StringTools.replace(~/\s+/g.replace(parts.join(" "), " "), "*/", "* /");
 	}
 
@@ -463,33 +464,36 @@ class HxonSchemaGenerator {
 			return false;
 		if ((StringTools.startsWith(type, "List<") || StringTools.startsWith(type, "Null<"))
 			&& StringTools.endsWith(type, ">"))
-			return knownType(type.substr(5, type.length - 6), depth + 1);
+			return knownType(unwrapType(type), depth + 1);
 		return switch type {
 			case "String", "Bool", "Float", "Int", "Any", "Record", "reference": true;
-			default: (StringTools.startsWith(type, "quantity:") && type.length > 9)
-				|| (StringTools.startsWith(type, "reference:") && type.length > 10);
+			default: (StringTools.startsWith(type, "quantity:") && type.byteLength() > 9)
+				|| (StringTools.startsWith(type, "reference:") && type.byteLength() > 10);
 		};
 	}
+
+	/** The type inside `type`, a `List<>` or a `Null<>`. */
+	static function unwrapType(type:String):String
+		return type.removePrefix(StringTools.startsWith(type, "List<") ? "List<" : "Null<").removeSuffix(">");
 
 	/** A type without the `List<>` and `Null<>` around it. */
 	static function elementType(type:String):String
 		return StringTools.startsWith(type, "List<") || StringTools.startsWith(type, "Null<")
-			? elementType(type.substr(5, type.length - 6)) : type;
+			? elementType(unwrapType(type)) : type;
 
 	/** The block kind a reference type names, empty for a block of any kind, or null for a type of something else. */
 	static function referenceKind(type:String):Null<String> {
 		var element = elementType(type);
 		if (element == "reference")
 			return "";
-		return StringTools.startsWith(element, "reference:") ? element.substr(10) : null;
+		return StringTools.startsWith(element, "reference:") ? element.removePrefix("reference:") : null;
 	}
 
 	static function parseNonNegativeInt(text:String):Null<Int> {
-		if (text.length == 0)
+		if (text.isEmpty())
 			return null;
-		for (i in 0...text.length) {
-			var c = text.charCodeAt(i);
-			if (c == null || c < 48 || c > 57)
+		for (c in text.codePoints()) {
+			if (c < 48 || c > 57)
 				return null;
 		}
 		var value = Std.parseInt(text);
@@ -497,15 +501,14 @@ class HxonSchemaGenerator {
 	}
 
 	static function isValidIdentifier(name:String):Bool {
-		if (name.length == 0)
+		if (name.isEmpty())
 			return false;
-		var first = name.charCodeAt(0);
-		if (first == null || !(first == 95 || (first >= 65 && first <= 90) || (first >= 97 && first <= 122)))
+		var bytes = name.utf8Bytes(), first = bytes.get(0);
+		if (!(first == 95 || (first >= 65 && first <= 90) || (first >= 97 && first <= 122)))
 			return false;
-		for (i in 1...name.length) {
-			var c = name.charCodeAt(i);
-			if (c == null
-				|| !(c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57)))
+		for (i in 1...bytes.length) {
+			var c = bytes.get(i);
+			if (!(c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57)))
 				return false;
 		}
 		return true;
@@ -518,23 +521,20 @@ class HxonSchemaGenerator {
 		var parts = ident.split("_");
 		var out = new StringBuf();
 		for (part in parts) {
-			if (part.length == 0)
+			if (part.isEmpty())
 				continue;
-			out.add(part.charAt(0).toUpperCase());
-			if (part.length > 1)
-				out.add(part.substr(1));
+			var second = part.indexAfter(part.startIndex());
+			out.add(part.slice(part.startIndex(), second).toUpperCase());
+			out.add(part.slice(second));
 		}
 		var result = out.toString();
-		return result.length == 0 ? "Block" : result;
+		return result.isEmpty() ? "Block" : result;
 	}
 
 	static function escapeStringLiteral(text:String):String {
 		var out = new StringBuf();
 		out.addChar('"'.code);
-		for (i in 0...text.length) {
-			var c = text.charCodeAt(i);
-			if (c == null)
-				continue;
+		for (c in text.codePoints()) {
 			switch c {
 				case 34: out.add('\\"');
 				case 92: out.add("\\\\");

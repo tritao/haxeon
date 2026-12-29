@@ -318,13 +318,13 @@ class Executor implements ExecutionBackend {
 		var launch = withBuildStart(action, withJobServer(action, variables));
 		if (!action.sharedLock || outsideSlot == null)
 			return ProcessRunner.run(command, arguments, cwd, launch);
-		var busy = Path.join([
-			environment.buildRoot,
-			".haxeon",
-			"locks",
-			TextDigest.sha256(action.id.key() + "\n" + startedMs + "\n" + Std.random(0x3fffffff)).substr(0,
-				16) + ".busy"
-		]);
+		var digest = TextDigest.sha256(action.id.key() + "\n" + startedMs + "\n" + Std.random(0x3fffffff)),
+			busy = Path.join([
+				environment.buildRoot,
+				".haxeon",
+				"locks",
+				digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(16)) + ".busy"
+			]);
 		Files.createDirectory(Path.directory(busy)).unwrap();
 		while (true) {
 			removeQuietly(busy);

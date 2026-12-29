@@ -104,7 +104,7 @@ class TestEntry {
 					conditional.inactive).parseProgram(),
 				module = Path.withoutExtension(Path.withoutDirectory(path)),
 				qualified = (ast.packageName == null
-					|| ast.packageName.length == 0) ? module : ast.packageName + "." + module;
+					|| ast.packageName.isEmpty()) ? module : ast.packageName + "." + module;
 			for (fn in ast.functions) {
 				var meta = Lambda.find(fn.metadata ?? [], entry -> entry.name == "test");
 				if (meta == null)
@@ -153,7 +153,7 @@ class TestEntry {
 				case StringLiteral(name, _):
 					if (hasCustomName)
 						throw new UsageError('$path:$line: test "$fnName" has more than one name in @:test(...)');
-					if (name.length == 0)
+					if (name.isEmpty())
 						throw new UsageError('$path:$line: test "$fnName" has an empty name in @:test(...)');
 					displayName = name;
 					hasCustomName = true;

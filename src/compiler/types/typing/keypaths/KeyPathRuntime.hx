@@ -18,6 +18,7 @@ import compiler.types.TypedBody;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.AnonymousTypeRegistry;
+import compiler.types.typing.TextPrefix;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.keypaths.KeyPathTyping.KeyPathDefinition;
 
@@ -43,7 +44,7 @@ class KeyPathRuntime {
 			return;
 		cachesPopulated = true;
 		for (declaration in classes)
-			if (declaration.name.indexOf(CACHE_SEPARATOR) >= 0) caches.set(declaration.name, declaration);
+			if (declaration.name.contains(CACHE_SEPARATOR)) caches.set(declaration.name, declaration);
 	}
 
 	public function drain():Array<TypedFunction> {
@@ -64,7 +65,7 @@ class KeyPathRuntime {
 			var span = definition.span,
 				pathType = TKeyPath(definition.root, definition.value, definition.writable),
 				cacheName = cacheOwner(definition),
-				fieldName = "$p$" + TextDigest.sha256(name).substr(0, 32),
+				fieldName = "$p$" + TextPrefix.of(TextDigest.sha256(name), 32),
 				cache = caches.get(cacheName);
 			new AnonymousTypeRegistry(session).register(pathType);
 			if (cache == null) {
@@ -175,7 +176,8 @@ class KeyPathRuntime {
 			case TInstance(_, name, _): name;
 			default: throw new InternalError("Invalid key path root");
 		};
-		return rootName + CACHE_SEPARATOR + TextDigest.sha256(SemanticSignature.type(definition.root)).substr(0, 16);
+		return rootName + CACHE_SEPARATOR + TextPrefix.of(TextDigest.sha256(SemanticSignature.type(definition.root)),
+			16);
 	}
 
 	static inline function nilId(b:TypedBodyBuilder, type:CompilerType, span:SourceSpan):TypedExprId

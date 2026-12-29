@@ -187,7 +187,7 @@ class WorkspaceBuild {
 					inputs.push(sharedOutput);
 				}
 			}
-			if (existing != null && existing.length > 0)
+			if (existing != null && !existing.isEmpty())
 				directories.push(existing);
 			var testsDirectory = Path.join([workspace.environment.buildRoot, "tests"]),
 				environment = [variable => directories.join(":")];
@@ -224,7 +224,7 @@ class WorkspaceBuild {
 						&& (entry == "hl"
 						|| StringTools.endsWith(entry, ".hdll")
 						|| StringTools.endsWith(entry, ".so")
-						|| entry.indexOf(".so.") > 0
+						|| !StringTools.startsWith(entry, ".so.") && entry.contains(".so.")
 						|| StringTools.endsWith(entry, ".dylib")))
 						files.push(path);
 				}

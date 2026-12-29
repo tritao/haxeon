@@ -28,11 +28,11 @@ class PackageLockEntry {
 	public function resolvedSource():PackageSource
 		return switch source {
 			case PackageSource.Git(url, _):
-				if (resolvedRevision == null || resolvedRevision.length == 0)
+				if (resolvedRevision == null || resolvedRevision.isEmpty())
 					throw new InternalError('Lockfile entry "${id.name}" is missing its resolved Git revision');
 				PackageSource.Git(url, resolvedRevision);
 			case PackageSource.Registry(registry, name, _):
-				if (resolvedRevision == null || resolvedRevision.length == 0)
+				if (resolvedRevision == null || resolvedRevision.isEmpty())
 					throw new InternalError('Lockfile entry "${id.name}" is missing its resolved registry version');
 				PackageSource.Registry(registry, name, resolvedRevision);
 			case _: source;

@@ -79,7 +79,7 @@ class CompilerMemory {
 	static function kilobytesOf(text:String, name:String):Float {
 		for (line in text.split("\n"))
 			if (StringTools.startsWith(line, name)) {
-				var kilobytes = Std.parseFloat(StringTools.trim(line.substr(name.length)).split(" ")[0]);
+				var kilobytes = Std.parseFloat(StringTools.trim(line.removePrefix(name)).split(" ")[0]);
 				return Math.isNaN(kilobytes) ? 0 : kilobytes * 1024;
 			}
 		return 0;

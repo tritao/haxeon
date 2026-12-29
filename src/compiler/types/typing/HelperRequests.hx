@@ -191,7 +191,7 @@ class HelperRequests {
 	 */
 	public static function originSubject(origin:Null<String>):Null<String>
 		return origin != null && StringTools.startsWith(origin, SUBJECT_ORIGIN_PREFIX)
-			? origin.substr(SUBJECT_ORIGIN_PREFIX.length) : null;
+			? origin.removePrefix(SUBJECT_ORIGIN_PREFIX) : null;
 
 	static function subjectDeclaration(type:CompilerType):Null<String>
 		return switch type {

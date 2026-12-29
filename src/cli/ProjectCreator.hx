@@ -338,8 +338,7 @@ class ProjectCreator {
 			names.sort(Reflect.compare);
 			for (name in names) {
 				var from = Path.join([source, name]),
-					targetName = StringTools.endsWith(name, ".template") ? name.substr(0,
-						name.length - ".template".length) : name,
+					targetName = StringTools.endsWith(name, ".template") ? name.removeSuffix(".template") : name,
 					rel = relative == "" ? targetName : relative + "/" + targetName;
 				if (FileSystem.isDirectory(from)) {
 					collect(from, rel);
@@ -380,9 +379,9 @@ class ProjectCreator {
 			var trimmed = StringTools.trim(line);
 			if (trimmed == "")
 				continue;
-			var sep = trimmed.indexOf("  ");
-			if (sep > 0)
-				result.set(trimmed.substr(sep + 2), trimmed.substr(0, sep));
+			var parts = trimmed.splitOnce("  ");
+			if (parts != null && !parts.before.isEmpty())
+				result.set(parts.after, parts.before);
 		}
 		return result;
 	}
@@ -397,10 +396,10 @@ class ProjectCreator {
 		var index = 0;
 		while (index < arguments.length) {
 			var argument = arguments[index++], name = argument, value:Null<String> = null;
-			var separator = argument.indexOf("=");
-			if (StringTools.startsWith(argument, "--") && separator > 0) {
-				name = argument.substr(0, separator);
-				value = argument.substr(separator + 1);
+			var parts = argument.splitOnce("=");
+			if (StringTools.startsWith(argument, "--") && parts != null) {
+				name = parts.before;
+				value = parts.after;
 			}
 			// -t is --template's short spelling, as dart create -t spells it.
 			if (name == "-t")
@@ -483,8 +482,7 @@ class ProjectCreator {
 		names.sort(Reflect.compare);
 		for (name in names) {
 			var from = Path.join([source, name]),
-				targetName = StringTools.endsWith(name, ".template") ? name.substr(0,
-					name.length - ".template".length) : name,
+				targetName = StringTools.endsWith(name, ".template") ? name.removeSuffix(".template") : name,
 				to = Path.join([target, targetName]),
 				shown = relative == "" ? targetName : relative + "/" + targetName;
 			if (FileSystem.isDirectory(from)) {
@@ -513,23 +511,23 @@ class ProjectCreator {
 	 */
 	static function fill(text:String, values:Map<String, String>, file:String):String {
 		var result = new StringBuf(),
-			position = 0,
+			position = text.startIndex(),
 			html = StringTools.endsWith(file, ".html") || StringTools.endsWith(file, ".html.template");
 		while (true) {
-			var start = text.indexOf("{{", position);
-			if (start < 0)
+			var start = text.find("{{", position);
+			if (start == null)
 				break;
-			var end = text.indexOf("}}", start);
-			if (end < 0)
+			var end = text.find("}}", start);
+			if (end == null)
 				break;
-			var key = text.substring(start + 2, end), value = values.get(key);
+			var key = text.slice(text.indexAfter(text.indexAfter(start)), end), value = values.get(key);
 			if (value == null)
 				throw new UsageError('Template file $file has an unknown placeholder {{$key}}');
-			result.add(text.substring(position, start));
+			result.add(text.slice(position, start));
 			result.add(html ? StringTools.htmlEscape(value, true) : value);
-			position = end + 2;
+			position = text.indexAfter(text.indexAfter(end));
 		}
-		result.add(text.substr(position));
+		result.add(text.slice(position));
 		return result.toString();
 	}
 
@@ -550,7 +548,8 @@ class ProjectCreator {
 	static function displayName(packageName:String):String
 		return [
 			for (word in ~/[-_]+/g.split(packageName))
-				if (word.length > 0) word.charAt(0).toUpperCase() + word.substr(1)
+				if (!word.isEmpty()) word.slice(word.startIndex(), word.indexAfter(word.startIndex())).toUpperCase()
+				+ word.slice(word.indexAfter(word.startIndex()))
 		].join(" ");
 
 	/** The package name as the last part of an identifier: `my-app` as `my_app`. */

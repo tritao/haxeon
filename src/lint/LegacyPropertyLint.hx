@@ -746,8 +746,8 @@ class LegacyPropertyLint {
 	}
 
 	static function hasDirective(slice:String):Bool
-		return slice.indexOf("#if") >= 0 || slice.indexOf("#else") >= 0 || slice.indexOf("#elseif") >= 0
-			|| slice.indexOf("#end") >= 0;
+		return slice.contains("#if") || slice.contains("#else") || slice.contains("#elseif")
+			|| slice.contains("#end");
 
 	static function isAccessMode(token:FormatToken):Bool {
 		return switch FormatTokenTools.syntaxKind(token) {

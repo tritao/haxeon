@@ -49,7 +49,7 @@ class CliDocAndFormatCommands {
 					throw new UsageError('Option "--workspace" requires a value');
 				workspace = arguments[index++];
 			} else if (StringTools.startsWith(argument, "--workspace="))
-				workspace = argument.substr("--workspace=".length);
+				workspace = argument.removePrefix("--workspace=");
 			else if (StringTools.startsWith(argument, "-"))
 				throw new UsageError('Unknown fmt option "$argument" (indentation and line width come from the [format] section of haxeon.toml)');
 			else

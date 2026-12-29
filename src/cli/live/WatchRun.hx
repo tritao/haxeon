@@ -338,8 +338,8 @@ class WatchRun {
 
 	static function normalize(path:String):String {
 		var result = Path.normalize(path);
-		while (result.length > 1 && StringTools.endsWith(result, "/"))
-			result = result.substr(0, result.length - 1);
+		while (result.byteLength() > 1 && StringTools.endsWith(result, "/"))
+			result = result.removeSuffix("/");
 		return switch Environment.operatingSystem() {
 			case Windows | MacOs: result.toLowerCase();
 			case _: result;
@@ -422,7 +422,7 @@ class WatchRun {
 		// macOS strips DYLD_* from what the protected /bin/sh inherits, so the app would not find its native
 		// libraries. Set the search path again inside the shell.
 		var dyldPath = Sys.systemName() == "Mac" ? Sys.getEnv("DYLD_LIBRARY_PATH") : null;
-		if (dyldPath != null && dyldPath.length > 0)
+		if (dyldPath != null && !dyldPath.isEmpty())
 			command = "export DYLD_LIBRARY_PATH=" + ShellQuote.posix(dyldPath) + "; " + command;
 		// Without arguments, Process runs a Windows line through cmd /C, which supplies the outer quotes.
 		var windowsCommand = commandArguments.map(ShellQuote.windows).join(" ") + " > " + ShellQuote.windows(logPath)
@@ -542,13 +542,13 @@ class WatchRun {
 		for (path in before.keys()) {
 			var norm = normalize(path);
 			known.set(norm, path);
-			var slash = norm.lastIndexOf("/");
-			while (slash > 0) {
-				var dir = norm.substr(0, slash);
+			var parts = norm.splitOnceLast("/");
+			while (parts != null && !parts.before.isEmpty()) {
+				var dir = parts.before;
 				if (knownDirs.exists(dir))
 					break;
 				knownDirs.set(dir, true);
-				slash = dir.lastIndexOf("/");
+				parts = dir.splitOnceLast("/");
 			}
 		}
 		var sources:Array<String> = [], shaders:Array<String> = [], declared:Map<String, Bool> = [];

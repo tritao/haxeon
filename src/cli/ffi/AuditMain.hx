@@ -35,42 +35,42 @@ class AuditMain {
 			dependencyPaths:Array<String> = [];
 		for (argument in arguments)
 			if (StringTools.startsWith(argument, "--target="))
-				targets.push(argument.substring(9));
+				targets.push(argument.removePrefix("--target="));
 			else if (StringTools.startsWith(argument, "--include="))
-				includes.push(argument.substring(10));
+				includes.push(argument.removePrefix("--include="));
 			else if (StringTools.startsWith(argument, "--define="))
-				defines.push(argument.substring(9));
+				defines.push(argument.removePrefix("--define="));
 			else if (StringTools.startsWith(argument, "--format="))
-				format = argument.substring(9);
+				format = argument.removePrefix("--format=");
 			else if (StringTools.startsWith(argument, "--profile="))
-				profile = argument.substring(10);
+				profile = argument.removePrefix("--profile=");
 			else if (StringTools.startsWith(argument, "--output="))
-				output = argument.substring(9);
+				output = argument.removePrefix("--output=");
 			else if (StringTools.startsWith(argument, "--library="))
-				library = argument.substring(10);
+				library = argument.removePrefix("--library=");
 			else if (StringTools.startsWith(argument, "--interface="))
-				interfaceName = argument.substring(12);
+				interfaceName = argument.removePrefix("--interface=");
 			else if (StringTools.startsWith(argument, "--depends="))
-				dependencies.push(argument.substring(10));
+				dependencies.push(argument.removePrefix("--depends="));
 			else if (StringTools.startsWith(argument, "--dependency-hxi="))
-				dependencyPaths.push(argument.substring(17));
+				dependencyPaths.push(argument.removePrefix("--dependency-hxi="));
 			else if (StringTools.startsWith(argument, "--source-label="))
-				sourceLabel = argument.substring(15);
+				sourceLabel = argument.removePrefix("--source-label=");
 			else if (StringTools.startsWith(argument, "--exclude-header="))
-				excludedHeaders.push(argument.substring(17));
+				excludedHeaders.push(argument.removePrefix("--exclude-header="));
 			else if (StringTools.startsWith(argument, "--exclude-declaration="))
-				excludedDeclarations.push(argument.substring(22));
+				excludedDeclarations.push(argument.removePrefix("--exclude-declaration="));
 			else if (StringTools.startsWith(argument, "--keep-declaration="))
-				keptDeclarations.push(argument.substring(19));
+				keptDeclarations.push(argument.removePrefix("--keep-declaration="));
 			else if (StringTools.startsWith(argument, "--inputs-sha256="))
-				inputsSha256 = argument.substring(16);
+				inputsSha256 = argument.removePrefix("--inputs-sha256=");
 			else if (StringTools.startsWith(argument, "--"))
 				throw new InternalError('Unknown FFI audit option "$argument"');
 			else
 				paths.push(argument);
 		if (paths.length != 1 || targets.length < 2 || (format != "text" && format != "json"))
 			throw new InternalError(cli.CliHelp.FFI_AUDIT_USAGE);
-		if (inputsSha256 != null && inputsSha256.length == 0)
+		if (inputsSha256 != null && inputsSha256.isEmpty())
 			throw new InternalError('Option "--inputs-sha256=" requires a non-empty digest');
 		var dependencyInterfaces:Array<HxiInterface> = [];
 		// A portable dependency is checked on each profile the audit covers.

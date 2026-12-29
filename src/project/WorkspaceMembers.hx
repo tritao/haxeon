@@ -150,7 +150,7 @@ class WorkspaceMembers {
 			return;
 		}
 		var segment = segments[index];
-		if (segment.indexOf("*") < 0) {
+		if (!segment.contains("*")) {
 			expand(below(directory, segment), segments, index + 1, pattern);
 			return;
 		}
@@ -179,7 +179,7 @@ class WorkspaceMembers {
 			var pattern = normalize(text);
 			if (new PathGlob(pattern).matches(directory)
 				|| (StringTools.endsWith(pattern, "/**")
-				&& new PathGlob(pattern.substr(0, pattern.length - 3)).matches(directory)))
+				&& new PathGlob(pattern.removeSuffix("/**")).matches(directory)))
 				return true;
 		}
 		return false;

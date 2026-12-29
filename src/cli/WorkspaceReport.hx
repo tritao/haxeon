@@ -47,7 +47,7 @@ class WorkspaceReport {
 					blocked = result.message ?? "not run";
 			} else if (!result.succeeded()) {
 				if (failed == null)
-					failed = tests.indexOf(key) >= 0 ? "tests failed: " + key.substr("test:".length)
+					failed = tests.indexOf(key) >= 0 ? "tests failed: " + key.removePrefix("test:")
 						: compiles ? "does not compile" : key + " failed";
 			} else if (!result.skipped && (checkOnly ? compiles : tests.indexOf(key) >= 0))
 				ran = true;

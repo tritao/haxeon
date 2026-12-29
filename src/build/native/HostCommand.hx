@@ -26,7 +26,7 @@ class HostCommand {
 		if (bytes == null)
 			return null;
 		var text = bytes.toString();
-		if (text.indexOf("\r") >= 0)
+		if (text.contains("\r"))
 			text = StringTools.replace(text, "\r", "");
 		return StringTools.trim(text);
 	}

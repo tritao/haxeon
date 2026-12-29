@@ -93,17 +93,15 @@ class GitSourceAcquirer implements SourceAcquirer {
 	}
 
 	static function validateGitArg(value:String, label:String):Void {
-		if (value == null || value.length == 0 || StringTools.startsWith(value, "-"))
+		if (value == null || value.isEmpty() || StringTools.startsWith(value, "-"))
 			throw new InternalError('Invalid Git $label "$value"');
 	}
 
 	static function isSha(value:String):Bool {
-		if (value == null || value.length != 40)
+		if (value == null || value.byteLength() != 40)
 			return false;
-		for (index in 0...value.length) {
-			var code = value.charCodeAt(index);
-			if (code == null
-				|| !((code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102)))
+		for (code in value.codePoints()) {
+			if (!((code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102)))
 				return false;
 		}
 		return true;

@@ -287,7 +287,7 @@ class ProgramTypeUses {
 			for (index in 0...names.length) {
 				var name = names[index];
 				session.discoverEnum(name, types[index]);
-				if (session.inBody() && name.indexOf(compiler.types.typing.enums.EnumRuntimeType.SEPARATOR) >= 0)
+				if (session.inBody() && name.contains(compiler.types.typing.enums.EnumRuntimeType.SEPARATOR))
 					session.output.records.recordEnumSpecialization(session.currentContext.name, name);
 			}
 		if (waiting != null) {

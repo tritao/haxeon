@@ -177,11 +177,20 @@ class ShaderModule {
 	static function pascal(name:String):String {
 		if (name == null || !~/^[A-Za-z][A-Za-z0-9_]*$/.match(name))
 			throw new UsageError('Invalid shader identifier "$name"');
-		return [for (part in name.split("_")) if (part != "") part.charAt(0).toUpperCase() + part.substr(1)].join("");
+		return [
+			for (part in name.split("_"))
+				if (part != "") withFirst(part, first -> first.toUpperCase())
+		].join("");
 	}
 
 	static function camel(name:String):String {
 		var title = pascal(name);
-		return title.charAt(0).toLowerCase() + title.substr(1);
+		return withFirst(title, first -> first.toLowerCase());
+	}
+
+	/** `text`, which is not empty, with `map` applied to its first code point. */
+	static function withFirst(text:String, map:String->String):String {
+		var second = text.indexAfter(text.startIndex());
+		return map(text.slice(text.startIndex(), second)) + text.slice(second);
 	}
 }

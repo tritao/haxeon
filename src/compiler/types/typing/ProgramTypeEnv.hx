@@ -419,10 +419,10 @@ class ProgramTypeEnv {
 			return false;
 		if (PurityAnnotations.hasPureMetadata(fn.metadata))
 			return true;
-		var dot = name.lastIndexOf(".");
-		if (dot < 0 || !fn.isStatic)
+		var path = compiler.core.QualifiedName.parent(name);
+		if (path == null || !fn.isStatic)
 			return false;
-		var owner = sessionClassDecls.entry(name.substr(0, dot));
+		var owner = sessionClassDecls.entry(path);
 		return owner != null && PurityAnnotations.hasPureMetadata(owner.metadata);
 	}
 

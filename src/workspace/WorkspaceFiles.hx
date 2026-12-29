@@ -59,7 +59,7 @@ class WorkspaceFiles {
 			var trimmed = Path.removeTrailingSlashes(StringTools.replace(StringTools.trim(entry), "\\", "/"));
 			if (trimmed == "")
 				continue;
-			if (trimmed.indexOf("/") >= 0)
+			if (trimmed.contains("/"))
 				excludedPaths.push(Path.removeTrailingSlashes(Path.normalize(Path.join([root, trimmed]))));
 			else
 				excludedNames.set(trimmed, true);
@@ -127,7 +127,7 @@ class WorkspaceFiles {
 			return true;
 		if (!StringTools.startsWith(normalized, root + "/"))
 			return false;
-		var parts = normalized.substr(root.length + 1).split("/"),
+		var parts = normalized.removePrefix(root + "/").split("/"),
 			// Only directories are excluded by name, not a file that shares one.
 			directories = FileSystem.exists(normalized) && FileSystem.isDirectory(normalized)
 				? parts.length : parts.length - 1;
@@ -155,15 +155,16 @@ class WorkspaceFiles {
 			targetDrive = drive(target);
 		if (baseDrive != "" && targetDrive != "" && baseDrive.toUpperCase() != targetDrive.toUpperCase())
 			return null;
-		base = base.substr(baseDrive.length);
-		target = target.substr(targetDrive.length);
+		base = base.removePrefix(baseDrive);
+		target = target.removePrefix(targetDrive);
 		if (!StringTools.endsWith(base, "/"))
 			base += "/";
-		return target.length > base.length && StringTools.startsWith(target, base) ? target.substr(base.length) : null;
+		return target != base && StringTools.startsWith(target, base) ? target.removePrefix(base) : null;
 	}
 
 	static function drive(path:String):String
-		return path.length >= 2 && path.charCodeAt(1) == ":".code ? path.substr(0, 2) : "";
+		return path.byteLength() >= 2
+			&& path.utf8Bytes().get(1) == ":".code ? path.slice(path.startIndex(), path.utf8Bytes().textIndex(2)) : "";
 
 	function isExcludedName(name:String):Bool
 		return StringTools.startsWith(name, ".") || excludedNames.exists(name);
@@ -184,7 +185,7 @@ class WorkspaceFiles {
 			|| (!StringTools.endsWith(path, SourceFiles.HAXEON) && !StringTools.endsWith(path, SourceFiles.HXON))
 			|| !StringTools.startsWith(path, root + "/"))
 			return false;
-		var relative = path.substr(root.length + 1), name = Path.withoutDirectory(path);
+		var relative = path.removePrefix(root + "/"), name = Path.withoutDirectory(path);
 		for (glob in files)
 			if (glob.matches(glob.hasDirectory ? relative : name))
 				return true;

@@ -442,7 +442,7 @@ class NativeCMakeProvider {
 			return null;
 		var invocation = CMakeInvocation.forTree(context.environment.target,
 			NativeCache.canonical(context.compilerHome), [context.environment.projectRoot], true);
-		return [for (argument in invocation.toolchain) argument.substr(2)].concat(msvcTreeSettings);
+		return [for (argument in invocation.toolchain) argument.removePrefix("-D")].concat(msvcTreeSettings);
 	}
 
 	/** The action that publishes the runtime libraries of the CMake package `name` to its directory under `native/`. */
@@ -466,13 +466,13 @@ class NativeCMakeProvider {
 		if (context.sharedNative)
 			return null;
 		var root = Path.directory(context.layout.packageRoot("package"));
-		if (root.indexOf(";") >= 0 || !sys.FileSystem.exists(root) || !sys.FileSystem.isDirectory(root))
+		if (root.contains(";") || !sys.FileSystem.exists(root) || !sys.FileSystem.isDirectory(root))
 			return null;
 		var publishing = [for (action in actions) action.id.key() => true];
 		var stale:Array<String> = [], unpublished:Array<String> = [];
 		for (name in sys.FileSystem.readDirectory(root)) {
 			var directory = Path.join([root, name]);
-			if (name.indexOf(";") >= 0 || !sys.FileSystem.isDirectory(directory)
+			if (name.contains(";") || !sys.FileSystem.isDirectory(directory)
 				|| !sys.FileSystem.exists(Path.join([directory, ".haxeon-published"])))
 				continue;
 			if (!kept.exists(name))
@@ -686,12 +686,12 @@ class NativeCMakeProvider {
 	/** Stable directory-safe identity of a CMake source and target, relative to the workspace when possible. */
 	static function sharedName(source:String, target:String, root:String):String {
 		var normalizedRoot = Path.addTrailingSlash(Path.normalize(root)),
-			relative = StringTools.startsWith(source, normalizedRoot) ? source.substr(normalizedRoot.length) : source,
+			relative = StringTools.startsWith(source, normalizedRoot) ? source.removePrefix(normalizedRoot) : source,
 			name = new EReg("[^A-Za-z0-9_]+", "g").replace(relative, "-");
 		while (StringTools.startsWith(name, "-"))
-			name = name.substr(1);
+			name = name.removePrefix("-");
 		while (StringTools.endsWith(name, "-"))
-			name = name.substr(0, name.length - 1);
+			name = name.removeSuffix("-");
 		return name + "--" + target;
 	}
 
@@ -717,7 +717,7 @@ class NativeCMakeProvider {
 		if (version != null)
 			return version;
 		var output = HostCommand.text(executable, ["--version"]);
-		if (output == null || output.length == 0)
+		if (output == null || output.isEmpty())
 			return null;
 		ninjaVersionsMutex.acquire();
 		ninjaVersions.set(executable, output);

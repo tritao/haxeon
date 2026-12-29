@@ -66,9 +66,9 @@ class ReleasePackage {
 			stdlibCache = true;
 		for (argument in arguments)
 			if (StringTools.startsWith(argument, "--output="))
-				output = absolute(argument.substr("--output=".length));
+				output = absolute(argument.removePrefix("--output="));
 			else if (StringTools.startsWith(argument, "--version="))
-				version = argument.substr("--version=".length);
+				version = argument.removePrefix("--version=");
 			else if (argument == "--no-archive")
 				archive = false;
 			else if (argument == "--no-stdlib-cache")
@@ -201,7 +201,7 @@ class ReleasePackage {
 				var path = relative + "/" + entry;
 				if (FileSystem.isDirectory(Path.join([output, path])))
 					walk(path);
-				else if (path.length > LONGEST_PATH)
+				else if (path.codePointCount() > LONGEST_PATH)
 					long.push(path);
 			}
 		walk(name);

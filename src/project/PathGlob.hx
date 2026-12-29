@@ -18,7 +18,7 @@ class PathGlob {
 
 	public function new(text:String) {
 		pattern = Path.removeTrailingSlashes(Path.normalize(StringTools.trim(text)));
-		hasDirectory = pattern.indexOf("/") >= 0;
+		hasDirectory = pattern.contains("/");
 		segments = pattern.split("/");
 	}
 
@@ -27,7 +27,7 @@ class PathGlob {
 
 	/** Whether the pattern has a `*`. */
 	public function isWild():Bool
-		return pattern.indexOf("*") >= 0;
+		return pattern.contains("*");
 
 	/**
 	 * Orders patterns from the most specific to the least: the longer text before the first `*`, then the more text that is not a
@@ -42,11 +42,11 @@ class PathGlob {
 	}
 
 	function specificity():Array<Int> {
-		var star = pattern.indexOf("*");
+		var star = pattern.splitOnce("*");
 		return [
-			star < 0 ? pattern.length : star,
-			StringTools.replace(pattern, "*", "").length,
-			star < 0 ? 2 : segments.indexOf("**") < 0 ? 1 : 0
+			(star == null ? pattern : star.before).codePointCount(),
+			StringTools.replace(pattern, "*", "").codePointCount(),
+			star == null ? 2 : segments.indexOf("**") < 0 ? 1 : 0
 		];
 	}
 
@@ -70,15 +70,17 @@ class PathGlob {
 		var parts = pattern.split("*"), last = parts.length - 1;
 		if (last == 0)
 			return pattern == name;
-		if (name.length < parts[0].length + parts[last].length || !StringTools.startsWith(name, parts[0])
+		var prefixLength = parts[0].byteLength(), suffixLength = parts[last].byteLength();
+		if (name.byteLength() < prefixLength + suffixLength || !StringTools.startsWith(name, parts[0])
 			|| !StringTools.endsWith(name, parts[last]))
 			return false;
-		var at = parts[0].length, end = name.length - parts[last].length;
+		var bytes = name.utf8Bytes(),
+			rest = name.slice(bytes.textIndex(prefixLength), bytes.textIndex(bytes.length - suffixLength));
 		for (index in 1...last) {
-			var found = name.indexOf(parts[index], at);
-			if (found < 0 || found + parts[index].length > end)
+			var split = rest.splitOnce(parts[index]);
+			if (split == null)
 				return false;
-			at = found + parts[index].length;
+			rest = split.after;
 		}
 		return true;
 	}

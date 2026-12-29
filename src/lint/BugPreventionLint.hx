@@ -128,7 +128,7 @@ class BugPreventionLint {
 			var bodyEnd = fn.span.end;
 			if (bodyStart >= 0 && bodyEnd > bodyStart && bodyEnd <= file.bytes.length) {
 				var raw = file.slice(bodyStart, bodyEnd);
-				if (raw.indexOf("#if") >= 0)
+				if (raw.contains("#if"))
 					collectRawIdentifiers(raw, refs);
 			}
 		}
@@ -146,15 +146,16 @@ class BugPreventionLint {
 
 	static function collectRawIdentifiers(text:String, refs:Map<String, Bool>):Void {
 		var i = 0;
-		var len = text.length;
+		var bytes = text.utf8Bytes();
+		var len = bytes.length;
 		while (i < len) {
-			var c = StringTools.fastCodeAt(text, i);
+			var c = bytes.get(i);
 			if (isIdentStart(c)) {
 				var start = i;
 				i++;
-				while (i < len && isIdentCont(StringTools.fastCodeAt(text, i)))
+				while (i < len && isIdentCont(bytes.get(i)))
 					i++;
-				refs.set(text.substr(start, i - start), true);
+				refs.set(text.slice(bytes.textIndex(start), bytes.textIndex(i)), true);
 			} else {
 				i++;
 			}
@@ -169,9 +170,9 @@ class BugPreventionLint {
 
 	static function addIdentName(name:String, refs:Map<String, Bool>):Void {
 		refs.set(name, true);
-		var dot = name.indexOf(".");
-		if (dot > 0)
-			refs.set(name.substr(0, dot), true);
+		var parts = name.splitOnce(".");
+		if (parts != null && !parts.before.isEmpty())
+			refs.set(parts.before, true);
 	}
 
 	/** Runs AST-based bug-prevention rules in a single pass over `program`. */
@@ -217,13 +218,13 @@ class BugPreventionLint {
 					var bk = kindOf(code[bodyStart]);
 					// Skip `do { ... } while (...);` where `;` follows `)`.
 					if (bk != TokenKind.Semicolon && bk != TokenKind.LeftBrace) {
-						var headerMultiline = sliceBytes(bytes, code[i].start, code[closeParen].end).indexOf("\n") >= 0;
+						var headerMultiline = sliceBytes(bytes, code[i].start, code[closeParen].end).contains("\n");
 						var nestedControl = bk == TokenKind.If || bk == TokenKind.For || bk == TokenKind.While
 							|| bk == TokenKind.Switch || isTryCatchExpr(code, bodyStart);
 						var stmtEnd = findUnbracedBodyEnd(code, bodyStart);
 						if (stmtEnd >= bodyStart) {
 							var bodyText = sliceBytes(bytes, code[bodyStart].start, code[stmtEnd].end);
-							var bodyMultiline = bodyText.indexOf("\n") >= 0;
+							var bodyMultiline = bodyText.contains("\n");
 							// Check if followed by a braced `else { ... }`.
 							var mixedElseBrace = k == TokenKind.If && stmtEnd + 2 < code.length
 								&& kindOf(code[stmtEnd + 1]) == TokenKind.Else
@@ -234,7 +235,7 @@ class BugPreventionLint {
 									: (mixedElseBrace ? "mixed braced/unbraced if/else" : "multiline header or body");
 								var raw = sliceBytes(bytes, code[closeParen].end, code[stmtEnd].end);
 								var indent = lineIndentAt(bytes, code[i].start);
-								var replacement = if (raw.indexOf("//") < 0 && raw.indexOf("/*") < 0) {
+								var replacement = if (!raw.contains("//") && !raw.contains("/*")) {
 									var inner = StringTools.trim(bodyText);
 									' {\n$indent\t$inner\n$indent}';
 								} else {
@@ -263,7 +264,7 @@ class BugPreventionLint {
 					var bodyText = sliceBytes(bytes, code[bodyStart].start, code[stmtEnd].end);
 					var raw = sliceBytes(bytes, code[i].end, code[stmtEnd].end);
 					var indent = lineIndentAt(bytes, code[i - 1].start);
-					var replacement = if (raw.indexOf("//") < 0 && raw.indexOf("/*") < 0) {
+					var replacement = if (!raw.contains("//") && !raw.contains("/*")) {
 						var inner = StringTools.trim(bodyText);
 						' {\n$indent\t$inner\n$indent}';
 					} else {
@@ -536,16 +537,16 @@ class BugPreventionLint {
 		switch expr {
 			case Variable(name, _, _):
 				refs.set(name, true);
-				var dot = name.indexOf(".");
-				if (dot > 0)
-					refs.set(name.substr(0, dot), true);
+				var parts = name.splitOnce(".");
+				if (parts != null && !parts.before.isEmpty())
+					refs.set(parts.before, true);
 			case DeclaredVariable(name, _, _):
 				refs.set(name, true);
 			case Call(name, args, _, _):
 				refs.set(name, true);
-				var dot = name.indexOf(".");
-				if (dot > 0)
-					refs.set(name.substr(0, dot), true);
+				var parts = name.splitOnce(".");
+				if (parts != null && !parts.before.isEmpty())
+					refs.set(parts.before, true);
 				for (a in args)
 					collectIdentifiersExpr(a, refs);
 			case AnnotatedExpression(_, obj, _) | Member(obj, _, _) | Negate(obj, _) | Not(obj, _)
@@ -821,10 +822,10 @@ private class BugAstWalker {
 				walkExpr(val);
 			case Call(callee, args, span, _):
 				if (checkMutateIter && !exitsImmediately && activeIterated.length > 0) {
-					var dot = callee.lastIndexOf(".");
-					if (dot > 0) {
-						var target = callee.substr(0, dot);
-						var method = callee.substr(dot + 1);
+					var parts = callee.splitOnceLast(".");
+					if (parts != null && !parts.before.isEmpty()) {
+						var target = parts.before;
+						var method = parts.after;
 						if (isMutatingMethod(method) && activeIterated.indexOf(target) >= 0) {
 							mutateIter.push({
 								start: span.start,
@@ -867,7 +868,7 @@ private class BugAstWalker {
 
 	function checkIdentityTernaryExpr(c:AstExpression, t:AstExpression, f:AstExpression, span:SourceSpan):Void {
 		var raw = slice(span.start, span.end);
-		if (StringTools.startsWith(raw, "if") || raw.indexOf("?") < 0 || raw.indexOf(":") < 0)
+		if (StringTools.startsWith(raw, "if") || !raw.contains("?") || !raw.contains(":"))
 			return;
 		switch unwrapAnnotatedExpr(c) {
 			case Equal(l, r, _):
@@ -919,7 +920,7 @@ private class BugAstWalker {
 		if (isParenthesizedRange(s, e))
 			return;
 		var text = slice(s, e);
-		var canFix = balanced != null && text.length > 0 && text.indexOf("//") < 0 && text.indexOf("/*") < 0;
+		var canFix = balanced != null && !text.isEmpty() && !text.contains("//") && !text.contains("/*");
 		mixedLogical.push({
 			start: s,
 			message: 'Unparenthesized mix of "&&" and "||"; add parentheses to clarify operator precedence',
@@ -934,7 +935,7 @@ private class BugAstWalker {
 		switch inner {
 			case And(_, _, _) | Or(_, _, _):
 				var raw = slice(ternarySpan.start, ternarySpan.end);
-				if (StringTools.startsWith(raw, "if") || raw.indexOf("?") < 0)
+				if (StringTools.startsWith(raw, "if") || !raw.contains("?"))
 					return;
 				var condSpan = exprSpan(inner);
 				var balanced = NullIdiomsLint.expandBalancedSpan(file, condSpan.start, condSpan.end, 0,
@@ -942,9 +943,9 @@ private class BugAstWalker {
 				var s = balanced != null ? balanced.start : condSpan.start;
 				var e = balanced != null ? balanced.end : condSpan.end;
 				var text = slice(s, e);
-				if (text.indexOf("\n") >= 0 && !isParenthesizedRange(s, e)) {
-					var canFix = balanced != null && text.length > 0 && text.indexOf("//") < 0
-						&& text.indexOf("/*") < 0;
+				if (text.contains("\n") && !isParenthesizedRange(s, e)) {
+					var canFix = balanced != null && !text.isEmpty() && !text.contains("//")
+						&& !text.contains("/*");
 					mixedLogical.push({
 						start: s,
 						message: 'Multiline compound condition in ternary lacks parentheses; wrap condition in "(...)"',
@@ -963,12 +964,13 @@ private class BugAstWalker {
 			// Verify the opening `(` matches the final `)`, not `(a) && (b)`.
 			var depth = 0;
 			var closedEarly = false;
-			for (i in 0...raw.length) {
-				var c = StringTools.fastCodeAt(raw, i);
+			var bytes = raw.utf8Bytes();
+			for (i in 0...bytes.length) {
+				var c = bytes.get(i);
 				if (c == "(".code) depth++;
 				else if (c == ")".code) {
 					depth--;
-					if (depth == 0 && i < raw.length - 1) {
+					if (depth == 0 && i < bytes.length - 1) {
 						closedEarly = true;
 						break;
 					}
@@ -997,11 +999,11 @@ private class BugAstWalker {
 				simplePath(obj);
 			case Call(callee, args, _, _) if (args.length == 0):
 				if (StringTools.endsWith(callee, ".keys"))
-					callee.substr(0, callee.length - ".keys".length);
+					callee.removeSuffix(".keys");
 				else if (StringTools.endsWith(callee, ".iterator"))
-					callee.substr(0, callee.length - ".iterator".length);
+					callee.removeSuffix(".iterator");
 				else if (StringTools.endsWith(callee, ".keyValueIterator"))
-					callee.substr(0, callee.length - ".keyValueIterator".length);
+					callee.removeSuffix(".keyValueIterator");
 				else
 					null;
 			default:

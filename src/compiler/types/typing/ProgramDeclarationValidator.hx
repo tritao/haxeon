@@ -539,7 +539,7 @@ class ProgramDeclarationValidator {
 			case Variable(name, _):
 				switch type {
 					case TInstance(NominalKind.Enum, enumName, _):
-						var caseName = name.indexOf(".") < 0 ? name : name.substr(name.lastIndexOf(".") + 1),
+						var caseName = compiler.core.QualifiedName.last(name),
 							enumDecl = session.enumDecls.getById(enumName.symbol);
 						enumDecl != null && Lambda.exists(enumDecl.cases, constructor -> constructor.name == caseName);
 					default: false;

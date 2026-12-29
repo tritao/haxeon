@@ -38,7 +38,7 @@ class DefaultArguments {
 
 	/** The function a dispatch entry named `name` calls, or null when `name` is not one. */
 	public static function dispatchTarget(name:String):Null<String>
-		return StringTools.startsWith(name, DISPATCH_PREFIX) ? name.substr(DISPATCH_PREFIX.length) : null;
+		return StringTools.startsWith(name, DISPATCH_PREFIX) ? name.removePrefix(DISPATCH_PREFIX) : null;
 
 	/** Whether `argument`, of `type`, has a default its type cannot represent the absence of: a dispatch entry fills it. */
 	public static function valueDefault(argument:AstArgument, type:CompilerType, relations:TypeRelations):Bool
