@@ -19,7 +19,8 @@ class LanguageServiceBuildCacheMain {
 	static function main():Void {
 		// Each step names its caches itself. The environment's come before the project's, and `scripts/test.sh` gives every suite
 		// a `HAXEON_BUILD_CACHE` of its own. A value set to nothing counts as unset (a test worker restores them afterwards).
-		for (variable in ["HAXEON_BUILD_CACHE", "HAXEON_QUERY_STORE", "HAXEON_UNIT_CACHE", "HAXEON_UNIT_CACHE_READONLY"])
+		for (variable in ["HAXEON_BUILD_CACHE", "HAXEON_QUERY_STORE", "HAXEON_UNIT_CACHE",
+			"HAXEON_UNIT_CACHE_READONLY"])
 			Sys.putEnv(variable, "");
 		var root = Path.join([
 			FileSystem.fullPath("."),
