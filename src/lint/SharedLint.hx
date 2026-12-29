@@ -20,6 +20,7 @@ import compiler.modules.SharedHelperModule;
 import compiler.service.UnreachableFunctions;
 import compiler.service.UnreachableFunctions.UnreachableAnalysis;
 import haxe.io.Path;
+import lint.LintCompilers.ReachabilityAnswer;
 import platform.TargetLayout;
 import project.CompilerInputs;
 import project.ResolvedProject;
@@ -255,6 +256,23 @@ class LintMember {
 		return identity = TextDigest.sha256(parts.join("\n"));
 	}
 
+	/** What `unreachable` is asked of the member and all it reads but texts, which `LintCompilers.recall` finds its answer by. */
+	public function reachabilityKey(stdlib:String, entryModule:Null<String>, roots:Array<String>, judged:Bool):String
+		return [
+			key(stdlib),
+			entryModule ?? "",
+			judged ? "judged" : "reached",
+			roots.join(",")
+		].concat([
+			for (source in sources)
+				'${source.module}=${source.path}=${source.relPath}=${source.dependency}'
+		]).join("\n");
+
+	/** The text of each of the member's sources, by its path. */
+	public function addTexts(texts:Map<String, String>):Void
+		for (source in sources)
+			texts.set(source.path, source.source);
+
 	/** A compiler of the member alone, holding its sources: the one `warm` keeps for it, if any. */
 	public function compiler(stdlib:String, ?warm:LintCompilers):Compiler {
 		if (warm == null)
@@ -390,7 +408,14 @@ private class NameUses {
 		var cached = read.get(path);
 		if (cached != null)
 			return cached;
-		var text = File.getContent(path), names:Map<String, Bool> = [], at = 0, previous = 0;
+		var found = capitalized(File.getContent(path), false);
+		read.set(path, found);
+		return found;
+	}
+
+	/** The capitalized names in `text` outside comments, each once; those after a `.` only when `qualified`. */
+	public static function capitalized(text:String, qualified:Bool):Array<String> {
+		var names:Map<String, Bool> = [], at = 0, previous = 0;
 		while (at < text.length) {
 			var code = StringTools.fastCodeAt(text, at);
 			if (code == "/".code && at + 1 < text.length) {
@@ -412,18 +437,74 @@ private class NameUses {
 			var start = at;
 			while (at < text.length && isNamePart(StringTools.fastCodeAt(text, at)))
 				at++;
-			if (code >= "A".code && code <= "Z".code && previous != ".".code)
+			if (code >= "A".code && code <= "Z".code && (qualified || previous != ".".code))
 				names.set(text.substring(start, at), true);
 			previous = 0;
 		}
-		var found = [for (name in names.keys()) name];
-		read.set(path, found);
-		return found;
+		return [for (name in names.keys()) name];
 	}
 
 	static function isNamePart(code:Int):Bool
 		return (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code) || code == "_".code
 			|| (code >= "0".code && code <= "9".code);
+}
+
+/**
+ * Which modules of a compiler may read which, told from the names in their text alone: a module reads those whose name, or that of a
+ * type they declare, it mentions. It may say so of modules that do not, and miss one that does, so it only picks what is worth
+ * typing together (`TypedLint.typeTogether`).
+ */
+class ModuleMentions {
+	/** By name: the modules it may be of. */
+	final declaring:Map<String, Array<String>> = [];
+
+	/** By module: the capitalized names in its text. */
+	final mentioned:Map<String, Array<String>> = [];
+
+	public function new(compiler:Compiler) {
+		for (name => state in compiler.modules) {
+			if (state.source.isStandardLibrarySource)
+				continue;
+			var text = state.source.text, declared = [compiler.core.QualifiedName.last(name)];
+			mentioned.set(name, NameUses.capitalized(text, true));
+			var types = ~/\b(class|enum|interface|typedef|abstract|struct)\s+([A-Z][A-Za-z0-9_]*)/, at = 0;
+			while (types.matchSub(text, at)) {
+				declared.push(types.matched(2));
+				var found = types.matchedPos();
+				at = found.pos + found.len;
+			}
+			for (type in declared) {
+				var modules = declaring.get(type);
+				if (modules == null)
+					declaring.set(type, modules = []);
+				if (modules.indexOf(name) < 0)
+					modules.push(name);
+			}
+		}
+	}
+
+	/** Those of `modules` that reach none of `broken`, as far as their text tells. */
+	public function apartFrom(modules:Array<String>, broken:Array<String>):Array<String> {
+		var readers:Map<String, Array<String>> = [];
+		for (reader => names in mentioned)
+			for (name in names)
+				for (module in declaring.get(name) ?? []) {
+					var known = readers.get(module);
+					if (known == null)
+						readers.set(module, known = []);
+					known.push(reader);
+				}
+		var reaching:Map<String, Bool> = [], pending = broken.copy();
+		while (pending.length > 0) {
+			var name = pending.pop();
+			if (name == null || reaching.exists(name))
+				continue;
+			reaching.set(name, true);
+			for (reader in readers.get(name) ?? [])
+				pending.push(reader);
+		}
+		return [for (module in modules) if (!reaching.exists(module)) module];
+	}
 }
 
 /** Per-run caches shared across `LintGroup` construction within a single `SharedLint` call. */
@@ -711,7 +792,10 @@ private class LintGroup {
 				result = LintMember.analyze(compiler, modules);
 				break;
 			} catch (error:CompileError) {
-				var sound = soundIn(typed, error);
+				var failed:Array<Int> = [],
+					sound = soundIn(typed, error, failed);
+				for (index in failed)
+					reporting.push(members[index]);
 				if (sound.length == typed.length)
 					break;
 				leaveOut(compiler, typed, sound);
@@ -743,14 +827,41 @@ private class LintGroup {
 	/**
 	 * Types all members in this group once with `readsBodies: true` and runs isolated per-member `unreachable` analysis
 	 * via a shared `TypedReachabilityIndex`. Returns the specs whose program matched standalone semantics (`isOwn` and,
-	 * for executables, valid entry point); any remaining specs fall back to standalone analysis.
+	 * for executables, valid entry point); any remaining specs fall back to standalone analysis. With `warm`, the answer it kept
+	 * of the same members is given while nothing they read changed, and this one is kept.
 	 */
 	public function analyzeUnreachable(stdlib:String, specByMember:haxe.ds.ObjectMap<LintMember, UnreachableMemberSpec>,
-			onResult:(UnreachableMemberSpec, UnreachableAnalysis) -> Void):Array<UnreachableMemberSpec> {
+			onResult:(UnreachableMemberSpec, UnreachableAnalysis) -> Void,
+			?warm:LintCompilers):Array<UnreachableMemberSpec> {
+		var specs = [for (member in members) specByMember.get(member)],
+			key = warm == null ? "" : "unreachable group\n" + [for (index in 0...members.length) {
+				var spec = specs[index];
+				spec == null ? "" : members[index].reachabilityKey(stdlib, spec.entryModule, spec.roots,
+					spec.recordCandidates);
+			}].join("\n"),
+				known = warm == null ? null : warm.recall(key, members[0].readFile),
+				answer = known ?? typeReachability(stdlib, specs, warm, key);
+		for (index in answer.failed)
+			reporting.push(members[index]);
+		var answered:Array<UnreachableMemberSpec> = [];
+		for (index in 0...members.length) {
+			var spec = specs[index], found = answer.found[index];
+			if (spec != null && found != null) {
+				onResult(spec, found);
+				answered.push(spec);
+			}
+		}
+		return answered;
+	}
+
+	/** The answer of `analyzeUnreachable`, typed with a new compiler, which `warm` keeps for `key`. */
+	function typeReachability(stdlib:String, specs:Array<Null<UnreachableMemberSpec>>, warm:Null<LintCompilers>,
+			key:String):ReachabilityAnswer {
 		var built = sharedCompiler(stdlib),
 			compiler = built.compiler,
-			options = built.options;
-		var specs = [for (member in members) specByMember.get(member)];
+			options = built.options,
+			found:Array<Null<UnreachableAnalysis>> = [for (_ in members) null],
+			failed:Array<Int> = [];
 		var typed = [for (index in 0...members.length) if (specs[index] != null) index],
 			result:Null<AnalysisResult> = null;
 		for (_ in 0...ATTEMPTS) {
@@ -779,14 +890,14 @@ private class LintGroup {
 				});
 				break;
 			} catch (error:CompileError) {
-				var sound = soundIn(typed, error);
+				var sound = soundIn(typed, error, failed);
 				if (sound.length == typed.length)
 					break;
 				leaveOut(compiler, typed, sound, specs);
 				typed = sound;
 			}
 		}
-		var analysis = result, answered:Array<UnreachableMemberSpec> = [];
+		var analysis = result;
 		if (analysis != null) {
 			var reachIndex = UnreachableFunctions.indexTyped(compiler, analysis);
 			if (reachIndex != null) {
@@ -804,23 +915,26 @@ private class LintGroup {
 						continue;
 					if (entryModule == null) {
 						var libModuleMap:Map<String, Bool> = [for (name in spec.roots) name => true];
-						var found = reachIndex.findInProgram(program, spec.recordCandidates ? spec.roots : [],
+						found[index] = reachIndex.findInProgram(program, spec.recordCandidates ? spec.roots : [],
 							libModuleMap, null, null, true);
-						onResult(spec, found);
-						answered.push(spec);
 					} else {
 						var exported = [for (point in LiveEntryPoints.ALL) entryModule + "." + point];
 						var ownInGraph = spec.recordCandidates ? ownModulesOf(index, compiler, program) : [];
-						var found = reachIndex.findInProgram(program, ownInGraph, null, entryModule, exported, true);
-						onResult(spec, found);
-						answered.push(spec);
+						found[index] = reachIndex.findInProgram(program, ownInGraph, null, entryModule, exported, true);
 					}
 				}
 			}
 		}
+		var answer:ReachabilityAnswer = {found: found, failed: failed};
+		if (warm != null) {
+			var texts:Map<String, String> = [];
+			for (member in members)
+				member.addTexts(texts);
+			warm.remember(key, answer, compiler, texts);
+		}
 		compiler.retireSources();
 		compiler.close();
-		return answered;
+		return answer;
 	}
 
 	/**
@@ -888,9 +1002,9 @@ private class LintGroup {
 
 	/**
 	 * The members of `typed` that may type without the ones `error` is about: those that lint a file it is in or, when none does,
-	 * those with such a file under a root. An error in no file is about every member.
+	 * those with such a file under a root. An error in no file is about every member. Those that lint such a file go to `failed`.
 	 */
-	function soundIn(typed:Array<Int>, error:CompileError):Array<Int> {
+	function soundIn(typed:Array<Int>, error:CompileError, failed:Array<Int>):Array<Int> {
 		var paths:Array<String> = [];
 		for (diagnostic in error.diagnostics) {
 			var path = LintMember.canonicalPath(diagnostic.span.file.physicalPath);
@@ -901,7 +1015,7 @@ private class LintGroup {
 		var sound:Array<Int> = [];
 		for (index in typed)
 			if (lints(members[index], paths))
-				reporting.push(members[index]);
+				failed.push(index);
 			else
 				sound.push(index);
 		return sound.length < typed.length ? sound : [for (index in typed) if (!holds(members[index], paths)) index];
@@ -1093,10 +1207,10 @@ class SharedLint {
 	/**
 	 * Types compatible workspace members together for `unreachable` lint and delivers isolated per-member reachability
 	 * results to `onResult`. Returns the `spec.index` values answered by shared typing; any remaining members must be
-	 * analyzed standalone.
+	 * analyzed standalone. The answers are left to `warm`, if given, for the next lint.
 	 */
 	public static function analyzeUnreachable(specs:Array<UnreachableMemberSpec>, stdlib:String,
-			onResult:(UnreachableMemberSpec, UnreachableAnalysis) -> Void):Array<Int> {
+			onResult:(UnreachableMemberSpec, UnreachableAnalysis) -> Void, ?warm:LintCompilers):Array<Int> {
 		var answered:Array<Int> = [],
 			answeredSet:Map<Int, Bool> = [],
 			pending = [for (spec in specs) if (spec.roots.length > 0) spec],
@@ -1116,7 +1230,7 @@ class SharedLint {
 				if (group.members.length < 2)
 					continue;
 				try {
-					for (spec in group.analyzeUnreachable(stdlib, specByMember, onResult))
+					for (spec in group.analyzeUnreachable(stdlib, specByMember, onResult, warm))
 						if (!answeredSet.exists(spec.index)) {
 							answeredSet.set(spec.index, true);
 							answered.push(spec.index);

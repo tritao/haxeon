@@ -51,7 +51,7 @@ typedef LintRequest = {
  * projects (`lint.TypedLint.findFiles`), typed with the standard library at `stdlib`. Every path is absolute.
  */
 typedef WorkspaceLintRequest = {
-	/** One of `CompilerServerProtocol.LINT_RULES`, or with `files` of `WORKSPACE_LINT_RULES`. */
+	/** One of `CompilerServerProtocol.PROJECT_LINT_RULES`, or with `files` of `WORKSPACE_LINT_RULES`. */
 	final rule:String;
 
 	final stdlib:String;
@@ -467,9 +467,9 @@ class CompilerServerProtocol {
 	public static inline final LINT_SEVERITY = "Lint";
 
 	/**
-	 * The typed lint rules a server lints (`Lint`): those that only read a typed program. `unreachable` compiles each of a
-	 * file's projects whole, without inlining, and the fixes write files and type them again, so those run in a lint process
-	 * of their own (`LintMain`).
+	 * The typed lint rules a server lints in the session of a project's check (`Lint`): those that only read its typed program.
+	 * `unreachable` reads each project that owns a file, whole, so a server lints it across projects alone (`LintWorkspace`), and the
+	 * fixes write files and type them again, so those run in a lint process of their own (`LintMain`).
 	 */
 	public static final LINT_RULES = [
 		"unbound-local",
@@ -485,10 +485,16 @@ class CompilerServerProtocol {
 	];
 
 	/**
-	 * The typed lint rules a server lints over files of any project (`LintWorkspace`): `LINT_RULES`, and `missing-import`, which
-	 * has nothing to say of the projects that type.
+	 * The typed lint rules that check the projects a workspace lists, each typed whole, and that a server lints over them
+	 * (`LintWorkspace`).
 	 */
-	public static final WORKSPACE_LINT_RULES = LINT_RULES.concat(["missing-import"]);
+	public static final PROJECT_LINT_RULES = LINT_RULES.concat(["unreachable"]);
+
+	/**
+	 * The typed lint rules a server lints over files of any project (`LintWorkspace`): `PROJECT_LINT_RULES`, and `missing-import`,
+	 * which has nothing to say of the projects that type.
+	 */
+	public static final WORKSPACE_LINT_RULES = PROJECT_LINT_RULES.concat(["missing-import"]);
 
 	/**
 	 * The status a lint answers when a file it names is not a source of the program the session checks, without linting: the
@@ -587,7 +593,7 @@ class CompilerServerProtocol {
 
 	static function readWorkspaceLint(value:Dynamic):WorkspaceLintRequest {
 		var rule = requiredString(value.rule), workspace:Dynamic = value.workspace, files:Dynamic = value.files;
-		if ((files == null ? LINT_RULES : WORKSPACE_LINT_RULES).indexOf(rule) < 0)
+		if ((files == null ? PROJECT_LINT_RULES : WORKSPACE_LINT_RULES).indexOf(rule) < 0)
 			throw new InternalError("Invalid lint request: not a rule a server lints");
 		if ((files == null) == (workspace == null))
 			throw new InternalError("Invalid lint request: it takes files or a workspace");

@@ -61,10 +61,33 @@ private typedef LintRoot = {
 	final packagePrefix:Null<String>;
 }
 
+/** A typed rule `LintCommand` is to run over a workspace: on `files`, or without them on the projects, narrowed to `paths`. */
+typedef PlannedRule = {
+	final rule:String;
+	final files:Null<Array<String>>;
+	final paths:Array<String>;
+}
+
 /** What one rule found in a file. */
 private typedef LintReport = {
 	final rule:LintRule;
 	final findings:Array<LintFinding>;
+}
+
+/** What one typed rule runs on: the projects, narrowed to `paths` when there are any, and `files`. */
+private typedef TypedPlan = {
+	final rule:String;
+	final paths:Array<String>;
+	final files:Array<String>;
+}
+
+/** Runs typed rules over the projects of a workspace (`LintCommand.projectRunner`). */
+private typedef ProjectRunner = {
+	/** The paths that narrow a run of `rule` to those of `files` the projects reach, and the `rest`. */
+	final select:(rule:String, files:Array<String>) -> {paths:Array<String>, rest:Array<String>};
+
+	/** Runs `rule` on what `select` gave as `paths`, and returns 1 when it found something. */
+	final run:(rule:String, paths:Array<String>) -> Int;
 }
 
 class LintCommand {
@@ -91,20 +114,22 @@ class LintCommand {
 	static function rulesList():String
 		return LintManifest.FILE_RULES.concat(LintManifest.WORKSPACE_RULES).join(", ");
 
-	static final WORKSPACE_TYPED_RULES = compiler.driver.CompilerServerProtocol.LINT_RULES.concat(["unreachable"]);
+	static final WORKSPACE_TYPED_RULES = compiler.driver.CompilerServerProtocol.PROJECT_LINT_RULES;
 
 	/**
 	 * Lints the files `arguments` names. `typedRules` runs a typed rule on the expanded files and returns its status: the
 	 * command line runs them in a program that links the compiler (its `lint` role, or the `LintMain` tool), a test in its own
 	 * process. `workspaceTypedRules` runs a read-only typed rule across a workspace manifest (`--workspace FILE`), on the files its
 	 * paths name or hold when there are any. `sharedRules` runs one on files of a workspace, whichever its projects, where a compile
-	 * server can, and else returns null: `typedRules` then has them.
+	 * server can, and else returns null: `typedRules` then has them. `startRules` is told, before the files are read, which calls of
+	 * `workspaceTypedRules` and `sharedRules` follow that nothing in between changes, so that it can start them.
 	 */
 	public static function run(arguments:Array<String>, ?standardLibrary:String,
 			?typedRules:(rule:String, files:Array<String>, fix:Bool) -> Int,
 			?workspaceTypedRules:(rule:String, workspaceFile:String, filterPaths:Array<String>,
 		policyFile:Null<String>) -> Int,
-			?sharedRules:(rule:String, workspaceFile:String, files:Array<String>) -> Null<Int>):Int {
+			?sharedRules:(rule:String, workspaceFile:String, files:Array<String>) -> Null<Int>,
+			?startRules:(workspaceFile:String, policyFile:Null<String>, rules:Array<PlannedRule>) -> Void):Int {
 		var fix = false,
 			all = false,
 			hasOnly = false,
@@ -184,7 +209,7 @@ class LintCommand {
 				fix,
 				standardLibrary, typedRules, files.excludedRules,
 				workspaceTypedRules == null ? null : projectRunner(workspace, policy, files, workspaceTypedRules),
-				sharedRunner(workspace, sharedRules));
+				sharedRunner(workspace, sharedRules), starter(workspace, policy, startRules));
 		}
 		if (workspace != null || hasWorkspaceRule) {
 			var workspaceList = LintManifest.WORKSPACE_RULES.join("|"),
@@ -221,7 +246,8 @@ class LintCommand {
 			if (hasFileRule) {
 				var files = WorkspaceFiles.load(workspace, policy);
 				if (lintFiles(files.sources(paths), files.manifests(), fileRules, excludedRules, fix, standardLibrary,
-					typedRules, files.excludedRules, null, sharedRunner(workspace, sharedRules)) != 0)
+					typedRules, files.excludedRules, null, sharedRunner(workspace, sharedRules),
+					starter(workspace, policy, startRules)) != 0)
 					exitStatus = 1;
 			}
 			if (hasWorkspaceRule && lintStructure(workspaceRules, workspace, policy ?? workspace) != 0)
@@ -284,26 +310,26 @@ class LintCommand {
 
 	/**
 	 * Runs a rule of `WORKSPACE_TYPED_RULES` on those of the files given that the workspace's projects reach, each project typed with
-	 * all it depends on, and returns the status and the files no project reaches, which are left to a run on files.
+	 * all it depends on; the files no project reaches are left to a run on files.
 	 */
 	static function projectRunner(workspace:String, policy:Null<String>, files:WorkspaceFiles,
 			@:escaping typedRules:(rule:String, workspaceFile:String, filterPaths:Array<String>,
-		policyFile:Null<String>) -> Int):(rule:String, files:Array<String>) -> {
-			status:Int,
-			rest:Array<String>
-		} {
+		policyFile:Null<String>) -> Int):ProjectRunner {
 		var projects:Null<WorkspaceProjects> = null;
-		return (rule, enabled) -> {
+		return {select: (rule, enabled) -> {
 			var known = projects ?? new WorkspaceProjects(workspace, files);
 			projects = known;
-			var selected = known.select(rule, enabled);
-			return {
-				status: runTyped((name, paths, _) -> typedRules(name, workspace, paths, policy), rule, selected.paths,
-					false),
-				rest: selected.rest
-			};
-		};
+			known.select(rule, enabled);
+		},
+			run: (rule, paths) -> runTyped((name, batch, _) -> typedRules(name, workspace, batch, policy), rule, paths,
+			false)};
 	}
+
+	/** `start`, for `workspace`. */
+	static function starter(workspace:String, policy:Null<String>,
+			@:escaping start:Null<(workspaceFile:String, policyFile:Null<String>,
+		rules:Array<PlannedRule>) -> Void>):Null<(rules:Array<PlannedRule>) -> Void>
+		return start == null ? null : rules -> start(workspace, policy, rules);
 
 	/** `rules`, on files of `workspace`. */
 	static function sharedRunner(workspace:String,
@@ -316,14 +342,15 @@ class LintCommand {
 	 * command line's rules; without them each file loads `[lint]` from its nearest `haxeon.toml`, falling back to `default`. The
 	 * rules `excluded` holds are taken from either, and those `excludedFor` gives for a file from that file. `projectRules` runs the
 	 * rules of `WORKSPACE_TYPED_RULES` over the projects of a workspace first, and `typedRules` then has the files it leaves, but
-	 * for a rule without a fix to write that `sharedRules` runs on them.
+	 * for a rule without a fix to write that `sharedRules` runs on them. `startRules` is told of both before the files are read, unless
+	 * a fix may write them.
 	 */
 	static function lintFiles(files:Array<String>, manifests:Array<String>, cliSelected:Null<Map<String, Bool>>,
 			excludedRules:Map<String, Bool>, fix:Bool, standardLibrary:Null<String>,
 			typedRules:Null<(rule:String, files:Array<String>, fix:Bool) -> Int>,
 			?excludedFor:(path:String) -> Array<String>,
-			?projectRules:(rule:String, files:Array<String>) -> {status:Int, rest:Array<String>},
-			?sharedRules:(rule:String, files:Array<String>) -> Null<Int>):Int {
+			?projectRules:ProjectRunner, ?sharedRules:(rule:String, files:Array<String>) -> Null<Int>,
+			?startRules:(rules:Array<PlannedRule>) -> Void):Int {
 		if (cliSelected != null)
 			for (excluded in excludedRules.keys())
 				cliSelected.remove(excluded);
@@ -383,6 +410,36 @@ class LintCommand {
 			}
 		}
 
+		function planTyped():Array<TypedPlan> {
+			var plans:Array<TypedPlan> = [];
+			for (rule in LintRegistry.typedNames(fix)) {
+				var ruleFiles = [for (path in files) if ((rulesForFile.get(path) ?? []).exists(rule)) path];
+				if (ruleFiles.length == 0)
+					continue;
+				var selected = projectRules != null && WORKSPACE_TYPED_RULES.indexOf(rule) >= 0
+					? projectRules.select(rule, ruleFiles) : {paths: [], rest: ruleFiles};
+				plans.push({rule: rule, paths: selected.paths, files: selected.rest});
+			}
+			return plans;
+		}
+		// A project that does not resolve fails the command below, once what the files hold is printed.
+		var early:Null<Array<TypedPlan>> = null;
+		if (startRules != null && !fix && typedRules != null)
+			try
+				early = planTyped()
+			catch (_:haxe.Exception) {}
+		if (startRules != null && early != null) {
+			var planned:Array<PlannedRule> = [];
+			for (plan in early) {
+				for (batch in argumentBatches(plan.paths))
+					planned.push({rule: plan.rule, files: null, paths: batch});
+				if (plan.files.length > 0 && sharedRules != null)
+					planned.push({rule: plan.rule, files: plan.files, paths: []});
+			}
+			if (planned.length > 0)
+				startRules(planned);
+		}
+
 		var command = new LintCommand();
 		if (standardLibrary != null)
 			command.sharedRoots.push({path: standardLibrary, packagePrefix: null});
@@ -430,18 +487,12 @@ class LintCommand {
 			if (status != 0)
 				typedStatus = status;
 		}
-		for (rule in LintRegistry.typedNames(fix)) {
-			var ruleFiles = [for (path in files) if ((rulesForFile.get(path) ?? []).exists(rule)) path];
+		for (plan in early ?? planTyped()) {
+			var rule = plan.rule, ruleFiles = plan.files;
+			if (projectRules != null && plan.paths.length > 0 && projectRules.run(rule, plan.paths) != 0)
+				typedStatus = 1;
 			if (ruleFiles.length == 0)
 				continue;
-			if (projectRules != null && WORKSPACE_TYPED_RULES.indexOf(rule) >= 0) {
-				var checked = projectRules(rule, ruleFiles);
-				if (checked.status != 0)
-					typedStatus = 1;
-				ruleFiles = checked.rest;
-				if (ruleFiles.length == 0)
-					continue;
-			}
 			if (typedRules == null) {
 				if (rule == "shared-mutable-static")
 					continue;
@@ -466,20 +517,28 @@ class LintCommand {
 	/** Runs the typed `rule` on `files`, in as many runs as their paths need (`TYPED_ARGUMENTS`), and returns 1 when one fails. */
 	static function runTyped(typedRules:(rule:String, files:Array<String>, fix:Bool) -> Int, rule:String,
 			files:Array<String>, fix:Bool):Int {
-		var status = 0, batch:Array<String> = [], length = 0;
+		var status = 0;
+		for (batch in argumentBatches(files))
+			if (typedRules(rule, batch, fix) != 0)
+				status = 1;
+		return status;
+	}
+
+	/** `files` in as few runs as their paths need (`TYPED_ARGUMENTS`). */
+	static function argumentBatches(files:Array<String>):Array<Array<String>> {
+		var batches:Array<Array<String>> = [], batch:Array<String> = [], length = 0;
 		for (file in files) {
 			if (batch.length > 0 && length + file.length + 3 > TYPED_ARGUMENTS) {
-				if (typedRules(rule, batch, fix) != 0)
-					status = 1;
+				batches.push(batch);
 				batch = [];
 				length = 0;
 			}
 			batch.push(file);
 			length += file.length + 3;
 		}
-		if (batch.length > 0 && typedRules(rule, batch, fix) != 0)
-			status = 1;
-		return status;
+		if (batch.length > 0)
+			batches.push(batch);
+		return batches;
 	}
 
 	static function splitRuleList(option:String, raw:String):Array<String> {

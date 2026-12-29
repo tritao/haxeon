@@ -24,6 +24,7 @@ import compiler.service.SharedMutableStatics;
 import compiler.service.SourceEdits;
 import compiler.service.TypedSharedMutableStatics;
 import compiler.service.UndisposedFields;
+import compiler.service.UnreachableFunctions.UnreachableAnalysis;
 import compiler.types.TypedAst.DiscardedResult;
 import compiler.types.TypedAst.IntegerTextUse;
 import compiler.types.TypedAst.LambdaTrailingValue;
@@ -35,6 +36,7 @@ import compiler.types.TypedAst.UnclosedDisposable;
 import compiler.types.typing.TypingFailure;
 import haxe.io.Path;
 import lint.SharedLint.LintMember;
+import lint.SharedLint.ModuleMentions;
 import lint.SharedLint.UnreachableMemberSpec;
 import lint.WorkspaceProjects.LintedProject;
 import platform.Target;
@@ -268,9 +270,7 @@ class TypedLint {
 		if (rule == "unreachable")
 			failed = !lint.findUnreachable([for (file in files) file.absolute]);
 		else if (rule == "missing-import") {
-			for (file in files)
-				if (!lint.analyze(file.absolute))
-					failed = true;
+			lint.analyzeEach([for (file in files) file.absolute]);
 		} else
 			failed = !lint.analyzeTogether([for (file in files) file.absolute]);
 		// An analysis that failed only on names an import brings in (or dropped Results) failed on this rule's findings.
@@ -280,7 +280,7 @@ class TypedLint {
 	}
 
 	/**
-	 * Runs a read-only typed lint rule (`CompilerServerProtocol.LINT_RULES`) across every project declared in
+	 * Runs a read-only typed lint rule (`CompilerServerProtocol.PROJECT_LINT_RULES`) across every project declared in
 	 * `workspaceFile`, printing findings sorted by file and line, and returns 1 when any finding or typing error occurred.
 	 */
 	public static function runWorkspace(rule:String, workspaceFile:String, filterPaths:Array<String>, base:String,
@@ -303,8 +303,8 @@ class TypedLint {
 	 */
 	public static function findWorkspace(rule:String, workspaceFile:String, filterPaths:Array<String>, base:String,
 			stdlib:String = "stdlib", ?policyFile:String, shareTyping = true, ?warm:LintCompilers):TypedLintReport {
-		if (CompilerServerProtocol.LINT_RULES.indexOf(rule) < 0 && rule != "unreachable")
-			throw new InternalError('Rule "$rule" does not support --workspace (supported: ${CompilerServerProtocol.LINT_RULES.concat(["unreachable"]).join(", ")})');
+		if (CompilerServerProtocol.PROJECT_LINT_RULES.indexOf(rule) < 0)
+			throw new InternalError('Rule "$rule" does not support --workspace (supported: ${CompilerServerProtocol.PROJECT_LINT_RULES.join(", ")})');
 		var lint = new TypedLint(rule, stdlib);
 		lint.quiet = warm != null;
 		var workspace = WorkspaceManifest.load(workspaceFile),
@@ -346,6 +346,9 @@ class TypedLint {
 			?warm:LintCompilers):TypedLintReport {
 		if (CompilerServerProtocol.WORKSPACE_LINT_RULES.indexOf(rule) < 0)
 			throw new InternalError('Rule "$rule" is not one a server lints across projects');
+		// It judges a file by every project that owns it, so each is typed whole.
+		if (rule == "unreachable")
+			return findUnreachableIn(files, stdlib, warm != null);
 		var lint = new TypedLint(rule, stdlib),
 			projects:Array<LintedProject> = [],
 			wanted:Map<String, Bool> = [],
@@ -390,14 +393,23 @@ class TypedLint {
 		if (rest.length > 0) {
 			lint.workspaceDirect = false;
 			if (rule == "missing-import") {
-				for (path in rest)
-					lint.analyze(path);
+				lint.analyzeEach(rest);
 			} else if (!lint.analyzeTogether(rest))
 				failed = true;
 		}
 		if (rule == "missing-import" || rule == "discarded-result")
 			failed = lint.errorLines.length > 0;
 		return {lines: lint.lines(placed), failed: failed, cleared: report.cleared, errors: lint.errorLines};
+	}
+
+	/** `find` for `unreachable`; `quiet` leaves the errors to the report's `errors`. */
+	static function findUnreachableIn(files:Array<LintedFile>, stdlib:String, quiet:Bool):TypedLintReport {
+		var lint = new TypedLint("unreachable", stdlib);
+		lint.quiet = quiet;
+		for (file in files)
+			lint.linted.set(file.absolute, true);
+		var failed = !lint.findUnreachable([for (file in files) file.absolute]);
+		return {lines: lint.lines(files), failed: failed, errors: lint.errorLines};
 	}
 
 	/** The haxeon.toml that configures the files in `directory`, null when another file does or shares in it. */
@@ -498,7 +510,7 @@ class TypedLint {
 		allLintedPaths.sort(Reflect.compare);
 		if (rule == "unreachable" && workspaceFiles != null) {
 			var report = findWorkspaceUnreachable(lint, members, ownedByMember, allLintedPaths, workspaceFiles, stdlib,
-				shareTyping, fileCache, canonCache);
+				shareTyping, fileCache, canonCache, warm);
 			return {
 				lines: report.lines,
 				linted: allLintedPaths,
@@ -756,8 +768,7 @@ class TypedLint {
 			lint.quiet = true;
 			for (path in absolutes)
 				lint.linted.set(path, true);
-			for (path in absolutes)
-				lint.analyze(path);
+			lint.analyzeEach(absolutes);
 			for (path in absolutes) {
 				var source = File.getContent(path),
 					edited = source,
@@ -930,6 +941,123 @@ class TypedLint {
 				configuration.escapingClosures.copy(), null, null, configuration.compatHaxe);
 	}
 
+	/**
+	 * Types the program of `modules`, the first its entry, for its errors alone, as `LanguageService.analyze` finds them, but without
+	 * what an editor reads of it: the semantic models, and after a failure the syntax of each module it met.
+	 */
+	function errorsOf(modules:Array<String>):AnalysisResult
+		return service().compiler.analyze(modules[0], null, {
+			roots: modules,
+			repairsSyntax: true,
+			indexSemantics: false,
+			auditsNoGc: true
+		});
+
+	/** By file: the errors `typeTogether` found in it, when they are all its own analysis would find that no other file's does. */
+	final ownErrors:Map<String, Array<compiler.core.Diagnostic>> = [];
+
+	/** How many times `typeTogether` types what is left of a configuration's files together before it leaves them to `analyze`. */
+	static inline final JOINT_ANALYSES = 12;
+
+	/**
+	 * `analyze` for each of `paths`, for `missing-import`, with as few analyses as tell the same: one by one, a project's files take one
+	 * each, over much the same modules.
+	 */
+	function analyzeEach(paths:Array<String>):Void {
+		var others = typeTogether(paths);
+		for (path in paths) {
+			var own = ownErrors.get(path);
+			if (own == null)
+				analyze(path);
+			else
+				reportErrors(new CompileError(own[0], own.slice(1)));
+		}
+		// Those in files not among `paths`, which the analysis of a file that reads them would report.
+		if (others.length > 0)
+			reportErrors(new CompileError(others[0], others.slice(1)));
+	}
+
+	/**
+	 * Types `paths` together, a configuration at a time, and gives the errors met in other files. Only two outcomes tell what
+	 * the analyses of single files would. One without an error has typed them all (`typed`). One whose bodies failed
+	 * (`TypingFailure`) typed every body, and met nothing before that would have stopped it, so a file with an error in it is answered
+	 * (`ownErrors`). The files that may read one with an error are left to analyses of their own, since what is checked after the bodies
+	 * may stop those, and the rest is typed together again.
+	 */
+	function typeTogether(paths:Array<String>):Array<compiler.core.Diagnostic> {
+		var groups:Map<String, Map<String, String>> = [],
+			order:Array<String> = [],
+			others:Array<compiler.core.Diagnostic> = [];
+		for (path in paths) {
+			workspace.includeDocument(path, File.getContent(path), sources, _ -> false);
+			var compilerPath = workspace.refresh(path, sources, false);
+			if (compilerPath == null)
+				continue;
+			var configuration = workspace.configurationFor(path),
+				scope = configuration == null ? "default" : configuration.id,
+				group = groups.get(scope);
+			if (group == null) {
+				groups.set(scope, group = []);
+				order.push(scope);
+			}
+			group.set(ModulePath.fromFile(compilerPath), path);
+		}
+		for (scope in order) {
+			var pathOf = groups.get(scope) ?? [],
+				pending = [for (module in pathOf.keys()) module],
+				later:Array<String> = [],
+				mentions:Null<ModuleMentions> = null;
+			if (pending.length < 2)
+				continue;
+			pending.sort(Reflect.compare);
+			configureFor(pathOf.get(pending[0]) ?? "");
+			for (_ in 0...JOINT_ANALYSES) {
+				if (pending.length < 2) {
+					// What was left out may still be answered together, once those it was left out for are.
+					pending = pending.concat(later);
+					later = [];
+					if (pending.length < 2)
+						break;
+				}
+				try {
+					for (name in errorsOf(pending).moduleNames)
+						typed.set(scope + ":" + name, true);
+					pending = later;
+					later = [];
+				} catch (error:CompileError) {
+					var compiler = service().compiler, broken:Array<String> = [], bodies = error is TypingFailure;
+					for (diagnostic in error.diagnostics) {
+						var state = compiler.moduleForPath(diagnostic.span.file.path),
+							path = state == null ? null : pathOf.get(state.name);
+						if (state != null && broken.indexOf(state.name) < 0)
+							broken.push(state.name);
+						if (!bodies)
+							continue;
+						if (path == null)
+							others.push(diagnostic);
+						else {
+							var own = ownErrors.get(path);
+							if (own == null)
+								ownErrors.set(path, own = []);
+							own.push(diagnostic);
+						}
+					}
+					var known = mentions ?? new ModuleMentions(compiler);
+					mentions = known;
+					var apart = known.apartFrom(pending, broken);
+					if (apart.length == pending.length)
+						break;
+					if (!bodies)
+						for (module in pending)
+							if (broken.indexOf(module) < 0 && apart.indexOf(module) < 0)
+								later.push(module);
+					pending = apart;
+				}
+			}
+		}
+		return others;
+	}
+
 	/** Types the program of the file at `path` unless an earlier analysis did; false when it does not type. */
 	function analyze(path:String):Bool {
 		workspace.includeDocument(path, File.getContent(path), sources, _ -> false);
@@ -943,7 +1071,7 @@ class TypedLint {
 		if (typed.exists(scope + ":" + module))
 			return true;
 		try {
-			var result = service().analyze(module);
+			var result = rule == "missing-import" ? errorsOf([module]) : service().analyze(module);
 			// An analysis types the bodies its entry reaches, so a fix that needs every lambda of a file analyzes that file's own
 			// module, whatever an earlier one reached.
 			if (rule == "function-lambda") {
@@ -999,7 +1127,7 @@ class TypedLint {
 		isRoot:Bool
 	}>>, allLintedPaths:Array<String>,
 			workspaceFiles:WorkspaceFiles, stdlib:String, shareTyping:Bool = true,
-			?fileCache:Map<String, String>, ?canonCache:Map<String, String>):TypedLintReport {
+			?fileCache:Map<String, String>, ?canonCache:Map<String, String>, ?warm:LintCompilers):TypedLintReport {
 		var filesCache = fileCache ?? new Map<String, String>(),
 			pathCache = canonCache ?? new Map<String, String>(),
 			failed = false,
@@ -1153,9 +1281,18 @@ class TypedLint {
 						return;
 					member = buildLintMember(memberIndex, memberFiles);
 				}
+				var roots = rootsFor(member, entryModule),
+					key = warm == null ? "" : "unreachable member\n"
+						+ member.reachabilityKey(stdlib, entryModule, roots, recordCandidates),
+					known = warm == null ? null : warm.recall(key, member.readFile),
+					answer:Null<UnreachableAnalysis> = known == null ? null : known.found[0];
+				if (answer != null) {
+					recordResult(memberIndex, entryModule, answer, recordCandidates, sharedWithOwners);
+					return;
+				}
 				compiler = member.compiler(stdlib);
 				if (entryModule == null) {
-					var libModules = rootsFor(member, null);
+					var libModules = roots;
 					if (libModules.length > 0) {
 						var libModuleMap:Map<String, Bool> = [for (name in libModules) name => true];
 						var analysis = compiler.analyze(compiler.modules.ModuleReachability.NO_ENTRY, null, {
@@ -1167,6 +1304,7 @@ class TypedLint {
 						});
 						var found = compiler.service.UnreachableFunctions.findInTyped(compiler, analysis,
 							recordCandidates ? libModules : [], libModuleMap);
+						answer = found;
 						recordResult(memberIndex, null, found, recordCandidates, sharedWithOwners);
 					}
 				} else {
@@ -1187,7 +1325,13 @@ class TypedLint {
 						}
 					var found = compiler.service.UnreachableFunctions.findInTyped(compiler, analysis, ownInGraph, null,
 						entryModule, exported);
+					answer = found;
 					recordResult(memberIndex, entryModule, found, recordCandidates, sharedWithOwners);
+				}
+				if (warm != null && answer != null) {
+					var texts:Map<String, String> = [];
+					member.addTexts(texts);
+					warm.remember(key, {found: [answer], failed: []}, compiler, texts);
 				}
 			} catch (error:CompileError) {
 				if (recordCandidates) {
@@ -1239,7 +1383,7 @@ class TypedLint {
 			if (specs.length >= 2) {
 				var answered = SharedLint.analyzeUnreachable(specs, stdlib, (spec, found) -> {
 					recordResult(spec.index, spec.entryModule, found, true, null);
-				});
+				}, warm);
 				for (memberIndex in answered) {
 					analyzedMembers.set(memberIndex, true);
 					clearedNames.push(members[memberIndex].name);
@@ -1495,7 +1639,7 @@ class TypedLint {
 					if (specs.length >= 2) {
 						var answered = SharedLint.analyzeUnreachable(specs, stdlib, (spec, found) -> {
 							recordResult(spec.index, spec.entryModule, found, false, sharedByIndex.get(spec.index));
-						});
+						}, warm);
 						for (memberIndex in answered)
 							analyzedMembers.set(memberIndex, true);
 						remaining = unresolvedOwners();
@@ -1533,7 +1677,7 @@ class TypedLint {
 				}
 		]);
 		var files:Array<LintedFile> = [for (path in allLintedPaths) {display: path, absolute: path}];
-		return {lines: lint.lines(files), failed: failed, cleared: clearedNames};
+		return {lines: lint.lines(files), failed: failed, cleared: clearedNames, errors: lint.errorLines};
 	}
 
 	static function canonicalPath(path:String):String

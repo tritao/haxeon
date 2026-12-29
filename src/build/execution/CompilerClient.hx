@@ -54,8 +54,25 @@ class ServedLint {
 	 */
 	public var served(default, null) = false;
 
-	public function new(escaping request:(arguments:Array<String>) -> CompilerServerRequest)
+	/** Where the lines go that a lint prints, those for standard error with `error`; null to print them as they come. */
+	final output:Null<(text:String, error:Bool) -> Void>;
+
+	public function new(escaping request:(arguments:Array<String>) -> CompilerServerRequest,
+			?output:(text:String, error:Bool) -> Void) {
 		this.request = request;
+		this.output = output;
+	}
+
+	/** Prints `text`, a finding or, with `error`, a line for standard error. */
+	public function print(text:String, error:Bool):Void {
+		var output = output;
+		if (output != null)
+			output(text, error);
+		else if (error)
+			BuildOutput.error(text);
+		else
+			BuildOutput.line(text);
+	}
 
 	/** The status a server answered with, which is the lint's unless it did not serve the files. */
 	public function answered(status:Int):Int {
@@ -291,9 +308,15 @@ class CompilerClient {
 					received = true;
 					switch response {
 						case Message(text):
-							BuildOutput.line(text);
+							if (lint != null)
+								lint.print(text, false);
+							else
+								BuildOutput.line(text);
 						case Diagnostics(text):
-							BuildOutput.error(text);
+							if (lint != null)
+								lint.print(text, true);
+							else
+								BuildOutput.error(text);
 						case FileDiagnostics(_, _) | QueryAnswer(_):
 							throw new InternalError("A compile server answered a build as it answers an editor");
 						case Status(code):
@@ -343,8 +366,11 @@ class CompilerClient {
 				}
 				if (releaseMemory != null)
 					releaseMemory();
-				BuildOutput.line((lint != null ? "Compiler session unavailable; linting in a process of its own: "
-					: "Compiler session unavailable; using one-shot compilation: ") + Std.string(error));
+				if (lint != null)
+					lint.print("Compiler session unavailable; linting in a process of its own: " + Std.string(error),
+						false);
+				else
+					BuildOutput.line("Compiler session unavailable; using one-shot compilation: " + Std.string(error));
 				return fallback();
 			}
 		}

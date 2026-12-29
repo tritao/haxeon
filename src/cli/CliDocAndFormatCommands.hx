@@ -176,33 +176,41 @@ class CliDocAndFormatCommands {
 	 * Lints `files`, sources of any of a workspace's projects, or without them the projects `workspaceFile` lists, narrowed to `paths`
 	 * and under the `[lint]` of `policy`, with `rule` in a compile server that keeps what it typed for the next rule and the next
 	 * lint (`CompilerServerProtocol.LintWorkspace`). Null, having printed no finding, when no server lints them, as for
-	 * `lintInCheckServer`: the command then lints in a process of its own.
+	 * `lintInCheckServer`: the command then lints in a process of its own. `ahead` has those the command started.
 	 */
 	public static function lintInWorkspaceServer(rule:String, workspaceFile:String, files:Null<Array<String>>,
-			paths:Array<String>, policy:Null<String>):Null<Int> {
-		var rules = files == null ? compiler.driver.CompilerServerProtocol.LINT_RULES
+			paths:Array<String>, policy:Null<String>, ahead:LintAhead):Null<Int> {
+		var request = workspaceLint(rule, workspaceFile, files, paths, policy);
+		return request == null ? null : ahead.take(request);
+	}
+
+	/** The `LintAhead` of the workspace `workspaceFile`. */
+	public static function lintAhead(workspaceFile:String):LintAhead
+		return new LintAhead(Cli.haxeonHome(), Path.directory(Cli.resolvePath(workspaceFile, Sys.getCwd())));
+
+	/** What `lintInWorkspaceServer` asks for `rule`, or null for a rule no server lints. */
+	public static function workspaceLint(rule:String, workspaceFile:String, files:Null<Array<String>>,
+			paths:Array<String>,
+			policy:Null<String>):Null<compiler.driver.CompilerServerProtocol.WorkspaceLintRequest> {
+		var rules = files == null ? compiler.driver.CompilerServerProtocol.PROJECT_LINT_RULES
 			: compiler.driver.CompilerServerProtocol.WORKSPACE_LINT_RULES;
 		if (rules.indexOf(rule) < 0)
 			return null;
 		var cwd = Sys.getCwd(),
-			workspace = Cli.resolvePath(workspaceFile, cwd),
-			home = Cli.haxeonHome(),
-			request:compiler.driver.CompilerServerProtocol.WorkspaceLintRequest = {
-				rule: rule,
-				stdlib: Cli.resolvePath(Sdk.stdlib(home), cwd),
-				files: files == null ? null : [
-					for (file in files)
-						{absolute: Cli.resolvePath(file, cwd), display: file}
-				],
-				workspace: files != null ? null : {
-					file: workspace,
-					paths: [for (path in paths) Cli.resolvePath(path, cwd)],
-					policy: policy == null ? null : Cli.resolvePath(policy, cwd)
-				}
-			},
-			lint = new build.execution.CompilerClient.ServedLint(_ -> LintWorkspace(request)),
-			status = build.execution.CompilerClient.lintWorkspace(home, Path.directory(workspace), lint);
-		return lint.served ? status : null;
+			workspace = Cli.resolvePath(workspaceFile, cwd);
+		return {
+			rule: rule,
+			stdlib: Cli.resolvePath(Sdk.stdlib(Cli.haxeonHome()), cwd),
+			files: files == null ? null : [
+				for (file in files)
+					{absolute: Cli.resolvePath(file, cwd), display: file}
+			],
+			workspace: files != null ? null : {
+				file: workspace,
+				paths: [for (path in paths) Cli.resolvePath(path, cwd)],
+				policy: policy == null ? null : Cli.resolvePath(policy, cwd)
+			}
+		};
 	}
 
 	/**

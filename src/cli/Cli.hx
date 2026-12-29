@@ -74,7 +74,10 @@ class Cli {
 					var stdlib = Sdk.stdlib(haxeonHome()),
 						server = arguments.indexOf(CliDocAndFormatCommands.NO_SERVER) < 0,
 						// The files are then those of its projects, which are typed together.
-						workspace = arguments.indexOf("--workspace") >= 0;
+						workspace = arguments.indexOf("--workspace") >= 0,
+						ahead:Null<LintAhead> = null;
+					function aheadOf(workspaceFile:String):LintAhead
+						return ahead ?? (ahead = CliDocAndFormatCommands.lintAhead(workspaceFile));
 					LintCommand.run([for (argument in arguments) if (argument != CliDocAndFormatCommands.NO_SERVER)
 						argument],
 						stdlib,
@@ -86,13 +89,20 @@ class Cli {
 						(rule, workspaceFile, filterPaths,
 						policyFile) -> (server
 						? CliDocAndFormatCommands.lintInWorkspaceServer(rule, workspaceFile, null, filterPaths,
-						policyFile) : null)
+						policyFile, aheadOf(workspaceFile)) : null)
 						?? runCompilerRole("lint", "cli.LintMain",
 						['--stdlib=$stdlib', '--workspace=$workspaceFile']
 						.concat(policyFile == null ? [] : ['--layering=$policyFile'])
 						.concat([rule]).concat(filterPaths)),
 						(rule, workspaceFile, files) -> server
-						? CliDocAndFormatCommands.lintInWorkspaceServer(rule, workspaceFile, files, [], null) : null);
+						? CliDocAndFormatCommands.lintInWorkspaceServer(rule, workspaceFile, files, [], null,
+						aheadOf(workspaceFile)) : null,
+						!server ? null
+						: (workspaceFile, policyFile, rules) -> aheadOf(workspaceFile).start([for (planned in rules) {
+							var request = CliDocAndFormatCommands.workspaceLint(planned.rule, workspaceFile,
+								planned.files, planned.paths, planned.files == null ? policyFile : null);
+							if (request != null) request;
+						}]));
 				case "build": CliBuildCommands.build(arguments, Build);
 				case "check" if (LibraryCheck.requested(arguments)): LibraryCheck.run(arguments);
 				case "check": CliBuildCommands.build(arguments, Check);

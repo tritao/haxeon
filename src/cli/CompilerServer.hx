@@ -635,7 +635,7 @@ class CompilerServer {
 			return CompilerServerProtocol.LINT_OUTSIDE_PROGRAM;
 		}
 		kept.end();
-		Sys.println('lint ${lint.rule}: ${Math.round((Sys.time() - started) * 1000)} ms, ${kept.reused} compilers reused, ${kept.made} made');
+		Sys.println('lint ${lint.rule}: ${Math.round((Sys.time() - started) * 1000)} ms, ${kept.reused} compilers reused, ${kept.made} made, ${kept.recalled} answers kept');
 		for (line in report.errors ?? [])
 			send(client, Diagnostics(line));
 		for (line in report.lines)
