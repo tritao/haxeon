@@ -5,7 +5,6 @@ import compiler.core.StdlibNames;
 import compiler.modules.ModulePath;
 import compiler.modules.ModuleState;
 import compiler.runtime.BuiltinMethods;
-import compiler.types.typing.HaxeStringApi;
 import compiler.semantic.EnumConstants;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.service.LanguageService.CompletionItem;
@@ -20,6 +19,7 @@ import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.DeclarationIndex.DeclarationKind;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
+import compiler.types.typing.HaxeStringApi;
 
 /**
  * Code completion and completion-item resolution backed by `LanguageService`'s compiler snapshot.

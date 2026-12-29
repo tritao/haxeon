@@ -2994,7 +2994,8 @@ class HlLower {
 	 * `__string_length`, and the field may be uncounted (ADR 0012), so the runtime's counting read goes by another name.
 	 */
 	static function hashLinkSymbol(native:IrNative):String
-		return native.library == "haxeon_runtime" && native.symbol == "__string_length" ? "__string_utf16_length" : native.symbol;
+		return native.library == "haxeon_runtime" && native.symbol == "__string_length"
+			? "__string_utf16_length" : native.symbol;
 
 	function lowerNative(native:IrNative, includeTypes:Bool):Void {
 		code.natives.push({

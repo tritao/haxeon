@@ -553,7 +553,7 @@ class IrInterpreter {
 			case "__string_utf8_length": Std.string(arguments[0]).byteLength();
 			case "__string_byte_at": utf8ByteAt(Std.string(arguments[0]), Std.int(arguments[1]));
 			case "__string_byte_slice": haxe.io.Bytes.ofString(Std.string(arguments[0]))
-					.getString(Std.int(arguments[1]), Std.int(arguments[2]) - Std.int(arguments[1]));
+				.getString(Std.int(arguments[1]), Std.int(arguments[2]) - Std.int(arguments[1]));
 			case "__string_compare_full": compareUtf8(Std.string(arguments[0]), Std.string(arguments[1]));
 			case "__string_index_of": utf16IndexOf(Std.string(arguments[0]), Std.string(arguments[1]));
 			case "__string_char_code_at": utf16Units(Std.string(arguments[0]))[Std.int(arguments[1])];
