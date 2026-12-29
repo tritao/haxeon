@@ -53,6 +53,9 @@ typedef SourcePluginOptions = {
 
 	/** Whether incremental live function patching is enabled (defaults to `true`). */
 	final ?livePatching:Bool;
+
+	/** Whether to inject `HaxeonPluginHost.hxi` and `haxeon/PluginRpc.hx` automatically (defaults to `false`). */
+	final ?includePluginRpc:Bool;
 }
 
 /** Outcome of `SourcePlugin.refresh()` or `SourcePlugin.applyPrepared()`. */
@@ -123,11 +126,15 @@ class SourcePlugin implements Disposable {
 		var stdlib = options.stdlibPath ?? resolveStandardLibrary();
 		compiler = Compiler(stdlib);
 		compiler.livePatching = options.livePatching ?? true;
+		if (options.includePluginRpc == true)
+			compiler.addFfiInterface("HaxeonPluginHost.hxi", PluginBridge.NATIVE_INTERFACE);
 		if (options.ffiInterfaces != null) {
 			for (iface in options.ffiInterfaces)
 				compiler.addFfiInterface(iface.name, iface.content);
 		}
 		compiler.enablePublicationTracking();
+		if (options.includePluginRpc == true)
+			compiler.update(PluginHostRouter.RPC_CLIENT_PATH, PluginHostRouter.RPC_CLIENT_SOURCE);
 		if (options.virtualSources != null) {
 			for (virtual in options.virtualSources)
 				compiler.update(virtual.path, virtual.content);
@@ -246,6 +253,21 @@ class SourcePlugin implements Disposable {
 		var loaded = module;
 		module = null;
 		loaded?.dispose();
+	}
+
+	/** Compiles and loads the plugin described by declarative `manifest`. */
+	public static function fromManifest(manifest:PluginManifest, ?virtualSources:Array<VirtualSource>,
+			?ffiInterfaces:Array<PluginFfiInterface>, ?stdlibPath:String, livePatching:Bool = true,
+			includePluginRpc:Bool = true):SourcePlugin {
+		return SourcePlugin({
+			entry: manifest.entry,
+			sources: manifest.sources.copy(),
+			virtualSources: virtualSources,
+			ffiInterfaces: ffiInterfaces,
+			stdlibPath: stdlibPath,
+			livePatching: livePatching,
+			includePluginRpc: includePluginRpc
+		});
 	}
 
 	/** Resolves the Haxeon standard library directory from `Sdk.current()`, `HAXEON_ROOT`, or nearby checkouts. */

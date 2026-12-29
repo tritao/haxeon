@@ -6,18 +6,18 @@ import std.Exception;
 
 /**
 	Owns the retained native callback bridge (`haxeon_plugin_host`) that lets dynamically loaded HashLink modules invoke
-	host services with UTF-8 string payloads.
+	host methods with UTF-8 payloads: `(token, method, payload) -> response`.
  **/
 class PluginBridge {
-	/** Portable HXI declaration that plugin compilers can register to call back into `PluginBridge`. */
+	/** Portable HXI declaration that plugin compilers register so plugins can call back into `PluginBridge`. */
 	public static final NATIVE_INTERFACE = 'interface HaxeonPluginHost @target("portable-abi64") @library("haxeon_plugin_host") { '
-		+ 'extern fn hostCall(operation: i32, token: utf8, a: utf8, b: utf8, c: utf8) -> utf8 '
+		+ 'extern fn hostCall(token: utf8, method: utf8, payload: utf8) -> utf8 '
 		+ '@symbol("haxeon_plugin_host_call") @borrowed; }';
 
 	static var dispatchCallback:Null<DispatchCallback>;
 
 	/** Installs `dispatch` as the active host callback, releasing any previously installed bridge callback. */
-	public static function install(dispatch:(Int, String, String, String, String) -> String):Void {
+	public static function install(dispatch:(String, String, String) -> String):Void {
 		var replacement = DispatchCallback(dispatch);
 		PluginHostApi.haxeon_plugin_host_install(replacement);
 		var retired = dispatchCallback;
@@ -34,11 +34,11 @@ class PluginBridge {
 	}
 
 	/** Invokes the installed host callback directly (primarily for host-side tests and in-process callers). */
-	public static function call(operation:Int, token:String, a:String, b:String, c:String):String {
+	public static function call(token:String, method:String, payload:String):String {
 		var callback = dispatchCallback;
 		if (callback == null)
 			throw Exception("Haxeon plugin bridge is not installed");
-		var result = PluginHostApi.haxeon_plugin_host_call(operation, token, a, b, c);
+		var result = PluginHostApi.haxeon_plugin_host_call(token, method, payload);
 		var error = callback.takeError();
 		if (error != null)
 			throw Exception(error.toString());
