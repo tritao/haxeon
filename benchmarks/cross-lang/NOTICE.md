@@ -7,14 +7,18 @@ The `*.hx`, `*.cs`, `*.dart` programs and `*_out` expected outputs here (except
 originate from The Computer Language Benchmarks Game keep their Revised BSD
 header. Not vendored: `json-serde` (needs input files and NuGet/pub packages).
 
-## Go and Rust programs
+## Go, Rust and Blood programs
 
-The `*.go` and `*.rs` programs were written for this repository after the
+The `*.go`, `*.rs` and `*.blood` programs were written for this repository after the
 algorithms of the same problems. They follow the Haxe sources: single-threaded,
 the same data structures where the language has them, and only the standard
 library. `lru/1.rs` links its entries by index in a vector, since the standard
 linked list cannot move an entry. `nbody` derives from Christoph Bauer's
 Computer Language Benchmarks Game program, as `nbody/1.hx` does.
+
+The Blood programs follow the Rust ones, with a hash map of their own in
+`lru/1.blood` and trees in `alloc`ed memory, as in Blood's own port of
+binary-trees; the README says why.
 
 ## Local changes to the Haxe sources
 

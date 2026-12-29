@@ -37,7 +37,10 @@ const names: Record<string, string> = {
   'tsc6-check': 'TypeScript 6, no emit',
   tsrs: 'tsrs (TypeScript in Rust)',
   'tsrs-check': 'tsrs (TypeScript in Rust), no emit',
+  'tsrs-fast': 'tsrs --fast',
+  'tsrs-fast-check': 'tsrs --fast, no emit',
   blood: 'Blood',
+  'blood-check': 'Blood, check only',
 };
 const name = (entry: string) => names[entry] ?? entry;
 

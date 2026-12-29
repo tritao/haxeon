@@ -7,7 +7,7 @@ records peak memory, then runs the built program once and checks it prints the e
   ./benchmarks/compile-speed/run.py                                  # sizes 100,1000; every installed toolchain
   ./benchmarks/compile-speed/run.py --sizes 2000 --only haxeon,haxe-hl,go --runs 5
   ./benchmarks/compile-speed/run.py --mode incremental --sizes 1000  # warm rebuilds only: no-op, body and signature edits
-  ./benchmarks/compile-speed/install-toolchains.sh                   # C#, Dart, Kotlin, Swift, TypeScript into .tools/
+  ./benchmarks/compile-speed/install-toolchains.sh                   # C#, Dart, Kotlin, Swift, TypeScript, tsrs, Blood into .tools/
 
 A cold build (--mode cold, the default) removes outputs and compiler caches first, and each run happens in its own
 transient systemd scope (a cgroup), which is torn down afterwards, so a compile server or worker it started (the Haxeon compiler worker,
@@ -43,6 +43,8 @@ KOTLINC = TOOLS / "kotlinc" / "bin" / "kotlinc"
 SWIFTC = TOOLS / "swift" / "usr" / "bin" / "swiftc"
 GO = TOOLS / "go" / "bin" / "go"
 TS_MODULES = TOOLS / "typescript" / "node_modules"
+TSRS = TOOLS / "tsrs" / "bin" / "tsrs"
+BLOOD = TOOLS / "blood" / "bin" / "blood"
 
 
 class Skip(Exception):
@@ -90,6 +92,7 @@ class Entry:
     """One compiler configuration: `source` names the generated tree it builds (a gen.LANGS name)."""
     source = None
     mode = "build"  # "check" (front end only, no output) or "build" (a debug artifact)
+    max_units = None  # the largest program the compiler can be asked to build; larger sizes are skipped
 
     def setup(self, work):
         """Untimed, once per size: anything a cold build may assume, such as restored package metadata."""
@@ -394,10 +397,71 @@ class TypeScript(Entry):
         return f"{self.compiler} " + first_line(self.tsc() + ["-v"])
 
 
+class Tsrs(TypeScript):
+    """tsrs, the Rust port of TypeScript 7: the same command line and output as `tsc`. `fast` adds its own `--fast` preset
+    (adaptive checker counts, more caches), which may report diagnostics in a different order than TypeScript."""
+
+    def __init__(self, mode, fast=False):
+        super().__init__("tsrs", mode)
+        self.fast = fast
+        self.name = "tsrs" + ("-fast" if fast else "") + ("-check" if mode == "check" else "")
+
+    def tsc(self):
+        return [tool(TSRS, "tsrs")]
+
+    def command(self, work):
+        return super().command(work) + ["--fast", "true" if self.fast else "false"]
+
+
+class Blood(Entry):
+    """Blood's self-hosted compiler, which writes LLVM IR for the whole program and runs LLVM 18's llc and clang on it.
+    `--no-parallel` because its parallel code generation, on by default above 200 functions, writes IR llc rejects when
+    a `&dyn` cast is in it."""
+    source = "blood"
+    # Its time and memory grow faster than the program: 200 units take 5 GB, and 1000 would not fit a CI runner.
+    max_units = 100
+
+    def __init__(self, mode):
+        self.mode = mode
+        self.name = "blood-check" if mode == "check" else "blood"
+
+    def setup(self, work):
+        tool(BLOOD, "blood")
+        for llvm in ("llc-18", "clang-18"):
+            if not shutil.which(llvm):
+                raise Skip(f"{llvm} not installed (on Ubuntu 24.04: apt install llvm-18 clang-18)")
+
+    def clean(self, work):
+        remove(work / "out", work / "build", work / ".blood-cache")
+
+    def command(self, work):
+        if self.mode == "check":
+            return [tool(BLOOD, "blood"), "check", "src/main.blood"]
+        (work / "out").mkdir(exist_ok=True)
+        return [tool(BLOOD, "blood"), "build", "--no-parallel", "--build-dir", "build", "src/main.blood", "-o", "out/app"]
+
+    def env(self, work):
+        # Its cache of whole-program IR, kept with the project instead of in the user's ~/.blood.
+        return base_env(BLOOD_CACHE=str(work / ".blood-cache"))
+
+    def run_command(self, work):
+        return None if self.mode == "check" else ["out/app"]
+
+    def version(self):
+        commit = BLOOD.parent.parent / "COMMIT"
+        return first_line([tool(BLOOD, "blood"), "version"]) + (f" ({commit.read_text()[:10]})" if commit.exists() else "")
+
+
+def check_size(entry, size):
+    if entry.max_units and size > entry.max_units:
+        raise Skip(f"measured up to {entry.max_units} units only (see the README)")
+
+
 ENTRIES = [Haxeon(), Haxeon(one_shot=True), Haxeon("check"), Haxeon(self_hosted=True), Haxe("hl", "build"), Haxe("hl", "check"), Haxe("js", "build"), Go(), Rust("build"),
            Rust("check"), Java(), CSharp(), Dart("kernel"), Dart("exe"), Kotlin(), Swift("build"),
            TypeScript("tsc", "build"), TypeScript("tsc", "check"), TypeScript("tsc6", "build"),
-           TypeScript("tsc6", "check")]
+           TypeScript("tsc6", "check"), Tsrs("build"), Tsrs("check"), Tsrs("build", fast=True), Tsrs("check", fast=True),
+           Blood("build"), Blood("check")]
 
 SCOPES = itertools.count()
 
@@ -937,7 +1001,11 @@ EDIT_MODES = [HaxeonServer(), HaxeonDirect(), HaxeonDirect(vm=True), HaxeonLive(
               Incremental(TypeScript("tsc", "build"), "JavaScript for the changed files (--incremental, .tsbuildinfo)",
                           ["--incremental"]),
               Incremental(TypeScript("tsc6", "build"), "JavaScript for the changed files (--incremental, .tsbuildinfo)",
-                          ["--incremental"])]
+                          ["--incremental"]),
+              Incremental(Tsrs("build"), "JavaScript for the changed files (--incremental, .tsbuildinfo)", ["--incremental"]),
+              Incremental(Tsrs("build", fast=True), "JavaScript for the changed files (--incremental, .tsbuildinfo)",
+                          ["--incremental"]),
+              Incremental(Blood("build"), "a debug executable; only a no-op reuses the cache, of the whole program's LLVM IR")]
 # Compilers with no resident or incremental mode of their own; the edit mode reports them as n/a, with the reason.
 NO_EDIT_MODE = {"java": "javac has no incremental mode; Gradle's and Maven's are the build system's",
                 "kotlin": "kotlinc has no incremental mode; it is Gradle's and Maven's, through the build tools API"}
@@ -1111,6 +1179,7 @@ def run_edits(modes, absent, size, gen_dir, lines, work_root, report, a):
         remove(work)
         shutil.copytree(gen_dir / mode.source, work)
         try:
+            check_size(mode.entry, size)
             states = edit_states(gen_dir, edited, mode.source)
             if mode.name not in report["versions"]:
                 report["versions"][mode.name] = mode.entry.version()
@@ -1205,6 +1274,7 @@ def main():
                 remove(work)
                 shutil.copytree(gen_dir / entry.source, work)
                 try:
+                    check_size(entry, size)
                     entry.setup(work)
                     if entry.name not in report["versions"]:
                         report["versions"][entry.name] = entry.version()

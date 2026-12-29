@@ -1,0 +1,179 @@
+// Follows lru/1.rs. Blood has no map that serves an LRU cache: the built-in HashMap drops inserts once removed entries have
+// used up its empty slots, and the standard library's HashMapU64U64 then searches the whole table for every absent key,
+// allocating memory it never frees. So this one has its own, open addressing that closes the gap a removal leaves.
+struct Map {
+    mask: usize,
+    keys: Vec<u32>,
+    values: Vec<usize>, // 0, the index of the list's sentinel, marks an empty slot
+    len: usize,
+}
+
+impl Map {
+    /// A map with room for `size` entries, at most half full.
+    fn new(size: usize) -> Map {
+        let mut slots: usize = 16;
+        while slots < size * 2 {
+            slots *= 2;
+        }
+        let mut keys: Vec<u32> = Vec.with_capacity(slots);
+        let mut values: Vec<usize> = Vec.with_capacity(slots);
+        for _slot in 0usize..slots {
+            keys.push(0);
+            values.push(0);
+        }
+        Map { mask: slots - 1, keys: keys, values: values, len: 0 }
+    }
+
+    fn home(&self, key: u32) -> usize {
+        let hash: u64 = key as u64 * 2654435769;
+        ((hash >> 16) as usize) & self.mask
+    }
+
+    /// The slot that holds `key`, or the empty one where it belongs.
+    fn slot(&self, key: u32) -> usize {
+        let mut at: usize = self.home(key);
+        while self.values[at] != 0 && self.keys[at] != key {
+            at = (at + 1) & self.mask;
+        }
+        at
+    }
+
+    /// The value of `key`, 0 for none.
+    fn get(&self, key: u32) -> usize {
+        self.values[self.slot(key)]
+    }
+
+    fn insert(&mut self, key: u32, value: usize) {
+        let at: usize = self.slot(key);
+        if self.values[at] == 0 {
+            self.len += 1;
+        }
+        self.keys[at] = key;
+        self.values[at] = value;
+    }
+
+    fn remove(&mut self, key: u32) {
+        let mut gap: usize = self.slot(key);
+        if self.values[gap] == 0 {
+            return;
+        }
+        self.len -= 1;
+        let mut at: usize = (gap + 1) & self.mask;
+        while self.values[at] != 0 {
+            // An entry moves into the gap unless its home lies after the gap.
+            let home: usize = self.home(self.keys[at]);
+            if ((at - home) & self.mask) >= ((at - gap) & self.mask) {
+                self.keys[gap] = self.keys[at];
+                self.values[gap] = self.values[at];
+                gap = at;
+            }
+            at = (at + 1) & self.mask;
+        }
+        self.values[gap] = 0;
+    }
+}
+
+struct Lcg {
+    seed: u32,
+}
+
+impl Lcg {
+    fn next(&mut self) -> u32 {
+        self.seed = ((self.seed as u64 * 1103515245 + 12345) % 2147483648) as u32;
+        self.seed
+    }
+}
+
+struct Entry {
+    key: u32,
+    value: u32,
+    prev: usize,
+    next: usize,
+}
+
+/// The entries form a circular list by index, from the least to the most recently used; entry 0 is its sentinel.
+struct Lru {
+    size: usize,
+    lookup: Map,
+    entries: Vec<Entry>,
+}
+
+impl Lru {
+    fn new(size: usize) -> Lru {
+        let mut entries: Vec<Entry> = Vec.with_capacity(size + 1);
+        entries.push(Entry { key: 0, value: 0, prev: 0, next: 0 });
+        Lru { size: size, lookup: Map.new(size), entries: entries }
+    }
+
+    fn unlink(&mut self, index: usize) {
+        let prev: usize = self.entries[index].prev;
+        let next: usize = self.entries[index].next;
+        self.entries[prev].next = next;
+        self.entries[next].prev = prev;
+    }
+
+    fn link_last(&mut self, index: usize) {
+        let last: usize = self.entries[0].prev;
+        self.entries[index].prev = last;
+        self.entries[index].next = 0;
+        self.entries[last].next = index;
+        self.entries[0].prev = index;
+    }
+
+    fn move_to_end(&mut self, index: usize) {
+        self.unlink(index);
+        self.link_last(index);
+    }
+
+    fn get(&mut self, key: u32) -> Option<u32> {
+        let index: usize = self.lookup.get(key);
+        if index == 0 {
+            return Option.None;
+        }
+        self.move_to_end(index);
+        Option.Some(self.entries[index].value)
+    }
+
+    fn put(&mut self, key: u32, value: u32) {
+        let index: usize = self.lookup.get(key);
+        if index != 0 {
+            self.entries[index].value = value;
+            self.move_to_end(index);
+        } else if self.lookup.len == self.size {
+            let oldest: usize = self.entries[0].next;
+            self.lookup.remove(self.entries[oldest].key);
+            self.entries[oldest].key = key;
+            self.entries[oldest].value = value;
+            self.lookup.insert(key, oldest);
+            self.move_to_end(oldest);
+        } else {
+            let added: usize = self.entries.len();
+            self.entries.push(Entry { key: key, value: value, prev: 0, next: 0 });
+            self.lookup.insert(key, added);
+            self.link_last(added);
+        }
+    }
+}
+
+fn main() -> i32 {
+    let size: u32 = if args_count() > 1 { parse_i64_radix(args_get(1), 10) as u32 } else { 100 };
+    let n: i32 = if args_count() > 2 { parse_i64_radix(args_get(2), 10) as i32 } else { 10000 };
+    let modulus: u32 = size * 10;
+    let mut rng0: Lcg = Lcg { seed: 0 };
+    let mut rng1: Lcg = Lcg { seed: 1 };
+    let mut lru: Lru = Lru.new(size as usize);
+    let mut hit: i32 = 0;
+    let mut missed: i32 = 0;
+    for _round in 0..n {
+        let n0: u32 = rng0.next() % modulus;
+        lru.put(n0, n0);
+        let n1: u32 = rng1.next() % modulus;
+        match lru.get(n1) {
+            Option.Some(_) => { hit += 1; }
+            Option.None => { missed += 1; }
+        }
+    }
+    println_int(hit);
+    println_int(missed);
+    0
+}

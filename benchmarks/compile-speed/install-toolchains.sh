@@ -1,14 +1,33 @@
 #!/usr/bin/env bash
 # Installs competitor toolchains for compile-speed and cross-lang into .tools/ (git-ignored).
 # Each one is skipped when present. Pass names to install a
-# subset: go dotnet dart kotlin swift typescript. Rust and Java come from the system.
+# subset: go dotnet dart kotlin swift typescript tsrs blood. Rust and Java come from the system.
+# tsrs and blood have no fixed release to follow, so each is pinned to a commit and installed again when its pin changes;
+# --pins prints the pins as name=commit lines, which the workflows key their caches by.
 set -euo pipefail
+
+# oxc-project/tsrs v7.1.0, built with cargo; its rust-toolchain.toml names the Rust version, which rustup installs.
+tsrs_commit=a65767fabed748f84e7293abfa4c853a02f560be
+# jkindrix/blood, main on 2026-12-12. Blood's compiler is written in Blood, and its repository carries the compiler
+# built from these sources (bootstrap/seed) with the runtime its programs link. Those two files are the toolchain: the
+# Rust compiler in src/bootstrap is a legacy fallback with known miscompiles, and rebuilding the seed peaks above 20 GB.
+blood_commit=3ceccbd2d0a57d43bf6d45a197fdc90d553eddf2
+blood_seed_sha256=ad7067b6cb3024abcdb5f7c6b1dd121839690b82f2645e1a1051a260145ca822
+blood_runtime_sha256=b46bfbc68f268cec4dd4fd26ea4fe9772cf435adc4cfe4d52c75d0a9ffe91ae0
+if [[ ${1:-} == --pins ]]; then
+	printf 'tsrs=%s\nblood=%s\n' "$tsrs_commit" "$blood_commit"
+	exit 0
+fi
+
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tools=$root/.tools
 mkdir -p "$tools"
-want=${*:-go dotnet dart kotlin swift typescript}
+want=${*:-go dotnet dart kotlin swift typescript tsrs blood}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+
+# Whether the tool in .tools/$1 is the one built from commit $2.
+pinned() { [[ -f $tools/$1/COMMIT && $(<"$tools/$1/COMMIT") == "$2" ]]; }
 
 for name in $want; do
 	case $name in
@@ -46,6 +65,32 @@ for name in $want; do
 		[[ -d $tools/typescript/node_modules/typescript6 ]] && continue
 		# TypeScript 7 is the native (Go) compiler; 6 is the last one written in JavaScript.
 		npm install --silent --prefix "$tools/typescript" typescript@7 typescript6@npm:typescript@6
+		;;
+	tsrs)
+		pinned tsrs "$tsrs_commit" && continue
+		git init -q "$tmp/tsrs"
+		git -C "$tmp/tsrs" fetch -q --depth 1 https://github.com/oxc-project/tsrs "$tsrs_commit"
+		git -C "$tmp/tsrs" checkout -q FETCH_HEAD
+		(cd "$tmp/tsrs" && CARGO_TARGET_DIR="$tmp/tsrs/target" cargo build -q --release --locked -p tsrs_cli)
+		mkdir -p "$tools/tsrs/bin"
+		install -m 0755 "$tmp/tsrs/target/release/tsrs" "$tools/tsrs/bin/tsrs"
+		echo "$tsrs_commit" > "$tools/tsrs/COMMIT"
+		;;
+	blood)
+		# It runs LLVM 18's llc and clang on every build; Ubuntu 24.04 packages both.
+		for llvm in llc-18 clang-18; do
+			command -v "$llvm" >/dev/null || { echo "blood needs $llvm (on Ubuntu 24.04: apt install llvm-18 clang-18)" >&2; exit 1; }
+		done
+		pinned blood "$blood_commit" && continue
+		base=https://raw.githubusercontent.com/jkindrix/blood/$blood_commit/bootstrap
+		curl -fsSL "$base/seed" -o "$tmp/blood"
+		curl -fsSL "$base/libblood_runtime_blood.a" -o "$tmp/libblood_runtime.a"
+		printf '%s  %s\n' "$blood_seed_sha256" "$tmp/blood" "$blood_runtime_sha256" "$tmp/libblood_runtime.a" | sha256sum -c --quiet
+		# The compiler looks for the runtime beside itself, under this name.
+		mkdir -p "$tools/blood/bin"
+		install -m 0755 "$tmp/blood" "$tools/blood/bin/blood"
+		install -m 0644 "$tmp/libblood_runtime.a" "$tools/blood/bin/libblood_runtime.a"
+		echo "$blood_commit" > "$tools/blood/COMMIT"
 		;;
 	*) echo "unknown toolchain: $name" >&2; exit 1 ;;
 	esac

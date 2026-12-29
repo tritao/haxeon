@@ -6,7 +6,7 @@ mode.
 
 ```sh
 ./benchmarks/compile-speed/run.py --mode incremental --sizes 1000   # warm rebuilds only, 5 runs per edit
-./benchmarks/compile-speed/install-toolchains.sh       # once: Go, .NET 9, Dart, Kotlin, Swift, TypeScript 7 and 6 into .tools/
+./benchmarks/compile-speed/install-toolchains.sh       # once: Go, .NET 9, Dart, Kotlin, Swift, TypeScript 7 and 6, tsrs, Blood into .tools/
 scripts/haxeon dev aot                                 # once: the CLI and compile server built ahead of time, as users run them
 ./benchmarks/compile-speed/run.py                      # 100, 1000 and 3000 units, every installed toolchain, 3 runs each
 ./benchmarks/compile-speed/run.py --mode both          # the same, then the edit sessions
@@ -23,7 +23,7 @@ Markdown tables, which `--markdown FILE` also writes to a file. Rust and Java co
 about the size of Haxeon's own sources (about 245,000 lines of Haxe).
 
 The [Compile speed workflow](../../.github/workflows/compile-speed.yml) runs the cold builds and the edit sessions at
-1000 units on a hosted runner, weekly and on demand (`gh workflow run compile-speed.yml -f sizes=1000 -f runs=3`), and
+100 and 1000 units on a hosted runner, weekly and on demand (`gh workflow run compile-speed.yml -f sizes=1000 -f runs=3`), and
 uploads the JSON as the `compile-speed` artifact. `to-site.py` turns a chosen run (this machine's or a downloaded
 artifact) into `site/src/data/compile-speed.json`, which the website's `/benchmarks/` page renders; label it with the
 machine it ran on.
@@ -34,7 +34,7 @@ machine it ran on.
 
 ## The program
 
-`gen.py` writes the same program in Haxe, Go, Rust, Java, C#, Dart, Kotlin, Swift and TypeScript. A *unit* is one
+`gen.py` writes the same program in Haxe, Go, Rust, Java, C#, Dart, Kotlin, Swift, TypeScript and Blood. A *unit* is one
 source file with:
 
 - an interface and two classes implementing it, used through a list of the interface type;
@@ -71,6 +71,36 @@ language's own line count.
 | swift, swift-check | `swiftc -Onone -g -j<cores>`, `swiftc -typecheck` |
 | tsc, tsc-check | TypeScript 7 (the native compiler) with and without `--noEmit` |
 | tsc6, tsc6-check | TypeScript 6, the last compiler written in JavaScript, the same way, on `node --stack-size=3900` (see Results) |
+| tsrs, tsrs-check | [tsrs](https://github.com/oxc-project/tsrs), the Rust port of TypeScript 7, on the same sources: `tsrs -p . --fast false`, with and without `--noEmit` |
+| tsrs-fast, tsrs-fast-check | the same with `--fast true` |
+| blood | [Blood](https://github.com/jkindrix/blood)'s self-hosted compiler: `blood build --no-parallel --build-dir build src/main.blood -o out/app`, unoptimized; up to 100 units |
+| blood-check | `blood check src/main.blood`: the front end only; up to 100 units |
+
+### tsrs and Blood
+
+`install-toolchains.sh` pins both to a commit and installs again when the pin changes; `install-toolchains.sh --pins` prints
+the commits, which the workflows use as cache keys.
+
+**tsrs** is v7.1.0, built here with `cargo build --release --locked`; rustup installs the Rust version its
+`rust-toolchain.toml` names. Its published binaries are further optimized with PGO and BOLT, so they may be faster than
+these rows. It takes `tsc`'s command line. `--fast` is its own: adaptive checker counts and more caches, which "may differ
+from pinned TypeScript behavior" in its words, so it has rows of its own and the plain ones say `--fast false`.
+
+**Blood** is a commit of its main branch. Its compiler is written in Blood, and the repository carries it as a binary
+(`bootstrap/seed`) with the runtime its programs link. The script downloads those two files and checks their SHA-256.
+They are not built with cargo: the Rust compiler in `src/bootstrap` is a legacy fallback, and compiling the seed again
+peaks above 20 GB. Every build runs LLVM 18's `llc-18` and `clang-18`, which Ubuntu 24.04 packages
+(`apt install llvm-18 clang-18`); without them Blood is skipped. At this commit:
+
+- **`--no-parallel`** is needed. Code generation on several threads, the default above 200 functions, writes LLVM IR that
+  `llc` rejects for this program (`'%tmp69' defined with type '{ ptr, i32 }' but expected '{ ptr, ptr, i32 }'`, at a
+  `&dyn` cast).
+- **100 units is the largest size measured.** Time and memory grow faster than the program: 200 units took 70 s and 4.9 GB
+  to build and 21 s and 6.1 GB to check, so 1000 units would not fit a hosted runner. Larger sizes are listed as skipped.
+- **The program** keeps its files in one directory, since `mod name;` looks beside the entry file only, and uses `&dyn`
+  for the interface, since `Box<dyn Trait>` does not compile.
+- **A type error in an imported module is only a warning**, so a `blood-check` that succeeds says less than another
+  compiler's; the built program's checksum is what shows the work was done.
 
 Every run is a cold build of the project:
 
@@ -177,6 +207,8 @@ sources.
 | swift | incremental | `swiftc -incremental` with batch mode and an output file map: the driver's own incremental mode, which SwiftPM uses, without SwiftPM | the linked debug executable |
 | java, kotlin | n/a | `javac` and `kotlinc` have no resident or incremental mode of their own; it is Gradle's and Maven's. Listed as n/a | |
 | tsc, tsc6 | incremental | `tsc -p . --incremental`: TypeScript 7 (native) and 6 (JavaScript), each a new process reading `tsconfig.tsbuildinfo` | JavaScript emitted for the changed files; every file is still read and hashed |
+| tsrs, tsrs-fast | incremental | `tsrs -p . --fast false --incremental` and `--fast true`: a new process reading `tsconfig.tsbuildinfo`, as `tsc` does | JavaScript emitted for the changed files |
+| blood | incremental | `blood build --no-parallel` with its cache (`BLOOD_CACHE`) kept with the project | the linked debug executable. The cache holds the whole program's LLVM IR, so a no-op runs `llc` and `clang` again and any edit compiles everything. `--split-modules`, which caches each module, writes IR `llc` rejects for this program (`use of undefined value '@blood_closure_…'`) |
 
 Not measured, so the comparison stays like for like:
 
@@ -184,7 +216,7 @@ Not measured, so the comparison stays like for like:
   milliseconds and exits, and a delta produces no assembly to check, so there is nothing comparable to time. A Roslyn
   workspace harness would time what an IDE does in memory, not a build.
 - `tsc --watch` would keep the TypeScript program in memory; its rebuilds wait out a fixed debounce after a change,
-  which would dominate an edit's time here.
+  which would dominate an edit's time here. `tsrs --watch` is left out to match.
 
 ## Results
 
@@ -285,3 +317,43 @@ That `tsc6` session failed again in the run of 2026-12-28, the only failure in i
 past V8's default stack of about 1 MB. `run.py` now starts TypeScript 6 with `node --stack-size=3900`, and the session passes
 on Node 22 and 24. TypeScript 6 as a user starts it still crashes there. A row that fails still makes the run exit 1, after
 the JSON with every other row is written; the workflow uploads it either way.
+
+### tsrs and Blood, locally
+
+Medians on a 13th Gen Intel Core i5-13600K with 20 threads, 2026-12-28 to 29, at Haxeon d4494beb44 plus these entries:
+tsc 7.1.2, tsrs 7.1.0, Blood 3ceccbd2d0, load average 1.9 to 4.9. 3 runs per build; Blood's rows are one run each. Compare them with each other
+only: times of tens of milliseconds vary from run to run by as much as these rows differ.
+
+Cold:
+
+| entry | units | wall | cpu | anon MiB |
+|---|---:|---:|---:|---:|
+| haxeon | 100 | 334 ms | 712 ms | 201 |
+| haxeon-one-shot | 100 | 226 ms | 515 ms | 171 |
+| tsc | 100 | 72 ms | 302 ms | 29 |
+| tsc-check | 100 | 64 ms | 185 ms | 22 |
+| tsrs | 100 | 34 ms | 182 ms | 16 |
+| tsrs-check | 100 | 45 ms | 217 ms | 13 |
+| tsrs-fast | 100 | 19 ms | 87 ms | 16 |
+| tsrs-fast-check | 100 | 18 ms | 85 ms | 14 |
+| blood | 100 | 24.80 s | 24.79 s | 1753 |
+| blood-check | 100 | 6.95 s | 6.95 s | 2359 |
+| haxeon-one-shot | 1000 | 1.04 s | 3.07 s | 559 |
+| tsc | 1000 | 208 ms | 1.28 s | 201 |
+| tsrs | 1000 | 106 ms | 565 ms | 89 |
+| tsrs-check | 1000 | 66 ms | 314 ms | 90 |
+| tsrs-fast | 1000 | 59 ms | 600 ms | 93 |
+| tsrs-fast-check | 1000 | 33 ms | 355 ms | 88 |
+
+Edits (wall):
+
+| entry | units | no-op | body edit | signature edit | shared type edit | peak MiB |
+|---|---:|---:|---:|---:|---:|---:|
+| haxeon | 100 | 28 ms | 37 ms | 43 ms | 65 ms | 128 |
+| tsc | 100 | 40 ms | 42 ms | 39 ms | 50 ms | 34 |
+| tsrs | 100 | 20 ms | 32 ms | 38 ms | 45 ms | 15 |
+| tsrs-fast | 100 | 28 ms | 36 ms | 40 ms | 41 ms | 16 |
+| blood | 100 | 1.24 s | 24.86 s | 25.05 s | 24.87 s | 1753 |
+| tsc | 1000 | 83 ms | 88 ms | 118 ms | 275 ms | 224 |
+| tsrs | 1000 | 39 ms | 45 ms | 40 ms | 105 ms | 82 |
+| tsrs-fast | 1000 | 40 ms | 66 ms | 45 ms | 86 ms | 119 |

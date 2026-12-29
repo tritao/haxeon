@@ -1,0 +1,109 @@
+// Follows merkletrees/1.rs, with its nodes allocated and freed one by one as in binarytrees/1.blood: a `Box` is never
+// freed, not even with the region it was made in.
+const MIN_DEPTH: i32 = 4;
+
+// A node's fields, 8 bytes each: whether it has a hash and the hash, whether it has a value and the value, and the
+// addresses of its children, zero for none.
+const HAS_HASH: u64 = 0;
+const HASH: u64 = 8;
+const HAS_VALUE: u64 = 16;
+const VALUE: u64 = 24;
+const LEFT: u64 = 32;
+const RIGHT: u64 = 40;
+const NODE_SIZE: u64 = 48;
+
+fn make(depth: i32) -> u64 {
+    let node: u64 = alloc(NODE_SIZE);
+    ptr_write_u64(node + HAS_HASH, 0);
+    if depth == 0 {
+        ptr_write_u64(node + HAS_VALUE, 1);
+        ptr_write_i64(node + VALUE, 1);
+        ptr_write_u64(node + LEFT, 0);
+        ptr_write_u64(node + RIGHT, 0);
+    } else {
+        ptr_write_u64(node + HAS_VALUE, 0);
+        ptr_write_u64(node + LEFT, make(depth - 1));
+        ptr_write_u64(node + RIGHT, make(depth - 1));
+    }
+    node
+}
+
+/// The node's hash, computed on first use.
+fn cal_hash(node: u64) -> i64 {
+    if ptr_read_u64(node + HAS_HASH) != 0 {
+        return ptr_read_i64(node + HASH);
+    }
+    let hash: i64 = if ptr_read_u64(node + HAS_VALUE) != 0 {
+        ptr_read_i64(node + VALUE)
+    } else {
+        cal_hash(ptr_read_u64(node + LEFT)) + cal_hash(ptr_read_u64(node + RIGHT))
+    };
+    ptr_write_u64(node + HAS_HASH, 1);
+    ptr_write_i64(node + HASH, hash);
+    hash
+}
+
+fn check(node: u64) -> bool {
+    if ptr_read_u64(node + HAS_HASH) == 0 {
+        false
+    } else if ptr_read_u64(node + HAS_VALUE) != 0 {
+        true
+    } else {
+        check(ptr_read_u64(node + LEFT)) && check(ptr_read_u64(node + RIGHT))
+    }
+}
+
+fn release(node: u64) {
+    let left: u64 = ptr_read_u64(node + LEFT);
+    if left != 0 {
+        release(left);
+        release(ptr_read_u64(node + RIGHT));
+    }
+    free(node);
+}
+
+fn hash_new(depth: i32) -> i64 {
+    let tree: u64 = make(depth);
+    let hash: i64 = cal_hash(tree);
+    release(tree);
+    hash
+}
+
+/// Hashes a tree and checks it, printing both.
+fn print_tree(name: &str, depth: i32, tree: u64) {
+    let hash: i64 = cal_hash(tree);
+    print_str(name);
+    print_str(" tree of depth ");
+    print_int(depth);
+    print_str("\t root hash: ");
+    print_i64(hash);
+    print_str(" check: ");
+    println_bool(check(tree));
+}
+
+fn main() -> i32 {
+    let n: i32 = if args_count() > 1 { parse_i64_radix(args_get(1), 10) as i32 } else { 10 };
+    let max_depth: i32 = if n > MIN_DEPTH + 2 { n } else { MIN_DEPTH + 2 };
+    let stretch: u64 = make(max_depth + 1);
+    print_tree("stretch", max_depth + 1, stretch);
+    release(stretch);
+    let long_lived: u64 = make(max_depth);
+
+    let mut depth: i32 = MIN_DEPTH;
+    while depth <= max_depth {
+        let iterations: i32 = 1 << (max_depth - depth + MIN_DEPTH);
+        let mut sum: i64 = 0;
+        for _round in 0..iterations {
+            sum += hash_new(depth);
+        }
+        print_int(iterations);
+        print_str("\t trees of depth ");
+        print_int(depth);
+        print_str("\t root hash sum: ");
+        println_i64(sum);
+        depth += 2;
+    }
+    print_tree("long lived", max_depth, long_lived);
+    release(long_lived);
+    0
+}

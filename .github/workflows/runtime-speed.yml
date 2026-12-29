@@ -38,7 +38,7 @@ env:
 jobs:
   runtime-speed:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
     env:
       RUNS: ${{ inputs.runs || '15' }}
       SIZE: ${{ inputs.size || '0' }}
@@ -66,12 +66,19 @@ jobs:
         run: |
           scripts/bootstrap-tools.sh
           scripts/build-native.sh
+      - name: Pinned commits
+        id: pins
+        run: benchmarks/compile-speed/install-toolchains.sh --pins >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: .tools/blood
+          key: blood-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.blood }}
       - name: Install comparison toolchains
-        # .NET NativeAOT (csharp-aot) links with clang and zlib. Go and Rust come with the runner image; printing their
-        # versions fails the step if they ever stop doing so.
+        # .NET NativeAOT (csharp-aot) links with clang and zlib. Blood runs LLVM 18's llc and clang. Go and Rust
+        # come with the runner image; printing their versions fails the step if they ever stop doing so.
         run: |
-          sudo apt-get install -y clang zlib1g-dev
-          benchmarks/compile-speed/install-toolchains.sh dotnet dart
+          sudo apt-get install -y clang zlib1g-dev llvm-18 clang-18
+          benchmarks/compile-speed/install-toolchains.sh dotnet dart blood
           {
             grep -m1 '^model name' /proc/cpuinfo
             .tools/haxe/haxe --version | sed 's/^/Haxe /'
@@ -79,6 +86,8 @@ jobs:
             .tools/dart-sdk/bin/dart --version 2>&1
             go version
             rustc --version
+            echo "Blood $(cat .tools/blood/COMMIT)"
+            llc-18 --version | sed -n 's/^ *\(LLVM version\)/\1/p'
             cc --version | sed -n '1p'
             clang --version | sed -n '1p'
           } | tee out/runtime-host.txt

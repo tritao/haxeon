@@ -30,7 +30,7 @@ from pathlib import Path
 
 M = 1000003
 GROUP = 50
-LANGS = ["haxe", "go", "rust", "java", "csharp", "dart", "kotlin", "swift", "typescript"]
+LANGS = ["haxe", "go", "rust", "java", "csharp", "dart", "kotlin", "swift", "typescript", "blood"]
 EDITS = ["body", "parameter", "signature"]
 
 
@@ -1400,14 +1400,150 @@ export class Holder<T> {{
     write(out / "src/main.ts", f"declare const console: {{ log(value: unknown): void }};\n{imports}\nlet acc = 0;\n{body}console.log(acc);\n")
 
 
+# --- Blood ---
+
+# `Box<dyn Trait>` does not compile (Blood coerces only references to trait objects), so the shapes are locals behind
+# `&dyn`. `format!` gives a `&str`, which `String.from` copies into the owned string the map's keys need.
+BLOOD_UNIT = """
+mod common;
+$IMPORTS
+trait Shape$I {
+    fn area(&self) -> i32;
+    fn label(&self) -> String;
+}
+
+struct Rect$I {
+    w: i32,
+    h: i32,
+}
+
+impl Shape$I for Rect$I {
+    fn area(&self) -> i32 {
+        self.w * self.h
+    }
+
+    fn label(&self) -> String {
+        String.from(format!("rect{}", $I))
+    }
+}
+
+struct Circle$I {
+    r: i32,
+}
+
+impl Shape$I for Circle$I {
+    fn area(&self) -> i32 {
+        self.r * self.r * 3
+    }
+
+    fn label(&self) -> String {
+        String.from(format!("circle{}", $I))
+    }
+}
+
+enum Expr$I {
+    Lit(i32),
+    Add(Box<Expr$I>, Box<Expr$I>),
+    Mul(Box<Expr$I>, Box<Expr$I>),
+    Neg(Box<Expr$I>),
+}
+
+fn eval(e: &Expr$I) -> i32 {
+    match e {
+        &Expr$I.Lit(v) => v,
+        &Expr$I.Add(ref a, ref b) => eval(&**a) + eval(&**b),
+        &Expr$I.Mul(ref a, ref b) => eval(&**a) * eval(&**b),
+        &Expr$I.Neg(ref a) => -eval(&**a),
+    }
+}
+
+fn pick<T>(a: T, b: T, first: bool) -> T {
+    if first {
+        a
+    } else {
+        b
+    }
+}
+
+pub fn helper(x: i32) -> i32 {
+    (x * 7 + $I) % 1000003
+}
+
+pub fn run(seed: i32$STEPS) -> i32 {
+    let mut acc: i32 = seed;
+    let rect: Rect$I = Rect$I { w: seed % 7 + 1, h: $H };
+    let circle: Circle$I = Circle$I { r: seed % 3 + 1 };
+    let shapes: [&dyn Shape$I; 2] = [&rect as &dyn Shape$I, &circle as &dyn Shape$I];
+    let mut areas: HashMap<String, i32> = HashMap.new();
+    for s in shapes {
+        acc = (acc * 31 + s.area() + s.label().len() as i32) % 1000003;
+        areas.insert(s.label(), s.area());
+    }
+    let mut total: i32 = 0;
+    for v in areas.values() {
+        total += v;
+    }
+    acc = (acc + total) % 1000003;
+    let k: i32 = $K;
+    let b = common.Holder.new(acc).map(|x: i32| x + k);
+    let s = b.map(|x: i32| String.from(format!("v{}", x)));
+    acc = (b.value + s.value.len() as i32) % 1000003;
+    acc = pick(acc, seed, acc % 2 == 0);
+    let e: Expr$I = Expr$I.Add(
+        Box.new(Expr$I.Lit(acc % 100)),
+        Box.new(Expr$I.Mul(Box.new(Expr$I.Lit($D)), Box.new(Expr$I.Neg(Box.new(Expr$I.Lit(3)))))),
+    );
+    acc = (acc + eval(&e) + 1000003) % 1000003;
+    let mut sb: String = String.new();
+    for j in 0..4 {
+        sb.push_str(int_to_string(j + $C));
+        sb.push_str(",");
+    }
+    acc = (acc + sb.len() as i32) % 1000003;
+$PREV    acc
+}
+"""
+
+
+def gen_blood(units, out, edit=None):
+    """One flat directory: every `mod name;` loads name.blood from beside the program's entry file."""
+    init = holder_field(edit, ", revision{n}: 0")
+    write(out / "src/common.blood", f"""
+pub struct Holder<T> {{
+    pub value: T,
+{holder_field(edit, "    pub revision{n}: i32,\n")}}}
+
+impl<T> Holder<T> {{
+    pub fn new(value: T) -> Holder<T> {{
+        Holder {{ value: value{init} }}
+    }}
+
+    pub fn map<U>(&self, f: fn(T) -> U) -> Holder<U> {{
+        Holder {{ value: f(self.value){init} }}
+    }}
+}}
+""")
+    for i in range(units):
+        imports, prev = (f"mod u{i - 1};\n", f"    acc = u{i - 1}.helper(acc);\n") if i else ("", "")
+        write(out / f"src/u{i}.blood", subst(BLOOD_UNIT, i, **edited_run(i, units, edit, "{p}: i32"), IMPORTS=imports, PREV=prev))
+    for g, members in enumerate(groups(units)):
+        mods = "".join(f"mod u{i};\n" for i in members)
+        body = "".join(f"    acc = u{i}.run(acc{run_arguments(i, units, edit)});\n" for i in members)
+        write(out / f"src/g{g}.blood", f"{mods}\npub fn run_all(start: i32) -> i32 {{\n    let mut acc: i32 = start;\n{body}    acc\n}}\n")
+    n = len(groups(units))
+    mods = "".join(f"mod g{g};\n" for g in range(n))
+    body = "".join(f"    acc = g{g}.run_all(acc);\n" for g in range(n))
+    write(out / "src/main.blood", f"{mods}\nfn main() -> i32 {{\n    let mut acc: i32 = 0;\n{body}    println_int(acc);\n    0\n}}\n")
+
+
 GENERATORS = dict(haxe=gen_haxe, go=gen_go, rust=gen_rust, java=gen_java, csharp=gen_csharp, dart=gen_dart,
-                  kotlin=gen_kotlin, swift=gen_swift, typescript=gen_typescript)
+                  kotlin=gen_kotlin, swift=gen_swift, typescript=gen_typescript, blood=gen_blood)
 
 
 def source_lines(directory):
     count = 0
     for path in directory.rglob("*"):
-        if path.is_file() and path.suffix in (".hx", ".go", ".rs", ".java", ".cs", ".dart", ".kt", ".swift", ".ts"):
+        if path.is_file() and path.suffix in (".hx", ".go", ".rs", ".java", ".cs", ".dart", ".kt", ".swift", ".ts", ".blood"):
             count += sum(1 for line in path.read_text().splitlines() if line.strip())
     return count
 

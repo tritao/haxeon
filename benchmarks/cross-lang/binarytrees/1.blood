@@ -1,0 +1,66 @@
+// Follows binarytrees/1.rs, with its nodes allocated and freed one by one as in Blood's own port of this benchmark
+// (benchmarks/clbg/blood/binarytrees.blood): a `Box` is never freed, not even with the region it was made in.
+const MIN_DEPTH: i32 = 4;
+
+// A node is two addresses, its left and its right child; a leaf's are zero.
+const RIGHT: u64 = 8;
+const NODE_SIZE: u64 = 16;
+
+fn make(depth: i32) -> u64 {
+    let node: u64 = alloc(NODE_SIZE);
+    if depth > 0 {
+        ptr_write_u64(node, make(depth - 1));
+        ptr_write_u64(node + RIGHT, make(depth - 1));
+    } else {
+        ptr_write_u64(node, 0);
+        ptr_write_u64(node + RIGHT, 0);
+    }
+    node
+}
+
+fn check(node: u64) -> i32 {
+    let left: u64 = ptr_read_u64(node);
+    if left == 0 {
+        1
+    } else {
+        1 + check(left) + check(ptr_read_u64(node + RIGHT))
+    }
+}
+
+fn release(node: u64) {
+    let left: u64 = ptr_read_u64(node);
+    if left != 0 {
+        release(left);
+        release(ptr_read_u64(node + RIGHT));
+    }
+    free(node);
+}
+
+fn check_new(depth: i32) -> i32 {
+    let tree: u64 = make(depth);
+    let count: i32 = check(tree);
+    release(tree);
+    count
+}
+
+fn main() -> i32 {
+    let n: i32 = if args_count() > 1 { parse_i64_radix(args_get(1), 10) as i32 } else { 10 };
+    let max_depth: i32 = if n > MIN_DEPTH + 2 { n } else { MIN_DEPTH + 2 };
+    let stretch_depth: i32 = max_depth + 1;
+    println_str(format!("stretch tree of depth {}\t check: {}", stretch_depth, check_new(stretch_depth)));
+    let long_lived: u64 = make(max_depth);
+
+    let mut depth: i32 = MIN_DEPTH;
+    while depth <= max_depth {
+        let iterations: i32 = 1 << (max_depth - depth + MIN_DEPTH);
+        let mut sum: i32 = 0;
+        for _round in 0..iterations {
+            sum += check_new(depth);
+        }
+        println_str(format!("{}\t trees of depth {}\t check: {}", iterations, depth, sum));
+        depth += 2;
+    }
+    println_str(format!("long lived tree of depth {}\t check: {}", max_depth, check(long_lived)));
+    release(long_lived);
+    0
+}

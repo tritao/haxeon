@@ -10,8 +10,8 @@ on:
         type: string
         default: ""
       sizes:
-        description: Comma list of unit counts (about 80 lines each)
-        default: '1000'
+        description: Comma list of unit counts (about 80 lines each); Blood is measured up to 100
+        default: '100,1000'
       runs:
         description: Measured runs per build and per edit
         default: '3'
@@ -38,9 +38,9 @@ jobs:
     if: inputs.self_build_baseline == ''
     name: compile speed
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 180
     env:
-      SIZES: ${{ inputs.sizes || '1000' }}
+      SIZES: ${{ inputs.sizes || '100,1000' }}
       RUNS: ${{ inputs.runs || '3' }}
     steps:
       - uses: actions/checkout@v4
@@ -67,8 +67,24 @@ jobs:
       - name: Haxeon ahead of time
         run: scripts/haxeon dev aot
 
+      # tsrs takes minutes to build and Blood is a download, so both are kept by the commit they are pinned to.
+      - name: Pinned commits
+        id: pins
+        run: benchmarks/compile-speed/install-toolchains.sh --pins >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: .tools/tsrs
+          key: tsrs-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.tsrs }}
+      - uses: actions/cache@v4
+        with:
+          path: .tools/blood
+          key: blood-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.blood }}
+
+      # Blood runs LLVM 18's llc and clang.
       - name: Toolchains
-        run: benchmarks/compile-speed/install-toolchains.sh
+        run: |
+          sudo apt-get install -y -q llvm-18 clang-18
+          benchmarks/compile-speed/install-toolchains.sh
 
       # Every build runs in a transient scope of the user's systemd manager, which a runner's session does not start.
       - name: User systemd manager

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Cross-language benchmark runner: Haxeon, stock Haxe, .NET, Dart, Go and Rust, ahead of time and on their JITs.
+"""Cross-language benchmark runner: Haxeon, stock Haxe, .NET, Dart, Go, Rust and Blood, ahead of time and on their JITs.
 
 Targets come in two groups, compared like with like (GROUPS): release native executables, and programs a JIT or VM runs.
 
-Sources live in <problem>/<variant>.{hx,cs,dart,go,rs}; expected outputs in
+Sources live in <problem>/<variant>.{hx,cs,dart,go,rs,blood}; expected outputs in
 <problem>/<input>_out. Problems and variants are adapted from
 hanabi1224/Programming-Language-Benchmarks (see NOTICE.md).
 
@@ -38,6 +38,7 @@ HAXE = TOOLS / "haxe" / "haxe"
 DOTNET = TOOLS / "dotnet" / "dotnet"
 DART = TOOLS / "dart-sdk" / "bin" / "dart"
 GO = TOOLS / "go" / "bin" / "go"
+BLOOD = TOOLS / "blood" / "bin" / "blood"
 EXE = ".exe" if os.name == "nt" else ""
 
 
@@ -77,26 +78,26 @@ def tool_env():
 STARTUP = "hello"
 # variant file per language, unit-test inputs (with expected-output file) and bench inputs.
 PROBLEMS = {
-    STARTUP: dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs",
+    STARTUP: dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", blood="1.blood",
                   tests=[("", "expected_out")], bench=["", ""]),
-    "binarytrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs",
+    "binarytrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", blood="1.blood",
                         tests=[("10", "10_out")], bench=["18", "20"]),
     # The C# source calls AVX intrinsics unconditionally. The .NET JIT compiles for the host, but NativeAOT's default x64
     # baseline has no AVX, so this one program asks for it.
-    "nbody": dict(haxe="1.hx", csharp="2.cs", dart="3.dart", go="1.go", rust="1.rs", csharp_aot_isa="avx",
+    "nbody": dict(haxe="1.hx", csharp="2.cs", dart="3.dart", go="1.go", rust="1.rs", blood="1.blood", csharp_aot_isa="avx",
                   tests=[("1000", "1000_out")], bench=["5000000", "20000000"]),
-    "spectral-norm": dict(haxe="1.hx", csharp="3.cs", dart="1.dart", go="1.go", rust="1.rs",
+    "spectral-norm": dict(haxe="1.hx", csharp="3.cs", dart="1.dart", go="1.go", rust="1.rs", blood="1.blood",
                           tests=[("100", "100_out")], bench=["2000", "4000"]),
-    "fasta": dict(haxe="1.hx", csharp="5.cs", dart="1.dart", go="1.go", rust="1.rs",
+    "fasta": dict(haxe="1.hx", csharp="5.cs", dart="1.dart", go="1.go", rust="1.rs", blood="1.blood",
                   tests=[("1000", "1000_out")], bench=["2500000", "10000000"]),
-    "merkletrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs",
+    "merkletrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", blood="1.blood",
                         tests=[("10", "10_out")], bench=["16", "18"]),
-    "lru": dict(haxe="1.hx", csharp="2.cs", dart="1.dart", go="1.go", rust="1.rs",
+    "lru": dict(haxe="1.hx", csharp="2.cs", dart="1.dart", go="1.go", rust="1.rs", blood="1.blood",
                 tests=[("10 1000", "10_1000_out")], bench=["100 1000000", "1000 3000000"]),
 }
 # Report groups: targets are compared within their group.
 GROUPS = [
-    ("AOT vs. AOT (Release)", ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust"]),
+    ("AOT vs. AOT (Release)", ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust", "blood"]),
     ("JIT / VM vs. JIT / VM", ["haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit"]),
 ]
 AOT_LANGS = GROUPS[0][1]
@@ -104,7 +105,7 @@ LANGS = [lang for _, langs in GROUPS for lang in langs]
 TITLES = {
     "haxeon-aot": "Haxeon AOT", "haxe-hlc": "Haxe HL/C", "csharp-aot": "C# NativeAOT", "dart-aot": "Dart AOT",
     "haxeon-jit": "Haxeon JIT", "haxeon": "Haxeon JIT (dev)", "haxe-hl": "Haxe/HL JIT", "csharp": "C# JIT",
-    "dart-jit": "Dart JIT", "go": "Go", "rust": "Rust",
+    "dart-jit": "Dart JIT", "go": "Go", "rust": "Rust", "blood": "Blood",
 }
 # Other names --langs accepts; results always carry the canonical one.
 ALIASES = {"dart": "dart-aot", "haxeon-dev": "haxeon"}
@@ -298,6 +299,20 @@ def build_rust(src, work):
     return [exe], None
 
 
+def build_blood(src, work):
+    blood = find(BLOOD, "blood")
+    if not blood:
+        raise Skip("blood not installed (.tools/blood)")
+    if not (shutil.which("llc-18") and shutil.which("clang-18")):
+        raise Skip("Blood needs LLVM 18's llc and clang (on Ubuntu 24.04: apt install llvm-18 clang-18)")
+    shutil.copy(src, work / "app.blood")
+    # Built outside bin, since the compiler leaves the object file beside the executable. The cache is the build's own.
+    sh([blood, "build", "--release", "app.blood", "-o", "app"], work, dict(os.environ, BLOOD_CACHE=str(work / "cache")))
+    exe = bin_app(work)
+    shutil.copy2(work / "app", exe)
+    return [exe], None
+
+
 def build(lang, problem, spec, work, root=ROOT):
     """Build one target in `work`; returns its command and environment."""
     if lang not in LANGS:
@@ -314,6 +329,8 @@ def build(lang, problem, spec, work, root=ROOT):
         return build_go(src, work)
     if lang == "rust":
         return build_rust(src, work)
+    if lang == "blood":
+        return build_blood(src, work)
     return build_dart(lang, src, work)
 
 

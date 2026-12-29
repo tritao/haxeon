@@ -1,0 +1,126 @@
+// The Computer Language Benchmarks Game
+// https://salsa.debian.org/benchmarksgame-team/benchmarksgame/
+//
+// Follows fasta/1.rs: one generator, and lines collected in a buffer
+const WIDTH: i32 = 60;
+const BUFFER_SYMBOLS: i32 = 61440; // WIDTH * 1024
+const BUFFER_SIZE: usize = 62464; // (WIDTH + 1) * 1024
+
+const ALU: &str = "GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAGGAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTGCAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA";
+
+/// A symbol and the upper limit of the random values that pick it.
+struct Symbol {
+    code: char,
+    limit: f64,
+}
+
+struct Random {
+    seed: u32,
+}
+
+impl Random {
+    fn next(&mut self) -> f64 {
+        self.seed = (self.seed * 3877 + 29573) % 139968;
+        self.seed as f64 / 139968.0
+    }
+}
+
+fn add_symbol(table: &mut Vec<Symbol>, code: char, probability: f64) {
+    let below: f64 = if table.len() == 0 { 0.0 } else { table[table.len() - 1].limit };
+    table.push(Symbol { code: code, limit: below + probability });
+}
+
+fn smaller(a: i32, b: i32) -> i32 {
+    if a < b { a } else { b }
+}
+
+/// Prints the next `count` symbols, at most a buffer of whole lines; returns the offset the repeat goes on from. The
+/// buffer lives in the region, which frees it.
+fn repeat_lines(sequence: &str, start: usize, count: i32) -> usize {
+    region {
+        let bytes = sequence.as_bytes();
+        let mut buffer: String = String.with_capacity(BUFFER_SIZE);
+        let mut offset: usize = start;
+        let mut left: i32 = count;
+        while left > 0 {
+            let line: i32 = smaller(left, WIDTH);
+            for _symbol in 0..line {
+                buffer.push(bytes[offset] as char);
+                offset += 1;
+                if offset == bytes.len() {
+                    offset = 0;
+                }
+            }
+            buffer.push('\n');
+            left -= line;
+        }
+        print_str(buffer.as_str());
+        offset
+    }
+}
+
+fn repeat_fasta(sequence: &str, count: i32) {
+    let mut offset: usize = 0;
+    let mut left: i32 = count;
+    while left > 0 {
+        offset = repeat_lines(sequence, offset, smaller(left, BUFFER_SYMBOLS));
+        left -= BUFFER_SYMBOLS;
+    }
+}
+
+/// Prints `count` random symbols, at most a buffer of whole lines.
+fn random_lines(random: &mut Random, table: &Vec<Symbol>, count: i32) {
+    region {
+        let last: usize = table.len() - 1;
+        let mut buffer: String = String.with_capacity(BUFFER_SIZE);
+        let mut left: i32 = count;
+        while left > 0 {
+            let line: i32 = smaller(left, WIDTH);
+            for _symbol in 0..line {
+                let r: f64 = random.next();
+                let mut pick: usize = 0;
+                while pick < last && r >= table[pick].limit {
+                    pick += 1;
+                }
+                buffer.push(table[pick].code);
+            }
+            buffer.push('\n');
+            left -= line;
+        }
+        print_str(buffer.as_str());
+    }
+}
+
+fn random_fasta(random: &mut Random, table: &Vec<Symbol>, count: i32) {
+    let mut left: i32 = count;
+    while left > 0 {
+        random_lines(random, table, smaller(left, BUFFER_SYMBOLS));
+        left -= BUFFER_SYMBOLS;
+    }
+}
+
+fn main() -> i32 {
+    let n: i32 = if args_count() > 1 { parse_i64_radix(args_get(1), 10) as i32 } else { 1000 };
+    let mut iub: Vec<Symbol> = Vec.new();
+    add_symbol(&mut iub, 'a', 0.27);
+    add_symbol(&mut iub, 'c', 0.12);
+    add_symbol(&mut iub, 'g', 0.12);
+    add_symbol(&mut iub, 't', 0.27);
+    for code in "BDHKMNRSVWY".as_bytes() {
+        add_symbol(&mut iub, *code as char, 0.02);
+    }
+    let mut homo_sapiens: Vec<Symbol> = Vec.new();
+    add_symbol(&mut homo_sapiens, 'a', 0.3029549426680);
+    add_symbol(&mut homo_sapiens, 'c', 0.1979883004921);
+    add_symbol(&mut homo_sapiens, 'g', 0.1975473066391);
+    add_symbol(&mut homo_sapiens, 't', 0.3015094502008);
+
+    let mut random: Random = Random { seed: 42 };
+    print_str(">ONE Homo sapiens alu\n");
+    repeat_fasta(ALU, n * 2);
+    print_str(">TWO IUB ambiguity codes\n");
+    random_fasta(&mut random, &iub, n * 3);
+    print_str(">THREE Homo sapiens frequency\n");
+    random_fasta(&mut random, &homo_sapiens, n * 5);
+    0
+}

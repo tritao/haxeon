@@ -1,6 +1,6 @@
 # Cross-language benchmarks
 
-Compare Haxeon with stock Haxe/HashLink, .NET, Dart, Go and Rust on the same algorithms, like with like: release native
+Compare Haxeon with stock Haxe/HashLink, .NET, Dart, Go, Rust and Blood on the same algorithms, like with like: release native
 executables against each other (AOT vs. AOT), and programs run by a JIT or VM against each other (JIT vs. JIT).
 
 ```sh
@@ -11,7 +11,8 @@ executables against each other (AOT vs. AOT), and programs run by a JIT or VM ag
 ```
 
 The runner uses the toolchains in `.tools/`, then those on `PATH`, and skips a target whose toolchain is missing.
-`benchmarks/compile-speed/install-toolchains.sh go dotnet dart` installs three of them there; Rust comes from the system.
+`benchmarks/compile-speed/install-toolchains.sh go dotnet dart blood` installs four of them there; Rust comes from the system,
+and so do the `llc-18` and `clang-18` Blood runs (on Ubuntu 24.04, `apt install llvm-18 clang-18`).
 
 ## GitHub Actions
 
@@ -36,7 +37,7 @@ complete all samples on a pinned CPU.
 ## Local results
 
 Results go to `out/cross-lang.json`; `report.py out/cross-lang.json` renders them as the job summary does. The default run
-includes all eleven targets. Ratios are relative to the first target of each group.
+includes all twelve targets. Ratios are relative to the first target of each group.
 
 `to-site.py` turns a chosen run (this machine's or a downloaded artifact) into `site/src/data/runtime-speed.json`, which
 the website's `/benchmarks/` page renders. Label it with the machine it ran on:
@@ -57,6 +58,7 @@ gh run download RUN_ID -n runtime-speed -D out/ci
 | `dart-aot` | `dart compile exe` (`dart` is accepted as another name) |
 | `go` | `go build` |
 | `rust` | `rustc -O`, with the standard library only |
+| `blood` | `blood build --release`: Blood's self-hosted compiler at a pinned commit, then LLVM 18's `llc -O2` and `clang` to link, stripped |
 
 ### JIT / VM vs. JIT / VM
 
@@ -84,7 +86,15 @@ for Haxeon because the imported Haxe programs use implicit nullability, includin
   processor, and only `nbody`, whose source calls AVX intrinsics unconditionally, is built with AVX enabled.
 - **`dart run` adds** its own startup to `dart-jit`.
 - **`go` collects garbage on other threads**, which the pinned core keeps from running in parallel; `--no-pin` does not.
-- **`rust` frees each tree node** through the default allocator, where the other languages collect garbage.
+- **`rust` frees each tree node** through the default allocator, where the other languages collect garbage. So does `blood`.
+- **`blood` is an early compiler**, and its numbers show it (at the pinned commit). `--release` optimizes in `llc` only; we
+  saw no use of LLVM's IR optimizer. A method whose `&self` is passed on to another method moves the reference to the heap
+  and does not free it, which is the likely source of `lru`'s memory: it grows with the number of operations (770 MiB
+  after a million, 3.1 GB after three million on a larger cache). The
+  programs avoid what does not work: `lru` has its own hash map, since the built-in `HashMap` loses inserts once removed
+  entries have used up its empty slots (it printed 97/903 for 74/926); the trees use `alloc` and `free`, since a `Box` is
+  never freed; `nbody` keeps its bodies in a `Vec`, since a local array of structs overwrites the stack; and `nbody` and
+  `spectral-norm` format their own nine decimals, since `println_f64_prec` type-checks but does not link.
 
 ### Startup, size and build time
 
@@ -96,7 +106,7 @@ for Haxeon because the imported Haxe programs use implicit nullability, includin
 - **Peak RSS** is the runtime's memory floor, from separate runs under `time`. Readings cannot go below about 1.1 MiB,
   the memory of `time` itself.
 - **Executable** is the program file as the toolchain's release build leaves it. Haxeon, Haxe HL/C, Go and Rust leave
-  symbols or debug information inside it; .NET writes them to a separate file, which is not counted.
+  symbols or debug information inside it; Blood strips it; .NET writes them to a separate file, which is not counted.
 - **Shipped** adds everything beside the executable, such as shared libraries, without separate debug information. For a
   JIT or VM the program is its bytecode (`.hl`, `.dll` or `.dill`), .NET ships its configuration and launcher with it,
   and **Runtime** is what must be installed to run it: `hl`; `dotnet` with its host resolver and
@@ -169,6 +179,23 @@ JIT / VM vs. JIT / VM:
 
 These times come from a different machine than the results below, and from a slower processor than the run of 2026-12-27
 (AMD EPYC 9V74), whose tables they replace: every target's times rose, Haxeon's or not. Compare within a table only.
+
+### Blood, locally
+
+Blood was added after the run above. Median whole-process milliseconds, with peak RSS in MiB in parentheses, of 3 rounds
+at `--size 0` on CPU 0 of a 13th Gen Intel Core i5-13600K, 2026-12-28, load average 3.06 to 2.82, at Haxeon d4494beb44 and Blood 3ceccbd2d0.
+Every output agreed.
+
+| Problem (input) | Haxeon AOT | Rust | Blood |
+|---|---:|---:|---:|
+| binarytrees (18) | 389.4 (67.3) | 769.3 (33.9) | 2350.1 (33.9) |
+| nbody (5000000) | 185.3 (2.5) | 163.4 (1.9) | 14680.9 (2.2) |
+| spectral-norm (2000) | 137.8 (2.8) | 130.9 (2.0) | 3645.9 (2.2) |
+| fasta (2500000) | 228.2 (2.6) | 206.8 (2.0) | 2221.4 (26.1) |
+| merkletrees (16) | 123.8 (69.0) | 190.2 (18.0) | 676.0 (18.0) |
+| lru (100 1000000) | 47.7 (2.7) | 41.7 (1.9) | 5851.0 (769.7) |
+
+`hello`: Haxeon AOT 0.44 ms startup, 2.5 MiB, 422 KiB executable; Rust 0.32 ms startup, 1.9 MiB, 4,402 KiB executable; Blood 0.31 ms startup, 1.9 MiB, 167 KiB executable.
 
 The [tree memory comparison](../../docs/reports/2026-12-tree-memory.md) records an experiment with a lower collection floor. The default remains 64 MiB.
 The [December comparison](../../docs/reports/2026-12-null-initialization.md#five-way-comparison) includes

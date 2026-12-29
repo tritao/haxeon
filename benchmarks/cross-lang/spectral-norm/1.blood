@@ -1,0 +1,71 @@
+// Follows spectral-norm/1.rs
+fn eval_a(i: usize, j: usize) -> f64 {
+    1.0 / ((i + j) * (i + j + 1) / 2 + i + 1) as f64
+}
+
+fn times_u(u: &Vec<f64>, au: &mut Vec<f64>) {
+    let n: usize = u.len();
+    for i in 0usize..n {
+        let mut sum: f64 = 0.0;
+        for j in 0usize..n {
+            sum += eval_a(i, j) * u[j];
+        }
+        au[i] = sum;
+    }
+}
+
+fn transpose_times_u(u: &Vec<f64>, au: &mut Vec<f64>) {
+    let n: usize = u.len();
+    for i in 0usize..n {
+        let mut sum: f64 = 0.0;
+        for j in 0usize..n {
+            sum += eval_a(j, i) * u[j];
+        }
+        au[i] = sum;
+    }
+}
+
+fn filled(n: usize, value: f64) -> Vec<f64> {
+    let mut values: Vec<f64> = Vec.with_capacity(n);
+    for _round in 0usize..n {
+        values.push(value);
+    }
+    values
+}
+
+/// Prints `value` with nine decimals. Blood's own float printing gives six significant digits, and the `print_f64_prec`
+/// its type checker accepts is missing from the runtime.
+fn println_fixed9(value: f64) {
+    let scaled: i64 = (abs(value) * 1000000000.0 + 0.5) as i64;
+    let digits: &str = i64_to_string(scaled % 1000000000);
+    if value < 0.0 {
+        print_str("-");
+    }
+    print_i64(scaled / 1000000000);
+    print_str(".");
+    for _pad in str_len(digits)..9 {
+        print_str("0");
+    }
+    println_str(digits);
+}
+
+fn main() -> i32 {
+    let n: usize = if args_count() > 1 { parse_i64_radix(args_get(1), 10) as usize } else { 100 };
+    let mut u: Vec<f64> = filled(n, 1.0);
+    let mut v: Vec<f64> = filled(n, 0.0);
+    let mut w: Vec<f64> = filled(n, 0.0);
+    for _round in 0..10 {
+        times_u(&u, &mut w);
+        transpose_times_u(&w, &mut v);
+        times_u(&v, &mut w);
+        transpose_times_u(&w, &mut u);
+    }
+    let mut vbv: f64 = 0.0;
+    let mut vv: f64 = 0.0;
+    for i in 0usize..n {
+        vbv += u[i] * v[i];
+        vv += v[i] * v[i];
+    }
+    println_fixed9(sqrt(vbv / vv));
+    0
+}

@@ -68,13 +68,13 @@ class RunnerTest(unittest.TestCase):
         return commands, [part.replace(str(work), "WORK") for part in cmd], files
 
     def test_targets(self):
-        self.assertEqual(run.LANGS, ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust",
+        self.assertEqual(run.LANGS, ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust", "blood",
                                      "haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit"])
         self.assertEqual(set(run.TITLES), set(run.LANGS))
         for lang in run.LANGS:
             for spec in run.PROBLEMS.values():
                 self.assertTrue(run.source_name(lang, spec).endswith(
-                    {"h": ".hx", "c": ".cs", "d": ".dart", "g": ".go", "r": ".rs"}[lang[0]]), lang)
+                    {"h": ".hx", "c": ".cs", "d": ".dart", "g": ".go", "r": ".rs", "b": ".blood"}[lang[0]]), lang)
         with self.assertRaises(ValueError):
             run.build("cobol", "nbody", run.PROBLEMS["nbody"], Path("."))
 
@@ -150,6 +150,23 @@ class RunnerTest(unittest.TestCase):
                     patch.object(run.shutil, "which", return_value=None), \
                     self.assertRaisesRegex(run.Skip, "not installed"):
                 run.build(lang, "nbody", run.PROBLEMS["nbody"], Path(tmp))
+
+    def test_blood_build(self):
+        def execute(cmd, cwd, env=None):
+            self.assertEqual(cmd, ["blood", "build", "--release", "app.blood", "-o", "app"])
+            self.assertEqual(Path(env["BLOOD_CACHE"]).parent, cwd)  # not the user's
+            (cwd / "app").write_bytes(b"exe")
+            (cwd / "app.o").write_bytes(b"object")
+
+        def attempt(which):
+            with tempfile.TemporaryDirectory() as tmp, patch.object(run, "find", return_value="blood"), \
+                    patch.object(run.shutil, "which", side_effect=which), patch.object(run, "sh", side_effect=execute):
+                cmd, _ = run.build("blood", "nbody", run.PROBLEMS["nbody"], Path(tmp))
+                self.assertEqual(cmd, [str(Path(tmp) / "bin" / f"app{run.EXE}")])
+                return run.sizes("blood", cmd)
+        self.assertEqual(attempt(lambda name: name), dict(exe_bytes=3, shipped_bytes=3))
+        with self.assertRaisesRegex(run.Skip, "llvm-18"):
+            attempt(lambda name: None if name == "llc-18" else name)
 
     def test_sizes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -243,8 +260,8 @@ class RunnerTest(unittest.TestCase):
             rows = run.measure("binarytrees", run.LANGS, Path("."), 0, 1, False, baseline)
         self.assertEqual([r["lang"] for r in rows], run.LANGS +
                          ["base-haxeon-aot", "base-haxeon-jit", "base-haxeon"])
-        self.assertEqual([c.args[-1] for c in build.call_args_list], [run.ROOT]*11 + [baseline]*3)
-        self.assertEqual(len({c.args[3] for c in build.call_args_list}), 14)
+        self.assertEqual([c.args[-1] for c in build.call_args_list], [run.ROOT]*12 + [baseline]*3)
+        self.assertEqual(len({c.args[3] for c in build.call_args_list}), 15)
         self.assertTrue(all(r["times"] == [1] for r in rows))
 
 
@@ -267,8 +284,8 @@ class ReportTest(unittest.TestCase):
         status, text = self.render(self.data(run.LANGS))
         self.assertEqual(status, 0)
         self.assertIn("### AOT vs. AOT (Release)\n\n"
-                      "| Problem | Haxeon AOT | Haxe HL/C | C# NativeAOT | Dart AOT | Go | Rust |\n"
-                      "|---|---:|---:|---:|---:|---:|---:|\n"
+                      "| Problem | Haxeon AOT | Haxe HL/C | C# NativeAOT | Dart AOT | Go | Rust | Blood |\n"
+                      "|---|---:|---:|---:|---:|---:|---:|---:|\n"
                       "| binarytrees | 1000.00 (1.00×) |", text)
         self.assertIn("### JIT / VM vs. JIT / VM\n\n"
                       "| Problem | Haxeon JIT | Haxeon JIT (dev) | Haxe/HL JIT | C# JIT | Dart JIT |\n"
@@ -280,7 +297,7 @@ class ReportTest(unittest.TestCase):
             row["median"] = {"haxeon-aot": 2, "dart-aot": 1, "haxeon-jit": 4, "dart-jit": 6}.get(row["lang"], 1)
         _, text = self.render(data)
         self.assertIn("| lru | 2000.00 (1.00×) | 1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) | "
-                      "1000.00 (0.50×) | 1000.00 (0.50×) |", text)
+                      "1000.00 (0.50×) | 1000.00 (0.50×) | 1000.00 (0.50×) |", text)
         self.assertIn("| 6000.00 (1.50×) |", text)
 
     def test_requested_targets_only(self):

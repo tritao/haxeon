@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Turns one run's out/compile-speed.json into the data file the website's benchmarks page renders
 (site/src/data/compile-speed.json): the medians of the builds that passed, each build that failed with a short reason,
-and the machine, date, load and versions. Entries the run skipped (a toolchain not installed) are left out.
+and the machine, date, load and versions. Entries the run skipped (a toolchain not installed, or a program above the
+size the entry is measured at) are left out.
 
   ./benchmarks/compile-speed/to-site.py --label "Intel Core Ultra 9 285H laptop"
   ./benchmarks/compile-speed/to-site.py out/ci/compile-speed.json --label "GitHub ubuntu-24.04 runner"
