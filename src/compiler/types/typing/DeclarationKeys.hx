@@ -112,6 +112,10 @@ class ModuleDeclarationKeys {
 		return new DeclarationKey(key, inferred ? key : null);
 	}
 
+	/** Whether `fn` is one of the functions of the module's declarations: `find` gives it a key. */
+	public function holds(fn:AstFunction):Bool
+		return places.exists(fn);
+
 	/** Whether this was made from these canonical declarations: a module canonicalized again holds new ones. */
 	public function madeFrom(classes:Array<AstClass>, abstracts:Array<AstAbstract>, enums:Array<AstEnum>,
 			interfaces:Array<AstInterface>, functions:Array<AstFunction>):Bool
@@ -187,11 +191,22 @@ class DeclarationKeys {
 
 	/**
 	 * The keys of the functions no module's keys hold: those the semantic program made or kept from an earlier canonicalization, and
-	 * the copies the typer aliases (`alias`); made again after `forgetLookups` the first time a lookup needs them.
+	 * the copies the typer aliases (`alias`). A lookup that finds no key without them walks the program for those of the
+	 * function's file (`walked`): a build typing a body or two asks of few files, and naming every declaration's costs more than
+	 * typing them. `makeOwn` names all of them at once, for workers to share.
 	 */
 	var own = new ObjectMap<AstFunction, DeclarationKey>();
 
 	var ownMade = false;
+
+	/** The files whose functions' keys `own` holds, while it does not hold every file's (`ownMade`). */
+	var walked = new ObjectMap<SourceFile, Bool>();
+
+	/** How many files are walked for one by one, each walk passing over the whole program, before `makeOwn` does the rest at once. */
+	static inline final MAX_FILE_WALKS = 8;
+
+	/** The same files, to walk the modules the program loads later for them too. */
+	var walkedFiles:Array<SourceFile> = [];
 
 	/** How many of the modules the program loaded since it was made (`SemanticProgram.registered`) have their functions' keys here. */
 	var registeredHeld = 0;
@@ -221,7 +236,7 @@ class DeclarationKeys {
 				if (file != null)
 					modules.set(file, module);
 			}
-			makeOwn();
+			addElsewhere();
 		}
 	}
 
@@ -232,27 +247,64 @@ class DeclarationKeys {
 		return new DeclarationKeys(semantic, [], this);
 	}
 
-	/** Makes the keys no module's keys hold (`own`). */
-	function makeOwn():Void {
-		ownMade = true;
+	/** The keys a module's keys hold that are not found through its file (`ModuleDeclarationKeys.elsewhere`). */
+	function addElsewhere():Void
 		for (module in modules)
 			for (entry in module.elsewhere)
 				own.set(entry.fn, entry.key);
-		addProgram(semantic.program);
+
+	/** Makes all the keys no module's keys hold (`own`). */
+	function makeOwn():Void {
+		ownMade = true;
+		addProgram(semantic.program, null);
+		registeredHeld = 0;
+		addRegistered();
 	}
 
-	/** Makes the keys of the functions of `program`'s declarations that no module's keys hold. */
-	function addProgram(program:AstProgram):Void {
+	/** Makes the keys no module's keys hold of the functions whose span names `file`. */
+	function walkFile(file:SourceFile):Void {
+		walked.set(file, true);
+		walkedFiles.push(file);
+		addProgram(semantic.program, file);
+		for (index in 0...registeredHeld)
+			addProgram(semantic.registered[index], file);
+	}
+
+	/** Makes the keys of the modules the program loaded since the last call, for what the program was walked for. */
+	function addRegistered():Void
+		while (registeredHeld < semantic.registered.length) {
+			var program = semantic.registered[registeredHeld++];
+			if (ownMade)
+				addProgram(program, null);
+			else
+				for (file in walkedFiles)
+					addProgram(program, file);
+		}
+
+	/**
+	 * Makes the keys of the functions of `program`'s declarations that no module's keys hold: of those in the file `only`, when
+	 * it is given.
+	 */
+	function addProgram(program:AstProgram, only:Null<SourceFile>):Void {
+		inline function wanted(fn:AstFunction):Bool
+			return only == null || fn.span.file.origin == only;
 		for (decl in program.classes) {
+			if (only != null && !anyIn(decl.methods, only))
+				continue;
 			var module = modules.get(decl.span.file.origin);
 			if (module == null || !module.holdsClassMethods(decl.methods))
 				for (method in decl.methods)
-					addMissing(method, decl.name + "." + method.name, true);
+					if (wanted(method))
+						addMissing(method, decl.name + "." + method.name, true);
 		}
 		for (decl in program.abstracts) {
+			if (only != null && !anyIn(decl.methods, only))
+				continue;
 			var module = modules.get(decl.span.file.origin),
 				heldHere = module != null && module.holdsAbstractMethods(decl.methods);
 			for (method in decl.methods) {
+				if (!wanted(method))
+					continue;
 				var name = decl.name + "." + method.name;
 				if (!heldHere)
 					addMissing(method, name, true);
@@ -263,20 +315,34 @@ class DeclarationKeys {
 			}
 		}
 		for (decl in program.enums) {
-			var module = modules.get(decl.span.file.origin);
 			var methods = decl.methods;
-			if (methods != null && (module == null || !module.holdsEnumMethods(methods)))
+			if (methods == null || (only != null && !anyIn(methods, only)))
+				continue;
+			var module = modules.get(decl.span.file.origin);
+			if (module == null || !module.holdsEnumMethods(methods))
 				for (method in methods)
-					addMissing(method, decl.name + "." + method.name, false);
+					if (wanted(method))
+						addMissing(method, decl.name + "." + method.name, false);
 		}
 		for (decl in program.interfaces) {
+			if (only != null && !anyIn(decl.methods, only))
+				continue;
 			var module = modules.get(decl.span.file.origin);
 			if (module == null || !module.holdsInterfaceMethods(decl.methods))
 				for (method in decl.methods)
-					addMissing(method, decl.name + "." + method.name, false);
+					if (wanted(method))
+						addMissing(method, decl.name + "." + method.name, false);
 		}
 		for (fn in program.functions)
-			addMissing(fn, fn.name, true);
+			if (wanted(fn))
+				addMissing(fn, fn.name, true);
+	}
+
+	static function anyIn(methods:Array<AstFunction>, file:SourceFile):Bool {
+		for (method in methods)
+			if (method.span.file.origin == file)
+				return true;
+		return false;
 	}
 
 	/** The key of the declaration `fn` is, or null for a function no declaration holds (a closure, a specialization). */
@@ -301,7 +367,11 @@ class DeclarationKeys {
 	public function forgetLookups():Void {
 		lookedUp = new ObjectMap();
 		own = new ObjectMap();
+		if (parentOwn == null)
+			addElsewhere();
 		ownMade = false;
+		walked = new ObjectMap();
+		walkedFiles = [];
 		registeredHeld = 0;
 	}
 
@@ -310,10 +380,7 @@ class DeclarationKeys {
 		var known = lookedUp.get(fn);
 		if (known != null)
 			return known;
-		if (!ownMade)
-			makeOwn();
-		while (registeredHeld < semantic.registered.length)
-			addProgram(semantic.registered[registeredHeld++]);
+		addRegistered();
 		known = own.get(fn);
 		if (known != null)
 			return known;
@@ -328,6 +395,13 @@ class DeclarationKeys {
 				return known;
 		}
 		var module = modules.get(fn.span.file.origin), found = module == null ? null : module.find(fn);
+		if (found == null && !ownMade && !walked.exists(fn.span.file.origin)) {
+			if (walkedFiles.length < MAX_FILE_WALKS)
+				walkFile(fn.span.file.origin);
+			else
+				makeOwn();
+			return resolve(fn);
+		}
 		var resolved = found == null ? none : found;
 		lookedUp.set(fn, resolved);
 		return resolved;
@@ -384,10 +458,15 @@ class DeclarationKeys {
 				throw new InternalError('--check-reuse: the kept declaration keys of "${fresh.get(fn)}" are "${key(fn)}" and "${inferredKey(fn)}", made from the whole program "${fresh.get(fn)}" and "${freshInferred.get(fn)}"');
 	}
 
-	function addMissing(fn:AstFunction, name:String, inferable:Bool):Void
+	function addMissing(fn:AstFunction, name:String, inferable:Bool):Void {
+		// A module's function has its key there: looking it up would make it, for much of the program at each build.
+		var module = modules.get(fn.span.file.origin);
+		if (module != null && module.holds(fn))
+			return;
 		if (key(fn) == null) {
 			lookedUp.remove(fn);
 			own.set(fn,
 				new DeclarationKey(name, inferable && AstFunctions.leavesSignatureToInference(fn) ? name : null));
 		}
+	}
 }
