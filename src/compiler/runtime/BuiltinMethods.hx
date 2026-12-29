@@ -43,6 +43,12 @@ class BuiltinMethods {
 			methods: ["writeUtf8"]
 		},
 		{
+			module: StdlibNames.STRING_VIEW_METHODS,
+			type: "String",
+			statics: [],
+			methods: ["view"]
+		},
+		{
 			module: StdlibNames.ARRAY_METHODS,
 			type: "Array",
 			statics: [],

@@ -415,12 +415,16 @@ class BorrowedViewsMain {
 			"ReadonlySpan.of(all)",
 			"bytes.view()",
 			"bytes.view(1, 2).slice(0, 1)",
-			"std.text.StringView.ofUtf8(bytes.view())"
+			"std.text.StringView.ofUtf8(bytes.view())",
+			"std.text.StringView.ofString(name)",
+			"name.view()",
+			"name.view().trim()"
 		]) {
-			var type = made.contains("StringView") ? "std.text.StringView" : made.startsWith("S")
+			var type = made.contains("StringView") || made.startsWith("name")
+				? "std.text.StringView" : made.startsWith("S")
 				? "Span<Int>" : made.startsWith("R")
 				? "ReadonlySpan<Int>" : "std.bytes.BytesView",
-				given = "all:Array<Int>, bytes:std.bytes.Bytes";
+				given = "all:Array<Int>, bytes:std.bytes.Bytes, name:String";
 			reject('class Keeps { var kept:$type; public function new() {} }', "stored in field");
 			reject('function past($given):Int return [$made].length;', "stored in a container");
 			reject('function boxed($given):Dynamic return $made;', "converted to Dynamic");
