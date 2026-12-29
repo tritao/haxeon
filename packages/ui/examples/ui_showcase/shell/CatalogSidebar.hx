@@ -68,7 +68,7 @@ struct CatalogSidebar implements Component implements Equatable {
 		var navItems:Array<Keyed> = [];
 		var lastGroup:Null<String> = null;
 		for (page in ExplorerCatalog.all()) {
-			if (explorer.state.searchText.length > 0
+			if (!explorer.state.searchText.isEmpty()
 				&& !ExplorerCatalog.matches(page, explorer.state.searchText)) {
 				continue;
 			}

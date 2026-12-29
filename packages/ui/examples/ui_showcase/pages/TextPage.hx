@@ -149,10 +149,12 @@ private struct TextPlayground implements Stateful<TextPlaygroundState> implement
 	public function body(context:BuildContext, state:TextPlaygroundState):ViewRoot {
 		var app = explorer.value;
 		var notes = app.state.controls.notesValue;
-		var chars = notes.length;
+		var chars = 0;
+		for (_ in notes.utf16Units())
+			chars++;
 		var graphemes = TextPage.countGraphemes(notes);
 		var words = TextPage.countWords(notes);
-		var lines = notes.length == 0 ? 0 : notes.lines().length;
+		var lines = notes.isEmpty() ? 0 : notes.lines().length;
 
 		var applyNotes = (label:String, next:String) -> {
 			var before = app.state.controls.notesValue;

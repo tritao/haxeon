@@ -1,5 +1,6 @@
 package compiler.core;
 
+import compiler.core.ByteText;
 import sys.thread.Lock;
 import sys.thread.Mutex;
 
@@ -184,11 +185,12 @@ class Parallel {
 		if (raw == null)
 			return null;
 		var text = StringTools.trim(raw);
-		if (text.length == 0 || text.length > 9)
+		var length = text.byteLength();
+		if (length == 0 || length > 9)
 			return null;
 		var value = 0;
-		for (i in 0...text.length) {
-			var code = StringTools.fastCodeAt(text, i);
+		for (i in 0...length) {
+			var code = ByteText.at(text, i);
 			if (code < "0".code || code > "9".code)
 				return null;
 			value = value * 10 + (code - "0".code);

@@ -289,7 +289,7 @@ class UiExplorer implements Disposable {
 
 	/** Copies a widget snippet from the inspector to the platform clipboard. */
 	public function copyInspectorSnippet(code:String):Void {
-		if (code == null || code.length == 0)
+		if (code == null || code.isEmpty())
 			return;
 		try {
 			context.buildContext.clipboard.writeText(code);
@@ -389,7 +389,7 @@ class UiExplorer implements Disposable {
 	 */
 	public function applyStartOption(argument:String):Bool {
 		if (argument.startsWith("--page="))
-			return openPage(argument.substr(7));
+			return openPage(argument.removePrefix("--page="));
 		return switch argument {
 			case "--theme=light":
 				setLightTheme(true);
@@ -590,7 +590,7 @@ class UiExplorer implements Disposable {
 	}
 
 	static function loadDemoImage(path:Null<String>):Image {
-		if (path != null && path.length > 0) {
+		if (path != null && !path.isEmpty()) {
 			try {
 				return Image.loadFile(path);
 			} catch (_:Exception) {}
@@ -1100,14 +1100,12 @@ class UiExplorer implements Disposable {
 		return ShowcaseKit.color(red, green, blue, alpha);
 
 	static function containsInsensitive(value:String, needle:String):Bool {
-		if (needle.length == 0)
-			return true;
-		if (needle.length > value.length)
-			return false;
-		for (start in 0...(value.length - needle.length + 1)) {
+		// Only ASCII letters fold, and no byte of a longer character is one, so the bytes are compared as they are.
+		final text = value.utf8Bytes(), part = needle.utf8Bytes();
+		for (start in 0...(text.length - part.length + 1)) {
 			var match = true;
-			for (offset in 0...needle.length) {
-				if (lowerAscii(value.charCodeAt(start + offset)) != lowerAscii(needle.charCodeAt(offset))) {
+			for (offset in 0...part.length) {
+				if (lowerAscii(text.get(start + offset)) != lowerAscii(part.get(offset))) {
 					match = false;
 					break;
 				}
@@ -1115,7 +1113,7 @@ class UiExplorer implements Disposable {
 			if (match)
 				return true;
 		}
-		return false;
+		return needle.isEmpty();
 	}
 
 	static inline function lowerAscii(code:Int):Int

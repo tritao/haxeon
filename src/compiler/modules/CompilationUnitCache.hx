@@ -230,7 +230,7 @@ class CompilationUnitCache {
 	}
 
 	static function checkedPath(artifactPath:String):String
-		return artifactPath.substr(0, artifactPath.length - FILE_EXTENSION.length) + CHECKED_EXTENSION;
+		return artifactPath.removeSuffix(FILE_EXTENSION) + CHECKED_EXTENSION;
 
 	/** The bytes the writable cache spends on `(unitName, cacheKey)`: 0 when it does not hold it. */
 	public function writtenSize(unitName:String, cacheKey:UnitDigest):Int
@@ -380,7 +380,7 @@ class CompilationUnitCache {
 				continue;
 			var unitEntries:Array<PruneEntry> = [];
 			for (fileName in files) {
-				if (fileName.indexOf(TEMPORARY_INFIX) > 0) {
+				if (fileName.contains(TEMPORARY_INFIX) && !fileName.startsWith(TEMPORARY_INFIX)) {
 					var left = Path.join([dirPath, fileName]);
 					var age = try Sys.time() - FileSystem.stat(left).mtime.getTime()
 						/ 1000.0 catch (_:haxe.Exception) 0.0;
@@ -444,7 +444,7 @@ class CompilationUnitCache {
 			fullPath:String):Bool {
 		if (keepKeys == null)
 			return false;
-		var keyHex = fileName.substr(0, fileName.length - FILE_EXTENSION.length);
+		var keyHex = fileName.removeSuffix(FILE_EXTENSION);
 		return keepKeys.exists(keyHex) || keepKeys.exists(unitDir + "/" + keyHex) || keepKeys.exists(fileName)
 			|| keepKeys.exists(fullPath);
 	}
@@ -489,8 +489,7 @@ class CompilationUnitCache {
 		if (unitName == "" || unitName == "." || unitName == "..")
 			return "_unit";
 		var buf = new StringBuf();
-		for (i in 0...unitName.length) {
-			var code = StringTools.fastCodeAt(unitName, i);
+		for (code in unitName.codePoints()) {
 			var safe = (code >= 48 && code <= 57) // 0-9
 				|| (code >= 65 && code <= 90) // A-Z
 				|| (code >= 97 && code <= 122) // a-z

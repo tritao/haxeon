@@ -76,17 +76,16 @@ final ASSIST_SCHEMA_SOURCE = 'schema "Assembly" {\n'
 	+ '}\n';
 
 function assistByteIndex(source:String, needle:String, after:String = ""):Int {
-	final anchor = after == "" ? 0 : source.indexOf(after);
-	final found = source.indexOf(needle, anchor < 0 ? 0 : anchor);
-	if (found < 0) throw 'Needle "$needle" not found';
-	return Bytes.ofString(source.substring(0, found)).length;
+	final anchor = after == "" ? null : source.find(after);
+	final found = source.find(needle, anchor);
+	if (found == null) throw 'Needle "$needle" not found';
+	return source.slice(source.startIndex(), found).byteLength();
 }
 
 function assistCursor(marked:String):{source:String, offset:Int} {
-	final at = marked.indexOf("|");
-	if (at < 0) throw "Missing cursor marker |";
-	final prefix = marked.substring(0, at);
-	return {source: prefix + marked.substring(at + 1), offset: Bytes.ofString(prefix).length};
+	final parts = marked.splitOnce("|");
+	if (parts == null) throw "Missing cursor marker |";
+	return {source: parts.before + parts.after, offset: parts.before.byteLength()};
 }
 
 function assistApplyItem(source:String, item:HxonCompletionItem):String {

@@ -381,7 +381,7 @@ private struct EditedGauge implements Component implements Equatable {
 	public function label(root:RenderNode):RenderNode {
 		var found:Null<RenderNode> = null;
 		root.walk(node -> if (found == null && node.text != null
-			&& node.text.indexOf("level ") == 0) found = node);
+			&& node.text.startsWith("level ")) found = node);
 		if (found == null) throw new Exception("Missing composite child");
 		return found;
 	}
@@ -846,7 +846,7 @@ private class PopupHost implements View {
 	/** The node of a control that restyles itself, by its key: its accessible name is the key, capitalised, in words. */
 	static function control(root:RenderNode, key:String):RenderNode {
 		var found:Null<RenderNode> = null, words = key.split("-").join(" ");
-		var name = words.substr(0, 1).toUpperCase() + words.substr(1);
+		var name = capitalized(words);
 		root.walk(node -> {
 			if (node.semantics != null && node.semantics.label == name && (node.styleType == "button"
 				|| node.styleType == "checkbox" || node.styleType == "toggle" || node.styleType == "radio")) {
@@ -1095,7 +1095,7 @@ private class PopupHost implements View {
 		}
 		var typed:Null<RenderNode> = null;
 		root.walk(child -> {
-			if (child.text != null && child.text.length == 6) typed = child;
+			if (child.text != null && child.text.codePointCount() == 6) typed = child;
 		});
 		check(typed != null, "The typed text is not shown");
 		var bounds = root.globalBounds();
@@ -1920,6 +1920,12 @@ private class PopupHost implements View {
 @:test function restyleInPlace():Void
 	RestyleInPlaceTests.checkRestyleInPlace();
 #end
+
+/** `word`, which is not empty, with its first code point uppercased. */
+function capitalized(word:String):String {
+	var second = word.indexAfter(word.startIndex());
+	return word.slice(word.startIndex(), second).toUpperCase() + word.slice(second);
+}
 
 private class IncomparableRoot implements View {
 	final content:View;

@@ -158,8 +158,8 @@ class HxonEmbed {
 	function include(directive:HxonImport, source:SourceFile, from:String, home:Null<HxonBlock>,
 			into:Array<HxonBlock>):Void {
 		var target = directive.target, at = source.span(directive.start, directive.end);
-		if (target == "" || StringTools.startsWith(target, "/") || target.indexOf("\\") >= 0
-			|| target.indexOf(":") >= 0)
+		if (target == "" || StringTools.startsWith(target, "/") || target.contains("\\")
+			|| target.contains(":"))
 			throw error('Invalid import "$target": write a relative path with "/" between its parts', at);
 		var path = Path.normalize(Path.join([Path.directory(from), target]));
 		if (loading.indexOf(path) >= 0)
@@ -182,7 +182,7 @@ class HxonEmbed {
 
 	/** Where `block` says its kind. */
 	public static function kindSpan(block:HxonBlock):SourceSpan
-		return block.file.span(block.start, block.start + block.kind.length);
+		return block.file.span(block.start, block.start + block.kind.byteLength());
 
 	/**
 	 * The constant `term`, in `file`, writes, with the suffixes `unit` knows; a reference is the ID of a block of this document.
@@ -292,10 +292,10 @@ class HxonEmbed {
 		};
 		if (op == "==" || op == "!=")
 			return equal == null ? null : Boolean(equal == (op == "=="));
-		if (op.charAt(0) == "<" || op.charAt(0) == ">") {
+		if (op.startsWith("<") || op.startsWith(">")) {
 			if (order == null)
 				return null;
-			return Boolean(order == 0 ? op.length == 2 : (order < 0) == (op.charAt(0) == "<"));
+			return Boolean(order == 0 ? op.byteLength() == 2 : (order < 0) == op.startsWith("<"));
 		}
 		return switch [left, right] {
 			case [Number(a, x), Number(b, y)]:
@@ -316,10 +316,10 @@ class HxonEmbed {
 	 * what the two do: a density, a velocity, else `mass/area` as written.
 	 */
 	public static function siUnit(suffix:String):Null<HxonUnit> {
-		var slash = suffix.indexOf("/");
-		if (slash < 0)
+		var parts = suffix.splitOnce("/");
+		if (parts == null)
 			return SI.get(suffix);
-		var over = SI.get(suffix.substr(0, slash)), under = SI.get(suffix.substr(slash + 1));
+		var over = SI.get(parts.before), under = SI.get(parts.after);
 		if (over == null || under == null)
 			return null;
 		var measured = over.dimension + "/" + under.dimension;

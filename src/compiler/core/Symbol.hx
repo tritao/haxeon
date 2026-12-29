@@ -1,5 +1,6 @@
 package compiler.core;
 
+import compiler.core.ByteText;
 import sys.thread.Mutex;
 
 /**
@@ -92,12 +93,12 @@ class SymbolTable {
 	static var symbolCount = 1;
 
 	static inline function shardOf(name:String):SymbolShard {
-		var len = name.length;
+		var len = name.byteLength();
 		var h = len;
 		if (len > 0) {
-			h = h * 31 + StringTools.fastCodeAt(name, 0);
-			h = h * 31 + StringTools.fastCodeAt(name, len - 1);
-			h = h * 31 + StringTools.fastCodeAt(name, len >>> 1);
+			h = h * 31 + ByteText.at(name, 0);
+			h = h * 31 + ByteText.at(name, len - 1);
+			h = h * 31 + ByteText.at(name, len >>> 1);
 		}
 		h ^= h >>> 8;
 		return shards[h & (SHARD_COUNT - 1)];
@@ -105,7 +106,7 @@ class SymbolTable {
 
 	/** Interns `name` and returns its process-wide `SymbolId`. Returns `SymbolId.NONE` for `""`. */
 	public static function intern(name:String):SymbolId {
-		if (name.length == 0)
+		if (name.isEmpty())
 			return SymbolId.NONE;
 		var shard = shardOf(name);
 		shard.hold();
@@ -164,7 +165,7 @@ class SymbolTable {
 	 * Returns `SymbolId.NONE` if `name` is `""` or has not been interned yet.
 	 */
 	public static function known(name:String):SymbolId {
-		if (name.length == 0)
+		if (name.isEmpty())
 			return SymbolId.NONE;
 		var shard = shardOf(name);
 		shard.hold();

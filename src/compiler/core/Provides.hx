@@ -98,8 +98,8 @@ class ProviderOperations {
 	 * that is no longer reachable still holds helpers that reachable code calls (`ProgramUnits`).
 	 */
 	public static function sharedAcrossModules(operation:String):Bool {
-		var colon = operation.indexOf(":"),
-			base = colon < 0 ? operation : operation.substr(0, colon);
+		var colon = operation.find(":"),
+			base = colon == null ? operation : operation.slice(operation.startIndex(), colon);
 		return base == ProviderOperation.Equals
 			|| base == ProviderOperation.ReflectEquals
 			|| base == ProviderOperation.ReflectParameters

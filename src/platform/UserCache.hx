@@ -11,10 +11,10 @@ class UserCache {
 	 */
 	public static function directory(name:String, ?variable:String):String {
 		var configured = variable == null ? null : ProcessRunner.environmentValue(variable);
-		if (configured != null && configured.length > 0)
+		if (configured != null && !configured.isEmpty())
 			return Path.normalize(configured);
 		var home = ProcessRunner.environmentValue(Sys.systemName() == "Windows" ? "USERPROFILE" : "HOME");
-		if (home == null || home.length == 0)
+		if (home == null || home.isEmpty())
 			home = Sys.getCwd();
 		return Path.join([home, ".haxeon", "cache", name]);
 	}

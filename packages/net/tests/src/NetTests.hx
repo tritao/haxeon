@@ -222,7 +222,7 @@ import std.time.Instant;
 			parts.push(bytes.toString());
 		}
 		Expect.equal(parts.join(""), "abcdefghij");
-		Expect.that(parts.all(part -> part.length <= 4));
+		Expect.that(parts.all(part -> part.byteLength() <= 4));
 		Expect.equal(settled(events, client.read()).unwrap().length, 0);
 		client.dispose();
 	});
@@ -397,7 +397,7 @@ import std.time.Instant;
 		pipe.onData(bytes -> text += bytes.toString());
 		pipe.onClose(_ -> closed = true);
 		pipe.writeText("over a pipe").unwrap();
-		pump(events, () -> text.length == 11);
+		pump(events, () -> text.byteLength() == 11);
 		Expect.equal(text, "over a pipe");
 		pipe.shutdown().unwrap();
 		pump(events, () -> closed);

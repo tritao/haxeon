@@ -1,5 +1,6 @@
 package compiler.modules;
 
+import compiler.core.ByteText;
 import compiler.core.WideDigest;
 import compiler.modules.UnitSelector.RequiredFunctions;
 import haxe.io.Bytes;
@@ -45,7 +46,7 @@ class UnitDigest {
 
 	/** Parses a 32-character lowercase or uppercase hexadecimal digest string, or returns null when invalid. */
 	public static function fromHex(hex:String):Null<UnitDigest> {
-		if (hex.length != 32)
+		if (hex.byteLength() != 32)
 			return null;
 		var first = parseHex32(hex, 0);
 		if (first == null)
@@ -104,7 +105,7 @@ class UnitDigest {
 	static function appendHex32(buf:StringBuf, value:Int):Void {
 		var shift = 28;
 		while (shift >= 0) {
-			buf.addChar(StringTools.fastCodeAt(HEX_CHARS, (value >>> shift) & 0xF));
+			buf.addChar(ByteText.at(HEX_CHARS, (value >>> shift) & 0xF));
 			shift -= 4;
 		}
 	}
@@ -112,7 +113,7 @@ class UnitDigest {
 	static function parseHex32(hex:String, offset:Int):Null<Int> {
 		var value = 0;
 		for (i in 0...8) {
-			var code = StringTools.fastCodeAt(hex, offset + i);
+			var code = ByteText.at(hex, offset + i);
 			var nibble:Int;
 			if (code >= 48 && code <= 57)
 				nibble = code - 48;

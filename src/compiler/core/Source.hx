@@ -1,5 +1,6 @@
 package compiler.core;
 
+import compiler.core.ByteText;
 import sys.thread.Mutex;
 
 /** Immutable source text and its diagnostic path for one compiler input. */
@@ -72,8 +73,8 @@ class SourceFile {
 			?generatedReason:String, ?viewOf:SourceFile) {
 		this.path = path;
 		var pathHash:Int = cast 0x811C9DC5;
-		for (index in 0...path.length)
-			pathHash = (pathHash ^ StringTools.fastCodeAt(path, index)) * 16777619;
+		for (index in 0...path.byteLength())
+			pathHash = (pathHash ^ ByteText.at(path, index)) * 16777619;
 		this.pathHash = pathHash;
 		this.physicalPath = physicalPath ?? path;
 		this.text = text;
@@ -309,7 +310,7 @@ class SourceFile {
 		var slots = anchorSlots;
 		if (slots != null)
 			slots.keepCold();
-		if (text.length > 0)
+		if (!text.isEmpty())
 			ColdArena.keepText(text, bytes);
 	}
 
@@ -369,20 +370,14 @@ class SourceFile {
 
 	/**
 	 * The length in bytes of `text` when the source holds exactly it at byte `offset`, or -1 when it does not. Compares in place:
-	 * an identifier, which is ASCII nearly always, costs no allocation.
+	 * it costs no allocation.
 	 */
 	public function utf8LengthAt(offset:Int, text:String):Int {
-		var length = text.length;
-		for (index in 0...length)
-			if (StringTools.fastCodeAt(text, index) >= 0x80) {
-				var encoded = haxe.io.Bytes.ofString(text);
-				return (offset + encoded.length <= bytes.length
-					&& bytes.sub(offset, encoded.length).compare(encoded) == 0) ? encoded.length : -1;
-			}
+		var length = text.byteLength();
 		if (offset < 0 || offset + length > bytes.length)
 			return -1;
 		for (index in 0...length)
-			if (bytes.get(offset + index) != StringTools.fastCodeAt(text, index))
+			if (bytes.get(offset + index) != ByteText.at(text, index))
 				return -1;
 		return length;
 	}
@@ -394,10 +389,12 @@ class SourceFile {
 	}
 
 	public function byteOffsetForStringOffset(offset:Int):Int {
-		if (offset < 0 || offset > text.length)
+		if (offset < 0)
 			throw new InternalError("String offset is outside the source");
 		var cursor = 0, characters = 0;
 		while (characters < offset) {
+			if (cursor >= bytes.length)
+				throw new InternalError("String offset is outside the source");
 			var width = utf8Width(bytes.get(cursor));
 			characters += width == 4 ? 2 : 1;
 			if (characters > offset)

@@ -157,8 +157,14 @@ class GraphicsPage {
 		])));
 	}
 
+	/** `word`, which is not empty, with its first code point uppercased. */
+	static function capitalized(word:String):String {
+		var second = word.indexAfter(word.startIndex());
+		return word.slice(word.startIndex(), second).toUpperCase() + word.slice(second);
+	}
+
 	static function fitSample(explorer:UiExplorer, key:String, fit:ImageFit):Column {
-		return imageSample(explorer, key.substr(0, 1).toUpperCase() + key.substr(1),
+		return imageSample(explorer, capitalized(key),
 			explorer.demoImage, fit);
 	}
 

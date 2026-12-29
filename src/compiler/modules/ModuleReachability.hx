@@ -1,5 +1,6 @@
 package compiler.modules;
 
+import compiler.core.QualifiedName;
 import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
 import compiler.core.UnresolvedNameKind;
@@ -185,7 +186,7 @@ class ModuleReachability {
 				if (target != null && !isPlaceholder(target))
 					continue;
 				// `import a.Missing.Sub` names the module a.Missing, whose diagnostic stands for both.
-				var dot = dependency.lastIndexOf("."), parent = dot < 0 ? null : modules.get(dependency.substr(0, dot));
+				var owner = QualifiedName.parent(dependency), parent = owner == null ? null : modules.get(owner);
 				if (parent != null && isPlaceholder(parent))
 					continue;
 				var diagnostic = Diagnostic.unresolved(DiagnosticCode.MISSING_MODULE, UnresolvedNameKind.WantedModule,
@@ -225,20 +226,22 @@ class ModuleReachability {
 		from it) is `Dynamic`. Its path is below `PLACEHOLDER_PREFIX`; a file of that name added later replaces it as any edit does.
 	 **/
 	static function placeholderSource(name:String, requesters:Array<ModuleState>):SourceFile {
-		var dot = name.lastIndexOf("."), module = name.substr(dot + 1), types:Map<String, Bool> = [module => true];
+		var owner = QualifiedName.parent(name),
+			module = QualifiedName.last(name),
+			types:Map<String, Bool> = [module => true];
 		for (state in requesters) {
 			var ast = state.ast;
 			if (ast != null)
 				for (imported in ast.imports)
 					if (StringTools.startsWith(imported.path, name + ".")) {
-						var rest = imported.path.substr(name.length + 1);
+						var rest = imported.path.removePrefix(name + ".");
 						if (~/^[A-Z][A-Za-z0-9_]*$/.match(rest))
 							types.set(rest, true);
 					}
 		}
 		var text = new StringBuf();
-		if (dot > 0)
-			text.add('package ${name.substr(0, dot)};\n');
+		if (owner != null && owner != "")
+			text.add('package $owner;\n');
 		var sorted = [for (type in types.keys()) type];
 		sorted.sort(Reflect.compare);
 		for (type in sorted)
@@ -267,19 +270,20 @@ class ModuleReachability {
 		}
 		var found = tokenOccurrence(state, dependency);
 		// A name the module writes bare (a type of its own package) is found by its last segment.
-		if (found == null && dependency.indexOf(".") > 0)
-			found = tokenOccurrence(state, dependency.substr(dependency.lastIndexOf(".") + 1));
+		var qualified = dependency.contains(".") && !dependency.startsWith(".");
+		if (found == null && qualified)
+			found = tokenOccurrence(state, QualifiedName.last(dependency));
 		if (found == null && state.tokens.length == 0) {
 			found = occurrence(state, dependency);
-			if (found == null && dependency.indexOf(".") > 0)
-				found = occurrence(state, dependency.substr(dependency.lastIndexOf(".") + 1));
+			if (found == null && qualified)
+				found = occurrence(state, QualifiedName.last(dependency));
 		}
 		return found ?? state.source.span(0, state.source.bytes.length);
 	}
 
 	static function tokenOccurrence(state:ModuleState, dependency:String):Null<SourceSpan> {
 		var tokens = state.tokens;
-		if (tokens.length == 0 || dependency.length == 0)
+		if (tokens.length == 0 || dependency.isEmpty())
 			return null;
 		var parts = dependency.split("."),
 			needed = parts.length * 2 - 1;

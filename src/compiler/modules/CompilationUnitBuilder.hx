@@ -1,6 +1,7 @@
 package compiler.modules;
 
 import compiler.compilation.SessionState;
+import compiler.core.ByteText;
 import compiler.core.Paths;
 import compiler.core.WideDigest;
 import compiler.ir.codec.IrBodyCodec;
@@ -457,17 +458,17 @@ class CompilationUnitBuilder {
 
 	static function parseProvider(unitName:String):Null<ProviderEntry> {
 		if (StringTools.startsWith(unitName, "$eq:"))
-			return {typeName: unitName.substr(4), operation: "eq"};
+			return {typeName: unitName.removePrefix("$eq:"), operation: "eq"};
 		if (StringTools.startsWith(unitName, "$hash:"))
-			return {typeName: unitName.substr(6), operation: "hash"};
+			return {typeName: unitName.removePrefix("$hash:"), operation: "hash"};
 		if (StringTools.startsWith(unitName, "$toString:"))
-			return {typeName: unitName.substr(10), operation: "toString"};
+			return {typeName: unitName.removePrefix("$toString:"), operation: "toString"};
 		if (StringTools.startsWith(unitName, "$compare:"))
-			return {typeName: unitName.substr(9), operation: "compare"};
+			return {typeName: unitName.removePrefix("$compare:"), operation: "compare"};
 		if (StringTools.startsWith(unitName, "$enum-")) {
-			var sep = unitName.indexOf(":");
-			if (sep > 6)
-				return {typeName: unitName.substr(sep + 1), operation: unitName.substr(1, sep - 1)};
+			var parts = unitName.splitOnce(":");
+			if (parts != null && parts.before.byteLength() > 6)
+				return {typeName: parts.after, operation: parts.before.removePrefix("$")};
 		}
 		return null;
 	}
@@ -663,8 +664,8 @@ class CompilationUnitBuilder {
 
 	static function trimTrailingSlashes(path:String):String {
 		var trimmed = path;
-		while (trimmed.length > 1 && (StringTools.endsWith(trimmed, "/") || StringTools.endsWith(trimmed, "\\")))
-			trimmed = trimmed.substr(0, trimmed.length - 1);
+		while (trimmed.byteLength() > 1 && (StringTools.endsWith(trimmed, "/") || StringTools.endsWith(trimmed, "\\")))
+			trimmed = ByteText.slice(trimmed, 0, trimmed.byteLength() - 1);
 		return trimmed;
 	}
 
@@ -713,13 +714,13 @@ class CompilationUnitBuilder {
 		visitedDirs.set(real, true);
 		var entries = FileSystem.readDirectory(directory);
 		entries.sort(Reflect.compare);
-		var prefix = packageName.length == 0 ? "" : packageName + ".";
+		var prefix = packageName.isEmpty() ? "" : packageName + ".";
 		for (entry in entries) {
 			if (entry != "import.hx" && StringTools.endsWith(entry, ".hx")) {
 				var full = directory + "/" + entry;
 				if (FileSystem.isDirectory(full))
 					continue;
-				var stem = entry.substr(0, entry.length - 3);
+				var stem = entry.removeSuffix(".hx");
 				if (!isModuleIdentifier(stem))
 					continue;
 				var relative = prefix + stem;
@@ -824,13 +825,13 @@ class CompilationUnitBuilder {
 		return isIdentByte(c) || c == 46;
 
 	static function isPackageSegment(name:String):Bool {
-		if (name.length == 0)
+		if (name.isEmpty())
 			return false;
-		var first = StringTools.fastCodeAt(name, 0);
+		var first = ByteText.at(name, 0);
 		if (!((first >= 97 && first <= 122) || first == 95))
 			return false;
-		for (i in 1...name.length) {
-			var c = StringTools.fastCodeAt(name, i);
+		for (i in 1...name.byteLength()) {
+			var c = ByteText.at(name, i);
 			if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95))
 				return false;
 		}
@@ -838,13 +839,13 @@ class CompilationUnitBuilder {
 	}
 
 	static function isModuleIdentifier(name:String):Bool {
-		if (name.length == 0)
+		if (name.isEmpty())
 			return false;
-		var first = StringTools.fastCodeAt(name, 0);
+		var first = ByteText.at(name, 0);
 		if (!((first >= 97 && first <= 122) || (first >= 65 && first <= 90) || first == 95))
 			return false;
-		for (i in 1...name.length) {
-			var c = StringTools.fastCodeAt(name, i);
+		for (i in 1...name.byteLength()) {
+			var c = ByteText.at(name, i);
 			if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95))
 				return false;
 		}

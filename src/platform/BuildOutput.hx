@@ -1,5 +1,7 @@
 package platform;
 
+import compiler.core.ByteText;
+
 /**
  * Where a build's progress goes: the executor's action lines and the compiler worker's messages. Standard output by
  * default; while `capture` is in effect the lines are kept instead, so a quiet run (`haxeon run --quiet`, a script) prints
@@ -81,28 +83,29 @@ class BuildOutput {
 	}
 
 	static function stripAnsi(text:String):String {
-		if (text.indexOf("\x1b[") < 0)
+		if (!text.contains("\x1b["))
 			return text;
-		var out = new StringBuf(), i = 0, len = text.length;
+		// Escape sequences are ASCII: the text between them is kept whole, `kept` being where its next part starts.
+		var out = new StringBuf(), i = 0, kept = 0, len = text.byteLength();
 		while (i < len) {
-			if (StringTools.fastCodeAt(text, i) == 27 && i + 1 < len
-				&& StringTools.fastCodeAt(text, i + 1) == "[".code) {
+			if (ByteText.at(text, i) == 27 && i + 1 < len && ByteText.at(text, i + 1) == "[".code) {
 				var j = i + 2;
 				while (j < len) {
-					var c = StringTools.fastCodeAt(text, j);
+					var c = ByteText.at(text, j);
 					if ((c >= "0".code && c <= "9".code) || c == ";".code)
 						j++;
 					else
 						break;
 				}
-				if (j < len && StringTools.fastCodeAt(text, j) == "m".code) {
-					i = j + 1;
+				if (j < len && ByteText.at(text, j) == "m".code) {
+					out.add(ByteText.slice(text, kept, i));
+					i = kept = j + 1;
 					continue;
 				}
 			}
-			out.addChar(StringTools.fastCodeAt(text, i));
 			i++;
 		}
+		out.add(ByteText.slice(text, kept, len));
 		return out.toString();
 	}
 }

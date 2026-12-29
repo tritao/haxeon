@@ -1,5 +1,7 @@
 package compiler.query;
 
+import compiler.core.ByteText;
+
 /**
  * Builds a query value's digest: two independent 32-bit hashes of the parts fed in, in order. Values whose digests are
  * equal are taken to be equal; check mode compares whole values. Feeding allocates nothing.
@@ -26,12 +28,10 @@ class Digest {
 
 	/** A string, with its length first, so that consecutive strings cannot run into each other. */
 	public function string(value:String):Digest {
-		int(value.length);
-		for (index in 0...value.length) {
-			var code = StringTools.fastCodeAt(value, index);
-			byte(code & 0xFF);
-			byte(code >>> 8);
-		}
+		var length = value.byteLength();
+		int(length);
+		for (index in 0...length)
+			byte(ByteText.at(value, index));
 		return this;
 	}
 

@@ -271,7 +271,7 @@ class TextEditorBenchmark {
 		ui.verifyRetentionEvery = 1;
 		ui.submit(field, frame);
 
-		var docBytes = initialText.length;
+		var docBytes = initialText.byteLength();
 		var docCodepoints = initialText.codePointCount();
 		println('=== mode=$modeName lines=$totalLines doc_bytes=$docBytes doc_codepoints=$docCodepoints '
 			+ 'edits=$totalEdits ax_changed_frames=$axChangedFrames layout_solves=$totalLayoutSolves ===');
@@ -556,7 +556,7 @@ class TextEditorBenchmark {
 		ui.verifyRetentionEvery = 1;
 		ui.submit(field, frame);
 
-		var docBytes = initialText.length;
+		var docBytes = initialText.byteLength();
 		var docCodepoints = initialText.codePointCount();
 		println('=== mode=$modeName lines=$totalLines doc_bytes=$docBytes doc_codepoints=$docCodepoints '
 			+ 'edits=$totalEdits ax_changed_frames=$axChangedFrames layout_solves=$totalLayoutSolves '
@@ -753,7 +753,7 @@ class TextEditorBenchmark {
 			prefix:String, inserted:Array<String>, suffix:String, expectedNeedle:String):Void {
 		var expectedText = prefix + inserted.join("") + suffix;
 		if (editor.text != expectedText)
-			throw new Exception('[$modeName][$stage] document text mismatch (actual len=${editor.text.length}, expected len=${expectedText.length})');
+			throw new Exception('[$modeName][$stage] document text mismatch (actual len=${editor.text.byteLength()}, expected len=${expectedText.byteLength()})');
 		var sem = editor.semanticsValue();
 		var semCp = sem.codePointCount();
 		if (semCp <= 0 || semCp > 8192)

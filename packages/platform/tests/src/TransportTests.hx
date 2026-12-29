@@ -45,14 +45,14 @@ import std.time.Instant;
 	var request = "";
 	waitFor(() -> {
 		request += TransportInterop.receive(server, 64).toString();
-		request.length >= 4;
+		request.byteLength() >= 4;
 	});
 	Expect.equal(request, "ping");
 	Expect.equal(TransportInterop.sendStatus(server, Bytes.ofString("pong")), Result.Ok);
 	var reply = "";
 	waitFor(() -> {
 		reply += TransportInterop.receive(client.borrow()).toString();
-		reply.length >= 4;
+		reply.byteLength() >= 4;
 	});
 	Expect.equal(reply, "pong");
 	Expect.that(TransportInterop.sendQueue(server).capacity.toInt() > 0, "the send queue reports its capacity");

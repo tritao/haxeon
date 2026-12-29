@@ -125,7 +125,7 @@ class InspectorPanel {
 				explorer.caption("Move over a widget in the preview to inspect it. Click to keep it selected.")));
 			return Column(children, explorer.panelStyle());
 		}
-		var label = record.label == null || record.label.length == 0 ? "Unnamed node" : record.label;
+		var label = record.label == null || record.label.isEmpty() ? "Unnamed node" : record.label;
 		children.push(explorer.keyed("selected-label", explorer.heading(label)));
 		children.push(explorer.keyed("selected-id",
 			explorer.caption('#${record.id} · ${WidgetDocsRegistry.visualName(record.visualKind)} · ${WidgetDocsRegistry.roleName(record.role)}')));
@@ -284,7 +284,7 @@ class InspectorPanel {
 	}
 
 	static function treeNodeText(record:UiNodeSnapshot):String {
-		var label = record.label == null || record.label.length == 0 ? "" : ' · ${record.label}';
+		var label = record.label == null || record.label.isEmpty() ? "" : ' · ${record.label}';
 		return '#${record.id} ${WidgetDocsRegistry.visualName(record.visualKind)}${label} · ${WidgetDocsRegistry.roleName(record.role)}';
 	}
 

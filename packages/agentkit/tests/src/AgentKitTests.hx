@@ -254,7 +254,7 @@ class AgentKitTests {
 		a.send("go");
 		check(names(events).contains("done:u! ") && names(events).contains("done:j! ")
 			&& names(events).contains("done:t! "), names(events));
-		check(names(events).indexOf("end:end_turn") > 0, "run continues after bad calls: " + names(events));
+		check(names(events).contains("end:end_turn"), "run continues after bad calls: " + names(events));
 	}
 
 	static function policies():Void {
@@ -266,7 +266,7 @@ class AgentKitTests {
 			new DenyAll());
 		var events = record(a);
 		a.send("go");
-		check(echo.runs == 0 && names(events).indexOf("done:c!") > 0, "denied call never executes: " + names(events));
+		check(echo.runs == 0 && names(events).contains("done:c!"), "denied call never executes: " + names(events));
 
 		var supervised = new EchoTool(Mutating);
 		var s = agent(new ScriptedProvider([
@@ -277,7 +277,7 @@ class AgentKitTests {
 		var sEvents = record(s);
 		s.send("go");
 		check(s.state == AwaitingApproval && supervised.runs == 0, "mutating call waits for approval");
-		check(names(sEvents).indexOf("ask:c") > 0, "approval requested");
+		check(names(sEvents).contains("ask:c"), "approval requested");
 		s.resolveApproval("stale", true);
 		check(s.state == AwaitingApproval, "stale approval ignored");
 		check(!s.send("again"), "send rejected while awaiting approval");
@@ -293,7 +293,7 @@ class AgentKitTests {
 		var dEvents = record(d);
 		d.send("go");
 		d.resolveApproval("c", false);
-		check(declined.runs == 0 && names(dEvents).indexOf("done:c!") > 0 && d.state == Idle,
+		check(declined.runs == 0 && names(dEvents).contains("done:c!") && d.state == Idle,
 			"declined call reported as error: " + names(dEvents));
 	}
 
@@ -308,7 +308,7 @@ class AgentKitTests {
 		a.send("go");
 		check(a.state == RunningTool, "waiting on tool");
 		a.abort();
-		check(a.state == Idle && names(events).indexOf("end:aborted") > 0, "aborted: " + names(events));
+		check(a.state == Idle && names(events).contains("end:aborted"), "aborted: " + names(events));
 		slow.finish(ToolResult.ok("late"));
 		check(provider.requests.length == 1, "late tool completion does not continue the run");
 		var history = a.messages();
@@ -330,14 +330,14 @@ class AgentKitTests {
 		var a = agent(new ScriptedProvider([ScriptedResponse.failWith("network down")]), [], new SupervisedPolicy());
 		var events = record(a);
 		a.send("hi");
-		check(names(events).indexOf("end:failed(network down)") > 0 && a.state == Idle, names(events));
+		check(names(events).contains("end:failed(network down)") && a.state == Idle, names(events));
 
 		var loop = [for (i in 0...5) ScriptedResponse.useTools("", [call("c" + i, "echo", "{\"text\":\"x\"}")])];
 		var limited = new Agent(new AgentOptions(new ScriptedProvider(loop), "m", "", [new EchoTool()],
 			new SupervisedPolicy(), 100, 3));
 		var limitedEvents = record(limited);
 		limited.send("loop");
-		check(names(limitedEvents).indexOf("end:failed(Stopped after 3 model turns)") > 0, names(limitedEvents));
+		check(names(limitedEvents).contains("end:failed(Stopped after 3 model turns)"), names(limitedEvents));
 	}
 
 	static function sessions():Void {

@@ -113,7 +113,7 @@ class ToolchainInfo {
 			process.stderr.readAll();
 			process.exitCode();
 			process.close();
-			return output.indexOf("clang") >= 0;
+			return output.contains("clang");
 		} catch (_) {
 			return false;
 		}

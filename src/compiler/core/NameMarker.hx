@@ -1,5 +1,6 @@
 package compiler.core;
 
+import compiler.core.ByteText;
 import compiler.core.Diagnostic.UnresolvedName;
 
 /**
@@ -49,7 +50,7 @@ class NameMarker {
 		var ambiguity = describeAmbiguity(message);
 		if (ambiguity != null)
 			return {code: DiagnosticCode.AMBIGUOUS_IMPORT, message: ambiguity, unresolved: null};
-		if (message.indexOf(UNIMPORTED) < 0 && (unresolved == null || unresolved.name.indexOf(UNIMPORTED) < 0))
+		if (!message.contains(UNIMPORTED) && (unresolved == null || !unresolved.name.contains(UNIMPORTED)))
 			return {code: code, message: message, unresolved: unresolved};
 		return {
 			code: code,
@@ -63,27 +64,27 @@ class NameMarker {
 
 	/** The E1029 message for the first ambiguity marker in `text`, or null when it has none. */
 	static function describeAmbiguity(text:String):Null<String> {
-		var imports = text.indexOf(AMBIGUOUS_IMPORTS);
-		if (imports >= 0) {
-			var parts = markerParts(text, imports + AMBIGUOUS_IMPORTS.length);
+		var imports = text.splitOnce(AMBIGUOUS_IMPORTS);
+		if (imports != null) {
+			var parts = markerParts(imports.after);
 			return parts == null ? null
 				: 'Type name "${parts[0]}" is ambiguous: imports bring in both ${decode(parts[1])} and ${decode(parts[2])}; import the one you mean by name, or give one an alias';
 		}
-		var start = text.indexOf(AMBIGUOUS);
-		if (start < 0)
+		var ambiguous = text.splitOnce(AMBIGUOUS);
+		if (ambiguous == null)
 			return null;
-		var parts = markerParts(text, start + AMBIGUOUS.length);
+		var parts = markerParts(ambiguous.after);
 		if (parts == null)
 			return null;
 		return 'Type name "${parts[0]}" is ambiguous: ${decode(parts[1])} is visible from this package, and an import of a whole module or package also brings in ${decode(parts[2])}; import the one you mean by name';
 	}
 
-	/** The name and the two candidates of the marker whose body starts at `start`, or null when it is malformed. */
-	static function markerParts(text:String, start:Int):Null<Array<String>> {
-		var end = start;
-		while (end < text.length && isMarkerCharacter(StringTools.fastCodeAt(text, end)))
+	/** The name and the two candidates of the marker whose body `text` starts with, or null when it is malformed. */
+	static function markerParts(text:String):Null<Array<String>> {
+		var length = text.byteLength(), end = 0;
+		while (end < length && isMarkerCharacter(ByteText.at(text, end)))
 			end++;
-		var parts = text.substring(start, end).split(SEPARATOR);
+		var parts = ByteText.slice(text, 0, end).split(SEPARATOR);
 		return parts.length == 3 ? parts : null;
 	}
 

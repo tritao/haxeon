@@ -3,6 +3,7 @@ package compiler.modules;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
 import compiler.core.Paths;
+import compiler.core.QualifiedName;
 import compiler.core.Source.SourceFile;
 import compiler.core.UsageError;
 import sys.FileSystem;
@@ -63,7 +64,7 @@ class ModuleSourceLoader {
 	}
 
 	public function addPackageRoot(packageName:String, path:String, dependency = false):Void {
-		if (packageName == null || packageName.length == 0)
+		if (packageName == null || packageName.isEmpty())
 			throw new InternalError("Package source root requires a package name");
 		var normalized = directoryRoot(path, "Package source root");
 		addRootMapping(normalized, packageName, false, dependency);
@@ -192,11 +193,11 @@ class ModuleSourceLoader {
 		ancestors.push(real);
 		var packageSegment = ~/^[a-z_][a-zA-Z0-9_]*$/,
 			moduleFile = ~/^([a-zA-Z_][a-zA-Z0-9_]*)\.hx$/,
-			prefix = packageName.length == 0 ? "" : packageName + ".";
+			prefix = packageName.isEmpty() ? "" : packageName + ".";
 		for (entry in entries.order) {
 			var path = directory + "/" + entry;
 			if (packageSegment.match(entry) && FileSystem.isDirectory(path)) {
-				if (packageName.length == 0 && excludedSubdir != null && entry == excludedSubdir)
+				if (packageName.isEmpty() && excludedSubdir != null && entry == excludedSubdir)
 					continue;
 				visitDirectory(path, prefix + entry, packageRoot, matches, seen, visit, ancestors, null);
 			} else if (entry != "import.hx" && moduleFile.match(entry) && !FileSystem.isDirectory(path)) {
@@ -264,11 +265,11 @@ class ModuleSourceLoader {
 	/** Materialize all source modules directly contained by a package. */
 	public function loadPackage(packageName:String, modules:Map<String, ModuleState>):Array<String> {
 		var result:Array<String> = [];
-		var prefix = packageName.length == 0 ? "" : packageName + ".";
+		var prefix = packageName.isEmpty() ? "" : packageName + ".";
 		for (moduleName in modules.keys())
 			if (StringTools.startsWith(moduleName, prefix)) {
-				var nestedName = moduleName.substr(prefix.length);
-				if (nestedName.length > 0 && nestedName.indexOf(".") < 0)
+				var nestedName = moduleName.removePrefix(prefix);
+				if (!nestedName.isEmpty() && !nestedName.contains("."))
 					result.push(moduleName);
 			}
 		for (root in roots) {
@@ -278,12 +279,12 @@ class ModuleSourceLoader {
 				if (packageName == root.packagePrefix)
 					relativePackage = "";
 				else if (StringTools.startsWith(packageName, prefix))
-					relativePackage = packageName.substr(prefix.length);
+					relativePackage = packageName.removePrefix(prefix);
 				else
 					continue;
 			}
 			var directory = root.path;
-			if (relativePackage != null && relativePackage.length > 0) {
+			if (relativePackage != null && !relativePackage.isEmpty()) {
 				var names = relativePackage.split(".");
 				var resolved = packageDirectory(root.path, names, 0, names.length, root.excludedSubdir);
 				if (resolved == null)
@@ -296,10 +297,10 @@ class ModuleSourceLoader {
 			for (entry in listing.order) {
 				if (!StringTools.endsWith(entry, ".hx") || entry == "import.hx")
 					continue;
-				var basename = entry.substring(0, entry.length - 3);
-				if (basename.length == 0)
+				var basename = entry.removeSuffix(".hx");
+				if (basename.isEmpty())
 					continue;
-				var moduleName = packageName.length == 0 ? basename : packageName + "." + basename;
+				var moduleName = packageName.isEmpty() ? basename : packageName + "." + basename;
 				if (!modules.exists(moduleName)) {
 					var path = directory + "/" + entry,
 						text = FileVersion.readSource(path);
@@ -330,12 +331,11 @@ class ModuleSourceLoader {
 	/** Whether `text` declares a package other than `expected` (a file without a declaration is taken as written). */
 	static function declaresOther(text:String, expected:String):Bool {
 		var declared = ModulePath.declaredPackage(text);
-		return declared.length > 0 && declared != expected;
+		return !declared.isEmpty() && declared != expected;
 	}
 
 	static function packageOf(moduleName:String):String {
-		var dot = moduleName.lastIndexOf(".");
-		return dot < 0 ? "" : moduleName.substring(0, dot);
+		return QualifiedName.parentOrEmpty(moduleName);
 	}
 
 	/** The entries of a directory, listed at most once per loader; null when it is missing, not a directory or unreadable. */
@@ -426,8 +426,8 @@ class ModuleSourceLoader {
 		if (!FileSystem.exists(path) || !FileSystem.isDirectory(path))
 			throw new UsageError('$what "$path" is not a directory');
 		var result = Paths.normalize(FileSystem.fullPath(path));
-		while (result.length > 1 && StringTools.endsWith(result, "/"))
-			result = result.substring(0, result.length - 1);
+		while (result.byteLength() > 1 && StringTools.endsWith(result, "/"))
+			result = result.removeSuffix("/");
 		return result;
 	}
 }

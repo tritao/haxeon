@@ -1,5 +1,6 @@
 package compiler.syntax;
 
+import compiler.core.ByteText;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
@@ -32,9 +33,8 @@ class ConditionalCompilation {
 	public static function defineMap(values:Array<String>):Map<String, String> {
 		var result:Map<String, String> = [];
 		for (value in values) {
-			var separator = value.indexOf("="),
-				name = separator < 0 ? value : value.substr(0, separator);
-			result.set(name, separator < 0 ? "1" : value.substr(separator + 1));
+			var define = value.splitOnce("=");
+			result.set(define == null ? value : define.before, define == null ? "1" : define.after);
 		}
 		return result;
 	}
@@ -61,7 +61,7 @@ class ConditionalCompilation {
 	 */
 	public static function process(file:SourceFile, defines:Map<String, String>,
 			errorDirectives = true):ConditionalSource {
-		if (file.text.indexOf("#") < 0)
+		if (!file.text.contains("#"))
 			return {text: file.text, defines: [], inactive: []};
 		var source = file.bytes,
 			output = new StringBuf(),
@@ -148,7 +148,7 @@ class ConditionalCompilation {
 					expression = file.slice(nameEnd, lineEnd),
 					parser = new DefineExpression(expression, defines, referenced, file, nameEnd),
 					condition = parser.parsePrefix();
-				directiveEnd = nameEnd + haxe.io.Bytes.ofString(expression.substring(0, parser.consumed())).length;
+				directiveEnd = nameEnd + parser.consumed();
 				if (name == "if") {
 					var parentActive = isActive(frames);
 					frames.push({
@@ -179,12 +179,10 @@ class ConditionalCompilation {
 				directiveEnd = lineEnd;
 				if (errorDirectives && isActive(frames)) {
 					var message = StringTools.trim(file.slice(nameEnd, lineEnd));
-					if (message.length >= 2
-						&& ((message.charAt(0) == "\""
-						&& message.charAt(message.length - 1) == "\"")
-						|| (message.charAt(0) == "'"
-						&& message.charAt(message.length - 1) == "'")))
-						message = message.substring(1, message.length - 1);
+					if (message.byteLength() >= 2
+						&& ((message.startsWith("\"") && message.endsWith("\""))
+						|| (message.startsWith("'") && message.endsWith("'"))))
+						message = ByteText.slice(message, 1, message.byteLength() - 1);
 					throw new ErrorDirective(new Diagnostic(DiagnosticCode.SYNTAX_ERROR,
 						message == "" ? "#error" : message,
 						file.span(scan, scan)));
@@ -224,7 +222,7 @@ class ConditionalCompilation {
 		var expression = file.slice(nameEnd, findLineEnd(source, nameEnd)),
 			parser = new DefineExpression(expression, [], [], file, nameEnd);
 		parser.parsePrefix();
-		var end = nameEnd + haxe.io.Bytes.ofString(expression.substring(0, parser.consumed())).length;
+		var end = nameEnd + parser.consumed();
 		while (end > nameEnd && (source.get(end - 1) == " ".code || source.get(end - 1) == "\t".code
 			|| source.get(end - 1) == "\r".code))
 			end--;
@@ -424,7 +422,7 @@ private class DefineExpression {
 			return result;
 		}
 		var name = identifier();
-		if (name.length == 0)
+		if (name.isEmpty())
 			fail("Expected define name");
 		referenced.set(name, true);
 		var value = defines.get(name);
@@ -436,22 +434,23 @@ private class DefineExpression {
 
 	function scalar():String {
 		skipWhitespace();
-		if (position >= expression.length)
+		var length = expression.byteLength();
+		if (position >= length)
 			fail("Expected conditional comparison value");
-		var quote = expression.charAt(position);
-		if (quote == '"' || quote == "'") {
+		var quote = ByteText.at(expression, position);
+		if (quote == '"'.code || quote == "'".code) {
 			position++;
 			var start = position;
-			while (position < expression.length && expression.charAt(position) != quote)
+			while (position < length && ByteText.at(expression, position) != quote)
 				position++;
-			if (position >= expression.length)
+			if (position >= length)
 				fail("Unclosed conditional string value");
-			var result = expression.substring(start, position);
+			var result = ByteText.slice(expression, start, position);
 			position++;
 			return result;
 		}
 		var value = identifier();
-		if (value.length == 0)
+		if (value.isEmpty())
 			fail("Expected conditional comparison value");
 		if (value == "version" && consume("(")) {
 			var result = scalar();
@@ -459,7 +458,7 @@ private class DefineExpression {
 				fail("Expected ) after version value");
 			return result;
 		}
-		var first = value.charCodeAt(0) ?? -1;
+		var first = ByteText.at(value, 0);
 		if (!(first >= "0".code && first <= "9".code))
 			referenced.set(value, true);
 		var defined = defines.get(value);
@@ -498,14 +497,14 @@ private class DefineExpression {
 	}
 
 	static function versionParts(value:String):Null<Array<Int>> {
-		if (value.length == 0)
+		if (value.isEmpty())
 			return null;
 		var parts = value.split("."), result:Array<Int> = [];
 		for (part in parts) {
-			if (part.length == 0)
+			if (part.isEmpty())
 				return null;
-			for (index in 0...part.length) {
-				var code = StringTools.fastCodeAt(part, index);
+			for (index in 0...part.byteLength()) {
+				var code = ByteText.at(part, index);
 				if (code < "0".code || code > "9".code)
 					return null;
 			}
@@ -520,31 +519,38 @@ private class DefineExpression {
 	function identifier():String {
 		skipWhitespace();
 		var start = position;
-		while (position < expression.length) {
-			var code = StringTools.fastCodeAt(expression, position);
+		var length = expression.byteLength();
+		while (position < length) {
+			var code = ByteText.at(expression, position);
 			if (!((code >= "A".code && code <= "Z".code) || (code >= "a".code && code <= "z".code) || (code >= "0".code
 				&& code <= "9".code) || code == "_".code
 				|| code == ".".code))
 				break;
 			position++;
 		}
-		return expression.substring(start, position);
+		return ByteText.slice(expression, start, position);
 	}
 
 	function consume(value:String):Bool {
 		skipWhitespace();
-		if (expression.substr(position, value.length) != value)
+		if (!ByteText.startsAt(expression, position, value))
 			return false;
-		position += value.length;
+		position += value.byteLength();
 		return true;
 	}
 
-	function skipWhitespace():Void
-		while (position < expression.length && StringTools.isSpace(expression, position))
+	function skipWhitespace():Void {
+		var length = expression.byteLength();
+		while (position < length && isSpace(ByteText.at(expression, position)))
 			position++;
+	}
+
+	/** A space, tab, line feed, vertical tab, form feed or carriage return. */
+	static inline function isSpace(code:Int):Bool
+		return code == " ".code || (code >= 9 && code <= 13);
 
 	function fail(message:String):Dynamic {
-		var offset = baseOffset + haxe.io.Bytes.ofString(expression.substring(0, position)).length;
+		var offset = baseOffset + position;
 		throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, file.span(offset, offset)));
 	}
 }

@@ -31,7 +31,7 @@ class CubeView implements Stateful<CubeViewPainter> {
 
 	public function new(key:String, rotation:Float, label:String, ?style:LayoutStyle,
 			animated:Bool = false, speed:Float = 0.12) {
-		if (key == null || key.length == 0 || label == null || label.length == 0 || !rotation.isFinite()
+		if (key == null || key.isEmpty() || label == null || label.isEmpty() || !rotation.isFinite()
 			|| !speed.isFinite() || speed <= 0.0) {
 			throw Exception("Cube views require a stable key, finite rotation, and accessible label");
 		}

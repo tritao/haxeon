@@ -1,5 +1,7 @@
 package compiler.core;
 
+import compiler.core.ByteText;
+
 /**
  * The standard-library declarations the compiler knows by name: the types it checks for, the modules it loads, and the
  * functions it calls or recognizes. The compiler names them only through this table, so moving a declaration changes one
@@ -472,9 +474,9 @@ class StdlibNames {
 	public static function intrinsicsOf(owner:String):Array<String>
 		return [
 			for (name in intrinsics.keys())
-				if (name.length > owner.length + 1 && StringTools.startsWith(name, owner)
-				&& StringTools.fastCodeAt(name, owner.length) == ".".code
-				&& name.indexOf(".", owner.length + 1) < 0) name.substr(owner.length + 1)
+				if (name.byteLength() > owner.byteLength() + 1 && StringTools.startsWith(name, owner)
+				&& ByteText.at(name, owner.byteLength()) == ".".code
+				&& QualifiedName.parent(name) == owner) QualifiedName.last(name)
 		];
 
 	/**
@@ -484,11 +486,12 @@ class StdlibNames {
 	public static function names(callee:String, declaration:String):Bool {
 		if (callee == declaration)
 			return true;
-		var start = declaration.length - callee.length;
+		var start = declaration.byteLength() - callee.byteLength();
 		return start > 0
-			&& StringTools.fastCodeAt(declaration, start - 1) == ".".code
-			&& callee.indexOf(".") > 0
-			&& declaration.substr(start) == callee;
+			&& ByteText.at(declaration, start - 1) == ".".code
+			&& callee.contains(".")
+			&& !callee.startsWith(".")
+			&& declaration.endsWith(callee);
 	}
 
 	/**

@@ -78,7 +78,7 @@ function expectWidth(root:RenderNode, width:Float):Void
 	});
 	expectWidth(harness.show(describe("a")), 1.0);
 	// An equal input keeps it, though the text and the closure are other objects.
-	harness.show(describe("ab".substring(0, 1)));
+	harness.show(describe("ab".removeSuffix("b")));
 	Expect.equal(runs, 1);
 	expectWidth(harness.show(describe("abc")), 3.0);
 	Expect.equal(runs, 2);

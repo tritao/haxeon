@@ -1,6 +1,7 @@
 package compiler.modules;
 
 import compiler.compilation.CompilationContext;
+import compiler.core.ByteText;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.core.StdlibNames;
@@ -70,8 +71,8 @@ class CodeIdentityTable {
 
 	/** `template` with the text between the markers replaced by the table literal. */
 	public static function render(template:String, identities:Map<String, String>):String {
-		var begin = template.indexOf(BEGIN), end = template.indexOf(END);
-		if (begin < 0 || end < begin)
+		var opened = template.splitOnce(BEGIN), begin = template.find(BEGIN), end = template.find(END);
+		if (opened == null || begin == null || end == null || end.isBefore(begin))
 			throw new InternalError('Module "${StdlibNames.CODE_IDENTITY_TABLE}" has no identity markers');
 		var names = [for (name in identities.keys()) name];
 		names.sort(Reflect.compare);
@@ -82,7 +83,7 @@ class CodeIdentityTable {
 			lines.add(identities.get(name));
 			lines.add("\\n");
 		}
-		return template.substring(0, begin + BEGIN.length) + '"' + lines.toString() + '"' + template.substring(end);
+		return opened.before + BEGIN + '"' + lines.toString() + '"' + template.slice(end);
 	}
 
 	/**
@@ -194,7 +195,7 @@ class CodeIdentityTable {
 		dependencies.sort(Reflect.compare);
 		for (identity in dependencies)
 			text.add("\nneeds " + identity);
-		return TextDigest.sha256(text.toString()).substr(0, 32);
+		return ByteText.slice(TextDigest.sha256(text.toString()), 0, 32);
 	}
 
 	static function requiredState(source:Map<String, ModuleState>, name:String):ModuleState {
@@ -241,9 +242,12 @@ class CodeIdentityTable {
 		// An executable is tens of megabytes, too much to read at every start only to know it.
 		var linked = std.process.ProgramIdentity.linked();
 		if (linked != null) {
-			known = linked.substr(0, 32);
-			cachedVersion = known;
-			return known;
+			var version:String = linked;
+			if (version.byteLength() > 32)
+				version = ByteText.slice(version, 0, 32);
+			known = version;
+			cachedVersion = version;
+			return version;
 		}
 		#end
 		var program = Sys.programPath(), hashes = [];
@@ -252,7 +256,7 @@ class CodeIdentityTable {
 				hashes.push("identity:" + File.getContent(program + TextDigest.PROGRAM_IDENTITY_SUFFIX));
 			else if (StringTools.endsWith(program, ".hx")) {
 				var root = haxe.io.Path.directory(program);
-				while (root.length > 1 && haxe.io.Path.withoutDirectory(root) != "compiler")
+				while (root.byteLength() > 1 && haxe.io.Path.withoutDirectory(root) != "compiler")
 					root = haxe.io.Path.directory(root);
 				hashTree(root, hashes);
 			} else {
@@ -264,7 +268,7 @@ class CodeIdentityTable {
 		} catch (_:haxe.Exception) {
 			hashes.push("unreadable:" + program);
 		}
-		known = TextDigest.sha256(hashes.join("\n")).substr(0, 32);
+		known = ByteText.slice(TextDigest.sha256(hashes.join("\n")), 0, 32);
 		cachedVersion = known;
 		return known;
 	}

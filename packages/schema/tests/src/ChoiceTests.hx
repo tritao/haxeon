@@ -50,7 +50,9 @@ function networkError(source:String):String return switch network(source) {
 
 function schemaError(field:String):String
 	return switch Schema.parse('schema "a" { block "a" { field "x" { $field } } }') {
-		case Err(message): message.substring(message.indexOf("): ") + 3);
+		case Err(message):
+			var parts = message.splitOnce("): ");
+			parts == null ? message : parts.after;
 		case Ok(_): throw Exception('Expected an error in $field');
 	}
 

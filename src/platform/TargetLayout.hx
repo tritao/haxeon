@@ -64,7 +64,7 @@ class TargetLayout {
 		]);
 
 	public function objectPath(packageName:String, source:String):String {
-		var relative = StringTools.startsWith(source, "native/") ? source.substr("native/".length) : source;
+		var relative = StringTools.startsWith(source, "native/") ? source.removePrefix("native/") : source;
 		return Path.join([
 			packageRoot(packageName),
 			Path.withoutExtension(relative) + environment.toolchain.objectSuffix

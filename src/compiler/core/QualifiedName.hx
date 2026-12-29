@@ -1,10 +1,12 @@
 package compiler.core;
 
+import compiler.core.ByteText;
+
 /** Operations on canonical dot-separated compiler names. */
 class QualifiedName {
 	public static function parent(path:String):Null<String> {
-		var separator = path.lastIndexOf(".");
-		return separator < 0 ? null : path.substring(0, separator);
+		var separator = path.findLast(".");
+		return separator == null ? null : path.slice(path.startIndex(), separator);
 	}
 
 	public static function parentOrEmpty(path:String):String {
@@ -13,28 +15,28 @@ class QualifiedName {
 	}
 
 	public static function first(path:String):String {
-		var separator = path.indexOf(".");
-		return separator < 0 ? path : path.substring(0, separator);
+		var separator = path.find(".");
+		return separator == null ? path : path.slice(path.startIndex(), separator);
 	}
 
 	public static function last(path:String):String {
-		var separator = path.lastIndexOf(".");
-		return separator < 0 ? path : path.substring(separator + 1, path.length);
+		var separator = path.findLast(".");
+		return separator == null ? path : path.slice(path.indexAfter(separator));
 	}
 
 	/** Whether `path` is `owner + "." + name`, found without building it. */
 	public static function isMember(path:String, owner:String, name:String):Bool
-		return path.length == owner.length + 1 + name.length && path.charCodeAt(owner.length) == 46
-			&& StringTools.startsWith(path, owner) && StringTools.endsWith(path, name);
+		return path.byteLength() == owner.byteLength() + 1 + name.byteLength()
+			&& ByteText.at(path, owner.byteLength()) == ".".code && path.startsWith(owner) && path.endsWith(name);
 
 	public static function split(path:String):Array<String> {
-		var parts:Array<String> = [], start = 0;
-		for (cursor in 0...path.length)
-			if (path.charCodeAt(cursor) == 46) {
-				parts.push(path.substring(start, cursor));
+		var parts:Array<String> = [], length = path.byteLength(), start = 0;
+		for (cursor in 0...length)
+			if (ByteText.at(path, cursor) == ".".code) {
+				parts.push(ByteText.slice(path, start, cursor));
 				start = cursor + 1;
 			}
-		parts.push(path.substring(start, path.length));
+		parts.push(ByteText.slice(path, start, length));
 		return parts;
 	}
 
@@ -45,15 +47,15 @@ class QualifiedName {
 	public static function byOwner<V>(table:Map<String, V>):Map<String, Map<String, V>> {
 		var result:Map<String, Map<String, V>> = [];
 		for (key => value in table) {
-			var separator = key.lastIndexOf(".");
-			if (separator < 0)
+			var separator = key.findLast(".");
+			if (separator == null)
 				continue;
-			var owner = key.substring(0, separator), members = result.get(owner);
+			var owner = key.slice(key.startIndex(), separator), members = result.get(owner);
 			if (members == null) {
 				members = [];
 				result.set(owner, members);
 			}
-			members.set(key.substring(separator + 1, key.length), value);
+			members.set(key.slice(key.indexAfter(separator)), value);
 		}
 		return result;
 	}

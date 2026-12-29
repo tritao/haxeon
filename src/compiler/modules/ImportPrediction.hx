@@ -1,5 +1,8 @@
 package compiler.modules;
 
+import compiler.core.ByteText;
+import compiler.core.QualifiedName;
+
 /**
  * The modules an unparsed module's text names, so the graph walk's parses can be made together (`ModuleAnalyzer.prefetchParses`).
  *
@@ -52,9 +55,9 @@ class ImportPrediction {
 	/** The modules of `modules` that `state`'s text names, qualified or in its own package. Reads only, so safe in parallel. */
 	static function names(modules:Map<String, ModuleState>, state:ModuleState):Array<String> {
 		var text = state.source.text,
-			length = text.length,
-			dot = state.name.lastIndexOf("."),
-			prefix = dot < 0 ? "" : state.name.substr(0, dot + 1),
+			length = text.byteLength(),
+			owner = QualifiedName.parent(state.name),
+			prefix = owner == null ? "" : owner + ".",
 			found:Array<String> = [],
 			seen:Map<String, Bool> = [],
 			index = 0;
@@ -65,23 +68,23 @@ class ImportPrediction {
 					found.push(name);
 			}
 		while (index < length) {
-			if (!isStart(StringTools.fastCodeAt(text, index))) {
+			if (!isStart(ByteText.at(text, index))) {
 				index++;
 				continue;
 			}
 			var start = index, segment = index;
 			while (true) {
 				index++;
-				while (index < length && isPart(StringTools.fastCodeAt(text, index)))
+				while (index < length && isPart(ByteText.at(text, index)))
 					index++;
 				// A module is named as a type is, so only a capitalized segment ends one.
-				if (isUpper(StringTools.fastCodeAt(text, segment))) {
-					add(text.substring(start, index));
+				if (isUpper(ByteText.at(text, segment))) {
+					add(ByteText.slice(text, start, index));
 					if (segment == start && prefix != "")
-						add(prefix + text.substring(start, index));
+						add(prefix + ByteText.slice(text, start, index));
 				}
-				if (index + 1 >= length || StringTools.fastCodeAt(text, index) != ".".code
-					|| !isStart(StringTools.fastCodeAt(text, index + 1)))
+				if (index + 1 >= length || ByteText.at(text, index) != ".".code
+					|| !isStart(ByteText.at(text, index + 1)))
 					break;
 				segment = ++index;
 			}

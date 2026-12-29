@@ -1,5 +1,6 @@
 package compiler.modules;
 
+import compiler.core.QualifiedName;
 import compiler.compilation.ModuleFunctionEdges;
 import compiler.compilation.ModuleFunctionEdges.UnitIrFacts;
 import compiler.compilation.SessionState;
@@ -96,9 +97,9 @@ class UnitSelector {
 			for (name => unit in module.units.all) {
 				if (!saved(unit) && !deferred(unit))
 					continue;
-				var id = IrSymbol.of(name).id, dot = name.lastIndexOf(".");
+				var id = IrSymbol.of(name).id, ownerName = QualifiedName.parent(name);
 				owners.set(id, {module: module, name: name});
-				var owner = dot < 0 ? null : classes.get(name.substr(0, dot));
+				var owner = ownerName == null ? null : classes.get(ownerName);
 				if (owner != null) {
 					var list = members.get(owner);
 					if (list == null)
@@ -165,9 +166,9 @@ class UnitSelector {
 				return false;
 			var ownerMod = state.declarationOwners.get(factName);
 			if (ownerMod == null) {
-				var dot = factName.lastIndexOf(".");
-				if (dot > 0)
-					ownerMod = state.declarationOwners.get(factName.substr(0, dot));
+				var factOwner = QualifiedName.parent(factName);
+				if (factOwner != null && factOwner != "")
+					ownerMod = state.declarationOwners.get(factOwner);
 			}
 			if (ownerMod == null || modules.exists(ownerMod))
 				return false;
@@ -387,9 +388,9 @@ class UnitSelector {
 			var id = IrSymbol.of(target).id;
 			uses.set(id, true);
 			if (!owners.exists(id)) {
-				var dot = target.lastIndexOf(".");
-				if (dot > 0)
-					addClass(IrSymbol.of(target.substr(0, dot)).id, uses);
+				var owner = QualifiedName.parent(target);
+				if (owner != null && owner != "")
+					addClass(IrSymbol.of(owner).id, uses);
 			}
 		}
 		function create(className:String):Void

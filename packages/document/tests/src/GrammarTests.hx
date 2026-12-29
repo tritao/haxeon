@@ -101,8 +101,9 @@ function expectProblem(source:String, token:String, message:String):Void {
 	final file = doc.files[0];
 	Expect.that(doc.referenceAt(file, reference.start) == reference
 		&& doc.referenceAt(file, reference.end - 1) == reference);
-	Expect.that(doc.referenceAt(file, reference.end) == null && doc.referenceAt(file, source.indexOf("#w1")) == null);
-	Expect.that(doc.referenceAt(file, source.indexOf("#41484D")) == null);
+	Expect.that(doc.referenceAt(file, reference.end) == null && doc.referenceAt(file,
+		byteOffsetOf(source, "#w1")) == null);
+	Expect.that(doc.referenceAt(file, byteOffsetOf(source, "#41484D")) == null);
 	Expect.equal(doc.referencesTo("p2").length, 1);
 	Expect.equal(doc.edit([{field: fields[0], text: "#other"}]).unwrap().references[0].id, "other");
 }
@@ -267,4 +268,12 @@ function valueOf(source:String):Expression return Document.parse('a { x = $sourc
 	Expect.equal(range.describe(), "2:14");
 	Expect.equal(block.idRange()?.describe() ?? "", "2:9");
 	Expect.that(block.range().from().column == 3 && block.interior().from().column == 13);
+}
+
+/** The byte of `source` where `needle`, which it holds, starts: what a span of the source counts. */
+function byteOffsetOf(source:String, needle:String):Int {
+	var parts = source.splitOnce(needle);
+	if (parts == null)
+		throw 'Needle "$needle" not found';
+	return parts.before.byteLength();
 }

@@ -1742,7 +1742,7 @@ class FrameworkSmoke {
 			pageEditor.placeCaret(3, false);
 			context.key(UiEventKind.KeyDown, UiKey.PageDown, haxeon.ui.core.UiEvent.UiModifier.empty());
 			var pageEnd = pageEditor.selectionFocus;
-			if (pageEnd <= 14 || pageEnd >= pageText.length
+			if (pageEnd <= 14 || pageEnd >= pageText.codePointCount()
 				|| pageEnd % 11 != 3) {
 				throw new Exception("PageDown did not move a page while preserving the column");
 			}
@@ -3986,7 +3986,7 @@ class FrameworkSmoke {
 			if (entry.name == "effects") effectDescription = entry.describe();
 		}
 		if (!effectsDiff.changed || effectsDiff.impact != StyleImpact.Composite || effectComputed.entries().length
-			< StyleProperty.all().length || effectDescription.indexOf("[blur(12") != 0) {
+			< StyleProperty.all().length || !effectDescription.startsWith("[blur(12")) {
 			return 244;
 		}
 		var decorationContractResult = decorationStyleContract();
@@ -4633,7 +4633,7 @@ class FrameworkSmoke {
 		var inspectedBackgroundSource:Null<StyleSource> = inspected[0].computedStyle == null
 			? null : inspected[0].computedStyle.source(StyleProperty.Background);
 		if (inspected.length != 2 || inspected[0].label != "Themed" || inspected[1].parentId != inspected[0].id
-			|| context.dumpTree().length == 0 || context.auditAccessibility().length != 0
+			|| context.dumpTree().isEmpty() || context.auditAccessibility().length != 0
 			|| inspected[0].styleType != "button" || inspected[0].computedStyle == null
 			|| inspectedBackgroundSource == null || inspectedBackgroundSource.selector != "button:disabled"
 			|| !inspected[0].interactionStates.contains(StyleState.Disabled)) {
@@ -6684,7 +6684,7 @@ class FrameworkSmoke {
 		paletteRoot.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.CollectionItem) {
 				resultRows++;
-				if (node.semantics.label == null || node.semantics.label.length == 0) nestedButtons++;
+				if (node.semantics.label == null || node.semantics.label.isEmpty()) nestedButtons++;
 			}
 			if (node.styleType == "button") nestedButtons++;
 		});
@@ -7788,7 +7788,7 @@ class FrameworkSmoke {
 			return failDock();
 		if (!model.restore(snapshot)) return failDock();
 		var snapshotJson = model.snapshotJson();
-		if (snapshotJson == null || snapshotJson.length == 0 || !model.restoreJson(snapshotJson)) return failDock();
+		if (snapshotJson == null || snapshotJson.isEmpty() || !model.restoreJson(snapshotJson)) return failDock();
 		var storage = new SmokeDockStorage();
 		DockWorkspaceStorage.save(model, storage, "editor");
 		if (!DockWorkspaceStorage.restore(model, storage, "editor") || DockWorkspaceStorage.restore(model,

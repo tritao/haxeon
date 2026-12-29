@@ -250,11 +250,12 @@ class EditorResizeTests {
 		var wrappedText = "one two three four five six";
 		var wrapped = new TextEditorLayout(fonts, wrappedText, 60.0, style, wrappedStyle);
 		defer wrapped.dispose();
-		if (wrapped.underlineRects(0, wrappedText.length, -1.0e30, 1.0e30) != null)
+		if (wrapped.underlineRects(0, wrappedText.codePointCount(), -1.0e30, 1.0e30) != null)
 			throw new Exception("Wrapped text did not fall back to selectionRangeRects");
-		var wrappedActual = new TextDecoration(0, wrappedText.length, red, WavyUnderline).rectangles(wrapped, -1.0e30,
+		var wrappedActual = new TextDecoration(0, wrappedText.codePointCount(), red, WavyUnderline).rectangles(wrapped,
+			-1.0e30,
 			1.0e30);
-		var wrappedExpected = mergedSelectionRects(wrapped, 0, wrappedText.length, -1.0e30, 1.0e30);
+		var wrappedExpected = mergedSelectionRects(wrapped, 0, wrappedText.codePointCount(), -1.0e30, 1.0e30);
 		if (wrappedActual.length < 2)
 			throw new Exception("Wrapped text test fixture did not wrap into multiple rows");
 		checkRectsEqual(wrappedActual, wrappedExpected, "wrapped fallback parity");

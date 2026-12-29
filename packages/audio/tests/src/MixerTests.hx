@@ -43,14 +43,10 @@ import std.fs.Files;
 class MixerTests {
 	static function tinyWav():Bytes {
 		var bytes = Bytes.alloc(52);
-		var text = "RIFF";
-		for (index in 0...text.length)
-			bytes.set(index, text.charCodeAt(index));
+		Bytes.setString(bytes, 0, "RIFF");
 		bytes.set(4, 44);
-		for (index in 0...4)
-			bytes.set(8 + index, "WAVE".charCodeAt(index));
-		for (index in 0...4)
-			bytes.set(12 + index, "fmt ".charCodeAt(index));
+		Bytes.setString(bytes, 8, "WAVE");
+		Bytes.setString(bytes, 12, "fmt ");
 		bytes.set(16, 16);
 		bytes.set(20, 1);
 		bytes.set(22, 1);
@@ -60,8 +56,7 @@ class MixerTests {
 		bytes.set(29, 0x1f);
 		bytes.set(32, 1);
 		bytes.set(34, 8);
-		for (index in 0...4)
-			bytes.set(36 + index, "data".charCodeAt(index));
+		Bytes.setString(bytes, 36, "data");
 		bytes.set(40, 8);
 		for (index in 0...8)
 			bytes.set(44 + index, 128);
@@ -244,7 +239,7 @@ class MixerTests {
 			var deviceCount = Mixer.deviceCount();
 			if (deviceCount <= 0)
 				throw new Exception("Haxe audio device enumeration returned no playback devices");
-			if (Mixer.deviceName(0).length == 0)
+			if (Mixer.deviceName(0).isEmpty())
 				throw new Exception("Haxe audio device enumeration returned an empty device name");
 			Mixer.deviceIsDefault(0);
 			var deviceOptions = new DeviceOptions {sampleRate = 48000, channels = 2, noAutoStart = true};

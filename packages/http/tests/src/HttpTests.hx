@@ -1036,7 +1036,7 @@ private class HttpServerSmoke {
 			sseEx.complete.onComplete(outcome -> switch outcome {
 				case Success(Ok(resp)):
 					var text = resp.body.toString();
-					sseOk = resp.statusCode == 200 && text.indexOf("event: notice\nid: 1\ndata: hello-haxeon\n\n") >= 0;
+					sseOk = resp.statusCode == 200 && text.contains("event: notice\nid: 1\ndata: hello-haxeon\n\n");
 				case other: trace("SSE GET failed: " + other);
 			});
 			await(events, sseEx);

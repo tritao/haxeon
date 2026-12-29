@@ -99,9 +99,9 @@ class AstPredicates {
 	public static function patternCaptureName(name:String,
 			reference:Null<compiler.syntax.Ast.AstReference>):Null<String> {
 		var written = compiler.syntax.Ast.AstReference.bareName(reference) ?? name;
-		if (written == "_" || written.indexOf(".") >= 0)
+		if (written == "_" || written.contains("."))
 			return null;
-		var first = written.charCodeAt(0);
+		var first = written.codePointAt(written.startIndex());
 		return first != null && first >= "A".code && first <= "Z".code ? null : written;
 	}
 

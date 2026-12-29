@@ -367,7 +367,7 @@ class HxonParser {
 					fail('Comparisons do not chain: join two with "&&"');
 				compared = true;
 			}
-			pos += op.length;
+			pos += op.byteLength();
 			skip();
 			var right = expression(p, depth + 1);
 			left = {expression: Binary(op, left, right), start: start, end: last};

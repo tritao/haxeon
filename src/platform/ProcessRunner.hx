@@ -311,7 +311,7 @@ class ProcessRunner {
 			return {status: result.status, output: result.error};
 		var stdout = result.stdout.length == 0 ? "" : result.stdout.toString(),
 			stderr = result.stderr.length == 0 ? "" : result.stderr.toString();
-		return {status: result.status, output: stderr.length == 0 ? stdout : stdout + stderr};
+		return {status: result.status, output: stderr.isEmpty() ? stdout : stdout + stderr};
 	}
 
 	static function readStream(input:haxe.io.Input):Bytes {
@@ -370,7 +370,7 @@ class ProcessRunner {
 	static function keepText(output:haxe.io.BytesOutput, error:Bool):Void {
 		var text = output.getBytes().toString();
 		if (StringTools.endsWith(text, "\n"))
-			text = text.substr(0, text.length - 1);
+			text = text.removeSuffix("\n");
 		if (text == "")
 			return;
 		if (error)

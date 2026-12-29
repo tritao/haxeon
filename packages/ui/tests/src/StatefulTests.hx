@@ -421,7 +421,7 @@ class StatefulMain {
 			else if ((text == "↑" || text == "↓") && node.parent != null) {
 				var parts:Array<String> = [];
 				for (sibling in node.parent.children) {
-					if (sibling.text != null && sibling.text.length > 0) parts.push(sibling.text);
+					if (sibling.text != null && !sibling.text.isEmpty()) parts.push(sibling.text);
 				}
 				if (parts.length > 0) shown = parts.join(" ");
 			}

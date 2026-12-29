@@ -71,7 +71,7 @@ class OutputCapture {
 	static function deliver(target:(String) -> Void, line:Bytes):Void {
 		var text = line.toString();
 		if (StringTools.endsWith(text, "\r"))
-			text = text.substr(0, text.length - 1);
+			text = text.removeSuffix("\r");
 		try
 			target(text)
 		catch (_:haxe.Exception) {}

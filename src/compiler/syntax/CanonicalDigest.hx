@@ -171,14 +171,14 @@ class CanonicalDigest {
 			case Ignored:
 			case Lines:
 				string(span.file.path);
-				int(span.file.text.length == 0 ? 0 : span.file.lineAt(span.start));
+				int(span.file.text.isEmpty() ? 0 : span.file.lineAt(span.start));
 			case Offsets:
 				string(span.file.path);
 				int(span.start);
 				int(span.end);
 			case RelativeOffsets:
 				string(span.file.path);
-				int(span.file.text.length == 0 ? 0 : span.file.lineAt(span.start));
+				int(span.file.text.isEmpty() ? 0 : span.file.lineAt(span.start));
 				int(span.start - baseOffset);
 				int(span.end - baseOffset);
 		}

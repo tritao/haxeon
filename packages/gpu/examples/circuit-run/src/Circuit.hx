@@ -62,9 +62,9 @@ class Circuit {
 	/** The layout's tiles, row by row, as a round starts. */
 	static final startTiles = [for (row in layout)
 		for (x in 0...width)
-		switch row.charAt(x) {
-			case "#": Wall;
-			case ".": Node;
+		switch row.utf8Bytes().get(x) {
+			case "#".code: Wall;
+			case ".".code: Node;
 			case _: Floor;
 		}];
 	static final playerStart = startOf("P");
@@ -95,9 +95,10 @@ class Circuit {
 	/** The tile `marker` stands on in the layout. */
 	static function startOf(marker:String):Int {
 		for (y in 0...height) {
-			var x = layout[y].indexOf(marker);
-			if (x >= 0)
-				return y * width + x;
+			// The layout is ASCII, a byte a tile.
+			var row = layout[y], at = row.find(marker);
+			if (at != null)
+				return y * width + row.slice(row.startIndex(), at).byteLength();
 		}
 		throw new Exception('The layout has no "$marker"');
 	}
