@@ -1,6 +1,6 @@
 package cli;
 
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.UserCache;
 import project.PackageManifest;
 import std.fs.FileTree;
@@ -33,18 +33,18 @@ class ProgramProject {
 
 	/** Where the manifest is placed for resolution; nothing is read from or written to it. */
 	public function manifestPath():String
-		return Path.join([root, PackageManifest.TOML_NAME]);
+		return Paths.join([root, PackageManifest.TOML_NAME]);
 
 	/**
 	 * The directory of the program `key` names in the cache `name` (`~/.haxeon/cache/NAME`, or the directory `variable` gives),
 	 * created and marked as used now. The cache's other programs that have not been used for `UNUSED_SECONDS` are removed.
 	 */
 	public static function directory(name:String, variable:Null<String>, key:String):String {
-		var root = UserCache.directory(name, variable), directory = Path.join([root, key]);
+		var root = UserCache.directory(name, variable), directory = Paths.join([root, key]);
 		// Parents too: the first program makes its cache.
 		if (!FileSystem.exists(directory))
 			FileSystem.createDirectory(directory);
-		File.saveContent(Path.join([directory, LAST_RUN]), Std.string(Sys.time()));
+		File.saveContent(Paths.join([directory, LAST_RUN]), Std.string(Sys.time()));
 		prune(root, directory);
 		return directory;
 	}
@@ -58,10 +58,10 @@ class ProgramProject {
 	static function prune(root:String, current:String):Void {
 		var now = Sys.time();
 		for (name in FileSystem.readDirectory(root)) {
-			var directory = Path.join([root, name]);
+			var directory = Paths.join([root, name]);
 			if (directory == current || !FileSystem.isDirectory(directory))
 				continue;
-			var stamp = Path.join([directory, LAST_RUN]),
+			var stamp = Paths.join([directory, LAST_RUN]),
 				lastRun = FileSystem.exists(stamp)
 					? Std.parseFloat(File.getContent(stamp)) : FileSystem.stat(directory).mtime.getTime() / 1000;
 			if (Math.isNaN(lastRun) || now - lastRun > UNUSED_SECONDS)

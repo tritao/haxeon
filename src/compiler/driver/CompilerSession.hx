@@ -37,7 +37,6 @@ import compiler.types.analysis.PurityInference;
 import compiler.types.analysis.ScopeScratch;
 import haxe.Json;
 import haxe.io.Bytes;
-import haxe.io.Path;
 import std.fs.FileStamp;
 import sys.FileSystem;
 import sys.io.File;
@@ -244,10 +243,10 @@ class CompilerSession {
 	} {
 		return switch target {
 			case Wasm32 | WasmGc:
-				var interfaces = [Path.join([stdlib, "runtime/wasm/HaxeonHost.hxi"])];
-				var projections = [Path.join([stdlib, "runtime/wasm/HaxeonHost.hxmap"])];
+				var interfaces = [Paths.join([stdlib, "runtime/wasm/HaxeonHost.hxi"])];
+				var projections = [Paths.join([stdlib, "runtime/wasm/HaxeonHost.hxmap"])];
 				for (file in WasmBuiltinRuntime.hostInterfaceFiles()) {
-					var full = Path.join([stdlib, "runtime/wasm/" + file]);
+					var full = Paths.join([stdlib, "runtime/wasm/" + file]);
 					if (StringTools.endsWith(file, ".hxi"))
 						interfaces.push(full);
 					else
@@ -333,7 +332,7 @@ class CompilerSession {
 			var gone:Array<String> = [];
 			for (name => state in existing.modules) {
 				var path = state.source.path;
-				if (Path.isAbsolute(path)) {
+				if (Paths.isAbsolute(path)) {
 					if (!FileSystem.exists(path))
 						gone.push(name);
 					else
@@ -406,7 +405,7 @@ class CompilerSession {
 				report("reusing compiler session");
 			for (name => state in existing.modules) {
 				var path = state.source.path;
-				if (Path.isAbsolute(path)) {
+				if (Paths.isAbsolute(path)) {
 					var changed = readSource(path);
 					if (changed != null)
 						existing.refreshLoadedSource(name, changed);
@@ -618,7 +617,7 @@ class CompilerSession {
 			return false;
 		queryStore = store;
 		queryStoreTip = tip;
-		QueryStoreFiles.evict(haxe.io.Path.directory(store), store);
+		QueryStoreFiles.evict(Paths.directory(store), store);
 		return true;
 	}
 
@@ -669,7 +668,7 @@ class CompilerSession {
 			return false;
 		queryStore = store;
 		queryStoreTip = written;
-		QueryStoreFiles.evict(haxe.io.Path.directory(store), store);
+		QueryStoreFiles.evict(Paths.directory(store), store);
 		return true;
 	}
 
@@ -699,7 +698,7 @@ class CompilerSession {
 		final active:Compiler = current;
 		var byPath:Map<String, String> = [];
 		for (name => state in active.modules)
-			if (Path.isAbsolute(state.source.physicalPath))
+			if (Paths.isAbsolute(state.source.physicalPath))
 				byPath.set(Paths.key(state.source.physicalPath), name);
 		var replaced:Array<{name:String, text:String}> = [];
 		function restore():Void
@@ -868,7 +867,7 @@ class CompilerSession {
 				name: (StringTools.hex(sum.first, 8) + StringTools.hex(sum.second, 8)).toLowerCase()
 			};
 		}
-		return Path.join([FileSystem.absolutePath(root), named.name]);
+		return Paths.join([FileSystem.absolutePath(root), named.name]);
 	}
 
 	/** The name of the last configuration's store (`storeDirectory`). */
@@ -1039,8 +1038,8 @@ class CompilerSession {
 		});
 
 	static function relocatableFfiPath(path:String, stdlib:String):String {
-		var normalizedPath = StringTools.replace(Path.normalize(path), "\\", "/"),
-			normalizedStdlib = StringTools.replace(Path.normalize(stdlib), "\\", "/");
+		var normalizedPath = StringTools.replace(Paths.normalize(path), "\\", "/"),
+			normalizedStdlib = StringTools.replace(Paths.normalize(stdlib), "\\", "/");
 		if (normalizedStdlib != "" && !StringTools.endsWith(normalizedStdlib, "/"))
 			normalizedStdlib += "/";
 		if (normalizedStdlib != "" && StringTools.startsWith(normalizedPath, normalizedStdlib))

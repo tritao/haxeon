@@ -3,7 +3,7 @@ package cli.dev;
 import cli.dev.SuiteManifest.SuiteFilter;
 import cli.dev.ToolArtifacts.ToolRequest;
 import compiler.core.InternalError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import project.Sdk;
 
 /**
@@ -194,7 +194,7 @@ class DevCommand {
 	static function native(arguments:Array<String>, home:String):Int {
 		if (arguments.length > 1)
 			throw new InternalError("native takes at most a preset");
-		var environment = new build.BuildEnvironment(home, Path.join([home, "out"]));
+		var environment = new build.BuildEnvironment(home, Paths.join([home, "out"]));
 		return BuildMain.buildNative(environment, arguments.length == 1 ? arguments[0] : null);
 	}
 

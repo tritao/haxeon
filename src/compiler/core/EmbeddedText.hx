@@ -6,7 +6,6 @@ import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import haxe.crypto.Sha256;
 import haxe.io.Bytes;
-import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -26,13 +25,13 @@ class EmbeddedText {
 	 * reported, is in. `caller` is the function that embeds it, for messages.
 	 */
 	public function read(relative:String, span:SourceSpan, caller:String = "Embed.text", ?from:SourceFile):String {
-		if (relative.isEmpty() || Path.isAbsolute(relative))
+		if (relative.isEmpty() || Paths.isAbsolute(relative))
 			throw error('$caller requires a nonempty relative path', span);
 		for (index in 0...relative.byteLength())
 			if (ByteText.at(relative, index) == 0)
 				throw error('$caller paths cannot contain NUL', span);
-		var path = try Path.normalize(FileSystem.absolutePath(Path.join([
-			Path.directory((from ?? span.file).physicalPath),
+		var path = try Paths.normalize(FileSystem.absolutePath(Paths.join([
+			Paths.directory((from ?? span.file).physicalPath),
 			relative
 		])))
 			catch (_:haxe.Exception) throw error('Could not resolve embedded text "$relative"', span);

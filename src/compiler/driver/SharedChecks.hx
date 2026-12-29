@@ -1,5 +1,6 @@
 package compiler.driver;
 
+import compiler.core.Paths;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.SourcePackages;
@@ -265,7 +266,7 @@ private class SharedGroup {
 					sources.push(member.files.get(module) ?? place.physical);
 				} else if (known != place.physical) {
 					member.relocated.set(known, place.physical);
-					standIns.set(haxe.io.Path.directory(known), true);
+					standIns.set(Paths.directory(known), true);
 				}
 			}
 			for (name => shared in member.interfaces)

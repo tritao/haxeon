@@ -1,6 +1,6 @@
 package build.execution;
 
-import haxe.io.Path;
+import compiler.core.Paths;
 import std.bytes.Bytes;
 import std.fs.FileHandle;
 import std.fs.Files;
@@ -46,7 +46,7 @@ class JobServer {
 	public static function start(directory:String, tokens:Int):Null<JobServer> {
 		if (Sys.systemName() == "Windows" || tokens < 1)
 			return null;
-		var fifo = Path.join([directory, "jobserver-" + Std.string(Std.random(1000000000)) + ".fifo"]);
+		var fifo = Paths.join([directory, "jobserver-" + Std.string(Std.random(1000000000)) + ".fifo"]);
 		try {
 			Files.createDirectory(directory).unwrap();
 			if (Sys.command("mkfifo", ["-m", "600", fifo]) != 0) {

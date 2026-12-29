@@ -1,7 +1,7 @@
 package platform;
 
 import compiler.core.InternalError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.Target.TargetArch;
 import platform.Target.TargetOs;
 
@@ -28,27 +28,27 @@ class TargetLayout {
 		return environment.target;
 
 	public function packageRoot(packageName:String):String
-		return Path.join([environment.buildRoot, targetDirectory(), "native", packageName]);
+		return Paths.join([environment.buildRoot, targetDirectory(), "native", packageName]);
 
 	/**
 	 * Workspace builds give each distinct CMake (source, target) pair one directory, no matter how many
 	 * packages request it: `build` holds the CMake tree and `out` the runtime libraries.
 	 */
 	public function sharedCMakeRoot(name:String):String
-		return Path.join([environment.buildRoot, targetDirectory(), "cmake", name]);
+		return Paths.join([environment.buildRoot, targetDirectory(), "cmake", name]);
 
 	public function hashLinkModulePath(packageName:String):String
-		return Path.join([
+		return Paths.join([
 			environment.buildRoot,
 			targetDirectory(),
 			packageName == "" ? "main.hl" : packageName + ".hl"
 		]);
 
 	public function hashLinkPatchPath(packageName:String):String
-		return Path.join([environment.buildRoot, targetDirectory(), packageName + ".hlp"]);
+		return Paths.join([environment.buildRoot, targetDirectory(), packageName + ".hlp"]);
 
 	public function wasmModulePath(packageName:String):String
-		return Path.join([
+		return Paths.join([
 			environment.buildRoot,
 			targetDirectory(),
 			packageName == "" ? "main.wasm" : packageName + ".wasm"
@@ -56,7 +56,7 @@ class TargetLayout {
 
 	/** Stamp file written when a dependency package's compilation unit (`.hxcu`) has been compiled into the unit cache. */
 	public function compilationUnitStampPath(packageName:String):String
-		return Path.join([
+		return Paths.join([
 			environment.buildRoot,
 			targetDirectory(),
 			"units",
@@ -65,27 +65,27 @@ class TargetLayout {
 
 	public function objectPath(packageName:String, source:String):String {
 		var relative = StringTools.startsWith(source, "native/") ? source.removePrefix("native/") : source;
-		return Path.join([
+		return Paths.join([
 			packageRoot(packageName),
-			Path.withoutExtension(relative) + environment.toolchain.objectSuffix
+			Paths.withoutExtension(relative) + environment.toolchain.objectSuffix
 		]);
 	}
 
 	public function nativeStaticLibraryPath(packageName:String, libraryName:String):String
-		return Path.join([
+		return Paths.join([
 			packageRoot(packageName),
 			"lib" + libraryName + environment.toolchain.staticLibrarySuffix
 		]);
 
 	public function nativeSharedLibraryPath(packageName:String, libraryName:String):String
-		return Path.join([
+		return Paths.join([
 			packageRoot(packageName),
 			"lib" + libraryName + environment.toolchain.sharedLibrarySuffix
 		]);
 
 	/** CMake's default shared-library filename, placed in the package runtime directory. */
 	public function cmakeSharedLibraryPath(packageName:String, libraryName:String):String
-		return Path.join([
+		return Paths.join([
 			packageRoot(packageName),
 			(environment.target.os == TargetOs.Windows ? "" : "lib") + libraryName
 				+ environment.toolchain.sharedLibrarySuffix
@@ -93,33 +93,33 @@ class TargetLayout {
 
 	public function haxeonNativeLibraryPath(packageName:String):String {
 		if (environment.target.isAndroid())
-			return Path.join([
+			return Paths.join([
 				environment.buildRoot,
 				targetDirectory(),
 				"jniLibs",
 				androidAbi(),
 				"lib" + packageName + ".so"
 			]);
-		return Path.join([packageRoot(packageName), packageName + ".hdll"]);
+		return Paths.join([packageRoot(packageName), packageName + ".hdll"]);
 	}
 
 	public function ffiRoot(packageName:String, name:String):String
-		return Path.join([packageRoot(packageName), "ffi", safeFfiName(name)]);
+		return Paths.join([packageRoot(packageName), "ffi", safeFfiName(name)]);
 
 	public function ffiInterfacePath(packageName:String, name:String):String
-		return Path.join([ffiRoot(packageName, name), safeFfiName(name) + ".hxi"]);
+		return Paths.join([ffiRoot(packageName, name), safeFfiName(name) + ".hxi"]);
 
 	public function ffiProjectionPath(packageName:String, name:String):String
-		return Path.join([ffiRoot(packageName, name), "projection"]);
+		return Paths.join([ffiRoot(packageName, name), "projection"]);
 
 	public function ffiProjectionManifestPath(packageName:String, name:String):String
-		return Path.join([ffiRoot(packageName, name), "projection.sources"]);
+		return Paths.join([ffiRoot(packageName, name), "projection.sources"]);
 
 	public function ffiThunkSourcePath(packageName:String, name:String):String
-		return Path.join([ffiRoot(packageName, name), safeFfiName(name) + "-thunks.cpp"]);
+		return Paths.join([ffiRoot(packageName, name), safeFfiName(name) + "-thunks.cpp"]);
 
 	public function ffiNativeLibraryPath(packageName:String, name:String):String
-		return Path.join([
+		return Paths.join([
 			packageRoot(packageName),
 			"lib" + safeFfiName(name) + environment.toolchain.sharedLibrarySuffix
 		]);
@@ -130,17 +130,17 @@ class TargetLayout {
 
 	/** The directory of the item `name` of the package that `packageKey` tells from all others (`CompilerInputs.generatedSource`). */
 	public function generatorRoot(packageKey:String, name:String):String
-		return Path.join([environment.generatorDirectory, safeFfiName(packageKey), safeFfiName(name)]);
+		return Paths.join([environment.generatorDirectory, safeFfiName(packageKey), safeFfiName(name)]);
 
 	/** The `generatorDirectory` of builds in `buildRoot`, a project's or a workspace's. */
 	public static function generatorsBelow(buildRoot:String):String
-		return Path.join([buildRoot, "generators"]);
+		return Paths.join([buildRoot, "generators"]);
 
 	public function targetDirectory():String
 		return directoryFor(environment.target);
 
 	public static function projectBuildDirectory(root:String, outputDir:String, instrument:Bool):String
-		return Path.join([root, outputDir + (instrument ? "-instrument" : "")]);
+		return Paths.join([root, outputDir + (instrument ? "-instrument" : "")]);
 
 	public static function directoryFor(target:Target):String
 		return target.equals(Target.detectHost()) ? "host" : target.toString();

@@ -1,5 +1,6 @@
 package editor.debug;
 
+import compiler.core.Paths;
 using editor.debug.bytecode.Tools;
 import compiler.backend.hl.HlStaticLink;
 import editor.debug.bytecode.Data;
@@ -218,7 +219,7 @@ class Module {
 			fileIndexes.set(f, i);
 			var low = f.split("\\").join("/").toLowerCase();
 			fileIndexes.set(low, i);
-			var fileOnly = haxe.io.Path.withoutDirectory(low);
+			var fileOnly = Paths.withoutDirectory(low);
 			if (!fileIndexes.exists(fileOnly)) {
 				fileIndexes.set(fileOnly, i);
 				if (StringTools.endsWith(fileOnly, ".hx"))

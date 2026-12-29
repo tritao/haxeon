@@ -4,8 +4,8 @@ import build.HashLinkPath;
 import build.WorkspaceManifest;
 import build.provider.FfiProvider;
 import cli.CliBuildOptions.BuildOptions;
+import compiler.core.Paths;
 import compiler.core.UsageError;
-import haxe.io.Path;
 import platform.BuildOutput;
 import platform.ProcessRunner;
 import project.PackageManifest;
@@ -121,7 +121,7 @@ class LibraryCheck {
 
 	/** The libraries of the workspace at `path`, by manifest. One whose manifest cannot be read has failed already. */
 	static function find(path:String):Array<CheckedLibrary> {
-		var root = Path.addTrailingSlash(Path.normalize(WorkspaceManifest.load(path).root)),
+		var root = Paths.addTrailingSlash(Paths.normalize(WorkspaceManifest.load(path).root)),
 			found:Array<CheckedLibrary> = [];
 		for (manifestPath in WorkspaceFiles.load(path).manifests()) {
 			if (!PackageManifest.isToml(manifestPath))
@@ -137,7 +137,7 @@ class LibraryCheck {
 				if (manifest.entry != null)
 					continue;
 				var library = new CheckedLibrary(manifestPath, '${manifest.packageName} ($relative)');
-				if (!hasSources(manifest, Path.directory(manifestPath))) {
+				if (!hasSources(manifest, Paths.directory(manifestPath))) {
 					library.status = "skip";
 					library.output = "no .hx file in " + manifest.sourceRoots.join(", ");
 				}

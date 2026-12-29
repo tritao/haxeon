@@ -2,6 +2,7 @@ package compiler.driver;
 
 import compiler.Compiler;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.driver.CompilerRequest.PackageSourceRoot;
 import compiler.modules.ModulePath;
 import sys.FileSystem;
@@ -250,7 +251,7 @@ class SourceManifestLoader {
 	/** An absolute path with forward slashes and no `.` or `..` segments; a path that does not exist is resolved against the working directory too. */
 	static function canonicalPath(path:String):String {
 		var normalized = normalizePath(path);
-		return normalizePath(haxe.io.Path.normalize(haxe.io.Path.isAbsolute(normalized)
+		return normalizePath(Paths.normalize(Paths.isAbsolute(normalized)
 			? normalized : FileSystem.absolutePath(normalized)));
 	}
 

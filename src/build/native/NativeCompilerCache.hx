@@ -1,6 +1,6 @@
 package build.native;
 
-import haxe.io.Path;
+import compiler.core.Paths;
 import project.Sdk;
 import sys.FileSystem;
 
@@ -34,7 +34,7 @@ class NativeCompilerCache {
 		if (windows && (msvcToolset() == null || hasValue("CL") || hasValue("_CL_")))
 			return null;
 		var source = Sdk.source(home),
-			pinned = source == null ? null : Path.join([source, ".tools", "ccache", "ccache.exe"]);
+			pinned = source == null ? null : Paths.join([source, ".tools", "ccache", "ccache.exe"]);
 		if (windows && pinned != null)
 			return FileSystem.exists(pinned) ? pinned : null;
 		var search = Sys.getEnv("PATH");
@@ -43,7 +43,7 @@ class NativeCompilerCache {
 		for (directory in search.split(windows ? ";" : ":")) {
 			if (directory.isEmpty())
 				continue;
-			var candidate = Path.join([directory, windows ? "ccache.exe" : "ccache"]);
+			var candidate = Paths.join([directory, windows ? "ccache.exe" : "ccache"]);
 			if (FileSystem.exists(candidate) && !FileSystem.isDirectory(candidate))
 				return candidate;
 		}
@@ -104,8 +104,8 @@ class NativeCompilerCache {
 
 	/** The deepest directory that contains both paths. */
 	public static function commonDirectory(first:String, second:String):String {
-		var left = Path.normalize(first).split("/"),
-			right = Path.normalize(second).split("/"),
+		var left = Paths.normalize(first).split("/"),
+			right = Paths.normalize(second).split("/"),
 			shared:Array<String> = [];
 		for (index in 0...(left.length < right.length ? left.length : right.length)) {
 			if (left[index] != right[index])

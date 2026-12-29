@@ -1,6 +1,6 @@
 package cli.dev;
 
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.ProcessStatus;
 import sys.FileSystem;
 import sys.io.Process;
@@ -36,10 +36,10 @@ class FormatCommand {
 		}
 		var relatives = range != null ? rangeSources(home, range) : changed
 			? changedSources(home) : trackedSources(home),
-			files = [for (relative in relatives) Path.join([home, relative])];
+			files = [for (relative in relatives) Paths.join([home, relative])];
 		if (files.length == 0)
 			return 0;
-		var haxeon = Path.join([home, "scripts", "haxeon"]);
+		var haxeon = Paths.join([home, "scripts", "haxeon"]);
 		if (check) {
 			var ordered = batched(files,
 				batch -> ProcessStatus.run(haxeon, ["lint", "--only", "unused-imports,import-order"].concat(batch))),
@@ -109,7 +109,7 @@ class FormatCommand {
 		var seen:Map<String, Bool> = [], result = [];
 		for (name in names)
 			if (StringTools.endsWith(name, ".hx") && !isVendored(name) && !seen.exists(name)
-				&& FileSystem.exists(Path.join([
+				&& FileSystem.exists(Paths.join([
 					home,
 					name
 				]))) {

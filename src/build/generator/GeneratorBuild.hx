@@ -3,7 +3,7 @@ package build.generator;
 import build.execution.AtomicFile;
 import build.execution.ProcessLock;
 import compiler.core.UsageError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.TargetLayout;
 import project.CompilerInputs;
 import project.CompilerInputs.GeneratedSourceInputs;
@@ -56,7 +56,7 @@ class GeneratorBuild {
 			return last.module;
 		var module = switch config.kind {
 			case "hxon-schema":
-				HxonSchemaGenerator.generate(input, Path.withoutDirectory(inputPath), config.packageName, config.name,
+				HxonSchemaGenerator.generate(input, Paths.withoutDirectory(inputPath), config.packageName, config.name,
 					config.prefix, config.unitTypes);
 			default:
 				throw new UsageError('Unsupported generator kind "${config.kind}"');
@@ -75,7 +75,7 @@ class GeneratorBuild {
 	public static function update(generator:ResolvedGenerator, files:GeneratedSourceInputs):Bool {
 		if (holds(files.outputPath, generate(generator)) && holds(files.manifestPath, manifestOf(files)))
 			return false;
-		var release = ProcessLock.acquire(Path.join([files.directory, ".lock"]),
+		var release = ProcessLock.acquire(Paths.join([files.directory, ".lock"]),
 			'another build to generate ${files.outputPath}');
 		try {
 			var changedModule = publish(files.outputPath, generate(generator)),

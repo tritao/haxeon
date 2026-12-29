@@ -10,7 +10,7 @@ import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionFlags;
 import build.execution.ExecutionAction.ActionKind;
 import compiler.core.InternalError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.ProcessRunner;
 import platform.Target;
 import platform.Target.TargetAbi;
@@ -50,7 +50,7 @@ class NativeCMakeProvider {
 			source = ownTree.source,
 			invocation = CMakeInvocation.forTree(context.environment.target, home,
 				[context.environment.projectRoot, source], ninja),
-			cmakeInputs = [Path.join([source, "CMakeLists.txt"])].concat(resolvedPackage.nativeCMakeInputs),
+			cmakeInputs = [Paths.join([source, "CMakeLists.txt"])].concat(resolvedPackage.nativeCMakeInputs),
 			shared = context.sharedNative,
 			identity = ownTree.identity,
 			sharedRoot = ownTree.root,
@@ -72,7 +72,7 @@ class NativeCMakeProvider {
 				legacyOutput = if (shared) {
 			var root = sharedRoot
 				?? throw new InternalError('Shared CMake package "${resolvedPackage.name}" has no root');
-			cmakeLibrary == null ? Path.join([root, "out", cmake.target]) : Path.join([
+			cmakeLibrary == null ? Paths.join([root, "out", cmake.target]) : Paths.join([
 				root,
 				"out",
 				libraryPrefix + cmakeLibrary + context.environment.toolchain.sharedLibrarySuffix
@@ -80,11 +80,11 @@ class NativeCMakeProvider {
 		} else if (cached) {
 			var root = sharedRoot
 				?? throw new InternalError('Cached CMake package "${resolvedPackage.name}" has no root');
-			cmakeLibrary == null ? Path.join([
+			cmakeLibrary == null ? Paths.join([
 				root,
 				"out",
 				resolvedPackage.name + ".hdll"
-			]) : Path.join([
+			]) : Paths.join([
 				root,
 				"out",
 				libraryPrefix + cmakeLibrary + context.environment.toolchain.sharedLibrarySuffix
@@ -93,10 +93,10 @@ class NativeCMakeProvider {
 			cmakeLibrary == null ? layout.haxeonNativeLibraryPath(resolvedPackage.name)
 				: layout.cmakeSharedLibraryPath(resolvedPackage.name, cmakeLibrary);
 		},
-			outputDirectory = Path.directory(legacyOutput),
+			outputDirectory = Paths.directory(legacyOutput),
 			outputs = cmake.libraries.length == 0 ? [legacyOutput] : [
 				for (name in cmake.libraries)
-					Path.join([
+					Paths.join([
 						outputDirectory,
 						(context.environment.target.os == TargetOs.Windows ? "" : "lib") + name
 							+ context.environment.toolchain.sharedLibrarySuffix
@@ -104,7 +104,7 @@ class NativeCMakeProvider {
 			],
 			runDirectory = shared ? source : resolvedPackage.root,
 			publishedDirectory = layout.packageRoot(resolvedPackage.name),
-			publishScript = Path.join([
+			publishScript = Paths.join([
 				scripts,
 				"haxeon-publish.cmake"
 			]),
@@ -166,12 +166,12 @@ class NativeCMakeProvider {
 		}
 		configureArguments.push(CMakeInvocation.projectInclude(home));
 		for (file in ["haxeon-native.cmake", "haxeon-frame-pointers.cmake"])
-			cmakeInputs.push(Path.join([scripts, file]));
+			cmakeInputs.push(Paths.join([scripts, file]));
 		var instrumenting = instrumentArguments(context);
 		for (argument in instrumenting)
 			configureArguments.push(argument);
 		if (instrumenting.length > 0)
-			cmakeInputs.push(Path.join([scripts, "haxeon-instrument.cmake"]));
+			cmakeInputs.push(Paths.join([scripts, "haxeon-instrument.cmake"]));
 		// Builds in other worktrees and editors use the same shared trees. Each step holds the tree's lock only while it
 		// runs (an OS file lock, released when the process ends), so the Haxe compiles of different builds still overlap.
 		// A step that another build ran after this one began is skipped under the lock (`EXPECT` names what it leaves).
@@ -186,7 +186,7 @@ class NativeCMakeProvider {
 					"-DHOLDER=haxeon build " + context.environment.projectRoot,
 				].concat(extra == null ? [] : extra).concat([
 					"-P",
-					Path.join([scripts, "haxeon-locked.cmake"]),
+					Paths.join([scripts, "haxeon-locked.cmake"]),
 					"--",
 					command
 				]).concat(arguments), runDirectory, compilerCache);
@@ -198,18 +198,18 @@ class NativeCMakeProvider {
 			ExecutionAction.create(configureId, [
 				for (dependency in dependencyTrees)
 					configureAction(dependency.identity, context)
-			].concat(probeId == null ? [] : [probeId]), cmakeInputs, [Path.join([
+			].concat(probeId == null ? [] : [probeId]), cmakeInputs, [Paths.join([
 				buildDirectory,
 				"CMakeCache.txt"
 			])],
 				'Configure CMake package $identity',
 				locked("cmake", configureArguments, [
 					"-DSTEP=configure",
-					"-DCACHE_FILE=" + Path.join([buildDirectory, "CMakeCache.txt"]),
+					"-DCACHE_FILE=" + Paths.join([buildDirectory, "CMakeCache.txt"]),
 					"-DSOURCE=" + source,
-					"-DEXPECT=" + Path.join([buildDirectory, "CMakeCache.txt"])
+					"-DEXPECT=" + Paths.join([buildDirectory, "CMakeCache.txt"])
 				].concat(probe == null ? [] : [
-					"-DSEED=" + Path.join([probe.build, "CMakeFiles"]),
+					"-DSEED=" + Paths.join([probe.build, "CMakeFiles"]),
 					"-DSEED_MARK=" + probe.marker
 				])), new ActionFlags().orderOnly().local().underSharedLock(cached)),
 			ExecutionAction.create(buildId, [configureId].concat([
@@ -245,7 +245,7 @@ class NativeCMakeProvider {
 					"-DPROBE_MARK=" + probe.marker,
 					"-DEXPECT=" + probe.marker,
 					"-P",
-					Path.join([scripts, "haxeon-locked.cmake"]),
+					Paths.join([scripts, "haxeon-locked.cmake"]),
 					"--",
 					"cmake",
 					"-C",
@@ -261,7 +261,7 @@ class NativeCMakeProvider {
 		// and scripts load this project's libraries from. Files that are already identical are left alone, so a library a
 		// running program holds is not rewritten.
 		if (cached) {
-			var published = [for (output in outputs) Path.join([publishedDirectory, Path.withoutDirectory(output)])];
+			var published = [for (output in outputs) Paths.join([publishedDirectory, Paths.withoutDirectory(output)])];
 			actions.push(ExecutionAction.create(publishId, [buildId], [publishScript], published,
 				'Publish CMake package $identity -> $publishedDirectory',
 				locked("cmake", [
@@ -346,7 +346,7 @@ class NativeCMakeProvider {
 			return [];
 		var home = context.compilerHome;
 		return [
-			"-DHAXEON_INSTRUMENT_HOOKS=" + Path.join([
+			"-DHAXEON_INSTRUMENT_HOOKS=" + Paths.join([
 				build.HashLinkPath.libraryDirectory(home),
 				msvcX64 ? "hlprof_penter.lib" : "libhlprof_hooks.a"
 			]),
@@ -362,7 +362,7 @@ class NativeCMakeProvider {
 		if (native == null || native.cmake == null)
 			return null;
 		var root = tree(resolvedPackage, context).root;
-		return root == null ? null : Path.join([root, "out"]);
+		return root == null ? null : Paths.join([root, "out"]);
 	}
 
 	/**
@@ -379,14 +379,14 @@ class NativeCMakeProvider {
 		if (cmake == null)
 			throw new InternalError('Package "${resolvedPackage.name}" has no native.cmake provider');
 		var cached = !context.sharedNative && context.nativeCache != null,
-			sourcePath = Path.normalize(Path.join([resolvedPackage.root, cmake.source])),
+			sourcePath = Paths.normalize(Paths.join([resolvedPackage.root, cmake.source])),
 			source = cached ? NativeCache.canonical(sourcePath) : sourcePath,
 			// CMake rejects a cache created by another generator, so Ninja trees get their own directory.
 			buildTree = ninjaAvailable(context.environment.target, context.compilerHome) ? "cmake-ninja" : "cmake";
 		if (context.sharedNative) {
 			var identity = sharedName(source, cmake.target, context.environment.projectRoot),
 				root = context.layout.sharedCMakeRoot(identity);
-			return {identity: identity, source: source, root: root, buildDirectory: Path.join([root, buildTree])};
+			return {identity: identity, source: source, root: root, buildDirectory: Paths.join([root, buildTree])};
 		}
 		var nativeCache = context.nativeCache;
 		if (!context.sharedNative && nativeCache != null) {
@@ -406,14 +406,14 @@ class NativeCMakeProvider {
 				identity: resolvedPackage.name,
 				source: source,
 				root: root,
-				buildDirectory: Path.join([root, buildTree])
+				buildDirectory: Paths.join([root, buildTree])
 			};
 		}
 		return {
 			identity: resolvedPackage.name,
 			source: source,
 			root: null,
-			buildDirectory: Path.join([context.layout.packageRoot(resolvedPackage.name), buildTree])
+			buildDirectory: Paths.join([context.layout.packageRoot(resolvedPackage.name), buildTree])
 		};
 	}
 
@@ -465,15 +465,15 @@ class NativeCMakeProvider {
 			actions:Array<ExecutionAction>):Null<ExecutionAction> {
 		if (context.sharedNative)
 			return null;
-		var root = Path.directory(context.layout.packageRoot("package"));
+		var root = Paths.directory(context.layout.packageRoot("package"));
 		if (root.contains(";") || !sys.FileSystem.exists(root) || !sys.FileSystem.isDirectory(root))
 			return null;
 		var publishing = [for (action in actions) action.id.key() => true];
 		var stale:Array<String> = [], unpublished:Array<String> = [];
 		for (name in sys.FileSystem.readDirectory(root)) {
-			var directory = Path.join([root, name]);
+			var directory = Paths.join([root, name]);
 			if (name.contains(";") || !sys.FileSystem.isDirectory(directory)
-				|| !sys.FileSystem.exists(Path.join([directory, ".haxeon-published"])))
+				|| !sys.FileSystem.exists(Paths.join([directory, ".haxeon-published"])))
 				continue;
 			if (!kept.exists(name))
 				stale.push(directory);
@@ -493,7 +493,7 @@ class NativeCMakeProvider {
 				]);
 		var windows = Sys.systemName() == "Windows";
 		function normalizedPath(path:String):String {
-			var normalized = Path.normalize(path);
+			var normalized = Paths.normalize(path);
 			return windows ? normalized.toLowerCase() : normalized;
 		}
 		var unpublishedPrefixes = [for (directory in unpublished) normalizedPath(directory) + "/"];
@@ -515,7 +515,7 @@ class NativeCMakeProvider {
 			"-DPRUNE=" + stale.join(";"),
 			"-DUNPUBLISH=" + unpublished.join(";"),
 			"-P",
-			Path.join([Sdk.cmakeDirectory(home), "haxeon-publish.cmake"])
+			Paths.join([Sdk.cmakeDirectory(home), "haxeon-publish.cmake"])
 		], context.environment.projectRoot, new Map()), new ActionFlags().delegated());
 	}
 
@@ -620,7 +620,7 @@ class NativeCMakeProvider {
 			for (resolvedPackage in project.packages.packages) {
 				var native = resolvedPackage.manifest.native;
 				if (native != null && native.cmake != null)
-					paths.push(Path.normalize(Path.join([resolvedPackage.root, native.cmake.source])));
+					paths.push(Paths.normalize(Paths.join([resolvedPackage.root, native.cmake.source])));
 			}
 		NativeCache.resolveAll(paths);
 	}
@@ -650,9 +650,9 @@ class NativeCMakeProvider {
 		var paths = [origin];
 		for (dependency in dependencyTrees)
 			if (dependency.root != null)
-				paths.push(origin + "/../../" + Path.withoutDirectory(dependency.root) + "/out");
+				paths.push(origin + "/../../" + Paths.withoutDirectory(dependency.root) + "/out");
 		for (dependency in dependencies)
-			paths.push(origin + "/../" + Path.withoutDirectory(context.layout.packageRoot(dependency.name)));
+			paths.push(origin + "/../" + Paths.withoutDirectory(context.layout.packageRoot(dependency.name)));
 		return [
 			"-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON",
 			"-DCMAKE_INSTALL_RPATH=" + paths.join(";"),
@@ -673,11 +673,11 @@ class NativeCMakeProvider {
 		var generated = CMakeInvocation.cacheEntry(buildDirectory, "CMAKE_HOME_DIRECTORY");
 		if (generated == null || sameDirectory(generated, source))
 			return;
-		sys.FileSystem.deleteFile(Path.join([buildDirectory, "CMakeCache.txt"]));
+		sys.FileSystem.deleteFile(Paths.join([buildDirectory, "CMakeCache.txt"]));
 	}
 
 	static function sameDirectory(first:String, second:String):Bool {
-		if (Path.normalize(first) == Path.normalize(second))
+		if (Paths.normalize(first) == Paths.normalize(second))
 			return true;
 		return sys.FileSystem.exists(first) && sys.FileSystem.exists(second)
 			&& sys.FileSystem.fullPath(first) == sys.FileSystem.fullPath(second);
@@ -685,7 +685,7 @@ class NativeCMakeProvider {
 
 	/** Stable directory-safe identity of a CMake source and target, relative to the workspace when possible. */
 	static function sharedName(source:String, target:String, root:String):String {
-		var normalizedRoot = Path.addTrailingSlash(Path.normalize(root)),
+		var normalizedRoot = Paths.addTrailingSlash(Paths.normalize(root)),
 			relative = StringTools.startsWith(source, normalizedRoot) ? source.removePrefix(normalizedRoot) : source,
 			name = new EReg("[^A-Za-z0-9_]+", "g").replace(relative, "-");
 		while (StringTools.startsWith(name, "-"))
@@ -705,7 +705,7 @@ class NativeCMakeProvider {
 	public static function ninjaExecutable(home:String):String {
 		var source = Sdk.source(home),
 			binary = Sys.systemName() == "Windows" ? "ninja.exe" : "ninja",
-			pinned = source == null ? null : Path.join([source, ".tools", "ninja", binary]);
+			pinned = source == null ? null : Paths.join([source, ".tools", "ninja", binary]);
 		return pinned != null && sys.FileSystem.exists(pinned) ? pinned : "ninja";
 	}
 
@@ -755,10 +755,10 @@ class NativeCMakeProvider {
 	static function cmakeLinkInput(outputDirectory:String, output:String, os:TargetOs, abi:TargetAbi):String {
 		if (os != TargetOs.Windows)
 			return output;
-		var baseName = Path.withoutExtension(Path.withoutDirectory(output));
+		var baseName = Paths.withoutExtension(Paths.withoutDirectory(output));
 		return switch abi {
-			case TargetAbi.Msvc: Path.join([outputDirectory, baseName + ".lib"]);
-			case TargetAbi.Gnu: Path.join([outputDirectory, "lib" + baseName + ".dll.a"]);
+			case TargetAbi.Msvc: Paths.join([outputDirectory, baseName + ".lib"]);
+			case TargetAbi.Gnu: Paths.join([outputDirectory, "lib" + baseName + ".dll.a"]);
 			case _: output;
 		};
 	}

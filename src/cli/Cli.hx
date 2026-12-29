@@ -7,8 +7,8 @@ import build.shader.ShaderBuild;
 import cli.diagnostics.AllocationReport;
 import cli.diagnostics.HeapInspector;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.UsageError;
-import haxe.io.Path;
 import lint.LintCommand;
 import platform.ProcessRunner;
 import platform.Target;
@@ -211,7 +211,7 @@ class Cli {
 
 	/** `path` as the user would type it: relative to the directory the command was run from when it lies below it. */
 	public static function displayPath(path:String):String {
-		var normalized = Path.normalize(path), base = Path.normalize(invokedFrom);
+		var normalized = Paths.normalize(path), base = Paths.normalize(invokedFrom);
 		return StringTools.startsWith(normalized, base + "/") ? normalized.removePrefix(base + "/") : normalized;
 	}
 
@@ -235,13 +235,13 @@ class Cli {
 		var path = resolvePath(projectPath, Sys.getCwd());
 		if (FileSystem.isDirectory(path))
 			return PackageManifest.pathIn(path);
-		if (Path.extension(path).toLowerCase() == "json")
+		if (Paths.extension(path).toLowerCase() == "json")
 			throw new UsageError('$path: ${PackageManifest.JSON_NAME} is no longer supported directly; run "haxeon migrate" to convert it to ${PackageManifest.TOML_NAME}');
 		return path;
 	}
 
 	public static function resolvePath(path:String, base:String):String {
-		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]));
+		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([base, path]));
 	}
 
 	public static function executableSuffix():String
@@ -293,7 +293,7 @@ class Cli {
 			commit = source == null ? {status: released == null ? 1 : 0,
 				output: released == null ? "" : released} : ProcessRunner.capture("git",
 				["-C", source, "rev-parse", "--short=12", "HEAD"]),
-			hashlink = ProcessRunner.capture(Path.join([HashLinkPath.directory(home), "hl" + executableSuffix()]),
+			hashlink = ProcessRunner.capture(Paths.join([HashLinkPath.directory(home), "hl" + executableSuffix()]),
 				["--version"]);
 		Sys.println('haxeon ${project.PackageCompatibility.CURRENT_HAXEON} (compiler '
 			+ (commit.status == 0 ? StringTools.trim(commit.output) : "unknown") + ", HashLink "

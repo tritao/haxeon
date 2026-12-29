@@ -1,7 +1,6 @@
 package compiler;
 
 import compiler.core.Paths;
-import haxe.io.Path;
 
 /**
  * A package and its directory: the package `name` owns every source under `root` (`--source-package=NAME=DIRECTORY`), and
@@ -49,7 +48,7 @@ class SourcePackages {
 			if (entry.friends.length > 0)
 				friends.set(entry.name, entry.friends);
 		entries = [for (entry in packages) {
-			var root = Path.addTrailingSlash(absolute(entry.root)),
+			var root = Paths.addTrailingSlash(absolute(entry.root)),
 				key = Paths.key(root);
 			{
 				name: entry.name, root: root, rootKey: StringTools.endsWith(key, "/") ? key : key + "/"
@@ -100,5 +99,5 @@ class SourcePackages {
 	}
 
 	public static function absolute(path:String):String
-		return Paths.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));
+		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Sys.getCwd(), path]));
 }

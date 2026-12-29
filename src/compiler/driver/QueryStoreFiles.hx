@@ -1,5 +1,6 @@
 package compiler.driver;
 
+import compiler.core.Paths;
 import compiler.query.QueryStore.StoreUnreadable;
 import haxe.io.Bytes;
 import sys.FileSystem;
@@ -44,7 +45,7 @@ class QueryStoreFiles {
 	public static function read(directory:String):StoreSegments {
 		var empty:StoreSegments = {segments: [], tip: NO_TIP};
 		// When a writer is writing the store's first segment, `LOCK` exists before any `.segment` file is renamed into place.
-		if (files(directory).length == 0 && !FileSystem.exists(haxe.io.Path.join([directory, LOCK])))
+		if (files(directory).length == 0 && !FileSystem.exists(Paths.join([directory, LOCK])))
 			return empty;
 		var release = lock(directory);
 		if (release == null)
@@ -57,7 +58,7 @@ class QueryStoreFiles {
 				tip: live.length == 0 ? NO_TIP : live[live.length - 1].id
 			};
 			if (live.length > 0)
-				File.saveContent(haxe.io.Path.join([directory, USED]), "");
+				File.saveContent(Paths.join([directory, USED]), "");
 			release();
 			return result;
 		} catch (error:haxe.Exception) {
@@ -91,7 +92,7 @@ class QueryStoreFiles {
 	/** Approximate last-used timestamp (seconds since epoch) of the store in `directory`, or 0.0 when unavailable. */
 	public static function lastUsedTime(directory:String):Float {
 		try {
-			var used = haxe.io.Path.join([directory, USED]);
+			var used = Paths.join([directory, USED]);
 			if (FileSystem.exists(used))
 				return FileSystem.stat(used).mtime.getTime() / 1000.0;
 			var newest = 0.0;
@@ -111,7 +112,7 @@ class QueryStoreFiles {
 	 * reader started right after a writer that returned early observes the segment it was writing.
 	 */
 	public static function newestFirst(directory:String):Array<String> {
-		if (FileSystem.exists(haxe.io.Path.join([directory, LOCK]))) {
+		if (FileSystem.exists(Paths.join([directory, LOCK]))) {
 			var release = lock(directory);
 			if (release == null)
 				return [];
@@ -241,7 +242,7 @@ class QueryStoreFiles {
 			CompilerDriver.replaceFile(temporary, target);
 			if (whole)
 				removeReplaced(directory);
-			File.saveContent(haxe.io.Path.join([directory, USED]), "");
+			File.saveContent(Paths.join([directory, USED]), "");
 			release();
 			return id;
 		} catch (error:haxe.Exception) {
@@ -269,23 +270,23 @@ class QueryStoreFiles {
 		if (entries == null)
 			return;
 		var now = Sys.time(),
-			normalizedCurrent = haxe.io.Path.normalize(current),
+			normalizedCurrent = Paths.normalize(current),
 			stores:Array<{directory:String, used:Float, bytes:Float}> = [],
 			total = 0.0;
 		for (name in entries) {
-			var directory = haxe.io.Path.join([root, name]);
+			var directory = Paths.join([root, name]);
 			var isDir = try FileSystem.exists(directory)
 				&& FileSystem.isDirectory(directory) catch (_:haxe.Exception) false;
 			if (!isDir)
 				continue;
-			var used = haxe.io.Path.join([directory, USED]),
+			var used = Paths.join([directory, USED]),
 				bytes = 0.0;
 			for (file in files(directory))
 				try
 					bytes += FileSystem.stat(file.path).size
 				catch (_:haxe.Exception) {}
 			total += bytes;
-			if (haxe.io.Path.normalize(directory) != normalizedCurrent) {
+			if (Paths.normalize(directory) != normalizedCurrent) {
 				var usedTime = 0.0;
 				try
 					if (FileSystem.exists(used))
@@ -301,19 +302,19 @@ class QueryStoreFiles {
 		stores.sort((left, right) -> left.used < right.used ? -1 : left.used > right.used ? 1 : 0);
 		for (store in stores)
 			if (now - store.used > keptSeconds || total > keptBytes) {
-				var releaseLock = tryLock(haxe.io.Path.join([store.directory, LOCK]));
+				var releaseLock = tryLock(Paths.join([store.directory, LOCK]));
 				if (releaseLock == null)
 					continue;
 				remove(store.directory, files(store.directory));
 				try
-					FileSystem.deleteFile(haxe.io.Path.join([store.directory, USED]))
+					FileSystem.deleteFile(Paths.join([store.directory, USED]))
 				catch (_:haxe.Exception) {}
 				total -= store.bytes;
 				releaseLock();
 				// The lock's file and the directory go once the lock is released, which Windows requires: a process that took
 				// the lock meanwhile finds an empty store, and deleting only the lock file leaves any new segment it wrote.
 				try {
-					FileSystem.deleteFile(haxe.io.Path.join([store.directory, LOCK]));
+					FileSystem.deleteFile(Paths.join([store.directory, LOCK]));
 					FileSystem.deleteDirectory(store.directory);
 				} catch (_:haxe.Exception) {}
 			}
@@ -323,12 +324,12 @@ class QueryStoreFiles {
 	public static function stores(root:String):Array<String> {
 		if (!FileSystem.exists(root))
 			return [];
-		var names = [for (name in FileSystem.readDirectory(root)) if (FileSystem.isDirectory(haxe.io.Path.join([
+		var names = [for (name in FileSystem.readDirectory(root)) if (FileSystem.isDirectory(Paths.join([
 			root,
 			name
 		]))) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) haxe.io.Path.join([root, name])];
+		return [for (name in names) Paths.join([root, name])];
 	}
 
 	/** How many segments the store has: from its newest whole one. */
@@ -346,7 +347,7 @@ class QueryStoreFiles {
 			for (name in entries)
 				if (name.contains(SUFFIX + ".tmp."))
 					try
-						FileSystem.deleteFile(haxe.io.Path.join([directory, name]))
+						FileSystem.deleteFile(Paths.join([directory, name]))
 					catch (_:haxe.Exception) {}
 	}
 
@@ -384,7 +385,7 @@ class QueryStoreFiles {
 
 	/** Takes the store's lock, waiting while another process holds it; returns its release, or null after the wait. */
 	static function lock(directory:String):Null<() -> Void> {
-		var file = haxe.io.Path.join([directory, LOCK]), deadline = Sys.time() + LOCK_WAIT_SECONDS;
+		var file = Paths.join([directory, LOCK]), deadline = Sys.time() + LOCK_WAIT_SECONDS;
 		while (true) {
 			var releaseLock = tryLock(file);
 			if (releaseLock != null)
@@ -418,7 +419,7 @@ class QueryStoreFiles {
 						id: parts.length > 1 ? parts[1] : "",
 						after: parts.length > 2 ? parts[2] : null,
 						whole: whole,
-						path: haxe.io.Path.join([directory, name])
+						path: Paths.join([directory, name])
 					});
 			}
 		// Two of one number, which only a lock that did not hold gives, are in the same order for every process.
@@ -429,7 +430,7 @@ class QueryStoreFiles {
 
 	/** The path of segment `number`, called `id`: one of what changed since the segment `after`, or a whole one when that is null. */
 	static function path(directory:String, number:Int, id:String, after:Null<String>):String
-		return haxe.io.Path.join([
+		return Paths.join([
 			directory,
 			StringTools.lpad(Std.string(number), "0", 8) + "-" + id + (after == null ? WHOLE : "-" + after) + SUFFIX
 		]);

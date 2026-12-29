@@ -7,7 +7,7 @@ import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionKind;
 import compiler.core.InternalError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import project.ResolvedPackage;
 import project.Sdk;
 
@@ -34,7 +34,7 @@ class NativeSourcesProvider {
 					ffiName = artifact.details.get("ffi");
 				if (sourceRelative == null)
 					throw new InternalError('Native object ${artifact.id} is missing source detail');
-				var source = ffiName == null ? Path.join([resolvedPackage.root, sourceRelative])
+				var source = ffiName == null ? Paths.join([resolvedPackage.root, sourceRelative])
 					: layout.ffiThunkSourcePath(library.packageName, ffiName),
 					output = layout.objectPath(library.packageName, sourceRelative),
 					id = new ActionId('native-compile:${artifact.id.key()}'),
@@ -93,7 +93,7 @@ class NativeSourcesProvider {
 					linkInputs = instrumentedLink ? objects.concat([toolchain.instrumentHooks()]) : objects,
 					linkOutputs = instrumentedLink && toolchain.writesDebugDatabase() ? [
 						output,
-						Path.withoutExtension(output) + ".pdb"
+						Paths.withoutExtension(output) + ".pdb"
 					] : [output];
 				actions.push(new ExecutionAction(id, dependencies, linkInputs, linkOutputs,
 					'${isStatic ? "Archive" : "Link shared library"} ${ffiName == null ? library.packageName : library.packageName + " FFI " + ffiName} -> $output',

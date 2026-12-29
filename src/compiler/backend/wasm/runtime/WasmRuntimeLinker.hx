@@ -8,6 +8,7 @@ import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import haxe.io.Bytes;
 import haxe.io.BytesOutput;
 
@@ -32,7 +33,7 @@ class WasmRuntimeLinker {
 	 * null), which the native build's haxeon-wasm-runtime target builds. Read once.
 	 */
 	public static function shipped(standardLibrary:Null<String>, name:String):Bytes {
-		var path = haxe.io.Path.join([standardLibrary == null ? "stdlib" : standardLibrary, "runtime", "wasm", name]);
+		var path = Paths.join([standardLibrary == null ? "stdlib" : standardLibrary, "runtime", "wasm", name]);
 		shippedLock.acquire();
 		var known = shippedRuntimes.get(path);
 		shippedLock.release();

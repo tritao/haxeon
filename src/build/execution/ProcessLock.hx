@@ -1,7 +1,7 @@
 package build.execution;
 
 import compiler.core.InternalError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import std.fs.Files;
 
 /** Exclusive locks between the processes of one user, each the OS lock of a file. */
@@ -12,7 +12,7 @@ class ProcessLock {
 	 * callers always lock the same inode.
 	 */
 	public static function acquire(path:String, work:String, waitSeconds:Float = 120):() -> Void {
-		Files.createDirectory(Path.directory(path)).unwrap();
+		Files.createDirectory(Paths.directory(path)).unwrap();
 		var file = std.fs.Path.of(path), deadline = Sys.time() + waitSeconds;
 		while (true) {
 			switch std.fs.FileLock.tryAcquire(file) {

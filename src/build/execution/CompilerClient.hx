@@ -2,6 +2,7 @@ package build.execution;
 
 import build.execution.ExecutionAction.ActionFlags;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.TextDigest;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerProtocol.CompilerServerRequest;
@@ -14,7 +15,6 @@ import compiler.driver.CompilerServerResponses;
 import haxe.Json;
 import haxe.SysTools;
 import haxe.io.Bytes;
-import haxe.io.Path;
 import platform.BuildOutput;
 import platform.ProcessRunner;
 import platform.UserCache;
@@ -234,8 +234,8 @@ class CompilerClient {
 				var version = workerVersion(command, compilerSource, home, buildRoot, portText(profilePort), session,
 					prebuilt, prebuilt == null && compilerSource != null ? sources.value() : null),
 					key = version + "-" + outputKey;
-				statePath = Path.join([directory, key + ".json"]);
-				var workerArtifact = Path.join([directory, version + ".hl"]),
+				statePath = Paths.join([directory, key + ".json"]);
+				var workerArtifact = Paths.join([directory, version + ".hl"]),
 					// Whether the native build's worker can be copied, checked before the lock: it walks the compiler's sources.
 					// Only a first build in this session directory needs it.
 					prebuiltWorker = prebuilt == null && compilerSource != null && !FileSystem.exists(workerArtifact)
@@ -262,7 +262,7 @@ class CompilerClient {
 				}
 				connection = reached;
 				if (connection == null) {
-					var logPath = Path.join([directory, key + ".log"]),
+					var logPath = Paths.join([directory, key + ".log"]),
 						// The worker program, to which the state path is the last argument.
 						program:Array<String>;
 					if (prebuilt != null)
@@ -405,7 +405,7 @@ class CompilerClient {
 				var version = workerVersion(command, compilerSource, home, buildRoot, portText(profilePort), session,
 					null,
 					compilerSource != null ? sources.value() : null);
-				var workerArtifact = Path.join([directory, version + ".hl"]);
+				var workerArtifact = Paths.join([directory, version + ".hl"]);
 				var prebuiltWorker = compilerSource != null && !FileSystem.exists(workerArtifact)
 					? build.CompilerSources.prebuiltWorker(home, compilerSource,
 					session == null ? null : session.digests) : null;
@@ -416,8 +416,8 @@ class CompilerClient {
 			var nonce = StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase() + "-"
 				+ StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase();
 			var name = "once-" + (outputKey == null ? "" : outputKey + "-") + nonce;
-			statePath = Path.join([directory, name + ".json"]);
-			var logPath = Path.join([directory, name + ".log"]);
+			statePath = Paths.join([directory, name + ".json"]);
+			var logPath = Paths.join([directory, name + ".log"]);
 			startWorkerProcess(home, program, statePath, logPath);
 			var deadline = Sys.time() + 30;
 			while (connection == null && Sys.time() < deadline) {
@@ -470,7 +470,7 @@ class CompilerClient {
 
 	static function buildWorkerProgram(directory:String, version:String, compilerSource:Null<String>, home:String,
 			profilePort:Null<Int>, ?session:build.BuildSession, ?prebuiltWorker:String):Array<String> {
-		var workerArtifact = Path.join([directory, version + ".hl"]);
+		var workerArtifact = Paths.join([directory, version + ".hl"]);
 		var releaseBuild = lockBuild(directory, version + "-worker");
 		try {
 			ensureArtifact(compilerSource, workerArtifact, home, build.CompilerSources.WORKER_MAIN,
@@ -625,7 +625,7 @@ class CompilerClient {
 
 	/** Acquires an OS file lock at `directory`/`fileName`. */
 	static function lockFile(directory:String, fileName:String, waitSeconds:Float = 120):() -> Void
-		return ProcessLock.acquire(Path.join([directory, fileName]), "compiler session startup or cleanup",
+		return ProcessLock.acquire(Paths.join([directory, fileName]), "compiler session startup or cleanup",
 			waitSeconds);
 
 	/**
@@ -671,7 +671,7 @@ class CompilerClient {
 			// A directory: the self-hosted compiler writes files beside its output, of which only the bytecode is kept.
 			identity = build.CompilerSources.identity(home, sources),
 			temporary = artifact + ".tmp." + Std.string(Std.random(0x3fffffff)),
-			built = Path.join([temporary, "program.hl"]);
+			built = Paths.join([temporary, "program.hl"]);
 		try {
 			Files.createDirectory(temporary).unwrap();
 			var selfHosted = build.CompilerSources.selfHostedCompiler(sources),
@@ -689,7 +689,7 @@ class CompilerClient {
 				status = ProcessRunner.run(vm[0],
 					vm.slice(1).concat([compilerArtifact]).concat(build.CompilerSources.selfHostedArguments(sources,
 					mainClass, built,
-					Path.join([temporary, "sources.txt"]))),
+					Paths.join([temporary, "sources.txt"]))),
 					build.CompilerSources.checkout(sources), runtimeLibraryEnvironment(home));
 			} else
 				throw new InternalError('Cannot build $mainClass: the checkout has no self-hosted compiler '
@@ -766,7 +766,7 @@ class CompilerClient {
 	 * project's query store.
 	 */
 	public static function checkSessionPath(buildRoot:String):String
-		return Path.join([buildRoot, ".haxeon", "check-session.json"]);
+		return Paths.join([buildRoot, ".haxeon", "check-session.json"]);
 
 	/**
 	 * Records that the compile server publishing its state at `statePath` keeps the session of the check `arguments` describe,
@@ -995,7 +995,7 @@ class CompilerClient {
 					compilerRoots(compilerSource).concat([Sdk.stdlib(home)])
 					.concat(compilerSource == null ? [] : [build.CompilerSources.builder(compilerSource)]), [], "",
 					ExecutionAction.ActionKind.Process(command, compilerRoots(compilerSource), home, new Map()));
-			artifact = Path.join([
+			artifact = Paths.join([
 				directory,
 				ActionFingerprint.compute(identity, buildRoot, Sys.systemName(), []) + ".hl"
 			]);
@@ -1003,7 +1003,7 @@ class CompilerClient {
 			// build compiles the compiler here for many seconds, and other builds starting their workers meanwhile must not wait
 			// for it.
 			var releaseBuild = lockBuild(directory,
-				Path.withoutExtension(Path.withoutDirectory(artifact)) + "-one-shot");
+				Paths.withoutExtension(Paths.withoutDirectory(artifact)) + "-one-shot");
 			try {
 				ensureArtifact(compilerSource, artifact, home, "compiler.driver.CompilerMain");
 			} catch (error:haxe.Exception) {
@@ -1013,7 +1013,7 @@ class CompilerClient {
 			releaseBuild();
 			var release = lockSessions(directory);
 			try {
-				removeStaleFiles(directory, Path.withoutDirectory(artifact));
+				removeStaleFiles(directory, Paths.withoutDirectory(artifact));
 			} catch (error:haxe.Exception) {
 				release();
 				throw error;
@@ -1060,7 +1060,7 @@ class CompilerClient {
 		// concurrent overwrites of a shared launcher script.
 		var nonce = StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase() + "-"
 			+ StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase(),
-			script = Path.join([Path.directory(logPath), "start-worker-" + nonce + ".cmd"]),
+			script = Paths.join([Paths.directory(logPath), "start-worker-" + nonce + ".cmd"]),
 			content = '@start "" /b ${launch.join(" ")} > "%HAXEON_WORKER_LOG%" 2>&1 < nul\r\n';
 		File.saveContent(script, content);
 		var shell = ProcessRunner.environmentValue("ComSpec");
@@ -1103,7 +1103,7 @@ class CompilerClient {
 	 */
 	static function preparedSessionDirectory():String {
 		var directory = sessionDirectory();
-		Files.createDirectory(Path.directory(directory)).unwrap();
+		Files.createDirectory(Paths.directory(directory)).unwrap();
 		switch std.fs.Files.createPrivateDirectory(std.fs.Path.of(directory)) {
 			case Ok(_):
 			case Err(error):
@@ -1119,13 +1119,13 @@ class CompilerClient {
 			return configured;
 		var local = Sys.systemName() == "Windows" ? ProcessRunner.environmentValue("LOCALAPPDATA") : null;
 		if (local != null && !local.isEmpty())
-			return Path.join([local, "haxeon", "compiler"]);
+			return Paths.join([local, "haxeon", "compiler"]);
 		var cache = ProcessRunner.environmentValue("XDG_CACHE_HOME");
 		if (cache == null || cache.isEmpty()) {
 			var homeDirectory = ProcessRunner.environmentValue(Sys.systemName() == "Windows" ? "USERPROFILE" : "HOME");
-			cache = Path.join([homeDirectory == null ? "" : homeDirectory, ".cache"]);
+			cache = Paths.join([homeDirectory == null ? "" : homeDirectory, ".cache"]);
 		}
-		return Path.join([cache, "haxeon", "compiler"]);
+		return Paths.join([cache, "haxeon", "compiler"]);
 	}
 
 	/** The most memory all workers together may hold, when the user sets one below what the machine has free. */
@@ -1136,7 +1136,7 @@ class CompilerClient {
 
 	/** The digest of the output a worker compiles, from its state file's name: empty when the name has none. */
 	static function outputOf(statePath:String):String {
-		var parts = Path.withoutExtension(Path.withoutDirectory(statePath)).split("-");
+		var parts = Paths.withoutExtension(Paths.withoutDirectory(statePath)).split("-");
 		return parts.length < 2 ? "" : parts[1];
 	}
 
@@ -1210,7 +1210,7 @@ class CompilerClient {
 		for (entry in FileSystem.readDirectory(directory)) {
 			if (!StringTools.endsWith(entry, ".json"))
 				continue;
-			var path = Path.join([directory, entry]), memory = workerMemory(path);
+			var path = Paths.join([directory, entry]), memory = workerMemory(path);
 			if (memory == null || memory == 0)
 				continue;
 			resident += memory;
@@ -1340,7 +1340,7 @@ class CompilerClient {
 		for (entry in entries) {
 			if (!StringTools.endsWith(entry, ".json") || !stateName.match(entry))
 				continue;
-			var statePath = Path.join([directory, entry]),
+			var statePath = Paths.join([directory, entry]),
 				memory = workerMemory(statePath);
 			if (memory == null && !workerListening(statePath)) {
 				// A PID may be invisible in this client's process namespace even while its worker is serving.
@@ -1402,7 +1402,7 @@ class CompilerClient {
 			if (!FileSystem.exists(process))
 				return null;
 			var commandLine = CompilerMemory.readProcFile(process + "/cmdline");
-			if (!commandLine.contains(Path.withoutDirectory(statePath)))
+			if (!commandLine.contains(Paths.withoutDirectory(statePath)))
 				return null;
 			return CompilerMemory.ofProcess(pid);
 		} catch (_:haxe.Exception) {
@@ -1421,7 +1421,7 @@ class CompilerClient {
 	 * so it runs once in `SWEEP_INTERVAL_SECONDS`, by the time of the `swept` file it leaves. Called under the session lock.
 	 */
 	static function removeStaleFiles(directory:String, ?keep:String):Void {
-		var swept = Path.join([directory, "swept"]);
+		var swept = Paths.join([directory, "swept"]);
 		if (FileSystem.exists(swept)) {
 			var age = Sys.time() - FileSystem.stat(swept).mtime.getTime() / 1000;
 			// A time in the future, of a clock set back, does not put the next search off.
@@ -1441,7 +1441,7 @@ class CompilerClient {
 		for (entry in entries) {
 			if (!stateName.match(entry))
 				continue;
-			var path = Path.join([directory, entry]);
+			var path = Paths.join([directory, entry]);
 			try {
 				if (FileSystem.stat(path).mtime.getTime() < cutoff && !workerListening(path)) {
 					FileSystem.deleteFile(path);
@@ -1451,12 +1451,12 @@ class CompilerClient {
 			} catch (_:haxe.Exception) {}
 		}
 		for (entry in entries) {
-			var path = Path.join([directory, entry]);
+			var path = Paths.join([directory, entry]);
 			try {
 				var stale = (programName.match(entry) && entry != keep
-					&& !liveVersions.exists(Path.withoutExtension(entry)))
-					|| (identityName.match(entry) && !FileSystem.exists(Path.withoutExtension(path)))
-					|| (logName.match(entry) && !FileSystem.exists(Path.withExtension(path, "json")))
+					&& !liveVersions.exists(Paths.withoutExtension(entry)))
+					|| (identityName.match(entry) && !FileSystem.exists(Paths.withoutExtension(path)))
+					|| (logName.match(entry) && !FileSystem.exists(Paths.withExtension(path, "json")))
 					|| temporaryName.match(entry);
 				if (stale && FileSystem.stat(path).mtime.getTime() < cutoff)
 					_ = FileTree.removeAll(path);

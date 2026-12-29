@@ -1,9 +1,9 @@
 package compiler.ffi.clang;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.ffi.ProcessOutputCapture;
 import haxe.Json;
-import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -92,7 +92,7 @@ class ClangInvocation {
 				directory:Null<String> = ClangAstTools.stringField(entry, "directory");
 			if (file == null)
 				continue;
-			var candidate = isAbsolute(file) || directory == null ? file : Path.join([directory, file]),
+			var candidate = isAbsolute(file) || directory == null ? file : Paths.join([directory, file]),
 				resolved = FileSystem.fullPath(candidate);
 			if (resolved == headerPath) {
 				selected = entry;

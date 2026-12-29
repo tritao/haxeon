@@ -182,7 +182,7 @@ class LspProtocol {
 		standard library is the checkout's), else null.
 	 **/
 	static function bundledPackages(stdlib:String):Null<String> {
-		var directory = haxe.io.Path.join([haxe.io.Path.directory(sys.FileSystem.absolutePath(stdlib)), "packages"]);
+		var directory = Paths.join([Paths.directory(sys.FileSystem.absolutePath(stdlib)), "packages"]);
 		return sys.FileSystem.exists(directory) && sys.FileSystem.isDirectory(directory) ? directory : null;
 	}
 

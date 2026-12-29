@@ -1,6 +1,6 @@
 package project;
 
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.Target;
 import platform.TargetLayout;
 import sys.FileSystem;
@@ -19,17 +19,17 @@ class ShaderInputs {
 	/** The shader directories of one package: a `shaders` directory in any of its source roots. */
 	public static function packageRoots(item:ResolvedPackage):Array<String>
 		return [for (sourceRoot in item.sourceRoots) {
-			var path = Path.join([sourceRoot, "shaders"]);
+			var path = Paths.join([sourceRoot, "shaders"]);
 			if (FileSystem.exists(path) && FileSystem.isDirectory(path))
 				path;
 		}];
 
 	public static function output(buildRoot:String, target:Target):String
-		return Path.join([buildRoot, TargetLayout.directoryFor(target), "generated"]);
+		return Paths.join([buildRoot, TargetLayout.directoryFor(target), "generated"]);
 
 	public static function sources(output:String):String
-		return Path.join([output, "shaders.sources"]);
+		return Paths.join([output, "shaders.sources"]);
 
 	public static function dependencies(output:String):String
-		return Path.join([output, "shaders.dependencies"]);
+		return Paths.join([output, "shaders.dependencies"]);
 }

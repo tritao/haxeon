@@ -1,6 +1,7 @@
 package project;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import haxe.Json;
 import project.ManifestSchema.ManifestObject;
 import project.sources.PackageSource;
@@ -99,7 +100,7 @@ class PackageLockfile {
 	}
 
 	public function save(path:String):Void {
-		var directory = haxe.io.Path.directory(path);
+		var directory = Paths.directory(path);
 		if (directory != "" && directory != "." && !FileSystem.exists(directory))
 			FileSystem.createDirectory(directory);
 		File.saveContent(path, toJson());

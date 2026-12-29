@@ -14,7 +14,6 @@ import compiler.driver.SourceManifestLoader;
 import compiler.modules.ModulePath;
 import haxe.Json;
 import haxe.ds.ReadOnlyArray;
-import haxe.io.Path;
 import platform.Target;
 import platform.TargetLayout;
 import project.CompilerInputs;
@@ -22,6 +21,7 @@ import project.PackageManifest;
 import project.PackageResolver;
 import project.ProjectDiscovery;
 import project.ShaderInputs;
+import std.fs.Path;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -299,7 +299,7 @@ class ProjectWorkspace {
 	}
 
 	public function isConfiguration(path:String):Bool {
-		var name = Path.withoutDirectory(path);
+		var name = Paths.withoutDirectory(path);
 		return PackageManifest.isManifestName(name) || WorkspaceManifest.isWorkspaceName(name)
 			|| name == "haxe.json" || StringTools.endsWith(name, ".hxml")
 			|| StringTools.endsWith(name, ".hxi")
@@ -501,7 +501,7 @@ class ProjectWorkspace {
 			names = FileSystem.readDirectory(directory);
 		names.sort(Reflect.compare);
 		for (name in names) {
-			var packageDir = normalize(Path.join([directory, name]));
+			var packageDir = normalize(Paths.join([directory, name]));
 			if (!FileSystem.isDirectory(packageDir))
 				continue;
 			var manifestPath = try PackageManifest.find(packageDir) catch (_:haxe.Exception) null;
@@ -515,7 +515,7 @@ class ProjectWorkspace {
 		if (!dependencies.keys().hasNext())
 			return null;
 		try {
-			var virtualFile = Path.join([normalize(directory), "haxeon-language-server-implicit.json"]),
+			var virtualFile = Paths.join([normalize(directory), "haxeon-language-server-implicit.json"]),
 				program = PackageManifest.program("haxeon-language-server-implicit", null, [], [], false, [], null,
 					dependencies),
 				resolved = new PackageResolver(ProjectDiscovery.sourceAcquirer(true)).resolve(virtualFile, null, false,
@@ -532,7 +532,7 @@ class ProjectWorkspace {
 	 * directory but no source root holds it, the root its package declaration implies (`documentRoots`).
 	 */
 	public function includeDocument(path:String, source:String, sources:EditorSources, isOpen:(String) -> Bool):Void {
-		var nearest = nearestConfigurations(Path.directory(normalize(path)));
+		var nearest = nearestConfigurations(Paths.directory(normalize(path)));
 		for (file in nearest) {
 			var known = false;
 			for (configuration in configurations)
@@ -552,7 +552,7 @@ class ProjectWorkspace {
 		var normalized = normalize(path);
 		if (preferredSourceRoot(normalized) != null)
 			return;
-		var root = ModulePath.packageRoot(Path.directory(normalized), ModulePath.declaredPackage(source));
+		var root = ModulePath.packageRoot(Paths.directory(normalized), ModulePath.declaredPackage(source));
 		if (nearest.length == 0) {
 			// A file no project configures keeps its own path, as the editor always named it: its directory may be anything. In a
 			// workspace of packages it still finds the files beside it, unless that is the whole workspace.
@@ -565,7 +565,7 @@ class ProjectWorkspace {
 				}
 			return;
 		}
-		if (root == null || !contains(Path.directory(nearest[0]), root) || !FileSystem.isDirectory(root))
+		if (root == null || !contains(Paths.directory(nearest[0]), root) || !FileSystem.isDirectory(root))
 			return;
 		documentRoots.set(root, nearest[0]);
 		addSourceRoots([root], sources, isOpen);
@@ -588,19 +588,18 @@ class ProjectWorkspace {
 			sourceRootKeys.push(Paths.key(root));
 	}
 
+	/** `directory` and those above it; none for no directory, where `Path` would read `""` as the current one. */
+	static function ancestorsOf(directory:String):Array<Path>
+		return directory.isEmpty() ? [] : Path.of(directory).ancestors();
+
 	/** Whether `directory`, or one above it, holds a workspace file. */
 	static function inWorkspaceFile(directory:String):Bool {
-		while (!directory.isEmpty()) {
+		for (ancestor in ancestorsOf(directory)) {
+			var directory = ancestor.toString();
 			if (FileSystem.exists(directory) && FileSystem.isDirectory(directory))
 				for (name in FileSystem.readDirectory(directory))
 					if (WorkspaceManifest.isWorkspaceName(name))
 						return true;
-			var parent = Path.directory(directory);
-			if (parent.byteLength() == 2 && parent.utf8Bytes().get(1) == ":".code)
-				parent += "/";
-			if (parent == directory)
-				break;
-			directory = parent;
 		}
 		return false;
 	}
@@ -610,14 +609,14 @@ class ProjectWorkspace {
 	 * the search: what is above it configures another project, not the packages below.
 	 */
 	public static function nearestConfigurations(start:String):Array<String> {
-		var directory = start;
-		while (!directory.isEmpty()) {
+		for (ancestor in ancestorsOf(start)) {
+			var directory = ancestor.toString();
 			var files:Array<String> = [], workspaceFile = false;
 			if (FileSystem.exists(directory) && FileSystem.isDirectory(directory))
 				for (name in FileSystem.readDirectory(directory))
 					if (PackageManifest.isManifestName(name) || name == "haxe.json"
 						|| StringTools.endsWith(name, ".hxml"))
-						files.push(normalize(Path.join([directory, name])));
+						files.push(normalize(Paths.join([directory, name])));
 					else if (WorkspaceManifest.isWorkspaceName(name))
 						workspaceFile = true;
 			if (files.length > 0) {
@@ -626,12 +625,6 @@ class ProjectWorkspace {
 			}
 			if (workspaceFile)
 				break;
-			var parent = Path.directory(directory);
-			if (parent.byteLength() == 2 && parent.utf8Bytes().get(1) == ":".code)
-				parent += "/";
-			if (parent == directory)
-				break;
-			directory = parent;
 		}
 		return [];
 	}
@@ -702,7 +695,7 @@ class ProjectWorkspace {
 		if (visiting.exists(file))
 			throw new InternalError('Cyclic HXML reference: $file');
 		visiting.set(file, true);
-		var base = Path.directory(file),
+		var base = Paths.directory(file),
 			classPaths:Array<String> = [],
 			entries:Array<String> = [],
 			defines:Array<String> = [],
@@ -745,7 +738,7 @@ class ProjectWorkspace {
 				case "-hl", "--hl", "-js", "--js", "-lua", "--lua", "-neko", "--neko", "-python", "--python", "-swf",
 					"--swf", "--jvm":
 					if (value != null) {
-						var directory = Path.directory(resolve(base, value));
+						var directory = Paths.directory(resolve(base, value));
 						if (!Paths.equals(directory, normalize(base)))
 							outputDirectories.set(Paths.key(directory), true);
 						index++;
@@ -776,18 +769,18 @@ class ProjectWorkspace {
 			classPaths.push(base);
 		presumeProjectDirectoryOutputs(base, classPaths);
 		return new HaxeProjectConfiguration(file, classPaths, entries, defines, libraries, null, null, null, null, null,
-			null, [Path.join([base, ".haxeon", "queries"])]);
+			null, [Paths.join([base, ".haxeon", "queries"])]);
 	}
 
 	function parseJson(file:String):HaxeProjectConfiguration {
-		if (PackageManifest.isManifestName(Path.withoutDirectory(file))) {
+		if (PackageManifest.isManifestName(Paths.withoutDirectory(file))) {
 			// Resolved as the build resolves it, with haxeon.lock, but offline: a dependency missing from the source cache is an
 			// error to fix with `haxeon install`, never a download the editor starts. Native artifacts are not built here.
 			var resolved = ProjectDiscovery.resolve(file, null, true);
 			return configurationFromResolved(file, resolved, true);
 		}
 		var value:Dynamic = Json.parse(File.getContent(file)),
-			base = Path.directory(file),
+			base = Paths.directory(file),
 			classPaths:Array<String> = [],
 			entries:Array<String> = [],
 			defines:Array<String> = [],
@@ -802,7 +795,7 @@ class ProjectWorkspace {
 			classPaths.push(base);
 		presumeProjectDirectoryOutputs(base, classPaths);
 		return new HaxeProjectConfiguration(file, classPaths, entries, defines, libraries, null, null, null, null, null,
-			null, [Path.join([base, ".haxeon", "queries"])]);
+			null, [Paths.join([base, ".haxeon", "queries"])]);
 	}
 
 	function configurationFromResolved(file:String, resolved:project.ResolvedProject, recordGlobalState:Bool,
@@ -810,7 +803,7 @@ class ProjectWorkspace {
 		var target = Target.parse(resolved.manifest.target),
 			layout = new TargetLayout(BuildEnvironment.ofProject(resolved, BuildProfile.Debug, target)),
 			inputs = CompilerInputs.of(resolved, layout),
-			spelling = new LinkSpelling(Path.directory(file)),
+			spelling = new LinkSpelling(Paths.directory(file)),
 			roots:Array<String> = [],
 			interfaces:Map<String, String> = [],
 			projections:Map<String, String> = [],
@@ -825,10 +818,10 @@ class ProjectWorkspace {
 				var packageRoot = local(value.root);
 				outputDirectories.set(Paths.key(resolve(packageRoot, value.manifest.outputDir)), true);
 				for (source in value.sources) {
-					var directory = Path.directory(local(source));
+					var directory = Paths.directory(local(source));
 					while (directory.byteLength() > packageRoot.byteLength()) {
 						declaredSourceDirectories.set(Paths.key(directory), true);
-						directory = Path.directory(directory);
+						directory = Paths.directory(directory);
 					}
 				}
 				for (root in value.sourceRoots.map(local))
@@ -899,9 +892,9 @@ class ProjectWorkspace {
 			documentedPackage = (recordGlobalState
 				&& resolved.manifest.documentationRequired) ? resolved.rootPackage.name : null;
 		var buildCacheDirectories = [
-			Path.join([ProjectBuild.outputDirectory(resolved, false), ".haxeon", "queries"])
+			Paths.join([ProjectBuild.outputDirectory(resolved, false), ".haxeon", "queries"])
 		];
-		var projectQueries = Path.join([Path.directory(file), ".haxeon", "queries"]);
+		var projectQueries = Paths.join([Paths.directory(file), ".haxeon", "queries"]);
 		if (!Paths.equals(buildCacheDirectories[0], projectQueries))
 			buildCacheDirectories.push(projectQueries);
 		var dependencyRootKeys:Map<String, Bool> =
@@ -947,7 +940,7 @@ class ProjectWorkspace {
 			var names = try FileSystem.readDirectory(directory) catch (_:haxe.Exception) continue;
 			names.sort(Reflect.compare);
 			for (name in names) {
-				var path = normalize(Path.join([directory, name])),
+				var path = normalize(Paths.join([directory, name])),
 					pathKey = Paths.key(path);
 				if (name == ".git"
 					|| name == "node_modules"
@@ -1049,7 +1042,7 @@ class ProjectWorkspace {
 	}
 
 	static function resolve(base:String, path:String):String
-		return normalize(Path.isAbsolute(path) ? path : Path.join([base, path]));
+		return normalize(Paths.isAbsolute(path) ? path : Paths.join([base, path]));
 
 	static function contains(root:String, path:String):Bool
 		return Paths.keyContains(Paths.key(root), Paths.key(path));
@@ -1091,21 +1084,17 @@ private class LinkSpelling {
 	final ancestors:Array<{spelled:String, resolved:String, resolvedKey:String}> = [];
 
 	public function new(anchor:String) {
-		var directory = anchor;
 		// A Windows drive ends the walk: "D:" names the current directory on drive D, not the drive's root, so resolving it
 		// would map the drive to wherever the process happens to run.
-		while (!directory.isEmpty() && !~/^[A-Za-z]:\/?$/.match(directory)) {
+		for (ancestor in Path.of(anchor).ancestors()) {
+			var directory = ancestor.toString();
+			if (~/^[A-Za-z]:\/?$/.match(directory))
+				break;
 			if (FileSystem.exists(directory)) {
 				var resolved = Paths.normalize(FileSystem.fullPath(directory));
 				if (resolved != directory)
 					ancestors.push({spelled: directory, resolved: resolved, resolvedKey: Paths.key(resolved)});
 			}
-			var parent = Path.directory(directory);
-			if (parent.byteLength() == 2 && parent.utf8Bytes().get(1) == ":".code)
-				parent += "/";
-			if (parent == directory)
-				break;
-			directory = parent;
 		}
 	}
 

@@ -6,7 +6,7 @@ import build.execution.CompilerClient;
 import build.native.CMakeInvocation;
 import build.native.ZigToolchain;
 import compiler.core.InternalError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
 import project.Sdk;
@@ -41,18 +41,18 @@ class AotBuild {
 				publish = false;
 			else
 				throw new InternalError('Usage: haxeon dev aot [--toolchain=NAME] [--no-publish] (unexpected "$argument")');
-		home = Path.normalize(home);
+		home = Paths.normalize(home);
 		if (Sys.getEnv("HAXEON_NATIVE_READY") != "1") {
 			var nativeStatus = BuildMain.buildNative(new build.BuildEnvironment(home,
-				Path.join([home, "out"])));
+				Paths.join([home, "out"])));
 			if (nativeStatus != 0)
 				return nativeStatus;
 		}
 		var sdk = Sdk.ofCheckout(home),
-			directory = Path.join([home, "out", "aot"]),
-			output = Path.join([directory, AotCompiler.NAME]),
+			directory = Paths.join([home, "out", "aot"]),
+			output = Paths.join([directory, AotCompiler.NAME]),
 			suffix = Sys.systemName() == "Windows" ? ".exe" : "",
-			sourcesFile = Path.join([directory, "sources.txt"]),
+			sourcesFile = Paths.join([directory, "sources.txt"]),
 			compilerSource = AotCompiler.sources(sdk);
 		if (compilerSource == null)
 			throw new InternalError('No compiler sources for SDK at $sdk');
@@ -143,13 +143,13 @@ class AotBuild {
 		// With MSVC the stack traces read the PDB, which a release ships beside the executable.
 		var files = [output + suffix => published];
 		if (FileSystem.exists('$output.pdb'))
-			files.set('$output.pdb', Path.withoutExtension(published) + ".pdb");
+			files.set('$output.pdb', Paths.withoutExtension(published) + ".pdb");
 		for (from => to in files) {
 			status = ProcessStatus.run("cmake", [
 				'-DFROM=$from',
 				'-DTO=$to',
 				"-P",
-				Path.join([home, "cmake", "haxeon-replace.cmake"])
+				Paths.join([home, "cmake", "haxeon-replace.cmake"])
 			]);
 			if (status != 0)
 				return status;
@@ -176,12 +176,12 @@ class AotBuild {
 	static function buildC(home:String, sdk:String, directory:String, output:String, toolchain:Null<String>):Int {
 		if (toolchain == null && !ZigToolchain.isRequestedByEnv() && msvcSdk(sdk))
 			toolchain = "clang-cl";
-		var binary = Path.join([directory, "build"]),
+		var binary = Paths.join([directory, "build"]),
 			invocation = CMakeInvocation.forCompiler(toolchain, sdk, [home]);
 		invocation.discardCacheOfOtherToolchain(binary);
 		var status = ProcessRunner.run("cmake", [
 			"-S",
-			Path.join([home, "cmake", "aot"]),
+			Paths.join([home, "cmake", "aot"]),
 			"-B",
 			binary,
 			'-DHaxeon_DIR=${Sdk.cmakeDirectory(sdk)}',
@@ -193,7 +193,7 @@ class AotBuild {
 
 	/** Whether the SDK's libraries are MSVC's (`lib/<target>` with the `msvc` ABI, as `platform.Target` spells it). */
 	static function msvcSdk(sdk:String):Bool {
-		var libraries = Path.join([sdk, "lib"]);
+		var libraries = Paths.join([sdk, "lib"]);
 		if (!FileSystem.exists(libraries))
 			return false;
 		for (target in FileSystem.readDirectory(libraries))
@@ -203,10 +203,10 @@ class AotBuild {
 	}
 
 	static function collectSources(home:String, relative:String, into:Array<String>):Void {
-		var entries = FileSystem.readDirectory(Path.join([home, relative]));
+		var entries = FileSystem.readDirectory(Paths.join([home, relative]));
 		for (entry in entries) {
 			var child = relative + "/" + entry;
-			if (FileSystem.isDirectory(Path.join([home, child])))
+			if (FileSystem.isDirectory(Paths.join([home, child])))
 				collectSources(home, child, into);
 			else if (StringTools.endsWith(entry, ".hx"))
 				into.push(child);

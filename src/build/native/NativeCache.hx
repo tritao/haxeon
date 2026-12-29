@@ -1,8 +1,8 @@
 package build.native;
 
 import build.BuildEnvironment;
+import compiler.core.Paths;
 import compiler.core.TextDigest;
-import haxe.io.Path;
 import platform.ProcessRunner;
 import platform.TargetLayout;
 import platform.UserCache;
@@ -53,7 +53,7 @@ class NativeCache {
 			return null;
 		scriptHome = home;
 		var source = Sdk.source(home);
-		return canonical(configured != null && configured != "" ? configured : source != null ? Path.join([
+		return canonical(configured != null && configured != "" ? configured : source != null ? Paths.join([
 			source,
 			"out",
 			"native-cache"
@@ -66,7 +66,7 @@ class NativeCache {
 	 * answer, so keys and CMake arguments stay the same and nothing rebuilds.
 	 */
 	public static function canonical(path:String):String {
-		var exists = FileSystem.exists(path), normalized = Path.normalize(exists ? FileSystem.fullPath(path) : path);
+		var exists = FileSystem.exists(path), normalized = Paths.normalize(exists ? FileSystem.fullPath(path) : path);
 		var known = realPaths.get(normalized);
 		if (known != null)
 			return known;
@@ -76,10 +76,10 @@ class NativeCache {
 			var output = HostCommand.text("cmake", [
 				"-DP=" + normalized,
 				"-P",
-				Path.join([Sdk.cmakeDirectory(home), "haxeon-real-path.cmake"])
+				Paths.join([Sdk.cmakeDirectory(home), "haxeon-real-path.cmake"])
 			]);
 			if (output != null && output != "")
-				real = Path.normalize(output);
+				real = Paths.normalize(output);
 		}
 		return remember(normalized, real);
 	}
@@ -97,7 +97,7 @@ class NativeCache {
 		for (path in paths) {
 			if (path == null || !FileSystem.exists(path))
 				continue;
-			var normalized = Path.normalize(FileSystem.fullPath(path));
+			var normalized = Paths.normalize(FileSystem.fullPath(path));
 			if (realPaths.exists(normalized) || seen.exists(normalized) || normalized.contains(";")
 				|| normalized.contains("|"))
 				continue;
@@ -109,7 +109,7 @@ class NativeCache {
 		var output = HostCommand.text("cmake", [
 			"-DPATHS=" + pending.join(";"),
 			"-P",
-			Path.join([Sdk.cmakeDirectory(home), "haxeon-real-path.cmake"])
+			Paths.join([Sdk.cmakeDirectory(home), "haxeon-real-path.cmake"])
 		]);
 		if (output == null)
 			return;
@@ -119,7 +119,7 @@ class NativeCache {
 			return;
 		for (index in 0...pending.length)
 			if (StringTools.trim(reals[index]) != "")
-				remember(pending[index], Path.normalize(StringTools.trim(reals[index])));
+				remember(pending[index], Paths.normalize(StringTools.trim(reals[index])));
 	}
 
 	static function remember(normalized:String, real:String):String {
@@ -180,15 +180,15 @@ class NativeCache {
 			identity = identity.toLowerCase();
 		var digest = TextDigest.sha256(identity),
 			key = digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(10)),
-			directory = Path.join([root, layout.targetDirectory(), "toolchain-" + key]),
-			marker = Path.join([directory, "probed"]);
+			directory = Paths.join([root, layout.targetDirectory(), "toolchain-" + key]),
+			marker = Paths.join([directory, "probed"]);
 		forgetUnusableProbe(marker, directory + ".lock");
 		return {
 			key: key,
 			root: directory,
-			source: Path.join([directory, "source"]),
-			build: Path.join([directory, "build"]),
-			initialCache: Path.join([directory, "initial-cache.cmake"]),
+			source: Paths.join([directory, "source"]),
+			build: Paths.join([directory, "build"]),
+			initialCache: Paths.join([directory, "initial-cache.cmake"]),
 			marker: marker
 		};
 	}
@@ -224,7 +224,7 @@ class NativeCache {
 				"-DPROBE_MARK=" + marker,
 				"-DFORGET_PROBE=" + (cmakeVersion == null ? "" : cmakeVersion),
 				"-P",
-				Path.join([Sdk.cmakeDirectory(home), "haxeon-locked.cmake"])
+				Paths.join([Sdk.cmakeDirectory(home), "haxeon-locked.cmake"])
 			]);
 			if (ran != null)
 				return;
@@ -273,7 +273,7 @@ class NativeCache {
 		var digest = TextDigest.sha256(identity),
 			key = digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(10)),
 			name = new EReg("[^A-Za-z0-9_.]+", "g").replace(resolvedPackage.name, "-");
-		return Path.join([root, layout.targetDirectory(), name + "-" + key]);
+		return Paths.join([root, layout.targetDirectory(), name + "-" + key]);
 	}
 
 	static function cmakeAtLeast():Bool {

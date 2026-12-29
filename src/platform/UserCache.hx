@@ -1,6 +1,6 @@
 package platform;
 
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.ProcessRunner;
 
 /** The user's Haxeon cache, `~/.haxeon/cache` (under `USERPROFILE` on Windows): what every project and SDK of the user shares. */
@@ -12,10 +12,10 @@ class UserCache {
 	public static function directory(name:String, ?variable:String):String {
 		var configured = variable == null ? null : ProcessRunner.environmentValue(variable);
 		if (configured != null && !configured.isEmpty())
-			return Path.normalize(configured);
+			return Paths.normalize(configured);
 		var home = ProcessRunner.environmentValue(Sys.systemName() == "Windows" ? "USERPROFILE" : "HOME");
 		if (home == null || home.isEmpty())
 			home = Sys.getCwd();
-		return Path.join([home, ".haxeon", "cache", name]);
+		return Paths.join([home, ".haxeon", "cache", name]);
 	}
 }

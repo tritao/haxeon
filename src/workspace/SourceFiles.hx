@@ -1,7 +1,7 @@
 package workspace;
 
 import compiler.core.InternalError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import std.fs.Files;
 import std.fs.Path as FsPath;
 import sys.FileSystem;
@@ -54,7 +54,7 @@ class SourceFiles {
 			case Ok(entries):
 				for (entry in entries)
 					if (entry.kind != Directory && hasSuffix(entry.name, suffixes))
-						found.push(Path.join([directory, entry.name]));
+						found.push(Paths.join([directory, entry.name]));
 			case Err(error):
 				throw new InternalError('Could not read source directory $directory: $error');
 		}

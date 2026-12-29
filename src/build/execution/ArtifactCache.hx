@@ -3,7 +3,7 @@ package build.execution;
 import compiler.core.InternalError;
 import haxe.Json;
 import haxe.crypto.Sha256;
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.ProcessRunner;
 import platform.UserCache;
 import std.fs.Files;
@@ -29,8 +29,8 @@ class ArtifactCache {
 	public function restore(action:ExecutionAction, key:String):Bool {
 		if (!isShareable(action))
 			return false;
-		var directory = Path.join([cacheRoot, key]),
-			manifestPath = Path.join([directory, "manifest.json"]);
+		var directory = Paths.join([cacheRoot, key]),
+			manifestPath = Paths.join([directory, "manifest.json"]);
 		if (!FileSystem.exists(manifestPath))
 			return false;
 		var outputs = readManifest(manifestPath);
@@ -40,13 +40,13 @@ class ArtifactCache {
 		try {
 			for (index in 0...action.outputs.length) {
 				var cached = outputs[index],
-					source = Path.join([directory, cached.file]);
+					source = Paths.join([directory, cached.file]);
 				if (!FileSystem.exists(source)
 					|| FileSystem.isDirectory(source)
 					|| Sha256.make(File.getBytes(source)).toHex() != cached.checksum)
 					throw new InternalError("invalid cached output");
 				var temp = AtomicFile.uniqueTemp(action.outputs[index], 'haxeon-cache-$index');
-				Files.createDirectory(Path.directory(temp)).unwrap();
+				Files.createDirectory(Paths.directory(temp)).unwrap();
 				File.copy(source, temp);
 				temporary.push(temp);
 			}
@@ -71,18 +71,18 @@ class ArtifactCache {
 	public function publish(action:ExecutionAction, key:String):Void {
 		if (!isShareable(action) || !outputsExist(action))
 			return;
-		var directory = Path.join([cacheRoot, key]),
-			manifestPath = Path.join([directory, "manifest.json"]);
+		var directory = Paths.join([cacheRoot, key]),
+			manifestPath = Paths.join([directory, "manifest.json"]);
 		if (FileSystem.exists(manifestPath))
 			return;
-		var temporary = AtomicFile.uniqueTemp(Path.join([cacheRoot, '.artifact-$key']), "tmp");
+		var temporary = AtomicFile.uniqueTemp(Paths.join([cacheRoot, '.artifact-$key']), "tmp");
 		try {
 			Files.createDirectory(temporary).unwrap();
 			var outputs:Array<CachedOutput> = [];
 			for (index in 0...action.outputs.length) {
 				var output = action.outputs[index],
 					cachedFile = 'output-$index',
-					destination = Path.join([temporary, cachedFile]);
+					destination = Paths.join([temporary, cachedFile]);
 				File.copy(output, destination);
 				outputs.push({
 					file: cachedFile,
@@ -90,7 +90,7 @@ class ArtifactCache {
 					mode: FileSystem.stat(output).mode & 0x1ff
 				});
 			}
-			AtomicFile.writeText(Path.join([temporary, "manifest.json"]),
+			AtomicFile.writeText(Paths.join([temporary, "manifest.json"]),
 				Json.stringify({version: 2, outputs: outputs}) + "\n");
 			Files.createDirectory(cacheRoot).unwrap();
 			if (!FileSystem.exists(directory))

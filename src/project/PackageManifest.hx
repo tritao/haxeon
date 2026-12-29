@@ -3,14 +3,15 @@ package project;
 import compiler.NullSafetyRule;
 import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.TomlDocument;
 import compiler.core.UsageError;
 import haxe.Json;
-import haxe.io.Path;
 import platform.Target;
 import project.ManifestSchema.ManifestObject;
 import project.WorkspaceMembers.WorkspaceMember;
 import project.sources.PackageSourceCodec;
+import std.fs.Path;
 import sys.FileSystem;
 
 class NativeManifest {
@@ -987,7 +988,7 @@ class PackageManifest {
 	 * legacy `.json`). Null for haxeon.toml, haxeon.json, an SDK's description (`Sdk.MANIFEST`) and any other name.
 	 */
 	public static function variantOf(path:String):Null<String> {
-		var name = Path.withoutDirectory(path),
+		var name = Paths.withoutDirectory(path),
 			pattern = ~/^haxeon[.-]([A-Za-z0-9_][A-Za-z0-9_.-]*)\.(toml|json)$/;
 		return name != Sdk.MANIFEST && pattern.match(name) ? pattern.matched(1) : null;
 	}
@@ -1010,8 +1011,8 @@ class PackageManifest {
 	 * is a usage error, and a directory with only the legacy haxeon.json is a usage error pointing to `haxeon migrate`.
 	 */
 	public static function find(directory:String):Null<String> {
-		var toml = Path.join([directory, TOML_NAME]),
-			json = Path.join([directory, JSON_NAME]),
+		var toml = Paths.join([directory, TOML_NAME]),
+			json = Paths.join([directory, JSON_NAME]),
 			hasToml = FileSystem.exists(toml),
 			hasJson = FileSystem.exists(json);
 		if (hasToml && hasJson)
@@ -1026,8 +1027,8 @@ class PackageManifest {
 	 * A directory with both is a usage error.
 	 */
 	public static function findForMigration(directory:String):Null<String> {
-		var toml = Path.join([directory, TOML_NAME]),
-			json = Path.join([directory, JSON_NAME]),
+		var toml = Paths.join([directory, TOML_NAME]),
+			json = Paths.join([directory, JSON_NAME]),
 			hasToml = FileSystem.exists(toml),
 			hasJson = FileSystem.exists(json);
 		if (hasToml && hasJson)
@@ -1038,7 +1039,7 @@ class PackageManifest {
 	/** `find`, else where a new project's manifest goes (its haxeon.toml), the path a missing project is reported at. */
 	public static function pathIn(directory:String):String {
 		var found = find(directory);
-		return found != null ? found : Path.join([directory, TOML_NAME]);
+		return found != null ? found : Paths.join([directory, TOML_NAME]);
 	}
 
 	/** The objects and arrays a manifest holds: TOML for a `.toml` file, else JSON. Syntax errors say where. */
@@ -1055,7 +1056,7 @@ class PackageManifest {
 	}
 
 	public static function isToml(path:String):Bool
-		return Path.extension(path).toLowerCase() == "toml";
+		return Paths.extension(path).toLowerCase() == "toml";
 
 	/** The order a written manifest's keys take, the schema's (version, entry, sources, ...); other keys follow alphabetically. */
 	static final FIELD_ORDER = [
@@ -1081,7 +1082,7 @@ class PackageManifest {
 	 */
 	public static function migrateToToml(path:String, content:String):String {
 		parse(path, content);
-		var raw = decode(path, content), text = toToml(raw), tomlPath = Path.withExtension(path, "toml");
+		var raw = decode(path, content), text = toToml(raw), tomlPath = Paths.withExtension(path, "toml");
 		if (!ManifestSchema.sameValue(raw, TomlDocument.parse(text)))
 			throw new InternalError('$path cannot be written as TOML without changing it');
 		parse(tomlPath, text);
@@ -1098,7 +1099,7 @@ class PackageManifest {
 		var packageTable = parsePackageTable(raw, path),
 			packageData = packageTable == null ? null : packageTable.within('$path package'),
 			packageName = packageTable == null
-				? Path.withoutDirectory(Path.directory(path)) : packageTable.requiredString("name"),
+				? Paths.withoutDirectory(Paths.directory(path)) : packageTable.requiredString("name"),
 			entry = raw.optionalNullableString("entry"),
 			legacySources = raw.stringArray("sources", []),
 			sourceRoots = raw.stringArray("sourceRoots", ["src"]),
@@ -1734,7 +1735,7 @@ class PackageManifest {
 
 	/** Where the builds of the workspace file `document`, in the directory `root`, go: its `buildDir`, or the default. */
 	public static function workspaceBuildRoot(document:ManifestObject, root:String):String
-		return Path.normalize(Path.join([root, document.nullableString("buildDir") ?? "build/workspace"]));
+		return Paths.normalize(Paths.join([root, document.nullableString("buildDir") ?? "build/workspace"]));
 
 	/** The build root of the nearest workspace file enclosing the manifest at `path`, or null without a readable one. */
 	public static function enclosingBuildRoot(path:String):Null<String> {
@@ -1809,7 +1810,7 @@ class PackageManifest {
 				+ (ctx.members.length == 0 ? "" : ", nor a library its members match"));
 		return switch wsSource {
 			case Path(relPath) | Workspace(relPath):
-				var targetAbs = Path.normalize(Path.isAbsolute(relPath) ? relPath : Path.join([ctx.root, relPath]));
+				var targetAbs = Paths.normalize(Paths.isAbsolute(relPath) ? relPath : Paths.join([ctx.root, relPath]));
 				project.sources.PackageSource.Workspace(relativePath(absoluteDirectory(manifestPath), targetAbs));
 			case other:
 				other;
@@ -1965,13 +1966,13 @@ class PackageManifest {
 		if (wsContext.error != null)
 			throw new InternalError(wsContext.error);
 		return relativePath(absoluteDirectory(manifestPath),
-			Path.join([wsContext.root, value.removePrefix(WORKSPACE_VARIABLE).removePrefix("/")]));
+			Paths.join([wsContext.root, value.removePrefix(WORKSPACE_VARIABLE).removePrefix("/")]));
 	}
 
 	/** The normalized absolute directory of the manifest at `manifestPath`, which may be relative to the current one. */
 	static function absoluteDirectory(manifestPath:String):String
-		return Path.directory(Path.normalize(Path.isAbsolute(manifestPath)
-			? manifestPath : Path.join([Sys.getCwd(), manifestPath])));
+		return Paths.directory(Paths.normalize(Paths.isAbsolute(manifestPath)
+			? manifestPath : Paths.join([Sys.getCwd(), manifestPath])));
 
 	/** Finds `[defaults]` and `[dependencies]` in the nearest enclosing `*.workspace.toml` (or legacy `*.workspace.json`) above `manifestPath`. */
 	/** The workspace file whose `[defaults]` the manifest at `manifestPath` inherits; null for a package in no workspace. */
@@ -1979,19 +1980,15 @@ class PackageManifest {
 		return findWorkspaceContext(manifestPath)?.path;
 
 	static function findWorkspaceContext(manifestPath:String):Null<WorkspaceContext> {
-		var absolute = Path.normalize(Path.isAbsolute(manifestPath)
-			? manifestPath : Path.join([Sys.getCwd(), manifestPath]));
-		var directory = Path.directory(absolute);
-		while (directory != "") {
+		var absolute = Paths.normalize(Paths.isAbsolute(manifestPath)
+			? manifestPath : Paths.join([Sys.getCwd(), manifestPath]));
+		for (ancestor in Path.of(absolute).ancestors().slice(1)) {
+			var directory = ancestor.toString();
 			if (FileSystem.exists(directory) && FileSystem.isDirectory(directory)) {
 				var wsFile = findWorkspaceFileIn(directory);
 				if (wsFile != null)
 					return loadWorkspaceContext(wsFile);
 			}
-			var parent = Path.directory(directory);
-			if (parent == directory)
-				break;
-			directory = parent;
 		}
 		return null;
 	}
@@ -2023,19 +2020,19 @@ class PackageManifest {
 		var toml:Null<String> = null, json:Null<String> = null;
 		for (name in FileSystem.readDirectory(directory)) {
 			if (StringTools.endsWith(name, ".workspace.toml")) {
-				var full = Path.join([directory, name]);
+				var full = Paths.join([directory, name]);
 				if (!FileSystem.isDirectory(full)) {
 					if (toml != null)
 						return null;
-					toml = Path.normalize(full);
+					toml = Paths.normalize(full);
 				}
 			} else if (toml == null && StringTools.endsWith(name, ".workspace.json")) {
-				var full = Path.join([directory, name]);
+				var full = Paths.join([directory, name]);
 				if (!FileSystem.isDirectory(full)) {
 					if (json != null)
 						json = "";
 					else
-						json = Path.normalize(full);
+						json = Paths.normalize(full);
 				}
 			}
 		}
@@ -2055,7 +2052,7 @@ class PackageManifest {
 		var cached = workspaceContextCache.get(wsFile);
 		if (cached != null && cached.mtime == mtime && cached.size == size)
 			return cached.context;
-		var root = Path.directory(wsFile);
+		var root = Paths.directory(wsFile);
 		var context:WorkspaceContext = try {
 			var content = sys.io.File.getContent(wsFile),
 				parsed:Dynamic = isToml(wsFile) ? TomlDocument.parse(content) : Json.parse(content),
@@ -2137,8 +2134,8 @@ class PackageManifest {
 
 	/** Relative path from normalized absolute directory `fromDir` to normalized absolute path `toPath`. */
 	public static function relativePath(fromDir:String, toPath:String):String {
-		var fromNorm = Path.removeTrailingSlashes(Path.normalize(fromDir)),
-			toNorm = Path.removeTrailingSlashes(Path.normalize(toPath));
+		var fromNorm = Paths.removeTrailingSlashes(Paths.normalize(fromDir)),
+			toNorm = Paths.removeTrailingSlashes(Paths.normalize(toPath));
 		if (fromNorm == toNorm)
 			return ".";
 		var fromParts = fromNorm == "" ? [] : fromNorm.split("/"),
@@ -2293,7 +2290,7 @@ class PackageManifest {
 			var output = try table.requiredString("output") catch (error:InternalError) {
 				throw new UsageError(error.message);
 			};
-			var normalizedOutput = Path.normalize(output);
+			var normalizedOutput = Paths.normalize(output);
 			if (seenOutputs.exists(normalizedOutput))
 				throw new UsageError('$context duplicates output "$output"');
 			seenOutputs.set(normalizedOutput, true);

@@ -25,7 +25,7 @@ import compiler.modules.ModuleState;
 import haxe.Json;
 import haxe.crypto.Base64;
 import haxe.io.Bytes;
-import haxe.io.Path;
+import compiler.core.Paths;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -491,9 +491,9 @@ class CompilerDriver {
 	static function checkedPackageModules(request:CompilerRequest):Array<String> {
 		var modules:Array<String> = [], seen:Map<String, Bool> = [];
 		for (root in request.checkRoots) {
-			var prefix:Null<String> = null, key = haxe.io.Path.normalize(root);
+			var prefix:Null<String> = null, key = Paths.normalize(root);
 			for (packageRoot in request.packageRoots)
-				if (haxe.io.Path.normalize(packageRoot.path) == key)
+				if (Paths.normalize(packageRoot.path) == key)
 					prefix = packageRoot.packageName;
 			for (name in compiler.modules.CompilationUnitBuilder.scanPackageUnit([root], prefix, null).moduleNames)
 				if (!seen.exists(name)) {
@@ -575,7 +575,7 @@ class CompilerDriver {
 		var path = request.apiJsonOutput;
 		if (path == null)
 			return;
-		sys.FileSystem.createDirectory(Path.directory(absolutePath(path)));
+		sys.FileSystem.createDirectory(Paths.directory(absolutePath(path)));
 		File.saveContent(path, ApiJsonWriter.emit(model));
 	}
 
@@ -622,10 +622,10 @@ class CompilerDriver {
 
 	/** `sources` as `describedIn` takes them. */
 	public static function sourceDirectories(sources:Array<String>):Array<String>
-		return [for (source in sources) Path.addTrailingSlash(absolutePath(source))];
+		return [for (source in sources) Paths.addTrailingSlash(absolutePath(source))];
 
 	static function absolutePath(path:String):String
-		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));
+		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Sys.getCwd(), path]));
 
 	/**
 	 * The `detailed` reports: where the request's time and allocations went, phase by phase; and pass by pass when the compile
@@ -828,7 +828,7 @@ class CompilerDriver {
 	static function ensureParentDirectory(path:Null<String>, ?seen:Map<String, Bool>):Void {
 		if (path == null)
 			return;
-		var directory = haxe.io.Path.directory(path);
+		var directory = Paths.directory(path);
 		if (directory == "")
 			return;
 		if (seen != null) {

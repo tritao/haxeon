@@ -1,7 +1,7 @@
 package project.sources;
 
 import compiler.core.InternalError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.ProcessRunner;
 import project.ManifestSchema.ManifestObject;
 import project.PackageId;
@@ -16,8 +16,8 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 	final archiveRoot:String;
 
 	public function new(cacheRoot:String) {
-		this.cacheRoot = Path.normalize(cacheRoot);
-		this.archiveRoot = Path.join([Path.directory(this.cacheRoot), "downloads", "haxelib"]);
+		this.cacheRoot = Paths.normalize(cacheRoot);
+		this.archiveRoot = Paths.join([Paths.directory(this.cacheRoot), "downloads", "haxelib"]);
 	}
 
 	public function acquire(source:PackageSource, ownerRoot:String, packageId:PackageId):AcquiredSource
@@ -25,7 +25,7 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 			case PackageSource.Haxelib(name, version):
 				ManifestSchema.validatePathSegment(name, "Haxelib package name");
 				ManifestSchema.validatePathSegment(version, "Haxelib version");
-				var destination = Path.join([cacheRoot, name, version]);
+				var destination = Paths.join([cacheRoot, name, version]);
 				if (!FileSystem.exists(destination))
 					publishArchive(name, version, destination, packageId);
 				else if (!FileSystem.isDirectory(destination))
@@ -37,12 +37,12 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 		};
 
 	function publishArchive(name:String, version:String, destination:String, packageId:PackageId):Void {
-		var archive = Path.join([archiveRoot, '$name-$version.zip']);
+		var archive = Paths.join([archiveRoot, '$name-$version.zip']);
 		if (!FileSystem.exists(archive))
-			archive = Path.join([archiveRoot, '$name-$version.tar.gz']);
+			archive = Paths.join([archiveRoot, '$name-$version.tar.gz']);
 		if (!FileSystem.exists(archive))
 			throw new InternalError('Haxelib package "$name@$version" is not in the Haxeon cache; place its archive at $archive or publish its source directory');
-		Files.createDirectory(Path.directory(destination)).unwrap();
+		Files.createDirectory(Paths.directory(destination)).unwrap();
 		var temporary = destination + '.extract-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}';
 		if (FileSystem.exists(temporary))
 			throw new InternalError('Temporary Haxelib extraction already exists: $temporary');
@@ -63,8 +63,8 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 	function adaptIfNeeded(root:String, name:String, version:String, packageId:PackageId):Void {
 		if (PackageManifest.find(root) != null)
 			return;
-		var manifestPath = Path.join([root, PackageManifest.TOML_NAME]);
-		var haxelibPath = Path.join([root, "haxelib.json"]);
+		var manifestPath = Paths.join([root, PackageManifest.TOML_NAME]);
+		var haxelibPath = Paths.join([root, "haxelib.json"]);
 		if (!FileSystem.exists(haxelibPath))
 			throw new InternalError('Haxelib cache entry for "$packageId" has neither a Haxeon manifest nor haxelib.json: $root');
 		var raw = ManifestObject.parseJson(File.getContent(haxelibPath), haxelibPath);
@@ -98,11 +98,11 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 	}
 
 	function findManifestRoot(root:String):Null<String> {
-		if (FileSystem.exists(Path.join([root, "haxelib.json"])))
+		if (FileSystem.exists(Paths.join([root, "haxelib.json"])))
 			return root;
 		for (entry in FileSystem.readDirectory(root)) {
-			var path = Path.join([root, entry]);
-			if (FileSystem.isDirectory(path) && FileSystem.exists(Path.join([path, "haxelib.json"])))
+			var path = Paths.join([root, entry]);
+			if (FileSystem.isDirectory(path) && FileSystem.exists(Paths.join([path, "haxelib.json"])))
 				return path;
 		}
 		return null;

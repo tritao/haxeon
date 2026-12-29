@@ -1,3 +1,4 @@
+import compiler.core.Paths;
 import editor.debug.AdapterLoop.LoopTimer;
 import editor.debug.Api;
 import editor.debug.DapConnection.DapRequest;
@@ -362,9 +363,9 @@ class DebugAdapter {
 	}
 
 	function formatDirPath(path:String) {
-		path = haxe.io.Path.addTrailingSlash(haxe.io.Path.normalize(path));
+		path = Paths.addTrailingSlash(Paths.normalize(path));
 		// capitalize the drive letter on Windows
-		if (isWindows && haxe.io.Path.isAbsolute(path)) {
+		if (isWindows && Paths.isAbsolute(path)) {
 			var second = path.indexAfter(path.startIndex());
 			path = path.slice(path.startIndex(), second).toUpperCase() + path.slice(second);
 		}
@@ -383,7 +384,7 @@ class DebugAdapter {
 
 	function attachRequest(request:DapRequest, args:AttachArguments) {
 		var cwd = args.cwd == null ? Sys.getCwd() : sys.FileSystem.absolutePath(args.cwd);
-		inline function inProject(path:String) return haxe.io.Path.isAbsolute(path) ? path : haxe.io.Path.join([
+		inline function inProject(path:String) return Paths.isAbsolute(path) ? path : Paths.join([
 			cwd,
 			path
 		]);
@@ -1003,7 +1004,7 @@ class DebugAdapter {
 					id: start + i,
 					name: stackStr(f),
 					source: {
-						name: haxe.io.Path.withoutDirectory(f.file),
+						name: Paths.withoutDirectory(f.file),
 						path: file == null ? null : (isWindows ? file.split("/").join("\\") : file),
 						sourceReference: sourceReference != 0
 							? sourceReference : (file == null ? allocValue(VUnkownFile(f.file)) : 0),
@@ -1480,7 +1481,7 @@ class DebugAdapter {
 			var file = getFilePath(source.path),
 				stale = file != null && !sourceSnapshotMatches(file, source.sourceHash);
 			sources.push({
-				name: haxe.io.Path.withoutDirectory(source.path),
+				name: Paths.withoutDirectory(source.path),
 				path: file == null ? null : (isWindows ? file.split("/").join("\\") : file),
 				sourceReference: file != null && !stale ? 0 : allocValue(VCompiledSource(source.content)),
 				origin: file == null ? "compiled source snapshot" : (stale ? staleSourceMessage(file) : null),
@@ -1496,7 +1497,7 @@ class DebugAdapter {
 			var primary = index++ == 0;
 			result.push({
 				id: info.id,
-				name: primary ? haxe.io.Path.withoutDirectory(programPath) : "HashLink module " + info.id,
+				name: primary ? Paths.withoutDirectory(programPath) : "HashLink module " + info.id,
 				path: primary ? programPath : null,
 				isOptimized: false,
 				isUserCode: true,

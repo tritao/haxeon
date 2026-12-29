@@ -1,7 +1,7 @@
 package cli.dev;
 
 import compiler.core.InternalError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import project.ManifestSchema.ManifestObject;
 import project.PackageManifest;
 import sys.FileSystem;
@@ -84,11 +84,11 @@ class TestRegistration {
 	static function testFiles(home:String):Array<String> {
 		var result = [];
 		for (directory in [""].concat(directories(home, "tests")))
-			for (name in FileSystem.readDirectory(Path.join([home, "tests", directory]))) {
+			for (name in FileSystem.readDirectory(Paths.join([home, "tests", directory]))) {
 				var relative = directory == "" ? 'tests/$name' : 'tests/$directory/$name';
-				if (FileSystem.isDirectory(Path.join([home, relative])))
+				if (FileSystem.isDirectory(Paths.join([home, relative])))
 					continue;
-				var extension = Path.extension(name);
+				var extension = Paths.extension(name);
 				if (directory == "" ? name == "TestMain.hx" : (SCRIPT_EXTENSIONS.indexOf(extension) >= 0
 					|| StringTools.endsWith(name, "Main.hx")))
 					result.push(relative);
@@ -99,7 +99,7 @@ class TestRegistration {
 
 	/** What runs the tests: the suite commands, the test driver and the workflows. */
 	static function roots(home:String):Array<{path:String, text:String}> {
-		var suites = Path.join([home, "tests", "suites.txt"]);
+		var suites = Paths.join([home, "tests", "suites.txt"]);
 		var result = [
 			{
 				path: "tests/suites.txt",
@@ -107,7 +107,7 @@ class TestRegistration {
 			}
 		];
 		for (path in files(home, "tests/driver").concat(files(home, ".github/workflows")))
-			result.push({path: path, text: File.getContent(Path.join([home, path]))});
+			result.push({path: path, text: File.getContent(Paths.join([home, path]))});
 		return result;
 	}
 
@@ -125,7 +125,7 @@ class TestRegistration {
 		var pending = ["scripts"].concat([for (name in directories(home, "packages")) 'packages/$name/tools']);
 		while (pending.length > 0) {
 			var directory = pending.pop();
-			if (directory == null || !FileSystem.exists(Path.join([home, directory])))
+			if (directory == null || !FileSystem.exists(Paths.join([home, directory])))
 				continue;
 			result = result.concat(files(home, directory));
 			for (name in directories(home, directory))
@@ -142,9 +142,9 @@ class TestRegistration {
 			excluded:Map<String, String>):Map<String, String> {
 		var byName = new Map<String, Array<String>>();
 		for (path in carriers) {
-			var name = Path.withoutDirectory(path);
-			if (Path.extension(name) == "hx")
-				name = Path.withoutExtension(name);
+			var name = Paths.withoutDirectory(path);
+			if (Paths.extension(name) == "hx")
+				name = Paths.withoutExtension(name);
 			var named = byName.get(name);
 			if (named == null)
 				byName.set(name, named = []);
@@ -204,7 +204,7 @@ class TestRegistration {
 		for (path in all) {
 			if (isManifest(path) || owned.exists(path))
 				continue;
-			var runner = named.get(moduleName(path)) ?? named.get(Path.withoutDirectory(Path.directory(path)));
+			var runner = named.get(moduleName(path)) ?? named.get(Paths.withoutDirectory(Paths.directory(path)));
 			result.push(path);
 			if (runner != null)
 				reached.set(path, runner);
@@ -246,12 +246,12 @@ class TestRegistration {
 	}
 
 	static function packageProject(home:String, manifest:String, files:Array<String>):PackageTests {
-		var directory = Path.directory(manifest),
-			fields = ManifestObject.of(PackageManifest.decode(manifest, File.getContent(Path.join([home, manifest]))),
+		var directory = Paths.directory(manifest),
+			fields = ManifestObject.of(PackageManifest.decode(manifest, File.getContent(Paths.join([home, manifest]))),
 				manifest),
 			roots = [
 				for (root in fields.stringArray("sourceRoots", ["src"]))
-					Path.addTrailingSlash(Path.normalize('$directory/$root'))
+					Paths.addTrailingSlash(Paths.normalize('$directory/$root'))
 			];
 		return {
 			manifest: manifest,
@@ -263,15 +263,15 @@ class TestRegistration {
 	}
 
 	static function isManifest(path:String):Bool
-		return Path.withoutDirectory(path) == PackageManifest.TOML_NAME;
+		return Paths.withoutDirectory(path) == PackageManifest.TOML_NAME;
 
 	static function moduleName(path:String):String
-		return Path.withoutDirectory(Path.withoutExtension(path));
+		return Paths.withoutDirectory(Paths.withoutExtension(path));
 
 	/** What `haxeon test --project` calls a tests project: the package for its tests/, a nested project's own directory. */
 	static function projectName(manifest:String):String {
-		var directory = Path.directory(manifest);
-		return ~/^packages\/[^\/]+\/tests$/.match(directory) ? Path.directory(directory) : directory;
+		var directory = Paths.directory(manifest);
+		return ~/^packages\/[^\/]+\/tests$/.match(directory) ? Paths.directory(directory) : directory;
 	}
 
 	/**
@@ -285,7 +285,7 @@ class TestRegistration {
 		while (pattern.matchSub(text, position)) {
 			var matched = pattern.matchedPos();
 			position = matched.pos + matched.len;
-			var project = Path.removeTrailingSlashes(pattern.matched(2));
+			var project = Paths.removeTrailingSlashes(pattern.matched(2));
 			if (pattern.matched(1) == "test" || ~/^packages\/[^\/]+\/tests\/./.match(project))
 				result.push(project);
 		}
@@ -294,7 +294,7 @@ class TestRegistration {
 
 	/** The manifests and `.hx` files below a directory, without what builds write there. */
 	static function packageFiles(home:String, directory:String):Array<String> {
-		var result = files(home, directory).filter(path -> Path.extension(path) == "hx" || isManifest(path));
+		var result = files(home, directory).filter(path -> Paths.extension(path) == "hx" || isManifest(path));
 		for (name in directories(home, directory))
 			if (name != "build" && name != "out" && !StringTools.startsWith(name, "."))
 				result = result.concat(packageFiles(home, '$directory/$name'));
@@ -320,7 +320,7 @@ class TestRegistration {
 	/** A binary or unreadable file names nothing. */
 	static function content(home:String, path:String):String {
 		try {
-			var bytes = File.getBytes(Path.join([home, path]));
+			var bytes = File.getBytes(Paths.join([home, path]));
 			for (index in 0...bytes.length)
 				if (bytes.get(index) == 0)
 					return "";
@@ -336,7 +336,7 @@ class TestRegistration {
 	 */
 	static function readExclusions(home:String):Map<String, String> {
 		var result = new Map<String, String>(), number = 0;
-		for (raw in File.getContent(Path.join([home, "tests", "unregistered.txt"])).split("\n")) {
+		for (raw in File.getContent(Paths.join([home, "tests", "unregistered.txt"])).split("\n")) {
 			number++;
 			var line = StringTools.trim(raw);
 			if (line == "" || StringTools.startsWith(line, "#"))
@@ -353,24 +353,24 @@ class TestRegistration {
 	}
 
 	static function directories(home:String, directory:String):Array<String> {
-		var absolute = Path.join([home, directory]);
+		var absolute = Paths.join([home, directory]);
 		if (!FileSystem.exists(absolute))
 			return [];
 		var result = [
 			for (name in FileSystem.readDirectory(absolute))
-				if (FileSystem.isDirectory(Path.join([absolute, name])) && name != "__pycache__") name
+				if (FileSystem.isDirectory(Paths.join([absolute, name])) && name != "__pycache__") name
 		];
 		result.sort(Reflect.compare);
 		return result;
 	}
 
 	static function files(home:String, directory:String):Array<String> {
-		var absolute = Path.join([home, directory]);
+		var absolute = Paths.join([home, directory]);
 		if (!FileSystem.exists(absolute))
 			return [];
 		var result = [
 			for (name in FileSystem.readDirectory(absolute))
-				if (!FileSystem.isDirectory(Path.join([absolute, name]))) '$directory/$name'
+				if (!FileSystem.isDirectory(Paths.join([absolute, name]))) '$directory/$name'
 		];
 		result.sort(Reflect.compare);
 		return result;

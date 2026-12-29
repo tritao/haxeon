@@ -1,7 +1,7 @@
 package project;
 
 import compiler.core.InternalError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import project.ManifestSchema.ManifestObject;
 import sys.FileSystem;
 import sys.io.File;
@@ -121,7 +121,7 @@ class FfiImportManifest {
 	public static function resolve(path:String, packageRoot:String):ResolvedFfiImport {
 		var absoluteManifest = FileSystem.fullPath(path),
 			config = parse(absoluteManifest, File.getContent(absoluteManifest)),
-			base = Path.directory(absoluteManifest);
+			base = Paths.directory(absoluteManifest);
 		return new ResolvedFfiImport(absoluteManifest, packageRoot, config,
 			resolveFile(base, config.header, absoluteManifest, "header"),
 			resolveDirectories(base, config.includes, absoluteManifest),
@@ -131,7 +131,7 @@ class FfiImportManifest {
 	}
 
 	static function resolveFile(base:String, value:String, manifestPath:String, kind:String):String {
-		var path = Path.normalize(Path.isAbsolute(value) ? value : Path.join([base, value]));
+		var path = Paths.normalize(Paths.isAbsolute(value) ? value : Paths.join([base, value]));
 		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
 			throw new InternalError(MissingPath.describe('$manifestPath $kind', path));
 		return FileSystem.fullPath(path);
@@ -140,7 +140,7 @@ class FfiImportManifest {
 	static function resolveDirectories(base:String, values:Array<String>, manifestPath:String):Array<String> {
 		var result:Array<String> = [];
 		for (value in values) {
-			var path = Path.normalize(Path.isAbsolute(value) ? value : Path.join([base, value]));
+			var path = Paths.normalize(Paths.isAbsolute(value) ? value : Paths.join([base, value]));
 			if (!FileSystem.exists(path) || !FileSystem.isDirectory(path))
 				throw new InternalError(MissingPath.describe('$manifestPath include directory', path));
 			result.push(FileSystem.fullPath(path));

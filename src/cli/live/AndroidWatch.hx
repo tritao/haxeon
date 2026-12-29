@@ -4,12 +4,12 @@ import build.BuildScope;
 import build.BuildSession;
 import build.ProjectBuild;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.driver.LiveRefusal;
 import haxe.Json;
 import haxe.crypto.Base64;
 import haxe.io.Bytes;
 import haxe.io.BytesOutput;
-import haxe.io.Path;
 import platform.ProcessStatus;
 import platform.Target;
 import project.ResolvedProject;
@@ -76,7 +76,7 @@ class AndroidWatch {
 
 	/** Where an edit of `module` is compiled. */
 	public static function editPath(module:String):String
-		return Path.join([Path.directory(module), "edit", Path.withoutDirectory(module)]);
+		return Paths.join([Paths.directory(module), "edit", Paths.withoutDirectory(module)]);
 
 	/**
 	 * Compiles the sources as they are now against the baseline into a patch or a reload bundle, with the next baseline beside

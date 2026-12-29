@@ -7,7 +7,6 @@ import compiler.core.Source.SourceSpan;
 import compiler.service.SyntaxFeatures;
 import editor.lsp.DocumentStore.LspDocument;
 import haxe.ds.ReadOnlyArray;
-import haxe.io.Path;
 import sys.FileSystem;
 import workspace.EditorSources;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
@@ -176,10 +175,10 @@ class LspSyntax {
 			return known;
 		var root = FileSystem.absolutePath(stdlib),
 			parts = module.split("."),
-			standard = Path.join([root].concat(parts)) + ".hx";
+			standard = Paths.join([root].concat(parts)) + ".hx";
 		if (FileSystem.exists(standard))
 			return standard;
-		var compat = Path.join([root, "compat"].concat(parts)) + ".hx";
+		var compat = Paths.join([root, "compat"].concat(parts)) + ".hx";
 		return FileSystem.exists(compat) ? compat : null;
 	}
 }

@@ -1,7 +1,7 @@
 package build;
 
 import build.execution.ContentDigestCache;
-import haxe.io.Path;
+import compiler.core.Paths;
 import sys.FileSystem;
 
 /**
@@ -30,7 +30,7 @@ class CompilerSources {
 	/** The source directories of `PACKAGES` in the checkout `source` belongs to, those that exist. */
 	public static function packageRoots(source:String):Array<String>
 		return [for (entry in PACKAGES) {
-			var path = Path.join([checkout(source), entry.path]);
+			var path = Paths.join([checkout(source), entry.path]);
 			if (FileSystem.exists(path))
 				path;
 		}];
@@ -43,7 +43,7 @@ class CompilerSources {
 	public static function packageArguments(?directory:String):Array<String> {
 		var arguments = [];
 		for (entry in PACKAGES) {
-			var path = directory == null ? entry.path : Path.join([directory, entry.path]);
+			var path = directory == null ? entry.path : Paths.join([directory, entry.path]);
 			arguments.push('--package-root=${entry.name}=$path');
 			arguments.push('--escaping-closures=$path');
 		}
@@ -52,7 +52,7 @@ class CompilerSources {
 
 	/** The checkout `source` (a `src` directory) belongs to. */
 	public static function checkout(source:String):String
-		return Path.directory(Path.removeTrailingSlashes(source));
+		return Paths.directory(Paths.removeTrailingSlashes(source));
 
 	/**
 	 * The checkout's self-hosted compiler (`builder`), which builds programs from these sources on the VM, or null when the
@@ -79,7 +79,7 @@ class CompilerSources {
 	 * both still match. Else null, and the worker is built from the sources.
 	 */
 	public static function prebuiltWorker(home:String, source:String, ?digests:ContentDigestCache):Null<String> {
-		var program = Path.join([HashLinkPath.directory(home), PREBUILT_WORKER]), stamp = program + ".sources";
+		var program = Paths.join([HashLinkPath.directory(home), PREBUILT_WORKER]), stamp = program + ".sources";
 		try {
 			if (!FileSystem.exists(program) || !FileSystem.exists(stamp))
 				return null;
@@ -119,7 +119,7 @@ class CompilerSources {
 
 	/** What builds programs from these sources, whether or not the checkout has it: its checked-in compiler. */
 	public static function builder(source:String):String
-		return Path.join([checkout(source), "bootstrap", "compiler.hl"]);
+		return Paths.join([checkout(source), "bootstrap", "compiler.hl"]);
 
 	/**
 	 * The arguments that make the self-hosted compiler build `mainClass` to `output`, run in the checkout, as
@@ -149,20 +149,20 @@ class CompilerSources {
 			"--root=src",
 			"--root=stdlib"
 		];
-		if (source == null || FileSystem.exists(Path.join([checkout(source), "stdlib", "compat"])))
+		if (source == null || FileSystem.exists(Paths.join([checkout(source), "stdlib", "compat"])))
 			flags.push("--root=stdlib/compat");
 		return flags;
 	}
 
 	static function collect(root:String, relative:String, into:Array<String>):Void {
-		var path = Path.join([root, relative]);
+		var path = Paths.join([root, relative]);
 		if (!FileSystem.exists(path) || !FileSystem.isDirectory(path))
 			return;
 		for (entry in FileSystem.readDirectory(path)) {
-			var child = relative + "/" + entry, full = Path.join([root, child]);
+			var child = relative + "/" + entry, full = Paths.join([root, child]);
 			if (FileSystem.isDirectory(full))
 				collect(root, child, into);
-			else if (Path.extension(entry) == "hx")
+			else if (Paths.extension(entry) == "hx")
 				into.push(child);
 		}
 	}

@@ -3,7 +3,7 @@ package workspace;
 import build.WorkspaceManifest;
 import build.WorkspaceManifest.WorkspaceLintPolicy;
 import compiler.core.InternalError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import project.PackageManifest;
 import project.PathGlob;
 import sys.FileSystem;
@@ -49,18 +49,18 @@ class WorkspaceFiles {
 	public function new(workspace:WorkspaceManifest, exclude:Array<String>, ?excludeFiles:Array<String>,
 			?excludeFilesByRule:Map<String, Array<String>>) {
 		this.workspace = workspace;
-		root = Path.removeTrailingSlashes(Path.normalize(workspace.root));
+		root = Paths.removeTrailingSlashes(Paths.normalize(workspace.root));
 		for (name in DEFAULT_EXCLUDED_DIRS)
 			excludedNames.set(name, true);
-		var buildRoot = Path.removeTrailingSlashes(Path.normalize(workspace.buildRoot));
+		var buildRoot = Paths.removeTrailingSlashes(Paths.normalize(workspace.buildRoot));
 		if (buildRoot != "")
 			excludedPaths.push(buildRoot);
 		for (entry in exclude) {
-			var trimmed = Path.removeTrailingSlashes(StringTools.replace(StringTools.trim(entry), "\\", "/"));
+			var trimmed = Paths.removeTrailingSlashes(StringTools.replace(StringTools.trim(entry), "\\", "/"));
 			if (trimmed == "")
 				continue;
 			if (trimmed.contains("/"))
-				excludedPaths.push(Path.removeTrailingSlashes(Path.normalize(Path.join([root, trimmed]))));
+				excludedPaths.push(Paths.removeTrailingSlashes(Paths.normalize(Paths.join([root, trimmed]))));
 			else
 				excludedNames.set(trimmed, true);
 		}
@@ -83,7 +83,7 @@ class WorkspaceFiles {
 		walk();
 		var visited:Map<String, Bool> = [], result = foundManifests.copy();
 		for (project in workspace.projects)
-			collectProjectManifests(Path.normalize(FileSystem.absolutePath(project.manifestPath)), visited, result);
+			collectProjectManifests(Paths.normalize(FileSystem.absolutePath(project.manifestPath)), visited, result);
 		var sorted = [for (path in result.keys()) path];
 		sorted.sort(Reflect.compare);
 		return sorted;
@@ -105,7 +105,7 @@ class WorkspaceFiles {
 		var filters = [for (path in within) {
 			if (!FileSystem.exists(path))
 				throw new InternalError('Source file not found: $path');
-			Path.removeTrailingSlashes(Path.normalize(FileSystem.fullPath(path)));
+			Paths.removeTrailingSlashes(Paths.normalize(FileSystem.fullPath(path)));
 		}];
 		return [
 			for (source in found)
@@ -122,7 +122,7 @@ class WorkspaceFiles {
 
 	/** Whether the file or directory at `path` is left out; one outside the workspace's directory is only by its whole path. */
 	public function excludes(path:String):Bool {
-		var normalized = Path.removeTrailingSlashes(rooted(path));
+		var normalized = Paths.removeTrailingSlashes(rooted(path));
 		if (isExcludedDirectory(normalized))
 			return true;
 		if (!StringTools.startsWith(normalized, root + "/"))
@@ -140,7 +140,7 @@ class WorkspaceFiles {
 	/** `path` spelled below `root` as `root` is, when it lies there; else `path` normalized. */
 	function rooted(path:String):String {
 		var relative = relativeBelow(root, path);
-		return relative == null ? Path.normalize(path) : root + "/" + relative;
+		return relative == null ? Paths.normalize(path) : root + "/" + relative;
 	}
 
 	/**
@@ -149,8 +149,8 @@ class WorkspaceFiles {
 	 * is the `D:/tmp/A.hx` that the workspace's own, resolved, directory holds.
 	 */
 	public static function relativeBelow(root:String, path:String):Null<String> {
-		var base = Path.removeTrailingSlashes(Path.normalize(root)),
-			target = Path.removeTrailingSlashes(Path.normalize(path)),
+		var base = Paths.removeTrailingSlashes(Paths.normalize(root)),
+			target = Paths.removeTrailingSlashes(Paths.normalize(path)),
 			baseDrive = drive(base),
 			targetDrive = drive(target);
 		if (baseDrive != "" && targetDrive != "" && baseDrive.toUpperCase() != targetDrive.toUpperCase())
@@ -185,7 +185,7 @@ class WorkspaceFiles {
 			|| (!StringTools.endsWith(path, SourceFiles.HAXEON) && !StringTools.endsWith(path, SourceFiles.HXON))
 			|| !StringTools.startsWith(path, root + "/"))
 			return false;
-		var relative = path.removePrefix(root + "/"), name = Path.withoutDirectory(path);
+		var relative = path.removePrefix(root + "/"), name = Paths.withoutDirectory(path);
 		for (glob in files)
 			if (glob.matches(glob.hasDirectory ? relative : name))
 				return true;
@@ -234,7 +234,7 @@ class WorkspaceFiles {
 			File.getContent(manifest)) catch (_:haxe.Exception) null;
 		if (parsed == null)
 			return;
-		var directory = Path.directory(manifest);
+		var directory = Paths.directory(manifest);
 		for (dependency in parsed.dependencies) {
 			var location = switch dependency.source {
 				case project.sources.PackageSource.Path(path) | project.sources.PackageSource.Workspace(path): path;
@@ -242,9 +242,9 @@ class WorkspaceFiles {
 			};
 			if (location == null)
 				continue;
-			var found = PackageManifest.find(Path.isAbsolute(location) ? location : Path.join([directory, location]));
+			var found = PackageManifest.find(Paths.isAbsolute(location) ? location : Paths.join([directory, location]));
 			if (found != null)
-				collectProjectManifests(Path.normalize(FileSystem.absolutePath(found)), visited, into);
+				collectProjectManifests(Paths.normalize(FileSystem.absolutePath(found)), visited, into);
 		}
 	}
 }

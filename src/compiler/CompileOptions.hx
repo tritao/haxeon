@@ -3,6 +3,7 @@ package compiler;
 import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.SourcePackages.SourcePackage;
 import compiler.WarningRule.WarningLevel;
+import compiler.core.Paths;
 
 /** The options a request sets, each left out for its default. */
 typedef CompileOptionsInit = {
@@ -226,7 +227,7 @@ class CompileOptions {
 		escapingClosures = rawEscapingClosures == null ? [] : rawEscapingClosures;
 		escapingRoots = [
 			for (directory in escapingClosures)
-				if (directory != "") haxe.io.Path.addTrailingSlash(SourcePackages.absolute(directory))
+				if (directory != "") Paths.addTrailingSlash(SourcePackages.absolute(directory))
 		];
 		final rawSourcePackages = init == null ? null : init.sourcePackages;
 		sourcePackages = rawSourcePackages == null ? [] : rawSourcePackages;

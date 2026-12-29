@@ -2,8 +2,8 @@ package cli.dev;
 
 import cli.dev.SuiteManifest.Suite;
 import cli.dev.SuiteManifest.SuiteFilter;
+import compiler.core.Paths;
 import haxe.io.Bytes;
-import haxe.io.Path;
 import platform.ProcessStatus;
 import project.Sdk;
 import std.fs.FileTree;
@@ -66,7 +66,7 @@ class SuiteRunner {
 		this.options = options;
 		this.directory = directory;
 		Files.createDirectory(directory).unwrap();
-		summary = File.write(Path.join([directory, "summary.txt"]));
+		summary = File.write(Paths.join([directory, "summary.txt"]));
 	}
 
 	public static function run(home:String, options:SuiteRunOptions):Int {
@@ -82,15 +82,15 @@ class SuiteRunner {
 			}
 			state = "dirty";
 		}
-		var root = Path.join([home, "out", options.gate ? "gate" : "test"]),
-			directory = Path.join([root, options.gate ? '$commit-${options.mode}-$stamp' : '$stamp-${options.mode}']);
+		var root = Paths.join([home, "out", options.gate ? "gate" : "test"]),
+			directory = Paths.join([root, options.gate ? '$commit-${options.mode}-$stamp' : '$stamp-${options.mode}']);
 		if (!options.gate)
 			pruneRuns(root);
 		return new SuiteRunner(home, options, directory).execute(suites, commit, state);
 	}
 
 	static function selected(home:String, mode:String, filter:Null<SuiteFilter>):Array<Suite> {
-		var suites = SuiteManifest.select(SuiteManifest.parse(Path.join([home, "tests", "suites.txt"])), mode);
+		var suites = SuiteManifest.select(SuiteManifest.parse(Paths.join([home, "tests", "suites.txt"])), mode);
 		return filter == null ? suites : SuiteManifest.filter(suites, mode, filter);
 	}
 
@@ -151,7 +151,7 @@ class SuiteRunner {
 
 	/** The native runtime, then the prebuilt tools, pinned in the environment for every suite. */
 	function setUp():Bool {
-		var nativeLog = Path.join([directory, "build-native.log"]);
+		var nativeLog = Paths.join([directory, "build-native.log"]);
 		console('${prefix()}building the native runtime and the prebuilt tools');
 		if (runScript('cd ${ShellQuote.posix(home)} || exit 2\nscripts/build-native.sh', nativeLog, false) != 0) {
 			console(File.getContent(nativeLog));
@@ -265,7 +265,7 @@ class SuiteRunner {
 
 	/** Runs a suite to its end; `stream` copies its output to the console as it comes, else the caller prints the log later. */
 	function runOne(suite:Suite, stream:Bool):SuiteResult {
-		var log = Path.join([directory, suite.name + ".log"]),
+		var log = Paths.join([directory, suite.name + ".log"]),
 			skip = skipReason(suite);
 		if (skip != null) {
 			File.saveContent(log, 'SKIP: ${suite.name}: $skip\n');
@@ -313,14 +313,14 @@ class SuiteRunner {
 
 	/** A directory of the suite's own, for files no other suite may write: HAXEON_SUITE_OUT. */
 	function suiteOutput(suite:Suite):String
-		return Path.join([directory, suite.name + ".out"]);
+		return Paths.join([directory, suite.name + ".out"]);
 
 	/**
 	 * The query store the suite's compile servers keep. Left alone they keep the user's (~/.haxeon/cache/queries), and a store
 	 * several suites had filled at once failed later builds of some of their programs ("Unknown IR call").
 	 */
 	function buildCache(suite:Suite):String
-		return Path.join([directory, suite.name + ".store"]);
+		return Paths.join([directory, suite.name + ".store"]);
 
 	function script(suite:Suite):String {
 		var lines = [
@@ -403,7 +403,7 @@ class SuiteRunner {
 		var configured = Sys.getEnv("WASMTIME");
 		if (configured != null && configured != "")
 			return configured;
-		var pinned = Path.join([home, ".tools", "wasmtime-47.0.0", "wasmtime"]);
+		var pinned = Paths.join([home, ".tools", "wasmtime-47.0.0", "wasmtime"]);
 		if (FileSystem.exists(pinned))
 			return pinned;
 		return onPath("wasmtime") ? "wasmtime" : null;
@@ -420,8 +420,8 @@ class SuiteRunner {
 		var status = failed ? 1 : 0;
 		record('exit: $status');
 		summary.close();
-		var text = File.getContent(Path.join([directory, "summary.txt"]));
-		console(options.gate ? StringTools.rtrim(text) : 'summary: ${Path.join([directory, "summary.txt"])}');
+		var text = File.getContent(Paths.join([directory, "summary.txt"]));
+		console(options.gate ? StringTools.rtrim(text) : 'summary: ${Paths.join([directory, "summary.txt"])}');
 		return status;
 	}
 
@@ -501,7 +501,7 @@ class SuiteRunner {
 
 	static function onPath(name:String):Bool {
 		for (entry in pathEntries())
-			if (FileSystem.exists(Path.join([entry, name])))
+			if (FileSystem.exists(Paths.join([entry, name])))
 				return true;
 		return false;
 	}
@@ -519,7 +519,7 @@ class SuiteRunner {
 	static function bashPath():Null<String> {
 		if (Sys.systemName() != "Windows")
 			return "bash";
-		var comparable = (directory:String) -> Path.addTrailingSlash(Path.normalize(directory)).toLowerCase(),
+		var comparable = (directory:String) -> Paths.addTrailingSlash(Paths.normalize(directory)).toLowerCase(),
 			systemRoot = Sys.getEnv("SystemRoot"),
 			windows = systemRoot == null || systemRoot == "" ? null : comparable(systemRoot);
 		for (entry in pathEntries()) {
@@ -528,7 +528,7 @@ class SuiteRunner {
 				continue;
 			if (windows != null && StringTools.startsWith(directory, windows))
 				continue;
-			var candidate = Path.addTrailingSlash(entry) + "bash.exe";
+			var candidate = Paths.addTrailingSlash(entry) + "bash.exe";
 			if (FileSystem.exists(candidate))
 				return candidate;
 		}
@@ -539,9 +539,9 @@ class SuiteRunner {
 	static function pruneRuns(root:String):Void {
 		if (!FileSystem.exists(root))
 			return;
-		var runs = FileSystem.readDirectory(root).filter(entry -> FileSystem.isDirectory(Path.join([root, entry])));
+		var runs = FileSystem.readDirectory(root).filter(entry -> FileSystem.isDirectory(Paths.join([root, entry])));
 		runs.sort((a, b) -> a < b ? 1 : a > b ? -1 : 0);
 		for (index in KEPT_RUNS - 1...runs.length)
-			FileTree.removeAll(Path.join([root, runs[index]])).unwrap();
+			FileTree.removeAll(Paths.join([root, runs[index]])).unwrap();
 	}
 }

@@ -1,5 +1,6 @@
 package build.native;
 
+import compiler.core.Paths;
 import std.text.TextCursor;
 import build.BuildEnvironment;
 import platform.Target.TargetAbi;
@@ -53,11 +54,11 @@ class NativeToolchain {
 		var instrument = environment.instrument;
 		if (instrument == null || !instrumenting())
 			return false;
-		var absolute = haxe.io.Path.normalize(haxe.io.Path.isAbsolute(source) ? source : haxe.io.Path.join([
+		var absolute = Paths.normalize(Paths.isAbsolute(source) ? source : Paths.join([
 			root,
 			source
 		])),
-			prefix = haxe.io.Path.addTrailingSlash(haxe.io.Path.normalize(root)),
+			prefix = Paths.addTrailingSlash(Paths.normalize(root)),
 			relative = StringTools.startsWith(absolute, prefix) ? absolute.removePrefix(prefix) : absolute;
 		inline function matches(patterns:Array<String>):Bool {
 			var found = false;
@@ -75,7 +76,7 @@ class NativeToolchain {
 		var home = compilerHome;
 		if (home == null)
 			throw new compiler.core.InternalError("Native instrumentation requires compilerHome");
-		return haxe.io.Path.join([
+		return Paths.join([
 			build.HashLinkPath.libraryDirectory(home),
 			environment.target.os == TargetOs.Linux ? "libhlprof_hooks.a" : "hlprof_penter.lib"
 		]);
@@ -106,7 +107,7 @@ class NativeToolchain {
 		return isCxxSource(source) ? environment.toolchain.cxxCompiler : environment.toolchain.cCompiler;
 
 	public function isCxxSource(source:String):Bool {
-		var extension = haxe.io.Path.extension(source).toLowerCase();
+		var extension = Paths.extension(source).toLowerCase();
 		return extension == "cc" || extension == "cpp" || extension == "cxx" || extension == "mm";
 	}
 

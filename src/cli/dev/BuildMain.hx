@@ -10,7 +10,7 @@ import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionKind;
 import build.execution.ExecutionPlan;
 import build.execution.Executor;
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.ProcessRunner;
 import project.Sdk;
 import sys.FileSystem;
@@ -68,7 +68,7 @@ class BuildMain {
 	 */
 	public static function bootstrap(selfOnly:Bool, ?home:String):Int {
 		if (home != null)
-			environment = new BuildEnvironment(home, Path.join([home, "out"]));
+			environment = new BuildEnvironment(home, Paths.join([home, "out"]));
 		// The VM alone: the CLI is built with the checked-in compiler, which may be the one too old for the sources.
 		var nativeStatus = buildNative(currentEnvironment(), null, true);
 		if (nativeStatus != 0)
@@ -143,7 +143,7 @@ class BuildMain {
 
 	/** `parts` joined below the repository root. */
 	static function path(parts:Array<String>):String
-		return Path.join([root()].concat(parts));
+		return Paths.join([root()].concat(parts));
 
 	static function run(command:String, arguments:Array<String>, inherit:Bool = true):Int {
 		if (!inherit)

@@ -3,8 +3,8 @@ package compiler.driver;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.core.Paths;
 import compiler.modules.ModulePath;
-import haxe.io.Path;
 import sys.io.File;
 
 /** Command-line compiler entry point for producing a complete HashLink module. */
@@ -23,8 +23,8 @@ class SimpleMain {
 		];
 		var sourcePath = arguments.length > 0 ? arguments[0] : "tests/programs/add.hx";
 		var outputPath = arguments.length > 1 ? arguments[1] : "out/program.hl";
-		var directory = Path.directory(sourcePath);
-		var module = ModulePath.fromFile(Path.withoutDirectory(sourcePath));
+		var directory = Paths.directory(sourcePath);
+		var module = ModulePath.fromFile(Paths.withoutDirectory(sourcePath));
 		var compiler = newCompiler(plain, directory, options);
 		compiler.update(sourcePath, File.getContent(sourcePath), module);
 		var result = compiler.compile(module);

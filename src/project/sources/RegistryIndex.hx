@@ -1,9 +1,9 @@
 package project.sources;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.UsageError;
 import haxe.Json;
-import haxe.io.Path;
 import project.ManifestSchema.ManifestObject;
 import project.PackageCompatibility;
 import project.PackageManifest.NativeManifest;
@@ -54,7 +54,7 @@ class RegistryIndex {
 
 	/** The index of the registry in `directory` (its `index.json`), or null when it has none. */
 	public static function load(directory:String):Null<RegistryIndex> {
-		var path = Path.join([directory, "index.json"]);
+		var path = Paths.join([directory, "index.json"]);
 		return FileSystem.exists(path) ? parse(path, File.getContent(path)) : null;
 	}
 
@@ -76,7 +76,7 @@ class RegistryIndex {
 				var path = candidate.path;
 				if (path != null)
 					directories.set(FileSystem.exists(path)
-						? Path.normalize(FileSystem.fullPath(path)) : path,
+						? Paths.normalize(FileSystem.fullPath(path)) : path,
 						{name: name, version: candidate.version});
 			}
 		return directories;
@@ -134,8 +134,8 @@ class RegistryIndex {
 					};
 				versions.push(new RegistryVersion(version, checksum, yanked,
 					PackageCompatibility.parse(compatibilityRaw, releasePath),
-					livePath == null ? null : Path.normalize(Path.isAbsolute(livePath) ? livePath : Path.join([
-						Path.directory(path),
+					livePath == null ? null : Paths.normalize(Paths.isAbsolute(livePath) ? livePath : Paths.join([
+						Paths.directory(path),
 						livePath
 					]))));
 			}
@@ -191,7 +191,7 @@ class RegistryIndex {
 			versions.sort((left, right) -> compareVersions(cast Reflect.field(left, "version"),
 				cast Reflect.field(right, "version")));
 		}
-		var directory = Path.directory(path);
+		var directory = Paths.directory(path);
 		if (directory != "" && directory != "." && !FileSystem.exists(directory))
 			FileSystem.createDirectory(directory);
 		File.saveContent(path, Json.stringify(raw, null, "\t") + "\n");

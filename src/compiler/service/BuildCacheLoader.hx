@@ -14,7 +14,6 @@ import compiler.modules.CompilationUnitLoader;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.query.QueryStoreIdentity;
 import haxe.Json;
-import haxe.io.Path;
 import sys.FileSystem;
 
 private enum CacheSetting {
@@ -94,11 +93,11 @@ class BuildCacheLoader {
 			candidates.push(roRoot);
 		var sdkEnv = firstNonEmptyEnv("HAXEON_SDK");
 		if (sdkEnv != null)
-			candidates.push(Path.join([Path.normalize(sdkEnv), "unit-cache"]));
+			candidates.push(Paths.join([Paths.normalize(sdkEnv), "unit-cache"]));
 		if (stdlib != null && stdlib != "") {
 			try {
-				var sdkRoot = Path.directory(FileSystem.absolutePath(stdlib));
-				candidates.push(Path.join([sdkRoot, "unit-cache"]));
+				var sdkRoot = Paths.directory(FileSystem.absolutePath(stdlib));
+				candidates.push(Paths.join([sdkRoot, "unit-cache"]));
 			} catch (_:haxe.Exception) {}
 		}
 		var result:Array<String> = [];
@@ -128,7 +127,7 @@ class BuildCacheLoader {
 		var stdDigest:Null<UnitDigest> = null;
 		var digestComputed = false;
 		for (root in roots) {
-			var stdlibUnitDir = Path.join([root, STDLIB_UNIT_NAME]);
+			var stdlibUnitDir = Paths.join([root, STDLIB_UNIT_NAME]);
 			var files:Null<Array<String>> = try {
 				FileSystem.exists(stdlibUnitDir) && FileSystem.isDirectory(stdlibUnitDir)
 					? FileSystem.readDirectory(stdlibUnitDir) : null;
@@ -139,7 +138,7 @@ class BuildCacheLoader {
 			for (entry in files) {
 				if (!StringTools.endsWith(entry, CompilationUnitCache.FILE_EXTENSION))
 					continue;
-				var fullPath = Path.join([stdlibUnitDir, entry]);
+				var fullPath = Paths.join([stdlibUnitDir, entry]);
 				try {
 					if (FileSystem.isDirectory(fullPath))
 						continue;
@@ -232,7 +231,7 @@ class BuildCacheLoader {
 		];
 		try {
 			for (entry in FileSystem.readDirectory(absRoot)) {
-				var sub = Path.join([absRoot, entry]);
+				var sub = Paths.join([absRoot, entry]);
 				if (FileSystem.isDirectory(sub))
 					candidates.push({dir: sub, used: QueryStoreFiles.lastUsedTime(sub)});
 			}

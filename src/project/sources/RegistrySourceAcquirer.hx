@@ -1,9 +1,9 @@
 package project.sources;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.TextDigest;
 import haxe.crypto.Sha256;
-import haxe.io.Path;
 import platform.ProcessRunner;
 import project.ManifestSchema;
 import project.PackageCompatibility;
@@ -25,7 +25,7 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 
 	/** `sdkRegistry` is the SDK's registry directory (`project.Sdk.registryRoot`), consulted first for the `haxeon` registry. */
 	public function new(cacheRoot:String, ?sdkRegistry:String) {
-		this.cacheRoot = Path.normalize(cacheRoot);
+		this.cacheRoot = Paths.normalize(cacheRoot);
 		this.sdkRegistry = sdkRegistry;
 	}
 
@@ -37,14 +37,14 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 			if (index != null && index.packages.exists(name))
 				return sdk;
 		}
-		return Path.join([cacheRoot, TextDigest.sha256(registry)]);
+		return Paths.join([cacheRoot, TextDigest.sha256(registry)]);
 	}
 
 	/** The index of `registry` that `name` resolves from. */
 	public function index(registry:String, name:String):RegistryIndex {
 		var registryDirectory = directory(registry, name), index = RegistryIndex.load(registryDirectory);
 		if (index == null)
-			throw new compiler.core.UsageError('The "$registry" registry is not available: no index at ${Path.join([registryDirectory, "index.json"])}');
+			throw new compiler.core.UsageError('The "$registry" registry is not available: no index at ${Paths.join([registryDirectory, "index.json"])}');
 		return index;
 	}
 
@@ -54,7 +54,7 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 				var registryDirectory = directory(registry, name),
 					index = RegistryIndex.load(registryDirectory);
 				if (index == null)
-					throw new InternalError('Registry index for "$registry" is not in the Haxeon cache: ${Path.join([registryDirectory, "index.json"])}');
+					throw new InternalError('Registry index for "$registry" is not in the Haxeon cache: ${Paths.join([registryDirectory, "index.json"])}');
 				var live = index.live(name);
 				if (live != null)
 					return acquireLive(registry, name, range, live, index);
@@ -64,7 +64,7 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 					throw new InternalError('Registry release "$name@${release.version}" is missing a checksum');
 				ManifestSchema.validatePathSegment(name, "registry package name");
 				ManifestSchema.validatePathSegment(release.version, "registry version");
-				var destination = Path.join([registryDirectory, name, release.version]);
+				var destination = Paths.join([registryDirectory, name, release.version]);
 				if (!FileSystem.exists(destination))
 					publishArchive(registryDirectory, name, release.version, checksum, destination, packageId);
 				else if (!FileSystem.isDirectory(destination))
@@ -102,16 +102,16 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 
 	function publishArchive(registryDirectory:String, name:String, version:String, checksum:String, destination:String,
 			packageId:PackageId):Void {
-		var archiveRoot = Path.join([registryDirectory, "downloads"]),
-			archive = Path.join([archiveRoot, '$name-$version.zip']);
+		var archiveRoot = Paths.join([registryDirectory, "downloads"]),
+			archive = Paths.join([archiveRoot, '$name-$version.zip']);
 		if (!FileSystem.exists(archive))
-			archive = Path.join([archiveRoot, '$name-$version.tar.gz']);
+			archive = Paths.join([archiveRoot, '$name-$version.tar.gz']);
 		if (!FileSystem.exists(archive))
 			throw new InternalError('Registry release "$name@$version" is not in the Haxeon cache; place its archive at $archive');
 		var bytes = File.getBytes(archive);
 		if (Sha256.make(bytes).toHex() != checksum)
 			throw new InternalError('Registry release "$packageId" failed checksum verification');
-		Files.createDirectory(Path.directory(destination)).unwrap();
+		Files.createDirectory(Paths.directory(destination)).unwrap();
 		var temporary = destination + '.extract-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}';
 		Files.createDirectory(temporary).unwrap();
 		var command = StringTools.endsWith(archive, ".zip") ? "unzip" : "tar",
@@ -122,14 +122,14 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 		var sourceRoot = findManifestRoot(temporary);
 		if (sourceRoot == null)
 			throw new InternalError('Registry release "$packageId" does not contain ${PackageManifest.TOML_NAME}');
-		File.saveContent(Path.join([sourceRoot, ".haxeon-checksum"]), checksum + "\n");
+		File.saveContent(Paths.join([sourceRoot, ".haxeon-checksum"]), checksum + "\n");
 		FileSystem.rename(sourceRoot, destination);
 		if (sourceRoot != temporary)
 			try FileSystem.deleteDirectory(temporary) catch (_:haxe.Exception) {}
 	}
 
 	function validateChecksum(root:String, expected:String, packageId:PackageId):Void {
-		var marker = Path.join([root, ".haxeon-checksum"]);
+		var marker = Paths.join([root, ".haxeon-checksum"]);
 		if (!FileSystem.exists(marker) || StringTools.trim(File.getContent(marker)) != expected)
 			throw new InternalError('Registry source "$packageId" failed checksum verification');
 	}
@@ -138,7 +138,7 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 		if (PackageManifest.find(root) != null)
 			return root;
 		for (entry in FileSystem.readDirectory(root)) {
-			var path = Path.join([root, entry]);
+			var path = Paths.join([root, entry]);
 			if (FileSystem.isDirectory(path) && PackageManifest.find(path) != null)
 				return path;
 		}

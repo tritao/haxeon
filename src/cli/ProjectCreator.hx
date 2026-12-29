@@ -1,8 +1,8 @@
 package cli;
 
+import compiler.core.Paths;
 import compiler.core.UsageError;
 import haxe.io.Bytes;
-import haxe.io.Path;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
 import project.PackageManifest;
@@ -46,11 +46,11 @@ class ProjectCreator {
 
 	public static function run(arguments:Array<String>, home:String):Int {
 		var options = parse(arguments),
-			templateDirectory = Path.join([Sdk.templates(home), options.template]);
+			templateDirectory = Paths.join([Sdk.templates(home), options.template]);
 		if (!FileSystem.exists(templateDirectory))
 			throw new UsageError('This Haxeon has no "${options.template}" template ($templateDirectory)');
 		var target = FileSystem.absolutePath(options.directory),
-			packageName = Path.withoutDirectory(Path.removeTrailingSlashes(Path.normalize(target)));
+			packageName = Paths.withoutDirectory(Paths.removeTrailingSlashes(Paths.normalize(target)));
 		if (!isPackageName(packageName))
 			throw new UsageError('"$packageName" cannot name a package: use letters, digits, "-" and "_", starting with a letter');
 		var existing = FileSystem.exists(target) ? PackageManifest.find(target) : null;
@@ -69,7 +69,7 @@ class ProjectCreator {
 		// The template's runners are its platforms (docs/design/PROJECT_BUILDS.md): an app for one it has none for could not build.
 		if (existingApp == null && options.template == "app")
 			for (platform in platforms)
-				if (!FileSystem.exists(Path.join([templateDirectory, platform])))
+				if (!FileSystem.exists(Paths.join([templateDirectory, platform])))
 					throw new UsageError('The app template has no $platform runner yet, so an app cannot build for $platform; it has: '
 						+ runnerPlatforms(templateDirectory).join(", "));
 		var created:Array<String> = [], kept:Array<String> = [];
@@ -116,17 +116,17 @@ class ProjectCreator {
 	 */
 	public static function materializeRunner(project:ResolvedProject, app:AppManifest, home:String, platform:String,
 			destination:String):Void {
-		var templateDirectory = Path.join([Sdk.templates(home), "app"]),
-			platformSource = Path.join([templateDirectory, platform]);
+		var templateDirectory = Paths.join([Sdk.templates(home), "app"]),
+			platformSource = Paths.join([templateDirectory, platform]);
 		if (!FileSystem.exists(platformSource))
 			throw new UsageError('The app template has no $platform runner; it has: '
 				+ runnerPlatforms(templateDirectory).join(", "));
 		var values = appTemplateValues(project.rootPackage.name, app),
 			rendered = renderRunnerFiles(platformSource, platform, values);
 		for (file in rendered) {
-			var to = Path.join([destination, file.relative]);
+			var to = Paths.join([destination, file.relative]);
 			if (!FileSystem.exists(to) || File.getBytes(to).compare(file.bytes) != 0) {
-				FileSystem.createDirectory(Path.directory(to));
+				FileSystem.createDirectory(Paths.directory(to));
 				File.saveBytes(to, file.bytes);
 				if (file.executable && Sys.systemName() != "Windows")
 					if (ProcessStatus.run("chmod", ["+x", to]) != 0)
@@ -161,24 +161,24 @@ class ProjectCreator {
 			app = resolved.app,
 			platforms = options.platforms != null ? options.platforms : app.platforms;
 		for (platform in platforms)
-			if (!FileSystem.exists(Path.join([templateDirectory, platform])))
+			if (!FileSystem.exists(Paths.join([templateDirectory, platform])))
 				throw new UsageError('The app template has no $platform runner; it has: '
 					+ runnerPlatforms(templateDirectory).join(", "));
 		var values = appTemplateValues(resolved.packageName, app),
 			created:Array<String> = [],
 			kept:Array<String> = [];
 		for (platform in platforms) {
-			var platformSource = Path.join([templateDirectory, platform]),
-				destination = Path.join([target, platform]),
+			var platformSource = Paths.join([templateDirectory, platform]),
+				destination = Paths.join([target, platform]),
 				rendered = renderRunnerFiles(platformSource, platform, values);
 			for (file in rendered) {
-				var to = Path.join([destination, file.relative]),
+				var to = Paths.join([destination, file.relative]),
 					shown = platform + "/" + file.relative;
 				if (FileSystem.exists(to)) {
 					kept.push(shown);
 					continue;
 				}
-				FileSystem.createDirectory(Path.directory(to));
+				FileSystem.createDirectory(Paths.directory(to));
 				File.saveBytes(to, file.bytes);
 				if (file.executable && Sys.systemName() != "Windows")
 					if (ProcessStatus.run("chmod", ["+x", to]) != 0)
@@ -211,17 +211,17 @@ class ProjectCreator {
 		if (options.platforms != null) {
 			platforms = options.platforms;
 			for (platform in platforms) {
-				if (!FileSystem.exists(Path.join([templateDirectory, platform])))
+				if (!FileSystem.exists(Paths.join([templateDirectory, platform])))
 					throw new UsageError('The app template has no $platform runner; it has: '
 						+ runnerPlatforms(templateDirectory).join(", "));
-				if (!FileSystem.exists(Path.join([target, platform])))
+				if (!FileSystem.exists(Paths.join([target, platform])))
 					throw new UsageError('No ejected $platform runner in ${options.directory}; '
 						+ 'SDK-managed runners update automatically (or run `haxeon create . --eject $platform`)');
 			}
 		} else {
 			platforms = [
 				for (platform in app.platforms)
-					if (FileSystem.exists(Path.join([target, platform]))) platform
+					if (FileSystem.exists(Paths.join([target, platform]))) platform
 			];
 			if (platforms.length == 0) {
 				Sys.println('No ejected runners in ${options.directory}; SDK-managed runners update automatically.');
@@ -233,20 +233,20 @@ class ProjectCreator {
 			updated:Array<String> = [],
 			conflicts:Array<{shown:String, dest:String, bytes:Bytes, binary:Bool}> = [];
 		for (platform in platforms) {
-			var platformSource = Path.join([templateDirectory, platform]),
-				destination = Path.join([target, platform]),
+			var platformSource = Paths.join([templateDirectory, platform]),
+				destination = Paths.join([target, platform]),
 				recorded = readRunnerManifest(destination),
 				rendered = renderRunnerFiles(platformSource, platform, values);
 			for (file in rendered) {
-				var to = Path.join([destination, file.relative]),
+				var to = Paths.join([destination, file.relative]),
 					shown = platform + "/" + file.relative;
 				if (file.relative == AppRunner.RUNNER_VERSION_FILE) {
-					FileSystem.createDirectory(Path.directory(to));
+					FileSystem.createDirectory(Paths.directory(to));
 					File.saveBytes(to, file.bytes);
 					continue;
 				}
 				if (!FileSystem.exists(to)) {
-					FileSystem.createDirectory(Path.directory(to));
+					FileSystem.createDirectory(Paths.directory(to));
 					File.saveBytes(to, file.bytes);
 					if (file.executable && Sys.systemName() != "Windows")
 						if (ProcessStatus.run("chmod", ["+x", to]) != 0)
@@ -320,7 +320,7 @@ class ProjectCreator {
 				return;
 		}
 		defer scratch.dispose();
-		var templatePath = scratch.path.join(Path.withoutDirectory(currentPath)).toString();
+		var templatePath = scratch.path.join(Paths.withoutDirectory(currentPath)).toString();
 		try {
 			File.saveBytes(templatePath, templateBytes);
 			ProcessRunner.run("git", ["diff", "--no-index", "--", currentPath, templatePath], projectRoot, new Map(),
@@ -337,14 +337,14 @@ class ProjectCreator {
 			var names = FileSystem.readDirectory(source);
 			names.sort(Reflect.compare);
 			for (name in names) {
-				var from = Path.join([source, name]),
+				var from = Paths.join([source, name]),
 					targetName = StringTools.endsWith(name, ".template") ? name.removeSuffix(".template") : name,
 					rel = relative == "" ? targetName : relative + "/" + targetName;
 				if (FileSystem.isDirectory(from)) {
 					collect(from, rel);
 					continue;
 				}
-				var binary = Path.extension(name) == "jar",
+				var binary = Paths.extension(name) == "jar",
 					bytes = binary ? File.getBytes(from) : Bytes.ofString(fill(File.getContent(from), values,
 						platform + "/" + rel));
 				result.push({
@@ -367,12 +367,12 @@ class ProjectCreator {
 			lines.push(Sha256.digest(file.bytes).toHex() + "  " + file.relative);
 		}
 		FileSystem.createDirectory(directory);
-		File.saveContent(Path.join([directory, AppRunner.RUNNER_MANIFEST_FILE]), lines.join("\n") + "\n");
+		File.saveContent(Paths.join([directory, AppRunner.RUNNER_MANIFEST_FILE]), lines.join("\n") + "\n");
 	}
 
 	static function readRunnerManifest(directory:String):Map<String, String> {
 		var result = new Map<String, String>(),
-			path = Path.join([directory, AppRunner.RUNNER_MANIFEST_FILE]);
+			path = Paths.join([directory, AppRunner.RUNNER_MANIFEST_FILE]);
 		if (!FileSystem.exists(path))
 			return result;
 		for (line in File.getContent(path).split("\n")) {
@@ -481,9 +481,9 @@ class ProjectCreator {
 		var names = FileSystem.readDirectory(source);
 		names.sort(Reflect.compare);
 		for (name in names) {
-			var from = Path.join([source, name]),
+			var from = Paths.join([source, name]),
 				targetName = StringTools.endsWith(name, ".template") ? name.removeSuffix(".template") : name,
-				to = Path.join([target, targetName]),
+				to = Paths.join([target, targetName]),
 				shown = relative == "" ? targetName : relative + "/" + targetName;
 			if (FileSystem.isDirectory(from)) {
 				// App runner directories are SDK-managed by default; copy them only when the user runs --eject.
@@ -496,8 +496,8 @@ class ProjectCreator {
 				kept.push(shown);
 				continue;
 			}
-			FileSystem.createDirectory(Path.directory(to));
-			if (Path.extension(name) == "jar")
+			FileSystem.createDirectory(Paths.directory(to));
+			if (Paths.extension(name) == "jar")
 				File.copy(from, to);
 			else
 				File.saveContent(to, fill(File.getContent(from), values, shown));
@@ -535,7 +535,7 @@ class ProjectCreator {
 	static function runnerPlatforms(templateDirectory:String):Array<String> {
 		var names = [
 			for (name in FileSystem.readDirectory(templateDirectory))
-				if (AppManifest.PLATFORMS.indexOf(name) >= 0 && FileSystem.isDirectory(Path.join([
+				if (AppManifest.PLATFORMS.indexOf(name) >= 0 && FileSystem.isDirectory(Paths.join([
 					templateDirectory,
 					name
 				]))) name

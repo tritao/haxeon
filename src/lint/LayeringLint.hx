@@ -9,7 +9,7 @@ import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Token;
 import haxe.Json;
-import haxe.io.Path;
+import compiler.core.Paths;
 import compiler.core.TomlDocument;
 import project.ManifestSchema.ManifestObject;
 import project.PackageManifest;
@@ -164,7 +164,7 @@ class LayeringLint {
 
 	function new(workspace:WorkspaceManifest) {
 		this.workspace = workspace;
-		root = Path.addTrailingSlash(Path.normalize(workspace.root));
+		root = Paths.addTrailingSlash(Paths.normalize(workspace.root));
 	}
 
 	/** Checks the workspace at `workspacePath` against the policy in `policyPath`, prints each finding, and returns 1 if any. */
@@ -203,7 +203,7 @@ class LayeringLint {
 	public static function checkSplitPackagesOnly(workspacePath:String, ?policyPath:String):Array<String> {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
 		for (manifestPath in workspace.manifestPaths())
-			lint.addUnit(Path.normalize(FileSystem.absolutePath(manifestPath)));
+			lint.addUnit(Paths.normalize(FileSystem.absolutePath(manifestPath)));
 		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
 		lint.loadSplitPackagePolicy(workspacePath, policyPath ?? workspacePath);
 		lint.assignFiles();
@@ -215,7 +215,7 @@ class LayeringLint {
 	public static function checkUnusedDependenciesOnly(workspacePath:String, ?policyPath:String):Array<String> {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
 		for (manifestPath in workspace.manifestPaths())
-			lint.addUnit(Path.normalize(FileSystem.absolutePath(manifestPath)));
+			lint.addUnit(Paths.normalize(FileSystem.absolutePath(manifestPath)));
 		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
 		lint.loadUnusedDependencyAllowlist(workspacePath, policyPath ?? workspacePath);
 		lint.assignFiles();
@@ -227,7 +227,7 @@ class LayeringLint {
 	public static function checkUndeclaredDependenciesOnly(workspacePath:String, ?policyPath:String):Array<String> {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
 		for (manifestPath in workspace.manifestPaths())
-			lint.addUnit(Path.normalize(FileSystem.absolutePath(manifestPath)));
+			lint.addUnit(Paths.normalize(FileSystem.absolutePath(manifestPath)));
 		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
 		lint.loadUndeclaredDependencyAllowlist(workspacePath, policyPath ?? workspacePath);
 		lint.assignFiles();
@@ -239,7 +239,7 @@ class LayeringLint {
 	public static function check(workspacePath:String, policyPath:String):Array<String> {
 		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
 		for (manifestPath in workspace.manifestPaths())
-			lint.addUnit(Path.normalize(FileSystem.absolutePath(manifestPath)));
+			lint.addUnit(Paths.normalize(FileSystem.absolutePath(manifestPath)));
 		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
 		var applicationOnly = lint.applyPolicy(policyPath);
 		lint.loadSplitPackagePolicy(workspacePath, policyPath);
@@ -266,10 +266,10 @@ class LayeringLint {
 		if (known != null)
 			return known;
 		var parsed = PackageManifest.parse(manifest, File.getContent(manifest)),
-			directory = Path.directory(manifest),
+			directory = Paths.directory(manifest),
 			unit = new LayeringUnit(manifest, parsed.packageName, parsed.entry == null, [
 				for (root in parsed.sourceRoots)
-					Path.addTrailingSlash(Path.normalize(Path.join([directory, root])))
+					Paths.addTrailingSlash(Paths.normalize(Paths.join([directory, root])))
 			], parsed.rootPackage, parsed.friends,
 				parsed.lint == null ? null : parsed.lint.allowUnusedDependencies,
 				parsed.lint == null ? null : parsed.lint.allowUndeclaredDependencies);
@@ -284,11 +284,11 @@ class LayeringLint {
 			}
 			if (location == null)
 				continue;
-			var found = PackageManifest.find(Path.isAbsolute(location) ? location : Path.join([directory, location]));
+			var found = PackageManifest.find(Paths.isAbsolute(location) ? location : Paths.join([directory, location]));
 			if (found != null)
 				unit.dependencies.push({
 					name: name,
-					manifest: addUnit(Path.normalize(FileSystem.absolutePath(found))).manifest
+					manifest: addUnit(Paths.normalize(FileSystem.absolutePath(found))).manifest
 				});
 		}
 		return unit;
@@ -538,7 +538,7 @@ class LayeringLint {
 	function matchesPath(glob:PathGlob, unit:LayeringUnit):Bool {
 		if (!StringTools.startsWith(unit.manifest, root))
 			return false;
-		var manifest = unit.manifest.removePrefix(root), directory = Path.directory(manifest);
+		var manifest = unit.manifest.removePrefix(root), directory = Paths.directory(manifest);
 		if (StringTools.endsWith(glob.pattern, ".toml"))
 			return glob.matches(manifest);
 		return glob.matches(directory)
@@ -560,13 +560,13 @@ class LayeringLint {
 							}
 			for (file => owner in best) {
 				owners.set(file, owner.unit);
-				var directory = Path.addTrailingSlash(Path.directory(file)),
+				var directory = Paths.addTrailingSlash(Paths.directory(file)),
 					inDirectory = directoryOwners.get(directory);
 				if (inDirectory == null)
 					directoryOwners.set(directory, inDirectory = []);
 				if (inDirectory.indexOf(owner.unit) < 0)
 					inDirectory.push(owner.unit);
-				var relative = Path.withoutExtension(file.removePrefix(owner.root)).split("/"),
+				var relative = Paths.withoutExtension(file.removePrefix(owner.root)).split("/"),
 					module = relative.join("."),
 					withModule = modules.get(module);
 				if (withModule == null)
@@ -599,7 +599,7 @@ class LayeringLint {
 			return cached;
 		var files:Array<String> = [];
 		if (FileSystem.exists(root) && FileSystem.isDirectory(root))
-			collect(Path.removeTrailingSlashes(root), files);
+			collect(Paths.removeTrailingSlashes(root), files);
 		sourceLists.set(root, files);
 		return files;
 	}
@@ -701,7 +701,7 @@ class LayeringLint {
 		for (unit in units) {
 			for (root in unit.roots)
 				for (file in sources(root)) {
-					var relative = Path.withoutExtension(file.removePrefix(root)).split("/");
+					var relative = Paths.withoutExtension(file.removePrefix(root)).split("/");
 					var relModule = relative.join(".");
 					addOwner(moduleOwners, relModule, unit);
 					if (relative.length > 1)
@@ -819,7 +819,7 @@ class LayeringLint {
 		for (unit in units) {
 			for (root in unit.roots)
 				for (file in sources(root)) {
-					var relative = Path.withoutExtension(file.removePrefix(root)).split("/");
+					var relative = Paths.withoutExtension(file.removePrefix(root)).split("/");
 					var stem = relative[relative.length - 1];
 					var declared = declaredPackage(file);
 					if (declared != null) {

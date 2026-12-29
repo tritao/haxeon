@@ -7,7 +7,6 @@ import compiler.core.HxonParser.HxonImport;
 import compiler.core.HxonParser.HxonTerm;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
-import haxe.io.Path;
 
 /** One file of an embedded document: its path from the directory of the source that embeds it, and its text. */
 typedef HxonEmbedFile = {
@@ -97,7 +96,7 @@ class HxonEmbed {
 	}
 
 	function loadRoot(name:String):Void {
-		var main = parse(name, Path.normalize(name), site);
+		var main = parse(name, Paths.normalize(name), site);
 		if (main.file.roots.length == 1) {
 			var root = main.file.roots[0], imported:Array<HxonBlock> = [];
 			for (directive in main.file.imports)
@@ -119,7 +118,7 @@ class HxonEmbed {
 		var text = read(name, at);
 		files.push({name: path, text: text});
 		loading.push(path);
-		var source = new SourceFile(Path.join([Path.directory(site.file.path), path]), text);
+		var source = new SourceFile(Paths.join([Paths.directory(site.file.path), path]), text);
 		return {path: path, file: new HxonParser(source, Embedded).parseFile()};
 	}
 
@@ -161,7 +160,7 @@ class HxonEmbed {
 		if (target == "" || StringTools.startsWith(target, "/") || target.contains("\\")
 			|| target.contains(":"))
 			throw error('Invalid import "$target": write a relative path with "/" between its parts', at);
-		var path = Path.normalize(Path.join([Path.directory(from), target]));
+		var path = Paths.normalize(Paths.join([Paths.directory(from), target]));
 		if (loading.indexOf(path) >= 0)
 			throw error("Import cycle: " + loading.concat([path]).join(" -> "), at);
 		var known = homes.get(path);

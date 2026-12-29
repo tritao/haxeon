@@ -26,7 +26,7 @@ import compiler.syntax.AstPredicates;
 import compiler.syntax.Parser;
 import compiler.types.Type.CompilerType;
 import haxe.ds.ObjectMap;
-import haxe.io.Path;
+import compiler.core.Paths;
 
 private typedef ApiOwner = {
 	final name:String;
@@ -73,10 +73,10 @@ class ApiModelBuilder {
 		this.semantic = semantic;
 		this.relocated = relocated ?? [];
 		standardLibraryHome = standardLibrary == null ? null
-			: Path.addTrailingSlash(Path.directory(Path.removeTrailingSlashes(SourcePackages.absolute(standardLibrary))));
+			: Paths.addTrailingSlash(Paths.directory(Paths.removeTrailingSlashes(SourcePackages.absolute(standardLibrary))));
 		for (state in states)
 			modules.set(state.source.path, state.name);
-		this.roots = [for (root in roots) Path.addTrailingSlash(SourcePackages.absolute(root))];
+		this.roots = [for (root in roots) Paths.addTrailingSlash(SourcePackages.absolute(root))];
 		this.roots.sort((left, right) -> right.byteLength() - left.byteLength());
 		this.packages = packages;
 	}
@@ -792,11 +792,11 @@ class ApiModelBuilder {
 			if (StringTools.startsWith(path, root))
 				return path.removePrefix(root);
 		var logical = module.split(".").join("/") + ".hx";
-		return StringTools.endsWith(path, "/" + logical) ? logical : Path.withoutDirectory(path);
+		return StringTools.endsWith(path, "/" + logical) ? logical : Paths.withoutDirectory(path);
 	}
 
 	function moduleName(span:SourceSpan):String
-		return modules.get(span.file.path) ?? ModulePath.fromFile(Path.withoutDirectory(span.file.path));
+		return modules.get(span.file.path) ?? ModulePath.fromFile(Paths.withoutDirectory(span.file.path));
 
 	static function expressionText(expression:AstExpression):String {
 		return sourceText(Parser.expressionSpan(expression));

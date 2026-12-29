@@ -1,7 +1,7 @@
 package lint;
 
 import build.WorkspaceManifest;
-import haxe.io.Path;
+import compiler.core.Paths;
 import project.PackageResolver;
 import project.ProjectDiscovery;
 import project.ResolvedPackage;
@@ -40,7 +40,7 @@ class WorkspaceProjects {
 	public static function of(rule:String, workspace:WorkspaceManifest, files:WorkspaceFiles):Array<LintedProject> {
 		var projects:Array<LintedProject> = [], seen:Map<String, Bool> = [];
 		for (member in workspace.projects) {
-			var manifest = Path.normalize(FileSystem.exists(member.manifestPath)
+			var manifest = Paths.normalize(FileSystem.exists(member.manifestPath)
 				? FileSystem.fullPath(member.manifestPath) : member.manifestPath);
 			if (!seen.exists(manifest)) {
 				seen.set(manifest, true);
@@ -57,11 +57,11 @@ class WorkspaceProjects {
 			};
 			if (directory == null)
 				continue;
-			var resolved = Path.isAbsolute(directory) ? directory : Path.join([workspace.root, directory]),
-				manifest = Path.join([resolved, "haxeon.toml"]);
+			var resolved = Paths.isAbsolute(directory) ? directory : Paths.join([workspace.root, directory]),
+				manifest = Paths.join([resolved, "haxeon.toml"]);
 			if (!FileSystem.exists(manifest))
 				continue;
-			var full = Path.normalize(FileSystem.fullPath(manifest));
+			var full = Paths.normalize(FileSystem.fullPath(manifest));
 			if (seen.exists(full) || files.excludes(full))
 				continue;
 			seen.set(full, true);
@@ -92,18 +92,18 @@ class WorkspaceProjects {
 		for (file in reached.keys()) {
 			if (wanted.exists(file) || files.excludes(file) || files.excludedRules(file).indexOf(rule) >= 0)
 				continue;
-			var directory = Path.directory(file);
+			var directory = Paths.directory(file);
 			while (within(directory) && !mixed.exists(directory)) {
 				mixed.set(directory, true);
-				directory = Path.directory(directory);
+				directory = Paths.directory(directory);
 			}
 		}
 		var paths:Map<String, Bool> = [];
 		for (file in wanted.keys()) {
-			var path = file, directory = Path.directory(file);
+			var path = file, directory = Paths.directory(file);
 			while (within(directory) && !mixed.exists(directory)) {
 				path = directory;
-				directory = Path.directory(directory);
+				directory = Paths.directory(directory);
 			}
 			paths.set(path, true);
 		}
@@ -137,7 +137,7 @@ class WorkspaceProjects {
 		var known = canonicalPaths.get(path);
 		if (known != null)
 			return known;
-		var full = Path.normalize(FileSystem.exists(path) ? FileSystem.fullPath(path) : path);
+		var full = Paths.normalize(FileSystem.exists(path) ? FileSystem.fullPath(path) : path);
 		canonicalPaths.set(path, full);
 		return full;
 	}

@@ -1,11 +1,11 @@
 package cli.dev;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Token;
-import haxe.io.Path;
 import sys.io.File;
 import sys.io.Process;
 
@@ -39,7 +39,7 @@ class HostBindings {
 		}
 		var files = [for (path in tracked(home)) if (!exempt(path)) path], problems = [];
 		for (relative in files)
-			for (problem in check(relative, File.getContent(Path.join([home, relative]))))
+			for (problem in check(relative, File.getContent(Paths.join([home, relative]))))
 				problems.push(problem);
 		for (problem in problems)
 			Sys.stderr().writeString('FAIL: $problem\n');

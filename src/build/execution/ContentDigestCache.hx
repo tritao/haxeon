@@ -1,7 +1,7 @@
 package build.execution;
 
+import compiler.core.Paths;
 import compiler.core.WideDigest;
-import haxe.io.Path;
 import std.crypto.Sha256;
 import sys.FileSystem;
 import sys.io.File;
@@ -108,7 +108,7 @@ class ContentDigestCache {
 			// The path is the identity (Windows reports inode 0). A relative one is resolved against the current directory, which a
 			// long-lived process may change; absolute paths, the common case, skip that syscall.
 			stat = FileSystem.stat(path),
-			key = Path.isAbsolute(path) ? path : FileSystem.fullPath(path),
+			key = Paths.isAbsolute(path) ? path : FileSystem.fullPath(path),
 			modified = stat.mtime.getTime(),
 			changed = stat.ctime.getTime(),
 			signature = stat.dev + ":" + stat.ino + ":" + stat.size + ":" + modified + ":" + changed;
@@ -263,7 +263,7 @@ class ContentDigestCache {
 			storeLocked = true;
 			for (item in statted) {
 				var path = item.path,
-					key = Path.isAbsolute(path) ? path : FileSystem.fullPath(path),
+					key = Paths.isAbsolute(path) ? path : FileSystem.fullPath(path),
 					signature = item.device + ":" + item.inode + ":" + item.size + ":" + item.modified + ":"
 						+ item.changed,
 					entry = entries.get(key),

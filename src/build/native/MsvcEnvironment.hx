@@ -1,7 +1,7 @@
 package build.native;
 
+import compiler.core.Paths;
 import haxe.io.Bytes;
-import haxe.io.Path;
 import platform.ProcessRunner;
 import platform.Target.TargetArch;
 import sys.FileSystem;
@@ -88,7 +88,7 @@ class MsvcEnvironment {
 		var programs = ProcessRunner.environmentValue("ProgramFiles(x86)");
 		if (programs == null)
 			return false;
-		var vswhere = Path.join([programs, "Microsoft Visual Studio", "Installer", "vswhere.exe"]);
+		var vswhere = Paths.join([programs, "Microsoft Visual Studio", "Installer", "vswhere.exe"]);
 		if (!FileSystem.exists(vswhere))
 			return false;
 		var install = HostCommand.text(vswhere, [
@@ -102,9 +102,9 @@ class MsvcEnvironment {
 		]);
 		if (install == null || install.isEmpty())
 			return false;
-		var vcvarsDirectory = StringTools.replace(Path.join([install.split("\n")[0], "VC", "Auxiliary", "Build"]), "/",
+		var vcvarsDirectory = StringTools.replace(Paths.join([install.split("\n")[0], "VC", "Auxiliary", "Build"]), "/",
 			"\\"),
-			vcvars = Path.join([vcvarsDirectory, "vcvarsall.bat"]);
+			vcvars = Paths.join([vcvarsDirectory, "vcvarsall.bat"]);
 		if (!FileSystem.exists(vcvars))
 			return false;
 		// Run with `cwd` set to `vcvarsDirectory` so the Visual Studio install path never enters `cmd`'s command-line

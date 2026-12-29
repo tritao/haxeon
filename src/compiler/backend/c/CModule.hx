@@ -1,5 +1,6 @@
 package compiler.backend.c;
 
+import compiler.core.Paths;
 import compiler.backend.c.CTypes.HlcUsage;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
@@ -714,7 +715,7 @@ class CModule {
 			if (buffer.length >= FILE_SIZE) {
 				finish();
 				part++;
-				path = haxe.io.Path.withoutExtension(group.module) + '.part$part.c';
+				path = Paths.withoutExtension(group.module) + '.part$part.c';
 				fileUsage = new HlcUsage();
 			}
 			// A file declares its own functions too: the prototype puts each in the generated code's section (`HLC_FUNCTION`).
@@ -833,7 +834,7 @@ class CModule {
 		var sorted = [for (id in distinct.keys()) id.name()];
 		sorted.sort(Reflect.compare);
 		for (path in sorted) {
-			var base = path == "" ? "generated" : haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(path));
+			var base = path == "" ? "generated" : Paths.withoutExtension(Paths.withoutDirectory(path));
 			var name = identifier(base), suffix = 1;
 			while (taken.exists(SymbolTable.intern(name.toLowerCase())) || name == "image" || name == "hlc")
 				name = identifier(base) + "_" + (++suffix);

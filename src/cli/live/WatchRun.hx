@@ -3,9 +3,9 @@ package cli.live;
 import build.ProjectBuild;
 import cli.ProfileCapture;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.driver.Verbosity;
 import haxe.Json;
-import haxe.io.Path;
 import platform.OutputCapture;
 import platform.Target;
 import project.PackageManifest;
@@ -323,7 +323,7 @@ class WatchRun {
 		}
 		var loose:Map<String, Bool> = [];
 		for (path in files.keys()) {
-			var directory = Path.directory(path), key = normalize(directory);
+			var directory = Paths.directory(path), key = normalize(directory);
 			var covered = false;
 			for (root in roots)
 				if (within(root, key))
@@ -337,7 +337,7 @@ class WatchRun {
 	}
 
 	static function normalize(path:String):String {
-		var result = Path.normalize(path);
+		var result = Paths.normalize(path);
 		while (result.byteLength() > 1 && StringTools.endsWith(result, "/"))
 			result = result.removeSuffix("/");
 		return switch Environment.operatingSystem() {
@@ -485,7 +485,7 @@ class WatchRun {
 		var result:Map<String, String> = [];
 		for (item in project.packages.packages) {
 			record(item.manifestPath, result);
-			record(Path.join([item.root, PackageManifest.TOML_NAME]), result);
+			record(Paths.join([item.root, PackageManifest.TOML_NAME]), result);
 			for (root in item.sourceRoots)
 				collect(root, "hx", result);
 			for (path in item.ffiInterfaces)
@@ -503,7 +503,7 @@ class WatchRun {
 				record(path, result);
 		}
 		if (project.manifest.app != null)
-			record(Path.join([project.root, AppRunner.hostPlatform(), "CMakeLists.txt"]), result);
+			record(Paths.join([project.root, AppRunner.hostPlatform(), "CMakeLists.txt"]), result);
 		var shaderRoots = ShaderInputs.roots(project);
 		if (shaderRoots.length > 0) {
 			for (root in shaderRoots)
@@ -575,7 +575,7 @@ class WatchRun {
 		}
 		var result = before.copy();
 		for (path in changed) {
-			var key = normalize(path), name = Path.withoutDirectory(key);
+			var key = normalize(path), name = Paths.withoutDirectory(key);
 			if (name == PackageManifest.TOML_NAME.toLowerCase() || name == PackageManifest.TOML_NAME)
 				return null;
 			var existing = known.get(key), stat = statOrNull(path);
@@ -583,7 +583,7 @@ class WatchRun {
 				return null;
 			if (existing != null) {
 				// A case-only rename on Windows/macOS changes the module's spelling and requires a full snapshot.
-				if (Path.normalize(path) != Path.normalize(existing))
+				if (Paths.normalize(path) != Paths.normalize(existing))
 					return null;
 				if (stat == null)
 					result.remove(existing);
@@ -598,7 +598,7 @@ class WatchRun {
 				continue;
 			}
 			// Match `collect()`'s case-sensitive extension check against the actual path rather than lowercased `key`.
-			var extension = Path.extension(path), listed = declared.exists(key);
+			var extension = Paths.extension(path), listed = declared.exists(key);
 			if (!listed && extension == "hx")
 				for (root in sources)
 					if (within(root, key))
@@ -607,9 +607,9 @@ class WatchRun {
 				for (root in shaders)
 					if (within(root, key))
 						listed = true;
-			// A new file a snapshot would list, spelled as its listing spells it (Path.join normalizes to '/').
+			// A new file a snapshot would list, spelled as its listing spells it (Paths.join normalizes to '/').
 			if (listed) {
-				var spelled = Path.normalize(path);
+				var spelled = Paths.normalize(path);
 				result.set(spelled, signature(spelled, stat));
 			}
 		}
@@ -618,7 +618,7 @@ class WatchRun {
 
 	/** Records `path` if it is a file; a missing path or a directory is left out. */
 	static function record(path:String, result:Map<String, String>):Void {
-		var normalized = Path.normalize(path);
+		var normalized = Paths.normalize(path);
 		var stat = statOrNull(normalized);
 		if (stat != null && !isDirectory(stat))
 			result.set(normalized, signature(normalized, stat));
@@ -629,17 +629,17 @@ class WatchRun {
 		if (stat == null)
 			return;
 		if (!isDirectory(stat)) {
-			if (Path.extension(root) == extension)
+			if (Paths.extension(root) == extension)
 				result.set(root, signature(root, stat));
 			return;
 		}
 		for (name in FileSystem.readDirectory(root)) {
-			var path = Path.join([root, name]), entry = statOrNull(path);
+			var path = Paths.join([root, name]), entry = statOrNull(path);
 			if (entry == null)
 				continue;
 			if (isDirectory(entry))
 				collect(path, extension, result);
-			else if (Path.extension(path) == extension)
+			else if (Paths.extension(path) == extension)
 				result.set(path, signature(path, entry));
 		}
 	}
@@ -724,10 +724,10 @@ class WatchRun {
 
 	static function haxeOnly(before:Map<String, String>, after:Map<String, String>):Bool {
 		for (path in before.keys())
-			if (!sameFile(path, before.get(path), after.get(path)) && Path.extension(path) != "hx")
+			if (!sameFile(path, before.get(path), after.get(path)) && Paths.extension(path) != "hx")
 				return false;
 		for (path in after.keys())
-			if (!before.exists(path) && Path.extension(path) != "hx")
+			if (!before.exists(path) && Paths.extension(path) != "hx")
 				return false;
 		return true;
 	}

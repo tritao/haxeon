@@ -6,7 +6,7 @@ import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionKind;
 import compiler.core.InternalError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.BuildOutput;
 import platform.Target;
 import platform.Target.TargetAbi;
@@ -84,7 +84,7 @@ class FfiProvider {
 			}
 			if (!quiet)
 				BuildOutput.line('haxeon: updating stale FFI interface $shown ($staleReason)...');
-			Files.createDirectory(Path.directory(outputPath)).unwrap();
+			Files.createDirectory(Paths.directory(outputPath)).unwrap();
 			var status = runAudit(FfiAuditSync.auditArguments(item, expectedHash));
 			if (status != 0)
 				throw new InternalError('FFI audit failed for ${display(audit.header)} -> $shown (exit $status)');
@@ -99,7 +99,7 @@ class FfiProvider {
 			actionId:ActionId,
 			output:String):ExecutionAction {
 		// `haxeon ffi import`, the SDK's own, on every host.
-		var compiler = Path.join([
+		var compiler = Paths.join([
 			build.HashLinkPath.directory(context.compilerHome),
 			Sys.systemName() == "Windows" ? "haxeon.exe" : "haxeon"
 		]),
@@ -129,7 +129,7 @@ class FfiProvider {
 			// not the `lib<name>` a logical library name maps to. Its file name, without the directory, is loaded from the
 			// runtime library path `haxeon run` sets, as a logical name is.
 			arguments.push("--library="
-				+ Path.withoutDirectory(context.layout.haxeonNativeLibraryPath(resolvedPackage.name)));
+				+ Paths.withoutDirectory(context.layout.haxeonNativeLibraryPath(resolvedPackage.name)));
 		}
 		if (ffi.config.projection) {
 			arguments.push("--haxe-output-dir=" + projectionDirectory);

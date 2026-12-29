@@ -1,9 +1,9 @@
 package project.sources;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.TextDigest;
 import haxe.crypto.Sha256;
-import haxe.io.Path;
 import platform.ProcessRunner;
 import project.PackageManifest.PublishManifest;
 import project.sources.RegistryIndex.RegistryPackage;
@@ -27,31 +27,31 @@ class RegistryPublisher {
 			registryPackages:Map<String, RegistryPackage>):String {
 		if (!isExactVersion(version))
 			throw new InternalError('Registry publication requires an exact SemVer version, got "$version"');
-		var absoluteManifest = Path.normalize(Path.isAbsolute(manifestPath) ? manifestPath : Path.join([
+		var absoluteManifest = Paths.normalize(Paths.isAbsolute(manifestPath) ? manifestPath : Paths.join([
 			Sys.getCwd(),
 			manifestPath
 		]));
 		if (!FileSystem.exists(absoluteManifest))
 			throw new InternalError('Project file not found: $absoluteManifest');
-		var packageRoot = Path.directory(absoluteManifest),
+		var packageRoot = Paths.directory(absoluteManifest),
 			manifest = PackageManifest.parse(absoluteManifest, File.getContent(absoluteManifest)),
-			destination = Path.join([registryDirectory, name, version]);
+			destination = Paths.join([registryDirectory, name, version]);
 		if (!manifest.publish.enabled)
 			throw new InternalError('Package "${manifest.packageName}" is not published: its manifest says publish = false');
 		if (FileSystem.exists(destination))
 			throw new InternalError('Registry release "$name@$version" is already published and immutable');
 		var files = packageFiles(packageRoot, manifest.publish);
 		for (relative => source in files) {
-			var target = Path.join([destination, relative]);
-			Files.createDirectory(Path.directory(target)).unwrap();
+			var target = Paths.join([destination, relative]);
+			Files.createDirectory(Paths.directory(target)).unwrap();
 			File.copy(source, target);
 		}
 		Files.createDirectory(destination).unwrap();
 		var published = publishedManifest(absoluteManifest, name, version, registryPackages);
-		File.saveContent(Path.join([destination, Path.withoutDirectory(absoluteManifest)]), published);
+		File.saveContent(Paths.join([destination, Paths.withoutDirectory(absoluteManifest)]), published);
 		var checksum = checksumTree(destination);
-		File.saveContent(Path.join([destination, ".haxeon-checksum"]), checksum + "\n");
-		RegistryIndex.appendRelease(Path.join([registryDirectory, "index.json"]), name, version, checksum,
+		File.saveContent(Paths.join([destination, ".haxeon-checksum"]), checksum + "\n");
+		RegistryIndex.appendRelease(Paths.join([registryDirectory, "index.json"]), name, version, checksum,
 			manifest.compatibility, manifest.native);
 		return checksum;
 	}
@@ -66,7 +66,7 @@ class RegistryPublisher {
 	public static function publishedManifest(manifestPath:String, name:String, version:String,
 			registryPackages:Map<String, RegistryPackage>):String {
 		var raw = PackageManifest.decodeResolved(manifestPath, File.getContent(manifestPath)),
-			root = Path.directory(manifestPath),
+			root = Paths.directory(manifestPath),
 			packageData:Dynamic = Reflect.field(raw, "package");
 		if (packageData == null) {
 			packageData = {};
@@ -87,9 +87,9 @@ class RegistryPublisher {
 					platforms:Dynamic = (value is String) ? null : Reflect.field(value, "platforms");
 				switch source {
 					case PackageSource.Path(path) | PackageSource.Workspace(path):
-						var directory = Path.normalize(Path.isAbsolute(path) ? path : Path.join([root, path]));
+						var directory = Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([root, path]));
 						if (FileSystem.exists(directory))
-							directory = Path.normalize(FileSystem.fullPath(directory));
+							directory = Paths.normalize(FileSystem.fullPath(directory));
 						var target = registryPackages.get(directory);
 						if (target == null)
 							throw new InternalError('Package "${packageName == null ? name : packageName}" cannot be published: its dependency '
@@ -156,7 +156,7 @@ class RegistryPublisher {
 			for (relative in filesBelow(directory)) {
 				var published = prefix == "" ? relative : prefix + "/" + relative;
 				if (!excluded(published, publish.exclude))
-					files.set(published, Path.join([directory, relative]));
+					files.set(published, Paths.join([directory, relative]));
 			}
 		}
 		add(root, "");
@@ -166,10 +166,10 @@ class RegistryPublisher {
 			var vendorPath = publish.vendor.get(path);
 			if (vendorPath == null)
 				throw new InternalError('$root publish.vendor.$path is missing');
-			var directory = Path.normalize(Path.join([root, vendorPath]));
+			var directory = Paths.normalize(Paths.join([root, vendorPath]));
 			if (!FileSystem.exists(directory) || !FileSystem.isDirectory(directory))
 				throw new InternalError('$root publish.vendor.$path is not a directory: $directory');
-			add(directory, Path.normalize(path));
+			add(directory, Paths.normalize(path));
 		}
 		return files;
 	}
@@ -178,7 +178,7 @@ class RegistryPublisher {
 	static function excluded(path:String, exclude:Array<String>):Bool {
 		var segments = path.split("/");
 		for (pattern in exclude) {
-			var parts = Path.removeTrailingSlashes(Path.normalize(pattern)).split("/");
+			var parts = Paths.removeTrailingSlashes(Paths.normalize(pattern)).split("/");
 			if (parts.length > segments.length)
 				continue;
 			var matches = true;
@@ -231,8 +231,8 @@ class RegistryPublisher {
 			seen:Map<String, Bool> = [];
 		for (path in tracked.output.split("\n").concat(untracked.status == 0 ? untracked.output.split("\n") : []))
 			// A tracked file deleted in the work tree, or a submodule's entry, is not a file to copy.
-			if (!path.isEmpty() && !seen.exists(path) && FileSystem.exists(Path.join([directory, path]))
-				&& !FileSystem.isDirectory(Path.join([directory, path]))) {
+			if (!path.isEmpty() && !seen.exists(path) && FileSystem.exists(Paths.join([directory, path]))
+				&& !FileSystem.isDirectory(Paths.join([directory, path]))) {
 				seen.set(path, true);
 				files.push(path);
 			}
@@ -241,13 +241,13 @@ class RegistryPublisher {
 	}
 
 	static function walk(root:String, relative:String, result:Array<String>):Void {
-		var entries = FileSystem.readDirectory(relative == "" ? root : Path.join([root, relative]));
+		var entries = FileSystem.readDirectory(relative == "" ? root : Paths.join([root, relative]));
 		entries.sort(Reflect.compare);
 		for (entry in entries) {
 			if (entry == ".git" || entry == "build" || entry == "haxeon.lock" || entry == ".haxeon-checksum")
 				continue;
 			var child = relative == "" ? entry : relative + "/" + entry;
-			if (FileSystem.isDirectory(Path.join([root, child])))
+			if (FileSystem.isDirectory(Paths.join([root, child])))
 				walk(root, child, result);
 			else
 				result.push(child);
@@ -267,8 +267,8 @@ class RegistryPublisher {
 		for (entry in entries) {
 			if (entry == ".haxeon-checksum")
 				continue;
-			var path = Path.join([root, entry]),
-				child = Path.join([relative, entry]);
+			var path = Paths.join([root, entry]),
+				child = Paths.join([relative, entry]);
 			if (FileSystem.isDirectory(path))
 				collectChecksums(path, child, result);
 			else

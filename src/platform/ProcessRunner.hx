@@ -1,8 +1,8 @@
 package platform;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import haxe.io.Bytes;
-import haxe.io.Path;
 import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;
@@ -86,7 +86,7 @@ class ProcessRunner {
 				var targetPath = FileSystem.fullPath(cwd),
 					previousPath = FileSystem.fullPath(currentDirectory);
 				if (targetPath == null || previousPath == null
-					|| Path.normalize(targetPath) != Path.normalize(previousPath))
+					|| Paths.normalize(targetPath) != Paths.normalize(previousPath))
 					Sys.setCwd(cwd);
 			}
 			if (environment != null)
@@ -155,7 +155,7 @@ class ProcessRunner {
 				var targetPath = FileSystem.fullPath(cwd),
 					previousPath = FileSystem.fullPath(currentDirectory);
 				if (targetPath == null || previousPath == null
-					|| Path.normalize(targetPath) != Path.normalize(previousPath))
+					|| Paths.normalize(targetPath) != Paths.normalize(previousPath))
 					Sys.setCwd(cwd);
 			}
 			process = new Process(command, arguments);
@@ -351,7 +351,7 @@ class ProcessRunner {
 			var previousPath:Null<String> = try FileSystem.fullPath(previousDirectory) catch (_:haxe.Exception) null;
 			if (currentPath == null || previousPath == null)
 				Sys.setCwd(previousDirectory);
-			else if (Path.normalize(currentPath) != Path.normalize(previousPath))
+			else if (Paths.normalize(currentPath) != Paths.normalize(previousPath))
 				Sys.setCwd(previousDirectory);
 		} catch (_:haxe.Exception) {}
 	}

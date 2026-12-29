@@ -7,12 +7,12 @@ import compiler.core.Source.SourceFile;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol.LspRequestError;
 import haxe.io.Bytes;
-import haxe.io.Path;
 import project.PackageManifest;
 import std.document.Document;
 import std.document.Problem;
 import std.document.SourceFile as HxonSource;
 import std.fs.FileStamp;
+import std.fs.Path;
 import std.schema.HxonAssist;
 import std.schema.HxonAssist.HxonCompletionKind;
 import std.schema.HxonAssist.HxonDiagnosticSeverity;
@@ -223,7 +223,7 @@ class LspHxon {
 			concerned = false;
 		for (change in changes ?? []) {
 			var path = ProjectWorkspace.pathFromUri(LspProtocol.requiredString(change, "uri"));
-			if (StringTools.endsWith(path, EXTENSION) || PackageManifest.isManifestName(Path.withoutDirectory(path)))
+			if (StringTools.endsWith(path, EXTENSION) || PackageManifest.isManifestName(Paths.withoutDirectory(path)))
 				concerned = true;
 		}
 		return concerned ? workspaceChanged(protocol) : [];
@@ -246,7 +246,7 @@ class LspHxon {
 
 	/** The path a document's URI names, as `project` spells paths; one without a file keeps its name. */
 	static function normalized(path:String):String
-		return Path.isAbsolute(path) ? Paths.normalize(path) : path;
+		return Paths.isAbsolute(path) ? Paths.normalize(path) : path;
 
 	/** The file at `path`, null when there is none. */
 	function file(path:String):Null<HxonFile> {
@@ -314,7 +314,7 @@ class LspHxon {
 	}
 
 	static function importedPath(importer:String, target:String):String
-		return Paths.normalize(Path.join([Path.directory(importer), target]));
+		return Paths.normalize(Paths.join([Paths.directory(importer), target]));
 
 	/** The `.hxon` files of the workspace's folders, and of the projects or directories of open documents outside them. */
 	function known():HxonCatalog {
@@ -327,7 +327,7 @@ class LspHxon {
 			search(folder, true, found, visited);
 		for (path in opened) {
 			found.paths.set(Paths.key(path), path);
-			if (!Path.isAbsolute(path)
+			if (!Paths.isAbsolute(path)
 				|| folders.exists(folder -> Paths.keyContains(Paths.key(folder), Paths.key(path))))
 				continue;
 			var root = projectRoot(path);
@@ -335,8 +335,8 @@ class LspHxon {
 				search(root, true, found, visited);
 			else {
 				// Any directory at all, such as a home: only the file's own is read.
-				search(Path.directory(path), false, found, visited);
-				search(Path.join([Path.directory(path), "schemas"]), false, found, visited);
+				search(Paths.directory(path), false, found, visited);
+				search(Paths.join([Paths.directory(path), "schemas"]), false, found, visited);
 			}
 		}
 		catalog = found;
@@ -345,15 +345,9 @@ class LspHxon {
 
 	/** The nearest directory around `path` with a manifest. */
 	static function projectRoot(path:String):Null<String> {
-		var directory = Path.directory(path);
-		while (directory != "") {
-			if (FileSystem.exists(Path.join([directory, "haxeon.toml"])))
-				return directory;
-			var parent = Path.directory(directory);
-			if (parent == directory)
-				break;
-			directory = parent;
-		}
+		for (ancestor in Path.of(path).ancestors().slice(1))
+			if (FileSystem.exists(ancestor.join("haxeon.toml")))
+				return ancestor;
 		return null;
 	}
 
@@ -368,7 +362,7 @@ class LspHxon {
 			var names = try FileSystem.readDirectory(directory) catch (_:haxe.Exception) continue;
 			names.sort(Reflect.compare);
 			for (name in names) {
-				var path = Paths.normalize(Path.join([directory, name]));
+				var path = Paths.normalize(Paths.join([directory, name]));
 				if (StringTools.endsWith(name, EXTENSION))
 					into.paths.set(Paths.key(path), path);
 				else if (PackageManifest.isManifestName(name))
@@ -393,14 +387,14 @@ class LspHxon {
 				outputDir = manifest.outputDir;
 				for (generator in manifest.generators)
 					if (generator.kind == "hxon-schema") {
-						var input = Path.isAbsolute(generator.input) ? Paths.normalize(generator.input)
+						var input = Paths.isAbsolute(generator.input) ? Paths.normalize(generator.input)
 							: importedPath(path, generator.input);
 						into.paths.set(Paths.key(input), input);
 						into.declared.set(Paths.key(input), true);
 					}
 			}
-			var buildRoot = Path.isAbsolute(outputDir) ? Paths.normalize(outputDir) : importedPath(path, outputDir);
-			var generatedShaders = Paths.normalize(Path.join([buildRoot, "host", "generated", "shaders"]));
+			var buildRoot = Paths.isAbsolute(outputDir) ? Paths.normalize(outputDir) : importedPath(path, outputDir);
+			var generatedShaders = Paths.normalize(Paths.join([buildRoot, "host", "generated", "shaders"]));
 			if (FileSystem.exists(generatedShaders) && FileSystem.isDirectory(generatedShaders))
 				search(generatedShaders, true, into, visited);
 		} catch (_:haxe.Exception) {
@@ -553,7 +547,7 @@ class LspHxon {
 	function schemas(main:String):Array<HxonFile> {
 		var found = [for (path in known().paths) if (isSchema(path)) path], declared = known().declared;
 		function distance(path:String):Int {
-			var here = Path.directory(main).split("/"), there = Path.directory(path).split("/"), shared = 0;
+			var here = Paths.directory(main).split("/"), there = Paths.directory(path).split("/"), shared = 0;
 			while (shared < here.length && shared < there.length && here[shared] == there[shared])
 				shared++;
 			return here.length + there.length - 2 * shared;
@@ -584,7 +578,7 @@ class LspHxon {
 			return {schema: schemaOfSchemas(), path: null, whole: true};
 		var candidates = schemas(main),
 			partial:Null<HxonContract> = null,
-			own = Paths.key(Path.withoutExtension(main) + SCHEMA_EXTENSION);
+			own = Paths.key(Paths.withoutExtension(main) + SCHEMA_EXTENSION);
 		for (entry in candidates) {
 			var schema = entry.schema;
 			if (schema != null && Paths.key(entry.path) == own)

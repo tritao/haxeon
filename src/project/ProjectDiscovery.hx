@@ -1,6 +1,6 @@
 package project;
 
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.Target;
 import project.Sdk;
 import project.sources.PathSourceAcquirer;
@@ -43,5 +43,5 @@ class ProjectDiscovery {
 	}
 
 	public static function lockfilePath(manifestPath:String):String
-		return Path.join([Path.directory(manifestPath), "haxeon.lock"]);
+		return Paths.join([Paths.directory(manifestPath), "haxeon.lock"]);
 }

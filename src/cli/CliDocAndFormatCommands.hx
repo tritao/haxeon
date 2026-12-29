@@ -3,10 +3,10 @@ package cli;
 import build.NativeTargetSupport;
 import build.ProjectBuild;
 import cli.CliBuildOptions.BuildOptions;
+import compiler.core.Paths;
 import compiler.core.UsageError;
 import compiler.formatter.Formatter;
 import compiler.formatter.ProjectFormat;
-import haxe.io.Path;
 import lint.LintCommand;
 import platform.Target;
 import project.PackageManifest;
@@ -110,7 +110,7 @@ class CliDocAndFormatCommands {
 				case Ok(formatted): Formatted(formatted.source);
 				case Err(problem): Refused('Cannot format $path: ${problem.describe(source)}');
 			};
-		var location = Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]);
+		var location = Paths.isAbsolute(path) ? path : Paths.join([Sys.getCwd(), path]);
 		try {
 			var formatted = Formatter.format(source, projects.forFile(location), null, null, path);
 			return formatted == null
@@ -186,7 +186,7 @@ class CliDocAndFormatCommands {
 
 	/** The `LintAhead` of the workspace `workspaceFile`. */
 	public static function lintAhead(workspaceFile:String):LintAhead
-		return new LintAhead(Cli.haxeonHome(), Path.directory(Cli.resolvePath(workspaceFile, Sys.getCwd())));
+		return new LintAhead(Cli.haxeonHome(), Paths.directory(Cli.resolvePath(workspaceFile, Sys.getCwd())));
 
 	/** What `lintInWorkspaceServer` asks for `rule`, or null for a rule no server lints. */
 	public static function workspaceLint(rule:String, workspaceFile:String, files:Null<Array<String>>,
@@ -224,9 +224,9 @@ class CliDocAndFormatCommands {
 			describe:Bool = false):Int {
 		requireCheckOptions(options, describe ? "doc" : "check", describe);
 		var api:Null<build.LoweringContext.ApiDescription> = !describe ? null : {
-			output: options.output != null ? Cli.resolvePath(options.output, Cli.invokedFrom) : Path.join([
+			output: options.output != null ? Cli.resolvePath(options.output, Cli.invokedFrom) : Paths.join([
 				options.standardLibrary
-					? Path.join([Cli.invokedFrom, "build"]) : ProjectBuild.outputDirectory(project, false),
+					? Paths.join([Cli.invokedFrom, "build"]) : ProjectBuild.outputDirectory(project, false),
 				"api.json"
 			]),
 			standardLibrary: options.standardLibrary
@@ -271,7 +271,7 @@ class CliDocAndFormatCommands {
 			lint:Null<build.execution.CompilerClient.ServedLint>,
 			?webHost:String):Int {
 		// Nothing is written there: it names the check's source list, beside the build's, in the build's directory.
-		var output = Path.join([
+		var output = Paths.join([
 			ProjectBuild.outputDirectory(project, false),
 			api != null ? "doc" : "check",
 			"main"

@@ -1,7 +1,7 @@
 package project;
 
+import compiler.core.Paths;
 import compiler.core.UsageError;
-import haxe.io.Path;
 import project.ManifestSchema.ManifestObject;
 import sys.FileSystem;
 import sys.io.File;
@@ -29,7 +29,7 @@ class Sdk {
 	public static function current():Null<String> {
 		var sdk = Sys.getEnv("HAXEON_SDK");
 		return (sdk == null
-			|| sdk == "") ? null : Path.normalize(FileSystem.exists(sdk) ? FileSystem.fullPath(sdk) : sdk);
+			|| sdk == "") ? null : Paths.normalize(FileSystem.exists(sdk) ? FileSystem.fullPath(sdk) : sdk);
 	}
 
 	/**
@@ -38,11 +38,11 @@ class Sdk {
 	 * `out/cmake/<preset>/sdk` for any other. It need not be built yet.
 	 */
 	public static function ofCheckout(checkout:String, ?preset:String):String
-		return preset == null || preset == (Sys.systemName() == "Windows" ? "windows-msvc" : "release") ? Path.join([
+		return preset == null || preset == (Sys.systemName() == "Windows" ? "windows-msvc" : "release") ? Paths.join([
 			checkout,
 			"out",
 			"sdk"
-		]) : Path.join([
+		]) : Paths.join([
 			checkout,
 			"out",
 			"cmake",
@@ -62,7 +62,7 @@ class Sdk {
 	/** The checkout the SDK was built from (the manifest's `source`), or null for a release. */
 	public static function source(home:String):Null<String> {
 		var source = field(home, "source");
-		return source == null ? null : Path.normalize(source);
+		return source == null ? null : Paths.normalize(source);
 	}
 
 	/** The checkout the SDK was built from; a usage error saying that `what` needs one when the SDK is a release. */
@@ -97,15 +97,15 @@ class Sdk {
 	 * scripts that native packages' builds include or run (`haxeon-native.cmake`, `haxeon-locked.cmake`, ...).
 	 */
 	public static function cmakeDirectory(home:String):String
-		return Path.join([home, "cmake"]);
+		return Paths.join([home, "cmake"]);
 
 	/** The runtime's headers (`hl.h`, ...), which native code built for the VM compiles against. */
 	public static function includeDirectory(home:String):String
-		return Path.join([home, "include"]);
+		return Paths.join([home, "include"]);
 
 	/** The SDK's optional prebuilt read-only compilation unit cache (`unit-cache/`, built by `haxeon dev build-stdlib-cache`). */
 	public static function unitCache(home:String):String
-		return Path.join([home, "unit-cache"]);
+		return Paths.join([home, "unit-cache"]);
 
 	/** A release's manifest: its own roots, and what the release was made from. */
 	public static function releaseManifest(version:String, commit:String, platform:String,
@@ -122,17 +122,17 @@ class Sdk {
 
 	/** A root of `[roots]`, relative to the SDK unless absolute. */
 	static function root(home:String, name:String):Null<String> {
-		var roots = ManifestObject.tryOf(manifest(home).rawField("roots"), Path.join([home, MANIFEST])),
+		var roots = ManifestObject.tryOf(manifest(home).rawField("roots"), Paths.join([home, MANIFEST])),
 			value:Dynamic = roots == null ? null : roots.rawField(name);
 		if (!(value is String))
 			return null;
 		var path:String = cast value;
-		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([home, path]));
+		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([home, path]));
 	}
 
 	/** The manifest, parsed; a usage error naming how to make the SDK when there is none. */
 	static function manifest(home:String):ManifestObject {
-		var path = Path.join([home, MANIFEST]);
+		var path = Paths.join([home, MANIFEST]);
 		if (!FileSystem.exists(path))
 			throw new UsageError('There is no Haxeon SDK at $home (no $MANIFEST); in a checkout, build it with scripts/build-native.sh');
 		return ManifestObject.of(compiler.core.TomlDocument.parse(File.getContent(path)), path);

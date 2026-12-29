@@ -16,6 +16,7 @@ import build.Artifact.ArtifactKind.WasmModule;
 import build.NativeArtifactDemand.NativeArtifactDemand;
 import build.native.ConsoleProgram;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import platform.Target;
 import project.ResolvedProject;
 import project.ShaderInputs;
@@ -249,8 +250,8 @@ class BuildPlanner {
 	}
 
 	static function relativePath(root:String, path:String):String {
-		var normalizedRoot = haxe.io.Path.addTrailingSlash(haxe.io.Path.normalize(root)),
-			normalizedPath = haxe.io.Path.normalize(path);
+		var normalizedRoot = Paths.addTrailingSlash(Paths.normalize(root)),
+			normalizedPath = Paths.normalize(path);
 		if (StringTools.startsWith(normalizedPath, normalizedRoot))
 			return normalizedPath.removePrefix(normalizedRoot);
 		return normalizedPath;

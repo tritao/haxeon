@@ -5,7 +5,7 @@ import build.LoweringContext;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import compiler.core.InternalError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.Target;
 import project.ResolvedPackage;
 import project.ResolvedProject;
@@ -21,11 +21,11 @@ import project.Sdk;
 class ConsoleProgram {
 	/** The CMake tree the program is built in; `bin/` inside it holds what ships. */
 	public static function directory(buildDirectory:String, target:Target):String
-		return Path.join([buildDirectory, Target.osName(target.os)]);
+		return Paths.join([buildDirectory, Target.osName(target.os)]);
 
 	/** Where the executable of the program named `name` is written. */
 	public static function executablePath(buildDirectory:String, target:Target, name:String):String
-		return Path.join([
+		return Paths.join([
 			directory(buildDirectory, target),
 			"bin",
 			name + (target.os == TargetOs.Windows ? ".exe" : "")
@@ -66,7 +66,7 @@ class ConsoleProgram {
 			libraries.sort(Reflect.compare);
 			entries.push([
 				resolved.name,
-				Path.normalize(Path.join([resolved.root, cmake.source]))
+				Paths.normalize(Paths.join([resolved.root, cmake.source]))
 			].concat(libraries).join("|"));
 		}
 		return entries.join(";");
@@ -85,10 +85,10 @@ class ConsoleProgram {
 		var target = context.environment.target,
 			sdk = context.compilerHome,
 			cmake = Sdk.cmakeDirectory(sdk),
-			source = Path.join([cmake, "aot"]),
+			source = Paths.join([cmake, "aot"]),
 			tree = directory(buildDirectory, target),
 			output = executablePath(buildDirectory, target, project.rootPackage.name),
-			shipped = Path.directory(output),
+			shipped = Paths.directory(output),
 			key = executable.id.key(),
 			configureId = new ActionId('program-configure:$key'),
 			buildId = new ActionId('program-build:$key'),
@@ -116,15 +116,15 @@ class ConsoleProgram {
 		libraries.sort(Reflect.compare);
 		var from:Array<String> = [];
 		for (file in libraries)
-			if (from.indexOf(Path.directory(file)) < 0)
-				from.push(Path.directory(file));
+			if (from.indexOf(Paths.directory(file)) < 0)
+				from.push(Paths.directory(file));
 		// A tree another SDK's copy of the project configured would be refused by CMake.
 		NativeCMakeProvider.discardCacheOfOtherSource(tree, source);
 		var linked = linkedPackages(project, target),
 			linkedSources = [
 				for (resolved in linked)
 					if (resolved.manifest.native != null && resolved.manifest.native.cmake != null)
-					Path.join([resolved.root, resolved.manifest.native.cmake.source])
+					Paths.join([resolved.root, resolved.manifest.native.cmake.source])
 			],
 			ninja = NativeCMakeProvider.ninjaAvailable(target, sdk),
 			// The program is C; the packages linked into it have C++.
@@ -138,7 +138,7 @@ class ConsoleProgram {
 				tree,
 				"-DHaxeon_DIR=" + cmake,
 				"-DC_SOURCES=" + module + ".c",
-				"-DOUTPUT=" + Path.join([shipped, project.rootPackage.name]),
+				"-DOUTPUT=" + Paths.join([shipped, project.rootPackage.name]),
 				// The libraries beside it may be HashLink libraries, which find the VM's functions in the executable.
 				"-DEXPORTS=" + (libraries.length == 0 ? "OFF" : "ON"),
 				// Said even when empty, for a tree configured when a package was linked in.
@@ -151,14 +151,14 @@ class ConsoleProgram {
 			// The project globs the C at configure time, so it waits for the compile; a later compile changes what CMake builds,
 			// not how it is configured.
 			configure = new ExecutionAction(configureId, moduleActions, [
-				Path.join([source, "CMakeLists.txt"]),
-				Path.join([cmake, "HaxeonConfig.cmake"]),
-				Path.join([cmake, "HaxeonTarget.cmake"]),
-				Path.join([cmake, "HaxeonApp.cmake"])
-			].concat([for (directory in linkedSources) Path.join([
+				Paths.join([source, "CMakeLists.txt"]),
+				Paths.join([cmake, "HaxeonConfig.cmake"]),
+				Paths.join([cmake, "HaxeonTarget.cmake"]),
+				Paths.join([cmake, "HaxeonApp.cmake"])
+			].concat([for (directory in linkedSources) Paths.join([
 				directory,
 				"CMakeLists.txt"
-			])]), [Path.join([
+			])]), [Paths.join([
 				tree,
 				"CMakeCache.txt"
 			])], 'Configure console program ${project.rootPackage.name}',
@@ -174,11 +174,11 @@ class ConsoleProgram {
 			// One publish for every library, so its record of what it copied covers them all: a library no longer needed is
 			// removed again. Wait for `native-prune` when present so stale libraries are gone before shipping.
 			shipDependencies = pruneId == null ? libraryActions : libraryActions.concat([pruneId]),
-			ship = new ExecutionAction(shipId, shipDependencies, libraries.concat([Path.join([
+			ship = new ExecutionAction(shipId, shipDependencies, libraries.concat([Paths.join([
 				cmake,
 				"haxeon-publish.cmake"
 			])]),
-				[for (file in libraries) Path.join([shipped, Path.withoutDirectory(file)])].concat([Path.join([
+				[for (file in libraries) Paths.join([shipped, Paths.withoutDirectory(file)])].concat([Paths.join([
 					shipped,
 					".haxeon-published"
 				])]),
@@ -186,7 +186,7 @@ class ConsoleProgram {
 					"-DFROM=" + from.join(";"),
 					"-DTO=" + shipped,
 					"-P",
-					Path.join([cmake, "haxeon-publish.cmake"])
+					Paths.join([cmake, "haxeon-publish.cmake"])
 				], context.environment.projectRoot, new Map()), true, false, false, null, false);
 		artifactActions.set(key, [buildId, shipId]);
 		invocation.discardCacheOfOtherToolchain(tree);

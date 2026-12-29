@@ -1,6 +1,6 @@
 package build.execution;
 
-import haxe.io.Path;
+import compiler.core.Paths;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -86,7 +86,7 @@ class CompilerMemory {
 	}
 
 	static function peakPath(directory:String, output:String):String
-		return Path.join([directory, output + ".peak"]);
+		return Paths.join([directory, output + ".peak"]);
 
 	/** What the compile of `output` (the digest that ends its worker's key) is expected to take: the most its last worker held. */
 	public static function expected(directory:String, output:String):Float {
@@ -123,7 +123,7 @@ class CompilerMemory {
 		// A client that looks for abandoned files can hold a new file's lock for a moment: another name is taken then.
 		for (_ in 0...8) {
 			var nonce = StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase(),
-				path = Path.join([directory, 'compile-$output-${Math.ceil(expected / MEGABYTE)}-$nonce.running']);
+				path = Paths.join([directory, 'compile-$output-${Math.ceil(expected / MEGABYTE)}-$nonce.running']);
 			switch std.fs.FileLock.tryAcquire(std.fs.Path.of(path)) {
 				case Ok(lock) if (lock != null):
 					var held:std.fs.FileLock = lock;
@@ -146,7 +146,7 @@ class CompilerMemory {
 				continue;
 			var output = name.matched(1),
 				megabytes = Std.parseInt(name.matched(2)),
-				path = Path.join([directory, entry]);
+				path = Paths.join([directory, entry]);
 			switch std.fs.FileLock.tryAcquire(std.fs.Path.of(path)) {
 				case Ok(lock) if (lock != null):
 					releaseAndRemove(lock, path);

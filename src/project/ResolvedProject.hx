@@ -1,6 +1,6 @@
 package project;
 
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.TargetLayout;
 
 class ResolvedProject {
@@ -33,10 +33,10 @@ class ResolvedProject {
 		this.rootPackage = rootPackage;
 		this.packages = packages;
 		this.lockfile = lockfile == null ? new PackageLockfile([]) : lockfile;
-		this.buildDirectory = Path.normalize(buildDirectory == null
-			? Path.join([root, manifest.outputDir]) : buildDirectory);
+		this.buildDirectory = Paths.normalize(buildDirectory == null
+			? Paths.join([root, manifest.outputDir]) : buildDirectory);
 		this.generatorDirectory = generatorDirectory == null
-			? TargetLayout.generatorsBelow(this.buildDirectory) : Path.normalize(generatorDirectory);
+			? TargetLayout.generatorsBelow(this.buildDirectory) : Paths.normalize(generatorDirectory);
 	}
 
 	/**

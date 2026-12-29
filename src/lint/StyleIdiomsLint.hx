@@ -1,5 +1,6 @@
 package lint;
 
+import compiler.core.Paths;
 import compiler.formatter.FormatToken;
 import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.syntax.Token.TokenKind;
@@ -555,7 +556,7 @@ class StyleIdiomsLint {
 		if (pkg == null)
 			return found;
 		var prefix = pkg + ".";
-		var dir = filePath != null ? haxe.io.Path.directory(filePath) : null;
+		var dir = filePath != null ? Paths.directory(filePath) : null;
 		var fileExistsOnDisk = filePath != null && sys.FileSystem.exists(filePath);
 		while (i < code.length) {
 			var k = kindOf(code[i]);
@@ -585,7 +586,7 @@ class StyleIdiomsLint {
 							if (firstCh >= "A".code && firstCh <= "Z".code) {
 								var safe = true;
 								if (dir != null) {
-									var sibling = haxe.io.Path.join([dir, rest + ".hx"]);
+									var sibling = Paths.join([dir, rest + ".hx"]);
 									if (sys.FileSystem.exists(sibling))
 										safe = isSafeSingleTypeModule(sibling);
 									else if (fileExistsOnDisk)

@@ -3,6 +3,7 @@ package compiler.modules;
 import compiler.compilation.CompilationContext;
 import compiler.core.ByteText;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.core.StdlibNames;
 import compiler.core.TextDigest;
@@ -255,9 +256,9 @@ class CodeIdentityTable {
 			if (FileSystem.exists(program + TextDigest.PROGRAM_IDENTITY_SUFFIX))
 				hashes.push("identity:" + File.getContent(program + TextDigest.PROGRAM_IDENTITY_SUFFIX));
 			else if (StringTools.endsWith(program, ".hx")) {
-				var root = haxe.io.Path.directory(program);
-				while (root.byteLength() > 1 && haxe.io.Path.withoutDirectory(root) != "compiler")
-					root = haxe.io.Path.directory(root);
+				var root = Paths.directory(program);
+				while (root.byteLength() > 1 && Paths.withoutDirectory(root) != "compiler")
+					root = Paths.directory(root);
 				hashTree(root, hashes);
 			} else {
 				// A module is megabytes, which a hash in Haxe would read at every start: the runtime's checksum reads it in pieces.

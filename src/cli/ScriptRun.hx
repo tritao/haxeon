@@ -1,9 +1,9 @@
 package cli;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.modules.ModulePath;
 import haxe.io.Bytes;
-import haxe.io.Path;
 import project.PackageManifest;
 import std.crypto.Sha256;
 import sys.FileSystem;
@@ -30,12 +30,12 @@ class ScriptRun {
 	public static function program(script:String):ProgramProject {
 		if (!FileSystem.exists(script) || FileSystem.isDirectory(script))
 			throw new InternalError('Script not found: $script');
-		var path = Path.normalize(FileSystem.fullPath(script)),
-			directory = Path.directory(path),
-			module = Path.withoutExtension(Path.withoutDirectory(path));
+		var path = Paths.normalize(FileSystem.fullPath(script)),
+			directory = Paths.directory(path),
+			module = Paths.withoutExtension(Paths.withoutDirectory(path));
 		// The file's name is its module's, dashes and all (as the program cases' are): an entry module is never imported by name.
 		if (module == "" || module.contains("."))
-			throw new InternalError('A script needs a name before ".hx" with no other dots: ${Path.withoutDirectory(path)}');
+			throw new InternalError('A script needs a name before ".hx" with no other dots: ${Paths.withoutDirectory(path)}');
 		// A script whose folders do not spell its package keeps its own directory as its root.
 		var packagePath = ModulePath.declaredPackage(File.getContent(path)),
 			root = ModulePath.packageRoot(directory, packagePath) ?? directory,

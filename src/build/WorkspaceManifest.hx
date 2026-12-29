@@ -3,7 +3,7 @@ package build;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
 import haxe.Json;
-import haxe.io.Path;
+import compiler.core.Paths;
 import compiler.core.TomlDocument;
 import project.ManifestSchema;
 import project.ManifestSchema.ManifestObject;
@@ -352,7 +352,7 @@ class WorkspaceManifest {
 	}
 
 	public static function isToml(path:String):Bool
-		return Path.extension(path).toLowerCase() == "toml";
+		return Paths.extension(path).toLowerCase() == "toml";
 
 	public static function isWorkspaceTomlName(name:String):Bool
 		return StringTools.endsWith(name, TOML_SUFFIX);
@@ -373,9 +373,9 @@ class WorkspaceManifest {
 		for (name in names) {
 			if (!StringTools.endsWith(name, suffix))
 				continue;
-			var full = Path.join([directory, name]);
+			var full = Paths.join([directory, name]);
 			if (!FileSystem.isDirectory(full))
-				result.push(Path.normalize(full));
+				result.push(Paths.normalize(full));
 		}
 		return result;
 	}
@@ -390,13 +390,13 @@ class WorkspaceManifest {
 			return toml[0];
 		if (toml.length > 1)
 			throw new UsageError('Multiple workspace files found in $directory ('
-				+ [for (file in toml) Path.withoutDirectory(file)].join(", ") + '); pass --workspace PATH');
+				+ [for (file in toml) Paths.withoutDirectory(file)].join(", ") + '); pass --workspace PATH');
 		var json = filesWithSuffix(directory, JSON_SUFFIX);
 		if (json.length == 1)
 			return json[0];
 		if (json.length > 1)
 			throw new UsageError('Multiple workspace files found in $directory ('
-				+ [for (file in json) Path.withoutDirectory(file)].join(", ") + '); pass --workspace PATH');
+				+ [for (file in json) Paths.withoutDirectory(file)].join(", ") + '); pass --workspace PATH');
 		return null;
 	}
 
@@ -419,7 +419,7 @@ class WorkspaceManifest {
 	 */
 	public static function migrateToToml(path:String, content:String):String {
 		parse(path, content, false);
-		var raw = decode(path, content), text = toToml(raw), tomlPath = Path.withExtension(path, "toml");
+		var raw = decode(path, content), text = toToml(raw), tomlPath = Paths.withExtension(path, "toml");
 		if (!ManifestSchema.sameValue(raw, TomlDocument.parse(text)))
 			throw new InternalError('$path cannot be written as TOML without changing it');
 		parse(tomlPath, text, false);
@@ -427,7 +427,7 @@ class WorkspaceManifest {
 	}
 
 	public static function load(path:String):WorkspaceManifest {
-		var absolute = Path.normalize(FileSystem.fullPath(path)), content:String;
+		var absolute = Paths.normalize(FileSystem.fullPath(path)), content:String;
 		try {
 			content = File.getContent(absolute);
 		} catch (error:haxe.Exception) {
@@ -437,8 +437,8 @@ class WorkspaceManifest {
 	}
 
 	public static function parse(path:String, content:String, validatePaths:Bool = true):WorkspaceManifest {
-		var absolute = Path.normalize(path),
-			root = Path.directory(absolute),
+		var absolute = Paths.normalize(path),
+			root = Paths.directory(absolute),
 			parsed = decode(absolute, content),
 			document = ManifestObject.tryOf(parsed, absolute),
 			version:Dynamic = document == null ? null : document.rawField("version");
@@ -464,7 +464,7 @@ class WorkspaceManifest {
 				throw new InternalError('Every project in $absolute needs a "path"');
 			if (relative.isEmpty())
 				throw new InternalError('Every project in $absolute needs a "path"');
-			var manifestPath = Path.normalize(Path.join([root, relative])),
+			var manifestPath = Paths.normalize(Paths.join([root, relative])),
 				declaredName = entry.nullableString("name"),
 				name = declaredName == null ? defaultName(relative) : declaredName,
 				tags = entry.stringArray("tags", []);
@@ -476,9 +476,9 @@ class WorkspaceManifest {
 			listed.set(manifestPath, true);
 			var cache = entry.optionalBool("cache", true),
 				inputs = entry.stringArray("inputs", []),
-				projectDirectory = Path.directory(manifestPath);
+				projectDirectory = Paths.directory(manifestPath);
 			projects.push(new WorkspaceProject(name, manifestPath, tags, cache,
-				[for (input in inputs) Path.normalize(Path.join([projectDirectory, input]))],
+				[for (input in inputs) Paths.normalize(Paths.join([projectDirectory, input]))],
 				TestManifest.parseShards(entry, 'Workspace project "$name"')));
 		}
 		for (member in members) {
@@ -490,11 +490,11 @@ class WorkspaceManifest {
 				throw new InternalError('Duplicate workspace project name "$name": $known and ${member.manifestPath}; '
 					+ 'set "name" in the [test] section of one');
 			seen.set(name, member.manifestPath);
-			var directory = Path.directory(member.manifestPath);
+			var directory = Paths.directory(member.manifestPath);
 			projects.push(new WorkspaceProject(name, member.manifestPath, test.tags, test.cache,
 				[
 					for (input in PackageManifest.resolveTestInputs(test.inputs, member.manifestPath))
-						Path.normalize(Path.join([directory, input]))
+						Paths.normalize(Paths.join([directory, input]))
 				], test.shards));
 		}
 		// Checked here so that a misspelled policy fails every command, not only the lint rule that would read it.
@@ -513,7 +513,8 @@ class WorkspaceManifest {
 			for (name in depNames) {
 				switch dependencies.get(name) {
 					case project.sources.PackageSource.Path(relPath) | project.sources.PackageSource.Workspace(relPath):
-						var depPath = Path.normalize(Path.isAbsolute(relPath) ? relPath : Path.join([root, relPath]));
+						var depPath = Paths.normalize(Paths.isAbsolute(relPath)
+							? relPath : Paths.join([root, relPath]));
 						if (!FileSystem.exists(depPath))
 							throw new InternalError('Workspace dependency "$name" not found: $depPath');
 					case _:
@@ -569,7 +570,7 @@ class WorkspaceManifest {
 
 	/** `animkit/tests/haxeon.toml` becomes `animkit/tests`. */
 	static function defaultName(relative:String):String {
-		var directory = Path.directory(Path.normalize(relative));
+		var directory = Paths.directory(Paths.normalize(relative));
 		return directory == "" ? relative : directory;
 	}
 }

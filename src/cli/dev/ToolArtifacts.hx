@@ -3,8 +3,8 @@ package cli.dev;
 import build.CompilerSources;
 import build.HashLinkPath;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import haxe.io.Bytes;
-import haxe.io.Path;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
 import project.Sdk;
@@ -60,8 +60,8 @@ class ToolArtifacts {
 	final directory:String;
 
 	public function new(home:String) {
-		this.home = Path.normalize(home);
-		directory = Path.join([this.home, "out", "tools"]);
+		this.home = Paths.normalize(home);
+		directory = Paths.join([this.home, "out", "tools"]);
 	}
 
 	/**
@@ -79,7 +79,7 @@ class ToolArtifacts {
 		var builder = bootstrapCompiler(),
 			full = key(request, builder),
 			key = full.slice(full.startIndex(), full.utf8Bytes().textIndex(16)),
-			output = Path.join([directory, '${request.main}-$key.hl']);
+			output = Paths.join([directory, '${request.main}-$key.hl']);
 		if (FileSystem.exists(output))
 			return output;
 		buildWithHaxeon(builder, request, output);
@@ -89,7 +89,7 @@ class ToolArtifacts {
 
 	/** The checked-in compiler, which builds the tools with Haxeon. */
 	function bootstrapCompiler():String {
-		var path = Path.join([home, "bootstrap", "compiler.hl"]);
+		var path = Paths.join([home, "bootstrap", "compiler.hl"]);
 		if (!FileSystem.exists(path))
 			throw new InternalError('Missing $path, the compiler that builds the tools with Haxeon');
 		return path;
@@ -98,13 +98,13 @@ class ToolArtifacts {
 	/** The class paths `common.hxml` lists, in its order. */
 	public function commonClassPaths():Array<String> {
 		var result = [];
-		for (line in File.getContent(Path.join([home, "common.hxml"])).split("\n")) {
+		for (line in File.getContent(Paths.join([home, "common.hxml"])).split("\n")) {
 			line = StringTools.trim(line);
 			if (StringTools.startsWith(line, "-cp "))
 				result.push(StringTools.trim(line.removePrefix("-cp ")));
 		}
 		if (result.length == 0)
-			throw new InternalError('${Path.join([home, "common.hxml"])} lists no class path');
+			throw new InternalError('${Paths.join([home, "common.hxml"])} lists no class path');
 		return result;
 	}
 
@@ -115,7 +115,7 @@ class ToolArtifacts {
 		for (define in request.defines)
 			text.add('define $define\n');
 		text.add('haxeon ${digestFile(builder)} $BUILD_MODE\n');
-		text.add('common.hxml ${digestFile(Path.join([home, "common.hxml"]))}\n');
+		text.add('common.hxml ${digestFile(Paths.join([home, "common.hxml"]))}\n');
 		var roots = commonClassPaths().concat(request.classPaths);
 		roots.push("stdlib");
 		for (entry in CompilerSources.PACKAGES)
@@ -132,11 +132,11 @@ class ToolArtifacts {
 
 	/** Every file below `directory`, in a fixed order, as its relative path and content digest. */
 	static function digestTree(directory:String, relative:String, into:StringBuf):Void {
-		var entries = FileSystem.readDirectory(Path.join([directory, relative]));
+		var entries = FileSystem.readDirectory(Paths.join([directory, relative]));
 		entries.sort(compareNames);
 		for (entry in entries) {
 			var child = relative == "" ? entry : relative + "/" + entry,
-				path = Path.join([directory, child]);
+				path = Paths.join([directory, child]);
 			if (FileSystem.isDirectory(path))
 				digestTree(directory, child, into);
 			else
@@ -151,7 +151,7 @@ class ToolArtifacts {
 		var entries = FileSystem.readDirectory(directory);
 		entries.sort(compareNames);
 		for (entry in entries) {
-			var path = Path.join([directory, entry]);
+			var path = Paths.join([directory, entry]);
 			if (FileSystem.isDirectory(path))
 				collectHaxeSources(path, into);
 			else if (StringTools.endsWith(entry, ".hx"))
@@ -165,11 +165,11 @@ class ToolArtifacts {
 	 */
 	function buildWithHaxeon(builder:String, request:ToolRequest, output:String):Void {
 		var source = mainSource(request),
-			work = Path.join([
+			work = Paths.join([
 				directory,
-				'.${Path.withoutDirectory(output)}.${Std.int(Sys.time() * 1000) % 100000000}-${Std.random(1000000)}'
+				'.${Paths.withoutDirectory(output)}.${Std.int(Sys.time() * 1000) % 100000000}-${Std.random(1000000)}'
 			]),
-			built = Path.join([work, "tool.hl"]),
+			built = Paths.join([work, "tool.hl"]),
 			arguments = [
 				builder,
 				'--build-mode=$BUILD_MODE',
@@ -188,7 +188,7 @@ class ToolArtifacts {
 			var compatSources:Array<String> = [];
 			collectHaxeSources(stdlibCompat, compatSources);
 			if (compatSources.length > 0) {
-				var compatManifest = Path.join([work, "compat-sources.txt"]);
+				var compatManifest = Paths.join([work, "compat-sources.txt"]);
 				File.saveContent(compatManifest, compatSources.join("\n") + "\n");
 				arguments.push('--sources-file=$compatManifest');
 			}
@@ -213,7 +213,7 @@ class ToolArtifacts {
 	function mainSource(request:ToolRequest):String {
 		var relative = request.main.split(".").join("/") + ".hx";
 		for (root in commonClassPaths().concat(request.classPaths)) {
-			var path = Path.join([absolutePath(root), relative]);
+			var path = Paths.join([absolutePath(root), relative]);
 			if (FileSystem.exists(path))
 				return path;
 		}
@@ -267,7 +267,7 @@ class ToolArtifacts {
 	function prune(main:String, keep:String):Void {
 		var now = Sys.time(), builds:Array<{path:String, time:Float}> = [];
 		for (entry in FileSystem.readDirectory(directory)) {
-			var path = Path.join([directory, entry]), time:Float;
+			var path = Paths.join([directory, entry]), time:Float;
 			try
 				time = FileSystem.stat(path).mtime.getTime() / 1000.0
 			catch (_:haxe.Exception)
@@ -291,7 +291,7 @@ class ToolArtifacts {
 	}
 
 	function absolutePath(path:String):String
-		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([home, path]));
+		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([home, path]));
 
 	static function validateMain(main:String):Void {
 		if (!~/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.match(main))

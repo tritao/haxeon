@@ -8,9 +8,9 @@ import cli.ffi.AuditMain;
 import cli.ffi.CheckMain;
 import cli.ffi.ImportMain;
 import cli.ffi.ProjectMain;
+import compiler.core.Paths;
 import editor.debug.DebugAdapterMain;
 import editor.lsp.LspMain;
-import haxe.io.Path;
 import platform.ProcessStatus;
 import project.Sdk;
 
@@ -79,7 +79,7 @@ class CompilerExecutable {
 			if (digest == null) {
 				var vm = HashLinkPath.compilerVm(home);
 				Sys.exit(ProcessStatus.run(vm[0],
-					vm.slice(1).concat([Path.join([HashLinkPath.directory(home), CLI_BYTECODE])]).concat(arguments)));
+					vm.slice(1).concat([Paths.join([HashLinkPath.directory(home), CLI_BYTECODE])]).concat(arguments)));
 			} else
 				AotCompiler.rememberVerified(home, sources.compilerSource, digest);
 		}

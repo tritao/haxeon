@@ -4,7 +4,7 @@ import build.AotCompiler;
 import build.HashLinkPath;
 import cli.live.LiveHostBuild;
 import compiler.core.InternalError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.ProcessRunner;
 import project.PackageManifest;
 import project.PackageResolver;
@@ -59,8 +59,8 @@ class ReleasePackage {
 	static inline final BUILD_JOBS = 4;
 
 	public static function parseArguments(arguments:Array<String>, home:String):ReleasePackageOptions {
-		home = Path.normalize(home);
-		var output = Path.join([home, "out", "release"]),
+		home = Paths.normalize(home);
+		var output = Paths.join([home, "out", "release"]),
 			version = project.PackageCompatibility.CURRENT_HAXEON,
 			archive = true,
 			stdlibCache = true;
@@ -95,7 +95,7 @@ class ReleasePackage {
 		return ["--output=" + Sdk.unitCache(releaseRoot), "--all-targets", "--build-mode=all"];
 
 	public static function run(arguments:Array<String>, home:String):Int {
-		home = Path.normalize(home);
+		home = Paths.normalize(home);
 		var options = parseArguments(arguments, home),
 			output = options.output,
 			version = options.version,
@@ -122,7 +122,7 @@ class ReleasePackage {
 			shipped.push({name: LiveHostBuild.name(instrument),
 				path: LiveHostBuild.build(sdk, BUILD_JOBS, instrument)});
 
-		var name = 'haxeon-$version-${platform()}', root = Path.join([output, name]);
+		var name = 'haxeon-$version-${platform()}', root = Paths.join([output, name]);
 		cmake(home, ["-E", "rm", "-rf", root]);
 		cmake(home, ["-E", "make_directory", root]);
 		// Include the staged platform payloads with the host SDK files.
@@ -130,37 +130,37 @@ class ReleasePackage {
 			if (shouldCopySdkEntry(entry))
 				cmake(home, [
 					"-E",
-					FileSystem.isDirectory(Path.join([sdk, entry])) ? "copy_directory" : "copy",
-					Path.join([sdk, entry]),
-					Path.join([root, entry])
+					FileSystem.isDirectory(Paths.join([sdk, entry])) ? "copy_directory" : "copy",
+					Paths.join([sdk, entry]),
+					Paths.join([root, entry])
 				]);
-		var bin = Path.join([root, Path.withoutDirectory(HashLinkPath.directory(sdk))]);
+		var bin = Paths.join([root, Paths.withoutDirectory(HashLinkPath.directory(sdk))]);
 		var shaderCompiler = build.shader.ShaderBuild.pinnedCompiler(sdk);
 		cmake(home, [
 			"-E",
 			"copy",
 			shaderCompiler,
-			Path.join([bin, Path.withoutDirectory(HashLinkPath.executable(sdk, "sokol-shdc"))])
+			Paths.join([bin, Paths.withoutDirectory(HashLinkPath.executable(sdk, "sokol-shdc"))])
 		]);
 
 		cmake(home, [
 			"-E",
 			"copy",
-			Path.join([home, "vendor", "nativekit", "LICENSE"]),
-			Path.join([root, "LICENSE-nkgpu-shaders.txt"])
+			Paths.join([home, "vendor", "nativekit", "LICENSE"]),
+			Paths.join([root, "LICENSE-nkgpu-shaders.txt"])
 		]);
 		for (entry in FileSystem.readDirectory(bin))
 			if (PUBLISHING_LEFTOVER.match(entry))
-				FileSystem.deleteFile(Path.join([bin, entry]));
+				FileSystem.deleteFile(Paths.join([bin, entry]));
 		// The roots the checkout's SDK names, materialized in the release.
-		copyTree(Sdk.stdlib(sdk), Path.join([root, "stdlib"]));
-		copyTree(Sdk.templates(sdk), Path.join([root, "templates"]));
-		publishRegistry(sdk, Path.join([root, "registry"]));
+		copyTree(Sdk.stdlib(sdk), Paths.join([root, "stdlib"]));
+		copyTree(Sdk.templates(sdk), Paths.join([root, "templates"]));
+		publishRegistry(sdk, Paths.join([root, "registry"]));
 		// What only a release has; the manifest is written last.
 		for (program in shipped) {
 			// A new file, not one with the build's own mode: a compiler's output is private to its user.
-			File.copy(program.path, Path.join([bin, program.name]));
-			File.saveContent(AotCompiler.stampOf(Path.join([bin, program.name])), digest + "\n");
+			File.copy(program.path, Paths.join([bin, program.name]));
+			File.saveContent(AotCompiler.stampOf(Paths.join([bin, program.name])), digest + "\n");
 		}
 		if (options.stdlibCache) {
 			var cacheStatus = StdlibStoreBuild.run(stdlibCacheArguments(root), home);
@@ -171,11 +171,11 @@ class ReleasePackage {
 		if (AotCompiler.sourcesDigest(sdk, compilerSource) != digest)
 			throw new InternalError("The compiler sources changed while the release was made; run it again");
 		for (file in ["LICENSE", "NOTICE", "README.md"])
-			if (FileSystem.exists(Path.join([home, file])))
-				cmake(home, ["-E", "copy", Path.join([home, file]), root]);
+			if (FileSystem.exists(Paths.join([home, file])))
+				cmake(home, ["-E", "copy", Paths.join([home, file]), root]);
 		requireShortPaths(output, name);
 		var commit = ProcessRunner.capture("git", ["-C", home, "rev-parse", "--short=12", "HEAD"]);
-		File.saveContent(Path.join([root, Sdk.MANIFEST]),
+		File.saveContent(Paths.join([root, Sdk.MANIFEST]),
 			Sdk.releaseManifest(version, commit.status == 0 ? StringTools.trim(commit.output) : "unknown",
 			platform(), digest));
 		Sys.println('Staged $root' + (FileSystem.exists(native)
@@ -183,13 +183,13 @@ class ReleasePackage {
 		if (!archive)
 			return 0;
 		var file = name + (Sys.systemName() == "Windows" ? ".zip" : ".tar.gz");
-		if (FileSystem.exists(Path.join([output, file])))
-			FileSystem.deleteFile(Path.join([output, file]));
+		if (FileSystem.exists(Paths.join([output, file])))
+			FileSystem.deleteFile(Paths.join([output, file]));
 		var format = Sys.systemName() == "Windows" ? ["cf", file, "--format=zip"] : ["czf", file],
 			status = ProcessRunner.run("cmake", ["-E", "tar"].concat(format).concat([name]), output, new Map());
 		if (status != 0)
 			return status;
-		Sys.println('Archived ${Path.join([output, file])}');
+		Sys.println('Archived ${Paths.join([output, file])}');
 		return 0;
 	}
 
@@ -197,9 +197,9 @@ class ReleasePackage {
 	static function requireShortPaths(output:String, name:String):Void {
 		var long:Array<String> = [];
 		function walk(relative:String):Void
-			for (entry in FileSystem.readDirectory(Path.join([output, relative]))) {
+			for (entry in FileSystem.readDirectory(Paths.join([output, relative]))) {
 				var path = relative + "/" + entry;
-				if (FileSystem.isDirectory(Path.join([output, path])))
+				if (FileSystem.isDirectory(Paths.join([output, path])))
 					walk(path);
 				else if (path.codePointCount() > LONGEST_PATH)
 					long.push(path);
@@ -234,7 +234,7 @@ class ReleasePackage {
 			if (manifest == null)
 				throw new InternalError('The checkout\'s haxeon registry has "$name" without a package directory');
 			RegistryPublisher.publish(manifest, registry, name, live.version, packages);
-			published.push(Path.join([registry, name, live.version, Path.withoutDirectory(manifest)]));
+			published.push(Paths.join([registry, name, live.version, Paths.withoutDirectory(manifest)]));
 		}
 		var resolver = new PackageResolver(new RegistrySourceAcquirer(SourceCache.registryRoot(), registry));
 		for (manifest in published)
@@ -261,7 +261,7 @@ class ReleasePackage {
 	}
 
 	static function absolute(path:String):String
-		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));
+		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Sys.getCwd(), path]));
 
 	static function copyTree(from:String, to:String):Void {
 		switch Files.copyTree(from, to) {

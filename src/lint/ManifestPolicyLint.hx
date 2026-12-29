@@ -4,7 +4,7 @@ import build.WorkspaceManifest;
 import build.WorkspaceManifest.WorkspaceLintPolicy;
 import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.formatter.ProjectFormat;
-import haxe.io.Path;
+import compiler.core.Paths;
 import compiler.core.TomlDocument;
 import project.ManifestSchema;
 import project.PackageManifest;
@@ -292,10 +292,10 @@ class ManifestPolicyLint {
 		// With each `${workspace}` replaced; a manifest that uses it wrongly does not load at all, which its build reports.
 		var resolved = try strings(Reflect.field(PackageManifest.decodeResolved(manifest, content),
 			"sourceRoots")) catch (_:haxe.Exception) written;
-		var directory = Path.removeTrailingSlashes(Path.normalize(Path.directory(manifest)));
+		var directory = Paths.removeTrailingSlashes(Paths.normalize(Paths.directory(manifest)));
 		for (index in 0...written.length) {
-			var root = Path.removeTrailingSlashes(Path.normalize(Path.isAbsolute(resolved[index])
-				? resolved[index] : Path.join([directory, resolved[index]])));
+			var root = Paths.removeTrailingSlashes(Paths.normalize(Paths.isAbsolute(resolved[index])
+				? resolved[index] : Paths.join([directory, resolved[index]])));
 			if (root != directory && !StringTools.startsWith(root, directory + "/"))
 				findings.push({
 					path: manifest,
@@ -319,21 +319,21 @@ class ManifestPolicyLint {
 			field)) catch (_:haxe.Exception) written) : written;
 		if (resolved.length != written.length)
 			resolved = written;
-		var directory = Path.removeTrailingSlashes(Path.normalize(Path.directory(manifest)));
+		var directory = Paths.removeTrailingSlashes(Paths.normalize(Paths.directory(manifest)));
 		var absPaths = [
 			for (index in 0...written.length)
-				Path.removeTrailingSlashes(Path.normalize(Path.isAbsolute(resolved[index])
-				? resolved[index] : Path.join([directory, resolved[index]])))
+				Paths.removeTrailingSlashes(Paths.normalize(Paths.isAbsolute(resolved[index])
+				? resolved[index] : Paths.join([directory, resolved[index]])))
 		];
 		return {written: written, absPaths: absPaths, explicit: explicit};
 	}
 
 	static function relativeToWorkspace(path:String, wsRoot:String):String {
-		var prefix = Path.addTrailingSlash(Path.normalize(wsRoot));
-		var normalized = Path.removeTrailingSlashes(Path.normalize(path));
+		var prefix = Paths.addTrailingSlash(Paths.normalize(wsRoot));
+		var normalized = Paths.removeTrailingSlashes(Paths.normalize(path));
 		if (StringTools.startsWith(normalized, prefix))
 			return normalized.removePrefix(prefix);
-		return normalized == Path.removeTrailingSlashes(Path.normalize(wsRoot)) ? "." : normalized;
+		return normalized == Paths.removeTrailingSlashes(Paths.normalize(wsRoot)) ? "." : normalized;
 	}
 
 	static function collectLibrarySourceRoots(manifest:String, doc:Dynamic, content:String, wsRoot:String,
@@ -341,8 +341,8 @@ class ManifestPolicyLint {
 		var resolved = resolveManifestRoots(manifest, doc, content, "sourceRoots", ["src"]);
 		if (resolved.written.length == 0)
 			return;
-		var directory = Path.removeTrailingSlashes(Path.normalize(Path.directory(manifest)));
-		var name = packageName != null && packageName != "" ? packageName : Path.withoutDirectory(directory);
+		var directory = Paths.removeTrailingSlashes(Paths.normalize(Paths.directory(manifest)));
+		var name = packageName != null && packageName != "" ? packageName : Paths.withoutDirectory(directory);
 		var defaultLine = sectionLine(content, "package");
 		var entries = [
 			for (index in 0...resolved.written.length) {
@@ -431,7 +431,7 @@ class ManifestPolicyLint {
 			var absRoot = resolved.absPaths[index];
 			if (unscopedSet.exists(absRoot))
 				continue;
-			var nestedDir = Path.join([absRoot, pkgDirRel]);
+			var nestedDir = Paths.join([absRoot, pkgDirRel]);
 			if (FileSystem.exists(nestedDir) && FileSystem.isDirectory(nestedDir) && containsHxFile(nestedDir))
 				findings.push({
 					path: manifest,
@@ -632,11 +632,11 @@ class ManifestPolicyLint {
 	 */
 	public static function matchesAllowlist(allowlist:Array<String>, packageName:Null<String>, manifest:String,
 			root:String):Bool {
-		var prefix = Path.addTrailingSlash(Path.normalize(root)), relativePath = Path.normalize(manifest);
+		var prefix = Paths.addTrailingSlash(Paths.normalize(root)), relativePath = Paths.normalize(manifest);
 		if (StringTools.startsWith(relativePath, prefix))
 			relativePath = relativePath.removePrefix(prefix);
 		for (entry in allowlist) {
-			var normalized = Path.removeTrailingSlashes(StringTools.replace(StringTools.trim(entry), "\\", "/"));
+			var normalized = Paths.removeTrailingSlashes(StringTools.replace(StringTools.trim(entry), "\\", "/"));
 			if (normalized == "")
 				continue;
 			if (packageName != null && normalized == packageName)

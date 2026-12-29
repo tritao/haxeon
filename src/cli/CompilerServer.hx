@@ -31,7 +31,6 @@ import compiler.driver.QueryStoreFiles;
 import compiler.driver.Verbosity;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
-import haxe.io.Path;
 import lint.LintCompilers;
 import lint.ModuleLint;
 import lint.TypedLint;
@@ -626,7 +625,7 @@ class CompilerServer {
 			var workspace = lint.workspace, files = lint.files;
 			if (workspace != null)
 				report = TypedLint.findWorkspace(lint.rule, workspace.file, workspace.paths,
-					Path.directory(workspace.file), lint.stdlib, workspace.policy, true, kept);
+					Paths.directory(workspace.file), lint.stdlib, workspace.policy, true, kept);
 			else
 				report = TypedLint.findFiles(lint.rule, files ?? [], lint.stdlib, kept);
 		} catch (error:haxe.Exception) {
@@ -676,7 +675,7 @@ class CompilerServer {
 		session.withOverlays(analysis.overlays, active -> {
 			var byPath:Map<String, ModuleState> = [];
 			for (state in active.modules)
-				if (Path.isAbsolute(state.source.physicalPath))
+				if (Paths.isAbsolute(state.source.physicalPath))
 					byPath.set(Paths.key(state.source.physicalPath), state);
 			var roots:Array<String> = [];
 			for (file in analysis.files) {
@@ -747,7 +746,7 @@ class CompilerServer {
 		session.withOverlays(query.overlays, active -> {
 			var state:Null<ModuleState> = null, key = Paths.key(query.file);
 			for (candidate in active.modules)
-				if (Path.isAbsolute(candidate.source.physicalPath) && Paths.key(candidate.source.physicalPath) == key)
+				if (Paths.isAbsolute(candidate.source.physicalPath) && Paths.key(candidate.source.physicalPath) == key)
 					state = candidate;
 			// A query of the program types each of its own modules, with the bodies of all of them for one that reads every body
 			// (references, rename, calls), else of the query's module alone.

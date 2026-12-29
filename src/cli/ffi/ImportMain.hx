@@ -1,12 +1,12 @@
 package cli.ffi;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.ffi.clang.CHeaderImporter;
 import compiler.ffi.cxx.CxxHeaderImporter;
 import compiler.ffi.cxx.CxxProjection;
 import compiler.ffi.cxx.CxxThunkGenerator;
 import compiler.ffi.hxi.HxiWriter;
-import haxe.io.Path;
 import project.FfiManifest.FfiImportManifest;
 import project.FfiManifest.ResolvedFfiImport;
 import std.fs.Files;
@@ -36,7 +36,7 @@ class ImportMain {
 			if (StringTools.startsWith(arg, "--manifest="))
 				manifestPath = arg.removePrefix("--manifest=");
 		var manifest:Null<ResolvedFfiImport> = manifestPath == null ? null : FfiImportManifest.resolve(manifestPath,
-			Path.directory(manifestPath)),
+			Paths.directory(manifestPath)),
 			config = manifest == null ? null : manifest.config,
 			target = (config == null
 				|| config.target == null) ? "" : config.target,
@@ -122,7 +122,7 @@ class ImportMain {
 		if (manifest != null && manifest.config.cxxThunks && cxxThunksPath == null) {
 			if (output.isEmpty())
 				return usageError("FFI manifest cxxThunks requires --output so the generated source path can be derived");
-			cxxThunksPath = Path.withoutExtension(output) + "-thunks.cpp";
+			cxxThunksPath = Paths.withoutExtension(output) + "-thunks.cpp";
 		}
 		if (language != "c" && language != "c++")
 			return usageError('Unsupported FFI language "$language"');
@@ -168,7 +168,7 @@ class ImportMain {
 			var cxx = cxxResult;
 			if (cxx == null)
 				throw new InternalError("--cxx-thunks requires --language=c++");
-			Files.createDirectory(Path.directory(cxxThunksPath)).unwrap();
+			Files.createDirectory(Paths.directory(cxxThunksPath)).unwrap();
 			File.saveContent(cxxThunksPath, CxxThunkGenerator.source(cxx.model));
 		}
 		if (haxeOutputDir != null) {
@@ -179,13 +179,13 @@ class ImportMain {
 			Files.createDirectory(haxeOutputDir).unwrap();
 			var projectionFiles:Array<String> = [];
 			for (projection in CxxProjection.sources(cxx.model, cxx.hxi, null, cxx.plans)) {
-				var projectionPath = Path.join([haxeOutputDir, projection.file]);
+				var projectionPath = Paths.join([haxeOutputDir, projection.file]);
 				File.saveContent(projectionPath, projection.source);
 				projectionFiles.push(projectionPath);
 			}
 			if (haxeSourceManifestPath != null) {
 				projectionFiles.sort(Reflect.compare);
-				Files.createDirectory(Path.directory(haxeSourceManifestPath)).unwrap();
+				Files.createDirectory(Paths.directory(haxeSourceManifestPath)).unwrap();
 				File.saveContent(haxeSourceManifestPath, projectionFiles.join("\n") + "\n");
 			}
 		}

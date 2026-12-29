@@ -1,7 +1,7 @@
 package project;
 
 import compiler.core.InternalError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import project.ManifestSchema.ManifestObject;
 import sys.FileSystem;
 import sys.io.File;
@@ -46,7 +46,7 @@ class WorkspaceMember {
 			return test.name;
 		if (declaresName)
 			return name;
-		var absolute = Path.directory(manifestPath), above = Path.withoutDirectory(Path.directory(absolute));
+		var absolute = Paths.directory(manifestPath), above = Paths.withoutDirectory(Paths.directory(absolute));
 		return name == "tests" && above != "" ? above : name;
 	}
 }
@@ -121,20 +121,20 @@ class WorkspaceMembers {
 
 	/** Reads the package, entry and test settings of a member; not as a `PackageManifest`, which would ask for this workspace. */
 	static function read(root:String, directory:String):WorkspaceMember {
-		var absolute = Path.normalize(Path.join([root, directory])),
-			manifestPath = Path.join([absolute, PackageManifest.TOML_NAME]),
+		var absolute = Paths.normalize(Paths.join([root, directory])),
+			manifestPath = Paths.join([absolute, PackageManifest.TOML_NAME]),
 			raw = ManifestObject.of(PackageManifest.expandShorthand(PackageManifest.decode(manifestPath,
 				File.getContent(manifestPath)), manifestPath), manifestPath),
 			packageData = raw.optionalObject("package"),
 			declared = packageData == null ? null : packageData.optionalNullableString("name");
 		return new WorkspaceMember(manifestPath, directory == "" ? "." : directory,
-			declared == null ? Path.withoutDirectory(absolute) : declared, declared != null,
+			declared == null ? Paths.withoutDirectory(absolute) : declared, declared != null,
 			raw.rawField("entry") != null,
 			TestManifest.parse(raw, manifestPath));
 	}
 
 	static function normalize(pattern:String):String
-		return Path.removeTrailingSlashes(Path.normalize(StringTools.replace(StringTools.trim(pattern), "\\", "/")));
+		return Paths.removeTrailingSlashes(Paths.normalize(StringTools.replace(StringTools.trim(pattern), "\\", "/")));
 
 	function expand(directory:String, segments:Array<String>, index:Int, pattern:String):Void {
 		var absolute = absolutePath(directory);
@@ -145,7 +145,7 @@ class WorkspaceMembers {
 			return;
 		expanded.set(key, true);
 		if (index == segments.length) {
-			if (FileSystem.exists(Path.join([absolute, PackageManifest.TOML_NAME])))
+			if (FileSystem.exists(Paths.join([absolute, PackageManifest.TOML_NAME])))
 				found.set(directory, true);
 			return;
 		}
@@ -161,12 +161,12 @@ class WorkspaceMembers {
 		names.sort(Reflect.compare);
 		for (name in names)
 			if (!StringTools.startsWith(name, ".") && SKIPPED.indexOf(name) < 0 && (recursive || glob.matches(name))
-				&& FileSystem.isDirectory(Path.join([absolute, name])))
+				&& FileSystem.isDirectory(Paths.join([absolute, name])))
 				expand(below(directory, name), segments, recursive ? index : index + 1, pattern);
 	}
 
 	function absolutePath(directory:String):String
-		return directory == "" ? root : Path.join([root, directory]);
+		return directory == "" ? root : Paths.join([root, directory]);
 
 	static function below(directory:String, name:String):String
 		return directory == "" ? name : directory + "/" + name;

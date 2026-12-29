@@ -1,5 +1,6 @@
 package editor.debug;
 
+import compiler.core.Paths;
 import editor.debug.bytecode.Data;
 using editor.debug.bytecode.Tools;
 
@@ -797,7 +798,7 @@ class Debugger {
 	function skipFunction(fidx:Int, owner:Module):Bool {
 		var ctx = owner.getMethodContext(fidx);
 		var name = ctx == null
-			? haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(owner.resolveSymbol(fidx, 0).file))
+			? Paths.withoutExtension(Paths.withoutDirectory(owner.resolveSymbol(fidx, 0).file))
 			: ctx.obj.name.split(".")[0];
 		name = name.removePrefix("$");
 		return IGNORED_ROOTS.contains(name);

@@ -1,7 +1,7 @@
 package build.native;
 
+import compiler.core.Paths;
 import compiler.core.UsageError;
-import haxe.io.Path;
 import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
@@ -27,15 +27,15 @@ class ZigToolchain {
 	public static function root(sdk:String):String {
 		var env = Sys.getEnv("HAXEON_ZIG_HOME");
 		if (env != null && env != "")
-			return Path.normalize(env);
+			return Paths.normalize(env);
 		var source = Sdk.source(sdk);
 		var base = source != null ? source : sdk;
-		return Path.normalize(Path.join([base, ".tools", "zig"]));
+		return Paths.normalize(Paths.join([base, ".tools", "zig"]));
 	}
 
 	/** Path to the `zig` executable inside `root(sdk)`. */
 	public static function executable(sdk:String):String
-		return Path.join([root(sdk), isWindows() ? "zig.exe" : "zig"]);
+		return Paths.join([root(sdk), isWindows() ? "zig.exe" : "zig"]);
 
 	/** Whether the pinned Zig binary is installed on disk. */
 	public static function isInstalled(sdk:String):Bool
@@ -56,11 +56,11 @@ class ZigToolchain {
 		var zig = executable(sdk);
 		if (!FileSystem.exists(zig))
 			return null;
-		var binDir = Path.join([root(sdk), "bin"]);
+		var binDir = Paths.join([root(sdk), "bin"]);
 		if (!FileSystem.exists(binDir))
 			FileSystem.createDirectory(binDir);
 		function wrapper(tool:String, content:String):String {
-			var path = Path.join([binDir, 'zig-$tool' + (isWindows() ? ".cmd" : "")]);
+			var path = Paths.join([binDir, 'zig-$tool' + (isWindows() ? ".cmd" : "")]);
 			writeWrapper(path, content);
 			return path;
 		}

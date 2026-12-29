@@ -2,7 +2,7 @@ package compiler.ffi.clang;
 
 import compiler.core.InternalError;
 import haxe.Int64;
-import haxe.io.Path;
+import compiler.core.Paths;
 import sys.FileSystem;
 import sys.io.File;
 import compiler.core.Source.SourceFile;
@@ -81,7 +81,7 @@ class CHeaderImporter {
 		}),
 			layouts = frontend.layouts,
 			declarations:Array<Dynamic> = [],
-			roots = [FileSystem.fullPath(Path.directory(header))];
+			roots = [FileSystem.fullPath(Paths.directory(header))];
 		var excluded = [];
 		if (excludedHeaders != null)
 			for (excludedHeader in excludedHeaders)

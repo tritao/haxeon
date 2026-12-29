@@ -1,8 +1,8 @@
 package cli;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import haxe.Json;
-import haxe.io.Path;
 import std.fs.Files;
 import std.process.ShellQuote;
 import sys.FileSystem;
@@ -48,15 +48,15 @@ class ProfileCapture {
 		this.capture = capture;
 		this.processName = processName;
 		this.sources = sources;
-		directory = Path.directory(capture);
-		name = Path.withoutExtension(Path.withoutDirectory(capture));
+		directory = Paths.directory(capture);
+		name = Paths.withoutExtension(Paths.withoutDirectory(capture));
 		port = allocatePort();
 		Files.createDirectory(directory).unwrap();
 		// capture.json describes one capture, so a directory holds one capture; recording the same path again replaces it.
-		var manifest = Path.join([directory, "capture.json"]);
+		var manifest = Paths.join([directory, "capture.json"]);
 		if (FileSystem.exists(manifest)) {
 			var artifacts:Dynamic = Reflect.field(Json.parse(File.getContent(manifest)), "artifacts");
-			if (artifacts == null || Reflect.field(artifacts, "profile") != Path.withoutDirectory(capture))
+			if (artifacts == null || Reflect.field(artifacts, "profile") != Paths.withoutDirectory(capture))
 				throw new InternalError('Capture directory $directory already holds another capture; choose an empty directory');
 		}
 	}
@@ -160,11 +160,11 @@ class ProfileCapture {
 	/** A new capture directory under root, named by its start time. */
 	public static function nextCapture(root:String):String {
 		var stamp = DateTools.format(Date.now(), "%Y%m%d-%H%M%S"),
-			directory = Path.join([root, 'profile-$stamp']),
+			directory = Paths.join([root, 'profile-$stamp']),
 			suffix = 2;
 		while (FileSystem.exists(directory))
-			directory = Path.join([root, 'profile-$stamp-${suffix++}']);
-		return Path.join([directory, "profile.hlpc"]);
+			directory = Paths.join([root, 'profile-$stamp-${suffix++}']);
+		return Paths.join([directory, "profile.hlpc"]);
 	}
 
 	/** HashLink arguments that hold the program before its entry point until the recorder attaches. */
@@ -188,12 +188,12 @@ class ProfileCapture {
 
 	/** Copies the bytecode the program is launched with into the capture. Call it before the launch, while the file is that build. */
 	public function keepBytecode(bytecode:String):Void
-		File.copy(bytecode, Path.join([directory, '$name.hl']));
+		File.copy(bytecode, Paths.join([directory, '$name.hl']));
 
 	/** Copies a later build that a live run patched or reloaded into, so each revision's code is kept with the capture. */
 	public function keepRevision(bytecode:String):Void {
 		var revision = '$name.r${revisions.length + 2}.hl';
-		File.copy(bytecode, Path.join([directory, revision]));
+		File.copy(bytecode, Paths.join([directory, revision]));
 		revisions.push(revision);
 	}
 
@@ -229,7 +229,7 @@ class ProfileCapture {
 	}
 
 	public function recorderLog():String
-		return Path.join([directory, "recorder.log"]);
+		return Paths.join([directory, "recorder.log"]);
 
 	/** The exit status of a recorder started by startRecorder that has already failed, or null while it runs or after it succeeded. */
 	public function recorderFailure():Null<Int> {
@@ -260,8 +260,8 @@ class ProfileCapture {
 
 	/** Exports the finished capture for Perfetto and writes the capture manifest. Returns the trace, or null on failure. */
 	public function complete():Null<String> {
-		var trace = Path.join([directory, '$name.pftrace']),
-			log = Path.join([directory, "export.log"]);
+		var trace = Paths.join([directory, '$name.pftrace']),
+			log = Paths.join([directory, "export.log"]);
 		var status = waitOrStop(startLogged([profiler, "export", "--format", "pftrace", "--process-name",
 			processName].concat(windowArguments(controls.window))
 			.concat([
@@ -273,14 +273,14 @@ class ProfileCapture {
 			EXPORT_SECONDS);
 		var errors = status == null ? 'stopped after ${EXPORT_SECONDS} s' : FileSystem.exists(log)
 			? File.getContent(log) : "";
-		var artifacts:Dynamic = {bytecode: '$name.hl', profile: Path.withoutDirectory(capture)};
+		var artifacts:Dynamic = {bytecode: '$name.hl', profile: Paths.withoutDirectory(capture)};
 		if (revisions.length > 0)
 			artifacts.liveRevisions = revisions;
 		if (status == 0)
-			artifacts.perfetto = Path.withoutDirectory(trace);
+			artifacts.perfetto = Paths.withoutDirectory(trace);
 		else
 			Sys.stderr().writeString('haxeon: Perfetto export failed (status $status): $errors\n');
-		File.saveContent(Path.join([directory, "capture.json"]), Json.stringify({
+		File.saveContent(Paths.join([directory, "capture.json"]), Json.stringify({
 			schemaVersion: 1,
 			kind: "haxeon.capture",
 			artifacts: artifacts

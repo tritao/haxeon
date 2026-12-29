@@ -2,8 +2,8 @@ package project;
 
 import compiler.NullSafetyRule;
 import compiler.NullSafetyRule.NullSafetyMode;
+import compiler.core.Paths;
 import compiler.core.TextDigest;
-import haxe.io.Path;
 import platform.Target;
 import platform.TargetLayout;
 import project.PackageManifest.ClosureParameters;
@@ -249,12 +249,12 @@ class CompilerInputs {
 			directory = layout.generatorRoot(resolvedPackage.name + "-" + digest.slice(digest.startIndex(),
 				digest.utf8Bytes().textIndex(8)),
 				generator.config.name),
-			sourceRoot = Path.join([directory, "src"]);
+			sourceRoot = Paths.join([directory, "src"]);
 		return {
 			directory: directory,
 			sourceRoot: sourceRoot,
-			manifestPath: Path.join([directory, "generated.sources"]),
-			outputPath: Path.join([sourceRoot].concat(generator.config.packageName.split("."))
+			manifestPath: Paths.join([directory, "generated.sources"]),
+			outputPath: Paths.join([sourceRoot].concat(generator.config.packageName.split("."))
 				.concat([generator.config.name + ".hx"]))
 		};
 	}
@@ -289,7 +289,7 @@ class CompilerInputs {
 			fullRelative = segments.join("/") + ".hx",
 			scopePrefix = sourceRootPackage(resolvedPackage, isRoot, entry);
 		for (root in resolvedPackage.sourceRoots) {
-			var fullPath = Path.join([root, fullRelative]);
+			var fullPath = Paths.join([root, fullRelative]);
 			if (sys.FileSystem.exists(fullPath) && !sys.FileSystem.isDirectory(fullPath)) {
 				var declared = compiler.modules.ModulePath.declaredPackage(sys.io.File.getContent(fullPath));
 				if (declared == "" || declared == expected)
@@ -306,7 +306,7 @@ class CompilerInputs {
 						}
 					if (matchesPrefix) {
 						var strippedSegments = segments.slice(prefixNames.length),
-							strippedPath = Path.join([root, strippedSegments.join("/") + ".hx"]);
+							strippedPath = Paths.join([root, strippedSegments.join("/") + ".hx"]);
 						if (sys.FileSystem.exists(strippedPath) && !sys.FileSystem.isDirectory(strippedPath)) {
 							var declared =
 								compiler.modules.ModulePath.declaredPackage(sys.io.File.getContent(strippedPath));
@@ -383,7 +383,7 @@ class CompilerInputs {
 		for (source in files) {
 			var declared = compiler.modules.ModulePath.declaredPackage(sys.io.File.getContent(source));
 			if (declared == "") {
-				var module = Path.withoutExtension(Path.withoutDirectory(source));
+				var module = Paths.withoutExtension(Paths.withoutDirectory(source));
 				if (entries.indexOf(module) < 0 && ~/^[A-Za-z_][A-Za-z0-9_]*$/.match(module))
 					entries.push(module);
 				continue;

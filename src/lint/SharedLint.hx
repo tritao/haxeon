@@ -19,7 +19,7 @@ import compiler.modules.ModuleReachability;
 import compiler.modules.SharedHelperModule;
 import compiler.service.UnreachableFunctions;
 import compiler.service.UnreachableFunctions.UnreachableAnalysis;
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCompilers.ReachabilityAnswer;
 import platform.TargetLayout;
 import project.CompilerInputs;
@@ -223,7 +223,7 @@ class LintMember {
 
 	public static function canonicalPath(path:String):String {
 		var absolute = SourcePackages.absolute(path);
-		return Path.normalize(FileSystem.exists(absolute) ? FileSystem.fullPath(absolute) : absolute);
+		return Paths.normalize(FileSystem.exists(absolute) ? FileSystem.fullPath(absolute) : absolute);
 	}
 
 	/**
@@ -656,7 +656,7 @@ private class LintGroup {
 		var entries = FileSystem.readDirectory(root);
 		entries.sort(Reflect.compare);
 		for (entry in entries) {
-			var path = Path.join([root, entry]);
+			var path = Paths.join([root, entry]);
 			if (FileSystem.isDirectory(path)) {
 				for (file in filesUnder(path, within + entry + "/"))
 					result.push(file);
@@ -962,9 +962,9 @@ private class LintGroup {
 				projected.set(ModulePath.fromFile(file), true);
 		for (root in member.roots)
 			if (root.packageName == null && !root.dependency)
-				ownDirs.push(Path.addTrailingSlash(LintMember.canonicalPath(root.path)));
+				ownDirs.push(Paths.addTrailingSlash(LintMember.canonicalPath(root.path)));
 		for (root in member.generatedRoots)
-			ownDirs.push(Path.addTrailingSlash(LintMember.canonicalPath(canonical.get(root) ?? root)));
+			ownDirs.push(Paths.addTrailingSlash(LintMember.canonicalPath(canonical.get(root) ?? root)));
 		var result:Array<String> = [];
 		for (name in program) {
 			var state = compiler.modules.get(name);
@@ -975,7 +975,7 @@ private class LintGroup {
 				continue;
 			}
 			var file = state.source.physicalPath;
-			if (projected.exists(name) && !Path.isAbsolute(file))
+			if (projected.exists(name) && !Paths.isAbsolute(file))
 				continue;
 			var canon = LintMember.canonicalPath(file);
 			for (dir in ownDirs)
@@ -1042,7 +1042,7 @@ private class LintGroup {
 
 	static function holds(member:LintMember, paths:Array<String>):Bool {
 		for (root in member.roots) {
-			var directory = Path.addTrailingSlash(LintMember.canonicalPath(root.path));
+			var directory = Paths.addTrailingSlash(LintMember.canonicalPath(root.path));
 			for (path in paths)
 				if (StringTools.startsWith(path, directory))
 					return true;
@@ -1125,7 +1125,7 @@ private class LintGroup {
 			if (linted.exists(name)) {
 				if (linted.get(name) != file)
 					return false;
-			} else if (projected.exists(name) && !Path.isAbsolute(file)) {
+			} else if (projected.exists(name) && !Paths.isAbsolute(file)) {
 				// The interface is the member's as well, with the same text.
 			} else {
 				var held = holders.get(name);

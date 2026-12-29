@@ -1,7 +1,7 @@
 package platform;
 
 import compiler.core.InternalError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.Target.TargetAbi;
 import platform.Target.TargetArch;
 
@@ -97,10 +97,10 @@ class ToolchainInfo {
 			case TargetArch.X86: "i686-linux-android21";
 			case _: throw new InternalError("Android requires an x86, x86_64, or arm64 architecture");
 		};
-		var bin = ndk == null || ndk == "" ? "" : Path.join([ndk, "toolchains", "llvm", "prebuilt", hostTag, "bin"]),
-			compiler = bin == "" ? "clang" : Path.join([bin, "clang"]),
-			cxx = bin == "" ? "clang++" : Path.join([bin, "clang++"]),
-			archiver = bin == "" ? "llvm-ar" : Path.join([bin, "llvm-ar"]),
+		var bin = ndk == null || ndk == "" ? "" : Paths.join([ndk, "toolchains", "llvm", "prebuilt", hostTag, "bin"]),
+			compiler = bin == "" ? "clang" : Paths.join([bin, "clang"]),
+			cxx = bin == "" ? "clang++" : Paths.join([bin, "clang++"]),
+			archiver = bin == "" ? "llvm-ar" : Paths.join([bin, "llvm-ar"]),
 			flags = ["--target=" + triple];
 		return new ToolchainInfo(compiler, cxx, archiver, ".o", ".a", ".so", cxx, triple, ndk, flags, flags, true);
 	}

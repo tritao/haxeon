@@ -1,6 +1,6 @@
 package build.native;
 
-import haxe.io.Path;
+import compiler.core.Paths;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -17,7 +17,7 @@ class NativeDependencyScanner {
 
 	static function scan(file:String, includeDirs:Array<String>, found:Map<String, Bool>, active:Map<String, Bool>,
 			result:Array<String>):Void {
-		var canonical = Path.normalize(FileSystem.fullPath(file));
+		var canonical = Paths.normalize(FileSystem.fullPath(file));
 		if (active.exists(canonical) || !FileSystem.exists(canonical) || FileSystem.isDirectory(canonical))
 			return;
 		active.set(canonical, true);
@@ -36,13 +36,13 @@ class NativeDependencyScanner {
 	}
 
 	static function resolve(source:String, included:String, includeDirs:Array<String>):Null<String> {
-		var candidates = [Path.join([Path.directory(source), included])];
+		var candidates = [Paths.join([Paths.directory(source), included])];
 		for (directory in includeDirs)
-			candidates.push(Path.join([directory, included]));
+			candidates.push(Paths.join([directory, included]));
 		for (candidate in candidates) {
-			var normalized = Path.normalize(candidate);
+			var normalized = Paths.normalize(candidate);
 			if (FileSystem.exists(normalized) && !FileSystem.isDirectory(normalized))
-				return Path.normalize(FileSystem.fullPath(normalized));
+				return Paths.normalize(FileSystem.fullPath(normalized));
 		}
 		return null;
 	}

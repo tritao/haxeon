@@ -5,12 +5,12 @@ import build.BuildSession;
 import build.LiveEntryPoints;
 import build.ProjectBuild;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.driver.ReportStyle;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
-import haxe.io.Path;
 import project.CompilerInputs;
 import project.PackageManifest;
 import project.ProjectDiscovery;
@@ -49,9 +49,9 @@ class LiveHostBuild {
 	public static function build(home:String, jobs:Int, instrument:Bool, ?session:BuildSession,
 			?style:ReportStyle):String {
 		var source = Sdk.requireSource(home, "Building the live development host"),
-			root = Path.join([source, "out", "live-host"]),
-			manifestPath = Path.join([root, PackageManifest.TOML_NAME]),
-			legacyManifestPath = Path.join([root, PackageManifest.JSON_NAME]);
+			root = Paths.join([source, "out", "live-host"]),
+			manifestPath = Paths.join([root, PackageManifest.TOML_NAME]),
+			legacyManifestPath = Paths.join([root, PackageManifest.JSON_NAME]);
 		FileSystem.createDirectory(root);
 		if (FileSystem.exists(legacyManifestPath))
 			FileSystem.deleteFile(legacyManifestPath);
@@ -59,7 +59,7 @@ class LiveHostBuild {
 			version: 1,
 			"package": {name: "haxeon-live-host"},
 			entry: "cli.live.LiveHost",
-			sourceRoots: [Path.join([source, "src"])],
+			sourceRoots: [Paths.join([source, "src"])],
 			scopeSourceRoots: false,
 			// The compiler's sources, which the host is built from, use Haxe 4's modules (ADR 0047).
 			compat: ["haxe"],
@@ -69,7 +69,7 @@ class LiveHostBuild {
 		if (!FileSystem.exists(manifestPath) || File.getContent(manifestPath) != manifest)
 			File.saveContent(manifestPath, manifest);
 		var project = ProjectDiscovery.resolve(manifestPath),
-			output = Path.join([ProjectBuild.outputDirectory(project, instrument), "host", "live-host.hl"]);
+			output = Paths.join([ProjectBuild.outputDirectory(project, instrument), "host", "live-host.hl"]);
 		if (ProjectBuild.build(project, home, output, {
 			jobs: jobs,
 			instrument: instrument,

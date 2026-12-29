@@ -1,8 +1,8 @@
 package cli;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.UsageError;
-import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -249,7 +249,7 @@ class HaxeArguments {
 						unsupported.push('${argument.value} $library: give the version (-lib $library:VERSION), or declare the dependency in haxeon.toml; Haxeon does not read haxelib\'s global repository');
 				case "--hl":
 					var hlPath = requireValue(argument.value, value);
-					if (Path.extension(hlPath) == "c")
+					if (Paths.extension(hlPath) == "c")
 						unsupported.push('${argument.value} $hlPath: HashLink/C output is not supported yet; write a .hl file');
 					else
 						hl = resolve(argument.directory, hlPath);
@@ -297,7 +297,7 @@ class HaxeArguments {
 		if (debug)
 			defines.push("debug");
 		// Haxe looks in the last class path given first, and in the working directory, always a class path, last.
-		var workingDirectory = Path.normalize(arguments.length == 0 ? directory : arguments[0].directory);
+		var workingDirectory = Paths.normalize(arguments.length == 0 ? directory : arguments[0].directory);
 		classPaths.reverse();
 		if (classPaths.indexOf(workingDirectory) < 0)
 			classPaths.push(workingDirectory);
@@ -354,7 +354,7 @@ class HaxeArguments {
 	public static function moduleFile(compilation:HaxeCompilation, dotPath:String):Null<String> {
 		var relative = dotPath.split(".").join("/") + ".hx";
 		for (root in compilation.classPaths) {
-			var path = Path.join([root, relative]);
+			var path = Paths.join([root, relative]);
 			if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
 				return path;
 		}
@@ -362,7 +362,7 @@ class HaxeArguments {
 	}
 
 	static function resolve(directory:String, path:String):String
-		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([directory, path]));
+		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([directory, path]));
 
 	/** A value without the quotes around it, as Haxe reads an .hxml line. */
 	static function unquote(value:String):String {

@@ -1,12 +1,12 @@
 package compiler.modules;
 
+import compiler.core.Paths;
 import compiler.core.WideDigest;
 import compiler.modules.CompilationUnitArtifact.CompilationUnitHeader;
 import compiler.modules.CompilationUnitArtifact.CompilationUnitInterface;
 import compiler.modules.CompilationUnitArtifact.NamedBlob;
 import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDigest;
-import haxe.io.Path;
 import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;
@@ -60,7 +60,7 @@ class CompilationUnitCache {
 		var roots = parseReadOnlyRoots(Sys.getEnv(READONLY_ENV), writableRoot);
 		var sdk = Sys.getEnv("HAXEON_SDK");
 		if (sdk != null && StringTools.trim(sdk) != "") {
-			var sdkUnitCache = Path.join([Path.normalize(StringTools.trim(sdk)), "unit-cache"]);
+			var sdkUnitCache = Paths.join([Paths.normalize(StringTools.trim(sdk)), "unit-cache"]);
 			if (FileSystem.exists(sdkUnitCache) && FileSystem.isDirectory(sdkUnitCache))
 				roots = normalizeReadOnlyRoots(roots.concat([sdkUnitCache]), writableRoot);
 		}
@@ -83,12 +83,12 @@ class CompilationUnitCache {
 		var result:Array<String> = [];
 		var seen:Map<String, Bool> = [];
 		if (writableRoot != null && writableRoot != "")
-			seen.set(Path.normalize(writableRoot), true);
+			seen.set(Paths.normalize(writableRoot), true);
 		for (entry in roots) {
 			var trimmed = StringTools.trim(entry);
 			if (trimmed == "")
 				continue;
-			var normalized = Path.normalize(trimmed);
+			var normalized = Paths.normalize(trimmed);
 			if (seen.exists(normalized))
 				continue;
 			seen.set(normalized, true);
@@ -169,11 +169,11 @@ class CompilationUnitCache {
 	/** A missing unit directory across both writable and read-only layers rules out every key before hashing sources. */
 	public function hasUnitDirectory(unitName:String):Bool {
 		var sanitized = sanitizeUnitName(unitName);
-		var path = Path.join([cacheRoot, sanitized]);
+		var path = Paths.join([cacheRoot, sanitized]);
 		if (FileSystem.exists(path) && FileSystem.isDirectory(path))
 			return true;
 		for (roRoot in readOnlyRoots) {
-			var roPath = Path.join([roRoot, sanitized]);
+			var roPath = Paths.join([roRoot, sanitized]);
 			if (FileSystem.exists(roPath) && FileSystem.isDirectory(roPath))
 				return true;
 		}
@@ -185,7 +185,7 @@ class CompilationUnitCache {
 		return artifactPathIn(cacheRoot, unitName, cacheKey);
 
 	static function artifactPathIn(root:String, unitName:String, cacheKey:UnitDigest):String
-		return Path.join([root, sanitizeUnitName(unitName), cacheKey.toHex() + FILE_EXTENSION]);
+		return Paths.join([root, sanitizeUnitName(unitName), cacheKey.toHex() + FILE_EXTENSION]);
 
 	/** Returns true when a file currently exists in the writable or any read-only layer for `(unitName, cacheKey)`. */
 	public function exists(unitName:String, cacheKey:UnitDigest):Bool
@@ -242,7 +242,7 @@ class CompilationUnitCache {
 	 */
 	public function store(artifact:CompilationUnitArtifact):String {
 		var finalPath = artifactPath(artifact.header.unitName, artifact.header.cacheKey);
-		var dir = Path.directory(finalPath);
+		var dir = Paths.directory(finalPath);
 		Files.createDirectory(dir).unwrap();
 
 		var encoded = CompilationUnitCodec.encodeSegments(artifact);
@@ -369,7 +369,7 @@ class CompilationUnitCache {
 		var totalBytes = 0.0;
 
 		for (unitDir in unitDirs) {
-			var dirPath = Path.join([cacheRoot, unitDir]);
+			var dirPath = Paths.join([cacheRoot, unitDir]);
 			var isDir = try FileSystem.exists(dirPath)
 				&& FileSystem.isDirectory(dirPath) catch (_:haxe.Exception) false;
 			if (!isDir)
@@ -381,7 +381,7 @@ class CompilationUnitCache {
 			var unitEntries:Array<PruneEntry> = [];
 			for (fileName in files) {
 				if (fileName.contains(TEMPORARY_INFIX) && !fileName.startsWith(TEMPORARY_INFIX)) {
-					var left = Path.join([dirPath, fileName]);
+					var left = Paths.join([dirPath, fileName]);
 					var age = try Sys.time() - FileSystem.stat(left).mtime.getTime()
 						/ 1000.0 catch (_:haxe.Exception) 0.0;
 					if (age > ABANDONED_AFTER_SECONDS)
@@ -390,7 +390,7 @@ class CompilationUnitCache {
 				}
 				if (!StringTools.endsWith(fileName, FILE_EXTENSION))
 					continue;
-				var fullPath = Path.join([dirPath, fileName]);
+				var fullPath = Paths.join([dirPath, fileName]);
 				var stat:Null<sys.FileStat> = try {
 					if (FileSystem.isDirectory(fullPath)) null else FileSystem.stat(fullPath);
 				} catch (_:haxe.Exception) null;

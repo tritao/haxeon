@@ -4,8 +4,8 @@ import build.AotCompiler;
 import build.HashLinkPath;
 import build.native.ToolchainCheck;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.UsageError;
-import haxe.io.Path;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
 import platform.Target;
@@ -27,7 +27,7 @@ class CliToolchainCommands {
 		if (arguments.length != 0)
 			throw new UsageError('Unexpected doctor argument "${arguments[0]}"');
 		var home = Cli.haxeonHome(), suffix = Cli.executableSuffix(), source = Sdk.source(home);
-		var hashlinkPath = Path.join([HashLinkPath.directory(home), "hl" + suffix]);
+		var hashlinkPath = Paths.join([HashLinkPath.directory(home), "hl" + suffix]);
 		var missingRequired = false;
 
 		if (source == null)
@@ -35,9 +35,9 @@ class CliToolchainCommands {
 		// A checkout builds the compiler from its sources with its self-hosted compiler; a release ships it built. Stock
 		// Haxe is only what tests and benchmarks compare with, so its absence is no failure.
 		if (source != null) {
-			missingRequired = reportPath("self-hosted compiler", Path.join([source, "bootstrap", "compiler.hl"]), true)
+			missingRequired = reportPath("self-hosted compiler", Paths.join([source, "bootstrap", "compiler.hl"]), true)
 				|| missingRequired;
-			var haxe = Path.join([source, ".tools", "haxe", "haxe" + suffix]);
+			var haxe = Paths.join([source, ".tools", "haxe", "haxe" + suffix]);
 			Sys.println(FileSystem.exists(haxe)
 				? 'ok: pinned stock Haxe, to compare with ($haxe)' : 'optional: pinned stock Haxe, '
 				+ 'for the tests and benchmarks that compare with it ($haxe; '
@@ -76,9 +76,9 @@ class CliToolchainCommands {
 		var androidSdk = androidSdkDirectory(home), ndk = androidVersion(home, "ndk");
 		reportPath("Android SDK", androidSdk, false);
 		if (ndk != null)
-			reportPath('Android NDK $ndk', Path.join([androidSdk, "ndk", ndk]), false);
+			reportPath('Android NDK $ndk', Paths.join([androidSdk, "ndk", ndk]), false);
 		reportPath("Android platform tools (adb)", androidExecutable(home, "adb"), false);
-		reportPath("Android host AAR", Path.join([home, "platforms", "android", "haxeon-host.aar"]), false);
+		reportPath("Android host AAR", Paths.join([home, "platforms", "android", "haxeon-host.aar"]), false);
 		if (missingRequired)
 			Sys.stderr().writeString(source != null
 				? "Run the repository's setup/bootstrap tools to install missing dependencies.\n"
@@ -116,12 +116,12 @@ class CliToolchainCommands {
 	}
 
 	static function setupScript(home:String, fileName:String):Null<String> {
-		var script = Path.join([home, "cmake", fileName]);
+		var script = Paths.join([home, "cmake", fileName]);
 		if (FileSystem.exists(script))
 			return script;
 		var source = Sdk.source(home);
 		if (source != null) {
-			var fromSource = Path.join([source, "cmake", fileName]);
+			var fromSource = Paths.join([source, "cmake", fileName]);
 			if (FileSystem.exists(fromSource))
 				return fromSource;
 		}
@@ -158,28 +158,28 @@ class CliToolchainCommands {
 		function property(key:String, value:String):String
 			return key + "=" + StringTools.replace(StringTools.replace(StringTools.replace(value, "\\", "\\\\"),
 				"\r", "\\r"), "\n", "\\n") + "\n";
-		var path = requested == null ? Path.join([generated, "inputs.properties"]) : requested,
-			assets = Path.join([generated, "assets"]);
+		var path = requested == null ? Paths.join([generated, "inputs.properties"]) : requested,
+			assets = Paths.join([generated, "assets"]);
 		Files.createDirectory(assets).unwrap();
 		for (suffix in ["", ".hli", ".hcs"])
-			File.copy(module + suffix, Path.join([assets, suffix == "" ? "app.hl" : "app" + suffix]));
-		Files.createDirectory(Path.directory(path)).unwrap();
+			File.copy(module + suffix, Paths.join([assets, suffix == "" ? "app.hl" : "app" + suffix]));
+		Files.createDirectory(Paths.directory(path)).unwrap();
 		File.saveContent(path, property("generated", generated) + property("id", app.id) + property("name",
 			app.name) + property("version", app.version)
 			+ property("assets", assets)
-			+ property("host", Path.join([home, "platforms", "android", "haxeon-host.aar"]))
+			+ property("host", Paths.join([home, "platforms", "android", "haxeon-host.aar"]))
 			+ property("native",
 			Std.string(Lambda.exists(project.packages.packages, resolved -> resolved.manifest.native != null))));
 		return path;
 	}
 
 	public static function buildAndroid(androidDirectory:String, output:String, gradleInputs:String, home:String):Int {
-		var sdk = androidSdkDirectory(home), host = Path.join([home, "platforms", "android", "haxeon-host.aar"]);
+		var sdk = androidSdkDirectory(home), host = Paths.join([home, "platforms", "android", "haxeon-host.aar"]);
 		if (!FileSystem.exists(host))
 			throw new InternalError('Android host AAR is missing at $host; use an SDK built with the Android toolchain');
 		if (!FileSystem.exists(sdk))
 			throw new InternalError('Android SDK is missing under $sdk; ${androidInstallHint(home)}');
-		var wrapperJar = Path.join([androidDirectory, "gradle", "wrapper", "gradle-wrapper.jar"]);
+		var wrapperJar = Paths.join([androidDirectory, "gradle", "wrapper", "gradle-wrapper.jar"]);
 		var arguments = [
 			"-classpath",
 			wrapperJar,
@@ -194,10 +194,10 @@ class CliToolchainCommands {
 		if (status != 0)
 			return status;
 
-		var generated = Path.join([androidDirectory, "app", "build", "outputs", "apk", "debug", "app-debug.apk"]);
+		var generated = Paths.join([androidDirectory, "app", "build", "outputs", "apk", "debug", "app-debug.apk"]);
 		if (!FileSystem.exists(generated))
 			throw new InternalError('Gradle succeeded but did not create $generated');
-		Files.createDirectory(Path.directory(output)).unwrap();
+		Files.createDirectory(Paths.directory(output)).unwrap();
 		File.copy(generated, output);
 		Sys.println('Built android -> $output');
 		return 0;
@@ -272,7 +272,7 @@ class CliToolchainCommands {
 				return FileSystem.absolutePath(configured);
 		}
 		var source = Sdk.source(home);
-		return Path.join([source == null ? home : source, ".tools", "android-sdk"]);
+		return Paths.join([source == null ? home : source, ".tools", "android-sdk"]);
 	}
 
 	public static function configureAndroidEnvironment(home:String):Void {
@@ -281,14 +281,14 @@ class CliToolchainCommands {
 		Sys.putEnv("ANDROID_HOME", sdk);
 		var ndk = androidVersion(home, "ndk");
 		if (ndk != null)
-			Sys.putEnv("ANDROID_NDK_ROOT", Path.join([sdk, "ndk", ndk]));
+			Sys.putEnv("ANDROID_NDK_ROOT", Paths.join([sdk, "ndk", ndk]));
 		var source = Sdk.source(home);
 		if (source != null && Sys.getEnv("ANDROID_AVD_HOME") == null)
-			Sys.putEnv("ANDROID_AVD_HOME", Path.join([source, ".tools", "android-avd"]));
+			Sys.putEnv("ANDROID_AVD_HOME", Paths.join([source, ".tools", "android-avd"]));
 	}
 
 	static function androidVersion(home:String, tool:String):Null<String> {
-		var versions = Path.join([home, "platforms", "android", "versions.txt"]);
+		var versions = Paths.join([home, "platforms", "android", "versions.txt"]);
 		if (!FileSystem.exists(versions))
 			return null;
 		for (line in File.getContent(versions).split("\n")) {
@@ -300,13 +300,13 @@ class CliToolchainCommands {
 	}
 
 	public static function androidExecutable(home:String, executable:String):String
-		return Path.join([androidSdkDirectory(home), "platform-tools", executable + Cli.executableSuffix()]);
+		return Paths.join([androidSdkDirectory(home), "platform-tools", executable + Cli.executableSuffix()]);
 
 	static function javaExecutable():String {
 		var javaHome = Sys.getEnv("JAVA_HOME"),
 			executable = "java" + (Sys.systemName() == "Windows" ? ".exe" : "");
 		if (javaHome != null && !javaHome.isEmpty()) {
-			var candidate = Path.join([javaHome, "bin", executable]);
+			var candidate = Paths.join([javaHome, "bin", executable]);
 			if (FileSystem.exists(candidate))
 				return candidate;
 		}

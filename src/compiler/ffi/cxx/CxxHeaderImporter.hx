@@ -1,6 +1,7 @@
 package compiler.ffi.cxx;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.ffi.clang.ClangAstTools;
 import compiler.ffi.clang.ClangFrontend;
@@ -23,7 +24,6 @@ import compiler.ffi.hxi.HxiAbi.HxiAbi;
 import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiNativeSignature;
 import compiler.ffi.hxi.HxiNativeSignature.HxiFunctionAbi;
-import haxe.io.Path;
 import sys.FileSystem;
 
 typedef CxxImportResult = {
@@ -60,7 +60,7 @@ class CxxHeaderImporter {
 			useHostTarget: ClangInvocation.isHostTarget(target, clang)
 		});
 		var sourcePath = FileSystem.fullPath(header),
-			roots = [FileSystem.fullPath(Path.directory(sourcePath))];
+			roots = [FileSystem.fullPath(Paths.directory(sourcePath))];
 		for (include in includes)
 			roots.push(FileSystem.fullPath(include));
 		var excluded:Array<String> = [];

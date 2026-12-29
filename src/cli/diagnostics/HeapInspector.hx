@@ -1,8 +1,8 @@
 package cli.diagnostics;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import haxe.Json;
-import haxe.io.Path;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
 import project.Sdk;
@@ -43,7 +43,7 @@ class HeapInspector {
 			if (paths.length != 0)
 				throw new InternalError("Use --capture or BYTECODE DUMP");
 			var directory = FileSystem.fullPath(capture),
-				manifestPath = Path.join([directory, "capture.json"]);
+				manifestPath = Paths.join([directory, "capture.json"]);
 			if (!FileSystem.exists(manifestPath))
 				throw new InternalError('Capture manifest is missing: $manifestPath');
 			var manifest:Dynamic = Json.parse(File.getContent(manifestPath));
@@ -64,22 +64,22 @@ class HeapInspector {
 			throw new InternalError("HAXEON_SDK is missing");
 		// The analyzer is HashLink's hlmem, built with the pinned Haxe from the checkout's vendored sources.
 		var source = Sdk.requireSource(home, "haxeon heap inspect"),
-			haxe = Path.join([source, ".tools", "haxe", "haxe"]),
-			hl = Path.join([build.HashLinkPath.directory(home), "hl"]),
-			hlmem = Path.join([source, "vendor", "hashlink", "other", "haxelib"]),
-			format = Path.join([source, "vendor", "format"]);
+			haxe = Paths.join([source, ".tools", "haxe", "haxe"]),
+			hl = Paths.join([build.HashLinkPath.directory(home), "hl"]),
+			hlmem = Paths.join([source, "vendor", "hashlink", "other", "haxelib"]),
+			format = Paths.join([source, "vendor", "format"]);
 		for (file in [
 			bytecode,
 			dump,
 			haxe,
 			hl,
-			Path.join([hlmem, "hlmem", "Main.hx"]),
-			Path.join([format, "format", "hl", "Reader.hx"])
+			Paths.join([hlmem, "hlmem", "Main.hx"]),
+			Paths.join([format, "format", "hl", "Reader.hx"])
 		])
 			if (!FileSystem.exists(file) || FileSystem.isDirectory(file))
 				throw new InternalError('Heap inspection input is missing: $file');
 		var reportPath = report == null
-			? Path.join([Path.directory(dump), "heap-report.txt"]) : FileSystem.fullPath(report);
+			? Paths.join([Paths.directory(dump), "heap-report.txt"]) : FileSystem.fullPath(report);
 		var scratch = switch TempDir.create("haxeon-hlmem-") {
 			case Ok(dir): dir;
 			case Err(error): throw new InternalError('Could not make a scratch directory: ${error.describe()}');
@@ -107,7 +107,7 @@ class HeapInspector {
 		var output = process.stdout.readAll().toString() + process.stderr.readAll().toString();
 		var status = ProcessStatus.wait(process);
 		process.close();
-		Files.createDirectory(Path.directory(reportPath)).unwrap();
+		Files.createDirectory(Paths.directory(reportPath)).unwrap();
 		File.saveContent(reportPath, output);
 		if (status != 0) {
 			Sys.stderr().writeString('Heap inspection failed; see $reportPath\n');
@@ -124,9 +124,9 @@ class HeapInspector {
 		if (artifacts == null)
 			throw new InternalError("Capture manifest has no artifacts");
 		var relative:Dynamic = Reflect.field(artifacts, name);
-		if (!(relative is String) || relative == "" || Path.isAbsolute(relative)
+		if (!(relative is String) || relative == "" || Paths.isAbsolute(relative)
 			|| relative.contains(".."))
 			throw new InternalError('Capture manifest has no valid $name artifact');
-		return Path.join([directory, relative]);
+		return Paths.join([directory, relative]);
 	}
 }

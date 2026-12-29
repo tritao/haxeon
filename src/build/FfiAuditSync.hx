@@ -2,9 +2,9 @@ package build;
 
 import build.WorkspaceManifest;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.TextDigest;
 import haxe.crypto.Sha256;
-import haxe.io.Path;
 import platform.ProcessRunner;
 import project.FfiManifest.ResolvedFfiAudit;
 import project.LogicalPath;
@@ -123,7 +123,7 @@ class FfiAuditSync {
 			visited.set(identity, true);
 			ordered.push(filePath);
 			var text = File.getContent(filePath),
-				currentDir = Path.directory(filePath);
+				currentDir = Paths.directory(filePath);
 			for (inc in extractIncludes(text)) {
 				var resolved = resolveInclude(inc, currentDir, resolvedIncludes);
 				if (resolved != null)
@@ -435,7 +435,7 @@ class FfiAuditSync {
 
 			if (expectedHash == null)
 				throw new InternalError(missingDepReason ?? 'Failed to compute input digest for $shown');
-			Files.createDirectory(Path.directory(outputPath)).unwrap();
+			Files.createDirectory(Paths.directory(outputPath)).unwrap();
 			var status = runAudit(auditArguments(item, expectedHash));
 			if (status != 0)
 				throw new InternalError('FFI audit failed for ${display(audit.header)} -> $shown (exit $status)');
@@ -471,7 +471,7 @@ class FfiAuditSync {
 			return;
 		visited.set(identity, true);
 
-		var root = LogicalPath.naming(Path.directory(identity), Path.directory(resolvedManifest)),
+		var root = LogicalPath.naming(Paths.directory(identity), Paths.directory(resolvedManifest)),
 			manifest = PackageManifest.parse(resolvedManifest, File.getContent(resolvedManifest)),
 			ffiInterfaces:Array<String> = [],
 			ffiAudits:Array<ResolvedFfiAudit> = [];
@@ -615,7 +615,7 @@ class FfiAuditSync {
 	}
 
 	static function normalizeSlashes(path:String):String
-		return StringTools.replace(Path.normalize(path), "\\", "/");
+		return StringTools.replace(Paths.normalize(path), "\\", "/");
 
 	/** Machine-independent forward-slash relative path from `baseDir` to `targetPath`, by their text: symlinks are not followed. */
 	public static function relativeKey(baseDir:String, targetPath:String):String {

@@ -24,7 +24,7 @@ import compiler.core.UsageError;
 import compiler.driver.Verbosity;
 import haxe.Json;
 import haxe.io.Bytes;
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.BuildOutput;
 import platform.OutputCapture;
 import platform.ProcessRunner;
@@ -61,7 +61,7 @@ class CliBuildCommands {
 		scriptRun = true;
 		var program = ScriptRun.program(script);
 		// The program finds its own file through std.script.Script.path().
-		Sys.putEnv("HAXEON_SCRIPT", Path.normalize(FileSystem.fullPath(script)));
+		Sys.putEnv("HAXEON_SCRIPT", Paths.normalize(FileSystem.fullPath(script)));
 		// Each line out as it is printed, as a shell script's, also into a pipe or a CI log (unless the caller chose).
 		if (Sys.getEnv("HL_STDOUT_FLUSH") == null)
 			Sys.putEnv("HL_STDOUT_FLUSH", "1");
@@ -165,7 +165,7 @@ class CliBuildCommands {
 			// A tests project that names no entry runs the functions its sources mark @:test, from an entry written for them.
 			if (command == Test && resolved.manifest.entry == null) {
 				var testTarget = requestedTarget ?? Target.parse(resolved.manifest.target);
-				var root = TestEntry.write(resolved, Path.join([resolved.buildDirectory, "test-entry"]),
+				var root = TestEntry.write(resolved, Paths.join([resolved.buildDirectory, "test-entry"]),
 					options.defines, testTarget, testTarget.isWasm() ? wasmTestFilter(options.runtimeArguments) : "");
 				resolved = ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
 					resolved.manifest.withGeneratedEntry(TestEntry.MODULE, root), requireNativeInputs);
@@ -288,7 +288,7 @@ class CliBuildCommands {
 			var buildDirectory = ProjectBuild.outputDirectory(project, instrument);
 			// A program compiled ahead of time is C, written at `main.c/`.
 			var output = options.output == null
-				? Path.join([buildDirectory, "host", aheadOfTime ? "main" : "main.hl"])
+				? Paths.join([buildDirectory, "host", aheadOfTime ? "main" : "main.hl"])
 				: Cli.resolvePath(options.output,
 				project.root),
 				executable = consoleRelease ? ConsoleProgram.executablePath(buildDirectory, Target.detectHost(),
@@ -369,7 +369,7 @@ class CliBuildCommands {
 					options.quiet);
 			var publishTo = program == null ? null : program.publishTo;
 			if (buildStatus == 0 && publishTo != null && !options.plan) {
-				Files.createDirectory(Path.directory(publishTo)).unwrap();
+				Files.createDirectory(Paths.directory(publishTo)).unwrap();
 				File.copy(output, publishTo);
 			}
 			reportBuilt(options, executable != null ? executable : publishTo == null ? output : publishTo, buildStatus,
@@ -384,7 +384,7 @@ class CliBuildCommands {
 			// libraries beside itself.
 			var runner = app == null ? executable : AppRunner.executable(project, AppRunner.hostPlatform());
 			var hashlink = runner != null
-				? runner : Path.join([HashLinkPath.directory(home), "hl" + Cli.executableSuffix()]);
+				? runner : Paths.join([HashLinkPath.directory(home), "hl" + Cli.executableSuffix()]);
 			if (!FileSystem.exists(hashlink))
 				throw new InternalError(runner != null ? 'Executable is missing: $runner'
 					: 'HashLink is missing: $hashlink (run scripts/build-native.sh)');
@@ -393,7 +393,7 @@ class CliBuildCommands {
 					if (resolvedPackage.nativeSources.length > 0
 					|| (resolvedPackage.manifest.native != null
 					&& (resolvedPackage.manifest.native.cmake != null
-					|| resolvedPackage.manifest.native.cargo != null))) Path.join([
+					|| resolvedPackage.manifest.native.cargo != null))) Paths.join([
 						buildDirectory,
 						"host",
 						"native",
@@ -424,8 +424,8 @@ class CliBuildCommands {
 				// and an app's own directory, which Windows searches first and other systems after the path (its rpath).
 				var pathDirectories = HashLinkPath.libraryPath(home).concat(nativeDirectories);
 				var libraryDirectories = runner == null ? pathDirectories : Sys.systemName() == "Windows"
-					? [Path.directory(runner)].concat(pathDirectories)
-					: pathDirectories.concat([Path.directory(runner)]);
+					? [Paths.directory(runner)].concat(pathDirectories)
+					: pathDirectories.concat([Paths.directory(runner)]);
 				var planEnvironment:Dynamic = {};
 				for (key => value in environment)
 					Reflect.setField(planEnvironment, key, value);
@@ -470,14 +470,14 @@ class CliBuildCommands {
 						liveHost = LiveHostBuild.program(home, options.jobs, instrument, session, options.style);
 				}
 				// Each launch is profiled into its own capture, from launch to exit or relaunch.
-				if (options.profileOutput != null && Path.extension(options.profileOutput) == "hlpc")
+				if (options.profileOutput != null && Paths.extension(options.profileOutput) == "hlpc")
 					throw new UsageError('With --watch, --profile-output names the directory that holds one capture per launch, not an .hlpc file');
 				var entry = project.manifest.entry;
 				if (entry == null)
 					throw new InternalError("Built project has no entry");
 				var profiling:Null<WatchProfiling> = options.profile ? {
 					profiler: profilerTool(home),
-					root: options.profileOutput == null ? Path.join([Path.directory(output), "profile"])
+					root: options.profileOutput == null ? Paths.join([Paths.directory(output), "profile"])
 						: Cli.resolvePath(options.profileOutput, project.root),
 					processName: entry,
 					sources: options.profileSources
@@ -539,8 +539,8 @@ class CliBuildCommands {
 				var entry = project.manifest.entry;
 				if (entry == null)
 					throw new InternalError("Built project has no entry");
-				var capture = options.profileOutput == null ? ProfileCapture.nextCapture(Path.join([
-					Path.directory(output),
+				var capture = options.profileOutput == null ? ProfileCapture.nextCapture(Paths.join([
+					Paths.directory(output),
 					"profile"
 				])) : Cli.resolvePath(options.profileOutput,
 					project.root);
@@ -563,7 +563,7 @@ class CliBuildCommands {
 				webRunner = AppRunner.ejectedRunner(project, "web");
 			else if (app != null)
 				webRunner = AppRunner.runnerDirectory(project, app, home, "web");
-			var output = options.output == null ? Path.join([
+			var output = options.output == null ? Paths.join([
 				ProjectBuild.outputDirectory(project, false),
 				targetName,
 				"main.wasm"
@@ -609,7 +609,7 @@ class CliBuildCommands {
 			// left out of Wasm builds by conditional compilation.
 			if (HostCommand.text("node", ["--version"]) == null)
 				throw new UsageError('"haxeon test --target $target" runs the module under Node, which is not on PATH');
-			var runner = Path.join([Sdk.stdlib(home), "runtime", "wasm", "test-runner.cjs"]);
+			var runner = Paths.join([Sdk.stdlib(home), "runtime", "wasm", "test-runner.cjs"]);
 			return testStatus(options, ProcessRunner.run("node", [runner, output], project.root,
 				Cli.launchEnvironment()));
 		}
@@ -658,11 +658,11 @@ class CliBuildCommands {
 		if (app == null || runner == null || applicationId == null)
 			throw new UsageError("Packaging for Android requires an app with an Android runner");
 		var fragment = AppRunner.writeFragment(project, app, home, "android", module),
-			gradleInputs = CliToolchainCommands.writeGradleInputs(project, app, home, module, Path.directory(fragment),
+			gradleInputs = CliToolchainCommands.writeGradleInputs(project, app, home, module, Paths.directory(fragment),
 				options.gradleInputs);
 		if (options.gradleInputs != null)
 			return 0;
-		var androidOutput = options.output == null ? Path.join([
+		var androidOutput = options.output == null ? Paths.join([
 			ProjectBuild.outputDirectory(project, false),
 			"android",
 			"app-debug.apk"
@@ -713,15 +713,15 @@ class CliBuildCommands {
 	 * project itself when it is that tests project (its directory is `tests`).
 	 */
 	static function testProject(manifestPath:String):String {
-		var testsDirectory = Path.join([Path.directory(manifestPath), "tests"]),
+		var testsDirectory = Paths.join([Paths.directory(manifestPath), "tests"]),
 			tests = FileSystem.isDirectory(testsDirectory) ? PackageManifest.find(testsDirectory) : null;
 		if (tests != null)
 			return tests;
-		if (Path.withoutDirectory(Path.directory(manifestPath)) == "tests")
+		if (Paths.withoutDirectory(Paths.directory(manifestPath)) == "tests")
 			return manifestPath;
 		if (!FileSystem.exists(manifestPath))
 			throw new UsageError('Project file not found: $manifestPath (run "haxeon create . --template console" to create one)');
-		throw new InternalError('No tests for $manifestPath: a project keeps them in a project of their own, ${Path.join([testsDirectory, PackageManifest.TOML_NAME])}');
+		throw new InternalError('No tests for $manifestPath: a project keeps them in a project of their own, ${Paths.join([testsDirectory, PackageManifest.TOML_NAME])}');
 	}
 
 	/**
@@ -856,7 +856,7 @@ class CliBuildCommands {
 
 	/** hlprof-live, which records and exports profiler captures. */
 	static function profilerTool(home:String):String {
-		var profiler = Path.join([HashLinkPath.directory(home), "hlprof-live" + Cli.executableSuffix()]);
+		var profiler = Paths.join([HashLinkPath.directory(home), "hlprof-live" + Cli.executableSuffix()]);
 		if (!FileSystem.exists(profiler))
 			throw new InternalError('hlprof-live is missing: $profiler (rebuild the native runtime)');
 		return profiler;
@@ -864,7 +864,7 @@ class CliBuildCommands {
 
 	static function runProfiled(home:String, output:String, runtimeArguments:Array<String>, projectDirectory:String,
 			capture:String, processName:String, sources:Array<String>, gcConcurrentMark:Bool = false):Int {
-		var runtime = Path.join([HashLinkPath.directory(home), "hl" + Cli.executableSuffix()]),
+		var runtime = Paths.join([HashLinkPath.directory(home), "hl" + Cli.executableSuffix()]),
 			profiler = profilerTool(home);
 		if (!FileSystem.exists(runtime))
 			throw new InternalError('HashLink is missing: $runtime (run scripts/build-native.sh)');

@@ -1,8 +1,8 @@
 package project;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.UsageError;
-import haxe.io.Path;
 import platform.Target;
 import platform.TargetLayout;
 import project.FfiManifest.FfiImportManifest;
@@ -112,12 +112,12 @@ class PackageResolver {
 			?program:PackageManifest, strict:Bool = false, requireNativeInputs:Bool = true):ResolvedProject {
 		if (locked && lockfile == null)
 			throw new InternalError("haxeon.lock is required for --locked resolution");
-		var absoluteManifest = program != null ? Path.join([
-			cachedFullPath(Path.directory(manifestPath)),
-			Path.withoutDirectory(manifestPath)
+		var absoluteManifest = program != null ? Paths.join([
+			cachedFullPath(Paths.directory(manifestPath)),
+			Paths.withoutDirectory(manifestPath)
 		]) : canonicalExistingFile(manifestPath, 'Project file not found: $manifestPath'),
-			projectRoot = Path.directory(absoluteManifest),
-			logicalProjectRoot = LogicalPath.naming(projectRoot, Path.directory(LogicalPath.absolute(manifestPath))),
+			projectRoot = Paths.directory(absoluteManifest),
+			logicalProjectRoot = LogicalPath.naming(projectRoot, Paths.directory(LogicalPath.absolute(manifestPath))),
 			rootManifest:PackageManifest = program != null ? program : parseManifest(absoluteManifest),
 			requestedTarget:Target = target == null ? Target.parse(rootManifest.target) : target,
 			visited = new Map<String, ResolvedPackage>(),
@@ -145,7 +145,7 @@ class PackageResolver {
 				throw new InternalError('Duplicate workspace package "${workspaceManifest.packageName}"');
 			workspaceMembers.set(workspaceManifest.packageName, {
 				root: workspaceRoot,
-				path: Path.normalize(workspacePath)
+				path: Paths.normalize(workspacePath)
 			});
 		}
 
@@ -155,7 +155,7 @@ class PackageResolver {
 				?prior:PackageLockEntry):ResolvedPackage {
 			if (manifestValue == null)
 				manifestValue = acquired.manifest;
-			var resolvedRoot = Path.normalize(cachedFullPath(acquired.root)),
+			var resolvedRoot = Paths.normalize(cachedFullPath(acquired.root)),
 				manifestFile = manifestOverride != null ? manifestOverride : acquired.manifestFile != null
 					? acquired.manifestFile : PackageManifest.pathIn(resolvedRoot),
 				resolvedManifest = manifestValue != null ? manifestFile : canonicalExistingFile(manifestFile,
@@ -464,12 +464,12 @@ class PackageResolver {
 		return switch source {
 			case project.sources.PackageSource.Path(path) | project.sources.PackageSource.Workspace(path):
 				var named = LogicalPath.resolve(logicalOwner, path);
-				LogicalPath.naming(acquired.root, acquired.manifestFile == null ? named : Path.directory(named));
+				LogicalPath.naming(acquired.root, acquired.manifestFile == null ? named : Paths.directory(named));
 			case _: acquired.root;
 		};
 
 	function canonicalExistingFile(path:String, message:String):String {
-		var absolute = Path.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));
+		var absolute = Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Sys.getCwd(), path]));
 		if (batchCache) {
 			var cached = filePaths.get(absolute);
 			if (cached != null)
@@ -484,7 +484,7 @@ class PackageResolver {
 	}
 
 	function resolveDirectory(root:String, relative:String, kind:String, packageName:String):String {
-		var path = Path.normalize(Path.isAbsolute(relative) ? relative : Path.join([root, relative]));
+		var path = Paths.normalize(Paths.isAbsolute(relative) ? relative : Paths.join([root, relative]));
 		if (batchCache) {
 			var cached = dirPaths.get(path);
 			if (cached != null)
@@ -525,7 +525,7 @@ class PackageResolver {
 	function resolveFiles(root:String, paths:Array<String>, packageName:String, kind:String):Array<String> {
 		var result = [];
 		for (relative in paths) {
-			var path = Path.normalize(Path.isAbsolute(relative) ? relative : Path.join([root, relative]));
+			var path = Paths.normalize(Paths.isAbsolute(relative) ? relative : Paths.join([root, relative]));
 			var cached = batchCache ? filePaths.get(path) : null;
 			if (cached != null) {
 				result.push(cached);
@@ -543,7 +543,7 @@ class PackageResolver {
 	}
 
 	function resolveInput(root:String, relative:String, kind:String, packageName:String):String {
-		var path = Path.normalize(Path.isAbsolute(relative) ? relative : Path.join([root, relative]));
+		var path = Paths.normalize(Paths.isAbsolute(relative) ? relative : Paths.join([root, relative]));
 		if (batchCache) {
 			var cached = fullPaths.get(path);
 			if (cached != null)
@@ -555,7 +555,7 @@ class PackageResolver {
 	}
 
 	function resolveOptionalPath(root:String, relative:String):String {
-		var path = Path.normalize(Path.isAbsolute(relative) ? relative : Path.join([root, relative]));
+		var path = Paths.normalize(Paths.isAbsolute(relative) ? relative : Paths.join([root, relative]));
 		if (batchCache) {
 			var cached = fullPaths.get(path);
 			if (cached != null)
@@ -583,7 +583,7 @@ class PackageResolver {
 		var entries = FileSystem.readDirectory(directory);
 		entries.sort(Reflect.compare);
 		for (entry in entries) {
-			var path = Path.join([directory, entry]);
+			var path = Paths.join([directory, entry]);
 			if (FileSystem.isDirectory(path))
 				collect(path, result);
 			else if (StringTools.endsWith(entry, ".hx"))

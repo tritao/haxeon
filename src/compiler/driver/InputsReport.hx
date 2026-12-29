@@ -2,12 +2,12 @@ package compiler.driver;
 
 import compiler.core.EmbeddedText.EmbeddedInput;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.driver.SourceManifestLoader.SourcePlaces;
 import compiler.modules.ModuleState;
 import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.BytesBuffer;
-import haxe.io.Path;
 import sys.FileSystem;
 
 /** A module's rows of the report, in UTF-8, and what they were made from. */
@@ -68,12 +68,12 @@ class InputsReport {
 	static function rows(name:String, state:ModuleState, request:CompilerRequest, places:SourcePlaces):String {
 		// Explicit manifests use root-relative diagnostic paths; reports must name the physical input files.
 		var file = places.file(state.source.path), path = file == null ? state.source.path : FileSystem.fullPath(file);
-		if (file == null && !Path.isAbsolute(path)) {
-			var standard = Path.join([request.stdlib, path]);
+		if (file == null && !Paths.isAbsolute(path)) {
+			var standard = Paths.join([request.stdlib, path]);
 			if (FileSystem.exists(standard))
 				path = FileSystem.fullPath(standard);
 			else {
-				var compat = Path.join([request.stdlib, "compat", path]);
+				var compat = Paths.join([request.stdlib, "compat", path]);
 				if (FileSystem.exists(compat))
 					path = FileSystem.fullPath(compat);
 			}

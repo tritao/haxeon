@@ -1,8 +1,8 @@
 package cli;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import haxe.io.Bytes;
-import haxe.io.Path;
 import project.Sdk;
 import sys.FileSystem;
 import sys.io.File;
@@ -32,13 +32,13 @@ class RuntimeLibrary {
 		if (source == null)
 			return [];
 		var files:Array<String> = [];
-		var directory = Path.join([source, "native", "runtime"]);
+		var directory = Paths.join([source, "native", "runtime"]);
 		if (FileSystem.exists(directory) && FileSystem.isDirectory(directory)) {
 			var names = FileSystem.readDirectory(directory);
 			names.sort(Reflect.compare);
 			for (name in names)
 				if (StringTools.endsWith(name, ".c"))
-					files.push(Path.join([directory, name]));
+					files.push(Paths.join([directory, name]));
 		}
 		return definedIn([for (file in files) if (FileSystem.exists(file)) File.getContent(file)]);
 	}
@@ -108,7 +108,7 @@ class RuntimeLibrary {
 
 	/** The script of the SDK's checkout that rebuilds the native runtime: PowerShell's on Windows, bash's elsewhere. */
 	public static function rebuildCommand(home:String):String {
-		return Path.join([
+		return Paths.join([
 			Sdk.requireSource(home, "Rebuilding the native runtime"),
 			"scripts",
 			Sys.systemName() == "Windows" ? "build-native.ps1" : "build-native.sh"

@@ -1,7 +1,8 @@
 package compiler.core;
 
 import compiler.core.ByteText;
-import haxe.io.Path;
+import std.fs.Path as FsPath;
+import std.text.TextIndex;
 
 /**
  * Canonical path normalization shared by the compiler, language service, and LSP layer so
@@ -13,26 +14,110 @@ class Paths {
 	/**
 	 * Normalizes separators to `/` and collapses `.`, `..`, and redundant slashes while preserving
 	 * original casing (for display, URIs, and source paths) and leading `//` UNC/device prefixes.
-	 * Returns `path` unchanged without allocating when it is already normalized.
+	 * Returns `path` unchanged without allocating when it is already normalized; `""` stays `""`.
 	 */
 	public static function normalize(path:String):String {
 		if (path.isEmpty())
 			return path;
-		var cleaned = path.contains("\\") ? StringTools.replace(path, "\\", "/") : path;
-		if (StringTools.startsWith(cleaned, "//./")) {
+		var cleaned = path.contains("\\") ? path.replace("\\", "/") : path;
+		if (cleaned.startsWith("//./")) {
 			if (!needsPathNormalize(cleaned, 3))
 				return cleaned;
-			var rest = Path.normalize(cleaned.removePrefix("//."));
-			return StringTools.startsWith(rest, "/") ? "//." + rest : "//./" + rest;
+			var rest = collapse(cleaned.removePrefix("//."));
+			return rest.startsWith("/") ? "//." + rest : "//./" + rest;
 		}
-		var unc = isUnc(cleaned);
-		if (!needsPathNormalize(cleaned, unc ? 1 : 0))
-			return cleaned;
-		if (unc) {
-			var normalized = Path.normalize(cleaned.removePrefix("/"));
-			return StringTools.startsWith(normalized, "/") ? "/" + normalized : "//" + normalized;
+		return needsPathNormalize(cleaned, isUnc(cleaned) ? 1 : 0) ? collapse(cleaned) : cleaned;
+	}
+
+	/** Windows rules on every host, as text may name a drive or a share wherever it is read. */
+	static inline function collapse(path:String):String
+		return FsPath.ofSystem(path, true).collapsed(true).toString();
+
+	/**
+	 * `paths` joined with `/` and normalized, skipping the empty ones; an absolute one starts the result over. `.` when
+	 * nothing is left.
+	 */
+	public static function join(paths:Array<String>):String {
+		var result = "";
+		for (path in paths) {
+			if (path == "")
+				continue;
+			result = result == "" || isAbsolute(path) ? path : result + "/" + path;
 		}
-		return Path.normalize(cleaned);
+		return result == "" ? "." : normalize(result);
+	}
+
+	/** Whether `path` starts at a root: with `/` or `\`, or with a drive letter like `C:`. */
+	public static function isAbsolute(path:String):Bool
+		return path.startsWith("/") || path.startsWith("\\")
+			|| path.byteLength() > 2 && ByteText.at(path, 1) == ":".code;
+
+	/**
+	 * `path` without its last part, as written: `a/b` for `a/b/c`, `""` when it has no separator. A root (`/`, `C:/`,
+	 * `//server/share`) is its own directory, so a drive never comes out as `C:`, which names its working directory.
+	 */
+	public static function directory(path:String):String {
+		var slash = lastSeparator(path);
+		if (slash == null)
+			return "";
+		var slashed = path.contains("\\") ? path.replace("\\", "/") : path;
+		var rootLength = FsPath.ofSystem(slashed, true).root(true).byteLength();
+		var before = path.slice(path.startIndex(), slash);
+		if (before.byteLength() >= rootLength)
+			return before;
+		// Both separators and ASCII root letters are one byte, so the root's length holds in `path` as written.
+		var end = path.startIndex();
+		while (path.slice(path.startIndex(), end).byteLength() < rootLength && end.isBefore(path.endIndex()))
+			end = path.indexAfter(end);
+		return path.slice(path.startIndex(), end);
+	}
+
+	/** The last part of `path`, after its last separator: `c` for `a/b/c`, `""` when it ends in one. */
+	public static function withoutDirectory(path:String):String {
+		var slash = lastSeparator(path);
+		return slash == null ? path : path.slice(path.indexAfter(slash));
+	}
+
+	/** The extension of the last part, after its last `.`, or `""`. `.gitignore` has `gitignore`; `.` and `..` have none. */
+	public static function extension(path:String):String {
+		var name = withoutDirectory(path);
+		if (name == "." || name == "..")
+			return "";
+		var dot = name.findLast(".");
+		return dot == null ? "" : name.slice(name.indexAfter(dot));
+	}
+
+	/** `path` without its last part's extension. The directories `.` and `..` come back as `./` and `../`. */
+	public static function withoutExtension(path:String):String {
+		if (path == "." || path == "..")
+			return path + "/";
+		var dot = path.findLast("."), slash = lastSeparator(path);
+		return dot == null || slash != null && dot.isBefore(slash) ? path : path.slice(path.startIndex(), dot);
+	}
+
+	/** `path` with the extension of its last part replaced by `ext`, or given one. */
+	public static function withExtension(path:String, ext:String):String
+		return withoutExtension(path) + "." + ext;
+
+	/** `path` ending in a separator: the kind it already uses last, or `/`. */
+	public static function addTrailingSlash(path:String):String {
+		var slash = path.findLast("/"), backslash = path.findLast("\\");
+		if (backslash != null && (slash == null || slash.isBefore(backslash)))
+			return path.endsWith("\\") ? path : path + "\\";
+		return path.endsWith("/") ? path : path + "/";
+	}
+
+	/** `path` without the separators it ends in, for building names beneath it: `""` for `/`, `C:` for `C:/`. */
+	public static function removeTrailingSlashes(path:String):String {
+		var result = path;
+		while (result.endsWith("/") || result.endsWith("\\"))
+			result = result.slice(result.startIndex(), lastSeparator(result));
+		return result;
+	}
+
+	static function lastSeparator(path:String):Null<TextIndex> {
+		var slash = path.findLast("/"), backslash = path.findLast("\\");
+		return backslash != null && (slash == null || slash.isBefore(backslash)) ? backslash : slash;
 	}
 
 	/**
@@ -75,7 +160,7 @@ class Paths {
 	static inline function isUnc(path:String):Bool
 		return path.byteLength() >= 3 && path.startsWith("//") && !path.startsWith("///");
 
-	/** Whether `path` has a `//`, trailing `/`, or `.` / `..` segment that `Path.normalize` would change. */
+	/** Whether `path` has a `//`, trailing `/`, or `.` / `..` segment that collapsing would change. */
 	static function needsPathNormalize(path:String, startIndex:Int = 0):Bool {
 		var length = path.byteLength();
 		if (length > 1 && ByteText.at(path, length - 1) == "/".code)

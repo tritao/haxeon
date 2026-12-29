@@ -1,6 +1,6 @@
 package build;
 
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.Target;
 import platform.TargetLayout;
 import platform.ToolchainInfo;
@@ -31,8 +31,9 @@ class BuildEnvironment {
 			?toolchain:ToolchainInfo,
 			?instrument:project.PackageManifest.InstrumentManifest, ?generatorDirectory:String) {
 		var canonicalRoot = FileSystem.fullPath(projectRoot);
-		this.projectRoot = Path.normalize(canonicalRoot);
-		this.buildRoot = Path.normalize(Path.isAbsolute(buildRoot) ? buildRoot : Path.join([canonicalRoot, buildRoot]));
+		this.projectRoot = Paths.normalize(canonicalRoot);
+		this.buildRoot = Paths.normalize(Paths.isAbsolute(buildRoot)
+			? buildRoot : Paths.join([canonicalRoot, buildRoot]));
 		this.generatorDirectory = generatorDirectory == null
 			? TargetLayout.generatorsBelow(this.buildRoot) : generatorDirectory;
 		this.target = target == null ? Target.detectHost() : target;
@@ -56,6 +57,6 @@ class BuildEnvironment {
 			profile:BuildProfile = BuildProfile.Debug):BuildEnvironment {
 		var root = FileSystem.fullPath(Sys.getCwd());
 		var directory = buildDirectory == null ? "out" : buildDirectory;
-		return new BuildEnvironment(root, Path.join([root, directory]), profile);
+		return new BuildEnvironment(root, Paths.join([root, directory]), profile);
 	}
 }

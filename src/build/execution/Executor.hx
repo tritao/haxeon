@@ -4,9 +4,9 @@ import build.BuildEnvironment;
 import build.execution.ActionResult.ExecutionResult;
 import build.execution.ExecutionAction.ActionKind;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.TextDigest;
 import compiler.driver.Verbosity;
-import haxe.io.Path;
 import platform.BuildOutput;
 import platform.ProcessRunner;
 import std.fs.Files;
@@ -61,7 +61,7 @@ class Executor implements ExecutionBackend {
 			for (dependency in action.dependencies)
 				dependedOn.set(dependency.key(), true);
 			for (output in action.outputs)
-				planOutputs.set(haxe.io.Path.normalize(output), true);
+				planOutputs.set(Paths.normalize(output), true);
 		}
 		startedMs = millisecondsNow();
 		var result = executeQueued(plan);
@@ -319,13 +319,13 @@ class Executor implements ExecutionBackend {
 		if (!action.sharedLock || outsideSlot == null)
 			return ProcessRunner.run(command, arguments, cwd, launch);
 		var digest = TextDigest.sha256(action.id.key() + "\n" + startedMs + "\n" + Std.random(0x3fffffff)),
-			busy = Path.join([
+			busy = Paths.join([
 				environment.buildRoot,
 				".haxeon",
 				"locks",
 				digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(16)) + ".busy"
 			]);
-		Files.createDirectory(Path.directory(busy)).unwrap();
+		Files.createDirectory(Paths.directory(busy)).unwrap();
 		while (true) {
 			removeQuietly(busy);
 			var status = ProcessRunner.run(command, arguments, cwd, withVariable(launch, "HAXEON_LOCK_BUSY", busy));
@@ -543,7 +543,7 @@ class Executor implements ExecutionBackend {
 
 	static function ensureOutputDirectories(action:ExecutionAction):Void {
 		for (output in action.outputs) {
-			var directory = haxe.io.Path.directory(output);
+			var directory = Paths.directory(output);
 			if (directory == "" || directory == "." || sys.FileSystem.exists(directory))
 				continue;
 			Files.createDirectory(directory).unwrap();

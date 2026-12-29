@@ -17,7 +17,6 @@ import compiler.modules.CompilationUnitCache;
 import compiler.modules.CompilationUnitLoader;
 import compiler.modules.ModuleState;
 import compiler.modules.UnitSelector;
-import haxe.io.Path;
 import std.memory.Collector;
 import sys.FileSystem;
 import sys.io.File;
@@ -444,7 +443,7 @@ class CompilationUnitSession {
 		if (stampPath == null || stampPath == "")
 			return;
 		try {
-			var dir = Path.directory(stampPath);
+			var dir = Paths.directory(stampPath);
 			if (dir != "" && !FileSystem.exists(dir))
 				FileSystem.createDirectory(dir);
 			File.saveContent(stampPath, (artifactPath ?? "") + "\n");
@@ -794,7 +793,7 @@ class CompilationUnitSession {
 		var trimmed = depRoot;
 		while (trimmed.byteLength() > 1 && (StringTools.endsWith(trimmed, "/") || StringTools.endsWith(trimmed, "\\")))
 			trimmed = trimmed.removeSuffix(StringTools.endsWith(trimmed, "/") ? "/" : "\\");
-		var base = Path.withoutDirectory(trimmed);
+		var base = Paths.withoutDirectory(trimmed);
 		return "dep_" + (base == "" ? "root" : base);
 	}
 
@@ -804,7 +803,7 @@ class CompilationUnitSession {
 			if (full != null)
 				return Paths.key(full);
 		} catch (_:haxe.Exception) {}
-		return Paths.key(Path.normalize(path));
+		return Paths.key(Paths.normalize(path));
 	}
 
 	static function targetProfileKey(request:CompilerRequest):String {
@@ -812,9 +811,9 @@ class CompilationUnitSession {
 		var mc = request.memoryContract;
 		if (mc != null) {
 			if (FileSystem.exists(mc) && !FileSystem.isDirectory(mc))
-				mcKey = ":mc=" + Path.withoutDirectory(mc) + ":" + UnitDigest.ofBytes(File.getBytes(mc)).toHex();
+				mcKey = ":mc=" + Paths.withoutDirectory(mc) + ":" + UnitDigest.ofBytes(File.getBytes(mc)).toHex();
 			else
-				mcKey = ":mc=" + Path.withoutDirectory(mc);
+				mcKey = ":mc=" + Paths.withoutDirectory(mc);
 		}
 		return request.target + ":" + request.buildMode + (request.live ? ":live" : ":plain")
 			+ (request.importMemory ? ":im" : "") + (request.sharedMemory == true ? ":sm" : "")
@@ -919,9 +918,9 @@ class CompilationUnitSession {
 			for (entry in ownerRoots)
 				if (isInsideRoot(norm, entry.rootKey))
 					return entry.owner;
-			var parent = Path.directory(norm);
-			var owner = Path.withoutDirectory(parent);
-			var grandParent = Path.withoutDirectory(Path.directory(parent));
+			var parent = Paths.directory(norm);
+			var owner = Paths.withoutDirectory(parent);
+			var grandParent = Paths.withoutDirectory(Paths.directory(parent));
 			if (grandParent == "ffi" && allOwners.exists(owner))
 				return owner;
 			return null;
@@ -982,7 +981,7 @@ class CompilationUnitSession {
 		interfaces.sort(Reflect.compare);
 		digest.int(interfaces.length);
 		for (path in interfaces) {
-			digest.string(Path.withoutDirectory(path));
+			digest.string(Paths.withoutDirectory(path));
 			if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
 				digest.bytes(File.getBytes(path));
 		}
@@ -990,7 +989,7 @@ class CompilationUnitSession {
 		projections.sort(Reflect.compare);
 		digest.int(projections.length);
 		for (path in projections) {
-			digest.string(Path.withoutDirectory(path));
+			digest.string(Paths.withoutDirectory(path));
 			if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
 				digest.bytes(File.getBytes(path));
 		}

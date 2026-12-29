@@ -1,8 +1,8 @@
 package cli;
 
 import build.execution.ContentDigestCache;
+import compiler.core.Paths;
 import compiler.core.TextDigest;
-import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -27,7 +27,7 @@ class LaunchIdentity {
 			var names = [for (name in FileSystem.readDirectory(directory)) if (isSharedLibrary(name)) name];
 			names.sort(Reflect.compare);
 			for (name in names) {
-				var path = Path.join([directory, name]);
+				var path = Paths.join([directory, name]);
 				if (!FileSystem.isDirectory(path))
 					lines.push('library $path ${digests.file(path)}');
 			}

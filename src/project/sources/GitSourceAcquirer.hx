@@ -1,8 +1,8 @@
 package project.sources;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.TextDigest;
-import haxe.io.Path;
 import platform.ProcessRunner;
 import project.PackageId;
 import std.fs.Files;
@@ -17,7 +17,7 @@ class GitSourceAcquirer implements SourceAcquirer {
 	final offline:Bool;
 
 	public function new(sourceRoot:String, offline:Bool = false) {
-		this.sourceRoot = Path.normalize(sourceRoot);
+		this.sourceRoot = Paths.normalize(sourceRoot);
 		this.offline = offline;
 	}
 
@@ -25,7 +25,7 @@ class GitSourceAcquirer implements SourceAcquirer {
 		return switch source {
 			case PackageSource.Git(url, rev):
 				var resolvedRevision = resolveRevision(url, rev),
-					destination = Path.join([sourceRoot, "git", TextDigest.sha256(url + "\n" + resolvedRevision)]);
+					destination = Paths.join([sourceRoot, "git", TextDigest.sha256(url + "\n" + resolvedRevision)]);
 				if (!FileSystem.exists(destination)) {
 					if (offline)
 						throw new InternalError('Git dependency "$packageId" at $resolvedRevision is not in the source cache; run "haxeon install"');
@@ -57,11 +57,11 @@ class GitSourceAcquirer implements SourceAcquirer {
 	}
 
 	function checkout(url:String, revision:String, destination:String, packageId:PackageId):Void {
-		var parent = Path.directory(destination);
+		var parent = Paths.directory(destination);
 		Files.createDirectory(parent).unwrap();
 		// A short temporary sibling keeps paths under Windows' 260-character limit during clone before renaming to the 64-character
 		// hash; `-c core.longpaths=true` before `clone` enables long paths during `.git` initialization as well as in the new repo.
-		var temporary = Path.join([parent, '.tmp-${Std.random(0x7FFFFFFF)}']);
+		var temporary = Paths.join([parent, '.tmp-${Std.random(0x7FFFFFFF)}']);
 		if (FileSystem.exists(temporary))
 			throw new InternalError('Temporary Git checkout already exists: $temporary');
 		validateGitArg(url, "URL");

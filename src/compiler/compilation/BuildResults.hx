@@ -1,6 +1,7 @@
 package compiler.compilation;
 
 import compiler.core.Diagnostic;
+import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.core.WideDigest;
 import compiler.modules.ModuleRecordCodec.ModuleRecordReader;
@@ -8,7 +9,6 @@ import compiler.modules.ModuleRecordCodec.ModuleRecordWriter;
 import compiler.modules.ModuleRecordCodec.StaleRecord;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
-import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -202,11 +202,11 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 
 	/** The files a build leaves at `output`: the output itself and those named after it (`<output>.<suffix>`). */
 	static function filesAt(output:String):Array<String> {
-		var directory = Path.directory(output), name = Path.withoutDirectory(output);
+		var directory = Paths.directory(output), name = Paths.withoutDirectory(output);
 		var listed = try FileSystem.readDirectory(directory == "" ? "." : directory) catch (_:haxe.Exception) [];
 		var result = [
 			for (entry in listed)
-				if (entry == name || StringTools.startsWith(entry, name + ".")) directory == "" ? entry : Path.join([
+				if (entry == name || StringTools.startsWith(entry, name + ".")) directory == "" ? entry : Paths.join([
 					directory,
 					entry
 				])

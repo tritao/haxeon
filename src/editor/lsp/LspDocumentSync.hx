@@ -608,7 +608,7 @@ class LspDocumentSync {
 			if (source == null)
 				continue;
 			var file = protocol.project.diskPath(source.path);
-			if (!haxe.io.Path.isAbsolute(file) || targetByFile.exists(file))
+			if (!Paths.isAbsolute(file) || targetByFile.exists(file))
 				continue;
 			files.push(file);
 			targetByFile.set(file, target);

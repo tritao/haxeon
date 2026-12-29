@@ -1,6 +1,6 @@
 package project;
 
-import haxe.io.Path;
+import compiler.core.Paths;
 
 /**
  * A path pattern of a workspace file, matched against a path relative to the workspace: `*` stands for any characters of one path
@@ -17,7 +17,7 @@ class PathGlob {
 	final segments:Array<String>;
 
 	public function new(text:String) {
-		pattern = Path.removeTrailingSlashes(Path.normalize(StringTools.trim(text)));
+		pattern = Paths.removeTrailingSlashes(Paths.normalize(StringTools.trim(text)));
 		hasDirectory = pattern.contains("/");
 		segments = pattern.split("/");
 	}

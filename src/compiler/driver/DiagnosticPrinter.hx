@@ -2,9 +2,9 @@ package compiler.driver;
 
 import compiler.Utf16Text;
 import compiler.core.Diagnostic;
+import compiler.core.Paths;
 import compiler.core.Source.SourceSpan;
 import compiler.driver.SourceManifestLoader.SourcePlaces;
-import haxe.io.Path;
 import sys.FileSystem;
 
 /** Renders a compile's diagnostics in the format its request asks for. */
@@ -125,20 +125,20 @@ class DiagnosticPrinter {
 	 */
 	function displayPath(projectPath:String):String {
 		var found = places.file(projectPath);
-		var physical:String = if (found != null) found else if (!Path.isAbsolute(projectPath)) {
-			var standard = Path.join([request.stdlib, projectPath]);
+		var physical:String = if (found != null) found else if (!Paths.isAbsolute(projectPath)) {
+			var standard = Paths.join([request.stdlib, projectPath]);
 			if (FileSystem.exists(standard))
 				standard;
 			else {
-				var compat = Path.join([request.stdlib, "compat", projectPath]);
+				var compat = Paths.join([request.stdlib, "compat", projectPath]);
 				FileSystem.exists(compat) ? compat : projectPath;
 			}
 		} else projectPath;
 		var directory = request.diagnosticDirectory;
 		if (directory == null || !FileSystem.exists(physical))
 			return physical;
-		var full = Path.normalize(FileSystem.fullPath(physical)),
-			base = Path.removeTrailingSlashes(Path.normalize(directory));
+		var full = Paths.normalize(FileSystem.fullPath(physical)),
+			base = Paths.removeTrailingSlashes(Paths.normalize(directory));
 		return StringTools.startsWith(full, base + "/") ? full.removePrefix(base + "/") : full;
 	}
 }

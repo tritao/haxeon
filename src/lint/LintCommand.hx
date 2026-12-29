@@ -1,6 +1,7 @@
 package lint;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.core.UsageError;
 import compiler.formatter.FormatConfig;
@@ -14,11 +15,11 @@ import compiler.syntax.Ast.AstMetadata;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
-import haxe.io.Path;
 import lint.LintRule.LintContext;
 import lint.LintRule.LintFinding;
 import project.PackageManifest;
 import project.PackageManifest.LintManifest;
+import std.fs.Path;
 import sys.FileSystem;
 import sys.io.File;
 import workspace.SourceFiles;
@@ -791,7 +792,7 @@ class LintCommand {
 	/** The roots of its own `path` resolves against, before the shared ones: its package root, then its project's source roots. */
 	function rootsFor(path:String, source:String):Array<LintRoot> {
 		var roots:Array<LintRoot> = [],
-			root = ModulePath.packageRoot(Path.directory(path), ModulePath.declaredPackage(source)),
+			root = ModulePath.packageRoot(Paths.directory(path), ModulePath.declaredPackage(source)),
 			manifest = nearestManifest(path);
 		if (root != null)
 			roots.push({path: root, packagePrefix: null});
@@ -816,16 +817,12 @@ class LintCommand {
 
 	/** The manifest (haxeon.toml) in the file's directory or the nearest one above it. */
 	public static function nearestManifest(path:String):Null<String> {
-		var directory = Path.directory(FileSystem.absolutePath(path));
-		while (true) {
-			var manifest = PackageManifest.find(directory);
+		for (ancestor in Path.of(FileSystem.absolutePath(path)).ancestors().slice(1)) {
+			var manifest = PackageManifest.find(ancestor);
 			if (manifest != null)
 				return manifest;
-			var parent = Path.directory(directory);
-			if (parent == directory || parent == "")
-				return null;
-			directory = parent;
 		}
+		return null;
 	}
 
 	/** A manifest's source roots and, through its path dependencies, theirs. `visiting` stops a dependency cycle. */
@@ -836,7 +833,7 @@ class LintCommand {
 		if (visiting.indexOf(key) >= 0)
 			return [];
 		visiting.push(key);
-		var roots:Array<LintRoot> = [], directory = Path.directory(key), raw:Dynamic = null;
+		var roots:Array<LintRoot> = [], directory = Paths.directory(key), raw:Dynamic = null;
 		try
 			raw = PackageManifest.decodeResolved(key, File.getContent(key))
 		catch (_:haxe.Exception) {}
@@ -847,17 +844,18 @@ class LintCommand {
 				? cast raw.rootPackage : null;
 			for (sourceRoot in sourceRoots ?? ["src"]) {
 				var prefix = rootPackage != null && unscoped.indexOf(sourceRoot) < 0 ? rootPackage : null;
-				addTo(roots, {path: Path.join([directory, sourceRoot]), packagePrefix: prefix});
+				addTo(roots, {path: Paths.join([directory, sourceRoot]), packagePrefix: prefix});
 			}
 			var dependencies:Dynamic = raw.dependencies;
 			if (dependencies != null)
 				for (name in Reflect.fields(dependencies)) {
 					var location = PackageManifest.dependencyDirectory(Reflect.field(dependencies, name), name, key);
 					if (location != null) {
-						var dependencyManifest = PackageManifest.find(Path.isAbsolute(location) ? location : Path.join([
-							directory,
-							location
-						]));
+						var dependencyManifest = PackageManifest.find(Paths.isAbsolute(location)
+							? location : Paths.join([
+								directory,
+								location
+							]));
 						if (dependencyManifest != null)
 							for (root in manifestRoots(dependencyManifest, visiting))
 								addTo(roots, root);
@@ -906,12 +904,12 @@ class LintCommand {
 		var module = parts.slice(0, count).join("/") + ".hx";
 		for (root in roots) {
 			var base = root.path == "" ? "." : root.path;
-			var program = load(Path.join([base, module]));
+			var program = load(Paths.join([base, module]));
 			if (program == null && root.packagePrefix != null) {
 				var prefixParts = root.packagePrefix.split(".");
 				if (count > prefixParts.length && startsWithSegments(parts, prefixParts)) {
 					var stripped = parts.slice(prefixParts.length, count).join("/") + ".hx";
-					program = load(Path.join([base, stripped]));
+					program = load(Paths.join([base, stripped]));
 				}
 			}
 			if (program != null)
@@ -953,7 +951,7 @@ class LintCommand {
 						for (entry in FileSystem.readDirectory(dir)) {
 							if (!StringTools.endsWith(entry, ".hx"))
 								continue;
-							var full = Path.join([dir, entry]);
+							var full = Paths.join([dir, entry]);
 							if (FileSystem.isDirectory(full))
 								continue;
 							var modName = entry.removeSuffix(".hx");
@@ -982,12 +980,12 @@ class LintCommand {
 
 	static function packageDirsInRoot(root:LintRoot, parts:Array<String>):Array<String> {
 		var base = root.path == "" ? "." : root.path;
-		var dirs:Array<String> = [Path.join([base, parts.join("/")])];
+		var dirs:Array<String> = [Paths.join([base, parts.join("/")])];
 		if (root.packagePrefix != null) {
 			var prefixParts = root.packagePrefix.split(".");
 			if (parts.length >= prefixParts.length && startsWithSegments(parts, prefixParts)) {
 				var stripped = parts.slice(prefixParts.length).join("/");
-				var prefixedDir = stripped.isEmpty() ? base : Path.join([base, stripped]);
+				var prefixedDir = stripped.isEmpty() ? base : Paths.join([base, stripped]);
 				if (dirs.indexOf(prefixedDir) < 0)
 					dirs.push(prefixedDir);
 			}

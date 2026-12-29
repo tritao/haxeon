@@ -1,5 +1,6 @@
 package build.provider;
 
+import compiler.core.Paths;
 import build.AotCompiler;
 import build.AotCompiler.SourcesDigest;
 import build.LoweringContext;
@@ -75,7 +76,7 @@ class CompilerProvider {
 			arguments.push("--export=haxeon.platform.app.BrowserHost.tick");
 			arguments.push("--export=haxeon.platform.app.BrowserHost.wakeDelay");
 			arguments.push("--export=haxeon.platform.app.BrowserHost.frameCount");
-			var contract = haxe.io.Path.join([webHost, "haxeon_memory_contract.json"]);
+			var contract = Paths.join([webHost, "haxeon_memory_contract.json"]);
 			arguments.push("--wasm-import-memory");
 			if (target == "wasm-gc")
 				arguments.push("--wasm-legacy-exceptions");
@@ -93,7 +94,7 @@ class CompilerProvider {
 			arguments.push("--wasm-gc-allocation-count");
 		var webRunner = context.webRunner;
 		if (context.environment.target.isWasm() && webRunner != null) {
-			var exports = haxe.io.Path.join([webRunner, "exports.txt"]);
+			var exports = Paths.join([webRunner, "exports.txt"]);
 			if (sys.FileSystem.exists(exports)) {
 				for (line in File.getContent(exports).split("\n")) {
 					var name = StringTools.trim(line);
@@ -131,7 +132,7 @@ class CompilerProvider {
 			arguments.push("--root=" + shaderRoot);
 			arguments.push("--sources-file=" + generated);
 			inputs.push(generated);
-			inputs.push(haxe.io.Path.join([shaderRoot, "shaders"]));
+			inputs.push(Paths.join([shaderRoot, "shaders"]));
 		}
 		for (root in compilerInputs.packageRoots)
 			arguments.push('--package-root=${root.packageName}=${root.path}');
@@ -228,7 +229,7 @@ class CompilerProvider {
 			directory = home;
 		if (context.selfHosted) {
 			var checkout = Sdk.requireSource(home, "--self-hosted"),
-				artifact = haxe.io.Path.join([checkout, "bootstrap", "compiler.hl"]);
+				artifact = Paths.join([checkout, "bootstrap", "compiler.hl"]);
 			var vm = build.HashLinkPath.compilerVm(home);
 			command = vm[0];
 			argumentsWithLauncher = vm.slice(1).concat([artifact]).concat(arguments);
@@ -266,7 +267,7 @@ class CompilerProvider {
 		var session = context.session;
 		if (context.live && !context.selfHosted && session != null)
 			session.liveWarmup = function():Int {
-				Files.createDirectory(haxe.io.Path.directory(sourceManifest)).unwrap();
+				Files.createDirectory(Paths.directory(sourceManifest)).unwrap();
 				File.saveContent(sourceManifest, sourcePaths.join("\n") + "\n");
 				// Only a resident worker can keep what it compiles; with none there is nothing to warm.
 				return CompilerClient.run(command, compilerDigest, reported, context.environment.buildRoot,
@@ -278,7 +279,7 @@ class CompilerProvider {
 			var running = context.session;
 			if (context.live && running != null)
 				running.liveCompiled = true;
-			Files.createDirectory(haxe.io.Path.directory(sourceManifest)).unwrap();
+			Files.createDirectory(Paths.directory(sourceManifest)).unwrap();
 			File.saveContent(sourceManifest, sourcePaths.join("\n") + "\n");
 			var api = context.api, collect = api == null ? null : api.collect;
 			if (collect != null) {
@@ -485,12 +486,12 @@ class CompilerProvider {
 
 		var reported = arguments.concat(context.reportStyle.arguments());
 		var invoke = function():Int {
-			Files.createDirectory(haxe.io.Path.directory(sourceManifest)).unwrap();
+			Files.createDirectory(Paths.directory(sourceManifest)).unwrap();
 			File.saveContent(sourceManifest, sourcePaths.join("\n") + "\n");
 			var status = CompilerClient.compile(command, compilerDigest, reported, context.environment.buildRoot,
 				resolvedPackage.root, stampPath, target, context.session, context.compilerProfilePort);
 			if (status == 0 && !sys.FileSystem.exists(stampPath)) {
-				Files.createDirectory(haxe.io.Path.directory(stampPath)).unwrap();
+				Files.createDirectory(Paths.directory(stampPath)).unwrap();
 				File.saveContent(stampPath, resolvedPackage.name + "\n");
 			}
 			return status;

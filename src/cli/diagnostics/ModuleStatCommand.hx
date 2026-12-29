@@ -1,5 +1,6 @@
 package cli.diagnostics;
 
+import compiler.core.Paths;
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlModuleReader;
 import compiler.backend.hl.HlModuleReader.HlModule;
@@ -110,7 +111,7 @@ class ModuleStatCommand {
 		var size = 0;
 		for (part in module.sizes)
 			size += part.bytes;
-		Sys.println('${haxe.io.Path.withoutDirectory(path)}: HLB ${module.version}, ${size + 4} bytes, '
+		Sys.println('${Paths.withoutDirectory(path)}: HLB ${module.version}, ${size + 4} bytes, '
 			+ '${module.functions.length} functions, $instructions instructions, $registers registers');
 		for (part in module.sizes)
 			Sys.println('  ${pad(part.name, 40)} ${leftPad(part.bytes, 10)}');

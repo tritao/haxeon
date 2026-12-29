@@ -9,7 +9,7 @@ import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionFlags;
 import build.execution.ExecutionAction.ActionKind;
 import compiler.core.InternalError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.Target;
 import platform.Target.TargetAbi;
 import platform.Target.TargetArch;
@@ -30,21 +30,21 @@ class NativeCargoProvider {
 		var layout = context.layout,
 			target = context.environment.target,
 			manifestPath = resolvedPackage.nativeCargoManifest != null ? resolvedPackage.nativeCargoManifest
-				: Path.normalize(Path.join([resolvedPackage.root, cargo.manifest])),
-			targetDir = Path.join([layout.packageRoot(resolvedPackage.name), "cargo-target"]),
+				: Paths.normalize(Paths.join([resolvedPackage.root, cargo.manifest])),
+			targetDir = Paths.join([layout.packageRoot(resolvedPackage.name), "cargo-target"]),
 			release = context.environment.profile != BuildProfile.Debug,
 			profileDir = release ? "release" : "debug",
 			cross = !target.equals(Target.detectHost()),
 			triple = cross ? rustTargetTriple(target) : null,
 			libraryFile = (target.os == TargetOs.Windows ? "" : "lib") + cargo.library
 				+ context.environment.toolchain.sharedLibrarySuffix,
-			builtLibrary = triple == null ? Path.join([targetDir, profileDir, libraryFile]) : Path.join([
+			builtLibrary = triple == null ? Paths.join([targetDir, profileDir, libraryFile]) : Paths.join([
 				targetDir,
 				triple,
 				profileDir,
 				libraryFile
 			]),
-			publishedLibrary = target.isAndroid() ? Path.join([
+			publishedLibrary = target.isAndroid() ? Paths.join([
 				context.environment.buildRoot,
 				layout.targetDirectory(),
 				"jniLibs",

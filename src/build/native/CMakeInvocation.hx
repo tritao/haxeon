@@ -1,6 +1,6 @@
 package build.native;
 
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.Target;
 import platform.Target.TargetOs;
 import project.Sdk;
@@ -70,7 +70,7 @@ class CMakeInvocation {
 	/** `-G Ninja` with the pinned program; a bare `ninja` is left to CMake, which reads the setting as a file's path. */
 	public static function ninjaArguments(home:String):Array<String> {
 		var program = NativeCMakeProvider.ninjaExecutable(home);
-		return ["-G", "Ninja"].concat(Path.isAbsolute(program) ? ["-DCMAKE_MAKE_PROGRAM=" + program] : []);
+		return ["-G", "Ninja"].concat(Paths.isAbsolute(program) ? ["-DCMAKE_MAKE_PROGRAM=" + program] : []);
 	}
 
 	/**
@@ -78,7 +78,7 @@ class CMakeInvocation {
 	 * sampling profiler, and instruments when asked (`cmake/haxeon-native.cmake`).
 	 */
 	public static function projectInclude(home:String):String
-		return "-DCMAKE_PROJECT_INCLUDE=" + Path.join([Sdk.cmakeDirectory(home), "haxeon-native.cmake"]);
+		return "-DCMAKE_PROJECT_INCLUDE=" + Paths.join([Sdk.cmakeDirectory(home), "haxeon-native.cmake"]);
 
 	/**
 	 * On a Windows host ccache is used for MSVC builds with Ninja only: the Visual Studio generator ignores compiler launchers,
@@ -129,5 +129,5 @@ class CMakeInvocation {
 	}
 
 	static function cacheFile(buildDirectory:String):String
-		return Path.join([buildDirectory, "CMakeCache.txt"]);
+		return Paths.join([buildDirectory, "CMakeCache.txt"]);
 }

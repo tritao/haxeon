@@ -7,18 +7,18 @@ import build.execution.CompilerClient;
 import build.provider.FfiProvider;
 import cli.CliBuildOptions.BuildOptions;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.UsageError;
 import compiler.driver.CompilerBatch;
 import compiler.driver.Verbosity;
-import haxe.io.Path;
 import platform.BuildOutput;
 import platform.Target;
-import std.fs.Files;
-import std.fs.FileTree;
 import project.PackageManifest;
 import project.ResolvedPackage;
 import project.ResolvedProject;
 import project.sources.PackageSource;
+import std.fs.FileTree;
+import std.fs.Files;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -122,7 +122,7 @@ class CliWorkspaceDoc {
 			options.frozenFfi || FfiProvider.isCiEnvironment(),
 			args -> Cli.runCompilerRole("ffi-audit", "cli.ffi.AuditMain", args), Cli.displayPath,
 			options.quiet);
-		var work = Path.join([
+		var work = Paths.join([
 			ProjectBuild.outputDirectory(packages[0].project, false),
 			"doc",
 			"batch-" + StringTools.hex(Std.random(0x3fffffff), 8)
@@ -157,7 +157,7 @@ class CliWorkspaceDoc {
 					requests.push({
 						described: described,
 						arguments: arguments,
-						log: Path.join([work, requests.length + ".log"])
+						log: Paths.join([work, requests.length + ".log"])
 					});
 				}
 			}, null, CliDocAndFormatCommands.webHostOf(described.project, described.target));
@@ -168,7 +168,7 @@ class CliWorkspaceDoc {
 		}
 		var program = command, compiler = sources;
 		if (program != null && compiler != null) {
-			var batch = Path.join([work, "requests"]);
+			var batch = Paths.join([work, "requests"]);
 			AtomicFile.writeText(batch, CompilerBatch.text([
 				for (request in requests)
 					{log: request.log, arguments: request.arguments}
@@ -220,13 +220,13 @@ private class DocPackages {
 	 * A program (a manifest with an entry) and a project of tests are described only where something depends on them.
 	 */
 	public function addWorkspace(workspace:WorkspaceManifest):Void {
-		var listed:Array<String> = [for (member in workspace.projects) Path.normalize(member.manifestPath)],
+		var listed:Array<String> = [for (member in workspace.projects) Paths.normalize(member.manifestPath)],
 			names = [for (name in workspace.dependencies.keys()) name];
 		names.sort(Reflect.compare);
 		for (name in names)
 			switch workspace.dependencies.get(name) {
 				case Path(path) | Workspace(path):
-					listed.push(Path.normalize(Cli.projectManifest(Cli.resolvePath(path, workspace.root))));
+					listed.push(Paths.normalize(Cli.projectManifest(Cli.resolvePath(path, workspace.root))));
 				case _:
 			}
 		for (manifestPath in listed)
@@ -235,10 +235,10 @@ private class DocPackages {
 
 	/** Every local package the project depends on, and the project itself unless it is a program. */
 	public function addReached(manifestPath:String):Void
-		choose(Path.normalize(manifestPath));
+		choose(Paths.normalize(manifestPath));
 
 	public function addNamed(manifestPath:String):Void {
-		var normalized = Path.normalize(manifestPath);
+		var normalized = Paths.normalize(manifestPath);
 		if (!hasSources(resolve(normalized).rootPackage))
 			throw new UsageError('$normalized: the package has no Haxe sources to describe');
 		chosen.set(normalized, true);
@@ -248,7 +248,7 @@ private class DocPackages {
 		var project = resolve(manifestPath), root = project.rootPackage;
 		for (dependency in project.packages.packages)
 			if (dependency.name != root.name && isLocal(dependency) && hasSources(dependency))
-				chosen.set(Path.normalize(dependency.manifestPath), true);
+				chosen.set(Paths.normalize(dependency.manifestPath), true);
 		if (project.manifest.entry == null && hasSources(root)
 			&& TestEntry.discover(root.sources, project.manifest.defines).length == 0)
 			chosen.set(manifestPath, true);
@@ -287,14 +287,14 @@ private class DocPackages {
 				throw new UsageError('Two packages are named "$name", and would be described in one file: ${known.manifestPath} and $manifestPath');
 			var directory = options.buildDirectory;
 			if (directory != null)
-				project = project.withBuildDirectory(Path.join([directory, fileName(name)]), directory);
+				project = project.withBuildDirectory(Paths.join([directory, fileName(name)]), directory);
 			names.push(name);
 			byName.set(name, {
 				name: name,
 				manifestPath: manifestPath,
 				project: project,
 				target: requestedTarget ?? Target.parse(project.manifest.target),
-				output: Path.join([outputDirectory, fileName(name) + ".json"])
+				output: Paths.join([outputDirectory, fileName(name) + ".json"])
 			});
 		}
 		names.sort(Reflect.compare);

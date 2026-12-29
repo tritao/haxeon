@@ -1,10 +1,10 @@
 package compiler.formatter;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.TomlDocument;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import haxe.Json;
-import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -52,7 +52,7 @@ class ProjectFormat {
 
 	/** The configuration for the file at `path` (it need not exist, so `<dir>/<stdin>` names a directory's). */
 	public function forFile(path:String):FormatConfig {
-		var directory = Path.directory(FileSystem.absolutePath(path)), visited = [], config:Null<FormatConfig> = null;
+		var directory = Paths.directory(FileSystem.absolutePath(path)), visited = [], config:Null<FormatConfig> = null;
 		while (true) {
 			var cached = cache.get(directory);
 			if (cached != null) {
@@ -77,7 +77,7 @@ class ProjectFormat {
 
 	/** What the sources of the manifest at `path` would follow without a `format` section of its own; null for the standard style. */
 	public static function inherited(path:String):Null<FormatConfig> {
-		var directory = Path.directory(FileSystem.absolutePath(path)), config = workspaceFormat(directory);
+		var directory = Paths.directory(FileSystem.absolutePath(path)), config = workspaceFormat(directory);
 		while (config == null) {
 			var parent = parentOf(directory);
 			if (parent == null)
@@ -89,15 +89,15 @@ class ProjectFormat {
 	}
 
 	static function manifestFormat(directory:String):Null<FormatConfig> {
-		var manifest = Path.join([directory, MANIFEST]);
+		var manifest = Paths.join([directory, MANIFEST]);
 		return FileSystem.exists(manifest) ? read(manifest) : null;
 	}
 
 	/** The directory above `directory`, or null where the lookup ends: at a repository's root or the file system's. */
 	static function parentOf(directory:String):Null<String> {
-		if (FileSystem.exists(Path.join([directory, ".git"])))
+		if (FileSystem.exists(Paths.join([directory, ".git"])))
 			return null;
-		var parent = Path.directory(directory);
+		var parent = Paths.directory(directory);
 		return parent == directory || parent == "" ? null : parent;
 	}
 
@@ -119,7 +119,7 @@ class ProjectFormat {
 			suffix:String):Null<FormatConfig> {
 		var config:Null<FormatConfig> = null, origin = "";
 		for (name in names) {
-			var path = Path.join([directory, name]);
+			var path = Paths.join([directory, name]);
 			if (!StringTools.endsWith(name, suffix) || FileSystem.isDirectory(path))
 				continue;
 			var found = read(path);
@@ -142,7 +142,7 @@ class ProjectFormat {
 	 * ignored.
 	 */
 	public static function read(manifest:String):Null<FormatConfig> {
-		var isToml = Path.extension(manifest).toLowerCase() == "toml", raw:Dynamic;
+		var isToml = Paths.extension(manifest).toLowerCase() == "toml", raw:Dynamic;
 		try
 			raw = isToml ? TomlDocument.parse(File.getContent(manifest)) : Json.parse(File.getContent(manifest))
 		catch (error:haxe.Exception)

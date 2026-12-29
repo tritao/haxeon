@@ -4,7 +4,7 @@ import compiler.Compiler;
 import compiler.core.EmbeddedText;
 import compiler.core.EmbeddedText.EmbeddedInput;
 import compiler.service.UnreachableFunctions.UnreachableAnalysis;
-import haxe.io.Path;
+import compiler.core.Paths;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -148,7 +148,7 @@ class LintCompilers {
 		for (state in compiler.modules) {
 			var path = state.source.physicalPath;
 			// A module projected from an FFI interface has no file: the interface is part of the key.
-			if (Path.isAbsolute(path) && !texts.exists(path))
+			if (Paths.isAbsolute(path) && !texts.exists(path))
 				texts.set(path, state.loadedText);
 			for (input in state.embeddedInputs)
 				embedded.push(input);
@@ -204,7 +204,7 @@ class LintCompilers {
 		for (name => state in compiler.modules) {
 			var path = state.source.physicalPath;
 			// A module projected from an FFI interface has no file: the interface is part of the key.
-			if (!Path.isAbsolute(path))
+			if (!Paths.isAbsolute(path))
 				continue;
 			if (!FileSystem.exists(path))
 				return false;

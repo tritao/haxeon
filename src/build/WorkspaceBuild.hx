@@ -9,7 +9,7 @@ import build.execution.ExecutionAction;
 import build.execution.ExecutionPlan;
 import build.native.NativeCMakeProvider;
 import compiler.core.InternalError;
-import haxe.io.Path;
+import compiler.core.Paths;
 import project.ResolvedProject;
 import std.process.ShellQuote;
 
@@ -97,8 +97,8 @@ class WorkspaceBuild {
 		for (entry in resolvedMembers) {
 			var member = entry.member,
 				project = entry.project,
-				output = checkOnly ? Path.join([project.buildDirectory, "check", "main"])
-					: Path.join([project.buildDirectory, "host", "main.hl"]),
+				output = checkOnly ? Paths.join([project.buildDirectory, "check", "main"])
+					: Paths.join([project.buildDirectory, "host", "main.hl"]),
 				plan = BuildPlanner.project(project, BuildIntent.Build, environment.target,
 					checkOnly ? NativeArtifactDemand.None : NativeArtifactDemand.Shared),
 				execution = PlanLowerer.lower(plan,
@@ -162,7 +162,7 @@ class WorkspaceBuild {
 			throw new InternalError("Workspace tests currently run on Linux and macOS only");
 		var actions = workspace.plan.actions.copy(),
 			context = new LoweringContext(workspace.environment, {compilerHome: home, sharedNative: true}),
-			hashlink = Path.join([build.HashLinkPath.directory(home), "hl"]),
+			hashlink = Paths.join([build.HashLinkPath.directory(home), "hl"]),
 			variable = Sys.systemName() == "Mac" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH",
 			existing = Sys.getEnv(variable),
 			runtime = runtimeFiles(home);
@@ -189,14 +189,14 @@ class WorkspaceBuild {
 			}
 			if (existing != null && !existing.isEmpty())
 				directories.push(existing);
-			var testsDirectory = Path.join([workspace.environment.buildRoot, "tests"]),
+			var testsDirectory = Paths.join([workspace.environment.buildRoot, "tests"]),
 				environment = [variable => directories.join(":")];
 			for (shard in 1...member.shards + 1) {
 				var sharded = member.shards > 1,
 					runName = sharded ? member.name + "#" + shard + "of" + member.shards : member.name,
 					safeName = StringTools.replace(runName, "/", "-"),
-					log = Path.join([testsDirectory, safeName + ".log"]),
-					stamp = Path.join([testsDirectory, safeName + ".passed"]), // The stamp exists only while the last run of this action passed; the executor skips the run
+					log = Paths.join([testsDirectory, safeName + ".log"]),
+					stamp = Paths.join([testsDirectory, safeName + ".passed"]), // The stamp exists only while the last run of this action passed; the executor skips the run
 					// when it exists and every input is unchanged since a passing run.
 					arguments = sharded ? " --shard " + shard + "/" + member.shards : "",
 					script =
@@ -219,7 +219,7 @@ class WorkspaceBuild {
 		for (directory in build.HashLinkPath.libraryPath(home))
 			if (sys.FileSystem.exists(directory) && sys.FileSystem.isDirectory(directory))
 				for (entry in sys.FileSystem.readDirectory(directory)) {
-					var path = Path.join([directory, entry]);
+					var path = Paths.join([directory, entry]);
 					if (!sys.FileSystem.isDirectory(path)
 						&& (entry == "hl"
 						|| StringTools.endsWith(entry, ".hdll")

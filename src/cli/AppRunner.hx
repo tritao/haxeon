@@ -3,8 +3,8 @@ package cli;
 import build.ProjectBuild;
 import build.native.CMakeInvocation;
 import build.native.MsvcEnvironment;
+import compiler.core.Paths;
 import compiler.core.UsageError;
-import haxe.io.Path;
 import platform.ProcessRunner;
 import platform.Target;
 import project.PackageManifest.AppManifest;
@@ -49,7 +49,7 @@ class AppRunner {
 			checkRunnerVersion(directory, platform);
 			return directory;
 		}
-		var managed = Path.join([
+		var managed = Paths.join([
 			ProjectBuild.outputDirectory(project, false),
 			"generated",
 			platform,
@@ -61,13 +61,13 @@ class AppRunner {
 
 	/** The app's ejected runner of `platform`, its `<platform>/` directory, or null when the SDK manages it. */
 	public static function ejectedRunner(project:ResolvedProject, platform:String):Null<String> {
-		var directory = Path.join([project.root, platform]);
+		var directory = Paths.join([project.root, platform]);
 		var entry = switch platform {
 			case "android": "settings.gradle";
 			case "web": "index.html";
 			case _: "CMakeLists.txt";
 		};
-		return FileSystem.exists(Path.join([directory, entry])) ? directory : null;
+		return FileSystem.exists(Paths.join([directory, entry])) ? directory : null;
 	}
 
 	/**
@@ -76,7 +76,7 @@ class AppRunner {
 	 * instructions (`--update-runner`).
 	 */
 	public static function checkRunnerVersion(directory:String, platform:String):Void {
-		var versionPath = Path.join([directory, RUNNER_VERSION_FILE]);
+		var versionPath = Paths.join([directory, RUNNER_VERSION_FILE]);
 		if (!FileSystem.exists(versionPath))
 			return;
 		var raw = StringTools.trim(File.getContent(versionPath)),
@@ -93,11 +93,11 @@ class AppRunner {
 
 	/** The executable the runner's build makes: in a bundle on macOS (cmake/sdk/HaxeonApp.cmake). */
 	public static function executable(project:ResolvedProject, platform:String):String {
-		var directory = Path.join([buildDirectory(project, platform), "app"]), name = project.rootPackage.name;
+		var directory = Paths.join([buildDirectory(project, platform), "app"]), name = project.rootPackage.name;
 		return switch platform {
-			case "windows": Path.join([directory, name + ".exe"]);
-			case "macos": Path.join([directory, name + ".app", "Contents", "MacOS", name]);
-			case _: Path.join([directory, name]);
+			case "windows": Paths.join([directory, name + ".exe"]);
+			case "macos": Paths.join([directory, name + ".app", "Contents", "MacOS", name]);
+			case _: Paths.join([directory, name]);
 		};
 	}
 
@@ -192,14 +192,14 @@ class AppRunner {
 			"-B",
 			binary,
 			"-DCMAKE_BUILD_TYPE=Release",
-			'-DHAXEON_GENERATED_DIR=${Path.directory(fragment)}',
+			'-DHAXEON_GENERATED_DIR=${Paths.directory(fragment)}',
 			CMakeInvocation.projectInclude(home)
 		].concat(invocation.generator).concat(invocation.toolchain), project.root, invocation.environment, !quiet);
 	}
 
 	public static function writeFragment(project:ResolvedProject, app:AppManifest, home:String, platform:String,
 			module:String, aheadOfTime:Bool = false):String {
-		var fragment = Path.join([
+		var fragment = Paths.join([
 			ProjectBuild.outputDirectory(project, false),
 			"generated",
 			platform,
@@ -237,24 +237,24 @@ class AppRunner {
 		var wasmGc = isWasmGc(target);
 		if (prebuilt) {
 			var preferred = prebuiltWebHost(home, app, usesAudio, wasmGc);
-			if (FileSystem.exists(Path.join([preferred, CONTRACT])))
+			if (FileSystem.exists(Paths.join([preferred, CONTRACT])))
 				return preferred;
 			// Fall back to a prebuilt v1 host on older SDKs without host-gc when Emscripten is unavailable.
 			if (wasmGc && emcmake(home) == null) {
 				var legacy = prebuiltWebHost(home, app, usesAudio, false);
-				if (FileSystem.exists(Path.join([legacy, CONTRACT])))
+				if (FileSystem.exists(Paths.join([legacy, CONTRACT])))
 					return legacy;
 			}
 		}
-		return Path.join([webNativeDirectory(project, target), "host"]);
+		return Paths.join([webNativeDirectory(project, target), "host"]);
 	}
 
 	static function prebuiltWebHost(home:String, app:Null<AppManifest>, usesAudio:Bool, wasmGc:Bool):String {
 		var prefix = wasmGc ? "host-gc" : "host";
 		if (app != null && app.webText == "skribidi")
-			return Path.join([home, "platforms", "web", '$prefix-skribidi']);
-		var uiHost = Path.join([home, "platforms", "web", '$prefix-ui']);
-		return !usesAudio && FileSystem.exists(Path.join([uiHost, CONTRACT])) ? uiHost : Path.join([
+			return Paths.join([home, "platforms", "web", '$prefix-skribidi']);
+		var uiHost = Paths.join([home, "platforms", "web", '$prefix-ui']);
+		return !usesAudio && FileSystem.exists(Paths.join([uiHost, CONTRACT])) ? uiHost : Paths.join([
 			home,
 			"platforms",
 			"web",
@@ -273,7 +273,7 @@ class AppRunner {
 			return;
 		var binary = webNativeDirectory(project, target);
 		var runner = runnerDirectory(project, app, home, "web");
-		if (!FileSystem.exists(Path.join([runner, "CMakeLists.txt"])))
+		if (!FileSystem.exists(Paths.join([runner, "CMakeLists.txt"])))
 			throw new UsageError('The SDK\'s prebuilt web host lacks native packages this app depends on (${hostPackages(project).join(", ")}), '
 				+ 'which its web runner builds with web/CMakeLists.txt; restore it with: haxeon create . --update-runner --platforms web');
 		var fragment = writeFragment(project, app, home, "web", module);
@@ -296,7 +296,7 @@ class AppRunner {
 			"-DCMAKE_C_FLAGS_RELEASE=-Oz -DNDEBUG",
 			"-DCMAKE_CXX_FLAGS_RELEASE=-Oz -DNDEBUG",
 			'-DHAXEON_WEB_MEMORY_MODE=$memoryMode',
-			'-DHAXEON_GENERATED_DIR=${Path.directory(fragment)}'
+			'-DHAXEON_GENERATED_DIR=${Paths.directory(fragment)}'
 		].concat(invocation.generator).concat(invocation.toolchain), project.root, invocation.environment, !quiet);
 		if (status != 0)
 			throw new UsageError('Configuring the web app\'s native host with Emscripten failed (status $status)');
@@ -313,15 +313,15 @@ class AppRunner {
 		var platform = "web",
 			runner = runnerDirectory(project, app, home, platform),
 			targetName = target.toString(),
-			bundle = Path.join([buildDirectory(project, platform), targetName]),
+			bundle = Paths.join([buildDirectory(project, platform), targetName]),
 			binary = webNativeDirectory(project, target);
 		FileSystem.createDirectory(bundle);
 		for (entry in FileSystem.readDirectory(runner))
 			// The host's CMake project and runner metadata are not part of the page.
 			if (entry != "CMakeLists.txt" && !StringTools.startsWith(entry, ".haxeon-runner-"))
-				copy(Path.join([runner, entry]), Path.join([bundle, entry]), project);
-		File.copy(Path.join([home, "platforms", "web", "haxeon-host.js"]), Path.join([bundle, "haxeon-host.js"]));
-		var bundledModule = Path.join([bundle, "main.wasm"]);
+				copy(Paths.join([runner, entry]), Paths.join([bundle, entry]), project);
+		File.copy(Paths.join([home, "platforms", "web", "haxeon-host.js"]), Paths.join([bundle, "haxeon-host.js"]));
+		var bundledModule = Paths.join([bundle, "main.wasm"]);
 		if (module != bundledModule)
 			File.copy(module, bundledModule);
 		if (release && (targetName == "wasm32" || targetName == "wasm-gc"))
@@ -334,10 +334,10 @@ class AppRunner {
 		} else
 			writeFragment(project, app, home, platform, module);
 		if (host != null)
-			copy(host, Path.join([bundle, "host"]), project);
-		writeIfChanged(Path.join([bundle, "haxeon-build.js"]), 'export const target = "$targetName";\n'
+			copy(host, Paths.join([bundle, "host"]), project);
+		writeIfChanged(Paths.join([bundle, "haxeon-build.js"]), 'export const target = "$targetName";\n'
 			+ 'export const module = new URL("./main.wasm", import.meta.url);\n');
-		return Path.join([bundle, "index.html"]);
+		return Paths.join([bundle, "index.html"]);
 	}
 
 	/** The native targets of the SDK's prebuilt web host (scripts/build-web-sdk.sh). */
@@ -351,15 +351,15 @@ class AppRunner {
 
 	/** The CMake build of the app's web native host, whose `host/` is the host directory. */
 	static function webNativeDirectory(project:ResolvedProject, target:Target):String
-		return Path.join([buildDirectory(project, "web"), isWasmGc(target) ? "native-wasm-gc" : "native"]);
+		return Paths.join([buildDirectory(project, "web"), isWasmGc(target) ? "native-wasm-gc" : "native"]);
 
 	/** Whether `host` is the one the app's web runner builds, not the SDK's prebuilt host. */
 	static function builtByRunner(project:ResolvedProject, target:Target, host:String):Bool
-		return Path.normalize(Path.directory(host)) == Path.normalize(webNativeDirectory(project, target));
+		return Paths.normalize(Paths.directory(host)) == Paths.normalize(webNativeDirectory(project, target));
 
 	/** The JSON list of the host's exports, which the fragment names as HAXEON_WEB_EXPORTS. */
 	static function webExports(project:ResolvedProject):String
-		return Path.join([ProjectBuild.outputDirectory(project, false), "generated", "web", "host-exports.json"]);
+		return Paths.join([ProjectBuild.outputDirectory(project, false), "generated", "web", "host-exports.json"]);
 
 	static function hostPackages(project:ResolvedProject):Array<String>
 		return [
@@ -416,16 +416,24 @@ class AppRunner {
 			candidates:Array<String> = [],
 			emsdk = Sys.getEnv("EMSDK");
 		if (emsdk != null && emsdk != "")
-			candidates.push(Path.join([emsdk, "upstream", "emscripten", name]));
+			candidates.push(Paths.join([emsdk, "upstream", "emscripten", name]));
 		var path = Sys.getEnv("PATH");
 		if (path != null)
 			for (directory in path.split(Sys.systemName() == "Windows" ? ";" : ":"))
 				if (directory != "")
-					candidates.push(Path.join([directory, name]));
+					candidates.push(Paths.join([directory, name]));
 		var source = Sdk.source(home);
 		if (source != null)
-			candidates.push(Path.join([source, "vendor", "nativekit", ".tools", "emsdk", "upstream", "emscripten",
-				name]));
+			candidates.push(Paths.join([
+				source,
+				"vendor",
+				"nativekit",
+				".tools",
+				"emsdk",
+				"upstream",
+				"emscripten",
+				name
+			]));
 		for (candidate in candidates)
 			if (FileSystem.exists(candidate) && !FileSystem.isDirectory(candidate))
 				return candidate;
@@ -438,15 +446,15 @@ class AppRunner {
 			candidates:Array<String> = [],
 			emsdk = Sys.getEnv("EMSDK");
 		if (emsdk != null && emsdk != "")
-			candidates.push(Path.join([emsdk, "upstream", "bin", name]));
+			candidates.push(Paths.join([emsdk, "upstream", "bin", name]));
 		var emcmakePath = emcmake(home);
 		if (emcmakePath != null)
-			candidates.push(Path.join([Path.directory(Path.directory(emcmakePath)), "bin", name]));
+			candidates.push(Paths.join([Paths.directory(Paths.directory(emcmakePath)), "bin", name]));
 		var path = Sys.getEnv("PATH");
 		if (path != null)
 			for (directory in path.split(Sys.systemName() == "Windows" ? ";" : ":"))
 				if (directory != "")
-					candidates.push(Path.join([directory, name]));
+					candidates.push(Paths.join([directory, name]));
 		for (candidate in candidates)
 			if (FileSystem.exists(candidate) && !FileSystem.isDirectory(candidate))
 				return candidate;
@@ -561,7 +569,7 @@ class AppRunner {
 			throw new UsageError('Could not copy $source into the web bundle at $destination');
 
 	static function buildDirectory(project:ResolvedProject, platform:String):String
-		return Path.join([ProjectBuild.outputDirectory(project, false), platform]);
+		return Paths.join([ProjectBuild.outputDirectory(project, false), platform]);
 
 	/**
 	 * Whether `binary` needs a fresh CMake configure for `runner`: when the cache or Ninja graph is missing, or when the
@@ -569,12 +577,12 @@ class AppRunner {
 	 * ejected runner). In the latter case the stale cache and Ninja file are removed so CMake reconfigures cleanly.
 	 */
 	static function needsReconfigure(binary:String, runner:String):Bool {
-		var cache = Path.join([binary, "CMakeCache.txt"]),
-			ninjaFile = Path.join([binary, "build.ninja"]);
+		var cache = Paths.join([binary, "CMakeCache.txt"]),
+			ninjaFile = Paths.join([binary, "build.ninja"]);
 		if (!FileSystem.exists(cache) || !FileSystem.exists(ninjaFile))
 			return true;
 		var cachedSource = CMakeInvocation.cacheEntry(binary, "CMAKE_HOME_DIRECTORY");
-		if (cachedSource != null && Path.normalize(cachedSource) != Path.normalize(runner)) {
+		if (cachedSource != null && Paths.normalize(cachedSource) != Paths.normalize(runner)) {
 			FileSystem.deleteFile(cache);
 			if (FileSystem.exists(ninjaFile))
 				FileSystem.deleteFile(ninjaFile);
@@ -618,7 +626,7 @@ class AppRunner {
 			if (native.cmake != null) {
 				names.push(resolved.name);
 				var prefix = 'HAXEON_PACKAGE_${resolved.name}';
-				lines.push('set(${prefix}_SOURCE ${quote(Path.join([resolved.root, native.cmake.source]))})');
+				lines.push('set(${prefix}_SOURCE ${quote(Paths.join([resolved.root, native.cmake.source]))})');
 				lines.push('set(${prefix}_TARGET ${native.cmake.target})');
 				lines.push('set(${prefix}_LIBRARIES ${libraries(native.cmake).join(" ")})');
 			} else if (resolved.nativeSources.length > 0) {
@@ -645,7 +653,7 @@ class AppRunner {
 	static function writeIfChanged(path:String, text:String):Void {
 		if (FileSystem.exists(path) && File.getContent(path) == text)
 			return;
-		FileSystem.createDirectory(Path.directory(path));
+		FileSystem.createDirectory(Paths.directory(path));
 		File.saveContent(path, text);
 	}
 }

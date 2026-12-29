@@ -2,10 +2,10 @@ package build.shader;
 
 import build.execution.AtomicFile;
 import compiler.core.DiagnosticCode;
+import compiler.core.Paths;
 import compiler.core.UsageError;
 import haxe.Json;
 import haxe.crypto.Sha256;
-import haxe.io.Path;
 import platform.ProcessRunner;
 import project.ManifestSchema.ManifestObject;
 import std.fs.Files;
@@ -42,17 +42,17 @@ class ShaderBuild {
 			var driver = shaderDriver(home);
 			var compiler = resolveCompiler(driver);
 			var identity = [digest(driver), digest(compiler), digest(HashLinkPath.executable(home, "haxeon"))];
-			var bytecode = Path.join([HashLinkPath.directory(home), "haxeon-cli.hl"]);
+			var bytecode = Paths.join([HashLinkPath.directory(home), "haxeon-cli.hl"]);
 			if (FileSystem.exists(bytecode))
 				identity.push(digest(bytecode));
 			for (name in names) {
 				var source = sources.get(name);
 				if (source == null)
 					continue;
-				var path = Path.join([output, name.split(".").join("/") + ".hx"]);
+				var path = Paths.join([output, name.split(".").join("/") + ".hx"]);
 				var emitted = generate(driver, compiler, source, name, path, targetFor(source, target),
 					variants.rawField(name),
-					identity, project, style, Path.join([output, ".shader-cache"]));
+					identity, project, style, Paths.join([output, ".shader-cache"]));
 				if (emitted == null)
 					return 1;
 				for (dependency in emitted)
@@ -60,11 +60,11 @@ class ShaderBuild {
 				paths.push(path);
 			}
 		}
-		var manifest = Path.join([output, "shaders.sources"]), prefix = Path.join([output, "shaders"]) + "/";
+		var manifest = Paths.join([output, "shaders.sources"]), prefix = Paths.join([output, "shaders"]) + "/";
 		if (FileSystem.exists(manifest))
 			for (stale in File.getContent(manifest).split("\n"))
-				if (StringTools.startsWith(stale, prefix) && Path.normalize(stale) == stale
-					&& Path.extension(stale) == "hx"
+				if (StringTools.startsWith(stale, prefix) && Paths.normalize(stale) == stale
+					&& Paths.extension(stale) == "hx"
 					&& paths.indexOf(stale) < 0) {
 					if (FileSystem.exists(stale))
 						FileSystem.deleteFile(stale);
@@ -73,7 +73,7 @@ class ShaderBuild {
 						FileSystem.deleteFile(staleSchema);
 				}
 		publish(manifest, lines(paths));
-		publish(Path.join([output, "shaders.dependencies"]), lines([for (path in dependencies.keys()) path]));
+		publish(Paths.join([output, "shaders.dependencies"]), lines([for (path in dependencies.keys()) path]));
 		return 0;
 	}
 
@@ -91,21 +91,22 @@ class ShaderBuild {
 
 	static function discover(root:String, directory:String, sources:Map<String, String>):Void {
 		for (entry in FileSystem.readDirectory(directory)) {
-			var path = Path.join([directory, entry]);
+			var path = Paths.join([directory, entry]);
 			if (FileSystem.isDirectory(path)) {
 				discover(root, path, sources);
 				continue;
 			}
-			if (Path.extension(path) != "glsl")
+			if (Paths.extension(path) != "glsl")
 				continue;
 			var content = ~/\/\*[\s\S]*?\*\//g.replace(File.getContent(path), "");
 			if (!~/^\s*@program(?:\s|$)/m.match(content))
 				continue;
-			var parts = Path.withoutExtension(path.slice(path.utf8Bytes().textIndex(root.byteLength() + 1))).split("/");
+			var parts =
+				Paths.withoutExtension(path.slice(path.utf8Bytes().textIndex(root.byteLength() + 1))).split("/");
 			if (!~/^[A-Z]/.match(parts[parts.length - 1])
 				|| Lambda.exists(parts, part -> !~/^[A-Za-z_][A-Za-z0-9_]*$/.match(part)))
 				throw new UsageError(path + ": shader paths must use Haxe identifiers with an uppercase filename");
-			var name = "shaders." + parts.join("."), canonical = Path.normalize(FileSystem.fullPath(path));
+			var name = "shaders." + parts.join("."), canonical = Paths.normalize(FileSystem.fullPath(path));
 			if (sources.exists(name) && sources.get(name) != canonical)
 				throw new UsageError('$path: duplicate shader module $name (${sources.get(name)})');
 			sources.set(name, canonical);
@@ -117,13 +118,13 @@ class ShaderBuild {
 		var settings = spec == null ? '{"default":[]}' : Json.stringify(spec);
 		var key = Json.stringify([identity, source, target, settings]);
 		var schemaOutput = schemaPathFor(output);
-		var record = Path.join([cacheRoot, name + ".json"]);
+		var record = Paths.join([cacheRoot, name + ".json"]);
 		var old = readRecord(record), previous = old == null ? [] : old.dependencies;
 		if (old != null && old.schema != null && previous.indexOf(source) >= 0 && FileSystem.exists(output)
 			&& FileSystem.exists(schemaOutput) && old.signature == fingerprint(key, previous)
 			&& old.output == digest(output) && old.schema == digest(schemaOutput))
 			return previous;
-		var directory = unique(Path.join([cacheRoot, "work"]));
+		var directory = unique(Paths.join([cacheRoot, "work"]));
 		var started = Sys.time() * 1000.0, before:Map<String, String> = [source => digest(source)];
 		for (path in previous)
 			if (!before.exists(path) && FileSystem.exists(path))
@@ -147,10 +148,10 @@ class ShaderBuild {
 				removeWork(directory);
 				return null;
 			}
-			var files = [for (path in File.getContent(Path.join([directory, "dependencies"])).split("\n")) if (path
+			var files = [for (path in File.getContent(Paths.join([directory, "dependencies"])).split("\n")) if (path
 				!= "") path];
 			files.sort(Reflect.compare);
-			var programs = ShaderSchema.read(Path.join([directory, "reflection.json"]), target);
+			var programs = ShaderSchema.read(Paths.join([directory, "reflection.json"]), target);
 			var text = ShaderModule.generate(name, target, programs);
 			var schemaText = ShaderHxonSchema.generate(name, programs);
 			var signature = fingerprint(key, files);
@@ -177,7 +178,7 @@ class ShaderBuild {
 	}
 
 	static function schemaPathFor(moduleOutput:String):String
-		return Path.withoutExtension(moduleOutput) + ".schema.hxon";
+		return Paths.withoutExtension(moduleOutput) + ".schema.hxon";
 
 	/** The record `generate` published at `path`, or null when there is none or it cannot be read. */
 	static function readRecord(path:String):Null<GenerationRecord> {
@@ -206,12 +207,12 @@ class ShaderBuild {
 					Sys.stderr().writeString(line + "\n");
 				continue;
 			}
-			var path = Path.normalize(FileSystem.fullPath(pattern.matched(1))),
+			var path = Paths.normalize(FileSystem.fullPath(pattern.matched(1))),
 				number = Std.parseInt(pattern.matched(2)) ?? 0;
 			var column = Std.parseInt(pattern.matched(3)) ?? 0,
 				warning = pattern.matched(4) == "warning",
 				message = pattern.matched(5);
-			var base = Path.addTrailingSlash(Path.normalize(project)),
+			var base = Paths.addTrailingSlash(Paths.normalize(project)),
 				name = StringTools.startsWith(path, base) ? path.removePrefix(base) : path;
 			var code = warning ? DiagnosticCode.SHADER_WARNING : DiagnosticCode.SHADER_ERROR,
 				label = style == "short" ? code : (warning ? "warning" : "error") + '[$code]';
@@ -249,7 +250,7 @@ class ShaderBuild {
 		var result = ProcessRunner.capture(driver, ["--print-compiler"]);
 		if (result.status != 0)
 			throw new UsageError(StringTools.trim(result.output));
-		return Path.normalize(StringTools.trim(result.output));
+		return Paths.normalize(StringTools.trim(result.output));
 	}
 
 	static function fingerprint(key:String, files:Array<String>):Null<String> {
@@ -282,7 +283,7 @@ class ShaderBuild {
 
 	static function removeWork(directory:String):Void {
 		for (entry in FileSystem.readDirectory(directory))
-			FileSystem.deleteFile(Path.join([directory, entry]));
+			FileSystem.deleteFile(Paths.join([directory, entry]));
 		FileSystem.deleteDirectory(directory);
 	}
 }

@@ -1,6 +1,6 @@
 package project;
 
-import haxe.io.Path;
+import compiler.core.Paths;
 import sys.FileSystem;
 
 /**
@@ -11,33 +11,33 @@ import sys.FileSystem;
 class LogicalPath {
 	/** `path`, from the current directory when it is relative. */
 	public static function absolute(path:String):String
-		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));
+		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Sys.getCwd(), path]));
 
 	/**
 	 * `path`, from the directory `base` when it is relative. A `..` that leaves a linked `base` names the directory beside the
 	 * link; when nothing is there, but there is beside the link's target, it names that.
 	 */
 	public static function resolve(base:String, path:String):String {
-		var logical = absolute(Path.isAbsolute(path) ? path : Path.join([base, path]));
-		if (!path.contains("..") || Path.isAbsolute(path) || FileSystem.exists(logical) || !FileSystem.exists(base))
+		var logical = absolute(Paths.isAbsolute(path) ? path : Paths.join([base, path]));
+		if (!path.contains("..") || Paths.isAbsolute(path) || FileSystem.exists(logical) || !FileSystem.exists(base))
 			return logical;
-		var physical = Path.normalize(Path.join([FileSystem.fullPath(base), path]));
+		var physical = Paths.normalize(Paths.join([FileSystem.fullPath(base), path]));
 		return FileSystem.exists(physical) ? physical : logical;
 	}
 
 	/** `logical` when it names what `physical`, a path without symlinks, does; else `physical`. */
 	public static function naming(physical:String, logical:String):String
-		return identity(logical) == Path.normalize(physical) ? logical : physical;
+		return identity(logical) == Paths.normalize(physical) ? logical : physical;
 
 	/** The path without symlinks, the same for every spelling of one file. The file itself need not exist yet. */
 	public static function identity(path:String):String {
 		var logical = absolute(path);
 		if (FileSystem.exists(logical))
-			return Path.normalize(FileSystem.fullPath(logical));
-		var directory = Path.directory(logical);
-		return FileSystem.exists(directory) ? Path.normalize(Path.join([
+			return Paths.normalize(FileSystem.fullPath(logical));
+		var directory = Paths.directory(logical);
+		return FileSystem.exists(directory) ? Paths.normalize(Paths.join([
 			FileSystem.fullPath(directory),
-			Path.withoutDirectory(logical)
+			Paths.withoutDirectory(logical)
 		])) : logical;
 	}
 }

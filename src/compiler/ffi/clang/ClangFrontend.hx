@@ -7,7 +7,7 @@ import compiler.ffi.clang.ClangInvocation.ClangInvocationOptions;
 import compiler.ffi.clang.ClangRecordLayouts.RecordLayout;
 import compiler.ffi.clang.ClangVtableLayouts.VtableLayout;
 import haxe.Json;
-import haxe.io.Path;
+import compiler.core.Paths;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -100,7 +100,7 @@ class ClangFrontend {
 
 	static function cxxLayoutProbe(header:String, ast:Dynamic, includes:Array<String>):String {
 		var sourcePath = FileSystem.fullPath(header),
-			roots = [FileSystem.fullPath(Path.directory(sourcePath))],
+			roots = [FileSystem.fullPath(Paths.directory(sourcePath))],
 			names:Array<String> = [],
 			seen:Map<String, Bool> = [];
 		for (include in includes)
@@ -115,7 +115,7 @@ class ClangFrontend {
 			tempRoot = "/tmp";
 		var suffix = StringTools.replace(Std.string(Sys.time()), ".",
 			"_") + "-" + StringTools.hex(Std.random(0x7fffffff), 8),
-			probePath = Path.join([tempRoot, 'haxeon-cxx-layout-$suffix.cpp']),
+			probePath = Paths.join([tempRoot, 'haxeon-cxx-layout-$suffix.cpp']),
 			includePath = StringTools.replace(StringTools.replace(sourcePath, "\\", "/"), '"', '\\"'),
 			content = new StringBuf();
 		content.add('#include "$includePath"\n');
@@ -127,7 +127,7 @@ class ClangFrontend {
 
 	static function cxxVtableProbe(header:String, ast:Dynamic, includes:Array<String>):String {
 		var sourcePath = FileSystem.fullPath(header),
-			roots = [FileSystem.fullPath(Path.directory(sourcePath))],
+			roots = [FileSystem.fullPath(Paths.directory(sourcePath))],
 			names:Array<String> = [],
 			seen:Map<String, Bool> = [],
 			methods:Map<String, Array<VtableProbeMethod>> = [];
@@ -143,7 +143,7 @@ class ClangFrontend {
 			tempRoot = "/tmp";
 		var suffix = StringTools.replace(Std.string(Sys.time()), ".",
 			"_") + "-" + StringTools.hex(Std.random(0x7fffffff), 8),
-			probePath = Path.join([tempRoot, 'haxeon-cxx-vtable-$suffix.cpp']),
+			probePath = Paths.join([tempRoot, 'haxeon-cxx-vtable-$suffix.cpp']),
 			includePath = StringTools.replace(StringTools.replace(sourcePath, "\\", "/"), '"', '\\"'),
 			content = new StringBuf();
 		content.add('#include "$includePath"\n');

@@ -34,7 +34,7 @@ import compiler.types.TypedAst.TypedefMutation;
 import compiler.types.TypedAst.UnboundLocal;
 import compiler.types.TypedAst.UnclosedDisposable;
 import compiler.types.typing.TypingFailure;
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.SharedLint.LintMember;
 import lint.SharedLint.ModuleMentions;
 import lint.SharedLint.UnreachableMemberSpec;
@@ -230,7 +230,7 @@ class TypedLint {
 	}
 
 	static function absolute(path:String):String
-		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));
+		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([Sys.getCwd(), path]));
 
 	/**
 	 * Reports what `rule` finds in `paths` (relative ones against `base`), one line each as `path:line: ...` with the path as given,
@@ -253,7 +253,7 @@ class TypedLint {
 	public static function runFiles(rule:String, paths:Array<String>, base:String, stdlib:String = "stdlib"):Int {
 		var report = findFiles(rule, [for (path in paths) {
 			display: path,
-			absolute: Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]))
+			absolute: Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([base, path]))
 		}], stdlib);
 		for (line in report.lines)
 			Sys.println(line);
@@ -266,7 +266,7 @@ class TypedLint {
 		var lint = new TypedLint(rule, stdlib), failed = false;
 		var files:Array<LintedFile> = [for (path in paths) {
 			display: path,
-			absolute: Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]))
+			absolute: Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([base, path]))
 		}];
 		for (file in files)
 			lint.linted.set(file.absolute, true);
@@ -314,12 +314,12 @@ class TypedLint {
 			workspaceFiles = WorkspaceFiles.load(workspaceFile, policyFile);
 		var normalizedFilters = [
 			for (raw in filterPaths)
-				Path.removeTrailingSlashes(Path.normalize(Path.isAbsolute(raw) ? raw : Path.join([base, raw])))
+				Paths.removeTrailingSlashes(Paths.normalize(Paths.isAbsolute(raw) ? raw : Paths.join([base, raw])))
 		];
 		function matchesFilters(path:String):Bool {
 			if (normalizedFilters.length == 0)
 				return true;
-			var normalized = Path.removeTrailingSlashes(Path.normalize(path));
+			var normalized = Paths.removeTrailingSlashes(Paths.normalize(path));
 			for (filter in normalizedFilters)
 				if (normalized == filter || StringTools.startsWith(normalized, filter + "/"))
 					return true;
@@ -362,7 +362,7 @@ class TypedLint {
 		for (file in files) {
 			if (lint.stdlibRelative(file.absolute) != null)
 				continue;
-			var directory = Path.directory(file.absolute);
+			var directory = Paths.directory(file.absolute);
 			if (!manifests.exists(directory))
 				manifests.set(directory, soleManifest(directory));
 			var manifest = manifests.get(directory);
@@ -418,7 +418,7 @@ class TypedLint {
 	/** The haxeon.toml that configures the files in `directory`, null when another file does or shares in it. */
 	static function soleManifest(directory:String):Null<String> {
 		var files = ProjectWorkspace.nearestConfigurations(directory);
-		return files.length == 1 && PackageManifest.isManifestName(Path.withoutDirectory(files[0])) ? files[0] : null;
+		return files.length == 1 && PackageManifest.isManifestName(Paths.withoutDirectory(files[0])) ? files[0] : null;
 	}
 
 	/**
@@ -446,7 +446,7 @@ class TypedLint {
 			var cached = canonCache.get(path);
 			if (cached != null)
 				return cached;
-			var resolved = Path.normalize(FileSystem.exists(path) ? FileSystem.fullPath(path) : path);
+			var resolved = Paths.normalize(FileSystem.exists(path) ? FileSystem.fullPath(path) : path);
 			canonCache.set(path, resolved);
 			return resolved;
 		}
@@ -476,7 +476,7 @@ class TypedLint {
 					var isEntry = false;
 					var currentEntry = entryModule;
 					if (isRoot && currentEntry != null) {
-						var base = Path.withoutExtension(Path.withoutDirectory(abs));
+						var base = Paths.withoutExtension(Paths.withoutDirectory(abs));
 						var entryLeaf = compiler.core.QualifiedName.last(currentEntry);
 						if (base == entryLeaf)
 							isEntry = projectFileInfo(abs, pkg, true, null, currentEntry, fileCache).module
@@ -617,7 +617,7 @@ class TypedLint {
 				source:String,
 				module:String
 			} {
-		var normalized = Path.normalize(absPath),
+		var normalized = Paths.normalize(absPath),
 			cached = fileCache == null ? null : fileCache.get(normalized),
 			source = cached != null ? cached : File.getContent(normalized),
 			bestRoot:Null<String> = null,
@@ -625,7 +625,7 @@ class TypedLint {
 		if (fileCache != null && cached == null)
 			fileCache.set(normalized, source);
 		for (sourceRoot in pkg.sourceRoots) {
-			var normRoot = Path.removeTrailingSlashes(Path.normalize(FileSystem.exists(sourceRoot)
+			var normRoot = Paths.removeTrailingSlashes(Paths.normalize(FileSystem.exists(sourceRoot)
 				? FileSystem.fullPath(sourceRoot) : sourceRoot));
 			if (StringTools.startsWith(normalized, normRoot + "/"))
 				if (bestRoot == null || normRoot.byteLength() > bestRoot.byteLength()) {
@@ -633,13 +633,13 @@ class TypedLint {
 					bestRel = normalized.removePrefix(normRoot + "/");
 				}
 		}
-		var relPath = bestRel ?? Path.withoutDirectory(normalized),
+		var relPath = bestRel ?? Paths.withoutDirectory(normalized),
 			relative = ModulePath.fromFile(relPath);
 		if (bestRoot == null)
 			return {relPath: relPath, source: source, module: relative};
 		if (packageRoots != null) {
 			for (pkgRoot in packageRoots) {
-				var normPkgRoot = Path.removeTrailingSlashes(Path.normalize(FileSystem.exists(pkgRoot.path)
+				var normPkgRoot = Paths.removeTrailingSlashes(Paths.normalize(FileSystem.exists(pkgRoot.path)
 					? FileSystem.fullPath(pkgRoot.path) : pkgRoot.path));
 				if (normPkgRoot == bestRoot) {
 					var declared = ModulePath.declaredPackage(source);
@@ -653,7 +653,7 @@ class TypedLint {
 			return {relPath: relPath, source: source, module: relative};
 		}
 		for (unscoped in pkg.unscopedSourceRoots)
-			if (Path.removeTrailingSlashes(Path.normalize(FileSystem.exists(unscoped)
+			if (Paths.removeTrailingSlashes(Paths.normalize(FileSystem.exists(unscoped)
 				? FileSystem.fullPath(unscoped) : unscoped)) == bestRoot)
 				return {relPath: relPath, source: source, module: relative};
 		var prefix = project.CompilerInputs.sourceRootPackage(pkg, isRoot, entry);
@@ -734,7 +734,7 @@ class TypedLint {
 	static function fixFunctionLambdas(paths:Array<String>, base:String, stdlib:String):Int {
 		var lint = new TypedLint("function-lambda", stdlib), failed = false, projects = new ProjectFormat();
 		for (path in paths) {
-			var absolute = Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]));
+			var absolute = Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([base, path]));
 			if (!lint.analyze(absolute)) {
 				failed = true;
 				continue;
@@ -764,7 +764,7 @@ class TypedLint {
 	 */
 	static function fixMissingImports(paths:Array<String>, base:String, stdlib:String):Int {
 		var projects = new ProjectFormat(),
-			absolutes = [for (path in paths) Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]))];
+			absolutes = [for (path in paths) Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([base, path]))];
 		// An import added once and still wanted did not resolve the name, so it is not added again and the passes end.
 		var addedTo:Map<String, Array<String>> = [];
 		while (true) {
@@ -803,7 +803,7 @@ class TypedLint {
 				continue;
 			var left = 0;
 			for (path in paths) {
-				var absolute = Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]));
+				var absolute = Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([base, path]));
 				for (missing in lint.missingImports.get(absolute) ?? []) {
 					Sys.println('$path:${missing.span.file.lineColumnAt(missing.span.start).line}: '
 						+ 'one of these imports is needed: ${[for (candidate in missing.candidates) 'import $candidate;'].join(" ")}');
@@ -854,15 +854,15 @@ class TypedLint {
 	/** Maps a compiler span file path back to the normalized absolute disk path used as keys in `linted` and `found`. */
 	function normalizedDiskPath(compilerPath:String):String {
 		var disk = workspace.diskPath(compilerPath);
-		if (Path.isAbsolute(disk))
-			return Path.normalize(disk);
-		var inStdlib = Path.normalize(Path.join([stdlibRoot, disk]));
+		if (Paths.isAbsolute(disk))
+			return Paths.normalize(disk);
+		var inStdlib = Paths.normalize(Paths.join([stdlibRoot, disk]));
 		if (sys.FileSystem.exists(inStdlib))
 			return inStdlib;
-		var inCompat = Path.normalize(Path.join([stdlibRoot, "compat", disk]));
+		var inCompat = Paths.normalize(Paths.join([stdlibRoot, "compat", disk]));
 		if (sys.FileSystem.exists(inCompat))
 			return inCompat;
-		return Path.normalize(Path.join([Sys.getCwd(), disk]));
+		return Paths.normalize(Paths.join([Sys.getCwd(), disk]));
 	}
 
 	/**
@@ -1149,7 +1149,7 @@ class TypedLint {
 		inline function cachedCanonical(path:String):String {
 			var cached = pathCache.get(path);
 			if (cached != null)
-				return Path.removeTrailingSlashes(cached);
+				return Paths.removeTrailingSlashes(cached);
 			var resolved = canonicalPath(path);
 			pathCache.set(path, resolved);
 			return resolved;
@@ -1686,7 +1686,7 @@ class TypedLint {
 	}
 
 	static function canonicalPath(path:String):String
-		return Path.removeTrailingSlashes(Path.normalize(FileSystem.exists(path) ? FileSystem.fullPath(path) : path));
+		return Paths.removeTrailingSlashes(Paths.normalize(FileSystem.exists(path) ? FileSystem.fullPath(path) : path));
 
 	/** Identifier tokens that a cross-package caller must mention to reach an unreached library candidate `name`. */
 	static function candidateTriggerTokens(name:String):Array<String> {

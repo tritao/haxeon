@@ -1,7 +1,7 @@
 package build.execution;
 
+import compiler.core.Paths;
 import haxe.io.Bytes;
-import haxe.io.Path;
 import std.fs.Files;
 import sys.FileSystem;
 
@@ -43,13 +43,13 @@ class AtomicFile {
 	 * Writes `content` to `path` whole, creating its directory; the temporary file is removed when anything fails.
 	 */
 	public static function writeText(path:String, content:String):Void {
-		Files.createDirectory(Path.directory(path)).unwrap();
+		Files.createDirectory(Paths.directory(path)).unwrap();
 		written(path, Files.writeAtomicText(std.fs.Path.of(path), content));
 	}
 
 	/** Writes `content` to `path` whole, as `writeText` does text. */
 	public static function writeBytes(path:String, content:Bytes):Void {
-		Files.createDirectory(Path.directory(path)).unwrap();
+		Files.createDirectory(Paths.directory(path)).unwrap();
 		written(path, Files.writeAtomic(std.fs.Path.of(path), content));
 	}
 

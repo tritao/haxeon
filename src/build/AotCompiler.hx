@@ -1,8 +1,8 @@
 package build;
 
 import build.execution.ContentDigestCache;
+import compiler.core.Paths;
 import compiler.core.TextDigest;
-import haxe.io.Path;
 import platform.BuildOutput;
 import project.Sdk;
 import std.fs.Files;
@@ -79,11 +79,11 @@ class AotCompiler {
 
 	/** The stamp beside the executable: the digest of the sources it was built from. */
 	public static function stamp(home:String):String
-		return Path.join([HashLinkPath.directory(home), NAME + ".sources"]);
+		return Paths.join([HashLinkPath.directory(home), NAME + ".sources"]);
 
 	/** Where the program `name`, built from the compiler's sources, is beside the VM, whether or not it exists. */
 	public static function shipped(home:String, name:String):String
-		return Path.join([HashLinkPath.directory(home), name]);
+		return Paths.join([HashLinkPath.directory(home), name]);
 
 	/** The stamp beside a program built from the compiler's sources, `shipped` or the bytecode: the digest of those sources. */
 	public static function stampOf(program:String):String
@@ -95,7 +95,7 @@ class AotCompiler {
 	 */
 	public static function sources(home:String):Null<String> {
 		var source = Sdk.source(home);
-		return source == null ? null : Path.join([source, "src"]);
+		return source == null ? null : Paths.join([source, "src"]);
 	}
 
 	/**

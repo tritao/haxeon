@@ -14,7 +14,7 @@ import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import editor.lsp.DocumentStore.LspDocument;
-import haxe.io.Path;
+import compiler.core.Paths;
 import lint.LintCommand;
 import lint.LintRegistry;
 import lint.LintRule;
@@ -480,7 +480,7 @@ class LspLint {
 	function rootsFor(path:String, source:String):Array<LintRoot> {
 		var roots:Array<LintRoot> = [];
 		try {
-			var root = ModulePath.packageRoot(Path.directory(path), ModulePath.declaredPackage(source));
+			var root = ModulePath.packageRoot(Paths.directory(path), ModulePath.declaredPackage(source));
 			if (root != null)
 				addRoot(roots, {path: root, packagePrefix: null});
 		} catch (_:haxe.Exception) {}
@@ -498,7 +498,7 @@ class LspLint {
 		if (key == null || visiting.indexOf(key) >= 0)
 			return [];
 		visiting.push(key);
-		var roots:Array<LintRoot> = [], directory = Path.directory(key), raw:Dynamic = null;
+		var roots:Array<LintRoot> = [], directory = Paths.directory(key), raw:Dynamic = null;
 		try
 			raw = PackageManifest.decodeResolved(key, File.getContent(key))
 		catch (_:haxe.Exception) {}
@@ -509,17 +509,18 @@ class LspLint {
 				? cast raw.rootPackage : null;
 			for (sourceRoot in sourceRoots ?? ["src"]) {
 				var prefix = rootPackage != null && unscoped.indexOf(sourceRoot) < 0 ? rootPackage : null;
-				addRoot(roots, {path: Path.join([directory, sourceRoot]), packagePrefix: prefix});
+				addRoot(roots, {path: Paths.join([directory, sourceRoot]), packagePrefix: prefix});
 			}
 			var dependencies:Dynamic = raw.dependencies;
 			if (dependencies != null)
 				for (name in Reflect.fields(dependencies)) {
 					var location = PackageManifest.dependencyDirectory(Reflect.field(dependencies, name), name, key);
 					if (location != null) {
-						var dependencyManifest = PackageManifest.find(Path.isAbsolute(location) ? location : Path.join([
-							directory,
-							location
-						]));
+						var dependencyManifest = PackageManifest.find(Paths.isAbsolute(location)
+							? location : Paths.join([
+								directory,
+								location
+							]));
 						if (dependencyManifest != null)
 							for (root in manifestRoots(dependencyManifest, visiting))
 								addRoot(roots, root);
@@ -543,12 +544,12 @@ class LspLint {
 			var module = parts.slice(0, count).join("/") + ".hx";
 			for (root in roots) {
 				var base = root.path == "" ? "." : root.path;
-				var program = loadProgram(programs, token, Path.join([base, module]));
+				var program = loadProgram(programs, token, Paths.join([base, module]));
 				if (program == null && root.packagePrefix != null) {
 					var prefixParts = root.packagePrefix.split(".");
 					if (count > prefixParts.length && startsWithSegments(parts, prefixParts)) {
 						var stripped = parts.slice(prefixParts.length, count).join("/") + ".hx";
-						program = loadProgram(programs, token, Path.join([base, stripped]));
+						program = loadProgram(programs, token, Paths.join([base, stripped]));
 					}
 				}
 				if (program != null) {

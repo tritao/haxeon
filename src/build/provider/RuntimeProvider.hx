@@ -4,7 +4,7 @@ import build.LoweringContext;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionKind;
-import haxe.io.Path;
+import compiler.core.Paths;
 import platform.Target.TargetOs;
 import project.Sdk;
 
@@ -16,27 +16,27 @@ class RuntimeProvider {
 			preset = context.cmakePreset,
 			configureId = new ActionId('cmake-configure:$preset'),
 			buildId = new ActionId('cmake-build:$preset'),
-			buildDirectory = Path.join([root, "out", "cmake", preset]),
-			configuredGraph = Path.join([
+			buildDirectory = Paths.join([root, "out", "cmake", preset]),
+			configuredGraph = Paths.join([
 				buildDirectory,
 				"build.ninja"
 			]),
 			cmakeInputs = [
-				Path.join([root, "CMakeLists.txt"]),
-				Path.join([root, "CMakePresets.json"]),
-				Path.join([root, "cmake"]),
-				Path.join([root, "vendor", "hashlink", "CMakeLists.txt"])
+				Paths.join([root, "CMakeLists.txt"]),
+				Paths.join([root, "CMakePresets.json"]),
+				Paths.join([root, "cmake"]),
+				Paths.join([root, "vendor", "hashlink", "CMakeLists.txt"])
 			],
 			hashlinkRoot = build.HashLinkPath.directory(Sdk.ofCheckout(root, preset)),
 			programSuffix = environment.target.os == TargetOs.Windows ? ".exe" : "",
 			// One file: libhl and the runtime are compiled into the VM.
-			hashlink = Path.join([hashlinkRoot, "hl" + programSuffix]),
-			profiler = Path.join([hashlinkRoot, "hlprof-live" + programSuffix]);
+			hashlink = Paths.join([hashlinkRoot, "hl" + programSuffix]),
+			profiler = Paths.join([hashlinkRoot, "hlprof-live" + programSuffix]);
 
 		return [
 			new ExecutionAction(configureId, [], cmakeInputs, [
 				configuredGraph,
-				Path.join([buildDirectory, "CMakeCache.txt"])
+				Paths.join([buildDirectory, "CMakeCache.txt"])
 			],
 				'Configure HashLink and Haxeon runtime ($preset)', Process("cmake", [
 					"--preset",
