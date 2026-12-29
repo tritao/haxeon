@@ -69,7 +69,8 @@ enum abstract FactAspect(Int) to Int {
 
 	/**
 	 * A type declaration's place in its file and its text there: what code placed at the declaration holds of positions (a
-	 * generated helper's span and its members' spans), apart from the rest of the file.
+	 * generated helper's span and its members' spans), apart from the rest of the file. Under a file's path: where its default
+	 * arguments are (`DeclarationPrints.defaultPlaces`).
 	 */
 	var Location = 17;
 }

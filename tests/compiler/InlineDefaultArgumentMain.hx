@@ -22,6 +22,11 @@ class InlineDefaultArgumentMain {
 				"function read(value:Float = Constants.VALUE + 1):Int return value > 2.5 ? 2 : 1;", "Api.read()");
 		}
 		checkRemovedDependency();
+		checkPlace("function",
+			defaults -> 'function other():Int return 0;\nfunction read(value:Int = $defaults):Int return value;',
+			"Api.read()");
+		checkPlace("memberwise field", defaults -> 'struct Api { public final value:Int = $defaults; }',
+			"new Api().value");
 		Sys.println("PASS: inline constants in default arguments invalidate cached callers");
 	}
 
@@ -42,6 +47,29 @@ class InlineDefaultArgumentMain {
 			throw '$label (indexed=$indexed): retained stale default; retyped=${changed.retyped}';
 		if (compiler.compile("Main", null, indexed).retyped.length != 0)
 			throw '$label (indexed=$indexed): no-op compilation retyped functions';
+	}
+
+	/**
+	 * A caller holds a copy of the default, with its place: an edit of a body after it leaves the caller, and one that changes or
+	 * moves the default types the caller again.
+	 */
+	static function checkPlace(label:String, api:String->String, call:String):Void {
+		var compiler = new Compiler("stdlib");
+		var source = api("1") + "\nfunction later():Int return 10;";
+		compiler.update("Api.hx", source);
+		compiler.update("Main.hx", 'function main():Int return $call;');
+		compiler.compile("Main", null, false);
+		function edited(text:String, expected:Int, retypesCaller:Bool, what:String):Void {
+			compiler.update("Api.hx", text);
+			var built = compiler.compile("Main", null, false);
+			if ((built.retyped.indexOf("Main.main") >= 0) != retypesCaller
+				|| new IrInterpreter(built.ir).run("Main.main") != expected)
+				throw '$label: $what; retyped=${built.retyped}';
+		}
+		edited(StringTools.replace(source, "return 10;", "return 11;"), 1, false, "a body edit after the default");
+		edited(api("2") + "\nfunction later():Int return 11;", 2, true, "a changed default");
+		edited("\n" + api("2") + "\nfunction later():Int return 11;", 2, true, "a moved default");
+		edited("\n" + api("2") + "\nfunction later():Int return 12;", 2, false, "a body edit after a moved default");
 	}
 
 	static function checkRemovedDependency():Void {

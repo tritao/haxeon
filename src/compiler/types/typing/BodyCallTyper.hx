@@ -846,7 +846,7 @@ class BodyCallTyper {
 				recorder.read(compiler.semantic.DeclarationFacts.FactAspect.Signature, declarationName);
 				var span = typer.activeBuilder.exprSpanAt(typedId);
 				if (span.generatedReason == null)
-					recorder.read(compiler.semantic.DeclarationFacts.FactAspect.Snapshot, span.file.path);
+					recorder.read(compiler.semantic.DeclarationFacts.FactAspect.Location, span.file.path);
 			}
 			typer.leaveBody(body);
 			typer.defaultArgumentCaller = previousCaller;

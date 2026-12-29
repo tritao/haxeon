@@ -1070,6 +1070,11 @@ require parsing and canonicalizing every module on restart are in `SemanticAssem
 - **Next F5.3 follow-up (lazy parsing on restarted edits):** Extend `DeclarationIndex` / `SemanticProgram` to materialize
   unchanged modules on demand from `ModuleTypedDeclarations` + `ModuleOutline` so a restarted 1-file edit parses only the
   edited module and its lazily inspected dependencies.
+- **What a restarted edit still parses:** a changed module is typed whole, and typing a call parses the callee's module for
+  its signature, so the count follows the edited file's fan-out: an edit of the dispatcher `cli.CompilerExecutable` parses 24
+  modules, one of `compiler.query.Digest` 4. Fewer needs signatures from the store, which keeps no canonical declarations.
+- **Default arguments:** a caller that omits one reads the place, text and canonical form of the declaring file's defaults
+  (`DeclarationPrints.defaultPlaces`), not the file's text, so a body edit after them types no caller again.
 - **What keeps a restarted edit lazy:** that no *declaration* changed, or only functions did (below). A unit the edited module can no longer give (the body of
   a generic's specialization) is a unit to make again, for which its readers' modules are parsed. An enum's members are printed
   without positions, so text above an enum changes none.

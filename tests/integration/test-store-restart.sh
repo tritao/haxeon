@@ -92,7 +92,12 @@ entry_path=${compiler_entry//.//}.hx
 overlay_entry="$work/overlay/$entry_path"
 mkdir -p "$(dirname "$overlay_entry")"
 cp "$haxeon_root/src/$entry_path" "$overlay_entry"
-awk -v original="src/$entry_path" -v repl="$overlay_entry" '$0 == original { print repl; next } { print }' \
+leaf_path=build/HashLinkPath.hx
+overlay_leaf="$work/overlay/$leaf_path"
+mkdir -p "$(dirname "$overlay_leaf")"
+cp "$haxeon_root/src/$leaf_path" "$overlay_leaf"
+awk -v entry="src/$entry_path" -v entry_repl="$overlay_entry" -v leaf="src/$leaf_path" -v leaf_repl="$overlay_leaf" \
+	'$0 == entry { print entry_repl; next } $0 == leaf { print leaf_repl; next } { print }' \
 	"$work/sources.txt" > "$work/plain-sources.txt"
 plain_roots=("$work/overlay" "${roots[@]}")
 build_plain() {
@@ -149,10 +154,35 @@ if [[ $edit_retyped != 1 ]]; then
 	echo "FAIL: the restarted 1-file body edit retyped $edit_retyped functions, where it retypes 1" >&2
 	exit 1
 fi
-edit_parse_ceiling=25
+# The entry point is the worst case: it dispatches to every tool, a changed module is typed whole, and typing a call parses the
+# callee's module for its signature (24 modules when this was written). The ceiling leaves room for more of them; parsing the
+# program again is over a thousand.
+edit_parse_ceiling=40
 if (( edit_parsed > edit_parse_ceiling )); then
 	echo "FAIL: the restarted 1-file body edit parsed $edit_parsed modules (ceiling $edit_parse_ceiling; ADR 0025, F5.3c)" >&2
 	exit 1
 fi
 compare_outputs plain-edit-cold plain-edit-restart
-echo "PASS: a restart from the query store moves no fact, types no function, makes nothing in the IR stages and writes the cold build's bytes, and the same build again is answered by the store; without the reuse checks it parsed $plain_parsed modules, encoded $plain_sections sections, and decoded $plain stored bodies${readers:+ ($readers)}; a restarted 1-file body edit retyped $edit_retyped function, parsed $edit_parsed modules, and matched cold output ($((SECONDS - started)) s)"
+# A body edit of a module others call types that body alone, though its functions have default arguments: a caller that omits
+# one reads where the default is, not the file's text (20 functions and 77 modules when it read the text).
+awk '{ if (!done && sub(/"\.exe"/, "\".EXE\"")) done = 1; print }' "$overlay_leaf" > "$overlay_leaf.tmp"
+if cmp -s "$overlay_leaf" "$overlay_leaf.tmp"; then
+	echo "FAIL: the leaf edit changed nothing in $leaf_path" >&2
+	exit 1
+fi
+mv "$overlay_leaf.tmp" "$overlay_leaf"
+build_plain plain-leaf-restart "--build-cache=$store"
+build_plain plain-leaf-cold
+leaf_retyped=$(grep -o 'retyped functions: [0-9]*' "$work/plain-leaf-restart.log" | grep -o '[0-9]*$' || true)
+leaf_parsed=$(grep -o 'modules parsed: [0-9]*' "$work/plain-leaf-restart.log" | grep -o '[0-9]*$' || true)
+if [[ $leaf_retyped != 1 ]]; then
+	echo "FAIL: the restarted leaf body edit retyped ${leaf_retyped:-an unknown number of} functions, where it retypes 1" >&2
+	exit 1
+fi
+leaf_parse_ceiling=10
+if [[ -z $leaf_parsed ]] || (( leaf_parsed > leaf_parse_ceiling )); then
+	echo "FAIL: the restarted leaf body edit parsed ${leaf_parsed:-an unknown number of} modules (ceiling $leaf_parse_ceiling)" >&2
+	exit 1
+fi
+compare_outputs plain-leaf-cold plain-leaf-restart
+echo "PASS: a restart from the query store moves no fact, types no function, makes nothing in the IR stages and writes the cold build's bytes, and the same build again is answered by the store; without the reuse checks it parsed $plain_parsed modules, encoded $plain_sections sections, and decoded $plain stored bodies${readers:+ ($readers)}; a restarted 1-file body edit retyped $edit_retyped function, parsed $edit_parsed modules, and matched cold output, as did a restarted leaf body edit that retyped $leaf_retyped function and parsed $leaf_parsed modules ($((SECONDS - started)) s)"

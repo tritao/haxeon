@@ -3006,7 +3006,7 @@ class SemanticAssembly {
 			case WireShape: {kind: StructuralDependency, via: "wire-shape"};
 			case WireAliases: {kind: StructuralDependency, via: "wire-aliases"};
 			case Purity | NoReturn: {kind: PurityDependency, via: null};
-			case Snapshot: {kind: SourceRevision, via: "default-argument"};
+			case Snapshot: {kind: SourceRevision, via: "text"};
 			case Location: {kind: SourceRevision, via: "location"};
 		};
 

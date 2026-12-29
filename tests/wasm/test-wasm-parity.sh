@@ -5,7 +5,8 @@
 #   tests/wasm/test-wasm-parity.sh [--filter PATTERN]
 #
 # --filter (or --test, as scripts/test-driver.sh names it) checks only the programs whose name matches the extended regular
-# expression, case-insensitively: '^std-mapped-file$' is one program. The censuses and the UI graph run only without it.
+# expression, case-insensitively: '^std-mapped-file$' is one program. The censuses, the UI graph and the release builds
+# (test-wasm-release-parity.sh) run only without it.
 set -euo pipefail
 
 filter=
@@ -1588,3 +1589,6 @@ fi
 # This UI graph reaches higher-order closure adapters that the Showcase does not.
 # Run all three targets, with and without inlining, as part of every Wasm parity gate.
 "$root_dir/scripts/haxeon" "$root_dir/packages/ui/tools/test-value-snapshot-parity.hx"
+
+# Every build above is a development one; release-only passes run here.
+bash "$root_dir/tests/wasm/test-wasm-release-parity.sh"

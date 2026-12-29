@@ -498,9 +498,10 @@ class DeclarationPrints {
 		var prints = new DeclarationPrints(facts, before ?? ModulePrints.EMPTY, sameScope && before != null,
 			syntaxResolutions);
 		prints.declarations(after);
-		// A unit that copied syntax from the module's file (a default argument) names the file's text, by the identity the file
-		// already has of its bytes.
+		// A unit that copied a default argument from the module's file reads where the file's defaults are (`defaultPlaces`); one
+		// that made code from its comments names the file's text, by the identity the file already has of its bytes.
 		if (source != null) {
+			prints.defaultPlaces(after, source.path);
 			prints.digest.int(source.contentHash());
 			prints.digest.int(source.secondContentHash());
 			prints.digest.int(source.bytes.length);
@@ -783,6 +784,52 @@ class DeclarationPrints {
 			digest.byteRange(file.bytes, span.start, span.end);
 		}
 		entry(facts.id(FactAspect.Location, name), FACT, 0);
+	}
+
+	/**
+	 * The defaults declared in the file at `path`, which a call that omits an argument copies into its unit
+	 * (`FactAspect.Location` of the path): the place, text and canonical form of each. A memberwise constructor's defaults are its
+	 * class's field initializers. A body edit after them leaves the fact, so it does not type the callers again.
+	 */
+	function defaultPlaces(after:CanonicalContribution, path:String):Void {
+		var found = false;
+		function place(expression:Null<AstExpression>, span:Null<compiler.core.Source.SourceSpan>):Void {
+			if (expression == null || span == null || span.file.path != path)
+				return;
+			found = true;
+			var file = span.file;
+			digest.int(span.start);
+			digest.int(span.end);
+			if (file.text.length > 0) {
+				digest.int(file.lineAt(span.start));
+				digest.int(file.columnAt(span.start));
+				digest.byteRange(file.bytes, span.start, span.end);
+			}
+			canonical.expression(expression, PositionsCount.Lines);
+		}
+		function arguments(functions:Array<AstFunction>):Void
+			for (fn in functions)
+				for (argument in fn.arguments)
+					place(argument.defaultValue, argument.defaultValueSpan ?? argument.span);
+		arguments(after.functions);
+		for (decl in after.interfaces)
+			arguments(decl.methods);
+		for (decl in after.enums) {
+			var methods = decl.methods;
+			if (methods != null)
+				arguments(methods);
+		}
+		for (decl in after.classes) {
+			var memberwise = true;
+			for (method in decl.methods)
+				if (method.name == "new")
+					memberwise = false;
+			if (memberwise)
+				for (field in decl.fields)
+					place(field.initializer, field.span);
+		}
+		if (found)
+			entry(facts.id(FactAspect.Location, path), FACT, 0);
 	}
 
 	/**
