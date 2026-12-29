@@ -23,6 +23,7 @@ import compiler.ir.reuse.IrWalkTables;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.ir.Ir;
+import compiler.ir.reuse.IrWarmRecords.IrStaticNullChecksCache;
 
 /**
  * Diagnose dereferencing a null static instead of letting native code read null + a field offset. On IR bodies
@@ -121,7 +122,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 	override public function appendsOnly():Bool
 		return true;
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries, summariesChanged:Bool,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries, summariesChanged:Bool,
 			signaturesChanged:Bool):Bool {
 		var index = declarations;
 		var sameO = stage.sameObjects(index == null ? [] : index.objects());

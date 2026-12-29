@@ -119,7 +119,7 @@ class IrPreInlineFinalize extends IrTagEscapesPass {
 		return d == null ? 0 : d.fact(kind - DEVIRT_FACT_BASE, key);
 	}
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
 		var sameT = stage.sameTables(program);
 		var sameF = stage.sameFlag(devirt != null);

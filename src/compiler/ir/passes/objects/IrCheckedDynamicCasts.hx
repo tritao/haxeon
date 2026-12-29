@@ -126,7 +126,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 		return flags * 3 + (declaration == null ? 0 : declaration.isValue ? 2 : 1);
 	}
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
 		var flags = (checkObjects ? 1 : 0) | (checkValueObjects ? 2 : 0) | (checkFunctionCasts ? 4 : 0);
 		var sameO = stage.sameObjects(indexRef.objects());

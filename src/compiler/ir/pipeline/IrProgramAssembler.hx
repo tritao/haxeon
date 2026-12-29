@@ -48,7 +48,7 @@ class IrProgramAssembler {
 	/** What each function needs of the runtime surface (`IrRuntimeNeeds`). */
 	@:processWide("a contribution's declaration, only ever read")
 	public static final RUNTIME_NEEDS =
-		new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrRuntimeNeeds>("ir-runtime-needs",
+		new compiler.ir.reuse.IrContributionKey<IrRuntimeNeeds>("ir-runtime-needs",
 		IrRuntimeNeeds.same, IrRuntimeNeeds.write, IrRuntimeNeeds.readStored);
 
 	/** Registers every standard runtime native called by `program.functions` that `program.natives` does not yet declare. */

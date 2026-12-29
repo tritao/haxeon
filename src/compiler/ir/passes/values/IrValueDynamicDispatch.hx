@@ -23,6 +23,7 @@ import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrWalkTables;
+import compiler.ir.reuse.IrWarmRecords.IrValueDynamicDispatchCache;
 
 /**
  * Select a boxed struct's declared equality at a Dynamic boundary. Per function (`IrFunctionPass`): a function's summary says
@@ -741,7 +742,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	override public function appendsOnly():Bool
 		return true;
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries, summariesChanged:Bool,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries, summariesChanged:Bool,
 			signaturesChanged:Bool):Bool
 		return stage.sameFlag(requested.length > 0);
 

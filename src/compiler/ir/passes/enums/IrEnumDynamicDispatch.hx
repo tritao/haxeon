@@ -21,7 +21,7 @@ import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageFacts;
-import compiler.ir.reuse.IrStageMemos.IrWalkKey;
+import compiler.ir.reuse.IrStepKey.IrWalkKey;
 
 /** An enum type a Dynamic operation needs helpers for, by its key. */
 private typedef EnumDynamicRequest = {
@@ -44,7 +44,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	/** The enum types each function boxes as `Dyn` and views as `Array<Dyn>` (`boxesOf`). */
 	@:processWide("a contribution's declaration, only ever read")
 	public static final BOXES_OF =
-		new compiler.ir.reuse.IrStageMemos.IrContributionKey<haxe.ds.ReadOnlyArray<Int>>("ir-enum-dynamic-boxes",
+		new compiler.ir.reuse.IrContributionKey<haxe.ds.ReadOnlyArray<Int>>("ir-enum-dynamic-boxes",
 		compiler.ir.IrTypeIds.sameList, writeBoxes, readBoxes);
 
 	/** Read-only: no type values in a function. */
@@ -57,7 +57,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	@:processWide("a step's declaration, only ever read")
 	public static final DROPPED =
 		new IrWalkKey<compiler.core.Symbol.SymbolMap<Bool>>("enum-dispatch-dropped",
-		compiler.ir.reuse.IrStageMemos.IrResultCodec.symbolSet(), true,
+		compiler.ir.reuse.IrResultCodec.symbolSet(), true,
 		edges -> !edges.referencesAny());
 
 	public static inline final EQUAL = "$enum-dynamic-equal";
@@ -133,7 +133,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 
 	/** The unbox/box/view request state when `prepare` reused `enumDynamicDispatchCache`. */
 	var preparedFromCache = false;
-	var prepareCacheEntry:Null<compiler.ir.reuse.IrStageMemos.IrEnumDynamicDispatchCache> = null;
+	var prepareCacheEntry:Null<compiler.ir.reuse.IrWarmRecords.IrEnumDynamicDispatchCache> = null;
 	var currentRunNumber = 0;
 	var currentRunSince = 0;
 	var currentRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
@@ -345,7 +345,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 
 	static inline final PREPARE_BITS = BOXES | CALLS_EQUAL | CALLS_REFLECT;
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool
 		return preparedFromCache;
 
@@ -728,7 +728,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			}
 		}
 		if (memos != null && !memos.checks && summaries.length == functions.length) {
-			var entry:compiler.ir.reuse.IrStageMemos.IrEnumDynamicDispatchCache = {
+			var entry:compiler.ir.reuse.IrWarmRecords.IrEnumDynamicDispatchCache = {
 				preparedRun: currentRunNumber,
 				unreached: unreached == null ? null : unreached.copy(),
 				hasReflection: program != null,

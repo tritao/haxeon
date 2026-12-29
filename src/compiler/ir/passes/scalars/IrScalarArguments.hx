@@ -24,8 +24,8 @@ import compiler.ir.passes.values.IrValuePhiScalarization;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
-import compiler.ir.reuse.IrStageMemos.IrStepCodec;
-import compiler.ir.reuse.IrStageMemos.IrStepKey;
+import compiler.ir.reuse.IrResultCodec.IrStepCodec;
+import compiler.ir.reuse.IrStepKey;
 
 /** A direct call `rewriteCalls` replaces by one to a scalar clone, decided on the body before any row of it changes. */
 private typedef ScalarCallPlan = {
@@ -72,7 +72,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	/** The functions each function takes as closures (`closureNames`). */
 	@:processWide("a contribution's declaration, only ever read")
 	public static final CLOSURE_NAMES =
-		new compiler.ir.reuse.IrStageMemos.IrContributionKey<haxe.ds.ReadOnlyArray<String>>("ir-closure-names",
+		new compiler.ir.reuse.IrContributionKey<haxe.ds.ReadOnlyArray<String>>("ir-closure-names",
 		IrObjectTools.sameNames,
 		(names, _, output) -> {
 			output.count(names.length);
@@ -966,7 +966,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		return false;
 	}
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
 		var sameT = stage.sameTables(program);
 		return sameT && !signaturesChanged && choiceKept;
@@ -1285,7 +1285,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	/** Whether `cache`, last build's `finishAppended`, is what it appends now. */
-	function cachedFinishHolds(cache:compiler.ir.reuse.IrStageMemos.IrScalarArgumentsFinishCache):Bool {
+	function cachedFinishHolds(cache:compiler.ir.reuse.IrWarmRecords.IrScalarArgumentsFinishCache):Bool {
 		if (!sameOrder(cache.candidates, candidateOrder) || !sameOrder(cache.pinned, pinnedOrder)
 			|| !sameOrder(cache.asked, calledClones)
 			|| !compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objectsIn, program.objects))

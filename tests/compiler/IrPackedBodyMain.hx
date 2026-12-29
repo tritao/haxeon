@@ -16,6 +16,7 @@ import compiler.ir.codec.IrFunctionStateEquality;
  */
 @:access(compiler.ir.IrBody)
 @:access(compiler.ir.reuse.IrStageMemos)
+@:access(compiler.ir.reuse.IrStagePacking)
 @:access(compiler.ir.reuse.IrFunctionValues)
 class IrPackedBodyMain {
 	static final posSource =
@@ -141,7 +142,7 @@ class IrPackedBodyMain {
 	static function numberedOnce():Void {
 		var session = newCompiler(initialSources(), false);
 		session.compile("Main");
-		var memos = session.sessionScope.stageMemos, made = memos.madeToPack.copy();
+		var memos = session.sessionScope.stageMemos, made = memos.packing.madeToPack.copy();
 		memos.pack();
 		var packed = [for (fn in made) if (!fn.bodyDecoded()) fn];
 		if (packed.length == 0)
@@ -181,7 +182,9 @@ class IrPackedBodyMain {
 	static function roundTrip(check:Bool, target:Null<String>):Void {
 		var session = newCompiler(initialSources(), check, target);
 		session.compile("Main");
-		var memos = session.sessionScope.stageMemos, made = memos.madeToPack.copy(), packable:Array<IrFunction> = [];
+		var memos = session.sessionScope.stageMemos,
+			made = memos.packing.madeToPack.copy(),
+			packable:Array<IrFunction> = [];
 		if (made.length == 0)
 			throw "the build made no form to pack";
 		var scratch = new compiler.core.Lz4Scratch();
@@ -198,7 +201,7 @@ class IrPackedBodyMain {
 		}
 		if (packable.length == 0)
 			throw "no form the build made could be packed";
-		var ended = memos.endedWith.copy(), endedMade = 0;
+		var ended = memos.packing.endedWith.copy(), endedMade = 0;
 		if ((ended.length == 0) != (target == null))
 			throw '${target ?? "hl"}: the build ${target == null ? "named functions it ended with" : "named no function it ended with"}';
 		memos.pack();
@@ -216,7 +219,7 @@ class IrPackedBodyMain {
 			throw "packing held no form packed";
 		if (target != null && endedMade == 0)
 			throw '$target: the program ended with no form the build made, so the test left none decoded';
-		if (memos.madeToPack.length != 0)
+		if (memos.packing.madeToPack.length != 0)
 			throw "packing left forms to pack";
 		if (target == null) {
 			var shared = 0;

@@ -9,8 +9,8 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeMap;
 import compiler.ir.IrTypeTools;
-import compiler.ir.reuse.IrStageMemos.IrStepKey;
-import compiler.ir.reuse.IrStageMemos.IrWalkKey;
+import compiler.ir.reuse.IrStepKey;
+import compiler.ir.reuse.IrStepKey.IrWalkKey;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.semantic.SemanticSignature;
 
@@ -21,10 +21,10 @@ class IrEnumEscapeReach {
 	/** Each function's closures (`closuresOf`). */
 	@:processWide("a contribution's declaration, only ever read")
 	public static final CLOSURES =
-		new compiler.ir.reuse.IrStageMemos.IrContributionKey<Array<Int>>("ir-escape-closures", sameClosures,
-		(closures, table, output) -> compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(closures, table,
+		new compiler.ir.reuse.IrContributionKey<Array<Int>>("ir-escape-closures", sameClosures,
+		(closures, table, output) -> compiler.ir.reuse.IrSummaryItems.writeTypeIds(closures, table,
 		output),
-		(table, input) -> compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input));
+		(table, input) -> compiler.ir.reuse.IrSummaryItems.readTypeIds(table, input));
 
 	// The program's tables by symbol id, made when the reach first walks (`index`): a session that keeps the walk reads none of them.
 	var objects = new SymbolMap<IrObject>();
@@ -118,7 +118,7 @@ class IrEnumEscapeReach {
 	/** The declaration of a step that reaches by the closures of every function (`collectClosures`): a function with none gives it nothing (`IrWalkMemo.inertWhen`). */
 	public static function closuresStep(name:String):IrStepKey<Array<Int>, SymbolMap<Bool>>
 		return IrStepKey.withValues(name, sameClosures, CLOSURES,
-			compiler.ir.reuse.IrStageMemos.IrResultCodec.symbolSet(), closures -> closures.length == 0,
+			compiler.ir.reuse.IrResultCodec.symbolSet(), closures -> closures.length == 0,
 			ReadsProviders, IgnoresInertMethods, inertMethodSignature);
 
 	/**
@@ -166,20 +166,20 @@ class IrEnumEscapeReach {
 		};
 
 	/** Codec for persisting `IrEscapeResults` in `IrWalkMemo.persistResultAs` (ADR 0025 decision 9). */
-	public static function escapeResultsCodec():compiler.ir.reuse.IrStageMemos.IrResultCodec<IrEscapeResults>
-		return new compiler.ir.reuse.IrStageMemos.IrResultCodec<IrEscapeResults>((value, table, output) -> {
+	public static function escapeResultsCodec():compiler.ir.reuse.IrResultCodec<IrEscapeResults>
+		return new compiler.ir.reuse.IrResultCodec<IrEscapeResults>((value, table, output) -> {
 			output.int(value.results.length);
 			for (result in value.results)
-				compiler.ir.reuse.IrStageMemos.IrResultCodec.writeSymbolSet(result, output);
-			compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypes(value.asked, table, output);
+				compiler.ir.reuse.IrResultCodec.writeSymbolSet(result, output);
+			compiler.ir.reuse.IrSummaryItems.writeTypes(value.asked, table, output);
 			output.int(value.answers.length);
 			for (answer in value.answers)
 				output.flag(answer);
 		}, (table, input) -> {
 			var results = [
-				for (_ in 0...input.count()) compiler.ir.reuse.IrStageMemos.IrResultCodec.readSymbolSet(input)
+				for (_ in 0...input.count()) compiler.ir.reuse.IrResultCodec.readSymbolSet(input)
 			],
-				asked = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypes(table, input),
+				asked = compiler.ir.reuse.IrSummaryItems.readTypes(table, input),
 				answers = [for (_ in 0...input.count()) input.flag()];
 			{
 				results: results, asked: asked, answers: answers

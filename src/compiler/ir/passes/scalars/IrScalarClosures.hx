@@ -34,15 +34,15 @@ import std.memory.Arena.ArenaSlice;
 class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	/** What each function's rows do with closures (`IrClosureUses`). */
 	@:processWide("a contribution's declaration, only ever read")
-	public static final USES = new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrClosureUses>("ir-closure-uses",
+	public static final USES = new compiler.ir.reuse.IrContributionKey<IrClosureUses>("ir-closure-uses",
 		IrClosureUses.same, IrClosureUses.write,
 		IrClosureUses.readStored);
 
 	/** The candidate closure types chosen over the program, memoized across builds by `USES`. */
 	@:processWide("a step's declaration, only ever read")
-	public static final CHOICE = compiler.ir.reuse.IrStageMemos.IrStepKey.withValues("scalar-closure-choice",
+	public static final CHOICE = compiler.ir.reuse.IrStepKey.withValues("scalar-closure-choice",
 		IrClosureUses.same, USES,
-		new compiler.ir.reuse.IrStageMemos.IrResultCodec<Array<IrType>>((types, table, output) -> {
+		new compiler.ir.reuse.IrResultCodec<Array<IrType>>((types, table, output) -> {
 			output.count(types.length);
 			for (type in types)
 				output.int(table.typeIndex(type));
@@ -206,7 +206,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	override public function readsFactValues():Bool
 		return false;
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
 		var sameTables = stage.sameTables(program);
 		return keptChoice && sameTables && !summariesChanged && !signaturesChanged;

@@ -2,7 +2,7 @@ package compiler.ir.reuse;
 
 import compiler.ir.IrFunction;
 import compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
-import compiler.ir.reuse.IrStageMemos.IrKeptKey;
+import compiler.ir.reuse.IrKeptKey;
 
 /** What a walk found of one function. */
 enum IrLivenessState {

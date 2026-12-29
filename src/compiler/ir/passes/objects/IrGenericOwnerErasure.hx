@@ -35,16 +35,16 @@ typedef IrErasureRequest = {
 /** Operations through G<Dynamic> dispatch to the physical owner without changing object identity. */
 class IrGenericOwnerErasure {
 	/** How a summary of requests is stored (`IrStageMemos.summary`). */
-	public static function summaryItems():compiler.ir.reuse.IrStageMemos.IrSummaryItems<IrErasureRequest>
-		return new compiler.ir.reuse.IrStageMemos.IrSummaryItems<IrErasureRequest>((request, table, output) -> {
+	public static function summaryItems():compiler.ir.reuse.IrSummaryItems<IrErasureRequest>
+		return new compiler.ir.reuse.IrSummaryItems<IrErasureRequest>((request, table, output) -> {
 			output.int(request.kind);
 			output.text(request.name);
-			compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypes(request.arguments, table, output);
+			compiler.ir.reuse.IrSummaryItems.writeTypes(request.arguments, table, output);
 			output.int(table.typeIndex(request.result));
 		}, (table, input, _) -> {
 			var kind = input.int(),
 				name = input.text(),
-				arguments = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypes(table, input);
+				arguments = compiler.ir.reuse.IrSummaryItems.readTypes(table, input);
 			({
 				kind: kind,
 				name: name,
@@ -58,8 +58,9 @@ class IrGenericOwnerErasure {
 	public static inline final TYPE_TEST = 2;
 
 	/** The summary of what each function asks for, read at the stage `site` (`requests`). */
-	public static function requestsAt(site:String):compiler.ir.reuse.IrStageMemos.IrSummaryKey<IrErasureRequest>
-		return new compiler.ir.reuse.IrStageMemos.IrSummaryKey<IrErasureRequest>("erasure-requests:" + site,
+	public static function requestsAt(site:String):compiler.ir
+		.reuse.IrContributionSummary.IrSummaryKey<IrErasureRequest>
+		return new compiler.ir.reuse.IrContributionSummary.IrSummaryKey<IrErasureRequest>("erasure-requests:" + site,
 			summaryItems());
 
 	/** What each function asks for at this stage (`requestsAt`). */
@@ -72,7 +73,7 @@ class IrGenericOwnerErasure {
 	 */
 	public static function requests(functions:Array<IrFunction>,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
-			asked:compiler.ir.reuse.IrStageMemos.IrSummaryKey<IrErasureRequest>):Array<IrErasureRequest> {
+			asked:compiler.ir.reuse.IrContributionSummary.IrSummaryKey<IrErasureRequest>):Array<IrErasureRequest> {
 		if (stageMemos == null)
 			return compiler.ir.pipeline.IrColdReads.all(functions, () -> 0, (fn, _) -> readRequests(fn));
 		var summary = asked.of(stageMemos);

@@ -26,7 +26,7 @@ import compiler.ir.reuse.IrStageFacts;
 
 import compiler.core.InternalError;
 import compiler.ir.Ir;
-import compiler.ir.reuse.IrStageMemos.IrWalkKey;
+import compiler.ir.reuse.IrStepKey.IrWalkKey;
 
 /** Select nominal scalar storage independently of payload-enum escape eligibility. */
 class IrEnumTagLowering {
@@ -582,7 +582,7 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 		prepareEscapes(IrEnumTagStorage.adapterNames(program), functions, tables, names, false);
 	}
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool
 		return stage.sameTables(program) && !signaturesChanged;
 
@@ -1126,7 +1126,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	@:processWide("a step's declaration, only ever read")
 	public static final CALLED_EQUALITIES =
 		new IrWalkKey<SymbolMap<Bool>>("called-tag-equalities",
-		compiler.ir.reuse.IrStageMemos.IrResultCodec.symbolSet());
+		compiler.ir.reuse.IrResultCodec.symbolSet());
 
 	// Facts, after the escapes' (`IrTagEscapeReader.FIRST_OWN`).
 	static inline final ELIGIBLE = 7;
@@ -1164,7 +1164,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	var generatedByName = new SymbolMap<IrFunction>();
 	var cachedRewrittenGenerated:Null<Array<IrFunction>> = null;
 	var cachedWrapperRequired:Null<Array<String>> = null;
-	var prepareCacheEntry:Null<compiler.ir.reuse.IrStageMemos.IrEnumTagLoweringCache> = null;
+	var prepareCacheEntry:Null<compiler.ir.reuse.IrWarmRecords.IrEnumTagLoweringCache> = null;
 	var currentRunNumber = 0;
 	var currentRunSince = 0;
 	var currentRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
@@ -1397,7 +1397,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 		return summary;
 	}
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool
 		return preparedFromCache && !summariesChanged && !signaturesChanged;
 

@@ -121,7 +121,7 @@ class IrFunctionPass extends IrFactSource {
 	 * `signaturesChanged` is whether any function's declaration (role or signature) changed.
 	 * Default `false` (conservative: `IrStageFacts.markReaders` re-evaluates every fact).
 	 */
-	public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries, summariesChanged:Bool,
+	public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries, summariesChanged:Bool,
 			signaturesChanged:Bool):Bool
 		return false;
 

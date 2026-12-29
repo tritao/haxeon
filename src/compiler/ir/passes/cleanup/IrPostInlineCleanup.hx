@@ -221,7 +221,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		return claimed != null ? claimed : body.forEditing(s.bodyBuilder);
 	}
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
 		var p = program, known = effects;
 		// Each call also notes what the next run compares with, so both are always made.

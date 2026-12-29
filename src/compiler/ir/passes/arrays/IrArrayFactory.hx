@@ -374,7 +374,7 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 	override public function finishAppends():Bool
 		return true;
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
 		var checked = lanes;
 		var sameFlag = stage.sameFlag(checked != null);

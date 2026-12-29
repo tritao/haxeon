@@ -1164,7 +1164,7 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 	/** The word access natives a function calls (`nativesOf`), by name, kept with the store. */
 	@:processWide("a contribution's declaration, only ever read")
 	public static final WORD_NATIVES =
-		new compiler.ir.reuse.IrStageMemos.IrContributionKey<haxe.ds.ReadOnlyArray<String>>("ir-word-natives",
+		new compiler.ir.reuse.IrContributionKey<haxe.ds.ReadOnlyArray<String>>("ir-word-natives",
 		IrObjectTools.sameNames, (names, _, output) -> {
 			output.int(names.length);
 			for (name in names)

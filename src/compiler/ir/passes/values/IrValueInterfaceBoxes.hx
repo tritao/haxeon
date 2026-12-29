@@ -228,7 +228,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	override public function appendsOnly():Bool
 		return true;
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
 		var sameO = stage.sameObjects(objects);
 		var sameI = stage.sameInterfaces(interfacesList);

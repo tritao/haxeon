@@ -127,7 +127,7 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 	override public function appendsOnly():Bool
 		return true;
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool
 		return stage.samePartFunctions(part, helperFunctions);
 

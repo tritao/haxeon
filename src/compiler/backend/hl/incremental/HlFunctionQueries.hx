@@ -5,8 +5,8 @@ import compiler.ir.Ir.IrNative;
 import compiler.ir.IrFunction;
 import compiler.ir.analysis.IrNonNullFields.IrFieldKeys;
 import compiler.ir.analysis.IrNonNullFields.IrFieldStores;
+import compiler.ir.reuse.IrContributionSummary;
 import compiler.ir.reuse.IrFunctionValues;
-import compiler.ir.reuse.IrStageMemos.IrContributionSummary;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 
@@ -154,11 +154,11 @@ class HlFunctionQueries {
 		enumUses =
 			new IrContributionSummary<String>(database.register(new compiler.query.QuerySummary("hl-enum-uses"),
 			Decides));
-		enumUses.persist(table, compiler.ir.reuse.IrStageMemos.IrSummaryItems.texts());
+		enumUses.persist(table, compiler.ir.reuse.IrSummaryItems.texts());
 		plainTableUses =
 			new IrContributionSummary<String>(database.register(new compiler.query.QuerySummary("hl-plain-table-uses"),
 			Decides));
-		plainTableUses.persist(table, compiler.ir.reuse.IrStageMemos.IrSummaryItems.texts());
+		plainTableUses.persist(table, compiler.ir.reuse.IrSummaryItems.texts());
 		storedSections = database.register(new compiler.backend.hl.persistence.StoredHlSections(), Output);
 		storedManifest = database.register(new compiler.backend.hl.persistence.StoredHlManifest(table), Output);
 	}
@@ -297,7 +297,7 @@ class HlFunctionQueries {
 			output.text(native.name);
 			output.text(native.library);
 			output.text(native.symbol);
-			compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypes(native.arguments, table, output);
+			compiler.ir.reuse.IrSummaryItems.writeTypes(native.arguments, table, output);
 			output.int(table.typeIndex(native.result));
 			var dependencies = native.generatedFunctionDependencies;
 			output.int(dependencies == null ? -1 : dependencies.length);
@@ -313,7 +313,7 @@ class HlFunctionQueries {
 			var name = input.text(),
 				library = input.text(),
 				symbol = input.text(),
-				arguments = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypes(table, input),
+				arguments = compiler.ir.reuse.IrSummaryItems.readTypes(table, input),
 				result = table.typeAt(input.int()),
 				count = input.int();
 			var native:IrNative = count < 0 ? {

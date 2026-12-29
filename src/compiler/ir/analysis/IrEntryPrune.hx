@@ -17,7 +17,7 @@ import compiler.ir.analysis.IrTypeAwareWalk.IrClassDependencies;
 import compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
 import compiler.ir.analysis.IrTypeAwareWalk.IrWalkRoots;
 import compiler.ir.reuse.IrLiveness;
-import compiler.ir.reuse.IrStageMemos.IrWalkKey;
+import compiler.ir.reuse.IrStepKey.IrWalkKey;
 
 /**
  * The prune of ADR 0003 §13 at the 3a point of `IrProgramAssembler.assemble` (docs/design/REACHABILITY_WALK.md): after the enum providers are
@@ -79,7 +79,7 @@ class IrEntryPrune {
 	 * declaration's signature, so last build's stands while that is the same.
 	 */
 	@:processWide("a step's declaration, only ever read")
-	public static final STUBS = new compiler.ir.reuse.IrStageMemos.IrKeptKey<IrFunction>("ir-declaration-stubs",
+	public static final STUBS = new compiler.ir.reuse.IrKeptKey<IrFunction>("ir-declaration-stubs",
 		(left, right) -> left == right, (stub, table, output) -> output.int(table.numberOf(stub)),
 		(table, input) -> table.loadedAt(input.int()));
 
@@ -512,7 +512,7 @@ class IrEntryPrune {
 	 * dead are new. `pruned` is changed in place; it and `input` are in the same order, as the prune keeps every class.
 	 */
 	static function keepPrunedObjects(pruned:Array<IrObject>, input:Array<IrObject>,
-			cache:compiler.ir.reuse.IrStageMemos.IrEntryPruneCache):Void {
+			cache:compiler.ir.reuse.IrWarmRecords.IrEntryPruneCache):Void {
 		var keptIn = cache.objectsIn, keptOut = cache.objectsOut;
 		if (keptIn.length != input.length || keptOut.length != keptIn.length || pruned.length != input.length)
 			return;
@@ -575,7 +575,7 @@ class IrEntryPrune {
 
 	@:processWide("a contribution's declaration, only ever read")
 	public static final INITIALIZER_SUMMARY =
-		new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrInitializerSummary>("entry-prune-initializer",
+		new compiler.ir.reuse.IrContributionKey<IrInitializerSummary>("entry-prune-initializer",
 		IrInitializerSummary.same,
 		IrInitializerSummary.write, IrInitializerSummary.readStored);
 

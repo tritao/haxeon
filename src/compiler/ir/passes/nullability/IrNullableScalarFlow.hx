@@ -31,6 +31,8 @@ import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
 import compiler.ir.IrFunction.IrNullableScalarRole;
+import compiler.ir.reuse.IrResultCodec.IrStepCodec;
+import compiler.ir.reuse.IrStepKey;
 
 /**
  * Keep nonescaping nullable scalars in presence/payload SSA form across control-flow joins. Runs on bodies
@@ -412,7 +414,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		return true;
 	}
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
 		var sameT = stage.sameTables(program);
 		return sameT && !signaturesChanged && choiceKept;
@@ -562,7 +564,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	}
 
 	/** Whether `cache`, last build's `finishAppended`, is what it appends now, the program's functions indexed by `input`. */
-	function cachedFinishHolds(cache:compiler.ir.reuse.IrStageMemos.IrNullableScalarFlowFinishCache,
+	function cachedFinishHolds(cache:compiler.ir.reuse.IrWarmRecords.IrNullableScalarFlowFinishCache,
 			input:Null<compiler.ir.pipeline.IrFunctionIndex>):Bool {
 		if (cache.results != results || cache.candidateNames.length != orderedCandidates.length
 			|| !IrWalkTables.sameObjectList(cache.objectsIn, program.objects))

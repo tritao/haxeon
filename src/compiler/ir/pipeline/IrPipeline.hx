@@ -183,7 +183,7 @@ class IrPipeline {
 	 * Everything the session's memos hold (`IrStageMemos`), each declared by the step that keeps it: the session registers it all
 	 * when it starts. A function, not a static: each declaration is a static of its step's class.
 	 */
-	public static function memoDeclarations():compiler.ir.reuse.IrStageMemos.IrMemoDeclarations {
+	public static function memoDeclarations():compiler.ir.reuse.IrMemoDeclarations {
 		var stages = [for (stage in assembly.stages) if (stage.memoizes) stage.name];
 		for (stage in target.stages)
 			if (stage.memoizes && stages.indexOf(stage.name) < 0)
@@ -192,7 +192,7 @@ class IrPipeline {
 		for (name in VALUE_ARRAY_STAGES)
 			if (stages.indexOf(name) < 0)
 				stages.push(name);
-		var steps:Array<compiler.ir.reuse.IrStageMemos.IrStepDeclaration> = [
+		var steps:Array<compiler.ir.reuse.IrStepKey.IrStepDeclaration> = [
 			IrEntryPrune.DISPATCH_WALK,
 			IrEntryPrune.PRUNE_WALK,
 			IrEnumTagLoweringPass.CALLED_EQUALITIES,
@@ -215,7 +215,7 @@ class IrPipeline {
 		];
 		for (walk in compiler.ir.passes.cleanup.IrWholeProgramNullFold.WALKS)
 			steps.push(walk);
-		return new compiler.ir.reuse.IrStageMemos.IrMemoDeclarations([
+		return new compiler.ir.reuse.IrMemoDeclarations([
 			compiler.abi.PositionalName.PRINTS,
 			IrClassTypeTests.PLANS,
 			IrEntryPrune.STUBS,

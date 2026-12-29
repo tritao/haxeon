@@ -4,7 +4,7 @@ import compiler.core.Maps;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrTypeTools;
-import compiler.ir.reuse.IrStageMemos.IrContributionSummary;
+import compiler.ir.reuse.IrContributionSummary;
 
 import compiler.ir.Ir;
 

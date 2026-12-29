@@ -17,8 +17,8 @@ import compiler.ir.passes.objects.IrCheckedDynamicCasts;
 import compiler.ir.passes.objects.IrClassTypeTests;
 import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.passes.objects.IrTypedDispatch;
-import compiler.ir.reuse.IrStageMemos.IrStepKey;
-import compiler.ir.reuse.IrStageMemos.IrWalkKey;
+import compiler.ir.reuse.IrStepKey;
+import compiler.ir.reuse.IrStepKey.IrWalkKey;
 import compiler.semantic.SemanticSignature;
 
 private typedef EnumUseNode = {
@@ -39,7 +39,7 @@ class IrInlineEnumEligibility {
 	/** Each function's uses of enums (`IrInlineEnumUses`). */
 	@:processWide("a contribution's declaration, only ever read")
 	public static final USES = new compiler.ir
-		.reuse.IrStageMemos.IrContributionKey<IrInlineEnumUses>("ir-inline-enum-uses", IrInlineEnumUses.same,
+		.reuse.IrContributionKey<IrInlineEnumUses>("ir-inline-enum-uses", IrInlineEnumUses.same,
 		IrInlineEnumUses.write, IrInlineEnumUses.readStored);
 
 	/** The escape reach of the reflected layouts, a session's walk (`IrEnumEscapeReach.collectWalked`). */
@@ -74,9 +74,9 @@ class IrInlineEnumEligibility {
 		return inertField(fn.result, objects);
 	}
 
-	static function decisionCodec():compiler.ir.reuse.IrStageMemos.IrResultCodec<IrInlineEnumDecision>
-		return new compiler.ir.reuse.IrStageMemos.IrResultCodec<IrInlineEnumDecision>((value, table, output) -> {
-			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(value.allowed, output);
+	static function decisionCodec():compiler.ir.reuse.IrResultCodec<IrInlineEnumDecision>
+		return new compiler.ir.reuse.IrResultCodec<IrInlineEnumDecision>((value, table, output) -> {
+			compiler.ir.reuse.IrResultCodec.writeNameSet(value.allowed, output);
 			var reasonNames = [for (name in value.reasons.keys()) name];
 			reasonNames.sort(Reflect.compare);
 			output.int(reasonNames.length);
@@ -91,10 +91,10 @@ class IrInlineEnumEligibility {
 				output.text(name);
 				var descriptors = value.callableDescriptors.get(name);
 				var ids = descriptors == null ? [] : [for (id in descriptors.keys()) id];
-				compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(ids, table, output);
+				compiler.ir.reuse.IrSummaryItems.writeTypeIds(ids, table, output);
 			}
 		}, (table, input) -> {
-			var allowed = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
+			var allowed = compiler.ir.reuse.IrResultCodec.readNameSet(input),
 				reasons:Map<String, String> = [];
 			for (_ in 0...input.count()) {
 				var name = input.text(), reason = input.text();
@@ -103,7 +103,7 @@ class IrInlineEnumEligibility {
 			var callableDescriptors:Map<String, Map<Int, Bool>> = [];
 			for (_ in 0...input.count()) {
 				var name = input.text(),
-					ids = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input),
+					ids = compiler.ir.reuse.IrSummaryItems.readTypeIds(table, input),
 					set:Map<Int, Bool> = [];
 				for (id in ids)
 					set.set(id, true);
@@ -846,7 +846,7 @@ class IrInlineEnumUses {
 			output.ints(descriptors, index + 2, DESCRIPTOR - 2);
 			index += DESCRIPTOR;
 		}
-		compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(uses.closures, table, output);
+		compiler.ir.reuse.IrSummaryItems.writeTypeIds(uses.closures, table, output);
 	}
 
 	public static function readStored(table:compiler.ir.codec.IrFunctionTable,
@@ -869,7 +869,7 @@ class IrInlineEnumUses {
 			for (_ in 2...DESCRIPTOR)
 				descriptors.push(input.int());
 		}
-		var rawClosures = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input),
+		var rawClosures = compiler.ir.reuse.IrSummaryItems.readTypeIds(table, input),
 			closures = rawClosures.length == 0 ? EMPTY_INTS : rawClosures;
 		if (events == EMPTY_INTS && descriptors == EMPTY_INTS && closures == EMPTY_INTS)
 			return EMPTY;

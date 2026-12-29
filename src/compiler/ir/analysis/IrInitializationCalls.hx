@@ -18,13 +18,13 @@ import compiler.ir.IrOpcode;
 class IrInitializationCalls {
 	/** What each function the walk of what initialization calls reads calls (`IrInitCalls.calls`). */
 	@:processWide("a contribution's declaration, only ever read")
-	public static final CALLS = new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrInitCalls>("ir-init-calls",
+	public static final CALLS = new compiler.ir.reuse.IrContributionKey<IrInitCalls>("ir-init-calls",
 		IrInitCalls.same, IrInitCalls.write,
 		IrInitCalls.readStored);
 
 	/** What each function stores for the walk of what initialization calls (`IrInitCalls.stores`), for the static null checks. */
 	@:processWide("a contribution's declaration, only ever read")
-	public static final STORES = new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrInitCalls>("ir-init-stores",
+	public static final STORES = new compiler.ir.reuse.IrContributionKey<IrInitCalls>("ir-init-stores",
 		IrInitCalls.same, IrInitCalls.write,
 		IrInitCalls.readStored);
 

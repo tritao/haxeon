@@ -12,7 +12,7 @@ class PositionalName {
 	/** Each lambda's code fingerprint, with the C natives it was taken against (`fingerprint`). */
 	@:processWide("a contribution's declaration, only ever read")
 	public static final PRINTS =
-		new compiler.ir.reuse.IrStageMemos.IrContributionKey<PositionalPrint>("ir-positional-prints",
+		new compiler.ir.reuse.IrContributionKey<PositionalPrint>("ir-positional-prints",
 		PositionalPrint.same, PositionalPrint.write, PositionalPrint.read);
 
 	/**

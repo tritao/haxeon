@@ -23,7 +23,7 @@ import compiler.ir.analysis.IrScratchArena;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrStageMemos;
-import compiler.ir.reuse.IrStageMemos.IrStepKey;
+import compiler.ir.reuse.IrStepKey;
 import haxe.ds.ReadOnlyArray;
 import std.memory.Arena;
 import std.memory.Arena.ArenaSlice;

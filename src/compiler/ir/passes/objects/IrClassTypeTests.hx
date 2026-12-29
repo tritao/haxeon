@@ -35,7 +35,7 @@ class IrClassTypeTests extends IrFunctionPass {
 	public static inline final STAGE = "class-type-tests";
 	/** Each helper with the ranges it was made from, by the helper's name, kept with the store. */
 	@:processWide("a contribution's declaration, only ever read")
-	public static final PLANS = new compiler.ir.reuse.IrStageMemos.IrKeptKey<IrClassTypeTestPlan>("ir-type-test-plans",
+	public static final PLANS = new compiler.ir.reuse.IrKeptKey<IrClassTypeTestPlan>("ir-type-test-plans",
 		IrClassTypeTestPlan.same, IrClassTypeTestPlan.write, IrClassTypeTestPlan.read);
 
 	public static inline final PREFIX = "$type-test:";
@@ -160,7 +160,7 @@ class IrClassTypeTests extends IrFunctionPass {
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {}
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
 		var sameObjects = stage.sameObjects(index.objects());
 		var sameInterfaces = stage.sameInterfaces(index.interfaces());

@@ -270,7 +270,7 @@ private class ValueArrayFunctionIndex {
 
 	/** Places every function of `functions` by the array types `named` says it names (`placeType`). */
 	public function placeNamed(functions:Array<IrFunction>,
-			named:compiler.ir.reuse.IrStageMemos.IrContributionSummary<Int>):Void {
+			named:compiler.ir.reuse.IrContributionSummary<Int>):Void {
 		for (position in 0...functions.length)
 			for (key in named.namedBy(functions[position]))
 				placeType(position, named.item(key));
@@ -366,8 +366,8 @@ class IrValueArrayProgramRewrite {
 
 	/** The array types each function names (`IrContributionSummary`). */
 	@:processWide("a step's declaration, only ever read")
-	public static final ARRAY_TYPES = new compiler.ir.reuse.IrStageMemos.IrSummaryKey<Int>("array-types",
-		compiler.ir.reuse.IrStageMemos.IrSummaryItems.typeIds());
+	public static final ARRAY_TYPES = new compiler.ir.reuse.IrContributionSummary.IrSummaryKey<Int>("array-types",
+		compiler.ir.reuse.IrSummaryItems.typeIds());
 
 	/**
 	 * Whether an array of `element` keeps value objects inline, as a value array: `element` is a value object, or an
@@ -509,7 +509,7 @@ class IrValueArrayProgramRewrite {
 	 * Rewrites one dirty function against the cached value-array element plans without scanning the whole program.
 	 * Returns null if any new helper, native, or unknown element would be required (caller falls back to full rewrite).
 	 */
-	static function rewriteSingleCached(src:IrFunction, kept:compiler.ir.reuse.IrStageMemos.IrValueArrayRewriteCache,
+	static function rewriteSingleCached(src:IrFunction, kept:compiler.ir.reuse.IrWarmRecords.IrValueArrayRewriteCache,
 			enums:Array<IrEnum>, scratch:IrPassScratch,
 			requestedHelpers:SymbolMap<Bool>):Null<IrFunction> {
 		var objects = kept.objectTable;
@@ -635,7 +635,7 @@ class IrValueArrayProgramRewrite {
 				factoryId = IrSymbol.of(IrArrayFactory.NAME).id,
 				functions = program.functions,
 				prevIn = cache.functionsIn,
-				kept:compiler.ir.reuse.IrStageMemos.IrValueArrayRewriteCache = cache;
+				kept:compiler.ir.reuse.IrWarmRecords.IrValueArrayRewriteCache = cache;
 			// Told what changed since the functions `functionsIn` holds, only those and what follows the producer's prefix differ.
 			var candidates = told != null && toldPrevious == cache.received ? told : null,
 				scanFrom = candidates != null ? toldPrefix : 0,
@@ -764,7 +764,7 @@ class IrValueArrayProgramRewrite {
 			cacheOriginNames:Null<Array<String>> = canCache ? [] : null,
 			cacheDerivedSlots:Null<Array<Int>> = canCache ? [] : null,
 			cacheSpaceNames:Null<Array<String>> = canCache ? [] : null,
-			cacheElements:Null<Array<compiler.ir.reuse.IrStageMemos.IrValueArrayCachedElement>> = canCache ? [] : null,
+			cacheElements:Null<Array<compiler.ir.reuse.IrWarmRecords.IrValueArrayCachedElement>> = canCache ? [] : null,
 			cacheObjectTable:Null<IrObjectTable> = null,
 			cacheAdapterNames:Null<SymbolMap<Bool>> = canCache ? new SymbolMap() : null;
 		var values = new SymbolMap<Bool>(),
@@ -1196,7 +1196,7 @@ class IrValueArrayProgramRewrite {
 			?sharedState:ValueArrayProgramState, ?cachedObjects:IrObjectTable,
 			?cacheOriginNames:Array<String>, ?cacheDerivedSlots:Array<Int>,
 			?cacheSpaceNames:Array<String>,
-			?cacheElements:Array<compiler.ir.reuse.IrStageMemos.IrValueArrayCachedElement>):Void {
+			?cacheElements:Array<compiler.ir.reuse.IrWarmRecords.IrValueArrayCachedElement>):Void {
 		var shared = sharedState ?? ValueArrayProgramState.of(program),
 			beforeObjects = program.objects.length,
 			beforeFunctions = program.functions.length;
@@ -1701,7 +1701,7 @@ private class ValueArrayElementPass extends compiler.ir.pipeline.IrFunctionPass 
 	override public function appendsOnly():Bool
 		return true;
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool
 		return stage.samePartFact(part, element());
 

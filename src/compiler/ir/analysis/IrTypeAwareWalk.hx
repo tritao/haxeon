@@ -19,7 +19,7 @@ import compiler.ir.analysis.IrEdges.IrEdgeKind;
 import compiler.ir.analysis.IrReachability.IrConstructed;
 import compiler.ir.analysis.PreparedEdges;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
-import compiler.ir.reuse.IrStageMemos.IrWalkKey;
+import compiler.ir.reuse.IrStepKey.IrWalkKey;
 import compiler.ir.reuse.IrWalkMemo.IrWalkGrowth;
 
 /** What a walk starts from: function names that are reached whatever calls them, and types that exist from the start. */
@@ -322,27 +322,27 @@ class IrTypeAwareWalk {
 	}
 
 	/** Codec for persisting an `IrWalkResult` in `IrWalkMemo.persistResultAs` (ADR 0025 decision 9). */
-	public static function resultCodec():compiler.ir.reuse.IrStageMemos.IrResultCodec<IrWalkResult>
-		return new compiler.ir.reuse.IrStageMemos.IrResultCodec<IrWalkResult>((result, _, output) -> {
-			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeSymbolSet(result.reached, output);
-			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.createdClasses, output);
-			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.demanded, output);
+	public static function resultCodec():compiler.ir.reuse.IrResultCodec<IrWalkResult>
+		return new compiler.ir.reuse.IrResultCodec<IrWalkResult>((result, _, output) -> {
+			compiler.ir.reuse.IrResultCodec.writeSymbolSet(result.reached, output);
+			compiler.ir.reuse.IrResultCodec.writeNameSet(result.createdClasses, output);
+			compiler.ir.reuse.IrResultCodec.writeNameSet(result.demanded, output);
 			output.int(result.missingProviders.length);
 			for (missing in result.missingProviders)
 				output.text(missing);
 			output.int(result.providersReached);
-			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeSymbolSet(result.declarationOnly, output);
-			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeSymbolSet(result.calledNatives, output);
-			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeSymbolSet(result.readGlobals, output);
+			compiler.ir.reuse.IrResultCodec.writeSymbolSet(result.declarationOnly, output);
+			compiler.ir.reuse.IrResultCodec.writeSymbolSet(result.calledNatives, output);
+			compiler.ir.reuse.IrResultCodec.writeSymbolSet(result.readGlobals, output);
 		}, (_, input) -> {
-			var reached = compiler.ir.reuse.IrStageMemos.IrResultCodec.readSymbolSet(input),
-				createdClasses = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
-				demanded = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
+			var reached = compiler.ir.reuse.IrResultCodec.readSymbolSet(input),
+				createdClasses = compiler.ir.reuse.IrResultCodec.readNameSet(input),
+				demanded = compiler.ir.reuse.IrResultCodec.readNameSet(input),
 				missingProviders = [for (_ in 0...input.count()) input.text()],
 				providersReached = input.int(),
-				declarationOnly = compiler.ir.reuse.IrStageMemos.IrResultCodec.readSymbolSet(input),
-				calledNatives = compiler.ir.reuse.IrStageMemos.IrResultCodec.readSymbolSet(input),
-				readGlobals = compiler.ir.reuse.IrStageMemos.IrResultCodec.readSymbolSet(input);
+				declarationOnly = compiler.ir.reuse.IrResultCodec.readSymbolSet(input),
+				calledNatives = compiler.ir.reuse.IrResultCodec.readSymbolSet(input),
+				readGlobals = compiler.ir.reuse.IrResultCodec.readSymbolSet(input);
 			{
 				reached: reached,
 				createdClasses: createdClasses,

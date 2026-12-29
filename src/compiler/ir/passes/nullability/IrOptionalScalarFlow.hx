@@ -31,6 +31,9 @@ import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrWalkTables;
+import compiler.ir.reuse.IrStepKey;
+import compiler.ir.reuse.IrResultCodec.IrStepCodec;
+import compiler.ir.reuse.IrWarmRecords.IrOptionalScalarFlowCache;
 
 private typedef OptionalAlias = {
 	final root:Int;
@@ -237,7 +240,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	override public function appendsOnly():Bool
 		return true;
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries, summariesChanged:Bool,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries, summariesChanged:Bool,
 			signaturesChanged:Bool):Bool {
 		var sameO = stage.sameObjects(declarations);
 		var token:Dynamic = cacheHit != null ? cacheHit : (pendingCache != null ? pendingCache : this);

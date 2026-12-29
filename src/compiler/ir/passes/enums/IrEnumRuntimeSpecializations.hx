@@ -28,16 +28,16 @@ class IrEnumRuntimeSpecializations {
 		}
 
 	/** The summary of the enums each function names, read at the stage `site` (`materialize`). */
-	public static function mentionsAt(site:String):compiler.ir.reuse.IrStageMemos.IrSummaryKey<String>
-		return new compiler.ir.reuse.IrStageMemos.IrSummaryKey<String>("enum-mentions:" + site,
-			compiler.ir.reuse.IrStageMemos.IrSummaryItems.texts());
+	public static function mentionsAt(site:String):compiler.ir.reuse.IrContributionSummary.IrSummaryKey<String>
+		return new compiler.ir.reuse.IrContributionSummary.IrSummaryKey<String>("enum-mentions:" + site,
+			compiler.ir.reuse.IrSummaryItems.texts());
 
 	/**
 	 * The specialized enums `functions` name in their signatures, values and type values: in a session, the summary `mentions` of
 	 * what each names (`IrContributionSummary`), read again only of a function that changed; else read now.
 	 */
 	static function mentionsOf(functions:Array<IrFunction>,
-			mentions:compiler.ir.reuse.IrStageMemos.IrSummaryKey<String>,
+			mentions:compiler.ir.reuse.IrContributionSummary.IrSummaryKey<String>,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
 			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Array<String> {
 		// Each thread that reads marks the types it has seen in marks of its own.
@@ -81,7 +81,7 @@ class IrEnumRuntimeSpecializations {
 
 	public static function materialize(enums:Array<IrEnum>, functions:Array<IrFunction>, objects:Array<IrObject>,
 			staticFields:Array<IrStaticField>, natives:Array<IrNative>, interfaces:Array<IrInterface>,
-			cNatives:Array<IrCNative>, mentions:compiler.ir.reuse.IrStageMemos.IrSummaryKey<String>,
+			cNatives:Array<IrCNative>, mentions:compiler.ir.reuse.IrContributionSummary.IrSummaryKey<String>,
 			?stageMemos:compiler.ir.reuse.IrStageMemos,
 			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Array<IrEnum> {
 		var asked = mentionsOf(functions, mentions, stageMemos, run);

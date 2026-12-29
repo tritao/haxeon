@@ -1,16 +1,16 @@
 package compiler.ir.pipeline;
 
 import compiler.core.InternalError;
-import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
 import compiler.ir.IrSymbol;
+import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.pipeline.IrFunctionPass.IrStageRun;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrFunctionList;
 import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.reuse.IrStageMemos;
-import compiler.ir.reuse.IrStageMemos.IrStageQueries;
+import compiler.ir.reuse.IrStageQueries;
 import compiler.ir.reuse.IrWalkTables;
 import compiler.query.NarrowColumn;
 
@@ -1777,7 +1777,7 @@ class IrFunctionStages {
 	static inline final DERIVED = "ir-derived";
 
 	/** The kinds the stages share (`derived`, the functions a stage's `finish` adds). */
-	public static function sharedStages():Array<compiler.ir.reuse.IrStageMemos.IrSharedStage>
+	public static function sharedStages():Array<compiler.ir.reuse.IrMemoDeclarations.IrSharedStage>
 		return [{name: DERIVED, settles: true}, {name: ADDED, settles: true}];
 
 	/** The slot of a function the run hands on without a memo (`IrFunctionPass.rewrites`): no slot's complement is. */

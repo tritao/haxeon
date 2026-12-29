@@ -150,7 +150,7 @@ class IrVerifyStage extends IrFunctionPass {
 	override public function fact(kind:Int, key:String):Int
 		return 0;
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
 		var sameT = stage.sameTables(program);
 		var sameF = stage.sameFlag(checkBodies);

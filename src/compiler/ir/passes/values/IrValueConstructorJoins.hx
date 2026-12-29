@@ -12,6 +12,7 @@ import compiler.ir.IrPassScratch;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
+import compiler.ir.reuse.IrWarmRecords.IrValueConstructorJoinsCache;
 
 /**
  * Fused pre-scalar-arguments per-function stage combining:
@@ -184,7 +185,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 		}
 	}
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
 		var known = stageMemos == null ? null : stageMemos.valueConstructorJoinsCache.get();
 		var token:Dynamic = cacheHit != null ? cacheHit : (known != null ? known : this);

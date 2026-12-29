@@ -426,7 +426,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	/** What each function's body reads of its parameters, by version (`IrParameterReads`). */
 	@:processWide("a contribution's declaration, only ever read")
 	public static final READS =
-		new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrParameterReads>("ir-parameter-reads",
+		new compiler.ir.reuse.IrContributionKey<IrParameterReads>("ir-parameter-reads",
 		IrParameterReads.same, IrParameterReads.write, IrParameterReads.read);
 
 	/** Pipeline stage factory (`IrPipeline.target`). */
@@ -548,7 +548,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	 * passes them to so brings no fact up to date. The run asks with `summariesChanged` set only where it brings every fact anyway
 	 * (this pass has no summaries): then this only records the objects.
 	 */
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries, summariesChanged:Bool,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries, summariesChanged:Bool,
 			signaturesChanged:Bool):Bool {
 		var sameObjects = stage.sameObjects(objectList);
 		var run = stage.lastRunState(null), last = run == null ? null : run.lastInput;

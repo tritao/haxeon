@@ -25,8 +25,8 @@ import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
-import compiler.ir.reuse.IrStageMemos.IrStepKey;
-import compiler.ir.reuse.IrStageMemos.IrWalkKey;
+import compiler.ir.reuse.IrStepKey;
+import compiler.ir.reuse.IrStepKey.IrWalkKey;
 import compiler.ir.reuse.IrWalkMemo;
 
 /** Flattened layout of one constructor case of a boxed enum whose struct payloads are held inline. */
@@ -59,7 +59,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 	/** Each function's payload-escape record (`IrEnumPayloadEscapeRecord`). */
 	@:processWide("a contribution's declaration, only ever read")
 	public static final ESCAPES =
-		new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrEnumPayloadEscapeRecord>("ir-enum-payload-escapes",
+		new compiler.ir.reuse.IrContributionKey<IrEnumPayloadEscapeRecord>("ir-enum-payload-escapes",
 		IrEnumPayloadEscapeRecord.same,
 		IrEnumPayloadEscapeRecord.write, IrEnumPayloadEscapeRecord.readStored);
 
@@ -73,7 +73,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 	@:processWide("a step's declaration, only ever read")
 	public static final CHOICE =
 		IrStepKey.withValues("inline-enum-payloads-choice", IrEnumPayloadEscapeRecord.same, ESCAPES,
-		compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet(), IrEnumPayloadEscapeRecord.inert,
+		compiler.ir.reuse.IrResultCodec.nameSet(), IrEnumPayloadEscapeRecord.inert,
 		ReadsProviders, IgnoresInertMethods, compiler.ir.analysis.IrEnumEscapeReach.inertMethodSignature);
 
 	public static inline final STD_STRING_WRAPPER_NAME = "$enum-payload-std-string";
@@ -228,7 +228,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 		return {cases: casePlans, signature: sigParts.join(";")};
 	}
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool
 		return stage.sameLayoutPrint(factSignature);
 
@@ -965,20 +965,20 @@ class IrEnumPayloadEscapeRecord {
 
 	public static function write(record:IrEnumPayloadEscapeRecord, table:compiler.ir.codec.IrFunctionTable,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
-		compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(record.escaped, table, output);
+		compiler.ir.reuse.IrSummaryItems.writeTypeIds(record.escaped, table, output);
 		output.int(record.callees.length);
 		for (index in 0...record.callees.length) {
 			output.text(record.callees[index]);
 			output.int(record.arguments[index * 2]);
 			output.int(table.typeIndex(IrTypeIds.type(record.arguments[index * 2 + 1])));
 		}
-		compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(record.closures, table, output);
-		compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(record.kindTypes, table, output);
+		compiler.ir.reuse.IrSummaryItems.writeTypeIds(record.closures, table, output);
+		compiler.ir.reuse.IrSummaryItems.writeTypeIds(record.kindTypes, table, output);
 	}
 
 	public static function readStored(table:compiler.ir.codec.IrFunctionTable,
 			input:compiler.query.QueryStore.QueryStoreReader):IrEnumPayloadEscapeRecord {
-		var escaped = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input),
+		var escaped = compiler.ir.reuse.IrSummaryItems.readTypeIds(table, input),
 			calleeCount = input.count(),
 			callees:Array<String> = [],
 			arguments:Array<Int> = [];
@@ -987,8 +987,8 @@ class IrEnumPayloadEscapeRecord {
 			arguments.push(input.int());
 			arguments.push(IrTypeIds.id(table.typeAt(input.int())));
 		}
-		var closures = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input),
-			kindTypes = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input);
+		var closures = compiler.ir.reuse.IrSummaryItems.readTypeIds(table, input),
+			kindTypes = compiler.ir.reuse.IrSummaryItems.readTypeIds(table, input);
 		if (escaped.length + callees.length + closures.length + kindTypes.length == 0)
 			return NONE;
 		var record = new IrEnumPayloadEscapeRecord();

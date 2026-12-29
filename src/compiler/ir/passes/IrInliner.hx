@@ -32,17 +32,17 @@ import compiler.ir.IrVerifier;
 import compiler.ir.pipeline.TargetProfile;
 
 import compiler.core.InternalError;
-import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
+import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.pipeline.IrFunctionPass.IrFactSource;
 import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.reuse.IrStageMemos;
+import compiler.ir.reuse.IrStepKey;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryRead;
 import compiler.query.WrittenQueryKind;
-import compiler.ir.reuse.IrStageMemos.IrStepKey;
 
 /**
  * A function's inlined form as the inliner's kind keeps it (`IrInlineQueries.forms`): no body when no caller may splice it, and
@@ -1127,7 +1127,7 @@ private class IrInlineBudget {
 class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCopyElision.IrCopyElisionCallees {
 	/** What each function's source calls (`IrCallEdges`), which the call graph's components read. */
 	@:processWide("a contribution's declaration, only ever read")
-	public static final CALL_EDGES = new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrCallEdges>("ir-call-edges",
+	public static final CALL_EDGES = new compiler.ir.reuse.IrContributionKey<IrCallEdges>("ir-call-edges",
 		IrCallEdges.same, IrCallEdges.write,
 		IrCallEdges.readStored);
 
@@ -1160,7 +1160,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 */
 	@:processWide("a step's declaration, only ever read")
 	public static final COMPONENTS = IrStepKey.withValues("inliner-components", IrCallEdges.sameCalls, CALL_EDGES,
-		compiler.ir.reuse.IrStageMemos.IrResultCodec.functionKeyMap(), IrCallEdges.inert,
+		compiler.ir.reuse.IrResultCodec.functionKeyMap(), IrCallEdges.inert,
 		compiler.ir.reuse.IrWalkMemo.IrProviderDependency.IgnoresProviders);
 
 	// The kinds of the stage's facts (`fact`), each keyed by a name. What a function's inlining reads of the program is these, what

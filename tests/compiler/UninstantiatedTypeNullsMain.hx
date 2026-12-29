@@ -42,7 +42,7 @@ class UninstantiatedTypeNullsMain {
 			dead:IrFunction):Void {
 		var db = new compiler.query.QueryDatabase(),
 			summary = new compiler.query.QuerySummary("test type creations");
-		var kept = new compiler.ir.reuse.IrStageMemos.IrContributionSummary<IrTypeCreation>(db.register(summary));
+		var kept = new compiler.ir.reuse.IrContributionSummary<IrTypeCreation>(db.register(summary));
 		// The revision a function was last read at: each read gives its contribution again, though it be the same.
 		function readAt(fn:IrFunction):Int
 			return @:privateAccess summary.givenAt[fn.symbol.functionKey()];
@@ -119,8 +119,8 @@ class UninstantiatedTypeNullsMain {
 			dead:IrFunction):Void {
 		var db = new compiler.query.QueryDatabase(),
 			kept = new compiler.ir
-				.reuse.IrStageMemos.IrContributionSummary<IrTypeCreation>(db.register(new compiler.query.QuerySummary("test held creations"))),
-			held = new compiler.ir.reuse.IrStageMemos.IrWarmCache<compiler.ir.reuse.IrStageMemos.IrCreatedTypes>([],
+				.reuse.IrContributionSummary<IrTypeCreation>(db.register(new compiler.query.QuerySummary("test held creations"))),
+			held = new compiler.ir.reuse.IrWarmCache<compiler.ir.reuse.IrWarmRecords.IrCreatedTypes>([],
 				"test held types");
 		held.register(db);
 		var declarations = compiler.ir.IrProgramIndex.ofTables(objects, interfaces),

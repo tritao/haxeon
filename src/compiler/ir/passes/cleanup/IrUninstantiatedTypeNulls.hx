@@ -11,7 +11,7 @@ import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionPass.IrStageRun;
 import compiler.ir.reuse.IrFactReader;
-import compiler.ir.reuse.IrStageMemos.IrCreatedTypes;
+import compiler.ir.reuse.IrWarmRecords.IrCreatedTypes;
 
 /**
  * One way a function lets the program create a type, read from the function alone: it makes `type` or takes one from a cast, a
@@ -134,8 +134,8 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 	/** How each function lets the program create a type (`IrTypeCreation`). */
 	@:processWide("a step's declaration, only ever read")
 	public static final CREATIONS =
-		new compiler.ir.reuse.IrStageMemos.IrSummaryKey<IrTypeCreation>("type-creations",
-		new compiler.ir.reuse.IrStageMemos.IrSummaryItems<IrTypeCreation>((_, _, _) -> {},
+		new compiler.ir.reuse.IrContributionSummary.IrSummaryKey<IrTypeCreation>("type-creations",
+		new compiler.ir.reuse.IrSummaryItems<IrTypeCreation>((_, _, _) -> {},
 		(_, _, text) -> IrTypeCreation.ofText(text)));
 
 	static inline final TYPE_CREATED = 0;
@@ -146,7 +146,7 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 	 * In a session, the creations of the reached functions as a summary of its database (`database`): a run reads the functions
 	 * that are new to it and takes the rest as kept.
 	 */
-	final creations:Null<compiler.ir.reuse.IrStageMemos.IrContributionSummary<IrTypeCreation>>;
+	final creations:Null<compiler.ir.reuse.IrContributionSummary<IrTypeCreation>>;
 
 	final database:Null<compiler.query.QueryDatabase>;
 
@@ -154,7 +154,7 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 	final memos:Null<compiler.ir.reuse.IrStageMemos>;
 
 	/** In a session, what the last run worked out (`IrCreatedTypes`), which holds while nothing it was worked out from changed. */
-	final held:Null<compiler.ir.reuse.IrStageMemos.IrWarmCache<IrCreatedTypes>>;
+	final held:Null<compiler.ir.reuse.IrWarmCache<IrCreatedTypes>>;
 
 	var createdTypes:Map<String, Bool> = [];
 	var allTypesCreated = false;
@@ -170,8 +170,8 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 
 	public function new(scratch:IrPassScratch, reached:Null<compiler.core.Symbol.SymbolMap<Bool>>,
 			index:compiler.ir.IrProgramIndex, ?database:compiler.query.QueryDatabase,
-			?creations:compiler.ir.reuse.IrStageMemos.IrContributionSummary<IrTypeCreation>,
-			?held:compiler.ir.reuse.IrStageMemos.IrWarmCache<IrCreatedTypes>,
+			?creations:compiler.ir.reuse.IrContributionSummary<IrTypeCreation>,
+			?held:compiler.ir.reuse.IrWarmCache<IrCreatedTypes>,
 			?memos:compiler.ir.reuse.IrStageMemos) {
 		this.held = held;
 		this.memos = memos;
@@ -263,7 +263,7 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 	}
 
 	/** The facts read the created types and the declarations, which are the last run's objects when it held. */
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries, summariesChanged:Bool,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries, summariesChanged:Bool,
 			signaturesChanged:Bool):Bool
 		return stage.sameExtra(createdTypes);
 

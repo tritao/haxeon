@@ -47,11 +47,11 @@ class IrInterfaceDispatch {
 	/** The interface methods each function calls (`IrContributionSummary`). */
 	@:processWide("a step's declaration, only ever read")
 	public static final CALL_REQUESTS =
-		new compiler.ir.reuse.IrStageMemos.IrSummaryKey<String>("interface-call-requests",
-		compiler.ir.reuse.IrStageMemos.IrSummaryItems.texts());
+		new compiler.ir.reuse.IrContributionSummary.IrSummaryKey<String>("interface-call-requests",
+		compiler.ir.reuse.IrSummaryItems.texts());
 
 	public static final PLANS =
-		new compiler.ir.reuse.IrStageMemos.IrKeptKey<IrInterfaceDispatchPlan>("ir-dispatch-plans",
+		new compiler.ir.reuse.IrKeptKey<IrInterfaceDispatchPlan>("ir-dispatch-plans",
 		(left, right) -> left == right, IrInterfaceDispatchPlan.write, IrInterfaceDispatchPlan.read);
 
 	public static inline final PREFIX = "$interface-call:";
@@ -1130,7 +1130,7 @@ class IrInterfaceCalls extends IrFunctionPass {
 	override public function rewrites():Null<Array<IrOpcode>>
 		return [IrOpcode.MethodCall];
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool
 		return stage.sameObjects(declarations.objects());
 

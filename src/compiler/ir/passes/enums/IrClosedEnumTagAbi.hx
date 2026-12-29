@@ -20,9 +20,9 @@ import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrWalkMemo;
-import compiler.ir.reuse.IrStageMemos.IrSummaryItems;
-import compiler.ir.reuse.IrStageMemos.IrStepKey;
-import compiler.ir.reuse.IrStageMemos.IrWalkKey;
+import compiler.ir.reuse.IrSummaryItems;
+import compiler.ir.reuse.IrStepKey;
+import compiler.ir.reuse.IrStepKey.IrWalkKey;
 
 /**
  * Project an unobserved nominal tag to its integer ABI, including ordinary integer arrays. On IR bodies
@@ -37,7 +37,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 	/** What each function lets escape (`IrTagEscapeRecord`). */
 	@:processWide("a contribution's declaration, only ever read")
 	public static final ESCAPES = new compiler.ir
-		.reuse.IrStageMemos.IrContributionKey<IrTagEscapeRecord>("ir-tag-escapes", IrTagEscapeRecord.same,
+		.reuse.IrContributionKey<IrTagEscapeRecord>("ir-tag-escapes", IrTagEscapeRecord.same,
 		IrTagEscapeRecord.write, IrTagEscapeRecord.readStored);
 
 	/** The escape reach of the closed tags' choice, a session's walk (`IrEnumEscapeReach.collectWalked`). */
@@ -50,7 +50,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 	@:processWide("a step's declaration, only ever read")
 	public static final CHOICE =
 		IrStepKey.withValues("closed-tag-choice", IrTagEscapeRecord.same, ESCAPES,
-		compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet(), IrTagEscapeRecord.inert,
+		compiler.ir.reuse.IrResultCodec.nameSet(), IrTagEscapeRecord.inert,
 		ReadsProviders, IgnoresInertMethods, compiler.ir.analysis.IrEnumEscapeReach.inertMethodSignature);
 
 	/** The fact of an enum tag: 1 when it is closed. */
@@ -250,7 +250,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 	override public function summarize(fn:IrFunction):Int
 		return 0;
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
 		var known = closedSource;
 		var sameC = stage.sameExtra(known);

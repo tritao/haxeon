@@ -36,9 +36,9 @@ class IrRuntimeSurface {
 	 * memoized across builds by `IrRuntimeNeeds` so unchanged functions are not decoded from the query store.
 	 */
 	@:processWide("a step's declaration, only ever read")
-	public static final NEEDS_STEP = compiler.ir.reuse.IrStageMemos.IrStepKey.withValues("runtime-surface-needs",
+	public static final NEEDS_STEP = compiler.ir.reuse.IrStepKey.withValues("runtime-surface-needs",
 		IrRuntimeNeeds.same, IrProgramAssembler.RUNTIME_NEEDS,
-		new compiler.ir.reuse.IrStageMemos.IrResultCodec<IrRuntimeSurfaceSummary>((summary, _, output) -> {
+		new compiler.ir.reuse.IrResultCodec<IrRuntimeSurfaceSummary>((summary, _, output) -> {
 			output.int(summary.flags);
 			output.count(summary.fastPaths.length);
 			for (name in summary.fastPaths)

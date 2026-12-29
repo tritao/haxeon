@@ -73,7 +73,7 @@ class IrConstantBranches extends IrFunctionPass {
 		return constant == null ? NOT_CONSTANT : constant;
 	}
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool
 		return !summariesChanged;
 

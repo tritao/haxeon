@@ -199,7 +199,7 @@ class IrDevirtualization extends IrFunctionPass {
 		}
 	}
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
 		var p = program;
 		var sameT = p != null && stage.sameTables(p);

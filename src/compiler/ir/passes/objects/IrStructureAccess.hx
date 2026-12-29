@@ -207,7 +207,7 @@ class IrStructureAccess extends IrFunctionPass {
 		return true;
 
 	/** The facts are how the records store their fields and the target profile flags for synthesized helpers. */
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
 		var sameObjects = stage.sameObjects(objectList),
 			sameProfile = stage.sameExtra(IrTargetLowering.profileFlagsOf(profile));

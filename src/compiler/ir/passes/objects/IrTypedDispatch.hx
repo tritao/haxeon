@@ -37,11 +37,12 @@ class IrTypedDispatchSite {
 	/** The stage's name, which the helpers it derives are a part of (`IrDerivedHelpers`). */
 	public final name:String;
 
-	public final requests:compiler.ir.reuse.IrStageMemos.IrSummaryKey<IrTypedDispatchRequest>;
+	public final requests:compiler.ir.reuse.IrContributionSummary.IrSummaryKey<IrTypedDispatchRequest>;
 
 	public function new(name:String) {
 		this.name = name;
-		requests = new compiler.ir.reuse.IrStageMemos.IrSummaryKey<IrTypedDispatchRequest>("interface-requests:" + name,
+		requests = new compiler.ir
+			.reuse.IrContributionSummary.IrSummaryKey<IrTypedDispatchRequest>("interface-requests:" + name,
 			IrTypedDispatch.summaryItems());
 	}
 }
@@ -57,13 +58,13 @@ class IrTypedDispatch {
 	public static final AT_DISPATCH = new IrTypedDispatchSite("typed-interface-dispatch");
 
 	/** How a summary of requests is stored (`IrSummaryKey`). */
-	public static function summaryItems():compiler.ir.reuse.IrStageMemos.IrSummaryItems<IrTypedDispatchRequest>
-		return new compiler.ir.reuse.IrStageMemos.IrSummaryItems<IrTypedDispatchRequest>((request, table, output) -> {
+	public static function summaryItems():compiler.ir.reuse.IrSummaryItems<IrTypedDispatchRequest>
+		return new compiler.ir.reuse.IrSummaryItems<IrTypedDispatchRequest>((request, table, output) -> {
 			output.text(request.name);
-			compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypes(request.arguments, table, output);
+			compiler.ir.reuse.IrSummaryItems.writeTypes(request.arguments, table, output);
 			output.int(table.typeIndex(request.result));
 		}, (table, input, _) -> {
-			var name = input.text(), arguments = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypes(table, input);
+			var name = input.text(), arguments = compiler.ir.reuse.IrSummaryItems.readTypes(table, input);
 			({name: name, arguments: arguments, result: table.typeAt(input.int())}:IrTypedDispatchRequest);
 		});
 
@@ -392,7 +393,7 @@ class IrTypedDispatch {
 		// What each dispatcher is made of, by its name: what its helpers read (`DISPATCH`).
 		var plans:Map<String, String> = [];
 		helpers.print = (_, key) -> plans.get(key) ?? "";
-		var placements:Null<Array<compiler.ir.reuse.IrStageMemos.IrTypedDispatchPlacement>> = cacheInput != null
+		var placements:Null<Array<compiler.ir.reuse.IrWarmRecords.IrTypedDispatchPlacement>> = cacheInput != null
 			? [] : null;
 		var sensitiveNames:Null<SymbolMap<Bool>> = cacheInput != null ? new SymbolMap<Bool>() : null;
 		function add(made:IrFunction):Void {
@@ -587,7 +588,7 @@ class IrTypedDispatch {
 			}
 			var savedFunctionsIn:Array<IrFunction> = cacheInput,
 				savedSensitiveNames:SymbolMap<Bool> = sensitiveNames,
-				savedPlacements:Array<compiler.ir.reuse.IrStageMemos.IrTypedDispatchPlacement> = placements;
+				savedPlacements:Array<compiler.ir.reuse.IrWarmRecords.IrTypedDispatchPlacement> = placements;
 			stageMemos.typedDispatchCaches.setAt(cacheSite, {
 				received: received,
 				requests: [for (item in sorted) {
@@ -747,7 +748,7 @@ class IrTypedInterfaceCalls extends IrFunctionPass {
 	override public function appendsOnly():Bool
 		return true;
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
 		var objSame = stage.sameObjects(declarations.objects());
 		var intSame = stage.sameInterfaces(declarations.interfaces());
