@@ -74,10 +74,10 @@ sum of the resident set (RSS) of every process in the server's systemd scope, so
 detaches, and counts pages two of them share twice. RSS also has the parts of program files that are mapped in. Without a
 systemd user session it covers the server's descendants only, and the run says so.
 
-**First colors can be incomplete.** rust-analyzer colors a file before it has loaded the program, and leaves out what it
-does not know yet. `cold_tokens` is then the time of an incomplete answer; `how.cold_partial` says how many of the tokens
-it had, and the tables mark it. Compare `cold_ready` instead. The client says it cannot refresh colors, so a server that
-could give provisional ones to be replaced later (Haxeon) gives the final ones.
+**First colors can be incomplete.** The client says it can refresh colors (`workspace/semanticTokens/refresh`), as VS Code
+does, so a server may color a file before it has loaded the program: rust-analyzer leaves out what it does not know yet, and
+Haxeon colors the file from its text alone. `cold_tokens` is then the time of an incomplete answer; `how.cold_partial` says
+how many of the tokens it had, and the tables mark it. Compare `cold_ready` for the time to complete results.
 
 ## What is checked
 

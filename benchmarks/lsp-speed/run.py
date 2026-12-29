@@ -147,8 +147,9 @@ def client_capabilities():
         window=dict(workDoneProgress=True, showMessage={}),
         workspace=dict(configuration=True, workspaceFolders=True, didChangeConfiguration=dict(dynamicRegistration=True),
                        didChangeWatchedFiles=dict(dynamicRegistration=True), diagnostics=dict(refreshSupport=True),
-                       # Not offered, so that a server does not answer with provisional colors it would later replace.
-                       semanticTokens=dict(refreshSupport=False)),
+                       # As VS Code offers it: a server may answer with provisional colors and have the editor ask again,
+                       # which cold_tokens marks as partial.
+                       semanticTokens=dict(refreshSupport=True)),
         textDocument=dict(
             synchronization=dict(didSave=True),
             publishDiagnostics=dict(versionSupport=True, relatedInformation=True),
