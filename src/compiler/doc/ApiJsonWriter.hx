@@ -147,9 +147,10 @@ class ApiJsonWriter {
 				output.nothing();
 				return;
 			}
+			var inheritedDoc = inherited.documentation;
 			output.open();
 			output.string("from", inherited.from);
-			output.field("documentation", () -> documentation(output, inherited.documentation));
+			output.field("documentation", () -> documentation(output, inheritedDoc));
 			output.close();
 		});
 	}

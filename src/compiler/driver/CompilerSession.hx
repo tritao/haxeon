@@ -806,8 +806,10 @@ class CompilerSession {
 			} catch (error:haxe.Exception)
 				Sys.stderr().writeString("IR bodies stay in memory: " + error.message + "\n");
 		functions.forgetWritten();
-		if (unwritten == null && store != null)
-			coldBytes += ColdArena.during(store, () -> packCold(current));
+		if (unwritten == null && store != null) {
+			final active = current;
+			coldBytes += ColdArena.during(store, () -> packCold(active));
+		}
 		return unwritten;
 	}
 
