@@ -366,6 +366,49 @@ HL_PRIM int HL_NAME(__string_byte_at)( vstring *value, int offset ) {
 }
 DEFINE_PRIM(_I32,__string_byte_at,_STRING _I32);
 
+/*
+ * std.text.Storage's searches, over a String's bytes (a null one has none). An offset below 0 counts as 0, one past the end
+ * of the text as the end.
+ */
+HL_PRIM int HL_NAME(__string_byte_find)( vstring *text, vstring *needle, int from ) {
+	int total = hx_string_units(text), length = hx_string_units(needle);
+	if( from < 0 ) from = 0;
+	if( from > total - length ) return -1;
+	if( length == 0 ) return from;
+	const vbyte *data = hx_string_data(text), *search = hx_string_data(needle);
+	/* memchr finds each first byte a match could start at; a needle of one byte is found by that alone. */
+	const vbyte *at = data + from, *last = data + (total - length);
+	while( at <= last ) {
+		at = memchr(at, search[0], (size_t)(last - at) + 1);
+		if( at == NULL ) break;
+		if( length == 1 || memcmp(at + 1, search + 1, (size_t)length - 1) == 0 ) return (int)(at - data);
+		at++;
+	}
+	return -1;
+}
+DEFINE_PRIM(_I32,__string_byte_find,_STRING _STRING _I32);
+
+/* Where the last `needle` that ends at `before` or earlier starts; -1 when there is none. */
+HL_PRIM int HL_NAME(__string_byte_find_last)( vstring *text, vstring *needle, int before ) {
+	int total = hx_string_units(text), length = hx_string_units(needle);
+	if( before > total ) before = total;
+	if( before < length ) return -1;
+	if( length == 0 ) return before;
+	const vbyte *data = hx_string_data(text), *search = hx_string_data(needle);
+	for( int at = before - length; at >= 0; at-- )
+		if( data[at] == search[0] && memcmp(data + at, search, (size_t)length) == 0 ) return at;
+	return -1;
+}
+DEFINE_PRIM(_I32,__string_byte_find_last,_STRING _STRING _I32);
+
+/* Whether the first `length` bytes of `needle` are at byte `at` of `text`; false where either has not that many. */
+HL_PRIM bool HL_NAME(__string_byte_matches_at)( vstring *text, vstring *needle, int at, int length ) {
+	if( length <= 0 ) return true;
+	if( at < 0 || length > hx_string_units(needle) || at > hx_string_units(text) - length ) return false;
+	return memcmp(hx_string_data(text) + at, hx_string_data(needle), (size_t)length) == 0;
+}
+DEFINE_PRIM(_BOOL,__string_byte_matches_at,_STRING _STRING _I32 _I32);
+
 HL_PRIM vstring *HL_NAME(__string_byte_slice)( vstring *value, int start, int end ) {
 	int total = hx_string_units(value);
 	if( start < 0 ) start = 0;

@@ -552,6 +552,12 @@ class IrInterpreter {
 			case "__string_hash": stringHash(arguments[0]);
 			case "__string_utf8_length": Std.string(arguments[0]).byteLength();
 			case "__string_byte_at": utf8ByteAt(Std.string(arguments[0]), Std.int(arguments[1]));
+			case "__string_byte_find": Std.string(arguments[0]).utf8Bytes()
+				.indexOf(Std.string(arguments[1]), Std.int(arguments[2]));
+			case "__string_byte_find_last": utf8FindLast(Std.string(arguments[0]), Std.string(arguments[1]),
+				Std.int(arguments[2]));
+			case "__string_byte_matches_at": utf8MatchesAt(Std.string(arguments[0]), Std.string(arguments[1]),
+				Std.int(arguments[2]), Std.int(arguments[3]));
 			case "__string_byte_slice": haxe.io.Bytes.ofString(Std.string(arguments[0]))
 				.getString(Std.int(arguments[1]), Std.int(arguments[2]) - Std.int(arguments[1]));
 			case "__string_compare_full": compareUtf8(Std.string(arguments[0]), Std.string(arguments[1]));
@@ -1098,6 +1104,29 @@ class IrInterpreter {
 	static function utf16IndexOf(value:String, needle:String):Int {
 		var found = value.find(needle);
 		return found == null ? -1 : utf16Units(value.slice(value.startIndex(), found)).length;
+	}
+
+	/** `__string_byte_find_last`: where the last `needle` that ends at `before` or earlier starts, or -1. */
+	static function utf8FindLast(value:String, needle:String, before:Int):Int {
+		var length = needle.byteLength(),
+			end = before < value.byteLength() ? before : value.byteLength(),
+			at = end - length;
+		while (at >= 0 && !utf8MatchesAt(value, needle, at, length))
+			at--;
+		return at < 0 ? -1 : at;
+	}
+
+	/** `__string_byte_matches_at`: whether the first `length` bytes of `needle` are at byte `at` of `value`. */
+	static function utf8MatchesAt(value:String, needle:String, at:Int, length:Int):Bool {
+		if (length <= 0)
+			return true;
+		var bytes = value.utf8Bytes(), wanted = needle.utf8Bytes();
+		if (at < 0 || length > wanted.length || at > bytes.length - length)
+			return false;
+		for (index in 0...length)
+			if (bytes.get(at + index) != wanted.get(index))
+				return false;
+		return true;
 	}
 
 	/** `__string_byte_at`: the UTF-8 byte at `offset`, or -1 outside `value`. */

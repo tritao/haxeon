@@ -4,6 +4,7 @@ import std.encoding.Url;
 import std.fs.Path;
 import std.text.Format;
 import std.text.TextCursor;
+import std.text.TextIndex;
 
 // What ADR 0012 step 3 moved off integer positions answers the same on every target, with non-ASCII and astral text:
 // prefixes, UTF-16 units, widths in code points, the cursor, paths, and the codecs' alphabets.
@@ -60,7 +61,44 @@ function main():Int {
 		return 15;
 	if (!throws(() -> bytes.textIndex(1)) || !throws(() -> bytes.get(7)) || !throws(() -> bytes.textIndex(8)))
 		return 16;
+	if (!searches("aé😀aé😀") || !searches("") || !searches("aaaa") || !searches("x"))
+		return 17;
+	var found = "abcabc".utf8Bytes();
+	if (found.indexOf("c", 3) != 5 || found.indexOf("c", 6) != -1 || found.indexOf("", 6) != 6
+		|| found.indexOf("", 7) != -1
+		|| found.indexOf("a", -4) != 0 || found.indexOf("abcabcd") != -1 || found.lastIndexOf("abc") != 3
+		|| found.lastIndexOf("") != 6 || found.lastIndexOf("x") != -1 || !found.startsAt(3, "abc")
+		|| found.startsAt(4, "abc") || found.startsAt(-1, "a") || !found.startsAt(6, ""))
+		return 18;
 	return 42;
+}
+
+/** `find` and `findLast` answer as comparing at each code point does, for every part of `text` and some it has not. */
+function searches(text:String):Bool {
+	var needles = ["", "z", "é", "aé😀a", text + "a"];
+	var positions = [for (index in text.indices()) index];
+	positions.push(text.endIndex());
+	for (from in 0...positions.length)
+		for (to in from...positions.length)
+			needles.push(text.slice(positions[from], positions[to]));
+	for (needle in needles) {
+		var first:Null<TextIndex> = null, last:Null<TextIndex> = null;
+		for (at in positions)
+			if (text.slice(at).startsWith(needle)) {
+				if (first == null)
+					first = at;
+				last = at;
+			}
+		var found = text.find(needle), foundLast = text.findLast(needle);
+		if ((found == null) != (first == null) || (foundLast == null) != (last == null))
+			return false;
+		if (found != null && first != null && !found.equals(first)
+			|| foundLast != null && last != null && !foundLast.equals(last))
+			return false;
+		if (text.contains(needle) != (first != null))
+			return false;
+	}
+	return true;
 }
 
 function throws(action:() -> Void):Bool {
