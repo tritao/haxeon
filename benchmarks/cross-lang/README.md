@@ -414,3 +414,7 @@ enabled on both sides measured merkletrees at 0.259076 → 0.207330 s (19.97% fa
 0.094389 → 0.093915 s (0.50% faster). The other four benchmarks and RSS showed no meaningful regression.
 Correctness validation is complete; compiler and startup/JIT paired timings remain pending due to external load.
 See [the follow-up report](../../docs/reports/2026-10-jit-boxed-allocation-layout.md). The cross-language table above was not regenerated.
+
+## Binary size comparability
+
+Native AOT executables are measured with symbol tables stripped (`rustc -O -C strip=symbols`, `go build -ldflags="-s -w"`, and Haxeon/C#/Dart/Blood release defaults) so executable sizes compare actual shipped code and runtime overhead rather than debug symbols.

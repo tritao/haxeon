@@ -285,7 +285,7 @@ def build_go(src, work):
         raise Skip("go not installed (.tools/go)")
     shutil.copy(src, work / "app.go")
     exe = bin_app(work)
-    sh([go, "build", "-o", exe, "app.go"], work, dict(os.environ, GOTOOLCHAIN="local"))
+    sh([go, "build", "-ldflags=-s -w", "-o", exe, "app.go"], work, dict(os.environ, GOTOOLCHAIN="local"))
     return [exe], None
 
 
@@ -295,7 +295,7 @@ def build_rust(src, work):
         raise Skip("rustc not installed")
     shutil.copy(src, work / "app.rs")
     exe = bin_app(work)
-    sh([rustc, "--edition", "2021", "-O", "-o", exe, "app.rs"], work)
+    sh([rustc, "--edition", "2021", "-O", "-C", "strip=symbols", "-o", exe, "app.rs"], work)
     return [exe], None
 
 
