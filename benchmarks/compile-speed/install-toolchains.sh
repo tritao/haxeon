@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
 # Installs competitor toolchains for compile-speed and cross-lang into .tools/ (git-ignored).
 # Each one is skipped when present. Pass names to install a
-# subset: go dotnet dart kotlin swift typescript tsrs blood. Rust and Java come from the system.
+# subset: go dotnet dart kotlin swift typescript tsrs blood zig nim. Rust and Java come from the system. Nim compiles
+# through C, with the system's gcc.
 # tsrs and blood have no fixed release to follow, so each is pinned to a commit and installed again when its pin changes;
 # --pins prints the pins as name=commit lines, which the workflows key their caches by.
 set -euo pipefail
+
+# Zig and Nim are pinned releases, checked against their published SHA-256.
+zig_version=0.17.1
+zig_sha256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+nim_version=2.4.4
+nim_sha256=8b6b8f7c633d2dd90051dbf22ab3b7cbac24a59d33dcf9a6426dceac2ac4ecd2
 
 # oxc-project/tsrs v7.1.0, built with cargo; its rust-toolchain.toml names the Rust version, which rustup installs.
 tsrs_commit=a65767fabed748f84e7293abfa4c853a02f560be
@@ -22,11 +29,11 @@ fi
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tools=$root/.tools
 mkdir -p "$tools"
-want=${*:-go dotnet dart kotlin swift typescript tsrs blood}
+want=${*:-go dotnet dart kotlin swift typescript tsrs blood zig nim}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# Whether the tool in .tools/$1 is the one built from commit $2.
+# Whether the tool in .tools/$1 is the one built from commit (or, for a release, of version) $2.
 pinned() { [[ -f $tools/$1/COMMIT && $(<"$tools/$1/COMMIT") == "$2" ]]; }
 
 for name in $want; do
@@ -91,6 +98,24 @@ for name in $want; do
 		install -m 0755 "$tmp/blood" "$tools/blood/bin/blood"
 		install -m 0644 "$tmp/libblood_runtime.a" "$tools/blood/bin/libblood_runtime.a"
 		echo "$blood_commit" > "$tools/blood/COMMIT"
+		;;
+	zig)
+		pinned zig "$zig_version" && continue
+		curl -fsSL "https://ziglang.org/download/$zig_version/zig-x86_64-linux-$zig_version.tar.xz" -o "$tmp/zig.tar.xz"
+		echo "$zig_sha256  $tmp/zig.tar.xz" | sha256sum -c --quiet
+		rm -rf "$tools/zig"
+		mkdir -p "$tools/zig"
+		tar -xJf "$tmp/zig.tar.xz" -C "$tools/zig" --strip-components=1
+		echo "$zig_version" > "$tools/zig/COMMIT"
+		;;
+	nim)
+		pinned nim "$nim_version" && continue
+		curl -fsSL "https://nim-lang.org/download/nim-$nim_version-linux_x64.tar.xz" -o "$tmp/nim.tar.xz"
+		echo "$nim_sha256  $tmp/nim.tar.xz" | sha256sum -c --quiet
+		rm -rf "$tools/nim"
+		mkdir -p "$tools/nim"
+		tar -xJf "$tmp/nim.tar.xz" -C "$tools/nim" --strip-components=1
+		echo "$nim_version" > "$tools/nim/COMMIT"
 		;;
 	*) echo "unknown toolchain: $name" >&2; exit 1 ;;
 	esac
