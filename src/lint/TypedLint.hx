@@ -321,7 +321,7 @@ class TypedLint {
 				return true;
 			var normalized = Paths.removeTrailingSlashes(Paths.normalize(path));
 			for (filter in normalizedFilters)
-				if (normalized == filter || StringTools.startsWith(normalized, filter + "/"))
+				if (normalized == filter || StringTools.startsWith(normalized, Paths.addTrailingSlash(filter)))
 					return true;
 			return false;
 		}
@@ -627,10 +627,10 @@ class TypedLint {
 		for (sourceRoot in pkg.sourceRoots) {
 			var normRoot = Paths.removeTrailingSlashes(Paths.normalize(FileSystem.exists(sourceRoot)
 				? FileSystem.fullPath(sourceRoot) : sourceRoot));
-			if (StringTools.startsWith(normalized, normRoot + "/"))
+			if (StringTools.startsWith(normalized, Paths.addTrailingSlash(normRoot)))
 				if (bestRoot == null || normRoot.byteLength() > bestRoot.byteLength()) {
 					bestRoot = normRoot;
-					bestRel = normalized.removePrefix(normRoot + "/");
+					bestRel = normalized.removePrefix(Paths.addTrailingSlash(normRoot));
 				}
 		}
 		var relPath = bestRel ?? Paths.withoutDirectory(normalized),
@@ -840,7 +840,7 @@ class TypedLint {
 
 	/** If `path` lies inside the configured `stdlib` directory, returns its relative path (e.g. `std/text/Storage.hx`, stripping `compat/`). */
 	function stdlibRelative(path:String):Null<String> {
-		var prefix = stdlibRoot + "/";
+		var prefix = Paths.addTrailingSlash(stdlibRoot);
 		if (!StringTools.startsWith(path, prefix))
 			return null;
 		var relative = path.removePrefix(prefix);

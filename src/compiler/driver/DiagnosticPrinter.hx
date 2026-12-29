@@ -139,6 +139,7 @@ class DiagnosticPrinter {
 			return physical;
 		var full = Paths.normalize(FileSystem.fullPath(physical)),
 			base = Paths.removeTrailingSlashes(Paths.normalize(directory));
-		return StringTools.startsWith(full, base + "/") ? full.removePrefix(base + "/") : full;
+		var prefix = Paths.addTrailingSlash(base);
+		return StringTools.startsWith(full, prefix) ? full.removePrefix(prefix) : full;
 	}
 }

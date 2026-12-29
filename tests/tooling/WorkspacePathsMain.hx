@@ -1,5 +1,6 @@
 import build.FfiAuditSync;
 import build.WorkspaceManifest;
+import compiler.core.Paths;
 import compiler.core.UsageError;
 import haxe.io.Path;
 import lint.LintCommand;
@@ -24,12 +25,31 @@ class WorkspacePathsMain {
 	static function main():Void {
 		var tmpRoot = Sys.getEnv("TMPDIR") ?? Sys.getEnv("TEMP") ?? "/tmp";
 		var base = Path.normalize(Path.join([tmpRoot, "haxeon-workspace-paths-" + Std.random(0x7fffffff)]));
+		testDriveRoots();
 		testPathSettings(base);
 		testFailures(base);
 		testConsumers(base);
 		testLintDefaults(base);
 		removeTree(base);
 		Sys.println("PASS: workspace paths and [defaults.lint] inheritance work cleanly");
+	}
+
+	/** A trimmed root keeps its separator, and what is built beneath it has just one. */
+	static function testDriveRoots():Void {
+		for (pair in [
+			["/", "/"], ["//", "/"], ["D:/", "D:/"], ["D://", "D:/"], ["C:\\", "C:\\"], ["D:/a/", "D:/a"], [
+				"/a//",
+				"/a"
+			],
+			["a/b//", "a/b"], ["", ""]
+		])
+			if (Paths.removeTrailingSlashes(pair[0]) != pair[1])
+				throw 'removeTrailingSlashes("${pair[0]}") gave "${Paths.removeTrailingSlashes(pair[0])}", not "${pair[1]}"';
+		for (pair in [["D:/", "D:/foo"], ["/", "/foo"]])
+			if (Paths.addTrailingSlash(Paths.removeTrailingSlashes(pair[0])) + "foo" != pair[1]
+				|| Paths.join([Paths.removeTrailingSlashes(pair[0]), "foo"]) != pair[1]
+				|| PackageManifest.relativePath(pair[0], pair[1]) != "foo")
+				throw 'A name below "${pair[0]}" is not "${pair[1]}"';
 	}
 
 	static function testPathSettings(base:String):Void {

@@ -109,7 +109,8 @@ class WorkspaceFiles {
 		}];
 		return [
 			for (source in found)
-				if (Lambda.exists(filters, filter -> source == filter || StringTools.startsWith(source, filter + "/")))
+				if (Lambda.exists(filters,
+				filter -> source == filter || StringTools.startsWith(source, Paths.addTrailingSlash(filter))))
 				source
 		];
 	}
@@ -125,9 +126,9 @@ class WorkspaceFiles {
 		var normalized = Paths.removeTrailingSlashes(rooted(path));
 		if (isExcludedDirectory(normalized))
 			return true;
-		if (!StringTools.startsWith(normalized, root + "/"))
+		if (!StringTools.startsWith(normalized, Paths.addTrailingSlash(root)))
 			return false;
-		var parts = normalized.removePrefix(root + "/").split("/"),
+		var parts = normalized.removePrefix(Paths.addTrailingSlash(root)).split("/"),
 			// Only directories are excluded by name, not a file that shares one.
 			directories = FileSystem.exists(normalized) && FileSystem.isDirectory(normalized)
 				? parts.length : parts.length - 1;
@@ -140,7 +141,7 @@ class WorkspaceFiles {
 	/** `path` spelled below `root` as `root` is, when it lies there; else `path` normalized. */
 	function rooted(path:String):String {
 		var relative = relativeBelow(root, path);
-		return relative == null ? Paths.normalize(path) : root + "/" + relative;
+		return relative == null ? Paths.normalize(path) : Paths.addTrailingSlash(root) + relative;
 	}
 
 	/**
@@ -171,7 +172,7 @@ class WorkspaceFiles {
 
 	function isExcludedDirectory(path:String):Bool {
 		for (excluded in excludedPaths)
-			if (path == excluded || StringTools.startsWith(path, excluded + "/"))
+			if (path == excluded || StringTools.startsWith(path, Paths.addTrailingSlash(excluded)))
 				return true;
 		return false;
 	}
@@ -183,9 +184,9 @@ class WorkspaceFiles {
 	function matchesSource(files:Array<PathGlob>, path:String):Bool {
 		if (files.length == 0
 			|| (!StringTools.endsWith(path, SourceFiles.HAXEON) && !StringTools.endsWith(path, SourceFiles.HXON))
-			|| !StringTools.startsWith(path, root + "/"))
+			|| !StringTools.startsWith(path, Paths.addTrailingSlash(root)))
 			return false;
-		var relative = path.removePrefix(root + "/"), name = Paths.withoutDirectory(path);
+		var relative = path.removePrefix(Paths.addTrailingSlash(root)), name = Paths.withoutDirectory(path);
 		for (glob in files)
 			if (glob.matches(glob.hasDirectory ? relative : name))
 				return true;
@@ -204,7 +205,7 @@ class WorkspaceFiles {
 
 	function walkDirectory(directory:String):Void {
 		for (name in FileSystem.readDirectory(directory)) {
-			var path = directory + "/" + name;
+			var path = Paths.addTrailingSlash(directory) + name;
 			if (FileSystem.isDirectory(path)) {
 				if (!isExcludedName(name) && !isExcludedDirectory(path))
 					walkDirectory(path);

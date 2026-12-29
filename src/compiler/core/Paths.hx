@@ -42,7 +42,7 @@ class Paths {
 		for (path in paths) {
 			if (path == "")
 				continue;
-			result = result == "" || isAbsolute(path) ? path : result + "/" + path;
+			result = result == "" || isAbsolute(path) ? path : addTrailingSlash(result) + path;
 		}
 		return result == "" ? "." : normalize(result);
 	}
@@ -107,10 +107,14 @@ class Paths {
 		return path.endsWith("/") ? path : path + "/";
 	}
 
-	/** `path` without the separators it ends in, for building names beneath it: `""` for `/`, `C:` for `C:/`. */
+	/**
+	 * `path` without the separators it ends in, except a root's: `/` and `C:/` stay as they are, as `C:` alone names a drive's
+	 * working directory. Build names beneath the result with `join` or `addTrailingSlash`, which add no second separator.
+	 */
 	public static function removeTrailingSlashes(path:String):String {
 		var result = path;
-		while (result.endsWith("/") || result.endsWith("\\"))
+		while ((result.endsWith("/") || result.endsWith("\\")) && result.byteLength() > 1
+			&& !(result.byteLength() == 3 && ByteText.at(result, 1) == ":".code))
 			result = result.slice(result.startIndex(), lastSeparator(result));
 		return result;
 	}

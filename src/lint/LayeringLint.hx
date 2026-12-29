@@ -606,7 +606,7 @@ class LayeringLint {
 
 	static function collect(directory:String, into:Array<String>):Void {
 		for (name in FileSystem.readDirectory(directory)) {
-			var path = directory + "/" + name;
+			var path = Paths.addTrailingSlash(directory) + name;
 			if (FileSystem.isDirectory(path)) {
 				if (!StringTools.startsWith(name, ".") && name != "build" && name != "out")
 					collect(path, into);

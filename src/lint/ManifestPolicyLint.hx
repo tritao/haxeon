@@ -296,7 +296,7 @@ class ManifestPolicyLint {
 		for (index in 0...written.length) {
 			var root = Paths.removeTrailingSlashes(Paths.normalize(Paths.isAbsolute(resolved[index])
 				? resolved[index] : Paths.join([directory, resolved[index]])));
-			if (root != directory && !StringTools.startsWith(root, directory + "/"))
+			if (root != directory && !StringTools.startsWith(root, Paths.addTrailingSlash(directory)))
 				findings.push({
 					path: manifest,
 					line: valueLine(content, "sourceRoots", written[index]),
@@ -362,10 +362,10 @@ class ManifestPolicyLint {
 	}
 
 	static function isStrictAncestor(ancestor:String, descendant:String):Bool
-		return descendant != ancestor && StringTools.startsWith(descendant, ancestor + "/");
+		return descendant != ancestor && StringTools.startsWith(descendant, Paths.addTrailingSlash(ancestor));
 
 	static function isInsideDirectory(path:String, directory:String):Bool
-		return path == directory || StringTools.startsWith(path, directory + "/");
+		return path == directory || StringTools.startsWith(path, Paths.addTrailingSlash(directory));
 
 	/** Reports pairs of distinct library manifests whose resolved `sourceRoots` are identical or nested. */
 	static function checkOverlappingSourceRoots(libraries:Array<LibrarySourceRoots>,
@@ -444,7 +444,7 @@ class ManifestPolicyLint {
 	static function containsHxFile(directory:String):Bool {
 		var entries = try FileSystem.readDirectory(directory) catch (_:haxe.Exception) [];
 		for (name in entries) {
-			var path = directory + "/" + name;
+			var path = Paths.addTrailingSlash(directory) + name;
 			if (FileSystem.isDirectory(path)) {
 				if (!StringTools.startsWith(name, ".") && name != "build" && name != "out" && containsHxFile(path))
 					return true;
@@ -642,7 +642,7 @@ class ManifestPolicyLint {
 			if (packageName != null && normalized == packageName)
 				return true;
 			if (relativePath == normalized
-				|| StringTools.startsWith(relativePath, normalized + "/"))
+				|| StringTools.startsWith(relativePath, Paths.addTrailingSlash(normalized)))
 				return true;
 		}
 		return false;

@@ -2140,6 +2140,11 @@ class PackageManifest {
 			return ".";
 		var fromParts = fromNorm == "" ? [] : fromNorm.split("/"),
 			toParts = toNorm == "" ? [] : toNorm.split("/");
+		// A root keeps its separator, which would otherwise count as one more, empty, directory.
+		if (fromParts.length > 0 && fromParts[fromParts.length - 1] == "")
+			fromParts.pop();
+		if (toParts.length > 0 && toParts[toParts.length - 1] == "")
+			toParts.pop();
 		// Different Windows drive roots cannot be made relative.
 		if (fromParts.length > 0 && toParts.length > 0 && fromParts[0] != toParts[0])
 			return toNorm;
