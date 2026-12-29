@@ -1012,3 +1012,4 @@ generic-inferred-results	42
 super-in-closures	42
 nullable-struct-interface	42
 nested-null-coalesce	42
+float-multiply-add-rounding	42

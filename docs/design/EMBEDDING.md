@@ -124,7 +124,7 @@ patched live with HLP.
 | No per-script memory cap | One GC heap per process, shared by every module. | **L.** Per-module heap accounting in the GC. |
 | No time budget | No fuel, and no interrupt at loop back-edges. | **M.** A JIT back-edge check against a flag; `hlc` would need the same in C. |
 | Narrow call shapes | `hl_runtime_module_call_*` covers `void`, `i32`, bytes, object, closure; there is no `f64` and no multiple arguments, so calling `update(dt:Float)` needs a wrapper. | **S–M.** A generic call through `hl_dyn_call` with a typed argument array. |
-| Determinism | x86-64 JIT, ARM64 JIT and `hlc` (where the C compiler may contract floating-point operations) can round differently, and math goes through the platform's libm. | **M.** Fixed math, `-ffp-contract=off`, cross-platform tests. |
+| Determinism | x86-64 JIT, ARM64 JIT and `hlc` can round differently (the SDK builds `hlc` C with `-ffp-contract=off`; another build of it may contract), and math goes through the platform's libm. | **M.** Fixed math, cross-platform tests. |
 
 ## Route B: a WebAssembly engine
 

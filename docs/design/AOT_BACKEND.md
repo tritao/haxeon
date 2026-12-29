@@ -338,10 +338,13 @@ the compiler itself (`haxeon-aot`, 1535 C files) clang takes 16% less CPU to bui
 as fast. clang needs the inline allocator marked `always_inline` (`hlc_prelude.h`): without it `nomerge` keeps the
 allocator a call, which costs binarytrees 8%. `-fno-math-errno` made no difference beyond the noise.
 
-The release flags are `-O2 -g1 -fwrapv -fno-strict-aliasing -fno-optimize-sibling-calls -fvisibility=hidden` with
+The release flags are
+`-O2 -g1 -fwrapv -fno-strict-aliasing -fno-optimize-sibling-calls -ffp-contract=off -fvisibility=hidden` with
 `-std=gnu11`; `DEVELOPMENT` has `-O0` and `HLC_EXACT_FRAMES` (see Debug information). Haxe's `Int` wraps, and objects are read
 through each other's structs; `-g1` keeps the line tables and inline records the stack traces read and leaves out the
-variables and types, most of the debug information's compile time. What the executable has of the VM library and of the
+variables and types, most of the debug information's compile time. `-ffp-contract=off` keeps each `Float` operation
+rounded by itself, as the JIT does: `gnu11` would otherwise fuse a multiply and an add, across statements too, on targets
+with FMA (arm64, x86-64-v3). What the executable has of the VM library and of the
 libraries linked into it is what it uses (see "What an executable links"). On Linux a release build
 then links with `--compress-debug-sections=zlib` and drops the symbol table (`objcopy`, see Debug information); with MinGW
 the entry point is `wmain` (`-municode`) and the main thread gets an 8 MB stack. A configuration with a build type other than
@@ -352,8 +355,8 @@ With MSVC's command line (`cl`, and `clang-cl`, LLVM's compiler with MSVC's comm
 with MSVC (the `windows-msvc` preset): `libhl-aot.lib` and `libffi.lib`, built with the DLL C runtime. Each file is compiled
 with `/std:c11 /O2 /Z7 /MD` (`/Od` and `/DHLC_EXACT_FRAMES` in a development build) and `/DHL_IMPORT=extern`; `/Z7` keeps the
 CodeView records in each object, so parallel compiles share no PDB, and clang-cl keeps only line tables and inline sites
-(`-gline-tables-only`, as `-g1`) and takes gcc's `-fwrapv`, `-fno-strict-aliasing` and `-fno-optimize-sibling-calls`
-(`/clang:`). The link makes `OUTPUT.exe` and `OUTPUT.pdb` with `/DEBUG /INCREMENTAL:NO /OPT:REF /OPT:NOICF /STACK:8388608`
+(`-gline-tables-only`, as `-g1`) and takes gcc's `-fwrapv`, `-fno-strict-aliasing`, `-fno-optimize-sibling-calls` and
+`-ffp-contract=off` (`/clang:`). The link makes `OUTPUT.exe` and `OUTPUT.pdb` with `/DEBUG /INCREMENTAL:NO /OPT:REF /OPT:NOICF /STACK:8388608`
 and, for a program whose native libraries look for the VM in the executable, `/WHOLEARCHIVE` of the VM library, whose objects
 export its functions. The generated C needs no
 GCC extension there: `hlc.h` spells the section and `noinline` as `__declspec(code_seg)` and `__declspec(noinline)`, and a

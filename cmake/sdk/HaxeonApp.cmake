@@ -93,16 +93,19 @@ endif()
 # arithmetic, no type-based aliasing and no sibling calls, which the stack capture relies on (a jump leaves no frame to restore);
 # no cross-jumping where the compiler has the flag, which would merge identical calls of different Haxe lines and lose their
 # inlined frames (clang has no such flag: hlc_prelude.h declares the functions nomerge for it); line tables and inline records for the stack traces (-g1, CodeView in each object with MSVC) but not the
-# variables and types a debugger shows; generated functions not exported; the generated code's warnings off.
+# variables and types a debugger shows; generated functions not exported; the generated code's warnings off. No floating-point
+# contraction: GCC's GNU C fuses `a*b + c` into one rounding wherever the target has FMA (arm64, x86-64-v3), even across
+# statements, and the JIT rounds twice.
 include(CheckCCompilerFlag)
 if(MSVC)
   set(HAXEON_C_MODULE_OPTIONS /Z7 /w)
   if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
     list(APPEND HAXEON_C_MODULE_OPTIONS -gline-tables-only /clang:-fwrapv /clang:-fno-strict-aliasing
-      /clang:-fno-optimize-sibling-calls)
+      /clang:-fno-optimize-sibling-calls /clang:-ffp-contract=off)
   endif()
 else()
-  set(HAXEON_C_MODULE_OPTIONS -g1 -fwrapv -fno-strict-aliasing -fno-optimize-sibling-calls -fvisibility=hidden -w)
+  set(HAXEON_C_MODULE_OPTIONS -g1 -fwrapv -fno-strict-aliasing -fno-optimize-sibling-calls -ffp-contract=off
+    -fvisibility=hidden -w)
   check_c_compiler_flag(-fno-crossjumping HAXEON_C_HAS_NO_CROSSJUMPING)
   if(HAXEON_C_HAS_NO_CROSSJUMPING)
     list(APPEND HAXEON_C_MODULE_OPTIONS -fno-crossjumping)
