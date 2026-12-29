@@ -7,6 +7,8 @@
 #                                                    macos-ARCH and android-ARCH
 #   haxeon_link_whole_archive(<target> <library>)    links every object of the static library target <library>
 #
+#   HAXEON_C_MODULE_OPTIONS       the C flags of a program compiled ahead of time
+#
 #   HAXEON_VM_SYSTEM_LIBRARIES    the system libraries the VM and the runtime compiled into it use
 #   HAXEON_MAIN_STACK_OPTIONS     link options that give a program's main thread an 8 MB stack
 
@@ -84,4 +86,27 @@ if(MSVC)
   set(HAXEON_MAIN_STACK_OPTIONS /STACK:8388608)
 elseif(WIN32)
   set(HAXEON_MAIN_STACK_OPTIONS -Wl,--stack,8388608)
+endif()
+
+# The flags generated C, and the SDK's sources compiled with it, are compiled with (docs/design/AOT_BACKEND.md, "Debug
+# information" and "Building the C"): wrapping arithmetic, no type-based aliasing and no sibling calls, which the stack capture
+# relies on (a jump leaves no frame to restore); no cross-jumping where the compiler has the flag, which would merge identical
+# calls of different Haxe lines and lose their inlined frames (clang has no such flag: hlc_prelude.h declares the functions
+# nomerge for it); line tables and inline records for the stack traces (-g1, CodeView in each object with MSVC) but not the
+# variables and types a debugger shows; generated functions not exported; the generated code's warnings off. No floating-point
+# contraction: GCC's GNU C fuses `a*b + c` into one rounding wherever the target has FMA (arm64, x86-64-v3), even across
+# statements, and the JIT rounds twice.
+if(MSVC)
+  set(HAXEON_C_MODULE_OPTIONS /Z7 /w)
+  if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+    list(APPEND HAXEON_C_MODULE_OPTIONS -gline-tables-only /clang:-fwrapv /clang:-fno-strict-aliasing
+      /clang:-fno-optimize-sibling-calls /clang:-ffp-contract=off)
+  endif()
+else()
+  set(HAXEON_C_MODULE_OPTIONS -g1 -fwrapv -fno-strict-aliasing -fno-optimize-sibling-calls -ffp-contract=off
+    -fvisibility=hidden -w)
+  # By compiler rather than by trying it, which every fresh build tree of a program would pay for.
+  if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    list(APPEND HAXEON_C_MODULE_OPTIONS -fno-crossjumping)
+  endif()
 endif()

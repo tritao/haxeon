@@ -194,6 +194,10 @@ target_compile_definitions(hlc_zlib PRIVATE Z_PREFIX)
 set_target_properties(hlc_zlib PROPERTIES C_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON)
 # The DWARF is compressed as zlib, never gzip: without gzip, zlib's 8 KB of CRC tables stay out of every executable.
 target_compile_definitions(hlc_zlib PRIVATE NO_GZIP)
+# It inflates a few sections, once, when a stack trace is first named.
+if(NOT MSVC)
+  target_compile_options(hlc_zlib PRIVATE -Os)
+endif()
 # Size, in what an executable compiled ahead of time carries of the VM. The bytecode reader and the loader are not among what
 # is made smaller: every start of an executable compiled ahead of time decodes its module image with them, and `haxeon-aot`'s
 # is 5 MB, which a warm build waits for. The collector stays at -O3 (-O2 costs 6% of binarytrees), without the vectorization and alignment
@@ -201,6 +205,13 @@ target_compile_definitions(hlc_zlib PRIVATE NO_GZIP)
 if(NOT MSVC)
   set_property(SOURCE vendor/hashlink/src/gc.c TARGET_DIRECTORY libhl
     APPEND PROPERTY COMPILE_OPTIONS -fno-tree-vectorize -fno-tree-slp-vectorize -fno-align-functions -fno-align-loops -fno-align-jumps)
+endif()
+# Nor the copies of code -O3 makes to split functions and version or peel loops: 8 KB of every executable for no throughput.
+# Its inlining stays, without which the collector's threads take 10% more time.
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+  set_property(SOURCE vendor/hashlink/src/gc.c TARGET_DIRECTORY libhl
+    APPEND PROPERTY COMPILE_OPTIONS -fno-partial-inlining -fno-unswitch-loops -fno-peel-loops -fno-split-loops -fno-split-paths
+      -fno-tree-loop-distribution -fno-version-loops-for-strides)
 endif()
 set(_process_debug_objects "/(runtime/process_debug|std/debug|mdbg/[a-zA-Z_]+)[.]c[.]o")
 add_library(hlvm_aot STATIC $<FILTER:${_haxeon_vm_objects},EXCLUDE,${_process_debug_objects}>
@@ -286,7 +297,18 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/vendor/nativekit/modules/gpu/tools/CMakeLists.txt
     VERBATIM)
 endif()
 
+# The stack traces of release executables compiled ahead of time (the SDK's lib/<target>/libhaxeon-stack), the same for every
+# program, so no program's build compiles them: with the flags of its C, and for size, as they run when a stack is named.
+add_library(hlc_stack STATIC native/aot/hlc_stack.c)
+target_include_directories(hlc_stack PRIVATE vendor/hashlink/src vendor/hashlink/include/zlib native/aot native/shared)
+target_compile_options(hlc_stack PRIVATE ${HAXEON_C_MODULE_OPTIONS} $<IF:$<BOOL:${MSVC}>,/O2,-Os>)
+if(WIN32)
+  target_compile_definitions(hlc_stack PRIVATE HL_IMPORT=extern)
+endif()
+set_target_properties(hlc_stack PROPERTIES OUTPUT_NAME haxeon-stack C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
+
 set(_sdk_files)
+haxeon_stage_library(_sdk_files "${_sdk_lib}" hlc_stack haxeon-stack)
 haxeon_stage_library(_sdk_files "${_sdk_lib}" hlvm hl)
 haxeon_stage_library(_sdk_files "${_sdk_lib}" hlvm_aot hl-aot)
 haxeon_stage_library(_sdk_files "${_sdk_lib}" hlvm_debug hl-debug)

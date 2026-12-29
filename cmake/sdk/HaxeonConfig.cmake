@@ -5,6 +5,7 @@
 #   Haxeon::vm    the JIT VM alone (lib/<target>/libhl)
 #   Haxeon::aot   the VM without the JIT, for code compiled ahead of time (lib/<target>/libhl-aot)
 #   Haxeon::debug what of Haxeon::aot debugs another process, for a program that does (lib/<target>/libhl-debug)
+#   Haxeon::stack the stack traces of a release build compiled ahead of time (lib/<target>/libhaxeon-stack)
 #   Haxeon::ffi   the pinned libffi the VMs call natives through
 #
 # Each VM library brings what a program that links it needs: Haxeon::ffi, the system's libraries and, on Windows, the main
@@ -49,6 +50,9 @@ if(NOT TARGET Haxeon::app)
   add_library(Haxeon::debug STATIC IMPORTED)
   set_target_properties(Haxeon::debug PROPERTIES IMPORTED_LOCATION
     "${HAXEON_LIBRARY_DIR}/${CMAKE_STATIC_LIBRARY_PREFIX}hl-debug${CMAKE_STATIC_LIBRARY_SUFFIX}")
+  add_library(Haxeon::stack STATIC IMPORTED)
+  set_target_properties(Haxeon::stack PROPERTIES IMPORTED_LOCATION
+    "${HAXEON_LIBRARY_DIR}/${CMAKE_STATIC_LIBRARY_PREFIX}haxeon-stack${CMAKE_STATIC_LIBRARY_SUFFIX}")
   if(MINGW)
     set_property(TARGET Haxeon::app Haxeon::aot APPEND PROPERTY INTERFACE_LINK_OPTIONS -municode)
   endif()

@@ -89,29 +89,6 @@ if(NOT TARGET Haxeon::app)
   message(FATAL_ERROR "HaxeonApp.cmake is part of the Haxeon package: use find_package(Haxeon)")
 endif()
 
-# The flags generated C is compiled with (docs/design/AOT_BACKEND.md, "Debug information" and "Building the C"): wrapping
-# arithmetic, no type-based aliasing and no sibling calls, which the stack capture relies on (a jump leaves no frame to restore);
-# no cross-jumping where the compiler has the flag, which would merge identical calls of different Haxe lines and lose their
-# inlined frames (clang has no such flag: hlc_prelude.h declares the functions nomerge for it); line tables and inline records for the stack traces (-g1, CodeView in each object with MSVC) but not the
-# variables and types a debugger shows; generated functions not exported; the generated code's warnings off. No floating-point
-# contraction: GCC's GNU C fuses `a*b + c` into one rounding wherever the target has FMA (arm64, x86-64-v3), even across
-# statements, and the JIT rounds twice.
-include(CheckCCompilerFlag)
-if(MSVC)
-  set(HAXEON_C_MODULE_OPTIONS /Z7 /w)
-  if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
-    list(APPEND HAXEON_C_MODULE_OPTIONS -gline-tables-only /clang:-fwrapv /clang:-fno-strict-aliasing
-      /clang:-fno-optimize-sibling-calls /clang:-ffp-contract=off)
-  endif()
-else()
-  set(HAXEON_C_MODULE_OPTIONS -g1 -fwrapv -fno-strict-aliasing -fno-optimize-sibling-calls -ffp-contract=off
-    -fvisibility=hidden -w)
-  check_c_compiler_flag(-fno-crossjumping HAXEON_C_HAS_NO_CROSSJUMPING)
-  if(HAXEON_C_HAS_NO_CROSSJUMPING)
-    list(APPEND HAXEON_C_MODULE_OPTIONS -fno-crossjumping)
-  endif()
-endif()
-
 #   haxeon_add_c_executable(<target> SOURCES_DIR <dir> [DEVELOPMENT] [EXPORTS])
 #
 # makes the executable <target> of a program compiled ahead of time (`--target=hlc`): the C the compiler wrote in <dir>, with
@@ -142,8 +119,7 @@ function(haxeon_add_c_executable target)
   if(_loads)
     set(C_EXPORTS ON)
   endif()
-  add_executable(${target} ${_sources} "${HAXEON_SDK_DIR}/src/haxeon_app.c" "${HAXEON_SDK_DIR}/src/hlc_main.c"
-    "${HAXEON_SDK_DIR}/src/hlc_stack.c")
+  add_executable(${target} ${_sources} "${HAXEON_SDK_DIR}/src/haxeon_app.c" "${HAXEON_SDK_DIR}/src/hlc_main.c")
   target_include_directories(${target} PRIVATE "${C_SOURCES_DIR}")
   target_compile_options(${target} PRIVATE ${HAXEON_C_MODULE_OPTIONS})
   if(C_DEVELOPMENT)
@@ -154,9 +130,12 @@ function(haxeon_add_c_executable target)
   else()
     target_compile_options(${target} PRIVATE $<IF:$<BOOL:${C_DEVELOPMENT}>,-O0,-O2>)
   endif()
-  # The stack traces' DWARF reader, for size: it runs when a stack is named. Capturing one is the C library's backtrace.
-  if(NOT MSVC AND NOT C_DEVELOPMENT)
-    set_property(SOURCE "${HAXEON_SDK_DIR}/src/hlc_stack.c" APPEND PROPERTY COMPILE_OPTIONS -Os)
+  # The stack traces are the same for every program, so a release build links them as the SDK built them (Haxeon::stack); a
+  # development build's exact frames are another build of the same file.
+  if(C_DEVELOPMENT)
+    target_sources(${target} PRIVATE "${HAXEON_SDK_DIR}/src/hlc_stack.c")
+  else()
+    target_link_libraries(${target} PRIVATE Haxeon::stack)
   endif()
   # The DLL C runtime, as the SDK's libraries are built with.
   set_target_properties(${target} PROPERTIES C_STANDARD 11 C_EXTENSIONS ON MSVC_RUNTIME_LIBRARY MultiThreadedDLL

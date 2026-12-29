@@ -325,8 +325,9 @@ is not stable in every C library.
 the C sources into the directory `--output` names plus `.c` (`out/main.c/`), rewriting only the files whose text changed, and
 does nothing more: the compiler has no C compiler driver. The C is built with CMake and Haxeon's SDK
 ([SDK_LAYOUT.md](SDK_LAYOUT.md), which a checkout's native build stages in `out/sdk`: the runtime headers in `include/`, the
-VM library without the JIT (`libhl-aot`) and `libffi` in `lib/<target>/`, the entry point and stack capture in `src/`, and
-the CMake package in `cmake/`). After `find_package(Haxeon)`,
+VM library without the JIT (`libhl-aot`), the stack capture of release builds (`libhaxeon-stack`) and `libffi` in
+`lib/<target>/`, the entry point and the stack capture's source, which a development build compiles, in `src/`, and the CMake
+package in `cmake/`). After `find_package(Haxeon)`,
 
     haxeon_add_c_executable(<target> SOURCES_DIR <dir> [DEVELOPMENT])
 
