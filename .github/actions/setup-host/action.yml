@@ -44,13 +44,15 @@ runs:
             *) rg_target="x86_64-apple-darwin" ;;
           esac
           rg_tmp="$(mktemp -d)"
-          curl -fsSL "https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-${rg_target}.tar.gz" | tar -xz -C "$rg_tmp"
+          # To a file first: a retry into a pipe would give tar the bytes of the failed attempt too.
+          curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors -o "$rg_tmp/rg.tar.gz" "https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-${rg_target}.tar.gz"
+          tar -xzf "$rg_tmp/rg.tar.gz" -C "$rg_tmp"
           install -m 0755 "$rg_tmp/ripgrep-14.1.1-${rg_target}/rg" "$HOME/.local/bin/rg"
           rm -rf "$rg_tmp"
         fi
         if ! command -v ninja >/dev/null 2>&1; then
           ninja_tmp="$(mktemp -d)"
-          curl -fsSL -o "$ninja_tmp/ninja.zip" "https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-mac.zip"
+          curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors -o "$ninja_tmp/ninja.zip" "https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-mac.zip"
           unzip -q "$ninja_tmp/ninja.zip" -d "$ninja_tmp"
           install -m 0755 "$ninja_tmp/ninja" "$HOME/.local/bin/ninja"
           rm -rf "$ninja_tmp"

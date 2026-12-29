@@ -116,6 +116,10 @@ include(cmake/haxeon-blake3.cmake)
 add_library(haxeon_runtime_objects OBJECT ${HAXEON_RUNTIME_SOURCES})
 set_target_properties(haxeon_runtime_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(haxeon_runtime_objects PRIVATE vendor/hashlink/src vendor/blake3)
+if(APPLE)
+  # process_debug.c includes <mdbg/mdbg.h> on x86-64 macOS, as libhl's std/debug.c does.
+  target_include_directories(haxeon_runtime_objects PRIVATE vendor/hashlink/include)
+endif()
 # Linked into the VM with libhl (HL_LIBHL_IN_VM), so it references libhl's functions directly, not as DLL imports.
 target_compile_definitions(haxeon_runtime_objects PRIVATE HL_LIBHL_IN_VM)
 # C11, as HashLink compiles its sources (MSVC's <stdatomic.h> requires it); nothing linked here carries libhl's setting.
