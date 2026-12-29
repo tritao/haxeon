@@ -5,10 +5,13 @@ import { projectRepo, sourceRef } from '../../docs.mjs';
 import run from '../data/compile-speed.json';
 // Written by benchmarks/cross-lang/to-site.py from one run of benchmarks/cross-lang/run.py.
 import runtime from '../data/runtime-speed.json';
+// Written by benchmarks/lsp-speed/to-site.py from one run of benchmarks/lsp-speed/run.py.
+import lspData from '../data/lsp-speed.json';
 
 const source = (path: string) => `${projectRepo}/blob/${encodeURIComponent(sourceRef)}/${path}`;
 const compileReadme = source('benchmarks/compile-speed/README.md');
 const runtimeReadme = source('benchmarks/cross-lang/README.md');
+const lspReadme = source('benchmarks/lsp-speed/README.md');
 
 interface EntryMeta {
   short: string;
@@ -330,7 +333,102 @@ const scatterNormalized = scatterPoints.map((p) => ({
 }));
 
 // Prepare compact client payload for interactive chart controls (zero-bloat vanilla JS).
+// ---------- Editor / LSP ----------
+type LspMetric =
+  | 'cold_tokens'
+  | 'cold_ready'
+  | 'body_tokens'
+  | 'body_diag'
+  | 'error_edit_tokens'
+  | 'completion'
+  | 'definition'
+  | 'hover'
+  | 'signature_diag'
+  | 'peak_mib'
+  | 'resident_mib';
+type LspRow = Record<LspMetric, number | null> & {
+  entry: string;
+  units: number;
+  lines: number;
+  // Why a metric has no number: 'n/a' for a feature the server does not offer, else what went wrong.
+  missing: Partial<Record<LspMetric, string>>;
+  diagnostics: string;
+  cold_partial: string | null;
+  notes: string;
+};
+interface LspRun {
+  label: string;
+  note: string | null;
+  url: string | null;
+  date: string;
+  machine: { cpu: string; cores: number; mem_gib: number; kernel: string };
+  load: (number | null)[];
+  runs: number;
+  edits: number;
+  versions: Record<string, string>;
+  sizes: number[];
+  rows: LspRow[];
+  failed: { entry: string; units: number; reason: string }[];
+}
+// Through unknown, because the types TypeScript reads off the JSON change with the servers a run has.
+const lsp = lspData as unknown as LspRun;
+
+const lspMeta: Record<string, { short: string; server: string }> = {
+  haxeon: { short: 'Haxeon', server: 'haxeon lsp' },
+  tsgo: { short: 'TypeScript 7', server: 'tsc --lsp' },
+  gopls: { short: 'Go', server: 'gopls' },
+  'rust-analyzer': { short: 'Rust', server: 'rust-analyzer' },
+  dart: { short: 'Dart', server: 'dart' },
+  csharp: { short: 'C#', server: 'csharp-ls' },
+  swift: { short: 'Swift', server: 'SourceKit-LSP' },
+  tsc6: { short: 'TypeScript 6', server: 'tsserver' },
+  haxe: { short: 'Haxe', server: 'vshaxe' },
+};
+const lspMetaOf = (entry: string) => lspMeta[entry] ?? { short: entry, server: entry };
+
+// The chart's tabs, in order.
+const lspTabs: { metric: LspMetric; label: string; title: string }[] = [
+  { metric: 'body_tokens', label: 'Body edit tokens', title: 'Semantic colors after an edit in a function body' },
+  { metric: 'body_diag', label: 'Body edit diagnostics', title: 'A type error typed in a function body until it is reported' },
+  {
+    metric: 'error_edit_tokens',
+    label: 'Edit beside error',
+    title: 'Semantic colors after an edit while another function has a type error',
+  },
+  { metric: 'completion', label: 'Completion', title: 'Members offered after typing a dot' },
+  { metric: 'definition', label: 'Definition', title: 'Go to a function in another package' },
+  { metric: 'cold_ready', label: 'Cold open', title: 'Server start until the project is loaded and the open file is checked' },
+  { metric: 'resident_mib', label: 'Memory (RSS)', title: 'Resident memory of the server’s processes once settled' },
+];
+const lspColumns: { metric: LspMetric; label: string }[] = [
+  { metric: 'body_tokens', label: 'Body tokens' },
+  { metric: 'body_diag', label: 'Body diag.' },
+  { metric: 'error_edit_tokens', label: 'Beside error' },
+  { metric: 'completion', label: 'Completion' },
+  { metric: 'definition', label: 'Definition' },
+  { metric: 'hover', label: 'Hover' },
+  { metric: 'signature_diag', label: 'Shared type' },
+  { metric: 'cold_tokens', label: 'First tokens' },
+  { metric: 'cold_ready', label: 'Ready' },
+  { metric: 'peak_mib', label: 'Peak' },
+  { metric: 'resident_mib', label: 'Resident' },
+];
+const lspValue = (metric: LspMetric, value: number) =>
+  metric.endsWith('_mib') ? mebibytes(value) : value < 1000 ? milliseconds(value) : seconds(value / 1000);
+const defaultLspSize = lsp.sizes[lsp.sizes.length - 1];
+
 const clientPayload = {
+  lsp: {
+    defaultSize: defaultLspSize,
+    tabs: lspTabs,
+    rows: lsp.rows.map((r) => ({
+      ...lspMetaOf(r.entry),
+      isHaxeon: isHaxeon(r.entry),
+      units: r.units,
+      missing: r.missing,
+      values: Object.fromEntries(lspTabs.map(({ metric }) => [metric, r[metric]])),
+    })),
+  },
   defaultColdSize,
   defaultEditSize,
   coldSizes,
@@ -431,10 +529,19 @@ const maxAotExe = Math.max(...aotStartupBySize.map((s) => s.exe_bytes), 1);
 const maxAotStart = Math.max(...aotStartupByTime.map((s) => s.median_ms), 1);
 const maxAotRss = Math.max(...aotStartupByRss.map((s) => s.rss_mib), 1);
 
+const initialLspBars = lsp.rows
+  .filter((r) => r.units === defaultLspSize && r.body_tokens != null)
+  .map((r) => ({ ...lspMetaOf(r.entry), isHaxeon: isHaxeon(r.entry), val: r.body_tokens as number }))
+  .sort((a, b) => a.val - b.val);
+const initialLspHaxeon = initialLspBars.find((r) => r.isHaxeon)?.val ?? initialLspBars[0]?.val ?? 1;
+const initialLspMin = Math.min(...initialLspBars.map((r) => r.val));
+const initialLspMax = Math.max(...initialLspBars.map((r) => r.val));
+
 const sections = [
   ['overview', 'Overview'],
   ['sweet-spot', 'Build vs. runtime'],
   ['compile-speed', 'Compile speed'],
+  ...(lsp.rows.length > 0 ? [['lsp-speed', 'Editor / LSP']] : []),
   ['runtime-speed', 'Runtime speed'],
   ['startup-size', 'Startup & size'],
   ['methodology', 'Methodology'],
@@ -464,6 +571,19 @@ const runs = [
     ].filter(([, revision]) => revision),
     versions: Object.entries(runtime.versions),
   },
+  ...(lsp.rows.length > 0
+    ? [
+        {
+          id: 'lsp-run',
+          heading: 'Editor / LSP run',
+          data: lsp,
+          machine: `${lsp.machine.cpu}, ${lsp.machine.cores} cores, ${lsp.machine.mem_gib} GiB, Linux ${lsp.machine.kernel}`,
+          samples: `Medians of ${lsp.edits} edits or requests in each of ${lsp.runs} ${lsp.runs === 1 ? 'session' : 'sessions'}`,
+          revisions: [] as string[][],
+          versions: Object.entries(lsp.versions).map(([entry, version]) => [lspMetaOf(entry).short, version]),
+        },
+      ]
+    : []),
 ];
 
 // Detect if Rust/Go executables appear stripped (< 2.5 MiB for Rust) to keep the footnote accurate automatically.
@@ -932,6 +1052,178 @@ const strippedNote =
     </div>
   </section>
 
+  {
+    lsp.rows.length > 0 && (
+      <section>
+        <div class="wrap">
+          <div class="prose">
+            <h2 id="lsp-speed">Editor / LSP</h2>
+            <p>
+              How long an editor waits for each language’s server, on the same generated program as above with its middle
+              file open. The clock runs from sending the edit or request until the answer arrives, and every answer is
+              checked: an error has to be reported and then clear, a completion has to list the right members.
+            </p>
+            {lsp.note && <p class="note">{lsp.note}.</p>}
+          </div>
+
+          <div class="chart-card">
+            <div class="toolbar">
+              <div class="seg-group" role="group" aria-label="Editor metric">
+                {lspTabs.map(({ metric, label }, idx) => (
+                  <button type="button" class:list={['seg', { 'is-active': idx === 0 }]} data-lsp-metric={metric}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div class="toolbar-right">
+                {lsp.sizes.length > 1 && (
+                  <div class="seg-group" role="group" aria-label="Project size">
+                    {lsp.sizes.map((u) => (
+                      <button type="button" class:list={['seg', { 'is-active': u === defaultLspSize }]} data-lsp-size={u}>
+                        {thousands(u)} units
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div class="seg-group" role="group" aria-label="Bar scale">
+                  <button type="button" class="seg is-active" data-lsp-scale="log">
+                    Log
+                  </button>
+                  <button type="button" class="seg" data-lsp-scale="linear">
+                    Linear
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="chart-meta">
+              <span id="lsp-chart-title">
+                {lspTabs[0].title} ({thousands(defaultLspSize)} units) — lower is faster (log scale)
+              </span>
+              <span class="legend">
+                <i class="swatch own" /> Haxeon
+                <i class="swatch best" /> Best
+              </span>
+            </div>
+
+            <div id="lsp-bars" class="bar-chart">
+              {initialLspBars.map((row, idx) => (
+                <div class:list={['bar-row', { 'is-own': row.isHaxeon, 'is-best': idx === 0 }]}>
+                  <div class="bar-label">
+                    <span class="bar-name">{row.short}</span>
+                    <span class="mode-pill">{row.server}</span>
+                  </div>
+                  <div class="bar-track">
+                    <div class="bar-fill" style={`width: ${logPct(row.val, initialLspMin, initialLspMax).toFixed(1)}%`} />
+                  </div>
+                  <div class="bar-val">
+                    <strong>{milliseconds(row.val)}</strong>
+                    <small>{row.isHaxeon ? 'baseline' : ratioText(row.val / initialLspHaxeon)}</small>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p id="lsp-missing" class="chart-callout" hidden />
+          </div>
+
+          <div class="tables-header">
+            <div class="prose">
+              <h3 id="lsp-data">Every scenario (full data)</h3>
+              <p>
+                <em>Shared type</em> adds a field to a class every file uses and waits for the open file to be free of
+                errors. <em>First tokens</em> and <em>Ready</em> start with the server’s process and empty caches. Click any
+                numeric column header to sort.
+              </p>
+            </div>
+          </div>
+          {lsp.sizes.map((units) => {
+            const rows = lsp.rows.filter((row) => row.units === units);
+            const best = Object.fromEntries(
+              lspColumns.map(({ metric }) => [
+                metric,
+                Math.min(...rows.map((r) => (metric === 'cold_tokens' && r.cold_partial ? null : r[metric]) ?? Infinity)),
+              ]),
+            );
+            return (
+              <div class="size">
+                <h4 id={`lsp-${units}`}>{thousands(units)} units</h4>
+                <div class="table-scroll">
+                  <table class="data-table sortable lsp-table" aria-label={`Language servers, ${units} units`}>
+                    <thead>
+                      <tr>
+                        <th scope="col">Server</th>
+                        {lspColumns.map(({ label }) => (
+                          <th scope="col" class="num" data-sort="num">
+                            {label}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row) => (
+                        <tr class:list={{ own: isHaxeon(row.entry) }}>
+                          <th scope="row">
+                            <span class="row-title">{lspMetaOf(row.entry).short}</span>
+                            <small>{lspMetaOf(row.entry).server}</small>
+                          </th>
+                          {lspColumns.map(({ metric }) => {
+                            const value = row[metric];
+                            const partial = metric === 'cold_tokens' && row.cold_partial;
+                            return value == null ? (
+                              <td class="num failed" data-val={1e12} title={row.missing[metric]}>
+                                {row.missing[metric] === 'n/a' ? 'n/a' : 'failed'}
+                              </td>
+                            ) : (
+                              <td class:list={['num', { best: value === best[metric] }]} data-val={value}>
+                                {lspValue(metric, value)}
+                                {partial && <small title={`The first answer had ${row.cold_partial}`}>partial</small>}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                      {lsp.failed
+                        .filter((row) => row.units === units)
+                        .map((row) => (
+                          <tr>
+                            <th scope="row">{lspMetaOf(row.entry).short}</th>
+                            <td colspan={lspColumns.length} class="failed">
+                              Failed: {row.reason}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })}
+
+          <details class="disclosure" id="lsp-servers">
+            <summary>How each server reports and what it was told</summary>
+            <div class="disclosure-body">
+              <p class="disclosure-note">
+                A server that offers pulled diagnostics is asked for them right after the edit. The others push them when
+                they choose to, so their times include any delay they wait for more typing. Each server keeps its own default
+                delay.
+              </p>
+              <dl class="facts">
+                {[...new Map(lsp.rows.map((row) => [row.entry, row])).values()].map((row) => (
+                  <>
+                    <dt>{lspMetaOf(row.entry).short}</dt>
+                    <dd>{row.notes}</dd>
+                  </>
+                ))}
+              </dl>
+            </div>
+          </details>
+        </div>
+      </section>
+    )
+  }
+
   <section>
     <div class="wrap">
       <div class="prose">
@@ -1346,10 +1638,10 @@ const strippedNote =
       <div class="prose">
         <h2 id="methodology">Methodology</h2>
         <p>
-          Both harnesses live in the repository with exact commands, verification rules, and how to reproduce them
-          locally: <a href={compileReadme}>compile speed README</a> and <a href={runtimeReadme}>runtime speed README</a
-          >. Because the two runs execute on separate GitHub-hosted runners, compare figures within each section rather
-          than across sections.
+          Each harness lives in the repository with exact commands, verification rules, and how to reproduce it locally:{' '}
+          <a href={compileReadme}>compile speed README</a>, <a href={runtimeReadme}>runtime speed README</a> and{' '}
+          <a href={lspReadme}>editor / LSP README</a>. Because the runs execute on separate machines, compare figures
+          within each section rather than across sections.
         </p>
       </div>
 
@@ -1700,7 +1992,69 @@ const strippedNote =
       });
     });
 
-    // ---------------- 3. Runtime Speed Chart ----------------
+    // ---------------- 3. Editor / LSP Chart ----------------
+    let lspMetric: string = data.lsp.tabs[0].metric;
+    let lspScale: 'log' | 'linear' = 'log';
+    let lspSize: number = data.lsp.defaultSize;
+
+    const lspBarsEl = document.getElementById('lsp-bars');
+    const lspTitleEl = document.getElementById('lsp-chart-title');
+    const lspMissingEl = document.getElementById('lsp-missing');
+
+    function renderLspChart() {
+      if (!lspBarsEl) return;
+      const memory = lspMetric.endsWith('_mib');
+      const sized = data.lsp.rows.filter((r: any) => r.units === lspSize);
+      const items = sized
+        .map((r: any) => ({ ...r, val: r.values[lspMetric] }))
+        .filter((r: any) => r.val != null)
+        .sort((a: any, b: any) => a.val - b.val);
+      const minVal = Math.min(...items.map((r: any) => r.val));
+      const maxVal = Math.max(...items.map((r: any) => r.val));
+      const base = items.find((r: any) => r.isHaxeon)?.val ?? minVal;
+
+      if (lspTitleEl) {
+        const tab = data.lsp.tabs.find((t: any) => t.metric === lspMetric);
+        lspTitleEl.textContent = `${tab.title} (${lspSize.toLocaleString('en-US')} units) — lower is ${
+          memory ? 'leaner' : 'faster'
+        } (${lspScale} scale)`;
+      }
+      if (lspMissingEl) {
+        const missing = sized
+          .filter((r: any) => r.values[lspMetric] == null)
+          .map((r: any) => `${r.short} (${r.missing[lspMetric] === 'n/a' ? 'its server does not offer this' : 'failed'})`);
+        lspMissingEl.hidden = missing.length === 0;
+        lspMissingEl.textContent = `Not shown: ${missing.join(', ')}.`;
+      }
+
+      lspBarsEl.innerHTML = items
+        .map((row: any, idx: number) => {
+          const pct = lspScale === 'log' ? logPct(row.val, minVal, maxVal) : linPct(row.val, maxVal);
+          return `<div class="bar-row${row.isHaxeon ? ' is-own' : ''}${idx === 0 ? ' is-best' : ''}">
+            <div class="bar-label"><span class="bar-name">${esc(row.short)}</span><span class="mode-pill">${esc(row.server)}</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
+            <div class="bar-val"><strong>${memory ? fmtMib(row.val) : row.val < 1000 ? fmtMs(row.val) : fmtSec(row.val / 1000)}</strong><small>${row.isHaxeon ? 'baseline' : fmtRatio(row.val / base)}</small></div>
+          </div>`;
+        })
+        .join('');
+    }
+
+    const bindLsp = (attribute: string, set: (value: string) => void) => {
+      const buttons = document.querySelectorAll<HTMLButtonElement>(`[${attribute}]`);
+      buttons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          set(btn.getAttribute(attribute) ?? '');
+          buttons.forEach((b) => b.classList.toggle('is-active', b === btn));
+          renderLspChart();
+        });
+      });
+    };
+    bindLsp('data-lsp-metric', (value) => (lspMetric = value));
+    bindLsp('data-lsp-scale', (value) => (lspScale = value === 'linear' ? 'linear' : 'log'));
+    bindLsp('data-lsp-size', (value) => (lspSize = Number(value)));
+    renderLspChart();
+
+    // ---------------- 4. Runtime Speed Chart ----------------
     let rtGroupId = data.runtimeGroups[0]?.id ?? 'aot';
     let rtMetric: 'time' | 'rss' = 'time';
     let rtProblem = 'geomean';
@@ -1830,7 +2184,7 @@ const strippedNote =
       });
     });
 
-    // ---------------- 4. Startup & Size Mini Bar Charts ----------------
+    // ---------------- 5. Startup & Size Mini Bar Charts ----------------
     function renderStartupCharts(groupId: string) {
       const group = data.runtimeGroups.find((g: any) => g.id === groupId);
       if (!group) return;
@@ -1866,7 +2220,7 @@ const strippedNote =
       });
     });
 
-    // ---------------- 5. Click-to-Sort Tables ----------------
+    // ---------------- 6. Click-to-Sort Tables ----------------
     document.querySelectorAll<HTMLTableElement>('table.sortable').forEach((table) => {
       const headers = table.querySelectorAll<HTMLTableCellElement>('thead th[data-sort]');
       headers.forEach((th) => {
@@ -2378,6 +2732,15 @@ const strippedNote =
       transparent var(--cell-pct, 0%)
     );
   }
+  .lsp-table :is(th, td) {
+    padding-inline: 6px;
+  }
+  .lsp-table thead th {
+    letter-spacing: 0;
+  }
+  .lsp-table tbody th {
+    white-space: nowrap;
+  }
   table.sortable th[data-sort] {
     cursor: pointer;
     user-select: none;
@@ -2522,6 +2885,9 @@ const strippedNote =
     .bar-chart :global(.bar-row) {
       grid-template-columns: minmax(5.5rem, 7.5rem) minmax(0, 1fr) minmax(4.5rem, 5.5rem);
       gap: var(--hx-space-2);
+    }
+    #lsp-bars :global(.mode-pill) {
+      display: none;
     }
     .facts {
       grid-template-columns: minmax(0, 1fr);

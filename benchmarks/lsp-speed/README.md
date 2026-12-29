@@ -1,0 +1,104 @@
+# LSP benchmark
+
+How fast Haxeon's language server answers an editor, against the language servers of the other languages in
+[compile-speed](../compile-speed/README.md), and how much memory each holds. Every server gets the same synthetic program,
+written in its language by compile-speed's `gen.py`, over the Language Server Protocol on stdio as an editor speaks it.
+
+```sh
+scripts/build-native.sh && scripts/haxeon dev aot       # once: Haxeon's language server, built ahead of time as a release ships it
+./benchmarks/compile-speed/install-toolchains.sh go dotnet dart swift typescript   # once: the toolchains, into .tools/
+./benchmarks/lsp-speed/install-servers.sh               # once: the servers on them, into .tools/ (and rustup's toolchain)
+./benchmarks/lsp-speed/run.py                           # 1000 units, every installed server, 3 sessions each
+./benchmarks/lsp-speed/run.py --sizes 100 --runs 2 --only haxeon,gopls,tsgo
+./benchmarks/lsp-speed/run.py --list                    # server names, and which are installed
+./benchmarks/lsp-speed/to-site.py --label "the machine" # the website's data file from out/lsp-speed.json
+```
+
+`run.py` is Python's standard library only. Results go to `out/lsp-speed.json` (`--out`): every sample, the medians, why
+a scenario has none, versions, machine, date and load. The run ends with the same numbers as Markdown tables
+(`--markdown FILE`). A server that is not installed is skipped. The exit status is 1 when a server failed a scenario.
+`--keep-work` keeps the generated projects and each server's log (`state/server.log`).
+
+The [LSP speed workflow](../../.github/workflows/lsp-speed.yml) runs it weekly and on demand
+(`gh workflow run lsp-speed.yml -f sizes=100,1000 -f only=haxeon,gopls`) and uploads the `lsp-speed` artifact.
+`to-site.py` turns a chosen run into `site/src/data/lsp-speed.json`, which the website's `/benchmarks/` page renders;
+label it with the machine it ran on.
+
+## Servers
+
+| Name | Server | Diagnostics | What to know |
+|---|---|---|---|
+| `haxeon` | `haxeon-aot lsp`, else `scripts/haxeon lsp` | pulled | Its pushed ones wait 150 ms; pulled ones do not. No `haxeon check` server is running, so it analyses in its own process. |
+| `tsgo` | TypeScript 7's native compiler, `tsc --lsp --stdio` (`tsgo` in the preview package) | pulled | |
+| `gopls` | `gopls serve` | pushed | Its `diagnosticsDelay` of 1 s stays; the file being edited is diagnosed sooner, files that depend on it after the delay. `semanticTokens` is turned on. |
+| `rust-analyzer` | rustup's component | pulled | Its own diagnostics: `cargo check` runs on save, and once at the start. `diagnostics.experimental` is turned on, because an unknown field is among those. |
+| `dart` | `dart language-server` | pushed | |
+| `csharp` | [csharp-ls](https://github.com/razzmatazz/csharp-language-server), on Roslyn | pulled | Pinned to the last version for .NET 9. The project is restored beforehand. |
+| `swift` | SourceKit-LSP | pulled | The sources get a `Package.swift`. It reads the program's other files from the disk, so `signature_diag` saves the edited file. |
+| `tsc6` | typescript-language-server, on TypeScript 6's tsserver | pushed | tsserver waits before it diagnoses, which is most of its diagnostics times. |
+| `haxe` | haxe-language-server, from the VS Code extension vshaxe, on stock Haxe | pushed | It diagnoses a file on save, so `body_diag` and `signature_diag` save it. It has no semantic tokens. |
+
+Settings other than those are each server's defaults.
+
+**Pulled or pushed.** An editor asks a server that offers `textDocument/diagnostic` for a file's errors, and the benchmark
+does so right after the edit, so the time is the server's work. A server that only pushes
+`textDocument/publishDiagnostics` picks the moment, and most wait to see whether more typing follows; the time then
+includes that delay. Both are what the server lets an editor have, but a long pushed time does not mean slow analysis. An
+editor may add a delay of its own before it pulls, which is not counted. Each result says which way it was (`how.diagnostics`).
+
+## Scenarios
+
+A run is a session: a fresh copy of the project, empty caches (Go's standard library stays built, as in compile-speed) and
+a new server process. The warm scenarios repeat 5 times in a session (`--edits`) after one discarded round (`--warmup`),
+and each time starts once the server has stopped working, for longer than its diagnostics delay. A reported time is the
+median of all samples of all sessions. Every edit leaves a text the session has not had before.
+
+| Metric | From | Until |
+|---|---|---|
+| `cold_tokens` | the server process starts | the first semantic tokens of the open file (the program's middle unit) arrive |
+| `cold_ready` | the same | the server's progress reports have ended and the open file's diagnostics are clean, whichever is later |
+| `body_tokens` | a literal in a function body changes | the file's semantic tokens arrive: the faster of `full` and `full/delta` where both are offered (`how.body_tokens`) |
+| `body_diag` | a type error is typed into a function body | an error is reported on that line. `body_diag_clear` is the way back, from the revert to no errors |
+| `error_edit_tokens` | the `body_tokens` edit, while another function of the file has a type error | the file's full semantic tokens arrive |
+| `completion` | `b.` is typed on a local `Holder<T>` | the list of members arrives |
+| `definition` | the request, on a call to another package's function | the location arrives |
+| `hover` | the request, on a local of an inferred type | its contents arrive |
+| `signature_diag` | the shared `Holder<T>`, which every unit uses, gains a public field | the open file, which already uses that field, is free of errors |
+| `peak_mib` | | the most resident memory the server's processes had together, polled every 20 ms |
+| `resident_mib` | | what they hold at the end, edits reverted and settled |
+
+A server that reports neither progress nor a clean file is `cold_ready` when its processes stop working. Memory is the
+sum of the resident set (RSS) of every process in the server's systemd scope, so it includes the ones it starts and
+detaches, and counts pages two of them share twice. RSS also has the parts of program files that are mapped in. Without a
+systemd user session it covers the server's descendants only, and the run says so.
+
+**First colors can be incomplete.** rust-analyzer colors a file before it has loaded the program, and leaves out what it
+does not know yet. `cold_tokens` is then the time of an incomplete answer; `how.cold_partial` says how many of the tokens
+it had, and the tables mark it. Compare `cold_ready` instead. The client says it cannot refresh colors, so a server that
+could give provisional ones to be replaced later (Haxeon) gives the final ones.
+
+## What is checked
+
+A number is only reported when every answer behind it, in every session, passed:
+
+- Semantic tokens are not empty, and after an edit there are at least 90% as many as the loaded file has. Once a session, a
+  line is put before the first token and the answer has to have moved with it, so it is not the one for an older text.
+- `body_diag` has to see an error on the line of the type error, then none after the revert.
+- `error_edit_tokens` starts once the error is reported, and the error has to be there still after the edits.
+- `completion` has to list `value` and `map` (Go has `Value` only: its `Map` is a function).
+- `definition` has to be the line that declares the function, in its file.
+- `hover` has to name `Holder`.
+- `signature_diag` has to see an error for the unknown field before the field is declared, and none after.
+- The open file has no errors once the project is loaded.
+- `cold_tokens` counts only when `body_tokens` passed, and `cold_ready` only when `body_diag` did: a server that never reports
+  an error would look clean at once.
+
+Otherwise the scenario has the reason in `reasons` instead of a time (`unsupported: ...` when the server does not offer the
+feature), and the next one starts from the unedited program. An answer has 120 s (`--timeout`).
+
+## Reading the results
+
+The program is regular and its files are small (about 80 lines), so the times say how a server scales with the number of
+files, not how it copes with a very large file or with heavy use of dependencies. Requests that take a millisecond or two
+are near the cost of the pipe and of Python reading the answer; differences there mean little. Run on a quiet machine: the
+load average is printed and saved.

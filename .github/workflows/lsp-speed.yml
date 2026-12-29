@@ -1,0 +1,120 @@
+name: LSP speed
+
+# benchmarks/lsp-speed: how fast each language's language server answers an editor on the same program, on a hosted runner.
+# Weekly and on demand only: a shared runner's numbers are for trends, not for gating.
+on:
+  workflow_dispatch:
+    inputs:
+      sizes:
+        description: Comma list of unit counts (about 80 lines each), each above 50
+        default: '1000'
+      runs:
+        description: Sessions per server, each with a new process and empty caches
+        default: '3'
+      only:
+        description: Comma list of servers (empty for all; see run.py --list)
+        default: ''
+  schedule:
+    - cron: '41 6 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lsp-speed-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lsp-speed:
+    name: LSP speed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      SIZES: ${{ inputs.sizes || '1000' }}
+      RUNS: ${{ inputs.runs || '3' }}
+      ONLY: ${{ inputs.only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # Stock Haxe is what haxe-language-server asks.
+      - uses: ./.github/actions/setup-host
+        with:
+          haxe: true
+
+      # Two of the servers run on Node.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: site/.nvmrc
+
+      - name: Native build
+        run: scripts/build-native.sh
+
+      # The language server built ahead of time, as a release ships it.
+      - name: Haxeon ahead of time
+        run: scripts/haxeon dev aot
+
+      # The install scripts take each tool's current release, so a week's runs share one set. Swift is left out: its
+      # download takes no longer than a cache of its size.
+      - name: Week
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .tools/go
+            .tools/dart-sdk
+            .tools/dotnet
+            .tools/typescript
+            .tools/lsp
+          key: lsp-${{ runner.os }}-${{ runner.arch }}-${{ steps.week.outputs.week }}-${{ hashFiles('benchmarks/compile-speed/install-toolchains.sh', 'benchmarks/lsp-speed/install-servers.sh') }}
+
+      - name: Toolchains
+        run: benchmarks/compile-speed/install-toolchains.sh go dotnet dart swift typescript
+
+      - name: Language servers
+        run: benchmarks/lsp-speed/install-servers.sh
+
+      # Every server runs in a transient scope of the user's systemd manager, which a runner's session does not start.
+      - name: User systemd manager
+        run: |
+          sudo loginctl enable-linger "$USER"
+          runtime=/run/user/$(id -u)
+          for _ in $(seq 50); do [[ -S $runtime/bus ]] && break; sleep 0.2; done
+          echo "XDG_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus" >> "$GITHUB_ENV"
+          XDG_RUNTIME_DIR=$runtime systemd-run --user --scope --quiet -- true
+
+      - name: Language servers' answers
+        run: |
+          mkdir -p out
+          python3 -u benchmarks/lsp-speed/run.py --sizes "$SIZES" --runs "$RUNS" --only "$ONLY" \
+            --out out/lsp-speed.json --markdown out/summary.md 2>&1 | tee "$RUNNER_TEMP/lsp-speed.txt"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            cat out/summary.md || true
+            echo '<details><summary>Log</summary>'
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/lsp-speed.txt" || true
+            echo '```'
+            echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lsp-speed
+          path: |
+            out/lsp-speed.json
+            out/summary.md
+          if-no-files-found: ignore

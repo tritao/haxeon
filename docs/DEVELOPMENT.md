@@ -420,7 +420,7 @@ cmake -DHAXEON_BOOTSTRAP_STEP=haxe -P cmake/Bootstrap.cmake     # .tools/haxe
 |---|---|
 | `differential-tests`, `haxe-command-line` | A program gives the same result under both compilers. |
 | `jit-catch-registers`, `packages/gpu/tools/test-shader-build.sh` | The VM runs stock Haxe's bytecode; stock Haxe reads generated records. |
-| `benchmarks/cross-lang`, `benchmarks/compile-speed` | Stock Haxe is one of the measured languages. |
+| `benchmarks/cross-lang`, `benchmarks/compile-speed`, `benchmarks/lsp-speed` | Stock Haxe is one of the measured languages. |
 | `haxeon heap inspect` | Builds HashLink's own `hlmem` from `vendor/`. |
 
 A CI job that runs one of them passes `haxe: true` to `.github/actions/setup-host`; no other job installs it.
