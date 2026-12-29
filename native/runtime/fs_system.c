@@ -797,6 +797,26 @@ bool hx_fs_create_directory( hx_fs_directory *root, const wchar_t *path ) {
 	return created && hx_fs_succeed();
 }
 
+/* Deletes what `handle` is open on although it is marked read-only, which Windows refuses and POSIX does not (Git writes its
+   objects so): the attribute is cleared, then put back, as the file's other hard links share it. Both go through a second
+   handle on the same file, so no path is resolved again, outside a root or otherwise. */
+static bool hx_fs_dispose_read_only( HANDLE handle, DWORD attributes ) {
+	HANDLE writer = ReOpenFile(handle,FILE_WRITE_ATTRIBUTES,HX_FS_SHARE_ALL,
+		FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
+	if( writer == INVALID_HANDLE_VALUE ) return hx_fs_fail(GetLastError());
+	/* Zero times are left as they are, and so would zero attributes be: NORMAL says there are none. */
+	FILE_BASIC_INFO basic;
+	memset(&basic,0,sizeof(basic));
+	basic.FileAttributes = attributes & ~(DWORD)FILE_ATTRIBUTE_READONLY;
+	if( basic.FileAttributes == 0 ) basic.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+	bool deleted = SetFileInformationByHandle(writer,FileBasicInfo,&basic,sizeof(basic))
+		? hx_fs_dispose(handle) : hx_fs_fail(GetLastError());
+	basic.FileAttributes = attributes;
+	SetFileInformationByHandle(writer,FileBasicInfo,&basic,sizeof(basic));
+	CloseHandle(writer);
+	return deleted;
+}
+
 /* Deletes what the place names: a file or link when `directory` is false, an empty directory when it is true. */
 static bool hx_fs_delete( hx_fs_directory *root, const wchar_t *path, bool directory ) {
 	hx_fs_place place;
@@ -811,7 +831,8 @@ static bool hx_fs_delete( hx_fs_directory *root, const wchar_t *path, bool direc
 		bool is_directory = (tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 && !hx_fs_is_link(&tag);
 		if( !directory && is_directory ) deleted = hx_fs_refuse(HX_FS_IS_A_DIRECTORY);
 		else if( directory && !(tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) ) deleted = hx_fs_fail(ERROR_DIRECTORY);
-		else deleted = hx_fs_dispose(handle);
+		else deleted = hx_fs_dispose(handle)
+			|| ((tag.FileAttributes & FILE_ATTRIBUTE_READONLY) && hx_fs_dispose_read_only(handle,tag.FileAttributes));
 	}
 	CloseHandle(handle);
 	return deleted && hx_fs_succeed();

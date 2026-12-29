@@ -1262,6 +1262,30 @@ class BuildSystemMain {
 			FileTree.removeAll(root).unwrap();
 			expect(!FileSystem.exists(root) && FileSystem.exists(kept), "removing a link leaves what it points to");
 		}
+		// Read-only entries, as Git writes its objects: POSIX deletes them, and Windows only once the attribute is cleared.
+		var objects = Path.join([root, "objects"]),
+			object = Path.join([objects, "object"]),
+			empty = Path.join([root, "empty"]),
+			linked = Path.join([outside, "linked"]);
+		for (directory in [root, objects, empty])
+			FileSystem.createDirectory(directory);
+		File.saveContent(object, "object");
+		File.saveContent(linked, "linked");
+		var windows = Sys.systemName() == "Windows",
+			native = (path:String) -> StringTools.replace(path, "/", "\\"),
+			link = Path.join([objects, "linked"]);
+		expect((windows ? Sys.command("cmd", ["/c", "mklink", "/H", native(link), native(linked)]) : Sys.command("ln",
+			[linked, link])) == 0, "cannot make a hard link");
+		for (path in [object, linked, empty])
+			expect((windows ? Sys.command("attrib", ["+R", native(path)]) : Sys.command("chmod",
+				[path == empty ? "555" : "444", path])) == 0, 'cannot make $path read-only');
+		FileTree.removeAll(root).unwrap();
+		expect(!FileSystem.exists(root), "a tree holding read-only files and directories is removed");
+		expect((FileSystem.stat(linked).mode & 0x80) == 0,
+			"removing a hard link leaves the file's other names read-only");
+		if (windows)
+			expect(Sys.command("attrib", ["-R", native(linked)]) == 0, "cannot make the file writable");
+		FileTree.removeAll(root).unwrap();
 		FileTree.removeAll(outside).unwrap();
 		expect(!FileSystem.exists(outside), "a tree is removed whole, and a missing one is no error");
 	}
