@@ -1,17 +1,23 @@
 package compiler.backend.wasm.gc;
 
 import compiler.backend.wasm.WasmModule.WasmFunction;
+import compiler.backend.wasm.WasmModule.WasmLocal;
+import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
 import compiler.backend.wasm.WasmRuntimeSupport;
+import compiler.backend.wasm.WasmStringSearch;
+import compiler.backend.wasm.WasmStringSearch.WasmStringScan;
 import compiler.backend.wasm.WasmStringSupport;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
+import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.backend.wasm.runtime.WasmUtf16Strings.Utf8String;
 import compiler.backend.wasm.runtime.WasmUtf16Strings;
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
+import compiler.ir.Ir.IrNative;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
 import compiler.ir.analysis.IrReachability;
@@ -19,6 +25,7 @@ import compiler.ir.analysis.IrReachability;
 /** Wasm GC strings: string runtime calls and Std.string conversion, for WasmGcRepresentation. */
 @:allow(compiler.backend.wasm.gc.WasmGcAggregates)
 @:allow(compiler.backend.wasm.gc.WasmGcBytes)
+@:allow(compiler.backend.wasm.gc.WasmGcModuleBuilder)
 @:allow(compiler.backend.wasm.gc.WasmGcRepresentation)
 class WasmGcStrings {
 	final representation:WasmGcRepresentation;
@@ -29,6 +36,73 @@ class WasmGcStrings {
 		this.representation = representation;
 		gc = representation.gc;
 		plan = representation.plan;
+	}
+
+	/** Whether `symbol` is one of std.text.Storage's searches, which `addSearch` makes a function of. */
+	static function isSearch(symbol:String):Bool
+		return switch symbol {
+			case "__string_byte_find" | "__string_byte_find_last" | "__string_byte_matches_at": true;
+			default: false;
+		};
+
+	/** WasmStringSearch over the strings' byte arrays, whose fields it reads once. */
+	static function addSearch(module:WasmModule, plan:WasmGcTypePlan, native:IrNative):Int {
+		var offsets = native.symbol == "__string_byte_matches_at" ? 2 : 1,
+			arguments:Array<IrType> = offsets == 2 ? [Bytes, Bytes, I32, I32] : [Bytes, Bytes, I32],
+			result:IrType = offsets == 2 ? Bool : I32;
+		WasmRuntimeSupport.expectSignature(new IrValue(-1, "searchResult", native.result),
+			[for (index in 0...native.arguments.length) new IrValue(index, "searchArgument", native.arguments[index])],
+			[for (index in 0...native.arguments.length) index], result, arguments,
+			'Invalid Wasm GC ${native.symbol} signature');
+		var locals:Array<WasmLocal> = [];
+		function allocate(type:WasmValueType):Int {
+			locals.push({type: type});
+			return arguments.length + locals.length - 1;
+		}
+		var bytesType:WasmValueType = Ref({nullable: true, heap: Type(plan.byteArrayTypeIndex)}),
+			textData = allocate(bytesType),
+			needleData = allocate(bytesType);
+		var scan:WasmStringScan = {
+			textStart: allocate(I32),
+			textLength: allocate(I32),
+			needleStart: allocate(I32),
+			needleLength: allocate(I32),
+			textByte: position -> [LocalGet(textData), LocalGet(position), ArrayGetUnsigned(plan.byteArrayTypeIndex)],
+			needleByte: position -> [
+				LocalGet(needleData),
+				LocalGet(position),
+				ArrayGetUnsigned(plan.byteArrayTypeIndex)
+			],
+			local: () -> allocate(I32)
+		};
+		var body:Array<WasmInstruction> = [];
+		for (string in [
+			{source: 0, data: textData, start: scan.textStart, length: scan.textLength},
+			{source: 1, data: needleData, start: scan.needleStart, length: scan.needleLength}
+		])
+			body = body.concat([
+				LocalGet(string.source),
+				RefIsNull,
+				I32Eqz,
+				If(null),
+				LocalGet(string.source),
+				StructGet(plan.bytesTypeIndex, 0),
+				LocalSet(string.data),
+				LocalGet(string.source),
+				StructGet(plan.bytesTypeIndex, 1),
+				LocalSet(string.start),
+				LocalGet(string.source),
+				StructGet(plan.bytesTypeIndex, 2),
+				LocalSet(string.length),
+				End
+			]);
+		body = body.concat(switch native.symbol {
+			case "__string_byte_find": WasmStringSearch.find(scan, 2);
+			case "__string_byte_find_last": WasmStringSearch.findLast(scan, 2);
+			default: WasmStringSearch.matchesAt(scan, 2, 3);
+		});
+		return module.addFunction(new WasmFunction(native.name, plan.wasmFunctionType(native.arguments, native.result),
+			locals, body));
 	}
 
 	/** Lowers a String runtime call inline (or via shared helper when outlined), or returns UseDefault for any other call. */

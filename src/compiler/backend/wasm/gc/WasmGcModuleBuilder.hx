@@ -810,6 +810,10 @@ class WasmGcModuleBuilder {
 				functions.set(native.name,
 					WasmRuntimeSupport.defineFmodFunction(module, native.name,
 					plan.wasmFunctionType(native.arguments, native.result)));
+		// Loops over both strings: one function each, which every call site calls.
+		for (native in program.natives)
+			if (used.exists(native.name) && WasmGcStrings.isSearch(native.symbol))
+				functions.set(native.name, WasmGcStrings.addSearch(module, plan, native));
 		// Inline runtime calls also need real functions when their addresses escape.
 		// Keep aliases under their declared names while lowering their ABI symbols.
 		var addressed = new SymbolMap<Bool>();
@@ -990,6 +994,8 @@ class WasmGcModuleBuilder {
 				"__i64_to_f64_bits", "__f32_to_i32_bits",
 				"__i32_to_f32_bits", "__float_to_f32_bits", "__f32_bits_to_float",
 				"__bytes_alloc", "__bytes_of_string", "__string_utf8_length", "__string_byte_at", "__string_byte_slice",
+				"__string_byte_find",
+				"__string_byte_find_last", "__string_byte_matches_at",
 				"__bytes_set_utf8", "__bytes_length",
 				"__bytes_get", "__bytes_try_set",
 				"__bytes_try_blit", "getI8", "setI8",

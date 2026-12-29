@@ -5,6 +5,8 @@ import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmRuntimeSupport;
+import compiler.backend.wasm.WasmStringSearch;
+import compiler.backend.wasm.WasmStringSearch.WasmStringScan;
 import compiler.backend.wasm.WasmStringSupport;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
@@ -44,6 +46,8 @@ class WasmLinearStrings {
 			case "__string_utf8_length": WasmLinearBytes.addBytesLength(module, name);
 			case "__string_byte_at": addStringByteAt(module, name);
 			case "__string_byte_slice": addStringByteSlice(module, name, allocator);
+			case "__string_byte_find" | "__string_byte_find_last" | "__string_byte_matches_at":
+				addStringSearch(module, name, symbol);
 			case "__std_string":
 				if (context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload)
 					context.runtimeFunction("__string_concat");
@@ -114,6 +118,47 @@ class WasmLinearStrings {
 			MemoryCopy
 		]);
 		builder.emitAll([LocalGet(result), Return]);
+		return module.addFunction(builder.finish());
+	}
+
+	/** WasmStringSearch over linear memory: a string's bytes are at their addresses. */
+	static function addStringSearch(module:WasmModule, name:String, symbol:String):Int {
+		var offsets = symbol == "__string_byte_matches_at" ? 2 : 1,
+			builder = new WasmFunctionBuilder(name, {parameters: [for (_ in 0...2 + offsets) I32], results: [I32]}),
+			locals = 0;
+		function local():Int {
+			return builder.local("search-" + locals++, I32);
+		}
+		var scan:WasmStringScan = {
+			textStart: local(),
+			textLength: local(),
+			needleStart: local(),
+			needleLength: local(),
+			textByte: position -> [LocalGet(position), I32Load8U(0)],
+			needleByte: position -> [LocalGet(position), I32Load8U(0)],
+			local: local
+		};
+		for (string in [
+			{source: 0, start: scan.textStart, length: scan.textLength},
+			{source: 1, start: scan.needleStart, length: scan.needleLength}
+		])
+			builder.emitAll([
+				LocalGet(string.source),
+				If(null),
+				LocalGet(string.source),
+				I32Load(WasmLayout.STRING_LENGTH_OFFSET),
+				LocalSet(string.length),
+				End,
+				LocalGet(string.source),
+				I32Const(WasmLayout.STRING_DATA_OFFSET),
+				I32Add,
+				LocalSet(string.start)
+			]);
+		builder.emitAll(switch symbol {
+			case "__string_byte_find": WasmStringSearch.find(scan, 2);
+			case "__string_byte_find_last": WasmStringSearch.findLast(scan, 2);
+			default: WasmStringSearch.matchesAt(scan, 2, 3);
+		});
 		return module.addFunction(builder.finish());
 	}
 
