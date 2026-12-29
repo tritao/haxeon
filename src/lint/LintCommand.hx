@@ -196,7 +196,7 @@ class LintCommand {
 				if (index >= arguments.length)
 					throw new UsageError('Option "--manifest" requires a value');
 				manifests.push(arguments[index++]);
-			} else if (StringTools.startsWith(argument, "-"))
+			} else if (argument.startsWith("-"))
 				throw new UsageError('Unknown lint option "$argument"');
 			else
 				paths.push(argument);
@@ -950,7 +950,7 @@ class LintCommand {
 					cached = [];
 					if (FileSystem.exists(dir) && FileSystem.isDirectory(dir)) {
 						for (entry in FileSystem.readDirectory(dir)) {
-							if (!StringTools.endsWith(entry, ".hx"))
+							if (!entry.endsWith(".hx"))
 								continue;
 							var full = Paths.join([dir, entry]);
 							if (FileSystem.isDirectory(full))

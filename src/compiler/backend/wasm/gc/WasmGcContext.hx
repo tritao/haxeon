@@ -178,10 +178,10 @@ class WasmGcContext {
 		if (compiler.backend.wasm.WasmModuleSupport.isSyntheticRuntimeObject(object))
 			return true;
 		var name = object.name;
-		return StringTools.startsWith(name, "$wasm:closure-escape:")
-			|| StringTools.startsWith(name, "$wasm:closure-restored:")
-			|| StringTools.startsWith(name, "$scalar-closure:environment:")
-			|| StringTools.startsWith(name, "$scalar-closure:restored-environment:")
+		return name.startsWith("$wasm:closure-escape:")
+			|| name.startsWith("$wasm:closure-restored:")
+			|| name.startsWith("$scalar-closure:environment:")
+			|| name.startsWith("$scalar-closure:restored-environment:")
 			|| name == "__haxeon_varargs_capture";
 	}
 

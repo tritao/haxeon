@@ -64,8 +64,8 @@ class AccessorSignatures {
 	}
 
 	static function accessorWithPropertyType(method:AstFunction, fields:Array<AstField>):AstFunction {
-		var isGetter = StringTools.startsWith(method.name, "get_"),
-			isSetter = StringTools.startsWith(method.name, "set_");
+		var isGetter = method.name.startsWith("get_"),
+			isSetter = method.name.startsWith("set_");
 		if (!isGetter && !isSetter)
 			return method;
 		var propertyName = method.name.removePrefix(isGetter ? "get_" : "set_"),

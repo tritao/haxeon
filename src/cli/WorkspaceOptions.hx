@@ -53,7 +53,7 @@ class WorkspaceOptions {
 		var index = 0;
 		while (index < arguments.length) {
 			var argument = arguments[index++],
-				parts = StringTools.startsWith(argument, "--") ? argument.splitOnce("=") : null,
+				parts = argument.startsWith("--") ? argument.splitOnce("=") : null,
 				name = parts == null ? argument : parts.before;
 			if (VALUED.indexOf(name) >= 0) {
 				var value:String;
@@ -94,7 +94,7 @@ class WorkspaceOptions {
 	/** The tags of one flag: one, or several with commas between them. */
 	static function addTags(name:String, value:String, into:Array<String>):Void {
 		for (part in value.split(",")) {
-			var tag = StringTools.trim(part);
+			var tag = part.trim();
 			if (tag == "")
 				throw new UsageError('Option "$name" requires a tag, or tags separated by commas, not "$value"');
 			if (into.indexOf(tag) < 0)

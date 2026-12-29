@@ -178,7 +178,7 @@ class ExpressionLiteralTyper {
 		var startSrc = body.exprArg0At(id), countSrc = body.exprArg1At(id), span = body.exprSpanAt(id);
 		var task = session.currentContext.asyncTaskType;
 		if (expectedType == null && countSrc == 0 && task != null
-			&& StringTools.startsWith(span.generatedReason ?? "", compiler.syntax.AsyncPlan.RESULT_REASON))
+			&& (span.generatedReason ?? "").startsWith(compiler.syntax.AsyncPlan.RESULT_REASON))
 			expectedType = TArray(AsyncLowerer.outcomeOf(task));
 		var expectedMap = mapExpectation(typer, expectedType);
 		if (countSrc == 0 && expectedMap != null) {

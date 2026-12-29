@@ -39,9 +39,9 @@ class RawMemoryCalls {
 
 	public function typeRawPointerNullCallId(name:String, arguments:AstExprList, span:SourceSpan,
 			expectedType:Null<CompilerType>):TypedExprId {
-		if (name == "RawPtr.frameBytes" || StringTools.endsWith(name, ".RawPtr.frameBytes"))
+		if (name == "RawPtr.frameBytes" || name.endsWith(".RawPtr.frameBytes"))
 			return typeFrameBytesCallId(arguments, span, expectedType);
-		if (name != "RawPtr.nullPtr" && !StringTools.endsWith(name, ".RawPtr.nullPtr"))
+		if (name != "RawPtr.nullPtr" && !name.endsWith(".RawPtr.nullPtr"))
 			return TypedExprId.NONE;
 		if (arguments.length != 0)
 			fail(DiagnosticCode.CALL_FORM, 'RawPtr.nullPtr expects no arguments, got ${arguments.length}', span);
@@ -223,7 +223,7 @@ class RawMemoryCalls {
 		};
 
 	static function isRawPointerAbstract(declaration:String):Bool
-		return declaration == "RawPtr" || StringTools.endsWith(declaration, ".RawPtr");
+		return declaration == "RawPtr" || declaration.endsWith(".RawPtr");
 
 	/**
 	 * `RawPtr.load`, `store` or `offset` (`name`) through `argumentIds[0]`, with the value or count after it. Where the pointee

@@ -48,9 +48,9 @@ class CliDocAndFormatCommands {
 				if (index >= arguments.length)
 					throw new UsageError('Option "--workspace" requires a value');
 				workspace = arguments[index++];
-			} else if (StringTools.startsWith(argument, "--workspace="))
+			} else if (argument.startsWith("--workspace="))
 				workspace = argument.removePrefix("--workspace=");
-			else if (StringTools.startsWith(argument, "-"))
+			else if (argument.startsWith("-"))
 				throw new UsageError('Unknown fmt option "$argument" (indentation and line width come from the [format] section of haxeon.toml)');
 			else
 				paths.push(argument);
@@ -104,7 +104,7 @@ class CliDocAndFormatCommands {
 
 	/** `source`, the text of `path`, formatted as what the path names: an HXON document or Haxeon. */
 	static function formatFile(path:String, source:String, projects:ProjectFormat):FormatOutcome {
-		if (StringTools.endsWith(path, SourceFiles.HXON))
+		if (path.endsWith(SourceFiles.HXON))
 			// A file is formatted by itself: what it imports is not read, and need not be there.
 			return switch Document.parse(source).andThen(document -> document.format()) {
 				case Ok(formatted): Formatted(formatted.source);

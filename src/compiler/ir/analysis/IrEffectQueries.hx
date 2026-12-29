@@ -119,7 +119,7 @@ class IrEffectQueries {
 			return false;
 		if (name == "__int64_to_string")
 			return true;
-		if (StringTools.startsWith(name, "__string_"))
+		if (name.startsWith("__string_"))
 			return switch name {
 				case "__string_length", "__string_equal", "__string_compare_full", "__string_hash",
 					"__string_index_of", "__string_index_of_from", "__string_last_index_of",
@@ -136,7 +136,7 @@ class IrEffectQueries {
 				default:
 					false;
 			};
-		if (StringTools.startsWith(name, "__bytes_"))
+		if (name.startsWith("__bytes_"))
 			return switch name {
 				case "__bytes_length", "__bytes_get", "__bytes_get_data", "__bytes_get_i32", "__bytes_get_float",
 					"__bytes_get_double", "__bytes_try_set", "__bytes_try_set_i32", "__bytes_try_set_float",
@@ -147,7 +147,7 @@ class IrEffectQueries {
 				default:
 					false;
 			};
-		return allowMap && StringTools.startsWith(name, "__map_");
+		return allowMap && name.startsWith("__map_");
 	}
 
 	/**
@@ -155,21 +155,21 @@ class IrEffectQueries {
 	 * but run no user code and never write Haxe object fields or globals.
 	 */
 	public static function isFieldPreservingArrayCall(name:String):Bool {
-		if (!StringTools.startsWith(name, "__array_"))
+		if (!name.startsWith("__array_"))
 			return false;
-		return StringTools.startsWith(name, "__array_push_")
-			|| StringTools.startsWith(name, "__array_pop_")
-			|| StringTools.startsWith(name, "__array_resize_")
-			|| StringTools.startsWith(name, "__array_copy_")
-			|| StringTools.startsWith(name, "__array_slice_")
-			|| StringTools.startsWith(name, "__array_concat_")
-			|| StringTools.startsWith(name, "__array_splice_")
-			|| StringTools.startsWith(name, "__array_shift_")
-			|| StringTools.startsWith(name, "__array_unshift_")
-			|| StringTools.startsWith(name, "__array_reverse_")
-			|| StringTools.startsWith(name, "__array_insert_")
-			|| StringTools.startsWith(name, "__array_get_")
-			|| StringTools.startsWith(name, "__array_set_");
+		return name.startsWith("__array_push_")
+			|| name.startsWith("__array_pop_")
+			|| name.startsWith("__array_resize_")
+			|| name.startsWith("__array_copy_")
+			|| name.startsWith("__array_slice_")
+			|| name.startsWith("__array_concat_")
+			|| name.startsWith("__array_splice_")
+			|| name.startsWith("__array_shift_")
+			|| name.startsWith("__array_unshift_")
+			|| name.startsWith("__array_reverse_")
+			|| name.startsWith("__array_insert_")
+			|| name.startsWith("__array_get_")
+			|| name.startsWith("__array_set_");
 	}
 
 	/**
@@ -180,7 +180,7 @@ class IrEffectQueries {
 		if (IrScalarWordBits.isTransport(sym.intrinsic()))
 			return true;
 		var name = sym.name;
-		return StringTools.startsWith(name, "__value_array_read_") || name == "__value_array_validate"
+		return name.startsWith("__value_array_read_") || name == "__value_array_validate"
 			|| name == "__value_array_check_index" || name == "__value_array_is_initialized";
 	}
 
@@ -197,7 +197,7 @@ class IrEffectQueries {
 			default:
 		}
 		var name = sym.name;
-		return StringTools.startsWith(name, "__value_array_write_") || name == "__value_array_mark"
+		return name.startsWith("__value_array_write_") || name == "__value_array_mark"
 			|| name == "__value_array_clear_scalar" || name == "__value_array_clear_ref";
 	}
 

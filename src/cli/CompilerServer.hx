@@ -79,13 +79,13 @@ class CompilerServer {
 				if (once)
 					throw new InternalError(USAGE);
 				once = true;
-			} else if (StringTools.startsWith(argument, OWNER_OPTION)) {
+			} else if (argument.startsWith(OWNER_OPTION)) {
 				if (owner != null)
 					throw new InternalError(USAGE);
 				owner = Std.parseInt(argument.removePrefix(OWNER_OPTION));
 				if (owner == null)
 					throw new InternalError(USAGE);
-			} else if (StringTools.startsWith(argument, "-") || statePath != null)
+			} else if (argument.startsWith("-") || statePath != null)
 				throw new InternalError(USAGE);
 			else
 				statePath = argument;
@@ -549,7 +549,7 @@ class CompilerServer {
 					CompilerDriver.replaceFile(output.temporary, output.destination, PublishedFile.replace);
 					promoted.set(output.destination, true);
 					unwritten.push(output.destination);
-				} else if (StringTools.endsWith(output.destination, ".hlp") && FileSystem.exists(output.destination))
+				} else if (output.destination.endsWith(".hlp") && FileSystem.exists(output.destination))
 					FileSystem.deleteFile(output.destination);
 			}
 		function written():Void {

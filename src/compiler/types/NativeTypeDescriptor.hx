@@ -107,13 +107,13 @@ class NativeTypeDescriptor {
 
 	/** SemanticSignature spelling for a canonical, fully substituted interface identity. */
 	public static function validInterfaceIdentity(value:String):Bool {
-		if (value == null || !StringTools.startsWith(value, "interface:"))
+		if (value == null || !value.startsWith("interface:"))
 			return false;
 		var open = value.find("<");
-		if (open == null || !StringTools.endsWith(value, ">"))
+		if (open == null || !value.endsWith(">"))
 			return false;
 		var name = value.slice(value.startIndex(), open).removePrefix("interface:");
-		if (name.isEmpty() || StringTools.startsWith(name, ".") || StringTools.endsWith(name, ".")
+		if (name.isEmpty() || name.startsWith(".") || name.endsWith(".")
 			|| name.contains(".."))
 			return false;
 		var depth = 0;
@@ -322,7 +322,7 @@ class NativeTypeDescriptor {
 			return true;
 		for (argument in node.arguments)
 			if ((argument.name == "representation"
-				|| (StringTools.startsWith(node.type, "Null<") && argument.name == "element"))
+				|| (node.type.startsWith("Null<") && argument.name == "element"))
 				&& containsFloat32(argument))
 				return true;
 		return false;

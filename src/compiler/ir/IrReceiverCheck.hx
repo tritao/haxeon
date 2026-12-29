@@ -36,12 +36,12 @@ class IrReceiverCheck {
 	 */
 	public static function readsArray(name:String):Bool
 		return name.byteLength() > 8 && name.utf8Bytes().get(0) == 95 && name.utf8Bytes().get(1) == 95
-			&& name.utf8Bytes().get(2) == 97 && StringTools.startsWith(name, "__array_")
+			&& name.utf8Bytes().get(2) == 97 && name.startsWith("__array_")
 			&& !allocatesArray(name) && name != "__array_check_cast"
 			&& compiler.ir.passes.enums.IrArrayRuntimeNatives.isStorage(name);
 
 	/** Whether a call of `name` makes a new array, which is never null. */
 	public static function allocatesArray(name:String):Bool
 		return name.byteLength() > 14 && name.utf8Bytes().get(0) == 95 && name.utf8Bytes().get(1) == 95
-			&& name.utf8Bytes().get(2) == 97 && StringTools.startsWith(name, "__array_alloc_");
+			&& name.utf8Bytes().get(2) == 97 && name.startsWith("__array_alloc_");
 }

@@ -87,7 +87,7 @@ class KeyPathOperations {
 				if (!writable || (definition != null && !definition.writable)) {
 					var message = definition != null && definition.writeError != null
 						? definition.writeError : "Cannot write through a read-only KeyPath";
-					fail(StringTools.startsWith(message, "Cannot mutate a struct inside Observable")
+					fail(message.startsWith("Cannot mutate a struct inside Observable")
 						? DiagnosticCode.VALUE_PLACE : DiagnosticCode.VALUE_CONVERSION, message, span);
 				}
 				var targetId = bodyTyper.typeArgumentId(arguments, 0, scope, root),

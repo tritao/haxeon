@@ -26,8 +26,8 @@ class PurityAnnotations {
 
 	/** Whether `name` is of a function the compiler knows to be pure without a declaration. */
 	public static function isPureByName(name:String):Bool
-		return StringTools.startsWith(name, compiler.types.typing.generators.FlagsGenerator.PREFIX)
-			|| StringTools.startsWith(name, compiler.types.typing.enums.RawEnumGenerator.PREFIX)
+		return name.startsWith(compiler.types.typing.generators.FlagsGenerator.PREFIX)
+			|| name.startsWith(compiler.types.typing.enums.RawEnumGenerator.PREFIX)
 			|| compiler.runtime.CompilerIntrinsics.isPure(name)
 			|| compiler.types.typing.DiffIntrinsics.isConstant(name);
 

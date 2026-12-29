@@ -39,12 +39,12 @@ class LaunchIdentity {
 	/** A module's build id when the build wrote one beside it (the digest of the whole module), else the digest of its bytes. */
 	static function moduleIdentity(module:String, digests:ContentDigestCache):String {
 		var buildId = module + ".build-id";
-		return FileSystem.exists(buildId) ? StringTools.trim(File.getContent(buildId)) : digests.file(module);
+		return FileSystem.exists(buildId) ? File.getContent(buildId).trim() : digests.file(module);
 	}
 
 	/** A shared library's file name, as the native publish step copies them: `.so` (versioned too), `.dylib`, `.dll`, `.hdll`. */
 	public static function isSharedLibrary(name:String):Bool
-		return StringTools.endsWith(name, ".so") || (name.contains(".so.") && !name.startsWith(".so."))
-			|| StringTools.endsWith(name, ".dylib")
-			|| StringTools.endsWith(name, ".dll") || StringTools.endsWith(name, ".hdll");
+		return name.endsWith(".so") || (name.contains(".so.") && !name.startsWith(".so."))
+			|| name.endsWith(".dylib")
+			|| name.endsWith(".dll") || name.endsWith(".hdll");
 }

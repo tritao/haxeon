@@ -43,7 +43,7 @@ class SourceFiles {
 
 	static function hasSuffix(name:String, suffixes:Array<String>):Bool {
 		for (suffix in suffixes)
-			if (StringTools.endsWith(name, suffix))
+			if (name.endsWith(suffix))
 				return true;
 		return false;
 	}

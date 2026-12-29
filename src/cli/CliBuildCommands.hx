@@ -734,7 +734,7 @@ class CliBuildCommands {
 			var argument = arguments[index++];
 			if ((argument == "--filter" || argument == "-f") && index < arguments.length)
 				filter = arguments[index++];
-			else if (StringTools.startsWith(argument, "--filter="))
+			else if (argument.startsWith("--filter="))
 				filter = argument.removePrefix("--filter=");
 			else
 				throw new UsageError('A Wasm test run takes only --filter TEXT after --, not "$argument": a Wasm module has no time limit or other options');

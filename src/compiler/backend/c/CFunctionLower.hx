@@ -2116,8 +2116,8 @@ class CFunctionLower {
 
 	/** Direct inline fast paths for scalar (non-pointer) array `resize` and `pop` natives. */
 	function lowerDirectScalarArrayCall(row:Int, base:String, name:String, out:String):Bool {
-		var isResize = StringTools.startsWith(name, "__array_resize_");
-		var isPop = !isResize && StringTools.startsWith(name, "__array_pop_");
+		var isResize = name.startsWith("__array_resize_");
+		var isPop = !isResize && name.startsWith("__array_pop_");
 		if (!isResize && !isPop)
 			return false;
 		var suffix = name.removePrefix(isResize ? "__array_resize_" : "__array_pop_");

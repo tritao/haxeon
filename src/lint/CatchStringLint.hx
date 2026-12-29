@@ -554,7 +554,7 @@ class CatchStringLint {
 				}
 				if (depth != 0)
 					break;
-				var inner = StringTools.trim(bytes.getString(pos + 2, (scan - 1) - (pos + 2)));
+				var inner = bytes.getString(pos + 2, (scan - 1) - (pos + 2)).trim();
 				if (inner == binding) {
 					edits.push({
 						start: pos,

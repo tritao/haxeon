@@ -156,8 +156,7 @@ class CliToolchainCommands {
 	public static function writeGradleInputs(project:ResolvedProject, app:AppManifest, home:String,
 			module:String, generated:String, ?requested:String):String {
 		function property(key:String, value:String):String
-			return key + "=" + StringTools.replace(StringTools.replace(StringTools.replace(value, "\\", "\\\\"),
-				"\r", "\\r"), "\n", "\\n") + "\n";
+			return key + "=" + value.replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n") + "\n";
 		var path = requested == null ? Paths.join([generated, "inputs.properties"]) : requested,
 			assets = Paths.join([generated, "assets"]);
 		Files.createDirectory(assets).unwrap();
@@ -242,7 +241,7 @@ class CliToolchainCommands {
 			throw new InternalError('Could not query Android devices: ${result.output}');
 		var devices:Array<{serial:String, state:String}> = [];
 		for (line in result.output.split("\n")) {
-			var trimmed = StringTools.trim(line);
+			var trimmed = line.trim();
 			if (trimmed.isEmpty())
 				continue;
 			var fields = ~/\s+/.split(trimmed);
@@ -294,7 +293,7 @@ class CliToolchainCommands {
 		for (line in File.getContent(versions).split("\n")) {
 			var fields = line.split("=");
 			if (fields.length == 2 && fields[0] == tool)
-				return StringTools.trim(fields[1]);
+				return fields[1].trim();
 		}
 		return null;
 	}

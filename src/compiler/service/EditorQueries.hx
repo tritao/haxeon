@@ -293,7 +293,7 @@ class EditorQueries {
 
 	/** Whether `path` is a placeholder module's (`ModuleReachability.placeholder`), which no editor can open. */
 	static function placeholder(path:String):Bool
-		return StringTools.startsWith(path, ModuleReachability.PLACEHOLDER_PREFIX);
+		return path.startsWith(ModuleReachability.PLACEHOLDER_PREFIX);
 
 	/**
 	 * Indexes more of the workspace's symbols, which completion offers from other modules, after an answer was sent and before the

@@ -13,7 +13,7 @@ class TypeDescriptorContents {
 	/** Runtime representations are private. Standard library declarations opt in with @:keep. */
 	public static function resolvable(name:String, span:compiler.core.Source.SourceSpan,
 			metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>):Bool {
-		if (StringTools.startsWith(name, "runtime."))
+		if (name.startsWith("runtime."))
 			return false;
 		if (!span.file.isStandardLibrarySource)
 			return true;

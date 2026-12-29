@@ -753,9 +753,9 @@ class AstScan {
 				var name = body.strings[body.exprArg0At(eId)];
 				var start = body.exprArg1At(eId), aux = body.exprAuxAt(eId);
 				var count = aux >= 0 ? (aux >>> 1) : body.poolAt(~aux);
-				if (StringTools.endsWith(name, ".clear"))
+				if (name.endsWith(".clear"))
 					return true;
-				if (StringTools.endsWith(name, ".remove") && !isOnlyKeyColumnar(body, start, count, visitedKey))
+				if (name.endsWith(".remove") && !isOnlyKeyColumnar(body, start, count, visitedKey))
 					return true;
 				for (i in 0...count)
 					if (exprMayRemoveMapEntriesColumnar(body, body.poolAt(start + i), visitedKey))
@@ -977,7 +977,7 @@ private class RemovalSearch extends ExpressionSearch {
 		return switch expression {
 			case MethodCall(_, name, arguments, _): name == "remove" ? !isOnlyKey(arguments) : name == "clear";
 			case Call(name, arguments, _):
-				StringTools.endsWith(name, ".remove") ? !isOnlyKey(arguments) : StringTools.endsWith(name, ".clear");
+				name.endsWith(".remove") ? !isOnlyKey(arguments) : name.endsWith(".clear");
 			default: false;
 		};
 

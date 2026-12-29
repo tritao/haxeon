@@ -247,7 +247,7 @@ class CompilerSession {
 				var projections = [Paths.join([stdlib, "runtime/wasm/HaxeonHost.hxmap"])];
 				for (file in WasmBuiltinRuntime.hostInterfaceFiles()) {
 					var full = Paths.join([stdlib, "runtime/wasm/" + file]);
-					if (StringTools.endsWith(file, ".hxi"))
+					if (file.endsWith(".hxi"))
 						interfaces.push(full);
 					else
 						projections.push(full);
@@ -1040,11 +1040,11 @@ class CompilerSession {
 		});
 
 	static function relocatableFfiPath(path:String, stdlib:String):String {
-		var normalizedPath = StringTools.replace(Paths.normalize(path), "\\", "/"),
-			normalizedStdlib = StringTools.replace(Paths.normalize(stdlib), "\\", "/");
-		if (normalizedStdlib != "" && !StringTools.endsWith(normalizedStdlib, "/"))
+		var normalizedPath = Paths.normalize(path).replace("\\", "/"),
+			normalizedStdlib = Paths.normalize(stdlib).replace("\\", "/");
+		if (normalizedStdlib != "" && !normalizedStdlib.endsWith("/"))
 			normalizedStdlib += "/";
-		if (normalizedStdlib != "" && StringTools.startsWith(normalizedPath, normalizedStdlib))
+		if (normalizedStdlib != "" && normalizedPath.startsWith(normalizedStdlib))
 			return "<stdlib>/" + normalizedPath.removePrefix(normalizedStdlib);
 		return normalizedPath;
 	}

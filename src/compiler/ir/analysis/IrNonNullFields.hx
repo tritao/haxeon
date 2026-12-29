@@ -1382,7 +1382,7 @@ class IrNonNullFields {
 
 	static function isReflectiveWrapper(fnName:String, wrapped:Array<String>):Bool {
 		for (prefix in wrapped)
-			if (fnName == prefix || (StringTools.startsWith(fnName, prefix)
+			if (fnName == prefix || (fnName.startsWith(prefix)
 				&& fnName.byteLength() > prefix.byteLength()
 				&& fnName.utf8Bytes().get(prefix.byteLength()) == ".".code))
 				return true;
@@ -1406,8 +1406,7 @@ class IrNonNullFields {
 				return null;
 			if (isReflectiveWrite(native.symbol)) {
 				reflective.set(SymbolTable.intern(native.name), true);
-				if (StringTools.startsWith(native.name,
-					compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX)) {
+				if (native.name.startsWith(compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX)) {
 					var wrapped =
 						native.name.removePrefix(compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX);
 					reflective.set(SymbolTable.intern(wrapped), true);
@@ -1431,7 +1430,7 @@ class IrNonNullFields {
 				if (!calleeId.isNone() && reflective.exists(calleeId)) {
 					var owner = calls[index + 1], name = calls[index + 2];
 					// A dynamic object a call made is no class's.
-					if (StringTools.startsWith(owner, "()")) {
+					if (owner.startsWith("()")) {
 						var dynId = SymbolTable.known(owner.removePrefix("()"));
 						owner = !dynId.isNone() && dynamicObjects.exists(dynId) ? "" : "*";
 					}
@@ -1630,7 +1629,7 @@ class IrNonNullFields {
 				var calleeId = SymbolTable.known(callee);
 				if ((!calleeId.isNone() && reflectiveReads.exists(calleeId)) || isReflectiveRead(callee)) {
 					var owner = calls[index + 1], name = calls[index + 2];
-					if (StringTools.startsWith(owner, "()")) {
+					if (owner.startsWith("()")) {
 						var dynId = SymbolTable.known(owner.removePrefix("()"));
 						owner = !dynId.isNone() && dynamicObjects.exists(dynId) ? "" : "*";
 					}
@@ -1871,7 +1870,7 @@ class IrNonNullFields {
 	 * no call of one, which are most calls.
 	 */
 	static inline function isRuntimeSymbol(sym:IrSymbol):Bool
-		return sym.hasFlag(IrSymbol.FLAG_SYNTHETIC) || StringTools.startsWith(sym.name, "__");
+		return sym.hasFlag(IrSymbol.FLAG_SYNTHETIC) || sym.name.startsWith("__");
 
 	/**
 	 * The slot of the field `key` names, as declared by its class or a base; `-3 - fnIndex` when `key` is a call-return key
@@ -1955,7 +1954,7 @@ class IrNonNullFields {
 		var checkReturns = isReference(fn.result),
 			isBoot = isBootFunction(fn.symbol),
 			// A function that can be a program's entry (`main`, `Module.main`, `Class.main`): which one is, is the program's.
-			trackBoot = isBoot || fn.name == "main" || StringTools.endsWith(fn.name, ".main"),
+			trackBoot = isBoot || fn.name == "main" || fn.name.endsWith(".main"),
 			bootActive = trackBoot,
 			bootReadGlobals:Null<Map<Int, Bool>> = null,
 			bootWrittenGlobals:Null<Map<Int, Bool>> = null,
@@ -2098,7 +2097,7 @@ class IrNonNullFields {
 					passedArguments(body, row, receiver, keys, flow, made);
 					var recordedInCallees = made.callees != null && made.callees.length > calleesBefore;
 					if (!recordedBootInit && !recordedInCallees
-						&& (sym.hasFlag(IrSymbol.FLAG_BOOT_INIT) || !StringTools.startsWith(sym.name, "__"))) {
+						&& (sym.hasFlag(IrSymbol.FLAG_BOOT_INIT) || !sym.name.startsWith("__"))) {
 						var seen = seenDirectCalls;
 						if (seen == null) {
 							if (!IrFieldStores.containsText(made.directCalls, sym.name)) {
@@ -2689,7 +2688,7 @@ class IrNonNullFields {
 	static inline final CONSTRUCTOR = ".new";
 
 	static inline function isConstructor(name:String):Bool
-		return StringTools.endsWith(name, CONSTRUCTOR);
+		return name.endsWith(CONSTRUCTOR);
 
 	/** What `fresh` gives for a value it cannot tell non-null. */
 	static inline final NOT_FRESH = IrObjectInit.UNKNOWN;

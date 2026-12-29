@@ -137,7 +137,7 @@ class ShaderModule {
 		var declarations = [], assertions = [Std.string(size)], cursor = 0;
 		for (field in fields) {
 			var member = camel(field.name), width = components(field.type);
-			var scalar = StringTools.startsWith(field.type, "i") ? "Int" : "Float32";
+			var scalar = field.type.startsWith("i") ? "Int" : "Float32";
 			var stride:Int = field.arrayStride ?? width * 4;
 			for (index in 0...field.arrayCount) {
 				var offset:Int = field.offset + index * stride;

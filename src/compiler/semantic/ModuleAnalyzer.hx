@@ -677,7 +677,7 @@ class ModuleAnalyzer {
 
 	/** True for the Haxe package/module wildcard form, such as `foo.bar.*`. */
 	public static inline function isWildcardImport(path:String):Bool
-		return StringTools.endsWith(path, ".*");
+		return path.endsWith(".*");
 
 	/** Return the module/package portion of an import path. */
 	/** The simple names of the types `ast` declares. */
@@ -1265,11 +1265,11 @@ class ModuleAnalyzer {
 
 	/** Whether `path` is a legacy Haxe 4 compatibility module gated behind `--compat=haxe` (ADR 0047). */
 	static function isGatedCompatModule(path:String):Bool {
-		if (path == "haxe" || StringTools.startsWith(path, "haxe."))
+		if (path == "haxe" || path.startsWith("haxe."))
 			return true;
-		if (path == "sys" || StringTools.startsWith(path, "sys."))
+		if (path == "sys" || path.startsWith("sys."))
 			return true;
-		if (path == "hl" || StringTools.startsWith(path, "hl."))
+		if (path == "hl" || path.startsWith("hl."))
 			return true;
 		return matchesCompatPath(path, "EReg")
 			|| matchesCompatPath(path, "Date")
@@ -1286,7 +1286,7 @@ class ModuleAnalyzer {
 	}
 
 	static inline function matchesCompatPath(path:String, prefix:String):Bool
-		return path == prefix || StringTools.startsWith(path, prefix + ".");
+		return path == prefix || path.startsWith(prefix + ".");
 
 	static function compatSuggestion(path:String):String {
 		if (matchesCompatPath(path, "haxe.PosInfos"))
@@ -1317,9 +1317,9 @@ class ModuleAnalyzer {
 			return "std.fs.Files";
 		if (matchesCompatPath(path, "sys.io.Process"))
 			return "std.process.Command";
-		if (StringTools.startsWith(path, "sys.net."))
+		if (path.startsWith("sys.net."))
 			return "std.net.*";
-		if (StringTools.startsWith(path, "sys.thread."))
+		if (path.startsWith("sys.thread."))
 			return "std.thread.*";
 		if (matchesCompatPath(path, "hl.Gc"))
 			return "std.memory.Collector";

@@ -76,14 +76,14 @@ class FfiAuditSync {
 		var lines = content.split("\n"),
 			limit = lines.length < 16 ? lines.length : 16;
 		for (i in 0...limit) {
-			var line = StringTools.trim(lines[i]);
+			var line = lines[i].trim();
 			if (line.isEmpty())
 				continue;
-			if (StringTools.startsWith(line, STAMP_PREFIX)) {
-				var hex = StringTools.trim(line.removePrefix(STAMP_PREFIX));
+			if (line.startsWith(STAMP_PREFIX)) {
+				var hex = line.removePrefix(STAMP_PREFIX).trim();
 				return ~/^[0-9a-f]{64}$/.match(hex) ? hex : null;
 			}
-			if (!StringTools.startsWith(line, "//"))
+			if (!line.startsWith("//"))
 				break;
 		}
 		return null;
@@ -94,8 +94,8 @@ class FfiAuditSync {
 		var output = new StringBuilder(),
 			lines = content.split("\n");
 		for (i in 0...lines.length) {
-			var trimmed = StringTools.trim(lines[i]);
-			if (StringTools.startsWith(trimmed, STAMP_PREFIX))
+			var trimmed = lines[i].trim();
+			if (trimmed.startsWith(STAMP_PREFIX))
 				continue;
 			output.append(lines[i]);
 			if (i + 1 < lines.length)
@@ -530,15 +530,15 @@ class FfiAuditSync {
 		for (line in source.split("\n")) {
 			var cleaned = stripLineComments(line, inBlockComment);
 			inBlockComment = cleaned.inBlockComment;
-			var trimmed = StringTools.trim(cleaned.text);
-			if (StringTools.startsWith(trimmed, "#")) {
-				var rest = StringTools.trim(trimmed.removePrefix("#"));
-				if (StringTools.startsWith(rest, "include")) {
+			var trimmed = cleaned.text.trim();
+			if (trimmed.startsWith("#")) {
+				var rest = trimmed.removePrefix("#").trim();
+				if (rest.startsWith("include")) {
 					var after = rest.removePrefix("include");
 					if (after.isEmpty() || isIncludeBoundary(after.codePointAt(after.startIndex()))) {
-						var arg = StringTools.trim(after),
-							quoted = StringTools.startsWith(arg, "\"");
-						if (quoted || StringTools.startsWith(arg, "<")) {
+						var arg = after.trim(),
+							quoted = arg.startsWith("\"");
+						if (quoted || arg.startsWith("<")) {
 							var close = arg.removePrefix(quoted ? "\"" : "<").splitOnce(quoted ? "\"" : ">");
 							if (close != null && !close.before.isEmpty())
 								result.push({path: close.before, quoted: quoted});
@@ -616,7 +616,7 @@ class FfiAuditSync {
 	}
 
 	static function normalizeSlashes(path:String):String
-		return StringTools.replace(Paths.normalize(path), "\\", "/");
+		return Paths.normalize(path).replace("\\", "/");
 
 	/** Machine-independent forward-slash relative path from `baseDir` to `targetPath`, by their text: symlinks are not followed. */
 	public static function relativeKey(baseDir:String, targetPath:String):String {

@@ -258,7 +258,7 @@ class PolicyAndMaintainabilityLint {
 				if (prevKind != TokenKind.Dot)
 					used.set(code[i].text, true);
 			} else if (k == TokenKind.StringLiteral && code[i].text.byteLength() >= 2
-				&& StringTools.startsWith(code[i].text, "'") && code[i].text.contains("$")) {
+				&& code[i].text.startsWith("'") && code[i].text.contains("$")) {
 				scanInterpolatedIdentifiers(code[i].text, used);
 			}
 			i++;
@@ -568,7 +568,7 @@ class PolicyAstWalker {
 								default:
 							}
 							return;
-						case VarDeclaration(name, _, init, _, _) if (StringTools.startsWith(name, "__")):
+						case VarDeclaration(name, _, init, _, _) if (name.startsWith("__")):
 							walkExpr(init, false);
 							return;
 						default:
@@ -621,7 +621,7 @@ class PolicyAstWalker {
 				walkExpr(key, false);
 				walkExpr(val, false);
 			case Call(callee, args, span, _):
-				if (checkUnwrap && args.length == 0 && StringTools.endsWith(callee, ".unwrap"))
+				if (checkUnwrap && args.length == 0 && callee.endsWith(".unwrap"))
 					unwraps.push({
 						start: span.start,
 						message: 'Avoid calling ".unwrap()" in production code; propagate with "try" / "?" or match the Result instead'
@@ -666,7 +666,7 @@ class PolicyAstWalker {
 
 	function isAuthoredTernary(span:SourceSpan):Bool {
 		var raw = slice(span.start, span.end);
-		return !StringTools.startsWith(raw, "if") && raw.contains("?") && raw.contains(":");
+		return !raw.startsWith("if") && raw.contains("?") && raw.contains(":");
 	}
 
 	function isSentinelExtrema(value:Float, span:SourceSpan):Bool {
@@ -725,9 +725,9 @@ class PolicyAstWalker {
 			if (end < file.bytes.length && file.bytes.get(end) == ";".code)
 				end++;
 			var raw = slice(span.start, end);
-			if (StringTools.endsWith(raw, ";") && !raw.contains("//") && !raw.contains("/*")) {
+			if (raw.endsWith(";") && !raw.contains("//") && !raw.contains("/*")) {
 				var rhsSpan = exprSpan(finalRhs);
-				var rhsText = StringTools.trim(slice(rhsSpan.start, rhsSpan.end));
+				var rhsText = slice(rhsSpan.start, rhsSpan.end).trim();
 				if (!rhsText.isEmpty() && targets.indexOf(rhsText) < 0) {
 					var indent = lineIndentAt(span.start);
 					var lines = [for (t in targets) '$t = $rhsText;'];

@@ -103,8 +103,7 @@ class MsvcEnvironment {
 		]);
 		if (install == null || install.isEmpty())
 			return false;
-		var vcvarsDirectory = StringTools.replace(Paths.join([install.split("\n")[0], "VC", "Auxiliary", "Build"]), "/",
-			"\\"),
+		var vcvarsDirectory = Paths.join([install.split("\n")[0], "VC", "Auxiliary", "Build"]).replace("/", "\\"),
 			vcvars = Paths.join([vcvarsDirectory, "vcvarsall.bat"]);
 		if (!FileSystem.exists(vcvars))
 			return false;

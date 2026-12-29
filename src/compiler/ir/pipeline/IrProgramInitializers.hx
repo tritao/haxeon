@@ -67,8 +67,8 @@ class UnitInitializers {
 		if (probes.exists(name))
 			return true;
 		return compiler.core.Maps.isEmpty(outside)
-			&& ((parts && StringTools.startsWith(name, IrProgramInitializers.PART))
-			|| (methods && StringTools.startsWith(name, IrProgramInitializers.METHOD)));
+			&& ((parts && name.startsWith(IrProgramInitializers.PART))
+			|| (methods && name.startsWith(IrProgramInitializers.METHOD)));
 	}
 }
 

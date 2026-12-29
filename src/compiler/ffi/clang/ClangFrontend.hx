@@ -114,10 +114,9 @@ class ClangFrontend {
 			tempRoot = Sys.getEnv("TMP");
 		if (tempRoot == null || tempRoot.isEmpty())
 			tempRoot = "/tmp";
-		var suffix = StringTools.replace(Std.string(Sys.time()), ".",
-			"_") + "-" + StringTools.hex(Std.random(0x7fffffff), 8),
+		var suffix = Std.string(Sys.time()).replace(".", "_") + "-" + StringTools.hex(Std.random(0x7fffffff), 8),
 			probePath = Paths.join([tempRoot, 'haxeon-cxx-layout-$suffix.cpp']),
-			includePath = StringTools.replace(StringTools.replace(sourcePath, "\\", "/"), '"', '\\"'),
+			includePath = sourcePath.replace("\\", "/").replace('"', '\\"'),
 			content = new StringBuilder();
 		content.append('#include "$includePath"\n');
 		for (name in names)
@@ -142,10 +141,9 @@ class ClangFrontend {
 			tempRoot = Sys.getEnv("TMP");
 		if (tempRoot == null || tempRoot.isEmpty())
 			tempRoot = "/tmp";
-		var suffix = StringTools.replace(Std.string(Sys.time()), ".",
-			"_") + "-" + StringTools.hex(Std.random(0x7fffffff), 8),
+		var suffix = Std.string(Sys.time()).replace(".", "_") + "-" + StringTools.hex(Std.random(0x7fffffff), 8),
 			probePath = Paths.join([tempRoot, 'haxeon-cxx-vtable-$suffix.cpp']),
-			includePath = StringTools.replace(StringTools.replace(sourcePath, "\\", "/"), '"', '\\"'),
+			includePath = sourcePath.replace("\\", "/").replace('"', '\\"'),
 			content = new StringBuilder();
 		content.append('#include "$includePath"\n');
 		for (index in 0...names.length) {
@@ -209,7 +207,7 @@ class ClangFrontend {
 							for (parameter in ClangAstTools.children(child))
 								if (ClangAstTools.stringField(parameter, "kind") == "ParmVarDecl")
 									argumentCount++;
-							if (methodName != null && !StringTools.startsWith(methodName, "operator"))
+							if (methodName != null && !methodName.startsWith("operator"))
 								probeMethods.push({name: (methodName: String), argumentCount: argumentCount});
 						}
 					}
@@ -270,7 +268,7 @@ class ClangFrontend {
 	}
 
 	static function qualify(name:String, namespaces:Array<String>, owner:Null<String>):String {
-		if (name.contains("::") || StringTools.startsWith(name, "::"))
+		if (name.contains("::") || name.startsWith("::"))
 			return name.removePrefix("::");
 		if (owner != null)
 			return owner + "::" + name;

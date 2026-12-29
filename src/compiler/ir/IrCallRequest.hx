@@ -92,37 +92,37 @@ class IrCallRequests {
 	public static function of(name:String):IrCallRequest {
 		if (name.byteLength() < 10 || name.utf8Bytes().get(0) != 36)
 			return None;
-		if (StringTools.startsWith(name, IrTypedDispatch.PREFIX))
+		if (name.startsWith(IrTypedDispatch.PREFIX))
 			return decodeTypedDispatch(name);
 		if (GeneratedNames.isErasedOperation(name))
 			return decodeGenericErased(name);
-		if (StringTools.startsWith(name, GENERIC_TYPE_TEST_PREFIX))
+		if (name.startsWith(GENERIC_TYPE_TEST_PREFIX))
 			return decodeGenericTypeTest(name);
-		if (StringTools.startsWith(name, IrEnumDynamicDispatch.BOX_PREFIX))
+		if (name.startsWith(IrEnumDynamicDispatch.BOX_PREFIX))
 			return decodeEnumDynamic(name, IrEnumDynamicDispatch.BOX_PREFIX, false);
-		if (StringTools.startsWith(name, IrEnumDynamicDispatch.VIEW_PREFIX))
+		if (name.startsWith(IrEnumDynamicDispatch.VIEW_PREFIX))
 			return decodeEnumDynamic(name, IrEnumDynamicDispatch.VIEW_PREFIX, true);
-		if (StringTools.startsWith(name, IrEnumTagStorage.BOX_PREFIX))
+		if (name.startsWith(IrEnumTagStorage.BOX_PREFIX))
 			return TagAdapter(name.removePrefix(IrEnumTagStorage.BOX_PREFIX), true);
-		if (StringTools.startsWith(name, IrEnumTagStorage.UNBOX_PREFIX))
+		if (name.startsWith(IrEnumTagStorage.UNBOX_PREFIX))
 			return TagAdapter(name.removePrefix(IrEnumTagStorage.UNBOX_PREFIX), false);
-		if (StringTools.startsWith(name, IrInlineEnumEscapes.BOX_PREFIX))
+		if (name.startsWith(IrInlineEnumEscapes.BOX_PREFIX))
 			return InlineEnumBoundary(name.removePrefix(IrInlineEnumEscapes.BOX_PREFIX), true);
-		if (StringTools.startsWith(name, IrInlineEnumEscapes.UNBOX_PREFIX))
+		if (name.startsWith(IrInlineEnumEscapes.UNBOX_PREFIX))
 			return InlineEnumBoundary(name.removePrefix(IrInlineEnumEscapes.UNBOX_PREFIX), false);
 		if (name == IrEnumDynamicDispatch.EQUAL)
 			return EnumDynamicDispatcher(false);
 		if (name == IrEnumDynamicDispatch.REFLECT)
 			return EnumDynamicDispatcher(true);
-		if (StringTools.startsWith(name, OPTIONAL_VALUE_COPY_PREFIX))
+		if (name.startsWith(OPTIONAL_VALUE_COPY_PREFIX))
 			return OptionalValue(name.removePrefix(OPTIONAL_VALUE_COPY_PREFIX), 0);
-		if (StringTools.startsWith(name, OPTIONAL_VALUE_BOX_PREFIX))
+		if (name.startsWith(OPTIONAL_VALUE_BOX_PREFIX))
 			return OptionalValue(name.removePrefix(OPTIONAL_VALUE_BOX_PREFIX), 1);
-		if (StringTools.startsWith(name, OPTIONAL_VALUE_UNBOX_PREFIX))
+		if (name.startsWith(OPTIONAL_VALUE_UNBOX_PREFIX))
 			return OptionalValue(name.removePrefix(OPTIONAL_VALUE_UNBOX_PREFIX), 2);
-		if (StringTools.startsWith(name, OPTIONAL_PLACE_PREFIX))
+		if (name.startsWith(OPTIONAL_PLACE_PREFIX))
 			return decodeOptionalPlace(name);
-		if (StringTools.startsWith(name, IrOptionalFieldStorage.METHOD_PREFIX))
+		if (name.startsWith(IrOptionalFieldStorage.METHOD_PREFIX))
 			return decodeOptionalFieldMethod(name);
 		return None;
 	}
@@ -175,22 +175,22 @@ class IrCallRequests {
 
 	static function decodeOptionalPlace(name:String):IrCallRequest {
 		return try {
-			if (StringTools.startsWith(name, OPTIONAL_PLACE_PRESENT)) {
+			if (name.startsWith(OPTIONAL_PLACE_PRESENT)) {
 				var parts = parseStringArray(name.removePrefix(OPTIONAL_PLACE_PRESENT));
 				parts != null && parts.length >= 1 ? OptionalPlace(Present(parts[0], parts.slice(1))) : None;
-			} else if (StringTools.startsWith(name, OPTIONAL_PLACE_VALUE)) {
+			} else if (name.startsWith(OPTIONAL_PLACE_VALUE)) {
 				var parts = parseStringArray(name.removePrefix(OPTIONAL_PLACE_VALUE));
 				parts != null && parts.length >= 1 ? OptionalPlace(Value(parts[0], parts.slice(1))) : None;
-			} else if (StringTools.startsWith(name, OPTIONAL_PLACE_GET)) {
+			} else if (name.startsWith(OPTIONAL_PLACE_GET)) {
 				var parts = parseStringArray(name.removePrefix(OPTIONAL_PLACE_GET));
 				parts != null && parts.length >= 1 ? OptionalPlace(Get(parts[0], parts.slice(1))) : None;
-			} else if (StringTools.startsWith(name, OPTIONAL_PLACE_SET)) {
+			} else if (name.startsWith(OPTIONAL_PLACE_SET)) {
 				var parts = parseStringArray(name.removePrefix(OPTIONAL_PLACE_SET));
 				parts != null && parts.length >= 1 ? OptionalPlace(Set(parts[0], parts.slice(1))) : None;
-			} else if (StringTools.startsWith(name, OPTIONAL_PLACE_CALL)) {
+			} else if (name.startsWith(OPTIONAL_PLACE_CALL)) {
 				var parts = parseStringArray(name.removePrefix(OPTIONAL_PLACE_CALL));
 				parts != null && parts.length >= 2 ? OptionalPlace(Call(parts[0], parts[1], parts.slice(2))) : None;
-			} else if (StringTools.startsWith(name, OPTIONAL_PLACE_COPY)) {
+			} else if (name.startsWith(OPTIONAL_PLACE_COPY)) {
 				var parts = parseStringArray(name.removePrefix(OPTIONAL_PLACE_COPY));
 				parts != null && parts.length == 4 ? OptionalPlace(Copy(parts[0], parts[1], parts[2], parts[3])) : None;
 			} else {

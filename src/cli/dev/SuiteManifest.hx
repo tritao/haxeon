@@ -58,14 +58,14 @@ class SuiteManifest {
 		var suites:Array<Suite> = [], names = new Map<String, Bool>(), number = 0;
 		for (raw in File.getContent(path).split("\n")) {
 			number++;
-			var text = StringTools.trim(raw);
-			if (text == "" || StringTools.startsWith(text, "#"))
+			var text = raw.trim();
+			if (text == "" || text.startsWith("#"))
 				continue;
 			var parts = text.splitOnce(" -- ");
 			if (parts == null)
 				throw new InternalError('$path:$number: a suite line needs " -- " before its command');
-			var command = StringTools.trim(parts.after),
-				fields = ~/\s+/g.split(StringTools.trim(parts.before));
+			var command = parts.after.trim(),
+				fields = ~/\s+/g.split(parts.before.trim());
 			if (fields.length < 2 || command == "")
 				throw new InternalError('$path:$number: expected <name> <groups> [options] -- <command>');
 			var name = fields[0], groups = fields[1].split(",");

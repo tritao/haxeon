@@ -17,7 +17,7 @@ class PathGlob {
 	final segments:Array<String>;
 
 	public function new(text:String) {
-		pattern = Paths.removeTrailingSlashes(Paths.normalize(StringTools.trim(text)));
+		pattern = Paths.removeTrailingSlashes(Paths.normalize(text.trim()));
 		hasDirectory = pattern.contains("/");
 		segments = pattern.split("/");
 	}
@@ -45,7 +45,7 @@ class PathGlob {
 		var star = pattern.splitOnce("*");
 		return [
 			(star == null ? pattern : star.before).codePointCount(),
-			StringTools.replace(pattern, "*", "").codePointCount(),
+			pattern.replace("*", "").codePointCount(),
 			star == null ? 2 : segments.indexOf("**") < 0 ? 1 : 0
 		];
 	}
@@ -71,8 +71,8 @@ class PathGlob {
 		if (last == 0)
 			return pattern == name;
 		var prefixLength = parts[0].byteLength(), suffixLength = parts[last].byteLength();
-		if (name.byteLength() < prefixLength + suffixLength || !StringTools.startsWith(name, parts[0])
-			|| !StringTools.endsWith(name, parts[last]))
+		if (name.byteLength() < prefixLength + suffixLength || !name.startsWith(parts[0])
+			|| !name.endsWith(parts[last]))
 			return false;
 		var bytes = name.utf8Bytes(),
 			rest = name.slice(bytes.textIndex(prefixLength), bytes.textIndex(bytes.length - suffixLength));

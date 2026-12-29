@@ -210,7 +210,7 @@ private class ConstructorFlow {
 		return switch body.exprKindAt(exprId) {
 			case KLocal:
 				var text = body.locals[body.exprArg0At(exprId)].text;
-				text == "this" || StringTools.endsWith(text, ":this") || aliases.exists(text);
+				text == "this" || text.endsWith(":this") || aliases.exists(text);
 			case KCast:
 				isThisId(body, body.exprArg0At(exprId));
 			default: false;

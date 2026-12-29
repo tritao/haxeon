@@ -141,7 +141,7 @@ class CatchCleanupDeferLint {
 
 	function previewCleanup(cleanup:Array<AstStatement>):String {
 		var span = stmtSpan(cleanup[0]);
-		var text = StringTools.trim(file.slice(span.start, span.end));
+		var text = file.slice(span.start, span.end).trim();
 		text = ~/\s+/g.replace(text, " ");
 		// The preview is cut by UTF-16 units, without splitting a code point.
 		var cursor = new TextCursor(text), start = cursor.index(), cut = start, units = 0;
@@ -153,7 +153,7 @@ class CatchCleanupDeferLint {
 		if (units > 48)
 			text = text.slice(start, cut) + "...";
 		if (cleanup.length > 1)
-			return StringTools.endsWith(text, ";") ? '$text ...' : '$text; ...';
+			return text.endsWith(";") ? '$text ...' : '$text; ...';
 		return text;
 	}
 
@@ -343,7 +343,7 @@ class CatchCleanupDeferLint {
 	}
 
 	static function isVarOrRoot(ident:String, name:String):Bool
-		return ident == name || StringTools.startsWith(ident, name + ".");
+		return ident == name || ident.startsWith(name + ".");
 
 	static function exprMentionsVar(expr:AstExpression, name:String):Bool
 		return switch expr {

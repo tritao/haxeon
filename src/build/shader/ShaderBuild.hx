@@ -63,7 +63,7 @@ class ShaderBuild {
 		var manifest = Paths.join([output, "shaders.sources"]), prefix = Paths.join([output, "shaders"]) + "/";
 		if (FileSystem.exists(manifest))
 			for (stale in File.getContent(manifest).split("\n"))
-				if (StringTools.startsWith(stale, prefix) && Paths.normalize(stale) == stale
+				if (stale.startsWith(prefix) && Paths.normalize(stale) == stale
 					&& Paths.extension(stale) == "hx"
 					&& paths.indexOf(stale) < 0) {
 					if (FileSystem.exists(stale))
@@ -201,7 +201,7 @@ class ShaderBuild {
 		var pattern = ~/^(.+):(\d+):(\d+): (error|warning): (.*)$/;
 		var seen:Map<String, Bool> = [];
 		for (row in text.split("\n")) {
-			var line = StringTools.trim(row);
+			var line = row.trim();
 			if (!pattern.match(line)) {
 				if (line != "")
 					Sys.stderr().writeString(line + "\n");
@@ -213,7 +213,7 @@ class ShaderBuild {
 				warning = pattern.matched(4) == "warning",
 				message = pattern.matched(5);
 			var base = Paths.addTrailingSlash(Paths.normalize(project)),
-				name = StringTools.startsWith(path, base) ? path.removePrefix(base) : path;
+				name = path.startsWith(base) ? path.removePrefix(base) : path;
 			var code = warning ? DiagnosticCode.SHADER_WARNING : DiagnosticCode.SHADER_ERROR,
 				label = style == "short" ? code : (warning ? "warning" : "error") + '[$code]';
 			if (message.contains("non-opaque uniforms outside a block"))
@@ -249,8 +249,8 @@ class ShaderBuild {
 	static function resolveCompiler(driver:String):String {
 		var result = ProcessRunner.capture(driver, ["--print-compiler"]);
 		if (result.status != 0)
-			throw new UsageError(StringTools.trim(result.output));
-		return Paths.normalize(StringTools.trim(result.output));
+			throw new UsageError(result.output.trim());
+		return Paths.normalize(result.output.trim());
 	}
 
 	static function fingerprint(key:String, files:Array<String>):Null<String> {

@@ -45,7 +45,7 @@ class LspHxonLane {
 
 	/** Whether `message` is about an HXON document. Called on the reader thread alone, with every message in order. */
 	public function concerns(method:Null<String>, message:Dynamic):Bool {
-		if (method == null || !StringTools.startsWith(method, "textDocument/"))
+		if (method == null || !method.startsWith("textDocument/"))
 			return false;
 		var uri = LspProtocol.namedDocument(message);
 		if (uri == null || !(opened.exists(uri) || LspHxon.isHxon(uri, message)))

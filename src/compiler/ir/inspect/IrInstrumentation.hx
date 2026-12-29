@@ -35,7 +35,7 @@ class IrInstrumentationScope {
 			return [];
 		return [
 			for (pattern in value.split(","))
-				if (StringTools.trim(pattern) != "") StringTools.trim(pattern)
+				if (pattern.trim() != "") pattern.trim()
 		];
 	}
 
@@ -55,7 +55,7 @@ class IrInstrumentationScope {
 
 	/** `$lambda:pkg.Class.method:local#0` is matched as `pkg.Class.method`. */
 	static function declaringName(name:String):String {
-		if (!StringTools.startsWith(name, "$"))
+		if (!name.startsWith("$"))
 			return name;
 		var prefix = name.splitOnce(":");
 		if (prefix == null)

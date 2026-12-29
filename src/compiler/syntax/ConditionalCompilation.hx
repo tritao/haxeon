@@ -178,7 +178,7 @@ class ConditionalCompilation {
 				var lineEnd = findLineEnd(source, nameEnd);
 				directiveEnd = lineEnd;
 				if (errorDirectives && isActive(frames)) {
-					var message = StringTools.trim(file.slice(nameEnd, lineEnd));
+					var message = file.slice(nameEnd, lineEnd).trim();
 					if (message.byteLength() >= 2
 						&& ((message.startsWith("\"") && message.endsWith("\""))
 						|| (message.startsWith("'") && message.endsWith("'"))))

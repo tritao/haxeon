@@ -97,9 +97,9 @@ class IrTargetLowering extends IrFunctionPass {
 		itself where the element is `Dynamic`.
 	 **/
 	public static function isTargetName(name:String):Bool {
-		if (StringTools.startsWith(name, "$hl:") || StringTools.startsWith(name, "$wasm"))
+		if (name.startsWith("$hl:") || name.startsWith("$wasm"))
 			return true;
-		if (StringTools.startsWith(name, STRING_CONCAT))
+		if (name.startsWith(STRING_CONCAT))
 			return name != STRING_CONCAT;
 		return switch name {
 			case "__string_from_int", "__int64_to_string", "__string_from_f64", IrArrayFactory.NAME,
@@ -298,8 +298,7 @@ class IrTargetLowering extends IrFunctionPass {
 	/** The native of any storage the array native call `row` becomes, for a receiver that dispatches; else null. */
 	function anyArrayNative(body:IrBody, row:Int):Null<String> {
 		var name = body.symbol(row).name;
-		return (StringTools.startsWith(name, "__array_") && StringTools.endsWith(name,
-			"_ref") && name != ARRAY_ALLOC_REF
+		return (name.startsWith("__array_") && name.endsWith("_ref") && name != ARRAY_ALLOC_REF
 			&& body.operandCount(row) > 0 && viewElement(body, body.operand(row, 0)))
 			? name.removeSuffix("ref") + "any" : null;
 	}
@@ -348,8 +347,8 @@ class IrTargetLowering extends IrFunctionPass {
 		if (made < 0 || body.opcode(made) != IrOpcode.Call || !body.valueType(source).match(Dyn))
 			return false;
 		var name = body.symbol(made).name, target = body.valueType(body.output(row));
-		return valueClassOf(target, reader) != null && target.match(Obj(_)) && StringTools.startsWith(name, "__array_")
-			&& StringTools.endsWith(name, "_ref");
+		return valueClassOf(target, reader) != null && target.match(Obj(_)) && name.startsWith("__array_")
+			&& name.endsWith("_ref");
 	}
 
 	/** Whether `name` is a direct reflective field store without the observable-state guard. */

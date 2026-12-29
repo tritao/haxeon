@@ -87,7 +87,7 @@ class DapConnection {
 			}
 			var lower = header.toLowerCase();
 			if (lower.startsWith("content-length:"))
-				length = Std.parseInt(StringTools.trim(lower.removePrefix("content-length:"))) ?? -1;
+				length = Std.parseInt(lower.removePrefix("content-length:").trim()) ?? -1;
 		}
 	}
 

@@ -23,15 +23,15 @@ class ProjectMain {
 			module:Null<String> = null,
 			calls = false;
 		for (argument in arguments)
-			if (StringTools.startsWith(argument, "--profile="))
+			if (argument.startsWith("--profile="))
 				profile = argument.removePrefix("--profile=");
-			else if (StringTools.startsWith(argument, "--projection="))
+			else if (argument.startsWith("--projection="))
 				projections.push(argument.removePrefix("--projection="));
-			else if (StringTools.startsWith(argument, "--module=")) // A dotted module name, as `nativekit.ffi.NativeKit`.
+			else if (argument.startsWith("--module=")) // A dotted module name, as `nativekit.ffi.NativeKit`.
 				module = argument.removePrefix("--module=");
 			else if (argument == "--calls")
 				calls = true;
-			else if (StringTools.startsWith(argument, "--"))
+			else if (argument.startsWith("--"))
 				throw new InternalError('Unknown FFI project option "$argument"');
 			else
 				interfaces.push(argument);

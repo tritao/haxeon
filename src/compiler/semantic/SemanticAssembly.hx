@@ -1914,7 +1914,7 @@ class SemanticAssembly {
 					if (state == null || !state.packageCode || !kept(declared))
 						continue;
 					var path = declared.split("."), last = path[path.length - 1];
-					segments.set(StringTools.startsWith(last, "get_")
+					segments.set(last.startsWith("get_")
 						? last.removePrefix("get_") : last.removePrefix("set_"),
 						true);
 					segments.set(last, true);

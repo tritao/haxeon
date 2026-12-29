@@ -85,23 +85,23 @@ enum abstract UnitKind(Int) {
 		if (GeneratedNames.isOwnerSpecialization(unit))
 			return OwnerSpecialization;
 		var member = GeneratedNames.inOwnerSpecialization(unit);
-		if (!member && StringTools.startsWith(unit, "$"))
-			return StringTools.startsWith(unit, INLINE_CONSTANT) ? InlineConstant
+		if (!member && unit.startsWith("$"))
+			return unit.startsWith(INLINE_CONSTANT) ? InlineConstant
 				: GeneratedNames.isSpecialization(unit) ? Specialization : sharedHelper(unit) ? SharedHelper : Made;
 		var marker = unit.findLast(INITIALIZER);
 		if (marker != null && marker != unit.startIndex())
 			return Initializer;
-		if (StringTools.endsWith(unit, DECLARATION))
+		if (unit.endsWith(DECLARATION))
 			return Declaration;
-		return member ? OwnerMember : StringTools.endsWith(unit, CONSTRUCTOR) ? Constructor : Function;
+		return member ? OwnerMember : unit.endsWith(CONSTRUCTOR) ? Constructor : Function;
 	}
 
 	/** Whether function `name` is a shared helper, by its name: a call may name one in a module not read yet. */
 	public static function sharedHelper(name:String):Bool {
-		if (!StringTools.startsWith(name, "$"))
+		if (!name.startsWith("$"))
 			return false;
 		for (prefix in sharedPrefixes)
-			if (StringTools.startsWith(name, prefix))
+			if (name.startsWith(prefix))
 				return true;
 		return compiler.types.typing.enums.EnumInterfaceAdapter.constructor(name);
 	}
@@ -128,7 +128,7 @@ enum abstract UnitKind(Int) {
 
 	/** The inline field whose value `unit` is, `<Class>.<field>`, or null for a unit of another kind. */
 	public static function constantField(unit:String):Null<String>
-		return StringTools.startsWith(unit, INLINE_CONSTANT) ? unit.removePrefix(INLINE_CONSTANT) : null;
+		return unit.startsWith(INLINE_CONSTANT) ? unit.removePrefix(INLINE_CONSTANT) : null;
 
 	/** The unit that types the declaration of `className`. */
 	public static inline function declaration(className:String):String
@@ -136,11 +136,11 @@ enum abstract UnitKind(Int) {
 
 	/** The class whose declaration `unit` types, or null for a unit of another kind. */
 	public static function declaredClass(unit:String):Null<String>
-		return StringTools.endsWith(unit, DECLARATION) ? unit.removeSuffix(DECLARATION) : null;
+		return unit.endsWith(DECLARATION) ? unit.removeSuffix(DECLARATION) : null;
 
 	/** The class whose constructor `unit` is, a specialized one's too, or null for a unit of another kind. */
 	public static function constructedClass(unit:String):Null<String>
-		return StringTools.endsWith(unit, CONSTRUCTOR) ? unit.removeSuffix(CONSTRUCTOR) : null;
+		return unit.endsWith(CONSTRUCTOR) ? unit.removeSuffix(CONSTRUCTOR) : null;
 
 	/**
 	 * The module that holds `unit`, told by its declaration: `owners` maps each declared function to its module, and a class's

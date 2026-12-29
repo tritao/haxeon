@@ -490,7 +490,7 @@ class HxiParser {
 		}
 		if (entry.length != 1)
 			fail('@$name requires one value', current().span);
-		if (!StringTools.startsWith(entry[0], '"'))
+		if (!entry[0].startsWith('"'))
 			fail('@$name requires a string value', current().span);
 		return entry[0].removePrefix('"').removeSuffix('"');
 	}
@@ -499,7 +499,7 @@ class HxiParser {
 		var entry = values.get(name);
 		if (entry == null)
 			return Unspecified;
-		if (entry.length == 1 && StringTools.startsWith(entry[0], '"') && StringTools.endsWith(entry[0], '"'))
+		if (entry.length == 1 && entry[0].startsWith('"') && entry[0].endsWith('"'))
 			return Owned(entry[0].removePrefix('"').removeSuffix('"'));
 		return Unspecified;
 	}
@@ -517,7 +517,7 @@ class HxiParser {
 			fail('@$name requires at least one interface name', current().span);
 		var result:Array<String> = [];
 		for (value in entry) {
-			if (!StringTools.startsWith(value, '"'))
+			if (!value.startsWith('"'))
 				fail('@$name requires string values', current().span);
 			var dependency = value.removePrefix('"').removeSuffix('"');
 			if (!isIdentifier(dependency))
@@ -598,7 +598,7 @@ class HxiParser {
 	}
 
 	function checkString():Bool
-		return StringTools.startsWith(current().text, '"');
+		return current().text.startsWith('"');
 
 	inline function match(text:String):Bool {
 		if (!check(text))

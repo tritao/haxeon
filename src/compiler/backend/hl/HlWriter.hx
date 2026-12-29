@@ -412,7 +412,7 @@ class HlWriter {
 			writer.writeIndex(0);
 			writer.writeIndex(0);
 			writer.writeUnsignedIndex(0);
-			writer.writeUnsignedIndex(StringTools.startsWith(name, "__") ? 1 : 0);
+			writer.writeUnsignedIndex(name.startsWith("__") ? 1 : 0);
 		}
 		return writer.bytes();
 	}

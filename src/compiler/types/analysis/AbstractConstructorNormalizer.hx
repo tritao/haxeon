@@ -36,11 +36,11 @@ class AbstractConstructorNormalizer {
 	 */
 	public static function constructorError(error:CompileError, constructorName:String):CompileError {
 		var diagnostic = error.diagnostic, message = diagnostic.message;
-		if (StringTools.startsWith(message, 'Type mismatch for local "' + RESULT_PREFIX))
+		if (message.startsWith('Type mismatch for local "' + RESULT_PREFIX))
 			return new CompileError(new Diagnostic(DiagnosticCode.TYPE_CONSTRAINT,
 				'Type mismatch for abstract constructor "$constructorName"',
 				diagnostic.span));
-		if (StringTools.startsWith(message, 'Local "' + RESULT_PREFIX)
+		if (message.startsWith('Local "' + RESULT_PREFIX)
 			&& message.contains("may be used before assignment"))
 			return new CompileError(new Diagnostic(DiagnosticCode.DEFINITE_ASSIGNMENT,
 				'Abstract constructor "$constructorName" does not initialize this on every path', diagnostic.span));

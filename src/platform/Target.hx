@@ -47,7 +47,7 @@ class Target {
 	/** What `uname -m` prints, without starting it; null where the system has no such file. */
 	static function linuxArch():Null<String> {
 		try {
-			var input = sys.io.File.read("/proc/sys/kernel/arch"), name = StringTools.trim(input.readAll().toString());
+			var input = sys.io.File.read("/proc/sys/kernel/arch"), name = input.readAll().toString().trim();
 			input.close();
 			return name == "" ? null : name;
 		} catch (_:Exception) {
@@ -75,7 +75,7 @@ class Target {
 			if (archName == null) {
 				var machine = ProcessRunner.capture("uname", ["-m"]);
 				if (machine.status == 0)
-					archName = StringTools.trim(machine.output);
+					archName = machine.output.trim();
 			}
 		}
 		if (archName == null || archName == "")
@@ -105,7 +105,7 @@ class Target {
 
 	/** Parse the stable target names accepted by manifests and the CLI. */
 	public static function parse(value:String):Target {
-		var normalized = StringTools.trim(value).toLowerCase();
+		var normalized = value.trim().toLowerCase();
 		if (normalized == "host")
 			return detectHost();
 		// Haxe names its targets by what the compiler generates; Haxeon's by where the program runs.

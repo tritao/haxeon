@@ -291,7 +291,7 @@ class EnumRecursion {
 
 	/** The node of `key` ("enum:" or "value:" and a declaration's name), or null when no enum or value class has the name. */
 	function makeNode(key:String):Null<PayloadDependencyNode> {
-		if (StringTools.startsWith(key, "enum:")) {
+		if (key.startsWith("enum:")) {
 			var declaration = session.enumDecls.entry(key.removePrefix("enum:"));
 			if (declaration == null) return null;
 			var arguments = [for (parameter in declaration.typeParameters)

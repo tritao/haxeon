@@ -47,9 +47,9 @@ class IrTypeCreation {
 	}
 
 	static inline function isReflectionCreate(callee:String):Bool
-		return StringTools.startsWith(callee, "__reflect_create")
-			|| StringTools.startsWith(callee, "__type_create")
-			|| StringTools.startsWith(callee, "Type.create");
+		return callee.startsWith("__reflect_create")
+			|| callee.startsWith("__type_create")
+			|| callee.startsWith("Type.create");
 
 	/**
 	 * Adds to `made` the creation of `name`, through `callee` when given. NewObject often names the same class as its output, and

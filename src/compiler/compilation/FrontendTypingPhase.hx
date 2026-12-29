@@ -429,7 +429,7 @@ class FrontendTypingPhase {
 			if (Sys.getEnv("HAXEON_DUMP_OPEN_STRUCTURES") != null) {
 				var count = 0;
 				for (u => shapes in typedResult.openedStructures) {
-					var list = [for (s in shapes.keys()) if (!StringTools.startsWith(s, "$tinst:")) s];
+					var list = [for (s in shapes.keys()) if (!s.startsWith("$tinst:")) s];
 					if (list.length > 0) {
 						count += list.length;
 						Sys.stderr().writeString('open-structure: $u -> ${list.join(", ")}\n');
@@ -777,7 +777,7 @@ class FrontendTypingPhase {
 			result:Map<String, Bool> = [];
 		for (name in selected.keys()) {
 			var owner = owners.get(name);
-			if (owner == null || indexed.exists(owner) || name == entryPoint || StringTools.endsWith(name, ".new"))
+			if (owner == null || indexed.exists(owner) || name == entryPoint || name.endsWith(".new"))
 				result.set(name, true);
 			else {
 				var left = deferred.get(owner);
@@ -1266,16 +1266,16 @@ class FrontendTypingPhase {
 			paramPrefix = compiler.types.typing.ConversionResolver.TYPE_PARAM_PREFIX,
 			instPrefix = compiler.types.typing.ConversionResolver.TYPE_INST_PREFIX;
 		for (entry in raw.keys()) {
-			if (StringTools.startsWith(entry, paramPrefix)) {
+			if (entry.startsWith(paramPrefix)) {
 				if (openedParams == null)
 					openedParams = new SymbolMap();
 				openedParams.set(SymbolTable.intern(entry.removePrefix(paramPrefix)), true);
-			} else if (!StringTools.startsWith(entry, instPrefix))
+			} else if (!entry.startsWith(instPrefix))
 				result.set(entry, true);
 		}
 		if (openedParams != null) {
 			for (entry in raw.keys()) {
-				if (!StringTools.startsWith(entry, instPrefix))
+				if (!entry.startsWith(instPrefix))
 					continue;
 				var parts = entry.removePrefix(instPrefix).splitOnce("\u0001");
 				if (parts == null || parts.before.isEmpty())

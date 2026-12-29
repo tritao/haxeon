@@ -115,9 +115,9 @@ final class IrSymbol {
 		var first = name.utf8Bytes().get(0);
 		if (first == 36) {
 			var result = FLAG_SYNTHETIC;
-			if (StringTools.startsWith(name, "$type:"))
+			if (name.startsWith("$type:"))
 				return result | FLAG_BOOT_INIT;
-			if (StringTools.startsWith(name, "$optional-field:"))
+			if (name.startsWith("$optional-field:"))
 				result |= FLAG_OPTIONAL_FIELD;
 			if (compiler.ir.passes.IrTargetLowering.isTargetName(name))
 				result |= FLAG_TARGET_LOWERING;
@@ -130,15 +130,15 @@ final class IrSymbol {
 				return result | FLAG_REFERENCE_IDENTITY | (intrinsic << INTRINSIC_SHIFT);
 			if (intrinsic != IrIntrinsic.NotIntrinsic)
 				return result | (intrinsic << INTRINSIC_SHIFT);
-			if (StringTools.startsWith(name, IrEnumDynamicDispatch.BOX_PREFIX))
+			if (name.startsWith(IrEnumDynamicDispatch.BOX_PREFIX))
 				return result | FLAG_ENUM_DYNAMIC_BOX;
-			if (StringTools.startsWith(name, IrEnumDynamicDispatch.VIEW_PREFIX))
+			if (name.startsWith(IrEnumDynamicDispatch.VIEW_PREFIX))
 				return result | FLAG_ENUM_DYNAMIC_VIEW;
 			return result;
 		}
 		if (len < 2 || first != 95 || name.utf8Bytes().get(1) != 95)
 			return 0;
-		if (name == "__init" || StringTools.startsWith(name, "__init$"))
+		if (name == "__init" || name.startsWith("__init$"))
 			return FLAG_BOOT_INIT;
 		if (len < 10)
 			return 0;
@@ -154,14 +154,14 @@ final class IrSymbol {
 		if (IrArrayRuntimeNatives.isStorage(name)) {
 			result |= FLAG_ARRAY_STORAGE;
 			if ((result & FLAG_ALLOCATES_ARRAY) == 0 && name != "__array_check_cast"
-				&& StringTools.startsWith(name, "__array_"))
+				&& name.startsWith("__array_"))
 				result |= FLAG_READS_ARRAY;
 		}
 		return result;
 	}
 
 	static function isNonNullRuntimeReturn(name:String):Bool {
-		if (StringTools.startsWith(name, "__string_"))
+		if (name.startsWith("__string_"))
 			return switch name {
 				case "__string_concat", "__string_concat3", "__string_concat4", "__string_concat5",
 					"__string_concat6", "__string_concat7", "__string_concat8", "__string_from_int",
@@ -172,19 +172,19 @@ final class IrSymbol {
 					true;
 				default: false;
 			};
-		if (StringTools.startsWith(name, "__bytes_"))
+		if (name.startsWith("__bytes_"))
 			return switch name {
 				case "__bytes_alloc", "__bytes_of_string", "__bytes_sub", "__bytes_to_string",
 					"__bytes_get_string", "__bytes_of_data":
 					true;
 				default: false;
 			};
-		if (StringTools.startsWith(name, "__array_"))
-			return StringTools.startsWith(name, "__array_copy_")
-				|| StringTools.startsWith(name, "__array_concat_")
-				|| StringTools.startsWith(name, "__array_slice_")
-				|| StringTools.startsWith(name, "__array_splice_")
-				|| StringTools.startsWith(name, "__array_join_");
+		if (name.startsWith("__array_"))
+			return name.startsWith("__array_copy_")
+				|| name.startsWith("__array_concat_")
+				|| name.startsWith("__array_slice_")
+				|| name.startsWith("__array_splice_")
+				|| name.startsWith("__array_join_");
 		return name == "__std_string" || name == "__int64_to_string";
 	}
 

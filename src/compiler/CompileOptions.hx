@@ -265,7 +265,7 @@ class CompileOptions {
 			return true;
 		var full = SourcePackages.absolute(sourcePath);
 		for (root in escapingRoots)
-			if (StringTools.startsWith(full, root))
+			if (full.startsWith(root))
 				return true;
 		return false;
 	}
@@ -458,7 +458,7 @@ class CompileOptions {
 	public function key():String
 		return [
 			for (flag in arguments())
-				if (!StringTools.startsWith(flag, PARSE_THREADS) && !StringTools.startsWith(flag, WARNING)
+				if (!flag.startsWith(PARSE_THREADS) && !flag.startsWith(WARNING)
 				&& flag != WARNINGS_AS_ERRORS
 				&& flag != NO_KEEP_SESSION && flag != KEEP_IR && flag != PHASE_COLLECTIONS
 				&& flag != NO_PHASE_COLLECTIONS && flag != IR_CENSUS && flag != CHECK_REUSE
@@ -473,10 +473,10 @@ class CompileOptions {
 	public function baseKey():String
 		return [
 			for (flag in arguments())
-				if (!StringTools.startsWith(flag, PARSE_THREADS) && !StringTools.startsWith(flag, WARNING)
+				if (!flag.startsWith(PARSE_THREADS) && !flag.startsWith(WARNING)
 				&& flag != WARNINGS_AS_ERRORS
-				&& !StringTools.startsWith(flag, SOURCE_PACKAGE) && !StringTools.startsWith(flag, PACKAGE_FRIEND)
-				&& !StringTools.startsWith(flag, ESCAPING_CLOSURES) && !StringTools.startsWith(flag, SCRIPT_MODULE)
+				&& !flag.startsWith(SOURCE_PACKAGE) && !flag.startsWith(PACKAGE_FRIEND)
+				&& !flag.startsWith(ESCAPING_CLOSURES) && !flag.startsWith(SCRIPT_MODULE)
 				&& !isScopedNullSafety(flag)
 				&& flag != NO_KEEP_SESSION && flag != KEEP_IR && flag != PHASE_COLLECTIONS
 				&& flag != NO_PHASE_COLLECTIONS && flag != IR_CENSUS && flag != CHECK_REUSE
@@ -484,7 +484,7 @@ class CompileOptions {
 		].join(" ");
 
 	static function isScopedNullSafety(flag:String):Bool {
-		if (!StringTools.startsWith(flag, NULL_SAFETY))
+		if (!flag.startsWith(NULL_SAFETY))
 			return false;
 		var rule = NullSafetyRule.parse(flag.removePrefix(NULL_SAFETY));
 		return rule != null && rule.path != "";
@@ -499,13 +499,13 @@ class CompileOptions {
 			case NO_KEEP_SESSION, KEEP_IR, NO_VERIFY_IR, VERIFY_IR, CHECK_IR_BODY, PHASE_COLLECTIONS,
 				NO_PHASE_COLLECTIONS, IR_CENSUS,
 				INLINE_ALLOCATION, REQUIRE_DOCS, LAMBDA_TRAILING_VALUES, WASM_HOST_STACKS, WARNINGS_AS_ERRORS: true;
-			default: StringTools.startsWith(argument, PARSE_THREADS) || StringTools.startsWith(argument, NULL_SAFETY)
-				|| StringTools.startsWith(argument, WARNING) || StringTools.startsWith(argument, SOURCE_PACKAGE)
-				|| StringTools.startsWith(argument, PACKAGE_FRIEND)
-				|| StringTools.startsWith(argument, ESCAPING_CLOSURES)
-				|| StringTools.startsWith(argument, SCRIPT_MODULE)
-				|| StringTools.startsWith(argument, COMPAT_PREFIX)
-				|| StringTools.startsWith(argument, NO_COMPAT_PREFIX);
+			default: argument.startsWith(PARSE_THREADS) || argument.startsWith(NULL_SAFETY)
+				|| argument.startsWith(WARNING) || argument.startsWith(SOURCE_PACKAGE)
+				|| argument.startsWith(PACKAGE_FRIEND)
+				|| argument.startsWith(ESCAPING_CLOSURES)
+				|| argument.startsWith(SCRIPT_MODULE)
+				|| argument.startsWith(COMPAT_PREFIX)
+				|| argument.startsWith(NO_COMPAT_PREFIX);
 		};
 
 	/** The options the flags among `arguments` state, the others left at their defaults. */
@@ -543,12 +543,12 @@ class CompileOptions {
 	static function sourcePackagesFrom(arguments:Array<String>):Array<SourcePackage> {
 		var packages:Array<SourcePackage> = [], friends:Map<String, Array<String>> = [];
 		for (argument in arguments)
-			if (StringTools.startsWith(argument, SOURCE_PACKAGE)) {
+			if (argument.startsWith(SOURCE_PACKAGE)) {
 				var value = argument.removePrefix(SOURCE_PACKAGE), entry = SourcePackage.parse(value);
 				if (entry == null)
 					throw new compiler.core.UsageError('Compiler option "$SOURCE_PACKAGE" takes NAME=DIRECTORY, not "$value"');
 				packages.push(entry);
-			} else if (StringTools.startsWith(argument, PACKAGE_FRIEND)) {
+			} else if (argument.startsWith(PACKAGE_FRIEND)) {
 				var value = argument.removePrefix(PACKAGE_FRIEND), pair = value.splitOnce("=");
 				if (pair == null || pair.before.isEmpty() || pair.after.isEmpty())
 					throw new compiler.core.UsageError('Compiler option "$PACKAGE_FRIEND" takes OWNER=FRIEND, not "$value"');
@@ -568,7 +568,7 @@ class CompileOptions {
 
 	static function scriptModuleFrom(arguments:Array<String>):Null<String> {
 		for (argument in arguments)
-			if (StringTools.startsWith(argument, SCRIPT_MODULE))
+			if (argument.startsWith(SCRIPT_MODULE))
 				return argument.removePrefix(SCRIPT_MODULE);
 		return null;
 	}
@@ -577,12 +577,12 @@ class CompileOptions {
 	static function compatHaxeFrom(arguments:Array<String>):Bool {
 		var enabled = false;
 		for (argument in arguments) {
-			if (StringTools.startsWith(argument, COMPAT_PREFIX)) {
+			if (argument.startsWith(COMPAT_PREFIX)) {
 				var value = argument.removePrefix(COMPAT_PREFIX);
 				if (value != "haxe")
 					throw new compiler.core.UsageError('Compiler option "$COMPAT_PREFIX" takes haxe, not "$value"');
 				enabled = true;
-			} else if (StringTools.startsWith(argument, NO_COMPAT_PREFIX)) {
+			} else if (argument.startsWith(NO_COMPAT_PREFIX)) {
 				var value = argument.removePrefix(NO_COMPAT_PREFIX);
 				if (value != "haxe")
 					throw new compiler.core.UsageError('Compiler option "$NO_COMPAT_PREFIX" takes haxe, not "$value"');
@@ -596,7 +596,7 @@ class CompileOptions {
 	static function nullSafetyFrom(arguments:Array<String>):Array<NullSafetyRule> {
 		var rules:Array<NullSafetyRule> = [];
 		for (argument in arguments)
-			if (StringTools.startsWith(argument, NULL_SAFETY)) {
+			if (argument.startsWith(NULL_SAFETY)) {
 				var value = argument.removePrefix(NULL_SAFETY), rule = NullSafetyRule.parse(value);
 				if (rule == null)
 					throw new compiler.core.UsageError('Compiler option "$NULL_SAFETY" takes MODE, MODE:PATH or MODE:PATH:shallow, '
@@ -610,7 +610,7 @@ class CompileOptions {
 	static function warningsFrom(arguments:Array<String>):Array<WarningRule> {
 		var rules:Array<WarningRule> = [];
 		for (argument in arguments)
-			if (StringTools.startsWith(argument, WARNING)) {
+			if (argument.startsWith(WARNING)) {
 				var value = argument.removePrefix(WARNING), rule = WarningRule.parse(value);
 				if (rule == null)
 					throw new compiler.core.UsageError('Compiler option "$WARNING" takes NAME=LEVEL or NAME=LEVEL:PATH, NAME one of '
@@ -624,14 +624,14 @@ class CompileOptions {
 	static function escapingClosuresFrom(arguments:Array<String>):Array<String>
 		return [
 			for (argument in arguments)
-				if (StringTools.startsWith(argument, ESCAPING_CLOSURES)) argument.removePrefix(ESCAPING_CLOSURES)
+				if (argument.startsWith(ESCAPING_CLOSURES)) argument.removePrefix(ESCAPING_CLOSURES)
 		];
 
 	/** The value of the last `--parse-threads=N` among `arguments`, or 1. */
 	static function threadsFrom(arguments:Array<String>):Int {
 		var threads = 1;
 		for (argument in arguments)
-			if (StringTools.startsWith(argument, PARSE_THREADS)) {
+			if (argument.startsWith(PARSE_THREADS)) {
 				var value = Std.parseInt(argument.removePrefix(PARSE_THREADS));
 				if (value != null && value > 0)
 					threads = value;

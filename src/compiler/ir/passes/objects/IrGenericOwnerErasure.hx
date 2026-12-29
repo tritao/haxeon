@@ -114,7 +114,7 @@ class IrGenericOwnerErasure {
 		function call(name:String, arguments:Array<IrType>, result:IrType):Void
 			if (GeneratedNames.isErasedOperation(name))
 				add(ERASED, name, arguments, result);
-			else if (StringTools.startsWith(name, TYPE_TEST_PREFIX))
+			else if (name.startsWith(TYPE_TEST_PREFIX))
 				add(TYPE_TEST, name, [], Void);
 		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
@@ -124,7 +124,7 @@ class IrGenericOwnerErasure {
 					case compiler.ir.IrOpcode.Call:
 						var name = body.symbol(row).name;
 						if (GeneratedNames.isErasedOperation(name)
-							|| StringTools.startsWith(name, TYPE_TEST_PREFIX))
+							|| name.startsWith(TYPE_TEST_PREFIX))
 							call(name, [for (index in 0...body.operandCount(row)) body.valueType(body.operand(row,
 								index))],
 								body.valueType(body.output(row)));

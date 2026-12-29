@@ -59,14 +59,14 @@ class NativeCompilerCache {
 		var parts:Array<String> = [];
 		for (name in ["VCToolsVersion", "WindowsSDKVersion", "VSCMD_ARG_TGT_ARCH", "INCLUDE"]) {
 			var value = Sys.getEnv(name);
-			parts.push(value == null ? "" : StringTools.trim(value));
+			parts.push(value == null ? "" : value.trim());
 		}
 		return parts[0] == "" || parts[1] == "" || parts[3] == "" ? null : parts.join("|");
 	}
 
 	static function hasValue(variable:String):Bool {
 		var value = Sys.getEnv(variable);
-		return value != null && StringTools.trim(value) != "";
+		return value != null && value.trim() != "";
 	}
 
 	/** CMake arguments that route C and C++ compiles through `ccache`. */

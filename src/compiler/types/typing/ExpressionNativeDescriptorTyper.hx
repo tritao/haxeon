@@ -680,7 +680,7 @@ class ExpressionNativeDescriptorTyper {
 					return null;
 				var values:Array<String> = [];
 				for (entry in closed) {
-					if (!StringTools.startsWith(entry.key, "string:"))
+					if (!entry.key.startsWith("string:"))
 						return null;
 					var raw = entry.key.removePrefix("string:");
 					if (values.indexOf(raw) < 0)

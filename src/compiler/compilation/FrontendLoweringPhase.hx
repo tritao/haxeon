@@ -1708,7 +1708,7 @@ class FrontendLoweringPhase {
 					if (held.exists(callee))
 						continue;
 					for (prefix in helperPrefixes)
-						if (StringTools.startsWith(callee, prefix))
+						if (callee.startsWith(prefix))
 							throw new InternalError('generated helper "$callee" is called by "$cached" but the program holds no such function');
 				}
 			}

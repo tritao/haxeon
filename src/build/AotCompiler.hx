@@ -296,7 +296,7 @@ class SourcesDigest {
 			if (!FileSystem.exists(path) || !FileSystem.exists(stampPath))
 				return null;
 			var known = value();
-			return known != null && StringTools.trim(File.getContent(stampPath)) == known ? known : null;
+			return known != null && File.getContent(stampPath).trim() == known ? known : null;
 		} catch (_:Exception) {
 			return null;
 		}

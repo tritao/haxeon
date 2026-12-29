@@ -478,7 +478,7 @@ class CompilerDriver {
 		var prefix = unitName + ".";
 		var matched:Array<String> = [];
 		for (name => state in compiler.modules)
-			if (!state.source.isStandardLibrarySource && (name == unitName || StringTools.startsWith(name, prefix)))
+			if (!state.source.isStandardLibrarySource && (name == unitName || name.startsWith(prefix)))
 				matched.push(name);
 		if (matched.length == 0)
 			for (name => state in compiler.modules)
@@ -619,7 +619,7 @@ class CompilerDriver {
 			return true;
 		var file = absolutePath(physicalPath ?? state.source.physicalPath);
 		for (directory in directories)
-			if (StringTools.startsWith(file, directory))
+			if (file.startsWith(directory))
 				return true;
 		return false;
 	}

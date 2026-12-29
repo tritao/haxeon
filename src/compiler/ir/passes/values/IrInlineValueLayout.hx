@@ -259,7 +259,7 @@ class IrInlineValueLayout {
 	/** The prefix and slot path `name` was built from by `slotName`, or null when `slotName` did not build it. */
 	static function slotParts(name:String):Null<Array<String>> {
 		var head = '$' + 'inline:';
-		if (!StringTools.startsWith(name, head))
+		if (!name.startsWith(head))
 			return null;
 		var bytes = name.utf8Bytes(), parts:Array<String> = [], position = head.byteLength();
 		while (true) {

@@ -69,7 +69,7 @@ class IrVerifier {
 					var sym = body.symbol(row), name = sym.name;
 					if (sym.hasFlag(compiler.ir.IrSymbol.FLAG_TARGET_LOWERING))
 						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only a target makes');
-					if (StringTools.startsWith(name, IrArrayFactory.EMPTY_PREFIX))
+					if (name.startsWith(IrArrayFactory.EMPTY_PREFIX))
 						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only the array factory makes');
 					if (IrValueArrayElementRewrite.isValueArrayName(name))
 						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only the value array rewrite makes');
@@ -263,9 +263,9 @@ class IrVerifier {
 			if (!originalId.isNone() && escapes.exists(originalId))
 				return;
 			if (original != fn.name) {
-				var helperEnum:Null<String> = if (StringTools.startsWith(original, "$inline-enum:helper:box:"))
+				var helperEnum:Null<String> = if (original.startsWith("$inline-enum:helper:box:"))
 					original.removePrefix("$inline-enum:helper:box:");
-				else if (StringTools.startsWith(original, "$inline-enum:helper:unbox:"))
+				else if (original.startsWith("$inline-enum:helper:unbox:"))
 					original.removePrefix("$inline-enum:helper:unbox:");
 				else
 					null;
@@ -2639,8 +2639,8 @@ class IrVerifier {
 	 * native of references (or of any storage) gives an element or an array at the receiver's own reference type.
 	 */
 	static function trustedNativeResult(name:String, actual:IrType, expected:IrType):Bool
-		return StringTools.startsWith(name, "__array_")
-			&& (StringTools.endsWith(name, "_ref") || StringTools.endsWith(name, "_any"))
+		return name.startsWith("__array_")
+			&& (name.endsWith("_ref") || name.endsWith("_any"))
 			&& abiCompatible(actual, expected);
 
 	public static function compatibleType(actual:IrType, expected:IrType,
@@ -2818,14 +2818,14 @@ class IrValueArrayLanes {
 							// A typed allocation is a native producer's array of the element its descriptor names, which
 							// `__value_array_retype` migrates in place: typed as the lane array before it, like the native's result.
 							if (body.output(row).exists() && laneArray(body, body.output(row))
-								&& ((StringTools.startsWith(name, "__array_alloc_")
+								&& ((name.startsWith("__array_alloc_")
 								&& name != "__array_alloc_typed_ref")
-								|| StringTools.startsWith(name, "__array_concat_")
-								|| StringTools.startsWith(name, "__array_splice_")))
+								|| name.startsWith("__array_concat_")
+								|| name.startsWith("__array_splice_")))
 								found = true;
 							if (!found && body.operandCount(row) > 0 && laneArray(body, body.operand(row, 0)))
 								found = true;
-							if (!found && StringTools.startsWith(name, "__array_concat_")
+							if (!found && name.startsWith("__array_concat_")
 								&& body.operandCount(row) > 1 && laneArray(body, body.operand(row, 1)))
 								found = true;
 						}
@@ -2876,7 +2876,7 @@ class IrValueArrayLanes {
 	}
 
 	static function ordinaryRef(name:String):Bool
-		return StringTools.startsWith(name, "__array_") && StringTools.endsWith(name, "_ref");
+		return name.startsWith("__array_") && name.endsWith("_ref");
 
 	static function sorted(keys:SymbolKeyIterator):String {
 		var names = [for (id in keys) id.name()];

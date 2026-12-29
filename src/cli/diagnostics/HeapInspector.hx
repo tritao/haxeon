@@ -34,7 +34,7 @@ class HeapInspector {
 						throw new InternalError("--capture requires a directory");
 					capture = arguments.shift();
 				case _:
-					if (StringTools.startsWith(argument, "-"))
+					if (argument.startsWith("-"))
 						throw new InternalError('Unknown heap option "$argument"');
 					paths.push(argument);
 			}

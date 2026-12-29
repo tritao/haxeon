@@ -385,7 +385,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	 * it, and one inlined there is a copy of every field of the struct, so it stays a call: the box is allocated either way.
 	 */
 	public static function isWrap(name:String):Bool
-		return StringTools.startsWith(name, WRAP_PREFIX);
+		return name.startsWith(WRAP_PREFIX);
 
 	static function typeTestName(valueName:String, exact:Bool):String
 		return "$value-interface-type-test:" + (exact ? "exact:" : "instance:") + valueName;

@@ -57,7 +57,7 @@ class AllocationReport {
 					if (value == null || value <= 0)
 						throw new InternalError("--top requires a positive count");
 					top = value;
-				case _ if (StringTools.startsWith(argument, "-")):
+				case _ if (argument.startsWith("-")):
 					throw new InternalError('Unknown heap allocations option "$argument"');
 				case _ if (path == null):
 					path = argument;
@@ -151,7 +151,7 @@ class AllocationReport {
 	static function siteOf(frames:Array<String>):String {
 		for (frame in frames) {
 			var name = ~/^(\$[^:]*:)+/.replace(frame, "");
-			if (!Lambda.exists(LIBRARY_PREFIXES, prefix -> StringTools.startsWith(name, prefix))
+			if (!Lambda.exists(LIBRARY_PREFIXES, prefix -> name.startsWith(prefix))
 				&& !name.contains("(<generated>"))
 				return frame;
 		}

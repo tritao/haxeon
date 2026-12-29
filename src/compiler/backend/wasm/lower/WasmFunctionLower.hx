@@ -232,7 +232,7 @@ class WasmFunctionLower {
 			while (row >= 0 && row != terminator) {
 				if (ir.opcode(row) == IrOpcode.Call
 					&& ir.operandCount(row) == 1
-					&& StringTools.startsWith(ir.symbol(row).name, "__array_alloc_")) {
+					&& ir.symbol(row).name.startsWith("__array_alloc_")) {
 					var arrId = ir.output(row);
 					switch ir.valueType(arrId) {
 						case Array(elem) if (isConstDataElement(elem)):
@@ -896,7 +896,7 @@ class WasmFunctionLower {
 	function dereferencedValue(row:Int):Null<IrValue> {
 		var value:Null<IrValue> = switch ir.opcode(row) {
 			case IrOpcode.FieldGet if (ir.symbol(row).name != compiler.ir.IrReceiverCheck.CHECK_FIELD
-				&& !StringTools.startsWith(ir.symbol(row).name, WasmScalarAbi.RESULT_FIELD_PREFIX)):
+				&& !ir.symbol(row).name.startsWith(WasmScalarAbi.RESULT_FIELD_PREFIX)):
 				ir.value(ir.operand(row, 0));
 			case IrOpcode.FieldSet, IrOpcode.InstanceClosure, IrOpcode.ArrayGet, IrOpcode.ArraySet, IrOpcode.ArraySize,
 				IrOpcode.SpanGet, IrOpcode.IteratorNew, IrOpcode.EnumField:

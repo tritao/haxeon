@@ -97,7 +97,7 @@ class HlValidator {
 					if (method.prototype < 0 && method.prototype != HlCode.TYPED_METHOD_PROTOTYPE)
 						throw new InternalError('Invalid object method prototype ${method.prototype}');
 					if (method.prototype == HlCode.TYPED_METHOD_PROTOTYPE
-						&& !StringTools.startsWith(code.strings[method.name], "$typed-method:"))
+						&& !code.strings[method.name].startsWith("$typed-method:"))
 						throw new InternalError("Invalid private typed method key");
 				}
 			case Structure(name, global, fields, methods, _, _):

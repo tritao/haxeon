@@ -983,7 +983,7 @@ class ModuleCanonicalizer {
 		if (dot == null || dot == written.startIndex() || imported == written)
 			return null;
 		var next = written.find(".", written.indexAfter(dot)), tail = next == null ? "" : written.slice(next);
-		return StringTools.endsWith(imported, tail) ? {
+		return imported.endsWith(tail) ? {
 			written: written.removeSuffix(tail),
 			qualified: imported.removeSuffix(tail)
 		} : null;

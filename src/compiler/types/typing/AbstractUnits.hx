@@ -130,7 +130,7 @@ class AbstractUnits {
 		var factor = resolved == null ? null : resolved.factors.get(suffix);
 		if (factor == null)
 			fail(DiagnosticCode.LOOKUP_OR_DECLARATION, 'Unknown unit suffix "$suffix"', span);
-		var normalized = StringTools.replace(spelling, "_", ""),
+		var normalized = spelling.replace("_", ""),
 			parsed = Std.parseFloat(normalized),
 			folded = parsed * factor;
 		if (!Math.isFinite(folded))

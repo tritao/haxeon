@@ -100,9 +100,9 @@ class ToolArtifacts {
 	public function commonClassPaths():Array<String> {
 		var result = [];
 		for (line in File.getContent(Paths.join([home, "common.hxml"])).split("\n")) {
-			line = StringTools.trim(line);
-			if (StringTools.startsWith(line, "-cp "))
-				result.push(StringTools.trim(line.removePrefix("-cp ")));
+			line = line.trim();
+			if (line.startsWith("-cp "))
+				result.push(line.removePrefix("-cp ").trim());
 		}
 		if (result.length == 0)
 			throw new InternalError('${Paths.join([home, "common.hxml"])} lists no class path');
@@ -155,7 +155,7 @@ class ToolArtifacts {
 			var path = Paths.join([directory, entry]);
 			if (FileSystem.isDirectory(path))
 				collectHaxeSources(path, into);
-			else if (StringTools.endsWith(entry, ".hx"))
+			else if (entry.endsWith(".hx"))
 				into.push(path);
 		}
 	}
@@ -273,14 +273,14 @@ class ToolArtifacts {
 				time = FileSystem.stat(path).mtime.getTime() / 1000.0
 			catch (_:Exception)
 				continue;
-			if (StringTools.startsWith(entry, ".")) {
+			if (entry.startsWith(".")) {
 				if (now - time > PRUNE_AGE_SECONDS)
 					if (FileSystem.isDirectory(path))
 						_ = FileTree.removeAll(path);
 					else
 						removeQuietly(path);
-			} else if (StringTools.startsWith(entry, main + "-")
-				&& StringTools.endsWith(entry, ".hl")
+			} else if (entry.startsWith(main + "-")
+				&& entry.endsWith(".hl")
 				&& entry.byteLength() == main.byteLength() + 20
 				&& path != keep)
 				builds.push({path: path, time: time});

@@ -720,7 +720,7 @@ private class BodyResolver extends BindingWalker {
 			var name = body.strings[body.exprArg0At(id)];
 			var aux = body.exprAuxAt(id);
 			var count = aux >= 0 ? (aux >>> 1) : body.poolAt(~aux);
-			if (count == 2 && StringTools.endsWith(name, ".set")) {
+			if (count == 2 && name.endsWith(".set")) {
 				var span = body.exprSpanAt(id);
 				pathSetTargetExprColumnar(body, AstExpression.Variable(name.removeSuffix(".set"), span),
 					body.poolAt(body.exprArg1At(id)), span);
@@ -895,7 +895,7 @@ private class BodyResolver extends BindingWalker {
 		switch value {
 			case MethodCall(target, "set", arguments, span) if (arguments.length == 2):
 				pathSet(target, arguments[0], span);
-			case Call(name, arguments, span) if (StringTools.endsWith(name, ".set") && arguments.length == 2):
+			case Call(name, arguments, span) if (name.endsWith(".set") && arguments.length == 2):
 				pathSet(Variable(name.removeSuffix(".set"), span), arguments[0], span);
 			default:
 		}

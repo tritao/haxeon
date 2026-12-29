@@ -536,7 +536,7 @@ class HxiCallbackEmitter {
 
 	/** The element code of a record descriptor `{size;align;elements}` with exactly one element. */
 	static function singleScalarCode(descriptor:String):Null<String> {
-		if (!StringTools.startsWith(descriptor, "{") || !StringTools.endsWith(descriptor, "}"))
+		if (!descriptor.startsWith("{") || !descriptor.endsWith("}"))
 			return null;
 		var parts = descriptor.removePrefix("{").removeSuffix("}").split(";");
 		return parts.length == 3 && !parts[2].contains(",") && !parts[2].contains("{") ? parts[2] : null;

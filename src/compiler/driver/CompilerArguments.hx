@@ -78,102 +78,102 @@ class CompilerArguments {
 		var index = 0;
 		while (index < arguments.length) {
 			var argument = arguments[index++];
-			if (StringTools.startsWith(argument, "--output="))
+			if (argument.startsWith("--output="))
 				output = value(argument, "--output=");
-			else if (StringTools.startsWith(argument, "--target="))
+			else if (argument.startsWith("--target="))
 				target = value(argument, "--target=");
-			else if (StringTools.startsWith(argument, "--build-mode=")) {
+			else if (argument.startsWith("--build-mode=")) {
 				buildMode = value(argument, "--build-mode=");
 				buildModeExplicit = true;
 			}
-			else if (StringTools.startsWith(argument, "--api-json="))
+			else if (argument.startsWith("--api-json="))
 				apiJsonOutput = value(argument, "--api-json=");
-			else if (StringTools.startsWith(argument, "--api-source="))
+			else if (argument.startsWith("--api-source="))
 				apiSources.push(value(argument, "--api-source="));
 			else if (argument == "--api-standard-library")
 				apiStandardLibrary = true;
-			else if (StringTools.startsWith(argument, "--entry=")) {
+			else if (argument.startsWith("--entry=")) {
 				entry = value(argument, "--entry=");
 				entryGiven = true;
 			}
-			else if (StringTools.startsWith(argument, "--ir-output="))
+			else if (argument.startsWith("--ir-output="))
 				irOutput = value(argument, "--ir-output=");
-			else if (StringTools.startsWith(argument, "--inputs-output="))
+			else if (argument.startsWith("--inputs-output="))
 				inputsOutput = value(argument, "--inputs-output=");
-			else if (StringTools.startsWith(argument, "--baseline="))
+			else if (argument.startsWith("--baseline="))
 				baseline = value(argument, "--baseline=");
-			else if (StringTools.startsWith(argument, "--baseline-output="))
+			else if (argument.startsWith("--baseline-output="))
 				baselineOutput = value(argument, "--baseline-output=");
-			else if (StringTools.startsWith(argument, "--build-cache=")) {
+			else if (argument.startsWith("--build-cache=")) {
 				var directory = value(argument, "--build-cache=");
 				queryStore = directory == "off" ? Off : ReadWrite(directory);
-			} else if (StringTools.startsWith(argument, "--unit-cache=")) {
+			} else if (argument.startsWith("--unit-cache=")) {
 				var dir = value(argument, "--unit-cache=");
 				unitCache = dir == "off" ? null : dir;
-			} else if (StringTools.startsWith(argument, "--compile-unit=")) {
+			} else if (argument.startsWith("--compile-unit=")) {
 				compileUnit = value(argument, "--compile-unit=");
-			} else if (StringTools.startsWith(argument, "--unit-stamp=")) {
+			} else if (argument.startsWith("--unit-stamp=")) {
 				unitStamp = value(argument, "--unit-stamp=");
-			} else if (StringTools.startsWith(argument, "--unit-input=")) {
+			} else if (argument.startsWith("--unit-input=")) {
 				unitInputs.push(value(argument, "--unit-input="));
 			}
-			else if (StringTools.startsWith(argument, "--root="))
+			else if (argument.startsWith("--root="))
 				roots.push(value(argument, "--root="));
-			else if (StringTools.startsWith(argument, "--stdlib="))
+			else if (argument.startsWith("--stdlib="))
 				stdlib = value(argument, "--stdlib=");
-			else if (StringTools.startsWith(argument, "--sources-file=")) {
+			else if (argument.startsWith("--sources-file=")) {
 				var manifest = File.getContent(value(argument, "--sources-file="));
 				for (path in manifest.split("\n")) {
-					if (StringTools.endsWith(path, "\r"))
+					if (path.endsWith("\r"))
 						path = path.removeSuffix("\r");
 					if (!path.isEmpty())
 						paths.push(path);
 				}
-			} else if (StringTools.startsWith(argument, "--package-root="))
+			} else if (argument.startsWith("--package-root="))
 				packageRoots.push(packageRoot(value(argument, "--package-root=")));
-			else if (StringTools.startsWith(argument, "--dependency-root="))
+			else if (argument.startsWith("--dependency-root="))
 				dependencyRoots.push(value(argument, "--dependency-root="));
-			else if (StringTools.startsWith(argument, "--check-root="))
+			else if (argument.startsWith("--check-root="))
 				checkRoots.push(value(argument, "--check-root="));
-			else if (StringTools.startsWith(argument, "--ffi-header="))
+			else if (argument.startsWith("--ffi-header="))
 				ffiHeader = value(argument, "--ffi-header=");
-			else if (StringTools.startsWith(argument, "--ffi-library="))
+			else if (argument.startsWith("--ffi-library="))
 				ffiLibrary = value(argument, "--ffi-library=");
-			else if (StringTools.startsWith(argument, "--ffi-interface="))
+			else if (argument.startsWith("--ffi-interface="))
 				ffiInterfaces.push(value(argument, "--ffi-interface="));
-			else if (StringTools.startsWith(argument, "--ffi-projection="))
+			else if (argument.startsWith("--ffi-projection="))
 				ffiProjections.push(value(argument, "--ffi-projection="));
-			else if (StringTools.startsWith(argument, "--ffi-owner="))
+			else if (argument.startsWith("--ffi-owner="))
 				ffiOwners.push(packageRoot(value(argument, "--ffi-owner=")));
-			else if (StringTools.startsWith(argument, "--define="))
+			else if (argument.startsWith("--define="))
 				defines.push(parseDefine(value(argument, "--define=")));
-			else if (StringTools.startsWith(argument, "--dump-function="))
+			else if (argument.startsWith("--dump-function="))
 				dumpFunction = parseIndex(value(argument, "--dump-function="));
 			else if (compiler.CompileOptions.isFlag(argument))
 				optionFlags.push(argument);
-			else if (StringTools.startsWith(argument, "--session="))
+			else if (argument.startsWith("--session="))
 				session = switch value(argument, "--session=") {
 					case "reuse": CompileSessionMode.Reuse;
 					case "fresh": CompileSessionMode.Fresh;
 					case other: throw new UsageError('Compiler option "--session=" takes reuse or fresh, not "$other"');
 				};
-			else if (StringTools.startsWith(argument, "--verbosity=")) {
+			else if (argument.startsWith("--verbosity=")) {
 				var level = Verbosity.parse(value(argument, "--verbosity="));
 				if (level == null)
 					throw new UsageError('Compiler option "--verbosity=" takes ${Verbosity.NAMES.join(", ")}, not "${value(argument, "--verbosity=")}"');
 				verbosity = level;
-			} else if (StringTools.startsWith(argument, "--diagnostic-format=")) {
+			} else if (argument.startsWith("--diagnostic-format=")) {
 				var format = DiagnosticFormat.parse(value(argument, "--diagnostic-format="));
 				if (format == null)
 					throw new UsageError('Compiler option "--diagnostic-format=" takes ${DiagnosticFormat.NAMES.join(", ")}, not "${value(argument, "--diagnostic-format=")}"');
 				diagnosticFormat = format;
-			} else if (StringTools.startsWith(argument, "--color="))
+			} else if (argument.startsWith("--color="))
 				color = switch value(argument, "--color=") {
 					case "always": true;
 					case "never": false;
 					case other: throw new UsageError('Compiler option "--color=" takes always, never, not "$other"');
 				};
-			else if (StringTools.startsWith(argument, "--diagnostic-directory="))
+			else if (argument.startsWith("--diagnostic-directory="))
 				diagnosticDirectory = value(argument, "--diagnostic-directory=");
 			else if (argument == "--live")
 				live = true;
@@ -183,9 +183,9 @@ class CompilerArguments {
 				sharedMemory = true;
 			else if (argument == "--wasm-import-memory")
 				importMemory = true;
-			else if (StringTools.startsWith(argument, "--wasm-memory-base="))
+			else if (argument.startsWith("--wasm-memory-base="))
 				memoryBase = parseIndex(value(argument, "--wasm-memory-base="));
-			else if (StringTools.startsWith(argument, "--wasm-memory-contract="))
+			else if (argument.startsWith("--wasm-memory-contract="))
 				memoryContract = value(argument, "--wasm-memory-contract=");
 			else if (argument == "--wasm-memory-stats")
 				wasmMemoryStats = true;
@@ -195,9 +195,9 @@ class CompilerArguments {
 				wasmGcStress = true;
 			else if (argument == "--wasm-runtime-neutral")
 				wasmRuntimeNeutral = true;
-			else if (StringTools.startsWith(argument, "--export="))
+			else if (argument.startsWith("--export="))
 				exports.push(value(argument, "--export="));
-			else if (StringTools.startsWith(argument, "--"))
+			else if (argument.startsWith("--"))
 				throw new UsageError('Unknown compiler option "$argument"');
 			else
 				paths.push(argument);

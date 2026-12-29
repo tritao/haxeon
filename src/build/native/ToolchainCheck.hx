@@ -169,9 +169,8 @@ class ToolchainCheck {
 				continue;
 			var key = setting.before;
 			if (key == "ID" || key == "ID_LIKE")
-				for (id in StringTools.replace(StringTools.replace(setting.after, '"', ""), "'",
-					"").split(" "))
-					ids.push(StringTools.trim(id));
+				for (id in setting.after.replace('"', "").replace("'", "").split(" "))
+					ids.push(id.trim());
 		}
 		for (id in ids)
 			switch id {

@@ -665,7 +665,7 @@ class IrDemandWalk {
 				return;
 			}
 		}
-		if (StringTools.endsWith(symbol.name, "." + IrValueAndArrayLowering.ObservableReadMethod)) {
+		if (symbol.name.endsWith("." + IrValueAndArrayLowering.ObservableReadMethod)) {
 			reachNamed(StdlibNames.CREATE_OBSERVABLE_SOURCE, false);
 			reachNamed(StdlibNames.RECORD_OBSERVABLE_READ, false);
 		}
@@ -775,7 +775,7 @@ class IrDemandWalk {
 			default:
 		}
 		var name = target.name;
-		if (StringTools.endsWith(name, "." + IrValueAndArrayLowering.ObservableReadMethod)) {
+		if (name.endsWith("." + IrValueAndArrayLowering.ObservableReadMethod)) {
 			reachNamed(StdlibNames.CREATE_OBSERVABLE_SOURCE, false);
 			reachNamed(StdlibNames.RECORD_OBSERVABLE_READ, false);
 		}

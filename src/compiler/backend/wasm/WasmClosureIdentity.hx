@@ -26,7 +26,7 @@ class WasmClosureIdentity {
 		for (prefix in ADAPTER_PREFIXES) {
 			var first = -1, last = -1, count = 0;
 			for (name => slot in tableSlots)
-				if (StringTools.startsWith(name, prefix)) {
+				if (name.startsWith(prefix)) {
 					if (first < 0 || slot < first)
 						first = slot;
 					if (slot > last)

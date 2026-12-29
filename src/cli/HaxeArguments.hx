@@ -86,7 +86,7 @@ class HaxeArguments {
 
 	/** Whether `argument` is how a Haxe command line starts: an .hxml file or one of Haxe's own flags. */
 	public static function isHaxeArgument(argument:String):Bool {
-		if (StringTools.endsWith(argument, ".hxml"))
+		if (argument.endsWith(".hxml"))
 			return true;
 		var flag = longName(argument);
 		return flag != argument || VALUED.indexOf(flag) >= 0
@@ -97,13 +97,13 @@ class HaxeArguments {
 	public static function hxmlArguments(text:String):Array<String> {
 		var result = [];
 		for (rawLine in ~/[\r\n]+/g.split(text)) {
-			var line = unquote(StringTools.trim(rawLine));
-			if (line == "" || StringTools.startsWith(line, "#"))
+			var line = unquote(rawLine.trim());
+			if (line == "" || line.startsWith("#"))
 				continue;
 			var parts = line.splitOnce(" ");
-			if (StringTools.startsWith(line, "-") && parts != null) {
+			if (line.startsWith("-") && parts != null) {
 				result.push(unquote(parts.before));
-				result.push(unquote(StringTools.trim(parts.after)));
+				result.push(unquote(parts.after.trim()));
 			} else
 				result.push(line);
 		}
@@ -139,7 +139,7 @@ class HaxeArguments {
 			case "-v": "--verbose";
 			case "-r", "-resource": "--resource";
 			case "-x": "-x";
-			case _ if (StringTools.startsWith(argument, "-") && !StringTools.startsWith(argument, "--")
+			case _ if (argument.startsWith("-") && !argument.startsWith("--")
 				&& argument.codePointCount() > 2): "-" + argument;
 			case _: argument;
 		};
@@ -184,7 +184,7 @@ class HaxeArguments {
 				unsupported.push("--run " + [for (rest in pending) rest.value].join(" ")
 					+ ": Haxeon has no interpreter; build with --hl FILE and run it with hl, or use 'haxeon run'");
 				pending = [];
-			} else if (StringTools.endsWith(argument.value, ".hxml") && !isCommandValue(accumulated)) {
+			} else if (argument.value.endsWith(".hxml") && !isCommandValue(accumulated)) {
 				var path = resolve(current, argument.value);
 				if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
 					throw new InternalError('File not found: ${argument.value}');
@@ -286,7 +286,7 @@ class HaxeArguments {
 						unsupported.push('${argument.value} $macroCall: macros are not supported, but for nullSafety("path", Mode, recursive)');
 				case _ if (TARGETS.indexOf(flag) >= 0):
 					unsupported.push('${argument.value} $value: Haxeon generates HashLink (--hl FILE) only');
-				case _ if (StringTools.startsWith(flag, "-")):
+				case _ if (flag.startsWith("-")):
 					unsupported.push(argument.value + (value == null ? "" : " " + value));
 				case _ if (~/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.match(argument.value)):
 					modules.push(argument.value);
@@ -368,7 +368,7 @@ class HaxeArguments {
 	static function unquote(value:String):String {
 		if (value.byteLength() >= 2) {
 			for (quote in ['"', "'"])
-				if (StringTools.startsWith(value, quote) && StringTools.endsWith(value, quote))
+				if (value.startsWith(quote) && value.endsWith(quote))
 					return value.removePrefix(quote).removeSuffix(quote);
 		}
 		return value;

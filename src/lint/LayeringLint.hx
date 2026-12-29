@@ -453,7 +453,7 @@ class LayeringLint {
 		if (isPath(pattern))
 			return matchesPath(new PathGlob(pattern), unit);
 		var parts = pattern.splitOnce("*");
-		return parts == null ? unit.name == pattern : StringTools.startsWith(unit.name, parts.before);
+		return parts == null ? unit.name == pattern : unit.name.startsWith(parts.before);
 	}
 
 	function unitMatchesAnyForbid(unit:LayeringUnit):Bool {
@@ -528,7 +528,7 @@ class LayeringLint {
 		var prefix = parts == null ? "" : parts.before,
 			found = [
 				for (unit in units)
-					if (parts == null ? unit.name == pattern : StringTools.startsWith(unit.name, prefix)) unit
+					if (parts == null ? unit.name == pattern : unit.name.startsWith(prefix)) unit
 			];
 		if (found.length == 0)
 			throw new InternalError('$policyPath: "$pattern" matches no unit of the workspace');
@@ -537,13 +537,13 @@ class LayeringLint {
 
 	/** Whether `glob` names `unit`'s manifest file, its directory, or, without a `*`, a directory above it. */
 	function matchesPath(glob:PathGlob, unit:LayeringUnit):Bool {
-		if (!StringTools.startsWith(unit.manifest, root))
+		if (!unit.manifest.startsWith(root))
 			return false;
 		var manifest = unit.manifest.removePrefix(root), directory = Paths.directory(manifest);
-		if (StringTools.endsWith(glob.pattern, ".toml"))
+		if (glob.pattern.endsWith(".toml"))
 			return glob.matches(manifest);
 		return glob.matches(directory)
-			|| (!glob.isWild() && StringTools.startsWith(directory, glob.pattern + "/"));
+			|| (!glob.isWild() && directory.startsWith(glob.pattern + "/"));
 	}
 
 	/** Gives each source file its unit, libraries first, then the longest source root, then the first manifest. */
@@ -609,9 +609,9 @@ class LayeringLint {
 		for (name in FileSystem.readDirectory(directory)) {
 			var path = Paths.addTrailingSlash(directory) + name;
 			if (FileSystem.isDirectory(path)) {
-				if (!StringTools.startsWith(name, ".") && name != "build" && name != "out")
+				if (!name.startsWith(".") && name != "build" && name != "out")
 					collect(path, into);
-			} else if (StringTools.endsWith(name, ".hx"))
+			} else if (name.endsWith(".hx"))
 				into.push(path);
 		}
 	}
@@ -762,7 +762,7 @@ class LayeringLint {
 			for (dep in unit.dependencies) {
 				var target = unitAt(dep.manifest);
 				if (target.rootPackage != null && target.rootPackage != ""
-					&& (full == target.rootPackage || StringTools.startsWith(full, target.rootPackage + ".")))
+					&& (full == target.rootPackage || full.startsWith(target.rootPackage + ".")))
 					markUsed(unit, target);
 			}
 		}
@@ -1064,11 +1064,11 @@ class LayeringLint {
 			if (!reach.exists(candidate.manifest) || candidate.rootPackage == null || candidate.rootPackage == "")
 				continue;
 			var rp = candidate.rootPackage;
-			if (dotted != rp && !StringTools.startsWith(dotted, rp + "."))
+			if (dotted != rp && !dotted.startsWith(rp + "."))
 				continue;
 			var tail = dotted == rp ? "" : dotted.removePrefix(rp + ".");
 			if (wildcard) {
-				var dir = tail == "" ? "" : StringTools.replace(tail, ".", "/") + "/";
+				var dir = tail == "" ? "" : tail.replace(".", "/") + "/";
 				for (root in candidate.roots)
 					if (directoryOwners.exists(root + dir))
 						return candidate;
@@ -1278,7 +1278,7 @@ class LayeringLint {
 	static function dependencyLine(manifest:String, name:String):Int {
 		var lines = File.getContent(manifest).split("\n"), inDependencies = false;
 		for (index in 0...lines.length) {
-			var line = StringTools.trim(lines[index]);
+			var line = lines[index].trim();
 			if (line.contains("dependencies")) {
 				if (line.contains('dependencies.$name]'))
 					return index + 1;
@@ -1287,8 +1287,8 @@ class LayeringLint {
 					return index + 1;
 				inDependencies = true;
 			} else if (inDependencies
-				&& (StringTools.startsWith(line, '"$name"') || StringTools.startsWith(line, '$name ')
-				|| StringTools.startsWith(line, '$name=')))
+				&& (line.startsWith('"$name"') || line.startsWith('$name ')
+				|| line.startsWith('$name=')))
 				return index + 1;
 		}
 		return 1;

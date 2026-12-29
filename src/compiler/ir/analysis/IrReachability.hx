@@ -144,10 +144,10 @@ class IrReachability {
 	 */
 	static function reportsToHost(name:String):Bool
 		return name.byteLength() > 12 && name.utf8Bytes().get(0) == "h".code
-			&& StringTools.startsWith(name, "haxeon.wasm.")
-			&& (StringTools.startsWith(name, StdlibNames.WASM_UNCAUGHT + ".")
-			|| StringTools.startsWith(name, StdlibNames.WASM_UNCAUGHT_STACK + ".")
-			|| StringTools.startsWith(name, StdlibNames.WASM_HOST_ERROR + "."));
+			&& name.startsWith("haxeon.wasm.")
+			&& (name.startsWith(StdlibNames.WASM_UNCAUGHT + ".")
+			|| name.startsWith(StdlibNames.WASM_UNCAUGHT_STACK + ".")
+			|| name.startsWith(StdlibNames.WASM_HOST_ERROR + "."));
 
 	/**
 	 * Whether a function `walk` reached can fail a runtime check, so a program that has `RuntimeError.raise` needs it: false when
@@ -911,7 +911,7 @@ class IrReachabilityWalk {
 	 */
 	public function layoutMayHaveInstances(native:String, dependency:String):Bool {
 		var prefix = native + ".";
-		if (!StringTools.startsWith(dependency, prefix))
+		if (!dependency.startsWith(prefix))
 			return true;
 		var layout = index.object(dependency.removePrefix(prefix));
 		if (layout == null)

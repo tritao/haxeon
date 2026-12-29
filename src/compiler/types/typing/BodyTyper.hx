@@ -723,7 +723,7 @@ class BodyTyper implements BodyTyping {
 			var argument = fn.arguments[index], type = bodyArgumentTypes[index];
 			var parameter = scope.define(argument.name, type, argument.span, true, null, false, null, argument.local);
 			switch argument.type {
-				case NamedType(name) if (StringTools.startsWith(name, GenericInstantiation.ITERATION_ARGUMENT)):
+				case NamedType(name) if (name.startsWith(GenericInstantiation.ITERATION_ARGUMENT)):
 					parameter.iterationParameter = true;
 				default:
 			}
@@ -2314,7 +2314,7 @@ class BodyTyper implements BodyTyping {
 		// types are filled from the surrounding function context, and the explicit result is kept, so an incompatible
 		// annotation is still rejected.
 		if (expectedType != null && resultName != null && stmtsCountSrc == 1
-			&& StringTools.startsWith(resultName, LambdaSyntax.TYPED_LAMBDA_PREFIX)) {
+			&& resultName.startsWith(LambdaSyntax.TYPED_LAMBDA_PREFIX)) {
 			var declaration:AstStmtId = body.poolAt(stmtsStartSrc), arg2 = body.stmtArg2At(declaration);
 			if (body.stmtKindAt(declaration) == SVarDeclaration
 				&& body.strings[body.stmtArg0At(declaration)] == resultName

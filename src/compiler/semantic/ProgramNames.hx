@@ -984,7 +984,7 @@ class ProgramNameIndex {
 			while (dot != null) {
 				var after = sourceName.indexAfter(dot);
 				// `visibleAs` starts with the package and its dot.
-				if (StringTools.startsWith(visibleAs, sourceName.slice(sourceName.startIndex(), after)))
+				if (visibleAs.startsWith(sourceName.slice(sourceName.startIndex(), after)))
 					add(sourceName.slice(sourceName.startIndex(), dot), sourceName, declarationName, visibleAs);
 				dot = sourceName.find(".", after);
 			}

@@ -47,7 +47,7 @@ class KeyPathTyping {
 		return switch builder.exprKindAt(valueId) {
 			case KCall:
 				var name = builder.stringAt(builder.exprArg0At(valueId));
-				StringTools.startsWith(name, LITERAL_PREFIX) ? session.keyPaths.definitions.get(name) : null;
+				name.startsWith(LITERAL_PREFIX) ? session.keyPaths.definitions.get(name) : null;
 			case KCast | KAbiCast | KParameterConversion:
 				var definition = knownId(session, builder, builder.exprArg0At(valueId));
 				switch builder.exprTypeAt(valueId) {

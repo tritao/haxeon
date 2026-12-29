@@ -133,7 +133,7 @@ class BugPreventionLint {
 			}
 		}
 		for (arg in fn.arguments) {
-			if (StringTools.startsWith(arg.name, "_"))
+			if (arg.name.startsWith("_"))
 				continue;
 			if (!refs.exists(arg.name)) {
 				found.push({
@@ -236,7 +236,7 @@ class BugPreventionLint {
 								var raw = sliceBytes(bytes, code[closeParen].end, code[stmtEnd].end);
 								var indent = lineIndentAt(bytes, code[i].start);
 								var replacement = if (!raw.contains("//") && !raw.contains("/*")) {
-									var inner = StringTools.trim(bodyText);
+									var inner = bodyText.trim();
 									' {\n$indent\t$inner\n$indent}';
 								} else {
 									' {' + raw + '\n$indent}';
@@ -265,7 +265,7 @@ class BugPreventionLint {
 					var raw = sliceBytes(bytes, code[i].end, code[stmtEnd].end);
 					var indent = lineIndentAt(bytes, code[i - 1].start);
 					var replacement = if (!raw.contains("//") && !raw.contains("/*")) {
-						var inner = StringTools.trim(bodyText);
+						var inner = bodyText.trim();
 						' {\n$indent\t$inner\n$indent}';
 					} else {
 						' {' + raw + '\n$indent}';
@@ -868,7 +868,7 @@ private class BugAstWalker {
 
 	function checkIdentityTernaryExpr(c:AstExpression, t:AstExpression, f:AstExpression, span:SourceSpan):Void {
 		var raw = slice(span.start, span.end);
-		if (StringTools.startsWith(raw, "if") || !raw.contains("?") || !raw.contains(":"))
+		if (raw.startsWith("if") || !raw.contains("?") || !raw.contains(":"))
 			return;
 		switch unwrapAnnotatedExpr(c) {
 			case Equal(l, r, _):
@@ -935,7 +935,7 @@ private class BugAstWalker {
 		switch inner {
 			case And(_, _, _) | Or(_, _, _):
 				var raw = slice(ternarySpan.start, ternarySpan.end);
-				if (StringTools.startsWith(raw, "if") || !raw.contains("?"))
+				if (raw.startsWith("if") || !raw.contains("?"))
 					return;
 				var condSpan = exprSpan(inner);
 				var balanced = NullIdiomsLint.expandBalancedSpan(file, condSpan.start, condSpan.end, 0,
@@ -959,8 +959,8 @@ private class BugAstWalker {
 	}
 
 	function isParenthesizedRange(start:Int, end:Int):Bool {
-		var raw = StringTools.trim(slice(start, end));
-		if (StringTools.startsWith(raw, "(") && StringTools.endsWith(raw, ")")) {
+		var raw = slice(start, end).trim();
+		if (raw.startsWith("(") && raw.endsWith(")")) {
 			// Verify the opening `(` matches the final `)`, not `(a) && (b)`.
 			var depth = 0;
 			var closedEarly = false;
@@ -998,11 +998,11 @@ private class BugAstWalker {
 			case MethodCall(obj, "keys" | "iterator" | "keyValueIterator", args, _) if (args.length == 0):
 				simplePath(obj);
 			case Call(callee, args, _, _) if (args.length == 0):
-				if (StringTools.endsWith(callee, ".keys"))
+				if (callee.endsWith(".keys"))
 					callee.removeSuffix(".keys");
-				else if (StringTools.endsWith(callee, ".iterator"))
+				else if (callee.endsWith(".iterator"))
 					callee.removeSuffix(".iterator");
-				else if (StringTools.endsWith(callee, ".keyValueIterator"))
+				else if (callee.endsWith(".keyValueIterator"))
 					callee.removeSuffix(".keyValueIterator");
 				else
 					null;

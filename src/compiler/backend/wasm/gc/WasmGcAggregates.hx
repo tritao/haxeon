@@ -30,7 +30,7 @@ class WasmGcAggregates {
 		// Dynamic array views are shared module functions (WasmGcDynamicArrays).
 		if (WasmGcDynamicArrays.isOperation(name))
 			return UseDefault;
-		if (StringTools.startsWith(name, "__array_alloc_")) {
+		if (name.startsWith("__array_alloc_")) {
 			if (arguments.length != 1 || argumentLocals.length != 1)
 				throw new InternalError('Invalid Wasm GC array allocator signature for "$name"');
 			var element = WasmGcRepresentation.requireArrayElement(output.type),
@@ -49,7 +49,7 @@ class WasmGcAggregates {
 				LocalSet(outputLocal)
 			];
 		}
-		if (StringTools.startsWith(name, "__array_copy_")) {
+		if (name.startsWith("__array_copy_")) {
 			if (arguments.length != 1 || argumentLocals.length != 1)
 				throw new InternalError('Invalid Wasm GC array copy signature for "$name"');
 			var element = WasmGcRepresentation.requireArrayElement(arguments[0].type),
@@ -60,7 +60,7 @@ class WasmGcAggregates {
 				throw new InternalError('Wasm GC array copy "$name" does not match its $element array');
 			return arrayCopy(element, argumentLocals[0], outputLocal);
 		}
-		if (StringTools.startsWith(name, "__array_concat_")) {
+		if (name.startsWith("__array_concat_")) {
 			if (arguments.length != 2 || argumentLocals.length != 2)
 				throw new InternalError('Invalid Wasm GC array concat signature for "$name"');
 			var element = WasmGcRepresentation.requireArrayElement(arguments[0].type),
@@ -73,7 +73,7 @@ class WasmGcAggregates {
 				throw new InternalError('Wasm GC array concat "$name" does not match its $element arrays');
 			return arrayConcat(element, argumentLocals[0], argumentLocals[1], outputLocal);
 		}
-		if (StringTools.startsWith(name, "__array_push_")) {
+		if (name.startsWith("__array_push_")) {
 			if (arguments.length != 2 || argumentLocals.length != 2 || (switch (output.type) {
 				case I32: false;
 				default: true;
@@ -95,7 +95,7 @@ class WasmGcAggregates {
 			body = body.concat([LocalGet(lengthLocal), I32Const(1), I32Add, LocalSet(outputLocal)]);
 			return body;
 		}
-		if (StringTools.startsWith(name, "__array_pop_")) {
+		if (name.startsWith("__array_pop_")) {
 			if (arguments.length != 1 || argumentLocals.length != 1)
 				throw new InternalError('Invalid Wasm GC array pop signature for "$name"');
 			var element = WasmGcRepresentation.requireArrayElement(arguments[0].type),
@@ -104,7 +104,7 @@ class WasmGcAggregates {
 				throw new InternalError('Wasm GC array pop "$name" does not match its $element array');
 			return arrayPop(element, argumentLocals[0], outputLocal);
 		}
-		if (StringTools.startsWith(name, "__array_resize_")) {
+		if (name.startsWith("__array_resize_")) {
 			if (arguments.length != 2 || argumentLocals.length != 2 || (switch (output.type) {
 				case Void: false;
 				default: true;
@@ -119,7 +119,7 @@ class WasmGcAggregates {
 				throw new InternalError('Wasm GC array resize "$name" does not match its $element array');
 			return arrayResize(element, argumentLocals[0], argumentLocals[1]);
 		}
-		if (StringTools.startsWith(name, "__array_splice_")) {
+		if (name.startsWith("__array_splice_")) {
 			if (arguments.length != 3 || argumentLocals.length != 3)
 				throw new InternalError('Invalid Wasm GC array splice signature for "$name"');
 			var element = WasmGcRepresentation.requireArrayElement(arguments[0].type),
@@ -138,7 +138,7 @@ class WasmGcAggregates {
 			return arraySplice(element, resultElement, argumentLocals[0], argumentLocals[1], argumentLocals[2],
 				outputLocal);
 		}
-		if (StringTools.startsWith(name, "__array_remove_at_")) {
+		if (name.startsWith("__array_remove_at_")) {
 			if (arguments.length != 2 || argumentLocals.length != 2)
 				throw new InternalError('Invalid Wasm GC array remove-at signature for "$name"');
 			var element = WasmGcRepresentation.requireArrayElement(arguments[0].type);
@@ -146,7 +146,7 @@ class WasmGcAggregates {
 				throw new InternalError('Invalid Wasm GC array remove-at type for "$name"');
 			return arrayRemoveAt(element, argumentLocals[0], argumentLocals[1]);
 		}
-		if (StringTools.startsWith(name, "__array_slice_")) {
+		if (name.startsWith("__array_slice_")) {
 			if (arguments.length != 3 || argumentLocals.length != 3)
 				throw new InternalError('Invalid Wasm GC array slice signature for "$name"');
 			var element = WasmGcRepresentation.requireArrayElement(arguments[0].type),
@@ -199,7 +199,7 @@ class WasmGcAggregates {
 
 	public function fieldGet(object:IrValue, fieldName:String, destination:Int,
 			objectLocal:Int):Array<WasmInstruction> {
-		if (StringTools.startsWith(fieldName, WasmScalarAbi.RESULT_FIELD_PREFIX)) {
+		if (fieldName.startsWith(WasmScalarAbi.RESULT_FIELD_PREFIX)) {
 			var index = Std.parseInt(fieldName.removePrefix(WasmScalarAbi.RESULT_FIELD_PREFIX)),
 				results = representation.functionState().scalarResults.get(object.id);
 			if (index == null || results == null)

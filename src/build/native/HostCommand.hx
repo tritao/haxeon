@@ -27,7 +27,7 @@ class HostCommand {
 			return null;
 		var text = bytes.toString();
 		if (text.contains("\r"))
-			text = StringTools.replace(text, "\r", "");
-		return StringTools.trim(text);
+			text = text.replace("\r", "");
+		return text.trim();
 	}
 }

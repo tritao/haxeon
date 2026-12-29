@@ -47,11 +47,11 @@ class GitSourceAcquirer implements SourceAcquirer {
 			throw new InternalError('Git dependency $url@$rev is not locked to a commit; run "haxeon install" to write haxeon.lock');
 		var result = ProcessRunner.capture("git", ["ls-remote", "--", url, rev]);
 		if (result.status != 0)
-			throw new InternalError('Could not resolve Git dependency $url@$rev: ${StringTools.trim(result.output)}');
+			throw new InternalError('Could not resolve Git dependency $url@$rev: ${result.output.trim()}');
 		for (line in result.output.split("\n")) {
 			var fields = line.split("\t");
-			if (fields.length >= 2 && isSha(StringTools.trim(fields[0])))
-				return StringTools.trim(fields[0]);
+			if (fields.length >= 2 && isSha(fields[0].trim()))
+				return fields[0].trim();
 		}
 		throw new InternalError('Git dependency $url has no revision matching "$rev"');
 	}
@@ -88,12 +88,12 @@ class GitSourceAcquirer implements SourceAcquirer {
 
 	function validateCheckout(destination:String, revision:String, packageId:PackageId):Void {
 		var result = ProcessRunner.capture("git", ["-C", destination, "rev-parse", "HEAD"]);
-		if (result.status != 0 || StringTools.trim(result.output) != revision)
+		if (result.status != 0 || result.output.trim() != revision)
 			throw new InternalError('Cached Git source for "$packageId" is not immutable at $revision');
 	}
 
 	static function validateGitArg(value:String, label:String):Void {
-		if (value == null || value.isEmpty() || StringTools.startsWith(value, "-"))
+		if (value == null || value.isEmpty() || value.startsWith("-"))
 			throw new InternalError('Invalid Git $label "$value"');
 	}
 

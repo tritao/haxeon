@@ -145,7 +145,7 @@ class NullIdiomsLint {
 				// Only rewrite simple `if (x != null) x.m(...);` without braces, metadata, or comments.
 				if (raw.contains("{") || raw.contains("@:") || hasComment(raw))
 					return false;
-				if (!StringTools.startsWith(raw, "if"))
+				if (!raw.startsWith("if"))
 					return false;
 				var replaceEnd = stmtSpan.end;
 				if (replaceEnd < file.bytes.length && file.bytes.get(replaceEnd) == ";".code)
@@ -269,7 +269,7 @@ class NullIdiomsLint {
 			return false;
 		var raw = slice(outerRange.start, outerRange.end);
 		// Must be an authored ternary (`?` and `:`), not `if (...) ... else ...`, metadata, or desugared `??` / `?.`.
-		if (StringTools.startsWith(raw, "if") || !raw.contains("?") || !raw.contains(":")
+		if (raw.startsWith("if") || !raw.contains("?") || !raw.contains(":")
 			|| raw.contains("@:") || hasComment(raw))
 			return false;
 		var nullBranch = nullCheck.isEqual ? whenTrue : whenFalse;
@@ -280,7 +280,7 @@ class NullIdiomsLint {
 		if (checkCoalesce && simplePath(valueBranch) == path && !isNullLiteral(nullBranch)) {
 			var fbSpan = exprSpan(nullBranch);
 			var fbRange = expandBalancedSpan(file, fbSpan.start, fbSpan.end, outerRange.start, outerRange.end);
-			var fbText = fbRange == null ? "" : StringTools.trim(slice(fbRange.start, fbRange.end));
+			var fbText = fbRange == null ? "" : slice(fbRange.start, fbRange.end).trim();
 			if (!fbText.isEmpty() && needsParensInCoalesce(nullBranch))
 				fbText = '($fbText)';
 			if (!fbText.isEmpty()) {
@@ -330,7 +330,7 @@ class NullIdiomsLint {
 		if (sp != null) {
 			if (sp == path)
 				return path;
-			if (StringTools.startsWith(sp, path + ".")) {
+			if (sp.startsWith(path + ".")) {
 				var rest = sp.removePrefix(path + ".");
 				return path + "?." + rest.split(".").join("?.");
 			}
@@ -354,10 +354,10 @@ class NullIdiomsLint {
 					return null;
 				prefix + "?." + method + tail.slice(openParen);
 			case Call(callee, args, cs, _):
-				if (!StringTools.startsWith(callee, path + ".") || argsReferencePath(args, path))
+				if (!callee.startsWith(path + ".") || argsReferencePath(args, path))
 					return null;
 				var callText = slice(cs.start, cs.end);
-				if (!StringTools.startsWith(callText, callee))
+				if (!callText.startsWith(callee))
 					return null;
 				var rest = callee.removePrefix(path + ".");
 				path + "?." + rest.split(".").join("?.") + callText.removePrefix(callee);
@@ -445,7 +445,7 @@ class NullIdiomsLint {
 				case TemporaryDeclaration(_, _, _, _):
 					return true;
 				case VarDeclaration(name, _, _, _, _)
-					if (StringTools.startsWith(name, "$") || StringTools.startsWith(name, "__")):
+					if (name.startsWith("$") || name.startsWith("__")):
 					return true;
 				default:
 			}
@@ -463,7 +463,7 @@ class NullIdiomsLint {
 	static function simplePath(expr:AstExpression):Null<String>
 		return switch unwrapAnnotatedExpr(expr) {
 			case Variable(name, _, _):
-				if (name.isEmpty() || StringTools.startsWith(name, "$") || name.contains(":"))
+				if (name.isEmpty() || name.startsWith("$") || name.contains(":"))
 					null;
 				else
 					name;

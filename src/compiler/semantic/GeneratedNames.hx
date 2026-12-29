@@ -33,15 +33,15 @@ class GeneratedNames {
 
 	/** Whether `name` names a specialization of a generic function or owner. */
 	public static inline function isSpecialization(name:String):Bool
-		return StringTools.startsWith(name, SPECIALIZATION_PREFIX);
+		return name.startsWith(SPECIALIZATION_PREFIX);
 
 	/** Whether `name` names a specialization of a generic owner or one of its members (a method, a field's initializer). */
 	public static inline function inOwnerSpecialization(name:String):Bool
-		return StringTools.startsWith(name, OWNER_SPECIALIZATION_PREFIX);
+		return name.startsWith(OWNER_SPECIALIZATION_PREFIX);
 
 	/** Whether `name` names a specialization of a generic owner (`$generic:$owner:Owner[...]<...>`), not one of its members. */
 	public static inline function isOwnerSpecialization(name:String):Bool
-		return StringTools.startsWith(name, OWNER_SPECIALIZATION_PREFIX) && StringTools.endsWith(name, ">");
+		return name.startsWith(OWNER_SPECIALIZATION_PREFIX) && name.endsWith(">");
 
 	/** The generic class an owner specialization `name` (`$generic:$owner:Owner[...]<...>`) was made from, or null for another name. */
 	public static function ownerSpecializationDeclaration(name:String):Null<String> {
@@ -58,7 +58,7 @@ class GeneratedNames {
 	public static function specializationOrigin(name:String):String {
 		if (!isSpecialization(name))
 			return name;
-		if (StringTools.startsWith(name, OWNER_SPECIALIZATION_PREFIX)) {
+		if (name.startsWith(OWNER_SPECIALIZATION_PREFIX)) {
 			var end = name.find("["), method = name.findLast(">.");
 			if (end != null && method != null && end.isBefore(method))
 				return between(name, OWNER_SPECIALIZATION_PREFIX,
@@ -82,7 +82,7 @@ class GeneratedNames {
 
 	/** Whether `name` is an operation through an erased generic owner (`erasedOperation`). */
 	public static inline function isErasedOperation(name:String):Bool
-		return StringTools.startsWith(name, ERASED_PREFIX);
+		return name.startsWith(ERASED_PREFIX);
 
 	/** The text after `$generic-erased:` in an erased operation's name: `Owner:op:member`. */
 	public static inline function erasedOperationPath(name:String):String

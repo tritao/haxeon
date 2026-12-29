@@ -81,28 +81,28 @@ class Value {
 			return HEscape;
 		if (s == "GUID")
 			return HGuid;
-		if (StringTools.startsWith(s, "UI8(") && StringTools.endsWith(s, ")"))
+		if (s.startsWith("UI8(") && s.endsWith(")"))
 			return HReadBytes(HUi8, s.removePrefix("UI8(").removeSuffix(")"));
-		if (StringTools.startsWith(s, "UI16(") && StringTools.endsWith(s, ")"))
+		if (s.startsWith("UI16(") && s.endsWith(")"))
 			return HReadBytes(HUi16, s.removePrefix("UI16(").removeSuffix(")"));
-		if (StringTools.startsWith(s, "I32(") && StringTools.endsWith(s, ")"))
+		if (s.startsWith("I32(") && s.endsWith(")"))
 			return HReadBytes(HI32, s.removePrefix("I32(").removeSuffix(")"));
-		if (StringTools.startsWith(s, "I64(") && StringTools.endsWith(s, ")"))
+		if (s.startsWith("I64(") && s.endsWith(")"))
 			return HReadBytes(HI64, s.removePrefix("I64(").removeSuffix(")"));
-		if (StringTools.startsWith(s, "F32(") && StringTools.endsWith(s, ")"))
+		if (s.startsWith("F32(") && s.endsWith(")"))
 			return HReadBytes(HF32, s.removePrefix("F32(").removeSuffix(")"));
-		if (StringTools.startsWith(s, "F64(") && StringTools.endsWith(s, ")"))
+		if (s.startsWith("F64(") && s.endsWith(")"))
 			return HReadBytes(HF64, s.removePrefix("F64(").removeSuffix(")"));
-		if (StringTools.startsWith(s, "Array<")) {
+		if (s.startsWith("Array<")) {
 			var typeStr:Null<String> = null;
 			var size:Null<String> = null;
 			var pos:Null<String> = null;
-			if (StringTools.endsWith(s, ">")) {
+			if (s.endsWith(">")) {
 				var parts = s.removePrefix("Array<").removeSuffix(">").split(",");
 				typeStr = parts[0];
 				size = parts.length > 1 ? parts[1] : null;
 			}
-			if (StringTools.endsWith(s, "]")) {
+			if (s.endsWith("]")) {
 				var parts = s.removePrefix("Array<").removeSuffix("]").split(">[");
 				if (parts.length != 2) return HNone;
 				typeStr = parts[0];
@@ -119,27 +119,27 @@ class Value {
 			}
 			return HArray(btype, size, pos);
 		}
-		if (StringTools.startsWith(s, "EnumFlags<") && StringTools.endsWith(s, ">"))
+		if (s.startsWith("EnumFlags<") && s.endsWith(">"))
 			return HEnumFlags(s.removePrefix("EnumFlags<").removeSuffix(">"));
-		if (StringTools.startsWith(s, "haxe.EnumFlags<") && StringTools.endsWith(s, ">"))
+		if (s.startsWith("haxe.EnumFlags<") && s.endsWith(">"))
 			return HEnumFlags(s.removePrefix("haxe.EnumFlags<").removeSuffix(">"));
-		if (StringTools.startsWith(s, "EnumIndex<") && StringTools.endsWith(s, ">"))
+		if (s.startsWith("EnumIndex<") && s.endsWith(">"))
 			return HEnumIndex(s.removePrefix("EnumIndex<").removeSuffix(">"));
-		if (StringTools.startsWith(s, "CArray<")) {
-			if (StringTools.endsWith(s, ">")) {
+		if (s.startsWith("CArray<")) {
+			if (s.endsWith(">")) {
 				var parts = s.removePrefix("CArray<").removeSuffix(">").split(",");
 				if (parts.length == 2)
 					return HCArray(parts[0], parts[1], null);
 			}
-			if (StringTools.endsWith(s, "]")) {
+			if (s.endsWith("]")) {
 				var parts = s.removePrefix("CArray<").removeSuffix("]").split(">[");
 				if (parts.length == 2)
 					return HCArray(parts[0], null, parts[1]);
 			}
 		}
-		if (StringTools.startsWith(s, "CDB<") && StringTools.endsWith(s, ">"))
+		if (s.startsWith("CDB<") && s.endsWith(">"))
 			return HCdbEnum(s.removePrefix("CDB<").removeSuffix(">"));
-		if (StringTools.startsWith(s, "CDBEnum<") && StringTools.endsWith(s, ">"))
+		if (s.startsWith("CDBEnum<") && s.endsWith(">"))
 			return HCdbEnum(s.removePrefix("CDBEnum<").removeSuffix(">"));
 		return HNone;
 	}
@@ -177,7 +177,7 @@ class Value {
 		var value = haxe.Int64.make(0, 0);
 		var shift = 4;
 		var i = 0;
-		if (StringTools.startsWith(str, "0x")) {
+		if (str.startsWith("0x")) {
 			i += 2;
 		}
 		var bytes = str.utf8Bytes();

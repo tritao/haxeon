@@ -151,7 +151,7 @@ class QuantityHover {
 
 	static function unitSignature(state:ModuleState, decl:AstAbstract, unit:AstUnit):String {
 		var factorSpan = Parser.expressionSpan(unit.factor),
-			factorText = StringTools.trim(state.source.slice(factorSpan.start, factorSpan.end)),
+			factorText = state.source.slice(factorSpan.start, factorSpan.end).trim(),
 			factor = evalFactor(unit.factor),
 			canonicalUnit = findCanonicalUnit(decl);
 		if (factor != null && canonicalUnit != null)
@@ -237,7 +237,7 @@ class QuantityHover {
 		var factor = evalFactor(matchedUnit.factor);
 		if (factor == null)
 			return null;
-		var normalized = StringTools.replace(parts.spelling, "_", ""),
+		var normalized = parts.spelling.replace("_", ""),
 			parsed = Std.parseFloat(normalized),
 			canonicalValue = parsed * factor;
 		if (!Math.isFinite(canonicalValue))

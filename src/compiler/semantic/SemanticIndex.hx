@@ -342,7 +342,7 @@ class SemanticIndex {
 				if (inferredResult != null)
 					declarationTypes.set(id, inferredResult);
 			}
-		if (StringTools.endsWith(key, ".new")) {
+		if (key.endsWith(".new")) {
 			var owner = key.removeSuffix(".new");
 			setDeclaredSignature(owner, owner + "(" + parameters.join(", ") + ")", parameters, owner);
 		}

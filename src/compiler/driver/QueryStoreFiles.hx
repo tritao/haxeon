@@ -408,8 +408,8 @@ class QueryStoreFiles {
 			return [];
 		var result:Array<SegmentFile> = [];
 		for (name in entries)
-			if (StringTools.endsWith(name, SUFFIX)) {
-				var stem = name.removeSuffix(SUFFIX), whole = StringTools.endsWith(stem, WHOLE);
+			if (name.endsWith(SUFFIX)) {
+				var stem = name.removeSuffix(SUFFIX), whole = stem.endsWith(WHOLE);
 				// `<number>-<id>` for a whole segment, `<number>-<id>-<the id it follows>` for another (`path`).
 				var parts = (whole ? stem.removeSuffix(WHOLE) : stem).split("-");
 				var number = Std.parseInt(parts[0]) ?? 0;

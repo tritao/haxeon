@@ -169,7 +169,7 @@ class WorkspaceBuild {
 		for (member in workspace.projects) {
 			var compile:Null<ActionId> = null;
 			for (id in member.actions)
-				if (StringTools.startsWith(id.key(), "compile-project:"))
+				if (id.key().startsWith("compile-project:"))
 					compile = id;
 			if (compile == null)
 				throw new InternalError('Workspace project "${member.name}" has no compile action to test');
@@ -194,7 +194,7 @@ class WorkspaceBuild {
 			for (shard in 1...member.shards + 1) {
 				var sharded = member.shards > 1,
 					runName = sharded ? member.name + "#" + shard + "of" + member.shards : member.name,
-					safeName = StringTools.replace(runName, "/", "-"),
+					safeName = runName.replace("/", "-"),
 					log = Paths.join([testsDirectory, safeName + ".log"]),
 					stamp = Paths.join([testsDirectory, safeName + ".passed"]), // The stamp exists only while the last run of this action passed; the executor skips the run
 					// when it exists and every input is unchanged since a passing run.
@@ -222,10 +222,10 @@ class WorkspaceBuild {
 					var path = Paths.join([directory, entry]);
 					if (!sys.FileSystem.isDirectory(path)
 						&& (entry == "hl"
-						|| StringTools.endsWith(entry, ".hdll")
-						|| StringTools.endsWith(entry, ".so")
-						|| !StringTools.startsWith(entry, ".so.") && entry.contains(".so.")
-						|| StringTools.endsWith(entry, ".dylib")))
+						|| entry.endsWith(".hdll")
+						|| entry.endsWith(".so")
+						|| !entry.startsWith(".so.") && entry.contains(".so.")
+						|| entry.endsWith(".dylib")))
 						files.push(path);
 				}
 		return files;

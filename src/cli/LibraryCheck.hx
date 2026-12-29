@@ -76,7 +76,7 @@ class LibraryCheck {
 			index = 0;
 		while (index < arguments.length) {
 			var argument = arguments[index++],
-				parts = StringTools.startsWith(argument, "--") ? argument.splitOnce("=") : null,
+				parts = argument.startsWith("--") ? argument.splitOnce("=") : null,
 				name = parts == null ? argument : parts.before;
 			if (argument == "--libraries")
 				continue;
@@ -126,7 +126,7 @@ class LibraryCheck {
 		for (manifestPath in WorkspaceFiles.load(path).manifests()) {
 			if (!PackageManifest.isToml(manifestPath))
 				continue;
-			var relative = StringTools.startsWith(manifestPath, root)
+			var relative = manifestPath.startsWith(root)
 				? manifestPath.removePrefix(root) : manifestPath;
 			try {
 				var content = File.getContent(manifestPath);
@@ -245,7 +245,7 @@ class LibraryCheck {
 				"--verbosity=quiet",
 				"--jobs=1"
 			].concat(arguments).concat(["--color=" + color]));
-			library.output = StringTools.rtrim(result.output);
+			library.output = result.output.trimEnd();
 			library.status = result.status == 0 ? "pass" : "FAIL";
 		} catch (error:Exception) {
 			library.output = error.message;

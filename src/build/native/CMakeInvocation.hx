@@ -96,7 +96,7 @@ class CMakeInvocation {
 
 	static function launcherArguments(ccache:Null<String>, withCxx:Bool):Array<String> {
 		var arguments = NativeCompilerCache.configureArguments(ccache);
-		return withCxx ? arguments : arguments.filter(argument -> !StringTools.startsWith(argument, "-DCMAKE_CXX_"));
+		return withCxx ? arguments : arguments.filter(argument -> !argument.startsWith("-DCMAKE_CXX_"));
 	}
 
 	/**
@@ -120,10 +120,10 @@ class CMakeInvocation {
 		if (!FileSystem.exists(cache))
 			return null;
 		for (line in File.getContent(cache).split("\n"))
-			if (StringTools.startsWith(line, name + ":"))
+			if (line.startsWith(name + ":"))
 				{
 				var setting = line.splitOnce("=");
-				return StringTools.trim(setting == null ? line : setting.after);
+				return (setting == null ? line : setting.after).trim();
 			}
 		return null;
 	}

@@ -47,7 +47,7 @@ class IrEnumTagStorage {
 		if (names.length == 0)
 			return [];
 		for (fn in program.functions)
-			if (StringTools.startsWith(fn.name, ADAPTER_PREFIX))
+			if (fn.name.startsWith(ADAPTER_PREFIX))
 				switch [fn.symbol.request, fn.kind] {
 					case [TagAdapter(adapted, box),
 						EnumTagAdapter(EnumTag(typeSym), boxes)] if (typeSym.name() == adapted && boxes == box):
@@ -62,7 +62,7 @@ class IrEnumTagStorage {
 
 	/** Whether `fn` bears on `adapterNames`: it has a name an adapter could take, or is an adapter. */
 	public static function adapterNamed(fn:IrFunction):Bool
-		return StringTools.startsWith(fn.name, ADAPTER_PREFIX) || switch fn.kind {
+		return fn.name.startsWith(ADAPTER_PREFIX) || switch fn.kind {
 			case EnumTagAdapter(EnumTag(_), _): true;
 			default: false;
 		};

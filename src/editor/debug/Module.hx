@@ -222,7 +222,7 @@ class Module {
 			var fileOnly = Paths.withoutDirectory(low);
 			if (!fileIndexes.exists(fileOnly)) {
 				fileIndexes.set(fileOnly, i);
-				if (StringTools.endsWith(fileOnly, ".hx"))
+				if (fileOnly.endsWith(".hx"))
 					fileIndexes.set(fileOnly.removeSuffix(".hx"), i);
 			}
 		}
@@ -475,7 +475,7 @@ class Module {
 					for (i in 1...path.length) {
 						var n0 = apath[apath.length - 1];
 						var n1 = path[i];
-						if (n0.startsWith("_") && StringTools.endsWith(n1, "_Impl_")) {
+						if (n0.startsWith("_") && n1.endsWith("_Impl_")) {
 							hasAlias = true;
 							n1 = n1.removeSuffix("_Impl_");
 							apath.pop();

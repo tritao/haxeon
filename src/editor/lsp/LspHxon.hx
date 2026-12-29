@@ -151,7 +151,7 @@ class LspHxon {
 
 	/** Whether `message` names an HXON document at `uri`, by its file or by the language it is opened with. */
 	static function isHxon(uri:String, message:Dynamic):Bool
-		return StringTools.endsWith(FileUri.toPath(uri), EXTENSION)
+		return FileUri.toPath(uri).endsWith(EXTENSION)
 			|| Reflect.field(Reflect.field(Reflect.field(message, "params"), "textDocument"), "languageId") == "hxon";
 
 	function document(request:Dynamic):LspDocument
@@ -159,7 +159,7 @@ class LspHxon {
 
 	/** Whether `request` is about an HXON document, which the compiler's handlers must not see. */
 	function handles(method:String, request:Dynamic):Bool {
-		if (!StringTools.startsWith(method, "textDocument/"))
+		if (!method.startsWith("textDocument/"))
 			return false;
 		var uri = LspProtocol.namedDocument(request);
 		return uri != null && (opened.exists(uri) || isHxon(uri, request));
@@ -223,7 +223,7 @@ class LspHxon {
 			concerned = false;
 		for (change in changes ?? []) {
 			var path = ProjectWorkspace.pathFromUri(LspProtocol.requiredString(change, "uri"));
-			if (StringTools.endsWith(path, EXTENSION) || PackageManifest.isManifestName(Paths.withoutDirectory(path)))
+			if (path.endsWith(EXTENSION) || PackageManifest.isManifestName(Paths.withoutDirectory(path)))
 				concerned = true;
 		}
 		return concerned ? workspaceChanged(protocol) : [];
@@ -363,11 +363,11 @@ class LspHxon {
 			names.sort(Reflect.compare);
 			for (name in names) {
 				var path = Paths.normalize(Paths.join([directory, name]));
-				if (StringTools.endsWith(name, EXTENSION))
+				if (name.endsWith(EXTENSION))
 					into.paths.set(Paths.key(path), path);
 				else if (PackageManifest.isManifestName(name))
 					declaredSchemas(path, into, visited);
-				else if (deep && !StringTools.startsWith(name, ".") && name != "node_modules" && name != "build"
+				else if (deep && !name.startsWith(".") && name != "node_modules" && name != "build"
 					&& name != "out"
 					&& (try FileSystem.isDirectory(path) catch (_:Exception) false))
 					queue.push(path);
@@ -541,7 +541,7 @@ class LspHxon {
 	}
 
 	function isSchema(path:String):Bool
-		return StringTools.endsWith(path, SCHEMA_EXTENSION) || known().declared.exists(Paths.key(path));
+		return path.endsWith(SCHEMA_EXTENSION) || known().declared.exists(Paths.key(path));
 
 	/** The schemas of the workspace, the likeliest for `main` first: beside it, then in the nearest directory, then declared ones. */
 	function schemas(main:String):Array<HxonFile> {

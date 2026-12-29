@@ -501,7 +501,7 @@ class NativeCMakeProvider {
 			for (output in action.outputs) {
 				var normalizedOutput = normalizedPath(output);
 				for (prefix in unpublishedPrefixes)
-					if (StringTools.startsWith(normalizedOutput, prefix))
+					if (normalizedOutput.startsWith(prefix))
 						return true;
 			}
 			return false;
@@ -686,11 +686,11 @@ class NativeCMakeProvider {
 	/** Stable directory-safe identity of a CMake source and target, relative to the workspace when possible. */
 	static function sharedName(source:String, target:String, root:String):String {
 		var normalizedRoot = Paths.addTrailingSlash(Paths.normalize(root)),
-			relative = StringTools.startsWith(source, normalizedRoot) ? source.removePrefix(normalizedRoot) : source,
+			relative = source.startsWith(normalizedRoot) ? source.removePrefix(normalizedRoot) : source,
 			name = new EReg("[^A-Za-z0-9_]+", "g").replace(relative, "-");
-		while (StringTools.startsWith(name, "-"))
+		while (name.startsWith("-"))
 			name = name.removePrefix("-");
-		while (StringTools.endsWith(name, "-"))
+		while (name.endsWith("-"))
 			name = name.removeSuffix("-");
 		return name + "--" + target;
 	}

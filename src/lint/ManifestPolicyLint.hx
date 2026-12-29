@@ -119,7 +119,7 @@ class ManifestPolicyLint {
 		var findings:Array<{path:String, line:Int, message:String}> = [];
 		var libraryRoots:Array<LibrarySourceRoots> = [];
 		for (manifest in manifests) {
-			if (!StringTools.endsWith(manifest, ".toml"))
+			if (!manifest.endsWith(".toml"))
 				continue;
 			checkManifest(manifest, workspace.root, config, findings, libraryRoots);
 		}
@@ -296,7 +296,7 @@ class ManifestPolicyLint {
 		for (index in 0...written.length) {
 			var root = Paths.removeTrailingSlashes(Paths.normalize(Paths.isAbsolute(resolved[index])
 				? resolved[index] : Paths.join([directory, resolved[index]])));
-			if (root != directory && !StringTools.startsWith(root, Paths.addTrailingSlash(directory)))
+			if (root != directory && !root.startsWith(Paths.addTrailingSlash(directory)))
 				findings.push({
 					path: manifest,
 					line: valueLine(content, "sourceRoots", written[index]),
@@ -331,7 +331,7 @@ class ManifestPolicyLint {
 	static function relativeToWorkspace(path:String, wsRoot:String):String {
 		var prefix = Paths.addTrailingSlash(Paths.normalize(wsRoot));
 		var normalized = Paths.removeTrailingSlashes(Paths.normalize(path));
-		if (StringTools.startsWith(normalized, prefix))
+		if (normalized.startsWith(prefix))
 			return normalized.removePrefix(prefix);
 		return normalized == Paths.removeTrailingSlashes(Paths.normalize(wsRoot)) ? "." : normalized;
 	}
@@ -362,10 +362,10 @@ class ManifestPolicyLint {
 	}
 
 	static function isStrictAncestor(ancestor:String, descendant:String):Bool
-		return descendant != ancestor && StringTools.startsWith(descendant, Paths.addTrailingSlash(ancestor));
+		return descendant != ancestor && descendant.startsWith(Paths.addTrailingSlash(ancestor));
 
 	static function isInsideDirectory(path:String, directory:String):Bool
-		return path == directory || StringTools.startsWith(path, Paths.addTrailingSlash(directory));
+		return path == directory || path.startsWith(Paths.addTrailingSlash(directory));
 
 	/** Reports pairs of distinct library manifests whose resolved `sourceRoots` are identical or nested. */
 	static function checkOverlappingSourceRoots(libraries:Array<LibrarySourceRoots>,
@@ -414,7 +414,7 @@ class ManifestPolicyLint {
 		var rawRootPackage:Dynamic = Reflect.field(doc, "rootPackage");
 		if (!(rawRootPackage is String))
 			return;
-		var rootPackage = StringTools.trim((cast rawRootPackage:String));
+		var rootPackage = (cast rawRootPackage:String).trim();
 		if (rootPackage == "")
 			return;
 		var rawScope:Dynamic = Reflect.field(doc, "scopeSourceRoots");
@@ -425,7 +425,7 @@ class ManifestPolicyLint {
 			return;
 		var unscoped = resolveManifestRoots(manifest, doc, content, "unscopedSourceRoots", []);
 		var unscopedSet:Map<String, Bool> = [for (path in unscoped.absPaths) path => true];
-		var pkgDirRel = StringTools.replace(rootPackage, ".", "/");
+		var pkgDirRel = rootPackage.replace(".", "/");
 		var rpLine = keyLine(content, "rootPackage");
 		for (index in 0...resolved.written.length) {
 			var absRoot = resolved.absPaths[index];
@@ -446,9 +446,9 @@ class ManifestPolicyLint {
 		for (name in entries) {
 			var path = Paths.addTrailingSlash(directory) + name;
 			if (FileSystem.isDirectory(path)) {
-				if (!StringTools.startsWith(name, ".") && name != "build" && name != "out" && containsHxFile(path))
+				if (!name.startsWith(".") && name != "build" && name != "out" && containsHxFile(path))
 					return true;
-			} else if (StringTools.endsWith(name, ".hx")) {
+			} else if (name.endsWith(".hx")) {
 				return true;
 			}
 		}
@@ -467,7 +467,7 @@ class ManifestPolicyLint {
 		var name:String = cast raw;
 		if (!isKebabCasePackageName(name)) {
 			var line = keyLine(content, "name", "package");
-			if (line == 1 && !StringTools.startsWith(StringTools.trim(content.split("\n")[0]), "name"))
+			if (line == 1 && !content.split("\n")[0].trim().startsWith("name"))
 				line = keyLine(content, "package.name");
 			findings.push({
 				path: manifest,
@@ -633,16 +633,16 @@ class ManifestPolicyLint {
 	public static function matchesAllowlist(allowlist:Array<String>, packageName:Null<String>, manifest:String,
 			root:String):Bool {
 		var prefix = Paths.addTrailingSlash(Paths.normalize(root)), relativePath = Paths.normalize(manifest);
-		if (StringTools.startsWith(relativePath, prefix))
+		if (relativePath.startsWith(prefix))
 			relativePath = relativePath.removePrefix(prefix);
 		for (entry in allowlist) {
-			var normalized = Paths.removeTrailingSlashes(StringTools.replace(StringTools.trim(entry), "\\", "/"));
+			var normalized = Paths.removeTrailingSlashes(entry.trim().replace("\\", "/"));
 			if (normalized == "")
 				continue;
 			if (packageName != null && normalized == packageName)
 				return true;
 			if (relativePath == normalized
-				|| StringTools.startsWith(relativePath, Paths.addTrailingSlash(normalized)))
+				|| relativePath.startsWith(Paths.addTrailingSlash(normalized)))
 				return true;
 		}
 		return false;
@@ -652,9 +652,9 @@ class ManifestPolicyLint {
 	static function keyLine(content:String, key:String, ?section:String):Int {
 		var lines = content.split("\n");
 		for (index in (section == null ? 0 : sectionLine(content, section) - 1)...lines.length) {
-			var trimmed = StringTools.trim(lines[index]);
-			if (StringTools.startsWith(trimmed, key + " ") || StringTools.startsWith(trimmed, key + "=")
-				|| StringTools.startsWith(trimmed, '"$key"'))
+			var trimmed = lines[index].trim();
+			if (trimmed.startsWith(key + " ") || trimmed.startsWith(key + "=")
+				|| trimmed.startsWith('"$key"'))
 				return index + 1;
 		}
 		return 1;
@@ -664,7 +664,7 @@ class ManifestPolicyLint {
 	static function sectionLine(content:String, section:String):Int {
 		var lines = content.split("\n");
 		for (index in 0...lines.length)
-			if (StringTools.startsWith(StringTools.trim(lines[index]), '[$section]'))
+			if (lines[index].trim().startsWith('[$section]'))
 				return index + 1;
 		return 1;
 	}

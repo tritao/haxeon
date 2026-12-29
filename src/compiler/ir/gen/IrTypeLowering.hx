@@ -434,7 +434,7 @@ class IrTypeLowering {
 		};
 		while (!current.isNone()) {
 			current = gen.facts.classBaseId(current);
-			if (!current.isNone() && StringTools.startsWith(name, current.name() + "."))
+			if (!current.isNone() && name.startsWith(current.name() + "."))
 				return true;
 		}
 		return false;
@@ -448,7 +448,7 @@ class IrTypeLowering {
 		};
 
 	static function isRawPointer(declaration:DeclarationId):Bool
-		return StringTools.endsWith(declaration.name, "RawPtr");
+		return declaration.name.endsWith("RawPtr");
 
 	static function unreachableValue(type:IrType, builder:IrBuilder):IrValue
 		return switch type {

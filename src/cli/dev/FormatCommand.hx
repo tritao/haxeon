@@ -90,7 +90,7 @@ class FormatCommand {
 
 	/** The `.hx` files that differ from the merge base with origin/main, untracked ones included. */
 	static function changedSources(home:String):Array<String> {
-		var base = StringTools.trim(capture("git", ["-C", home, "merge-base", "HEAD", "origin/main"]));
+		var base = capture("git", ["-C", home, "merge-base", "HEAD", "origin/main"]).trim();
 		return haxeSources(home,
 			lines(capture("git", ["-C", home, "diff", "--name-only", "--diff-filter=d", base]))
 			.concat(lines(capture("git", [
@@ -109,7 +109,7 @@ class FormatCommand {
 	static function haxeSources(home:String, names:Array<String>):Array<String> {
 		var seen:Map<String, Bool> = [], result = [];
 		for (name in names)
-			if (StringTools.endsWith(name, ".hx") && !isVendored(name) && !seen.exists(name)
+			if (name.endsWith(".hx") && !isVendored(name) && !seen.exists(name)
 				&& FileSystem.exists(Paths.join([
 					home,
 					name
@@ -122,10 +122,10 @@ class FormatCommand {
 	}
 
 	static function isVendored(name:String):Bool
-		return StringTools.startsWith(name, "vendor/") || name.contains("/vendor/");
+		return name.startsWith("vendor/") || name.contains("/vendor/");
 
 	static function lines(text:String):Array<String>
-		return [for (line in text.split("\n")) if (StringTools.trim(line) != "") StringTools.trim(line)];
+		return [for (line in text.split("\n")) if (line.trim() != "") line.trim()];
 
 	static function capture(command:String, arguments:Array<String>):String {
 		var process = new Process(command, arguments);

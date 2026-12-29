@@ -300,7 +300,7 @@ class LspDocumentSync {
 				configurationChanged = true;
 				continue;
 			}
-			if (!StringTools.endsWith(path, ".hx"))
+			if (!path.endsWith(".hx"))
 				continue;
 			var open = protocol.documents.forPath(path) != null,
 				compilerPath = protocol.project.compilerPath(path),

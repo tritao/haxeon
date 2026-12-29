@@ -48,7 +48,7 @@ class ModuleStatCommand {
 			sections = false,
 			link:Null<String> = null;
 		function value(option:String):String {
-			if (arguments.length == 0 || StringTools.startsWith(arguments[0], "-"))
+			if (arguments.length == 0 || arguments[0].startsWith("-"))
 				throw new UsageError('$option requires a value');
 			var next = arguments.shift();
 			if (next == null)
@@ -81,7 +81,7 @@ class ModuleStatCommand {
 				case "--around": around = value(argument);
 				case "--sections": sections = true;
 				case "--link": link = value(argument);
-				case _ if (StringTools.startsWith(argument, "-")):
+				case _ if (argument.startsWith("-")):
 					throw new UsageError('Unknown hl-stat option "$argument"\n$USAGE');
 				case _ if (path == null): path = argument;
 				case _: throw new UsageError('hl-stat reads one module; "$argument" is a second\n$USAGE');
@@ -153,7 +153,7 @@ class ModuleStatCommand {
 			}
 		}
 		if (around != null) {
-			var wanted = StringTools.startsWith(around, "O") ? around : "O" + around,
+			var wanted = around.startsWith("O") ? around : "O" + around,
 				before:Map<Int, Int> = [],
 				after:Map<Int, Int> = [];
 			for (fn in module.functions)
@@ -199,7 +199,7 @@ class ModuleStatCommand {
 		for (type in 0...module.types.length)
 			switch module.types[type] {
 				case Object(name, _, _, _, methods, bindings, _, _), Structure(name, _, _, methods, bindings, _):
-					var owner = StringTools.replace(module.strings[name], "$", ""), fields = allFields(type);
+					var owner = module.strings[name].replace("$", ""), fields = allFields(type);
 					for (method in methods)
 						if (!names.exists(method.functionIndex))
 							names.set(method.functionIndex, owner + "." + module.strings[method.name]);

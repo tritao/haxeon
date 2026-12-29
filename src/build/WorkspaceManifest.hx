@@ -355,10 +355,10 @@ class WorkspaceManifest {
 		return Paths.extension(path).toLowerCase() == "toml";
 
 	public static function isWorkspaceTomlName(name:String):Bool
-		return StringTools.endsWith(name, TOML_SUFFIX);
+		return name.endsWith(TOML_SUFFIX);
 
 	public static function isWorkspaceJsonName(name:String):Bool
-		return StringTools.endsWith(name, JSON_SUFFIX);
+		return name.endsWith(JSON_SUFFIX);
 
 	public static function isWorkspaceName(name:String):Bool
 		return isWorkspaceTomlName(name) || isWorkspaceJsonName(name);
@@ -371,7 +371,7 @@ class WorkspaceManifest {
 		names.sort(Reflect.compare);
 		var result:Array<String> = [];
 		for (name in names) {
-			if (!StringTools.endsWith(name, suffix))
+			if (!name.endsWith(suffix))
 				continue;
 			var full = Paths.join([directory, name]);
 			if (!FileSystem.isDirectory(full))

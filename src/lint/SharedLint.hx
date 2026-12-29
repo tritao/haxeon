@@ -183,14 +183,14 @@ class LintMember {
 	}
 
 	static function moduleHeldByRoot(rel:String, declared:String, packageName:Null<String>):Null<String> {
-		if (rel == "import.hx" || StringTools.endsWith(rel, "/import.hx"))
+		if (rel == "import.hx" || rel.endsWith("/import.hx"))
 			return null;
 		var relative = ModulePath.fromFile(rel),
 			parts = relative.splitOnceLast("."),
 			relPkg = parts == null ? "" : parts.before;
 		if (packageName == null)
 			return declared.isEmpty() || declared == relPkg ? relative : null;
-		if ((relPkg == packageName || StringTools.startsWith(relPkg, packageName + "."))
+		if ((relPkg == packageName || relPkg.startsWith(packageName + "."))
 			&& (declared.isEmpty() || declared == relPkg))
 			return relative;
 		if (declared.isEmpty())
@@ -199,7 +199,7 @@ class LintMember {
 			scopedParts = scoped.splitOnceLast("."),
 			scopedPkg = scopedParts == null ? "" : scopedParts.before;
 		return (scopedPkg == declared
-			&& (scopedPkg == packageName || StringTools.startsWith(scopedPkg, packageName + ".")))
+			&& (scopedPkg == packageName || scopedPkg.startsWith(packageName + ".")))
 			? scoped : null;
 	}
 
@@ -213,7 +213,7 @@ class LintMember {
 	static function list(root:String, within:String, into:Array<{rel:String, path:String, declared:String}>):Void {
 		for (entry in FileSystem.readDirectory(root + "/" + within)) {
 			var path = within + entry;
-			if (StringTools.endsWith(entry, ".hx")) {
+			if (entry.endsWith(".hx")) {
 				var full = root + "/" + path;
 				into.push({rel: path, path: full, declared: ModulePath.declaredPackage(File.getContent(full))});
 			} else if (!entry.contains(".") && FileSystem.isDirectory(root + "/" + path))
@@ -660,7 +660,7 @@ private class LintGroup {
 			if (FileSystem.isDirectory(path)) {
 				for (file in filesUnder(path, within + entry + "/"))
 					result.push(file);
-			} else if (StringTools.endsWith(entry, ".hx"))
+			} else if (entry.endsWith(".hx"))
 				result.push({path: within + entry, text: File.getContent(path)});
 		}
 		return result;
@@ -979,7 +979,7 @@ private class LintGroup {
 				continue;
 			var canon = LintMember.canonicalPath(file);
 			for (dir in ownDirs)
-				if (StringTools.startsWith(canon, dir)) {
+				if (canon.startsWith(dir)) {
 					result.push(name);
 					break;
 				}
@@ -1044,7 +1044,7 @@ private class LintGroup {
 		for (root in member.roots) {
 			var directory = Paths.addTrailingSlash(LintMember.canonicalPath(root.path));
 			for (path in paths)
-				if (StringTools.startsWith(path, directory))
+				if (path.startsWith(directory))
 					return true;
 		}
 		return false;

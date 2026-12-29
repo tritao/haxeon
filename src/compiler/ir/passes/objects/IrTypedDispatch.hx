@@ -152,7 +152,7 @@ class IrTypedDispatch {
 						}
 					case IrOpcode.InstanceClosure:
 						var name = body.symbol(row).name, separator = name.findLast(".");
-						if (!StringTools.startsWith(name, PREFIX) && separator != null
+						if (!name.startsWith(PREFIX) && separator != null
 							&& isContract(name.slice(name.startIndex(), separator)))
 							switch [body.valueType(body.operand(row, 0)), body.valueType(body.output(row))] {
 								case [Virtual(ownerSym), Function(arguments, result)]
@@ -226,7 +226,7 @@ class IrTypedDispatch {
 				var opcode = body.opcode(row);
 				if (opcode == IrOpcode.Call || opcode == IrOpcode.InstanceClosure) {
 					var name = body.symbol(row).name;
-					if (StringTools.startsWith(name, PREFIX)) {
+					if (name.startsWith(PREFIX)) {
 						if (opcode == IrOpcode.Call)
 							request(name, [for (index in 0...body.operandCount(row))
 								body.valueType(body.operand(row, index))], body.valueType(body.output(row)));

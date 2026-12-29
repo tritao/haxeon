@@ -47,8 +47,8 @@ class MutexDeferReleases {
 			if (meta >= 0 && body.poolAt(meta + 1) != 0)
 				return;
 			var method = body.strings[body.exprArg1At(exprId)];
-			var isAcquire = method == "acquire" || StringTools.endsWith(method, ".acquire");
-			var isRelease = method == "release" || StringTools.endsWith(method, ".release");
+			var isAcquire = method == "acquire" || method.endsWith(".acquire");
+			var isRelease = method == "release" || method.endsWith(".release");
 			if (!isAcquire && !isRelease)
 				return;
 			var recvId = unwrap(body, body.exprArg0At(exprId));

@@ -47,7 +47,7 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 		if (FileSystem.exists(temporary))
 			throw new InternalError('Temporary Haxelib extraction already exists: $temporary');
 		Files.createDirectory(temporary).unwrap();
-		var command = StringTools.endsWith(archive, ".zip") ? "unzip" : "tar",
+		var command = archive.endsWith(".zip") ? "unzip" : "tar",
 			arguments = command == "unzip" ? ["-q", archive, "-d", temporary] : ["-xzf", archive, "-C", temporary],
 			status = ProcessRunner.run(command, arguments, temporary, new Map());
 		if (status != 0)

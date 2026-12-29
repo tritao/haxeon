@@ -234,7 +234,7 @@ class CModule {
 		// By the function's name, so a function keeps its C name when others are added or removed.
 		var named = [for (slot in 0...slotTypes.length) slotNames[slot] ?? 'slot$slot'];
 		var unique = CStableNames.unique([
-			for (name in named)(StringTools.startsWith(name, "__") ? "hxf_" : "hx_") + CStableNames.part(name)
+			for (name in named)(name.startsWith("__") ? "hxf_" : "hx_") + CStableNames.part(name)
 		], named);
 		for (slot in 0...slotTypes.length) {
 			cNames.push(unique[slot]);
@@ -318,7 +318,7 @@ class CModule {
 		var slot = id.isNone() ? null : slots.get(id);
 		if (slot != null && slot >= 0 && slot < nativeSymbols.length) {
 			var symbol = nativeSymbols[slot];
-			if (symbol != null && StringTools.startsWith(symbol, "hx_"))
+			if (symbol != null && symbol.startsWith("hx_"))
 				return symbol.removePrefix("hx_");
 		}
 		return name;

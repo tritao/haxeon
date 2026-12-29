@@ -1937,7 +1937,7 @@ class Eval {
 				var values = readPointer(ptr.offset(align.ptr * 3));
 				var nfields = readI32(ptr.offset(align.ptr * 4));
 				// lookup, similar to hl_lookup_find
-				var hash = StringTools.startsWith(name, HASH_PREFIX) ? Std.parseInt(name.removePrefix(HASH_PREFIX))
+				var hash = name.startsWith(HASH_PREFIX) ? Std.parseInt(name.removePrefix(HASH_PREFIX))
 					?? 0 : name.hash();
 				var min = 0;
 				var max = nfields;

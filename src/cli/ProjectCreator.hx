@@ -339,7 +339,7 @@ class ProjectCreator {
 			names.sort(Reflect.compare);
 			for (name in names) {
 				var from = Paths.join([source, name]),
-					targetName = StringTools.endsWith(name, ".template") ? name.removeSuffix(".template") : name,
+					targetName = name.endsWith(".template") ? name.removeSuffix(".template") : name,
 					rel = relative == "" ? targetName : relative + "/" + targetName;
 				if (FileSystem.isDirectory(from)) {
 					collect(from, rel);
@@ -377,7 +377,7 @@ class ProjectCreator {
 		if (!FileSystem.exists(path))
 			return result;
 		for (line in File.getContent(path).split("\n")) {
-			var trimmed = StringTools.trim(line);
+			var trimmed = line.trim();
 			if (trimmed == "")
 				continue;
 			var parts = trimmed.splitOnce("  ");
@@ -398,7 +398,7 @@ class ProjectCreator {
 		while (index < arguments.length) {
 			var argument = arguments[index++], name = argument, value:Null<String> = null;
 			var parts = argument.splitOnce("=");
-			if (StringTools.startsWith(argument, "--") && parts != null) {
+			if (argument.startsWith("--") && parts != null) {
 				name = parts.before;
 				value = parts.after;
 			}
@@ -435,7 +435,7 @@ class ProjectCreator {
 								throw new UsageError('Option "--org" takes a reverse-domain prefix, such as "com.example"');
 							org = value;
 					}
-				case _ if (StringTools.startsWith(argument, "-")):
+				case _ if (argument.startsWith("-")):
 					throw new UsageError('Unknown create option "$argument"');
 				case _ if (directory == null):
 					directory = argument;
@@ -460,16 +460,16 @@ class ProjectCreator {
 	}
 
 	static function isPlatformList(value:String):Bool {
-		if (value == "" || StringTools.startsWith(value, "-"))
+		if (value == "" || value.startsWith("-"))
 			return false;
 		for (part in value.split(","))
-			if (AppManifest.PLATFORMS.indexOf(StringTools.trim(part)) < 0)
+			if (AppManifest.PLATFORMS.indexOf(part.trim()) < 0)
 				return false;
 		return true;
 	}
 
 	static function parsePlatformList(value:String):Array<String> {
-		var result = [for (platform in value.split(",")) StringTools.trim(platform)];
+		var result = [for (platform in value.split(",")) platform.trim()];
 		for (platform in result)
 			if (AppManifest.PLATFORMS.indexOf(platform) < 0)
 				throw new UsageError('Unknown platform "$platform". Valid: ${AppManifest.PLATFORMS.join(", ")}');
@@ -483,7 +483,7 @@ class ProjectCreator {
 		names.sort(Reflect.compare);
 		for (name in names) {
 			var from = Paths.join([source, name]),
-				targetName = StringTools.endsWith(name, ".template") ? name.removeSuffix(".template") : name,
+				targetName = name.endsWith(".template") ? name.removeSuffix(".template") : name,
 				to = Paths.join([target, targetName]),
 				shown = relative == "" ? targetName : relative + "/" + targetName;
 			if (FileSystem.isDirectory(from)) {
@@ -513,7 +513,7 @@ class ProjectCreator {
 	static function fill(text:String, values:Map<String, String>, file:String):String {
 		var result = new StringBuilder(),
 			position = text.startIndex(),
-			html = StringTools.endsWith(file, ".html") || StringTools.endsWith(file, ".html.template");
+			html = file.endsWith(".html") || file.endsWith(".html.template");
 		while (true) {
 			var start = text.find("{{", position);
 			if (start == null)

@@ -17,9 +17,9 @@ class CheckMain {
 	public static function run(arguments:Array<String>):Int {
 		var paths:Array<String> = [], profile = "portable-abi64";
 		for (argument in arguments)
-			if (StringTools.startsWith(argument, "--profile="))
+			if (argument.startsWith("--profile="))
 				profile = argument.removePrefix("--profile=");
-			else if (StringTools.startsWith(argument, "--"))
+			else if (argument.startsWith("--"))
 				throw new InternalError('Unknown FFI check option "$argument"');
 			else
 				paths.push(argument);

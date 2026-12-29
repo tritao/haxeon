@@ -118,8 +118,8 @@ class NativeCache {
 		if (reals.length != pending.length)
 			return;
 		for (index in 0...pending.length)
-			if (StringTools.trim(reals[index]) != "")
-				remember(pending[index], Paths.normalize(StringTools.trim(reals[index])));
+			if (reals[index].trim() != "")
+				remember(pending[index], Paths.normalize(reals[index].trim()));
 	}
 
 	static function remember(normalized:String, real:String):String {
@@ -208,8 +208,8 @@ class NativeCache {
 			return;
 		var expected = cmakeVersion == null ? null : "0 " + cmakeVersion;
 		function usable(path:String):Bool {
-			var recorded = StringTools.trim(sys.io.File.getContent(path));
-			return recorded == expected || (expected == null && StringTools.startsWith(recorded, "0 "));
+			var recorded = sys.io.File.getContent(path).trim();
+			return recorded == expected || (expected == null && recorded.startsWith("0 "));
 		}
 		try {
 			if (usable(marker))

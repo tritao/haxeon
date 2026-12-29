@@ -34,10 +34,10 @@ class ClangInvocation {
 			return cached;
 		var process = ProcessOutputCapture.capture(clang, ["-dumpmachine"],
 			ProcessOutputCapture.defaultDiagnosticLimit),
-			output = StringTools.trim(process.stdout);
+			output = process.stdout.trim();
 		if (process.exitCode != 0 || output.isEmpty())
 			throw new InternalError('Clang "$clang" could not report its host target${output.isEmpty() ? "" : ":\n$output"}');
-		var target = StringTools.trim(output.split("\n")[0]);
+		var target = output.split("\n")[0].trim();
 		hostTargets.set(clang, target);
 		return target;
 	}
@@ -124,11 +124,11 @@ class ClangInvocation {
 				index += 2;
 				continue;
 			}
-			if (StringTools.startsWith(argument, "-std=")
+			if (argument.startsWith("-std=")
 				|| argument == "-std"
-				|| StringTools.startsWith(argument, "-target=")
+				|| argument.startsWith("-target=")
 				|| argument == "-target"
-				|| StringTools.startsWith(argument, "--target=")
+				|| argument.startsWith("--target=")
 				|| argument == "--target"
 				|| argument == "-x"
 				|| argument == "-Winvalid-pch") {
@@ -136,7 +136,7 @@ class ClangInvocation {
 					|| argument == "-x") ? 2 : 1;
 				continue;
 			}
-			if (!StringTools.startsWith(argument, "-") && isSourcePath(argument)) {
+			if (!argument.startsWith("-") && isSourcePath(argument)) {
 				index++;
 				continue;
 			}
@@ -150,18 +150,18 @@ class ClangInvocation {
 
 	static function isSourcePath(path:String):Bool {
 		var lower = path.toLowerCase();
-		return StringTools.endsWith(lower, ".c") || StringTools.endsWith(lower, ".cc")
-			|| StringTools.endsWith(lower, ".cpp")
-			|| StringTools.endsWith(lower, ".cxx") || StringTools.endsWith(lower, ".m")
-			|| StringTools.endsWith(lower, ".mm")
-			|| StringTools.endsWith(lower, ".h") || StringTools.endsWith(lower, ".hh")
-			|| StringTools.endsWith(lower, ".hpp")
-			|| StringTools.endsWith(lower, ".hxx");
+		return lower.endsWith(".c") || lower.endsWith(".cc")
+			|| lower.endsWith(".cpp")
+			|| lower.endsWith(".cxx") || lower.endsWith(".m")
+			|| lower.endsWith(".mm")
+			|| lower.endsWith(".h") || lower.endsWith(".hh")
+			|| lower.endsWith(".hpp")
+			|| lower.endsWith(".hxx");
 	}
 
 	static function isAbsolute(path:String):Bool {
 		var bytes = path.utf8Bytes();
-		return StringTools.startsWith(path, "/")
+		return path.startsWith("/")
 			|| (bytes.length > 2 && bytes.get(1) == ":".code
 			&& (bytes.get(2) == "/".code || bytes.get(2) == "\\".code));
 	}

@@ -24,7 +24,7 @@ class TypeStatics {
 
 	/** The abstract or enum whose statics the class `className` stores, or null when it is not such a class. */
 	public static function ownerOf(className:Null<String>):Null<String>
-		return className != null && StringTools.endsWith(className, SUFFIX)
+		return className != null && className.endsWith(SUFFIX)
 			? className.removeSuffix(SUFFIX) : null;
 
 	/** The declaration source names for the class `className`: the abstract or enum, for its statics' storage class. */

@@ -1082,7 +1082,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				switch body.opcode(row) {
 					case IrOpcode.Call, IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
 						var name = body.symbol(row).name;
-						if (StringTools.startsWith(name, PINNED_PREFIX) || StringTools.startsWith(name, UPDATES_PREFIX))
+						if (name.startsWith(PINNED_PREFIX) || name.startsWith(UPDATES_PREFIX))
 							reader.request(CLONE_CALL, Void, name);
 					default:
 				}
@@ -1212,7 +1212,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	/** The variant of a clone made only when asked for, by its name. */
 	static function cloneVariant(name:String):ScalarCloneVariant
-		return StringTools.startsWith(name, UPDATES_PREFIX) ? Updates : Place;
+		return name.startsWith(UPDATES_PREFIX) ? Updates : Place;
 
 	/** The candidate of a clone made only when asked for, by its name. */
 	static function cloneSource(name:String):String

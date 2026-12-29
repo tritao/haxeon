@@ -56,7 +56,7 @@ class WorkspaceFiles {
 		if (buildRoot != "")
 			excludedPaths.push(buildRoot);
 		for (entry in exclude) {
-			var trimmed = Paths.removeTrailingSlashes(StringTools.replace(StringTools.trim(entry), "\\", "/"));
+			var trimmed = Paths.removeTrailingSlashes(entry.trim().replace("\\", "/"));
 			if (trimmed == "")
 				continue;
 			if (trimmed.contains("/"))
@@ -110,7 +110,7 @@ class WorkspaceFiles {
 		return [
 			for (source in found)
 				if (Lambda.exists(filters,
-				filter -> source == filter || StringTools.startsWith(source, Paths.addTrailingSlash(filter))))
+				filter -> source == filter || source.startsWith(Paths.addTrailingSlash(filter))))
 				source
 		];
 	}
@@ -126,7 +126,7 @@ class WorkspaceFiles {
 		var normalized = Paths.removeTrailingSlashes(rooted(path));
 		if (isExcludedDirectory(normalized))
 			return true;
-		if (!StringTools.startsWith(normalized, Paths.addTrailingSlash(root)))
+		if (!normalized.startsWith(Paths.addTrailingSlash(root)))
 			return false;
 		var parts = normalized.removePrefix(Paths.addTrailingSlash(root)).split("/"),
 			// Only directories are excluded by name, not a file that shares one.
@@ -158,9 +158,9 @@ class WorkspaceFiles {
 			return null;
 		base = base.removePrefix(baseDrive);
 		target = target.removePrefix(targetDrive);
-		if (!StringTools.endsWith(base, "/"))
+		if (!base.endsWith("/"))
 			base += "/";
-		return target != base && StringTools.startsWith(target, base) ? target.removePrefix(base) : null;
+		return target != base && target.startsWith(base) ? target.removePrefix(base) : null;
 	}
 
 	static function drive(path:String):String
@@ -168,11 +168,11 @@ class WorkspaceFiles {
 			&& path.utf8Bytes().get(1) == ":".code ? path.slice(path.startIndex(), path.utf8Bytes().textIndex(2)) : "";
 
 	function isExcludedName(name:String):Bool
-		return StringTools.startsWith(name, ".") || excludedNames.exists(name);
+		return name.startsWith(".") || excludedNames.exists(name);
 
 	function isExcludedDirectory(path:String):Bool {
 		for (excluded in excludedPaths)
-			if (path == excluded || StringTools.startsWith(path, Paths.addTrailingSlash(excluded)))
+			if (path == excluded || path.startsWith(Paths.addTrailingSlash(excluded)))
 				return true;
 		return false;
 	}
@@ -183,8 +183,8 @@ class WorkspaceFiles {
 	/** Whether one of `files` matches `path`, a source file below the workspace's directory. */
 	function matchesSource(files:Array<PathGlob>, path:String):Bool {
 		if (files.length == 0
-			|| (!StringTools.endsWith(path, SourceFiles.HAXEON) && !StringTools.endsWith(path, SourceFiles.HXON))
-			|| !StringTools.startsWith(path, Paths.addTrailingSlash(root)))
+			|| (!path.endsWith(SourceFiles.HAXEON) && !path.endsWith(SourceFiles.HXON))
+			|| !path.startsWith(Paths.addTrailingSlash(root)))
 			return false;
 		var relative = path.removePrefix(Paths.addTrailingSlash(root)), name = Paths.withoutDirectory(path);
 		for (glob in files)
@@ -209,10 +209,10 @@ class WorkspaceFiles {
 			if (FileSystem.isDirectory(path)) {
 				if (!isExcludedName(name) && !isExcludedDirectory(path))
 					walkDirectory(path);
-			} else if (StringTools.endsWith(name, SourceFiles.HAXEON)) {
+			} else if (name.endsWith(SourceFiles.HAXEON)) {
 				if (!isExcludedSource(path))
 					foundSources.push(path);
-			} else if (StringTools.endsWith(name, SourceFiles.HXON)) {
+			} else if (name.endsWith(SourceFiles.HXON)) {
 				if (!isExcludedSource(path))
 					foundDocuments.push(path);
 			} else if (isManifestFileName(name))
@@ -221,8 +221,8 @@ class WorkspaceFiles {
 	}
 
 	static function isManifestFileName(name:String):Bool
-		return StringTools.startsWith(name, "haxeon") && !WorkspaceManifest.isWorkspaceName(name)
-			&& (StringTools.endsWith(name, ".toml") || StringTools.endsWith(name, ".json"));
+		return name.startsWith("haxeon") && !WorkspaceManifest.isWorkspaceName(name)
+			&& (name.endsWith(".toml") || name.endsWith(".json"));
 
 	function collectProjectManifests(manifest:String, visited:Map<String, Bool>, into:Map<String, Bool>):Void {
 		if (visited.exists(manifest) || !FileSystem.exists(manifest))

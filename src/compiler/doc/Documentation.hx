@@ -101,31 +101,31 @@ class DocumentationTools {
 			deprecated = false,
 			normalized:Array<String> = [];
 		for (line in raw.split("\n")) {
-			var value = StringTools.trim(line);
-			if (StringTools.startsWith(value, "*"))
-				value = StringTools.trim(value.removePrefix("*"));
+			var value = line.trim();
+			if (value.startsWith("*"))
+				value = value.removePrefix("*").trim();
 			normalized.push(value);
-			if (StringTools.startsWith(value, "@param ")) {
-				var content = StringTools.trim(value.removePrefix("@param ")),
+			if (value.startsWith("@param ")) {
+				var content = value.removePrefix("@param ").trim(),
 					parts = content.splitOnce(" ");
 				parameters.set(parts == null ? content : parts.before,
-					parts == null ? "" : StringTools.trim(parts.after));
-			} else if (StringTools.startsWith(value, "@return "))
-				body.push("**Returns:** " + StringTools.trim(value.removePrefix("@return ")));
-			else if (StringTools.startsWith(value, "@returns "))
-				body.push("**Returns:** " + StringTools.trim(value.removePrefix("@returns ")));
-			else if (StringTools.startsWith(value, "@deprecated")) {
+					parts == null ? "" : parts.after.trim());
+			} else if (value.startsWith("@return "))
+				body.push("**Returns:** " + value.removePrefix("@return ").trim());
+			else if (value.startsWith("@returns "))
+				body.push("**Returns:** " + value.removePrefix("@returns ").trim());
+			else if (value.startsWith("@deprecated")) {
 				deprecated = true;
-				var message = StringTools.trim(value.removePrefix("@deprecated"));
+				var message = value.removePrefix("@deprecated").trim();
 				body.push("**Deprecated.**" + (message.isEmpty() ? "" : " " + message));
-			} else if (StringTools.startsWith(value, "@see "))
-				body.push("**See:** " + StringTools.trim(value.removePrefix("@see ")));
-			else if (StringTools.startsWith(value, "@throws "))
-				body.push("**Throws:** " + StringTools.trim(value.removePrefix("@throws ")));
-			else if (StringTools.startsWith(value, "@exception "))
-				body.push("**Throws:** " + StringTools.trim(value.removePrefix("@exception ")));
-			else if (StringTools.startsWith(value, "@since "))
-				body.push("**Since:** " + StringTools.trim(value.removePrefix("@since ")));
+			} else if (value.startsWith("@see "))
+				body.push("**See:** " + value.removePrefix("@see ").trim());
+			else if (value.startsWith("@throws "))
+				body.push("**Throws:** " + value.removePrefix("@throws ").trim());
+			else if (value.startsWith("@exception "))
+				body.push("**Throws:** " + value.removePrefix("@exception ").trim());
+			else if (value.startsWith("@since "))
+				body.push("**Since:** " + value.removePrefix("@since ").trim());
 			else
 				body.push(value);
 		}
@@ -188,14 +188,14 @@ class DocumentationTools {
 	}
 
 	static function isDocumentationGap(gap:String):Bool {
-		var trimmed = StringTools.trim(gap);
+		var trimmed = gap.trim();
 		if (trimmed.isEmpty())
 			return true;
 		if (trimmed.contains(";") || trimmed.contains("{") || trimmed.contains("}"))
 			return false;
 		// Declaration spans for members begin at their name, after modifiers and
 		// the `function`/`var` keyword. Metadata may also precede that prefix.
-		if (StringTools.startsWith(trimmed, "@:"))
+		if (trimmed.startsWith("@:"))
 			return true;
 		var cursor = new TextCursor(trimmed);
 		while (true) {

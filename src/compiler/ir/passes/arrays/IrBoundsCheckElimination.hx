@@ -1812,16 +1812,16 @@ class IrBodyBoundsCheckElimination {
 
 	/** Verified `haxeon_runtime` array helpers that run no user code and never shrink any existing array. */
 	static function isNonShrinkingArrayRuntimeCall(name:String):Bool {
-		if (!StringTools.startsWith(name, "__array_"))
+		if (!name.startsWith("__array_"))
 			return false;
-		if (StringTools.startsWith(name, "__array_index_of_"))
+		if (name.startsWith("__array_index_of_"))
 			return name != "__array_index_of_any";
-		return StringTools.startsWith(name, "__array_copy_")
-			|| StringTools.startsWith(name, "__array_concat_")
-			|| StringTools.startsWith(name, "__array_slice_")
-			|| StringTools.startsWith(name, "__array_reverse_")
-			|| StringTools.startsWith(name, "__array_insert_")
-			|| StringTools.startsWith(name, "__array_unshift_")
+		return name.startsWith("__array_copy_")
+			|| name.startsWith("__array_concat_")
+			|| name.startsWith("__array_slice_")
+			|| name.startsWith("__array_reverse_")
+			|| name.startsWith("__array_insert_")
+			|| name.startsWith("__array_unshift_")
 			|| name == "__array_get_any"
 			|| name == "__array_set_any";
 	}

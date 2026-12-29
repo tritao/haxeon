@@ -132,7 +132,7 @@ class NoUntypedLint {
 					});
 				}
 		for (imp in program.imports)
-			if (imp.path == "Reflect" || StringTools.startsWith(imp.path, "Reflect.")) {
+			if (imp.path == "Reflect" || imp.path.startsWith("Reflect.")) {
 				var start = imp.span != null ? imp.span.start : 0;
 				// Haxeon's parser also records `using Reflect;` in `program.imports` with the same `span.end`.
 				if (imp.span == null || !usingEnds.exists(imp.span.end))
@@ -232,7 +232,7 @@ class NoUntypedLint {
 	function walkExpr(expr:AstExpression):Void {
 		switch expr {
 			case Call(name, args, span):
-				if (StringTools.startsWith(name, "Reflect."))
+				if (name.startsWith("Reflect."))
 					findings.push({
 						start: span.start,
 						message: 'Avoid "$name"; use typed access or interfaces instead'

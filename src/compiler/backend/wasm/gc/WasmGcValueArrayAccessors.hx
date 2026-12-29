@@ -103,7 +103,7 @@ class WasmGcValueArrayAccessors {
 		if (target == null)
 			return;
 		var operands = [body.operand(row, 0), body.operand(row, 1)];
-		if (StringTools.startsWith(native.symbol, "__value_array_write_"))
+		if (native.symbol.startsWith("__value_array_write_"))
 			operands.push(body.operand(row, body.operandCount(row) - 1));
 		cursor.replace(block, row, IrOpcode.Call, IrSymbol.of(target).id, operands);
 	}
@@ -155,7 +155,7 @@ class WasmGcValueArrayAccessors {
 		}
 		var symbol = native.symbol,
 			clear = symbol == "__value_array_clear_scalar",
-			write = clear || StringTools.startsWith(symbol, "__value_array_write_"),
+			write = clear || symbol.startsWith("__value_array_write_"),
 			suffix = clear
 				? "clear" : symbol.removePrefix(write ? "__value_array_write_" : "__value_array_read_"),
 			integer = suffix == "i32" || suffix == "i64",

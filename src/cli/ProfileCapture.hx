@@ -97,7 +97,7 @@ class ProfileCapture {
 	public static function parseSources(list:String):Array<String> {
 		var sources = [];
 		for (source in list.split(",")) {
-			source = StringTools.trim(source);
+			source = source.trim();
 			if (source != "instrument" && source != "sampling" && source != "alloc")
 				throw new InternalError('Unknown profiling source "$source" (expected instrument, sampling or alloc)');
 			if (sources.indexOf(source) < 0)
@@ -129,7 +129,7 @@ class ProfileCapture {
 
 	/** A plain non-negative decimal number, all of value (so "1ms" is refused, not read as 1); null otherwise. */
 	static function number(value:String):Null<Float> {
-		var text = StringTools.trim(value);
+		var text = value.trim();
 		return ~/^([0-9]+(\.[0-9]*)?|\.[0-9]+)$/.match(text) ? Std.parseFloat(text) : null;
 	}
 
@@ -142,7 +142,7 @@ class ProfileCapture {
 			throw new InternalError('Option "--profile-window" takes START:END in seconds');
 		var arguments = [], bounds:Array<Null<Float>> = [null, null];
 		for (index in 0...2) {
-			if (StringTools.trim(parts[index]) == "")
+			if (parts[index].trim() == "")
 				continue;
 			var seconds = number(parts[index]);
 			if (seconds == null)

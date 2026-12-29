@@ -99,8 +99,8 @@ class StdlibIdiomsLint {
 	}
 
 	static function isNonKvMapName(name:String):Bool
-		return name == "HashMap" || name == "SortedMap" || StringTools.endsWith(name, ".HashMap")
-			|| StringTools.endsWith(name, ".SortedMap");
+		return name == "HashMap" || name == "SortedMap" || name.endsWith(".HashMap")
+			|| name.endsWith(".SortedMap");
 
 	static function isNonKvMapType(type:Null<AstType>):Bool {
 		if (type == null)
@@ -217,7 +217,7 @@ class StdlibIdiomsLint {
 			case MethodCall(obj, "exists", args, _) if (args.length == 1):
 				var mp = simplePath(obj), kp = simplePath(args[0]);
 				mp != null && kp != null ? {map: mp, key: kp} : null;
-			case Call(callee, args, _, _) if (args.length == 1 && StringTools.endsWith(callee, ".exists")):
+			case Call(callee, args, _, _) if (args.length == 1 && callee.endsWith(".exists")):
 				var mp = callee.removeSuffix(".exists"), kp = simplePath(args[0]);
 				!mp.isEmpty() && kp != null ? {map: mp, key: kp} : null;
 			default:
@@ -329,14 +329,14 @@ class StdlibIdiomsLint {
 		var mapPath:Null<String> = switch unwrapAnnotatedExpr(iterable) {
 			case MethodCall(mapObj, "keys", args, _) if (args.length == 0):
 				simplePath(mapObj);
-			case Call(callee, args, _, _) if (args.length == 0 && StringTools.endsWith(callee, ".keys")):
+			case Call(callee, args, _, _) if (args.length == 0 && callee.endsWith(".keys")):
 				callee.removeSuffix(".keys");
 			default:
 				null;
 		};
 		if (mapPath == null || mapPath.isEmpty())
 			return;
-		var baseName = StringTools.startsWith(mapPath, "this.") ? mapPath.removePrefix("this.") : mapPath;
+		var baseName = mapPath.startsWith("this.") ? mapPath.removePrefix("this.") : mapPath;
 		if (nonKvMaps.exists(mapPath) || nonKvMaps.exists(baseName))
 			return;
 		var stats = {reads: 0, mutates: false};
@@ -896,7 +896,7 @@ class StdlibIdiomsLint {
 				objExpr = obj;
 				recvText = sliceSpan(exprSpan(obj));
 				argExpr = args[0];
-			case Call(callee, args, _, _) if (args.length == 1 && StringTools.endsWith(callee, ".indexOf")):
+			case Call(callee, args, _, _) if (args.length == 1 && callee.endsWith(".indexOf")):
 				recvText = callee.removeSuffix(".indexOf");
 				argExpr = args[0];
 			default:
@@ -1061,7 +1061,7 @@ class StdlibIdiomsLint {
 		return switch unwrapAnnotatedExpr(expr) {
 			case MethodCall(arr, "filter", args, _) if (args.length == 1):
 				{arrText: sliceSpan(exprSpan(arr)), arrExpr: arr, pred: args[0]};
-			case Call(callee, args, _, _) if (args.length == 1 && StringTools.endsWith(callee, ".filter")):
+			case Call(callee, args, _, _) if (args.length == 1 && callee.endsWith(".filter")):
 				{arrText: callee.removeSuffix(".filter"), arrExpr: null, pred: args[0]};
 			default:
 				null;
@@ -1255,7 +1255,7 @@ class StdlibIdiomsLint {
 	static function sameRelativeSuffix(lp:String, aName:String, rp:String, bName:String):Bool {
 		if (lp == aName && rp == bName)
 			return true;
-		if (StringTools.startsWith(lp, aName + ".") && StringTools.startsWith(rp, bName + "."))
+		if (lp.startsWith(aName + ".") && rp.startsWith(bName + "."))
 			return lp.removePrefix(aName) == rp.removePrefix(bName);
 		return false;
 	}
@@ -1335,7 +1335,7 @@ class StdlibIdiomsLint {
 
 	function sliceSpan(span:SourceSpan):String {
 		var balanced = NullIdiomsLint.expandBalancedSpan(file, span.start, span.end, 0, file.bytes.length);
-		return balanced == null ? "" : StringTools.trim(slice(balanced.start, balanced.end));
+		return balanced == null ? "" : slice(balanced.start, balanced.end).trim();
 	}
 
 	static function hasComment(text:String):Bool

@@ -182,7 +182,7 @@ class IrLoopBounds {
 				return true;
 			default:
 		}
-		return StringTools.startsWith(symbol, "__array_push_") || StringTools.startsWith(symbol, "__array_alloc_");
+		return symbol.startsWith("__array_push_") || symbol.startsWith("__array_alloc_");
 	}
 
 	/** How many loops hold block `id`. */

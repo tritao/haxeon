@@ -229,7 +229,7 @@ class UnwrapInTryLint {
 			case Call(name, args, span):
 				for (a in args)
 					walkExpr(a);
-				if (inTry && args.length == 0 && StringTools.endsWith(name, ".unwrap"))
+				if (inTry && args.length == 0 && name.endsWith(".unwrap"))
 					findings.push({start: span.end > span.start ? span.end - 1 : span.start});
 			case New(_, args, _) | NewGeneric(_, _, args, _):
 				for (a in args)

@@ -33,7 +33,7 @@ class ImportMain {
 			}
 		var manifestPath:Null<String> = null;
 		for (arg in args)
-			if (StringTools.startsWith(arg, "--manifest="))
+			if (arg.startsWith("--manifest="))
 				manifestPath = arg.removePrefix("--manifest=");
 		var manifest:Null<ResolvedFfiImport> = manifestPath == null ? null : FfiImportManifest.resolve(manifestPath,
 			Paths.directory(manifestPath)),
@@ -63,25 +63,25 @@ class ImportMain {
 			haxeOutputDir:Null<String> = null,
 			haxeSourceManifestPath:Null<String> = null;
 		for (arg in args)
-			if (StringTools.startsWith(arg, "--manifest="))
+			if (arg.startsWith("--manifest="))
 				continue;
-			else if (StringTools.startsWith(arg, "--target="))
+			else if (arg.startsWith("--target="))
 				target = arg.removePrefix("--target=");
-			else if (StringTools.startsWith(arg, "--language="))
+			else if (arg.startsWith("--language="))
 				language = arg.removePrefix("--language=");
-			else if (StringTools.startsWith(arg, "--cxx-profile="))
+			else if (arg.startsWith("--cxx-profile="))
 				profile = arg.removePrefix("--cxx-profile=");
-			else if (StringTools.startsWith(arg, "--std="))
+			else if (arg.startsWith("--std="))
 				standard = arg.removePrefix("--std=");
-			else if (StringTools.startsWith(arg, "--clang="))
+			else if (arg.startsWith("--clang="))
 				clang = arg.removePrefix("--clang=");
-			else if (StringTools.startsWith(arg, "--output="))
+			else if (arg.startsWith("--output="))
 				output = arg.removePrefix("--output=");
-			else if (StringTools.startsWith(arg, "--include="))
+			else if (arg.startsWith("--include="))
 				includes.push(arg.removePrefix("--include="));
-			else if (StringTools.startsWith(arg, "--define="))
+			else if (arg.startsWith("--define="))
 				defines.push(arg.removePrefix("--define="));
-			else if (StringTools.startsWith(arg, "--compile-commands="))
+			else if (arg.startsWith("--compile-commands="))
 				compileCommands = arg.removePrefix("--compile-commands=");
 			else if (arg == "--cxx-trivial-values")
 				trivialValues = true;
@@ -89,31 +89,31 @@ class ImportMain {
 				cxxLifetimes = true;
 			else if (arg == "--cxx-virtual")
 				cxxVirtual = true;
-			else if (StringTools.startsWith(arg, "--cxx-owned=")) {
+			else if (arg.startsWith("--cxx-owned=")) {
 				var mapping = arg.removePrefix("--cxx-owned="),
 					parts = mapping.splitOnce("=");
 				if (parts == null || parts.before.isEmpty() || parts.after.isEmpty())
 					return usageError('Invalid --cxx-owned mapping "$mapping"; expected <factory>=<release>');
 				cxxOwnership.set(parts.before, parts.after);
-			} else if (StringTools.startsWith(arg, "--cxx-thunks="))
+			} else if (arg.startsWith("--cxx-thunks="))
 				cxxThunksPath = arg.removePrefix("--cxx-thunks=");
-			else if (StringTools.startsWith(arg, "--library="))
+			else if (arg.startsWith("--library="))
 				library = arg.removePrefix("--library=");
-			else if (StringTools.startsWith(arg, "--interface="))
+			else if (arg.startsWith("--interface="))
 				interfaceName = arg.removePrefix("--interface=");
-			else if (StringTools.startsWith(arg, "--depends="))
+			else if (arg.startsWith("--depends="))
 				dependencies.push(arg.removePrefix("--depends="));
-			else if (StringTools.startsWith(arg, "--source-label="))
+			else if (arg.startsWith("--source-label="))
 				sourceLabel = arg.removePrefix("--source-label=");
-			else if (StringTools.startsWith(arg, "--haxe-output-dir="))
+			else if (arg.startsWith("--haxe-output-dir="))
 				haxeOutputDir = arg.removePrefix("--haxe-output-dir=");
-			else if (StringTools.startsWith(arg, "--haxe-source-manifest="))
+			else if (arg.startsWith("--haxe-source-manifest="))
 				haxeSourceManifestPath = arg.removePrefix("--haxe-source-manifest=");
-			else if (StringTools.startsWith(arg, "--cxx-select="))
+			else if (arg.startsWith("--cxx-select="))
 				cxxSelections.push(arg.removePrefix("--cxx-select="));
-			else if (StringTools.startsWith(arg, "--exclude-header="))
+			else if (arg.startsWith("--exclude-header="))
 				excludedHeaders.push(arg.removePrefix("--exclude-header="));
-			else if (StringTools.startsWith(arg, "--") || (StringTools.startsWith(arg, "-") && arg.byteLength() > 1))
+			else if (arg.startsWith("--") || (arg.startsWith("-") && arg.byteLength() > 1))
 				return usageError('Unknown FFI import option "$arg"', true);
 			else
 				paths.push(arg);

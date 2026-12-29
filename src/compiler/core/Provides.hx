@@ -125,8 +125,8 @@ class ProviderOperations {
 	 * not: the program may make no value of the type, and a subject is lowered to an IR type. Only the helper's origin names it.
 	 */
 	public static function namesSubject(operation:String):Bool
-		return !StringTools.startsWith(operation, ProviderOperation.JsonSchema + ":")
-			&& !StringTools.startsWith(operation, ProviderOperation.TypeInfo + ":");
+		return !operation.startsWith(ProviderOperation.JsonSchema + ":")
+			&& !operation.startsWith(ProviderOperation.TypeInfo + ":");
 
 	/** An operation with a further word that tells apart the helpers of one family for a type: `custom-method:hash`, `wire:value-encode`. */
 	public static inline function detailed(base:String, detail:String):ProviderOperation

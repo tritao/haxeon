@@ -205,9 +205,9 @@ class HlLoweringDecisions {
 			case VALUE_ARRAY_CHECK_INDEX: ValueArrayCheckIndex;
 			case VALUE_ARRAY_MARK: ValueArrayMark;
 			default:
-				if (StringTools.startsWith(name, VALUE_ARRAY_READ))
+				if (name.startsWith(VALUE_ARRAY_READ))
 					ValueArrayRead;
-				else if (StringTools.startsWith(name, VALUE_ARRAY_WRITE))
+				else if (name.startsWith(VALUE_ARRAY_WRITE))
 					ValueArrayWrite;
 				else if (isTypedPush(name))
 					ArrayPush;
@@ -266,8 +266,8 @@ class HlLoweringDecisions {
 	 * declared globals, type-owned globals, and section-local method slots.
 	 */
 	public static function lazySharedGlobalType(name:String):Null<IrType> {
-		if (StringTools.startsWith(name, ARRAY_TYPE_OF + ":")
-			|| StringTools.startsWith(name, "__array_element_type_")
+		if (name.startsWith(ARRAY_TYPE_OF + ":")
+			|| name.startsWith("__array_element_type_")
 			|| name == VALUE_ARRAY_HEADER_TYPE
 			|| name == VALUE_ARRAY_FORWARD_TYPE)
 			return IrType.TypeRef;
@@ -277,7 +277,7 @@ class HlLoweringDecisions {
 	/** Globals created on demand by lowering, including enum constants owned by the enum's declaring section. */
 	public static function lazyGlobalType(name:String):Null<IrType> {
 		var prefix = compiler.backend.hl.incremental.HlSymbolTable.ENUM_CONSTANT_PREFIX;
-		if (StringTools.startsWith(name, prefix)) {
+		if (name.startsWith(prefix)) {
 			var rest = name.removePrefix(prefix);
 			return IrType.Enum(SymbolTable.intern(rest.slice(rest.startIndex(), rest.findLast(":"))));
 		}
@@ -351,7 +351,7 @@ class HlLoweringDecisions {
 	 */
 	public static function inlineValueArraySlot(body:IrBody, row:Int):Null<InlineValueSlot> {
 		var name = body.symbol(row).name;
-		if (!StringTools.startsWith(name, VALUE_ARRAY_READ) || body.operandCount(row) < 3
+		if (!name.startsWith(VALUE_ARRAY_READ) || body.operandCount(row) < 3
 			|| !readsInline(body.valueType(body.operand(row, 0))))
 			return null;
 		var offset = constantOf(body, body.operand(row, 2)), signed = 0, width = 0;
@@ -382,7 +382,7 @@ class HlLoweringDecisions {
 	 */
 	public static function inlineValueArrayStore(body:IrBody, row:Int):Null<InlineValueSlot> {
 		var name = body.symbol(row).name;
-		if (!StringTools.startsWith(name, VALUE_ARRAY_WRITE) || body.operandCount(row) < 4
+		if (!name.startsWith(VALUE_ARRAY_WRITE) || body.operandCount(row) < 4
 			|| !readsInline(body.valueType(body.operand(row, 0))))
 			return null;
 		var offset = constantOf(body, body.operand(row, 2)),
@@ -635,7 +635,7 @@ class HlLoweringDecisions {
 		if (separator == null)
 			return false;
 		var result = native.signature.slice(native.signature.indexAfter(separator));
-		return StringTools.startsWith(result, "13") || StringTools.startsWith(result, "14");
+		return result.startsWith("13") || result.startsWith("14");
 	}
 }
 

@@ -109,8 +109,8 @@ class IrClassIds {
 
 	/** By name, the compiler's own classes (`$`) after the declared ones. */
 	static function byName(left:String, right:String):Int {
-		var made = StringTools.startsWith(left, "$");
-		return if (made != StringTools.startsWith(right, "$")) made ? 1 : -1 else left < right ? -1 : left > right
+		var made = left.startsWith("$");
+		return if (made != right.startsWith("$")) made ? 1 : -1 else left < right ? -1 : left > right
 			? 1 : 0;
 	}
 

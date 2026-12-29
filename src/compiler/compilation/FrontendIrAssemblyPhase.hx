@@ -738,7 +738,7 @@ class FrontendIrAssemblyPhase {
 		if (build.context.session == null)
 			return;
 		var state = build.context.state;
-		if (StringTools.startsWith(fn.name, IrProgramInitializers.PROBE))
+		if (fn.name.startsWith(IrProgramInitializers.PROBE))
 			holdReferences(state, fn);
 		else
 			_ = state.staticReferences.get(state.queries, IrSymbol.of(fn.name).id);
@@ -778,7 +778,7 @@ class FrontendIrAssemblyPhase {
 		var generation = state.irGeneration;
 		if (IrProgramInitializers.isStaleProbe(kept))
 			return false;
-		if (StringTools.startsWith(kept.name, IrProgramInitializers.PROBE))
+		if (kept.name.startsWith(IrProgramInitializers.PROBE))
 			return true;
 		var expected:Array<String> = [];
 		for (index in 0...from.length) {
@@ -1666,7 +1666,7 @@ class FrontendIrAssemblyPhase {
 			return;
 		var read:Map<String, Bool> = [], deferredFields:Null<Map<String, Bool>> = null;
 		for (fn in functions)
-			if (StringTools.startsWith(fn.name, compiler.types.typing.keypaths.KeyPathTyping.LITERAL_PREFIX))
+			if (fn.name.startsWith(compiler.types.typing.keypaths.KeyPathTyping.LITERAL_PREFIX))
 				{
 				var body = fn.encodedBody();
 				for (row in body.rows())
@@ -1680,7 +1680,7 @@ class FrontendIrAssemblyPhase {
 					continue;
 				for (fnName => unit in state.units.all)
 					if (unit.irDeferred
-						&& StringTools.startsWith(fnName, compiler.types.typing.keypaths.KeyPathTyping.LITERAL_PREFIX))
+						&& fnName.startsWith(compiler.types.typing.keypaths.KeyPathTyping.LITERAL_PREFIX))
 						{
 						if (deferredFields == null)
 							deferredFields = [];

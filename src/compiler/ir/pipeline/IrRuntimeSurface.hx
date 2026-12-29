@@ -1061,15 +1061,15 @@ class IrRuntimeNeeds {
 			flags |= RUNTIME_FAIL;
 		if (name == "__std_is_exact_type")
 			flags |= EXACT_TYPE_TEST;
-		if (StringTools.startsWith(name, IrInstructions.SIZED_BOX_PREFIX))
+		if (name.startsWith(IrInstructions.SIZED_BOX_PREFIX))
 			flags |= SIZED_BOX;
-		if (name == IrArrayFactory.NAME || StringTools.startsWith(name, "__array_"))
+		if (name == IrArrayFactory.NAME || name.startsWith("__array_"))
 			flags |= ARRAY;
 		if (name == "__array_alloc_typed_ref")
 			flags |= TYPED_REF_ARRAY;
 		if (name == "__array_check_cast")
 			flags |= ARRAY_CAST;
-		if (StringTools.startsWith(name, "__array_") && StringTools.endsWith(name, "_any"))
+		if (name.startsWith("__array_") && name.endsWith("_any"))
 			flags |= ANY_ARRAY;
 		if (name == "__string_concat" || name == "__string_length" || name == "__string_equal"
 			|| name == "__string_hash"
@@ -1079,7 +1079,7 @@ class IrRuntimeNeeds {
 			|| name == "__string_to_lower_case" || name == "__string_to_upper_case")
 			flags |= STRING;
 		if (name == "__string_from_int" || name == "__int64_to_string" || name == "__string_from_f64"
-			|| (StringTools.startsWith(name, "__string_concat") && name != "__string_concat"))
+			|| (name.startsWith("__string_concat") && name != "__string_concat"))
 			once(needs.fastPaths, name);
 		needs.flags = flags;
 		return needs.sealed();

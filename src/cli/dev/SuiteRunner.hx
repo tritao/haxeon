@@ -74,7 +74,7 @@ class SuiteRunner {
 		var stamp = DateTools.format(Date.now(), "%Y%m%d-%H%M%S"),
 			commit = git(home, ["rev-parse", "--short=8", "HEAD"]),
 			state = "clean";
-		if (StringTools.trim(git(home, ["status", "--porcelain", "--untracked-files=no"])) != "") {
+		if (git(home, ["status", "--porcelain", "--untracked-files=no"]).trim() != "") {
 			if (options.gate && Sys.getEnv("GATE_ALLOW_DIRTY") != "1") {
 				Sys.stderr().writeString("gate: the tracked tree has changes; commit them or set GATE_ALLOW_DIRTY=1\n");
 				Sys.stderr().writeString(git(home, ["status", "--short", "--untracked-files=no"]));
@@ -300,7 +300,7 @@ class SuiteRunner {
 		if (driver != null)
 			line += ', $driver';
 		record(line);
-		if (StringTools.startsWith(suite.name, "driver-"))
+		if (suite.name.startsWith("driver-"))
 			record('${suite.name} coverage: ${coverage(log)}');
 		return {
 			suite: suite,
@@ -330,7 +330,7 @@ class SuiteRunner {
 		];
 		if (suite.freshNative)
 			lines.push("unset HAXEON_NATIVE_READY");
-		lines.push(StringTools.replace(suite.command, "{jobs}", Std.string(options.jobs)));
+		lines.push(suite.command.replace("{jobs}", Std.string(options.jobs)));
 		return lines.join("\n");
 	}
 
@@ -412,7 +412,7 @@ class SuiteRunner {
 	function printLog(result:SuiteResult):Void {
 		if (options.gate)
 			return;
-		console(StringTools.rtrim(File.getContent(result.log)));
+		console(File.getContent(result.log).trimEnd());
 	}
 
 	function finish():Int {
@@ -421,7 +421,7 @@ class SuiteRunner {
 		record('exit: $status');
 		summary.close();
 		var text = File.getContent(Paths.join([directory, "summary.txt"]));
-		console(options.gate ? StringTools.rtrim(text) : 'summary: ${Paths.join([directory, "summary.txt"])}');
+		console(options.gate ? text.trimEnd() : 'summary: ${Paths.join([directory, "summary.txt"])}');
 		return status;
 	}
 
@@ -429,7 +429,7 @@ class SuiteRunner {
 	static function coverage(log:String):String {
 		var live = 0, plain = 0, warm = 0, liveWarm = 0;
 		for (line in File.getContent(log).split("\n")) {
-			if (!StringTools.startsWith(line, "PASS: ") || !line.contains(" source compiled and executed"))
+			if (!line.startsWith("PASS: ") || !line.contains(" source compiled and executed"))
 				continue;
 			if (line.contains("(live warm edit rebuilds) source compiled"))
 				liveWarm++;
@@ -463,8 +463,8 @@ class SuiteRunner {
 	static function lastLine(path:String, start:String):Null<String> {
 		var found:Null<String> = null;
 		for (line in File.getContent(path).split("\n"))
-			if (StringTools.startsWith(line, start))
-				found = StringTools.trim(line);
+			if (line.startsWith(start))
+				found = line.trim();
 		return found;
 	}
 
@@ -486,10 +486,10 @@ class SuiteRunner {
 	}
 
 	static function cores():String
-		return try StringTools.trim(capture("getconf", ["_NPROCESSORS_ONLN"])) catch (_:Exception) "n/a";
+		return try capture("getconf", ["_NPROCESSORS_ONLN"]).trim() catch (_:Exception) "n/a";
 
 	static function git(home:String, arguments:Array<String>):String
-		return try StringTools.rtrim(capture("git", ["-C", home].concat(arguments))) catch (_:Exception) "";
+		return try capture("git", ["-C", home].concat(arguments)).trimEnd() catch (_:Exception) "";
 
 	static function capture(command:String, arguments:Array<String>):String {
 		var process = new Process(command, arguments);
@@ -524,9 +524,9 @@ class SuiteRunner {
 			windows = systemRoot == null || systemRoot == "" ? null : comparable(systemRoot);
 		for (entry in pathEntries()) {
 			var directory = comparable(entry);
-			if (StringTools.endsWith(directory, "/microsoft/windowsapps/"))
+			if (directory.endsWith("/microsoft/windowsapps/"))
 				continue;
-			if (windows != null && StringTools.startsWith(directory, windows))
+			if (windows != null && directory.startsWith(windows))
 				continue;
 			var candidate = Paths.addTrailingSlash(entry) + "bash.exe";
 			if (FileSystem.exists(candidate))

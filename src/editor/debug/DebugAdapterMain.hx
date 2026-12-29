@@ -9,7 +9,7 @@ class DebugAdapterMain {
 	public static function run(arguments:Array<String>):Int {
 		var haxeon = "haxeon";
 		for (argument in arguments)
-			if (StringTools.startsWith(argument, "--haxeon="))
+			if (argument.startsWith("--haxeon="))
 				haxeon = argument.removePrefix("--haxeon=");
 			else
 				throw new compiler.core.UsageError('Unexpected debug-adapter argument "$argument"');

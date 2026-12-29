@@ -472,7 +472,7 @@ class StdlibNames {
 	public static function intrinsicsOf(owner:String):Array<String>
 		return [
 			for (name in intrinsics.keys())
-				if (name.byteLength() > owner.byteLength() + 1 && StringTools.startsWith(name, owner)
+				if (name.byteLength() > owner.byteLength() + 1 && name.startsWith(owner)
 				&& name.utf8Bytes().get(owner.byteLength()) == ".".code
 				&& QualifiedName.parent(name) == owner) QualifiedName.last(name)
 		];

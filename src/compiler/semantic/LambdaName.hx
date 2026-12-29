@@ -51,8 +51,8 @@ class LambdaName {
 	 * of it is converted to another type, so no type test, cast or method call ever asks for it.
 	 */
 	public static function isCapture(name:String):Bool
-		return StringTools.startsWith(name, ENVIRONMENT_PREFIX) || StringTools.startsWith(name, CELL_PREFIX)
-			|| StringTools.startsWith(name, ADAPTER_ENVIRONMENT_PREFIX);
+		return name.startsWith(ENVIRONMENT_PREFIX) || name.startsWith(CELL_PREFIX)
+			|| name.startsWith(ADAPTER_ENVIRONMENT_PREFIX);
 
 	public static function of(enclosing:String, identity:String):String
 		return PREFIX + enclosing + ":" + identity;
@@ -102,7 +102,7 @@ class LambdaName {
 	}
 
 	public static inline function is(name:String):Bool
-		return StringTools.startsWith(name, PREFIX);
+		return name.startsWith(PREFIX);
 
 	/**
 	 * Whether `name` is a lambda named by its position among its siblings: its identity ends in `#<ordinal>`. A lambda the

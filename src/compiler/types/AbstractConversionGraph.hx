@@ -300,7 +300,7 @@ class AbstractConversionGraph {
 	static function normalizedType(type:CompilerType, owner:String, parameters:Array<String>):String {
 		var result = SemanticSignature.type(type);
 		for (index in 0...parameters.length)
-			result = StringTools.replace(result, 'type-parameter:$owner:${parameters[index]}', '$' + '$index');
+			result = result.replace('type-parameter:$owner:${parameters[index]}', '$' + '$index');
 		return result;
 	}
 

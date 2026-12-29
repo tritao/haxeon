@@ -1303,7 +1303,7 @@ class HlStaticLink {
 			identities.index(0);
 			identities.index(0);
 			identities.index(0);
-			identities.index(StringTools.startsWith(name, "__") ? 1 : 0);
+			identities.index(name.startsWith("__") ? 1 : 0);
 		}
 		debugSections.push({kind: 1, version: 1, payload: identities.bytes()});
 		if (spanGroups.length > 0) {

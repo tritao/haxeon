@@ -118,7 +118,7 @@ class DevCommand {
 					if (value == null)
 						throw new InternalError('Option "$argument" takes a value');
 					(argument == "--cp" ? classPaths : defines).push(value);
-				case _ if (StringTools.startsWith(argument, "-")):
+				case _ if (argument.startsWith("-")):
 					throw new InternalError('Unknown $command option: $argument');
 				case _:
 					return {main: argument, classPaths: classPaths, defines: defines};
@@ -163,7 +163,7 @@ class DevCommand {
 						case _:
 							excludeShards = excludeShards.concat(names);
 					}
-				case _ if (StringTools.startsWith(argument, "-")):
+				case _ if (argument.startsWith("-")):
 					throw new InternalError('Unknown test option: $argument');
 				case _:
 					if (mode != null)

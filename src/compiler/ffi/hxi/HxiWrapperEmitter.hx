@@ -133,7 +133,7 @@ class HxiWrapperEmitter {
 					nativeArguments:Array<String> = [],
 					rawArguments:Array<String> = [],
 					callArguments:Array<String> = [];
-				var nullable = StringTools.startsWith(argumentTypes[pair.callback], "Null<");
+				var nullable = argumentTypes[pair.callback].startsWith("Null<");
 				for (index in 0...argumentTypes.length) {
 					var argument = 'arg$index';
 					if (index == pair.callback || index == pair.userData)

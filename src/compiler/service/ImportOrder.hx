@@ -111,10 +111,10 @@ class ImportOrder {
 	static function insideConditional(file:SourceFile, offset:Int):Bool {
 		var depth = 0;
 		for (line in file.slice(0, offset).split("\n")) {
-			var directive = StringTools.trim(line);
-			if (StringTools.startsWith(directive, "#if"))
+			var directive = line.trim();
+			if (directive.startsWith("#if"))
 				depth++;
-			else if (StringTools.startsWith(directive, "#end") && depth > 0)
+			else if (directive.startsWith("#end") && depth > 0)
 				depth--;
 		}
 		return depth > 0;

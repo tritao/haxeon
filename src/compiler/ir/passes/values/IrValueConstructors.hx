@@ -106,7 +106,7 @@ class IrValueConstructors extends IrFunctionPass {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				if (body.opcode(row) == IrOpcode.MethodCall
-					|| (body.opcode(row) == IrOpcode.Call && StringTools.endsWith(body.symbol(row).name, SUFFIX)))
+					|| (body.opcode(row) == IrOpcode.Call && body.symbol(row).name.endsWith(SUFFIX)))
 					return CALLS_CONSTRUCTOR;
 				row = body.nextRow(row);
 			}
@@ -209,7 +209,7 @@ class IrValueConstructors extends IrFunctionPass {
 				while (row >= 0) {
 					if (source.opcode(row) == IrOpcode.Call) {
 						var name = source.symbol(row).name;
-						if (name != source.name && StringTools.endsWith(name, SUFFIX))
+						if (name != source.name && name.endsWith(SUFFIX))
 							reader.read(factKind, name);
 					} else if (source.opcode(row) == IrOpcode.MethodCall) {
 						var name = methodName(source, row);
@@ -299,7 +299,7 @@ class IrValueConstructors extends IrFunctionPass {
 			return false;
 		return switch fn.arguments[0].type {
 			case Obj(ownerSym) if (isValueStruct(ownerSym.name())): var owner = ownerSym.name();
-				StringTools.startsWith(fn.name, owner + ".") && fn.name != owner + SUFFIX;
+				fn.name.startsWith(owner + ".") && fn.name != owner + SUFFIX;
 			default: false;
 		};
 	}
@@ -313,7 +313,7 @@ class IrValueConstructors extends IrFunctionPass {
 				name;
 			default: return false;
 		};
-		if (!StringTools.startsWith(body.name, owner + ".") || body.name == owner + SUFFIX)
+		if (!body.name.startsWith(owner + ".") || body.name == owner + SUFFIX)
 			return false;
 		var terminator = body.terminatorRow(0);
 		if (terminator < 0 || body.opcode(terminator) != IrOpcode.Return)

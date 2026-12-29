@@ -425,8 +425,8 @@ class BodyCallTyper {
 			refCode = AstBody.BARE_REFERENCE;
 		}
 		var plainArgs = !hasColumnarNamedOrSpread(body, argStartSrc, argCount);
-		var directBinding = (plainArgs && name != "super" && !StringTools.startsWith(name, "super.")
-			&& !StringTools.startsWith(name, "$") && name != "trace" && name != "cast")
+		var directBinding = (plainArgs && name != "super" && !name.startsWith("super.")
+			&& !name.startsWith("$") && name != "trace" && name != "cast")
 			? BodyMemberTyper.referenceBinding(typer, name, span, name, scope) : null;
 		if (directBinding != null && directBinding.localFunction == null) {
 			var calleeType = scope.typeOf(directBinding);
@@ -464,7 +464,7 @@ class BodyCallTyper {
 				default:
 			}
 		}
-		if (name != "super" && !StringTools.startsWith(name, "super.") && !StringTools.startsWith(name, "$")
+		if (name != "super" && !name.startsWith("super.") && !name.startsWith("$")
 			&& name != "trace" && name != "cast" && plainArgs && directBinding == null) {
 			var direct = tryFastDirectNamedCallId(typer, name, body, argStartSrc, argCount, span, scope);
 			if (direct != compiler.types.TypedBody.TypedExprId.NONE)
@@ -513,7 +513,7 @@ class BodyCallTyper {
 									if (fast != compiler.types.TypedBody.TypedExprId.NONE)
 										return fast;
 								}
-							} else if (binding == null && !StringTools.endsWith(typer.context.name, ".new")) {
+							} else if (binding == null && !typer.context.name.endsWith(".new")) {
 								var recvType = scope.receiverType();
 								if (recvType != null)
 									switch recvType {
@@ -580,7 +580,7 @@ class BodyCallTyper {
 				if (!fastReceiver)
 					return compiler.types.TypedBody.TypedExprId.NONE;
 				curId = BodyMemberTyper.typeBoundVariableId(typer, binding, seg0, span, scope, null);
-			} else if (binding == null && !StringTools.endsWith(typer.context.name, ".new")) {
+			} else if (binding == null && !typer.context.name.endsWith(".new")) {
 				var recvType = scope.receiverType();
 				if (recvType == null)
 					return compiler.types.TypedBody.TypedExprId.NONE;

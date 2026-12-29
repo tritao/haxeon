@@ -60,7 +60,7 @@ class NativeToolchain {
 			source
 		])),
 			prefix = Paths.addTrailingSlash(Paths.normalize(root)),
-			relative = StringTools.startsWith(absolute, prefix) ? absolute.removePrefix(prefix) : absolute;
+			relative = absolute.startsWith(prefix) ? absolute.removePrefix(prefix) : absolute;
 		inline function matches(patterns:Array<String>):Bool {
 			var found = false;
 			for (pattern in patterns)

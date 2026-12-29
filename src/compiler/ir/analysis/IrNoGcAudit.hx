@@ -237,9 +237,9 @@ class IrNoGcAudit extends IrFunctionPass {
 
 	/** What is after what a pass put before the name of the function it copied, or null. Wasm's scalar ABI adds that name's length. */
 	static function copiedName(name:String):Null<String> {
-		if (!StringTools.startsWith(name, "$"))
+		if (!name.startsWith("$"))
 			return null;
-		if (StringTools.startsWith(name, WASM_COPY)) {
+		if (name.startsWith(WASM_COPY)) {
 			var kind = name.removePrefix(WASM_COPY).splitOnce(":");
 			var length = kind == null ? null : kind.after.splitOnce(":");
 			return length == null ? null : length.after;
@@ -397,7 +397,7 @@ class IrNoGcAudit extends IrFunctionPass {
 				origin = length.after;
 		}
 		// Not in `copyPrefix`, which decides what is judged: a split copy may be clean where the function it was made of is not.
-		if (StringTools.startsWith(origin, IrNullableScalarFlow.SPLIT_PREFIX))
+		if (origin.startsWith(IrNullableScalarFlow.SPLIT_PREFIX))
 			origin = origin.removePrefix(IrNullableScalarFlow.SPLIT_PREFIX);
 		return GeneratedNames.specializationOrigin(originOf(origin));
 	}
@@ -464,7 +464,7 @@ class IrNoGcAudit extends IrFunctionPass {
 	 * (`NoGcIslands`); the runtime's are known by their symbols.
 	 */
 	function allocatesNative(name:String):Bool {
-		if (!StringTools.startsWith(name, "__"))
+		if (!name.startsWith("__"))
 			return false;
 		if (NoGcIslands.isRuntimeOperation(name) || isValueArrayAccess(name))
 			return false;
@@ -476,13 +476,13 @@ class IrNoGcAudit extends IrFunctionPass {
 			nativeSymbols = symbols = [for (native in program.natives) native.name => native.symbol];
 		var symbol = symbols.get(name),
 			known = IrAllocationReport.classifyNative(symbol != null
-				&& StringTools.startsWith(symbol, "__") ? symbol : name);
+				&& symbol.startsWith("__") ? symbol : name);
 		return known != null;
 	}
 
 	static function isValueArrayAccess(name:String):Bool
-		return VALUE_ARRAY_ACCESSES.contains(name) || StringTools.startsWith(name, "__value_array_read_")
-			|| StringTools.startsWith(name, "__value_array_write_");
+		return VALUE_ARRAY_ACCESSES.contains(name) || name.startsWith("__value_array_read_")
+			|| name.startsWith("__value_array_write_");
 
 	/** The operations of `body` that allocate and can run on a way to its end, in block order. */
 	function allocations(body:IrBody, isPlace:(String) -> Bool, callee:(String) -> Int):Array<NoGcAllocation> {

@@ -426,7 +426,7 @@ class HashLinkBackendSession implements BackendSession {
 						var fnDiff = "";
 						for (fi in 0...assembly.module.functions.length) {
 							var fname = assembly.module.functionNames[fi];
-							if (fname != null && StringTools.startsWith(fname, ws.path)) {
+							if (fname != null && fname.startsWith(ws.path)) {
 								var wf = assembly.module.functions[fi],
 									af = freshModule.functions[fi],
 									d = compiler.backend.hl.HlFunctionEquality.difference(wf, af, false);
@@ -556,7 +556,7 @@ class HashLinkBackendSession implements BackendSession {
 			removed: removed,
 			renames: [for (rename in assembly.renames) {
 		// A class value is in the section of its class.
-		module: key(StringTools.startsWith(rename.from, compiler.backend.hl.incremental.HlSymbolTable.CLASS_VALUE)
+		module: key(rename.from.startsWith(compiler.backend.hl.incremental.HlSymbolTable.CLASS_VALUE)
 			? rename.from.removePrefix(compiler.backend.hl.incremental.HlSymbolTable.CLASS_VALUE)
 			: rename.from).module,
 			from: rename.from,

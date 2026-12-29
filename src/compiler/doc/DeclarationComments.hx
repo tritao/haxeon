@@ -97,10 +97,10 @@ class DeclarationComments {
 
 	/** The prose of `documentation`: its lines without the `@param`, `@return` and other tag lines, trimmed. */
 	public static function prose(documentation:Documentation):String
-		return StringTools.trim([
+		return [
 			for (line in documentation.lines)
 				if (!isTag(line)) line
-		].join("\n"));
+		].join("\n").trim();
 
 	static function isTag(line:String):Bool {
 		if (line.byteLength() < 2 || line.utf8Bytes().get(0) != "@".code)

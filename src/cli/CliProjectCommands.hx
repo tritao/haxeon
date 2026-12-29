@@ -68,13 +68,13 @@ class CliProjectCommands {
 				if (index >= arguments.length)
 					throw new UsageError('Option "--project" requires a value');
 				projectPath = arguments[index++];
-			} else if (StringTools.startsWith(argument, "--project="))
+			} else if (argument.startsWith("--project="))
 				projectPath = argument.removePrefix("--project=");
 			else if (argument == "--workspace") {
 				if (index >= arguments.length)
 					throw new UsageError('Option "--workspace" requires a value');
 				workspacePath = arguments[index++];
-			} else if (StringTools.startsWith(argument, "--workspace="))
+			} else if (argument.startsWith("--workspace="))
 				workspacePath = argument.removePrefix("--workspace=");
 			else
 				throw new UsageError('Unknown migrate option "$argument"');
@@ -215,17 +215,17 @@ class CliProjectCommands {
 			lines = content.split("\n"),
 			section = -1;
 		for (index in 0...lines.length)
-			if (StringTools.trim(lines[index].split("#")[0]) == "[dependencies]")
+			if (lines[index].split("#")[0].trim() == "[dependencies]")
 				section = index;
 		if (section < 0) {
-			while (lines.length > 0 && StringTools.trim(lines[lines.length - 1]) == "")
+			while (lines.length > 0 && lines[lines.length - 1].trim() == "")
 				lines.pop();
 			lines = lines.concat(["", "[dependencies]", line, ""]);
 		} else {
 			var end = section + 1;
-			while (end < lines.length && !StringTools.startsWith(StringTools.trim(lines[end]), "["))
+			while (end < lines.length && !lines[end].trim().startsWith("["))
 				end++;
-			while (end > section + 1 && StringTools.trim(lines[end - 1]) == "")
+			while (end > section + 1 && lines[end - 1].trim() == "")
 				end--;
 			lines.insert(end, line);
 		}
@@ -311,9 +311,9 @@ class CliProjectCommands {
 				if (index >= arguments.length)
 					throw new UsageError('Option "--project" requires a value');
 				projectPath = arguments[index++];
-			} else if (StringTools.startsWith(argument, "--project="))
+			} else if (argument.startsWith("--project="))
 				projectPath = argument.removePrefix("--project=");
-			else if (StringTools.startsWith(argument, "--"))
+			else if (argument.startsWith("--"))
 				throw new UsageError('Unknown why option "$argument"');
 			else if (packageName == null)
 				packageName = argument;
@@ -363,7 +363,7 @@ class CliProjectCommands {
 			root = Paths.normalize(Paths.directory(manifestPath));
 		return [for (suffix in ["", "-instrument"]) {
 			var directory = Cli.resolvePath(manifest.outputDir + suffix, root);
-			if (directory == root || StringTools.startsWith(root + "/", directory + "/"))
+			if (directory == root || (root + "/").startsWith(directory + "/"))
 				throw new InternalError('The "outputDir" of $manifestPath is $directory, which holds the project; remove its build by hand');
 			directory;
 		}];
@@ -432,7 +432,7 @@ class CliProjectCommands {
 			if (subcommand == "test") {
 				var tests = [
 					for (item in result.actions)
-						if (StringTools.startsWith(item.id.key(), "test:")) item
+						if (item.id.key().startsWith("test:")) item
 				];
 				say("Tests:");
 				for (item in tests)
@@ -465,7 +465,7 @@ class CliProjectCommands {
 		],
 			cmake = [
 				for (action in lowered.plan.actions)
-					if (StringTools.startsWith(action.id.key(), "native-cmake-")) action
+					if (action.id.key().startsWith("native-cmake-")) action
 			];
 		Sys.println('Workspace ${workspace.path}: ${selected.length} projects');
 		for (member in lowered.projects)
@@ -530,7 +530,7 @@ class CliProjectCommands {
 				if (index >= arguments.length)
 					throw new UsageError('Option "--project" requires a value');
 				projectPath = arguments[index++];
-			} else if (StringTools.startsWith(argument, "--project="))
+			} else if (argument.startsWith("--project="))
 				projectPath = argument.removePrefix("--project=");
 			else
 				throw new UsageError('Unknown $command option "$argument"');
@@ -568,19 +568,19 @@ class CliProjectCommands {
 						version = value;
 					case _:
 				}
-			} else if (StringTools.startsWith(argument, "--registry="))
+			} else if (argument.startsWith("--registry="))
 				registry = argument.removePrefix("--registry=");
-			else if (StringTools.startsWith(argument, "--version="))
+			else if (argument.startsWith("--version="))
 				version = argument.removePrefix("--version=");
-			else if (StringTools.startsWith(argument, "--git="))
+			else if (argument.startsWith("--git="))
 				git = argument.removePrefix("--git=");
-			else if (StringTools.startsWith(argument, "--rev="))
+			else if (argument.startsWith("--rev="))
 				rev = argument.removePrefix("--rev=");
-			else if (StringTools.startsWith(argument, "--name="))
+			else if (argument.startsWith("--name="))
 				name = argument.removePrefix("--name=");
-			else if (StringTools.startsWith(argument, "--project="))
+			else if (argument.startsWith("--project="))
 				projectPath = argument.removePrefix("--project=");
-			else if (StringTools.startsWith(argument, "--"))
+			else if (argument.startsWith("--"))
 				throw new UsageError('Unknown add option "$argument"');
 			else if (name == null)
 				name = argument;
@@ -629,11 +629,11 @@ class CliProjectCommands {
 						projectPath = value;
 					case _:
 				}
-			} else if (StringTools.startsWith(argument, "--registry="))
+			} else if (argument.startsWith("--registry="))
 				registry = argument.removePrefix("--registry=");
-			else if (StringTools.startsWith(argument, "--version="))
+			else if (argument.startsWith("--version="))
 				version = argument.removePrefix("--version=");
-			else if (StringTools.startsWith(argument, "--project="))
+			else if (argument.startsWith("--project="))
 				projectPath = argument.removePrefix("--project=");
 			else
 				throw new UsageError('Unknown publish option "$argument"');
@@ -653,7 +653,7 @@ class CliProjectCommands {
 
 	static function inferPackageName(url:String):String {
 		var value = url;
-		while (StringTools.endsWith(value, "/"))
+		while (value.endsWith("/"))
 			value = value.removeSuffix("/");
 		var parts = value.splitOnceLast("/");
 		value = parts == null ? value : parts.after;

@@ -84,20 +84,20 @@ class WasmGcEnumEquality {
 		var current = name, changed = true;
 		while (changed) {
 			changed = false;
-			if (StringTools.startsWith(current, WASM_SCALAR_FN_PREFIX)) {
+			if (current.startsWith(WASM_SCALAR_FN_PREFIX)) {
 				var rest = current.removePrefix(WASM_SCALAR_FN_PREFIX);
 				var colon = rest.find(":");
 				if (colon != null && rest.startIndex().isBefore(colon)) {
 					current = rest.slice(rest.indexAfter(colon));
 					changed = true;
 				}
-			} else if (StringTools.startsWith(current, NULLABLE_SCALAR_SPLIT_PREFIX)) {
+			} else if (current.startsWith(NULLABLE_SCALAR_SPLIT_PREFIX)) {
 				current = current.removePrefix(NULLABLE_SCALAR_SPLIT_PREFIX);
 				changed = true;
-			} else if (StringTools.startsWith(current, SCALAR_ARGS_PREFIX)) {
+			} else if (current.startsWith(SCALAR_ARGS_PREFIX)) {
 				current = current.removePrefix(SCALAR_ARGS_PREFIX);
 				changed = true;
-			} else if (StringTools.startsWith(current, OPTIONAL_SCALAR_PREFIX)) {
+			} else if (current.startsWith(OPTIONAL_SCALAR_PREFIX)) {
 				current = current.removePrefix(OPTIONAL_SCALAR_PREFIX);
 				changed = true;
 			}

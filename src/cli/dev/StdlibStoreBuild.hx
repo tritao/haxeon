@@ -79,7 +79,7 @@ class StdlibStoreBuild {
 			var parts = raw.split(",");
 			var added = false;
 			for (part in parts) {
-				var name = normalizeTarget(StringTools.trim(part));
+				var name = normalizeTarget(part.trim());
 				if (name == null)
 					throw new InternalError('Unsupported --target "$part" (expected one of: ${ALL_TARGETS.join(", ")})');
 				if (targets.indexOf(name) < 0)
@@ -93,7 +93,7 @@ class StdlibStoreBuild {
 			var parts = raw.split(",");
 			var added = false;
 			for (part in parts) {
-				var mode = StringTools.trim(part);
+				var mode = part.trim();
 				if (mode == "all") {
 					for (item in ALL_BUILD_MODES)
 						if (buildModes.indexOf(item) < 0)
@@ -110,19 +110,19 @@ class StdlibStoreBuild {
 				throw new InternalError("--build-mode takes a build mode");
 		}
 		for (argument in arguments)
-			if (StringTools.startsWith(argument, "--output="))
+			if (argument.startsWith("--output="))
 				output = absolute(argument.removePrefix("--output="));
-			else if (StringTools.startsWith(argument, "--target="))
+			else if (argument.startsWith("--target="))
 				addTargets(argument.removePrefix("--target="));
-			else if (StringTools.startsWith(argument, "--targets="))
+			else if (argument.startsWith("--targets="))
 				addTargets(argument.removePrefix("--targets="));
 			else if (argument == "--all-targets") {
 				for (item in ALL_TARGETS)
 					if (targets.indexOf(item) < 0)
 						targets.push(item);
-			} else if (StringTools.startsWith(argument, "--build-mode="))
+			} else if (argument.startsWith("--build-mode="))
 				addBuildModes(argument.removePrefix("--build-mode="));
-			else if (StringTools.startsWith(argument, "--build-modes="))
+			else if (argument.startsWith("--build-modes="))
 				addBuildModes(argument.removePrefix("--build-modes="));
 			else
 				throw new InternalError('Usage: haxeon dev build-stdlib-cache [--output=DIR] [--target=TARGET[,...]] [--all-targets] [--build-mode=MODE[,...]] (unexpected "$argument")');

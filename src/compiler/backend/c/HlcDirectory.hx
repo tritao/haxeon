@@ -76,7 +76,7 @@ class HlcDirectory {
 		for (file in files)
 			kept.set(file.path, true);
 		for (name in FileSystem.readDirectory(path))
-			if ((StringTools.endsWith(name, ".c") || StringTools.endsWith(name, ".h")) && !kept.exists(name))
+			if ((name.endsWith(".c") || name.endsWith(".h")) && !kept.exists(name))
 				FileSystem.deleteFile(path + "/" + name);
 	}
 }

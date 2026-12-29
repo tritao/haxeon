@@ -183,7 +183,7 @@ class BuiltinMethods {
 		for (entry in MODULES) {
 			var length = entry.type.byteLength();
 			if (name.byteLength() > length && name.utf8Bytes().get(length) == ".".code
-				&& StringTools.startsWith(name, entry.type))
+				&& name.startsWith(entry.type))
 				return true;
 		}
 		return false;
@@ -241,7 +241,7 @@ class BuiltinMethods {
 	static function endsWithMember(path:String, members:Array<String>):Bool {
 		for (method in members) {
 			var dot = path.byteLength() - method.byteLength() - 1;
-			if (dot >= 0 && path.utf8Bytes().get(dot) == ".".code && StringTools.endsWith(path, method))
+			if (dot >= 0 && path.utf8Bytes().get(dot) == ".".code && path.endsWith(method))
 				return true;
 		}
 		return false;

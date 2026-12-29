@@ -1746,7 +1746,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * so that a restart would record another.
 	 */
 	static inline function isProvisionalName(name:String):Bool
-		return StringTools.startsWith(name, PARAMETER_NAME_PREFIX) || MonomorphFrames.isProvisionalName(name);
+		return name.startsWith(PARAMETER_NAME_PREFIX) || MonomorphFrames.isProvisionalName(name);
 
 	/**
 	 * Records that the unit being typed read what `unit` gave an unannotated declaration: its result and arguments, or its field's
@@ -2289,7 +2289,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		// It reads the body's own declaration (its metadata), which the body's unit records: before `beginReads`, the unit
 		// that first asked for this body would record it, and a restart asks in another order.
 		nullSafety.enter(body, parent);
-		if (StringTools.startsWith(name, DEFAULT_ARGUMENT_PREFIX))
+		if (name.startsWith(DEFAULT_ARGUMENT_PREFIX))
 			defaultArgumentDepth++;
 		bodyContexts.push(body);
 		return body;
@@ -2328,7 +2328,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 				recorder.standalone.set(helper, true);
 			recorder.end();
 		}
-		if (StringTools.startsWith(body.name, DEFAULT_ARGUMENT_PREFIX))
+		if (body.name.startsWith(DEFAULT_ARGUMENT_PREFIX))
 			defaultArgumentDepth--;
 	}
 

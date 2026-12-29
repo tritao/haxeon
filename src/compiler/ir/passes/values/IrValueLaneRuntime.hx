@@ -106,7 +106,7 @@ class IrValueLaneRuntime {
 
 	/** The primitive `native` implements, by its runtime symbol, or null when it is none. */
 	public static function storageOperation(native:IrNative):Null<IrLaneStorageOperation> {
-		if (!StringTools.startsWith(native.symbol, STORAGE_SYMBOL))
+		if (!native.symbol.startsWith(STORAGE_SYMBOL))
 			return null;
 		for (index in 0...IrLaneStorageOperation.COUNT) {
 			var operation:IrLaneStorageOperation = cast index;

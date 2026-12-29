@@ -491,11 +491,11 @@ private class IrBodyLoadStoreForwarding {
 	/** `haxeon_runtime` helpers that never mutate existing array elements or Haxe object fields. */
 	static function isArrayPreservingRuntimeCall(name:String):Bool
 		return IrEffectQueries.isLengthPreservingRuntimeCall(name)
-			|| (StringTools.startsWith(name, "__array_")
-			&& (StringTools.startsWith(name, "__array_copy_")
-			|| StringTools.startsWith(name, "__array_slice_")
-			|| StringTools.startsWith(name, "__array_concat_")
-			|| StringTools.startsWith(name, "__array_get_")));
+			|| (name.startsWith("__array_")
+			&& (name.startsWith("__array_copy_")
+			|| name.startsWith("__array_slice_")
+			|| name.startsWith("__array_concat_")
+			|| name.startsWith("__array_get_")));
 
 	static function primitiveOperand(body:IrBody, row:Int, index:Int, resolved:Bool):Bool {
 		var value = body.operand(row, index);

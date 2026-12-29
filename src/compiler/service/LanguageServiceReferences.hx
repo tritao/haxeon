@@ -703,8 +703,8 @@ class LanguageServiceReferences {
 		service.workspaceIndexCoverage = [];
 		service.workspaceIndexCursor = 0;
 		result.sort((left, right) -> {
-			var leftPrefix = StringTools.startsWith(left.name.toLowerCase(), normalized),
-				rightPrefix = StringTools.startsWith(right.name.toLowerCase(), normalized);
+			var leftPrefix = left.name.toLowerCase().startsWith(normalized),
+				rightPrefix = right.name.toLowerCase().startsWith(normalized);
 			if (leftPrefix != rightPrefix)
 				return leftPrefix ? -1 : 1;
 			var name = Reflect.compare(left.name, right.name);
@@ -777,8 +777,8 @@ class LanguageServiceReferences {
 					result.push(symbol);
 		}
 		result.sort((left, right) -> {
-			var leftPrefix = StringTools.startsWith(left.name.toLowerCase(), normalized),
-				rightPrefix = StringTools.startsWith(right.name.toLowerCase(), normalized);
+			var leftPrefix = left.name.toLowerCase().startsWith(normalized),
+				rightPrefix = right.name.toLowerCase().startsWith(normalized);
 			if (leftPrefix != rightPrefix)
 				return leftPrefix ? -1 : 1;
 			var name = Reflect.compare(left.name, right.name);

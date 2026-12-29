@@ -749,7 +749,7 @@ class WireCodecGenerator {
 				true;
 			case TAbstract(owner, _, _) if (isWireScalarRepresentation(TypeRelations.abstractRepresentation(target))):
 				var signature = session.signatureOf(owner.name + "." + called);
-				StringTools.endsWith("." + owner.name + "." + called, "." + name) && signature != null
+				("." + owner.name + "." + called).endsWith("." + name) && signature != null
 					&& signature.isInline == true
 					&& Lambda.foreach(arguments, argument -> isPlainDefault(session, argument, target));
 			default: false;
@@ -1247,7 +1247,7 @@ class WireCodecGenerator {
 						default: reject('$shown requires exactly one string literal argument');
 					}
 				default:
-					var items = StringTools.endsWith(annotation.name, "Items");
+					var items = annotation.name.endsWith("Items");
 					if (items ? !value.match(TArray(_)) : !value.match(TString))
 						reject('$shown on "$name" requires ${items ? "an Array" : "a String"} type');
 					switch argument {
@@ -2399,7 +2399,7 @@ class WireCodecGenerator {
 							argsStart = body.exprArg1At(id),
 							argsCount = body.exprAuxAt(id),
 							signature = session.signatureOf(callee);
-						var ok = StringTools.startsWith(callee, name.name + ".") && signature != null
+						var ok = callee.startsWith(name.name + ".") && signature != null
 							&& signature.isInline == true;
 						if (ok)
 							for (i in 0...argsCount)
@@ -2652,7 +2652,7 @@ class WireCodecGenerator {
 		return key.byteLength() + ":" + key;
 
 	static function nominalKey(name:String):String
-		return StringTools.replace(StringTools.replace(name, "_", "_u"), ".", "_d");
+		return name.replace("_", "_u").replace(".", "_d");
 
 	/** How `@:wire(...)` on the enum `declaration` has it written, or null for an object that names the constructor. */
 	static function enumStyle(declaration:AstEnum):Null<WireEnumStyle> {

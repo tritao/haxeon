@@ -116,7 +116,7 @@ class ZigToolchain {
 	}
 
 	static function windowsPath(path:String):String
-		return StringTools.replace(path, "/", "\\");
+		return path.replace("/", "\\");
 
 	static function writeWrapper(path:String, content:String):Void {
 		if (FileSystem.exists(path)) {

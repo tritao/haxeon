@@ -86,8 +86,8 @@ class IrObjectTable {
 	 */
 	public static function hasReceiver(object:IrObject, functionName:String):Bool {
 		var owner = object.name;
-		if (functionName.byteLength() == owner.byteLength() + 4 && StringTools.startsWith(functionName, owner)
-			&& StringTools.endsWith(functionName, ".new"))
+		if (functionName.byteLength() == owner.byteLength() + 4 && functionName.startsWith(owner)
+			&& functionName.endsWith(".new"))
 			return true;
 		var symbol = IrSymbol.known(functionName);
 		if (symbol == null)

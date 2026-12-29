@@ -74,7 +74,7 @@ class TokenPreservation {
 		for (token in new FormatScanner(file).scan()) {
 			switch token.kind {
 				case LineComment | BlockComment | DocComment:
-					comments.push([for (line in token.text.split("\n")) StringTools.trim(line)].join("\n"));
+					comments.push([for (line in token.text.split("\n")) line.trim()].join("\n"));
 				case Directive:
 					append(result, path, file.slice(cursor, token.start));
 					result.push({kind: "Directive", text: "#"});

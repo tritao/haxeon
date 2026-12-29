@@ -252,14 +252,14 @@ class HxiNameValidator {
 
 	public static function scalarPropertyName(name:String, fields:Array<String>):String {
 		// Stock Haxe abstracts share one namespace for instance properties and generated helpers.
-		var accessor = StringTools.startsWith(name, "get_") || StringTools.startsWith(name, "set_"),
-			accessed = accessor ? name.removePrefix(StringTools.startsWith(name, "get_") ? "get_" : "set_") : "";
+		var accessor = name.startsWith("get_") || name.startsWith("set_"),
+			accessed = accessor ? name.removePrefix(name.startsWith("get_") ? "get_" : "set_") : "";
 		return (isHaxeKeyword(name)
 			|| name == "byteSize"
 			|| name == "arrayOf"
 			|| (accessor && Lambda.exists(fields, field -> accessed == field || accessed == field + "_bytes"
 			|| accessed == field + "_packed"))
-			|| StringTools.startsWith(name, "__hxi_")) ? '__hxi_field_$name' : name;
+			|| name.startsWith("__hxi_")) ? '__hxi_field_$name' : name;
 	}
 
 	static function stripPrefix(value:String, prefix:Null<String>):String
@@ -279,7 +279,7 @@ class HxiNameValidator {
 		if (!value.contains("_") && value.toLowerCase() != value && value.toUpperCase() != value)
 			return value;
 		var parts = value.split("_");
-		if (profile != null && profile.typePrefix != null && StringTools.startsWith(value, profile.typePrefix))
+		if (profile != null && profile.typePrefix != null && value.startsWith(profile.typePrefix))
 			parts = value.removePrefix(profile.typePrefix).split("_");
 		return pascalCase(parts);
 	}
@@ -291,7 +291,7 @@ class HxiNameValidator {
 		if (explicit != null)
 			return explicit;
 		var prefix = profile.typePrefix;
-		if (prefix == null || !StringTools.startsWith(value, prefix))
+		if (prefix == null || !value.startsWith(prefix))
 			return value;
 		return pascalCase(value.removePrefix(prefix).split("_"));
 	}
@@ -303,7 +303,7 @@ class HxiNameValidator {
 			|| profile.typeModule == profile.functionModule)
 			return value;
 		var generic = value.find("<");
-		if (generic != null && generic != value.startIndex() && StringTools.endsWith(value, ">")) {
+		if (generic != null && generic != value.startIndex() && value.endsWith(">")) {
 			var wrapper = value.slice(value.startIndex(), generic),
 				inner = value.slice(value.indexAfter(generic)).removeSuffix(">");
 			return wrapper + "<" + projectedTypeReferenceName(inner, profile) + ">";
@@ -420,6 +420,6 @@ class HxiNameValidator {
 	public static function escape(value:String):String {
 		if (!value.contains("\\") && !value.contains('"'))
 			return value;
-		return StringTools.replace(StringTools.replace(value, "\\", "\\\\"), '"', '\\"');
+		return value.replace("\\", "\\\\").replace('"', '\\"');
 	}
 }

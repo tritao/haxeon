@@ -195,7 +195,7 @@ class HlSectionWriter {
 	 */
 	public static function declaringModule(name:String, declarations:DeclarationOwners,
 			modules:Map<String, Int>):Null<String> {
-		if (StringTools.startsWith(name, STRUCTURE_PRINTER)
+		if (name.startsWith(STRUCTURE_PRINTER)
 			|| compiler.backend.hl.lower.HlLoweringDecisions.lazySharedGlobalType(name) != null)
 			return null;
 		var bytes = name.utf8Bytes(), end = 0;
@@ -235,7 +235,7 @@ class HlSectionWriter {
 	/** The section `name` is keyed in: the module that declares what it is named after, the descriptor init chunk's own section, or the shared section. */
 	public static function homeOf(name:String, declarations:DeclarationOwners, modules:Map<String, Int>):String
 		return declaringModule(name, declarations, modules)
-			?? (StringTools.startsWith(name, compiler.ir.passes.objects.IrTypeDescriptors.INITIALIZER)
+			?? (name.startsWith(compiler.ir.passes.objects.IrTypeDescriptors.INITIALIZER)
 			? name : SHARED_SECTION);
 
 	/** Where the declaration part of a generated name ends: its type arguments, its layout, a lambda's place. */

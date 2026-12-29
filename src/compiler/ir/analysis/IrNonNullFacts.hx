@@ -150,7 +150,7 @@ class IrNonNullFacts {
 				return false;
 		}
 		if (body.kind == SourceLambda)
-			return StringTools.startsWith(object.name, compiler.semantic.LambdaName.ENVIRONMENT_PREFIX);
+			return object.name.startsWith(compiler.semantic.LambdaName.ENVIRONMENT_PREFIX);
 		if (QualifiedName.isMember(body.name, object.name, "new"))
 			return true;
 		for (method in object.methods)

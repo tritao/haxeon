@@ -455,7 +455,7 @@ class HxonTyper {
 								var allowed:Array<String> = [];
 								var matched = false;
 								for (entry in closed)
-									if (StringTools.startsWith(entry.key, "string:")) {
+									if (entry.key.startsWith("string:")) {
 										var raw = entry.key.removePrefix("string:");
 										if (allowed.indexOf(raw) < 0)
 											allowed.push(raw);
@@ -484,7 +484,7 @@ class HxonTyper {
 								var allowed:Array<String> = [];
 								var matched = false;
 								for (entry in closed)
-									if (StringTools.startsWith(entry.key, "int:")) {
+									if (entry.key.startsWith("int:")) {
 										var raw = entry.key.removePrefix("int:");
 										if (allowed.indexOf(raw) < 0)
 											allowed.push(raw);
@@ -862,7 +862,7 @@ class HxonTyper {
 			if (renamed != null)
 				throw error(DiagnosticCode.ANNOTATION_OR_SCHEMA, 'Duplicate @:$short annotation on "$qualified"', at);
 			var value = argString(ann, ["name", "value"], 0);
-			if (value == null || StringTools.trim(value) == "")
+			if (value == null || value.trim() == "")
 				throw error(DiagnosticCode.ANNOTATION_OR_SCHEMA, 'Empty @:$short value on "$qualified"', at);
 			renamed = value;
 		}
@@ -875,12 +875,12 @@ class HxonTyper {
 		var choiceAnn = findAnnotation(anns, "Choice");
 		if (choiceAnn != null) {
 			var raw = argString(choiceAnn, ["values", "options", "choices", "value"], 0);
-			if (raw == null || StringTools.trim(raw) == "")
+			if (raw == null || raw.trim() == "")
 				throw error(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 					'Expected non-empty values in @:Choice on "$qualified"', at);
 			var parsed:Array<String> = [];
 			for (part in raw.split(",")) {
-				var trimmed = StringTools.trim(part);
+				var trimmed = part.trim();
 				if (trimmed == "")
 					throw error(DiagnosticCode.ANNOTATION_OR_SCHEMA, 'Empty option in @:Choice on "$qualified"', at);
 				if (parsed.indexOf(trimmed) >= 0)
@@ -908,15 +908,15 @@ class HxonTyper {
 		var qtyAnn = findAnnotation(anns, "Quantity");
 		if (qtyAnn != null) {
 			var dim = argString(qtyAnn, ["dimension", "dim", "value"], 0);
-			if (dim == null || StringTools.trim(dim) == "")
+			if (dim == null || dim.trim() == "")
 				throw error(DiagnosticCode.ANNOTATION_OR_SCHEMA, 'Empty dimension in @:Quantity on "$qualified"', at);
-			quantityDimension = StringTools.trim(dim);
+			quantityDimension = dim.trim();
 		}
 		var referenceKind:Null<String> = null;
 		var refAnn = findAnnotation(anns, "Reference");
 		if (refAnn != null) {
 			var kind = argString(refAnn, ["kind", "target", "value"], 0);
-			referenceKind = kind == null ? "" : StringTools.trim(kind);
+			referenceKind = kind == null ? "" : kind.trim();
 		}
 		if (quantityDimension != null && referenceKind != null)
 			throw error(DiagnosticCode.ANNOTATION_OR_SCHEMA,

@@ -97,8 +97,8 @@ class WasmBuiltinRuntime {
 	/** Whether `normalizedPath` (forward slashes) refers to one of the built-in runtime HXI or HXMAP files. */
 	public static function isBuiltinHostFfiPath(normalizedPath:String):Bool {
 		for (spec in LIBRARIES)
-			if (StringTools.endsWith(normalizedPath, 'runtime/wasm/${spec.hxiBase}.hxi')
-				|| StringTools.endsWith(normalizedPath, 'runtime/wasm/${spec.hxiBase}.hxmap'))
+			if (normalizedPath.endsWith('runtime/wasm/${spec.hxiBase}.hxi')
+				|| normalizedPath.endsWith('runtime/wasm/${spec.hxiBase}.hxmap'))
 				return true;
 		return false;
 	}

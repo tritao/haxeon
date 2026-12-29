@@ -1070,7 +1070,7 @@ class Debugger {
 		if (exc != null) {
 			switch (exc.v) {
 				case VString(v, _):
-					if (StringTools.startsWith(v, "Can't cast "))
+					if (v.startsWith("Can't cast "))
 						isExcCantCast = true;
 				default:
 			}

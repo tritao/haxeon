@@ -15,7 +15,7 @@ class ShaderProvider {
 	static inline final ACTION_PREFIX = "compile-shaders:";
 
 	public static function owns(id:ActionId):Bool
-		return StringTools.startsWith(id.key(), ACTION_PREFIX);
+		return id.key().startsWith(ACTION_PREFIX);
 
 	public static function action(project:ResolvedProject, context:LoweringContext,
 			output:String):Null<ExecutionAction> {

@@ -146,7 +146,7 @@ class WasmCAbi {
 
 	/** The scalar a record descriptor `{size;align;elements}` flattens to, when it has exactly one element. */
 	static function singleScalar(descriptor:String):Null<WasmCScalar> {
-		if (!StringTools.startsWith(descriptor, "{") || !StringTools.endsWith(descriptor, "}"))
+		if (!descriptor.startsWith("{") || !descriptor.endsWith("}"))
 			return null;
 		var parts = descriptor.removePrefix("{").removeSuffix("}").split(";");
 		if (parts.length != 3 || parts[2].contains(",") || parts[2].contains("{"))

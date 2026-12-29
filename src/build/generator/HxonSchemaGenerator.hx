@@ -94,11 +94,11 @@ class HxonSchemaGenerator {
 		var extraImports = new Map<String, Bool>();
 		var shortToFull = new Map<String, String>();
 		function mapBaseType(schemaType:String):String {
-			if (StringTools.startsWith(schemaType, "List<") && StringTools.endsWith(schemaType, ">"))
+			if (schemaType.startsWith("List<") && schemaType.endsWith(">"))
 				return "Array<" + mapBaseType(unwrapType(schemaType)) + ">";
-			if (StringTools.startsWith(schemaType, "Null<") && StringTools.endsWith(schemaType, ">")) {
+			if (schemaType.startsWith("Null<") && schemaType.endsWith(">")) {
 				var inner = mapBaseType(unwrapType(schemaType));
-				return StringTools.startsWith(inner, "Null<") ? inner : 'Null<$inner>';
+				return inner.startsWith("Null<") ? inner : 'Null<$inner>';
 			}
 			return switch schemaType {
 				case "String", "reference": "String";
@@ -109,8 +109,8 @@ class HxonSchemaGenerator {
 					needsJsonValue = true;
 					"JsonValue";
 				default:
-					if (StringTools.startsWith(schemaType, "reference:")) "String";
-					else if (StringTools.startsWith(schemaType, "quantity:") && schemaType.byteLength() > 9) {
+					if (schemaType.startsWith("reference:")) "String";
+					else if (schemaType.startsWith("quantity:") && schemaType.byteLength() > 9) {
 						var quantityKind = schemaType.removePrefix("quantity:");
 						var resolvedUnitTypes = unitTypes;
 						var mapped = resolvedUnitTypes == null ? null : resolvedUnitTypes.get(quantityKind);
@@ -142,7 +142,7 @@ class HxonSchemaGenerator {
 			structLines.push('\tpublic final header:BlockHeader;');
 			for (field in block.fields) {
 				var fieldType = mapBaseType(field.type);
-				if (!field.required && !field.hasDefault && !StringTools.startsWith(fieldType, "Null<"))
+				if (!field.required && !field.hasDefault && !fieldType.startsWith("Null<"))
 					fieldType = 'Null<$fieldType>';
 				var about = documentation(field);
 				if (about != null)
@@ -445,12 +445,12 @@ class HxonSchemaGenerator {
 	/** The doc comment of a field's struct member: its description, then the values it allows. */
 	static function documentation(field:ParsedField):Null<String> {
 		var parts:Array<String> = [], description = field.description, values = field.values;
-		if (description != null && StringTools.trim(description) != "")
-			parts.push(StringTools.trim(description));
+		if (description != null && description.trim() != "")
+			parts.push(description.trim());
 		if (values != null)
 			parts.push(values.length == 1
 				? 'Always ${listed(values)}.' : 'One of ${listed(values).removePrefix("one of ")}.');
-		return parts.length == 0 ? null : StringTools.replace(~/\s+/g.replace(parts.join(" "), " "), "*/", "* /");
+		return parts.length == 0 ? null : (~/\s+/g.replace(parts.join(" "), " ")).replace("*/", "* /");
 	}
 
 	static function findField(block:HxonBlock, name:String):Null<HxonField> {
@@ -463,23 +463,23 @@ class HxonSchemaGenerator {
 	static function knownType(type:String, depth:Int):Bool {
 		if (depth >= 64)
 			return false;
-		if ((StringTools.startsWith(type, "List<") || StringTools.startsWith(type, "Null<"))
-			&& StringTools.endsWith(type, ">"))
+		if ((type.startsWith("List<") || type.startsWith("Null<"))
+			&& type.endsWith(">"))
 			return knownType(unwrapType(type), depth + 1);
 		return switch type {
 			case "String", "Bool", "Float", "Int", "Any", "Record", "reference": true;
-			default: (StringTools.startsWith(type, "quantity:") && type.byteLength() > 9)
-				|| (StringTools.startsWith(type, "reference:") && type.byteLength() > 10);
+			default: (type.startsWith("quantity:") && type.byteLength() > 9)
+				|| (type.startsWith("reference:") && type.byteLength() > 10);
 		};
 	}
 
 	/** The type inside `type`, a `List<>` or a `Null<>`. */
 	static function unwrapType(type:String):String
-		return type.removePrefix(StringTools.startsWith(type, "List<") ? "List<" : "Null<").removeSuffix(">");
+		return type.removePrefix(type.startsWith("List<") ? "List<" : "Null<").removeSuffix(">");
 
 	/** A type without the `List<>` and `Null<>` around it. */
 	static function elementType(type:String):String
-		return StringTools.startsWith(type, "List<") || StringTools.startsWith(type, "Null<")
+		return type.startsWith("List<") || type.startsWith("Null<")
 			? elementType(unwrapType(type)) : type;
 
 	/** The block kind a reference type names, empty for a block of any kind, or null for a type of something else. */
@@ -487,7 +487,7 @@ class HxonSchemaGenerator {
 		var element = elementType(type);
 		if (element == "reference")
 			return "";
-		return StringTools.startsWith(element, "reference:") ? element.removePrefix("reference:") : null;
+		return element.startsWith("reference:") ? element.removePrefix("reference:") : null;
 	}
 
 	static function parseNonNegativeInt(text:String):Null<Int> {

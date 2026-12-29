@@ -30,13 +30,13 @@ class IrMethodReferences {
 		return DYNAMIC_SLOT_PREFIX + member;
 
 	public static inline function isDynamicSlot(member:String):Bool
-		return StringTools.startsWith(member, DYNAMIC_SLOT_PREFIX);
+		return member.startsWith(DYNAMIC_SLOT_PREFIX);
 
 	static inline final PREFIX = "$method-reference:";
 
 	/** Whether `name` is a method reference's closure target. */
 	public static inline function isReference(name:String):Bool
-		return StringTools.startsWith(name, PREFIX);
+		return name.startsWith(PREFIX);
 
 	/** The closure target of a method value of `owner.member` on a receiver of `receiver`, as a closure of type `closure`. */
 	public static function name(owner:String, member:String, receiver:String, closure:String):String
@@ -47,7 +47,7 @@ class IrMethodReferences {
 	 * the types after them may (`class:Promise<Array<String>>`), which is why only the first two components are read.
 	 */
 	public static function of(target:String):Null<{owner:String, member:String}> {
-		if (!StringTools.startsWith(target, PREFIX))
+		if (!target.startsWith(PREFIX))
 			return null;
 		var parts = target.removePrefix(PREFIX).split(":");
 		return parts.length < 3 ? null : {owner: parts[0], member: parts[1]};

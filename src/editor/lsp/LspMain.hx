@@ -32,7 +32,7 @@ class LspMain {
 				buildCache = argument.removePrefix("--build-cache=");
 			else if (argument.startsWith("--unit-cache=") && argument != "--unit-cache=")
 				unitCache = argument.removePrefix("--unit-cache=");
-			else if (StringTools.startsWith(argument, "--warm-projects=")) {
+			else if (argument.startsWith("--warm-projects=")) {
 				var count = Std.parseInt(argument.removePrefix("--warm-projects="));
 				if (count == null || count < 1)
 					throw new InternalError('$argument: the number of projects must be at least 1');

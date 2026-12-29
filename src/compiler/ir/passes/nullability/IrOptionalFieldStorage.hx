@@ -936,11 +936,11 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 
 	/** Whether `name` is one of this stage's helpers (accessors, place getters and setters, specialized methods). */
 	public static function isHelperName(name:String):Bool
-		return StringTools.startsWith(name, "$optional-field:");
+		return name.startsWith("$optional-field:");
 
 	/** Whether `name` is a slot of a value stored inline (`IrInlineValueLayout.slotName`), as this stage and the scalar flows name them. */
 	public static function isSlotName(name:String):Bool
-		return StringTools.startsWith(name, "$" + "inline:");
+		return name.startsWith("$" + "inline:");
 
 	public static function placeSetterName(owner:String, field:String, path:Array<String>):String {
 		var name = "$optional-field:place-set:" + key(owner, field);
@@ -974,7 +974,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 				path: path
 			};
 			default:
-				if (StringTools.startsWith(name, METHOD_PREFIX))
+				if (name.startsWith(METHOD_PREFIX))
 					throw new InternalError('Invalid optional method specialization "$name"');
 				null;
 		};

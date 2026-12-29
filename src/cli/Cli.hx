@@ -38,7 +38,7 @@ class Cli {
 	/** The CLI with `arguments` (a command and its own), from the VM (`main`) or the executable built ahead of time. */
 	public static function run(arguments:Array<String>):Void {
 		invokedFrom = Sys.getCwd();
-		while (invokedFrom.byteLength() > 1 && StringTools.endsWith(invokedFrom, "/"))
+		while (invokedFrom.byteLength() > 1 && invokedFrom.endsWith("/"))
 			invokedFrom = invokedFrom.removeSuffix("/");
 		if (arguments.length == 0) {
 			usage();
@@ -212,7 +212,7 @@ class Cli {
 	/** `path` as the user would type it: relative to the directory the command was run from when it lies below it. */
 	public static function displayPath(path:String):String {
 		var normalized = Paths.normalize(path), base = Paths.normalize(invokedFrom);
-		return StringTools.startsWith(normalized, base + "/") ? normalized.removePrefix(base + "/") : normalized;
+		return normalized.startsWith(base + "/") ? normalized.removePrefix(base + "/") : normalized;
 	}
 
 	public static function discoverProject(manifestPath:String, ?target:Target,
@@ -296,8 +296,8 @@ class Cli {
 			hashlink = ProcessRunner.capture(Paths.join([HashLinkPath.directory(home), "hl" + executableSuffix()]),
 				["--version"]);
 		Sys.println('haxeon ${project.PackageCompatibility.CURRENT_HAXEON} (compiler '
-			+ (commit.status == 0 ? StringTools.trim(commit.output) : "unknown") + ", HashLink "
-			+ (hashlink.status == 0 ? StringTools.trim(hashlink.output) : "unknown") + ")");
+			+ (commit.status == 0 ? commit.output.trim() : "unknown") + ", HashLink "
+			+ (hashlink.status == 0 ? hashlink.output.trim() : "unknown") + ")");
 		return 0;
 	}
 

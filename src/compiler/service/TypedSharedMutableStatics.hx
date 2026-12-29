@@ -231,7 +231,7 @@ class TypedSharedMutableStatics {
 			for (field in cls.fields) {
 				if (!field.isStatic || field.isInline)
 					continue;
-				if (StringTools.startsWith(field.name, "$") || field.name == "__meta__" || field.name == "__type__")
+				if (field.name.startsWith("$") || field.name == "__meta__" || field.name == "__type__")
 					continue;
 				var astField = astFields == null ? null : astFields.get(field.name);
 				if (astFields != null && astField == null)
@@ -331,7 +331,7 @@ class TypedSharedMutableStatics {
 			return QualifiedName.last(name);
 		var shortName = QualifiedName.last(name);
 		if (READONLY_CONTAINER_ABSTRACTS.indexOf(name) >= 0 || READONLY_CONTAINER_ABSTRACTS.indexOf(shortName) >= 0
-			|| StringTools.startsWith(shortName, "ReadOnly") || StringTools.startsWith(shortName, "Readonly"))
+			|| shortName.startsWith("ReadOnly") || shortName.startsWith("Readonly"))
 			return argumentsMutableReason(arguments, depth);
 		var key = "abstract:" + name;
 		if (visiting.exists(key)) {
@@ -488,7 +488,7 @@ class TypedSharedMutableStatics {
 			for (field in cls.fields) {
 				if (field.isStatic || field.isInline)
 					continue;
-				if (StringTools.startsWith(field.name, "$"))
+				if (field.name.startsWith("$"))
 					continue;
 				var astField = astFields == null ? null : astFields.get(field.name);
 				if (astFields != null && astField == null)
@@ -512,7 +512,7 @@ class TypedSharedMutableStatics {
 			for (astField in astClass.fields) {
 				if (astField.isStatic || astField.isInline)
 					continue;
-				if (StringTools.startsWith(astField.name, "$"))
+				if (astField.name.startsWith("$"))
 					continue;
 				var isVar = hasMeta(astField.metadata, "isVar");
 				if (!hasStorage(astField.readAccess, astField.writeAccess, isVar))
@@ -703,11 +703,11 @@ class TypedSharedMutableStatics {
 		if (!source.contains("@lint:off"))
 			return false;
 		for (line in source.split("\n")) {
-			var trimmed = StringTools.trim(line);
-			if (StringTools.startsWith(trimmed, "//")) {
-				var text = StringTools.trim(trimmed.removePrefix("//"));
-				if (StringTools.startsWith(text, "@lint:off ")) {
-					var rule = StringTools.trim(text.removePrefix("@lint:off ")), bytes = rule.utf8Bytes(), end = 0;
+			var trimmed = line.trim();
+			if (trimmed.startsWith("//")) {
+				var text = trimmed.removePrefix("//").trim();
+				if (text.startsWith("@lint:off ")) {
+					var rule = text.removePrefix("@lint:off ").trim(), bytes = rule.utf8Bytes(), end = 0;
 					// Space, a control from tab to carriage return, or the colon before the reason ends the rule's name.
 					while (end < bytes.length) {
 						var code = bytes.get(end);

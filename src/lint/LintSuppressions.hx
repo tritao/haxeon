@@ -15,11 +15,11 @@ class LintSuppressions {
 		if (!source.contains("@lint:off"))
 			return off;
 		for (line in source.split("\n")) {
-			var text = StringTools.trim(line);
-			if (StringTools.startsWith(text, "//")) {
-				text = StringTools.trim(text.removePrefix("//"));
-				if (StringTools.startsWith(text, "@lint:off ")) {
-					var rule = StringTools.trim(text.removePrefix("@lint:off "));
+			var text = line.trim();
+			if (text.startsWith("//")) {
+				text = text.removePrefix("//").trim();
+				if (text.startsWith("@lint:off ")) {
+					var rule = text.removePrefix("@lint:off ").trim();
 					var cursor = new TextCursor(rule), start = cursor.index();
 					cursor.skipWhile(code -> code != " ".code && code != ":".code);
 					var name = cursor.sliceFrom(start), expanded = LintManifest.expandRuleOrGroup(name);

@@ -206,7 +206,7 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 		var listed = try FileSystem.readDirectory(directory == "" ? "." : directory) catch (_:Exception) [];
 		var result = [
 			for (entry in listed)
-				if (entry == name || StringTools.startsWith(entry, name + ".")) directory == "" ? entry : Paths.join([
+				if (entry == name || entry.startsWith(name + ".")) directory == "" ? entry : Paths.join([
 					directory,
 					entry
 				])

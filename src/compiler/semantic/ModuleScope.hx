@@ -97,7 +97,7 @@ class ModuleScope {
 				for (entry in moduleAliases) {
 					var qualifiedSourceName = entry.sourceName;
 					var modulePrefix = importedModule + ".";
-					if (StringTools.startsWith(qualifiedSourceName, modulePrefix)) {
+					if (qualifiedSourceName.startsWith(modulePrefix)) {
 						var nestedName = qualifiedSourceName.removePrefix(modulePrefix);
 						if (!nestedName.contains(".") && !aliases.exists(nestedName))
 							aliases.set(nestedName, entry.declarationName);

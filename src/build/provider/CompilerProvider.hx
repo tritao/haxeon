@@ -97,7 +97,7 @@ class CompilerProvider {
 			var exports = Paths.join([webRunner, "exports.txt"]);
 			if (sys.FileSystem.exists(exports)) {
 				for (line in File.getContent(exports).split("\n")) {
-					var name = StringTools.trim(line);
+					var name = line.trim();
 					if (name != "")
 						arguments.push("--export=" + name);
 				}

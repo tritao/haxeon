@@ -369,7 +369,7 @@ class ProcessRunner {
 	/** Hands a kept stream to the build's output, which records it as it records its own lines. */
 	static function keepText(output:haxe.io.BytesOutput, error:Bool):Void {
 		var text = output.getBytes().toString();
-		if (StringTools.endsWith(text, "\n"))
+		if (text.endsWith("\n"))
 			text = text.removeSuffix("\n");
 		if (text == "")
 			return;

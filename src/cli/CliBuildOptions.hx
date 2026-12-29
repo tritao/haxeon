@@ -274,19 +274,19 @@ class CliBuildOptions {
 				frozenFfi = true;
 			else if (argument == "--warnings-as-errors")
 				warningsAsErrors = true;
-			else if (StringTools.startsWith(argument, "--compat="))
+			else if (argument.startsWith("--compat="))
 				compatHaxe = parseCompatOption("--compat", argument.removePrefix("--compat="), true);
 			else if (argument == "--compat") {
 				if (index >= arguments.length)
 					throw new UsageError('Option "$argument" requires a value');
 				compatHaxe = parseCompatOption(argument, arguments[index++], true);
-			} else if (StringTools.startsWith(argument, "--no-compat="))
+			} else if (argument.startsWith("--no-compat="))
 				compatHaxe = parseCompatOption("--no-compat", argument.removePrefix("--no-compat="), false);
 			else if (argument == "--no-compat") {
 				if (index >= arguments.length)
 					throw new UsageError('Option "$argument" requires a value');
 				compatHaxe = parseCompatOption(argument, arguments[index++], false);
-			} else if (StringTools.startsWith(argument, "--build-cache="))
+			} else if (argument.startsWith("--build-cache="))
 				buildCache = parseCacheOption("--build-cache", argument.removePrefix("--build-cache="), true);
 			else if (argument == "--build-cache") {
 				if (index >= arguments.length)
@@ -316,7 +316,7 @@ class CliBuildOptions {
 				selfHosted = true;
 			else if (argument == "--profile")
 				profile = true;
-			else if (StringTools.startsWith(argument, "--profile=")) {
+			else if (argument.startsWith("--profile=")) {
 				profileSources = ProfileCapture.parseSources(argument.removePrefix("--profile="));
 				profile = true;
 			} else if (argument == "--profile-output") {
@@ -328,13 +328,13 @@ class CliBuildOptions {
 				if (index >= arguments.length)
 					throw new UsageError('Option "$argument" requires a value');
 				warnings.push(parseWarningRule(arguments[index++]));
-			} else if (StringTools.startsWith(argument, "--warning="))
+			} else if (argument.startsWith("--warning="))
 				warnings.push(parseWarningRule(argument.removePrefix("--warning=")));
 			else if (argument == "-v" || argument == "--verbosity") {
 				if (index >= arguments.length)
 					throw new UsageError('Option "$argument" requires a value');
 				verbosity = parseVerbosity(arguments[index++]);
-			} else if (StringTools.startsWith(argument, "--verbosity="))
+			} else if (argument.startsWith("--verbosity="))
 				verbosity = parseVerbosity(argument.removePrefix("--verbosity="));
 			else if (argument == "--color" || argument == "--diagnostic-format") {
 				if (index >= arguments.length)
@@ -343,9 +343,9 @@ class CliBuildOptions {
 					color = parseColor(arguments[index++]);
 				else
 					diagnosticFormat = parseDiagnosticFormat(arguments[index++]);
-			} else if (StringTools.startsWith(argument, "--color="))
+			} else if (argument.startsWith("--color="))
 				color = parseColor(argument.removePrefix("--color="));
-			else if (StringTools.startsWith(argument, "--diagnostic-format="))
+			else if (argument.startsWith("--diagnostic-format="))
 				diagnosticFormat = parseDiagnosticFormat(argument.removePrefix("--diagnostic-format="));
 			else if (argument == "--project" || argument == "--target" || argument == "--build-mode"
 				|| argument == "--output" || argument == "--build-dir" || argument == "--define"
@@ -399,45 +399,45 @@ class CliBuildOptions {
 						jobs = parsedJobs;
 					case _:
 				}
-			} else if (StringTools.startsWith(argument, "--project=")) {
+			} else if (argument.startsWith("--project=")) {
 				projectPath = argument.removePrefix("--project=");
 				projectGiven = true;
-			} else if (StringTools.startsWith(argument, "--target="))
+			} else if (argument.startsWith("--target="))
 				target = argument.removePrefix("--target=");
-			else if (StringTools.startsWith(argument, "--build-mode=")) {
+			else if (argument.startsWith("--build-mode=")) {
 				buildMode = argument.removePrefix("--build-mode=");
 				buildModeExplicit = true;
-			} else if (StringTools.startsWith(argument, "--output="))
+			} else if (argument.startsWith("--output="))
 				output = argument.removePrefix("--output=");
-			else if (StringTools.startsWith(argument, "--build-dir="))
+			else if (argument.startsWith("--build-dir="))
 				buildDirectory = buildDirectoryOption(argument.removePrefix("--build-dir="));
-			else if (StringTools.startsWith(argument, "--device="))
+			else if (argument.startsWith("--device="))
 				device = argument.removePrefix("--device=");
-			else if (StringTools.startsWith(argument, "--jobs=")) {
+			else if (argument.startsWith("--jobs=")) {
 				var parsedJobs = Std.parseInt(argument.removePrefix("--jobs="));
 				if (parsedJobs == null || parsedJobs < 1)
 					throw new UsageError('Option "--jobs" requires a positive integer');
 				jobs = parsedJobs;
-			} else if (StringTools.startsWith(argument, "--define="))
+			} else if (argument.startsWith("--define="))
 				defines.push(argument.removePrefix("--define="));
-			else if (StringTools.startsWith(argument, "--profile-start=")) {
+			else if (argument.startsWith("--profile-start=")) {
 				profile = true;
 				profileStart = ProfileCapture.parseStart(argument.removePrefix("--profile-start="));
-			} else if (StringTools.startsWith(argument, "--profile-duration=")) {
+			} else if (argument.startsWith("--profile-duration=")) {
 				profile = true;
 				profileDuration = nonNegativeInteger(argument.removePrefix("--profile-duration="),
 					"--profile-duration");
-			} else if (StringTools.startsWith(argument, "--profile-max-size=")) {
+			} else if (argument.startsWith("--profile-max-size=")) {
 				profile = true;
 				profileMaxSize = nonNegativeInteger(argument.removePrefix("--profile-max-size="),
 					"--profile-max-size");
-			} else if (StringTools.startsWith(argument, "--profile-window=")) {
+			} else if (argument.startsWith("--profile-window=")) {
 				profile = true;
 				profileWindow = ProfileCapture.parseWindow(argument.removePrefix("--profile-window="));
-			} else if (StringTools.startsWith(argument, "--profile-min-call=")) {
+			} else if (argument.startsWith("--profile-min-call=")) {
 				profile = true;
 				profileMinCall = ProfileCapture.parseMinCall(argument.removePrefix("--profile-min-call="));
-			} else if (StringTools.startsWith(argument, "--profile-output=")) {
+			} else if (argument.startsWith("--profile-output=")) {
 				profileOutput = argument.removePrefix("--profile-output=");
 				profile = true;
 			} else
@@ -601,7 +601,7 @@ class CliBuildOptions {
 
 	static function nonNegativeInteger(value:String, option:String):Int {
 		var parsed = Std.parseInt(value);
-		if (parsed == null || parsed < 0 || Std.string(parsed) != StringTools.trim(value))
+		if (parsed == null || parsed < 0 || Std.string(parsed) != value.trim())
 			throw new UsageError('Option "$option" takes a whole number of at least 0');
 		return parsed;
 	}

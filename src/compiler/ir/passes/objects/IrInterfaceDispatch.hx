@@ -112,7 +112,7 @@ class IrInterfaceDispatch {
 	public static inline final SPLICED_TARGETS = 4;
 
 	public static function isEntry(name:String):Bool
-		return StringTools.startsWith(name, PREFIX) || StringTools.startsWith(name, CLASS_PREFIX);
+		return name.startsWith(PREFIX) || name.startsWith(CLASS_PREFIX);
 
 	/** Whether a function of `kind` is an entry, or a copy of one in another ABI (`IrFunction.declarationOf`). */
 	public static function isEntryKind(kind:IrFunctionKind):Bool
@@ -173,7 +173,7 @@ class IrInterfaceDispatch {
 
 	/** The interface or class, the method, and which of the two it is, of the entry `name` (`entryName`, `classEntryName`). */
 	static function parse(name:String):{owner:String, method:String, isClass:Bool} {
-		var isClass = StringTools.startsWith(name, CLASS_PREFIX),
+		var isClass = name.startsWith(CLASS_PREFIX),
 			counted = name.removePrefix(isClass ? CLASS_PREFIX : PREFIX).splitOnce(":"),
 			length = counted == null ? null : Std.parseInt(counted.before);
 		if (counted == null || length == null || length < 0)

@@ -29,13 +29,13 @@ class FfiSyncCommand {
 				if (index >= arguments.length)
 					throw new UsageError('Option "--project" requires a value');
 				projectPath = arguments[index++];
-			} else if (StringTools.startsWith(arg, "--project="))
+			} else if (arg.startsWith("--project="))
 				projectPath = arg.removePrefix("--project=");
 			else if (arg == "--workspace") {
 				if (index >= arguments.length)
 					throw new UsageError('Option "--workspace" requires a value');
 				workspacePath = arguments[index++];
-			} else if (StringTools.startsWith(arg, "--workspace="))
+			} else if (arg.startsWith("--workspace="))
 				workspacePath = arg.removePrefix("--workspace=");
 			else
 				throw new UsageError('Unknown ffi sync option "$arg". ${CliHelp.FFI_SYNC_USAGE}');

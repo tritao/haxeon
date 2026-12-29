@@ -198,7 +198,7 @@ class ProgramTyperReuse {
 					}
 				}
 			} else if (carryClasses && (carriedSpecializations != null || !session.classDecls.exists(cached.name))) {
-				if (StringTools.startsWith(cached.name, "$keypath:"))
+				if (cached.name.startsWith("$keypath:"))
 					carried.push({
 						name: cached.name,
 						genericParameters: cached.genericParameters,

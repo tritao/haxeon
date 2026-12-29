@@ -35,7 +35,7 @@ class AotBuild {
 	public static function run(arguments:Array<String>, home:String):Int {
 		var toolchain:Null<String> = null, publish = true;
 		for (argument in arguments)
-			if (StringTools.startsWith(argument, "--toolchain="))
+			if (argument.startsWith("--toolchain="))
 				toolchain = argument.removePrefix("--toolchain=");
 			else if (argument == "--no-publish")
 				publish = false;
@@ -76,7 +76,7 @@ class AotBuild {
 		var environment = CompilerClient.runtimeLibraryEnvironment(sdk),
 			cmake = () -> buildC(home, sdk, directory, output, toolchain),
 			status = 0;
-		if (!FileSystem.exists(generated) || StringTools.trim(File.getContent(generated)) != digest) {
+		if (!FileSystem.exists(generated) || File.getContent(generated).trim() != digest) {
 			if (FileSystem.exists(generated))
 				FileSystem.deleteFile(generated);
 			var previous:Null<String> = null;
@@ -197,7 +197,7 @@ class AotBuild {
 		if (!FileSystem.exists(libraries))
 			return false;
 		for (target in FileSystem.readDirectory(libraries))
-			if (StringTools.endsWith(target, "-msvc"))
+			if (target.endsWith("-msvc"))
 				return true;
 		return false;
 	}
@@ -208,7 +208,7 @@ class AotBuild {
 			var child = relative + "/" + entry;
 			if (FileSystem.isDirectory(Paths.join([home, child])))
 				collectSources(home, child, into);
-			else if (StringTools.endsWith(entry, ".hx"))
+			else if (entry.endsWith(".hx"))
 				into.push(child);
 		}
 	}

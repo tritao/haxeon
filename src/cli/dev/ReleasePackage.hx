@@ -65,9 +65,9 @@ class ReleasePackage {
 			archive = true,
 			stdlibCache = true;
 		for (argument in arguments)
-			if (StringTools.startsWith(argument, "--output="))
+			if (argument.startsWith("--output="))
 				output = absolute(argument.removePrefix("--output="));
-			else if (StringTools.startsWith(argument, "--version="))
+			else if (argument.startsWith("--version="))
 				version = argument.removePrefix("--version=");
 			else if (argument == "--no-archive")
 				archive = false;
@@ -176,7 +176,7 @@ class ReleasePackage {
 		requireShortPaths(output, name);
 		var commit = ProcessRunner.capture("git", ["-C", home, "rev-parse", "--short=12", "HEAD"]);
 		File.saveContent(Paths.join([root, Sdk.MANIFEST]),
-			Sdk.releaseManifest(version, commit.status == 0 ? StringTools.trim(commit.output) : "unknown",
+			Sdk.releaseManifest(version, commit.status == 0 ? commit.output.trim() : "unknown",
 			platform(), digest));
 		Sys.println('Staged $root' + (FileSystem.exists(native)
 			? "" : ' (without $native: run "haxeon dev aot" first to include it)'));
@@ -250,8 +250,8 @@ class ReleasePackage {
 			case _: "linux";
 		};
 		var machine = Sys.systemName() == "Windows"
-			? Sys.getEnv("PROCESSOR_ARCHITECTURE") : StringTools.trim(ProcessRunner.capture("uname",
-			["-m"]).output);
+			? Sys.getEnv("PROCESSOR_ARCHITECTURE") : ProcessRunner.capture("uname",
+			["-m"]).output.trim();
 		var processor = switch machine == null ? "" : machine.toLowerCase() {
 			case "amd64", "x86_64", "x64": "x86_64";
 			case "arm64", "aarch64": "arm64";

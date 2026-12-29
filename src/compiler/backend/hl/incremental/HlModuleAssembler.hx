@@ -667,7 +667,7 @@ class HlModuleAssembler {
 			if ((!nameId.isNone() && (present.exists(nameId) || skip.exists(nameId) || declared.exists(nameId)))
 				|| RetiredName.movedFrom(name) != null
 				|| name == "__init"
-				|| StringTools.endsWith(name, "." + IrProgramAssembler.LIVE_INITIALIZER))
+				|| name.endsWith("." + IrProgramAssembler.LIVE_INITIALIZER))
 				continue;
 			// After a restore nothing says what the last program had, so every function no build has counts as dropped.
 			var prevProgramNames = programNames;
@@ -816,7 +816,7 @@ class HlModuleAssembler {
 			var published = symbols.objectDefinition(object.name);
 			if (published == null
 				|| object.isValue
-				|| StringTools.startsWith(object.name, compiler.semantic.LambdaName.ENVIRONMENT_PREFIX))
+				|| object.name.startsWith(compiler.semantic.LambdaName.ENVIRONMENT_PREFIX))
 				continue;
 			var objectId = SymbolTable.intern(object.name);
 			var last = plannedObjects.get(objectId);

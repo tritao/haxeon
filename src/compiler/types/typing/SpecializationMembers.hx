@@ -65,7 +65,7 @@ class SpecializationMembers {
 
 	/** Whether `note` is one of those this class reads: a map operation or a read by name. */
 	public static inline function isDemandNote(note:String):Bool
-		return StringTools.startsWith(note, "$map-op:") || StringTools.startsWith(note, "$demand:");
+		return note.startsWith("$map-op:") || note.startsWith("$demand:");
 
 	/** Whether `origin`, a generic owner's declaration, is a map's owner, whose members map operations reach. */
 	public static inline function isMapOwner(origin:String):Bool
@@ -96,7 +96,7 @@ class SpecializationMembers {
 			return true;
 		if (isMapOwner(declaration.name) && MAP_ROOTS.exists(name))
 			return true;
-		if (StringTools.startsWith(name, "get_") || StringTools.startsWith(name, "set_")) {
+		if (name.startsWith("get_") || name.startsWith("set_")) {
 			var field = name.removePrefix(name.startsWith("get_") ? "get_" : "set_");
 			for (declared in declaration.fields)
 				if (declared.name == field && !declared.isStatic)
@@ -216,7 +216,7 @@ class SpecializationMembers {
 	 * lowering of a field of a `Dynamic` value, `Reflect`): each caller notes the name it passes (`callNote`).
 	 */
 	public static inline function readsForCallers(name:String):Bool
-		return StringTools.startsWith(name, "runtime.DynamicAccess.") || BY_NAME_READS.exists(name);
+		return name.startsWith("runtime.DynamicAccess.") || BY_NAME_READS.exists(name);
 
 	/**
 	 * Whether `fn` is an instance member of a `@:generic` class of `declarations` as declared, typed to check it, which never

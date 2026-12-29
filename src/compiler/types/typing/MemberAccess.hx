@@ -327,7 +327,7 @@ class MemberAccess {
 		if (!member.visibility.isInternal())
 			return null;
 		var storage = ModuleFields.storageName("");
-		return StringTools.endsWith(member.owner, storage)
+		return member.owner.endsWith(storage)
 			? member.owner.removeSuffix(storage) + "." + member.name : member.owner + "." + member.name;
 	}
 
@@ -373,7 +373,7 @@ class MemberAccess {
 	static function reachable(session:TypingSession, member:DeclaredMember, span:SourceSpan):Bool
 		return isPublic(session, member)
 			|| canAccess(session, member.owner, member.ownerMetadata, member.name, member.metadata)
-			|| (StringTools.endsWith(member.owner, ModuleFields.storageName(""))
+			|| (member.owner.endsWith(ModuleFields.storageName(""))
 			&& span.file.path == member.declaredIn.file.path);
 
 	/**
@@ -531,7 +531,7 @@ class MemberAccess {
 				for (argument in entry.arguments) {
 					var path = expressionPath(argument);
 					if (path != null
-						&& (caller == path || functionName == path || StringTools.startsWith(caller, path + ".")))
+						&& (caller == path || functionName == path || caller.startsWith(path + ".")))
 						return true;
 				}
 		return false;

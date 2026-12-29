@@ -186,7 +186,7 @@ class NativeTypeDescriptorCodec {
 			return true;
 		for (argument in node.arguments)
 			if ((argument.name == "representation"
-				|| (StringTools.startsWith(node.type, "Null<") && argument.name == "element"))
+				|| (node.type.startsWith("Null<") && argument.name == "element"))
 				&& containsFloat32(argument))
 				return true;
 		return false;
@@ -197,7 +197,7 @@ class NativeTypeDescriptorCodec {
 			return true;
 		for (argument in node.arguments)
 			if (argument.name == "representation"
-				|| (StringTools.startsWith(node.type, "Null<") && argument.name == "element"))
+				|| (node.type.startsWith("Null<") && argument.name == "element"))
 				if (defaultIntValueAccepted(argument, value))
 					return true;
 		return false;
@@ -208,14 +208,14 @@ class NativeTypeDescriptorCodec {
 			return true;
 		for (argument in node.arguments)
 			if (argument.name == "representation"
-				|| (StringTools.startsWith(node.type, "Null<") && argument.name == "element"))
+				|| (node.type.startsWith("Null<") && argument.name == "element"))
 				if (defaultTypeAccepted(argument, valueType))
 					return true;
 		return false;
 	}
 
 	static function nullableDefaultType(node:NativeTypeDescriptorField):Bool {
-		if (StringTools.startsWith(node.type, "Null<"))
+		if (node.type.startsWith("Null<"))
 			return true;
 		for (argument in node.arguments)
 			if (argument.name == "representation" && nullableDefaultType(argument))
@@ -498,7 +498,7 @@ class NativeTypeDescriptorCodec {
 			var point = digits.utf8Bytes().textIndex(count - decimalPlaces);
 			decimal = digits.slice(digits.startIndex(), point) + "." + digits.slice(point);
 		}
-		while (StringTools.endsWith(decimal, "0"))
+		while (decimal.endsWith("0"))
 			decimal = decimal.removeSuffix("0");
 		decimal = decimal.removeSuffix(".");
 		return ((bits >>> 31) == 0 ? "" : "-") + decimal;

@@ -197,7 +197,7 @@ class LspFeatureHandlers {
 	function completionItemJson(document:LspDocument, start:ByteOffset, offset:ByteOffset, label:String, kind:String,
 			detail:String, sortText:Null<String>, insertText:Null<String>):Dynamic {
 		var insertion = insertText == null ? label : insertText,
-			snippet = completionSnippets && StringTools.endsWith(insertion, "(");
+			snippet = completionSnippets && insertion.endsWith("(");
 		return {
 			label: label,
 			kind: completionKind(kind),

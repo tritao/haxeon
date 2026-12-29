@@ -85,10 +85,10 @@ class WasmModuleSupport {
 			return true;
 		var name = object.name;
 		return object.base == null && compiler.semantic.LambdaName.isCapture(name)
-			|| StringTools.startsWith(name, "$value-interface-box:")
-			|| StringTools.startsWith(name, "$optional-scalar:")
-			|| StringTools.startsWith(name, "$nullable-scalar:")
-			|| StringTools.startsWith(name, "$inline-enum:");
+			|| name.startsWith("$value-interface-box:")
+			|| name.startsWith("$optional-scalar:")
+			|| name.startsWith("$nullable-scalar:")
+			|| name.startsWith("$inline-enum:");
 	}
 
 	/** Runtime display name for `name`, collapsing `$generic:$owner:Owner[...]<...>` specializations to `Owner`. */

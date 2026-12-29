@@ -45,11 +45,11 @@ class IrClassTypeTests extends IrFunctionPass {
 
 	/** If `symbol` is a class-id helper for an instance or catch class test, returns the tested class name; else null. */
 	public static function matchedClass(symbol:String):Null<String> {
-		if (!StringTools.startsWith(symbol, PREFIX))
+		if (!symbol.startsWith(PREFIX))
 			return null;
-		if (StringTools.startsWith(symbol, CATCH_CLASS_PREFIX))
+		if (symbol.startsWith(CATCH_CLASS_PREFIX))
 			return symbol.removePrefix(CATCH_CLASS_PREFIX);
-		if (StringTools.startsWith(symbol, INSTANCE_CLASS_PREFIX))
+		if (symbol.startsWith(INSTANCE_CLASS_PREFIX))
 			return symbol.removePrefix(INSTANCE_CLASS_PREFIX);
 		return null;
 	}
@@ -173,7 +173,7 @@ class IrClassTypeTests extends IrFunctionPass {
 	 */
 	override public function fact(kind:Int, key:String):Int {
 		if (kind == RANGE_LOW || kind == RANGE_HIGH) {
-			var exact = StringTools.startsWith(key, "exact:"),
+			var exact = key.startsWith("exact:"),
 				inner = exact ? key.removePrefix("exact:") : key,
 				parts = inner.splitOnce(":") ?? {before: "", after: inner},
 				name = parts.after;
@@ -257,7 +257,7 @@ class IrClassTypeTests extends IrFunctionPass {
 
 	/** The helper of `kind` and `type`: last build's while its ranges hold (`holds`), so a body edit makes none again. */
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {
-		if (name != null && StringTools.startsWith(name, RANGE_PREFIX)) {
+		if (name != null && name.startsWith(RANGE_PREFIX)) {
 			if (made.exists(name))
 				return;
 			made.set(name, true);

@@ -364,9 +364,9 @@ class WasmArraySemantics {
 
 	/** Parse a `__value_array_{read,write,clear}_*` symbol into its access kind, width rules, and arity. */
 	public static function parseValueArrayAccess(symbol:String):ValueArrayAccessInfo {
-		var reference = StringTools.endsWith(symbol, "_ref"),
-			clear = StringTools.startsWith(symbol, "__value_array_clear_"),
-			write = clear || StringTools.startsWith(symbol, "__value_array_write_"),
+		var reference = symbol.endsWith("_ref"),
+			clear = symbol.startsWith("__value_array_clear_"),
+			write = clear || symbol.startsWith("__value_array_write_"),
 			suffix = reference ? "ref" : clear
 				? "clear" : symbol.removePrefix(write ? "__value_array_write_" : "__value_array_read_"),
 			integer = suffix == "i32" || suffix == "i64",

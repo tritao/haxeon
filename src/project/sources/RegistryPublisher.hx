@@ -215,8 +215,8 @@ class RegistryPublisher {
 		var submodules = ProcessRunner.capture("git", ["-C", directory, "submodule", "status", "--recursive", "."]);
 		if (submodules.status == 0)
 			for (line in submodules.output.split("\n"))
-				if (StringTools.startsWith(line, "-"))
-					throw new InternalError('$directory has a submodule that is not checked out (${StringTools.trim(line.removePrefix("-"))}); '
+				if (line.startsWith("-"))
+					throw new InternalError('$directory has a submodule that is not checked out (${line.removePrefix("-").trim()}); '
 						+ 'run git submodule update --init --recursive');
 		var untracked = ProcessRunner.capture("git", [
 			"-C",

@@ -760,8 +760,8 @@ class DebugAdapter {
 	function sameSourceFile(first:String, second:String):Bool {
 		first = first.split("\\").join("/").toLowerCase();
 		second = second.split("\\").join("/").toLowerCase();
-		return first == second || StringTools.endsWith(first, "/" + second)
-			|| StringTools.endsWith(second, "/" + first);
+		return first == second || first.endsWith("/" + second)
+			|| second.endsWith("/" + first);
 	}
 
 	function formatLogMessage(message:String):String {
@@ -785,7 +785,7 @@ class DebugAdapter {
 				output.append(message.slice(pos));
 				break;
 			}
-			var expression = StringTools.trim(message.slice(next, end));
+			var expression = message.slice(next, end).trim();
 			if (expression == "")
 				output.append("{}");
 			else try {
@@ -875,10 +875,10 @@ class DebugAdapter {
 		file = file.split("\\").join("/");
 		var filePath = file.toLowerCase();
 		var matches = [];
-		if (StringTools.startsWith(filePath, workspaceDirectory.toLowerCase()))
+		if (filePath.startsWith(workspaceDirectory.toLowerCase()))
 			matches.push(afterPrefix(file, workspaceDirectory));
 		for (c in classPath)
-			if (StringTools.startsWith(filePath, c.toLowerCase()))
+			if (filePath.startsWith(c.toLowerCase()))
 				matches.push(afterPrefix(file, c));
 		return matches;
 	}
@@ -1355,7 +1355,7 @@ class DebugAdapter {
 					case VClosure(_, context, _):
 						if (context != null)
 							switch (context.t) {
-								case HEnum(e) if (StringTools.startsWith(e.name ?? "", "$")):
+								case HEnum(e) if ((e.name ?? "").startsWith("$")):
 									vars.push({
 										name: "Context",
 										value: "",

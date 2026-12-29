@@ -114,7 +114,7 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 		Files.createDirectory(Paths.directory(destination)).unwrap();
 		var temporary = destination + '.extract-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}';
 		Files.createDirectory(temporary).unwrap();
-		var command = StringTools.endsWith(archive, ".zip") ? "unzip" : "tar",
+		var command = archive.endsWith(".zip") ? "unzip" : "tar",
 			arguments = command == "unzip" ? ["-q", archive, "-d", temporary] : ["-xzf", archive, "-C", temporary],
 			status = ProcessRunner.run(command, arguments, temporary, new Map());
 		if (status != 0)
@@ -130,7 +130,7 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 
 	function validateChecksum(root:String, expected:String, packageId:PackageId):Void {
 		var marker = Paths.join([root, ".haxeon-checksum"]);
-		if (!FileSystem.exists(marker) || StringTools.trim(File.getContent(marker)) != expected)
+		if (!FileSystem.exists(marker) || File.getContent(marker).trim() != expected)
 			throw new InternalError('Registry source "$packageId" failed checksum verification');
 	}
 

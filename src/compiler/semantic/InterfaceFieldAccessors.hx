@@ -57,7 +57,7 @@ class InterfaceFieldAccessors {
 
 	/** Whether `name` is a hidden accessor of a physical variable (`$get_x`, `$set_x`). */
 	public static function isHiddenAccessor(name:String):Bool
-		return StringTools.startsWith(name, GET_PREFIX) || StringTools.startsWith(name, SET_PREFIX);
+		return name.startsWith(GET_PREFIX) || name.startsWith(SET_PREFIX);
 
 	/** The variable the hidden accessor `name` reads or writes (`x` of `$get_x`), or null when `name` is not one. */
 	public static function hiddenVariable(name:String):Null<String>
@@ -65,7 +65,7 @@ class InterfaceFieldAccessors {
 
 	/** Whether the hidden accessor `name` writes its variable (`$set_x`). */
 	public static function isHiddenSetter(name:String):Bool
-		return StringTools.startsWith(name, SET_PREFIX);
+		return name.startsWith(SET_PREFIX);
 
 	/**
 	 * The access of a side of `field` as Haxe reads it: a plain `var` is `default` on both, a `final` is `default` to read and

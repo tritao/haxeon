@@ -507,5 +507,5 @@ class CxxProjection {
 	}
 
 	static function escape(value:String):String
-		return StringTools.replace(StringTools.replace(value, "\\", "\\\\"), '"', '\\"');
+		return value.replace("\\", "\\\\").replace('"', '\\"');
 }

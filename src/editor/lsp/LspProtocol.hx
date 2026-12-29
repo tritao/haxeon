@@ -530,7 +530,7 @@ class LspProtocol {
 			arguments:Array<Dynamic> = rawArguments == null ? [] : cast rawArguments;
 		if (!(arguments is Array))
 			throw new InternalError('Field "arguments" must be an array');
-		if (!StringTools.startsWith(command, "haxeon.profiler."))
+		if (!command.startsWith("haxeon.profiler."))
 			throw new LspRequestError(-32602, 'Unsupported command "$command"');
 		return profiler.execute(command, arguments);
 	}
@@ -841,7 +841,7 @@ class LspProtocol {
 
 	/** Whether `path` is a placeholder module's (`ModuleReachability.placeholder`), which no client can open. */
 	static function placeholderPath(path:String):Bool
-		return StringTools.startsWith(path, compiler.modules.ModuleReachability.PLACEHOLDER_PREFIX);
+		return path.startsWith(compiler.modules.ModuleReachability.PLACEHOLDER_PREFIX);
 
 	function locationJson(path:String, start:Int, end:Int, ?source:SourceFile):Dynamic {
 		var target = source == null ? sourceForPath(path) : source;

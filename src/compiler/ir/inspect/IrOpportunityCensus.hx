@@ -134,7 +134,7 @@ class IrOpportunityCensus {
 			if (body.blockCount() == 1
 				&& instructionCount(body, 0) <= budget
 				&& fn.name != program.entryPoint
-				&& !StringTools.startsWith(fn.name, "__")) {
+				&& !fn.name.startsWith("__")) {
 				var recursive = false;
 				forEachInstruction(body, 0, row -> switch body.opcode(row) {
 					case IrOpcode.Call if (body.symbol(row).name == fn.name):
@@ -293,7 +293,7 @@ class IrOpportunityCensus {
 						if (localUses(body, output))
 							count(6);
 						allocations.push(allocationInfo(body, output, objects, allowInline));
-					case IrOpcode.Call if (StringTools.startsWith(body.symbol(row).name, "__array_alloc_")):
+					case IrOpcode.Call if (body.symbol(row).name.startsWith("__array_alloc_")):
 						count(5);
 						if (localUses(body, output))
 							count(6);

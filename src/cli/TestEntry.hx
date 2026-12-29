@@ -69,7 +69,7 @@ class TestEntry {
 		// A source root holding the build directory would claim the entry as one of its own modules, under another name.
 		var built = Paths.addTrailingSlash(Paths.normalize(FileSystem.absolutePath(project.buildDirectory)));
 		for (root in project.rootPackage.sourceRoots)
-			if (StringTools.startsWith(built, Paths.addTrailingSlash(Paths.normalize(FileSystem.absolutePath(root)))))
+			if (built.startsWith(Paths.addTrailingSlash(Paths.normalize(FileSystem.absolutePath(root)))))
 				throw new UsageError('${project.manifestPath}: source root $root holds the build directory; keep the tests\' sources in a directory of their own, such as src');
 		var entryPath = Paths.join([directory, MODULE + ".hx"]),
 			content = target.isWasm() ? wasmSource(tests, wasmFilter) : source(tests);
@@ -96,7 +96,7 @@ class TestEntry {
 			enabled = ConditionalCompilation.defineMap(defines);
 		files.sort(Reflect.compare);
 		for (path in files) {
-			if (!StringTools.endsWith(path, ".hx"))
+			if (!path.endsWith(".hx"))
 				continue;
 			var file = new SourceFile(path, File.getContent(path)),
 				conditional = ConditionalCompilation.process(file, enabled),
@@ -131,7 +131,7 @@ class TestEntry {
 
 	static function isResultReturn(type:AstType):Bool
 		return switch type {
-			case AppliedType(name, arguments) if ((name == "Result" || StringTools.endsWith(name, ".Result"))
+			case AppliedType(name, arguments) if ((name == "Result" || name.endsWith(".Result"))
 				&& arguments.length == 2 && arguments[0].match(VoidType)):
 				true;
 			default:

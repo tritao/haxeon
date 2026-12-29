@@ -77,15 +77,15 @@ class PrivateDeclarationChecker {
 				candidate("field", field.name, field.metadata, field.span, field.nameSpan);
 		for (method in methods)
 			if (!method.visibility.reachable(false) && method.isOverride != true && method.isExtern != true
-				&& IMPLICIT.indexOf(method.name) < 0 && !StringTools.startsWith(method.name, "get_")
-				&& !StringTools.startsWith(method.name, "set_"))
+				&& IMPLICIT.indexOf(method.name) < 0 && !method.name.startsWith("get_")
+				&& !method.name.startsWith("set_"))
 				candidate(method.isStatic ? "function" : "method", method.name, method.metadata ?? [], method.span,
 					method.nameSpan);
 	}
 
 	function candidate(what:String, name:String, metadata:Array<AstMetadata>, span:SourceSpan,
 			nameSpan:Null<SourceSpan>):Void {
-		if (span.file.origin != file || StringTools.startsWith(name, "_"))
+		if (span.file.origin != file || name.startsWith("_"))
 			return;
 		for (entry in metadata)
 			if (entry.name != compiler.WarningRule.WarningSuppressions.METADATA)

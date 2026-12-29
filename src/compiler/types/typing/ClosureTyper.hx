@@ -257,7 +257,7 @@ class ClosureTyper {
 			for (name in freeVariables.keys())
 				if (freeBinding(name) == null) {
 					var method = bodyTyper.lexicalMethod(name);
-					if (name == "abstract" || name == "super" || StringTools.startsWith(name, "super.")
+					if (name == "abstract" || name == "super" || name.startsWith("super.")
 						|| (method != null && !method.isStatic) || (receiverType != null
 						&& bodyTyper.findFieldType(receiverType, name) != null)) {
 						usesReceiver = true;
@@ -401,7 +401,7 @@ class ClosureTyper {
 			context.asyncTaskType = asyncTaskType;
 		}
 		var isStep = !isAsync && outerContext.inAsyncLowering && span.generatedReason != null
-			&& StringTools.startsWith(span.generatedReason ?? "", AsyncPlan.STEP_REASON);
+			&& (span.generatedReason ?? "").startsWith(AsyncPlan.STEP_REASON);
 		if (isStep)
 			context.inAsyncLowering = true;
 		if (session.immediateLambda != span)
@@ -528,7 +528,7 @@ class ClosureTyper {
 			session.borrowedViews.check(compactBody, lambdaArguments, TVoid, usedBuilder.lastBorrowedExprIds, span,
 				captures, states == null ? null : states.plan);
 			if (made != null
-				&& (StringTools.startsWith(made, "async:defer:") || StringTools.startsWith(made, "async:scoped:")))
+				&& (made.startsWith("async:defer:") || made.startsWith("async:scoped:")))
 				session.borrowedViews.recordCleanup(lambdaName, compactBody, captures);
 		}
 		if (session.recordsLambdaTrailingValues && span.generatedReason == null

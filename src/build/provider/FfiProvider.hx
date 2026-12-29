@@ -26,7 +26,7 @@ class FfiProvider {
 		var ci = Sys.getEnv("CI");
 		if (ci == null)
 			return false;
-		var lower = StringTools.trim(ci).toLowerCase();
+		var lower = ci.trim().toLowerCase();
 		return lower == "true" || lower == "1";
 	}
 

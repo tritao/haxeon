@@ -29,8 +29,8 @@ class IrValueArrayElementRewrite {
 	 * test only: what a helper is, its declaration says (`IrValueArrayElements.isBoundary`, `IrVerifier.isValueArrayOperation`).
 	 */
 	public static function isValueArrayName(name:String):Bool
-		return StringTools.startsWith(name, "$value-array") || StringTools.startsWith(name, "__value_array_")
-			|| StringTools.startsWith(name, "__value_iterator_");
+		return name.startsWith("$value-array") || name.startsWith("__value_array_")
+			|| name.startsWith("__value_iterator_");
 
 	/** Whether `name` is an operation of generated IR that this rewrite resolves (`CLEAR_SLOT`, `REMOVE_AT`). */
 	public static inline function isLogicalOperation(name:String):Bool

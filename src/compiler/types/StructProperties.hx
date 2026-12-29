@@ -228,7 +228,7 @@ class StructProperties {
 		};
 
 	static function isRawPointer(name:String):Bool
-		return name == "RawPtr" || StringTools.endsWith(name, ".RawPtr");
+		return name == "RawPtr" || name.endsWith(".RawPtr");
 
 	static function isTargetDependentScalarName(name:String):Bool
 		return switch name {

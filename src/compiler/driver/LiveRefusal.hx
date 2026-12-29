@@ -28,7 +28,7 @@ class LiveRefusal {
 
 	/** The record `text` holds, or null when it is not one. */
 	public static function parse(text:String):Null<LiveRefusal> {
-		var fields = StringTools.trim(text).split(":");
+		var fields = text.trim().split(":");
 		if (fields.length != 3)
 			return null;
 		var running = Std.parseInt(fields[1]), refused = Std.parseInt(fields[2]);

@@ -416,7 +416,7 @@ class IrInterpreter {
 		if (fn != null)
 			return execute(fn, args);
 		var result = executeNative(name, args);
-		if (StringTools.startsWith(name, "__array_alloc_") && name != "__array_alloc_typed_ref"
+		if (name.startsWith("__array_alloc_") && name != "__array_alloc_typed_ref"
 			&& (result is InterpArray))
 			switch outType {
 				case Array(element):
@@ -427,9 +427,9 @@ class IrInterpreter {
 				default:
 			}
 		if (count > 0
-			&& (StringTools.startsWith(name, "__array_copy_")
-			|| StringTools.startsWith(name, "__array_slice_")
-			|| StringTools.startsWith(name, "__array_concat_")))
+			&& (name.startsWith("__array_copy_")
+			|| name.startsWith("__array_slice_")
+			|| name.startsWith("__array_concat_")))
 			switch inputType(0) {
 				case Array(element): copyArrayRangeValues(interpArray(result), element);
 				default:

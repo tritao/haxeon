@@ -120,7 +120,7 @@ class SourceLineMap {
 
 	/** Twice the characters two lines have in common, in order, over their total length, leading and trailing spaces aside. */
 	public static function similarity(left:String, right:String):Float {
-		var a = StringTools.trim(left), b = StringTools.trim(right);
+		var a = left.trim(), b = right.trim();
 		if (a == b)
 			return 1.0;
 		// Compared by UTF-16 code unit.

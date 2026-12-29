@@ -288,7 +288,7 @@ class CxxSubsetValidator {
 				message: 'member ${method.qualifiedName} is ${method.access} and cannot be projected',
 				span: method.span
 			});
-		if (StringTools.startsWith(method.name, "operator"))
+		if (method.name.startsWith("operator"))
 			diagnostics.push({
 				code: "CXX009",
 				message: 'member-function operator ${method.qualifiedName} is unsupported',

@@ -65,7 +65,7 @@ class BuildCacheLoader {
 	}
 
 	static function resolveBuildCache(explicit:Null<String>):CacheSetting {
-		var value = explicit != null ? StringTools.trim(explicit)
+		var value = explicit != null ? explicit.trim()
 			: firstNonEmptyEnv("HAXEON_BUILD_CACHE", "HAXEON_QUERY_STORE");
 		if (value == null || value == "" || value == "on")
 			return Auto;
@@ -77,7 +77,7 @@ class BuildCacheLoader {
 	static function resolveUnitCacheRoots(explicit:Null<String>, stdlib:String):Null<Array<String>> {
 		var candidates:Array<String> = [];
 		if (explicit != null) {
-			var trimmed = StringTools.trim(explicit);
+			var trimmed = explicit.trim();
 			if (trimmed == "off")
 				return null;
 			if (trimmed != "" && trimmed != "on")
@@ -136,7 +136,7 @@ class BuildCacheLoader {
 				continue;
 			var candidates:Array<{path:String, mtime:Float}> = [];
 			for (entry in files) {
-				if (!StringTools.endsWith(entry, CompilationUnitCache.FILE_EXTENSION))
+				if (!entry.endsWith(CompilationUnitCache.FILE_EXTENSION))
 					continue;
 				var fullPath = Paths.join([stdlibUnitDir, entry]);
 				try {
@@ -198,12 +198,12 @@ class BuildCacheLoader {
 
 	static function firstNonEmptyEnv(primary:String, ?fallback:String):Null<String> {
 		var value = Sys.getEnv(primary);
-		if (value != null && StringTools.trim(value) != "")
-			return StringTools.trim(value);
+		if (value != null && value.trim() != "")
+			return value.trim();
 		if (fallback != null && fallback != "") {
 			value = Sys.getEnv(fallback);
-			if (value != null && StringTools.trim(value) != "")
-				return StringTools.trim(value);
+			if (value != null && value.trim() != "")
+				return value.trim();
 		}
 		return null;
 	}
@@ -292,7 +292,7 @@ class BuildCacheLoader {
 
 	static function targetFromDefines(defines:Array<String>):String {
 		for (define in defines)
-			if (StringTools.startsWith(define, "target="))
+			if (define.startsWith("target="))
 				return define.removePrefix("target=");
 		return "hl";
 	}
@@ -300,7 +300,7 @@ class BuildCacheLoader {
 	static function normalizeDefines(defines:Array<String>, target:String):Array<String> {
 		var hasTarget = false;
 		for (define in defines)
-			if (StringTools.startsWith(define, "target=")) {
+			if (define.startsWith("target=")) {
 				hasTarget = true;
 				break;
 			}
@@ -337,13 +337,13 @@ class BuildCacheLoader {
 	}
 
 	static function isWasmHostFfiPath(path:String):Bool {
-		var normalized = StringTools.replace(path, "\\", "/");
-		if (StringTools.endsWith(normalized, "runtime/wasm/HaxeonHost.hxi")
-			|| StringTools.endsWith(normalized, "runtime/wasm/HaxeonHost.hxmap")
+		var normalized = path.replace("\\", "/");
+		if (normalized.endsWith("runtime/wasm/HaxeonHost.hxi")
+			|| normalized.endsWith("runtime/wasm/HaxeonHost.hxmap")
 			|| WasmBuiltinRuntime.isBuiltinHostFfiPath(normalized))
 			return true;
 		for (file in WasmBuiltinRuntime.hostInterfaceFiles())
-			if (StringTools.endsWith(normalized, "runtime/wasm/" + file))
+			if (normalized.endsWith("runtime/wasm/" + file))
 				return true;
 		return false;
 	}

@@ -73,9 +73,8 @@ class WasmRuntimeAbi {
 		};
 
 	static function callOperation(name:String):Null<WasmRuntimeOperation>
-		return if (StringTools.startsWith(name, "__array_alloc_")) AllocateArray;
-	else if (StringTools.startsWith(name,
-		"__array_") || name == "__haxeon_alloc") Allocate;
-	else if (StringTools.startsWith(name, "__string_")) StringOperation;
+		return if (name.startsWith("__array_alloc_")) AllocateArray;
+	else if (name.startsWith("__array_") || name == "__haxeon_alloc") Allocate;
+	else if (name.startsWith("__string_")) StringOperation;
 	else null;
 }

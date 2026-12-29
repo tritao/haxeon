@@ -243,7 +243,7 @@ class CHeaderImporter {
 		var userDeclaration = annotatedEnumName != null
 			|| annotatedFlagsName != null
 			|| (name != null
-			&& !StringTools.startsWith(name, "__")
+			&& !name.startsWith("__")
 			&& (kind == "TypedefDecl" || kind == "RecordDecl" || kind == "FunctionDecl" || kind == "EnumDecl"
 			|| kind == "EnumConstantDecl"));
 		if (userDeclaration && isUserDeclaration(node, roots, currentFile)) {
@@ -325,7 +325,7 @@ class CHeaderImporter {
 					return null;
 				var callback = functionPointer(qualified);
 				if (hasAnnotation(node, "hxi:opaque")) {
-					if (!StringTools.startsWith(qualified, "struct ")
+					if (!qualified.startsWith("struct ")
 						|| layouts.exists(qualified.removePrefix("struct ")))
 						throw new InternalError('${ClangAstTools.declarationLocation(node)}: hxi:opaque requires an incomplete struct typedef');
 					addDocumentation(documentation, name, node);
@@ -361,7 +361,7 @@ class CHeaderImporter {
 				}
 				if (ClangAstTools.boolField(node, "_hxiEnumAlias"))
 					return null;
-				if (!StringTools.startsWith(qualified, "struct ") && !StringTools.startsWith(qualified, "enum ")) {
+				if (!qualified.startsWith("struct ") && !qualified.startsWith("enum ")) {
 					requireNaturalLayout(node, 'typedef "$name"');
 					addDocumentation(documentation, name, node);
 					return Alias(name, typeFromProjection(mapType(qualified)), sourceSpan(node));
@@ -386,7 +386,7 @@ class CHeaderImporter {
 					if (fieldName == null || qualifiedType == null)
 						continue;
 					requireNaturalLayout(entry, 'field "$name.$fieldName"');
-					if (StringTools.endsWith(qualifiedType, "[]"))
+					if (qualifiedType.endsWith("[]"))
 						throw new InternalError('${ClangAstTools.declarationLocation(entry)}: unsupported flexible array field "$fieldName"');
 					addDocumentation(documentation, '$name.$fieldName', entry, previousFieldEnd);
 					previousFieldEnd = endOffset(entry);
@@ -424,7 +424,7 @@ class CHeaderImporter {
 						ClangAstTools.stringField(type, "desugaredQualType")),
 					callConvention = callingConvention(rawSignature),
 					signature = stripCallingConvention(rawSignature),
-					result = StringTools.trim(signature.splitOnce("(")?.before ?? ""),
+					result = (signature.splitOnce("(")?.before ?? "").trim(),
 					borrowedUtf8 = hasAnnotation(node, "hxi:returns_borrowed_utf8"),
 					borrowed = hasAnnotation(node, "hxi:borrowed"),
 					owned = hasAnnotation(node, "hxi:owned");
@@ -545,7 +545,7 @@ class CHeaderImporter {
 			if ((attributedArray || switch direction.direction {
 				case OutBuffer(_): true;
 				case _: false;
-			}) && !StringTools.startsWith(projected, "nullable<"))
+			}) && !projected.startsWith("nullable<"))
 				projected = 'nullable<$projected>';
 		}
 		return {
@@ -676,9 +676,9 @@ class CHeaderImporter {
 	}
 
 	static function typeFromProjection(value:String):HxiType {
-		value = StringTools.trim(value);
+		value = value.trim();
 		for (wrapper in ["ptr", "const", "nullable"])
-			if (StringTools.startsWith(value, wrapper + "<") && StringTools.endsWith(value, ">")) {
+			if (value.startsWith(wrapper + "<") && value.endsWith(">")) {
 				var element = typeFromProjection(value.removePrefix(wrapper + "<").removeSuffix(">"));
 				return switch wrapper {
 					case "ptr": Pointer(element);
@@ -686,7 +686,7 @@ class CHeaderImporter {
 					default: Nullable(element);
 				};
 			}
-		if (StringTools.startsWith(value, "array<") && StringTools.endsWith(value, ">")) {
+		if (value.startsWith("array<") && value.endsWith(">")) {
 			var inner = value.removePrefix("array<").removeSuffix(">"),
 				depth = 0,
 				separator:Null<std.text.TextIndex> = null;
@@ -704,7 +704,7 @@ class CHeaderImporter {
 			if (separator == null)
 				throw new InternalError('Invalid imported HXI array type "$value"');
 			var element = typeFromProjection(inner.slice(inner.startIndex(), separator)),
-				length = Std.parseInt(StringTools.trim(inner.slice(inner.indexAfter(separator))));
+				length = Std.parseInt(inner.slice(inner.indexAfter(separator)).trim());
 			if (length == null)
 				throw new InternalError('Invalid imported HXI array length in "$value"');
 			return Array(element, length);
@@ -780,7 +780,7 @@ class CHeaderImporter {
 
 	static function validateHandle(name:String, qualified:String, layouts:Map<String, CLayout>,
 			records:Map<String, Dynamic>):Void {
-		if (!StringTools.startsWith(qualified, "struct ")) {
+		if (!qualified.startsWith("struct ")) {
 			if (mapType(qualified) != "u32")
 				throw new InternalError('Handle "$name" must use uint32_t storage');
 			return;
@@ -972,13 +972,13 @@ class CHeaderImporter {
 		var callConvention = callingConvention(type);
 		type = stripCallingConvention(type);
 		var pattern = ~/^(.+)\(\s*\*\s*\)\s*\((.*)\)$/;
-		if (!pattern.match(StringTools.trim(type)))
+		if (!pattern.match(type.trim()))
 			return null;
-		var arguments = StringTools.trim(pattern.matched(2));
+		var arguments = pattern.matched(2).trim();
 		return {
-			result: StringTools.trim(pattern.matched(1)),
+			result: pattern.matched(1).trim(),
 			arguments: (arguments == ""
-				|| arguments == "void") ? [] : [for (argument in arguments.split(",")) StringTools.trim(argument)],
+				|| arguments == "void") ? [] : [for (argument in arguments.split(",")) argument.trim()],
 			callConvention: callConvention
 		};
 	}
@@ -1004,33 +1004,33 @@ class CHeaderImporter {
 	}
 
 	static function stripCallingConvention(type:String):String {
-		type = StringTools.replace(type, " __attribute__((stdcall))", "");
-		type = StringTools.replace(type, " __attribute__((cdecl))", "");
-		type = StringTools.replace(type, " __stdcall", "");
-		type = StringTools.replace(type, " __cdecl", "");
-		return StringTools.trim(type);
+		type = type.replace(" __attribute__((stdcall))", "");
+		type = type.replace(" __attribute__((cdecl))", "");
+		type = type.replace(" __stdcall", "");
+		type = type.replace(" __cdecl", "");
+		return type.trim();
 	}
 
 	static function mapType(value:String):String {
-		value = StringTools.trim(value);
-		if (StringTools.endsWith(value, " _Nullable"))
+		value = value.trim();
+		if (value.endsWith(" _Nullable"))
 			return 'nullable<${mapType(value.removeSuffix(" _Nullable"))}>';
-		if (StringTools.endsWith(value, " _Nonnull"))
+		if (value.endsWith(" _Nonnull"))
 			return mapType(value.removeSuffix(" _Nonnull"));
-		if (StringTools.endsWith(value, "]")) {
+		if (value.endsWith("]")) {
 			var array = value.splitOnceLast("[");
 			if (array == null || array.after == "]")
 				throw new InternalError('Unsupported flexible array type "$value"');
 			return 'array<${mapType(array.before)}, ${array.after.removeSuffix("]")}>';
 		}
-		if (StringTools.endsWith(value, "*")) {
-			var pointee = StringTools.trim(value.removeSuffix("*")),
+		if (value.endsWith("*")) {
+			var pointee = value.removeSuffix("*").trim(),
 				qualifiedPointer = ~/^(.*)\*\s*const$/;
 			if (qualifiedPointer.match(pointee))
 				return 'ptr<const<ptr<${mapType(qualifiedPointer.matched(1))}>>>';
 			return 'ptr<${mapType(pointee)}>';
 		}
-		if (StringTools.startsWith(value, "const "))
+		if (value.startsWith("const "))
 			return 'const<${mapType(value.removePrefix("const "))}>';
 		return switch value {
 			case "hxi_utf8": "utf8";
@@ -1061,7 +1061,7 @@ class CHeaderImporter {
 			case "intptr_t": "isize";
 			case "uintptr_t": "usize";
 			case "size_t": "usize";
-			default: StringTools.startsWith(value, "struct ")
+			default: value.startsWith("struct ")
 				? value.removePrefix("struct ") : value.removePrefix("enum ");
 		}
 	}
@@ -1090,7 +1090,7 @@ class CHeaderImporter {
 	}
 
 	static function projectedIntegerValue(node:Dynamic, value:String, allowUnsigned64:Bool = false):String {
-		if (allowUnsigned64 && StringTools.startsWith(value, "-")) {
+		if (allowUnsigned64 && value.startsWith("-")) {
 			var parsedNegative = parseProjectedInt64(value);
 			if (Int64.compare(parsedNegative, parseProjectedInt64("-9223372036854775808")) < 0)
 				throw new InternalError('${ClangAstTools.declarationLocation(node)}: flag constant "$value" does not fit a 64-bit Haxe Int64');
@@ -1193,7 +1193,7 @@ class CHeaderImporter {
 		currentFile = ClangAstTools.pathKey(currentFile);
 		for (root in roots)
 			if (currentFile == ClangAstTools.pathKey(root)
-				|| StringTools.startsWith(currentFile, ClangAstTools.pathKey(root) + "/"))
+				|| currentFile.startsWith(ClangAstTools.pathKey(root) + "/"))
 				return true;
 		return false;
 	}

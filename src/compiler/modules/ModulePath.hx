@@ -37,7 +37,7 @@ class ModulePath {
 	 * A file whose declaration names neither keeps the prefixed name, which nothing resolves.
 	 */
 	public static function inPackageRoot(relative:String, packageName:String, declared:String):String {
-		if (relative == packageName || StringTools.startsWith(relative, packageName + "."))
+		if (relative == packageName || relative.startsWith(packageName + "."))
 			return relative;
 		var prefixed = packageName + "." + relative,
 			parent = QualifiedName.parent(relative),
@@ -85,7 +85,7 @@ class ModulePath {
 		var end = after;
 		while (end < length && text.utf8Bytes().get(end) != ";".code)
 			end++;
-		return end == length ? "" : StringTools.trim(text.utf8Bytes().slice(after, end));
+		return end == length ? "" : text.utf8Bytes().slice(after, end).trim();
 	}
 
 	/**

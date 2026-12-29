@@ -491,8 +491,8 @@ class CliHelp {
 		if (words.length == 2) {
 			if (words[0] == "workspace" && WorkspaceOptions.COMMANDS.indexOf(words[1]) >= 0) {
 				var workspaceHelp = command("workspace");
-				return workspaceHelp == null ? null : StringTools.replace(workspaceHelp,
-					WorkspaceOptions.COMMANDS.join("|"), words[1]);
+				return workspaceHelp == null
+					? null : workspaceHelp.replace(WorkspaceOptions.COMMANDS.join("|"), words[1]);
 			}
 			return SUBCOMMAND_HELP.get(name);
 		}

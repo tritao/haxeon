@@ -359,7 +359,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		return switch aspect {
 			case Shape | TypeKind | GenericMembers | Case: true;
 			case Kind: name != DeclarationPrints.KIND_FUNCTIONS && name != KIND_ACCESSORS
-				&& !StringTools.startsWith(name, "overrides:");
+				&& !name.startsWith("overrides:");
 			case Body | OwnerBody | Snapshot | Location | Purity | NoReturn | Unit | WireShape | WireAliases
 				| Signature | Members | ClassField | Initializer: false;
 		};

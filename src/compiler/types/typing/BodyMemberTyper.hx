@@ -1006,7 +1006,7 @@ class BodyMemberTyper {
 
 	static function rawPointerPointeeType(typer:BodyTyper, type:CompilerType):Null<CompilerType>
 		return switch type {
-			case TAbstract(name, arguments, _) if (name.name == "RawPtr" || StringTools.endsWith(name.name, ".RawPtr")):
+			case TAbstract(name, arguments, _) if (name.name == "RawPtr" || name.name.endsWith(".RawPtr")):
 				arguments.length == 1 ? arguments[0] : null;
 			case _:
 				null;

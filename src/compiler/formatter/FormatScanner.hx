@@ -85,7 +85,7 @@ class FormatScanner {
 				while (lineEnd < source.length && source.get(lineEnd) != "\r".code && source.get(lineEnd) != "\n".code)
 					lineEnd++;
 				var lineText = file.slice(position, lineEnd),
-					lineKind = StringTools.startsWith(lineText, "///")
+					lineKind = lineText.startsWith("///")
 						? FormatTokenKind.DocComment : FormatTokenKind.LineComment;
 				push(result, lineKind, position, lineEnd);
 				position = lineEnd;
@@ -99,7 +99,7 @@ class FormatScanner {
 				if (blockEnd + 1 < source.length)
 					blockEnd += 2;
 				var blockText = file.slice(position, blockEnd),
-					blockKind = StringTools.startsWith(blockText, "/**")
+					blockKind = blockText.startsWith("/**")
 						? FormatTokenKind.DocComment : FormatTokenKind.BlockComment;
 				push(result, blockKind, position, blockEnd);
 				position = blockEnd;

@@ -63,7 +63,7 @@ class ColdColors {
 		texts.remove(uri);
 		if (method == "textDocument/didClose")
 			awaited.remove(uri);
-		else if (cold && method == "textDocument/didOpen" && (rawText is String) && StringTools.endsWith(uri, ".hx"))
+		else if (cold && method == "textDocument/didOpen" && (rawText is String) && uri.endsWith(".hx"))
 			texts.set(uri, new LspDocument(uri, FileUri.toPath(uri), 0, cast rawText));
 		mutex.release();
 	}

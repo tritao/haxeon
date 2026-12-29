@@ -19,7 +19,7 @@ class LambdaSyntax {
 	public static function annotated(expression:AstExpression):Null<AstExpression> {
 		return switch expression {
 			case BlockExpression(statements, Variable(name, _), _) if (statements.length == 1
-				&& StringTools.startsWith(name, TYPED_LAMBDA_PREFIX)):
+				&& name.startsWith(TYPED_LAMBDA_PREFIX)):
 				switch statements[0] {
 					case VarDeclaration(local, FunctionType(_, _, _), value, _, _) if (local == name): value;
 					default: null;

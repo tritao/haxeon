@@ -68,7 +68,7 @@ class NoCompatLint {
 			return;
 		}
 		var doc:Dynamic = try {
-			StringTools.endsWith(manifest, ".toml") ? TomlDocument.parse(content) : Json.parse(content);
+			manifest.endsWith(".toml") ? TomlDocument.parse(content) : Json.parse(content);
 		} catch (error:Exception) {
 			findings.push({path: manifest, line: 1, message: 'unreadable manifest: $error'});
 			return;
@@ -97,9 +97,9 @@ class NoCompatLint {
 	static function compatLine(content:String):Int {
 		var lines = content.split("\n");
 		for (index in 0...lines.length) {
-			var trimmed = StringTools.trim(lines[index]);
-			if (StringTools.startsWith(trimmed, "compat ") || StringTools.startsWith(trimmed, "compat=")
-				|| StringTools.startsWith(trimmed, '"compat"'))
+			var trimmed = lines[index].trim();
+			if (trimmed.startsWith("compat ") || trimmed.startsWith("compat=")
+				|| trimmed.startsWith('"compat"'))
 				return index + 1;
 		}
 		return 1;

@@ -34,37 +34,37 @@ class AuditMain {
 			keptDeclarations:Array<String> = [],
 			dependencyPaths:Array<String> = [];
 		for (argument in arguments)
-			if (StringTools.startsWith(argument, "--target="))
+			if (argument.startsWith("--target="))
 				targets.push(argument.removePrefix("--target="));
-			else if (StringTools.startsWith(argument, "--include="))
+			else if (argument.startsWith("--include="))
 				includes.push(argument.removePrefix("--include="));
-			else if (StringTools.startsWith(argument, "--define="))
+			else if (argument.startsWith("--define="))
 				defines.push(argument.removePrefix("--define="));
-			else if (StringTools.startsWith(argument, "--format="))
+			else if (argument.startsWith("--format="))
 				format = argument.removePrefix("--format=");
-			else if (StringTools.startsWith(argument, "--profile="))
+			else if (argument.startsWith("--profile="))
 				profile = argument.removePrefix("--profile=");
-			else if (StringTools.startsWith(argument, "--output="))
+			else if (argument.startsWith("--output="))
 				output = argument.removePrefix("--output=");
-			else if (StringTools.startsWith(argument, "--library="))
+			else if (argument.startsWith("--library="))
 				library = argument.removePrefix("--library=");
-			else if (StringTools.startsWith(argument, "--interface="))
+			else if (argument.startsWith("--interface="))
 				interfaceName = argument.removePrefix("--interface=");
-			else if (StringTools.startsWith(argument, "--depends="))
+			else if (argument.startsWith("--depends="))
 				dependencies.push(argument.removePrefix("--depends="));
-			else if (StringTools.startsWith(argument, "--dependency-hxi="))
+			else if (argument.startsWith("--dependency-hxi="))
 				dependencyPaths.push(argument.removePrefix("--dependency-hxi="));
-			else if (StringTools.startsWith(argument, "--source-label="))
+			else if (argument.startsWith("--source-label="))
 				sourceLabel = argument.removePrefix("--source-label=");
-			else if (StringTools.startsWith(argument, "--exclude-header="))
+			else if (argument.startsWith("--exclude-header="))
 				excludedHeaders.push(argument.removePrefix("--exclude-header="));
-			else if (StringTools.startsWith(argument, "--exclude-declaration="))
+			else if (argument.startsWith("--exclude-declaration="))
 				excludedDeclarations.push(argument.removePrefix("--exclude-declaration="));
-			else if (StringTools.startsWith(argument, "--keep-declaration="))
+			else if (argument.startsWith("--keep-declaration="))
 				keptDeclarations.push(argument.removePrefix("--keep-declaration="));
-			else if (StringTools.startsWith(argument, "--inputs-sha256="))
+			else if (argument.startsWith("--inputs-sha256="))
 				inputsSha256 = argument.removePrefix("--inputs-sha256=");
-			else if (StringTools.startsWith(argument, "--"))
+			else if (argument.startsWith("--"))
 				throw new InternalError('Unknown FFI audit option "$argument"');
 			else
 				paths.push(argument);

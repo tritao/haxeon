@@ -460,7 +460,7 @@ class GenericInstantiation {
 			return null;
 		var arguments = fn.arguments;
 		for (parameter in request.substitutions.keys())
-			if (StringTools.startsWith(parameter, ITERATION_ARGUMENT)) {
+			if (parameter.startsWith(ITERATION_ARGUMENT)) {
 				var index = Std.parseInt(parameter.removePrefix(ITERATION_ARGUMENT));
 				if (index == null || index < 0 || index >= arguments.length)
 					return null;
@@ -484,8 +484,7 @@ class GenericInstantiation {
 			if (mine == theirs)
 				continue;
 			var same = mine.name == theirs.name && switch [mine.type, theirs.type] {
-				case [NamedType(left), NamedType(right)]: left == right && StringTools.startsWith(left,
-					ITERATION_ARGUMENT);
+				case [NamedType(left), NamedType(right)]: left == right && left.startsWith(ITERATION_ARGUMENT);
 				default: false;
 			}
 			if (!same)
@@ -519,7 +518,7 @@ class GenericInstantiation {
 		if (policies.indexOf(GenericSpecializationPolicy.CONSTRAINED) >= 0)
 			return true;
 		for (parameter in substitutions.keys())
-			if (StringTools.startsWith(parameter, ITERATION_ARGUMENT))
+			if (parameter.startsWith(ITERATION_ARGUMENT))
 				return true;
 		var constants = session.keyPaths.constantsOf(name);
 		return constants != null && constants.iterator().hasNext();

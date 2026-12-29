@@ -69,7 +69,7 @@ class ModuleFunctionEdges {
 	 */
 	public static function generatedTypeName(name:String):Bool
 		return compiler.semantic.GeneratedNames.isSpecialization(name)
-			|| StringTools.startsWith(name, compiler.types.typing.enums.EnumInterfaceAdapter.PREFIX)
+			|| name.startsWith(compiler.types.typing.enums.EnumInterfaceAdapter.PREFIX)
 			|| name.contains(compiler.types.typing.enums.EnumRuntimeType.SEPARATOR)
 			|| name.contains(compiler.types.typing.keypaths.KeyPathRuntime.CACHE_SEPARATOR);
 
@@ -101,7 +101,7 @@ class ModuleFunctionEdges {
 			// (`requestCreator`), not that specialization: it counts as the other helpers do, and retains the specialization,
 			// which often nothing else names.
 			var owner = root == null ? null : root.physicalOwner,
-				enumHash = StringTools.startsWith(name, compiler.types.typing.enums.EnumEqualityGenerator.CREATE_PREFIX)
+				enumHash = name.startsWith(compiler.types.typing.enums.EnumEqualityGenerator.CREATE_PREFIX)
 					? null : compiler.types.typing.enums.EnumRuntimeType.helperHash(name),
 				specialization = fn == null || fn.physicalOwner != null
 					? null : fn.originKind == FunctionOriginKind.Specialization
@@ -236,7 +236,7 @@ class ModuleFunctionEdges {
 			case FunctionOriginKind.Helper: switch fn.role {
 					case ProviderFunction(_, _): false;
 					default: fn.owner == null
-						|| !StringTools.startsWith(fn.owner, compiler.types.typing.enums.EnumInterfaceAdapter.PREFIX);
+						|| !fn.owner.startsWith(compiler.types.typing.enums.EnumInterfaceAdapter.PREFIX);
 				}
 			default: false;
 		};

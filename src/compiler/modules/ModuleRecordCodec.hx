@@ -39,7 +39,7 @@ class ModuleRecordWriter {
 
 	public function span(value:SourceSpan):Void {
 		var reason = value.generatedReason;
-		if (reason != null && StringTools.startsWith(value.file.path, GENERATED_FILE)) {
+		if (reason != null && value.file.path.startsWith(GENERATED_FILE)) {
 			output.scalar(SpanTag.GENERATED);
 			output.text(reason);
 			return;

@@ -16,7 +16,7 @@ import sys.FileSystem;
 class TestDriverCommand {
 	public static function run(arguments:Array<String>, home:String):Int {
 		var jobs = "4", options = arguments;
-		if (arguments.length > 0 && !StringTools.startsWith(arguments[0], "-")) {
+		if (arguments.length > 0 && !arguments[0].startsWith("-")) {
 			jobs = arguments[0];
 			options = arguments.slice(1);
 		}

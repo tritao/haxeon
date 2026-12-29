@@ -82,8 +82,8 @@ class HxiValidator {
 		if (owned != null
 			&& owned.length > 0
 			&& (owned.length != 1
-			|| !StringTools.startsWith(owned[0], '"')
-			|| !StringTools.endsWith(owned[0], '"')
+			|| !owned[0].startsWith('"')
+			|| !owned[0].endsWith('"')
 			|| owned[0].byteLength() <= 2))
 			fail('@owned on $owner accepts no value for a value handle or one non-empty string release symbol for an opaque pointer',
 				span);

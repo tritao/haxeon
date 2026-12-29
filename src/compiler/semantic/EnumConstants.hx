@@ -24,7 +24,7 @@ class EnumConstants {
 
 	/** Whether `method` is a per-case constant's getter. */
 	public static inline function isGetter(method:String):Bool
-		return StringTools.endsWith(method, SUFFIX);
+		return method.endsWith(SUFFIX);
 
 	/** The constant whose getter is `method`, or null when it is no getter. */
 	public static function constantOf(method:String):Null<String>

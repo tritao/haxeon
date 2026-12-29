@@ -64,7 +64,7 @@ class TargetLayout {
 		]);
 
 	public function objectPath(packageName:String, source:String):String {
-		var relative = StringTools.startsWith(source, "native/") ? source.removePrefix("native/") : source;
+		var relative = source.startsWith("native/") ? source.removePrefix("native/") : source;
 		return Paths.join([
 			packageRoot(packageName),
 			Paths.withoutExtension(relative) + environment.toolchain.objectSuffix
@@ -157,5 +157,5 @@ class TargetLayout {
 	}
 
 	static function safeFfiName(name:String):String
-		return StringTools.replace(StringTools.replace(name, "/", "_"), "\\", "_");
+		return name.replace("/", "_").replace("\\", "_");
 }

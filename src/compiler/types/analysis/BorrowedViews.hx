@@ -388,11 +388,11 @@ private class BorrowedViewEscapes {
 			case TLambda(_, _, captures) if (!borrowed.exists(value)):
 				var made = value.span.generatedReason;
 				// The step of an `async` body is the body itself, which is checked as one (`BorrowedViewFlow`).
-				if (made == null || !StringTools.startsWith(made, "async:step:"))
+				if (made == null || !made.startsWith("async:step:"))
 					for (capture in captures) {
 						var type = views.captureView(capture);
 						if (type != null)
-							BorrowedViews.fail(type, made != null && StringTools.startsWith(made, "async:defer:")
+							BorrowedViews.fail(type, made != null && made.startsWith("async:defer:")
 								? "is read by a `defer` of an `async` function, which may run after an `await`"
 								: "is captured by a closure that may outlive it",
 								value.span);

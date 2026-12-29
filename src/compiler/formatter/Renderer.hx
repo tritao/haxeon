@@ -42,10 +42,10 @@ class Renderer {
 		for (i in 1...lines.length) {
 			out.append(newline);
 			var raw = lines[i];
-			var trimmed = StringTools.ltrim(raw);
+			var trimmed = raw.trimStart();
 			if (trimmed.isEmpty())
 				continue;
-			if (StringTools.startsWith(trimmed, "*")) {
+			if (trimmed.startsWith("*")) {
 				out.append(baseIndent);
 				out.append(" ");
 				out.append(trimmed);

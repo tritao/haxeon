@@ -37,7 +37,7 @@ class RuntimeLibrary {
 			var names = FileSystem.readDirectory(directory);
 			names.sort(Reflect.compare);
 			for (name in names)
-				if (StringTools.endsWith(name, ".c"))
+				if (name.endsWith(".c"))
 					files.push(Paths.join([directory, name]));
 		}
 		return definedIn([for (file in files) if (FileSystem.exists(file)) File.getContent(file)]);

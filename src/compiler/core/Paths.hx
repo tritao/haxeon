@@ -152,9 +152,9 @@ class Paths {
 			return candidateKey.isEmpty();
 		if (candidateKey == rootKey)
 			return true;
-		if (!StringTools.startsWith(candidateKey, rootKey))
+		if (!candidateKey.startsWith(rootKey))
 			return false;
-		return StringTools.endsWith(rootKey, "/")
+		return rootKey.endsWith("/")
 			|| (candidateKey.byteLength() > rootKey.byteLength()
 			&& candidateKey.utf8Bytes().get(rootKey.byteLength()) == "/".code);
 	}

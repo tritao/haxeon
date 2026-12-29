@@ -792,7 +792,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	function walkRestored(local:PurityInference, loaded:LoadedDeclarations, name:String,
 			module:String):Null<PurityNodeRecord> {
 		var construction = PurityInference.constructorFact(""), role:Int, found:PurityDependencyEntry;
-		if (StringTools.startsWith(name, construction)) {
+		if (name.startsWith(construction)) {
 			var owner = name.removePrefix(construction),
 				declaration = loaded.classes.entry(owner),
 				fn = loaded.signatures.entry(owner + ".new");
@@ -1085,10 +1085,10 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	 * (`ReceiverMutationInference.PREFIX`), or a class's construction (`PurityInference.constructorFact`).
 	 */
 	function declares(name:String):Bool {
-		if (StringTools.startsWith(name, ReceiverMutationInference.PREFIX))
+		if (name.startsWith(ReceiverMutationInference.PREFIX))
 			return signatures.exists(name.removePrefix(ReceiverMutationInference.PREFIX));
 		var construction = PurityInference.constructorFact("");
-		if (StringTools.startsWith(name, construction))
+		if (name.startsWith(construction))
 			return classes.exists(name.removePrefix(construction));
 		return signatures.exists(name);
 	}
@@ -1621,7 +1621,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		] : [for (name in names.keys()) name];
 		if (names == null)
 			for (key in workPure.keys())
-				if (StringTools.startsWith(key, ReceiverMutationInference.PREFIX))
+				if (key.startsWith(ReceiverMutationInference.PREFIX))
 					keys.push(key.removePrefix(ReceiverMutationInference.PREFIX));
 		for (name in keys) {
 			var fn = signatures.get(name), key = ReceiverMutationInference.PREFIX + name;

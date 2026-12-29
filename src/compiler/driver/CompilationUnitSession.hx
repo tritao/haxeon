@@ -419,17 +419,17 @@ class CompilationUnitSession {
 	}
 
 	static function resolveUnitInputPath(entry:String):Null<String> {
-		var trimmed = StringTools.trim(entry);
+		var trimmed = entry.trim();
 		if (trimmed == "" || !FileSystem.exists(trimmed) || FileSystem.isDirectory(trimmed))
 			return null;
-		if (StringTools.endsWith(trimmed, CompilationUnitCache.FILE_EXTENSION))
+		if (trimmed.endsWith(CompilationUnitCache.FILE_EXTENSION))
 			return trimmed;
 		var content:Null<String> = try File.getContent(trimmed) catch (_:Exception) null;
 		if (content == null)
 			return null;
 		for (line in content.split("\n")) {
-			var candidate = StringTools.trim(line);
-			if (candidate != "" && StringTools.endsWith(candidate, CompilationUnitCache.FILE_EXTENSION))
+			var candidate = line.trim();
+			if (candidate != "" && candidate.endsWith(CompilationUnitCache.FILE_EXTENSION))
 				return candidate;
 		}
 		return null;
@@ -766,8 +766,8 @@ class CompilationUnitSession {
 			return false;
 		if (pathKey == rootKey)
 			return true;
-		var prefix = StringTools.endsWith(rootKey, "/") ? rootKey : rootKey + "/";
-		return StringTools.startsWith(pathKey, prefix);
+		var prefix = rootKey.endsWith("/") ? rootKey : rootKey + "/";
+		return pathKey.startsWith(prefix);
 	}
 
 	static function inferUnscopedUnitName(depRoot:String, moduleNames:Array<String>,
@@ -791,8 +791,8 @@ class CompilationUnitSession {
 		if (shared && commonTop != null && commonTop != STDLIB_UNIT_NAME && !existing.exists(commonTop))
 			return commonTop;
 		var trimmed = depRoot;
-		while (trimmed.byteLength() > 1 && (StringTools.endsWith(trimmed, "/") || StringTools.endsWith(trimmed, "\\")))
-			trimmed = trimmed.removeSuffix(StringTools.endsWith(trimmed, "/") ? "/" : "\\");
+		while (trimmed.byteLength() > 1 && (trimmed.endsWith("/") || trimmed.endsWith("\\")))
+			trimmed = trimmed.removeSuffix(trimmed.endsWith("/") ? "/" : "\\");
 		var base = Paths.withoutDirectory(trimmed);
 		return "dep_" + (base == "" ? "root" : base);
 	}

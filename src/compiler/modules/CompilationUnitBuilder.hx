@@ -105,7 +105,7 @@ class CompilationUnitBuilder {
 	/** Filter selecting modules belonging to package `prefix` (exact match or `prefix.*`). */
 	public static function packagePrefixFilter(prefix:String):(ModuleState) -> Bool {
 		var dotPrefix = prefix + ".";
-		return module -> module.name == prefix || StringTools.startsWith(module.name, dotPrefix);
+		return module -> module.name == prefix || module.name.startsWith(dotPrefix);
 	}
 
 	/** Filter selecting modules whose name is in `names`. */
@@ -443,7 +443,7 @@ class CompilationUnitBuilder {
 					roots.push({kind: RootKind.Keep, symbol: uName});
 				if (typed.isExposed == true)
 					roots.push({kind: RootKind.Expose, symbol: uName});
-				if (StringTools.endsWith(uName, ".__init__") || uName == "__init__")
+				if (uName.endsWith(".__init__") || uName == "__init__")
 					roots.push({kind: RootKind.StaticInitializer, symbol: uName});
 				var provider = parseProvider(uName);
 				if (provider != null)
@@ -456,15 +456,15 @@ class CompilationUnitBuilder {
 	}
 
 	static function parseProvider(unitName:String):Null<ProviderEntry> {
-		if (StringTools.startsWith(unitName, "$eq:"))
+		if (unitName.startsWith("$eq:"))
 			return {typeName: unitName.removePrefix("$eq:"), operation: "eq"};
-		if (StringTools.startsWith(unitName, "$hash:"))
+		if (unitName.startsWith("$hash:"))
 			return {typeName: unitName.removePrefix("$hash:"), operation: "hash"};
-		if (StringTools.startsWith(unitName, "$toString:"))
+		if (unitName.startsWith("$toString:"))
 			return {typeName: unitName.removePrefix("$toString:"), operation: "toString"};
-		if (StringTools.startsWith(unitName, "$compare:"))
+		if (unitName.startsWith("$compare:"))
 			return {typeName: unitName.removePrefix("$compare:"), operation: "compare"};
-		if (StringTools.startsWith(unitName, "$enum-")) {
+		if (unitName.startsWith("$enum-")) {
 			var parts = unitName.splitOnce(":");
 			if (parts != null && parts.before.byteLength() > 6)
 				return {typeName: parts.after, operation: parts.before.removePrefix("$")};
@@ -663,7 +663,7 @@ class CompilationUnitBuilder {
 
 	static function trimTrailingSlashes(path:String):String {
 		var trimmed = path;
-		while (trimmed.byteLength() > 1 && (StringTools.endsWith(trimmed, "/") || StringTools.endsWith(trimmed, "\\")))
+		while (trimmed.byteLength() > 1 && (trimmed.endsWith("/") || trimmed.endsWith("\\")))
 			trimmed = trimmed.utf8Bytes().slice(0, trimmed.byteLength() - 1);
 		return trimmed;
 	}
@@ -715,7 +715,7 @@ class CompilationUnitBuilder {
 		entries.sort(Reflect.compare);
 		var prefix = packageName.isEmpty() ? "" : packageName + ".";
 		for (entry in entries) {
-			if (entry != "import.hx" && StringTools.endsWith(entry, ".hx")) {
+			if (entry != "import.hx" && entry.endsWith(".hx")) {
 				var full = directory + "/" + entry;
 				if (FileSystem.isDirectory(full))
 					continue;
@@ -725,7 +725,7 @@ class CompilationUnitBuilder {
 				var relative = prefix + stem;
 				// Under a package-scoped root a file is the module its package declaration names (`ModulePath.inPackageRoot`).
 				var scope = (packagePrefix != null && packagePrefix != "" && relative != packagePrefix
-					&& !StringTools.startsWith(relative, packagePrefix + ".")) ? packagePrefix : null;
+					&& !relative.startsWith(packagePrefix + ".")) ? packagePrefix : null;
 				if (scope == null && candidatePackages == null && loadedModules != null) {
 					var loaded = loadedModules.get(relative);
 					// A build looks units up before it has made any text, by what the files hold.

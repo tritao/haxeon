@@ -78,8 +78,8 @@ class CompilerMemory {
 
 	static function kilobytesOf(text:String, name:String):Float {
 		for (line in text.split("\n"))
-			if (StringTools.startsWith(line, name)) {
-				var kilobytes = Std.parseFloat(StringTools.trim(line.removePrefix(name)).split(" ")[0]);
+			if (line.startsWith(name)) {
+				var kilobytes = Std.parseFloat(line.removePrefix(name).trim().split(" ")[0]);
 				return Math.isNaN(kilobytes) ? 0 : kilobytes * 1024;
 			}
 		return 0;
@@ -142,7 +142,7 @@ class CompilerMemory {
 		var result:Map<String, Float> = [];
 		var name = runningName();
 		for (entry in entries != null ? entries : FileSystem.readDirectory(directory)) {
-			if (!StringTools.endsWith(entry, ".running") || !name.match(entry))
+			if (!entry.endsWith(".running") || !name.match(entry))
 				continue;
 			var output = name.matched(1),
 				megabytes = Std.parseInt(name.matched(2)),

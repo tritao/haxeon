@@ -912,7 +912,7 @@ class CompilerClient {
 	/** Whether one of `arguments` is the option `prefix` with a value. */
 	static function names(arguments:Array<String>, prefix:String):Bool {
 		for (argument in arguments)
-			if (StringTools.startsWith(argument, prefix))
+			if (argument.startsWith(prefix))
 				return true;
 		return false;
 	}
@@ -923,8 +923,8 @@ class CompilerClient {
 	 * Read-only fallback layers are configured separately via `HAXEON_UNIT_CACHE_READONLY`.
 	 */
 	public static function resolvedUnitCache(explicit:Null<String>, buildRoot:String):String {
-		if (explicit != null && StringTools.trim(explicit) != "" && StringTools.trim(explicit) != "on")
-			return StringTools.trim(explicit);
+		if (explicit != null && explicit.trim() != "" && explicit.trim() != "on")
+			return explicit.trim();
 		var envUnit = firstNonEmptyEnv("HAXEON_UNIT_CACHE", "");
 		if (envUnit != null && envUnit != "on")
 			return envUnit;
@@ -933,11 +933,11 @@ class CompilerClient {
 
 	static function firstNonEmptyEnv(primary:String, fallback:String):Null<String> {
 		var value = primary == "" ? null : ProcessRunner.environmentValue(primary);
-		if (value != null && StringTools.trim(value) != "")
-			return StringTools.trim(value);
+		if (value != null && value.trim() != "")
+			return value.trim();
 		value = fallback == "" ? null : ProcessRunner.environmentValue(fallback);
-		if (value != null && StringTools.trim(value) != "")
-			return StringTools.trim(value);
+		if (value != null && value.trim() != "")
+			return value.trim();
 		return null;
 	}
 
@@ -1208,7 +1208,7 @@ class CompilerClient {
 			resident = 0.0,
 			leaving = false;
 		for (entry in FileSystem.readDirectory(directory)) {
-			if (!StringTools.endsWith(entry, ".json"))
+			if (!entry.endsWith(".json"))
 				continue;
 			var path = Paths.join([directory, entry]), memory = workerMemory(path);
 			if (memory == null || memory == 0)
@@ -1338,7 +1338,7 @@ class CompilerClient {
 			stateName = stateFileName(),
 			compiling = CompilerMemory.running(directory, entries);
 		for (entry in entries) {
-			if (!StringTools.endsWith(entry, ".json") || !stateName.match(entry))
+			if (!entry.endsWith(".json") || !stateName.match(entry))
 				continue;
 			var statePath = Paths.join([directory, entry]),
 				memory = workerMemory(statePath);
@@ -1354,7 +1354,7 @@ class CompilerClient {
 				continue;
 			}
 			var busy = compiling.exists(outputOf(statePath));
-			if (!busy && StringTools.endsWith(entry, outputSuffix + ".json") && Sys.time() < deadline
+			if (!busy && entry.endsWith(outputSuffix + ".json") && Sys.time() < deadline
 				&& requestRetirement(statePath, answerSeconds) == true)
 				continue;
 			try

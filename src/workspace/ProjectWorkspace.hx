@@ -301,9 +301,9 @@ class ProjectWorkspace {
 	public function isConfiguration(path:String):Bool {
 		var name = Paths.withoutDirectory(path);
 		return PackageManifest.isManifestName(name) || WorkspaceManifest.isWorkspaceName(name)
-			|| name == "haxe.json" || StringTools.endsWith(name, ".hxml")
-			|| StringTools.endsWith(name, ".hxi")
-			|| StringTools.endsWith(name, ".hxmap");
+			|| name == "haxe.json" || name.endsWith(".hxml")
+			|| name.endsWith(".hxi")
+			|| name.endsWith(".hxmap");
 	}
 
 	public function selectConfiguration(id:Null<String>):Bool {
@@ -615,7 +615,7 @@ class ProjectWorkspace {
 			if (FileSystem.exists(directory) && FileSystem.isDirectory(directory))
 				for (name in FileSystem.readDirectory(directory))
 					if (PackageManifest.isManifestName(name) || name == "haxe.json"
-						|| StringTools.endsWith(name, ".hxml"))
+						|| name.endsWith(".hxml"))
 						files.push(normalize(Paths.join([directory, name])));
 					else if (WorkspaceManifest.isWorkspaceName(name))
 						workspaceFile = true;
@@ -686,7 +686,7 @@ class ProjectWorkspace {
 	}
 
 	function parseConfiguration(file:String):HaxeProjectConfiguration {
-		return StringTools.endsWith(file, ".hxml") ? parseHxml(file) : parseJson(file);
+		return file.endsWith(".hxml") ? parseHxml(file) : parseJson(file);
 	}
 
 	function parseHxml(file:String, ?visiting:Map<String, Bool>):HaxeProjectConfiguration {
@@ -702,9 +702,9 @@ class ProjectWorkspace {
 			libraries:Array<String> = [],
 			words:Array<String> = [];
 		for (line in File.getContent(file).split("\n")) {
-			var clean = StringTools.trim(line), comment = clean.splitOnce("#");
+			var clean = line.trim(), comment = clean.splitOnce("#");
 			if (comment != null)
-				clean = StringTools.trim(comment.before);
+				clean = comment.before.trim();
 			if (!clean.isEmpty())
 				for (word in ~/\s+/g.split(clean))
 					words.push(word);
@@ -749,9 +749,9 @@ class ProjectWorkspace {
 						index++;
 					}
 				default:
-					if (StringTools.startsWith(option, "-cp="))
+					if (option.startsWith("-cp="))
 						classPaths.push(resolve(base, option.removePrefix("-cp=")));
-					else if (StringTools.endsWith(option, ".hxml")) {
+					else if (option.endsWith(".hxml")) {
 						var referenced = parseHxml(resolve(base, option), visiting);
 						for (path in referenced.classPaths)
 							classPaths.push(path);
@@ -952,7 +952,7 @@ class ProjectWorkspace {
 				var isDir = try FileSystem.isDirectory(path) catch (_:Exception) continue;
 				if (isDir)
 					pending.push(path);
-				else if (StringTools.endsWith(name, ".hx")) {
+				else if (name.endsWith(".hx")) {
 					var preferred = preferredSourceRootByKey(pathKey);
 					if (preferred == null || !Paths.equals(preferred, root))
 						continue;
@@ -1051,10 +1051,10 @@ class ProjectWorkspace {
 		var normalized = Paths.normalize(path),
 			rootKey = Paths.key(root),
 			pathKey = Paths.key(normalized);
-		if (StringTools.startsWith(pathKey, rootKey)) {
-			if (StringTools.endsWith(rootKey, "/"))
+		if (pathKey.startsWith(rootKey)) {
+			if (rootKey.endsWith("/"))
 				return afterKey(normalized, rootKey);
-			if (pathKey != rootKey && StringTools.startsWith(pathKey.removePrefix(rootKey), "/"))
+			if (pathKey != rootKey && pathKey.removePrefix(rootKey).startsWith("/"))
 				return afterKey(normalized, rootKey).removePrefix("/");
 		}
 		return normalized;

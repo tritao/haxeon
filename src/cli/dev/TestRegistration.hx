@@ -90,7 +90,7 @@ class TestRegistration {
 					continue;
 				var extension = Paths.extension(name);
 				if (directory == "" ? name == "TestMain.hx" : (SCRIPT_EXTENSIONS.indexOf(extension) >= 0
-					|| StringTools.endsWith(name, "Main.hx")))
+					|| name.endsWith("Main.hx")))
 					result.push(relative);
 			}
 		result.sort(Reflect.compare);
@@ -225,7 +225,7 @@ class TestRegistration {
 				byName.set(name, named = []);
 			named.push(path);
 			if (entry == null
-				? marked.match(content(home, path)) : StringTools.endsWith(path, '/${entry.split(".").join("/")}.hx')) {
+				? marked.match(content(home, path)) : path.endsWith('/${entry.split(".").join("/")}.hx')) {
 				reached.set(path, tests.manifest);
 				queue.push(path);
 			}
@@ -258,7 +258,7 @@ class TestRegistration {
 			directory: directory,
 			entry: fields.optionalNullableString("entry"),
 			sources: files.filter(path -> !isManifest(path) && Lambda.exists(roots,
-				root -> StringTools.startsWith(path, root)))
+				root -> path.startsWith(root)))
 		};
 	}
 
@@ -296,7 +296,7 @@ class TestRegistration {
 	static function packageFiles(home:String, directory:String):Array<String> {
 		var result = files(home, directory).filter(path -> Paths.extension(path) == "hx" || isManifest(path));
 		for (name in directories(home, directory))
-			if (name != "build" && name != "out" && !StringTools.startsWith(name, "."))
+			if (name != "build" && name != "out" && !name.startsWith("."))
 				result = result.concat(packageFiles(home, '$directory/$name'));
 		return result;
 	}
@@ -307,7 +307,7 @@ class TestRegistration {
 		while (pattern.matchSub(text, position)) {
 			var word = pattern.matched(0), matched = pattern.matchedPos();
 			position = matched.pos + matched.len;
-			while (StringTools.endsWith(word, "."))
+			while (word.endsWith("."))
 				word = word.removeSuffix(".");
 			result.push(word);
 			if (word.contains("."))
@@ -338,16 +338,16 @@ class TestRegistration {
 		var result = new Map<String, String>(), number = 0;
 		for (raw in File.getContent(Paths.join([home, "tests", "unregistered.txt"])).split("\n")) {
 			number++;
-			var line = StringTools.trim(raw);
-			if (line == "" || StringTools.startsWith(line, "#"))
+			var line = raw.trim();
+			if (line == "" || line.startsWith("#"))
 				continue;
 			var space = ~/\s/;
-			if (!space.match(line) || StringTools.trim(space.matchedRight()) == "")
+			if (!space.match(line) || space.matchedRight().trim() == "")
 				throw new InternalError('tests/unregistered.txt:$number: expected <path> <reason>');
 			var path = space.matchedLeft();
 			if (result.exists(path))
 				throw new InternalError('tests/unregistered.txt:$number: $path is listed twice');
-			result.set(path, StringTools.trim(space.matchedRight()));
+			result.set(path, space.matchedRight().trim());
 		}
 		return result;
 	}

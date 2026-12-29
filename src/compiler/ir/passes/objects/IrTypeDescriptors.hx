@@ -461,7 +461,7 @@ class IrTypeDescriptors {
 			return natives;
 		for (fn in functions)
 			for (owner in owners)
-				if (StringTools.startsWith(fn.name, owner)) {
+				if (fn.name.startsWith(owner)) {
 					var made = references(fn);
 					for (index in 0...made.kinds.length)
 						if (made.kinds[index] == IrStaticReferences.CALLED)
@@ -963,7 +963,7 @@ class IrTypeDescriptorsKept {
 
 	static function startsWithAny(name:String, prefixes:Array<String>):Bool {
 		for (prefix in prefixes)
-			if (StringTools.startsWith(name, prefix))
+			if (name.startsWith(prefix))
 				return true;
 		return false;
 	}
@@ -1172,7 +1172,7 @@ class IrTypeDescriptorsKept {
 			var classCount = 0;
 			for (classDecl in typed.classes) {
 				var origin = classDecl.specializationOrigin ?? classDecl.name;
-				if (!classDecl.isNativeValue && !classDecl.isValue && !StringTools.startsWith(origin, "runtime.")) {
+				if (!classDecl.isNativeValue && !classDecl.isValue && !origin.startsWith("runtime.")) {
 					var nameId = SymbolTable.known(classDecl.name);
 					if (nameId.isNone() || classOrigins.get(nameId) != origin)
 						return false;

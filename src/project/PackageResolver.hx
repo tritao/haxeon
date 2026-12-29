@@ -586,7 +586,7 @@ class PackageResolver {
 			var path = Paths.join([directory, entry]);
 			if (FileSystem.isDirectory(path))
 				collect(path, result);
-			else if (StringTools.endsWith(entry, ".hx"))
+			else if (entry.endsWith(".hx"))
 				result.push(FileSystem.fullPath(path));
 		}
 	}

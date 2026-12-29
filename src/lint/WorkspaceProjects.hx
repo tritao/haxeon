@@ -114,7 +114,7 @@ class WorkspaceProjects {
 
 	/** Whether `directory` is the workspace's or lies below it. */
 	function within(directory:String):Bool
-		return directory == files.root || StringTools.startsWith(directory, files.root + "/");
+		return directory == files.root || directory.startsWith(files.root + "/");
 
 	function sourcesOf(manifestPath:String):Array<String> {
 		var known = sourcesByManifest.get(manifestPath);
@@ -124,7 +124,7 @@ class WorkspaceProjects {
 			sources:Array<String> = [];
 		function add(pkg:ResolvedPackage):Void
 			for (source in pkg.sources)
-				if (StringTools.endsWith(source, ".hx"))
+				if (source.endsWith(".hx"))
 					sources.push(canonical(source));
 		add(project.rootPackage);
 		for (pkg in project.packages.packages)

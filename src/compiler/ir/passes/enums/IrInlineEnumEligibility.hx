@@ -1022,8 +1022,8 @@ class IrInlineEnumUses {
 						closures.push(recvType);
 						switch body.valueType(body.operand(row, 0)) {
 							case Virtual(_):
-							case Obj(nameSym) if (StringTools.startsWith(nameSym.name(),
-								compiler.semantic.LambdaName.ENVIRONMENT_PREFIX)):
+							case Obj(nameSym)
+								if (nameSym.name().startsWith(compiler.semantic.LambdaName.ENVIRONMENT_PREFIX)):
 							default:
 								addUse(VALUE, recvType, 4);
 								addUse(CALLABLE_VALUE, outType, 5);

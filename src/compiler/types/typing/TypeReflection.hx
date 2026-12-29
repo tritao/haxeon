@@ -140,7 +140,7 @@ class TypeReflection {
 	 */
 	static function makesObjects(session:TypingSession, name:String, declaration:AstClass):Bool
 		return declaration.isExtern != true && declaration.isAbstract != true && declaration.isStruct != true
-			&& !StringTools.startsWith(name, "runtime.") && (declaration.typeConstraints ?? []).length == 0
+			&& !name.startsWith("runtime.") && (declaration.typeConstraints ?? []).length == 0
 			&& session.hasSignature(name + ".new");
 
 	public static function generate(session:TypingSession, typer:BodyTyper):Array<TypedFunction> {
@@ -163,7 +163,7 @@ class TypeReflection {
 				var context = session.enterHelperBody(name, request.type, "$class-creation");
 				try {
 					generated.set(name,
-						creatorFunction(session, typer, request, StringTools.startsWith(name, CREATE_EMPTY_PREFIX)));
+						creatorFunction(session, typer, request, name.startsWith(CREATE_EMPTY_PREFIX)));
 					session.leaveBody(context);
 				} catch (error:Exception) {
 					session.leaveBody(context);

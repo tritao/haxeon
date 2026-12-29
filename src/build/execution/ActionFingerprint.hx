@@ -220,7 +220,7 @@ class ActionFingerprint {
 	static function appendCompilerInputs(fields:FingerprintFields, arguments:Array<String>, digests:ContentDigestCache,
 			compiledInputs:Bool):Void {
 		for (argument in arguments) {
-			if (!StringTools.startsWith(argument, "--inputs-output="))
+			if (!argument.startsWith("--inputs-output="))
 				continue;
 			var path = argument.removePrefix("--inputs-output=");
 			if (!FileSystem.exists(path)) {
@@ -472,7 +472,7 @@ class ActionFingerprint {
 	static function ignoredDirectoryEntry(name:String, path:String, buildRoot:String):Bool {
 		if (!FileSystem.isDirectory(path))
 			return name == ".git";
-		if (name == ".git" || name == ".tools" || StringTools.startsWith(name, "cmake-build-"))
+		if (name == ".git" || name == ".tools" || name.startsWith("cmake-build-"))
 			return true;
 		if ((name == "build" || name == "out") && besideManifest(path))
 			return true;
@@ -504,10 +504,10 @@ class ActionFingerprint {
 		try {
 			var gitDirectory = marker;
 			if (!FileSystem.isDirectory(marker)) {
-				var markerContent = StringTools.trim(File.getContent(marker));
-				if (!StringTools.startsWith(markerContent, "gitdir:"))
+				var markerContent = File.getContent(marker).trim();
+				if (!markerContent.startsWith("gitdir:"))
 					return null;
-				var configured = StringTools.trim(markerContent.removePrefix("gitdir:"));
+				var configured = markerContent.removePrefix("gitdir:").trim();
 				gitDirectory = Paths.normalize(Paths.isAbsolute(configured) ? configured : Paths.join([
 					directory,
 					configured
@@ -516,20 +516,20 @@ class ActionFingerprint {
 			var headPath = Paths.join([gitDirectory, "HEAD"]);
 			if (!FileSystem.exists(headPath))
 				return null;
-			var head = StringTools.trim(File.getContent(headPath)),
+			var head = File.getContent(headPath).trim(),
 				revision = head;
-			if (StringTools.startsWith(head, "ref:")) {
-				var reference = StringTools.trim(head.removePrefix("ref:")),
+			if (head.startsWith("ref:")) {
+				var reference = head.removePrefix("ref:").trim(),
 					referencePath = Paths.join([gitDirectory, reference]);
 				if (FileSystem.exists(referencePath))
-					revision = StringTools.trim(File.getContent(referencePath));
+					revision = File.getContent(referencePath).trim();
 				else {
 					var packed = Paths.join([gitDirectory, "packed-refs"]);
 					if (FileSystem.exists(packed))
 						for (line in File.getContent(packed).split("\n"))
-							if (!StringTools.startsWith(line, "#")
-								&& !StringTools.startsWith(line, "^")
-								&& StringTools.endsWith(line, ' $reference')) {
+							if (!line.startsWith("#")
+								&& !line.startsWith("^")
+								&& line.endsWith(' $reference')) {
 								revision = line.splitOnce(" ")?.before ?? "";
 								break;
 							}
@@ -544,9 +544,11 @@ class ActionFingerprint {
 	static function portableArgument(argument:String, action:ExecutionAction):String {
 		var result = argument;
 		for (output in action.outputs)
-			result = StringTools.replace(result, output, "<output>");
+			if (output != "")
+				result = result.replace(output, "<output>");
 		for (input in action.inputs)
-			result = StringTools.replace(result, input, "<input>");
+			if (input != "")
+				result = result.replace(input, "<input>");
 		if (Paths.isAbsolute(result))
 			return "<path>";
 		return result;

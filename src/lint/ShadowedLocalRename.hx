@@ -421,7 +421,7 @@ class ShadowedLocalRename extends BindingWalker {
 						isNamedShorthand: opens && after == TokenKind.Colon && omitted,
 						isOpaque: false
 					});
-				case TokenKind.StringLiteral if (StringTools.startsWith(token.text, "'") && token.text.contains("$")):
+				case TokenKind.StringLiteral if (token.text.startsWith("'") && token.text.contains("$")):
 					collectInterpolated(file, token.text, shift + token.start, names, mentions);
 				default:
 			}

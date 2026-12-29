@@ -164,7 +164,7 @@ class ModuleReachability {
 
 	/** Whether `path` is a placeholder module path (`PLACEHOLDER_PREFIX`). */
 	public static inline function isPlaceholderPath(path:String):Bool
-		return StringTools.startsWith(path, PLACEHOLDER_PREFIX);
+		return path.startsWith(PLACEHOLDER_PREFIX);
 
 	/** Whether the module `state` is a placeholder for a module there is not (`placeholderSource`). */
 	public static function isPlaceholder(state:ModuleState):Bool
@@ -234,7 +234,7 @@ class ModuleReachability {
 			var ast = state.ast;
 			if (ast != null)
 				for (imported in ast.imports)
-					if (StringTools.startsWith(imported.path, name + ".")) {
+					if (imported.path.startsWith(name + ".")) {
 						var rest = imported.path.removePrefix(name + ".");
 						if (~/^[A-Z][A-Za-z0-9_]*$/.match(rest))
 							types.set(rest, true);
@@ -247,7 +247,7 @@ class ModuleReachability {
 		sorted.sort(Reflect.compare);
 		for (type in sorted)
 			text.append('typedef $type = Dynamic;\n');
-		return new SourceFile(PLACEHOLDER_PREFIX + StringTools.replace(name, ".", "/") + ".hx", text.toString());
+		return new SourceFile(PLACEHOLDER_PREFIX + name.replace(".", "/") + ".hx", text.toString());
 	}
 
 	/**
@@ -260,13 +260,13 @@ class ModuleReachability {
 			for (imported in ast.imports) {
 				var span = imported.span;
 				if (span != null
-					&& (imported.path == dependency || StringTools.startsWith(imported.path, dependency + ".")))
+					&& (imported.path == dependency || imported.path.startsWith(dependency + ".")))
 					return span;
 			}
 			var usings = ast.usings;
 			if (usings != null)
 				for (used in usings)
-					if (used.path == dependency || StringTools.startsWith(used.path, dependency + "."))
+					if (used.path == dependency || used.path.startsWith(dependency + "."))
 						return used.span;
 		}
 		var found = tokenOccurrence(state, dependency);

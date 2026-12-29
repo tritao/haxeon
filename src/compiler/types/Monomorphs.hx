@@ -26,7 +26,7 @@ class Monomorphs {
 
 	/** Whether `name` is the provisional name of an object literal's open structure. */
 	public static function isOpenStructureName(name:String):Bool
-		return StringTools.startsWith(name, OPEN_STRUCTURE_PREFIX);
+		return name.startsWith(OPEN_STRUCTURE_PREFIX);
 
 	/** The type `type` stands for: a filled type variable's type, followed through chains, or `type` itself. */
 	public static inline function follow(type:CompilerType):CompilerType
@@ -246,7 +246,7 @@ class Monomorphs {
 						});
 					// A structure named after its fields (`Iterable<?>` resolved) is named after the resolved ones. One its own fields
 					// reach keeps its name, which they already hold.
-					!entry.reentered && StringTools.startsWith(name, ANONYMOUS_PREFIX)
+					!entry.reentered && name.startsWith(ANONYMOUS_PREFIX)
 						? TAnonymous(compiler.semantic.SemanticSignature.anonymousTypeName(resolvedFields),
 						resolvedFields) : result;
 				}

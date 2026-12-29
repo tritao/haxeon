@@ -33,7 +33,7 @@ class HxiWriter {
 	function writeInterface(value:HxiInterface, headerComment:Null<String>, targetOverride:Null<String>):String {
 		var target = targetOverride == null ? value.target : targetOverride;
 		if (headerComment != null)
-			output.append(StringTools.endsWith(headerComment, "\n") ? headerComment : headerComment + "\n");
+			output.append(headerComment.endsWith("\n") ? headerComment : headerComment + "\n");
 		line.add('interface ${value.name}');
 		var targetAnnotation = new HxiLine("@target");
 		targetAnnotation.arguments(['"$target"']);

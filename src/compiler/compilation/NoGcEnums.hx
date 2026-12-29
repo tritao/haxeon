@@ -185,7 +185,7 @@ class NoGcEnums {
 				layouts.set(native.name, true);
 			else {
 				natives.push(native);
-				if (StringTools.startsWith(native.symbol, TYPE_NATIVES) && !NAMING.contains(native.symbol))
+				if (native.symbol.startsWith(TYPE_NATIVES) && !NAMING.contains(native.symbol))
 					types.set(native.name, true);
 			}
 		var declared:Map<String, Bool> = [for (declaration in typed.enums) declaration.name => true],
@@ -228,7 +228,7 @@ class NoGcEnums {
 	function isReflection(fn:TypedFunction):Bool
 		return (fn.isStatic || fn.owner == null) && fn.isKept != true && fn.isExposed != true
 			&& !exports.contains(fn.name) && fn.name != entry
-			&& Lambda.exists(REFLECTION, start -> StringTools.startsWith(fn.name, start));
+			&& Lambda.exists(REFLECTION, start -> fn.name.startsWith(start));
 
 	/** Fails when code outside the `library` over `natives` calls one of them, itself or through the library. */
 	function reflectsOnEnums(natives:Array<String>, library:Map<String, Bool>,
@@ -492,7 +492,7 @@ class NoGcEnums {
 					case IrOpcode.InstanceClosure:
 						if (reach.closes(body.valueTypeId(output), body.valueType(body.operand(row, 0))))
 							grown = true;
-					case IrOpcode.Call if (led && StringTools.startsWith(body.symbol(row).name, "$generic-erased:")):
+					case IrOpcode.Call if (led && body.symbol(row).name.startsWith("$generic-erased:")):
 						unproven('"${fn.name}" calls a generic function that is erased');
 					default:
 				}

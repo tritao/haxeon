@@ -134,7 +134,7 @@ class WorkspaceMembers {
 	}
 
 	static function normalize(pattern:String):String
-		return Paths.removeTrailingSlashes(Paths.normalize(StringTools.replace(StringTools.trim(pattern), "\\", "/")));
+		return Paths.removeTrailingSlashes(Paths.normalize(pattern.trim().replace("\\", "/")));
 
 	function expand(directory:String, segments:Array<String>, index:Int, pattern:String):Void {
 		var absolute = absolutePath(directory);
@@ -160,7 +160,7 @@ class WorkspaceMembers {
 		var glob = new PathGlob(segment), names = FileSystem.readDirectory(absolute);
 		names.sort(Reflect.compare);
 		for (name in names)
-			if (!StringTools.startsWith(name, ".") && SKIPPED.indexOf(name) < 0 && (recursive || glob.matches(name))
+			if (!name.startsWith(".") && SKIPPED.indexOf(name) < 0 && (recursive || glob.matches(name))
 				&& FileSystem.isDirectory(Paths.join([absolute, name])))
 				expand(below(directory, name), segments, recursive ? index : index + 1, pattern);
 	}
@@ -178,7 +178,7 @@ class WorkspaceMembers {
 		for (text in excluded) {
 			var pattern = normalize(text);
 			if (new PathGlob(pattern).matches(directory)
-				|| (StringTools.endsWith(pattern, "/**")
+				|| (pattern.endsWith("/**")
 				&& new PathGlob(pattern.removeSuffix("/**")).matches(directory)))
 				return true;
 		}

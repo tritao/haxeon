@@ -220,7 +220,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 				var op = body.opcode(row);
 				if (mayCall && (bits & CALLS_CONSTRUCTOR) == 0) {
 					if (op == IrOpcode.MethodCall
-						|| (op == IrOpcode.Call && StringTools.endsWith(body.symbol(row).name, ".new")))
+						|| (op == IrOpcode.Call && body.symbol(row).name.endsWith(".new")))
 						bits |= CALLS_CONSTRUCTOR;
 				}
 				if (mayPhi && (bits & HAS_OBJECT_PHI) == 0 && op == IrOpcode.Phi) {

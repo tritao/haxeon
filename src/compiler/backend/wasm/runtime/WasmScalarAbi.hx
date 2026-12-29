@@ -1182,7 +1182,7 @@ class WasmScalarAbi {
 				}
 			for (row in body.rows())
 				switch body.opcode(row) {
-					case IrOpcode.FieldGet if (StringTools.startsWith(body.symbol(row).name, RESULT_FIELD_PREFIX)):
+					case IrOpcode.FieldGet if (body.symbol(row).name.startsWith(RESULT_FIELD_PREFIX)):
 						var out = body.value(body.output(row)),
 							owner = body.operand(row, 0),
 							name = body.symbol(row).name;

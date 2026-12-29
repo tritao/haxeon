@@ -51,7 +51,7 @@ class SourcePackages {
 			var root = Paths.addTrailingSlash(absolute(entry.root)),
 				key = Paths.key(root);
 			{
-				name: entry.name, root: root, rootKey: StringTools.endsWith(key, "/") ? key : key + "/"
+				name: entry.name, root: root, rootKey: key.endsWith("/") ? key : key + "/"
 			};
 		}];
 		entries.sort((left, right) -> right.root.byteLength() - left.root.byteLength());
@@ -69,7 +69,7 @@ class SourcePackages {
 			fullKey = Paths.key(full),
 			found:Null<{name:String, file:String}> = null;
 		for (entry in entries)
-			if (StringTools.startsWith(fullKey, entry.rootKey)) {
+			if (fullKey.startsWith(entry.rootKey)) {
 				found = {name: entry.name, file: full.slice(full.utf8Bytes().textIndex(entry.root.byteLength()))};
 				break;
 			}

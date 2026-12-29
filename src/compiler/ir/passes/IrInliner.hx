@@ -3179,7 +3179,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		// Runtime helpers (initializers, the entry) are patched specially; nothing is ever inlined into them. Nor into an interface
 		// dispatch entry, also a copy of one in the scalar ABI that holds its body: it stays a switch over calls of the methods, the
 		// form a call site splices (`IrInterfaceDispatch`).
-		if (StringTools.startsWith(body.name, "__")
+		if (body.name.startsWith("__")
 			|| compiler.ir.passes.objects.IrInterfaceDispatch.isEntryKind(body.kind))
 			return body;
 		var found = false;
@@ -3612,7 +3612,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			prePackets:compiler.core.Symbol.SymbolMap<Bool>, waveCallees:IrWaveCopyElisionCallees):Bool {
 		var source = functions[id].encodedBody(),
 			scratch = IrPassScratch.worker(),
-			canSkipInline = StringTools.startsWith(source.name, "__")
+			canSkipInline = source.name.startsWith("__")
 				|| compiler.ir.passes.objects.IrInterfaceDispatch.isEntryKind(source.kind);
 		// Pre-scan original rows before mutating `source`: if any inlinable callee is not yet finished, defer to sequential pass.
 		var foundInline = false;
@@ -3928,7 +3928,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			prePackets:compiler.core.Symbol.SymbolMap<Bool>):Null<IrMemoWaveResult> {
 		var source = functions[id].body,
 			scratch = IrPassScratch.worker(),
-			canSkipInline = StringTools.startsWith(source.name, "__")
+			canSkipInline = source.name.startsWith("__")
 				|| compiler.ir.passes.objects.IrInterfaceDispatch.isEntryKind(source.kind);
 		// Pre-scan original rows before mutating: if any candidate callee is not yet finished (or not decoded), defer.
 		if (allowInline && !canSkipInline) {
@@ -4519,7 +4519,7 @@ class IrCallEdges {
 	public static function read(body:IrBody):IrCallEdges {
 		var edges = new IrCallEdges(), name = body.name;
 		edges.size = body.instructionCount();
-		edges.inlinable = !StringTools.startsWith(name, "__")
+		edges.inlinable = !name.startsWith("__")
 			&& edges.size <= (body.inlineHint ? IrInliner.HintBudget : IrInliner.SmallBudget) * 2;
 		edges.candidate = edges.inlinable && !IrTypedDispatch.isDispatchOrEntry(body.kind)
 			&& !compiler.ir.passes.values.IrValueInterfaceBoxes.isWrap(name);

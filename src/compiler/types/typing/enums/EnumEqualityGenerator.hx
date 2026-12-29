@@ -131,9 +131,9 @@ class EnumEqualityGenerator {
 				// Which helper it is reads from its name's prefix. A kept helper's `Unit` reads keep its custom `equals`
 				// method in the program and invalidate this helper whenever that method changes (`ProgramUnits`).
 				var kept = session.keptHelper(name, session.helperSpan(request.type, request.span)),
-					parameters = StringTools.startsWith(name, PARAMETERS_PREFIX),
-					creator = StringTools.startsWith(name, CREATE_PREFIX),
-					reflective = StringTools.startsWith(name, REFLECTIVE_PREFIX);
+					parameters = name.startsWith(PARAMETERS_PREFIX),
+					creator = name.startsWith(CREATE_PREFIX),
+					reflective = name.startsWith(REFLECTIVE_PREFIX);
 				if (kept != null) {
 					// A creator makes values of its enum at `Dynamic` arguments (`creatorType`), which code asking for it by the
 					// enum's declaration does not name: kept, it names that specialization as typing it does.

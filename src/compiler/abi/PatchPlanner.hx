@@ -95,7 +95,7 @@ class PatchPlanner {
 				return ObjectAdded(name);
 			if (newValue == null)
 				return ObjectRemoved(name);
-			return StringTools.startsWith(name, compiler.semantic.LambdaName.ENVIRONMENT_PREFIX)
+			return name.startsWith(compiler.semantic.LambdaName.ENVIRONMENT_PREFIX)
 				? ClosureLayoutChanged(name) : ObjectLayoutChanged(name);
 		}, objectReasons);
 		for (reason in objectReasons)
@@ -138,7 +138,7 @@ class PatchPlanner {
 		for (part in description.split(";")) {
 			if (part == "kind=value")
 				return null;
-			if (!StringTools.startsWith(part, "fields=") && !StringTools.startsWith(part, "methods="))
+			if (!part.startsWith("fields=") && !part.startsWith("methods="))
 				parts.push(part);
 		}
 		return parts.join(";");
@@ -179,7 +179,7 @@ class PatchPlanner {
 		return switch reason {
 			case FunctionAdded(_): true;
 			case FunctionSignatureChanged(name): movesOnSignatureChange(name, previous, next);
-			case FunctionRemoved(name): !StringTools.endsWith(name, ".new");
+			case FunctionRemoved(name): !name.endsWith(".new");
 			case ObjectAdded(_), InterfaceAdded(_): true;
 			case ObjectRemoved(name): compiler.semantic.LambdaName.isCapture(name);
 			default: false;
@@ -194,7 +194,7 @@ class PatchPlanner {
 						case FunctionAdded(_), FunctionSignatureChanged(_), GeneratedFunctionsRenumbered(_):
 							false;
 						case FunctionRemoved(name):
-							StringTools.endsWith(name, ".new");
+							name.endsWith(".new");
 						default:
 							true;
 					}].indexOf(true) >= 0;

@@ -181,7 +181,7 @@ class CliWorkspaceDoc {
 			for (position in 0...requests.length) {
 				var request = requests[position],
 					status = Std.parseInt(statuses[position]) ?? 1,
-					output = FileSystem.exists(request.log) ? StringTools.rtrim(File.getContent(request.log)) : "";
+					output = FileSystem.exists(request.log) ? File.getContent(request.log).trimEnd() : "";
 				if (output != "")
 					BuildOutput.error(output);
 				if (status != 0) {
@@ -262,7 +262,7 @@ private class DocPackages {
 
 	static function hasSources(resolvedPackage:ResolvedPackage):Bool {
 		for (source in resolvedPackage.sources)
-			if (StringTools.endsWith(source, ".hx"))
+			if (source.endsWith(".hx"))
 				return true;
 		return false;
 	}
@@ -309,5 +309,5 @@ private class DocPackages {
 
 	/** A package's name as a file's: a scoped one (`@scope/name`) has a slash. */
 	static function fileName(name:String):String
-		return StringTools.replace(name, "/", "-");
+		return name.replace("/", "-");
 }

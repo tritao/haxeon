@@ -39,7 +39,7 @@ class WorkspaceReport {
 			if (result == null)
 				continue;
 			var shared = (requestedBy.get(key) ?? []).length > 1,
-				compiles = StringTools.startsWith(key, "compile-project:");
+				compiles = key.startsWith("compile-project:");
 			if (!shared)
 				elapsed += result.elapsedMs;
 			if (result.blocked) {

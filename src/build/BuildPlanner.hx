@@ -252,7 +252,7 @@ class BuildPlanner {
 	static function relativePath(root:String, path:String):String {
 		var normalizedRoot = Paths.addTrailingSlash(Paths.normalize(root)),
 			normalizedPath = Paths.normalize(path);
-		if (StringTools.startsWith(normalizedPath, normalizedRoot))
+		if (normalizedPath.startsWith(normalizedRoot))
 			return normalizedPath.removePrefix(normalizedRoot);
 		return normalizedPath;
 	}

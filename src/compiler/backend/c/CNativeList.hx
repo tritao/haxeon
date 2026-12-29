@@ -51,7 +51,7 @@ class CNativeList {
 		}
 		for (entry in code.natives) {
 			var library = code.strings[entry.library], name = code.strings[entry.name];
-			if (StringTools.startsWith(library, HlLoweringDecisions.PLAIN_C_LIBRARY)) {
+			if (library.startsWith(HlLoweringDecisions.PLAIN_C_LIBRARY)) {
 				// Every C function the program declares is in the table, called or not.
 				if (usedSlots.exists(entry.functionIndex))
 					called(library.removePrefix(HlLoweringDecisions.PLAIN_C_LIBRARY), name);
@@ -69,7 +69,7 @@ class CNativeList {
 					for (library in libraries.keys())
 						lines.set('c $library $text', true);
 		for (library in libraries.keys())
-			if (StringTools.endsWith(library, ".hdll"))
+			if (library.endsWith(".hdll"))
 				lines.set('hashlink $library', true);
 		var sorted = [for (line in lines.keys()) line];
 		sorted.sort(Reflect.compare);

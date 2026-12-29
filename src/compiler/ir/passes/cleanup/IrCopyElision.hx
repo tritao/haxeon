@@ -536,7 +536,7 @@ class IrBodyCopyElision {
 								case Void: true;
 								default: false;
 							})
-								&& StringTools.endsWith(callee, ".new")
+								&& callee.endsWith(".new")
 								&& fn.operandCount(row) > 0
 								&& fresh.has(fn.operand(row, 0));
 						if (!storesNothing(callee, constructor, depth + 1))

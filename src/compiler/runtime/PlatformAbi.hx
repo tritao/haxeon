@@ -19,7 +19,7 @@ class PlatformAbi {
 	 * use must load that module, which its callers may not otherwise name.
 	 */
 	public static function sourceModule(target:String):Null<String> {
-		if (StringTools.startsWith(target, "__"))
+		if (target.startsWith("__"))
 			return null;
 		var dot = target.findLast(".");
 		return dot == null || dot == target.startIndex() ? null : target.slice(target.startIndex(), dot);

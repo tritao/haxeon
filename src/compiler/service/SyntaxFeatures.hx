@@ -308,10 +308,10 @@ class SyntaxFeatures {
 				end++;
 			if (end < bytes.length)
 				end++;
-			var line = StringTools.trim(file.slice(offset, end));
-			if (StringTools.startsWith(line, "#if"))
+			var line = file.slice(offset, end).trim();
+			if (line.startsWith("#if"))
 				stack.push(offset);
-			else if (StringTools.startsWith(line, "#end")) {
+			else if (line.startsWith("#end")) {
 				var start = stack.pop();
 				if (start != null) {
 					var span = file.span(start, end);

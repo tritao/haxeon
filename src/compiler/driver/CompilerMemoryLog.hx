@@ -69,7 +69,7 @@ class CompilerMemoryLog {
 			var input = File.read("/proc/self/statm"),
 				text = input.readAll().toString();
 			input.close();
-			var fields = StringTools.trim(text).split(" ");
+			var fields = text.trim().split(" ");
 			return Std.string(Math.round(Std.parseFloat(fields[1]) * 4096.0 / 1073741.824) / 1000.0);
 		} catch (_:Exception)
 			return "?";

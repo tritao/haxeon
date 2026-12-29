@@ -417,7 +417,7 @@ class CUnitCache {
 				continue;
 			var name = module.slotNames[slot];
 			if (module.native[slot]
-				|| (name != null && (StringTools.startsWith(name, "__") || StringTools.startsWith(name, "$"))))
+				|| (name != null && (name.startsWith("__") || name.startsWith("$"))))
 				implicitSlots.push({name: name ?? 'slot$slot', slot: slot});
 		}
 		implicitSlots.sort((a, b) -> Reflect.compare(a.name, b.name));

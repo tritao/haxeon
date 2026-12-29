@@ -306,7 +306,7 @@ class HxiHaxeEmitter {
 		}
 		var source = output.toString();
 		if (moduleKind == "types" && splitTypes)
-			source = StringTools.replace(source, '${profile.packageName}.${profile.typeModule}.', "");
+			source = source.replace('${profile.packageName}.${profile.typeModule}.', "");
 		return source;
 	}
 }

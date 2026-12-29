@@ -80,7 +80,7 @@ class AppRunner {
 		var versionPath = Paths.join([directory, RUNNER_VERSION_FILE]);
 		if (!FileSystem.exists(versionPath))
 			return;
-		var raw = StringTools.trim(File.getContent(versionPath)),
+		var raw = File.getContent(versionPath).trim(),
 			parsed = Std.parseInt(raw);
 		if (parsed == null || parsed < MIN_RUNNER_VERSION)
 			throw new UsageError('This app\'s $platform runner is version ${parsed == null ? '"$raw"' : Std.string(parsed)}, '
@@ -319,7 +319,7 @@ class AppRunner {
 		FileSystem.createDirectory(bundle);
 		for (entry in FileSystem.readDirectory(runner))
 			// The host's CMake project and runner metadata are not part of the page.
-			if (entry != "CMakeLists.txt" && !StringTools.startsWith(entry, ".haxeon-runner-"))
+			if (entry != "CMakeLists.txt" && !entry.startsWith(".haxeon-runner-"))
 				copy(Paths.join([runner, entry]), Paths.join([bundle, entry]), project);
 		File.copy(Paths.join([home, "platforms", "web", "haxeon-host.js"]), Paths.join([bundle, "haxeon-host.js"]));
 		var bundledModule = Paths.join([bundle, "main.wasm"]);
@@ -649,7 +649,7 @@ class AppRunner {
 	}
 
 	static function quote(text:String):String
-		return '"' + StringTools.replace(StringTools.replace(text, "\\", "/"), "\"", "\\\"") + '"';
+		return '"' + text.replace("\\", "/").replace("\"", "\\\"") + '"';
 
 	static function writeIfChanged(path:String, text:String):Void {
 		if (FileSystem.exists(path) && File.getContent(path) == text)

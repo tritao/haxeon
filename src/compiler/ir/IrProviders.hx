@@ -23,7 +23,7 @@ class IrProviders {
 
 	/** Whether `operation`'s base is `base` (`base(operation) == base`), without making the base's text. */
 	public static function hasBase(operation:String, base:String):Bool
-		return StringTools.startsWith(operation, base)
+		return operation.startsWith(base)
 			&& (operation.byteLength() == base.byteLength()
 			|| operation.utf8Bytes().get(base.byteLength()) == ":".code);
 

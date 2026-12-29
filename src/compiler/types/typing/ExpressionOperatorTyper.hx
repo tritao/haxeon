@@ -839,7 +839,7 @@ class ExpressionOperatorTyper {
 			receiverId = isReceiverId(typer, leftId) ? leftId : isReceiverId(typer, rightId) ? rightId
 				: TypedExprId.NONE;
 		if (receiverId == TypedExprId.NONE
-			|| !StringTools.endsWith(session.currentContext.sourceFunctionName, ".equals"))
+			|| !session.currentContext.sourceFunctionName.endsWith(".equals"))
 			return;
 		var type = b.exprTypeAt(receiverId);
 		if (session.relations.isStruct(type) && usesOperatorEquality(typer, type))

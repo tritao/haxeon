@@ -396,7 +396,7 @@ class Parser {
 			// `using pack.Tools;` imports what `import pack.Tools;` does and makes the static functions of its classes extensions.
 			if (isUsingKeyword()) {
 				var start = spanOf(advance()), pathStart = current(), path = parseImportPath();
-				if (StringTools.endsWith(path, ".*"))
+				if (path.endsWith(".*"))
 					fail(previous(), "A using names a module or type, not a package");
 				var pathSpan = spanBetween(pathStart, previous());
 				usings.push({path: path, span: new SourceSpan(start.file, start.start, endOf(previous()))});
@@ -4248,7 +4248,7 @@ class Parser {
 				// `~/pattern/options`: the last `/` ends the pattern.
 				quoted = textOf(token).removePrefix("~/"),
 				literal = quoted.splitOnceLast("/"),
-				pattern = StringTools.replace(literal == null ? quoted : literal.before, "\\/", "/"),
+				pattern = (literal == null ? quoted : literal.before).replace("\\/", "/"),
 				options = literal == null ? "" : literal.after;
 			var argsStart = b.pushPool2(b.emitStringLiteral(pattern, tokSpan), b.emitStringLiteral(options, tokSpan));
 			return parsePostfix(b.emitNew(StdlibNames.EREG, argsStart, 2, tokSpan));
@@ -4507,7 +4507,7 @@ class Parser {
 			if (match(TokenKind.LeftParen)) {
 				if (name == "Embed.text" && embedded != null)
 					return parsePostfix(parseEmbeddedText(referenceSpan));
-				var argCount = StringTools.endsWith(name, ".match")
+				var argCount = name.endsWith(".match")
 					? parseMatchPattern(name) : parseCallArguments(name),
 					argStart = lastSliceStart;
 				var close = consume(TokenKind.RightParen);
@@ -6228,10 +6228,10 @@ class Parser {
 	static final DECIMAL_STEP_LIMIT = Int64.make(0x0CCCCCCC, 0xCCCCCCCC);
 
 	function isHexIntegerToken(token:TokenId):Bool
-		return StringTools.startsWith(textOf(token), "0x") || StringTools.startsWith(textOf(token), "0X");
+		return textOf(token).startsWith("0x") || textOf(token).startsWith("0X");
 
 	function isBinaryIntegerToken(token:TokenId):Bool
-		return StringTools.startsWith(textOf(token), "0b") || StringTools.startsWith(textOf(token), "0B");
+		return textOf(token).startsWith("0b") || textOf(token).startsWith("0B");
 
 	/**
 	 * The value of the digits of `token`, decimal, hexadecimal, or binary, read in place. A hexadecimal or binary literal of
@@ -6269,7 +6269,7 @@ class Parser {
 	}
 
 	static inline function normalizeNumericLiteral(value:String):String
-		return StringTools.replace(value, "_", "");
+		return value.replace("_", "");
 
 	function parseKeyPathLiteralCol(start:SourceSpan):AstExprId {
 		var name = parseQualifiedName(), root:AstType = NamedType(name), fields:Array<String> = [];

@@ -52,7 +52,7 @@ final class Formatter {
 			if (rangeStart != null && rangeEnd != null && (rangeStart > 0 || rangeEnd < Utf16.unitCount(source)))
 				result = formatRange(file, tokens, syntax, units, rendered, newline, rangeStart, rangeEnd);
 			else
-				result = joinRendered(rendered, newline, StringTools.endsWith(source, "\n"));
+				result = joinRendered(rendered, newline, source.endsWith("\n"));
 		} catch (_:CompileError) {
 			return null;
 		} catch (_:Exception) {

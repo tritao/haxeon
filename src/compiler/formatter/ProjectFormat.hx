@@ -120,7 +120,7 @@ class ProjectFormat {
 		var config:Null<FormatConfig> = null, origin = "";
 		for (name in names) {
 			var path = Paths.join([directory, name]);
-			if (!StringTools.endsWith(name, suffix) || FileSystem.isDirectory(path))
+			if (!name.endsWith(suffix) || FileSystem.isDirectory(path))
 				continue;
 			var found = read(path);
 			if (found == null)

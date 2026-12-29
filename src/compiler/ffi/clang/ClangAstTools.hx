@@ -145,7 +145,7 @@ class ClangAstTools {
 			return false;
 		var key = pathKey(currentFile);
 		for (root in roots)
-			if (key == pathKey(root) || StringTools.startsWith(key, pathKey(root) + "/"))
+			if (key == pathKey(root) || key.startsWith(pathKey(root) + "/"))
 				return true;
 		return false;
 	}
@@ -160,14 +160,14 @@ class ClangAstTools {
 			return false;
 		var key = pathKey(resolvedSpellingFile);
 		for (root in roots)
-			if (key == pathKey(root) || StringTools.startsWith(key, pathKey(root) + "/"))
+			if (key == pathKey(root) || key.startsWith(pathKey(root) + "/"))
 				return true;
 		return false;
 	}
 
 	/** Clang uses pseudo-files such as <built-in> and <scratch space> in locations. */
 	static function resolvedPath(path:Null<String>):Null<String> {
-		if (path == null || path.isEmpty() || (StringTools.startsWith(path, "<") && StringTools.endsWith(path, ">")))
+		if (path == null || path.isEmpty() || (path.startsWith("<") && path.endsWith(">")))
 			return null;
 		try {
 			return FileSystem.fullPath(path);
@@ -193,7 +193,7 @@ class ClangAstTools {
 	}
 
 	public static function pathKey(path:String):String
-		return StringTools.replace(path, "\\", "/");
+		return path.replace("\\", "/");
 
 	static function sourceFile(path:String):SourceFile {
 		var cached = sourceFiles.get(path);

@@ -26,7 +26,7 @@ class EnumInterfaceAdapter {
 
 	/** Whether `name` is an adapter's constructor, the shared helper conversions call; its methods are reached through the class. */
 	public static function constructor(name:String):Bool
-		return StringTools.startsWith(name, PREFIX) && StringTools.endsWith(name, ".new");
+		return name.startsWith(PREFIX) && name.endsWith(".new");
 
 	public static function name(type:CompilerType, interfaceType:CompilerType):String
 		return PREFIX + TextDigest.sha256(compiler.semantic.SemanticSignature.type(type) + ":"

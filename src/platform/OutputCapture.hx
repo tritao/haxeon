@@ -70,7 +70,7 @@ class OutputCapture {
 
 	static function deliver(target:(String) -> Void, line:Bytes):Void {
 		var text = line.toString();
-		if (StringTools.endsWith(text, "\r"))
+		if (text.endsWith("\r"))
 			text = text.removeSuffix("\r");
 		try
 			target(text)

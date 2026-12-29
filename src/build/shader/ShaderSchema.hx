@@ -112,7 +112,7 @@ class ShaderSchema {
 
 	static function program(name:String, variant:String, target:String, data:ManifestObject,
 			sources:ManifestObject):Program {
-		var stages = object(data, "stages"), entry = StringTools.startsWith(target, "metal_") ? "main0" : "main";
+		var stages = object(data, "stages"), entry = target.startsWith("metal_") ? "main0" : "main";
 		function source(stage:String):Null<String> {
 			if (!stages.has(stage))
 				return null;

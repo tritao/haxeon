@@ -993,7 +993,7 @@ class LanguageService {
 	 * or a package's modules for `pack.*`.
 	 */
 	function importedModules(path:String):Array<ModuleState> {
-		if (StringTools.endsWith(path, ".*")) {
+		if (path.endsWith(".*")) {
 			var prefix = path.removeSuffix("*"),
 				base = path.removeSuffix(".*"),
 				direct = compiler.modules.get(base);
@@ -1007,7 +1007,7 @@ class LanguageService {
 			}
 			return [
 				for (name => state in compiler.modules)
-					if (StringTools.startsWith(name, prefix) && name.find(".",
+					if (name.startsWith(prefix) && name.find(".",
 					name.utf8Bytes().textIndex(prefix.byteLength())) == null) state
 			];
 		}

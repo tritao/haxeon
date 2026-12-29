@@ -449,7 +449,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 
 	/** The function `name` is a clone of, or null when it is no clone. */
 	public static function originalName(name:String):Null<String> {
-		if (!StringTools.startsWith(name, PREFIX))
+		if (!name.startsWith(PREFIX))
 			return null;
 		var rest = name.removePrefix(PREFIX), colon = rest.find(":");
 		return colon == null ? null : rest.slice(rest.indexAfter(colon));

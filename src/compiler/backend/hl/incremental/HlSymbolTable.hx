@@ -1360,7 +1360,7 @@ class HlSymbolTable {
 		};
 		var index = appendGlobal(internType(storage));
 		globalEntries.indices.set(SymbolTable.intern(name), index);
-		if (StringTools.startsWith(name, STRING_CONSTANT_PREFIX)) {
+		if (name.startsWith(STRING_CONSTANT_PREFIX)) {
 			globalEntries.stringConstants.push({global: index, value: name.removePrefix(STRING_CONSTANT_PREFIX)});
 			stringConstantCount++;
 		}
@@ -1421,7 +1421,7 @@ class HlSymbolTable {
 	 * (`HlSectionWriter`): String, the runtime headers and the anonymous structures, which no declaration owns.
 	 */
 	public static function isSharedDefinition(name:String):Bool
-		return name == "String" || StringTools.startsWith(name, RUNTIME_HEADER_PREFIX)
+		return name == "String" || name.startsWith(RUNTIME_HEADER_PREFIX)
 			|| compiler.semantic.SemanticSignature.isAnonymousName(name);
 
 	static inline final RUNTIME_HEADER_PREFIX = "runtime-header:";
@@ -1455,7 +1455,7 @@ class HlSymbolTable {
 		var result:Array<{global:Int, value:String}> = [];
 		for (sym => index in globalIndices) {
 			var name = sym.name();
-			if (StringTools.startsWith(name, STRING_CONSTANT_PREFIX))
+			if (name.startsWith(STRING_CONSTANT_PREFIX))
 				result.push({global: index, value: name.removePrefix(STRING_CONSTANT_PREFIX)});
 		}
 		result.sort((left, right) -> left.global < right.global ? -1 : left.global > right.global ? 1 : 0);

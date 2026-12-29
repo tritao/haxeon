@@ -1959,7 +1959,7 @@ class PackageManifest {
 	static function resolveWorkspacePath(value:String, manifestPath:String, wsContext:Null<WorkspaceContext>):String {
 		if (!value.contains(WORKSPACE_VARIABLE))
 			return value;
-		if (value != WORKSPACE_VARIABLE && !StringTools.startsWith(value, WORKSPACE_VARIABLE + "/"))
+		if (value != WORKSPACE_VARIABLE && !value.startsWith(WORKSPACE_VARIABLE + "/"))
 			throw new UsageError('$manifestPath path "$value" may use $WORKSPACE_VARIABLE only as its first directory');
 		if (wsContext == null)
 			throw new UsageError('$manifestPath path "$value" uses $WORKSPACE_VARIABLE, but no enclosing *.workspace.toml was found');
@@ -2019,14 +2019,14 @@ class PackageManifest {
 	static function listWorkspaceFile(directory:String):Null<String> {
 		var toml:Null<String> = null, json:Null<String> = null;
 		for (name in FileSystem.readDirectory(directory)) {
-			if (StringTools.endsWith(name, ".workspace.toml")) {
+			if (name.endsWith(".workspace.toml")) {
 				var full = Paths.join([directory, name]);
 				if (!FileSystem.isDirectory(full)) {
 					if (toml != null)
 						return null;
 					toml = Paths.normalize(full);
 				}
-			} else if (toml == null && StringTools.endsWith(name, ".workspace.json")) {
+			} else if (toml == null && name.endsWith(".workspace.json")) {
 				var full = Paths.join([directory, name]);
 				if (!FileSystem.isDirectory(full)) {
 					if (json != null)

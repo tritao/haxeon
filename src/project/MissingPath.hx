@@ -34,10 +34,10 @@ class MissingPath {
 			if (FileSystem.exists(modules)) {
 				var relative = existing.removePrefix(repository).removePrefix("/");
 				for (line in File.getContent(modules).split("\n")) {
-					var entry = StringTools.trim(line);
-					var setting = StringTools.startsWith(entry, "path") ? entry.splitOnce("=") : null;
-					if (setting != null && StringTools.trim(setting.after) == relative
-						&& StringTools.trim(setting.before) == "path")
+					var entry = line.trim();
+					var setting = entry.startsWith("path") ? entry.splitOnce("=") : null;
+					if (setting != null && setting.after.trim() == relative
+						&& setting.before.trim() == "path")
 						return {repository: repository, path: relative};
 				}
 				return null;

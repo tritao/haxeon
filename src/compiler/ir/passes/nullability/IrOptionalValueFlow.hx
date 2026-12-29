@@ -25,7 +25,7 @@ class IrOptionalValueFlow {
 		return COPY_PREFIX + valueName;
 
 	public static function isCopyName(name:String):Bool
-		return StringTools.startsWith(name, COPY_PREFIX);
+		return name.startsWith(COPY_PREFIX);
 
 	public static function boxName(valueName:String):String
 		return BOX_PREFIX + valueName;
@@ -34,7 +34,7 @@ class IrOptionalValueFlow {
 		return UNBOX_PREFIX + valueName;
 
 	public static function isBoundaryHelper(name:String):Bool
-		return StringTools.startsWith(name, BOX_PREFIX) || StringTools.startsWith(name, UNBOX_PREFIX);
+		return name.startsWith(BOX_PREFIX) || name.startsWith(UNBOX_PREFIX);
 
 	public static function samePath(left:Array<String>, right:Array<String>):Bool {
 		if (left.length != right.length)
@@ -59,8 +59,8 @@ class IrOptionalValueFlow {
 
 	/** The kind of the optional value helper `name` (`IrOptionalHelpers`), or -1 when it is not one. */
 	public static function helperKind(name:String):Int
-		return StringTools.startsWith(name, COPY_PREFIX) ? IrOptionalHelpers.COPY : StringTools.startsWith(name,
-			BOX_PREFIX) ? IrOptionalHelpers.BOX : StringTools.startsWith(name, UNBOX_PREFIX)
+		return name.startsWith(COPY_PREFIX) ? IrOptionalHelpers.COPY : name.startsWith(BOX_PREFIX)
+			? IrOptionalHelpers.BOX : name.startsWith(UNBOX_PREFIX)
 			? IrOptionalHelpers.UNBOX : -1;
 
 	/** The value class an optional value helper of kind `kind` named `name` is for. */

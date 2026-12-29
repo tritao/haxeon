@@ -16,7 +16,7 @@ class WasmValueLaneRuntime {
 			used:Map<String, Bool>):Void {
 		var needed = false;
 		for (native in program.natives) if (used.exists(native.name)
-			&& StringTools.startsWith(native.symbol, "__value_array_")) needed = true;
+			&& native.symbol.startsWith("__value_array_")) needed = true;
 		if (!needed) return;
 		for (fn in program.functions) if (fn.kind.match(ValueLaneRuntime(_)))
 			throw new InternalError("Lane runtime linked twice");

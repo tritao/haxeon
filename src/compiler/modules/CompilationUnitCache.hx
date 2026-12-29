@@ -60,8 +60,8 @@ class CompilationUnitCache {
 	public static function defaultReadOnlyRoots(?writableRoot:String):Array<String> {
 		var roots = parseReadOnlyRoots(Sys.getEnv(READONLY_ENV), writableRoot);
 		var sdk = Sys.getEnv("HAXEON_SDK");
-		if (sdk != null && StringTools.trim(sdk) != "") {
-			var sdkUnitCache = Paths.join([Paths.normalize(StringTools.trim(sdk)), "unit-cache"]);
+		if (sdk != null && sdk.trim() != "") {
+			var sdkUnitCache = Paths.join([Paths.normalize(sdk.trim()), "unit-cache"]);
 			if (FileSystem.exists(sdkUnitCache) && FileSystem.isDirectory(sdkUnitCache))
 				roots = normalizeReadOnlyRoots(roots.concat([sdkUnitCache]), writableRoot);
 		}
@@ -74,7 +74,7 @@ class CompilationUnitCache {
 	 * and omitting empty entries or entries matching `writableRoot`.
 	 */
 	public static function parseReadOnlyRoots(raw:Null<String>, ?writableRoot:String):Array<String> {
-		if (raw == null || StringTools.trim(raw) == "")
+		if (raw == null || raw.trim() == "")
 			return [];
 		var separator = Sys.systemName() == "Windows" ? ";" : ":";
 		return normalizeReadOnlyRoots(raw.split(separator), writableRoot);
@@ -86,7 +86,7 @@ class CompilationUnitCache {
 		if (writableRoot != null && writableRoot != "")
 			seen.set(Paths.normalize(writableRoot), true);
 		for (entry in roots) {
-			var trimmed = StringTools.trim(entry);
+			var trimmed = entry.trim();
 			if (trimmed == "")
 				continue;
 			var normalized = Paths.normalize(trimmed);
@@ -389,7 +389,7 @@ class CompilationUnitCache {
 						tryDeleteFile(left);
 					continue;
 				}
-				if (!StringTools.endsWith(fileName, FILE_EXTENSION))
+				if (!fileName.endsWith(FILE_EXTENSION))
 					continue;
 				var fullPath = Paths.join([dirPath, fileName]);
 				var stat:Null<sys.FileStat> = try {

@@ -34,7 +34,7 @@ class IrProgramDeclarations {
 		return [
 			for (classDecl in typed.classes)
 				if (!classDecl.isNativeValue && !classDecl.isValue
-				&& !StringTools.startsWith(classDecl.specializationOrigin ?? classDecl.name, "runtime."))
+				&& !(classDecl.specializationOrigin ?? classDecl.name).startsWith("runtime."))
 				classDecl.name => classDecl.specializationOrigin ?? classDecl.name
 		];
 

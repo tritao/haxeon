@@ -203,7 +203,7 @@ class ModuleSourceLoader {
 			} else if (entry != "import.hx" && moduleFile.match(entry) && !FileSystem.isDirectory(path)) {
 				var relative = prefix + moduleFile.matched(1);
 				var names = packageRoot == null ? [relative] : [packageRoot + "." + relative];
-				if (packageRoot != null && StringTools.startsWith(relative, packageRoot + "."))
+				if (packageRoot != null && relative.startsWith(packageRoot + "."))
 					names.push(relative);
 				try {
 					if (!matches(sys.io.File.getContent(path)))
@@ -267,7 +267,7 @@ class ModuleSourceLoader {
 		var result:Array<String> = [];
 		var prefix = packageName.isEmpty() ? "" : packageName + ".";
 		for (moduleName in modules.keys())
-			if (StringTools.startsWith(moduleName, prefix)) {
+			if (moduleName.startsWith(prefix)) {
 				var nestedName = moduleName.removePrefix(prefix);
 				if (!nestedName.isEmpty() && !nestedName.contains("."))
 					result.push(moduleName);
@@ -278,7 +278,7 @@ class ModuleSourceLoader {
 				var prefix = root.packagePrefix + ".";
 				if (packageName == root.packagePrefix)
 					relativePackage = "";
-				else if (StringTools.startsWith(packageName, prefix))
+				else if (packageName.startsWith(prefix))
 					relativePackage = packageName.removePrefix(prefix);
 				else
 					continue;
@@ -295,7 +295,7 @@ class ModuleSourceLoader {
 			if (listing == null)
 				continue;
 			for (entry in listing.order) {
-				if (!StringTools.endsWith(entry, ".hx") || entry == "import.hx")
+				if (!entry.endsWith(".hx") || entry == "import.hx")
 					continue;
 				var basename = entry.removeSuffix(".hx");
 				if (basename.isEmpty())
@@ -426,7 +426,7 @@ class ModuleSourceLoader {
 		if (!FileSystem.exists(path) || !FileSystem.isDirectory(path))
 			throw new UsageError('$what "$path" is not a directory');
 		var result = Paths.normalize(FileSystem.fullPath(path));
-		while (result.byteLength() > 1 && StringTools.endsWith(result, "/"))
+		while (result.byteLength() > 1 && result.endsWith("/"))
 			result = result.removeSuffix("/");
 		return result;
 	}

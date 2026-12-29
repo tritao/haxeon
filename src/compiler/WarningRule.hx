@@ -102,7 +102,7 @@ class WarningRule {
 	/** Whether the rule reaches the warning `code` in module `modulePath`. */
 	public function matches(modulePath:String, code:DiagnosticCode):Bool
 		return (name == ALL || nameOf(code) == name)
-			&& (path == "" || modulePath == path || StringTools.startsWith(modulePath, path + "."));
+			&& (path == "" || modulePath == path || modulePath.startsWith(path + "."));
 
 	/** The level `rules` give the warning `code` in module `modulePath`: the last matching rule's, or `Warn`. */
 	public static function levelOf(rules:Array<WarningRule>, modulePath:String, code:DiagnosticCode):WarningLevel {

@@ -66,7 +66,7 @@ class IrArrayNatives {
 	 * (`__array_join_bytes`, the dynamic views' `any` functions and the rest).
 	 */
 	public static function parse(name:String):Null<{operation:String, element:IrType}> {
-		if (!StringTools.startsWith(name, "__array_"))
+		if (!name.startsWith("__array_"))
 			return null;
 		var separator = name.findLast("_");
 		if (separator == null)

@@ -87,7 +87,7 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 
 	/** Whether `name` names an operation on an optional field's place, which its stage resolves. */
 	public static inline function isLogicalOperation(name:String):Bool
-		return StringTools.startsWith(name, PREFIX);
+		return name.startsWith(PREFIX);
 
 	static function place(field:String, path:Array<String>):String
 		return haxe.Json.stringify([field].concat(path));

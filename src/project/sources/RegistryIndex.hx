@@ -221,9 +221,9 @@ class RegistryIndex {
 	}
 
 	public static function isExactVersion(value:String):Bool
-		return !StringTools.startsWith(value, "<") && !StringTools.startsWith(value, ">")
-			&& !StringTools.startsWith(value, "^")
-			&& !StringTools.startsWith(value, "~") && !value.contains(",") && !value.contains(" ");
+		return !value.startsWith("<") && !value.startsWith(">")
+			&& !value.startsWith("^")
+			&& !value.startsWith("~") && !value.contains(",") && !value.contains(" ");
 
 	public static function compareVersions(left:String, right:String):Int {
 		var a = versionParts(left), b = versionParts(right);

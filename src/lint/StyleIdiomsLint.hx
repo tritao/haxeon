@@ -578,7 +578,7 @@ class StyleIdiomsLint {
 				}
 				if (j < code.length && kindOf(code[j]) == TokenKind.Semicolon) {
 					var full = segs.join(".");
-					if (!hasAlias && !hasStar && StringTools.startsWith(full, prefix)) {
+					if (!hasAlias && !hasStar && full.startsWith(prefix)) {
 						var rest = full.removePrefix(prefix);
 						// Exactly one segment after package (top-level type in same package, not `pkg.Mod.SubType`).
 						if (!rest.isEmpty() && !rest.contains(".")) {
@@ -883,8 +883,8 @@ class StyleIdiomsLint {
 								if (!between.contains("//") && !between.contains("/*")) {
 									var innerStart = nextAfterElse + 1;
 									var inner = innerStart < elseClose
-										? StringTools.trim(sliceBytes(bytes, code[innerStart].start,
-										code[elseClose - 1].end)) : "";
+										? sliceBytes(bytes, code[innerStart].start,
+										code[elseClose - 1].end).trim() : "";
 									var indent = lineIndentAt(bytes, code[i].start);
 									found.push({
 										start: elseTok.start,

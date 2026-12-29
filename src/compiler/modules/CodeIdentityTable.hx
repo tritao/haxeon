@@ -255,7 +255,7 @@ class CodeIdentityTable {
 		try {
 			if (FileSystem.exists(program + TextDigest.PROGRAM_IDENTITY_SUFFIX))
 				hashes.push("identity:" + File.getContent(program + TextDigest.PROGRAM_IDENTITY_SUFFIX));
-			else if (StringTools.endsWith(program, ".hx")) {
+			else if (program.endsWith(".hx")) {
 				var root = Paths.directory(program);
 				while (root.byteLength() > 1 && Paths.withoutDirectory(root) != "compiler")
 					root = Paths.directory(root);
@@ -281,7 +281,7 @@ class CodeIdentityTable {
 			var path = directory + "/" + entry;
 			if (FileSystem.isDirectory(path))
 				hashTree(path, into);
-			else if (StringTools.endsWith(entry, ".hx"))
+			else if (entry.endsWith(".hx"))
 				into.push(entry + " " + SourceFile.hashBytes(File.getBytes(path)));
 		}
 	}

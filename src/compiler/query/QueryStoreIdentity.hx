@@ -9,7 +9,7 @@ import haxe.io.Bytes;
 class QueryStoreIdentity {
 	/** Whether `storedIdentity` matches `expected`, either exactly or as a base-store prefix when `prefixMatch` is set. */
 	public static inline function matchesIdentity(expected:String, storedIdentity:String, prefixMatch:Bool):Bool
-		return prefixMatch ? StringTools.startsWith(storedIdentity, expected) : storedIdentity == expected;
+		return prefixMatch ? storedIdentity.startsWith(expected) : storedIdentity == expected;
 
 	/**
 	 * Reads the identity string stored at the start of a query store segment without loading its memos, or returns null when

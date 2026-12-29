@@ -233,7 +233,7 @@ class BorrowedViewFlow {
 			case TStaticField(owner, field): staticPath(owner, field);
 			case TField(object, field): member(object, field);
 			case TMethodCall(object, name, arguments) if (arguments.length == 0
-				&& StringTools.startsWith(bareName(name), "get_")):
+				&& bareName(name).startsWith("get_")):
 				member(object, bareName(name).removePrefix("get_"));
 			case TNullableWrap(inner), TCast(inner), TAbiCast(inner), TToInterface(inner, _),
 				TParameterConversion(inner, _):
@@ -245,7 +245,7 @@ class BorrowedViewFlow {
 
 	/** A static field as the root of a path, in which a dot begins a field. */
 	static function staticPath(owner:String, field:String):String
-		return StringTools.replace(owner, ".", "/") + ":" + field;
+		return owner.replace(".", "/") + ":" + field;
 
 	/** A method's name without its class's. */
 	static inline function bareName(method:String):String
@@ -263,7 +263,7 @@ class BorrowedViewFlow {
 			rest = dot == null ? "" : path.slice(dot),
 			field = root.splitOnce(":");
 		if (field != null) {
-			var owner = StringTools.replace(field.before, "/", "."), name = field.after + rest;
+			var owner = field.before.replace("/", "."), name = field.after + rest;
 			// A module's variables are fields of a class the compiler makes.
 			return owner.contains("$fields") ? name : '$owner.$name';
 		}
@@ -278,7 +278,7 @@ class BorrowedViewFlow {
 
 	/** Whether what `path` names is `owner` or reached through it. */
 	static inline function within(path:String, owner:String):Bool
-		return path == owner || StringTools.startsWith(path, owner + ".");
+		return path == owner || path.startsWith(owner + ".");
 
 	/** The owners the view `value` may read from: every object its operands name, as what makes a view may read any of them. */
 	function originsOf(value:TypedExpression):Array<String> {
@@ -348,7 +348,7 @@ class BorrowedViewFlow {
 				source = number == null || alias != Std.string(number) ? null : roots[number];
 			// The lowering of an `async` body puts a value in a slot from a temporary, which then is the other name of the local.
 			if (local.asyncSlot != null && source != null && source.asyncSlot == null
-				&& StringTools.startsWith(nameOf(source), AsyncPlan.PREFIX))
+				&& nameOf(source).startsWith(AsyncPlan.PREFIX))
 				known.aliases.set(source, ownPath(local));
 			else
 				known.aliases.set(local, alias);
@@ -399,9 +399,9 @@ class BorrowedViewFlow {
 	 * the storage of then. `writeTo` writes them elsewhere, and leaves them as they are.
 	 */
 	static function changesBuffer(name:String, method:String):Bool
-		return StringTools.startsWith(name, StdlibNames.BYTES_BUFFER + ".") && method != "writeTo"
-			&& (method == "ensure" || method == "reserve" || StringTools.startsWith(method, "write")
-			|| StringTools.startsWith(method, "add") || StringTools.startsWith(method, "patch"));
+		return name.startsWith(StdlibNames.BYTES_BUFFER + ".") && method != "writeTo"
+			&& (method == "ensure" || method == "reserve" || method.startsWith("write")
+			|| method.startsWith("add") || method.startsWith("patch"));
 
 	function ends(path:String, method:String):Void {
 		var known = facts;

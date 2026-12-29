@@ -2296,8 +2296,7 @@ class IrBodyEscapeSroa {
 				callAllocCache[i] = 0;
 		}
 		var name = IrSymbol.at(symId).name;
-		var kind = if (IrReceiverCheck.allocatesArray(name)) 2 else if (StringTools.startsWith(name,
-			"__array_push_")) 3 else 1;
+		var kind = if (IrReceiverCheck.allocatesArray(name)) 2 else if (name.startsWith("__array_push_")) 3 else 1;
 		callAllocCache[symId] = kind;
 		return kind;
 	}

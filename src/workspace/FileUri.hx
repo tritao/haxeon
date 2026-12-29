@@ -14,11 +14,11 @@ class FileUri {
 
 	/** The path a `file:` URI names; anything else is returned unchanged. */
 	public static function toPath(uri:String):String {
-		if (!StringTools.startsWith(uri, "file://"))
+		if (!uri.startsWith("file://"))
 			return uri;
 		var path = uri.removePrefix("file://");
 		// The authority is empty or `localhost` for a local file.
-		if (StringTools.startsWith(path, "localhost/"))
+		if (path.startsWith("localhost/"))
 			path = path.removePrefix("localhost");
 		path = decode(path);
 		// file:///C:/x carries a slash before the Windows drive letter.
@@ -27,10 +27,10 @@ class FileUri {
 
 	/** The `file:` URI of an absolute path. */
 	public static function fromPath(path:String):String {
-		if (StringTools.startsWith(path, "file://"))
+		if (path.startsWith("file://"))
 			return path;
 		if (windows)
-			path = StringTools.replace(path, "\\", "/");
+			path = path.replace("\\", "/");
 		return (windows && ~/^[A-Za-z]:/.match(path) ? "file:///" : "file://") + encode(path);
 	}
 

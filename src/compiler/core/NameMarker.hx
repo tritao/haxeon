@@ -32,8 +32,8 @@ class NameMarker {
 	/** Whether `name` is a marker rather than a declaration. */
 	public static function isMarker(name:Null<String>):Bool
 		return name != null
-			&& (StringTools.startsWith(name, AMBIGUOUS) || StringTools.startsWith(name, AMBIGUOUS_IMPORTS)
-			|| StringTools.startsWith(name, UNIMPORTED));
+			&& (name.startsWith(AMBIGUOUS) || name.startsWith(AMBIGUOUS_IMPORTS)
+			|| name.startsWith(UNIMPORTED));
 
 	/**
 	 * The diagnostic a diagnostic with `code`, `message` and the unresolved name `unresolved` stands for. An ambiguity is E1029

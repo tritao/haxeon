@@ -5743,7 +5743,7 @@ class HlLower {
 		if (fieldReserve <= 0
 			|| object.isValue
 			|| object.nativeLayout != null
-			|| StringTools.startsWith(object.name, compiler.semantic.LambdaName.ENVIRONMENT_PREFIX)
+			|| object.name.startsWith(compiler.semantic.LambdaName.ENVIRONMENT_PREFIX)
 			|| {
 				var id = SymbolTable.known(object.name);
 				!id.isNone() && nativeVisible.exists(id);

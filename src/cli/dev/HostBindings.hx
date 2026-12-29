@@ -54,7 +54,7 @@ class HostBindings {
 
 	static function exempt(path:String):Bool {
 		for (prefix in EXEMPT.keys())
-			if (StringTools.startsWith(path, prefix))
+			if (path.startsWith(prefix))
 				return true;
 		return false;
 	}

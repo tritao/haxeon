@@ -583,7 +583,7 @@ class PurityInference {
 		var result = receiverFacts;
 		for (nameSym in dependencies.keys()) {
 			var name = nameSym.name();
-			if (StringTools.startsWith(name, FRESH_CONSTRUCTOR) || inference.isCandidate(name))
+			if (name.startsWith(FRESH_CONSTRUCTOR) || inference.isCandidate(name))
 				result.set(name, true);
 		}
 		return result;
@@ -1330,7 +1330,7 @@ private class PurityWalker {
 		var receiver = freshReceiver;
 		if (receiver == null) return false;
 		var field = name.removePrefix("this.");
-		return !field.contains(".") && (!isLocal(name) || StringTools.startsWith(name, "this."))
+		return !field.contains(".") && (!isLocal(name) || name.startsWith("this."))
 			&& inference.freshField(receiver, field);
 	}
 
@@ -1364,7 +1364,7 @@ private class PurityWalker {
 			case TemporaryVariable(local, _): isLocal(local.name);
 			case DeclaredVariable(name, _, _): isLocal(name);
 			case Variable(name, _):
-				if (StringTools.startsWith(name, "this.")) {
+				if (name.startsWith("this.")) {
 					var parts = name.split("."), pure = true;
 					for (index in 1...parts.length) if (!readsProperty(parts[index])) pure = false;
 					pure;
@@ -1565,7 +1565,7 @@ private class PurityWalker {
 		};
 
 	function isMapReadCall(name:String):Bool {
-		if (StringTools.startsWith(name, "this.")) {
+		if (name.startsWith("this.")) {
 			var dot = soleDot(name, 5);
 			if (dot > 0 && isMapReadOperation(name.utf8Bytes().drop(dot + 1))) {
 				var field = name.utf8Bytes().slice(5, dot);
@@ -1663,7 +1663,7 @@ private class PurityWalker {
 		};
 
 	function isStringArrayJoinCall(name:String):Bool {
-		if (!StringTools.endsWith(name, ".join"))
+		if (!name.endsWith(".join"))
 			return false;
 		var dot = soleDot(name);
 		if (dot < 0)
@@ -1706,7 +1706,7 @@ private class PurityWalker {
 		};
 
 	function isArrayStorageCall(name:String):Bool {
-		if (StringTools.startsWith(name, "this.")) {
+		if (name.startsWith("this.")) {
 			var dot = soleDot(name, 5);
 			if (dot > 0 && isArrayStorageOperation(name.utf8Bytes().drop(dot + 1))) {
 				var field = name.utf8Bytes().slice(5, dot);
@@ -2110,7 +2110,7 @@ private class PurityWalker {
 				var name = b.strings[b.exprArg0At(id)];
 				if (name == "this" && freshReceiver != null)
 					false;
-				else if (StringTools.startsWith(name, "this.")) {
+				else if (name.startsWith("this.")) {
 					var parts = name.split("."), pure = true;
 					for (index in 1...parts.length)
 						if (!readsProperty(parts[index]))

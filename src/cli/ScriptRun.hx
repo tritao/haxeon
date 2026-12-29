@@ -24,7 +24,7 @@ import sys.io.File;
 class ScriptRun {
 	/** Whether `argument` names a script: a file whose name ends in `.hx`. */
 	public static function isScript(argument:String):Bool
-		return StringTools.endsWith(argument, ".hx");
+		return argument.endsWith(".hx");
 
 	/** The project `script` is built as. */
 	public static function program(script:String):ProgramProject {

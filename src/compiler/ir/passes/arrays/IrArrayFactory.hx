@@ -39,11 +39,11 @@ class IrArrayFactory {
 
 	/** Whether the helper `name` names allocates its array typed (`__array_alloc_typed_ref`). */
 	public static inline function isTypedEmptyHelper(name:String):Bool
-		return StringTools.startsWith(name, EMPTY_TYPED_PREFIX);
+		return name.startsWith(EMPTY_TYPED_PREFIX);
 
 	/** Whether `name` is an empty array helper already bound to a lane allocator (`IrValueArrayProgramRewrite`). */
 	public static inline function isLaneEmptyHelper(name:String):Bool
-		return StringTools.startsWith(name, EMPTY_LANE_PREFIX);
+		return name.startsWith(EMPTY_LANE_PREFIX);
 
 	/** The singleton helper name for an empty `ReadOnlyArray` backed by a lane factory's `allocator`. */
 	public static inline function emptyLaneHelperName(allocator:String):String

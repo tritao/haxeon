@@ -321,7 +321,7 @@ class TypedLint {
 				return true;
 			var normalized = Paths.removeTrailingSlashes(Paths.normalize(path));
 			for (filter in normalizedFilters)
-				if (normalized == filter || StringTools.startsWith(normalized, Paths.addTrailingSlash(filter)))
+				if (normalized == filter || normalized.startsWith(Paths.addTrailingSlash(filter)))
 					return true;
 			return false;
 		}
@@ -468,7 +468,7 @@ class TypedLint {
 				candidates:Array<{path:String, pkg:ResolvedPackage, isRoot:Bool}> = [];
 			function consider(pkg:ResolvedPackage, isRoot:Bool):Void {
 				for (src in pkg.sources) {
-					if (!StringTools.endsWith(src, ".hx"))
+					if (!src.endsWith(".hx"))
 						continue;
 					var abs = cachedCanon(src);
 					if (!takes(abs))
@@ -627,7 +627,7 @@ class TypedLint {
 		for (sourceRoot in pkg.sourceRoots) {
 			var normRoot = Paths.removeTrailingSlashes(Paths.normalize(FileSystem.exists(sourceRoot)
 				? FileSystem.fullPath(sourceRoot) : sourceRoot));
-			if (StringTools.startsWith(normalized, Paths.addTrailingSlash(normRoot)))
+			if (normalized.startsWith(Paths.addTrailingSlash(normRoot)))
 				if (bestRoot == null || normRoot.byteLength() > bestRoot.byteLength()) {
 					bestRoot = normRoot;
 					bestRel = normalized.removePrefix(Paths.addTrailingSlash(normRoot));
@@ -841,10 +841,10 @@ class TypedLint {
 	/** If `path` lies inside the configured `stdlib` directory, returns its relative path (e.g. `std/text/Storage.hx`, stripping `compat/`). */
 	function stdlibRelative(path:String):Null<String> {
 		var prefix = Paths.addTrailingSlash(stdlibRoot);
-		if (!StringTools.startsWith(path, prefix))
+		if (!path.startsWith(prefix))
 			return null;
 		var relative = path.removePrefix(prefix);
-		return StringTools.startsWith(relative, "compat/") ? relative.removePrefix("compat/") : relative;
+		return relative.startsWith("compat/") ? relative.removePrefix("compat/") : relative;
 	}
 
 	/** The normalized absolute disk path of a span's file, the key of `linted` and `found`. */
@@ -1224,7 +1224,7 @@ class TypedLint {
 				}
 			}
 			for (src in project.rootPackage.sources) {
-				if (!StringTools.endsWith(src, ".hx"))
+				if (!src.endsWith(".hx"))
 					continue;
 				var abs = cachedCanonical(src);
 				if (workspaceFiles.excludes(abs))
@@ -1448,7 +1448,7 @@ class TypedLint {
 				var ownerProject = members[ownerIndex].project;
 				var srcFiles:Map<String, Bool> = [];
 				for (src in ownerProject.rootPackage.sources)
-					if (StringTools.endsWith(src, ".hx"))
+					if (src.endsWith(".hx"))
 						srcFiles.set(cachedCanonical(src), true);
 				ownerInfo.set(ownerIndex, {
 					root: cachedCanonical(ownerProject.root),
@@ -1483,14 +1483,14 @@ class TypedLint {
 					return false;
 				var otherProject = members[otherIndex].project;
 				for (src in otherProject.rootPackage.sources)
-					if (StringTools.endsWith(src, ".hx") && fileMentionsAny(src, tokens))
+					if (src.endsWith(".hx") && fileMentionsAny(src, tokens))
 						return true;
 				// Also scan intermediate executable dependencies (e.g. an example harness run by a test project).
 				for (dep in otherProject.packages.packages) {
 					if (dep.manifest.entry == null || cachedCanonical(dep.root) == ownerRoot)
 						continue;
 					for (src in dep.sources)
-						if (StringTools.endsWith(src, ".hx") && fileMentionsAny(src, tokens))
+						if (src.endsWith(".hx") && fileMentionsAny(src, tokens))
 							return true;
 				}
 				return false;
@@ -1524,7 +1524,7 @@ class TypedLint {
 						}
 					if (!sharesRoot)
 						for (src in otherProject.rootPackage.sources)
-							if (StringTools.endsWith(src, ".hx") && info.sourceFiles.exists(cachedCanonical(src))) {
+							if (src.endsWith(".hx") && info.sourceFiles.exists(cachedCanonical(src))) {
 								sharesRoot = true;
 								break;
 							}
@@ -1702,10 +1702,10 @@ class TypedLint {
 		} else {
 			if (!member.isEmpty())
 				tokens.push(member);
-			if ((StringTools.startsWith(member, "get_") || StringTools.startsWith(member, "set_"))
+			if ((member.startsWith("get_") || member.startsWith("set_"))
 				&& member.byteLength() > 4)
-				tokens.push(member.removePrefix(StringTools.startsWith(member, "get_") ? "get_" : "set_"));
-			if (!ownerShort.isEmpty() && (StringTools.startsWith(ownerFull, "_") || ownerFull.contains("._")))
+				tokens.push(member.removePrefix(member.startsWith("get_") ? "get_" : "set_"));
+			if (!ownerShort.isEmpty() && (ownerFull.startsWith("_") || ownerFull.contains("._")))
 				tokens.push(ownerShort);
 		}
 		return tokens;

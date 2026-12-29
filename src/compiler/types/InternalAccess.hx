@@ -35,7 +35,7 @@ class InternalAccess {
 	/** Whether the code at `use` is in the package of the internal declaration at `declared`, or is a `generatedCall`. */
 	public static function allows(packages:SourcePackages, declared:SourceSpan, use:SourceSpan):Bool {
 		var generated = use.generatedReason;
-		if (generated != null && StringTools.startsWith(generated, GENERATED_CALL))
+		if (generated != null && generated.startsWith(GENERATED_CALL))
 			return true;
 		return packages.mayUseInternals(packages.packageOf(declared.file.physicalPath),
 			packages.packageOf(use.file.physicalPath));

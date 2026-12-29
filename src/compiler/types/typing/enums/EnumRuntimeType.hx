@@ -34,7 +34,7 @@ class EnumRuntimeType {
 	 **/
 	public static function helperHash(functionName:String):Null<String> {
 		var bytes = functionName.utf8Bytes(), start = bytes.length - HASH_LENGTH;
-		return (StringTools.startsWith(functionName, "$enum")
+		return (functionName.startsWith("$enum")
 			&& start > 0
 			&& bytes.get(start - 1) == ":".code) ? functionName.slice(bytes.textIndex(start)) : null;
 	}

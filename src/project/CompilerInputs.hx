@@ -272,7 +272,7 @@ class CompilerInputs {
 			&& (!isRoot
 			|| entry == null
 			|| entry == resolvedPackage.name
-			|| StringTools.startsWith(entry, resolvedPackage.name + "."));
+			|| entry.startsWith(resolvedPackage.name + "."));
 		return scoped ? resolvedPackage.name : null;
 	}
 

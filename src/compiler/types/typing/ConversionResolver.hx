@@ -976,9 +976,9 @@ class ConversionResolver {
 
 	static inline function isTrustedRuntimeUnit(unit:String):Bool
 		return unit == ""
-			|| StringTools.startsWith(unit, "runtime.")
-			|| StringTools.startsWith(unit, "$generic:runtime.")
-			|| StringTools.startsWith(unit, "$generic:$owner:runtime.");
+			|| unit.startsWith("runtime.")
+			|| unit.startsWith("$generic:runtime.")
+			|| unit.startsWith("$generic:$owner:runtime.");
 
 	static function recordInstantiatedStructures(session:TypingSession, owner:String, parameter:String,
 			type:CompilerType, visited:Null<Map<String, Bool>>):Null<Map<String, Bool>> {

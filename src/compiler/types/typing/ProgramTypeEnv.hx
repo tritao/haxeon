@@ -408,8 +408,8 @@ class ProgramTypeEnv {
 	/** Annotated functions and read-only compiler intrinsics; the inference seeds from these. */
 	public function isAnnotatedPure(name:String, sessionSignatures:DeclarationTable<AstFunction>,
 			sessionClassDecls:DeclarationTable<AstClass>):Bool
-		return StringTools.startsWith(name, FlagsGenerator.PREFIX)
-			|| StringTools.startsWith(name, RawEnumGenerator.PREFIX) || CompilerIntrinsics.isPure(name)
+		return name.startsWith(FlagsGenerator.PREFIX)
+			|| name.startsWith(RawEnumGenerator.PREFIX) || CompilerIntrinsics.isPure(name)
 			|| DiffIntrinsics.isConstant(name) || hasPureAnnotation(name, sessionSignatures, sessionClassDecls);
 
 	public function hasPureAnnotation(name:String, sessionSignatures:DeclarationTable<AstFunction>,

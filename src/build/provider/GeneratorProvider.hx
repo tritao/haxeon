@@ -13,7 +13,7 @@ class GeneratorProvider {
 	static inline final ACTION_PREFIX = "generate:";
 
 	public static function owns(id:ActionId):Bool
-		return StringTools.startsWith(id.key(), ACTION_PREFIX);
+		return id.key().startsWith(ACTION_PREFIX);
 
 	public static function action(resolvedPackage:ResolvedPackage, generator:ResolvedGenerator,
 			context:LoweringContext, actionId:ActionId):ExecutionAction {

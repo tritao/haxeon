@@ -157,7 +157,7 @@ class HxonEmbed {
 	function include(directive:HxonImport, source:SourceFile, from:String, home:Null<HxonBlock>,
 			into:Array<HxonBlock>):Void {
 		var target = directive.target, at = source.span(directive.start, directive.end);
-		if (target == "" || StringTools.startsWith(target, "/") || target.contains("\\")
+		if (target == "" || target.startsWith("/") || target.contains("\\")
 			|| target.contains(":"))
 			throw error('Invalid import "$target": write a relative path with "/" between its parts', at);
 		var path = Paths.normalize(Paths.join([Paths.directory(from), target]));

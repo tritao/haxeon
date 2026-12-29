@@ -68,7 +68,7 @@ private class StoreGuards {
 	/** Whether some layout with the field `field` of an object guards it, or the array the hidden field `field` is beside. */
 	public function guardsObjectField(field:IrObjectField):Bool
 		return (any && field.nonNull == true) || checksElements(field)
-			|| (checksArrays && StringTools.startsWith(field.name, ProgramFacts.ELEMENTS_PREFIX));
+			|| (checksArrays && field.name.startsWith(ProgramFacts.ELEMENTS_PREFIX));
 
 	/** Whether a store into `field` checks the elements of the array it stores against those `layout`'s instance was made with. */
 	public function checksErased(layout:ReflectedLayout, field:IrObjectField):Bool
@@ -219,7 +219,7 @@ class IrObjectReflection {
 					continue;
 				}
 			}
-			if (!StringTools.startsWith(native.symbol, "__reflect_object_")) {
+			if (!native.symbol.startsWith("__reflect_object_")) {
 				remaining.push(native);
 				continue;
 			}
@@ -331,8 +331,8 @@ class IrObjectReflection {
 				if (body.opcode(row) != IrOpcode.Call)
 					continue;
 				var target = body.symbol(row).name;
-				if (names.exists(target) || StringTools.startsWith(target, "__")
-					|| StringTools.startsWith(target, OPTIONAL_PREFIX))
+				if (names.exists(target) || target.startsWith("__")
+					|| target.startsWith(OPTIONAL_PREFIX))
 					continue;
 				emitted.set(target, true);
 			}
@@ -514,7 +514,7 @@ class IrObjectReflection {
 	/** Whether `native` is replaced with generated object-layout reflection code (excluding literal-only stores). */
 	static inline function isObjectLayoutNative(native:IrNative):Bool
 		return native.name != IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD
-			&& (isHashLinkReflection(native.symbol) || StringTools.startsWith(native.symbol, "__reflect_object_"));
+			&& (isHashLinkReflection(native.symbol) || native.symbol.startsWith("__reflect_object_"));
 
 	static function isHashLinkReflection(symbol:String):Bool
 		return switch symbol {
@@ -891,7 +891,7 @@ class IrObjectReflection {
 			for (owner in fieldOwners) {
 				var optionalNames = owner.optionalFields ?? [];
 				for (field in IrNullableScalarFlow.declaredFields(owner.fields, split))
-					if (StringTools.startsWith(field.name, ProgramFacts.ELEMENTS_PREFIX))
+					if (field.name.startsWith(ProgramFacts.ELEMENTS_PREFIX))
 						elements.set(field.name.removePrefix(ProgramFacts.ELEMENTS_PREFIX), field.name);
 					else if (field.name != "$haxeonObservableState") {
 						fields.push(field);

@@ -24,19 +24,19 @@ class LintMain {
 			policy:Null<String> = null,
 			rest:Array<String> = [];
 		arguments = arguments.copy();
-		while (arguments.length > 0 && StringTools.startsWith(arguments[0], "--")) {
+		while (arguments.length > 0 && arguments[0].startsWith("--")) {
 			var flag = arguments.shift();
 			if (flag == null)
 				break;
-			if (StringTools.startsWith(flag, "--stdlib="))
+			if (flag.startsWith("--stdlib="))
 				stdlib = flag.removePrefix("--stdlib=");
 			else if (flag == "--fix")
 				fix = true;
 			else if (flag == "--projects")
 				projects = true;
-			else if (StringTools.startsWith(flag, "--workspace="))
+			else if (flag.startsWith("--workspace="))
 				workspace = flag.removePrefix("--workspace=");
-			else if (StringTools.startsWith(flag, "--layering="))
+			else if (flag.startsWith("--layering="))
 				policy = flag.removePrefix("--layering=");
 			else {
 				rest.push(flag);

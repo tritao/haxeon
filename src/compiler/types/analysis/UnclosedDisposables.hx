@@ -60,8 +60,8 @@ class UnclosedDisposables {
 
 		function isDisposeOrClose(method:String):Bool
 			return method == "dispose" || method == "close"
-				|| StringTools.endsWith(method, ".dispose")
-				|| StringTools.endsWith(method, ".close");
+				|| method.endsWith(".dispose")
+				|| method.endsWith(".close");
 
 		// The local `rawId` is a view of: a downcast of it, or a disposable read from a member of it that is not `@:borrowed`.
 		function viewedLocal(rawId:TypedExprId):Null<String> {
@@ -187,7 +187,7 @@ class UnclosedDisposables {
 					var local = body.locals[body.stmtArg0At(stmtId)];
 					var initId:TypedExprId = body.stmtArg1At(stmtId);
 					// The downcast around this temporary says what becomes of its operand.
-					if (StringTools.startsWith(local.text, DOWNCAST_TEMPORARY))
+					if (local.text.startsWith(DOWNCAST_TEMPORARY))
 						return;
 					var owner = viewedLocal(initId);
 					if (owner == null)
@@ -196,8 +196,8 @@ class UnclosedDisposables {
 						views.push({view: local.text, owner: owner});
 					var sourceName = local.sourceName;
 					var span = body.decodeStmtSpan(stmtId);
-					if (sourceName == null || sourceName == "_" || StringTools.startsWith(sourceName, "__")
-						|| StringTools.startsWith(sourceName, "$") || span.generatedReason != null
+					if (sourceName == null || sourceName == "_" || sourceName.startsWith("__")
+						|| sourceName.startsWith("$") || span.generatedReason != null
 						|| (span.start == 0 && span.end == 0) || context.isBorrowedLocal(span.start))
 						return;
 					var elementType = disposableElement(session, body.types[body.exprTypeAt(initId)], disposableType);
@@ -404,7 +404,7 @@ class UnclosedDisposables {
 			case KBlockExpression if (body.exprArg1At(id) == 1):
 				var stmtId:TypedStmtId = body.poolAt(body.exprArg0At(id));
 				if (body.stmtKindAt(stmtId) == SVar
-					&& StringTools.startsWith(body.locals[body.stmtArg0At(stmtId)].text, DOWNCAST_TEMPORARY))
+					&& body.locals[body.stmtArg0At(stmtId)].text.startsWith(DOWNCAST_TEMPORARY))
 					return body.stmtArg1At(stmtId);
 			case KCall if (body.exprAuxAt(id) > 0):
 				var name = body.strings[body.exprArg0At(id)];
@@ -428,7 +428,7 @@ class UnclosedDisposables {
 	/** The property or interface variable the accessor `method` reads (`get_x`, or `$get_x`), or null when it is not one. */
 	static function propertyOf(method:String):Null<String> {
 		var name = method.removePrefix("$");
-		return StringTools.startsWith(name, "get_") ? name.removePrefix("get_") : null;
+		return name.startsWith("get_") ? name.removePrefix("get_") : null;
 	}
 
 	/**

@@ -58,7 +58,7 @@ class SemanticSignature {
 		return RECURSIVE_ANONYMOUS_PREFIX + declaration;
 
 	public static function isRecursiveAnonymousName(name:String):Bool
-		return StringTools.startsWith(name, RECURSIVE_ANONYMOUS_PREFIX);
+		return name.startsWith(RECURSIVE_ANONYMOUS_PREFIX);
 
 	/** The typedef declaration spelling carried by a recursive anonymous name (`$anon:rec:Tree` -> `Tree`). */
 	public static function recursiveAnonymousDeclaration(name:String):String
@@ -67,7 +67,7 @@ class SemanticSignature {
 	static inline final RECURSIVE_ANONYMOUS_PREFIX = '$' + 'anon:rec:';
 
 	public static function isAnonymousName(name:String):Bool
-		return StringTools.startsWith(name, '$' + 'anon:');
+		return name.startsWith('$' + 'anon:');
 
 	/**
 	 * How many anonymous shapes have been spelled out. Spelling costs time proportional to the shape's size,

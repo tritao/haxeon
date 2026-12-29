@@ -64,11 +64,11 @@ class GenericElaboration extends TypedTypeMap {
 		return true;
 
 	override function callTargetName(called:String):String
-		return super.callTargetName(StringTools.startsWith(called, TypingSession.PARAMETER_NAME_PREFIX)
+		return super.callTargetName(called.startsWith(TypingSession.PARAMETER_NAME_PREFIX)
 			? typer.elaborateName(called, type) : called);
 
 	override function functionRefName(called:String):String
-		return super.functionRefName(StringTools.startsWith(called, TypingSession.PARAMETER_NAME_PREFIX)
+		return super.functionRefName(called.startsWith(TypingSession.PARAMETER_NAME_PREFIX)
 			? typer.elaborateName(called, type) : called);
 
 	override function rewriteBody(body:TypedBody):TypedBody {

@@ -240,7 +240,7 @@ class JsonSchemaGenerator {
 		var hasMin = Lambda.exists(existing, c -> c.keyword == "minimum"),
 			hasMax = Lambda.exists(existing, c -> c.keyword == "maximum");
 		for (annotation in typed) {
-			if (annotation.name != "Range" && !StringTools.endsWith(annotation.name, ".Range"))
+			if (annotation.name != "Range" && !annotation.name.endsWith(".Range"))
 				continue;
 			for (argument in annotation.arguments) {
 				var keyword = argument.name == "min" ? "minimum" : argument.name == "max" ? "maximum" : null;

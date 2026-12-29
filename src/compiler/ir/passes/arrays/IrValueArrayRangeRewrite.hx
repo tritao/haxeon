@@ -67,9 +67,9 @@ class IrValueArrayRangeRewrite {
 	}
 
 	static function rangeOperation(name:String):String {
-		if (StringTools.startsWith(name, "__array_copy_"))
+		if (name.startsWith("__array_copy_"))
 			return "copy";
-		if (StringTools.startsWith(name, "__array_slice_"))
+		if (name.startsWith("__array_slice_"))
 			return "slice";
 		return "concat";
 	}

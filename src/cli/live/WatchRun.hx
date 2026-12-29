@@ -338,7 +338,7 @@ class WatchRun {
 
 	static function normalize(path:String):String {
 		var result = Paths.normalize(path);
-		while (result.byteLength() > 1 && StringTools.endsWith(result, "/"))
+		while (result.byteLength() > 1 && result.endsWith("/"))
 			result = result.removeSuffix("/");
 		return switch Environment.operatingSystem() {
 			case Windows | MacOs: result.toLowerCase();
@@ -347,7 +347,7 @@ class WatchRun {
 	}
 
 	static function within(parent:String, child:String):Bool
-		return child == parent || StringTools.startsWith(child, parent + "/");
+		return child == parent || child.startsWith(parent + "/");
 
 	static function startProfile(profiling:Null<WatchProfiling>):Null<ProfileCapture>
 		return profiling == null ? null : new ProfileCapture(profiling.profiler,

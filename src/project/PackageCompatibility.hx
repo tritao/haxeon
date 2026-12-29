@@ -60,11 +60,11 @@ class PackageCompatibility {
 	}
 
 	public static function satisfiesVersionRange(range:String, actual:String):Bool {
-		if (StringTools.trim(range) == "*" || StringTools.trim(range) == "")
+		if (range.trim() == "*" || range.trim() == "")
 			return true;
 		var constraints:Array<String> = [];
 		for (piece in range.split(","))
-			for (term in StringTools.trim(piece).split(" "))
+			for (term in piece.trim().split(" "))
 				if (!term.isEmpty())
 					constraints.push(term);
 		if (constraints.length == 0)
@@ -72,13 +72,13 @@ class PackageCompatibility {
 		for (constraint in constraints) {
 			var comparator = "=";
 			for (candidate in [">=", "<=", ">", "<", "="]) {
-				if (StringTools.startsWith(constraint, candidate)) {
+				if (constraint.startsWith(candidate)) {
 					comparator = candidate;
 					constraint = constraint.removePrefix(candidate);
 					break;
 				}
 			}
-			if (StringTools.startsWith(constraint, "^")) {
+			if (constraint.startsWith("^")) {
 				// The leftmost part that is not zero stays as it is, as in Cargo and npm: ^1.2 is below 2, ^0.3 below 0.4.
 				var lower = parseVersion(constraint.removePrefix("^")),
 					current = parseVersion(actual);
@@ -87,7 +87,7 @@ class PackageCompatibility {
 					return false;
 				continue;
 			}
-			if (StringTools.startsWith(constraint, "~")) {
+			if (constraint.startsWith("~")) {
 				var lower = parseVersion(constraint.removePrefix("~")),
 					current = parseVersion(actual);
 				if (compare(current, lower) < 0 || current[0] != lower[0] || current[1] != lower[1])
@@ -106,7 +106,7 @@ class PackageCompatibility {
 	}
 
 	static function parseVersion(value:String):Array<Int> {
-		var parts = StringTools.trim(value).split("."), result = [0, 0, 0];
+		var parts = value.trim().split("."), result = [0, 0, 0];
 		for (index in 0...3) {
 			if (index >= parts.length || parts[index] == "")
 				continue;

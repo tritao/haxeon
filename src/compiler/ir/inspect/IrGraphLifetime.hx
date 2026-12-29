@@ -168,8 +168,7 @@ class IrGraphLifetime {
 	static function elementIndex(body:IrBody, row:Int):Int {
 		return switch body.opcode(row) {
 			case IrOpcode.ArraySet: 2;
-			case IrOpcode.Call if (body.operandCount(row) == 2 && StringTools.startsWith(body.symbol(row).name,
-				"__array_push_")): 1;
+			case IrOpcode.Call if (body.operandCount(row) == 2 && body.symbol(row).name.startsWith("__array_push_")): 1;
 			default: -1;
 		};
 	}

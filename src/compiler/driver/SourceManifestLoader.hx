@@ -166,7 +166,7 @@ class SourceManifestLoader {
 		var result:Array<ResolvedRoot> = [];
 		for (index in 0...paths.length) {
 			var prefix = canonicalPath(paths[index]);
-			if (!StringTools.endsWith(prefix, "/"))
+			if (!prefix.endsWith("/"))
 				prefix += "/";
 			result.push({
 				prefix: prefix,
@@ -196,7 +196,7 @@ class SourceManifestLoader {
 	}
 
 	static function packagedPath(relative:String, packagePrefix:String):String
-		return StringTools.startsWith(relative, packagePrefix) ? relative : packagePrefix + relative;
+		return relative.startsWith(packagePrefix) ? relative : packagePrefix + relative;
 
 	/**
 	 * The innermost of `roots` holding `canonicalFile`, or null. Roots nest (a package whose root is `.` holds a program's `src`
@@ -206,7 +206,7 @@ class SourceManifestLoader {
 	static function innermost(canonicalFile:String, roots:Array<ResolvedRoot>):Null<ResolvedRoot> {
 		var found:Null<ResolvedRoot> = null;
 		for (root in roots)
-			if (StringTools.startsWith(canonicalFile, root.prefix)
+			if (canonicalFile.startsWith(root.prefix)
 				&& (found == null || root.prefix.byteLength() > found.prefix.byteLength()))
 				found = root;
 		return found;

@@ -183,7 +183,7 @@ class Parallel {
 	static function parsePositiveInt(raw:Null<String>):Null<Int> {
 		if (raw == null)
 			return null;
-		var text = StringTools.trim(raw);
+		var text = raw.trim();
 		var length = text.byteLength();
 		if (length == 0 || length > 9)
 			return null;

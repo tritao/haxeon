@@ -443,7 +443,7 @@ private class NoGcWalk {
 
 	function notIsland(called:String, span:SourceSpan):Void {
 		var origin = GeneratedNames.specializationOrigin(called);
-		if (StringTools.startsWith(origin, "$") || StringTools.startsWith(origin, "__"))
+		if (origin.startsWith("$") || origin.startsWith("__"))
 			fail('uses an operation that may allocate ("$origin")', span);
 		fail('calls "$origin", which is not @:noGc', span);
 	}

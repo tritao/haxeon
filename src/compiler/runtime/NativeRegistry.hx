@@ -113,7 +113,7 @@ class NativeRegistry {
 	static function irType(type:CompilerType):IrType
 		return switch type {
 			case TMonomorph(cell): throw new InternalError('Internal error: the type of ${cell.origin} reached a native signature unresolved');
-			case TAbstract(declaration, _, _) if (StringTools.endsWith(declaration.name, "RawPtr")): RawPtr;
+			case TAbstract(declaration, _, _) if (declaration.name.endsWith("RawPtr")): RawPtr;
 			case TAbstract(_, _, representation): irType(representation);
 			case TInt: I32;
 			case TInt64: I64;
@@ -155,7 +155,7 @@ class NativeRegistry {
 
 	static function isReserved(name:String):Bool
 		return name == "__exit"
-			|| StringTools.startsWith(name, "__array_")
+			|| name.startsWith("__array_")
 			|| name == "__string_concat"
 			|| name == "__string_length"
 			|| name == "__string_equal"

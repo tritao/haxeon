@@ -59,7 +59,7 @@ class IrAllocationReport {
 		if (spec == null || spec == "")
 			return;
 		// `@path` names a file of patterns, one per line, read on every compile: a compiler server reads its environment once.
-		var patterns = StringTools.startsWith(spec, "@")
+		var patterns = spec.startsWith("@")
 			? sys.io.File.getContent(spec.removePrefix("@")).split("\n") : spec.split(",");
 		for (row in analyze(program, patterns, sources))
 			Sys.stderr().writeString("IR_ALLOC " + haxe.Json.stringify(row) + "\n");
@@ -75,10 +75,10 @@ class IrAllocationReport {
 
 	static function matches(name:String, patterns:Array<String>):Bool {
 		for (pattern in patterns) {
-			var text = StringTools.trim(pattern);
+			var text = pattern.trim();
 			if (text.isEmpty())
 				continue;
-			if (StringTools.endsWith(text, "*") ? StringTools.startsWith(name, text.removeSuffix("*")) : name
+			if (text.endsWith("*") ? name.startsWith(text.removeSuffix("*")) : name
 				== text)
 				return true;
 		}
@@ -87,7 +87,7 @@ class IrAllocationReport {
 
 	/** How a runtime native relates to the heap, or null when it never allocates. */
 	public static function classifyNative(name:String):Null<{kind:String, what:String}> {
-		if (!StringTools.startsWith(name, "__"))
+		if (!name.startsWith("__"))
 			return {kind: Unknown, what: "unresolved call " + name};
 		var body = name.removePrefix("__");
 		var walk = RuntimeType.walkOperation(name);
@@ -97,31 +97,31 @@ class IrAllocationReport {
 				case "drop", "translate", "successor": null;
 				default: {kind: Unknown, what: name};
 			};
-		if (StringTools.startsWith(body, "array_")) {
+		if (body.startsWith("array_")) {
 			var operation = body.removePrefix("array_");
-			if (StringTools.startsWith(operation, "alloc_")
-				|| StringTools.startsWith(operation, "concat_")
-				|| StringTools.startsWith(operation, "copy_")
-				|| StringTools.startsWith(operation, "slice_")
-				|| StringTools.startsWith(operation, "splice_")
-				|| StringTools.startsWith(operation, "join_"))
+			if (operation.startsWith("alloc_")
+				|| operation.startsWith("concat_")
+				|| operation.startsWith("copy_")
+				|| operation.startsWith("slice_")
+				|| operation.startsWith("splice_")
+				|| operation.startsWith("join_"))
 				return {kind: Alloc, what: name};
-			if (StringTools.startsWith(operation, "push_")
-				|| StringTools.startsWith(operation, "insert_")
-				|| StringTools.startsWith(operation, "unshift_")
-				|| StringTools.startsWith(operation, "resize_")
+			if (operation.startsWith("push_")
+				|| operation.startsWith("insert_")
+				|| operation.startsWith("unshift_")
+				|| operation.startsWith("resize_")
 				|| operation == "set_any")
 				return {kind: Grow, what: name};
 			return null;
 		}
-		if (StringTools.startsWith(body, "string_buffer_"))
+		if (body.startsWith("string_buffer_"))
 			return switch body {
 				case "string_buffer_length", "string_buffer_byte_length": null;
 				case "string_buffer_add", "string_buffer_add_char", "string_buffer_add_sub",
 					"string_buffer_add_bytes": {kind: Grow, what: name};
 				default: {kind: Alloc, what: name};
 			};
-		if (StringTools.startsWith(body, "string_"))
+		if (body.startsWith("string_"))
 			return switch body {
 				case "string_length", "string_equal", "string_compare_full", "string_char_code_at",
 					"string_starts_with", "string_ends_with",
@@ -132,19 +132,19 @@ class IrAllocationReport {
 			};
 		if (body == "std_string")
 			return {kind: Alloc, what: name};
-		if (StringTools.startsWith(body, "bytes_"))
+		if (body.startsWith("bytes_"))
 			return switch body {
 				case "bytes_get", "bytes_get_i32", "bytes_get_data", "bytes_set", "bytes_set_i32", "bytes_length",
 					"bytes_compare", "bytes_blit": null;
 				default: {
-					kind: (StringTools.startsWith(body, "bytes_input_")
-						|| StringTools.startsWith(body, "bytes_output_")) ? Unknown : Alloc,
+					kind: (body.startsWith("bytes_input_")
+						|| body.startsWith("bytes_output_")) ? Unknown : Alloc,
 					what: name
 				};
 			};
-		if (StringTools.startsWith(body, "math_"))
+		if (body.startsWith("math_"))
 			return null;
-		if (StringTools.startsWith(body, "int64_"))
+		if (body.startsWith("int64_"))
 			return (body == "int64_compare"
 				|| body == "int64_unsigned_compare") ? null : {
 					kind: Unknown,

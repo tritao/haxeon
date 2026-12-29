@@ -16,7 +16,7 @@ class IdentityPath {
 		var options = [], names = [], index = 0;
 		while (index < arguments.length) {
 			var argument = arguments[index++];
-			if (StringTools.startsWith(argument, "--")) {
+			if (argument.startsWith("--")) {
 				options.push(argument);
 				if (valueOptions.indexOf(argument) >= 0 && index < arguments.length)
 					options.push(arguments[index++]);
