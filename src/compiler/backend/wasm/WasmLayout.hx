@@ -123,9 +123,15 @@ class WasmLayout {
 	public static inline final HEAP_STATE_ALLOCATION_BYTES = 28;
 	public static inline final HEAP_STATE_LARGEST_ALLOCATION = 32;
 	public static inline final HEAP_STATE_COLLECTION_COUNT = 36;
-	public static inline final HEAP_STATE_SIZE = 40 + 128 * 4;
+	/** The bytes of hx_heap before its card table; the table follows them. */
+	public static inline final HEAP_STATE_SIZE = 40 + 128 * 4 + 12 * 4;
+
+	public static inline final HEAP_STATE_CARDS = HEAP_STATE_SIZE;
+	public static inline final HEAP_CARD_SHIFT = 9;
+	public static inline final HEAP_CARD_COUNT = 65536;
 	public static inline final HEAP_FLAG_STRESS = 1;
 	public static inline final HEAP_FLAG_STATS = 2;
+	public static inline final HEAP_FLAG_GENERATIONAL = 4;
 
 	public final objects:Map<String, WasmObjectLayout> = [];
 	public final enums:Map<String, WasmEnumLayout> = [];

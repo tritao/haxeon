@@ -39,7 +39,7 @@ private typedef PendingWasmUnit = {
  * into `WasmFunction.encodedBody`, skipping lowering, post-passes, validation, and body encoding.
  */
 class WasmUnitCache {
-	public static inline final LINEAR_FORMAT = "wasm-linear-v2";
+	public static inline final LINEAR_FORMAT = "wasm-linear-v3";
 	public static inline final GC_FORMAT = "wasm-gc-v2";
 
 	final store:StoredBackendUnits;

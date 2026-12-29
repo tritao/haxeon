@@ -58,6 +58,23 @@ Clang is needed only to rebuild the runtime, not to compile Haxe programs.
    Guest code still marks and traces (`WasmLinearGc`). In the browser editor a
    frame while hovering the 3D view went from 25 ms to 4.1 ms (wasm-gc: 3.1 ms).
 
+3. **Generations**, without moving anything. A block that survives a collection
+   keeps its mark, which makes it old. A minor collection marks from the roots and
+   from the old blocks on dirty cards, stopping at every old block, and sweeps only
+   the blocks allocated since the last collection, listed in a nursery of 4 to
+   16 MiB (larger while much of it survives). A major collection, once the old
+   blocks have doubled (and grown 16 MiB), clears the marks and sweeps the heap.
+   - **Barrier.** After the module is finished, `WasmLinearWriteBarrier` dirties a
+     card (512 bytes, a 64 KiB table after `hx_heap`) after every `i32.store`,
+     `i64.store` and `memory.copy`, except constants stored, shadow root frame
+     writes and writes into a block allocated since the last call or branch. It
+     works on instructions, not on lowering, so no store of a reference is missed.
+     A new kind of store instruction must be added to it.
+   - **Stress.** `--wasm-gc-stress` collects at every allocation, mostly minor and
+     every eighth major, so it finds missing barriers as well as missing roots.
+   - A module with a memory contract has no generations: its memory has no room
+     for their tables.
+
 ## Long term: HashLink's object model
 
 HashLink's C runtime cannot simply be compiled for `wasm32`, because it is

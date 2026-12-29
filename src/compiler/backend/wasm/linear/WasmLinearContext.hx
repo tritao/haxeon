@@ -67,6 +67,9 @@ class WasmLinearContext {
 	public var markFunction:Int = -1;
 	public var traceFunction:Int = -1;
 	public var collectorFunction:Int = -1;
+
+	public var heapBeginFunction:Int = -1;
+	public var heapRememberedFunction:Int = -1;
 	public var heapAllocFunction:Int = -1;
 	public var heapSweepFunction:Int = -1;
 	public var allocatorFunction:Int = -1;

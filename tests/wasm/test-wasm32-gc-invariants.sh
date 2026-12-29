@@ -75,9 +75,16 @@ const mapArtifact = process.argv[4];
 	assertHeapBlocks();
 	if (exports["haxeon.memory.metadata_top"]() !== exports["haxeon.memory.metadata_base"]())
 		throw new Error("inline GC block headers unexpectedly allocated out-of-line metadata");
-	if (exports["wasm-gc-invariants.reallocateLargeArray"]() !== 1024)
-		throw new Error("GC coalescing fixture returned the wrong value");
-	if (exports["haxeon.memory.heap_top"]() !== heapTop)
+	// An array that survived a minor collection is old, and only a major one, at least every eighth under stress, frees
+	// and coalesces it: the heap stops growing once one has run.
+	const reallocate = () => {
+		for (let index = 0; index < 16; index++)
+			if (exports["wasm-gc-invariants.reallocateLargeArray"]() !== 1024)
+				throw new Error("GC coalescing fixture returned the wrong value");
+		return exports["haxeon.memory.heap_top"]();
+	};
+	const coalescedTop = reallocate();
+	if (coalescedTop - heapTop > 16 * 4096 || reallocate() !== coalescedTop)
 		throw new Error("GC failed to coalesce adjacent dead blocks before a large reallocation");
 	assertHeapBlocks();
 	if (exports["wasm-gc-invariants.referenceArrayRootExercise"]() !== 39)
@@ -99,8 +106,8 @@ const mapArtifact = process.argv[4];
 	if (exports["wasm-gc-invariants.exercise"](24) !== 42)
 		throw new Error("GC free-list exercise returned the wrong value");
 	const afterReuse = exports["haxeon.memory.heap_top"]();
-	if (afterReuse !== heapTop)
-		throw new Error(`GC free-list reuse grew heap_top from ${heapTop} to ${afterReuse}`);
+	if (exports["wasm-gc-invariants.exercise"](24) !== 42 || exports["haxeon.memory.heap_top"]() !== afterReuse)
+		throw new Error(`GC free-list reuse kept growing heap_top past ${afterReuse}`);
 	assertHeapBlocks();
 	if (exports["wasm-gc-invariants.rootSnapshotExercise"]() !== 42)
 		throw new Error("GC root-snapshot exercise returned the wrong value");

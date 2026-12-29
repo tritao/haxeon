@@ -764,6 +764,23 @@ class WasmLinearGc {
 			builder.emit(I32Mul);
 			builder.localSet(entryCount);
 		});
+		// An old backing block its array has since replaced is traced from a dirty card: the array's length is then
+		// that of the new one.
+		builder.localGet(backing);
+		builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE);
+		builder.i32Sub();
+		builder.emit(I32Load(WasmLayout.GC_BLOCK_SIZE_OFFSET));
+		builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE);
+		builder.i32Sub();
+		builder.i32Const(2);
+		builder.emit(I32ShrU);
+		builder.localTee(entryIndex);
+		builder.localGet(entryCount);
+		builder.emit(I32LtU);
+		builder.if_(builder -> {
+			builder.localGet(entryIndex);
+			builder.localSet(entryCount);
+		});
 		builder.i32Const(0);
 		builder.localSet(entryIndex);
 		builder.block(builder -> {
@@ -837,6 +854,8 @@ class WasmLinearGc {
 		// The mark stack grows from the top of the heap.
 		loadHeapTop(builder, context);
 		builder.globalSet(builder.global(markStackTop));
+		builder.i32Const(context.heapState);
+		builder.call(builder.functionRef(context.heapBeginFunction));
 		builder.i32Const(context.rootBase);
 		builder.localSet(rootFrame);
 		builder.block(builder -> {
@@ -890,6 +909,19 @@ class WasmLinearGc {
 			builder.globalGet(builder.global(global));
 			builder.call(builder.functionRef(mark));
 		}
+		// A minor collection also traces the old blocks written since the last one.
+		builder.block(builder -> {
+			builder.loop(builder -> {
+				builder.i32Const(context.heapState);
+				builder.call(builder.functionRef(context.heapRememberedFunction));
+				builder.localTee(pendingBlock);
+				builder.i32Eqz();
+				builder.emit(BrIf(1));
+				builder.localGet(pendingBlock);
+				builder.call(builder.functionRef(trace));
+				builder.emit(Br(0));
+			});
+		});
 		builder.block(builder -> {
 			builder.loop(builder -> {
 				builder.globalGet(builder.global(markStackTop));

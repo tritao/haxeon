@@ -70,6 +70,10 @@ class WasmLinearModuleBuilder {
 	var rootLimit = 0;
 	var heapStart = 0;
 	var heapState = 0;
+
+	/** The card table's address, after the heap state, with generations; -1 without. */
+	var cardTable = -1;
+	var cardFunction = -1;
 	var reflectionTable = 0;
 	var reflectionCount = 0;
 	var reflectionBytes:Null<std.bytes.Bytes>;
@@ -146,6 +150,7 @@ class WasmLinearModuleBuilder {
 				WasmUnitCache.LINEAR_FORMAT, options, program, module, functions, globals,
 				cacheStrings, methods, tableSlots, staticDataAddresses, closureTypes, [
 					allocator,
+					cardTable,
 					rootTop,
 					rootLimit,
 					exceptionTag == null ? -1 : exceptionTag,
@@ -160,7 +165,12 @@ class WasmLinearModuleBuilder {
 		finalizeExports();
 		return WasmModulePipeline.finalizeAndEncode(module, options, deferredCompaction, unitCache, runtimeTypeIds,
 			"wasm32",
-			runtimeNeutral ? m -> WasmFuelMetering.instrument(m, requiredFuelFunction(), [pendingExport]) : null);
+			m -> {
+				if (cardTable >= 0)
+					WasmLinearWriteBarrier.instrument(m, cardTable, cardFunction, allocator, rootTop);
+				if (runtimeNeutral)
+					WasmFuelMetering.instrument(m, requiredFuelFunction(), [pendingExport]);
+			});
 	}
 
 	function prepareModule():Void {
@@ -299,6 +309,12 @@ class WasmLinearModuleBuilder {
 		}
 		heapState = WasmModuleSupport.align(nextData, 8);
 		nextData = heapState + WasmLayout.HEAP_STATE_SIZE;
+		// A memory contract's small fixed memory has no room for the generations' tables.
+		var generational = contract == null;
+		if (generational) {
+			cardTable = heapState + WasmLayout.HEAP_STATE_CARDS;
+			nextData = cardTable + WasmLayout.HEAP_CARD_COUNT;
+		}
 		module.memoryMin = 1;
 		module.exportMemory = !importMemory;
 		rootBase = WasmModuleSupport.align(Std.int(Math.max(1024, nextData)), 8);
@@ -320,7 +336,8 @@ class WasmLinearModuleBuilder {
 		state.setInt32(WasmLayout.HEAP_STATE_BUDGET, WasmLayout.GC_MIN_ALLOCATION_BUDGET);
 		state.setInt32(WasmLayout.HEAP_STATE_FLAGS,
 			(options.wasmGcStress == true ? WasmLayout.HEAP_FLAG_STRESS : 0)
-			| (options.wasmMemoryStats == true ? WasmLayout.HEAP_FLAG_STATS : 0));
+			| (options.wasmMemoryStats == true ? WasmLayout.HEAP_FLAG_STATS : 0)
+			| (generational ? WasmLayout.HEAP_FLAG_GENERATIONAL : 0));
 		module.data.push({offset: heapState, bytes: state, censusCategory: "runtime state"});
 		globals = [];
 		rootGlobals = [];
@@ -425,6 +442,8 @@ class WasmLinearModuleBuilder {
 		WasmBuiltinRuntime.linkAll(module, functions, program, usedCNatives, options.standardLibrary,
 			runtimeNeutral ? requiredFuelFunction() : null);
 		WasmLinearGc.build(context);
+		if (cardTable >= 0)
+			cardFunction = WasmLinearWriteBarrier.addRangeFunction(module, cardTable);
 		allocator = WasmLinearAllocator.build(context);
 		functions.set("__haxeon_alloc", allocator);
 		// Lane storage comes first: the dynamic-view array runtime is built differently when it is linked.
@@ -461,6 +480,8 @@ class WasmLinearModuleBuilder {
 		}
 		context.heapAllocFunction = required("haxeon_heap_alloc");
 		context.heapSweepFunction = required("haxeon_heap_sweep");
+		context.heapBeginFunction = required("haxeon_heap_begin");
+		context.heapRememberedFunction = required("haxeon_heap_remembered");
 	}
 
 	function declareFunctions():Void {
