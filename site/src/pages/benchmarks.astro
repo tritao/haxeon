@@ -13,10 +13,20 @@ const compileReadme = source('benchmarks/compile-speed/README.md');
 const runtimeReadme = source('benchmarks/cross-lang/README.md');
 const lspReadme = source('benchmarks/lsp-speed/README.md');
 
+const tiers = {
+  'JS emit': 'Types erased and JavaScript text written: no IR, code generation or linking',
+  VM: 'Bytecode, IL or a kernel program for a virtual machine',
+  AOT: 'A native executable: code generated and linked ahead of time',
+  check: 'Diagnostics only: no program is written',
+} as const;
+type Tier = keyof typeof tiers;
+
 interface EntryMeta {
   short: string;
   full: string;
   badge?: string;
+  /** What the timed build produces; shown as a badge wherever compile times are. */
+  tier?: Tier;
   headlineCold?: boolean;
   headlineEdit?: boolean;
   checkOnly?: boolean;
@@ -24,40 +34,40 @@ interface EntryMeta {
 }
 
 const entryMeta: Record<string, EntryMeta> = {
-  haxeon: { short: 'Haxeon', full: 'Haxeon', badge: 'CLI + server', headlineEdit: true, langKey: 'haxeon' },
-  'haxeon-one-shot': { short: 'Haxeon', full: 'Haxeon (CLI)', badge: 'no server', headlineCold: true, langKey: 'haxeon' },
-  'haxeon-server': { short: 'Haxeon', full: 'Haxeon (direct to server)', badge: 'direct server', langKey: 'haxeon' },
-  'haxeon-server-vm': { short: 'Haxeon', full: 'Haxeon (server on VM)', badge: 'VM server', langKey: 'haxeon' },
-  'haxeon-live': { short: 'Haxeon', full: 'Haxeon (live patch)', badge: 'run --watch', langKey: 'haxeon' },
-  'haxeon-check': { short: 'Haxeon', full: 'Haxeon (check only)', badge: 'check only', checkOnly: true, langKey: 'haxeon' },
-  'haxeon-self-hosted': { short: 'Haxeon', full: 'Haxeon (self-hosted)', badge: 'self-hosted', langKey: 'haxeon' },
-  'haxe-hl': { short: 'Haxe', full: 'Haxe (HashLink)', badge: 'HashLink', headlineCold: true, headlineEdit: true, langKey: 'haxe' },
-  'haxe-hl-check': { short: 'Haxe', full: 'Haxe (check only)', badge: 'check only', checkOnly: true, langKey: 'haxe' },
-  'haxe-js': { short: 'Haxe', full: 'Haxe (JavaScript)', badge: 'JS', langKey: 'haxe' },
-  go: { short: 'Go', full: 'Go', headlineCold: true, headlineEdit: true, langKey: 'go' },
-  rust: { short: 'Rust', full: 'Rust', headlineCold: true, headlineEdit: true, langKey: 'rust' },
-  'rust-check': { short: 'Rust', full: 'Rust (cargo check)', badge: 'cargo check', checkOnly: true, langKey: 'rust' },
-  java: { short: 'Java', full: 'Java', headlineCold: true, langKey: 'java' },
-  csharp: { short: 'C#', full: 'C#', headlineCold: true, headlineEdit: true, langKey: 'csharp' },
-  'dart-kernel': { short: 'Dart', full: 'Dart (kernel)', badge: 'kernel', headlineEdit: true, langKey: 'dart' },
-  'dart-exe': { short: 'Dart', full: 'Dart (AOT)', badge: 'AOT exe', headlineCold: true, langKey: 'dart' },
-  kotlin: { short: 'Kotlin', full: 'Kotlin', headlineCold: true, langKey: 'kotlin' },
-  swift: { short: 'Swift', full: 'Swift', headlineCold: true, headlineEdit: true, langKey: 'swift' },
-  'swift-check': { short: 'Swift', full: 'Swift (type check)', badge: 'check only', checkOnly: true, langKey: 'swift' },
-  tsc: { short: 'TypeScript 7', full: 'TypeScript 7', headlineCold: true, headlineEdit: true, langKey: 'ts' },
-  'tsc-check': { short: 'TypeScript 7', full: 'TypeScript 7 (no emit)', badge: 'no emit', checkOnly: true, langKey: 'ts' },
-  tsc6: { short: 'TypeScript 6', full: 'TypeScript 6', badge: 'v6', langKey: 'ts6' },
-  'tsc6-check': { short: 'TypeScript 6', full: 'TypeScript 6 (no emit)', badge: 'v6 · no emit', checkOnly: true, langKey: 'ts6' },
-  tsrs: { short: 'tsrs', full: 'tsrs (TS in Rust)', headlineCold: true, headlineEdit: true, langKey: 'tsrs' },
-  'tsrs-check': { short: 'tsrs', full: 'tsrs (no emit)', badge: 'no emit', checkOnly: true, langKey: 'tsrs' },
-  'tsrs-fast': { short: 'tsrs', full: 'tsrs --fast', badge: '--fast', langKey: 'tsrs' },
-  'tsrs-fast-check': { short: 'tsrs', full: 'tsrs --fast (no emit)', badge: '--fast · no emit', checkOnly: true, langKey: 'tsrs' },
-  blood: { short: 'Blood', full: 'Blood', headlineCold: true, headlineEdit: true, langKey: 'blood' },
-  'blood-check': { short: 'Blood', full: 'Blood (check only)', badge: 'check only', checkOnly: true, langKey: 'blood' },
-  zig: { short: 'Zig', full: 'Zig', headlineCold: true, headlineEdit: true, langKey: 'zig' },
-  'zig-check': { short: 'Zig', full: 'Zig (no emit)', badge: 'no emit', checkOnly: true, langKey: 'zig' },
-  nim: { short: 'Nim', full: 'Nim', headlineCold: true, headlineEdit: true, langKey: 'nim' },
-  'nim-check': { short: 'Nim', full: 'Nim (check only)', badge: 'check only', checkOnly: true, langKey: 'nim' },
+  haxeon: { short: 'Haxeon', full: 'Haxeon', badge: 'CLI + server', headlineEdit: true, tier: 'VM', langKey: 'haxeon' },
+  'haxeon-one-shot': { short: 'Haxeon', full: 'Haxeon (CLI)', badge: 'no server', headlineCold: true, tier: 'VM', langKey: 'haxeon' },
+  'haxeon-server': { short: 'Haxeon', full: 'Haxeon (direct to server)', badge: 'direct server', tier: 'VM', langKey: 'haxeon' },
+  'haxeon-server-vm': { short: 'Haxeon', full: 'Haxeon (server on VM)', badge: 'VM server', tier: 'VM', langKey: 'haxeon' },
+  'haxeon-live': { short: 'Haxeon', full: 'Haxeon (live patch)', badge: 'run --watch', tier: 'VM', langKey: 'haxeon' },
+  'haxeon-check': { short: 'Haxeon', full: 'Haxeon (check only)', checkOnly: true, tier: 'check', langKey: 'haxeon' },
+  'haxeon-self-hosted': { short: 'Haxeon', full: 'Haxeon (self-hosted)', badge: 'self-hosted', tier: 'VM', langKey: 'haxeon' },
+  'haxe-hl': { short: 'Haxe', full: 'Haxe (HashLink)', badge: 'HashLink', headlineCold: true, headlineEdit: true, tier: 'VM', langKey: 'haxe' },
+  'haxe-hl-check': { short: 'Haxe', full: 'Haxe (check only)', checkOnly: true, tier: 'check', langKey: 'haxe' },
+  'haxe-js': { short: 'Haxe', full: 'Haxe (JavaScript)', tier: 'JS emit', langKey: 'haxe' },
+  go: { short: 'Go', full: 'Go', headlineCold: true, headlineEdit: true, tier: 'AOT', langKey: 'go' },
+  rust: { short: 'Rust', full: 'Rust', headlineCold: true, headlineEdit: true, tier: 'AOT', langKey: 'rust' },
+  'rust-check': { short: 'Rust', full: 'Rust (cargo check)', badge: 'cargo check', checkOnly: true, tier: 'check', langKey: 'rust' },
+  java: { short: 'Java', full: 'Java', headlineCold: true, tier: 'VM', langKey: 'java' },
+  csharp: { short: 'C#', full: 'C#', headlineCold: true, headlineEdit: true, tier: 'VM', langKey: 'csharp' },
+  'dart-kernel': { short: 'Dart', full: 'Dart (kernel)', badge: 'kernel', headlineEdit: true, tier: 'VM', langKey: 'dart' },
+  'dart-exe': { short: 'Dart', full: 'Dart (AOT)', headlineCold: true, tier: 'AOT', langKey: 'dart' },
+  kotlin: { short: 'Kotlin', full: 'Kotlin', headlineCold: true, tier: 'VM', langKey: 'kotlin' },
+  swift: { short: 'Swift', full: 'Swift', headlineCold: true, headlineEdit: true, tier: 'AOT', langKey: 'swift' },
+  'swift-check': { short: 'Swift', full: 'Swift (type check)', checkOnly: true, tier: 'check', langKey: 'swift' },
+  tsc: { short: 'TypeScript (tsgo)', full: 'TypeScript (tsgo)', headlineCold: true, headlineEdit: true, tier: 'JS emit', langKey: 'ts' },
+  'tsc-check': { short: 'TypeScript (tsgo)', full: 'TypeScript (tsgo) (no emit)', badge: 'no emit', checkOnly: true, tier: 'check', langKey: 'ts' },
+  tsc6: { short: 'TypeScript 6 (tsc)', full: 'TypeScript 6 (tsc)', tier: 'JS emit', langKey: 'ts6' },
+  'tsc6-check': { short: 'TypeScript 6 (tsc)', full: 'TypeScript 6 (tsc) (no emit)', badge: 'no emit', checkOnly: true, tier: 'check', langKey: 'ts6' },
+  tsrs: { short: 'TypeScript (tsrs)', full: 'TypeScript (tsrs)', headlineCold: true, headlineEdit: true, tier: 'JS emit', langKey: 'tsrs' },
+  'tsrs-check': { short: 'TypeScript (tsrs)', full: 'TypeScript (tsrs) (no emit)', badge: 'no emit', checkOnly: true, tier: 'check', langKey: 'tsrs' },
+  'tsrs-fast': { short: 'TypeScript (tsrs)', full: 'TypeScript (tsrs) --fast', badge: '--fast', tier: 'JS emit', langKey: 'tsrs' },
+  'tsrs-fast-check': { short: 'TypeScript (tsrs)', full: 'TypeScript (tsrs) --fast (no emit)', badge: '--fast · no emit', checkOnly: true, tier: 'check', langKey: 'tsrs' },
+  blood: { short: 'Blood', full: 'Blood', headlineCold: true, headlineEdit: true, tier: 'AOT', langKey: 'blood' },
+  'blood-check': { short: 'Blood', full: 'Blood (check only)', checkOnly: true, tier: 'check', langKey: 'blood' },
+  zig: { short: 'Zig', full: 'Zig', headlineCold: true, headlineEdit: true, tier: 'AOT', langKey: 'zig' },
+  'zig-check': { short: 'Zig', full: 'Zig (no emit)', checkOnly: true, tier: 'check', langKey: 'zig' },
+  nim: { short: 'Nim', full: 'Nim', headlineCold: true, headlineEdit: true, tier: 'AOT', langKey: 'nim' },
+  'nim-check': { short: 'Nim', full: 'Nim (check only)', checkOnly: true, tier: 'check', langKey: 'nim' },
 };
 
 const metaOf = (entry: string): EntryMeta =>
@@ -90,6 +100,9 @@ const coldSizes = sizes([...run.cold, ...run.failed.filter((row) => row.table ==
 const editSizes = sizes([...run.edits, ...run.failed.filter((row) => row.table === 'edits')]);
 const defaultColdSize = coldSizes[coldSizes.length - 1];
 const defaultEditSize = editSizes[editSizes.length - 1];
+// The full-data panel opens on 1,000 units, the size every run has had, or else the largest.
+const panelSize = (available: number[]) => (available.includes(1000) ? 1000 : available[available.length - 1]);
+const panelSizes = sizes([...coldSizes, ...editSizes].map((units) => ({ units })));
 const modes = [...new Map(run.edits.map((row) => [row.entry, row])).values()];
 const load = (values: (number | null)[]) =>
   values
@@ -253,7 +266,7 @@ const bodyCmp = [
 const noopCmp =
   editServer?.noop
     ? `direct server: ${seconds(editServer.noop.wall)}`
-    : formatFaster(editTsc?.noop?.wall, edit?.noop?.wall, 'TS 7') ?? '';
+    : formatFaster(editTsc?.noop?.wall, edit?.noop?.wall, 'TypeScript (tsgo)') ?? '';
 const memCmp =
   editCsharp && edit && editCsharp.resident_mib > edit.resident_mib * 1.2
     ? `${(editCsharp.resident_mib / edit.resident_mib).toFixed(1)}× less than C#`
@@ -393,13 +406,13 @@ const lsp = lspData as unknown as LspRun;
 
 const lspMeta: Record<string, { short: string; server: string }> = {
   haxeon: { short: 'Haxeon', server: 'haxeon lsp' },
-  tsgo: { short: 'TypeScript 7', server: 'tsc --lsp' },
+  tsgo: { short: 'TypeScript (tsgo)', server: 'tsc --lsp' },
   gopls: { short: 'Go', server: 'gopls' },
   'rust-analyzer': { short: 'Rust', server: 'rust-analyzer' },
   dart: { short: 'Dart', server: 'dart' },
   csharp: { short: 'C#', server: 'csharp-ls' },
   swift: { short: 'Swift', server: 'SourceKit-LSP' },
-  tsc6: { short: 'TypeScript 6', server: 'tsserver' },
+  tsc6: { short: 'TypeScript 6 (tsc)', server: 'tsserver' },
   haxe: { short: 'Haxe', server: 'vshaxe' },
   zls: { short: 'Zig', server: 'ZLS' },
   nimlangserver: { short: 'Nim', server: 'nimlangserver' },
@@ -482,6 +495,7 @@ const lspValue = (metric: LspMetric, value: number) =>
 const defaultLspSize = lsp.sizes[lsp.sizes.length - 1];
 
 const clientPayload = {
+  tiers,
   lsp: {
     defaultSize: defaultLspSize,
     tabs: lspTabs,
@@ -509,6 +523,7 @@ const clientPayload = {
     short: shortName(r.entry),
     full: name(r.entry),
     badge: metaOf(r.entry).badge ?? null,
+    tier: metaOf(r.entry).tier ?? null,
     isHaxeon: isHaxeon(r.entry),
     headline: isHeadlineCold(r.entry, r.mode),
     checkOnly: isCheckEntry(r.entry, r.mode),
@@ -523,6 +538,7 @@ const clientPayload = {
     short: shortName(r.entry),
     full: name(r.entry),
     badge: metaOf(r.entry).badge ?? null,
+    tier: metaOf(r.entry).tier ?? null,
     kind: r.kind,
     isHaxeon: isHaxeon(r.entry),
     headline: isHeadlineEdit(r.entry),
@@ -819,6 +835,13 @@ const strippedNote =
           a recursive evaluator, generics, closures, a hash map, and string building (~80 lines per unit). Every build
           runs and verifies the same checksum.
         </p>
+        <p>
+          Each entry is tagged with what it produces (<span class="mode-pill">JS emit</span>{' '}
+          <span class="mode-pill">VM</span> <span class="mode-pill">AOT</span> <span class="mode-pill">check</span>):
+          TypeScript (<code>tsgo</code>, <code>tsrs</code>, <code>tsc</code>) only erases types to JavaScript text, with
+          no IR, code generation or linking, so its closest like-for-like comparison with compiled languages is the{' '}
+          <strong>Check only</strong> view.
+        </p>
         {run.note && <p class="note"><strong>Preliminary.</strong> {run.note}</p>}
       </div>
 
@@ -899,6 +922,11 @@ const strippedNote =
                 <div class:list={['bar-row', { 'is-own': row.isHaxeon, 'is-best': idx === 0 }]}>
                   <div class="bar-label">
                     <span class="bar-name">{row.short}</span>
+                    {row.tier && (
+                      <span class="mode-pill" title={tiers[row.tier]}>
+                        {row.tier}
+                      </span>
+                    )}
                   </div>
                   <div class="bar-track">
                     <div class="bar-fill" style={`width: ${pct.toFixed(1)}%`} />
@@ -936,197 +964,220 @@ const strippedNote =
         }
       </div>
 
-      <div class="tables-header">
-        <div class="prose">
-          <h3 id="edits">After an edit (full data)</h3>
-          <p>
-            Each compiler in its own resident or incremental mode. Peak is total memory during the build; resident is
-            what persistent servers keep afterwards. Click any numeric column header to sort.
-          </p>
-        </div>
-        <div class="seg-group" role="group" aria-label="Compile tables filter">
-          <button type="button" class="seg is-active" data-compile-table-view="headline">
-            Headline (1 per language)
-          </button>
-          <button type="button" class="seg" data-compile-table-view="all">
-            All modes
-          </button>
-        </div>
-      </div>
+      {/* Deep links into the panel; the script below picks the tab and size each one names. */}
+      {[
+        'edits',
+        'cold',
+        ...editSizes.map((u) => `edits-${u}`),
+        ...coldSizes.map((u) => `cold-${u}`),
+      ].map((id) => (
+        <span class="anchor" id={id} />
+      ))}
 
-      {
-        editSizes.map((units) => {
+      <div class="chart-card data-panel" id="compile-data">
+        <div class="toolbar">
+          <h3>Full compile data</h3>
+          <div class="toolbar-right">
+            <div class="seg-group" role="group" aria-label="Table mode">
+              <button type="button" class="seg is-active" aria-pressed="true" data-panel-mode="edits">
+                After an edit
+              </button>
+              <button type="button" class="seg" aria-pressed="false" data-panel-mode="cold">
+                Cold build
+              </button>
+            </div>
+            <div class="seg-group" role="group" aria-label="Table project size">
+              {panelSizes.map((u) => (
+                <button
+                  type="button"
+                  class:list={['seg', { 'is-active': u === panelSize(editSizes) }]}
+                  aria-pressed={u === panelSize(editSizes) ? 'true' : 'false'}
+                  data-panel-size={u}
+                  hidden={!editSizes.includes(u)}
+                >
+                  {thousands(u)} units
+                </button>
+              ))}
+            </div>
+            <div class="seg-group" role="group" aria-label="Table entries shown">
+              <button type="button" class="seg is-active" aria-pressed="true" data-compile-table-view="headline">
+                Headline
+              </button>
+              <button type="button" class="seg" aria-pressed="false" data-compile-table-view="all">
+                All modes
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <p class="panel-note" data-panel-note="edits">
+          Each compiler in its own resident or incremental mode. Peak is total memory during the build; resident is what
+          persistent servers keep afterwards. Click a numeric column header to sort.
+        </p>
+        <p class="panel-note" data-panel-note="cold" hidden>
+          Whole-project build from empty caches. Wall is elapsed time; CPU counts all spawned processes; memory is peak
+          anonymous memory across the process tree. Click a numeric column header to sort.
+        </p>
+
+        {editSizes.map((units) => {
           const rows = run.edits.filter((row) => row.units === units);
           const maxBody = Math.max(...rows.map((r) => r.body.wall), 0.001);
           const minBody = Math.min(...rows.map((r) => r.body.wall));
           const minNoop = Math.min(...rows.map((r) => r.noop?.wall ?? Infinity));
           const minSig = Math.min(...rows.map((r) => r.signature.wall));
           return (
-            <div class="size">
-              <h4 id={`edits-${units}`}>{thousands(units)} units</h4>
-              <div class="table-scroll">
-                <table class="data-table sortable" data-compile-table="edits" aria-label={`Rebuilds after an edit, ${units} units`}>
-                  <thead>
-                    <tr>
-                      <th scope="col">Compiler</th>
-                      <th scope="col" class="num" data-sort="num">
-                        No-op
-                      </th>
-                      <th scope="col" class="num" data-sort="num">
-                        Body edit
-                      </th>
-                      <th scope="col" class="num" data-sort="num">
-                        Signature edit
-                      </th>
-                      <th scope="col" class="num" data-sort="num">
-                        Peak
-                      </th>
-                      <th scope="col" class="num" data-sort="num">
-                        Resident
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row) => {
-                      const m = metaOf(row.entry);
-                      const head = isHeadlineEdit(row.entry);
-                      const fill = logPct(row.body.wall, minBody, maxBody);
-                      return (
-                        <tr
-                          class:list={{ own: isHaxeon(row.entry), 'is-secondary': !head }}
-                          data-headline={head ? '1' : '0'}
+            <div class="table-scroll" data-panel-table="edits" data-units={units} hidden={units !== panelSize(editSizes)}>
+              <table class="data-table sortable" data-compile-table aria-label={`Rebuilds after an edit, ${units} units`}>
+                <thead>
+                  <tr>
+                    <th scope="col">Compiler</th>
+                    <th scope="col" class="wide-only">
+                      Mode
+                    </th>
+                    <th scope="col" class="num" data-sort="num">
+                      No-op
+                    </th>
+                    <th scope="col" class="num" data-sort="num">
+                      Body edit
+                    </th>
+                    <th scope="col" class="num" data-sort="num">
+                      Signature edit
+                    </th>
+                    <th scope="col" class="num" data-sort="num">
+                      Peak
+                    </th>
+                    <th scope="col" class="num" data-sort="num">
+                      Resident
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => {
+                    const m = metaOf(row.entry);
+                    const head = isHeadlineEdit(row.entry);
+                    const fill = logPct(row.body.wall, minBody, maxBody);
+                    return (
+                      <tr
+                        class:list={{ own: isHaxeon(row.entry), 'is-secondary': !head }}
+                        data-headline={head ? '1' : '0'}
+                      >
+                        <th scope="row" title={`${row.kind}: ${row.stops_at}`}>
+                          <span class="row-title">{m.short}</span>
+                          {m.tier && <span class="mode-pill">{m.tier}</span>}{' '}
+                          {m.badge && <span class="mode-pill secondary-only">{m.badge}</span>}
+                        </th>
+                        <td class="wide-only kind">{row.kind}</td>
+                        <td
+                          class:list={['num', { best: row.noop?.wall === minNoop }]}
+                          data-val={row.noop ? row.noop.wall : 1e9}
                         >
-                          <th scope="row">
-                            <span class="row-title">{head ? m.short : m.full}</span>
-                            {m.badge && <span class="mode-pill secondary-only">{m.badge}</span>}
-                            <small>{row.kind}</small>
-                          </th>
-                          <td
-                            class:list={['num', { best: row.noop?.wall === minNoop }]}
-                            data-val={row.noop ? row.noop.wall : 1e9}
-                          >
-                            {row.noop ? seconds(row.noop.wall) : '–'}
-                          </td>
-                          <td
-                            class:list={['num', 'has-bar', { best: row.body.wall === minBody }]}
-                            data-val={row.body.wall}
-                            style={`--cell-pct: ${fill.toFixed(1)}%`}
-                          >
-                            {seconds(row.body.wall)}
-                          </td>
-                          <td
-                            class:list={['num', { best: row.signature.wall === minSig }]}
-                            data-val={row.signature.wall}
-                          >
-                            {seconds(row.signature.wall)}
-                          </td>
-                          <td class="num" data-val={row.peak_mib}>
-                            {thousands(row.peak_mib)} MiB
-                          </td>
-                          <td class="num" data-val={row.resident_mib}>
-                            {thousands(row.resident_mib)} MiB
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {failed('edits', units).map((row) => (
-                      <tr data-headline="1">
-                        <th scope="row">{name(row.entry)}</th>
-                        <td colspan="5" class="failed">
-                          Failed: {row.reason}
+                          {row.noop ? seconds(row.noop.wall) : '–'}
+                        </td>
+                        <td
+                          class:list={['num', 'has-bar', { best: row.body.wall === minBody }]}
+                          data-val={row.body.wall}
+                          style={`--cell-pct: ${fill.toFixed(1)}%`}
+                        >
+                          {seconds(row.body.wall)}
+                        </td>
+                        <td class:list={['num', { best: row.signature.wall === minSig }]} data-val={row.signature.wall}>
+                          {seconds(row.signature.wall)}
+                        </td>
+                        <td class="num" data-val={row.peak_mib}>
+                          {thousands(row.peak_mib)} MiB
+                        </td>
+                        <td class="num" data-val={row.resident_mib}>
+                          {thousands(row.resident_mib)} MiB
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    );
+                  })}
+                  {failed('edits', units).map((row) => (
+                    <tr data-headline="1">
+                      <th scope="row">{name(row.entry)}</th>
+                      <td colspan="6" class="failed">
+                        Failed: {row.reason}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           );
-        })
-      }
+        })}
 
-      <div class="prose">
-        <h3 id="cold">Cold builds (full data)</h3>
-        <p>
-          Whole-project build from empty caches. Wall is elapsed time; CPU counts all spawned processes; memory is peak
-          anonymous memory across the process tree.
-        </p>
-      </div>
-      {
-        coldSizes.map((units) => {
+        {coldSizes.map((units) => {
           const rows = run.cold.filter((row) => row.units === units);
           const minWall = Math.min(...rows.map((r) => r.wall));
           const maxWall = Math.max(...rows.map((r) => r.wall), 0.001);
           return (
-            <div class="size">
-              <h4 id={`cold-${units}`}>{thousands(units)} units</h4>
-              <div class="table-scroll">
-                <table class="data-table sortable" data-compile-table="cold" aria-label={`Cold builds of ${units} units`}>
-                  <thead>
-                    <tr>
-                      <th scope="col">Compiler</th>
-                      <th scope="col" class="num" data-sort="num">
-                        Lines
-                      </th>
-                      <th scope="col" class="num" data-sort="num">
-                        Wall
-                      </th>
-                      <th scope="col" class="num" data-sort="num">
-                        CPU
-                      </th>
-                      <th scope="col" class="num" data-sort="num">
-                        Memory
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row) => {
-                      const m = metaOf(row.entry);
-                      const head = isHeadlineCold(row.entry, row.mode);
-                      const fill = logPct(row.wall, minWall, maxWall);
-                      return (
-                        <tr
-                          class:list={{ own: isHaxeon(row.entry), 'is-secondary': !head }}
-                          data-headline={head ? '1' : '0'}
+            <div class="table-scroll" data-panel-table="cold" data-units={units} hidden>
+              <table class="data-table sortable" data-compile-table aria-label={`Cold builds of ${units} units`}>
+                <thead>
+                  <tr>
+                    <th scope="col">Compiler</th>
+                    <th scope="col" class="num" data-sort="num">
+                      Lines
+                    </th>
+                    <th scope="col" class="num" data-sort="num">
+                      Wall
+                    </th>
+                    <th scope="col" class="num" data-sort="num">
+                      CPU
+                    </th>
+                    <th scope="col" class="num" data-sort="num">
+                      Memory
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => {
+                    const m = metaOf(row.entry);
+                    const head = isHeadlineCold(row.entry, row.mode);
+                    const fill = logPct(row.wall, minWall, maxWall);
+                    return (
+                      <tr
+                        class:list={{ own: isHaxeon(row.entry), 'is-secondary': !head }}
+                        data-headline={head ? '1' : '0'}
+                      >
+                        <th scope="row" title={m.tier && tiers[m.tier]}>
+                          <span class="row-title">{m.short}</span>
+                          {m.tier && <span class="mode-pill">{m.tier}</span>}{' '}
+                          {m.badge && <span class="mode-pill secondary-only">{m.badge}</span>}
+                        </th>
+                        <td class="num" data-val={row.lines}>
+                          {thousands(row.lines)}
+                        </td>
+                        <td
+                          class:list={['num', 'has-bar', { best: row.wall === minWall }]}
+                          data-val={row.wall}
+                          style={`--cell-pct: ${fill.toFixed(1)}%`}
                         >
-                          <th scope="row">
-                            <span class="row-title">{head ? m.short : m.full}</span>
-                            {m.badge && <span class="mode-pill secondary-only">{m.badge}</span>}
-                          </th>
-                          <td class="num" data-val={row.lines}>
-                            {thousands(row.lines)}
-                          </td>
-                          <td
-                            class:list={['num', 'has-bar', { best: row.wall === minWall }]}
-                            data-val={row.wall}
-                            style={`--cell-pct: ${fill.toFixed(1)}%`}
-                          >
-                            {seconds(row.wall)}
-                          </td>
-                          <td class="num" data-val={row.cpu}>
-                            {seconds(row.cpu)}
-                          </td>
-                          <td class="num" data-val={row.anon_mib}>
-                            {thousands(row.anon_mib)} MiB
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {failed('cold', units).map((row) => (
-                      <tr data-headline="1">
-                        <th scope="row">{name(row.entry)}</th>
-                        <td colspan="4" class="failed">
-                          Failed: {row.reason}
+                          {seconds(row.wall)}
+                        </td>
+                        <td class="num" data-val={row.cpu}>
+                          {seconds(row.cpu)}
+                        </td>
+                        <td class="num" data-val={row.anon_mib}>
+                          {thousands(row.anon_mib)} MiB
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    );
+                  })}
+                  {failed('cold', units).map((row) => (
+                    <tr data-headline="1">
+                      <th scope="row">{name(row.entry)}</th>
+                      <td colspan="4" class="failed">
+                        Failed: {row.reason}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           );
-        })
-      }
+        })}
+      </div>
 
       <details class="disclosure" id="modes">
         <summary>Where each incremental mode stops ({modes.length} modes)</summary>
@@ -1995,7 +2046,14 @@ const strippedNote =
 
     function renderCompileChart() {
       if (!compileBarsEl) return;
-      let items: { entry: string; short: string; full: string; badge: string | null; isHaxeon: boolean; val: number }[] = [];
+      let items: {
+        entry: string;
+        short: string;
+        badge: string | null;
+        tier: string | null;
+        isHaxeon: boolean;
+        val: number;
+      }[] = [];
 
       if (compileMetric === 'cold') {
         const rows = data.cold.filter((r: any) => r.units === compileSize);
@@ -2005,8 +2063,8 @@ const strippedNote =
         items = filtered.map((r: any) => ({
           entry: r.entry,
           short: r.short,
-          full: r.full,
           badge: r.badge,
+          tier: r.tier,
           isHaxeon: r.isHaxeon,
           val: r.wall,
         }));
@@ -2019,8 +2077,8 @@ const strippedNote =
           .map((r: any) => ({
             entry: r.entry,
             short: r.short,
-            full: r.full,
             badge: r.badge,
+            tier: r.tier,
             isHaxeon: r.isHaxeon,
             val: r[compileMetric],
           }))
@@ -2058,11 +2116,13 @@ const strippedNote =
         .map((row, idx) => {
           const pct = compileScale === 'log' ? logPct(row.val, minVal, maxVal) : linPct(row.val, maxVal);
           const mult = row.val / haxeonBase;
-          const label = compileView === 'headline' ? row.short : row.short;
+          const tierHtml = row.tier
+            ? `<span class="mode-pill" title="${esc(data.tiers[row.tier])}">${esc(row.tier)}</span>`
+            : '';
           const badgeHtml = compileView !== 'headline' && row.badge ? `<span class="mode-pill">${esc(row.badge)}</span>` : '';
           const isBase = row.val === haxeonBase && row.isHaxeon;
           return `<div class="bar-row${row.isHaxeon ? ' is-own' : ''}${idx === 0 ? ' is-best' : ''}">
-            <div class="bar-label"><span class="bar-name">${esc(label)}</span>${badgeHtml}</div>
+            <div class="bar-label"><span class="bar-name">${esc(row.short)}</span>${tierHtml}${badgeHtml}</div>
             <div class="bar-track"><div class="bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
             <div class="bar-val"><strong>${fmtSec(row.val)}</strong><small>${isBase ? 'baseline' : fmtRatio(mult)}</small></div>
           </div>`;
@@ -2075,9 +2135,58 @@ const strippedNote =
         tbl.classList.toggle('show-all', mode === 'all');
       });
       document.querySelectorAll<HTMLButtonElement>('[data-compile-table-view]').forEach((b) => {
-        b.classList.toggle('is-active', b.dataset.compileTableView === mode);
+        press(b, b.dataset.compileTableView === mode);
       });
     }
+
+    function press(button: HTMLButtonElement, active: boolean) {
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+
+    // The full-data panel: one table shows, picked by mode (after an edit, cold build) and size.
+    type PanelMode = 'edits' | 'cold';
+    let panelMode: PanelMode = 'edits';
+    let panelUnits = 1000;
+
+    function showPanel(mode: PanelMode, units: number) {
+      const available: number[] = mode === 'edits' ? data.editSizes : data.coldSizes;
+      panelMode = mode;
+      panelUnits = available.includes(units) ? units : available.includes(1000) ? 1000 : available[available.length - 1];
+      document.querySelectorAll<HTMLElement>('[data-panel-table]').forEach((el) => {
+        el.hidden = el.dataset.panelTable !== panelMode || Number(el.dataset.units) !== panelUnits;
+      });
+      document.querySelectorAll<HTMLElement>('[data-panel-note]').forEach((el) => {
+        el.hidden = el.dataset.panelNote !== panelMode;
+      });
+      document.querySelectorAll<HTMLButtonElement>('[data-panel-mode]').forEach((b) => {
+        press(b, b.dataset.panelMode === panelMode);
+      });
+      document.querySelectorAll<HTMLButtonElement>('[data-panel-size]').forEach((b) => {
+        b.hidden = !available.includes(Number(b.dataset.panelSize));
+        press(b, Number(b.dataset.panelSize) === panelUnits);
+      });
+    }
+
+    // #edits, #cold and their sized forms (#cold-100) open the panel on that tab.
+    function showPanelFor(hash: string) {
+      const match = /^#(edits|cold)(?:-(\d+))?$/.exec(hash);
+      if (match) showPanel(match[1] as PanelMode, Number(match[2] ?? panelUnits));
+      return match != null;
+    }
+
+    document.querySelectorAll<HTMLButtonElement>('[data-panel-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => showPanel(btn.dataset.panelMode as PanelMode, panelUnits));
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-panel-size]').forEach((btn) => {
+      btn.addEventListener('click', () => showPanel(panelMode, Number(btn.dataset.panelSize)));
+    });
+    window.addEventListener('hashchange', () => showPanelFor(location.hash));
+    // A link to the hash already in the address bar fires no hashchange.
+    document.querySelectorAll<HTMLAnchorElement>('a[href^="#"]').forEach((link) => {
+      link.addEventListener('click', () => showPanelFor(link.hash));
+    });
+    showPanelFor(location.hash);
 
     document.querySelectorAll<HTMLButtonElement>('[data-compile-metric]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2857,6 +2966,38 @@ const strippedNote =
   .data-table:not(.show-all) .secondary-only {
     display: none;
   }
+
+  /* Full compile data: one table at a time, one line per row */
+  .anchor {
+    display: block;
+    height: 0;
+    scroll-margin-top: calc(var(--sl-nav-height) + var(--hx-space-3));
+  }
+  .data-panel [hidden] {
+    display: none;
+  }
+  .data-panel h3 {
+    margin: 0;
+    font-size: var(--sl-text-lg);
+  }
+  .panel-note {
+    margin: var(--hx-space-3) 0;
+    font-size: var(--sl-text-xs);
+    color: var(--sl-color-gray-3);
+  }
+  .data-panel .data-table :is(th, td) {
+    padding-block: 4px;
+  }
+  .data-panel .data-table tbody th {
+    white-space: nowrap;
+  }
+  .data-panel .data-table .kind {
+    color: var(--sl-color-gray-3);
+  }
+  #compile-bars :global(.bar-row),
+  #lsp-bars :global(.bar-row) {
+    grid-template-columns: minmax(7.5rem, 16rem) minmax(0, 1fr) minmax(5.5rem, 7.2rem);
+  }
   .row-title {
     margin-inline-end: 6px;
   }
@@ -3023,7 +3164,25 @@ const strippedNote =
       grid-template-columns: minmax(0, 1fr);
     }
   }
+  @media (max-width: 60rem) {
+    .data-panel .wide-only {
+      display: none;
+    }
+  }
   @media (max-width: 36rem) {
+    /* Too narrow for a name and its badges side by side. */
+    #compile-bars :global(.bar-label) {
+      flex-wrap: wrap;
+      row-gap: 2px;
+    }
+    #compile-bars :global(.bar-row),
+    #lsp-bars :global(.bar-row) {
+      grid-template-columns: minmax(5.5rem, 8.5rem) minmax(0, 1fr) minmax(4.5rem, 5.5rem);
+    }
+    #compile-bars :global(.bar-name),
+    #lsp-bars :global(.bar-name) {
+      white-space: normal;
+    }
     .bar-chart :global(.bar-row) {
       grid-template-columns: minmax(5.5rem, 7.5rem) minmax(0, 1fr) minmax(4.5rem, 5.5rem);
       gap: var(--hx-space-2);
