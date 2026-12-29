@@ -25,14 +25,16 @@ function walk(root:Path):Result<Array<String>, FileError> {
 /**
  * Deletes `path` and everything beneath it recursively; succeeds with `Ok()` when nothing is at `path`.
  * A symbolic link is removed itself without following it. A Git checkout is deleted too: Git writes its objects read-only and
- * Windows deletes no read-only file, so when it refuses one the tree's read-only attributes are cleared.
+ * Windows deletes no read-only file, so when a directory is refused there, `cmd`'s `rmdir /s /q` deletes it. A path holding `%`
+ * keeps its error, as `cmd` would expand it into another path.
  */
 function removeAll(path:Path):Result<Void, FileError> {
 	final removed = Files.removeTree(path);
 	#if !wasm
-	if (removed.isErr() && Environment.operatingSystem() == Windows) {
-		final everything = path.toString().replace("/", "\\") + "\\*";
-		_ = Command("attrib").args(["-R", everything, "/S", "/D"]).status();
+	if (removed.isErr() && Environment.operatingSystem() == Windows && path.toString().indexOf("%") < 0) {
+		final directory = path.toString().replace("/", "\\");
+		// Its status says little about what was left, which the removal after it reports.
+		_ = Command.shell('rmdir /s /q "$directory"').output();
 		return Files.removeTree(path);
 	}
 	#end
