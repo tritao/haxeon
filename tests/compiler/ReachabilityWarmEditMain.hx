@@ -120,6 +120,7 @@ class ReachabilityWarmEditMain {
 				'Gen.twice("b").length - 1');
 			closureJoins(check);
 			declarationsChange(check);
+			localFieldMoves(check);
 			classGainsField(check);
 			classGainsInertMethod(check);
 			demandIrGeneration(check);
@@ -351,6 +352,37 @@ class ReachabilityWarmEditMain {
 		edited("a second closure", second, 1, 0);
 		edited("the second closure gone", first, 0, 1);
 		edited("a second closure again", second, 1, 0);
+	}
+
+	/**
+	 * A body that stops naming a field it read through a local keeps the demand walk, whether or not the class still declares the
+	 * field: such a name leads nowhere, so nothing was reached through it. Every module is a fresh build's.
+	 */
+	static function localFieldMoves(check:Bool):Void {
+		var files = initialSources(),
+			reading = StringTools.replace(usedSource, "one():Int return 1;",
+				"one():Int { var box = new Box(); return box.width; }")
+				+ " class Box { public var width:Int = 1; public var height:Int = 2; public function new() {} }";
+		files.set("Used.hx", reading);
+		var session = newCompiler(files, check);
+		session.compile("Main");
+		var scope = session.sessionScope;
+		function edited(label:String, text:String):Void {
+			var demand = scope.demandWalkGivers;
+			if (demand == null)
+				throw '$label: the session keeps no record of what gave each edge first';
+			files.set("Used.hx", text);
+			session.update("Used.hx", text);
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().toBytes(),
+				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().toBytes();
+			if (warm.compare(fresh) != 0)
+				throw '$label: the warm module differs from a fresh one';
+			if (scope.demandWalkGivers != demand)
+				throw '$label: the demand walk was walked whole';
+		}
+		var other = StringTools.replace(reading, "return box.width;", "return box.height;");
+		edited("another field of the local", other);
+		edited("the field no longer read gone", StringTools.replace(other, "public var width:Int = 1; ", ""));
 	}
 
 	/**
@@ -1024,8 +1056,9 @@ class ReachabilityWarmEditMain {
 		// What an extension added is taken out again when what gave it first in the extension no longer does.
 		files.set("Gen.hx", "class Gen { @:generic public static function twice<T>(x:T):Array<T> return [x, x]; }");
 		session.update("Gen.hx", files.get("Gen.hx") ?? "");
+		// `item.twice` is a call through a local, which leads nowhere by its name: nothing leaves with it.
 		edited("a specialization", "Main.hx", StringTools.replace(main, "item.twice()", 'Gen.twice("a").length'),
-			Afresh);
+			Extended);
 		edited("a second specialization", "Main.hx",
 			StringTools.replace(main, "item.twice()", 'Gen.twice("a").length + Gen.twice(1.5).length'), Extended);
 		edited("the second gone", "Main.hx", StringTools.replace(main, "item.twice()", 'Gen.twice("a").length'),

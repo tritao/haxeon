@@ -7,6 +7,7 @@
 #   - The same by functions patched while the program runs, into objects older than the patch
 #     (tests/runtime/YoungPatchedStoresMain.hx). The card checker must see those stores when their barrier is left out, or the
 #     program would test nothing.
+#   - A program may keep them on itself (tests/runtime/KeptYoungMain.hx).
 #   - They stay off with HL_GC_YOUNG=0, and with hl --gc-full-only, which the compiler's own processes run with.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -33,6 +34,8 @@ count() { grep -c "$1" "$work/log" || true; }
 	fail "the stores do not compile"
 patched=$("$root/scripts/haxeon" dev tool-path --cp "$root/tests/runtime" --cp "$root/tests" YoungPatchedStoresMain) ||
 	{ echo "FAIL: YoungPatchedStoresMain does not compile" >&2; exit 1; }
+kept=$("$root/scripts/haxeon" dev tool-path --cp "$root/tests/runtime" --cp "$root/tests" KeptYoungMain) ||
+	{ echo "FAIL: KeptYoungMain does not compile" >&2; exit 1; }
 
 # run PASS-LINE [VARIABLE=VALUE...] -- [VM-OPTION...] PROGRAM
 run() {
@@ -70,6 +73,14 @@ for family in none OSetField OSetArray OSetRef; do
 		fail "patched code, dropping the barrier of $family, gave $missed misses"
 	fi
 done
+
+# A process may ask for them to stay on (Collector.keepYoungCollections), whatever their cost says.
+run '^PASS: kept young collections' HL_GC_YOUNG_VERIFY=2 HL_GC_YOUNG_LOG="$work/log" -- "$kept" ||
+	fail "a process that keeps young collections on"
+grep -q '^young kept' "$work/out" && [ "$(count '^GC-YOUNG,.*full=0')" -ge 24 ] ||
+	fail "young collections did not stay on when the program asked"
+run '^PASS: kept young collections' HL_GC_YOUNG=0 HL_GC_YOUNG_LOG="$work/log" -- "$kept" &&
+	grep -q '^young refused' "$work/out" || fail "a program turned young collections on against HL_GC_YOUNG=0"
 
 for off in environment option; do
 	settings=("${switching[@]}" HL_GC_YOUNG_TRIGGER=262144 HL_GC_MIN_TRIGGER=524288)

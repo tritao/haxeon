@@ -59,6 +59,8 @@ than before. Both walks now keep what gave each edge first (`EdgeGivers`), made 
 keeps the walk when it still names each thing it named first and the walk reached nothing the record did not. The program then reaches
 what the record's walk reached, which also tells `ProgramUnits` which library bodies stay roots. `ProgramUnits` takes an edge as a unit
 or a created class; a unit followed again that still gives each edge it gave first keeps the mark extended instead of marking afresh.
+A name that leads to no declaration, such as a local or a field read through one (`box.width`), is not recorded as given:
+nothing was reached through it, so a body that stops naming it takes nothing out.
 What else each walk reads is unchanged: a declaration change (until 2c and 2d), a module leaving, changed static extensions or demand roots still walk
 afresh, and a unit that only typed code roots (a specialization asked for in this build) is a root of that build alone, so a record is
 kept only when such roots find nothing the lasting roots did not.

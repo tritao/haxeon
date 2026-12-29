@@ -12,7 +12,9 @@ Linux x86-64 and, since December 2026, for those the JIT compiles on Linux and m
   and 170 MiB before the change), and +5% on a one-shot self-compile with the compiler built ahead of time (740 to
   775 MB), which does not get faster.
 - Programs that seldom collect (`lru`, `nbody`) are unchanged.
-- The compile server gains nothing: it marks concurrently, which keeps young collections off, and its edits do not collect.
+- The compile server gained nothing from the automatic policy: it marked concurrently, which keeps young collections off, and
+  its edits do not collect. Since, a server compiled ahead of time asks for them itself; see [The compile
+  server](#the-compile-server).
 - Nothing moves. A moving nursery is still ahead; [Phase 2](#phase-2-a-moving-nursery) lists what it needs.
 
 ## Where the work started
@@ -79,6 +81,14 @@ An edit never collects; the server collects between requests. A cold build mostl
 old objects everywhere: its one young collection scanned 109,000 dirty cards and paused for 51 ms against 69 ms for a full
 one, and the policy turned itself off. What helps this server is a smaller live set, not a nursery. The stop of about
 half a second under every setting is worth a look of its own.
+
+Those figures leave out the collection between requests, which was most of a body edit's server CPU. After its first request a
+server now asks for young collections to stay on (`Collector.keepYoungCollections`, `ProcessMemory.betweenRequests`), in
+place of concurrent marking: the collection after a small edit is a young one, and a full one comes once what survived passes
+max(64 MiB, 0.4 x what is alive), after a large request, or once the server is idle. On a 1,000-unit program compiled ahead of
+time, a body edit's server CPU went from 60–70 ms to about 15 ms with the same peak; resident memory during a long run of edits
+rises by up to about 55 MiB until a full collection. A server on the JIT keeps marking concurrently: `haxeon` runs it with
+`--gc-full-only`.
 
 ## What was built
 

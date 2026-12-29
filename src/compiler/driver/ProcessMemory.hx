@@ -21,8 +21,12 @@ import std.memory.CollectorMode;
  * moves them: a small session's whole heap does not; a small edit leaves the pages as they were, and its collection moves
  * nothing.
  *
- * A compile server, once its first request is answered, and a language server mark concurrently: a full collection pauses only twice and briefly while worker
- * threads mark, for a write barrier while they do, so an edit never waits on a whole mark of the session. A language server,
+ * A compile server, once its first request is answered, keeps young collections on where the runtime takes them
+ * (`Collector.keepYoungCollections`): the collection after a small edit then marks what the edit allocated and not the whole
+ * session, and a full one, with the world stopped, comes once what survived passes the trigger, after a large request, or
+ * once idle. Elsewhere it marks concurrently, as a language server does: a full collection pauses only twice and briefly
+ * while worker threads mark, for a write barrier while they do, so an edit never waits on a whole mark of the session. A
+ * language server,
  * which answers while the user types, takes the `Interactive` preset with the compile server's trigger floor, as it keeps a
  * session as large. The throughput profile, and so a one-shot compile, keeps marking with the world stopped, which costs it
  * fewer instructions (docs/design/COLLECTOR_PLAN.md). `HAXEON_GC_CONCURRENT_MARK` or `HL_GC_CONCURRENT_MARK` set either way
@@ -151,9 +155,11 @@ class ProcessMemory {
 		var moved = large
 			&& Collector.compactFreeing(IDLE_COPY_LIMIT_BYTES, COMPACT_LEAST_FREED_BYTES, COMPACT_LEAST_FREED_FRACTION);
 		if (concurrentMarkAfterRequest) {
-			// Turning it on collects.
+			// Either way collects. Young collections, where the runtime takes them, leave the next requests' collections
+			// to what those requests allocate; concurrent marking, which they exclude, only moves a whole mark off the path.
 			concurrentMarkAfterRequest = false;
-			Collector.setConcurrentMark(true);
+			if (!Collector.keepYoungCollections())
+				Collector.setConcurrentMark(true);
 		} else if (!large)
 			Collector.collect();
 		Collector.trim();

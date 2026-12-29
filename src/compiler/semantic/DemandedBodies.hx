@@ -1011,7 +1011,7 @@ class DemandedBodies {
 			local = contexts() ? UNQUALIFIED + (module ?? "") + UNQUALIFIED + (scope ?? "") : NAMES;
 		for (index in 0...references.namesCount()) {
 			var name = references.name(index);
-			if (takes(!name.contains(".") ? local : NAMES, name, giver))
+			if (takes(!name.contains(".") ? local : NAMES, name, nameGiver(name, own, ownClass, scope, giver)))
 				followName(name, own, ownClass, scope);
 		}
 		for (index in 0...references.typesCount()) {
@@ -1039,7 +1039,7 @@ class DemandedBodies {
 			ownClass = own == null || scope == null ? null : own.classes.get(scope),
 			local = contexts() ? UNQUALIFIED + (module ?? "") + UNQUALIFIED + (scope ?? "") : NAMES;
 		for (name in references.names.keys())
-			if (takes(!name.contains(".") ? local : NAMES, name, giver))
+			if (takes(!name.contains(".") ? local : NAMES, name, nameGiver(name, own, ownClass, scope, giver)))
 				followName(name, own, ownClass, scope);
 		for (type in references.types.keys())
 			if (takes(TYPES, type, giver))
@@ -1053,6 +1053,27 @@ class DemandedBodies {
 		for (method in references.methods.keys())
 			if (takes(methods, method, giver))
 				followMethod(method, usings, filePath);
+	}
+
+	/**
+	 * The giver to record for the edge of `name`: none (`""`) when the name leads nowhere, as a local or a field read through
+	 * one does (`box.width`). Nothing is reached through such an edge, so a body that stops naming it takes nothing out. A name that
+	 * comes to lead somewhere does so by a declaration, which the body naming it is typed again for, and its walk reaches what
+	 * the record did not.
+	 */
+	function nameGiver(name:String, own:Null<ModuleLookup>, ownClass:Null<AstClass>, scope:Null<String>,
+			giver:String):String {
+		if (givers == null || owners.exists(name) || names.declarationModule(name) != null)
+			return giver;
+		if (name.contains("."))
+			return names.declarationModule(QualifiedName.parentOrEmpty(name)) != null ? giver : "";
+		if (own != null && scope != null && own.member(scope, name) != null)
+			return giver;
+		if (ownClass != null)
+			for (field in ownClass.fields)
+				if (field.isStatic && field.name == name)
+					return giver;
+		return "";
 	}
 
 	function followName(name:String, own:Null<ModuleLookup>, ownClass:Null<AstClass>, scope:Null<String>):Void {
